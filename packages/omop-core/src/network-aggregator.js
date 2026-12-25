@@ -294,16 +294,24 @@ function normalizeOutcomeQuery(text) {
     .trim();
 }
 
+function hasCellVal(cell) {
+  return cell !== null && cell !== undefined && String(cell).trim() !== '';
+}
+
 function runEffectAggregation(effectTables, params) {
   const modelPref = String(params.model ?? 'random').trim().toLowerCase() === 'fixed' ? 'fixed' : 'random';
   const focusOutcome = String(params.focusOutcome ?? '').trim().toLowerCase();
 
-  const allEntries = [];
+  const rawEntries = [];
   for (const t of effectTables) {
     const cols = t.columns;
     const iSite = findColumnIndex(cols, ['site', 'database_id', 'database', 'source_name', 'partner', 'cdm_source']);
     const iType = findColumnIndex(cols, ['estimate_type', 'analysis_type', 'role']);
-    const iOut = findColumnIndex(cols, ['outcome_name', 'analysis', 'analysis_name', 'stratum', 'comparison', 'target_name', 'outcome_id']);
+    const iOut = findColumnIndex(cols, ['outcome_name', 'outcome', 'outcome_id', 'stratum', 'target_name']);
+    const iAnalysis = findColumnIndex(cols, ['analysis_id', 'analysis_name', 'analysis']);
+    const iTc = findColumnIndex(cols, ['target_comparator_id', 'comparison', 'comparison_name']);
+    const iTarget = findColumnIndex(cols, ['target_id', 'target_cohort_id']);
+    const iComp = findColumnIndex(cols, ['comparator_id', 'comparator_cohort_id']);
     const iTrue = findColumnIndex(cols, ['true_log_rr', 'true_effect_size', 'injected_log_rr']);
     const iLog = findColumnIndex(cols, ['log_rr', 'log_hr', 'log_or', 'log_irr', 'estimate', 'beta']);
     const iSe = findColumnIndex(cols, ['se_log_rr', 'se_log_hr', 'se_log_or', 'se_log_irr', 'se', 'std_error']);
@@ -311,17 +319,18 @@ function runEffectAggregation(effectTables, params) {
     const iLo = findColumnIndex(cols, ['ci_lower', 'ci_95_lb', 'lower_ci', 'lower']);
     const iHi = findColumnIndex(cols, ['ci_upper', 'ci_95_ub', 'upper_ci', 'upper']);
 
+    const siteColName = iSite >= 0 ? cols[iSite].toLowerCase() : '';
+    const outColName = iOut >= 0 ? cols[iOut].toLowerCase() : '';
+    const analysisColName = iAnalysis >= 0 ? cols[iAnalysis].toLowerCase() : '';
+    const tcColName = iTc >= 0 ? cols[iTc].toLowerCase() : '';
+
     for (const r of t.rows) {
-      const site = iSite >= 0 && r[iSite] ? String(r[iSite]).trim() : t.name;
-      const estType = iType >= 0 && r[iType] ? String(r[iType]).trim() : 'target';
-      const outcome = iOut >= 0 && r[iOut] ? String(r[iOut]).trim() : 'Primary analysis';
-      const trueRaw = iTrue >= 0 && r[iTrue] !== null && r[iTrue] !== '' ? Number(r[iTrue]) : NaN;
       let logEst = NaN;
       let se = NaN;
-      if (iLog >= 0 && iSe >= 0) {
+      if (iLog >= 0 && iSe >= 0 && hasCellVal(r[iLog]) && hasCellVal(r[iSe])) {
         logEst = Number(r[iLog]);
         se = Number(r[iSe]);
-      } else if (iRr >= 0 && iLo >= 0 && iHi >= 0) {
+      } else if (iRr >= 0 && iLo >= 0 && iHi >= 0 && hasCellVal(r[iRr]) && hasCellVal(r[iLo]) && hasCellVal(r[iHi])) {
         const rr = Number(r[iRr]);
         const lo = Number(r[iLo]);
         const hi = Number(r[iHi]);
@@ -331,36 +340,76 @@ function runEffectAggregation(effectTables, params) {
         }
       }
       if (!Number.isFinite(logEst) || !Number.isFinite(se) || se <= 0) continue;
+
+      const rawSite = iSite >= 0 && hasCellVal(r[iSite]) ? String(r[iSite]).trim() : '';
+      const site = rawSite
+        ? (siteColName === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
+        : t.name;
+      const estType = iType >= 0 && hasCellVal(r[iType]) ? String(r[iType]).trim() : 'target';
+      const rawOut = iOut >= 0 && hasCellVal(r[iOut]) ? String(r[iOut]).trim() : '';
+      const outcome = rawOut
+        ? (outColName === 'outcome_id' ? `Outcome ${normalizeId(rawOut) ?? rawOut}` : rawOut)
+        : '';
+      const rawAnalysis = iAnalysis >= 0 && hasCellVal(r[iAnalysis]) ? String(r[iAnalysis]).trim() : '';
+      const analysis = rawAnalysis
+        ? (analysisColName === 'analysis_id' ? `Analysis ${normalizeId(rawAnalysis) ?? rawAnalysis}` : rawAnalysis)
+        : '';
+      let comparison = '';
+      if (iTc >= 0 && hasCellVal(r[iTc])) {
+        const rawTc = String(r[iTc]).trim();
+        comparison = tcColName === 'target_comparator_id' ? `TC ${normalizeId(rawTc) ?? rawTc}` : rawTc;
+      } else if (iTarget >= 0 && iComp >= 0 && hasCellVal(r[iTarget]) && hasCellVal(r[iComp])) {
+        const tVal = normalizeId(r[iTarget]) ?? String(r[iTarget]).trim();
+        const cVal = normalizeId(r[iComp]) ?? String(r[iComp]).trim();
+        comparison = `${tVal} vs ${cVal}`;
+      }
+      const trueRaw = iTrue >= 0 && hasCellVal(r[iTrue]) ? Number(r[iTrue]) : NaN;
       const trueSuffix = Number.isFinite(trueRaw) && estType === 'positive_control'
         ? ` (true RR=${Math.exp(trueRaw).toFixed(1)})`
         : '';
-      const key = `${estType === 'target' ? '' : `[${estType}] `}${outcome}${trueSuffix}`;
-      allEntries.push({ siteName: site, estType, outcome, key, logEst, se });
+      rawEntries.push({ siteName: site, estType, comparison, outcome, analysis, trueSuffix, logEst, se });
     }
   }
 
-  if (allEntries.length === 0) {
+  if (rawEntries.length === 0) {
     throw new Error('No valid effect estimates (log_rr/se_log_rr or rr/ci_lower/ci_upper) were found.');
   }
 
-  // Group by analysis key
+  const distinctComparisons = new Set(rawEntries.map(e => e.comparison).filter(Boolean));
+  const showComparison = distinctComparisons.size > 1;
+  const allEntries = rawEntries.map(e => {
+    const labelParts = [];
+    if ((showComparison || (!e.outcome && !e.analysis)) && e.comparison) labelParts.push(e.comparison);
+    if (e.outcome) labelParts.push(e.outcome);
+    if (e.analysis && e.analysis !== e.outcome) labelParts.push(e.analysis);
+    const body = labelParts.length ? labelParts.join(' · ') : 'Primary analysis';
+    const label = `${e.estType === 'target' ? '' : `[${e.estType}] `}${body}${e.trueSuffix}`;
+    const groupKey = [e.estType, e.comparison, e.outcome, e.analysis, e.trueSuffix].join('\u0000');
+    return { ...e, key: label, groupKey };
+  });
+
+  // Group by (estimate_type, comparison, outcome, analysis)
   const groups = new Map();
   for (const e of allEntries) {
-    let list = groups.get(e.key);
-    if (!list) {
-      list = [];
-      groups.set(e.key, list);
+    let grp = groups.get(e.groupKey);
+    if (!grp) {
+      grp = { label: e.key, list: [] };
+      groups.set(e.groupKey, grp);
     }
-    list.push(e);
+    grp.list.push(e);
   }
 
   const pooledRows = [];
   const siteContributionRows = [];
   const pooledObjects = [];
+  let duplicateSiteGroups = 0;
 
-  for (const [key, list] of groups.entries()) {
+  for (const { label: key, list } of groups.values()) {
     const pooled = poolEffectEstimates(list);
     if (!pooled) continue;
+    const distinctGroupSites = new Set(list.map(e => e.siteName));
+    const hasDuplicateSites = list.length > distinctGroupSites.size;
+    if (hasDuplicateSites) duplicateSiteGroups += 1;
     const active = modelPref === 'fixed' ? pooled.fe : pooled.re;
     const weights = modelPref === 'fixed' ? pooled.weightsFe : pooled.weightsRe;
 
@@ -392,11 +441,23 @@ function runEffectAggregation(effectTables, params) {
       ? `${pooled.piLower.toFixed(2)}–${pooled.piUpper.toFixed(2)}`
       : '— (k<3)';
 
-    pooledObjects.push({ key, list, pooled, active, weights, losoPerSite, losoRange, maxInfluenceSite, piStr });
+    pooledObjects.push({
+      key,
+      list,
+      distinctSiteCount: distinctGroupSites.size,
+      hasDuplicateSites,
+      pooled,
+      active,
+      weights,
+      losoPerSite,
+      losoRange,
+      maxInfluenceSite,
+      piStr,
+    });
 
     pooledRows.push([
       key,
-      pooled.k,
+      hasDuplicateSites ? `${distinctGroupSites.size} (${list.length} rows)` : distinctGroupSites.size,
       modelPref === 'fixed' ? 'Fixed (IVW)' : 'Random (DL)',
       active.rr.toFixed(3),
       `${active.lower.toFixed(3)}–${active.upper.toFixed(3)}`,
@@ -425,12 +486,12 @@ function runEffectAggregation(effectTables, params) {
     });
   }
 
-  // Sort: target estimates first, then highest site count, then key
+  // Sort: target estimates first, then highest distinct site count, then key
   pooledObjects.sort((a, b) => {
     const aTarget = a.list[0].estType === 'target' ? 0 : 1;
     const bTarget = b.list[0].estType === 'target' ? 0 : 1;
     if (aTarget !== bTarget) return aTarget - bTarget;
-    if (b.pooled.k !== a.pooled.k) return b.pooled.k - a.pooled.k;
+    if (b.distinctSiteCount !== a.distinctSiteCount) return b.distinctSiteCount - a.distinctSiteCount;
     return a.key.localeCompare(b.key);
   });
 
@@ -531,7 +592,10 @@ function runEffectAggregation(effectTables, params) {
     } : null,
   }, null, 2);
 
-  const note = `Pooled ${pooledObjects.length} analyses across ${distinctSites.size} sites using ${modelPref === 'fixed' ? 'Fixed-Effect IVW' : 'DerSimonian-Laird Random-Effects'}. Primary outcome "${primary?.key ?? '—'}": RR ${primary?.active.rr.toFixed(3) ?? '—'} (95% CI ${primary?.active.lower.toFixed(3) ?? '—'}–${primary?.active.upper.toFixed(3) ?? '—'}, I²=${primary && primary.pooled.k >= 2 ? `${primary.pooled.i2.toFixed(1)}%` : '—'}).`;
+  const dupSiteNote = duplicateSiteGroups > 0
+    ? ` Warning: ${duplicateSiteGroups} group(s) contain multiple estimates from the same site; pooling non-independent rows narrows confidence intervals.`
+    : '';
+  const note = `Pooled ${pooledObjects.length} analyses across ${distinctSites.size} sites using ${modelPref === 'fixed' ? 'Fixed-Effect IVW' : 'DerSimonian-Laird Random-Effects'}. Primary outcome "${primary?.key ?? '—'}": RR ${primary?.active.rr.toFixed(3) ?? '—'} (95% CI ${primary?.active.lower.toFixed(3) ?? '—'}–${primary?.active.upper.toFixed(3) ?? '—'}, I²=${primary && primary.pooled.k >= 2 ? `${primary.pooled.i2.toFixed(1)}%` : '—'}).${dupSiteNote}`;
 
   return {
     headers,
@@ -557,6 +621,7 @@ function runEffectAggregation(effectTables, params) {
       mode: 'effect_estimates',
       sitesCount: distinctSites.size,
       analysesCount: pooledObjects.length,
+      duplicateSiteGroups,
       primaryKey: primary?.key ?? null,
       primaryRr: primary?.active.rr ?? null,
       primaryI2: primary?.pooled.i2 ?? null,
@@ -587,6 +652,11 @@ function parseIncidenceCountCell(raw) {
   return { censored: false, count: num, threshold: 0 };
 }
 
+function isBlankOrAll(cell) {
+  if (!hasCellVal(cell)) return true;
+  return /^all$/i.test(String(cell).trim());
+}
+
 function runIncidenceAggregation(irTables, params) {
   const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
   const groups = new Map();
@@ -595,27 +665,68 @@ function runIncidenceAggregation(irTables, params) {
 
   for (const t of irTables) {
     const cols = t.columns;
-    const iSite = findColumnIndex(cols, ['site', 'database_id', 'database', 'source_name', 'partner', 'cohort_id']);
-    const iStratum = findColumnIndex(cols, ['stratum', 'outcome_name', 'cohort_name', 'age_group']);
+    const iSite = findColumnIndex(cols, ['site', 'database_id', 'database', 'source_name', 'partner']);
+    const iCohort = findColumnIndex(cols, ['cohort_name', 'cohort_id', 'outcome_name', 'outcome_id']);
+    const iStratum = findColumnIndex(cols, ['stratum', 'strata_name']);
+    const iAge = findColumnIndex(cols, ['age_group', 'age_decile', 'age_stratum']);
     const iGen = findColumnIndex(cols, ['gender', 'sex']);
+    const iYear = findColumnIndex(cols, ['calendar_year', 'year', 'index_year']);
     const iCases = findColumnIndex(cols, ['cases', 'outcomes', 'events', 'cohort_count', 'outcome_count']);
     const iPy = findColumnIndex(cols, ['person_years', 'py', 'time_at_risk_years']);
 
+    const siteColName = iSite >= 0 ? cols[iSite].toLowerCase() : '';
+    const cohortColName = iCohort >= 0 ? cols[iCohort].toLowerCase() : '';
+    const hasStratCols = iAge >= 0 || iGen >= 0 || iYear >= 0;
+
     for (const r of t.rows) {
-      const site = iSite >= 0 && r[iSite] ? String(r[iSite]).trim() : t.name;
-      const baseStratum = iStratum >= 0 && r[iStratum] ? String(r[iStratum]).trim() : 'Overall';
-      const genPart = iGen >= 0 && r[iGen] && String(r[iGen]).trim() !== 'All' ? ` · ${String(r[iGen]).trim()}` : '';
-      const key = `${baseStratum}${genPart}`;
-      const py = iPy >= 0 ? Number(r[iPy]) : NaN;
+      const py = iPy >= 0 && hasCellVal(r[iPy]) ? Number(r[iPy]) : NaN;
       const parsed = parseIncidenceCountCell(iCases >= 0 ? r[iCases] : null);
       if (!Number.isFinite(py) || py <= 0 || (!parsed.censored && !Number.isFinite(parsed.count))) continue;
 
+      const rawSite = iSite >= 0 && hasCellVal(r[iSite]) ? String(r[iSite]).trim() : '';
+      const site = rawSite
+        ? (siteColName === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
+        : t.name;
+
+      let cohortPart = '';
+      if (iCohort >= 0 && hasCellVal(r[iCohort])) {
+        const rawCohort = String(r[iCohort]).trim();
+        if (cohortColName === 'cohort_id') cohortPart = `Cohort ${normalizeId(rawCohort) ?? rawCohort}`;
+        else if (cohortColName === 'outcome_id') cohortPart = `Outcome ${normalizeId(rawCohort) ?? rawCohort}`;
+        else cohortPart = rawCohort;
+      }
+      const stratumPart = iStratum >= 0 && hasCellVal(r[iStratum]) ? String(r[iStratum]).trim() : '';
+      const agePart = iAge >= 0 && !isBlankOrAll(r[iAge]) ? String(r[iAge]).trim() : '';
+      const genPart = iGen >= 0 && !isBlankOrAll(r[iGen]) ? String(r[iGen]).trim() : '';
+      const yearPart = iYear >= 0 && !isBlankOrAll(r[iYear])
+        ? String(normalizeId(r[iYear]) ?? String(r[iYear]).trim())
+        : '';
+
+      const baseParts = [];
+      if (cohortPart) baseParts.push(cohortPart);
+      if (stratumPart && stratumPart !== cohortPart) baseParts.push(stratumPart);
+      const subParts = [agePart, genPart, yearPart].filter(Boolean);
+
+      let label;
+      if (baseParts.length && subParts.length) {
+        label = `${baseParts.join(' · ')} · ${subParts.join(' · ')}`;
+      } else if (baseParts.length) {
+        label = hasStratCols ? `${baseParts.join(' · ')} · Overall` : baseParts.join(' · ');
+      } else if (subParts.length) {
+        label = subParts.join(' · ');
+      } else {
+        label = 'Overall';
+      }
+      const groupKey = [cohortPart, stratumPart, agePart, genPart, yearPart].join('\u0000');
+
       distinctSites.add(site);
-      let g = groups.get(key);
+      let g = groups.get(groupKey);
       if (!g) {
         g = {
-          key,
-          sites: 0,
+          key: label,
+          stratDimCount: subParts.length,
+          distinctSites: new Set(),
+          rows: 0,
           censoredSites: 0,
           obsCases: 0,
           minCensoredCases: 0,
@@ -624,9 +735,10 @@ function runIncidenceAggregation(irTables, params) {
           totalPy: 0,
           siteEntries: [],
         };
-        groups.set(key, g);
+        groups.set(groupKey, g);
       }
-      g.sites += 1;
+      g.distinctSites.add(site);
+      g.rows += 1;
       g.totalPy += py;
       if (parsed.censored) {
         g.censoredSites += 1;
@@ -638,7 +750,7 @@ function runIncidenceAggregation(irTables, params) {
       }
       g.siteEntries.push({ site, parsed, py });
       siteRows.push([
-        key,
+        label,
         site,
         parsed.censored ? `<${parsed.threshold}` : parsed.count,
         py.toFixed(1),
@@ -662,12 +774,19 @@ function runIncidenceAggregation(irTables, params) {
     'poisson_disp_p',
   ];
 
+  // Present unstratified/overall cohort rows ahead of finer age/gender/year slices (stable order within each level)
+  const orderedGroups = [...groups.values()].sort((a, b) => a.stratDimCount - b.stratDimCount);
+
   const rows = [];
   const plotItems = [];
   let totalCensored = 0;
+  let duplicateSiteGroups = 0;
 
-  for (const g of groups.values()) {
+  for (const g of orderedGroups) {
     totalCensored += g.censoredSites;
+    const siteCount = g.distinctSites.size;
+    const hasDupSite = g.rows > siteCount;
+    if (hasDupSite) duplicateSiteGroups += 1;
     let casesStr = '';
     let rateStr = '';
     let ciStr = '';
@@ -688,15 +807,15 @@ function runIncidenceAggregation(irTables, params) {
           value: ci.rate,
           displayValue: `${ci.rate.toFixed(2)} / 1k PY`,
         });
-        // Poisson dispersion chi-square across uncensored sites
-        if (g.sites >= 2 && g.obsCases > 0) {
+        // Poisson dispersion chi-square across independent uncensored sites
+        if (siteCount >= 2 && !hasDupSite && g.obsCases > 0) {
           const lambda = g.obsCases / g.totalPy;
           let x2 = 0;
           for (const se of g.siteEntries) {
             const expected = lambda * se.py;
             if (expected > 0) x2 += ((se.parsed.count - expected) ** 2) / expected;
           }
-          const pDisp = chiSqPValue(x2, g.sites - 1);
+          const pDisp = chiSqPValue(x2, siteCount - 1);
           dispPStr = pDisp < 0.0001 ? '<0.0001' : pDisp.toFixed(4);
         }
       }
@@ -723,7 +842,7 @@ function runIncidenceAggregation(irTables, params) {
 
     rows.push([
       g.key,
-      g.sites,
+      hasDupSite ? `${siteCount} (${g.rows} rows)` : siteCount,
       g.censoredSites,
       casesStr,
       g.totalPy.toFixed(1),
@@ -740,6 +859,7 @@ function runIncidenceAggregation(irTables, params) {
     sites: [...distinctSites],
     strataCount: groups.size,
     censoredSiteEntries: totalCensored,
+    duplicateSiteGroups,
   }, null, 2);
 
   const stats = {
@@ -749,7 +869,10 @@ function runIncidenceAggregation(irTables, params) {
     'Censored Site Cells': totalCensored,
   };
 
-  const note = `Pooled incidence rates across ${distinctSites.size} sites and ${groups.size} strata.${totalCensored > 0 ? ` Preserved ${totalCensored} OHDSI-censored (<k) site cells as exact lower/upper case & rate bounds rather than dropping them.` : ' Uncensored rates include Byar Poisson 95% CIs and site dispersion tests.'}`;
+  const dupNote = duplicateSiteGroups > 0
+    ? ` Warning: ${duplicateSiteGroups} stratum/strata contain multiple rows from the same site.`
+    : '';
+  const note = `Pooled incidence rates across ${distinctSites.size} sites and ${groups.size} strata.${totalCensored > 0 ? ` Preserved ${totalCensored} OHDSI-censored (<k) site cells as exact lower/upper case & rate bounds rather than dropping them.` : ' Uncensored rates include Byar Poisson 95% CIs and site dispersion tests.'}${dupNote}`;
 
   return {
     headers,
@@ -777,6 +900,7 @@ function runIncidenceAggregation(irTables, params) {
       sitesCount: distinctSites.size,
       strataCount: groups.size,
       censoredSiteEntries: totalCensored,
+      duplicateSiteGroups,
     },
   };
 }

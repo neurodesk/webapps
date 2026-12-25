@@ -3,6 +3,7 @@ import {
   daysBetween,
   formatPValue,
   isSuppressedCount,
+  normalizeId,
   parseIsoDate,
   toCsv,
 } from './privacy.js';
@@ -241,8 +242,8 @@ function tryExtractEstimateCsv(tables) {
     const logCol = ['log_rr', 'log_hr', 'log_or', 'logrr', 'estimate_log'].find(c => acc.has(c));
     const seCol = ['se_log_rr', 'se_log_hr', 'se_log_or', 'selogrr', 'se'].find(c => acc.has(c));
     const rrCol = ['rr', 'hr', 'or', 'irr', 'estimate'].find(c => acc.has(c));
-    const loCol = ['ci_lower', 'ci_95_lower', 'ci95lb', 'lower'].find(c => acc.has(c));
-    const hiCol = ['ci_upper', 'ci_95_upper', 'ci95ub', 'upper'].find(c => acc.has(c));
+    const loCol = ['ci_lower', 'ci_95_lower', 'ci_95_lb', 'ci95lb', 'lower'].find(c => acc.has(c));
+    const hiCol = ['ci_upper', 'ci_95_upper', 'ci_95_ub', 'ci95ub', 'upper'].find(c => acc.has(c));
     const hasLogSe = Boolean(logCol && seCol);
     const hasRrCi = Boolean(rrCol && loCol && hiCol);
     if (!hasLogSe && !hasRrCi) continue;
@@ -250,25 +251,35 @@ function tryExtractEstimateCsv(tables) {
     const siteCol = ['site', 'database', 'database_id', 'cdm_source', 'label', 'study'].find(c => acc.has(c));
     const typeCol = ['estimate_type', 'type', 'role', 'control_type'].find(c => acc.has(c));
     const outCol = ['outcome_name', 'outcome', 'outcome_id'].find(c => acc.has(c));
+    const analysisCol = ['analysis_id', 'analysis_name', 'analysis'].find(c => acc.has(c));
+    const tcCol = ['target_comparator_id', 'comparison', 'comparison_name'].find(c => acc.has(c));
+    const targetCol = ['target_id', 'target_name', 'target_cohort_id'].find(c => acc.has(c));
+    const compCol = ['comparator_id', 'comparator_name', 'comparator_cohort_id'].find(c => acc.has(c));
 
     const targetEsts = [];
     const negEsts = [];
     const sIdx = siteCol ? acc.index(siteCol) : -1;
     const tIdx = typeCol ? acc.index(typeCol) : -1;
     const oIdx = outCol ? acc.index(outCol) : -1;
+    const aIdx = analysisCol ? acc.index(analysisCol) : -1;
+    const tcIdx = tcCol ? acc.index(tcCol) : -1;
+    const tgIdx = targetCol ? acc.index(targetCol) : -1;
+    const cpIdx = compCol ? acc.index(compCol) : -1;
     const lIdx = logCol ? acc.index(logCol) : -1;
     const seIdx = seCol ? acc.index(seCol) : -1;
     const rIdx = rrCol ? acc.index(rrCol) : -1;
     const loIdx = loCol ? acc.index(loCol) : -1;
     const hiIdx = hiCol ? acc.index(hiCol) : -1;
 
+    const hasVal = cell => cell !== null && cell !== undefined && String(cell).trim() !== '';
+
     acc.rows.forEach((r, rowNum) => {
       let logRr = NaN;
       let se = NaN;
-      if (hasLogSe && r[lIdx] !== null && r[seIdx] !== null) {
+      if (hasLogSe && hasVal(r[lIdx]) && hasVal(r[seIdx])) {
         logRr = Number(r[lIdx]);
         se = Number(r[seIdx]);
-      } else if (hasRrCi && r[rIdx] !== null && r[loIdx] !== null && r[hiIdx] !== null) {
+      } else if (hasRrCi && hasVal(r[rIdx]) && hasVal(r[loIdx]) && hasVal(r[hiIdx])) {
         const rr = Number(r[rIdx]);
         const lo = Number(r[loIdx]);
         const hi = Number(r[hiIdx]);
@@ -279,19 +290,52 @@ function tryExtractEstimateCsv(tables) {
       }
       if (!Number.isFinite(logRr) || !Number.isFinite(se) || se <= 0) return;
 
-      const siteName = sIdx >= 0 && r[sIdx] !== null ? String(r[sIdx]).trim() : `Site ${rowNum + 1}`;
-      const outcome = oIdx >= 0 && r[oIdx] !== null ? String(r[oIdx]).trim() : 'Primary outcome';
-      const rawType = tIdx >= 0 && r[tIdx] !== null ? String(r[tIdx]).trim().toLowerCase() : 'target';
+      const rawSite = sIdx >= 0 && hasVal(r[sIdx]) ? String(r[sIdx]).trim() : '';
+      const siteName = rawSite
+        ? (siteCol === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
+        : `Site ${rowNum + 1}`;
+
+      const rawOut = oIdx >= 0 && hasVal(r[oIdx]) ? String(r[oIdx]).trim() : '';
+      const outcome = rawOut
+        ? (outCol === 'outcome_id' ? `Outcome ${normalizeId(rawOut) ?? rawOut}` : rawOut)
+        : 'Primary outcome';
+
+      const rawAnalysis = aIdx >= 0 && hasVal(r[aIdx]) ? String(r[aIdx]).trim() : '';
+      const analysis = rawAnalysis
+        ? (analysisCol === 'analysis_id' ? `Analysis ${normalizeId(rawAnalysis) ?? rawAnalysis}` : rawAnalysis)
+        : '';
+
+      let comparison = '';
+      if (tcIdx >= 0 && hasVal(r[tcIdx])) {
+        const rawTc = String(r[tcIdx]).trim();
+        comparison = tcCol === 'target_comparator_id' ? `TC ${normalizeId(rawTc) ?? rawTc}` : rawTc;
+      } else if (tgIdx >= 0 && cpIdx >= 0 && hasVal(r[tgIdx]) && hasVal(r[cpIdx])) {
+        const tVal = targetCol.endsWith('_id') ? (normalizeId(r[tgIdx]) ?? String(r[tgIdx]).trim()) : String(r[tgIdx]).trim();
+        const cVal = compCol.endsWith('_id') ? (normalizeId(r[cpIdx]) ?? String(r[cpIdx]).trim()) : String(r[cpIdx]).trim();
+        comparison = `${tVal} vs ${cVal}`;
+      }
+
+      const rawType = tIdx >= 0 && hasVal(r[tIdx]) ? String(r[tIdx]).trim().toLowerCase() : 'target';
       // Explicitly exclude positive controls from BOTH the empirical null and primary target pooling
       // (anchored so words like "composite", "exposure" or "purpose" are NOT dropped!)
       if (/^(?:pos|positive|pc)(?:$|[_ -])|positive[_ -]?control|\bpc\b/.test(rawType)) return;
       const isNc = /^(?:neg|negative|null|nc)(?:$|[_ -])|negative[_ -]?control|\bnc\b/.test(rawType);
-      const rec = { siteName, outcome, logRr, se, isNegativeControl: isNc };
+      const rec = { siteName, outcome, analysis, comparison, logRr, se, isNegativeControl: isNc };
       if (isNc) negEsts.push(rec);
       else targetEsts.push(rec);
     });
 
     if (targetEsts.length || negEsts.length) {
+      const distinctComparisons = new Set(targetEsts.map(e => e.comparison).filter(Boolean));
+      const showComparison = distinctComparisons.size > 1;
+      for (const rec of targetEsts) {
+        rec.groupKey = [rec.comparison, rec.outcome, rec.analysis].join('\u0000');
+        const labelParts = [];
+        if (showComparison && rec.comparison) labelParts.push(rec.comparison);
+        labelParts.push(rec.outcome);
+        if (rec.analysis) labelParts.push(rec.analysis);
+        rec.groupLabel = labelParts.join(' · ');
+      }
       return { sourceTable: name, targetEsts, negEsts };
     }
   }
@@ -506,43 +550,61 @@ export function runMetaCalibration(bundle, params = {}) {
     throw new Error(`All local OMOP target/comparator strata have arm event counts below minCellCount (${minCellCount}); estimates withheld to prevent small-cell disclosure.`);
   }
 
-  const meta = poolMetaAnalysis(activeTargets);
-  if (!meta) {
-    throw new Error('No valid target estimates (finite log_rr and positive se_log_rr) found.');
+  // Partition target estimates by (comparison, outcome, analysis) so distinct outcomes/analyses
+  // are never pooled together into one risk ratio.
+  const groupMap = new Map();
+  for (const e of activeTargets) {
+    const key = e.groupKey ?? e.outcome ?? 'Primary outcome';
+    const label = e.groupLabel ?? e.outcome ?? 'Primary outcome';
+    let grp = groupMap.get(key);
+    if (!grp) {
+      grp = {
+        key,
+        label,
+        comparison: e.comparison ?? '',
+        analysis: e.analysis ?? '',
+        estimates: [],
+      };
+      groupMap.set(key, grp);
+    }
+    grp.estimates.push(e);
   }
+  const targetGroups = [...groupMap.values()];
 
-  // Per-site calibration BEFORE pooling (Schuemie 2018 federated standard) when every target site has >= 3 site-level NCs;
-  // otherwise fit a single study-level empirical null and clearly label pooled-level calibration.
-  const ncsBySite = new Map();
-  for (const nc of activeNegs) {
-    let list = ncsBySite.get(nc.siteName);
-    if (!list) {
-      list = [];
-      ncsBySite.set(nc.siteName, list);
+  const calibrateGroup = (grpEstimates, grpNegs) => {
+    const meta = poolMetaAnalysis(grpEstimates);
+    if (!meta) return null;
+    const ncsBySite = new Map();
+    for (const nc of grpNegs) {
+      let list = ncsBySite.get(nc.siteName);
+      if (!list) {
+        list = [];
+        ncsBySite.set(nc.siteName, list);
+      }
+      list.push(nc);
     }
-    list.push(nc);
-  }
-  const canCalibratePerSite = activeTargets.length >= 2 && activeTargets.every(t => (ncsBySite.get(t.siteName)?.length ?? 0) >= 3);
-
-  let empNull = fitEmpiricalNull(activeNegs);
-  let calRandom = null;
-  let calibrationScope = 'none';
-  if (canCalibratePerSite) {
-    const calibratedSites = [];
-    for (const t of activeTargets) {
-      const siteNull = fitEmpiricalNull(ncsBySite.get(t.siteName));
-      if (siteNull) calibratedSites.push(calibrateEstimate(t.logRr, t.se, siteNull));
+    const canCalibratePerSite = grpEstimates.length >= 2 && grpEstimates.every(t => (ncsBySite.get(t.siteName)?.length ?? 0) >= 3);
+    const empNull = fitEmpiricalNull(grpNegs);
+    let calRandom = null;
+    let calibrationScope = 'none';
+    if (canCalibratePerSite) {
+      const calibratedSites = [];
+      for (const t of grpEstimates) {
+        const siteNull = fitEmpiricalNull(ncsBySite.get(t.siteName));
+        if (siteNull) calibratedSites.push(calibrateEstimate(t.logRr, t.se, siteNull));
+      }
+      if (calibratedSites.length === grpEstimates.length) {
+        const calMeta = poolMetaAnalysis(calibratedSites);
+        calRandom = calMeta?.random ?? null;
+        calibrationScope = 'per-site-before-pooling';
+      }
     }
-    if (calibratedSites.length === activeTargets.length) {
-      const calMeta = poolMetaAnalysis(calibratedSites);
-      calRandom = calMeta?.random ?? null;
-      calibrationScope = 'per-site-before-pooling';
+    if (!calRandom && empNull) {
+      calRandom = calibrateEstimate(meta.random.logRr, meta.random.se, empNull);
+      calibrationScope = 'pooled-level';
     }
-  }
-  if (!calRandom && empNull) {
-    calRandom = calibrateEstimate(meta.random.logRr, meta.random.se, empNull);
-    calibrationScope = 'pooled-level';
-  }
+    return { meta, empNull, calRandom, calibrationScope, canCalibratePerSite, ncsBySite };
+  };
 
   const fmtP = p => formatPValue(p);
   const fmtRow = (role, label, outcome, est, extra = '') => [
@@ -557,8 +619,154 @@ export function runMetaCalibration(bundle, params = {}) {
     fmtP(est.p),
     extra,
   ];
-
   const headers = ['role', 'site_or_summary', 'outcome', 'rr_or_hr', 'ci_95_lower', 'ci_95_upper', 'log_rr', 'se_log_rr', 'p_value', 'notes'];
+  const ncHeaders = ['negative_control', 'site', 'rr', 'ci_95_lower', 'ci_95_upper', 'uncal_p', 'cal_p'];
+
+  if (targetGroups.length > 1) {
+    const rows = [];
+    const forestItems = [];
+    const groupSummaries = [];
+    let duplicateSiteGroups = 0;
+
+    for (const grp of targetGroups) {
+      const matchedNegs = activeNegs.filter(nc => (
+        (!grp.comparison || !nc.comparison || nc.comparison === grp.comparison)
+        && (!grp.analysis || !nc.analysis || nc.analysis === grp.analysis)
+      ));
+      const grpNegs = matchedNegs.length >= 3 ? matchedNegs : activeNegs;
+      const res = calibrateGroup(grp.estimates, grpNegs);
+      if (!res) continue;
+
+      const distinctGroupSites = new Set(grp.estimates.map(e => e.siteName));
+      const hasDupSite = grp.estimates.length > distinctGroupSites.size;
+      if (hasDupSite) duplicateSiteGroups += 1;
+      const dupNote = hasDupSite ? `; ${distinctGroupSites.size} unique sites (${grp.estimates.length} rows)` : '';
+
+      rows.push(fmtRow(
+        'Pooled (Random)',
+        `DerSimonian–Laird RE (k=${res.meta.k})`,
+        grp.label,
+        res.meta.random,
+        `I²=${res.meta.I2.toFixed(1)}%, τ=${res.meta.tau.toFixed(3)}${dupNote}`,
+      ));
+
+      if (res.calRandom) {
+        const scopeNote = res.calibrationScope === 'per-site-before-pooling'
+          ? 'Per-site empirical null before RE pooling'
+          : `Pooled-level null (μ=${res.empNull.mu.toFixed(3)}, σ=${res.empNull.sigma.toFixed(3)})`;
+        rows.push(fmtRow('Calibrated (OHDSI)', 'Empirically calibrated RE', grp.label, res.calRandom, scopeNote));
+      }
+
+      if (forestItems.length < 20) {
+        forestItems.push({
+          label: `${grp.label} (k=${res.meta.k})`,
+          estimate: res.meta.random.rr,
+          lower: res.meta.random.lower,
+          upper: res.meta.random.upper,
+          summary: false,
+        });
+      }
+
+      groupSummaries.push({
+        label: grp.label,
+        k: res.meta.k,
+        distinctSites: distinctGroupSites.size,
+        fixed: res.meta.fixed,
+        random: res.meta.random,
+        Q: Number(res.meta.Q.toFixed(3)),
+        I2: Number(res.meta.I2.toFixed(1)),
+        tau2: Number(res.meta.tau2.toFixed(5)),
+        tau: Number(res.meta.tau.toFixed(4)),
+        empiricalNull: res.empNull,
+        calibratedRandom: res.calRandom,
+        calibrationScope: res.calibrationScope,
+      });
+    }
+
+    if (!groupSummaries.length) {
+      throw new Error('No valid target estimates (finite log_rr and positive se_log_rr) found.');
+    }
+
+    const primary = groupSummaries[0];
+    const allDistinctSites = new Set(activeTargets.map(e => e.siteName));
+    const overallNull = fitEmpiricalNull(activeNegs);
+    const ncRows = activeNegs.map(e => {
+      const rr = Math.exp(e.logRr);
+      const lo = Math.exp(e.logRr - Z_95 * e.se);
+      const hi = Math.exp(e.logRr + Z_95 * e.se);
+      const uP = normalTwoSidedP(e.logRr / e.se);
+      const cP = overallNull ? calibrateEstimate(e.logRr, e.se, overallNull).p : null;
+      return [
+        e.outcome,
+        e.siteName,
+        Number(rr.toFixed(3)),
+        Number(lo.toFixed(3)),
+        Number(hi.toFixed(3)),
+        fmtP(uP),
+        cP !== null ? fmtP(cP) : '—',
+      ];
+    });
+
+    const dupWarn = duplicateSiteGroups > 0
+      ? ` Warning: ${duplicateSiteGroups} group(s) contain multiple rows from the same site.`
+      : '';
+
+    return {
+      headers,
+      rows,
+      count: rows.length,
+      csv: toCsv(headers, rows, { spreadsheetSafe: true }),
+      transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
+      negativeControlsCsv: ncRows.length ? toCsv(ncHeaders, ncRows, { spreadsheetSafe: true }) : '',
+      stats: {
+        'Groups Pooled': groupSummaries.length,
+        'Contributing Sites': allDistinctSites.size,
+        'Primary Group': `${primary.label} (k=${primary.k})`,
+        'Random-Effects RR': `${primary.random.rr.toFixed(2)} (${primary.random.lower.toFixed(2)}–${primary.random.upper.toFixed(2)})`,
+        'Negative Controls': String(activeNegs.length),
+        'Calibrated RR (p)': primary.calibratedRandom
+          ? `${primary.calibratedRandom.rr.toFixed(2)} (${primary.calibratedRandom.lower.toFixed(2)}–${primary.calibratedRandom.upper.toFixed(2)}; p=${fmtP(primary.calibratedRandom.p)})`
+          : '—',
+      },
+      details: {
+        mode,
+        calibrationScope: primary.calibrationScope,
+        groupCount: groupSummaries.length,
+        distinctSites: allDistinctSites.size,
+        k: primary.k,
+        fixed: primary.fixed,
+        random: primary.random,
+        Q: primary.Q,
+        I2: primary.I2,
+        tau2: primary.tau2,
+        tau: primary.tau,
+        empiricalNull: primary.empiricalNull,
+        calibratedRandom: primary.calibratedRandom,
+        groups: groupSummaries,
+        anyLocalSup,
+        minCellCount,
+        table: ncRows.length ? { headers: ncHeaders, rows: ncRows, count: ncRows.length } : null,
+      },
+      plot: {
+        kind: 'forest',
+        title: `Meta-analysis by outcome/analysis (${groupSummaries.length} groups, RE)`,
+        xLabel: 'Rate / Risk Ratio (log scale, dashed line = 1.0)',
+        items: forestItems,
+      },
+      note: `Detected ${groupSummaries.length} distinct outcome/analysis groups across ${allDistinctSites.size} unique sites (${activeTargets.length} site estimates); pooled each group separately via DerSimonian–Laird random-effects meta-analysis rather than combining across outcomes. Primary group "${primary.label}" (k=${primary.k}): RR ${primary.random.rr.toFixed(2)} (95% CI ${primary.random.lower.toFixed(2)}–${primary.random.upper.toFixed(2)}, I² = ${primary.I2.toFixed(1)}%).${dupWarn}${activeNegs.length < 3 ? ' Add >= 3 negative controls to enable OHDSI empirical calibration.' : ''}`,
+    };
+  }
+
+  const singleRes = calibrateGroup(activeTargets, activeNegs);
+  if (!singleRes) {
+    throw new Error('No valid target estimates (finite log_rr and positive se_log_rr) found.');
+  }
+  const { meta, empNull, calRandom, calibrationScope, canCalibratePerSite, ncsBySite } = singleRes;
+  const distinctSingleSites = new Set(activeTargets.map(e => e.siteName));
+  const singleDupWarn = activeTargets.length > distinctSingleSites.size
+    ? ` Warning: ${activeTargets.length} rows span only ${distinctSingleSites.size} unique site(s); duplicate site estimates are not independent.`
+    : '';
+
   const rows = [];
   const forestItems = [];
 
@@ -567,11 +775,11 @@ export function runMetaCalibration(bundle, params = {}) {
     const lo = Math.exp(e.logRr - Z_95 * e.se);
     const hi = Math.exp(e.logRr + Z_95 * e.se);
     const p = normalTwoSidedP(e.logRr / e.se);
-    rows.push(fmtRow('Site estimate', e.siteName, e.outcome, { logRr: e.logRr, se: e.se, rr, lower: lo, upper: hi, p }, 'Uncalibrated'));
+    rows.push(fmtRow('Site estimate', e.siteName, e.groupLabel ?? e.outcome, { logRr: e.logRr, se: e.se, rr, lower: lo, upper: hi, p }, 'Uncalibrated'));
     forestItems.push({ label: e.siteName, estimate: rr, lower: lo, upper: hi, summary: false });
   }
 
-  const primaryOutcome = activeTargets[0]?.outcome ?? 'Primary outcome';
+  const primaryOutcome = targetGroups[0]?.label ?? activeTargets[0]?.outcome ?? 'Primary outcome';
   rows.push(fmtRow('Pooled (Fixed)', 'Fixed-effect IVW', primaryOutcome, meta.fixed, `k=${meta.k}`));
   rows.push(fmtRow('Pooled (Random)', 'DerSimonian–Laird RE', primaryOutcome, meta.random, `I²=${meta.I2.toFixed(1)}%, τ=${meta.tau.toFixed(3)}`));
   forestItems.push({ label: 'Pooled (Random-effects)', estimate: meta.random.rr, lower: meta.random.lower, upper: meta.random.upper, summary: true });
@@ -584,7 +792,6 @@ export function runMetaCalibration(bundle, params = {}) {
     forestItems.push({ label: 'Calibrated (Empirical Null)', estimate: calRandom.rr, lower: calRandom.lower, upper: calRandom.upper, summary: true });
   }
 
-  const ncHeaders = ['negative_control', 'site', 'rr', 'ci_95_lower', 'ci_95_upper', 'uncal_p', 'cal_p'];
   const ncRows = activeNegs.map(e => {
     const rr = Math.exp(e.logRr);
     const lo = Math.exp(e.logRr - Z_95 * e.se);
@@ -621,6 +828,8 @@ export function runMetaCalibration(bundle, params = {}) {
     details: {
       mode,
       calibrationScope,
+      groupCount: 1,
+      distinctSites: distinctSingleSites.size,
       k: meta.k,
       fixed: meta.fixed,
       random: meta.random,
@@ -640,6 +849,6 @@ export function runMetaCalibration(bundle, params = {}) {
       xLabel: 'Rate / Risk Ratio (log scale, dashed line = 1.0)',
       items: forestItems,
     },
-    note: `Pooled ${meta.k} estimate(s) via inverse-variance fixed & DerSimonian–Laird random-effects meta-analysis (I² = ${meta.I2.toFixed(1)}%).${calRandom ? ` Applied OHDSI empirical calibration (${calibrationScope}; ${activeNegs.length} negative controls${empNull ? `, μ = ${empNull.mu.toFixed(3)}, σ = ${empNull.sigma.toFixed(3)}` : ''}).` : ' Add >= 3 negative controls to enable OHDSI empirical calibration.'}${mode === 'local-omop-cdm' ? ' Local CDM mode is an unadjusted single-database demonstration across calendar-era strata (disjoint ever-exposed arms without washout); upload per-database estimate CSVs for formal federated network synthesis.' : ''}`,
+    note: `Pooled ${meta.k} estimate(s) via inverse-variance fixed & DerSimonian–Laird random-effects meta-analysis (I² = ${meta.I2.toFixed(1)}%).${singleDupWarn}${calRandom ? ` Applied OHDSI empirical calibration (${calibrationScope}; ${activeNegs.length} negative controls${empNull ? `, μ = ${empNull.mu.toFixed(3)}, σ = ${empNull.sigma.toFixed(3)}` : ''}).` : ' Add >= 3 negative controls to enable OHDSI empirical calibration.'}${mode === 'local-omop-cdm' ? ' Local CDM mode is an unadjusted single-database demonstration across calendar-era strata (disjoint ever-exposed arms without washout); upload per-database estimate CSVs for formal federated network synthesis.' : ''}`,
   };
 }
