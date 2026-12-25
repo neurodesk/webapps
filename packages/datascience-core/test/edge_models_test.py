@@ -253,6 +253,11 @@ class EdgeModelsTests(unittest.TestCase):
         self.assertAlmostEqual(res_d15["stats"]["Mean difference"], -0.5, places=12)
         self.assertAlmostEqual(res_d15["stats"]["Two-sided p"], 2 / comb(10, 5), delta=0.006)
 
+        # Sub-float64 positive decimal within 400-digit scale (1e-324): must not underflow to 0.
+        subnormal_dec = [["group", "value"]] + [["A", "0"]] * 5 + [["B", "1e-324"]] * 4 + [["B", "1"]]
+        res_sub = analyze("bootstrap-explorer", subnormal_dec, method="Permutation", column="value", group="group", repeats=4000, seed=43)
+        self.assertAlmostEqual(res_sub["stats"]["Two-sided p"], 2 / comb(10, 5), delta=0.006)
+
     def test_survival_median_handles_exact_half_float_product(self):
         # Uncensored n=24 has S(t_12) = 12/24 = 0.5 exactly, which accumulates as 0.5000000000000001
         # in IEEE-754 float64. Reference: lifelines / exact KM definition min{t : S(t) <= 0.5}.

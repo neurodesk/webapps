@@ -2,15 +2,16 @@ from decimal import Decimal, InvalidOperation
 
 
 def _parse_decimal(cell):
-    val = float(cell)
-    if val == 0.0:
-        return Decimal(0)
     try:
         dec = Decimal(cell.strip())
     except InvalidOperation:
-        dec = Decimal(repr(val))
-    if not dec.is_finite() or -dec.as_tuple().exponent > 400 or dec.adjusted() > 400:
-        dec = Decimal(repr(val))
+        dec = Decimal(repr(float(cell)))
+    if not dec.is_finite():
+        dec = Decimal(repr(float(cell)))
+    if dec.is_zero():
+        return Decimal(0)
+    if -dec.as_tuple().exponent > 400 or dec.adjusted() > 400:
+        dec = Decimal(repr(float(cell)))
     return dec
 
 
