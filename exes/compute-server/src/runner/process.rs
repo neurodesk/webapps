@@ -87,7 +87,11 @@ pub async fn run_process(
     if let KillStrategy::RemoveContainer { name, limit } = kill {
         if cancelled || !status.success() {
             let removed = remove_container(program, &name, limit).await;
-            if cancelled && matches!(removed, Ok(false)) {
+            let may_come_back = match removed {
+                Ok(found) => cancelled && !found,
+                Err(_) => true,
+            };
+            if may_come_back {
                 tokio::spawn(remove_late_container(program.to_string(), name));
             }
             termination = removed.map(|_| ());
@@ -169,15 +173,20 @@ pub fn reconcile(kind: crate::config::RunnerKind, id: &str) -> io::Result<()> {
 }
 
 /// Removes a container that Docker was still creating when its `docker run` was
-/// killed. Nothing starts it any more, so its job does not wait for it. On a
-/// busy host it appeared after up to 6 s. A try is short, as shutdown awaits it.
+/// killed, or one that runs on while Docker does not answer. Nothing starts the
+/// first any more, so its job does not wait for it. On a busy host it appeared
+/// after up to 6 s. No job starts before Docker answers, so the second is gone
+/// soon after. A try is short, as shutdown awaits it.
 async fn remove_late_container(docker: String, name: String) {
-    let limit = Duration::from_secs(5);
-    for seconds in [1, 2, 4, 8, 16, 32] {
-        tokio::time::sleep(Duration::from_secs(seconds)).await;
-        if let Ok(true) = remove_container(&docker, &name, limit).await {
-            return;
-        }
+    const LONGEST: Duration = Duration::from_secs(32);
+    let mut pause = Duration::from_secs(1);
+    while pause <= LONGEST {
+        tokio::time::sleep(pause).await;
+        pause = match remove_container(&docker, &name, Duration::from_secs(5)).await {
+            Ok(true) => return,
+            Ok(false) => 2 * pause,
+            Err(_) => LONGEST.min(2 * pause),
+        };
     }
 }
 
@@ -411,13 +420,23 @@ esac
     }
 
     #[tokio::test]
-    async fn a_container_that_may_still_run_is_an_error() {
+    async fn a_container_that_may_still_run_is_an_error_until_docker_answers() {
         for name in ["running", "lost"] {
             let dir = tempfile::tempdir().unwrap();
-            std::fs::write(dir.path().join("down"), "").unwrap();
+            let (container, down) = (dir.path().join(name), dir.path().join("down"));
+            std::fs::write(&down, "").unwrap();
             let limit = Duration::from_millis(500);
             let error = ended(docker(dir.path()), name, limit).await.unwrap_err();
             assert!(error.to_string().contains("did not confirm"), "{error}");
+            assert!(container.exists());
+            std::fs::remove_file(down).unwrap();
+            let removed = async {
+                while container.exists() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            };
+            let removed = tokio::time::timeout(Duration::from_secs(30), removed).await;
+            removed.expect("the container is left behind");
         }
     }
 }
