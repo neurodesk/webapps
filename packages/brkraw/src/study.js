@@ -46,15 +46,19 @@ function findStudyEntries(paths, studyIndex = 0) {
 
   // Match `<prefix?><scanId>/pdata/<recoId>/2dseq` or `<prefix?><scanId>/pdata/<recoId>/visu_pars`
   const prefixScans = new Map();
-  const scanRe = /^(.*?)(\d+)\/pdata\/(\d+)\/(2dseq|visu_pars)$/;
   for (const entry of clean) {
-    const m = scanRe.exec(entry.norm);
-    if (m) {
-      const prefix = m[1];
-      const scanId = Number.parseInt(m[2], 10);
-      if (!prefixScans.has(prefix)) prefixScans.set(prefix, new Set());
-      prefixScans.get(prefix).add(scanId);
-    }
+    const parts = entry.norm.split('/');
+    if (parts.length < 4) continue;
+    const file = parts[parts.length - 1];
+    if (file !== '2dseq' && file !== 'visu_pars') continue;
+    if (parts[parts.length - 3] !== 'pdata') continue;
+    const scanSeg = parts[parts.length - 4];
+    const recoSeg = parts[parts.length - 2];
+    if (!/^\d+$/.test(scanSeg) || !/^\d+$/.test(recoSeg)) continue;
+    const prefix = parts.length > 4 ? `${parts.slice(0, -4).join('/')}/` : '';
+    const scanId = Number.parseInt(scanSeg, 10);
+    if (!prefixScans.has(prefix)) prefixScans.set(prefix, new Set());
+    prefixScans.get(prefix).add(scanId);
   }
   if (prefixScans.size === 0) {
     throw new Error('No Bruker ParaVision scans found (expected <scan>/pdata/<reco>/visu_pars and 2dseq).');
@@ -315,7 +319,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, st
   }
 
   return {
-    studyName: studyPrefix.replace(/\/+$/, '').split('/').pop() || 'bruker_study',
+    studyName: studyPrefix.split('/').filter(Boolean).pop() || 'bruker_study',
     softwareVersion,
     subjectType: firstReco?.subjectType ?? null,
     subjectPosition: firstReco?.subjectPosition ?? null,
