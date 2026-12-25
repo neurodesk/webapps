@@ -18,6 +18,7 @@ import { readNpz } from "../src/npz.js";
 import { greyColours, mriGrey, readTransformGrid, sheetSliceSpan } from "../src/result.js";
 import { syntheticTransformGrid } from "../test/npz-fixture.mjs";
 import { fakeGpu } from "./fake-gpu.mjs";
+import { holdMri } from "./hold-mri.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 import { execFileSync } from "node:child_process";
 import { selectExample } from "../../../test-utils/load-example.mjs";
@@ -776,6 +777,23 @@ test.describe("examples", () => {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 60000 });
     await expect(page.locator("#mriInfo")).toContainText(first.files[0].name);
     await expect(page.locator("#histologyInfo")).toContainText(first.files[2].name);
+  });
+
+  for (const stage of ["read", "drawn"]) test(`a slide chosen while an example's MRI is ${stage} is loaded without the rest of the example`, async ({ page }) => {
+    await serveExampleFixtures(page);
+    await holdMri(page, stage);
+    await open(page);
+    await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(examples[0].id);
+    await page.waitForFunction(() => window.mriHeld);
+    await page.locator("#histologyInput").setInputFiles(section);
+    await page.evaluate(() => window.releaseMri());
+    await expect(page.locator("#histologyInfo")).toContainText(section.name, { timeout: 30000 });
+    await expect(page.locator("#mriInfo")).toBeHidden();
+    await expect(page.locator("#brainMaskInfo")).toBeHidden();
+    await expect(page.locator("#orientation")).toHaveValue("");
+    // There is no MRI to cut either.
+    await page.locator("#orientation").selectOption("coronal");
+    await expect(page.locator("#sliceIndex")).toBeDisabled();
   });
 
   test("cancelling an example download permits a retry", async ({ page }) => {

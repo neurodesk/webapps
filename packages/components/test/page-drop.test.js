@@ -198,18 +198,17 @@ test('Undo stays available through a slow import, then gives the user a fresh in
 });
 
 test('Undo stays available through a slow import whose input keeps taking files', async t => {
-  const { window, input, pick, drop, undo } = dropSession('<div id="field"><input type="file" data-neurodesk-input="image"></div>', t);
-  const field = window.document.querySelector('#field');
+  const { window, input, pick, drop, undo } = dropSession('<input type="file" data-neurodesk-input="image" data-queues>', t);
   let expire;
+  let loading = true;
   window.setTimeout = callback => { expire = callback; };
-  window.document[Symbol.for('neurodesk.progressManager')] = { isRunActive: () => true };
+  window.document[Symbol.for('neurodesk.progressManager')] = { isRunActive: () => loading };
   pick('original.nii');
   await drop('replacement.nii');
-  field.setAttribute('aria-busy', 'true');
   expire();
   assert.equal(input.disabled, false);
   assert.ok(undo(), 'the replacement is still loading');
-  field.setAttribute('aria-busy', 'false');
+  loading = false;
   expire();
   assert.equal(undo(), null);
 });

@@ -1,9 +1,10 @@
 // Files that arrive while others load: dropped on their field, on a mask field or anywhere on the
-// page, they are loaded next instead of being ignored. Reading the first file waits until the test
+// page, they are loaded after them instead of being ignored. Reading the MRI waits until the test
 // lets it go, so that every drop falls within its load.
 import { test, expect } from "@playwright/test";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
+import { holdMri } from "./hold-mri.mjs";
 
 const NIFTI = "application/octet-stream";
 const volume = (value) => syntheticNifti({ dims: [24, 28, 20], spacing: [1, 1, 1], value });
@@ -14,18 +15,8 @@ const slide = { name: "sub-01_sample-A_stain-HE_BF.tif", mimeType: "image/tiff",
 const tissueMask = { ...slide, name: "sub-01_sample-A_stain-HE_desc-tissue_mask.tif" };
 test.use({ serviceWorkers: "block" });
 
-async function open(page) {
-  await page.addInitScript(() => {
-    const read = File.prototype.arrayBuffer;
-    const released = new Promise((resolve, reject) => {
-      window.releaseMri = resolve;
-      window.failMri = () => reject(new Error("The file could not be found."));
-    });
-    File.prototype.arrayBuffer = async function arrayBuffer() {
-      if (/T1w/.test(this.name)) await released;
-      return read.call(this);
-    };
-  });
+async function open(page, stage) {
+  await holdMri(page, stage);
   await page.goto("/");
   await expect(page.locator("#mriInput")).toBeEnabled({ timeout: 30000 });
 }
@@ -33,6 +24,7 @@ async function open(page) {
 async function startMri(page) {
   await page.locator("#mriInput").setInputFiles(mri);
   await expect(page.locator("#statusText")).toHaveText(`Loading ${mri.name}…`);
+  await page.waitForFunction(() => window.mriHeld);
 }
 
 /** A file dragged from the desktop onto `target`; the page must accept the drag for a drop to follow. */
@@ -47,11 +39,11 @@ async function drop(page, target, file) {
 }
 
 for (const [where, target] of [["its field", "#histologyDrop .nd-file"], ["the viewer", "#viewer"]]) {
-  test(`a slide dropped on ${where} while the MRI loads is loaded next`, async ({ page }) => {
+  test(`a slide dropped on ${where} while the MRI loads is loaded after it`, async ({ page }) => {
     await open(page);
     await startMri(page);
     await drop(page, target, slide);
-    await expect(page.locator("#statusText")).toHaveText(`${slide.name} will load next`);
+    await expect(page.locator("#statusText")).toHaveText(`Queued: ${slide.name}`);
     await expect(page.locator("#histologyInfo")).toBeHidden();
     await page.evaluate(() => window.releaseMri());
     await expect(page.locator("#histologyInfo")).toContainText(slide.name, { timeout: 30000 });
@@ -60,12 +52,26 @@ for (const [where, target] of [["its field", "#histologyDrop .nd-file"], ["the v
   });
 }
 
-test("masks dropped while the MRI loads are loaded next", async ({ page }) => {
+test("masks and a slide dropped while the MRI loads are loaded after it, before anything else opens", async ({ page }) => {
   await open(page);
   await startMri(page);
   await drop(page, "#brainMaskDrop", brainMask);
   await drop(page, "#tissueMaskDrop", tissueMask);
+  await drop(page, "#histologyDrop .nd-file", slide);
+  // What the page shows when the input mode, closed during a load, opens again.
+  await page.evaluate(() => {
+    const mode = document.getElementById("inputMode");
+    window.opened = [];
+    new MutationObserver(() => {
+      if (!mode.disabled) window.opened.push(document.getElementById("histologyInfo").textContent);
+    }).observe(mode, { attributeFilter: ["disabled"] });
+  });
+  await expect(page.locator("#inputMode")).toBeDisabled();
   await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#inputMode")).toBeEnabled({ timeout: 30000 });
+  const opened = await page.evaluate(() => window.opened);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toContain(slide.name);
   await expect(page.locator("#brainMaskInfo")).toContainText(brainMask.name, { timeout: 30000 });
   await expect(page.locator("#tissueMaskInfo")).toContainText(tissueMask.name);
   await expect(page.locator("#mriInfo")).toContainText(mri.name);
@@ -85,6 +91,64 @@ test("an MRI that fails to load is still reported after the slide that waited fo
   await page.locator("#tissueMaskInput").setInputFiles(tissueMask);
   await expect(status).toHaveText(`${tissueMask.name} loaded`);
   await expect(status).not.toHaveClass(/error/);
+});
+
+test("only the file that failed is named after the ones that waited", async ({ page }) => {
+  await open(page);
+  const broken = { ...slide, name: "sub-01_sample-B_stain-HE_BF.tif", buffer: Buffer.from("not a TIFF") };
+  await page.locator("#mriInput").setInputFiles([mri, broken]);
+  await page.waitForFunction(() => window.mriHeld);
+  await drop(page, "#brainMaskDrop", brainMask);
+  await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#brainMaskInfo")).toContainText(brainMask.name, { timeout: 30000 });
+  const status = page.locator("#statusText");
+  await expect(status).toHaveClass(/error/);
+  await expect(status).toContainText(`${brainMask.name} loaded · `);
+  await expect(status).toContainText(broken.name);
+  await expect(status).not.toContainText(mri.name);
+  await expect(page.locator("#mriInfo")).toContainText(mri.name);
+});
+
+test("an MRI cancelled while it is drawn is not kept for the slide that waited", async ({ page }) => {
+  await open(page, "drawn");
+  await startMri(page);
+  await drop(page, "#histologyDrop .nd-file", slide);
+  await page.locator("#cancelButton").click();
+  await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#histologyInfo")).toContainText(slide.name, { timeout: 30000 });
+  await expect(page.locator("#mriInfo")).toBeHidden();
+  // There is no MRI to cut either.
+  await page.locator("#orientation").selectOption("coronal");
+  await expect(page.locator("#sliceIndex")).toBeDisabled();
+});
+
+test("Undo takes a queued slide out again, and one dropped on the empty page", async ({ page }) => {
+  await open(page);
+  const undo = page.locator(".nd-status-undo");
+  // An empty page offers its first field, the MRI's, to any image.
+  await drop(page, "#viewer", slide);
+  await expect(page.locator("#histologyInfo")).toContainText(slide.name, { timeout: 30000 });
+  await undo.click();
+  await expect(page.locator("#histologyInfo")).toBeHidden();
+
+  await startMri(page);
+  await drop(page, "#viewer", slide);
+  await expect(page.locator("#statusText")).toHaveText(`Queued: ${slide.name}`);
+  await undo.click();
+  await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#mriInfo")).toContainText(mri.name, { timeout: 30000 });
+  await expect(page.locator("#statusText")).toHaveText("Histology removed");
+  await expect(page.locator("#histologyInfo")).toBeHidden();
+});
+
+test("Clear all withdraws the Undo of a drop", async ({ page }) => {
+  await open(page);
+  await drop(page, "#viewer", slide);
+  await expect(page.locator("#histologyInfo")).toContainText(slide.name, { timeout: 30000 });
+  await expect(page.locator(".nd-status-undo")).toBeVisible();
+  await page.locator("#clearAll").click();
+  await expect(page.locator("#statusText")).toHaveText("Cleared");
+  await expect(page.locator(".nd-status-undo")).toHaveCount(0);
 });
 
 test("a slide dropped while an example downloads replaces the example", async ({ page }) => {
