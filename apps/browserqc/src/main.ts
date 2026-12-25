@@ -8,7 +8,7 @@ import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-i
 import { applyLabelColormap, bindFileDrop, createInfoDialog, createConsole, createExampleSelector, createResultList, createViewerToolbar, fetchTemplateFile, ProgressManager, templatesFor, type TemplateCatalogue } from '@neurodesk/webapp-components/ui'
 import '@neurodesk/webapp-components/styles/imaging-workspace.css'
 import { registerAppAutomation, registerViewer, createNiivueAdapter, runAbortable, summarizeLabels, type OperationContext } from '@neurodesk/webapp-components/automation'
-import { downloadBlob, downloadFile, readNifti, readNiftiHeader } from '@neurodesk/webapp-components/file-io'
+import { downloadBlob, downloadFile, readNifti } from '@neurodesk/webapp-components/file-io'
 import { runSegmentation, type SegmentationBackend } from './segmentation'
 import { readImageFiles, runDcm2niix, traverseDataTransferItems } from '@neurodesk/runtime-support/dcm2niix-client'
 import { Niimath } from '@niivue/niimath'
@@ -16,7 +16,7 @@ import { AIR_TEMPLATE, finishReport, qcTissues, type QcTissues } from '@neurodes
 import { MODELS as BRAINCHOP } from '@brainchop/core'
 import { MODELS, parseModel, type Model } from './models'
 import { version as mindgrabVersion } from '@brainchop/core/package.json'
-import { bindSidecar, readQcReport, renderQc, validateScalar3dNiftiHeader } from './qc'
+import { bindSidecar, readQcReport, readScalar3dNiftiHeader, renderQc, validateScalar3dNiftiHeader } from './qc'
 import type { QcMetrics, QcReport } from './qc'
 import { clearRating, resetRating, readRating } from './rate'
 import { describeSeries } from './series'
@@ -287,8 +287,8 @@ async function loadSource(file: File, signal?: AbortSignal): Promise<void> {
   $<HTMLDetailsElement>('resultsSection').open = false
   try {
     if (/\.nii(\.gz)?$/i.test(file.name)) {
-      const header = await readNiftiHeader(file)
-      const refusal = validateScalar3dNiftiHeader(header)
+      const header = await readScalar3dNiftiHeader(file)
+      const refusal = header ? validateScalar3dNiftiHeader(header) : null
       if (refusal) throw new Error(refusal)
     }
     await nv.loadVolumes([{ url: file, name: file.name }])

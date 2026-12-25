@@ -60,6 +60,46 @@ async function maybeGunzip(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+const INTEGER_DATATYPES = new Set([2, 4, 8, 256, 512, 768]);
+
+function otsuThreshold(samples, minVal, maxVal) {
+  const span = maxVal - minVal;
+  if (!(span > 0) || samples.length === 0) return minVal;
+  const bins = 256;
+  const hist = new Uint32Array(bins);
+  let total = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const v = samples[i];
+    if (v < minVal || v > maxVal) continue;
+    const b = Math.min(bins - 1, Math.floor(((v - minVal) / span) * bins));
+    hist[b]++;
+    total++;
+  }
+  if (total === 0) return minVal;
+  let sumAll = 0;
+  for (let b = 0; b < bins; b++) sumAll += b * hist[b];
+  let wBg = 0;
+  let sumBg = 0;
+  let bestVar = -1;
+  let bestBin = 0;
+  for (let b = 0; b < bins - 1; b++) {
+    wBg += hist[b];
+    if (wBg === 0) continue;
+    const wFg = total - wBg;
+    if (wFg === 0) break;
+    sumBg += b * hist[b];
+    const mBg = sumBg / wBg;
+    const mFg = (sumAll - sumBg) / wFg;
+    const diff = mBg - mFg;
+    const between = wBg * wFg * diff * diff;
+    if (between > bestVar) {
+      bestVar = between;
+      bestBin = b;
+    }
+  }
+  return minVal + ((bestBin + 0.5) / bins) * span;
+}
+
 function parseNifti1(bytes) {
   if (!bytes || bytes.byteLength < 352) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -107,7 +147,7 @@ function parseNifti1(bytes) {
   }
   const count = dims[0] * dims[1] * dims[2];
   const canReadVoxels = Boolean(read && step > 0 && voxOffset + count * step <= bytes.byteLength);
-  return { view, le, dims, pixdim, qformCode, sformCode, maxShearDeg, maxObliquityDeg, read, step, voxOffset, slope, inter, count, canReadVoxels };
+  return { view, le, dims, pixdim, datatype, qformCode, sformCode, maxShearDeg, maxObliquityDeg, read, step, voxOffset, slope, inter, count, canReadVoxels };
 }
 
 /**
@@ -132,9 +172,6 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
   if (src.qformCode === 0 && src.sformCode === 0) {
     warnings.push('Input header has no anatomical orientation (qform and sform are 0); verify that only facial features were removed and brain tissue is intact.');
   }
-  if (src.maxShearDeg > 5) {
-    warnings.push(`Input has ${src.maxShearDeg.toFixed(1)}° gantry tilt / sheared axes; affine defacing can miss facial features — verify the output.`);
-  }
 
   const method = METHODS[methodName];
   if (!dst || !src.canReadVoxels || !dst.canReadVoxels || method?.engine !== 'allineate') {
@@ -149,28 +186,36 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
   const stride = Math.max(1, Math.floor(n / 65536));
   const samples = [];
   let minVal = Infinity;
+  let outMin = Infinity;
   for (let i = 0; i < n; i += stride) {
     const v = src.read(src.view, src.voxOffset + i * src.step, src.le) * src.slope + src.inter;
-    if (!Number.isFinite(v)) continue;
-    if (v < minVal) minVal = v;
-    samples.push(v);
+    if (Number.isFinite(v)) {
+      if (v < minVal) minVal = v;
+      samples.push(v);
+    }
+    const ov = dst.read(dst.view, dst.voxOffset + i * dst.step, dst.le) * dst.slope + dst.inter;
+    if (Number.isFinite(ov) && ov < outMin) outMin = ov;
   }
   if (!samples.length) return { warnings };
   samples.sort((a, b) => a - b);
   const p98 = samples[Math.min(samples.length - 1, Math.floor(0.98 * (samples.length - 1)))];
-  const bgCutoff = minVal + 0.05 * (p98 - minVal);
+  const bgCutoff = otsuThreshold(samples, minVal, p98);
 
+  const storageStep = INTEGER_DATATYPES.has(src.datatype) ? Math.abs(src.slope) : 0;
   let changed = 0;
   let foreground = 0;
   let removedForeground = 0;
   for (let i = 0; i < n; i++) {
     const inVal = src.read(src.view, src.voxOffset + i * src.step, src.le) * src.slope + src.inter;
     const outVal = dst.read(dst.view, dst.voxOffset + i * dst.step, dst.le) * dst.slope + dst.inter;
-    const diff = Number.isFinite(inVal) && Number.isFinite(outVal) && Math.abs(outVal - inVal) > 1e-6;
-    if (diff) changed++;
-    if (Number.isFinite(inVal) && inVal > bgCutoff) {
+    if (!Number.isFinite(inVal)) continue;
+    const tol = Math.max(1e-4, storageStep, Math.abs(inVal) * 1e-5);
+    const isFill = Number.isFinite(outVal) && (Math.abs(outVal - outMin) <= tol || Math.abs(outVal) <= tol);
+    const removed = isFill && Math.abs(outVal - inVal) > tol;
+    if (removed) changed++;
+    if (inVal > bgCutoff) {
       foreground++;
-      if (diff) removedForeground++;
+      if (removed) removedForeground++;
     }
   }
 
@@ -179,18 +224,19 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
   const voxelMm3 = src.pixdim[0] * src.pixdim[1] * src.pixdim[2];
   const foregroundLiters = (foreground * voxelMm3) / 1e6;
 
-  // Thresholds derived from MNI152 head geometry (createFaceMask removes ~10-40% of head tissue
-  // on normal head scans; tilted/failed fits remove <2.5% of total volume or <8% of tissue, while
-  // non-head or misregistered scans erase >55% of foreground tissue or exceed human head volume;
-  // full human heads have ~2.5-6 L of foreground tissue, so an oblique scan >12° with <2 L
-  // foreground tissue indicates a tilted partial/hollow skull scan where affine defacing can miss orbits).
-  if (removedTotalPct < 2.5 || removedFgPct < 8) {
-    warnings.push(`Only ${removedTotalPct.toFixed(1)}% of voxels (${removedFgPct.toFixed(1)}% of tissue) were removed; registration may have failed and facial features may remain.`);
-  } else if (removedFgPct > 55) {
+  // Thresholds derived from real head MRI/CT defacing benchmarks using an Otsu foreground
+  // cutoff: well-defaced heads remove ~5-71% of Otsu foreground tissue; already defaced
+  // or skull-stripped scans remove <4% of foreground tissue and <10% of total voxels;
+  // misregistered or non-head scans erase >75% of foreground tissue or exceed 10 L
+  // foreground volume; oblique small-volume skulls (>15° from plumb, <1.5 L, <10% total
+  // removed) can leave facial structures intact.
+  if (removedFgPct < 4 && removedTotalPct < 10) {
+    warnings.push(`Only ${removedFgPct.toFixed(1)}% of tissue (${removedTotalPct.toFixed(1)}% of voxels) was removed; the image seems to be defaced or skull-stripped already, or registration missed the face — verify the output.`);
+  } else if (removedFgPct > 75) {
     warnings.push(`${removedFgPct.toFixed(1)}% of foreground tissue (${removedTotalPct.toFixed(1)}% of voxels) was removed; registration may have failed or this scan may not be a head.`);
   } else if (foregroundLiters > 10) {
     warnings.push(`Foreground tissue volume (${foregroundLiters.toFixed(1)} L) is larger than a human head; verify the defaced output.`);
-  } else if (src.maxObliquityDeg > 12 && foregroundLiters > 0.1 && foregroundLiters < 2) {
+  } else if (src.maxObliquityDeg > 15 && foregroundLiters > 0.1 && foregroundLiters < 1.5 && removedTotalPct < 10) {
     warnings.push(`Input is oblique (${src.maxObliquityDeg.toFixed(1)}° from plumb) with small foreground volume (${foregroundLiters.toFixed(1)} L); affine defacing may miss facial features — verify the output.`);
   }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindSidecar, readQcReport, renderQc, validateScalar3dNiftiHeader } from '../src/qc.ts';
+import * as qc from '../src/qc.ts';
+const { bindSidecar, readQcReport, renderQc } = qc;
 
 test('malformed worker JSON rejects immediately', async () => {
   await assert.rejects(readQcReport(new Blob(['not-json'])), SyntaxError);
@@ -38,17 +39,30 @@ test('separately selected JSON is consumed by either a NIfTI or a DICOM scan', (
   }
 });
 
-test('validateScalar3dNiftiHeader refuses 4D multi-volume and RGB images while accepting 3D and single-frame 4D', () => {
-  assert.equal(validateScalar3dNiftiHeader({ dims: [3, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
-  assert.equal(validateScalar3dNiftiHeader({ dims: [4, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
+test('scalar 3D NIfTI header check accepts 3D NIfTI-1, NIfTI-2 and single-frame 4D while refusing multi-volume and RGB', async () => {
+  assert.equal(qc.validateScalar3dNiftiHeader({ dims: [3, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
+  assert.equal(qc.validateScalar3dNiftiHeader({ dims: [4, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
   assert.match(
-    validateScalar3dNiftiHeader({ dims: [4, 64, 64, 33, 300, 1, 1, 1], datatype: 16 }) ?? '',
+    qc.validateScalar3dNiftiHeader({ dims: [4, 64, 64, 33, 300, 1, 1, 1], datatype: 16 }) ?? '',
     /300 volumes.*3D T1-weighted/i,
   );
   assert.match(
-    validateScalar3dNiftiHeader({ dims: [3, 64, 64, 33, 1, 1, 1, 1], datatype: 128 }) ?? '',
+    qc.validateScalar3dNiftiHeader({ dims: [3, 64, 64, 33, 1, 1, 1, 1], datatype: 128 }) ?? '',
     /not a scalar 3D volume/i,
   );
+  // NIfTI-2 3D scalar header must be parsed and accepted without error.
+  const n2 = new Uint8Array(544);
+  const v2 = new DataView(n2.buffer);
+  v2.setInt32(0, 540, true);
+  v2.setInt16(12, 16, true);
+  [3n, 64n, 64n, 48n, 1n, 1n, 1n, 1n].forEach((d, i) => v2.setBigInt64(16 + i * 8, d, true));
+  const parsed2 = await qc.readScalar3dNiftiHeader(new Blob([n2]));
+  assert.equal(qc.validateScalar3dNiftiHeader(parsed2), null);
+  // NIfTI-2 4D multi-volume header must be refused.
+  v2.setBigInt64(16, 4n, true);
+  v2.setBigInt64(16 + 4 * 8, 12n, true);
+  const parsed24d = await qc.readScalar3dNiftiHeader(new Blob([n2]));
+  assert.match(qc.validateScalar3dNiftiHeader(parsed24d) ?? '', /12 volumes/);
 });
 
 test('renderQc explains that CSF in tissue composition is the brain-mask remainder while csf.nii exports ventricles only', () => {

@@ -124,8 +124,13 @@ async function loadImage(file, signal) {
     $('outputSection').open = false
     await clearMeshes()
     if (/\.nii(\.gz)?$/i.test(file.name)) {
-      const header = await readNiftiHeader(file)
-      const refusal = validateScalar3dHeader(header)
+      let header = null
+      try {
+        header = await readNiftiHeader(file)
+      } catch {
+        header = null
+      }
+      const refusal = header ? validateScalar3dHeader(header) : null
       if (refusal) throw new Error(refusal)
     }
     await nv.loadVolumes([{ url: file, name: file.name }])

@@ -7,7 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MODEL_ASSETS, checkInstallation, defaultCacheDir, downloadModels } from '../src/node.js';
 import { createFaceMask, isKept } from '../src/face-mask.js';
-import { METHODS, TEMPLATE_NAME, deface, inspectDefaceResult } from '../src/pipeline.js';
+import * as defacePipeline from '../src/pipeline.js';
+const { METHODS, TEMPLATE_NAME, deface } = defacePipeline;
 
 const cli = fileURLToPath(new URL('../bin/deface.js', import.meta.url));
 const fixture = fileURLToPath(new URL('../../../apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url));
@@ -246,45 +247,66 @@ function makeSyntheticNifti({ dims = [10, 10, 10], pixdim = [2, 2, 2], qform = 1
   return bytes;
 }
 
-test('inspectDefaceResult stays silent on ordinary defacing and warns on missing orientation or implausible removal', async () => {
+test('deface warns on missing orientation, already-defaced scans, excessive erasure, and oblique small skulls while staying silent on ordinary and scaled heads', async () => {
   // 50% foreground (voxels 0..499 = 100), 50% background (500..999 = 0).
   const headIn = makeSyntheticNifti({ fill: (i) => (i < 500 ? 100 : 0) });
+  const stubNiimath = (outputBytes) => ({ run: async () => outputBytes });
 
-  // Normal head defacing: 20% of foreground (100 of 500 voxels = 10% total) removed.
+  // Normal head defacing via deface(): 20% of foreground (10% total) removed -> no warnings.
   const normalOut = makeSyntheticNifti({ fill: (i) => (i >= 100 && i < 500 ? 100 : 0) });
-  const normalCheck = await inspectDefaceResult(headIn, normalOut, 'allineate');
-  assert.deepEqual(normalCheck.warnings, []);
+  const normalRes = await deface({
+    input: headIn,
+    method: 'allineate',
+    template: new Uint8Array([1]),
+    niimath: stubNiimath(normalOut),
+  });
+  assert.deepEqual(normalRes.warnings, []);
 
-  // Missing qform & sform (Analyze-style): warns even when removal share looks normal.
+  // Scaled int16 -> float32 rounding jitter must not be counted as voxel removal.
+  const jitterOut = makeSyntheticNifti({ fill: (i) => (i >= 100 && i < 500 ? 100.0002 : 0) });
+  const jitterRes = await deface({
+    input: headIn,
+    method: 'allineate',
+    template: new Uint8Array([1]),
+    niimath: stubNiimath(jitterOut),
+  });
+  assert.deepEqual(jitterRes.warnings, []);
+
+  // Missing qform & sform (Analyze-style): warns via deface() even when removal share looks normal.
   const noFormIn = makeSyntheticNifti({ qform: 0, sform: 0, fill: (i) => (i < 500 ? 100 : 0) });
-  const noFormCheck = await inspectDefaceResult(noFormIn, normalOut, 'allineate');
-  assert.ok(noFormCheck.warnings.some((w) => /no anatomical orientation/i.test(w)));
+  const noFormRes = await deface({
+    input: noFormIn,
+    method: 'allineate',
+    template: new Uint8Array([1]),
+    niimath: stubNiimath(normalOut),
+  });
+  assert.ok(noFormRes.warnings.some((w) => /no anatomical orientation/i.test(w)));
 
-  // Tilted/failed registration: only 1.5% of total voxels (3% of foreground) removed.
+  // Already defaced / skull-stripped scan: <4% of tissue removed -> mentions already defaced.
   const tinyRemovalOut = makeSyntheticNifti({ fill: (i) => (i >= 15 && i < 500 ? 100 : 0) });
-  const tinyCheck = await inspectDefaceResult(headIn, tinyRemovalOut, 'allineate');
-  assert.ok(tinyCheck.warnings.some((w) => /facial features may remain/i.test(w)));
+  const tinyCheck = await defacePipeline.inspectDefaceResult(headIn, tinyRemovalOut, 'allineate');
+  assert.ok(tinyCheck.warnings.some((w) => /defaced or skull-stripped already/i.test(w)));
 
-  // Abdominal/non-head scan: 70% of foreground erased.
-  const excessiveOut = makeSyntheticNifti({ fill: (i) => (i >= 350 && i < 500 ? 100 : 0) });
-  const excessiveCheck = await inspectDefaceResult(headIn, excessiveOut, 'allineate');
+  // Misregistered / non-head scan: 80% of foreground erased.
+  const excessiveOut = makeSyntheticNifti({ fill: (i) => (i >= 400 && i < 500 ? 100 : 0) });
+  const excessiveCheck = await defacePipeline.inspectDefaceResult(headIn, excessiveOut, 'allineate');
   assert.ok(excessiveCheck.warnings.some((w) => /foreground tissue.*removed/i.test(w)));
 
-  // Oblique 16.5-deg hollow skull phantom (~1.2 L foreground): warns even when removal share is 18%.
+  // Oblique 16.5-deg hollow skull phantom (~0.8 L foreground, 6.5% total removed): warns.
   const rad = (16.5 * Math.PI) / 180;
   const pitchRows = [
     [10, 0, 0],
     [0, 10 * Math.cos(rad), 10 * Math.sin(rad)],
     [0, -10 * Math.sin(rad), 10 * Math.cos(rad)],
   ];
-  const tiltedSkullIn = makeSyntheticNifti({ pixdim: [15, 15, 15], srows: pitchRows, fill: (i) => (i < 360 ? 100 : 0) });
-  const tiltedSkullOut = makeSyntheticNifti({ pixdim: [15, 15, 15], srows: pitchRows, fill: (i) => (i >= 65 && i < 360 ? 100 : 0) });
-  const tiltedCheck = await inspectDefaceResult(tiltedSkullIn, tiltedSkullOut, 'allineate');
+  const tiltedSkullIn = makeSyntheticNifti({ pixdim: [13, 13, 13], srows: pitchRows, fill: (i) => (i < 360 ? 100 : 0) });
+  const tiltedSkullOut = makeSyntheticNifti({ pixdim: [13, 13, 13], srows: pitchRows, fill: (i) => (i >= 65 && i < 360 ? 100 : 0) });
+  const tiltedCheck = await defacePipeline.inspectDefaceResult(tiltedSkullIn, tiltedSkullOut, 'allineate');
   assert.ok(tiltedCheck.warnings.some((w) => /oblique.*from plumb/i.test(w)));
 
   // Ordinary oblique full-head MRI (16.5-deg pitch, ~3.4 L foreground, 18% removed): stays silent.
   const obliqueHeadIn = makeSyntheticNifti({ pixdim: [20, 20, 20], srows: pitchRows, fill: (i) => (i < 425 ? 100 : 0) });
   const obliqueHeadOut = makeSyntheticNifti({ pixdim: [20, 20, 20], srows: pitchRows, fill: (i) => (i >= 80 && i < 425 ? 100 : 0) });
-  const obliqueHeadCheck = await inspectDefaceResult(obliqueHeadIn, obliqueHeadOut, 'allineate');
+  const obliqueHeadCheck = await defacePipeline.inspectDefaceResult(obliqueHeadIn, obliqueHeadOut, 'allineate');
   assert.deepEqual(obliqueHeadCheck.warnings, []);
 });
