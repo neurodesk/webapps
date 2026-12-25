@@ -227,7 +227,7 @@
       "vendor": "Philips",
       "platform": "PRIDE",
       "repository": "neurodesk/pride",
-      "tag": "v0.4.4",
+      "tag": "v0.4.5",
       "guideUrl": "https://github.com/neurodesk/pride#readme",
       "aliases": {
         "flames": {
@@ -252,10 +252,10 @@
           "relationship": "related",
           "distribution": "bundle",
           "platform": "windows-x64",
-          "asset": "neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip",
-          "sha256": "e5d7d7c46c56bd98044baa82fee5cfd287fc099b23a49585e0cccd1c8a86d4c3",
-          "bytes": 25857313,
-          "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.4-windows-x64.zip -DestinationPath ."
+          "asset": "neurodesk-pride-qsmxt-v0.4.5-windows-x64.zip",
+          "sha256": "1be3ee9d63d7d50d4595417e76fe85be551d252d573c2fd520ea11839575cb7a",
+          "bytes": 25857652,
+          "command": "Expand-Archive -Path .\\neurodesk-pride-qsmxt-v0.4.5-windows-x64.zip -DestinationPath ."
         }
       }
     },
