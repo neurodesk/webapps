@@ -40,11 +40,20 @@ impl ActiveCache {
     }
 
     fn finish_sync(self, clean: bool) {
-        let _ = if clean {
-            std::fs::remove_file(&self.dirty)
+        let (target, result) = if clean {
+            (&self.dirty, std::fs::remove_file(&self.dirty))
         } else {
-            std::fs::remove_dir_all(&self.path)
+            (&self.path, std::fs::remove_dir_all(&self.path))
         };
+        if let Err(err) = result {
+            if err.kind() != io::ErrorKind::NotFound {
+                tracing::warn!(
+                    path = %target.display(),
+                    %err,
+                    "could not update CUDA cache after job"
+                );
+            }
+        }
     }
 }
 
@@ -146,6 +155,9 @@ fn try_prepare(data_dir: &Path, runner: RunnerKind, image: &str) -> io::Result<A
     ensure_dir(&root)?;
     let name = folder_name(runner, image);
     let (path, dirty) = (root.join(&name), root.join(format!("{name}.dirty")));
+    if matches!(std::fs::symlink_metadata(&path), Ok(meta) if meta.file_type().is_symlink()) {
+        return Err(io::Error::other("cache path is a symlink"));
+    }
     match std::fs::symlink_metadata(&dirty) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
             return Err(io::Error::other("dirty marker is not a regular file"));
@@ -293,18 +305,26 @@ mod tests {
         assert_eq!(std::fs::read(&unrelated).unwrap(), b"untouched");
         assert_eq!(std::fs::read(other_dir.join("cached")).unwrap(), b"other");
 
-        // Symlinked image cache dir skips the cache and leaves its target untouched.
+        // Symlinked image cache dir skips the cache and leaves its target untouched,
+        // even when a regular `.dirty` marker is also present.
         let data = tempfile::tempdir().unwrap();
         let root = data.path().join(DIR_NAME);
         std::fs::create_dir(&root).unwrap();
         let target_img = tempfile::tempdir().unwrap();
         std::fs::write(target_img.path().join("keep"), b"stay").unwrap();
-        symlink(
-            target_img.path(),
-            root.join(folder_name(RunnerKind::Docker, "img:1")),
-        )
-        .unwrap();
+        let img_name = folder_name(RunnerKind::Docker, "img:1");
+        let img_link = root.join(&img_name);
+        symlink(target_img.path(), &img_link).unwrap();
         assert!(prepare_sync(data.path(), RunnerKind::Docker, "img:1", "j1").is_none());
+        std::fs::write(root.join(format!("{img_name}.dirty")), b"").unwrap();
+        assert!(prepare_sync(data.path(), RunnerKind::Docker, "img:1", "j2").is_none());
+        assert!(
+            std::fs::symlink_metadata(&img_link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "linked image folder must not be removed during dirty recovery"
+        );
         assert_eq!(
             std::fs::read(target_img.path().join("keep")).unwrap(),
             b"stay"
