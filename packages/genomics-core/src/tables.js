@@ -3,8 +3,50 @@ import { GenomicsFormatError, GenomicsLimitError, streamLines } from './io.js';
 export const DEFAULT_MAX_TABLE_ROWS = 1_000_000;
 export const MAX_TABLE_COLUMNS = 512;
 
-/** Parse a single RFC 4180 CSV or TSV line respecting quoted fields and escaped quotes. */
+/** Parse a single RFC 4180 CSV/TSV or whitespace-delimited line respecting quoted fields and escaped quotes. */
 export function splitDelimitedLine(line, delimiter, { strict = false } = {}) {
+  if (delimiter === 'whitespace') {
+    const fields = [];
+    let i = 0;
+    const len = line.length;
+    while (i < len) {
+      while (i < len && /\s/.test(line[i])) i += 1;
+      if (i >= len) break;
+      let cur = '';
+      if (line[i] === '"') {
+        i += 1;
+        let closed = false;
+        while (i < len) {
+          if (line[i] === '"') {
+            if (line[i + 1] === '"') {
+              cur += '"';
+              i += 2;
+            } else {
+              i += 1;
+              closed = true;
+              break;
+            }
+          } else {
+            cur += line[i];
+            i += 1;
+          }
+        }
+        if (strict && !closed) {
+          throw new GenomicsFormatError('Unterminated quoted field in delimited row');
+        }
+      } else {
+        while (i < len && !/\s/.test(line[i])) {
+          cur += line[i];
+          i += 1;
+        }
+      }
+      fields.push(cur);
+      if (fields.length > MAX_TABLE_COLUMNS) {
+        throw new GenomicsLimitError(`Delimited row exceeds ${MAX_TABLE_COLUMNS} column cap`);
+      }
+    }
+    return fields;
+  }
   const fields = [];
   let cur = '';
   let inQuotes = false;
@@ -47,13 +89,19 @@ export function detectDelimiter(headerLine) {
   if (tabs >= commas && tabs >= semis && tabs > 0) return '\t';
   if (commas >= semis && commas > 0) return ',';
   if (semis > 0) return ';';
+  if (/\s/.test(headerLine.trim())) return 'whitespace';
   return '\t';
 }
 
-export function parseNullableNumber(value) {
+const DECIMAL_COMMA_RE = /^[+-]?(?:\d+,\d*|\d*,\d+)(?:e[+-]?\d+)?$/i;
+
+export function parseNullableNumber(value, { decimalComma = false } = {}) {
   if (value === undefined || value === null) return null;
-  const t = String(value).trim();
+  let t = String(value).trim();
   if (!t || /^(na|nan|null|\.|inf|-inf)$/i.test(t)) return null;
+  if (decimalComma && DECIMAL_COMMA_RE.test(t)) {
+    t = t.replace(',', '.');
+  }
   const num = Number(t);
   return Number.isFinite(num) ? num : null;
 }
@@ -68,11 +116,13 @@ export async function parseDelimitedTable(
   let headers = null;
   let resolvedDelimiter = delimiter;
   const rows = [];
+  const warnings = [];
   let truncated = false;
 
   for await (const line of streamLines(source, { maxDecompressedBytes, signal, onRawBytes })) {
     if (!line.trim()) continue;
     if (headers === null) {
+      if (line.trimStart().startsWith('##')) continue;
       if (resolvedDelimiter === 'auto') resolvedDelimiter = detectDelimiter(line);
       headers = splitDelimitedLine(line, resolvedDelimiter).map((h) => h.trim());
       if (headers.length < 2) {
@@ -90,7 +140,40 @@ export async function parseDelimitedTable(
   if (!headers) {
     throw new GenomicsFormatError('Empty tabular file', 'EMPTY_TABLE');
   }
-  return { headers, delimiter: resolvedDelimiter, rows, truncated, maxRowsLimit: maxRows };
+
+  if (rows.length > 0) {
+    const probeLimit = Math.min(rows.length, 50);
+    let exactWidth = 0;
+    let extraNonEmpty = 0;
+    let extraTrailingEmpty = 0;
+    let otherWidth = 0;
+    for (let r = 0; r < probeLimit; r++) {
+      const row = rows[r];
+      if (row.length === headers.length) {
+        exactWidth += 1;
+      } else if (row.length === headers.length + 1) {
+        if (String(row[row.length - 1] ?? '').trim() !== '') extraNonEmpty += 1;
+        else extraTrailingEmpty += 1;
+      } else {
+        otherWidth += 1;
+      }
+    }
+    if (extraNonEmpty > 0 && exactWidth === 0 && otherWidth === 0) {
+      const rowHeader = headers.some((h) => h.toLowerCase() === 'id') ? '_row_id' : 'id';
+      headers = [rowHeader, ...headers];
+      warnings.push(`Detected R-style header without row-name column; prepended "${rowHeader}" header.`);
+    } else if (exactWidth === 0 && extraTrailingEmpty === 0) {
+      throw new GenomicsFormatError(
+        `Tabular header has ${headers.length} column(s), but data rows have ${rows[0].length} column(s).`,
+      );
+    } else if (extraNonEmpty > 0 && exactWidth > 0) {
+      throw new GenomicsFormatError(
+        `Inconsistent column counts across rows: header has ${headers.length} column(s), but data rows vary between ${headers.length} and ${headers.length + 1}.`,
+      );
+    }
+  }
+
+  return { headers, delimiter: resolvedDelimiter, rows, truncated, maxRowsLimit: maxRows, warnings };
 }
 
 function findColumn(headers, patterns, fallback = -1) {
@@ -154,6 +237,9 @@ export function analyzeVolcanoTable(
     ? (/^(padj|fdr|adj|qval|q_val|p_adj|bh|bonf)/i.test(table.headers[iP]) ? 'adjusted' : 'raw')
     : guessed.pvalueType ?? 'raw';
 
+  const decimalComma = table.delimiter === ';';
+  const numOpts = decimalComma ? { decimalComma: true } : undefined;
+
   // Pass 1: collect valid rows & discover smallest non-zero p-value so p=0 does not squash y-axis to 300.
   const validEntries = [];
   let skippedRows = 0;
@@ -162,15 +248,15 @@ export function analyzeVolcanoTable(
 
   for (let r = 0; r < table.rows.length; r++) {
     const row = table.rows[r];
-    const fc = parseNullableNumber(row[iFc]);
-    const p = parseNullableNumber(row[iP]);
+    const fc = parseNullableNumber(row[iFc], numOpts);
+    const p = parseNullableNumber(row[iP], numOpts);
     if (fc === null || p === null || p < 0 || p > 1) {
       skippedRows += 1;
       continue;
     }
     if (p > 0 && p < minNonZeroP) minNonZeroP = p;
     if (p === 0) zeroPCount += 1;
-    const meanVal = iMean >= 0 ? parseNullableNumber(row[iMean]) : null;
+    const meanVal = iMean >= 0 ? parseNullableNumber(row[iMean], numOpts) : null;
     const meanCoord = meanVal === null
       ? null
       : baseMeanScale === 'log'
@@ -232,7 +318,7 @@ export function analyzeVolcanoTable(
     .sort((a, b) => a.pvalue - b.pvalue || Math.abs(b.log2fc) - Math.abs(a.log2fc));
   const topHits = significant.slice(0, topLabelCount);
 
-  const warnings = [];
+  const warnings = [...(table.warnings ?? [])];
   if (table.truncated) {
     warnings.push(`Partial table: stopped at ${(table.maxRowsLimit ?? table.rows.length).toLocaleString()} rows.`);
   }
@@ -315,15 +401,16 @@ export function pValueToChi2(p) {
 
 export function guessGwasColumns(headers) {
   const snp = findColumn(headers, [/^(snp|rsid|rs_id|marker|markername|variant|variant_id|id)$/], -1);
-  const chrom = findColumn(headers, [/^(chr|chrom|chromosome|#chrom|chr_id)$/], -1);
+  const chrom = findColumn(headers, [/^(chr|#chr|chrom|#chrom|chromosome|chr_id)$/], -1);
   const pos = findColumn(headers, [/^(bp|pos|position|genpos|base_pair_location|bp_pos|ps)$/], -1);
   const pvalue = findColumn(
     headers,
-    [/^(p|pval|pvalue|p_value|p_val|p\.value|p_bolt_lmm|p_bolt_lmm_inf|p_wald|p_lrt|p_score)$/],
+    [/^(p|pval|pvalue|p_value|p-value|p_val|p\.value|p_bolt_lmm|p_bolt_lmm_inf|p_wald|p_lrt|p_score)$/],
     -1,
   );
   const log10p = findColumn(headers, [/^(log10p|neg_log10_p|mlog10p|-log10p)$/], -1);
-  return { snp, chrom, pos, pvalue, log10p };
+  const test = findColumn(headers, [/^(test)$/], -1);
+  return { snp, chrom, pos, pvalue, log10p, test };
 }
 
 function growArray(arr, TypedCtor) {
@@ -337,6 +424,9 @@ function finalizeGwas(state) {
     n,
     totalRows,
     skippedRows,
+    skippedNonAdd,
+    nonAddTests,
+    initialWarnings,
     underflowCount,
     truncated,
     maxRowsLimit,
@@ -355,6 +445,11 @@ function finalizeGwas(state) {
   } = state;
 
   if (n === 0) {
+    if (skippedNonAdd > 0) {
+      throw new GenomicsFormatError(
+        `No additive (TEST=ADD) GWAS rows found; filtered ${skippedNonAdd.toLocaleString()} row(s) with TEST values: ${[...nonAddTests].join(', ')}.`,
+      );
+    }
     throw new GenomicsFormatError('No valid GWAS rows (chromosome, positive integer position, p-value) found');
   }
 
@@ -471,7 +566,12 @@ function finalizeGwas(state) {
     }
   }
 
-  const warnings = [];
+  const warnings = [...(initialWarnings ?? [])];
+  if (skippedNonAdd > 0) {
+    warnings.push(
+      `Filtered ${skippedNonAdd.toLocaleString()} non-ADD row(s) from TEST column (${[...nonAddTests].join(', ')}) to keep additive SNP tests only.`,
+    );
+  }
   if (truncated) {
     warnings.push(`Partial scan: stopped at ${(maxRowsLimit ?? totalRows).toLocaleString()} rows; λGC and Manhattan reflect scanned rows only.`);
   }
@@ -511,6 +611,9 @@ function createGwasCollector(headers, options = {}) {
     posCol,
     pvalueCol,
     log10pCol,
+    testCol,
+    decimalComma = false,
+    initialWarnings = [],
     genomeWideP = 5e-8,
     suggestiveP = 1e-5,
     maxTopHits = 500,
@@ -535,6 +638,7 @@ function createGwasCollector(headers, options = {}) {
   const iPos = posCol !== undefined ? posCol : guessed.pos;
   const iP = pvalueCol !== undefined ? pvalueCol : guessed.pvalue;
   const iLog10P = log10pCol !== undefined ? log10pCol : (iP === -1 ? guessed.log10p : -1);
+  const iTest = testCol !== undefined ? testCol : guessed.test;
 
   if (iChr < 0 || iChr >= headers.length || iPos < 0 || iPos >= headers.length || (iP < 0 && iLog10P < 0)) {
     throw new GenomicsFormatError(
@@ -543,6 +647,7 @@ function createGwasCollector(headers, options = {}) {
   }
 
   const useLog10P = iP < 0 && iLog10P >= 0;
+  const numOpts = decimalComma ? { decimalComma: true } : undefined;
   let cap = Math.max(256, initialCapacity);
   let rawChrIds = new Uint16Array(cap);
   let rawPositions = new Float64Array(cap);
@@ -554,17 +659,28 @@ function createGwasCollector(headers, options = {}) {
   const chromMax = new Map();
   const topHitsRaw = [];
   const hitPoolLimit = Math.max(maxTopHits * 4, 2000);
+  const nonAddTests = new Set();
 
   let n = 0;
   let totalRows = 0;
   let skippedRows = 0;
+  let skippedNonAdd = 0;
   let underflowCount = 0;
   let minNonZeroP = Infinity;
 
   function pushRow(row) {
     totalRows += 1;
+    if (iTest >= 0) {
+      const testVal = String(row[iTest] ?? '').trim();
+      if (testVal && !/^ADD(?:-(?:FIRTH|SPA))?$/i.test(testVal)) {
+        skippedNonAdd += 1;
+        skippedRows += 1;
+        if (nonAddTests.size < 5) nonAddTests.add(testVal);
+        return;
+      }
+    }
     const chrom = String(row[iChr] ?? '').trim();
-    const pos = parseNullableNumber(row[iPos]);
+    const pos = parseNullableNumber(row[iPos], numOpts);
     if (!chrom || pos === null || !Number.isSafeInteger(pos) || pos < 1) {
       skippedRows += 1;
       return;
@@ -573,7 +689,7 @@ function createGwasCollector(headers, options = {}) {
     let p;
     let negLog10;
     if (useLog10P) {
-      const lp = parseNullableNumber(row[iLog10P]);
+      const lp = parseNullableNumber(row[iLog10P], numOpts);
       if (lp === null || lp < 0) {
         skippedRows += 1;
         return;
@@ -583,13 +699,8 @@ function createGwasCollector(headers, options = {}) {
       if (p === 0) underflowCount += 1;
       else if (p < minNonZeroP) minNonZeroP = p;
     } else {
-      const rawStr = String(row[iP] ?? '').trim();
-      if (!rawStr || /^(na|nan|null|\.|inf|-inf)$/i.test(rawStr)) {
-        skippedRows += 1;
-        return;
-      }
-      const parsedP = Number(rawStr);
-      if (!Number.isFinite(parsedP) || parsedP < 0 || parsedP > 1) {
+      const parsedP = parseNullableNumber(row[iP], numOpts);
+      if (parsedP === null || parsedP < 0 || parsedP > 1) {
         skippedRows += 1;
         return;
       }
@@ -650,6 +761,9 @@ function createGwasCollector(headers, options = {}) {
       n,
       totalRows,
       skippedRows,
+      skippedNonAdd,
+      nonAddTests,
+      initialWarnings,
       underflowCount,
       truncated,
       maxRowsLimit,
@@ -683,6 +797,8 @@ function createGwasCollector(headers, options = {}) {
 export function analyzeGwasTable(table, options = {}) {
   const collector = createGwasCollector(table.headers, {
     ...options,
+    decimalComma: table.delimiter === ';',
+    initialWarnings: table.warnings ?? [],
     initialCapacity: Math.min(Math.max(256, table.rows.length), 1_000_000),
   });
   for (let r = 0; r < table.rows.length; r++) {
@@ -717,12 +833,16 @@ export async function analyzeGwasStream(
   for await (const line of streamLines(source, { maxDecompressedBytes, signal, onRawBytes })) {
     if (!line.trim()) continue;
     if (headers === null) {
+      if (line.trimStart().startsWith('##')) continue;
       if (resolvedDelimiter === 'auto') resolvedDelimiter = detectDelimiter(line);
       headers = splitDelimitedLine(line, resolvedDelimiter).map((h) => h.trim());
       if (headers.length < 3) {
         throw new GenomicsFormatError('GWAS table must contain at least 3 columns (CHR, BP, P)');
       }
-      collector = createGwasCollector(headers, analysisOptions);
+      collector = createGwasCollector(headers, {
+        ...analysisOptions,
+        decimalComma: resolvedDelimiter === ';',
+      });
       continue;
     }
     if (collector.getRowCount() >= maxRows) {
