@@ -1,0 +1,400 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { strToU8, zipSync } from 'fflate';
+import { loadOmopFiles } from '../src/loader.js';
+import { evaluateOmopDqd } from '../src/dqd.js';
+import { mapSourceCodes } from '../src/code-mapper.js';
+import { loadAresBundle, runAresExplorer } from '../src/ares-explorer.js';
+import { runEtlDesigner } from '../src/etl-designer.js';
+import { exploreVocabulary } from '../src/vocab.js';
+import { runAchillesExplorer } from '../src/achilles.js';
+import { runOmopSketch } from '../src/sketch.js';
+import { runVocabAudit } from '../src/vocab-audit.js';
+
+function makeFile(name, text) {
+  const bytes = strToU8(text);
+  return {
+    name,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  };
+}
+
+function makeZipFile(name, entriesMap) {
+  const payload = {};
+  for (const [k, v] of Object.entries(entriesMap)) {
+    payload[k] = typeof v === 'string' ? strToU8(v) : v;
+  }
+  const zipped = zipSync(payload);
+  return {
+    name,
+    arrayBuffer: async () => zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength),
+  };
+}
+
+function makeComboVocabFiles() {
+  const conceptCsv = [
+    'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,concept_code,valid_start_date,valid_end_date,invalid_reason',
+    '21604254,hydrocodone and paracetamol,Drug,ATC,ATC 5th,,N02AJ22,1970-01-01,2099-12-31,',
+    '21601855,atorvastatin and amlodipine,Drug,ATC,ATC 5th,,C10BX12,1970-01-01,2099-12-31,',
+    '1174888,hydrocodone,Drug,RxNorm,Ingredient,S,5489,1970-01-01,2099-12-31,',
+    '1125315,acetaminophen,Drug,RxNorm,Ingredient,S,161,1970-01-01,2099-12-31,',
+    '1545958,atorvastatin,Drug,RxNorm,Ingredient,S,83367,1970-01-01,2099-12-31,',
+    '1332418,amlodipine,Drug,RxNorm,Ingredient,S,17767,1970-01-01,2099-12-31,',
+    '45576876,Type 2 diabetes,Condition,ICD10CM,4-char billing code,,E11.9,1970-01-01,2099-12-31,',
+    '201826,Type 2 diabetes mellitus,Condition,SNOMED,Clinical Finding,S,44054006,1970-01-01,2099-12-31,',
+  ].join('\n');
+  const relCsv = [
+    'concept_id_1,concept_id_2,relationship_id,valid_start_date,valid_end_date,invalid_reason',
+    '21604254,1174888,Maps to,1970-01-01,2099-12-31,',
+    '21604254,1125315,Maps to,1970-01-01,2099-12-31,',
+    '21601855,1545958,Maps to,1970-01-01,2099-12-31,',
+    '21601855,1332418,Maps to,1970-01-01,2099-12-31,',
+    '45576876,201826,Maps to,1970-01-01,2099-12-31,',
+  ].join('\n');
+  return [makeFile('concept.csv', conceptCsv), makeFile('concept_relationship.csv', relCsv)];
+}
+
+test('omop-1-02: DQD JSON with failed:0 and passed:0 is imported as PASS in omop-dqd and ares-explorer', async () => {
+  const dqdJson = JSON.stringify({
+    CheckResults: [
+      { checkId: 'chk_1', category: 'Conformance', subcategory: 'Relational', cdmTableName: 'PERSON', passed: 0, failed: 0, isError: 0, notApplicable: 0, numViolatedRows: 0, numDenominatorRows: 100, pctViolatedRows: 0 },
+      { checkId: 'chk_2', category: 'Completeness', subcategory: 'Value', cdmTableName: 'PERSON', passed: 0, failed: 0, isError: 0, notApplicable: 0, numViolatedRows: 0, numDenominatorRows: 100, pctViolatedRows: 0 },
+      { checkId: 'chk_3', category: 'Plausibility', subcategory: 'Temporal', cdmTableName: 'DEATH', passed: 0, failed: 1, isError: 0, notApplicable: 0, numViolatedRows: 5, numDenominatorRows: 100, pctViolatedRows: 0.05 },
+      { checkId: 'chk_legacy_fail', category: 'Completeness', subcategory: 'Value', cdmTableName: 'PERSON', passed: 0, numViolatedRows: 2, numDenominatorRows: 100, pctViolatedRows: 0.02 },
+    ],
+  });
+
+  const bundle = await loadOmopFiles([makeFile('dqd_synpuf1k.json', dqdJson)]);
+  const res = evaluateOmopDqd(bundle);
+  assert.equal(res.details.passedCount, 2);
+  assert.equal(res.details.failedCount, 2);
+  assert.equal(res.stats['Pass Rate'], '50.0%');
+
+  const aresZip = makeZipFile('ares_dqd_zero.zip', {
+    'ReleaseA/person.json': JSON.stringify({ SUMMARY: { ATTRIBUTE_NAME: ['Number of persons'], ATTRIBUTE_VALUE: ['100'] } }),
+    'ReleaseA/dqd_results.json': JSON.stringify({
+      CheckResults: [
+        { checkId: 'chk_1', category: 'Conformance', passed: 0, failed: 0, isError: 0, notApplicable: 0 },
+        { checkId: 'chk_2', category: 'Completeness', passed: 0, failed: 0, isError: 0, notApplicable: 0 },
+      ],
+    }),
+  });
+  const aresRes = runAresExplorer(await loadAresBundle([aresZip]), { minCellCount: 0 });
+  assert.equal(aresRes.rows[0][8], '100.0%');
+  assert.equal(aresRes.rows[0][9], '0 / 2');
+});
+
+test('omop-1-19: code-mapper emits one row per standard target for multi-target Maps to relationships', async () => {
+  const codesCsv = [
+    'source_code,source_code_description,source_vocabulary_id,frequency',
+    'N02AJ22,hydrocodone and paracetamol,ATC,25',
+    'C10BX12,atorvastatin and amlodipine,ATC,30',
+  ].join('\n');
+  const bundle = await loadOmopFiles([makeFile('multi.csv', codesCsv), ...makeComboVocabFiles()]);
+  const res = mapSourceCodes(bundle, { minCellCount: 0 });
+
+  const n02Targets = res.rows.filter(r => r[0] === 'N02AJ22').map(r => r[7]).sort((a, b) => a - b);
+  assert.deepEqual(n02Targets, [1125315, 1174888]);
+  const c10Targets = res.rows.filter(r => r[0] === 'C10BX12').map(r => r[7]).sort((a, b) => a - b);
+  assert.deepEqual(c10Targets, [1332418, 1545958]);
+  const stcmLines = res.stcmCsv.trim().split('\n').slice(1);
+  assert.equal(stcmLines.length, 4);
+  assert.match(res.note, /multiple standard concepts/i);
+});
+
+test('omop-1-03: Ares Explorer reads AresIndexer CSVs and row-oriented JSONs, and warns on non-Ares zips', async () => {
+  const aresZip = makeZipFile('ares_indexer.zip', {
+    'SYNTH-A/20240101/cdmsource.csv': 'cdm_source_name,cdm_version,cdm_release_date,vocabulary_version\nSynth A,5.4,2024-01-01,v5.0\n',
+    'SYNTH-A/20240101/person.json': JSON.stringify({
+      SUMMARY: [
+        { ATTRIBUTE_NAME: 'Source name', ATTRIBUTE_VALUE: 'Synth A' },
+        { ATTRIBUTE_NAME: 'Number of persons', ATTRIBUTE_VALUE: '1000' },
+      ],
+      GENDER_DATA: [
+        { CONCEPT_ID: 8532, CONCEPT_NAME: 'FEMALE', COUNT_VALUE: 520 },
+        { CONCEPT_ID: 8507, CONCEPT_NAME: 'MALE', COUNT_VALUE: 480 },
+      ],
+    }),
+    'SYNTH-A/20240101/observationperiod.json': JSON.stringify({
+      OBSERVATION_LENGTH_STATS: [{ MIN_VALUE: 10, MAX_VALUE: 1000, MEDIAN_VALUE: 365 }],
+    }),
+    'SYNTH-A/20240101/records-by-domain.csv': 'domain,count_records\nCondition,5000\nDrug,3000\n',
+    'SYNTH-A/20240101/domain-summary-condition_occurrence.csv': 'concept_id,concept_name,num_persons,percent_persons\n320128,Essential hypertension,400,0.4\n',
+    'SYNTH-B/20240101/cdmsource.csv': 'cdm_source_name,cdm_version,cdm_release_date,vocabulary_version\nSynth B,5.3,2024-01-01,v5.0\n',
+    'SYNTH-B/20240101/person.json': JSON.stringify({
+      SUMMARY: [{ ATTRIBUTE_NAME: 'Number of persons', ATTRIBUTE_VALUE: '2000' }],
+      GENDER_DATA: [
+        { CONCEPT_ID: 8532, CONCEPT_NAME: 'FEMALE', COUNT_VALUE: 1000 },
+        { CONCEPT_ID: 8507, CONCEPT_NAME: 'MALE', COUNT_VALUE: 1000 },
+      ],
+    }),
+    'SYNTH-B/20240101/observationperiod.json': JSON.stringify({
+      OBSERVATION_LENGTH_STATS: [{ MIN_VALUE: 0, MAX_VALUE: 900, INTERVAL_SIZE: 30 }],
+      OBSERVATION_LENGTH_DATA: [
+        { INTERVAL_INDEX: 0, COUNT_VALUE: 200 },
+        { INTERVAL_INDEX: 10, COUNT_VALUE: 1000 },
+        { INTERVAL_INDEX: 20, COUNT_VALUE: 800 },
+      ],
+    }),
+    'SYNTH-B/20240101/records-by-domain.csv': 'domain,count_records\nCondition,12000\nDrug,8000\n',
+    'SYNTH-B/20240101/domain-summary-condition_occurrence.csv': 'concept_id,concept_name,num_persons,percent_persons\n320128,Essential hypertension,1200,0.6\n',
+  });
+  const res = runAresExplorer(await loadAresBundle([aresZip]), { minCellCount: 5 });
+  assert.equal(res.stats['Network Persons'], '3000');
+  assert.equal(res.stats['Shared Concepts Tracked'], 1);
+  const rowA = res.rows.find(r => r[0] === 'SYNTH-A/20240101');
+  assert.equal(rowA[2], 'v5.4');
+  assert.equal(rowA[4], '1000');
+  assert.equal(rowA[5], '52.0%');
+  assert.equal(rowA[6], '365 d');
+  assert.equal(rowA[7], '8.0');
+  const rowB = res.rows.find(r => r[0] === 'SYNTH-B/20240101');
+  assert.equal(rowB[6], '315 d');
+
+  const nonAresZip = makeZipFile('raw_omop.zip', {
+    'person.csv': 'person_id,gender_concept_id,year_of_birth\n1,8532,1980\n',
+    'condition_occurrence.csv': 'condition_occurrence_id,person_id,condition_concept_id\n1,1,320128\n',
+  });
+  const nonAresRes = runAresExplorer(await loadAresBundle([nonAresZip]), { minCellCount: 5 });
+  assert.equal(nonAresRes.stats['Network Persons'], '—');
+  assert.ok(nonAresRes.details.warnings.length > 0);
+  assert.match(nonAresRes.note, /no recognized Ares/i);
+});
+
+test('omop-1-04: Ares Explorer loads release archives with >1024 per-concept drilldown entries', async () => {
+  const manyEntries = {
+    'NJ/20240101/cdmsource.csv': 'cdm_source_name,cdm_version,cdm_release_date\nNJ,5.4,2024-01-01\n',
+    'NJ/20240101/person.json': JSON.stringify({ SUMMARY: [{ ATTRIBUTE_NAME: 'Number of persons', ATTRIBUTE_VALUE: '500' }] }),
+  };
+  for (let i = 0; i < 1105; i += 1) {
+    manyEntries[`NJ/20240101/concepts/concept_${i}.json`] = `{"CONCEPT_ID":[${i}]}`;
+  }
+  const njZip = makeZipFile('ares_NJ.zip', manyEntries);
+  const njRes = runAresExplorer(await loadAresBundle([njZip]), { minCellCount: 5 });
+  assert.equal(njRes.stats['Network Persons'], '500');
+});
+
+test('omop-1-05: ETL Designer avoids ROW_NUMBER on foreign keys, filters deathdate IS NOT NULL, and places PK ROW_NUMBER outside UNION ALL', async () => {
+  const patientsCsv = [
+    'Id,BIRTHDATE,DEATHDATE,GENDER,HEALTHCARE_EXPENSES',
+    'p1,1980-01-01,2022-05-01,F,1000',
+    'p2,1985-02-02,,M,500',
+    'p3,1990-03-03,,F,200',
+    'p4,1975-04-04,,M,800',
+    'p5,1965-05-05,,F,900',
+  ].join('\n');
+  const encountersCsv = [
+    'Id,PATIENT,START,STOP,TOTAL_CLAIM_COST',
+    'e1,p1,2022-01-01,2022-01-02,400',
+    'e2,p2,2022-02-01,2022-02-02,300',
+    'e3,p3,2022-03-01,2022-03-02,250',
+    'e4,p4,2022-04-01,2022-04-02,150',
+    'e5,p5,2022-05-01,2022-05-02,500',
+  ].join('\n');
+
+  const bundle = await loadOmopFiles([
+    makeFile('patients.csv', patientsCsv),
+    makeFile('encounters.csv', encountersCsv),
+  ]);
+  const res = runEtlDesigner(bundle, { targetCdmVersion: '5.5', minCellCount: 0 });
+
+  const deathSection = res.dbtSql.split('-- model: models/omop/death.sql')[1].split('-- model:')[0];
+  assert.ok(!/ROW_NUMBER\(\)\s+OVER\s*\(\)\s+AS\s+"person_id"/i.test(deathSection));
+  assert.match(deathSection, /"id"\s+AS\s+"person_id"/);
+  assert.match(deathSection, /WHERE\s+"deathdate"\s+IS\s+NOT\s+NULL/i);
+
+  const costSection = res.dbtSql.split('-- model: models/omop/cost.sql')[1].split('-- model:')[0];
+  assert.ok(!/ROW_NUMBER\(\)\s+OVER\s*\(\)\s+AS\s+"cost_event_id"/i.test(costSection));
+  assert.match(costSection, /NULL\s+AS\s+"cost_event_id"/);
+  const costIdRowNums = costSection.match(/ROW_NUMBER\(\)\s+OVER\s*\(\)\s+AS\s+"cost_id"/gi) ?? [];
+  assert.equal(costIdRowNums.length, 1);
+  assert.match(costSection, /WITH\s+combined\s+AS\s*\(/i);
+});
+
+test('omop-1-08: vocab explorer exports all resolved concepts in ATLAS conceptSetJson', async () => {
+  const rows = ['concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,concept_code,valid_start_date,valid_end_date,invalid_reason'];
+  for (let i = 1; i <= 75; i += 1) {
+    rows.push(`${i},Blood test ${i},Measurement,LOINC,Lab Test,S,B-${i},1970-01-01,2099-12-31,`);
+  }
+  const bundle = await loadOmopFiles([makeFile('concept.csv', rows.join('\n'))]);
+  const res = exploreVocabulary(bundle, { query: 'blood' });
+  assert.equal(res.count, 75);
+  assert.equal(res.conceptSetJson.items.length, 75);
+});
+
+test('omop-1-13: code-mapper skips concept_id 0 lookup when stock Athena CONCEPT.csv includes concept 0', async () => {
+  const conceptCsv = [
+    'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,concept_code,valid_start_date,valid_end_date,invalid_reason',
+    '0,No matching concept,Metadata,None,Undefined,,No matching concept,1970-01-01,2099-12-31,',
+    '1147311,concept,Metadata,CDM,Table,S,CDM44,1970-01-01,2099-12-31,',
+    '4149519,Glucose measurement,Measurement,SNOMED,Procedure,S,36048009,1970-01-01,2099-12-31,',
+    '4299360,Cholesterol measurement,Measurement,SNOMED,Procedure,S,121868005,1970-01-01,2099-12-31,',
+  ].join('\n');
+  const codesOnlyCsv = [
+    'source_code,frequency',
+    'Glucose,9',
+    'Cholesterol,8',
+  ].join('\n');
+
+  const bundle = await loadOmopFiles([
+    makeFile('codes_only.csv', codesOnlyCsv),
+    makeFile('concept.csv', conceptCsv),
+  ]);
+  const res = mapSourceCodes(bundle, { minCellCount: 0 });
+  const glucose = res.rows.find(r => r[0] === 'Glucose');
+  const chol = res.rows.find(r => r[0] === 'Cholesterol');
+  assert.equal(glucose[4], 'SUGGESTED');
+  assert.equal(glucose[7], 4149519);
+  assert.equal(chol[4], 'SUGGESTED');
+  assert.equal(chol[7], 4299360);
+});
+
+test('omop-1-10: Achilles includes date-shifted birth years >2100 and observation years >2030', async () => {
+  const personCsv = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    '1,8532,2080,8527,38003564',
+    '2,8507,2125,8527,38003564',
+    '3,8532,2150,8527,38003564',
+  ].join('\n');
+  const obsCsv = [
+    'observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id',
+    '1,1,2140-01-01,2142-12-31,44814724',
+    '2,2,2175-01-01,2176-12-31,44814724',
+    '3,3,2190-01-01,2190-12-31,44814724',
+  ].join('\n');
+  const shiftedBundle = await loadOmopFiles([
+    makeFile('person.csv', personCsv),
+    makeFile('observation_period.csv', obsCsv),
+  ]);
+  const shiftedRes = runAchillesExplorer(shiftedBundle, { minCellCount: 0 });
+  const a3Rows = shiftedRes.rows.filter(r => r[0] === 3);
+  const a3Sum = a3Rows.reduce((s, r) => s + Number(r[4]), 0);
+  assert.equal(a3Sum, 3);
+  const a109Rows = shiftedRes.rows.filter(r => r[0] === 109);
+  assert.ok(a109Rows.length >= 6);
+});
+
+test('omop-1-12: OmopSketch reports Not assessable / WARNING when concepts are absent from loaded concept table', async () => {
+  const persons = ['person_id,gender_concept_id,year_of_birth'];
+  const ops = ['observation_period_id,person_id,observation_period_start_date,observation_period_end_date'];
+  const conds = ['condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_type_concept_id'];
+  const drugs = ['drug_exposure_id,person_id,drug_concept_id,drug_exposure_start_date,drug_exposure_end_date,drug_type_concept_id'];
+  for (let i = 1; i <= 20; i += 1) {
+    persons.push(`${i},8532,1980`);
+    ops.push(`${i},${i},2020-01-01,2022-12-31`);
+    conds.push(`${i},${i},999999,2021-01-01,32817`);
+    const drugCid = i <= 5 ? 1001 : (i <= 10 ? 1002 : 888888);
+    drugs.push(`${i},${i},${drugCid},2021-01-01,2021-01-10,32817`);
+  }
+  const conceptCsv = [
+    'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,concept_code,valid_start_date,valid_end_date',
+    '1001,Std Drug,Drug,RxNorm,Ingredient,S,1,1970-01-01,2099-12-31',
+    '1002,NonStd Drug,Drug,NDC,11-digit NDC,,2,1970-01-01,2099-12-31',
+  ].join('\n');
+
+  const bundle = await loadOmopFiles([
+    makeFile('person.csv', persons.join('\n')),
+    makeFile('observation_period.csv', ops.join('\n')),
+    makeFile('condition_occurrence.csv', conds.join('\n')),
+    makeFile('drug_exposure.csv', drugs.join('\n')),
+    makeFile('concept.csv', conceptCsv),
+  ]);
+  const res = runOmopSketch(bundle, { minCellCount: 5 });
+  const condRow = res.rows.find(r => r[0] === 'condition_occurrence');
+  assert.equal(condRow[6], 'Not assessable');
+  assert.equal(condRow[9], 'WARNING');
+  assert.match(condRow[10], /100\.0%.*not found/i);
+
+  const drugRow = res.rows.find(r => r[0] === 'drug_exposure');
+  assert.equal(drugRow[6], '50.0%');
+  assert.equal(drugRow[9], 'WARNING');
+  assert.match(drugRow[10], /50\.0%.*not found/i);
+});
+
+test('omop-1-16: vocab-audit marks Standard & Valid as Not assessable without concept table and warns in CSV and note', async () => {
+  const condCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},320128,2022-01-01`),
+  ].join('\n');
+  const bundle = await loadOmopFiles([makeFile('condition_occurrence.csv', condCsv)]);
+  const res = runVocabAudit(bundle, { minCellCount: 5 });
+
+  assert.equal(res.stats['Standard & Valid'], 'Not assessable');
+  assert.ok(!/active, standard, and domain-aligned/i.test(res.note));
+  assert.match(res.note, /concept table/i);
+  assert.equal(res.plot, null);
+  assert.equal(res.rows[0][4], 'NOT_ASSESSABLE');
+  assert.match(res.csv, /NOT_ASSESSABLE/);
+  assert.match(res.csv, /LOAD_ATHENA_VOCAB/);
+});
+
+test('omop-1-14: Achilles uses record total for x01 analyses and omits share_pct on non-person imported analyses', async () => {
+  const impCsv = [
+    'analysis_id,stratum_1,count_value',
+    '1,,100',
+    '400,4281516,80',
+    '401,4281516,400',
+    '401,40481087,100',
+    '701,1118084,300',
+    '402,202001,250',
+  ].join('\n');
+  const impRes = runAchillesExplorer(await loadOmopFiles([makeFile('achilles_results.csv', impCsv)]), { minCellCount: 0 });
+  const r400 = impRes.rows.find(r => r[0] === 400 && r[2] === '4281516');
+  const r401a = impRes.rows.find(r => r[0] === 401 && r[2] === '4281516');
+  const r401b = impRes.rows.find(r => r[0] === 401 && r[2] === '40481087');
+  const r701 = impRes.rows.find(r => r[0] === 701 && r[2] === '1118084');
+  const r402 = impRes.rows.find(r => r[0] === 402 && r[2] === '202001');
+  assert.equal(r400[5], '80.0%');
+  assert.equal(r401a[5], '80.0%');
+  assert.equal(r401b[5], '20.0%');
+  assert.equal(r701[5], '100.0%');
+  assert.equal(r402[5], '—');
+});
+
+test('omop-1-18: ETL Designer rejects unknown target columns and reports unused mapping overrides', async () => {
+  const patientsCsv = 'Id,BIRTHDATE,GENDER\np1,1980-01-01,F\np2,1985-02-02,M\np3,1990-03-03,F\np4,1975-04-04,M\np5,1965-05-05,F\n';
+  const bundle = await loadOmopFiles([makeFile('patients.csv', patientsCsv)]);
+  const overrideRes = runEtlDesigner(bundle, {
+    targetCdmVersion: '5.5',
+    minCellCount: 0,
+    customMappingJson: JSON.stringify([
+      { source_table: 'patients', source_column: 'id', omop_target_table: 'person', omop_target_column: 'nope' },
+      { source_table: 'nosuch', source_column: 'x', omop_target_table: 'person', omop_target_column: 'person_id' },
+      { source_table: 'patients', source_column: 'gender', omop_target_table: 'person', omop_target_column: 'gender_source_value' },
+    ]),
+  });
+  assert.ok(!overrideRes.dbtSql.includes('"nope"'));
+  assert.match(overrideRes.dbtSql, /"gender"\s+AS\s+"gender_source_value"/);
+  assert.match(overrideRes.details.warning ?? '', /person\.nope/);
+  assert.match(overrideRes.details.warning ?? '', /nosuch\.x/);
+  assert.match(overrideRes.note, /person\.nope/);
+  assert.match(overrideRes.note, /nosuch\.x/);
+});
+
+test('omop-1-20: code-mapper preserves declared source_vocabulary_id in source_to_concept_map.csv', async () => {
+  const codesCsv = [
+    'source_code,source_code_description,source_vocabulary_id,frequency',
+    'N02AJ22,hydrocodone and paracetamol,ATC,25',
+    'E11.9,Type 2 diabetes,,10',
+  ].join('\n');
+  const bundle = await loadOmopFiles([makeFile('codes.csv', codesCsv), ...makeComboVocabFiles()]);
+  const res = mapSourceCodes(bundle, { minCellCount: 0, sourceVocabularyId: 'LOCAL_SOURCE' });
+  const stcmLines = res.stcmCsv.trim().split('\n').slice(1);
+  assert.ok(stcmLines.some(l => l.startsWith('N02AJ22,0,ATC,')));
+  assert.ok(stcmLines.some(l => l.startsWith('E11.9,0,LOCAL_SOURCE,')));
+});
+
+test('omop-1-21: code-mapper parses comma-formatted frequencies and warns on unreadable frequencies', async () => {
+  const codesCsv = [
+    'source_code,source_code_description,source_vocabulary_id,frequency',
+    'N02AJ22,hydrocodone and paracetamol,ATC,25',
+    'C10BX12,atorvastatin and amlodipine,ATC,"1,234"',
+    'E11.9,Type 2 diabetes,ICD10CM,approx',
+  ].join('\n');
+  const bundle = await loadOmopFiles([makeFile('codes.csv', codesCsv), ...makeComboVocabFiles()]);
+  const res = mapSourceCodes(bundle, { minCellCount: 0 });
+  assert.equal(res.rows[0][0], 'C10BX12');
+  assert.equal(res.rows[0][3], '1234');
+  assert.ok(res.details.warnings.some(w => /frequency/i.test(w)));
+  assert.match(res.note, /frequency/i);
+});

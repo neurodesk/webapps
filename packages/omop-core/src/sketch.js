@@ -307,6 +307,8 @@ export function runOmopSketch(bundle, params = {}) {
     const uniquePersons = new Set();
     let unmappedCount = 0;
     let mappedCount = 0;
+    let lookedUpCount = 0;
+    let missingConceptCount = 0;
     let nonStandardCount = 0;
     let missingReqRows = 0;
     let datedRows = 0;
@@ -345,8 +347,15 @@ export function runOmopSketch(bundle, params = {}) {
           unmappedCount += 1;
         } else {
           mappedCount += 1;
-          if (hasConceptTable && standardConceptMap.has(cidStr) && standardConceptMap.get(cidStr) !== 'S') {
-            nonStandardCount += 1;
+          if (hasConceptTable) {
+            if (standardConceptMap.has(cidStr)) {
+              lookedUpCount += 1;
+              if (standardConceptMap.get(cidStr) !== 'S') {
+                nonStandardCount += 1;
+              }
+            } else {
+              missingConceptCount += 1;
+            }
           }
         }
       }
@@ -373,12 +382,23 @@ export function runOmopSketch(bundle, params = {}) {
     const unmappedInfo = conceptCol && colsSet.has(conceptCol)
       ? suppressBinaryRate(unmappedCount, totalRows, minCellCount)
       : { pct: '—', suppressed: false, numericPct: null };
-    // M2: non_standard_pct divides by mappedCount = totalRows - unmappedCount; suppress if unmappedInfo is suppressed
-    const nonStdInfo = conceptCol && hasConceptTable && mappedCount > 0
+    const missingVocabInfo = conceptCol && colsSet.has(conceptCol) && hasConceptTable && mappedCount > 0
       ? (unmappedInfo.suppressed
         ? { count: '[suppressed]', pct: '[suppressed]', suppressed: true, numericPct: null }
-        : suppressBinaryRate(nonStandardCount, mappedCount, minCellCount))
+        : suppressBinaryRate(missingConceptCount, mappedCount, minCellCount))
       : { pct: '—', suppressed: false, numericPct: null };
+    // M2: non_standard_pct divides by lookedUpCount = mappedCount - missingConceptCount;
+    // suppress if unmappedInfo or missingVocabInfo is suppressed, and mark "Not assessable" when 0 concepts matched concept.csv
+    let nonStdInfo = { pct: '—', suppressed: false, numericPct: null };
+    if (conceptCol && colsSet.has(conceptCol) && hasConceptTable && mappedCount > 0) {
+      if (unmappedInfo.suppressed || missingVocabInfo.suppressed) {
+        nonStdInfo = { count: '[suppressed]', pct: '[suppressed]', suppressed: true, numericPct: null };
+      } else if (lookedUpCount === 0) {
+        nonStdInfo = { count: '0', pct: 'Not assessable', suppressed: false, numericPct: null };
+      } else {
+        nonStdInfo = suppressBinaryRate(nonStandardCount, lookedUpCount, minCellCount);
+      }
+    }
     const missingInfo = suppressBinaryRate(missingReqRows, totalRows, minCellCount);
     // M2: outside_obs_period_pct divides by datedRows = totalRows - undatedRows; suppress if undatedRows or datedRows is suppressed
     const undatedRows = totalRows - datedRows;
@@ -404,12 +424,13 @@ export function runOmopSketch(bundle, params = {}) {
     const rawMissingPct = !missingInfo.suppressed && totalRows > 0 ? (missingReqRows / totalRows) * 100 : 0;
     const unsupPostDeath = !postDeathInfo.suppressed && postDeathCount > 0;
     const unsupNonStd = !nonStdInfo.suppressed && nonStandardCount > 0;
+    const unsupMissingVocab = !missingVocabInfo.suppressed && missingConceptCount > 0;
 
     let status = 'PASS';
     if (missingSchemaCols.length > 0 || rawMissingPct > 5 || rawOutObsPct > maxOutOfObsPct * 2) {
       status = 'FAIL';
       failCount += 1;
-    } else if (rawUnmappedPct > maxUnmappedPct || rawOutObsPct > maxOutOfObsPct || unsupPostDeath || unsupNonStd) {
+    } else if (rawUnmappedPct > maxUnmappedPct || rawOutObsPct > maxOutOfObsPct || unsupPostDeath || unsupNonStd || unsupMissingVocab) {
       status = 'WARNING';
       warnCount += 1;
     } else {
@@ -426,6 +447,7 @@ export function runOmopSketch(bundle, params = {}) {
 
     const notes = [];
     if (missingSchemaCols.length) notes.push(`Missing required columns: ${missingSchemaCols.join(', ')}`);
+    if (unsupMissingVocab) notes.push(`${missingVocabInfo.pct} of mapped rows not found in loaded concept table`);
     if (unsupPostDeath) notes.push(`>60d post-death rows: ${postDeathInfo.pct}`);
     if (!notes.length) notes.push(status === 'PASS' ? 'Meets DARWIN EU network-readiness thresholds' : 'Review threshold warnings before network study');
 
@@ -435,6 +457,7 @@ export function runOmopSketch(bundle, params = {}) {
       persons: suppressSmallCell(nPersons, minCellCount),
       unmappedPct: unmappedInfo.pct,
       nonStandardPct: nonStdInfo.pct,
+      notInVocabPct: missingVocabInfo.pct,
       missingReqPct: missingInfo.pct,
       outOfObsPct: outObsInfo.pct,
       postDeathPct: postDeathInfo.pct,

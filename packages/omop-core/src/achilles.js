@@ -67,6 +67,17 @@ const CONCEPT_STRATUM_1_ANALYSES = new Set([
   2, 4, 5, 200, 201, 400, 401, 600, 601, 700, 701, 1800, 1801, 2100, 2101,
 ]);
 
+const PERSON_COUNT_ANALYSES = new Set([
+  1, 2, 3, 4, 5, 10, 11, 12,
+  108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119,
+  200, 204, 209, 400, 404, 409, 500, 504, 600, 604, 700, 704,
+  800, 804, 900, 904, 1000, 1004, 1800, 1804, 2100, 2104,
+]);
+
+const RECORD_SHARE_ANALYSES = new Set([
+  201, 401, 501, 601, 701, 801, 901, 1001, 1801, 2101,
+]);
+
 function formatAchillesCount(raw, minCellCount) {
   if (!Number.isFinite(raw)) return '—';
   if (raw < 0) {
@@ -159,6 +170,7 @@ export function runAchillesExplorer(bundle, params = {}) {
   const yobCounts = new Map();
   const raceCounts = new Map();
   const birthYears = [];
+  let excludedBirthYears = 0;
 
   for (const r of person.rows) {
     if (pIdx >= 0) {
@@ -170,11 +182,16 @@ export function runAchillesExplorer(bundle, params = {}) {
     }
     const g = gIdx >= 0 && r[gIdx] !== null ? String(r[gIdx]) : '0';
     genderCounts.set(g, (genderCounts.get(g) ?? 0) + 1);
-    const y = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null;
-    if (Number.isFinite(y) && y >= 1850 && y <= 2100) {
-      birthYears.push(y);
-      const yrKey = String(Math.trunc(y));
-      yobCounts.set(yrKey, (yobCounts.get(yrKey) ?? 0) + 1);
+    const yRaw = yIdx >= 0 ? r[yIdx] : null;
+    if (yRaw !== null && yRaw !== undefined && String(yRaw).trim() !== '') {
+      const y = Number(yRaw);
+      if (Number.isFinite(y) && y >= 1800 && y <= 3000) {
+        birthYears.push(y);
+        const yrKey = String(Math.trunc(y));
+        yobCounts.set(yrKey, (yobCounts.get(yrKey) ?? 0) + 1);
+      } else {
+        excludedBirthYears += 1;
+      }
     }
     const rc = rIdx >= 0 && r[rIdx] !== null ? String(r[rIdx]) : '0';
     raceCounts.set(rc, (raceCounts.get(rc) ?? 0) + 1);
@@ -241,7 +258,9 @@ export function runAchillesExplorer(bundle, params = {}) {
       if (!prev || s < prev[0]) firstObsByPerson.set(pid, [s, e]);
       const yStart = new Date(s).getUTCFullYear();
       const yEnd = new Date(e).getUTCFullYear();
-      for (let yr = Math.max(1950, yStart); yr <= Math.min(2030, yEnd); yr += 1) {
+      const loYear = Math.max(1800, yStart);
+      const hiYear = Math.min(3000, yEnd, loYear + 200);
+      for (let yr = loYear; yr <= hiYear; yr += 1) {
         // Standard OHDSI Achilles Analysis 109: continuous observation for the ENTIRE calendar year (Jan 1 – Dec 31)
         const jan1 = Date.UTC(yr, 0, 1);
         const dec31 = Date.UTC(yr, 11, 31);
@@ -272,8 +291,8 @@ export function runAchillesExplorer(bundle, params = {}) {
         `${obsDist.mean} ± ${obsDist.sd}`,
       ]);
     }
-    const recentYears = [...personsByYear.entries()].sort((a, b) => b[0] - a[0]).slice(0, 15).reverse();
-    for (const [yr, set] of recentYears) {
+    const coveredYears = [...personsByYear.entries()].sort((a, b) => a[0] - b[0]);
+    for (const [yr, set] of coveredYears) {
       pushRow(109, yr, String(yr), set.size);
     }
   }
@@ -386,7 +405,7 @@ export function runAchillesExplorer(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Computed core Achilles characterization across ${suppressSmallCell(totalPersons, minCellCount)} persons and ${domainsPopulated} clinical domains.${minCellCount > 0 ? ` Counts <${minCellCount} suppressed (with partition complementary suppression & masked min/max).` : ''} Download standard achilles_results CSV.`,
+    note: `Computed core Achilles characterization across ${suppressSmallCell(totalPersons, minCellCount)} persons and ${domainsPopulated} clinical domains.${excludedBirthYears > 0 && !isSuppressedCount(excludedBirthYears, minCellCount) ? ` Excluded ${excludedBirthYears} row(s) with year_of_birth outside 1800–3000.` : ''}${minCellCount > 0 ? ` Counts <${minCellCount} suppressed (with partition complementary suppression & masked min/max).` : ''} Download standard achilles_results CSV.`,
   };
 }
 
@@ -446,19 +465,42 @@ function summarizePrecomputedAchilles(resultsAcc, distAcc, concepts, { topN, min
     }
   }
 
+  // Precompute record-count totals for x01 record-count analyses (only when no stratum is suppressed)
+  const recordTotals = new Map();
+  const recordHasSup = new Set();
+  for (const p of sortedParsed) {
+    if (!RECORD_SHARE_ANALYSES.has(p.aid)) continue;
+    if (isAchillesSuppressed(p.cnt, minCellCount)) {
+      recordHasSup.add(p.aid);
+    } else {
+      recordTotals.set(p.aid, (recordTotals.get(p.aid) ?? 0) + p.cnt);
+    }
+  }
+
   const headers = ['analysis_id', 'analysis_name', 'stratum_1', 'stratum_name', 'count_value', 'share_pct'];
   const rows = sortedParsed.map((p, idx) => {
     const forceSup = suppressedRowIdx.has(idx);
     const sup = forceSup || isAchillesSuppressed(p.cnt, minCellCount);
+    let sharePct = '—';
+    if (!sup) {
+      if (PERSON_COUNT_ANALYSES.has(p.aid)) {
+        if (totalPersons && p.cnt <= totalPersons) {
+          sharePct = formatSuppressedPercent(p.cnt, totalPersons, minCellCount, 1);
+        }
+      } else if (RECORD_SHARE_ANALYSES.has(p.aid) && !recordHasSup.has(p.aid)) {
+        const recTotal = recordTotals.get(p.aid) ?? 0;
+        if (recTotal > 0 && p.cnt <= recTotal) {
+          sharePct = formatSuppressedPercent(p.cnt, recTotal, minCellCount, 1);
+        }
+      }
+    }
     return [
       p.aid,
       ACHILLES_ANALYSIS_NAMES[p.aid] ?? `Analysis ${p.aid}`,
       p.s1,
       labelForStratum(p.aid, concepts, p.s1),
       forceSup ? '[suppressed]' : formatAchillesCount(p.cnt, minCellCount),
-      totalPersons && !sup
-        ? formatSuppressedPercent(p.cnt, totalPersons, minCellCount, 1)
-        : '—',
+      sharePct,
     ];
   });
 
