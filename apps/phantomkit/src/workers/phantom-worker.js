@@ -12,6 +12,7 @@ import degibbsWasmUrl from '@neurodesk/degibbs/wasm?url';
 import { loadDwidenoise } from '@neurodesk/dwidenoise';
 import dwidenoiseWasmUrl from '@neurodesk/dwidenoise/wasm?url';
 import { createN4, divideVolumes, rescaleBias } from '@neurodesk/n4';
+import { fetchPinnedBytes as fetchPinnedBytesWithCache } from './pinned-assets.js';
 import {
   buildDwiForegroundMask,
   buildMriRigidArgs,
@@ -117,17 +118,8 @@ async function loadN4Kernel(baseUrl) {
   return n4Promise;
 }
 
-async function fetchPinnedBytes(url, label) {
-  if (assetCache.has(url)) {
-    return assetCache.get(url);
-  }
-  const resp = await fetch(url);
-  if (!resp.ok) {
-    throw new Error(`Failed to fetch ${label} (HTTP ${resp.status}).`);
-  }
-  const bytes = new Uint8Array(await resp.arrayBuffer());
-  assetCache.set(url, bytes);
-  return bytes;
+function fetchPinnedBytes(url, label) {
+  return fetchPinnedBytesWithCache(url, label, { cache: assetCache });
 }
 
 async function fetchPhantomTemplateBundle(spec) {
