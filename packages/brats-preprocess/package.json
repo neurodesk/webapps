@@ -1,0 +1,41 @@
+{
+  "name": "@neurodesk/brats-preprocess",
+  "version": "0.1.0",
+  "description": "Shared BraTS/SRI24 rigid alignment, skull stripping and native-grid back-projection for AURORA and GlioMODA",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./template": "./src/template.js",
+    "./node": "./src/node.js",
+    "./browser": "./src/browser.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "node ../../scripts/lint.mjs --workspace"
+  },
+  "dependencies": {
+    "@brainchop/core": "1.0.0",
+    "@neurodesk/brain-extraction": "workspace:*",
+    "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/synthsr": "workspace:*",
+    "@neurodesk/synthstrip": "workspace:*",
+    "@neurodesk/webapp-components": "workspace:*",
+    "onnxruntime-node": "1.29.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/brats-preprocess"
+  },
+  "files": [
+    "src",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ]
+}

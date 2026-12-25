@@ -1,0 +1,279 @@
+// Node.js driver for @neurodesk/brats-preprocess: offline verified asset cache for SRI24 and
+// SynthStrip, single-threaded Greedy WASM registration/reslicing, and CPU skull stripping
+// (SynthStrip, BET, MindGrab).
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { gunzipSync } from 'node:zlib';
+import * as ort from 'onnxruntime-node';
+import { registerMultichannelAffineGreedy, resliceAffineGreedy } from '@neurodesk/greedy';
+import { loadGreedySingleThread } from '@neurodesk/greedy/single';
+import { runSynthstrip } from '@neurodesk/synthstrip';
+import { SYNTHSTRIP_MODEL } from '@neurodesk/synthstrip/model';
+import { runBet } from '@neurodesk/brain-extraction/bet';
+import { betRuntime } from '@neurodesk/brain-extraction/bet-runtime';
+import { runMindgrab } from '@neurodesk/brain-extraction/mindgrab';
+import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
+import mindgrabPackage from '@brainchop/core/package.json' with { type: 'json' };
+import { SRI24_TEMPLATE } from './template.js';
+import { backprojectLabelsNearest, backprojectProbabilities, preprocessForBrats } from './pipeline.js';
+
+export const PREPROCESS_ASSETS = Object.freeze([
+  Object.freeze({ id: 'sri24-template', ...SRI24_TEMPLATE }),
+  Object.freeze({ id: 'synthstrip', ...SYNTHSTRIP_MODEL }),
+]);
+
+let cachedGreedyApi = null;
+let cachedBetRuntime = null;
+let cachedMindgrab = null;
+
+async function getGreedyApi() {
+  cachedGreedyApi ??= await loadGreedySingleThread();
+  return cachedGreedyApi;
+}
+
+async function getBetRuntime() {
+  if (!cachedBetRuntime) {
+    const betWasmUrl = new URL('../wasm/bet.wasm', import.meta.resolve('@neurodesk/brain-extraction/bet'));
+    cachedBetRuntime = betRuntime(await WebAssembly.compile(await readFile(betWasmUrl)));
+  }
+  return cachedBetRuntime;
+}
+
+async function getMindgrab() {
+  cachedMindgrab ??= await loadMindgrabCpu(import.meta.resolve('@brainchop/core/package.json'));
+  return cachedMindgrab;
+}
+
+export async function verifyAssetFile(filePath, asset) {
+  const hash = createHash('sha256');
+  let size = 0;
+  try {
+    for await (const chunk of createReadStream(filePath)) {
+      size += chunk.length;
+      hash.update(chunk);
+    }
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  if (size !== asset.bytes || hash.digest('hex') !== asset.sha256) {
+    throw new Error(`${asset.filename} failed checksum verification: ${filePath}`);
+  }
+  return true;
+}
+
+export async function ensurePreprocessAsset(asset, { cacheDir, offline = false, onProgress = () => {}, signal } = {}) {
+  signal?.throwIfAborted();
+  const dir = resolve(cacheDir);
+  const dest = join(dir, asset.filename);
+  if (await verifyAssetFile(dest, asset)) return dest;
+  if (offline) {
+    throw new Error(
+      `${asset.filename} is missing from offline model directory ${dir}. Run "download-models" while online.`,
+    );
+  }
+  await mkdir(dir, { recursive: true });
+  onProgress(`Downloading ${asset.filename} (${(asset.bytes / 1e6).toFixed(1)} MB)`);
+  const response = await fetch(asset.url, { signal });
+  if (!response.ok || !response.body) {
+    throw new Error(`Download ${asset.filename}: HTTP ${response.status}`);
+  }
+  const tmp = join(dir, `.${asset.filename}.${randomUUID()}.part`);
+  try {
+    await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
+    await verifyAssetFile(tmp, asset);
+    await rename(tmp, dest);
+    return dest;
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+export async function downloadPreprocessAssets({ cacheDir, onProgress = () => {}, signal } = {}) {
+  const paths = [];
+  for (const asset of PREPROCESS_ASSETS) {
+    paths.push(await ensurePreprocessAsset(asset, { cacheDir, offline: false, onProgress, signal }));
+  }
+  return paths;
+}
+
+export async function checkPreprocessAssets({ cacheDir } = {}) {
+  const dir = resolve(cacheDir);
+  const assets = [];
+  for (const asset of PREPROCESS_ASSETS) {
+    let ok = false;
+    try {
+      ok = await verifyAssetFile(join(dir, asset.filename), asset);
+    } catch {
+      ok = false;
+    }
+    assets.push({ id: asset.id, filename: asset.filename, present: ok });
+  }
+  // Also verify Greedy WASM and BET WASM load cleanly offline.
+  await getGreedyApi();
+  await getBetRuntime();
+  return assets;
+}
+
+async function extractBrainNode({ volume, method, threads, cacheDir, offline, onProgress, onLog, signal }) {
+  signal?.throwIfAborted();
+  if (method === 'synthstrip') {
+    const modelPath = await ensurePreprocessAsset(SYNTHSTRIP_MODEL, { cacheDir, offline, onProgress: (m) => onProgress(0, m), signal });
+    const modelBytes = await readFile(modelPath);
+    const numThreads = threads || Math.max(1, availableParallelism());
+    // Disable CPU memory arena to match @neurodesk/brain-extraction (2.6 GB vs 4.4 GB peak).
+    const sessionOptions = {
+      executionProviders: ['cpu'],
+      graphOptimizationLevel: 'all',
+      intraOpNumThreads: numThreads,
+      interOpNumThreads: 1,
+      enableCpuMemArena: false,
+    };
+    return runSynthstrip({
+      volume,
+      loadModel: async () => ({ bytes: modelBytes, hash: SYNTHSTRIP_MODEL.sha256 }),
+      createSession: (bytes) => ort.InferenceSession.create(bytes, sessionOptions),
+      Tensor: ort.Tensor,
+      onProgress,
+    });
+  }
+  if (method === 'bet') {
+    const runtime = await getBetRuntime();
+    return runBet({ volume, runtime, fractionalIntensity: 0.5, onProgress });
+  }
+  if (method === 'mindgrab') {
+    const { segment } = await getMindgrab();
+    return runMindgrab({
+      volume,
+      backend: 'cpu',
+      runtime: { segment, version: mindgrabPackage.version },
+      onProgress,
+      onLog,
+    });
+  }
+  throw new Error(`Unsupported skull-strip method "${method}".`);
+}
+
+function makeGreedyCallbacks(api) {
+  return {
+    registerRigid: async ({ fixed, moving, movingMask = null, metric, iterations, imageCenters, initial }) =>
+      registerMultichannelAffineGreedy({
+        api,
+        channels: [{ fixed, moving }],
+        movingMask,
+        dof: 6,
+        metric,
+        iterations,
+        imageCenters,
+        initial,
+      }),
+    resliceAffine: async ({ fixed, moving, matrix, interpolation, fill }) =>
+      resliceAffineGreedy({ api, fixed, moving, matrix, interpolation, fill }),
+  };
+}
+
+/** Run BraTS/SRI24 preprocessing in Node using bundled/cached assets. */
+export async function preprocessForBratsNode({
+  volumes,
+  roles,
+  mode = 'auto',
+  skullStrip = 'synthstrip',
+  threads,
+  cacheDir,
+  offline = false,
+  onProgress = () => {},
+  onLog = () => {},
+  signal,
+}) {
+  let templateNii = null;
+  let greedy = null;
+  const ensureReady = async () => {
+    if (!greedy) {
+      const api = await getGreedyApi();
+      greedy = makeGreedyCallbacks(api);
+    }
+    if (!templateNii) {
+      const tplPath = await ensurePreprocessAsset(SRI24_TEMPLATE, {
+        cacheDir,
+        offline,
+        onProgress: (m) => onProgress(0, m),
+        signal,
+      });
+      const gz = await readFile(tplPath);
+      const raw = gz.length >= 2 && gz[0] === 0x1f && gz[1] === 0x8b ? gunzipSync(gz) : gz;
+      templateNii = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+    }
+  };
+
+  // Lazy load Greedy + SRI24 only if decidePreprocessing determines preprocessing must run.
+  const { decidePreprocessing } = await import('./detect.js');
+  const activeRoles = (roles ?? Object.keys(volumes)).filter((r) => Boolean(volumes[r]));
+  const selected = Object.fromEntries(activeRoles.map((r) => [r, volumes[r]]));
+  const decision = decidePreprocessing({ volumes: selected, mode, skullStrip });
+  if (decision.run) {
+    await ensureReady();
+  }
+
+  return preprocessForBrats({
+    volumes: selected,
+    roles: activeRoles,
+    mode,
+    skullStrip,
+    templateNii,
+    registerRigid: greedy?.registerRigid,
+    resliceAffine: greedy?.resliceAffine,
+    extractBrain: ({ volume, method, onProgress: p, onLog: l }) =>
+      extractBrainNode({ volume, method, threads, cacheDir, offline, onProgress: p, onLog: l, signal }),
+    onProgress,
+    onLog,
+    signal,
+  });
+}
+
+export async function backprojectProbabilitiesNode({
+  channels,
+  atlasDims,
+  atlasAffine,
+  nativeCentreNii,
+  centerToAtlasMatrix,
+  signal,
+}) {
+  const api = await getGreedyApi();
+  const { resliceAffine } = makeGreedyCallbacks(api);
+  return backprojectProbabilities({
+    channels,
+    atlasDims,
+    atlasAffine,
+    nativeCentreNii,
+    centerToAtlasMatrix,
+    resliceAffine,
+    signal,
+  });
+}
+
+export async function backprojectLabelsNode({
+  labels,
+  atlasDims,
+  atlasAffine,
+  nativeCentreNii,
+  centerToAtlasMatrix,
+  signal,
+}) {
+  const api = await getGreedyApi();
+  const { resliceAffine } = makeGreedyCallbacks(api);
+  return backprojectLabelsNearest({
+    labels,
+    atlasDims,
+    atlasAffine,
+    nativeCentreNii,
+    centerToAtlasMatrix,
+    resliceAffine,
+    signal,
+  });
+}

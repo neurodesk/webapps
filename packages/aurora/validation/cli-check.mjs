@@ -1,6 +1,6 @@
 // Validation check for the packaged AURORA portable CLI.
-// Exercises self-check, negative controls (missing/non-NIfTI/off-grid inputs), and an
-// offline end-to-end inference run on a synthetic 240x240x155 1 mm BraTS/SRI24 phantom.
+// Exercises self-check (including SRI24 + SynthStrip assets), negative controls (--preprocess never
+// off-grid refusal and bad NIfTI), and offline end-to-end inference on an atlas-grid phantom.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -73,6 +73,8 @@ try {
   assert.equal(scJson.app, 'aurora');
   assert.ok(scJson.executable);
   assert.equal(scJson.models.every((m) => m.present), true, 'bundled ONNX model must be present');
+  assert.equal(scJson.preprocessAssets.length, 2, 'SRI24 template and SynthStrip must be checked');
+  assert.equal(scJson.preprocessAssets.every((a) => a.present), true, 'SRI24 and SynthStrip assets must be bundled');
 
   const badInput = join(work, 'not-nifti.nii');
   await writeFile(badInput, 'invalid');
@@ -81,7 +83,7 @@ try {
 
   const wrongGrid = join(work, 'wrong-grid.nii.gz');
   await writeFile(wrongGrid, makeSyntheticNifti([32, 32, 20]));
-  const wrongRes = run([wrongGrid, join(work, 'wrong-out'), '--offline']);
+  const wrongRes = run([wrongGrid, join(work, 'wrong-out'), '--preprocess', 'never', '--offline']);
   assert.notEqual(wrongRes.status, 0);
   assert.match(wrongRes.stderr, /240 × 240 × 155/);
 
@@ -93,6 +95,7 @@ try {
   assert.equal(okRes.status, 0, okRes.stderr);
   const report = JSON.parse(await readFile(reportFile, 'utf8'));
   assert.equal(report.app, 'aurora');
+  assert.equal(report.summary.preprocessed, false);
   assert.equal(report.artifacts.length, 5);
   for (const art of report.artifacts) {
     assert.equal(existsSync(art.path), true, `missing artifact ${art.path}`);

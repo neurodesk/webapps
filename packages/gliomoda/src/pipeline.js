@@ -354,9 +354,22 @@ export function regionLabels(logits, voxels, classOrder) {
   return labels;
 }
 
+// Threshold pre-computed (or back-projected) per-region probability maps in regions_class_order.
+export function thresholdRegionProbabilities(probChannels, classOrder) {
+  const voxels = probChannels[0]?.length ?? 0;
+  const labels = new Uint8Array(voxels);
+  for (const [r, label] of classOrder.entries()) {
+    const channel = probChannels[r];
+    for (let i = 0; i < voxels; i++) {
+      if (channel[i] > 0.5) labels[i] = label;
+    }
+  }
+  return labels;
+}
+
 // Atlas-grid volumes keyed by role → BraTS labels on the same grid. `model` is a manifest entry:
 // its channels, patch, mirror axes and region order.
-export async function segmentGlioma({ volumes, model, runPatch, mirror = true, onPatch, signal }) {
+export async function segmentGlioma({ volumes, model, runPatch, mirror = true, onPatch, signal, returnProbabilities = false }) {
   const roles = model.channels;
   for (const role of roles) {
     if (!volumes[role]) throw new Error(`The ${model.id} model needs a ${role.toUpperCase()} image.`);
@@ -390,7 +403,8 @@ export async function segmentGlioma({ volumes, model, runPatch, mirror = true, o
     signal,
   });
   const cropped = regionLabels(logits, voxels, model.regions_class_order);
-  const labels = new Uint8Array(product(shape));
+  const fullVoxels = product(shape);
+  const labels = new Uint8Array(fullVoxels);
   let o = 0;
   for (let z = box.lo[0]; z < box.hi[0]; z++) {
     for (let y = box.lo[1]; y < box.hi[1]; y++) {
@@ -398,5 +412,30 @@ export async function segmentGlioma({ volumes, model, runPatch, mirror = true, o
       o += box.shape[2];
     }
   }
-  return { labels, dims, affine: volumes[roles[0]].affine, box, windows: count, passes };
+  let probabilities = null;
+  if (returnProbabilities) {
+    probabilities = Array.from({ length: regions }, () => new Float32Array(fullVoxels));
+    for (let r = 0; r < regions; r++) {
+      const dst = probabilities[r];
+      const base = r * voxels;
+      let k = 0;
+      for (let z = box.lo[0]; z < box.hi[0]; z++) {
+        for (let y = box.lo[1]; y < box.hi[1]; y++) {
+          const dstRow = (z * shape[1] + y) * shape[2] + box.lo[2];
+          for (let x = 0; x < box.shape[2]; x++, k++) {
+            dst[dstRow + x] = Math.fround(1 / (1 + Math.exp(-logits[base + k])));
+          }
+        }
+      }
+    }
+  }
+  return {
+    labels,
+    ...(probabilities ? { probabilities } : {}),
+    dims,
+    affine: volumes[roles[0]].affine,
+    box,
+    windows: count,
+    passes,
+  };
 }

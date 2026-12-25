@@ -7,12 +7,14 @@ import {
   checkPreparedGrid,
   densePatchOrigins,
   monaiGaussianWeights,
+  monaiToNiftiFloat32,
   monaiToNiftiUint8,
   niftiToMonai,
   padReplicate,
   postprocessLogits,
   scaleIntensityPercentiles,
   segmentMetastasis,
+  thresholdProbabilities,
 } from '../src/pipeline.js';
 import { DEFAULT_MODEL_ID, MODELS, modelById } from '../src/models.js';
 import {
@@ -218,4 +220,37 @@ test('parseNiftiVolume preserves NaN/Inf for nanToNum and segmentationResults pr
   assert.equal(outHeader.qformCode, 1);
   assert.equal(outHeader.sformCode, 1);
   assert.equal(outHeader.datatype, 2);
+});
+
+test('returnProbabilities matches direct postprocessLogits and supports native grid table + brainMask', async () => {
+  const dims = [8, 8, 8];
+  const data = Float32Array.from({ length: 512 }, (_, i) => i % 29);
+  const result = await segmentMetastasis({
+    volume: { data, dims, affine: IDENTITY_AFFINE },
+    model: { patch: [6, 6, 6], overlap: 0.5 },
+    skipGridCheck: true,
+    returnProbabilities: true,
+    runPatch: async (tile) => {
+      const n = tile.length;
+      const out = new Float32Array(2 * n);
+      for (let i = 0; i < n; i++) {
+        out[i] = tile[i] > 0.4 ? 2.5 : -2.5;
+        out[n + i] = tile[i] > 0.7 ? 2.5 : -2.5;
+      }
+      return out;
+    },
+  });
+  assert.equal(result.probabilities.length, 2);
+  const recomputed = thresholdProbabilities(result.probabilities[0], result.probabilities[1], 0.5);
+  assert.deepEqual(recomputed.labels, result.labels);
+  assert.deepEqual(recomputed.wholeMask, result.wholeMask);
+  assert.deepEqual(recomputed.enhancingMask, result.enhancingMask);
+  const brainMask = Uint8Array.from(data, (v) => (v > 0 ? 1 : 0));
+  const pack = segmentationResults({ ...result, brainMask, grid: 'native' }, 'native_case');
+  assert.equal(pack.brainMask.name, 'native_case_aurora_brain_mask.nii');
+  assert.match(pack.table.text, /region\tstructure\tvoxels\tvolume_ml\tlesions_26conn_ge5\tgrid\n/);
+  assert.match(pack.table.text, /\tnative\n/);
+  // Verify float32 MONAI reorder matches uint8 reorder on non-cubic dims
+  const f32 = Float32Array.from([1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(Array.from(monaiToNiftiFloat32(f32, [2, 3, 1])), [1, 4, 2, 5, 3, 6]);
 });

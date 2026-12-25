@@ -13,9 +13,10 @@ import {
   predictLogits,
   regionLabels,
   segmentGlioma,
+  thresholdRegionProbabilities,
   windowStarts,
 } from '../src/pipeline.js';
-import { caseName, compareLabels, volumeRows, volumeTable } from '../src/results.js';
+import { caseName, compareLabels, segmentationResults, volumeRows, volumeTable } from '../src/results.js';
 
 const atlasAffine = [[-1, 0, 0, 0], [0, -1, 0, 239], [0, 0, 1, 0], [0, 0, 0, 1]];
 
@@ -185,4 +186,30 @@ test('atlas grids reject non-finite and degenerate spatial transforms', () => {
     [[NaN, 0, 0, 0], ...atlasAffine.slice(1)],
     [[1, 1, 0, 0], [0, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
   ]) assert.throws(() => checkAtlasGrid('t2f', { dims: [240, 240, 155], affine }), /spatial transform/);
+});
+
+test('returnProbabilities reproduces regionLabels and segmentationResults emits native grid column and brainMask', async () => {
+  const dims = [240, 240, 155];
+  const data = new Float32Array(240 * 240 * 155);
+  for (let z = 60; z < 100; z++) for (let y = 80; y < 140; y++) for (let x = 80; x < 140; x++) data[(z * 240 + y) * 240 + x] = 200 + (x % 5);
+  const model = { id: 't1c', channels: ['t1c'], patch: [128, 160, 112], mirror_axes: [0, 1, 2], regions_class_order: [2, 1, 3] };
+  const voxels = 128 * 160 * 112;
+  const runPatch = async () => Float32Array.from({ length: 3 * voxels }, (_, i) => (i < 2 * voxels ? 1.5 : -1.5) + (i % 5) * 1e-3);
+  const result = await segmentGlioma({
+    volumes: { t1c: { data, dims, affine: atlasAffine } },
+    model,
+    runPatch,
+    mirror: false,
+    returnProbabilities: true,
+  });
+  assert.equal(result.probabilities.length, 3);
+  const fromProbs = thresholdRegionProbabilities(result.probabilities, model.regions_class_order);
+  assert.deepEqual(fromProbs, result.labels);
+  const pack = segmentationResults(
+    { labels: Uint8Array.of(0, 1, 2, 3), brainMask: Uint8Array.of(0, 1, 1, 1), dims: [2, 2, 1], affine: atlasAffine, grid: 'native' },
+    'case1',
+  );
+  assert.equal(pack.brainMask.name, 'case1_gliomoda_brain_mask.nii');
+  assert.match(pack.table.text, /^label\tstructure\tvoxels\tvolume_ml\tgrid\n/);
+  assert.match(pack.table.text, /\tnative\n/);
 });

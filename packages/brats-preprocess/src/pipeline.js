@@ -1,0 +1,547 @@
+// Runtime-agnostic BraTS/SRI24 preprocessing and native-grid back-projection pipeline.
+//
+// Pipeline order (aligned with BrainLesion's AtlasCentricPreprocessor):
+//   1. Co-register secondary sequences rigidly to the centre sequence (6 DOF NMI).
+//   2. Register centre sequence rigidly to the SRI24 1 mm template (6 DOF NMI).
+//   3. Compose transforms (M_atlas_to_s = M_center_to_s * M_atlas_to_center) and reslice
+//      every sequence ONCE onto the 240 x 240 x 155 SRI24 atlas grid (single interpolation).
+//      (Difference vs brainles-preprocessing: brainles reslices secondary sequences twice—
+//      once onto center and once onto atlas—whereas we compose the two rigid matrices so
+//      each sequence is interpolated only once.)
+//   4. Skull-strip the atlas-space centre image with our existing tools (SynthStrip default,
+//      BET, MindGrab, or none) and apply that one binary mask to all atlas-space sequences.
+//   5. Map the brain mask back onto the native centre grid (linear resampling of 0/1 mask
+//      thresholded at >= 0.5) and compute QC metrics (NMI, containment, centroid offset,
+//      native brain volume in mL), failing closed on alignment collapse.
+//   6. After unchanged model inference in atlas space, backproject per-channel probabilities
+//      linearly onto the native centre grid and threshold on the native grid (or nearest
+//      neighbour on discrete labels when probabilities are unavailable).
+import {
+  decidePreprocessing,
+  selectCentreRole,
+  validatePreprocessMode,
+  validateSkullStripMethod,
+} from './detect.js';
+import {
+  applyAffinePoint,
+  assertProperRigidMatrix,
+  composeAtlasToMoving,
+  invertGreedyMatrix,
+  translationGreedyMatrix,
+} from './matrix.js';
+import { decodeRawNifti, encodeNiftiVolume } from './nifti.js';
+import { computeNmi, evaluatePreprocessingQc } from './qc.js';
+
+export const DEFAULT_RIGID_ITERATIONS = '100x50x5';
+export const DEFAULT_COREG_ITERATIONS = '100x50x0';
+
+/** Intensity-weighted foreground physical RAS centroid of a 3D volume. */
+export function foregroundCentroidRas(volume) {
+  const { data, dims, affine } = volume;
+  const [nx, ny, nz] = dims;
+  let maxVal = -Infinity;
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    if (Number.isFinite(v) && v > maxVal) maxVal = v;
+  }
+  const thresh = maxVal > 0 ? maxVal * 0.1 : 0;
+  const plane = nx * ny;
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let sw = 0;
+  for (let z = 0; z < nz; z++) {
+    const zOff = z * plane;
+    for (let y = 0; y < ny; y++) {
+      const yOff = zOff + y * nx;
+      for (let x = 0; x < nx; x++) {
+        const v = data[yOff + x];
+        if (v > thresh) {
+          sx += x * v;
+          sy += y * v;
+          sz += z * v;
+          sw += v;
+        }
+      }
+    }
+  }
+  if (!(sw > 0)) {
+    return applyAffinePoint(affine, (nx - 1) / 2, (ny - 1) / 2, (nz - 1) / 2);
+  }
+  return applyAffinePoint(affine, sx / sw, sy / sw, sz / sw);
+}
+
+function geometricCenterRas(volume) {
+  const [nx, ny, nz] = volume.dims;
+  return applyAffinePoint(volume.affine, (nx - 1) / 2, (ny - 1) / 2, (nz - 1) / 2);
+}
+
+/**
+ * Clean non-finite values to 0 and clamp extreme negative interpolation artefacts before
+ * registration without mutating the caller's input buffer.
+ */
+function sanitizeVolume(volume) {
+  const out = new Float32Array(volume.data.length);
+  for (let i = 0; i < volume.data.length; i++) {
+    const v = volume.data[i];
+    out[i] = Number.isFinite(v) ? v : 0;
+  }
+  return { data: out, dims: volume.dims, affine: volume.affine, headerBytes: volume.headerBytes ?? null };
+}
+
+/**
+ * Robust rigid NMI registration of a secondary sequence to the centre sequence.
+ * Starts from scanner physical coordinates (identity) because sequences in one MRI exam
+ * usually share patient space even when FOVs differ (e.g. thick-slice FLAIR vs 3D T1c);
+ * also tries image-center initialization when centers are far apart or NMI is low, picking
+ * whichever achieves higher NMI on the centre image.
+ */
+async function registerSecondaryToCentre({
+  centreVol,
+  centreNii,
+  movingVol,
+  movingNii,
+  iterations,
+  registerRigid,
+  resliceAffine,
+  signal,
+}) {
+  signal?.throwIfAborted();
+  const cCenter = geometricCenterRas(centreVol);
+  const mCenter = geometricCenterRas(movingVol);
+  const centerDistMm = Math.hypot(cCenter[0] - mCenter[0], cCenter[1] - mCenter[1], cCenter[2] - mCenter[2]);
+
+  const matId = await registerRigid({
+    fixed: centreNii,
+    moving: movingNii,
+    metric: 'NMI',
+    iterations,
+    imageCenters: false,
+    initial: null,
+  });
+  signal?.throwIfAborted();
+  assertProperRigidMatrix(matId, 'co-registration');
+
+  const warpedIdBytes = await resliceAffine({
+    fixed: centreNii,
+    moving: movingNii,
+    matrix: matId,
+    interpolation: 'linear',
+    fill: 0,
+  });
+  const warpedIdVol = decodeRawNifti(warpedIdBytes, 'coreg-id.nii');
+  const nmiId = computeNmi(centreVol.data, warpedIdVol.data, null);
+
+  if (centerDistMm <= 15 && nmiId >= 1.08) {
+    return matId;
+  }
+
+  signal?.throwIfAborted();
+  const matIc = await registerRigid({
+    fixed: centreNii,
+    moving: movingNii,
+    metric: 'NMI',
+    iterations,
+    imageCenters: true,
+    initial: null,
+  });
+  signal?.throwIfAborted();
+  assertProperRigidMatrix(matIc, 'co-registration');
+  const warpedIcBytes = await resliceAffine({
+    fixed: centreNii,
+    moving: movingNii,
+    matrix: matIc,
+    interpolation: 'linear',
+    fill: 0,
+  });
+  const warpedIcVol = decodeRawNifti(warpedIcBytes, 'coreg-ic.nii');
+  const nmiIc = computeNmi(centreVol.data, warpedIcVol.data, null);
+
+  return nmiIc > nmiId ? matIc : matId;
+}
+
+/**
+ * Robust rigid NMI registration of the centre sequence to the SRI24 atlas template.
+ * Uses BrainLesion/CaPTk's `-ia-image-centers` start first; if NMI is borderline (< 1.05,
+ * e.g. large neck/shoulder FOV or cropped slab), also tries an intensity-weighted foreground
+ * center-of-mass start and keeps whichever gives higher NMI with SRI24.
+ */
+async function registerCentreToAtlas({
+  templateVol,
+  templateNii,
+  centreVol,
+  centreNii,
+  movingMaskNii = null,
+  iterations,
+  registerRigid,
+  resliceAffine,
+  signal,
+}) {
+  signal?.throwIfAborted();
+  const matIc = await registerRigid({
+    fixed: templateNii,
+    moving: centreNii,
+    movingMask: movingMaskNii,
+    metric: 'NMI',
+    iterations,
+    imageCenters: true,
+    initial: null,
+  });
+  signal?.throwIfAborted();
+  assertProperRigidMatrix(matIc, 'SRI24 atlas registration');
+
+  const warpedIcBytes = await resliceAffine({
+    fixed: templateNii,
+    moving: centreNii,
+    matrix: matIc,
+    interpolation: 'linear',
+    fill: 0,
+  });
+  const warpedIcVol = decodeRawNifti(warpedIcBytes, 'atlas-ic.nii');
+  const nmiIc = computeNmi(warpedIcVol.data, templateVol.data, null);
+
+  if (nmiIc >= 1.06) {
+    return { matrix: matIc, warpedVol: warpedIcVol };
+  }
+
+  // Fallback for cropped slabs or huge-neck FOVs where geometric image center is shifted from brain.
+  signal?.throwIfAborted();
+  const fixedCom = foregroundCentroidRas(templateVol);
+  const movingCom = foregroundCentroidRas(centreVol);
+  const initialCom = translationGreedyMatrix(
+    movingCom[0] - fixedCom[0],
+    movingCom[1] - fixedCom[1],
+    movingCom[2] - fixedCom[2],
+  );
+  const matCom = await registerRigid({
+    fixed: templateNii,
+    moving: centreNii,
+    movingMask: movingMaskNii,
+    metric: 'NMI',
+    iterations,
+    imageCenters: false,
+    initial: initialCom,
+  });
+  signal?.throwIfAborted();
+  assertProperRigidMatrix(matCom, 'SRI24 atlas registration');
+
+  const warpedComBytes = await resliceAffine({
+    fixed: templateNii,
+    moving: centreNii,
+    matrix: matCom,
+    interpolation: 'linear',
+    fill: 0,
+  });
+  const warpedComVol = decodeRawNifti(warpedComBytes, 'atlas-com.nii');
+  const nmiCom = computeNmi(warpedComVol.data, templateVol.data, null);
+
+  if (nmiCom > nmiIc) {
+    return { matrix: matCom, warpedVol: warpedComVol };
+  }
+  return { matrix: matIc, warpedVol: warpedIcVol };
+}
+
+/**
+ * Run BraTS/SRI24 preprocessing when needed according to `--preprocess auto|always|never`
+ * and `--skull-strip synthstrip|bet|mindgrab|none`.
+ *
+ * Returns `{ preprocessed: false, volumes, centreRole, qc }` unchanged when bypassed.
+ * When preprocessing runs, returns atlas-space skull-stripped volumes, native & atlas brain
+ * masks, composed transforms, and QC metrics (or throws PreprocessingAlignmentError on
+ * alignment/extraction failure).
+ */
+export async function preprocessForBrats({
+  volumes,
+  roles = Object.keys(volumes),
+  mode = 'auto',
+  skullStrip = 'synthstrip',
+  iterations = DEFAULT_RIGID_ITERATIONS,
+  templateNii,
+  registerRigid,
+  resliceAffine,
+  extractBrain,
+  onProgress = () => {},
+  onLog = () => {},
+  signal,
+}) {
+  validatePreprocessMode(mode);
+  validateSkullStripMethod(skullStrip);
+  const activeRoles = roles.filter((r) => Boolean(volumes[r]));
+  if (!activeRoles.length) throw new Error('At least one input volume is required.');
+  const centreRole = selectCentreRole(activeRoles);
+
+  const selectedVolumes = Object.fromEntries(activeRoles.map((r) => [r, volumes[r]]));
+  const decision = decidePreprocessing({ volumes: selectedVolumes, mode, skullStrip });
+  onLog(`Preprocessing (${mode}): ${decision.reason}`);
+
+  if (!decision.run) {
+    return {
+      preprocessed: false,
+      centreRole,
+      volumes: selectedVolumes,
+      nativeCentre: selectedVolumes[centreRole],
+      atlasBrainMask: null,
+      nativeBrainMask: null,
+      atlasToCenterMatrix: null,
+      centerToAtlasMatrix: null,
+      qc: {
+        preprocessed: false,
+        centre_sequence: centreRole,
+        skull_strip_method: 'none',
+        output_grid: 'atlas',
+        warnings: [],
+      },
+    };
+  }
+
+  if (!templateNii) throw new Error('SRI24 template NIfTI bytes are required for preprocessing.');
+  if (!registerRigid || !resliceAffine) throw new Error('Greedy registration callbacks are required for preprocessing.');
+  if (skullStrip !== 'none' && !extractBrain) throw new Error('Brain extraction callback is required.');
+
+  const templateVol = decodeRawNifti(templateNii, 'sri24.nii');
+  const cleanVolumes = Object.fromEntries(activeRoles.map((r) => [r, sanitizeVolume(selectedVolumes[r])]));
+  const rawNii = Object.fromEntries(activeRoles.map((r) => [r, encodeNiftiVolume(cleanVolumes[r], `${r} native`)]));
+  const secondaryRoles = activeRoles.filter((r) => r !== centreRole);
+
+  // Step 1: Co-register secondary sequences rigidly to centre sequence.
+  const centerToMoving = {};
+  for (let i = 0; i < secondaryRoles.length; i++) {
+    const role = secondaryRoles[i];
+    signal?.throwIfAborted();
+    onProgress(0.05 + 0.2 * (i / Math.max(1, secondaryRoles.length)), `Co-registering ${role.toUpperCase()} to ${centreRole.toUpperCase()}…`);
+    onLog(`Rigidly co-registering ${role.toUpperCase()} to ${centreRole.toUpperCase()}…`);
+    centerToMoving[role] = await registerSecondaryToCentre({
+      centreVol: cleanVolumes[centreRole],
+      centreNii: rawNii[centreRole],
+      movingVol: cleanVolumes[role],
+      movingNii: rawNii[role],
+      iterations: DEFAULT_COREG_ITERATIONS,
+      registerRigid,
+      resliceAffine,
+      signal,
+    });
+  }
+
+  // Step 2: Register centre sequence rigidly to SRI24 template.
+  // When --skull-strip none (already skull-stripped off-grid input), pass its positive voxel mask
+  // as movingMask so NMI aligns brain tissue rather than matching brain edges to the template skull.
+  signal?.throwIfAborted();
+  onProgress(0.3, `Registering ${centreRole.toUpperCase()} to SRI24 atlas…`);
+  onLog(`Rigidly registering ${centreRole.toUpperCase()} to SRI24 atlas…`);
+  const movingMaskNii = skullStrip === 'none'
+    ? encodeNiftiVolume(
+      {
+        data: Uint8Array.from(cleanVolumes[centreRole].data, (v) => (v > 0 ? 1 : 0)),
+        dims: cleanVolumes[centreRole].dims,
+        affine: cleanVolumes[centreRole].affine,
+      },
+      'moving brain mask',
+    )
+    : null;
+  const { matrix: atlasToCenterMatrix, warpedVol: warpedCenterUnmasked } = await registerCentreToAtlas({
+    templateVol,
+    templateNii,
+    centreVol: cleanVolumes[centreRole],
+    centreNii: rawNii[centreRole],
+    movingMaskNii,
+    iterations,
+    registerRigid,
+    resliceAffine,
+    signal,
+  });
+  const centerToAtlasMatrix = invertGreedyMatrix(atlasToCenterMatrix);
+
+  // Step 3: Compose transforms and reslice each secondary sequence ONCE directly onto SRI24.
+  const warpedUnmasked = { [centreRole]: warpedCenterUnmasked };
+  const atlasToMoving = { [centreRole]: atlasToCenterMatrix };
+  for (let i = 0; i < secondaryRoles.length; i++) {
+    const role = secondaryRoles[i];
+    signal?.throwIfAborted();
+    onProgress(0.45 + 0.1 * (i / Math.max(1, secondaryRoles.length)), `Resampling ${role.toUpperCase()} to SRI24…`);
+    const composed = composeAtlasToMoving(centerToMoving[role], atlasToCenterMatrix);
+    assertProperRigidMatrix(composed, `composed atlas->${role}`);
+    atlasToMoving[role] = composed;
+    const warpedBytes = await resliceAffine({
+      fixed: templateNii,
+      moving: rawNii[role],
+      matrix: composed,
+      interpolation: 'linear',
+      fill: 0,
+    });
+    warpedUnmasked[role] = decodeRawNifti(warpedBytes, `${role}_atlas.nii`);
+  }
+
+  // Step 4: Skull-strip the atlas-space centre image and apply the one mask to all sequences.
+  signal?.throwIfAborted();
+  let atlasBrainMask;
+  let skullStripProvenance = null;
+  if (skullStrip === 'none') {
+    onProgress(0.65, 'Using existing brain support (--skull-strip none)…');
+    onLog('Skipping skull stripping (--skull-strip none); deriving brain mask from positive voxels.');
+    atlasBrainMask = new Uint8Array(warpedCenterUnmasked.data.length);
+    for (let i = 0; i < atlasBrainMask.length; i++) {
+      if (warpedCenterUnmasked.data[i] > 0) atlasBrainMask[i] = 1;
+    }
+  } else {
+    onProgress(0.6, `Skull-stripping ${centreRole.toUpperCase()} with ${skullStrip}…`);
+    onLog(`Running ${skullStrip} brain extraction on SRI24-aligned ${centreRole.toUpperCase()}…`);
+    const stripped = await extractBrain({
+      volume: warpedCenterUnmasked,
+      method: skullStrip,
+      onProgress: (frac, msg) => onProgress(0.6 + 0.25 * (frac || 0), msg || `Skull-stripping (${skullStrip})…`),
+      onLog,
+      signal,
+    });
+    signal?.throwIfAborted();
+    atlasBrainMask = Uint8Array.from(stripped.mask.data, (v) => (v ? 1 : 0));
+    skullStripProvenance = stripped.provenance ?? null;
+  }
+
+  const atlasVolumes = {};
+  for (const role of activeRoles) {
+    const src = warpedUnmasked[role].data;
+    const masked = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i++) {
+      masked[i] = atlasBrainMask[i] ? src[i] : 0;
+    }
+    atlasVolumes[role] = {
+      data: masked,
+      dims: templateVol.dims,
+      affine: templateVol.affine,
+    };
+  }
+
+  // Compute inter-sequence co-registration QC inside the extracted atlas brain mask.
+  const coregMetrics = {};
+  let brainVoxelCount = 0;
+  for (let i = 0; i < atlasBrainMask.length; i++) {
+    if (atlasBrainMask[i]) brainVoxelCount++;
+  }
+  for (const role of secondaryRoles) {
+    const secData = warpedUnmasked[role].data;
+    let covered = 0;
+    for (let i = 0; i < atlasBrainMask.length; i++) {
+      if (atlasBrainMask[i] && secData[i] > 0) covered++;
+    }
+    const nmi = computeNmi(warpedCenterUnmasked.data, secData, atlasBrainMask);
+    coregMetrics[role] = {
+      nmi: Number(nmi.toFixed(4)),
+      brainCoverage: Number((brainVoxelCount > 0 ? covered / brainVoxelCount : 0).toFixed(4)),
+    };
+  }
+
+  // Step 5: Map the atlas brain mask back onto the native centre grid.
+  signal?.throwIfAborted();
+  onProgress(0.9, 'Mapping brain mask to native grid…');
+  const atlasMaskFloat = Float32Array.from(atlasBrainMask, (v) => (v ? 1 : 0));
+  const atlasMaskNii = encodeNiftiVolume(
+    { data: atlasMaskFloat, dims: templateVol.dims, affine: templateVol.affine },
+    'atlas brain mask',
+  );
+  const nativeMaskBytes = await resliceAffine({
+    fixed: rawNii[centreRole],
+    moving: atlasMaskNii,
+    matrix: centerToAtlasMatrix,
+    interpolation: 'linear',
+    fill: 0,
+  });
+  const nativeMaskVol = decodeRawNifti(nativeMaskBytes, 'native_brain_mask.nii');
+  const nativeBrainMask = new Uint8Array(nativeMaskVol.data.length);
+  for (let i = 0; i < nativeBrainMask.length; i++) {
+    nativeBrainMask[i] = nativeMaskVol.data[i] >= 0.5 ? 1 : 0;
+  }
+
+  // Step 6: Evaluate QC metrics and enforce hard-error vs warning gates.
+  const qc = evaluatePreprocessingQc({
+    centreSequence: centreRole,
+    skullStripMethod: skullStrip,
+    warpedCenterUnmasked,
+    templateVol,
+    atlasBrainMask,
+    nativeBrainMask,
+    nativeAffine: selectedVolumes[centreRole].affine,
+    atlasToCenterMatrix,
+    coregMetrics,
+  });
+  for (const w of qc.warnings) onLog(`Warning: ${w}`);
+  onProgress(1, 'Preprocessing complete');
+
+  return {
+    preprocessed: true,
+    centreRole,
+    volumes: atlasVolumes,
+    nativeCentre: selectedVolumes[centreRole],
+    nativeCentreNii: rawNii[centreRole],
+    atlasDims: templateVol.dims,
+    atlasAffine: templateVol.affine,
+    atlasBrainMask,
+    nativeBrainMask,
+    atlasToCenterMatrix,
+    centerToAtlasMatrix,
+    atlasToMoving,
+    skullStripProvenance,
+    qc,
+  };
+}
+
+/**
+ * Resample one or more atlas-space Float32 probability channels linearly back onto the native
+ * centre grid so thresholding happens cleanly in native space.
+ */
+export async function backprojectProbabilities({
+  channels,
+  atlasDims,
+  atlasAffine,
+  nativeCentreNii,
+  centerToAtlasMatrix,
+  resliceAffine,
+  signal,
+}) {
+  const nativeChannels = [];
+  for (let c = 0; c < channels.length; c++) {
+    signal?.throwIfAborted();
+    const probNii = encodeNiftiVolume(
+      { data: channels[c], dims: atlasDims, affine: atlasAffine },
+      `atlas prob channel ${c}`,
+    );
+    const nativeBytes = await resliceAffine({
+      fixed: nativeCentreNii,
+      moving: probNii,
+      matrix: centerToAtlasMatrix,
+      interpolation: 'linear',
+      fill: 0,
+    });
+    const nativeVol = decodeRawNifti(nativeBytes, `native_prob_${c}.nii`);
+    nativeChannels.push(nativeVol.data);
+  }
+  return nativeChannels;
+}
+
+/**
+ * Fallback: resample a discrete atlas-space Uint8 label volume onto the native centre grid
+ * with nearest-neighbour interpolation.
+ */
+export async function backprojectLabelsNearest({
+  labels,
+  atlasDims,
+  atlasAffine,
+  nativeCentreNii,
+  centerToAtlasMatrix,
+  resliceAffine,
+  signal,
+}) {
+  signal?.throwIfAborted();
+  const lblNii = encodeNiftiVolume(
+    { data: Uint8Array.from(labels), dims: atlasDims, affine: atlasAffine },
+    'atlas labels',
+  );
+  const nativeBytes = await resliceAffine({
+    fixed: nativeCentreNii,
+    moving: lblNii,
+    matrix: centerToAtlasMatrix,
+    interpolation: 'nearest',
+    fill: 0,
+  });
+  const nativeVol = decodeRawNifti(nativeBytes, 'native_labels.nii');
+  return Uint8Array.from(nativeVol.data, (v) => Math.max(0, Math.min(255, Math.round(v))));
+}

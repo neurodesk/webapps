@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { checkInstallation, defaultCacheDir, downloadModels, runAurora } from '../src/node.js';
 
-const USAGE = `AURORA ${packageJson.version} — BrainLes brain metastasis segmentation (T1c BraTS/SRI24)
+const USAGE = `AURORA ${packageJson.version} — BrainLes brain metastasis segmentation (native or BraTS/SRI24 T1c)
 
 Usage:
   aurora <t1c.nii.gz> <output_dir> [options]
@@ -11,13 +11,15 @@ Usage:
   aurora self-check [--cache-dir DIR]
 
 Options:
-  --threshold <num>   Sigmoid probability threshold (0.05..0.95, default: 0.5)
-  --threads <n>       CPU threads for ONNX Runtime
-  --cache-dir <dir>   Verified model cache directory
-  --offline           Fail instead of downloading missing models
-  --report <file>     Write structured JSON report (for scanner integration)
-  --version           Print version
-  -h, --help          Show this help
+  --preprocess <mode>     Preprocessing mode: auto (default), always, never
+  --skull-strip <method>  Brain extraction: synthstrip (default), bet, mindgrab, none
+  --threshold <num>       Sigmoid probability threshold (0.05..0.95, default: 0.5)
+  --threads <n>           CPU threads for ONNX Runtime
+  --cache-dir <dir>       Verified model cache directory
+  --offline               Fail instead of downloading missing models
+  --report <file>         Write structured JSON report (for scanner integration)
+  --version               Print version
+  -h, --help              Show this help
 `;
 
 function parsePositiveInt(raw, name) {
@@ -44,6 +46,8 @@ async function main() {
     args: rest,
     allowPositionals: true,
     options: {
+      preprocess: { type: 'string', default: 'auto' },
+      'skull-strip': { type: 'string', default: 'synthstrip' },
       threshold: { type: 'string' },
       threads: { type: 'string' },
       'cache-dir': { type: 'string' },
@@ -79,6 +83,8 @@ async function main() {
     t1c: positionals[0],
     outputDir: positionals[1],
     threshold,
+    preprocess: values.preprocess,
+    skullStrip: values['skull-strip'],
     threads,
     cacheDir,
     offline: values.offline || process.env.NEURODESK_OFFLINE === '1',

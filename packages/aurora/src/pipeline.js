@@ -132,6 +132,24 @@ export function monaiToNiftiUint8(data, dims) {
   return out;
 }
 
+/** Reorder C-order MONAI [((x*ny + y)*nz + z)] Float32Array back to NIfTI x-fastest order. */
+export function monaiToNiftiFloat32(data, dims) {
+  const [nx, ny, nz] = dims;
+  const out = new Float32Array(nx * ny * nz);
+  const nyNz = ny * nz;
+  for (let z = 0; z < nz; z++) {
+    const zBase = z * nx * ny;
+    for (let y = 0; y < ny; y++) {
+      const dstRow = zBase + y * nx;
+      let src = y * nz + z;
+      for (let x = 0; x < nx; x++, src += nyNz) {
+        out[dstRow + x] = data[src];
+      }
+    }
+  }
+  return out;
+}
+
 /** Match MONAI dense_patch_slices for 3D sliding windows. */
 export function densePatchOrigins(imageSize, patchSize, overlap = DEFAULT_OVERLAP) {
   const startsPerAxis = [];
@@ -319,6 +337,23 @@ export async function predictLogits({
   return { logits: out, windows: origins.length };
 }
 
+/** Threshold two sigmoid probability channels identically to upstream AURORA post-processing. */
+export function thresholdProbabilities(pWhole, pEnh, threshold = DEFAULT_THRESHOLD) {
+  const voxels = pWhole.length;
+  const labels = new Uint8Array(voxels);
+  const wholeMask = new Uint8Array(voxels);
+  const enhancingMask = new Uint8Array(voxels);
+  for (let i = 0; i < voxels; i++) {
+    const isWhole = pWhole[i] >= threshold ? 1 : 0;
+    const isEnh = pEnh[i] >= threshold ? 1 : 0;
+    wholeMask[i] = isWhole;
+    enhancingMask[i] = isEnh;
+    if (isEnh) labels[i] = 2;
+    else if (isWhole) labels[i] = 1;
+  }
+  return { labels, wholeMask, enhancingMask };
+}
+
 /**
  * Post-process 2-channel logits identically to upstream BrainLesion/AURORA ModelHandler._post_process:
  *   activated = sigmoid(logits)
@@ -352,6 +387,7 @@ export async function segmentMetastasis({
   onPatch,
   signal,
   skipGridCheck = false,
+  returnProbabilities = false,
 }) {
   if (!Number.isFinite(threshold) || threshold <= 0 || threshold >= 1) {
     throw new Error('Probability threshold must be between 0 and 1 (exclusive).');
@@ -381,10 +417,24 @@ export async function segmentMetastasis({
 
   const voxels = product(volume.dims);
   const monaiOut = postprocessLogits(logits, voxels, threshold);
+  let probabilities = null;
+  if (returnProbabilities) {
+    const pWholeMonai = new Float32Array(voxels);
+    const pEnhMonai = new Float32Array(voxels);
+    for (let i = 0; i < voxels; i++) {
+      pWholeMonai[i] = 1 / (1 + Math.exp(-logits[i]));
+      pEnhMonai[i] = 1 / (1 + Math.exp(-logits[voxels + i]));
+    }
+    probabilities = [
+      monaiToNiftiFloat32(pWholeMonai, volume.dims),
+      monaiToNiftiFloat32(pEnhMonai, volume.dims),
+    ];
+  }
   return {
     labels: monaiToNiftiUint8(monaiOut.labels, volume.dims),
     wholeMask: monaiToNiftiUint8(monaiOut.wholeMask, volume.dims),
     enhancingMask: monaiToNiftiUint8(monaiOut.enhancingMask, volume.dims),
+    ...(probabilities ? { probabilities } : {}),
     dims: volume.dims,
     affine: volume.affine,
     windows,

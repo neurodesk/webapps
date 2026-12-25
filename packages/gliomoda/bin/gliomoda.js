@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { checkInstallation, defaultCacheDir, downloadModels, runGlioModa } from '../src/node.js';
 
-const USAGE = `GlioMODA ${packageJson.version} — Glioma segmentation on 1 mm BraTS/SRI24 brain MRI
+const USAGE = `GlioMODA ${packageJson.version} — Glioma segmentation on native or BraTS/SRI24 brain MRI
 
 Usage:
   gliomoda <t1c.nii.gz> <output_dir> [--t2f FLAIR] [--t1n T1] [--t2w T2] [options]
@@ -12,19 +12,21 @@ Usage:
   gliomoda self-check [--cache-dir DIR]
 
 Options:
-  --t1c <file>        T1 contrast-enhanced volume (240x240x155, 1 mm SRI24)
-  --t2f <file>        T2 FLAIR volume (240x240x155, 1 mm SRI24)
-  --t1n <file>        T1 native volume (240x240x155, 1 mm SRI24)
-  --t2w <file>        T2-weighted volume (240x240x155, 1 mm SRI24)
-  --no-mirror         Disable 7-pass mirror TTA (faster CPU inference)
-  --res-enc-l         Use the 4-sequence ResEncL model (requires all 4 modalities)
-  --threads <n>       CPU threads for ONNX Runtime
-  --cache-dir <dir>   Verified model cache directory
-  --offline           Fail instead of downloading missing models
-  --report <file>     Write structured JSON report (for scanner integration)
-  --all               Download all 12 models (including non-T1c and ResEncL)
-  --version           Print version
-  -h, --help          Show this help
+  --t1c <file>            T1 contrast-enhanced volume (native or BraTS/SRI24)
+  --t2f <file>            T2 FLAIR volume (native or BraTS/SRI24)
+  --t1n <file>            T1 native volume (native or BraTS/SRI24)
+  --t2w <file>            T2-weighted volume (native or BraTS/SRI24)
+  --preprocess <mode>     Preprocessing mode: auto (default), always, never
+  --skull-strip <method>  Brain extraction: synthstrip (default), bet, mindgrab, none
+  --no-mirror             Disable 7-pass mirror TTA (faster CPU inference)
+  --res-enc-l             Use the 4-sequence ResEncL model (requires all 4 modalities)
+  --threads <n>           CPU threads for ONNX Runtime
+  --cache-dir <dir>       Verified model cache directory
+  --offline               Fail instead of downloading missing models
+  --report <file>         Write structured JSON report (for scanner integration)
+  --all                   Download all 12 models (including non-T1c and ResEncL)
+  --version               Print version
+  -h, --help              Show this help
 `;
 
 function parsePositiveInt(raw, name) {
@@ -55,6 +57,8 @@ async function main() {
       t2f: { type: 'string' },
       t1n: { type: 'string' },
       t2w: { type: 'string' },
+      preprocess: { type: 'string', default: 'auto' },
+      'skull-strip': { type: 'string', default: 'synthstrip' },
       'no-mirror': { type: 'boolean', default: false },
       'res-enc-l': { type: 'boolean', default: false },
       threads: { type: 'string' },
@@ -96,6 +100,8 @@ async function main() {
     outputDir,
     mirror: !values['no-mirror'],
     resEncL: values['res-enc-l'],
+    preprocess: values.preprocess,
+    skullStrip: values['skull-strip'],
     threads,
     cacheDir,
     offline: values.offline || process.env.NEURODESK_OFFLINE === '1',

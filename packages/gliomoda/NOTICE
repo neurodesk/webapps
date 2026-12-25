@@ -12,4 +12,14 @@ Inference repeats nnU-Net v2.5.2's preprocessing and sliding-window prediction
 (Isensee et al., Nature Methods 2021, Apache-2.0):
 https://github.com/MIC-DKFZ/nnUNet
 
+Native-space preprocessing (@neurodesk/brats-preprocess, Apache-2.0) uses:
+- Greedy rigid registration (@neurodesk/greedy, Apache-2.0, Paul Yushkevich / PICSL)
+- SynthStrip (@neurodesk/synthstrip, Apache-2.0, Hoopes et al., NeuroImage 2022)
+- MindGrab (@brainchop/core, Apache-2.0, Masoud et al., JOSS 2023)
+- BET (@neurodesk/brain-extraction, QSMbly Rust/WASM port of Smith 2002)
+- SRI24 T1 atlas template (atlastImage.nii.gz from CBICA/CaPTk, Rohlfing et al.,
+  Human Brain Mapping 2010, doi:10.1002/hbm.20906), distributed separately and
+  unmodified under Creative Commons Attribution-ShareAlike 3.0 Unported
+  (CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/).
+
 JavaScript port and packaging by Neurodesk, Apache-2.0.

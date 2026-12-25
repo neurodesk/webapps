@@ -1,0 +1,24 @@
+@neurodesk/brats-preprocess
+Copyright 2026 Neurodesk contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This package implements BraTS/SRI24 native-space preprocessing and native-grid
+back-projection following BrainLesion/preprocessing (Apache-2.0,
+https://github.com/BrainLesion/preprocessing) using Neurodesk's existing tools:
+
+- Rigid registration and resampling: @neurodesk/greedy (Greedy, Apache-2.0,
+  Paul Yushkevich / PICSL, https://github.com/pyushkevich/greedy)
+- Brain extraction:
+  - SynthStrip (@neurodesk/synthstrip, Apache-2.0, Hoopes et al., NeuroImage 2022)
+  - MindGrab (@brainchop/core, Apache-2.0, Masoud et al., JOSS 2023)
+  - BET (@neurodesk/brain-extraction, QSMbly Rust/WASM port of Smith 2002)
+- SRI24 atlas template:
+  T. Rohlfing, N.M. Zahr, E.V. Sullivan, A. Pfefferbaum, "The SRI24 Multichannel
+  Atlas of Normal Adult Human Brain Structure," Human Brain Mapping 31(5):798-819,
+  2010 (https://doi.org/10.1002/hbm.20906).
+  The pinned SRI24 BraTS T1 template (atlastImage.nii.gz from CBICA/CaPTk at
+  commit cce88180d3159546a057b32ca9b4172d3ee2624d) is distributed separately
+  under Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0,
+  https://creativecommons.org/licenses/by-sa/3.0/) and included unmodified as an
+  independent asset alongside this software.

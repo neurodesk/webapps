@@ -2,27 +2,49 @@
   "schemaVersion": 2,
   "app": "aurora",
   "title": "AURORA",
-  "description": "Segment brain metastases on skull-stripped 1 mm SRI24/BraTS T1c MRI with BrainLes AURORA.",
+  "description": "Segment brain metastases on native or BraTS/SRI24 T1c MRI with BrainLes AURORA.",
   "defaultOperation": "segment",
   "operations": {
     "segment": {
       "title": "Segment metastases",
-      "description": "Run BrainLes AURORA (t1c-o_best) to produce a two-region metastasis label map (1 peritumoral oedema, 2 metastasis enhancing + necrosis), channel masks, lesion count and volume table.",
+      "description": "Align and skull-strip native T1c MRI to SRI24 when needed, run BrainLes AURORA (t1c-o_best), and return a two-region metastasis label map (1 peritumoral oedema, 2 metastasis enhancing + necrosis), channel masks, optional native brain mask, lesion count and volume table on the input grid.",
       "mode": "batch",
       "inputs": {
         "t1c": {
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "space": "atlas",
-          "description": "Skull-stripped T1 contrast-enhanced image on the 240 x 240 x 155 (1 mm) BraTS/SRI24 atlas grid",
+          "space": "native",
+          "description": "3D T1 contrast-enhanced MRI (native full-head scan or skull-stripped BraTS/SRI24 volume)",
           "minimum": 1,
           "maximum": 1
         }
       },
       "parameters": {
+        "preprocess": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "default": "auto",
+          "description": "SRI24 alignment and skull stripping mode: auto detects skull-stripped SRI24 inputs and preprocesses anything else."
+        },
+        "skullStrip": {
+          "type": "string",
+          "enum": [
+            "synthstrip",
+            "bet",
+            "mindgrab",
+            "none"
+          ],
+          "default": "synthstrip",
+          "description": "Brain extraction method used during preprocessing (none for off-grid inputs that are already skull-stripped)."
+        },
         "threshold": {
           "type": "number",
           "minimum": 0.05,
@@ -46,21 +68,28 @@
           "mediaType": "application/gzip",
           "minimum": 1,
           "maximum": 1,
-          "space": "atlas"
+          "space": "input"
         },
         "whole_mask": {
           "type": "neuro:mask",
           "mediaType": "application/gzip",
           "minimum": 1,
           "maximum": 1,
-          "space": "atlas"
+          "space": "input"
         },
         "metastasis_mask": {
           "type": "neuro:mask",
           "mediaType": "application/gzip",
           "minimum": 1,
           "maximum": 1,
-          "space": "atlas"
+          "space": "input"
+        },
+        "brain_mask": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "input"
         },
         "volumes": {
           "type": "neuro:table",
@@ -74,17 +103,19 @@
       ],
       "scanner": {
         "displayName": "AURORA Metastases",
-        "description": "Brain metastasis segmentation on skull-stripped 1 mm BraTS/SRI24 T1c MRI",
+        "description": "Brain metastasis segmentation on native or BraTS/SRI24 T1c MRI",
         "selfCheck": {
           "args": ["self-check"],
-          "minFreeRamMiB": 4096
+          "minFreeRamMiB": 6144
         },
         "invocation": {
           "args": ["{input:t1c}", "{output_dir}", "--offline", "--threads", "{threads}", "--report", "{report}"],
           "optionArgs": {
+            "preprocess": ["--preprocess", "{opt:preprocess}"],
+            "skullStrip": ["--skull-strip", "{opt:skullStrip}"],
             "threshold": ["--threshold", "{opt:threshold}"]
           },
-          "timeoutSecs": 1200,
+          "timeoutSecs": 1800,
           "capabilities": ["input.3d-nifti", "output.qc-report"],
           "reportFlag": "--report"
         },
@@ -97,7 +128,7 @@
             "encoding": "label-map",
             "seriesDescription": "AURORA metastasis seg",
             "imageType": "DERIVED\\PRIMARY\\OTHER\\AURORA_SEG",
-            "derivationDescription": "Derived from BrainLes AURORA t1c-o_best metastasis segmentation (threshold={opt:threshold})",
+            "derivationDescription": "Derived from BrainLes AURORA t1c-o_best metastasis segmentation (threshold={opt:threshold}, preprocess={opt:preprocess}, skullStrip={opt:skullStrip})",
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "minInBoundsPercent": 50,
@@ -131,10 +162,22 @@
             "required": false
           },
           {
+            "role": "brain_mask",
+            "encoding": "label-map",
+            "seriesDescription": "AURORA brain mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\AURORA_BRAIN",
+            "derivationDescription": "Derived native-space binary brain extraction mask from SRI24 preprocessing (skullStrip={opt:skullStrip})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
             "role": "qc-report",
             "encoding": "qc-report",
             "seriesDescription": "AURORA QC report",
-            "derivationDescription": "Derived AURORA brain metastasis volume and lesion count QC report",
+            "derivationDescription": "Derived AURORA brain metastasis volume, lesion count and preprocessing QC report",
             "gridMode": "none",
             "gridCheck": "none",
             "minInBoundsPercent": 0,
