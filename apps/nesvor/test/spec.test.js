@@ -6,7 +6,7 @@ const parts = ["stack-0", "stack-1", "mask-0", "mask-1"];
 const spec = (extra = {}) => ({
   tool: "nesvor",
   command: "reconstruct",
-  stacks: [{ file: "stack-0", thickness: 3, mask: "mask-0" }, { file: "stack-1", thickness: 3 }],
+  stacks: [{ file: "stack-0", thickness: 3 }, { file: "stack-1", thickness: 3 }],
   options: {},
   ...extra,
 });
@@ -33,13 +33,14 @@ test("presets follow the upstream quick-start recipes", () => {
 test("validation fills defaults and rejects what the servers reject", () => {
   const valid = validateNesvorSpec(spec(), parts);
   assert.deepEqual(valid.options, { ...DEFAULT_OPTIONS });
-  assert.deepEqual(valid.stacks[0], { file: "stack-0", thickness: 3, mask: "mask-0" });
+  assert.deepEqual(valid.stacks[0], { file: "stack-0", thickness: 3 });
   assert.throws(() => validateNesvorSpec(spec({ tool: "other" }), parts), /tool/);
   assert.throws(() => validateNesvorSpec(spec({ command: "register" }), parts), /command/);
   assert.throws(() => validateNesvorSpec(spec({ stacks: [] }), parts), /1 to 20/);
   assert.throws(() => validateNesvorSpec(spec({ stacks: [{ file: "stack-9", thickness: 3 }] }), parts), /uploaded part/);
   assert.throws(() => validateNesvorSpec(spec({ stacks: [{ file: "stack-0", thickness: 0 }] }), parts), /thickness/);
   assert.throws(() => validateNesvorSpec(spec({ stacks: [{ file: "stack-0", thickness: 3 }, { file: "stack-0", thickness: 3 }] }), parts), /twice/);
+  assert.throws(() => validateNesvorSpec(spec({ stacks: [{ file: "stack-0", thickness: 3, mask: "mask-0" }, { file: "stack-1", thickness: 3 }] }), parts), /every stack or none/);
   assert.throws(() => validateNesvorSpec(spec({ options: { bogus: true } }), parts), /unknown option/);
   assert.throws(() => validateNesvorSpec(spec({ options: { registration: "magic" } }), parts), /registration/);
   assert.throws(() => validateNesvorSpec(spec({ options: { segmentation: "yes" } }), parts), /boolean/);
@@ -78,10 +79,10 @@ test("the command line matches the protocol document", () => {
     "--batch-size", "4096", "--log2-hashmap-size", "19",
     "--inference-batch-size", "8192", "--verbose", "1",
   ]);
-  const partial = validateNesvorSpec(spec(), parts);
-  assert.ok(!nesvorArgv(partial).includes("--stack-masks"), "masks are passed only when every stack has one");
-  assert.ok(nesvorArgv(partial, () => false).includes("/job/in/stack-0.nii"));
+  const unmasked = validateNesvorSpec(spec(), parts);
+  assert.ok(!nesvorArgv(unmasked).includes("--stack-masks"), "masks are omitted when no stack has one");
+  assert.ok(nesvorArgv(unmasked, () => false).includes("/job/in/stack-0.nii"));
   assert.deepEqual(nesvorArgv(valid, undefined, { cpu: true }), [...nesvorArgv(valid), "--device", "-1"]);
-  assert.equal(masksComplete(partial.stacks), false);
+  assert.equal(masksComplete([{ file: "stack-0", thickness: 3, mask: "mask-0" }, { file: "stack-1", thickness: 3 }]), false);
   assert.equal(masksComplete(valid.stacks), true);
 });

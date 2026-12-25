@@ -134,7 +134,7 @@ $('computeControl').append(connection);
 connection.addEventListener('nd-compute-change', ({ detail }) => {
   const badge = $('computeBadge');
   const labels = { connected: 'connected', simulated: 'simulated', connecting: 'connecting', error: 'not connected' };
-  badge.textContent = connection.missingGpu ? 'no GPU' : labels[detail.state] || '';
+  badge.textContent = connection.missingGpu ? 'no GPU' : detail.state === 'connected' && detail.info?.cpu ? 'CPU' : labels[detail.state] || '';
   badge.hidden = !badge.textContent;
   if (detail.state === 'connected' || detail.state === 'simulated') {
     const warning = detail.state === 'simulated' || connection.missingGpu;

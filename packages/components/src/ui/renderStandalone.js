@@ -125,17 +125,17 @@ const DOCKER_SERVER = {
   required: {
     heading: 'Compute server · Linux with NVIDIA GPU',
     needs: 'The machine needs Docker, an NVIDIA GPU with its driver, and the NVIDIA Container Toolkit. It does not need Python or Node.js.',
-    check: 'Fix any Docker or NVIDIA problem it reports. The container image is missing until you run the next command; ignore lines about other tools.',
+    check: 'Fix any Docker or NVIDIA problem it reports; ignore lines about other tools.',
   },
   optional: {
     heading: 'Compute server · Linux with Docker (optional NVIDIA GPU)',
     needs: 'The machine needs Docker. Jobs use an NVIDIA GPU if the machine has one with driver 580 or newer and the NVIDIA Container Toolkit. Otherwise they run on the CPU, much more slowly.',
-    check: 'Fix any Docker problem it reports. NVIDIA lines matter only if the machine has an NVIDIA GPU; ignore missing images and lines about other tools.',
+    check: 'Fix any Docker problem it reports. NVIDIA lines matter only if the machine has an NVIDIA GPU; ignore lines about other tools.',
   },
   none: {
     heading: 'Compute server · Linux with Docker',
     needs: 'The machine needs Docker. It does not need a GPU.',
-    check: 'Fix any Docker problem it reports. This app needs no GPU, so ignore NVIDIA lines, missing images and lines about other tools.',
+    check: 'Fix any Docker problem it reports. This app needs no GPU, so ignore NVIDIA lines and lines about other tools.',
   },
 };
 
@@ -207,12 +207,12 @@ function renderDockerServer({ title, app, installed, section, element, command }
       root.append(element('p', 'After extracting a server archive, open a terminal inside its extracted folder.'));
     }
 
-    stepHeading('Check the machine and get the container image');
-    command(root, 'compute-doctor', './neurodesk-compute doctor');
-    root.append(element('p', check));
+    stepHeading('Get the container image and check the machine');
     // The server's own pull command fetches the NeSVoR image only.
     command(root, 'compute-pull', server.tool === 'nesvor' ? './neurodesk-compute pull --runner docker' : `docker pull ${container.dockerImage}`);
     root.append(element('p', 'You need this image once. The download needs internet access and up to 15 GB of free disk space, and can take a while.'));
+    command(root, 'compute-doctor', './neurodesk-compute doctor');
+    root.append(element('p', `Check that ${title} is reported as ready. ${check}`));
 
     // The certificate is chosen before the first start: a second server cannot use the same data folder and port.
     stepHeading('Start the server');
@@ -261,7 +261,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
       : installed ? 'Enter the address from step 4 in **Server address**, including https:// and :8765.'
         : `In **Server address**, enter the name in your trusted certificate, such as ${NAMED_ADDRESS}. With the server’s own certificate, enter the address that you opened in step 4; localhost works only on the compute machine itself.`,
     'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
-    server.gpu === 'required' && 'Check that the message names your GPU. If it says “no GPU visible”, stop the server, fix what doctor reports and start it again.',
+    server.gpu === 'required' && 'Check that the message names your GPU, or CPU if you started the server with --cpu. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again.',
   ].filter(Boolean));
 
   stepHeading('Run and save your results');

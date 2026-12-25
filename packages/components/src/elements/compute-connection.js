@@ -22,6 +22,9 @@ function describeGpu(info, tool) {
   const unused = tool?.gpuRequired === false && tool.gpuOptional === false;
   if (gpu?.available && !unused) return gpu.name || 'GPU available';
   if (info.runner === 'slurm') return '';
+  if (info.cpu && !info.simulated) {
+    return tool?.gpuRequired === false && !tool.gpuOptional ? 'no GPU needed' : 'CPU';
+  }
   const missing = gpu?.name ? `cannot use ${gpu.name}` : 'no GPU visible';
   if (tool?.gpuOptional) return `${missing}, runs on the CPU`;
   return tool?.gpuRequired === false ? 'no GPU needed' : missing;
@@ -76,7 +79,12 @@ export function defineComputeConnection(view = globalThis.window) {
       if (fetch) this.#fetch = fetch;
       if (jobs !== undefined) this.#jobs = Boolean(jobs);
       if (beforeDisconnect !== undefined) this.#beforeDisconnect = typeof beforeDisconnect === 'function' ? beforeDisconnect : null;
-      if (this.#address) this.#sync();
+      if (this.#address) {
+        if (jobs !== undefined && this.#state === 'idle' && !this.#session(this.#address.value)) {
+          this.#message.textContent = this.#idleMessage();
+        }
+        this.#sync();
+      }
       return this;
     }
 
@@ -190,7 +198,7 @@ export function defineComputeConnection(view = globalThis.window) {
         this.#client = client;
         this.#info = info;
         this.#persist();
-        this.#set(info.simulated ? 'simulated' : 'connected', this.#describe(info));
+        this.#set(this.#jobs && info.simulated ? 'simulated' : 'connected', this.#describe(info));
         return client;
       } catch (error) {
         if (controller.signal.aborted) return null;
@@ -218,7 +226,7 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#persist();
       this.#client = null;
       this.#info = null;
-      this.#set('idle', 'Not connected. Processing runs on the compute server you name here.');
+      this.#set('idle', this.#idleMessage());
       try {
         await client?.disconnect();
       } catch (error) {
@@ -242,10 +250,16 @@ export function defineComputeConnection(view = globalThis.window) {
       return selected ? info?.tools?.find(item => item.id === selected) : info?.tools?.[0];
     }
 
+    #idleMessage() {
+      return this.#jobs
+        ? 'Not connected. Processing runs on the compute server you name here.'
+        : 'Not connected. Enter the address and pairing code of your server.';
+    }
+
     /** Whether the connected server lacks the GPU this app's jobs need. Slurm jobs get theirs from the cluster. */
     get missingGpu() {
       const info = this.#info;
-      if (!info || info.simulated || info.runner === 'slurm') return false;
+      if (!info || info.simulated || info.runner === 'slurm' || info.cpu) return false;
       const tool = this.#tool(info);
       return Boolean(tool?.gpuRequired) && !jobGpu(info, tool)?.available;
     }
@@ -260,7 +274,10 @@ export function defineComputeConnection(view = globalThis.window) {
         parts.push([info.runner || 'unknown runner', describeGpu(info, tool)].filter(Boolean).join(', '));
       }
       const text = parts.join(' · ');
-      if (info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
+      if (this.#jobs && info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
+      if (this.#jobs && info.cpu && info.runner !== 'slurm' && (tool?.gpuRequired || tool?.gpuOptional)) {
+        return `${text}. Runs on the processor, which takes much longer than on a GPU.`;
+      }
       if (this.missingGpu) return `${text}. These jobs normally need an NVIDIA GPU. Run ./neurodesk-compute doctor on the server to check it.`;
       return text;
     }
@@ -285,7 +302,11 @@ export function defineComputeConnection(view = globalThis.window) {
         }
       }
       if (!this.#address.value) void this.detect();
-      else if (this.#session(this.#address.value)) this.#show('info', 'A paired session is available in this tab. Connect to recover its jobs.');
+      else if (this.#session(this.#address.value)) {
+        this.#show('info', this.#jobs
+          ? 'A paired session is available in this tab. Connect to recover its jobs.'
+          : 'A paired session is available in this tab. Select Connect to reconnect.');
+      }
       this.#sync();
     }
 
@@ -404,7 +425,7 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#message = doc.createElement('p');
       this.#message.className = 'nd-message';
       this.#message.setAttribute('role', 'status');
-      this.#message.textContent = 'Not connected. Processing runs on the compute server you name here.';
+      this.#message.textContent = this.#idleMessage();
       this.#jobsHint = doc.createElement('p');
       this.#jobsHint.className = 'nd-hint';
       this.#jobsHint.append(JOBS_HINT, renderInfoIcon(JOBS_HELP, { label: 'About keeping results', button: true }, doc));

@@ -592,7 +592,17 @@ test('every app with remote_compute explains its server from download to saved r
     assert.doesNotMatch(root.textContent, /access token|local computer|test build|not yet been/i, id);
     if (app.computeServer.runner !== 'slurm') {
       assert.equal(section.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://webapps.example'", id);
+      const pull = section.querySelector('#compute-pull');
+      const doctor = section.querySelector('#compute-doctor');
+      assert.ok(pull && doctor, id);
+      assert.ok(Boolean(pull.compareDocumentPosition(doctor) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING), `${id}: pull image before running doctor`);
+      assert.doesNotMatch(section.textContent, /missing until you run the next command|ignore missing images/i, id);
+      assert.match(section.textContent, new RegExp(`Check that ${title} is reported as ready`), id);
       const headings = [...section.querySelectorAll('h4')].map(node => node.textContent);
+      assert.equal(headings[1], '2. Get the container image and check the machine', id);
+      if (app.computeServer.gpu === 'required') {
+        assert.match(section.textContent, /names your GPU, or CPU if you started the server with --cpu\. If it says “no GPU visible” or “cannot use”/, id);
+      }
       const allow = headings.indexOf('4. Allow the server in your browser');
       assert.ok(allow > 0 && headings[allow + 1].startsWith('5. Connect'), id);
       const text = section.textContent;

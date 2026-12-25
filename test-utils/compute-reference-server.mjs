@@ -1038,7 +1038,7 @@ export function startReferenceServer({
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const argument = (name, fallback) => {
     const index = process.argv.indexOf(name);
     return index < 0 ? fallback : process.argv[index + 1];

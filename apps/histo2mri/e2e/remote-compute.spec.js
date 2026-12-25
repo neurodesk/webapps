@@ -95,7 +95,25 @@ test("the compute server section leads to its setup steps", async ({ page }) => 
   await page.locator("#computeConnection").getByRole("button", { name: "Download and set up compute server" }).click();
   const dialog = page.locator("#neurodeskStandaloneDialog");
   await expect(dialog.locator("#compute-pull")).toHaveText(/^docker pull vnmd\/histo2mri_/);
+  await expect(dialog.locator("#compute-doctor")).toHaveText("./neurodesk-compute doctor");
+  expect(await dialog.evaluate((root) => Boolean(
+    root.querySelector("#compute-pull").compareDocumentPosition(root.querySelector("#compute-doctor")) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ))).toBe(true);
+  await expect(dialog).toContainText("Check that Histology to MRI is reported as ready.");
   await expect(dialog.locator("#compute-start")).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
+});
+
+test("a server started with --cpu reports processor execution without saying no GPU visible", async ({ page }) => {
+  await page.context().route(`${server.origin}/api/v1/info`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), simulated: false, runner: "docker", cpu: true } });
+  });
+  await page.goto("/");
+  const panel = await connect(page);
+  await expect(panel).toHaveAttribute("data-state", "connected");
+  await expect(panel.locator(".nd-message.success")).toContainText("docker, CPU. Runs on the processor, which takes much longer than on a GPU.");
+  await expect(panel.locator(".nd-message.success")).not.toContainText("no GPU visible");
+  await expect(page.locator("#technicalLog")).toContainText("CPU (--cpu)");
 });
 
 test("the compute server section is closed, secondary, and says what blocks it", async ({ page }) => {

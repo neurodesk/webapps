@@ -2,7 +2,7 @@
 import { cp, mkdir, readFile, writeFile, stat, readdir, chmod } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { dirname, join, resolve, relative } from 'node:path';
+import { dirname, isAbsolute, join, resolve, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,7 +29,8 @@ export async function checkFrontend(directory) {
         for (const ref of refs) {
           if (/^(?:https?:|data:|blob:|#)/.test(ref)) continue;
           const path = resolve(ref.startsWith('/') ? directory : dirname(filename), ref.startsWith('/') ? `.${ref}` : ref.split(/[?#]/)[0]);
-          if (relative(directory, path).startsWith('..')) throw new Error(`Asset escapes frontend: ${ref}`);
+          const rel = relative(directory, path);
+          if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) throw new Error(`Asset escapes frontend: ${ref}`);
           try { await stat(path); } catch { problems.push(`${relative(directory, filename)} -> ${ref}`); }
         }
       }

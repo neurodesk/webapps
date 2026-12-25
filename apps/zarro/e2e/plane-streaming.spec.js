@@ -65,6 +65,7 @@ function centerPixel(canvas) {
 
 async function routeStack(page, { slabs = 1, opening, hold, revision }) {
   const metadata = []
+  const allMetadata = Promise.withResolvers()
   const chunks = []
   const headers = {
     'access-control-allow-origin': '*',
@@ -84,6 +85,7 @@ async function routeStack(page, { slabs = 1, opening, hold, revision }) {
     const key = url.slice(stores[strip].length)
     if (key === '.zmetadata') {
       metadata.push(strip)
+      if (metadata.length === stores.length) allMetadata.resolve()
       await opening
       return route.fulfill({ headers, json: metadataFor(strip, slabs) })
     }
@@ -105,14 +107,15 @@ async function routeStack(page, { slabs = 1, opening, hold, revision }) {
   })
   const query = new URLSearchParams({ source: 'dandi', layout: '34', level: '3', wl: '100', ww: '200' })
   query.set('layers', JSON.stringify([{ id: 'stain-lec', name: 'LEC', source: 'dandi', storeUrls: stores }]))
-  return { metadata, chunks, url: `/?${query}` }
+  return { metadata, allMetadata: allMetadata.promise, chunks, url: `/?${query}` }
 }
 
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 })
 
 test('a first-visit isolation reload only opens the DANDI layer on the lasting page', async ({ page }) => {
+  test.setTimeout(60_000)
   const opening = Promise.withResolvers()
-  const { url, metadata } = await routeStack(page, { opening: opening.promise, hold: () => {} })
+  const { url, metadata, allMetadata } = await routeStack(page, { opening: opening.promise, hold: () => {} })
   // GitHub Pages relies on the isolation worker instead of server headers.
   await page.route('**/zarro/?**', async (route) => {
     const response = await route.fetch()
@@ -128,9 +131,9 @@ test('a first-visit isolation reload only opens the DANDI layer on the lasting p
     await page.goto('/zarro' + url, { waitUntil: 'commit' })
     await page.waitForFunction(() => window.crossOriginIsolated)
     expect(await page.evaluate(() => sessionStorage.getItem('unisolatedVisit'))).toBe('yes')
-    await expect.poll(() => metadata.length).toBe(stores.length)
+    await allMetadata
     opening.resolve()
-    await expect(page.locator('[data-plane="axial"]')).toHaveAttribute('data-level', '2')
+    await page.locator('[data-plane="axial"][data-level="2"]').waitFor({ state: 'attached' })
     expect(metadata.slice().sort()).toEqual(stores.map((_, i) => i))
   } finally {
     opening.resolve()

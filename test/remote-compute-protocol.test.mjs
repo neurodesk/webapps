@@ -181,6 +181,10 @@ test('invalid specs and non-NIfTI uploads are refused as invalid-spec', async ()
   const client = createComputeClient({ baseUrl, token });
   await assert.rejects(client.submit(spec({ options: { bogus: 1 } }), { 'stack-0': stackA(), 'stack-1': stackB() }), error => error.status === 400 && error.code === 'invalid-spec');
   await assert.rejects(client.submit(spec({ stacks: [{ file: 'stack-9', thickness: 3 }] }), { 'stack-0': stackA() }), error => error.code === 'invalid-spec');
+  await assert.rejects(
+    client.submit(spec({ stacks: [{ file: 'stack-0', thickness: 3, mask: 'mask-0' }, { file: 'stack-1', thickness: 3 }] }), { 'stack-0': stackA(), 'stack-1': stackB(), 'mask-0': stackA() }),
+    error => error.status === 400 && error.code === 'invalid-spec' && /every stack or none/i.test(error.message),
+  );
   await assert.rejects(client.submit(spec({ options: { outputResolution: 9 } }), { 'stack-0': stackA(), 'stack-1': stackB() }), error => error.code === 'invalid-spec');
   await assert.rejects(client.submit(spec(), { 'stack-0': new Blob(['not a nifti']), 'stack-1': stackB() }), error => error.code === 'invalid-spec');
 });

@@ -2,7 +2,7 @@
 // Real scientific smoke gate. Simulator protocol tests cannot satisfy this gate.
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, realpath, readdir } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import nodePath, { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createComputeClient } from '../packages/components/src/compute/index.js';
 import examples from '../apps/nesvor/examples.json' with { type: 'json' };
@@ -95,17 +95,23 @@ export function reconstructionExample(thicknesses) {
   return example;
 }
 
+/** True when `target` is outside `base`, including across drives on Windows. */
+export function isOutsideDirectory(base, target, pathApi = nodePath) {
+  const rel = pathApi.relative(base, target);
+  return pathApi.isAbsolute(rel) || rel === '..' || rel.startsWith(`..${pathApi.sep}`);
+}
+
 export async function runScientificValidation({ baseUrl, credential, pairingCode, thicknesses, reportDirectory, cacheDirectory, signal, onProgress = () => {}, fetch = globalThis.fetch } = {}) {
   if (!baseUrl || !(credential || pairingCode)) throw new Error('Set NESVOR_BACKEND_URL and NESVOR_BACKEND_CREDENTIAL or NESVOR_PAIRING_CODE. This gate never skips missing infrastructure.');
   const url = new URL(baseUrl);
   if (url.username || url.password || url.search || url.hash) throw new Error('Backend credentials must not occur in a URL.');
   const example = reconstructionExample(thicknesses);
   if (!reportDirectory || !cacheDirectory) throw new Error('Report and cache directories outside the repository are required.');
+  const repoRoot = await realpath(root);
   for (const directory of [reportDirectory, cacheDirectory]) {
     await mkdir(directory, { recursive: true });
     const actual = await realpath(directory);
-    const path = relative(await realpath(root), actual);
-    if (!path.startsWith('..') && !path.startsWith('/')) throw new Error('Scientific reports, volumes and cached data must stay outside the source repository.');
+    if (!isOutsideDirectory(repoRoot, actual)) throw new Error('Scientific reports, volumes and cached data must stay outside the source repository.');
   }
   if ((await readdir(reportDirectory)).length) throw new Error('Use a new empty report directory for each scientific validation run.');
   const expectedImage = JSON.parse(await readFile(join(root, 'registry/neurocontainers.json'), 'utf8')).containers.nesvor.image;

@@ -35,7 +35,28 @@ test('the compute server panel leads to its setup steps', async ({ page }) => {
     // Both fields look alike: the pairing code is a password input.
     const [address, code] = await Promise.all(['text', 'password'].map(type => panel.locator(`input[type="${type}"]`).evaluate(input => getComputedStyle(input).borderStyle + getComputedStyle(input).height)));
     expect(code).toBe(address);
-    await expect(panel.getByRole('button', { name: 'Download and set up compute server' })).toBeEnabled();
+    const setupButton = panel.getByRole('button', { name: 'Download and set up compute server' });
+    await expect(setupButton).toBeEnabled();
+    await setupButton.click();
+    const dialog = page.locator('#neurodeskStandaloneDialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#compute-pull')).toHaveText(/^docker pull vnmd\/spinalcordtoolbox_/);
+    await expect(dialog.locator('#compute-doctor')).toHaveText('./neurodesk-compute doctor');
+    expect(await dialog.evaluate(root => Boolean(
+        root.querySelector('#compute-pull').compareDocumentPosition(root.querySelector('#compute-doctor')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ))).toBe(true);
+    await expect(dialog).toContainText('Check that Spinal Cord Toolbox is reported as ready.');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.context().route(`${server.origin}/api/v1/info`, async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), simulated: false, runner: 'docker', cpu: true } });
+    });
+    await panel.locator('input[type="text"]').fill(server.origin);
+    await panel.locator('input[type="password"]').fill('test-token');
+    await panel.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(panel).toHaveAttribute('data-state', 'connected');
+    await expect(panel.locator('.nd-message.success')).toContainText('docker, no GPU needed');
+    await expect(panel.locator('.nd-message.success')).not.toContainText(/processor|much longer/i);
 });
 
 test('mask-only morphometry downloads original bytes and can reopen a server job', async ({ page }) => {
