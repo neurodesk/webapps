@@ -6804,6 +6804,44 @@
         "bytes": 61644317,
         "kind": "model",
         "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/e0a056b3d6b2b075bab5b780281af17fc9d6421d/syncro/synthstrip-browser.onnx",
+        "sha256": "dc9e11999b58d7949d77ddf1b2ed2910df66f8725c078a6b46ae08b8ebcc2800",
+        "bytes": 10296357,
+        "kind": "model",
+        "license": "Apache-2.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t1c.nii.gz",
+        "sha256": "61f04b861610074296370e7184b46105b20b0814d246e862667e66caf3cd6baa",
+        "bytes": 9465707,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t2f.nii.gz",
+        "sha256": "cb32dc375275b18f3ff5ace3c0ef69c6867d0329ad63d2733abf4242d98c9424",
+        "bytes": 1816823,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t1n.nii.gz",
+        "sha256": "3b8992b2d053cbcc27f4ad1d58e7eb2b8b2cbe925ed67abe24fc5cf7d7929d4c",
+        "bytes": 1622906,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t2w.nii.gz",
+        "sha256": "36610341bcae9321ff1e4912ef5c46e569a567a07fa875109cbd31799aa6850a",
+        "bytes": 8615569,
+        "kind": "example"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/CBICA/CaPTk/cce88180d3159546a057b32ca9b4172d3ee2624d/data/sri24/atlastImage.nii.gz",
+        "sha256": "423fcd9a077586d2a31d2834dd1d4aedd40ae1bda10ffbfeb8c059705a550e10",
+        "bytes": 9274577,
+        "kind": "template",
+        "license": "CC-BY-SA-3.0"
       }
     ],
     "neuromorph": [
@@ -7677,6 +7715,26 @@
         "bytes": 11553858,
         "kind": "model",
         "license": "CC-BY-4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/e0a056b3d6b2b075bab5b780281af17fc9d6421d/syncro/synthstrip-browser.onnx",
+        "sha256": "dc9e11999b58d7949d77ddf1b2ed2910df66f8725c078a6b46ae08b8ebcc2800",
+        "bytes": 10296357,
+        "kind": "model",
+        "license": "Apache-2.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0aa9c90cc668a9367dc8c3d4721825543f7fb582/tumour-report/examples/BEAMSTER_A_038/BEAMSTER_A_038_T1c.nii.gz",
+        "sha256": "d381a15574371be0d3b93f40dc1e27f2d09b13ccae0a6c01c3a37858149ccce3",
+        "bytes": 4422271,
+        "kind": "example"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/CBICA/CaPTk/cce88180d3159546a057b32ca9b4172d3ee2624d/data/sri24/atlastImage.nii.gz",
+        "sha256": "423fcd9a077586d2a31d2834dd1d4aedd40ae1bda10ffbfeb8c059705a550e10",
+        "bytes": 9274577,
+        "kind": "template",
+        "license": "CC-BY-SA-3.0"
       }
     ],
     "openads": [

@@ -12,7 +12,11 @@
     "lint": "node ../../scripts/lint.mjs --workspace"
   },
   "dependencies": {
+    "@neurodesk/brain-extraction": "workspace:*",
+    "@neurodesk/brats-preprocess": "workspace:*",
     "@neurodesk/gliomoda": "workspace:*",
+    "@neurodesk/greedy": "workspace:*",
+    "@neurodesk/runtime-support": "workspace:*",
     "@neurodesk/synthsr": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*",
     "@niivue/niivue": "1.0.0-rc.300",

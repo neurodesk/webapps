@@ -52,7 +52,7 @@ test("the example assigns each file to its sequence and picks the four-sequence 
   await expect(page.locator("#runButton")).toBeDisabled();
 });
 
-test("an image off the atlas grid is refused by name", async ({ page }) => {
+test("an off-grid image is accepted in Auto mode and refused by name in Never mode", async ({ page }) => {
   await page.goto("./");
   const header = Buffer.alloc(352);
   header.writeInt32LE(348, 0);
@@ -62,9 +62,16 @@ test("an image off the atlas grid is refused by name", async ({ page }) => {
   for (let k = 0; k < 4; k++) header.writeFloatLE(1, 76 + 4 * k);
   header.writeFloatLE(352, 108);
   header.write("n+1\0", 344, "latin1");
-  await page.locator("#imageInput").setInputFiles({ name: "mni_t1c.nii", mimeType: "application/octet-stream", buffer: Buffer.concat([header, Buffer.alloc(182 * 218 * 182)]) });
+  const offGridFile = { name: "mni_t1c.nii", mimeType: "application/octet-stream", buffer: Buffer.concat([header, Buffer.alloc(182 * 218 * 182)]) };
+
+  await page.locator("#imageInput").setInputFiles(offGridFile);
+  await expect(page.locator("#t1cSelect option:checked")).toHaveText("mni_t1c.nii");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  await page.locator("#preprocess").selectOption("never");
+  await expect(page.locator("#skullStrip")).toBeDisabled();
+  await page.locator("#imageInput").setInputFiles(offGridFile);
   await expect(page.locator("#statusText")).toHaveText("mni_t1c.nii is 182 × 218 × 182 at 1.00 × 1.00 × 1.00 mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.");
-  await expect(page.locator("#runButton")).toBeDisabled();
 });
 
 // The untagged run: the default model without mirroring, on the CPU (CI's headless Chromium has no

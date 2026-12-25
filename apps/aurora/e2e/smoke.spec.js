@@ -71,15 +71,22 @@ test("shared app bar opens About, Cite, Privacy and switches theme", async ({ pa
   await expect(page.locator("html")).toHaveAttribute("data-neurodesk-theme", "light");
 });
 
-test("off-grid and non-NIfTI files are refused before running", async ({ page }) => {
+test("off-grid files are accepted in Auto mode and refused in Never mode; non-images are refused", async ({ page }) => {
   await page.goto("./");
   await page.locator("#imageInput").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") });
-  await expect(page.locator("#statusText")).toContainText("not a NIfTI image");
+  await expect(page.locator("#statusText")).toContainText("not a NIfTI or DICOM image");
   await expect(page.locator("#runButton")).toBeDisabled();
 
+  // In Auto mode (default), an off-grid 3D NIfTI is accepted for automatic SRI24 preprocessing.
+  await page.locator("#imageInput").setInputFiles(makeOffGridNifti([32, 32, 32]));
+  await expect(page.locator("#fileInfo")).toContainText("32 × 32 × 32");
+  await expect(page.locator("#runButton")).toBeEnabled();
+
+  // Switching to Never (strict atlas mode) refuses off-grid scans before inference.
+  await page.locator("#preprocess").selectOption("never");
+  await expect(page.locator("#skullStrip")).toBeDisabled();
   await page.locator("#imageInput").setInputFiles(makeOffGridNifti([32, 32, 32]));
   await expect(page.locator("#statusText")).toContainText("AURORA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid");
-  await expect(page.locator("#runButton")).toBeDisabled();
 });
 
 test("hosted example loads cleanly, handles download failure retry, and cancels cleanly", async ({ page }) => {
@@ -186,4 +193,39 @@ test("segments hosted BraTS-MET T1c example matching upstream AuroraInferer(tta=
   expect(tsvText).toContain("Metastasis (enhancing + necrosis)");
   expect(tsvText).toContain("lesions_26conn_ge5");
   expect(tsvText).toMatch(/^MET\tMetastasis \(label 2\)\t\d+\t[\d.]+\t1$/m);
+});
+
+test("segments native full-head BEAMSTER T1c example end to end and maps results back to native grid", { tag: '@heavy' }, async ({ page }) => {
+  test.setTimeout(25 * 60 * 1000);
+  const nativeExample = examples.find(({ id }) => id === "beamster-a-038");
+  expect(nativeExample).toBeTruthy();
+  await page.goto("./");
+  await selectExample(page, nativeExample.id);
+  await expect(page.locator("#fileInfo")).toContainText("157 × 218 × 169");
+  await expect(page.locator("#preprocess")).toHaveValue("auto");
+  await page.locator("#skullStrip").selectOption("bet");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 24 * 60 * 1000 });
+  await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" })).toBeVisible();
+
+  const brainEvent = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" }).getByRole("button", { name: "Download" }).click();
+  const brainDl = await brainEvent;
+  expect(brainDl.suggestedFilename()).toBe("BEAMSTER_A_038_T1c_aurora_brain_mask.nii.gz");
+  const brainRaw = gunzipSync(readFileSync(await brainDl.path()));
+  expect([brainRaw.readInt16LE(42), brainRaw.readInt16LE(44), brainRaw.readInt16LE(46)]).toEqual([157, 218, 169]);
+
+  const segEvent = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Metastasis labels" }).getByRole("button", { name: "Download" }).click();
+  const segDl = await segEvent;
+  expect(segDl.suggestedFilename()).toBe("BEAMSTER_A_038_T1c_aurora_seg.nii.gz");
+  const segRaw = gunzipSync(readFileSync(await segDl.path()));
+  expect([segRaw.readInt16LE(42), segRaw.readInt16LE(44), segRaw.readInt16LE(46)]).toEqual([157, 218, 169]);
+
+  const tsvEvent = page.waitForEvent("download");
+  await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Volumes (TSV)" }).getByRole("button", { name: "Download" }).click();
+  const tsvDl = await tsvEvent;
+  const tsvText = readFileSync(await tsvDl.path(), "utf8");
+  expect(tsvText).toContain("\tgrid");
+  expect(tsvText).toContain("\tnative");
 });

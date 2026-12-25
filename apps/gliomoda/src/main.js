@@ -1,6 +1,6 @@
-// GlioMODA in the browser: up to four atlas-registered sequences in, BraTS tumour labels and a
-// volume table out. Inference runs in src/worker.js; this page owns the inputs, the run, the
-// viewer and the downloads.
+// GlioMODA in the browser: up to four native or atlas-registered sequences (NIfTI or DICOM) in;
+// automatic co-registration, rigid SRI24 alignment, skull stripping, BraTS tumour labels,
+// brain mask and a volume table out.
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from "@niivue/niivue";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -19,6 +19,7 @@ import {
 import { createElement } from "@neurodesk/webapp-components/core";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { describeNiftiFile } from "@neurodesk/webapp-components/file-io/nifti";
+import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, runAbortable } from "@neurodesk/webapp-components/automation";
 import { ATLAS_DIMS } from "@neurodesk/gliomoda";
 import { MODELS } from "@neurodesk/gliomoda/models";
@@ -85,22 +86,35 @@ const info = createInfoDialog();
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 const legend = new LabelLegend({ element: $("labelLegend") });
 
-// The loaded files, and which of them each sequence uses (an index into files, or null).
+// The loaded files, their parsed NIfTI header descriptions, and sequence assignments.
 let files = [];
+let descriptions = [];
 const assigned = Object.fromEntries(SEQUENCES.map(({ role }) => [role, null]));
 // The Output rows: the inputs, then the run's files once it ends.
 let outputs = {};
 let result = null;
-// What the viewer shows: an input role underneath, the segmentation over it when present.
-const view = { base: null, overlay: true };
+// What the viewer shows: an input role underneath, brain mask and segmentation over it when present.
+const view = { base: null, overlay: true, brainMask: true };
 // One job at a time: reading images or segmenting them. Cancel aborts it and ends its worker.
 let job = null;
+
+function brainMaskColormap() {
+  return {
+    R: [0, 64],
+    G: [0, 180],
+    B: [0, 255],
+    A: [0, 255],
+    I: [0, 1],
+    labels: ["", "Brain mask"],
+  };
+}
 
 const results = createResultList({
   element: $("resultList"),
   onView: (stage) => {
     if (job?.kind === "running") return;
     if (stage === "segmentation") view.overlay = !view.overlay;
+    else if (stage === "brain_mask") view.brainMask = !view.brainMask;
     else if (outputs[stage]?.role) view.base = stage;
     void show();
   },
@@ -140,6 +154,8 @@ function refreshControls() {
   exampleControl.setDisabled(busy);
   $("imageInput").disabled = busy;
   for (const select of Object.values(selects)) select.disabled = busy;
+  $("preprocess").disabled = busy;
+  $("skullStrip").disabled = busy || $("preprocess").value === "never";
   $("mirror").disabled = busy;
   $("backend").disabled = busy;
   $("resEncL").disabled = busy || !MODEL_IDS.includes(`${roles().join("-")}_ResEncL`);
@@ -202,9 +218,19 @@ function renderOutputs() {
     const { labels, metrics } = legendOf(result.rows);
     legend.render(labels, metrics);
   }
+  const notice = $("resultNotice");
+  if (result?.warnings?.length) {
+    notice.textContent = result.warnings.join(" ");
+    notice.hidden = false;
+  } else {
+    notice.hidden = true;
+  }
   $("outputSection").open = Boolean(result);
   for (const [index, key] of Object.keys(outputs).entries()) {
-    const active = key === view.base || (key === "segmentation" && view.overlay);
+    const active =
+      key === view.base
+      || (key === "segmentation" && view.overlay)
+      || (key === "brain_mask" && view.brainMask);
     $("resultList").children[index]?.querySelector(".nd-view-btn")?.classList.toggle("active", active);
   }
 }
@@ -231,7 +257,7 @@ async function ensureViewer() {
   return viewerReady;
 }
 
-// The chosen input underneath and the segmentation over it, loaded in order.
+// The chosen input underneath and the brain mask / segmentation over it, loaded in order.
 function show() {
   const revision = ++viewRevision;
   renderOutputs();
@@ -241,11 +267,29 @@ function show() {
     if (!base) return;
     const nv = await ensureViewer();
     const layers = [{ url: base, name: base.name }];
+    const brainMask = view.brainMask && outputs.brain_mask?.file;
     const segmentation = view.overlay && outputs.segmentation?.file;
-    if (segmentation) layers.push({ url: segmentation, name: segmentation.name, opacity: overlayOpacity, isColorbarVisible: false });
+    if (brainMask) {
+      layers.push({
+        url: brainMask,
+        name: brainMask.name,
+        opacity: Math.min(0.25, overlayOpacity),
+        isColorbarVisible: false,
+      });
+    }
+    if (segmentation) {
+      layers.push({
+        url: segmentation,
+        name: segmentation.name,
+        opacity: overlayOpacity,
+        isColorbarVisible: false,
+      });
+    }
     const crosshair = shownBase && nv.getCrosshairPos();
     await nv.loadVolumes(layers);
-    if (segmentation) await applyLabelColormap(nv, 1, labelColormap());
+    let idx = 1;
+    if (brainMask) await applyLabelColormap(nv, idx++, brainMaskColormap());
+    if (segmentation) await applyLabelColormap(nv, idx++, labelColormap());
     if (crosshair) nv.setCrosshairPos(crosshair);
     shownBase = base;
     $("viewerNotice").hidden = true;
@@ -261,22 +305,41 @@ function show() {
 toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
   overlayOpacity = detail.value;
   viewQueue = viewQueue.then(async () => {
-    if (viewer?.volumes.length > 1) await viewer.setVolume(1, { opacity: overlayOpacity });
+    if (!viewer || viewer.volumes.length <= 1) return;
+    const hasBrain = Boolean(view.brainMask && outputs.brain_mask?.file);
+    const hasSeg = Boolean(view.overlay && outputs.segmentation?.file);
+    let idx = 1;
+    if (hasBrain && idx < viewer.volumes.length) {
+      await viewer.setVolume(idx++, { opacity: Math.min(0.25, overlayOpacity) });
+    }
+    if (hasSeg && idx < viewer.volumes.length) {
+      await viewer.setVolume(idx++, { opacity: overlayOpacity });
+    }
   }).catch((error) => log.log(error.message, "error"));
 });
 
-// A NIfTI on the atlas grid; anything else is refused with what GlioMODA needs.
-async function checkImage(file) {
-  if (!/\.nii(\.gz)?$/i.test(file.name)) throw new Error(`${file.name} is not a NIfTI image. GlioMODA reads .nii or .nii.gz.`);
-  const description = await describeNiftiFile(file);
+function assertAtlasGridIfStrict(file, description) {
+  if ($("preprocess").value !== "never") return;
   const onGrid = description.dims.length === 3 && description.dims.every((n, a) => n === ATLAS_DIMS[a]);
   if (!onGrid || description.spacingMm.some((mm) => Math.abs(mm - 1) > 1e-3)) {
     throw new Error(`${file.name} is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`);
   }
 }
 
+async function checkImage(file) {
+  if (!/\.nii(\.gz)?$/i.test(file.name)) {
+    throw new Error(`${file.name} is not a NIfTI or DICOM image. GlioMODA reads .nii, .nii.gz or DICOM.`);
+  }
+  const description = await describeNiftiFile(file);
+  if (description.dims.length !== 3) {
+    throw new Error(`${file.name} must be a 3D volume (got ${description.dims.join(" × ")}).`);
+  }
+  assertAtlasGridIfStrict(file, description);
+  return description;
+}
+
 // A case's files replace the loaded ones; each takes the sequence its name states, or the next
-// free one, and the selects can change that.
+// free one, and the selects can change that. Supports NIfTI and DICOM series.
 async function load(chosen, signal, roleOf = null) {
   if (job) throw new Error("Wait for the segmentation to finish or cancel it, then retry.");
   const current = begin("loading", "Reading images…");
@@ -284,15 +347,31 @@ async function load(chosen, signal, roleOf = null) {
   signal?.addEventListener("abort", abort, { once: true });
   try {
     signal?.throwIfAborted();
-    if (!chosen.length) throw new Error("Choose up to four NIfTI images of one case.");
-    const byName = roleOf ? null : assignSequences(chosen.map((file) => file.name));
-    for (const file of chosen) {
-      await checkImage(file);
+    if (!chosen.length) throw new Error("Choose up to four NIfTI images or DICOM series of one case.");
+    const allNifti = chosen.every((file) => /\.nii(\.gz)?$/i.test(file.name));
+    let images;
+    if (allNifti) {
+      images = chosen;
+    } else {
+      const niftiFiles = chosen.filter((file) => /\.nii(\.gz)?$/i.test(file.name));
+      const nonNifti = chosen.filter((file) => !/\.nii(\.gz)?$/i.test(file.name));
+      const converted = await readImageFiles(nonNifti, { signal: current.controller.signal });
+      current.controller.signal.throwIfAborted();
+      images = [...niftiFiles, ...converted];
+    }
+    if (!images.length) throw new Error("Choose up to four NIfTI images or DICOM series of one case.");
+    const byName = roleOf ? null : assignSequences(images.map((file) => file.name));
+    const parsedDescriptions = [];
+    for (const file of images) {
+      parsedDescriptions.push(await checkImage(file));
       current.controller.signal.throwIfAborted();
     }
-    files = chosen;
+    files = images;
+    descriptions = parsedDescriptions;
     for (const { role } of SEQUENCES) {
-      const index = roleOf ? chosen.findIndex((file) => roleOf(file) === role) : chosen.findIndex((file) => file.name === byName[role]);
+      const index = roleOf
+        ? images.findIndex((file) => roleOf(file) === role)
+        : images.findIndex((file) => file.name === byName[role]);
       assigned[role] = index < 0 ? null : index;
     }
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
@@ -323,6 +402,7 @@ $("imageInput").addEventListener("change", (event) => {
   if (chosen.length) void importFiles(chosen);
 });
 bindFileDrop($("dropZone"), importFiles);
+$("preprocess").addEventListener("change", () => refreshControls());
 $("resEncL").addEventListener("change", () => {
   renderInputs();
   clearResults();
@@ -348,13 +428,19 @@ const gzip = (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new 
 async function segment(onProgress = () => {}) {
   const { id: modelId } = choice();
   if (!modelId || job) throw new Error("Load the images and wait for the current step to finish.");
+  for (const role of roles()) {
+    const idx = assigned[role];
+    if (idx !== null && descriptions[idx]) assertAtlasGridIfStrict(files[idx], descriptions[idx]);
+  }
+  const preprocessMode = $("preprocess").value;
+  const skullStrip = $("skullStrip").value;
   clearResults();
   const current = begin("running", "Starting the segmentation…");
   current.completion = Promise.withResolvers();
   void current.completion.promise.catch(() => {});
   const inputs = inputRows();
   const name = caseName(Object.values(inputs).map(({ file }) => file.name));
-  log.log(`GlioMODA ${modelId} on ${Object.values(inputs).map(({ description, file }) => `${description} ${file.name}`).join(", ")}`);
+  log.log(`GlioMODA ${modelId} (preprocess=${preprocessMode}, skullStrip=${skullStrip}) on ${Object.values(inputs).map(({ description, file }) => `${description} ${file.name}`).join(", ")}`);
   current.worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   current.worker.onmessage = ({ data }) => {
     if (job !== current) return;
@@ -376,31 +462,57 @@ async function segment(onProgress = () => {}) {
   current.worker.postMessage({
     files: Object.fromEntries(Object.entries(inputs).map(([role, { file }]) => [role, file])),
     modelId,
+    preprocess: preprocessMode,
+    skullStrip,
     mirror: $("mirror").checked,
     backend: $("backend").value,
+    assetBase: new URL(import.meta.env.BASE_URL, window.location.href).href,
   });
   return current.completion.promise;
 }
 
 async function finish(current, data, name) {
-  const { segmentation, table, rows } = segmentationResults(data, name);
+  const { segmentation, brainMask, table, rows } = segmentationResults(
+    {
+      ...data,
+      grid: data.preprocessed ? "native" : null,
+    },
+    name,
+  );
   const segmentationFile = new File([await gzip(segmentation.bytes)], `${segmentation.name}.gz`, { type: "application/gzip" });
+  const brainFile = brainMask
+    ? new File([await gzip(brainMask.bytes)], `${brainMask.name}.gz`, { type: "application/gzip" })
+    : null;
   const tableFile = new File([table.text], table.name, { type: "text/tab-separated-values" });
   if (job !== current) return;
-  result = { rows };
+  const warnings = data.qc?.warnings ?? [];
+  result = { rows, warnings };
   outputs = {
     ...inputRows(),
     segmentation: { description: "Tumour labels", file: segmentationFile },
+    ...(brainFile ? { brain_mask: { description: "Brain mask", file: brainFile } } : {}),
     table: { description: "Volumes", file: tableFile, viewable: false },
   };
+  if (data.centreRole && outputs[data.centreRole]) view.base = data.centreRole;
   view.overlay = true;
+  view.brainMask = Boolean(brainFile);
   for (const row of rows) log.log(`${row.name}: ${row.ml.toFixed(2)} ml`);
+  if (data.qc) log.log(`QC: ${JSON.stringify(data.qc)}`);
+  for (const warning of warnings) log.log(`Warning: ${warning}`, "warn");
   log.log(`Run: ${JSON.stringify(data.provenance)}`);
   const wholeTumour = rows.find(({ id }) => id === "WT");
+  const artifacts = [
+    { role: "segmentation", file: segmentationFile },
+    ...(brainFile ? [{ role: "brain_mask", file: brainFile }] : []),
+    { role: "volumes", file: tableFile },
+  ];
   end(current, `Segmentation complete · whole tumour ${wholeTumour.ml.toFixed(1)} ml`, {
     value: {
-      artifacts: [{ role: "segmentation", file: segmentationFile }, { role: "volumes", file: tableFile }],
-      measurements: { volumes: rows },
+      artifacts,
+      measurements: {
+        volumes: rows,
+        ...(data.qc ? { qc: data.qc } : {}),
+      },
       provenance: data.provenance,
     },
   });
@@ -409,7 +521,7 @@ async function finish(current, data, name) {
 
 $("runButton").addEventListener("click", () => {
   void segment().catch((error) => {
-    if (error.name !== "AbortError") log.log(error.message, "error");
+    if (error.name !== "AbortError") status(error.message, true);
   });
 });
 
@@ -424,9 +536,13 @@ $("cancelButton").onclick = cancel;
 
 registerAppAutomation({
   app: APP.id,
+  convertDicom: runDcm2niix,
   operations: {
     segment: async ({ inputs, parameters, signal, progress: reportProgress }) => {
       exampleControl.cancel();
+      if (parameters.preprocess) $("preprocess").value = parameters.preprocess;
+      if (parameters.skullStrip) $("skullStrip").value = parameters.skullStrip;
+      refreshControls();
       const chosen = [];
       const roleOf = new Map();
       for (const { role } of SEQUENCES) {

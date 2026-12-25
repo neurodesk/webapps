@@ -1,7 +1,7 @@
 [
   {
     "id": "upenn-gbm-00002",
-    "label": "Glioblastoma, four sequences (UPENN-GBM)",
+    "label": "Glioblastoma, atlas four sequences (UPENN-GBM)",
     "description": "Pre-operative T1c, FLAIR, T1 and T2 of a glioblastoma, skull-stripped on the SRI24 grid (UPENN-GBM-00002, TCIA, CC BY 4.0).",
     "expectedResult": "A BraTS label map with necrotic core, oedema and enhancing tumour around the lesion, and a volume table.",
     "files": [
@@ -32,6 +32,42 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/cddf84f3c1decfa10ed3b750648fc062911c4223/gliomoda/examples/UPENN-GBM-00002_11/UPENN-GBM-00002_11_T2.nii.gz",
         "sha256": "d38f1b5912c36b12a81dbfcb45044e802d7daafd5ffd3198137d683880ae6988",
         "bytes": 1775300
+      }
+    ]
+  },
+  {
+    "id": "ds007045-sub-bo101",
+    "label": "Glioblastoma, native four sequences (OpenNeuro ds007045)",
+    "description": "Defaced skull-intact clinical T1c, FLAIR, T1 and T2 scans on four distinct native grids from a primary glioblastoma case (OpenNeuro ds007045 sub-BO101, CC0).",
+    "expectedResult": "Automatic co-registration to T1c, rigid SRI24 alignment, SynthStrip skull stripping, native-grid brain mask, BraTS tumour label map and native-grid volume table.",
+    "files": [
+      {
+        "role": "t1c",
+        "name": "sub-BO101_t1c.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t1c.nii.gz",
+        "sha256": "61f04b861610074296370e7184b46105b20b0814d246e862667e66caf3cd6baa",
+        "bytes": 9465707
+      },
+      {
+        "role": "t2f",
+        "name": "sub-BO101_t2f.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t2f.nii.gz",
+        "sha256": "cb32dc375275b18f3ff5ace3c0ef69c6867d0329ad63d2733abf4242d98c9424",
+        "bytes": 1816823
+      },
+      {
+        "role": "t1n",
+        "name": "sub-BO101_t1n.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t1n.nii.gz",
+        "sha256": "3b8992b2d053cbcc27f4ad1d58e7eb2b8b2cbe925ed67abe24fc5cf7d7929d4c",
+        "bytes": 1622906
+      },
+      {
+        "role": "t2w",
+        "name": "sub-BO101_t2w.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3151744f502eeb90e1b72420b80b02150110cd60/gliomoda/examples/ds007045_sub-BO101/sub-BO101_t2w.nii.gz",
+        "sha256": "36610341bcae9321ff1e4912ef5c46e569a567a07fa875109cbd31799aa6850a",
+        "bytes": 8615569
       }
     ]
   }

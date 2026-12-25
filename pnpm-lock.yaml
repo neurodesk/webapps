@@ -304,6 +304,18 @@ importers:
       '@neurodesk/aurora':
         specifier: workspace:*
         version: link:../../packages/aurora
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../../packages/brain-extraction
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../../packages/brats-preprocess
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -2253,9 +2265,21 @@ importers:
 
   apps/gliomoda:
     dependencies:
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../../packages/brain-extraction
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../../packages/brats-preprocess
       '@neurodesk/gliomoda':
         specifier: workspace:*
         version: link:../../packages/gliomoda
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../../packages/synthsr

@@ -2,11 +2,13 @@
   "schema_version": 1,
   "consumers": {
     "ants": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"] },
+    "aurora": { "ids": ["sri24-t1-1mm"] },
     "browserqc": { "ids": ["icbm152-avg152-t1-2mm"] },
     "deface": { "ids": ["mni152-2009c-t1-1mm"] },
     "edgereg": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"] },
     "elastix": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"], "dimensionality": 3 },
     "fireants": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"] },
+    "gliomoda": { "ids": ["sri24-t1-1mm"] },
     "greedy": { "ids": ["mni152-2009c-t1-1mm-brain", "mni152-2009c-t1-1mm", "icbm152-avg152-t1-2mm"] },
     "syncro": { "ids": ["mni152-2009c-t1-1mm-brain"] }
   },
@@ -72,6 +74,27 @@
         "title": "ICBM152 linear average template",
         "reference": "Mazziotta J, Toga A, Evans A, et al. A probabilistic atlas and reference system for the human brain: International Consortium for Brain Mapping (ICBM). Philosophical Transactions of the Royal Society B. 2001;356(1412):1293–1322.",
         "doi": "10.1098/rstb.2001.0915"
+      }
+    },
+    {
+      "id": "sri24-t1-1mm",
+      "label": "SRI24 T1 1 mm head (BraTS/CaPTk)",
+      "space": "SRI24",
+      "modality": "T1w",
+      "brainExtracted": false,
+      "dimensionality": 3,
+      "dims": [240, 240, 155],
+      "spacingMm": [1, 1, 1],
+      "filename": "atlastImage.nii.gz",
+      "url": "https://raw.githubusercontent.com/CBICA/CaPTk/cce88180d3159546a057b32ca9b4172d3ee2624d/data/sri24/atlastImage.nii.gz",
+      "bytes": 9274577,
+      "sha256": "423fcd9a077586d2a31d2834dd1d4aedd40ae1bda10ffbfeb8c059705a550e10",
+      "license": "CC-BY-SA-3.0",
+      "licenseUrl": "https://raw.githubusercontent.com/CBICA/CaPTk/cce88180d3159546a057b32ca9b4172d3ee2624d/data/sri24/LICENSE",
+      "citation": {
+        "title": "SRI24 multichannel brain atlas",
+        "reference": "Rohlfing T, Zahr NM, Sullivan EV, Pfefferbaum A. The SRI24 multichannel atlas of normal adult human brain structure. Human Brain Mapping. 2010;31(5):798–819.",
+        "doi": "10.1002/hbm.20906"
       }
     }
   ]

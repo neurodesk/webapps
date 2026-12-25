@@ -12,12 +12,12 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose up to four NIfTI images of one case" />
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose up to four NIfTI images or DICOM series of one case" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop the T1c, FLAIR, T1 and T2 NIfTI images</span>
+            <span>Drop T1c, FLAIR, T1 and T2 NIfTI or DICOM files</span>
           </label>
-          <p class="nd-hint">Skull-stripped, on the 240 × 240 × 155 BraTS/SRI24 grid.
-            <span class="nd-info-icon" tabindex="0" aria-label="About the input grid">i<span class="nd-info-tooltip">GlioMODA was trained on BraTS images: co-registered, skull-stripped and resampled to the SRI24 atlas at 1 mm. BrainLesion's preprocessing package or the BraTS orchestrator produce them. GlioMODA has models for 11 combinations of the four sequences; the sidebar names the one it will use.</span></span>
+          <p class="nd-hint">Native full-head or SRI24 MRI (NIfTI or DICOM).
+            <span class="nd-info-icon" tabindex="0" aria-label="About input preprocessing">i<span class="nd-info-tooltip">GlioMODA accepts ordinary skull-on scans (NIfTI or DICOM) on different grids as well as prepared 240 × 240 × 155 1 mm SRI24 images. In Auto mode, sequences are co-registered to the centre scan (T1c first, then T1, FLAIR, T2), rigidly aligned to SRI24, skull-stripped, segmented and mapped back to the centre scan's original grid.</span></span>
           </p>
           <div id="sequenceFields" hidden></div>
         </div>
@@ -27,6 +27,29 @@
         <summary class="nd-section-title">Tumour segmentation</summary>
         <div class="nd-section-content">
           <p id="modelHint" class="nd-hint">Load at least one of T1c, FLAIR, T1 or T2.</p>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="preprocess">Preprocessing
+                <span class="nd-info-icon" tabindex="0" aria-label="About preprocessing mode">i<span class="nd-info-tooltip">Auto co-registers, aligns to SRI24 and skull-strips native or skull-on scans, then maps labels back to the centre input grid; already-stripped SRI24 scans bypass preprocessing. Always forces preprocessing. Never requires prepared SRI24 inputs.</span></span>
+              </label>
+              <select id="preprocess">
+                <option value="auto" selected>Auto</option>
+                <option value="always">Always</option>
+                <option value="never">Never</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="skullStrip">Brain extraction
+                <span class="nd-info-icon" tabindex="0" aria-label="About brain extraction method">i<span class="nd-info-tooltip">Skull-stripping tool applied to the centre sequence in SRI24 space and shared across all sequences. SynthStrip is the default; MindGrab and BET are faster alternatives. Choose None for off-grid images that are already skull-stripped.</span></span>
+              </label>
+              <select id="skullStrip">
+                <option value="synthstrip" selected>SynthStrip</option>
+                <option value="mindgrab">MindGrab</option>
+                <option value="bet">BET</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
@@ -53,6 +76,7 @@
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
+          <p id="resultNotice" class="nd-message warning" hidden></p>
           <div id="labelLegend" aria-label="Tumour labels and volumes" hidden></div>
           <div id="resultList"></div>
         </div>
@@ -64,7 +88,7 @@
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
         <canvas id="gl1" aria-label="Image viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop a case's images anywhere, or choose an example.</p>
+        <p id="emptyState" class="nd-viewer-empty">Drop a case's NIfTI or DICOM images anywhere, or choose an example.</p>
         <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
@@ -79,7 +103,7 @@
     </footer>
 
     <template id="privacyContent">
-      <p>Images are processed locally in this browser and are never uploaded. The GlioMODA model is downloaded from Hugging Face, checked against its pinned checksum and cached in this browser.</p>
+      <p>Images are processed locally in this browser and are never uploaded. The GlioMODA model, and when preprocessing runs, the SRI24 atlas template (9.3 MB) and SynthStrip weights (10.3 MB), are downloaded from pinned sources, checked against their SHA-256 checksums and cached in this browser.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

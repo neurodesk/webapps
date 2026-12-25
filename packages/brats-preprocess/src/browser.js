@@ -50,6 +50,7 @@ async function extractBrainBrowser({
   ort,
   assetBase,
   backend = 'auto',
+  withMindgrabBackend,
   onProgress = () => {},
   onLog = () => {},
 }) {
@@ -78,11 +79,8 @@ async function extractBrainBrowser({
     return runBet({ volume, runtime: cachedBetRuntime, fractionalIntensity: 0.5, onProgress });
   }
   if (method === 'mindgrab') {
-    const [mindgrab, { withBackendChoice }] = await Promise.all([
-      import('@brainchop/core'),
-      import('@neurodesk/runtime-support/mindgrab/backend'),
-    ]);
-    const { segment } = withBackendChoice(mindgrab);
+    const mindgrab = await import('@brainchop/core');
+    const { segment } = withMindgrabBackend ? withMindgrabBackend(mindgrab) : mindgrab;
     return runMindgrab({
       volume,
       backend,
@@ -104,6 +102,7 @@ export async function preprocessForBratsBrowser({
   assetBase,
   greedyWasmUrl,
   backend = 'auto',
+  withMindgrabBackend,
   onProgress = () => {},
   onLog = () => {},
   signal,
@@ -134,7 +133,7 @@ export async function preprocessForBratsBrowser({
     registerRigid: greedy?.registerRigid,
     resliceAffine: greedy?.resliceAffine,
     extractBrain: ({ volume, method, onProgress: p, onLog: l }) =>
-      extractBrainBrowser({ volume, method, ort, assetBase, backend, onProgress: p, onLog: l }),
+      extractBrainBrowser({ volume, method, ort, assetBase, backend, withMindgrabBackend, onProgress: p, onLog: l }),
     onProgress,
     onLog,
     signal,

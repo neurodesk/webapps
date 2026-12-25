@@ -12,12 +12,12 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <label class="nd-file" id="dropZone">
-            <input id="imageInput" type="file" multiple data-neurodesk-input="image" aria-label="Choose a skull-stripped T1c NIfTI image" />
+            <input id="imageInput" type="file" multiple data-neurodesk-input="image" aria-label="Choose a T1c NIfTI image or DICOM series" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop a skull-stripped T1c NIfTI image</span>
+            <span>Drop a T1c NIfTI image or DICOM series</span>
           </label>
-          <p class="nd-hint">Prepared T1c on the 240 × 240 × 155 BraTS/SRI24 grid.
-            <span class="nd-info-icon" tabindex="0" aria-label="About the input grid">i<span class="nd-info-tooltip">AURORA expects a skull-stripped, contrast-enhanced T1 (T1c) NIfTI registered to the 1 mm SRI24/BraTS atlas grid (240 × 240 × 155). BrainLes preprocessing or the BraTS orchestrator produce this grid. Multi-modality combinations and test-time augmentation are available in the Standalone container.</span></span>
+          <p class="nd-hint">Native full-head or SRI24 T1c (NIfTI or DICOM).
+            <span class="nd-info-icon" tabindex="0" aria-label="About input preprocessing">i<span class="nd-info-tooltip">AURORA accepts ordinary skull-on T1c scans (NIfTI or DICOM) as well as prepared 240 × 240 × 155 1 mm SRI24 volumes. In Auto mode, native scans are rigidly aligned to SRI24, skull-stripped, segmented, and mapped back to your original image grid. Already skull-stripped SRI24 scans skip preprocessing.</span></span>
           </p>
           <p id="fileInfo" class="nd-file-info" hidden></p>
         </div>
@@ -27,6 +27,29 @@
         <summary class="nd-section-title">Metastasis segmentation</summary>
         <div class="nd-section-content">
           <p id="modelHint" class="nd-hint">Model: T1c-only (t1c-o_best, deterministic baseline).</p>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="preprocess">Preprocessing
+                <span class="nd-info-icon" tabindex="0" aria-label="About preprocessing mode">i<span class="nd-info-tooltip">Auto aligns and skull-strips native or skull-on scans to SRI24 and maps results back to the original grid; already-stripped SRI24 inputs bypass preprocessing. Always forces preprocessing. Never requires a prepared SRI24 input.</span></span>
+              </label>
+              <select id="preprocess">
+                <option value="auto" selected>Auto</option>
+                <option value="always">Always</option>
+                <option value="never">Never</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="skullStrip">Brain extraction
+                <span class="nd-info-icon" tabindex="0" aria-label="About brain extraction method">i<span class="nd-info-tooltip">Skull-stripping tool applied in SRI24 space when preprocessing runs. SynthStrip is the default; MindGrab and BET are faster alternatives. Choose None for off-grid images that are already skull-stripped.</span></span>
+              </label>
+              <select id="skullStrip">
+                <option value="synthstrip" selected>SynthStrip</option>
+                <option value="mindgrab">MindGrab</option>
+                <option value="bet">BET</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
@@ -53,6 +76,7 @@
       <details class="nd-sidebar-section" id="outputSection">
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
+          <p id="resultNotice" class="nd-message warning" hidden></p>
           <div id="labelLegend" aria-label="Metastasis labels and volumes" hidden></div>
           <div id="resultList"></div>
         </div>
@@ -64,7 +88,7 @@
     <main id="viewer">
       <div class="nd-viewer-canvas-wrapper">
         <canvas id="gl1" aria-label="Image viewer"></canvas>
-        <p id="emptyState" class="nd-viewer-empty">Drop a prepared T1c NIfTI anywhere, or choose an example.</p>
+        <p id="emptyState" class="nd-viewer-empty">Drop a T1c NIfTI or DICOM series anywhere, or choose an example.</p>
         <p id="viewerNotice" class="nd-viewer-notice" hidden></p>
       </div>
       <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
@@ -79,7 +103,7 @@
     </footer>
 
     <template id="privacyContent">
-      <p>Images are processed locally in this browser and are never uploaded. The AURORA model (11.5 MB) is downloaded from Hugging Face, verified against its pinned SHA-256 checksum, and cached in this browser.</p>
+      <p>Images are processed locally in this browser and are never uploaded. The AURORA model (11.5 MB), and when preprocessing runs, the SRI24 atlas template (9.3 MB) and SynthStrip weights (10.3 MB), are downloaded from pinned sources, verified against their SHA-256 checksums, and cached in this browser.</p>
     </template>
 
     <script type="module" src="/src/main.js"></script>

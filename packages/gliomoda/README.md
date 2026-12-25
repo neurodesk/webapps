@@ -5,6 +5,13 @@ package is the method: nnU-Net 2.5.2's preprocessing and sliding-window predicti
 injected patch runner, the model table and the outputs. `apps/gliomoda` adds the interface and
 runs the patches with ONNX Runtime Web.
 
+## Native-input preprocessing
+
+Via `@neurodesk/brats-preprocess`, both the CLI (`--preprocess auto|always|never`, default `auto`; `--skull-strip synthstrip|bet|mindgrab|none`, default `synthstrip`) and `apps/gliomoda` accept ordinary full-head clinical scans (on different native grids and orientations):
+
+- Under `auto`, skull-stripped inputs already on the `240 × 240 × 155`, `1 mm` cardinal SRI24 grid bypass preprocessing for byte-identical outputs.
+- Otherwise, secondary sequences are rigidly co-registered to the centre sequence (`t1c → t1n → t2f → t2w`), the centre sequence is rigidly registered to the SRI24 1 mm template (`@neurodesk/greedy`, composed so each sequence is interpolated once), the centre scan is skull-stripped in SRI24 space and the single mask is applied to all sequences, GlioMODA runs unchanged in atlas space, and per-region probabilities are mapped linearly back to the centre input's native grid before thresholding. An optional `brain_mask` and preprocessing metrics/warnings in `qc-report.json` are emitted alongside the native-grid segmentation and volume table.
+
 ## Method
 
 GlioMODA ships one nnU-Net v2 network (`fold_all`) per sequence combination it was trained on:
