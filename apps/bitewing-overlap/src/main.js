@@ -22,6 +22,7 @@ import {
   isCalibrated,
   readImageFileChecked,
   sha256Hex,
+  summarizeLandmarkReview,
   uncalibrated,
 } from "@neurodesk/dental-core";
 import workerUrl from "./worker.js?worker&url";
@@ -121,6 +122,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 let input = null;
 let contacts = buildDefaultContacts(640, 480);
+let placedHandles = new Set();
 let ruler = buildDefaultRuler(640, 480);
 let activeContactId = "c1";
 let activeHandle = "aLeft";
@@ -228,6 +230,10 @@ function cloneRuler(r) {
     : null;
 }
 
+function allContactHandleIds(list) {
+  return list.flatMap((c) => HANDLE_SEQUENCE.map((h) => `${c.id}:${h}`));
+}
+
 function updateLandmarkPosition(landmarkId, pt) {
   if (loading || running) return;
   const [group, key] = landmarkId.split(":");
@@ -237,6 +243,7 @@ function updateLandmarkPosition(landmarkId, pt) {
     const contact = contacts.find((c) => c.id === group);
     if (contact && HANDLE_SEQUENCE.includes(key)) {
       contact[key] = { x: pt.x, y: pt.y };
+      placedHandles.add(landmarkId);
     }
   }
   if (run) {
@@ -253,7 +260,10 @@ const viewer = createRadiographViewer(canvas, {
       showRuler: showRulerHandles(),
       ruler,
       notation: $("notation").value || "fdi",
-    });
+    }).map((item) => ({
+      ...item,
+      template: !item.id.startsWith("ruler:") && !placedHandles.has(item.id),
+    }));
   },
   getOverlays: () => {
     if (!input || activeView !== "overlay") return [];
@@ -490,12 +500,14 @@ function applyInitialPresetForImage(isSyntheticPhantom, width, height) {
   if (isSyntheticPhantom) {
     const preset = buildPhantomPreset();
     contacts = preset.contacts;
+    placedHandles = new Set(allContactHandleIds(contacts));
     ruler = preset.ruler;
     $("pixelsPerMm").value = String(preset.pixelsPerMm);
     $("knownMm").value = String(preset.ruler.knownMm);
     $("calibrationMode").value = "auto";
   } else {
     contacts = buildDefaultContacts(width, height);
+    placedHandles = new Set();
     ruler = buildDefaultRuler(width, height);
     $("pixelsPerMm").value = "0";
     $("calibrationMode").value = "auto";
@@ -700,6 +712,12 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
+    const landmarkReview = summarizeLandmarkReview(
+      allContactHandleIds(snapshotContacts),
+      placedHandles,
+      { itemLabel: "contact handle", itemPlural: "contact handles" },
+    );
+
     const annotatedPngBytes = renderAnnotatedPngBytes(result, {
       contacts: snapshotContacts,
       ruler: snapshotRuler,
@@ -713,9 +731,9 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
         size: input.file.size,
         format: input.meta?.format || "unknown",
       },
-      { annotatedPngBytes, contacts: snapshotContacts, ruler: snapshotRuler },
+      { annotatedPngBytes, contacts: snapshotContacts, ruler: snapshotRuler, landmarkReview },
     );
-    run = { ...result, record, files };
+    run = { ...result, landmarkReview, warnings: record.warnings, record, files };
 
     renderOverlapReport($("report"), run, input.file.name);
     results.render(run.files);
@@ -730,8 +748,12 @@ async function quantifyOverlap(signal, rawSettings = formValues()) {
       : `${summary.maxOverlapPx.toFixed(1)} px`;
     const invalidLabel = summary.invalidCount > 0 ? `, ${summary.invalidCount} invalid` : "";
     const done =
-      `Overlap quantified · ${summary.openCount} open, ${summary.moderateCount} moderate, ` +
+      `${landmarkReview.statusPrefix}Overlap quantified · ${summary.openCount} open, ${summary.moderateCount} moderate, ` +
       `${summary.severeCount} severe${invalidLabel} (max ${maxLabel})`;
+
+    if (landmarkReview.hasUntouched) {
+      log.log(landmarkReview.warning, "warning", "analysis");
+    }
 
     for (const c of run.contacts) {
       if (c.grade === "invalid") {
@@ -898,6 +920,7 @@ registerAppAutomation({
           height: input.height,
         });
         contacts = cloneContacts(parsed);
+        placedHandles = new Set(allContactHandleIds(contacts));
         activeContactId = contacts[0].id;
         activeHandle = "aLeft";
         $("activeLandmark").value = activeHandle;

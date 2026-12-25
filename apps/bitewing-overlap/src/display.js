@@ -319,6 +319,13 @@ export function renderOverlapReport(container, run, inputName) {
     "Horizontal X-ray beam angulation error projects adjacent proximal enamel surfaces over each other (Sewerin, 1981). " +
     "App-defined heuristic QC bands (not published clinical guidelines): open (0), minimal (<5% or <0.5 mm), moderate (5–15%), severe (>15%); collapsed crown spans (<2 px) are marked invalid.";
 
-  stack.append(warning, lead, contactsTable, provenanceTable, notes);
+  stack.append(warning);
+  for (const msg of run.warnings ?? []) {
+    const warnEl = doc.createElement("p");
+    warnEl.className = "nd-message warning";
+    warnEl.textContent = msg;
+    stack.append(warnEl);
+  }
+  stack.append(lead, contactsTable, provenanceTable, notes);
   container.replaceChildren(stack);
 }

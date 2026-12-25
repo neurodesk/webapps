@@ -24,7 +24,10 @@ import {
   isCalibrated,
   sha256Hex,
 } from "@neurodesk/dental-core";
-import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
+import {
+  createRadiographViewer,
+  summarizeLandmarkReview,
+} from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -131,6 +134,7 @@ function makeSupersededError() {
 // Application state
 let input = null;
 let landmarks = {};
+let placedLandmarks = new Set();
 let activeLandmarkId = "Cg";
 let rulerP1 = null;
 let rulerP2 = null;
@@ -206,6 +210,7 @@ function handlePointUpdate(id, pt) {
   }
   if (LANDMARK_IDS.includes(id)) {
     landmarks[id] = { x: pt.x, y: pt.y };
+    placedLandmarks.add(id);
     activeLandmarkId = id;
     activeLandmarkSelect.value = id;
     clearStaleRun();
@@ -221,7 +226,10 @@ const viewer = createRadiographViewer(canvas, {
       rulerP1,
       rulerP2,
       showRuler: Boolean(rulerPlacementStep),
-    });
+    }).map((item) => ({
+      ...item,
+      template: LANDMARK_IDS.includes(item.id) && !placedLandmarks.has(item.id),
+    }));
   },
   getOverlays: () => {
     if (!input) return [];
@@ -374,6 +382,7 @@ function applyFormSettings(settings) {
   if (settings.landmarkOverrides) {
     for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
       landmarks[id] = { x: pt.x, y: pt.y };
+      placedLandmarks.add(id);
     }
   }
 }
@@ -425,6 +434,7 @@ function initializeLandmarksForInput(isPhantom) {
   if (input.exposure) {
     const preset = input.exposure.automation.parameters;
     landmarks = cloneLandmarks(JSON.parse(preset.landmarksJson));
+    placedLandmarks = new Set(LANDMARK_IDS);
     $("msrMode").value = preset.msrMode ?? "grummons-z-perp";
     $("viewerLeftIsPatientRight").checked = preset.viewerLeftIsPatientRight;
     $("calibrationMode").value = preset.calibrationMode;
@@ -432,6 +442,7 @@ function initializeLandmarksForInput(isPhantom) {
   } else if (isPhantom) {
     const ref = getPhantomReference();
     landmarks = cloneLandmarks(ref.landmarks);
+    placedLandmarks = new Set(LANDMARK_IDS);
     $("msrMode").value = "grummons-z-perp";
     $("viewerLeftIsPatientRight").checked = true;
     $("calibrationMode").value = "manual";
@@ -441,6 +452,7 @@ function initializeLandmarksForInput(isPhantom) {
     landmarks = defaultLandmarksForSize(input.width, input.height, {
       viewerLeftIsPatientRight: $("viewerLeftIsPatientRight").checked,
     });
+    placedLandmarks = new Set();
     $("msrMode").value = "grummons-z-perp";
     $("calibrationMode").value = "auto";
     $("pixelsPerMm").value = "0";
@@ -682,6 +694,7 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
   if (settings.landmarkOverrides) {
     for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
       landmarks[id] = { x: pt.x, y: pt.y };
+      placedLandmarks.add(id);
     }
     viewer.render();
   }
@@ -761,6 +774,11 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
+    const landmarkReview = summarizeLandmarkReview(LANDMARK_IDS, placedLandmarks);
+    if (landmarkReview.hasUntouched) {
+      analysis.warnings.unshift(landmarkReview.warning);
+    }
+
     if (input.exposure?.id === "halle-skull-pa") {
       analysis.warnings.push("Halle detector exposure 1251. Initial guides are estimates. Original scale applies only at scanner isocenter. No mandible is present.");
     } else if (input.exposure) {
@@ -774,11 +792,12 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
       height: frozenInput.height,
       format: frozenInput.format,
       landmarks: landmarksSnapshot,
+      landmarkReview,
       settings,
       annotatedPngBytes,
     });
 
-    run = { analysis, landmarks: landmarksSnapshot, record, files, csvText, landmarksPayload };
+    run = { analysis, landmarks: landmarksSnapshot, landmarkReview, record, files, csvText, landmarksPayload };
 
     renderPaCephReport($("report"), run, frozenInput.name);
     results.render(run.files);
@@ -796,13 +815,16 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     const calLabel = analysis.calibrated
       ? `${analysis.calibration.pixelsPerMm.toFixed(2)} px/mm`
       : "uncalibrated px";
-    const done = `PA analysis complete · Me ${meStr} · Occlusal cant ${occStr} (${calLabel})`;
+    const done = `${landmarkReview.statusPrefix}PA analysis complete · Me ${meStr} · Occlusal cant ${occStr} (${calLabel})`;
 
     log.log(
       `${done} · ${analysis.measures.length} measures (${analysis.msrMode})`,
       "info",
       "analysis",
     );
+    for (const warningMsg of analysis.warnings ?? []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(
       `Computed ${analysis.measures.length} PA measures in ${seconds.toFixed(2)} s (${analysis.calibration.note})`,
       "info",
