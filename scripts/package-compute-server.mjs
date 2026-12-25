@@ -91,11 +91,11 @@ ${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. 
 
    The server never downloads the Spinal Cord Toolbox and Histology to MRI images itself. \`./neurodesk-compute pull --runner docker\` pulls only the NeSVoR image.
 3. Run \`./neurodesk-compute doctor\`. It says for each app whether it is ready and how to fix what is missing. It exits with 0 when at least one app is ready, and with 1 when none is or when the server would not start with the same flags.
-4. Start the server and leave the terminal open. Choose its certificate now, because a second server cannot use the same port and data folder:
+4. Start the server and leave the terminal open. It accepts its own page and webapps.neurodesk.org. To use an app on any other site, add that site to the command: for microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, add \`--allow-origin https://microscopyapps.sciget.org\`. Choose the certificate now too, because a second server cannot use the same port and data folder:
    - For routine or clinical use, start it with a certificate that your browsers already trust, for example one from your site: \`./start.sh --runner docker --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem\`.
    - For testing, the server can make its own: \`./start.sh --runner docker\`.
 
-   It prints the server's HTTPS addresses and a pair code. It accepts its own page and webapps.neurodesk.org. To use an app on any other site, also name that site: for microscopyapps.sciget.org, the home of Histology to MRI${cryoEm ? ' and Cryo-EM' : ''}, add \`--allow-origin https://microscopyapps.sciget.org\`.
+   It prints the server's HTTPS addresses and a pair code.
 5. On a cloud machine, allow incoming TCP port 8765 in the provider's firewall or security group. Allow it only from the public address of the computer with your browser, which many providers offer as "My IP".
 
 When the server finds that jobs cannot use an NVIDIA GPU, it refuses NeSVoR jobs unless you add \`--cpu\`, and says what is missing. When it cannot tell, it tries them. The other apps keep working.

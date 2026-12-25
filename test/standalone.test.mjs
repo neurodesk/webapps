@@ -558,7 +558,9 @@ test('the compute server download command names an address that the compute mach
     const dom = new JSDOM(`<html><head>${base}</head><body></body></html>`, { url });
     app.computeServer.download = { filename: 'server.tar.gz', url: 'downloads/server.tar.gz', bytes: 1, ...download };
     const section = openStandalone({ title: 'NeSVoR', app, installed }, dom.window.document).root.querySelector('section');
-    return { lines: section.querySelector('#compute-extract').textContent.split('\n'), text: section.textContent };
+    const result = { lines: section.querySelector('#compute-extract').textContent.split('\n'), text: section.textContent };
+    dom.window.close();
+    return result;
   };
   const extract = ['tar -xzf server.tar.gz', 'cd server'];
   assert.deepEqual(setup({ url: 'https://site.example/nesvor/', base: '<base href="https://files.example/it\'s/">' }).lines, ["curl -fLO 'https://files.example/it'\\''s/downloads/server.tar.gz'", ...extract]);
@@ -604,7 +606,7 @@ test('every app with remote_compute explains its server from download to saved r
       // Many cloud machines know only the addresses of their own networks.
       assert.match(certificate, /open a new tab with a printed address that this computer can reach.*cloud machine’s public address is often not printed.*https:\/\/203\.0\.113\.10:8765/s, id);
       // The firewall rule is needed before the first attempt to open the server.
-      assert.match(start, /cloud machine, also allow incoming TCP port 8765 in your provider’s firewall or security group\. Allow it only from the public address/, id);
+      assert.match(start, /cloud machine, also allow incoming TCP port 8765 in your provider’s firewall or security group\. Allow it only from this computer’s public address/, id);
       assert.ok(section.querySelector('#compute-extract').textContent.startsWith(`curl -fLO '${app.computeServer.download.url}'\ntar -xzf `), id);
       assert.match(certificate, /devices on your local network, or apps and services on this device\. Select Allow/, id);
       assert.match(certificate, /If you blocked local network access.*Local network.*Loopback network.*Firefox.*Local network devices.*same computer, open Device apps and services.*Safari does not need/s, id);

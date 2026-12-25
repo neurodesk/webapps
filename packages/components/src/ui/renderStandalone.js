@@ -191,7 +191,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
       if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
       root.append(links);
       // A preview build may offer its archive only on this computer, where the compute machine cannot fetch it.
-      const fetchable = /^https?:\/\/(?!localhost\b|127\.|\[::1\])/.test(archive.href);
+      const fetchable = /^https?:\/\/(?!localhost(?:[:/]|$)|127\.|\[::1\])/.test(archive.href);
       root.append(element('p', fetchable
         ? 'Or download it in a terminal on the compute machine. If you copied the archive there, open its folder and leave out the first line:'
         : 'Copy the archive to the compute machine. In a terminal there, open its folder, then run:'));
@@ -227,7 +227,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
     }
     if (server.gpu === 'optional') root.append(element('p', 'If the machine has an NVIDIA GPU that Docker cannot use, for example because the NVIDIA Container Toolkit is missing, add --cpu to your start command.'));
     root.append(element('p', 'Leave this terminal open. After “pair code:” it prints the pairing code for step 5. Ctrl+C stops the server and any running job.'));
-    root.append(element('p', 'On a cloud machine, also allow incoming TCP port 8765 in your provider’s firewall or security group. Allow it only from the public address of the computer with your browser, which many providers offer as “My IP”.'));
+    root.append(element('p', 'On a cloud machine, also allow incoming TCP port 8765 in your provider’s firewall or security group. Allow it only from this computer’s public address, which many providers offer as “My IP”.'));
 
     if (installed) {
       stepHeading('Allow the server in this application');
