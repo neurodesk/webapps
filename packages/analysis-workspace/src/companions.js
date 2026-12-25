@@ -86,6 +86,16 @@ export function bindPrimaryCompanionGuard({
   let slotDropPending = false;
   let autoClearing = false;
   let primaryReplaceSeq = 0;
+  let activeStatusObserver = null;
+  let watchedClearedInputs = new Set();
+
+  const stopStatusObserver = () => {
+    if (activeStatusObserver) {
+      activeStatusObserver.disconnect();
+      activeStatusObserver = null;
+    }
+    watchedClearedInputs = new Set();
+  };
 
   if (exampleSelector?.onLoad) {
     const baseOnLoad = exampleSelector.onLoad;
@@ -231,21 +241,37 @@ export function bindPrimaryCompanionGuard({
 
           void (async () => {
             let newPrimaryFiles = null;
+            let primaryRejected = false;
             try {
               newPrimaryFiles = await primaryPending;
             } catch {
-              newPrimaryFiles = null;
+              primaryRejected = true;
             }
             if (replaceToken !== primaryReplaceSeq) return;
 
+            // If reading the new primary failed, or yielded no files while the old primary stays loaded,
+            // leave existing companions intact.
+            if (primaryRejected) {
+              onAfterUpdate?.({ source: "primary", replacedPrimary, samePrimary: true });
+              return;
+            }
+            const hasNewPrimaryFiles = Array.isArray(newPrimaryFiles) && newPrimaryFiles.length > 0;
+            if (!hasNewPrimaryFiles && primary.filesInfo && !primary.filesInfo.hidden) {
+              onAfterUpdate?.({ source: "primary", replacedPrimary, samePrimary: true });
+              return;
+            }
+
             let samePrimary = false;
-            if (replacedPrimary && Array.isArray(newPrimaryFiles) && newPrimaryFiles.length) {
-              samePrimary = await compareFiles(prevPrimaryFiles, newPrimaryFiles);
+            if (replacedPrimary && hasNewPrimaryFiles) {
+              const sameNames =
+                prevPrimaryFiles.length === newPrimaryFiles.length &&
+                prevPrimaryFiles.every((f, i) => f?.name === newPrimaryFiles[i]?.name);
+              samePrimary = sameNames && (await compareFiles(prevPrimaryFiles, newPrimaryFiles));
               if (replaceToken !== primaryReplaceSeq) return;
             }
 
             if (replacedPrimary && !samePrimary && candidateSnapshots.length > 0) {
-              const clearedLabels = [];
+              const clearedRoles = [];
               autoClearing = true;
               try {
                 for (const { other, files: snapFiles, version: snapVersion } of candidateSnapshots) {
@@ -257,20 +283,38 @@ export function bindPrimaryCompanionGuard({
                   trackedFiles.set(other.input, []);
                   bumpVersion(other.input);
                   reportInputFiles(other.input, [], { restoreWithUndo: true });
-                  clearedLabels.push(other.label);
+                  clearedRoles.push(other);
                 }
               } finally {
                 autoClearing = false;
               }
-              if (clearedLabels.length) {
-                const msg = `Cleared ${clearedLabels.join(", ")} (different file).`;
+              if (clearedRoles.length) {
+                const clearedLabels = clearedRoles.map((r) => r.label);
+                const msg = hasNewPrimaryFiles
+                  ? `Cleared ${clearedLabels.join(", ")} (different file).`
+                  : `Cleared ${clearedLabels.join(", ")}.`;
                 log?.log?.(msg, "info");
+                stopStatusObserver();
+                const clearedSnapshots = clearedRoles.map((r) => ({
+                  input: r.input,
+                  version: slotVersion.get(r.input) ?? 0,
+                  filesInfo: r.filesInfo,
+                }));
+                const expectedLoadedPrefix =
+                  hasNewPrimaryFiles && newPrimaryFiles[0]?.name ? `Loaded ${newPrimaryFiles[0].name}` : null;
+                const anyClearedRefilled = () =>
+                  clearedSnapshots.some(
+                    (c) => (slotVersion.get(c.input) ?? 0) !== c.version || (c.filesInfo && !c.filesInfo.hidden)
+                  );
                 const appendIfReady = () => {
-                  if (replaceToken !== primaryReplaceSeq) return true;
+                  if (replaceToken !== primaryReplaceSeq || anyClearedRefilled()) return true;
                   const statusEl = getStatusEl();
                   if (!statusEl) return true;
                   const text = statusEl.textContent ?? "";
                   if (!text || /^Reading\b/i.test(text)) return false;
+                  if (/^Loaded\b/i.test(text) && expectedLoadedPrefix && !text.startsWith(expectedLoadedPrefix)) {
+                    return true;
+                  }
                   if (!text.includes(msg)) {
                     statusEl.textContent = `${text} · ${msg}`;
                   }
@@ -282,16 +326,20 @@ export function bindPrimaryCompanionGuard({
                   if (typeof MutationObserver === "undefined" || typeof Node === "undefined" || !(statusEl instanceof Node)) {
                     return;
                   }
+                  watchedClearedInputs = new Set(clearedRoles.map((r) => r.input));
                   const obs = new MutationObserver(() => {
-                    if (appendIfReady()) obs.disconnect();
+                    if (appendIfReady()) stopStatusObserver();
                   });
+                  activeStatusObserver = obs;
                   obs.observe(statusEl, { childList: true, characterData: true, subtree: true });
-                  setTimeout(() => obs.disconnect(), 10000);
+                  setTimeout(() => {
+                    if (activeStatusObserver === obs) stopStatusObserver();
+                  }, 10000);
                 }, 0);
               }
             }
 
-            if (Array.isArray(newPrimaryFiles) && newPrimaryFiles.length) {
+            if (hasNewPrimaryFiles) {
               await onPrimaryLoaded?.(newPrimaryFiles, { replacedPrimary, samePrimary });
               if (replaceToken !== primaryReplaceSeq) return;
             }
@@ -305,6 +353,9 @@ export function bindPrimaryCompanionGuard({
 
     touchedFields.add(field);
     bumpVersion(entry.input);
+    if (watchedClearedInputs.has(entry.input)) {
+      stopStatusObserver();
+    }
 
     if (event.detail?.files && typeof event.detail.files.then === "function") {
       const filesPromise = event.detail.files;
@@ -331,6 +382,9 @@ export function bindPrimaryCompanionGuard({
       trackedFiles.set(input, [...files]);
       bumpVersion(input);
     },
-    dispose: () => inputSection.removeEventListener("nd-files", handleNdFiles),
+    dispose: () => {
+      stopStatusObserver();
+      inputSection.removeEventListener("nd-files", handleNdFiles);
+    },
   };
 }

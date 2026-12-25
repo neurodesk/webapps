@@ -44,13 +44,15 @@ function makeHarness(roleDefs) {
     const ev = new CustomEvent("nd-files", { detail: { files: promise } });
     Object.defineProperty(ev, "target", { value: r.field });
     inputSection.dispatchEvent(ev);
-    promise.then((files) => {
-      if (Array.isArray(files) && files.length) {
-        r.filesInfo.hidden = false;
-        r.filesInfo.textContent = files[0].name;
-        statusEl.textContent = `Loaded ${files[0].name}`;
-      }
-    });
+    promise
+      .then((files) => {
+        if (Array.isArray(files) && files.length) {
+          r.filesInfo.hidden = false;
+          r.filesInfo.textContent = files[0].name;
+          statusEl.textContent = `Loaded ${files[0].name}`;
+        }
+      })
+      .catch(() => {});
     return promise;
   }
 
@@ -129,4 +131,97 @@ test("bindPrimaryCompanionGuard clears stale companions on different bytes, keep
   await flush();
   assert.equal(h.roles[1].filesInfo.hidden, false);
   assert.equal(h.roles[1].filesInfo.textContent, "maskC.nii.gz");
+});
+
+test("bindPrimaryCompanionGuard keeps companions when reading the new primary fails and stops appending notice after a cleared slot is refilled", async () => {
+  const h = makeHarness([
+    { role: "primary", label: "primary scan", isPrimary: true },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    log: { log: (msg) => h.logs.push(msg) },
+    getStatusEl: () => h.statusEl,
+  });
+
+  const patA = makeFile("patA.nii.gz", "AAAA-patient-A-bytes");
+  const maskA = makeFile("maskA.nii.gz", "mask-A");
+  await h.pick("primary", patA);
+  await h.pick("mask", maskA);
+  await flush();
+
+  // Rejected primary promise: old primary stays loaded, so companion must stay too
+  const rejected = Promise.reject(new Error("corrupt primary"));
+  rejected.catch(() => {});
+  h.pick("primary", rejected).catch(() => {});
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+  assert.equal(h.roles[1].filesInfo.textContent, "maskA.nii.gz");
+  assert.equal(h.logs.length, 0);
+
+  // Empty primary resolution while old primary stays visible -> keep companion
+  await h.pick("primary", Promise.resolve([]));
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+  assert.equal(h.logs.length, 0);
+
+  // Empty primary resolution when slot actually empties the old primary -> clear companion
+  const evEmpty = new CustomEvent("nd-files", { detail: { files: Promise.resolve([]) } });
+  Object.defineProperty(evEmpty, "target", { value: h.roles[0].field });
+  h.roles[0].filesInfo.hidden = false;
+  h.inputSection.dispatchEvent(evEmpty);
+  h.roles[0].filesInfo.hidden = true;
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  assert.ok(h.logs.some((m) => m === "Cleared ROI mask."));
+
+  // Different filename with identical placeholder bytes (as in dummy-file smoke tests) clears companion
+  await h.pick("primary", makeFile("subj_a.nii", new Uint8Array(352)));
+  await h.pick("mask", makeFile("subj_a_mask.nii", new Uint8Array(352)));
+  await flush();
+  await h.pick("primary", makeFile("subj_b.nii", new Uint8Array(352)));
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+
+  // Refilling a cleared slot must stop the cleared notice from being appended to the new mask's status
+  const { JSDOM } = await import("jsdom");
+  const dom = new JSDOM("<!doctype html><div id=\"statusText\">Ready</div>");
+  const prevMO = globalThis.MutationObserver;
+  const prevNode = globalThis.Node;
+  globalThis.MutationObserver = dom.window.MutationObserver;
+  globalThis.Node = dom.window.Node;
+  try {
+    const h2 = makeHarness([
+      { role: "primary", label: "primary scan", isPrimary: true },
+      { role: "mask", label: "ROI mask", isPrimary: false },
+    ]);
+    const statusEl = dom.window.document.getElementById("statusText");
+    bindPrimaryCompanionGuard({
+      roles: h2.roles,
+      inputSection: h2.inputSection,
+      log: { log: (msg) => h2.logs.push(msg) },
+      getStatusEl: () => statusEl,
+    });
+    await h2.pick("primary", makeFile("patA.nii.gz", "AAAA-bytes"));
+    await h2.pick("mask", makeFile("patA_mask.nii.gz", "mask-A"));
+    await flush();
+
+    // Primary B arrives while status is still "Reading..." (simulating async readScan)
+    statusEl.textContent = "Reading primary scan";
+    await h2.pick("primary", makeFile("patB.nii.gz", "BBBB-different"));
+    statusEl.textContent = "Ready";
+    await flush();
+    assert.equal(h2.roles[1].filesInfo.hidden, true);
+    assert.match(statusEl.textContent, /Cleared ROI mask \(different file\)\./);
+
+    // User now loads patC_mask.nii.gz into the cleared mask slot; status must NOT re-append Cleared notice
+    await h2.pick("mask", makeFile("patC_mask.nii.gz", "mask-C"));
+    statusEl.textContent = "Loaded patC_mask.nii.gz";
+    await flush();
+    assert.equal(statusEl.textContent, "Loaded patC_mask.nii.gz");
+  } finally {
+    globalThis.MutationObserver = prevMO;
+    globalThis.Node = prevNode;
+  }
 });
