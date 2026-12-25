@@ -3,6 +3,7 @@ import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
   formatSuppressedPercent,
   isSuppressedCount,
+  normalizeId,
   parseIsoDate,
   suppressSmallCell,
   toCsv,
@@ -282,28 +283,64 @@ export function deriveRegimenEpisodes(exposuresByPerson, { regimenWindowDays = 2
  * cleanly to their active RxNorm ingredients (e.g. "paclitaxel") while preserving exact
  * per-infusion administration dates for cycle counting.
  */
-function buildIngredientRollupMap(tables, concepts) {
+function buildIngredientRollupMap(tables) {
   const rollup = new Map();
   const anc = tableAccessor(tables.concept_ancestor);
-  if (!anc || !anc.rows.length) return rollup;
+  if (!anc || !anc.rows.length) return { rollup, warning: null };
   const aCol = anc.index('ancestor_concept_id');
   const dCol = anc.index('descendant_concept_id');
-  if (aCol < 0 || dCol < 0) return rollup;
+  if (aCol < 0 || dCol < 0) return { rollup, warning: null };
 
+  const concept = tableAccessor(tables.concept);
+  if (!concept || !concept.rows.length) {
+    return {
+      rollup,
+      warning: 'Warning: concept table is missing; drug exposures could not be rolled up to RxNorm ingredients and regimens were built at the raw drug_concept_id level.',
+    };
+  }
+  const idIdx = concept.index('concept_id');
+  const clsIdx = concept.index('concept_class_id');
+  const domIdx = concept.index('domain_id');
+  const stdIdx = concept.index('standard_concept');
+  const invIdx = concept.index('invalid_reason');
+  if (idIdx < 0 || clsIdx < 0) {
+    return {
+      rollup,
+      warning: 'Warning: concept table is missing concept_id or concept_class_id columns; drug exposures could not be rolled up to RxNorm ingredients and regimens were built at the raw drug_concept_id level.',
+    };
+  }
+
+  const ingredientIds = new Set();
+  for (const r of concept.rows) {
+    const cid = Number(r[idIdx]);
+    if (!Number.isFinite(cid) || cid <= 0) continue;
+    const cls = String(r[clsIdx] ?? '').trim().toLowerCase();
+    const dom = domIdx >= 0 ? String(r[domIdx] ?? '').trim().toLowerCase() : 'drug';
+    const std = stdIdx >= 0 ? String(r[stdIdx] ?? '').trim().toUpperCase() : 'S';
+    const inv = invIdx >= 0 ? String(r[invIdx] ?? '').trim() : '';
+    if (cls === 'ingredient' && (!dom || dom === 'drug') && (!std || std === 'S') && !inv) {
+      ingredientIds.add(cid);
+    }
+  }
+  if (!ingredientIds.size) return { rollup, warning: null };
+
+  const descendantToIngredients = new Map();
   for (const r of anc.rows) {
     const a = Number(r[aCol]);
     const d = Number(r[dCol]);
-    if (!Number.isFinite(a) || !Number.isFinite(d) || a <= 0 || d <= 0 || a === d) continue;
-    const aMeta = concepts.get(String(a));
-    if (aMeta && aMeta.concept_class_id && aMeta.concept_class_id.toLowerCase() !== 'ingredient') continue;
-    let list = rollup.get(d);
-    if (!list) {
-      list = [];
-      rollup.set(d, list);
+    if (!Number.isFinite(a) || !Number.isFinite(d) || a <= 0 || d <= 0) continue;
+    if (!ingredientIds.has(a)) continue;
+    let set = descendantToIngredients.get(d);
+    if (!set) {
+      set = new Set();
+      descendantToIngredients.set(d, set);
     }
-    if (!list.includes(a)) list.push(a);
+    set.add(a);
   }
-  return rollup;
+  for (const [d, set] of descendantToIngredients.entries()) {
+    rollup.set(d, [...set].sort((a, b) => a - b));
+  }
+  return { rollup, warning: null };
 }
 
 /**
@@ -338,6 +375,7 @@ export function runOncologyEpisodes(bundle, params = {}) {
   let sourceMode = 'derived';
   let nonRegimenEpisodes = 0;
   let usedUnfilteredDrugs = false;
+  let rollupWarning = null;
 
   if (useExistingEpisodes) {
     sourceMode = 'existing_episode_table';
@@ -367,7 +405,7 @@ export function runOncologyEpisodes(bundle, params = {}) {
       const eMs = parseIsoDate(r[eCol]) ?? sMs;
       const startDay = Math.floor(sMs / DAY_MS);
       const endDay = Math.max(startDay, Math.floor(eMs / DAY_MS));
-      const eid = eidCol >= 0 && r[eidCol] !== null ? Number(r[eidCol]) : i + 1;
+      const eid = eidCol >= 0 ? (normalizeId(r[eidCol]) ?? String(i + 1)) : String(i + 1);
       const objCid = objCol >= 0 ? Number(r[objCol]) || 0 : 0;
       const srcVal = srcCol >= 0 && r[srcCol] ? String(r[srcCol]).trim() : '';
       const label = (objCid > 0 ? concepts.get(String(objCid))?.concept_name : null)
@@ -401,11 +439,11 @@ export function runOncologyEpisodes(bundle, params = {}) {
       const evIdCol = existingEvAcc.index('event_id');
       const fldCol = existingEvAcc.index('episode_event_field_concept_id');
       for (const r of existingEvAcc.rows) {
-        const eid = eeIdCol >= 0 ? Number(r[eeIdCol]) : NaN;
-        if (!regimenEpisodeIds.has(eid)) continue;
+        const eid = eeIdCol >= 0 ? normalizeId(r[eeIdCol]) : null;
+        if (!eid || !regimenEpisodeIds.has(eid)) continue;
         episodeEvents.push({
           episodeId: eid,
-          eventId: evIdCol >= 0 ? Number(r[evIdCol]) : 0,
+          eventId: evIdCol >= 0 ? (normalizeId(r[evIdCol]) ?? '0') : '0',
           fieldConceptId: fldCol >= 0 ? Number(r[fldCol]) : 0,
         });
       }
@@ -461,7 +499,9 @@ export function runOncologyEpisodes(bundle, params = {}) {
     const eCol = acc.index(isEra ? 'drug_era_end_date' : 'drug_exposure_end_date');
     const fieldCid = isEra ? FIELD_CONCEPT_DRUG_ERA_ID : FIELD_CONCEPT_DRUG_EXPOSURE_ID;
 
-    const ingredientRollup = isEra ? new Map() : buildIngredientRollupMap(tables, concepts);
+    const rollupResult = isEra ? { rollup: new Map(), warning: null } : buildIngredientRollupMap(tables);
+    const ingredientRollup = rollupResult.rollup;
+    rollupWarning = rollupResult.warning;
 
     const exposuresByPerson = new Map();
     for (let i = 0; i < acc.rows.length; i += 1) {
@@ -488,7 +528,7 @@ export function runOncologyEpisodes(bundle, params = {}) {
       }
       const eMs = parseIsoDate(r[eCol]) ?? sMs;
       const endDay = Math.max(startDay, Math.floor(eMs / DAY_MS));
-      const eventId = idCol >= 0 && r[idCol] !== null ? Number(r[idCol]) : i + 1;
+      const eventId = idCol >= 0 ? (normalizeId(r[idCol]) ?? String(i + 1)) : String(i + 1);
 
       let list = exposuresByPerson.get(pid);
       if (!list) {
@@ -808,6 +848,9 @@ export function runOncologyEpisodes(bundle, params = {}) {
   if (sourceMode === 'existing_episode_table' && nonRegimenEpisodes > 0) {
     stats['Disease / Other Episodes'] = displayNonRegimen;
   }
+  if (rollupWarning) {
+    stats.Warning = rollupWarning;
+  }
 
   const auditNote = sourceMode === 'existing_episode_table'
     ? `Audited existing OMOP CDM v5.4 episode table in place (filtered to Treatment Regimen 32531; ${displayNonRegimen} non-regimen disease/cycle episode(s) counted separately; original tables not overwritten)`
@@ -834,7 +877,9 @@ export function runOncologyEpisodes(bundle, params = {}) {
       regimenWindowDays,
       gapWindowDays,
       minCellCount,
+      warnings: rollupWarning ? [rollupWarning] : [],
     },
+    warnings: rollupWarning ? [rollupWarning] : [],
     plot: chartItems.length
       ? {
           kind: 'hbar',
@@ -843,6 +888,6 @@ export function runOncologyEpisodes(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `${auditNote}: ${displayTotalEpisodes} regimen episode(s) across ${displayPersons} patient(s).${minCellCount > 0 ? ` Complementary small-cell suppression (<${minCellCount}) applies to the aggregate regimen report` : ' Aggregate regimen report is unsuppressed'}${sourceMode === 'derived' ? '; exported OMOP v5.4 episode.csv / episode_event.csv tables are row-level (episode_object_concept_id = 0 for multi-drug combos without HemOnc concepts) and can be handed off locally.' : '.'}`,
+    note: `${rollupWarning ? `${rollupWarning} ` : ''}${auditNote}: ${displayTotalEpisodes} regimen episode(s) across ${displayPersons} patient(s).${minCellCount > 0 ? ` Complementary small-cell suppression (<${minCellCount}) applies to the aggregate regimen report` : ' Aggregate regimen report is unsuppressed'}${sourceMode === 'derived' ? '; exported OMOP v5.4 episode.csv / episode_event.csv tables are row-level (episode_object_concept_id = 0 for multi-drug combos without HemOnc concepts) and can be handed off locally.' : '.'}`,
   };
 }
