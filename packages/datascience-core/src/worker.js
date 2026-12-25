@@ -51,6 +51,7 @@ export function serveAnalysis(analyze, read = readTable) {
         const previews = tables.map(item => preview(item));
         const primary = previews[0] ?? preview(table);
         const notices = [...new Set(tables.flatMap(item => item.notices ?? []))];
+        const visibleNotices = [...new Set(tables.flatMap(item => item.visibleNotices ?? []))];
         self.postMessage({
           id,
           type: 'done',
@@ -62,6 +63,7 @@ export function serveAnalysis(analyze, read = readTable) {
             counts: tables.map(item => item.rows.length),
             sharedKeyMatches: others[0] ? computeSharedKeyMatches(table, others[0]) : {},
             notices,
+            visibleNotices,
           },
         });
         return;

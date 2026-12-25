@@ -8,38 +8,88 @@ export function availableColumns(key, field, columns, secondary, selectors) {
   return columns.filter(column => column.numeric);
 }
 
-function columnValueSet(source, name) {
-  if (!source?.headers || !source?.rows?.length) return null;
-  const index = source.headers.indexOf(name);
-  if (index < 0) return null;
-  const set = new Set();
-  for (const row of source.rows) {
-    const value = String(row[index] ?? '').trim();
-    if (value) set.add(value);
+const PREFERRED_KEY_NAME = /(?:^|[\s._-])(?:id|key|code)$|[a-z](?:ID|Id|Key|Code)$/;
+const ROW_NUMBER_KEY_NAME = /^(?:index|row[\s._-]?(?:names?|num(?:ber)?|no|index|id)|unnamed:\s*\d+)$/i;
+
+function buildValueSets(source, candidates) {
+  const sets = new Map();
+  if (!source?.headers || !source?.rows?.length) return sets;
+  const sampleRows = source.rows.length > 200 ? source.rows.slice(0, 200) : source.rows;
+  const headerIndex = new Map(source.headers.map((name, i) => [name, i]));
+  for (const column of candidates) {
+    const index = headerIndex.get(column.name);
+    if (index === undefined) continue;
+    const set = new Set();
+    for (const row of sampleRows) {
+      const value = String(row[index] ?? '').trim();
+      if (value) set.add(value);
+    }
+    sets.set(column.name, set);
   }
-  return set;
+  return sets;
 }
 
-function overlapScore(source, nameA, nameB) {
-  if (!nameA || !nameB || nameA === nameB) return 0;
-  const setA = columnValueSet(source, nameA);
-  const setB = columnValueSet(source, nameB);
-  if (!setA?.size || !setB?.size) return 0;
-  let shared = 0;
-  for (const value of setA) {
-    if (setB.has(value)) shared++;
+function computeOverlapWithReference(sets, referenceName, candidates) {
+  const scores = new Map();
+  const refSet = sets.get(referenceName);
+  if (!refSet?.size) return scores;
+  for (const column of candidates) {
+    if (column.name === referenceName) continue;
+    const other = sets.get(column.name);
+    if (!other?.size) continue;
+    const [smaller, larger] = refSet.size <= other.size ? [refSet, other] : [other, refSet];
+    let shared = 0;
+    for (const value of smaller) {
+      if (larger.has(value)) shared++;
+    }
+    scores.set(column.name, shared);
   }
-  return shared;
+  return scores;
 }
 
-function maxOverlapWithAny(source, name, candidates) {
-  let best = 0;
-  for (const other of candidates) {
-    if (other.name === name) continue;
-    const score = overlapScore(source, name, other.name);
-    if (score > best) best = score;
+function computeMaxOverlapMap(sets, candidates) {
+  const names = candidates.map(c => c.name);
+  const maxOverlap = new Map(names.map(name => [name, 0]));
+  const byValue = new Map();
+  names.forEach((name, idx) => {
+    const set = sets.get(name);
+    if (!set?.size) return;
+    for (const value of set) {
+      let owners = byValue.get(value);
+      if (!owners) {
+        owners = [];
+        byValue.set(value, owners);
+      }
+      owners.push(idx);
+    }
+  });
+  const n = names.length;
+  const pairCounts = new Map();
+  for (const owners of byValue.values()) {
+    if (owners.length < 2) continue;
+    for (let i = 0; i < owners.length; i++) {
+      const a = owners[i];
+      for (let j = i + 1; j < owners.length; j++) {
+        const b = owners[j];
+        const key = a * n + b;
+        const next = (pairCounts.get(key) ?? 0) + 1;
+        pairCounts.set(key, next);
+        if (next > maxOverlap.get(names[a])) maxOverlap.set(names[a], next);
+        if (next > maxOverlap.get(names[b])) maxOverlap.set(names[b], next);
+      }
+    }
   }
-  return best;
+  return maxOverlap;
+}
+
+function isRowNumberColumn(column, counterpart) {
+  return Boolean(
+    column?.generatedHeader
+    || column?.rowNumber
+    || counterpart?.generatedHeader
+    || counterpart?.rowNumber
+    || ROW_NUMBER_KEY_NAME.test(column?.name ?? ''),
+  );
 }
 
 // Prefer semantic names when present. Never interpret an identifier or the
@@ -50,38 +100,67 @@ export function resolveSettings(source, schema, selectors, requested = {}, { cur
   const used = new Set(Object.keys(selectors).map(key => requested[key]).filter(Boolean));
   const rightColumns = secondary[0] ?? [];
   const hasRightSelector = rightColumns.length > 0 && Object.values(selectors).some(spec => spec?.kind === 'right');
-  const rightNames = hasRightSelector ? new Set(rightColumns.map(c => c.name)) : null;
+  const rightByName = hasRightSelector ? new Map(rightColumns.map(c => [c.name, c])) : null;
+  let cachedValueSets = null;
 
   for (const [key, spec] of Object.entries(selectors)) {
     if (requested[key] !== undefined) continue;
     const candidates = availableColumns(key, schema[key], columns, secondary, selectors);
-    const preferred = spec.prefer.map(name => candidates.find(c => c.name.toLowerCase() === name && (!spec.preferNumeric || c.numeric)));
+    const preferred = spec.prefer
+      .map(name => candidates.find(c => c.name.toLowerCase() === name && (!spec.preferNumeric || c.numeric)))
+      .filter(Boolean);
     const right = spec.kind === 'right';
     const matching = right ? candidates.find(c => c.name === values.leftKey) : null;
 
     let shared = [];
     if (!right && hasRightSelector) {
+      const hasMatchInfo = source.sharedKeyMatches && Object.keys(source.sharedKeyMatches).length > 0;
       const matches = source.sharedKeyMatches ?? {};
-      const preferRank = column => {
-        const idx = spec.prefer.indexOf(column.name.toLowerCase());
-        return idx >= 0 ? idx : spec.prefer.length;
+      const keyTier = column => {
+        const lower = column.name.toLowerCase();
+        if (spec.prefer.includes(lower) || PREFERRED_KEY_NAME.test(column.name)) return 0;
+        if (!column.numeric) return 1;
+        return 2;
       };
-      shared = candidates
-        .filter(c => rightNames.has(c.name))
-        .sort((a, b) => (matches[b.name] ?? 0) - (matches[a.name] ?? 0)
-          || preferRank(a) - preferRank(b)
-          || b.distinct - a.distinct);
+      const allShared = candidates.filter(c => rightByName.has(c.name));
+      const nonRowNumber = allShared.filter(c => !isRowNumberColumn(c, rightByName.get(c.name)));
+      const sharedPool = nonRowNumber.length ? nonRowNumber : allShared;
+      shared = sharedPool.sort((a, b) => {
+        if (hasMatchInfo) {
+          const aPositive = Number((matches[a.name] ?? 0) > 0);
+          const bPositive = Number((matches[b.name] ?? 0) > 0);
+          if (bPositive !== aPositive) return bPositive - aPositive;
+        }
+        const tierDiff = keyTier(a) - keyTier(b);
+        if (tierDiff !== 0) return tierDiff;
+        const matchDiff = (matches[b.name] ?? 0) - (matches[a.name] ?? 0);
+        if (matchDiff !== 0) return matchDiff;
+        return b.distinct - a.distinct;
+      });
     }
 
     let pool;
+    const directCandidate = (right ? [matching, ...preferred] : [...shared, ...preferred])
+      .find(c => c && (right || spec.allowReuse || !used.has(c.name)));
+
+    if (directCandidate) {
+      values[key] = directCandidate.name;
+      if (!right) used.add(values[key]);
+      continue;
+    }
+
     if (spec.overlapWith) {
+      cachedValueSets ??= buildValueSets(source, candidates);
       const reference = values[spec.overlapWith];
-      pool = [...candidates].sort((a, b) => overlapScore(source, reference, b.name) - overlapScore(source, reference, a.name)
+      const scores = computeOverlapWithReference(cachedValueSets, reference, candidates);
+      pool = [...candidates].sort((a, b) => (scores.get(b.name) ?? 0) - (scores.get(a.name) ?? 0)
         || Number(b.distinct > 1) - Number(a.distinct > 1)
         || Number(!b.numeric) - Number(!a.numeric)
         || b.distinct - a.distinct);
     } else if (spec.preferOverlap) {
-      pool = [...candidates].sort((a, b) => maxOverlapWithAny(source, b.name, candidates) - maxOverlapWithAny(source, a.name, candidates)
+      cachedValueSets ??= buildValueSets(source, candidates);
+      const maxScores = computeMaxOverlapMap(cachedValueSets, candidates);
+      pool = [...candidates].sort((a, b) => (maxScores.get(b.name) ?? 0) - (maxScores.get(a.name) ?? 0)
         || Number(b.distinct > 1) - Number(a.distinct > 1)
         || Number(!b.numeric) - Number(!a.numeric)
         || b.distinct - a.distinct);
@@ -92,9 +171,7 @@ export function resolveSettings(source, schema, selectors, requested = {}, { cur
       }
     }
 
-    const ordered = right
-      ? [matching, ...preferred, ...pool, ...candidates]
-      : [...shared, ...preferred, ...pool, ...candidates];
+    const ordered = [...pool, ...candidates];
     const selected = ordered.find(c => c && (right || spec.allowReuse || !used.has(c.name)));
     values[key] = selected?.name ?? candidates[0]?.name ?? '';
     if (!right) used.add(values[key]);

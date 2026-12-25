@@ -5,17 +5,21 @@ const MAX_ROWS = 100_000;
 const MAX_COLUMNS = 256;
 const MAX_CELLS = 1_000_000;
 
-const IDENTIFIER_NAME = /^(?:index|rank|row[\s._-]?(?:names?|num(?:ber)?|index)|unnamed:\s*\d+|(?:patient|subject|sample|record|user|row)id)$/i;
+const ROW_NUMBER_NAME = /^(?:index|row[\s._-]?(?:names?|num(?:ber)?|no|index|id)|unnamed:\s*\d+)$/i;
+const IDENTIFIER_NAME = /^(?:index|row[\s._-]?(?:names?|num(?:ber)?|no|index)|unnamed:\s*\d+|(?:patient|subject|sample|record|user|row)id)$/i;
 const INTEGER_TEXT = /^[+-]?\d+$/;
 const COMMA_DECIMAL = /^[+-]?(?:\d+,\d*|,\d+)(?:e[+-]?\d+)?$/i;
+const EU_THOUSANDS_WITH_DECIMAL = /^[+-]?\d{1,3}(?:\.\d{3})+,\d+$/;
+const EU_MULTI_THOUSANDS = /^[+-]?\d{1,3}(?:\.\d{3}){2,}$/;
+const EU_SINGLE_THOUSANDS = /^[+-]?[1-9]\d{0,2}\.\d{3}$/;
+const DOT_DECIMAL = /^[+-]?\d*\.\d+(?:e[+-]?\d+)?$/i;
 
 export function missing(cell) {
   return /^(?:na|n\/a|null|nan|\?)?$/i.test(cell.trim());
 }
 
 function isRowSequence(rows, index) {
-  const minRows = index === 0 ? 4 : 10;
-  if (rows.length < minRows) return false;
+  if (rows.length < 2) return false;
   const firstText = rows[0][index].trim();
   if (!INTEGER_TEXT.test(firstText)) return false;
   const start = Number(firstText);
@@ -27,10 +31,10 @@ function isRowSequence(rows, index) {
   return true;
 }
 
-function describe(headers, rows) {
+function describe(headers, rows, blankIndices = new Set(), forcedText = new Set()) {
   return headers.map((name, index) => {
     const values = new Set();
-    let numeric = true;
+    let numeric = !forcedText.has(index);
     let numericCount = 0;
     let nonNumericCount = 0;
     let absent = 0;
@@ -41,7 +45,7 @@ function describe(headers, rows) {
         continue;
       }
       values.add(value);
-      if (isDecimal(value) && Number.isFinite(Number(value))) {
+      if (!forcedText.has(index) && isDecimal(value) && Number.isFinite(Number(value))) {
         numericCount++;
       } else {
         numeric = false;
@@ -50,15 +54,22 @@ function describe(headers, rows) {
     }
     const present = rows.length - absent;
     const isNumeric = numeric && values.size > 0;
+    const generatedHeader = blankIndices.has(index);
+    const blankRowSequence = generatedHeader && isNumeric && absent === 0 && isRowSequence(rows, index);
+    const rowNumber = ROW_NUMBER_NAME.test(name) || blankRowSequence;
+    const uniqueRank = /^rank$/i.test(name) && isNumeric && absent === 0 && values.size === rows.length && rows.length >= 2;
     const identifier = /(?:^|[\s._-])id$/i.test(name) || /[a-z](?:ID|Id)$/.test(name) ||
       IDENTIFIER_NAME.test(name) ||
+      uniqueRank ||
       (isNumeric && [...values].some(value => /^0\d+$/.test(value.trim()))) ||
-      (isNumeric && absent === 0 && isRowSequence(rows, index));
-    const mostlyNumeric = !isNumeric && numericCount > 0 && nonNumericCount > 0 && numericCount >= nonNumericCount * 4;
+      blankRowSequence;
+    const mostlyNumeric = !forcedText.has(index) && !isNumeric && numericCount > 0 && nonNumericCount > 0 && numericCount >= nonNumericCount * 4;
     return {
       name,
       numeric: isNumeric,
       identifier,
+      rowNumber,
+      generatedHeader,
       distinct: values.size,
       missing: absent,
       present,
@@ -136,39 +147,101 @@ export function detectDelimiter(text, fallback = ',') {
   return ',';
 }
 
-function normalizeDecimalCommas(rows, columnCount) {
-  let converted = 0;
+function normalizeEuropeanNumbers(headers, rows) {
+  const columnCount = headers.length;
+  const kinds = new Array(columnCount).fill('other');
+  let fileUsesCommaDecimals = false;
+  let fileUsesDotDecimals = false;
+
   for (let j = 0; j < columnCount; j++) {
-    let hasCommaDecimal = false;
-    let valid = true;
+    let hasCommaDec = false;
+    let hasEuThousandsDec = false;
+    let hasMultiThousands = false;
+    let hasSingleThousands = false;
+    let hasNonThousandsDot = false;
+    let allCommaCompatible = true;
+    let allDotCompatible = true;
+    let present = 0;
+
     for (const row of rows) {
       const cell = row[j];
       if (missing(cell)) continue;
-      const trimmed = cell.trim();
-      if (trimmed.includes('.')) {
-        valid = false;
-        break;
+      present++;
+      const t = cell.trim();
+      if (INTEGER_TEXT.test(t)) continue;
+      if (EU_THOUSANDS_WITH_DECIMAL.test(t)) {
+        hasEuThousandsDec = true;
+        allDotCompatible = false;
+        continue;
       }
-      if (COMMA_DECIMAL.test(trimmed)) {
-        if (!Number.isFinite(Number(trimmed.replace(',', '.')))) {
-          valid = false;
-          break;
-        }
-        hasCommaDecimal = true;
-      } else if (!isDecimal(trimmed) || !Number.isFinite(Number(trimmed))) {
-        valid = false;
-        break;
+      if (COMMA_DECIMAL.test(t) && Number.isFinite(Number(t.replace(',', '.')))) {
+        hasCommaDec = true;
+        allDotCompatible = false;
+        continue;
       }
+      if (EU_MULTI_THOUSANDS.test(t)) {
+        hasMultiThousands = true;
+        allDotCompatible = false;
+        continue;
+      }
+      if (EU_SINGLE_THOUSANDS.test(t)) {
+        hasSingleThousands = true;
+        continue;
+      }
+      if (DOT_DECIMAL.test(t) && Number.isFinite(Number(t))) {
+        hasNonThousandsDot = true;
+        allCommaCompatible = false;
+        continue;
+      }
+      allCommaCompatible = false;
+      allDotCompatible = false;
+      break;
     }
-    if (!valid || !hasCommaDecimal) continue;
-    converted++;
-    for (const row of rows) {
-      if (!missing(row[j]) && row[j].includes(',')) {
-        row[j] = row[j].replace(',', '.');
-      }
+
+    if (!present) continue;
+    if (allCommaCompatible && (hasCommaDec || hasEuThousandsDec)) {
+      kinds[j] = hasEuThousandsDec || hasMultiThousands || hasSingleThousands ? 'eu-both' : 'eu-comma';
+      fileUsesCommaDecimals = true;
+    } else if (allCommaCompatible && hasMultiThousands) {
+      kinds[j] = 'eu-multi-thousands';
+    } else if (allCommaCompatible && hasSingleThousands && !hasNonThousandsDot) {
+      kinds[j] = 'eu-single-thousands';
+    } else if (allDotCompatible && hasNonThousandsDot) {
+      fileUsesDotDecimals = true;
     }
   }
-  return converted;
+
+  const decimalCommaCols = [];
+  const thousandsCols = [];
+  const ambiguousCols = [];
+  const forcedText = new Set();
+
+  for (let j = 0; j < columnCount; j++) {
+    const kind = kinds[j];
+    if (kind === 'eu-comma' || kind === 'eu-both') {
+      decimalCommaCols.push(headers[j]);
+      if (kind === 'eu-both') thousandsCols.push(headers[j]);
+      for (const row of rows) {
+        if (missing(row[j])) continue;
+        let value = row[j].trim();
+        if (kind === 'eu-both' && value.includes('.')) value = value.replaceAll('.', '');
+        if (value.includes(',')) value = value.replace(',', '.');
+        row[j] = value;
+      }
+    } else if (kind === 'eu-multi-thousands' || (kind === 'eu-single-thousands' && fileUsesCommaDecimals)) {
+      thousandsCols.push(headers[j]);
+      for (const row of rows) {
+        if (missing(row[j])) continue;
+        const value = row[j].trim();
+        if (value.includes('.')) row[j] = value.replaceAll('.', '');
+      }
+    } else if (kind === 'eu-single-thousands' && !fileUsesDotDecimals) {
+      forcedText.add(j);
+      ambiguousCols.push(headers[j]);
+    }
+  }
+
+  return { decimalCommaCols, thousandsCols, ambiguousCols, forcedText };
 }
 
 function nameHeaders(first) {
@@ -178,8 +251,10 @@ function nameHeaders(first) {
   }
   const taken = new Set(trimmed.filter(Boolean));
   const named = [];
+  const blankIndices = new Set();
   const headers = trimmed.map((name, index) => {
     if (name) return name;
+    blankIndices.add(index);
     const base = 'column_' + (index + 1);
     let candidate = base;
     let suffix = 2;
@@ -194,7 +269,7 @@ function nameHeaders(first) {
     throw new Error('Use single-line column names of 1–128 characters.');
   }
   if (new Set(headers).size !== headers.length) throw new Error('Column names must be unique.');
-  return { headers, named };
+  return { headers, named, blankIndices };
 }
 
 export async function readTable(file) {
@@ -219,10 +294,17 @@ export async function readTable(file) {
 
 export function parseTable(text, delimiter = ',') {
   if (text.includes('\0')) throw new Error('Use UTF-8 text without binary characters.');
-  const resolved = detectDelimiter(text, delimiter);
+  let input = text.startsWith('\ufeff') ? text.slice(1) : text;
+  let excelSep = null;
+  const sepMatch = /^sep=(,|;|\t)[ \t]*(?:\r\n|\n|\r)/i.exec(input);
+  if (sepMatch) {
+    excelSep = sepMatch[1];
+    input = input.slice(sepMatch[0].length);
+  }
+  const resolved = excelSep ?? detectDelimiter(input, delimiter);
   let records = 0;
   let width;
-  const [first, ...rows] = parse(text, {
+  const [first, ...rows] = parse(input, {
     bom: true,
     delimiter: resolved,
     record_delimiter: ['\r\n', '\n', '\r'],
@@ -244,21 +326,47 @@ export function parseTable(text, delimiter = ',') {
     },
   });
   if (!rows.length) throw new Error('Include a header and at least one data row.');
-  const { headers, named } = nameHeaders(first);
+  const { headers, named, blankIndices } = nameHeaders(first);
   const notices = [];
-  if (resolved !== delimiter) {
+  const visibleNotices = [];
+  if (excelSep) {
+    notices.push('Skipped Excel delimiter line (sep=' + (excelSep === '\t' ? 'tab' : excelSep) + ').');
+  } else if (resolved !== delimiter) {
     notices.push('Detected ' + (resolved === ';' ? 'semicolon' : 'tab') + '-separated columns.');
   }
+  let forcedText = new Set();
   if (resolved === ';') {
-    const converted = normalizeDecimalCommas(rows, headers.length);
-    if (converted > 0) {
-      notices.push('Converted decimal commas in ' + converted + (converted === 1 ? ' numeric column.' : ' numeric columns.'));
+    const eu = normalizeEuropeanNumbers(headers, rows);
+    forcedText = eu.forcedText;
+    if (eu.decimalCommaCols.length) {
+      const msg = 'Converted decimal commas to dots in: ' + eu.decimalCommaCols.join(', ') + '.';
+      notices.push(msg);
+      visibleNotices.push(msg);
+    }
+    if (eu.thousandsCols.length) {
+      const msg = 'Removed thousands dots in: ' + eu.thousandsCols.join(', ') + '.';
+      notices.push(msg);
+      visibleNotices.push(msg);
+    }
+    if (eu.ambiguousCols.length) {
+      const msg = 'Kept as text (dots could be decimals or thousands): ' + eu.ambiguousCols.join(', ') + '.';
+      notices.push(msg);
+      visibleNotices.push(msg);
     }
   }
   if (named.length) {
-    notices.push('Named blank ' + (named.length === 1 ? 'header: ' : 'headers: ') + named.join(', ') + '.');
+    const msg = 'Named blank ' + (named.length === 1 ? 'header: ' : 'headers: ') + named.join(', ') + '.';
+    notices.push(msg);
+    visibleNotices.push(msg);
   }
-  return { headers, rows, columns: describe(headers, rows), delimiter: resolved, notices };
+  return {
+    headers,
+    rows,
+    columns: describe(headers, rows, blankIndices, forcedText),
+    delimiter: resolved,
+    notices,
+    visibleNotices,
+  };
 }
 
 export function preview({ headers, rows }) {

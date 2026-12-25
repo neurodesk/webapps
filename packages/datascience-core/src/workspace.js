@@ -161,6 +161,7 @@ export function mountTableWorkspace({
   let pendingReplace = false;
   const previousExcluded = { target: '', group: '' };
   const autoExcluded = new Set();
+  const userChoices = new Map();
   let tableActions = null;
   let swapButton = null;
   if (dataset.maximum > 1) {
@@ -182,7 +183,18 @@ export function mountTableWorkspace({
       const reordered = dataset.maximum === 2
         ? [stagedFiles[1], stagedFiles[0]]
         : [...stagedFiles].reverse();
-      void load(reordered, { allowPartial: true }).catch(() => {});
+      const swapKeys = {};
+      if (dataset.maximum === 2 && schema.leftKey && schema.rightKey) {
+        const currentLeft = byId('leftKey')?.value;
+        const currentRight = byId('rightKey')?.value;
+        if (currentRight) swapKeys.leftKey = currentRight;
+        if (currentLeft) swapKeys.rightKey = currentLeft;
+      }
+      void load(reordered, {
+        allowPartial: true,
+        requested: Object.keys(swapKeys).length ? swapKeys : undefined,
+        preserveOptions: true,
+      }).catch(() => {});
     };
     const clearTablesButton = document.createElement('button');
     clearTablesButton.type = 'button';
@@ -406,6 +418,12 @@ export function mountTableWorkspace({
       log.log('Treated as text: ' + summary + '.');
     }
     if (schema.features && parameters?.features) {
+      const skippedIds = preview.columns
+        .filter(column => column.numeric && column.identifier && !parameters.features.includes(column.name))
+        .map(column => column.name);
+      if (skippedIds.length) {
+        log.log('Left identifier columns unchecked: ' + skippedIds.join(', ') + '.');
+      }
       const skippedSparse = preview.columns
         .filter(column => column.numeric && !column.identifier && isMostlyMissing(column) && !parameters.features.includes(column.name))
         .map(column => column.name);
@@ -415,11 +433,24 @@ export function mountTableWorkspace({
     }
   }
 
-  async function load(files, { signal, assertCurrent, requested, reset = false, allowPartial = false } = {}) {
+  function readyStatus(preview) {
+    const visible = preview?.visibleNotices ?? [];
+    if (!visible.length) return 'Ready';
+    const note = visible.join(' ');
+    return note.length > 140 ? 'Ready — ' + note.slice(0, 137) + '…' : 'Ready — ' + note;
+  }
+
+  async function load(files, { signal, assertCurrent, requested, reset = false, allowPartial = false, preserveOptions = false } = {}) {
+    if (reset) userChoices.clear();
     const previousColumn = source?.files?.length && !source.incomplete ? byId('column')?.value : '';
-    const current = !reset && !requested ? readControls(schema) : null;
-    if (current && previousColumn) current.column = previousColumn;
-    else if (current) delete current.column;
+    let current = null;
+    if (!reset && (!requested || preserveOptions)) {
+      current = {};
+      for (const key of ['calculate', 'summary', 'colour']) {
+        if (userChoices.has(key)) current[key] = userChoices.get(key);
+      }
+      if (previousColumn) current.column = previousColumn;
+    }
     clearInput();
     return task('Reading table…', signal, async run => {
       const selected = await files;
@@ -459,7 +490,7 @@ export function mountTableWorkspace({
       stagedFiles = selected;
       previewIndex = 0;
       source = { ...preview, files: selected };
-      applyControls(source, parameters, Boolean(requested) || reset, {
+      applyControls(source, parameters, !preserveOptions && (Boolean(requested) || reset), {
         columnChanged,
         autoResolve: !requested?.features,
       });
@@ -470,7 +501,7 @@ export function mountTableWorkspace({
       show('data');
       log.log('Read ' + preview.count + ' rows and ' + preview.headers.length + ' columns.');
       logTableNotices(preview, parameters);
-      progress.reset('Ready');
+      progress.reset(readyStatus(preview));
       return parameters;
     });
   }
@@ -489,17 +520,21 @@ export function mountTableWorkspace({
         },
       });
       run.signal.throwIfAborted();
+      const visibleNotices = source.visibleNotices ?? [];
+      const note = visibleNotices.length
+        ? (result.note ? result.note + ' ' : '') + visibleNotices.join(' ')
+        : result.note;
       const provenance = buildProvenanceReport({
         app, version, inputName: file.name, parameters,
         summary: { inputRows: source.count, inputs: files.map((item, i) => ({ name: item.name, rows: source.counts[i] })), outputRows: result.count, ...result.stats, ...result.details },
-        note: result.note,
+        note,
       });
       const provisional = result.details?.converged === false;
       const stem = (outputStem ?? file.name.replace(/\.[^.]+$/, '').replace(/[\\/]/g, '_')) + '_' + app +
         (provisional ? '_provisional' : '');
       const table = new File([result.csv], stem + '.csv', { type: 'text/csv' });
       const summary = new File([JSON.stringify(provenance, null, 2)], stem + '.json', { type: 'application/json' });
-      outcome = { ...result, provenance };
+      outcome = { ...result, note, provenance };
       show('table');
       // Only downloads carry spreadsheet formula protection. Preserve the
       // original cell text when the receiving app parses this table.
@@ -594,7 +629,16 @@ export function mountTableWorkspace({
     runButton.disabled = false;
     progress.reset('Ready');
   }
+  function recordUserChoice(target) {
+    const id = target?.id;
+    if (!id || !['calculate', 'summary', 'colour'].includes(id) || !schema[id]) return;
+    userChoices.set(id, schema[id].type === 'boolean' ? target.checked : target.value);
+  }
+  byId('taskSection').addEventListener('change', event => {
+    recordUserChoice(event.target);
+  });
   byId('taskSection').addEventListener('input', event => {
+    recordUserChoice(event.target);
     if (event.target.closest?.('#features')) {
       autoExcluded.delete(event.target.value);
     }

@@ -138,7 +138,7 @@ test('network selectors prefer Source/Target and fall back by node overlap inste
   assert.deepEqual(new Set([picked.source, picked.destination]), new Set(['actor_a', 'actor_b']));
 });
 
-test('join key resolution prefers shared column names ranked by overlap over unshared low-cardinality columns', () => {
+test('join key resolution skips row-number/generated columns and ranks preferred key names before match counts', () => {
   const left = parseTable('ident,type,name,iso_country\nA1,small,Alpha Airport,US\nA2,small,Beta Airport,AU');
   const right = parseTable('id,iso_country,name,continent\n1,US,United States,NA\n2,AU,Australia,OC');
   const schema = { leftKey: column, rightKey: column };
@@ -152,6 +152,33 @@ test('join key resolution prefers shared column names ranked by overlap over uns
     selectors,
   );
   assert.deepEqual(resolved, { leftKey: 'iso_country', rightKey: 'iso_country' });
+
+  const rLeft = parseTable('rownames,order,country\n1,o1,AU\n2,o2,DE\n3,o3,US');
+  const rRight = parseTable('rownames,country,currency\n1,AU,AUD\n2,DE,EUR\n3,US,USD');
+  const rResolved = resolveSettings(
+    { ...rLeft, secondary: [rRight.columns], sharedKeyMatches: { rownames: 3, country: 3 } },
+    schema,
+    selectors,
+  );
+  assert.deepEqual(rResolved, { leftKey: 'country', rightKey: 'country' });
+
+  const blankLeft = parseTable('"",order,country\n1,o1,AU\n2,o2,DE\n3,o3,US');
+  const blankRight = parseTable('"",country,currency\n1,AU,AUD\n2,DE,EUR\n3,US,USD');
+  const blankResolved = resolveSettings(
+    { ...blankLeft, secondary: [blankRight.columns], sharedKeyMatches: { column_1: 3, country: 3 } },
+    schema,
+    selectors,
+  );
+  assert.deepEqual(blankResolved, { leftKey: 'country', rightKey: 'country' });
+
+  const idVsScoreLeft = parseTable('id,score\np1,1\np2,2\np3,3');
+  const idVsScoreRight = parseTable('id,score\np1,1\np9,2\np8,3');
+  const idResolved = resolveSettings(
+    { ...idVsScoreLeft, secondary: [idVsScoreRight.columns], sharedKeyMatches: { id: 1, score: 3 } },
+    schema,
+    selectors,
+  );
+  assert.deepEqual(idResolved, { leftKey: 'id', rightKey: 'id' });
 });
 
 test('method choices persist across loads when valid and filter/rename reset when the column changes', () => {

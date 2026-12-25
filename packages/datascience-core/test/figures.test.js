@@ -715,4 +715,16 @@ test('ISO timestamp and shared-prefix x-axis ticks render distinct readable labe
   const prefTicks = svgTexts(prefChart.svg).filter(t => t.startsWith('…'));
   assert.ok(prefTicks.length >= 4);
   assert.equal(new Set(prefTicks).size, prefTicks.length);
+
+  const multiYearSharedDate = [
+    '2024-01-15T08:00:00Z',
+    '2024-01-15T16:00:00Z',
+    '2025-01-15T08:00:00Z',
+    '2026-01-15T08:00:00Z',
+  ];
+  const multiYear = renderSvg({ type: 'line', x: 'time', y: 'v', labels: multiYearSharedDate, values: [1, 2, 3, 4] }, 640, 320);
+  const yearTexts = svgTexts(multiYear.svg).filter(t => /^202[456]-01-15/.test(t));
+  assert.ok(yearTexts.some(t => t.startsWith('2024-01-15')));
+  assert.ok(yearTexts.some(t => t.startsWith('2025-01-15')));
+  assert.ok(yearTexts.some(t => t.startsWith('2026-01-15')));
 });

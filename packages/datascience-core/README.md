@@ -36,12 +36,14 @@ with the same settings. See [study sources and examples](../../docs/quality/data
 ## Table and method conventions
 
 - Use one UTF-8 file with unique column names; blank headers are named
-  `column_1`, `column_2`, and so on, and semicolon-delimited CSVs (including
-  decimal commas) are detected automatically. The limits are 16 MiB,
+  `column_1`, `column_2`, and so on, Excel `sep=` directives are skipped, and
+  semicolon-delimited CSVs (including European decimal commas and thousands
+  dots) are detected automatically. The limits are 16 MiB,
   100,000 data rows, 256 columns and one million data cells. A multivariate
   analysis selects up to 32 numeric features by default, skipping ID labels,
-  sequential row indices (`0..n-1` or `1..n`), zero-padded integer codes and
-  mostly missing columns. Review the selection before fitting.
+  blank-header sequential row indices (`0..n-1` or `1..n`), unique `rank`
+  columns, zero-padded integer codes and mostly missing columns. Review the
+  selection before fitting.
 - Empty or whitespace-only cells, `NA`, `N/A`, `NaN`, `null` and `?` are
   missing, ignoring case. In one-column files, each blank record after the
   header counts as missing, including trailing blank records. A column is

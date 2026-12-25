@@ -133,6 +133,11 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
         return new Set(hm).size === new Set(hms).size ? hm : hms;
       }
       if (uniqueDates === uniqueRaw) return dates;
+      const uniqueYears = new Set(dates.map(date => date.slice(0, 4))).size;
+      if (uniqueYears > 1) {
+        const withYear = parsed.map(match => match[1] + ' ' + match[2]);
+        return withYear.every(label => measureWidth(label) <= maxWidth) ? withYear : dates;
+      }
       return parsed.map(match => match[1].slice(5) + ' ' + match[2]);
     }
     if (raw.every(label => measureWidth(label) <= maxWidth)) return raw;

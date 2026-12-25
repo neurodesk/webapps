@@ -42,7 +42,15 @@ export function byGroup(table, group, measurement, { literalGroups = false } = {
     if (!groups.has(row[i])) groups.set(row[i], []);
     groups.get(row[i]).push(Number(row[j]));
   }
-  if (!groups.size) throw new Error('No complete observations.');
+  if (!groups.size) {
+    if (literalExcluded > 0) {
+      throw new Error(
+        'No complete observations. ' + literalExcluded.toLocaleString('en-US') +
+        ' rows had NA, N/A, NaN, null or ? in ' + group + '; enable literal categories to keep them.',
+      );
+    }
+    throw new Error('No complete observations.');
+  }
   groups.excluded = excluded;
   groups.literalExcluded = literalExcluded;
   return groups;

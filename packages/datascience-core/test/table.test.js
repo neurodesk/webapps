@@ -109,24 +109,59 @@ test('blank headers from R write.csv, pandas to_csv and trailing delimiters rece
   assert.equal(trailing.rows[0][2], '');
 });
 
-test('rownames, Unnamed: 0, rank and sequential 1..n or 0..n-1 integer columns are flagged as identifiers', () => {
-  const rows = Array.from({ length: 10 }, (_, i) =>
-    `${i + 1},${i},${i + 1},${i},${i + 1},${(5 + i * 0.1).toFixed(1)},${(1.4 + (i % 3) * 0.1).toFixed(1)}`,
+test('rownames, Unnamed: 0, unique rank and blank-header 1..n/0..n-1 sequences are identifiers without flagging named predictors', () => {
+  const rows = Array.from({ length: 12 }, (_, i) =>
+    `${i},${i + 1},${i},${i + 1},${i + 1},${(5 + i * 0.1).toFixed(1)},${1 + (i % 4)}`,
   ).join('\n');
-  const table = parseTable('rownames,Unnamed: 0,rank,seq0,seq1,sepal_length,petal_length\n' + rows);
+  const table = parseTable(',rownames,Unnamed: 0,rank,dose,sepal_length,tier\n' + rows);
   assert.deepEqual(
     table.columns.map(c => [c.name, c.identifier]),
     [
+      ['column_1', true],
       ['rownames', true],
       ['Unnamed: 0', true],
       ['rank', true],
-      ['seq0', true],
-      ['seq1', true],
+      ['dose', false],
       ['sepal_length', false],
-      ['petal_length', false],
+      ['tier', false],
     ],
   );
-  assert.deepEqual(defaultsFor(table.columns, { features: { maximum: 32 } }).features, ['sepal_length', 'petal_length']);
+  assert.deepEqual(defaultsFor(table.columns, { features: { maximum: 32 } }).features, ['dose', 'sepal_length', 'tier']);
+
+  const admissions = parseTable(
+    'admit,gre,gpa,rank\n' +
+    Array.from({ length: 12 }, (_, i) => `${i % 2},${500 + i * 7},${(3 + (i % 5) / 10).toFixed(1)},${1 + (i % 4)}`).join('\n'),
+  );
+  assert.equal(admissions.columns[3].identifier, false);
+  assert.deepEqual(defaultsFor(admissions.columns, { features: { maximum: 32 } }).features, ['admit', 'gre', 'gpa', 'rank']);
+
+  const doseResp = parseTable('dose,response\n' + Array.from({ length: 12 }, (_, i) => `${i + 1},${(i + 1) * 2}`).join('\n'));
+  assert.equal(doseResp.columns[0].identifier, false);
+  assert.deepEqual(defaultsFor(doseResp.columns, { x: {}, y: {} }), { x: 'dose', y: 'response' });
+});
+
+test('semicolon files handle European thousands dots, ambiguous dots with visible notices, and Excel sep=; headers', () => {
+  const german = parseTable('Stadt;Einwohner;Flaeche\nA;1.234;12,5\nB;5.678;3,2\nC;9.012;7,5');
+  assert.deepEqual(german.columns.map(c => c.numeric), [false, true, true]);
+  assert.deepEqual(german.rows[0], ['A', '1234', '12.5']);
+  assert.ok(german.visibleNotices.some(n => n.includes('Flaeche')));
+  assert.ok(german.visibleNotices.some(n => n.includes('Einwohner')));
+
+  const mixedThousands = parseTable('Stadt;Umsatz\nA;1.234,5\nB;999,5\nC;12.000,75');
+  assert.equal(mixedThousands.columns[1].numeric, true);
+  assert.deepEqual(mixedThousands.rows.map(r => r[1]), ['1234.5', '999.5', '12000.75']);
+
+  const multiThousands = parseTable('Land;Einwohner\nDE;83.155.031\nAT;8.917.205');
+  assert.equal(multiThousands.columns[1].numeric, true);
+  assert.deepEqual(multiThousands.rows.map(r => r[1]), ['83155031', '8917205']);
+
+  const ambiguous = parseTable('Stadt;Einwohner\nA;1.234\nB;5.678');
+  assert.equal(ambiguous.columns[1].numeric, false);
+  assert.ok(ambiguous.visibleNotices.some(n => n.includes('Einwohner')));
+
+  const excelSep = parseTable('sep=;\na;b\n1;2\n3;4');
+  assert.deepEqual(excelSep.headers, ['a', 'b']);
+  assert.deepEqual(excelSep.rows, [['1', '2'], ['3', '4']]);
 });
 
 test('UCI question-mark missing cells stay numeric and almost-numeric columns record non-numeric counts', () => {
