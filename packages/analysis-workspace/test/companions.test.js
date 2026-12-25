@@ -469,3 +469,91 @@ test("bindPrimaryCompanionGuard refreshes companion snapshot on A->B(pending)->m
   assert.deepEqual(guard.getTrackedFiles(h.roles[1].input), []);
   guard.dispose();
 });
+
+test("bindPrimaryCompanionGuard assigns newly added companion during pending replacement to prevPrimaryFiles (A->B->maskB->A clears maskB)", async () => {
+  const h = makeHarness([
+    { role: "image", label: "DSC series", isPrimary: true },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  h.inputSection.dataset = {};
+  const resolvers = [];
+  const guard = bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    getStatusEl: () => h.statusEl,
+    compareFiles: (prev, next) =>
+      new Promise((resolve) => {
+        resolvers.push({ prev, next, resolve });
+      }),
+  });
+
+  const fileA1 = makeFile("scan.nii.gz", "patient-A");
+  const fileB = makeFile("scan.nii.gz", "patient-B");
+  const fileA2 = makeFile("scan.nii.gz", "patient-A");
+  const maskB = makeFile("maskB.nii.gz", "mask-B");
+
+  // Start with A (no mask), start B (pending), pick maskB, then reselect byte-identical A
+  await h.pick("image", fileA1);
+  await flush();
+  await h.pick("image", fileB);
+  await flush();
+  await h.pick("mask", maskB);
+  await flush();
+  await h.pick("image", fileA2);
+  await flush();
+
+  // Resolve comparisons: A1 vs A2 is true, but B vs A2 (owner of maskB) is false
+  while (resolvers.length) {
+    const r = resolvers.shift();
+    const same =
+      (r.prev[0] === fileA1 && r.next[0] === fileA2) ||
+      (r.prev[0] === fileA2 && r.next[0] === fileA1);
+    r.resolve(same);
+    await flush();
+  }
+  await guard.waitForValidation();
+  await flush();
+
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  assert.deepEqual(guard.getTrackedFiles(h.roles[1].input), []);
+  guard.dispose();
+});
+
+test("bindPrimaryCompanionGuard preserves companion ownership across explicit primary Clear without breaking companion-first loads", async () => {
+  const h = makeHarness([
+    { role: "image", label: "DSC series", isPrimary: true },
+    { role: "mask", label: "ROI mask", isPrimary: false },
+  ]);
+  h.inputSection.dataset = {};
+  const guard = bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    getStatusEl: () => h.statusEl,
+    clearCompanionsOnPrimaryClear: false,
+  });
+
+  // 1. Picking companion first (before any primary) and then picking primary A keeps the companion
+  const maskPre = makeFile("pre_mask.nii.gz", "pre-mask");
+  const fileA = makeFile("patA.nii.gz", "patient-A");
+  await h.pick("mask", maskPre);
+  await h.pick("image", fileA);
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+  assert.equal(h.roles[1].filesInfo.textContent, "pre_mask.nii.gz");
+
+  // 2. Explicit Clear on primary leaves mask visible, then loading different patient B clears it with restoreWithUndo
+  h.roles[0].clearBtn.click();
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, false);
+
+  const fileB = makeFile("patB.nii.gz", "patient-B");
+  await h.pick("image", fileB);
+  await guard.waitForValidation();
+  await flush();
+  assert.equal(h.roles[1].filesInfo.hidden, true);
+  assert.deepEqual(guard.getTrackedFiles(h.roles[1].input), []);
+  assert.ok(
+    h.undoEvents.some((e) => e.role === "mask" && e.detail.restoreWithUndo === true && e.detail.files.length === 0)
+  );
+  guard.dispose();
+});

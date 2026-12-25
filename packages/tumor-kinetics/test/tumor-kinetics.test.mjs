@@ -590,6 +590,60 @@ test('2D coalescence volume confirmation compares only the 2D-measurable target 
   assert.equal(res.response.visits[1].rano2dCategory, 'PD');
 });
 
+test('non-target switching coalescence partner from 1D-only target to 2D target stays SD in RANO 2D', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  const drawThree = (buf) => {
+    // 2D-measurable target: 16x16x10 (x=4..19, y=4..19, z=5..14)
+    drawBox(buf, shape, 4, 19, 4, 19, 5, 14, 1);
+    // Non-target (maxTargets=2): 14x14x10 (x=21..34, y=6..19, z=5..14)
+    drawBox(buf, shape, 21, 34, 6, 19, 5, 14, 1);
+    // 1D-only target (width 6 < 10 mm): 50x6x10 (x=21..70, y=21..26, z=5..14)
+    drawBox(buf, shape, 21, 70, 21, 26, 5, 14, 1);
+  };
+  drawThree(f0);
+  drawThree(f1);
+  drawThree(f2);
+  // V1: single voxel bridges NT (y=19) to 1D-only target (y=21) at (25, 20, 10)
+  drawBox(f1, shape, 25, 25, 20, 20, 10, 10, 1);
+  // V2: single voxel bridges NT (x=21) to 2D target (x=19) at (20, 10, 10)
+  drawBox(f2, shape, 20, 20, 10, 10, 10, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 30, 60],
+    targetLabels: '1',
+    maxTargets: 2,
+  });
+  assert.equal(res.response.baselineTargets.length, 2);
+  assert.equal(res.response.baselineTargets.filter((t) => t.is2dMeasurable).length, 1);
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].recistCategory, 'SD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[2].volTotalCategory, 'SD');
+  assert.ok(
+    res.warnings.some((w) => /Skipped prior visit 2 in the 2D combined-nadir comparison/i.test(w)),
+  );
+
+  // Real 2D progression against the remaining comparable visit (visit 1) is still detected as PD
+  const f2Grow = new Uint8Array(nVol);
+  drawBox(f2Grow, shape, 4, 33, 4, 33, 5, 14, 1); // 2D target grows 16x16x10 -> 30x30x10 swallowing NT
+  drawBox(f2Grow, shape, 21, 70, 36, 41, 5, 14, 1); // 1D-only target remains separate & unchanged
+  const resGrow = analyzeTumorKinetics([f0, f1, f2Grow], shape, EYE_AFFINE, {
+    timepoints: [0, 30, 60],
+    targetLabels: '1',
+    maxTargets: 2,
+  });
+  assert.equal(resGrow.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(resGrow.response.visits[2].rano2dCategory, 'PD');
+  assert.ok(
+    resGrow.warnings.some((w) => /Skipped prior visit 2 in the 2D combined-nadir comparison/i.test(w)),
+  );
+});
+
 test('modest growth of one among several non-targets warns without flipping SD to PD when total volume is below +73%', () => {
   const shape = [90, 70, 30];
   const nVol = shape[0] * shape[1] * shape[2];

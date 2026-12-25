@@ -192,14 +192,18 @@ test("dsc-mri keeps mask/TR on byte-identical re-pick, blanks stale TR on differ
   assert.equal(dom.roles[1].filesInfo.hidden, false);
   assert.equal(dom.roles[1].filesInfo.textContent, "patD_mask.nii.gz");
 
-  // Explicit Clear blanks TR so a subsequent scan without header TR does not inherit stale TR
+  // Explicit Clear blanks TR and retains ownership of masks so a subsequent different scan clears them
   editTr("1.243");
+  await dom.pick("mask", makeFakeFile("patD_clear_mask.nii.gz", "maskD2"));
+  await settle();
   dom.roles[0].clearBtn.click();
   await settle();
   assert.equal(trSecEl.value, "");
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
   await dom.pick("image", patBMissing);
   await settle();
   assert.equal(trSecEl.value, "");
+  assert.equal(dom.roles[1].filesInfo.hidden, true);
   guard.dispose();
 });
 
@@ -242,5 +246,52 @@ test("dsc-mri populates B header TR when A->B(pending)->C(rejected) leaves B loa
   await guard.waitForValidation();
   await settle();
   assert.equal(trSecEl.value, "1.6");
+  guard.dispose();
+});
+
+test("dsc-mri Clear keeps masks and owner: companion-first works, same file keeps masks, different file releases with Undo", async () => {
+  const dom = createDscDom();
+  const guard = wireDscCompanions({
+    roles: dom.roles,
+    inputSection: dom.inputSection,
+    log: { log: (m) => dom.logs.push(m) },
+    getStatusEl: () => dom.statusEl,
+  });
+
+  // 1. Companion-first then primary A keeps both masks
+  const fileA1 = makeFakeFile("patA.nii.gz", "dsc-pat-A");
+  const fileA2 = makeFakeFile("patA.nii.gz", "dsc-pat-A");
+  const fileB = makeFakeFile("patB.nii.gz", "dsc-pat-B");
+  await dom.pick("mask", makeFakeFile("pre_mask.nii.gz", "m1"));
+  await dom.pick("aifMask", makeFakeFile("pre_aif.nii.gz", "a1"));
+  await dom.pick("image", fileA1);
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+
+  // 2. Explicit Clear keeps masks, then re-loading byte-identical A keeps masks
+  dom.roles[0].clearBtn.click();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+  await dom.pick("image", fileA2);
+  await guard.waitForValidation();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+
+  // 3. Explicit Clear keeps masks, then loading different patient B clears both with restoreWithUndo
+  dom.roles[0].clearBtn.click();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+  dom.undoCalls.length = 0;
+  await dom.pick("image", fileB);
+  await guard.waitForValidation();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, true);
+  assert.equal(dom.roles[2].filesInfo.hidden, true);
+  assert.ok(dom.undoCalls.some((u) => u.role === "mask" && u.detail.restoreWithUndo === true));
+  assert.ok(dom.undoCalls.some((u) => u.role === "aifMask" && u.detail.restoreWithUndo === true));
   guard.dispose();
 });
