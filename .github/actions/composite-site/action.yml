@@ -7,7 +7,7 @@ runs:
   using: composite
   steps:
     - id: download
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       continue-on-error: true
       with:
         name: composite-site-${{ github.sha }}
