@@ -238,25 +238,35 @@ test('a server started with --cpu explains processor execution without a GPU rep
   };
   const nesvor = await connect('nesvor');
   assert.equal(nesvor.state, 'connected');
+  assert.equal(nesvor.cpuOnly, true);
   assert.equal(nesvor.missingGpu, false);
   assert.equal(nesvor.message.className, 'nd-message success');
-  assert.match(nesvor.message.textContent, /docker, CPU\. Runs on the processor, which takes much longer than on a GPU\./);
+  assert.match(nesvor.message.textContent, /docker, CPU\. Much slower than a GPU\.$/);
+  assert.ok(nesvor.message.textContent.length <= 90, `status message stays within 90 characters: ${nesvor.message.textContent}`);
   assert.doesNotMatch(nesvor.message.textContent, /no GPU|doctor|normally need/);
 
   const histo = await connect('histo2mri');
+  assert.equal(histo.cpuOnly, true);
   assert.equal(histo.missingGpu, false);
   assert.equal(histo.message.className, 'nd-message success');
-  assert.match(histo.message.textContent, /docker, CPU\. Runs on the processor, which takes much longer than on a GPU\./);
+  assert.match(histo.message.textContent, /docker, CPU\. Much slower than a GPU\.$/);
+  assert.ok(histo.message.textContent.length <= 90, `status message stays within 90 characters: ${histo.message.textContent}`);
   assert.doesNotMatch(histo.message.textContent, /no GPU visible/);
 
   const sct = await connect('sct');
+  assert.equal(sct.cpuOnly, true);
   assert.equal(sct.missingGpu, false);
   assert.equal(sct.message.className, 'nd-message success');
   assert.match(sct.message.textContent, /docker, no GPU needed$/);
-  assert.doesNotMatch(sct.message.textContent, /processor|much longer/);
+  assert.doesNotMatch(sct.message.textContent, /Much slower/);
+
+  // Simulated and Slurm servers do not report cpuOnly.
+  assert.equal((await connect('nesvor', { simulated: true, runner: 'simulate' })).cpuOnly, false);
+  assert.equal((await connect('nesvor', { runner: 'slurm' })).cpuOnly, false);
 
   // Older servers do not send `cpu`, so missing GPU keeps the existing repair warning.
   const older = await connect('nesvor', { cpu: undefined });
+  assert.equal(older.cpuOnly, false);
   assert.equal(older.missingGpu, true);
   assert.equal(older.message.className, 'nd-message warning');
   assert.match(older.message.textContent, /no GPU visible\. These jobs normally need an NVIDIA GPU/);
@@ -365,6 +375,29 @@ test('a connection that starts no jobs says nothing about tools, jobs, simulated
   assert.equal(reloaded.state, 'error');
   assert.match(reloaded.message.textContent, /Could not reach gateway\.example:8765/);
   assert.doesNotMatch(reloaded.message.textContent, /Download and set up compute server|GPU|tool|job/i);
+
+  // Reconfiguring jobs on a clean idle panel updates its default message, but never overwrites a disconnect warning.
+  const toggle = createComputeConnection({ storageKey: 'pacs-toggle', autodetect: false, createClient: options => ({
+    baseUrl: options.baseUrl,
+    token: options.token || '',
+    async pair() { this.token = 'tok'; },
+    async info() { return realInfo; },
+    async disconnect() { throw new Error('revocation timed out'); },
+  }) }, window.document);
+  window.document.body.append(toggle);
+  assert.match(toggle.message.textContent, /Processing runs/);
+  toggle.configure({ jobs: false });
+  assert.equal(toggle.message.textContent, 'Not connected. Enter the address and pairing code of your server.');
+  toggle.address = 'https://gateway.example:8765';
+  toggle.token = 'code';
+  await toggle.connect();
+  await toggle.disconnect();
+  assert.equal(toggle.state, 'idle');
+  assert.equal(toggle.message.className, 'nd-message warning');
+  assert.match(toggle.message.textContent, /revocation timed out/);
+  toggle.configure({ jobs: false });
+  assert.equal(toggle.message.className, 'nd-message warning');
+  assert.match(toggle.message.textContent, /revocation timed out/);
 });
 
 test('an expired pairing asks for the code again', async () => {

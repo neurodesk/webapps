@@ -7,4 +7,7 @@
 "easy-mp2rage": patch
 ---
 
-Show processor mode instead of a missing-GPU warning when connected to a compute server started with `--cpu`, pull container images before running `doctor` in Docker Standalone setup instructions, remove remaining compute-job and simulated-result wording from the PACS connection panel, and reject partial NeSVoR mask specs in client and reference-server validation.
+- Show processor mode instead of a missing-GPU warning when connected to a compute server started with `--cpu`.
+- In Docker Standalone setup steps, pull the container image before checking the machine with `doctor`, and explain how to run NeSVoR without a GPU.
+- Remove compute-job and placeholder-result text from the PACS connection panel in Brain Extraction and Easy MP2RAGE.
+- Reject NeSVoR submissions that supply masks for only some stacks.

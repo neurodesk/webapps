@@ -3,7 +3,7 @@ import { ESLint } from 'eslint';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
-import { isAbsolute, relative, sep } from 'node:path';
+import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertCoverage, sourceInventory } from './quality/lint-inventory.mjs';
 import { assertTypedProjectsCompile } from './quality/typed-projects.mjs';
@@ -42,9 +42,8 @@ export async function inspect(eslint, files, baseline) {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const allBaseline = JSON.parse(await readFile(new URL('./quality/lint-baseline.json', import.meta.url), 'utf8'));
   const eslint = new ESLint({ cwd: root, overrideConfigFile: `${root}eslint.config.js` });
-  const workspaceRel = process.argv.includes('--workspace') ? relative(root, realpathSync(process.cwd())) : '';
-  if (isAbsolute(workspaceRel) || workspaceRel === '..' || workspaceRel.startsWith(`..${sep}`)) throw new Error('The lint workspace must be inside the repository.');
-  const workspace = workspaceRel.split(sep).join('/');
+  const workspace = process.argv.includes('--workspace') ? relative(root, realpathSync(process.cwd())).split(sep).join('/') : '';
+  if (workspace.startsWith('..')) throw new Error('The lint workspace must be inside the repository.');
   const prefix = workspace ? `${workspace}/` : '';
   const baseline = Object.fromEntries(Object.entries(allBaseline).filter(([, entry]) => entry.file.startsWith(prefix)));
   const files = sourceInventory(root).filter((file) => file.startsWith(prefix));

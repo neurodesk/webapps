@@ -281,8 +281,14 @@ test('a server started with --cpu explains processor execution without a GPU rep
   await page.goto('/');
   const panel = await connect(page);
   await expect(panel).toHaveAttribute('data-state', 'connected');
-  await expect(panel.locator('.nd-message.success')).toContainText('docker, CPU. Runs on the processor, which takes much longer than on a GPU.');
+  await expect(panel.locator('.nd-message.success')).toContainText('docker, CPU. Much slower than a GPU.');
   await expect(panel.locator('.nd-message.success')).not.toContainText(/no GPU|doctor/i);
+  await expect(page.locator('#computeBadge')).toHaveText('CPU');
+  await page.locator('#executionMode').selectOption('browser-webgpu');
+  await expect(page.locator('#computeBadge')).toBeHidden();
+  await page.locator('#executionMode').selectOption('browser-reference');
+  await expect(page.locator('#computeBadge')).toBeHidden();
+  await page.locator('#executionMode').selectOption('remote');
   await expect(page.locator('#computeBadge')).toHaveText('CPU');
 });
 
@@ -392,7 +398,8 @@ test('compute-server setup is reachable from the connection workflow', async ({ 
     root.querySelector('#compute-pull').compareDocumentPosition(root.querySelector('#compute-doctor')) & Node.DOCUMENT_POSITION_FOLLOWING,
   ))).toBe(true);
   await expect(dialog).toContainText('Check that NeSVoR is reported as ready.');
-  await expect(dialog).toContainText('or CPU if you started the server with --cpu');
+  await expect(dialog).toContainText('add --cpu to doctor and to the start command in step 3');
+  await expect(dialog).toContainText('and you did not start the server with --cpu');
   await expect(dialog.locator('#compute-start')).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
   await expect(dialog).toContainText('Pairing code');
   // The step names the option as the menu shows it.

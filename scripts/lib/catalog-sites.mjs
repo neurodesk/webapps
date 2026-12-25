@@ -1,5 +1,5 @@
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { appUrl, catalogApps, findCatalog, resultTarget } from './apps-registry.mjs';
 import { appInformationPayload } from './app-information.mjs';
 import { renderCatalogJson } from './catalog-json.mjs';
@@ -167,10 +167,9 @@ export function runtimeReferences(source, file, siteDir) {
 // `styles/<sha256>`, `webapp-components/0.1.2`). Its files load each other by
 // relative URL, so a site takes a family whole.
 function runtimeFamily(siteDir, target) {
-  const rel = relative(join(siteDir, RUNTIME_DIRECTORY), target);
-  if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) return null;
-  const [name, version] = posix(rel).split('/');
-  if (!name || !version) return null;
+  const path = posix(relative(join(siteDir, RUNTIME_DIRECTORY), target));
+  const [name, version] = path.split('/');
+  if (path.startsWith('..') || !name || !version) return null;
   return join(siteDir, RUNTIME_DIRECTORY, name, version);
 }
 

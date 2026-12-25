@@ -131,7 +131,16 @@ test('a first-visit isolation reload only opens the DANDI layer on the lasting p
     await page.goto('/zarro' + url, { waitUntil: 'commit' })
     await page.waitForFunction(() => window.crossOriginIsolated)
     expect(await page.evaluate(() => sessionStorage.getItem('unisolatedVisit'))).toBe('yes')
-    await allMetadata
+    let metadataTimer
+    await Promise.race([
+      allMetadata,
+      new Promise((_, reject) => {
+        metadataTimer = setTimeout(
+          () => reject(new Error(`Timed out waiting for ${stores.length} DANDI metadata requests (received ${metadata.length})`)),
+          25_000,
+        )
+      }),
+    ]).finally(() => clearTimeout(metadataTimer))
     opening.resolve()
     await page.locator('[data-plane="axial"][data-level="2"]').waitFor({ state: 'attached' })
     expect(metadata.slice().sort()).toEqual(stores.map((_, i) => i))

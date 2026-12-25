@@ -125,7 +125,7 @@ const DOCKER_SERVER = {
   required: {
     heading: 'Compute server · Linux with NVIDIA GPU',
     needs: 'The machine needs Docker, an NVIDIA GPU with its driver, and the NVIDIA Container Toolkit. It does not need Python or Node.js.',
-    check: 'Fix any Docker or NVIDIA problem it reports; ignore lines about other tools.',
+    check: 'Fix any Docker or NVIDIA problem it reports; ignore lines about other tools. Without an NVIDIA GPU, add --cpu to doctor and to the start command in step 3; a job then takes an estimated day or longer.',
   },
   optional: {
     heading: 'Compute server · Linux with Docker (optional NVIDIA GPU)',
@@ -261,7 +261,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
       : installed ? 'Enter the address from step 4 in **Server address**, including https:// and :8765.'
         : `In **Server address**, enter the name in your trusted certificate, such as ${NAMED_ADDRESS}. With the server’s own certificate, enter the address that you opened in step 4; localhost works only on the compute machine itself.`,
     'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
-    server.gpu === 'required' && 'Check that the message names your GPU, or CPU if you started the server with --cpu. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again.',
+    server.gpu === 'required' && 'Check that the message names your GPU. If it says “no GPU visible” or “cannot use” and you did not start the server with --cpu, stop it, fix what doctor reports and start it again.',
   ].filter(Boolean));
 
   stepHeading('Run and save your results');

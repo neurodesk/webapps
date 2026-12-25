@@ -6,10 +6,19 @@ import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
 let nextId = 0;
 
 const SETUP = 'Download and set up compute server';
+const IDLE_MESSAGES = {
+  jobs: 'Not connected. Processing runs on the compute server you name here.',
+  gateway: 'Not connected. Enter the address and pairing code of your server.',
+};
 const JOBS_HINT = 'Keep this tab open and save results: finished jobs are deleted after 1 hour by default. ';
 const JOBS_HELP = 'The server ties your jobs to this tab. If you close the tab or disconnect, you lose access to them, '
   + 'even to a job that is still running, and pairing again does not bring them back. '
   + 'The Standalone dialog shows how to make the server keep finished jobs longer.';
+
+/** Whether `info` describes a real non-cluster server started explicitly with `--cpu`. */
+function isCpuOnly(info) {
+  return Boolean(info?.cpu) && !info.simulated && info.runner !== 'slurm';
+}
 
 /** The GPU of the jobs: the tool's own, which older servers do not tell apart from the server's. */
 function jobGpu(info, tool) {
@@ -22,7 +31,7 @@ function describeGpu(info, tool) {
   const unused = tool?.gpuRequired === false && tool.gpuOptional === false;
   if (gpu?.available && !unused) return gpu.name || 'GPU available';
   if (info.runner === 'slurm') return '';
-  if (info.cpu && !info.simulated) {
+  if (isCpuOnly(info)) {
     return tool?.gpuRequired === false && !tool.gpuOptional ? 'no GPU needed' : 'CPU';
   }
   const missing = gpu?.name ? `cannot use ${gpu.name}` : 'no GPU visible';
@@ -77,10 +86,11 @@ export function defineComputeConnection(view = globalThis.window) {
       if (createClient) this.#createClient = createClient;
       if (autodetect !== undefined) this.#autodetect = Boolean(autodetect);
       if (fetch) this.#fetch = fetch;
+      const previousIdle = this.#idleMessage();
       if (jobs !== undefined) this.#jobs = Boolean(jobs);
       if (beforeDisconnect !== undefined) this.#beforeDisconnect = typeof beforeDisconnect === 'function' ? beforeDisconnect : null;
       if (this.#address) {
-        if (jobs !== undefined && this.#state === 'idle' && !this.#session(this.#address.value)) {
+        if (jobs !== undefined && this.#state === 'idle' && this.#message.className === 'nd-message' && this.#message.textContent === previousIdle) {
           this.#message.textContent = this.#idleMessage();
         }
         this.#sync();
@@ -251,15 +261,18 @@ export function defineComputeConnection(view = globalThis.window) {
     }
 
     #idleMessage() {
-      return this.#jobs
-        ? 'Not connected. Processing runs on the compute server you name here.'
-        : 'Not connected. Enter the address and pairing code of your server.';
+      return this.#jobs ? IDLE_MESSAGES.jobs : IDLE_MESSAGES.gateway;
+    }
+
+    /** Whether the connected server runs on the processor on purpose (`--cpu`, not simulated or Slurm). */
+    get cpuOnly() {
+      return isCpuOnly(this.#info);
     }
 
     /** Whether the connected server lacks the GPU this app's jobs need. Slurm jobs get theirs from the cluster. */
     get missingGpu() {
       const info = this.#info;
-      if (!info || info.simulated || info.runner === 'slurm' || info.cpu) return false;
+      if (!info || info.simulated || info.runner === 'slurm' || this.cpuOnly) return false;
       const tool = this.#tool(info);
       return Boolean(tool?.gpuRequired) && !jobGpu(info, tool)?.available;
     }
@@ -275,8 +288,8 @@ export function defineComputeConnection(view = globalThis.window) {
       }
       const text = parts.join(' · ');
       if (this.#jobs && info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
-      if (this.#jobs && info.cpu && info.runner !== 'slurm' && (tool?.gpuRequired || tool?.gpuOptional)) {
-        return `${text}. Runs on the processor, which takes much longer than on a GPU.`;
+      if (this.#jobs && this.cpuOnly && (tool?.gpuRequired || tool?.gpuOptional)) {
+        return `${text}. Much slower than a GPU.`;
       }
       if (this.missingGpu) return `${text}. These jobs normally need an NVIDIA GPU. Run ./neurodesk-compute doctor on the server to check it.`;
       return text;
