@@ -7,6 +7,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import automation from '../../../apps/easy-mp2rage/automation.json' with { type: 'json' };
 import { readNifti, writeNiftiF32 } from '../src/nifti.js';
+import {
+  extractSidecarParams,
+  formatSidecarSourceNote,
+  normalizeUniForT1,
+  validateMp2rageParams,
+  validateSa2rageParams,
+} from '../src/outputs.js';
 import { outputFiles } from '../src/outputs.js';
 
 const cli = fileURLToPath(new URL('../bin/easy-mp2rage.js', import.meta.url));
@@ -214,4 +221,103 @@ test('self-check reports the Node runtime that ran it and the WASM core', () => 
   assert.equal(report.executable, process.execPath);
   assert.equal(report.node, process.version);
   assert.match(report.wasmCore, /^\d+\.\d+\.\d+$/);
+});
+
+test('extractSidecarParams reads standard BIDS MP2RAGE fields and marks remaining presets', () => {
+  const bids = extractSidecarParams([
+    {
+      name: 'sub-010002_inv-1_MP2RAGE.json',
+      json: {
+        RepetitionTimePreparation: 5,
+        RepetitionTimeExcitation: 0.0069,
+        NumberShots: [88, 88],
+        InversionTime: 0.7,
+        FlipAngle: 4,
+      },
+    },
+    {
+      name: 'sub-010002_inv-2_MP2RAGE.json',
+      json: {
+        RepetitionTimePreparation: 5,
+        RepetitionTimeExcitation: 0.0069,
+        NumberShots: [88, 88],
+        InversionTime: 2.5,
+        FlipAngle: 5,
+      },
+    },
+  ]);
+  assert.deepEqual(bids.values, {
+    tr: 5,
+    ti1: 0.7,
+    ti2: 2.5,
+    fa1: 4,
+    fa2: 5,
+    nz1: 88,
+    nz2: 88,
+    trflash: 0.0069,
+  });
+  assert.deepEqual(bids.presetKeys, ['inveff']);
+  assert.equal(formatSidecarSourceNote(bids.presetKeys, bids.fromSidecar.length), 'from sidecars (preset: invEff)');
+
+  // Legacy dcm2niix sidecar with RepetitionTime and whole-volume scalar NumberShots (e.g. 14080)
+  // leaves NZ1, NZ2, TRFLASH, invEff as presets.
+  const d2n = extractSidecarParams([
+    { name: 'sub-01_inv-1_MP2RAGE.json', json: { RepetitionTime: 5, InversionTime: 0.7, FlipAngle: 4, NumberShots: 14080 } },
+    { name: 'sub-01_inv-2_MP2RAGE.json', json: { RepetitionTime: 5, InversionTime: 2.5, FlipAngle: 5, NumberShots: 14080 } },
+  ]);
+  assert.equal(d2n.values.tr, 5);
+  assert.deepEqual(d2n.presetKeys, ['nz1', 'nz2', 'trflash', 'inveff']);
+  assert.equal(
+    formatSidecarSourceNote(d2n.presetKeys, d2n.fromSidecar.length),
+    'from sidecars (preset: NZ1, NZ2, TRFLASH, invEff)',
+  );
+});
+
+test('float UNI (-0.5..0.5) produces the same B1-corrected T1 map as 0..4095 UNI, and out-of-range UNI is refused', async (t) => {
+  const root = await workspace(t);
+  const orig = await readNifti(await readFile(UNI));
+  const halfData = new Float32Array(orig.data.length);
+  for (let i = 0; i < orig.data.length; i += 1) {
+    halfData[i] = orig.data[i] / 4095 - 0.5;
+  }
+  const halfUni = join(root, 'half_UNIT1.nii');
+  await writeFile(halfUni, Buffer.from(writeNiftiF32(halfData, orig.dims.slice(0, 3), orig.affine)));
+
+  const outOrig = join(root, 'out-orig');
+  const outHalf = join(root, 'out-half');
+  const rOrig = run(['correct', '--uni', UNI, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outOrig]);
+  const rHalf = run(['correct', '--uni', halfUni, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outHalf]);
+  assert.equal(rOrig.status, 0, rOrig.stderr);
+  assert.equal(rHalf.status, 0, rHalf.stderr);
+
+  const t1Orig = await readNifti(await readFile(join(outOrig, 'T1map.nii.gz')));
+  const t1Half = await readNifti(await readFile(join(outHalf, 'T1map.nii.gz')));
+  let nonzero = 0;
+  let maxDiff = 0;
+  for (let i = 0; i < t1Orig.data.length; i += 1) {
+    if (t1Orig.data[i] > 0) nonzero += 1;
+    const diff = Math.abs(t1Orig.data[i] - t1Half.data[i]);
+    if (diff > maxDiff) maxDiff = diff;
+  }
+  assert.ok(nonzero > 100, 'expected nonzero brain voxels in T1map');
+  assert.ok(maxDiff < 1e-2, `expected -0.5..0.5 UNI to match 0..4095 UNI T1map (maxDiff=${maxDiff})`);
+
+  assert.throws(() => normalizeUniForT1(new Float32Array([-5, 0, 5])), /outside supported MP2RAGE UNI ranges/);
+  assert.throws(() => normalizeUniForT1(new Float32Array([0, 10000])), /outside supported MP2RAGE UNI ranges/);
+});
+
+test('refuses millisecond MP2RAGE/SA2RAGE parameters and swapped inversion times before WASM runs', async (t) => {
+  assert.match(validateMp2rageParams([5000, 700, 2500, 4, 5, 88, 88, 6.9, 0.96]), /in seconds/);
+  assert.match(validateMp2rageParams([5, 2.5, 0.7, 4, 5, 88, 88, 0.0069, 0.96]), /0 < TI1 < TI2 < TR/);
+  assert.equal(validateMp2rageParams([5, 0.7, 2.5, 4, 5, 88, 88, 0.0069, 0.96]), null);
+  assert.match(validateSa2rageParams([2400, 150, 1500, 6, 6, 24, 24, 5, 1.5]), /in seconds/);
+  assert.match(validateSa2rageParams([2.4, 1.5, 0.15, 6, 6, 24, 24, 0.005, 1.5]), /0 < TD1 < TD2 < TR/);
+
+  const root = await workspace(t);
+  const ms = run(['correct', '--uni', UNI, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', '5000,700,2500,4,5,88,88,6.9,0.96', join(root, 'out-ms')]);
+  assert.equal(ms.status, 1);
+  assert.match(ms.stderr, /in seconds/i);
+  const swapped = run(['correct', '--uni', UNI, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', '5,2.5,0.7,4,5,88,88,0.0069,0.96', join(root, 'out-swap')]);
+  assert.equal(swapped.status, 1);
+  assert.match(swapped.stderr, /0 < TI1 < TI2 < TR/);
 });
