@@ -107,6 +107,7 @@ export class SpinalCordToolboxApp {
     });
 
     this.inferenceExecutor = new SctPipeline({
+      getSourceName: () => this.inputFile?.name || null,
       updateOutput: (msg) => {
         const { channel, level } = routePipelineMessage(msg);
         this.writeLog(channel, msg, level);

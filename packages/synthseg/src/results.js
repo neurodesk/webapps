@@ -94,8 +94,33 @@ export function parseVolumesCsv(text) {
   return { subject: rows[1][0], volumes };
 }
 
-// SynthSeg's CT path expects Hounsfield units; only CT scans store negatives.
-export const looksLikeCt = (voxels) => voxels.some((value) => value < 0);
+// SynthSeg's CT path expects Hounsfield units (clamped to 0-80 HU): require both an
+// air band near -1000 HU ([-1150, -850]) and a soft-tissue band ([-150, 300]) without
+// broad sub-air negative intensities (rejecting MRI spline undershoot and phase MRI).
+export function looksLikeCt(voxels) {
+  let valid = 0;
+  let airHu = 0;
+  let softHu = 0;
+  let belowAir = 0;
+  let maxValid = -Infinity;
+  for (let i = 0; i < voxels.length; i++) {
+    const value = voxels[i];
+    if (!Number.isFinite(value) || value < -4096) continue;
+    valid++;
+    if (value > maxValid) maxValid = value;
+    if (value < -1150) belowAir++;
+    else if (value <= -850) airHu++;
+    else if (value >= -150 && value <= 300) softHu++;
+  }
+  return (
+    valid > 0
+    && maxValid >= 100
+    && maxValid <= 32768
+    && airHu / valid >= 0.01
+    && softHu / valid >= 0.01
+    && belowAir / valid < 0.05
+  );
+}
 
 export const TISSUE_ARTIFACT = Object.freeze({
   type: 'neuro:volume',

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBrowserAnalysisRunner } from '../web/js/app/browser-analysis.js';
+import { inspectMorphometryCsv, validateSlicesForMask } from '../web/js/controllers/SctAnalysis.js';
 
 function fixture() {
     const workers = [];
@@ -52,4 +53,43 @@ test('worker failure rejects the run and releases it for retry', async () => {
     const retry = runner.run({ spec, files: { cord: new File(['mask'], 'mask.nii') } });
     workers[1].onmessage({ data: { type: 'result', outputs: [] } });
     await retry;
+});
+
+test('validateSlicesForMask rejects out-of-range slices using the superior-inferior axis and accepts valid ranges', () => {
+    // Sagittal-stored mask where SI is axis 1 (size 320), RL is axis 0 (size 64), AP is axis 2 (size 256).
+    const header = {
+        dims: [3, 64, 320, 256],
+        affine: [
+            [1, 0, 0, 0],
+            [0, 0, 1, 0],
+            [0, 1, 0, 0],
+            [0, 0, 0, 1],
+        ],
+    };
+    assert.doesNotThrow(() => validateSlicesForMask('0:319', header));
+    assert.doesNotThrow(() => validateSlicesForMask('2:12,15', header));
+    assert.throws(
+        () => validateSlicesForMask('400:500', header),
+        /outside the cord mask's superior-inferior range \(0–319; 320 slices\)/,
+    );
+    assert.throws(
+        () => validateSlicesForMask('0:320', header),
+        /0–319/,
+    );
+});
+
+test('inspectMorphometryCsv rejects CSVs whose metric cells are all error strings and accepts numeric metrics', () => {
+    const failedCsv = [
+        'Timestamp,SCT Version,Filename,Slice (I->S),VertLevel,DistancePMJ,MEAN(area),STD(area)',
+        '2026-12-25,7.3,cord.nii.gz,400:500,None,None,index 400 is out of bounds for axis 0 with size 320,index 400 is out of bounds for axis 0 with size 320',
+    ].join('\n');
+    const bad = inspectMorphometryCsv(failedCsv);
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /index 400 is out of bounds for axis 0 with size 320/);
+
+    const okCsv = [
+        'Timestamp,SCT Version,Filename,Slice (I->S),VertLevel,DistancePMJ,MEAN(area),STD(area)',
+        '2026-12-25,7.3,cord.nii.gz,10:20,None,None,72.45,3.12',
+    ].join('\n');
+    assert.deepEqual(inspectMorphometryCsv(okCsv), { ok: true });
 });
