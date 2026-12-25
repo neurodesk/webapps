@@ -1,6 +1,5 @@
 ---
 "brain-extraction": patch
-"browserqc": patch
 "calmar": patch
 "dcm2niix": patch
 "degibbs": patch

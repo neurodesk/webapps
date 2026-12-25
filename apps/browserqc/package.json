@@ -1,7 +1,7 @@
 {
   "name": "browserqc",
   "private": true,
-  "version": "1.8.20261219",
+  "version": "1.8.20261225",
   "type": "module",
   "license": "BSD-2-Clause",
   "description": "Automated MRI quality control, entirely in the browser. No data leaves your machine.",
