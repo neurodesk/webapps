@@ -261,7 +261,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
       : installed ? 'Enter the address from step 4 in **Server address**, including https:// and :8765.'
         : `In **Server address**, enter the name in your trusted certificate, such as ${NAMED_ADDRESS}. With the server’s own certificate, enter the address that you opened in step 4; localhost works only on the compute machine itself.`,
     'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
-    server.gpu === 'required' && 'If you did not start the server with --cpu, check that the message names your GPU. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again.',
+    server.gpu === 'required' && 'If you started the server with --cpu, skip this check. Otherwise, check that the message names your GPU. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again.',
   ].filter(Boolean));
 
   stepHeading('Run and save your results');

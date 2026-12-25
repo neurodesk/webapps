@@ -603,7 +603,7 @@ test('every app with remote_compute explains its server from download to saved r
       if (app.computeServer.gpu === 'required') {
         assert.match(section.textContent, /without a GPU, see step 2/, id);
         assert.match(section.textContent, /Without an NVIDIA GPU, add --cpu to doctor and to the start command in step 3; a job then takes an estimated day or longer\./, id);
-        assert.match(section.textContent, /If you did not start the server with --cpu, check that the message names your GPU\. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again\./, id);
+        assert.match(section.textContent, /If you started the server with --cpu, skip this check\. Otherwise, check that the message names your GPU\. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again\./, id);
       }
       const allow = headings.indexOf('4. Allow the server in your browser');
       assert.ok(allow > 0 && headings[allow + 1].startsWith('5. Connect'), id);

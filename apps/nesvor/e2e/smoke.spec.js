@@ -404,7 +404,7 @@ test('compute-server setup is reachable from the connection workflow', async ({ 
   await expect(dialog).toContainText('Check that NeSVoR is reported as ready.');
   await expect(dialog).toContainText('without a GPU, see step 2');
   await expect(dialog).toContainText('add --cpu to doctor and to the start command in step 3');
-  await expect(dialog).toContainText('If you did not start the server with --cpu, check that the message names your GPU.');
+  await expect(dialog).toContainText('If you started the server with --cpu, skip this check. Otherwise, check that the message names your GPU.');
   await expect(dialog.locator('#compute-start')).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
   await expect(dialog).toContainText('Pairing code');
   // The step names the option as the menu shows it.
