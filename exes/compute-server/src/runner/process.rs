@@ -175,17 +175,16 @@ pub fn reconcile(kind: crate::config::RunnerKind, id: &str) -> io::Result<()> {
 /// Removes a container that Docker was still creating when its `docker run` was
 /// killed, or one that runs on while Docker does not answer. Nothing starts the
 /// first any more, so its job does not wait for it. On a busy host it appeared
-/// after up to 6 s. No job starts before Docker answers, so the second is gone
-/// soon after. A try is short, as shutdown awaits it.
+/// after up to 6 s. No job starts before Docker answers, and the second is gone
+/// a few seconds later. A try is short, as shutdown awaits it.
 async fn remove_late_container(docker: String, name: String) {
-    const LONGEST: Duration = Duration::from_secs(32);
     let mut pause = Duration::from_secs(1);
-    while pause <= LONGEST {
+    while pause.as_secs() <= 32 {
         tokio::time::sleep(pause).await;
         pause = match remove_container(&docker, &name, Duration::from_secs(5)).await {
             Ok(true) => return,
             Ok(false) => 2 * pause,
-            Err(_) => LONGEST.min(2 * pause),
+            Err(_) => Duration::from_secs(5),
         };
     }
 }
