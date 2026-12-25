@@ -420,6 +420,7 @@ async fn a_finding_about_one_image_leaves_the_tools_of_another_alone() {
     let data = tempfile::tempdir().unwrap();
     let histo2mri_tool = tools::find(&tools::registry(), "histo2mri").unwrap();
     let pinned = histo2mri_tool.pinned_image().unwrap();
+    let on_the_cpu = format!("The NVIDIA driver is too old ({OLD_DRIVER}); running on the CPU");
     // The whole server has a GPU when it works for some tool.
     for (image, works) in [("works", true), ("bare", false)] {
         let gpu = Gpu::new(
@@ -445,9 +446,11 @@ async fn a_finding_about_one_image_leaves_the_tools_of_another_alone() {
             shown("histo2mri"),
             json!({ "available": false, "name": "Test GPU" })
         );
-        for (spec, part) in [(histo2mri(), "mri"), (nesvor(), "stack-0")] {
+        for (spec, part, note) in [(histo2mri(), "mri", true), (nesvor(), "stack-0", false)] {
             let job = server.run(&spec, part).await;
             assert_eq!(job["status"], "succeeded", "{image}: {job}");
+            let log = server.text(&job, "outputs/log.txt").await;
+            assert_eq!(log.contains(&on_the_cpu), note, "{log}");
         }
         server.running.shutdown().await;
     }
@@ -535,9 +538,8 @@ async fn an_optional_gpu_that_docker_refuses_is_left_out_and_the_job_runs() {
     let job = server.run(&histo2mri(), "mri").await;
     assert_eq!(job["status"], "succeeded", "{job}");
     let log = server.text(&job, "outputs/log.txt").await;
-    for part in [OLD_DRIVER, "running on the CPU"] {
-        assert!(log.contains(part), "{log}");
-    }
+    let note = format!("The NVIDIA driver is too old ({OLD_DRIVER}); running on the CPU");
+    assert!(log.contains(&note), "{log}");
     // The refusal is about histo2mri's image, not NeSVoR's.
     let job = server.run(&nesvor(), "stack-0").await;
     assert_eq!(job["status"], "succeeded", "{job}");

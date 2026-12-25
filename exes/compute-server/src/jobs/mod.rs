@@ -213,6 +213,14 @@ struct ProjectFiles {
     required: Vec<String>,
 }
 
+/// The line in a job's log that says why it does not get the GPU, which it could
+/// also have used.
+fn on_the_cpu(gpu: &GpuInfo) -> Option<String> {
+    let reason = gpu.problem()?.reason;
+    let note = format!("{reason}; running on the CPU");
+    Some(crate::runner::simulate::log_line("WARNING", &note))
+}
+
 /// What an execution needs.
 struct Started {
     request: RunRequest,
@@ -918,6 +926,9 @@ impl JobStore {
         for warning in &request.job.warnings {
             preamble.push(crate::runner::simulate::log_line("WARNING", warning));
         }
+        if gpu_optional {
+            preamble.extend(on_the_cpu(&self.options.gpu.info(request.image)));
+        }
         for line in preamble {
             let _ = line_tx.send(line);
         }
@@ -942,9 +953,11 @@ impl JobStore {
             self.options.gpu.refused(request.image, error.clone());
             // Nothing ran yet, so the same command can start without the GPU.
             if gpu_optional && !context.cancel.is_cancelled() {
-                let note = "Docker cannot pass the GPU to the container; running on the CPU";
-                let line = crate::runner::simulate::log_line("WARNING", note);
-                let _ = context.lines.send(line);
+                let refused = GpuInfo {
+                    state: GpuState::Refused(error.clone()),
+                    name: None,
+                };
+                let _ = on_the_cpu(&refused).map(|line| context.lines.send(line));
                 request.gpu = false;
                 outcome = self.runner.run(request, context.clone()).await;
             }
