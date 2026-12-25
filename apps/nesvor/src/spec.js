@@ -139,15 +139,18 @@ function number(value) {
 
 /**
  * The argv after `nesvor` for a validated spec. `gzipped` tells which parts
- * arrived gzipped so the file names match what the server stored.
+ * arrived gzipped so the file names match what the server stored. `cpu` is the
+ * server's `--cpu` mode, which has no result.json: NeSVoR 0.5.0 cannot write it
+ * for a CPU device.
  */
-export function nesvorArgv(validated, gzipped = () => true) {
+export function nesvorArgv(validated, gzipped = () => true, { cpu = false } = {}) {
   const { stacks, options } = validated;
   const argv = ['reconstruct', '--input-stacks', ...stacks.map(stack => inputPath(stack.file, gzipped(stack.file)))];
   const everyMask = stacks.every(stack => stack.mask);
   if (everyMask) argv.push('--stack-masks', ...stacks.map(stack => inputPath(stack.mask, gzipped(stack.mask))));
   argv.push('--thicknesses', ...stacks.map(stack => number(stack.thickness)));
-  argv.push('--output-volume', '/job/out/volume.nii.gz', '--output-json', '/job/out/result.json');
+  argv.push('--output-volume', '/job/out/volume.nii.gz');
+  if (!cpu) argv.push('--output-json', '/job/out/result.json');
   argv.push('--output-resolution', number(options.outputResolution), '--registration', options.registration);
   if (options.segmentation) argv.push('--segmentation');
   if (options.biasFieldCorrection) argv.push('--bias-field-correction');
@@ -164,6 +167,7 @@ export function nesvorArgv(validated, gzipped = () => true) {
     '--log2-hashmap-size', String(options.log2HashmapSize),
     '--verbose', '1',
   );
+  if (cpu) argv.push('--device', '-1');
   return argv;
 }
 

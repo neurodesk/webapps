@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the Node conformance suites of the remote compute protocol against
 # this server: test/remote-compute-protocol.test.mjs against a per-pairing
-# simulate server, and test/remote-compute-hpc.test.mjs against a
+# simulate server and one started with --cpu, and test/remote-compute-hpc.test.mjs against a
 # single-owner simulate server with a data root (and the per-pairing one for
 # its pairing-mode checks). Usage: scripts/conformance.sh [path/to/neurodesk-compute]
 set -euo pipefail
@@ -42,6 +42,13 @@ mkdir -p "$work/pairing"
   --data-dir "$work/pairing" --token "$pairing_token" >"$work/pairing.log" 2>&1 &
 pids+=("$!")
 
+cpu_port="$(free_port)"
+cpu_url="http://127.0.0.1:$cpu_port"
+mkdir -p "$work/cpu"
+"$binary" serve --runner simulate --cpu --insecure-http --listen "127.0.0.1:$cpu_port" \
+  --data-dir "$work/cpu" --token "$pairing_token" >"$work/cpu.log" 2>&1 &
+pids+=("$!")
+
 hpc_port="$(free_port)"
 hpc_url="http://127.0.0.1:$hpc_port"
 hpc_token="conformance-single-owner"
@@ -52,12 +59,16 @@ NEURODESK_COMPUTE_TOKEN="$hpc_token" "$binary" serve --runner simulate --single-
 pids+=("$!")
 
 wait_for "$pairing_url" "$work/pairing.log"
+wait_for "$cpu_url" "$work/cpu.log"
 wait_for "$hpc_url" "$work/hpc.log"
 
 cd "$repo"
 status=0
 echo "== protocol v1 (per-pairing, simulate)"
 COMPUTE_SERVER_URL="$pairing_url" COMPUTE_SERVER_TOKEN="$pairing_token" \
+  node --test test/remote-compute-protocol.test.mjs || status=1
+echo "== protocol v1 (per-pairing, simulate, --cpu)"
+COMPUTE_SERVER_URL="$cpu_url" COMPUTE_SERVER_TOKEN="$pairing_token" COMPUTE_SERVER_CPU=1 \
   node --test test/remote-compute-protocol.test.mjs || status=1
 echo "== HPC features (single-owner, simulate)"
 COMPUTE_SERVER_HPC_URL="$hpc_url" COMPUTE_SERVER_HPC_TOKEN="$hpc_token" COMPUTE_SERVER_HPC_ROOT="$work/root" \
@@ -74,6 +85,6 @@ echo "== PACS Stage 4 SEG & TID 1500 SR workflow (BET WASM, capability gating, p
 COMPUTE_SERVER_BINARY="$binary" node --test test/pacs-stage4-seg-sr.test.mjs || status=1
 if [ "$status" -ne 0 ]; then
   echo "== server logs" >&2
-  tail -n 50 "$work/pairing.log" "$work/hpc.log" >&2
+  tail -n 50 "$work/pairing.log" "$work/cpu.log" "$work/hpc.log" >&2
 fi
 exit "$status"

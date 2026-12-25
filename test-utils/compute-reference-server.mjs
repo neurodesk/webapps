@@ -121,7 +121,8 @@ function pad3(value) {
  * holds the projects (default: a temporary directory removed on close);
  * `maxDownloadBytes` marks larger project outputs `download: false`;
  * `localProfile` is the built-in `local` resource profile; `clock` returns
- * the time in milliseconds for session idle expiry.
+ * the time in milliseconds for session idle expiry. `cpu` is the server's
+ * `--cpu` mode, where nesvor has no result.json.
  */
 export function startReferenceServer({
   port = 0,
@@ -139,6 +140,7 @@ export function startReferenceServer({
   clock = Date.now,
   pacs = null,
   strictOrigins = false,
+  cpu = false,
 } = {}) {
   const jobs = new Map();
   const sessions = new Map();
@@ -213,14 +215,26 @@ export function startReferenceServer({
   let closed = false;
   const queue = [];
 
-  const allowed = (origin, host, isEncrypted = false) => {
+  // The server's own origin as the request names it (undefined when it names no
+  // host), or null when `Host` is repeated, malformed or not the one of an
+  // absolute request target. URL drops the scheme's default port.
+  const ownOrigin = request => {
+    const scheme = request.socket?.encrypted ? 'https' : 'http';
+    const hosts = request.headersDistinct.host ?? [];
+    if (hosts.length > 1) return null;
+    const target = /^https?:\/\/([^/?#]*)/i.exec(request.url)?.[1];
+    const origins = [...hosts, ...(target === undefined ? [] : [target])].map(host => {
+      const url = `${scheme}://${host}`;
+      return /^[^/?#@\s]+$/.test(host) && URL.canParse(url) ? new URL(url).origin : null;
+    });
+    return origins.every(origin => origin === origins[0]) ? origins[0] : null;
+  };
+
+  const allowed = (origin, own) => {
     if (!origin) return true;
     const normalized = origin.replace(/\/+$/, '').toLowerCase();
     if (allowOrigins.some(o => o.replace(/\/+$/, '').toLowerCase() === normalized)) return true;
-    if (host) {
-      const own = `${isEncrypted ? 'https' : 'http'}://${String(host).toLowerCase()}`;
-      if (normalized === own) return true;
-    }
+    if (own && URL.canParse(normalized) && new URL(normalized).origin === own) return true;
     if (strictOrigins) return false;
     if (ALWAYS_ALLOWED.includes(normalized)) return true;
     return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized);
@@ -228,7 +242,7 @@ export function startReferenceServer({
 
   const cors = (request, response) => {
     const origin = request.headers.origin;
-    const ok = allowed(origin, request.headers.host, Boolean(request.socket?.encrypted));
+    const ok = allowed(origin, ownOrigin(request));
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Vary', 'Origin');
     if (origin && ok) {
@@ -497,7 +511,7 @@ export function startReferenceServer({
     if (job.spec.tool === 'sct') return runSct(job);
     if (job.spec.tool === 'histo2mri') return runHisto2mri(job);
     if (job.spec.tool === 'relion') return runRelion(job);
-    log(job, 'info', `Simulated run of: nesvor ${nesvorArgv(job.validated).join(' ')}`);
+    log(job, 'info', `Simulated run of: nesvor ${nesvorArgv(job.validated, undefined, { cpu }).join(' ')}`);
     const wantsFailure = failNext;
     failNext = null;
     for (const [line, stage, fraction] of STAGES) {
@@ -541,7 +555,7 @@ export function startReferenceServer({
       progress(job, 1, 'Finished');
       job.outputs = [
         { name: 'volume.nii.gz', bytes: volume, contentType: 'application/gzip' },
-        { name: 'result.json', bytes: result, contentType: 'application/json' },
+        ...(cpu ? [] : [{ name: 'result.json', bytes: result, contentType: 'application/json' }]),
         { name: 'log.txt', bytes: Buffer.from(`${job.log.join('\n')}\n`), contentType: 'text/plain' },
       ];
       finish(job, 'succeeded');
@@ -839,6 +853,11 @@ export function startReferenceServer({
   };
 
   const server = createServer(async (request, response) => {
+    if (ownOrigin(request) === null) {
+      response.writeHead(400, { 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
     const originAllowed = cors(request, response);
     if (request.method === 'OPTIONS') {

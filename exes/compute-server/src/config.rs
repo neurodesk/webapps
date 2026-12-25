@@ -1,8 +1,10 @@
 //! Runtime configuration of the `serve` subcommand.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use crate::gpu::Gpu;
 use crate::pacs::config::PacsConfig;
 use crate::profiles::Profiles;
 use crate::roots::DataRoot;
@@ -62,15 +64,6 @@ pub enum TlsMode {
     SelfSigned,
 }
 
-/// GPU information reported by `info.gpu`.
-#[derive(Debug, Clone, Default)]
-pub struct GpuInfo {
-    /// Whether a GPU will be passed to the tool.
-    pub available: bool,
-    /// Device name when known.
-    pub name: Option<String>,
-}
-
 /// Everything the server needs to start.
 #[derive(Debug, Clone)]
 pub struct ServeConfig {
@@ -84,7 +77,7 @@ pub struct ServeConfig {
     pub runner: RunnerKind,
     /// Docker image reference or path to the `.simg` file.
     pub image: String,
-    /// Run without GPU (`--device -1`, no `--gpus all` / `--nv`).
+    /// Run without GPU (NeSVoR's `--device -1`, no `--gpus all` / `--nv`).
     pub cpu: bool,
     /// Number of jobs that run concurrently.
     pub parallel: usize,
@@ -102,8 +95,8 @@ pub struct ServeConfig {
     pub max_upload_bytes: u64,
     /// Maximum number of file parts per job.
     pub max_files: usize,
-    /// GPU information detected at start.
-    pub gpu: GpuInfo,
+    /// The GPU that jobs get, checked at start and again when it does not work.
+    pub gpu: Arc<Gpu>,
     /// Interval of the retention sweep.
     pub sweep_interval: Duration,
     /// Every pairing maps to one owner; enables projects and data roots.
@@ -134,7 +127,7 @@ impl ServeConfig {
             data_dir,
             runner: RunnerKind::Simulate,
             image: crate::NESVOR_DOCKER_IMAGE.to_string(),
-            cpu: true,
+            cpu: false,
             parallel: 1,
             retain: Duration::from_secs(3600),
             allow_origins: Vec::new(),
@@ -143,7 +136,7 @@ impl ServeConfig {
             www: None,
             max_upload_bytes: 4 * 1024 * 1024 * 1024,
             max_files: 40,
-            gpu: GpuInfo::default(),
+            gpu: Arc::default(),
             sweep_interval: Duration::from_secs(30),
             single_owner: false,
             session_idle: crate::auth::SESSION_IDLE,

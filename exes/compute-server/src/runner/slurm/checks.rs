@@ -1,7 +1,7 @@
 //! Startup checks of the Slurm runner: the five commands run, accounting
-//! answers, `sbatch --test-only` accepts every profile, paths fit into a batch
-//! script, and the image's SHA-256 matches (cached by path, size and
-//! modification time).
+//! answers, `sbatch --test-only` accepts every profile, and the image's SHA-256
+//! matches (cached by path, size and modification time). [`paths`] needs no
+//! cluster, so that `doctor` can share it.
 
 use std::io::Read;
 use std::path::Path;
@@ -23,17 +23,23 @@ pub fn slurm(settings: &SlurmSettings) -> Slurm {
     }
 }
 
-/// Runs every startup check; the first failure refuses startup.
-pub async fn startup(
-    settings: &SlurmSettings,
-    data_dir: &Path,
-    roots: &[DataRoot],
-) -> Result<(), String> {
+/// Refuses directories whose paths do not fit into a batch script.
+pub fn paths(data_dir: &Path, roots: &[DataRoot]) -> Result<(), String> {
     script_safe_path(data_dir).map_err(|error| format!("data directory: {error}"))?;
     for root in roots {
         script_safe_path(&root.path)
             .map_err(|error| format!("data root '{}': {error}", root.id))?;
     }
+    Ok(())
+}
+
+/// Runs every startup check that asks the cluster or reads the image; the first
+/// failure refuses startup.
+pub async fn startup(
+    settings: &SlurmSettings,
+    data_dir: &Path,
+    roots: &[DataRoot],
+) -> Result<(), String> {
     let slurm = slurm(settings);
     for command in COMMANDS {
         let output = slurm.call(command, &["--version"], &[], None).await?;
