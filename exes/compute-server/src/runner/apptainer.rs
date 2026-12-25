@@ -2,12 +2,12 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
-use super::process::{run_process, KillStrategy};
+use super::process::{run_process, run_with, KillStrategy};
 use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner, RunnerEvent, StatusReporter};
 use crate::config::{RunnerKind, ServeConfig};
 use crate::detect;
@@ -70,37 +70,31 @@ async fn start_with(config: &ServeConfig, folder: &Path, limit: Duration) -> Sta
     const LAST: usize = 100;
     let argv = ["true".to_string()];
     let args = exec_args(Path::new(&config.image), !config.cpu, folder, &argv);
-    let (sink, mut printed) = tokio::sync::mpsc::unbounded_channel();
-    let cancel = CancellationToken::new();
-    let context = RunContext {
-        lines: sink,
-        status: Arc::new(Unreported),
-        cancel: cancel.clone(),
-        detach: CancellationToken::new(),
-    };
-    let run = run_process("apptainer", &args, context, KillStrategy::Apptainer);
-    let late = tokio::time::sleep(limit);
-    tokio::pin!(run, late);
-    let mut last = VecDeque::new();
-    let mut keep = |line: String| {
+    let last = Arc::new(Mutex::new(VecDeque::new()));
+    let kept = last.clone();
+    let keep = move |line| {
+        let mut last = kept.lock().unwrap_or_else(PoisonError::into_inner);
         last.truncate(LAST - 1);
         last.push_front(line);
+        true
     };
-    let outcome = loop {
-        tokio::select! {
-            outcome = &mut run => break outcome,
-            Some(line) = printed.recv() => keep(line),
-            _ = &mut late, if !cancel.is_cancelled() => cancel.cancel(),
+    let (status, cancel) = (Arc::new(Unreported), CancellationToken::new());
+    let kill = KillStrategy::Apptainer;
+    let run = run_with("apptainer", &args, keep, status, cancel.clone(), kill);
+    tokio::pin!(run);
+    let outcome = tokio::select! {
+        outcome = &mut run => outcome,
+        _ = tokio::time::sleep(limit) => {
+            cancel.cancel();
+            run.await
         }
     };
-    while let Ok(line) = printed.try_recv() {
-        keep(line);
-    }
     match outcome {
         Ok(RunOutcome::Exited(0)) => Start::Works,
         Ok(RunOutcome::Cancelled) => Start::Unknown(limit),
         Ok(_) => {
-            let output: Vec<String> = last.into_iter().rev().collect();
+            let last = last.lock().unwrap_or_else(PoisonError::into_inner);
+            let output: Vec<String> = last.iter().rev().cloned().collect();
             Start::Fails(detect::said(&output.join("\n")))
         }
         Err(error) => Start::Fails(error.to_string()),

@@ -176,6 +176,7 @@ fi
 case "$(basename "$1")" in
   works.simg) echo volume > "$out/volume.nii.gz" ;;
   below.simg) printf 'ERROR: \nNot enough memory\n'; exit 1 ;;
+  long.simg) yes | head -n 21000; printf 'ERROR: \nNot enough memory\n'; exit 1 ;;
   bare.simg) echo 'ERROR:'; exit 1 ;;
   killed.simg) echo '2026-01-01 10:00:00 [INFO] NeSVoR training starts.'; exit 137 ;;
   raises.simg) cat >&2 <<'END'
@@ -402,6 +403,8 @@ async fn a_failed_job_says_why_its_tool_or_apptainer_stopped() {
             json!("nesvor exited with status 1: RuntimeError: CUDA out of memory"),
         ),
         ("below", json!("nesvor exited with status 1: Not enough memory")),
+        // The server keeps the first 20,000 lines of a log.
+        ("long", json!("nesvor exited with status 1: Not enough memory")),
         ("bare", json!("nesvor exited with status 1")),
         // The last line of its log is no error.
         ("killed", json!("nesvor exited with status 137")),

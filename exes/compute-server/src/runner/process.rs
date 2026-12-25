@@ -2,13 +2,15 @@
 
 use std::io::{self, Read};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio::sync::{oneshot, Semaphore};
+use tokio_util::sync::CancellationToken;
 
-use super::{LineSink, RunContext, RunOutcome, RunnerEvent};
+use super::{RunContext, RunOutcome, RunnerEvent, StatusReporter};
 
 /// How long removing a container may take; shutdown waits 30 s for its jobs.
 pub const REMOVAL: Duration = Duration::from_secs(20);
@@ -45,11 +47,25 @@ pub async fn run_process(
     kill: KillStrategy,
 ) -> io::Result<RunOutcome> {
     let RunContext {
-        lines: sink,
+        lines,
         status,
         cancel,
         ..
     } = context;
+    let send = move |line| lines.send(line).is_ok();
+    run_with(program, args, send, status, cancel, kill).await
+}
+
+/// [`run_process`] that calls `line` for every line, until it returns `false`.
+/// Nothing is queued: a program that prints faster than that has to wait.
+pub async fn run_with(
+    program: &str,
+    args: &[String],
+    line: impl Fn(String) -> bool + Clone + Send + 'static,
+    status: Arc<dyn StatusReporter>,
+    cancel: CancellationToken,
+    kill: KillStrategy,
+) -> io::Result<RunOutcome> {
     let mut command = Command::new(program);
     command.args(args);
     command.stdin(Stdio::null());
@@ -67,8 +83,8 @@ pub async fn run_process(
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let stdout_task = tokio::spawn(forward_lines(stdout, sink.clone()));
-    let stderr_task = tokio::spawn(forward_lines(stderr, sink));
+    let stdout_task = tokio::spawn(forward_lines(stdout, line.clone()));
+    let stderr_task = tokio::spawn(forward_lines(stderr, line));
     let mut forwarders = Forwarders(vec![stdout_task, stderr_task]);
 
     let mut cancelled = false;
@@ -209,7 +225,7 @@ pub(super) fn plain(text: &str) -> String {
     plain
 }
 
-async fn forward_lines<R: AsyncRead + Unpin + Send + 'static>(reader: Option<R>, sink: LineSink) {
+async fn forward_lines<R: AsyncRead + Unpin>(reader: Option<R>, sink: impl Fn(String) -> bool) {
     let Some(reader) = reader else {
         return;
     };
@@ -222,7 +238,7 @@ async fn forward_lines<R: AsyncRead + Unpin + Send + 'static>(reader: Option<R>,
                     if trimmed.is_empty() {
                         continue;
                     }
-                    if sink.send(trimmed.to_string()).is_err() {
+                    if !sink(trimmed.to_string()) {
                         return;
                     }
                 }
@@ -398,9 +414,9 @@ fn bounded_command(
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    use super::super::LineSink;
     use super::*;
     use std::collections::HashSet;
-    use tokio_util::sync::CancellationToken;
 
     struct Ignore;
 

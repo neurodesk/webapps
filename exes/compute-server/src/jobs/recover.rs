@@ -116,6 +116,7 @@ impl JobStore {
             error: view.error,
             outputs: view.outputs,
             log: Vec::new(),
+            last_lines: Default::default(),
             events,
             cancel: CancellationToken::new(),
         })
