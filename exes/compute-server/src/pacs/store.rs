@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -533,17 +532,13 @@ enum WorkItem {
 }
 
 struct ActiveTransferGuard {
-    active: Arc<Mutex<BTreeMap<String, u64>>>,
+    active: Arc<Mutex<BTreeSet<String>>>,
     id: String,
-    token: u64,
 }
 
 impl Drop for ActiveTransferGuard {
     fn drop(&mut self) {
-        let mut active = self.active.lock().unwrap();
-        if active.get(&self.id) == Some(&self.token) {
-            active.remove(&self.id);
-        }
+        self.active.lock().unwrap().remove(&self.id);
     }
 }
 
@@ -563,8 +558,7 @@ pub struct PacsStore {
     grants: Mutex<Vec<OwnerGrant>>,
     protected: Mutex<Vec<ProtectedDeliveryRecord>>,
     channels: Mutex<BTreeMap<String, broadcast::Sender<TransferEvent>>>,
-    active_transfers: Arc<Mutex<BTreeMap<String, u64>>>,
-    active_seq: AtomicU64,
+    active_transfers: Arc<Mutex<BTreeSet<String>>>,
     idempotency_locks: SubmissionLocks,
     cleanup_lock: tokio::sync::Mutex<()>,
     work_tx: mpsc::UnboundedSender<WorkItem>,
@@ -894,8 +888,7 @@ impl PacsStore {
             grants: Mutex::new(grants),
             protected: Mutex::new(protected),
             channels: Mutex::new(BTreeMap::new()),
-            active_transfers: Arc::new(Mutex::new(BTreeMap::new())),
-            active_seq: AtomicU64::new(1),
+            active_transfers: Arc::new(Mutex::new(BTreeSet::new())),
             idempotency_locks: SubmissionLocks::default(),
             cleanup_lock: tokio::sync::Mutex::new(()),
             work_tx,
@@ -1176,27 +1169,13 @@ impl PacsStore {
 
     fn try_acquire_active(&self, transfer_id: &str) -> Option<ActiveTransferGuard> {
         let mut active = self.active_transfers.lock().unwrap();
-        if active.contains_key(transfer_id) {
-            return None;
-        }
-        let token = self.active_seq.fetch_add(1, Ordering::Relaxed);
-        active.insert(transfer_id.to_string(), token);
-        Some(ActiveTransferGuard {
-            active: self.active_transfers.clone(),
-            id: transfer_id.to_string(),
-            token,
-        })
-    }
-
-    /// Saves the settled transfer state, emits the terminal `done` event, and
-    /// releases the active worker guard while `self.state` is still locked (in
-    /// that exact order) so a quick retry never hits a stale active guard or
-    /// receives an old `done` event on its new SSE stream.
-    fn settle_transfer_locked(&self, st: &PersistedState, snap: Option<&TransferRecord>) {
-        let _ = self.persist_state(st);
-        if let Some(t) = snap {
-            self.emit_transfer_state(t, true);
-            self.active_transfers.lock().unwrap().remove(&t.transfer_id);
+        if active.insert(transfer_id.to_string()) {
+            Some(ActiveTransferGuard {
+                active: self.active_transfers.clone(),
+                id: transfer_id.to_string(),
+            })
+        } else {
+            None
         }
     }
 
@@ -1390,12 +1369,7 @@ impl PacsStore {
         reviewed_destination: &str,
     ) -> Result<Value, ApiError> {
         self.reload_external_files();
-        if self
-            .active_transfers
-            .lock()
-            .unwrap()
-            .contains_key(transfer_id)
-        {
+        if self.active_transfers.lock().unwrap().contains(transfer_id) {
             return Err(ApiError::conflict(
                 "delivery transfer worker is currently active; wait for it to pause before authorizing",
             ));
@@ -1449,12 +1423,7 @@ impl PacsStore {
         )?;
         let snapshot = {
             let mut st = self.state.lock().unwrap();
-            if self
-                .active_transfers
-                .lock()
-                .unwrap()
-                .contains_key(transfer_id)
-            {
+            if self.active_transfers.lock().unwrap().contains(transfer_id) {
                 return Err(ApiError::conflict(
                     "delivery transfer worker is currently active; wait for it to pause before authorizing",
                 ));
@@ -2763,8 +2732,11 @@ impl PacsStore {
             }
 
             enum CommitOutcome {
-                Committed(Option<Box<TransferRecord>>),
-                Terminal { queued_cleanup: bool },
+                Committed(Option<TransferRecord>),
+                Terminal {
+                    snap: Option<TransferRecord>,
+                    queued_cleanup: bool,
+                },
             }
 
             let commit_outcome = {
@@ -2793,7 +2765,10 @@ impl PacsStore {
                     } else {
                         false
                     };
-                    CommitOutcome::Terminal { queued_cleanup }
+                    CommitOutcome::Terminal {
+                        snap: None,
+                        queued_cleanup,
+                    }
                 } else if matches!(transfer_state, Some((true, _))) {
                     let queued_cleanup = Self::clear_retrieval_and_queue_cleanup(
                         &mut st,
@@ -2818,8 +2793,11 @@ impl PacsStore {
                     } else {
                         None
                     };
-                    self.settle_transfer_locked(&st, snap.as_ref());
-                    CommitOutcome::Terminal { queued_cleanup }
+                    let _ = self.persist_state(&st);
+                    CommitOutcome::Terminal {
+                        snap,
+                        queued_cleanup,
+                    }
                 } else {
                     let mut commit_error: Option<(&'static str, String)> = None;
                     for (parsed, bytes, adapter_local_id) in prepared {
@@ -2921,8 +2899,11 @@ impl PacsStore {
                         } else {
                             None
                         };
-                        self.settle_transfer_locked(&st, snap.as_ref());
-                        CommitOutcome::Terminal { queued_cleanup }
+                        let _ = self.persist_state(&st);
+                        CommitOutcome::Terminal {
+                            snap,
+                            queued_cleanup,
+                        }
                     } else {
                         if let Some((ref pid, ref issuer, ref orig)) = batch_identity {
                             if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
@@ -2932,16 +2913,22 @@ impl PacsStore {
                                 ret.identity_established = true;
                             }
                         }
-                        let snap = st.transfers.get(transfer_id).cloned().map(Box::new);
+                        let snap = st.transfers.get(transfer_id).cloned();
                         let _ = self.persist_state(&st);
                         CommitOutcome::Committed(snap)
                     }
                 }
             };
             match commit_outcome {
-                CommitOutcome::Terminal { queued_cleanup } => {
+                CommitOutcome::Terminal {
+                    snap,
+                    queued_cleanup,
+                } => {
                     if queued_cleanup {
                         let _ = self.work_tx.send(WorkItem::Cleanup);
+                    }
+                    if let Some(t) = snap {
+                        self.emit_transfer_state(&t, true);
                     }
                     return;
                 }
@@ -2979,7 +2966,7 @@ impl PacsStore {
         }
 
         enum FinalOutcome {
-            Ready,
+            Ready(Box<TransferRecord>),
             Incomplete,
             Cancelled,
             Stop,
@@ -3028,9 +3015,9 @@ impl PacsStore {
                     } else {
                         None
                     };
-                    self.settle_transfer_locked(&st, snap.as_ref());
+                    let _ = self.persist_state(&st);
                     match snap {
-                        Some(_) => FinalOutcome::Ready,
+                        Some(s) => FinalOutcome::Ready(Box::new(s)),
                         None => FinalOutcome::Stop,
                     }
                 }
@@ -3065,7 +3052,9 @@ impl PacsStore {
                 );
                 return;
             }
-            FinalOutcome::Ready => {}
+            FinalOutcome::Ready(t) => {
+                self.emit_transfer_state(&t, true);
+            }
         }
         let _ = self.write_audit(
             &owner,
@@ -3171,7 +3160,7 @@ impl PacsStore {
         extra_local_ids: Vec<String>,
         extra_bytes: u64,
     ) {
-        let queued = {
+        let (snap, queued) = {
             let mut st = self.state.lock().unwrap();
             let queued = Self::clear_retrieval_and_queue_cleanup(
                 &mut st,
@@ -3196,11 +3185,14 @@ impl PacsStore {
             } else {
                 None
             };
-            self.settle_transfer_locked(&st, snap.as_ref());
-            queued
+            let _ = self.persist_state(&st);
+            (snap, queued)
         };
         if queued {
             let _ = self.work_tx.send(WorkItem::Cleanup);
+        }
+        if let Some(t) = snap {
+            self.emit_transfer_state(&t, true);
         }
     }
 
@@ -3216,7 +3208,7 @@ impl PacsStore {
         code: &str,
         message: &str,
     ) {
-        let queued = {
+        let (snap, queued) = {
             let mut st = self.state.lock().unwrap();
             let queued = Self::clear_retrieval_and_queue_cleanup(
                 &mut st,
@@ -3245,11 +3237,14 @@ impl PacsStore {
             } else {
                 None
             };
-            self.settle_transfer_locked(&st, snap.as_ref());
-            queued
+            let _ = self.persist_state(&st);
+            (snap, queued)
         };
         if queued {
             let _ = self.work_tx.send(WorkItem::Cleanup);
+        }
+        if let Some(t) = snap {
+            self.emit_transfer_state(&t, true);
         }
     }
 
@@ -3282,15 +3277,21 @@ impl PacsStore {
     }
 
     fn pause_transfer(&self, transfer_id: &str) {
-        let mut st = self.state.lock().unwrap();
-        let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
-            t.state = TransferState::Paused;
-            t.sequence += 1;
-            Some(t.clone())
-        } else {
-            None
+        let snap = {
+            let mut st = self.state.lock().unwrap();
+            let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
+                t.state = TransferState::Paused;
+                t.sequence += 1;
+                Some(t.clone())
+            } else {
+                None
+            };
+            let _ = self.persist_state(&st);
+            snap
         };
-        self.settle_transfer_locked(&st, snap.as_ref());
+        if let Some(t) = snap {
+            self.emit_transfer_state(&t, true);
+        }
     }
 
     fn is_transfer_cancelled_or_paused(&self, transfer_id: &str) -> bool {
@@ -6043,10 +6044,11 @@ impl PacsStore {
             } else {
                 None
             };
-            self.settle_transfer_locked(&st, snap.as_ref());
+            let _ = self.persist_state(&st);
             snap
         };
         if let Some(t) = final_snap {
+            self.emit_transfer_state(&t, true);
             if read_back_coerced {
                 let _ = self.write_audit(
                     &owner,
@@ -6278,7 +6280,7 @@ impl PacsStore {
             )
         };
 
-        if state.is_active() || self.active_transfers.lock().unwrap().contains_key(id) {
+        if state.is_active() || self.active_transfers.lock().unwrap().contains(id) {
             return Err(ApiError::conflict(
                 "transfer is already in progress; wait for it to settle before retrying",
             ));

@@ -152,41 +152,47 @@ impl Drop for KillGroup {
     }
 }
 
-/// Whether `stderr` from `sbatch` is a known definitive refusal by Slurm where
-/// no job was accepted. Everything else (socket timeouts, header/protocol/auth
-/// errors, controller disconnects, unknown errors) is reconciled by job name.
+/// Whether `stderr` from `sbatch` reports a known definitive Slurm refusal on
+/// its `Batch job submission failed:` line (messages from SchedMD's
+/// `src/common/slurm_errno.c`). Other lines of stderr are ignored, and every
+/// other error is reconciled by job name.
 fn is_sbatch_refusal(stderr: &str) -> bool {
-    const REFUSALS: &[&str] = &[
-        "invalid partition",
-        "invalid account",
-        "invalid qos",
+    const EXACT: &[&str] = &[
+        "invalid partition name specified",
+        "no partition specified or system default partition",
+        "invalid account or account/partition combination specified",
+        "invalid qos specification",
         "requested node configuration is not available",
-        "requested time limit",
-        "invalid time limit",
-        "memory specification",
-        "memory limit",
-        "exceeds memory",
-        "violates accounting/qos policy",
-        "violates policy",
+        "requested partition configuration not available now",
+        "time limit specification required, but not provided",
         "access/permission denied",
-        "permission denied",
-        "access denied",
-        "invalid generic resource",
-        "invalid gres",
-        "invalid feature",
-        "invalid constraint",
-        "invalid reservation",
-        "invalid node count",
+        "user's group not permitted to use this partition",
+        "memory specification can not be satisfied",
+        "memory required by task is not available",
+        "invalid generic resource (gres) specification",
+        "invalid feature specification",
+        "requested reservation is invalid",
+        "access denied to requested reservation",
+        "node count specification invalid",
+        "task count specification invalid",
         "more processors requested than permitted",
-        "unable to allocate resources",
-        "partition is down",
-        "partition is inactive",
-        "not permitted",
-        "not allowed",
-        "user not authorized",
+        "partition in down state",
     ];
-    let lower = stderr.to_ascii_lowercase();
-    REFUSALS.iter().any(|phrase| lower.contains(phrase))
+    const PREFIXES: &[&str] = &[
+        "requested time limit is invalid",
+        "job violates accounting/qos policy",
+        "invalid qos specification,",
+        "invalid gres specification",
+        "required partition not available",
+    ];
+    let Some(reason) = stderr.lines().find_map(|line| {
+        let (_, rest) = line.split_once("Batch job submission failed:")?;
+        Some(rest.trim().to_ascii_lowercase())
+    }) else {
+        return false;
+    };
+    EXACT.iter().any(|&msg| reason == msg)
+        || PREFIXES.iter().any(|&prefix| reason.starts_with(prefix))
 }
 
 impl Slurm {
@@ -297,19 +303,15 @@ impl Slurm {
             .await
             .map_err(SbatchError::Unknown)?;
         if !output.ok {
-            return Err(
-                if output.stderr.contains("Batch job submission failed")
-                    && is_sbatch_refusal(&output.stderr)
-                {
-                    SbatchError::Rejected(output.stderr)
+            return Err(if is_sbatch_refusal(&output.stderr) {
+                SbatchError::Rejected(output.stderr)
+            } else {
+                SbatchError::Unknown(if output.stderr.is_empty() {
+                    "sbatch exited with an error and no message".to_string()
                 } else {
-                    SbatchError::Unknown(if output.stderr.is_empty() {
-                        "sbatch exited with an error and no message".to_string()
-                    } else {
-                        output.stderr
-                    })
-                },
-            );
+                    output.stderr
+                })
+            });
         }
         let id = output
             .stdout
@@ -538,6 +540,10 @@ mod tests {
                 "Header lengths are longer than data received",
             ),
             ("lose_auth", "Protocol authentication error"),
+            (
+                "lose_plugin_noise",
+                "Socket timed out on send/recv operation",
+            ),
         ] {
             fake.mode("sbatch", Some(mode));
             let err = slurm
@@ -554,6 +560,22 @@ mod tests {
                 other => panic!("{mode}: must reconcile, got {other:?}"),
             }
         }
+
+        // Only complete Slurm refusal messages on the "Batch job submission failed:"
+        // line count as immediate refusals; other stderr lines and srun/loose phrases do not.
+        assert!(!is_sbatch_refusal(
+            "site plugin: permission denied reading optional configuration\n\
+             sbatch: error: Batch job submission failed: Socket timed out on send/recv operation"
+        ));
+        assert!(!is_sbatch_refusal(
+            "sbatch: error: Batch job submission failed: Unable to allocate resources"
+        ));
+        assert!(is_sbatch_refusal(
+            "sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)"
+        ));
+        assert!(is_sbatch_refusal(
+            "sbatch: error: Batch job submission failed: Requested time limit is invalid (missing or exceeds some limit)"
+        ));
 
         fake.mode("sbatch", Some("reject"));
         let err = slurm
@@ -666,15 +688,38 @@ mod tests {
             "wrapper descendant pid {pid} survived KillGroup::kill_now"
         );
 
-        // 2. Also exercise cancelling/dropping a running Slurm::call (e.g. on detach)
-        //    after the wrapper has spawned its descendant.
+        // 2. Exercise Slurm::call running into its own timeout and reaping the
+        //    wrapper's descendant process group.
         let _ = std::fs::remove_file(&pid_file);
         let mut paths = vec![bin];
         if let Some(path) = std::env::var_os("PATH") {
             paths.extend(std::env::split_paths(&path));
         }
+        let path_env = std::env::join_paths(paths).unwrap();
+        let timed_slurm = Slurm {
+            path: Some(path_env.clone()),
+            timeout: Duration::from_secs(2),
+            user: "tester".into(),
+        };
+        let Err(err) = timed_slurm.call("sbatch", &[], &[], Some(dir.path())).await else {
+            panic!("expected Slurm::call to time out");
+        };
+        assert!(err.contains("timed out"), "expected timeout error: {err}");
+        let pid = std::fs::read_to_string(&pid_file)
+            .expect("wrapper recorded descendant pid before 2s timeout")
+            .trim()
+            .to_string();
+        assert!(!pid.is_empty());
+        assert!(
+            wait_dead(&pid),
+            "wrapper descendant pid {pid} survived Slurm::call timeout"
+        );
+
+        // 3. Also exercise cancelling/dropping a running Slurm::call (e.g. on detach)
+        //    after the wrapper has spawned its descendant.
+        let _ = std::fs::remove_file(&pid_file);
         let slurm = Slurm {
-            path: Some(std::env::join_paths(paths).unwrap()),
+            path: Some(path_env),
             timeout: Duration::from_secs(30),
             user: "tester".into(),
         };

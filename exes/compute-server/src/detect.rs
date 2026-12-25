@@ -131,40 +131,6 @@ pub async fn gpu_for_named(
     }
 }
 
-/// Removes the GPU test container if the check future is dropped while
-/// `docker run` is still hanging (for example on server shutdown or a
-/// cancelled submission request).
-struct RemoveOnDrop {
-    name: String,
-    armed: bool,
-}
-
-impl RemoveOnDrop {
-    fn new(name: &str) -> Self {
-        Self {
-            name: name.to_string(),
-            armed: true,
-        }
-    }
-
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for RemoveOnDrop {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = Command::new("docker")
-                .args(["rm", "--force", &self.name])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-        }
-    }
-}
-
 /// The name of this process's test container. It is random, because servers in
 /// containers can share a daemon and a process ID: whatever has this name was
 /// started here and may be removed.
@@ -204,14 +170,12 @@ async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration, name: 
     args.extend(gpus.iter().map(String::as_str));
     args.extend(["--entrypoint", "nvidia-smi", image]);
     args.extend(LIST_GPUS);
-    let mut cleanup = RemoveOnDrop::new(name);
     let container = probe("docker", &args, left()).await;
     // The limit stops only the client. If the container cannot be removed now,
     // its name keeps the next check from starting another, which tries again.
     if container.code.is_none() || container.output.contains(name) {
         probe("docker", &["rm", "--force", name], REMOVAL).await;
     }
-    cleanup.disarm();
     let refusal = docker_gpu_error(&container.output).filter(|_| !container.ok);
     let found = match refusal {
         Some(error) => GpuInfo {

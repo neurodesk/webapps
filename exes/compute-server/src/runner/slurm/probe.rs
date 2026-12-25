@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::checks::slurm;
-use super::commands::{JobState, Slurm};
+use super::commands::{JobState, SbatchError, Slurm};
 use super::config::script_safe_path;
 use super::script::{self, quote, Script, Step};
 use super::{check_dir, job_name, SlurmSettings};
@@ -153,7 +153,12 @@ pub async fn check(
     let slurm_id = slurm
         .sbatch(&script_path, &name, &job_dir, &env)
         .await
-        .map_err(|error| format!("sbatch refused the probe: {error:?}"))?;
+        .map_err(|error| match error {
+            SbatchError::Rejected(message) => format!("sbatch refused the probe: {message}"),
+            SbatchError::Unknown(message) => {
+                format!("unclear whether Slurm accepted the probe ({name}): {message}")
+            }
+        })?;
     let ended = wait(&slurm, &slurm_id, timeout, settings.timings.poll).await;
     let mut lines = Vec::new();
     match &ended {

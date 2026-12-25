@@ -268,7 +268,7 @@ struct ServeArgs {
     #[arg(long, default_value = "0.0.0.0:8765")]
     listen: String,
     /// Pairing code (default: read or generate <data-dir>/token).
-    #[arg(long, env = "NEURODESK_COMPUTE_TOKEN")]
+    #[arg(long, env = "NEURODESK_COMPUTE_TOKEN", hide_env_values = true)]
     token: Option<String>,
     /// Directory for jobs, token and TLS material (default: platform data dir).
     #[arg(long)]
@@ -753,20 +753,10 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
             .await
             .map_err(|error| format!("cannot start server: {error}"))?;
     }
-    // Before the server accepts jobs, which a stop must end even while Apptainer or Docker GPU checks hang.
-    let (apptainer, running) = tokio::select! {
-        started = async {
-            let apptainer = apptainer_problem(&config).await;
-            let running = server::start(config.clone())
-                .await
-                .map_err(|error| format!("cannot start server: {error}"))?;
-            Ok::<_, String>((apptainer, running))
-        } => started?,
-        _ = wait_for_shutdown() => {
-            println!("shutting down");
-            return Ok(());
-        }
-    };
+    let apptainer = apptainer_problem(&config).await;
+    let running = server::start(config.clone())
+        .await
+        .map_err(|error| format!("cannot start server: {error}"))?;
     let port = running.addr.port();
 
     println!("neurodesk-compute {}", compute_server::VERSION);

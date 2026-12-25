@@ -612,6 +612,35 @@ async fn sbatch_unknown_error_is_shown_while_reconciling_and_when_absent() {
 }
 
 #[tokio::test]
+async fn plugin_stderr_before_timeout_still_adopts_single_submission() {
+    let (mut harness, fake) = cluster(4).await;
+    let project = harness.project("plugin-noise").await;
+    fake.mode("sbatch", Some("lose_plugin_noise"));
+
+    let id = harness.accepted(&import(&project)).await;
+    let job = until(&harness, &id, |job| !job["scheduler"].is_null()).await;
+    let slurm_id = job["scheduler"]["id"].as_str().unwrap().to_string();
+    assert_eq!(fake.id_of(&id).as_deref(), Some(slurm_id.as_str()));
+    let dir = harness
+        .data()
+        .join("projects")
+        .join(&project)
+        .join(job["directory"].as_str().unwrap());
+    succeed(&fake, &slurm_id, &dir);
+    harness.wait_status(&id, "succeeded").await;
+
+    assert_eq!(
+        fake.calls()
+            .iter()
+            .filter(|call| call.starts_with("sbatch --parsable"))
+            .count(),
+        1,
+        "expected exactly one sbatch submission"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
 async fn a_job_accepted_before_midnight_is_found_after_it() {
     let (mut harness, fake) = cluster(4).await;
     let project = harness.project("midnight").await;
@@ -952,4 +981,25 @@ async fn check_slurm_reports_every_node_check() {
         .await
         .unwrap_err();
     assert!(error.contains("unknown profile"));
+
+    fake.mode("sbatch", Some("reject"));
+    let refused = super::probe::check(&settings, &data_dir, &[], "gpu-2", Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("sbatch refused the probe")
+            && refused.contains("Invalid partition name specified"),
+        "unexpected refusal message: {refused}"
+    );
+
+    fake.mode("sbatch", Some("lose_header"));
+    let unknown = super::probe::check(&settings, &data_dir, &[], "gpu-2", Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(
+        unknown.contains("unclear whether Slurm accepted the probe")
+            && unknown.contains("Header lengths are longer than data received")
+            && !unknown.contains("refused"),
+        "unexpected unknown-submit message: {unknown}"
+    );
 }

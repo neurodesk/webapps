@@ -890,105 +890,21 @@ fn serve_refuses_its_flags_before_it_tries_apptainer() {
 }
 
 #[test]
-fn stopping_serve_while_gpu_check_hangs_removes_test_container() {
-    let dir = tempfile::tempdir().unwrap();
-    let bin = dir.path().join("bin");
-    let data = dir.path().join("data");
-    std::fs::create_dir_all(&bin).unwrap();
-    let started = dir.path().join("started");
-    let removed = dir.path().join("removed");
-    let docker = bin.join("docker");
-    let script = format!(
-        r#"#!/bin/sh
-case "$1" in
-  info) printf ' Runtimes: io.containerd.runc.v2 nvidia runc\n Name: elsewhere\n'; exit 0 ;;
-  image) exit 0 ;;
-  rm) echo "$3" >> "{removed}"; exit 0 ;;
-  run)
-    name= last=
-    for word; do
-      [ "$last" != --name ] || name=$word
-      last=$word
-    done
-    echo "$name" > "{started}"
-    exec sleep 60 ;;
-  *) exit 0 ;;
-esac
-"#,
-        started = started.display(),
-        removed = removed.display()
-    );
-    std::fs::write(&docker, script).unwrap();
-    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-    let path = std::env::var("PATH").unwrap_or_default();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
-        .args([
-            "serve",
-            "--runner",
-            "docker",
-            "--image",
-            "works",
-            "--insecure-http",
-            "--listen",
-            "127.0.0.1:0",
-            "--data-dir",
-        ])
-        .arg(&data)
-        .env("PATH", format!("{}:{path}", bin.display()))
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-
-    let deadline = std::time::Instant::now() + Duration::from_secs(15);
-    let container_name = loop {
-        if let Ok(text) = std::fs::read_to_string(&started) {
-            let trimmed = text.trim();
-            if !trimmed.is_empty() {
-                break trimmed.to_string();
-            }
-        }
+fn help_hides_pairing_code_from_environment() {
+    let secret = "secret-env-token-marker";
+    for subcommand in ["doctor", "serve"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([subcommand, "--help"])
+            .env("NEURODESK_COMPUTE_TOKEN", secret)
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{subcommand} --help\n{text}");
         assert!(
-            std::time::Instant::now() < deadline,
-            "GPU check never started docker run"
+            !text.contains(secret),
+            "{subcommand} --help leaked NEURODESK_COMPUTE_TOKEN:\n{text}"
         );
-        std::thread::sleep(Duration::from_millis(20));
-    };
-
-    // Send SIGTERM to stop the server while the GPU check is hanging.
-    let status = std::process::Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "server did not exit on SIGTERM"
-        );
-        std::thread::sleep(Duration::from_millis(20));
     }
-
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let was_removed = loop {
-        let text = std::fs::read_to_string(&removed).unwrap_or_default();
-        if text.lines().any(|line| line == container_name) {
-            break true;
-        }
-        if std::time::Instant::now() >= deadline {
-            break false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    assert!(
-        was_removed,
-        "test container {container_name} was left running after server stop"
-    );
 }
 
 #[test]

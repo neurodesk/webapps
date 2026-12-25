@@ -62,6 +62,9 @@ case "$mode" in
   lose_prefixed) echo "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation" >&2; exit 1 ;;
   lose_header) echo "sbatch: error: Batch job submission failed: Header lengths are longer than data received" >&2; exit 1 ;;
   lose_auth) echo "sbatch: error: Batch job submission failed: Protocol authentication error" >&2; exit 1 ;;
+  lose_plugin_noise)
+    printf 'site plugin: permission denied reading optional configuration\nsbatch: error: Batch job submission failed: Socket timed out on send/recv operation\n' >&2
+    exit 1 ;;
   hang) exec sleep 30 ;;
 esac
 echo "$id"
