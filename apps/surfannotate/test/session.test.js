@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   writeSession, readSession, sessionFits, sessionFromGiftiMetadata, SESSION_FORMAT,
-  SESSION_METADATA_KEY
+  SESSION_METADATA_KEY, buildTopologyKey, parseTopologyKey
 } from '../src/io/session.js';
 import { writeGiftiLabel } from '../src/io/gifti.js';
 
@@ -86,4 +86,33 @@ test('a .label.gii without the entry yields null, not a throw', async () => {
   const xml = await writeGiftiLabel(new Int32Array(2), [{ key: 1, name: 'V1', rgba: [1, 0, 0, 1] }]);
   assert.equal(sessionFromGiftiMetadata(xml), null);
   assert.equal(sessionFromGiftiMetadata('<GIFTI/>'), null);
+});
+
+test('fsaverage left and right hemispheres with identical triangulation get distinct topology keys and refuse cross-hemisphere sessions', () => {
+  const lhKey = buildTopologyKey(10242, 'sha256:same', 'lh');
+  const rhKey = buildTopologyKey(10242, 'sha256:same', 'rh');
+  assert.notEqual(lhKey, rhKey);
+  assert.deepEqual(parseTopologyKey(lhKey), { vertexCount: 10242, hash: 'sha256:same', hemisphere: 'lh' });
+  assert.deepEqual(parseTopologyKey(rhKey), { vertexCount: 10242, hash: 'sha256:same', hemisphere: 'rh' });
+
+  const lhSession = readSession(writeSession({
+    rois: ROIS,
+    mesh: { numVertices: 10242, numTriangles: 20480, sourceFile: 'lh.pial', triangleHash: 'sha256:same', hemisphere: 'lh' },
+    topologyKey: lhKey
+  }));
+  // Same hemisphere (e.g. lh.inflated) fits.
+  assert.deepEqual(sessionFits(lhSession, { vertexCount: 10242, topologyKey: lhKey, hemisphere: 'lh' }), { ok: true });
+  // Opposite hemisphere with identical triangle hash is refused.
+  const cross = sessionFits(lhSession, { vertexCount: 10242, topologyKey: rhKey, hemisphere: 'rh' });
+  assert.equal(cross.ok, false);
+  assert.match(cross.reason, /left hemisphere.*right hemisphere/);
+  // Legacy session saved without :lh suffix but with sourceFile lh.pial is still refused on rh.
+  const legacyLh = readSession(writeSession({
+    rois: ROIS,
+    mesh: { numVertices: 10242, numTriangles: 20480, sourceFile: 'lh.pial', triangleHash: 'sha256:same' },
+    topologyKey: '10242:sha256:same'
+  }));
+  assert.equal(sessionFits(legacyLh, { vertexCount: 10242, topologyKey: rhKey, hemisphere: 'rh' }).ok, false);
+  // Unnamed surface (unknown hemisphere) stays compatible when triangulation matches.
+  assert.deepEqual(sessionFits(legacyLh, { vertexCount: 10242, topologyKey: '10242:sha256:same' }), { ok: true });
 });

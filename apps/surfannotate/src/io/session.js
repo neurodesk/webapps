@@ -12,10 +12,53 @@
 // .label header is one line and .annot has only a colour-table filename
 // string, so neither carries it.
 
+import { hemispherePrefix } from './naming.js';
+
 export const SESSION_FORMAT = 'surfannotate-session/1';
 
 /** The GIfTI MetaData name the session is stored under. */
 export const SESSION_METADATA_KEY = 'SurfAnnotateSession';
+
+/**
+ * Key that groups surfaces sharing vertex indexing and hemisphere.
+ *
+ * fsaverage left and right hemispheres share an identical triangle list, so
+ * vertex count + triangle hash alone collides across hemispheres. Including
+ * the hemisphere keeps lh and rh sessions separate while surfaces with an
+ * unknown hemisphere stay compatible with legacy "<count>:<hash>" keys.
+ *
+ * @param {number} vertexCount
+ * @param {string} triangleHash
+ * @param {'lh'|'rh'|''} [hemisphere]
+ * @returns {string}
+ */
+export function buildTopologyKey(vertexCount, triangleHash, hemisphere = '') {
+  const hemi = hemisphere === 'lh' || hemisphere === 'rh' ? hemisphere : '';
+  return hemi ? `${vertexCount}:${triangleHash}:${hemi}` : `${vertexCount}:${triangleHash}`;
+}
+
+/**
+ * Split a topology key into its vertex count, triangle hash (which itself may
+ * contain colons, e.g. "sha256:..."), and optional hemisphere suffix.
+ *
+ * @param {string} key
+ * @returns {{vertexCount: number, hash: string, hemisphere: 'lh'|'rh'|''}}
+ */
+export function parseTopologyKey(key) {
+  const text = String(key || '');
+  const firstColon = text.indexOf(':');
+  if (firstColon < 0) {
+    return { vertexCount: Number(text), hash: '', hemisphere: '' };
+  }
+  const vertexCount = Number(text.slice(0, firstColon));
+  let hash = text.slice(firstColon + 1);
+  let hemisphere = '';
+  if (hash.endsWith(':lh') || hash.endsWith(':rh')) {
+    hemisphere = hash.slice(-2);
+    hash = hash.slice(0, -3);
+  }
+  return { vertexCount, hash, hemisphere };
+}
 
 /**
  * @typedef {object} SessionRoi
@@ -136,8 +179,11 @@ export function readSession(text) {
  * @returns {{ok: true} | {ok: false, reason: string}}
  */
 export function sessionFits(session, surface) {
-  const [count] = String(session.topologyKey || '').split(':');
-  const vertexCount = Number(count) || session.mesh?.numVertices;
+  const parsedSession = parseTopologyKey(session.topologyKey);
+  const parsedSurface = parseTopologyKey(surface.topologyKey);
+  const vertexCount = Number.isFinite(parsedSession.vertexCount) && parsedSession.vertexCount > 0
+    ? parsedSession.vertexCount
+    : session.mesh?.numVertices;
   if (!Number.isFinite(vertexCount)) {
     return { ok: false, reason: 'the session does not say which surface it was drawn on' };
   }
@@ -152,11 +198,31 @@ export function sessionFits(session, surface) {
     .concat(session.points.map((point) => point.vertex))
     .some((v) => v >= surface.vertexCount);
   if (outOfRange) return { ok: false, reason: 'the session refers to vertices this surface lacks' };
-  if (session.topologyKey && surface.topologyKey && session.topologyKey !== surface.topologyKey) {
+  if (parsedSession.hash && parsedSurface.hash && parsedSession.hash !== parsedSurface.hash) {
     return {
       ok: false,
       reason: 'the surface has the same number of vertices but a different triangulation, ' +
         'so it is not the surface the session was drawn on'
+    };
+  }
+  const sessionHemi = parsedSession.hemisphere
+    || session.mesh?.hemisphere
+    || hemispherePrefix({
+      anatomicalStructure: session.mesh?.structure || '',
+      filename: session.mesh?.sourceFile || ''
+    });
+  const surfaceHemi = parsedSurface.hemisphere
+    || surface.hemisphere
+    || hemispherePrefix({
+      anatomicalStructure: surface.anatomicalStructure || '',
+      filename: surface.filename || ''
+    });
+  if (sessionHemi && surfaceHemi && sessionHemi !== surfaceHemi) {
+    const label = (hemi) => (hemi === 'lh' ? 'left' : 'right');
+    return {
+      ok: false,
+      reason: `the session was drawn on the ${label(sessionHemi)} hemisphere; ` +
+        `this surface is the ${label(surfaceHemi)} hemisphere`
     };
   }
   return { ok: true };

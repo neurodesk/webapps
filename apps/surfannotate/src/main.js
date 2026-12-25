@@ -50,12 +50,15 @@ import { writeGiftiLabel, maskToLabelArray } from './io/gifti.js';
 import { writeFreeSurferAnnot, uniqueAnnotColors } from './io/freesurferAnnot.js';
 import { parcellationLabels } from './io/parcellationExport.js';
 import {
-  writeSession, readSession, sessionFits, sessionFromGiftiMetadata, SESSION_METADATA_KEY
+  writeSession, readSession, sessionFits, sessionFromGiftiMetadata, SESSION_METADATA_KEY,
+  buildTopologyKey
 } from './io/session.js';
 import { writePointsJson, hashTriangles } from './io/points.js';
 import { isCurvFormat, readCurvValues } from './io/freesurferCurv.js';
+import { extractOverlayFrame, robustRange } from './io/overlayValues.js';
 import {
-  exportStem as buildExportStem, hasAnatomicalCoordinates, surfaceKind, FLAT, SPHERE, INFLATED
+  exportStem as buildExportStem, hasAnatomicalCoordinates, hemispherePrefix,
+  surfaceKind, FLAT, SPHERE, INFLATED
 } from './io/naming.js';
 import { classifyFile, SNIFF_BYTES, SURFACE, OVERLAY, MASK, UNKNOWN } from './io/classify.js';
 
@@ -134,6 +137,9 @@ const ui = {
   overlayInput: el('overlayInput'),
   overlayList: el('overlayList'),
   overlaySelectedHint: el('overlaySelectedHint'),
+  overlayFrameRow: el('overlayFrameRow'),
+  overlayFrameLabel: el('overlayFrameLabel'),
+  overlayFrame: el('overlayFrame'),
   overlayOpacity: el('overlayOpacity'),
   overlayColormap: el('overlayColormap'),
   overlayFlip: el('overlayFlip'),
@@ -1025,6 +1031,33 @@ async function init() {
     setStatus('Colour range reset to the 2nd–98th percentile');
   });
 
+  ui.overlayFrame.addEventListener('change', () => {
+    const entry = activeSurface();
+    const overlay = activeOverlay();
+    if (!entry || !overlay || overlay.frameCount <= 1 || !overlay.allValues) return;
+    const requested = Math.round(Number(ui.overlayFrame.value));
+    if (!Number.isFinite(requested)) {
+      ui.overlayFrame.value = String(overlay.frameIndex + 1);
+      return;
+    }
+    const frameIndex = Math.min(Math.max(0, requested - 1), overlay.frameCount - 1);
+    ui.overlayFrame.value = String(frameIndex + 1);
+    overlay.frameIndex = frameIndex;
+    overlay.baseValues = extractOverlayFrame(
+      overlay.allValues, entry.geometry.vertexCount, frameIndex
+    );
+    overlay.autoRange = robustRange(overlay.baseValues);
+    state.overlayAutoRange = overlay.autoRange;
+    setOverlayWindow(overlay.layer, overlay.autoRange.low, overlay.autoRange.high);
+    const snapped = applyColormapWindow();
+    if (!snapped) {
+      showOverlayRange(overlay.layer);
+      commitOverlay();
+      renderColorLegend();
+    }
+    setStatus(`Showing map ${frameIndex + 1} of ${overlay.frameCount} of ${overlay.name}`);
+  });
+
   // Only the overlay changes, so there is no need to recomposite the mesh.
   ui.markerShape.addEventListener('change', scheduleMarkers);
   ui.markerColor.addEventListener('change', scheduleMarkers);
@@ -1134,9 +1167,14 @@ async function loadSurface(file, { assertCurrent = () => {}, rethrow = false } =
     // the only case the test runs in: a cut surface has no far side to hide a
     // marker on.
     const normals = vertexNormals(mesh);
+    const hemisphere = hemispherePrefix({
+      anatomicalStructure: mesh.anatomicalStructurePrimary || '',
+      filename: file.name
+    });
     const entry = {
       id: state.nextId++,
       name: file.name,
+      hemisphere,
       mesh,
       geometry,
       graph,
@@ -1159,11 +1197,13 @@ async function loadSurface(file, { assertCurrent = () => {}, rethrow = false } =
         numVertices: geometry.vertexCount,
         numTriangles: geometry.triangles.length / 3,
         sourceFile: file.name,
-        triangleHash
+        triangleHash,
+        ...(hemisphere ? { hemisphere } : {})
       },
-      // Two surfaces are interchangeable for ROI purposes exactly when they
-      // have the same vertices in the same order joined the same way.
-      topologyKey: `${geometry.vertexCount}:${triangleHash}`
+      // Two surfaces are interchangeable for ROI purposes when they share
+      // vertex count, triangulation, and hemisphere (fsaverage lh and rh share
+      // one triangle list and must not share ROIs).
+      topologyKey: buildTopologyKey(geometry.vertexCount, triangleHash, hemisphere)
     };
 
     attachLabelLayer(mesh, entry.labelValues, currentLabelTable());
@@ -1196,9 +1236,13 @@ async function loadSurface(file, { assertCurrent = () => {}, rethrow = false } =
       ? ` Border points carried over from ${state.surfaces.filter(
         (s) => s.topologyKey === entry.topologyKey).length - 1} matching surface(s).`
       : '';
+    const elsewhere = state.rois.filter((roi) => roi.topologyKey !== entry.topologyKey);
+    const otherRoisNote = elsewhere.length
+      ? ` ${elsewhere.length} ROI(s) on other surfaces are not shown here and reappear when you switch back.`
+      : '';
     // Being able to close an ROI on the cut edge changes what the user can do; say so.
     setStatus(`${file.name}: ${geometry.vertexCount.toLocaleString()} vertices.${openCount > 0 ? ' This surface is cut.' : ''}`, {
-      detail: `${(geometry.triangles.length / 3).toLocaleString()} faces.${note}${carried}`
+      detail: `${(geometry.triangles.length / 3).toLocaleString()} faces.${note}${carried}${otherRoisNote}`
     });
   } catch (error) {
     if (mesh && !state.surfaces.some(entry => entry.mesh === mesh)) state.nv.removeMesh(mesh);
@@ -1383,6 +1427,9 @@ async function addOverlay(file, { assertCurrent, rethrow = false, targetEntry = 
       // The mask is written into layer.values, so the originals have to survive
       // somewhere — this is the only copy of what the file actually said.
       baseValues: initialLayerState.values,
+      allValues: initialLayerState.frames?.values ?? null,
+      frameCount: initialLayerState.frames?.count ?? 1,
+      frameIndex: 0,
       baseTransparentBelowCalMin: initialLayerState.transparentBelowCalMin,
       maskedBuffer: null,
       // Curvature is the anatomy the mask is meant to reveal, not data to be
@@ -1418,7 +1465,8 @@ async function addOverlay(file, { assertCurrent, rethrow = false, targetEntry = 
         : 0;
       const sharedNote = shared ? ` Applied to ${shared} matching surface${shared === 1 ? '' : 's'} too.` : '';
       const displayedRange = overlayLayerState(layer).range;
-      setStatus(`Overlay ${file.name} loaded`, {
+      const mapSuffix = overlay.frameCount > 1 ? ` (map 1 of ${overlay.frameCount})` : '';
+      setStatus(`Overlay ${file.name} loaded${mapSuffix}`, {
         detail: (snapped
           ? snapped.note
           : `Display window ${displayedRange.low.toFixed(3)} to ${displayedRange.high.toFixed(3)}.`)
@@ -1679,6 +1727,9 @@ function cloneOverlayTo(target, source) {
     opacity: source.opacity,
     autoRange: source.autoRange,
     baseValues: layer.values,
+    allValues: source.allValues,
+    frameCount: source.frameCount,
+    frameIndex: source.frameIndex,
     baseTransparentBelowCalMin: source.baseTransparentBelowCalMin,
     maskedBuffer: null,
     ignoreMask: source.ignoreMask,
@@ -1711,6 +1762,13 @@ function syncOverlaySettings(from, to) {
     overlay.visible = sibling.visible;
     overlay.opacity = sibling.opacity;
     overlay.ignoreMask = sibling.ignoreMask;
+    if (sibling.frameIndex !== overlay.frameIndex && overlay.allValues) {
+      overlay.frameIndex = sibling.frameIndex;
+      overlay.baseValues = extractOverlayFrame(
+        overlay.allValues, to.geometry.vertexCount, overlay.frameIndex
+      );
+      overlay.autoRange = sibling.autoRange;
+    }
     setOverlayDisplay(state.nv, to.mesh, overlay.layer, {
       colormap: siblingState.colormap,
       opacity: overlay.visible ? overlay.opacity : 0
@@ -1739,6 +1797,17 @@ function syncOverlayControls() {
   ui.overlayOpacity.disabled = !overlay;
 
   ui.overlaySelectedHint.hidden = !overlay;
+  const multiFrame = Boolean(overlay && overlay.frameCount > 1);
+  ui.overlayFrameRow.hidden = !multiFrame;
+  ui.overlayFrame.disabled = !multiFrame;
+  if (multiFrame) {
+    ui.overlayFrameLabel.textContent = `Map (1–${overlay.frameCount})`;
+    ui.overlayFrame.max = String(overlay.frameCount);
+    ui.overlayFrame.value = String(overlay.frameIndex + 1);
+  } else {
+    ui.overlayFrameLabel.textContent = 'Map';
+    ui.overlayFrame.value = '1';
+  }
   if (overlay) {
     const layerState = overlayLayerState(overlay.layer);
     ui.overlaySelectedHint.textContent = `Editing ${overlay.name}.`;
@@ -2839,7 +2908,9 @@ async function importRois(file, { rethrow = false } = {}) {
     return;
   }
   const fit = sessionFits(session, {
-    vertexCount: entry.geometry.vertexCount, topologyKey: entry.topologyKey
+    vertexCount: entry.geometry.vertexCount,
+    topologyKey: entry.topologyKey,
+    hemisphere: entry.hemisphere
   });
   if (!fit.ok) {
     if (rethrow) throw new Error(fit.reason);
