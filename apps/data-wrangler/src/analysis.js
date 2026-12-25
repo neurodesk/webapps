@@ -2,13 +2,24 @@ import { missing } from '@neurodesk/datascience-core/table';
 import { column, unique, checkSize } from '@neurodesk/datascience-core/transform';
 
 const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const INTEGER_TEXT = /^[+-]?\d+$/;
+const LEADING_ZERO = /^[+-]?0\d+$/;
+
+function isSafeNumericText(text) {
+  if (!text || LEADING_ZERO.test(text) || !DECIMAL_TEXT.test(text)) return false;
+  const num = Number(text);
+  if (!Number.isFinite(num)) return false;
+  if (INTEGER_TEXT.test(text) && !Number.isSafeInteger(num)) return false;
+  return true;
+}
 
 export function analyze(table, p) {
   const i = column(table, p.column);
-  const numeric = table.columns[i].numeric;
+  const columnMeta = table.columns[i];
+  const numeric = columnMeta.numeric;
   const ordered = ['Greater than', 'Less than'].includes(p.filter);
   const valueText = p.value.trim();
-  const numericEquals = numeric && valueText !== '' && DECIMAL_TEXT.test(valueText) && Number.isFinite(Number(valueText));
+  const numericEquals = numeric && !columnMeta.identifier && isSafeNumericText(valueText);
   const numericValue = numericEquals ? Number(valueText) : NaN;
   if (ordered && (!numeric || !valueText || !Number.isFinite(Number(valueText)))) {
     throw new Error('Choose a numeric filter column and enter a numeric threshold.');
@@ -20,7 +31,12 @@ export function analyze(table, p) {
   let rows = table.rows.filter(row => {
     if (p.filter === 'All') return true;
     if (p.filter === 'Equals') {
-      if (numericEquals) return !missing(row[i]) && Number(row[i]) === numericValue;
+      if (numericEquals) {
+        if (missing(row[i])) return false;
+        const cell = row[i].trim();
+        if (!isSafeNumericText(cell)) return cell === valueText;
+        return Number(cell) === numericValue;
+      }
       return row[i].trim() === valueText;
     }
     if (missing(row[i])) return false;

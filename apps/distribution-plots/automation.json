@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Plot distributions",
-      "description": "Inspect quartiles, spread, individual observations and a Gaussian kernel density estimate. The raincloud combines these layers.",
+      "description": "Inspect quartiles, spread, individual observations and a Gaussian kernel density estimate. The raincloud combines these layers. Excluded incomplete rows are reported; literal categories keep codes such as NA and ?.",
       "mode": "batch",
       "inputs": {
         "dataset": {
@@ -41,6 +41,11 @@
             "Swarm"
           ],
           "description": "Plot."
+        },
+        "literalCategories": {
+          "type": "boolean",
+          "default": false,
+          "description": "Treat NA, N/A, NaN, null and ? as literal categories."
         }
       },
       "artifacts": {

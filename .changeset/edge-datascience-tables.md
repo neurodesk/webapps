@@ -1,17 +1,19 @@
 ---
 "@neurodesk/datascience-core": patch
 "pivot-tables": patch
+"distribution-plots": patch
 "data-wrangler": patch
 "network-explorer": patch
+"table-join": patch
 ---
 
-Improve shared table parsing, column defaults, workspace controls, chart axis labels and Python package error reporting across Data Science apps:
+Improve table loading, default settings, charts and error reporting across Data Science apps:
 
-- Detect semicolon-separated CSV files (including decimal commas) and name blank headers such as R `write.csv()` and pandas `to_csv()` index columns.
-- Treat `?` as missing in JS and Python table analysis, log almost-numeric text columns, and leave identifier columns (`rownames`, `Unnamed: 0`, `rank`, sequential `0..n-1`/`1..n`) and mostly-missing numeric columns unchecked by default while naming the worst-missing column when complete rows are insufficient.
-- Preserve valid method choices (`Summary`, `Calculation`, colour) across manual table loads, reset `Filter`/`Rename` when the active column changes, and re-tick an auto-excluded predictor when the target or group column changes.
-- Support adding multi-table inputs one at a time, swapping table order, and preferring shared key columns with value overlap in Table Join.
-- Format ISO-8601 timestamp and shared-prefix chart axis labels so tick labels stay readable, and collect full Pyodide package load errors with retry guidance.
-- In Pivot Tables, report excluded rows and add an option to treat `NA`, `N/A`, `NaN` and `null` as literal categories.
-- In Data Wrangler, compare `Equals` numerically on numeric columns and by trimmed text otherwise.
-- In Network Explorer, prefer `Source`/`Target` and value-overlapping columns, trim node whitespace, keep literal `NA` node names, and report skipped rows.
+- Detect semicolon-separated CSV files, skip Excel `sep=` headers, convert European decimal commas and thousands dots with visible notices, and name blank headers.
+- Treat `?` as missing in table analyses, leave `rownames`, `Unnamed: 0`, unique `rank`, blank-header row indices and mostly missing numeric columns unchecked by default, and name the worst-missing column when too few complete rows remain.
+- Keep user-chosen `Summary`, `Calculation` and colour settings across table loads, reset `Filter` and `Rename` when the column changes, and re-tick an auto-excluded predictor when the target or group changes.
+- Allow dropping or choosing multi-table inputs one at a time, swapping tables together with their keys, and preferring shared key columns in Table Join.
+- Format ISO-8601 timestamp and shared-prefix axis labels cleanly and show full download errors with retry advice when Python packages fail to load.
+- Report excluded rows and add a literal-categories option in Pivot Tables and Distribution Plots.
+- Compare `Equals` numerically on ordinary numeric columns and by trimmed text on identifiers and text columns in Data Wrangler.
+- Prefer `Source`/`Target` and overlapping node columns, trim node whitespace, keep literal `NA` node names, and report skipped rows in Network Explorer.

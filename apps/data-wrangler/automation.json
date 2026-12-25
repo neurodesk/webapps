@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Transform table",
-      "description": "Filter or sort by one field. Optionally rename it and calculate a numeric column using a second operand. Equality compares numbers on numeric columns and trimmed text otherwise. Ordered filters require numbers.",
+      "description": "Filter or sort by one field. Optionally rename it and calculate a numeric column using a second operand. Equality compares numbers on non-identifier numeric columns (within safe integer precision) and trimmed text otherwise. Ordered filters require numbers.",
       "mode": "batch",
       "inputs": {
         "dataset": {

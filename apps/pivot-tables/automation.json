@@ -51,7 +51,7 @@
         "literalCategories": {
           "type": "boolean",
           "default": false,
-          "description": "Treat NA, N/A, NaN and null as literal categories."
+          "description": "Treat NA, N/A, NaN, null and ? as literal categories."
         }
       },
       "artifacts": {

@@ -45,4 +45,32 @@ test('Equals compares numbers on numeric columns and trimmed text on text column
   });
   assert.equal(textEq.stats.Kept, 2);
   assert.deepEqual(textEq.rows.map(row => row[1]), ['1', '3']);
+
+  const bigIds = parseTable('tweet_id,x\n100000000000000001,1\n100000000000000002,2\n100000000000000003,3');
+  const bigEq = analyze(bigIds, {
+    column: 'tweet_id',
+    filter: 'Equals',
+    value: '100000000000000001',
+    sort: 'Original',
+    rename: '',
+    calculate: 'None',
+    operand: 'x',
+    newName: 'derived',
+  });
+  assert.equal(bigEq.stats.Kept, 1);
+  assert.deepEqual(bigEq.rows[0], ['100000000000000001', '1']);
+
+  const zips = parseTable('zip,x\n02139,1\n2139,2\n10001,3');
+  const zipEq = analyze(zips, {
+    column: 'zip',
+    filter: 'Equals',
+    value: '02139',
+    sort: 'Original',
+    rename: '',
+    calculate: 'None',
+    operand: 'x',
+    newName: 'derived',
+  });
+  assert.equal(zipEq.stats.Kept, 1);
+  assert.deepEqual(zipEq.rows[0], ['02139', '1']);
 });
