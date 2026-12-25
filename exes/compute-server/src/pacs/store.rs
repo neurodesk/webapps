@@ -6259,6 +6259,37 @@ impl PacsStore {
         Ok(transfer_snapshot(&snap))
     }
 
+    /// Verifies inside `self.state` that no worker is active for `id` and that
+    /// the transfer's `sequence` has not changed since `retry_transfer` first
+    /// read it, so a concurrent pause or state transition cannot be bypassed.
+    fn check_retry_commit_locked(
+        &self,
+        st: &PersistedState,
+        id: &str,
+        expected_seq: u64,
+    ) -> Result<(), ApiError> {
+        if self.active_transfers.lock().unwrap().contains_key(id) {
+            return Err(ApiError::conflict(
+                "transfer is already in progress; wait for it to settle before retrying",
+            ));
+        }
+        let t = st
+            .transfers
+            .get(id)
+            .ok_or_else(|| ApiError::not_found("no such transfer"))?;
+        if t.sequence != expected_seq {
+            if t.state == TransferState::Paused {
+                return Err(ApiError::transfer_paused(
+                    "delivery transfer is paused; operator authorization is required to resume",
+                ));
+            }
+            return Err(ApiError::conflict(
+                "transfer is already in progress; wait for it to settle before retrying",
+            ));
+        }
+        Ok(())
+    }
+
     /// `POST /api/v1/dicom/transfers/{id}/retry`
     pub async fn retry_transfer(
         &self,
@@ -6290,7 +6321,7 @@ impl PacsStore {
             }
         }
 
-        let (direction, node_id, resource_id, state, expected_rev) = {
+        let (direction, node_id, resource_id, state, expected_rev, expected_seq) = {
             let st = self.state.lock().unwrap();
             if let Some(tomb) = st.expired_tombstones.get(&format!("transfer:{id}")) {
                 if tomb.owner == owner {
@@ -6312,6 +6343,7 @@ impl PacsStore {
                 t.resource_id.clone(),
                 t.state,
                 t.profile_revision.clone(),
+                t.sequence,
             )
         };
 
@@ -6383,16 +6415,12 @@ impl PacsStore {
                 }
                 let snap = {
                     let mut st = self.state.lock().unwrap();
-                    if self.active_transfers.lock().unwrap().contains_key(id)
-                        || st.transfers.get(id).is_some_and(|t| t.state.is_active())
-                    {
-                        return Err(ApiError::conflict(
-                            "transfer is already in progress; wait for it to settle before retrying",
-                        ));
-                    }
+                    self.check_retry_commit_locked(&st, id, expected_seq)?;
                     if !st.retrievals.contains_key(&resource_id) {
                         return Err(ApiError::not_found("no such retrieval"));
                     }
+                    let prev_retrieval = st.retrievals.get(&resource_id).cloned();
+                    let prev_transfer = st.transfers.get(id).cloned();
                     if let Some(r) = st.retrievals.get_mut(&resource_id) {
                         r.status = RetrievalStatus::Queued;
                         r.error = None;
@@ -6407,16 +6435,18 @@ impl PacsStore {
                     t.sequence += 1;
                     let expires = t.expires_at.clone();
                     let snap = transfer_snapshot(t);
-                    Self::save_idempotency(
-                        &mut st,
-                        owner,
-                        &format!("retry:{id}"),
-                        key,
-                        &req_digest,
-                        id,
-                        &expires,
-                    );
-                    self.persist_state(&st)?;
+                    let route = format!("retry:{id}");
+                    Self::save_idempotency(&mut st, owner, &route, key, &req_digest, id, &expires);
+                    if let Err(err) = self.persist_state(&st) {
+                        if let Some(prev) = prev_retrieval {
+                            st.retrievals.insert(resource_id.clone(), prev);
+                        }
+                        if let Some(prev) = prev_transfer {
+                            st.transfers.insert(id.to_string(), prev);
+                        }
+                        st.idempotency.remove(&format!("{owner}:{route}:{key}"));
+                        return Err(err);
+                    }
                     snap
                 };
                 let _ = self.work_tx.send(WorkItem::Retrieve {
@@ -6477,13 +6507,8 @@ impl PacsStore {
                 }
                 let snap = {
                     let mut st = self.state.lock().unwrap();
-                    if self.active_transfers.lock().unwrap().contains_key(id)
-                        || st.transfers.get(id).is_some_and(|t| t.state.is_active())
-                    {
-                        return Err(ApiError::conflict(
-                            "transfer is already in progress; wait for it to settle before retrying",
-                        ));
-                    }
+                    self.check_retry_commit_locked(&st, id, expected_seq)?;
+                    let prev_transfer = st.transfers.get(id).cloned();
                     let t = st
                         .transfers
                         .get_mut(id)
@@ -6525,16 +6550,15 @@ impl PacsStore {
                     t.sequence += 1;
                     let expires = t.expires_at.clone();
                     let snap = transfer_snapshot(t);
-                    Self::save_idempotency(
-                        &mut st,
-                        owner,
-                        &format!("retry:{id}"),
-                        key,
-                        &req_digest,
-                        id,
-                        &expires,
-                    );
-                    self.persist_state(&st)?;
+                    let route = format!("retry:{id}");
+                    Self::save_idempotency(&mut st, owner, &route, key, &req_digest, id, &expires);
+                    if let Err(err) = self.persist_state(&st) {
+                        if let Some(prev) = prev_transfer {
+                            st.transfers.insert(id.to_string(), prev);
+                        }
+                        st.idempotency.remove(&format!("{owner}:{route}:{key}"));
+                        return Err(err);
+                    }
                     snap
                 };
                 let _ = self.work_tx.send(WorkItem::Deliver {
@@ -7464,5 +7488,334 @@ mod tests {
         let t = st.transfers.get("tr-1").unwrap();
         assert_eq!(t.objects[0].status, SlotTransferStatus::Unsent);
         assert!(!t.objects[0].dispatch_intent_persisted);
+    }
+
+    #[test]
+    fn retry_commit_rejects_paused_bypass_and_sequence_drift() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(
+            Sessions::load(
+                dir.path(),
+                crate::auth::SessionPolicy {
+                    single_owner: false,
+                    idle: Duration::from_secs(3600),
+                },
+            )
+            .unwrap(),
+        );
+        let config = PacsConfig {
+            limits: crate::pacs::config::PacsLimits {
+                owner_bytes: 64 * 1024,
+                installation_bytes: 128 * 1024,
+                max_instances: 8,
+                retention_seconds: 3600,
+                search_seconds: 300,
+                max_search_results: 10,
+                receiver_spool_bytes: 128 * 1024,
+            },
+            audit: crate::pacs::config::AuditPolicy {
+                enabled: true,
+                retention_days: 30,
+                include_protected_identifiers: false,
+            },
+            cleanup: crate::pacs::config::CleanupPolicy {
+                enabled: true,
+                duplicate_prevention_seconds: 3600,
+                allow_protected_delivery_records: true,
+            },
+            nodes: Vec::new(),
+        };
+        let store = PacsStore::open_offline(dir.path(), config, None, sessions).unwrap();
+        let now = iso(now_utc());
+        let later = iso(now_utc() + chrono::Duration::hours(1));
+        {
+            let mut st = store.state.lock().unwrap();
+            st.transfers.insert(
+                "tr-del".into(),
+                TransferRecord {
+                    transfer_id: "tr-del".into(),
+                    owner: "owner".into(),
+                    principal: "dr".into(),
+                    direction: TransferDirection::Delivery,
+                    resource_id: "exp-1".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    state: TransferState::Partial,
+                    sequence: 3,
+                    created_at: now.clone(),
+                    expires_at: later.clone(),
+                    cancellation_requested: false,
+                    objects: Vec::new(),
+                    aggregate_receipt: None,
+                    verification: VerificationRecord::default(),
+                    warnings: Vec::new(),
+                    error: None,
+                    revision_authorizations: Vec::new(),
+                    operator_authorized_resume: false,
+                },
+            );
+            st.transfers.insert(
+                "tr-ret".into(),
+                TransferRecord {
+                    transfer_id: "tr-ret".into(),
+                    owner: "owner".into(),
+                    principal: "dr".into(),
+                    direction: TransferDirection::Retrieval,
+                    resource_id: "ret-1".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    state: TransferState::Failed,
+                    sequence: 2,
+                    created_at: now,
+                    expires_at: later,
+                    cancellation_requested: false,
+                    objects: Vec::new(),
+                    aggregate_receipt: None,
+                    verification: VerificationRecord::default(),
+                    warnings: Vec::new(),
+                    error: None,
+                    revision_authorizations: Vec::new(),
+                    operator_authorized_resume: false,
+                },
+            );
+        }
+
+        // Delivery was read as Partial at sequence 3, then moved to Paused (sequence 4).
+        store.pause_transfer("tr-del", None);
+        {
+            let st = store.state.lock().unwrap();
+            let err = store
+                .check_retry_commit_locked(&st, "tr-del", 3)
+                .unwrap_err();
+            assert_eq!(err.code, "transfer-paused");
+            assert_eq!(st.transfers["tr-del"].state, TransferState::Paused);
+        }
+
+        // Retrieval was read as Failed at sequence 2, then moved to Ready (sequence 3).
+        {
+            let mut st = store.state.lock().unwrap();
+            let t = st.transfers.get_mut("tr-ret").unwrap();
+            t.state = TransferState::Ready;
+            t.sequence += 1;
+            let err = store
+                .check_retry_commit_locked(&st, "tr-ret", 2)
+                .unwrap_err();
+            assert_eq!(err.code, "conflict");
+            assert_eq!(st.transfers["tr-ret"].state, TransferState::Ready);
+        }
+    }
+
+    #[tokio::test]
+    async fn retry_persist_failure_rolls_back_state_and_allows_subsequent_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(
+            Sessions::load(
+                dir.path(),
+                crate::auth::SessionPolicy {
+                    single_owner: false,
+                    idle: Duration::from_secs(3600),
+                },
+            )
+            .unwrap(),
+        );
+        let (token, owner) = sessions.pair().unwrap();
+        let config = PacsConfig {
+            limits: crate::pacs::config::PacsLimits {
+                owner_bytes: 64 * 1024,
+                installation_bytes: 128 * 1024,
+                max_instances: 8,
+                retention_seconds: 3600,
+                search_seconds: 300,
+                max_search_results: 10,
+                receiver_spool_bytes: 128 * 1024,
+            },
+            audit: crate::pacs::config::AuditPolicy {
+                enabled: true,
+                retention_days: 30,
+                include_protected_identifiers: false,
+            },
+            cleanup: crate::pacs::config::CleanupPolicy {
+                enabled: true,
+                duplicate_prevention_seconds: 3600,
+                allow_protected_delivery_records: true,
+            },
+            nodes: vec![crate::pacs::config::PacsNodeConfig {
+                id: "lab".into(),
+                profile_revision: "r1".into(),
+                destination_identity: "orthanc-lab-1".into(),
+                destination_product: None,
+                viewer_product: None,
+                operations: vec![
+                    PacsOperation::Search,
+                    PacsOperation::Retrieve,
+                    PacsOperation::Store,
+                ],
+                output_families: vec!["derivedMR".into()],
+                verification: Vec::new(),
+                accepted_sop_classes: vec![crate::pacs::dicom::SOP_MR_IMAGE_STORAGE.into()],
+                accepted_transfer_syntaxes: vec![crate::pacs::dicom::TS_EXPLICIT_VR_LE.into()],
+                duplicate_policy: "reject".into(),
+                coercion_policy: "none".into(),
+                allowed_coercions: Vec::new(),
+                pixel_tolerance: 1e-3,
+                geometry_tolerance_mm: 1e-3,
+                adapter: crate::pacs::config::AdapterConfig::Memory {
+                    name: Some("lab".into()),
+                },
+            }],
+        };
+        let store = PacsStore::open_offline(dir.path(), config, None, sessions).unwrap();
+        store
+            .grant_owner(OwnerGrant {
+                owner: owner.clone(),
+                principal: "dr-test".into(),
+                node_id: "lab".into(),
+                operations: vec![
+                    PacsOperation::Search,
+                    PacsOperation::Retrieve,
+                    PacsOperation::Store,
+                ],
+                output_families: vec!["derivedMR".into()],
+                study_scope: StudyScope {
+                    allow_all_studies: true,
+                    patient_ids: Vec::new(),
+                    study_instance_uids: Vec::new(),
+                    modalities: Vec::new(),
+                },
+                granted_at: iso(now_utc()),
+                granted_by: "op".into(),
+            })
+            .unwrap();
+
+        let now = iso(now_utc());
+        let later = iso(now_utc() + chrono::Duration::hours(1));
+        {
+            let mut st = store.state.lock().unwrap();
+            st.retrievals.insert(
+                "ret-1".into(),
+                RetrievalRecord {
+                    retrieval_id: "ret-1".into(),
+                    transfer_id: "tr-ret".into(),
+                    owner: owner.clone(),
+                    principal: "dr-test".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    destination_identity: "orthanc-lab-1".into(),
+                    patient_id: "PAT1".into(),
+                    issuer_of_patient_id: String::new(),
+                    study_instance_uid: "1.2.3".into(),
+                    original_attributes: OriginalAttributes::default(),
+                    identity_established: true,
+                    status: RetrievalStatus::Ready,
+                    created_at: now.clone(),
+                    expires_at: later.clone(),
+                    inputs: Vec::new(),
+                    manifest_digest: Some("d".into()),
+                    error: None,
+                },
+            );
+            st.exports.insert(
+                "exp-1".into(),
+                ExportRecord {
+                    export_id: "exp-1".into(),
+                    retrieval_id: "ret-1".into(),
+                    owner: owner.clone(),
+                    principal: "dr-test".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    destination_identity: "orthanc-lab-1".into(),
+                    family: "derivedMR".into(),
+                    method: json!({}),
+                    result_digest: "res".into(),
+                    mapping: json!({}),
+                    referenced_seg: None,
+                    natural_key_digest: "nk".into(),
+                    source_inventory_digest: "si".into(),
+                    request_key_digest: "rk".into(),
+                    series_instance_uid: "1.2.3.1".into(),
+                    status: ExportStatus::Sealed,
+                    slots: vec![ExportSlotRecord {
+                        slot: 0,
+                        sop_instance_uid: "1.2.3.1.1".into(),
+                        sha256: Some("abc".into()),
+                        bytes: 10,
+                        sop_class_uid: Some(crate::pacs::dicom::SOP_MR_IMAGE_STORAGE.into()),
+                        transfer_syntax_uid: Some(crate::pacs::dicom::TS_EXPLICIT_VR_LE.into()),
+                        source_image_sop_uids: Vec::new(),
+                        segment_numbers: Vec::new(),
+                    }],
+                    manifest_digest: Some("m".into()),
+                    transfer_id: Some("tr-1".into()),
+                    created_at: now.clone(),
+                    expires_at: later.clone(),
+                },
+            );
+            st.transfers.insert(
+                "tr-1".into(),
+                TransferRecord {
+                    transfer_id: "tr-1".into(),
+                    owner: owner.clone(),
+                    principal: "dr-test".into(),
+                    direction: TransferDirection::Delivery,
+                    resource_id: "exp-1".into(),
+                    node_id: "lab".into(),
+                    profile_revision: "r1".into(),
+                    state: TransferState::Partial,
+                    sequence: 3,
+                    created_at: now,
+                    expires_at: later,
+                    cancellation_requested: false,
+                    objects: vec![TransferObjectRecord {
+                        slot: 0,
+                        sop_instance_uid: "1.2.3.1.1".into(),
+                        status: SlotTransferStatus::Rejected,
+                        dispatch_intent_persisted: true,
+                        adapter_operation_id: None,
+                        adapter_local_id: None,
+                        warning: None,
+                        error: Some("rejected".into()),
+                    }],
+                    aggregate_receipt: None,
+                    verification: VerificationRecord::default(),
+                    warnings: Vec::new(),
+                    error: None,
+                    revision_authorizations: Vec::new(),
+                    operator_authorized_resume: false,
+                },
+            );
+            store.persist_state(&st).unwrap();
+        }
+
+        // Provoke persist_state failure at retry commit via a directory at state.pending.
+        let pending = dir.path().join("pacs/state.pending");
+        fs::create_dir_all(&pending).unwrap();
+
+        let err = store
+            .retry_transfer(&owner, &token, "tr-1", "retry-k1")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "runner-unavailable");
+
+        {
+            let st = store.state.lock().unwrap();
+            let t = &st.transfers["tr-1"];
+            assert_eq!(t.state, TransferState::Partial);
+            assert_eq!(t.sequence, 3);
+            assert_eq!(t.objects[0].status, SlotTransferStatus::Rejected);
+            assert!(
+                !st.idempotency
+                    .contains_key(&format!("{owner}:retry:tr-1:retry-k1")),
+                "failed retry must remove its idempotency record"
+            );
+        }
+
+        // Once the obstacle is gone, retrying succeeds cleanly.
+        fs::remove_dir(&pending).unwrap();
+        let snap = store
+            .retry_transfer(&owner, &token, "tr-1", "retry-k1")
+            .await
+            .unwrap();
+        assert_eq!(snap["state"], "queued");
+        assert_eq!(snap["sequence"], 4);
     }
 }
