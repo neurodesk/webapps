@@ -1,4 +1,4 @@
-"""Regression tests for data science statistical models and edge-case fixes (F07)."""
+"""Regression tests for data science statistical models and edge-case fixes."""
 
 import csv
 import io

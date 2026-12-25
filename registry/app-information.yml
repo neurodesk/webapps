@@ -5337,7 +5337,7 @@ apps:
       - group: K-Means
         title: k-means++ seeding
         reference: "Arthur D, Vassilvitskii S. k-means++: The advantages of careful seeding. Proceedings of the Eighteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA). 2007, 1027–1035."
-        doi: 10.5555/1283383.1283494
+        url: https://dl.acm.org/doi/10.5555/1283383.1283494
       - group: K-Means
         title: Centring and scaling
         reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
