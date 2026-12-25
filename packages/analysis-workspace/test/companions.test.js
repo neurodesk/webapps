@@ -225,3 +225,55 @@ test("bindPrimaryCompanionGuard keeps companions when reading the new primary fa
     globalThis.Node = prevNode;
   }
 });
+
+test("bindPrimaryCompanionGuard still reports restoreWithUndo when workspace example reset hides companion before primary resolves", async () => {
+  const h = makeHarness([
+    { role: "primary", label: "primary volume", isPrimary: true },
+    { role: "secondary", label: "secondary volume", isPrimary: false },
+  ]);
+  const exampleSelector = {
+    async onLoad(example, helpers) {
+      await helpers.fetchFiles();
+      h.roles[0].filesInfo.hidden = false;
+      h.roles[0].filesInfo.textContent = "ex_tr1.nii.gz";
+      h.roles[1].filesInfo.hidden = false;
+      h.roles[1].filesInfo.textContent = "ex_tr2.nii.gz";
+    },
+  };
+  bindPrimaryCompanionGuard({
+    roles: h.roles,
+    inputSection: h.inputSection,
+    exampleSelector,
+    log: { log: (msg) => h.logs.push(msg) },
+    getStatusEl: () => h.statusEl,
+  });
+
+  const exTr1 = makeFile("ex_tr1.nii.gz", "example-tr1");
+  const exTr2 = makeFile("ex_tr2.nii.gz", "example-tr2");
+  await exampleSelector.onLoad(
+    {
+      files: [
+        { role: "primary", name: "ex_tr1.nii.gz" },
+        { role: "secondary", name: "ex_tr2.nii.gz" },
+      ],
+    },
+    { fetchFiles: async () => [exTr1, exTr2] }
+  );
+
+  // Simulate page-drop of a new primary where workspace.js's beforeExample reset hides
+  // secondaryFiles synchronously/in microtask 1 before companions.js's async IIFE resumes.
+  const dropPromise = Promise.resolve([makeFile("subject_b_tr1.nii", new Uint8Array(352))]);
+  const ev = new CustomEvent("nd-files", { detail: { files: dropPromise } });
+  Object.defineProperty(ev, "target", { value: h.roles[0].field });
+  h.inputSection.dispatchEvent(ev);
+  dropPromise.then(() => {
+    h.roles[1].filesInfo.hidden = true;
+    h.roles[1].filesInfo.textContent = "";
+    h.roles[0].filesInfo.textContent = "subject_b_tr1.nii";
+  });
+  await flush();
+
+  assert.ok(
+    h.undoEvents.some((e) => e.role === "secondary" && e.detail.restoreWithUndo === true && e.detail.files.length === 0)
+  );
+});

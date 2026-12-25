@@ -91,6 +91,16 @@ test("preload example parity, BSW/method switching, and field-drop Undo companio
   await expect(page.locator('#resultList [data-stage="rcbv"]')).toHaveCount(1);
   await expect(page.locator('#resultList [data-stage="k2"]')).toHaveCount(0);
 
+  // Page-drop another primary scan over the loaded example -> Undo restores the example scan
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(352)], "subj_ex_replace_dsc.nii", { type: "application/octet-stream" }));
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  });
+  await expect(page.locator("#imageFiles")).toContainText("subj_ex_replace_dsc.nii");
+  await page.locator(".nd-status-undo").click();
+  await expect(page.locator("#imageFiles")).toContainText("upenn_gbm_00007_dsc_3t_preload.nii.gz");
+
   // Load Subject A via picker, add ROI mask & AIF mask, then page-drop Subject B ->
   // stale masks clear -> Undo restores Subject A + ROI mask + AIF mask!
   await page.locator("#imageInput").setInputFiles({

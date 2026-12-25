@@ -278,8 +278,12 @@ export function bindPrimaryCompanionGuard({
                   if ((slotVersion.get(other.input) ?? 0) !== snapVersion) continue;
                   const curFiles = trackedFiles.get(other.input) ?? [];
                   if (!sameFileRefs(curFiles, snapFiles)) continue;
-                  if (!other.filesInfo || other.filesInfo.hidden) continue;
-                  other.clearBtn.click();
+                  // workspace.js's beforeExample reset may already have hidden other.filesInfo
+                  // before primaryPending resolved; still report the clear with restoreWithUndo
+                  // so pageDrop's Undo snapshot restores every example companion slot.
+                  if (other.filesInfo && !other.filesInfo.hidden) {
+                    other.clearBtn.click();
+                  }
                   trackedFiles.set(other.input, []);
                   bumpVersion(other.input);
                   reportInputFiles(other.input, [], { restoreWithUndo: true });
