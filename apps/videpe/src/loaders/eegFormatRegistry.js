@@ -16,9 +16,10 @@ const baseName = (filename) => filename.slice(0, filename.lastIndexOf('.'));
 
 /**
  * Extracts the referenced binary data filename (basename) from a BrainVision .vhdr header's
- * [Common Infos] DataFile entry, or returns null when absent.
+ * [Common Infos] DataFile entry, expanding BrainVision's `$b` placeholder to `headerBaseName`
+ * when provided, or returns null when absent.
  */
-export function parseVhdrDataFile(text) {
+export function parseVhdrDataFile(text, headerBaseName = null) {
   let section = '';
   for (const raw of String(text ?? '').split('\n')) {
     const line = raw.trim();
@@ -34,7 +35,10 @@ export function parseVhdrDataFile(text) {
     if (key.toLowerCase() === 'datafile') {
       const value = line.slice(eqIndex + 1).trim();
       if (!value) return null;
-      const leaf = value.split(/[\\/]/).pop()?.trim() ?? '';
+      let leaf = value.split(/[\\/]/).pop()?.trim() ?? '';
+      if (leaf && headerBaseName) {
+        leaf = leaf.replaceAll('$b', headerBaseName);
+      }
       return leaf || null;
     }
   }
@@ -167,8 +171,8 @@ export async function resolveEegFileCheck(files, initialCheck = checkEegFiles(fi
   const eeg = files.find((f) => f.name.toLowerCase().endsWith('.eeg'));
   if (!vhdr || !eeg || typeof vhdr.text !== 'function') return initialCheck;
   try {
-    const referenced = parseVhdrDataFile(await vhdr.text());
-    if (referenced && referenced === eeg.name) {
+    const referenced = parseVhdrDataFile(await vhdr.text(), baseName(vhdr.name));
+    if (referenced && referenced.toLowerCase() === eeg.name.toLowerCase()) {
       return { ...initialCheck, complete: true, warning: null };
     }
     if (referenced) {

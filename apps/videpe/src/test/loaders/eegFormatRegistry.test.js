@@ -296,4 +296,23 @@ describe('parseVhdrDataFile & resolveEegFileCheck', () => {
     expect(resNoField.complete).toBe(false);
     expect(resNoField.warning).toMatch(/mismatch/i);
   });
+
+  it('matches DataFile case-insensitively and expands the BrainVision $b base-name placeholder', async () => {
+    expect(parseVhdrDataFile('[Common Infos]\nDataFile=$b.eeg\n', 'Sub01')).toBe('Sub01.eeg');
+    expect(parseVhdrDataFile('[Common Infos]\nDataFile=dir/$b_raw.EEG\n', 'Rec')).toBe('Rec_raw.EEG');
+
+    const caseVhdr = new File(['[Common Infos]\nDataFile=Test.EEG\n'], 'Test_header.vhdr');
+    const caseRes = await resolveEegFileCheck([caseVhdr, makeFile('test.eeg')]);
+    expect(caseRes.complete).toBe(true);
+    expect(caseRes.warning).toBeNull();
+
+    const placeholderVhdr = new File(['[Common Infos]\nDataFile=$b.EEG\n'], 'Test.vhdr');
+    const placeholderRes = await resolveEegFileCheck([placeholderVhdr, makeFile('test.eeg')]);
+    expect(placeholderRes.complete).toBe(true);
+    expect(placeholderRes.warning).toBeNull();
+
+    const placeholderMismatch = await resolveEegFileCheck([placeholderVhdr, makeFile('other.eeg')]);
+    expect(placeholderMismatch.complete).toBe(false);
+    expect(placeholderMismatch.warning).toMatch(/Test\.EEG/);
+  });
 });
