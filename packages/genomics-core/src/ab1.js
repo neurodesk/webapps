@@ -310,6 +310,8 @@ export function scoreAffineAlignment(
 /**
  * Semi-global affine-gap (Gotoh) alignment of a trimmed Sanger query against a reference
  * using full 3-state (M / Ix / Iy) traceback and length-preserving IUPAC handling.
+ * For large references (e.g. plasmids or contigs where m × n > MAX_ALIGNMENT_CELLS),
+ * seeds with exact k-mers first and runs Gotoh DP on the top candidate reference windows.
  */
 export function alignSangerToReference(
   query,
@@ -319,13 +321,45 @@ export function alignSangerToReference(
   const qClean = normalizeDnaPreserveLength(query);
   const rClean = normalizeDnaPreserveLength(reference);
   if (!qClean.length || !rClean.length) return null;
-  if (qClean.length * rClean.length > MAX_ALIGNMENT_CELLS) {
-    throw new GenomicsLimitError(
-      `Reference alignment (${qClean.length} × ${rClean.length} cells) exceeds ${MAX_ALIGNMENT_CELLS.toLocaleString()}-cell budget`,
-    );
+
+  function buildAlignmentResult(bestScore, refStart0, refEnd0, alnQ, alnR, refOffset = 0) {
+    const mismatches = [];
+    let matches = 0;
+    let refPos = refOffset + refStart0 + 1;
+    let queryPos = 1;
+    for (let p = 0; p < alnQ.length; p++) {
+      const qb = alnQ[p];
+      const rb = alnR[p];
+      const isExactCanonicalMatch = qb === rb && CANONICAL_CODES.has(qb.charCodeAt(0));
+      if (isExactCanonicalMatch) {
+        matches += 1;
+      } else {
+        mismatches.push({
+          refPos,
+          queryPos,
+          refBase: rb,
+          queryBase: qb,
+          kind: rb === '-' ? 'insertion' : qb === '-' ? 'deletion' : (qb === 'N' || rb === 'N') ? 'ambiguous' : 'substitution',
+        });
+      }
+      if (rb !== '-') refPos += 1;
+      if (qb !== '-') queryPos += 1;
+    }
+
+    return {
+      score: bestScore,
+      refStart: refOffset + refStart0 + 1,
+      refEnd: refOffset + refEnd0,
+      alignedLength: alnQ.length,
+      matches,
+      identity: alnQ.length ? matches / alnQ.length : 0,
+      alignedQuery: alnQ.join(''),
+      alignedRef: alnR.join(''),
+      mismatches,
+    };
   }
 
-  function runSemiGlobal(q, r) {
+  function runSemiGlobal(q, r, refOffset = 0) {
     const m = q.length;
     const n = r.length;
     const cols = n + 1;
@@ -461,45 +495,247 @@ export function alignSangerToReference(
     }
     alnQ.reverse();
     alnR.reverse();
-
-    const mismatches = [];
-    let matches = 0;
-    let refPos = j + 1;
-    let queryPos = 1;
-    for (let p = 0; p < alnQ.length; p++) {
-      const qb = alnQ[p];
-      const rb = alnR[p];
-      const isExactCanonicalMatch = qb === rb && CANONICAL_CODES.has(qb.charCodeAt(0));
-      if (isExactCanonicalMatch) {
-        matches += 1;
-      } else {
-        mismatches.push({
-          refPos,
-          queryPos,
-          refBase: rb,
-          queryBase: qb,
-          kind: rb === '-' ? 'insertion' : qb === '-' ? 'deletion' : (qb === 'N' || rb === 'N') ? 'ambiguous' : 'substitution',
-        });
-      }
-      if (rb !== '-') refPos += 1;
-      if (qb !== '-') queryPos += 1;
-    }
-
-    return {
-      score: bestScore,
-      refStart: j + 1,
-      refEnd: bestJ,
-      alignedLength: alnQ.length,
-      matches,
-      identity: alnQ.length ? matches / alnQ.length : 0,
-      alignedQuery: alnQ.join(''),
-      alignedRef: alnR.join(''),
-      mismatches,
-    };
+    return buildAlignmentResult(bestScore, j, bestJ, alnQ, alnR, refOffset);
   }
 
-  const fwd = runSemiGlobal(qClean, rClean);
-  if (!checkRevComp) return { ...fwd, strand: '+' };
-  const rev = runSemiGlobal(reverseComplement(qClean), rClean);
-  return rev.score > fwd.score ? { ...rev, strand: '-' } : { ...fwd, strand: '+' };
+  function runBandedSemiGlobal(q, r, diagCenter, band, refOffset = 0) {
+    const m = q.length;
+    const n = r.length;
+    const width = 2 * band + 1;
+    const size = (m + 1) * width;
+    const NEG = -1e12;
+    const M = new Float64Array(size).fill(NEG);
+    const Ix = new Float64Array(size).fill(NEG);
+    const Iy = new Float64Array(size).fill(NEG);
+    const traceM = new Uint8Array(size);
+    const traceIx = new Uint8Array(size);
+    const traceIy = new Uint8Array(size);
+
+    for (let j = Math.max(0, diagCenter - band); j <= Math.min(n, diagCenter + band); j++) {
+      const d = j - diagCenter + band;
+      M[d] = 0;
+    }
+    for (let i = 1; i <= m; i++) {
+      const d0 = 0 - (i + diagCenter) + band;
+      if (d0 >= 0 && d0 < width) {
+        const k = i * width + d0;
+        Ix[k] = gapOpen + (i - 1) * gapExtend;
+        traceIx[k] = i === 1 ? 0 : 1;
+      }
+    }
+
+    for (let i = 1; i <= m; i++) {
+      const qi = q.charCodeAt(i - 1);
+      const qCanonical = CANONICAL_CODES.has(qi);
+      const row = i * width;
+      const prevRow = (i - 1) * width;
+      const jMin = Math.max(1, i + diagCenter - band);
+      const jMax = Math.min(n, i + diagCenter + band);
+      for (let j = jMin; j <= jMax; j++) {
+        const d = j - (i + diagCenter) + band;
+        const k = row + d;
+        const pDiag = prevRow + d;
+        const sub = qCanonical && qi === r.charCodeAt(j - 1) ? match : mismatch;
+
+        let bestPrevM = M[pDiag];
+        let statePrevM = 0;
+        if (Ix[pDiag] > bestPrevM) {
+          bestPrevM = Ix[pDiag];
+          statePrevM = 1;
+        }
+        if (Iy[pDiag] > bestPrevM) {
+          bestPrevM = Iy[pDiag];
+          statePrevM = 2;
+        }
+        M[k] = bestPrevM + sub;
+        traceM[k] = statePrevM;
+
+        if (d + 1 < width) {
+          const pUp = prevRow + d + 1;
+          const ixFromM = M[pUp] + gapOpen;
+          const ixFromIx = Ix[pUp] + gapExtend;
+          const ixFromIy = Iy[pUp] + gapOpen;
+          if (ixFromIx >= ixFromM && ixFromIx >= ixFromIy) {
+            Ix[k] = ixFromIx;
+            traceIx[k] = 1;
+          } else if (ixFromM >= ixFromIy) {
+            Ix[k] = ixFromM;
+            traceIx[k] = 0;
+          } else {
+            Ix[k] = ixFromIy;
+            traceIx[k] = 2;
+          }
+        }
+
+        if (d - 1 >= 0) {
+          const pLeft = row + d - 1;
+          const iyFromM = M[pLeft] + gapOpen;
+          const iyFromIy = Iy[pLeft] + gapExtend;
+          const iyFromIx = Ix[pLeft] + gapOpen;
+          if (iyFromIy >= iyFromM && iyFromIy >= iyFromIx) {
+            Iy[k] = iyFromIy;
+            traceIy[k] = 2;
+          } else if (iyFromM >= iyFromIx) {
+            Iy[k] = iyFromM;
+            traceIy[k] = 0;
+          } else {
+            Iy[k] = iyFromIx;
+            traceIy[k] = 1;
+          }
+        }
+      }
+    }
+
+    let bestJ = -1;
+    let bestState = 0;
+    let bestScore = NEG;
+    const lastRow = m * width;
+    const jMinEnd = Math.max(0, m + diagCenter - band);
+    const jMaxEnd = Math.min(n, m + diagCenter + band);
+    for (let j = jMinEnd; j <= jMaxEnd; j++) {
+      const d = j - (m + diagCenter) + band;
+      const k = lastRow + d;
+      if (M[k] > bestScore) {
+        bestScore = M[k];
+        bestJ = j;
+        bestState = 0;
+      }
+      if (Ix[k] > bestScore) {
+        bestScore = Ix[k];
+        bestJ = j;
+        bestState = 1;
+      }
+      if (Iy[k] > bestScore) {
+        bestScore = Iy[k];
+        bestJ = j;
+        bestState = 2;
+      }
+    }
+    if (bestJ < 0 || bestScore <= NEG / 2) return null;
+
+    let i = m;
+    let j = bestJ;
+    let state = bestState;
+    const alnQ = [];
+    const alnR = [];
+    while (i > 0) {
+      const d = j - (i + diagCenter) + band;
+      if (d < 0 || d >= width) break;
+      const k = i * width + d;
+      if (state === 0) {
+        alnQ.push(q[i - 1]);
+        alnR.push(r[j - 1]);
+        state = traceM[k];
+        i -= 1;
+        j -= 1;
+      } else if (state === 1) {
+        alnQ.push(q[i - 1]);
+        alnR.push('-');
+        state = traceIx[k];
+        i -= 1;
+      } else {
+        alnQ.push('-');
+        alnR.push(r[j - 1]);
+        state = traceIy[k];
+        j -= 1;
+      }
+    }
+    alnQ.reverse();
+    alnR.reverse();
+    return buildAlignmentResult(bestScore, j, bestJ, alnQ, alnR, refOffset);
+  }
+
+  function findSeededDiagonals(q, r, kmerLen) {
+    if (q.length < kmerLen || r.length < kmerLen) return [];
+    const qIndex = new Map();
+    for (let i = 0; i <= q.length - kmerLen; i++) {
+      const km = q.slice(i, i + kmerLen);
+      if (km.includes('N')) continue;
+      let list = qIndex.get(km);
+      if (!list) {
+        list = [];
+        qIndex.set(km, list);
+      }
+      if (list.length <= 16) list.push(i);
+    }
+    const diags = [];
+    const MAX_HITS = 200_000;
+    for (let j = 0; j <= r.length - kmerLen; j++) {
+      const km = r.slice(j, j + kmerLen);
+      const qPositions = qIndex.get(km);
+      if (!qPositions || qPositions.length > 16) continue;
+      for (let t = 0; t < qPositions.length; t++) {
+        diags.push(j - qPositions[t]);
+        if (diags.length >= MAX_HITS) break;
+      }
+      if (diags.length >= MAX_HITS) break;
+    }
+    if (!diags.length) return [];
+    diags.sort((a, b) => a - b);
+    const diagTol = Math.max(40, Math.min(250, Math.floor(q.length * 0.1)));
+    const minClusterHits = q.length >= 30 ? 2 : 1;
+    const clusters = [];
+    let cStart = 0;
+    for (let i = 1; i <= diags.length; i++) {
+      if (i === diags.length || diags[i] - diags[i - 1] > diagTol) {
+        const count = i - cStart;
+        if (count >= minClusterHits) {
+          clusters.push({ diag: diags[cStart + Math.floor(count / 2)], count });
+        }
+        cStart = i;
+      }
+    }
+    clusters.sort((a, b) => b.count - a.count);
+    return clusters.slice(0, 3);
+  }
+
+  function alignSeededOrientation(q, r) {
+    let clusters = findSeededDiagonals(q, r, 11);
+    if (!clusters.length && r.length <= 200_000) {
+      clusters = findSeededDiagonals(q, r, 8);
+    }
+    if (!clusters.length) return null;
+    const pad = Math.max(128, Math.min(512, Math.ceil(q.length * 0.25)));
+    let best = null;
+    for (const cl of clusters) {
+      const winStart = Math.max(0, cl.diag - pad);
+      const winEnd = Math.min(r.length, cl.diag + q.length + pad);
+      if (winEnd <= winStart) continue;
+      const winSeq = r.slice(winStart, winEnd);
+      let res;
+      if (q.length * winSeq.length <= MAX_ALIGNMENT_CELLS) {
+        res = runSemiGlobal(q, winSeq, winStart);
+      } else {
+        const maxBand = Math.floor(MAX_ALIGNMENT_CELLS / Math.max(1, q.length + 1) / 2) - 1;
+        if (maxBand < 32) {
+          throw new GenomicsLimitError(
+            `Reference alignment (${q.length} × ${r.length} cells) exceeds ${MAX_ALIGNMENT_CELLS.toLocaleString()}-cell budget`,
+          );
+        }
+        const band = Math.min(300, maxBand);
+        res = runBandedSemiGlobal(q, winSeq, cl.diag - winStart, band, winStart);
+      }
+      if (res && (!best || res.score > best.score)) {
+        best = res;
+      }
+    }
+    return best;
+  }
+
+  if (qClean.length * rClean.length <= MAX_ALIGNMENT_CELLS) {
+    const fwd = runSemiGlobal(qClean, rClean);
+    if (!checkRevComp) return { ...fwd, strand: '+' };
+    const rev = runSemiGlobal(reverseComplement(qClean), rClean);
+    return rev.score > fwd.score ? { ...rev, strand: '-' } : { ...fwd, strand: '+' };
+  }
+
+  const fwd = alignSeededOrientation(qClean, rClean);
+  const rev = checkRevComp ? alignSeededOrientation(reverseComplement(qClean), rClean) : null;
+  if (!fwd && !rev) {
+    throw new GenomicsLimitError(
+      `No matching seed region found between ${qClean.length.toLocaleString()} bp read and ${rClean.length.toLocaleString()} bp reference.`,
+    );
+  }
+  if (rev && (!fwd || rev.score > fwd.score)) return { ...rev, strand: '-' };
+  return { ...fwd, strand: '+' };
 }

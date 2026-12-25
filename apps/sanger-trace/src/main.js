@@ -228,7 +228,12 @@ function renderActiveView() {
   const mixedCount = result.secondaryCalls.filter((c) => c.isMixed).length;
   const qSummary = result.trim.meanQuality === null ? "No Q" : `Mean Q${result.trim.meanQuality.toFixed(1)}`;
   $("viewerPrimary").textContent = `${result.trim.trimmedLength} trimmed bp · ${qSummary}`;
-  $("viewerSecondary").textContent = `${mixedCount} mixed peak(s)${result.alignment ? ` · ${result.alignment.mismatches.length} ref mismatch(es)` : ""}`;
+  const refPart = result.alignment
+    ? ` · ${result.alignment.mismatches.length} ref mismatch(es)`
+    : result.alignmentSkippedReason
+      ? " · ref alignment skipped"
+      : "";
+  $("viewerSecondary").textContent = `${mixedCount} mixed peak(s)${refPart}`;
 }
 
 const results = createResultList({
@@ -390,7 +395,15 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Trace ready · ${result.trim.trimmedLength} trimmed bp · ${mixedCount} mixed peak(s)`;
+    const alnTag = result.alignment
+      ? ` · ${result.alignment.mismatches.length} ref mismatch(es)`
+      : result.alignmentSkippedReason
+        ? " · ref alignment skipped"
+        : "";
+    const doneMsg = `Trace ready · ${result.trim.trimmedLength} trimmed bp · ${mixedCount} mixed peak(s)${alnTag}`;
+    if (result.alignmentSkippedReason) {
+      log.log(`Notice: ${result.alignmentSkippedReason}`, "warn", "analysis");
+    }
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

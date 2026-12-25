@@ -120,11 +120,13 @@ function renderReportHtml(result) {
     ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
     : "";
   const isTargeted = result.qcScope === "targets";
+  const td = result.targetDepth ?? 20;
+  const targetBreadth = result.breadthTarget ?? result.breadth20x;
   const cards = renderStatCards([
     { label: "Mean depth", value: `${result.meanDepth.toFixed(1)}×` },
     { label: "Median depth", value: `${result.medianDepth}×` },
     { label: "Breadth ≥1×", value: `${result.breadth1x.toFixed(1)}%` },
-    { label: "Breadth ≥20×", value: `${result.breadth20x.toFixed(1)}%` },
+    { label: `Breadth ≥${td}×`, value: `${targetBreadth.toFixed(1)}%` },
     {
       label: isTargeted ? "Target reads" : "Mapped reads",
       value: isTargeted
@@ -136,7 +138,7 @@ function renderReportHtml(result) {
   const rows = result.hasTargets ? result.perTarget : result.perContig;
   const tableTitle = result.hasTargets ? "Per-Target BED Coverage" : "Per-Contig Coverage";
   const table = renderDataTable(
-    ["Region", "Chrom", "Length (bp)", "Reads", "Mean depth", "Median", "≥1× (%)", "≥10× (%)", "≥20× (%)"],
+    ["Region", "Chrom", "Length (bp)", "Reads", "Mean depth", "Median", "≥1× (%)", "≥10× (%)", `≥${td}× (%)`],
     rows.slice(0, 200).map((r) => [
       r.name,
       r.chrom,
@@ -146,7 +148,7 @@ function renderReportHtml(result) {
       String(r.medianDepth),
       r.breadth1x.toFixed(1),
       r.breadth10x.toFixed(1),
-      r.breadth20x.toFixed(1),
+      (r.breadthTarget ?? r.breadth20x).toFixed(1),
     ]),
     { numericColumns: new Set([2, 3, 4, 5, 6, 7, 8]) },
   );
@@ -195,7 +197,9 @@ function renderActiveView() {
     });
   }
 
-  $("viewerPrimary").textContent = `Mean ${result.meanDepth.toFixed(1)}× · Median ${result.medianDepth}× · ≥20× ${result.breadth20x.toFixed(1)}%`;
+  const td = result.targetDepth ?? 20;
+  const targetBreadth = result.breadthTarget ?? result.breadth20x;
+  $("viewerPrimary").textContent = `Mean ${result.meanDepth.toFixed(1)}× · Median ${result.medianDepth}× · ≥${td}× ${targetBreadth.toFixed(1)}%`;
   const readScopeLabel = result.qcScope === "targets" ? "target reads" : "mapped";
   const dupScopeLabel = result.qcScope === "targets" ? "target dup" : "dup";
   $("viewerSecondary").textContent = `${result.mappedReads.toLocaleString()} ${readScopeLabel} · ${result.duplicateReads.toLocaleString()} ${dupScopeLabel} · ${result.hasTargets ? `${result.perTarget.length} BED targets` : `${result.perContig.length} contigs`}`;
@@ -377,13 +381,16 @@ async function runAnalysis(externalSignal, overrideParams) {
     );
     if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
 
+    const td = result.targetDepth ?? params.targetDepth;
+    const targetBreadth = result.breadthTarget ?? result.breadth20x;
     const rows = result.hasTargets ? result.perTarget : result.perContig;
     const csvText = serializeDelimited(
-      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x"],
+      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x", "breadthTarget"],
       rows.map((r) => [
         r.name, r.chrom, r.start, r.end, r.length, r.reads ?? 0,
         r.meanDepth.toFixed(4), r.medianDepth,
         r.breadth1x.toFixed(2), r.breadth10x.toFixed(2), r.breadth20x.toFixed(2), r.breadth30x.toFixed(2),
+        (r.breadthTarget ?? r.breadth20x).toFixed(2),
       ]),
       ",",
     );
@@ -401,9 +408,11 @@ async function runAnalysis(externalSignal, overrideParams) {
         duplicateReads: result.duplicateReads,
         meanDepth: Number(result.meanDepth.toFixed(4)),
         medianDepth: result.medianDepth,
+        targetDepth: td,
         breadth1x: Number(result.breadth1x.toFixed(2)),
         breadth20x: Number(result.breadth20x.toFixed(2)),
         breadth30x: Number(result.breadth30x.toFixed(2)),
+        breadthTarget: Number(targetBreadth.toFixed(2)),
         hasTargets: result.hasTargets,
         warnings: result.warnings,
       },
@@ -441,7 +450,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     handoffActions.render();
     $("outputSection").open = true;
 
-    const doneMsg = `Coverage ready · mean ${result.meanDepth.toFixed(1)}× · ≥20× ${result.breadth20x.toFixed(1)}%`;
+    const doneMsg = `Coverage ready · mean ${result.meanDepth.toFixed(1)}× · ≥${td}× ${targetBreadth.toFixed(1)}%`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

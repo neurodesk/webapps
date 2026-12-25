@@ -1,0 +1,457 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { alignSangerToReference, reverseComplement, scoreAffineAlignment } from '../src/ab1.js';
+import { findOrfs, findRestrictionSites, parseSequenceRecord, serializeGenBank, simulateDigest } from '../src/genbank.js';
+import { analyzeBamCoverage, buildBamAndBaiBytes } from '../src/indexed.js';
+import { GenomicsLimitError } from '../src/io.js';
+import { mapReadsToReference, parseReadInputs, verifyPlasmidReads } from '../src/mapper.js';
+import { analyzeMsaText, detectMsaFormat } from '../src/msa.js';
+import { analyzePrimers, reverseComplementDna } from '../src/primers.js';
+import { analyzeVariantEffects, parseAnnotationHeaderFormats } from '../src/variants-effects.js';
+import { analyzeVcf } from '../src/vcf.js';
+
+function deterministicDna(length, seedInit) {
+  const bases = 'ACGT';
+  let s = seedInit >>> 0;
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    out += bases[(s >>> 16) & 3];
+  }
+  return out;
+}
+
+function mutateAt(seq, positions) {
+  const alt = { A: 'C', C: 'G', G: 'T', T: 'A' };
+  const chars = seq.split('');
+  for (const idx of positions) {
+    if (idx >= 0 && idx < chars.length) chars[idx] = alt[chars[idx]] || 'A';
+  }
+  return chars.join('');
+}
+
+test('gen-1-01: verifyPlasmidReads pools noisy long insertions, flags soft-clip breakpoints, and warns on high unmapped rate', async () => {
+  const refSeq = deterministicDna(3000, 101);
+  const insertSeq = deterministicDna(120, 202);
+  const refFa = `>pRef\n${refSeq}\n`;
+
+  // 10 noisy ~2.5 kb long reads carrying the 120 bp insertion at pos 1500 with distinct internal errors (no exact sequence repeats)
+  const insReads = [];
+  for (let i = 0; i < 10; i++) {
+    const noisyIns = mutateAt(insertSeq, [10 + i * 7, 30 + i * 5, 60 + i * 3]);
+    const readSeq = `${refSeq.slice(300, 1500)}${noisyIns}${refSeq.slice(1500, 2700)}`;
+    insReads.push(`@ins_${i}\n${readSeq}\n+\n${'I'.repeat(readSeq.length)}`);
+  }
+  // Background coverage across the rest of the plasmid so there are no dropouts
+  for (let start = 0; start < 3000; start += 400) {
+    const seg = (refSeq + refSeq).slice(start, start + 600);
+    for (let r = 0; r < 4; r++) {
+      if (start < 1500 && start + 600 > 1500) continue; // keep insertion locus dominated by insertion reads
+      insReads.push(`@bg_${start}_${r}\n${seg}\n+\n${'I'.repeat(seg.length)}`);
+    }
+  }
+  // Add 50 unmapped reads (>50% unmapped) to verify unmapped-rate warning
+  const unmappedSeq = deterministicDna(300, 999);
+  for (let u = 0; u < 50; u++) {
+    insReads.push(`@unm_${u}\n${unmappedSeq}\n+\n${'I'.repeat(unmappedSeq.length)}`);
+  }
+
+  const res = await verifyPlasmidReads(refFa, `${insReads.join('\n')}\n`, {
+    circular: true,
+    minDepth: 3,
+    minAltFraction: 0.25,
+  });
+  assert.ok(!res.verdict.startsWith('PASS'), `expected discrepancy verdict, got "${res.verdict}"`);
+  const insVar = res.variants.find((v) => v.type === 'INS' && v.lengthDelta >= 100);
+  assert.ok(insVar, `expected pooled ~120 bp INS variant, got ${JSON.stringify(res.variants)}`);
+  assert.ok(Math.abs(insVar.pos - 1500) <= 15, `expected INS near pos 1500, got ${insVar.pos}`);
+  assert.ok(insVar.altCount >= 8, `expected pooled altCount >= 8, got ${insVar.altCount}`);
+  assert.ok(res.warnings.some((w) => /did not map/i.test(w)), 'expected high unmapped-rate warning');
+
+  // Control: clean exact reads covering the same reference still return PASS — Exact match
+  const cleanReads = [];
+  for (let start = 0; start < 3000; start += 400) {
+    const seg = (refSeq + refSeq).slice(start, start + 600);
+    for (let r = 0; r < 4; r++) {
+      cleanReads.push(`@ok_${start}_${r}\n${seg}\n+\n${'I'.repeat(seg.length)}`);
+    }
+  }
+  const cleanRes = await verifyPlasmidReads(refFa, `${cleanReads.join('\n')}\n`, {
+    circular: true,
+    minDepth: 3,
+    minAltFraction: 0.25,
+  });
+  assert.equal(cleanRes.verdict, 'PASS — Exact match');
+  assert.equal(cleanRes.variants.length, 0);
+  assert.equal(cleanRes.structuralAlerts.length, 0);
+
+  // Soft-clip pile-up: reads clipping >= 40 bp right at pos 1500 (novel foreign tail) refuse PASS
+  const foreignTail = deterministicDna(80, 777);
+  const clipReads = [...cleanReads];
+  for (let c = 0; c < 6; c++) {
+    const seq = `${refSeq.slice(1200, 1500)}${foreignTail}`;
+    clipReads.push(`@clip_${c}\n${seq}\n+\n${'I'.repeat(seq.length)}`);
+  }
+  const clipRes = await verifyPlasmidReads(refFa, `${clipReads.join('\n')}\n`, {
+    circular: true,
+    minDepth: 3,
+    minAltFraction: 0.25,
+  });
+  assert.ok(clipRes.structuralAlerts.length >= 1, 'expected soft-clip structural breakpoint alert');
+  assert.ok(!clipRes.verdict.startsWith('PASS'), `expected non-PASS verdict on soft-clip pile-up, got "${clipRes.verdict}"`);
+});
+
+test('gen-1-02: analyzeVariantEffects parses Ensembl Format= headers and derives VEP impact when IMPACT is absent', async () => {
+  const ensemblVcf = [
+    '##fileformat=VCFv4.2',
+    '##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence type as predicted by VEP. Format=Allele|Consequence|Feature_type|Feature|Amino_acids|SIFT">',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'I\t100\trs1\tC\tT\t.\t.\tCSQ=T|stop_gained|Transcript|YAL001C_mRNA|Q/*|',
+    'I\t200\trs2\tG\tA\t.\t.\tCSQ=A|missense_variant|Transcript|YAL002W_mRNA|R/H|deleterious(0.01)',
+    'I\t300\trs3\tA\tG\t.\t.\tCSQ=G|synonymous_variant|Transcript|YAL003W_mRNA|L|',
+    'I\t400\trs4\tT\tC\t.\t.\tCSQ=C|upstream_gene_variant|Transcript|YAL004W_mRNA||',
+    '',
+  ].join('\n');
+
+  const hdr = parseAnnotationHeaderFormats(ensemblVcf.split('\n'));
+  assert.deepEqual(hdr.csqFields, ['Allele', 'Consequence', 'Feature_type', 'Feature', 'Amino_acids', 'SIFT']);
+
+  const res = await analyzeVariantEffects(new TextEncoder().encode(ensemblVcf));
+  assert.equal(res.impactCounts.HIGH, 1);
+  assert.equal(res.impactCounts.MODERATE, 1);
+  assert.equal(res.impactCounts.LOW, 1);
+  assert.equal(res.impactCounts.MODIFIER, 1);
+  // Gene must NOT be populated with the transcript ID when SYMBOL/Gene columns are absent
+  assert.equal(res.records[0].gene, '—');
+  assert.equal(res.records[0].feature, 'YAL001C_mRNA');
+  assert.ok(res.warnings.some((w) => /derived from consequence/i.test(w)));
+
+  // HIGH_MODERATE filter works on derived impacts
+  const hm = await analyzeVariantEffects(new TextEncoder().encode(ensemblVcf), { impactFilter: 'HIGH_MODERATE' });
+  assert.equal(hm.matchedCount, 2);
+
+  // Space-separated CIViC-style consequence term ("Stop Gained") without IMPACT also derives HIGH
+  const civicVcf = [
+    '##fileformat=VCFv4.2',
+    '##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations. Format: Allele|Consequence|SYMBOL">',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    '7\t140753336\tcivic1\tA\tT\t.\t.\tCSQ=T|Stop Gained|BRAF',
+    '',
+  ].join('\n');
+  const civicRes = await analyzeVariantEffects(new TextEncoder().encode(civicVcf));
+  assert.equal(civicRes.impactCounts.HIGH, 1);
+  assert.equal(civicRes.records[0].gene, 'BRAF');
+});
+
+test('gen-1-03: parseSequenceRecord reads Benchling 29-column indented GenBank qualifiers, multi-word feature keys, and multiline quoted values', () => {
+  const benchlingGb = [
+    'LOCUS       Benchling-export         300 bp    DNA     linear   SYN 01-JAN-2025',
+    'DEFINITION  Benchling export format.',
+    'ACCESSION   Benchling-export',
+    'FEATURES             Location/Qualifiers',
+    '     CDS                     1..180',
+    '                             /label="Pfu DNA polymerase"',
+    '                             /note="line one',
+    '                             /not-a-qualifier still note"',
+    '     DNA binding domain      181..240',
+    '                             /label="Sso7d DNA binding domain"',
+    '     Peptide Si Purification complement(241..290)',
+    '                             /label="R5 (1x)"',
+    'ORIGIN',
+    `        1 ${'acgt'.repeat(75)}`,
+    '//',
+  ].join('\n');
+
+  const rec = parseSequenceRecord(benchlingGb);
+  assert.equal(rec.skippedFeatures, 0);
+  assert.equal(rec.features.length, 3);
+  assert.equal(rec.features[0].label, 'Pfu DNA polymerase');
+  assert.equal(rec.features[0].qualifiers.note, 'line one /not-a-qualifier still note');
+  assert.equal(rec.features[1].type, 'DNA binding domain');
+  assert.equal(rec.features[1].label, 'Sso7d DNA binding domain');
+  assert.equal(rec.features[2].type, 'Peptide Si Purification');
+  assert.equal(rec.features[2].label, 'R5 (1x)');
+  assert.equal(rec.features[2].strand, -1);
+});
+
+test('gen-1-04: serializeGenBank writes standard fixed-column LOCUS line with topology and date', () => {
+  const seq = 'acgt'.repeat(1346) + 'ac'; // 5386 bp like PhiX174
+  const gb = serializeGenBank({
+    name: 'NC_001422',
+    definition: 'Enterobacteria phage phiX174',
+    accession: 'NC_001422',
+    topology: 'circular',
+    length: seq.length,
+    sequence: seq.toUpperCase(),
+    features: [],
+  });
+  const locusLine = gb.split('\n')[0];
+  // Fixed NCBI GenBank columns: length right-aligned ending at col 40, ' bp ' at 40..44, 'DNA' at 47..50, topology at 55..63, division at 64..67, date at 68..79
+  assert.equal(locusLine.slice(0, 12), 'LOCUS       ');
+  assert.equal(locusLine.slice(29, 40).trim(), '5386');
+  assert.equal(locusLine.slice(40, 44), ' bp ');
+  assert.equal(locusLine.slice(47, 50), 'DNA');
+  assert.equal(locusLine.slice(55, 63), 'circular');
+  assert.equal(locusLine.slice(64, 67), 'SYN');
+  assert.match(locusLine.slice(68), /^\d{2}-[A-Z]{3}-\d{4}$/);
+
+  const reparsed = parseSequenceRecord(gb);
+  assert.equal(reparsed.topology, 'circular');
+  assert.equal(reparsed.length, 5386);
+});
+
+test('gen-1-05: analyzePrimers reports max product limit and over-limit candidate size, and predicts long products when raised', async () => {
+  const tpl = deterministicDna(10_000, 505);
+  const fwd = tpl.slice(1000, 1020);
+  const rev = reverseComplementDna(tpl.slice(7480, 7500)); // 6,500 bp product
+  const fa = `>chrM\n${tpl}\n`;
+
+  const capped = await analyzePrimers(fa, { forwardPrimer: fwd, reversePrimer: rev, maxAmpliconBp: 5000 });
+  assert.equal(capped.amplicons.length, 0);
+  assert.equal(capped.overLimitAmpliconCount, 1);
+  assert.equal(capped.shortestOverLimit.length, 6500);
+  const failFlag = capped.flags.find((f) => f.severity === 'fail');
+  assert.ok(failFlag, 'expected fail flag when product exceeds maxAmpliconBp');
+  assert.match(failFlag.message, /5,000 bp/);
+  assert.match(failFlag.message, /6,500 bp/);
+
+  const raised = await analyzePrimers(fa, { forwardPrimer: fwd, reversePrimer: rev, maxAmpliconBp: 10000 });
+  assert.equal(raised.amplicons.length, 1);
+  assert.equal(raised.amplicons[0].length, 6500);
+});
+
+test('gen-1-06: analyzeVcf keeps unfiltered FILTER="." when includeUnfiltered is true and warns when filters hide all records', async () => {
+  const vcf = [
+    '##fileformat=VCFv4.2',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'chr1\t100\trs1\tA\tG\t50\t.\tDP=20',
+    'chr1\t200\trs2\tC\tT\t50\t.\tDP=25',
+    'chr1\t300\trs3\tG\tA\t10\tLowQual\tDP=5',
+    '',
+  ].join('\n');
+
+  const kept = await analyzeVcf(vcf, { passOnly: true, includeUnfiltered: true });
+  assert.equal(kept.matchedRecords, 2);
+  assert.equal(kept.unfilteredRecords, 2);
+  assert.ok(kept.warnings.some((w) => /FILTER "\."/i.test(w)));
+
+  const strict = await analyzeVcf(vcf, { passOnly: true, includeUnfiltered: false });
+  assert.equal(strict.matchedRecords, 0);
+  assert.ok(strict.warnings.some((w) => /FILTER "\."/i.test(w) && /disable PASS only/i.test(w)));
+});
+
+test('gen-1-07: topology override enables circular origin-spanning PCR and circular restriction digests on FASTA plasmids', async () => {
+  const body = deterministicDna(1000, 707);
+  // Put a single EcoRI site at index 400 and origin-spanning primer binding sites
+  const plasmid = `${body.slice(0, 400)}GAATTC${body.slice(406)}`;
+  const fa = `>pUC_demo\n${plasmid}\n`;
+
+  const fwd = plasmid.slice(940, 960);
+  const rev = reverseComplementDna(plasmid.slice(80, 100)); // origin-spanning amplicon = (1000 - 940) + 100 = 160 bp
+
+  const linPcr = await analyzePrimers(fa, { forwardPrimer: fwd, reversePrimer: rev, topology: 'auto' });
+  assert.equal(linPcr.templates[0].isCircular, false);
+  assert.equal(linPcr.amplicons.length, 0);
+
+  const circPcr = await analyzePrimers(fa, { forwardPrimer: fwd, reversePrimer: rev, topology: 'circular' });
+  assert.equal(circPcr.templates[0].isCircular, true);
+  assert.equal(circPcr.amplicons.length, 1);
+  assert.equal(circPcr.amplicons[0].length, 160);
+
+  // Restriction digest of single EcoRI cut: circular = 1 fragment of 1000 bp, linear = 2 fragments
+  const ecoSites = findRestrictionSites(plasmid, { circular: true }).filter((s) => s.enzyme === 'EcoRI');
+  assert.equal(ecoSites.length, 1);
+  assert.deepEqual(simulateDigest(plasmid.length, [ecoSites[0].cutPos], true), [1000]);
+  assert.equal(simulateDigest(plasmid.length, [ecoSites[0].cutPos], false).length, 2);
+});
+
+test('gen-1-08: analyzeBamCoverage targeted BAI+BED streams spans larger than 128 MiB without hitting a per-chunk byte limit', async () => {
+  // Build a single ~90 KiB uncompressed BAM read (~400 B compressed), then repeat its BGZF blocks 1,550x (~139 MiB uncompressed)
+  const { bamBytes: oneBam } = buildBamAndBaiBytes(
+    [{ name: 'chr1', length: 60_000 }],
+    [{ name: 'r', refId: 0, pos: 0, mapq: 60, flag: 0, cigar: [[0, 60_000]], seq: 'A'.repeat(60_000) }],
+    { blockBytes: 65_000 },
+  );
+  const hdrLen = (oneBam[16] | (oneBam[17] << 8)) + 1;
+  const eofBlock = oneBam.subarray(oneBam.byteLength - 28);
+  const readBlocks = oneBam.subarray(hdrLen, oneBam.byteLength - 28);
+  const repeats = 1550;
+  const totalLen = hdrLen + repeats * readBlocks.byteLength + eofBlock.byteLength;
+  const bigBam = new Uint8Array(totalLen);
+  bigBam.set(oneBam.subarray(0, hdrLen), 0);
+  let pos = hdrLen;
+  for (let i = 0; i < repeats; i++) {
+    bigBam.set(readBlocks, pos);
+    pos += readBlocks.byteLength;
+  }
+  bigBam.set(eofBlock, pos);
+
+  // Minimal parsed BAI pointing to the entire 139 MiB virtual span on chr1 bin 0
+  const fakeBai = {
+    nRef: 1,
+    unplacedUnmapped: 0,
+    refs: [{
+      bins: new Map([[0, [{ beg: BigInt(hdrLen) << 16n, end: BigInt(pos) << 16n }]]]),
+      ioff: [BigInt(hdrLen) << 16n],
+      pseudoStats: null,
+    }],
+  };
+  const bed = new File(['chr1\t0\t60000\tCHR1_ALL\n'], 'chr1.bed');
+  const cov = await analyzeBamCoverage(bigBam, { baiSource: fakeBai, bedSource: bed, targetDepth: 20 });
+  assert.equal(cov.mappedReads, repeats);
+  assert.equal(cov.meanDepth, repeats);
+  assert.equal(cov.breadth20x, 100);
+});
+
+test('gen-1-10: analyzeBamCoverage computes breadthTarget for arbitrary target depths alongside breadth20x', async () => {
+  const reads = [];
+  // 12x depth on [100, 200), 4x depth on [200, 300)
+  for (let i = 0; i < 12; i++) {
+    reads.push({ name: `hi_${i}`, refId: 0, pos: 100, mapq: 60, flag: 0, cigar: [[0, 100]] });
+  }
+  for (let i = 0; i < 4; i++) {
+    reads.push({ name: `lo_${i}`, refId: 0, pos: 200, mapq: 60, flag: 0, cigar: [[0, 100]] });
+  }
+  const { bamBytes, baiBytes } = buildBamAndBaiBytes([{ name: 'chr1', length: 500 }], reads, { blockBytes: 1024 });
+  const bed = new File(['chr1\t100\t300\tTARGET1\n'], 'targets.bed');
+
+  const withBai5 = await analyzeBamCoverage(bamBytes, { baiSource: baiBytes, bedSource: bed, targetDepth: 5 });
+  const noBai5 = await analyzeBamCoverage(bamBytes, { bedSource: bed, targetDepth: 5 });
+  assert.equal(withBai5.meanDepth, noBai5.meanDepth);
+  assert.equal(withBai5.breadthTarget, 50); // 100 of 200 bp >= 5x
+  assert.equal(withBai5.breadth20x, 0);
+  assert.equal(withBai5.perTarget[0].breadthTarget, 50);
+
+  const withBai2 = await analyzeBamCoverage(bamBytes, { baiSource: baiBytes, bedSource: bed, targetDepth: 2 });
+  assert.equal(withBai2.breadthTarget, 100);
+  const withBai20 = await analyzeBamCoverage(bamBytes, { baiSource: baiBytes, bedSource: bed, targetDepth: 20 });
+  assert.equal(withBai20.breadthTarget, 0);
+});
+
+test('gen-1-09: alignSangerToReference aligns 1 kb read to 6 kb plasmid reference on both strands with exact affine score', () => {
+  const plasmid = deterministicDna(6000, 909);
+  const readFwd = mutateAt(plasmid.slice(2400, 3450), [100, 400, 750]); // 1,050 bp -> 6.3M cells > 4M cap
+  const alnFwd = alignSangerToReference(readFwd, plasmid);
+  assert.ok(alnFwd, 'expected seeded alignment to plasmid-sized reference');
+  assert.equal(alnFwd.strand, '+');
+  assert.equal(alnFwd.refStart, 2401);
+  assert.equal(alnFwd.refEnd, 3450);
+  assert.equal(alnFwd.mismatches.length, 3);
+  assert.equal(alnFwd.score, scoreAffineAlignment(alnFwd.alignedQuery, alnFwd.alignedRef));
+
+  const readRev = reverseComplement(mutateAt(plasmid.slice(4100, 5150), [250, 600]));
+  const alnRev = alignSangerToReference(readRev, plasmid);
+  assert.ok(alnRev);
+  assert.equal(alnRev.strand, '-');
+  assert.equal(alnRev.refStart, 4101);
+  assert.equal(alnRev.refEnd, 5150);
+  assert.equal(alnRev.mismatches.length, 2);
+  assert.equal(alnRev.score, scoreAffineAlignment(alnRev.alignedQuery, alnRev.alignedRef));
+
+  // Reference with no shared k-mers throws GenomicsLimitError explaining no matching seed region
+  const noSeedRef = 'G'.repeat(6000);
+  const atOnlyRead = 'AT'.repeat(525);
+  assert.throws(() => alignSangerToReference(atOnlyRead, noSeedRef), (e) => e instanceof GenomicsLimitError);
+});
+
+test('gen-1-11: parseReadInputs and mapReadsToReference skip over-long reads and truncate at total base cap with warnings', async () => {
+  const ref = deterministicDna(1500, 1111);
+  const goodRead = ref.slice(200, 500); // 300 bp
+  const overLongRead = 'A'.repeat(600); // > custom maxReadBases=500
+  const fq = [
+    `@long1\n${overLongRead}\n+\n${'I'.repeat(overLongRead.length)}`,
+    `@ok1\n${goodRead}\n+\n${'I'.repeat(goodRead.length)}`,
+    `@ok2\n${goodRead}\n+\n${'I'.repeat(goodRead.length)}`,
+    `@ok3\n${goodRead}\n+\n${'I'.repeat(goodRead.length)}`,
+    '',
+  ].join('\n');
+
+  const parsed = await parseReadInputs(fq, { maxReadBases: 500, maxTotalReadBases: 700 });
+  assert.equal(parsed.reads.length, 2); // ok1 + ok2 = 600 bp <= 700; ok3 would be 900 > 700
+  assert.equal(parsed.skippedLongReads, 1);
+  assert.equal(parsed.truncated, true);
+  assert.ok(parsed.warnings.some((w) => /Skipped 1 read/i.test(w)));
+  assert.ok(parsed.warnings.some((w) => /browser mapping limit/i.test(w)));
+
+  // FASTA with one >50 kb read + one valid read maps the valid read cleanly
+  const bigFasta = `>too_long\n${'A'.repeat(55_000)}\n>good\n${goodRead}\n`;
+  const mapped = await mapReadsToReference(`>ref\n${ref}\n`, bigFasta);
+  assert.equal(mapped.totalReads, 1);
+  assert.equal(mapped.mappedReads, 1);
+  assert.ok(mapped.warnings.some((w) => /Skipped 1 read/i.test(w)));
+});
+
+test('gen-1-12: analyzeVariantEffects truncates cleanly with notice at byte limit and uses unbounded default stream', async () => {
+  const lines = [
+    '##fileformat=VCFv4.2',
+    '##INFO=<ID=CSQ,Number=.,Type=String,Description="Format: Allele|Consequence|IMPACT|SYMBOL">',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+  ];
+  for (let i = 1; i <= 50; i++) {
+    lines.push(`chr1\t${i * 100}\trs${i}\tA\tG\t99\tPASS\tCSQ=G|missense_variant|MODERATE|GENE${i}`);
+  }
+  const vcfBytes = new TextEncoder().encode(`${lines.join('\n')}\n`);
+
+  const truncated = await analyzeVariantEffects(vcfBytes, { maxDecompressedBytes: 900 });
+  assert.equal(truncated.truncated, true);
+  assert.ok(truncated.totalVariants > 0 && truncated.totalVariants < 50);
+  assert.ok(truncated.warnings.some((w) => /decompressed stream limit/i.test(w)));
+
+  // Also supports gnomAD-style INFO/vep tag
+  const vepVcf = [
+    '##fileformat=VCFv4.2',
+    '##INFO=<ID=vep,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL">',
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
+    'chrY\t1000\t.\tG\tA\t99\tPASS\tvep=A|stop_gained|HIGH|SRY',
+    '',
+  ].join('\n');
+  const vepRes = await analyzeVariantEffects(new TextEncoder().encode(vepVcf));
+  assert.equal(vepRes.annotationSource, 'VEP');
+  assert.equal(vepRes.impactCounts.HIGH, 1);
+  assert.equal(vepRes.records[0].gene, 'SRY');
+});
+
+test('gen-1-13: findOrfs emits each circular origin-spanning ORF only once (never a truncated duplicate)', () => {
+  // Construct a 600 bp circular sequence with one forward origin-spanning ORF:
+  // ATG at 0-based 480 (1-based 481), internal ATG at 0-based 30 (1-based 31), stop TAA at 0-based 240 (1-based 241..243).
+  // Total length = (600 - 480) + 243 = 363 bp = 120 aa; truncated tail would be 213 bp = 70 aa.
+  const filler = 'GCT'.repeat(200); // 600 bp of Ala codons (no start/stop in frame 0, or on reverse)
+  const chars = filler.split('');
+  // Place ATG at 480, internal ATG at 30, stop TAA at 240
+  chars.splice(480, 3, 'A', 'T', 'G');
+  chars.splice(30, 3, 'A', 'T', 'G');
+  chars.splice(240, 3, 'T', 'A', 'A');
+  const seq = chars.join('');
+
+  const orfs = findOrfs(seq, { minAminoAcids: 50, geneticCode: 1, circular: true });
+  const fwdTo243 = orfs.filter((o) => o.strand === 1 && o.end === 243);
+  assert.equal(fwdTo243.length, 1, `expected 1 ORF ending at 243, got ${JSON.stringify(fwdTo243)}`);
+  assert.equal(fwdTo243[0].start, 481);
+  assert.equal(fwdTo243[0].lengthAa, 120);
+  assert.equal(fwdTo243[0].isOriginSpanning, true);
+});
+
+test('gen-1-14: detectMsaFormat and analyzeMsaText accept PROBCONS, MSAProbs, Kalign, and ClustalW headers', () => {
+  const headers = [
+    'PROBCONS version 1.12 multiple sequence alignment',
+    'MSAPROBS version 0.9.7 multiple sequence alignment',
+    'Kalign (2.0) alignment in ClustalW format',
+    '\nCustomAligner 3.0 multiple sequence alignment',
+  ];
+  for (const header of headers) {
+    const aln = [
+      header,
+      '',
+      'seqA   ACGTACGT',
+      'seqB   ACGTTCGT',
+      '       **** ***',
+      '',
+    ].join('\n');
+    assert.equal(detectMsaFormat(aln), 'clustal', `failed on header: ${header}`);
+    const parsed = analyzeMsaText(aln);
+    assert.equal(parsed.format, 'clustal');
+    assert.equal(parsed.sequenceCount, 2);
+    assert.equal(parsed.columnCount, 8);
+    assert.equal(parsed.invariantSites, 7);
+  }
+});
