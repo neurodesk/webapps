@@ -3,7 +3,16 @@ import templateCatalogue from '../../../registry/templates.json';
 import { bindInfoTooltips } from '@neurodesk/webapp-components/ui';
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import { register as registerFireants } from "@fireants/fireants";
-import { describeFireantsFailure, validateFireantsInput, validateFireantsOutput } from "@neurodesk/fireants/nifti";
+import {
+  choosePlausibleRegistration,
+  describeFireantsFailure,
+  finalNcc,
+  MAX_PLAUSIBLE_ROTATION_DEG,
+  parseAffineRotationDeg,
+  prepareFireantsInput,
+  rotationWarningMessage,
+  validateFireantsOutput,
+} from "@neurodesk/fireants/nifti";
 import { registeredFileName } from "@neurodesk/fireants/outputs";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -222,9 +231,13 @@ const pair = createImagePair({
     if (desc.dimensionality !== 3) {
       throw new Error(`${candidate.file.name} is ${desc.dimensionality}D. FireANTs requires a 3D volume.`);
     }
-    await validateFireantsInput(await candidate.file.arrayBuffer(), candidate.file.name);
+    const prepared = await prepareFireantsInput(await candidate.file.arrayBuffer(), candidate.file.name);
     signal?.throwIfAborted();
-    await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
+    if (prepared.notice) log.log(prepared.notice);
+    const displayFile = prepared.sanitized
+      ? new File([prepared.bytes], candidate.file.name.replace(/\.gz$/i, ""))
+      : candidate.file;
+    await viewers[slot].loadVolumes([{ url: displayFile, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     const brainExtracted = candidate.brainExtracted ?? false;
@@ -291,7 +304,7 @@ function describeProgress(line) {
   return null;
 }
 
-async function runRegistration(fixed, moving, backend, transform, onProgress, signal) {
+async function runFireantsOnce(fixedBytes, movingBytes, backend, transform, initArgs, onProgress, signal) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);
@@ -300,10 +313,6 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
   $("cancelButton").hidden = false;
   const capturedLogs = [];
   try {
-    const [fixedBytes, movingBytes] = await Promise.all([fixed.arrayBuffer(), moving.arrayBuffer()]);
-    signal?.throwIfAborted();
-    await validateFireantsInput(fixedBytes, fixed.name);
-    await validateFireantsInput(movingBytes, moving.name);
     return await registerFireants(fixedBytes, movingBytes, {
       assetPath: `${import.meta.env.BASE_URL}cfireants/`,
       backend,
@@ -312,8 +321,7 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
       signal: controller.signal,
       gzip: true,
       verbose: 2,
-      // Try scanner identity alongside principal-axes moments so partial-FOV scans stay upright.
-      args: ["--try-identity"],
+      args: initArgs,
       // CPU registration of 1 mm whole-brain images can take well over the engine's default 15 minutes.
       timeoutMs: backend === "cpu" ? CPU_TIMEOUT_MS : undefined,
       onLog: (line) => {
@@ -331,6 +339,69 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
     if (registrationController === controller) registrationController = null;
     $("cancelButton").hidden = true;
   }
+}
+
+async function runRegistration(fixed, moving, backend, transform, onProgress, signal) {
+  signal?.throwIfAborted();
+  const [fixedRaw, movingRaw] = await Promise.all([fixed.arrayBuffer(), moving.arrayBuffer()]);
+  signal?.throwIfAborted();
+  const fixedPrep = await prepareFireantsInput(fixedRaw, fixed.name);
+  const movingPrep = await prepareFireantsInput(movingRaw, moving.name);
+  const notices = [fixedPrep.notice, movingPrep.notice].filter(Boolean);
+  for (const notice of notices) log.log(notice);
+
+  const primaryData = await runFireantsOnce(
+    fixedPrep.bytes,
+    movingPrep.bytes,
+    backend,
+    transform,
+    ["--try-identity"],
+    onProgress,
+    signal,
+  );
+  let chosen = {
+    data: primaryData,
+    rotationDeg: parseAffineRotationDeg(primaryData.log),
+    ncc: finalNcc(primaryData.log),
+    initMode: "try-identity",
+  };
+  let totalEngineMs = primaryData.elapsedMs;
+
+  if (chosen.rotationDeg !== null && chosen.rotationDeg > MAX_PLAUSIBLE_ROTATION_DEG) {
+    log.log(
+      `Affine rotation from scanner position is ${chosen.rotationDeg.toFixed(1)}° (limit ${MAX_PLAUSIBLE_ROTATION_DEG}°); retrying from scanner identity alone (--no-moments).`,
+    );
+    onProgress("Large rotation detected; retrying from scanner identity…");
+    const retryData = await runFireantsOnce(
+      fixedPrep.bytes,
+      movingPrep.bytes,
+      backend,
+      transform,
+      ["--no-moments"],
+      onProgress,
+      signal,
+    );
+    totalEngineMs += retryData.elapsedMs;
+    const retry = {
+      data: retryData,
+      rotationDeg: parseAffineRotationDeg(retryData.log),
+      ncc: finalNcc(retryData.log),
+      initMode: "no-moments",
+    };
+    const { winner, selected } = choosePlausibleRegistration(chosen, retry);
+    chosen = selected;
+    if (winner === "retry") {
+      log.log(`Kept scanner-identity retry (--no-moments, rotation ${chosen.rotationDeg.toFixed(1)}°).`);
+    }
+  }
+
+  return {
+    data: chosen.data,
+    rotationDeg: chosen.rotationDeg,
+    initMode: chosen.initMode,
+    totalEngineMs,
+    notices,
+  };
 }
 
 function logMemory(backend, memory) {
@@ -372,11 +443,12 @@ async function register({
   $("progress").removeAttribute("value");
   const stopMemorySampler = startMemorySampler();
   try {
-    const data = await runRegistration(fixed, moving, backend, transform, (next) => {
+    const run = await runRegistration(fixed, moving, backend, transform, (next) => {
       phase = next;
       status(next);
       progress({ message: next });
     }, signal);
+    const { data, rotationDeg, initMode, totalEngineMs, notices } = run;
     signal?.throwIfAborted();
     await validateFireantsOutput(data.image);
     signal?.throwIfAborted();
@@ -388,16 +460,14 @@ async function register({
     $("outputSection").open = true;
     $("progress").value = 1;
     const endToEnd = ((performance.now() - started) / 1000).toFixed(1);
-    const engine = (data.elapsedMs / 1000).toFixed(1);
+    const engine = (totalEngineMs / 1000).toFixed(1);
     const execution = data.variant === "mt" ? `${data.threads} CPU threads` : data.variant === "gpu" ? "WebGPU" : "1 CPU thread";
-    const unextracted = ["fixed", "moving"].filter((name) => !pair[name]?.image.brainExtracted);
-    const warning = unextracted.length
-      ? `Warning: ${unextracted.join(" and ")} image not brain extracted; scalp can affect alignment.`
-      : null;
-    if (warning) {
-      $("outputWarning").textContent = warning;
+    const warning = rotationWarningMessage(rotationDeg);
+    const allNotices = [...notices, ...(warning ? [warning] : [])];
+    if (allNotices.length) {
+      $("outputWarning").textContent = allNotices.join(" ");
       $("outputWarning").hidden = false;
-      status(`Registration complete in ${endToEnd} s end to end · ${engine} s engine · ${execution} · ${warning}`);
+      status(`Registration complete in ${endToEnd} s end to end · ${engine} s engine · ${execution} · ${allNotices[0]}`);
     } else {
       $("outputWarning").hidden = true;
       $("outputWarning").textContent = "";
@@ -411,8 +481,11 @@ async function register({
         transform,
         variant: data.variant,
         threads: data.threads,
-        engineElapsedMs: data.elapsedMs,
+        initMode,
+        engineElapsedMs: totalEngineMs,
         elapsedMs: performance.now() - started,
+        ...(rotationDeg !== null ? { rotationDeg: Number(rotationDeg.toFixed(2)) } : {}),
+        ...(notices.length ? { notices } : {}),
         ...(warning ? { warning } : {}),
       },
     };

@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
+  choosePlausibleRegistration,
   describeFireantsFailure,
+  MAX_PLAUSIBLE_ROTATION_DEG,
+  parseAffineRotationDeg,
+  prepareFireantsInput,
+  rotationWarningMessage,
   validateFireantsInput,
   validateFireantsOutput,
 } from '../src/nifti.js';
@@ -55,14 +60,14 @@ function makeNifti({
   return bytes;
 }
 
-test('n-reg-01: FireANTs refuses 4D images while accepting 3D controls', async () => {
+test('FireANTs refuses 4D images while accepting 3D controls', async () => {
   const ok = makeNifti();
   await validateFireantsInput(ok, 't1.nii');
   const bold4d = makeNifti({ frames: 4 });
   await assert.rejects(validateFireantsInput(bold4d, 'bold.nii'), /4 volumes \(4D\)/);
 });
 
-test('n-reg-04: FireANTs refuses RGB24 datatype and surfaces engine log lines on exit failures', async () => {
+test('FireANTs refuses RGB24 datatype and surfaces engine log lines on exit failures', async () => {
   const rgb = makeNifti({ datatype: 128 });
   await assert.rejects(validateFireantsInput(rgb, 'rgb.nii'), /RGB24.*scalar/i);
 
@@ -73,46 +78,112 @@ test('n-reg-04: FireANTs refuses RGB24 datatype and surfaces engine log lines on
   assert.match(msg, /unsupported datatype 128/);
 });
 
-test('n-reg-13: FireANTs refuses NaN or constant inputs immediately and flags non-finite outputs', async (t) => {
+test('FireANTs replaces finite-signal NaNs with 0 and a notice while refusing constant or all-NaN inputs and NaN outputs', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'fireants-invalid-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const valid = makeNifti();
   const withNan = makeNifti({ value: (x, y, z) => (x === 4 && y === 4 && z === 4 ? Number.NaN : x + y + z) });
+  const allNan = makeNifti({ value: () => Number.NaN });
   const constant = makeNifti({ value: () => 0 });
 
-  await assert.rejects(validateFireantsInput(withNan, 'nan.nii'), /non-finite voxels/i);
-  await assert.rejects(validateFireantsInput(constant, 'empty.nii'), /no intensity variation/i);
+  const prepared = await prepareFireantsInput(withNan, 'nan.nii');
+  assert.equal(prepared.sanitized, true);
+  assert.equal(prepared.nonFiniteCount, 1);
+  assert.match(prepared.notice, /Replaced 1 non-finite voxel with 0/);
+
+  await assert.rejects(validateFireantsInput(allNan, 'allnan.nii'), /no finite intensity variation/i);
+  await assert.rejects(validateFireantsInput(constant, 'empty.nii'), /no finite intensity variation/i);
   await assert.rejects(validateFireantsOutput(withNan), /produced non-finite voxels/i);
 
   const fixedPath = join(root, 'fixed.nii');
-  const nanPath = join(root, 'nan.nii');
+  const emptyPath = join(root, 'empty.nii');
   await writeFile(fixedPath, valid);
-  await writeFile(nanPath, withNan);
+  await writeFile(emptyPath, constant);
   await assert.rejects(
-    registerImages({ moving: nanPath, fixed: fixedPath, output: join(root, 'out'), threads: 1 }),
-    /non-finite voxels/i,
+    registerImages({ moving: emptyPath, fixed: fixedPath, output: join(root, 'out'), threads: 1 }),
+    /no finite intensity variation/i,
   );
 });
 
-test('n-reg-14: FireANTs CLI passes --try-identity and completes cleanly on a 3D pair', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'fireants-identity-'));
+test('FireANTs parses affine rotation angle, selects plausible identity retries, and warns when turned', () => {
+  const logIdentity = [
+    '  Affine (physical space):',
+    '    1.0000 0.0000 0.0000 1.2500',
+    '    0.0000 1.0000 0.0000 -2.0000',
+    '    0.0000 0.0000 1.0000 0.5000',
+  ].join('\n');
+  assert.ok(Math.abs(parseAffineRotationDeg(logIdentity) - 0) < 1e-3);
+
+  const rad42 = (41.8 * Math.PI) / 180;
+  const c = Math.cos(rad42).toFixed(6);
+  const s = Math.sin(rad42).toFixed(6);
+  const log42 = [
+    '  Affine (physical space):',
+    `    ${c} -${s} 0.0000 0.0000`,
+    `    ${s} ${c} 0.0000 0.0000`,
+    '    0.0000 0.0000 1.0000 0.0000',
+  ].join('\n');
+  assert.ok(Math.abs(parseAffineRotationDeg(log42) - 41.8) < 0.05);
+
+  const log180 = [
+    '  Affine (physical space):',
+    '    -1.0000 0.0000 0.0000 0.0000',
+    '    0.0000 -1.0000 0.0000 0.0000',
+    '    0.0000 0.0000 1.0000 0.0000',
+  ].join('\n');
+  assert.ok(Math.abs(parseAffineRotationDeg(log180) - 180) < 0.05);
+  assert.equal(parseAffineRotationDeg('no matrix here'), null);
+
+  // Flipped 180° primary vs plausible 11° retry: picks retry.
+  const flipChoice = choosePlausibleRegistration(
+    { rotationDeg: 180, ncc: -0.35 },
+    { rotationDeg: 11, ncc: -0.41 },
+  );
+  assert.equal(flipChoice.winner, 'retry');
+  assert.equal(rotationWarningMessage(flipChoice.selected.rotationDeg), null);
+
+  // Turned 41.8° primary vs worse 103.1° retry: keeps primary and warns clearly.
+  const boldChoice = choosePlausibleRegistration(
+    { rotationDeg: 41.8, ncc: -0.127 },
+    { rotationDeg: 103.1, ncc: -0.086 },
+  );
+  assert.equal(boldChoice.winner, 'primary');
+  assert.match(rotationWarningMessage(boldChoice.selected.rotationDeg), /41\.8°.*likely turned/i);
+
+  // Genuine 60° rotated scan with strong NCC vs failed identity retry: keeps primary (does not ruin alignment).
+  const rot60Choice = choosePlausibleRegistration(
+    { rotationDeg: 60, ncc: -0.96 },
+    { rotationDeg: 12, ncc: -0.15 },
+  );
+  assert.equal(rot60Choice.winner, 'primary');
+  assert.match(rotationWarningMessage(rot60Choice.selected.rotationDeg), /60\.0°/);
+});
+
+test('FireANTs CLI measures affine rotation angle and keeps a plausible upright 3D pair within limit', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'fireants-angle-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fixedPath = join(root, 'fixed.nii');
   const movingPath = join(root, 'moving.nii');
   await writeFile(fixedPath, makeNifti({ size: 24 }));
   await writeFile(movingPath, makeNifti({
     size: 24,
-    value: (x, y, z) => (z >= 6 && z <= 18 ? 100 * Math.exp(-((x - 9) ** 2 + (y - 8) ** 2 + (z - 8) ** 2) / 16) : 0),
+    value: (x, y, z) => (x === 2 && y === 2 && z === 2
+      ? Number.NaN
+      : 100 * Math.exp(-((x - 9) ** 2 + (y - 8) ** 2 + (z - 8) ** 2) / 16)),
   }));
-  const logs = [];
   const result = await registerImages({
     moving: movingPath,
     fixed: fixedPath,
     output: join(root, 'out'),
     threads: 2,
     verbose: 1,
-    onLog: (line) => logs.push(line),
   });
   assert.equal(result.files.length, 1);
-  assert.ok(result.ncc !== null && result.ncc < -0.5, `expected strong NCC, got ${result.ncc}`);
+  assert.equal(typeof result.rotationDeg, 'number');
+  assert.ok(
+    result.rotationDeg <= MAX_PLAUSIBLE_ROTATION_DEG,
+    `expected upright pair rotation <= ${MAX_PLAUSIBLE_ROTATION_DEG}°, got ${result.rotationDeg}°`,
+  );
+  assert.equal(result.warning, undefined);
+  assert.ok(result.notices?.some((n) => /Replaced 1 non-finite voxel with 0/.test(n)));
 });

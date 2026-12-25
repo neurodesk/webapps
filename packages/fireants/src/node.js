@@ -3,8 +3,19 @@ import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { checkSupport, register } from '@fireants/fireants';
-import { describeFireantsFailure, validateFireantsInput, validateFireantsOutput } from './nifti.js';
+import {
+  choosePlausibleRegistration,
+  describeFireantsFailure,
+  finalNcc,
+  MAX_PLAUSIBLE_ROTATION_DEG,
+  parseAffineRotationDeg,
+  prepareFireantsInput,
+  rotationWarningMessage,
+  validateFireantsOutput,
+} from './nifti.js';
 import { registeredFileName } from './outputs.js';
+
+export { finalNcc };
 
 // The web app's automation operation offers these presets; rigid and affine alone are not exposed.
 export const TRANSFORMS = Object.freeze(['greedy', 'syn']);
@@ -21,12 +32,6 @@ export function resolveThreads(value = process.env.SLURM_CPUS_PER_TASK || availa
   const threads = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value;
   if (!Number.isSafeInteger(threads) || threads < 1) throw new Error(`Threads must be a positive integer, not "${value}".`);
   return threads;
-}
-
-// The engine logs one "<Stage>: <seconds>s (NCC <value>)" line per stage; the last is the result.
-export function finalNcc(log) {
-  const values = [...log.matchAll(/^\s*\w+: [\d.]+s \(NCC (-?\d+(?:\.\d+)?)\)/gm)].map((match) => Number(match[1]));
-  return values.length ? values.at(-1) : null;
 }
 
 export async function checkInstallation() {
@@ -61,40 +66,73 @@ export async function registerImages({ moving, fixed, output, transform = 'greed
   const threadCount = resolveThreads(threads);
   const destination = resolve(output);
   await assertNewOutput(destination);
-  const [movingBytes, fixedBytes] = await Promise.all([readFile(moving), readFile(fixed)]);
-  await validateFireantsInput(movingBytes, `The moving image ${basename(moving)}`);
-  await validateFireantsInput(fixedBytes, `The fixed image ${basename(fixed)}`);
-  const capturedLogs = [];
-  let result;
-  try {
-    result = await register(fixedBytes, movingBytes, {
-      backend: 'cpu',
-      transform,
-      threads: threadCount,
-      worker: false,
-      gzip: true,
-      verbose,
-      timeoutMs: TIMEOUT_MS,
-      args: ['--try-identity'],
-      onLog: (line) => {
-        capturedLogs.push(line);
-        onLog(line);
-      },
-    });
-  } catch (error) {
-    throw new Error(describeFireantsFailure(error, capturedLogs), { cause: error });
+  const [movingRaw, fixedRaw] = await Promise.all([readFile(moving), readFile(fixed)]);
+  const movingPrep = await prepareFireantsInput(movingRaw, `The moving image ${basename(moving)}`);
+  const fixedPrep = await prepareFireantsInput(fixedRaw, `The fixed image ${basename(fixed)}`);
+  const notices = [fixedPrep.notice, movingPrep.notice].filter(Boolean);
+  for (const notice of notices) onLog(notice);
+
+  const runOnce = async (initArgs) => {
+    const capturedLogs = [];
+    try {
+      const result = await register(fixedPrep.bytes, movingPrep.bytes, {
+        backend: 'cpu',
+        transform,
+        threads: threadCount,
+        worker: false,
+        gzip: true,
+        // verbose >= 2 logs the physical-space affine matrix so rotation can be checked.
+        verbose: Math.max(verbose, 2),
+        timeoutMs: TIMEOUT_MS,
+        args: initArgs,
+        onLog: (line) => {
+          capturedLogs.push(line);
+          onLog(line);
+        },
+      });
+      return {
+        result,
+        rotationDeg: parseAffineRotationDeg(result.log),
+        ncc: finalNcc(result.log),
+        initMode: initArgs[0] === '--no-moments' ? 'no-moments' : 'try-identity',
+      };
+    } catch (error) {
+      throw new Error(describeFireantsFailure(error, capturedLogs), { cause: error });
+    }
+  };
+
+  let chosen = await runOnce(['--try-identity']);
+  let totalElapsedMs = chosen.result.elapsedMs;
+  if (chosen.rotationDeg !== null && chosen.rotationDeg > MAX_PLAUSIBLE_ROTATION_DEG) {
+    onLog(
+      `Affine rotation from scanner position is ${chosen.rotationDeg.toFixed(1)}° (limit ${MAX_PLAUSIBLE_ROTATION_DEG}°); retrying from scanner identity alone (--no-moments).`,
+    );
+    const retry = await runOnce(['--no-moments']);
+    totalElapsedMs += retry.result.elapsedMs;
+    const { winner, selected } = choosePlausibleRegistration(chosen, retry);
+    chosen = selected;
+    if (winner === 'retry') {
+      onLog(`Kept scanner-identity retry (--no-moments, rotation ${chosen.rotationDeg.toFixed(1)}°).`);
+    }
   }
-  await validateFireantsOutput(result.image);
+
+  await validateFireantsOutput(chosen.result.image);
+  const warning = rotationWarningMessage(chosen.rotationDeg);
+  if (warning) onLog(warning);
   const name = registeredFileName(basename(moving));
   await mkdir(destination, { recursive: true });
-  await writeFile(join(destination, name), new Uint8Array(result.image));
+  await writeFile(join(destination, name), new Uint8Array(chosen.result.image));
   return {
     output: destination,
     files: [name],
     transform,
-    variant: result.variant,
-    threads: result.threads,
-    engineSeconds: result.elapsedMs / 1000,
-    ncc: finalNcc(result.log),
+    variant: chosen.result.variant,
+    threads: chosen.result.threads,
+    engineSeconds: totalElapsedMs / 1000,
+    ncc: chosen.ncc,
+    initMode: chosen.initMode,
+    ...(chosen.rotationDeg !== null ? { rotationDeg: Number(chosen.rotationDeg.toFixed(2)) } : {}),
+    ...(notices.length ? { notices } : {}),
+    ...(warning ? { warning } : {}),
   };
 }

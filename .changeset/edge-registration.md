@@ -1,5 +1,6 @@
 ---
 "@neurodesk/registration": patch
+"@neurodesk/ants": patch
 "ants": patch
 "@neurodesk/ants-denoise": patch
 "ants-denoise": patch
@@ -16,11 +17,11 @@
 
 Harden registration, denoising, transform resampling, and LST-AI lesion segmentation against common NIfTI edge cases:
 
-- Refuse 4D multi-volume inputs in ANTs and FireANTs with an actionable message instead of silently losing orientation or failing mid-run.
-- Preserve the NIfTI-preferred sform geometry when an input has disagreeing sform and qform headers in ANTs, ANTs Denoise, and Greedy.
+- Refuse 4D multi-volume inputs in ANTs and FireANTs with an actionable message instead of silently losing orientation or failing mid-run, while accepting scalar int64/uint64 (`1024`/`1280`) NIfTI volumes.
+- Preserve the NIfTI-preferred sform geometry when an input has disagreeing sform and qform headers in ANTs, ANTs Denoise, and Greedy, and report a notice whenever a header was rewritten (including that qform must be set to sform before applying exported ANTs transforms with native ANTs) or when a sheared sform falls back to an orthogonal qform.
 - Honor image-centre rigid initialization (`initMode: "centers"`) in Greedy so LST-AI registers off-origin scans accurately in both the browser and CLI.
-- Decode ITK C++ exception pointers into readable messages across ANTs and ANTs Denoise, detect plain-text (such as FSL FLIRT) `.mat` files and invalid non-warp NIfTI files in Transform Studio, and reject sheared sforms without a qform using a clear explanation.
-- Refuse constant/all-zero and non-finite (NaN/Infinity) images before registration across ANTs, Greedy, EdgeReg, and FireANTs (preventing EdgeReg hangs and FireANTs all-NaN runs), and warn visibly when Greedy or EdgeReg registrations diverge to low overlap.
-- Pre-align moving image centres in EdgeReg when initial physical overlap is small (such as corner-origin headers), improving alignment without changing well-aligned pairs.
-- Try scanner identity alongside moments initialization (`--try-identity`) in FireANTs and surface scalp warnings beside the result and in the status bar.
-- Include both 6-connected (`Num_Lesions`) and 26-connected (`Num_Lesions_26`) lesion counts in LST-AI CSV exports, label connectivity on each output row, and align the sidebar regional table with the 26-connected headline count.
+- Decode ITK C++ exception pointers into readable messages across ANTs and ANTs Denoise, detect plain-text (such as FSL FLIRT) `.mat` files and invalid non-warp NIfTI files in Transform Studio, and reject sheared sforms with accurate qform wording.
+- Replace non-finite voxels (NaN/Infinity) with `0` and emit a notice across ANTs, Greedy, EdgeReg, and FireANTs, refusing only images with no remaining finite intensity variation; measure Greedy and EdgeReg registration overlap with a foreground intensity threshold over the smaller foreground volume so small slabs do not trigger false warnings while empty or air-only outputs warn visibly.
+- When initial physical box overlap in EdgeReg is below 50%, run both the original header and centre-aligned start and keep the candidate with higher correlation inside the overlap (preserving partial-overlap true-header pairs while fixing corner-origin headers), and offload NIfTI validation and overlap checks to a worker so each input is validated once off the main thread.
+- In FireANTs, initialize with `--try-identity`, inspect the logged physical-space affine rotation against a 35° plausibility limit, retry once from scanner identity alone (`--no-moments`) when exceeded, keep the better plausible result, and warn visibly in status and output when the final affine remains turned beyond 35°.
+- Append 26-connected lesion counts (`Num_Lesions_26`) as the last column in LST-AI CSV exports so existing positional columns remain unchanged, label connectivity on each output row, and align the sidebar regional table with the 26-connected headline count.

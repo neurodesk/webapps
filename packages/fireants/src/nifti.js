@@ -1,17 +1,21 @@
-// NIfTI input and output validation for FireANTs (shared by browser app and Node CLI).
+// NIfTI input/output preparation and affine rotation checks for FireANTs (shared by app and CLI).
 // Pure JS with no workspace dependencies.
 
+// Inter-session upright neuroimaging head tilt is rarely above 25–30°; 35° allows normal
+// positioning differences while flagging principal-axes flips and partial-FOV turns.
+export const MAX_PLAUSIBLE_ROTATION_DEG = 35;
+
 const SCALAR_TYPES = Object.freeze({
-  2: { method: 'getUint8', bytes: 1, bigint: false },
-  4: { method: 'getInt16', bytes: 2, bigint: false },
-  8: { method: 'getInt32', bytes: 4, bigint: false },
-  16: { method: 'getFloat32', bytes: 4, bigint: false },
-  64: { method: 'getFloat64', bytes: 8, bigint: false },
-  256: { method: 'getInt8', bytes: 1, bigint: false },
-  512: { method: 'getUint16', bytes: 2, bigint: false },
-  768: { method: 'getUint32', bytes: 4, bigint: false },
-  1024: { method: 'getBigInt64', bytes: 8, bigint: true },
-  1280: { method: 'getBigUint64', bytes: 8, bigint: true },
+  2: { read: 'getUint8', write: 'setUint8', bytes: 1, bigint: false },
+  4: { read: 'getInt16', write: 'setInt16', bytes: 2, bigint: false },
+  8: { read: 'getInt32', write: 'setInt32', bytes: 4, bigint: false },
+  16: { read: 'getFloat32', write: 'setFloat32', bytes: 4, bigint: false },
+  64: { read: 'getFloat64', write: 'setFloat64', bytes: 8, bigint: false },
+  256: { read: 'getInt8', write: 'setInt8', bytes: 1, bigint: false },
+  512: { read: 'getUint16', write: 'setUint16', bytes: 2, bigint: false },
+  768: { read: 'getUint32', write: 'setUint32', bytes: 4, bigint: false },
+  1024: { read: 'getBigInt64', write: 'setBigInt64', bytes: 8, bigint: true },
+  1280: { read: 'getBigUint64', write: 'setBigUint64', bytes: 8, bigint: true },
 });
 
 const DATATYPE_NAMES = Object.freeze({
@@ -83,10 +87,12 @@ function parseNiftiHeader(bytes, label) {
 }
 
 /**
- * Validate a NIfTI input before FireANTs runs: refuses 4D volumes, non-scalar datatypes (such as
- * RGB24 or complex), non-finite voxels (NaN/Infinity), and constant/all-zero volumes.
+ * Validate and sanitize a NIfTI input before FireANTs runs: refuses 4D volumes, non-scalar
+ * datatypes (such as RGB24 or complex), and images with no finite intensity variation.
+ * Non-finite voxels (NaN/Infinity) are replaced with 0 and reported via a notice when finite
+ * varying signal remains.
  */
-export async function validateFireantsInput(bufferLike, label = 'The image') {
+export async function prepareFireantsInput(bufferLike, label = 'The image') {
   const bytes = await inflateNifti(bufferLike);
   const { version, le, view, dims, datatype, voxOffset, sclSlope, sclInter } = parseNiftiHeader(bytes, label);
   const rank = Math.max(1, Math.min(7, dims[0]));
@@ -114,19 +120,46 @@ export async function validateFireantsInput(bufferLike, label = 'The image') {
   const inter = scaled && Number.isFinite(sclInter) ? sclInter : 0;
   let min = Infinity;
   let max = -Infinity;
+  let finiteCount = 0;
+  let nonFiniteCount = 0;
   for (let i = 0; i < count; i += 1) {
-    const raw = view[type.method](offset + i * type.bytes, le);
+    const raw = view[type.read](offset + i * type.bytes, le);
     const val = (type.bigint ? Number(raw) : raw) * slope + inter;
     if (!Number.isFinite(val)) {
-      throw new Error(`${label} contains non-finite voxels (NaN or Infinity) and cannot be registered.`);
+      nonFiniteCount += 1;
+      continue;
     }
+    finiteCount += 1;
     if (val < min) min = val;
     if (val > max) max = val;
   }
-  if (!Number.isFinite(min) || min === max) {
-    const valueText = Number.isFinite(min) ? ` (all voxels equal ${min})` : '';
-    throw new Error(`${label} has no intensity variation${valueText} and cannot be registered.`);
+  const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== 0));
+  if (!hasVariation) {
+    const valueText = finiteCount > 0 ? ` (all finite voxels equal ${min})` : ' (no finite voxels)';
+    throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
   }
+  let out = bytes;
+  let notice = null;
+  if (nonFiniteCount > 0) {
+    out = bytes.slice();
+    const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+    const rawZero = slope !== 0 ? -inter / slope : 0;
+    const fillRaw = Number.isFinite(rawZero) ? rawZero : 0;
+    for (let i = 0; i < count; i += 1) {
+      const raw = outView[type.read](offset + i * type.bytes, le);
+      const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+      if (!Number.isFinite(val)) {
+        outView[type.write](offset + i * type.bytes, fillRaw, le);
+      }
+    }
+    const noun = nonFiniteCount === 1 ? 'voxel' : 'voxels';
+    notice = `Replaced ${nonFiniteCount} non-finite ${noun} with 0 in ${label}.`;
+  }
+  return { bytes: out, sanitized: nonFiniteCount > 0, nonFiniteCount, notice };
+}
+
+export async function validateFireantsInput(bufferLike, label = 'The image') {
+  return prepareFireantsInput(bufferLike, label);
 }
 
 /**
@@ -146,12 +179,75 @@ export async function validateFireantsOutput(bufferLike) {
   const slope = scaled ? sclSlope : 1;
   const inter = scaled && Number.isFinite(sclInter) ? sclInter : 0;
   for (let i = 0; i < count; i += 1) {
-    const raw = view[type.method](offset + i * type.bytes, le);
+    const raw = view[type.read](offset + i * type.bytes, le);
     const val = (type.bigint ? Number(raw) : raw) * slope + inter;
     if (!Number.isFinite(val)) {
       throw new Error('The FireANTs engine produced non-finite voxels (NaN or Infinity); check the input images and processing log.');
     }
   }
+}
+
+/**
+ * Extract the last stage's NCC metric from the cfireants log (more negative is better).
+ */
+export function finalNcc(log) {
+  if (!log) return null;
+  const values = [...String(log).matchAll(/^\s*\w+: [\d.]+s \(NCC (-?\d+(?:\.\d+)?)\)/gm)].map((match) => Number(match[1]));
+  return values.length ? values.at(-1) : null;
+}
+
+/**
+ * Parse the 3x4 "Affine (physical space)" matrix logged by cfireants (verbose >= 2) and return
+ * the rotation angle in degrees from scanner identity, or null if absent.
+ */
+export function parseAffineRotationDeg(log) {
+  if (!log) return null;
+  const lines = String(log).split(/\r?\n/);
+  let lastAngle = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!/Affine \(physical space\)/.test(lines[i])) continue;
+    const rows = [];
+    for (let r = 1; r <= 3 && i + r < lines.length; r += 1) {
+      const nums = lines[i + r].match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi);
+      if (nums && nums.length >= 3) rows.push(nums.map(Number));
+    }
+    if (rows.length !== 3) continue;
+    const colNorms = [0, 1, 2].map((k) => Math.hypot(rows[0][k], rows[1][k], rows[2][k]));
+    if (colNorms.some((u) => !Number.isFinite(u) || u === 0)) continue;
+    const trace = rows[0][0] / colNorms[0] + rows[1][1] / colNorms[1] + rows[2][2] / colNorms[2];
+    const cosTheta = Math.max(-1, Math.min(1, (trace - 1) / 2));
+    lastAngle = (Math.acos(cosTheta) * 180) / Math.PI;
+  }
+  return lastAngle;
+}
+
+/**
+ * Choose between a primary (--try-identity) run that exceeded the plausible rotation limit and a
+ * retry (--no-moments) run started from scanner identity alone. Prefers the retry when it reduces
+ * the rotation angle without materially degrading similarity (NCC, where lower is better).
+ */
+export function choosePlausibleRegistration(primary, retry) {
+  if (!retry || retry.rotationDeg === null) return { winner: 'primary', selected: primary };
+  if (primary.rotationDeg === null) return { winner: 'retry', selected: retry };
+  const retryPlausible = retry.rotationDeg <= MAX_PLAUSIBLE_ROTATION_DEG;
+  const primaryPlausible = primary.rotationDeg <= MAX_PLAUSIBLE_ROTATION_DEG;
+  const nccTolerance = retryPlausible && !primaryPlausible ? 0.1 : 0.05;
+  const nccAcceptable =
+    primary.ncc === null || retry.ncc === null || retry.ncc <= primary.ncc + nccTolerance;
+  if (retry.rotationDeg < primary.rotationDeg && nccAcceptable) {
+    return { winner: 'retry', selected: retry };
+  }
+  return { winner: 'primary', selected: primary };
+}
+
+/**
+ * Format a clear user-facing warning when the final affine rotation exceeds the plausible limit.
+ */
+export function rotationWarningMessage(rotationDeg) {
+  if (rotationDeg === null || !Number.isFinite(rotationDeg) || rotationDeg <= MAX_PLAUSIBLE_ROTATION_DEG) {
+    return null;
+  }
+  return `Warning: affine rotation from scanner position is ${rotationDeg.toFixed(1)}° (limit ${MAX_PLAUSIBLE_ROTATION_DEG}°); the registered image is likely turned or misaligned.`;
 }
 
 /**
