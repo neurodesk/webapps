@@ -168,11 +168,31 @@ function parseFastaSingle(text) {
   };
 }
 
+function endsWithClosingQuote(str, startIdx = 0) {
+  let trailing = 0;
+  for (let i = str.length - 1; i >= startIdx && str[i] === '"'; i--) {
+    trailing += 1;
+  }
+  return trailing % 2 === 1;
+}
+
+const GENBANK_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+function formatGenBankDate(date = new Date()) {
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const mon = GENBANK_MONTHS[date.getUTCMonth()];
+  const year = date.getUTCFullYear();
+  return `${day}-${mon}-${year}`;
+}
+
 function parseGenBank(text) {
   const lines = text.split(/\r?\n/);
   const locusMatch = lines[0].match(/^LOCUS\s+(\S+)\s+(\d+)\s+bp\s+\S+\s+(circular|linear)?/i);
   const name = locusMatch ? locusMatch[1] : 'Unnamed';
   const topology = locusMatch?.[3]?.toLowerCase() === 'circular' ? 'circular' : 'linear';
+  const divDateMatch = lines[0].match(/\b([A-Z]{3})\s+(\d{2}-[A-Z]{3}-\d{4})\s*$/);
+  const division = divDateMatch ? divDateMatch[1] : null;
+  const date = divDateMatch ? divDateMatch[2] : null;
   let definition = '';
   let accession = name;
   let inFeatures = false;
@@ -181,6 +201,7 @@ function parseGenBank(text) {
   let current = null;
   let currentQualifier = null;
   let currentQualifierIndex = -1;
+  let inOpenQuote = false;
   const seqParts = [];
 
   for (let i = 1; i < lines.length; i++) {
@@ -205,7 +226,8 @@ function parseGenBank(text) {
       continue;
     }
 
-    const featureStart = line.match(/^ {5}(\S+)\s+(\S.*)$/);
+    const featureStart = line.match(/^ {5}(\S.*?)\s+((?:complement|join|order)\(.*|<?\d[\d.,^<>()]*.*)$/)
+      || line.match(/^ {5}(\S+)\s+(\S.*)$/);
     if (featureStart) {
       if (rawFeatures.length >= MAX_FEATURES) {
         throw new GenomicsLimitError(`GenBank record exceeds ${MAX_FEATURES} feature cap`);
@@ -219,26 +241,36 @@ function parseGenBank(text) {
       rawFeatures.push(current);
       currentQualifier = null;
       currentQualifierIndex = -1;
+      inOpenQuote = false;
       continue;
     }
 
     if (current && line.startsWith('                     ')) {
       const content = line.slice(21);
-      if (content.startsWith('/')) {
-        const eq = content.indexOf('=');
+      const trimmed = content.trimStart();
+      if (!inOpenQuote && trimmed.startsWith('/')) {
+        const eq = trimmed.indexOf('=');
         if (eq === -1) {
-          const key = content.slice(1).trim();
+          const key = trimmed.slice(1).trim();
           current.qualifiers[key] = 'true';
           current.qualifierList.push({ key, value: null, quoted: false });
           currentQualifier = key;
           currentQualifierIndex = current.qualifierList.length - 1;
+          inOpenQuote = false;
         } else {
-          const key = content.slice(1, eq).trim();
-          const rawVal = content.slice(eq + 1);
+          const key = trimmed.slice(1, eq).trim();
+          const rawVal = trimmed.slice(eq + 1).trimEnd();
           const quoted = rawVal.startsWith('"');
-          const unquoted = quoted
-            ? rawVal.slice(1).replace(/"$/, '').replaceAll('""', '"')
-            : rawVal.trim();
+          let unquoted;
+          if (quoted) {
+            const closesHere = rawVal.length >= 2 && endsWithClosingQuote(rawVal, 1);
+            inOpenQuote = !closesHere;
+            const inner = closesHere ? rawVal.slice(1, -1) : rawVal.slice(1);
+            unquoted = inner.replaceAll('""', '"');
+          } else {
+            inOpenQuote = false;
+            unquoted = rawVal.trim();
+          }
           current.qualifiers[key] = unquoted;
           current.qualifierList.push({ key, value: unquoted, quoted });
           currentQualifier = key;
@@ -249,7 +281,15 @@ function parseGenBank(text) {
         current.locationText += content.trim();
       } else {
         const entry = current.qualifierList[currentQualifierIndex];
-        const cont = content.replace(/"$/, '').replaceAll('""', '"');
+        const contRaw = content.trimEnd();
+        let cont;
+        if (inOpenQuote) {
+          const closesHere = endsWithClosingQuote(contRaw, 0);
+          inOpenQuote = !closesHere;
+          cont = (closesHere ? contRaw.slice(0, -1) : contRaw).replaceAll('""', '"');
+        } else {
+          cont = contRaw.replace(/"$/, '').replaceAll('""', '"');
+        }
         const joiner = currentQualifier === 'translation' ? '' : ' ';
         const nextVal = `${entry.value ?? ''}${joiner}${cont.trim()}`;
         entry.value = nextVal;
@@ -299,6 +339,8 @@ function parseGenBank(text) {
     definition: definition || name,
     accession,
     topology,
+    division,
+    date,
     length: sequence.length,
     sequence,
     features,
@@ -324,8 +366,8 @@ export function findOrfs(sequence, { minAminoAcids = 50, geneticCode = 1, circul
   const starts = START_CODONS[geneticCode] ?? START_CODONS[1];
   const upper = sequence.toUpperCase();
   const n = upper.length;
-  const orfs = [];
-  const seen = new Set();
+  // Key by (strand, stop coordinate) so origin-spanning ORFs never emit a second truncated tail
+  const bestByStop = new Map();
 
   function scanStrand(seq, strand) {
     const scanLen = circular ? 2 * n : n;
@@ -370,10 +412,11 @@ export function findOrfs(sequence, { minAminoAcids = 50, geneticCode = 1, circul
                 ];
               }
             }
-            const key = `${strand}:${start}:${end}:${lengthBp}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              orfs.push({
+            const stopCoord = strand === 1 ? end : start;
+            const stopKey = `${strand}:${stopCoord}`;
+            const prev = bestByStop.get(stopKey);
+            if (!prev || lengthBp > prev.lengthBp) {
+              bestByStop.set(stopKey, {
                 start,
                 end,
                 strand,
@@ -394,6 +437,7 @@ export function findOrfs(sequence, { minAminoAcids = 50, geneticCode = 1, circul
 
   scanStrand(upper, 1);
   scanStrand(reverseComplement(upper), -1);
+  const orfs = [...bestByStop.values()];
   orfs.sort((a, b) => b.lengthBp - a.lengthBp);
   return orfs;
 }
@@ -509,14 +553,25 @@ function escapeGenBankValue(value) {
  */
 export function serializeGenBank(record, extraFeatures = []) {
   const lines = [];
-  const topo = record.topology === 'circular' ? 'circular' : 'linear';
-  lines.push(`LOCUS       ${record.name.padEnd(16)} ${String(record.length).padStart(7)} bp    DNA     ${topo}   SYN`);
+  const locusName = String(record.name || 'Unnamed').replace(/\s+/g, '_');
+  const lenStr = String(record.length);
+  // Standard GenBank Release 127+ fixed-column LOCUS line:
+  // cols 13-28 name, 30-40 length, 42-43 bp, 48-53 moltype, 56-63 topology, 65-67 division, 69-79 date
+  const nameAndLen = locusName.length + 1 + lenStr.length <= 28
+    ? `${locusName}${' '.repeat(28 - locusName.length - lenStr.length)}${lenStr}`
+    : `${locusName} ${lenStr}`;
+  const topo = record.topology === 'circular' ? 'circular' : 'linear  ';
+  const division = /^[A-Z]{3}$/.test(record.division || '') ? record.division : 'SYN';
+  const dateStr = /^\d{2}-[A-Z]{3}-\d{4}$/.test(record.date || '') ? record.date : formatGenBankDate();
+  lines.push(`LOCUS       ${nameAndLen} bp    DNA     ${topo} ${division} ${dateStr}`);
   lines.push(`DEFINITION  ${record.definition || record.name}.`);
   lines.push(`ACCESSION   ${record.accession || record.name}`);
   lines.push('FEATURES             Location/Qualifiers');
   for (const f of [...record.features, ...extraFeatures]) {
     const loc = formatFeatureLocation(f);
-    lines.push(`     ${(f.type || 'misc_feature').padEnd(16)}${loc}`);
+    const fType = String(f.type || 'misc_feature');
+    const typeField = fType.length < 16 ? fType.padEnd(16) : `${fType} `;
+    lines.push(`     ${typeField}${loc}`);
     if (Array.isArray(f.qualifierList) && f.qualifierList.length > 0) {
       for (const q of f.qualifierList) {
         if (q.value === null) {

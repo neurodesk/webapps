@@ -53,6 +53,20 @@
               <input id="maxMismatch" type="number" min="0" max="5" step="1" value="2" inputmode="numeric" />
             </div>
           </div>
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="maxAmpliconBp">Max product <small>bp</small></label>
+              <input id="maxAmpliconBp" type="number" min="50" max="50000" step="500" value="5000" inputmode="numeric" />
+            </div>
+            <div class="nd-field">
+              <label for="topology">Topology</label>
+              <select id="topology">
+                <option value="auto" selected>Auto</option>
+                <option value="circular">Circular</option>
+                <option value="linear">Linear</option>
+              </select>
+            </div>
+          </div>
           <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Check primers</button>
           <p class="nd-hint">Research use only. Sequences and primers stay local in your browser.</p>
         </div>

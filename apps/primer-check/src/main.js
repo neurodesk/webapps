@@ -125,7 +125,9 @@ function normalizeParams(raw = {}) {
   const dntp = raw.dntpMm !== undefined ? Number(raw.dntpMm) : Number($("dntpMm").value);
   const mm = raw.maxMismatches !== undefined ? Number(raw.maxMismatches) : Number($("maxMismatch").value);
   const pNm = raw.primerNm !== undefined ? Number(raw.primerNm) : 250;
-  const maxAmp = raw.maxAmpliconBp !== undefined ? Number(raw.maxAmpliconBp) : 5000;
+  const maxAmp = raw.maxAmpliconBp !== undefined ? Number(raw.maxAmpliconBp) : Number($("maxAmpliconBp").value);
+  const rawTopo = String(raw.topology ?? $("topology").value).toLowerCase();
+  const topology = ["auto", "circular", "linear"].includes(rawTopo) ? rawTopo : "auto";
   return {
     forwardPrimer: String(raw.forwardPrimer ?? $("fwdPrimer").value).trim(),
     reversePrimer: String(raw.reversePrimer ?? $("revPrimer").value).trim(),
@@ -135,6 +137,7 @@ function normalizeParams(raw = {}) {
     primerNm: Number.isFinite(pNm) ? Math.max(10, Math.min(10000, pNm)) : 250,
     maxAmpliconBp: Number.isFinite(maxAmp) ? Math.max(50, Math.min(50000, Math.round(maxAmp))) : 5000,
     maxMismatches: Number.isFinite(mm) ? Math.max(0, Math.min(5, Math.round(mm))) : 2,
+    topology,
   };
 }
 
@@ -231,7 +234,11 @@ function renderActiveView() {
     drawPrimerDashboard(canvas, result, { mode: activeView === "structures" ? "structures" : "amplicon", palette });
   }
 
-  const ampLabel = result.amplicons.length ? `${result.amplicons.length} amplicon(s) · lead ${result.amplicons[0].length} bp` : "no amplicon";
+  const ampLabel = result.amplicons.length
+    ? `${result.amplicons.length} amplicon(s) · lead ${result.amplicons[0].length} bp`
+    : result.shortestOverLimit
+      ? `no amplicon ≤${(result.conditions?.maxAmpliconBp ?? 5000).toLocaleString()} bp (candidate ${result.shortestOverLimit.length.toLocaleString()} bp)`
+      : "no amplicon";
   $("viewerPrimary").textContent = `F ${result.forward.tmC.toFixed(1)} °C · R ${result.reverse.tmC.toFixed(1)} °C · ${ampLabel}`;
   $("viewerSecondary").textContent = `ΔTm ${result.deltaTmC.toFixed(1)} °C · Heterodimer ${result.heterodimer.dG37.toFixed(1)} kcal/mol`;
 }
@@ -333,7 +340,10 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Primers checked · ${result.amplicons.length} amplicon(s)${result.amplicons[0] ? ` · ${result.amplicons[0].length} bp` : ""}`;
+    const overTag = !result.amplicons.length && result.shortestOverLimit
+      ? ` ≤${params.maxAmpliconBp.toLocaleString()} bp (candidate ${result.shortestOverLimit.length.toLocaleString()} bp)`
+      : "";
+    const doneMsg = `Primers checked · ${result.amplicons.length} amplicon(s)${result.amplicons[0] ? ` · ${result.amplicons[0].length} bp` : overTag}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
@@ -401,6 +411,8 @@ const exampleControl = createExampleSelector({
     const exParams = example.automation?.parameters ?? {};
     $("fwdPrimer").value = exParams.forwardPrimer ?? $("fwdPrimer").defaultValue;
     $("revPrimer").value = exParams.reversePrimer ?? $("revPrimer").defaultValue;
+    $("maxAmpliconBp").value = String(exParams.maxAmpliconBp ?? 5000);
+    $("topology").value = exParams.topology ?? "auto";
     setFile(files[0]);
     status(`Ready · ${files[0].name}`, false, "technical");
   },
@@ -442,6 +454,8 @@ registerAppAutomation({
       $("mgMm").value = String(params.mgMm);
       $("dntpMm").value = String(params.dntpMm);
       $("maxMismatch").value = String(params.maxMismatches);
+      $("maxAmpliconBp").value = String(params.maxAmpliconBp);
+      $("topology").value = params.topology;
       setFile(files[0]);
       return runAnalysis(signal, params);
     },

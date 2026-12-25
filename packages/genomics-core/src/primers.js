@@ -395,6 +395,8 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
   const bindingSummary = [];
   let truncatedAmplicons = false;
   let totalCandidates = 0;
+  let overLimitCount = 0;
+  let shortestOverLimit = null;
 
   for (const tpl of templates) {
     const seq = tpl.sequence.toUpperCase();
@@ -430,8 +432,27 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
         const ampLen = m.start >= p.start
           ? (m.start + mLen) - p.start
           : (tpl.isCircular ? (tLen - p.start) + m.start + mLen : -1);
-        if (ampLen <= 0 || ampLen > maxAmpliconBp) continue;
-        if (ampLen < Math.max(fwd.length, rev.length)) continue;
+        if (ampLen <= 0 || ampLen < Math.max(fwd.length, rev.length)) continue;
+        const totalMm = p.mismatches + m.mismatches;
+        if (ampLen > maxAmpliconBp) {
+          overLimitCount += 1;
+          const candidateOver = {
+            chrom: tpl.chrom,
+            start: p.start,
+            end: (p.start + ampLen) % tLen || tLen,
+            length: ampLen,
+            pairType: `${p.primer}(+)-${m.primer}(-)`,
+            mismatches: totalMm,
+          };
+          if (
+            !shortestOverLimit
+            || candidateOver.mismatches < shortestOverLimit.mismatches
+            || (candidateOver.mismatches === shortestOverLimit.mismatches && candidateOver.length < shortestOverLimit.length)
+          ) {
+            shortestOverLimit = candidateOver;
+          }
+          continue;
+        }
         totalCandidates += 1;
         candidates.push({
           tpl,
@@ -440,7 +461,7 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
           end: (p.start + ampLen) % tLen || tLen,
           length: ampLen,
           pairType: `${p.primer}(+)-${m.primer}(-)`,
-          mismatches: p.mismatches + m.mismatches,
+          mismatches: totalMm,
         });
         // Periodically compact to the top `cap` lowest-mismatch shortest candidates
         // so repetitive templates stay bounded in memory without dropping perfect matches.
@@ -477,7 +498,7 @@ export function runInSilicoPcr(templates, forwardPrimer, reversePrimer, {
     };
   });
 
-  return { amplicons, bindingSummary, truncatedAmplicons, totalCandidates };
+  return { amplicons, bindingSummary, truncatedAmplicons, totalCandidates, overLimitCount, shortestOverLimit };
 }
 
 /**
@@ -492,6 +513,7 @@ export async function analyzePrimers(templateFile, {
   primerNm = 250,
   maxAmpliconBp = 5000,
   maxMismatches = 2,
+  topology = 'auto',
   signal,
 } = {}) {
   const fwdStats = calculatePrimerTm(forwardPrimer, { naMm, mgMm, dntpMm, primerNm });
@@ -534,20 +556,29 @@ export async function analyzePrimers(templateFile, {
 
   let templates = [];
   const warnings = [];
+  const topoMode = topology === 'circular' || topology === 'linear' ? topology : 'auto';
   if (templateFile) {
     const text = typeof templateFile === 'string' ? templateFile : await readBoundedText(templateFile, { signal });
     const name = typeof templateFile === 'string' ? 'template.fasta' : (templateFile?.name || 'template.fasta');
     if (/^LOCUS\s+/m.test(text)) {
       const gb = parseSequenceRecord(text);
+      const isCircular = topoMode === 'circular' ? true : topoMode === 'linear' ? false : gb.topology === 'circular';
       templates = [{
         chrom: gb.name || name,
         length: gb.sequence.length,
-        isCircular: gb.topology === 'circular',
+        isCircular,
         sequence: gb.sequence,
       }];
     } else {
       const fa = parseFastaTracks(text, { name });
-      templates = fa.records.filter((r) => r.length > 0).map((r) => ({ ...r, isCircular: false }));
+      templates = fa.records.filter((r) => r.length > 0).map((r) => ({
+        ...r,
+        isCircular: topoMode === 'circular'
+          ? true
+          : topoMode === 'linear'
+            ? false
+            : /\bcircular\b/i.test(r.description || ''),
+      }));
       warnings.push(...fa.warnings);
     }
     if (!templates.length) {
@@ -557,26 +588,38 @@ export async function analyzePrimers(templateFile, {
 
   const pcr = templates.length
     ? runInSilicoPcr(templates, fwdStats.sequence, revStats.sequence, { maxAmpliconBp, maxMismatches })
-    : { amplicons: [], bindingSummary: [], truncatedAmplicons: false, totalCandidates: 0 };
+    : { amplicons: [], bindingSummary: [], truncatedAmplicons: false, totalCandidates: 0, overLimitCount: 0, shortestOverLimit: null };
 
   if (pcr.truncatedAmplicons) {
     warnings.push(`In-silico PCR found ${pcr.totalCandidates.toLocaleString()} candidate amplicons; capped output at ${pcr.amplicons.length}.`);
   }
 
   if (templates.length && pcr.amplicons.length === 0) {
-    flags.push({ severity: 'fail', message: 'No in-silico PCR amplicon predicted on the loaded template.' });
+    if (pcr.overLimitCount > 0 && pcr.shortestOverLimit) {
+      flags.push({
+        severity: 'fail',
+        message: `No in-silico PCR amplicon predicted within the ${maxAmpliconBp.toLocaleString()} bp max product limit (shortest candidate is ${pcr.shortestOverLimit.length.toLocaleString()} bp on ${pcr.shortestOverLimit.chrom}; increase Max product to include it).`,
+      });
+    } else {
+      flags.push({
+        severity: 'fail',
+        message: `No in-silico PCR amplicon predicted on the loaded template (max product ${maxAmpliconBp.toLocaleString()} bp, max mismatches ${maxMismatches}).`,
+      });
+    }
   } else if (pcr.amplicons.length > 1) {
     flags.push({ severity: 'warn', message: `${pcr.amplicons.length} amplicons predicted (possible off-target amplification).` });
   }
 
   return {
-    conditions: { naMm, mgMm, dntpMm, primerNm, freeMgMm: fwdStats.freeMgMm },
+    conditions: { naMm, mgMm, dntpMm, primerNm, freeMgMm: fwdStats.freeMgMm, maxAmpliconBp, maxMismatches, topology: topoMode },
     forward: { ...fwdStats, hairpin: fwdHairpin, homodimer: fwdHomodimer },
     reverse: { ...revStats, hairpin: revHairpin, homodimer: revHomodimer },
     heterodimer,
     deltaTmC,
     templates: templates.map(({ chrom, length, isCircular }) => ({ chrom, length, isCircular })),
     amplicons: pcr.amplicons,
+    overLimitAmpliconCount: pcr.overLimitCount,
+    shortestOverLimit: pcr.shortestOverLimit,
     bindingSummary: pcr.bindingSummary,
     flags,
     warnings,

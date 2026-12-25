@@ -33,6 +33,12 @@
           "default": 11,
           "description": "NCBI genetic code (1 = Standard, 11 = Bacterial/Archaeal/Plant Plastid)."
         },
+        "topology": {
+          "type": "string",
+          "enum": ["auto", "circular", "linear"],
+          "default": "auto",
+          "description": "Construct topology override (auto uses file header)."
+        },
         "uniqueCuttersOnly": {
           "type": "boolean",
           "default": true,
