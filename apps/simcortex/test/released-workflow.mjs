@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { crc32, gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
 import release from "../../../models/simcortex.manifest.json" with { type: "json" };
+import { selectExample } from "../../../test-utils/load-example.mjs";
 import examples from "../examples.json" with { type: "json" };
 
 // Provisional budget based on a 1032-second CPU reconstruction.
@@ -88,8 +89,8 @@ function checkMniNiftiHeader(gzippedBytes, label) {
 }
 
 export async function loadCatalogueMRI(page) {
-  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
-  await expect(page.locator("#fileInfo")).toHaveText(examples[0].files[0].name, { timeout: 120000 });
+  await selectExample(page, examples[0].id);
+  await expect(page.locator("#fileInfo")).toHaveText(examples[0].files[0].name);
   await expect(page.locator("#runButton")).toBeEnabled();
 }
 

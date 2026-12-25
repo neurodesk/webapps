@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import * as nifti from 'nifti-reader-js';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
 const deployedUrl = process.env.VESSELBOOST_URL;
@@ -25,9 +26,9 @@ try {
     const toggle = page.locator(`#${id} [data-disclosure-toggle]`);
     if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
   };
-  await page.locator('select[data-neurodesk-example]').selectOption('lausanne-tof-cow');
-  console.log('Example selected');
-  await expect(page.locator('#skipDownsampleBtn')).toBeEnabled({ timeout: 180000 });
+  await selectExample(page, 'lausanne-tof-cow');
+  console.log('Example loaded');
+  await expect(page.locator('#skipDownsampleBtn')).toBeEnabled({ timeout: 60000 });
   await expect(page.locator('#modelSelect')).toHaveValue('manual');
   await page.screenshot({ path: join(artifacts, 'desktop-tof.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
