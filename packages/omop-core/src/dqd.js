@@ -8,7 +8,7 @@ import {
   toCsv,
 } from './privacy.js';
 
-const STRICT_ISO_DATE_RE = /^(?:\d{4}-\d{2}-\d{2}(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|([+-])(\d{2}):?(\d{2}))?)?|\d{8})$/;
+const STRICT_ISO_DATE_RE = /^(?:\d{4}-\d{2}-\d{2}(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:\s*(?:Z|UTC|GMT|([+-])(\d{2})(?::?(\d{2}))?))?)?|\d{8})$/i;
 
 function parseStrictIsoDate(value) {
   if (value === null || value === undefined) return null;
@@ -24,7 +24,7 @@ function parseStrictIsoDate(value) {
   }
   if (m[5] !== undefined) {
     const tzH = Number(m[5]);
-    const tzM = Number(m[6]);
+    const tzM = m[6] !== undefined ? Number(m[6]) : 0;
     if (tzH > 14 || tzM > 59 || (tzH === 14 && tzM > 0)) return null;
   }
   return parseIsoDate(text);

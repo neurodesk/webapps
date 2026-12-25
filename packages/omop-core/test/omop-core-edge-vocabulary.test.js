@@ -701,7 +701,9 @@ test('DQD applies complementary suppression on evaluable denominators, rejects d
   const emptyObs = 'observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id\n';
   const cond10 = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
-    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},201,2020-01-01,2020-01-05,32817`),
+    '1,1,201,2015-03-01 00:00:00 UTC,2015-03-05 00:00:00 GMT,32817',
+    '2,2,201,2015-03-01 00:00:00+00,2015-03-05 00:00:00-05,32817',
+    ...Array.from({ length: 8 }, (_, i) => `${i + 3},${i + 3},201,2020-01-01,2020-01-05,32817`),
   ].join('\n');
   const emptyObsRes = evaluateOmopDqd(
     await loadOmopFiles([
@@ -712,6 +714,10 @@ test('DQD applies complementary suppression on evaluable denominators, rejects d
     { minCellCount: 0 },
   );
   const emptyObsById = new Map(emptyObsRes.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  assert.equal(emptyObsById.get('datatype_date_condition_occurrence_condition_start_date').status, 'PASS');
+  assert.equal(emptyObsById.get('datatype_date_condition_occurrence_condition_end_date').status, 'PASS');
+  assert.equal(emptyObsById.get('temporal_order_condition_occurrence').status, 'PASS');
+  assert.equal(emptyObsById.get('temporal_order_condition_occurrence').total, '10');
   assert.equal(emptyObsById.get('completeness_obs_period_coverage').status, 'FAIL');
   assert.equal(emptyObsById.get('completeness_obs_period_coverage').violated, '10');
   assert.equal(emptyObsById.get('temporal_obs_period_condition_occurrence').status, 'FAIL');
