@@ -40,7 +40,8 @@ function checkGeometry(v, name = "") {
 }
 
 const UNITLESS_WARNING = "Spatial units unspecified (xyzt_units=0); assumed millimetres.";
-const NAMED_UNITLESS_WARNING_RE = /Spatial units unspecified \(xyzt_units=0\) in .+?; assumed millimetres\./g;
+const UNITLESS_PREFIX = "Spatial units unspecified (xyzt_units=0) in ";
+const UNITLESS_SUFFIX = "; assumed millimetres.";
 
 async function readPrefixBytes(buffer, maxBytes) {
   const bytes = new Uint8Array(buffer);
@@ -82,8 +83,24 @@ export async function hasUnspecifiedSpatialUnits(buffer) {
 
 /** Remove input filenames from unitless-header warnings so run records remain filename-free. */
 export function stripUnitlessWarningFileNames(text) {
-  if (typeof text !== "string") return text;
-  return text.replace(NAMED_UNITLESS_WARNING_RE, UNITLESS_WARNING);
+  if (typeof text !== "string" || !text.includes(UNITLESS_PREFIX)) return text;
+  let out = "";
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf(UNITLESS_PREFIX, pos);
+    if (start === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const end = text.indexOf(UNITLESS_SUFFIX, start + UNITLESS_PREFIX.length);
+    if (end === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    out += text.slice(pos, start) + UNITLESS_WARNING;
+    pos = end + UNITLESS_SUFFIX.length;
+  }
+  return out;
 }
 
 function countNanVoxels(list) {
