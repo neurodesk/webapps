@@ -705,3 +705,169 @@ test('Regression tests for adversarial review findings: ill-conditioned filter, 
   assert.ok(warnRes.warnings.some((w) => /Skipped 50 Hz notch/i.test(w)));
   assert.ok(warnRes.warnings.some((w) => /NONEXISTENT_CH.*not found/i.test(w)));
 });
+
+test('Edge-case regressions: EDF record padding, flat-fraction QC, degenerate separators, focus channel index, UTF-8 µV, and early reference check', () => {
+  const fs = 128;
+
+  // 1. msk-ephys-01: Constant trailing record padding shared by all channels is trimmed with warning
+  const paddedEdf = buildSyntheticRecording({
+    numRecords: 10,
+    recordDurationSec: 2,
+    channels: ['Fp1', 'Fp2', 'O1', 'O2'].map((label, idx) => ({
+      label,
+      physDim: 'uV',
+      physMin: -2000,
+      physMax: 2000,
+      digMin: -20000,
+      digMax: 20000,
+      samplesPerRecord: fs * 2,
+      digitalSample: (r, s) => {
+        const globalS = r * fs * 2 + s;
+        // Last 1.25 s (160 samples) zero-padded across all channels
+        if (globalS >= 10 * fs * 2 - 160) return 0;
+        const t = globalS / fs;
+        return Math.round(10 * (15 * Math.sin(2 * Math.PI * 10.2 * t + idx * 0.4) + 5 * Math.sin(2 * Math.PI * 20 * t)));
+      },
+    })),
+  });
+  const paddedRes = analyzeEegRecording(paddedEdf, { reference: 'car', highpassHz: 0.5, lowpassHz: 40, notchHz: 0 });
+  assert.equal(paddedRes.recording.goodChannelCount, 4);
+  assert.ok(paddedRes.topomaps !== null);
+  assert.ok(paddedRes.warnings.some((w) => /Trimmed .* constant trailing record padding/i.test(w)));
+
+  // Single-channel brief flat run (<5% of 40 s) passes QC with warning; >=5% fails QC and names interval
+  const flatFracEdf = buildSyntheticRecording({
+    numRecords: 40,
+    recordDurationSec: 1,
+    channels: ['Fp1', 'Fp2', 'O1', 'O2'].map((label, idx) => ({
+      label,
+      physDim: 'uV',
+      physMin: -2000,
+      physMax: 2000,
+      digMin: -20000,
+      digMax: 20000,
+      samplesPerRecord: fs,
+      digitalSample: (r, s) => {
+        const g = r * fs + s;
+        // idx 0: 1.2 s flat (3% < 5%) -> stays good with note
+        if (idx === 0 && g >= 10 * fs && g < 10 * fs + Math.round(1.2 * fs)) return 0;
+        // idx 1: 4.0 s flat (10% >= 5%) -> flagged flat with interval logged
+        if (idx === 1 && g >= 5 * fs && g < 9 * fs) return 0;
+        const t = g / fs;
+        return Math.round(10 * (15 * Math.sin(2 * Math.PI * 10 * t + idx * 0.3) + 4 * Math.sin(2 * Math.PI * 22 * t)));
+      },
+    })),
+  });
+  const flatFracRes = analyzeEegRecording(flatFracEdf, { reference: 'none', highpassHz: 0.5, lowpassHz: 40, notchHz: 0 });
+  assert.equal(flatFracRes.channels[0].qc.status, 'good');
+  assert.equal(flatFracRes.channels[1].qc.status, 'bad');
+  assert.ok(flatFracRes.channels[1].qc.flags.includes('flat'));
+  assert.ok(flatFracRes.warnings.some((w) => /Flatline QC flagged.*Fp2.*5\.00–9\.00 s/i.test(w)));
+  assert.ok(flatFracRes.warnings.some((w) => /Brief flat segment.*Fp1/i.test(w)));
+
+  // 2. msk-ephys-02: "-" placeholder channels with digMin === digMax === 0 are skipped as non-EEG
+  const chbWithDash = buildSyntheticRecording({
+    numRecords: 4,
+    recordDurationSec: 1,
+    channels: [
+      {
+        label: 'FP1-F7',
+        physDim: 'uV',
+        samplesPerRecord: fs,
+        digitalSample: (r, s) => Math.round(300 * Math.sin((2 * Math.PI * 10 * (r * fs + s)) / fs)),
+      },
+      {
+        label: '-',
+        physDim: 'uV',
+        physMin: 0,
+        physMax: 0,
+        digMin: 0,
+        digMax: 0,
+        samplesPerRecord: fs,
+        digitalSample: () => 0,
+      },
+      {
+        label: 'F7-T7',
+        physDim: 'uV',
+        samplesPerRecord: fs,
+        digitalSample: (r, s) => Math.round(250 * Math.sin((2 * Math.PI * 12 * (r * fs + s)) / fs)),
+      },
+    ],
+  });
+  const parsedDash = parseEdfHeader(chbWithDash);
+  assert.equal(parsedDash.eegChannelIndices.length, 2);
+  assert.equal(parsedDash.nonEegChannelIndices.length, 1);
+  assert.ok(parsedDash.warnings.some((w) => /degenerate digital range.*"-"/.test(w)));
+
+  const allDegenerate = buildSyntheticRecording({
+    numRecords: 2,
+    recordDurationSec: 1,
+    channels: [{ label: '-', physDim: 'uV', physMin: 0, physMax: 0, digMin: 0, digMax: 0, samplesPerRecord: fs }],
+  });
+  assert.throws(() => parseEdfHeader(allDegenerate), /degenerate digital range/i);
+
+  // 3. msk-ephys-03: Auto focus channel uses global eegIndex when bad channels shrink the good pool
+  const focusEdf = buildSyntheticRecording({
+    numRecords: 6,
+    recordDurationSec: 1,
+    channels: ['CH_BAD_0', 'CH_BAD_1', 'CH_LOW_2', 'CH_LOW_3', 'CH_LOW_4', 'CH_ALPHA_5'].map((label, idx) => ({
+      label,
+      physDim: 'uV',
+      physMin: -2000,
+      physMax: 2000,
+      digMin: -20000,
+      digMax: 20000,
+      samplesPerRecord: fs,
+      digitalSample: (r, s) => {
+        if (idx < 2) return 0; // first 2 channels flat/bad so good pool has length 4 (global indices 2..5)
+        const t = (r * fs + s) / fs;
+        if (idx === 5) {
+          return Math.round(10 * (25 * Math.sin(2 * Math.PI * 10 * t) + 2 * Math.sin(2 * Math.PI * 22 * t)));
+        }
+        return Math.round(10 * (3 * Math.sin(2 * Math.PI * 10 * t) + 20 * Math.sin(2 * Math.PI * 22 * t)));
+      },
+    })),
+  });
+  const focusRes = analyzeEegRecording(focusEdf, { reference: 'none', highpassHz: 0.5, lowpassHz: 40, notchHz: 0 });
+  assert.equal(focusRes.recording.goodChannelCount, 4);
+  assert.equal(focusRes.spectrogram.channelIndex, 5);
+  assert.equal(focusRes.spectrogram.channelLabel, 'CH_ALPHA_5');
+  const focusFallback = analyzeEegRecording(focusEdf, {
+    reference: 'none',
+    highpassHz: 0.5,
+    lowpassHz: 40,
+    notchHz: 0,
+    spectrogramChannel: 'MISSING_CH',
+  });
+  assert.equal(focusFallback.spectrogram.channelIndex, 5);
+  assert.equal(focusFallback.spectrogram.channelLabel, 'CH_ALPHA_5');
+
+  // 4. msk-ephys-04: UTF-8 'µV' (C2 B5 56) and 'μV' (CE BC 56) headers load cleanly; unknown units are named in error
+  const utf8MuEdf = buildSyntheticRecording({
+    numRecords: 2,
+    recordDurationSec: 1,
+    channels: [
+      { label: 'Fp1', physDim: '\u00c2\u00b5V', samplesPerRecord: fs, digitalSample: (r, s) => Math.round(100 * Math.sin(s)) },
+      { label: 'Fp2', physDim: '\u00ce\u00bcV', samplesPerRecord: fs, digitalSample: (r, s) => Math.round(100 * Math.cos(s)) },
+    ],
+  });
+  const parsedUtf8Mu = parseEdfHeader(utf8MuEdf);
+  assert.equal(parsedUtf8Mu.eegChannelIndices.length, 2);
+  assert.equal(parsedUtf8Mu.channels[0].unitScaleToUv, 1.0);
+  assert.equal(parsedUtf8Mu.channels[1].unitScaleToUv, 1.0);
+
+  const badUnitEdf = buildSyntheticRecording({
+    numRecords: 2,
+    recordDurationSec: 1,
+    channels: [{ label: 'S1', physDim: 'degC', samplesPerRecord: fs }],
+  });
+  assert.throws(() => parseEdfHeader(badUnitEdf), /unrecognized physical dimension.*"degC"/i);
+
+  // 5. msk-ephys-05: Bipolar or single-channel EDF with CAR throws early and suggests "As recorded"
+  assert.throws(
+    () => analyzeEegRecording(chbWithDash, { reference: 'car', highpassHz: 0.5, lowpassHz: 40, notchHz: 0 }),
+    /As recorded/i,
+  );
+  const bipolarOk = analyzeEegRecording(chbWithDash, { reference: 'none', highpassHz: 0.5, lowpassHz: 40, notchHz: 0 });
+  assert.equal(bipolarOk.recording.eegChannelCount, 2);
+});
