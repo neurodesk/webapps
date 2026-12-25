@@ -24,19 +24,32 @@ PACS policy and an eligible isolated pairing grant.
 - `DELETE /api/v1/session` revokes the current credential. `GET /api/v1/jobs`
   returns `{ "jobs": [...] }` for that credential's owner. Other owners' job IDs
   return 404 on every endpoint, including output and cancellation.
+- Host names without HTTPS: when the server runs over plain HTTP
+  (`--insecure-http`), it checks the host name of every request on every route
+  (`/api/v1/*`, static pages and `/`), whether or not `Origin` is present. It
+  accepts IPv4 and IPv6 addresses (with any port), `localhost` and names under
+  `.localhost`, the computer's own host name (also with `.local` or its
+  configured local domains), the host named by `--listen`, and hosts named by
+  `--allow-origin` (case-insensitive, with an optional single trailing dot).
+  Requests without `Host` over plain HTTP are refused with 400 (`invalid-host`),
+  and requests for other host names are refused with 421 (`host-not-allowed` in
+  JSON on `/api/v1/*`, plain text elsewhere, `Cache-Control: no-store`, no CORS
+  headers) with a message explaining how to connect or add a host via
+  `--allow-origin`. Over HTTPS the certificate governs host names, so this host
+  list is not applied.
 - CORS: the server answers preflights for allowed origins with
   `Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Headers: Authorization, Content-Type, Idempotency-Key`,
   `Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS`,
   `Access-Control-Allow-Private-Network: true`, `Access-Control-Max-Age: 600`, and
   `Vary: Origin`. Requests from other origins are rejected before executing a handler. `Origin`-less
-  requests (same origin, curl) are always allowed. So is the server's own origin, which browsers
+  requests (same origin, curl) are allowed once the host check passes. So is the server's own origin, which browsers
   send with same-origin POSTs: the server compares it with the host the request names, in `Host`
   or, in HTTP/2, in `:authority`. A missing port means the scheme's default (80 or 443). A request
   that repeats `Host`, or whose `Host` differs from its `:authority` or absolute request target,
   is refused with 400.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
-  `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
-  `runner-unavailable` (503).
+  `invalid-host` (400), `unauthorized` (401), `not-found` (404), `conflict` (409),
+  `too-large` (413), `host-not-allowed` (421), `runner-unavailable` (503).
 - The server can answer before the end of an upload. Over HTTP/1.1 it then reads the rest for up to 60 s,
   or until nothing has arrived for 5 s, so that a client that sends everything first still
   gets the answer.

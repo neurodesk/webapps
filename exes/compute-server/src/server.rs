@@ -116,9 +116,14 @@ fn app_with_pacs_and_sessions(
         Some(dir) => www::router(dir),
         None => www::placeholder_router(),
     };
+    let host_policy = crate::cors::HostPolicy::from_config(&config);
     let router = Router::new()
         .nest("/api/v1", api::router(state))
         .merge(www_router)
+        .layer(axum::middleware::from_fn_with_state(
+            host_policy,
+            crate::cors::check_host,
+        ))
         .layer(tower_http::trace::TraceLayer::new_for_http());
     Ok((router, pacs, sessions, pairing_token))
 }

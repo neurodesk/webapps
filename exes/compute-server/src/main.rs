@@ -765,9 +765,16 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         }
     }
     match &config.tls {
-        TlsMode::Insecure => println!("tls:       off (--insecure-http); use site-trusted HTTPS for supported clinical connections"),
+        TlsMode::Insecure => {
+            println!("tls:       off (--insecure-http); use site-trusted HTTPS for supported clinical connections");
+            let hosts = compute_server::cors::HostPolicy::from_config(&config).summary();
+            println!("hosts:     {hosts} (pass --allow-origin for other names)");
+        }
         TlsMode::Site { .. } if resolved.self_signed => {
-            println!("tls:       self-signed certificate ({})", config.data_dir.join("cert.pem").display());
+            println!(
+                "tls:       self-signed certificate ({})",
+                config.data_dir.join("cert.pem").display()
+            );
             println!("           Open this URL once in the browser and accept the certificate before connecting from webapps.neurodesk.org");
         }
         TlsMode::Site { cert, .. } => println!("tls:       site certificate {}", cert.display()),

@@ -350,6 +350,159 @@ pub fn hostname() -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
+/// Host names this computer is known by on its local network: its configured
+/// host name(s), their short first label, `<short>.local`, and `<short>` with
+/// local domains from `/etc/resolv.conf`, `/etc/hosts`, kernel domainname, or
+/// `USERDNSDOMAIN`.
+pub fn local_hostnames() -> Vec<String> {
+    let mut raw = Vec::new();
+    for var in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(name) = std::env::var(var) {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                raw.push(trimmed.to_string());
+            }
+        }
+    }
+    for path in ["/proc/sys/kernel/hostname", "/etc/hostname"] {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                raw.push(trimmed.to_string());
+            }
+        }
+    }
+    if raw.is_empty() {
+        static OS_HOSTNAME: OnceLock<Option<String>> = OnceLock::new();
+        if let Some(name) = OS_HOSTNAME.get_or_init(|| {
+            std::process::Command::new("hostname")
+                .stdin(Stdio::null())
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+                .filter(|name| !name.is_empty())
+        }) {
+            raw.push(name.clone());
+        }
+    }
+
+    let mut domains = Vec::new();
+    if let Ok(resolv) = std::fs::read_to_string("/etc/resolv.conf") {
+        domains.extend(parse_resolv_conf_domains(&resolv));
+    }
+    if let Ok(domain) = std::fs::read_to_string("/proc/sys/kernel/domainname") {
+        let trimmed = domain.trim();
+        if !trimmed.is_empty() && trimmed != "(none)" {
+            domains.push(trimmed.to_string());
+        }
+    }
+    if let Ok(domain) = std::env::var("USERDNSDOMAIN") {
+        let trimmed = domain.trim();
+        if !trimmed.is_empty() {
+            domains.push(trimmed.to_string());
+        }
+    }
+
+    let hosts_file = std::fs::read_to_string("/etc/hosts").ok();
+    derive_local_hostnames(&raw, &domains, hosts_file.as_deref())
+}
+
+/// Domains declared by `domain` and `search` directives in `resolv.conf`.
+pub(crate) fn parse_resolv_conf_domains(text: &str) -> Vec<String> {
+    let mut domains = Vec::new();
+    for line in text.lines() {
+        let line = line.split(['#', ';']).next().unwrap_or("").trim();
+        let mut parts = line.split_whitespace();
+        let Some(directive) = parts.next() else {
+            continue;
+        };
+        if directive.eq_ignore_ascii_case("domain") {
+            if let Some(domain) = parts.next() {
+                let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+                if !normalized.is_empty() {
+                    domains.push(normalized);
+                }
+            }
+        } else if directive.eq_ignore_ascii_case("search") {
+            for domain in parts {
+                let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+                if !normalized.is_empty() {
+                    domains.push(normalized);
+                }
+            }
+        }
+    }
+    domains
+}
+
+/// Qualified host names from `/etc/hosts` belonging to `short`: lines that
+/// list `short` itself (or `127.0.1.1`) and name `<short>.<domain>`.
+pub(crate) fn parse_hosts_aliases(text: &str, short: &str) -> Vec<String> {
+    let prefix = format!("{short}.");
+    let mut aliases = Vec::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let mut parts = line.split_whitespace();
+        let Some(ip) = parts.next() else {
+            continue;
+        };
+        let names: Vec<String> = parts
+            .map(|token| {
+                let lower = token.to_ascii_lowercase();
+                lower.strip_suffix('.').unwrap_or(&lower).to_string()
+            })
+            .filter(|name| !name.is_empty())
+            .collect();
+        let owns_line = ip == "127.0.1.1" || names.iter().any(|name| name == short);
+        if !owns_line {
+            continue;
+        }
+        for name in names {
+            if name.starts_with(&prefix) {
+                aliases.push(name);
+            }
+        }
+    }
+    aliases
+}
+
+/// Builds the deduplicated list of local host names from raw OS hostnames,
+/// search domains, and `/etc/hosts` contents.
+pub(crate) fn derive_local_hostnames(
+    raw_hostnames: &[String],
+    domains: &[String],
+    hosts_file: Option<&str>,
+) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for raw in raw_hostnames {
+        let lower = raw.trim().to_ascii_lowercase();
+        let full = lower.strip_suffix('.').unwrap_or(&lower);
+        if full.is_empty() {
+            continue;
+        }
+        names.insert(full.to_string());
+        let Some(short) = full.split('.').next().filter(|label| !label.is_empty()) else {
+            continue;
+        };
+        names.insert(short.to_string());
+        names.insert(format!("{short}.local"));
+        for domain in domains {
+            let lower = domain.trim().to_ascii_lowercase();
+            let domain = lower.strip_suffix('.').unwrap_or(&lower);
+            if !domain.is_empty() {
+                names.insert(format!("{short}.{domain}"));
+            }
+        }
+        if let Some(hosts) = hosts_file {
+            for alias in parse_hosts_aliases(hosts, short) {
+                names.insert(alias);
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,5 +599,49 @@ mod tests {
             let gpu = state(code, output);
             assert!(matches!(gpu.state, GpuState::Unknown(_)), "{gpu:?}");
         }
+    }
+
+    #[test]
+    fn derives_local_hostnames_from_os_domains_and_hosts() {
+        let resolv = "\
+# local resolver
+nameserver 127.0.0.53
+domain Lab.Example.
+search tail1234.ts.net corp.internal ; trailing comment
+";
+        assert_eq!(
+            parse_resolv_conf_domains(resolv),
+            vec!["lab.example", "tail1234.ts.net", "corp.internal"]
+        );
+
+        let hosts = "\
+127.0.0.1 localhost unrelated.example
+127.0.1.1 GPU-BOX.dept.edu. gpu-box
+192.168.1.10 gpu-box.lan gpu-box other.example
+";
+        assert_eq!(
+            parse_hosts_aliases(hosts, "gpu-box"),
+            vec!["gpu-box.dept.edu", "gpu-box.lan"]
+        );
+
+        let derived = derive_local_hostnames(
+            &["GPU-BOX.campus.edu.".to_string()],
+            &parse_resolv_conf_domains(resolv),
+            Some(hosts),
+        );
+        for expected in [
+            "gpu-box",
+            "gpu-box.local",
+            "gpu-box.campus.edu",
+            "gpu-box.lab.example",
+            "gpu-box.tail1234.ts.net",
+            "gpu-box.corp.internal",
+            "gpu-box.dept.edu",
+            "gpu-box.lan",
+        ] {
+            assert!(derived.contains(&expected.to_string()), "{derived:?}");
+        }
+        assert!(!derived.contains(&"unrelated.example".to_string()));
+        assert!(!derived.contains(&"other.example".to_string()));
     }
 }

@@ -1159,3 +1159,317 @@ async fn a_second_server_cannot_reconcile_an_active_data_directory() {
         .contains("already in use"));
     server.stop().await;
 }
+
+/// Sends a raw HTTP request over a real TCP connection and returns the response.
+async fn send_raw(addr: std::net::SocketAddr, request: String) -> String {
+    tokio::task::spawn_blocking(move || {
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        let _ = stream.read_to_string(&mut response);
+        response
+    })
+    .await
+    .unwrap()
+}
+
+fn raw_http(method: &str, target: &str, version: &str, headers: &[&str], body: &str) -> String {
+    let mut lines = vec![format!("{method} {target} {version}")];
+    lines.extend(headers.iter().map(|header| (*header).to_string()));
+    if !body.is_empty() {
+        lines.push(format!("Content-Length: {}", body.len()));
+    }
+    lines.push("Connection: close".to_string());
+    lines.push(String::new());
+    lines.push(body.to_string());
+    lines.join("\r\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plain_http_checks_the_host_name_on_every_route() {
+    let www = tempfile::tempdir().unwrap();
+    std::fs::write(www.path().join("index.html"), "<html>bundled</html>").unwrap();
+
+    for strict_origins in [false, true] {
+        let www_path = www.path().to_path_buf();
+        let server = TestServer::start_with(|config| {
+            config.www = Some(www_path);
+            config.strict_origins = strict_origins;
+            config.single_owner = true;
+            config.allow_origins = vec![
+                "https://proxy.example".to_string(),
+                "http://alias.example:9000".to_string(),
+            ];
+        })
+        .await;
+        let addr = server.running.addr;
+        let port = addr.port();
+        let auth = format!("Authorization: Bearer {}", server.token);
+
+        // Own hosts pass: IPv4, IPv6, localhost/.localhost, odd ports, upper case,
+        // trailing dot, local OS host name(s), --allow-origin hosts, and absolute target.
+        let mut allowed_hosts = vec![
+            format!("127.0.0.1:{port}"),
+            "127.0.0.1:19999".to_string(),
+            "192.168.1.5:19999".to_string(),
+            format!("[::1]:{port}"),
+            "[fd00::1]:19999".to_string(),
+            format!("localhost:{port}"),
+            "LOCALHOST:19999".to_string(),
+            "localhost.:8765".to_string(),
+            "sub.localhost:19999".to_string(),
+            "SUB.LOCALHOST.:19999".to_string(),
+            "proxy.example:8765".to_string(),
+            "PROXY.EXAMPLE.:19999".to_string(),
+            "alias.example:19999".to_string(),
+        ];
+        for local in compute_server::detect::local_hostnames() {
+            allowed_hosts.push(format!("{local}:{port}"));
+            allowed_hosts.push(format!("{}.:19999", local.to_ascii_uppercase()));
+        }
+        for host in &allowed_hosts {
+            let host_header = format!("Host: {host}");
+            let api = send_raw(
+                addr,
+                raw_http("GET", "/api/v1/info", "HTTP/1.1", &[&host_header], ""),
+            )
+            .await;
+            assert!(
+                api.starts_with("HTTP/1.1 200 "),
+                "strict={strict_origins} host={host}: {api}"
+            );
+            let page = send_raw(addr, raw_http("GET", "/", "HTTP/1.1", &[&host_header], "")).await;
+            assert!(
+                page.starts_with("HTTP/1.1 200 "),
+                "strict={strict_origins} page host={host}: {page}"
+            );
+        }
+
+        // Absolute request target with an own host passes.
+        let absolute_ok = send_raw(
+            addr,
+            raw_http(
+                "GET",
+                "http://localhost:19999/api/v1/info",
+                "HTTP/1.1",
+                &["Host: LOCALHOST:19999"],
+                "",
+            ),
+        )
+        .await;
+        assert!(absolute_ok.starts_with("HTTP/1.1 200 "), "{absolute_ok}");
+
+        // Missing Host is refused with 400 over both HTTP/1.1 and HTTP/1.0.
+        for (version, target) in [
+            ("HTTP/1.1", "/api/v1/info"),
+            ("HTTP/1.0", "/api/v1/info"),
+            ("HTTP/1.0", "/"),
+        ] {
+            let missing = send_raw(addr, raw_http("GET", target, version, &[], "")).await;
+            assert!(
+                missing.starts_with("HTTP/1.1 400 ") || missing.starts_with("HTTP/1.0 400 "),
+                "missing Host {version} {target}: {missing}"
+            );
+            if version == "HTTP/1.0" {
+                assert!(
+                    missing
+                        .to_ascii_lowercase()
+                        .contains("cache-control: no-store\r\n"),
+                    "{missing}"
+                );
+            }
+        }
+
+        // Foreign host names are refused with 421 across every route group,
+        // method, with and without Origin, odd ports, upper case, trailing dot,
+        // and absolute request targets.
+        let pair_body = json!({ "code": TOKEN }).to_string();
+        let project_body = json!({ "name": "test-project" }).to_string();
+        let search_body = json!({ "nodeId": "hosp" }).to_string();
+        let foreign_cases: Vec<(&str, &str, Vec<&str>, &str)> = vec![
+            ("GET", "/", vec!["Host: other.example:8765"], ""),
+            ("GET", "/index.html", vec!["Host: other.example:8765"], ""),
+            ("GET", "/api/v1/info", vec!["Host: other.example:8765"], ""),
+            (
+                "GET",
+                "/api/v1/info",
+                vec!["Host: OTHER.EXAMPLE.:19999"],
+                "",
+            ),
+            (
+                "GET",
+                "/api/v1/info",
+                vec!["Host: localhost.other.example:8765"],
+                "",
+            ),
+            (
+                "GET",
+                "/api/v1/info",
+                vec!["Host: 127.0.0.1.other.example:8765"],
+                "",
+            ),
+            ("GET", "/api/v1/info", vec!["Host: 127.0.0.1.:8765"], ""),
+            (
+                "GET",
+                "/api/v1/info",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                ],
+                "",
+            ),
+            (
+                "GET",
+                "/api/v1/info",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: https://webapps.neurodesk.org",
+                ],
+                "",
+            ),
+            (
+                "GET",
+                "http://other.example:8765/api/v1/info",
+                vec!["Host: other.example:8765"],
+                "",
+            ),
+            (
+                "POST",
+                "/api/v1/pair",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                    "Content-Type: application/json",
+                ],
+                &pair_body,
+            ),
+            (
+                "POST",
+                "http://other.example:8765/api/v1/pair",
+                vec!["Host: other.example:8765", "Content-Type: application/json"],
+                &pair_body,
+            ),
+            (
+                "OPTIONS",
+                "/api/v1/jobs",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                    "Access-Control-Request-Method: POST",
+                ],
+                "",
+            ),
+            (
+                "GET",
+                "/api/v1/jobs",
+                vec!["Host: other.example:8765", &auth],
+                "",
+            ),
+            (
+                "GET",
+                "/api/v1/projects",
+                vec!["Host: other.example:8765", &auth],
+                "",
+            ),
+            (
+                "POST",
+                "/api/v1/projects",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                    "Content-Type: application/json",
+                    &auth,
+                ],
+                &project_body,
+            ),
+            (
+                "GET",
+                "/api/v1/roots",
+                vec!["Host: other.example:8765", &auth],
+                "",
+            ),
+            (
+                "POST",
+                "/api/v1/dicom/searches",
+                vec![
+                    "Host: other.example:8765",
+                    "Origin: http://other.example:8765",
+                    "Content-Type: application/json",
+                    &auth,
+                ],
+                &search_body,
+            ),
+        ];
+
+        for (method, target, headers, body) in foreign_cases {
+            let answer = send_raw(addr, raw_http(method, target, "HTTP/1.1", &headers, body)).await;
+            let lower = answer.to_ascii_lowercase();
+            assert!(
+                answer.starts_with("HTTP/1.1 421 "),
+                "strict={strict_origins} {method} {target} {headers:?}: {answer}"
+            );
+            assert!(
+                lower.contains("cache-control: no-store\r\n"),
+                "missing no-store: {answer}"
+            );
+            assert!(
+                !lower.contains("access-control-allow-origin:"),
+                "unexpected CORS header: {answer}"
+            );
+            assert!(answer.contains("--allow-origin"), "missing hint: {answer}");
+            let (_, resp_body) = answer.split_once("\r\n\r\n").unwrap();
+            if target.contains("/api/v1/") {
+                let parsed: Value = serde_json::from_str(resp_body).expect("JSON error");
+                assert_eq!(parsed["error"]["code"], "host-not-allowed");
+            } else {
+                assert!(
+                    lower.contains("content-type: text/plain; charset=utf-8\r\n"),
+                    "{answer}"
+                );
+                assert!(!resp_body.contains("bundled"), "{resp_body}");
+            }
+        }
+
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn https_with_self_signed_certificate_still_serves_alias_names_on_all_routes() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let www = tempfile::tempdir().unwrap();
+    std::fs::write(www.path().join("index.html"), "<html>https-page</html>").unwrap();
+    let alias = "alias-cert.example";
+    let files = tls::load_or_create_self_signed(data_dir.path(), &[alias.into()], &[]).unwrap();
+    let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
+    config.www = Some(www.path().to_path_buf());
+    config.tls = TlsMode::Site {
+        cert: files.cert,
+        key: files.key,
+    };
+    let running = server::start(config).await.unwrap();
+    let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .resolve(alias, running.addr)
+        .build()
+        .unwrap();
+    let base = format!("https://{alias}:{}", running.addr.port());
+    let page = client.get(format!("{base}/")).send().await.unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    assert_eq!(page.text().await.unwrap(), "<html>https-page</html>");
+    let info = client
+        .get(format!("{base}/api/v1/info"))
+        .header("Origin", &base)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(info.status(), StatusCode::OK);
+    assert_eq!(info.headers()["access-control-allow-origin"], base);
+    running.shutdown().await;
+}
