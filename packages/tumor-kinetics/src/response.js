@@ -252,6 +252,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         is1dMeasurable: is1dMeas,
         lastCentroidMm: [...entry.comp.centroidMm],
         nadirL: m.recistL,
+        nadirVolMl: entry.comp.volumeMl,
         nadirDisappeared: false,
         reason: is1dMeas ? 'exceeds_max_targets' : 'below_measurability_threshold',
       });
@@ -298,6 +299,8 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   let nadir3dTotal = Infinity;
   let nadir3dTotalIdx = 0;
   let nadir3dTotalDisappeared = false;
+  let nadirNtTotalVolMl = baselineNonTargets.reduce((s, b) => s + b.baselineComp.volumeMl, 0);
+  let nadirNtTotalDisappeared = false;
 
   let base1dSum = 0;
   let base2dSum = 0;
@@ -317,7 +320,9 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       kind: 'unassigned', // 'target' | 'nontarget' | 'new' | 'unassigned'
       targetIds: [],
       nonTargetId: null,
+      nonTargetIds: [],
       overlapsTargetIds: [],
+      overlapsNonTargetIds: [],
     }));
 
     const targetMatchedComps = new Map();
@@ -328,6 +333,8 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
     for (let i = 0; i < baselineNonTargets.length; i += 1) {
       nonTargetMatchedComps.set(baselineNonTargets[i].id, []);
     }
+    const coveredNonTargetIds = new Set();
+    const targetMergedNonTargetIds = new Set();
 
     if (tIdx === 0) {
       for (let ci = 0; ci < comps.length; ci += 1) {
@@ -339,9 +346,13 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           compAssignment[ci].overlapsTargetIds = [code];
           targetMatchedComps.get(code).push(ci);
         } else if (code < 0) {
+          const ntId = -code;
           compAssignment[ci].kind = 'nontarget';
-          compAssignment[ci].nonTargetId = -code;
-          nonTargetMatchedComps.get(-code).push(ci);
+          compAssignment[ci].nonTargetId = ntId;
+          compAssignment[ci].nonTargetIds = [ntId];
+          compAssignment[ci].overlapsNonTargetIds = [ntId];
+          nonTargetMatchedComps.get(ntId).push(ci);
+          coveredNonTargetIds.add(ntId);
         }
       }
     } else {
@@ -358,6 +369,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
             const ntId = -code;
             nonTargetOverlaps.set(ntId, (nonTargetOverlaps.get(ntId) ?? 0) + 1);
           }
+        }
+
+        const allOverlappedNts = [...nonTargetOverlaps.keys()].sort((a, b) => a - b);
+        compAssignment[ci].overlapsNonTargetIds = allOverlappedNts;
+        for (let ni = 0; ni < allOverlappedNts.length; ni += 1) {
+          coveredNonTargetIds.add(allOverlappedNts[ni]);
         }
 
         let bestTargetId = null;
@@ -386,10 +403,16 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           for (let ti = 0; ti < allOverlappedTargets.length; ti += 1) {
             targetMatchedComps.get(allOverlappedTargets[ti]).push(ci);
           }
+          for (let ni = 0; ni < allOverlappedNts.length; ni += 1) {
+            targetMergedNonTargetIds.add(allOverlappedNts[ni]);
+          }
         } else if (bestNtOv > 0) {
           compAssignment[ci].kind = 'nontarget';
           compAssignment[ci].nonTargetId = bestNtId;
-          nonTargetMatchedComps.get(bestNtId).push(ci);
+          compAssignment[ci].nonTargetIds = allOverlappedNts;
+          for (let ni = 0; ni < allOverlappedNts.length; ni += 1) {
+            nonTargetMatchedComps.get(allOverlappedNts[ni]).push(ci);
+          }
         }
       }
 
@@ -410,7 +433,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // Pass 3: Optimal bipartite motion fallback for unmatched baseline non-targets
       const unmatchedNonTargets = baselineNonTargets.filter(
-        (bnt) => nonTargetMatchedComps.get(bnt.id).length === 0,
+        (bnt) => !coveredNonTargetIds.has(bnt.id),
       );
       unassignedComps = [];
       for (let ci = 0; ci < comps.length; ci += 1) {
@@ -420,57 +443,144 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       for (const m of ntCentroidMatches) {
         compAssignment[m.ci].kind = 'nontarget';
         compAssignment[m.ci].nonTargetId = m.entity.id;
+        compAssignment[m.ci].nonTargetIds = [m.entity.id];
         nonTargetMatchedComps.get(m.entity.id).push(m.ci);
+        coveredNonTargetIds.add(m.entity.id);
       }
     }
 
-    // Update lastCentroidMm and check unequivocal progression for baseline non-targets
-    const nonTargetProgressionEntries = [];
+    // Group baseline non-targets connected via shared 'nontarget' components, update centroids/nadirs,
+    // and evaluate non-target progression per RECIST 1.1 §4.3.4 (Eisenhauer et al. 2009):
+    // - single non-target diameter = largest single fragment (never sum of fragments);
+    // - coalesced component covering multiple baseline non-targets compared against their summed length & volume;
+    // - disappeared only when no component at all covers its baseline voxels;
+    // - PD requires measurable size, >= +20% and >= +5 mm from nadir, AND total non-target volume >= +73% from nadir.
+    const ntById = new Map(baselineNonTargets.map((bnt) => [bnt.id, bnt]));
+    const visitedNtIds = new Set();
+    const nonTargetDiameterGrowthEntries = [];
+    const matchedNtCompSet = new Set();
+
     for (let nti = 0; nti < baselineNonTargets.length; nti += 1) {
-      const bnt = baselineNonTargets[nti];
-      const matched = nonTargetMatchedComps.get(bnt.id);
-      let ntL = 0;
+      const startBnt = baselineNonTargets[nti];
+      if (visitedNtIds.has(startBnt.id)) continue;
+
+      const startMatched = nonTargetMatchedComps.get(startBnt.id);
+      if (startMatched.length === 0) {
+        visitedNtIds.add(startBnt.id);
+        if (tIdx > 0 && !coveredNonTargetIds.has(startBnt.id)) {
+          startBnt.nadirDisappeared = true;
+          startBnt.nadirL = 0;
+          startBnt.nadirVolMl = 0;
+        }
+        continue;
+      }
+
+      // BFS to find all baseline non-targets & 'nontarget' components connected in this visit
+      const groupNtIds = [];
+      const groupCompIds = new Set();
+      const queue = [startBnt.id];
+      visitedNtIds.add(startBnt.id);
+      while (queue.length > 0) {
+        const curId = queue.shift();
+        groupNtIds.push(curId);
+        const cis = nonTargetMatchedComps.get(curId);
+        for (let k = 0; k < cis.length; k += 1) {
+          const ci = cis[k];
+          if (groupCompIds.has(ci)) continue;
+          groupCompIds.add(ci);
+          matchedNtCompSet.add(ci);
+          const linkedNts = compAssignment[ci].nonTargetIds;
+          for (let j = 0; j < linkedNts.length; j += 1) {
+            const otherId = linkedNts[j];
+            if (!visitedNtIds.has(otherId)) {
+              visitedNtIds.add(otherId);
+              queue.push(otherId);
+            }
+          }
+        }
+      }
+
+      const groupNts = groupNtIds.map((id) => ntById.get(id));
+      const groupComps = [...groupCompIds];
       let ntMaxL = 0;
       let ntVolMl = 0;
-      if (matched.length > 0) {
-        let voxSum = 0;
-        let cx = 0;
-        let cy = 0;
-        let cz = 0;
-        for (const ci of matched) {
-          const w = comps[ci].comp.voxelCount;
-          voxSum += w;
-          cx += comps[ci].comp.centroidMm[0] * w;
-          cy += comps[ci].comp.centroidMm[1] * w;
-          cz += comps[ci].comp.centroidMm[2] * w;
-          ntL += comps[ci].morph.recistL;
-          ntMaxL = Math.max(ntMaxL, comps[ci].morph.recistL);
-          ntVolMl += comps[ci].comp.volumeMl;
-        }
-        if (voxSum > 0) bnt.lastCentroidMm = [cx / voxSum, cy / voxSum, cz / voxSum];
+      let voxSum = 0;
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
+      for (let k = 0; k < groupComps.length; k += 1) {
+        const entry = comps[groupComps[k]];
+        const w = entry.comp.voxelCount;
+        voxSum += w;
+        cx += entry.comp.centroidMm[0] * w;
+        cy += entry.comp.centroidMm[1] * w;
+        cz += entry.comp.centroidMm[2] * w;
+        if (entry.morph.recistL > ntMaxL) ntMaxL = entry.morph.recistL;
+        ntVolMl += entry.comp.volumeMl;
       }
+      if (groupNts.length === 1 && voxSum > 0) {
+        groupNts[0].lastCentroidMm = [cx / voxSum, cy / voxSum, cz / voxSum];
+      }
+
       if (tIdx > 0) {
-        const isMeasurableNow = ntL >= effMinMm - THRESH_EPS;
+        const refNadirL = groupNts.reduce((s, b) => s + b.nadirL, 0);
+        const refNadirVolMl = groupNts.reduce((s, b) => s + b.nadirVolMl, 0);
+        const refBaseL = groupNts.reduce((s, b) => s + b.baselineMorph.recistL, 0);
+        const allDisappeared = groupNts.every((b) => b.nadirDisappeared);
+        const isMeasurableNow = ntMaxL >= effMinMm - THRESH_EPS;
         const grewFromNadir =
-          (bnt.nadirL > 0 &&
-            (ntL - bnt.nadirL) / bnt.nadirL >= 0.2 - THRESH_EPS &&
-            ntL - bnt.nadirL >= 5.0 - THRESH_EPS) ||
-          (bnt.nadirL === 0 && !bnt.nadirDisappeared && ntL >= 5.0 - THRESH_EPS) ||
-          (bnt.nadirDisappeared && ntMaxL >= effMinMm - THRESH_EPS);
-        if (isMeasurableNow && grewFromNadir) {
-          nonTargetProgressionEntries.push({
-            nonTargetId: bnt.id,
-            baselineL: bnt.baselineMorph.recistL,
-            nadirL: bnt.nadirL,
-            currentL: ntL,
+          (refNadirL > 0 &&
+            (ntMaxL - refNadirL) / refNadirL >= 0.2 - THRESH_EPS &&
+            ntMaxL - refNadirL >= 5.0 - THRESH_EPS) ||
+          (refNadirL === 0 && !allDisappeared && ntMaxL >= 5.0 - THRESH_EPS) ||
+          (allDisappeared && isMeasurableNow);
+        const mergedVolGrew = groupNts.length === 1 || ntVolMl > refNadirVolMl + THRESH_EPS;
+        if (isMeasurableNow && grewFromNadir && mergedVolGrew) {
+          nonTargetDiameterGrowthEntries.push({
+            nonTargetId: groupNts[0].id,
+            nonTargetIds: groupNtIds,
+            baselineL: refBaseL,
+            nadirL: refNadirL,
+            currentL: ntMaxL,
             volumeMl: ntVolMl,
           });
         }
-        if (matched.length === 0) {
-          bnt.nadirDisappeared = true;
+        // Only update individual nadirs when a non-target is tracked individually (not coalesced or target-merged)
+        if (groupNts.length === 1 && !targetMergedNonTargetIds.has(groupNts[0].id)) {
+          if (ntMaxL < groupNts[0].nadirL) {
+            groupNts[0].nadirL = ntMaxL;
+          }
+          if (ntVolMl < groupNts[0].nadirVolMl) {
+            groupNts[0].nadirVolMl = ntVolMl;
+          }
         }
-        if (ntL < bnt.nadirL) {
-          bnt.nadirL = ntL;
+      }
+    }
+
+    let totalBaselineNtVolMl = 0;
+    for (const ci of matchedNtCompSet) {
+      totalBaselineNtVolMl += comps[ci].comp.volumeMl;
+    }
+    const nonTargetProgressionEntries = [];
+    const nonTargetBorderlineEntries = [];
+    if (tIdx > 0 && baselineNonTargets.length > 0) {
+      const totalNtVolRose73 =
+        (nadirNtTotalVolMl > 0 &&
+          (totalBaselineNtVolMl - nadirNtTotalVolMl) / nadirNtTotalVolMl >= 0.73 - THRESH_EPS) ||
+        (nadirNtTotalDisappeared && totalBaselineNtVolMl > 0);
+      if (nonTargetDiameterGrowthEntries.length > 0) {
+        if (totalNtVolRose73) {
+          nonTargetProgressionEntries.push(...nonTargetDiameterGrowthEntries);
+        } else {
+          nonTargetBorderlineEntries.push(...nonTargetDiameterGrowthEntries);
+        }
+      }
+      if (targetMergedNonTargetIds.size === 0) {
+        if (totalBaselineNtVolMl === 0) {
+          nadirNtTotalDisappeared = true;
+        }
+        if (totalBaselineNtVolMl < nadirNtTotalVolMl) {
+          nadirNtTotalVolMl = totalBaselineNtVolMl;
         }
       }
     }
@@ -612,8 +722,16 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
     if (nonTargetProgressionEntries.length > 0) {
       const maxCur = nonTargetProgressionEntries.reduce((m, e) => Math.max(m, e.currentL), 0);
       warnings.push(
-        `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): ${nonTargetProgressionEntries.length} baseline non-target lesion(s) progressed to measurable size (up to ${maxCur.toFixed(1)} mm, >= +20% and +5 mm vs nadir); classified as unequivocal non-target PD.`,
+        `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): ${nonTargetProgressionEntries.length} baseline non-target lesion(s) progressed to measurable size (up to ${maxCur.toFixed(1)} mm, >= +20% and +5 mm vs nadir) with total non-target volume >= +73% vs nadir (RECIST 1.1 §4.3.4); classified as unequivocal non-target PD.`,
       );
+    }
+    if (nonTargetBorderlineEntries.length > 0) {
+      for (let bi = 0; bi < nonTargetBorderlineEntries.length; bi += 1) {
+        const e = nonTargetBorderlineEntries[bi];
+        warnings.push(
+          `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): Non-target lesion grew from ${e.nadirL.toFixed(1)} to ${e.currentL.toFixed(1)} mm; RECIST 1.1 needs unequivocal progression, a reader must decide.`,
+        );
+      }
     }
 
     // Step 4: Response categories (threshold-derived, mask-only, unconfirmed)
