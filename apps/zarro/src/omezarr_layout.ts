@@ -1,6 +1,7 @@
 import * as zarr from 'zarrita'
 import type { Shape3 } from './logical_volume.ts'
 import {
+  coordinateSystemName,
   flattenCoordinateTransforms,
   selectCoordinateTransforms,
   type CoordinateTransform,
@@ -117,14 +118,19 @@ export function preferredCoordinateSystemName(
 ): string | undefined {
   const systems = multiscale?.coordinateSystems
   if (!systems || systems.length === 0) return undefined
-  const outputName = datasetTransforms?.find(
-    (transform) => typeof transform.output === 'string' && transform.output.trim(),
-  )?.output?.trim()
-  const matched = outputName
-    ? systems.find((system) => system.name?.trim() === outputName && system.axes?.length)
-    : undefined
+  const outputNames =
+    datasetTransforms
+      ?.map((transform) => coordinateSystemName(transform.output))
+      .filter((name): name is string => Boolean(name)) ?? []
+  const matched = outputNames
+    .map((outputName) =>
+      systems.find(
+        (system) => coordinateSystemName(system.name) === outputName && system.axes?.length,
+      ),
+    )
+    .find((system) => Boolean(system))
   const chosen = matched ?? systems.find((system) => system.axes && system.axes.length > 0)
-  return chosen?.name?.trim() || outputName
+  return coordinateSystemName(chosen?.name) ?? outputNames[0]
 }
 
 /**
@@ -144,7 +150,9 @@ export function axesFromMultiscale(
   if (systems && systems.length > 0) {
     const outputName = preferredCoordinateSystemName(multiscale, datasetTransforms)
     const matched = outputName
-      ? systems.find((system) => system.name?.trim() === outputName && system.axes?.length)
+      ? systems.find(
+          (system) => coordinateSystemName(system.name) === outputName && system.axes?.length,
+        )
       : undefined
     const chosen = matched ?? systems.find((system) => system.axes && system.axes.length > 0)
     if (chosen?.axes && chosen.axes.length > 0) {

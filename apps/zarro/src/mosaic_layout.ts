@@ -1,12 +1,14 @@
 import type { Shape3 } from './logical_volume'
 
+export type CoordinateSystemRef = string | { name?: string; path?: string }
+
 export interface CoordinateTransform {
   type: string
   scale?: number[]
   translation?: number[]
   transformations?: CoordinateTransform[]
-  input?: string
-  output?: string
+  input?: CoordinateSystemRef
+  output?: CoordinateSystemRef
 }
 
 export interface FlattenedCoordinateTransforms {
@@ -133,36 +135,54 @@ export function flattenCoordinateTransforms(
 }
 
 /**
+ * Extract a trimmed coordinate-system name from either a string (NGFF RFC-5)
+ * or an object `{ name, path }` (NGFF 0.6 draft). Returns undefined when
+ * absent or empty.
+ */
+export function coordinateSystemName(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return trimmed || undefined
+  }
+  if (value && typeof value === 'object' && 'name' in value) {
+    const name = (value as { name?: unknown }).name
+    if (typeof name === 'string') {
+      const trimmed = name.trim()
+      return trimmed || undefined
+    }
+  }
+  return undefined
+}
+
+/**
  * Distinguish RFC-5 coordinate-system-tagged transform lists (which may map
  * into multiple alternative output systems) from sequential NGFF 0.4/0.5 lists.
  */
 export function selectCoordinateTransforms(
   datasetTransforms: readonly CoordinateTransform[] | undefined,
   multiscaleTransforms?: readonly CoordinateTransform[] | undefined,
-  targetOutput?: string,
+  targetOutput?: CoordinateSystemRef,
 ): Array<CoordinateTransform[] | undefined> {
   const datasetHasOutput = Boolean(
-    datasetTransforms?.some(
-      (transform) => typeof transform.output === 'string' && transform.output.trim(),
-    ),
+    datasetTransforms?.some((transform) => coordinateSystemName(transform.output)),
   )
   let selectedDataset: CoordinateTransform[] | undefined = datasetTransforms
     ? [...datasetTransforms]
     : undefined
-  let currentOutput = targetOutput?.trim() || undefined
+  let currentOutput = coordinateSystemName(targetOutput)
 
   if (datasetHasOutput && datasetTransforms) {
     const matched = currentOutput
-      ? datasetTransforms.find((transform) => transform.output?.trim() === currentOutput)
+      ? datasetTransforms.find(
+          (transform) => coordinateSystemName(transform.output) === currentOutput,
+        )
       : undefined
     const chosen =
       matched ??
-      datasetTransforms.find(
-        (transform) => typeof transform.output === 'string' && transform.output.trim(),
-      )
+      datasetTransforms.find((transform) => coordinateSystemName(transform.output))
     if (chosen) {
       selectedDataset = [chosen]
-      currentOutput = chosen.output?.trim() || currentOutput
+      currentOutput = coordinateSystemName(chosen.output) ?? currentOutput
     }
   }
 
@@ -172,8 +192,7 @@ export function selectCoordinateTransforms(
   const multiscaleHasSystems = Boolean(
     multiscaleTransforms?.some(
       (transform) =>
-        (typeof transform.input === 'string' && transform.input.trim()) ||
-        (typeof transform.output === 'string' && transform.output.trim()),
+        coordinateSystemName(transform.input) || coordinateSystemName(transform.output),
     ),
   )
   if (multiscaleHasSystems && multiscaleTransforms) {
@@ -183,19 +202,19 @@ export function selectCoordinateTransforms(
     while (cursor && !visited.has(cursor)) {
       visited.add(cursor)
       const next = multiscaleTransforms.find(
-        (transform) => transform.input?.trim() === cursor,
+        (transform) => coordinateSystemName(transform.input) === cursor,
       )
       if (!next) break
       chained.push(next)
-      cursor = next.output?.trim() || undefined
+      cursor = coordinateSystemName(next.output)
     }
     if (chained.length > 0) {
       selectedMultiscale = chained
     } else if (datasetHasOutput) {
       selectedMultiscale = []
     } else {
-      const firstTagged = multiscaleTransforms.find(
-        (transform) => typeof transform.output === 'string' && transform.output.trim(),
+      const firstTagged = multiscaleTransforms.find((transform) =>
+        coordinateSystemName(transform.output),
       )
       selectedMultiscale = firstTagged ? [firstTagged] : [...multiscaleTransforms]
     }

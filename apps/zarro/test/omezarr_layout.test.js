@@ -557,3 +557,70 @@ test('resolveOmezarrAxisLayout refuses 2D non-canonical spatial axes paired with
   assert.equal(layout.xAxis, 2)
   assert.equal(layout.channelAxis, null)
 })
+
+test('NGFF 0.6 object coordinate-system refs select the matching physical output without throwing', () => {
+  const axes = [
+    { name: 'z', type: 'space' },
+    { name: 'y', type: 'space' },
+    { name: 'x', type: 'space' },
+  ]
+  const multiscale = {
+    coordinateSystems: [
+      { name: 'physical', axes },
+    ],
+  }
+  // Two object outputs ('array' and 'physical') with path-only input: selects 'physical'.
+  const objectTransforms = [
+    { type: 'scale', input: { path: 's0' }, output: { name: 'array' }, scale: [99, 99, 99] },
+    {
+      type: 'sequence',
+      input: { path: 's0' },
+      output: { name: 'physical' },
+      transformations: [
+        { type: 'scale', scale: [4, 2, 2] },
+        { type: 'translation', translation: [5, 6, 7] },
+      ],
+    },
+  ]
+  const target = preferredCoordinateSystemName(multiscale, objectTransforms)
+  assert.equal(target, 'physical')
+  assert.equal(hasScaleTransform(objectTransforms, target), true)
+  const fromObjects = inspectSpatialTransformMm(
+    selectCoordinateTransforms(objectTransforms, undefined, target),
+    [1, 1, 1],
+    [2, 1, 0],
+  )
+  assert.deepEqual(fromObjects, {
+    spacing: [2, 2, 4],
+    translation: [7, 6, 5],
+    hasScale: true,
+    unsupportedTypes: [],
+  })
+
+  // Mix of string and object input/output refs does not throw and matches strings-only spacing.
+  const stringDataset = [
+    { type: 'scale', output: 'physical', scale: [4, 2, 2] },
+    { type: 'scale', output: 'stage', scale: [88, 88, 88] },
+  ]
+  const stringMultiscale = [
+    { type: 'translation', input: 'physical', output: 'world', translation: [1, 2, 3] },
+  ]
+  const mixedDataset = [
+    { type: 'scale', input: { path: 's0' }, output: { name: 'physical' }, scale: [4, 2, 2] },
+    { type: 'scale', output: 'stage', scale: [88, 88, 88] },
+  ]
+  const mixedMultiscale = [
+    { type: 'translation', input: 'physical', output: { name: 'world' }, translation: [1, 2, 3] },
+  ]
+  const expected = inspectSpatialTransformMm(
+    selectCoordinateTransforms(stringDataset, stringMultiscale, 'physical'),
+    [1, 1, 1],
+    [2, 1, 0],
+  )
+  const actual = inspectSpatialTransformMm(
+    selectCoordinateTransforms(mixedDataset, mixedMultiscale, 'physical'),
+    [1, 1, 1],
+    [2, 1, 0],
+  )
+  assert.deepEqual(actual, expected)
+})
