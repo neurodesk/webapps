@@ -2904,6 +2904,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "synthsr",
+          "label": "SynthSR"
+        },
         "pride": {
           "packageId": "synthsr",
           "label": "SynthSR",
@@ -3051,6 +3055,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "syncro-webapp",
+          "label": "SYNcro"
+        },
         "pride": {
           "packageId": "syncro",
           "label": "SYNcro",
@@ -5370,6 +5378,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "tumour-report",
+          "label": "TumourReport"
+        },
         "pride": {
           "packageId": "tumour-report",
           "label": "TumourReport",
@@ -6235,6 +6247,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "aria-report",
+          "label": "ARIA Report"
+        },
         "pride": {
           "packageId": "aria-report",
           "label": "ARIA Report",
