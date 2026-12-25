@@ -22,15 +22,18 @@ const SCALAR_TYPES = Object.freeze({
   1280: { method: "getBigUint64", bytes: 8, bigint: true },
 });
 
-function checkGeometry(hdr, byteLength, { allowUnitlessMatch = false } = {}) {
+function checkGeometry(hdr, byteLength, name = "") {
+  const prefix = name ? `${name}: ` : "";
   const unitCode = hdr.xyztUnits & 7;
   const hasValidUnits = unitCode >= 1 && unitCode <= 3;
   const isUnitless = unitCode === 0;
-  if ((!hasValidUnits && !(allowUnitlessMatch && isUnitless)) || hdr.affineSource === "fallback") {
-    throw new Error("Physical flow measurements need a coded NIfTI affine and spatial units.");
+  if ((!hasValidUnits && !isUnitless) || hdr.affineSource === "fallback") {
+    throw new Error(
+      `${prefix}Physical flow measurements need a coded NIfTI affine (sform or qform) and valid spatial units (mm, m, or µm).`
+    );
   }
   if (hdr.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(hdr.affine)) < 1e-12) {
-    throw new Error("Invalid spatial transform.");
+    throw new Error(`${prefix}Invalid spatial transform.`);
   }
   const minDataOffset = hdr.version === 2 ? 544 : 352;
   const dataOffset = Math.trunc(hdr.voxOffset);
@@ -56,24 +59,50 @@ function inPlanePixelAreaMm2(affine) {
   return Math.hypot(cx, cy, cz);
 }
 
+const ROLE_LABELS = { phase: "Phase series", magnitude: "Magnitude series", roiMask: "ROI mask" };
+
+function requireInPlaneGrid(reference, candidate, roleLabel) {
+  if (reference.dims[0] !== candidate.dims[0] || reference.dims[1] !== candidate.dims[1]) {
+    throw new Error(
+      `${roleLabel} in-plane dimensions (${candidate.dims[0]}×${candidate.dims[1]}) do not match phase series (${reference.dims[0]}×${reference.dims[1]}).`
+    );
+  }
+  for (let r = 0; r < 3; r += 1) {
+    for (const c of [0, 1, 3]) {
+      if (Math.abs(reference.affine[r][c] - candidate.affine[r][c]) > 1e-4) {
+        throw new Error(`${roleLabel} in-plane spatial grid differs from the phase series.`);
+      }
+    }
+  }
+}
+
 async function readPcNifti(file, { kind = "phase", reference = null } = {}) {
+  const roleLabel = ROLE_LABELS[kind] ?? kind;
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
   const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const { hdr, dataOffset, hasValidUnits } = checkGeometry(parseNiftiVolumeHeader(raw), raw.byteLength, {
-    allowUnitlessMatch: kind === "roiMask",
-  });
+  const { hdr, dataOffset, hasValidUnits } = checkGeometry(
+    parseNiftiVolumeHeader(raw),
+    raw.byteLength,
+    file?.name
+  );
 
   const ndim = hdr.dims[0];
   const nx = hdr.dims[1];
   const ny = hdr.dims[2];
-  const nz = ndim >= 3 ? hdr.dims[3] : 1;
-  const frames = ndim >= 4 ? hdr.dims[4] : 1;
+  let nz = ndim >= 3 ? hdr.dims[3] : 1;
+  let frames = ndim >= 4 ? hdr.dims[4] : 1;
+  let interpreted3dAsFrames = false;
 
   if (!Number.isInteger(nx) || nx < 2 || !Number.isInteger(ny) || ny < 2 || !Number.isInteger(nz) || nz < 1) {
-    throw new Error(`Invalid spatial dimensions [${hdr.dims.slice(1, 4).join(", ")}].`);
+    throw new Error(`${roleLabel} has invalid spatial dimensions [${hdr.dims.slice(1, 4).join(", ")}].`);
+  }
+  if (kind === "roiMask" && reference && ndim === 3 && frames === 1 && nz === reference.frames) {
+    frames = nz;
+    nz = 1;
+    interpreted3dAsFrames = true;
   }
   if (nz !== 1) {
-    throw new Error(`2D cine PC-MRI requires a single slice (dim[3]=1, got ${nz}).`);
+    throw new Error(`${roleLabel} must be a single-slice 2D cine volume (dim[3]=1, got ${nz}).`);
   }
   for (let d = 5; d <= ndim; d += 1) {
     if (hdr.dims[d] !== 1) {
@@ -134,10 +163,17 @@ async function readPcNifti(file, { kind = "phase", reference = null } = {}) {
     transforms: hdr.transforms,
     version: hdr.version,
     hasValidUnits,
+    fileName: file?.name || "",
+    assumedUnitsMm: !hasValidUnits,
+    interpreted3dAsFrames,
     data,
   };
   if (reference) {
-    requireGrid(reference, grid);
+    if (interpreted3dAsFrames) {
+      requireInPlaneGrid(reference, grid, roleLabel);
+    } else {
+      requireGrid(reference, grid);
+    }
     if (kind === "magnitude" && frames !== reference.frames) {
       throw new Error(`Magnitude frame count (${frames}) differs from phase series (${reference.frames}).`);
     }
@@ -195,14 +231,30 @@ export async function analyze(inputs, params, reportProgress) {
   let roiMask = null;
   let isDynamicRoi = false;
   let unitlessRoiNote = null;
+  let roiVol = null;
+  let dynamic3dRoiNote = null;
   if (inputs.mask?.length) {
     reportProgress?.(0.35, "Reading vessel ROI mask…");
-    const roiVol = await readPcNifti(inputs.mask[0], { kind: "roiMask", reference: phaseVol });
+    roiVol = await readPcNifti(inputs.mask[0], { kind: "roiMask", reference: phaseVol });
     roiMask = toIntMask(roiVol.data);
     isDynamicRoi = roiVol.frames === phaseVol.frames;
     if (!roiVol.hasValidUnits) {
       unitlessRoiNote = "ROI mask had xyzt_units=0; affine matched phase series in mm within 1e-4 mm.";
     }
+    if (roiVol.interpreted3dAsFrames) {
+      dynamic3dRoiNote = `Interpreted 3D ROI mask (${roiVol.dims[0]}×${roiVol.dims[1]}×${roiVol.frames}) as ${roiVol.frames} dynamic 2D frames matching the phase series.`;
+    }
+  }
+
+  const ioWarnings = [];
+  const unitlessPrimary = [phaseVol, magVol].filter((v) => v?.assumedUnitsMm);
+  if (unitlessPrimary.length) {
+    const names = unitlessPrimary.map((v) => v.fileName).filter(Boolean);
+    ioWarnings.push(
+      names.length
+        ? `Spatial units unspecified (xyzt_units=0) in ${names.join(", ")}; assumed millimetres.`
+        : "Spatial units unspecified (xyzt_units=0); assumed millimetres."
+    );
   }
 
   const phaseEncoding = params.phaseEncoding ?? "cm_s";
@@ -353,11 +405,13 @@ export async function analyze(inputs, params, reportProgress) {
     res.background.appliedOrder === "none"
       ? "BG correction off"
       : `BG ${res.background.appliedOrder} (${res.background.staticPixelCount} static px, max ROI SE ${fmt(res.background.maxPredSeCmS, 3)} cm/s)`;
+  const allWarnings = [...ioWarnings, ...res.warnings];
   const notes = [
     `Quantified ${res.vessels.length} vessel(s) across ${nt} cardiac frames (${bgNote}).`,
     `Lead ${lead.labelName}: mean flow ${fmt(lead.meanFlowMlMin, 2)} mL/min, area ${fmt(lead.meanAreaMm2, 2)} mm², peak speed ${fmt(lead.peakSpeedCmS, 2)} cm/s.`,
-    ...res.warnings,
+    ...allWarnings,
   ];
+  if (dynamic3dRoiNote) notes.push(dynamic3dRoiNote);
   if (unitlessRoiNote) notes.push(unitlessRoiNote);
 
   reportProgress?.(1, "Complete");
@@ -377,7 +431,7 @@ export async function analyze(inputs, params, reportProgress) {
       background: res.background,
       unwrap: res.unwrap,
       detection: res.detection,
-      warnings: res.warnings,
+      warnings: allWarnings,
       unitlessRoiMatched: Boolean(unitlessRoiNote),
     },
     note: notes.join(" "),

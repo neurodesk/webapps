@@ -86,6 +86,13 @@ export function parseEchoTimesMs(input, { expectedFrames = null, minEchoes = MIN
     teSec[i] = v * 1e-3;
   }
 
+  const maxTeMs = teMs[rawValues.length - 1];
+  if (maxTeMs < 0.5) {
+    throw new Error(
+      `Largest echo time is ${maxTeMs} ms (< 0.5 ms), which looks like seconds rather than milliseconds. Enter echo times in milliseconds (e.g. ${(teMs[0] * 1000).toPrecision(3)}–${(maxTeMs * 1000).toPrecision(3)} ms).`,
+    );
+  }
+
   const nSteps = rawValues.length - 1;
   const meanDeltaMs = (teMs[nSteps] - teMs[0]) / nSteps;
   let maxStepErrorMs = 0;

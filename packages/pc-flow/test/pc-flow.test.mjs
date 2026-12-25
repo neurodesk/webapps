@@ -420,4 +420,45 @@ describe("@neurodesk/pc-flow", () => {
     assert.ok(ORACLE.gate4.carotidFlowCrossCheck.leftWaveformCorr > 0.995);
     assert.ok(ORACLE.gate4.carotidFlowCrossCheck.rightWaveformCorr > 0.995);
   });
+
+  it("warns when cm/s encoding receives values within ±π at high VENC while staying silent for real cm/s", () => {
+    const nx = 4;
+    const ny = 4;
+    const nt = 6;
+    const nPix = nx * ny;
+    const roi = new Uint16Array(nPix);
+    roi[5] = 1;
+    const radPhase = new Float64Array(nPix * nt);
+    const cmsPhase = new Float64Array(nPix * nt);
+    for (let t = 0; t < nt; t++) {
+      radPhase[t * nPix + 5] = -Math.PI * 0.9;
+      cmsPhase[t * nPix + 5] = -85;
+    }
+
+    const resRad = analyzePcFlow({
+      rawPhase: radPhase,
+      roiMask: roi,
+      nx,
+      ny,
+      nt,
+      pixelAreaMm2: 1,
+      phaseEncoding: "cm_s",
+      vencCmS: 100,
+      backgroundOrder: "none",
+    });
+    assert.ok(resRad.warnings.some((w) => /radians/i.test(w)));
+
+    const resCms = analyzePcFlow({
+      rawPhase: cmsPhase,
+      roiMask: roi,
+      nx,
+      ny,
+      nt,
+      pixelAreaMm2: 1,
+      phaseEncoding: "cm_s",
+      vencCmS: 100,
+      backgroundOrder: "none",
+    });
+    assert.equal(resCms.warnings.length, 0);
+  });
 });

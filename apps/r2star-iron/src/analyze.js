@@ -22,12 +22,16 @@ const SCALAR_TYPES = Object.freeze({
   1280: { method: "getBigUint64", bytes: 8, bigint: true },
 });
 
-function checkGeometry(hdr, byteLength) {
-  if (!(hdr.xyztUnits & 7) || (hdr.xyztUnits & 7) > 3 || hdr.affineSource === "fallback") {
-    throw new Error("Physical measurements need a coded NIfTI affine and spatial units.");
+function checkGeometry(hdr, byteLength, name = "") {
+  const prefix = name ? `${name}: ` : "";
+  const unit = hdr.xyztUnits & 7;
+  if (unit > 3 || hdr.affineSource === "fallback") {
+    throw new Error(
+      `${prefix}Physical measurements need a coded NIfTI affine (sform or qform) and valid spatial units (mm, m, or µm).`
+    );
   }
   if (hdr.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(hdr.affine)) < 1e-12) {
-    throw new Error("Invalid spatial transform.");
+    throw new Error(`${prefix}Invalid spatial transform.`);
   }
   const minDataOffset = hdr.version === 2 ? 544 : 352;
   const dataOffset = Math.trunc(hdr.voxOffset);
@@ -47,7 +51,7 @@ function checkGeometry(hdr, byteLength) {
 async function readNiftiFlex(file, { require4D = false, reference = null, allowNonFinite = false } = {}) {
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
   const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const { hdr, dataOffset } = checkGeometry(parseNiftiVolumeHeader(raw), raw.byteLength);
+  const { hdr, dataOffset } = checkGeometry(parseNiftiVolumeHeader(raw), raw.byteLength, file?.name);
   const ndim = hdr.dims[0];
   if (require4D) {
     if (ndim !== 4) {
@@ -82,7 +86,9 @@ async function readNiftiFlex(file, { require4D = false, reference = null, allowN
   const volSize = nx * ny * nz;
   const totalVoxels = volSize * frames;
   if (volSize < 1 || totalVoxels > MAX_VOXELS) {
-    throw new Error(`Image volume (${dims.join("x")}x${frames}) exceeds supported voxel limit.`);
+    throw new Error(
+      `Image volume (${dims.join("x")}x${frames}, ${(totalVoxels / 1e6).toFixed(1)}M samples) exceeds the ${(MAX_VOXELS / (1024 * 1024)).toFixed(0)}M-sample limit (${MAX_VOXELS.toLocaleString()}). Crop the volume or drop unused slices/frames before loading.`
+    );
   }
 
   const type = SCALAR_TYPES[hdr.datatype];
@@ -108,7 +114,16 @@ async function readNiftiFlex(file, { require4D = false, reference = null, allowN
     data[i] = val;
   }
 
-  const grid = { dims, frames, affine: hdr.affine, transforms: hdr.transforms, version: hdr.version, data };
+  const grid = {
+    dims,
+    frames,
+    affine: hdr.affine,
+    transforms: hdr.transforms,
+    version: hdr.version,
+    data,
+    fileName: file?.name || "",
+    assumedUnitsMm: (hdr.xyztUnits & 7) === 0,
+  };
   if (reference) requireGrid(reference, grid);
   return grid;
 }
@@ -142,11 +157,25 @@ export async function analyze(inputs, params, reportProgress) {
   }
   const img = await readNiftiFlex(imageFiles[0], { require4D: true, allowNonFinite: true });
 
+  let maskVol = null;
   let labels = null;
   if (inputs.mask?.length) {
-    const maskVol = await readNiftiFlex(inputs.mask[0], { require4D: false, reference: img });
+    maskVol = await readNiftiFlex(inputs.mask[0], { require4D: false, reference: img });
     checkLabels(maskVol.data);
     labels = maskVol.data;
+  }
+
+  const ioWarnings = [];
+  const unitlessNames = [img, maskVol]
+    .filter((v) => v?.assumedUnitsMm)
+    .map((v) => v.fileName)
+    .filter(Boolean);
+  if ([img, maskVol].some((v) => v?.assumedUnitsMm)) {
+    ioWarnings.push(
+      unitlessNames.length
+        ? `Spatial units unspecified (xyzt_units=0) in ${unitlessNames.join(", ")}; assumed millimetres.`
+        : "Spatial units unspecified (xyzt_units=0); assumed millimetres."
+    );
   }
 
   const model = params.model ?? "mono_exp";
@@ -290,8 +319,9 @@ export async function analyze(inputs, params, reportProgress) {
       `median LIC (${res.calibrationInfo.label}) = ${w.licMgG.median.toFixed(2)} mg Fe/g dw (${w.licUmolG.median.toFixed(1)} µmol/g)`
     );
   }
-  if (res.warnings.length) {
-    noteParts.push(res.warnings.join(" "));
+  const allWarnings = [...ioWarnings, ...res.warnings];
+  if (allWarnings.length) {
+    noteParts.push(allWarnings.join(" "));
   }
 
   return {
@@ -306,7 +336,7 @@ export async function analyze(inputs, params, reportProgress) {
       counts: res.counts,
       wholeSummary: res.wholeSummary,
       roiSummaries: res.roiSummaries,
-      warnings: res.warnings,
+      warnings: allWarnings,
     },
     note: noteParts.join(" · "),
   };

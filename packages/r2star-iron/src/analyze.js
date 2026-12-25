@@ -432,6 +432,18 @@ export function analyzeR2Star({
     }
   }
 
+  const licWithheld = hasLic && eligibleVoxels > 0 && saturatedVoxels / eligibleVoxels > 0.5;
+  if (licWithheld) {
+    wholeSummary.licMgG = null;
+    wholeSummary.licUmolG = null;
+    for (const r of roiSummaries) {
+      r.licMgG = null;
+      r.licUmolG = null;
+    }
+    if (licMap) licMap.fill(0);
+    if (licExact) licExact.fill(NaN);
+  }
+
   // Median observed signal across echoes inside valid voxels (for decay curve plot)
   const medianDecayCurve = new Array(frames).fill(0);
   if (validVoxels > 0) {
@@ -472,10 +484,15 @@ export function analyzeR2Star({
         `First echo (${tesMs[0].toFixed(2)} ms) or echo spacing (${medDte.toFixed(2)} ms) exceeds 1.5 ms; ESGAR/SAR guidelines recommend <= 1 ms for severe hepatic iron.`
       );
     }
-    if (aboveLicLimitVoxels > 0 && licValidVoxels > 0) {
+    if (!licWithheld && aboveLicLimitVoxels > 0 && licValidVoxels > 0) {
       const pct = ((100 * aboveLicLimitVoxels) / licValidVoxels).toFixed(1);
       warnings.push(
         `${aboveLicLimitVoxels} voxels (${pct}%) exceed ESGAR/SAR practical R2*-LIC guidance (>${calInfo.upperPracticalMgG} mg Fe/g dw at ${calInfo.fieldStrengthT} T).`
+      );
+    }
+    if (licWithheld) {
+      warnings.push(
+        `LIC summary withheld because ${saturatedVoxels}/${eligibleVoxels} voxels (${((100 * saturatedVoxels) / eligibleVoxels).toFixed(1)}%) reached the R2* upper bound (${r2MaxS1} s^-1).`
       );
     }
   }

@@ -309,6 +309,22 @@ export function analyzeCestVolume(input, options = {}) {
   const { m0Indices, uniqueOffsets, frameGroups, minOffsetPpm, maxOffsetPpm } = offsetPlan;
   const nUnique = uniqueOffsets.length;
 
+  // Saturation offset unit plausibility check (reject Hz accidentally entered as ppm)
+  const nonZeroSatAbs = [];
+  for (let i = 0; i < nUnique; i++) {
+    const a = Math.abs(uniqueOffsets[i]);
+    if (a > 1e-6) nonZeroSatAbs.push(a);
+  }
+  if (nonZeroSatAbs.length > 0) {
+    const medAbsSat = summarizeValues(nonZeroSatAbs).median;
+    if (medAbsSat > 100) {
+      throw new Error(
+        `Saturation frequency offsets appear to be in Hz rather than ppm (median |offset| = ${medAbsSat.toFixed(1)}, > 100 ppm). ` +
+          `Convert Hz offsets to ppm by dividing by the scanner Larmor frequency in MHz (e.g. 127.7 MHz at 3 T).`
+      );
+    }
+  }
+
   if (analysisMode === "asymmetry") {
     if (b0Method === "none") {
       if (-targetOffsetPpm < minOffsetPpm - 1e-9 || targetOffsetPpm > maxOffsetPpm + 1e-9) {
