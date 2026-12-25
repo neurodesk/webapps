@@ -59,6 +59,10 @@ async function requestWithRetry(input, init, { retries = 4, baseDelay, maxDelay,
       const guard = stallGuard(signal, stallTimeout);
       try {
         response = await fetchImpl(input instanceof Request ? input.clone() : input, { ...init, signal: guard.signal });
+      } catch (error) {
+        // Safari rejects with its own AbortError, which hides a stall or the caller's reason.
+        guard.signal?.throwIfAborted();
+        throw error;
       } finally {
         guard.stop();
       }
