@@ -3,7 +3,6 @@
 "browserqc": patch
 "calmar": patch
 "dcm2niix": patch
-"deface": patch
 "degibbs": patch
 "dicompare": patch
 "dicomview": patch

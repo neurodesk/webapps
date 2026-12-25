@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { unzipSync } from "fflate";
 import { downloaded } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 export const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 export const SLUGS = ["ventricles", "csf", "cerebellar-gm", "cerebellar-wm", "brainstem", "deep-gm", "cortical-gm", "wm"];
@@ -51,8 +52,7 @@ export async function runExample(page, example, status) {
     Object.defineProperty(Navigator.prototype, "deviceMemory", { configurable: true, get: () => 8 });
   });
   await page.goto("./");
-  await page.getByLabel("Input", { exact: true }).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 300000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();

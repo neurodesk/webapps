@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import tsParser from '@neurodesk/code-quality';
 import tsPlugin from '@neurodesk/code-quality/plugin';
 import globals from 'globals';
-import { focusedTestSelectors, jestFocusGlobalObjects, jestFocusGlobals } from './scripts/quality/lint-inventory.mjs';
+import { exampleLoadSelector, focusedTestSelectors, jestFocusGlobalObjects, jestFocusGlobals } from './scripts/quality/lint-inventory.mjs';
 import { typedPromiseProjects, typedSourceGlobs } from './scripts/quality/typed-projects.mjs';
 
 // Correctness only. Existing findings are reviewed in scripts/quality/lint-baseline.json.
@@ -26,6 +26,10 @@ export default [
       // keep no-restricted-syntax owned here so no file block drops the focused-test guard.
       'no-restricted-syntax': ['error', ...focusedTestSelectors],
     },
+  },
+  {
+    files: ['{apps,templates}/*/e2e/**'],
+    rules: { 'no-restricted-syntax': ['error', ...focusedTestSelectors, exampleLoadSelector] },
   },
   {
     // QSMbly's Jest config enables globals for js/**/*.test.js.

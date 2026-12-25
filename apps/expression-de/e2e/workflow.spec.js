@@ -1,6 +1,7 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('expression-de'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
@@ -8,7 +9,7 @@ test("pinned synthetic RNA-seq cohort finds 10 up and 10 down genes and download
   const example = examples[0];
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-de-counts.tsv", { timeout: 60000 });
   await expect(page.locator("#designInfo")).toContainText("synthetic-de-design.tsv");
   await page.locator("#runButton").click();
@@ -32,7 +33,7 @@ test("pinned synthetic RNA-seq cohort finds 10 up and 10 down genes and download
 test("real GSE52778 airway dexamethasone RNA-seq example recovers SPARCL1, DUSP1, PER1, and FKBP5", async ({ page }) => {
   const realExample = examples[1];
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await selectExample(page, realExample.id);
   await expect(page.locator("#fileInfo")).toContainText("gse52778-airway-counts.tsv", { timeout: 60000 });
   await expect(page.locator("#designInfo")).toContainText("gse52778-airway-design.tsv");
   await page.locator("#runButton").click();
@@ -47,7 +48,7 @@ test("canvas hover inspects plotted genes and handoff button dispatches DE CSV t
   const example = examples[0];
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-de-counts.tsv", { timeout: 60000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Treated vs Control: 10 up, 10 down", { timeout: 60000 });

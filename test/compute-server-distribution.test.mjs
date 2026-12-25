@@ -33,7 +33,7 @@ test('archive contains frontend at its production base and honest runtime manife
     assert.equal(metadata.bytes, bytes.length);
     const extract = join(fixtureData.directory, 'extracted');
     await mkdir(extract);
-    const result = spawnSync('tar', ['-xzf', archive, '-C', extract], { encoding: 'utf8' });
+    const result = spawnSync('tar', ['-xz'], { cwd: extract, input: bytes, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     const bundle = join(extract, 'neurodesk-compute-0.1.20260921-linux-x64');
     await checkFrontend(join(bundle, 'www'));
@@ -44,7 +44,8 @@ test('archive contains frontend at its production base and honest runtime manife
     const runtime = JSON.parse(await readFile(join(bundle, 'runtime.json'), 'utf8'));
     assert.equal(runtime.scientificRuntimeBundled, false);
     assert.match(runtime.image, /@sha256:[a-f0-9]{64}$/);
-    assert.ok((await stat(join(bundle, 'start.sh'))).mode & 0o100);
+    // Windows keeps no execute permission on the extracted copy.
+    if (process.platform !== 'win32') assert.ok((await stat(join(bundle, 'start.sh'))).mode & 0o100);
     assert.match(await readFile(join(bundle, 'start.sh'), 'utf8'), /--www/);
     const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
     const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
@@ -81,7 +82,7 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     const metadata = await packageComputeServer({ ...fixtureData, cryoEmFrontend: cryoEm, version: '0.1.20260921' });
     const extract = join(fixtureData.directory, 'extracted');
     await mkdir(extract);
-    assert.equal(spawnSync('tar', ['-xzf', join(fixtureData.out, metadata.archive), '-C', extract]).status, 0);
+    assert.equal(spawnSync('tar', ['-xz'], { cwd: extract, input: await readFile(join(fixtureData.out, metadata.archive)) }).status, 0);
     const bundle = join(extract, 'neurodesk-compute-0.1.20260921-linux-x64');
     await checkFrontend(join(bundle, 'www'));
     const index = await readFile(join(bundle, 'www/cryo-em/index.html'), 'utf8');

@@ -13,6 +13,8 @@ const { degibbs } = await loadDegibbs(fetch(new URL('@neurodesk/degibbs/wasm', i
 const fixed = degibbs(volume, [nx, ny, nz], 1, { axes: sliceAxes(sidecar.SliceEncodingDirection) });
 ```
 
+In a browser, `correctVolumes` from `@neurodesk/degibbs/pool` spreads the volumes of a series over up to four workers and gives the same values as one `degibbs` call on the whole series.
+
 The options and their defaults are those of `mrdegibbs`: `nshifts` 20, `minW` 1, `maxW` 3, and in-plane axes `[0, 1]` unless the sidecar's `SliceEncodingDirection` names another slice axis.
 
 ## Parity

@@ -1098,7 +1098,7 @@ test('a native or CLI workflow runs when a file its command line imports changes
       // A pull request reaches a workflow through its own paths or, by native.yml, its shared_paths.
       const filters = event === 'pull_request' ? pullRequestFilters(flow) : flow.on?.[event]?.paths;
       if (!Array.isArray(filters)) continue;
-      // These start for a pull request only on their own paths; their pushes hold the rule.
+      // These start for a pull request only on their own paths; the SDC gate's pushes hold the rule.
       if (event === 'pull_request' && OWN_PATHS_ONLY.includes(file)) continue;
       const patterns = filters.filter((filter) => !filter.startsWith('!')).map(pathGlob);
       // A gated workflow's pushes leave its shared paths to native.yml's nightly sweep.

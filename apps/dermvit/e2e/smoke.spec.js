@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { encode as encodePng } from "fast-png";
 import { examples, nevusExample, nevusFile, pinned } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const melanomaExample = examples.find((item) => item.id === "isic-melanoma");
@@ -93,8 +94,7 @@ test("pending example download disables Classify and wires footer cancel", async
 
   await page.goto("./");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(nevusExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, nevusExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 
   await picker.selectOption(melanomaExample.id);
@@ -134,8 +134,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(nevusExample.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+    await selectExample(page, nevusExample.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -175,6 +174,5 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(nevusExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, nevusExample.id);
 });

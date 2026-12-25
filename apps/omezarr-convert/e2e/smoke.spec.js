@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
 import { encode as encodePng } from "fast-png";
 import { archiveStore, checkExample, rootAttributes, schemaErrors } from "../../../packages/omezarr-convert/validation/checks.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -19,7 +20,7 @@ const picker = (page) => page.getByRole("combobox", { name: "Input", exact: true
 
 async function loadExample(page) {
   await page.goto("/");
-  await picker(page).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("retina-crop.ome.tif · 2 ch × 32 × 515 × 771 · uint8 · 0.02291 µm", { timeout: 120000 });
   await expect(page.locator("#fileNotes")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
@@ -280,8 +281,7 @@ test("a failed example download can retry the same example", async ({ page }) =>
   expect(attempts).toBeGreaterThan(0);
   await expect(page.locator("#runButton")).toBeDisabled();
   failing = false;
-  await picker(page).selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 

@@ -1,5 +1,18 @@
 # study-deidentify
 
+## 0.3.20261224
+
+### Minor Changes
+
+- e17486b: Register the openly licensed MNI152NLin2009cAsym head instead of avg152T1 in the allineate methods, and draw the face mask in code instead of downloading one without a recorded licence. Defaced images from these methods differ from earlier versions.
+
+### Patch Changes
+
+- Publish Example Data Wave 2 bundles to Hugging Face (`neurodeskorg/webapps@6f80d6d7790bc000afe0b6e59d165cd7d8b60730`), wire 69 real-measured example bundles across 65 webapps with 207 offline attribution files (`README.md`, verbatim `LICENSE`, `NOTICE.txt`), clear `plasmid-verify` from `registry/upload-only.json`, mirror 12 formerly online-only dental publisher examples into the offline asset lock, and update example hydration, concurrency guards, and disclosures across 15 apps (`cbct-qa`, `ceph-3d`, `cbct-ceph`, `pa-ceph`, `smile-design`, `canal-tracer`, `dental-film-ruler`, `cbct-panorama`, `implant-planner`, `canal-curvature`, `bone-level`, `mandible-indices`, `surfannotate`, `cryo-em`, and `study-deidentify`).
+- Updated dependencies [e17486b]
+  - @neurodesk/deface@1.7.20261224
+  - @neurodesk/study-deidentify@0.3.20261224
+
 ## 0.2.20261219
 
 ### Minor Changes

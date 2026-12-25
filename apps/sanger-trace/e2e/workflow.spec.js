@@ -1,6 +1,7 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = regressionFixtures('sanger-trace');
 
@@ -8,7 +9,7 @@ test("pinned synthetic AB1 example trims to 92 bp, detects mixed peak and ref mi
   const example = examples[0];
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("synthetic-sanger.ab1", { timeout: 60000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Trace ready · 92 trimmed bp · 1 mixed peak(s)", { timeout: 60000 });

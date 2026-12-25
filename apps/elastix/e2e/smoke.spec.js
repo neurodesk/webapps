@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { readTransformArchive, resampleThroughArchive } from "./ome-zarr-transform.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 const exampleUrls = new Set(examples.flatMap((example) => example.files.map((file) => file.url)));
@@ -34,11 +35,10 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function selectExample(page, files) {
+async function loadImagePair(page, files) {
   await page.goto("/");
   if (files) await configureExampleFixtures(page, files);
-  await page.locator("[data-neurodesk-example]").selectOption("t1-mni");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120_000 });
+  await selectExample(page, "t1-mni");
   await expect(page.locator("#movingInfo")).toContainText("t1_brain.nii.gz");
   await expect(page.locator("#fixedInfo")).toContainText("tpl-MNI152NLin2009cAsym_res-01_desc-brain_T1w.nii.gz");
   await expect(page.locator("#resultList")).toBeEmpty();
@@ -75,7 +75,7 @@ test("affine registration aligns the example T1 with the MNI template and writes
   test.setTimeout(600_000);
   const { moving, fixed, files } = await downsampledExamplePair(examples[0], 2);
   await serveExamples(page, (url) => files[url.split("/").pop()]);
-  await selectExample(page, files);
+  await loadImagePair(page, files);
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Registration complete", { timeout: 480_000 });
   for (const label of ["Registered NIfTI", "Registered OME-Zarr", "Transform (ITK HDF5)", "Transform (OME-Zarr)", "TransformParameters.2.toml"]) {
@@ -158,7 +158,7 @@ test("affine + B-spline registration adds a deformable stage that keeps the alig
   test.setTimeout(600_000);
   const { moving, fixed, files } = await downsampledExamplePair(examples[0], 2);
   await serveExamples(page, (url) => files[url.split("/").pop()]);
-  await selectExample(page, files);
+  await loadImagePair(page, files);
   await page.locator("#method").selectOption("bspline");
   await page.locator("#advancedSettings > summary").click();
   await page.locator("#gridSpacing").fill("20");
@@ -179,7 +179,7 @@ test("affine + B-spline registration adds a deformable stage that keeps the alig
 
 test("the hosted example registers rigidly in the browser", async ({ page }) => {
   test.setTimeout(900_000);
-  await selectExample(page);
+  await loadImagePair(page);
   await page.locator("#method").selectOption("rigid");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Registration complete", { timeout: 840_000 });
@@ -191,7 +191,7 @@ test("cancelling a registration releases the controls and a new run still comple
   test.setTimeout(600_000);
   const { files } = await downsampledExamplePair(examples[0], 2);
   await serveExamples(page, (url) => files[url.split("/").pop()]);
-  await selectExample(page, files);
+  await loadImagePair(page, files);
   await page.locator("#runButton").click();
   await expect(page.locator("#cancelButton")).toBeVisible();
   await page.locator("#cancelButton").click();
@@ -208,7 +208,7 @@ test("elastix parameter files replace the method preset", async ({ page }) => {
   test.setTimeout(600_000);
   const { files } = await downsampledExamplePair(examples[0], 2);
   await serveExamples(page, (url) => files[url.split("/").pop()]);
-  await selectExample(page, files);
+  await loadImagePair(page, files);
   await page.locator("#advancedSettings > summary").click();
   await page.locator("#parameterInput").setInputFiles(fileURLToPath(new URL("fixtures/parameters_Rigid.txt", import.meta.url)));
   await expect(page.locator("#parameterInfo")).toHaveText("1 parameter file · EulerTransform");
@@ -240,8 +240,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60_000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
     expect(attempts).toBe(2);
   });
@@ -266,8 +265,7 @@ test("cancelling an example download leaves no image and permits retry", async (
   await expect(page.locator("#movingInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60_000 });
+  await selectExample(page, example.id);
 });
 
 test("shared app bar owns information actions and theme", async ({ page }) => {

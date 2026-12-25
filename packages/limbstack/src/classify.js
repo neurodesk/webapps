@@ -107,6 +107,32 @@ function detectNamedMuscleMask(name) {
   return null;
 }
 
+// Traces of the other side in a word: `R`, `Rt`, `RCalf`, `calfR` or `upright` beside a left marker
+const OTHER_SIDE = { left: /^R|R(?:G?T|H)?$|RIGHT/, right: /^L|L(?:F?T|H)?$|LEFT/ };
+// Common words that match these patterns but say nothing about a side
+const NEUTRAL_WORDS = new Set([
+  "LEG", "LEGS", "LIMB", "LOWER", "UPPER", "ANTERIOR", "POSTERIOR", "LATERAL", "MEDIAL", "LABEL", "LABELS", "LABELMAP",
+  "ROI", "ROIS", "MANUAL", "FINAL", "ORIGINAL", "RUN", "REC", "RES", "DIR", "MR", "CTRL", "CONTROL",
+]);
+
+/**
+ * Side named in the file of a mask of muscle `code`: `left_GM`, `GM_R`, `GM-R` or BIDS `hemi-R`. The marker has to
+ * be a field of its own, or belong to hemi, side or the code, and no other word may point to the other side. Null
+ * when unsure, as in `sub-Right_GM`, `GM_R_1` or `right-handed_GM`: a wrong side is worse than none.
+ */
+function detectSide(name, code) {
+  const stem = normalizeStem(name);
+  const start = `(?:^|[\\s._]|(?:^|[\\s._-])(?:HEMI|SIDE|${code})-)`;
+  const letter = `[LR](?=$|[\\s._]+(?![\\s._\\d-])|-${code}(?:[\\s._-]|$))`;
+  const marker = stem.toUpperCase().match(new RegExp(`${start}((?:LEFT|RIGHT)(?![A-Z])|${letter})`))?.[1];
+  if (!marker) return null;
+  const side = marker[0] === "L" ? "left" : "right";
+  const words = stem.replace(/([a-z])(?=[A-Z])/g, "$1 ").toUpperCase().match(/[A-Z]+/g);
+  const unsure = words.some((word) =>
+    word.includes("HAND") || (word !== code && !NEUTRAL_WORDS.has(word) && OTHER_SIDE[side].test(word)));
+  return unsure ? null : side;
+}
+
 function stackContainsHint(stack, hint) {
   if (hint === null || hint === undefined) return false;
   const members = [stack.fse, stack.bodyMask, stack.ute.e1, stack.ute.e2, stack.dwi.ap, stack.dwi.pa].filter(Boolean);
@@ -145,7 +171,9 @@ export function classifyStudy(items, transforms = []) {
     if (item.roleHint === "segmentation" || item.roleHint === "muscle-mask") {
       const muscleCode = detectNamedMuscleMask(base);
       if (isBinaryVolume(vol.data)) {
-        muscleMasks.push({ ...enriched, muscleCode: muscleCode ?? normalizeStem(base) });
+        muscleMasks.push(muscleCode
+          ? { ...enriched, muscleCode, side: detectSide(base, muscleCode) }
+          : { ...enriched, muscleCode: normalizeStem(base) });
       } else {
         if (labelMap) {
           warnings.push(`Multiple multi-label segmentation files supplied; using ${base} instead of ${labelMap.base}.`);
@@ -171,7 +199,7 @@ export function classifyStudy(items, transforms = []) {
     // Named individual muscle mask (leg or arm: GM, SOL, ECR, FCU, BR, ...)
     const muscleCode = detectNamedMuscleMask(base);
     if (muscleCode && isBinaryVolume(vol.data)) {
-      muscleMasks.push({ ...enriched, muscleCode });
+      muscleMasks.push({ ...enriched, muscleCode, side: detectSide(base, muscleCode) });
       continue;
     }
 
@@ -339,6 +367,12 @@ export function classifyStudy(items, transforms = []) {
     } else {
       warnings.push(`Transform ${tf.name} could not be matched to any stack.`);
     }
+  }
+
+  if (labelMap && muscleMasks.length > 0) {
+    // The results come from the masks, so a label map shown or edited beside them would name other muscles
+    warnings.push(`Separate muscle masks supplied; ${labelMap.base} is not used.`);
+    labelMap = null;
   }
 
   const bodyPart = detectedBodyPart ?? "leg";

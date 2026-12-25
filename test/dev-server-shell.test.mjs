@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -21,6 +22,15 @@ async function startDevServer(args) {
   throw new Error('dev server did not start');
 }
 
+async function servedAddress(t, port, args = []) {
+  const child = spawn(process.execPath, [join(repoRoot, 'scripts', 'dev-server.mjs'), '--dir', 'web', '--port', String(port), ...args], { cwd: join(repoRoot, 'apps', 'musclemap'), stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(async () => { child.kill(); await rm(join(repoRoot, 'apps', 'musclemap', 'web', `.dev-server-${port}.pid`), { force: true }); });
+  for await (const line of createInterface({ input: child.stdout })) {
+    if (line.startsWith('Serving at: ')) return line.slice('Serving at: '.length);
+  }
+  throw new Error('dev server stopped before printing its address');
+}
+
 test('dev-server --app serves the page with the shared shell and no analytics', async (t) => {
   const { child, origin } = await startDevServer(['--dir', 'web', '--app', 'musclemap', '--port', '8793']);
   t.after(async () => { child.kill(); await rm(join(repoRoot, 'apps', 'musclemap', 'web', `.dev-server-${new URL(origin).port}.pid`), { force: true }); });
@@ -35,6 +45,12 @@ test('dev-server --app serves the page with the shared shell and no analytics', 
   for (const name of ['core/dom.js', 'ui/renderInfoDialog.js', 'ui/renderStandalone.js', 'styles/imaging-workspace.css', 'styles/base.css']) {
     assert.equal((await fetch(`${origin}/shell-adapters/components/${name}`)).status, 200, name);
   }
+});
+
+test('dev-server listens on this machine only unless --host says otherwise', async (t) => {
+  // The printed address is the one the server is bound to, so this needs no second network address.
+  assert.equal(await servedAddress(t, 8795), 'http://localhost:8795');
+  assert.equal(await servedAddress(t, 8796, ['--host', '0.0.0.0']), 'http://0.0.0.0:8796');
 });
 
 test('dev-server without --app serves the page unthemed', async (t) => {

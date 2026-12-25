@@ -7,6 +7,7 @@ import { test, expect } from "@playwright/test";
 import { forceCpu, proxyAssets, REPLACEMENT_TIMEOUT } from "./tissue-runtime.mjs";
 import { readFileSync } from "node:fs";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const EXAMPLE = "philips-press-t1";
 
@@ -14,7 +15,7 @@ async function loadExample(page) {
   await proxyAssets(page);
   await forceCpu(page);
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(EXAMPLE);
+  await selectExample(page, EXAMPLE);
   await expect(page.locator("#t1Info")).toContainText("256 × 256 × 204", { timeout: 300000 });
   await expect(page.locator("#t1Canvas")).toBeVisible();
   await expect(page.locator("#viewerNotice")).toBeHidden();
@@ -217,7 +218,7 @@ test("a GPU run that fails is measured on the CPU instead", async ({ page }) => 
   });
   await page.addInitScript(gpuShim);
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(EXAMPLE);
+  await selectExample(page, EXAMPLE);
   await expect(page.locator("#t1Info")).toContainText("256 × 256 × 204", { timeout: 300000 });
   await expect(page.locator("#measureButton")).toBeEnabled();
   await page.locator("#measureButton").click();
@@ -249,7 +250,7 @@ test("both failed segmentation attempts retain their last 40 module log lines", 
     Object.defineProperty(navigator, "gpu", { value: { requestAdapter: async () => adapter } });
   });
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(EXAMPLE);
+  await selectExample(page, EXAMPLE);
   await expect(page.locator("#measureButton")).toBeEnabled({ timeout: 300000 });
   await page.locator("#measureButton").click();
   await expect(page.locator("#statusText")).toContainText("Segmentation failed: cpu module failed");

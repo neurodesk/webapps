@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 test.describe("EMG Explorer", () => {
   test("analyzes Example 1 (HipBridgeEMG 8-ch) and exports channels & bursts CSV", async ({ page }) => {
@@ -7,10 +8,7 @@ test.describe("EMG Explorer", () => {
 
     await page.goto("/");
     const picker = page.locator("select[data-neurodesk-example]");
-    await picker.selectOption("hipbridge-prone-hip-extension");
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-      timeout: 120000,
-    });
+    await selectExample(page, "hipbridge-prone-hip-extension");
     await expect(page.locator("#fileInfo")).toContainText("8 ch · 1000 Hz");
 
     await page.locator("#runButton").click();
@@ -41,10 +39,7 @@ test.describe("EMG Explorer", () => {
 
     await page.goto("/");
     const picker = page.locator("select[data-neurodesk-example]");
-    await picker.selectOption("biceps-pushups-fatigue");
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-      timeout: 120000,
-    });
+    await selectExample(page, "biceps-pushups-fatigue");
 
     await page.locator("#runButton").click();
     await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 120000 });
@@ -60,10 +55,7 @@ test.describe("EMG Explorer", () => {
     await page.goto("/");
 
     // Load Example 1 first (sets inputUnit = mV)
-    await page.locator("select[data-neurodesk-example]").selectOption("hipbridge-prone-hip-extension");
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-      timeout: 120000,
-    });
+    await selectExample(page, "hipbridge-prone-hip-extension");
     await expect(page.locator("#inputUnit")).toHaveValue("mV");
 
     // Upload personal synthetic CSV via file input (resets inputUnit to uV and offers Undo)
@@ -132,13 +124,7 @@ test.describe("EMG Explorer", () => {
 
       // 3. Retry after recovery -> ready & runs cleanly
       await page.unroute(glob);
-      const retryBtn = page.locator("[data-neurodesk-examples] button").filter({ hasText: /retry/i });
-      if (await retryBtn.isVisible()) {
-        await retryBtn.click();
-      } else {
-        await picker.selectOption("biceps-pushups-fatigue");
-      }
-      await expect(wrapper).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+      await selectExample(page, "biceps-pushups-fatigue");
       await page.locator("#runButton").click();
       await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 120000 });
     });

@@ -1,5 +1,11 @@
 # @neurodesk/deface
 
+## 1.7.20261224
+
+### Minor Changes
+
+- e17486b: Register the openly licensed MNI152NLin2009cAsym head instead of avg152T1 in the allineate methods, and draw the face mask in code instead of downloading one without a recorded licence. Defaced images from these methods differ from earlier versions.
+
 ## 1.6.20261219
 
 ### Minor Changes

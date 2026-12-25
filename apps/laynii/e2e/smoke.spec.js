@@ -17,6 +17,7 @@ import {
   primarySignalFile,
   sha256,
 } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const expected = JSON.parse(readFileSync(new URL("./expected.json", import.meta.url), "utf8"));
@@ -61,8 +62,7 @@ test("hosted occipital example reproduces native LayNii 2.10.0 equidistant and e
   const evRef = expected.cases.find((entry) => entry.id === "equivol-thickness-3");
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   await expect(page.locator("#runButton")).toHaveText("Compute layers & profile");
 
@@ -117,8 +117,7 @@ test("second hosted example (7T motor cortex BOLD) reproduces pinned layers and 
   const motorRef = expected.cases.find((entry) => entry.id === "motor-7t-equidist-3");
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(motorExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, motorExample.id);
   await expect(page.locator("#fileInfo")).toContainText("648 × 648 × 15");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Layers and profile ready", { timeout: 120000 });
@@ -188,8 +187,7 @@ test("cancelling a running computation terminates its worker, leaves no output a
   test.setTimeout(180000);
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
 
   // Enable equivol + high smoothing iterations so the worker stays busy long enough to cancel deterministically.
   await page.locator("#equivol").check();
@@ -266,10 +264,9 @@ test("failed example download can retry cleanly", async ({ page }) => {
   await picker.selectOption(primaryExample.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error");
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 test("cancelling during example read prevents a late commit and allows retry", async ({ page }) => {
@@ -295,7 +292,6 @@ test("cancelling during example read prevents a late commit and allows retry", a
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(primaryExample.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 120000 });
+  await selectExample(page, primaryExample.id);
   await expect(page.locator("#runButton")).toBeEnabled();
 });

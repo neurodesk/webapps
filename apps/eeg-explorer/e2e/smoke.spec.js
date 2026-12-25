@@ -2,6 +2,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -94,11 +95,7 @@ test("64-ch EDF and 32-ch 24-bit BDF examples run, switch all 5 views, export ve
   await expect(page.locator("#recordingInput")).toHaveAttribute("data-neurodesk-input", "dataset");
 
   // Example 1: 64-channel Eyes-Closed EDF (ds003775)
-  const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#fileInfo")).toContainText("64 EEG ch");
   // Raw EEG traces must render immediately on load before clicking Analyze EEG
   await expect(page.locator("#emptyState")).toBeHidden();
@@ -146,10 +143,7 @@ test("64-ch EDF and 32-ch 24-bit BDF examples run, switch all 5 views, export ve
   expect(Math.abs(prov.summary.bands.alpha.relMedianPct - 64.41)).toBeLessThan(0.5);
 
   // Example 2: 32-channel 24-bit BDF (ds002778, 60 Hz notch, excludes 8 EXG + Status)
-  await picker.selectOption(examples[1].id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 60000,
-  });
+  await selectExample(page, examples[1].id);
   await expect(page.locator("#notchHz")).toHaveValue("60");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 60000 });

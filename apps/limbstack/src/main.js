@@ -80,10 +80,13 @@ try {
   nv = null;
 }
 
-async function clearMeshes() {
-  while (nv && nv.meshes.length > 0) {
+/** Removes the tracts, and the cut and shading of their 3D view, which loading other volumes would keep. */
+async function clearTracts() {
+  while (nv.meshes.length > 0) {
     await nv.removeMesh(nv.meshes.length - 1);
   }
+  nv.setClipPlanes?.([]);
+  nv.volumeIllumination = 0;
 }
 
 const toolbar = createViewerToolbar({
@@ -162,6 +165,7 @@ const transformField = createFileField({
   label: "3D Slicer stack transforms",
   text: "Choose ITK .mat or .tfm transform(s)",
   kind: "metadata",
+  accept: ".mat,.tfm,.zip", // or a page drop sends the study's tables here
   multiple: true,
 });
 $("transformFieldSlot").append(transformField);
@@ -174,10 +178,10 @@ let studySummary = null;
 let lastResult = null;
 let trackTransfer;
 $("openTractStudio").onclick = async () => {
-  if (busy || trackTransfer || !lastResult) return;
+  if (busy || editing || trackTransfer || !lastResult) return;
   const controller = new AbortController();
   trackTransfer = controller;
-  $("openTractStudio").disabled = true;
+  updateRunEnabled();
   try {
     const files = ["tracts", "fa"].map(id => lastResult.artifacts.find(item => item.id === id))
       .filter(Boolean).map(item => new File([item.bytes], item.filename));
@@ -191,15 +195,15 @@ $("openTractStudio").onclick = async () => {
     if (!controller.signal.aborted) setStatus(error.message, true);
   } finally {
     trackTransfer = null;
-    $("openTractStudio").disabled = false;
+    updateRunEnabled();
   }
 };
 let exampleLabelScheme = "auto";
 let activeWorker = null; // dedicated to processing + retrack state
 let auxWorkers = new Set(); // short-lived workers for ZIP extraction & classification
 let busy = false;
+let editing = false; // an open mask edit holds the viewer and the results it was opened on
 let maskEditor = null;
-let activeMaskEditMap = null; // Map<number, number> | null (for 16-bit muscle labels)
 let editedBodyMaskBytes = null; // Uint8Array | null (manual MaskEditor body mask override)
 
 function setStatus(message, isError = false, channel = "analysis") {
@@ -209,13 +213,21 @@ function setStatus(message, isError = false, channel = "analysis") {
 }
 
 function updateRunEnabled() {
-  const ready = !busy && loadedFiles.length > 0;
-  $("runButton").disabled = !ready;
-  $("retrackButton").disabled = busy;
-  $("imageInput").disabled = busy;
-  segField.disabled = busy;
-  transformField.disabled = busy;
-  exampleControl.setDisabled(busy);
+  const locked = busy || editing;
+  $("runButton").disabled = locked || !loadedFiles.length;
+  $("retrackButton").disabled = locked || !activeWorker;
+  $("downloadAllButton").disabled = locked;
+  $("openTractStudio").disabled = locked || Boolean(trackTransfer);
+  $("imageInput").disabled = locked;
+  segField.disabled = locked;
+  transformField.disabled = locked;
+  exampleControl.setDisabled(locked);
+  results.setEditingEnabled(!locked);
+}
+
+function setEditing(value) {
+  editing = value;
+  updateRunEnabled();
 }
 
 function createWorker() {
@@ -240,6 +252,9 @@ function invalidateResults() {
   lastResult = null;
   terminatePipelineWorker();
   results.render();
+  renderReportTable({ metrics: [], seams: {} });
+  $("reportSummary").textContent = "";
+  if (activeView === "report") setViewerMode("coronal");
   $("outputSection").open = false;
   $("downloadAllButton").hidden = true;
   $("retrackButton").hidden = true;
@@ -255,10 +270,10 @@ function clearSecondaryInputs() {
   transformField.setHasFiles(false);
 }
 
-function extractZipInWorker(buffer, name, roleHint, signal) {
+/** Sends one request to a short-lived worker and resolves to its `replyType` message. */
+function askWorker(request, replyType, signal) {
   const worker = createWorker();
   auxWorkers.add(worker);
-  const copy = buffer.slice(0);
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       signal?.removeEventListener("abort", onAbort);
@@ -267,7 +282,7 @@ function extractZipInWorker(buffer, name, roleHint, signal) {
     };
     const onAbort = () => {
       cleanup();
-      const err = new Error("Archive extraction cancelled.");
+      const err = new Error("Archive processing cancelled.");
       err.name = "AbortError";
       reject(err);
     };
@@ -275,7 +290,7 @@ function extractZipInWorker(buffer, name, roleHint, signal) {
     signal?.addEventListener("abort", onAbort, { once: true });
 
     worker.onmessage = ({ data: msg }) => {
-      if (msg.type === "zip-extracted") {
+      if (msg.type === replyType) {
         cleanup();
         resolve(msg);
       } else if (msg.type === "error") {
@@ -287,7 +302,7 @@ function extractZipInWorker(buffer, name, roleHint, signal) {
       cleanup();
       reject(new Error(ev.message || "Archive worker failed."));
     };
-    worker.postMessage({ type: "extract-zip", buffer: copy, name, roleHint }, [copy]);
+    worker.postMessage(request);
   });
 }
 
@@ -310,7 +325,11 @@ async function normalizeDroppedFiles(fileList, roleHint = null, signal = null) {
     if (lower.endsWith(".zip")) {
       const buf = await file.arrayBuffer();
       signal?.throwIfAborted();
-      const { direct, dicomCandidates } = await extractZipInWorker(buf, base, roleHint, signal);
+      const { direct, dicomCandidates } = await askWorker(
+        { type: "extract-zip", buffer: buf, name: base, roleHint },
+        "zip-extracted",
+        signal,
+      );
       for (const d of direct) entries.push(d);
       for (const c of dicomCandidates) {
         potentialDicoms.push(new File([c.buffer], c.name.split("/").pop() || "dicom"));
@@ -450,13 +469,18 @@ async function classifyLoadedStudy(signal = null) {
 async function previewFirstInputVolume() {
   if (!nv) return;
   await viewerReady;
+  await viewing;
   const firstFse = loadedFiles.find((f) => /fse/i.test(f.name) && /\.nii/i.test(f.name))
     ?? loadedFiles.find((f) => /\.nii/i.test(f.name));
   if (!firstFse) return;
   try {
     const base = firstFse.name.split("/").pop();
     const file = new File([firstFse.buffer], base);
+    await clearTracts();
+    setViewerMode(activeView);
     await nv.loadVolumes([{ url: file, name: file.name }]);
+    nv.crosshairPos = [0.5, 0.5, 0.5];
+    $("location").textContent = "";
     toolbar.contrast?.setAvailable?.(true);
     nv.drawScene();
     $("emptyState").hidden = true;
@@ -469,6 +493,7 @@ let activeAbort = null;
 
 async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "auto" } = {}) {
   if (busy) throw new Error("Processing is active. Cancel or wait before loading new files.");
+  if (editing) throw new Error("Apply or cancel the mask edit before loading new files.");
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.throwIfAborted();
@@ -529,35 +554,53 @@ $("imageInput").addEventListener("change", (event) => {
   if (files.length) void importPrimaryFiles(files);
 });
 
-segField.onFiles(async (filesPromise) => {
+/** Adds the masks or transforms (names like `pattern`) to the study, which stays locked while they are read. */
+async function importStudyFiles(field, filesPromise, { role, noun, pattern, store }) {
   if (busy) return;
+  const controller = new AbortController();
+  activeAbort = controller;
+  busy = true;
+  updateRunEnabled();
   try {
     const files = await filesPromise;
     if (!files.length) return;
-    extraSegFiles = await normalizeDroppedFiles(files, "segmentation");
-    segField.setText(`${extraSegFiles.length} segmentation file(s)`);
-    segField.setHasFiles(extraSegFiles.length > 0);
+    progress.begin(`Reading ${noun} files…`);
+    progress.setCancellable(true);
+    const entries = (await normalizeDroppedFiles(files, role, controller.signal)).filter(({ name }) => pattern.test(name));
+    controller.signal.throwIfAborted();
+    if (!entries.length) throw new Error(`No ${noun} found in the selected files.`);
+    progress.setCancellable(false);
+    store(entries);
+    field.setText(`${entries.length} ${noun} file(s)`);
+    field.setHasFiles(true);
     if (loadedFiles.length) await classifyLoadedStudy();
-    setStatus(`Added ${extraSegFiles.length} muscle segmentation file(s)`);
-  } catch (err) {
-    setStatus(err.message, true);
+    progress.end("Files added");
+    setStatus(`Added ${entries.length} ${noun} file(s)`);
+  } catch (error) {
+    const cancelled = error.name === "AbortError";
+    progress.reset(cancelled ? "Import cancelled" : "Import failed");
+    setStatus(cancelled ? "Import cancelled" : error.message, !cancelled);
+  } finally {
+    activeAbort = null;
+    busy = false;
+    progress.stopTimer();
+    progress.setCancellable(false);
+    updateRunEnabled();
   }
-});
+}
 
-transformField.onFiles(async (filesPromise) => {
-  if (busy) return;
-  try {
-    const files = await filesPromise;
-    if (!files.length) return;
-    extraTransformFiles = await normalizeDroppedFiles(files, "transform");
-    transformField.setText(`${extraTransformFiles.length} transform file(s)`);
-    transformField.setHasFiles(extraTransformFiles.length > 0);
-    if (loadedFiles.length) await classifyLoadedStudy();
-    setStatus(`Added ${extraTransformFiles.length} Slicer transform file(s)`);
-  } catch (err) {
-    setStatus(err.message, true);
-  }
-});
+segField.onFiles((files) => importStudyFiles(segField, files, {
+  role: "segmentation",
+  noun: "muscle segmentation",
+  pattern: /\.nii(\.gz)?$/i,
+  store: (entries) => { extraSegFiles = entries; },
+}));
+transformField.onFiles((files) => importStudyFiles(transformField, files, {
+  role: "transform",
+  noun: "Slicer transform",
+  pattern: /\.(mat|tfm)$/i,
+  store: (entries) => { extraTransformFiles = entries; },
+}));
 
 $("bodyPart").addEventListener("change", () => {
   if (!studySummary?.acqMatrixFromSidecar) {
@@ -592,17 +635,26 @@ function artifactGridMatches(a, b) {
   return a.affine.every((v, i) => Math.abs(v - b.affine[i]) <= 1e-2);
 }
 
-function findMatchingBaseArtifact(overlayArt) {
-  if (!lastResult) return overlayArt;
+function findMatchingBaseArtifact(overlayArt, result = lastResult) {
+  if (!result) return overlayArt;
   const candidates = ["fse-resampled", "fse-stitched", "dti-stitched", "fa"]
-    .map((id) => lastResult.artifacts.find((a) => a.id === id))
+    .map((id) => result.artifacts.find((a) => a.id === id))
     .filter(Boolean);
   return candidates.find((c) => artifactGridMatches(c, overlayArt))
     ?? candidates[0]
     ?? overlayArt;
 }
 
-async function showResultInViewer(artifact) {
+// Result views load one at a time; an edit and the preview of a new study wait for them.
+let viewing = Promise.resolve();
+function viewResult(artifact) {
+  const result = lastResult;
+  viewing = viewing
+    .then(() => result === lastResult && showResultInViewer(artifact, result)) // skipped once these results are replaced
+    .catch((err) => log.log(`Viewer render warning: ${err?.message || err}`, "warning", "technical"));
+}
+
+async function showResultInViewer(artifact, result) {
   if (artifact.kind === "table" || artifact.kind === "sidecar") {
     if (artifact.kind === "table") {
       setViewerMode("report");
@@ -611,21 +663,20 @@ async function showResultInViewer(artifact) {
     return;
   }
   setViewerMode(artifact.kind === "tracts" ? "render" : activeView === "report" ? "coronal" : activeView);
-  if (!nv || !lastResult) return;
+  if (!nv || !result) return;
   await viewerReady;
 
-  const baseArt = findMatchingBaseArtifact(artifact);
+  const baseArt = findMatchingBaseArtifact(artifact, result);
 
   try {
-    await clearMeshes();
-    nv.setClipPlanes?.([]);
+    await clearTracts();
     if (artifact.kind === "base" || artifact.kind === "volume") {
       const file = new File([artifact.bytes], artifact.filename);
       await nv.loadVolumes([{ url: file, name: file.name }]);
     } else if (artifact.kind === "tracts") {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
       await nv.loadVolumes([{ url: baseFile, name: baseFile.name, opacity: 1 }]);
-      const meshes = lastResult.tractOverlays.map((tr) => {
+      const meshes = result.tractOverlays.map((tr) => {
         const meshFile = new File([tr.tckBytes], `${tr.code}.tck`);
         const rgba = [...tr.color, 255];
         return {
@@ -645,7 +696,7 @@ async function showResultInViewer(artifact) {
       const baseFile = new File([baseArt.bytes], baseArt.filename);
       const segVol = parseNiftiBuffer(artifact.bytes);
       const valToIdx = new Map();
-      const rois = lastResult.rois ?? [];
+      const rois = result.rois ?? [];
       for (let rIdx = 0; rIdx < rois.length; rIdx++) {
         const dispId = rIdx + 1;
         for (const lv of rois[rIdx].labelValues) valToIdx.set(lv, dispId);
@@ -910,24 +961,36 @@ function restoreEditedLabels(editedBytes, editToOrig) {
 const results = createResultList({
   element: $("resultList"),
   onView: (_stage, entry) => {
-    void showResultInViewer(entry.artifact);
+    if (editing) {
+      setStatus("Apply or cancel the mask edit before viewing another result");
+      return;
+    }
+    viewResult(entry.artifact);
   },
   onDownload: (_stage, entry) => {
     downloadFile(entry.file);
   },
   onEdit: async (stage, entry) => {
-    if (!nv || !lastResult || busy) return;
-    await viewerReady;
+    if (!nv || !lastResult || busy || editing) return;
     const isBodyMask = stage === "body-mask";
+    if (!isBodyMask && !activeWorker) {
+      setStatus("Process the study again before editing the muscle labels", true);
+      return;
+    }
+    setEditing(true);
     try {
+      // Neither may replace the study or leave the page once the edit is open
+      exampleControl.cancel();
+      trackTransfer?.abort();
+      await viewing;
+      await viewerReady;
+      if (!nv) throw new Error("The viewer is not available, so masks cannot be edited.");
       const { baseFile, editFile, editLabelNames, editColormap, editToOrig } = isBodyMask
         ? prepareEditableBodyMask(entry.artifact)
         : prepareEditableLabels(entry.artifact);
-      activeMaskEditMap = editToOrig;
 
       setViewerMode(activeView === "report" || activeView === "render" ? "multiplanar" : activeView);
-      await clearMeshes();
-      nv.setClipPlanes?.([]);
+      await clearTracts();
       await nv.loadVolumes([
         { url: baseFile, name: baseFile.name },
         { url: editFile, name: editFile.name, isNearestInterpolation: true, opacity: isBodyMask ? 0.45 : 0.6 },
@@ -941,9 +1004,6 @@ const results = createResultList({
         nv,
         labelNames: editLabelNames,
         onApply: async (editStage, editedFile) => {
-          results.setEditingEnabled(true);
-          const map = activeMaskEditMap;
-          activeMaskEditMap = null;
           if (!editedFile) return;
           const rawBytes = new Uint8Array(await editedFile.arrayBuffer());
           if (editStage === "body-mask") {
@@ -961,29 +1021,22 @@ const results = createResultList({
             });
             setStatus("Re-running pipeline with edited limb body mask…");
             void runPipeline({ editedBodyMaskBytes }).catch(() => {});
-          } else if (map) {
-            const restored = restoreEditedLabels(rawBytes, map);
-            void runRetrack(restored);
+          } else {
+            void runRetrack(restoreEditedLabels(rawBytes, editToOrig));
           }
         },
-        onCancel: () => {
-          activeMaskEditMap = null;
-          results.setEditingEnabled(true);
-        },
-        onError: (_editStage, err) => {
-          activeMaskEditMap = null;
-          results.setEditingEnabled(true);
-          setStatus(err?.message ?? String(err), true);
-        },
+        onCancel: () => setStatus("Edit discarded"),
+        onError: (_editStage, err) => setStatus(err?.message ?? String(err), true),
       };
 
       if (!maskEditor) {
         maskEditor = createMaskEditor(editorOptions);
+        maskEditor.addEventListener("nd-mask-edit-start", ({ detail }) => setStatus(detail.message));
+        maskEditor.addEventListener("nd-mask-edit-end", () => setEditing(false));
         toolbar.after(maskEditor);
       } else {
         maskEditor.configure(editorOptions);
       }
-      results.setEditingEnabled(false);
       await maskEditor.start({
         stage,
         file: editFile,
@@ -992,8 +1045,7 @@ const results = createResultList({
         colormap: editColormap,
       });
     } catch (err) {
-      activeMaskEditMap = null;
-      results.setEditingEnabled(true);
+      setEditing(false);
       setStatus(err?.message ?? String(err), true);
     }
   },
@@ -1058,7 +1110,7 @@ function applyRunResult(result) {
   }
 
   const firstView = selectInitialResultArtifact(result.artifacts, result.rois);
-  if (firstView) void showResultInViewer(firstView);
+  if (firstView) viewResult(firstView);
 }
 
 async function runPipeline(optionOverrides = {}, externalSignal = null) {
@@ -1093,7 +1145,6 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
   try {
     const result = await new Promise((resolve, reject) => {
       const onAbort = () => {
-        terminatePipelineWorker();
         const err = new Error("Processing cancelled.");
         err.name = "AbortError";
         reject(err);
@@ -1115,7 +1166,6 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
       };
       worker.onerror = (ev) => {
         controller.signal.removeEventListener("abort", onAbort);
-        terminatePipelineWorker();
         reject(new Error(ev.message || "Processing worker crashed."));
       };
       const transfer = payload.map((p) => p.buffer);
@@ -1139,6 +1189,7 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
       provenance: result.provenance,
     };
   } catch (error) {
+    terminatePipelineWorker();
     if (error.name === "AbortError") {
       progress.reset("Processing cancelled");
       setStatus("Processing cancelled");
@@ -1224,6 +1275,35 @@ async function runRetrack(editedLabelsBytes = null) {
   }
 }
 
+async function downloadBundle() {
+  if (busy || !lastResult) return;
+  const controller = new AbortController();
+  activeAbort = controller;
+  busy = true;
+  updateRunEnabled();
+  progress.begin("Preparing the ZIP bundle…");
+  try {
+    const { bytes } = await askWorker(
+      { type: "bundle", files: lastResult.bundleFiles },
+      "bundled",
+      controller.signal,
+    );
+    downloadFile(new File([bytes], "limbstack-outputs.zip", { type: "application/zip" }));
+    progress.end("Bundle ready");
+  } catch (error) {
+    if (error.name === "AbortError") {
+      progress.reset("Bundle cancelled");
+    } else {
+      progress.reset("Bundle failed");
+      setStatus(error.message, true);
+    }
+  } finally {
+    activeAbort = null;
+    busy = false;
+    updateRunEnabled();
+  }
+}
+
 $("runButton").addEventListener("click", () => {
   void runPipeline().catch(() => {});
 });
@@ -1231,8 +1311,7 @@ $("retrackButton").addEventListener("click", () => {
   void runRetrack();
 });
 $("downloadAllButton").addEventListener("click", () => {
-  if (!lastResult?.zipBytes) return;
-  downloadFile(new File([lastResult.zipBytes], "limbstack-outputs.zip", { type: "application/zip" }));
+  void downloadBundle();
 });
 $("downloadCsvBtn").addEventListener("click", () => {
   if (!lastResult?.metrics?.length) return;
@@ -1262,15 +1341,14 @@ registerAppAutomation({
         ...(inputs.bvec ?? []),
         ...(inputs.sidecar ?? []),
       ];
+      // Read these first: once the study is loaded, the run has to start before another study can replace it
+      const segmentation = await normalizeDroppedFiles(inputs.segmentation ?? [], "segmentation", signal);
+      const transforms = await normalizeDroppedFiles(inputs.transform ?? [], "transform", signal);
       await loadPrimaryFiles(Promise.resolve(primary), signal, {
         labelScheme: parameters?.labelScheme ?? "auto",
       });
-      if (inputs.segmentation?.length) {
-        extraSegFiles = await normalizeDroppedFiles(inputs.segmentation, "segmentation", signal);
-      }
-      if (inputs.transform?.length) {
-        extraTransformFiles = await normalizeDroppedFiles(inputs.transform, "transform", signal);
-      }
+      extraSegFiles = segmentation;
+      extraTransformFiles = transforms;
       return runPipeline(parameters ?? {}, signal);
     },
   },

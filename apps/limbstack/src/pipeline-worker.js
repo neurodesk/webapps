@@ -5,6 +5,7 @@ import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { fetchModel } from "@neurodesk/webapp-components/worker";
 import { loadDegibbs, sliceAxes } from "@neurodesk/degibbs";
 import degibbsWasmUrl from "@neurodesk/degibbs/wasm?url";
+import { correctVolumes } from "@neurodesk/degibbs/pool";
 import { loadDwidenoise } from "@neurodesk/dwidenoise";
 import dwidenoiseWasmUrl from "@neurodesk/dwidenoise/wasm?url";
 import { loadSdc } from "@neurodesk/sdc";
@@ -54,6 +55,7 @@ const log = (message, channel = "technical") => self.postMessage({ type: "log", 
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 
 let degibbsPromise = null;
+let gibbsPoolFailed = false;
 let dwidenoisePromise = null;
 let sdcPromise = null;
 let shorelinePromise = null;
@@ -64,6 +66,20 @@ let lastLabelScheme = "auto";
 function getDegibbs() {
   degibbsPromise ??= loadDegibbs(fetch(degibbsWasmUrl));
   return degibbsPromise;
+}
+
+/** One volume is corrected on this thread, and so is a series if this browser cannot run workers inside this one. */
+async function removeRinging(data, dims, frames, axes) {
+  if (frames > 1 && !gibbsPoolFailed) {
+    try {
+      return await correctVolumes({ data, dims, frames, axes, startTimeoutMs: 10_000 });
+    } catch (error) {
+      gibbsPoolFailed = true;
+      log(`Gibbs correction continues on one thread: ${error.message}`);
+    }
+  }
+  const { degibbs } = await getDegibbs();
+  return degibbs(data, dims, frames, { axes });
 }
 
 function getDwidenoise() {
@@ -135,9 +151,7 @@ function gridsMatch(volA, volB, tol = 1e-2) {
 function createEngines() {
   return {
     async degibbs(dwiVol, onLog) {
-      const { degibbs } = await getDegibbs();
-      const axes = sliceAxes("k");
-      const corrected = degibbs(dwiVol.data, dwiVol.dims.slice(0, 3), dwiVol.dims[3] ?? 1, { axes });
+      const corrected = await removeRinging(dwiVol.data, dwiVol.dims.slice(0, 3), dwiVol.dims[3] ?? 1, sliceAxes("k"));
       onLog("Applied mrdegibbs ringing removal", "technical");
       return { ...dwiVol, data: corrected };
     },
@@ -221,7 +235,7 @@ function createEngines() {
             affine: apCur.volume.affine,
             data: Float32Array.from(sdcOut.field),
             datatype: "float32",
-            compress: true,
+            compress: false,
           });
           onLog(`DTI Stack ${stackIndex}: PyHySCO converged in ${sdcOut.iterations} iterations`, "technical");
         }
@@ -260,28 +274,28 @@ function createEngines() {
         affine: ref.volume.affine,
         data: combinedData,
         datatype: "float32",
-        compress: true,
+        compress: false,
       });
       const maskBytes = writeNiftiBuffer({
         dims: [nx, ny, nz],
         affine: ref.volume.affine,
         data: mask.data,
         datatype: "uint8",
-        compress: true,
+        compress: false,
       });
 
       const enc = new TextEncoder();
       const files = {
-        "dwi.nii.gz": dwiBytes,
-        "mask.nii.gz": maskBytes,
+        "dwi.nii": dwiBytes,
+        "mask.nii": maskBytes,
         "dwi.bval": enc.encode(formatBval(combinedBvals)),
         "dwi.bvec": enc.encode(formatBvec(combinedBvecs)),
         "acqp.txt": enc.encode(`${acqpLines.join("\n")}\n`),
         "index.txt": enc.encode(`${indexEntries.join(" ")}\n`),
       };
       const args = [
-        "--imain=dwi.nii.gz",
-        "--mask=mask.nii.gz",
+        "--imain=dwi.nii",
+        "--mask=mask.nii",
         "--index=index.txt",
         "--acqp=acqp.txt",
         "--bvecs=dwi.bvec",
@@ -291,8 +305,8 @@ function createEngines() {
         "--out=eddy",
       ];
       if (fieldBytes) {
-        files["field.nii.gz"] = fieldBytes;
-        args.push("--field=field.nii.gz");
+        files["field.nii"] = fieldBytes;
+        args.push("--field=field.nii");
       }
 
       const { api, threads } = await getShoreline();
@@ -603,13 +617,14 @@ function serializeOutputs(out) {
     bundleFiles["DTI_tensor.nii.gz"] = writeNiftiBuffer({ dims: out.tensor.tensor.dims, affine: out.tensor.tensor.affine, data: out.tensor.tensor.data, datatype: "float32" });
   }
   if (out.segmentation) {
+    // An edit is applied by tracking again, which needs the diffusion stacks
     pushArtifact(
       "labels",
       "labels",
       "muscle_segmentation.nii.gz",
       `Muscle labels (${out.rois.length} ROIs)`,
       writeNiftiBuffer({ dims: out.segmentation.dims, affine: out.segmentation.affine, data: out.segmentation.data, datatype: "uint16" }),
-      { kind: "labels", editable: true, dims: out.segmentation.dims.slice(0, 3), affine: Array.from(out.segmentation.affine) },
+      { kind: "labels", editable: Boolean(out.dtiStitched), dims: out.segmentation.dims.slice(0, 3), affine: Array.from(out.segmentation.affine) },
     );
   }
 
@@ -666,12 +681,10 @@ function serializeOutputs(out) {
     warnings: out.warnings,
   }, null, 2));
 
-  const zipBytes = zipSync(bundleFiles, { level: 3 });
-
   return {
     artifacts,
     tractOverlays,
-    zipBytes,
+    bundleFiles,
     metrics: out.metrics,
     rois: out.rois.map(({ code, name, color, labelValues, voxelCount, source }) => ({
       code, name, color, labelValues, voxelCount, source,
@@ -684,6 +697,13 @@ function serializeOutputs(out) {
     warnings: out.warnings,
     provenance: out.provenance,
   };
+}
+
+function postResult(out) {
+  progress(0.98, "Preparing outputs…");
+  const result = serializeOutputs(out);
+  const transfer = uniqueTransferBuffers(Object.values(result.bundleFiles).map((bytes) => bytes.buffer));
+  self.postMessage({ type: "complete", result }, transfer);
 }
 
 function lookupByPathOrUniqueBase(pathMap, baseMap, pathStem, baseStem) {
@@ -799,6 +819,12 @@ self.onmessage = async ({ data: msg }) => {
       return;
     }
 
+    if (msg.type === "bundle") {
+      const bytes = zipSync(msg.files, { level: 3 });
+      self.postMessage({ type: "bundled", bytes }, [bytes.buffer]);
+      return;
+    }
+
     if (msg.type === "classify") {
       const { items, transforms } = parseInputEntries(msg.files);
       const study = classifyStudy(items, transforms);
@@ -881,13 +907,7 @@ self.onmessage = async ({ data: msg }) => {
       );
 
       lastState = out;
-      const serialized = serializeOutputs(out);
-      const transfer = uniqueTransferBuffers([
-        serialized.zipBytes.buffer,
-        ...serialized.artifacts.map((a) => a.bytes.buffer),
-        ...serialized.tractOverlays.map((t) => t.tckBytes.buffer),
-      ]);
-      self.postMessage({ type: "complete", result: serialized }, transfer);
+      postResult(out);
       return;
     }
 
@@ -953,14 +973,7 @@ self.onmessage = async ({ data: msg }) => {
         }));
       }
 
-      progress(1, "Tractography complete");
-      const serialized = serializeOutputs(lastState);
-      const transfer = uniqueTransferBuffers([
-        serialized.zipBytes.buffer,
-        ...serialized.artifacts.map((a) => a.bytes.buffer),
-        ...serialized.tractOverlays.map((t) => t.tckBytes.buffer),
-      ]);
-      self.postMessage({ type: "complete", result: serialized }, transfer);
+      postResult(lastState);
     }
   } catch (error) {
     self.postMessage({ type: "error", message: error?.message ?? String(error) });

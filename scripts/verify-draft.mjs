@@ -7,10 +7,14 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+// Job -> its workflow and the steps that must have passed in the draft.
 const suites = new Map([
-  ['workspace-contracts', ['Run every repository contract test', 'Lint every workspace package']],
-  ['package-tests (general)', ['Check native tract conversion', 'Test the shared packages every app is built from']],
-  ['package-tests (numerical)', ['Test the shared packages every app is built from']],
+  ['workspace-contracts', ['ci.yml', 'Run every repository contract test', 'Lint every workspace package']],
+  ['package-tests (general)', ['ci.yml', 'Check native tract conversion', 'Test the shared packages every app is built from']],
+  ['package-tests (numerical)', ['ci.yml', 'Test the shared packages every app is built from']],
+  ['correctness', ['quality.yml', 'Run pnpm lint:correctness', 'Run pnpm check:test-quality']],
+  ['unused-code', ['quality.yml', 'Run pnpm quality:unused']],
+  ['dependencies', ['quality.yml', 'Run pnpm check:dependencies']],
 ]);
 
 export async function identity(event, env, tools, get, onSkip) {
@@ -56,9 +60,10 @@ export async function identity(event, env, tools, get, onSkip) {
 
 export async function passingDraft(input, get, now = Date.now()) {
   const { head, base, repository, number, job, key } = input;
-  const { workflow_runs: runs } = await get(`workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${head}&per_page=20`);
+  const [workflow, ...steps] = suites.get(job);
+  const { workflow_runs: runs } = await get(`workflows/${workflow}/runs?event=pull_request&status=success&head_sha=${head}&per_page=20`);
   const run = runs.find((candidate) => candidate.event === 'pull_request' && candidate.conclusion === 'success'
-    && candidate.status === 'completed' && candidate.run_attempt === 1 && candidate.path === '.github/workflows/ci.yml'
+    && candidate.status === 'completed' && candidate.run_attempt === 1 && candidate.path === `.github/workflows/${workflow}`
     && candidate.head_sha === head && candidate.head_repository?.full_name === repository
     && candidate.repository?.full_name === repository && candidate.pull_requests?.length === 1
     && candidate.pull_requests[0].number === number && candidate.pull_requests[0].base.sha === base
@@ -71,7 +76,7 @@ export async function passingDraft(input, get, now = Date.now()) {
   if (matches.length !== 1) return null;
   const [entry] = matches;
   if (!entry.runner_name || entry.conclusion !== 'success' || entry.run_id !== run.id || !Number.isSafeInteger(entry.id)) return null;
-  for (const name of [`Check draft validation (draft, ${input.merge})`, ...suites.get(job)]) {
+  for (const name of [`Check draft validation (draft, ${input.merge})`, ...steps]) {
     if (!entry.steps.some((step) => step.name === name && step.conclusion === 'success')) return null;
   }
   const log = await get(`jobs/${entry.id}/logs`, true);

@@ -6,6 +6,7 @@ import { gunzipSync } from "node:zlib";
 import { readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { FLAIR, T1, downloaded } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(await readFile(new URL("../examples.json", import.meta.url), "utf8"));
 
@@ -133,8 +134,7 @@ for (const [index, mode, hint] of [[0, "t1", /^BISON: 8 tissue classes/], [1, "t
     test.setTimeout(180000);
     const example = examples[index];
     await page.goto("./");
-    await page.getByLabel("Input", { exact: true }).selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 150000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText(example.files[0].name);
     await expect(page.locator("#fileInfo")).toContainText("mm");
     if (example.files[1]) await expect(page.locator("#flairInfo")).toContainText(example.files[1].name);
@@ -155,8 +155,7 @@ test("a failed example download can retry the same example", async ({ page }) =>
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeDisabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 150000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(attempts).toBeGreaterThanOrEqual(2);
 });

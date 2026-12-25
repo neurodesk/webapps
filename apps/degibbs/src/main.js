@@ -20,9 +20,9 @@ import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm
 import { sliceAxes } from "@neurodesk/degibbs";
 import { gzipFile, sidecarText } from "@neurodesk/webapp-components/file-io/bids-derivatives";
 import { derivativeSidecar, outputNames } from "@neurodesk/degibbs/outputs";
+import { correctVolumes } from "@neurodesk/degibbs/pool";
 import { APP } from "./config.js";
 import { computeDisplayWindow, volumeFrameSlice } from "./display-window.js";
-import { correctVolumes } from "./pool.js";
 import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);

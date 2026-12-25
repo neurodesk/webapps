@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 test("Example 1 (Zebrafish embryo TCSPC + Fluorescein IRF) runs through phasor, lifetime map, cursor click, and downloads", async ({ page }) => {
   const errors = [];
@@ -7,8 +8,7 @@ test("Example 1 (Zebrafish embryo TCSPC + Fluorescein IRF) runs through phasor, 
   await page.goto("/");
   await expect(page.locator("#runButton")).toBeDisabled();
 
-  const exampleSelect = page.locator("#exampleControl select");
-  await exampleSelect.selectOption("zebrafish-embryo-tcspc");
+  await selectExample(page, "zebrafish-embryo-tcspc");
   await expect(page.locator("#primaryFiles")).toContainText("embryo_tcspc_256.tif", { timeout: 60000 });
   await expect(page.locator("#referenceFiles")).toContainText("fluorescein_ref_64.tif");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 30000 });
@@ -62,7 +62,7 @@ test("Example 2 (Fixed CFP / CFP-YFP FRET .ref) computes FRET efficiency, separa
   page.on("pageerror", (err) => errors.push(err.message));
 
   await page.goto("/");
-  await page.locator("#exampleControl select").selectOption("cfp-yfp-fret-ref");
+  await selectExample(page, "cfp-yfp-fret-ref");
   await expect(page.locator("#primaryFiles")).toContainText("cfp_and_cfp_yfp.ref", { timeout: 60000 });
   await expect(page.locator("#referenceFiles")).toBeHidden();
   await expect(page.locator("#fileInfo")).toContainText("h1 only", { timeout: 30000 });
@@ -89,7 +89,7 @@ test("Example 2 (Fixed CFP / CFP-YFP FRET .ref) computes FRET efficiency, separa
 
 test("Personal file replacement clears stale IRF reference & presets, and Undo restores primary, reference, and parameters atomically", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#exampleControl select").selectOption("zebrafish-embryo-tcspc");
+  await selectExample(page, "zebrafish-embryo-tcspc");
   await expect(page.locator("#primaryFiles")).toContainText("embryo_tcspc_256.tif", { timeout: 60000 });
   await expect(page.locator("#referenceFiles")).toContainText("fluorescein_ref_64.tif");
   await expect(page.locator("#fileInfo")).toContainText("256×256 × 56 bins", { timeout: 30000 });
@@ -126,7 +126,7 @@ test("Personal file replacement clears stale IRF reference & presets, and Undo r
 
 test("Editing analysis settings invalidates stale outputs cleanly", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#exampleControl select").selectOption("cfp-yfp-fret-ref");
+  await selectExample(page, "cfp-yfp-fret-ref");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 60000 });
   await page.click("#runButton");
   await expect(page.locator("#outputSection")).toHaveAttribute("open", "", { timeout: 60000 });

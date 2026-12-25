@@ -1,6 +1,7 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('vcf-inspect'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
@@ -8,7 +9,7 @@ test("pinned synthetic BGZF VCF inspects 11 PASS variants with Ts/Tv 2.00 and do
   const example = examples[0];
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60000 });
   await expect(page.locator("#emptyState")).toBeHidden();
   await expect(page.locator("#report")).toBeVisible();
@@ -39,7 +40,7 @@ test("real GIAB Ashkenazim Trio GRCh38 VCF inspects 2,250 PASS variants and rese
   await page.locator("#chromFilter").fill("chr20");
   await page.locator("#minQual").fill("50");
   await page.locator("#minDepth").fill("10");
-  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await selectExample(page, realExample.id);
   await expect(page.locator("#fileInfo")).toContainText("giab-hg002-trio-grch38.vcf.gz", { timeout: 60000 });
   await expect(page.locator("#passOnly")).toBeChecked();
   await expect(page.locator("#chromFilter")).toHaveValue("");
@@ -49,7 +50,7 @@ test("real GIAB Ashkenazim Trio GRCh38 VCF inspects 2,250 PASS variants and rese
   await expect(page.locator("#statusText")).toContainText("VCF ready · 2,250 variants · Ts/Tv 2.63", { timeout: 60000 });
 
   await addRegressionFixture(page, examples[0]);
-  await page.locator("select[data-neurodesk-example]").selectOption(examples[0].id);
+  await selectExample(page, examples[0].id);
   await expect(page.locator("#fileInfo")).toContainText(examples[0].files[0].name, { timeout: 60000 });
   await expect(page.locator("#passOnly")).toBeChecked();
 });

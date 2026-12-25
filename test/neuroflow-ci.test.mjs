@@ -16,7 +16,7 @@ const template = JSON.parse(await readFile(new URL('apps/pipeline-builder/src/wo
 const dwi = JSON.parse(await readFile(new URL('apps/pipeline-builder/src/workflows/dwi-preprocessing.workflow.json', root)));
 
 test('the NeuroFlow scientific run covers builder, runtime and every template application change', () => {
-  // A pull request and a merge start the run on what NeuroFlow owns; the nightly run covers what it builds on.
+  // A pull request starts the run on what NeuroFlow owns; the nightly run covers main and what it builds on.
   const own = [
     'apps/pipeline-builder/src/model.js',
     'apps/pipeline-builder/src/workflows/t1-segmentation.workflow.json',
@@ -28,11 +28,7 @@ test('the NeuroFlow scientific run covers builder, runtime and every template ap
     ...Object.values(template.steps).map(step => `apps/${step.tool.split('/')[1]}/automation.json`),
     ...Object.values(dwi.steps).map(step => `apps/${step.tool.split('/')[1]}/automation.json`),
   ];
-  for (const event of ['pull_request', 'push']) {
-    for (const file of own) assert.ok(flow.on[event].paths.some(pattern => matchesGlob(file, pattern)), `${file} must run the exported workflow on ${event}`);
-  }
-  assert.deepEqual(flow.on.push.paths, flow.on.pull_request.paths);
-  assert.deepEqual(flow.on.push.branches, ['main']);
+  for (const file of own) assert.ok(flow.on.pull_request.paths.some(pattern => matchesGlob(file, pattern)), `${file} must run the exported workflow`);
   assert.ok(Object.hasOwn(flow.on, 'workflow_dispatch'));
 });
 
@@ -47,7 +43,7 @@ test('the workflow builds a fixed real upstream runtime and executes both templa
   assert.ok(job.steps.some(step => step.run?.includes('cargo test --locked -p neuroflow-mcp orders_steps_by_dependency')));
   assert.ok(job.steps.some(step => step.uses?.startsWith('actions/cache@') && step.with.path.includes('.audit/neuroflow-runtime/target')));
   for (const [name, workflow] of [['t1', template], ['dwi', dwi]]) {
-    const build = matrixFor('push', false).include.find(entry => entry.template === name);
+    const build = matrixFor('schedule', false).include.find(entry => entry.template === name);
     assert.ok(build, `${name} needs an actual CI run`);
     for (const app of new Set(Object.values(workflow.steps).map(step => step.tool.split('/')[1]))) {
       assert.ok(build.apps.includes(`--filter ${app}`), `${app} needs current production bytes`);
@@ -68,8 +64,9 @@ test('the workflow builds a fixed real upstream runtime and executes both templa
 });
 
 test('the nightly run covers what the scientific workflows build on', () => {
-  // A merge starts the run only on NeuroFlow's own paths. The packages, executables and scripts its
-  // apps reach change with most merges, so one unfiltered run a night tests them.
+  // A merge starts no run: its pull request ran one on NeuroFlow's own paths. The packages, executables
+  // and scripts its apps reach change with most merges, so one unfiltered run a night tests them.
+  assert.equal(flow.on.push, undefined);
   assert.equal(flow.on.schedule.length, 1);
   assert.match(flow.on.schedule[0].cron, /^\d+ \d+ \* \* \*$/);
 });
@@ -106,7 +103,7 @@ test('the DWI job installs the toolchain that the real shoreline build requires'
 
 test('only explicit manual diagnostics or template-exclusive PR diffs narrow the T1/DWI matrix', () => {
   assert.equal(flow.on.workflow_dispatch.inputs.diagnostic_models.default, false);
-  for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
+  for (const event of ['pull_request', 'schedule', 'workflow_dispatch']) {
     for (const diagnostic of [false, true]) {
       const selected = matrixFor(event, diagnostic).include;
       assert.deepEqual(Array.from(selected, entry => entry.template), event === 'workflow_dispatch' && diagnostic ? ['dwi'] : ['t1', 'dwi']);

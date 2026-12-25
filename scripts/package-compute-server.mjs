@@ -153,7 +153,8 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
   await writeFile(join(directory, 'INSTALL.md'), installGuide(images, { cryoEm: Boolean(cryoEmFrontend) }));
   await checkFrontend(join(directory, 'www'));
   const archive = join(out, `${name}.tar.gz`);
-  const result = spawnSync('tar', ['-czf', archive, '-C', out, name], { encoding: 'utf8' });
+  // Relative names: GNU tar reads a Windows drive letter as a remote host.
+  const result = spawnSync('tar', ['-czf', `${name}.tar.gz`, name], { cwd: out, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(result.stderr || 'tar failed');
   const bytes = await readFile(archive);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -166,6 +167,7 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const option = name => process.argv[process.argv.indexOf(name) + 1];
   for (const name of ['--binary', '--frontend', '--out', '--version']) if (!process.argv.includes(name)) throw new Error(`Missing ${name}`);
+  if (process.platform === 'win32') console.warn('Windows does not store execute permissions in the archive. Package a release on Linux.');
   const out = resolve(option('--out'));
   await mkdir(out, { recursive: true });
   const cryoEmFrontend = process.argv.includes('--cryo-em-frontend') ? resolve(option('--cryo-em-frontend')) : undefined;

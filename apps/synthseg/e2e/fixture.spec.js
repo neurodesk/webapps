@@ -9,6 +9,7 @@ import { expect, test } from '@playwright/test';
 import { readNifti } from '../../../packages/components/src/file-io/NiftiUtils.js';
 import { planGpuGraph } from '../../../packages/runtime-support/src/gpu-unet/session.js';
 import { hardwareGpu } from '../../../test-utils/hardware-gpu.mjs';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 import { gridOf, sameGrid } from '../src/logic.js';
 import { compareTissues } from '../../../packages/synthseg/validation/compare.mjs';
 
@@ -333,7 +334,7 @@ if (!probeOnly) {
   test('segments and downloads labels on a chosen coarser grid', { tag: ['@heavy', '@gpu-owned'] }, async ({ page }) => {
     test.setTimeout(1800000);
     await page.goto('./');
-    await page.locator('#exampleSelect').selectOption({ index: 1 });
+    await selectExample(page, 't1-head');
     await expect(page.locator('#processButton')).toBeEnabled({ timeout: 120000 });
     await page.locator('#preparationSection > summary').click();
     await page.locator('#voxelSizeMm').fill('1.3');

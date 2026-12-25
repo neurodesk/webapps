@@ -8,9 +8,10 @@
 // browser/devtools socket cannot block other requests.
 //
 // Run via each app's `dev` script or the `web/run.sh` wrappers:
-//   node ../../scripts/dev-server.mjs --dir web [--port 8080]
+//   node ../../scripts/dev-server.mjs --dir web [--port 8080] [--host 127.0.0.1]
 //     [--cache-policy 'no-store'|'none'] [--staging-route /prefix/] [--build-info]
 //
+// --host is the address to listen on. The default serves this machine only.
 // --cache-policy is sent as the Cache-Control value (with Pragma/Expires for
 //   legacy caches); pass `none` to send no cache headers at all.
 // --staging-route enables the POST/GET staged-download route CALMaR uses for
@@ -38,6 +39,7 @@ function flagValue(name, fallback) {
 
 const root = resolve(flagValue('--dir', '.'));
 const port = Number.parseInt(flagValue('--port', '8080'), 10);
+const host = flagValue('--host', '127.0.0.1');
 const cachePolicy = flagValue('--cache-policy', 'no-store');
 const stagingRoute = flagValue('--staging-route', '');
 const buildInfo = args.includes('--build-info');
@@ -365,11 +367,13 @@ server.on('error', (error) => {
   process.exit(1);
 });
 
-server.listen(port, async () => {
+server.listen(port, host, async () => {
   await writeFile(pidFile, `${process.pid}\n`);
   console.log('=== Development Server ===');
   console.log(`Serving ${root}`);
-  console.log(`Serving at: http://localhost:${port}`);
+  const { address } = server.address();
+  const urlHost = address === '127.0.0.1' ? 'localhost' : address.includes(':') ? `[${address}]` : address;
+  console.log(`Serving at: http://${urlHost}:${port}`);
   console.log('Press Ctrl+C to stop');
 });
 

@@ -5,7 +5,7 @@ fast quality checks (`correctness`, `unused-code` and `dependencies`, deferring 
 `mutation` until ready), shared package tests (`package-tests`, which runs in parallel
 with `workspace-contracts` and skips doc/changeset/easter-egg-only drafts), the homepage
 easter egg unless every changed path lies in a tree it cannot read, and app unit and build
-tests (`app-tests`) for directly edited `apps/<id>/` files and `models/*.manifest.json`
+tests (`app-tests`, `app-tests-batch`) for directly edited `apps/<id>/` files and `models/*.manifest.json`
 attributed to the app (by filename or top-level `app` field).
 If the diff cannot be determined, the app planner keeps its conservative full
 selection. Changes confined to shared packages receive package tests during
@@ -22,8 +22,9 @@ native tract conversion and the remaining packages, including newly added
 packages. Locally, `pnpm test:packages` runs both sets unless
 `CI_PACKAGE_SHARD=general` or `CI_PACKAGE_SHARD=numerical` selects one.
 
-When a same-repository PR is marked ready, the workspace contracts and each
-package shard can reuse their own successful draft result. On both runs
+When a same-repository PR is marked ready, the workspace contracts, each
+package shard and the three draft `quality` jobs (`correctness`, `unused-code`,
+`dependencies`) can reuse their own successful draft result. On both runs
 `scripts/verify-draft.mjs` verifies the PR author's account ID and write access
 through GitHub's [repository permissions API](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
 If that lookup fails, the suite runs. The script checks the Actions run, job,
@@ -36,19 +37,20 @@ browser and mutation tests still run when due.
 
 On ready PRs and main pushes, eligible single-shard, non-GPU, non-provisioned
 Linux webapps (`vite-wasm`, `react-vite` and non-GPU `vite-webgpu`) share the
-Linux browser job's checkout, install and production build (`pairLinuxTests`). A
-separate unit step runs last even after a build or browser failure (including a
-145-minute browser step timeout) if installation succeeded. A configured
+Linux browser job's checkout, install and production build (`pairLinuxTests`).
+The unit tests run last, even after a build or browser failure. These apps run
+in [batches](ci-selection-rules.md#matrix-size-and-promotion). A configured
 `e2e_shards` entry, hardware GPU, Rust or Python toolchain, shared or
 app-scoped runtime, data provisioner or custom release command disqualifies an
-app so it retains its standalone unit job. Drafts, nightlies, dispatches and
-releases retain standalone unit jobs when selected. If the planner cannot read
-the workflow's job structure or the static provisioner table, it keeps the full
-unit and browser matrices.
+app, so `app-tests` or `app-tests-batch` runs its unit tests. Drafts, nightlies,
+dispatches and releases never pair. If the planner cannot read the workflow's
+job structure, it pairs nothing. If it cannot read the static provisioner table,
+it neither pairs nor batches browser tests, and a whole-catalogue plan fails
+because its browser rows exceed GitHub's matrix limit.
 
 ## Draft dispatches
 
-A draft starts no browser job (`browser-e2e`, `browser-e2e-gpu`) or native
+A draft starts no browser job (`browser-e2e`, `browser-e2e-batch`, `browser-e2e-gpu`) or native
 suite. To test a directly edited app's native workflow while still in draft,
 dispatch that specific workflow (`gh workflow run <app>-native.yml --ref <branch>`).
 To run the browser tests of a narrow draft, dispatch `ci` on its branch:
@@ -274,8 +276,8 @@ Without a green run, or when no changed path matches a push filter, a push
 runs. Every workflow whose `push` filter covers a whole app, package or
 `exes/` directory, where each release writes its bumps and changelogs, calls
 the gate too, even without `shared_paths`; for those the
-schedule (NeuroFlow, the SDC registration gate) stays a plain nightly run,
-since there is nothing to sweep.
+schedule (the SDC registration gate) stays a plain nightly run, since there is
+nothing to sweep. NeuroFlow has no push run; its gate decides pull requests.
 `release.yml` plans with `--release`, so its version bumps still select the
 apps to publish.
 
@@ -538,6 +540,33 @@ Every nightly run includes every test on its owning platform. On Sundays
 at 03:23 UTC, both platforms also run each other's tagged tests. Manual and
 release runs retain that comparison. Dispatch `ci` on the branch to compare
 platforms before merging a shared change.
+
+## Desktop checks before merge
+
+The nightly `standalone` workflow runs the desktop checks
+(`scripts/desktop/workflows.mjs`, or `verifyOffline` in the app's
+`test/offline.mjs`) in Electron on three platforms, and one failure keeps that
+app's whole catalogue from publishing. An example or output that changed without
+its check used to merge green and fail the next night.
+
+`browser-e2e` and `browser-e2e-batch` now run the same check in Chromium, after
+the app's own browser tests, for each app a pull request edits (`heavy_tests` in
+the matrix) and on dispatches. `scripts/desktop-check.mjs <app>` runs it on the app's production
+build, served at the app's path as on the site, without WebGPU. Locally:
+
+```sh
+pnpm --filter <app> build && node scripts/desktop-check.mjs <app>
+```
+
+It covers the workflow and its expected outputs. It does not cover:
+
+- the apps in `hardwareWorkflowApps` (`scripts/desktop/workflow-apps.mjs`), whose desktop
+  checks the nightly leaves out too, because they are validated on hardware GPUs;
+- what needs the packaged suite: the offline bundle and its blocked network, macOS
+  and Windows, and DICOM View's handoff to another app;
+- an app that a change reaches only through shared code;
+- a change that edits only `workflows.mjs`, which does not select the apps whose
+  checks it holds. Run those locally.
 
 ## Composite site checks
 
@@ -843,7 +872,9 @@ head or a green draft run does not satisfy that requirement.
 
 ## Workflow coverage
 
-No label or previous successful commit opts a new commit out of testing.
+No label opts a new commit out of testing. A push to `main` does not repeat an
+app's tests that passed in the merged pull request when nothing the app depends
+on has changed since ([details](ci-selection-rules.md#tests-that-a-merge-does-not-repeat)).
 The existing wide-PR macOS GPU policy remains: full-catalog GPU validation
 runs on main, nightly, or manual dispatch. A draft runs no GPU job; a ready
 pull request runs its directly selected GPU apps.
@@ -862,12 +893,17 @@ Main CI lets a running push finish while GitHub replaces older pending pushes
 with the newest pending push. The next run compares against the nearest
 finished main run, covering accumulated merges. When that run failed, the
 push also selects the apps whose `app-tests` or browser jobs did not pass
-there (`resolveCiBase`, `carriedApps`): on 13 November 2026 synthsr's GPU job
+there (`resolveCiBase`, `carriedApps`). For a failed batch those are the apps
+its log reports as failed, or the whole batch when the log holds no complete
+result. When the log cannot be read, nothing names the apps and the push tests
+every app: the last green run can be of the same commit as a failed nightly,
+so a diff from it would miss them. On 13 November 2026 synthsr's GPU job
 failed for 7 hours, and each push in that time tested all 63 apps from the
-last green run; replayed, the second of them selects synthsr alone. A failed
-job that belongs to no app, such as the plan itself or a site job (it checked
-only the apps of its own run), a job of that attempt that has not finished, or
-an app id the registry does not know sends the push back to the last green run. A carried app runs all its jobs again, but a push
+last green run; replayed, the second of them selects synthsr alone. The push
+goes back to the last green run after a failed job that belongs to no app, such
+as the plan itself or a site job (it checked only the apps of its own run), a
+job of that attempt that has not finished, or an app id the registry does not
+know. A carried app runs all its jobs again, but a push
 leaves out `@slow` tests, so an app a nightly failed in a `@slow` test is
 retested in full only by the next nightly. The agentic jobs only the nightly
 or a dispatch runs (`agent-interactions`, `processing-workflows`) are not
@@ -878,12 +914,12 @@ groups, and native release/signing conditions are unchanged.
 NeuroFlow and the SDC registration gate start for a pull request only on their
 own paths: the builder, the template apps and NeuroFlow's scripts and tests;
 the SDC pipeline, the registration kernel and their reference pins. Both take
-hours of runner time. A merge starts NeuroFlow on the same paths, because
-nearly every merge touches a package its apps build on: on 10 November 2026
-that started 19 push runs, of which 14 were cancelled by the next merge. Its
-nightly run has no filter and covers those packages. The SDC gate also starts
-on main for the files it imports from other packages. To test such a change
-before merging, dispatch the workflow on the branch.
+hours of runner time. A merge starts no NeuroFlow run: from 12 November to 24
+December 2026, 57 of 60 such runs passed, one failed on a download and two were
+cancelled, for 77 macOS hours. Its nightly run has no filter, covers main and the
+packages its apps build on, and opens an issue when it fails. The SDC gate also
+starts on main for the files it imports from other packages. To test a change to
+a shared package before merging, dispatch the workflow on the branch.
 Native workflows that call the portable packager use generated Node-driver
 paths: run `node scripts/sync-native-driver-paths.mjs` after changing their
 imports. The contract suite checks the generated paths and the existing

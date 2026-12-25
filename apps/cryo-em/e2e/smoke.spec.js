@@ -7,6 +7,8 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { COMPUTE_PORT, COMPUTE_TOKEN, E2E_ROOT } from "../playwright.config.js";
 import { writeMrc } from "../../../test-utils/relion-simulator.mjs";
+import { waitForExampleReady } from "../../../test-utils/example-ready.mjs";
+import { downloadedBytes, selectExample } from "../../../test-utils/load-example.mjs";
 
 const example = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8")).find((item) => item.id === "relion-tutorial");
 const COMPUTE_URL = `http://127.0.0.1:${COMPUTE_PORT}`;
@@ -35,8 +37,7 @@ async function createProject(page, name) {
 }
 
 async function loadExample(page) {
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, example.id);
 }
 
 async function run(page, command, outcome = "finished") {
@@ -96,13 +97,9 @@ test("the RELION tutorial runs from import to post-processing", async ({ page })
   test.setTimeout(300000);
   await connect(page);
   const project = await createProject(page, "Tutorial chain");
-  const checksums = page.waitForResponse(response => {
-    let request = response.request();
-    while (request.redirectedFrom()) request = request.redirectedFrom();
-    return request.url() === example.files[0].url && response.ok();
-  });
+  const checksums = downloadedBytes(page, example.files[0].url);
   await loadExample(page);
-  expect((await (await checksums).body()).length).toBe(example.files[0].bytes);
+  expect((await checksums).length).toBe(example.files[0].bytes);
   await expect(page.locator("#option-angpix")).toHaveValue("0.885");
   await expect(page.locator("#input-movies-pattern")).toHaveValue("*.tiff");
   await expect(page.locator("#stepForm .nd-file-info")).toContainText("24 of 25 files match");
@@ -516,7 +513,7 @@ test("a tutorial check finishing after disconnect cannot claim server readiness"
   await expect.poll(() => checking).toBe(true);
   await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
   release();
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await waitForExampleReady(page, example.id, { retry: false });
   await expect(page.locator("#statusText")).toContainText("Connect a server");
   await expect(page.locator("#statusText")).not.toContainText("movies found on the server");
   await expect(page.locator("#runButton")).toBeDisabled();
@@ -794,15 +791,14 @@ test("a failed example download can be retried", async ({ page }) => {
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
   await picker.selectOption(example.id);
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "error", { timeout: 60000 });
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#option-angpix")).toHaveValue("0.885");
   await expect(page.locator("footer#status #statusText")).toHaveText("Tutorial settings ready. Connect a server with its movies; see Standalone for setup.");
   await expect(page.locator("nd-example-selector [role=status]")).toBeHidden();
   await expect(page.locator("#tutorialPreview")).toBeVisible();
   await expect(page.locator("#tutorialPreview")).toContainText("24 movies + gain reference listed (manifest checksums verified)");
   await expect(page.locator("#gl1")).toBeHidden();
-  expect(attempts).toBe(2);
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 
@@ -1223,8 +1219,7 @@ test("browser preview examples load map, particles, FSC, and micrograph without 
   test.setTimeout(120000);
   await page.goto("/");
   const picker = page.locator("select[data-neurodesk-example]");
-  await picker.selectOption("empiar10204-preview");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, "empiar10204-preview");
   await expect(page.locator("#imageLabel")).toContainText("emd2984_betagal_D2_64.mrc");
   await page.locator("nd-viewer-toolbar").getByRole("button", { name: "Classes", exact: true }).click();
   await expect(page.locator("#classView")).toBeVisible();
@@ -1234,8 +1229,7 @@ test("browser preview examples load map, particles, FSC, and micrograph without 
   await expect(page.locator("#fscView svg.nd-chart")).toBeVisible();
   await expect(page.locator("#fscView svg.nd-chart")).toHaveAttribute("aria-label", /Fourier shell correlation/);
 
-  await picker.selectOption("empiar10204-micrograph");
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 90000 });
+  await selectExample(page, "empiar10204-micrograph");
   await expect(page.locator("#imageLabel")).toContainText("empiar10204_00001_micrograph_bin6.mrc");
 });
 

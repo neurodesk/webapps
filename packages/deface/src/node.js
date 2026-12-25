@@ -6,12 +6,12 @@ import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
 import createNiimath from '@neurodesk/runtime-support/niimath/module';
 import packageJson from '../package.json' with { type: 'json' };
-import { DEFAULT_METHOD, METHODS, OUTPUT_NAMES, TEMPLATE_NAMES, deface, resolveMethod } from './pipeline.js';
+import { DEFAULT_METHOD, METHODS, OUTPUT_NAMES, deface, resolveMethod } from './pipeline.js';
 import { TEMPLATE_ASSETS } from './templates.js';
 
 export { DEFAULT_METHOD, METHODS };
 
-/** The MNI template and face mask the web app fetches, with their pins. */
+/** The MNI template the web app fetches, with its pin. */
 export const MODEL_ASSETS = TEMPLATE_ASSETS;
 
 const NIFTI = /\.nii(\.gz)?$/i;
@@ -78,14 +78,13 @@ async function loadAsset(asset, { cacheDir, offline, onProgress }) {
   return bytes;
 }
 
-async function loadTemplates(options) {
-  const bytes = {};
-  for (const asset of MODEL_ASSETS) bytes[asset.filename] = new Uint8Array(await loadAsset(asset, options));
-  return { template: bytes[TEMPLATE_NAMES.template], mask: bytes[TEMPLATE_NAMES.mask] };
+async function loadTemplate(options) {
+  const [asset] = MODEL_ASSETS;
+  return new Uint8Array(await loadAsset(asset, options));
 }
 
 export async function downloadModels({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
-  await loadTemplates({ cacheDir, offline, onProgress });
+  await loadTemplate({ cacheDir, offline, onProgress });
   return { directory: resolve(cacheDir), count: MODEL_ASSETS.length, installedSha256: installedSha256(MODEL_ASSETS) };
 }
 
@@ -108,7 +107,7 @@ function cubeNifti() {
 
 /**
  * Proves the niimath module runs (a cube times two must double every voxel) and loads the
- * MindGrab package. With the launcher's model directory set, also verifies the templates offline.
+ * MindGrab package. With the launcher's model directory set, also verifies the template offline.
  */
 export async function checkInstallation() {
   const cube = cubeNifti();
@@ -183,10 +182,10 @@ export async function defaceImage({
   const destination = resolve(output);
   await assertNewOutput(destination);
   const bytes = new Uint8Array(await readFile(input));
-  const templates = engine === 'allineate' ? await loadTemplates({ cacheDir, offline, onProgress }) : undefined;
+  const template = engine === 'allineate' ? await loadTemplate({ cacheDir, offline, onProgress }) : undefined;
   const mindgrab = engine === 'mindgrab' ? await loadMindgrab() : undefined;
   const started = performance.now();
-  const result = await deface({ input: bytes, method, templates, niimath, mindgrab, onProgress });
+  const result = await deface({ input: bytes, method, template, niimath, mindgrab, onProgress });
   const files = [result.image, ...(result.mask ? [result.mask] : [])];
   await publish(destination, files);
   return {
@@ -196,7 +195,7 @@ export async function defaceImage({
       app: `Deface command line ${packageJson.version}`,
       input: basename(input),
       ...result.provenance,
-      ...(templates ? { templates: Object.fromEntries(MODEL_ASSETS.map(({ filename, sha256: digest }) => [filename, digest])) } : {}),
+      ...(template ? { templates: Object.fromEntries(MODEL_ASSETS.map(({ filename, sha256: digest }) => [filename, digest])) } : {}),
       seconds: Math.round((performance.now() - started) / 100) / 10,
     },
   };

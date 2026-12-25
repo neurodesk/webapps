@@ -9,7 +9,8 @@ Models: ONNX conversions of Spinal Cord Toolbox (SCT) deep-learning models
 and TotalSpineSeg step 1, hosted at pinned revisions of the Hugging Face dataset
 sbollmann/sct-webapp-data. Sources and versions are listed per model in
 model.manifest.json; their licences are those of the upstream releases.
-The portable release includes only the spinalcord model.
+The portable release includes only the spinalcord model, which is MIT
+(https://github.com/sct-pipeline/contrast-agnostic-softseg-spinalcord).
 
 Spinal Cord Toolbox:
 De Leener B, Lévy S, Dupont SM, et al. SCT: Spinal Cord Toolbox, an open-source

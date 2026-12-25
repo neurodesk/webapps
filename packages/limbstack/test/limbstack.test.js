@@ -219,7 +219,9 @@ test("synthetic 3-stack limb phantom passes classification, stitching, UTE dES, 
   assert.equal(study.counts.bodyMasks, 3);
   assert.equal(study.counts.hasSegmentation, true);
 
+  const reported = [];
   const out = await runLimbStackPipeline(study, {
+    onProgress: (value) => reported.push(value),
     blendMode: "linear",
     scaleFseIntensity: true,
     scaleDtiIntensity: true,
@@ -232,6 +234,9 @@ test("synthetic 3-stack limb phantom passes classification, stitching, UTE dES, 
     trackScale: 0.05, // 50 tracts GM, 150 tracts SOL
     faCutoff: 0.1,
   });
+
+  // Callers still have outputs to write, so only they can report completion
+  assert.ok(reported.length > 0 && Math.max(...reported) < 1, `pipeline reported ${Math.max(...reported)}`);
 
   // 1. FSE stitched geometry and intensity gain recovery
   assert.deepEqual(out.fseNative.dims, [64, 64, groundTruth.expectedStitchedSlices]);
@@ -521,6 +526,49 @@ test("UTE computeDes marks out-of-FOV echo-2 voxels invalid rather than dES=1", 
   const inIdx = 1 * 36 + 2 * 6 + 4;
   assert.equal(out.validMask[inIdx], 1);
   assert.ok(Math.abs(out.desVolume.data[inIdx] - 1 / 3) < 1e-4);
+});
+
+test("masks of one muscle stay separate ROIs, named by side or by file", async () => {
+  const { extractMuscleRois } = await import("../src/muscles.js");
+  const affine = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const volume = { dims: [6, 6, 6], affine, data: Float32Array.from({ length: 216 }, (_, i) => (i < 40 ? 1 : 0)) };
+  const rois = (...names) => extractMuscleRois({
+    muscleMasks: classifyStudy(names.map((name) => ({ name, volume, roleHint: "segmentation" }))).segmentation.muscleMasks,
+  }).map(({ code, name, side }) => [code, name, side]);
+
+  const bothSides = [["GM_L", "Medial Gastrocnemius (L)", "left"], ["GM_R", "Medial Gastrocnemius (R)", "right"]];
+  assert.deepEqual(rois("left_GM.nii.gz", "right_GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("sub-01_GM_L.nii.gz", "sub-01_GM_R.nii.gz"), bothSides);
+  assert.deepEqual(rois("sub-01_hemi-L_GM.nii.gz", "sub-01_hemi-R_GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("GM-L.nii.gz", "R-GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("sub-01_run-1_dir-AP_hemi-L_label-GM_mask.nii.gz", "lowerLeg_GM_R_final.nii.gz"), bothSides);
+  assert.deepEqual(rois("sub-01-GM-L-mask.nii.gz", "right-leg_GM.nii.gz").map(([code]) => code), ["GM", "GM_R"]);
+
+  const unsure = [
+    "left_right_GM", "sub-R_GM", "dir-L_GM", "GM_R1", "GM_R-1", "GM_R_1", "GM_R_-1", "GM_L.2", "GRAPPA_R_2_GM",
+    "right-handed_GM", "Left_handed_GM", "Right leg/GM", "upright_GM", "sub-Right_GM",
+    "left-GM-R", "right-GM-L", "GM_L-right", "leftcalf_GM_R", "sub-R_left_GM",
+    "Lt_GM_right", "Rt_GM_left", "RH_left_GM",
+    "GM_sideRight_L", "GM_hemiLeft_R", "GM_legR_L", "Lft_GM_R", "GM_R_handed", "GM_L_handed", "handedness-R_GM_L",
+    "RCalf_GM_L", "LCalf_GM_R", "RLeg_GM_L", "lleg_GM_R", "CALFRT_GM_L", "right_LTA_GM",
+  ];
+  for (const stem of unsure) {
+    assert.deepEqual(rois(`${stem}.nii.gz`), [["GM", "Medial Gastrocnemius", null]], stem);
+  }
+
+  assert.deepEqual(rois("Left/GM.nii.gz", "Right/GM.nii.gz"), [
+    ["GM", "Medial Gastrocnemius (Left/GM.nii.gz)", null],
+    ["GM_2", "Medial Gastrocnemius (Right/GM.nii.gz)", null],
+  ]);
+  assert.deepEqual(rois("a/custom.nii.gz", "b/Custom.nii.gz").map(([code]) => code), ["custom", "Custom_2"]);
+
+  const labels = { name: "labels.nii.gz", volume: { ...volume, data: volume.data.map((v, i) => v * (1 + (i % 3))) } };
+  const left = { name: "left_GM.nii.gz", volume };
+  assert.equal(classifyStudy([labels]).segmentation.labelMap.base, "labels.nii.gz");
+  const both = classifyStudy([left, labels]);
+  assert.equal(both.segmentation.labelMap, null, "results come from the masks, so the map must not be shown or edited");
+  assert.equal(both.segmentation.muscleMasks.length, 1);
+  assert.match(both.warnings.join(), /labels\.nii\.gz is not used/);
 });
 
 test("arm muscle masks, bilateral MuscleMap L/R ROIs, generic integer labels, and full-ROI DTI coverage work accurately", async () => {

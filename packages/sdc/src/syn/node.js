@@ -2,8 +2,7 @@
 // The Node runtimes of the SyN-SDC pipeline (pipeline.js): hmc-registration kernels and the
 // DenoiseImage and N4 kernels in worker threads, MindGrab's CPU modules through the shared
 // driver, the committed field-fit module and zlib. An abort terminates every thread it started.
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -13,6 +12,7 @@ import { spawnRegistrationThread } from '@neurodesk/hmc/node';
 import { readHmcRegistrationWasm } from '@neurodesk/hmc-registration/node';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import { loadFieldFit } from '../field-fit.js';
+import { cachePinnedFile, sha256 } from './pinned-cache.js';
 import { correctSusceptibility, PRIOR_FILES } from './pipeline.js';
 import { PRIOR_BASE_URL, PRIOR_NOTICES_SHA256, PRIOR_SHA256 } from './prior.js';
 
@@ -76,8 +76,6 @@ export async function nodeRuntime({ workers = 2, spawn = spawnRegistrationThread
   };
 }
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-
 /**
  * The prior's directory: NEURODESK_SDC_MODEL_DIR (the portable release's bundled copy), else a cache
  * named after the pinned dataset commit, so a re-pinned prior never meets a stale copy.
@@ -104,9 +102,7 @@ export async function downloadPrior({ directory = defaultPriorDirectory(), offli
     if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (sha256(bytes) !== expected) throw new Error(`${name}: the download does not match its pinned SHA-256.`);
-    await mkdir(directory, { recursive: true });
-    await writeFile(`${path}.partial`, bytes);
-    await rename(`${path}.partial`, path);
+    await cachePinnedFile(path, bytes, expected);
   }
   return Object.keys(pins).length;
 }

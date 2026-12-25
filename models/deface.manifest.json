@@ -1,13 +1,11 @@
 {
   "schema_version": 1,
   "app": "deface",
-  "repository": "sbollmann/neurodesk-webapps-assets",
-  "revision": "49b12b87f4e5def9672cf582b93ecd4a54273608",
-  "base_url": "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/",
-  "license": "NOASSERTION",
+  "repository": "neurodeskorg/webapps",
+  "revision": "3390ec024ac302bde8f365a4f6169b4a1580538f",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/",
+  "license": "McConnell Brain Imaging Centre permissive notice",
   "assets": [
-    {"filename":"avg152T1.nii.gz","bytes":567546,"sha256":"e8f5440f0dcec1a4d44384acbdf19c8e6cf94c032c3356ef91c4441fee3aaea8","url":"https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz"},
-    {"filename":"avg152T1mask.nii.gz","bytes":7149,"sha256":"adc275e26e5217189d70acfd43311bc3f66f316321ac61defc88505d2f91a0aa"},
-    {"filename":"t1_crop.nii.gz","bytes":3068922,"sha256":"9f5708dd1980fe0017ad70f63d895bae66bd9f5487eb1c38d129591116113613"}
+    {"filename":"tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz","bytes":13685075,"sha256":"1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a","url":"https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz"}
   ]
 }

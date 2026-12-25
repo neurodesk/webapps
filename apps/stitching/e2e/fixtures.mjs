@@ -13,18 +13,6 @@ export const reference = JSON.parse(await readFile(new URL("../validation/exampl
 
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-const cache = new Map();
-/** One example file, downloaded once and checked against its pinned SHA-256. */
-export async function exampleFileBytes(file) {
-  if (cache.has(file.url)) return cache.get(file.url);
-  const response = await fetch(file.url);
-  if (!response.ok) throw new Error(`${file.name}: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (sha256(bytes) !== file.sha256) throw new Error(`${file.name}: SHA-256 does not match examples.json`);
-  cache.set(file.url, bytes);
-  return bytes;
-}
-
 /**
  * A synthetic mosaic as Playwright file payloads: tiles tile_<row>_<column>.tif in row-by-row
  * order, their true positions, and the grid that approximates them.

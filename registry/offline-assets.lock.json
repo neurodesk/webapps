@@ -7459,22 +7459,6 @@
       "license": "MIT",
       "dependencies": []
     },
-    "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/avg152T1mask.nii.gz": {
-      "sha256": "adc275e26e5217189d70acfd43311bc3f66f316321ac61defc88505d2f91a0aa",
-      "bytes": 7149,
-      "contentType": "application/gzip",
-      "kind": "example-or-support-data",
-      "license": "NOASSERTION",
-      "dependencies": []
-    },
-    "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/t1_crop.nii.gz": {
-      "sha256": "9f5708dd1980fe0017ad70f63d895bae66bd9f5487eb1c38d129591116113613",
-      "bytes": 3068922,
-      "contentType": "application/gzip",
-      "kind": "example-or-support-data",
-      "license": "NOASSERTION",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/niimath/asl64.nii.gz": {
       "sha256": "71bade4d4803eeb9d1934499b42eb24abb94fceebf790cae73b703622fd7e5d2",
       "bytes": 29202,
@@ -7584,7 +7568,7 @@
       "bytes": 26334432,
       "contentType": "application/octet-stream",
       "kind": "model",
-      "license": "NOASSERTION",
+      "license": "MIT",
       "dependencies": []
     },
     "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/a8cdbf8c2874e1a2f617ecc6695244a0810eac11/vesselboost/vesselboost-omelette2.onnx": {
@@ -7592,7 +7576,7 @@
       "bytes": 26334432,
       "contentType": "application/octet-stream",
       "kind": "model",
-      "license": "NOASSERTION",
+      "license": "MIT",
       "dependencies": []
     },
     "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/a8cdbf8c2874e1a2f617ecc6695244a0810eac11/vesselboost/vesselboost-t2s.onnx": {
@@ -7600,7 +7584,7 @@
       "bytes": 26334432,
       "contentType": "application/octet-stream",
       "kind": "model",
-      "license": "NOASSERTION",
+      "license": "MIT",
       "dependencies": []
     },
     "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/a8cdbf8c2874e1a2f617ecc6695244a0810eac11/vesselboost/vesselboost.onnx": {
@@ -7608,7 +7592,7 @@
       "bytes": 26334432,
       "contentType": "application/octet-stream",
       "kind": "model",
-      "license": "NOASSERTION",
+      "license": "MIT",
       "dependencies": []
     },
     "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/e0a056b3d6b2b075bab5b780281af17fc9d6421d/syncro/synthstrip-browser.onnx": {
@@ -11982,10 +11966,8 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dicompare/xa60-multiseries-protocol/NOTICE.txt"
     ],
     "deface": [
-      "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/avg152T1mask.nii.gz",
-      "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/t1_crop.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/356a4adbce52cf9052d61ef90b14ba263e7c25e9/synthseg/validation/T1_head.nii.gz",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz"
     ],
     "study-deidentify": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-001.dcm",
@@ -12108,8 +12090,7 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-118.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-119.dcm",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/560955bf9a1a669bbf2a89709b64f3e64eefe008/examples/dicompare/t1-dicom-protocol/1-120.dcm",
-      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/67c378c8f8ac5313e5dbeee4c8d95ebe2a2f79c9/reg/templates/avg152T1.nii.gz",
-      "https://huggingface.co/datasets/sbollmann/neurodesk-webapps-assets/resolve/49b12b87f4e5def9672cf582b93ecd4a54273608/deface/avg152T1mask.nii.gz"
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz"
     ],
     "easy-mp2rage": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/ce91e4ce4213f1e572275c634002e966604b1626/examples/easy-mp2rage/marques-brain/MP2RAGE_UNI.nii.gz",

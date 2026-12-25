@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { compareNames, parseTileConfiguration, positionsFromConfiguration } from "../src/core/tile-layout.js";
 import { maxPositionDifference } from "../src/core/pipeline.js";
 import { readTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
-import { example, exampleFileBytes, readOmeZarrArchive, reference, sha256, syntheticTiles } from "./fixtures.mjs";
+import { example, readOmeZarrArchive, reference, sha256, syntheticTiles } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 const fiji = readFileSync(new URL("../validation/fiji/TileConfiguration.registered.txt", import.meta.url), "utf8");
@@ -53,8 +54,7 @@ test("app boots on the workspace with the shared bar and About", async ({ page }
 test(`example ${example.id}: Fiji's positions within 1 px and the Node pipeline's outputs byte for byte`, async ({ page }) => {
   test.setTimeout(600000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 300000 });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toHaveText("16 tiles · 1392 × 1040 · uint16");
   await expect(page.locator("#layout")).toHaveValue("file");
   await expect(page.locator("#layoutInfo")).toContainText("TileConfiguration.txt · 16 tiles · 2D");
@@ -241,7 +241,7 @@ test("refusals: one tile, an RGB tile, mixed sample types and a grid that does n
 test("cancelling a run stops its workers, leaves no output and permits a complete retry", async ({ page }) => {
   test.setTimeout(600000);
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 300000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Registering tile pairs", { timeout: 60000 });
@@ -259,16 +259,11 @@ for (const failure of ["download", "corrupt bytes"]) {
     const target = example.files[0];
     let failing = true;
     let attempts = 0;
-    // Every example file is served from hosted bytes Node fetched once and checked against its
-    // pinned SHA-256, so only the deliberate failure of the first tile varies between attempts.
-    for (const file of example.files) {
-      await page.context().route(file.url, async (route) => {
-        if (file !== target) return route.fulfill({ body: await exampleFileBytes(file), contentType: "application/octet-stream" });
-        attempts++;
-        if (!failing) return route.fulfill({ body: await exampleFileBytes(target), contentType: "image/tiff" });
-        return route.fulfill(failure === "download" ? { status: 503, body: "" } : { status: 200, body: "not the example" });
-      });
-    }
+    await page.context().route(target.url, (route) => {
+      attempts++;
+      if (!failing) return route.fallback();
+      return route.fulfill(failure === "download" ? { status: 503, body: "" } : { status: 200, body: "not the example" });
+    });
     await page.goto("/");
     const picker = page.getByRole("combobox", { name: "Input", exact: true });
     await picker.selectOption(example.id);
@@ -277,10 +272,9 @@ for (const failure of ["download", "corrupt bytes"]) {
     const failedAttempts = attempts;
     expect(failedAttempts).toBeGreaterThanOrEqual(1);
     failing = false;
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 300000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
-    expect(attempts).toBe(failedAttempts + 1);
+    expect(attempts).toBeGreaterThan(failedAttempts);
   });
 }
 

@@ -1,4 +1,4 @@
-// The MNI template and face mask that the allineate methods register, pinned by
+// The MNI template that the allineate methods register, pinned by
 // model.manifest.json. The web app fetches them by URL; the command line installs them.
 import manifest from '../model.manifest.json' with { type: 'json' };
 

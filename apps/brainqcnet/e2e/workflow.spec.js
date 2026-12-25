@@ -7,6 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { flaggedSliceMap, readVolume } from "@neurodesk/brainqcnet";
 import { cropToForeground } from "@neurodesk/brainqcnet/slices";
 import { exampleBytes, examples, reference, withoutTime } from "./fixtures.mjs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 async function downloadRow(page, name) {
   const event = page.waitForEvent("download");
@@ -26,8 +27,7 @@ for (const { example, id, verdict, details } of CASES) {
     const original = await reference(id);
     const [file] = example.files;
     await page.goto("./");
-    await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 180000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#fileInfo")).toContainText(file.name);
     await page.locator("#advancedSettings").evaluate((section) => { section.open = true; });
     await page.locator("#backend").selectOption("wasm");

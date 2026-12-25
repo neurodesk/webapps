@@ -5,6 +5,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -68,8 +69,7 @@ for (const failure of ["download", "empty image"]) {
     await expect(page.locator("#runButton")).toBeDisabled();
     await expect(picker).toBeEnabled();
     shouldFail = false;
-    await picker.selectOption(example.id);
-    await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", { timeout: 60_000 });
+    await selectExample(page, example.id);
     await expect(page.locator("#runButton")).toBeEnabled();
   });
 }
@@ -98,8 +98,7 @@ test("cancelling during image reading prevents a late commit and permits retry",
   await expect(page.locator("#fileInfo")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(picker).toBeEnabled();
-  await picker.selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready");
+  await selectExample(page, example.id);
 });
 
 test("loading an example preserves a contrast-agnostic SynthSeg selection", async ({ page }) => {
@@ -107,7 +106,7 @@ test("loading an example preserves a contrast-agnostic SynthSeg selection", asyn
   await page.goto("/");
   await page.locator("#model").selectOption("synthseg");
   await expect(page.locator("#templateContrastField")).toBeVisible();
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 60_000 });
   await expect(page.locator("#model")).toHaveValue("synthseg");
   await expect(page.locator("#templateContrastField")).toBeVisible();
@@ -117,7 +116,7 @@ test("loading the T2w example selects the T2w model on a fresh page", async ({ p
   const t2wExample = examples.find((e) => e.id === "ds002168-t2w");
   await page.goto("/");
   await expect(page.locator("#model")).toHaveValue("t1w");
-  await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(t2wExample.id);
+  await selectExample(page, t2wExample.id);
   await expect(page.locator("#fileInfo")).toContainText(t2wExample.files[0].name, { timeout: 60_000 });
   await expect(page.locator("#model")).toHaveValue("t2w");
   await expect(page.locator("#templateContrastField")).toBeHidden();
@@ -128,7 +127,7 @@ test("cancelling the T2w example after loading T1w preserves the T1w scan and T1
   const t2wExample = examples.find((e) => e.id === "ds002168-t2w");
   await page.goto("/");
   const picker = page.getByRole("combobox", { name: "Input", exact: true });
-  await picker.selectOption(t1wExample.id);
+  await selectExample(page, t1wExample.id);
   await expect(page.locator("#fileInfo")).toContainText(t1wExample.files[0].name, { timeout: 60_000 });
   await expect(page.locator("#model")).toHaveValue("t1w");
 
@@ -462,7 +461,7 @@ test("@heavy full browser unfolding produces verified surfaces, subfields, and B
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.goto("/");
-  await page.locator("select[data-neurodesk-example]").selectOption("ds002168-t1w");
+  await selectExample(page, "ds002168-t1w");
   await expect(page.locator("#fileInfo")).toContainText("sub-1425_T1w.nii.gz", { timeout: 120_000 });
   await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -571,7 +570,7 @@ test("@slow 5-fold ensemble runs via automation contract", async ({ page }) => {
   test.setTimeout(1_800_000);
   await page.goto("/");
   const example = examples[0];
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, { timeout: 120_000 });
   await page.locator("#hemispheres").selectOption("R");
   await page.locator("#advancedSettings > summary").click();

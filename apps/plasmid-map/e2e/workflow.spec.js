@@ -1,6 +1,7 @@
 import { regressionFixtures, addRegressionFixture } from '../../../test-utils/example-fixtures.mjs';
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('plasmid-map'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
 
@@ -8,7 +9,7 @@ test("pinned synthetic pSYN19 plasmid maps features, switches views, and downloa
   const example = examples[0];
   await page.goto("./");
   await addRegressionFixture(page, example);
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText("pSYN19.gb", { timeout: 60000 });
   await expect(page.locator("#emptyState")).toBeHidden();
   await expect(page.locator("#canvas")).toBeVisible();
@@ -31,7 +32,7 @@ test("pinned synthetic pSYN19 plasmid maps features, switches views, and downloa
 test("real pUC19 M77789.2 GenBank example maps 2,686 bp circular vector with EcoRI and HindIII sites", async ({ page }) => {
   const realExample = examples[1];
   await page.goto("./");
-  await page.locator("select[data-neurodesk-example]").selectOption(realExample.id);
+  await selectExample(page, realExample.id);
   await expect(page.locator("#fileInfo")).toContainText("puc19-M77789.gb", { timeout: 60000 });
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("2,686 bp", { timeout: 60000 });

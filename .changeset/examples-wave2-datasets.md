@@ -19,7 +19,6 @@
 "dbscan": patch
 "dcm2niix": patch
 "degibbs": patch
-"denoise": patch
 "dental-airway": patch
 "dental-film-ruler": patch
 "dicompare": patch
@@ -53,8 +52,6 @@
 "samsrf": patch
 "smile-design": patch
 "spatial-map": patch
-"spinalcordtoolbox": patch
-"study-deidentify": patch
 "surfannotate": patch
 "survival-analysis": patch
 "table-cleaner": patch
@@ -63,7 +60,6 @@
 "tooth-segmentation": patch
 "tree-view": patch
 "vcf-inspect": patch
-"vesselboost": patch
 "wound-planimetry": patch
 ---
 
