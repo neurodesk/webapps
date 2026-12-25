@@ -732,6 +732,10 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         let arguments = [&["doctor", "--runner"], arguments].concat();
         let (status, text) = run(&arguments, &[("PYTHONPATH", python)]);
         assert_eq!(status, Some(code), "{arguments:?}\n{text}");
+        assert!(
+            !text.contains("pair code:"),
+            "{arguments:?} leaked pair code\n{text}"
+        );
         for part in parts {
             assert!(text.contains(part), "{arguments:?} lacks {part}\n{text}");
         }
@@ -764,6 +768,21 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     );
     let named = ["simulate", "--listen", "localhost:9123"];
     doctor(&named, "", 0, &["simulated", ":9123"]);
+    let (status, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "simulate",
+            "--token",
+            "secret-pair-code",
+        ],
+        &[],
+    );
+    assert_eq!(status, Some(0), "{text}");
+    assert!(
+        !text.contains("secret-pair-code") && !text.contains("pair code:"),
+        "doctor output must not print the pairing code:\n{text}"
+    );
 
     // What serve refuses.
     let refuses = "serve refuses these flags";
@@ -803,6 +822,18 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         "/none.pem",
     ];
     doctor(&certificate, "", 1, &["cannot use certificate", refuses]);
+    doctor(
+        &["simulate", "--retain", "bogus"],
+        "",
+        1,
+        &["invalid --retain", "[--] start-up settings:", refuses],
+    );
+    doctor(
+        &["unknown"],
+        "",
+        1,
+        &["unknown runner", "[--] start-up settings:", refuses],
+    );
 
     // Apptainer can be installed where it may not start a container.
     let images = tempfile::tempdir().unwrap();
@@ -842,6 +873,45 @@ fn serve_refuses_its_flags_before_it_tries_apptainer() {
     assert_eq!(status, Some(1), "{text}");
     assert!(text.contains("require --parallel 1"), "{text}");
     assert!(start.elapsed() < Duration::from_secs(30));
+
+    let cert_args = [
+        "serve",
+        "--runner",
+        "apptainer",
+        "--image",
+        image.to_str().unwrap(),
+        "--tls-cert",
+        "/none.pem",
+        "--tls-key",
+        "/none.pem",
+    ];
+    let start = std::time::Instant::now();
+    let (status, text) = run(&cert_args, &[]);
+    assert_eq!(status, Some(1), "{text}");
+    assert!(text.contains("cannot use certificate"), "{text}");
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "bad --tls-cert waited for Apptainer check: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn help_hides_pairing_code_from_environment() {
+    let secret = "secret-env-token-marker";
+    for subcommand in ["doctor", "serve"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([subcommand, "--help"])
+            .env("NEURODESK_COMPUTE_TOKEN", secret)
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{subcommand} --help\n{text}");
+        assert!(
+            !text.contains(secret),
+            "{subcommand} --help leaked NEURODESK_COMPUTE_TOKEN:\n{text}"
+        );
+    }
 }
 
 #[test]

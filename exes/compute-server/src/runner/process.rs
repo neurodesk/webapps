@@ -5,12 +5,18 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::{oneshot, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use super::{RunContext, RunOutcome, RunnerEvent, StatusReporter};
+
+/// Maximum bytes buffered for a single output line before flushing a bounded chunk.
+pub(super) const MAX_LINE_BYTES: usize = 64 * 1024;
+
+/// Size of each read chunk when streaming process or log-file output.
+pub(super) const READ_CHUNK_BYTES: usize = 8 * 1024;
 
 /// How long removing a container may take; shutdown waits 30 s for its jobs.
 pub const REMOVAL: Duration = Duration::from_secs(20);
@@ -228,25 +234,114 @@ pub(super) fn plain(text: &str) -> String {
     plain
 }
 
-async fn forward_lines<R: AsyncRead + Unpin>(reader: Option<R>, sink: impl Fn(String) -> bool) {
-    let Some(reader) = reader else {
+/// Splits raw bytes into plain, lossy UTF-8 lines on `\n` and `\r`, capping
+/// unterminated lines at `max_bytes` so neither huge lines nor invalid UTF-8
+/// can exhaust memory or end reading.
+pub(super) struct LineSplitter {
+    partial: Vec<u8>,
+    max_bytes: usize,
+}
+
+impl LineSplitter {
+    pub(super) fn new(max_bytes: usize) -> Self {
+        Self {
+            partial: Vec::new(),
+            max_bytes: max_bytes.max(4),
+        }
+    }
+
+    pub(super) fn push(&mut self, mut bytes: &[u8], mut emit: impl FnMut(String) -> bool) -> bool {
+        while !bytes.is_empty() {
+            let room = self.max_bytes.saturating_sub(self.partial.len());
+            if let Some(pos) = bytes.iter().position(|&b| b == b'\n' || b == b'\r') {
+                if pos <= room {
+                    self.partial.extend_from_slice(&bytes[..pos]);
+                    if !self.emit_partial(&mut emit) {
+                        return false;
+                    }
+                    bytes = &bytes[pos + 1..];
+                    continue;
+                }
+            } else if bytes.len() < room {
+                self.partial.extend_from_slice(bytes);
+                return true;
+            }
+            self.partial.extend_from_slice(&bytes[..room]);
+            bytes = &bytes[room..];
+            if !self.flush_bounded(&mut emit) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(super) fn finish(&mut self, mut emit: impl FnMut(String) -> bool) -> bool {
+        self.emit_partial(&mut emit)
+    }
+
+    fn emit_partial(&mut self, emit: &mut impl FnMut(String) -> bool) -> bool {
+        if self.partial.is_empty() {
+            return true;
+        }
+        let ok = {
+            let text = String::from_utf8_lossy(&self.partial);
+            let cleaned;
+            let plain_text = if text.contains('\x1b') {
+                cleaned = plain(&text);
+                cleaned.as_str()
+            } else {
+                text.as_ref()
+            };
+            let trimmed = plain_text.trim_end();
+            trimmed.is_empty() || emit(trimmed.to_string())
+        };
+        self.partial.clear();
+        if self.partial.capacity() > 4096 {
+            self.partial.shrink_to(4096);
+        }
+        ok
+    }
+
+    fn flush_bounded(&mut self, emit: &mut impl FnMut(String) -> bool) -> bool {
+        // Keep an incomplete UTF-8 character at the cut for the next chunk.
+        let len = self.partial.len();
+        let cut = (len.saturating_sub(3)..len)
+            .find(|&start| {
+                matches!(
+                    std::str::from_utf8(&self.partial[start..]),
+                    Err(error) if error.valid_up_to() == 0 && error.error_len().is_none()
+                )
+            })
+            .filter(|&cut| cut > 0)
+            .unwrap_or(len);
+        let tail = self.partial.split_off(cut);
+        let ok = self.emit_partial(emit);
+        self.partial = tail;
+        ok
+    }
+}
+
+async fn forward_lines<R: AsyncRead + Unpin>(
+    reader: Option<R>,
+    mut sink: impl FnMut(String) -> bool,
+) {
+    let Some(mut reader) = reader else {
         return;
     };
-    let mut lines = BufReader::new(reader).lines();
+    let mut splitter = LineSplitter::new(MAX_LINE_BYTES);
+    let mut buf = [0u8; READ_CHUNK_BYTES];
     loop {
-        match lines.next_line().await {
-            Ok(Some(line)) => {
-                for piece in plain(&line).split('\r') {
-                    let trimmed = piece.trim_end();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    if !sink(trimmed.to_string()) {
-                        return;
-                    }
+        match reader.read(&mut buf).await {
+            Ok(0) => {
+                splitter.finish(&mut sink);
+                return;
+            }
+            Ok(read) => {
+                if !splitter.push(&buf[..read], &mut sink) {
+                    return;
                 }
             }
-            Ok(None) => return,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => return,
         }
     }
@@ -716,5 +811,87 @@ esac
         .unwrap();
         assert_eq!(outcome, RunOutcome::Cancelled);
         assert!(!marker.exists());
+    }
+
+    #[tokio::test]
+    async fn non_utf8_output_keeps_reading_and_does_not_close_the_pipe() {
+        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let cancel = CancellationToken::new();
+        // Print valid text, invalid UTF-8 bytes, then >128 KiB of valid lines (enough to
+        // fill the OS pipe buffer and trigger SIGPIPE if the reader exited on invalid UTF-8).
+        let script = r#"
+printf 'before\n'
+printf 'bad \377\376 bytes\n'
+i=0
+while [ "$i" -lt 2000 ]; do
+  printf 'after-line-%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n' "$i"
+  i=$((i + 1))
+done
+printf 'ERROR: final real error\n'
+"#;
+        let reader = tokio::spawn(async move {
+            let mut received = Vec::new();
+            while let Some(line) = lines.recv().await {
+                received.push(line);
+            }
+            received
+        });
+        let outcome = run_process(
+            "sh",
+            &["-c".into(), script.into()],
+            context(sink, cancel),
+            KillStrategy::KillChild,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, RunOutcome::Exited(0));
+        let received = reader.await.unwrap();
+        assert_eq!(received.first().map(String::as_str), Some("before"));
+        assert!(
+            received.iter().any(|l| l.contains('\u{FFFD}')),
+            "invalid UTF-8 line missing: {:?}",
+            &received[..received.len().min(5)]
+        );
+        assert_eq!(
+            received.last().map(String::as_str),
+            Some("ERROR: final real error")
+        );
+        assert!(received.len() >= 2003, "got only {} lines", received.len());
+    }
+
+    #[tokio::test]
+    async fn unterminated_long_line_is_bounded_and_progress_and_ansi_keep_working() {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"\x1b[32mprogress 10%\x1b[0m\r\x1b[33mprogress 20%\x1b[0m\n");
+        // Put a 4-byte UTF-8 character straddling the 64 KiB boundary inside a 200 KiB line.
+        payload.extend(std::iter::repeat_n(b'a', MAX_LINE_BYTES - 2));
+        payload.extend_from_slice("🧠".as_bytes());
+        payload.extend(std::iter::repeat_n(b'a', 200 * 1024 - MAX_LINE_BYTES));
+        payload.extend_from_slice(b"\nafter-long\n");
+
+        let mut received = Vec::new();
+        forward_lines(Some(std::io::Cursor::new(payload)), |line| {
+            received.push(line);
+            true
+        })
+        .await;
+        assert_eq!(received[0], "progress 10%");
+        assert_eq!(received[1], "progress 20%");
+        assert_eq!(received.last().map(String::as_str), Some("after-long"));
+        let max_len = received.iter().map(String::len).max().unwrap_or(0);
+        assert!(
+            max_len <= MAX_LINE_BYTES,
+            "single unterminated line was buffered to {max_len} bytes (> 64 KiB)"
+        );
+        let body: String = received[2..received.len() - 1].concat();
+        assert!(
+            body.contains('🧠'),
+            "UTF-8 character was split at 64 KiB cut"
+        );
+        assert!(
+            !body.contains('\u{FFFD}'),
+            "spurious replacement char at cut"
+        );
+        assert_eq!(body.len(), 200 * 1024 + 2);
     }
 }

@@ -880,9 +880,10 @@ deleted.
 New `error.code` values: `interrupted` (the server cannot establish the job ever
 ran), `scheduler-lost` (Slurm no longer knows the job), `scheduler-failed` (a
 terminal Slurm state other than `COMPLETED`; `message` names the state and
-`exit:signal`; also an `sbatch` that reports *Batch job submission failed*,
-without reconciliation). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with no
-marker within the grace period, is `tool-failed`.
+`exit:signal`; also an `sbatch` whose *Batch job submission failed* line reports
+a known definitive Slurm refusal, without reconciliation; other `sbatch` errors
+are reconciled by job name). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with
+no marker within the grace period, is `tool-failed`.
 
 While Slurm holds a job, `message` is its pending reason; log lines do not
 replace it. In Slurm mode a job not yet handed to Slurm stays queued across a
