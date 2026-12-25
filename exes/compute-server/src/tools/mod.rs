@@ -351,7 +351,7 @@ pub fn split_python_log(line: &str) -> (LogLevel, &str) {
         return (level, rest);
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower.contains("traceback") || lower.contains("error") {
+    if lower.contains("traceback") || lower.contains("error") || lower.starts_with("fatal") {
         return (LogLevel::Error, trimmed);
     }
     if lower.contains("warning") {

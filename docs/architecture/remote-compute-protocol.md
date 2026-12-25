@@ -37,6 +37,9 @@ PACS policy and an eligible isolated pairing grant.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
   `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
   `runner-unavailable` (503).
+- The server can answer before the end of an upload. Over HTTP/1.1 it then reads the rest for up to 60 s,
+  or until nothing has arrived for 5 s, so that a client that sends everything first still
+  gets the answer.
 - Every response carries `Cache-Control: no-store`.
 
 ## Endpoints
@@ -154,10 +157,11 @@ has, so read it before fetching an output that a tool marks optional:
 ]
 ```
 
-`error` is `{ "code": "tool-failed", "message": "nesvor exited with status 1" }`
-for failed jobs and `null` otherwise. When Docker refuses to pass the GPU to the
-container of an accepted `gpuRequired` job, the code is `runner-unavailable` and the
-message is the one of a refused submission.
+`error` is `{ "code": "tool-failed", "message": "nesvor exited with status 1: RuntimeError: CUDA out of memory" }`
+for failed jobs and `null` otherwise. The text after the status is the last error the
+tool printed; it is missing when the last lines of the log hold none. When Docker
+refuses to pass the GPU to the container of an accepted `gpuRequired` job, the code is
+`runner-unavailable` and the message is the one of a refused submission.
 
 ### `GET /api/v1/jobs/{id}/events`
 
@@ -285,8 +289,8 @@ Outputs: `volume.nii.gz` and `log.txt` (the command line, then the complete stdo
 and stderr of the tool). Servers up to 0.4.20261218 also list `result.json`; clients
 ignore it. Older versions of the NeSVoR app, for example in an installed desktop suite,
 always fetch `result.json` and show an error with newer servers, so update the app before
-the server. A failed job still exposes `log.txt` through the events
-stream's log lines and in `GET /jobs/{id}`'s `error.message`.
+the server. The events stream also sends the log of a failed job, and `error.message`
+in `GET /jobs/{id}` ends with the last error in it.
 
 ## Progress mapping for `nesvor`
 

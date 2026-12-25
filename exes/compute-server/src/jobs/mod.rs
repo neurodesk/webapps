@@ -32,6 +32,9 @@ pub use projects::{ProjectDetail, ProjectJobView, ProjectSummary};
 /// Maximum number of log lines kept in memory per job (the file gets all).
 pub const MAX_LOG_LINES: usize = 20_000;
 
+/// The newest log lines in which a failed job's error is looked for.
+const LAST_LINES: usize = 10;
+
 /// Settings of a store.
 #[derive(Debug, Clone)]
 pub struct StoreOptions {
@@ -85,6 +88,8 @@ struct Job {
     error: Option<JobError>,
     outputs: Vec<OutputInfo>,
     log: Vec<(String, LogLevel)>,
+    /// The newest lines, newest first, which a full `log` no longer takes.
+    last_lines: VecDeque<(String, LogLevel)>,
     events: broadcast::Sender<Event>,
     cancel: CancellationToken,
 }
@@ -215,8 +220,12 @@ struct ProjectFiles {
 
 /// The line in a job's log that says why it does not get the GPU, which it could
 /// also have used.
-fn on_the_cpu(gpu: &GpuInfo) -> Option<String> {
-    let reason = gpu.problem()?.reason;
+fn on_the_cpu(gpu: &GpuInfo, cpu: bool) -> Option<String> {
+    let reason = if cpu {
+        "The server was started with --cpu".to_string()
+    } else {
+        gpu.problem()?.reason
+    };
     let note = format!("{reason}; running on the CPU");
     Some(crate::runner::simulate::log_line("WARNING", &note))
 }
@@ -416,6 +425,7 @@ impl JobStore {
             error: None,
             outputs: Vec::new(),
             log: Vec::new(),
+            last_lines: VecDeque::new(),
             events,
             cancel: CancellationToken::new(),
         };
@@ -902,7 +912,7 @@ impl JobStore {
         request.resume = resume;
         Ok(Started {
             gpu_optional: job.tool.gpu_optional(),
-            on_the_cpu: on_the_cpu(&gpu).filter(|_| job.tool.gpu_optional()),
+            on_the_cpu: on_the_cpu(&gpu, self.options.cpu).filter(|_| job.tool.gpu_optional()),
             request,
             cancel: job.cancel.clone(),
             log_path: Some(job.dir.join("out").join("log.txt")),
@@ -961,7 +971,7 @@ impl JobStore {
                     state: GpuState::Refused(error.clone()),
                     name: None,
                 };
-                let _ = on_the_cpu(&refused).map(|line| context.lines.send(line));
+                let _ = on_the_cpu(&refused, false).map(|line| context.lines.send(line));
                 request.gpu = false;
                 outcome = self.runner.run(request, context.clone()).await;
             }
@@ -1065,11 +1075,12 @@ impl JobStore {
                 }
             },
             Ok(RunOutcome::Exited(code)) => {
+                let mut message = format!("{tool_name} exited with status {code}");
+                if let Some(error) = last_error(job) {
+                    message = format!("{message}: {error}");
+                }
                 job.state = State::Failed;
-                job.error = Some(JobError::new(
-                    "tool-failed",
-                    format!("{tool_name} exited with status {code}"),
-                ));
+                job.error = Some(JobError::new("tool-failed", message));
             }
             Ok(RunOutcome::GpuRefused(error)) => {
                 let gpu = GpuInfo {
@@ -1173,6 +1184,8 @@ impl JobStore {
         if job.log.len() < MAX_LOG_LINES {
             job.log.push((line.to_string(), update.level));
         }
+        job.last_lines.truncate(LAST_LINES - 1);
+        job.last_lines.push_front((line.to_string(), update.level));
         if job.state != State::Pending {
             job.message = Some(line.to_string());
         }
@@ -1230,6 +1243,22 @@ fn rename_outputs(out_dir: &Path, names: &[(&str, &str)]) -> std::io::Result<()>
         }
     }
     Ok(())
+}
+
+/// The error among the last lines of a failed job's log, which says more than
+/// the exit status. In a Python traceback that is the line after the indented ones,
+/// in RELION the one below a line that only says `ERROR:`.
+fn last_error(job: &Job) -> Option<String> {
+    let mut below = "";
+    job.last_lines.iter().find_map(|(line, level)| {
+        let (_, text) = tools::split_python_log(line);
+        let context = text.starts_with(char::is_whitespace) || text.starts_with("Traceback");
+        let bare = matches!(text.trim_end_matches([':', ' ']), "" | "ERROR");
+        let error = if bare { below } else { text };
+        below = error;
+        let found = *level == LogLevel::Error && !context && !error.is_empty();
+        found.then(|| crate::detect::said(error))
+    })
 }
 
 /// The declared outputs of a succeeded file tool's job.

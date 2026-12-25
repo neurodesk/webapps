@@ -205,7 +205,7 @@ test("a failed job is reported with the server's reason and the app stays usable
   await connect(page);
   await request.post(`${COMPUTE_URL}/__test/fail-next`);
   await page.locator("#runButton").click();
-  await expect(page.locator("#statusText")).toContainText("Reconstruction interrupted: nesvor exited with status 1", { timeout: 120000 });
+  await expect(page.locator("#statusText")).toContainText("Reconstruction interrupted: nesvor exited with status 1: RuntimeError: CUDA out of memory", { timeout: 120000 });
   await expect(page.locator("#statusText")).toHaveClass(/error/);
   await expect(page.locator("#technicalLog")).toContainText("CUDA out of memory");
   await expect(page.locator("#runButton")).toBeEnabled();

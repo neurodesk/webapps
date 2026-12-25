@@ -10,6 +10,7 @@ use compute_server::config::{RunnerKind, ServeConfig, TlsMode};
 use compute_server::gpu::{Gpu, GpuInfo, GpuState};
 use compute_server::profiles::Profiles;
 use compute_server::roots::DataRoot;
+use compute_server::runner::apptainer::{self, Start};
 use compute_server::runner::slurm::{probe, SlurmConfig, SlurmSettings, SlurmTimings};
 use compute_server::{
     detect, doctor, instance, server, tls, tools, www, NESVOR_DOCKER_IMAGE, NESVOR_SIMG_NAME,
@@ -669,6 +670,30 @@ fn listening_urls(config: &ServeConfig, port: u16) -> Vec<String> {
     }
 }
 
+/// How long Apptainer may take to run `true`; it can have to unpack the image.
+const APPTAINER_LIMIT: Duration = Duration::from_secs(60);
+
+fn not_confirmed(limit: Duration) -> String {
+    let seconds = limit.as_secs();
+    format!("no container started within {seconds}s, so jobs are tried without a confirmation")
+}
+
+/// What keeps the jobs of an Apptainer server from starting, for the start-up summary.
+async fn apptainer_problem(config: &ServeConfig) -> Option<String> {
+    let image = std::path::Path::new(&config.image);
+    if config.runner != RunnerKind::Apptainer || !detect::simg_present(image) {
+        return None;
+    }
+    match apptainer::start(config, APPTAINER_LIMIT).await {
+        Start::Works => None,
+        Start::Fails(error) => Some(format!(
+            "cannot start a container, so every job will fail ({error}); {}",
+            apptainer::START_FIX
+        )),
+        Start::Unknown(limit) => Some(not_confirmed(limit)),
+    }
+}
+
 /// What the jobs of `tool` run on, for the start-up summary.
 fn gpu_line(tool: &dyn tools::Tool, gpu: &GpuInfo) -> String {
     let label = tool.label();
@@ -693,6 +718,10 @@ fn gpu_line(tool: &dyn tools::Tool, gpu: &GpuInfo) -> String {
 async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String> {
     let resolved = resolve(&args, true).await?;
     let config = resolved.config;
+    server::validate(&config, &tools::available(&config, tools::registry()))
+        .map_err(|error| format!("cannot start server: {error}"))?;
+    // Before the server accepts jobs, which a stop must end even while Apptainer hangs.
+    let apptainer = apptainer_problem(&config).await;
     let running = server::start(config.clone())
         .await
         .map_err(|error| format!("cannot start server: {error}"))?;
@@ -722,6 +751,9 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
                 }
             }
         }
+    }
+    if let Some(problem) = apptainer {
+        println!("apptainer: {problem}");
     }
     if config.runner == RunnerKind::Simulate {
         println!("mode:      SIMULATED - results are placeholders, not reconstructions");
@@ -1052,6 +1084,24 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             "apptainer is not on PATH".into(),
             "install Apptainer, or load its module".into(),
         )),
+        RunnerKind::Apptainer if detect::simg_present(std::path::Path::new(&config.image)) => {
+            const CHECK: &str = "container in Apptainer";
+            match apptainer::start(&config, APPTAINER_LIMIT).await {
+                Start::Works => {
+                    report(CHECK, true, "starts");
+                    None
+                }
+                Start::Unknown(limit) => {
+                    report(CHECK, false, &not_confirmed(limit));
+                    None
+                }
+                Start::Fails(error) => {
+                    report(CHECK, false, &error);
+                    let problem = format!("Apptainer cannot start a container ({error})");
+                    Some((problem, apptainer::START_FIX.to_string()))
+                }
+            }
+        }
         RunnerKind::Native if config.cpu => {
             // The interpreter a CPU job starts, which need not be nesvor's own.
             let imports = ["-c", tools::nesvor::CPU_IMPORTS];
