@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
+import { fakeGpu } from "./fake-gpu.mjs";
 import { expectHint } from "./hint.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 
@@ -33,16 +34,6 @@ function recordRequests(context) {
   const urls = [];
   context.on("request", (request) => urls.push(request.url()));
   return urls;
-}
-
-/** navigator.gpu as a browser would show it: absent, or an adapter with these buffer limits. */
-async function fakeGpu(page, maxBufferBytes) {
-  await page.addInitScript((limit) => {
-    const gpu = limit === null ? undefined : {
-      requestAdapter: async () => ({ limits: { maxBufferSize: limit, maxStorageBufferBindingSize: limit } }),
-    };
-    Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get: () => gpu });
-  }, maxBufferBytes);
 }
 
 async function loadCase(page, { mask = true } = {}) {
@@ -118,7 +109,7 @@ test("an MRI whose 1 mm SynthSeg grid exceeds the GPU's buffer limit is refused,
   await icon.focus();
   await page.locator("#pixelSize").evaluate((field) => field.dispatchEvent(new Event("input", { bubbles: true })));
   await expect(icon).toBeFocused();
-  await expect(icon.locator(".nd-info-tooltip")).toBeVisible();
+  await expect(page.locator("#preprocessMriHint .nd-info-tooltip")).toBeVisible();
   await icon.blur();
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
   await expect(page.locator("#browserRunMessage")).toBeHidden();
@@ -142,7 +133,7 @@ test("an MRI whose qform and sform disagree is refused with the fix, and the che
   await expect(hint).toContainText("disagree");
   const detail = await hint.locator(".nd-info-tooltip").textContent();
   expect(detail).toMatch(/^The NIfTI qform and sform place the volume differently \(up to \d+\.\d{3} mm apart\); fix the header/);
-  await expectHint(hint, "The MRI's qform and sform disagree. Make them equal and load it again.", detail);
+  await expectHint(hint, "The MRI's qform and sform disagree. Keep the correct one in both and load it again.", detail);
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
 
   // The check cannot load its module: the error, of any length, is in the tooltip and the log.

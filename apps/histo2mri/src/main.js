@@ -51,7 +51,7 @@ import {
 import { CHECKER_TILE, greyColours, isColourImage, matchMri, preparedMriSource, mriGrey, renderSheet, sheetCentre, sheetSliceSpan, stainColours, voxelToWorld, worldToVoxel } from "./result.js";
 import { histoOnSheetTiff, mriOnSheetTiff, sheetExportNames, sheetExportStem, sheetPixelSizeMm } from "./sheet-export.js";
 import { cleanPreview } from "./clean-preview.js";
-import { PREPROCESS_CHECK_FAILED, PREPROCESS_FIRST, browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, preparedSummary, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
+import { PREPROCESS_CHECK_FAILED, PREPROCESS_FIRST, browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, preparedHint, preparedSummary, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
 import { PREPARED_OUTPUT_NAMES, createRemoteEngine, preprocessReadiness, remoteRunReadiness, remoteTool } from "./remote-run.js";
 import { createMriOnHisto, mriVolumeFromNifti, sheetBox, sheetCoverage, sheetWindow, slideFrame, volumeRange } from "./mri-on-histo.js";
 import { createMriOnHistoView } from "./mri-on-histo-view.js";
@@ -1118,8 +1118,25 @@ function updateBrowserRun() {
   const repeated = readiness.blocker && readiness.reason === preprocessHint().text;
   const show = anything && readiness.blocker && !repeated;
   $("browserRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
-  $("browserRunMessage").hidden = !show;
-  $("browserRunMessage").textContent = show ? readiness.reason : "";
+  showHint("browserRunMessage", show ? { text: readiness.reason, detail: readiness.detail } : { text: "" });
+}
+
+const shownHints = new Map();
+/** Shows a hint of at most 90 characters, with its detail, if any, in an info icon. */
+function showHint(id, { text, detail }) {
+  const hint = $(id);
+  hint.hidden = !text;
+  // Written again only when it changed, so that other updates leave an open tooltip open.
+  const key = JSON.stringify([text, detail]);
+  if (shownHints.get(id) === key) return;
+  shownHints.set(id, key);
+  // Only the words are a live region: a tooltip that opens is not announced as a change.
+  const words = hint.firstElementChild;
+  words.textContent = text;
+  hint.replaceChildren(words);
+  if (!detail) return;
+  hint.append(" ", renderInfoIcon(detail, { label: "MRI preprocessing details", button: true }));
+  bindInfoTooltips(hint);
 }
 
 // Run on compute server: the same case and settings, checked against what the connected server
@@ -1629,24 +1646,9 @@ function preprocessRoute() {
 function preprocessHint() {
   if (!preprocessOn()) return { text: "" };
   const entry = preparedFor();
-  if (entry) return { text: preparedSummary(entry) };
+  if (entry) return preparedHint(entry);
   const { ready, reason, detail } = preprocessRoute();
   return ready ? { text: "" } : { text: reason, detail };
-}
-
-let shownHint = "";
-function showPreprocessHint() {
-  const { text, detail } = preprocessHint();
-  const hint = $("preprocessMriHint");
-  hint.hidden = !text;
-  // Written again only when it changed, so that other updates leave an open tooltip open.
-  const key = JSON.stringify([text, detail]);
-  if (key === shownHint) return;
-  shownHint = key;
-  hint.replaceChildren(text);
-  if (!detail) return;
-  hint.append(" ", renderInfoIcon(detail, { label: "Why this browser cannot preprocess the MRI" }));
-  bindInfoTooltips(hint);
 }
 
 function updatePreprocess() {
@@ -1665,7 +1667,7 @@ function updatePreprocess() {
     : readiness.route === "server" && connection.client
       ? `Uploads the raw MRI to ${new URL(connection.client.baseUrl).host} for histo2mri preprocess-mri`
       : "";
-  showPreprocessHint();
+  showHint("preprocessMriHint", preprocessHint());
   const section = bids.enabled() ? bids.section : null;
   let note = "";
   if (on && section && !section.hasBrainMask) note = "No brain mask in BIDS; MRI preprocessing enabled (uncheck to load a mask manually).";

@@ -15,6 +15,7 @@ import { readNpz } from "../src/npz.js";
 import { greyColours, mriGrey, readTransformGrid } from "../src/result.js";
 import { HISTO2MRI_IMAGE } from "../src/remote-spec.js";
 import { gunzipSync } from "node:zlib";
+import { fakeGpu } from "./fake-gpu.mjs";
 import { expectHint } from "./hint.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 
@@ -26,6 +27,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await server?.close();
 });
+// The server is the route under test: this browser cannot preprocess, whatever GPU the machine has.
+test.beforeEach(({ page }) => fakeGpu(page, null));
 const host = () => new URL(server.origin).host;
 
 const DIMS = [24, 28, 20];
@@ -328,8 +331,10 @@ test("the footer × cancels the server job, the form unlocks, and a re-run succe
   await connect(page);
   await page.locator("#remoteRunButton").click();
   await expect(page.locator("#statusText")).toContainText("(compute server)", { timeout: 30000 });
+  await expectPrimary(page, "#remoteRunButton");
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Compute server run cancelled", { timeout: 30000 });
+  await expectPrimary(page, "#remoteRunButton");
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#orientation")).toBeEnabled();
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
@@ -412,7 +417,11 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#preprocessMriHint")).toBeHidden();
   // The server can prepare it and this browser cannot: said once, under Run in browser.
-  await expectHint(page.locator("#browserRunMessage"), "This browser has no WebGPU for preprocessing. Use Run on compute server or Export CLI.");
+  await expectHint(
+    page.locator("#browserRunMessage"),
+    "This browser has no WebGPU for preprocessing. Use Run on compute server or Export CLI.",
+    "In the browser, SynthSeg 2.0 makes the brain mask on WebGPU only. There is no slower fallback.",
+  );
   await expect(page.locator("#technicalLog")).toContainText("register, preprocess-mri");
 
   // Cancelled from the footer ×: nothing is kept.

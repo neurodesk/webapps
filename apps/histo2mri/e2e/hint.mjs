@@ -14,14 +14,22 @@ export async function expectHint(hint, text, detail = null) {
   });
   await expect.poll(words).toBe(detail ? `${text} i` : text);
   expect((await words()).length).toBeLessThanOrEqual(HINT_MAX_CHARS);
-  const icon = hint.locator(".nd-info-icon");
-  await expect(icon).toHaveCount(detail ? 1 : 0);
+  await expect(hint.locator(".nd-info-icon")).toHaveCount(detail ? 1 : 0);
   if (!detail) return;
-  const tooltip = icon.locator(".nd-info-tooltip");
+  // A button, so that a tap opens and closes it and it has a full touch target on a phone.
+  const icon = hint.locator("button.nd-info-icon");
+  const tooltip = hint.locator(".nd-info-tooltip");
   await expect(tooltip).toBeHidden();
   await icon.focus();
   await expect(tooltip).toBeVisible();
   await expect(tooltip).toHaveText(detail);
   await icon.blur();
   await expect(tooltip).toBeHidden();
+  await icon.click();
+  await expect(tooltip).toBeVisible();
+  await icon.click();
+  await expect(tooltip).toBeHidden();
+  await icon.blur();
+  // Opening it is no news for a screen reader: the live region holds the words only.
+  await expect(hint.locator("[aria-live]")).toHaveText(text);
 }

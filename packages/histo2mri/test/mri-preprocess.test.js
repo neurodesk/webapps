@@ -145,7 +145,7 @@ test('every refusal fits a visible hint with its info icon, says what to do, and
     // 90 characters for a visible hint (docs/architecture/interface-standard.md), " i" for the icon.
     assert.ok(refused.reason.length + ' i'.length <= 90, `${name}: ${refused.reason.length} characters in "${refused.reason}"`);
     // Two placements of the head are fixed in the file; everything else can run on another route.
-    if (name === 'qform and sform') assert.match(refused.reason, /Make them equal and load it again\.$/);
+    if (name === 'qform and sform') assert.match(refused.reason, /Keep the correct one in both and load it again\.$/);
     else assert.ok(refused.reason.endsWith(ELSEWHERE), name);
     if (detail) assert.match(refused.detail, detail, name);
     else assert.equal(refused.detail, null, name);

@@ -140,7 +140,7 @@ export function assessBrowserMriPreprocess({ header, hasWebGpu, maxBufferBytes =
   if (header.dims[0] > 4 || (header.dims[0] === 4 && header.dims[4] > 1)) return fail('The MRI is not one 3D volume.');
   const voxels = product(dims);
   if (xformProblem) {
-    return fail("The MRI's qform and sform disagree.", { detail: xformProblem, next: 'Make them equal and load it again.', voxels });
+    return fail("The MRI's qform and sform disagree.", { detail: xformProblem, next: 'Keep the correct one in both and load it again.', voxels });
   }
   if (!hasWebGpu) {
     return fail('This browser has no WebGPU for preprocessing.', {

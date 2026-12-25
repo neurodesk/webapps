@@ -41,18 +41,25 @@ export const PREPROCESS_FIRST = "Checking whether this browser can preprocess th
 /** Said when that check itself fails; the error goes to the hint's tooltip and the log. */
 export const PREPROCESS_CHECK_FAILED = "The in-browser preprocessing check failed. Use Run on compute server or Export CLI.";
 
-const formatList = (values, digits = 4) => values.map((value) => Number(Number(value).toPrecision(digits))).join("×");
+const formatSpacing = (values) => values.map((value) => Number(Number(value).toPrecision(3))).join("×");
 
-/**
- * Measurements of a prepared MRI, from its sidecar: geometry and mask volume only. It is shown as
- * a hint, so it stays within 90 characters.
- */
+/** Measurements of a prepared MRI, from its sidecar: geometry and mask volume only. */
 export function preparedSummary({ sidecar, mri, simulated }) {
   const m = sidecar?.Measurements ?? {};
   const size = m.final_size ?? mri.dims;
   const spacing = m.final_spacing_mm ?? mri.header.voxelSize.map(Math.abs);
   const mask = Number.isFinite(m.brain_mask_cm3) ? ` · mask ${m.brain_mask_cm3.toFixed(1)} cm³` : "";
-  return `${simulated ? "Simulated" : "Prepared"} MRI: ${formatList(size)} voxels at ${formatList(spacing, 3)} mm${mask}`;
+  return `${simulated ? "Simulated" : "Prepared"} MRI: ${size.join("×")} voxels at ${formatSpacing(spacing)} mm${mask}`;
+}
+
+/** What a visible hint may hold (docs/architecture/interface-standard.md). */
+const HINT_MAX_CHARS = 90;
+
+/** Those measurements as a hint. Too long to show, as only an unusual header makes them, they are its detail. */
+export function preparedHint(entry) {
+  const text = preparedSummary(entry);
+  if (text.length <= HINT_MAX_CHARS) return { text };
+  return { text: `${entry.simulated ? "Simulated" : "Prepared"} MRI ready, with unusual measurements.`, detail: text };
 }
 
 /**
@@ -61,10 +68,11 @@ export function preparedSummary({ sidecar, mri, simulated }) {
  * (`browserPreprocess`, @neurodesk/histo2mri/mri-preprocess assessBrowserMriPreprocess): then the
  * run prepares the MRI in the browser before it registers.
  * @param {object} form spec.js validate() input, plus `preparedMri` (boolean) and
- *   `browserPreprocess` ({ ok, reason } or null while it is checked)
- * @returns {{ ready: boolean, reason: string | null, blocker: boolean, prepares: boolean }} `blocker`
+ *   `browserPreprocess` ({ ok, reason, detail } or null while it is checked)
+ * @returns {{ ready: boolean, reason: string | null, blocker: boolean, prepares: boolean, detail?: string | null }} `blocker`
  *   marks a reason that only the in-browser run has (the exported command still works), worth
- *   showing on its own; `prepares` that the run prepares the raw MRI first.
+ *   showing on its own; `prepares` that the run prepares the raw MRI first; `detail` explains why
+ *   this browser cannot.
  */
 export function browserRunReadiness(form) {
   const { errors } = validate(form);
@@ -74,7 +82,7 @@ export function browserRunReadiness(form) {
   // it has WebGPU and the memory for N4 and SynthSeg 2.0 at 1 mm. Never anything coarser.
   const prepares = Boolean(form.preprocessMri && !form.preparedMri);
   if (prepares && !form.browserPreprocess?.ok) {
-    return { ready: false, blocker: true, reason: form.browserPreprocess?.reason || PREPROCESS_FIRST, prepares: false };
+    return { ready: false, blocker: true, reason: form.browserPreprocess?.reason || PREPROCESS_FIRST, detail: form.browserPreprocess?.detail ?? null, prepares: false };
   }
   if (form.cleanslide) {
     if (!RAW_SLIDE.test(form.histology.name)) {
