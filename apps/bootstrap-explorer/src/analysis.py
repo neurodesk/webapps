@@ -11,7 +11,8 @@ def analyze():
         for _ in range(count):
             shuffled = rng.permutation(values)
             estimates.append(shuffled[:len(a)].mean() - shuffled[len(a):].mean())
-        prob = (1 + np.sum(np.abs(estimates) >= abs(observed)-1e-14*abs(observed)))/(count+1)
+        tol = 1e-12 * max(float(np.max(np.abs(values))), abs(float(observed)))
+        prob = (1 + np.sum(np.abs(estimates) >= abs(observed) - tol)) / (count + 1)
         stats = {"Mean difference": observed, "Two-sided p": prob, "Permutations": count}
         note = f"{labels[0]} minus {labels[1]}. Labels are exchangeable under the null. The p-value includes the observed arrangement."
     else:

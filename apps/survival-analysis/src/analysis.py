@@ -43,19 +43,25 @@ def analyze():
         cur = after
     if len(unique) and points[-1][0] < unique[-1]:
         points.append([unique[-1], cur])
-    median = next((r[0] for r in rows if r[4] <= 0.5), "Not reached")
+    median = next((r[0] for r in rows if r[4] <= 0.5 + 1e-9), "Not reached")
     stats = {"Observations": len(times), "Events": int(events.sum()), "Median": median}
     details = {}
     if p["cox"]:
         from statsmodels.duration.hazard_regression import PHReg
-        require(events.sum() >= 2 and np.ptp(data[:, 2]) > 0, "Cox regression needs events and a varying predictor.")
-        model = PHReg(times, data[:, 2:3], status=events, ties="breslow")
+        x_raw = data[:, 2]
+        require(events.sum() >= 2 and np.ptp(x_raw) > 0, "Cox regression needs events and a varying predictor.")
+        x_scale = float(np.std(x_raw))
+        require(x_scale > 0 and np.isfinite(x_scale), "Cox regression needs events and a varying predictor.")
+        x_std = ((x_raw - float(np.mean(x_raw))) / x_scale)[:, None]
+        model = PHReg(times, x_std, status=events, ties="breslow")
         fit = model.fit(disp=False)
         require(np.max(np.abs(model.score(fit.params))) < 1e-4, "Cox fit did not converge.")
-        ratio = np.exp(fit.params[0])
+        beta = float(fit.params[0]) / x_scale
+        ci = fit.conf_int()[0] / x_scale
+        ratio = float(np.exp(beta))
         stats["Hazard ratio"] = ratio
         details["table"] = subtable(["Predictor", "HR", "Lower 95%", "Upper 95%", "p"],
-                                    [[p["covariate"], ratio, *np.exp(fit.conf_int()[0]), fit.pvalues[0]]])
+                                    [[p["covariate"], ratio, *np.exp(ci), fit.pvalues[0]]])
     return result(["time", "at_risk", "events", "censored", "survival"], rows, stats,
                   "Kaplan–Meier estimates assume non-informative censoring. Check proportional hazards before interpreting a hazard ratio.",
                   dict(type="curve", x=p["time"], y="Survival", points=points,
