@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, toGrayscaleBackground } from "../src/analyze.js";
+import { analyze, measurePhysicalExtentMm, toGrayscaleBackground } from "../src/analyze.js";
 import {
   ALLEN_CCFV3_DIVISIONS,
   describeAtlasRegions,
@@ -256,12 +256,13 @@ test("Rodent Atlas refuses ×10 voxel-size mismatch before registration and warn
     ),
     /Physical size mismatch.*10\.0×.*×10 rodent voxel scaling/i,
   );
-  assert.equal(engineCalled, false, "ANTs engine must not launch when physical extents mismatch by >3×");
+  assert.equal(engineCalled, false, "ANTs engine must not launch when physical extents mismatch by >6×");
 
-  // Poor overlap after registration (transferred labels cover only 2 of 64 subject foreground voxels) triggers explicit warning
-  const tinyTransferred = new Uint16Array(n);
-  tinyTransferred[0] = 313;
-  tinyTransferred[1] = 313;
+  // Poor overlap after registration: labels land in subject background (0% inside foreground) -> explicit warning
+  const bgSubj = new Float32Array(n).fill(0);
+  for (let i = 32; i < n; i++) bgSubj[i] = 100;
+  const offTargetLabels = new Uint16Array(n);
+  for (let i = 0; i < 16; i++) offTargetLabels[i] = 313;
   const zeroReg = new Float32Array(n).fill(0);
   const atlasAffine = [
     [0.2, 0, 0, 0],
@@ -279,23 +280,76 @@ test("Rodent Atlas refuses ×10 voxel-size mismatch before registration and warn
         "1InverseWarp.nii.gz": new Uint8Array([3]),
       },
     }),
-    apply: () => writeNiftiVolume({ data: tinyTransferred, dims: [4, 4, 4], affine: atlasAffine }),
+    apply: () => writeNiftiVolume({ data: offTargetLabels, dims: [4, 4, 4], affine: atlasAffine }),
     release: () => {},
     terminate: () => {},
   });
 
   const poorRes = await analyze(
     {
-      image: makeScaledNii(imgVals, [4, 4, 4], [0.2, 0.2, 0.2], "mouse.nii"),
+      image: makeScaledNii(bgSubj, [4, 4, 4], [0.2, 0.2, 0.2], "mouse.nii"),
       template: makeScaledNii(tplVals, [4, 4, 4], [0.2, 0.2, 0.2], "ccf.nii"),
       labels: makeScaledNii(lblVals, [4, 4, 4], [0.2, 0.2, 0.2], "ccf-divisions.nii"),
     },
     {},
     { createEngine: poorOverlapEngine },
   );
-  assert.ok(poorRes.details.alignment.foregroundDice < 0.1);
+  assert.equal(poorRes.details.alignment.labelInForegroundFraction, 0);
   assert.ok(poorRes.details.warnings.some((w) => /poor registration alignment/i.test(w)));
   assert.match(poorRes.note, /poor registration alignment/i);
+
+  // Partial-label atlas (e.g. hippocampus only: 16 of 64 voxels) on a good registration must NOT emit false poor-alignment warning
+  const partialLbl = new Uint16Array(n);
+  for (let i = 0; i < 16; i++) partialLbl[i] = 1089;
+  const textured = Float32Array.from({ length: n }, (_, i) => (i >= 48 ? 0 : 100 + (i % 7) * 20));
+  const partialRes = await analyze(
+    {
+      image: makeScaledNii(textured, [4, 4, 4], [0.2, 0.2, 0.2], "mouse_head.nii"),
+      template: makeScaledNii(textured, [4, 4, 4], [0.2, 0.2, 0.2], "ccf.nii"),
+      labels: makeScaledNii(partialLbl, [4, 4, 4], [0.2, 0.2, 0.2], "hippo_only.nii"),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.equal(partialRes.details.alignment.labelInForegroundFraction, 1);
+  assert.equal(partialRes.details.alignment.templateCorrelation, 1);
+  assert.equal(partialRes.details.warnings, undefined);
+
+  // Noisy wider FOV (8% background noise around true-size brain) keeps true brain extent without refusal
+  const wideDims = [12, 12, 12];
+  const wideData = new Float32Array(12 * 12 * 12);
+  for (let z = 0; z < 12; z++) {
+    for (let y = 0; y < 12; y++) {
+      for (let x = 0; x < 12; x++) {
+        const i = x + 12 * (y + 12 * z);
+        const inBrain = x >= 4 && x < 8 && y >= 4 && y < 8 && z >= 4 && z < 8;
+        wideData[i] = inBrain ? 100 : ((i * 37) % 9); // <= 8% noise outside 4x4x4 brain
+      }
+    }
+  }
+  const wideExtent = measurePhysicalExtentMm({
+    dims: wideDims,
+    affine: atlasAffine,
+    data: wideData,
+  });
+  const tplExtent = measurePhysicalExtentMm({
+    dims: [4, 4, 4],
+    affine: atlasAffine,
+    data: tplVals,
+  });
+  assert.ok(wideExtent.diagMm / tplExtent.diagMm < 1.2, "8% background noise must not inflate brain extent");
+
+  // Moderate extent mismatch (4×, e.g. whole-body coil) warns instead of refusing
+  const wideBodyRes = await analyze(
+    {
+      image: makeScaledNii(imgVals, [4, 4, 4], [0.8, 0.8, 0.8], "whole_body.nii"),
+      template: makeScaledNii(tplVals, [4, 4, 4], [0.2, 0.2, 0.2], "ccf.nii"),
+      labels: makeScaledNii(lblVals, [4, 4, 4], [0.2, 0.2, 0.2], "ccf-divisions.nii"),
+    },
+    {},
+    { createEngine: identityEngine() },
+  );
+  assert.ok(wideBodyRes.details.warnings.some((w) => /differs from atlas template.*4\.0×/i.test(w)));
 
   // Control: well-matched true-size subject + atlas emits no warnings
   const goodRes = await analyze(
@@ -307,7 +361,7 @@ test("Rodent Atlas refuses ×10 voxel-size mismatch before registration and warn
     {},
     { createEngine: identityEngine() },
   );
-  assert.equal(goodRes.details.alignment.foregroundDice, 1);
+  assert.equal(goodRes.details.alignment.labelInForegroundFraction, 1);
   assert.equal(goodRes.details.alignment.volumeRatio, 1);
   assert.equal(goodRes.details.warnings, undefined);
 });

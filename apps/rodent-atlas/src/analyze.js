@@ -40,9 +40,25 @@ export function toGrayscaleBackground(values) {
   return out;
 }
 
-const MAX_EXTENT_SCALE_RATIO = 3.0;
-const MIN_ALIGNMENT_DICE = 0.5;
+// Pre-registration size-check and post-registration quality thresholds verified against 12 real mouse/rat MRI
+// volumes and 11 synthetic FOV/noise/slab/x10 variants (see apps/rodent-atlas/test/analysis.test.js):
+// - WARN_EXTENT_SCALE_RATIO (3.0): warns on moderate mismatches (e.g. whole-body coils at ~3.6× or cross-species).
+// - MAX_EXTENT_SCALE_RATIO (6.0): refuses true ×10 rodent header scaling mismatches (measured 7.1×–16.3×)
+//   before launching ANTs while allowing wide-FOV/whole-body mouse scans (<= 4.3×) to register with a warning.
+// - EXTENT_FOREGROUND_FRAC (0.15): 15% of robust intensity span excludes up to 8% background Rician noise
+//   when measuring physical extent without clipping brain tissue.
+// - MIN_LABEL_IN_FOREGROUND (0.50) & MIN_ALIGNMENT_CORR (0.25): require at least half of transferred atlas
+//   labels to lie inside subject foreground and positive template correlation inside the labeled region,
+//   avoiding false warnings on partial-atlas (e.g. hippocampus-only) or whole-head registrations.
+// - MIN_VOLUME_RATIO (0.60) / MAX_VOLUME_RATIO (1.60): flag large global volume scaling discrepancies such as
+//   1.3× isotropic voxel header error (~2.2× volume enlargement) while allowing normal biological variation.
+const WARN_EXTENT_SCALE_RATIO = 3.0;
+const MAX_EXTENT_SCALE_RATIO = 6.0;
+const EXTENT_FOREGROUND_FRAC = 0.15;
+const MIN_LABEL_IN_FOREGROUND = 0.5;
 const MIN_ALIGNMENT_CORR = 0.25;
+const MIN_VOLUME_RATIO = 0.6;
+const MAX_VOLUME_RATIO = 1.6;
 
 function voxelSpacingMm(vol) {
   const a = vol.affine;
@@ -68,7 +84,7 @@ function voxelVolumeMm3(vol) {
   return s[0] * s[1] * s[2];
 }
 
-function foregroundThreshold(values) {
+function foregroundThreshold(values, frac = 0.05) {
   let rawMin = Infinity;
   let rawMax = -Infinity;
   const stride = Math.max(1, Math.floor(values.length / 65536));
@@ -82,7 +98,7 @@ function foregroundThreshold(values) {
   if (rawMax - rawMin <= 1e-6) return 0;
   const { min, max } = robustWindow(values);
   const base = Math.max(0, min);
-  return base + 0.05 * Math.max(0, max - base);
+  return base + frac * Math.max(0, max - base);
 }
 
 /** Measure physical grid & foreground bounding-box extent (mm) for pre-registration scale verification. */
@@ -91,7 +107,8 @@ export function measurePhysicalExtentMm(vol) {
   const spacing = voxelSpacingMm(vol);
   const gridDimsMm = [nx * spacing[0], ny * spacing[1], nz * spacing[2]];
   const gridDiagMm = Math.hypot(gridDimsMm[0], gridDimsMm[1], gridDimsMm[2]);
-  const thresh = foregroundThreshold(vol.data);
+  const extentThresh = foregroundThreshold(vol.data, EXTENT_FOREGROUND_FRAC);
+  const fgThresh = foregroundThreshold(vol.data, 0.05);
 
   let minX = nx;
   let maxX = -1;
@@ -107,7 +124,7 @@ export function measurePhysicalExtentMm(vol) {
       const yOff = zOff + y * nx;
       for (let x = 0; x < nx; x++) {
         const v = vol.data[yOff + x];
-        if (Number.isFinite(v) && v > thresh) {
+        if (Number.isFinite(v) && v > extentThresh) {
           fgCount++;
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
@@ -130,7 +147,7 @@ export function measurePhysicalExtentMm(vol) {
     diagMm: diagMm > 0 ? diagMm : gridDiagMm,
     dimsMm,
     foregroundVoxels: fgCount,
-    foregroundThreshold: thresh,
+    foregroundThreshold: fgThresh,
     voxelVolMm3: voxelVolumeMm3(vol),
   };
 }
@@ -138,7 +155,6 @@ export function measurePhysicalExtentMm(vol) {
 function computeAlignmentQuality(grid, registered, transferredLabels, sourceMask, atlas, subjExtent) {
   const n = grid.data.length;
   const subjThresh = subjExtent.foregroundThreshold;
-  const regThresh = foregroundThreshold(registered);
 
   let subjFg = 0;
   let labelFg = 0;
@@ -155,20 +171,22 @@ function computeAlignmentQuality(grid, registered, transferredLabels, sourceMask
     const rv = registered[i];
     const sPos = Number.isFinite(sv) && sv > subjThresh;
     const lPos = transferredLabels[i] > 0;
-    const rPos = Number.isFinite(rv) && rv > regThresh;
     if (sPos) subjFg++;
-    if (lPos) labelFg++;
-    if (sPos && lPos) interFg++;
-    if ((sPos || rPos) && Number.isFinite(sv) && Number.isFinite(rv)) {
-      corrN++;
-      sumA += sv;
-      sumB += rv;
-      sumAA += sv * sv;
-      sumBB += rv * rv;
-      sumAB += sv * rv;
+    if (lPos) {
+      labelFg++;
+      if (sPos) interFg++;
+      if (Number.isFinite(sv) && Number.isFinite(rv)) {
+        corrN++;
+        sumA += sv;
+        sumB += rv;
+        sumAA += sv * sv;
+        sumBB += rv * rv;
+        sumAB += sv * rv;
+      }
     }
   }
 
+  const labelInForegroundFraction = labelFg > 0 ? interFg / labelFg : 0;
   const foregroundDice = subjFg + labelFg > 0 ? (2 * interFg) / (subjFg + labelFg) : 0;
   let templateCorrelation = null;
   if (corrN >= 16) {
@@ -188,6 +206,7 @@ function computeAlignmentQuality(grid, registered, transferredLabels, sourceMask
   const volumeRatio = sourceAtlasVolumeMm3 > 0 ? transferredAtlasVolumeMm3 / sourceAtlasVolumeMm3 : null;
 
   return {
+    labelInForegroundFraction: Number(labelInForegroundFraction.toFixed(4)),
     foregroundDice: Number(foregroundDice.toFixed(4)),
     templateCorrelation: templateCorrelation !== null ? Number(templateCorrelation.toFixed(4)) : null,
     sourceAtlasVolumeMm3: Number(sourceAtlasVolumeMm3.toFixed(3)),
@@ -214,6 +233,12 @@ export async function analyze({ image, template, labels }, parameters = {}, { cr
       `Physical size mismatch: subject image extent (${subjExtent.diagMm.toFixed(1)} mm) differs from atlas template (${atlasExtent.diagMm.toFixed(1)} mm) by ${extentRatio.toFixed(1)}× (limit ${MAX_EXTENT_SCALE_RATIO}×). Check whether one volume uses ×10 rodent voxel scaling or incorrect spatial units.`
     );
   }
+  const preWarnings = [];
+  if (extentRatio > WARN_EXTENT_SCALE_RATIO) {
+    preWarnings.push(
+      `Warning: subject image extent (${subjExtent.diagMm.toFixed(1)} mm) differs from atlas template (${atlasExtent.diagMm.toFixed(1)} mm) by ${extentRatio.toFixed(1)}×; verify field of view, species match, and spatial units.`
+    );
+  }
 
   const ants = await createEngine();
   let registration;
@@ -223,18 +248,18 @@ export async function analyze({ image, template, labels }, parameters = {}, { cr
     const data = await resampled(warped, grid);
     const registered = await resampled(registration.warped, grid);
     const quality = computeAlignmentQuality(grid, registered, data, mask, atlas, subjExtent);
-    const warnings = [];
+    const warnings = [...preWarnings];
     if (grid.data.length >= 64) {
       if (
-        quality.foregroundDice < MIN_ALIGNMENT_DICE
+        quality.labelInForegroundFraction < MIN_LABEL_IN_FOREGROUND
         || (quality.templateCorrelation !== null && quality.templateCorrelation < MIN_ALIGNMENT_CORR)
       ) {
         const corrText = quality.templateCorrelation !== null ? quality.templateCorrelation.toFixed(2) : "n/a";
         warnings.push(
-          `Warning: poor registration alignment (foreground Dice ${quality.foregroundDice.toFixed(2)}, template correlation ${corrText}); verify voxel scaling and inspect the overlays before trusting region volumes.`
+          `Warning: poor registration alignment (${(quality.labelInForegroundFraction * 100).toFixed(0)}% of labels inside subject foreground, in-label template correlation ${corrText}); verify voxel scaling and inspect the overlays before trusting region volumes.`
         );
       }
-      if (quality.volumeRatio !== null && (quality.volumeRatio > 1.6 || quality.volumeRatio < 0.6)) {
+      if (quality.volumeRatio !== null && (quality.volumeRatio > MAX_VOLUME_RATIO || quality.volumeRatio < MIN_VOLUME_RATIO)) {
         warnings.push(
           `Warning: transferred atlas volume (${quality.transferredAtlasVolumeMm3.toFixed(1)} mm³) is ${quality.volumeRatio.toFixed(2)}× the template atlas volume (${quality.sourceAtlasVolumeMm3.toFixed(1)} mm³); verify voxel-size scaling in both NIfTI headers.`
         );
@@ -277,7 +302,7 @@ export async function analyze({ image, template, labels }, parameters = {}, { cr
     if (hasAllenLabels) details.labelOntology = "Allen Mouse Brain CCFv3";
 
     const noteParts = [
-      `Foreground overlap Dice ${quality.foregroundDice.toFixed(2)}${quality.templateCorrelation !== null ? `, template correlation ${quality.templateCorrelation.toFixed(2)}` : ""}.`,
+      `Labels inside foreground ${(quality.labelInForegroundFraction * 100).toFixed(0)}%${quality.templateCorrelation !== null ? `, in-label template correlation ${quality.templateCorrelation.toFixed(2)}` : ""}.`,
       ...warnings,
       "Review the Transferred atlas overlay and Registered template before using subject-space volumes.",
     ];
