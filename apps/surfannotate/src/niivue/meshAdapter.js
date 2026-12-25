@@ -16,7 +16,8 @@ import { niivueTranslation } from '../io/geometryOffset.js';
 import { isCurvFormat, readCurvFrames } from '../io/freesurferCurv.js';
 import { isFreeSurferTriangle, readFreeSurferSurface } from '../io/freesurferSurface.js';
 import {
-  inspectOverlayFormat, validateOverlayLength, extractOverlayFrame, finiteRange, robustRange
+  isCiftiOverlay, readCiftiOverlay, inspectOverlayFormat, validateOverlayLength,
+  extractOverlayFrame, finiteRange, robustRange
 } from '../io/overlayValues.js';
 import { weldVertices } from '../surface/weld.js';
 
@@ -321,15 +322,22 @@ export async function loadOverlay(nv, mesh, file, options = {}) {
   let allValues = null;
   let frameCount = 1;
 
-  if (isCurvFormat(rawBuffer)) {
-    const parsed = readCurvFrames(rawBuffer, vertexCount);
+  if (isCurvFormat(rawBuffer) || isCiftiOverlay(rawBuffer)) {
+    const isCurv = isCurvFormat(rawBuffer);
+    const parsed = isCurv
+      ? readCurvFrames(rawBuffer, vertexCount)
+      : readCiftiOverlay(rawBuffer, vertexCount, {
+        anatomicalStructure: mesh.anatomicalStructurePrimary || '',
+        filename: mesh.name || ''
+      });
     frameCount = parsed.frameCount;
     allValues = frameCount > 1 ? parsed.values : null;
     const values = frameCount > 1
       ? extractOverlayFrame(parsed.values, vertexCount, 0, frameCount)
       : parsed.values;
     const bounds = finiteRange(values);
-    const defaultColormap = isInvertedCurvSulcName(file.name)
+    const defaultColormap = isCurv
+      && isInvertedCurvSulcName(file.name)
       && (!options.colormap || options.colormap === 'gray')
       ? 'gray_inv'
       : (options.colormap || 'gray');
@@ -429,6 +437,15 @@ export async function readLayerValues(mesh, file) {
   const buffer = await file.arrayBuffer();
   const rawBuffer = await gunzipIfNeeded(buffer);
   const vertexCount = mesh.pts.length / 3;
+  if (isCiftiOverlay(rawBuffer)) {
+    const parsed = readCiftiOverlay(rawBuffer, vertexCount, {
+      anatomicalStructure: mesh.anatomicalStructurePrimary || '',
+      filename: mesh.name || ''
+    });
+    return parsed.frameCount > 1
+      ? extractOverlayFrame(parsed.values, vertexCount, 0, parsed.frameCount)
+      : parsed.values;
+  }
   const formatInfo = inspectOverlayFormat(rawBuffer, file.name, vertexCount, 'it');
   const layer = await NVMeshLoaders.readLayer(
     file.name, buffer, mesh, 1.0, 'gray', 'winter', false

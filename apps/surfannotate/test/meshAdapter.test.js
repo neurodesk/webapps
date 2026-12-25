@@ -244,4 +244,98 @@ test('loadOverlay keeps FreeSurfer units verbatim, inverts default shading for c
     { intent: 'NIFTI_INTENT_RGB_VECTOR', dim0: 6, dim1: 3, values: new Array(18).fill(0.5) }
   ])], 'rgb.func.gii');
   await assert.rejects(loadOverlay(nv, mesh, rgbGii, {}), /RGB or vector/);
+
+  // FreeSurfer NIfTI-1 overlays with >32,767 vertices store dim[1] = -1 and the true count in glmin.
+  const fsBigNii = new ArrayBuffer(352 + 4);
+  const fsBigView = new DataView(fsBigNii);
+  fsBigView.setInt32(0, 348, true);
+  fsBigView.setInt16(40, 3, true);
+  fsBigView.setInt16(42, -1, true);
+  fsBigView.setInt16(44, 1, true);
+  fsBigView.setInt16(46, 1, true);
+  fsBigView.setInt32(144, 163842, true); // glmin
+  await assert.rejects(
+    loadOverlay(nv, mesh, new File([fsBigNii], 'big.nii'), {}),
+    /163842 values/,
+  );
+});
+
+function makeCifti2({ models, nFrames = 1, matrixValues, multiline = false }) {
+  const sep = multiline ? '\n' : '';
+  const mapTags = Array.from({ length: nFrames }, (_, i) =>
+    `<NamedMap>${sep}<MapName>map_${i + 1}</MapName>${sep}</NamedMap>`).join(sep);
+  const modelTags = models.map((m) =>
+    `<BrainModel IndexOffset="${m.offset}" IndexCount="${m.indices.length}" ModelType="CIFTI_MODEL_TYPE_SURFACE" BrainStructure="${m.structure}" SurfaceNumberOfVertices="${m.surfaceVerts}">${sep}<VertexIndices>${m.indices.join(' ')}</VertexIndices>${sep}</BrainModel>`
+  ).join(sep);
+  const xml = `<CIFTI Version="2.0">${sep}<Matrix>${sep}<MatrixIndicesMap AppliesToMatrixDimension="0" IndicesMapToDataType="CIFTI_INDEX_TYPE_SCALARS">${sep}${mapTags}${sep}</MatrixIndicesMap>${sep}<MatrixIndicesMap AppliesToMatrixDimension="1" IndicesMapToDataType="CIFTI_INDEX_TYPE_BRAIN_MODELS">${sep}${modelTags}${sep}</MatrixIndicesMap>${sep}</Matrix>${sep}</CIFTI>`;
+  const xmlBytes = new TextEncoder().encode(xml);
+  // Pad vox_offset to 16-byte alignment past 552 + xmlBytes.length.
+  const voxOffset = Math.ceil((552 + xmlBytes.length + 1) / 16) * 16;
+  const totalBytes = voxOffset + matrixValues.length * 4;
+  const buffer = new ArrayBuffer(totalBytes);
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  view.setInt32(0, 540, true);
+  new TextEncoder().encodeInto('n+2\0', bytes.subarray(4, 8));
+  view.setInt16(12, 16, true); // float32
+  view.setInt16(14, 32, true);
+  const totalRows = models.reduce((s, m) => s + m.indices.length, 0);
+  const dims = [6, 1, 1, 1, 1, nFrames, totalRows, 1];
+  for (let i = 0; i < 8; i++) view.setBigInt64(16 + i * 8, BigInt(dims[i]), true);
+  view.setBigInt64(168, BigInt(voxOffset), true);
+  bytes[540] = 1; // extender present
+  view.setInt32(544, voxOffset - 544, true); // esize
+  view.setInt32(548, 32, true); // CIFTI ecode
+  bytes.set(xmlBytes, 552);
+  for (let i = 0; i < matrixValues.length; i++) {
+    view.setFloat32(voxOffset + i * 4, matrixValues[i], true);
+  }
+  return buffer;
+}
+
+test('loadOverlay and readLayerValues read both single-line NiBabel and multi-line Workbench CIFTI files and refuse unmatched structures', async () => {
+  const nv = makeStubNv();
+  const lhMesh = await loadMeshFromFile(nv, new File([makeFreeSurferTriangle(OCT_POS, OCT_TRI)], 'lh.pial'));
+  const rhMesh = await loadMeshFromFile(nv, new File([makeFreeSurferTriangle(OCT_POS, OCT_TRI)], 'rh.pial'));
+
+  // Two maps on vertices [1, 3, 5] for LEFT and [0, 2] for RIGHT (interleaved by brainordinate: [m0, m1]).
+  const models = [
+    { structure: 'CIFTI_STRUCTURE_CORTEX_LEFT', surfaceVerts: 6, offset: 0, indices: [1, 3, 5] },
+    { structure: 'CIFTI_STRUCTURE_CORTEX_RIGHT', surfaceVerts: 6, offset: 3, indices: [0, 2] }
+  ];
+  const matrixValues = [
+    2.5, 10.5, // L v1
+    3.5, 11.5, // L v3
+    4.5, 12.5, // L v5
+    -2.0, -8.0, // R v0
+    -3.0, -9.0  // R v2
+  ];
+
+  const nibabelCifti = new File([makeCifti2({ models, nFrames: 2, matrixValues, multiline: false })], 'two.dscalar.nii');
+  const wbCifti = new File([makeCifti2({ models, nFrames: 2, matrixValues, multiline: true })], 'twowb.dscalar.nii');
+
+  for (const file of [nibabelCifti, wbCifti]) {
+    lhMesh.layers = [];
+    const lhLayer = await loadOverlay(nv, lhMesh, file, {});
+    assert.equal(lhLayer.surfannotateFrames.count, 2);
+    assert.deepEqual([...lhLayer.values], [0, 2.5, 0, 3.5, 0, 4.5]);
+    assert.deepEqual([...lhLayer.surfannotateFrames.values.subarray(6, 12)], [0, 10.5, 0, 11.5, 0, 12.5]);
+
+    const lhMaskVals = await readLayerValues(lhMesh, file);
+    assert.deepEqual([...lhMaskVals], [0, 2.5, 0, 3.5, 0, 4.5]);
+
+    rhMesh.layers = [];
+    const rhLayer = await loadOverlay(nv, rhMesh, file, {});
+    assert.deepEqual([...rhLayer.values], [-2, 0, -3, 0, 0, 0]);
+  }
+
+  // Right-only CIFTI loaded onto a left hemisphere is refused instead of silently returning zeros.
+  const rightOnly = new File([makeCifti2({
+    models: [{ structure: 'CIFTI_STRUCTURE_CORTEX_RIGHT', surfaceVerts: 6, offset: 0, indices: [0, 2] }],
+    nFrames: 1,
+    matrixValues: [1.5, 2.5],
+    multiline: false
+  })], 'rh_only.dscalar.nii');
+  await assert.rejects(loadOverlay(nv, lhMesh, rightOnly, {}), /No data for this surface's structure/);
+  await assert.rejects(readLayerValues(lhMesh, rightOnly), /No data for this surface's structure/);
 });

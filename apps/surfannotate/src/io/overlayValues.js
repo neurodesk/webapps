@@ -2,6 +2,7 @@
 // multi-map frame slicing, finite extents, and robust display windows.
 
 import { isCurvFormat } from './freesurferCurv.js';
+import { hemispherePrefix } from './naming.js';
 
 const UNSUPPORTED_GIFTI_VECTOR_INTENTS = new Set([
   'NIFTI_INTENT_RGB_VECTOR',
@@ -72,7 +73,10 @@ function inspectNifti1Overlay(bytes, littleEndian, vertexCount, subject) {
     throw new Error('NIfTI-1 overlay header is truncated');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const d1 = Math.max(1, view.getInt16(42, littleEndian));
+  const rawD1 = view.getInt16(42, littleEndian);
+  // FreeSurfer encodes surface vertex counts > 32,767 in NIfTI-1 by setting
+  // dim[1] = -1 and storing the true count in glmin (byte offset 144).
+  const d1 = rawD1 === -1 ? Math.max(0, view.getInt32(144, littleEndian)) : Math.max(1, rawD1);
   const d2 = Math.max(1, view.getInt16(44, littleEndian));
   const d3 = Math.max(1, view.getInt16(46, littleEndian));
   const d4 = Math.max(1, view.getInt16(48, littleEndian));
@@ -87,6 +91,171 @@ function inspectNifti1Overlay(bytes, littleEndian, vertexCount, subject) {
     );
   }
   return { format: 'nifti1', frameCount: d4 * d5 * d6 * d7 };
+}
+
+/**
+ * True when an uncompressed buffer is a NIfTI-2 CIFTI file (<CIFTI XML header).
+ *
+ * @param {ArrayBuffer|Uint8Array} buffer
+ * @returns {boolean}
+ */
+export function isCiftiOverlay(buffer) {
+  if (!buffer) return false;
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength < 560) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const hdrLe = view.getInt32(0, true);
+  const hdrBe = view.getInt32(0, false);
+  if (hdrLe !== 540 && hdrBe !== 540) return false;
+  const le = hdrLe === 540;
+  const voxOffset = Number(view.getBigInt64(168, le));
+  const xmlEnd = Math.min(bytes.byteLength, Math.max(560, Math.min(voxOffset || bytes.byteLength, 4 * 1024 * 1024)));
+  const xml = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(552, xmlEnd));
+  return xml.includes('<CIFTI');
+}
+
+/**
+ * Parse a CIFTI-2 surface overlay (both single-line NiBabel XML and multi-line
+ * Workbench XML) directly for the active surface's vertex count and hemisphere.
+ *
+ * NiiVue's built-in CIFTI parser splits XML on newlines and stops at `</CIFTI>`,
+ * so single-line NiBabel CIFTI files silently return all zeros. Reading the
+ * BrainModel tags directly handles both layouts and refuses clearly when no
+ * matching surface structure exists.
+ *
+ * @param {ArrayBuffer|Uint8Array} buffer uncompressed CIFTI-2 bytes
+ * @param {number} vertexCount
+ * @param {{hemisphere?: string, anatomicalStructure?: string, filename?: string}} [surface]
+ * @returns {{values: Float32Array, frameCount: number}}
+ */
+export function readCiftiOverlay(buffer, vertexCount, surface = {}) {
+  if (!Number.isInteger(vertexCount) || vertexCount <= 0) {
+    throw new Error('surface has no vertices');
+  }
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength < 560) {
+    throw new Error('CIFTI overlay header is truncated');
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const hdrLe = view.getInt32(0, true);
+  const hdrBe = view.getInt32(0, false);
+  if (hdrLe !== 540 && hdrBe !== 540) {
+    throw new Error('not a NIfTI-2 CIFTI file');
+  }
+  const le = hdrLe === 540;
+  const datatype = view.getInt16(12, le);
+  const frameCount = Math.max(1, Number(view.getBigInt64(56, le)));
+  const voxOffset = Number(view.getBigInt64(168, le));
+  const rawSlope = view.getFloat64(176, le);
+  const rawInter = view.getFloat64(184, le);
+  const hasScale = Number.isFinite(rawSlope) && rawSlope !== 0;
+  const slope = hasScale ? rawSlope : 1;
+  const inter = hasScale && Number.isFinite(rawInter) ? rawInter : 0;
+
+  if (!Number.isInteger(voxOffset) || voxOffset < 552 || voxOffset > bytes.byteLength) {
+    throw new Error('CIFTI overlay header has an invalid data offset');
+  }
+
+  const xml = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(552, voxOffset));
+  const modelMatches = [...xml.matchAll(/<BrainModel\b([^>]*)>([\s\S]*?)<\/BrainModel>/gi)];
+  const surfaceModels = [];
+  for (const match of modelMatches) {
+    const attrs = match[1];
+    const body = match[2];
+    const modelType = readXmlAttr(attrs, 'ModelType').toUpperCase();
+    if (modelType && modelType !== 'CIFTI_MODEL_TYPE_SURFACE') continue;
+    const surfaceVerts = Number.parseInt(readXmlAttr(attrs, 'SurfaceNumberOfVertices'), 10);
+    if (surfaceVerts !== vertexCount) continue;
+    const brainStructure = readXmlAttr(attrs, 'BrainStructure').toUpperCase();
+    const indexOffset = Number.parseInt(readXmlAttr(attrs, 'IndexOffset'), 10);
+    const indexCount = Number.parseInt(readXmlAttr(attrs, 'IndexCount'), 10);
+    if (!Number.isInteger(indexOffset) || indexOffset < 0 || !Number.isInteger(indexCount) || indexCount <= 0) {
+      continue;
+    }
+    surfaceModels.push({ brainStructure, indexOffset, indexCount, body });
+  }
+
+  const hemi = surface.hemisphere || hemispherePrefix({
+    anatomicalStructure: surface.anatomicalStructure || '',
+    filename: surface.filename || ''
+  });
+  const wantedSide = hemi === 'lh' ? 'LEFT' : hemi === 'rh' ? 'RIGHT' : '';
+  const candidates = wantedSide
+    ? surfaceModels.filter((m) => m.brainStructure.includes(wantedSide))
+    : surfaceModels;
+
+  if (candidates.length === 0) {
+    throw new Error(
+      "No data for this surface's structure could be read from this CIFTI file. " +
+      'Convert it with wb_command, or export a GIfTI (.func.gii) for this hemisphere.'
+    );
+  }
+  if (!wantedSide && candidates.length > 1) {
+    throw new Error(
+      'CIFTI file contains multiple hemispheres; include lh/rh or hemi-L/R in the surface name ' +
+      'so the matching hemisphere can be selected.'
+    );
+  }
+
+  const chosen = candidates[0];
+  let vertexIndices;
+  const idxMatch = /<VertexIndices>([\s\S]*?)<\/VertexIndices>/i.exec(chosen.body);
+  if (idxMatch) {
+    const tokens = idxMatch[1].trim().split(/\s+/).filter(Boolean);
+    if (tokens.length < chosen.indexCount) {
+      throw new Error('CIFTI VertexIndices list is shorter than IndexCount');
+    }
+    vertexIndices = new Uint32Array(chosen.indexCount);
+    for (let i = 0; i < chosen.indexCount; i++) {
+      const idx = Number.parseInt(tokens[i], 10);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= vertexCount) {
+        throw new Error('CIFTI VertexIndices contains an out-of-range vertex index');
+      }
+      vertexIndices[i] = idx;
+    }
+  } else if (chosen.indexCount === vertexCount) {
+    vertexIndices = new Uint32Array(vertexCount);
+    for (let i = 0; i < vertexCount; i++) vertexIndices[i] = i;
+  } else {
+    throw new Error('CIFTI BrainModel is missing VertexIndices for a partial surface');
+  }
+
+  let elemBytes;
+  let readElem;
+  if (datatype === 16) {
+    elemBytes = 4;
+    readElem = (off) => view.getFloat32(off, le);
+  } else if (datatype === 64) {
+    elemBytes = 8;
+    readElem = (off) => view.getFloat64(off, le);
+  } else if (datatype === 8) {
+    elemBytes = 4;
+    readElem = (off) => view.getInt32(off, le);
+  } else if (datatype === 4) {
+    elemBytes = 2;
+    readElem = (off) => view.getInt16(off, le);
+  } else {
+    throw new Error(`Unsupported CIFTI datatype ${datatype}`);
+  }
+
+  const dataStart = voxOffset + chosen.indexOffset * frameCount * elemBytes;
+  const dataEnd = dataStart + chosen.indexCount * frameCount * elemBytes;
+  if (dataEnd > bytes.byteLength) {
+    throw new Error('CIFTI overlay payload is shorter than its header declares');
+  }
+
+  const values = new Float32Array(vertexCount * frameCount);
+  let pos = dataStart;
+  for (let i = 0; i < chosen.indexCount; i++) {
+    const v = vertexIndices[i];
+    for (let f = 0; f < frameCount; f++) {
+      const raw = readElem(pos);
+      values[f * vertexCount + v] = hasScale ? raw * slope + inter : raw;
+      pos += elemBytes;
+    }
+  }
+
+  return { values, frameCount };
 }
 
 function inspectNifti2OrCiftiOverlay(bytes, littleEndian, vertexCount, subject) {
