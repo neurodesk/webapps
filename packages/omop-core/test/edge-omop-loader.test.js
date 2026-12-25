@@ -274,12 +274,66 @@ test('omop-3-19 & omop-1-11: semicolon, pipe, UTF-16LE/BE and BOM-less UTF-16 ma
   );
 });
 
-test('omop-1-07: exact "Na", quoted "NA", and vocabulary NA stay text while bare R-style NA in clinical tables is null', async () => {
-  assert.equal(normalizeCell('Na', false), 'Na');
-  assert.equal(normalizeCell('NA', false, { preserveUpperNa: true }), 'NA');
-  assert.equal(normalizeCell('NA', false, { quoted: true }), 'NA');
+test('omop-1-07: exact "Na", quoted "NA", and vocabulary NA stay text in code/name columns while typed columns stay null', async () => {
+  assert.equal(normalizeCell('Na', false, { allowSodiumNa: true }), 'Na');
+  assert.equal(normalizeCell('Na', false, { allowSodiumNa: false }), null);
+  assert.equal(normalizeCell('NA', false, { allowUpperNa: true }), 'NA');
   assert.equal(normalizeCell('NA', false), null);
-  assert.equal(normalizeCell('NULL', false, { preserveUpperNa: true }), null);
+  assert.equal(normalizeCell('NULL', false, { allowSodiumNa: true, allowUpperNa: true }), null);
+
+  // Table-driven check: quoted and unquoted NA/Na across typed vs text/code columns
+  const naCases = [
+    {
+      label: 'all-quoted measurement export',
+      csv: [
+        '"measurement_id","person_id","measurement_concept_id","measurement_date","value_as_number","unit_concept_id","unit_source_value"',
+        '"1","1","3000","2020-01-01","NA","NA","NA"',
+        '"2","NA","3000","NA","5","8541","Na"',
+      ].join('\n'),
+      expectedRows: [
+        ['1', '1', '3000', '2020-01-01', null, null, 'NA'],
+        ['2', null, '3000', null, '5', '8541', 'Na'],
+      ],
+    },
+    {
+      label: 'unquoted R-style measurement export',
+      csv: [
+        'measurement_id,person_id,measurement_concept_id,measurement_date,value_as_number,unit_concept_id,unit_source_value',
+        '1,1,3000,2020-01-01,NA,NA,NA',
+        '2,NA,3000,NA,5,8541,Na',
+      ].join('\n'),
+      expectedRows: [
+        ['1', '1', '3000', '2020-01-01', null, null, null],
+        ['2', null, '3000', null, '5', '8541', 'Na'],
+      ],
+    },
+  ];
+  for (const tc of naCases) {
+    const b = await loadOmopFiles([makeFile('measurement.csv', tc.csv)]);
+    assert.deepEqual(b.tables.measurement.rows, tc.expectedRows, tc.label);
+    assert.equal(b.warnings.length, 0, `${tc.label} must not emit false unreadable-date warnings`);
+  }
+
+  // Vocabulary concept.csv: concept_code keeps Na and NA, while concept_id / valid_start_date / invalid_reason turn NA into null
+  const vocabConceptCsv = [
+    '"concept_id","concept_name","domain_id","vocabulary_id","concept_class_id","standard_concept","concept_code","valid_start_date","valid_end_date","invalid_reason"',
+    '"3019550","Sodium","Measurement","LOINC","Lab Test","S","Na","1970-01-01","2099-12-31","NA"',
+    '"999001","Namibia","Geography","ISO3166","Country","S","NA","1970-01-01","2099-12-31",NA',
+    '"NA","Missing ID row","Observation","Local","Code","S","Na","NA","2099-12-31","NA"',
+  ].join('\n');
+  const vocabBundle = await loadOmopFiles([makeFile('concept.csv', vocabConceptCsv)]);
+  assert.equal(vocabBundle.warnings.length, 0);
+  assert.equal(vocabBundle.tables.concept.rows[0][6], 'Na');
+  assert.equal(vocabBundle.tables.concept.rows[0][9], null);
+  assert.equal(vocabBundle.tables.concept.rows[1][6], 'NA');
+  assert.equal(vocabBundle.tables.concept.rows[1][9], null);
+  assert.equal(vocabBundle.tables.concept.rows[2][0], null);
+  assert.equal(vocabBundle.tables.concept.rows[2][6], 'Na');
+  assert.equal(vocabBundle.tables.concept.rows[2][7], null);
+  assert.equal(vocabBundle.tables.concept.rows[2][9], null);
+  const vocabLookup = buildConceptLookup(vocabBundle.tables);
+  assert.equal(vocabLookup.get('3019550')?.concept_code, 'Na');
+  assert.equal(vocabLookup.get('999001')?.concept_code, 'NA');
 
   const labsCsv = [
     'person_id,measurement_date,measurement_concept_id,measurement_source_value,value_as_number,unit_source_value',
@@ -316,7 +370,6 @@ test('omop-1-07: exact "Na", quoted "NA", and vocabulary NA stay text while bare
   assert.equal(mapped.count, 2);
   assert.ok(mapped.rows.some(r => r[0] === 'Na'));
   assert.ok(mapped.rows.some(r => r[0] === 'K'));
-  // Vocabulary tables keep bare upper-case NA as a real code
   assert.equal(buildConceptLookup(mapBundle.tables).get('999001')?.concept_code, 'NA');
 
   // R-style clinical tables with bare NA in text columns must match empty cells identically

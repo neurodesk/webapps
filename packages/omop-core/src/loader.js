@@ -14,12 +14,18 @@ const ALWAYS_NULL_TOKENS = new Set(['', 'n/a', 'nan', 'null']);
 
 const ID_COLUMN_PATTERN = /^(?:person_id|subject_id|cohort_definition_id|concept_id|concept_id_1|concept_id_2|ancestor_concept_id|descendant_concept_id|.*_concept_id)$/;
 
+const TEXT_CODE_COLUMN_PATTERN = /^(?:.*_source_value|source_value|.*_code|code|loinc|.*_name|name|analyte|label|term|.*_description|description|.*_text|value_as_string|lexical_variant|unit|units|ucum|sig|stop_reason|route|lot_number|vocabulary_reference|vocabulary_version)$/;
+
 const VOCAB_CODE_TABLES = new Set([
   'concept',
   'concept_synonym',
   'vocabulary',
   'source_to_concept_map',
 ]);
+
+// Days 01-28 in months 01-12 are unconditionally valid in any 4-digit year.
+const FAST_VALID_ISO_RE = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|1\d|2[0-8])(?:$|[T\s])/;
+const FAST_VALID_COMPACT_RE = /^[1-9]\d{3}(?:0[1-9]|1[0-2])(?:0[1-9]|1\d|2[0-8])$/;
 
 const DELIMITER_CANDIDATES = ['\t', ',', ';', '|'];
 
@@ -56,16 +62,25 @@ const UNPADDED_ISO_DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:([T\s])(.+))?$/;
 const DMY_NAMED_DATE_RE = /^(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s](\d{4})(?:([T\s])(.+))?$/;
 const MDY_NAMED_DATE_RE = /^([A-Za-z]{3,9})[-\s](\d{1,2}),?\s*(\d{4})(?:([T\s])(.+))?$/;
 
-export function normalizeCell(raw, isIdCol = false, { preserveUpperNa = false, quoted = false } = {}) {
+function normalizeParsedCell(raw, isIdCol, allowSodiumNa, allowUpperNa) {
   if (raw === null || raw === undefined) return null;
-  const trimmed = String(raw).trim();
-  const lower = trimmed.toLowerCase();
-  if (ALWAYS_NULL_TOKENS.has(lower)) return null;
-  if (lower === 'na') {
-    if (trimmed === 'Na' || quoted || preserveUpperNa) return trimmed;
-    return null;
+  const trimmed = typeof raw === 'string' ? raw.trim() : String(raw).trim();
+  const len = trimmed.length;
+  if (len === 0) return null;
+  if (len <= 4) {
+    const lower = trimmed.toLowerCase();
+    if (ALWAYS_NULL_TOKENS.has(lower)) return null;
+    if (lower === 'na') {
+      if (allowSodiumNa && trimmed === 'Na') return trimmed;
+      if (allowUpperNa) return trimmed;
+      return null;
+    }
   }
   return isIdCol ? normalizeId(trimmed) : trimmed;
+}
+
+export function normalizeCell(raw, isIdCol = false, { allowSodiumNa = false, allowUpperNa = false } = {}) {
+  return normalizeParsedCell(raw, isIdCol, allowSodiumNa, allowUpperNa);
 }
 
 /**
@@ -211,17 +226,28 @@ export function parseDelimited(text, delimiter = null, { quoteNone = null, prese
   const noQuotes = quoteNone !== null ? quoteNone : sniffed.quoteNone;
 
   const rows = [];
-  const quotedFlags = [];
+  let quotedNaByRow = null;
+  const markQuotedNa = (rowIdx, colIdx, rawField) => {
+    const t = rawField.trim();
+    if (t.length === 2 && (t === 'NA' || t === 'na' || t === 'nA')) {
+      if (!quotedNaByRow) quotedNaByRow = new Map();
+      let cols = quotedNaByRow.get(rowIdx);
+      if (!cols) {
+        cols = new Set();
+        quotedNaByRow.set(rowIdx, cols);
+      }
+      cols.add(colIdx);
+    }
+  };
+
   if (noQuotes) {
     const lines = clean.split(/\r?\n/);
     for (const line of lines) {
       if (!line.trim()) continue;
       rows.push(line.split(sep));
-      quotedFlags.push(null);
     }
   } else {
     let row = [];
-    let quotedRow = [];
     let field = '';
     let inQuotes = false;
     let wasQuoted = false;
@@ -245,27 +271,23 @@ export function parseDelimited(text, delimiter = null, { quoteNone = null, prese
         inQuotes = true;
         wasQuoted = true;
       } else if (ch === sep) {
+        if (wasQuoted) markQuotedNa(rows.length, row.length, field);
         row.push(field);
-        quotedRow.push(wasQuoted);
         field = '';
         wasQuoted = false;
       } else if (ch === '\r') {
         if (clean[i + 1] === '\n') i += 1;
+        if (wasQuoted) markQuotedNa(rows.length, row.length, field);
         row.push(field);
-        quotedRow.push(wasQuoted);
         rows.push(row);
-        quotedFlags.push(quotedRow);
         row = [];
-        quotedRow = [];
         field = '';
         wasQuoted = false;
       } else if (ch === '\n') {
+        if (wasQuoted) markQuotedNa(rows.length, row.length, field);
         row.push(field);
-        quotedRow.push(wasQuoted);
         rows.push(row);
-        quotedFlags.push(quotedRow);
         row = [];
-        quotedRow = [];
         field = '';
         wasQuoted = false;
       } else {
@@ -273,16 +295,16 @@ export function parseDelimited(text, delimiter = null, { quoteNone = null, prese
       }
     }
     if (field.length > 0 || row.length > 0) {
+      if (wasQuoted) markQuotedNa(rows.length, row.length, field);
       row.push(field);
-      quotedRow.push(wasQuoted);
       rows.push(row);
-      quotedFlags.push(quotedRow);
     }
   }
 
   if (!rows.length) return { columns: [], rows: [] };
   const headers = rows[0].map(col => col.trim().toLowerCase());
   const idFlags = headers.map(col => ID_COLUMN_PATTERN.test(col));
+  const textCodeFlags = headers.map(col => TEXT_CODE_COLUMN_PATTERN.test(col));
   const data = [];
   for (let i = 1; i < rows.length; i += 1) {
     const r = rows[i];
@@ -290,13 +312,12 @@ export function parseDelimited(text, delimiter = null, { quoteNone = null, prese
     if (data.length >= MAX_ROWS_PER_TABLE) {
       throw new Error(`Table exceeds ${MAX_ROWS_PER_TABLE.toLocaleString('en-US')} rows (browser limit). Pre-filter or export a study subset.`);
     }
-    const qRow = quotedFlags[i];
+    const qCols = quotedNaByRow?.get(i);
     const normalized = new Array(headers.length);
     for (let c = 0; c < headers.length; c += 1) {
-      normalized[c] = normalizeCell(r[c], idFlags[c], {
-        preserveUpperNa,
-        quoted: Boolean(qRow?.[c]),
-      });
+      const isTextCode = textCodeFlags[c];
+      const allowUpperNa = isTextCode && (preserveUpperNa || Boolean(qCols?.has(c)));
+      normalized[c] = normalizeParsedCell(r[c], idFlags[c], isTextCode, allowUpperNa);
     }
     data.push(normalized);
   }
@@ -361,13 +382,20 @@ async function readParquetTablesWithDuckDb(entries, onProgress) {
         const fields = arrow.schema.fields;
         const columns = fields.map(f => f.name.trim().toLowerCase());
         const idFlags = columns.map(col => ID_COLUMN_PATTERN.test(col));
+        const textCodeFlags = columns.map(col => TEXT_CODE_COLUMN_PATTERN.test(col));
         const preserveUpperNa = VOCAB_CODE_TABLES.has(tableName);
         const vectors = fields.map((_, c) => arrow.getChildAt(c));
         const rows = new Array(arrow.numRows);
         for (let r = 0; r < arrow.numRows; r += 1) {
           const rec = new Array(columns.length);
           for (let c = 0; c < columns.length; c += 1) {
-            rec[c] = normalizeCell(vectors[c].get(r), idFlags[c], { preserveUpperNa });
+            const isTextCode = textCodeFlags[c];
+            rec[c] = normalizeParsedCell(
+              vectors[c].get(r),
+              idFlags[c],
+              isTextCode,
+              isTextCode && preserveUpperNa,
+            );
           }
           rows[r] = rec;
         }
@@ -696,8 +724,21 @@ function describeUnparseableDateShape(raw) {
   return 'unrecognized text';
 }
 
+function isValidIsoDateCached(val, validCache) {
+  if (typeof val === 'string') {
+    if (FAST_VALID_ISO_RE.test(val) || FAST_VALID_COMPACT_RE.test(val)) return true;
+    if (validCache.has(val)) return true;
+  }
+  if (parseIsoDate(val) !== null) {
+    if (typeof val === 'string' && validCache.size < 16_384) validCache.add(val);
+    return true;
+  }
+  return false;
+}
+
 function auditAndNormalizeOmopDates(tables, warnings) {
   const colTargets = [];
+  const validIsoCache = new Set();
   let bundleFirstGt12 = false;
   let bundleSecondGt12 = false;
 
@@ -722,7 +763,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
         const val = row[colIdx];
         if (val === null || val === '') continue;
         nonEmpty += 1;
-        if (parseIsoDate(val) !== null) continue;
+        if (isValidIsoDateCached(val, validIsoCache)) continue;
         nonIso += 1;
         const sm = String(val).trim().match(SLASH_DATE_RE);
         if (sm) {
@@ -769,7 +810,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
     for (const row of table.rows) {
       const val = row[colIdx];
       if (val === null || val === '') continue;
-      if (parseIsoDate(val) !== null) continue;
+      if (isValidIsoDateCached(val, validIsoCache)) continue;
       const conv = tryConvertNonIsoDate(val, slashOrder);
       if (conv) {
         row[colIdx] = conv.iso;
