@@ -10,16 +10,20 @@ def _fit_random_intercept_reml(x, y, groups):
     z = (x - x_mean) / x_scale
     y_mean = float(np.mean(y))
     yc = y - y_mean
+    # z has mean 0 and variance 1, so the pooled slope is always well determined.
+    b_pooled = float(np.mean(z * yc))
+    yr = yc - b_pooled * z
 
     z_bar = np.bincount(inv, weights=z) / n_g
-    y_bar = np.bincount(inv, weights=yc) / n_g
+    y_bar = np.bincount(inv, weights=yr) / n_g
     dz = z - z_bar[inv]
-    dy = yc - y_bar[inv]
+    dy = yr - y_bar[inv]
     w_zz = float(np.dot(dz, dz))
     w_zy = float(np.dot(dz, dy))
-    b_within = (w_zy / w_zz) if w_zz > 0.0 else 0.0
+    b_within = (w_zy / w_zz) if w_zz > 1e-12 * n else 0.0
     r_within0 = dy - b_within * dz
     ss_within0 = float(np.dot(r_within0, r_within0))
+    c_within0 = float(np.dot(dz, r_within0))
     df_resid = n - 2
 
     def evaluate(theta):
@@ -37,16 +41,11 @@ def _fit_random_intercept_reml(x, y, groups):
         b0 = float(np.dot(a, y_bar))
         y_wmean = b0 / m00
         y_c = y_bar - y_wmean
-        if w_zz > 0.0:
-            y_res_c = y_c - b_within * z_c
-            delta_g1 = float(np.dot(a, z_c * y_res_c)) / denom
-            g1 = b_within + delta_g1
-            q_within = ss_within0 + (delta_g1 * delta_g1) * w_zz
-            r_bar = y_res_c - delta_g1 * z_c
-        else:
-            g1 = float(np.dot(a, z_c * y_c)) / denom
-            q_within = ss_within0
-            r_bar = y_c - g1 * z_c
+        y_res_c = y_c - b_within * z_c
+        delta = (c_within0 + float(np.dot(a, z_c * y_res_c))) / denom
+        g1 = b_within + delta
+        q_within = max(0.0, ss_within0 - 2.0 * delta * c_within0 + delta * delta * w_zz)
+        r_bar = y_res_c - delta * z_c
         g0 = y_wmean - g1 * z_wmean
         q_between = float(np.dot(a, r_bar * r_bar))
         q = q_within + q_between
@@ -119,7 +118,7 @@ def _fit_random_intercept_reml(x, y, groups):
         dtype=float,
     )
     transform = np.array([[1.0, -x_mean / x_scale], [0.0, 1.0 / x_scale]], dtype=float)
-    fe_params = transform @ np.array([g0, g1], dtype=float)
+    fe_params = transform @ np.array([g0, b_pooled + g1], dtype=float)
     fe_params[0] += y_mean
     cov_fe = transform @ cov_gamma @ transform.T
     bse_fe = np.sqrt(np.maximum(np.diag(cov_fe), 0.0))
@@ -131,9 +130,8 @@ def _fit_random_intercept_reml(x, y, groups):
     ci = np.column_stack([fe_params - z_crit * bse_fe, fe_params + z_crit * bse_fe])
 
     random_intercepts = (n_g * best_theta / (1.0 + n_g * best_theta)) * r_bar
-    fitted_centered = g0 + g1 * z + random_intercepts[inv]
-    fitted = y_mean + fitted_centered
-    resid = yc - fitted_centered
+    resid = yr - (g0 + g1 * z + random_intercepts[inv])
+    fitted = y - resid
     group_variance = best_theta * scale
     return dict(
         inv=inv,

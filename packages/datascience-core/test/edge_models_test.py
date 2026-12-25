@@ -116,6 +116,42 @@ class EdgeModelsTests(unittest.TestCase):
         self.assertAlmostEqual(steep["stats"]["Group variance"], ref["stats"]["Group variance"], delta=1e-4)
         self.assertAlmostEqual(steep["stats"]["Slope"], 1e8, delta=1.0)
 
+    def test_mixed_effects_preserves_slope_with_tiny_within_group_predictor_noise(self):
+        # Group-level predictors with last-digit floating-point noise (nextafter) or ~1e-17
+        # within-group perturbation must match the clean group-level fit without cancellation.
+        rng = np.random.default_rng(19)
+        clean_rows = [["g", "x", "y"]]
+        noisy_rows = [["g", "x", "y"]]
+        for g in range(10):
+            xg = float(np.round(rng.uniform(1.0, 9.0), 1))
+            u_g = rng.normal(0.0, 2.0)
+            for k in range(5):
+                y = 1.5 * xg + u_g + rng.normal(0.0, 1.0)
+                xn = float(np.nextafter(xg, 99.0)) if k == 0 else xg
+                clean_rows.append([f"G{g}", repr(xg), repr(y)])
+                noisy_rows.append([f"G{g}", repr(xn), repr(y)])
+
+        clean = analyze("mixed-effects", clean_rows, group="g", x="x", y="y")
+        noisy = analyze("mixed-effects", noisy_rows, group="g", x="x", y="y")
+        self.assertAlmostEqual(noisy["stats"]["Slope"], clean["stats"]["Slope"], places=10)
+        self.assertAlmostEqual(noisy["stats"]["Residual variance"], clean["stats"]["Residual variance"], places=6)
+        self.assertAlmostEqual(noisy["stats"]["Group variance"], clean["stats"]["Group variance"], places=6)
+
+        # Five groups with means [-2,-1,0,1,2], responses 0.25*mean +/- 1, and +/-1e-17 within-group
+        # variation in the middle group; exact boundary REML slope is 0.25.
+        tiny_rows = [
+            ["g", "x", "y"],
+            ["G0", "-2.0", "-1.5"], ["G0", "-2.0", "0.5"],
+            ["G1", "-1.0", "-1.25"], ["G1", "-1.0", "0.75"],
+            ["G2", "-1e-17", "-1.0"], ["G2", "1e-17", "1.0"],
+            ["G3", "1.0", "-0.75"], ["G3", "1.0", "1.25"],
+            ["G4", "2.0", "-0.5"], ["G4", "2.0", "1.5"],
+        ]
+        tiny = analyze("mixed-effects", tiny_rows, group="g", x="x", y="y")
+        self.assertAlmostEqual(tiny["stats"]["Slope"], 0.25, places=10)
+        self.assertAlmostEqual(tiny["stats"]["Residual variance"], 1.25, places=10)
+        self.assertAlmostEqual(tiny["stats"]["Group variance"], 0.0, places=10)
+
     def test_bootstrap_permutation_counts_tied_splits_with_large_offset(self):
         # 4 vs 4 observations around 37.1 where mean difference is 0.1.
         # Exact permutation reference: enumerate all C(8,4)=70 balanced splits.
@@ -149,6 +185,27 @@ class EdgeModelsTests(unittest.TestCase):
         self.assertAlmostEqual(res["stats"]["Mean difference"], ref["stats"]["Mean difference"], places=9)
         self.assertAlmostEqual(res["stats"]["Two-sided p"], ref["stats"]["Two-sided p"], places=12)
         self.assertLess(res["stats"]["Two-sided p"], 0.08)
+
+    def test_bootstrap_permutation_handles_cancelling_outliers_and_offset_decimal_steps(self):
+        # Cancelling outliers A=[1e15,-1e15,2,2], B=[0,0,0,0] have exact mean difference 1 and
+        # 54/70 extreme balanced splits; tolerance must not inflate to count all 70.
+        outliers = table("group,value\nA,1e15\nA,-1e15\nA,2\nA,2\nB,0\nB,0\nB,0\nB,0")
+        res_out = analyze("bootstrap-explorer", outliers, method="Permutation", column="value", group="group", repeats=3000, seed=11)
+        self.assertAlmostEqual(res_out["stats"]["Mean difference"], 1.0, places=12)
+        self.assertAlmostEqual(res_out["stats"]["Two-sided p"], 54 / 70, delta=0.03)
+
+        # Decimal steps on a large offset (1e6 + 0.1 * k) carry float64 input rounding; tied
+        # splits must still match exact integer enumeration.
+        ia = [0, 1, 2, 3, 4]
+        ib = [1, 2, 3, 4, 5]
+        vals = ia + ib
+        total = sum(vals)
+        obs_int = abs(sum(ia) - sum(ib))
+        exact_extreme = sum(abs(2 * sum(vals[i] for i in idx) - total) >= obs_int for idx in combinations(range(10), 5))
+        exact_p = exact_extreme / comb(10, 5)
+        offset_rows = [["group", "value"]] + [["A", repr(1e6 + 0.1 * k)] for k in ia] + [["B", repr(1e6 + 0.1 * k)] for k in ib]
+        res_off = analyze("bootstrap-explorer", offset_rows, method="Permutation", column="value", group="group", repeats=3000, seed=13)
+        self.assertAlmostEqual(res_off["stats"]["Two-sided p"], exact_p, delta=0.03)
 
     def test_survival_median_handles_exact_half_float_product(self):
         # Uncensored n=24 has S(t_12) = 12/24 = 0.5 exactly, which accumulates as 0.5000000000000001
@@ -209,6 +266,33 @@ class EdgeModelsTests(unittest.TestCase):
         self.assertAlmostEqual(logit_res["stats"]["Pseudo R²"], ref_logit.prsquared, places=8)
         expected_or_year = float(np.exp(ref_logit.params[2] / sd[1]))
         self.assertAlmostEqual(logit_res["details"]["table"]["rows"][2][2], expected_or_year, places=6)
+
+    def test_multiple_and_logistic_regression_accept_large_offset_low_spread_predictors(self):
+        # 1,000 observations equally split at 1e13 and 1e13 + 1 have condition number 1 after
+        # standardization and must be accepted both alone and with a second independent predictor.
+        rng = np.random.default_rng(29)
+        n = 1000
+        x1 = np.array([1e13, 1e13 + 1.0] * (n // 2))
+        x2 = rng.normal(0.0, 1.0, size=n)
+        dx = x1 - 1e13
+        y = 3.0 + 2.5 * dx - 0.8 * x2 + rng.normal(0.0, 0.5, size=n)
+        prob = 1.0 / (1.0 + np.exp(-(-0.6 + 1.2 * dx - 0.5 * x2)))
+        cls = (rng.uniform(size=n) < prob).astype(int)
+        rows = [["y", "cls", "x1", "x2"]] + [
+            [f"{yi:.6f}", str(ci), f"{v1:.1f}", f"{v2:.6f}"] for yi, ci, v1, v2 in zip(y, cls, x1, x2)
+        ]
+
+        ols_one = analyze("multiple-regression", rows, target="y", features=["x1"])
+        self.assertAlmostEqual(ols_one["details"]["table"]["rows"][1][1], 2.5, delta=0.15)
+        ols_two = analyze("multiple-regression", rows, target="y", features=["x1", "x2"])
+        self.assertAlmostEqual(ols_two["details"]["table"]["rows"][1][1], 2.5, delta=0.15)
+        self.assertAlmostEqual(ols_two["details"]["table"]["rows"][2][1], -0.8, delta=0.1)
+
+        logit_one = analyze("logistic-regression", rows, target="cls", features=["x1"])
+        self.assertGreater(logit_one["details"]["table"]["rows"][1][2], 1.5)
+        logit_two = analyze("logistic-regression", rows, target="cls", features=["x1", "x2"])
+        self.assertGreater(logit_two["details"]["table"]["rows"][1][2], 1.5)
+        self.assertLess(logit_two["details"]["table"]["rows"][2][2], 0.9)
 
     def test_multiple_and_logistic_regression_reject_collinear_and_accept_scaled_predictors(self):
         # Centring large-offset collinear predictors (Unix seconds vs days, metres vs kilometres,

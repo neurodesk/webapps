@@ -30,7 +30,6 @@ mountTableWorkspace({
     );
     if (!constant.size) return;
     const boxes = Array.from(document.querySelectorAll('#features input[type="checkbox"]'));
-    if (!boxes.some(box => box.checked && !constant.has(box.value))) return;
     let changed = false;
     for (const box of boxes) {
       if (box.checked && constant.has(box.value)) {

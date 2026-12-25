@@ -12,7 +12,11 @@ def analyze():
     require(np.all(x_scale > 0), "Remove constant or linearly dependent predictors.")
     x = np.column_stack([np.ones(len(y)), (raw_x - x_mean) / x_scale])
     sv = np.linalg.svd(x, compute_uv=False)
-    tol = sv[0] * max(x.shape) * np.finfo(float).eps * (1.0 + float(np.max(np.abs(raw_x).max(axis=0) / x_scale)))
+    eps = np.finfo(float).eps
+    tol = sv[0] * max(x.shape) * eps
+    if raw_x.shape[1] >= 2:
+        rel = np.abs(raw_x).max(axis=0) / x_scale
+        tol = max(tol, min(np.sqrt(len(y)) * 8.0 * eps * float(np.linalg.norm(rel)), 0.05 * sv[0]))
     require(sv[-1] > tol, "Remove constant or linearly dependent predictors.")
     fit = Logit(y.astype(int), x).fit(disp=False, maxiter=100)
     require(fit.mle_retvals["converged"] and not any("separation" in w.lower() for w in messages),

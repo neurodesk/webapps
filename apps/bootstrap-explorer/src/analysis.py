@@ -1,3 +1,14 @@
+from itertools import chain
+import math
+
+
+def _mean_diff(a, b):
+    na, nb = len(a), len(b)
+    if na == nb:
+        return math.fsum(chain(a.tolist(), (-b).tolist())) / na
+    return math.fsum(chain((a / na).tolist(), (-b / nb).tolist()))
+
+
 def analyze():
     rng = np.random.default_rng(p["seed"])
     count = p["repeats"]
@@ -5,15 +16,15 @@ def analyze():
     require(count * len(records) <= 30000000, "Reduce the number of replicates or rows.")
     if method == "Permutation":
         labels, (a, b) = two_groups()
+        na = len(a)
         values = np.r_[a, b]
-        shift = float(np.mean(values))
-        centered = values - shift
-        observed = float((a - shift).mean() - (b - shift).mean())
+        shift = math.fsum(values.tolist()) / len(values)
+        observed = _mean_diff(a, b)
         estimates = []
         for _ in range(count):
-            shuffled = rng.permutation(centered)
-            estimates.append(shuffled[:len(a)].mean() - shuffled[len(a):].mean())
-        tol = max(1e-12 * abs(observed), 16.0 * np.finfo(float).eps * float(np.max(np.abs(centered))))
+            shuffled = rng.permutation(values)
+            estimates.append(_mean_diff(shuffled[:na], shuffled[na:]))
+        tol = max(1e-12 * abs(observed), 2.0 * np.finfo(float).eps * abs(shift))
         prob = (1 + np.sum(np.abs(estimates) >= abs(observed) - tol)) / (count + 1)
         stats = {"Mean difference": observed, "Two-sided p": prob, "Permutations": count}
         note = f"{labels[0]} minus {labels[1]}. Labels are exchangeable under the null. The p-value includes the observed arrangement."
