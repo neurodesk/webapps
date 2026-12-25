@@ -386,15 +386,18 @@ test.describe("LimbStack MRI", () => {
     await expect(page.getByRole("button", { name: "Apply" })).toBeHidden({ timeout: 5_000 });
   });
 
-  test("label editor opens when the label map affine differs from FSE by float32 rounding", async ({ page }) => {
+  for (const [scan, files, size, voxel, offset] of [
+    ["FSE", /FSE_Leg1|12dir_AP_Leg1/i, 32, 3, 46.5],
+    ["diffusion", /12dir_AP_Leg1/i, 24, 4, 46],
+  ]) test(`label editor opens when the label map affine differs from the ${scan} scan by float32 rounding`, async ({ page }) => {
     test.setTimeout(120_000);
     const fixture = regressionFixtures("limbstack")[0];
-    const baseFiles = fixture.files.filter(({ name }) => /FSE_Leg1|12dir_AP_Leg1/i.test(name));
-    const labelData = new Uint16Array(32 * 32 * 14);
-    labelData.fill(8141, 7 * 32 * 32, 7 * 32 * 32 + 40);
+    const baseFiles = fixture.files.filter(({ name }) => files.test(name));
+    const labelData = new Uint16Array(size * size * 14);
+    labelData.fill(8141, 7 * size * size, 7 * size * size + 40);
     const shiftedLabels = writeNiftiBuffer({
-      dims: [32, 32, 14],
-      affine: [-3, 0, 0, 46.5, 0, 3, 0, -46.5, 0, 0, 5, -20 + 2e-5, 0, 0, 0, 1],
+      dims: [size, size, 14],
+      affine: [-voxel, 0, 0, offset, 0, voxel, 0, -offset, 0, 0, 5, -20 + 2e-5, 0, 0, 0, 1],
       data: labelData,
       datatype: "uint16",
     });

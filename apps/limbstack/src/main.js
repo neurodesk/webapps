@@ -851,8 +851,10 @@ function matchBaseFileForMask(maskArtifact, maskVol) {
     return new File([baseArt.bytes], baseArt.filename);
   }
   const baseVol = parseNiftiBuffer(baseArt.bytes);
+  const dims = baseVol.dims.slice(0, 3);
+  const firstVolume = baseVol.data.subarray(0, dims[0] * dims[1] * dims[2]); // the diffusion stacks are 4D
   const resampledBase = resampleVolumeToGrid(
-    baseVol,
+    { dims, affine: baseVol.affine, data: firstVolume },
     { dims: maskVol.dims.slice(0, 3), affine: maskVol.affine },
     { interpolation: "linear" },
   );
@@ -909,7 +911,7 @@ function prepareEditableLabels(labelArtifact) {
   for (const r of lastResult?.rois ?? []) {
     for (const v of r.labelValues) roiNameByVal.set(v, `${r.code} (${r.name})`);
   }
-  const carriedLabels = lastResult?.provenance?.labelsEdited ? editedLabels?.offeredLabels : null;
+  const carriedLabels = (lastResult?.provenance?.labelsEdited && editedLabels?.offeredLabels) || new Map();
 
   let nextId = 1;
   const registerLabel = (orig, fallbackName) => {
@@ -928,9 +930,7 @@ function prepareEditableLabels(labelArtifact) {
     return editId;
   };
 
-  if (carriedLabels) {
-    for (const [orig, { name }] of carriedLabels) registerLabel(orig, name);
-  }
+  for (const [orig, { name }] of carriedLabels) registerLabel(orig, name);
 
   const remapped = new Uint8Array(segVol.data.length);
   for (let i = 0; i < segVol.data.length; i++) {
@@ -939,11 +939,7 @@ function prepareEditableLabels(labelArtifact) {
     remapped[i] = registerLabel(orig);
   }
 
-  const colormapRois = [
-    ...(carriedLabels ? [...carriedLabels].map(([orig, { color }]) => ({ labelValues: [orig], color })) : []),
-    ...(lastResult?.rois ?? []),
-  ];
-  const editColormap = buildEditableLabelColormap(editToOrig, colormapRois, editLabelNames);
+  const editColormap = buildEditableLabelColormap(editToOrig, lastResult?.rois ?? [], editLabelNames, carriedLabels);
   const offeredLabels = new Map();
   for (const [editId, orig] of editToOrig) {
     offeredLabels.set(orig, {

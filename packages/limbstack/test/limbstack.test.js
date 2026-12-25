@@ -914,13 +914,9 @@ test("underscore-delimited filenames infer thigh and arm anatomy accurately and 
 test("runMuscleTractographyAndMetrics skips fibre tracking when disabled and matches pipeline tracking when enabled", async () => {
   const { files } = buildSyntheticLimbPhantom();
   const study = classifyStudy(loadPhantomAsItems(files));
-  const base = await runLimbStackPipeline(study, {
-    labelScheme: "workshop-leg",
-    registrationMode: "none",
-    degibbs: false,
-    sdcAndEddy: false,
-    runTractography: false,
-  });
+  const options = { labelScheme: "workshop-leg", registrationMode: "none", degibbs: false, sdcAndEddy: false };
+  const base = await runLimbStackPipeline(study, { ...options, runTractography: false });
+  const full = await runLimbStackPipeline(study, { ...options, runTractography: true, trackScale: 0.05 });
 
   const noTrackProgress = [];
   const noTrack = runMuscleTractographyAndMetrics(base, {
@@ -947,9 +943,10 @@ test("runMuscleTractographyAndMetrics skips fibre tracking when disabled and mat
     progressSpan: 0.85,
     onProgress: (value, message) => trackProgress.push({ value, message }),
   });
-  assert.equal(tracked.tracts.length, 2);
   assert.ok(tracked.metrics.find((m) => m.code === "GM").tractCount >= 10);
   assert.ok(tracked.metrics.find((m) => m.code === "SOL").tractCount >= 20);
+  assert.deepEqual(tracked.metrics, full.metrics);
+  assert.deepEqual(tracked.tracts, full.tracts);
   assert.ok(trackProgress.every(({ message }) => message.startsWith("Tracking ")));
   assert.ok(Math.abs(trackProgress[0].value - 0.1) < 1e-6);
   assert.ok(Math.abs(trackProgress[1].value - 0.525) < 1e-6);
@@ -1025,4 +1022,21 @@ test("uploaded label map keeps its detected label space across edits when erasin
     },
   });
   assert.deepEqual(customAfterErase.rois.map((r) => r.code), ["ROI7101"]);
+});
+
+test("custom labels keep their own colours in the editor when others are erased", async () => {
+  const { buildEditableLabelColormap, extractMuscleRois } = await import("../src/muscles.js");
+  const editToOrig = new Map([[1, 1], [2, 2], [3, 3]]);
+  const lutFor = (present, kept) => {
+    const data = Float32Array.from({ length: 90 }, (_, i) => (present.includes(1 + Math.floor(i / 30)) ? 1 + Math.floor(i / 30) : 0));
+    const rois = extractMuscleRois({ labelMapVolume: { dims: [30, 3, 1], affine: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], data } });
+    return buildEditableLabelColormap(editToOrig, rois, {}, kept);
+  };
+  const colors = (lut) => [1, 2, 3].map((id) => [lut.R[id], lut.G[id], lut.B[id]]);
+
+  const original = colors(lutFor([1, 2, 3]));
+  const kept = new Map(original.map((color, i) => [i + 1, { color }]));
+  assert.equal(new Set(original.map(String)).size, 3);
+  assert.deepEqual(colors(lutFor([2, 3], kept)), original);
+  assert.deepEqual(colors(lutFor([3], kept)), original);
 });

@@ -488,8 +488,10 @@ export function buildRoiDisplayColormap(rois = []) {
  * Build a NiiVue 1.0 drawing/overlay label colormap covering every remapped uint8
  * edit label 1..K (up to 254) so indices >= 7 are vivid and opaque during MaskEditor
  * sessions instead of transparent under NiiVue's default 7-color drawing palette.
+ * Labels of an earlier edit (`keptLabels`: original value -> { color }) keep their colour, because
+ * custom ROIs are coloured by position and move up when one before them is erased.
  */
-export function buildEditableLabelColormap(editToOrig, rois = [], editLabelNames = {}) {
+export function buildEditableLabelColormap(editToOrig, rois = [], editLabelNames = {}, keptLabels = new Map()) {
   const roiByOrig = new Map();
   for (const roi of rois ?? []) {
     for (const lv of roi.labelValues ?? []) roiByOrig.set(lv, roi);
@@ -509,9 +511,8 @@ export function buildEditableLabelColormap(editToOrig, rois = [], editLabelNames
   for (let editId = 1; editId <= maxEditId; editId++) {
     const orig = editToOrig.get(editId);
     const roi = orig !== undefined ? roiByOrig.get(orig) : null;
-    const rgb = Array.isArray(roi?.color) && roi.color.length >= 3
-      ? roi.color
-      : distinctColor(editId - 1);
+    const color = keptLabels.get(orig)?.color ?? roi?.color;
+    const rgb = Array.isArray(color) && color.length >= 3 ? color : distinctColor(editId - 1);
     R.push(rgb[0]);
     G.push(rgb[1]);
     B.push(rgb[2]);
