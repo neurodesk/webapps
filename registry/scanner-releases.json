@@ -28,9 +28,29 @@
           "recipe": "degibbs",
           "label": "Degibbs"
         },
+        "dwi2trx": {
+          "recipe": "dwi2trx",
+          "label": "DWI2TRX"
+        },
+        "dwicorrect": {
+          "recipe": "dwicorrect",
+          "label": "DWICorrect"
+        },
+        "dwidenoise": {
+          "recipe": "dwidenoise",
+          "label": "DWIDenoise"
+        },
         "easy-mp2rage": {
           "recipe": "mp2ragedenoise",
           "label": "MP2RAGE UNI denoising"
+        },
+        "hmc": {
+          "recipe": "hmc",
+          "label": "HMC"
+        },
+        "ivim-dki": {
+          "recipe": "ivim-dki",
+          "label": "IVIM-DKI"
         },
         "musclemap": {
           "recipe": "musclemap",
@@ -43,6 +63,10 @@
         "niimath": {
           "recipe": "niimath",
           "label": "niimath"
+        },
+        "noddi": {
+          "recipe": "noddi-webapp",
+          "label": "NODDI"
         },
         "qsmbly": {
           "recipe": "qsmxt",

@@ -3114,6 +3114,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "dwi2trx",
+          "label": "DWI2TRX"
+        },
         "pride": {
           "packageId": "dwi2trx",
           "label": "DWI2TRX",
@@ -3978,6 +3982,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "noddi-webapp",
+          "label": "NODDI"
+        },
         "pride": {
           "packageId": "noddi",
           "label": "NODDI",
@@ -4182,6 +4190,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "dwidenoise",
+          "label": "DWIDenoise"
+        },
         "pride": {
           "packageId": "dwidenoise",
           "label": "DWIDenoise",
@@ -4312,6 +4324,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "dwicorrect",
+          "label": "DWICorrect"
+        },
         "pride": {
           "packageId": "dwicorrect",
           "label": "DWI Correct",
@@ -4445,6 +4461,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "hmc",
+          "label": "HMC"
+        },
         "pride": {
           "packageId": "hmc",
           "label": "HMC",
@@ -7840,6 +7860,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "ivim-dki",
+          "label": "IVIM-DKI"
+        },
         "pride": {
           "packageId": "ivim-dki",
           "label": "IVIM & DKI",
