@@ -10,14 +10,11 @@ test.afterAll(async () => {
   await site?.close();
 });
 
-test('the app starts and its echo-time tags work when unpkg.com cannot be reached', async ({ page }) => {
+test('the app starts and its echo-time tags work when no other host can be reached', async ({ page }) => {
   const errors = [];
-  const cdnRequests = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.context().route(url => url.hostname === 'unpkg.com', route => {
-    cdnRequests.push(route.request().url());
-    return route.abort('connectionrefused');
-  });
+  // Tagify came from unpkg.com, and the app did not start without it.
+  await page.context().route(url => /^https?:$/.test(url.protocol) && url.origin !== site.origin, route => route.abort('connectionrefused'));
   await page.goto(site.origin);
   // The app enables its file input as the last step of starting.
   await expect(page.locator('#unifiedFiles')).toBeEnabled({ timeout: 20000 });
@@ -37,5 +34,4 @@ test('the app starts and its echo-time tags work when unpkg.com cannot be reache
   await expect(tags).toHaveText(['12.50']);
   expect(await page.evaluate(() => window.app.getEchoTimesFromInputs())).toEqual([12.5]);
   expect(errors).toEqual([]);
-  expect(cdnRequests).toEqual([]);
 });

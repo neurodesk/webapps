@@ -52,7 +52,6 @@ The page does make some network requests of its own. None of them carries image 
   view: the usual visitor metadata such as country, referrer and browser. It sets no cookies.
 - **Fonts.** The Inter font files come from Google Fonts (pinned in `css/inter.css`), which sees
   the request like any other web request. NiiVue and Tagify are served with the app.
-- **The QSMxT navigation bar.** `qsm-nav.js` is loaded from `qsmxt.github.io`.
 - **Deep-learning model weights**, downloaded from Hugging Face (`huggingface.co/qsmxt`) the first
   time you run a deep-learning method, then cached in your browser's IndexedDB.
 - **Example data**, downloaded from Hugging Face only if you click to load it.
