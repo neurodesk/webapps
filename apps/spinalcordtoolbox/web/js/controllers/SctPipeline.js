@@ -3,10 +3,18 @@ import { VERSION } from '../app/config.js';
 
 const VOLUME_EXT_RE = /\.(?:nii\.gz|nii|mgz|mgh|nrrd|nhdr|mhd|mha)$/i;
 
+function trimUnderscores(value) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '_') start++;
+  while (end > start && value[end - 1] === '_') end--;
+  return value.slice(start, end);
+}
+
 export function stageFileName(stage, taskId, sourceName) {
   const base = `${taskId || 'spinalcord'}_${stage}.nii`;
   const stem = sourceName
-    ? String(sourceName).replace(VOLUME_EXT_RE, '').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g, '')
+    ? trimUnderscores(String(sourceName).replace(VOLUME_EXT_RE, '').replace(/[^\p{L}\p{N}._-]+/gu, '_'))
     : '';
   return stem ? `${stem}_${base}` : base;
 }

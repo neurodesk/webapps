@@ -100,3 +100,21 @@ test('self-check reports the pinned runtimes and models', () => {
   assert.equal(report.niimath, '1.4.20260928');
   assert.deepEqual(report.models, ['16chan18cls', 'mindmap', 'mindsnap', 'mindmap-pve']);
 });
+
+test('an all-NaN float NIfTI is refused immediately before loading models or writing outputs', async (t) => {
+  const { root, cache, output } = await workspace(t);
+  const bad = join(root, 'all-nan.nii');
+  const buf = new Uint8Array(352 + 8 * 4);
+  const view = new DataView(buf.buffer);
+  view.setInt32(0, 348, true);
+  [3, 2, 2, 2, 1, 1, 1, 1].forEach((d, i) => view.setInt16(40 + i * 2, d, true));
+  view.setInt16(70, 16, true);
+  view.setInt16(72, 32, true);
+  view.setFloat32(108, 352, true);
+  for (let i = 0; i < 8; i++) view.setFloat32(352 + i * 4, NaN, true);
+  await writeFile(bad, buf);
+  const result = run([bad, output, '--cache-dir', cache, '--offline']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /no finite voxels/i);
+  await assert.rejects(readdir(output), { code: 'ENOENT' });
+});

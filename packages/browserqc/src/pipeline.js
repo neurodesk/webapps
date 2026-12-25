@@ -69,3 +69,221 @@ export function finishReport(report, { model, bids }) {
   report.provenance.segmentation = `brainchop ${model} (${MODELS[model].label})`;
   return report;
 }
+
+const isGzip = (bytes) => bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+const NATIVE_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/** Parse dimensions, datatype, voxel offset and scaling from an uncompressed NIfTI-1 (348) or NIfTI-2 (540) header. */
+export function parseScalar3dNiftiHeaderBytes(bytes) {
+  if (bytes.byteLength < 348) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const leSize = view.getInt32(0, true);
+  const beSize = view.getInt32(0, false);
+  if (leSize === 348 || beSize === 348) {
+    const littleEndian = leSize === 348;
+    const dims = Array.from({ length: 8 }, (_, i) => view.getInt16(40 + i * 2, littleEndian));
+    return {
+      version: 1,
+      headerSize: 348,
+      littleEndian,
+      dims,
+      datatype: view.getInt16(70, littleEndian),
+      voxOffset: view.getFloat32(108, littleEndian),
+      sclSlope: view.getFloat32(112, littleEndian),
+      sclInter: view.getFloat32(116, littleEndian),
+    };
+  }
+  if ((leSize === 540 || beSize === 540) && bytes.byteLength >= 540) {
+    const littleEndian = leSize === 540;
+    const dims = Array.from({ length: 8 }, (_, i) => Number(view.getBigInt64(16 + i * 8, littleEndian)));
+    return {
+      version: 2,
+      headerSize: 540,
+      littleEndian,
+      dims,
+      datatype: view.getInt16(12, littleEndian),
+      voxOffset: Number(view.getBigInt64(168, littleEndian)),
+      sclSlope: view.getFloat64(176, littleEndian),
+      sclInter: view.getFloat64(184, littleEndian),
+    };
+  }
+  return null;
+}
+
+async function gunzipPrefix(source, maxBytes) {
+  const blob = source instanceof Uint8Array ? new Blob([source]) : source;
+  const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'));
+  const reader = stream.getReader();
+  const collected = new Uint8Array(maxBytes);
+  let offset = 0;
+  try {
+    while (offset < maxBytes) {
+      const { value, done } = await reader.read();
+      if (done || !value) break;
+      const take = Math.min(value.byteLength, maxBytes - offset);
+      collected.set(value.subarray(0, take), offset);
+      offset += take;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return collected.subarray(0, offset);
+}
+
+/** Read a NIfTI-1 or NIfTI-2 header (plain or gzipped) from a Blob or Uint8Array without decoding the whole image. */
+export async function readScalar3dNiftiHeader(source) {
+  const head = source instanceof Uint8Array
+    ? source.subarray(0, Math.min(source.byteLength, 1024))
+    : new Uint8Array(await source.slice(0, 1024).arrayBuffer());
+  if (head.byteLength < 2) return null;
+  if (!isGzip(head)) return parseScalar3dNiftiHeaderBytes(head);
+  return parseScalar3dNiftiHeaderBytes(await gunzipPrefix(source, 544));
+}
+
+/** Reject 4D (frames > 1), non-3D, or RGB/complex NIfTI inputs before segmentation. */
+export function validateScalar3dNiftiHeader(header) {
+  const rank = Math.max(1, Math.min(7, Number(header.dims[0]) || 0));
+  let frames = 1;
+  for (let axis = 4; axis <= rank; axis++) {
+    frames *= Math.max(1, Number(header.dims[axis]) || 1);
+  }
+  if (frames > 1) {
+    return `This image has ${frames} volumes. Choose one 3D T1-weighted image.`;
+  }
+  const spatialCount = Math.min(rank, 3);
+  const spatial = [];
+  for (let axis = 1; axis <= spatialCount; axis++) spatial.push(Number(header.dims[axis]) || 0);
+  const dimensionality = spatial.length === 3 && spatial[2] === 1 ? 2 : spatial.length;
+  if (dimensionality !== 3) {
+    return `This image is ${spatial.slice(0, dimensionality).join(' × ')}, not a 3D volume. Choose one 3D T1-weighted image.`;
+  }
+  if (header.datatype === 128 || header.datatype === 2304 || header.datatype === 32 || header.datatype === 1792) {
+    return `This image is not a scalar 3D volume (datatype ${header.datatype}). Choose one 3D T1-weighted image.`;
+  }
+  return null;
+}
+
+export function formatNonFiniteWarning(nonFiniteCount) {
+  return `replaced ${nonFiniteCount} non-finite (NaN/Inf) ${nonFiniteCount === 1 ? 'voxel' : 'voxels'} with 0`;
+}
+
+/**
+ * Scan float32/float64 NIfTI bytes and replace non-finite (NaN/Inf) voxels with physical 0
+ * in a copy used for calculation. Integer images skip the scan completely, and clean float
+ * images return the exact input bytes untouched. Throws if no finite voxel exists or if
+ * intensity contrast is zero after replacement.
+ */
+export async function sanitizeNiftiNonFinite(bytes) {
+  const header = await readScalar3dNiftiHeader(bytes);
+  if (!header || (header.datatype !== 16 && header.datatype !== 64)) {
+    return { bytes, nonFiniteCount: 0 };
+  }
+  const gzipped = isGzip(bytes);
+  const raw = gzipped
+    ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+    : bytes;
+  const parsed = parseScalar3dNiftiHeaderBytes(raw);
+  if (!parsed) return { bytes, nonFiniteCount: 0 };
+  const elemBytes = parsed.datatype === 64 ? 8 : 4;
+  const voxOffset = Math.trunc(parsed.voxOffset);
+  const rank = Math.max(1, Math.min(7, Number(parsed.dims[0]) || 0));
+  let count = 1;
+  for (let axis = 1; axis <= rank; axis++) {
+    const dim = Number(parsed.dims[axis]) || 1;
+    if (dim <= 0) return { bytes, nonFiniteCount: 0 };
+    count *= dim;
+  }
+  if (!Number.isFinite(voxOffset) || voxOffset < parsed.headerSize || voxOffset + count * elemBytes > raw.byteLength) {
+    return { bytes, nonFiniteCount: 0 };
+  }
+  const scaled = Number.isFinite(parsed.sclSlope) && parsed.sclSlope !== 0;
+  const inter = scaled && Number.isFinite(parsed.sclInter) ? parsed.sclInter : 0;
+  const candidateZero = scaled && inter !== 0 ? -inter / parsed.sclSlope : 0;
+  const rawZero = Number.isFinite(candidateZero) && candidateZero !== 0 ? candidateZero : 0;
+
+  const alignedNative = parsed.littleEndian === NATIVE_LITTLE_ENDIAN && (raw.byteOffset + voxOffset) % elemBytes === 0;
+  const typed = alignedNative
+    ? (elemBytes === 8
+      ? new Float64Array(raw.buffer, raw.byteOffset + voxOffset, count)
+      : new Float32Array(raw.buffer, raw.byteOffset + voxOffset, count))
+    : null;
+  const view = typed ? null : new DataView(raw.buffer, raw.byteOffset + voxOffset, count * elemBytes);
+
+  let nonFiniteCount = 0;
+  let finiteCount = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  if (typed) {
+    for (let i = 0; i < count; i++) {
+      const value = typed[i];
+      if (!Number.isFinite(value)) {
+        nonFiniteCount++;
+      } else {
+        finiteCount++;
+        if (value < min) min = value;
+        if (value > max) max = value;
+      }
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const value = elemBytes === 8
+        ? view.getFloat64(i * 8, parsed.littleEndian)
+        : view.getFloat32(i * 4, parsed.littleEndian);
+      if (!Number.isFinite(value)) {
+        nonFiniteCount++;
+      } else {
+        finiteCount++;
+        if (value < min) min = value;
+        if (value > max) max = value;
+      }
+    }
+  }
+
+  if (finiteCount === 0) {
+    throw new Error('This image has no finite voxels (all values are NaN or infinity).');
+  }
+  const effectiveMin = nonFiniteCount > 0 ? Math.min(min, rawZero) : min;
+  const effectiveMax = nonFiniteCount > 0 ? Math.max(max, rawZero) : max;
+  if (effectiveMin === effectiveMax) {
+    throw new Error(
+      nonFiniteCount > 0
+        ? 'This image has no intensity contrast after replacing non-finite voxels with 0.'
+        : 'This image has no intensity contrast (every voxel has the same value).',
+    );
+  }
+  if (nonFiniteCount === 0) {
+    return { bytes, nonFiniteCount: 0 };
+  }
+
+  // `raw` is already a fresh buffer when decompressed; copy only when input was uncompressed.
+  const out = gzipped ? raw : raw.slice();
+  const outAligned = parsed.littleEndian === NATIVE_LITTLE_ENDIAN && (out.byteOffset + voxOffset) % elemBytes === 0;
+  if (outAligned) {
+    const outTyped = elemBytes === 8
+      ? new Float64Array(out.buffer, out.byteOffset + voxOffset, count)
+      : new Float32Array(out.buffer, out.byteOffset + voxOffset, count);
+    for (let i = 0; i < count; i++) {
+      if (!Number.isFinite(outTyped[i])) outTyped[i] = rawZero;
+    }
+  } else {
+    const outView = new DataView(out.buffer, out.byteOffset + voxOffset, count * elemBytes);
+    for (let i = 0; i < count; i++) {
+      const value = elemBytes === 8
+        ? outView.getFloat64(i * 8, parsed.littleEndian)
+        : outView.getFloat32(i * 4, parsed.littleEndian);
+      if (!Number.isFinite(value)) {
+        if (elemBytes === 8) outView.setFloat64(i * 8, rawZero, parsed.littleEndian);
+        else outView.setFloat32(i * 4, rawZero, parsed.littleEndian);
+      }
+    }
+  }
+  const hdrView = new DataView(out.buffer, out.byteOffset, parsed.headerSize);
+  if (parsed.version === 1) {
+    if (!Number.isFinite(hdrView.getFloat32(124, parsed.littleEndian))) hdrView.setFloat32(124, 0, parsed.littleEndian);
+    if (!Number.isFinite(hdrView.getFloat32(128, parsed.littleEndian))) hdrView.setFloat32(128, 0, parsed.littleEndian);
+  } else {
+    if (!Number.isFinite(hdrView.getFloat64(192, parsed.littleEndian))) hdrView.setFloat64(192, 0, parsed.littleEndian);
+    if (!Number.isFinite(hdrView.getFloat64(200, parsed.littleEndian))) hdrView.setFloat64(200, 0, parsed.littleEndian);
+  }
+  return { bytes: out, nonFiniteCount };
+}

@@ -27,3 +27,25 @@ export type QcTissues = (
 export declare function qcTissues(segmentation: Segmentation, model: Model): QcTissues;
 
 export declare function finishReport<T extends { provenance: Record<string, unknown> }>(report: T, options: { model: Model; bids: unknown }): T;
+
+export interface NiftiHeaderSummary {
+  version: 1 | 2;
+  headerSize: 348 | 540;
+  littleEndian: boolean;
+  dims: ArrayLike<number>;
+  datatype: number;
+  voxOffset: number;
+  sclSlope: number;
+  sclInter: number;
+}
+
+export interface SanitizeNiftiResult {
+  bytes: Uint8Array;
+  nonFiniteCount: number;
+}
+
+export declare function parseScalar3dNiftiHeaderBytes(bytes: Uint8Array): NiftiHeaderSummary | null;
+export declare function readScalar3dNiftiHeader(source: Blob | Uint8Array): Promise<NiftiHeaderSummary | null>;
+export declare function validateScalar3dNiftiHeader(header: Pick<NiftiHeaderSummary, 'dims' | 'datatype'>): string | null;
+export declare function formatNonFiniteWarning(nonFiniteCount: number): string;
+export declare function sanitizeNiftiNonFinite(bytes: Uint8Array): Promise<SanitizeNiftiResult>;

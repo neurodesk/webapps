@@ -48,77 +48,14 @@ const TISSUES: { key: string; label: string; compositionLabel?: string; desc: st
   },
 ]
 
-export interface NiftiHeaderSummary {
-  dims: ArrayLike<number>
-  datatype: number
-}
-
-/** Parse dims and datatype from an uncompressed NIfTI-1 (348) or NIfTI-2 (540) header. */
-export function parseScalar3dNiftiHeaderBytes(bytes: Uint8Array): NiftiHeaderSummary | null {
-  if (bytes.byteLength < 348) return null
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const leSize = view.getInt32(0, true)
-  const beSize = view.getInt32(0, false)
-  if (leSize === 348 || beSize === 348) {
-    const le = leSize === 348
-    const dims = Array.from({ length: 8 }, (_, i) => view.getInt16(40 + i * 2, le))
-    return { dims, datatype: view.getInt16(70, le) }
-  }
-  if ((leSize === 540 || beSize === 540) && bytes.byteLength >= 540) {
-    const le = leSize === 540
-    const dims = Array.from({ length: 8 }, (_, i) => Number(view.getBigInt64(16 + i * 8, le)))
-    return { dims, datatype: view.getInt16(12, le) }
-  }
-  return null
-}
-
-/** Read the NIfTI-1 or NIfTI-2 header (plain or gzipped) without decoding the whole file. */
-export async function readScalar3dNiftiHeader(file: Blob): Promise<NiftiHeaderSummary | null> {
-  const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer())
-  if (head.byteLength < 2) return null
-  if (head[0] !== 0x1f || head[1] !== 0x8b) {
-    return parseScalar3dNiftiHeaderBytes(head)
-  }
-  const stream = file.stream().pipeThrough(new DecompressionStream('gzip'))
-  const reader = stream.getReader()
-  const collected = new Uint8Array(544)
-  let offset = 0
-  try {
-    while (offset < 544) {
-      const { value, done } = await reader.read()
-      if (done || !value) break
-      const take = Math.min(value.byteLength, 544 - offset)
-      collected.set(value.subarray(0, take), offset)
-      offset += take
-    }
-  } finally {
-    await reader.cancel().catch(() => {})
-  }
-  return parseScalar3dNiftiHeaderBytes(collected.subarray(0, offset))
-}
-
-/** Reject 4D (frames > 1), non-3D, or RGB/complex NIfTI inputs before segmentation. */
-export function validateScalar3dNiftiHeader(header: NiftiHeaderSummary): string | null {
-  const rank = Math.max(1, Math.min(7, Number(header.dims[0]) || 0))
-  let frames = 1
-  for (let axis = 4; axis <= rank; axis++) {
-    frames *= Math.max(1, Number(header.dims[axis]) || 1)
-  }
-  if (frames > 1) {
-    return `This image has ${frames} volumes. Choose one 3D T1-weighted image.`
-  }
-  const spatialCount = Math.min(rank, 3)
-  const spatial: number[] = []
-  for (let axis = 1; axis <= spatialCount; axis++) spatial.push(Number(header.dims[axis]) || 0)
-  const dimensionality = spatial.length === 3 && spatial[2] === 1 ? 2 : spatial.length
-  if (dimensionality !== 3) {
-    return `This image is ${spatial.slice(0, dimensionality).join(' × ')}, not a 3D volume. Choose one 3D T1-weighted image.`
-  }
-  if (header.datatype === 128 || header.datatype === 2304 || header.datatype === 32 || header.datatype === 1792) {
-    return `This image is not a scalar 3D volume (datatype ${header.datatype}). Choose one 3D T1-weighted image.`
-  }
-  return null
-}
+export {
+  formatNonFiniteWarning,
+  parseScalar3dNiftiHeaderBytes,
+  readScalar3dNiftiHeader,
+  sanitizeNiftiNonFinite,
+  validateScalar3dNiftiHeader,
+} from '@neurodesk/browserqc'
+export type { NiftiHeaderSummary, SanitizeNiftiResult } from '@neurodesk/browserqc'
 
 // 3 significant figures, trailing zeros trimmed; nan/inf → em dash.
 function num(v: number): string {
