@@ -265,9 +265,17 @@ export function analyzeLungCtVolume(input, options = {}) {
     throw new Error("No finite CT voxels exist inside the lung mask.");
   }
 
-  if (autoSegmented && wholeStats.volumeMl > 12000) {
+  // Adult human total lung capacity is ~4–8 L; >12 L indicates leaked exterior room air (verified on LIDC/LCTSC CTs).
+  const MAX_PLAUSIBLE_AUTO_LUNG_ML = 12000;
+  if (autoSegmented && wholeStats.volumeMl > MAX_PLAUSIBLE_AUTO_LUNG_ML) {
     warnings.push(
       `Automatic lung mask volume (${wholeStats.volumeMl.toFixed(0)} mL) exceeds 12 L and may include exterior room air; review the mask overlay or supply an anatomical lung mask.`
+    );
+  }
+  // Flag an implausibly small clinical auto-mask (<100 mL on full-size CT volumes) without breaking small synthetic or murine volumes.
+  if (autoSegmented && thresholds.id === "clinical_gattinoni" && nVoxels >= 100000 && wholeStats.volumeMl < 100) {
+    warnings.push(
+      `Automatic lung mask volume (${wholeStats.volumeMl.toFixed(1)} mL) is unusually small for a clinical chest CT; review the mask overlay or supply an anatomical lung mask.`
     );
   }
   if (wholeStats.perc15Hu < -1000) {

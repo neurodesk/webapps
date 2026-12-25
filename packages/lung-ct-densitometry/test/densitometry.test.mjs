@@ -295,4 +295,53 @@ describe("axial axis orientation, sheared affine volume, and automatic lung segm
     assert.ok(resZero.diagnostics.exteriorFillVoxels > 0);
     assert.ok(resNan.diagnostics.exteriorFillVoxels > 0);
   });
+
+  it("preserves lungs touching 0/NaN fill (lungs-only, clipped [-1000, 0], round FOV) and rejects tiny speckle masks", () => {
+    const dims = [24, 24, 10];
+    const [nx, ny, nz] = dims;
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+
+    // 1. Lungs-only CT with 0 HU or NaN everywhere outside the lungs (384 lung voxels at -750 HU)
+    for (const outside of [0, Number.NaN]) {
+      const vol = new Float32Array(nx * ny * nz).fill(outside);
+      for (let z = 2; z <= 7; z++) {
+        for (let y = 8; y <= 15; y++) {
+          for (let x = 8; x <= 15; x++) vol[ix(x, y, z)] = -750;
+        }
+      }
+      const res = analyzeLungCtVolume({ data: vol, dims, spacingMm: [1, 1, 1] });
+      assert.equal(res.roiSummary[0].voxelCount, 384, `lungs-only (${outside}) must keep full lung`);
+      assert.ok(Math.abs(res.roiSummary[0].meanHu - -750) < 1e-6);
+    }
+
+    // 2. Chest CT clipped to [-1000, 0] where soft-tissue torso (0 HU) touches border and lung directly
+    const clipped = new Float32Array(nx * ny * nz).fill(-1000);
+    for (let z = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++) {
+          // Soft tissue reaching bottom border (y >= 6, x in 6..17) clipped to 0 HU
+          if (x >= 6 && x <= 17 && y >= 6) clipped[ix(x, y, z)] = 0;
+        }
+      }
+    }
+    for (let z = 2; z <= 7; z++) {
+      for (let y = 8; y <= 15; y++) {
+        for (let x = 8; x <= 15; x++) clipped[ix(x, y, z)] = -760;
+      }
+    }
+    const resClipped = analyzeLungCtVolume({ data: clipped, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resClipped.roiSummary[0].voxelCount, 384);
+    assert.ok(Math.abs(resClipped.roiSummary[0].meanHu - -760) < 1e-6);
+
+    // 3. Degenerate speckle-only volume (only 4 enclosed air voxels) must be refused instead of reporting 0.004 mL
+    const speckle = new Float32Array(nx * ny * nz).fill(50);
+    speckle[ix(12, 12, 5)] = -700;
+    speckle[ix(13, 12, 5)] = -700;
+    speckle[ix(12, 13, 5)] = -700;
+    speckle[ix(13, 13, 5)] = -700;
+    assert.throws(
+      () => analyzeLungCtVolume({ data: speckle, dims, spacingMm: [1, 1, 1] }),
+      /too small to represent a lung volume/
+    );
+  });
 });
