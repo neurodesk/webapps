@@ -1,10 +1,47 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELION_COMMANDS, RELION_DEFINITION, validateRelionSpec } from '@neurodesk/cryo-em';
-import { INPUT_TEXT, OPTION_TEXT, STEPS, classSelectionInputs, defaultInput, finalIterationFirst, inputChoices, parseOption, stepForm, typeLabel } from '../src/steps.js';
+import { INPUT_TEXT, OPTION_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, defaultInput, finalResultFirst, forgetProjectFiles, inputChoices, isClassAverages, parseOption, shownInput, stepForm, typeLabel } from '../src/steps.js';
 import { EXAMPLE_SETTINGS, exampleMovies } from '../src/example.js';
 
 const PROJECT = '0123456789abcdef0123456789abcdef';
+
+const iterations = (numbers, endings) => numbers.flatMap(number => endings.map(ending => `run_it${String(number).padStart(3, '0')}_${ending}`));
+
+// The files of a tutorial project as RELION 5.1.1 names them. The .mrc files are
+// all that a 20-iteration initial model and an 18-iteration refinement wrote.
+const TUTORIAL_OUTPUTS = {
+  'Import/job001': ['movies.star'],
+  'MotionCorr/job002': ['corrected_micrographs.star', 'logfile.pdf', 'Movies/20170629_00021_frameImage.star'],
+  'CtfFind/job003': ['micrographs_ctf.star', 'logfile.pdf'],
+  'AutoPick/job004': ['autopick.star', 'summary.star', 'logfile.pdf', 'Movies/20170629_00021_frameImage_autopick.star'],
+  'Extract/job005': ['particles.star', 'Movies/20170629_00021_frameImage.mrcs'],
+  'Class2D/job006': iterations([0, 10, 20, 30, 40], ['classes.mrcs', '1moment.mrcs', '2moment.mrcs', 'data.star', 'model.star', 'optimiser.star', 'sampling.star']),
+  'Select/job007': ['particles.star', 'class_averages.star', 'rank_optimiser.star'],
+  'InitialModel/job008': [
+    'initial_model.mrc',
+    ...iterations([0, 10, 20], ['1moment001.mrc', '1moment002.mrc', '2moment001.mrc', 'class001.mrc', 'data.star', 'model.star', 'optimiser.star', 'sampling.star']),
+  ],
+  'Refine3D/job009': [
+    'run_class001.mrc', 'run_half1_class001_unfil.mrc', 'run_half2_class001_unfil.mrc', 'run_data.star', 'run_model.star', 'run_optimiser.star',
+    ...iterations([...Array(19).keys()], ['half1_class001.mrc', 'half2_class001.mrc', 'data.star', 'half1_model.star', 'half2_model.star', 'optimiser.star']),
+  ],
+  'MaskCreate/job010': ['mask.mrc'],
+};
+
+/** The project's jobs, oldest first, up to and including one directory. */
+function tutorialJobs(last = 'MaskCreate/job010') {
+  const directories = Object.keys(TUTORIAL_OUTPUTS);
+  return directories.slice(0, directories.indexOf(last) + 1).map(directory => ({
+    id: directory,
+    directory,
+    status: 'succeeded',
+    outputs: TUTORIAL_OUTPUTS[directory].map(name => ({ name: `${directory}/${name}` })).sort((a, b) => (a.name < b.name ? -1 : 1)),
+  }));
+}
+
+const formInput = (command, name, options) => stepForm(command, { options }).inputs.find(input => input.name === name);
+const choicePaths = (input, jobs) => inputChoices(input, jobs).map(choice => choice.path);
 
 test('the steps are every relion command in pipeline order, each option and input with words', () => {
   assert.deepEqual(STEPS.map(step => step.command), [...RELION_COMMANDS]);
@@ -47,6 +84,85 @@ test('inputs default to the newest succeeded job of an allowed type, files in it
   assert.equal(defaultInput(half, refine), 'Refine3D/job009/run_half1_class001_unfil.mrc');
 });
 
+test('every step starts with the final file of the job before it', () => {
+  const expected = {
+    'motioncorr.movies': 'Import/job001/movies.star',
+    'ctffind.micrographs': 'MotionCorr/job002/corrected_micrographs.star',
+    'autopick.micrographs': 'CtfFind/job003/micrographs_ctf.star',
+    'extract.micrographs': 'CtfFind/job003/micrographs_ctf.star',
+    'extract.coordinates': 'AutoPick/job004/autopick.star',
+    'class2d.particles': 'Select/job007/particles.star',
+    'select.optimiser': 'Class2D/job006/run_it040_optimiser.star',
+    'select.particles': 'Class2D/job006/run_it040_data.star',
+    'initialmodel.particles': 'Select/job007/particles.star',
+    'refine3d.particles': 'Select/job007/particles.star',
+    'refine3d.reference': 'InitialModel/job008/initial_model.mrc',
+    'maskcreate.map': 'Refine3D/job009/run_class001.mrc',
+    'postprocess.halfMap': 'Refine3D/job009/run_half1_class001_unfil.mrc',
+    'postprocess.mask': 'MaskCreate/job010/mask.mrc',
+  };
+  const jobs = tutorialJobs();
+  const defaults = {};
+  for (const [command, entry] of Object.entries(RELION_DEFINITION.commands)) {
+    for (const [name, input] of Object.entries(entry.inputs)) {
+      if (input.accept.includes('path') && !input.optional) defaults[`${command}.${name}`] = defaultInput(input, jobs);
+    }
+  }
+  assert.deepEqual(defaults, expected);
+});
+
+test('the reference map is the initial model; its iterations stay selectable and gradient moments are no maps', () => {
+  assert.deepEqual(choicePaths(formInput('refine3d', 'reference'), tutorialJobs()), [
+    'InitialModel/job008/initial_model.mrc',
+    'InitialModel/job008/run_it020_class001.mrc',
+    'InitialModel/job008/run_it010_class001.mrc',
+    'InitialModel/job008/run_it000_class001.mrc',
+  ]);
+});
+
+test('the map to mask is the final map; half maps, iterations and initial models stay selectable', () => {
+  const map = formInput('maskcreate', 'map');
+  const paths = choicePaths(map, tutorialJobs());
+  assert.deepEqual(paths.slice(0, 5), [
+    'Refine3D/job009/run_class001.mrc',
+    'Refine3D/job009/run_half1_class001_unfil.mrc',
+    'Refine3D/job009/run_half2_class001_unfil.mrc',
+    'Refine3D/job009/run_it018_half1_class001.mrc',
+    'Refine3D/job009/run_it018_half2_class001.mrc',
+  ]);
+  assert.equal(paths.length, 3 + 2 * 19 + 4);
+  assert.deepEqual(paths.filter(path => /moment/.test(path)), []);
+  assert.equal(defaultInput(map, tutorialJobs('InitialModel/job008')), 'InitialModel/job008/initial_model.mrc');
+});
+
+test('a mask uploaded for a refinement is not offered as a map', () => {
+  const refine = { id: 'r', directory: 'Refine3D/job009', status: 'succeeded', outputs: [{ name: 'Refine3D/job009/mask.mrc' }, { name: 'Refine3D/job009/run_class001.mrc' }] };
+  assert.deepEqual(choicePaths(formInput('maskcreate', 'map'), [refine]), ['Refine3D/job009/run_class001.mrc']);
+});
+
+test('post-processing takes the final half maps over the ones a solvent-corrected FSC writes every iteration', () => {
+  const names = ['run_half1_class001_unfil.mrc', 'run_half2_class001_unfil.mrc', ...iterations([0, 12], ['half1_class001_unfil.mrc', 'half2_class001_unfil.mrc'])];
+  const refine = { id: 'r', directory: 'Refine3D/job009', status: 'succeeded', outputs: names.map(name => ({ name: `Refine3D/job009/${name}` })) };
+  const halfMap = formInput('postprocess', 'halfMap');
+  assert.equal(defaultInput(halfMap, [refine]), 'Refine3D/job009/run_half1_class001_unfil.mrc');
+  assert.deepEqual(choicePaths(halfMap, [refine]), [
+    'Refine3D/job009/run_half1_class001_unfil.mrc',
+    'Refine3D/job009/run_half2_class001_unfil.mrc',
+    'Refine3D/job009/run_it012_half1_class001_unfil.mrc',
+    'Refine3D/job009/run_it012_half2_class001_unfil.mrc',
+    'Refine3D/job009/run_it000_half1_class001_unfil.mrc',
+    'Refine3D/job009/run_it000_half2_class001_unfil.mrc',
+  ]);
+  assert.deepEqual(choicePaths(formInput('maskcreate', 'map'), [refine]), choicePaths(halfMap, [refine]), 'a mask can be made from any of them');
+});
+
+test('picking is not offered the imported movies', () => {
+  const jobs = tutorialJobs('MotionCorr/job002');
+  assert.deepEqual(choicePaths(formInput('autopick', 'micrographs'), jobs), ['MotionCorr/job002/corrected_micrographs.star']);
+  const imported = { id: 'i', directory: 'Import/job003', status: 'succeeded', outputs: [{ name: 'Import/job003/micrographs.star' }] };
+  assert.equal(defaultInput(formInput('autopick', 'micrographs'), [...jobs, imported]), 'Import/job003/micrographs.star');
+});
+
 test('Class2D outputs default to the final iteration; clicked classes take their own iteration\'s files', () => {
   const names = ['000', '025', '100'].flatMap(it => ['classes.mrcs', 'data.star', 'optimiser.star'].map(end => `Class2D/job006/run_it${it}_${end}`));
   const outputs = names.map(name => ({ name }));
@@ -55,7 +171,7 @@ test('Class2D outputs default to the final iteration; clicked classes take their
   const ranker = stepForm('select', { options: { mode: 'ranker' } }).inputs[0];
   assert.equal(defaultInput(select, jobs), 'Class2D/job006/run_it100_data.star');
   assert.equal(defaultInput(ranker, jobs), 'Class2D/job006/run_it100_optimiser.star');
-  assert.equal([...names].sort(finalIterationFirst).find(name => name.endsWith('_classes.mrcs')), 'Class2D/job006/run_it100_classes.mrcs');
+  assert.equal([...names].sort(finalResultFirst).find(name => name.endsWith('_classes.mrcs')), 'Class2D/job006/run_it100_classes.mrcs');
   assert.deepEqual(classSelectionInputs('Class2D/job006/run_it025_classes.mrcs', outputs), {
     particles: 'Class2D/job006/run_it025_data.star',
     optimiser: 'Class2D/job006/run_it025_optimiser.star',
@@ -63,6 +179,53 @@ test('Class2D outputs default to the final iteration; clicked classes take their
   assert.deepEqual(classSelectionInputs('Class2D/job006/run_it100_classes.mrcs', outputs.filter(output => !output.name.includes('_it100_data'))), {
     optimiser: 'Class2D/job006/run_it100_optimiser.star',
   });
+});
+
+test('only the averages a 2D classification wrote are class averages', () => {
+  assert.equal(isClassAverages('Class2D/job006/run_it025_classes.mrcs'), true);
+  assert.equal(isClassAverages('Class2D/job006/run_it025_1moment.mrcs'), false);
+  assert.equal(isClassAverages('Extract/job005/Movies/m_classes.mrcs'), false);
+  assert.equal(isClassAverages('run_it025_classes.mrcs'), false, 'a local file belongs to no job');
+});
+
+test('an input shows the chosen file while it can be chosen, else the default', () => {
+  const particles = formInput('select', 'particles', { mode: 'classes' });
+  const jobs = tutorialJobs();
+  assert.equal(shownInput(particles, undefined, jobs), 'Class2D/job006/run_it040_data.star');
+  assert.equal(shownInput(particles, 'Class2D/job006/run_it010_data.star', jobs), 'Class2D/job006/run_it010_data.star');
+  assert.equal(shownInput(particles, 'Class2D/job099/run_it010_data.star', jobs), 'Class2D/job006/run_it040_data.star');
+  assert.equal(shownInput(particles, 'Class2D/job006/run_it010_data.star', []), undefined);
+  const upload = { part: 'mask' };
+  assert.equal(shownInput(formInput('postprocess', 'mask'), upload, jobs), upload);
+  assert.equal(shownInput(formInput('postprocess', 'mask'), null, jobs), 'MaskCreate/job010/mask.mrc', 'a required input takes the first mask made');
+  assert.equal(shownInput(formInput('refine3d', 'mask'), null, jobs), null, 'None stays None');
+});
+
+test('another project keeps settings, data roots and uploads but no chosen project file', () => {
+  const values = {
+    import: { inputs: { movies: { root: 'examples', path: 'Movies', pattern: '*.tiff' } }, options: { angpix: 0.885 } },
+    refine3d: { inputs: { reference: 'InitialModel/job008/run_it010_class001.mrc', mask: { part: 'mask' } }, options: { sym: 'D2' } },
+  };
+  const expected = structuredClone(values);
+  delete expected.refine3d.inputs.reference;
+  forgetProjectFiles(values);
+  assert.deepEqual(values, expected);
+});
+
+test('classes belong to the particle file they were chosen for and to no other', () => {
+  const select = { inputs: {}, options: { mode: 'classes' } };
+  const file = { project: 'a', particles: 'Class2D/job006/run_it040_data.star', optimiser: 'Class2D/job006/run_it040_optimiser.star' };
+  assert.deepEqual(classesFor(select, file), [], 'nothing chosen contradicts no file');
+  chooseClassesFor(select, file, [1, 3]);
+  assert.deepEqual(select.inputs, { particles: file.particles, optimiser: file.optimiser });
+  assert.deepEqual(classesFor(select, file), [1, 3]);
+  assert.equal(classesFor(select, { ...file, particles: 'Class2D/job006/run_it010_data.star' }), null, 'another iteration');
+  assert.equal(classesFor(select, { ...file, particles: 'Class2D/job007/run_it040_data.star' }), null, 'another job');
+  assert.equal(classesFor(select, { ...file, project: 'b' }), null, 'the same path in another project');
+
+  chooseClassesFor(select, { project: 'a' }, [2]);
+  assert.equal(classesFor(select, { project: 'a' }), null, 'no particle file');
+  assert.equal(classesFor(select, file), null, 'a file that came later');
 });
 
 test('typed values parse to what the spec validation expects', () => {
@@ -81,7 +244,7 @@ test('the tutorial settings pass the servers\' validation', () => {
   assert.doesNotThrow(() => validateRelionSpec(spec('import')));
   assert.doesNotThrow(() => validateRelionSpec({ ...spec('motioncorr'), inputs: { ...EXAMPLE_SETTINGS.motioncorr.inputs, movies: 'Import/job001/movies.star' } }));
   for (const command of ['autopick', 'extract', 'class2d', 'initialmodel']) {
-    const inputs = Object.fromEntries(stepForm(command).inputs.filter(input => !input.optional).map(input => [input.name, `${input.from[0]}/job001/x${input.suffix}`]));
+    const inputs = Object.fromEntries(stepForm(command).inputs.filter(input => !input.optional).map(input => [input.name, defaultInput(input, tutorialJobs())]));
     assert.doesNotThrow(() => validateRelionSpec({ ...spec(command), inputs }), command);
   }
 });

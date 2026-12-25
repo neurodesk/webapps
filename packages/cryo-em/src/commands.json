@@ -186,7 +186,7 @@
       "jobType": "AutoPick",
       "launch": { "rule": "cpuRanks", "threadsPerRank": 1, "threads": false, "gpu": false },
       "inputs": {
-        "micrographs": { "accept": ["path"], "from": ["CtfFind", "MotionCorr", "Import"], "suffix": ".star" }
+        "micrographs": { "accept": ["path"], "from": ["CtfFind", "MotionCorr", "Import"], "suffix": ".star", "pattern": "micrographs(_ctf)?\\.star$" }
       },
       "options": {
         "logDiamMin": { "gui": "log_diam_min", "type": "number", "default": 200, "min": 1, "max": 10000 },
@@ -464,7 +464,7 @@
       "launch": { "rule": "refineRanks", "threads": true, "gpu": true },
       "inputs": {
         "particles": { "accept": ["path"], "from": ["Select", "Extract"], "suffix": "particles.star" },
-        "reference": { "accept": ["path"], "from": ["InitialModel"], "suffix": ".mrc" },
+        "reference": { "accept": ["path"], "from": ["InitialModel"], "suffix": ".mrc", "pattern": "(initial_model|_class[0-9]+)\\.mrc$" },
         "mask": { "accept": ["path", "part"], "from": ["MaskCreate"], "suffix": ".mrc", "optional": true }
       },
       "options": {
@@ -549,7 +549,7 @@
       "jobType": "MaskCreate",
       "launch": { "rule": "single", "threads": true, "gpu": false },
       "inputs": {
-        "map": { "accept": ["path"], "from": ["Refine3D", "InitialModel"], "suffix": ".mrc" }
+        "map": { "accept": ["path"], "from": ["Refine3D", "InitialModel"], "suffix": ".mrc", "pattern": "(initial_model|_class[0-9]+(_unfil)?)\\.mrc$" }
       },
       "options": {
         "lowpassFilter": { "gui": "lowpass_filter", "type": "number", "default": 15, "min": -1, "max": 1000 },

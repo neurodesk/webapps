@@ -274,25 +274,33 @@ export function jobType(directory) {
   return directory.split('/')[0];
 }
 
-/** RELION's iteration of a `run_itNNN_*` output; -1 for other files. */
+/**
+ * RELION's iteration of a `run_itNNN_*` output. A name without one is the job's
+ * final result (`run_class001.mrc`, `initial_model.mrc`), after every iteration.
+ */
 function iteration(name) {
   const match = /_it(\d+)_[^/]*$/.exec(name);
-  return match ? Number(match[1]) : -1;
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
-/** Sorts names by name, except that a later iteration comes before an earlier one. */
-export function finalIterationFirst(a, b) {
+/** Sorts a job's final results first, then later iterations before earlier ones, then by name. */
+export function finalResultFirst(a, b) {
   return iteration(b) - iteration(a) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
+/** Whether an output is a 2D classification's class averages, which stay a stack even with one class. */
+export function isClassAverages(name) {
+  return jobType(name) === 'Class2D' && name.endsWith('_classes.mrcs');
+}
+
 /**
- * The Class selection inputs that belong to a viewed class-average stack:
- * `run_itNNN_classes.mrcs` → that iteration's `_data.star` and `_optimiser.star`,
- * each only when the job wrote it.
+ * The Class selection inputs of one iteration, from its class averages or its
+ * particle file: `run_itNNN_classes.mrcs` → that iteration's `_data.star` and
+ * `_optimiser.star`, each only when the job wrote it.
  */
-export function classSelectionInputs(classes, outputs) {
+export function classSelectionInputs(file, outputs) {
   const names = new Set(outputs.map(output => output.name));
-  const prefix = classes.replace(/_classes\.mrcs$/, '');
+  const prefix = file.replace(/_(classes\.mrcs|data\.star)$/, '');
   const inputs = {};
   if (names.has(`${prefix}_data.star`)) inputs.particles = `${prefix}_data.star`;
   if (names.has(`${prefix}_optimiser.star`)) inputs.optimiser = `${prefix}_optimiser.star`;
@@ -301,7 +309,7 @@ export function classSelectionInputs(classes, outputs) {
 
 /**
  * Earlier outputs an input accepts, newest job first and, within a job, its
- * final iteration first: files directly in a succeeded job's directory whose
+ * final results first: files directly in a succeeded job's directory whose
  * type, suffix and pattern the input allows.
  * `jobs` are project jobs with their `outputs` (from GET /jobs/{id}).
  */
@@ -315,7 +323,7 @@ export function inputChoices(input, jobs) {
       .filter(name => name.startsWith(`${job.directory}/`) && !name.slice(job.directory.length + 1).includes('/'))
       .filter(name => !input.suffix || name.endsWith(input.suffix))
       .filter(name => !input.pattern || new RegExp(input.pattern).test(name))
-      .sort(finalIterationFirst);
+      .sort(finalResultFirst);
     for (const name of names) choices.push({ path: name, job: job.id, directory: job.directory });
   }
   return choices;
@@ -325,6 +333,36 @@ export function inputChoices(input, jobs) {
 export function defaultInput(input, jobs) {
   if (input.optional) return undefined;
   return inputChoices(input, jobs)[0]?.path;
+}
+
+/** The value an input shows: the user's choice while it can be chosen (null, for none, only when optional), else the default. */
+export function shownInput(input, chosen, jobs) {
+  const possible = chosen === null ? input.optional
+    : typeof chosen === 'object' || inputChoices(input, jobs).some(({ path }) => path === chosen);
+  return possible ? chosen : defaultInput(input, jobs);
+}
+
+/** Drops chosen project files: RELION numbers jobs from 1 in every project, so their paths repeat. */
+export function forgetProjectFiles(values) {
+  for (const { inputs } of Object.values(values)) {
+    for (const [name, value] of Object.entries(inputs)) if (typeof value === 'string') delete inputs[name];
+  }
+}
+
+/**
+ * Class numbers mean something only for the particle file they were chosen for,
+ * so Class selection keeps that file (`{ project, particles, optimiser }`) with them.
+ */
+export function chooseClassesFor(select, { project, particles, optimiser }, classes) {
+  select.classesFrom = `${project}/${particles}`;
+  select.options.classes = classes;
+  Object.assign(select.inputs, { particles, optimiser });
+}
+
+/** The classes chosen for this particle file, or null when they were chosen for another. */
+export function classesFor(select, { project, particles }) {
+  const { classes = [] } = select.options;
+  return !classes.length || (particles && select.classesFrom === `${project}/${particles}`) ? classes : null;
 }
 
 /** Parse what the user typed into an option's control. Empty is "use the default". */

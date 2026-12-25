@@ -5,6 +5,16 @@ import { displayRange, imagePixels, mrcImage, readMrc } from '../src/mrc.js';
 
 const bytes = buffer => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
 
+/** A file of zeros with the header fields given. */
+function mrcFile({ size: [nx, ny, nz], mode, mz, cell, ispg }) {
+  const buffer = new ArrayBuffer(1024 + nx * ny * nz * (mode === 12 ? 2 : 4));
+  const view = new DataView(buffer);
+  for (const [offset, value] of [[0, nx], [4, ny], [8, nz], [12, mode], [28, nx], [32, ny], [36, mz], [88, ispg]]) view.setInt32(offset, value, true);
+  cell.forEach((length, axis) => view.setFloat32(40 + 4 * axis, length, true));
+  view.setUint8(212, 0x44);
+  return buffer;
+}
+
 test('reads a float32 volume with its pixel size', () => {
   const data = Float32Array.from({ length: 4 * 3 * 2 }, (_, index) => index - 5);
   const mrc = readMrc(bytes(writeMrc({ nx: 4, ny: 3, nz: 2, data, angpix: 1.77 })));
@@ -15,9 +25,42 @@ test('reads a float32 volume with its pixel size', () => {
 
 test('an .mrcs stack is a stack and its images are addressed by index', () => {
   const data = Float32Array.from({ length: 2 * 2 * 3 }, (_, index) => index);
-  const mrc = readMrc(bytes(writeMrc({ nx: 2, ny: 2, nz: 3, data, stack: true })));
-  assert.equal(mrc.stack, true);
-  assert.deepEqual([...mrcImage(mrc, 2)], [8, 9, 10, 11]);
+  for (const stack of ['whole', 'appended']) {
+    const mrc = readMrc(bytes(writeMrc({ nx: 2, ny: 2, nz: 3, data, stack })), 'images.mrcs');
+    assert.equal(mrc.stack, true, stack);
+    assert.deepEqual([...mrcImage(mrc, 2)], [8, 9, 10, 11]);
+  }
+});
+
+// Headers RELION 5.1.1 wrote for the EMPIAR-10204 tutorial.
+test('RELION class averages (MZ = NZ) and extracted particles (MZ 1) are stacks', () => {
+  const averages = mrcFile({ size: [64, 64, 10], mode: 2, mz: 10, cell: [226.56, 226.56, 10], ispg: 0 });
+  const particles = mrcFile({ size: [64, 64, 243], mode: 12, mz: 1, cell: [226.56, 226.56, 1], ispg: 0 });
+  for (const [buffer, name, images] of [
+    [averages, 'Class2D/job006/run_it040_classes.mrcs', 10],
+    [averages, 'RUN_IT040_CLASSES.MRCS', 10],
+    [particles, 'Extract/job005/Movies/20170629_00021_frameImage.mrcs', 243],
+  ]) {
+    const mrc = readMrc(buffer, name);
+    assert.deepEqual([mrc.stack, mrc.nz], [true, images], name);
+    assert.ok(Math.abs(mrc.angpix - 3.54) < 1e-5, name);
+  }
+});
+
+test('a 3D map is a volume, also from RELION 5.0 and older, which leave ISPG 0', () => {
+  for (const ispg of [0, 1]) {
+    const map = mrcFile({ size: [64, 64, 64], mode: 2, mz: 64, cell: [226.56, 226.56, 226.56], ispg });
+    for (const name of ['run_class001.mrc', 'run_half1_class001_unfil.mrc', 'mask.mrc', 'initial_model.mrc', 'emd_2984.map']) {
+      assert.equal(readMrc(map, name).stack, false, `${name} with ISPG ${ispg}`);
+    }
+  }
+});
+
+test('ISPG 0 with MZ 1 is a stack under any name; one image is never a stack', () => {
+  const movie = mrcFile({ size: [4, 4, 24], mode: 2, mz: 1, cell: [4, 4, 1], ispg: 0 });
+  assert.equal(readMrc(movie, 'movie.mrc').stack, true);
+  const image = mrcFile({ size: [4, 4, 1], mode: 2, mz: 1, cell: [4, 4, 1], ispg: 0 });
+  assert.equal(readMrc(image, 'single.mrcs').stack, false);
 });
 
 test('reads float16, int16 and big-endian files', () => {

@@ -41,7 +41,7 @@ impl Fixture {
         }
         std::fs::write(
             root.join("gain.mrc"),
-            mrc::write(4, 4, 1, &[1.0; 16], 1.0, false, "gain"),
+            mrc::write(4, 4, 1, &[1.0; 16], 1.0, mrc::Content::Volume, "gain"),
         )
         .unwrap();
         let roots = vec![DataRoot::parse(&format!("facility={}", root.display())).unwrap()];
@@ -319,6 +319,12 @@ fn a_chain_from_import_to_postprocess_follows_real_references() {
         "Simulated run of: relion_align_symmetry --i InitialModel/job009/run_it010_model.star"
     )));
     assert_eq!(fixture.mrc("InitialModel/job009/initial_model.mrc").nz, 32);
+    for name in ["1moment001", "1moment002", "2moment001"] {
+        for iteration in ["000", "010"] {
+            let moment = fixture.mrc(&format!("InitialModel/job009/run_it{iteration}_{name}.mrc"));
+            assert_eq!((moment.nx, moment.ny, moment.nz), (34, 32, 32));
+        }
+    }
 
     let refine = fixture.run(
         "refine3d",
@@ -327,6 +333,12 @@ fn a_chain_from_import_to_postprocess_follows_real_references() {
     );
     assert!(refine.lines[0]
         .starts_with("Simulated run of: mpirun --bind-to none -np 3 relion_refine_mpi "));
+    assert_eq!(
+        fixture
+            .mrc("Refine3D/job010/run_it005_half2_class001.mrc")
+            .nx,
+        32
+    );
     fixture.run(
         "maskcreate",
         json!({ "map": "Refine3D/job010/run_class001.mrc" }),
@@ -423,7 +435,15 @@ fn image_indices_beyond_a_stack_fail() {
     let stack = fixture.file("Extract/job005/Movies/a.mrcs");
     std::fs::write(
         &stack,
-        mrc::write(32, 32, 3, &vec![0.0; 3 * 32 * 32], 1.0, true, "short"),
+        mrc::write(
+            32,
+            32,
+            3,
+            &vec![0.0; 3 * 32 * 32],
+            1.0,
+            mrc::Content::AppendedStack,
+            "short",
+        ),
     )
     .unwrap();
     let failed = fixture.run_with(

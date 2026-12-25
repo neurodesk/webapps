@@ -18,10 +18,10 @@ import {
 import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
 import { createNiftiFromData, createNiftiHeaderFromVolume, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { ComputeError } from '@neurodesk/webapp-components/compute';
-import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
+import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
-import { ENUM_TEXT, STEPS, classSelectionInputs, defaultInput, finalIterationFirst, inputChoices, jobType, parseOption, stepForm, stepLabel, typeLabel } from './steps.js';
+import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
 import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
@@ -45,12 +45,13 @@ const workspace = mountImagingWorkspace({
 });
 
 // 2. Viewer chrome: the image, class and FSC views above, the job log below.
+const VIEWS = [
+  { id: 'image', label: 'Image', active: true },
+  { id: 'classes', label: 'Classes' },
+  { id: 'fsc', label: 'FSC' },
+];
 const toolbar = createViewerToolbar({
-  views: [
-    { id: 'image', label: 'Image', active: true },
-    { id: 'classes', label: 'Classes' },
-    { id: 'fsc', label: 'FSC' },
-  ],
+  views: VIEWS,
   contrast: true, overlay: false, colormap: false, download: false, screenshot: false,
 });
 $('viewer').prepend(toolbar);
@@ -78,6 +79,10 @@ const state = {
   jobs: new Map(),
   command: 'import',
   values: Object.fromEntries(STEPS.map(step => [step.command, { inputs: {}, options: {}, profile: '' }])),
+  // The project whose files `values` names.
+  valuesProject: null,
+  // What the step form shows: its inputs, which a run submits exactly, and the file its class numbers belong to.
+  shown: { inputs: {}, file: {} },
   uploads: {},
   selectedJob: null,
   jobSelection: null,
@@ -191,8 +196,13 @@ const viewer = new NiiVue({ isDragDropEnabled: false });
 toolbar.contrast?.attach(viewer);
 let attached = null;
 let imageLoading = Promise.resolve();
-let displayedImage = null;
+// The image on display, as { image, label }: what loadVolumes needs to show it again, and its name.
+let displayed = null;
+// The address NiiVue gives the image the app itself loads; any other image is an agent's.
+let ownAddress = null;
 let activeView = 'image';
+// The stack in the Classes view; `source` names the job of class averages.
+let shownStack = null;
 
 function currentView(context) {
   const current = currentContext({ keys: [], channel: 'view' });
@@ -206,9 +216,51 @@ function viewerReady() {
     // Cryo-EM micrographs and macromolecular maps have no radiological patient axes.
     viewer.isOrientationTextVisible = false;
     viewer.isOrientCubeVisible = false;
-    viewer.createExtensionContext().on('locationChange', event => { if (pageActive) $('location').textContent = event.detail.string; });
+    const events = viewer.createExtensionContext();
+    events.on('locationChange', event => { if (pageActive) $('location').textContent = event.detail.string; });
+    events.on('volumeLoaded', ({ detail: { volume } }) => {
+      if (volume === viewer.volumes[0] && volume.url !== ownAddress) showAgentImage(volume);
+    });
+    automation.registerViewer('main', createNiivueAdapter(viewer, {
+      tabs: {
+        list: () => VIEWS.filter(({ id }) => state.views[id]).map(({ id, label }) => ({ id, label, active: id === activeView })),
+        select: id => {
+          requests.delete('view');
+          showView(id, state.views[id]);
+        },
+      },
+    }));
+  }).catch(error => {
+    // The next image opened tries again.
+    attached = null;
+    throw error;
   });
   return attached;
+}
+
+/** Shows a view that needs no image, and registers the viewer for agents all the same. */
+function showReport(view, label) {
+  showView(view, label);
+  viewerReady().catch(error => log.log(`Image viewer unavailable: ${error.message}`, 'warning'));
+}
+
+function showView(view, label) {
+  state.views[view] = label;
+  setView(view);
+}
+
+/** An image a browser agent loaded into NiiVue (viewers_niivue) replaces the app's own. */
+function showAgentImage(volume) {
+  requests.delete('view');
+  // NiiVue empties a volume it replaces, so keep a copy that still holds the pixels.
+  const { dims } = volume.hdr;
+  displayed = { image: { ...volume }, label: `${volume.name} · ${dims.slice(1, dims[3] > 1 ? 4 : 3).join(' × ')}` };
+  showView('image', displayed.label);
+}
+
+function loadImage(shown) {
+  ownAddress = shown && (shown.image.url.name ?? shown.image.url);
+  return viewer.loadVolumes(shown ? [shown.image] : []);
 }
 
 function renderTutorialPreview(preview) {
@@ -281,6 +333,7 @@ function renderTutorialPreview(preview) {
 
 function setView(view) {
   activeView = view;
+  $('viewerError').hidden = true;
   toolbar.setActive(view);
   const offlineTutorial = view === 'image' && !state.views.image && Boolean(state.tutorial?.preview) && !state.client;
   $('classView').hidden = view !== 'classes';
@@ -308,7 +361,7 @@ toolbar.addEventListener('nd-view-change', ({ detail }) => {
     setView(Object.keys(state.views).find(view => view === 'image' || state.views[view]) ?? 'image');
     return;
   }
-  setView(detail.value);
+  showView(detail.value, state.views[detail.value]);
 });
 
 /** An MRC image or map as a NIfTI that only feeds NiiVue; spacing is the pixel size. */
@@ -328,39 +381,47 @@ function showMrc(mrc, label, current) {
     await viewerReady();
     if (!current()) return;
     const file = displayFile(mrc, label.replace(/[^\w.-]+/g, '_'));
+    const volume = !mrc.stack && mrc.nz > 1;
+    const next = {
+      image: { url: file, name: file.name, colormap: 'gray' },
+      label: `${label} · ${mrc.nx} × ${mrc.ny}${volume ? ` × ${mrc.nz}` : ''} · ${mrc.angpix.toFixed(3)} Å/px`,
+    };
     try {
-      await viewer.loadVolumes([{ url: file, name: file.name, colormap: 'gray' }]);
+      await loadImage(next);
     } finally {
       // loadVolumes commits inside NiiVue after its own async decode. Restore the
       // last committed image if this request lost ownership during that decode.
       if (!current() && pageActive) {
-        await viewer.loadVolumes(displayedImage ? [{ url: displayedImage, name: displayedImage.name, colormap: 'gray' }] : []);
+        const restored = displayed;
+        await loadImage(restored);
+        // An agent's image may have landed before the restored one: name what NiiVue shows.
+        if (displayed !== restored && (viewer.volumes[0]?.url ?? null) === ownAddress) {
+          displayed = restored;
+          state.views.image = restored?.label ?? null;
+          setView(activeView);
+        }
       }
     }
     if (!current()) return;
-    displayedImage = file;
-    const volume = !mrc.stack && mrc.nz > 1;
+    displayed = next;
     viewer.sliceType = volume ? SLICE_TYPE.MULTIPLANAR : SLICE_TYPE.AXIAL;
     if (volume) {
       viewer.multiplanarType = MULTIPLANAR_TYPE.GRID;
       viewer.showRender = SHOW_RENDER.ALWAYS;
     }
-    state.views.image = `${label} · ${mrc.nx} × ${mrc.ny}${volume ? ` × ${mrc.nz}` : ''} · ${mrc.angpix.toFixed(3)} Å/px`;
-    $('viewerError').hidden = true;
-    setView('image');
+    showView('image', next.label);
   });
   return imageLoading;
 }
 
-function showStack(mrc, label, { job, name } = {}) {
-  const selectable = job && jobType(job.directory) === 'Class2D' && name.endsWith('_classes.mrcs');
-  const inputs = selectable ? classSelectionInputs(name, state.jobs.get(job.id)?.outputs ?? []) : {};
-  const chosen = new Set(inputs.particles && state.values.select.inputs.particles === inputs.particles ? state.values.select.options.classes ?? [] : []);
+/** Shows the images of a stack; the class averages of `job` are for choosing classes. */
+function showStack(mrc, label, job = null) {
   const count = Math.min(mrc.nz, 400);
+  const images = `${mrc.nz} image${mrc.nz === 1 ? '' : 's'}`;
   const canvas = document.createElement('canvas');
   canvas.width = mrc.nx;
   canvas.height = mrc.ny;
-  const cells = [];
+  const pictures = [];
   for (let index = 0; index < count; index += 1) {
     const image = mrcImage(mrc, index);
     // An <img>, because the shared stylesheet stretches every canvas in the viewer.
@@ -368,42 +429,71 @@ function showStack(mrc, label, { job, name } = {}) {
     const picture = document.createElement('img');
     picture.src = canvas.toDataURL();
     picture.alt = '';
+    pictures.push(picture);
+  }
+  shownStack = {
+    pictures,
+    summary: `${images}${mrc.nz > count ? `, the first ${count} shown` : ''}`,
+    source: job && isClassAverages(label) ? { job, name: label, owner: currentContext() } : null,
+    file: null,
+  };
+  renderStack();
+  showReport('classes', `${label} · ${images} of ${mrc.nx} × ${mrc.ny}`);
+}
+
+/** Why class averages cannot choose classes, or '' when they can. */
+function selectionProblem({ job, name, owner }) {
+  if (!owner()) return 'View only: the project or connection changed since these were opened.';
+  const written = state.jobs.get(job);
+  if (!written) return 'View only: the job that wrote these averages was deleted.';
+  if (written.status !== 'succeeded') return 'View only: this 2D classification has not finished successfully.';
+  if (!classSelectionInputs(name, written.outputs ?? []).particles) return 'View only: the job has no particle file for this iteration.';
+  return '';
+}
+
+/** Marks the chosen classes, or makes the grid view only once its project, connection or job is gone. */
+function syncStack() {
+  if (!shownStack?.file) return;
+  if (selectionProblem(shownStack.source)) return renderStack();
+  const chosen = classesFor(state.values.select, shownStack.file) ?? [];
+  for (const cell of $('classGrid').children) cell.setAttribute('aria-pressed', String(chosen.includes(Number(cell.dataset.class))));
+}
+
+function renderStack() {
+  const { pictures, summary, source } = shownStack;
+  const problem = source ? selectionProblem(source) : '';
+  const file = source && !problem ? { project: state.project.id, ...classSelectionInputs(source.name, state.jobs.get(source.job).outputs) } : null;
+  shownStack.file = file;
+  const cells = pictures.map((picture, index) => {
     const number = index + 1;
-    const cell = document.createElement(selectable ? 'button' : 'div');
+    const cell = document.createElement(file ? 'button' : 'div');
     cell.className = 'cryoem-class';
     const caption = document.createElement('span');
     caption.textContent = String(number);
     cell.append(picture, caption);
-    if (selectable) {
+    if (file) {
       cell.type = 'button';
       cell.dataset.class = String(number);
       cell.setAttribute('aria-label', `Class ${number}`);
-      cell.setAttribute('aria-pressed', String(chosen.has(number)));
       cell.onclick = () => {
-        const on = cell.getAttribute('aria-pressed') !== 'true';
-        cell.setAttribute('aria-pressed', String(on));
-        if (on) chosen.add(number);
-        else chosen.delete(number);
-        chooseClasses(inputs, [...chosen].sort((a, b) => a - b));
+        const chosen = new Set(classesFor(state.values.select, file));
+        if (!chosen.delete(number)) chosen.add(number);
+        chooseClasses(file, [...chosen].sort((a, b) => a - b));
       };
     }
-    cells.push(cell);
-  }
+    return cell;
+  });
   $('classGrid').replaceChildren(...cells);
-  $('classSummary').textContent = selectable
-    ? 'Click the classes to keep; they fill Class selection.'
-    : `${mrc.nz} images${mrc.nz > count ? `, the first ${count} shown` : ''}`;
-  state.views.classes = `${label} · ${mrc.nz} images of ${mrc.nx} × ${mrc.ny}`;
-  setView('classes');
+  $('classSummary').textContent = file ? 'Click the classes to keep; they fill Class selection.' : problem || summary;
+  if (file) syncStack();
 }
 
 /** Fills Class selection from the classes clicked in one iteration's averages. */
-function chooseClasses(inputs, classes) {
+function chooseClasses(file, classes) {
   settingsChanged();
-  const select = state.values.select;
-  select.options.mode = 'classes';
-  select.options.classes = classes;
-  Object.assign(select.inputs, inputs);
+  $('formMessage').hidden = true;
+  state.values.select.options.mode = 'classes';
+  chooseClassesFor(state.values.select, file, classes);
   status(classes.length ? `Classes ${classes.join(', ')} chosen for Class selection` : 'No classes chosen');
   if (state.command === 'select') renderForm();
 }
@@ -411,8 +501,7 @@ function chooseClasses(inputs, classes) {
 function showFsc(fsc, label) {
   $('fscLead').textContent = `Final resolution ${fsc.finalResolution.toFixed(2)} Å · B-factor ${fsc.bfactor} Å²`;
   $('fscChart').innerHTML = fscChartSvg(fsc);
-  state.views.fsc = `${label} · ${fsc.finalResolution.toFixed(2)} Å`;
-  setView('fsc');
+  showReport('fsc', `${label} · ${fsc.finalResolution.toFixed(2)} Å`);
 }
 
 // 5. Compute server connection; the app needs the HPC features (protocol "HPC features").
@@ -538,6 +627,7 @@ async function refreshProject() {
       return { ...job, ...detail };
     }));
     if (!current()) return;
+    confirmTyping();
     // Commit the snapshot only after its job details are ready and still current.
     for (const detail of details) {
       // A follower may have recorded completion during this read.
@@ -545,7 +635,8 @@ async function refreshProject() {
     }
     for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
     for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
-    updateState({ project }, { preserveNotice: true });
+    if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
+    updateState({ project, valuesProject: project.id }, { preserveNotice: true });
     renderJobs();
     renderForm();
     const active = [...project.jobs].reverse().find(job => ACTIVE.has(job.status));
@@ -671,10 +762,13 @@ function renderOutputs() {
 
 /** The output a finished step shows first. */
 function primaryOutput(job) {
-  const names = (job.outputs ?? []).filter(output => output.download !== false).map(output => output.name).sort(finalIterationFirst);
+  const outputs = job.outputs ?? [];
+  const names = outputs.filter(output => output.download !== false).map(output => output.name).sort(finalResultFirst);
   const pick = pattern => names.find(name => pattern.test(name));
+  const written = new Set(outputs.map(output => output.name));
   return {
-    motioncorr: pick(/\/Movies\/[^/]+\.mrc$/),
+    // RELION repeats the movie's own path under the job. Only a micrograph has a .star of its name, not its _noDW and _PS images or the gain.
+    motioncorr: names.find(name => name.endsWith('.mrc') && written.has(name.replace(/mrc$/, 'star'))),
     ctffind: pick(/\.ctf$/),
     extract: pick(/\.mrcs$/),
     class2d: pick(/_classes\.mrcs$/),
@@ -715,8 +809,8 @@ async function viewOutput(id, name) {
     else {
       const buffer = await file.arrayBuffer();
       if (!current()) return;
-      const mrc = readMrc(buffer);
-      if (mrc.stack) showStack(mrc, name, { job, name });
+      const mrc = readMrc(buffer, name);
+      if (mrc.stack || isClassAverages(name)) showStack(mrc, name, id);
       else await showMrc(mrc, name, current);
     }
   } catch (error) {
@@ -753,6 +847,8 @@ $('deleteJob').addEventListener('click', async () => {
     await client.remove(job.id);
     // Successful deletions change this project even if another mutation or run started.
     if (!projectCurrent()) return;
+    state.jobs.delete(job.id);
+    renderForm();
     if (state.selectedJob === job.id) {
       if (current()) status(`${job.directory} deleted`);
       selectJob(null);
@@ -771,6 +867,7 @@ $('deleteJob').addEventListener('click', async () => {
 const stepSelect = $('stepSelect');
 stepSelect.replaceChildren(...STEPS.map(step => new Option(step.label, step.command)));
 stepSelect.addEventListener('change', () => {
+  $('formMessage').hidden = true;
   settingsChanged({ command: stepSelect.value });
   renderForm();
 });
@@ -798,7 +895,7 @@ function optionControl(command, option) {
   const onChange = event => {
     const target = event.currentTarget;
     values[option.name] = parseOption(option, option.type === 'bool' ? target.checked : target.value);
-    $('formMessage').hidden = true;
+    if (option.name === 'classes') chooseClassesFor(state.values.select, state.shown.file, values.classes);
     settingsChanged();
     if (stepForm(command, state.values[command]).controlling.has(option.name)) renderForm();
   };
@@ -836,26 +933,24 @@ function optionControl(command, option) {
   return fieldElement(id, option.label, option.unit, option.help, control);
 }
 
-/** The input's value: the user's choice, else the newest matching output. */
-function inputValue(command, input) {
-  const chosen = state.values[command].inputs[input.name];
-  if (chosen !== undefined) return chosen;
-  return defaultInput(input, state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? []);
+function projectJobs() {
+  return state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? [];
 }
 
 function inputControl(command, input) {
   const id = `input-${input.name}`;
   const values = state.values[command].inputs;
-  const value = inputValue(command, input);
+  const shown = state.shown.inputs;
+  const value = shown[input.name];
+  const browsed = next => { values[input.name] = shown[input.name] = next; };
   const wrapper = document.createElement('div');
   if (input.accept.includes('dataRoot')) {
-    wrapper.append(rootBrowser(id, input, value, next => { values[input.name] = next; }));
+    wrapper.append(rootBrowser(id, input, value, browsed));
     return wrapper;
   }
   const select = document.createElement('select');
   select.id = id;
-  const jobs = state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? [];
-  const choices = inputChoices(input, jobs);
+  const choices = inputChoices(input, projectJobs());
   if (input.optional) select.append(new Option('None', ''));
   else if (!choices.length) select.append(new Option(`Run ${input.from.map(typeLabel).join(' or ')} first`, ''));
   for (const choice of choices) select.append(new Option(choice.path, choice.path));
@@ -869,12 +964,11 @@ function inputControl(command, input) {
       : choice === '@part' ? { part: input.name }
         : choice === '@dataFile' ? { root: state.info.dataRoots[0]?.id ?? '', path: '' }
           : choice;
-    $('formMessage').hidden = true;
     settingsChanged();
     renderForm();
   });
   wrapper.append(fieldElement(id, input.label, '', input.help, select));
-  if (kind === '@dataFile') wrapper.append(rootBrowser(`${id}-file`, input, value, next => { values[input.name] = next; }));
+  if (kind === '@dataFile') wrapper.append(rootBrowser(`${id}-file`, input, value, browsed));
   if (kind === '@part') {
     const picker = $(PICKERS[input.name]);
     const file = state.uploads[input.name];
@@ -918,7 +1012,8 @@ function rootBrowser(id, input, value, onChange) {
     const client = state.client;
     const mine = ++token;
     const currentListing = () => mine === token && currentContextMatches() && box.isConnected;
-    where.textContent = `${current.root || 'No data root'} / ${folder || '(top)'}`;
+    // The chosen file is submitted from whatever folder is open, so its name always shows.
+    where.textContent = `${current.root || 'No data root'} / ${folder || '(top)'}${pickFile && current.path ? ` · chosen: ${current.path}` : ''}`;
     list.replaceChildren();
     if (!state.client) where.textContent += ' · connect to list its files';
     if (!state.client || !current.root) return;
@@ -932,7 +1027,7 @@ function rootBrowser(id, input, value, onChange) {
         cursor = page.next;
       } while (cursor && entries.length < 5000);
     } catch (error) {
-      if (currentListing()) where.textContent = `${current.root} / ${folder}: ${error.message}`;
+      if (currentListing()) where.textContent += ` · ${error.message}`;
       return;
     }
     if (!currentListing()) return;
@@ -996,10 +1091,31 @@ function profileControl(command) {
   return fieldElement(select.id, 'Resources', '', 'A resource profile the server operator configured; each step has its own default.', select);
 }
 
+/** Confirms text still being typed, before a change of project, jobs or settings replaces the form. */
+function confirmTyping() {
+  if ($('stepForm').contains(document.activeElement)) document.activeElement.blur();
+}
+
+// Hidden while typing: hiding it once the field loses focus would move the Run button away from the click.
+$('stepForm').addEventListener('input', () => { $('formMessage').hidden = true; });
+
 function renderForm() {
+  confirmTyping();
   const command = state.command;
   stepSelect.value = command;
   const form = stepForm(command, state.values[command]);
+  const jobs = projectJobs();
+  const chosen = state.values[command].inputs;
+  const inputs = Object.fromEntries(form.inputs.map(input => [input.name, shownInput(input, chosen[input.name], jobs)]));
+  const file = { project: state.project?.id, ...classSelectionInputs(inputs.particles ?? '', jobs.flatMap(job => job.outputs ?? [])) };
+  state.shown = { inputs, file };
+  if (state.project?.jobs && command === 'select' && 'particles' in inputs && !classesFor(state.values.select, file)) {
+    delete state.values.select.options.classes;
+    delete state.values.select.classesFrom;
+    delete chosen.optimiser;
+    $('formMessage').textContent = 'Classes cleared: they were chosen for another particle file.';
+    $('formMessage').hidden = false;
+  }
   // Pickers go back to their holder before the form is rebuilt.
   for (const id of Object.values(PICKERS)) $('pickers').append($(id));
   const nodes = [
@@ -1035,6 +1151,7 @@ function syncControls() {
   $('runButton').disabled = !connected || !state.project || busy;
   $('runButton').title = !connected ? 'Connect to a compute server first' : !state.project ? 'Choose or create a project first' : busy ? 'Wait for the running job to end' : '';
   document.querySelector('nd-example-selector')?.setDisabled(busy);
+  syncStack();
   renderStatus();
 }
 
@@ -1045,7 +1162,7 @@ function buildSpec() {
   const inputs = {};
   const files = {};
   for (const input of form.inputs) {
-    const value = inputValue(command, input);
+    const value = state.shown.inputs[input.name];
     if (value === null || value === undefined || value === '') continue;
     if (value.part) {
       if (!state.uploads[input.name]) throw new Error(`Choose an MRC file for ${input.label.toLowerCase()}`);
@@ -1058,6 +1175,7 @@ function buildSpec() {
     const value = state.values[command].options[option.name];
     if (value !== undefined) options[option.name] = value;
   }
+  if (options.classes && !classesFor(state.values.select, state.shown.file)) throw new Error('Choose the classes again: they do not belong to the particle file shown');
   const spec = { tool: 'relion', command, project: state.project.id, inputs, options };
   if (state.values[command].profile) spec.profile = state.values[command].profile;
   validateRelionSpec(spec, { parts: Object.keys(files) });
@@ -1101,6 +1219,8 @@ $('runButton').addEventListener('click', async () => {
       status(`Project refresh failed: ${error.message}`, 'error');
       return;
     }
+    // The refresh below confirms typed text, which clears notices as any edit does.
+    confirmTyping();
     $('formMessage').textContent = error.message;
     $('formMessage').hidden = false;
     if (state.submitting === submission) updateState({ submitting: null });
@@ -1149,12 +1269,15 @@ async function follow(id, label, runSelection = {}) {
       onLog: event => { if (watching()) log.log(event.line, event.level); },
     }, { signal: controller.signal });
     if (!watching()) return;
+    // Before the notice: the refresh below confirms typed text, which clears notices as any edit does.
+    confirmTyping();
     state.jobs.set(id, done);
     state.ended.add(id);
     updateState({ following: null, notice: { message: `${label} finished${done.simulated ? ' (simulated)' : ''}`, success: true } });
     log.log(`${label} finished in ${done.directory}`, 'success');
   } catch (error) {
     if (!watching()) return;
+    confirmTyping();
     if (error instanceof ComputeError && error.job) {
       state.jobs.set(id, error.job);
       state.ended.add(id);
@@ -1231,10 +1354,10 @@ const exampleControl = createExampleSelector({
       const parsedFsc = fscFile ? postprocessFsc(await fscFile.text()) : null;
       signal?.throwIfAborted();
       assertCurrent();
-      const parsedClasses = classesFile ? readMrc(await classesFile.arrayBuffer()) : null;
+      const parsedClasses = classesFile ? readMrc(await classesFile.arrayBuffer(), classesFile.name) : null;
       signal?.throwIfAborted();
       assertCurrent();
-      const parsedMap = mapFile ? readMrc(await mapFile.arrayBuffer()) : null;
+      const parsedMap = mapFile ? readMrc(await mapFile.arrayBuffer(), mapFile.name) : null;
       signal?.throwIfAborted();
       assertCurrent();
       if (!current()) return;
@@ -1270,6 +1393,8 @@ const exampleControl = createExampleSelector({
         checkedClient = client;
       }
     }
+    // Like any edit, text still being typed supersedes the tutorial.
+    confirmTyping();
     assertCurrent();
     for (const [command, settings] of Object.entries(EXAMPLE_SETTINGS)) {
       Object.assign(state.values[command].inputs, structuredClone(settings.inputs ?? {}));
@@ -1290,13 +1415,15 @@ exampleControl.addEventListener('nd-example-status', ({ detail }) => {
 $('exampleControl').append(exampleControl);
 
 // 12. Automation: open an MRC map or image in the viewer.
-registerAppAutomation({
+const automation = registerAppAutomation({
   app: APP.id,
   operations: {
     'open-map': async ({ inputs, signal }) => {
       const current = currentView(() => !signal.aborted);
       const [file] = inputs.map;
-      const mrc = readMrc(await file.arrayBuffer());
+      const mrc = readMrc(await file.arrayBuffer(), file.name);
+      // Attaching registers the viewer, which a run must have even when it shows a stack as a grid.
+      await viewerReady();
       signal.throwIfAborted();
       if (!current()) throw new DOMException('A newer view superseded this map', 'AbortError');
       if (mrc.stack) showStack(mrc, file.name);

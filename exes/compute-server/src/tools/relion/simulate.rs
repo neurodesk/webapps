@@ -15,7 +15,7 @@ use super::spec::{
 use super::star::{format_star, pairs, parse_star, Block, Cell, Parsed, Table};
 use super::{SIMULATED_WARNING, SIMULATED_WARNING_PREFIX};
 use crate::roots::{self, DataRoot};
-use crate::tools::mrc::{self, MrcHeader};
+use crate::tools::mrc::{self, Content, MrcHeader};
 use crate::tools::project::{SimulatedEnd, SimulatedRun};
 use crate::tools::LogLevel;
 
@@ -503,16 +503,24 @@ impl Job<'_> {
         size: (usize, usize, usize),
         data: &[f32],
         angpix: f64,
-        stack: bool,
+        content: Content,
     ) -> Result<(), String> {
         self.put(
             name,
-            &mrc::write(size.0, size.1, size.2, data, angpix, stack, LABEL),
+            &mrc::write(size.0, size.1, size.2, data, angpix, content, LABEL),
         )
     }
 
     fn put_volume(&self, name: &str, data: &[f32], angpix: f64) -> Result<(), String> {
-        self.put_mrc(name, (BOX, BOX, BOX), data, angpix, false)
+        self.put_mrc(name, (BOX, BOX, BOX), data, angpix, Content::Volume)
+    }
+
+    /// A gradient moment of a VDAM reconstruction: the half Fourier transform
+    /// with real and imaginary parts side by side, so BOX + 2 wide and no map.
+    fn put_moment(&self, name: &str) -> Result<(), String> {
+        let size = (BOX + 2, BOX, BOX);
+        let data = vec![0.0; size.0 * size.1 * size.2];
+        self.put_mrc(name, size, &data, 1.0, Content::Volume)
     }
 
     fn root(&self, id: &str) -> Option<&DataRoot> {
@@ -764,7 +772,7 @@ impl Job<'_> {
                 size,
                 &micrograph(),
                 angpix,
-                false,
+                Content::Volume,
             )?;
             let mut general = vec![
                 ("rlnImageSizeX", Cell::Num(MICROGRAPH as f64)),
@@ -801,7 +809,7 @@ impl Job<'_> {
                     size,
                     &micrograph(),
                     angpix,
-                    false,
+                    Content::Volume,
                 )?;
                 out.push(Cell::Text(format!("{dir}/Movies/{name}_noDW.mrc")));
             }
@@ -819,7 +827,7 @@ impl Job<'_> {
                     size,
                     &spectrum,
                     angpix,
-                    false,
+                    Content::Volume,
                 )?;
                 out.push(Cell::Text(format!("{dir}/Movies/{name}_PS.mrc")));
             }
@@ -893,7 +901,7 @@ impl Job<'_> {
                 (MICROGRAPH, MICROGRAPH, 1),
                 &ctf,
                 angpix,
-                false,
+                Content::Volume,
             )?;
         }
         let count = micrographs.rows.len();
@@ -1006,7 +1014,13 @@ impl Job<'_> {
             let stack = format!("Movies/{}.mrcs", stem(&micrograph));
             let count = picks.rows.len();
             let data = image_stack(count, |index| 6.0 + (index % 3) as f64);
-            self.put_mrc(&stack, (BOX, BOX, count), &data, angpix, true)?;
+            self.put_mrc(
+                &stack,
+                (BOX, BOX, count),
+                &data,
+                angpix,
+                Content::AppendedStack,
+            )?;
             for (index, pick) in picks.rows.iter().enumerate() {
                 let mut row = vec![
                     picks.cell(pick, "rlnCoordinateX")?.clone(),
@@ -1099,7 +1113,7 @@ impl Job<'_> {
             (BOX, BOX, classes),
             &averages,
             angpix,
-            true,
+            Content::WholeStack,
         )?;
         let counts = class_counts(&data, classes)?;
         let total = data.rows.len().max(1) as f64;
@@ -1338,22 +1352,29 @@ impl Job<'_> {
         )?;
         let counts = class_counts(&data, classes)?;
         let total = data.rows.len().max(1) as f64;
-        let mut references = Vec::new();
-        for number in 1..=classes {
-            let name = format!("run_it{iteration}_class{number:03}.mrc");
-            self.put_volume(
-                &name,
-                &sphere(BOX, 8.0 + (number % 4) as f64, 2.0, 1.0),
-                angpix,
-            )?;
-            references.push(format!("{dir}/{name}"));
+        // The first and the last iteration's maps; two pseudo half sets have a
+        // first moment each.
+        for written in ["000", iteration.as_str()] {
+            for number in 1..=classes {
+                self.put_volume(
+                    &format!("run_it{written}_class{number:03}.mrc"),
+                    &sphere(BOX, 8.0 + (number % 4) as f64, 2.0, 1.0),
+                    angpix,
+                )?;
+                self.put_moment(&format!("run_it{written}_1moment{number:03}.mrc"))?;
+                self.put_moment(&format!(
+                    "run_it{written}_1moment{:03}.mrc",
+                    number + classes
+                ))?;
+                self.put_moment(&format!("run_it{written}_2moment{number:03}.mrc"))?;
+            }
         }
-        let class_rows = references
+        let class_rows = counts
             .iter()
-            .zip(&counts)
-            .map(|(reference, count)| {
+            .enumerate()
+            .map(|(index, count)| {
                 vec![
-                    Cell::Text(reference.clone()),
+                    Cell::Text(format!("{dir}/run_it{iteration}_class{:03}.mrc", index + 1)),
                     Cell::Num(*count as f64 / total),
                     Cell::Num(5.0),
                     Cell::Num(2.0),
@@ -1418,6 +1439,15 @@ impl Job<'_> {
             "run_data.star",
             &[Block::Loop(optics.renamed("optics")), Block::Loop(data)],
         )?;
+        for iteration in 0..=5 {
+            for half in [1, 2] {
+                self.put_volume(
+                    &format!("run_it{iteration:03}_half{half}_class001.mrc"),
+                    &sphere(BOX, 10.0, 2.0, 1.0),
+                    angpix,
+                )?;
+            }
+        }
         self.put_volume("run_class001.mrc", &sphere(BOX, 10.0, 2.0, 1.0), angpix)?;
         self.put_volume(
             "run_half1_class001_unfil.mrc",
@@ -1495,7 +1525,7 @@ impl Job<'_> {
         let edge = options.number("widthMaskEdge");
         let radius = (n as f64 / 2.0 - edge - 1.0).min(10.0 + options.number("extendInimask"));
         let data = sphere(n, radius.max(1.0), edge.max(1.0), 1.0);
-        self.put_mrc("mask.mrc", (n, n, n), &data, angpix, false)?;
+        self.put_mrc("mask.mrc", (n, n, n), &data, angpix, Content::Volume)?;
         Ok(vec![format!(" Wrote {}/mask.mrc", self.directory)])
     }
 

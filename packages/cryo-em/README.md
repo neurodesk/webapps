@@ -61,7 +61,10 @@ the full schema. Each `commands.<id>` has:
     (`{ root, path }`, one regular file in a data root, resolved to
     `/data/<root>/<path>`).
   - `from`: job types a path may come from. `suffix`: the path's required
-    ending. `pattern`: a regular expression the path must contain.
+    ending. `pattern`: a regular expression the path must contain, needed when
+    the job type also writes files of that ending the input cannot use (an
+    initial model's `run_itNNN_1momentNNN.mrc` is no map). JavaScript and Rust's
+    `regex` crate both read it, so no look-around.
   - `optional`, and `when`: the input applies only when the condition holds.
     Given while it does not apply is an error.
 - `options.<name>`:
