@@ -28,4 +28,26 @@ test('pivot reports excluded NA category rows and includes them when literalCate
   assert.deepEqual(literal.headers, ['continent', 'small', 'large']);
   assert.deepEqual(literal.rows, [['NA', 1, 1], ['EU', 1, null]]);
   assert.equal(literal.stats.Excluded, 2);
+
+  const literalMean = analyze(table, {
+    group: 'continent',
+    across: 'type',
+    column: 'elevation',
+    summary: 'Mean',
+    literalCategories: true,
+  });
+  assert.deepEqual(literalMean.rows, [['NA', 500, 700], ['EU', 200, null]]);
+  assert.equal(literalMean.stats.Excluded, 2);
+
+  const twoCol = parseTable('continent,type\nNA,small\nEU,small\nNA,large');
+  const literalTwoCol = analyze(twoCol, {
+    group: 'continent',
+    across: 'type',
+    column: 'continent',
+    summary: 'Count',
+    literalCategories: true,
+  });
+  assert.deepEqual(literalTwoCol.headers, ['continent', 'small', 'large']);
+  assert.deepEqual(literalTwoCol.rows, [['NA', 1, 1], ['EU', 1, null]]);
+  assert.equal(literalTwoCol.stats.Excluded, 0);
 });

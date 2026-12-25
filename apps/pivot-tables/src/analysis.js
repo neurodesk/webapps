@@ -14,7 +14,10 @@ export function analyze(table, { group, across, column: value, summary, literalC
   for (const row of table.rows) {
     const groupMissing = literalCategories ? !row[i].trim() : missing(row[i]);
     const acrossMissing = literalCategories ? !row[j].trim() : missing(row[j]);
-    if (groupMissing || acrossMissing || missing(row[k])) {
+    const valueMissing = summary === 'Count' && literalCategories && (!table.columns[k].numeric || k === i || k === j)
+      ? !row[k].trim()
+      : missing(row[k]);
+    if (groupMissing || acrossMissing || valueMissing) {
       excluded++;
       if (!literalCategories && ((groupMissing && row[i].trim()) || (acrossMissing && row[j].trim()))) {
         literalExcluded++;

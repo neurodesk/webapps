@@ -15,6 +15,12 @@ const EU_MULTI_THOUSANDS = /^[+-]?\d{1,3}(?:\.\d{3}){2,}$/;
 const EU_SINGLE_THOUSANDS = /^[+-]?[1-9]\d{0,2}\.\d{3}$/;
 const DOT_DECIMAL = /^[+-]?(?:\d+\.\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
+function isIdentifierName(name) {
+  return /(?:^|[\s._-])id$/i.test(name)
+    || /[a-z](?:ID|Id)$/.test(name)
+    || IDENTIFIER_NAME.test(name);
+}
+
 export function missing(cell) {
   return /^(?:na|n\/a|null|nan|\?)?$/i.test(cell.trim());
 }
@@ -39,8 +45,10 @@ function describe(headers, rows, blankIndices = new Set(), forcedText = new Set(
     let numericCount = 0;
     let nonNumericCount = 0;
     let absent = 0;
+    let nonBlank = 0;
     for (const row of rows) {
       const value = row[index];
+      if (value.trim() !== '') nonBlank++;
       if (missing(value)) {
         absent++;
         continue;
@@ -59,8 +67,7 @@ function describe(headers, rows, blankIndices = new Set(), forcedText = new Set(
     const blankRowSequence = generatedHeader && isNumeric && absent === 0 && isRowSequence(rows, index);
     const rowNumber = ROW_NUMBER_NAME.test(name) || blankRowSequence;
     const uniqueRank = /^rank$/i.test(name) && isNumeric && absent === 0 && values.size === rows.length && rows.length >= 2;
-    const identifier = /(?:^|[\s._-])id$/i.test(name) || /[a-z](?:ID|Id)$/.test(name) ||
-      IDENTIFIER_NAME.test(name) ||
+    const identifier = isIdentifierName(name) ||
       uniqueRank ||
       (isNumeric && [...values].some(value => /^0\d+$/.test(value.trim()))) ||
       blankRowSequence;
@@ -74,6 +81,7 @@ function describe(headers, rows, blankIndices = new Set(), forcedText = new Set(
       distinct: values.size,
       missing: absent,
       present,
+      nonBlank,
       nonNumeric: nonNumericCount,
       mostlyNumeric,
     };
@@ -155,6 +163,7 @@ function normalizeEuropeanNumbers(headers, rows) {
   let fileUsesDotDecimals = false;
 
   for (let j = 0; j < columnCount; j++) {
+    if (isIdentifierName(headers[j])) continue;
     let hasCommaDec = false;
     let hasEuThousandsDec = false;
     let hasMultiThousands = false;

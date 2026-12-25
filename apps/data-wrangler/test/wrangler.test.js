@@ -73,4 +73,18 @@ test('Equals compares numbers on numeric columns and trimmed text on text column
   });
   assert.equal(zipEq.stats.Kept, 1);
   assert.deepEqual(zipEq.rows[0], ['02139', '1']);
+
+  const wideFloats = parseTable('value\n9007199254740992.0\n9007199254740993.0\n9.007199254740993e15');
+  const wideEq = analyze(wideFloats, {
+    column: 'value',
+    filter: 'Equals',
+    value: '9007199254740992.0',
+    sort: 'Original',
+    rename: '',
+    calculate: 'None',
+    operand: 'value',
+    newName: 'derived',
+  });
+  assert.equal(wideEq.stats.Kept, 1);
+  assert.deepEqual(wideEq.rows, [['9007199254740992.0']]);
 });

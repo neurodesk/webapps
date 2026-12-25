@@ -317,4 +317,13 @@ test('empty columns stay selectable but are never chosen as defaults while popul
 
   const allEmpty = parseTable('a,b\n,\n,');
   assert.deepEqual(resolveSettings(allEmpty, { group: column }, { group: { kind: 'any', prefer: [] } }), { group: 'a' });
+
+  const allNaSource = parseTable('Source,Target,Weight\nNA,ZA,1\nNA,BW,2');
+  assert.deepEqual(
+    resolveSettings(allNaSource, netSchema, {
+      source: { kind: 'any', prefer: ['source'], preferOverlap: true },
+      destination: { kind: 'any', prefer: ['target'], overlapWith: 'source' },
+    }),
+    { source: 'Source', destination: 'Target' },
+  );
 });

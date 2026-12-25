@@ -2,14 +2,13 @@ import { missing } from '@neurodesk/datascience-core/table';
 import { column, unique, checkSize } from '@neurodesk/datascience-core/transform';
 
 const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
-const INTEGER_TEXT = /^[+-]?\d+$/;
 const LEADING_ZERO = /^[+-]?0\d+$/;
 
 function isSafeNumericText(text) {
   if (!text || LEADING_ZERO.test(text) || !DECIMAL_TEXT.test(text)) return false;
   const num = Number(text);
   if (!Number.isFinite(num)) return false;
-  if (INTEGER_TEXT.test(text) && !Number.isSafeInteger(num)) return false;
+  if (Math.abs(num) > Number.MAX_SAFE_INTEGER) return false;
   return true;
 }
 

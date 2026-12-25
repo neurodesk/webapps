@@ -84,6 +84,7 @@ function computeMaxOverlapMap(sets, candidates) {
 
 function hasValues(column) {
   if (!column) return false;
+  if (typeof column.nonBlank === 'number') return column.nonBlank > 0;
   if (typeof column.present === 'number') return column.present > 0;
   if (typeof column.distinct === 'number') return column.distinct > 0;
   return true;

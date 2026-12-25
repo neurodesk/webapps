@@ -171,6 +171,12 @@ test('semicolon files handle European thousands dots, ambiguous dots with visibl
   assert.deepEqual(dotOnly.rows[0], ['.5', '1.234']);
   assert.deepEqual(dotOnly.visibleNotices, []);
 
+  const idPrice = parseTable('id;price\n"1.234";12,5\n"1234";15,5');
+  assert.deepEqual(idPrice.rows, [['1.234', '12.5'], ['1234', '15.5']]);
+  assert.equal(idPrice.columns[1].numeric, true);
+  assert.ok(idPrice.visibleNotices.some(n => n.includes('price')));
+  assert.ok(!idPrice.visibleNotices.some(n => n.includes('id')));
+
   const excelSep = parseTable('sep=;\na;b\n1;2\n3;4');
   assert.deepEqual(excelSep.headers, ['a', 'b']);
   assert.deepEqual(excelSep.rows, [['1', '2'], ['3', '4']]);
