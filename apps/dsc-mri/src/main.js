@@ -6,7 +6,7 @@ import { decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolumeHeader } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
 import { APP } from "./config.js";
-import { readNiftiGrid3d, sameNiftiGrid3d } from "./grid-match.js";
+import { DSC_ROLE_LABELS, wireDscCompanions } from "./companion-wiring.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
 
@@ -132,14 +132,13 @@ for (const inputId of ["maskInput", "aifMaskInput"]) {
   if (host) host.setAttribute("kind", "mask");
 }
 
-// Keep matching-grid ROI and AIF masks when an already-loaded 4D series is replaced manually;
-// clear mismatched companions with Undo support and a status notice.
-const ROLE_LABELS = { image: "DSC series", mask: "ROI mask", aifMask: "AIF mask" };
+// Keep ROI and AIF masks only when the re-picked primary 4D series is byte-identical;
+// clear stale companions for a different file with Undo support and a status/log notice.
 const ALL_ROLES = ["image", "mask", "aifMask"].map((role) => {
   const input = document.getElementById(`${role}Input`);
   return {
     role,
-    label: ROLE_LABELS[role] ?? role,
+    label: DSC_ROLE_LABELS[role] ?? role,
     isPrimary: role === "image",
     input,
     field: input?.closest("nd-file-field"),
@@ -148,54 +147,12 @@ const ALL_ROLES = ["image", "mask", "aifMask"].map((role) => {
   };
 });
 
-const trackedFiles = new Map();
-let batchPending = false;
-let touchedFields = new Set();
-let loadedBeforeBatch = new Set();
-let prevFilesBeforeBatch = new Map();
-let pendingByField = new Map();
-let autoClearing = false;
-
-function reportInputFiles(input, files, extra = {}) {
-  if (!input) return;
-  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files, ...extra } }));
-}
-
-const exampleSelector = document.querySelector("#exampleControl nd-example-selector");
-if (exampleSelector?.onLoad) {
-  const baseOnLoad = exampleSelector.onLoad;
-  exampleSelector.onLoad = async (example, helpers) => {
-    let fetched = null;
-    await baseOnLoad(example, {
-      ...helpers,
-      fetchFiles: async () => {
-        fetched = await helpers.fetchFiles();
-        return fetched;
-      },
-    });
-    trUserEdited = false;
-    if (!Array.isArray(fetched)) return;
-    const byRole = new Map();
-    for (const entry of example.files || []) {
-      const file = fetched.find((f) => f.name === entry.name);
-      if (file) {
-        const list = byRole.get(entry.role) ?? [];
-        list.push(file);
-        byRole.set(entry.role, list);
-      }
-    }
-    for (const { role, input } of ALL_ROLES) {
-      trackedFiles.set(input, byRole.get(role) ?? []);
-    }
-  };
-}
-
-async function tryPopulateTrFromHeader(file) {
+async function tryPopulateTrFromHeader(file, { force = false } = {}) {
   const exampleState = document
     .querySelector("[data-neurodesk-examples]")
     ?.getAttribute("data-example-state");
   if (exampleState === "loading") return;
-  if (trUserEdited && trSecEl?.value?.trim() !== "") return;
+  if (!force && trUserEdited && trSecEl?.value?.trim() !== "") return;
   if (!file || !/\.nii(\.gz)?$/i.test(file.name)) return;
   try {
     const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
@@ -209,7 +166,7 @@ async function tryPopulateTrFromHeader(file) {
     else if (timeCode === 24) trSec = rawTr / 1e6;
     else if (timeCode === 0 && rawTr <= 30) trSec = rawTr;
     if (trSec !== null && trSec >= 0.05 && trSec <= 30) {
-      if (trSecEl && !(trUserEdited && trSecEl.value.trim() !== "")) {
+      if (trSecEl && (force || !(trUserEdited && trSecEl.value.trim() !== ""))) {
         trSecEl.value = String(Number(trSec.toFixed(4)));
       }
     }
@@ -218,130 +175,29 @@ async function tryPopulateTrFromHeader(file) {
   }
 }
 
-for (const { isPrimary, input, field, filesInfo, clearBtn } of ALL_ROLES) {
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      trackedFiles.set(input, []);
-      if (isPrimary && !autoClearing) trUserEdited = false;
-      if (!autoClearing) reportInputFiles(input, [], { cancelPending: true });
-    });
-  }
-  // When pageDrop Undo restores an empty slot (applyFiles(input, [])), nd-file-field ignores
-  // change events with files.length === 0. Catch that synthetic empty change in capture phase
-  // before nd-file-field clears input.value so Undo cleanly empties the restored slot.
-  if (field && input && clearBtn) {
-    field.addEventListener(
-      "change",
-      (event) => {
-        if (event.target !== input || event.isTrusted) return;
-        if ((input.files?.length ?? 0) === 0 && filesInfo && !filesInfo.hidden) {
-          autoClearing = true;
-          try {
-            clearBtn.click();
-          } finally {
-            autoClearing = false;
-          }
-        }
-      },
-      true,
-    );
-  }
-}
-
-document.getElementById("inputSection").addEventListener("nd-files", (event) => {
-  if (event.target instanceof HTMLInputElement) return;
-  const field = event.target?.closest?.("nd-file-field");
-  if (!field) return;
-
-  // Report field-drop and picker files for ALL roles (including primary image)
-  // so pageDrop's Undo snapshot always restores the full scan + mask + AIF pairing.
-  const entry = ALL_ROLES.find((r) => r.field === field);
-  if (entry && event.detail?.files && typeof event.detail.files.then === "function") {
-    pendingByField.set(field, event.detail.files);
-    event.detail.files
-      .then((files) => {
-        if (Array.isArray(files) && files.length) {
-          trackedFiles.set(entry.input, [...files]);
-          reportInputFiles(entry.input, files);
-          if (entry.isPrimary) void tryPopulateTrFromHeader(files[0]);
-        }
-      })
-      .catch(() => {});
-  }
-
-  if (!batchPending) {
-    batchPending = true;
-    loadedBeforeBatch = new Set(
-      ALL_ROLES.filter((r) => r.filesInfo && !r.filesInfo.hidden).map((r) => r.field)
-    );
-    prevFilesBeforeBatch = new Map(ALL_ROLES.map((r) => [r.input, [...(trackedFiles.get(r.input) ?? [])]]));
-    queueMicrotask(() => {
-      const touched = touchedFields;
-      const hadBefore = loadedBeforeBatch;
-      const prevFiles = prevFilesBeforeBatch;
-      const pending = pendingByField;
-      touchedFields = new Set();
-      loadedBeforeBatch = new Set();
-      prevFilesBeforeBatch = new Map();
-      pendingByField = new Map();
-      batchPending = false;
-      const exampleState = document
-        .querySelector("[data-neurodesk-examples]")
-        ?.getAttribute("data-example-state");
-      const primary = ALL_ROLES.find((r) => r.isPrimary);
-      const replacedPrimary = Boolean(primary && hadBefore.has(primary.field) && touched.has(primary.field));
-      if (exampleState !== "loading" && replacedPrimary) {
-        const candidates = ALL_ROLES.filter(
-          (r) => !touched.has(r.field) && hadBefore.has(r.field) && r.clearBtn
-        );
-        if (candidates.length) {
-          const primaryPending = pending.get(primary.field);
-          void (async () => {
-            let newPrimaryFiles = null;
-            try {
-              newPrimaryFiles = await primaryPending;
-            } catch {
-              newPrimaryFiles = null;
-            }
-            const primaryGrid =
-              Array.isArray(newPrimaryFiles) && newPrimaryFiles.length
-                ? await readNiftiGrid3d(newPrimaryFiles[0])
-                : null;
-            const clearedLabels = [];
-            autoClearing = true;
-            try {
-              for (const other of candidates) {
-                if (!other.filesInfo || other.filesInfo.hidden) continue;
-                const compFiles = prevFiles.get(other.input) ?? [];
-                const compGrid =
-                  primaryGrid && compFiles.length ? await readNiftiGrid3d(compFiles[0]) : null;
-                if (sameNiftiGrid3d(primaryGrid, compGrid)) continue;
-                other.clearBtn.click();
-                trackedFiles.set(other.input, []);
-                reportInputFiles(other.input, [], { restoreWithUndo: true });
-                clearedLabels.push(other.label);
-              }
-            } finally {
-              autoClearing = false;
-            }
-            if (clearedLabels.length) {
-              const msg = `Cleared ${clearedLabels.join(", ")} (different grid).`;
-              log.log(msg, "info");
-              setTimeout(() => {
-                const statusEl = document.getElementById("statusText");
-                if (statusEl && !statusEl.textContent.includes("Cleared ")) {
-                  statusEl.textContent = `${statusEl.textContent} · ${msg}`;
-                }
-              }, 0);
-            }
-            syncVisibleControls();
-          })();
-        }
-      }
-      syncVisibleControls();
-    });
-  }
-  touchedFields.add(field);
+wireDscCompanions({
+  roles: ALL_ROLES,
+  inputSection: document.getElementById("inputSection"),
+  exampleSelector: document.querySelector("#exampleControl nd-example-selector"),
+  isExampleLoading: () =>
+    document.querySelector("[data-neurodesk-examples]")?.getAttribute("data-example-state") === "loading",
+  log,
+  getStatusEl: () => document.getElementById("statusText"),
+  onPrimaryClear: () => {
+    trUserEdited = false;
+  },
+  onPrimaryLoaded: async (files, { replacedPrimary, samePrimary }) => {
+    if (replacedPrimary && !samePrimary) {
+      trUserEdited = false;
+      await tryPopulateTrFromHeader(files[0], { force: true });
+    } else if (!replacedPrimary) {
+      await tryPopulateTrFromHeader(files[0]);
+    }
+  },
+  onAfterUpdate: ({ source } = {}) => {
+    if (source === "example") trUserEdited = false;
+    syncVisibleControls();
+  },
 });
 
 syncVisibleControls();

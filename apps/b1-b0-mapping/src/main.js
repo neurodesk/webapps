@@ -2,10 +2,9 @@ import { readImageFiles } from "@neurodesk/runtime-support/dcm2niix-client";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createConsole, createInfoDialog, createViewerToolbar } from "@neurodesk/webapp-components/ui";
-import { decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io";
-import { parseNiftiVolumeHeader } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
 import { APP } from "./config.js";
+import { B1B0_ROLE_LABELS, wireB1B0Companions } from "./companion-wiring.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
 
@@ -185,41 +184,13 @@ for (const inputId of ["secondaryInput", "magnitudeInput", "maskInput"]) {
   if (host) host.setAttribute("kind", "mask");
 }
 
-async function readNiftiGrid3d(file) {
-  if (!file || !/\.nii(\.gz)?$/i.test(file.name ?? "")) return null;
-  try {
-    const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
-    const header = parseNiftiVolumeHeader(bytes);
-    const ndim = header.dims?.[0];
-    if (!Number.isInteger(ndim) || ndim < 2 || ndim > 7) return null;
-    const dims = [header.dims[1], header.dims[2], ndim >= 3 ? header.dims[3] : 1];
-    if (dims.some((d) => !Number.isInteger(d) || d < 1)) return null;
-    if (!Array.isArray(header.affine) || header.affine.length < 3) return null;
-    return { dims, affine: header.affine };
-  } catch {
-    return null;
-  }
-}
-
-function sameNiftiGrid3d(a, b) {
-  if (!a || !b) return false;
-  if (a.dims[0] !== b.dims[0] || a.dims[1] !== b.dims[1] || a.dims[2] !== b.dims[2]) return false;
-  for (let r = 0; r < 3; r += 1) {
-    for (let c = 0; c < 4; c += 1) {
-      if (Math.abs(a.affine[r][c] - b.affine[r][c]) > 1e-4) return false;
-    }
-  }
-  return true;
-}
-
-// Keep matching-grid companions when an already-loaded primary volume is replaced manually;
-// clear mismatched companions with Undo support and a status notice.
-const ROLE_LABELS = { primary: "primary volume", secondary: "secondary volume", magnitude: "magnitude", mask: "ROI mask" };
+// Keep companions only when the re-picked primary volume is byte-identical;
+// clear stale companions (including paired images) for a different file with Undo support and a status/log notice.
 const ALL_ROLES = ["primary", "secondary", "magnitude", "mask"].map((role) => {
   const input = document.getElementById(`${role}Input`);
   return {
     role,
-    label: ROLE_LABELS[role] ?? role,
+    label: B1B0_ROLE_LABELS[role] ?? role,
     isPrimary: role === "primary",
     input,
     field: input?.closest("nd-file-field"),
@@ -228,17 +199,8 @@ const ALL_ROLES = ["primary", "secondary", "magnitude", "mask"].map((role) => {
   };
 });
 
-const trackedFiles = new Map();
-let batchPending = false;
-let touchedFields = new Set();
-let loadedBeforeBatch = new Set();
-let prevFilesBeforeBatch = new Map();
-let pendingByField = new Map();
-let prevParamsBeforeBatch = null;
 let undoParamsSnapshot = null;
 let activeParamsSnapshot = null;
-let slotDropPending = false;
-let autoClearing = false;
 
 function captureParams() {
   const out = {};
@@ -258,11 +220,6 @@ function restoreParams(snapshot) {
     }
   }
   syncVisibleControls();
-}
-
-function reportInputFiles(input, files, extra = {}) {
-  if (!input) return;
-  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files, ...extra } }));
 }
 
 document.getElementById("taskSection").addEventListener("change", () => {
@@ -288,198 +245,29 @@ document.getElementById("status").addEventListener(
   true
 );
 
-// Report loaded example files to pageDrop before nd-example-status="ready" so dropping over
-// a loaded example offers Undo restoring all loaded roles and example settings together.
-const exampleSelector = document.querySelector("#exampleControl nd-example-selector");
-if (exampleSelector?.onLoad) {
-  const baseOnLoad = exampleSelector.onLoad;
-  exampleSelector.onLoad = async (example, helpers) => {
-    let fetched = null;
-    await baseOnLoad(example, {
-      ...helpers,
-      fetchFiles: async () => {
-        fetched = await helpers.fetchFiles();
-        return fetched;
-      },
-    });
-    if (!Array.isArray(fetched)) return;
-    const byRole = new Map();
-    for (const entry of example.files || []) {
-      const file = fetched.find((f) => f.name === entry.name);
-      if (file) {
-        const list = byRole.get(entry.role) ?? [];
-        list.push(file);
-        byRole.set(entry.role, list);
-      }
+wireB1B0Companions({
+  roles: ALL_ROLES,
+  inputSection: document.getElementById("inputSection"),
+  exampleSelector: document.querySelector("#exampleControl nd-example-selector"),
+  isExampleLoading: () =>
+    document.querySelector("[data-neurodesk-examples]")?.getAttribute("data-example-state") === "loading",
+  log,
+  getStatusEl: () => document.getElementById("statusText"),
+  onBeforePrimaryReplace: ({ primary, prevPrimaryFiles, wasSlotDrop }) => {
+    undoParamsSnapshot = activeParamsSnapshot ? { ...activeParamsSnapshot } : captureParams();
+    if (wasSlotDrop && !document.querySelector(".nd-status-undo") && prevPrimaryFiles.length) {
+      primary.input.dispatchEvent(
+        new CustomEvent("nd-slot-drop", {
+          bubbles: true,
+          detail: { previousFiles: prevPrimaryFiles },
+        })
+      );
     }
-    for (const { role, input } of ALL_ROLES) {
-      const group = byRole.get(role) ?? [];
-      trackedFiles.set(input, group);
-      reportInputFiles(input, group);
-    }
+  },
+  onAfterUpdate: () => {
     syncVisibleControls();
     activeParamsSnapshot = captureParams();
-  };
-}
-
-for (const { isPrimary, input, field, filesInfo, clearBtn } of ALL_ROLES) {
-  if (isPrimary && field) {
-    field.addEventListener(
-      "drop",
-      () => {
-        slotDropPending = true;
-      },
-      true
-    );
-  }
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      trackedFiles.set(input, []);
-      if (autoClearing) return;
-      reportInputFiles(input, [], { cancelPending: true });
-      if (isPrimary) {
-        autoClearing = true;
-        try {
-          for (const other of ALL_ROLES) {
-            if (!other.isPrimary && other.filesInfo && !other.filesInfo.hidden && other.clearBtn) {
-              other.clearBtn.click();
-              trackedFiles.set(other.input, []);
-              reportInputFiles(other.input, [], { cancelPending: true });
-            }
-          }
-        } finally {
-          autoClearing = false;
-        }
-      }
-    });
-  }
-  if (field && input && clearBtn) {
-    field.addEventListener(
-      "change",
-      (event) => {
-        if (event.target !== input || event.isTrusted) return;
-        if ((input.files?.length ?? 0) === 0 && filesInfo && !filesInfo.hidden) {
-          autoClearing = true;
-          try {
-            clearBtn.click();
-          } finally {
-            autoClearing = false;
-          }
-        }
-      },
-      true
-    );
-  }
-}
-
-document.getElementById("inputSection").addEventListener("nd-files", (event) => {
-  if (event.target instanceof HTMLInputElement) return;
-  const field = event.target?.closest?.("nd-file-field");
-  if (!field) return;
-
-  if (!batchPending) {
-    batchPending = true;
-    loadedBeforeBatch = new Set(ALL_ROLES.filter((r) => r.filesInfo && !r.filesInfo.hidden).map((r) => r.field));
-    prevFilesBeforeBatch = new Map(ALL_ROLES.map((r) => [r.input, [...(trackedFiles.get(r.input) ?? [])]]));
-    prevParamsBeforeBatch = activeParamsSnapshot ? { ...activeParamsSnapshot } : captureParams();
-    queueMicrotask(() => {
-      const touched = touchedFields;
-      const hadBefore = loadedBeforeBatch;
-      const prevFiles = prevFilesBeforeBatch;
-      const prevParams = prevParamsBeforeBatch;
-      const pending = pendingByField;
-      const wasSlotDrop = slotDropPending;
-      touchedFields = new Set();
-      loadedBeforeBatch = new Set();
-      prevFilesBeforeBatch = new Map();
-      prevParamsBeforeBatch = null;
-      pendingByField = new Map();
-      slotDropPending = false;
-      batchPending = false;
-
-      const exampleState = document.querySelector("[data-neurodesk-examples]")?.getAttribute("data-example-state");
-      const primary = ALL_ROLES.find((r) => r.isPrimary);
-      const replacedPrimary = Boolean(primary && hadBefore.has(primary.field) && touched.has(primary.field));
-
-      if (exampleState !== "loading" && replacedPrimary) {
-        undoParamsSnapshot = prevParams;
-        if (wasSlotDrop && !document.querySelector(".nd-status-undo")) {
-          const prevPrimary = prevFiles.get(primary.input) ?? [];
-          if (prevPrimary.length) {
-            primary.input.dispatchEvent(
-              new CustomEvent("nd-slot-drop", {
-                bubbles: true,
-                detail: { previousFiles: prevPrimary },
-              })
-            );
-          }
-        }
-        const candidates = ALL_ROLES.filter(
-          (r) => !touched.has(r.field) && hadBefore.has(r.field) && r.clearBtn
-        );
-        if (candidates.length) {
-          const primaryPending = pending.get(primary.field);
-          void (async () => {
-            let newPrimaryFiles = null;
-            try {
-              newPrimaryFiles = await primaryPending;
-            } catch {
-              newPrimaryFiles = null;
-            }
-            const primaryGrid =
-              Array.isArray(newPrimaryFiles) && newPrimaryFiles.length
-                ? await readNiftiGrid3d(newPrimaryFiles[0])
-                : null;
-            const clearedLabels = [];
-            autoClearing = true;
-            try {
-              for (const other of candidates) {
-                if (!other.filesInfo || other.filesInfo.hidden) continue;
-                const compFiles = prevFiles.get(other.input) ?? [];
-                const compGrid =
-                  primaryGrid && compFiles.length ? await readNiftiGrid3d(compFiles[0]) : null;
-                if (sameNiftiGrid3d(primaryGrid, compGrid)) continue;
-                other.clearBtn.click();
-                trackedFiles.set(other.input, []);
-                reportInputFiles(other.input, [], { restoreWithUndo: true });
-                clearedLabels.push(other.label);
-              }
-            } finally {
-              autoClearing = false;
-            }
-            if (clearedLabels.length) {
-              const msg = `Cleared ${clearedLabels.join(", ")} (different grid).`;
-              log.log(msg, "info");
-              setTimeout(() => {
-                const statusEl = document.getElementById("statusText");
-                if (statusEl && !statusEl.textContent.includes("Cleared ")) {
-                  statusEl.textContent = `${statusEl.textContent} · ${msg}`;
-                }
-              }, 0);
-            }
-            syncVisibleControls();
-            activeParamsSnapshot = captureParams();
-          })();
-        }
-      }
-      syncVisibleControls();
-      activeParamsSnapshot = captureParams();
-    });
-  }
-  touchedFields.add(field);
-
-  const entry = ALL_ROLES.find((r) => r.field === field);
-  if (entry && event.detail?.files && typeof event.detail.files.then === "function") {
-    pendingByField.set(field, event.detail.files);
-    event.detail.files
-      .then((files) => {
-        if (Array.isArray(files) && files.length) {
-          trackedFiles.set(entry.input, [...files]);
-          reportInputFiles(entry.input, files);
-        }
-      })
-      .catch(() => {});
-  }
+  },
 });
 
 syncVisibleControls();
