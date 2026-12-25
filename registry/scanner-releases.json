@@ -8,6 +8,10 @@
       "exchangeUrl": "https://webclient.us.api.teamplay.siemens-healthineers.com/c2p",
       "guideUrl": "https://github.com/neurodesk/openrecon/",
       "recipes": {
+        "ants": {
+          "recipe": "ants-webapp",
+          "label": "ANTsSyN"
+        },
         "ants-denoise": {
           "recipe": "ants-denoise",
           "label": "ANTsDenoise"
@@ -15,6 +19,10 @@
         "aria-report": {
           "recipe": "aria-report",
           "label": "ARIA Report"
+        },
+        "asl-perfusion": {
+          "recipe": "asl-perfusion",
+          "label": "ASLPerfusion"
         },
         "bison": {
           "recipe": "bison",
@@ -24,6 +32,10 @@
           "recipe": "brain-extraction",
           "label": "BrainExtraction"
         },
+        "brainchomp": {
+          "recipe": "brainchomp",
+          "label": "Brainchomp"
+        },
         "brainchop": {
           "recipe": "brainchop",
           "label": "Brainchop"
@@ -31,6 +43,18 @@
         "brainqcnet": {
           "recipe": "brainqcnet",
           "label": "BrainQCNet"
+        },
+        "calmar": {
+          "recipe": "calmar",
+          "label": "CALMaR"
+        },
+        "carotid-flow": {
+          "recipe": "carotid-flow",
+          "label": "CarotidFlow"
+        },
+        "deface": {
+          "recipe": "defacing",
+          "label": "Defacing (SynthStrip, Quickshear)"
         },
         "degibbs": {
           "recipe": "degibbs",
@@ -52,6 +76,18 @@
           "recipe": "mp2ragedenoise",
           "label": "MP2RAGE UNI denoising"
         },
+        "edgereg": {
+          "recipe": "edgereg",
+          "label": "EdgeReg"
+        },
+        "elastix": {
+          "recipe": "elastix-webapp",
+          "label": "elastix"
+        },
+        "greedy": {
+          "recipe": "greedy",
+          "label": "Greedy"
+        },
         "hippunfold": {
           "recipe": "hippunfold",
           "label": "HippUnfold"
@@ -63,6 +99,18 @@
         "ivim-dki": {
           "recipe": "ivim-dki",
           "label": "IVIM-DKI"
+        },
+        "limbstack": {
+          "recipe": "limbstack",
+          "label": "LimbStack"
+        },
+        "lst-ai": {
+          "recipe": "lst-ai",
+          "label": "LSTAI"
+        },
+        "mt-mri": {
+          "recipe": "mt-mri",
+          "label": "MTMRI"
         },
         "musclemap": {
           "recipe": "musclemap",
@@ -80,10 +128,18 @@
           "recipe": "noddi-webapp",
           "label": "NODDI"
         },
+        "pc-flow": {
+          "recipe": "pc-flow",
+          "label": "PCMRIFlow"
+        },
         "qsmbly": {
           "recipe": "qsmxt",
           "label": "QSMxT",
           "relationship": "related"
+        },
+        "seedseg": {
+          "recipe": "prostatefiducialseg",
+          "label": "ProstateFiducialSeg"
         },
         "spinalcordtoolbox": {
           "recipe": "spinalcordtoolbox",
