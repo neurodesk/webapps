@@ -457,9 +457,43 @@ test("automatic ED/ES skips partially contoured mid-slice and stray-blob frames 
   assert.ok(res.global.efPct > 55 && res.global.efPct < 75, `expected physiological EF ~65%, got ${res.global.efPct}`);
   assert.equal(res.dynamics.available, false, "PER/PFR must not run when intermediate frames are partially contoured");
   assert.ok(res.warnings.some((w) => /partially contoured frame/i.test(w)));
+
+  // 3-slice stack where true ES has 1 of 3 slices due to basal descent must NOT skip the true ES frame
+  const nz3 = 3;
+  const msk3 = new Uint8Array(nSlice * nz3 * 4);
+  const paint3 = (t, z, rLv) => {
+    const off = t * nSlice * nz3 + z * nSlice;
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        if (Math.hypot(x - cx, y - cy) <= rLv) msk3[off + x + y * nx] = 2;
+      }
+    }
+  };
+  for (let z = 0; z < 3; z++) paint3(0, z, 8); // ED: 3 slices
+  for (let z = 0; z < 2; z++) paint3(1, z, 6); // mid: 2 slices
+  paint3(2, 1, 5); // true ES: 1 of 3 slices
+  for (let z = 0; z < 2; z++) paint3(3, z, 7);
+  const res3 = analyzeCardiacCine({ maskData: msk3, dims: [nx, ny, nz3, 4], affine });
+  assert.equal(res3.global.esFrame, 2, "3-slice stack must retain true 1-of-3 ES frame");
+
+  // 9-slice stack where ES has only 5 of 9 slices must emit an explicit coverage warning
+  const nz9 = 9;
+  const msk9 = new Uint8Array(nSlice * nz9 * 2);
+  const paint9 = (t, z, rLv) => {
+    const off = t * nSlice * nz9 + z * nSlice;
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        if (Math.hypot(x - cx, y - cy) <= rLv) msk9[off + x + y * nx] = 2;
+      }
+    }
+  };
+  for (let z = 0; z < 9; z++) paint9(0, z, 8);
+  for (let z = 2; z <= 6; z++) paint9(1, z, 6); // 5 of 9 slices
+  const res9 = analyzeCardiacCine({ maskData: msk9, dims: [nx, ny, nz9, 2], affine });
+  assert.ok(res9.warnings.some((w) => /only 5 of 9 slices/i.test(w)));
 });
 
-test("default pixdim[4]=1.0 s header is ignored for PER/PFR with warning while explicit frameDurationMs works", () => {
+test("default pixdim[4]=1.0 s header is ignored for PER/PFR with warning while explicit frameDurationMs wins", () => {
   const nx = 32;
   const ny = 32;
   const nt = 20;
@@ -484,19 +518,31 @@ test("default pixdim[4]=1.0 s header is ignored for PER/PFR with warning while e
   assert.ok(resTrue.dynamics.perMlS > 50);
   assert.equal(resTrue.warnings.some((w) => /implausible/i.test(w)), false);
 
-  // Severe RR mismatch with explicit frameDurationMs (> 1.5x RR) also omits PER/PFR
-  const resBadHr = analyzeCardiacCine({
+  // Unverified NIfTI pixdim[4] exceeding 1.5x RR omits PER/PFR
+  const resBadHeaderHr = analyzeCardiacCine({
     maskData: msk,
     dims: [nx, ny, 1, nt],
     affine,
-    frameDurationMs: 1000,
-    heartRateBpm: 60,
+    dtSeconds: 0.09, // 1.8 s span vs 0.6 s RR at 100 bpm
+    heartRateBpm: 100,
   });
-  assert.equal(resBadHr.dynamics.available, false);
-  assert.ok(resBadHr.warnings.some((w) => /exceeds 1\.5× the RR interval/i.test(w)));
+  assert.equal(resBadHeaderHr.dynamics.available, false);
+  assert.ok(resBadHeaderHr.warnings.some((w) => /exceeds 1\.5× the RR interval/i.test(w)));
+
+  // Explicit user-supplied frameDurationMs wins on multi-beat cines (warns on RR difference, keeps PER/PFR)
+  const resMultiBeatExplicit = analyzeCardiacCine({
+    maskData: msk,
+    dims: [nx, ny, 1, nt],
+    affine,
+    frameDurationMs: 45,
+    heartRateBpm: 134, // 2 beats in 20 frames
+  });
+  assert.equal(resMultiBeatExplicit.dynamics.available, true);
+  assert.ok(resMultiBeatExplicit.dynamics.perMlS > 50);
+  assert.ok(resMultiBeatExplicit.warnings.some((w) => /differs from RR interval/i.test(w)));
 });
 
-test("validateMaskData rejects swapped continuous intensity image (>20 labels) and warns on unexpected labels", () => {
+test("validateMaskData rejects swapped continuous intensity image (>128 labels) and allows multi-organ masks with warning", () => {
   const eye = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
   // Simulated swapped cine MRI with 200 distinct integer intensity levels
   const cineAsMask = new Uint16Array(16 * 16 * 2 * 2);
@@ -506,9 +552,10 @@ test("validateMaskData rejects swapped continuous intensity image (>20 labels) a
     /distinct non-zero integer values.*swapped/i
   );
 
-  // Small number of unexpected extra labels warns instead of refusing
-  const withExtra = buildAnnulusMask({ nx: 48, ny: 48, nz: 2, edRi: 10, edW: 4, esRi: 7, esW: 6 });
-  withExtra[0] = 7;
-  const resExtra = analyzeCardiacCine({ maskData: withExtra, dims: [48, 48, 2, 2], affine: eye });
-  assert.ok(resExtra.warnings.some((w) => /\[7\].*outside the selected "standard_lv" convention/i.test(w)));
+  // Multi-organ integer mask (e.g. 29 labels including labels 4..29) is accepted with an unexpected-label warning
+  const withOrgans = buildAnnulusMask({ nx: 48, ny: 48, nz: 2, edRi: 10, edW: 4, esRi: 7, esW: 6 });
+  for (let k = 4; k < 30; k++) withOrgans[k] = k;
+  const resOrgans = analyzeCardiacCine({ maskData: withOrgans, dims: [48, 48, 2, 2], affine: eye });
+  assert.ok(resOrgans.global.efPct > 0);
+  assert.ok(resOrgans.warnings.some((w) => /outside the selected "standard_lv" convention/i.test(w)));
 });

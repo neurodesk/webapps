@@ -1,4 +1,9 @@
-const MAX_DISTINCT_MASK_LABELS = 20;
+// Thresholds verified against Sunnybrook SC-N-11, mouse cine, and 14 synthetic heart stacks (see test/cardiac-cine.test.mjs):
+// - MAX_DISTINCT_MASK_LABELS (128): allows multi-organ/atlas integer masks (e.g. 29-label cardiac/thoracic or
+//   ~104-label TotalSegmentator maps) while refusing swapped continuous-intensity cine MRIs (e.g. 453 levels).
+// - MAX_PLAUSIBLE_CINE_DT_S (0.25 s) & MAX_PLAUSIBLE_CINE_SPAN_S (3.0 s): ignore default uncalibrated NIfTI
+//   pixdim[4] = 1.0 s headers (20-frame span 20 s) while allowing standard human/mouse cardiac cines (8–100 ms/frame).
+const MAX_DISTINCT_MASK_LABELS = 128;
 const MAX_PLAUSIBLE_CINE_DT_S = 0.25;
 const MAX_PLAUSIBLE_CINE_SPAN_S = 3.0;
 
@@ -131,7 +136,9 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
     const sc = getLvSliceCount(f);
     if (sc > maxLvSlices) maxLvSlices = sc;
   }
-  const minCoverageSlices = maxLvSlices >= 3 ? Math.max(2, Math.ceil(maxLvSlices * 0.5)) : 1;
+  // Require >= 50% of max LV slices for stacks with >= 4 slices so mid-slice-only or stray-blob frames
+  // cannot hijack automatic ES, while 3-slice stacks still permit true 1-of-3 ES frames after basal descent.
+  const minCoverageSlices = maxLvSlices >= 4 ? Math.max(2, Math.ceil(maxLvSlices * 0.5)) : 1;
   const completeLv = labeledLv.filter((f) => getLvSliceCount(f) >= minCoverageSlices);
   const incompleteLv = labeledLv.filter((f) => getLvSliceCount(f) < minCoverageSlices);
   const autoCandidates = completeLv.length >= 2 ? completeLv : labeledLv;
@@ -182,6 +189,14 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
     esEntry = autoCandidates[0];
     for (let i = 1; i < autoCandidates.length; i++) {
       if (autoCandidates[i].lvVoxels < esEntry.lvVoxels) esEntry = autoCandidates[i];
+    }
+    // Warn when auto-selected ES drops >= 3 slices and falls below 75% of max stack coverage (e.g. 5–6 of 9 slices).
+    const esSc = getLvSliceCount(esEntry);
+    const edSc = getLvSliceCount(edEntry);
+    if (maxLvSlices >= 5 && esSc <= maxLvSlices - 3 && esSc / maxLvSlices < 0.75) {
+      warnings.push(
+        `Selected ES frame ${esEntry.frame} has LV labels on only ${esSc} of ${maxLvSlices} slices (${Math.round((100 * esSc) / maxLvSlices)}% coverage vs ED ${edSc}/${maxLvSlices}); verify full-stack ES contouring.`
+      );
     }
   }
 
@@ -255,7 +270,7 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
       const sc = getRvSliceCount(f);
       if (sc > maxRvSlices) maxRvSlices = sc;
     }
-    const minRvSlices = maxRvSlices >= 3 ? Math.max(2, Math.ceil(maxRvSlices * 0.5)) : 1;
+    const minRvSlices = maxRvSlices >= 4 ? Math.max(2, Math.ceil(maxRvSlices * 0.5)) : 1;
     const completeRv = labeledRv.filter((f) => getRvSliceCount(f) >= minRvSlices);
     const rvCandidates = completeRv.length >= 2 ? completeRv : labeledRv;
     let rvEd = rvCandidates[0];
@@ -351,7 +366,7 @@ export function selectPhasesAndDynamics(timeVolumes, options = {}) {
       const relMismatch = Math.abs(acquiredSpanS - rrS) / rrS;
       if (relMismatch <= 0.10) {
         periodic = true;
-      } else if (acquiredSpanS > rrS * 1.5) {
+      } else if (timingSource !== "explicit_frame_duration" && acquiredSpanS > rrS * 1.5) {
         timingMismatchReject = true;
         const msg = `Acquired span (${(acquiredSpanS * 1000).toFixed(1)} ms) exceeds 1.5× the RR interval (${(rrS * 1000).toFixed(1)} ms, ${(relMismatch * 100).toFixed(1)}% mismatch); PER/PFR omitted — check Frame duration (ms) and Heart rate (bpm).`;
         warnings.push(msg);
