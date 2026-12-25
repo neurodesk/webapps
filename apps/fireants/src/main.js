@@ -3,6 +3,7 @@ import templateCatalogue from '../../../registry/templates.json';
 import { bindInfoTooltips } from '@neurodesk/webapp-components/ui';
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import { register as registerFireants } from "@fireants/fireants";
+import { describeFireantsFailure, validateFireantsInput, validateFireantsOutput } from "@neurodesk/fireants/nifti";
 import { registeredFileName } from "@neurodesk/fireants/outputs";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -180,6 +181,8 @@ async function clearOutput() {
   output = null;
   reslicedValue = null;
   $("outputSection").open = false;
+  $("outputWarning").hidden = true;
+  $("outputWarning").textContent = "";
   $("resultList").replaceChildren();
   $("progress").value = 0;
   await viewers.resliced.removeAllVolumes();
@@ -211,11 +214,21 @@ const pair = createImagePair({
   read: async (files) => (await readImageFiles(files)).map((file) => ({ name: file.name, file })),
   open: async (slot, candidate, { signal }) => {
     if (!viewersReady) throw new Error("The image viewers are not ready. Try again after initialization.");
+    const desc = await describeNiftiFile(candidate.file);
+    signal?.throwIfAborted();
+    if (desc.frames > 1) {
+      throw new Error(`${candidate.file.name} has ${desc.frames} volumes (4D). Extract a single 3D volume first.`);
+    }
+    if (desc.dimensionality !== 3) {
+      throw new Error(`${candidate.file.name} is ${desc.dimensionality}D. FireANTs requires a 3D volume.`);
+    }
+    await validateFireantsInput(await candidate.file.arrayBuffer(), candidate.file.name);
+    signal?.throwIfAborted();
     await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     const brainExtracted = candidate.brainExtracted ?? false;
-    return { ...await describeNiftiFile(candidate.file), brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
+    return { ...desc, brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
   },
   clear: (slot) => {
     if (slot === "fixed") {
@@ -285,8 +298,12 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
   signal?.addEventListener("abort", abort, { once: true });
   registrationController = controller;
   $("cancelButton").hidden = false;
+  const capturedLogs = [];
   try {
     const [fixedBytes, movingBytes] = await Promise.all([fixed.arrayBuffer(), moving.arrayBuffer()]);
+    signal?.throwIfAborted();
+    await validateFireantsInput(fixedBytes, fixed.name);
+    await validateFireantsInput(movingBytes, moving.name);
     return await registerFireants(fixedBytes, movingBytes, {
       assetPath: `${import.meta.env.BASE_URL}cfireants/`,
       backend,
@@ -295,14 +312,20 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
       signal: controller.signal,
       gzip: true,
       verbose: 2,
+      // Try scanner identity alongside principal-axes moments so partial-FOV scans stay upright.
+      args: ["--try-identity"],
       // CPU registration of 1 mm whole-brain images can take well over the engine's default 15 minutes.
       timeoutMs: backend === "cpu" ? CPU_TIMEOUT_MS : undefined,
       onLog: (line) => {
+        capturedLogs.push(line);
         log.log(line);
         const message = describeProgress(line);
         if (message) onProgress(message);
       },
     });
+  } catch (error) {
+    if (error?.code === "aborted") throw error;
+    throw new Error(describeFireantsFailure(error, capturedLogs), { cause: error });
   } finally {
     signal?.removeEventListener("abort", abort);
     if (registrationController === controller) registrationController = null;
@@ -355,6 +378,8 @@ async function register({
       progress({ message: next });
     }, signal);
     signal?.throwIfAborted();
+    await validateFireantsOutput(data.image);
+    signal?.throwIfAborted();
     output = new File([data.image], registeredFileName(moving.name));
     await viewers.resliced.loadVolumes([{ url: output, name: output.name }]);
     signal?.throwIfAborted();
@@ -365,10 +390,31 @@ async function register({
     const endToEnd = ((performance.now() - started) / 1000).toFixed(1);
     const engine = (data.elapsedMs / 1000).toFixed(1);
     const execution = data.variant === "mt" ? `${data.threads} CPU threads` : data.variant === "gpu" ? "WebGPU" : "1 CPU thread";
-    status(`Registration complete in ${endToEnd} s end to end · ${engine} s engine · ${execution}`);
+    const unextracted = ["fixed", "moving"].filter((name) => !pair[name]?.image.brainExtracted);
+    const warning = unextracted.length
+      ? `Warning: ${unextracted.join(" and ")} image not brain extracted; scalp can affect alignment.`
+      : null;
+    if (warning) {
+      $("outputWarning").textContent = warning;
+      $("outputWarning").hidden = false;
+      status(`Registration complete in ${endToEnd} s end to end · ${engine} s engine · ${execution} · ${warning}`);
+    } else {
+      $("outputWarning").hidden = true;
+      $("outputWarning").textContent = "";
+      status(`Registration complete in ${endToEnd} s end to end · ${engine} s engine · ${execution}`);
+    }
     return {
       artifacts: [{ role: "registered", file: output }],
-      provenance: { algorithm: "FireANTs", backend, transform, variant: data.variant, threads: data.threads, engineElapsedMs: data.elapsedMs, elapsedMs: performance.now() - started },
+      provenance: {
+        algorithm: "FireANTs",
+        backend,
+        transform,
+        variant: data.variant,
+        threads: data.threads,
+        engineElapsedMs: data.elapsedMs,
+        elapsedMs: performance.now() - started,
+        ...(warning ? { warning } : {}),
+      },
     };
   } catch (error) {
     $("progress").value = 0;

@@ -2,7 +2,15 @@ import examples from '../examples.json';
 import templateCatalogue from '../../../registry/templates.json';
 import NiiVueGPU, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import { Niimath } from "@niivue/niimath";
-import { OUTPUT_DATA_TYPE, registeredName, registrationChain } from "@neurodesk/edgereg";
+import {
+  alignMovingCenterIfNeeded,
+  computeRegistrationOverlap,
+  MIN_REGISTRATION_OVERLAP,
+  OUTPUT_DATA_TYPE,
+  registeredName,
+  registrationChain,
+  validateEdgeregImage,
+} from "@neurodesk/edgereg";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createImagePair, templatesFor, createResultList, createInfoDialog, createConsole, createViewerToolbar } from "@neurodesk/webapp-components/ui";
@@ -181,6 +189,8 @@ async function clearOutput() {
   output = null;
   reslicedValue = null;
   $("outputSection").open = false;
+  $("outputWarning").hidden = true;
+  $("outputWarning").textContent = "";
   $("resultList").replaceChildren();
   $("progress").value = 0;
   await viewers.resliced.removeAllVolumes();
@@ -213,10 +223,14 @@ const pair = createImagePair({
   read: async (files) => (await readImageFiles(files)).map((file) => ({ name: file.name, file })),
   open: async (slot, candidate, { signal }) => {
     if (!viewersReady) throw new Error("The image viewers are not ready. Try again after initialization.");
+    const desc = await describeNiftiFile(candidate.file);
+    signal?.throwIfAborted();
+    await validateEdgeregImage(await candidate.file.arrayBuffer(), candidate.file.name);
+    signal?.throwIfAborted();
     await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
-    return describeNiftiFile(candidate.file);
+    return desc;
   },
   clear: (slot) => {
     if (slot === "fixed") {
@@ -260,14 +274,32 @@ async function register({
   $("progress").removeAttribute("value");
   $("cancelButton").hidden = false;
   try {
+    const [movingBuffer, fixedBuffer] = await Promise.all([moving.arrayBuffer(), fixed.arrayBuffer()]);
+    signal?.throwIfAborted();
+    if (cancelled) return;
+    await validateEdgeregImage(fixedBuffer, fixed.name);
+    await validateEdgeregImage(movingBuffer, moving.name);
+    const centered = await alignMovingCenterIfNeeded(movingBuffer, fixedBuffer);
+    signal?.throwIfAborted();
+    if (cancelled) return;
+    const movingForRun = centered.shifted
+      ? new File([centered.bytes], moving.name.replace(/\.gz$/i, ""))
+      : moving;
+    if (centered.shifted) {
+      log.log(`Initial overlap was ${Math.round(centered.boxOverlap * 100)}%; pre-aligned moving image centre to fixed image before -allineate.`);
+    }
     niimathReady ||= niimath.init();
     await niimathReady;
     signal?.throwIfAborted();
     if (cancelled) return;
-    const blob = await registrationChain(niimath.image(moving), fixed, { robustFov }).run("registered.nii");
+    const blob = await registrationChain(niimath.image(movingForRun), fixed, { robustFov }).run("registered.nii");
     signal?.throwIfAborted();
     if (cancelled) return;
-    output = new File([blob], registeredName(moving.name));
+    const reslicedBuffer = await blob.arrayBuffer();
+    const overlap = await computeRegistrationOverlap(fixedBuffer, reslicedBuffer);
+    signal?.throwIfAborted();
+    if (cancelled) return;
+    output = new File([reslicedBuffer], registeredName(moving.name));
     await viewers.resliced.loadVolumes([{ url: output, name: output.name }]);
     signal?.throwIfAborted();
     if (cancelled) {
@@ -278,10 +310,31 @@ async function register({
     results.render({ registered: { description: "Registered moving image", file: output } });
     $("outputSection").open = true;
     $("progress").value = 1;
-    status("Registration complete");
+    const lowOverlap = overlap && (overlap.outputConstant || overlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
+    let warning = null;
+    if (lowOverlap) {
+      const pct = Math.round(overlap.overlapFraction * 100);
+      warning = overlap.outputConstant
+        ? "Warning: registration diverged — the resliced output is empty (0% overlap with the fixed image)."
+        : `Warning: registration may have diverged — only ${pct}% of fixed foreground overlaps the resliced image.`;
+      $("outputWarning").textContent = warning;
+      $("outputWarning").hidden = false;
+      status(warning);
+    } else {
+      $("outputWarning").hidden = true;
+      $("outputWarning").textContent = "";
+      status("Registration complete");
+    }
     return {
       artifacts: [{ role: "registered", file: output }],
-      provenance: { algorithm: "niimath allineate", robustFov, elapsedMs: performance.now() - started },
+      provenance: {
+        algorithm: "niimath allineate",
+        robustFov,
+        ...(centered.shifted ? { centeredInit: true } : {}),
+        ...(overlap ? { overlapFraction: Number(overlap.overlapFraction.toFixed(4)) } : {}),
+        ...(warning ? { warning } : {}),
+        elapsedMs: performance.now() - started,
+      },
     };
   } catch (error) {
     signal?.throwIfAborted();

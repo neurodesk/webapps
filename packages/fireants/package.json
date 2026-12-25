@@ -11,6 +11,7 @@
     "fireants": "./bin/fireants.js"
   },
   "exports": {
+    "./nifti": "./src/nifti.js",
     "./node": "./src/node.js",
     "./outputs": "./src/outputs.js"
   },
@@ -23,7 +24,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "node --check src/node.js && node --check bin/fireants.js"
+    "lint": "node --check src/node.js && node --check src/nifti.js && node --check bin/fireants.js"
   },
   "dependencies": {
     "@fireants/fireants": "0.1.20260913"

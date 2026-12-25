@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { checkSupport, register } from '@fireants/fireants';
+import { describeFireantsFailure, validateFireantsInput, validateFireantsOutput } from './nifti.js';
 import { registeredFileName } from './outputs.js';
 
 // The web app's automation operation offers these presets; rigid and affine alone are not exposed.
@@ -61,16 +62,29 @@ export async function registerImages({ moving, fixed, output, transform = 'greed
   const destination = resolve(output);
   await assertNewOutput(destination);
   const [movingBytes, fixedBytes] = await Promise.all([readFile(moving), readFile(fixed)]);
-  const result = await register(fixedBytes, movingBytes, {
-    backend: 'cpu',
-    transform,
-    threads: threadCount,
-    worker: false,
-    gzip: true,
-    verbose,
-    timeoutMs: TIMEOUT_MS,
-    onLog,
-  });
+  await validateFireantsInput(movingBytes, `The moving image ${basename(moving)}`);
+  await validateFireantsInput(fixedBytes, `The fixed image ${basename(fixed)}`);
+  const capturedLogs = [];
+  let result;
+  try {
+    result = await register(fixedBytes, movingBytes, {
+      backend: 'cpu',
+      transform,
+      threads: threadCount,
+      worker: false,
+      gzip: true,
+      verbose,
+      timeoutMs: TIMEOUT_MS,
+      args: ['--try-identity'],
+      onLog: (line) => {
+        capturedLogs.push(line);
+        onLog(line);
+      },
+    });
+  } catch (error) {
+    throw new Error(describeFireantsFailure(error, capturedLogs), { cause: error });
+  }
+  await validateFireantsOutput(result.image);
   const name = registeredFileName(basename(moving));
   await mkdir(destination, { recursive: true });
   await writeFile(join(destination, name), new Uint8Array(result.image));
