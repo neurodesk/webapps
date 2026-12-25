@@ -4,6 +4,7 @@ import { verifyOffline } from "../test/offline.mjs";
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync, unzipSync } from "fflate";
+import { writeNiftiBuffer } from "@neurodesk/limbstack/nifti";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = [...regressionFixtures('limbstack'), ...JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"))];
@@ -208,6 +209,54 @@ test.describe("LimbStack MRI", () => {
     await page.evaluate(() => globalThis.finishReading());
     await expect(page.locator("#statusText")).toContainText("Added 1 Slicer transform file(s)");
     await expect(page.locator("#runButton")).toBeEnabled();
+  });
+
+  test("a drop with a table and an automation run both use their own study", async ({ page }) => {
+    const image = (leg) => ({
+      name: `Ax_T1_FSE_Leg${leg}.nii`,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(writeNiftiBuffer({
+        dims: [32, 32, 8],
+        affine: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 5, leg * 30, 0, 0, 0, 1],
+        data: Float32Array.from({ length: 8192 }, (_, i) => (Math.hypot((i % 32) - 16, (Math.floor(i / 32) % 32) - 16) < 10 ? 200 : 1)),
+        datatype: "float32",
+      })),
+    });
+    const loaded = (study) => expect(page.locator("#statusText")).toContainText(`Loaded ${study} `);
+    await page.goto("./");
+    await page.locator("#imageInput").setInputFiles([image(1), image(2)]);
+    await loaded("2 stacks");
+    await page.evaluate(([name, base64]) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["id,age"], "demographics.csv"));
+      transfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name));
+      document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    }, [image(3).name, image(3).buffer.toString("base64")]);
+    await loaded("1 stack");
+
+    // The user opens another study while the run still reads its transform
+    const transfer = page.locator("#neurodesk-input-transfer");
+    const automation = (command, request) =>
+      page.evaluate((args) => globalThis.neurodeskAutomation.dispatch(...args), [command, request]);
+    await transfer.setInputFiles(image(3));
+    await automation("adopt", { role: "images" });
+    await transfer.setInputFiles({ name: "leg.tfm", mimeType: "text/plain", buffer: Buffer.from("1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n") });
+    await automation("adopt", { role: "transform" });
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      let reads = 0; // the first is for the checksum in the report
+      File.prototype.arrayBuffer = async function () {
+        if (this.name === "leg.tfm" && ++reads === 2) await new Promise((resolve) => { globalThis.finishReading = resolve; });
+        return read.call(this);
+      };
+    });
+    await automation("start", { operation: "process", parameters: { segmentationMode: "none" } });
+    await page.waitForFunction(() => globalThis.finishReading);
+    await page.locator("#imageInput").setInputFiles([image(1), image(2)]);
+    await loaded("2 stacks");
+    await page.evaluate(() => globalThis.finishReading());
+    await expect.poll(async () => (await automation("snapshot")).state, { timeout: 30_000 }).toBe("succeeded");
+    await expect(page.locator("#fileInfo")).toContainText("1 stack ");
   });
 
   test("handles example download failure and retries cleanly", async ({ page }) => {

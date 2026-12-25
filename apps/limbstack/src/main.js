@@ -165,6 +165,7 @@ const transformField = createFileField({
   label: "3D Slicer stack transforms",
   text: "Choose ITK .mat or .tfm transform(s)",
   kind: "metadata",
+  accept: ".mat,.tfm,.zip", // or a page drop sends the study's tables here
   multiple: true,
 });
 $("transformFieldSlot").append(transformField);
@@ -1335,15 +1336,14 @@ registerAppAutomation({
         ...(inputs.bvec ?? []),
         ...(inputs.sidecar ?? []),
       ];
+      // Read these first: once the study is loaded, the run has to start before another study can replace it
+      const segmentation = await normalizeDroppedFiles(inputs.segmentation ?? [], "segmentation", signal);
+      const transforms = await normalizeDroppedFiles(inputs.transform ?? [], "transform", signal);
       await loadPrimaryFiles(Promise.resolve(primary), signal, {
         labelScheme: parameters?.labelScheme ?? "auto",
       });
-      if (inputs.segmentation?.length) {
-        extraSegFiles = await normalizeDroppedFiles(inputs.segmentation, "segmentation", signal);
-      }
-      if (inputs.transform?.length) {
-        extraTransformFiles = await normalizeDroppedFiles(inputs.transform, "transform", signal);
-      }
+      extraSegFiles = segmentation;
+      extraTransformFiles = transforms;
       return runPipeline(parameters ?? {}, signal);
     },
   },

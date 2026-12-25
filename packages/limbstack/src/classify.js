@@ -114,7 +114,7 @@ function detectNamedMuscleMask(name) {
  */
 function detectSide(name, code) {
   const stem = normalizeStem(name).toUpperCase();
-  const mentions = (side) => new RegExp(`(?<![A-Z])${side}|(?<![A-Z\\d])${side[0]}(?![A-Z\\d])`).test(stem);
+  const mentions = (side) => new RegExp(`(?<![A-Z])${side}|(?<![A-Z\\d])${side[0]}[TH]?(?![A-Z\\d])`).test(stem);
   if (mentions("LEFT") && mentions("RIGHT")) return null;
   const start = `(?:^|[\\s._]|(?:^|[\\s._-])(?:HEMI|SIDE|${code})-)`;
   const word = "(?:LEFT|RIGHT)(?![A-Z]|[\\s._-]*HAND)";

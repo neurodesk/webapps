@@ -547,6 +547,7 @@ test("masks of one muscle stay separate ROIs, named by side or by file", async (
     "left_right_GM", "sub-R_GM", "dir-L_GM", "GM_R1", "GM_R-1", "GM_R_1", "GM_R_-1", "GM_L.2", "GRAPPA_R_2_GM",
     "right-handed_GM", "Left_handed_GM", "Right leg/GM", "upright_GM", "sub-Right_GM",
     "left-GM-R", "right-GM-L", "GM_L-right", "leftcalf_GM_R", "sub-R_left_GM",
+    "Lt_GM_right", "Rt_GM_left", "RH_left_GM",
   ];
   for (const stem of unsure) {
     assert.deepEqual(rois(`${stem}.nii.gz`), [["GM", "Medial Gastrocnemius", null]], stem);
