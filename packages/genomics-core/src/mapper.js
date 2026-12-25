@@ -1009,6 +1009,40 @@ function shiftInsertionToAnchor(refSeq, L, isCircular, itemPos, itemSeq, targetP
   return `${bridge}${itemSeq}`.slice(0, itemSeq.length);
 }
 
+function collapseHomopolymers(seq) {
+  if (!seq) return '';
+  let out = seq[0];
+  for (let i = 1; i < seq.length; i++) {
+    if (seq[i] !== seq[i - 1]) out += seq[i];
+  }
+  return out;
+}
+
+function insertionHomopolymerEqual(refSeq, L, isCircular, aPos, aSeq, bPos, bSeq) {
+  const delta = signedCircularDelta(aPos, bPos, L, isCircular);
+  const shift = Math.abs(delta);
+  if (shift > 15) return false;
+  const lo = delta >= 0 ? aPos : bPos;
+  const hi = delta >= 0 ? bPos : aPos;
+  const leftFlank = sliceRefWrapped(refSeq, L, isCircular, lo, 1);
+  const rightFlank = sliceRefWrapped(refSeq, L, isCircular, hi + 1, 1);
+  if (delta === 0) {
+    return collapseHomopolymers(`${leftFlank}${aSeq}${rightFlank}`) === collapseHomopolymers(`${leftFlank}${bSeq}${rightFlank}`);
+  }
+  let hapA;
+  let hapB;
+  if (delta > 0) {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, aPos + 1, shift);
+    hapA = `${leftFlank}${aSeq}${bridge}${rightFlank}`;
+    hapB = `${leftFlank}${bridge}${bSeq}${rightFlank}`;
+  } else {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, bPos + 1, shift);
+    hapA = `${leftFlank}${bridge}${aSeq}${rightFlank}`;
+    hapB = `${leftFlank}${bSeq}${bridge}${rightFlank}`;
+  }
+  return collapseHomopolymers(hapA) === collapseHomopolymers(hapB);
+}
+
 function deletionsCanPool(refSeq, L, isCircular, s1, l1, s2, l2) {
   const delta = signedCircularDelta(s1, s2, L, isCircular);
   const overlap = Math.max(0, Math.min(l1, delta + l2) - Math.max(0, delta));
@@ -2432,7 +2466,26 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
       const remainingItems = [];
       for (const eg of exactGroups) {
         if (eg.items.length >= exactSeedMinCount && (eg.items.length / locusSpanDepth) >= exactSeedMinFrac) {
-          seqGroups.push({ seedAnchor: eg.seedAnchor, seedSeq: eg.seedSeq, items: [...eg.items] });
+          // Collapse homopolymer-slippage copies into an already-accepted exact seed rather than splitting one allele
+          let homoTarget = null;
+          for (const grp of seqGroups) {
+            if (insertionHomopolymerEqual(refSeq, L, isCircular, eg.seedAnchor, eg.seedSeq, grp.seedAnchor, grp.seedSeq)) {
+              homoTarget = grp;
+              break;
+            }
+          }
+          if (homoTarget) {
+            for (const it of eg.items) homoTarget.items.push(it);
+            homoTarget.mergedHomopolymer = true;
+          } else {
+            seqGroups.push({
+              seedAnchor: eg.seedAnchor,
+              seedSeq: eg.seedSeq,
+              topExactCount: eg.items.length,
+              mergedHomopolymer: false,
+              items: [...eg.items],
+            });
+          }
         } else {
           for (const it of eg.items) remainingItems.push(it);
         }
@@ -2495,60 +2548,65 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
             modalAnchor = ap;
           }
         }
-        lens.sort((a, b) => a - b);
-        const medianLen = lens[Math.floor(lens.length / 2)];
-        const grpLenFreq = new Map();
-        for (const l of lens) {
-          grpLenFreq.set(l, (grpLenFreq.get(l) || 0) + 1);
-        }
-        let modalLen = medianLen;
-        let modalLenCnt = 0;
-        for (const [l, cnt] of grpLenFreq.entries()) {
-          if (cnt > modalLenCnt || (cnt === modalLenCnt && Math.abs(l - medianLen) < Math.abs(modalLen - medianLen))) {
-            modalLenCnt = cnt;
-            modalLen = l;
-          }
-        }
-        const repLen = modalLenCnt >= 2 ? modalLen : medianLen;
-        const exactMed = uniqueItems.filter((item) => item.len === repLen);
         let repSeq;
-        if (exactMed.length >= 2) {
-          // Normalize shifted anchors into modalAnchor's frame before column-wise majority consensus
-          const alignedSeqs = exactMed.map((item) => shiftInsertionToAnchor(
-            refSeq,
-            L,
-            isCircular,
-            item.anchorPos,
-            item.seq,
-            modalAnchor,
-          ));
-          const chars = new Array(repLen);
-          for (let k = 0; k < repLen; k++) {
-            const counts = [0, 0, 0, 0];
-            for (const seq of alignedSeqs) {
-              const b = BASE_TO_2BIT[seq.charCodeAt(k)];
-              if (b >= 0) counts[b] += 1;
-            }
-            let bestB = 0;
-            for (let b = 1; b < 4; b++) {
-              if (counts[b] > counts[bestB]) bestB = b;
-            }
-            chars[k] = counts[bestB] > 0 ? LETTERS[bestB] : alignedSeqs[0][k];
-          }
-          repSeq = chars.join('');
-        } else if (exactMed.length === 1) {
-          repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, exactMed[0].anchorPos, exactMed[0].seq, modalAnchor);
+        if (grp.mergedHomopolymer && grp.topExactCount >= 2) {
+          modalAnchor = grp.seedAnchor;
+          repSeq = grp.seedSeq;
         } else {
-          let bestItem = uniqueItems[0];
-          let bestDiff = Math.abs(bestItem.len - repLen);
-          for (const item of uniqueItems) {
-            const diff = Math.abs(item.len - repLen);
-            if (diff < bestDiff) {
-              bestDiff = diff;
-              bestItem = item;
+          lens.sort((a, b) => a - b);
+          const medianLen = lens[Math.floor(lens.length / 2)];
+          const grpLenFreq = new Map();
+          for (const l of lens) {
+            grpLenFreq.set(l, (grpLenFreq.get(l) || 0) + 1);
+          }
+          let modalLen = medianLen;
+          let modalLenCnt = 0;
+          for (const [l, cnt] of grpLenFreq.entries()) {
+            if (cnt > modalLenCnt || (cnt === modalLenCnt && Math.abs(l - medianLen) < Math.abs(modalLen - medianLen))) {
+              modalLenCnt = cnt;
+              modalLen = l;
             }
           }
-          repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, bestItem.anchorPos, bestItem.seq, modalAnchor);
+          const repLen = modalLenCnt >= 2 ? modalLen : medianLen;
+          const exactMed = uniqueItems.filter((item) => item.len === repLen);
+          if (exactMed.length >= 2) {
+            // Normalize shifted anchors into modalAnchor's frame before column-wise majority consensus
+            const alignedSeqs = exactMed.map((item) => shiftInsertionToAnchor(
+              refSeq,
+              L,
+              isCircular,
+              item.anchorPos,
+              item.seq,
+              modalAnchor,
+            ));
+            const chars = new Array(repLen);
+            for (let k = 0; k < repLen; k++) {
+              const counts = [0, 0, 0, 0];
+              for (const seq of alignedSeqs) {
+                const b = BASE_TO_2BIT[seq.charCodeAt(k)];
+                if (b >= 0) counts[b] += 1;
+              }
+              let bestB = 0;
+              for (let b = 1; b < 4; b++) {
+                if (counts[b] > counts[bestB]) bestB = b;
+              }
+              chars[k] = counts[bestB] > 0 ? LETTERS[bestB] : alignedSeqs[0][k];
+            }
+            repSeq = chars.join('');
+          } else if (exactMed.length === 1) {
+            repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, exactMed[0].anchorPos, exactMed[0].seq, modalAnchor);
+          } else {
+            let bestItem = uniqueItems[0];
+            let bestDiff = Math.abs(bestItem.len - repLen);
+            for (const item of uniqueItems) {
+              const diff = Math.abs(item.len - repLen);
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                bestItem = item;
+              }
+            }
+            repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, bestItem.anchorPos, bestItem.seq, modalAnchor);
+          }
         }
 
         const cnt = uniqueItems.length;

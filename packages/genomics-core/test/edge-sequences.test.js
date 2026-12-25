@@ -338,6 +338,39 @@ test('verifyPlasmidReads keeps distinct same-length insertions separate in mixed
   const invMixReads = [...sampleReads(invMol, 18, 0.015), ...sampleReads(refSeq, 32, 0.015)];
   const invRes = await verifyPlasmidReads(refFa, toFastq(invMixReads), { circular: true });
   assert.ok(!invRes.verdict.startsWith('PASS'), `expected non-PASS for 35% 300 bp inversion, got "${invRes.verdict}"`);
+
+  // Homopolymer-containing 36 nt insert (A8 + T7) with 30% run-shortened copies stays pooled and enters plasmid consensus
+  const hpFull = 'CGATAAAAAAAAGTCGCTTTTTTTCGATACGTCGAT';
+  const hpShortA = 'CGATAAAAAAAGTCGCTTTTTTTCGATACGTCGAT';
+  const hpShortT = 'CGATAAAAAAAAGTCGCTTTTTTCGATACGTCGAT';
+  const hpShortBoth = 'CGATAAAAAAAGTCGCTTTTTTCGATACGTCGAT';
+  const molHpFull = `${refSeq.slice(0, 1000)}${hpFull}${refSeq.slice(1000)}`;
+  const molHpShortA = `${refSeq.slice(0, 1000)}${hpShortA}${refSeq.slice(1000)}`;
+  const molHpShortT = `${refSeq.slice(0, 1000)}${hpShortT}${refSeq.slice(1000)}`;
+  const molHpShortBoth = `${refSeq.slice(0, 1000)}${hpShortBoth}${refSeq.slice(1000)}`;
+  const hpReads = [];
+  for (let i = 0; i < 12; i++) {
+    hpReads.push(molHpFull.slice(700, 1336));
+  }
+  for (let i = 0; i < 6; i++) {
+    hpReads.push(molHpShortA.slice(700, 1335));
+    hpReads.push(molHpShortT.slice(700, 1335));
+  }
+  for (let i = 0; i < 4; i++) {
+    hpReads.push(molHpShortBoth.slice(700, 1334));
+  }
+  for (let st = 0; st < 2000; st += 400) {
+    if (st < 1000 && st + 600 > 1000) continue;
+    for (let r = 0; r < 4; r++) {
+      hpReads.push((refSeq + refSeq).slice(st, st + 600));
+    }
+  }
+  const hpRes = await verifyPlasmidReads(refFa, toFastq(hpReads), { circular: true });
+  const hpIns = hpRes.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+  assert.equal(hpIns.length, 1, `expected 1 pooled homopolymer INS allele, got ${JSON.stringify(hpIns)}`);
+  assert.ok(hpIns[0].altFraction >= 0.9, `expected pooled homopolymer fraction >= 0.9, got ${hpIns[0].altFraction}`);
+  assert.ok(matchesMolecule(hpIns[0], molHpFull), 'pooled homopolymer allele must use most frequent exact sequence');
+  assert.equal(hpRes.consensusFasta.split('\n').slice(1).join(''), molHpFull);
 });
 
 test('analyzeVariantEffects parses Ensembl Format= headers and derives VEP impact when IMPACT is absent', async () => {
