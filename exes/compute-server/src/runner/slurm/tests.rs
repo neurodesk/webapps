@@ -201,7 +201,10 @@ async fn startup_checks_info_and_refusals() {
     ] {
         let mut config = harness.config.clone();
         change(&mut config);
-        let error = crate::server::validate(&config).err().unwrap().to_string();
+        let error = crate::server::validate(&config, &[])
+            .err()
+            .unwrap()
+            .to_string();
         assert!(error.contains(message), "{error}");
     }
     harness.boot().await.unwrap();

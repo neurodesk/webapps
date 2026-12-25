@@ -47,6 +47,18 @@ test('archive contains frontend at its production base and honest runtime manife
     // Windows keeps no execute permission on the extracted copy.
     if (process.platform !== 'win32') assert.ok((await stat(join(bundle, 'start.sh'))).mode & 0o100);
     assert.match(await readFile(join(bundle, 'start.sh'), 'utf8'), /--www/);
+    const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
+    const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
+    for (const id of ['nesvor', 'spinalcordtoolbox', 'histo2mri']) assert.ok(install.includes(`docker pull ${containers[id].image}\n`), `INSTALL.md pulls ${id}`);
+    assert.match(install, /--retain 24h/);
+    assert.match(install, /clinical use, .*--tls-cert .*openssl x509 .*-fingerprint -sha256 .*Continue only if they match/s);
+    assert.match(install, /Local network access/);
+    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+    assert.doesNotMatch(install, /Cryo-EM/, 'this archive has no cryo-EM page');
+    assert.match(install, /"Process with" to the option that starts with "Remote"/);
+    const nesvor = await readFile(new URL('../apps/nesvor/index.html', import.meta.url), 'utf8');
+    const remote = [...nesvor.matchAll(/<option value="([^"]+)"[^>]*>Remote/g)].map(([, value]) => value);
+    assert.deepEqual(remote, ['remote'], 'the guide names one option of the app');
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 
@@ -79,5 +91,6 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.match(await readFile(join(bundle, 'www/index.html'), 'utf8'), /href="\/cryo-em\/"/);
     const catalog = JSON.parse(await readFile(join(bundle, 'www/cryo-em/standalone.json'), 'utf8'));
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
+    assert.match(await readFile(join(bundle, 'INSTALL.md'), 'utf8'), /neurodesk-compute cryo-em/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });

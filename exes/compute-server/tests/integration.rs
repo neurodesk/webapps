@@ -3,8 +3,9 @@
 use std::io::{Read, Write};
 use std::time::Duration;
 
-use compute_server::config::ServeConfig;
+use compute_server::config::{ServeConfig, TlsMode};
 use compute_server::server::{self, Running};
+use compute_server::tls;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -335,6 +336,78 @@ async fn cors_preflight() {
         .is_none());
 
     server.stop().await;
+}
+
+/// Browsers speak HTTP/2 over TLS, where `:authority` replaces `Host`.
+#[tokio::test]
+async fn own_origin_is_admitted_over_tls_with_both_http_versions() {
+    for strict in [false, true] {
+        let data_dir = tempfile::tempdir().unwrap();
+        let name = "compute.example";
+        let files = tls::load_or_create_self_signed(data_dir.path(), &[name.into()], &[]).unwrap();
+        let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
+        config.strict_origins = strict;
+        config.tls = TlsMode::Site {
+            cert: files.cert,
+            key: files.key,
+        };
+        let running = server::start(config).await.unwrap();
+        let own = format!("https://{name}:{}", running.addr.port());
+        let builder = || {
+            reqwest::Client::builder()
+                .danger_accept_invalid_certs(true)
+                .resolve(name, running.addr)
+        };
+        for (client, version) in [
+            (builder().http1_only(), reqwest::Version::HTTP_11),
+            (builder(), reqwest::Version::HTTP_2),
+        ] {
+            let client = client.build().unwrap();
+            let info = |origin: String| {
+                client
+                    .get(format!("{own}/api/v1/info"))
+                    .header("Origin", origin)
+                    .send()
+            };
+            let response = info(own.clone()).await.unwrap();
+            assert_eq!(response.version(), version);
+            assert_eq!(response.status(), StatusCode::OK, "{version:?}");
+            assert_eq!(response.headers()["access-control-allow-origin"], own);
+            for foreign in [
+                "https://evil.example".to_string(),
+                format!("https://{name}"),
+                own.replace("https", "http"),
+            ] {
+                let response = info(foreign.clone()).await.unwrap();
+                assert_eq!(
+                    response.status(),
+                    StatusCode::FORBIDDEN,
+                    "{foreign} {version:?} strict={strict}"
+                );
+            }
+        }
+        // HTTP/2 carries `:authority`, which a `Host` header must not contradict.
+        let client = builder().build().unwrap();
+        for (host, status) in [
+            (name.to_uppercase(), StatusCode::BAD_REQUEST),
+            (
+                format!("evil.example:{}", running.addr.port()),
+                StatusCode::BAD_REQUEST,
+            ),
+            (own.replace("https://", "").to_uppercase(), StatusCode::OK),
+        ] {
+            let response = client
+                .get(format!("{own}/api/v1/info"))
+                .version(reqwest::Version::HTTP_2)
+                .header("Host", &host)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.version(), reqwest::Version::HTTP_2);
+            assert_eq!(response.status(), status, "{host}");
+        }
+        running.shutdown().await;
+    }
 }
 
 #[tokio::test]

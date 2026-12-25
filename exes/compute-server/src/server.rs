@@ -1,10 +1,12 @@
 //! Builds the router and binds the listener.
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
+use axum_server::tls_rustls::RustlsConfig;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -12,6 +14,7 @@ use crate::api::{self, AppState};
 use crate::config::{RunnerKind, ServeConfig, TlsMode};
 use crate::jobs::{JobStore, StoreOptions};
 use crate::pacs::store::PacsStore;
+use crate::runner::slurm::checks;
 use crate::tools::{Layout, Tool};
 use crate::{runner, tools, www};
 
@@ -126,7 +129,7 @@ pub fn store(config: &ServeConfig, tools: Vec<Arc<dyn Tool>>) -> io::Result<Arc<
     let options = StoreOptions {
         simulated: config.runner == RunnerKind::Simulate,
         cpu: config.cpu,
-        gpu_available: config.gpu.available,
+        gpu: config.gpu.clone(),
         retain: config.retain,
         parallel: config.parallel,
         data_dir: config.data_dir.clone(),
@@ -139,8 +142,9 @@ pub fn store(config: &ServeConfig, tools: Vec<Arc<dyn Tool>>) -> io::Result<Arc<
     Ok(store)
 }
 
-/// Refuses combinations of settings the protocol does not allow.
-pub fn validate(config: &ServeConfig) -> io::Result<()> {
+/// Refuses settings the protocol or one of the offered `tools` does not allow.
+/// [`start`] and `doctor` share it.
+pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()> {
     let refuse = |message: &str| Err(io::Error::other(message.to_string()));
     let slurm = config.runner == RunnerKind::Slurm;
     if config.parallel != 1 && !matches!(config.runner, RunnerKind::Simulate | RunnerKind::Slurm) {
@@ -160,6 +164,10 @@ pub fn validate(config: &ServeConfig) -> io::Result<()> {
     if slurm && !is_loopback(&config.listen) {
         return refuse("--runner slurm listens on loopback only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel");
     }
+    address(&config.listen)?;
+    if slurm {
+        checks::paths(&config.data_dir, &config.data_roots).map_err(io::Error::other)?;
+    }
     let mut ids: Vec<&str> = config
         .data_roots
         .iter()
@@ -169,7 +177,37 @@ pub fn validate(config: &ServeConfig) -> io::Result<()> {
     if ids.windows(2).any(|pair| pair[0] == pair[1]) {
         return refuse("data root ids must be unique");
     }
+    for tool in tools {
+        if let Layout::Project(project_tool) = tool.layout() {
+            project_tool
+                .check_profiles(&config.profiles)
+                .map_err(|error| io::Error::other(format!("{}: {error}", tool.id())))?;
+        }
+    }
     Ok(())
+}
+
+/// The address that `listen` names, also by a host name.
+pub fn address(listen: &str) -> io::Result<SocketAddr> {
+    let found = listen.to_socket_addrs().map(|mut found| found.next());
+    match found {
+        Ok(Some(address)) => Ok(address),
+        Ok(None) => Err(format!("cannot listen on '{listen}': no address found")),
+        Err(error) => Err(format!("cannot listen on '{listen}': {error}")),
+    }
+    .map_err(io::Error::other)
+}
+
+/// Loads the certificate the server would present.
+pub async fn certificate(cert: &Path, key: &Path) -> io::Result<RustlsConfig> {
+    RustlsConfig::from_pem_file(cert, key)
+        .await
+        .map_err(|error| {
+            io::Error::other(format!(
+                "cannot use certificate {}: {error}",
+                cert.display()
+            ))
+        })
 }
 
 fn is_loopback(listen: &str) -> bool {
@@ -191,14 +229,7 @@ pub async fn start_with_tools(
     config: ServeConfig,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<Running> {
-    validate(&config)?;
-    for tool in &tools {
-        if let Layout::Project(project_tool) = tool.layout() {
-            project_tool
-                .check_profiles(&config.profiles)
-                .map_err(|error| io::Error::other(format!("{}: {error}", tool.id())))?;
-        }
-    }
+    validate(&config, &tools)?;
     std::fs::create_dir_all(config.data_dir.join("jobs"))?;
     #[cfg(unix)]
     {
@@ -208,10 +239,11 @@ pub async fn start_with_tools(
     let locks = crate::instance::acquire(&config.data_dir, config.runner == RunnerKind::Slurm)?;
     crate::pacs::operator::write_runtime_mode(&config.data_dir, config.single_owner)?;
     if let Some(settings) = &config.slurm {
-        crate::runner::slurm::checks::startup(settings, &config.data_dir, &config.data_roots)
+        checks::startup(settings, &config.data_dir, &config.data_roots)
             .await
             .map_err(io::Error::other)?;
     }
+    config.gpu.check().await;
     let config = Arc::new(config);
     let store = store(&config, tools.clone())?;
     let (app, pacs, sessions, pairing_token) =
@@ -242,7 +274,7 @@ pub async fn start_with_tools(
             })
         }
         TlsMode::Site { cert, key } => {
-            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key).await?;
+            let tls = certificate(cert, key).await?;
             let server_handle = axum_server::Handle::new();
             let token = shutdown.clone();
             let stopper = server_handle.clone();

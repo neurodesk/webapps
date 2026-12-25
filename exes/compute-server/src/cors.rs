@@ -4,6 +4,7 @@
 
 use axum::extract::{Request, State};
 use axum::http::header::{HeaderValue, HOST, ORIGIN, VARY};
+use axum::http::uri::Authority;
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -27,8 +28,8 @@ pub struct CorsPolicy {
 }
 
 impl CorsPolicy {
-    /// Whether `origin` may call the API. `host` is the request's `Host`
-    /// header, so that the server's own origin is allowed.
+    /// Whether `origin` may call the API. `host` is the host the request
+    /// addressed, so that the server's own origin is allowed.
     pub fn allows(&self, origin: &str, host: Option<&str>) -> bool {
         let origin_lower = origin.to_ascii_lowercase();
         if !self.strict_origins && BUILTIN_ORIGINS.contains(&origin_lower.as_str()) {
@@ -41,9 +42,12 @@ impl CorsPolicy {
         {
             return true;
         }
-        if let Some(host) = host {
-            let own = format!("{}://{}", self.scheme, host.to_ascii_lowercase());
-            if own == origin_lower {
+        let same_scheme = origin_lower
+            .strip_prefix(self.scheme)
+            .and_then(|rest| rest.strip_prefix("://"));
+        if let (Some(origin_host), Some(host)) = (same_scheme, host) {
+            let own = normal_host(host, self.scheme);
+            if own.is_some() && own == normal_host(origin_host, self.scheme) {
                 return true;
             }
         }
@@ -72,6 +76,49 @@ pub fn is_loopback_origin(origin: &str) -> bool {
     }
 }
 
+/// `host[:port]` as compared: lower case, without the default port of
+/// `scheme`. `None` when it is malformed.
+fn normal_host(value: &str, scheme: &str) -> Option<String> {
+    let authority: Authority = value.parse().ok()?;
+    // What follows the host; also refuses `user@host`.
+    let port = match authority.as_str().strip_prefix(authority.host())? {
+        "" => None,
+        port => Some(port.strip_prefix(':')?.parse::<u16>().ok()?),
+    };
+    let host = authority.host().to_ascii_lowercase();
+    let default = if scheme == "https" { 443 } else { 80 };
+    Some(match port.filter(|port| *port != default) {
+        Some(port) => format!("{host}:{port}"),
+        None => host,
+    })
+}
+
+/// The one host the request names. HTTP/1.1 names it in `Host`; HTTP/2, which
+/// browsers use over TLS, sends `:authority` instead, which arrives in the
+/// request's URI like the host of an absolute HTTP/1.1 target. An error when
+/// `Host` is repeated or malformed, or names another host than the URI.
+fn request_host(request: &Request, scheme: &str) -> Result<Option<String>, StatusCode> {
+    let mut hosts = Vec::new();
+    for value in request.headers().get_all(HOST) {
+        hosts.push(value.to_str().map_err(|_| StatusCode::BAD_REQUEST)?);
+    }
+    if hosts.len() > 1 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    hosts.extend(request.uri().authority().map(Authority::as_str));
+    let mut named = None;
+    for host in hosts {
+        let host = normal_host(host, scheme).ok_or(StatusCode::BAD_REQUEST)?;
+        if named
+            .replace(host.clone())
+            .is_some_and(|other| other != host)
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
+    Ok(named)
+}
+
 /// Middleware that answers preflights and decorates responses.
 pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next) -> Response {
     let origin = request
@@ -79,11 +126,10 @@ pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next
         .get(ORIGIN)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let host = request
-        .headers()
-        .get(HOST)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
+    let host = match request_host(&request, policy.scheme) {
+        Ok(host) => host,
+        Err(status) => return status.into_response(),
+    };
     let allowed = origin
         .as_deref()
         .map(|origin| policy.allows(origin, host.as_deref()));
@@ -176,5 +222,59 @@ mod tests {
         assert!(!strict.allows("https://neurodesk.github.io", None));
         assert!(!strict.allows("http://localhost:5173", None));
         assert!(!strict.allows("http://127.0.0.1:8080", None));
+    }
+
+    #[test]
+    fn the_own_origin_ignores_the_default_port_and_only_that() {
+        let https = CorsPolicy {
+            extra: Vec::new(),
+            strict_origins: true,
+            scheme: "https",
+        };
+        for (origin, host) in [
+            ("https://lab.example", "lab.example:443"),
+            ("https://lab.example", "LAB.example"),
+            ("https://lab.example:443", "lab.example"),
+            ("https://[fd00::1]:8765", "[fd00::1]:8765"),
+        ] {
+            assert!(https.allows(origin, Some(host)), "{origin} {host}");
+        }
+        for (origin, host) in [
+            ("https://lab.example", "lab.example:80"),
+            ("https://lab.example", "lab.example:8765"),
+            ("http://lab.example", "lab.example"),
+            ("https://lab.example", "user@lab.example"),
+            ("https://lab.example", "lab.example:x"),
+            ("null", "null"),
+        ] {
+            assert!(!https.allows(origin, Some(host)), "{origin} {host}");
+        }
+    }
+
+    #[test]
+    fn a_request_names_one_host() {
+        let host = |uri: &str, hosts: &[&str]| {
+            let mut request = Request::builder().uri(uri);
+            for host in hosts {
+                request = request.header(HOST, *host);
+            }
+            request_host(&request.body(Default::default()).unwrap(), "https")
+        };
+        let own = Ok(Some("lab.example".to_string()));
+        assert_eq!(host("/", &["Lab.example:443"]), own);
+        assert_eq!(host("https://lab.example/", &[]), own);
+        assert_eq!(host("https://lab.example/", &["lab.example:443"]), own);
+        assert_eq!(host("/", &[]), Ok(None));
+        for (uri, hosts) in [
+            ("https://lab.example/", &["evil.example"][..]),
+            ("https://lab.example/", &["lab.example:8765"]),
+            ("/", &["lab.example", "evil.example"]),
+            ("/", &["lab.example", "lab.example"]),
+            ("/", &["lab.example:port"]),
+            ("/", &["lab.example/path"]),
+            ("/", &[""]),
+        ] {
+            assert_eq!(host(uri, hosts), Err(StatusCode::BAD_REQUEST), "{hosts:?}");
+        }
     }
 }

@@ -74,7 +74,7 @@ fn options(dir: &Path) -> StoreOptions {
     StoreOptions {
         simulated: true,
         cpu: false,
-        gpu_available: false,
+        gpu: Arc::default(),
         retain: Duration::from_secs(3600),
         parallel: 1,
         data_dir: dir.to_path_buf(),
@@ -134,6 +134,94 @@ async fn cancellation_does_not_finish_or_delete_before_runner_exit() {
     }
     store.shutdown().await;
     assert!(job_dir.join("job.json").exists());
+}
+
+/// A job that is cancelled while Docker refuses it the GPU does not start again.
+#[tokio::test]
+async fn a_cancelled_job_does_not_start_again_on_the_cpu() {
+    struct Refuses(Arc<Mutex<Vec<bool>>>, Arc<tokio::sync::Notify>);
+    impl Runner for Refuses {
+        fn kind(&self) -> RunnerKind {
+            RunnerKind::Simulate
+        }
+        fn paths(&self, _dir: &Path) -> crate::tools::ToolPaths {
+            crate::tools::ToolPaths::container()
+        }
+        fn run(&self, request: RunRequest, context: RunContext) -> RunFuture {
+            self.0.lock().unwrap().push(request.gpu);
+            let refuse = self.1.clone();
+            Box::pin(async move {
+                context
+                    .status
+                    .report(RunnerEvent::Running { state: None })?;
+                refuse.notified().await;
+                Ok(match request.gpu {
+                    true => RunOutcome::GpuRefused("no toolkit".into()),
+                    false => RunOutcome::Exited(1),
+                })
+            })
+        }
+    }
+    let tools = crate::tools::registry();
+    let histo2mri = crate::tools::find(&tools, "histo2mri").unwrap();
+    for (cancel, status, starts) in [
+        (true, Status::Cancelled, vec![true]),
+        (false, Status::Failed, vec![true, false]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let job_dir = dir.path().join("jobs/id");
+        std::fs::create_dir_all(job_dir.join("out")).unwrap();
+        let (started, refuse) = (Arc::default(), Arc::new(tokio::sync::Notify::new()));
+        let mut options = options(dir.path());
+        options.gpu = Arc::new(crate::gpu::Gpu::fixed(GpuState::Works));
+        let store = JobStore::new(
+            Arc::new(Refuses(Arc::clone(&started), refuse.clone())),
+            tools.clone(),
+            options,
+        );
+        store.start(Duration::from_secs(60));
+        let mut header = vec![0u8; 352];
+        header[0..4].copy_from_slice(&348i32.to_le_bytes());
+        header[344..348].copy_from_slice(b"n+1\0");
+        let mri = crate::tools::ReceivedPart {
+            name: "mri".into(),
+            path: "/unused".into(),
+            file_name: "mri.nii.gz".into(),
+            gzipped: true,
+            header,
+            bytes: 1000,
+        };
+        let spec = serde_json::json!({
+            "tool": "histo2mri", "command": "preprocess-mri", "options": {}
+        });
+        let job = histo2mri.validate(&spec, &[mri]).unwrap();
+        store
+            .submit(
+                SubmissionIdentity {
+                    owner: "owner".into(),
+                    key: "key".into(),
+                    fingerprint: "test".into(),
+                },
+                "id".into(),
+                histo2mri.clone(),
+                job,
+                job_dir,
+            )
+            .unwrap();
+        while store.view("id").unwrap().status != Status::Running {
+            tokio::task::yield_now().await;
+        }
+        if cancel {
+            store.cancel("id").unwrap();
+        }
+        while store.view("id").unwrap().finished_at.is_none() {
+            refuse.notify_one();
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(store.view("id").unwrap().status, status);
+        assert_eq!(*started.lock().unwrap(), starts);
+        store.shutdown().await;
+    }
 }
 
 /// The store does not report a job running before its runner does.

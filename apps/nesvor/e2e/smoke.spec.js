@@ -130,6 +130,25 @@ test("connection problems are explained and the pairing code connects", async ({
   await expect(page.locator("#computeConnection input[type=\"text\"]")).toHaveValue(COMPUTE_URL);
 });
 
+test("a compute server in CPU mode returns the volume without result.json", async ({ page }) => {
+  const { syntheticNifti } = await import("../../../test-utils/nifti-fixture.mjs");
+  const { startReferenceServer } = await import("../../../test-utils/compute-reference-server.mjs");
+  const server = await startReferenceServer({ token: COMPUTE_TOKEN, stageDelayMs: 10, cpu: true });
+  try {
+    await page.goto("/");
+    await page.locator("#imageInput").setInputFiles({ name: "stack.nii.gz", mimeType: "application/gzip", buffer: syntheticNifti({ dims: [5, 5, 5] }) });
+    await expect(page.locator("#stackRows [data-stack]")).toHaveCount(1);
+    await connect(page, { address: server.origin });
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toContainText("Simulated result ready", { timeout: 60000 });
+    await expect(page.locator("#resultList button:has-text(\"Download\")")).toHaveCount(2);
+    expect((await download(page, 0)).filename).toBe("stack_nesvor.nii.gz");
+    expect((await download(page, 1)).filename).toBe("stack_nesvor.log");
+  } finally {
+    await server.close();
+  }
+});
+
 test("the uploaded fixture reconstructs on the compute server and downloads a NIfTI volume", async ({ page }) => {
   test.setTimeout(300000);
   await uploadStacks(page);

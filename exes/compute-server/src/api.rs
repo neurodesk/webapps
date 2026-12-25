@@ -208,8 +208,8 @@ pub fn router(state: AppState) -> Router {
         .route("/pair", post(pair))
         .merge(protected)
         .fallback(api_not_found)
-        .layer(middleware::from_fn(no_store))
         .layer(middleware::from_fn_with_state(policy, cors::cors))
+        .layer(middleware::from_fn(no_store))
         .with_state(state)
 }
 
@@ -256,11 +256,8 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
             })
         })
         .collect();
-    let gpu = if state.config.cpu {
-        json!({ "available": false, "name": state.config.gpu.name })
-    } else {
-        json!({ "available": state.config.gpu.available, "name": state.config.gpu.name })
-    };
+    let gpu = state.config.gpu.summary();
+    let gpu = json!({ "available": gpu.offered(), "name": gpu.name });
     let config = &state.config;
     if let Some(object) = body.as_object_mut() {
         object.insert("simulated".to_string(), json!(state.store.simulated()));
@@ -386,6 +383,14 @@ async fn create_job(
             StatusCode::ACCEPTED,
             Json(json!({ "id": view.id, "status": view.status, "position": view.position })),
         ));
+    }
+    // After the receipt, so that retrying an accepted key still returns its
+    // job, and with the body read, so that every client sees the message.
+    if tool.uses_gpu() || tool.gpu_optional() {
+        let gpu = state.config.gpu.settled(tool.pinned_image()).await;
+        if let Some(message) = tools::gpu_refusal(tool.as_ref(), &gpu) {
+            return Err(ApiError::runner_unavailable(message));
+        }
     }
     uploads::resolve_project(&state, tool.as_ref(), &mut validated).await?;
     if matches!(tool.layout(), tools::Layout::Files(_)) {

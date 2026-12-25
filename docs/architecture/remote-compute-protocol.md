@@ -29,7 +29,11 @@ PACS policy and an eligible isolated pairing grant.
   `Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS`,
   `Access-Control-Allow-Private-Network: true`, `Access-Control-Max-Age: 600`, and
   `Vary: Origin`. Requests from other origins are rejected before executing a handler. `Origin`-less
-  requests (same origin, curl) are always allowed.
+  requests (same origin, curl) are always allowed. So is the server's own origin, which browsers
+  send with same-origin POSTs: the server compares it with the host the request names, in `Host`
+  or, in HTTP/2, in `:authority`. A missing port means the scheme's default (80 or 443). A request
+  that repeats `Host`, or whose `Host` differs from its `:authority` or absolute request target,
+  is refused with 400.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
   `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
   `runner-unavailable` (503).
@@ -62,9 +66,23 @@ With a valid token the same object also contains:
 `simulated` is `true` when the server runs the placeholder tool instead of the
 container. `gpu.name` is `null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
-`--cpu`) and `gpuOptional` (the tool is given the GPU only when the server
-detected one and was not started with `--cpu`, and runs on the CPU otherwise).
+`--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
+and the server was not started with `--cpu`, and runs on the CPU otherwise).
 Absent means `false`.
+
+The server checks for each tool whether its jobs can use a GPU, because Docker can
+pass the GPU to one image and refuse it to another, for example when an image needs a
+newer driver. A check has one of three results: the GPU works; jobs cannot use one,
+because the host has none or Docker refused to pass it to a container of this image;
+or not confirmed, for example because the image is not present yet. Jobs are then
+tried on the GPU.
+
+`gpu.available` sums this up for display. It is `true` when the GPU works for at least
+one tool, and when no check was conclusive. It is `false` with `--cpu`, and when it
+works for no tool and the server confirmed for at least one that jobs cannot use it
+(`gpu.name` may still name it). A server whose jobs cannot use a GPU still advertises
+a `gpuRequired` tool, and refuses its jobs unless it was started with `--cpu` (see
+`POST /api/v1/jobs`).
 
 ### `POST /api/v1/jobs`
 
@@ -85,6 +103,17 @@ Response `202 Accepted`:
 ```
 
 `position` is the number of jobs ahead in the queue.
+
+A job of a `gpuRequired` tool is refused with 503 `runner-unavailable` when the server
+confirmed that jobs of this tool cannot use a GPU and was not started with `--cpu`. The
+message says what is missing, quoting Docker or `nvidia-smi`, and what the operator can
+do. Unless it checked within the last seconds, the server checks again before it
+refuses, so a repaired driver or NVIDIA Container Toolkit takes effect without a
+restart. A check that has no answer after 20 seconds counts as not confirmed, and the
+job is accepted. The server answers after it has read the whole upload, and only once
+the spec is valid; retrying an already accepted key still returns that job.
+`gpuOptional` and CPU tools are never refused for lack of a GPU, nor are simulated jobs
+or jobs that run on a cluster.
 
 ### `GET /api/v1/jobs/{id}`
 
@@ -109,7 +138,8 @@ Response `202 Accepted`:
 
 `status` is one of `queued`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled`.
 `progress` is a fraction in `[0, 1]` or `null` before the first progress event.
-`outputs` is filled when the job succeeded:
+`outputs` is filled when the job succeeded. It lists only the files the job
+has, so read it before fetching an output that a tool marks optional:
 
 ```json
 "outputs": [
@@ -120,7 +150,9 @@ Response `202 Accepted`:
 ```
 
 `error` is `{ "code": "tool-failed", "message": "nesvor exited with status 1" }`
-for failed jobs and `null` otherwise.
+for failed jobs and `null` otherwise. When Docker refuses to pass the GPU to the
+container of an accepted `gpuRequired` job, the code is `runner-unavailable` and the
+message is the one of a refused submission.
 
 ### `GET /api/v1/jobs/{id}/events`
 
@@ -229,8 +261,18 @@ nesvor reconstruct
 Masks must be supplied for every stack or for none. Partial mask bundles are
 rejected instead of silently discarding masks.
 
-Outputs: `volume.nii.gz`, `result.json` and `log.txt` (the complete stdout and
-stderr of the tool). A failed job still exposes `log.txt` through the events
+With `--cpu` the server appends `--device -1` and leaves out `--output-json`.
+NeSVoR 0.5.0 writes that record last and parses its device as a CUDA index
+(`nesvor/cli/io.py`), so on the CPU it would exit with an error after the
+volume is written. The Rust server also replaces the word `nesvor` with
+`python3 -c "…"`, which calls NeSVoR's `setup_logger` and then its `main`. Otherwise
+a warning logged while NeSVoR loads without CUDA would switch off the stage lines
+below.
+
+Outputs: `volume.nii.gz`, `result.json` (absent with `--cpu`) and `log.txt` (the
+complete stdout and stderr of the tool). The record holds only the resolved
+arguments of the run; `log.txt` starts with the command line in both modes. A
+failed job still exposes `log.txt` through the events
 stream's log lines and in `GET /jobs/{id}`'s `error.message`.
 
 ## Progress mapping for `nesvor`
@@ -251,8 +293,9 @@ Log lines follow Python logging: `YYYY-MM-DD HH:MM:SS [LEVEL] message`.
 | `finished, overall time` | Finished | 1.00 |
 
 A training row is a line whose message consists of whitespace-separated columns
-where the first column parses as `H:MM:SS` and the third as an integer. The upstream
-spelling `Reconsturction` is a typo in NeSVoR 0.5.0 and must be matched.
+where the first column parses as `H:MM:SS` and the third as an integer. After 24
+hours the time has a prefix, `1 day, 2:03:04` or `2 days, 2:03:04`, which is part of
+the first column. The upstream spelling `Reconsturction` is a typo in NeSVoR 0.5.0 and must be matched.
 
 ## The simulated tool
 
@@ -260,7 +303,8 @@ With `--runner simulate` (Rust) or by default (Node reference server) the `nesvo
 tool is replaced by a placeholder: the server decompresses every stack, averages the
 voxels of all stacks that share the first stack's dimensions, writes the mean as a
 float32 NIfTI-1 gzipped volume with the first stack's header, and writes
-`result.json` as `{ "simulated": true, "stacks": N, "options": {…} }`. It logs the
+`result.json` as `{ "simulated": true, "stacks": N, "options": {…} }` (not with
+`--cpu`). It logs the
 `argv` it would have run and the stage lines of the table above so that progress
 parsing is exercised. `info.simulated` and every job's `simulated` are `true`.
 
@@ -334,13 +378,14 @@ needs histo2mri 0.2.0 or later in the image, which the pinned image provides.
 Like SCT, the tool is advertised and accepted only with Docker (`--pull=never`;
 the operator pulls the image first) or the explicit simulator.
 
-GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU
-otherwise (much more slowly); results agree up to floating-point order. The
-server passes `--gpus all` to Docker only when it detected a GPU at start
-(`nvidia-smi`) and was not started with `--cpu`. A CPU-only host advertises and
-runs the tool without GPU flags; it never refuses a job for lack of a GPU. No
-device flag is added to the command line. The image is published for amd64
-only.
+GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU otherwise
+(much more slowly); results agree up to floating-point order. The server
+passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU. When Docker
+refuses to pass the GPU to a job's container, the server starts the container again
+without it, unless the job was cancelled. Without a GPU the container gets
+`NVIDIA_VISIBLE_DEVICES=void` in place of `--gpus all`. A CPU-only host advertises and
+runs the tool; it never refuses a job for lack of a GPU. No device flag is added to the
+command line. The image is published for amd64 only.
 
 ```json
 {

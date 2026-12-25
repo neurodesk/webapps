@@ -18,7 +18,8 @@ pub const DEFAULT_ITERATIONS: u64 = 6000;
 /// Accepted values of `options.registration`.
 pub const REGISTRATIONS: &[&str] = &["svort", "svort-only", "svort-stack", "stack", "none"];
 
-/// Outputs of `nesvor reconstruct`.
+/// Outputs of `nesvor reconstruct`. A server started with `--cpu` does not
+/// produce `result.json` (see `cpu_argv`).
 pub const OUTPUTS: &[OutputSpec] = &[
     OutputSpec {
         name: "volume.nii.gz",
@@ -36,6 +37,22 @@ pub const OUTPUTS: &[OutputSpec] = &[
         required: true,
     },
 ];
+
+/// What replaces the word `nesvor` on the CPU: the same command with its logger
+/// set up first. Without a GPU, importing NeSVoR 0.5.0's models logs a warning
+/// (tinycudann needs CUDA), which makes the later `logging.basicConfig` do
+/// nothing and hides every stage line that progress is read from.
+const CPU_LAUNCH: &[&str] = &[
+    "python3",
+    "-c",
+    "from nesvor.utils import setup_logger; setup_logger(None, 1); \
+     from nesvor.cli.main import main; main()",
+];
+
+/// The imports of [`CPU_LAUNCH`], to find out whether `python3` can run NeSVoR
+/// without a container.
+pub const CPU_IMPORTS: &str =
+    "from nesvor.utils import setup_logger; from nesvor.cli.main import main";
 
 /// Progress table: (needle, stage, fraction).
 const STAGES: &[(&str, &str, f64)] = &[
@@ -144,6 +161,10 @@ const OPTIONS: &[(&str, OptionKind, &str)] = &[
 impl Tool for Nesvor {
     fn id(&self) -> &'static str {
         "nesvor"
+    }
+
+    fn label(&self) -> &'static str {
+        "NeSVoR"
     }
 
     fn version(&self) -> &'static str {
@@ -281,74 +302,90 @@ impl Tool for Nesvor {
 }
 
 impl super::FileTool for Nesvor {
-    fn cpu_flags(&self) -> &'static [&'static str] {
-        &["--device", "-1"]
+    fn argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
+        command_line(job, paths, true)
     }
 
-    fn argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
-        let mut argv = vec!["nesvor".to_string(), job.command.clone()];
-        argv.push("--input-stacks".to_string());
-        for stack in job.stacks() {
-            argv.push(ToolPaths::join(&paths.input_dir, &stack.file_name));
-        }
-        if job
-            .stacks()
+    /// NeSVoR 0.5.0 writes its JSON record last and parses the device in it as
+    /// a CUDA index (`nesvor/cli/io.py`), so on the CPU it raises after it has
+    /// written the volume. A CPU job therefore does not ask for the record.
+    fn cpu_argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
+        let arguments = command_line(job, paths, false).into_iter().skip(1);
+        CPU_LAUNCH
             .iter()
-            .all(|stack| stack.mask_file_name.is_some())
-        {
-            argv.push("--stack-masks".to_string());
-            for stack in job.stacks() {
-                if let Some(mask) = &stack.mask_file_name {
-                    argv.push(ToolPaths::join(&paths.input_dir, mask));
-                }
-            }
-        }
-        argv.push("--thicknesses".to_string());
-        for stack in job.stacks() {
-            argv.push(format_number(stack.thickness));
-        }
-        argv.push("--output-volume".to_string());
-        argv.push(ToolPaths::join(&paths.output_dir, "volume.nii.gz"));
-        argv.push("--output-json".to_string());
-        argv.push(ToolPaths::join(&paths.output_dir, "result.json"));
-        for (key, kind, flag) in OPTIONS {
-            let Some(value) = job.options.get(*key) else {
-                continue;
-            };
-            match kind {
-                OptionKind::Bool => {
-                    if value.as_bool() == Some(true) {
-                        argv.push(flag.to_string());
-                    }
-                }
-                OptionKind::Number { .. } => {
-                    if let Some(number) = value.as_f64() {
-                        argv.push(flag.to_string());
-                        argv.push(format_number(number));
-                    }
-                }
-                OptionKind::Integer { .. } => {
-                    if let Some(integer) = integer_value(value) {
-                        argv.push(flag.to_string());
-                        argv.push(integer.to_string());
-                    }
-                }
-                OptionKind::Choice(_) => {
-                    if let Some(choice) = value.as_str() {
-                        argv.push(flag.to_string());
-                        argv.push(choice.to_string());
-                    }
-                }
-            }
-        }
-        argv.push("--verbose".to_string());
-        argv.push("1".to_string());
-        argv
+            .map(|word| word.to_string())
+            .chain(arguments)
+            .chain(["--device".to_string(), "-1".to_string()])
+            .collect()
     }
 
     fn outputs(&self, _job: &ValidatedJob) -> &'static [OutputSpec] {
         OUTPUTS
     }
+}
+
+/// The `nesvor` command line; `record` asks for `result.json`.
+fn command_line(job: &ValidatedJob, paths: &ToolPaths, record: bool) -> Vec<String> {
+    let mut argv = vec!["nesvor".to_string(), job.command.clone()];
+    argv.push("--input-stacks".to_string());
+    for stack in job.stacks() {
+        argv.push(ToolPaths::join(&paths.input_dir, &stack.file_name));
+    }
+    if job
+        .stacks()
+        .iter()
+        .all(|stack| stack.mask_file_name.is_some())
+    {
+        argv.push("--stack-masks".to_string());
+        for stack in job.stacks() {
+            if let Some(mask) = &stack.mask_file_name {
+                argv.push(ToolPaths::join(&paths.input_dir, mask));
+            }
+        }
+    }
+    argv.push("--thicknesses".to_string());
+    for stack in job.stacks() {
+        argv.push(format_number(stack.thickness));
+    }
+    argv.push("--output-volume".to_string());
+    argv.push(ToolPaths::join(&paths.output_dir, "volume.nii.gz"));
+    if record {
+        argv.push("--output-json".to_string());
+        argv.push(ToolPaths::join(&paths.output_dir, "result.json"));
+    }
+    for (key, kind, flag) in OPTIONS {
+        let Some(value) = job.options.get(*key) else {
+            continue;
+        };
+        match kind {
+            OptionKind::Bool => {
+                if value.as_bool() == Some(true) {
+                    argv.push(flag.to_string());
+                }
+            }
+            OptionKind::Number { .. } => {
+                if let Some(number) = value.as_f64() {
+                    argv.push(flag.to_string());
+                    argv.push(format_number(number));
+                }
+            }
+            OptionKind::Integer { .. } => {
+                if let Some(integer) = integer_value(value) {
+                    argv.push(flag.to_string());
+                    argv.push(integer.to_string());
+                }
+            }
+            OptionKind::Choice(_) => {
+                if let Some(choice) = value.as_str() {
+                    argv.push(flag.to_string());
+                    argv.push(choice.to_string());
+                }
+            }
+        }
+    }
+    argv.push("--verbose".to_string());
+    argv.push("1".to_string());
+    argv
 }
 
 fn string_field<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a str, SpecError> {
@@ -469,16 +506,18 @@ pub fn format_number(value: f64) -> String {
 }
 
 /// Returns the iteration column of a training table row: the first column is
-/// `H:MM:SS` and the third an integer.
+/// a Python `timedelta`, `H:MM:SS` after `1 day, ` or `2 days, ` from 24 hours
+/// on, and the third an integer.
 pub fn training_row_iteration(message: &str) -> Option<u64> {
-    let columns: Vec<&str> = message.split_whitespace().collect();
-    if columns.len() < 3 {
+    let mut columns = message.split_whitespace().peekable();
+    if columns.peek()?.parse::<u32>().is_ok() {
+        columns.next();
+        columns.next_if(|word| matches!(*word, "day," | "days,"))?;
+    }
+    if !is_clock(columns.next()?) {
         return None;
     }
-    if !is_clock(columns[0]) {
-        return None;
-    }
-    columns[2].parse::<u64>().ok()
+    columns.nth(1)?.parse().ok()
 }
 
 fn is_clock(value: &str) -> bool {
@@ -826,6 +865,25 @@ mod tests {
         let (fraction, _) = update.progress.expect("training row");
         assert!((fraction - 0.65).abs() < 1e-9, "{fraction}");
 
+        // `str(timedelta(seconds=…))` just before, at and after whole days.
+        for time in [
+            "23:59:59",
+            "1 day, 0:00:00",
+            "1 day, 2:03:04",
+            "2 days, 0:00:00",
+            "11 days, 10:00:07",
+        ] {
+            let line = format!(
+                "2026-09-22 10:00:03 [INFO] {time:>12}            3         3000    1.234e-01"
+            );
+            let update = Nesvor.parse_log_line(&job, &line);
+            let (fraction, _) = update.progress.expect(time);
+            assert!((fraction - 0.65).abs() < 1e-9, "{time}: {fraction}");
+        }
+        for message in ["1 day, 3 3000", "3 0:01:12 3 3000", "1 day, 0:01:12 3"] {
+            assert_eq!(training_row_iteration(message), None, "{message}");
+        }
+
         let header =
             "2026-09-21 10:00:03 [INFO]         time        epoch         iter         loss";
         assert_eq!(Nesvor.parse_log_line(&job, header).progress, None);
@@ -854,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn cpu_runs_append_the_device_flag_instead_of_passing_the_gpu() {
+    fn cpu_runs_launch_nesvor_with_its_logger_and_leave_out_the_json_record() {
         let job = Nesvor.validate(&example_spec(), &example_parts()).unwrap();
         let paths = ToolPaths::container();
         let gpu = crate::runner::RunRequest::files(
@@ -884,8 +942,14 @@ mod tests {
             true,
         );
         assert!(!cpu.gpu);
-        assert!(cpu
-            .argv
-            .ends_with(&["--device".to_string(), "-1".to_string()]));
+        let record = " --output-json /job/out/result.json";
+        let on_gpu = gpu.argv[1..].join(" ");
+        assert!(on_gpu.contains(record));
+        let (launch, arguments) = cpu.argv.split_at(CPU_LAUNCH.len());
+        assert_eq!(launch, CPU_LAUNCH);
+        assert_eq!(
+            arguments.join(" "),
+            on_gpu.replace(record, "") + " --device -1"
+        );
     }
 }

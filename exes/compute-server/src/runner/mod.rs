@@ -41,6 +41,9 @@ pub enum RunOutcome {
     Exited(i32),
     /// The run was cancelled before the tool finished.
     Cancelled,
+    /// Docker refused to pass the GPU to the container, in its words; the tool
+    /// did not start.
+    GpuRefused(String),
     /// The run failed for a reason the runner names (`scheduler-failed`, …).
     Failed {
         /// Protocol error code.
@@ -144,8 +147,8 @@ pub struct RunRequest {
     /// Absolute directory the job writes: the record directory with `in/` and
     /// `out/`, or the project job's `<Type>/jobNNN`.
     pub job_dir: PathBuf,
-    /// Complete tool command line, including the tool's CPU flags when a GPU
-    /// tool runs on the CPU; empty when a project job re-attaches.
+    /// Complete tool command line, the CPU one when a GPU tool runs on the
+    /// CPU; empty when a project job re-attaches.
     pub argv: Vec<String>,
     /// The validated job.
     pub job: ValidatedJob,
@@ -161,9 +164,9 @@ pub struct RunRequest {
 
 impl RunRequest {
     /// Resolves a file tool's command line, GPU use and image for one job.
-    /// `cpu` is the server's `--cpu`; `gpu_available` whether it detected a
-    /// GPU at start. A GPU tool gets the GPU unless `cpu`; a tool whose GPU
-    /// use is optional gets it only when one was detected and not `cpu`.
+    /// `cpu` is the server's `--cpu`; `gpu_available` whether jobs can use a
+    /// GPU as far as the server knows. A GPU tool gets it unless `cpu`; a tool
+    /// whose GPU use is optional only when it is available and not `cpu`.
     #[allow(clippy::too_many_arguments)]
     pub fn files(
         tool: &dyn Tool,
@@ -175,10 +178,11 @@ impl RunRequest {
         cpu: bool,
         gpu_available: bool,
     ) -> Self {
-        let mut argv = file_tool.argv(&job, paths);
-        if cpu && tool.uses_gpu() {
-            argv.extend(file_tool.cpu_flags().iter().map(|flag| flag.to_string()));
-        }
+        let argv = if cpu && tool.uses_gpu() {
+            file_tool.cpu_argv(&job, paths)
+        } else {
+            file_tool.argv(&job, paths)
+        };
         let gpu = if tool.uses_gpu() {
             !cpu
         } else {
