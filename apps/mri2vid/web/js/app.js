@@ -15,7 +15,12 @@ import { sliceLabel } from '../vendor/mri2vid/src/raster.js';
 import { volumeToNifti } from './nifti_write.js';
 import { encodeVideo, probeEncoders } from './encode.js';
 import { drawFrame, drawAnnotation } from './annotate.js';
-import { loadedVolumeStatus, resetSliceRange } from './range_state.js';
+import {
+  bindMosaicReduceChange,
+  loadedVolumeStatus,
+  resetSliceRange,
+  shouldResetSliceRange,
+} from './range_state.js';
 import { Niivue } from './vendor/niivue.js';
 
 const $ = (id) => document.getElementById(id);
@@ -183,10 +188,14 @@ function markSelected(id) {
 }
 
 // ---- load a source into a Volume ----
-async function selectSource(id, { signal, throwOnError = false, mosaicReduce = $('mosaicReduce').value } = {}) {
+async function selectSource(
+  id,
+  { signal, throwOnError = false, mosaicReduce = $('mosaicReduce').value, keepRange = false } = {},
+) {
   signal?.throwIfAborted();
   const src = S.sources.find((s) => s.id === id);
   if (!src) return;
+  const resetRange = shouldResetSliceRange(S.selectedSource, src, { keepRange });
   S.selectedId = id;
   S.selectedSource = src;
   markSelected(id);
@@ -201,7 +210,7 @@ async function selectSource(id, { signal, throwOnError = false, mosaicReduce = $
     signal?.throwIfAborted();
     S.volume = volume;
     S.volumeBase = outputBaseName(src.label);
-    onVolumeLoaded(gen);
+    onVolumeLoaded(gen, { resetRange });
     const loadedMessage = loadedVolumeStatus({
       label: src.label,
       dims: volume.dims,
@@ -228,14 +237,16 @@ function syncMosaicControls(src) {
   }
 }
 
-function onVolumeLoaded(gen = loadGen) {
+function onVolumeLoaded(gen = loadGen, { resetRange = true } = {}) {
   const vol = S.volume;
   S.dataNorm = vol.channels === 1 ? normalizeParams(vol) : null;
   S.colorNorm = null;
   S.rotate = 0;
   $('rotateBtn').textContent = 'Rotate 90°';
   resetStretch();
-  resetSliceRange($('startSlice'), $('endSlice'), S.preview);
+  if (resetRange) {
+    resetSliceRange($('startSlice'), $('endSlice'), S.preview);
+  }
 
   const sel = $('orientation');
   if (!sel.options.length) {
@@ -694,10 +705,8 @@ function init() {
   for (const id of ['upscale', 'interpolation']) {
     $(id).addEventListener('change', () => { drawScrub(); updateOutputSize(); });
   }
-  // Changing the 4D reduction changes the volume itself, so re-read the series.
-  $('mosaicReduce').addEventListener('change', () => {
-    if (S.selectedId) selectSource(S.selectedId);
-  });
+  // Changing the 4D reduction re-reads the same series, so keep the typed slice range.
+  bindMosaicReduceChange($('mosaicReduce'), () => S.selectedId, (id, opts) => selectSource(id, opts));
 
   // Histogram windowing.
   $('hist').addEventListener('pointerdown', histPointerDown);

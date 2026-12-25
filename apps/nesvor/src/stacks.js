@@ -3,9 +3,8 @@
 import { decodeNiftiBuffer, isValidNifti1, parseNiftiHeader } from '@neurodesk/webapp-components/file-io';
 
 const NIFTI_NAME = /\.nii(\.gz)?$/i;
-// Match standalone or prefixed/suffixed mask tokens (e.g. `_mask`, `-mask`,
-// `_brainmask`, `mask_01`, `mask1`) without matching `masked` or `unmasked`.
-const MASK_TOKEN = /(?:^|[._-])(?:[a-z]*mask\d*)(?:[._-]|$)/i;
+// Match any mask filename while excluding skull-stripped stacks (`masked`, `unmasked`).
+const MASK_NAME = /mask(?!ed)/i;
 
 export function stem(name) {
   return String(name).replace(NIFTI_NAME, '');
@@ -16,7 +15,7 @@ export function isNiftiName(name) {
 }
 
 export function isMaskName(name) {
-  return MASK_TOKEN.test(stem(name));
+  return MASK_NAME.test(stem(name));
 }
 
 export function partitionInputFiles(files, { asMasks = false } = {}) {
