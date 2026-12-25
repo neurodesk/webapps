@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // The installed desktop app segments the bundled example on the CPU with the bundled
 // four-sequence model, without mirroring, and writes BraTS labels on the atlas grid. The generic
@@ -9,7 +10,7 @@ export async function verifyOffline(page, { fixture, download }) {
   await page.locator('#imageInput').setInputFiles(fixture);
   await expect(page.locator('#statusText')).toContainText('GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid', { timeout: 60000 });
   await expect(page.locator('#runButton')).toBeDisabled();
-  await page.getByLabel('Input', { exact: true }).selectOption('upenn-gbm-00002');
+  await selectExample(page, 'upenn-gbm-00002');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
   await page.locator('#advancedSettings').evaluate((section) => { section.open = true; });
   await page.locator('#mirror').uncheck();

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // Offline desktop verification: loads the public longitudinal FLAIR + T2* study,
 // runs the full browser-local pipeline on CPU, and validates the downloaded JSON report and masks.
 export async function verifyOffline(page, { download }) {
-  await page.getByLabel('Input', { exact: true }).selectOption('ds007522-longitudinal-flair-t2star');
+  await selectExample(page, 'ds007522-longitudinal-flair-t2star');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
   await page.locator('#advancedSettings').evaluate((section) => { section.open = true; });
   await page.locator('#backend').selectOption('wasm');

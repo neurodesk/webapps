@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // Segments the bundled CT abdominal example on CPU with the 3 mm fast model and verifies
 // the returned multilabel NIfTI mask and per-structure TSV statistics.
 export async function verifyOffline(page, { download }) {
-  await page.getByLabel('Input', { exact: true }).selectOption('ct-abdomen');
+  await selectExample(page, 'ct-abdomen');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 120000 });
   await page.locator('#taskSelect').selectOption('total');
   await page.locator('#resolutionSelect').selectOption('fast');
