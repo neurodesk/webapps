@@ -65,3 +65,21 @@ test('legacy div progress bars still animate by width', () => {
   manager.setProgress(0.5, 'Half');
   assert.equal(document.getElementById('progressBar').style.width, '50%');
 });
+
+test('stopping a begun run without calling end() clears an indeterminate progress bar while preserving the error message', () => {
+  const { $, manager } = footer();
+  manager.begin('Reading movie…');
+  assert.equal($('progress').hasAttribute('value'), false);
+  assert.equal($('status').hasAttribute('data-running'), true);
+
+  // Typical failed-load finally block: stops timer and hides cancel, then reports the error text.
+  manager.stopTimer();
+  manager.setCancellable(false);
+  manager.setError('mov1.tif has 1 pages; a movie needs at least 20 frames.');
+
+  assert.equal($('status').hasAttribute('data-running'), false);
+  assert.equal($('progress').hasAttribute('value'), true, 'progress bar must leave indeterminate state');
+  assert.equal($('progress').value, 0);
+  assert.equal($('statusText').textContent, 'mov1.tif has 1 pages; a movie needs at least 20 frames.');
+  assert.equal($('statusText').classList.contains('error'), true);
+});

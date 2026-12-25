@@ -17,6 +17,46 @@ const PAGE_DROP_CONTROLLER_KEY = Symbol.for('neurodesk.pageDropController');
 const UNDO_MS = 8000;
 const HIDE_MS = 150;
 const SCAN_FILE = /\.(nii(?:\.gz)?|mgz|mgh|png|jpe?g|webp|tiff?)$/i;
+
+// Recognise MRI contrast hints from BIDS suffixes and common clinical filenames so multi-contrast
+// drops route each scan to the slot matching its `data-contrast` attribute regardless of file order.
+const CONTRAST_PATTERNS = [
+  ['t1c', ['t1c', 't1ce', 't1gd', 't1post', 't1contrast', 'cet1', 'postcontrast']],
+  ['flair', ['flair', 't2flair', 't2f', 'fla']],
+  ['t1', ['t1w', 't1', 't1n', 't1native', 't1pre', 'mprage', 'mp2rage']],
+  ['t2', ['t2w', 't2', 't2star', 't2s']],
+  ['pd', ['pdw', 'pd']],
+  ['mt', ['mtw', 'mton']],
+];
+
+function normaliseContrastTag(value) {
+  const tag = String(value ?? '').trim().toLowerCase();
+  if (!tag) return null;
+  if (tag === 't1w' || tag === 't1n') return 't1';
+  if (tag === 't2f') return 'flair';
+  if (tag === 't2w') return 't2';
+  if (tag === 'pdw') return 'pd';
+  if (tag === 'mtw') return 'mt';
+  return tag;
+}
+
+/** Detect an MRI contrast role ('t1', 'flair', 't1c', 't2', 'pd', 'mt') from a filename, or null. */
+export function detectScanContrast(name) {
+  const stem = String(name ?? '').replace(SCAN_FILE, '').toLowerCase();
+  if (!stem) return null;
+  if (/(^|[_-])ce-[a-z0-9]+(?:[_-]|$)/.test(stem) && /(?:^|[_-])t1w?$/.test(stem)) return 't1c';
+  const tokens = stem.split(/[^a-z0-9]+/).filter(Boolean);
+  if (!tokens.length) return null;
+  // Check the trailing BIDS suffix token first, then all tokens in specificity order.
+  const suffix = tokens[tokens.length - 1];
+  for (const [contrast, names] of CONTRAST_PATTERNS) {
+    if (names.includes(suffix)) return contrast;
+  }
+  for (const [contrast, names] of CONTRAST_PATTERNS) {
+    if (tokens.some(token => names.includes(token))) return contrast;
+  }
+  return null;
+}
 // A dropped BIDS diffusion dataset is one input: its runs, gradients and sidecars stay together.
 // Other BIDS images (for example sub-01/anat/*_T1w and *_T2w) still fill the image slots in turn.
 const BIDS_DWI_IMAGE = /(^|\/)sub-[A-Za-z0-9]+\/(ses-[A-Za-z0-9]+\/)?dwi\/[^/]*_dwi\.nii(\.gz)?$/i;
@@ -92,13 +132,35 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
     : [];
   const empty = images.filter(input => !occupied.has(input) && !input.files?.length);
   const slots = [...empty, ...images.filter(input => !empty.includes(input))];
+  const slotContrasts = new Map(
+    slots.map(input => [input, normaliseContrastTag(input.dataset?.contrast)]).filter(([, contrast]) => contrast)
+  );
+  // Pre-assign scan files whose filename names an image slot's declared `data-contrast`.
+  const contrastAssignments = new Map();
+  const claimedSlots = new Set();
+  if (slotContrasts.size > 0 && slots.length > 1) {
+    for (const file of files) {
+      const rawKind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
+      const kind = rawKind === 'metadata' && hasBidsDataset && isBidsTable(file) ? undefined : rawKind;
+      if (kind || !SCAN_FILE.test(file.name)) continue;
+      const detected = detectScanContrast(file.name);
+      if (!detected) continue;
+      const match = slots.find(slot => slotContrasts.get(slot) === detected && !claimedSlots.has(slot));
+      if (match) {
+        contrastAssignments.set(file, match);
+        claimedSlots.add(match);
+      }
+    }
+  }
+  const fallbackSlots = slots.filter(slot => !claimedSlots.has(slot));
+  const orderSlots = fallbackSlots.length ? fallbackSlots : slots;
   let slotIndex = 0;
   for (const file of files) {
     const rawKind = AUXILIARY_KINDS.find(([, pattern]) => pattern.test(file.name))?.[0];
     const kind = rawKind === 'metadata' && hasBidsDataset && isBidsTable(file) ? undefined : rawKind;
     let input = (kind && inputs.find(candidate => candidate.dataset.neurodeskInput === kind && acceptsExtension(candidate, file.name))) || primary;
     if (!kind && slots.length > 1 && SCAN_FILE.test(file.name)) {
-      input = slots[slotIndex++ % slots.length];
+      input = contrastAssignments.get(file) ?? orderSlots[slotIndex++ % orderSlots.length];
     }
     if (!input) continue;
     if (!plan.has(input)) plan.set(input, []);

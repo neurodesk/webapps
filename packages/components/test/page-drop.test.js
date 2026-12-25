@@ -550,3 +550,40 @@ test('synchronous restoreWithUndo capture preserves prior auxiliary files on imm
   assert.deepEqual([...spectra.files].map(f => f.name), ['scan_a.raw']);
   assert.deepEqual([...water.files].map(f => f.name), ['acquisition_002.raw']);
 });
+
+test('multi-contrast drops match BIDS and clinical contrast filenames to data-contrast slots regardless of order', async t => {
+  const { detectScanContrast } = await import('../src/ui/pageDrop.js');
+  assert.equal(detectScanContrast('sub-00001_FLAIR.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('sub-00001_T1w.nii.gz'), 't1');
+  assert.equal(detectScanContrast('P01_T2flair_1mm.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('P01_T1_1mm.nii.gz'), 't1');
+  assert.equal(detectScanContrast('sub-01_ce-gadolinium_T1w.nii.gz'), 't1c');
+  assert.equal(detectScanContrast('scan_a.nii.gz'), null);
+
+  // BISON layout (T1 first, FLAIR second): alphabetical BIDS drop FLAIR + T1w must not swap them.
+  const bison = dropSession(
+    '<input type="file" data-neurodesk-input="image" data-contrast="t1"><input type="file" data-neurodesk-input="image" data-contrast="flair">',
+    t,
+  );
+  await bison.drop('sub-00001_FLAIR.nii.gz', 'sub-00001_T1w.nii.gz');
+  assert.deepEqual([...bison.inputs[0].files].map(f => f.name), ['sub-00001_T1w.nii.gz']);
+  assert.deepEqual([...bison.inputs[1].files].map(f => f.name), ['sub-00001_FLAIR.nii.gz']);
+
+  // LST-AI layout (FLAIR first, T1 second): T1 + T2flair drop routes each to its matching contrast.
+  const lst = dropSession(
+    '<input type="file" data-neurodesk-input="image" data-contrast="flair"><input type="file" data-neurodesk-input="image" data-contrast="t1">',
+    t,
+  );
+  await lst.drop('P01_T1_1mm.nii.gz', 'P01_T2flair_1mm.nii.gz');
+  assert.deepEqual([...lst.inputs[0].files].map(f => f.name), ['P01_T2flair_1mm.nii.gz']);
+  assert.deepEqual([...lst.inputs[1].files].map(f => f.name), ['P01_T1_1mm.nii.gz']);
+
+  // Unnamed files still fall back to slot order.
+  const unnamed = dropSession(
+    '<input type="file" data-neurodesk-input="image" data-contrast="t1"><input type="file" data-neurodesk-input="image" data-contrast="flair">',
+    t,
+  );
+  await unnamed.drop('first.nii.gz', 'second.nii.gz');
+  assert.deepEqual([...unnamed.inputs[0].files].map(f => f.name), ['first.nii.gz']);
+  assert.deepEqual([...unnamed.inputs[1].files].map(f => f.name), ['second.nii.gz']);
+});

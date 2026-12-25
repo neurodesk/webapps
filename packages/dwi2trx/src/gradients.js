@@ -10,8 +10,10 @@ export const B0_THRESHOLD = 50;
 export { parseBval, parseNumbers };
 
 /**
- * Parses and validates an FSL bval/bvec pair: non-empty, finite, non-negative b-values, three
- * bvec rows of the same length. Throws an Error a user can act on.
+ * Parses and validates an FSL bval/bvec pair: non-empty, finite, non-negative b-values, and
+ * gradient directions in either 3 × N (FSL) or transposed N × 3 layout (whitespace or comma
+ * separated). Undefined (NaN) directions on b0 volumes (b < B0_THRESHOLD) are normalised to
+ * [0, 0, 0]; non-finite directions on weighted volumes are refused.
  * @returns {{ bvals: number[], bvecs: [number[], number[], number[]] }}
  */
 export function parseBvalBvec(bvalText, bvecText) {
@@ -22,12 +24,36 @@ export function parseBvalBvec(bvalText, bvecText) {
     .map((row) => row.trim())
     .filter((row) => row.length > 0)
     .map(parseNumbers);
-  if (rows.length !== 3) throw new Error(`bvec must have 3 rows (x/y/z), found ${rows.length}.`);
-  for (const row of rows) {
-    if (row.length !== bvals.length) throw new Error(`bvec row has ${row.length} values but bval lists ${bvals.length} directions.`);
-    if (!row.every(Number.isFinite)) throw new Error('bvec contains non-numeric or non-finite values.');
+  const count = bvals.length;
+  let xs;
+  let ys;
+  let zs;
+  if (rows.length === 3 && rows.every((row) => row.length === count)) {
+    [xs, ys, zs] = [rows[0].slice(), rows[1].slice(), rows[2].slice()];
+  } else if (rows.length === count && rows.every((row) => row.length === 3)) {
+    xs = rows.map((row) => row[0]);
+    ys = rows.map((row) => row[1]);
+    zs = rows.map((row) => row[2]);
+  } else if (rows.length === 3) {
+    const bad = rows.find((row) => row.length !== count);
+    throw new Error(`bvec row has ${bad.length} values but bval lists ${count} directions.`);
+  } else {
+    throw new Error(`bvec must have 3 rows (x/y/z) or ${count} rows of 3, found ${rows.length}.`);
   }
-  return { bvals, bvecs: [rows[0], rows[1], rows[2]] };
+  for (let i = 0; i < count; i += 1) {
+    const x = xs[i];
+    const y = ys[i];
+    const z = zs[i];
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) continue;
+    if (isB0(bvals[i]) && (Number.isNaN(x) || Number.isFinite(x)) && (Number.isNaN(y) || Number.isFinite(y)) && (Number.isNaN(z) || Number.isFinite(z))) {
+      xs[i] = 0;
+      ys[i] = 0;
+      zs[i] = 0;
+      continue;
+    }
+    throw new Error('bvec contains non-numeric or non-finite values.');
+  }
+  return { bvals, bvecs: [xs, ys, zs] };
 }
 
 /** Validates a bval/bvec pair and returns its gradient-direction count. */

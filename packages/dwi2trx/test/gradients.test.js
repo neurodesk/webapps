@@ -71,3 +71,28 @@ test('the b0 selection splits OpenNeuro ds005577 sub-107 as the gradients crate 
   const bvals = parseBval(read('tests/data/sub-107_dir-AP_dwi.bval'), 101);
   assert.deepEqual(b0Volumes(bvals, bvals.length), Array.from({ length: 11 }, (_, i) => 10 * i));
 });
+
+test('parseBvalBvec accepts Nx3 tables, comma separators and NaN directions on b0 volumes while refusing NaN on weighted volumes', () => {
+  const bvalComma = '0, 1000, 1000, 2000';
+  const bvecNx3 = '0, 0, 0\n1, 0, 0\n0, 1, 0\n0, 0, 1\n';
+  assert.deepEqual(parseBvalBvec(bvalComma, bvecNx3), {
+    bvals: [0, 1000, 1000, 2000],
+    bvecs: [
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ],
+  });
+
+  // NaN on b0 (b < 50) normalises to [0, 0, 0].
+  const bvecNanB0 = 'NaN 1 0 0\nNaN 0 1 0\nNaN 0 0 1';
+  assert.deepEqual(parseBvalBvec('0 1000 1000 2000', bvecNanB0).bvecs, [
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ]);
+
+  // NaN on a diffusion-weighted volume (b >= 50) and Infinity on b0 are still refused.
+  assert.throws(() => parseBvalBvec('0 1000', '0 NaN\n0 0\n0 0'), /non-finite/);
+  assert.throws(() => parseBvalBvec('0 1000', 'Infinity 1\n0 0\n0 0'), /non-finite/);
+});
