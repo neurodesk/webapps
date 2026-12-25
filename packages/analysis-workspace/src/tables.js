@@ -243,7 +243,7 @@ export function ordered(files) {
 const ISO_DATETIME_RE =
   /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/i;
 const YEAR_MONTH_RE = /^(\d{4})[-/.](\d{1,2})$/;
-const YEAR_QUARTER_RE = /^(\d{4})\s*[-_/]?\s*Q([1-4])$/i;
+const YEAR_QUARTER_RE = /^(\d{4})[ \t]*(?:[-_/][ \t]*)?Q([1-4])$/i;
 const DMY_MDY_4_RE = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
 const DMY_MDY_2_RE = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{2})$/;
 const MONTH_NAMES = new Map([
@@ -488,9 +488,21 @@ function hyphensAreSeparators(labels) {
   return withDigits.every((l) => /[a-z]-\d/i.test(l.trim()));
 }
 
+function hasNumericDate(text) {
+  for (const sep of ["-", "/", "."]) {
+    const parts = text.split(sep);
+    for (let i = 0; i + 2 < parts.length; i++) {
+      if (/\d$/.test(parts[i]) && /^\d+$/.test(parts[i + 1]) && /^\d/.test(parts[i + 2])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function parseDurationDays(label, sepHyphen) {
   const trimmed = label.trim().toLowerCase();
-  if (/\d+[-/.]\d+[-/.]\d+/.test(trimmed)) return null;
+  if (hasNumericDate(trimmed)) return null;
   const numUnit = trimmed.match(/^([+-]?(?:\d+(?:\.\d+)?))\s*([a-z]+)$/);
   if (numUnit) {
     const mult = DURATION_UNITS_DAYS.get(numUnit[2]);
@@ -518,7 +530,7 @@ function normalizePluralWord(word) {
 
 function extractStructuredTemplate(label, sepHyphen) {
   const trimmed = label.trim();
-  if (/\d+[-/.]\d+[-/.]\d+/.test(trimmed)) return null;
+  if (hasNumericDate(trimmed)) return null;
   const ordinal = trimmed.match(/^(\d+)(?:st|nd|rd|th)$/i);
   if (ordinal) {
     return { template: "#ord", numbers: [Number(ordinal[1])], suffix: "" };
