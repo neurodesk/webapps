@@ -40,8 +40,8 @@ export function parseTimingTable(rows, expectedFrames = null) {
         throw new Error(`Row ${firstBlankAifRow} is missing an AIF value in cp_mM / aif_mM.`);
       }
       const c = Number(rawAif);
-      if (!Number.isFinite(c) || c < 0) {
-        throw new Error(`Row ${i + 1} has an invalid AIF value (${rawAif}); expected a finite non-negative concentration in mM.`);
+      if (!Number.isFinite(c)) {
+        throw new Error(`Row ${i + 1} has an invalid AIF value (${rawAif}); expected a finite concentration in mM.`);
       }
       cpMm[i] = c;
       hasAif = true;
