@@ -13,7 +13,7 @@ export async function analyze(inputs, params) {
   let b1Vol = null;
   let b1Data = null;
   if (mode === "vfa" && inputs.b1map?.length) {
-    b1Vol = await volume(inputs.b1map[0]);
+    b1Vol = await volume(inputs.b1map[0], null, { allowSingleSlice: true });
     checkGridAlignment(img, b1Vol, "B1+ flip-angle map");
     b1Data = b1Vol.data;
   }
@@ -21,7 +21,7 @@ export async function analyze(inputs, params) {
   let maskVol = null;
   let labels = null;
   if (inputs.mask?.length) {
-    maskVol = await volume(inputs.mask[0]);
+    maskVol = await volume(inputs.mask[0], null, { allowSingleSlice: true });
     checkGridAlignment(img, maskVol, "ROI label mask");
     checkLabels(maskVol.data);
     labels = maskVol.data;

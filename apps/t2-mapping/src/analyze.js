@@ -42,7 +42,7 @@ export function fitEchoes(grid, times, floor, minR2 = 0) {
 }
 
 export async function analyze({ echoes }, { times, floor, minR2 }) {
-  const grid = await series(echoes[0]);
+  const grid = await series(echoes[0], { allowNaN: true });
   const te = times
     .trim()
     .split(/[,;\s]+/)

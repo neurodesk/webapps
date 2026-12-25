@@ -1,5 +1,6 @@
 import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 import { csv } from "./tables.js";
+import { collectUnitlessWarnings } from "./volume.js";
 
 export async function processFiles(app, contract, analyze, inputs, settings, meta = {}) {
   const operation = contract.operations.analyze;
@@ -45,14 +46,26 @@ export async function processFiles(app, contract, analyze, inputs, settings, met
       configurable: true,
     });
   }
+  const { value: analysis, warnings: unitWarnings } = await collectUnitlessWarnings(() =>
+    analyze(inputs, parameters)
+  );
   const {
     tables,
     images = {},
     files = {},
-    note = "",
+    note: rawNote = "",
     plot,
     details = {},
-  } = await analyze(inputs, parameters);
+  } = analysis;
+  const extraWarnings = unitWarnings.filter((w) => !rawNote.includes("xyzt_units=0"));
+  const note = extraWarnings.length ? [rawNote, ...extraWarnings].filter(Boolean).join(" ") : rawNote;
+  const existingWarnings = Array.isArray(details.warnings) ? details.warnings : [];
+  const addedDetailsWarnings = unitWarnings.filter(
+    (w) => !existingWarnings.some((e) => String(e).includes("xyzt_units=0"))
+  );
+  const provenanceDetails = addedDetailsWarnings.length
+    ? { ...details, warnings: [...existingWarnings, ...addedDetailsWarnings] }
+    : details;
   const provenance = {
     app: app.id,
     version: app.version,
@@ -60,7 +73,7 @@ export async function processFiles(app, contract, analyze, inputs, settings, met
     sources,
     parameters,
     note,
-    ...details,
+    ...provenanceDetails,
   };
   const results = {};
   function add(role, title, payload, ext, extra = {}) {

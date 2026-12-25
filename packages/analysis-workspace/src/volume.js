@@ -39,41 +39,101 @@ function checkGeometry(v, name = "") {
   return v;
 }
 
+let activeUnitlessRecorder = null;
+
+function recordAssumedUnits(v) {
+  if (activeUnitlessRecorder && v?.assumedUnitsMm) {
+    activeUnitlessRecorder.push({ assumedUnitsMm: true, fileName: v.fileName });
+  }
+}
+
+/** Run `fn` while recording any `volume()`/`series()` inputs whose `xyzt_units=0` defaulted to mm. */
+export async function collectUnitlessWarnings(fn) {
+  const prev = activeUnitlessRecorder;
+  const recorded = [];
+  activeUnitlessRecorder = recorded;
+  try {
+    const value = await fn();
+    return { value, warnings: volumeWarnings(recorded) };
+  } finally {
+    activeUnitlessRecorder = prev;
+  }
+}
+
+function countNanVoxels(list) {
+  const withNaN = list.filter((v) => (v.nanCount || 0) > 0);
+  if (!withNaN.length) return 0;
+  if (withNaN.length === 1) return withNaN[0].nanCount;
+  const gridSize = withNaN[0].dims ? withNaN[0].dims[0] * withNaN[0].dims[1] * withNaN[0].dims[2] : 0;
+  const sameGrid =
+    gridSize > 0 &&
+    withNaN.every((v) => v.data && v.dims && v.dims[0] * v.dims[1] * v.dims[2] === gridSize);
+  if (!sameGrid) return withNaN.reduce((sum, v) => sum + v.nanCount, 0);
+  let union = 0;
+  for (let i = 0; i < gridSize; i++) {
+    for (const v of withNaN) {
+      const frames = v.frames || 1;
+      let hit = false;
+      for (let t = 0; t < frames; t++) {
+        if (Number.isNaN(v.data[t * gridSize + i])) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) {
+        union++;
+        break;
+      }
+    }
+  }
+  return union;
+}
+
 export function volumeWarnings(volumes) {
   const list = Array.isArray(volumes) ? volumes.filter(Boolean) : [volumes].filter(Boolean);
   const warnings = [];
   const unitless = list.filter((v) => v.assumedUnitsMm);
   if (unitless.length) {
-    const names = unitless.map((v) => v.fileName).filter(Boolean);
+    const names = [...new Set(unitless.map((v) => v.fileName).filter(Boolean))];
     warnings.push(
       names.length
         ? `Spatial units unspecified (xyzt_units=0) in ${names.join(", ")}; assumed millimetres.`
         : "Spatial units unspecified (xyzt_units=0); assumed millimetres."
     );
   }
-  const nanTotal = list.reduce((sum, v) => sum + (v.nanCount || 0), 0);
+  const nanTotal = countNanVoxels(list);
   if (nanTotal > 0) {
     warnings.push(`Excluded ${nanTotal} NaN ${nanTotal === 1 ? "voxel" : "voxels"}.`);
   }
   return warnings;
 }
 
-export async function volume(file, reference) {
-  const raw = await readNiftiVolumeAsync(await file.arrayBuffer(), {
-    maxVoxels: 64 * 1024 * 1024,
-    allowSingleSlice: true,
-    allowNaN: true,
-  });
+export async function volume(file, reference = null, { allowNaN = false, allowSingleSlice = false } = {}) {
+  let raw;
+  try {
+    raw = await readNiftiVolumeAsync(await file.arrayBuffer(), {
+      maxVoxels: 64 * 1024 * 1024,
+      allowSingleSlice,
+      allowNaN,
+    });
+  } catch (error) {
+    if (file?.name && error instanceof Error && !error.message.startsWith(`${file.name}: `)) {
+      throw new Error(`${file.name}: ${error.message}`);
+    }
+    throw error;
+  }
   const v = checkGeometry(raw, file?.name);
   if (reference) requireGrid(reference, v);
-  return {
+  const result = {
     ...v,
     fileName: file?.name || "",
     assumedUnitsMm: (v.xyztUnits & 7) === 0,
   };
+  recordAssumedUnits(result);
+  return result;
 }
 
-export async function series(file) {
+export async function series(file, { allowNaN = false } = {}) {
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
   const geometry = checkGeometry(parseNiftiVolumeHeader(bytes), file?.name);
   const dims = geometry.dims;
@@ -84,15 +144,25 @@ export async function series(file) {
   )
     throw new Error("Choose a 4D NIfTI series of up to 128 million samples.");
   const { data, frames } = readNiftiFrames(bytes);
+  const prefix = file?.name ? `${file.name}: ` : "";
+  const voxelCount = dims[1] * dims[2] * dims[3];
   let nanCount = 0;
-  for (let i = 0; i < data.length; i++) {
-    const v = data[i];
-    if (Number.isNaN(v)) nanCount++;
-    else if (!Number.isFinite(v)) {
-      throw new Error(`${file?.name ? `${file.name}: ` : ""}The series contains infinite or float32-overflowing values.`);
+  for (let i = 0; i < voxelCount; i++) {
+    let hasNaN = false;
+    for (let t = 0; t < frames; t++) {
+      const v = data[t * voxelCount + i];
+      if (Number.isNaN(v)) {
+        hasNaN = true;
+      } else if (!Number.isFinite(v)) {
+        throw new Error(`${prefix}The series contains infinite or float32-overflowing values.`);
+      }
+    }
+    if (hasNaN) {
+      if (!allowNaN) throw new Error(`${prefix}The series contains non-finite values.`);
+      nanCount++;
     }
   }
-  return {
+  const result = {
     ...geometry,
     dims: dims.slice(1, 4),
     data,
@@ -101,6 +171,8 @@ export async function series(file) {
     fileName: file?.name || "",
     assumedUnitsMm: (geometry.xyztUnits & 7) === 0,
   };
+  recordAssumedUnits(result);
+  return result;
 }
 
 export function voxelSize({ affine }) {

@@ -43,7 +43,7 @@ export async function analyze(inputs, params) {
   let maskVol = null;
   let maskData = null;
   if (inputs.mask?.length) {
-    maskVol = await volume(inputs.mask[0], grid);
+    maskVol = await volume(inputs.mask[0], grid, { allowSingleSlice: true });
     checkLabels(maskVol.data);
     maskData = maskVol.data;
   }
@@ -51,7 +51,7 @@ export async function analyze(inputs, params) {
   let t10Vol = null;
   let t10Data = null;
   if (params.signalMode === "spgr" && inputs["t10-map"]?.length) {
-    t10Vol = await volume(inputs["t10-map"][0], grid);
+    t10Vol = await volume(inputs["t10-map"][0], grid, { allowSingleSlice: true });
     t10Data = t10Vol.data;
   }
 

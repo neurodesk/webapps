@@ -15,10 +15,14 @@ test("ASL Perfusion · Map perfusion", async () => {
 
 test("ASL Perfusion excludes NaN M0 background voxels cleanly", async () => {
   const { images, note } = await analyze(
-    { control: nii([2, 1, 1]), label: nii([1, 2, 1]), m0: nii([100, 100, Number.NaN]) },
+    {
+      control: nii([2, 1, Number.NaN]),
+      label: nii([1, 2, Number.NaN]),
+      m0: nii([100, 100, Number.NaN]),
+    },
     { delay: 0, duration: 1000, bloodT1: 1000, partition: 1, efficiency: 1, floor: 0 }
   );
   assert.deepEqual([...images.valid.preview.data.slice(0, 3)], [1, 1, 0]);
   assert.equal(images.cbf.preview.data[2], 0);
-  assert.match(note, /Excluded 1 NaN voxel/);
+  assert.match(note, /Excluded 1 NaN voxel\./);
 });

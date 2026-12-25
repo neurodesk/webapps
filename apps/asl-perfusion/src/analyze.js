@@ -11,9 +11,9 @@ export function bloodFlowFactor({ delay, duration, bloodT1, efficiency, partitio
 }
 
 export async function analyze({ control, label, m0 }, parameters) {
-  const grid = await volume(control[0]);
-  const tagged = await volume(label[0], grid);
-  const baseline = await volume(m0[0], grid);
+  const grid = await volume(control[0], null, { allowSingleSlice: true, allowNaN: true });
+  const tagged = await volume(label[0], grid, { allowSingleSlice: true, allowNaN: true });
+  const baseline = await volume(m0[0], grid, { allowSingleSlice: true, allowNaN: true });
   const factor = bloodFlowFactor(parameters);
   if (!Number.isFinite(factor)) throw new Error("Check T1 and timing in milliseconds.");
   const valid = new Uint8Array(grid.data.length);

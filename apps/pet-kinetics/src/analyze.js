@@ -47,7 +47,7 @@ function selectPeakTarget(roiResults, regions, model) {
 
 export async function analyze({ pet, labels, timing }, params) {
   const grid = await series(pet[0]);
-  const atlas = await volume(labels[0], grid);
+  const atlas = await volume(labels[0], grid, { allowSingleSlice: true });
   checkLabels(atlas.data);
   const rawTiming = await records(timing[0], ["start_s", "duration_s"]);
   const timingRows = rawTiming.map((row) => ({

@@ -8,25 +8,25 @@ function numVal(v) {
 
 export async function analyze(inputs, params) {
   const mode = params.mode ?? "mtsat";
-  const mtwVol = await volume(inputs.mtw[0]);
-  const pdwVol = await volume(inputs.pdw[0], mtwVol);
+  const mtwVol = await volume(inputs.mtw[0], null, { allowSingleSlice: true });
+  const pdwVol = await volume(inputs.pdw[0], mtwVol, { allowSingleSlice: true });
 
   let t1wVol = null;
   if (mode === "mtsat") {
     if (!inputs.t1w?.length) {
       throw new Error("MTsat mode requires a T1-weighted FLASH volume (T1w).");
     }
-    t1wVol = await volume(inputs.t1w[0], mtwVol);
+    t1wVol = await volume(inputs.t1w[0], mtwVol, { allowSingleSlice: true });
   }
 
   let b1Vol = null;
   if (mode === "mtsat" && inputs.b1map?.length) {
-    b1Vol = await volume(inputs.b1map[0], mtwVol);
+    b1Vol = await volume(inputs.b1map[0], mtwVol, { allowSingleSlice: true });
   }
 
   let maskVol = null;
   if (inputs.mask?.length) {
-    maskVol = await volume(inputs.mask[0], mtwVol);
+    maskVol = await volume(inputs.mask[0], mtwVol, { allowSingleSlice: true });
     checkLabels(maskVol.data);
   }
 

@@ -3,8 +3,8 @@ import { volume, imageResult, volumeWarnings } from "@neurodesk/analysis-workspa
 import { table } from "@neurodesk/analysis-workspace/tables";
 
 export async function analyze(inputs, { reference }) {
-  const grid = await volume(inputs.image[0]);
-  const mask = await volume(inputs.labels[0], grid);
+  const grid = await volume(inputs.image[0], null, { allowSingleSlice: true, allowNaN: true });
+  const mask = await volume(inputs.labels[0], grid, { allowSingleSlice: true });
   let effectiveMask = mask;
   if (grid.nanCount > 0) {
     const filtered = new Float32Array(mask.data);
