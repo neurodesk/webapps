@@ -59,6 +59,7 @@ With a valid token the same object also contains:
   "tools": [
     {
       "id": "nesvor", "version": "0.5.0", "image": "vnmd/nesvor_0.5.0@sha256:4a9b3462…", "commands": ["reconstruct"],
+      "gpuRequired": true,
       "gpu": { "available": true, "name": "NVIDIA RTX A6000" }
     }
   ],
@@ -390,9 +391,13 @@ the operator pulls the image first) or the explicit simulator.
 
 GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU otherwise
 (much more slowly); results agree up to floating-point order. The server
-passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU. When Docker
-refuses to pass the GPU to a job's container, the server starts the container again
-without it, unless the job was cancelled. Without a GPU the container gets
+passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU.
+It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=13.0`, in its check and in the job, because the
+image needs NVIDIA driver 580 or newer and does not tell Docker so. NVIDIA's container
+toolkit then refuses an older driver, except in its CDI modes, which ignore the variable.
+When Docker refuses to pass the GPU to a job's container, the server starts the container
+again without it, unless the job was cancelled. The log of a job that does not get the
+GPU says why. Without a GPU the container gets
 `NVIDIA_VISIBLE_DEVICES=void` in place of `--gpus all`. A CPU-only host advertises and
 runs the tool; it never refuses a job for lack of a GPU. No device flag is added to the
 command line. The image is published for amd64 only.

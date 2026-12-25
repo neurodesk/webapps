@@ -153,8 +153,8 @@ bindInfoTooltips(document);
 // case there. What the server offers is logged once per connection.
 const connection = createComputeConnection({ id: "computeConnection", storageKey: "histo2mri.compute", autodetect: false, tool: "histo2mri" });
 $("computeControl").append(connection);
-function serverMode(info, tool) {
-  const gpu = tool?.gpu ?? info?.gpu;
+function serverMode(info) {
+  const gpu = remoteTool(info)?.gpu ?? info?.gpu;
   if (gpu?.available) return `GPU ${gpu.name || "available"}`;
   return gpu?.name ? `CPU, cannot use ${gpu.name}` : "CPU, no GPU visible";
 }
@@ -164,7 +164,7 @@ connection.addEventListener("nd-compute-change", ({ detail }) => {
     const commands = tool?.commands?.join(", ");
     const offered = tool ? `histo2mri ${tool.version} (${commands}) in ${tool.image}` : "no histo2mri register tool";
     const simulated = detail.info.simulated ? "; simulated mode, results are placeholders" : "";
-    log.log(`Compute server ${new URL(detail.client.baseUrl).host}: neurodesk-compute ${detail.info.version}, runner ${detail.info.runner || "unknown"}, ${serverMode(detail.info, tool)}, ${offered}${simulated}`, detail.info.simulated || !tool ? "warning" : "info");
+    log.log(`Compute server ${new URL(detail.client.baseUrl).host}: neurodesk-compute ${detail.info.version}, runner ${detail.info.runner || "unknown"}, ${serverMode(detail.info)}, ${offered}${simulated}`, detail.info.simulated || !tool ? "warning" : "info");
   }
   updateRemoteRun();
   updatePreprocess();

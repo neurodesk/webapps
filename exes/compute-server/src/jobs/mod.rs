@@ -226,6 +226,8 @@ struct Started {
     request: RunRequest,
     /// The tool can also run without the GPU.
     gpu_optional: bool,
+    /// The line of the job's log about the GPU that it does not get.
+    on_the_cpu: Option<String>,
     cancel: CancellationToken,
     log_path: Option<PathBuf>,
     project: Option<ProjectFiles>,
@@ -873,6 +875,7 @@ impl JobStore {
                 };
                 return Ok(Started {
                     gpu_optional: false,
+                    on_the_cpu: None,
                     request,
                     cancel: job.cancel.clone(),
                     log_path: None,
@@ -885,6 +888,7 @@ impl JobStore {
             }
         };
         let paths = self.runner.paths(&job.dir);
+        let gpu = self.options.gpu.info(job.tool.pinned_image());
         let mut request = RunRequest::files(
             job.tool.as_ref(),
             file_tool,
@@ -893,11 +897,12 @@ impl JobStore {
             job.validated.clone(),
             &paths,
             self.options.cpu,
-            self.options.gpu.info(job.tool.pinned_image()).offered(),
+            gpu.offered(),
         );
         request.resume = resume;
         Ok(Started {
             gpu_optional: job.tool.gpu_optional(),
+            on_the_cpu: on_the_cpu(&gpu).filter(|_| job.tool.gpu_optional()),
             request,
             cancel: job.cancel.clone(),
             log_path: Some(job.dir.join("out").join("log.txt")),
@@ -908,6 +913,7 @@ impl JobStore {
     async fn execute(self: Arc<JobStore>, started: Started) {
         let Started {
             gpu_optional,
+            on_the_cpu: note,
             mut request,
             cancel,
             log_path,
@@ -926,9 +932,7 @@ impl JobStore {
         for warning in &request.job.warnings {
             preamble.push(crate::runner::simulate::log_line("WARNING", warning));
         }
-        if gpu_optional {
-            preamble.extend(on_the_cpu(&self.options.gpu.info(request.image)));
-        }
+        preamble.extend(note);
         for line in preamble {
             let _ = line_tx.send(line);
         }

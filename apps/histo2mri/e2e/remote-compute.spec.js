@@ -325,6 +325,27 @@ test("a generic grid follows the loaded slide even when the grey overlay is cach
   expect(renamed.bytes.equals(original.bytes)).toBe(true);
 });
 
+test("the log names the GPU that histo2mri gets, which can differ from the server's", async ({ page }) => {
+  test.setTimeout(120000);
+  await loadCase(page);
+  await page.route(`${server.origin}/api/v1/info`, async (route) => {
+    const response = await route.fetch();
+    const info = await response.json();
+    const tool = info.tools?.find((entry) => entry.id === "histo2mri");
+    if (tool) {
+      info.gpu = { available: true, name: "Test GPU" };
+      tool.gpu = { available: false, name: "Test GPU" };
+    }
+    await route.fulfill({ response, json: info });
+  });
+  await connect(page);
+  await page.locator("#remoteRunButton").click();
+  const log = page.locator("#technicalLog");
+  await expect(log).toContainText("Run on compute server", { timeout: 30000 });
+  const lines = (await log.textContent()).match(/(?:CPU, cannot use|GPU) Test GPU/g);
+  expect(lines).toEqual(["CPU, cannot use Test GPU", "CPU, cannot use Test GPU"]);
+});
+
 test("the footer × cancels the server job, the form unlocks, and a re-run succeeds", async ({ page }) => {
   test.setTimeout(180000);
   await loadCase(page);

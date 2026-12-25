@@ -239,7 +239,9 @@ test('the GPU shown is the one of the tool, which can differ from the one of the
   const nesvor = await connect('nesvor', refused, works);
   assert.match(nesvor.message.textContent, /docker, NVIDIA A100$/);
   assert.equal(nesvor.missingGpu, false);
-  assert.equal((await connect('nesvor', works, refused)).missingGpu, true);
+  const without = await connect('nesvor', works, refused);
+  assert.equal(without.missingGpu, true);
+  assert.match(without.message.textContent, /docker, cannot use NVIDIA A100\. These jobs normally need an NVIDIA GPU/);
   assert.match((await connect('histo2mri')).message.textContent, /docker, NVIDIA A100$/, 'an older server reports one GPU for all tools');
   assert.match((await connect('sct')).message.textContent, /docker, no GPU needed$/);
   assert.match((await connect('sct-of-an-older-server')).message.textContent, /docker, NVIDIA A100$/);
