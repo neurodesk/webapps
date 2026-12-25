@@ -187,8 +187,9 @@ function renderActiveView() {
 
   const modeLabel = activeView === "ma" ? "MA" : activeView === "report" ? "Table" : "Volcano";
   const partialTag = result.truncated ? " (partial)" : "";
+  const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
   $("viewerPrimary").textContent = `${modeLabel} · ${result.upCount} up · ${result.downCount} down · ${result.nsCount} ns${partialTag}`;
-  $("viewerSecondary").textContent = `|log2FC| ≥ ${result.fcThreshold} · ${result.columns.pvalue} (${result.pvalueType}) ≤ ${result.pThreshold}`;
+  $("viewerSecondary").textContent = `${warnTag}|log2FC| ≥ ${result.fcThreshold} · ${result.columns.pvalue} (${result.pvalueType}) ≤ ${result.pThreshold}`;
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -199,7 +200,8 @@ const stopHover = bindCanvasHoverInspector($("canvas"), {
       return currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     }
     const { result } = currentRun;
-    return `|log2FC| ≥ ${result.fcThreshold} · ${result.columns.pvalue} (${result.pvalueType}) ≤ ${result.pThreshold}`;
+    const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
+    return `${warnTag}|log2FC| ≥ ${result.fcThreshold} · ${result.columns.pvalue} (${result.pvalueType}) ≤ ${result.pThreshold}`;
   },
 });
 
@@ -303,6 +305,9 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
     const partialMsg = result.truncated ? ` · partial: first ${result.totalRows.toLocaleString()} rows` : "";
     const doneMsg = `Plot ready · ${result.upCount} up · ${result.downCount} down${partialMsg}`;
     log.log(doneMsg, "info", "analysis");
