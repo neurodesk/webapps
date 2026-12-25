@@ -16,7 +16,7 @@ import { analyzeTree, parseNewick } from "@neurodesk/genomics-core/newick";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawPhylogeneticTree } from "@neurodesk/genomics-core/plots-wave2";
 import { createInputPreviewController, renderNewickPreviewResult, renderStagedFilesPreviewHtml } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, formatStatusWithNotice, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import workerUrl from "./worker.js?worker&url";
@@ -220,17 +220,19 @@ function renderActiveView() {
   }
 
   $("viewerPrimary").textContent = `${result.tipCount} taxa · ${result.rooting} rooting`;
-  $("viewerSecondary").textContent = result.hasBranchLengths
+  const secBase = result.hasBranchLengths
     ? `Max depth ${result.maxDepth.toFixed(3)} · total length ${result.totalBranchLength.toFixed(3)}`
     : "Cladogram (no branch lengths)";
+  $("viewerSecondary").textContent = formatStatusWithNotice(secBase, result.warnings);
 }
 
 function currentIdleSecondary() {
   if (currentRun?.result) {
     const { result } = currentRun;
-    return result.hasBranchLengths
+    const secBase = result.hasBranchLengths
       ? `Max depth ${result.maxDepth.toFixed(3)} · total length ${result.totalBranchLength.toFixed(3)}`
       : "Cladogram (no branch lengths)";
+    return formatStatusWithNotice(secBase, result.warnings);
   }
   if (preview.hasPreview()) {
     return preview.getState().secondaryText || (currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "");
@@ -426,7 +428,10 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Tree ready · ${result.tipCount} tips · ${result.rooting} rooting`;
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
+    const doneMsg = formatStatusWithNotice(`Tree ready · ${result.tipCount} tips · ${result.rooting} rooting`, result.warnings);
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

@@ -14,7 +14,7 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawSyntenyPlot } from "@neurodesk/genomics-core/plots-wave3";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, formatStatusWithNotice, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { createGenomicsRunController } from "@neurodesk/genomics-core/runner";
 import examples from "../examples.json";
@@ -167,7 +167,10 @@ function renderActiveView() {
   }
 
   $("viewerPrimary").textContent = `${result.keptBlocks.toLocaleString()} blocks · ${result.weightedIdentity.toFixed(2)}% identity · ${result.inversionPct.toFixed(1)}% inverted`;
-  $("viewerSecondary").textContent = `${result.targetContigs.length} target × ${result.queryContigs.length} query contigs`;
+  $("viewerSecondary").textContent = formatStatusWithNotice(
+    `${result.targetContigs.length} target × ${result.queryContigs.length} query contigs`,
+    result.warnings,
+  );
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -175,7 +178,10 @@ const stopHover = bindCanvasHoverInspector($("canvas"), {
   getIdleText: () => {
     if (!currentRun?.result) return preview.hasPreview() ? preview.getState().secondaryText : "";
     const { result } = currentRun;
-    return `${result.targetContigs.length} target × ${result.queryContigs.length} query contigs`;
+    return formatStatusWithNotice(
+      `${result.targetContigs.length} target × ${result.queryContigs.length} query contigs`,
+      result.warnings,
+    );
   },
 });
 
@@ -279,7 +285,13 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
-    const doneMsg = `Synteny ready · ${result.keptBlocks} blocks · ${result.weightedIdentity.toFixed(1)}% identity · ${result.inversionPct.toFixed(1)}% inverted`;
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
+    const doneMsg = formatStatusWithNotice(
+      `Synteny ready · ${result.keptBlocks} blocks · ${result.weightedIdentity.toFixed(1)}% identity · ${result.inversionPct.toFixed(1)}% inverted`,
+      result.warnings,
+    );
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");
