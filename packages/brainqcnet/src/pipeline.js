@@ -24,8 +24,8 @@ export * from './summary.js';
  * @param {{ classify: Classify, batchSize?: number, method?: string, areas?: number,
  *   signal?: AbortSignal, onProgress?: (done: number, total: number) => void }} options
  */
-export async function runBrainQCNet(volume, { classify, batchSize = 4, method, areas, signal, onProgress }) {
-  const cropped = cropToForeground(volume);
+export async function runBrainQCNet(volume, { classify, batchSize = 4, method, areas, signal, onProgress, cropped: preCropped }) {
+  const cropped = preCropped ?? cropToForeground(volume);
   validateAreasForDims(cropped.dims, areas ?? DEFAULT_AREAS, method ?? DEFAULT_METHOD);
   const plan = [...slicePlan(cropped)];
   const predictions = [];

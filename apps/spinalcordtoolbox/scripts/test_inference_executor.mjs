@@ -287,6 +287,16 @@ function attachFakeWorker(exec) {
     },
   });
   assert.equal(exec.getResult('segmentation').file.name, 'sub-02_T2w_spinalcord_segmentation.nii');
+  sourceName = '患者二.nii.gz';
+  exec.workerSession.worker.onmessage({
+    data: {
+      type: 'stageData',
+      stage: 'segmentation',
+      taskId: 'spinalcord',
+      niftiData: new Uint8Array([7, 8, 9]).buffer,
+    },
+  });
+  assert.equal(exec.getResult('segmentation').file.name, '患者二_spinalcord_segmentation.nii');
 }
 
 console.log('SctPipeline shared executor tests passed');

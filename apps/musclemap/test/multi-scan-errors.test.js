@@ -111,6 +111,17 @@ test('runSegmentation keeps finished scans, names the failing file, and continue
     assert.match(endCall[1], /Segmented 2 of 3 scans; failed: mus_4D\.nii\.gz/);
     assert.deepEqual(endCall[2], { success: false });
 
+    // Automation mode (throwOnError: true) still keeps the completed results AND throws naming the failed scan.
+    runIndex = 0;
+    await assert.rejects(
+      () => app.runSegmentation({ throwOnError: true }),
+      /Segmented 2 of 3 scans; failed: mus_4D\.nii\.gz/,
+    );
+    assert.deepEqual(
+      app.segmentationResults.map((r) => r.file.name),
+      ['good1_segmentation.nii', 'good2_segmentation.nii'],
+    );
+
     // One valid scan, one failing scan, and one skipped unreadable file: both summaries appear with success: false.
     const unreadable = { file: new File([new Uint8Array([1, 2, 3])], 'truncated.nii.gz') };
     app._invalidInputFiles = new Set([unreadable.file]);
@@ -128,6 +139,21 @@ test('runSegmentation keeps finished scans, names the failing file, and continue
     assert.match(mixedEnd[1], /Segmented 1 of 2 scans; failed: mus_4D\.nii\.gz/);
     assert.match(mixedEnd[1], /skipped 1 unreadable file/);
     assert.deepEqual(mixedEnd[2], { success: false });
+
+    // Only valid scan(s) plus one skipped unreadable file: keeps the skipped-unreadable Complete message.
+    app.fileIOController = {
+      getEntries: () => [good1, unreadable],
+      getSegmentEntries: () => [good1, unreadable],
+      getSegmentationEntries: () => [],
+    };
+    progressCalls.length = 0;
+    runIndex = 0;
+    const okWithSkip = await app.runSegmentation();
+    assert.equal(okWithSkip.length, 1);
+    const okSkipEnd = progressCalls.find(([type]) => type === 'end');
+    assert.ok(okSkipEnd);
+    assert.equal(okSkipEnd[1], 'Complete (skipped 1 unreadable file)');
+    assert.equal(okSkipEnd[2], undefined);
   } finally {
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;

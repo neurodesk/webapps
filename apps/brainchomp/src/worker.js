@@ -55,7 +55,7 @@ self.onmessage = async ({ data: job }) => {
   try {
     onProgress(0.05, 'Reading rodent MRI volume…');
     const volume = await readNifti3dAsync(await job.file.arrayBuffer());
-    const modelInput = prepareModelInput(volume);
+    const modelInput = prepareModelInput(volume, { allowLargeFov: Boolean(job.allowLargeFov) });
     const backend = await resolveBackend(job.backend ?? 'auto', onLog);
     const opening = Number.isInteger(job.opening) ? job.opening : DEFAULT_OPENING_RADIUS;
     onProgress(0.15, `Extracting rodent brain (${backend})…`);

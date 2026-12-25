@@ -542,4 +542,9 @@ test('VesselBoostPipeline prefixes stage and brain mask downloads with the sourc
   pipeline.setSourceFile(new File([nifti], 'ds003949_crop_f32.nii.gz'), nifti);
   emit({ type: 'stageData', stage: 'segmentation', niftiData: makeTinyNifti(), description: 'Vessel segmentation' });
   assert.equal(pipeline.getResult('segmentation').file.name, 'ds003949_crop_f32_segmentation.nii');
+
+  // Non-ASCII patient names keep their Unicode letters instead of collapsing to plain segmentation.nii.
+  pipeline.setSourceFile(new File([nifti], '患者一.nii.gz'), nifti);
+  emit({ type: 'stageData', stage: 'segmentation', niftiData: makeTinyNifti(), description: 'Vessel segmentation' });
+  assert.equal(pipeline.getResult('segmentation').file.name, '患者一_segmentation.nii');
 });
