@@ -1075,9 +1075,16 @@ function runCharacterisation(parametersOverride = null, signal = null) {
           }
 
           if (activeRunId === runId) {
-            const headline = `${net.segmentCount} segments · ${net.junctionCount} junctions · ${net.totalLengthMm.toFixed(1)} mm · median ${net.medianDiameterMm !== null ? `${net.medianDiameterMm.toFixed(2)} mm` : 'n/a'}`;
+            const labelCount = reportData.summary.input.distinctLabelCount;
+            const labelNote = labelCount > 1 ? ` · ${labelCount} labels combined` : '';
+            const headline = `${net.segmentCount} segments · ${net.junctionCount} junctions · ${net.totalLengthMm.toFixed(1)} mm · median ${net.medianDiameterMm !== null ? `${net.medianDiameterMm.toFixed(2)} mm` : 'n/a'}${labelNote}`;
             progress.end(headline);
             status(headline);
+          }
+          if (Array.isArray(reportData.summary.warnings)) {
+            for (const warningText of reportData.summary.warnings) {
+              log.log(warningText, 'warning');
+            }
           }
           log.log(
             `Input: ${reportData.summary.input.dimensions.join('×')} (${reportData.summary.input.voxelSpacingMm.map((v) => v.toFixed(3)).join('×')} mm), ${reportData.summary.input.inputVesselVoxels} voxels, ${reportData.summary.input.holesFilledVoxels} cavities filled.`,
