@@ -18,12 +18,9 @@ const MAX_ATTEMPTS = process.env.BASE_URL ? 2 : 1;
 
 export function expectedComputeServerHeading(computeServer) {
   if (computeServer.runner === 'slurm') return 'Compute server · Slurm cluster';
-  if (computeServer.tool && computeServer.tool !== 'nesvor') {
-    return computeServer.gpu === 'optional'
-      ? 'Compute server · Linux with Docker (optional NVIDIA GPU)'
-      : 'Compute server · Linux with Docker';
-  }
-  return 'Compute server · Linux with NVIDIA GPU';
+  if (computeServer.gpu === 'required') return 'Compute server · Linux with NVIDIA GPU';
+  if (computeServer.gpu === 'optional') return 'Compute server · Linux with Docker (optional NVIDIA GPU)';
+  return 'Compute server · Linux with Docker';
 }
 
 async function waitForStableIsolation(page) {

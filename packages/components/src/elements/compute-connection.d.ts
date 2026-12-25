@@ -8,6 +8,8 @@ export interface ComputeConnectionConfig {
   tool?: string;
   disabled?: boolean;
   autodetect?: boolean;
+  /** False when this connection starts no jobs: hides the setup button and says nothing about tools, GPUs or saving results. */
+  jobs?: boolean;
   fetch?: typeof fetch;
   createClient?(options: ComputeClientOptions): ComputeClient;
   beforeDisconnect?(): boolean | Promise<boolean>;
@@ -20,6 +22,8 @@ export interface ComputeConnectionElement extends HTMLElement {
   readonly state: ComputeConnectionState;
   readonly client: ComputeClient | null;
   readonly info: ComputeInfo | null;
+  /** Whether the connected server lacks the GPU this app's jobs need. */
+  readonly missingGpu: boolean;
   readonly addressInput: HTMLInputElement;
   readonly tokenInput: HTMLInputElement;
   readonly message: HTMLParagraphElement;

@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { DIALOG_FORBIDDEN, loadStandalone, validateStandalone } from '../scripts/lib/standalone.mjs';
+import { DIALOG_FORBIDDEN, loadStandalone, validateComputeServer, validateStandalone } from '../scripts/lib/standalone.mjs';
 import { catalogWorkflowApps, ciWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
 import { cpuWorkflowApps, hardwareWorkflowApps } from '../scripts/desktop/workflow-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
@@ -549,6 +549,117 @@ test('compute server setup leads with download, startup and pairing for the curr
   dom.window.close();
 });
 
+test('every app with remote_compute explains its server from download to saved results', async () => {
+  const registry = await loadAppsRegistry();
+  const catalog = await loadStandalone(registry);
+  const remote = registry.apps.filter(app => app.remote_compute);
+  assert.ok(remote.length >= 4);
+  for (const { id, title } of remote) {
+    const app = catalog.apps[id];
+    const dom = new JSDOM('<html><body></body></html>', { url: `https://webapps.example/${id}/` });
+    const { root } = openStandalone({ title, app }, dom.window.document);
+    const section = root.querySelector('#standalone-compute').parentElement;
+    assert.equal(section.querySelector('a[download]').href, app.computeServer.download.url, id);
+    assert.ok(section.querySelector('#compute-start'), id);
+    // The server prints "pair code:"; the app's field is called Pairing code.
+    assert.match(section.textContent, /printed after “pair code:” in Pairing code, then select Connect/, id);
+    assert.match(section.textContent, /close (it|this tab)/, id);
+    assert.doesNotMatch(root.textContent, /access token|local computer|test build|not yet been/i, id);
+    if (app.computeServer.runner !== 'slurm') {
+      assert.equal(section.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://webapps.example'", id);
+      const headings = [...section.querySelectorAll('h4')].map(node => node.textContent);
+      const allow = headings.indexOf('4. Allow the server in your browser');
+      assert.ok(allow > 0 && headings[allow + 1].startsWith('5. Connect'), id);
+      const text = section.textContent;
+      const [start, certificate] = [text.slice(text.indexOf('3. Start the server'), text.indexOf(headings[allow])), text.slice(text.indexOf(headings[allow]))];
+      // The certificate is chosen before the first start, a trusted one for routine use first; no other command starts a server.
+      assert.match(start, /For routine or clinical use, .*certificate that your browsers already trust.*--allow-origin 'https:\/\/webapps\.example' --tls-cert .*the name in the certificate, such as https:\/\/compute\.example\.org:8765.*For testing and development/s, id);
+      assert.deepEqual([...section.querySelectorAll('code, pre')].filter(node => /start\.sh/.test(node.textContent)).map(node => node.id), ['compute-tls', 'compute-start'], id);
+      // The server's own certificate is checked before it is accepted.
+      assert.match(certificate, /path that the server prints after “tls:”.*openssl x509 .*-fingerprint.*Compare its SHA-256 fingerprint.*Only if they match.*no way to continue, use a trusted certificate/s, id);
+      assert.match(certificate, /Server address, enter the name in your trusted certificate, such as https:\/\/compute\.example\.org:8765/, id);
+      assert.match(certificate, /devices on your local network, or apps and services on this device\. Select Allow/, id);
+      assert.match(certificate, /If you blocked local network access.*Local network.*Loopback network.*Firefox.*Local network devices.*same computer, open Device apps and services.*Safari does not need/s, id);
+      assert.doesNotMatch(section.textContent, /checkpoint/, id);
+      // Only an app that can use either a GPU or the CPU offers the CPU as a way out.
+      assert.equal(/add --cpu to your start command/.test(text), app.computeServer.gpu === 'optional', id);
+      assert.match(text, /deletes finished jobs after one hour.*add --retain 24h to your start command/, id);
+      assert.ok(app.computeServer.connect && app.computeServer.run, `${id}: names its own controls`);
+    }
+    dom.window.close();
+  }
+  const unlisted = structuredClone(catalog);
+  delete unlisted.apps.spinalcordtoolbox.computeServer;
+  assert.throws(() => validateStandalone(unlisted, registry), /spinalcordtoolbox: remote_compute .* go together/);
+});
+
+test('the NeSVoR page a compute server serves explains connecting and saving results, not installing', async () => {
+  const app = structuredClone((await loadStandalone(await loadAppsRegistry())).apps.nesvor);
+  // As scripts/package-compute-server.mjs writes it.
+  delete app.computeServer.download;
+  app.computeServer.bundled = true;
+  const dom = new JSDOM('<html><body></body></html>', { url: 'https://192.168.1.20:8765/nesvor/' });
+  const { root } = openStandalone({ title: 'NeSVoR', app }, dom.window.document);
+  const section = root.querySelector('#standalone-compute').parentElement;
+  assert.deepEqual([...section.querySelectorAll('h4')].map(node => node.textContent), ['1. Connect from this webapp', '2. Run and save your results']);
+  assert.match(section.textContent, /printed after “pair code:” in Pairing code, then select Connect/);
+  assert.match(section.textContent, /INSTALL\.md/);
+  // The panel keeps an address saved earlier, which may be another server's.
+  assert.match(section.textContent, /Check that Server address is https:\/\/192\.168\.1\.20:8765, the address of this page/);
+  assert.match(section.textContent, /deletes finished jobs after one hour/);
+  assert.match(section.textContent, /add --retain 24h to your start command/);
+  for (const id of ['compute-extract', 'compute-doctor', 'compute-tls', 'compute-start']) assert.equal(section.querySelector(`#${id}`), null, id);
+  dom.window.close();
+});
+
+test('an installed application explains the servers and certificates it accepts instead of browser steps', async () => {
+  const app = (await loadStandalone(await loadAppsRegistry())).apps.histo2mri;
+  const dom = new JSDOM('<html><body></body></html>', { url: 'http://127.0.0.1:41234/histo2mri/' });
+  const { root } = openStandalone({ title: 'Histology to MRI', app, installed: true }, dom.window.document);
+  const section = root.querySelector('#standalone-compute').parentElement;
+  const command = id => section.querySelector(`#compute-${id}`)?.textContent;
+  assert.equal([...section.querySelectorAll('h4')][3].textContent, '4. Allow the server in this application');
+  // Its links are blocked, so the archive comes through the terminal; its loopback page needs no --allow-origin.
+  assert.ok(command('extract').startsWith(`curl -fLO ${app.computeServer.download.url}\ntar -xzf `));
+  assert.match(command('tls'), /^\.\/start\.sh --runner docker --tls-cert /);
+  for (const id of ['start', 'fingerprint']) assert.equal(command(id), undefined, 'it cannot accept the server\'s own certificate');
+  assert.match(command('origins'), /^export NEURODESK_COMPUTE_ORIGINS=https:/);
+  assert.match(command('origins-windows'), /^\$env:NEURODESK_COMPUTE_ORIGINS = 'https:/);
+  assert.doesNotMatch(section.textContent, /Firefox|Safari|local network/i);
+  assert.match(section.textContent, /Enter the address from step 4 in Server address/);
+  dom.window.close();
+});
+
+test('the server steps name controls as the apps label them', async () => {
+  const { apps } = await loadStandalone(await loadAppsRegistry());
+  const sources = {
+    nesvor: ['index.html'],
+    spinalcordtoolbox: ['web/js/controllers/SctAnalysis.js'],
+    histo2mri: ['index.html', 'src/main.js'],
+  };
+  for (const [id, files] of Object.entries(sources)) {
+    const text = (await Promise.all(files.map(file => readFile(join(repoRoot, 'apps', id, file), 'utf8')))).join('\n');
+    const { connect, run } = apps[id].computeServer;
+    const names = [...`${connect} ${run}`.matchAll(/\*\*(.+?)\*\*/g)].map(match => match[1]);
+    assert.ok(names.length >= 2, id);
+    for (const name of names) assert.match(text, new RegExp(`[>'"]${name}\\s*[<'"]`), `${id}: no control is called ${name}`);
+  }
+});
+
+test('a compute server entry names its container and leaves the bundled mark to the packager', () => {
+  const server = { name: 'neurodesk-compute', documentation: 'https://github.com/neurodesk/webapps/', tool: 'demo' };
+  const containers = [{ id: 'demo', dockerImage: 'vnmd/demo:1' }, { id: 'other', dockerImage: 'vnmd/other:1' }, { id: 'sif-only' }];
+  const check = changes => validateComputeServer({ ...server, ...changes }, 'demo', containers);
+  assert.doesNotThrow(() => check({}));
+  assert.doesNotThrow(() => check({ tool: 'renamed', container: 'other' }));
+  assert.throws(() => check({ tool: undefined }), /demo: a Docker compute server needs a tool/);
+  for (const tool of [42, '   ']) assert.throws(() => check({ tool, container: 'other' }), /demo: compute server tool must be a non-empty string/);
+  for (const changes of [{ tool: 'renamed' }, { container: 'sif-only' }]) assert.throws(() => check(changes), /demo: .*its container with a dockerImage/);
+  assert.doesNotThrow(() => check({ tool: undefined, runner: 'slurm' }), 'a cluster server pulls no Docker image');
+  for (const bundled of [true, false, 'false']) assert.throws(() => check({ bundled }), /demo: only the compute server packager sets bundled/);
+  assert.throws(() => check({ connect: 'Open **Compute server.' }), /demo: compute server connect must be text/);
+});
+
 test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prompts', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://microscopyapps.sciget.org/cryo-em/' });
@@ -633,7 +744,7 @@ test('compute server setup does not fabricate an unpublished backend download', 
   app.computeServer.download = null;
   const dialog = openStandalone({ title: 'NeSVoR', app }, dom.window.document);
   const section = dialog.root.querySelector('#standalone-compute').parentElement;
-  assert.match(section.textContent, /released backend download is not available/);
+  assert.match(section.textContent, /released server download is not available/);
   assert.equal(section.querySelector('a[download]'), null);
   dom.window.close();
 });
@@ -650,7 +761,7 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
   assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261216');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
-  assert.match(compute.textContent, /Run on local computer/);
+  assert.match(compute.textContent, /Run on compute server/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
   assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);
   assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261216\.simg/);

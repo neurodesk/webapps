@@ -74,6 +74,16 @@ async function download(page, stage) {
   return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
 }
 
+test("the compute server section leads to its setup steps", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#computeSection summary").click();
+  await expect(page.locator("#remoteRunButton")).toHaveText("Run on compute server");
+  await page.locator("#computeConnection").getByRole("button", { name: "Download and set up compute server" }).click();
+  const dialog = page.locator("#neurodeskStandaloneDialog");
+  await expect(dialog.locator("#compute-pull")).toHaveText(/^docker pull vnmd\/histo2mri_/);
+  await expect(dialog.locator("#compute-start")).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
+});
+
 test("the compute server section is closed, secondary, and says what blocks it", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#computeSection")).not.toHaveAttribute("open", "");
@@ -99,7 +109,7 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
   const panel = await connect(page, "wrong");
-  await expect(panel.locator(".nd-message")).toContainText("rejected the access token");
+  await expect(panel.locator(".nd-message")).toContainText("rejected the pairing code");
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
   await connect(page);
   await expect(panel).toHaveAttribute("data-state", "simulated");
@@ -382,7 +392,7 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   await connect(page);
   await expect(page.locator("#preprocessMriButton")).toBeEnabled();
-  await expect(page.locator("#preprocessMriButton")).toHaveText("Preprocess MRI on local computer");
+  await expect(page.locator("#preprocessMriButton")).toHaveText("Preprocess MRI on compute server");
   await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#preprocessMriHint")).toBeHidden();
   await expect(page.locator("#technicalLog")).toContainText("register, preprocess-mri");
@@ -418,7 +428,7 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   expect(sidecar.Measurements.brain_mask_cm3).toBeCloseTo(nonzeroVoxels / 1000, 6);
 
   // Simulated placeholder preparation stays isolated from real browser registration, while
-  // Run on local computer against the same simulated server reuses it.
+  // Run on compute server against the same simulated server reuses it.
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   await page.locator("#remoteRunButton").click();
   await expect(page.locator("#statusText")).toHaveText(`Simulated result from ${host()} loaded · the server did not run histo2mri`, { timeout: 60000 });

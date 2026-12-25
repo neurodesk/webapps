@@ -317,12 +317,13 @@ voxels/affines matched exactly. Pickle serialization depends on Python/pandas
 versions. Select **Compute server** for the pinned native execution path.
 
 Connect a Neurodesk compute server running with Docker, then press **Run
-analysis**. Only that action sends the selected masks, including their NIfTI
+analysis**. **Download and set up compute server** in the connection panel opens
+the setup steps, which are also in the **Standalone** dialog. Only **Run analysis** sends the selected masks, including their NIfTI
 headers, to the server. Local segmentation continues to run in the browser.
-The server retains jobs until deletion or expiry. **Previous analysis jobs**
+The server retains jobs until deletion or expiry (one hour by default). **Previous analysis jobs**
 lets you reopen results, cancel an active job through the footer, and delete a
 terminal job and its files. Reconnect in the same browser tab to recover the
-paired session after reload.
+paired session after reload; closing the tab ends access to its jobs.
 
 The registry-pinned image is
 `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83`.

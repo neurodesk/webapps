@@ -1776,7 +1776,7 @@ test("MRI preprocessing hides the brain mask, exports --preprocess-mri, and wait
   expect(await page.locator("#brainMaskGroup").evaluate((node) => node.inert)).toBe(true);
   // Preprocess MRI is a secondary action; without a compute server, and in a test browser without
   // WebGPU (e2e/mri-preprocess.spec.js covers the browser route), it says what it needs.
-  const noWebGpu = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on local computer (a compute server) or Export CLI to preprocess this MRI.";
+  const noWebGpu = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on compute server or Export CLI to preprocess this MRI.";
   await expect(page.locator("#preprocessMriButton")).toBeVisible();
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
   await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);

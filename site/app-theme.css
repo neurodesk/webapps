@@ -330,7 +330,7 @@
 }
 
 :root[data-neurodesk-app][data-neurodesk-theme="dark"]:not([data-neurodesk-shell="react"]) #controls
-  :is(select, input[type="text"], input[type="number"]) {
+  :is(select, input[type="text"], input[type="password"], input[type="number"]) {
   color: var(--nd-brand-text);
   background-color: var(--nd-brand-page);
   border-color: var(--nd-brand-border);
