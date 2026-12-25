@@ -17,6 +17,7 @@ import { mriViewGeometry } from "../src/section-geometry.js";
 import { readNpz } from "../src/npz.js";
 import { greyColours, mriGrey, readTransformGrid, sheetSliceSpan } from "../src/result.js";
 import { syntheticTransformGrid } from "../test/npz-fixture.mjs";
+import { fakeGpu } from "./fake-gpu.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 import { execFileSync } from "node:child_process";
 import { selectExample } from "../../../test-utils/load-example.mjs";
@@ -1764,6 +1765,7 @@ test("BIDS folder selects one section, switches sources and runs with editable m
 });
 
 test("MRI preprocessing hides the brain mask, exports --preprocess-mri, and waits for a prepared MRI in the browser", async ({ page }) => {
+  await fakeGpu(page, null);
   await open(page);
   await loadInputs(page);
   await mount(page, { rotation: "0" });
@@ -1774,13 +1776,13 @@ test("MRI preprocessing hides the brain mask, exports --preprocess-mri, and wait
   // histo2mri makes the brain mask: the field goes, the loaded mask stays for when it is unchecked.
   await expect(page.locator("#brainMaskGroup")).toBeHidden();
   expect(await page.locator("#brainMaskGroup").evaluate((node) => node.inert)).toBe(true);
-  // Preprocess MRI is a secondary action; without a compute server, and in a test browser without
+  // Preprocess MRI is a secondary action; without a compute server, and in a browser without
   // WebGPU (e2e/mri-preprocess.spec.js covers the browser route), it says what it needs.
-  const noWebGpu = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on compute server or Export CLI to preprocess this MRI.";
+  const noWebGpu = "This browser has no WebGPU for preprocessing. Use Run on compute server or Export CLI.";
   await expect(page.locator("#preprocessMriButton")).toBeVisible();
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
   await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
-  await expect(page.locator("#preprocessMriHint")).toHaveText(noWebGpu);
+  await expect(page.locator("#preprocessMriHint")).toContainText(noWebGpu);
   await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
   await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
   // Run in browser needs the prepared MRI (the reason is already shown in #preprocessMriHint).

@@ -76,6 +76,7 @@ try {
   check(run.status === 0, `vfa mode exited 0 (got ${run.status}: ${run.stderr?.trim() ?? ''})`);
   if (run.status === 0) {
     const rep = JSON.parse(await readFile(repVfa, 'utf8'));
+    check(rep.schemaVersion === 1 && rep.app === 't1-mapping' && rep.operation === 'analyze', 'report includes standard scanner envelope');
     const t1Art = rep.artifacts.find((a) => a.role === 't1_ms');
     check(Boolean(t1Art), 'report includes t1_ms artifact');
     if (t1Art) {

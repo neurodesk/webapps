@@ -60,7 +60,7 @@ test("the command line matches the protocol document", () => {
     "--input-stacks", "/job/in/stack-0.nii.gz", "/job/in/stack-1.nii.gz",
     "--stack-masks", "/job/in/mask-0.nii.gz", "/job/in/mask-1.nii.gz",
     "--thicknesses", "3.0", "3.0",
-    "--output-volume", "/job/out/volume.nii.gz", "--output-json", "/job/out/result.json",
+    "--output-volume", "/job/out/volume.nii.gz",
     "--output-resolution", "0.8", "--registration", "svort",
     "--segmentation", "--bias-field-correction",
     "--n-iter", "6000",
@@ -70,12 +70,7 @@ test("the command line matches the protocol document", () => {
   const partial = validateNesvorSpec(spec(), parts);
   assert.ok(!nesvorArgv(partial).includes("--stack-masks"), "masks are passed only when every stack has one");
   assert.ok(nesvorArgv(partial, () => false).includes("/job/in/stack-0.nii"));
-  const record = " --output-json /job/out/result.json";
-  assert.equal(
-    nesvorArgv(valid, undefined, { cpu: true }).join(" "),
-    `${nesvorArgv(valid).join(" ").replace(record, "")} --device -1`,
-    "a CPU run leaves out the record NeSVoR cannot write there",
-  );
+  assert.deepEqual(nesvorArgv(valid, undefined, { cpu: true }), [...nesvorArgv(valid), "--device", "-1"]);
   assert.equal(masksComplete(partial.stacks), false);
   assert.equal(masksComplete(valid.stacks), true);
 });

@@ -1,5 +1,11 @@
 # @neurodesk/browserqc
 
+## 1.8.20261225
+
+### Patch Changes
+
+- effa708: The `--report` file of the quantitative MRI command lines names its schema version, app and operation, and BrowserQC lists its files under `artifacts`, as the other scanner-ready command lines do.
+
 ## 1.8.20261219
 
 ### Minor Changes

@@ -139,12 +139,12 @@ With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an es
 day or longer. This is calculated from measured training steps, not from a complete
 job: on 24 cores (two Xeon E5-2650 v4) a step took 4.3 s at batch size 1024, and the
 default is 6000 steps at batch size 4096. Training time grows with
-iterations × batch size, not with the number of voxels. NeSVoR 0.5.0 cannot write its
-`result.json` there, so such a job returns only the volume and `log.txt`. The
-server starts it as `python3 -c …` instead of `nesvor`, which keeps its progress
-lines. With `--runner native`, `python3` on `PATH` must therefore be the one that has
-NeSVoR: activate its virtual environment before you start the server. `doctor` checks
-this.
+iterations × batch size, not with the number of voxels. Sampling the volume comes on
+top, and the progress bar stands still at 92 % meanwhile: a job with one 3 mm stack and
+100 iterations on 8 CPUs trained for 39 s and then sampled for 340 s. The server starts
+NeSVoR as `python3 -c …` instead of `nesvor`, which keeps its progress lines. With
+`--runner native`, `python3` on `PATH` must therefore be the one that has NeSVoR:
+activate its virtual environment before you start the server. `doctor` checks this.
 
 `--cpu` does not change jobs on a Slurm cluster, which get the GPUs of their profile.
 
@@ -214,7 +214,7 @@ analytics. Model acquisition must be completed separately before offline operati
 | `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image. |
 | `--runner R` | auto (docker, apptainer, native) | `docker`, `apptainer`, `native`, `simulate` or `slurm`. |
 | `--image REF` | pinned digest / `<data-dir>/nesvor_0.5.0_20260722.simg` | Docker image or `.simg` path. |
-| `--cpu` | off | No GPU for any tool; does not change Slurm jobs. NeSVoR runs with `--device -1` and without `result.json`. |
+| `--cpu` | off | No GPU for any tool; does not change Slurm jobs. NeSVoR runs with `--device -1`. |
 | `--parallel N` | 1 | Must be 1 for production runners; larger values are simulator-only. |
 | `--retain DUR` | `1h` | Delete finished jobs after this, except project jobs. |
 | `--allow-origin O` | — | Extra CORS origin (repeatable). |

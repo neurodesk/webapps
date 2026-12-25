@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/cest-mri",
-  "version": "0.1.20261218",
+  "version": "0.2.20261225",
   "description": "Pure JavaScript CEST-MRI Z-spectrum B0 correction, MTRasym/MTRrex, and multi-pool Lorentzian fitting",
   "license": "MIT",
   "type": "module",

@@ -92,6 +92,7 @@ try {
   ]);
 
   const rep = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.ok(rep.schemaVersion === 1 && rep.app === 'cest-mri' && rep.operation === 'analyze', 'report includes standard scanner envelope');
   const byRole = new Map(rep.artifacts.map((a) => [a.role, a.path]));
   for (const role of ['mtr_asym_pct', 'mtr_rex_pct', 'b0_ppm', 'm0', 'z_target', 'metrics', 'spectra', 'provenance']) {
     assert.ok(byRole.has(role), `missing ${role}`);

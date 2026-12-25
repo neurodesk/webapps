@@ -749,22 +749,6 @@
           "verification": "source reference; production bundling may rewrite it"
         },
         {
-          "url": "https://unpkg.com/@yaireo/tagify@4.38.0/dist/tagify.js",
-          "kind": "runtime-cdn",
-          "sources": [
-            "apps/qsmbly/index.html"
-          ],
-          "verification": "source reference; production bundling may rewrite it"
-        },
-        {
-          "url": "https://unpkg.com/@yaireo/tagify@4.38.0/dist/tagify.css",
-          "kind": "runtime-cdn",
-          "sources": [
-            "apps/qsmbly/index.html"
-          ],
-          "verification": "source reference; production bundling may rewrite it"
-        },
-        {
           "url": "https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json",
           "kind": "schema",
           "sources": [

@@ -2,13 +2,11 @@
 "anova": patch
 "ants": patch
 "bootstrap-explorer": patch
-"browserqc": patch
 "chart-studio": patch
 "cohort-explorer": patch
 "correlation-matrix": patch
 "data-wrangler": patch
 "distribution-plots": patch
-"dixon-fat": patch
 "edgereg": patch
 "elastix": patch
 "feature-scaling": patch
@@ -37,7 +35,6 @@
 "syncro": patch
 "synthetic-data": patch
 "synthseg": patch
-"t1-mapping": patch
 "t2-mapping": patch
 "table-cleaner": patch
 "table-profile": patch

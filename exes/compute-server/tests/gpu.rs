@@ -20,15 +20,23 @@ use serde_json::{json, Value};
 
 const CODE: &str = "test-code";
 
-/// NeSVoR 0.5.0 on a GPU, as far as its files go.
+/// NeSVoR 0.5.0 on a GPU, as far as its files go: asked for its JSON record, it
+/// fails after it has written the volume, because it cannot serialize the torch
+/// dtype among its arguments (`nesvor/cli/io.py`).
 const NESVOR: &str = r#"#!/bin/sh
+record=
 while [ $# -gt 0 ]; do
   case "$1" in
     --output-volume) echo volume > "$2" ;;
-    --output-json) echo '{}' > "$2" ;;
+    --output-json) record=$2 ;;
   esac
   shift
 done
+[ -z "$record" ] || {
+  : > "$record"
+  echo 'TypeError: Object of type dtype is not JSON serializable' >&2
+  exit 1
+}
 "#;
 
 /// NeSVoR 0.5.0 on the CPU, a Python package with its three traps: importing
@@ -75,7 +83,7 @@ def main():
 /// an NVIDIA toolkit in `cdi` mode. `bare` has no nvidia-smi, `slow` takes too
 /// long to start and `unanswered` to be looked up, `taken` meets a container
 /// left behind and `absent` is not there. Removed containers are listed in
-/// `removed`.
+/// `removed`. NeSVoR fails in every image when it is asked for its JSON record.
 const DOCKER: &str = r#"#!/bin/sh
 [ -z "$DOCKER_CALLS" ] || echo "$*" >> "$DOCKER_CALLS"
 case "$1" in
@@ -84,7 +92,7 @@ case "$1" in
   rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
   pull|container) exit ;;
 esac
-gpus= smi= image= name= last=
+gpus= smi= image= name= last= record=
 for word; do
   [ "$last" != --name ] || name=$word
   last=$word
@@ -92,6 +100,7 @@ for word; do
     --gpus) gpus=yes ;;
     nvidia-smi) smi=yes ;;
     *:/job) out=${word%:/job}/out ;;
+    --output-json) record=yes ;;
     works|refused|hook|repaired:*|later|bare|slow|taken|vnmd/*) image=$word ;;
   esac
 done
@@ -124,7 +133,8 @@ fi
 case "$image" in
   vnmd/spinalcordtoolbox*) echo 'MEAN(area)' > "$out/morphometry.csv" ;;
   vnmd/histo2mri*) for name in preproc_T1w.nii.gz brain_mask.nii.gz preproc_T1w.json qc_00_mri_preproc.png; do echo x > "$out/$name"; done ;;
-  *) echo volume > "$out/volume.nii.gz" ;;
+  *) echo volume > "$out/volume.nii.gz"
+    [ -z "$record" ] || { echo 'TypeError: Object of type dtype is not JSON serializable' >&2; exit 1; } ;;
 esac
 "#;
 
@@ -291,7 +301,7 @@ fn assert_refused(status: StatusCode, body: &Value, parts: &[&str]) {
 }
 
 #[tokio::test]
-async fn nesvor_reports_progress_and_succeeds_on_the_cpu_without_its_json_record() {
+async fn nesvor_reports_progress_and_succeeds_on_the_cpu() {
     let data = tempfile::tempdir().unwrap();
     let server = Server::start(data.path(), |config| {
         config.runner = RunnerKind::Native;
@@ -310,7 +320,7 @@ async fn nesvor_reports_progress_and_succeeds_on_the_cpu_without_its_json_record
 }
 
 #[tokio::test]
-async fn nesvor_keeps_its_json_record_on_the_gpu() {
+async fn nesvor_succeeds_on_the_gpu() {
     let data = tempfile::tempdir().unwrap();
     let server = Server::start(data.path(), |config| {
         config.runner = RunnerKind::Native;
@@ -323,7 +333,7 @@ async fn nesvor_keeps_its_json_record_on_the_gpu() {
     );
     let job = server.run(&nesvor(), "stack-0").await;
     assert_eq!(job["status"], "succeeded", "{job}");
-    assert_eq!(outputs(&job), ["volume.nii.gz", "result.json", "log.txt"]);
+    assert_eq!(outputs(&job), ["volume.nii.gz", "log.txt"]);
     server.running.shutdown().await;
 }
 

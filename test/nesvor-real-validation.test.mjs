@@ -6,13 +6,15 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { reconstructionExample, requireScientificBackend, validateScientificOutput, cachedAsset, runScientificValidation, cleanupScientificJob } from '../scripts/verify-nesvor-real.mjs';
 import { writeVolume } from '../packages/synthsr/src/volume.js';
-import { presetOptions } from '../apps/nesvor/src/spec.js';
+import { nesvorArgv, presetOptions, validateNesvorSpec } from '../apps/nesvor/src/spec.js';
 
 const image = `vnmd/nesvor_0.5.0@sha256:${'a'.repeat(64)}`;
 const options = presetOptions('fetal-brain');
 const info = { simulated: false, runner: 'docker', gpu: { available: true }, tools: [{ id: 'nesvor', version: '0.5.0', image }] };
-const provenance = { registration: 'svort', svort_version: 'v2', segmentation: true, bias_field_correction: true, n_iter: 6000, output_resolution: 0.8, batch_size: 4096, log2_hashmap_size: 19, single_precision: false, weight_transformation: 0.1, weight_image: 1, n_samples: 256, n_levels_bias: 0, no_slice_scale: false, no_slice_variance: false, no_pixel_variance: false, no_transformation_optimization: false, device: 0 };
-const log = 'Registration starts\nNeSVoR training starts\nResults saving starts';
+const commandWith = settings => ['nesvor', ...nesvorArgv(validateNesvorSpec({ tool: 'nesvor', command: 'reconstruct', stacks: [{ file: 'stack-0', thickness: 3 }], options: settings }, ['stack-0']))].join(' ');
+const command = commandWith(options);
+const logOf = ran => `2026-01-01 10:00:00 [INFO] argv: ${ran}\nRegistration starts\nNeSVoR training starts\nResults saving starts\n`;
+const log = logOf(command);
 const volume = data => writeVolume({ dims: [2, 2, 2], data: Float32Array.from(data), affine: [[0.8, 0, 0, 0], [0, 0.8, 0, 0], [0, 0, 0.8, 0], [0, 0, 0, 1]] });
 
 test('real gate refuses simulator, missing GPU, native runner and wrong pin', () => {
@@ -21,17 +23,21 @@ test('real gate refuses simulator, missing GPU, native runner and wrong pin', ()
   assert.throws(() => requireScientificBackend(info, `${image}0`), /digest/);
 });
 
-test('output gate checks numerical sanity, affine spacing and actual upstream settings', () => {
+test('output gate checks numerical sanity, affine spacing and the command line that ran', () => {
   const good = volume([0, 1, 2, 3, 4, 5, 6, 7]);
-  const metrics = validateScientificOutput(good, provenance, log, options);
+  const metrics = validateScientificOutput(good, command, log, options);
   assert.equal(metrics.maximum, 7);
   assert.deepEqual(metrics.dims, [2, 2, 2]);
-  assert.throws(() => validateScientificOutput(volume(Array(8).fill(1)), provenance, log, options), /constant/);
-  assert.throws(() => validateScientificOutput(volume([NaN, 1, 2, 3, 4, 5, 6, 7]), provenance, log, options), /non-finite/);
-  assert.throws(() => validateScientificOutput(good, { ...provenance, n_iter: 100 }, log, options), /n_iter/);
-  assert.throws(() => validateScientificOutput(good, { ...provenance, device: -1 }, log, options), /CUDA/);
-  assert.throws(() => validateScientificOutput(good, provenance, 'fake output', options), /log/);
-  assert.throws(() => validateScientificOutput(good, provenance, log, { ...options, outputResolution: 1 }), /spacing/);
+  assert.throws(() => validateScientificOutput(volume(Array(8).fill(1)), command, log, options), /constant/);
+  assert.throws(() => validateScientificOutput(volume([NaN, 1, 2, 3, 4, 5, 6, 7]), command, log, options), /non-finite/);
+  assert.throws(() => validateScientificOutput(good, command, logOf(commandWith({ ...options, iterations: 100 })), options), /command line: .*--n-iter 100 /);
+  assert.throws(() => validateScientificOutput(good, command, `${log}NeSVoR is running in CPU mode.`, options), /CUDA/);
+  assert.throws(() => validateScientificOutput(good, command, 'fake output', options), /none in the log/);
+  assert.throws(() => validateScientificOutput(good, command, `argv: ${command}\n`, options), /none in the log/, 'only the server writes the line at INFO level');
+  assert.doesNotThrow(() => validateScientificOutput(good, command, log.replaceAll('\n', '\r\n'), options));
+  assert.throws(() => validateScientificOutput(good, command, `${log}2026-01-01 10:00:01 [INFO] simulated run of: ${command}\n`, options), /refuses a simulated run/);
+  assert.throws(() => validateScientificOutput(good, command, log.replace('Registration starts', ''), options), /log is missing Registration/);
+  assert.throws(() => validateScientificOutput(good, command, log, { ...options, outputResolution: 1 }), /spacing/);
 });
 
 test('locked example cache rejects corruption and only returns verified bytes', async () => {

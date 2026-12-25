@@ -42,7 +42,7 @@ export function preprocessTool(serverInfo) {
  */
 export function preprocessReadiness(mri, serverInfo) {
   if (!mri) return { ready: false, reason: "Load the raw MRI (NIfTI) first." };
-  if (!/\.nii(\.gz)?$/i.test(mri.name)) return { ready: false, reason: `${mri.name}: use a NIfTI MRI.` };
+  if (!/\.nii(\.gz)?$/i.test(mri.name)) return { ready: false, reason: "Use a NIfTI MRI (.nii or .nii.gz)." };
   if (!serverInfo || !preprocessTool(serverInfo)) return { ready: false, reason: PREPROCESS_UNAVAILABLE };
   const limit = serverInfo.limits?.maxUploadBytes;
   if (limit && (mri.size ?? 0) > limit) return { ready: false, reason: `The MRI (${mib(mri.size)}) exceeds the server's ${mib(limit)} upload limit.` };

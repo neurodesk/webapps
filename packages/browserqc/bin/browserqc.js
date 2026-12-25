@@ -77,7 +77,7 @@ try {
         if (name === 'qc.json') return 'qc';
         return null;
       };
-      const outputs = result.files
+      const artifacts = result.files
         .map((name) => ({ role: roleFor(name), path: resolve(join(result.output, name)) }))
         .filter((entry) => entry.role);
       await writeFile(resolve(values.report), `${JSON.stringify({
@@ -85,7 +85,7 @@ try {
         app: 'browserqc',
         operation: 'quality-control',
         ok: true,
-        outputs,
+        artifacts,
         metrics: { seconds: Number(result.seconds.toFixed(2)) },
         warnings: [],
       }, null, 2)}\n`, 'utf8');

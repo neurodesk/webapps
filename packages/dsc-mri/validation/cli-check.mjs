@@ -105,6 +105,7 @@ try {
   ]);
 
   const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.ok(report.schemaVersion === 1 && report.app === 'dsc-mri' && report.operation === 'analyze', 'report includes standard scanner envelope');
   assert.ok(report.output && Array.isArray(report.files) && Array.isArray(report.artifacts));
   assert.equal(report.provenance.parameters.teMs, teMs);
   assert.equal(report.provenance.parameters.trSec, trSec);

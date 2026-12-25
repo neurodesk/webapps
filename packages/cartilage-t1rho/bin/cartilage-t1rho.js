@@ -249,6 +249,10 @@ try {
     artifacts.push({ role: 'metrics', path: metricsPath });
 
     const report = {
+      schemaVersion: 1,
+      app: 'cartilage-t1rho',
+      operation: 'analyze',
+      ok: true,
       output: outAbs,
       files: artifacts.map((a) => basename(a.path)),
       artifacts,

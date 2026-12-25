@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
+import { fakeGpu } from "./fake-gpu.mjs";
+import { expectHint } from "./hint.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 
 const DIMS = [24, 28, 20];
@@ -32,16 +34,6 @@ function recordRequests(context) {
   const urls = [];
   context.on("request", (request) => urls.push(request.url()));
   return urls;
-}
-
-/** navigator.gpu as a browser would show it: absent, or an adapter with these buffer limits. */
-async function fakeGpu(page, maxBufferBytes) {
-  await page.addInitScript((limit) => {
-    const gpu = limit === null ? undefined : {
-      requestAdapter: async () => ({ limits: { maxBufferSize: limit, maxStorageBufferBindingSize: limit } }),
-    };
-    Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get: () => gpu });
-  }, maxBufferBytes);
 }
 
 async function loadCase(page, { mask = true } = {}) {
@@ -89,8 +81,11 @@ test("without WebGPU the browser does not preprocess, and says where it can be d
   const urls = recordRequests(context);
   await loadCase(page, { mask: false });
   await page.locator("#preprocessMri").check();
-  const reason = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on compute server or Export CLI to preprocess this MRI.";
-  await expect(page.locator("#preprocessMriHint")).toHaveText(reason);
+  await expectHint(
+    page.locator("#preprocessMriHint"),
+    "This browser has no WebGPU for preprocessing. Use Run on compute server or Export CLI.",
+    "In the browser, SynthSeg 2.0 makes the brain mask on WebGPU only. There is no slower fallback.",
+  );
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   await expect(page.locator("#browserRunMessage")).toBeHidden();
@@ -106,12 +101,51 @@ test("an MRI whose 1 mm SynthSeg grid exceeds the GPU's buffer limit is refused,
   await loadCase(page, { mask: false });
   await page.locator("#preprocessMri").check();
   // 24 × 28 × 20 at 1 mm pads to SynthSeg's 128³ minimum: 128³ × 288 bytes = 576 MiB.
-  const reason = "SynthSeg 2.0 at 1 mm needs a 576 MiB GPU buffer (128 × 128 × 128 grid); this GPU allows 256 MiB. Use Run on compute server or Export CLI to preprocess this MRI.";
-  await expect(page.locator("#preprocessMriHint")).toHaveText(reason);
+  const detail = "SynthSeg 2.0 at 1 mm needs a 576 MiB GPU buffer (128 × 128 × 128 grid); this GPU allows 256 MiB.";
+  await expectHint(page.locator("#preprocessMriHint"), "SynthSeg needs more GPU memory for this MRI. Use Run on compute server or Export CLI.", detail);
+  await expect(page.locator("#technicalLog")).toContainText(detail);
+  // An update that leaves the hint as it is keeps the open tooltip.
+  const icon = page.locator("#preprocessMriHint .nd-info-icon");
+  await icon.focus();
+  await page.locator("#pixelSize").evaluate((field) => field.dispatchEvent(new Event("input", { bubbles: true })));
+  await expect(icon).toBeFocused();
+  await expect(page.locator("#preprocessMriHint .nd-info-tooltip")).toBeVisible();
+  await icon.blur();
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
   await expect(page.locator("#browserRunMessage")).toBeHidden();
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   expect(urls.filter((url) => PREPROCESSING.test(url))).toEqual([]);
+});
+
+test("an MRI whose qform and sform disagree is refused with the fix, and the check's own failure with the other routes", async ({ page }) => {
+  await fakeGpu(page, 2 ** 31 - 1);
+  await loadCase(page, { mask: false });
+  // The same scan with a qform (code 1, no rotation) 40 mm away from its sform.
+  const bytes = gunzipSync(mri.buffer);
+  bytes.writeInt16LE(1, 252);
+  for (const at of [256, 260, 264]) bytes.writeFloatLE(0, at);
+  for (const [k, at] of [268, 272, 276].entries()) bytes.writeFloatLE(bytes.readFloatLE(292 + 16 * k) + (k === 0 ? 40 : 0), at);
+  bytes.writeInt16LE(1, 254);
+  await page.locator("#mriInput").setInputFiles({ ...mri, name: "sub-02_T1w.nii", buffer: bytes });
+  await expect(page.locator("#mriInfo")).toContainText("sub-02_T1w.nii", { timeout: 60000 });
+  await page.locator("#preprocessMri").check();
+  const hint = page.locator("#preprocessMriHint");
+  await expect(hint).toContainText("disagree");
+  const detail = await hint.locator(".nd-info-tooltip").textContent();
+  expect(detail).toMatch(/^The NIfTI qform and sform place the volume differently \(up to \d+\.\d{3} mm apart\); keep the correct one in both/);
+  await expectHint(hint, "The MRI's qform and sform disagree. Keep the correct one in both and load it again.", detail);
+  await expect(page.locator("#preprocessMriButton")).toBeDisabled();
+
+  // The check cannot load its module: the error, of any length, is in the tooltip and the log.
+  await page.route(/\/mri-preprocess-(?!worker)[^/]*\.js/, (route) => route.abort());
+  await loadCase(page, { mask: false });
+  await page.locator("#preprocessMri").check();
+  await expect(hint).toContainText("check failed");
+  const error = await hint.locator(".nd-info-tooltip").textContent();
+  expect(error).not.toBe("");
+  await expectHint(hint, "The in-browser preprocessing check failed. Use Run on compute server or Export CLI.", error);
+  await expect(page.locator("#technicalLog")).toContainText(error);
+  await expect(page.locator("#browserRunMessage")).toBeHidden();
 });
 
 // The preprocessing worker replaced by a stand-in that answers as the real one does: its prepared

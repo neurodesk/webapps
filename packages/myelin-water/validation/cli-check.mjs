@@ -75,6 +75,7 @@ try {
   check(run.status === 0, `myelin-water exited 0 (got ${run.status}: ${run.stderr?.trim() ?? ''})`);
   if (run.status === 0) {
     const rep = JSON.parse(await readFile(repPath, 'utf8'));
+    check(rep.schemaVersion === 1 && rep.app === 'myelin-water' && rep.operation === 'analyze', 'report includes standard scanner envelope');
     const mwfArt = rep.artifacts.find((a) => a.role === 'mwf_pct');
     check(Boolean(mwfArt), 'report includes mwf_pct');
     if (mwfArt) {

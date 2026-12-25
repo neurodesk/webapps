@@ -15,6 +15,8 @@ import { readNpz } from "../src/npz.js";
 import { greyColours, mriGrey, readTransformGrid } from "../src/result.js";
 import { HISTO2MRI_IMAGE } from "../src/remote-spec.js";
 import { gunzipSync } from "node:zlib";
+import { fakeGpu } from "./fake-gpu.mjs";
+import { expectHint } from "./hint.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 
 const TOKEN = "e2e-token";
@@ -25,6 +27,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await server?.close();
 });
+// The server is the route under test: this browser cannot preprocess, whatever GPU the machine has.
+test.beforeEach(({ page }) => fakeGpu(page, null));
 const host = () => new URL(server.origin).host;
 
 const DIMS = [24, 28, 20];
@@ -67,6 +71,16 @@ async function connect(page, token = TOKEN) {
   return panel;
 }
 
+/** The sidebar's one primary button is `primary`; the other run button is secondary. */
+async function expectPrimary(page, primary) {
+  const other = primary === "#remoteRunButton" ? "#browserRunButton" : "#remoteRunButton";
+  await expect(page.locator(primary)).toHaveClass(/nd-btn-primary/);
+  await expect(page.locator(primary)).not.toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator(other)).toHaveClass(/nd-btn-secondary/);
+  await expect(page.locator(other)).not.toHaveClass(/nd-btn-primary/);
+  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
+}
+
 async function download(page, stage) {
   const pending = page.waitForEvent("download");
   await page.locator(`#resultList .nd-volume-toggle[data-stage="${stage}"] .nd-download-btn`).click();
@@ -88,9 +102,7 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await page.goto("/");
   await expect(page.locator("#computeSection")).not.toHaveAttribute("open", "");
   await expect(page.locator("#computeSection summary")).toHaveText("Compute server");
-  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
-  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
+  await expectPrimary(page, "#browserRunButton");
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
   await expect(page.locator("#remoteRunMessage")).toBeHidden();
   await expect(page.locator("#computeConnection")).toHaveAttribute("data-state", "idle");
@@ -105,23 +117,20 @@ test("the compute server section is closed, secondary, and says what blocks it",
   await expect(page.locator("#browserRunButton")).toBeEnabled();
   expect(probes).toEqual([]);
   // Not connected: Run in browser is the one primary action.
-  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
-  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
+  await expectPrimary(page, "#browserRunButton");
   const panel = await connect(page, "wrong");
   await expect(panel.locator(".nd-message")).toContainText("rejected the pairing code");
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
+  await expectPrimary(page, "#browserRunButton");
   await connect(page);
   await expect(panel).toHaveAttribute("data-state", "simulated");
   await expect(panel.locator(".nd-message")).toContainText("histo2mri 0.2.0");
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
   await expect(page.locator("#remoteRunMessage")).toBeHidden();
-  // Connected to a server offering histo2mri, the compute route is primary beside Run in browser.
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-secondary/);
-  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#browserRunButton")).not.toHaveClass(/nd-btn-secondary/);
-  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(2);
+  // Connected to a server offering histo2mri, the compute route is the one primary action; the
+  // browser route stays available beside it.
+  await expectPrimary(page, "#remoteRunButton");
+  await expect(page.locator("#browserRunButton")).toBeEnabled();
   await expect(page.locator("#technicalLog")).toContainText(`histo2mri 0.2.0 (register, preprocess-mri) in ${HISTO2MRI_IMAGE}`);
   await expect(page.locator("#technicalLog")).toContainText("CPU, no GPU visible");
   // The form's own errors are listed above the run buttons, not repeated under this one.
@@ -136,10 +145,22 @@ test("the compute server section is closed, secondary, and says what blocks it",
   // Disconnected, the compute route is secondary again and Run in browser the one primary.
   await panel.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(panel).toHaveAttribute("data-state", "idle");
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-secondary/);
-  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#controls .nd-btn-primary")).toHaveCount(1);
+  await expectPrimary(page, "#browserRunButton");
+});
+
+test("a server without histo2mri leaves Run in browser the primary action", async ({ page }) => {
+  await loadCase(page);
+  await page.route(`${server.origin}/api/v1/info`, async (route) => {
+    const response = await route.fetch();
+    const info = await response.json();
+    if (info.tools) info.tools = info.tools.filter((tool) => tool.id !== "histo2mri");
+    await route.fulfill({ response, json: info });
+  });
+  const panel = await connect(page);
+  await expect(panel).toHaveAttribute("data-state", "simulated");
+  await expect(page.locator("#remoteRunMessage")).toHaveText("This server offers no histo2mri register tool.");
+  await expect(page.locator("#remoteRunButton")).toBeDisabled();
+  await expectPrimary(page, "#browserRunButton");
 });
 
 test("a run on the compute server loads its grid in the 3D panel and the MRI on histology view, and offers its files", async ({ page }) => {
@@ -310,8 +331,10 @@ test("the footer × cancels the server job, the form unlocks, and a re-run succe
   await connect(page);
   await page.locator("#remoteRunButton").click();
   await expect(page.locator("#statusText")).toContainText("(compute server)", { timeout: 30000 });
+  await expectPrimary(page, "#remoteRunButton");
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Compute server run cancelled", { timeout: 30000 });
+  await expectPrimary(page, "#remoteRunButton");
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#orientation")).toBeEnabled();
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
@@ -365,9 +388,7 @@ test("BIDS compute run submits the selected section and current mounting through
   await page.locator("#flip").selectOption("x");
   await page.locator("#pixelSize").fill("4");
   await connect(page);
-  await expect(page.locator("#browserRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).toHaveClass(/nd-btn-primary/);
-  await expect(page.locator("#remoteRunButton")).not.toHaveClass(/nd-btn-secondary/);
+  await expectPrimary(page, "#remoteRunButton");
   await page.locator("#remoteRunButton").click();
   await expect(page.locator("#resultInfo")).toContainText("sub-02_sample-A_stain-HE_transform_grid.npz", { timeout: 60000 });
   const log = await download(page, "log");
@@ -381,7 +402,7 @@ test("BIDS compute run submits the selected section and current mounting through
 const rawStem = "sub-01";
 const preparedNames = [`${rawStem}_preproc_T1w.nii.gz`, `${rawStem}_brain_mask.nii.gz`, `${rawStem}_preproc_T1w.json`, `${rawStem}_qc_00_mri_preproc.png`];
 const nonzeroVoxels = Array.from({ length: DIMS[0] * DIMS[1] * DIMS[2] }, (_, i) => (i * 7) % 97).filter(Boolean).length;
-const preparedHint = `Prepared MRI: ${DIMS.join("×")} voxels at 1×1×1 mm · mask ${(nonzeroVoxels / 1000).toFixed(1)} cm³ (simulated placeholder)`;
+const preparedHint = `Simulated MRI: ${DIMS.join("×")} voxels at 1×1×1 mm · mask ${(nonzeroVoxels / 1000).toFixed(1)} cm³`;
 
 test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result serves both run routes", async ({ page }) => {
   test.setTimeout(180000);
@@ -395,6 +416,12 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   await expect(page.locator("#preprocessMriButton")).toHaveText("Preprocess MRI on compute server");
   await expect(page.locator("#preprocessMriButton")).toHaveClass(/nd-btn-secondary/);
   await expect(page.locator("#preprocessMriHint")).toBeHidden();
+  // The server can prepare it and this browser cannot: said once, under Run in browser.
+  await expectHint(
+    page.locator("#browserRunMessage"),
+    "This browser has no WebGPU for preprocessing. Use Run on compute server or Export CLI.",
+    "In the browser, SynthSeg 2.0 makes the brain mask on WebGPU only. There is no slower fallback.",
+  );
   await expect(page.locator("#technicalLog")).toContainText("register, preprocess-mri");
 
   // Cancelled from the footer ×: nothing is kept.
@@ -412,7 +439,7 @@ test("Preprocess MRI prepares the raw MRI once, can be cancelled, and its result
   await expect(page.locator("#technicalLog")).toContainText('"command":"preprocess-mri"');
   await expect(page.locator("#technicalLog")).toContainText("SynthSeg 2.0");
   // Measurements only: the prepared geometry and the mask volume.
-  await expect(page.locator("#preprocessMriHint")).toHaveText(preparedHint);
+  await expectHint(page.locator("#preprocessMriHint"), preparedHint);
   // The raw MRI stays the loaded input; the prepared files are listed under Output.
   await expect(page.locator("#mriInfo")).toContainText(mri.name);
   const rows = page.locator('#resultList [data-stage^="prepared-"]');
