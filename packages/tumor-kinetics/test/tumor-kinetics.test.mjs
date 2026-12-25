@@ -365,6 +365,131 @@ test('unequivocal progression of a baseline non-target lesion triggers PD with w
   assert.ok(res.warnings.some((w) => /non-target/i.test(w) && /PD/i.test(w)));
 });
 
+test('fragmenting a shrinking baseline non-target lesion stays SD instead of summing fragment lengths', () => {
+  const shape = [80, 60, 30];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  // 8x6x9 mm non-target loses its middle slices -> two 8x6x3 mm pieces
+  drawBox(f0, shape, 40, 47, 20, 25, 5, 13, 1);
+  drawBox(f1, shape, 40, 47, 20, 25, 5, 7, 1);
+  drawBox(f1, shape, 40, 47, 20, 25, 11, 13, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+});
+
+test('merging two adjacent 6x6 mm non-target lesions via a 1-voxel bridge stays SD', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f0, shape, 40, 45, 20, 25, 5, 9, 1);
+  drawBox(f0, shape, 47, 52, 20, 25, 5, 9, 1);
+  drawBox(f1, shape, 40, 52, 20, 25, 5, 9, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+});
+
+test('two non-target lesions that merge at visit 2 and separate unchanged at visit 3 stay SD at both visits', () => {
+  const shape = [90, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f2, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f0, shape, 40, 49, 20, 27, 5, 10, 1);
+  drawBox(f0, shape, 51, 60, 20, 27, 5, 10, 1);
+  drawBox(f1, shape, 40, 60, 20, 27, 5, 10, 1);
+  drawBox(f2, shape, 40, 49, 20, 27, 5, 10, 1);
+  drawBox(f2, shape, 51, 60, 20, 27, 5, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 60, 120],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[2].recistCategory, 'SD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'SD');
+});
+
+test('non-target lesion touching a target at visit 2 and separating unchanged at visit 3 is not marked disappeared', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f2, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f0, shape, 25, 36, 4, 13, 5, 10, 1);
+  drawBox(f1, shape, 24, 36, 4, 13, 5, 10, 1);
+  drawBox(f2, shape, 25, 36, 4, 13, 5, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 60, 120],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[2].recistCategory, 'SD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[2].nonTargetProgression.count, 0);
+});
+
+test('modest growth of one among several non-targets warns without flipping SD to PD when total volume is below +73%', () => {
+  const shape = [90, 70, 30];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Stable target (20x20x10 mm)
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  // Two non-targets (maxTargets=1): NT1 stable 18x18x15 mm (4.86 mL), NT2 grows 10x10x8 -> 15x15x8 mm (+1.0 mL; total NT +17.7% < 73%)
+  drawBox(f0, shape, 30, 47, 4, 21, 5, 19, 1);
+  drawBox(f1, shape, 30, 47, 4, 21, 5, 19, 1);
+  drawBox(f0, shape, 55, 64, 30, 39, 5, 12, 1);
+  drawBox(f1, shape, 55, 69, 30, 44, 5, 12, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+  assert.ok(
+    res.warnings.some((w) =>
+      /Non-target lesion grew from \d+\.\d+ to \d+\.\d+ mm; RECIST 1\.1 needs unequivocal progression, a reader must decide\./.test(w),
+    ),
+  );
+});
+
 test('new measurable lesion after a tumour-free or non-measurable baseline yields PD instead of NE', () => {
   const shape = [40, 40, 12];
   const nVol = shape[0] * shape[1] * shape[2];
