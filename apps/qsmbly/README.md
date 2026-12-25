@@ -48,17 +48,19 @@ download them.
 
 The page does make some network requests of its own. None of them carries image data:
 
-- **Cloudflare Web Analytics.** A beacon (`static.cloudflareinsights.com`) records an anonymous page
-  view: the usual visitor metadata such as country, referrer and browser. It sets no cookies.
+- **Google Analytics.** The website counts page views. Google receives the page address, the
+  referrer, and the browser, language and screen size, and sets cookies to recognise a returning
+  browser. It is not loaded when the browser sends a Do Not Track or Global Privacy Control signal,
+  and the Standalone version has no analytics.
 - **Fonts.** The Inter font files come from Google Fonts (pinned in `css/inter.css`), which sees
   the request like any other web request. NiiVue and Tagify are served with the app.
 - **Deep-learning model weights**, downloaded from Hugging Face (`huggingface.co/qsmxt`) the first
-  time you run a deep-learning method, then cached in your browser's IndexedDB.
+  time you run a deep-learning method, then cached in your browser's Cache Storage.
 - **Example data**, downloaded from Hugging Face only if you click to load it.
-- **dicompare**, the protocol checker, which loads its code and the QSM consensus schema from
-  `webapps.neurodesk.org/dicompare` the first time you load DICOM files, and when run, Pyodide from
-  jsDelivr and the `dicompare` Python package from PyPI. The DICOM headers it checks are read in
-  your browser.
+- **dicompare**, the protocol checker, which loads its code from `webapps.neurodesk.org/dicompare`
+  the first time you load DICOM files. When you run its report, it also loads the QSM consensus
+  schema, Pyodide from jsDelivr and the `dicompare` Python package from PyPI. The DICOM headers it
+  checks are read in your browser.
 
 Deep-learning methods and dicompare therefore need an internet connection the first time they are
 used; the rest of the pipeline works offline once the page has loaded.

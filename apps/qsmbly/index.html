@@ -1997,10 +1997,11 @@
         <p>QSMbly compiles its processing algorithms from Rust to WebAssembly (WASM), which runs natively in the browser at near-native speed. Your NIfTI files are read directly into browser memory, processed locally, and results are displayed without any network transfer.</p>
 
         <h4>Analytics</h4>
-        <p>QSMbly uses <a href="https://www.cloudflare.com/web-analytics/" target="_blank" rel="noopener">Cloudflare Web Analytics</a> to collect anonymous page-view statistics (e.g. number of visitors, country, referrer). This does not use cookies, does not track individual users, and does not have access to any of your data or processing results. It helps us understand how many people use QSMbly and where they come from.</p>
+        <p>The website counts page views with Google Analytics, so that we know how many people use QSMbly and from which countries. Google Analytics receives the page address, the page you came from, and your browser, language and screen size. It sets cookies to recognise your browser on later visits. It does not receive your images, file names, settings or results.</p>
+        <p>Google Analytics is not loaded if your browser sends a Do Not Track or Global Privacy Control signal. The Standalone version has no analytics.</p>
 
         <h4>Other network requests</h4>
-        <p>QSMbly does not use cookies, fingerprinting, or any other tracking. Besides the application itself and the analytics beacon, the page downloads code and data from these services; none of them receives your images:</p>
+        <p>Besides the application itself and Google Analytics, the page downloads code and data from these services; none of them receives your images:</p>
         <ul class="privacy-list">
           <li>The Inter font from Google Fonts</li>
           <li>Deep-learning model weights from Hugging Face, the first time you use a deep-learning method (then cached in your browser)</li>

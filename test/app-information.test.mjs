@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
-import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { appInformationPayload, loadAppInformation, validateAppInformation } from '../scripts/lib/app-information.mjs';
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { mountAppShell } from '../test-utils/mount-app-shell.mjs';
@@ -936,14 +938,22 @@ test('the shell Privacy dialog adds the app\'s own network statement from the re
   window.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const dialog = window.document.querySelector('.nd-app-dialog[data-dialog="privacy"]');
   assert.ok(dialog?.hasAttribute('open'));
-  assert.match(dialog.textContent, /Google Analytics/);
-  assert.match(dialog.textContent, /Cloudflare Web Analytics, which sets no cookies/);
+  assert.match(dialog.textContent, /counts page views with Google Analytics, which sets cookies/);
   assert.match(dialog.textContent, /cdn\.jsdelivr\.net/);
   const zarro = await mountShell('zarro');
   zarro.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const privacy = zarro.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent;
   assert.doesNotMatch(privacy, /Cloudflare/);
   assert.match(privacy, /32 MiB of image slices from public DANDI and NextBrain/);
+});
+
+test('upstream privacy texts name the analytics this site loads, and its cookies', async () => {
+  // The upstream sites use Cloudflare Web Analytics; a sync must not bring that statement back.
+  for (const file of ['apps/qsmbly/index.html', 'apps/qsmbly/README.md', 'apps/dicompare/src/components/common/PrivacyModal.tsx']) {
+    const text = await readFile(join(repoRoot, file), 'utf8');
+    assert.match(text, /Google Analytics[^<]*\bsets\s+cookies/, file);
+    assert.doesNotMatch(text, /Cloudflare|no cookies|not use cookies/i, file);
+  }
 });
 
 test('every Privacy dialog, the app\'s own included, ends with what a browser AI agent can read', async () => {
