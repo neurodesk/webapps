@@ -469,5 +469,10 @@ export function isValidReferenceGrid(affine, dims) {
   for (let c = 0; c < 3; c += 1) {
     if (Math.hypot(affine[0][c], affine[1][c], affine[2][c]) <= 1e-8) return false;
   }
+  const det =
+    affine[0][0] * (affine[1][1] * affine[2][2] - affine[1][2] * affine[2][1]) -
+    affine[0][1] * (affine[1][0] * affine[2][2] - affine[1][2] * affine[2][0]) +
+    affine[0][2] * (affine[1][0] * affine[2][1] - affine[1][1] * affine[2][0]);
+  if (!Number.isFinite(det) || Math.abs(det) <= 1e-10) return false;
   return true;
 }

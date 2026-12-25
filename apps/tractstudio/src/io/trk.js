@@ -43,6 +43,31 @@ function writeAscii(bytes, offset, length, text) {
   bytes.set(encoded.subarray(0, count), offset);
 }
 
+function decodeHeaderText(slice) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(slice).trim();
+  } catch {
+    return new TextDecoder("latin1").decode(slice).trim();
+  }
+}
+
+/**
+ * Truncate UTF-8 text to at most `maxBytes` without splitting a multi-byte
+ * UTF-8 codepoint across the boundary.
+ */
+function encodeUtf8Truncated(text, maxBytes) {
+  const encoded = new TextEncoder().encode(String(text ?? ""));
+  if (encoded.byteLength <= maxBytes) return encoded;
+  let len = Math.max(0, maxBytes);
+  if (len > 0 && len < encoded.byteLength && (encoded[len] & 0xc0) === 0x80) {
+    while (len > 0 && (encoded[len - 1] & 0xc0) === 0x80) {
+      len -= 1;
+    }
+    if (len > 0) len -= 1;
+  }
+  return encoded.subarray(0, len);
+}
+
 /**
  * Decode a 20-byte TrackVis scalar_name or property_name slot following
  * NiBabel's `encode_value_in_name` convention ("name\0N" for multi-column arrays).
@@ -51,7 +76,7 @@ function decodeNameAndCount(bytes, offset, length) {
   const max = offset + length;
   let nul = offset;
   while (nul < max && bytes[nul] !== 0) nul += 1;
-  const name = new TextDecoder("latin1").decode(bytes.subarray(offset, nul)).trim();
+  const name = decodeHeaderText(bytes.subarray(offset, nul));
   if (!name) return { name: "", count: 0 };
   let p = nul + 1;
   while (p < max && bytes[p] === 0) p += 1;
@@ -69,18 +94,49 @@ function decodeNameAndCount(bytes, offset, length) {
 function writeNameAndCount(bytes, offset, length, name, count) {
   const base = String(name ?? "");
   if (count <= 1) {
-    writeAscii(bytes, offset, length, base);
+    // Single-column TrackVis names may occupy all 20 bytes (matching NiBabel).
+    const encoded = encodeUtf8Truncated(base, length);
+    bytes.set(encoded, offset);
     return;
   }
   const suffix = String(count);
   const maxNameBytes = Math.max(1, length - 1 - suffix.length);
-  const encodedName = new TextEncoder().encode(base);
-  const nameLen = Math.min(maxNameBytes, encodedName.byteLength);
-  bytes.set(encodedName.subarray(0, nameLen), offset);
-  bytes[offset + nameLen] = 0;
+  const encodedName = encodeUtf8Truncated(base, maxNameBytes);
+  bytes.set(encodedName, offset);
+  bytes[offset + encodedName.byteLength] = 0;
   const encodedCount = new TextEncoder().encode(suffix);
-  const countLen = Math.min(length - nameLen - 1, encodedCount.byteLength);
-  bytes.set(encodedCount.subarray(0, countLen), offset + nameLen + 1);
+  const countLen = Math.min(length - encodedName.byteLength - 1, encodedCount.byteLength);
+  bytes.set(encodedCount.subarray(0, countLen), offset + encodedName.byteLength + 1);
+}
+
+/**
+ * Ensure truncated slot names stay distinct within TrackVis's 20-byte limit
+ * (e.g. two 21-byte names differing only in the last byte do not silently merge).
+ */
+function disambiguateSlotNames(entries, slotLength = 20) {
+  const used = new Set();
+  return entries.map((entry) => {
+    const maxNameBytes = entry.count > 1
+      ? Math.max(1, slotLength - 1 - String(entry.count).length)
+      : slotLength;
+    let candidate = decodeHeaderText(encodeUtf8Truncated(entry.name, maxNameBytes));
+    if (used.has(candidate)) {
+      let n = 2;
+      while (true) {
+        const suffix = `_${n}`;
+        const prefixBudget = Math.max(1, maxNameBytes - suffix.length);
+        const prefix = decodeHeaderText(encodeUtf8Truncated(entry.name, prefixBudget));
+        const alt = `${prefix}${suffix}`;
+        if (!used.has(alt)) {
+          candidate = alt;
+          break;
+        }
+        n += 1;
+      }
+    }
+    used.add(candidate);
+    return candidate === entry.name ? entry : { ...entry, name: candidate };
+  });
 }
 
 function decodeFieldNames(bytes, tableOffset, slotLimit, totalCols, fallbackPrefix, warnings) {
@@ -473,8 +529,12 @@ export function writeTrk({
   const streamlineCount = offsets.length - 1;
   const vertexCount = offsets[streamlineCount];
 
-  const scalarEntries = resolveFieldEntries(dpv, MAX_SCALAR_SLOTS, sourceHeader?.scalarEntries);
-  const propertyEntries = resolveFieldEntries(dps, MAX_PROPERTY_SLOTS, sourceHeader?.propertyEntries);
+  const scalarEntries = disambiguateSlotNames(
+    resolveFieldEntries(dpv, MAX_SCALAR_SLOTS, sourceHeader?.scalarEntries),
+  );
+  const propertyEntries = disambiguateSlotNames(
+    resolveFieldEntries(dps, MAX_PROPERTY_SLOTS, sourceHeader?.propertyEntries),
+  );
   const scalarNames = scalarEntries.flatMap((entry) => entry.keys);
   const propertyNames = propertyEntries.flatMap((entry) => entry.keys);
   const nScalars = scalarNames.length;

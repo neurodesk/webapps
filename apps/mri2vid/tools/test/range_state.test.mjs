@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { resolveSliceIndices } from '@neurodesk/mri2vid/pipeline.js';
 import {
   bindMosaicReduceChange,
+  failedLoadStatus,
   loadedVolumeStatus,
   resetSliceRange,
   shouldResetSliceRange,
@@ -69,6 +70,62 @@ test('changing 4D mosaic reduction keeps the typed slice range while loading a d
   assert.equal(endInput.value, '');
 });
 
+test('changing mosaic reduction during an in-flight load of a new series resets bounds, while a failed or cancelled load preserves the shown volume', async () => {
+  const seriesA = { id: 'series-a', label: 'bold_mosaic_1' };
+  const seriesB = { id: 'series-b', label: 'bold_mosaic_2' };
+  const startInput = { value: '1' };
+  const endInput = { value: '3' };
+  const preview = { idx: 1 };
+
+  // State mirrors app.js: loadedSource only advances once a load commits.
+  const state = { loadedSource: seriesA, selectedSource: seriesA, selectedId: seriesA.id, gen: 0 };
+  const runLoad = async (src, { keepRange = false, fail = false, cancel = false } = {}) => {
+    const resetRange = shouldResetSliceRange(state.loadedSource, src, { keepRange });
+    state.selectedSource = src;
+    state.selectedId = src.id;
+    const gen = ++state.gen;
+    if (cancel) return;
+    if (fail) {
+      if (gen === state.gen) {
+        state.selectedSource = state.loadedSource;
+        state.selectedId = state.loadedSource.id;
+      }
+      return;
+    }
+    if (gen !== state.gen) return;
+    state.loadedSource = src;
+    if (resetRange) resetSliceRange(startInput, endInput, preview);
+  };
+
+  // 1. Failed load of series B leaves loadedSource and typed bounds on series A.
+  await runLoad(seriesB, { fail: true });
+  assert.equal(state.loadedSource, seriesA);
+  assert.equal(state.selectedSource, seriesA);
+  assert.equal(startInput.value, '1');
+  assert.equal(endInput.value, '3');
+
+  // 2. Cancelled load of series B also leaves loadedSource and typed bounds on series A.
+  await runLoad(seriesB, { cancel: true });
+  assert.equal(state.loadedSource, seriesA);
+  assert.equal(startInput.value, '1');
+  assert.equal(endInput.value, '3');
+
+  // 3. Mid-load mosaicReduce change (keepRange=true) while series B has not yet committed
+  //    still resets the slice range instead of carrying series A's 1..3 onto series B.
+  assert.equal(shouldResetSliceRange(state.loadedSource, seriesB, { keepRange: true }), true);
+  await runLoad(seriesB, { keepRange: true });
+  assert.equal(state.loadedSource, seriesB);
+  assert.equal(startInput.value, '');
+  assert.equal(endInput.value, '');
+
+  // 4. Once series B is committed, a mosaicReduce change on series B keeps B's typed bounds.
+  startInput.value = '2';
+  endInput.value = '5';
+  await runLoad(seriesB, { keepRange: true });
+  assert.equal(startInput.value, '2');
+  assert.equal(endInput.value, '5');
+});
+
 test('loadedVolumeStatus suppresses the Loaded banner when refreshRange reported a range error', () => {
   assert.equal(
     loadedVolumeStatus({ label: 'sagacq.nii.gz', dims: [256, 256, 64], channels: 1, rangeError: false }),
@@ -78,4 +135,12 @@ test('loadedVolumeStatus suppresses the Loaded banner when refreshRange reported
     loadedVolumeStatus({ label: 'oneslice.nii.gz', dims: [64, 64, 1], channels: 1, rangeError: true }),
     null,
   );
+  assert.deepEqual(failedLoadStatus({ aborted: true, message: 'AbortError' }), {
+    text: 'Loading cancelled',
+    isError: false,
+  });
+  assert.deepEqual(failedLoadStatus({ aborted: false, message: 'bad header' }), {
+    text: 'Could not load: bad header',
+    isError: true,
+  });
 });

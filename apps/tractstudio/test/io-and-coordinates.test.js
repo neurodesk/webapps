@@ -12,6 +12,7 @@ import {
   getAffineRasmmToTrackvis,
   getAffineTrackvisToRasmm,
   invert4,
+  isValidReferenceGrid,
   lpsToRasMatrix,
   multiply4,
   transformPoint,
@@ -443,19 +444,119 @@ test("TRX <-> TRK conversion without an MRI preserves source reference grid inst
   assert.equal(zeroDimGrid.synthesized, true);
   assert.ok(zeroDimGrid.dimensions.every((d) => d > 0));
 
-  // TRK whose header voxelOrder (LPS) permutes the affine axes (PSR) reorders TRX dimensions to affine axis order.
+  // Singular / linearly dependent affine (col 2 = col 0 + col 1) is rejected as an invalid reference grid.
+  const singularAffine = [
+    [1, 0, 1, 0],
+    [0, 1, 1, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 1],
+  ];
+  assert.equal(isValidReferenceGrid(singularAffine, [60, 72, 48]), false);
+  const singularGrid = resolveTrxReferenceGrid({
+    vertices: synth.vertices,
+    sourceHeader: { format: "trk", dim: [60, 72, 48], voxToRas: singularAffine, voxToRasMissing: false, voxelOrder: "RAS" },
+  });
+  assert.equal(singularGrid.synthesized, true);
+
+  // TRK whose header voxelOrder (LPS) permutes the affine axes (PSR) keeps header dim
+  // consistent with invOrntAff so transformed streamline points remain inside DIMENSIONS.
   const psrAffine = [
     [0, 0, 1.5, -30],
     [-2, 0, 0, 60],
     [0, 2.5, 0, -40],
     [0, 0, 0, 1],
   ];
-  const permutedGrid = resolveTrxReferenceGrid({
-    vertices: synth.vertices,
-    sourceHeader: { format: "trk", dim: [60, 72, 48], voxToRas: psrAffine, voxToRasMissing: false, voxelOrder: "LPS" },
-  });
-  assert.equal(permutedGrid.synthesized, false);
-  assert.deepEqual(permutedGrid.dimensions, [72, 48, 60]);
+  const psrDim = [60, 72, 48];
+  const psrVoxSize = [2, 2.5, 1.5];
+  const rawTrk = new ArrayBuffer(1000 + 4 + 2 * 12);
+  const dv = new DataView(rawTrk);
+  new Uint8Array(rawTrk, 0, 6).set([84, 82, 65, 67, 75, 0]);
+  dv.setInt16(6, psrDim[0], true);
+  dv.setInt16(8, psrDim[1], true);
+  dv.setInt16(10, psrDim[2], true);
+  dv.setFloat32(12, psrVoxSize[0], true);
+  dv.setFloat32(16, psrVoxSize[1], true);
+  dv.setFloat32(20, psrVoxSize[2], true);
+  for (let r = 0; r < 4; r += 1) {
+    for (let c = 0; c < 4; c += 1) {
+      dv.setFloat32(440 + (r * 4 + c) * 4, psrAffine[r][c], true);
+    }
+  }
+  new Uint8Array(rawTrk, 948, 4).set([76, 80, 83, 0]); // LPS
+  dv.setInt32(988, 1, true);
+  dv.setInt32(992, 2, true);
+  dv.setInt32(996, 1000, true);
+  dv.setInt32(1000, 2, true);
+  // Point 0 at raw trk voxel [50, 20, 44] -> affVox [15, 50, 20] (50 >= 48 if wrongly permuted).
+  dv.setFloat32(1004, 50.5 * psrVoxSize[0], true);
+  dv.setFloat32(1008, 20.5 * psrVoxSize[1], true);
+  dv.setFloat32(1012, 44.5 * psrVoxSize[2], true);
+  // Point 1 at raw trk voxel [70, 46, 58] -> affVox [1, 70, 46].
+  dv.setFloat32(1016, 70.5 * psrVoxSize[0], true);
+  dv.setFloat32(1020, 46.5 * psrVoxSize[1], true);
+  dv.setFloat32(1024, 58.5 * psrVoxSize[2], true);
+
+  const parsedPermuted = parseTrk(rawTrk);
+  const permutedTrx = parseTrx(
+    writeTrx({
+      vertices: parsedPermuted.vertices,
+      offsets: parsedPermuted.offsets,
+      sourceHeader: parsedPermuted.sourceHeader,
+    }),
+  );
+  assert.deepEqual(permutedTrx.sourceHeader.header.DIMENSIONS, psrDim);
+  const invAff = invert4(permutedTrx.sourceHeader.header.VOXEL_TO_RASMM);
+  for (let i = 0; i < permutedTrx.vertices.length; i += 3) {
+    const vox = transformPoint(
+      invAff,
+      permutedTrx.vertices[i],
+      permutedTrx.vertices[i + 1],
+      permutedTrx.vertices[i + 2],
+    );
+    for (let ax = 0; ax < 3; ax += 1) {
+      assert.ok(
+        vox[ax] >= -1e-4 && vox[ax] < permutedTrx.sourceHeader.header.DIMENSIONS[ax] + 1e-4,
+        `axis ${ax} coord ${vox[ax]} out of [0, ${permutedTrx.sourceHeader.header.DIMENSIONS[ax]})`,
+      );
+    }
+  }
+});
+
+test("TRK writer handles 19, 20, and 21+ byte names, disambiguates byte-21 collisions, and truncates UTF-8 safely", () => {
+  const synth = generateSyntheticTractogram({ callosalCount: 1, cstCount: 0, arcuateCount: 0 });
+  const nVerts = synth.vertices.length / 3;
+  const name19 = "scalar_nineteen_123"; // 19 bytes
+  const name20a = "bundle_probability_0"; // 20 bytes
+  const name20b = "bundle_probability_1"; // 20 bytes
+  const name21a = "long_scalar_name_0001"; // 21 bytes
+  const name21b = "long_scalar_name_0002"; // 21 bytes (differs only at byte 21)
+  const utf8Cut = `${"a".repeat(19)}é`; // 19 ASCII + 2-byte UTF-8 = 21 bytes (cut inside 'é')
+
+  const dpv = {
+    [name19]: new Float32Array(nVerts).fill(0.1),
+    [name20a]: new Float32Array(nVerts).fill(0.2),
+    [name20b]: new Float32Array(nVerts).fill(0.3),
+    [name21a]: new Float32Array(nVerts).fill(0.4),
+    [name21b]: new Float32Array(nVerts).fill(0.5),
+    [utf8Cut]: new Float32Array(nVerts).fill(0.6),
+  };
+  const parsed = parseTrk(writeTrk({ vertices: synth.vertices, offsets: synth.offsets, dpv }));
+  const outKeys = Object.keys(parsed.dpv);
+  assert.equal(outKeys.length, 6);
+  assert.equal(new Set(outKeys).size, 6, "no silent merge of colliding 21-byte names");
+  assert.equal(outKeys[0], name19);
+  assert.equal(outKeys[1], name20a);
+  assert.equal(outKeys[2], name20b);
+  assert.ok(Math.abs(parsed.dpv[name20a][0] - 0.2) < 1e-6);
+  assert.ok(Math.abs(parsed.dpv[name20b][0] - 0.3) < 1e-6);
+  // Colliding 21-byte names remain distinct with their original data intact.
+  assert.notEqual(outKeys[3], outKeys[4]);
+  assert.ok(Math.abs(parsed.dpv[outKeys[3]][0] - 0.4) < 1e-6);
+  assert.ok(Math.abs(parsed.dpv[outKeys[4]][0] - 0.5) < 1e-6);
+  // Multi-byte UTF-8 character straddling byte 20 is cleanly trimmed without U+FFFD corruption.
+  assert.equal(outKeys[5], "a".repeat(19));
+  assert.equal(outKeys[5].includes("\uFFFD"), false);
+  assert.ok(Math.abs(parsed.dpv[outKeys[5]][0] - 0.6) < 1e-6);
 });
 
 test("TRK writer keeps separate numbered single-column scalars (fa_0, fa_1) separate instead of merging them", () => {

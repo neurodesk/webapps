@@ -3,11 +3,8 @@
 
 import { unzipSync, zipSync } from "fflate";
 import {
-  axcodes2ornt,
   computePointsBounds,
-  ioOrientation,
   isValidReferenceGrid,
-  orntTransform,
 } from "../coordinates/affine.js";
 
 function toUint8(bufferLike) {
@@ -221,22 +218,6 @@ function toLittleEndianBytes(typedArray) {
   return bytes;
 }
 
-function trkDimsInAffineOrder(sourceHeader) {
-  const raw = sourceHeader.dim.slice(0, 3).map((d) => Math.round(d));
-  try {
-    const headerOrnt = axcodes2ornt(sourceHeader.voxelOrder || "LPS");
-    const affineOrnt = ioOrientation(sourceHeader.voxToRas);
-    const ornt = orntTransform(headerOrnt, affineOrnt);
-    const reordered = [0, 0, 0];
-    for (let i = 0; i < 3; i += 1) {
-      reordered[ornt[i][0]] = raw[i];
-    }
-    return reordered;
-  } catch {
-    return raw;
-  }
-}
-
 /**
  * Resolve the reference grid (VOXEL_TO_RASMM, DIMENSIONS) for a TRX export,
  * preserving TRX or TRK source headers when present and flagging when a
@@ -258,9 +239,11 @@ export function resolveTrxReferenceGrid({ vertices, sourceHeader = null, referen
     !sourceHeader.voxToRasMissing &&
     isValidReferenceGrid(sourceHeader.voxToRas, sourceHeader.dim)
   ) {
+    // TrackVis header `dim` is already in VOXEL_TO_RASMM axis order (matching
+    // NiBabel's `inv_ornt_aff(ornt_transform(header_ornt, affine_ornt), dim)`).
     return {
       voxelToRasmm: sourceHeader.voxToRas.map((row) => [...row]),
-      dimensions: trkDimsInAffineOrder(sourceHeader),
+      dimensions: sourceHeader.dim.slice(0, 3).map((d) => Math.round(d)),
       synthesized: false,
     };
   }

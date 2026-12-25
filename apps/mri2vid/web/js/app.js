@@ -17,6 +17,7 @@ import { encodeVideo, probeEncoders } from './encode.js';
 import { drawFrame, drawAnnotation } from './annotate.js';
 import {
   bindMosaicReduceChange,
+  failedLoadStatus,
   loadedVolumeStatus,
   resetSliceRange,
   shouldResetSliceRange,
@@ -36,6 +37,8 @@ const round4 = (x) => Math.round(x * 10000) / 10000;
 const S = {
   sources: [],
   selectedId: null,
+  selectedSource: null,
+  loadedSource: null,
   volume: null,
   dataNorm: null,
   colorNorm: null,
@@ -195,7 +198,7 @@ async function selectSource(
   signal?.throwIfAborted();
   const src = S.sources.find((s) => s.id === id);
   if (!src) return;
-  const resetRange = shouldResetSliceRange(S.selectedSource, src, { keepRange });
+  const resetRange = shouldResetSliceRange(S.loadedSource, src, { keepRange });
   S.selectedId = id;
   S.selectedSource = src;
   markSelected(id);
@@ -209,6 +212,7 @@ async function selectSource(
     if (gen !== loadGen) return;
     signal?.throwIfAborted();
     S.volume = volume;
+    S.loadedSource = src;
     S.volumeBase = outputBaseName(src.label);
     onVolumeLoaded(gen, { resetRange });
     const loadedMessage = loadedVolumeStatus({
@@ -220,7 +224,18 @@ async function selectSource(
     if (loadedMessage) setStatus(loadedMessage);
     return volume;
   } catch (e) {
-    if (gen === loadGen) setStatus(`Could not load: ${e.message}`, true);
+    if (gen === loadGen) {
+      // Load failed or was cancelled: keep selection, loadedSource and typed
+      // slice range aligned with the volume still shown.
+      S.selectedId = S.loadedSource?.id ?? null;
+      S.selectedSource = S.loadedSource;
+      if (S.loadedSource) {
+        markSelected(S.loadedSource.id);
+        syncMosaicControls(S.loadedSource);
+      }
+      const nextStatus = failedLoadStatus({ aborted: Boolean(signal?.aborted), message: e.message });
+      setStatus(nextStatus.text, nextStatus.isError);
+    }
     if (throwOnError) throw e;
   }
 }

@@ -710,3 +710,20 @@ test("clearDerivedTractPanels hides stale scalar summary and clears along-tract 
   assert.equal(profileChartHost.innerHTML, "");
   assert.equal(qcSummary.textContent, "");
 });
+
+test("commitTractogram populates scalar options before mounting so scalar-colouring uses a valid key on the new tractogram", async () => {
+  const { readFileSync } = await import("node:fs");
+  const mainSource = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const commitStart = mainSource.indexOf("async function commitTractogram(");
+  assert.ok(commitStart >= 0, "commitTractogram should exist in main.js");
+  const commitEnd = mainSource.indexOf("async function commitVolumes(", commitStart);
+  assert.ok(commitEnd > commitStart);
+  const commitBody = mainSource.slice(commitStart, commitEnd);
+  const popIdx = commitBody.indexOf("populateScalarOptions()");
+  const mountIdx = commitBody.indexOf("bridge.mountTractogram(");
+  assert.ok(popIdx >= 0 && mountIdx >= 0);
+  assert.ok(
+    popIdx < mountIdx,
+    "populateScalarOptions() must run before bridge.mountTractogram() so the mounted tractogram uses the new scalar key",
+  );
+});

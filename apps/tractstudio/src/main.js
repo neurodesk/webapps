@@ -813,6 +813,9 @@ async function commitTractogram(parsed, filename, sha) {
 
   state.metrics = computeAllStreamlineMetrics(tract);
   rebuildSpatialIndex();
+  // Populate scalar options before mounting so scalar-colouring mode uses a
+  // key that actually exists on the new tractogram rather than a stale key.
+  populateScalarOptions();
   await bridge.mountTractogram(tract, state.metrics);
 
   $("emptyState").hidden = true;
@@ -827,7 +830,6 @@ async function commitTractogram(parsed, filename, sha) {
     for (const w of tract.warnings) log.log(`Import warning: ${w}`, "warning");
   }
 
-  populateScalarOptions();
   renderBundleList();
   renderRoiList();
   renderClusterList();
