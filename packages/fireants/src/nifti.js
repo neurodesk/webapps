@@ -150,7 +150,7 @@ export async function prepareFireantsInput(bufferLike, label = 'The image') {
   }
   const convertName = CFIREANTS_CONVERT_TYPES[datatype] ?? null;
   if (nonFiniteCount === 0 && !convertName) {
-    return { bytes, sanitized: false, nonFiniteCount: 0, notice: null };
+    return { bytes: toUint8(bufferLike), sanitized: false, nonFiniteCount: 0, notice: null };
   }
 
   let out;
