@@ -1447,6 +1447,7 @@ async fn https_with_self_signed_certificate_still_serves_alias_names_on_all_rout
     std::fs::write(www.path().join("index.html"), "<html>https-page</html>").unwrap();
     let alias = "alias-cert.example";
     let files = tls::load_or_create_self_signed(data_dir.path(), &[alias.into()], &[]).unwrap();
+    let cert_pem = std::fs::read(&files.cert).unwrap();
     let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
     config.www = Some(www.path().to_path_buf());
     config.tls = TlsMode::Site {
@@ -1454,8 +1455,9 @@ async fn https_with_self_signed_certificate_still_serves_alias_names_on_all_rout
         key: files.key,
     };
     let running = server::start(config).await.unwrap();
+    let cert = reqwest::Certificate::from_pem(&cert_pem).expect("pem cert");
     let client = reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
+        .add_root_certificate(cert)
         .resolve(alias, running.addr)
         .build()
         .unwrap();
