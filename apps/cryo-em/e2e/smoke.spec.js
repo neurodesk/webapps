@@ -431,6 +431,44 @@ test("choices stay when the same project is opened again after a disconnect", as
   await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it100_data.star");
 });
 
+test("classes edited while disconnected stay with the file they were chosen for", async ({ page }) => {
+  await serveProjects(page, { Kept: { "Class2D/job006": { files: { ...classification(100), ...classification(200) } } } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Kept" });
+  await openOutput(page, "Class2D/job006", "run_it100_classes.mrcs");
+  await page.locator('#classGrid button[data-class="2"]').click();
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(page.locator("#projectSelect")).toBeDisabled();
+  await page.locator("#option-classes").fill("2, 3");
+  await page.locator("#option-classes").blur();
+
+  await connectServer(page);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it100_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("2, 3");
+});
+
+test("classes being typed while another project opens leave that project on its own files", async ({ page }) => {
+  const averages = { "Class2D/job006": { files: { ...classification(100), ...classification(200) } } };
+  const server = await serveProjects(page, { First: averages, Second: averages });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "First" });
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  await page.locator("#input-particles").selectOption("Class2D/job006/run_it100_data.star");
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  server.projectRead = () => held;
+  await page.locator("#projectSelect").selectOption({ label: "Second" });
+  await page.locator("#option-classes").pressSequentially("2");
+  release();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("");
+  await expect(page.locator("#formMessage")).toContainText("Classes cleared");
+});
+
 test("typed classes stay with the particles they were typed for when a newer classification ends", async ({ page }) => {
   test.setTimeout(120000);
   await connect(page);
@@ -527,6 +565,7 @@ test("classes still being typed when a job ends keep the file they were typed fo
   await page.locator("#option-classes").pressSequentially("1, 3");
   server.finish("Class2D/job007");
   await expect(page.locator('#input-particles option[value="Class2D/job007/run_it200_data.star"]')).toHaveCount(1);
+  await expect(page.locator("#statusText")).toContainText("(Class2D/job007) finished");
   await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
   await expect(page.locator("#option-classes")).toHaveValue("1, 3");
   await page.locator("#runButton").click();
@@ -548,6 +587,27 @@ test("clicking a class adds to the classes typed in the form", async ({ page }) 
   await page.locator('#classGrid button[data-class="3"]').click();
   await expect(page.locator("#option-classes")).toHaveValue("2, 3");
   await expect(pressed).toHaveText(["2", "3"]);
+});
+
+test("classes chosen in one classification give way to another's, and go with their job", async ({ page }) => {
+  const averages = { files: classification(200) };
+  await serveProjects(page, { Two: { "Class2D/job006": averages, "Class2D/job007": averages } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Two" });
+  await page.locator("#stepSelect").selectOption("select");
+  await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
+  await page.locator('#classGrid button[data-class="2"]').click();
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await openOutput(page, "Class2D/job007", "run_it200_classes.mrcs");
+  await page.locator('#classGrid button[data-class="4"]').click();
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job007/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("4");
+
+  await page.locator("#deleteJob").click();
+  await page.locator("#confirmDialog").getByRole("button", { name: "Delete job", exact: true }).click();
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("");
+  await expect(page.locator("#formMessage")).toContainText("Classes cleared");
 });
 
 test("a file chosen from a job that is then deleted is not submitted", async ({ page }) => {
@@ -657,6 +717,7 @@ for (const [shown, directory, name, view] of [
   ["class averages", "Class2D/job006", "run_it200_classes.mrcs", "#classView"],
   ["an FSC curve", "PostProcess/job011", "postprocess.star", "#fscView"],
   ["a view opened before", null, "Classes", "#classView"],
+  ["the empty image view", null, "Image", "#emptyState"],
 ]) {
   test(`showing ${shown} clears an earlier display error`, async ({ page }) => {
     await serveProjects(page, { Existing: {
@@ -1212,6 +1273,32 @@ test("editing the step supersedes a pending tutorial check", async ({ page }) =>
   await expect(page.locator("nd-example-selector")).toHaveAttribute("data-example-state", "cancelled");
   await expect(page.locator("#stepSelect")).toHaveValue("motioncorr");
   await expect(page.locator("#statusText")).toHaveText("Motion correction selected · review its inputs");
+});
+
+test("a setting being typed when the tutorial check ends supersedes the tutorial", async ({ page }) => {
+  await connect(page);
+  await createProject(page, "Typing during example");
+  await page.locator("#stepSelect").selectOption("extract");
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let checking = false;
+  await page.route(`${COMPUTE_URL}/api/v1/roots/examples/entries*`, async route => {
+    const response = await route.fetch();
+    checking = true;
+    await held;
+    await route.fulfill({ response });
+  });
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await expect.poll(() => checking).toBe(true);
+  await page.locator("#stepSettings > summary").click();
+  await page.locator("#option-extractSize").fill("");
+  await page.locator("#option-extractSize").pressSequentially("512");
+  release();
+  await expect(page.locator("nd-example-selector")).toHaveAttribute("data-example-state", "cancelled");
+  await expect(page.locator("#stepSelect")).toHaveValue("extract");
+  await expect(page.locator("#option-extractSize")).toHaveValue("512");
+  await page.locator("#stepSelect").selectOption("import");
+  await expect(page.locator("#option-angpix")).toHaveValue("");
 });
 
 test("an unavailable project replaces readiness and keeps Run disabled", async ({ page }) => {

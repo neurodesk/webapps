@@ -197,6 +197,7 @@ test('an input shows the chosen file while it can be chosen, else the default', 
   assert.equal(shownInput(particles, 'Class2D/job006/run_it010_data.star', []), undefined);
   const upload = { part: 'mask' };
   assert.equal(shownInput(formInput('postprocess', 'mask'), upload, jobs), upload);
+  assert.equal(shownInput(formInput('postprocess', 'mask'), null, jobs), 'MaskCreate/job010/mask.mrc', 'a required input takes the first mask made');
   assert.equal(shownInput(formInput('refine3d', 'mask'), null, jobs), null, 'None stays None');
 });
 

@@ -246,7 +246,6 @@ function showReport(view, label) {
 
 function showView(view, label) {
   state.views[view] = label;
-  $('viewerError').hidden = true;
   setView(view);
 }
 
@@ -334,6 +333,7 @@ function renderTutorialPreview(preview) {
 
 function setView(view) {
   activeView = view;
+  $('viewerError').hidden = true;
   toolbar.setActive(view);
   const offlineTutorial = view === 'image' && !state.views.image && Boolean(state.tutorial?.preview) && !state.client;
   $('classView').hidden = view !== 'classes';
@@ -395,9 +395,9 @@ function showMrc(mrc, label, current) {
         const restored = displayed;
         await loadImage(restored);
         // An agent's image may have landed before the restored one: name what NiiVue shows.
-        if (displayed !== restored && viewer.volumes[0]?.url === ownAddress) {
+        if (displayed !== restored && (viewer.volumes[0]?.url ?? null) === ownAddress) {
           displayed = restored;
-          state.views.image = restored.label;
+          state.views.image = restored?.label ?? null;
           setView(activeView);
         }
       }
@@ -627,6 +627,9 @@ async function refreshProject() {
       return { ...job, ...detail };
     }));
     if (!current()) return;
+    // Text still being typed is meant for the form as it is; confirming it must not clear the notice.
+    const { notice, noticeSelection } = state;
+    confirmTyping();
     // Commit the snapshot only after its job details are ready and still current.
     for (const detail of details) {
       // A follower may have recorded completion during this read.
@@ -635,7 +638,7 @@ async function refreshProject() {
     for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
     for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
     if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
-    updateState({ project, valuesProject: project.id }, { preserveNotice: true });
+    updateState({ project, valuesProject: project.id, notice, noticeSelection }, { preserveNotice: true });
     renderJobs();
     renderForm();
     const active = [...project.jobs].reverse().find(job => ACTIVE.has(job.status));
@@ -891,7 +894,8 @@ function optionControl(command, option) {
   const onChange = event => {
     const target = event.currentTarget;
     values[option.name] = parseOption(option, option.type === 'bool' ? target.checked : target.value);
-    if (option.name === 'classes') chooseClassesFor(state.values.select, shownParticles(), values.classes);
+    // Without an open project the form knows no files: the classes stay with the file they have.
+    if (option.name === 'classes' && state.project?.jobs) chooseClassesFor(state.values.select, shownParticles(), values.classes);
     $('formMessage').hidden = true;
     settingsChanged();
     if (stepForm(command, state.values[command]).controlling.has(option.name)) renderForm();
@@ -1094,9 +1098,13 @@ function profileControl(command) {
   return fieldElement(select.id, 'Resources', '', 'A resource profile the server operator configured; each step has its own default.', select);
 }
 
-function renderForm() {
-  // Confirm text still being typed while the form shows the file it is meant for.
+/** Confirms text still being typed, before a change of project, jobs or settings replaces the form. */
+function confirmTyping() {
   if ($('stepForm').contains(document.activeElement)) document.activeElement.blur();
+}
+
+function renderForm() {
+  confirmTyping();
   const command = state.command;
   stepSelect.value = command;
   const form = stepForm(command, state.values[command]);
@@ -1381,6 +1389,8 @@ const exampleControl = createExampleSelector({
         checkedClient = client;
       }
     }
+    // Like any edit, text still being typed supersedes the tutorial.
+    confirmTyping();
     assertCurrent();
     for (const [command, settings] of Object.entries(EXAMPLE_SETTINGS)) {
       Object.assign(state.values[command].inputs, structuredClone(settings.inputs ?? {}));

@@ -335,10 +335,11 @@ export function defaultInput(input, jobs) {
   return inputChoices(input, jobs)[0]?.path;
 }
 
-/** The value an input shows: the user's choice while it can be chosen, else the default. */
+/** The value an input shows: the user's choice while it can be chosen (null, for none, only when optional), else the default. */
 export function shownInput(input, chosen, jobs) {
-  if (typeof chosen === 'object') return chosen;
-  return inputChoices(input, jobs).some(({ path }) => path === chosen) ? chosen : defaultInput(input, jobs);
+  const possible = chosen === null ? input.optional
+    : typeof chosen === 'object' || inputChoices(input, jobs).some(({ path }) => path === chosen);
+  return possible ? chosen : defaultInput(input, jobs);
 }
 
 /** Drops chosen project files: RELION numbers jobs from 1 in every project, so their paths repeat. */
