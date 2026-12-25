@@ -50,8 +50,9 @@ test('unwrapToScannerXyz and wrapToSubjectRas round-trip and handle oblique/coro
     '##$PVM_NSPacks=1',
     '##$PVM_SPackArrNSlices=( 1 )',
     '4',
+    '##$PVM_SliceThick=1.0',
     '##$PVM_SPackArrSliceDistance=( 1 )',
-    '1.0',
+    '1.2',
     '##$PVM_SPackArrSliceGap=( 1 )',
     '0.2',
     '##$PVM_SPackArrSliceOrient=( 1 )',
@@ -342,4 +343,200 @@ test('loadBrukerStudy supports lazy Blob.slice ZIPs, folders, PV5.1 versions, 3D
 
   // encodeNifti1 rejects unsupported kind
   assert.throws(() => encodeNifti1({ data: new Uint8Array(1), shape: [1], kind: 'int64', affine: [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]] }));
+});
+
+test('resolveAffines uses PVM_SPackArrSliceDistance directly without double-adding gap across 2D, 3D, and multi-pack scans', () => {
+  const acqp = parseJcampText('##$ACQ_scaling_phase=1');
+
+  // 2D multi-slice with gap: SliceThick=1.0, SliceGap=0.3, SliceDistance=1.3; VisuCorePosition steps by 1.3 mm
+  const methodGap = parseJcampText([
+    '##$PVM_NSPacks=1',
+    '##$PVM_SPackArrNSlices=( 1 )',
+    '3',
+    '##$PVM_SliceThick=1.0',
+    '##$PVM_SPackArrSliceDistance=( 1 )',
+    '1.3',
+    '##$PVM_SPackArrSliceGap=( 1 )',
+    '0.3',
+    '##$PVM_SPackArrSliceOrient=( 1 )',
+    'axial',
+  ].join('\n'));
+  const visuGap = parseJcampText([
+    '##$VisuCoreDim=2',
+    '##$VisuCoreSize=( 2 )',
+    '16 16',
+    '##$VisuCoreExtent=( 2 )',
+    '16.0 16.0',
+    '##$VisuCoreOrientation=( 3, 9 )',
+    '1 0 0 0 1 0 0 0 1 1 0 0 0 1 0 0 0 1 1 0 0 0 1 0 0 0 1',
+    '##$VisuCorePosition=( 3, 3 )',
+    '0 0 -1.3 0 0 0.0 0 0 1.3',
+    '##$VisuSubjectType=Quadruped',
+    '##$VisuSubjectPosition=Head_Prone',
+  ].join('\n'));
+  const resGap = resolveAffines({ acqp, method: methodGap, visuPars: visuGap, space: 'raw' });
+  const qfGap = affineToQform(resGap.affines[0]);
+  assert.deepEqual(qfGap.zooms.map((z) => Number(z.toFixed(4))), [1, 1, 1.3]);
+  // Verify slice 0 -> slice 2 maps to exact VisuCorePosition endpoints (-1.3 -> +1.3)
+  assert.equal(Number((resGap.affines[0][2][3] + 2 * resGap.affines[0][2][2]).toFixed(4)), 1.3);
+
+  // 2D multi-slice without gap (gap = 0)
+  const methodNoGap = parseJcampText([
+    '##$PVM_NSPacks=1',
+    '##$PVM_SPackArrNSlices=( 1 )',
+    '3',
+    '##$PVM_SliceThick=1.0',
+    '##$PVM_SPackArrSliceDistance=( 1 )',
+    '1.0',
+    '##$PVM_SPackArrSliceGap=( 1 )',
+    '0',
+    '##$PVM_SPackArrSliceOrient=( 1 )',
+    'axial',
+  ].join('\n'));
+  const resNoGap = resolveAffines({ acqp, method: methodNoGap, visuPars: visuGap, space: 'raw' });
+  assert.equal(Number(affineToQform(resNoGap.affines[0]).zooms[2].toFixed(4)), 1.0);
+
+  // 3D acquisition uses VisuCoreExtent / VisuCoreSize even if PVM_SPackArrSliceGap is non-zero
+  const visu3d = parseJcampText([
+    '##$VisuCoreDim=3',
+    '##$VisuCoreSize=( 3 )',
+    '16 16 10',
+    '##$VisuCoreExtent=( 3 )',
+    '16.0 16.0 5.0',
+    '##$VisuCoreOrientation=( 1, 9 )',
+    '1 0 0 0 1 0 0 0 1',
+    '##$VisuCorePosition=( 1, 3 )',
+    '0 0 0',
+  ].join('\n'));
+  const res3d = resolveAffines({ acqp, method: methodGap, visuPars: visu3d, space: 'raw' });
+  assert.equal(Number(affineToQform(res3d.affines[0]).zooms[2].toFixed(4)), 0.5);
+
+  // Multi-slicepack with distinct distances and gaps per pack
+  const methodMulti = parseJcampText([
+    '##$PVM_NSPacks=2',
+    '##$PVM_SPackArrNSlices=( 2 )',
+    '2 2',
+    '##$PVM_SPackArrSliceDistance=( 2 )',
+    '1.5 2.4',
+    '##$PVM_SPackArrSliceGap=( 2 )',
+    '0.5 0.4',
+    '##$PVM_SPackArrSliceOrient=( 2 )',
+    'axial sagittal',
+  ].join('\n'));
+  const visuMulti = parseJcampText([
+    '##$VisuCoreDim=2',
+    '##$VisuCoreSize=( 2 )',
+    '8 8',
+    '##$VisuCoreExtent=( 2 )',
+    '8.0 8.0',
+    '##$VisuCoreOrientation=( 4, 9 )',
+    '1 0 0 0 1 0 0 0 1 1 0 0 0 1 0 0 0 1 0 1 0 0 0 1 1 0 0 0 1 0 0 0 1 1 0 0',
+    '##$VisuCorePosition=( 4, 3 )',
+    '0 0 0 0 0 1.5 0 0 0 2.4 0 0',
+  ].join('\n'));
+  const resMulti = resolveAffines({ acqp, method: methodMulti, visuPars: visuMulti, space: 'raw' });
+  assert.equal(Number(affineToQform(resMulti.affines[0]).zooms[2].toFixed(4)), 1.5);
+  assert.equal(Number(affineToQform(resMulti.affines[1]).zooms[2].toFixed(4)), 2.4);
+});
+
+test('resolveShape and decode2dseq support PV5.1 derived reconstructions lacking VisuCoreFrameType', () => {
+  const method = parseJcampText('##$PVM_ObjOrderScheme=Sequential');
+  const visuDerived = parseJcampText([
+    '##$VisuCoreDim=2',
+    '##$VisuCoreDimDesc=( 2 )',
+    'spatial spatial',
+    '##$VisuCoreSize=( 2 )',
+    '4 4',
+    '##$VisuCoreExtent=( 2 )',
+    '4.0 4.0',
+    '##$VisuCoreByteOrder=littleEndian',
+    '##$VisuCoreWordType=_32BIT_SGN_INT',
+    '##$VisuCoreDataSlope=( 6 )',
+    '1 1 1 1 1 1',
+    '##$VisuCoreDataOffs=( 6 )',
+    '0 0 0 0 0 0',
+    '##$VisuCoreFrameCount=6',
+    '##$VisuFGOrderDescDim=2',
+    '##$VisuFGOrderDesc=( 2 )',
+    '(2, <FG_SLICE>, <>, 0, 1) (3, <FG_ISA>, <T2 fit>, 1, 2)',
+  ].join('\n'));
+
+  const dtypeInfo = resolveDatatype(visuDerived);
+  const shapeInfo = resolveShape(method, visuDerived);
+  assert.deepEqual(shapeInfo.shape, [4, 4, 2, 3]);
+  assert.deepEqual(shapeInfo.shapeDesc, ['spatial', 'spatial', 'slice', 'isa']);
+
+  const raw = new Uint8Array(4 * 4 * 2 * 3 * 4);
+  const dv = new DataView(raw.buffer);
+  for (let i = 0; i < 96; i++) dv.setInt32(i * 4, i, true);
+  const decoded = decode2dseq(raw, { dtypeInfo, shapeInfo, numSlices: [2] });
+  assert.deepEqual(decoded.packs[0].shape, [4, 4, 2, 3]);
+  assert.equal(decoded.packs[0].data[95], 95);
+});
+
+test('loadBrukerStudy marks spectroscopic CSI/EPSI scans non-convertible and supports selecting among multiple studies', async () => {
+  const enc = new TextEncoder();
+  const makeScanFiles = (prefix, scanId, dimDesc, size, extent) => {
+    const acqp = [
+      '##TITLE=Parameter List, ParaVision 6.0.1',
+      `##$ACQ_protocol_name=( 16 )\n<Scan_${scanId}>`,
+      '##$ACQ_scaling_phase=1',
+    ].join('\n');
+    const method = [
+      '##$Method=<Bruker:RARE>',
+      '##$PVM_NSPacks=1',
+      '##$PVM_SPackArrNSlices=( 1 )\n1',
+      '##$PVM_SPackArrSliceDistance=( 1 )\n1.0',
+      '##$PVM_SPackArrSliceGap=( 1 )\n0',
+      '##$PVM_SPackArrSliceOrient=( 1 )\naxial',
+    ].join('\n');
+    const visu = [
+      '##$VisuCreatorVersion=( 16 )\n<6.0.1>',
+      `##$VisuCoreDim=${size.length}`,
+      `##$VisuCoreDimDesc=( ${dimDesc.length} )\n${dimDesc.join(' ')}`,
+      `##$VisuCoreSize=( ${size.length} )\n${size.join(' ')}`,
+      `##$VisuCoreExtent=( ${extent.length} )\n${extent.join(' ')}`,
+      '##$VisuCoreByteOrder=littleEndian',
+      '##$VisuCoreWordType=_16BIT_SGN_INT',
+      '##$VisuCoreDataSlope=( 1 )\n1',
+      '##$VisuCoreDataOffs=( 1 )\n0',
+      '##$VisuCoreOrientation=( 1, 9 )\n1 0 0 0 1 0 0 0 1',
+      '##$VisuCorePosition=( 1, 3 )\n0 0 0',
+    ].join('\n');
+    const voxels = size.reduce((a, b) => a * b, 1);
+    return {
+      [`${prefix}${scanId}/acqp`]: enc.encode(acqp),
+      [`${prefix}${scanId}/method`]: enc.encode(method),
+      [`${prefix}${scanId}/pdata/1/visu_pars`]: enc.encode(visu),
+      [`${prefix}${scanId}/pdata/1/2dseq`]: new Uint8Array(voxels * 2),
+    };
+  };
+
+  const zipped = zipSync({
+    ...makeScanFiles('studyA/', 1, ['spatial', 'spatial'], [4, 4], [4, 4]),
+    ...makeScanFiles('studyA/', 30, ['spectroscopic', 'spatial', 'spatial'], [16, 4, 4], [20, 4, 4]),
+    ...makeScanFiles('studyB/', 5, ['spatial', 'spatial'], [4, 4], [4, 4]),
+  });
+
+  const s0 = await loadBrukerStudy(zipped);
+  const sum0 = s0.summary();
+  assert.equal(sum0.studyCount, 2);
+  assert.equal(sum0.studyIndex, 0);
+  assert.equal(sum0.studies.length, 2);
+  assert.equal(sum0.studies[0].scanCount, 2);
+  assert.equal(sum0.studies[1].scanCount, 1);
+  assert.match(sum0.warnings[0], /2 Bruker studies; loaded study 1 of 2/);
+
+  const csiReco = sum0.scans.find((s) => s.scanId === 30).recos[0];
+  assert.equal(csiReco.convertible, false);
+  assert.equal(csiReco.isSpectroscopic, true);
+  assert.match(csiReco.error, /Spectroscopic scan/);
+  await assert.rejects(() => s0.convert({ scanId: 30, recoId: 1 }), /Spectroscopic scan/);
+
+  // Selecting studyIndex = 1 loads the second study cleanly
+  const s1 = await loadBrukerStudy(zipped, { studyIndex: 1 });
+  const sum1 = s1.summary();
+  assert.equal(sum1.studyIndex, 1);
+  assert.deepEqual(sum1.scans.map((s) => s.scanId), [5]);
+  assert.match(sum1.warnings[0], /loaded study 2 of 2/);
 });

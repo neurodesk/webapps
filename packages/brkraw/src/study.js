@@ -36,7 +36,7 @@ function isZipSource(source) {
  * Discover the study prefix inside a list of relative file paths (handles studies at root,
  * wrapped in one or more parent directories, and ignores macOS `__MACOSX` artifacts).
  */
-function findStudyEntries(paths) {
+function findStudyEntries(paths, studyIndex = 0) {
   const clean = [];
   for (const raw of paths) {
     const p = normalizeRelPath(raw);
@@ -45,20 +45,32 @@ function findStudyEntries(paths) {
   }
 
   // Match `<prefix?><scanId>/pdata/<recoId>/2dseq` or `<prefix?><scanId>/pdata/<recoId>/visu_pars`
-  const prefixCounts = new Map();
+  const prefixScans = new Map();
   const scanRe = /^(.*?)(\d+)\/pdata\/(\d+)\/(2dseq|visu_pars)$/;
   for (const entry of clean) {
     const m = scanRe.exec(entry.norm);
     if (m) {
       const prefix = m[1];
-      prefixCounts.set(prefix, (prefixCounts.get(prefix) || 0) + 1);
+      const scanId = Number.parseInt(m[2], 10);
+      if (!prefixScans.has(prefix)) prefixScans.set(prefix, new Set());
+      prefixScans.get(prefix).add(scanId);
     }
   }
-  if (prefixCounts.size === 0) {
+  if (prefixScans.size === 0) {
     throw new Error('No Bruker ParaVision scans found (expected <scan>/pdata/<reco>/visu_pars and 2dseq).');
   }
-  // Pick the prefix with the most scan entries (shortest on tie)
-  const [studyPrefix] = [...prefixCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0];
+  // Order studies by distinct scan count descending (shortest prefix on tie)
+  const ordered = [...prefixScans.entries()].sort(
+    (a, b) => b[1].size - a[1].size || a[0].length - b[0].length,
+  );
+  const resolvedIndex = Number.isInteger(studyIndex) && studyIndex >= 0 && studyIndex < ordered.length
+    ? studyIndex
+    : 0;
+  const [studyPrefix] = ordered[resolvedIndex];
+  const studies = ordered.map(([, scanIds], index) => ({
+    index,
+    scanCount: scanIds.size,
+  }));
 
   const byRelPath = new Map();
   for (const entry of clean) {
@@ -66,7 +78,13 @@ function findStudyEntries(paths) {
     const rel = entry.norm.slice(studyPrefix.length);
     if (rel) byRelPath.set(rel, entry.raw);
   }
-  return { studyPrefix, byRelPath, studyCount: prefixCounts.size };
+  return {
+    studyPrefix,
+    byRelPath,
+    studyCount: studies.length,
+    studyIndex: resolvedIndex,
+    studies,
+  };
 }
 
 function parseSoftwareVersion(subject, firstVisuPars) {
@@ -113,7 +131,7 @@ function isJcampPath(relPath) {
  * Create a lazy Bruker study handle from a `.zip` (`File`, `Blob`, `Uint8Array`, `ArrayBuffer`)
  * or an array of `{ path, getBytes: () => Promise<Uint8Array> | Uint8Array }` entries.
  */
-export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } = {}) {
+export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, studyIndex = 0 } = {}) {
   const entryReaders = new Map(); // rawPath -> (limitBytes) => Promise<Uint8Array>
   let rawPaths = [];
 
@@ -155,7 +173,13 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
     throw new Error('Unsupported Bruker study input.');
   }
 
-  const { studyPrefix, byRelPath, studyCount } = findStudyEntries(rawPaths);
+  const {
+    studyPrefix,
+    byRelPath,
+    studyCount,
+    studyIndex: resolvedStudyIndex,
+    studies,
+  } = findStudyEntries(rawPaths, studyIndex);
 
   const readRelBytes = async (rel, limitBytes) => {
     const raw = byRelPath.get(rel);
@@ -205,15 +229,21 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
       let affineInfo = null;
       let error = null;
       let exceedsLimit = false;
+      let isSpectroscopic = false;
       let estimatedBytes = 0;
       try {
         dtypeInfo = resolveDatatype(visuPars);
         shapeInfo = resolveShape(method, visuPars);
-        affineInfo = resolveAffines({ acqp, method, visuPars, space: 'subject_ras' });
-        estimatedBytes = estimateDecodedBytes(shapeInfo, dtypeInfo);
-        if (estimatedBytes > maxBytes) {
-          exceedsLimit = true;
-          error = `Volume [${shapeInfo.shape.join(' × ')}] requires ${(estimatedBytes / (1024 * 1024)).toFixed(0)} MiB, exceeding the ${(maxBytes / (1024 * 1024)).toFixed(0)} MiB browser limit. Use the Standalone BrkRaw container.`;
+        isSpectroscopic = Boolean(shapeInfo.isSpectroscopic);
+        if (isSpectroscopic) {
+          error = "Spectroscopic scan (VisuCoreDimDesc includes 'spectroscopic') cannot be converted to a spatial NIfTI image.";
+        } else {
+          affineInfo = resolveAffines({ acqp, method, visuPars, space: 'subject_ras' });
+          estimatedBytes = estimateDecodedBytes(shapeInfo, dtypeInfo);
+          if (estimatedBytes > maxBytes) {
+            exceedsLimit = true;
+            error = `Volume [${shapeInfo.shape.join(' × ')}] requires ${(estimatedBytes / (1024 * 1024)).toFixed(0)} MiB, exceeding the ${(maxBytes / (1024 * 1024)).toFixed(0)} MiB browser limit. Use the Standalone BrkRaw container.`;
+          }
         }
       } catch (err) {
         error = err.message;
@@ -238,6 +268,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         totalVoxels,
         estimatedBytes,
         exceedsLimit,
+        isSpectroscopic,
         zooms: zooms.map((z) => Number(z.toFixed(4))),
         numSlicePacks: affineInfo?.numSlicePacks ?? 1,
         numSlices: affineInfo?.numSlices ?? [],
@@ -274,7 +305,9 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
   const firstReco = scans[0]?.recos[0] ?? null;
   const warnings = [];
   if (studyCount > 1) {
-    warnings.push(`Input contains ${studyCount} Bruker studies; loaded the study with the most scans.`);
+    warnings.push(
+      `Input contains ${studyCount} Bruker studies; loaded study ${resolvedStudyIndex + 1} of ${studyCount} (${studies[resolvedStudyIndex].scanCount} scans).`,
+    );
   }
   if (isUnverifiedParaVision(softwareVersion)) {
     warnings.push(`ParaVision ${softwareVersion} detected — orientation parity has been verified against ParaVision 5.1 and 6.0.1; verify output orientation carefully.`);
@@ -286,6 +319,8 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
     subjectType: firstReco?.subjectType ?? null,
     subjectPosition: firstReco?.subjectPosition ?? null,
     studyCount,
+    studyIndex: resolvedStudyIndex,
+    studies,
     warnings,
     scans,
 
@@ -297,6 +332,8 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         subjectType: this.subjectType,
         subjectPosition: this.subjectPosition,
         studyCount: this.studyCount,
+        studyIndex: this.studyIndex,
+        studies: this.studies.map((s) => ({ ...s })),
         warnings: [...this.warnings],
         scans: this.scans.map((s) => ({
           scanId: s.scanId,
@@ -313,6 +350,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
             totalVoxels: r.totalVoxels,
             estimatedBytes: r.estimatedBytes,
             exceedsLimit: r.exceedsLimit,
+            isSpectroscopic: r.isSpectroscopic,
             zooms: r.zooms,
             numSlicePacks: r.numSlicePacks,
             numSlices: r.numSlices,
@@ -390,7 +428,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         numSlices: affineInfo.numSlices,
         maxBytes: convertMaxBytes,
       });
-      const pack = decoded.packs[packIdx];
+      const pack = decoded.packs[packIdx] ?? decoded.packs[0];
       const affine = affineInfo.affines[packIdx];
       const sliceCode = sliceCodeFromScheme(reco._shapeInfo.sliceorderScheme);
       const timeStep = reco._shapeInfo.numCycles > 1 && reco._shapeInfo.timePerCycle

@@ -215,12 +215,23 @@ export function resolveSlicePack(method) {
   if (!method || !method.hasKeyMatching('spack')) return null;
   const numSlicePacks = Number(method.get('PVM_NSPacks') || 1);
   const numSlices = asArray(method.get('PVM_SPackArrNSlices'), [1]).map((n) => Number(n));
-  const sliceThickness = asArray(method.get('PVM_SPackArrSliceDistance'), [0]).map((n) => Number(n));
+  const rawSliceDistance = asArray(method.get('PVM_SPackArrSliceDistance'), []).map((n) => Number(n));
   const sliceGap = asArray(method.get('PVM_SPackArrSliceGap'), [0]).map((n) => Number(n));
+  const sliceThick = asArray(method.get('PVM_SliceThick'), []).map((n) => Number(n));
+  // PVM_SPackArrSliceDistance is already centre-to-centre (PVM_SliceThick + PVM_SPackArrSliceGap).
+  // Fall back to PVM_SliceThick + PVM_SPackArrSliceGap only when SliceDistance is absent or non-positive.
+  const sliceDistance = numSlices.map((_, i) => {
+    const d = rawSliceDistance[i];
+    if (Number.isFinite(d) && d > 0) return d;
+    const thick = sliceThick[i] ?? sliceThick[0] ?? 0;
+    const gap = sliceGap[i] ?? 0;
+    return thick + gap;
+  });
   return {
     numSlicePacks,
     numSlices,
-    sliceThickness,
+    sliceDistance,
+    sliceThickness: sliceDistance,
     sliceGap,
     unit: 'mm',
   };
@@ -272,22 +283,41 @@ function resolveMatvecAndShape(visuPars, spackIdx, numSlices, sliceThickness) {
 
     const norm = Math.hypot(slc[0], slc[1], slc[2]) || 1;
     const n = [slc[0] / norm, slc[1] / norm, slc[2] / norm];
+    let stepSpacing = sliceThickness[spackIdx];
     if (count > 1) {
+      const projections = [];
       let bestIdx = 0;
       let bestProj = Infinity;
       for (let i = 0; i < packOrig.length; i++) {
         const p = packOrig[i][0] * n[0] + packOrig[i][1] * n[1] + packOrig[i][2] * n[2];
+        projections.push(p);
         if (p < bestProj) {
           bestProj = p;
           bestIdx = i;
         }
       }
       vec = [...packOrig[bestIdx]];
+      if (!(Number.isFinite(stepSpacing) && stepSpacing > 0)) {
+        projections.sort((a, b) => a - b);
+        const diffs = [];
+        for (let i = 1; i < projections.length; i++) {
+          const d = projections[i] - projections[i - 1];
+          if (d > 1e-6) diffs.push(d);
+        }
+        if (diffs.length) {
+          diffs.sort((a, b) => a - b);
+          stepSpacing = diffs[Math.floor(diffs.length / 2)];
+        }
+      }
     } else {
       vec = [...packOrig[0]];
+      if (!(Number.isFinite(stepSpacing) && stepSpacing > 0)) {
+        const frameThick = toFlatNumbers(visuPars.get('VisuCoreFrameThickness'))[0];
+        if (Number.isFinite(frameThick) && frameThick > 0) stepSpacing = frameThick;
+      }
     }
     shape.push(count);
-    extent.push(count * sliceThickness[spackIdx]);
+    extent.push(count * stepSpacing);
   } else {
     const spackSlices = visuPars.get('VisuCoreSlicePacksSlices');
     const spackCount = Array.isArray(spackSlices) && spackSlices.length > 0 ? spackSlices.length : null;
@@ -363,9 +393,11 @@ export function resolveAffines({
   const sliceOrientArr = Array.isArray(sliceOrientRaw) ? sliceOrientRaw : [sliceOrientRaw];
   const phaseDir = Number(acqp.get('ACQ_scaling_phase') ?? 1) || 1;
 
-  const { numSlicePacks, sliceGap } = sliceInfo;
+  const { numSlicePacks } = sliceInfo;
   let { numSlices } = sliceInfo;
-  const sliceThickness = sliceInfo.sliceThickness.map((t, i) => t + (sliceGap[i] ?? 0));
+  // PVM_SPackArrSliceDistance is already centre-to-centre (PVM_SliceThick + PVM_SPackArrSliceGap);
+  // do not add sliceGap a second time.
+  const sliceThickness = sliceInfo.sliceDistance ?? sliceInfo.sliceThickness;
 
   const subjType = visuPars.get('VisuSubjectType') || null;
   const subjPose = visuPars.get('VisuSubjectPosition') || 'Head_Supine';
