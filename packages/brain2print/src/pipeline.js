@@ -2,7 +2,7 @@
 // manifold and winding check. The web app and the brain2print command line inject their own
 // MindGrab and niimath runtimes, so both write the same files.
 import { readMz3, writeMz3, writeStl } from '@neurodesk/webapp-components/file-io/mesh';
-import { createFloat32Nifti, extractNiftiHeader, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
+import { createFloat32Nifti, decodeNiftiBuffer, extractNiftiHeader, parseNiftiHeader, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
 import { flipWinding, inspectMesh } from './mesh.js';
 
 // The web app's create-mesh automation parameters (apps/brain2print/automation.json).
@@ -63,6 +63,29 @@ export const OUTPUT_NAMES = Object.freeze({
 // Both surfaces are meshed at 0.5: the brain fraction, or a label map's 0/1 brain mask.
 const ISOVALUE = 0.5;
 
+/** Reject 4D (frames > 1), non-3D, or RGB/complex NIfTI headers before MindGrab runs. */
+export function validateScalar3dHeader(header) {
+  const rank = Math.max(1, Math.min(7, Number(header?.dims?.[0]) || 0));
+  let frames = 1;
+  for (let axis = 4; axis <= rank; axis++) {
+    frames *= Math.max(1, Number(header.dims[axis]) || 1);
+  }
+  if (frames > 1) {
+    return `This image has ${frames} volumes. Choose a single 3D scalar image.`;
+  }
+  const spatialCount = Math.min(rank, 3);
+  const spatial = [];
+  for (let axis = 1; axis <= spatialCount; axis++) spatial.push(Number(header.dims[axis]) || 0);
+  const dimensionality = spatial.length === 3 && spatial[2] === 1 ? 2 : spatial.length;
+  if (dimensionality !== 3) {
+    return `This image is ${spatial.slice(0, dimensionality).join(' × ')}, not a 3D volume. Choose a single 3D scalar image.`;
+  }
+  if (header.datatype === 128 || header.datatype === 2304 || header.datatype === 32 || header.datatype === 1792) {
+    return `This image is not a scalar 3D volume (RGB/complex datatype ${header.datatype}). Choose a single 3D scalar image.`;
+  }
+  return null;
+}
+
 /**
  * Segment one NIfTI image (gzipped or not).
  * `mindgrab` has the wrapper's `segment` and `segmentTissues` and its package `version`.
@@ -71,6 +94,18 @@ const ISOVALUE = 0.5;
  */
 export async function segmentBrain(mindgrab, input, model, options = {}) {
   if (!Object.hasOwn(MINDGRAB_MODELS, model)) throw new Error(`Unknown model ${model}.`);
+  if (input && input.byteLength >= 348) {
+    let header = null;
+    try {
+      header = parseNiftiHeader(await decodeNiftiBuffer(input, { maxBytes: 352 }));
+    } catch {
+      header = null;
+    }
+    if (header) {
+      const refusal = validateScalar3dHeader(header);
+      if (refusal) throw new Error(refusal);
+    }
+  }
   const partialVolume = model === 'pve';
   const settings = { ...options, model: MINDGRAB_MODELS[model], gzipOutput: false };
   const result = partialVolume ? await mindgrab.segmentTissues(input, settings) : await mindgrab.segment(input, settings);
