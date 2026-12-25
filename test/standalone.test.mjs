@@ -735,6 +735,19 @@ test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prom
   dom.window.close();
 });
 
+test('Cryo-EM Standalone in an installed desktop suite replaces dead links with readable addresses', async () => {
+  const catalog = await loadStandalone(await loadAppsRegistry());
+  const dom = new JSDOM('<html><body></body></html>', { url: 'http://127.0.0.1:41234/cryo-em/' });
+  const dialog = openStandalone({ title: 'Cryo-EM', app: catalog.apps['cryo-em'], installed: true }, dom.window.document);
+  const section = dialog.root.querySelector('#standalone-compute').parentElement;
+  assert.match(section.textContent, /does not open links/i);
+  assert.equal(section.querySelectorAll('a[href]').length, 0, 'installed desktop suite blocks external links');
+  assert.match(section.textContent, /https:\/\/onbunya\.rcc\.uq\.edu\.au\//);
+  assert.match(section.textContent, /https:\/\/github\.com\/UQ-RCC\/hpc-docs\/blob\/main\/guides\/Bunya-User-Guide\.md/);
+  assert.ok(section.querySelector('#compute-extract').textContent.includes(catalog.apps['cryo-em'].computeServer.download.url));
+  dom.window.close();
+});
+
 test('Bunya setup writes a usable Slurm profile for every RELION step and keeps user edits', async t => {
   const app = (await loadStandalone(await loadAppsRegistry())).apps['cryo-em'];
   // The copy served by the archive itself has no download link.
