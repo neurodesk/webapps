@@ -137,6 +137,13 @@ test('Greedy sanitizes NaN voxels with a notice, accepts int64, refuses constant
   assert.ok(nanRes.notices.some((n) => /Replaced \d+ non-finite voxels? with 0/i.test(n)));
   assert.ok(nanRes.image.byteLength > 352);
 
+  // CT image with finite minimum < -500 replaces NaN with -1000 instead of 0 HU water.
+  const ctNan = makeNifti({
+    value: (x, y, z) => (x === 0 && y === 0 ? Number.NaN : (Math.hypot(x - 12, y - 12, z - 12) < 6 ? 1200 : -1000)),
+  });
+  const ctNanRes = registerGreedy({ api, fixed, moving: ctNan, mode: 'affine', iterations: '10x5x0' });
+  assert.ok(ctNanRes.notices.some((n) => /Replaced 24 non-finite voxels with -1000/i.test(n)));
+
   const int64Res = registerGreedy({ api, fixed, moving: int64Img, mode: 'affine', iterations: '10x5x0' });
   assert.ok(int64Res.image.byteLength > 352);
 

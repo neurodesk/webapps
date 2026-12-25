@@ -361,6 +361,7 @@ async function register({
     if (cancelled) return;
     let reslicedBuffer = await originalBlob.arrayBuffer();
     let centeredInit = false;
+    let alignmentWarning = null;
 
     if (centered.shifted && centered.centeredBytes) {
       log.log(`Initial box overlap was ${Math.round(centered.boxOverlap * 100)}%; testing centre-aligned start as well.`);
@@ -387,10 +388,11 @@ async function register({
       if (pick.winner === "centered") {
         reslicedBuffer = centeredResliced;
         centeredInit = true;
-        log.log(`Kept centre-aligned registration (r=${pick.centeredScore.correlation.toFixed(4)} vs original r=${Number.isFinite(pick.originalScore.correlation) ? pick.originalScore.correlation.toFixed(4) : "n/a"}).`);
+        log.log(`Kept centre-aligned registration (NMI=${pick.centeredScore.nmi.toFixed(4)} vs original NMI=${Number.isFinite(pick.originalScore.nmi) ? pick.originalScore.nmi.toFixed(4) : "n/a"}).`);
       } else {
-        log.log(`Kept original-header registration (r=${pick.originalScore.correlation.toFixed(4)} vs centred r=${Number.isFinite(pick.centeredScore.correlation) ? pick.centeredScore.correlation.toFixed(4) : "n/a"}).`);
+        log.log(`Kept original-header registration (NMI=${Number.isFinite(pick.originalScore.nmi) ? pick.originalScore.nmi.toFixed(4) : "n/a"} vs centred NMI=${Number.isFinite(pick.centeredScore.nmi) ? pick.centeredScore.nmi.toFixed(4) : "n/a"}).`);
       }
+      if (pick.warning) alignmentWarning = pick.warning;
     }
 
     const { overlap } = await runNiftiWorker(
@@ -412,13 +414,14 @@ async function register({
     $("outputSection").open = true;
     $("progress").value = 1;
     const lowOverlap = overlap && (overlap.outputConstant || overlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
-    let warning = null;
+    let overlapWarning = null;
     if (lowOverlap) {
       const pct = Math.round(overlap.overlapFraction * 100);
-      warning = overlap.outputConstant
+      overlapWarning = overlap.outputConstant
         ? "Warning: registration diverged — the resliced output has no foreground signal (0% overlap)."
         : `Warning: registration may have diverged — only ${pct}% foreground overlap.`;
     }
+    const warning = [overlapWarning, alignmentWarning].filter(Boolean).join(" ") || null;
     const banner = [warning, ...notices].filter(Boolean).join(" ");
     if (banner) {
       $("outputWarning").textContent = banner;

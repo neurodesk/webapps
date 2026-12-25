@@ -86,11 +86,20 @@ function parseNiftiHeader(bytes, label) {
   return { version, le, view, dims, datatype, voxOffset, sclSlope, sclInter };
 }
 
+const CFIREANTS_CONVERT_TYPES = Object.freeze({
+  1024: 'int64',
+  1280: 'uint64',
+});
+
+function formatFillValue(value) {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+}
+
 /**
  * Validate and sanitize a NIfTI input before FireANTs runs: refuses 4D volumes, non-scalar
  * datatypes (such as RGB24 or complex), and images with no finite intensity variation.
- * Non-finite voxels (NaN/Infinity) are replaced with 0 and reported via a notice when finite
- * varying signal remains.
+ * Non-finite voxels (NaN/Infinity) are replaced with the finite minimum when below -500 (CT air)
+ * or 0 otherwise, with a notice. int64/uint64 volumes are promoted to float32 before cfireants.
  */
 export async function prepareFireantsInput(bufferLike, label = 'The image') {
   const bytes = await inflateNifti(bufferLike);
@@ -133,18 +142,55 @@ export async function prepareFireantsInput(bufferLike, label = 'The image') {
     if (val < min) min = val;
     if (val > max) max = val;
   }
-  const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== 0));
+  const fillValue = Number.isFinite(min) && min < -500 ? min : 0;
+  const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== fillValue));
   if (!hasVariation) {
     const valueText = finiteCount > 0 ? ` (all finite voxels equal ${min})` : ' (no finite voxels)';
     throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
   }
-  let out = bytes;
-  let notice = null;
-  if (nonFiniteCount > 0) {
+  const convertName = CFIREANTS_CONVERT_TYPES[datatype] ?? null;
+  if (nonFiniteCount === 0 && !convertName) {
+    return { bytes, sanitized: false, nonFiniteCount: 0, notice: null };
+  }
+
+  let out;
+  const noticeParts = [];
+  if (convertName) {
+    if (version === 1) {
+      out = new Uint8Array(352 + count * 4);
+      out.set(bytes.subarray(0, 348), 0);
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      outView.setInt16(70, 16, le);
+      outView.setInt16(72, 32, le);
+      outView.setFloat32(108, 352, le);
+      outView.setFloat32(112, 1, le);
+      outView.setFloat32(116, 0, le);
+      for (let i = 0; i < count; i += 1) {
+        const raw = view[type.read](offset + i * type.bytes, le);
+        const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+        outView.setFloat32(352 + i * 4, Number.isFinite(val) ? val : fillValue, le);
+      }
+    } else {
+      out = new Uint8Array(544 + count * 4);
+      out.set(bytes.subarray(0, 540), 0);
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      outView.setInt16(12, 16, le);
+      outView.setInt16(14, 32, le);
+      outView.setBigInt64(168, 544n, le);
+      outView.setFloat64(176, 1, le);
+      outView.setFloat64(184, 0, le);
+      for (let i = 0; i < count; i += 1) {
+        const raw = view[type.read](offset + i * type.bytes, le);
+        const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+        outView.setFloat32(544 + i * 4, Number.isFinite(val) ? val : fillValue, le);
+      }
+    }
+    noticeParts.push(`Converted ${convertName} to float32 in ${label}.`);
+  } else {
     out = bytes.slice();
     const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
-    const rawZero = slope !== 0 ? -inter / slope : 0;
-    const fillRaw = Number.isFinite(rawZero) ? rawZero : 0;
+    const rawFill = slope !== 0 ? (fillValue - inter) / slope : fillValue;
+    const fillRaw = Number.isFinite(rawFill) ? rawFill : 0;
     for (let i = 0; i < count; i += 1) {
       const raw = outView[type.read](offset + i * type.bytes, le);
       const val = (type.bigint ? Number(raw) : raw) * slope + inter;
@@ -152,10 +198,12 @@ export async function prepareFireantsInput(bufferLike, label = 'The image') {
         outView[type.write](offset + i * type.bytes, fillRaw, le);
       }
     }
-    const noun = nonFiniteCount === 1 ? 'voxel' : 'voxels';
-    notice = `Replaced ${nonFiniteCount} non-finite ${noun} with 0 in ${label}.`;
   }
-  return { bytes: out, sanitized: nonFiniteCount > 0, nonFiniteCount, notice };
+  if (nonFiniteCount > 0) {
+    const noun = nonFiniteCount === 1 ? 'voxel' : 'voxels';
+    noticeParts.push(`Replaced ${nonFiniteCount} non-finite ${noun} with ${formatFillValue(fillValue)} in ${label}.`);
+  }
+  return { bytes: out, sanitized: true, nonFiniteCount, notice: noticeParts.join(' ') };
 }
 
 export async function validateFireantsInput(bufferLike, label = 'The image') {

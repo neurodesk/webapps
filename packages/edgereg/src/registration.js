@@ -14,10 +14,26 @@ export const OUTPUT_DATA_TYPE = 'input';
 export const MIN_REGISTRATION_OVERLAP = 0.15;
 
 // Below 50% initial bounding-box overlap (e.g. corner-origin headers or partial-FOV pairs),
-// EdgeReg runs both the original header and a centre-aligned start and keeps the higher-correlation result.
+// EdgeReg runs both the original header and a centre-aligned start and compares them with
+// contrast-invariant Normalized Mutual Information (NMI) inside the overlap.
 export const INITIAL_BOX_OVERLAP_THRESHOLD = 0.5;
 
+// Prefer the original header unless the centre-aligned start improves NMI by at least 0.05.
+// Empirically, true-header partial-overlap pairs vary by <= 0.006 NMI between starts, while
+// broken-header fixes (e.g. corner-origin scans) improve NMI by +0.09 to +0.77.
+export const CENTERED_NMI_MARGIN = 0.05;
+
+// Below 1.05 NMI both starts failed to find a plausible alignment (empirically misaligned runs
+// score 1.009-1.042, whereas valid multimodal and partial-overlap alignments score >= 1.084).
+export const MIN_PLAUSIBLE_NMI = 1.05;
+
 const SPATIAL_UNIT_MM = { 1: 1000, 2: 1, 3: 0.001 };
+
+const NIIMATH_CONVERT_TYPES = Object.freeze({
+  768: 'uint32',
+  1024: 'int64',
+  1280: 'uint64',
+});
 
 const SCALAR_TYPES = Object.freeze({
   2: { read: 'getUint8', write: 'setUint8', bytes: 1, bigint: false, isFloat: false },
@@ -82,10 +98,16 @@ function readScaledValues(decoded) {
   return { data, header };
 }
 
+function formatFillValue(value) {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+}
+
 /**
  * Validate and sanitize a NIfTI-1 image (gzipped or uncompressed) before EdgeReg runs.
- * Non-finite voxels (NaN/Infinity) are replaced with 0 with a notice; volumes with no finite
- * intensity variation left are refused.
+ * Non-finite voxels (NaN/Infinity) are replaced with the finite minimum when below -500 (CT air)
+ * or 0 otherwise, with a notice. Datatypes niimath cannot output via `-odt input` (uint32, int64,
+ * uint64) are promoted to float32 before calling the kernel. Volumes with no remaining finite
+ * intensity variation are refused.
  */
 export async function prepareEdgeregImage(bufferLike, label = 'The image') {
   const decoded = await decodeNiftiBuffer(bufferLike);
@@ -108,35 +130,62 @@ export async function prepareEdgeregImage(bufferLike, label = 'The image') {
     if (val < min) min = val;
     if (val > max) max = val;
   }
-  const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== 0));
+  const fillValue = Number.isFinite(min) && min < -500 ? min : 0;
+  const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== fillValue));
   if (!hasVariation) {
     const valueText = finiteCount > 0 ? ` (all finite voxels equal ${min})` : ' (no finite voxels)';
     throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
   }
-  if (nonFiniteCount === 0) {
+  const convertName = NIIMATH_CONVERT_TYPES[header.datatype] ?? null;
+  if (nonFiniteCount === 0 && !convertName) {
     return { decoded: bytes, sanitized: false, nonFiniteCount: 0, notice: null };
   }
-  const out = bytes.slice();
-  const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
-  const rawZero = slope !== 0 ? -inter / slope : 0;
-  const fillRaw = Number.isFinite(rawZero) ? rawZero : 0;
+
   let totalCount = count;
   const rank = Math.max(1, Math.min(7, header.dims[0]));
   for (let d = 4; d <= rank; d += 1) totalCount *= Math.max(1, header.dims[d]);
-  const maxSanitize = Math.min(totalCount, Math.floor((outView.byteLength - offset) / type.bytes));
-  for (let i = 0; i < maxSanitize; i += 1) {
-    const raw = outView[type.read](offset + i * type.bytes, le);
-    const val = (type.bigint ? Number(raw) : raw) * slope + inter;
-    if (!Number.isFinite(val)) {
-      outView[type.write](offset + i * type.bytes, fillRaw, le);
+  const maxVoxels = Math.min(totalCount, Math.floor((view.byteLength - offset) / type.bytes));
+  const noticeParts = [];
+  let out;
+
+  if (convertName) {
+    out = new Uint8Array(352 + maxVoxels * 4);
+    out.set(bytes.subarray(0, 348), 0);
+    const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+    outView.setInt16(70, 16, le);
+    outView.setInt16(72, 32, le);
+    outView.setFloat32(108, 352, le);
+    outView.setFloat32(112, 1, le);
+    outView.setFloat32(116, 0, le);
+    for (let i = 0; i < maxVoxels; i += 1) {
+      const raw = view[type.read](offset + i * type.bytes, le);
+      const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+      outView.setFloat32(352 + i * 4, Number.isFinite(val) ? val : fillValue, le);
+    }
+    noticeParts.push(`Converted ${convertName} to float32 in ${label}.`);
+  } else {
+    out = bytes.slice();
+    const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+    const rawFill = slope !== 0 ? (fillValue - inter) / slope : fillValue;
+    const fillRaw = Number.isFinite(rawFill) ? rawFill : 0;
+    for (let i = 0; i < maxVoxels; i += 1) {
+      const raw = outView[type.read](offset + i * type.bytes, le);
+      const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+      if (!Number.isFinite(val)) {
+        outView[type.write](offset + i * type.bytes, fillRaw, le);
+      }
     }
   }
-  const noun = nonFiniteCount === 1 ? 'voxel' : 'voxels';
+
+  if (nonFiniteCount > 0) {
+    const noun = nonFiniteCount === 1 ? 'voxel' : 'voxels';
+    noticeParts.push(`Replaced ${nonFiniteCount} non-finite ${noun} with ${formatFillValue(fillValue)} in ${label}.`);
+  }
   return {
     decoded: out,
     sanitized: true,
     nonFiniteCount,
-    notice: `Replaced ${nonFiniteCount} non-finite ${noun} with 0 in ${label}.`,
+    notice: noticeParts.join(' '),
   };
 }
 
@@ -255,8 +304,9 @@ function foregroundStats(data) {
 }
 
 /**
- * Score a candidate resliced image against the fixed image by Pearson correlation inside the
- * nonzero overlap region, requiring non-degenerate overlap support.
+ * Score a candidate resliced image against the fixed image using contrast-invariant 32-bin
+ * Normalized Mutual Information (NMI = (H(F) + H(R)) / H(F, R)) inside the nonzero overlap
+ * region, requiring non-degenerate foreground overlap support.
  */
 export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, movingBuffer = null) {
   const [fixedDecoded, reslicedDecoded, movingDecoded] = await Promise.all([
@@ -267,7 +317,7 @@ export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, mo
   const { data: fixed, header: fixedHeader } = readScaledValues(fixedDecoded);
   const { data: resliced } = readScaledValues(reslicedDecoded);
   if (fixed.length !== resliced.length || fixed.length === 0) {
-    return { correlation: -Infinity, overlapVoxels: 0, valid: false };
+    return { nmi: -Infinity, overlapVoxels: 0, valid: false };
   }
   const fixedFg = foregroundStats(fixed);
   const fixedVoxVol = voxelVolumeMm3(fixedHeader);
@@ -280,45 +330,71 @@ export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, mo
   }
 
   let n = 0;
-  let sumF = 0;
-  let sumR = 0;
+  let minF = Infinity;
+  let maxF = -Infinity;
+  let minR = Infinity;
+  let maxR = -Infinity;
   let fgOverlapVoxels = 0;
   for (let i = 0; i < fixed.length; i += 1) {
     const fv = fixed[i];
     const rv = resliced[i];
     if (!Number.isFinite(fv) || !Number.isFinite(rv) || rv === 0) continue;
     n += 1;
-    sumF += fv;
-    sumR += rv;
+    if (fv < minF) minF = fv;
+    if (fv > maxF) maxF = fv;
+    if (rv < minR) minR = rv;
+    if (rv > maxR) maxR = rv;
     if (fv > fixedFg.threshold) fgOverlapVoxels += 1;
   }
   const minSupport = Math.max(32, Math.floor((0.05 * minFgMm3) / fixedVoxVol));
-  if (n < 32 || fgOverlapVoxels < minSupport) {
-    return { correlation: -Infinity, overlapVoxels: fgOverlapVoxels, valid: false };
+  if (n < 32 || fgOverlapVoxels < minSupport || maxF <= minF || maxR <= minR) {
+    return { nmi: -Infinity, overlapVoxels: fgOverlapVoxels, valid: false };
   }
-  const meanF = sumF / n;
-  const meanR = sumR / n;
-  let num = 0;
-  let denF = 0;
-  let denR = 0;
+
+  const bins = 32;
+  const joint = new Uint32Array(bins * bins);
+  const margF = new Uint32Array(bins);
+  const margR = new Uint32Array(bins);
+  const scaleF = (bins - 1) / (maxF - minF);
+  const scaleR = (bins - 1) / (maxR - minR);
   for (let i = 0; i < fixed.length; i += 1) {
     const fv = fixed[i];
     const rv = resliced[i];
     if (!Number.isFinite(fv) || !Number.isFinite(rv) || rv === 0) continue;
-    const df = fv - meanF;
-    const dr = rv - meanR;
-    num += df * dr;
-    denF += df * df;
-    denR += dr * dr;
+    const bf = Math.min(bins - 1, Math.max(0, Math.floor((fv - minF) * scaleF)));
+    const br = Math.min(bins - 1, Math.max(0, Math.floor((rv - minR) * scaleR)));
+    joint[bf * bins + br] += 1;
+    margF[bf] += 1;
+    margR[br] += 1;
   }
-  const denom = Math.sqrt(denF * denR);
-  const correlation = denom > 0 ? num / denom : -Infinity;
-  return { correlation, overlapVoxels: fgOverlapVoxels, valid: Number.isFinite(correlation) };
+  let hF = 0;
+  let hR = 0;
+  let hFR = 0;
+  for (let i = 0; i < bins; i += 1) {
+    if (margF[i]) {
+      const p = margF[i] / n;
+      hF -= p * Math.log(p);
+    }
+    if (margR[i]) {
+      const p = margR[i] / n;
+      hR -= p * Math.log(p);
+    }
+  }
+  for (let i = 0; i < joint.length; i += 1) {
+    if (joint[i]) {
+      const p = joint[i] / n;
+      hFR -= p * Math.log(p);
+    }
+  }
+  const nmi = hFR > 0 ? (hF + hR) / hFR : -Infinity;
+  return { nmi, overlapVoxels: fgOverlapVoxels, valid: Number.isFinite(nmi) };
 }
 
 /**
  * Choose between the original-header registration and the centre-aligned registration by
- * correlation inside the overlap region.
+ * contrast-invariant NMI inside the overlap region. Prefers the original header unless it is
+ * invalid or the centre-aligned start beats it by at least CENTERED_NMI_MARGIN (0.05), and
+ * flags poorAlignment when neither candidate reaches MIN_PLAUSIBLE_NMI (1.05).
  */
 export async function selectBetterRegistration(fixedBuffer, originalResliced, centeredResliced, movingBuffer = null) {
   const [originalScore, centeredScore] = await Promise.all([
@@ -329,15 +405,20 @@ export async function selectBetterRegistration(fixedBuffer, originalResliced, ce
   if (centeredScore.valid && !originalScore.valid) {
     useCentered = true;
   } else if (centeredScore.valid && originalScore.valid) {
-    useCentered = centeredScore.correlation > originalScore.correlation;
-  } else if (!centeredScore.valid && !originalScore.valid) {
-    useCentered = centeredScore.overlapVoxels > originalScore.overlapVoxels;
+    useCentered = centeredScore.nmi > originalScore.nmi + CENTERED_NMI_MARGIN;
   }
+  const bestScore = useCentered ? centeredScore : originalScore;
+  const poorAlignment = !bestScore.valid || bestScore.nmi < MIN_PLAUSIBLE_NMI;
+  const warning = poorAlignment
+    ? `Warning: both original-header and centre-aligned starts produced weak image alignment (NMI ${Number.isFinite(bestScore.nmi) ? bestScore.nmi.toFixed(3) : 'n/a'} < ${MIN_PLAUSIBLE_NMI}); check the result.`
+    : null;
   return {
     winner: useCentered ? 'centered' : 'original',
     bytes: useCentered ? centeredResliced : originalResliced,
     originalScore,
     centeredScore,
+    poorAlignment,
+    warning,
   };
 }
 

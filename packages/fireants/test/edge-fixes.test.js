@@ -21,7 +21,7 @@ function makeNifti({
   datatype = 16,
   value = (x, y, z) => 100 * Math.exp(-((x - 8) ** 2 + (y - 8) ** 2 + (z - 8) ** 2) / 14),
 } = {}) {
-  const bytesPerVoxel = datatype === 128 ? 3 : datatype === 2 ? 1 : 4;
+  const bytesPerVoxel = datatype === 128 ? 3 : datatype === 2 ? 1 : datatype === 1024 ? 8 : 4;
   const voxels = size ** 3 * frames;
   const bytes = new Uint8Array(352 + voxels * bytesPerVoxel);
   const view = new DataView(bytes.buffer);
@@ -44,14 +44,16 @@ function makeNifti({
   view.setFloat32(320, 2, true);
   view.setFloat32(324, -16, true);
   bytes.set([0x6e, 0x2b, 0x31, 0x00], 344);
-  if (datatype === 16) {
+  if (datatype === 16 || datatype === 1024) {
     let off = 352;
     for (let t = 0; t < frames; t += 1) {
       for (let z = 0; z < size; z += 1) {
         for (let y = 0; y < size; y += 1) {
           for (let x = 0; x < size; x += 1) {
-            view.setFloat32(off, value(x, y, z, t), true);
-            off += 4;
+            const v = value(x, y, z, t);
+            if (datatype === 1024) view.setBigInt64(off, BigInt(Math.round(v)), true);
+            else view.setFloat32(off, v, true);
+            off += bytesPerVoxel;
           }
         }
       }
@@ -90,6 +92,19 @@ test('FireANTs replaces finite-signal NaNs with 0 and a notice while refusing co
   assert.equal(prepared.sanitized, true);
   assert.equal(prepared.nonFiniteCount, 1);
   assert.match(prepared.notice, /Replaced 1 non-finite voxel with 0/);
+
+  // CT image with finite minimum below -500 fills NaN with -1000 (not 0 HU water) and names it.
+  const ctNan = makeNifti({ value: (x, y, z) => (x === 0 && y === 0 && z === 0 ? Number.NaN : (x > 6 ? 800 : -1000)) });
+  const ctPrep = await prepareFireantsInput(ctNan, 'ct.nii');
+  assert.match(ctPrep.notice, /Replaced 1 non-finite voxel with -1000/);
+  assert.equal(new DataView(ctPrep.bytes.buffer, ctPrep.bytes.byteOffset).getFloat32(352, true), -1000);
+
+  // int64 (datatype 1024) is promoted to float32 before cfireants runs.
+  const int64Img = makeNifti({ datatype: 1024 });
+  const int64Prep = await prepareFireantsInput(int64Img, 'int64.nii');
+  assert.equal(int64Prep.sanitized, true);
+  assert.match(int64Prep.notice, /Converted int64 to float32/);
+  assert.equal(new DataView(int64Prep.bytes.buffer, int64Prep.bytes.byteOffset).getInt16(70, true), 16);
 
   await assert.rejects(validateFireantsInput(allNan, 'allnan.nii'), /no finite intensity variation/i);
   await assert.rejects(validateFireantsInput(constant, 'empty.nii'), /no finite intensity variation/i);
@@ -164,7 +179,7 @@ test('FireANTs CLI measures affine rotation angle and keeps a plausible upright 
   t.after(() => rm(root, { recursive: true, force: true }));
   const fixedPath = join(root, 'fixed.nii');
   const movingPath = join(root, 'moving.nii');
-  await writeFile(fixedPath, makeNifti({ size: 24 }));
+  await writeFile(fixedPath, makeNifti({ size: 24, datatype: 1024 }));
   await writeFile(movingPath, makeNifti({
     size: 24,
     value: (x, y, z) => (x === 2 && y === 2 && z === 2
@@ -185,5 +200,6 @@ test('FireANTs CLI measures affine rotation angle and keeps a plausible upright 
     `expected upright pair rotation <= ${MAX_PLAUSIBLE_ROTATION_DEG}°, got ${result.rotationDeg}°`,
   );
   assert.equal(result.warning, undefined);
+  assert.ok(result.notices?.some((n) => /Converted int64 to float32/.test(n)));
   assert.ok(result.notices?.some((n) => /Replaced 1 non-finite voxel with 0/.test(n)));
 });

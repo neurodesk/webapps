@@ -49,6 +49,8 @@ self.onmessage = async ({ data }) => {
         winner: pick.winner,
         originalScore: pick.originalScore,
         centeredScore: pick.centeredScore,
+        poorAlignment: pick.poorAlignment,
+        warning: pick.warning,
       });
       return;
     }

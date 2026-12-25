@@ -254,7 +254,8 @@ export function prepareNiftiForGreedy(
       if (val < min) min = val;
       if (val > max) max = val;
     }
-    const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== 0));
+    const fillValue = Number.isFinite(min) && min < -500 ? min : 0;
+    const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== fillValue));
     if (!allowConstant && !hasVariation) {
       const valueText = finiteCount > 0 ? ` (all finite voxels equal ${min})` : " (no finite voxels)";
       throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
@@ -262,8 +263,8 @@ export function prepareNiftiForGreedy(
     if (nonFiniteCount > 0 && sanitizeNonFinite) {
       out = out === input ? input.slice() : out;
       const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
-      const rawZero = slope !== 0 ? -inter / slope : 0;
-      const fillRaw = Number.isFinite(rawZero) ? rawZero : 0;
+      const rawFill = slope !== 0 ? (fillValue - inter) / slope : fillValue;
+      const fillRaw = Number.isFinite(rawFill) ? rawFill : 0;
       for (let i = 0; i < count; i += 1) {
         const raw = outView[type.read](offset + i * type.bytes, littleEndian);
         const val = (type.bigint ? Number(raw) : raw) * slope + inter;
@@ -272,7 +273,8 @@ export function prepareNiftiForGreedy(
         }
       }
       const noun = nonFiniteCount === 1 ? "voxel" : "voxels";
-      notices.push(`Replaced ${nonFiniteCount} non-finite ${noun} with 0 in ${label}.`);
+      const fillLabel = Number.isInteger(fillValue) ? String(fillValue) : String(Number(fillValue.toFixed(2)));
+      notices.push(`Replaced ${nonFiniteCount} non-finite ${noun} with ${fillLabel} in ${label}.`);
     }
   }
 

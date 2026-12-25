@@ -110,6 +110,7 @@ async function registerFiles(moving, fixed, robustFov) {
   const originalRun = await runAllineate(movingFile, fixedFile, robustFov);
   let chosen = originalRun;
   let centeredInit = false;
+  let alignmentWarning = null;
   if (centered.shifted) {
     const centeredFile = new File([centered.bytes], moving.name.replace(/\.gz$/i, ''));
     const centeredRun = await runAllineate(centeredFile, fixedFile, robustFov);
@@ -118,9 +119,10 @@ async function registerFiles(moving, fixed, robustFov) {
       chosen = centeredRun;
       centeredInit = true;
     }
+    if (pick.warning) alignmentWarning = pick.warning;
   }
   const overlap = await computeRegistrationOverlap(fixedPrep.decoded, chosen.bytes, movingPrep.decoded);
-  return { bytes: chosen.bytes, args: chosen.args, overlap, centered: centeredInit, notices };
+  return { bytes: chosen.bytes, args: chosen.args, overlap, centered: centeredInit, notices, alignmentWarning };
 }
 
 /**
@@ -137,16 +139,17 @@ export async function register({ moving, fixed, output, robustFov = false } = {}
     throw new Error(`The output name ${registeredName(movingFile.name)} would exceed ${MAX_NAME_BYTES} bytes; rename the moving image.`);
   }
   const started = performance.now();
-  const { bytes, args, overlap, centered, notices } = await registerFiles(movingFile, fixedFile, robustFov);
+  const { bytes, args, overlap, centered, notices, alignmentWarning } = await registerFiles(movingFile, fixedFile, robustFov);
   const name = registeredName(movingFile.name);
   await mkdir(destination, { recursive: true });
   await publish(join(destination, name), bytes);
   const lowOverlap = overlap && (overlap.outputConstant || overlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
-  const warning = lowOverlap
+  const overlapWarning = lowOverlap
     ? (overlap.outputConstant
       ? 'Registration diverged: the resliced output has no foreground signal (0% overlap).'
       : `Registration may have diverged: only ${Math.round(overlap.overlapFraction * 100)}% foreground overlap.`)
     : null;
+  const warning = [overlapWarning, alignmentWarning].filter(Boolean).join(' ') || null;
   return {
     output: destination,
     files: [name],

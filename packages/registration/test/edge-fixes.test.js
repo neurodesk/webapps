@@ -139,6 +139,16 @@ test('NaN-background brain images are sanitized to 0 with a notice while all-NaN
   const zeroResult = ants.registerWithArgs({ fixed: brainZero, moving: brainZero, buildArgs: fastAffineArgs });
   assert.equal(zeroResult.notices.length, 0);
   assert.deepEqual(readSformOffset(nanResult.warped), readSformOffset(zeroResult.warped));
+
+  // CT image with finite minimum < -500 fills NaN with -1000 (not 0 HU water) and names it in the notice.
+  const ctNan = makeNifti({
+    value: (x, y, z) => (x === 0 && y === 0 ? Number.NaN : (Math.hypot(x - 7, y - 7, z - 7) < 5 ? 1000 : -1000)),
+  });
+  const ctResult = ants.registerWithArgs({ fixed: brainZero, moving: ctNan, buildArgs: fastAffineArgs });
+  assert.ok(
+    ctResult.notices.some((n) => /Replaced 16 non-finite voxels with -1000/i.test(n)),
+    `expected CT NaN fill notice with -1000, got ${JSON.stringify(ctResult.notices)}`,
+  );
 });
 
 test('ITK C++ exceptions become readable Error messages instead of bare pointer numbers', async () => {
