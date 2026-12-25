@@ -7,6 +7,7 @@
 "bison": patch
 "cartilage-t1rho": patch
 "dce-mri": patch
+"dermoscope": patch
 "dermvit": patch
 "dsc-mri": patch
 "dwi2trx": patch

@@ -132,6 +132,9 @@ export function isValidNifti1(data) {
 function gzipReadError(error) {
   if (error?.name === 'AbortError') return error;
   const msg = String(error?.message ?? error ?? '');
+  if (/trailing|junk found after/i.test(msg) || error?.code === 'ERR_TRAILING_JUNK_AFTER_STREAM_END') {
+    return new Error('This gzip file has multiple compressed members (such as bgzip) or trailing padding, which the browser gzip decoder does not support; re-compress it as a single standard .gz file.');
+  }
   if (/truncat|unexpected end|eof|buf_error/i.test(msg) || error?.code === 'Z_BUF_ERROR') {
     return new Error('Compressed input was truncated.');
   }

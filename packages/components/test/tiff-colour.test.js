@@ -162,3 +162,59 @@ test('openTiffPlanes converts 8-bit YCbCr and CMYK pages to red, green, blue pla
   const subsampled = buildYcbcrTiff({ width: 2, height: 2, pixels: new Uint8Array(6), subsampling: [2, 2] });
   await assert.rejects(openTiffPlanes(subsampled), /chroma subsampling/);
 });
+
+function buildSeparatedTiff({ width, height, samplesPerPixel, bitsPerSample }) {
+  const ifdOffset = 8;
+  const bytesPerSample = bitsPerSample / 8;
+  const pixelBytes = width * height * samplesPerPixel * bytesPerSample;
+  const tags = [
+    [256, 4, 1, width],
+    [257, 4, 1, height],
+    [258, 3, samplesPerPixel, 0],
+    [259, 3, 1, 1],
+    [262, 3, 1, 5], // Separated / CMYK
+    [273, 4, 1, 0],
+    [277, 3, 1, samplesPerPixel],
+    [278, 4, 1, height],
+    [279, 4, 1, pixelBytes],
+  ];
+  const ifdSize = 2 + tags.length * 12 + 4;
+  const bpsOffset = ifdOffset + ifdSize;
+  const stripOffset = bpsOffset + samplesPerPixel * 2;
+  const out = new Uint8Array(stripOffset + pixelBytes);
+  const view = new DataView(out.buffer);
+  out.set([0x49, 0x49, 42, 0], 0);
+  view.setUint32(4, ifdOffset, true);
+  view.setUint16(ifdOffset, tags.length, true);
+  tags.forEach(([tagId, type, count, val], idx) => {
+    const at = ifdOffset + 2 + idx * 12;
+    view.setUint16(at, tagId, true);
+    view.setUint16(at + 2, type, true);
+    view.setUint32(at + 4, count, true);
+    if (tagId === 258) view.setUint32(at + 8, bpsOffset, true);
+    else if (tagId === 273) view.setUint32(at + 8, stripOffset, true);
+    else if (type === 3 && count === 1) view.setUint16(at + 8, val, true);
+    else view.setUint32(at + 8, val, true);
+  });
+  for (let i = 0; i < samplesPerPixel; i += 1) view.setUint16(bpsOffset + i * 2, bitsPerSample, true);
+  for (let i = 0; i < width * height * samplesPerPixel; i += 1) {
+    if (bitsPerSample === 16) view.setUint16(stripOffset + i * 2, (i + 1) * 100, true);
+    else out[stripOffset + i] = i + 1;
+  }
+  return out.buffer;
+}
+
+test('openTiffPlanes keeps 5-ink separated and 16-bit CMYK TIFFs as raw sample channels', async () => {
+  const ink5 = await openTiffPlanes(buildSeparatedTiff({ width: 2, height: 2, samplesPerPixel: 5, bitsPerSample: 8 }));
+  assert.deepEqual(ink5.pages[0].samples, ['sample 1', 'sample 2', 'sample 3', 'sample 4', 'sample 5']);
+  assert.equal(ink5.decodedBytes(), 2 * 2 * 5);
+  const [ink5Planes] = await ink5.readPlanes();
+  assert.equal(ink5Planes.length, 5);
+  assert.ok(ink5Planes.every((p) => p.data instanceof Uint8Array));
+
+  const cmyk16 = await openTiffPlanes(fixture('colour-cmyk-uint16.tif'));
+  assert.deepEqual(cmyk16.pages[0].samples, ['sample 1', 'sample 2', 'sample 3', 'sample 4']);
+  const [cmyk16Planes] = await cmyk16.readPlanes();
+  assert.equal(cmyk16Planes.length, 4);
+  assert.ok(cmyk16Planes.every((p) => p.data instanceof Uint16Array));
+});

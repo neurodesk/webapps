@@ -642,18 +642,25 @@ export async function readTiffStack(buffer, { signal, maxBytes = MAX_INPUT_BYTES
 
 const RGB_SAMPLES = ['red', 'green', 'blue'];
 
+function shouldConvertToRgb8(image, photometric) {
+  if (!EIGHT_BIT_CONVERSIONS.has(photometric)) return false;
+  if (bitsPerSample(image) !== 8 || (image.getSampleFormat() ?? 1) !== 1) return false;
+  // Photometric 5 (Separated) only converts to RGB when it is standard 4-ink CMYK;
+  // multi-ink separated plates (e.g. 5-ink) and 16-bit CMYK keep their raw sample channels.
+  if (photometric === 5 && image.getSamplesPerPixel() !== 4) return false;
+  return true;
+}
+
 /**
  * What each sample of a page is: red, green and blue for the first three samples of an RGB page,
- * a palette page read as colour, or an 8-bit YCbCr/CMYK/CIELab page converted to RGB, "alpha" for
- * an ExtraSamples alpha, and "sample N" for every other sample, a channel of its own.
+ * a palette page read as colour, or an 8-bit YCbCr/4-ink CMYK/CIELab page converted to RGB, "alpha"
+ * for an ExtraSamples alpha, and "sample N" for every other sample, a channel of its own.
  */
 async function sampleKinds(image, palette) {
   const count = image.getSamplesPerPixel();
   const photometric = Number((await tag(image, 'PhotometricInterpretation')) ?? 1);
   if (photometric === 3 && palette === 'rgb') return [...RGB_SAMPLES];
-  if (EIGHT_BIT_CONVERSIONS.has(photometric) && bitsPerSample(image) === 8 && (image.getSampleFormat() ?? 1) === 1) {
-    return [...RGB_SAMPLES];
-  }
+  if (shouldConvertToRgb8(image, photometric)) return [...RGB_SAMPLES];
   // Every layout but RGB is one base sample followed by its ExtraSamples.
   const roles = sampleRoles(photometric === 2 && count >= 3 ? 2 : 1, count, values(await tag(image, 'ExtraSamples')));
   return roles.map((role, sample) => (role === 'value' ? `sample ${sample + 1}` : role));
@@ -695,12 +702,7 @@ export async function openTiffPlanes(buffer, { pageLimit = Infinity, palette = '
     let colourMode = null;
     if (photometric === 3 && palette === 'rgb') {
       colourMode = 'palette';
-    } else if (EIGHT_BIT_CONVERSIONS.has(photometric)) {
-      const bits = bitsPerSample(image);
-      const format = image.getSampleFormat() ?? 1;
-      if (format !== 1 || bits !== 8) {
-        throw new Error(`This ${bits}-bit ${PHOTOMETRIC[photometric]} TIFF cannot be converted to RGB (only 8-bit ${PHOTOMETRIC[photometric]} can); save it as 8 or 16-bit RGB.`);
-      }
+    } else if (shouldConvertToRgb8(image, photometric)) {
       await checkYcbcrSubsampling(image, photometric);
       colourMode = 'rgb8';
     }

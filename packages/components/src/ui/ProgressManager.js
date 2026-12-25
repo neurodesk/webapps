@@ -122,7 +122,8 @@ export class ProgressManager {
 
   /** Start the elapsed counter (mm:ss) next to the message. */
   startTimer() {
-    this.stopTimer();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
     this.startedAt = Date.now();
     this.renderElapsed();
     if (globalThis.setInterval) {

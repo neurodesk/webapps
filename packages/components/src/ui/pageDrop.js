@@ -40,22 +40,56 @@ function normaliseContrastTag(value) {
   return tag;
 }
 
+// Tokens that introduce a registration target space/contrast (everything at and after them
+// names the target, not the image's own contrast).
+const REG_TARGET_TOKENS = new Set(['to', 'in', 'reg', 'registered']);
+// Numeric-entity prefixes where a following '2' is an identifier (e.g. sub-2, run-2), not "to".
+const NUMERIC_PREFIX_TOKENS = new Set([
+  'sub', 'ses', 'run', 'echo', 'part', 'acq', 'rec', 'dir', 'inv', 'flip', 'split', 'chunk',
+  'pat', 'patient', 'visit', 'scan', 'id', 'case', 's', 'p', 'v', 't',
+]);
+const CONTRAST_AGENT_TOKENS = new Set(['gd', 'gad', 'ce', 'post', 'postcontrast', 'contrast']);
+
 /** Detect an MRI contrast role ('t1', 'flair', 't1c', 't2', 'pd', 'mt') from a filename, or null. */
 export function detectScanContrast(name) {
-  const stem = String(name ?? '').replace(SCAN_FILE, '').toLowerCase();
+  let stem = String(name ?? '').replace(SCAN_FILE, '').toLowerCase();
   if (!stem) return null;
-  if (/(^|[_-])ce-[a-z0-9]+(?:[_-]|$)/.test(stem) && /(?:^|[_-])t1w?$/.test(stem)) return 't1c';
-  const tokens = stem.split(/[^a-z0-9]+/).filter(Boolean);
+  // Strip BIDS space-<label> entities before inspecting contrast tokens.
+  stem = stem.replace(/(?:^|[_-])space-[a-z0-9]+(?=[_-]|$)/g, '');
+  const hasBidsCe = /(?:^|[_-])ce-[a-z0-9]+(?=[_-]|$)/.test(stem);
+  const rawTokens = stem.split(/[^a-z0-9]+/).filter(Boolean);
+  if (!rawTokens.length) return null;
+  // Truncate at registration-target markers (to, 2, in, reg, registered) so target contrasts
+  // like FLAIR_to_T1, flair_reg_t1, FLAIR_in_T1space, and T1_2_FLAIR keep the source contrast.
+  const tokens = [];
+  for (let i = 0; i < rawTokens.length; i += 1) {
+    const token = rawTokens[i];
+    if (i > 0 && REG_TARGET_TOKENS.has(token)) break;
+    if (i > 0 && token === '2' && i + 1 < rawTokens.length && !NUMERIC_PREFIX_TOKENS.has(rawTokens[i - 1])) break;
+    tokens.push(token);
+  }
   if (!tokens.length) return null;
-  // Check the trailing BIDS suffix token first, then all tokens in specificity order.
-  const suffix = tokens[tokens.length - 1];
-  for (const [contrast, names] of CONTRAST_PATTERNS) {
-    if (names.includes(suffix)) return contrast;
+  const matches = new Set();
+  for (const raw of tokens) {
+    const token = raw.replace(/^[23]d(?=[a-z])/, '');
+    for (const [contrast, names] of CONTRAST_PATTERNS) {
+      if (names.includes(token)) {
+        matches.add(contrast);
+        break;
+      }
+    }
   }
-  for (const [contrast, names] of CONTRAST_PATTERNS) {
-    if (tokens.some(token => names.includes(token))) return contrast;
+  // T2-FLAIR (e.g. T2_FLAIR.nii) is a single contrast: FLAIR.
+  if (matches.size === 2 && matches.has('t2') && matches.has('flair')) {
+    matches.delete('t2');
   }
-  return null;
+  // BIDS ce-<agent> or contrast-agent tokens paired with T1 denote post-contrast T1 (t1c).
+  if (matches.has('t1') && (hasBidsCe || tokens.some(t => CONTRAST_AGENT_TOKENS.has(t)))) {
+    matches.delete('t1');
+    matches.add('t1c');
+  }
+  if (matches.size !== 1) return null;
+  return [...matches][0];
 }
 // A dropped BIDS diffusion dataset is one input: its runs, gradients and sidecars stay together.
 // Other BIDS images (for example sub-01/anat/*_T1w and *_T2w) still fill the image slots in turn.
@@ -135,7 +169,9 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
   const slotContrasts = new Map(
     slots.map(input => [input, normaliseContrastTag(input.dataset?.contrast)]).filter(([, contrast]) => contrast)
   );
-  // Pre-assign scan files whose filename names an image slot's declared `data-contrast`.
+  // Pre-assign scan files whose filename unambiguously names an image slot's `data-contrast`.
+  // Ambiguous or unlabelled files then fill the remaining unclaimed slots by elimination,
+  // falling back to drop order as on main.
   const contrastAssignments = new Map();
   const claimedSlots = new Set();
   if (slotContrasts.size > 0 && slots.length > 1) {
@@ -145,7 +181,8 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
       if (kind || !SCAN_FILE.test(file.name)) continue;
       const detected = detectScanContrast(file.name);
       if (!detected) continue;
-      const match = slots.find(slot => slotContrasts.get(slot) === detected && !claimedSlots.has(slot));
+      const match = slots.find(slot => slotContrasts.get(slot) === detected && !claimedSlots.has(slot))
+        ?? slots.find(slot => slotContrasts.get(slot) === detected);
       if (match) {
         contrastAssignments.set(file, match);
         claimedSlots.add(match);

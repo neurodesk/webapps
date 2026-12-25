@@ -419,4 +419,23 @@ test('decodeNiftiBuffer reports truncated gzip cleanly instead of Failed to fetc
   // Uncompressed NIfTI cut short in its voxel payload reports truncation, not "Invalid image size."
   const truncatedRaw = valid.slice(0, valid.byteLength - 16);
   assert.throws(() => readNiftiImageData(truncatedRaw), /truncated/i);
+
+  // Multi-member gzip (bgzip) and trailing zero padding explain the browser decoder limit rather
+  // than calling a valid stream damaged.
+  const half = Math.floor(valid.byteLength / 2);
+  const member1 = gzipSync(new Uint8Array(valid, 0, half));
+  const member2 = gzipSync(new Uint8Array(valid, half));
+  const multiMember = new Uint8Array(member1.length + member2.length);
+  multiMember.set(member1, 0);
+  multiMember.set(member2, member1.length);
+  await assert.rejects(
+    decodeNiftiBuffer(multiMember),
+    (err) => /multiple compressed members|trailing padding/i.test(err.message) && !/damaged/i.test(err.message),
+  );
+  const padded = new Uint8Array(gz.length + 64);
+  padded.set(gz, 0);
+  await assert.rejects(
+    decodeNiftiBuffer(padded),
+    (err) => /multiple compressed members|trailing padding/i.test(err.message) && !/damaged/i.test(err.message),
+  );
 });

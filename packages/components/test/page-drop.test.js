@@ -587,3 +587,60 @@ test('multi-contrast drops match BIDS and clinical contrast filenames to data-co
   assert.deepEqual([...unnamed.inputs[0].files].map(f => f.name), ['first.nii.gz']);
   assert.deepEqual([...unnamed.inputs[1].files].map(f => f.name), ['second.nii.gz']);
 });
+
+test('contrast routing ignores registration targets and space-<X>, and routes ambiguous names by elimination in both drop orders', async () => {
+  const { detectScanContrast } = await import('../src/ui/pageDrop.js');
+  assert.equal(detectScanContrast('FLAIR_to_T1.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('flair_reg_t1.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('FLAIR_registered_to_T1w.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('FLAIR_in_T1space.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('sub-01_FLAIR_space-T1w.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('sub-01_space-T1w_FLAIR.nii.gz'), 'flair');
+  assert.equal(detectScanContrast('T1_to_FLAIR.nii.gz'), 't1');
+  assert.equal(detectScanContrast('T1_2_FLAIR.nii.gz'), 't1');
+  assert.equal(detectScanContrast('sub-2_T1w.nii.gz'), 't1');
+  assert.equal(detectScanContrast('T2_FLAIR.nii'), 'flair');
+  assert.equal(detectScanContrast('3DT1.nii'), 't1');
+  assert.equal(detectScanContrast('3DFLAIR.nii'), 'flair');
+  // Two different contrasts remaining in one filename are ambiguous (null), never a false mismatch.
+  assert.equal(detectScanContrast('T1_FLAIR.nii'), null);
+
+  const mkInputs = order => order.map(c => ({ id: c, dataset: { neurodeskInput: 'image', contrast: c }, accept: '', files: [] }));
+  const routePair = (order, pair) => {
+    const inputs = mkInputs(order);
+    const plan = routeFiles(pair.map(name => ({ name })), inputs, inputs[0]);
+    return Object.fromEntries(plan.map(([input, list]) => [input.id, list.map(f => f.name)]));
+  };
+
+  // Every registered/space-tagged pair and elimination pair must land in the same slots for both
+  // BISON (t1, flair) and LST-AI (flair, t1) regardless of drop order.
+  const pairs = [
+    ['FLAIR_to_T1.nii.gz', 'T1.nii.gz', 'T1.nii.gz', 'FLAIR_to_T1.nii.gz'],
+    ['flair_reg_t1.nii.gz', 't1.nii.gz', 't1.nii.gz', 'flair_reg_t1.nii.gz'],
+    ['sub-01_FLAIR_space-T1w.nii.gz', 'sub-01_T1w.nii.gz', 'sub-01_T1w.nii.gz', 'sub-01_FLAIR_space-T1w.nii.gz'],
+    ['FLAIR_in_T1space.nii.gz', 'T1.nii.gz', 'T1.nii.gz', 'FLAIR_in_T1space.nii.gz'],
+    ['T1_to_FLAIR.nii.gz', 'aFLAIR.nii.gz', 'T1_to_FLAIR.nii.gz', 'aFLAIR.nii.gz'],
+    ['T1_2_FLAIR.nii.gz', 'FLAIR.nii.gz', 'T1_2_FLAIR.nii.gz', 'FLAIR.nii.gz'],
+    ['T1_FLAIR.nii', 'T2_FLAIR.nii', 'T1_FLAIR.nii', 'T2_FLAIR.nii'],
+    ['T1_FLAIR.nii', 'T1.nii', 'T1.nii', 'T1_FLAIR.nii'],
+  ];
+  for (const [a, b, expectedT1, expectedFlair] of pairs) {
+    for (const order of [['t1', 'flair'], ['flair', 't1']]) {
+      for (const dropOrder of [[a, b], [b, a]]) {
+        const routed = routePair(order, dropOrder);
+        assert.deepEqual(routed.t1, [expectedT1], `${order.join('/')} dropping ${dropOrder.join(' + ')}`);
+        assert.deepEqual(routed.flair, [expectedFlair], `${order.join('/')} dropping ${dropOrder.join(' + ')}`);
+      }
+    }
+  }
+
+  // Two ambiguous/unlabelled files fall back to drop order (main behaviour).
+  assert.deepEqual(routePair(['t1', 'flair'], ['T1_FLAIR.nii', 'other.nii']), {
+    t1: ['T1_FLAIR.nii'],
+    flair: ['other.nii'],
+  });
+  assert.deepEqual(routePair(['flair', 't1'], ['T1_FLAIR.nii', 'other.nii']), {
+    flair: ['T1_FLAIR.nii'],
+    t1: ['other.nii'],
+  });
+});

@@ -83,3 +83,20 @@ test('stopping a begun run without calling end() clears an indeterminate progres
   assert.equal($('statusText').textContent, 'mov1.tif has 1 pages; a movie needs at least 20 frames.');
   assert.equal($('statusText').classList.contains('error'), true);
 });
+
+test('restarting an uncancellable run or timer keeps an indeterminate bar moving', () => {
+  const { $, manager: progress } = footer();
+
+  progress.begin('Stage 1', { cancellable: false });
+  assert.equal($('progress').hasAttribute('value'), false);
+
+  progress.begin('Stage 2', { cancellable: false });
+  assert.equal($('progress').hasAttribute('value'), false, 'second uncancellable begin must not drop bar to 0');
+
+  progress.startTimer();
+  assert.equal($('progress').hasAttribute('value'), false, 'restarting timer must not drop bar to 0');
+
+  progress.stopTimer();
+  assert.equal($('progress').hasAttribute('value'), true);
+  assert.equal($('progress').value, 0);
+});

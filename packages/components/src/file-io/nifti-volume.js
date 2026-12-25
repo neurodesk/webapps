@@ -527,7 +527,13 @@ export async function readNiftiVolumeAsync(
         await reader.cancel().catch(() => {});
         if (error?.name === 'AbortError' || /maximum allowed size/.test(String(error?.message ?? ''))) throw error;
         const msg = String(error?.message ?? error ?? '');
-        throw new Error(/truncat|unexpected end|eof/i.test(msg) ? 'Compressed input was truncated.' : 'This compressed file is damaged or incomplete.');
+        if (/trailing|junk found after/i.test(msg) || error?.code === 'ERR_TRAILING_JUNK_AFTER_STREAM_END') {
+          throw new Error('This gzip file has multiple compressed members (such as bgzip) or trailing padding, which the browser gzip decoder does not support; re-compress it as a single standard .gz file.');
+        }
+        if (/truncat|unexpected end|eof|buf_error/i.test(msg) || error?.code === 'Z_BUF_ERROR') {
+          throw new Error('Compressed input was truncated.');
+        }
+        throw new Error('This compressed file is damaged or incomplete.');
       }
       const merged = new Uint8Array(total);
       let offset = 0;
