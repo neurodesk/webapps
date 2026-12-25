@@ -60,7 +60,10 @@ export function runDermoscopyPipeline(rgba, width, height, rawSettings = {}, { o
         failureReason,
       });
 
-  if (segmentedOk && abcd.border.availableSectors < 4) {
+  // Refuse non-centered edge-clipped masks where fewer than half of the 8 radial border sectors are
+  // measurable; large centered lesions filling the FOV (e.g. ISIC_0000212, ISIC_0000310) remain scored
+  // with their existing incomplete-border flag rather than being refused.
+  if (segmentedOk && !segmented.isLargeCentered && abcd.border.availableSectors < 4) {
     segmentedOk = false;
     failureReason = "No reliable lesion detected: most of the lesion border is cut off by the image or vignette edge.";
     abcd = emptyAbcdMetrics({

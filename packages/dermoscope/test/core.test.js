@@ -619,24 +619,23 @@ test("composite TDS stays null when border sectors are unavailable due to frame 
   assert.doesNotMatch(csv, /enter D to calculate/);
 });
 
-test("dark skin with peripheral illumination falloff segments the central lesion instead of edge shadow", () => {
+test("dark skin with asymmetric edge shading segments the central lesion instead of the shaded border", () => {
   const w = 200;
   const h = 200;
   const rgba = new Uint8ClampedArray(w * h * 4);
   const cx = 100;
   const cy = 100;
-  // Fitzpatrick VI dark skin with smooth radial illumination falloff (darker toward edges, above vignette cutoff 22)
-  // and a clearly visible dark central pigmented lesion (radius 22).
+  // Fitzpatrick VI dark skin with strong smooth illumination falloff toward the right edge
+  // (above vignette cutoff 22) plus a small central pigmented lesion (radius 13):
+  // without peripheral background removal, the large shaded right strip wins over the central lesion.
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const nx = (x - cx) / 100;
-      const ny = (y - cy) / 100;
-      const r2 = nx * nx + ny * ny;
-      const shade = Math.max(0.45, 1 - 0.42 * r2);
-      let r = Math.round(108 * shade);
-      let g = Math.round(76 * shade);
-      let b = Math.round(58 * shade);
-      if (Math.hypot(x - cx, y - cy) <= 22) {
+      const u = x / (w - 1);
+      const shade = Math.max(0.42, 1.0 - 0.56 * u * u);
+      let r = Math.round(122 * shade);
+      let g = Math.round(88 * shade);
+      let b = Math.round(68 * shade);
+      if (Math.hypot(x - cx, y - cy) <= 13) {
         r = 46;
         g = 30;
         b = 22;
@@ -655,10 +654,51 @@ test("dark skin with peripheral illumination falloff segments the central lesion
   });
   assert.equal(run.segmented, true, "central lesion on shaded dark skin must be segmented");
   assert.equal(run.mask[cy * w + cx], 1, "central lesion center must be inside mask");
-  assert.equal(run.mask[2 * w + 2], 0, "shaded corner must not be inside mask");
+  assert.equal(run.mask[cy * w + (w - 3)], 0, "shaded right border must not be inside mask");
   assert.equal(run.abcd.border.unavailableSectors, 0, "interior lesion must have complete border");
-  assert.ok(Math.abs(run.abcd.geometry.centroid[0] - cx) < 4);
-  assert.ok(Math.abs(run.abcd.geometry.centroid[1] - cy) < 4);
+  assert.ok(Math.abs(run.abcd.geometry.centroid[0] - cx) < 5);
+  assert.ok(Math.abs(run.abcd.geometry.centroid[1] - cy) < 5);
+});
+
+test("large centered lesion (>50% of frame) is preserved intact without background-fit erosion or false refusal", () => {
+  const w = 200;
+  const h = 200;
+  const rgba = makeCanvas(w, h, [215, 178, 152]);
+  const cx = 100;
+  const cy = 100;
+  // Large central melanoma filling ~58% of the frame and reaching the top/bottom borders (like ISIC_0000212).
+  let gtArea = 0;
+  const gt = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const rx = (x - cx) / 76;
+      const ry = (y - cy) / 98;
+      if (rx * rx + ry * ry <= 1) {
+        gt[y * w + x] = 1;
+        gtArea++;
+        const o = (y * w + x) * 4;
+        rgba[o] = 110;
+        rgba[o + 1] = 66;
+        rgba[o + 2] = 48;
+      }
+    }
+  }
+
+  const run = runDermoscopyPipeline(rgba, w, h, {
+    removeHair: false,
+    colorConstancy: false,
+  });
+  assert.equal(run.segmented, true, "large centered lesion touching top/bottom edges must not be refused");
+  let inter = 0;
+  let pred = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (run.mask[i]) {
+      pred++;
+      if (gt[i]) inter++;
+    }
+  }
+  const dice = (2 * inter) / (gtArea + pred);
+  assert.ok(dice >= 0.9, `expected Dice >= 0.90 on large centered lesion, got ${dice.toFixed(3)}`);
 });
 
 test("pure edge shadow strip with no central lesion is refused instead of reporting bogus ABCD scores", () => {

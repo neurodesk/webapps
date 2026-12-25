@@ -84,6 +84,9 @@ function computePearsonNcc(bGray, fGray, validMask) {
  */
 function buildInteriorVerificationMask(bGray, fGray, mutualValid, width, height) {
   const n = width * height;
+  // Border-connected luminance < 35 covering >= 1.5% of frame detects dark round dermoscope bezels
+  // (leaving normal unvignetted rectangular frames untouched); eroding inward by 12% of min(w,h)
+  // removes lens-edge falloff that caused false alignment on ISIC_0000030 vs ISIC_0000031 (see test/core.test.js).
   const darkCutoff = 35;
   const isBorderDark = (idx) => !mutualValid[idx] || bGray[idx] < darkCutoff || fGray[idx] < darkCutoff;
 

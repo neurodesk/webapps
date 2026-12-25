@@ -6,6 +6,9 @@ import { analyzeChange } from "./change.js";
 export const DEFAULT_MAX_WORKING_DIMENSION = 1024;
 export const MIN_SMALLER_WORKING_DIMENSION = 256;
 export const MAX_WORKING_PIXELS = 4_194_304;
+// Warning thresholds chosen on the 93 wrong-pair vs true-pair ISIC dermoscopy benchmark
+// (false round-FOV pairs had alignedNcc ~0.58 and overlap mean ΔE2000 ~33, whereas true pairs
+// like ISIC_0011414/ISIC_0011415 achieve alignedNcc ~0.97 and overlap mean ΔE2000 ~4.0; see test/core.test.js).
 export const LOW_CONFIDENCE_NCC_WARNING = 0.70;
 export const HIGH_OVERLAP_DELTA_E_WARNING = 15;
 
