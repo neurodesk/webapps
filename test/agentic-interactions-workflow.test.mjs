@@ -85,9 +85,9 @@ test('the actual agent command runs each target shard without dropping cases and
 
 test('a shard replays the newest steps its own branch or main recorded, and nothing a fork uploaded', async t => {
   const REPOSITORY = 7;
-  const artifact = (id, day, { branch = 'main', from = REPOSITORY, expired = false } = {}) => ({
+  const artifact = (id, day, { branch = 'main', from = REPOSITORY, expired = false, run = day } = {}) => ({
     id, expired, created_at: `2026-12-${day}T06:00:00Z`,
-    workflow_run: { head_branch: branch, head_repository_id: from, repository_id: REPOSITORY },
+    workflow_run: { id: run, head_branch: branch, head_repository_id: from, repository_id: REPOSITORY },
   });
   // A shell function, because Git Bash on Windows would start the installed gh.
   const gh = `gh() {
@@ -98,32 +98,44 @@ test('a shard replays the newest steps its own branch or main recorded, and noth
   esac
 }
 `;
-  const restore = async (artifacts, { branch = 'main', listExit = 0, downloadExit = 0, list, zip } = {}) => {
+  const restore = async (artifacts, { branch = 'main', apps = '', cancelled = false, listExit = 0, downloadExit = 0, list, zip } = {}) => {
     const root = await scratch(t);
     for (const { id } of artifacts) {
       await mkdir(join(root, `artifact-${id}`));
-      await writeFile(join(root, `artifact-${id}`, 'step.json'), String(id));
-      execFileSync('python3', ['-I', '-m', 'zipfile', '-c', join(root, `${id}.zip`), join(root, `artifact-${id}`, 'step.json')]);
+      const recordings = ['step.json', 'later.json'].map(name => join(root, `artifact-${id}`, name));
+      for (const recording of recordings) await writeFile(recording, String(id));
+      execFileSync('python3', ['-I', '-m', 'zipfile', '-c', join(root, `${id}.zip`), ...recordings]);
       if (zip) await writeFile(join(root, `${id}.zip`), zip(await readFile(join(root, `${id}.zip`))));
     }
     await writeFile(join(root, 'list.json'), list ?? JSON.stringify({ artifacts }));
     await writeFile(join(root, 'output'), '');
     const annotation = String(shell(gh + restoreSteps.run, root, {
       LIST_EXIT: listExit, DOWNLOAD_EXIT: downloadExit, GITHUB_OUTPUT: join(root, 'output'), RUNNER_TEMP: root,
-      RECORDINGS: 'recordings', GITHUB_REPOSITORY: 'owner/webapps', GITHUB_REF_NAME: branch,
+      RECORDINGS: 'recordings', GITHUB_REPOSITORY: 'owner/webapps', GITHUB_REPOSITORY_ID: String(REPOSITORY), GITHUB_REF_NAME: branch,
     }));
     const steps = await readFile(join(root, '.e2e/cache/step.json'), 'utf8').catch(() => null);
     const [, keep = ''] = (await readFile(join(root, 'output'), 'utf8')).match(/^keep=(.*)$/m) ?? [];
-    const uploads = runInNewContext(keepSteps.if.slice(3, -2), { cancelled: () => false, steps: { [restoreSteps.id]: { outputs: { keep } } } });
+    const uploads = runInNewContext(keepSteps.if.slice(3, -2), {
+      cancelled: () => cancelled, github: { ref_name: branch }, inputs: { agentic_apps: apps }, steps: { [restoreSteps.id]: { outputs: { keep } } },
+    });
     return { steps, uploads, annotation: annotation.match(/^::\w+::/)?.[0] };
   };
   const replays = id => ({ steps: id, uploads: true, annotation: undefined });
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23), artifact(3, 22)]), replays('2'), 'the newest recording wins');
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { from: 8 })]), replays('1'), 'a fork may name its branch main');
+  assert.deepEqual(await restore([artifact(1, 21), { ...artifact(2, 23), workflow_run: { id: 23, head_branch: 'main' } }]), replays('1'), 'an artifact of an unknown repository');
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })]), replays('1'), 'main ignores other branches');
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { branch: 'topic' })], { branch: 'topic' }), replays('2'));
+  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { branch: 'other' })], { branch: 'topic' }), replays('1'), 'a branch starts from main, not from another branch');
+  assert.deepEqual(await restore([artifact(1, 22), artifact(2, 23, { run: 21 })]), replays('1'), 'a re-run of an older run recorded an older site');
+  assert.deepEqual(await restore([artifact(1, 21), artifact(2, 22, { run: 21 })]), replays('2'), 'a re-run of the newest run replaces its first attempt');
   assert.deepEqual(await restore([artifact(1, 21), artifact(2, 23, { expired: true })]), replays('1'));
   assert.deepEqual(await restore([]), { steps: null, uploads: true, annotation: '::notice::' }, 'the first run records a new set');
+  assert.deepEqual(await restore([artifact(1, 21)], { cancelled: true }), { ...replays('1'), uploads: false });
+
+  // It may finish after a nightly it overlapped, and would then replace that complete set.
+  assert.deepEqual(await restore([artifact(1, 21)], { apps: 'niimath' }), { ...replays('1'), uploads: false }, 'a run of some apps on main');
+  assert.deepEqual(await restore([artifact(1, 21)], { apps: 'niimath', branch: 'topic' }), replays('1'), 'a run of some apps on a branch');
 
   // The shard still runs, but its possibly partial set must not replace the one it could not read.
   const runsLive = { steps: null, uploads: false, annotation: '::warning::' };
@@ -131,9 +143,12 @@ test('a shard replays the newest steps its own branch or main recorded, and noth
     'failed lookup': { listExit: 1 },
     'lookup that is not JSON': { list: '<html>502 Bad Gateway</html>' },
     'lookup without artifacts': { list: '{"message":"unexpected"}' },
+    'empty lookup': { list: '' },
     'failed download': { downloadExit: 1 },
     'empty download': { zip: () => '' },
     'truncated download': { zip: bytes => bytes.subarray(0, bytes.length - 30) },
+    // unzip writes the first file before it finds the damaged second one.
+    'partly damaged download': { zip: bytes => bytes.fill(0, bytes.indexOf('later.json') + 'later.json'.length, bytes.indexOf('PK\x01\x02')) },
   })) assert.deepEqual(await restore([artifact(1, 21)], options), runsLive, failure);
 });
 
@@ -145,6 +160,7 @@ test('a shard keeps what it recorded when a test fails or the step times out', a
   assert.match(keepSteps.if, /!cancelled\(\)/);
   assert.equal(keepSteps.with.path, '.e2e/cache/');
   assert.equal(keepSteps.with['include-hidden-files'], true);
+  assert.equal(keepSteps.with['if-no-files-found'], 'ignore', 'a shard whose first run passed no step has nothing to keep');
   assert.match(await readFile(new URL('../e2e.config.ts', import.meta.url), 'utf8'), /^ *cache: 'read-write',/m);
 });
 
