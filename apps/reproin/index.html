@@ -37,7 +37,7 @@
                 </div>
               </div>
               <label class="nd-check"><input id="anonymize" type="checkbox" /> Anonymize sidecars
-                <span class="nd-info-icon" tabindex="0" aria-label="About anonymize">i<span class="nd-info-tooltip">dcm2niix BIDS anonymisation (-ba y): AcquisitionDateTime is stripped and fieldmap matching falls back to the first compatible scan. Not a guarantee of complete de-identification.</span></span>
+                <span class="nd-info-icon" tabindex="0" aria-label="About anonymize">i<span class="nd-info-tooltip">Strip identifying fields, dates, times, institution metadata and descriptions from BIDS sidecars after the post-pass. Not a guarantee of complete de-identification.</span></span>
               </label>
               <label class="nd-check"><input id="shiftDates" type="checkbox" /> Shift dates
                 <span class="nd-info-icon" tabindex="0" aria-label="About shift dates">i<span class="nd-info-tooltip">Per subject, shift acq_time and AcquisitionDateTime by whole days so the earliest scan lands on 1925-01-01. Timestamp-based ses- labels are not renamed.</span></span>

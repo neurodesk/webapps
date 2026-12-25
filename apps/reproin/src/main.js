@@ -15,7 +15,16 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { APP, conversionOptions, resultRows, selectInitialPreviewRow, DATASET } from "./config.js";
+import {
+  APP,
+  DATASET,
+  anonymizeBidsTree,
+  conversionOptions,
+  formatConversionError,
+  hasBidsSubject,
+  resultRows,
+  selectInitialPreviewRow,
+} from "./config.js";
 import { summarizeDicomFiles } from "./dicom-summary.js";
 import examples from "../examples.json";
 
@@ -222,8 +231,11 @@ async function convertSession(files, options, signal) {
   progress.begin("Converting DICOM…");
   log.log(`dcm2niix ${files.length} files: ${JSON.stringify(options)}`);
   try {
+    // Run dcm2niix with -ba o (anonymize: false) so -f %H and the reproin-rs post-pass keep
+    // the BIDS sub-/ses- hierarchy, then strip identifying sidecar fields afterwards.
     const out = await convertToBids(files, {
       ...options,
+      anonymize: false,
       signal: controller.signal,
       onLog: (line) => log.log(line),
       onProgress: (fraction) => progress.setProgress(fraction, "Applying BIDS post-pass…"),
@@ -231,15 +243,26 @@ async function convertSession(files, options, signal) {
     for (const line of out.log ?? []) log.log(line);
     for (const failure of out.failures ?? []) log.log(JSON.stringify(failure), "warning");
     if (out.fatal) throw new Error(`Post-pass failed: ${typeof out.fatal === "string" ? out.fatal : JSON.stringify(out.fatal)}`);
-    const archive = await zip(out.files, `${DATASET}/`);
+    const outputFiles = options.anonymize
+      ? await anonymizeBidsTree(out.files, { shiftDates: options.shiftDates })
+      : out.files;
+    if (options.anonymize) log.log("Anonymized BIDS sidecars after post-pass.");
+    const archive = await zip(outputFiles, `${DATASET}/`);
     controller.signal.throwIfAborted();
     const dataset = new File([archive], `${DATASET}.zip`, { type: "application/zip" });
-    const rows = resultRows(out.files, dataset);
+    const rows = resultRows(outputFiles, dataset);
     results.render(rows);
     $("outputSection").open = true;
     const warn = out.failures?.length ? ` · ${out.failures.length} series failed, see console` : "";
-    progress.end(`BIDS dataset ready: ${out.files.size} files${warn}`);
-    log.log(`BIDS dataset ready: ${out.files.size} files, ${out.ops.length} operations${warn}`);
+    const hasSubject = hasBidsSubject(outputFiles);
+    if (!hasSubject) {
+      log.log("Warning: no BIDS sub-* folder was created (outputs placed under Unknown/). Enter Subject/Session or use ReproIn names.", "warning");
+    }
+    const doneMessage = hasSubject
+      ? `BIDS dataset ready: ${outputFiles.size} files${warn}`
+      : `Converted ${outputFiles.size} files · warning: no BIDS sub-* folder created${warn}`;
+    progress.end(doneMessage);
+    log.log(`${doneMessage}, ${out.ops.length} operations`, hasSubject ? "info" : "warning");
     const firstStage = selectInitialPreviewRow(rows);
     if (firstStage && !controller.signal.aborted) {
       try {
@@ -248,13 +271,14 @@ async function convertSession(files, options, signal) {
         log.log(`Automatic preview unavailable: ${previewError.message}`, "warning");
       }
     }
-    return { dataset, files: out.files };
+    return { dataset, files: outputFiles };
   } catch (error) {
     const cancelled = controller.signal.aborted;
-    progress.end(cancelled ? "Conversion cancelled" : error.message, { success: false });
+    const message = cancelled ? "Conversion cancelled" : formatConversionError(error);
+    progress.end(message, { success: false });
     if (!cancelled) {
       $("statusText").classList.add("error");
-      log.log(error.message, "error");
+      log.log(message, "error");
     }
     throw error;
   } finally {
