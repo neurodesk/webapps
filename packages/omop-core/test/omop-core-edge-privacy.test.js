@@ -114,6 +114,38 @@ test('omop-1-01: source-scan censors *_nbr, bare entity/UUID columns, owner_name
   assert.ok(getTop('payer_transitions', 'ownership').includes('Self (16)'));
   assert.ok(getTop('conditions', 'description').includes('Diabetes mellitus (16)'));
   assert.ok(getTop('referrals', 'category').includes('Routine (16)'));
+
+  // Review 1 #2: dictionary/code tables must not seed FK pools or censor clinical code columns,
+  // while a renamed patient-ID column in another table is still caught via FK propagation.
+  const codes = Array.from({ length: 30 }, (_, i) => String(44054000 + i));
+  const codeBundle = await loadOmopFiles([
+    makeFile('code_dictionary.csv', ['code,description', ...codes.map((c, i) => `${c},Disease ${i}`)].join('\n')),
+    makeFile('diagnoses.csv', [
+      'patient_id,code,ward,postcode',
+      ...Array.from({ length: 120 }, (_, i) => `${100000 + (i % 30)},${codes[i % 6]},W${i % 3},${4000 + (i % 5)}`),
+    ].join('\n')),
+    makeFile('followups.csv', [
+      'link_ref,status',
+      ...Array.from({ length: 120 }, (_, i) => `${100000 + (i % 30)},done`),
+    ].join('\n')),
+    makeFile('concept.csv', [
+      'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,concept_code',
+      ...codes.map((c, i) => `${201000 + i},Name ${i},Condition,SNOMED,Finding,S,${c}`),
+    ].join('\n')),
+    makeFile('condition_occurrence.csv', [
+      'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_source_value',
+      ...Array.from({ length: 120 }, (_, i) => `${i + 1},${i % 20},${201000 + (i % 5)},2020-01-01,${codes[i % 5]}`),
+    ].join('\n')),
+  ]);
+  const codeScan = scanSourceSchema(codeBundle, { minCellCount: 5 });
+  const codeTopIdx = codeScan.headers.indexOf('top_values_censored');
+  const getCodeTop = (tbl, col) => codeScan.rows.find(r => r[0] === tbl && r[1] === col)?.[codeTopIdx];
+  assert.equal(getCodeTop('diagnoses', 'patient_id'), '[identifier values omitted]');
+  assert.equal(getCodeTop('followups', 'link_ref'), '[identifier values omitted]', 'renamed patient FK must still be censored');
+  assert.ok(getCodeTop('diagnoses', 'code').includes('44054000 (20)'), 'diagnoses.code must keep value frequencies');
+  assert.ok(getCodeTop('condition_occurrence', 'condition_source_value').includes('44054000 (24)'), 'condition_source_value must keep frequencies');
+  assert.ok(!codeScan.details.censoredColumns.some(c => c.table === 'code_dictionary' && c.column === 'code'));
+  assert.ok(!codeScan.details.censoredColumns.some(c => c.table === 'concept' && c.column === 'concept_code'));
 });
 
 test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and yearless dates and avoids "Verified clean" wording', async () => {
@@ -124,6 +156,7 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
     ['Next visit march 15, 2023 at 10 am.', 'march 15, 2023'],
     ['Surgery performed 15 March without complication.', '15 March'],
     ['Seen again 3/5 with cough.', '3/5'],
+    ['Admitted 2023/3/5, discharged 5.3.23.', '5.3.23'],
   ];
   for (const [text, leaked] of dateNotes) {
     const res = scrubClinicalNoteText(text);
@@ -132,14 +165,18 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
     assert.ok(res.phiCount >= 1);
   }
 
-  // Control: clinical fractions, modal "may", version numbers and invalid compact dates stay untouched
+  // Control: clinical fractions, modal "may", version numbers, acuity/pain scores, day counts and invalid compact dates stay untouched
   const controls = [
     'Patient may 2 days later titrate dose.',
     'Motor strength 4/5 in left arm.',
     'Grade 2/6 systolic murmur heard.',
     'Take 1/2 tablet daily.',
     'Firmware v1.2.3 installed.',
+    'Protein 1.05.23 lot; version 2.10.12',
     'Invalid code 20200230 logged.',
+    'Pain 7/10 after surgery, 3/10 next morning.',
+    'Visual acuity 6/12 and 6/9 after correction.',
+    'Discharge on day 2 mar gravis.',
   ];
   for (const text of controls) {
     const res = scrubClinicalNoteText(text);
@@ -167,6 +204,7 @@ test('omop-3-03: note-deid redacts Unicode/accented names, ALL-CAPS honorifics a
     ['Referred by Dr. Øtestgaard.', 'Øtestgaard'],
     ['DR SMITH reviewed the chart.', 'SMITH'],
     ['**Signed:** Priya Sharma, MD', 'Sharma'],
+    ['JOSE\u0301 GARCI\u0301A seen in clinic.', 'GARCI'],
   ];
   for (const [text, leaked] of cases) {
     const res = scrubClinicalNoteText(text);
@@ -236,6 +274,8 @@ test('omop-3-05: note-deid redacts age+sex >89, numbered/alphanumeric/PO Box add
     'Temp 99F on arrival, afebrile now.',
     'Temperature 101F last night.',
     'T 98.6F, HR 72.',
+    'Vitals: 98 F, 72 bpm',
+    'BP 130/95 M',
     'Patient walked 100m without dyspnea.',
     '52F with mild asthma.',
     'Start amoxicillin 500 mg PO daily.',
@@ -416,4 +456,57 @@ test('omop-3-18: disclosure audit uses per-person reference year for date-shifte
   assert.equal(decRes.stats['Ages > 89'], '0', 'Deceased patient aged 75 at death must not be flagged as > 89');
   const decColTotal = decRes.details.table.rows[decRes.details.table.rows.length - 1];
   assert.equal(decColTotal[4], '1', 'Deceased 75-year-old must fall in 65–79 band');
+
+  // Review 1 #1: open-end sentinel dates (2099-12-31, 9999-12-31, 2999-12-31) must NOT flip living persons to obs_end,
+  // and a single future-shifted person only shifts that person while keeping ordinary persons at todayYear.
+  const yr = new Date().getUTCFullYear();
+  const buildSentinelBundle = sentinelEnd => {
+    const pRows = [];
+    const oRows = [];
+    for (let i = 1; i <= 100; i += 1) {
+      const yob = i <= 40 ? yr - 95 : yr - 35 - (i % 30);
+      pRows.push([i, i % 2 ? 8507 : 8532, yob, 8527, 0]);
+      oRows.push([i, i, '2000-01-01', sentinelEnd && i === 100 ? sentinelEnd : '2012-12-31', 32817]);
+    }
+    return {
+      tableNames: ['person', 'observation_period'],
+      tables: {
+        person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], pRows),
+        observation_period: makeTable(['observation_period_id', 'person_id', 'observation_period_start_date', 'observation_period_end_date', 'period_type_concept_id'], oRows),
+      },
+    };
+  };
+  for (const sent of [null, '2099-12-31', '9999-12-31', '2999-12-31']) {
+    const res = runDisclosureAudit(buildSentinelBundle(sent), { minCellCount: 5, randomSeed: 3 });
+    assert.equal(res.details.agesOver89, '40', `Sentinel ${sent} must keep 40 living 95-year-olds reported`);
+    assert.equal(res.details.dateShiftedEpoch, false, `Sentinel ${sent} must not trigger date-shifted epoch`);
+    assert.equal(res.details.dateShiftedPersons, '0');
+  }
+  const oneShifted = runDisclosureAudit(buildSentinelBundle('2205-01-01'), { minCellCount: 5, randomSeed: 3 });
+  assert.equal(oneShifted.details.agesOver89, '41', '40 ordinary 95-year-olds must still be counted alongside 1 shifted person');
+  assert.equal(oneShifted.details.dateShiftedEpoch, true);
+  assert.equal(oneShifted.details.dateShiftedPersons, '[suppressed]', 'single shifted person count must respect small-cell suppression');
+
+  // Mixed dataset: 10 ordinary living persons (6 aged 95) + 10 shifted persons (6 aged 92 at obs_end)
+  const mixedPRows = [];
+  const mixedORows = [];
+  for (let i = 1; i <= 10; i += 1) {
+    mixedPRows.push([i, i % 2 ? 8507 : 8532, i <= 6 ? yr - 95 : yr - 50, 8527, 0]);
+    mixedORows.push([i, i, '2000-01-01', '2012-12-31', 32817]);
+  }
+  for (let i = 11; i <= 20; i += 1) {
+    const obsEnd = 2140 + (i - 11);
+    mixedPRows.push([i, i % 2 ? 8507 : 8532, i <= 16 ? obsEnd - 92 : obsEnd - 45, 8527, 0]);
+    mixedORows.push([i, i, `${obsEnd - 2}-01-01`, `${obsEnd}-06-01`, 32817]);
+  }
+  const mixedRes = runDisclosureAudit({
+    tableNames: ['person', 'observation_period'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], mixedPRows),
+      observation_period: makeTable(['observation_period_id', 'person_id', 'observation_period_start_date', 'observation_period_end_date', 'period_type_concept_id'], mixedORows),
+    },
+  }, { minCellCount: 5, randomSeed: 5 });
+  assert.equal(mixedRes.details.dateShiftedEpoch, true);
+  assert.equal(mixedRes.details.dateShiftedPersons, '10');
+  assert.equal(mixedRes.details.agesOver89, '12');
 });

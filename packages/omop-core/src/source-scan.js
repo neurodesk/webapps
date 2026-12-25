@@ -44,6 +44,13 @@ const NON_PHI_BARE_NAME_TABLES = new Set([
 // Numeric measure/quantity column names excluded from high-cardinality integer-ID heuristics
 const NUMERIC_MEASURE_COL_RE = /(?:cost|charge|amount|price|revenue|salary|income|payment|paid|total|count|cnt|sum|qty|quantity|dose|value|result|score|rate|ratio|days|duration|time|age|weight|height|bmi|bp|hr|rr|temp|glucose|hba1c|a1c|year|month|day|pct|percent|lat|lon|latitude|longitude)/i;
 
+// Dictionary, vocabulary, lookup and clinical-code columns/tables must not become FK identifier pools
+// or be censored through foreign-key propagation (unless their values match a UUID or PHI pattern).
+const REFERENCE_CODE_TABLE_RE = /(?:^|[_-])(?:concept|vocab|vocabulary|domain|relationship|code|dict|dictionary|lookup|ref|reference|terminology|mapping|catalog|catalogue|snomed|loinc|icd|rxnorm|ndc|atc|cpt|hcpcs|drug_strength|metadata|cdm_source)(?:$|[_-])/i;
+const CLINICAL_CODE_COL_RE = /^(?:code|.*[_-]code|concept_code|source_code|icd\d*.*|snomed.*|loinc.*|ndc.*|atc.*|rxnorm.*|cpt.*|hcpcs.*|drg.*|(?!person_source_value$|provider_source_value$).*_source_value)$/i;
+const ENTITY_KEY_NAME_RE = /(?:^id$|[_-]id$|patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har|nbr|uuid|guid)/i;
+const ENTITY_TABLE_RE = /(?:patient|person|subject|member|encounter|visit|admit|admission|stay|icu|provider|clinician|account|claim|payer_transition|beneficiary|enrollee|user|client)/i;
+
 const KEY_CANDIDATE_COL_RE = /(?:^id$|[_-]id$|key|code|mrn|nbr|num|uuid|guid|patient|person|subject|encounter|visit|member|account)/i;
 
 const OMOP_TABLE_HINTS = [
@@ -293,6 +300,8 @@ export function scanSourceSchema(bundle, params = {}) {
       if (isKey) keyCandidates += 1;
 
       const isBarePersonName = colName.toLowerCase() === 'name' && !NON_PHI_BARE_NAME_TABLES.has(lowerTable);
+      const isRefTable = REFERENCE_CODE_TABLE_RE.test(lowerTable);
+      const isCodeCol = CLINICAL_CODE_COL_RE.test(colName);
       let censorReason = null;
       if (IDENTIFIER_COL_RE.test(colName) || isBarePersonName) {
         censorReason = 'identifier-name';
@@ -303,7 +312,9 @@ export function scanSourceSchema(bundle, params = {}) {
       } else if (type === 'string' && nonNull >= 5 && phoneCount / nonNull >= 0.5) {
         censorReason = 'phone-pattern';
       } else if (
-        type === 'integer'
+        !isRefTable
+        && !isCodeCol
+        && type === 'integer'
         && !NUMERIC_MEASURE_COL_RE.test(colName)
         && nonNull >= 20
         && distinct >= 20
@@ -311,7 +322,7 @@ export function scanSourceSchema(bundle, params = {}) {
         && longIntCount / nonNull >= 0.8
       ) {
         censorReason = 'high-cardinality-id';
-      } else if (isKey) {
+      } else if (isKey && !isRefTable && !isCodeCol) {
         censorReason = 'key-candidate';
       }
 
@@ -325,6 +336,8 @@ export function scanSourceSchema(bundle, params = {}) {
         dateFormat,
         distinct,
         isKey,
+        isRefTable,
+        isCodeCol,
         censorReason,
       });
     }
@@ -332,17 +345,18 @@ export function scanSourceSchema(bundle, params = {}) {
     profiledTables.push({ tableName, tbl, rowCount, sampleLen, targetTable, cols });
   }
 
-  // Pass 2: propagate censoring to foreign-key columns referencing a censored identifier/key pool
+  // Pass 2: propagate censoring to foreign-key columns referencing a person/encounter/record identifier pool
   const censoredKeyPools = [];
   for (const pt of profiledTables) {
     for (const col of pt.cols) {
-      if (
-        (col.censorReason === 'identifier-name'
-          || col.censorReason === 'uuid'
-          || col.censorReason === 'high-cardinality-id'
-          || col.censorReason === 'key-candidate')
-        && isNonTrivialKeyPool(col)
-      ) {
+      if (col.isRefTable || col.isCodeCol) continue;
+      const isEntityPool = col.censorReason === 'identifier-name'
+        || col.censorReason === 'uuid'
+        || (
+          (col.censorReason === 'high-cardinality-id' || col.censorReason === 'key-candidate')
+          && (ENTITY_KEY_NAME_RE.test(col.colName) || ENTITY_TABLE_RE.test(col.tableName))
+        );
+      if (isEntityPool && isNonTrivialKeyPool(col)) {
         censoredKeyPools.push(col);
       }
     }
@@ -350,7 +364,7 @@ export function scanSourceSchema(bundle, params = {}) {
   if (censoredKeyPools.length) {
     for (const pt of profiledTables) {
       for (const col of pt.cols) {
-        if (col.censorReason) continue;
+        if (col.censorReason || col.isRefTable || col.isCodeCol) continue;
         if (col.nonNull === 0 || (col.type !== 'string' && col.type !== 'integer')) continue;
         if (NUMERIC_MEASURE_COL_RE.test(col.colName)) continue;
         if (col.distinct < 2) continue;

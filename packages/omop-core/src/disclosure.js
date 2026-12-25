@@ -938,29 +938,37 @@ export function applyComplementarySuppression(matrix, minCellCount) {
   };
 }
 
+const OPEN_END_SENTINEL_RE = /^(?:2099|2999|9999)[-/]?12[-/]?31(?:[T\s].*)?$/;
+
 function parseYearFromValue(value) {
-  const ms = parseIsoDate(value);
-  if (ms !== null) return new Date(ms).getUTCFullYear();
-  if (value !== null && value !== undefined) {
-    const m = String(value).trim().match(/^(\d{4})$/);
-    if (m) return Number(m[1]);
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!text || OPEN_END_SENTINEL_RE.test(text)) return null;
+  const ms = parseIsoDate(text);
+  if (ms !== null) {
+    const yr = new Date(ms).getUTCFullYear();
+    return yr >= 2999 ? null : yr;
+  }
+  const m = text.match(/^(\d{4})$/);
+  if (m) {
+    const yr = Number(m[1]);
+    return yr >= 2999 ? null : yr;
   }
   return null;
 }
 
 /**
  * Collect per-person reference-year evidence from death, observation_period and clinical event tables
- * so date-shifted datasets (e.g. MIMIC-IV) and deceased patients are evaluated at the right epoch.
+ * (ignoring open-end sentinel dates such as 2099-12-31 or 9999-12-31) so date-shifted persons
+ * (e.g. MIMIC-IV) and deceased patients are evaluated at the right epoch without affecting ordinary rows.
  */
-function buildPersonReferenceYears(tables, tableNames, todayYear) {
+function buildPersonReferenceYears(tables, tableNames) {
   const deathYearByPerson = new Map();
   const obsEndYearByPerson = new Map();
   const lastEventYearByPerson = new Map();
-  let maxObservedYear = -Infinity;
 
   const recordMax = (map, pid, yr) => {
     if (pid === null || yr === null || !Number.isFinite(yr)) return;
-    if (yr > maxObservedYear) maxObservedYear = yr;
     const prev = map.get(pid);
     if (prev === undefined || yr > prev) map.set(pid, yr);
   };
@@ -1013,8 +1021,7 @@ function buildPersonReferenceYears(tables, tableNames, todayYear) {
     }
   }
 
-  const isDateShifted = Number.isFinite(maxObservedYear) && maxObservedYear > todayYear + 1;
-  return { deathYearByPerson, obsEndYearByPerson, lastEventYearByPerson, isDateShifted };
+  return { deathYearByPerson, obsEndYearByPerson, lastEventYearByPerson };
 }
 
 /**
@@ -1045,8 +1052,7 @@ export function runDisclosureAudit(bundle, params = {}) {
     deathYearByPerson,
     obsEndYearByPerson,
     lastEventYearByPerson,
-    isDateShifted,
-  } = buildPersonReferenceYears(tables, tableNames, todayYear);
+  } = buildPersonReferenceYears(tables, tableNames);
   const totalPersons = person.rows.length;
 
   const pIdx = person.index('person_id');
@@ -1059,23 +1065,24 @@ export function runDisclosureAudit(bundle, params = {}) {
   const eIdx = person.index('ethnicity_concept_id');
   const locIdx = person.index('location_id');
 
-  const resolvePersonRefYear = pid => {
+  const resolvePersonRef = pid => {
     const deathYr = pid !== null ? (deathYearByPerson.get(pid) ?? null) : null;
-    if (deathYr !== null) return deathYr;
-    if (isDateShifted) {
-      const obsYr = pid !== null ? (obsEndYearByPerson.get(pid) ?? null) : null;
-      if (obsYr !== null) return obsYr;
-      const evtYr = pid !== null ? (lastEventYearByPerson.get(pid) ?? null) : null;
-      if (evtYr !== null) return evtYr;
-      return null;
+    const obsYr = pid !== null ? (obsEndYearByPerson.get(pid) ?? null) : null;
+    const evtYr = pid !== null ? (lastEventYearByPerson.get(pid) ?? null) : null;
+    const shifted = (deathYr !== null && deathYr > todayYear + 1)
+      || (obsYr !== null && obsYr > todayYear + 1)
+      || (evtYr !== null && evtYr > todayYear + 1);
+    if (shifted) {
+      return { refYear: deathYr ?? obsYr ?? evtYr, shifted: true, obsEndYr: obsYr };
     }
-    return todayYear;
+    return { refYear: deathYr ?? todayYear, shifted: false, obsEndYr: obsYr };
   };
 
   // 1) HIPAA Safe Harbor age > 89 & exact birth-date presence + Gender x Age cross-tab
   let agesOver89 = 0;
   let exactDobRows = 0;
   let birthYearAfterRef = 0;
+  let shiftedPersonCount = 0;
   const eqClasses = new Map();
   const ageBands = ['<30', '30–49', '50–64', '65–79', '80–89', '90+', 'Unknown'];
   const genderKeys = ['Female', 'Male', 'Other/Unknown'];
@@ -1085,17 +1092,17 @@ export function runDisclosureAudit(bundle, params = {}) {
   for (let i = 0; i < person.rows.length; i += 1) {
     const r = person.rows[i];
     const pid = pIdx >= 0 ? normalizeId(r[pIdx]) : null;
-    const personRefYear = resolvePersonRefYear(pid);
+    const { refYear: personRefYear, shifted: personShifted, obsEndYr } = resolvePersonRef(pid);
     personRefYears[i] = personRefYear;
+    if (personShifted) shiftedPersonCount += 1;
 
     const yob = yIdx >= 0 && r[yIdx] !== null ? Number(r[yIdx]) : null;
-    const obsEndYr = pid !== null ? (obsEndYearByPerson.get(pid) ?? null) : null;
     let age = null;
     if (yob !== null && Number.isFinite(yob)) {
       if (personRefYear === null || yob > personRefYear) {
         birthYearAfterRef += 1;
       } else {
-        if (!isDateShifted && obsEndYr !== null && yob > obsEndYr) {
+        if (!personShifted && obsEndYr !== null && yob > obsEndYr) {
           birthYearAfterRef += 1;
         }
         age = personRefYear - yob;
@@ -1451,6 +1458,11 @@ export function runDisclosureAudit(bundle, params = {}) {
   }
   const safeRows = findings.map(f => [f.severity, f.category, f.table, f.column, f.affectedRows, f.recommendation]);
 
+  const shiftedPersonsSup = (grandTotalSuppressed && shiftedPersonCount === totalPersons)
+    || isSuppressedCount(shiftedPersonCount, minCellCount)
+    || (shiftedPersonCount > 0 && shiftedPersonCount < totalPersons && isSuppressedCount(totalPersons - shiftedPersonCount, minCellCount));
+  const displayShiftedPersons = shiftedPersonsSup ? '[suppressed]' : String(shiftedPersonCount);
+
   return {
     headers,
     rows: safeRows,
@@ -1476,7 +1488,8 @@ export function runDisclosureAudit(bundle, params = {}) {
       riskyPersons: displayRiskyPersons,
       agesOver89: displayAgesOver89,
       birthYearAfterRef: grandTotalSuppressed && birthYearAfterRef === totalPersons ? '[suppressed]' : suppressSmallCell(birthYearAfterRef, minCellCount),
-      dateShiftedEpoch: isDateShifted,
+      dateShiftedEpoch: shiftedPersonCount > 0,
+      dateShiftedPersons: displayShiftedPersons,
       exactDobRows: grandTotalSuppressed && exactDobRows === totalPersons ? '[suppressed]' : suppressSmallCell(exactDobRows, minCellCount),
       phiPatternHits: grandTotalSuppressed && totalPhiPatternHits === totalPersons ? '[suppressed]' : suppressSmallCell(totalPhiPatternHits, minCellCount),
       primarySuppressedCells: primaryCount,
@@ -1492,6 +1505,6 @@ export function runDisclosureAudit(bundle, params = {}) {
           items: kBuckets,
         }
       : null,
-    note: `Audited ${displayGrandTotal} persons across ${tableNames.length} table(s): ${highCount} high and ${medCount} medium privacy findings (min k = ${displayMinK}).${isDateShifted ? ' Date-shifted epoch detected: ages evaluated at per-person death / end of observation / last event.' : ''} Raw identifiers are never logged or exported; primary (${primaryCount}) + secondary (${secondaryCount}) RREF- and bounds-verified complementary suppression applied. Note: date-shifted exports retain month/day (expert-determination / limited-dataset style, not strict Safe Harbor).`,
+    note: `Audited ${displayGrandTotal} persons across ${tableNames.length} table(s): ${highCount} high and ${medCount} medium privacy findings (min k = ${displayMinK}).${shiftedPersonCount > 0 ? ` Date-shifted dates detected for ${displayShiftedPersons} person(s): shifted persons evaluated at per-person death / end of observation / last event.` : ''} Raw identifiers are never logged or exported; primary (${primaryCount}) + secondary (${secondaryCount}) RREF- and bounds-verified complementary suppression applied. Note: date-shifted exports retain month/day (expert-determination / limited-dataset style, not strict Safe Harbor).`,
   };
 }
