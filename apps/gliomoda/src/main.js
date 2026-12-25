@@ -382,7 +382,8 @@ async function load(chosen, signal, roleOf = null) {
     await show();
   } catch (error) {
     const cancelled = error.name === "AbortError";
-    end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
+    const kept = files.length ? ` (kept ${files.length} loaded ${files.length === 1 ? "image" : "images"})` : "";
+    end(current, cancelled ? `Loading cancelled${kept}` : `${error.message}${kept}`, { success: false, error: !cancelled });
     if (signal) throw error;
   } finally {
     signal?.removeEventListener("abort", abort);
@@ -401,12 +402,22 @@ $("imageInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (chosen.length) void importFiles(chosen);
 });
-bindFileDrop($("dropZone"), importFiles);
-$("preprocess").addEventListener("change", () => refreshControls());
-$("resEncL").addEventListener("change", () => {
+function invalidateResultsOnSettingChange() {
   renderInputs();
+  if (!result) return;
   clearResults();
-});
+  if (files.length) {
+    status(`Settings changed · ${choice().hint}`);
+    void show();
+  }
+}
+
+bindFileDrop($("dropZone"), importFiles);
+$("preprocess").addEventListener("change", invalidateResultsOnSettingChange);
+$("skullStrip").addEventListener("change", invalidateResultsOnSettingChange);
+$("mirror").addEventListener("change", invalidateResultsOnSettingChange);
+$("resEncL").addEventListener("change", invalidateResultsOnSettingChange);
+$("backend").addEventListener("change", invalidateResultsOnSettingChange);
 
 const exampleControl = createExampleSelector({
   examples,

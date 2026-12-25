@@ -78,6 +78,7 @@ async function main() {
   if (command === 'self-check') {
     const report = await checkInstallation({ cacheDir, threads });
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    if (!report.ok) process.exitCode = 1;
     return;
   }
 

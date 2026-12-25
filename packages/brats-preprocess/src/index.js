@@ -5,6 +5,11 @@ export {
   SRI24_TEMPLATE,
 } from './template.js';
 export {
+  SRI24_BRAIN_ELLIPSOIDS,
+  compareMaskToSri24Prior,
+  getSri24BrainPrior,
+} from './sri24-prior.js';
+export {
   CENTRE_PRIORITY,
   PREPROCESS_MODES,
   SKULL_STRIP_METHODS,
@@ -36,6 +41,7 @@ export {
   PreprocessingAlignmentError,
   QC_THRESHOLDS,
   computeNmi,
+  computeRobustNmi,
   evaluatePreprocessingQc,
   maskCentroidAndCount,
 } from './qc.js';

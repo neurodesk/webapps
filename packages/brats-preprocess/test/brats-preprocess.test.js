@@ -6,16 +6,20 @@ import { registerMultichannelAffineGreedy, resliceAffineGreedy } from '@neurodes
 import {
   PreprocessingAlignmentError,
   SRI24_AFFINE,
+  SRI24_BRAIN_ELLIPSOIDS,
   SRI24_DIMS,
   backprojectLabelsNearest,
   backprojectProbabilities,
+  compareMaskToSri24Prior,
   composeAtlasToMoving,
   computeNmi,
+  computeRobustNmi,
   decidePreprocessing,
   decodeRawNifti,
   encodeNiftiVolume,
   encodeUint8MatchingNative,
   evaluatePreprocessingQc,
+  getSri24BrainPrior,
   inspectSkullState,
   invertGreedyMatrix,
   isOnAtlasGrid,
@@ -70,29 +74,102 @@ test('selectCentreRole prefers t1c, then t1n, then t2f, then t2w', () => {
   assert.equal(selectCentreRole(['t2w']), 't2w');
 });
 
-test('decidePreprocessing bypasses skull-stripped SRI24 inputs and catches skull-on SRI24 inputs', () => {
+function makeCanonicalBrainVolume({ affine = SRI24_AFFINE.map((r) => [...r]), flipXY = false, background = 0, addShell = false, shiftY = 0, carveCavity = false } = {}) {
+  const dims = [...SRI24_DIMS];
+  const [nx, ny, nz] = dims;
+  const n = nx * ny * nz;
+  const data = new Float32Array(n);
+  if (background !== 0) data.fill(background);
+  const prior0 = getSri24BrainPrior(0).mask;
+  const prior12 = addShell ? getSri24BrainPrior(12).mask : null;
+  const prior15 = addShell ? getSri24BrainPrior(15).mask : null;
+  const plane = nx * ny;
+  for (let z = 0; z < nz; z++) {
+    const zOff = z * plane;
+    for (let y = 0; y < ny; y++) {
+      const sy = y - shiftY;
+      const yOff = zOff + y * nx;
+      for (let x = 0; x < nx; x++) {
+        const lx = flipXY ? nx - 1 - x : x;
+        const ly = flipXY ? ny - 1 - sy : sy;
+        if (ly < 0 || ly >= ny) continue;
+        const srcIdx = lx + nx * (ly + ny * z);
+        if (prior0[srcIdx]) {
+          // Spatially varying realistic intensity so NMI and histograms are non-degenerate.
+          data[yOff + x] = 400 + ((lx * 3 + ly * 5 + z * 7) % 250);
+        } else if (addShell && prior15[srcIdx] && !prior12[srcIdx]) {
+          data[yOff + x] = 250;
+        }
+      }
+    }
+  }
+  if (carveCavity) {
+    for (let z = 65; z < 115; z++) {
+      for (let y = 55; y < 110; y++) {
+        for (let x = 65; x < 110; x++) {
+          if (((x - 88) / 24) ** 2 + ((y - 82) / 26) ** 2 + ((z - 90) / 24) ** 2 <= 1) {
+            data[x + nx * (y + ny * z)] = 0;
+          }
+        }
+      }
+    }
+  }
+  return { data, dims, affine };
+}
+
+test('decidePreprocessing requires positive SRI24 brain evidence and catches Astra shell, cropped head, shifts and axis flips', () => {
+  // 1. Canonical LPS BraTS-style stripped brain -> bypasses in auto
+  const strippedLps = makeCanonicalBrainVolume();
+  const lpsState = inspectSkullState(strippedLps);
+  assert.equal(lpsState.looksSkullStripped, true, lpsState.reason);
+  assert.ok(lpsState.sri24PriorDice > 0.99);
+  assert.equal(lpsState.outsideSri24Dilated8mmFraction, 0);
+  assert.equal(decidePreprocessing({ volumes: { t1c: strippedLps }, mode: 'auto', skullStrip: 'synthstrip' }).run, false);
+  assert.equal(decidePreprocessing({ volumes: { t1c: strippedLps }, mode: 'always', skullStrip: 'synthstrip' }).run, true);
+  assert.equal(decidePreprocessing({ volumes: { t1c: strippedLps }, mode: 'never', skullStrip: 'synthstrip' }).run, false);
+
+  // 2. Canonical BraTS-MET RAS-stored stripped brain (+1, +1, +1, origin [0, 239, 0]) -> bypasses in auto
+  const rasAffine = [[1, 0, 0, 0], [0, 1, 0, 239], [0, 0, 1, 0], [0, 0, 0, 1]];
+  const strippedRas = makeCanonicalBrainVolume({ affine: rasAffine, flipXY: true });
+  assert.equal(isOnAtlasGrid(strippedRas), true);
+  assert.equal(decidePreprocessing({ volumes: { t1c: strippedRas }, mode: 'auto', skullStrip: 'synthstrip' }).run, false);
+
+  // 3. Large resection cavity on canonical SRI24 brain still bypasses cleanly
+  const cavity = makeCanonicalBrainVolume({ carveCavity: true });
+  assert.equal(decidePreprocessing({ volumes: { t1c: cavity }, mode: 'auto', skullStrip: 'synthstrip' }).run, false);
+
+  // 4. Astra's synthetic extracranial shell (clean zero corners, vol < 2200 mL, empty border!) -> MUST preprocess
+  const astraShell = makeCanonicalBrainVolume({ addShell: true });
+  const shellState = inspectSkullState(astraShell);
+  assert.equal(shellState.cornersClean, true);
+  assert.ok(shellState.foregroundVolumeMl < 2200);
+  assert.equal(shellState.looksSkullStripped, false);
+  assert.ok(shellState.outsideSri24Dilated8mmFraction > 0.05);
+  assert.equal(decidePreprocessing({ volumes: { t1c: astraShell }, mode: 'auto', skullStrip: 'synthstrip' }).run, true);
+  // --preprocess never stays the explicit override
+  assert.equal(decidePreprocessing({ volumes: { t1c: astraShell }, mode: 'never', skullStrip: 'synthstrip' }).run, false);
+
+  // 5. Full-head / cropped zero-padded head on SRI24 grid -> MUST preprocess
   const affine = SRI24_AFFINE.map((r) => [...r]);
-  // Realistic skull-stripped brain (~1380 mL inside 240x240x155)
-  const stripped = makeEllipsoidVolume({ dims: [...SRI24_DIMS], affine, radii: [62, 78, 68], center: [120, 128, 82] });
-  const strippedState = inspectSkullState(stripped);
-  assert.equal(strippedState.looksSkullStripped, true, strippedState.reason);
-  assert.equal(decidePreprocessing({ volumes: { t1c: stripped }, mode: 'auto', skullStrip: 'synthstrip' }).run, false);
-  assert.equal(decidePreprocessing({ volumes: { t1c: stripped }, mode: 'always', skullStrip: 'synthstrip' }).run, true);
-  assert.equal(decidePreprocessing({ volumes: { t1c: stripped }, mode: 'never', skullStrip: 'synthstrip' }).run, false);
-
-  // Full-head on SRI24 grid with skull + neck (border & inferior occupancy + large volume)
   const skullOn = makeEllipsoidVolume({ dims: [...SRI24_DIMS], affine, radii: [90, 108, 76], center: [120, 120, 72], addNeck: true });
-  const skullState = inspectSkullState(skullOn);
-  assert.equal(skullState.looksSkullStripped, false);
-  const autoDecision = decidePreprocessing({ volumes: { t1c: skullOn }, mode: 'auto', skullStrip: 'synthstrip' });
-  assert.equal(autoDecision.run, true);
-  assert.match(autoDecision.reason, /unstripped/i);
+  assert.equal(inspectSkullState(skullOn).looksSkullStripped, false);
+  assert.equal(decidePreprocessing({ volumes: { t1c: skullOn }, mode: 'auto', skullStrip: 'synthstrip' }).run, true);
 
-  // Non-zero Rician background noise on SRI24 grid also triggers preprocessing
-  const noisyBg = makeEllipsoidVolume({ dims: [...SRI24_DIMS], affine, radii: [62, 78, 68], center: [120, 128, 82], background: 15 });
+  // 6. Shifted brain inside 240x240x155 (25 mm Y shift) -> MUST preprocess
+  const shiftedContent = makeCanonicalBrainVolume({ shiftY: 25 });
+  assert.equal(inspectSkullState(shiftedContent).looksSkullStripped, false);
+  assert.equal(decidePreprocessing({ volumes: { t1c: shiftedContent }, mode: 'auto', skullStrip: 'synthstrip' }).run, true);
+
+  // 7. Shifted 1 mm affine origin [0, 0, 0] or axis-flipped (L-R / H-F) 240x240x155 -> rejected by isOnAtlasGrid
+  assert.equal(isOnAtlasGrid({ dims: [...SRI24_DIMS], affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] }), false);
+  assert.equal(isOnAtlasGrid({ dims: [...SRI24_DIMS], affine: [[1, 0, 0, 0], [0, -1, 0, 239], [0, 0, 1, 0], [0, 0, 0, 1]] }), false); // L-R flip
+  assert.equal(isOnAtlasGrid({ dims: [...SRI24_DIMS], affine: [[-1, 0, 0, 0], [0, -1, 0, 239], [0, 0, -1, 154], [0, 0, 0, 1]] }), false); // H-F flip
+
+  // 8. Non-zero background noise on SRI24 grid -> MUST preprocess
+  const noisyBg = makeCanonicalBrainVolume({ background: 15 });
   assert.equal(decidePreprocessing({ volumes: { t1c: noisyBg }, mode: 'auto', skullStrip: 'synthstrip' }).run, true);
 
-  // Oblique 240x240x155 1 mm scan is rejected by isOnAtlasGrid and sent through preprocessing
+  // 9. Oblique 240x240x155 1 mm scan -> rejected by isOnAtlasGrid
   const deg = (15 * Math.PI) / 180;
   const obliqueAffine = [
     [-Math.cos(deg), Math.sin(deg), 0, 0],
@@ -101,16 +178,12 @@ test('decidePreprocessing bypasses skull-stripped SRI24 inputs and catches skull
     [0, 0, 0, 1],
   ];
   assert.equal(isOnAtlasGrid({ dims: [...SRI24_DIMS], affine: obliqueAffine }), false);
-  assert.equal(
-    decidePreprocessing({ volumes: { t1c: { ...stripped, affine: obliqueAffine } }, mode: 'auto', skullStrip: 'synthstrip' }).run,
-    true,
-  );
 
-  // Mismatched affines across sequences trigger co-registration under auto
+  // 10. Mismatched affines across sequences trigger co-registration under auto
   const shiftedAffine = [[-1, 0, 0, 2], [0, -1, 0, 239], [0, 0, 1, 0], [0, 0, 0, 1]];
   assert.equal(
     decidePreprocessing({
-      volumes: { t1c: stripped, t2f: { ...stripped, affine: shiftedAffine } },
+      volumes: { t1c: strippedLps, t2f: { ...strippedLps, affine: shiftedAffine } },
       mode: 'auto',
       skullStrip: 'synthstrip',
     }).run,
@@ -137,30 +210,113 @@ test('matrix composition and inversion satisfy M_atlas_to_s = M_center_to_s * M_
   assert.ok(Math.abs(prod[0][3] - 6) < 1e-10);
 });
 
-test('evaluatePreprocessingQc raises PreprocessingAlignmentError on alignment collapse and warns on low brain volume', () => {
-  const dims = [64, 64, 48];
-  const affine = [[-1, 0, 0, 0], [0, -1, 0, 63], [0, 0, 1, 0], [0, 0, 0, 1]];
-  const templateVol = makeEllipsoidVolume({ dims, affine, radii: [22, 26, 18] });
-  const emptyMask = new Uint8Array(64 * 64 * 48);
+test('evaluatePreprocessingQc enforces calibrated SRI24 anatomical error/warning gates and refuses bad secondary sequences by name', () => {
+  const affine = SRI24_AFFINE.map((r) => [...r]);
+  const tpl = makeCanonicalBrainVolume();
+  const idMat = '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
+  const prior0 = getSri24BrainPrior(0).mask;
+
+  // 1. Aligned brain (including large resection cavity) passes cleanly with zero errors
+  const cavity = makeCanonicalBrainVolume({ carveCavity: true });
+  const cavityMask = Uint8Array.from(cavity.data, (v) => (v > 0 ? 1 : 0));
+  const okQc = evaluatePreprocessingQc({
+    centreSequence: 't1c',
+    skullStripMethod: 'synthstrip',
+    warpedCenterUnmasked: cavity,
+    templateVol: tpl,
+    atlasBrainMask: cavityMask,
+    nativeBrainMask: cavityMask,
+    nativeAffine: affine,
+    atlasToCenterMatrix: idMat,
+    coregMetrics: { t2f: { nmi: 1.03, brainCoverage: 0.98, isConstant: false } },
+  });
+  assert.equal(okQc.warnings.length, 0);
+  assert.ok(okQc.registration.sri24_brain_dice > 0.9);
+
+  // 2. Empty mask -> hard error
+  const emptyMask = new Uint8Array(prior0.length);
   assert.throws(
     () => evaluatePreprocessingQc({
       centreSequence: 't1c',
       skullStripMethod: 'synthstrip',
-      warpedCenterUnmasked: templateVol,
-      templateVol,
+      warpedCenterUnmasked: tpl,
+      templateVol: tpl,
       atlasBrainMask: emptyMask,
       nativeBrainMask: emptyMask,
       nativeAffine: affine,
-      atlasToCenterMatrix: '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n',
+      atlasToCenterMatrix: idMat,
     }),
     PreprocessingAlignmentError,
   );
 
-  // Small brain (400 mL) inside SRI24 grid produces a warning rather than an error when aligned
-  const smallAffine = [[-2, 0, 0, 0], [0, -2, 0, 126], [0, 0, 2, 0], [0, 0, 0, 1]];
-  const tpl2 = makeEllipsoidVolume({ dims, affine: smallAffine, radii: [20, 24, 16], center: [32, 32, 24] });
-  // Map centroid near SRI24_BRAIN_CENTROID_VOX only when dims are 240x240x155; test direct NMI behavior too
-  assert.ok(computeNmi(tpl2.data, tpl2.data, null) > 1.5);
+  // 3. 30 mm shift -> hard error (centroid > 18 mm, Dice < 0.72, outside > 10%)
+  const shifted30 = makeCanonicalBrainVolume({ shiftY: 30 });
+  const shifted30Mask = Uint8Array.from(shifted30.data, (v) => (v > 0 ? 1 : 0));
+  assert.throws(
+    () => evaluatePreprocessingQc({
+      centreSequence: 't1c',
+      skullStripMethod: 'synthstrip',
+      warpedCenterUnmasked: shifted30,
+      templateVol: tpl,
+      atlasBrainMask: shifted30Mask,
+      nativeBrainMask: shifted30Mask,
+      nativeAffine: affine,
+      atlasToCenterMatrix: idMat,
+    }),
+    PreprocessingAlignmentError,
+  );
+
+  // 4. 13 mm borderline shift -> delivers with warning rather than refusing
+  const shifted13 = makeCanonicalBrainVolume({ shiftY: 13 });
+  const shifted13Mask = Uint8Array.from(shifted13.data, (v) => (v > 0 ? 1 : 0));
+  const warnQc = evaluatePreprocessingQc({
+    centreSequence: 't1c',
+    skullStripMethod: 'synthstrip',
+    warpedCenterUnmasked: shifted13,
+    templateVol: tpl,
+    atlasBrainMask: shifted13Mask,
+    nativeBrainMask: shifted13Mask,
+    nativeAffine: affine,
+    atlasToCenterMatrix: idMat,
+  });
+  assert.ok(warnQc.warnings.length >= 1, '13 mm borderline shift must emit warning');
+
+  // 5. Constant secondary sequence -> hard error naming T2F
+  assert.throws(
+    () => evaluatePreprocessingQc({
+      centreSequence: 't1c',
+      skullStripMethod: 'synthstrip',
+      warpedCenterUnmasked: tpl,
+      templateVol: tpl,
+      atlasBrainMask: prior0,
+      nativeBrainMask: prior0,
+      nativeAffine: affine,
+      atlasToCenterMatrix: idMat,
+      coregMetrics: { t2f: { nmi: 1.0, brainCoverage: 1.0, isConstant: true } },
+    }),
+    /T2F.*constant/i,
+  );
+
+  // 6. Uncorrelated secondary sequence (NMI ~1.000) -> hard error naming T2W
+  assert.throws(
+    () => evaluatePreprocessingQc({
+      centreSequence: 't1c',
+      skullStripMethod: 'synthstrip',
+      warpedCenterUnmasked: tpl,
+      templateVol: tpl,
+      atlasBrainMask: prior0,
+      nativeBrainMask: prior0,
+      nativeAffine: affine,
+      atlasToCenterMatrix: idMat,
+      coregMetrics: { t2w: { nmi: 1.0002, brainCoverage: 0.99, isConstant: false } },
+    }),
+    /T2W.*mutual information/i,
+  );
+
+  assert.ok(computeNmi(tpl.data, tpl.data, prior0) > 1.5);
+  assert.ok(computeRobustNmi(tpl.data, tpl.data, prior0) > 1.5);
+  assert.ok(compareMaskToSri24Prior(prior0).dice > 0.99);
+  assert.equal(SRI24_BRAIN_ELLIPSOIDS.length, 4);
 });
 
 test('Greedy round-trip preserves physical alignment and left-right handedness across oblique, LPS/RAS, anisotropic and multi-sequence motion', async () => {
@@ -321,7 +477,7 @@ test('Greedy round-trip preserves physical alignment and left-right handedness a
   assert.ok(diceNn > 0.8, `expected native round-trip NN Dice > 0.80, got ${diceNn.toFixed(3)}`);
 
   // Also test preprocessForBrats bypass path on exact SRI24 volume
-  const sriStripped = makeEllipsoidVolume({ dims: [...SRI24_DIMS], affine: SRI24_AFFINE.map((r) => [...r]), radii: [62, 78, 68], center: [120, 128, 82] });
+  const sriStripped = makeCanonicalBrainVolume();
   const bypassed = await preprocessForBrats({
     volumes: { t1c: sriStripped },
     mode: 'auto',

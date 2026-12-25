@@ -30,7 +30,7 @@ import {
   translationGreedyMatrix,
 } from './matrix.js';
 import { decodeRawNifti, encodeNiftiVolume } from './nifti.js';
-import { computeNmi, evaluatePreprocessingQc } from './qc.js';
+import { PreprocessingAlignmentError, computeNmi, computeRobustNmi, evaluatePreprocessingQc } from './qc.js';
 
 export const DEFAULT_RIGID_ITERATIONS = '100x50x5';
 export const DEFAULT_COREG_ITERATIONS = '100x50x0';
@@ -74,6 +74,18 @@ export function foregroundCentroidRas(volume) {
 function geometricCenterRas(volume) {
   const [nx, ny, nz] = volume.dims;
   return applyAffinePoint(volume.affine, (nx - 1) / 2, (ny - 1) / 2, (nz - 1) / 2);
+}
+
+function isConstantData(data) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return !(max > min);
 }
 
 /**
@@ -307,6 +319,13 @@ export async function preprocessForBrats({
 
   const templateVol = decodeRawNifti(templateNii, 'sri24.nii');
   const cleanVolumes = Object.fromEntries(activeRoles.map((r) => [r, sanitizeVolume(selectedVolumes[r])]));
+  for (const role of activeRoles) {
+    if (isConstantData(cleanVolumes[role].data)) {
+      throw new PreprocessingAlignmentError(
+        `${role.toUpperCase()} image is constant or empty and cannot be preprocessed.`,
+      );
+    }
+  }
   const rawNii = Object.fromEntries(activeRoles.map((r) => [r, encodeNiftiVolume(cleanVolumes[r], `${r} native`)]));
   const secondaryRoles = activeRoles.filter((r) => r !== centreRole);
 
@@ -427,13 +446,23 @@ export async function preprocessForBrats({
   for (const role of secondaryRoles) {
     const secData = warpedUnmasked[role].data;
     let covered = 0;
+    let secMin = Infinity;
+    let secMax = -Infinity;
     for (let i = 0; i < atlasBrainMask.length; i++) {
-      if (atlasBrainMask[i] && secData[i] > 0) covered++;
+      if (!atlasBrainMask[i]) continue;
+      const v = secData[i];
+      if (v > 0) covered++;
+      if (Number.isFinite(v)) {
+        if (v < secMin) secMin = v;
+        if (v > secMax) secMax = v;
+      }
     }
-    const nmi = computeNmi(warpedCenterUnmasked.data, secData, atlasBrainMask);
+    const isConstant = !(secMax > secMin);
+    const nmi = isConstant ? 1.0 : computeRobustNmi(warpedCenterUnmasked.data, secData, atlasBrainMask, 32);
     coregMetrics[role] = {
       nmi: Number(nmi.toFixed(4)),
       brainCoverage: Number((brainVoxelCount > 0 ? covered / brainVoxelCount : 0).toFixed(4)),
+      isConstant,
     };
   }
 

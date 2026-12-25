@@ -108,21 +108,58 @@ export async function downloadPreprocessAssets({ cacheDir, onProgress = () => {}
   return paths;
 }
 
+export async function checkPreprocessRuntimes() {
+  const runtimes = [];
+
+  try {
+    await getGreedyApi();
+    runtimes.push({ id: 'greedy', present: true });
+  } catch (error) {
+    runtimes.push({ id: 'greedy', present: false, error: error instanceof Error ? error.message : String(error) });
+  }
+
+  try {
+    await getBetRuntime();
+    runtimes.push({ id: 'bet', present: true });
+  } catch (error) {
+    runtimes.push({ id: 'bet', present: false, error: error instanceof Error ? error.message : String(error) });
+  }
+
+  try {
+    const pkgUrl = import.meta.resolve('@brainchop/core/package.json');
+    await getMindgrab();
+    const jsBytes = await readFile(new URL('dist/brainchop-mindgrab.js', pkgUrl));
+    const wasmBytes = await readFile(new URL('dist/brainchop-mindgrab.wasm', pkgUrl));
+    if (!jsBytes.byteLength) throw new Error('brainchop-mindgrab.js is empty');
+    if (!WebAssembly.validate(wasmBytes)) throw new Error('brainchop-mindgrab.wasm is not valid WebAssembly');
+    await WebAssembly.compile(wasmBytes);
+    runtimes.push({ id: 'mindgrab', present: true });
+  } catch (error) {
+    runtimes.push({ id: 'mindgrab', present: false, error: error instanceof Error ? error.message : String(error) });
+  }
+
+  return runtimes;
+}
+
 export async function checkPreprocessAssets({ cacheDir } = {}) {
   const dir = resolve(cacheDir);
   const assets = [];
   for (const asset of PREPROCESS_ASSETS) {
     let ok = false;
+    let errorMessage = null;
     try {
       ok = await verifyAssetFile(join(dir, asset.filename), asset);
-    } catch {
+    } catch (error) {
       ok = false;
+      errorMessage = error instanceof Error ? error.message : String(error);
     }
-    assets.push({ id: asset.id, filename: asset.filename, present: ok });
+    assets.push({
+      id: asset.id,
+      filename: asset.filename,
+      present: ok,
+      ...(errorMessage ? { error: errorMessage } : {}),
+    });
   }
-  // Also verify Greedy WASM and BET WASM load cleanly offline.
-  await getGreedyApi();
-  await getBetRuntime();
   return assets;
 }
 

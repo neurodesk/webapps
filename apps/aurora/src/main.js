@@ -333,7 +333,8 @@ async function load(chosen, signal) {
     await show();
   } catch (error) {
     const cancelled = error.name === "AbortError";
-    end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
+    const kept = t1cFile ? ` (kept ${t1cFile.name})` : "";
+    end(current, cancelled ? `Loading cancelled${kept}` : `${error.message}${kept}`, { success: false, error: !cancelled });
     if (signal) throw error;
   } finally {
     signal?.removeEventListener("abort", abort);
@@ -356,8 +357,21 @@ $("imageInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (chosen.length) void importFiles(chosen);
 });
+function invalidateResultsOnSettingChange() {
+  refreshControls();
+  if (!result) return;
+  clearResults();
+  if (t1cFile) {
+    status(`Settings changed · ${t1cFile.name} ready to re-run`);
+    void show();
+  }
+}
+
 bindFileDrop($("dropZone"), importFiles);
-$("preprocess").addEventListener("change", () => refreshControls());
+$("preprocess").addEventListener("change", invalidateResultsOnSettingChange);
+$("skullStrip").addEventListener("change", invalidateResultsOnSettingChange);
+$("threshold").addEventListener("change", invalidateResultsOnSettingChange);
+$("backend").addEventListener("change", invalidateResultsOnSettingChange);
 
 const exampleControl = createExampleSelector({
   examples,

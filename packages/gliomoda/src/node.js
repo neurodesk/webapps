@@ -13,6 +13,7 @@ import {
   PREPROCESS_ASSETS,
   backprojectProbabilitiesNode,
   checkPreprocessAssets,
+  checkPreprocessRuntimes,
   downloadPreprocessAssets,
   preprocessForBratsNode,
   readNativeNiftiNode,
@@ -163,15 +164,22 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
   const models = [];
   for (const asset of BUNDLED_MODELS) {
     let ok = false;
+    let errorMessage = null;
     try {
       ok = await verifiedFile(join(dir, asset.filename), asset);
-    } catch {
+    } catch (error) {
       ok = false;
+      errorMessage = error instanceof Error ? error.message : String(error);
     }
-    models.push({ id: asset.id, filename: asset.filename, present: ok });
+    models.push({ id: asset.id, filename: asset.filename, present: ok, ...(errorMessage ? { error: errorMessage } : {}) });
   }
   const preprocessAssets = await checkPreprocessAssets({ cacheDir: dir });
+  const preprocessRuntimes = await checkPreprocessRuntimes();
+  const ok = models.every((m) => m.present)
+    && preprocessAssets.every((a) => a.present)
+    && preprocessRuntimes.every((r) => r.present);
   return {
+    ok,
     app: 'gliomoda',
     version: packageJson.version,
     executable: process.execPath,
@@ -183,6 +191,7 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
     cacheDir: dir,
     models,
     preprocessAssets,
+    preprocessRuntimes,
   };
 }
 

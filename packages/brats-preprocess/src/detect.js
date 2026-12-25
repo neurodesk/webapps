@@ -1,5 +1,17 @@
 // Atlas-grid and skull-stripped detection for --preprocess auto|always|never.
+//
+// Auto-bypass requires POSITIVE evidence that every input is already in canonical BraTS/SRI24
+// position AND skull-stripped:
+//   1. Exact 240 x 240 x 155 dimensions, 1 mm isotropic diagonal affine, right-handed (+Z superior),
+//      and canonical BraTS/SRI24 origin (LPS [0, 239, 0] or BraTS-MET RAS [0, 239, 0] / [-239, 0, 0]).
+//   2. Clean near-zero background on all 8 corners and >= 70% background occupancy.
+//   3. Plausible brain foreground volume (300..2200 mL), virtually empty outer boundary faces (< 1%),
+//      and low inferior neck-slab occupancy (< 5%).
+//   4. Positive anatomical agreement with the SRI24 brain prior: Dice >= 0.80, <= 2% foreground
+//      outside the +8 mm dilated SRI24 brain envelope, and centroid within 12 mm of SRI24 brain centre.
+// When in doubt, `auto` runs preprocessing; `--preprocess never` remains the explicit override.
 import { determinant3 } from './matrix.js';
+import { compareMaskToSri24Prior } from './sri24-prior.js';
 import { SRI24_DIMS } from './template.js';
 
 export const PREPROCESS_MODES = Object.freeze(['auto', 'always', 'never']);
@@ -8,6 +20,13 @@ export const SKULL_STRIP_METHODS = Object.freeze(['synthstrip', 'bet', 'mindgrab
 // Centre-sequence priority when T1c is absent (GlioMODA): T1-weighted sequences first so
 // rigid registration to the T1 SRI24 template and skull stripping get highest anatomical contrast.
 export const CENTRE_PRIORITY = Object.freeze(['t1c', 't1n', 't2f', 't2w']);
+
+const CANONICAL_LPS_ORIGIN = Object.freeze([0, 239, 0]);
+const CANONICAL_RAS_ORIGINS = Object.freeze([
+  Object.freeze([0, 239, 0]),
+  Object.freeze([-239, 0, 0]),
+]);
+const ORIGIN_TOL_MM = 3.0;
 
 export function validatePreprocessMode(mode = 'auto') {
   if (!PREPROCESS_MODES.includes(mode)) {
@@ -50,9 +69,18 @@ export function affinesMatch(a, b, tol = 1e-5) {
   return true;
 }
 
+function originMatches(affine, target, tol = ORIGIN_TOL_MM) {
+  return Math.abs(affine[0][3] - target[0]) <= tol
+    && Math.abs(affine[1][3] - target[1]) <= tol
+    && Math.abs(affine[2][3] - target[2]) <= tol;
+}
+
 /**
- * True iff the volume is 3D with dims 240 x 240 x 155 and a cardinal (axis-aligned),
- * 1 mm isotropic, non-degenerate affine (matching BraTS/SRI24 atlas grid requirements).
+ * True iff the volume is 3D with dims 240 x 240 x 155, a cardinal (diagonal) 1 mm isotropic
+ * right-handed (+Z superior) affine, and a canonical BraTS/SRI24 origin:
+ *   - LPS (-1, -1, +1) with origin [0, 239, 0] (CaPTk / UPENN-GBM / BraTS-GLI / brainles)
+ *   - BraTS-MET RAS (+1, +1, +1) with origin [0, 239, 0] or [-239, 0, 0]
+ * Rejects oblique, axis-flipped (L-R or H-F), and arbitrarily shifted 240x240x155 volumes.
  */
 export function isOnAtlasGrid(volume) {
   if (!volume || !Array.isArray(volume.dims) || volume.dims.length !== 3) return false;
@@ -65,25 +93,25 @@ export function isOnAtlasGrid(volume) {
   if (Math.abs(det) < 1e-6) return false;
   const spacing = voxelSpacingMm(a);
   if (spacing.some((s) => Math.abs(s - 1) > 1e-3)) return false;
-  // Require axis-aligned (diagonal) 3x3 linear block so an oblique 240x240x155 scan is never
-  // mistaken for an atlas-registered volume.
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 3; c++) {
       if (r !== c && Math.abs(a[r][c]) > 1e-3) return false;
     }
   }
-  return true;
+  // Reject head-foot flip (a[2][2] < 0) and left-right reflection (det < 0).
+  if (a[2][2] <= 0 || det <= 0) return false;
+  const isLps = a[0][0] < 0 && a[1][1] < 0;
+  const isRas = a[0][0] > 0 && a[1][1] > 0;
+  if (isLps) return originMatches(a, CANONICAL_LPS_ORIGIN);
+  if (isRas) return CANONICAL_RAS_ORIGINS.some((o) => originMatches(a, o));
+  return false;
 }
 
 /**
- * Conservatively determine whether an atlas-grid volume (240 x 240 x 155, 1 mm) is already
- * skull-stripped. A skull-on image on the SRI24 grid fails one or more of:
- *   - clean zeroed background on all 8 corners and >= 70% of voxels
- *   - plausible skull-stripped foreground volume (300..2200 mL vs 2500..7000 mL for head+skull)
- *   - virtually empty 6 outer volume boundary faces (< 1% foreground; rejects background noise and neck)
- *   - low inferior neck-slab occupancy (< 5% foreground in the bottom 8 slices)
- * When uncertain, returns looksSkullStripped: false so auto mode runs preprocessing instead of
- * silently feeding a skull-on scan into a BraTS model.
+ * Conservatively determine whether a canonical SRI24-grid volume (240 x 240 x 155, 1 mm) is
+ * already skull-stripped. Requires positive agreement with the anatomical SRI24 brain prior
+ * (high overlap, <= 2% foreground outside +8 mm dilation, centered near SRI24 brain centroid)
+ * in addition to clean corners, plausible volume, and empty boundary faces.
  */
 export function inspectSkullState(volume) {
   const { data, dims, affine } = volume;
@@ -105,6 +133,9 @@ export function inspectSkullState(volume) {
       bgFraction: 1,
       borderForegroundFraction: 0,
       inferiorSlabFraction: 0,
+      sri24PriorDice: 0,
+      outsideSri24Dilated8mmFraction: 1,
+      centroidOffsetMm: Infinity,
       cornersClean: false,
       reason: 'Image is constant or empty.',
     };
@@ -125,12 +156,12 @@ export function inspectSkullState(volume) {
   const eps = 1e-5 * span;
   const cornersClean = corners.every((v) => Math.abs(v - bg) <= eps) && Math.abs(bg) <= 1e-3 * span;
 
+  const fgMask = new Uint8Array(n);
   let foregroundVoxels = 0;
   let borderVoxels = 0;
   let borderForeground = 0;
   let inferiorVoxels = 0;
   let inferiorForeground = 0;
-  // Determine which end of the Z axis is inferior from affine[2][2].
   const zPositiveUp = affine[2][2] >= 0;
   const isInferior = (z) => (zPositiveUp ? z < 8 : z >= nz - 8);
 
@@ -144,7 +175,10 @@ export function inspectSkullState(volume) {
       const yOff = zOff + y * nx;
       for (let x = 0; x < nx; x++) {
         const isFg = Math.abs(data[yOff + x] - bg) > eps;
-        if (isFg) foregroundVoxels++;
+        if (isFg) {
+          fgMask[yOff + x] = 1;
+          foregroundVoxels++;
+        }
         if (onZBorder || onYBorder || x === 0 || x === nx - 1) {
           borderVoxels++;
           if (isFg) borderForeground++;
@@ -162,7 +196,13 @@ export function inspectSkullState(volume) {
   const borderForegroundFraction = borderVoxels ? borderForeground / borderVoxels : 0;
   const inferiorSlabFraction = inferiorVoxels ? inferiorForeground / inferiorVoxels : 0;
 
-  let reason = 'Appears skull-stripped on the SRI24 grid.';
+  const flipXY = affine[0][0] > 0 && affine[1][1] > 0;
+  const prior = compareMaskToSri24Prior(fgMask, dims, { flipXY });
+  const sri24PriorDice = prior?.dice ?? 0;
+  const outsideSri24Dilated8mmFraction = prior?.outsideDilated8mmFraction ?? 1;
+  const centroidOffsetMm = prior?.centroidOffsetMm ?? Infinity;
+
+  let reason = 'Appears skull-stripped in canonical SRI24 position.';
   let looksSkullStripped = true;
   if (!cornersClean) {
     looksSkullStripped = false;
@@ -182,6 +222,15 @@ export function inspectSkullState(volume) {
   } else if (inferiorSlabFraction >= 0.05) {
     looksSkullStripped = false;
     reason = `Inferior neck/skull-base slab has ${(inferiorSlabFraction * 100).toFixed(1)}% foreground occupancy.`;
+  } else if (outsideSri24Dilated8mmFraction > 0.02) {
+    looksSkullStripped = false;
+    reason = `${(outsideSri24Dilated8mmFraction * 100).toFixed(1)}% of foreground lies outside the dilated SRI24 brain envelope (extracranial tissue or misalignment).`;
+  } else if (sri24PriorDice < 0.8) {
+    looksSkullStripped = false;
+    reason = `Foreground overlap with the SRI24 brain envelope is low (Dice ${sri24PriorDice.toFixed(3)} < 0.800).`;
+  } else if (centroidOffsetMm > 12) {
+    looksSkullStripped = false;
+    reason = `Foreground centre is offset ${centroidOffsetMm.toFixed(1)} mm from the SRI24 brain centre (limit 12 mm).`;
   }
 
   return {
@@ -190,6 +239,9 @@ export function inspectSkullState(volume) {
     bgFraction: Number(bgFraction.toFixed(4)),
     borderForegroundFraction: Number(borderForegroundFraction.toFixed(4)),
     inferiorSlabFraction: Number(inferiorSlabFraction.toFixed(4)),
+    sri24PriorDice,
+    outsideSri24Dilated8mmFraction,
+    centroidOffsetMm,
     cornersClean,
     reason,
   };
@@ -197,8 +249,8 @@ export function inspectSkullState(volume) {
 
 /**
  * Decide whether BraTS preprocessing should run for a map of `{ role: volume }`.
- * Guarantees that under `auto`, inputs already on the exact 240x240x155 1 mm SRI24 grid
- * AND skull-stripped take the untouched legacy path for byte-identical outputs.
+ * Guarantees that under `auto`, inputs already on the exact 240x240x155 1 mm canonical SRI24
+ * grid AND skull-stripped take the untouched legacy path for byte-identical outputs.
  */
 export function decidePreprocessing({ volumes, mode = 'auto', skullStrip = 'synthstrip' }) {
   validatePreprocessMode(mode);
@@ -220,7 +272,7 @@ export function decidePreprocessing({ volumes, mode = 'auto', skullStrip = 'synt
       const dims = Array.isArray(vol?.dims) ? vol.dims.join('×') : 'invalid';
       return {
         run: true,
-        reason: `${role.toUpperCase()} (${dims}) is not on the 240×240×155 1 mm cardinal SRI24 grid.`,
+        reason: `${role.toUpperCase()} (${dims}) is not on the canonical 240×240×155 1 mm SRI24 grid.`,
         inspections: {},
       };
     }
@@ -236,7 +288,7 @@ export function decidePreprocessing({ volumes, mode = 'auto', skullStrip = 'synt
   if (skullStrip === 'none') {
     return {
       run: false,
-      reason: 'Inputs already match the 240×240×155 1 mm atlas grid (--skull-strip none).',
+      reason: 'Inputs already match the canonical 240×240×155 1 mm SRI24 grid (--skull-strip none).',
       inspections: {},
     };
   }
@@ -248,7 +300,7 @@ export function decidePreprocessing({ volumes, mode = 'auto', skullStrip = 'synt
     if (!state.looksSkullStripped) {
       return {
         run: true,
-        reason: `${role.toUpperCase()} is on the 240×240×155 grid but appears unstripped (${state.reason}).`,
+        reason: `${role.toUpperCase()} is on the 240×240×155 grid but requires preprocessing (${state.reason}).`,
         inspections,
       };
     }
@@ -256,7 +308,7 @@ export function decidePreprocessing({ volumes, mode = 'auto', skullStrip = 'synt
 
   return {
     run: false,
-    reason: 'Inputs are on the 240×240×155 1 mm atlas grid and appear skull-stripped.',
+    reason: 'Inputs are in canonical SRI24 position and appear skull-stripped.',
     inspections,
   };
 }

@@ -13,6 +13,7 @@ import {
   PREPROCESS_ASSETS,
   backprojectProbabilitiesNode,
   checkPreprocessAssets,
+  checkPreprocessRuntimes,
   downloadPreprocessAssets,
   preprocessForBratsNode,
   readNativeNiftiNode,
@@ -122,15 +123,22 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
   const bundled = [];
   for (const asset of MODELS) {
     let ok = false;
+    let errorMessage = null;
     try {
       ok = await verifiedFile(join(dir, asset.filename), asset);
-    } catch {
+    } catch (error) {
       ok = false;
+      errorMessage = error instanceof Error ? error.message : String(error);
     }
-    bundled.push({ id: asset.id, filename: asset.filename, present: ok });
+    bundled.push({ id: asset.id, filename: asset.filename, present: ok, ...(errorMessage ? { error: errorMessage } : {}) });
   }
   const preprocessAssets = await checkPreprocessAssets({ cacheDir: dir });
+  const preprocessRuntimes = await checkPreprocessRuntimes();
+  const ok = bundled.every((m) => m.present)
+    && preprocessAssets.every((a) => a.present)
+    && preprocessRuntimes.every((r) => r.present);
   return {
+    ok,
     app: 'aurora',
     version: packageJson.version,
     executable: process.execPath,
@@ -142,6 +150,7 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
     cacheDir: dir,
     models: bundled,
     preprocessAssets,
+    preprocessRuntimes,
   };
 }
 

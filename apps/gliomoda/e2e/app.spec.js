@@ -71,7 +71,7 @@ test("an off-grid image is accepted in Auto mode and refused by name in Never mo
   await page.locator("#preprocess").selectOption("never");
   await expect(page.locator("#skullStrip")).toBeDisabled();
   await page.locator("#imageInput").setInputFiles(offGridFile);
-  await expect(page.locator("#statusText")).toHaveText("mni_t1c.nii is 182 × 218 × 182 at 1.00 × 1.00 × 1.00 mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.");
+  await expect(page.locator("#statusText")).toContainText("mni_t1c.nii is 182 × 218 × 182 at 1.00 × 1.00 × 1.00 mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.");
 });
 
 // The untagged run: the default model without mirroring, on the CPU (CI's headless Chromium has no
