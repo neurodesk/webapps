@@ -26,7 +26,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { MAX_DECODED_BYTES, interleaveRgb, nucleiCsv, nucleiCsv3D, readImage, writeLabelsTiff } from "./image-io.js";
 import { DEFAULT_MODEL_ID, MODEL_ASSETS, MODEL_IDS, manifest, resolveModel } from "./models.js";
 import { outputName, segmentationSettings } from "./settings.js";
-import { automaticTiles, segment } from "./stardist.js";
+import { assertFinitePixels, automaticTiles, segment } from "./stardist.js";
 import { automaticTiles3D, segment3D } from "./stardist3d.js";
 
 // Unconditionally disable ONNX Runtime telemetry before lazily importing onnxruntime-node.
@@ -885,6 +885,7 @@ function prepareInputForModel(image, name, model, settings) {
     if (!source) {
       throw new Error(`${name} has ${image.stack.channels.length} channels; channel ${settings.channel} does not exist.`);
     }
+    assertFinitePixels(source.data, name);
     const nTiles = settings.tiles ? [settings.tiles, settings.tiles, settings.tiles] : automaticTiles3D(image.stack.depth, image.height, image.width, model);
     return { data: source.data, depth: image.stack.depth, channelLabel: source.label, nTiles };
   }
@@ -893,6 +894,7 @@ function prepareInputForModel(image, name, model, settings) {
       throw new Error(`${model.name} requires a 3-channel RGB image; ${name} is not an RGB image.`);
     }
     const rgb = interleaveRgb(image.planes.slice(0, 3));
+    assertFinitePixels(rgb, name);
     const nTiles = settings.tiles ? [settings.tiles, settings.tiles] : automaticTiles(image.height, image.width);
     return { data: rgb, depth: 1, channelLabel: "RGB", nTiles };
   }
@@ -900,6 +902,7 @@ function prepareInputForModel(image, name, model, settings) {
   if (!source) {
     throw new Error(`${name} has ${image.planes.length} channels; channel ${settings.channel} does not exist.`);
   }
+  assertFinitePixels(source.data, name);
   const nTiles = settings.tiles ? [settings.tiles, settings.tiles] : automaticTiles(image.height, image.width);
   return { data: source.data, depth: 1, channelLabel: source.label, nTiles };
 }
