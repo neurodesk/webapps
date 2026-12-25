@@ -590,6 +590,30 @@ test('disclosure audit hides primary/secondary split, aligns k-anonymity with ex
   assert.equal(pairRes.stats['Suppressed Cells'], splitRes.stats['Suppressed Cells']);
   assert.equal(pairRes.details.suppressedCells, 4, 'Must count final masked interior + marginal cells directly');
 
+  // 1b) [2,2,2] vs [1,1,4] with kThreshold=5, minCellCount=5: neither severity nor chart buckets may reveal minK >= 2
+  const makeGenderSplit = counts => {
+    const rows = [];
+    const genders = [8532, 8507, 0];
+    let pid = 1;
+    counts.forEach((cnt, gi) => {
+      for (let i = 0; i < cnt; i += 1) {
+        rows.push([pid, genders[gi], yr - 25, 8527, 0]);
+        pid += 1;
+      }
+    });
+    return runDisclosureAudit({
+      tableNames: ['person'],
+      tables: { person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], rows) },
+    }, { kThreshold: 5, minCellCount: 5, randomSeed: 1 });
+  };
+  const res222 = makeGenderSplit([2, 2, 2]);
+  const res114 = makeGenderSplit([1, 1, 4]);
+  assert.deepEqual(res222.details.table.rows, res114.details.table.rows);
+  assert.deepEqual(res222.rows, res114.rows, 'Finding severities must not distinguish [2,2,2] from [1,1,4]');
+  assert.deepEqual(res222.stats, res114.stats, 'Published KPIs must not distinguish [2,2,2] from [1,1,4]');
+  assert.deepEqual(res222.plot, res114.plot, 'k-anonymity chart must not expose zero Unique bucket when minK is suppressed');
+  assert.equal(res222.details.riskyClasses, '[suppressed]');
+
   // 2) death_datetime fallback when death_date column exists but is null
   const deathDtRes = runDisclosureAudit({
     tableNames: ['person', 'death'],
@@ -673,13 +697,13 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
   for (let i = 0; i < 10; i += 1) {
     phiRows.push(`12 Baker Street,0455123456,ABC1234,Jane Smith,PAT998877,${i < 5 ? repeatedUuid : 'unknown'}`);
   }
-  const singleFkRows = ['alias_ref,ehr_ref,other_ref,contact_text,status'];
+  const singleFkRows = ['alias_ref,ehr_ref,other_ref,contact_text,phone_year,status'];
   for (let i = 0; i < 10; i += 1) {
-    singleFkRows.push(`PAT998877,PAT998877,${i < 5 ? 'PAT998877' : 'unknown'},${i < 5 ? '+442079460958' : '+44 (0)20 7946 0958'},active`);
+    singleFkRows.push(`PAT998877,PAT998877,${i < 5 ? 'PAT998877' : 'unknown'},${i < 5 ? '+442079460958' : '+44 (0)20 7946 0958'},Call +44 20 7946 0958 2024,active`);
   }
   const patMapRows = ['patient_code,mixed_col'];
   for (let i = 0; i < 10; i += 1) {
-    patMapRows.push(`MAPID7788,${i < 5 ? repeatedUuid : 'unknown'}`);
+    patMapRows.push(`${i < 5 ? 'MAPID7788' : 'unknown'},${i < 5 ? repeatedUuid : 'unknown'}`);
   }
   const patMapRefRows = ['ext_ref,note'];
   for (let i = 0; i < 10; i += 1) {
@@ -715,7 +739,8 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
   assert.ok(!scan.csv.includes('PAT998877'), 'Mixed other_ref must not expose pooled identifier PAT998877');
   assert.ok(!scan.csv.includes('MAPID7788'));
   assert.ok(!scan.csv.includes('79460958'), 'International E.164 phone must be omitted/censored');
-  assert.ok(!scan.csv.includes('7946 0958'), 'Grouped international phone must be omitted/censored');
+  assert.ok(!scan.csv.includes('7946 0958'), 'Grouped international phone including trailing year must be omitted/censored');
+  assert.ok(!scan.transferCsv.includes('7946 0958'));
   assert.ok(!scan.csv.includes(repeatedUuid), 'Individual UUID in mixed column must be omitted from frequency output');
   assert.ok(!scan.transferCsv.includes(repeatedUuid));
   assert.ok(!scan.transferCsv.includes('PAT998877'));
@@ -742,12 +767,20 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
     ['MRNAB12345 seen in clinic.', '[REDACTED_MRN]', 'AB12345'],
     ['MRN:         1234567 admitted.', '[REDACTED_MRN]', '1234567'],
     ['MRN:\n1234567 admitted.', '[REDACTED_MRN]', '1234567'],
+    ['MRN\n1234567 admitted.', '[REDACTED_MRN]', '1234567'],
     ['Patient ID:\r\nABC12345 admitted.', '[REDACTED_MRN]', 'ABC12345'],
+    ['Patient ID\r\nABC12345 admitted.', '[REDACTED_MRN]', 'ABC12345'],
+    ['Patient ID1234567 admitted.', '[REDACTED_MRN]', '1234567'],
+    ['Unit No.123456 admitted.', '[REDACTED_MRN]', '123456'],
+    ['Account123456 billed.', '[REDACTED_MRN]', '123456'],
     ['Age:\n92 with chest pain.', '[REDACTED_AGE_90+]', '92'],
     ['Patient is 92    years old.', '[REDACTED_AGE_90+]', '92'],
+    ['Patient is 92\nyears old.', '[REDACTED_AGE_90+]', '92'],
     ['Call +442079460958 for records.', '[REDACTED_PHONE]', '79460958'],
     ['Call +44 (0)20 7946 0958 today.', '[REDACTED_PHONE]', '7946'],
     ['Call +44 20 7946 0958 2024-05-05.', '[REDACTED_PHONE] [REDACTED_DATE]', '7946'],
+    ['Call +44 20 7946 0958 2024.', '[REDACTED_PHONE] 2024.', '7946'],
+    ['Call +44 20 7946 0958 98 bpm.', '[REDACTED_PHONE] 98 bpm.', '7946'],
     ['Signed: J. Müller, MD', '[REDACTED_NAME]', 'Müller'],
     ['Signed: María del Río, MD', '[REDACTED_NAME]', 'Río'],
     ['Seen by Dr. van de Berg today.', '[REDACTED_NAME]', 'Berg'],
@@ -782,11 +815,13 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   assert.deepEqual(extractSafeNoteYear('31-APR-2023'), { year: '', unparsed: true });
   assert.deepEqual(extractSafeNoteYear('29 Feb 2024'), { year: '2024', unparsed: false });
 
-  // Linear-time adversarial age and surname-particle input guards (no quadratic backtracking)
+  // Linear-time adversarial age, surname-particle and phone-space input guards (no quadratic backtracking)
   const advAge = 'age  '.repeat(16000);
   const advParticle = `Dr. van de${' '.repeat(16000)}x`;
+  const advPhone = `+44${' '.repeat(32000)}20 7946 0958 2024`;
   const t0 = performance.now();
   scrubClinicalNoteText(advAge);
   scrubClinicalNoteText(advParticle);
-  assert.ok(performance.now() - t0 < 500, 'Adversarial age and particle strings must scrub in linear time');
+  scrubClinicalNoteText(advPhone);
+  assert.ok(performance.now() - t0 < 500, 'Adversarial age, particle and phone strings must scrub in linear time');
 });

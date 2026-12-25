@@ -368,23 +368,11 @@ const PHI_TEXT_RULES = [
     label: 'MRN / medical record or account ID',
     severity: 'HIGH',
     token: '[REDACTED_MRN]',
-    // Catches directly attached digits after unambiguous labels (MRN1234567, MR#1234567, PatientID12345)
-    // and labeled IDs with arbitrary formatting whitespace (MRN:         1234567, **MRN:** 7654321, MRN is 7654321).
+    // Catches directly attached IDs (MRN1234567, MRNAB12345, Patient ID1234567, Unit No.123456, Account123456),
+    // multiline labels (MRN\n1234567, Patient ID\r\nABC12345, MRN:\n1234567), Markdown-bold (**MRN:** 7654321),
+    // and arbitrarily spaced labels (MRN:         1234567) in linear time.
     // Requires >=1 digit so prose like "Patient identified" or "Patient Identification OK" never matches.
-    customScrub(text) {
-      let count = 0;
-      const attachedMrnRe = /\b(?:MRN|MR#|PatientID|PtID|Acct#?)(?=[A-Z0-9-]{4,20}\b)(?=[A-Z0-9-]{0,19}\d)[A-Z0-9-]{4,20}\b/gi;
-      let out = text.replace(attachedMrnRe, () => {
-        count += 1;
-        return '[REDACTED_MRN]';
-      });
-      const labeledMrnRe = /\b(?:MRN(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|MR(?:#|(?=[ \t]{0,4}[*_]{0,2}[:#-]))|Med(?:ical)?\.?[ \t]{0,4}Rec(?:ord)?\.?(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:Patient|Pt\.?|Member|Subject|Person)[ \t_-]{0,4}ID(?![A-Za-z])(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|(?:Patient|Hospital|Chart|Unit|Medical|Health[ \t]{1,4}Record|Record|Case|Visit|Encounter|Claim|Policy|Beneficiary)[ \t]{1,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#)|(?:Acct\.?|Account)(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:FIN|CSN|HAR|MPI|EMPI|URN|NHI|NHS)(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?)(?:(?:[ \t]{1,4}is)?[ \t]*[*_]{0,2}[:#-]{1,2}[*_]{0,2}\s*[*_]{0,2}|[ \t]+(?:is[ \t]+)?[*_]{0,2})(?=[A-Z0-9-]{4,20}\b)(?=[A-Z0-9-]{0,19}\d)[A-Z0-9-]{4,20}\b/gi;
-      out = out.replace(labeledMrnRe, () => {
-        count += 1;
-        return '[REDACTED_MRN]';
-      });
-      return { text: out, matches: count };
-    },
+    regex: /\b(?:MRN(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|MR(?:#|(?=[ \t]{0,4}[*_]{0,2}[:#-]))|Med(?:ical)?\.?[ \t]{0,4}Rec(?:ord)?\.?(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:Patient|Pt\.?|Member|Subject|Person)[ \t_-]{0,4}ID(?![A-Za-z])(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?|(?:Patient|Hospital|Chart|Unit|Medical|Health[ \t]{1,4}Record|Record|Case|Visit|Encounter|Claim|Policy|Beneficiary)[ \t]{1,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#)|(?:Acct\.?|Account)(?:[ \t]{0,4}(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:FIN|CSN|HAR|MPI|EMPI|URN|NHI|NHS)(?:[ \t]{0,4}(?:Number|Num\.?|No\.?|#))?)(?:(?:[ \t]{1,4}is)?[ \t]*[*_]{0,2}[:#-]{1,2}[*_]{0,2}\s*[*_]{0,2}|\s+(?:is\s+)?[*_]{0,2})?(?=[A-Z0-9-]{4,20}\b)(?=[A-Z0-9-]{0,19}\d)[A-Z0-9-]{4,20}\b/gi,
   },
   {
     id: 'phone_fax',
@@ -399,23 +387,44 @@ const PHI_TEXT_RULES = [
         count += 1;
         return '[REDACTED_PHONE]';
       });
-      // 1b: Grouped international E.164-style numbers (+44 20 7946 0958, +44 (0)20 7946 0958, +61 7 3365 1111, +1-617-555-1234)
-      // Stop before an ISO date ("+44 20 7946 0958 2024-05-05") and trim trailing groups if a following number pushes digits > 15.
-      const intlPhoneRe = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-.\s]+(?!\d{4}-\d{2}-\d{2}\b)(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)){2,5}(?!\d)/g;
+      // 1b: Grouped international E.164-style numbers (+44 20 7946 0958, +44 (0)20 7946 0958, +61 7 3365 1111, +1-617-555-1234).
+      // Bounded separators prevent quadratic scans; group lookaheads keep trailing ISO dates and clinical units ("98 bpm") intact.
+      const intlPhoneRe = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-. \t]{1,3}(?!\d{4}-\d{2}-\d{2}\b)(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)(?![ \t]*(?:bpm|mmhg|mg|mcg|ug|ml|l|kg|lb|cm|mm|%|hr|rr|spo2|f|c)\b)){2,5}(?!\d)/gi;
       out = out.replace(intlPhoneRe, match => {
-        let candidate = match;
-        let digits = candidate.replace(/\D/g, '').length;
-        let suffix = '';
-        while (digits > 15) {
-          const cut = candidate.match(/([\s]+\(?\d{1,4}\)?)$/);
-          if (!cut) break;
-          suffix = cut[1] + suffix;
-          candidate = candidate.slice(0, candidate.length - cut[1].length);
-          digits = candidate.replace(/\D/g, '').length;
+        // Bounded O(match.length) reverse index scan to trim trailing space-separated numbers (e.g. "+44 20 7946 0958 2024")
+        let end = match.length;
+        let digits = 0;
+        for (let i = 0; i < end; i += 1) {
+          const ch = match.charCodeAt(i);
+          if (ch >= 48 && ch <= 57) digits += 1;
+        }
+        let trimmedGroups = 0;
+        while (digits > 15 && trimmedGroups < 5) {
+          let pos = end;
+          let groupDigits = 0;
+          while (pos > 0) {
+            const ch = match.charCodeAt(pos - 1);
+            if (ch >= 48 && ch <= 57) {
+              groupDigits += 1;
+              pos -= 1;
+            } else if (ch === 40 || ch === 41) {
+              pos -= 1;
+            } else {
+              break;
+            }
+          }
+          let sepStart = pos;
+          while (sepStart > 0 && (match.charCodeAt(sepStart - 1) === 32 || match.charCodeAt(sepStart - 1) === 9)) {
+            sepStart -= 1;
+          }
+          if (sepStart === pos || sepStart === 0 || groupDigits === 0) break;
+          end = sepStart;
+          digits -= groupDigits;
+          trimmedGroups += 1;
         }
         if (digits < 7 || digits > 15) return match;
         count += 1;
-        return `[REDACTED_PHONE]${suffix}`;
+        return `[REDACTED_PHONE]${match.slice(end)}`;
       });
       // 2: Non-US parenthesized area code numbers ((07) 3365 1111, (020) 7946 0958, (02) 9876-5432)
       const nonUsParenRe = /(?<!\d)\(0\d{1,4}\)[-.\s]?\d{3,4}[-.\s]\d{3,4}(?!\d)/g;
@@ -553,9 +562,9 @@ const PHI_TEXT_RULES = [
     token: '[REDACTED_AGE_90+]',
     customScrub(text) {
       let count = 0;
-      // 1: Explicit age > 89 phrasing ("92-year-old", "102-year-old", "Age: 95", "Age:\n92", "aged 93", "92    years old", "97 y.o F", "92 female")
+      // 1: Explicit age > 89 phrasing ("92-year-old", "102-year-old", "Age: 95", "Age:\n92", "92\nyears old", "92    years old", "97 y.o F", "92 female")
       // Disjoint whitespace branches prevent quadratic backtracking; (?<![.\d°/]) guards BP fractions like "BP 120/90 male".
-      const explicitAgeRe = /\bage(?:d)?(?:[ \t]*[:#-]\s*|\s+(?:of\s+)?)(?:9\d|1[01]\d)\b|(?<![.\d°/])\b(?:9\d|1[01]\d)(?:[ \t-]*(?:years?(?:[ \t-]*old)?|yrs?\.?(?:[ \t-]*old)?|y\/o|y\.o\.?|yo)(?=\s|$|[,;.)\]])|[ \t-]*(?:male|female|man|woman)\b)/gi;
+      const explicitAgeRe = /\bage(?:d)?(?:[ \t]*[:#-]\s*|\s+(?:of\s+)?)(?:9\d|1[01]\d)\b|(?<![.\d°/])\b(?:9\d|1[01]\d)(?:[\s-]*(?:years?(?:[\s-]*old)?|yrs?\.?(?:[\s-]*old)?|y\/o|y\.o\.?|yo)(?=\s|$|[,;.)\]])|[\s-]*(?:male|female|man|woman)\b)/gi;
       let out = text.replace(explicitAgeRe, () => {
         count += 1;
         return '[REDACTED_AGE_90+]';

@@ -1238,8 +1238,11 @@ export function runDisclosureAudit(bundle, params = {}) {
     );
   }
   if (riskyPersons > 0) {
+    // When minK itself is small-cell suppressed (< minCellCount), never distinguish HIGH (k=1) vs MEDIUM (k>=2)
+    // because publishing MEDIUM would prove uniquePersons === 0 (minK >= 2) and leak suppressed cross-tab counts.
+    const kSeverity = (uniquePersons > 0 || isSuppressedCount(minK, minCellCount)) ? 'HIGH' : 'MEDIUM';
     addFinding(
-      uniquePersons > 0 ? 'HIGH' : 'MEDIUM',
+      kSeverity,
       `Quasi-identifier k-anonymity (< ${kThreshold})`,
       'person',
       generalizeBirthYear ? 'birth_decade + gender + race + ethnicity + location_id' : 'year_of_birth + gender + race + ethnicity + location_id',
@@ -1459,11 +1462,19 @@ export function runDisclosureAudit(bundle, params = {}) {
 
   // Complementary suppression on k-anonymity chart buckets so total - visible cannot recover a hidden bucket.
   // When grandTotalSuppressed is set, drop the chart completely so summing its buckets can never reveal totalPersons.
-  const rawBuckets = [
-    { label: 'Unique (k = 1)', value: uniquePersons },
-    { label: `At risk (2..${kThreshold - 1})`, value: Math.max(0, riskyPersons - uniquePersons) },
-    { label: `Safe (k >= ${kThreshold})`, value: Math.max(0, totalPersons - riskyPersons) },
-  ];
+  // When minK is suppressed (< minCellCount), collapse Unique (k=1) and At risk (2..k-1) into one At-risk bucket
+  // so a zero Unique bucket cannot prove minK >= 2 and pin suppressed cross-tab cells.
+  const collapseUniqueBucket = minCellCount > 0 && isSuppressedCount(minK, minCellCount);
+  const rawBuckets = collapseUniqueBucket
+    ? [
+        { label: `At risk (k < ${kThreshold})`, value: riskyPersons },
+        { label: `Safe (k >= ${kThreshold})`, value: Math.max(0, totalPersons - riskyPersons) },
+      ]
+    : [
+        { label: 'Unique (k = 1)', value: uniquePersons },
+        { label: `At risk (2..${kThreshold - 1})`, value: Math.max(0, riskyPersons - uniquePersons) },
+        { label: `Safe (k >= ${kThreshold})`, value: Math.max(0, totalPersons - riskyPersons) },
+      ];
   const bucketSup = rawBuckets.map(b => grandTotalSuppressed || isSuppressedCount(b.value, minCellCount));
   if (!grandTotalSuppressed && bucketSup.filter(Boolean).length === 1) {
     let minVal = Infinity;
@@ -1533,7 +1544,7 @@ export function runDisclosureAudit(bundle, params = {}) {
       totalPersons: displayGrandTotal,
       kThreshold,
       minK: displayMinK,
-      riskyClasses,
+      riskyClasses: grandTotalSuppressed || isSuppressedCount(riskyClasses, minCellCount) ? '[suppressed]' : riskyClasses,
       riskyPersons: displayRiskyPersons,
       agesOver89: displayAgesOver89,
       birthYearAfterRef: displayBirthYearAfterRef,

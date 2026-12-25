@@ -19,9 +19,43 @@ const SSN_VALUE_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/;
 const EMAIL_VALUE_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/;
 const PHONE_VALUE_RE = /(?:\+?1[-.\s]?)?\(\d{3}\)[-.\s]?\d{3}[-.\s]\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/;
 const COMPACT_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{7,14}(?!\d)/;
-const GROUPED_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-.\s]+(?!\d{4}-\d{2}-\d{2}\b)(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)){2,5}(?!\d)/;
+const GROUPED_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-. \t]{1,3}(?!\d{4}-\d{2}-\d{2}\b)(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)(?![ \t]*(?:bpm|mmhg|mg|mcg|ug|ml|l|kg|lb|cm|mm|%|hr|rr|spo2|f|c)\b)){2,5}(?!\d)/i;
 const NON_US_PAREN_PHONE_RE = /(?<!\d)\(0\d{1,4}\)[-.\s]?\d{3,4}[-.\s]\d{3,4}(?!\d)/;
 const LONG_INT_ID_RE = /^\d{6,}$/;
+
+function countTrimmedIntlPhoneDigits(match) {
+  let end = match.length;
+  let digits = 0;
+  for (let i = 0; i < end; i += 1) {
+    const ch = match.charCodeAt(i);
+    if (ch >= 48 && ch <= 57) digits += 1;
+  }
+  let trimmedGroups = 0;
+  while (digits > 15 && trimmedGroups < 5) {
+    let pos = end;
+    let groupDigits = 0;
+    while (pos > 0) {
+      const ch = match.charCodeAt(pos - 1);
+      if (ch >= 48 && ch <= 57) {
+        groupDigits += 1;
+        pos -= 1;
+      } else if (ch === 40 || ch === 41) {
+        pos -= 1;
+      } else {
+        break;
+      }
+    }
+    let sepStart = pos;
+    while (sepStart > 0 && (match.charCodeAt(sepStart - 1) === 32 || match.charCodeAt(sepStart - 1) === 9)) {
+      sepStart -= 1;
+    }
+    if (sepStart === pos || sepStart === 0 || groupDigits === 0) break;
+    end = sepStart;
+    digits -= groupDigits;
+    trimmedGroups += 1;
+  }
+  return digits;
+}
 
 function isPhoneValue(trimmed) {
   if (PHONE_VALUE_RE.test(trimmed)) return true;
@@ -29,7 +63,7 @@ function isPhoneValue(trimmed) {
     if (COMPACT_INTL_PHONE_RE.test(trimmed)) return true;
     const gm = trimmed.match(GROUPED_INTL_PHONE_RE);
     if (gm) {
-      const digits = gm[0].replace(/\D/g, '').length;
+      const digits = countTrimmedIntlPhoneDigits(gm[0]);
       if (digits >= 7 && digits <= 15) return true;
     }
   }
@@ -255,19 +289,27 @@ function sqlCommentSafe(value) {
 
 function isNonTrivialKeyPool(col) {
   if (col.freq.size < 1) return false;
-  if (col.freq.size === 1) {
-    if (col.censorReason !== 'identifier-name' && col.censorReason !== 'uuid') return false;
-    const [onlyKey] = col.freq.keys();
-    return isStrongIdentifierValue(onlyKey.trim(), col.type);
-  }
   if (col.type === 'string') {
-    let longCount = 0;
+    let strongCount = 0;
+    let nonPlaceholderCount = 0;
     for (const key of col.freq.keys()) {
-      if (isStrongIdentifierValue(key.trim(), 'string')) longCount += 1;
+      const trimmed = key.trim();
+      if (PLACEHOLDER_VALUES.has(trimmed.toLowerCase())) continue;
+      nonPlaceholderCount += 1;
+      if (isStrongIdentifierValue(trimmed, 'string')) strongCount += 1;
     }
-    return longCount / col.freq.size >= 0.8;
+    if (nonPlaceholderCount === 0) return false;
+    if (nonPlaceholderCount === 1) {
+      return (col.censorReason === 'identifier-name' || col.censorReason === 'uuid') && strongCount === 1;
+    }
+    return strongCount / nonPlaceholderCount >= 0.8;
   }
   if (col.type === 'integer') {
+    if (col.freq.size === 1) {
+      if (col.censorReason !== 'identifier-name') return false;
+      const [onlyKey] = col.freq.keys();
+      return isStrongIdentifierValue(onlyKey.trim(), 'integer');
+    }
     if (col.freq.size < 5 && col.censorReason !== 'identifier-name') return false;
     let largeCount = 0;
     for (const key of col.freq.keys()) {
@@ -429,13 +471,16 @@ export function scanSourceSchema(bundle, params = {}) {
           (col.censorReason === 'high-cardinality-id' || col.censorReason === 'key-candidate')
           && (ENTITY_KEY_NAME_RE.test(col.colName) || ENTITY_TABLE_RE.test(col.tableName))
         );
-      if (isEntityPool && isNonTrivialKeyPool(col)) {
-        censoredKeyPools.push(col);
+      if (isEntityPool) {
+        // Collect individually strong identifiers independently of pool-level qualification
         for (const key of col.freq.keys()) {
           const trimmedKey = key.trim();
           if (isStrongIdentifierValue(trimmedKey, col.type)) {
             censoredIdValues.add(trimmedKey);
           }
+        }
+        if (isNonTrivialKeyPool(col)) {
+          censoredKeyPools.push(col);
         }
       }
     }
