@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::config::{RunnerKind, ServeConfig};
-use crate::gpu::GpuState;
+use crate::gpu::{old_driver, GpuState};
 use crate::tools::{Layout, Tool};
 use crate::NESVOR_SIMG_URL;
 
@@ -153,6 +153,10 @@ fn how(config: &ServeConfig, tool: &dyn Tool) -> String {
             (GpuState::Unknown(reason), _) => {
                 format!("is tried on the GPU, which could not be confirmed ({reason})")
             }
+            (GpuState::Refused(error), _) if old_driver(&error) => format!(
+                "runs on the CPU, because the NVIDIA driver is too old ({error}); update it to \
+                 use the GPU"
+            ),
             (GpuState::Refused(error), _) => format!(
                 "runs on the CPU, because Docker cannot pass the GPU to containers ({error}); \
                  check the NVIDIA driver and Container Toolkit to use it"
@@ -173,6 +177,7 @@ mod tests {
     use std::path::PathBuf;
 
     const TOOLKIT_ERROR: &str = "could not select device driver";
+    const OLD_DRIVER: &str = "requirement error: unsatisfied condition: cuda>=13.0";
 
     fn config(runner: RunnerKind, gpu: GpuState, cpu: bool) -> ServeConfig {
         let mut config = ServeConfig::simulated(PathBuf::from("/nonexistent"), "t");
@@ -217,6 +222,11 @@ mod tests {
                 GpuState::Refused(TOOLKIT_ERROR.into()),
                 "Docker cannot pass the GPU to containers (could not select device driver)",
                 "NVIDIA Container Toolkit",
+            ),
+            (
+                GpuState::Refused(OLD_DRIVER.into()),
+                "The NVIDIA driver is too old (requirement error: unsatisfied condition: cuda>=13.0)",
+                "Update the NVIDIA driver",
             ),
         ] {
             let report = report(&config(RunnerKind::Docker, state, false), None, true);

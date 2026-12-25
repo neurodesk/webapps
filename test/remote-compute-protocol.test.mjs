@@ -373,6 +373,7 @@ test('histo2mri advertises a pinned tool whose GPU use is optional', async () =>
   assert.deepEqual(tool.commands, ['register', 'preprocess-mri']);
   assert.equal(tool.gpuRequired, false);
   assert.equal(tool.gpuOptional, true);
+  assert.equal(typeof tool.gpu.available, 'boolean');
   assert.equal(info.tools.find(entry => entry.id === 'sct').gpuOptional ?? false, false);
 });
 

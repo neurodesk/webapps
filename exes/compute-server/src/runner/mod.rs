@@ -156,6 +156,8 @@ pub struct RunRequest {
     pub gpu: bool,
     /// The tool's pinned image, which replaces the configured one.
     pub image: Option<&'static str>,
+    /// The tool's `min_cuda`.
+    pub min_cuda: Option<&'static str>,
     /// Set for project jobs.
     pub project: Option<ProjectRun>,
     /// Set when re-attaching to a job submitted by an earlier server process.
@@ -195,6 +197,7 @@ impl RunRequest {
             job,
             gpu,
             image: tool.pinned_image(),
+            min_cuda: tool.min_cuda(),
             project: None,
             resume: None,
         }

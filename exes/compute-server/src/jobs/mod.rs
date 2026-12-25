@@ -213,11 +213,21 @@ struct ProjectFiles {
     required: Vec<String>,
 }
 
+/// The line in a job's log that says why it does not get the GPU, which it could
+/// also have used.
+fn on_the_cpu(gpu: &GpuInfo) -> Option<String> {
+    let reason = gpu.problem()?.reason;
+    let note = format!("{reason}; running on the CPU");
+    Some(crate::runner::simulate::log_line("WARNING", &note))
+}
+
 /// What an execution needs.
 struct Started {
     request: RunRequest,
     /// The tool can also run without the GPU.
     gpu_optional: bool,
+    /// The line of the job's log about the GPU that it does not get.
+    on_the_cpu: Option<String>,
     cancel: CancellationToken,
     log_path: Option<PathBuf>,
     project: Option<ProjectFiles>,
@@ -854,6 +864,7 @@ impl JobStore {
                     job: job.validated.clone(),
                     gpu: launch.as_ref().is_some_and(|launch| launch.plan.gpus > 0),
                     image: job.tool.pinned_image(),
+                    min_cuda: job.tool.min_cuda(),
                     project: Some(ProjectRun {
                         tool: Arc::clone(&job.tool),
                         project_dir: project_dir.clone(),
@@ -864,6 +875,7 @@ impl JobStore {
                 };
                 return Ok(Started {
                     gpu_optional: false,
+                    on_the_cpu: None,
                     request,
                     cancel: job.cancel.clone(),
                     log_path: None,
@@ -876,6 +888,7 @@ impl JobStore {
             }
         };
         let paths = self.runner.paths(&job.dir);
+        let gpu = self.options.gpu.info(job.tool.pinned_image());
         let mut request = RunRequest::files(
             job.tool.as_ref(),
             file_tool,
@@ -884,11 +897,12 @@ impl JobStore {
             job.validated.clone(),
             &paths,
             self.options.cpu,
-            self.options.gpu.info(job.tool.pinned_image()).offered(),
+            gpu.offered(),
         );
         request.resume = resume;
         Ok(Started {
             gpu_optional: job.tool.gpu_optional(),
+            on_the_cpu: on_the_cpu(&gpu).filter(|_| job.tool.gpu_optional()),
             request,
             cancel: job.cancel.clone(),
             log_path: Some(job.dir.join("out").join("log.txt")),
@@ -899,6 +913,7 @@ impl JobStore {
     async fn execute(self: Arc<JobStore>, started: Started) {
         let Started {
             gpu_optional,
+            on_the_cpu: note,
             mut request,
             cancel,
             log_path,
@@ -917,6 +932,7 @@ impl JobStore {
         for warning in &request.job.warnings {
             preamble.push(crate::runner::simulate::log_line("WARNING", warning));
         }
+        preamble.extend(note);
         for line in preamble {
             let _ = line_tx.send(line);
         }
@@ -941,9 +957,11 @@ impl JobStore {
             self.options.gpu.refused(request.image, error.clone());
             // Nothing ran yet, so the same command can start without the GPU.
             if gpu_optional && !context.cancel.is_cancelled() {
-                let note = "Docker cannot pass the GPU to the container; running on the CPU";
-                let line = crate::runner::simulate::log_line("WARNING", note);
-                let _ = context.lines.send(line);
+                let refused = GpuInfo {
+                    state: GpuState::Refused(error.clone()),
+                    name: None,
+                };
+                let _ = on_the_cpu(&refused).map(|line| context.lines.send(line));
                 request.gpu = false;
                 outcome = self.runner.run(request, context.clone()).await;
             }

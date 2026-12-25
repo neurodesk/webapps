@@ -8,7 +8,7 @@ send processing to it. Set up only the tools you want:
 | --- | --- | --- | --- |
 | [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (an estimated day or longer per job with the default settings) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
 | [Spinal Cord Toolbox](https://webapps.neurodesk.org/sct/) | `sct` | Not needed | `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83` |
-| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional; on the CPU it is much slower | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
+| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional, with driver 580 or newer; on the CPU it is much slower | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
 
 In single-owner mode it also runs Cryo-EM on a Slurm cluster (see
 [HPC](#hpc-single-owner-mode-and-slurm)). The supported deployment is Linux x86-64
@@ -134,6 +134,12 @@ newer driver than another. The result for each tool is one of three:
   longer than 60 seconds (20 at a submission). Jobs are tried on the GPU. If Docker then
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
+
+Histology to MRI needs NVIDIA driver 580 or newer (CUDA 13), because of the PyTorch
+version in its image. With an older driver its jobs run on the CPU, and `doctor`, the
+app and the job log say so. When the Container Toolkit passes the GPU in a CDI mode instead of its hook
+for `--gpus`, nothing checks this: the jobs still run on the CPU, but `doctor` names the
+GPU. Check there that `nvidia-smi` on the host shows driver 580 or newer.
 
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete

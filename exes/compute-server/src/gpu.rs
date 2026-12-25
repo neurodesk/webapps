@@ -64,6 +64,11 @@ impl GpuInfo {
                 fix: "Start the server on a machine with an NVIDIA GPU and a working driver, \
                       or restart it with --cpu to run much more slowly on the CPU",
             }),
+            GpuState::Refused(error) if old_driver(error) => Some(Problem {
+                reason: format!("The NVIDIA driver is too old ({error})"),
+                fix: "Update the NVIDIA driver and submit the job again, or restart the server \
+                      with --cpu to run much more slowly on the CPU",
+            }),
             GpuState::Refused(error) => Some(Problem {
                 reason: format!("Docker cannot pass the GPU to containers ({error})"),
                 fix: "Check the NVIDIA driver, install the NVIDIA Container Toolkit, restart \
@@ -75,16 +80,25 @@ impl GpuInfo {
     }
 }
 
+/// Whether Docker refused the GPU, with this `error`, because an image needs a
+/// newer driver.
+pub fn old_driver(error: &str) -> bool {
+    error.contains("unsatisfied condition: cuda")
+}
+
 /// Which image a finding is about: the one that a tool pins, or `None` for the
 /// server's own. An image can need a newer driver than another one does.
 pub type Pinned = Option<&'static str>;
+
+/// An image that a tool pins, with the tool's `min_cuda`.
+pub type PinnedImage = (&'static str, Option<&'static str>);
 
 /// The server's view of the GPU, shared by submissions and running jobs.
 #[derive(Debug, Default)]
 pub struct Gpu {
     /// The runner, its own image and the pinned images of the tools that use
     /// the GPU; `None` when there is nothing to check.
-    source: Option<(RunnerKind, String, Vec<&'static str>)>,
+    source: Option<(RunnerKind, String, Vec<PinnedImage>)>,
     /// What holds for an image that was not tried.
     untried: GpuInfo,
     found: Mutex<HashMap<Pinned, (GpuInfo, Instant)>>,
@@ -95,7 +109,7 @@ pub struct Gpu {
 impl Gpu {
     /// The GPU that jobs of `runner` would get in its `image` and in the
     /// `pinned` ones, not looked for yet.
-    pub fn new(runner: RunnerKind, image: String, pinned: Vec<&'static str>) -> Gpu {
+    pub fn new(runner: RunnerKind, image: String, pinned: Vec<PinnedImage>) -> Gpu {
         Gpu {
             source: Some((runner, image, pinned)),
             recheck_after: RECHECK_AFTER,
@@ -125,7 +139,7 @@ impl Gpu {
         let pinned = self.source.iter().flat_map(|(_, _, pinned)| pinned);
         [None]
             .into_iter()
-            .chain(pinned.map(|image| Some(*image)))
+            .chain(pinned.map(|(image, _)| Some(*image)))
             .collect()
     }
 
@@ -178,8 +192,10 @@ impl Gpu {
     }
 
     async fn look(&self, image: Pinned, limit: Duration) {
-        if let Some((runner, own, _)) = &self.source {
-            let info = detect::gpu_for(*runner, image.unwrap_or(own), limit).await;
+        if let Some((runner, own, pinned)) = &self.source {
+            let tool = pinned.iter().find(|(pinned, _)| Some(*pinned) == image);
+            let min_cuda = tool.and_then(|(_, min_cuda)| *min_cuda);
+            let info = detect::gpu_for(*runner, image.unwrap_or(own), min_cuda, limit).await;
             self.found().insert(image, (info, Instant::now()));
         }
     }

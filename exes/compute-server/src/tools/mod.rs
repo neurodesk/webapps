@@ -217,6 +217,11 @@ pub trait Tool: Send + Sync {
     fn gpu_optional(&self) -> bool {
         false
     }
+    /// The oldest CUDA version of the NVIDIA driver that the pinned image works
+    /// with, for one that does not tell Docker so itself.
+    fn min_cuda(&self) -> Option<&'static str> {
+        None
+    }
     /// Commands accepted in `spec.command`.
     fn commands(&self) -> &'static [&'static str];
     /// Validates the spec against the received parts.

@@ -154,7 +154,9 @@ bindInfoTooltips(document);
 const connection = createComputeConnection({ id: "computeConnection", storageKey: "histo2mri.compute", autodetect: false, tool: "histo2mri" });
 $("computeControl").append(connection);
 function serverMode(info) {
-  return info?.gpu?.available ? `GPU ${info.gpu.name || "available"}` : "CPU, no GPU visible";
+  const gpu = remoteTool(info)?.gpu ?? info?.gpu;
+  if (gpu?.available) return `GPU ${gpu.name || "available"}`;
+  return gpu?.name ? `CPU, cannot use ${gpu.name}` : "CPU, no GPU visible";
 }
 connection.addEventListener("nd-compute-change", ({ detail }) => {
   if (detail.state === "connected" || detail.state === "simulated") {

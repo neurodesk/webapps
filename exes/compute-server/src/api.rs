@@ -25,6 +25,7 @@ use tokio_util::io::ReaderStream;
 use crate::auth::{self, Credential, Owner};
 use crate::config::ServeConfig;
 use crate::cors::{self, CorsPolicy};
+use crate::gpu::GpuInfo;
 use crate::jobs::{DeleteError, Event, JobStore, OutputError, SubmitError};
 use crate::tools::{self, Tool};
 
@@ -242,22 +243,26 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
     let Some(owner) = authenticated_owner else {
         return Ok(Json(body));
     };
+    let shown = |gpu: GpuInfo| json!({ "available": gpu.offered(), "name": gpu.name });
     let tools: Vec<Value> = state
         .tools
         .iter()
         .map(|tool| {
-            json!({
+            let mut entry = json!({
                 "id": tool.id(),
                 "version": tool.version(),
                 "image": tool.pinned_image().unwrap_or(&state.config.image),
                 "gpuRequired": tool.uses_gpu(),
                 "gpuOptional": tool.gpu_optional(),
                 "commands": tool.commands(),
-            })
+            });
+            if tool.uses_gpu() || tool.gpu_optional() {
+                entry["gpu"] = shown(state.config.gpu.info(tool.pinned_image()));
+            }
+            entry
         })
         .collect();
-    let gpu = state.config.gpu.summary();
-    let gpu = json!({ "available": gpu.offered(), "name": gpu.name });
+    let gpu = shown(state.config.gpu.summary());
     let config = &state.config;
     if let Some(object) = body.as_object_mut() {
         object.insert("simulated".to_string(), json!(state.store.simulated()));

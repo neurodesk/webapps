@@ -57,7 +57,11 @@ With a valid token the same object also contains:
   "runner": "docker",
   "gpu": { "available": true, "name": "NVIDIA RTX A6000" },
   "tools": [
-    { "id": "nesvor", "version": "0.5.0", "image": "vnmd/nesvor_0.5.0@sha256:4a9b3462…", "commands": ["reconstruct"] }
+    {
+      "id": "nesvor", "version": "0.5.0", "image": "vnmd/nesvor_0.5.0@sha256:4a9b3462…", "commands": ["reconstruct"],
+      "gpuRequired": true,
+      "gpu": { "available": true, "name": "NVIDIA RTX A6000" }
+    }
   ],
   "limits": { "maxUploadBytes": 4294967296, "maxFiles": 40 }
 }
@@ -68,7 +72,8 @@ container. `gpu.name` is `null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
 `--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
 and the server was not started with `--cpu`, and runs on the CPU otherwise).
-Absent means `false`.
+Absent means `false`. A tool with either of them also has its own `gpu`, in the form of
+the server's; servers up to 0.4.20261218 leave it out, and clients then use the server's.
 
 The server checks for each tool whether its jobs can use a GPU, because Docker can
 pass the GPU to one image and refuse it to another, for example when an image needs a
@@ -77,10 +82,11 @@ because the host has none or Docker refused to pass it to a container of this im
 or not confirmed, for example because the image is not present yet. Jobs are then
 tried on the GPU.
 
-`gpu.available` sums this up for display. It is `true` when the GPU works for at least
-one tool, and when no check was conclusive. It is `false` with `--cpu`, and when it
-works for no tool and the server confirmed for at least one that jobs cannot use it
-(`gpu.name` may still name it). A server whose jobs cannot use a GPU still advertises
+A tool's `gpu.available` is `false` when its jobs cannot use one, and with `--cpu`;
+`gpu.name` may still name the GPU. The server's `gpu.available` sums this up. It is
+`true` when the GPU works for at least one tool, and when no check was conclusive. It is `false` with `--cpu`, and when it
+works for no tool and the server confirmed for at least one that jobs cannot use it.
+A server whose jobs cannot use a GPU still advertises
 a `gpuRequired` tool, and refuses its jobs unless it was started with `--cpu` (see
 `POST /api/v1/jobs`).
 
@@ -253,11 +259,18 @@ nesvor reconstruct
   --single-precision
   --weight-transformation 0.1 --weight-deform 0.1 --weight-image 1.0
   --batch-size 4096 --log2-hashmap-size 19
+  --inference-batch-size 8192                     # 8 x batch size, 8192 at most
   --verbose 1
 ```
 
 Masks must be supplied for every stack or for none. Partial mask bundles are
 rejected instead of silently discarding masks.
+
+The inference batch is the number of points of the volume that NeSVoR samples at once.
+It only splits the work, so it does not change what is computed. NeSVoR would take 8 times
+the training batch, which ran out of GPU memory with the default settings (a peak of
+12.3 GB, against 8.3 GB with 8192). It is not an option of the job. Servers up to
+0.4.20261218 leave it to NeSVoR.
 
 The server never passes `--output-json`. NeSVoR 0.5.0 writes that record of its
 arguments last and cannot serialize the torch dtype among them
@@ -378,9 +391,13 @@ the operator pulls the image first) or the explicit simulator.
 
 GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU otherwise
 (much more slowly); results agree up to floating-point order. The server
-passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU. When Docker
-refuses to pass the GPU to a job's container, the server starts the container again
-without it, unless the job was cancelled. Without a GPU the container gets
+passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU.
+It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=13.0`, in its check and in the job, because the
+image needs NVIDIA driver 580 or newer and does not tell Docker so. NVIDIA's container
+toolkit then refuses an older driver, except in its CDI modes, which ignore the variable.
+When Docker refuses to pass the GPU to a job's container, the server starts the container
+again without it, unless the job was cancelled. The log of a job that does not get the
+GPU says why. Without a GPU the container gets
 `NVIDIA_VISIBLE_DEVICES=void` in place of `--gpus all`. A CPU-only host advertises and
 runs the tool; it never refuses a job for lack of a GPU. No device flag is added to the
 command line. The image is published for amd64 only.
