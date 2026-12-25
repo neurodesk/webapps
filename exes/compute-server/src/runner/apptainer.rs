@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
-use super::cuda_cache::{self, Lease};
+use super::cuda_cache;
 use super::process::{run_process, run_with, KillStrategy};
 use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner, RunnerEvent, StatusReporter};
 use crate::config::{RunnerKind, ServeConfig};
@@ -42,14 +42,7 @@ fn exec_args(
     args.push("-B".to_string());
     args.push(format!("{}:/job", job_dir.display()));
     if let Some(cache_dir) = cache.filter(|_| gpu) {
-        args.extend([
-            "--env".to_string(),
-            format!("CUDA_CACHE_PATH={}", cuda_cache::CONTAINER_PATH),
-            "--env".to_string(),
-            format!("CUDA_CACHE_MAXSIZE={}", cuda_cache::MAX_SIZE_BYTES),
-            "-B".to_string(),
-            format!("{}:{}", cache_dir.display(), cuda_cache::CONTAINER_PATH),
-        ]);
+        args.extend(cuda_cache::mount_args("-B", cache_dir));
     }
     args.push(image.display().to_string());
     args.extend(argv.iter().cloned());
@@ -140,18 +133,17 @@ impl Runner for ApptainerRunner {
 
     fn run(&self, request: RunRequest, context: RunContext) -> RunFuture {
         let image_ref = self.image.to_string_lossy().into_owned();
-        let lease = cuda_cache::prepare(
-            &self.data_dir,
-            RunnerKind::Apptainer,
-            &image_ref,
-            Some(&self.image),
+        let cache =
+            cuda_cache::prepare(&self.data_dir, RunnerKind::Apptainer, &image_ref, &request);
+        let args = apptainer_args(
+            &self.image,
             &request,
+            cache.as_ref().map(|c| c.path.as_path()),
         );
-        let args = apptainer_args(&self.image, &request, lease.as_ref().map(Lease::path));
         Box::pin(async move {
             let result = run_process("apptainer", &args, context, KillStrategy::Apptainer).await;
-            if let Some(lease) = lease {
-                lease.finish(&result);
+            if let Some(cache) = cache {
+                cache.finish(&result);
             }
             result
         })

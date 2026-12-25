@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 
-use super::cuda_cache::{self, Lease};
+use super::cuda_cache;
 use super::process::{run_process, KillStrategy};
 use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner};
 use crate::config::RunnerKind;
@@ -50,14 +50,7 @@ pub fn docker_args(image: &str, request: &RunRequest, cache: Option<&Path>) -> V
     args.push("-v".to_string());
     args.push(format!("{}:/job", request.job_dir.display()));
     if let Some(cache_dir) = cache.filter(|_| request.gpu) {
-        args.extend([
-            "--env".to_string(),
-            format!("CUDA_CACHE_PATH={}", cuda_cache::CONTAINER_PATH),
-            "--env".to_string(),
-            format!("CUDA_CACHE_MAXSIZE={}", cuda_cache::MAX_SIZE_BYTES),
-            "-v".to_string(),
-            format!("{}:{}", cache_dir.display(), cuda_cache::CONTAINER_PATH),
-        ]);
+        args.extend(cuda_cache::mount_args("-v", cache_dir));
     }
     match request.image {
         // A pinned scientific runtime is never pulled implicitly mid-job.
@@ -121,14 +114,17 @@ impl Runner for DockerRunner {
 
     fn run(&self, request: RunRequest, mut context: RunContext) -> RunFuture {
         let effective_image = request.image.unwrap_or(&self.image);
-        let lease = cuda_cache::prepare(
+        let cache = cuda_cache::prepare(
             &self.data_dir,
             RunnerKind::Docker,
             effective_image,
-            None,
             &request,
         );
-        let args = docker_args(&self.image, &request, lease.as_ref().map(Lease::path));
+        let args = docker_args(
+            &self.image,
+            &request,
+            cache.as_ref().map(|c| c.path.as_path()),
+        );
         let kill = KillStrategy::RemoveContainer {
             name: container_name(&request.job_id),
             limit: super::process::REMOVAL,
@@ -157,8 +153,8 @@ impl Runner for DockerRunner {
                     detect::said(&errors)
                 ))),
             };
-            if let Some(lease) = lease {
-                lease.finish(&result);
+            if let Some(cache) = cache {
+                cache.finish(&result);
             }
             result
         })

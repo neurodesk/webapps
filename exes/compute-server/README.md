@@ -171,10 +171,9 @@ UI mark such results as simulated. It is what the tests and
 
 Containers run with `--rm`, `--network none`, the job directory mounted at
 `/job`, and the GPU. NeSVoR GPU jobs (in Docker and Apptainer) also mount a
-per-image CUDA JIT compilation cache directory at `/cuda-cache` with
-`CUDA_CACHE_PATH=/cuda-cache` and `CUDA_CACHE_MAXSIZE=536870912` (512 MiB;
-NVIDIA's desktop/server default is 1 GiB) so the NVIDIA driver does not
-recompile GPU code on every run. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
+CUDA code cache directory at `/cuda-cache` with `CUDA_CACHE_PATH=/cuda-cache`
+and `CUDA_CACHE_MAXSIZE=536870912` (512 MiB; NVIDIA's desktop/server default is
+1 GiB) so the NVIDIA driver does not recompile GPU code on every run. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
 the authenticated client's jobs. Status, events, outputs, cancellation and deletion
 enforce the same owner. Credentials are accepted only in Authorization headers.
 
@@ -189,11 +188,11 @@ this; validate the real pinned image offline before deployment.
 Inputs and outputs exist only in `<data-dir>/jobs/<id>/` on the compute host.
 `<data-dir>` also holds the pairing code (`token`), client sessions (`sessions.json`),
 TLS material (`cert.pem`, `key.pem`), server lock files, any pulled Apptainer image,
-and `<data-dir>/cuda-cache/` (compiled NVIDIA GPU code cached per NeSVoR image, up to
-512 MiB each). `<data-dir>/cuda-cache/` contains no patient data, is left alone by
-job retention and startup recovery, and can be deleted at any time — the next NeSVoR
-GPU job recreates it automatically (if it cannot be created or written, the job still
-runs without the cache).
+and `<data-dir>/cuda-cache/` (compiled NVIDIA GPU code for the active NeSVoR image,
+up to 512 MiB; folders of earlier images are removed automatically). `<data-dir>/cuda-cache/`
+contains no patient data, is left alone by job retention and startup recovery, and can
+be deleted at any time — the next NeSVoR GPU job recreates it automatically (if it
+cannot be created or written, the job still runs without the cache).
 Successful submission writes synchronized input files and an atomic job record
 before acknowledgment. `Idempotency-Key` identifies an immutable submission within
 one client identity. Retrying the same key returns its existing receipt while that

@@ -989,8 +989,8 @@ async fn job_retention_and_startup_recovery_keep_the_cuda_cache() {
         config.runner = RunnerKind::Docker;
         config.image = "works".into();
         config.gpu = gpu("works").into();
-        config.retain = Duration::from_millis(50);
-        config.sweep_interval = Duration::from_millis(20);
+        config.retain = Duration::from_millis(500);
+        config.sweep_interval = Duration::from_millis(50);
     })
     .await;
     let job = server.run(&nesvor(), "stack-0").await;
