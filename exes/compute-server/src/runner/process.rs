@@ -1,16 +1,23 @@
 //! Shared child-process handling for the docker, apptainer and native runners.
 
+use std::future::Future;
 use std::io::{self, Read};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::{oneshot, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use super::{RunContext, RunOutcome, RunnerEvent, StatusReporter};
+
+/// Maximum bytes buffered for a single output line before flushing a bounded chunk.
+pub(super) const MAX_LINE_BYTES: usize = 64 * 1024;
+
+/// Size of each read chunk when streaming process or log-file output.
+pub(super) const READ_CHUNK_BYTES: usize = 8 * 1024;
 
 /// How long removing a container may take; shutdown waits 30 s for its jobs.
 pub const REMOVAL: Duration = Duration::from_secs(20);
@@ -52,20 +59,27 @@ pub async fn run_process(
         cancel,
         ..
     } = context;
-    let send = move |line| lines.send(line).is_ok();
+    let send = move |line| {
+        let lines = lines.clone();
+        async move { lines.send(line).await.is_ok() }
+    };
     run_with(program, args, send, status, cancel, kill).await
 }
 
 /// [`run_process`] that calls `line` for every line, until it returns `false`.
-/// Nothing is queued: a program that prints faster than that has to wait.
-pub async fn run_with(
+/// Backpressures the child when the async sink waits.
+pub async fn run_with<F, Fut>(
     program: &str,
     args: &[String],
-    line: impl Fn(String) -> bool + Clone + Send + 'static,
+    line: F,
     status: Arc<dyn StatusReporter>,
     cancel: CancellationToken,
     kill: KillStrategy,
-) -> io::Result<RunOutcome> {
+) -> io::Result<RunOutcome>
+where
+    F: Fn(String) -> Fut + Clone + Send + 'static,
+    Fut: Future<Output = bool> + Send + 'static,
+{
     let mut command = Command::new(program);
     command.args(args);
     command.stdin(Stdio::null());
@@ -83,8 +97,23 @@ pub async fn run_with(
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let stdout_task = tokio::spawn(forward_lines(stdout, line.clone()));
-    let stderr_task = tokio::spawn(forward_lines(stderr, line));
+    let forwarded = Arc::new(tokio::sync::Notify::new());
+    let wrap = |line_fn: F, forwarded: Arc<tokio::sync::Notify>| {
+        move |text: String| {
+            let fut = line_fn(text);
+            let forwarded = Arc::clone(&forwarded);
+            async move {
+                let ok = fut.await;
+                forwarded.notify_one();
+                ok
+            }
+        }
+    };
+    let stdout_task = tokio::spawn(forward_lines(
+        stdout,
+        wrap(line.clone(), Arc::clone(&forwarded)),
+    ));
+    let stderr_task = tokio::spawn(forward_lines(stderr, wrap(line, Arc::clone(&forwarded))));
     let mut forwarders = Forwarders(vec![stdout_task, stderr_task]);
 
     let mut cancelled = false;
@@ -126,10 +155,38 @@ pub async fn run_with(
             termination = removed.map(|_| ());
         }
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    for mut task in forwarders.0.drain(..) {
-        if tokio::time::timeout_at(deadline, &mut task).await.is_err() {
-            task.abort();
+    let idle_limit = Duration::from_secs(5);
+    if cancelled {
+        // On cancellation/shutdown, cap draining strictly so a wedged consumer
+        // or a descendant keeping stdout open cannot delay termination.
+        let deadline = tokio::time::Instant::now() + idle_limit;
+        for mut task in forwarders.0.drain(..) {
+            if tokio::time::timeout_at(deadline, &mut task).await.is_err() {
+                task.abort();
+            }
+        }
+    } else {
+        // On normal exit, keep draining while lines are still flowing (slow disk)
+        // so log.txt and last_lines receive everything printed before exit, but
+        // abort after 5 s with no progress (orphaned descendant) or on cancel.
+        for mut task in forwarders.0.drain(..) {
+            let mut deadline = tokio::time::Instant::now() + idle_limit;
+            loop {
+                tokio::select! {
+                    _ = &mut task => break,
+                    _ = forwarded.notified() => {
+                        deadline = tokio::time::Instant::now() + idle_limit;
+                    }
+                    _ = cancel.cancelled() => {
+                        task.abort();
+                        break;
+                    }
+                    _ = tokio::time::sleep_until(deadline) => {
+                        task.abort();
+                        break;
+                    }
+                }
+            }
         }
     }
     termination?;
@@ -225,25 +282,153 @@ pub(super) fn plain(text: &str) -> String {
     plain
 }
 
-async fn forward_lines<R: AsyncRead + Unpin>(reader: Option<R>, sink: impl Fn(String) -> bool) {
-    let Some(reader) = reader else {
+/// Splits raw bytes into plain, lossy UTF-8 lines on `\n` and `\r`, capping
+/// unterminated lines at `max_bytes` so neither huge lines nor invalid UTF-8
+/// can exhaust memory or end reading.
+pub(super) struct LineSplitter {
+    partial: Vec<u8>,
+    max_bytes: usize,
+}
+
+impl LineSplitter {
+    pub(super) fn new(max_bytes: usize) -> Self {
+        Self {
+            partial: Vec::new(),
+            max_bytes: max_bytes.max(4),
+        }
+    }
+
+    pub(super) fn push(&mut self, mut bytes: &[u8], out: &mut Vec<String>) {
+        while !bytes.is_empty() {
+            if let Some(pos) = bytes.iter().position(|&b| b == b'\n' || b == b'\r') {
+                let remaining = self.max_bytes.saturating_sub(self.partial.len());
+                if pos <= remaining {
+                    self.partial.extend_from_slice(&bytes[..pos]);
+                    self.emit_partial(out);
+                    bytes = &bytes[pos + 1..];
+                } else {
+                    self.partial.extend_from_slice(&bytes[..remaining]);
+                    self.flush_bounded(out);
+                    bytes = &bytes[remaining..];
+                }
+            } else {
+                let remaining = self.max_bytes.saturating_sub(self.partial.len());
+                if bytes.len() < remaining {
+                    self.partial.extend_from_slice(bytes);
+                    break;
+                }
+                self.partial.extend_from_slice(&bytes[..remaining]);
+                self.flush_bounded(out);
+                bytes = &bytes[remaining..];
+            }
+        }
+    }
+
+    pub(super) fn finish(&mut self, out: &mut Vec<String>) {
+        self.emit_partial(out);
+    }
+
+    fn emit_partial(&mut self, out: &mut Vec<String>) {
+        if self.partial.is_empty() {
+            return;
+        }
+        let raw = std::mem::take(&mut self.partial);
+        let text = String::from_utf8_lossy(&raw);
+        let cleaned = plain(&text);
+        let trimmed = cleaned.trim_end();
+        if !trimmed.is_empty() {
+            out.push(trimmed.to_string());
+        }
+    }
+
+    fn flush_bounded(&mut self, out: &mut Vec<String>) {
+        let keep = trailing_incomplete_len(&self.partial);
+        let keep = if keep < self.partial.len() { keep } else { 0 };
+        let tail = if keep > 0 {
+            self.partial.split_off(self.partial.len() - keep)
+        } else {
+            Vec::new()
+        };
+        self.emit_partial(out);
+        self.partial = tail;
+    }
+}
+
+/// Trailing bytes that look like an incomplete ANSI CSI escape or UTF-8
+/// sequence at a forced chunk boundary, carried to the next chunk so valid
+/// sequences are not corrupted.
+fn trailing_incomplete_len(bytes: &[u8]) -> usize {
+    let len = bytes.len();
+    if len == 0 {
+        return 0;
+    }
+    if bytes[len - 1] == 0x1b {
+        return 1;
+    }
+    let lookback = len.min(64);
+    let start = len - lookback;
+    if let Some(rel) = bytes[start..].iter().rposition(|&b| b == 0x1b) {
+        let esc = start + rel;
+        if esc + 1 < len && bytes[esc + 1] == b'[' {
+            let ended = bytes[esc + 2..].iter().any(|&b| (b'@'..=b'~').contains(&b));
+            if !ended {
+                return len - esc;
+            }
+        }
+    }
+    let mut i = len;
+    while i > 0 && len - i < 4 {
+        i -= 1;
+        let b = bytes[i];
+        if b < 0x80 {
+            return 0;
+        }
+        if (0xC0..=0xFF).contains(&b) {
+            let expected = match b {
+                0xC2..=0xDF => 2,
+                0xE0..=0xEF => 3,
+                0xF0..=0xF4 => 4,
+                _ => return 0,
+            };
+            let have = len - i;
+            return if have < expected { have } else { 0 };
+        }
+    }
+    0
+}
+
+async fn forward_lines<R, F, Fut>(reader: Option<R>, mut sink: F)
+where
+    R: AsyncRead + Unpin,
+    F: FnMut(String) -> Fut,
+    Fut: Future<Output = bool>,
+{
+    let Some(mut reader) = reader else {
         return;
     };
-    let mut lines = BufReader::new(reader).lines();
+    let mut splitter = LineSplitter::new(MAX_LINE_BYTES);
+    let mut buf = [0u8; READ_CHUNK_BYTES];
+    let mut lines = Vec::new();
     loop {
-        match lines.next_line().await {
-            Ok(Some(line)) => {
-                for piece in plain(&line).split('\r') {
-                    let trimmed = piece.trim_end();
-                    if trimmed.is_empty() {
-                        continue;
+        match reader.read(&mut buf).await {
+            Ok(0) => {
+                splitter.finish(&mut lines);
+                for line in lines.drain(..) {
+                    if !sink(line).await {
+                        return;
                     }
-                    if !sink(trimmed.to_string()) {
+                }
+                return;
+            }
+            Ok(read) => {
+                splitter.push(&buf[..read], &mut lines);
+                for line in lines.drain(..) {
+                    if !sink(line).await {
                         return;
                     }
                 }
             }
-            Ok(None) => return,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => return,
         }
     }
@@ -414,7 +599,7 @@ fn bounded_command(
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::super::LineSink;
+    use super::super::{LineSink, LINE_QUEUE_CAPACITY};
     use super::*;
     use std::collections::HashSet;
 
@@ -437,7 +622,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_stops_descendants_before_returning() {
-        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let (sink, mut lines) = tokio::sync::mpsc::channel(LINE_QUEUE_CAPACITY);
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
         let task = tokio::spawn(async move {
@@ -476,7 +661,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mount = dir.path().join("mount");
         std::fs::write(&mount, "").unwrap();
-        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let (sink, mut lines) = tokio::sync::mpsc::channel(LINE_QUEUE_CAPACITY);
         let cancel = CancellationToken::new();
         let context = context(sink, cancel.clone());
         let args = ["-c".into(), script.into(), mount.display().to_string()];
@@ -558,7 +743,7 @@ esac
     /// Runs the container `name` and, but for `lost`, cancels it once Docker was
     /// asked for it.
     async fn ended(docker: String, name: &'static str, limit: Duration) -> io::Result<RunOutcome> {
-        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let (sink, mut lines) = tokio::sync::mpsc::channel(LINE_QUEUE_CAPACITY);
         let cancel = CancellationToken::new();
         let context = context(sink, cancel.clone());
         let task = tokio::spawn(async move {
@@ -686,5 +871,208 @@ esac
             let command = std::path::Path::new("/proc").join(pid.trim());
             assert!(!command.exists(), "{state}: the command goes on");
         }
+    }
+
+    #[tokio::test]
+    async fn non_utf8_output_keeps_reading_and_does_not_close_the_pipe() {
+        let (sink, mut lines) = tokio::sync::mpsc::channel(LINE_QUEUE_CAPACITY);
+        let cancel = CancellationToken::new();
+        // Print valid text, invalid UTF-8 bytes, then >128 KiB of valid lines (enough to
+        // fill the OS pipe buffer and trigger SIGPIPE if the reader exited on invalid UTF-8).
+        let script = r#"
+printf 'before\n'
+printf 'bad \377\376 bytes\n'
+i=0
+while [ "$i" -lt 2000 ]; do
+  printf 'after-line-%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n' "$i"
+  i=$((i + 1))
+done
+printf 'ERROR: final real error\n'
+"#;
+        let reader = tokio::spawn(async move {
+            let mut received = Vec::new();
+            while let Some(line) = lines.recv().await {
+                received.push(line);
+            }
+            received
+        });
+        let outcome = run_process(
+            "sh",
+            &["-c".into(), script.into()],
+            context(sink, cancel),
+            KillStrategy::KillChild,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, RunOutcome::Exited(0));
+        let received = reader.await.unwrap();
+        assert_eq!(received.first().map(String::as_str), Some("before"));
+        assert!(
+            received.iter().any(|l| l.contains('\u{FFFD}')),
+            "invalid UTF-8 line missing: {:?}",
+            &received[..received.len().min(5)]
+        );
+        assert_eq!(
+            received.last().map(String::as_str),
+            Some("ERROR: final real error")
+        );
+        assert!(received.len() >= 2003, "got only {} lines", received.len());
+    }
+
+    #[tokio::test]
+    async fn unterminated_long_line_is_bounded_and_progress_and_ansi_keep_working() {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"\x1b[32mprogress 10%\x1b[0m\r\x1b[33mprogress 20%\x1b[0m\n");
+        // Single 200 KiB line with no newline or carriage return.
+        payload.extend(std::iter::repeat_n(b'a', 200 * 1024));
+        payload.extend_from_slice(b"\nafter-long\n");
+
+        let mut received = Vec::new();
+        forward_lines(Some(std::io::Cursor::new(payload)), |line| {
+            received.push(line);
+            std::future::ready(true)
+        })
+        .await;
+        assert_eq!(received[0], "progress 10%");
+        assert_eq!(received[1], "progress 20%");
+        assert_eq!(received.last().map(String::as_str), Some("after-long"));
+        let max_len = received.iter().map(String::len).max().unwrap_or(0);
+        assert!(
+            max_len <= MAX_LINE_BYTES,
+            "single unterminated line was buffered to {max_len} bytes (> 64 KiB)"
+        );
+        let a_total: usize = received
+            .iter()
+            .filter(|l| l.bytes().all(|b| b == b'a'))
+            .map(String::len)
+            .sum();
+        assert_eq!(a_total, 200 * 1024);
+    }
+
+    #[tokio::test]
+    async fn bounded_queue_applies_backpressure_until_consumer_drains() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(2);
+        let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sent_in = Arc::clone(&sent);
+        let payload: Vec<u8> = (0..100)
+            .flat_map(|i| format!("line-{i}\n").into_bytes())
+            .collect();
+        let reader = tokio::spawn(async move {
+            forward_lines(Some(std::io::Cursor::new(payload)), move |line| {
+                let tx = tx.clone();
+                let sent_in = Arc::clone(&sent_in);
+                async move {
+                    if tx.send(line).await.is_ok() {
+                        sent_in.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        true
+                    } else {
+                        false
+                    }
+                }
+            })
+            .await;
+        });
+        // Wait until the bounded channel is full, then verify the reader paused rather than queuing all 100.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while sent.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+            assert!(tokio::time::Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::task::yield_now().await;
+        assert_eq!(
+            sent.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "reader must block once bounded queue is full"
+        );
+        let mut collected = Vec::new();
+        while let Some(line) = rx.recv().await {
+            collected.push(line);
+        }
+        reader.await.unwrap();
+        assert_eq!(collected.len(), 100);
+        assert_eq!(collected[0], "line-0");
+        assert_eq!(collected[99], "line-99");
+    }
+
+    #[tokio::test]
+    async fn cancel_unblocks_child_even_when_line_queue_is_full() {
+        // Tiny bounded channel whose consumer never reads: child fills both the
+        // channel and the OS pipe buffer and blocks on write().
+        let (sink, _wedged_receiver) = tokio::sync::mpsc::channel::<String>(2);
+        let probe_sink = sink.clone();
+        let cancel = CancellationToken::new();
+        let task_cancel = cancel.clone();
+        let script = r#"
+i=0
+while [ "$i" -lt 4000 ]; do
+  printf 'blocked-line-%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n' "$i"
+  i=$((i + 1))
+done
+"#;
+        let task = tokio::spawn(async move {
+            run_process(
+                "sh",
+                &["-c".into(), script.into()],
+                context(sink, task_cancel),
+                KillStrategy::KillChild,
+            )
+            .await
+        });
+        // Wait until the bounded queue is actually full, then cancel.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while probe_sink.capacity() > 0 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "child did not fill bounded queue"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancel.cancel();
+        let outcome = tokio::time::timeout(Duration::from_secs(10), task)
+            .await
+            .expect("cancel hung while line queue was full")
+            .unwrap()
+            .unwrap();
+        assert_eq!(outcome, RunOutcome::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn normal_exit_drains_all_output_through_slow_consumer() {
+        let (sink, mut lines) = tokio::sync::mpsc::channel::<String>(2);
+        let cancel = CancellationToken::new();
+        let reader = tokio::spawn(async move {
+            let mut received = Vec::new();
+            while let Some(line) = lines.recv().await {
+                received.push(line);
+                if received.len() % 25 == 0 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+            received
+        });
+        let script = r#"
+i=0
+while [ "$i" -lt 400 ]; do
+  printf 'row-%03d\n' "$i"
+  i=$((i + 1))
+done
+printf 'ERROR: final error line\n'
+"#;
+        let outcome = run_process(
+            "sh",
+            &["-c".into(), script.into()],
+            context(sink, cancel),
+            KillStrategy::KillChild,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, RunOutcome::Exited(0));
+        let received = reader.await.unwrap();
+        assert_eq!(received.len(), 401);
+        assert_eq!(received.first().map(String::as_str), Some("row-000"));
+        assert_eq!(
+            received.last().map(String::as_str),
+            Some("ERROR: final error line")
+        );
     }
 }

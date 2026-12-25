@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use crate::runner::process::plain;
+use crate::runner::process::{LineSplitter, MAX_LINE_BYTES, READ_CHUNK_BYTES};
 use crate::runner::LineSink;
 
 struct Followed {
     name: &'static str,
     offset: u64,
-    partial: Vec<u8>,
+    splitter: LineSplitter,
     /// A refusal was logged.
     warned: bool,
 }
@@ -56,7 +56,7 @@ impl Tail {
                 .map(|name| Followed {
                     name,
                     offset: 0,
-                    partial: Vec::new(),
+                    splitter: LineSplitter::new(MAX_LINE_BYTES),
                     warned: false,
                 })
                 .collect(),
@@ -89,26 +89,29 @@ impl Tail {
             if handle.seek(SeekFrom::Start(file.offset)).await.is_err() {
                 continue;
             }
-            let mut bytes = Vec::new();
-            let Ok(read) = handle.read_to_end(&mut bytes).await else {
-                continue;
-            };
-            file.offset += read as u64;
-            file.partial.extend_from_slice(&bytes);
-            let complete = match file.partial.iter().rposition(|byte| *byte == b'\n') {
-                Some(end) => file.partial.drain(..=end).collect::<Vec<u8>>(),
-                None if finish => std::mem::take(&mut file.partial),
-                None => continue,
-            };
-            let mut text = String::from_utf8_lossy(&complete).into_owned();
-            if finish && !file.partial.is_empty() {
-                text.push_str(&String::from_utf8_lossy(&std::mem::take(&mut file.partial)));
+            let mut buf = [0u8; READ_CHUNK_BYTES];
+            let mut lines = Vec::new();
+            loop {
+                match handle.read(&mut buf).await {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        file.offset += read as u64;
+                        file.splitter.push(&buf[..read], &mut lines);
+                        for line in lines.drain(..) {
+                            if sink.send(line).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
             }
-            for line in text.split('\n') {
-                for piece in plain(line).split('\r') {
-                    let piece = piece.trim_end();
-                    if !piece.is_empty() {
-                        let _ = sink.send(piece.to_string());
+            if finish {
+                file.splitter.finish(&mut lines);
+                for line in lines.drain(..) {
+                    if sink.send(line).await.is_err() {
+                        return;
                     }
                 }
             }
@@ -134,7 +137,7 @@ mod tests {
     #[tokio::test]
     async fn forwards_complete_lines_and_rereads_from_the_start() {
         let (project, dir) = project();
-        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let (sink, mut lines) = tokio::sync::mpsc::channel(crate::runner::LINE_QUEUE_CAPACITY);
         let mut tail = Tail::new(project.path(), JOB);
         tail.forward(&sink, false).await;
         std::fs::write(dir.join("run.out"), "one\ntw").unwrap();
@@ -166,7 +169,7 @@ mod tests {
         std::fs::write(outside.path().join("job006/run.out"), "outside job\n").unwrap();
         symlink(outside.path().join("secret"), dir.join("run.out")).unwrap();
         std::fs::write(dir.join("run.err"), "inside\n").unwrap();
-        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let (sink, mut lines) = tokio::sync::mpsc::channel(crate::runner::LINE_QUEUE_CAPACITY);
         let mut tail = Tail::new(project.path(), JOB);
         tail.forward(&sink, true).await;
         assert_eq!(lines.recv().await.unwrap(), "inside");
@@ -176,5 +179,51 @@ mod tests {
         let mut swapped = Tail::new(project.path(), JOB);
         swapped.forward(&sink, true).await;
         assert!(lines.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn bounds_unterminated_lines_and_handles_non_utf8_and_progress() {
+        let (project, dir) = project();
+        let (sink, mut lines) = tokio::sync::mpsc::channel(crate::runner::LINE_QUEUE_CAPACITY);
+        let mut tail = Tail::new(project.path(), JOB);
+        let mut content = Vec::new();
+        content.extend_from_slice(b"\x1b[31mstep 1\x1b[0m\rstep 2\r");
+        content.extend_from_slice(b"bad \xff\xfe utf8\n");
+        content.extend(std::iter::repeat_n(b'x', 200 * 1024));
+        std::fs::write(dir.join("run.out"), &content).unwrap();
+
+        tail.forward(&sink, false).await;
+        let mut received = Vec::new();
+        while let Ok(line) = lines.try_recv() {
+            received.push(line);
+        }
+        assert_eq!(received[0], "step 1");
+        assert_eq!(received[1], "step 2");
+        assert!(received[2].contains('\u{FFFD}'), "got {:?}", received[2]);
+        // At least 3 full bounded chunks should have been emitted already without waiting for \n.
+        let max_len = received.iter().map(String::len).max().unwrap_or(0);
+        assert!(
+            max_len <= 64 * 1024,
+            "tail emitted a {max_len}-byte line (> 64 KiB)"
+        );
+        let emitted_before_finish: usize = received
+            .iter()
+            .filter(|l| l.bytes().all(|b| b == b'x'))
+            .map(String::len)
+            .sum();
+        assert!(
+            emitted_before_finish >= 192 * 1024,
+            "unterminated 200 KiB line was buffered instead of flushed in bounded chunks: {emitted_before_finish}"
+        );
+        tail.forward(&sink, true).await;
+        while let Ok(line) = lines.try_recv() {
+            received.push(line);
+        }
+        let x_total: usize = received
+            .iter()
+            .filter(|l| l.bytes().all(|b| b == b'x'))
+            .map(String::len)
+            .sum();
+        assert_eq!(x_total, 200 * 1024);
     }
 }

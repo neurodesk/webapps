@@ -65,7 +65,11 @@ async fn simulate_histo2mri(
 ) -> io::Result<RunOutcome> {
     use crate::tools::histo2mri::{self, grid, Flow, PREFIX, PREPROCESS_STAGES, STEPS};
     let log = |level: &str, message: String| {
-        let _ = sink.send(log_line(level, &message));
+        let sink = sink.clone();
+        let line = log_line(level, &message);
+        async move {
+            let _ = sink.send(line).await;
+        }
     };
     let flow = Flow::of(&request.job);
     let warning = if flow == Flow::PreprocessMri {
@@ -73,7 +77,7 @@ async fn simulate_histo2mri(
     } else {
         "SIMULATED histo2mri: no registration was performed; the transform grid is a synthetic placeholder"
     };
-    log("WARNING", warning.into());
+    log("WARNING", warning.into()).await;
     let mut lines = vec![format!("{PREFIX} ... RUNNING")];
     match flow {
         Flow::PreprocessMri => lines.extend(
@@ -105,7 +109,7 @@ async fn simulate_histo2mri(
         if cancel.is_cancelled() {
             return Ok(RunOutcome::Cancelled);
         }
-        log("INFO", line);
+        log("INFO", line).await;
         tokio::select! {
             _ = tokio::time::sleep(STAGE_DELAY) => {},
             _ = cancel.cancelled() => return Ok(RunOutcome::Cancelled),
@@ -139,10 +143,10 @@ async fn simulate_histo2mri(
     .await
     .map_err(|error| io::Error::other(error.to_string()))?;
     if let Err(error) = written {
-        log("ERROR", format!("{PREFIX} ... FAILED (simulated: {error})"));
+        log("ERROR", format!("{PREFIX} ... FAILED (simulated: {error})")).await;
         return Ok(RunOutcome::Exited(1));
     }
-    log("INFO", format!("{PREFIX} ... DONE (simulated)"));
+    log("INFO", format!("{PREFIX} ... DONE (simulated)")).await;
     Ok(RunOutcome::Exited(0))
 }
 
@@ -308,7 +312,7 @@ async fn simulate_project(
             unreachable!("checked above")
         };
         let log = move |line: String| {
-            let _ = sink.send(line);
+            let _ = sink.blocking_send(line);
         };
         let cancelled = || cancel.is_cancelled();
         let pause = || std::thread::sleep(STAGE_DELAY);
@@ -347,12 +351,17 @@ async fn simulate(
     cancel: CancellationToken,
 ) -> io::Result<RunOutcome> {
     let log = |level: &str, message: String| {
-        let _ = sink.send(log_line(level, &message));
+        let sink = sink.clone();
+        let line = log_line(level, &message);
+        async move {
+            let _ = sink.send(line).await;
+        }
     };
     log(
         "INFO",
         format!("simulated run of: {}", shell_join(&request.argv)),
-    );
+    )
+    .await;
 
     if let crate::tools::JobInputs::Sct { analysis } = &request.job.inputs {
         tokio::select! {
@@ -362,7 +371,8 @@ async fn simulate(
         log(
             "WARNING",
             "SIMULATED SCT artifacts; no scientific analysis was performed".into(),
-        );
+        )
+        .await;
         let out = request.job_dir.join("out");
         match analysis {
             crate::tools::sct::AnalysisInputs::ProcessSegmentation { .. } => {
@@ -406,7 +416,7 @@ async fn simulate(
         let sink = sink.clone();
         let cancel = cancel.clone();
         async move {
-            let _ = sink.send(log_line("INFO", message));
+            let _ = sink.send(log_line("INFO", message)).await;
             tokio::select! {
                 _ = tokio::time::sleep(STAGE_DELAY) => false,
                 _ = cancel.cancelled() => true,
@@ -430,7 +440,7 @@ async fn simulate(
     let volumes = match loaded {
         Ok(volumes) => volumes,
         Err(message) => {
-            log("ERROR", message);
+            log("ERROR", message).await;
             return Ok(RunOutcome::Exited(1));
         }
     };
@@ -441,7 +451,8 @@ async fn simulate(
             volumes.len(),
             &volumes[0].header.dim[1..=volumes[0].header.dim[0].clamp(1, 7) as usize]
         ),
-    );
+    )
+    .await;
 
     let flag = |key: &str| {
         request
@@ -469,10 +480,12 @@ async fn simulate(
     if stage("NeSVoR training starts.").await {
         return Ok(RunOutcome::Cancelled);
     }
-    let _ = sink.send(log_line(
-        "INFO",
-        "        time        epoch         iter         loss",
-    ));
+    let _ = sink
+        .send(log_line(
+            "INFO",
+            "        time        epoch         iter         loss",
+        ))
+        .await;
     let rows = (iterations / 1000).clamp(3, 20);
     for row in 1..=rows {
         let iteration = iterations * row / rows;
@@ -486,7 +499,7 @@ async fn simulate(
             iteration,
             1.0 / (row as f64 + 1.0)
         );
-        let _ = sink.send(log_line("INFO", &line));
+        let _ = sink.send(log_line("INFO", &line)).await;
         let cancelled = tokio::select! {
             _ = tokio::time::sleep(STAGE_DELAY) => false,
             _ = cancel.cancelled() => true,
@@ -511,7 +524,8 @@ async fn simulate(
                 volumes.len() - matching,
                 volumes.len()
             ),
-        );
+        )
+        .await;
     }
     let out_dir = request.job_dir.join("out");
     let written = tokio::task::spawn_blocking(move || {
@@ -520,7 +534,7 @@ async fn simulate(
     .await
     .map_err(|error| io::Error::other(error.to_string()))?;
     if let Err(error) = written {
-        log("ERROR", format!("could not write outputs: {error}"));
+        log("ERROR", format!("could not write outputs: {error}")).await;
         return Ok(RunOutcome::Exited(1));
     }
     log(
@@ -529,7 +543,8 @@ async fn simulate(
             "Reconstruction finished, overall time: 0:00:{:02}",
             (rows + 8) * STAGE_DELAY.as_millis() as u64 / 1000
         ),
-    );
+    )
+    .await;
     Ok(RunOutcome::Exited(0))
 }
 

@@ -931,7 +931,7 @@ impl JobStore {
         } = started;
         let id = request.job_id.clone();
         let job_dir = request.job_dir.clone();
-        let (line_tx, line_rx) = mpsc::unbounded_channel::<String>();
+        let (line_tx, line_rx) = mpsc::channel::<String>(crate::runner::LINE_QUEUE_CAPACITY);
         let mut preamble = Vec::new();
         if !request.argv.is_empty() {
             preamble.push(crate::runner::simulate::log_line(
@@ -943,9 +943,6 @@ impl JobStore {
             preamble.push(crate::runner::simulate::log_line("WARNING", warning));
         }
         preamble.extend(note);
-        for line in preamble {
-            let _ = line_tx.send(line);
-        }
         let consumer = {
             let id = id.clone();
             let store = Arc::clone(&self);
@@ -953,6 +950,9 @@ impl JobStore {
                 consume_lines(store, id, log_path, line_rx).await;
             })
         };
+        for line in preamble {
+            let _ = line_tx.send(line).await;
+        }
         let context = RunContext {
             lines: line_tx,
             status: Arc::new(Reporter {
@@ -971,7 +971,9 @@ impl JobStore {
                     state: GpuState::Refused(error.clone()),
                     name: None,
                 };
-                let _ = on_the_cpu(&refused, false).map(|line| context.lines.send(line));
+                if let Some(line) = on_the_cpu(&refused, false) {
+                    let _ = context.lines.send(line).await;
+                }
                 request.gpu = false;
                 outcome = self.runner.run(request, context.clone()).await;
             }
@@ -1300,7 +1302,7 @@ async fn consume_lines(
     store: Arc<JobStore>,
     id: String,
     log_path: Option<PathBuf>,
-    mut lines: mpsc::UnboundedReceiver<String>,
+    mut lines: mpsc::Receiver<String>,
 ) {
     let mut file = match log_path {
         Some(path) => tokio::fs::OpenOptions::new()
@@ -1311,12 +1313,31 @@ async fn consume_lines(
             .ok(),
         None => None,
     };
-    while let Some(line) = lines.recv().await {
-        if let Some(file) = file.as_mut() {
-            let _ = file.write_all(line.as_bytes()).await;
-            let _ = file.write_all(b"\n").await;
+    let mut batch = Vec::with_capacity(64);
+    let mut bytes = Vec::new();
+    while let Some(first) = lines.recv().await {
+        batch.clear();
+        batch.push(first);
+        while batch.len() < 64 {
+            match lines.try_recv() {
+                Ok(next) => batch.push(next),
+                Err(_) => break,
+            }
         }
-        store.record_line(&id, &line);
+        if let Some(active) = file.as_mut() {
+            bytes.clear();
+            for line in &batch {
+                bytes.extend_from_slice(line.as_bytes());
+                bytes.push(b'\n');
+            }
+            if let Err(error) = active.write_all(&bytes).await {
+                tracing::warn!(job = %id, %error, "could not write job log; continuing without file");
+                file = None;
+            }
+        }
+        for line in &batch {
+            store.record_line(&id, line);
+        }
     }
     if let Some(mut file) = file {
         let _ = file.flush().await;

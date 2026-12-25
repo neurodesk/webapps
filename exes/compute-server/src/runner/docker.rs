@@ -113,16 +113,17 @@ impl Runner for DockerRunner {
             limit: super::process::REMOVAL,
         };
         Box::pin(async move {
-            let (lines, mut printed) = mpsc::unbounded_channel::<String>();
+            const MAX_DOCKER_ERROR_BYTES: usize = 64 * 1024;
+            let (lines, mut printed) = mpsc::channel::<String>(super::LINE_QUEUE_CAPACITY);
             let sink = std::mem::replace(&mut context.lines, lines);
             let errors = tokio::spawn(async move {
                 let mut errors = String::new();
                 while let Some(line) = printed.recv().await {
-                    if from_docker(&line) {
+                    if from_docker(&line) && errors.len() < MAX_DOCKER_ERROR_BYTES {
                         errors.push_str(&line);
                         errors.push('\n');
                     }
-                    let _ = sink.send(line);
+                    let _ = sink.send(line).await;
                 }
                 errors
             });
