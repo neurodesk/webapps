@@ -80,7 +80,7 @@ test("an MRI that fails to load is still reported after the slide that waited fo
   await expect(page.locator("#mriInfo")).toBeHidden();
   const status = page.locator("#statusText");
   await expect(status).toHaveClass(/error/);
-  await expect(status).toHaveText(`${slide.name} loaded · The file could not be found.`);
+  await expect(status).toHaveText(`${slide.name} loaded · ${mri.name}: The file could not be found.`);
   // It belongs to that load only.
   await page.locator("#tissueMaskInput").setInputFiles(tissueMask);
   await expect(status).toHaveText(`${tissueMask.name} loaded`);

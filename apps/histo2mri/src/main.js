@@ -411,9 +411,10 @@ function loaded(text) {
   if (!waitingLoads) failedLoad = "";
 }
 
-function notLoaded(message) {
+function notLoaded(message, name = "") {
   status(message, true);
-  failedLoad = waitingLoads ? message : "";
+  // Said again beside another file's name, it has to name its own.
+  failedLoad = waitingLoads ? (message.includes(name) ? message : `${name}: ${message}`) : "";
 }
 
 // The slide and its preview are read off the page's thread (src/histology-worker.js): a TIFF in
@@ -481,10 +482,10 @@ async function perform(message, task, { loadsFiles = false } = {}) {
   }
 }
 
-function loadFailed(error) {
+function loadFailed(error, name) {
   progress.end(null, { success: false });
   if (error?.name === "AbortError") status("Loading cancelled");
-  else notLoaded(error?.message || String(error));
+  else notLoaded(error?.message || String(error), name);
 }
 
 // Either field takes either image: NIfTI files are the MRI and slides the histology, so a drop
@@ -538,7 +539,7 @@ async function importFiles(batch) {
     if (result.match && !result.match.ok) status(result.match.reason, true);
     else loaded(`${names.join(" and ")} loaded`);
   } catch (error) {
-    loadFailed(error);
+    loadFailed(error, names.join(" and "));
   }
 }
 
@@ -719,7 +720,7 @@ async function loadSecondary(id, file) {
     await load(file);
     loaded(cleanslide && !$("cleanslide").checked ? `${file.name} loaded · --cleanslide turned off, so this tissue mask is used` : `${file.name} loaded`);
   } catch (error) {
-    notLoaded(error.message);
+    notLoaded(error.message, file.name);
   } finally {
     pendingLoads -= 1;
   }
