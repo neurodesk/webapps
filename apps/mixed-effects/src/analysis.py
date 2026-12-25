@@ -46,7 +46,8 @@ def _fit_random_intercept_reml(x, y, groups):
         out = evaluate(float(np.exp(log_theta)))
         return out[0] if out is not None else np.inf
 
-    grid_thetas = np.concatenate(([0.0], np.geomspace(1e-10, 1e8, 181)))
+    max_theta = 1e10
+    grid_thetas = np.concatenate(([0.0], np.geomspace(1e-10, max_theta, 201)))
     grid_vals = []
     for theta in grid_thetas:
         out = evaluate(float(theta))
@@ -125,6 +126,7 @@ def _fit_random_intercept_reml(x, y, groups):
         group_variance=group_variance,
         scale=scale,
         at_boundary=best_theta == 0.0,
+        at_upper_bound=best_theta >= 0.99 * max_theta,
     )
 
 
@@ -141,6 +143,8 @@ def analyze():
     fit = _fit_random_intercept_reml(x, y, groups)
     if fit["at_boundary"]:
         messages.append("Estimated group variance is zero (boundary fit). Random intercepts are zero.")
+    elif fit["at_upper_bound"]:
+        messages.append("Residual variance is near zero and the variance ratio reached the upper optimization limit. Variance estimates are unreliable.")
     offsets = fit["random_intercepts"]
     inv = fit["inv"]
     rows = [[i+1, g, offsets[gi], value, estimate, value-estimate]

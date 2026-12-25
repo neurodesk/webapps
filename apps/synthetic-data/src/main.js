@@ -18,6 +18,7 @@ mountImagingWorkspace({
 mountTableWorkspace({
   contract, examples, workerUrl, version: pkg.version,
   tableLabel: 'Results',
+  outputStem: 'generated',
   toolbar: createViewerToolbar(tableToolbar(true)),
   log: createConsole({ id: 'technicalLog', resizable: true }),
   info: createInfoDialog(),

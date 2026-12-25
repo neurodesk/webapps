@@ -1,20 +1,19 @@
-def _canonical_numeric_labels(values):
-    converted = []
-    for first, second in values:
-        pair = []
-        for raw in (first, second):
-            try:
-                num = float(raw)
-            except (TypeError, ValueError):
-                return None
-            if not np.isfinite(num):
-                return None
-            if num == 0.0:
-                num = 0.0
-            label = str(int(num)) if abs(num) < 1e15 and num.is_integer() else str(num)
-            pair.append(label)
-        converted.append(tuple(pair))
-    return converted
+import re
+
+_INT_FLOAT_LABEL = re.compile(r"^([+-]?)(\d+)\.0+$")
+
+
+def _normalize_kappa_label(raw):
+    text = raw.strip()
+    match = _INT_FLOAT_LABEL.match(text)
+    if not match:
+        return text
+    sign, digits = match.groups()
+    if digits.startswith("0") and len(digits) > 1:
+        return text
+    if all(ch == "0" for ch in digits):
+        return "0"
+    return ("-" if sign == "-" else "") + digits
 
 
 def analyze():
@@ -22,10 +21,11 @@ def analyze():
     if method == "Cohen kappa":
         _, values = complete([p["first"], p["second"]])
         from collections import Counter
-        normalized = _canonical_numeric_labels(values)
-        numeric_labels = normalized is not None
-        if numeric_labels:
-            values = normalized
+        normalized_values = [(_normalize_kappa_label(first), _normalize_kappa_label(second)) for first, second in values]
+        trailing_zero_normalized = any(
+            n1 != r1.strip() or n2 != r2.strip() for (r1, r2), (n1, n2) in zip(values, normalized_values)
+        )
+        values = normalized_values
         a, b = [Counter(col) for col in zip(*values)]
         if not (set(a) & set(b)):
             messages.append("The two raters share no matching category labels. Check label spelling or coding.")
@@ -35,10 +35,10 @@ def analyze():
         require(expected < 1, "Kappa is undefined for constant matching labels.")
         estimate = (observed-expected)/(1-expected)
         k = 2
-        note = ("Unweighted agreement beyond chance for two raters. Numeric labels are matched by value."
-                if numeric_labels else
+        note = ("Unweighted agreement beyond chance for two raters. Trailing .0 on integer labels was normalized."
+                if trailing_zero_normalized else
                 "Unweighted agreement beyond chance for two raters. Labels match exactly.")
-        cats = sorted(set(a) | set(b), key=float) if numeric_labels else sorted(set(a) | set(b))
+        cats = sorted(set(a) | set(b))
         if len(cats) <= 25:
             index = {cat: i for i, cat in enumerate(cats)}
             mat = [[0] * len(cats) for _ in cats]
