@@ -1,17 +1,44 @@
+def _canonical_numeric_labels(values):
+    converted = []
+    for first, second in values:
+        pair = []
+        for raw in (first, second):
+            try:
+                num = float(raw)
+            except (TypeError, ValueError):
+                return None
+            if not np.isfinite(num):
+                return None
+            if num == 0.0:
+                num = 0.0
+            label = str(int(num)) if abs(num) < 1e15 and num.is_integer() else str(num)
+            pair.append(label)
+        converted.append(tuple(pair))
+    return converted
+
+
 def analyze():
     method = p["method"]
     if method == "Cohen kappa":
         _, values = complete([p["first"], p["second"]])
         from collections import Counter
+        normalized = _canonical_numeric_labels(values)
+        numeric_labels = normalized is not None
+        if numeric_labels:
+            values = normalized
         a, b = [Counter(col) for col in zip(*values)]
+        if not (set(a) & set(b)):
+            messages.append("The two raters share no matching category labels. Check label spelling or coding.")
         n = len(values)
         observed = sum(x == y for x, y in values)/n
         expected = sum(a[key]*b[key] for key in a)/(n*n)
         require(expected < 1, "Kappa is undefined for constant matching labels.")
         estimate = (observed-expected)/(1-expected)
         k = 2
-        note = "Unweighted agreement beyond chance for two raters. Labels match exactly."
-        cats = sorted(set(a) | set(b))
+        note = ("Unweighted agreement beyond chance for two raters. Numeric labels are matched by value."
+                if numeric_labels else
+                "Unweighted agreement beyond chance for two raters. Labels match exactly.")
+        cats = sorted(set(a) | set(b), key=float) if numeric_labels else sorted(set(a) | set(b))
         if len(cats) <= 25:
             index = {cat: i for i, cat in enumerate(cats)}
             mat = [[0] * len(cats) for _ in cats]
