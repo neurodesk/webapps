@@ -67,6 +67,23 @@ export function analyzeAslPerfusion({
     if (val > max) max = val;
   }
 
+  const warnings = [];
+  if ((delay > 0 && delay < 100) || duration < 100) {
+    warnings.push(
+      `Timing looks like seconds rather than milliseconds (delay = ${delay} ms, duration = ${duration} ms); enter post-label delay and labelling duration in milliseconds.`,
+    );
+  }
+  if (bloodT1 < 100) {
+    warnings.push(
+      `Blood T1 (${bloodT1} ms) looks like seconds rather than milliseconds; enter blood T1 in milliseconds.`,
+    );
+  }
+  if (validCount > 0 && negativeCount > validCount / 2) {
+    warnings.push(
+      `Most valid voxels have negative CBF (${negativeCount}/${validCount}, ${((100 * negativeCount) / validCount).toFixed(1)}%; median < 0); check whether Control and Label images are exchanged.`,
+    );
+  }
+
   return {
     dims,
     factor,
@@ -81,5 +98,6 @@ export function analyzeAslPerfusion({
       minCbf: validCount > 0 ? min : 0,
       maxCbf: validCount > 0 ? max : 0,
     },
+    warnings,
   };
 }

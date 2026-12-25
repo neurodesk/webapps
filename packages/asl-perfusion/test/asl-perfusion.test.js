@@ -63,6 +63,23 @@ test('analyzeAslPerfusion computes exact single-delay pCASL CBF and applies M0 f
   assert.ok(Math.abs(res.maps.cbf[0] - f * 0.01) < 1e-3);
   assert.ok(res.maps.cbf[2] < 0);
   assert.equal(res.maps.valid[3], 0);
+  assert.equal(res.warnings.length, 0);
+
+  // Timings in seconds and swapped control/label emit clear warnings
+  const badRes = analyzeAslPerfusion({
+    controlData: label,
+    labelData: control,
+    m0Data: m0,
+    dims,
+    delay: 1.5,
+    duration: 1.6,
+    bloodT1: 1650,
+    efficiency: 0.72,
+    partition: 0.9,
+    floor: 100,
+  });
+  assert.ok(badRes.warnings.some((w) => /seconds.*milliseconds/i.test(w)));
+  assert.ok(badRes.warnings.some((w) => /exchanged/i.test(w)));
 });
 
 test('asl-perfusion CLI writes cbf, valid, metrics CSV and --report JSON', async () => {

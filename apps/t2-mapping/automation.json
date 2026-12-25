@@ -26,7 +26,7 @@
         "times": {
           "type": "string",
           "description": "Echo times (ms), in frame order",
-          "default": "10,30,50,70"
+          "default": ""
         },
         "floor": {
           "type": "number",
