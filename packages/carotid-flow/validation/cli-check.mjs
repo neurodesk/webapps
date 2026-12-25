@@ -68,11 +68,16 @@ try {
   const amplitude = await pinned(example.files.find(({ role }) => role === 'image'));
   const phase = await pinned(example.files.find(({ role }) => role === 'phase'));
   const output = join(work, 'results');
+  const reportPath = join(work, 'report.json');
   const started = performance.now();
-  const run = spawnSync(command[0], [...command.slice(1), amplitude, phase, output], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  const run = spawnSync(command[0], [...command.slice(1), amplitude, phase, output, '--report', reportPath], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
   if (run.error) throw run.error;
   if (run.status !== 0) throw new Error(`${command.join(' ')} exited with ${run.status}:\n${run.stderr}`);
   console.log(`INFO ${run.stderr.trim().split('\n').at(-1)} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  check(report.schemaVersion === 1 && report.app === 'carotid-flow' && report.operation === 'detect-pair' && report.ok === true, 'report has the scanner envelope');
+  check(typeof report.metrics.summary === 'string' && report.metrics.summary.length > 0, `report summary: ${report.metrics.summary}`);
 
   const reference = join(work, 'reference');
   const expected = await detect({ inputs: [amplitude, phase], output: reference });

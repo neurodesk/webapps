@@ -65,6 +65,7 @@ try {
   runCli([mtwPath, pdwPath, outDir, '--mode', 'mtr', '--report', reportPath]);
 
   const rep = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.ok(rep.schemaVersion === 1 && rep.app === 'mt-mri' && rep.operation === 'analyze' && rep.ok === true, 'report has the scanner envelope');
   const byRole = new Map(rep.artifacts.map((a) => [a.role, a.path]));
   for (const role of ['mtr', 'valid_mask', 'metrics', 'provenance']) {
     assert.ok(byRole.has(role), `missing ${role}`);
