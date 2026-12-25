@@ -29,11 +29,11 @@ export interface ImageLabelMetadata {
 }
 
 export interface ColorDetectionAttributes {
-  multiscales?: Array<{ axes?: NgffAxisMetadata[] }>
+  multiscales?: Array<{ axes?: Array<NgffAxisMetadata | string> }>
   omero?: OmeroMetadata
   'image-label'?: ImageLabelMetadata
   ome?: {
-    multiscales?: Array<{ axes?: NgffAxisMetadata[] }>
+    multiscales?: Array<{ axes?: Array<NgffAxisMetadata | string> }>
     omero?: OmeroMetadata
     'image-label'?: ImageLabelMetadata
   }
@@ -199,18 +199,22 @@ export function detectOmezarrColorModel(
   }
 
   if (axes) {
+    const axisName = (axis: NgffAxisMetadata | string | undefined): string | undefined =>
+      typeof axis === 'string' ? axis.trim().toLowerCase() : axis?.name?.trim().toLowerCase()
+    const axisType = (axis: NgffAxisMetadata | string | undefined): string | undefined =>
+      typeof axis === 'string' ? undefined : axis?.type?.trim().toLowerCase()
     if (is4dRgb) {
       const cAxis = axes[0]
-      if (cAxis && cAxis.type !== 'channel' && cAxis.name !== 'c') {
+      if (cAxis && axisType(cAxis) !== 'channel' && axisName(cAxis) !== 'c') {
         return 'gray'
       }
     } else if (is5dRgb) {
       const tAxis = axes[0]
       const cAxis = axes[1]
-      if (tAxis && tAxis.type !== 'time' && tAxis.name !== 't') {
+      if (tAxis && axisType(tAxis) !== 'time' && axisName(tAxis) !== 't') {
         return 'gray'
       }
-      if (cAxis && cAxis.type !== 'channel' && cAxis.name !== 'c') {
+      if (cAxis && axisType(cAxis) !== 'channel' && axisName(cAxis) !== 'c') {
         return 'gray'
       }
     }

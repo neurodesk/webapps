@@ -1,0 +1,499 @@
+import * as zarr from 'zarrita'
+import type { Shape3 } from './logical_volume.ts'
+import type { CoordinateTransform } from './mosaic_layout.ts'
+import type { NgffAxisMetadata } from './rgb_omezarr.ts'
+
+export type RawNgffAxis = NgffAxisMetadata | string
+
+export interface NgffCoordinateSystem {
+  name?: string
+  axes?: RawNgffAxis[]
+}
+
+export interface NgffMultiscaleAxesSource {
+  axes?: RawNgffAxis[]
+  coordinateSystems?: NgffCoordinateSystem[]
+}
+
+export interface NormalizedNgffAxis {
+  name: string
+  type?: string
+  unit?: string
+}
+
+export interface OmezarrAxisLayout {
+  ndim: number
+  xAxis: number
+  yAxis: number
+  zAxis: number
+  channelAxis: number | null
+  /** Dimension indices inside a 3-slice zarrita Chunk corresponding to [z, y, x]. */
+  viewOrder: readonly [number, number, number]
+  isNative3dZyx: boolean
+  unitsMm: number[]
+}
+
+export interface LevelSpacingInput {
+  shape: Shape3
+  spacing: Shape3
+  hasDatasetScale: boolean
+}
+
+function inferAxisType(name: string): string | undefined {
+  if (name === 'x' || name === 'y' || name === 'z') return 'space'
+  if (name === 'c') return 'channel'
+  if (name === 't') return 'time'
+  return undefined
+}
+
+export function unitToMm(unit: string | undefined): number {
+  switch (unit?.toLowerCase()) {
+    case 'angstrom':
+    case 'å':
+      return 1e-7
+    case 'nanometer':
+    case 'nm':
+      return 1e-6
+    case 'micrometer':
+    case 'micron':
+    case 'µm':
+    case 'μm':
+    case 'um':
+      return 1e-3
+    case 'millimeter':
+    case 'mm':
+      return 1
+    case 'centimeter':
+    case 'cm':
+      return 10
+    case 'meter':
+    case 'm':
+      return 1000
+    default:
+      return 1
+  }
+}
+
+/**
+ * Extract raw axes metadata from NGFF 0.3–0.5 `multiscale.axes`, RFC-5 /
+ * `0.4-zarr3` `multiscale.coordinateSystems[].axes`, or Zarr v3 array
+ * `dimension_names`. Returns undefined for NGFF 0.1–0.2 stores with no axes.
+ */
+export function axesFromMultiscale(
+  multiscale: NgffMultiscaleAxesSource | undefined,
+  datasetTransforms?: readonly (CoordinateTransform & { output?: string })[],
+  dimensionNames?: readonly (string | null)[] | null,
+): readonly RawNgffAxis[] | undefined {
+  if (multiscale?.axes && multiscale.axes.length > 0) {
+    return multiscale.axes
+  }
+  const systems = multiscale?.coordinateSystems
+  if (systems && systems.length > 0) {
+    const outputName = datasetTransforms?.find(
+      (transform) => typeof transform.output === 'string' && transform.output.trim(),
+    )?.output
+    const matched = outputName
+      ? systems.find((system) => system.name === outputName && system.axes?.length)
+      : undefined
+    const chosen = matched ?? systems.find((system) => system.axes && system.axes.length > 0)
+    if (chosen?.axes && chosen.axes.length > 0) {
+      return chosen.axes
+    }
+  }
+  if (
+    dimensionNames &&
+    dimensionNames.length > 0 &&
+    dimensionNames.every((name): name is string => typeof name === 'string' && name.trim().length > 0)
+  ) {
+    return dimensionNames
+  }
+  return undefined
+}
+
+export function normalizeNgffAxes(
+  rawAxes: readonly RawNgffAxis[] | undefined,
+): NormalizedNgffAxis[] | null {
+  if (!rawAxes || rawAxes.length === 0) return null
+  return rawAxes.map((axis) => {
+    if (typeof axis === 'string') {
+      const name = axis.trim().toLowerCase()
+      return { name, type: inferAxisType(name) }
+    }
+    const name = typeof axis.name === 'string' ? axis.name.trim().toLowerCase() : ''
+    const type =
+      typeof axis.type === 'string' && axis.type.trim()
+        ? axis.type.trim().toLowerCase()
+        : inferAxisType(name)
+    return {
+      name,
+      type,
+      unit: typeof axis.unit === 'string' ? axis.unit : undefined,
+    }
+  })
+}
+
+function buildAxisLayout(
+  ndim: number,
+  xAxis: number,
+  yAxis: number,
+  zAxis: number,
+  channelAxis: number | null,
+  unitsMm: number[],
+): OmezarrAxisLayout {
+  const slicedAxes = [xAxis, yAxis, zAxis].sort((a, b) => a - b)
+  const viewOrder: readonly [number, number, number] = [
+    slicedAxes.indexOf(zAxis),
+    slicedAxes.indexOf(yAxis),
+    slicedAxes.indexOf(xAxis),
+  ]
+  return {
+    ndim,
+    xAxis,
+    yAxis,
+    zAxis,
+    channelAxis,
+    viewOrder,
+    isNative3dZyx: ndim === 3 && zAxis === 0 && yAxis === 1 && xAxis === 2,
+    unitsMm,
+  }
+}
+
+/**
+ * Resolve X, Y, Z, and optional channel dimension indices from NGFF axes
+ * metadata (0.3 string axes, 0.4/0.5 object axes, or 0.1/0.2 implicit TCZYX).
+ * Refuses stores without three spatial axes rather than silently treating time
+ * or channel dimensions as Z.
+ */
+export function resolveOmezarrAxisLayout(
+  rawAxes: readonly RawNgffAxis[] | undefined,
+  ndim: number,
+): OmezarrAxisLayout {
+  const axes = normalizeNgffAxes(rawAxes)
+  if (!axes) {
+    if (ndim < 3) {
+      throw new Error(
+        `OME-Zarr array has ${ndim} dimension(s); Zarro requires a 3D volume with x, y, and z spatial axes`,
+      )
+    }
+    const channelAxis = ndim === 4 ? 0 : ndim >= 5 ? ndim - 4 : null
+    const unitsMm = Array.from({ length: ndim }, () => 1)
+    return buildAxisLayout(ndim, ndim - 1, ndim - 2, ndim - 3, channelAxis, unitsMm)
+  }
+
+  if (axes.length !== ndim) {
+    throw new Error(
+      `OME-Zarr axes metadata defines ${axes.length} axes, but the array has ${ndim} dimension(s)`,
+    )
+  }
+
+  const xIndices: number[] = []
+  const yIndices: number[] = []
+  const zIndices: number[] = []
+  const spaceIndices: number[] = []
+  let channelAxis: number | null = null
+
+  for (let i = 0; i < axes.length; i++) {
+    const axis = axes[i]!
+    if (axis.name === 'x') xIndices.push(i)
+    if (axis.name === 'y') yIndices.push(i)
+    if (axis.name === 'z') zIndices.push(i)
+    if (axis.type === 'space' || axis.name === 'x' || axis.name === 'y' || axis.name === 'z') {
+      spaceIndices.push(i)
+    }
+    if (channelAxis === null && (axis.type === 'channel' || axis.name === 'c')) {
+      channelAxis = i
+    }
+  }
+
+  const declared = axes.map((axis) => axis.name || axis.type || '?').join(', ')
+  if (xIndices.length > 1 || yIndices.length > 1 || zIndices.length > 1) {
+    throw new Error(
+      `OME-Zarr store declares duplicate spatial axes (${declared}); Zarro requires unique x, y, and z axes`,
+    )
+  }
+
+  let xAxis: number
+  let yAxis: number
+  let zAxis: number
+  if (
+    xIndices.length === 1 &&
+    yIndices.length === 1 &&
+    zIndices.length === 1 &&
+    spaceIndices.length === 3
+  ) {
+    xAxis = xIndices[0]!
+    yAxis = yIndices[0]!
+    zAxis = zIndices[0]!
+  } else if (
+    xIndices.length === 0 &&
+    yIndices.length === 0 &&
+    zIndices.length === 0 &&
+    spaceIndices.length === 3
+  ) {
+    zAxis = spaceIndices[0]!
+    yAxis = spaceIndices[1]!
+    xAxis = spaceIndices[2]!
+  } else {
+    const spatialNames = spaceIndices
+      .map((index) => axes[index]!.name || axes[index]!.type || `axis ${index}`)
+      .join(', ')
+    const spatialDesc = spatialNames
+      ? `${spaceIndices.length} spatial axis/axes (${spatialNames})`
+      : `${spaceIndices.length} spatial axes`
+    throw new Error(
+      `OME-Zarr store has axes (${declared}) with ${spatialDesc}; Zarro requires a 3D volume with x, y, and z spatial axes`,
+    )
+  }
+
+  const unitsMm = axes.map((axis) => unitToMm(axis.unit))
+  return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm)
+}
+
+/** Extract [x, y, z] shape or chunk dimensions using the resolved axis layout. */
+export function spatialDimensions(
+  dims: readonly number[],
+  layout: Pick<OmezarrAxisLayout, 'xAxis' | 'yAxis' | 'zAxis'>,
+): Shape3 {
+  return [dims[layout.xAxis]!, dims[layout.yAxis]!, dims[layout.zAxis]!]
+}
+
+/** Build a zarrita selection for a 3D [x, y, z] box on any axis permutation. */
+export function buildZarrRegionSelection(
+  layout: Pick<OmezarrAxisLayout, 'ndim' | 'xAxis' | 'yAxis' | 'zAxis' | 'channelAxis'>,
+  origin: Shape3,
+  dims: Shape3,
+  channelIndex = 0,
+): Array<number | zarr.Slice> {
+  const selection: Array<number | zarr.Slice> = Array.from(
+    { length: layout.ndim },
+    () => 0,
+  )
+  if (layout.channelAxis !== null) {
+    selection[layout.channelAxis] = channelIndex
+  }
+  selection[layout.xAxis] = zarr.slice(origin[0], origin[0] + dims[0])
+  selection[layout.yAxis] = zarr.slice(origin[1], origin[1] + dims[1])
+  selection[layout.zAxis] = zarr.slice(origin[2], origin[2] + dims[2])
+  return selection
+}
+
+function isPositiveIntegerArray(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.every((entry) => typeof entry === 'number' && Number.isInteger(entry))
+  )
+}
+
+/**
+ * Convert a zarrita Chunk view into canonical C-order [z, y, x] bytes.
+ * Fast-paths C-contiguous views without copying; reorders F-order (v2),
+ * TransposeCodec (v3), and permuted spatial axis views (e.g. c,x,y,z).
+ */
+export function bytesFromZarrView(
+  view: unknown,
+  layout?: Pick<OmezarrAxisLayout, 'viewOrder'>,
+): Uint8Array {
+  if (typeof view !== 'object' || view === null || !('data' in view)) {
+    throw new Error('OME-Zarr selection returned a scalar instead of a chunk')
+  }
+  const chunk = view as { data: unknown; shape?: unknown; stride?: unknown }
+  const data = chunk.data
+  if (!ArrayBuffer.isView(data)) {
+    throw new Error('OME-Zarr chunk data is not buffer-backed')
+  }
+
+  const shape = isPositiveIntegerArray(chunk.shape) ? chunk.shape : null
+  const stride = isPositiveIntegerArray(chunk.stride) ? chunk.stride : null
+  if (!shape || !stride || shape.length !== stride.length || shape.length === 0) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+  }
+
+  const bytesPerElement =
+    'BYTES_PER_ELEMENT' in data && typeof data.BYTES_PER_ELEMENT === 'number'
+      ? data.BYTES_PER_ELEMENT
+      : 1
+  const elementCount = data.byteLength / bytesPerElement
+
+  if (shape.length === 3) {
+    const [zDim, yDim, xDim] = layout?.viewOrder ?? [0, 1, 2]
+    const nz = shape[zDim]!
+    const ny = shape[yDim]!
+    const nx = shape[xDim]!
+    const sz = stride[zDim]!
+    const sy = stride[yDim]!
+    const sx = stride[xDim]!
+    const total = nz * ny * nx
+    if (total === 0) return new Uint8Array(0)
+
+    const cContiguous =
+      elementCount === total &&
+      (nx <= 1 || sx === 1) &&
+      (ny <= 1 || sy === nx) &&
+      (nz <= 1 || sz === ny * nx)
+    if (cContiguous) {
+      return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    }
+
+    if (data instanceof Uint8Array) {
+      const out = new Uint8Array(total)
+      let dst = 0
+      for (let z = 0; z < nz; z++) {
+        const zOff = z * sz
+        for (let y = 0; y < ny; y++) {
+          const zyOff = zOff + y * sy
+          if (sx === 1) {
+            out.set(data.subarray(zyOff, zyOff + nx), dst)
+            dst += nx
+          } else {
+            for (let x = 0; x < nx; x++) {
+              out[dst++] = data[zyOff + x * sx]!
+            }
+          }
+        }
+      }
+      return out
+    }
+
+    if (data instanceof Uint16Array) {
+      const out = new Uint16Array(total)
+      let dst = 0
+      for (let z = 0; z < nz; z++) {
+        const zOff = z * sz
+        for (let y = 0; y < ny; y++) {
+          const zyOff = zOff + y * sy
+          if (sx === 1) {
+            out.set(data.subarray(zyOff, zyOff + nx), dst)
+            dst += nx
+          } else {
+            for (let x = 0; x < nx; x++) {
+              out[dst++] = data[zyOff + x * sx]!
+            }
+          }
+        }
+      }
+      return new Uint8Array(out.buffer, out.byteOffset, out.byteLength)
+    }
+
+    const srcBytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    const outBytes = new Uint8Array(total * bytesPerElement)
+    let dstByte = 0
+    for (let z = 0; z < nz; z++) {
+      const zOff = z * sz
+      for (let y = 0; y < ny; y++) {
+        const zyOff = zOff + y * sy
+        for (let x = 0; x < nx; x++) {
+          const srcByte = (zyOff + x * sx) * bytesPerElement
+          for (let b = 0; b < bytesPerElement; b++) {
+            outBytes[dstByte++] = srcBytes[srcByte + b]!
+          }
+        }
+      }
+    }
+    return outBytes
+  }
+
+  // General N-dimensional fallback for non-3D views.
+  let total = 1
+  let expectedStride = 1
+  let cContiguous = true
+  for (let d = shape.length - 1; d >= 0; d--) {
+    const dim = shape[d]!
+    total *= dim
+    if (dim > 1 && stride[d] !== expectedStride) {
+      cContiguous = false
+    }
+    expectedStride *= dim
+  }
+  if (total === 0) return new Uint8Array(0)
+  if (cContiguous && elementCount === total) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+  }
+
+  const srcBytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+  const outBytes = new Uint8Array(total * bytesPerElement)
+  const coords = new Array<number>(shape.length).fill(0)
+  for (let idx = 0; idx < total; idx++) {
+    let srcIndex = 0
+    for (let d = 0; d < shape.length; d++) {
+      srcIndex += coords[d]! * stride[d]!
+    }
+    const srcByte = srcIndex * bytesPerElement
+    const dstByte = idx * bytesPerElement
+    for (let b = 0; b < bytesPerElement; b++) {
+      outBytes[dstByte + b] = srcBytes[srcByte + b]!
+    }
+    for (let d = shape.length - 1; d >= 0; d--) {
+      coords[d]!++
+      if (coords[d]! < shape[d]!) break
+      coords[d] = 0
+    }
+  }
+  return outBytes
+}
+
+export function hasScaleTransform(
+  transforms: readonly CoordinateTransform[] | undefined,
+): boolean {
+  return Boolean(
+    transforms?.some(
+      (transform) =>
+        transform.type === 'scale' &&
+        Array.isArray(transform.scale) &&
+        transform.scale.length > 0,
+    ),
+  )
+}
+
+/**
+ * Derive pyramid level spacing from the finest level's shape ratio when an
+ * NGFF 0.1–0.3 dataset omits per-level coordinateTransformations.
+ */
+export function resolvePyramidLevelSpacings(
+  levels: readonly LevelSpacingInput[],
+): Shape3[] {
+  const finest = levels[0]
+  if (!finest) return []
+  return levels.map((level, index): Shape3 => {
+    if (index === 0 || level.hasDatasetScale) {
+      return [...level.spacing]
+    }
+    return [
+      finest.spacing[0] * (level.shape[0] > 0 ? finest.shape[0] / level.shape[0] : 1),
+      finest.spacing[1] * (level.shape[1] > 0 ? finest.shape[1] / level.shape[1] : 1),
+      finest.spacing[2] * (level.shape[2] > 0 ? finest.shape[2] / level.shape[2] : 1),
+    ]
+  })
+}
+
+/**
+ * Produce an actionable load error that names the store URL and explains CORS
+ * or missing-store failures instead of surfacing raw 'Failed to fetch' or
+ * 'Not found: v3 array or group' strings.
+ */
+export function formatOmezarrLoadError(
+  error: unknown,
+  storeUrl?: string,
+): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  if (error instanceof Error && error.name === 'AbortError') return raw
+  const cleanUrl = storeUrl?.trim() ?? ''
+  if (
+    (error instanceof TypeError &&
+      /(?:failed to fetch|networkerror|load failed|fetch failed)/i.test(raw)) ||
+    /^(?:failed to fetch|networkerror when attempting to fetch|load failed)\b/i.test(raw)
+  ) {
+    const target = cleanUrl || 'the OME-Zarr store'
+    return `Cannot fetch ${target} (${raw}). Check that the URL is reachable and the server allows CORS (Access-Control-Allow-Origin).`
+  }
+  if (
+    (error instanceof Error && error.name === 'NodeNotFoundError') ||
+    /^Not found:/i.test(raw)
+  ) {
+    const target = cleanUrl ? ` at ${cleanUrl}` : ''
+    return `No OME-Zarr store found${target} (${raw}). Check the URL and verify that zarr.json or .zgroup/.zattrs is served.`
+  }
+  if (/^Unexpected response status\b/i.test(raw) && cleanUrl && !raw.includes(cleanUrl)) {
+    return `Could not read ${cleanUrl}: ${raw}.`
+  }
+  return raw
+}

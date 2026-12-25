@@ -45,14 +45,17 @@ function close(left: number, right: number): boolean {
   return Math.abs(left - right) <= Math.max(1e-9, Math.abs(right) * 1e-6)
 }
 
-/** Compose NGFF transforms in application order and return trailing X/Y/Z in mm. */
+/** Compose NGFF transforms in application order and return X/Y/Z in mm. */
 export function spatialTransformMm(
   transformSequences: Array<CoordinateTransform[] | undefined>,
   axisUnits: number[],
+  spatialIndices?: readonly [number, number, number],
 ): { spacing: Shape3; translation: Shape3 } {
   const transforms = transformSequences.flatMap((sequence) => sequence ?? [])
+  const maxSpatialIndex = spatialIndices ? Math.max(...spatialIndices) + 1 : 3
   const dimensions = Math.max(
     3,
+    maxSpatialIndex,
     axisUnits.length,
     ...transforms.flatMap((transform) => [
       transform.scale?.length ?? 0,
@@ -78,18 +81,21 @@ export function spatialTransformMm(
     { length: dimensions },
     (_, axis) => axisUnits[axis] ?? 1,
   )
-  const spatialScale = scale.slice(-3).map((value, axis) => {
-    return value * (units.slice(-3)[axis] ?? 1)
-  })
-  const spatialTranslation = translation.slice(-3).map((value, axis) => {
-    return value * (units.slice(-3)[axis] ?? 1)
-  })
+  const [xIndex, yIndex, zIndex] = spatialIndices ?? [
+    dimensions - 1,
+    dimensions - 2,
+    dimensions - 3,
+  ]
   return {
-    spacing: [spatialScale[2], spatialScale[1], spatialScale[0]],
+    spacing: [
+      scale[xIndex]! * (units[xIndex] ?? 1),
+      scale[yIndex]! * (units[yIndex] ?? 1),
+      scale[zIndex]! * (units[zIndex] ?? 1),
+    ],
     translation: [
-      spatialTranslation[2],
-      spatialTranslation[1],
-      spatialTranslation[0],
+      translation[xIndex]! * (units[xIndex] ?? 1),
+      translation[yIndex]! * (units[yIndex] ?? 1),
+      translation[zIndex]! * (units[zIndex] ?? 1),
     ],
   }
 }

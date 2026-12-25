@@ -95,7 +95,6 @@ import {
   type ColorModel,
   type ImageLabelMetadata,
   type LabelColorTable,
-  type NgffAxisMetadata,
   type OmeroMetadata,
 } from './rgb_omezarr'
 import type { RgbaPlaneChunkSource } from './volume_plane_source'
@@ -160,6 +159,19 @@ import {
   type NiftiStreamProgress,
 } from './nifti_stream'
 import { LatestTaskQueue } from './latest_task_queue'
+import {
+  axesFromMultiscale,
+  buildZarrRegionSelection,
+  bytesFromZarrView,
+  formatOmezarrLoadError,
+  hasScaleTransform,
+  resolveOmezarrAxisLayout,
+  resolvePyramidLevelSpacings,
+  spatialDimensions,
+  type NgffCoordinateSystem,
+  type OmezarrAxisLayout,
+  type RawNgffAxis,
+} from './omezarr_layout.ts'
 import {
   layoutTranslatedBlocks,
   mosaicTileShape,
@@ -292,6 +304,7 @@ interface NgffCoordinateTransform {
   type: string
   scale?: number[]
   translation?: number[]
+  output?: string
 }
 
 interface NgffDataset {
@@ -301,7 +314,8 @@ interface NgffDataset {
 
 interface NgffMultiscale {
   datasets?: NgffDataset[]
-  axes?: NgffAxisMetadata[]
+  axes?: RawNgffAxis[]
+  coordinateSystems?: NgffCoordinateSystem[]
   coordinateTransformations?: NgffCoordinateTransform[]
 }
 
@@ -370,6 +384,7 @@ interface OmezarrSource extends LoadedSourceBase {
 interface OmezarrLevel {
   level: number
   path: string
+  axes: OmezarrAxisLayout
   nativeAxial: boolean
   array: ZarrFetchArray
   shape: Shape3
@@ -3173,57 +3188,19 @@ function multiscalesFromAttrs(attrs: OmezarrRootAttributes): NgffMultiscale[] {
   return attrs.ome?.multiscales ?? attrs.multiscales ?? []
 }
 
-function unitToMm(unit: string | undefined): number {
-  switch (unit?.toLowerCase()) {
-    case 'angstrom':
-    case 'å':
-      return 1e-7
-    case 'nanometer':
-    case 'nm':
-      return 1e-6
-    case 'micrometer':
-    case 'micron':
-    case 'µm':
-    case 'μm':
-    case 'um':
-      return 1e-3
-    case 'millimeter':
-    case 'mm':
-      return 1
-    case 'centimeter':
-    case 'cm':
-      return 10
-    case 'meter':
-    case 'm':
-      return 1000
-    default:
-      return 1
-  }
-}
-
 function transformFromDataset(
   dataset: NgffDataset,
   multiscale: NgffMultiscale,
+  axes: OmezarrAxisLayout,
 ): { spacing: Shape3; translation: Shape3 } {
-  const axisUnits = multiscale.axes?.map((axis) => unitToMm(axis.unit)) ?? []
   return spatialTransformMm(
     [
       dataset.coordinateTransformations,
       multiscale.coordinateTransformations,
     ],
-    axisUnits,
+    axes.unitsMm,
+    [axes.xAxis, axes.yAxis, axes.zAxis],
   )
-}
-
-function trailingSpatial(
-  nums: number[],
-  label: string,
-): [number, number, number] {
-  if (nums.length < 3) {
-    throw new Error(`${label} has ${nums.length} dimension(s), expected 3D`)
-  }
-  const spatial = nums.slice(-3)
-  return [spatial[0], spatial[1], spatial[2]]
 }
 
 function assertSupportedDtype(dtype: string): SupportedDtype {
@@ -3287,72 +3264,108 @@ async function openOmezarrSource(
         forcePrecomputed: precomputed,
         signal: readSession.signal,
       })
-  const store =
-    wrapped.format === 'ome-zarr'
-      ? await withOptionalConsolidatedMetadata(
-          wrapped.store,
-          readSession.signal,
-          wrapped.v3Group,
-        )
-      : wrapped.store
-  const root = zarr.root(withDecoderPreload(store))
-  const groupOptions = { kind: 'group' as const, signal: readSession.signal }
-  const group = wrapped.v3Group
-    ? await zarr.open.v3(root, groupOptions)
-    : await zarr.open(root, groupOptions)
+  let group: zarr.Group<zarr.AsyncReadable>
+  try {
+    const store =
+      wrapped.format === 'ome-zarr'
+        ? await withOptionalConsolidatedMetadata(
+            wrapped.store,
+            readSession.signal,
+            wrapped.v3Group,
+          )
+        : wrapped.store
+    const root = zarr.root(withDecoderPreload(store))
+    const groupOptions = { kind: 'group' as const, signal: readSession.signal }
+    group = wrapped.v3Group
+      ? await zarr.open.v3(root, groupOptions)
+      : await zarr.open(root, groupOptions)
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    throw new Error(formatOmezarrLoadError(error, storeUrl), { cause: error })
+  }
   const attrs = group.attrs as OmezarrRootAttributes
   const multiscale = multiscalesFromAttrs(attrs)[0]
-  const levelCount = multiscale?.datasets?.length ?? 0
+  if (!multiscale) {
+    throw new Error(`No OME-Zarr multiscales metadata found at ${storeUrl}`)
+  }
+  const levelCount = multiscale.datasets?.length ?? 0
   const requestedLevel =
     requestedLevelInput ??
     (profile.preferCoarsestLevel ? levelCount - 1 : profile.defaultLevel)
   const level = Number.isInteger(requestedLevel)
     ? Math.min(Math.max(requestedLevel, 0), Math.max(levelCount - 1, 0))
     : profile.defaultLevel
-  const datasets = multiscale?.datasets
+  const datasets = multiscale.datasets
   const dataset = datasets?.[level]
   if (!dataset || !datasets) {
     throw new Error(`OME-Zarr level ${level} not found in ${profile.id}`)
   }
 
-  const zyx = multiscale.axes?.length === 3 &&
-    multiscale.axes.every((axis, i) => axis.name === 'zyx'[i])
-  const levels = await Promise.all(
-    datasets.map(async (levelDataset, levelIndex): Promise<OmezarrLevel> => {
-      const openedArray = await zarr.open(
-        root.resolve(`/${levelDataset.path}`),
-        {
-          kind: 'array',
-          signal: readSession.signal,
-        },
-      )
+  const rawLevels = await Promise.all(
+    datasets.map(async (levelDataset, levelIndex) => {
+      let openedArray: zarr.Array<zarr.DataType, zarr.AsyncReadable>
+      try {
+        openedArray = await zarr.open(
+          group.resolve(`/${levelDataset.path}`),
+          {
+            kind: 'array',
+            signal: readSession.signal,
+          },
+        )
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        throw new Error(formatOmezarrLoadError(error, storeUrl), { cause: error })
+      }
       const array = withDecodedChunkCaching(openedArray, {
         cache: decodedCache,
         namespace: `${profile.id}\0${levelDataset.path}`,
       })
-      const [shapeZ, shapeY, shapeX] = trailingSpatial(array.shape, 'shape')
-      const [chunkZ, chunkY, chunkX] = trailingSpatial(array.chunks, 'chunks')
-      const shape: Shape3 = [shapeX, shapeY, shapeZ]
-      const chunkShape: Shape3 = [chunkX, chunkY, chunkZ]
+      const rawAxes = axesFromMultiscale(
+        multiscale,
+        levelDataset.coordinateTransformations,
+        'dimension_names' in openedArray && Array.isArray(openedArray.dimension_names)
+          ? openedArray.dimension_names
+          : null,
+      )
+      const axes = resolveOmezarrAxisLayout(rawAxes, array.shape.length)
+      const shape = spatialDimensions(array.shape, axes)
+      const chunkShape = spatialDimensions(array.chunks, axes)
       const chunkGrid: Shape3 = [
         Math.ceil(shape[0] / chunkShape[0]),
         Math.ceil(shape[1] / chunkShape[1]),
         Math.ceil(shape[2] / chunkShape[2]),
       ]
-      const transform = transformFromDataset(levelDataset, multiscale)
+      const transform = transformFromDataset(levelDataset, multiscale, axes)
       return {
         level: levelIndex,
         path: levelDataset.path,
-        nativeAxial: zyx && transform.spacing.every(step => step > 0),
+        axes,
         array,
         shape,
         spacing: transform.spacing,
         translation: transform.translation,
         chunkGrid,
         chunkShape,
+        hasDatasetScale: hasScaleTransform(levelDataset.coordinateTransformations),
       }
     }),
   )
+  const resolvedSpacings = resolvePyramidLevelSpacings(rawLevels)
+  const levels: OmezarrLevel[] = rawLevels.map((raw, index) => {
+    const spacing = resolvedSpacings[index]!
+    return {
+      level: raw.level,
+      path: raw.path,
+      axes: raw.axes,
+      nativeAxial: raw.axes.isNative3dZyx && spacing.every((step) => step > 0),
+      array: raw.array,
+      shape: raw.shape,
+      spacing,
+      translation: raw.translation,
+      chunkGrid: raw.chunkGrid,
+      chunkShape: raw.chunkShape,
+    }
+  })
   const selected = levels[level]
   const finest = levels[0]
   if (!selected || !finest) {
@@ -3696,8 +3709,7 @@ async function fetchOmezarrRegion(
 ): Promise<Uint8Array> {
   const [x0, y0, z0] = request.texOrigin
   const [sx, sy, sz] = request.texDims
-  const shape = level.array.shape.slice(-3) as [number, number, number]
-  const [nz, ny, nx] = shape
+  const [nx, ny, nz] = level.shape
   const xStart = Math.max(0, x0)
   const yStart = Math.max(0, y0)
   const zStart = Math.max(0, z0)
@@ -3708,20 +3720,18 @@ async function fetchOmezarrRegion(
   if (xStart >= xEnd || yStart >= yEnd || zStart >= zEnd) {
     return new Uint8Array(expectedBytes)
   }
-  const selection: Array<number | zarr.Slice> = []
-  const leadingDims = level.array.shape.length - 3
-  for (let i = 0; i < leadingDims; i++) {
-    selection.push(i === leadingDims - 1 ? channelIndex : 0)
-  }
-  selection.push(zarr.slice(zStart, zEnd))
-  selection.push(zarr.slice(yStart, yEnd))
-  selection.push(zarr.slice(xStart, xEnd))
-
-  const view = await zarr.get(level.array, selection, { signal })
-  const bytes = bytesFromZarrView(view)
   const clippedX = xEnd - xStart
   const clippedY = yEnd - yStart
   const clippedZ = zEnd - zStart
+  const selection = buildZarrRegionSelection(
+    level.axes,
+    [xStart, yStart, zStart],
+    [clippedX, clippedY, clippedZ],
+    channelIndex,
+  )
+
+  const view = await zarr.get(level.array, selection, { signal })
+  const bytes = bytesFromZarrView(view, level.axes)
   const clippedBytes =
     clippedX * clippedY * clippedZ * request.bytesPerVoxel
   if (bytes.byteLength !== clippedBytes) {
@@ -4045,17 +4055,6 @@ function createOmezarrRenderCropVolume(
   return { volume, plan }
 }
 
-function bytesFromZarrView(view: unknown): Uint8Array {
-  if (typeof view !== 'object' || view === null || !('data' in view)) {
-    throw new Error('OME-Zarr selection returned a scalar instead of a chunk')
-  }
-  const data = (view as { data: unknown }).data
-  if (!ArrayBuffer.isView(data)) {
-    throw new Error('OME-Zarr chunk data is not buffer-backed')
-  }
-  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-}
-
 async function readOmezarrGeometry(
   source: OmezarrSource,
   geometry: ExportGeometry,
@@ -4083,15 +4082,14 @@ async function readOmezarrGeometry(
     }
     return rgb24
   }
-  const selection: Array<number | zarr.Slice> = []
-  for (let i = 0; i < level.array.shape.length - 3; i++) selection.push(0)
-  const [originX, originY, originZ] = geometry.origin
-  const [shapeX, shapeY, shapeZ] = geometry.shape
-  selection.push(zarr.slice(originZ, originZ + shapeZ))
-  selection.push(zarr.slice(originY, originY + shapeY))
-  selection.push(zarr.slice(originX, originX + shapeX))
+  const selection = buildZarrRegionSelection(
+    level.axes,
+    geometry.origin,
+    geometry.shape,
+    0,
+  )
   const view = await zarr.get(level.array, selection, { signal })
-  const bytes = bytesFromZarrView(view)
+  const bytes = bytesFromZarrView(view, level.axes)
   const expectedBytes = geometryByteLength(source, geometry)
   if (bytes.byteLength !== expectedBytes) {
     throw new Error(
@@ -7318,19 +7316,28 @@ async function performReloadVolume(
       return
     }
     nextReadSession.abort('OME-Zarr reload failed')
+    const errorMessage = formatOmezarrLoadError(err, targetStoreUrls[0])
+    const failureNotice = `Could not load the volume: ${errorMessage}`
     if (!activeSource) {
       chunkedVolume = null
+      activeChunkSource = null
       activeReadSession = null
       currentDetailLevel = null
       lastAdaptiveRequestKey = null
       chunkPlan = null
       setVisibleLevel(null)
     }
+    if (nvSlideLayoutActive()) {
+      nvSlideView?.update({
+        kind: 'unavailable',
+        reason: failureNotice,
+      })
+    }
     if (currentSourceKind() === 'omezarr') {
       els.activeLevel.value = 'unavailable'
       els.activeLevel.title = 'The OME-Zarr volume did not load'
     }
-    status(`Could not load the volume: ${errorText(err)}`, { error: true, background: downloadInProgress })
+    status(failureNotice, { error: true, background: downloadInProgress })
   } finally {
     suppressAdaptiveEvents = false
     syncDownloadControl()
