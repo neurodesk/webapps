@@ -265,11 +265,28 @@ export function bindPrimaryCompanionGuard({
               if (clearedLabels.length) {
                 const msg = `Cleared ${clearedLabels.join(", ")} (different file).`;
                 log?.log?.(msg, "info");
-                setTimeout(() => {
+                const appendIfReady = () => {
+                  if (replaceToken !== primaryReplaceSeq) return true;
                   const statusEl = getStatusEl();
-                  if (statusEl && !statusEl.textContent.includes("Cleared ")) {
-                    statusEl.textContent = `${statusEl.textContent} · ${msg}`;
+                  if (!statusEl) return true;
+                  const text = statusEl.textContent ?? "";
+                  if (!text || /^Reading\b/i.test(text)) return false;
+                  if (!text.includes(msg)) {
+                    statusEl.textContent = `${text} · ${msg}`;
                   }
+                  return /^Loaded\b/i.test(text);
+                };
+                setTimeout(() => {
+                  if (appendIfReady()) return;
+                  const statusEl = getStatusEl();
+                  if (typeof MutationObserver === "undefined" || typeof Node === "undefined" || !(statusEl instanceof Node)) {
+                    return;
+                  }
+                  const obs = new MutationObserver(() => {
+                    if (appendIfReady()) obs.disconnect();
+                  });
+                  obs.observe(statusEl, { childList: true, characterData: true, subtree: true });
+                  setTimeout(() => obs.disconnect(), 10000);
                 }, 0);
               }
             }
