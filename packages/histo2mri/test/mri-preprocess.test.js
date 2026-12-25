@@ -133,7 +133,7 @@ test('every refusal fits a visible hint with its info icon, says what to do, and
     'unreadable header': [{ header: null, hasWebGpu: true }, null],
     'truncated header': [{ header: t1w, hasWebGpu: true, xformProblem: niftiXformProblem(new Uint8Array(10)) }, null],
     '4D volume': [{ header: header([64, 64, 64], [1, 1, 1], 4, 3), hasWebGpu: true }, null],
-    'qform and sform': [{ header: t1w, hasWebGpu: true, xformProblem: conflict }, /up to 4321\.123 mm apart/],
+    'qform and sform': [{ header: t1w, hasWebGpu: true, xformProblem: conflict }, /up to 4321\.123 mm apart\); keep the correct one in both/],
     'no WebGPU': [{ header: t1w, hasWebGpu: false }, /SynthSeg 2\.0/],
     'voxel size': [{ header: header([64, 64, 64], [40, 40, 40]), hasWebGpu: true }, /0\.05–20 mm/],
     'GPU buffer': [{ header: header([2048, 2048, 2048], [1, 1, 1]), hasWebGpu: true }, /this GPU allows 2048 MiB/],

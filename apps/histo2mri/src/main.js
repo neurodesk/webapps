@@ -1130,10 +1130,11 @@ function showHint(id, { text, detail }) {
   const key = JSON.stringify([text, detail]);
   if (shownHints.get(id) === key) return;
   shownHints.set(id, key);
-  // Only the words are a live region: a tooltip that opens is not announced as a change.
+  // Only the words are a live region, which stays in place so that a screen reader announces its
+  // change; a tooltip that opens is no change of it.
   const words = hint.firstElementChild;
   words.textContent = text;
-  hint.replaceChildren(words);
+  while (words.nextSibling) words.nextSibling.remove();
   if (!detail) return;
   hint.append(" ", renderInfoIcon(detail, { label: "MRI preprocessing details", button: true }));
   bindInfoTooltips(hint);

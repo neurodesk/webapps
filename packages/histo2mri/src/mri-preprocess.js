@@ -110,7 +110,7 @@ export function niftiXformProblem(headerBytes) {
   }
   const tolerance = 0.1 * Math.min(...pixdim.slice(1, 4).map(Math.abs));
   return worst <= tolerance ? null
-    : `The NIfTI qform and sform place the volume differently (up to ${worst.toFixed(3)} mm apart); fix the header (e.g. make them equal) before preprocessing.`;
+    : `The NIfTI qform and sform place the volume differently (up to ${worst.toFixed(3)} mm apart); keep the correct one in both before preprocessing.`;
 }
 
 const product = (values) => values.reduce((total, value) => total * value, 1);

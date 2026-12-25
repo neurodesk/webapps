@@ -132,7 +132,7 @@ test("an MRI whose qform and sform disagree is refused with the fix, and the che
   const hint = page.locator("#preprocessMriHint");
   await expect(hint).toContainText("disagree");
   const detail = await hint.locator(".nd-info-tooltip").textContent();
-  expect(detail).toMatch(/^The NIfTI qform and sform place the volume differently \(up to \d+\.\d{3} mm apart\); fix the header/);
+  expect(detail).toMatch(/^The NIfTI qform and sform place the volume differently \(up to \d+\.\d{3} mm apart\); keep the correct one in both/);
   await expectHint(hint, "The MRI's qform and sform disagree. Keep the correct one in both and load it again.", detail);
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
 
