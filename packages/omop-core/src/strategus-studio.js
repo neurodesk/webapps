@@ -54,8 +54,59 @@ function safeRString(text, fallback = 'strategus_study') {
 }
 
 function safeFileStem(text, fallback = 'strategus_spec') {
-  const cleaned = stripControlChars(text, '').replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+  const cleaned = stripControlChars(text, '').replace(/[^\p{L}\p{N}_.-]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 80);
   return cleaned || fallback;
+}
+
+function normalizeTarAnchor(raw) {
+  const text = String(raw ?? '').trim().toLowerCase();
+  if (!text) return '';
+  if (text === 'start' || text === 'cohort_start' || text === 'cohort_start_date') return 'start';
+  if (text === 'end' || text === 'cohort_end' || text === 'cohort_end_date') return 'end';
+  return text;
+}
+
+function collectCohortIncidenceChecks(irDesign, refs, tarIssues) {
+  if (!irDesign || typeof irDesign !== 'object') return;
+  const targetDefIds = new Set();
+  if (Array.isArray(irDesign.targetDefs)) {
+    for (const td of irDesign.targetDefs) {
+      const id = Number(td?.id);
+      if (Number.isInteger(id) && id > 0) {
+        refs.add(id);
+        targetDefIds.add(id);
+      }
+    }
+  }
+  if (Array.isArray(irDesign.analysisList)) {
+    for (const analysis of irDesign.analysisList) {
+      const targets = Array.isArray(analysis?.targets) ? analysis.targets : [];
+      for (const t of targets) {
+        const id = Number(t);
+        if (Number.isInteger(id) && id > 0) {
+          refs.add(id);
+          if (targetDefIds.size > 0 && !targetDefIds.has(id)) {
+            tarIssues.push(`CohortIncidence analysisList target (${id}) is not in irDesign.targetDefs`);
+          }
+        }
+      }
+    }
+  }
+  if (Array.isArray(irDesign.timeAtRiskDefs)) {
+    for (let i = 0; i < irDesign.timeAtRiskDefs.length; i += 1) {
+      const def = irDesign.timeAtRiskDefs[i];
+      if (!def || typeof def !== 'object') continue;
+      const startOffset = Number(def.start?.offset);
+      const endOffset = Number(def.end?.offset);
+      if (!Number.isFinite(startOffset) || !Number.isFinite(endOffset)) continue;
+      const startAnchor = normalizeTarAnchor(def.start?.dateField);
+      const endAnchor = normalizeTarAnchor(def.end?.dateField);
+      if ((startAnchor === endAnchor || (startAnchor === 'end' && endAnchor === 'start')) && endOffset < startOffset) {
+        const label = def.id !== undefined ? `timeAtRiskDefs[${def.id}]` : `timeAtRiskDefs[${i}]`;
+        tarIssues.push(`${label} ends before it starts (end offset ${endOffset} < start offset ${startOffset})`);
+      }
+    }
+  }
 }
 
 function collectCohortRefsAndFloors(obj, refs = new Set(), floors = [], tarIssues = [], pathStack = []) {
@@ -65,6 +116,10 @@ function collectCohortRefsAndFloors(obj, refs = new Set(), floors = [], tarIssue
       collectCohortRefsAndFloors(obj[i], refs, floors, tarIssues, pathStack);
     }
     return;
+  }
+
+  if (obj.irDesign && typeof obj.irDesign === 'object') {
+    collectCohortIncidenceChecks(obj.irDesign, refs, tarIssues);
   }
 
   // Check time-at-risk ordering when start & end share the same anchor
@@ -597,7 +652,9 @@ export function runStrategusStudio(bundle, params = {}) {
   }
 
   const overallStatus = modulesFail > 0 ? 'FAIL' : (modulesWarn > 0 ? 'WARNING' : 'PASS');
-  const specFilename = `${safeFileStem(jsonArtifacts[0]?.name?.replace(/\.json$/i, ''), 'strategus_spec')}_governed.json`;
+  const primaryName = bundle.fileNames?.[0] ?? jsonArtifacts[0]?.name ?? 'omop';
+  const specStem = safeFileStem(primaryName.replace(/\.[^.]+$/, ''), 'omop');
+  const specFilename = `${specStem}_omop-strategus-studio_governed_strategus.json`;
 
   const rScript = [
     '# Reproducible OHDSI Strategus Execution Script',
@@ -643,6 +700,7 @@ export function runStrategusStudio(bundle, params = {}) {
     csv: toCsv(headers, auditRows, { spreadsheetSafe: true }),
     transferCsv: toCsv(headers, auditRows, { spreadsheetSafe: false }),
     strategusJson: `${JSON.stringify(sourceSpec, null, 2)}\n`,
+    specFilename,
     rScript,
     stats: {
       'Governance Verdict': overallStatus,
@@ -665,6 +723,7 @@ export function runStrategusStudio(bundle, params = {}) {
       danglingRefsTotal,
       governanceMinCellCount,
       totalFloorsPatched,
+      specFilename,
       cohorts: cohortList,
     },
     plot: chartItems.length

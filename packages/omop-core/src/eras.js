@@ -39,6 +39,27 @@ export function unionCoveredDays(intervals) {
   return total;
 }
 
+function getConceptAncestorStatus(tables) {
+  const ancestor = tableAccessor(tables?.concept_ancestor);
+  if (!ancestor) return { usable: false, reason: 'missing' };
+  if (!ancestor.rows.length) return { usable: false, reason: 'empty' };
+  if (ancestor.index('ancestor_concept_id') < 0 || ancestor.index('descendant_concept_id') < 0) {
+    return { usable: false, reason: 'missing_columns' };
+  }
+  return { usable: true, reason: null };
+}
+
+function formatMissingConceptAncestorWarning(status, detail) {
+  if (!status || status.usable) return null;
+  if (status.reason === 'empty') {
+    return `Warning: concept_ancestor table is empty; ${detail}.`;
+  }
+  if (status.reason === 'missing_columns') {
+    return `Warning: concept_ancestor table is missing ancestor_concept_id or descendant_concept_id columns; ${detail}.`;
+  }
+  return `Warning: concept_ancestor table is missing; ${detail}.`;
+}
+
 function buildIngredientMap(tables) {
   const concept = tableAccessor(tables.concept);
   const ancestor = tableAccessor(tables.concept_ancestor);
@@ -124,6 +145,16 @@ export function buildOmopEras(bundle, params = {}) {
   const eIdx = acc.index(isDrug ? 'drug_exposure_end_date' : 'condition_end_date');
   const dsIdx = isDrug ? acc.index('days_supply') : -1;
 
+  const conceptAncestorStatus = isDrug && rollupToIngredient
+    ? getConceptAncestorStatus(tables)
+    : { usable: true, reason: null };
+  const conceptAncestorWarning = isDrug && rollupToIngredient
+    ? formatMissingConceptAncestorWarning(
+      conceptAncestorStatus,
+      'drug exposures could not be rolled up to RxNorm ingredients and eras were built at the raw drug_concept_id level',
+    )
+    : null;
+
   const { ingredientIds, rollup } = isDrug && rollupToIngredient
     ? buildIngredientMap(tables)
     : { ingredientIds: new Set(), rollup: new Map() };
@@ -134,6 +165,7 @@ export function buildOmopEras(bundle, params = {}) {
   let inputEvents = 0;
   let rolledUpEvents = 0;
   let skippedNonIngredient = 0;
+  let nullConditionEndImputed = 0;
 
   for (const r of acc.rows) {
     if (r[pIdx] === null) continue;
@@ -149,7 +181,10 @@ export function buildOmopEras(bundle, params = {}) {
         endMs = startMs + (Math.round(ds) - 1) * DAY_MS;
       }
     }
-    const endDay = endMs !== null ? Math.max(startDay, toDayNum(endMs)) : startDay;
+    // OHDSI condition_era SQL sets null condition_end_date to condition_start_date + 1 day
+    const endDay = endMs !== null
+      ? Math.max(startDay, toDayNum(endMs))
+      : (isDrug ? startDay : startDay + 1);
 
     let targets;
     if (isDrug && rollupToIngredient && rollup.has(cid)) {
@@ -179,6 +214,7 @@ export function buildOmopEras(bundle, params = {}) {
     }
     if (matchedAny) {
       inputEvents += 1;
+      if (!isDrug && endMs === null) nullConditionEndImputed += 1;
       if (isDrug && rollupToIngredient && rollup.has(cid)) rolledUpEvents += 1;
     }
   }
@@ -350,6 +386,7 @@ export function buildOmopEras(bundle, params = {}) {
       'Unique Persons': suppressSmallCell(uniquePersons, minCellCount),
       'Median Era Duration': totalSup ? '—' : `${medianDur} d`,
       ...(isDrug ? { 'Rolled to Ingredient': suppressSmallCell(rolledUpEvents, minCellCount) } : {}),
+      ...(conceptAncestorWarning ? { Warning: conceptAncestorWarning } : {}),
     },
     details: {
       eraType,
@@ -361,10 +398,12 @@ export function buildOmopEras(bundle, params = {}) {
       medianDurationDays: totalSup ? '—' : medianDur,
       skippedNonIngredient: suppressSmallCell(skippedNonIngredient, minCellCount),
       minCellCount,
+      warnings: conceptAncestorWarning ? [conceptAncestorWarning] : [],
       table: adherenceRows.length
         ? { headers: adherenceHeaders, rows: adherenceRows, count: adherenceRows.length }
         : null,
     },
+    warnings: conceptAncestorWarning ? [conceptAncestorWarning] : [],
     plot: chartItems.length
       ? {
           kind: 'hbar',
@@ -373,6 +412,6 @@ export function buildOmopEras(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Built ${suppressSmallCell(eras.length, minCellCount)} ${eraType} rows from ${suppressSmallCell(inputEvents, minCellCount)} qualifying exposures across ${suppressSmallCell(uniquePersons, minCellCount)} persons using a ${persistenceDays}-day persistence window${isDrug && stockpile ? ` with stockpiling (cap ${maxStockpileDays}d)` : ''}${skippedNonIngredient > 0 ? ` (${suppressSmallCell(skippedNonIngredient, minCellCount)} non-ingredient exposures omitted per OHDSI drug_era SQL)` : ''}. Download the OMOP ${eraType} CSV or adherence summary CSV.`,
+    note: `${conceptAncestorWarning ? `${conceptAncestorWarning} ` : ''}Built ${suppressSmallCell(eras.length, minCellCount)} ${eraType} rows from ${suppressSmallCell(inputEvents, minCellCount)} qualifying exposures across ${suppressSmallCell(uniquePersons, minCellCount)} persons using a ${persistenceDays}-day persistence window${isDrug && stockpile ? ` with stockpiling (cap ${maxStockpileDays}d)` : ''}${skippedNonIngredient > 0 ? ` (${suppressSmallCell(skippedNonIngredient, minCellCount)} non-ingredient exposures omitted per OHDSI drug_era SQL)` : ''}${!isDrug && nullConditionEndImputed > 0 ? ` (${suppressSmallCell(nullConditionEndImputed, minCellCount)} record(s) without an end date defaulted to start + 1 day per OHDSI condition_era SQL)` : ''}. Download the OMOP ${eraType} CSV or adherence summary CSV.`,
   };
 }
