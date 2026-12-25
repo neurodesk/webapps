@@ -173,9 +173,11 @@ test("a run on the compute server loads its grid in the 3D panel and the MRI on 
   await expect(page.locator("#orientation")).toBeDisabled();
   await expect(page.locator("#browserRunButton")).toBeDisabled();
   for (const id of ["mriInput", "histologyInput", "tissueMaskInput", "brainMaskInput"]) await expect(page.locator(`#${id}`)).toBeDisabled();
-  // Undo of a drop into an empty field sends it no files; a run keeps its case.
-  await page.locator("#histologyInput").evaluate((input) => input.dispatchEvent(new Event("change", { bubbles: true })));
-  await expect(page.locator("#histologyInfo")).toContainText(section.name);
+  // A run keeps its case, also from the Undo of an earlier drop (checked again after the run).
+  await page.locator("#histologyInput").evaluate((input) => {
+    input.dispatchEvent(new CustomEvent("nd-replace", { bubbles: true, detail: { undo: true } }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
   await expect(page.locator("#computeConnection").getByRole("button", { name: "Disconnect" })).toBeDisabled();
   await expect(page.locator("#statusText")).toContainText("(compute server)", { timeout: 30000 });
@@ -183,6 +185,7 @@ test("a run on the compute server loads its grid in the 3D panel and the MRI on 
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#orientation")).toBeEnabled();
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
+  await expect(page.locator("#histologyInfo")).toContainText(section.name);
   await expect(page.locator("#technicalLog")).toContainText(/Job [0-9a-f-]+ submitted/);
   await expect(page.locator("#technicalLog")).toContainText("[19/19] Save the transform");
 

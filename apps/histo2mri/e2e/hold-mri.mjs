@@ -1,7 +1,8 @@
 /**
- * Holds the load of the next MRI (a file named *T1w*) until the test calls window.releaseMri(), or
- * window.failMri() to fail it: while the app reads the file ("read"), or later, before the viewer's
- * worker gets it to draw ("drawn"). window.mriHeld says that the load got there.
+ * Holds the load of the next MRI (a file named *T1w*) until the test calls window.releaseMri():
+ * while the app reads the file ("read", which window.failMri() fails instead), before the viewer's
+ * worker gets it to draw ("drawn"), or before the result is laid over it ("overlaid").
+ * window.mriHeld says that the load got there.
  */
 export function holdMri(page, stage = "read") {
   return page.addInitScript((stage) => {
@@ -11,18 +12,23 @@ export function holdMri(page, stage = "read") {
       window.releaseMri = resolve;
       window.failMri = () => reject(new Error("The file could not be found."));
     });
-    const holds = (at, file) => {
-      if (at !== stage || !(file instanceof File) || !/T1w/.test(file.name)) return false;
+    const isMri = (file) => file instanceof File && /T1w/.test(file.name);
+    const holds = (at) => {
+      if (at !== stage) return false;
       window.mriHeld = true;
       return true;
     };
     File.prototype.arrayBuffer = async function held() {
-      if (holds("read", this)) await released;
+      if (isMri(this) && holds("read")) await released;
       return arrayBuffer.call(this);
     };
+    let drawing = false;
     Worker.prototype.postMessage = function held(message, ...rest) {
-      if (holds("drawn", message?.url)) void released.then(() => postMessage.call(this, message, ...rest));
-      else postMessage.call(this, message, ...rest);
+      const drawn = isMri(message?.url);
+      drawing ||= drawn;
+      if ((drawn && holds("drawn")) || (drawing && message?.type === "overlay" && holds("overlaid"))) {
+        void released.then(() => postMessage.call(this, message, ...rest));
+      } else postMessage.call(this, message, ...rest);
     };
   }, stage);
 }

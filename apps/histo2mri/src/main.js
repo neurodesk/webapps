@@ -253,8 +253,6 @@ let busy = false;
 // Set once the user picks a greyscale Colour by hand; until then a result shows in stain colour
 // whenever its colour slide is loaded. A new or removed result clears it.
 let colourChosen = false;
-// Masks still loading: the export waits for them.
-let pendingLoads = 0;
 let current = null;
 let exported = null; // { run, results } of the last export
 let browserRun = null; // { results } of the last in-browser registration: its grid and run log
@@ -338,6 +336,7 @@ async function openMri(file, signal) {
   const spacing = mri.header.voxelSize.map((value) => formatMm(Math.abs(value)));
   try {
     await showVolumes(signal);
+    signal?.throwIfAborted();
   } catch (error) {
     // Cancelled while it was drawn: the field never showed it, so the case must not hold it.
     state.mri = before;
@@ -382,7 +381,7 @@ function clearInput(key) {
     void updateStain();
   }
   showField(key, null);
-  status(key === "mri" ? "MRI removed" : "Histology removed");
+  loaded(key === "mri" ? "MRI removed" : "Histology removed");
   changed();
 }
 for (const [id, key] of [["clearMri", "mri"], ["clearHistology", "histology"]]) {
@@ -393,18 +392,20 @@ for (const [id, key] of [["clearMri", "mri"], ["clearHistology", "histology"]]) 
   });
 }
 
-for (const field of Object.values(fields)) {
+// Undo of a page drop hands a field the files it had. Here a file goes where it belongs, whichever
+// field it was dropped on, so the app puts back what the drop replaced instead (undoImport).
+for (const field of [...Object.values(fields), resultField]) {
   field.input.toggleAttribute("data-queues", true);
-  // Undo of a page drop into an empty field gives it back without files: what the drop brought
-  // in goes, whichever field it landed in.
-  let brought = [];
-  field.addEventListener("change", ({ target }) => {
-    if (field.disabled) return; // a run keeps its case
-    const undone = brought;
-    brought = [...target.files];
-    if (!brought.length) void enqueue(() => {
-      for (const key of Object.keys(fields)) if (undone.includes(state[key]?.file)) clearInput(key);
-    });
+  let undoing = false;
+  field.addEventListener("nd-replace", ({ detail }) => { undoing = Boolean(detail?.undo); });
+  field.addEventListener("change", (event) => {
+    if (!undoing) return;
+    undoing = false;
+    event.stopPropagation();
+    event.target.value = "";
+    if (field.disabled) return;
+    if (withdrawImport()) status("Queued files removed");
+    else enqueueLoad(Promise.resolve([]), undoImport);
   }, true);
 }
 
@@ -417,34 +418,39 @@ function enqueue(task) {
 }
 
 // Files that arrive while others load wait for them, and the status bar says so. `files` promises
-// what was dropped or chosen; `load` gets it once the loads before it are done.
-let waitingLoads = 0; // the pendingLoads that have not started
+// what was dropped or chosen; `load` gets it once the loads before it are done. The returned
+// function takes the files out again if their load has not started, and says whether it did.
+let waitingLoads = 0;
 const failures = []; // why loads failed, said again as the ones that waited behind them end
 function enqueueLoad(files, load) {
-  let waiting = busy || pendingLoads > 0;
+  const waits = busy;
+  let started = false;
+  let withdrawn = false;
   waitingLoads += 1;
-  pendingLoads += 1;
-  updateActions();
+  if (!busy) setBusy(true, { loadsFiles: true });
+  exampleControl.disabled = true; // also the menu of an example that these files interrupt
   files.then((dropped) => {
     const [file, ...more] = dropped.flat();
-    if (waiting && file) status(`Queued: ${file.name}${more.length ? ` and ${more.length} more` : ""}`);
+    if (waits && !started && !withdrawn && file) status(`Queued: ${file.name}${more.length ? ` and ${more.length} more` : ""}`);
   }, () => {});
   void enqueue(async () => {
-    waiting = false;
+    started = true;
     waitingLoads -= 1;
     try {
-      await load(await files);
+      if (!withdrawn) await load(await files);
     } catch (error) {
       notLoaded(`Could not read the files: ${error.message}`);
     } finally {
-      pendingLoads -= 1;
       if (!waitingLoads) {
         failures.length = 0;
-        if (busy) setBusy(false);
+        setBusy(false);
       }
-      updateActions();
     }
   });
+  return () => {
+    withdrawn = !started;
+    return withdrawn;
+  };
 }
 
 function loaded(text, isError = false) {
@@ -533,12 +539,13 @@ function loadFailed(error, name) {
 // or a choice on the wrong field still lands where it belongs.
 // The page drop fills both fields in one turn; collecting them first loads them together.
 let incoming = [];
+let withdrawImport = () => false; // for the files received last
 function receive(files, { resultOnly = false } = {}) {
   incoming.push({ files, resultOnly });
   if (incoming.length === 1) queueMicrotask(() => {
     const batch = incoming;
     incoming = [];
-    enqueueLoad(Promise.all(batch.map((entry) => entry.files)), (groups) => importFiles(groups.map((group, i) => ({ files: group, resultOnly: batch[i].resultOnly }))));
+    withdrawImport = enqueueLoad(Promise.all(batch.map((entry) => entry.files)), (groups) => importFiles(groups.map((group, i) => ({ files: group, resultOnly: batch[i].resultOnly }))));
   });
 }
 fields.mri.onFiles((files) => receive(files));
@@ -548,6 +555,7 @@ resultField.onFiles((files) => receive(files, { resultOnly: true }));
 async function importFiles(entries) {
   const imageFiles = entries.filter((entry) => !entry.resultOnly).flatMap((entry) => entry.files);
   const allFiles = entries.flatMap((entry) => entry.files);
+  replaced = [];
   const mri = !bids.enabled() && imageFiles.find((file) => NIFTI.test(file.name));
   const slide = !bids.enabled() && imageFiles.find((file) => SLIDE.test(file.name));
   const grid = allFiles.find((file) => NPZ.test(file.name));
@@ -560,15 +568,25 @@ async function importFiles(entries) {
     }
     return;
   }
+  await openFiles({ mri, histology: slide, result: grid });
+}
+
+const OPENERS = { mri: openMri, histology: openHistology, result: openResult };
+const held = (key) => (key === "result" ? result.file : state[key]?.file) ?? null;
+let replaced = []; // the files last brought in, each with the one it took the place of
+
+async function openFiles(files) {
   // The result comes last, so it is checked against an MRI dropped with it.
-  const loads = [[mri, openMri], [slide, openHistology], [grid, openResult]].filter(([file]) => file);
-  const names = loads.map(([file]) => file.name);
+  const loads = Object.keys(OPENERS).filter((key) => files[key]).map((key) => [key, files[key]]);
+  const names = loads.map(([, file]) => file.name);
   let opening = "";
   try {
     await perform(`Loading ${names.join(" and ")}…`, async (signal) => {
-      for (const [file, open] of loads) {
+      for (const [key, file] of loads) {
         opening = file.name;
-        await open(file, signal);
+        const before = held(key);
+        await OPENERS[key](file, signal);
+        replaced.push({ key, file, before });
       }
     }, { loadsFiles: true });
     progress.end(`${names.join(" and ")} loaded`);
@@ -578,6 +596,20 @@ async function importFiles(entries) {
   } catch (error) {
     loadFailed(error, opening);
   }
+}
+
+// What the last files brought in goes, and what they replaced comes back.
+async function undoImport() {
+  const undone = replaced.filter(({ key, file }) => held(key) === file);
+  replaced = [];
+  for (const { key, before } of undone) {
+    if (before) continue;
+    if (key === "result") await clearResult();
+    else clearInput(key);
+  }
+  const back = undone.filter(({ before }) => before);
+  if (back.length) await openFiles(Object.fromEntries(back.map(({ key, before }) => [key, before])));
+  replaced = [];
 }
 
 // An example is one whole case: the MRI, its brain mask and the raw slide (roles mri, brain-mask
@@ -847,12 +879,12 @@ function caseStarted() {
 }
 
 function updateClearAll() {
-  $("clearAll").disabled = busy || pendingLoads > 0 || !caseStarted();
+  $("clearAll").disabled = busy || !caseStarted();
   updateDownloadAll();
 }
 
 $("clearAll").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   exampleControl.reset();
   reportFiles(fields.mri.input, null, { cancelPending: true });
   void enqueue(async () => {
@@ -986,7 +1018,7 @@ $("preprocessMri").addEventListener("change", () => {
   void enqueue(() => syncActiveMri());
 });
 $("preprocessMriButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(runPreprocess);
 });
 
@@ -1135,7 +1167,7 @@ function changed() {
   const anything = Object.values(state).some(Boolean);
   $("exportMessage").hidden = !anything || !errors.length;
   $("exportMessage").textContent = errors.length > 1 ? `${errors[0]} (${errors.length - 1} more)` : errors[0] ?? "";
-  $("runButton").disabled = busy || pendingLoads > 0 || errors.length > 0;
+  $("runButton").disabled = busy || errors.length > 0;
   checkBrowserPrep();
   updateBrowserRun();
   updateRemoteRun();
@@ -1168,12 +1200,7 @@ function setBusy(value, { loadsFiles = false } = {}) {
   $("checkerTile").disabled = value || $("sheetMode").value !== "checkerboard";
   bids.setBusy(value);
   results.inert = value;
-  updateActions();
-}
-
-// The runs, the export and Clear all wait for a running task and for every load.
-function updateActions() {
-  $("runButton").disabled = busy || pendingLoads > 0 || Object.keys(currentErrors()).length > 0;
+  $("runButton").disabled = value || Object.keys(currentErrors()).length > 0;
   updateBrowserRun();
   updateRemoteRun();
   updatePreprocess();
@@ -1195,7 +1222,7 @@ function updateBrowserRun() {
   // Do not repeat a preprocessing blocker already shown right above it under the checkbox.
   const repeated = readiness.blocker && readiness.reason === preprocessHint().text;
   const show = anything && readiness.blocker && !repeated;
-  $("browserRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
+  $("browserRunButton").disabled = busy || !readiness.ready;
   showHint("browserRunMessage", show ? { text: readiness.reason, detail: readiness.detail } : { text: "" });
 }
 
@@ -1247,7 +1274,7 @@ function remoteReadiness() {
 function updateRemoteRun() {
   const readiness = remoteReadiness();
   const anything = Object.values(state).some(Boolean);
-  $("remoteRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
+  $("remoteRunButton").disabled = busy || !readiness.ready;
   $("remoteRunMessage").hidden = !anything || !readiness.blocker;
   $("remoteRunMessage").textContent = readiness.blocker ? readiness.reason : "";
   connection.disabled = busy;
@@ -1340,7 +1367,7 @@ function renderResults() {
 function updateDownloadAll() {
   const button = $("downloadAllButton");
   button.hidden = Object.keys(outputRows).length === 0;
-  button.disabled = busy || pendingLoads > 0;
+  button.disabled = busy;
 }
 
 function archiveStem() {
@@ -1352,7 +1379,7 @@ const yieldToPaint = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function downloadAllOutputs() {
   const items = Object.values(outputRows);
-  if (busy || pendingLoads || !items.length) return;
+  if (busy || !items.length) return;
   const name = `${archiveStem()}_outputs.zip`;
   const started = performance.now();
   // Gathering takes the first 90 % of the bar, the CRC pass over the archive the rest.
@@ -1417,7 +1444,7 @@ async function downloadAllOutputs() {
 }
 
 $("downloadAllButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(downloadAllOutputs);
 });
 
@@ -1452,7 +1479,7 @@ function exportRun() {
 }
 
 $("runButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   try {
     exportRun();
   } catch (error) {
@@ -1460,11 +1487,11 @@ $("runButton").addEventListener("click", () => {
   }
 });
 $("browserRunButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(runInBrowser);
 });
 $("remoteRunButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(runOnServer);
 });
 $("cancelButton").addEventListener("click", () => {
@@ -1735,7 +1762,7 @@ function updatePreprocess() {
   const readiness = preprocessRoute();
   const button = $("preprocessMriButton");
   button.hidden = !on;
-  button.disabled = busy || pendingLoads > 0 || !on || !readiness.ready;
+  button.disabled = busy || !on || !readiness.ready;
   button.textContent = readiness.route === "server"
     ? "Preprocess MRI on compute server"
     : readiness.route === "browser"
@@ -1975,7 +2002,7 @@ function buildHistoOnSheet() {
 }
 
 async function downloadBuilt(item) {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   try {
     let file;
     await perform(`Writing ${item.description.split(" · ").pop()}…`, async (signal) => {
@@ -2376,8 +2403,8 @@ async function openResult(file, signal, { nextBrowserRun = null, nextRemoteRun =
   await refreshOverlay();
 }
 
+// Runs in the queue, as clearInput does.
 async function clearResult() {
-  if (busy) return;
   Object.assign(result, { file: null, grid: null, match: null, mriGrey: null, stain: null, grey: null, centre: null, span: null });
   // Every Output row goes with the result, including the preparation for this MRI.
   prepared.delete(state.mri?.file);
@@ -2407,7 +2434,7 @@ async function clearResult() {
   changed();
   await syncActiveMri();
   void refreshOverlay();
-  status("Result removed");
+  loaded("Result removed");
 }
 $("clearResult").addEventListener("click", () => {
   void enqueue(clearResult).catch((error) => status(error.message, true));
@@ -2748,7 +2775,7 @@ function sameOptionalParts(a, b) {
 
 // Download on the Output row: the file already written for these inputs, window and pixel size, or a new one.
 function downloadMohTiff() {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   const source = mohSource();
   if (!source) return;
   const window = mohExportWindow(source);

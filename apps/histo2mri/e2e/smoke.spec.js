@@ -1161,6 +1161,35 @@ test.describe("registration result", () => {
     await expect(page.locator("#checkerTile")).toBeDisabled();
   });
 
+  test("an MRI cancelled while the result is laid over it leaves the one before; Undo removes a dropped grid", async ({ page }) => {
+    test.setTimeout(120000);
+    await holdMri(page, "overlaid");
+    await open(page);
+    const before = { ...runMri, name: "sub-02_MPRAGE.nii.gz" };
+    await page.locator("#mriInput").setInputFiles(before);
+    await expect(page.locator("#mriInfo")).toContainText(before.name, { timeout: 60000 });
+    const dropGrid = () => page.locator("#viewer").evaluate((node, { name, base64 }) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name));
+      node.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, composed: true, dataTransfer }));
+    }, { name: grid.name, base64: grid.buffer.toString("base64") });
+    await dropGrid();
+    await expect(page.locator("#resultInfo")).toContainText(grid.name, { timeout: 60000 });
+    await page.locator(".nd-status-undo").click();
+    await expect(page.locator("#resultInfo")).toBeHidden();
+    await expect(page.locator("#mriInfo")).toContainText(before.name);
+
+    await dropGrid();
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="overlay"]')).toContainText("Histology in MRI space", { timeout: 60000 });
+    await expect(page.locator("#inputMode")).toBeEnabled({ timeout: 30000 });
+    await page.locator("#mriInput").setInputFiles(runMri);
+    await page.waitForFunction(() => window.mriHeld);
+    await page.locator("#cancelButton").click();
+    await page.evaluate(() => window.releaseMri());
+    await expect(page.locator("#statusText")).toHaveText("Loading cancelled", { timeout: 30000 });
+    await expect(page.locator("#mriInfo")).toContainText(before.name);
+  });
+
   test("a non-npz chosen on the result field does not overwrite the loaded MRI", async ({ page }) => {
     await open(page);
     await page.locator("#mriInput").setInputFiles(runMri);

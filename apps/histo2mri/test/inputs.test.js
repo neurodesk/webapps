@@ -90,7 +90,9 @@ test("Clear all closes the Input section, starts disabled and resets the whole c
   const input = html.slice(html.indexOf('id="inputSection"'), html.indexOf("</details>", html.indexOf('id="inputSection"')));
   assert.match(input, /<button id="clearAll" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear all<\/button>\s*<\/div>\s*$/);
   const handler = main.slice(main.indexOf('$("clearAll").addEventListener'), main.indexOf("// The run settings an example states"));
-  assert.match(handler, /if \(busy \|\| pendingLoads\) return;/);
+  assert.match(handler, /if \(busy\) return;/);
+  // A load counts as busy from the moment its files arrive.
+  assert.match(main.slice(main.indexOf("function enqueueLoad(")), /^[^}]*\n  if \(!busy\) setBusy\(true, \{ loadsFiles: true \}\);/);
   assert.match(handler, /exampleControl\.reset\(\);/);
   assert.match(handler, /await resetCase\(\);/);
   assert.match(handler, /status\("Cleared"\)/);
