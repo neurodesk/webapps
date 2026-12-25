@@ -1,3 +1,5 @@
+import { decodeCppException, harmonizeNiftiSform, SHEARED_SFORM_MESSAGE } from './nifti.js';
+
 // ANTs DenoiseImage (adaptive non-local means, Manjón et al. 2010) in its own WebAssembly module.
 // The module runs one ITK thread, so the same input gives the same bytes on every host.
 
@@ -81,8 +83,9 @@ export async function createDenoiser({ createModule, wasmBinary, onLog = () => {
       const output = `${dir}/denoised.nii`;
       const args = denoiseArguments({ input, output, mask: maskPath, noiseModel, shrinkFactor, patchRadius, searchRadius });
       // ANTs picks the image reader by file name, so gzipped NIfTI is inflated before it is written as .nii.
-      const imageBytes = await inflateNifti(image);
-      const maskBytes = mask ? await inflateNifti(mask) : null;
+      // Harmonize conflicting sform/qform headers so ITK keeps the NIfTI-preferred sform.
+      const imageBytes = harmonizeNiftiSform(await inflateNifti(image));
+      const maskBytes = mask ? harmonizeNiftiSform(await inflateNifti(mask)) : null;
       module.FS.mkdir(dir);
       try {
         module.FS.writeFile(input, imageBytes);
@@ -100,7 +103,23 @@ export async function createDenoiser({ createModule, wasmBinary, onLog = () => {
           if (globalThis.process) {
             globalThis.process.exitCode = exitCode;
           }
-          aborted = error instanceof Error ? error.message : `exception ${error}`;
+          if (error instanceof Error) {
+            aborted = error.message;
+          } else if (typeof error === 'number') {
+            const decoded = decodeCppException(module.HEAPU8, error)
+              || (typeof module.getExceptionMessage === 'function' ? String(module.getExceptionMessage(error) || '') : '');
+            if (decoded && /no orthonormal definition found/i.test(decoded)) {
+              aborted = SHEARED_SFORM_MESSAGE;
+            } else if (decoded) {
+              aborted = decoded.replace(/\s+/g, ' ').trim();
+            } else {
+              const stderr = String(module.getModuleStderr?.() || '').replace(/^null/, '').trim();
+              const lastLine = stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1);
+              aborted = lastLine || 'internal C++ error';
+            }
+          } else {
+            aborted = String(error || 'internal error');
+          }
           throw new Error(`ANTs DenoiseImage aborted (${aborted}). See processing log.`, { cause: error });
         } finally {
           if (!aborted) module.stackRestore(stack);

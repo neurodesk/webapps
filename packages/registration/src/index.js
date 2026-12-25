@@ -1,3 +1,5 @@
+import { formatKernelError, harmonizeNiftiSform, validateNifti3D } from './nifti.js';
+
 // ANTsPy 0.6.1 type_of_transform='SyN', with explicit seed and float precision.
 export function synArguments(fixed, moving, prefix, seed=42) {
   if(!Number.isSafeInteger(seed)||seed<1)throw new Error('Registration seed must be a positive integer.');
@@ -53,8 +55,14 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{},t
       // Ignore teardown errors after an abort.
     }
   }
+  function prepareImage(bytes, label, { allowConstant = true, allowNonFinite = true } = {}) {
+    const input = new Uint8Array(bytes);
+    validateNifti3D(input, { label, allowConstant, allowNonFinite });
+    return harmonizeNiftiSform(input);
+  }
   function call(args) {
     if (terminated) throw new Error('The registration kernel has been terminated; create a new instance.');
+    const exitCode = globalThis.process?.exitCode;
     const stack = module.stackSave();
     let code;
     let trapped = false;
@@ -62,8 +70,11 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{},t
     try {
       code = module.callMain(args);
     } catch (error) {
+      if (globalThis.process) {
+        globalThis.process.exitCode = exitCode;
+      }
       trapped = true;
-      failure = error;
+      failure = formatKernelError(error, module);
       if (threadCount > 1) {
         terminated = true;
         terminateThreads();
@@ -91,16 +102,19 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{},t
   }
   return {
     importTransforms({fixed,transforms}) {
+      const fixedBytes = prepareImage(fixed, 'The fixed image');
       const dir=`/job-${next++}`,prefix=dir+'/result-',fixedPath=dir+'/fixed.nii';
       for(const name of ['0GenericAffine.mat','1Warp.nii.gz','1InverseWarp.nii.gz'])if(!transforms[name])throw new Error('Missing transform: '+name);
-      module.FS.mkdir(dir);jobs.add(dir);module.FS.writeFile(fixedPath,new Uint8Array(fixed));
+      module.FS.mkdir(dir);jobs.add(dir);module.FS.writeFile(fixedPath,fixedBytes);
       for(const name of ['0GenericAffine.mat','1Warp.nii.gz','1InverseWarp.nii.gz'])module.FS.writeFile(prefix+name,new Uint8Array(transforms[name]));
       return {dir,prefix,fixedPath,transforms};
     },
     register({fixed,moving,seed=42}) {
+      const fixedBytes = prepareImage(fixed, 'The fixed image', { allowConstant: false, allowNonFinite: false });
+      const movingBytes = prepareImage(moving, 'The moving image', { allowConstant: false, allowNonFinite: false });
       const dir=`/job-${next++}`;module.FS.mkdir(dir);jobs.add(dir);
       const fixedPath=dir+'/fixed.nii',movingPath=dir+'/moving.nii',prefix=dir+'/result-';
-      module.FS.writeFile(fixedPath,new Uint8Array(fixed));module.FS.writeFile(movingPath,new Uint8Array(moving));
+      module.FS.writeFile(fixedPath,fixedBytes);module.FS.writeFile(movingPath,movingBytes);
       call(synArguments(fixedPath,movingPath,prefix,seed));
       const names=['0GenericAffine.mat','1Warp.nii.gz','1InverseWarp.nii.gz'];
       const transforms=Object.fromEntries(names.map(name=>[name,module.FS.readFile(prefix+name)]));
@@ -108,12 +122,14 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{},t
       return {warped,transforms,dir,prefix,fixedPath,seed};
     },
     registerWithArgs({fixed,moving,buildArgs,transformNames=['0GenericAffine.mat']}) {
+      const fixedBytes = prepareImage(fixed, 'The fixed image', { allowConstant: false, allowNonFinite: false });
+      const movingBytes = prepareImage(moving, 'The moving image', { allowConstant: false, allowNonFinite: false });
       const dir=`/job-${next++}`;
       const fixedPath=dir+'/fixed.nii',movingPath=dir+'/moving.nii',prefix=dir+'/result-',outPath=prefix+'warped.nii';
       let created=false,failed=false;
       try {
         module.FS.mkdir(dir);jobs.add(dir);created=true;
-        module.FS.writeFile(fixedPath,new Uint8Array(fixed));module.FS.writeFile(movingPath,new Uint8Array(moving));
+        module.FS.writeFile(fixedPath,fixedBytes);module.FS.writeFile(movingPath,movingBytes);
         call(buildArgs(fixedPath,movingPath,prefix,outPath));
         const transforms={};
         for(const name of transformNames){
@@ -131,12 +147,14 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{},t
     applyTransforms({fixed,moving,transforms,interpolation='linear',fill=0}) {
       if(!['linear','nearest'].includes(interpolation)||!Number.isFinite(fill))throw new Error('Invalid resampling settings.');
       if(!Array.isArray(transforms)||!transforms.length)throw new Error('At least one transform is required.');
+      const fixedBytes = prepareImage(fixed, 'The fixed image');
+      const movingBytes = prepareImage(moving, 'The moving image');
       const dir=`/job-${next++}`;
       const fixedPath=dir+'/fixed.nii',movingPath=dir+'/moving.nii',outPath=dir+'/warped.nii.gz';
       let created=false,failed=false;
       try {
         module.FS.mkdir(dir);jobs.add(dir);created=true;
-        module.FS.writeFile(fixedPath,new Uint8Array(fixed));module.FS.writeFile(movingPath,new Uint8Array(moving));
+        module.FS.writeFile(fixedPath,fixedBytes);module.FS.writeFile(movingPath,movingBytes);
         const specs=[];
         for(let i=0;i<transforms.length;i++){
           const item=transforms[i];
@@ -155,8 +173,9 @@ export async function createRegistration({createModule,wasmBinary,onLog=()=>{},t
     },
     apply({registration,moving,interpolation='linear',fill=0}) {
       if(!['linear','nearest'].includes(interpolation)||!Number.isFinite(fill))throw new Error('Invalid resampling settings.');
+      const movingBytes = prepareImage(moving, 'The moving image');
       const path=registration.dir+'/additional.nii',out=registration.dir+'/warped.nii.gz';
-      module.FS.writeFile(path,new Uint8Array(moving));
+      module.FS.writeFile(path,movingBytes);
       try {
         call(['--apply',registration.fixedPath,path,out,interpolation,String(fill),
           registration.prefix+'1Warp.nii.gz',registration.prefix+'0GenericAffine.mat']);

@@ -22,6 +22,7 @@ import { readBrainMask } from "@neurodesk/webapp-components/file-io/brain-mask";
 import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import denoiseWorkerUrl from "@neurodesk/ants-denoise/worker?worker&url";
+import { checkOrthonormalNifti } from "@neurodesk/ants-denoise/nifti";
 import { APP, denoiseSettings, denoisedName, provenance, volumeRefusal, maskValueRefusal } from "./config.js";
 import examples from "../examples.json";
 
@@ -165,6 +166,7 @@ async function loadFiles(filesPromise, signal) {
     const refusal = volumeRefusal(description);
     if (refusal) throw new Error(refusal);
     const buffer = await decodeNiftiBuffer(await file.arrayBuffer());
+    checkOrthonormalNifti(new Uint8Array(buffer));
     readNiftiFrames(buffer); // Validate the complete voxel payload before admitting it.
     current.throwIfAborted();
     await showVolume({ file }, { signal: current });

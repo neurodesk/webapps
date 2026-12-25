@@ -1,6 +1,79 @@
 import { volume, physical, imageResult } from "@neurodesk/analysis-workspace/volume";
 import { table, records, number } from "@neurodesk/analysis-workspace/tables";
 import { engine, itkImage, resampled } from "@neurodesk/analysis-workspace/registration";
+import { decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io";
+
+const SHEARED_SFORM_MESSAGE =
+  "NIfTI sform is not orthonormal (sheared) and there is no qform; resample it to an orthogonal grid.";
+
+function isOrthonormalAffine(affine, tol = 1e-4) {
+  const norms = [0, 1, 2].map((c) => Math.hypot(affine[0][c], affine[1][c], affine[2][c]));
+  if (norms.some((n) => !Number.isFinite(n) || n <= 0)) return false;
+  const cols = [0, 1, 2].map((c) => [affine[0][c] / norms[c], affine[1][c] / norms[c], affine[2][c] / norms[c]]);
+  for (let i = 0; i < 3; i += 1) {
+    for (let j = 0; j < 3; j += 1) {
+      const dot = cols[i][0] * cols[j][0] + cols[i][1] * cols[j][1] + cols[i][2] * cols[j][2];
+      if (!Number.isFinite(dot) || Math.abs(dot - (i === j ? 1 : 0)) > tol) return false;
+    }
+  }
+  return true;
+}
+
+function checkAntsMatBytes(bytes) {
+  const sample = bytes.subarray(0, Math.min(bytes.length, 512));
+  if (!sample.length) throw new Error("The .mat transform file is empty.");
+  let printable = true;
+  for (let i = 0; i < sample.length; i += 1) {
+    const b = sample[i];
+    if (b === 0 || (b < 9) || (b > 13 && b < 32) || b > 126) {
+      printable = false;
+      break;
+    }
+  }
+  if (!printable) return;
+  const text = new TextDecoder().decode(bytes).trim();
+  if (/^#Insight Transform File/i.test(text)) {
+    throw new Error("This .mat file is an ITK text transform, not a binary MATLAB v4 ANTs .mat file.");
+  }
+  const tokens = text.split(/[\s,]+/).filter(Boolean);
+  if (tokens.length === 16 && tokens.every((token) => Number.isFinite(Number(token)))) {
+    throw new Error(
+      "This .mat file is plain text (such as an FSL FLIRT affine), not an ANTs binary .mat transform; convert FLIRT matrices to RAS before uploading as .txt."
+    );
+  }
+  throw new Error("This .mat file is plain text, not an ANTs binary .mat transform.");
+}
+
+async function checkAntsWarpFile(file, role) {
+  const bytes = await file.arrayBuffer();
+  const decoded = new Uint8Array(await decodeNiftiBuffer(bytes, { maxBytes: 544 }));
+  if (decoded.byteLength < 348) {
+    throw new Error(`The ${role} is not a valid NIfTI file.`);
+  }
+  const view = new DataView(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+  let dims;
+  let intentCode;
+  if (view.getInt32(0, true) === 348 || view.getInt32(0, false) === 348) {
+    const le = view.getInt32(0, true) === 348;
+    dims = Array.from({ length: 6 }, (_, i) => view.getInt16(40 + i * 2, le));
+    intentCode = view.getInt16(68, le);
+  } else if (decoded.byteLength >= 540 && (view.getInt32(0, true) === 540 || view.getInt32(0, false) === 540)) {
+    const le = view.getInt32(0, true) === 540;
+    dims = Array.from({ length: 6 }, (_, i) => Number(view.getBigInt64(16 + i * 8, le)));
+    intentCode = view.getInt32(504, le);
+  } else {
+    throw new Error(`The ${role} is not a valid NIfTI file.`);
+  }
+  const validVectorIntent = intentCode === 1007 || intentCode === 1006;
+  const validShape = dims[0] === 5 && dims[1] >= 2 && dims[2] >= 2 && dims[3] >= 2 && dims[4] === 1 && dims[5] === 3;
+  if (!validShape || !validVectorIntent) {
+    const shape = dims.slice(1, Math.max(4, Math.min(dims[0] + 1, 6))).join("×");
+    throw new Error(
+      `The ${role} is not a 3D ANTs displacement field (expected 5D shape X×Y×Z×1×3 with vector intent 1007; got ${dims[0]}D ${shape}, intent ${intentCode}).`
+    );
+  }
+  return bytes;
+}
 
 export function matrix(text) {
   const items = text
@@ -141,13 +214,23 @@ export async function analyze(
   let data;
   let method;
   if (/\.mat$/i.test(affine[0].name)) {
-    const transforms = [{ name: "affine.mat", bytes: await affine[0].arrayBuffer() }];
+    const affineBytes = new Uint8Array(await affine[0].arrayBuffer());
+    checkAntsMatBytes(affineBytes);
+    if (!isOrthonormalAffine(source.affine) || !isOrthonormalAffine(target.affine)) {
+      throw new Error(SHEARED_SFORM_MESSAGE);
+    }
+    const transforms = [{ name: "affine.mat", bytes: affineBytes }];
     if (warp.length) {
       if (/inverse/i.test(warp[0].name)) throw new Error("Choose the forward ANTs warp.");
+      const warpBytes = await checkAntsWarpFile(warp[0], "forward warp");
       transforms.unshift({
         name: /\.gz$/i.test(warp[0].name) ? "warp.nii.gz" : "warp.nii",
-        bytes: await warp[0].arrayBuffer(),
+        bytes: warpBytes,
       });
+    }
+    let inverseWarpBytes = null;
+    if (inverseWarp.length) {
+      inverseWarpBytes = await checkAntsWarpFile(inverseWarp[0], "inverse warp");
     }
     const ants = await engine();
     try {
@@ -165,7 +248,7 @@ export async function analyze(
         if (warp.length) {
           reverse.push({
             name: inverseWarp[0].name.toLowerCase().endsWith(".gz") ? "inverse.nii.gz" : "inverse.nii",
-            bytes: await inverseWarp[0].arrayBuffer(),
+            bytes: inverseWarpBytes,
           });
         }
         tables.landmarks = await mapLandmarks(ants, source, target, reverse, landmarks);

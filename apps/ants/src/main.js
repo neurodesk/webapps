@@ -10,6 +10,8 @@ import { describeNiftiFile, downloadFile } from "@neurodesk/webapp-components/fi
 import { artifactFiles } from "@neurodesk/ants/outputs";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
+import { inflateNifti } from "@neurodesk/registration";
+import { validateNifti3D } from "@neurodesk/registration/nifti";
 import { extractBrain } from "./brain-extraction.js";
 import { createRegistrationRunner } from "./registration-runner.js";
 
@@ -250,11 +252,22 @@ const pair = createImagePair({
   read: async (files) => (await readImageFiles(files)).map((file) => ({ name: file.name, file })),
   open: async (slot, candidate, { signal }) => {
     if (!viewersReady) throw new Error("The image viewers are not ready. Try again after initialization.");
+    const desc = await describeNiftiFile(candidate.file);
+    signal?.throwIfAborted();
+    if (desc.frames > 1) {
+      throw new Error(`${candidate.file.name} has ${desc.frames} volumes (4D). Extract a single 3D volume first.`);
+    }
+    if (desc.dimensionality !== 3) {
+      throw new Error(`${candidate.file.name} is ${desc.dimensionality}D. ANTs requires a 3D volume.`);
+    }
+    const raw = await inflateNifti(await candidate.file.arrayBuffer());
+    signal?.throwIfAborted();
+    validateNifti3D(raw, { label: candidate.file.name, allowConstant: false, allowNonFinite: false });
     await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     const brainExtracted = candidate.brainExtracted ?? false;
-    return { ...await describeNiftiFile(candidate.file), brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
+    return { ...desc, brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
   },
   clear: (slot) => viewers[slot].removeAllVolumes(),
   perform,
