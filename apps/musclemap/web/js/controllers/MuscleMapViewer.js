@@ -14,11 +14,15 @@ export class MuscleMapViewer extends ViewerController {
 
   async loadBaseVolume(file, options = {}) {
     this.lastLoadError = null;
+    this.lastLoadErrorKind = null;
     let displayFile = file;
+    let validatedByParser = false;
     try {
       displayFile = await this.createBaseDisplayFile(file);
+      if (displayFile !== file) validatedByParser = true;
     } catch (error) {
       this.lastLoadError = error;
+      this.lastLoadErrorKind = 'file';
       this.updateOutput(`Error loading ${file.name}: ${error.message}`);
       return false;
     }
@@ -28,18 +32,24 @@ export class MuscleMapViewer extends ViewerController {
       this.updateOutput('Retrying viewer load with an 8-bit display preview...');
       try {
         displayFile = await this.createBaseDisplayFile(file, true);
+        validatedByParser = true;
         loaded = await super.loadBaseVolume(displayFile, options);
       } catch (error) {
         this.lastLoadError = error || initialError;
+        this.lastLoadErrorKind = 'file';
         this.updateOutput(`Error loading ${file.name}: ${this.lastLoadError.message}`);
         loaded = false;
       }
     }
     if (loaded) {
       this.lastLoadError = null;
+      this.lastLoadErrorKind = null;
       this.currentBaseFile = file;
       this.currentBaseDisplayFile = displayFile;
       this.currentFile = file;
+    } else if (!this.lastLoadErrorKind && (validatedByParser || !this.isNiftiFile(file))) {
+      // The NIfTI parsed into an 8-bit preview cleanly, so the failure came from the 3D viewer/WebGL.
+      this.lastLoadErrorKind = 'viewer';
     }
     return loaded;
   }

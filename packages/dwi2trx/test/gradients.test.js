@@ -92,7 +92,10 @@ test('parseBvalBvec accepts Nx3 tables, comma separators and NaN directions on b
     [0, 0, 0, 1],
   ]);
 
-  // NaN on a diffusion-weighted volume (b >= 50) and Infinity on b0 are still refused.
+  // NaN on a diffusion-weighted volume (b >= 50), Infinity on b0, and malformed b0 tokens are refused.
   assert.throws(() => parseBvalBvec('0 1000', '0 NaN\n0 0\n0 0'), /non-finite/);
-  assert.throws(() => parseBvalBvec('0 1000', 'Infinity 1\n0 0\n0 0'), /non-finite/);
+  assert.throws(() => parseBvalBvec('0 1000', 'Infinity 1\n0 0\n0 0'), /"Infinity"/);
+  assert.throws(() => parseBvalBvec('0 1000', 'bogus 1\n0 0\n0 0'), /"bogus"/);
+  assert.throws(() => parseBvalBvec('0 1000', '0 1\n? 0\n0 0'), /"\?"/);
+  assert.throws(() => parseBvalBvec('0 1000', '0 1\n0 0\ncorrupt 0'), /"corrupt"/);
 });

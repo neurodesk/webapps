@@ -39,25 +39,51 @@ function checkGeometry(v, name = "") {
   return v;
 }
 
-let activeUnitlessRecorder = null;
+const UNITLESS_WARNING = "Spatial units unspecified (xyzt_units=0); assumed millimetres.";
+const NAMED_UNITLESS_WARNING_RE = /Spatial units unspecified \(xyzt_units=0\) in .+?; assumed millimetres\./g;
 
-function recordAssumedUnits(v) {
-  if (activeUnitlessRecorder && v?.assumedUnitsMm) {
-    activeUnitlessRecorder.push({ assumedUnitsMm: true, fileName: v.fileName });
+async function readPrefixBytes(buffer, maxBytes) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream === "function") {
+    const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const reader = stream.getReader();
+    const out = new Uint8Array(maxBytes);
+    let offset = 0;
+    try {
+      while (offset < maxBytes) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const take = Math.min(value.byteLength, maxBytes - offset);
+        out.set(value.subarray(0, take), offset);
+        offset += take;
+      }
+    } catch {
+      return null;
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    return out.subarray(0, offset);
   }
+  return bytes.subarray(0, Math.min(bytes.length, maxBytes));
 }
 
-/** Run `fn` while recording any `volume()`/`series()` inputs whose `xyzt_units=0` defaulted to mm. */
-export async function collectUnitlessWarnings(fn) {
-  const prev = activeUnitlessRecorder;
-  const recorded = [];
-  activeUnitlessRecorder = recorded;
-  try {
-    const value = await fn();
-    return { value, warnings: volumeWarnings(recorded) };
-  } finally {
-    activeUnitlessRecorder = prev;
-  }
+/** True when `buffer` is a NIfTI-1 file (.nii or .nii.gz) with unspecified spatial units (xyzt_units & 7 === 0). */
+export async function hasUnspecifiedSpatialUnits(buffer) {
+  const head = await readPrefixBytes(buffer, 348);
+  if (!head || head.byteLength < 348) return false;
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const le = view.getInt32(0, true) === 348;
+  const be = !le && view.getInt32(0, false) === 348;
+  if (!le && !be) return false;
+  const magic = String.fromCharCode(head[344], head[345], head[346], head[347]);
+  if (magic !== "n+1\0" && magic !== "ni1\0") return false;
+  return (head[123] & 7) === 0;
+}
+
+/** Remove input filenames from unitless-header warnings so run records remain filename-free. */
+export function stripUnitlessWarningFileNames(text) {
+  if (typeof text !== "string") return text;
+  return text.replace(NAMED_UNITLESS_WARNING_RE, UNITLESS_WARNING);
 }
 
 function countNanVoxels(list) {
@@ -89,16 +115,16 @@ function countNanVoxels(list) {
   return union;
 }
 
-export function volumeWarnings(volumes) {
+export function volumeWarnings(volumes, { includeFileNames = true } = {}) {
   const list = Array.isArray(volumes) ? volumes.filter(Boolean) : [volumes].filter(Boolean);
   const warnings = [];
   const unitless = list.filter((v) => v.assumedUnitsMm);
   if (unitless.length) {
-    const names = [...new Set(unitless.map((v) => v.fileName).filter(Boolean))];
+    const names = includeFileNames ? [...new Set(unitless.map((v) => v.fileName).filter(Boolean))] : [];
     warnings.push(
       names.length
         ? `Spatial units unspecified (xyzt_units=0) in ${names.join(", ")}; assumed millimetres.`
-        : "Spatial units unspecified (xyzt_units=0); assumed millimetres."
+        : UNITLESS_WARNING
     );
   }
   const nanTotal = countNanVoxels(list);
@@ -124,13 +150,11 @@ export async function volume(file, reference = null, { allowNaN = false, allowSi
   }
   const v = checkGeometry(raw, file?.name);
   if (reference) requireGrid(reference, v);
-  const result = {
+  return {
     ...v,
     fileName: file?.name || "",
     assumedUnitsMm: (v.xyztUnits & 7) === 0,
   };
-  recordAssumedUnits(result);
-  return result;
 }
 
 export async function series(file, { allowNaN = false } = {}) {
@@ -162,7 +186,7 @@ export async function series(file, { allowNaN = false } = {}) {
       nanCount++;
     }
   }
-  const result = {
+  return {
     ...geometry,
     dims: dims.slice(1, 4),
     data,
@@ -171,8 +195,6 @@ export async function series(file, { allowNaN = false } = {}) {
     fileName: file?.name || "",
     assumedUnitsMm: (geometry.xyztUnits & 7) === 0,
   };
-  recordAssumedUnits(result);
-  return result;
 }
 
 export function voxelSize({ affine }) {

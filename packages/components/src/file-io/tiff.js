@@ -641,26 +641,30 @@ export async function readTiffStack(buffer, { signal, maxBytes = MAX_INPUT_BYTES
 }
 
 const RGB_SAMPLES = ['red', 'green', 'blue'];
+// openTiffPlanes converts only 8-bit YCbCr and standard 4-ink CMYK (InkSet 1 / absent);
+// geotiff 3.0.5's CIELab converter mis-scales 8-bit L* and breaks 1-sample L*, so CIELab
+// and custom/multi-ink separated TIFFs keep their raw sample planes.
+const PLANE_RGB8_CONVERSIONS = new Set([5, 6]);
 
-function shouldConvertToRgb8(image, photometric) {
-  if (!EIGHT_BIT_CONVERSIONS.has(photometric)) return false;
+async function shouldConvertToRgb8(image, photometric) {
+  if (!PLANE_RGB8_CONVERSIONS.has(photometric)) return false;
   if (bitsPerSample(image) !== 8 || (image.getSampleFormat() ?? 1) !== 1) return false;
-  // Photometric 5 (Separated) only converts to RGB when it is standard 4-ink CMYK;
-  // multi-ink separated plates (e.g. 5-ink) and 16-bit CMYK keep their raw sample channels.
-  if (photometric === 5 && image.getSamplesPerPixel() !== 4) return false;
-  return true;
+  if (photometric === 6) return image.getSamplesPerPixel() === 3;
+  // TIFF 6.0 section 16: InkSet defaults to 1 (CMYK); InkSet 2 marks non-CMYK inks.
+  const inkSet = Number((await tag(image, 'InkSet')) ?? 1);
+  return image.getSamplesPerPixel() === 4 && inkSet === 1;
 }
 
 /**
  * What each sample of a page is: red, green and blue for the first three samples of an RGB page,
- * a palette page read as colour, or an 8-bit YCbCr/4-ink CMYK/CIELab page converted to RGB, "alpha"
+ * a palette page read as colour, or an 8-bit YCbCr/4-ink CMYK page converted to RGB, "alpha"
  * for an ExtraSamples alpha, and "sample N" for every other sample, a channel of its own.
  */
 async function sampleKinds(image, palette) {
   const count = image.getSamplesPerPixel();
   const photometric = Number((await tag(image, 'PhotometricInterpretation')) ?? 1);
   if (photometric === 3 && palette === 'rgb') return [...RGB_SAMPLES];
-  if (shouldConvertToRgb8(image, photometric)) return [...RGB_SAMPLES];
+  if (await shouldConvertToRgb8(image, photometric)) return [...RGB_SAMPLES];
   // Every layout but RGB is one base sample followed by its ExtraSamples.
   const roles = sampleRoles(photometric === 2 && count >= 3 ? 2 : 1, count, values(await tag(image, 'ExtraSamples')));
   return roles.map((role, sample) => (role === 'value' ? `sample ${sample + 1}` : role));
@@ -702,7 +706,7 @@ export async function openTiffPlanes(buffer, { pageLimit = Infinity, palette = '
     let colourMode = null;
     if (photometric === 3 && palette === 'rgb') {
       colourMode = 'palette';
-    } else if (shouldConvertToRgb8(image, photometric)) {
+    } else if (await shouldConvertToRgb8(image, photometric)) {
       await checkYcbcrSubsampling(image, photometric);
       colourMode = 'rgb8';
     }

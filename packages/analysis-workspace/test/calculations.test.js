@@ -177,9 +177,12 @@ test("volume and series assume mm when xyzt_units=0, opt into single-slice and N
   dv4d.setFloat32(352 + 4, Infinity, true);
   await assert.rejects(series(new File([buf4d], "inf_series.nii"), { allowNaN: true }), /inf_series\.nii.*infinite/i);
 
-  // processFiles appends the assumed-millimetres note even for apps that do not call volumeWarnings().
+  // processFiles appends the assumed-millimetres note on the page without leaking filenames into the run record,
+  // and concurrent calls do not cross-contaminate unit warnings.
   const cleanUnitless = writeNiftiVolume({ data: new Float32Array(8).fill(5), dims: [2, 2, 2], affine });
   new Uint8Array(cleanUnitless)[123] = 0;
+  const cleanMm = writeNiftiVolume({ data: new Float32Array(8).fill(5), dims: [2, 2, 2], affine });
+  new Uint8Array(cleanMm)[123] = 2; // mm
   const contract = {
     operations: {
       analyze: {
@@ -193,16 +196,56 @@ test("volume and series assume mm when xyzt_units=0, opt into single-slice and N
       },
     },
   };
-  const out = await processFiles(
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  const runUnitless = processFiles(
+    { id: "roi-test", version: "0.1.0" },
+    contract,
+    async (inputs) => {
+      const v = await volume(inputs.image[0]);
+      await firstGate;
+      const warnings = volumeWarnings([v]);
+      return {
+        tables: { metrics: { title: "Metrics", columns: ["v"], rows: [[1]] } },
+        note: ["Base note.", ...warnings].join(" "),
+        details: { warnings },
+      };
+    },
+    { image: [new File([cleanUnitless], "patient_secret_u0.nii")] },
+    {}
+  );
+  const runMm = processFiles(
     { id: "roi-test", version: "0.1.0" },
     contract,
     async (inputs) => {
       await volume(inputs.image[0]);
-      return { tables: { metrics: { title: "Metrics", columns: ["v"], rows: [[1]] } }, note: "Base note." };
+      releaseFirst();
+      return { tables: { metrics: { title: "Metrics", columns: ["v"], rows: [[1]] } }, note: "Clean mm." };
     },
-    { image: [new File([cleanUnitless], "unitless.nii")] },
+    { image: [new File([cleanMm], "clean_mm.nii")] },
     {}
   );
-  assert.match(out.note, /Base note\. Spatial units unspecified \(xyzt_units=0\) in unitless\.nii; assumed millimetres\./);
-  assert.ok(out.provenance.warnings.some((w) => /unitless\.nii.*assumed millimetres/i.test(w)));
+  const [outUnitless, outMm] = await Promise.all([runUnitless, runMm]);
+  assert.match(outUnitless.note, /Base note\. Spatial units unspecified \(xyzt_units=0\) in patient_secret_u0\.nii; assumed millimetres\./);
+  const provenanceJson = await outUnitless.results.provenance.file.text();
+  assert.ok(!provenanceJson.includes("patient_secret_u0.nii"), "run record must not contain input filenames");
+  assert.equal(outUnitless.provenance.note, "Base note. Spatial units unspecified (xyzt_units=0); assumed millimetres.");
+  assert.deepEqual(outUnitless.provenance.warnings, ["Spatial units unspecified (xyzt_units=0); assumed millimetres."]);
+  assert.equal(outMm.note, "Clean mm.");
+  assert.equal(outMm.provenance.warnings, undefined);
+
+  // Apps that do not call volumeWarnings() themselves still get the page note and filename-free provenance warning.
+  const outImplicit = await processFiles(
+    { id: "radiomics-test", version: "0.1.0" },
+    contract,
+    async (inputs) => {
+      await volume(inputs.image[0]);
+      return { tables: { metrics: { title: "Metrics", columns: ["v"], rows: [[1]] } }, note: "Done." };
+    },
+    { image: [new File([cleanUnitless], "implicit_u0.nii")] },
+    {}
+  );
+  assert.match(outImplicit.note, /Done\. Spatial units unspecified \(xyzt_units=0\) in implicit_u0\.nii; assumed millimetres\./);
+  assert.ok(!(await outImplicit.results.provenance.file.text()).includes("implicit_u0.nii"));
+  assert.deepEqual(outImplicit.provenance.warnings, ["Spatial units unspecified (xyzt_units=0); assumed millimetres."]);
 });
