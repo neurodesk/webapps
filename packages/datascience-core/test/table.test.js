@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { serializeDelimited } from '@neurodesk/genomics-core/tables';
-import { defaultsFor, measurements, parseTable, readTable } from '../src/table.js';
+import { defaultsFor, measurements, missing, parseTable, readTable } from '../src/table.js';
+import { byGroup } from '../src/transform.js';
 import { describe } from '../src/statistics.js';
 
 test('UTF-8 BOM, quoted commas, embedded CRLF, escaped quotes and identifiers survive import', async () => {
@@ -14,7 +15,7 @@ test('UTF-8 BOM, quoted commas, embedded CRLF, escaped quotes and identifiers su
 });
 
 test('incomplete, ambiguous and oversized input is rejected without silent truncation', async () => {
-  for (const value of ['', 'header\n', 'x,x\n1,2', ',x\n1,2', 'a,b\n1', 'a,b\n"abc,1', 'x\n1\0']) {
+  for (const value of ['', 'header\n', 'x,x\n1,2', ',\n1,2', 'a,b\n1', 'a,b\n"abc,1', 'x\n1\0']) {
     assert.throws(() => parseTable(value));
   }
   assert.throws(() => parseTable('x\n' + '0\n'.repeat(100001)), /100,000/);
@@ -71,4 +72,103 @@ test('sample deviation and interpolated quartiles agree with a hand-computed ser
   });
   assert.equal(describe([12]).sd, null);
   assert.equal(describe([]).median, null);
+});
+
+test('semicolon-separated CSVs including quoted headers and decimal commas parse cleanly', async () => {
+  const quoted = await readTable(new File(['"fixed acidity";"pH";"quality"\n7.4;3.51;5\n7.8;3.2;6\n'], 'wine.csv'));
+  assert.deepEqual(quoted.headers, ['fixed acidity', 'pH', 'quality']);
+  assert.equal(quoted.delimiter, ';');
+  assert.deepEqual(quoted.columns.map(c => c.numeric), [true, true, true]);
+
+  const unquoted = await readTable(new File(['pH;alcohol;quality\n3.51;9.4;5\n3.20;9.8;6\n'], 'white3.csv'));
+  assert.deepEqual(unquoted.headers, ['pH', 'alcohol', 'quality']);
+  assert.equal(unquoted.rows.length, 2);
+
+  const decimalComma = await readTable(new File(['species;bill_mm;mass_g;note\nAdelie;39,1;3750;a,b\nGentoo;46,1;4500;c,d\n'], 'penguins_eu.csv'));
+  assert.equal(decimalComma.delimiter, ';');
+  assert.deepEqual(decimalComma.columns.map(c => c.numeric), [false, true, true, false]);
+  assert.equal(decimalComma.rows[0][1], '39.1');
+  assert.equal(decimalComma.rows[0][3], 'a,b');
+  assert.deepEqual(measurements(decimalComma, ['bill_mm']).data, [[39.1], [46.1]]);
+
+  const singleWithSemi = parseTable('note;tag\nalpha\nbeta');
+  assert.deepEqual(singleWithSemi.headers, ['note;tag']);
+  assert.equal(singleWithSemi.delimiter, ',');
+});
+
+test('blank headers from R write.csv, pandas to_csv and trailing delimiters receive unique names', () => {
+  const rCsv = parseTable('"",mpg,cyl\n"Mazda RX4",21,6\n"Datsun 710",22.8,4');
+  assert.deepEqual(rCsv.headers, ['column_1', 'mpg', 'cyl']);
+  assert.equal(rCsv.columns[1].numeric, true);
+
+  const collision = parseTable(',column_1,val\n0,a,1.5\n1,b,2.5');
+  assert.deepEqual(collision.headers, ['column_1_2', 'column_1', 'val']);
+
+  const trailing = parseTable('a,b,\n1,2,\n3,4,');
+  assert.deepEqual(trailing.headers, ['a', 'b', 'column_3']);
+  assert.equal(trailing.rows[0][2], '');
+});
+
+test('rownames, Unnamed: 0, rank and sequential 1..n or 0..n-1 integer columns are flagged as identifiers', () => {
+  const rows = Array.from({ length: 10 }, (_, i) =>
+    `${i + 1},${i},${i + 1},${i},${i + 1},${(5 + i * 0.1).toFixed(1)},${(1.4 + (i % 3) * 0.1).toFixed(1)}`,
+  ).join('\n');
+  const table = parseTable('rownames,Unnamed: 0,rank,seq0,seq1,sepal_length,petal_length\n' + rows);
+  assert.deepEqual(
+    table.columns.map(c => [c.name, c.identifier]),
+    [
+      ['rownames', true],
+      ['Unnamed: 0', true],
+      ['rank', true],
+      ['seq0', true],
+      ['seq1', true],
+      ['sepal_length', false],
+      ['petal_length', false],
+    ],
+  );
+  assert.deepEqual(defaultsFor(table.columns, { features: { maximum: 32 } }).features, ['sepal_length', 'petal_length']);
+});
+
+test('UCI question-mark missing cells stay numeric and almost-numeric columns record non-numeric counts', () => {
+  assert.equal(missing('?'), true);
+  assert.equal(missing('What?'), false);
+
+  const bcw = parseTable('bare_nuclei,clump,noisy\n1,5,10\n?,3,12\n10,8,14\n2,4,16\n3,6,unknown');
+  assert.equal(bcw.columns[0].numeric, true);
+  assert.equal(bcw.columns[0].missing, 1);
+  assert.deepEqual(measurements(bcw, ['bare_nuclei']).positions, [0, 2, 3, 4]);
+  assert.equal(bcw.columns[2].numeric, false);
+  assert.equal(bcw.columns[2].mostlyNumeric, true);
+  assert.equal(bcw.columns[2].nonNumeric, 1);
+});
+
+test('mostly-missing numeric columns are left out of default features and empty measurements name the worst column', () => {
+  const sparse = parseTable(
+    'dense_a,dense_b,icu_patients\n' +
+    '12,10,NA\n' +
+    '18,20,NA\n' +
+    '15,30,NA\n' +
+    '22,40,5\n' +
+    '19,50,NA',
+  );
+  assert.deepEqual(defaultsFor(sparse.columns, { features: { maximum: 32 } }).features, ['dense_a', 'dense_b']);
+
+  const disjoint = parseTable('a,b\n1,NA\nNA,2\nNA,3');
+  assert.throws(
+    () => measurements(disjoint, ['a', 'b'], 2),
+    /0 of 3 rows.*Most missing: a \(2 missing\)/,
+  );
+});
+
+test('byGroup counts excluded rows and supports literal group codes such as NA', () => {
+  const airports = parseTable('continent,elevation\nNA,500\nEU,200\n,100\nEU,NA');
+  const standard = byGroup(airports, 'continent', 'elevation');
+  assert.deepEqual([...standard.keys()], ['EU']);
+  assert.equal(standard.excluded, 3);
+  assert.equal(standard.literalExcluded, 1);
+
+  const literal = byGroup(airports, 'continent', 'elevation', { literalGroups: true });
+  assert.deepEqual([...literal.keys()], ['NA', 'EU']);
+  assert.equal(literal.excluded, 2);
+  assert.equal(literal.literalExcluded, 0);
 });

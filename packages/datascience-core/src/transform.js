@@ -25,16 +25,25 @@ export function column(table, name, numeric = false) {
   return index;
 }
 
-export function byGroup(table, group, measurement) {
+export function byGroup(table, group, measurement, { literalGroups = false } = {}) {
   const i = column(table, group);
   const j = column(table, measurement, true);
   if (i === j) throw new Error('Choose a different group and measurement.');
   const groups = new Map();
+  let excluded = 0;
+  let literalExcluded = 0;
   for (const row of table.rows) {
-    if (missing(row[i]) || missing(row[j])) continue;
+    const groupMissing = literalGroups ? !row[i].trim() : missing(row[i]);
+    if (groupMissing || missing(row[j])) {
+      excluded++;
+      if (!literalGroups && groupMissing && row[i].trim()) literalExcluded++;
+      continue;
+    }
     if (!groups.has(row[i])) groups.set(row[i], []);
     groups.get(row[i]).push(Number(row[j]));
   }
   if (!groups.size) throw new Error('No complete observations.');
+  groups.excluded = excluded;
+  groups.literalExcluded = literalExcluded;
   return groups;
 }

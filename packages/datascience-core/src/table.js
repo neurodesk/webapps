@@ -5,14 +5,34 @@ const MAX_ROWS = 100_000;
 const MAX_COLUMNS = 256;
 const MAX_CELLS = 1_000_000;
 
+const IDENTIFIER_NAME = /^(?:index|rank|row[\s._-]?(?:names?|num(?:ber)?|index)|unnamed:\s*\d+|(?:patient|subject|sample|record|user|row)id)$/i;
+const INTEGER_TEXT = /^[+-]?\d+$/;
+const COMMA_DECIMAL = /^[+-]?(?:\d+,\d*|,\d+)(?:e[+-]?\d+)?$/i;
+
 export function missing(cell) {
-  return /^(?:na|n\/a|null|nan)?$/i.test(cell.trim());
+  return /^(?:na|n\/a|null|nan|\?)?$/i.test(cell.trim());
+}
+
+function isRowSequence(rows, index) {
+  const minRows = index === 0 ? 4 : 10;
+  if (rows.length < minRows) return false;
+  const firstText = rows[0][index].trim();
+  if (!INTEGER_TEXT.test(firstText)) return false;
+  const start = Number(firstText);
+  if (start !== 0 && start !== 1) return false;
+  for (let i = 1; i < rows.length; i++) {
+    const text = rows[i][index].trim();
+    if (!INTEGER_TEXT.test(text) || Number(text) !== start + i) return false;
+  }
+  return true;
 }
 
 function describe(headers, rows) {
   return headers.map((name, index) => {
     const values = new Set();
     let numeric = true;
+    let numericCount = 0;
+    let nonNumericCount = 0;
     let absent = 0;
     for (const row of rows) {
       const value = row[index];
@@ -21,13 +41,160 @@ function describe(headers, rows) {
         continue;
       }
       values.add(value);
-      if (!isDecimal(value) || !Number.isFinite(Number(value))) numeric = false;
+      if (isDecimal(value) && Number.isFinite(Number(value))) {
+        numericCount++;
+      } else {
+        numeric = false;
+        nonNumericCount++;
+      }
     }
+    const present = rows.length - absent;
+    const isNumeric = numeric && values.size > 0;
     const identifier = /(?:^|[\s._-])id$/i.test(name) || /[a-z](?:ID|Id)$/.test(name) ||
-      /^(?:index|(?:patient|subject|sample|record|user|row)id)$/i.test(name) ||
-      (numeric && [...values].some(value => /^0\d+$/.test(value.trim())));
-    return { name, numeric: numeric && values.size > 0, identifier, distinct: values.size, missing: absent };
+      IDENTIFIER_NAME.test(name) ||
+      (isNumeric && [...values].some(value => /^0\d+$/.test(value.trim()))) ||
+      (isNumeric && absent === 0 && isRowSequence(rows, index));
+    const mostlyNumeric = !isNumeric && numericCount > 0 && nonNumericCount > 0 && numericCount >= nonNumericCount * 4;
+    return {
+      name,
+      numeric: isNumeric,
+      identifier,
+      distinct: values.size,
+      missing: absent,
+      present,
+      nonNumeric: nonNumericCount,
+      mostlyNumeric,
+    };
   });
+}
+
+function sampleRecords(text, limit = 6) {
+  const records = [];
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length && records.length < limit; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') i++;
+        else quoted = false;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === '\r' || ch === '\n') {
+      const line = text.slice(start, i);
+      if (line.trim()) records.push(line);
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      start = i + 1;
+    }
+  }
+  if (records.length < limit && start < text.length) {
+    const tail = text.slice(start);
+    if (tail.trim()) records.push(tail);
+  }
+  return records;
+}
+
+function countUnquoted(line, target) {
+  let count = 0;
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') i++;
+        else quoted = false;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === target) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function detectDelimiter(text, fallback = ',') {
+  if (fallback !== ',') return fallback;
+  const clean = text.startsWith('\ufeff') ? text.slice(1) : text;
+  const [header, ...data] = sampleRecords(clean, 6);
+  if (!header) return ',';
+  const hc = countUnquoted(header, ',');
+  const hs = countUnquoted(header, ';');
+  const ht = countUnquoted(header, '\t');
+  if (hs > 0 && hc === 0) {
+    if (!data.length || data.some(line => countUnquoted(line, ';') > 0)) return ';';
+  }
+  if (hs > 0 && hc > 0 && data.length > 0) {
+    if (data.every(line => countUnquoted(line, ';') === hs) && !data.every(line => countUnquoted(line, ',') === hc)) {
+      return ';';
+    }
+  }
+  if (ht > 0 && hc === 0 && hs === 0 && data.length > 0 && data.every(line => countUnquoted(line, '\t') === ht)) {
+    return '\t';
+  }
+  return ',';
+}
+
+function normalizeDecimalCommas(rows, columnCount) {
+  let converted = 0;
+  for (let j = 0; j < columnCount; j++) {
+    let hasCommaDecimal = false;
+    let valid = true;
+    for (const row of rows) {
+      const cell = row[j];
+      if (missing(cell)) continue;
+      const trimmed = cell.trim();
+      if (trimmed.includes('.')) {
+        valid = false;
+        break;
+      }
+      if (COMMA_DECIMAL.test(trimmed)) {
+        if (!Number.isFinite(Number(trimmed.replace(',', '.')))) {
+          valid = false;
+          break;
+        }
+        hasCommaDecimal = true;
+      } else if (!isDecimal(trimmed) || !Number.isFinite(Number(trimmed))) {
+        valid = false;
+        break;
+      }
+    }
+    if (!valid || !hasCommaDecimal) continue;
+    converted++;
+    for (const row of rows) {
+      if (!missing(row[j]) && row[j].includes(',')) {
+        row[j] = row[j].replace(',', '.');
+      }
+    }
+  }
+  return converted;
+}
+
+function nameHeaders(first) {
+  const trimmed = first.map(name => name.trim());
+  if (trimmed.every(name => !name)) {
+    throw new Error('Use single-line column names of 1–128 characters.');
+  }
+  const taken = new Set(trimmed.filter(Boolean));
+  const named = [];
+  const headers = trimmed.map((name, index) => {
+    if (name) return name;
+    const base = 'column_' + (index + 1);
+    let candidate = base;
+    let suffix = 2;
+    while (taken.has(candidate)) {
+      candidate = base + '_' + suffix++;
+    }
+    taken.add(candidate);
+    named.push(candidate);
+    return candidate;
+  });
+  if (headers.some(name => !name || name.length > 128 || /[\r\n\t]/.test(name))) {
+    throw new Error('Use single-line column names of 1–128 characters.');
+  }
+  if (new Set(headers).size !== headers.length) throw new Error('Column names must be unique.');
+  return { headers, named };
 }
 
 export async function readTable(file) {
@@ -52,13 +219,14 @@ export async function readTable(file) {
 
 export function parseTable(text, delimiter = ',') {
   if (text.includes('\0')) throw new Error('Use UTF-8 text without binary characters.');
+  const resolved = detectDelimiter(text, delimiter);
   let records = 0;
   let width;
   const [first, ...rows] = parse(text, {
     bom: true,
-    delimiter,
+    delimiter: resolved,
     record_delimiter: ['\r\n', '\n', '\r'],
-    relax_quotes: delimiter === '\t',
+    relax_quotes: resolved === '\t',
     raw: true,
     relax_column_count: true,
     max_record_size: 128 * 1024,
@@ -76,12 +244,21 @@ export function parseTable(text, delimiter = ',') {
     },
   });
   if (!rows.length) throw new Error('Include a header and at least one data row.');
-  const headers = first.map(name => name.trim());
-  if (headers.some(name => !name || name.length > 128 || /[\r\n\t]/.test(name))) {
-    throw new Error('Use single-line column names of 1–128 characters.');
+  const { headers, named } = nameHeaders(first);
+  const notices = [];
+  if (resolved !== delimiter) {
+    notices.push('Detected ' + (resolved === ';' ? 'semicolon' : 'tab') + '-separated columns.');
   }
-  if (new Set(headers).size !== headers.length) throw new Error('Column names must be unique.');
-  return { headers, rows, columns: describe(headers, rows) };
+  if (resolved === ';') {
+    const converted = normalizeDecimalCommas(rows, headers.length);
+    if (converted > 0) {
+      notices.push('Converted decimal commas in ' + converted + (converted === 1 ? ' numeric column.' : ' numeric columns.'));
+    }
+  }
+  if (named.length) {
+    notices.push('Named blank ' + (named.length === 1 ? 'header: ' : 'headers: ') + named.join(', ') + '.');
+  }
+  return { headers, rows, columns: describe(headers, rows), delimiter: resolved, notices };
 }
 
 export function preview({ headers, rows }) {
@@ -95,16 +272,33 @@ export function preview({ headers, rows }) {
   };
 }
 
+export function isMostlyMissing(column) {
+  return typeof column.present === 'number' && column.missing > column.present;
+}
+
+export function selectDefaultFeatures(candidates, minimum = 0, maximum = 32) {
+  const dense = candidates.filter(column => !isMostlyMissing(column));
+  const required = minimum ?? 0;
+  if (dense.length >= Math.max(1, required)) {
+    return dense.slice(0, maximum).map(column => column.name);
+  }
+  const ordered = [...candidates].sort((a, b) => a.missing - b.missing);
+  return ordered.slice(0, maximum).map(column => column.name);
+}
+
 // Resolve the same defaults for the browser controls and automation. Keep strings
 // until a method selects a column, so IDs and leading zeros survive the round trip.
 export function defaultsFor(columns, schema, requested = {}) {
-  const numbers = columns.filter(column => column.numeric && !column.identifier).map(column => column.name);
+  const numericCandidates = columns.filter(column => column.numeric && !column.identifier);
+  const numbers = numericCandidates.map(column => column.name);
+  const allNumbers = columns.filter(column => column.numeric).map(column => column.name);
   const params = {};
   for (const [key, field] of Object.entries(schema)) {
     if (requested[key] !== undefined) params[key] = requested[key];
     else if (field.default !== undefined) params[key] = field.default;
-    else if (key === 'features') params[key] = numbers.slice(0, field.maximum ?? 32);
-    else if (key === 'group') {
+    else if (key === 'features') {
+      params[key] = selectDefaultFeatures(numericCandidates, field.minimum ?? 0, field.maximum ?? 32);
+    } else if (key === 'group') {
       const candidates = columns.filter(column => column.distinct && column.name !== requested.column);
       // Prefer a categorical variable and leave a numeric measurement available.
       function score(column) {
@@ -114,7 +308,8 @@ export function defaultsFor(columns, schema, requested = {}) {
       }
       params.group = candidates.sort((a, b) => score(a) - score(b) || a.distinct - b.distinct)[0]?.name;
     } else {
-      params[key] = numbers.find(name => name !== params.group && name !== params.x && name !== requested.y);
+      params[key] = numbers.find(name => name !== params.group && name !== params.x && name !== requested.y)
+        ?? allNumbers.find(name => name !== params.group && name !== params.x && name !== requested.y);
     }
   }
   return params;
@@ -133,6 +328,26 @@ export function numericIndices(table, names, minimum = 1) {
   });
 }
 
+export function describeMissingImpact(table, names) {
+  const indices = names.map(name => table.headers.indexOf(name)).filter(index => index >= 0);
+  if (!indices.length || !table.rows.length) return null;
+  const counts = indices.map(index => ({ name: table.headers[index], missing: 0 }));
+  let complete = 0;
+  for (const row of table.rows) {
+    let ok = true;
+    for (let k = 0; k < indices.length; k++) {
+      if (missing(row[indices[k]])) {
+        counts[k].missing++;
+        ok = false;
+      }
+    }
+    if (ok) complete++;
+  }
+  counts.sort((a, b) => b.missing - a.missing);
+  const worst = counts[0];
+  return { total: table.rows.length, complete, worst: worst?.missing > 0 ? worst : null };
+}
+
 export function measurements(table, names, minimum = 1) {
   const indices = numericIndices(table, names, minimum);
   const positions = [];
@@ -142,7 +357,16 @@ export function measurements(table, names, minimum = 1) {
     positions.push(i);
     data.push(indices.map(j => Number(row[j])));
   });
-  if (!data.length) throw new Error('No complete observations for these columns.');
+  if (!data.length) {
+    const impact = describeMissingImpact(table, names);
+    if (impact?.worst) {
+      throw new Error(
+        'No complete observations for these columns (0 of ' + impact.total.toLocaleString('en-US') +
+        ' rows). Most missing: ' + impact.worst.name + ' (' + impact.worst.missing.toLocaleString('en-US') + ' missing).',
+      );
+    }
+    throw new Error('No complete observations for these columns.');
+  }
   return { positions, data };
 }
 
