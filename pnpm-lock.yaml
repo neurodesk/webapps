@@ -27,7 +27,7 @@ importers:
     devDependencies:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.62
-        version: 3.0.62(zod@4.6.5)
+        version: 3.0.62(zod@4.6.6)
       '@changesets/apply-release-plan':
         specifier: 7.1.1
         version: 7.1.1
@@ -42,7 +42,7 @@ importers:
         version: 4.0.16
       '@e2e-dev/web':
         specifier: 0.11.2
-        version: 0.11.2(e2e@0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.5))(@ai-sdk/openai@4.0.83(zod@4.6.5))(ai@7.0.127(zod@4.6.5)))(playwright@1.64.0)
+        version: 0.11.2(e2e@0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.6))(@ai-sdk/openai@4.0.83(zod@4.6.6))(ai@7.0.127(zod@4.6.6)))(playwright@1.64.0)
       '@eslint/js':
         specifier: 9.39.5
         version: 9.39.5
@@ -66,10 +66,10 @@ importers:
         version: 24.13.3
       ai:
         specifier: 7.0.127
-        version: 7.0.127(zod@4.6.5)
+        version: 7.0.127(zod@4.6.6)
       e2e:
         specifier: 0.16.0
-        version: 0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.5))(@ai-sdk/openai@4.0.83(zod@4.6.5))(ai@7.0.127(zod@4.6.5))
+        version: 0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.6))(@ai-sdk/openai@4.0.83(zod@4.6.6))(ai@7.0.127(zod@4.6.6))
       esbuild:
         specifier: 0.28.1
         version: 0.28.1
@@ -101,8 +101,8 @@ importers:
         specifier: ^2.8.1
         version: 2.9.0
       zod:
-        specifier: 4.6.5
-        version: 4.6.5
+        specifier: 4.6.6
+        version: 4.6.6
 
   apps/achilles-explorer:
     dependencies:
@@ -5740,7 +5740,7 @@ importers:
     dependencies:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
-        version: 1.32.1(zod@4.6.5)
+        version: 1.32.1(zod@4.6.6)
       '@niivue/nv-mcp':
         specifier: 1.0.0-rc.301
         version: 1.0.0-rc.301(@niivue/niivue@1.0.0-rc.300(@webgpu/types@0.1.71))(@niivue/uikit@1.0.0-rc.258(@webgpu/types@0.1.71))
@@ -16313,6 +16313,9 @@ packages:
   zod@4.6.5:
     resolution: {integrity: sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q==}
 
+  zod@4.6.6:
+    resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
+
   zstddec@0.2.0:
     resolution: {integrity: sha512-oyPnDa1X5c13+Y7mA/FDMNJrn4S8UNBe0KCqtDmor40Re7ALrPN6npFwyYVRRh+PqozZQdeg23QtbcamZnG5rA==}
 
@@ -16341,34 +16344,34 @@ snapshots:
 
   '@adobe/css-tools@4.5.0': {}
 
-  '@ai-sdk/gateway@4.0.103(zod@4.6.5)':
+  '@ai-sdk/gateway@4.0.103(zod@4.6.6)':
     dependencies:
       '@ai-sdk/provider': 4.0.21
-      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.5)
+      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.6)
       '@vercel/oidc': 3.2.0
-      zod: 4.6.5
+      zod: 4.6.6
 
-  '@ai-sdk/openai-compatible@3.0.62(zod@4.6.5)':
+  '@ai-sdk/openai-compatible@3.0.62(zod@4.6.6)':
     dependencies:
       '@ai-sdk/provider': 4.0.21
-      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.5)
-      zod: 4.6.5
+      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.6)
+      zod: 4.6.6
 
-  '@ai-sdk/openai@4.0.83(zod@4.6.5)':
+  '@ai-sdk/openai@4.0.83(zod@4.6.6)':
     dependencies:
       '@ai-sdk/provider': 4.0.21
-      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.5)
-      zod: 4.6.5
+      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.6)
+      zod: 4.6.6
     optional: true
 
-  '@ai-sdk/provider-utils@5.0.53(zod@4.6.5)':
+  '@ai-sdk/provider-utils@5.0.53(zod@4.6.6)':
     dependencies:
       '@ai-sdk/provider': 4.0.21
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
       eventsource-parser: 3.1.1
       undici: 7.30.0
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@ai-sdk/provider@4.0.18':
     dependencies:
@@ -17205,9 +17208,9 @@ snapshots:
     dependencies:
       apache-arrow: 17.0.0
 
-  '@e2e-dev/web@0.11.2(e2e@0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.5))(@ai-sdk/openai@4.0.83(zod@4.6.5))(ai@7.0.127(zod@4.6.5)))(playwright@1.64.0)':
+  '@e2e-dev/web@0.11.2(e2e@0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.6))(@ai-sdk/openai@4.0.83(zod@4.6.6))(ai@7.0.127(zod@4.6.6)))(playwright@1.64.0)':
     dependencies:
-      e2e: 0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.5))(@ai-sdk/openai@4.0.83(zod@4.6.5))(ai@7.0.127(zod@4.6.5))
+      e2e: 0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.6))(@ai-sdk/openai@4.0.83(zod@4.6.6))(ai@7.0.127(zod@4.6.6))
       playwright: 1.64.0
 
   '@electron-internal/extract-zip@1.0.4': {}
@@ -18376,6 +18379,28 @@ snapshots:
       raw-body: 3.0.2
       zod: 4.6.5
       zod-to-json-schema: 3.25.2(zod@4.6.5)
+    transitivePeerDependencies:
+      - supports-color
+
+  '@modelcontextprotocol/sdk@1.32.1(zod@4.6.6)':
+    dependencies:
+      '@hono/node-server': 2.1.5(hono@4.13.13)
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      content-type: 1.0.5
+      cors: 2.8.6
+      cross-spawn: 7.0.6
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      express: 5.3.0
+      express-rate-limit: 8.7.1(express@5.3.0)
+      hono: 4.13.13
+      jose: 6.2.13
+      json-schema-typed: 8.0.2
+      pkce-challenge: 5.0.1
+      raw-body: 3.0.2
+      zod: 4.6.6
+      zod-to-json-schema: 3.25.2(zod@4.6.6)
     transitivePeerDependencies:
       - supports-color
 
@@ -20278,12 +20303,12 @@ snapshots:
 
   agent-base@7.1.4: {}
 
-  ai@7.0.127(zod@4.6.5):
+  ai@7.0.127(zod@4.6.6):
     dependencies:
-      '@ai-sdk/gateway': 4.0.103(zod@4.6.5)
+      '@ai-sdk/gateway': 4.0.103(zod@4.6.6)
       '@ai-sdk/provider': 4.0.21
-      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.5)
-      zod: 4.6.5
+      '@ai-sdk/provider-utils': 5.0.53(zod@4.6.6)
+      zod: 4.6.6
 
   ajv-formats@3.0.1(ajv@8.20.0):
     optionalDependencies:
@@ -21234,7 +21259,7 @@ snapshots:
     dependencies:
       readable-stream: 2.3.8
 
-  e2e@0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.5))(@ai-sdk/openai@4.0.83(zod@4.6.5))(ai@7.0.127(zod@4.6.5)):
+  e2e@0.16.0(@ai-sdk/openai-compatible@3.0.62(zod@4.6.6))(@ai-sdk/openai@4.0.83(zod@4.6.6))(ai@7.0.127(zod@4.6.6)):
     dependencies:
       '@ai-sdk/provider': 4.0.18
       '@clack/prompts': 1.8.1
@@ -21246,9 +21271,9 @@ snapshots:
       tsx: 4.23.14
       zod: 4.6.1
     optionalDependencies:
-      '@ai-sdk/openai': 4.0.83(zod@4.6.5)
-      '@ai-sdk/openai-compatible': 3.0.62(zod@4.6.5)
-      ai: 7.0.127(zod@4.6.5)
+      '@ai-sdk/openai': 4.0.83(zod@4.6.6)
+      '@ai-sdk/openai-compatible': 3.0.62(zod@4.6.6)
+      ai: 7.0.127(zod@4.6.6)
 
   earcut@3.2.3: {}
 
@@ -26470,6 +26495,10 @@ snapshots:
     dependencies:
       zod: 4.6.5
 
+  zod-to-json-schema@3.25.2(zod@4.6.6):
+    dependencies:
+      zod: 4.6.6
+
   zod-validation-error@4.0.2(zod@4.6.5):
     dependencies:
       zod: 4.6.5
@@ -26479,6 +26508,8 @@ snapshots:
   zod@4.6.1: {}
 
   zod@4.6.5: {}
+
+  zod@4.6.6: {}
 
   zstddec@0.2.0: {}
 
