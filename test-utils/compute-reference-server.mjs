@@ -908,6 +908,7 @@ export function startReferenceServer({
         Object.assign(info, {
           simulated: true,
           runner: 'simulate',
+          cpu: Boolean(cpu),
           gpu: { available: false, name: null },
           tools: [
             { id: 'nesvor', version: '0.5.0', image: NESVOR_IMAGE, commands: ['reconstruct'], gpuRequired: true, gpuOptional: false, gpu: { available: false, name: null } },

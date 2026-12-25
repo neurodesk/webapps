@@ -58,6 +58,7 @@ With a valid token the same object also contains:
 {
   "simulated": false,
   "runner": "docker",
+  "cpu": false,
   "gpu": { "available": true, "name": "NVIDIA RTX A6000" },
   "tools": [
     {
@@ -71,7 +72,9 @@ With a valid token the same object also contains:
 ```
 
 `simulated` is `true` when the server runs the placeholder tool instead of the
-container. `gpu.name` is `null` when unknown. A tool entry may carry
+container. `cpu` is `true` when the server was started with `--cpu` and `false`
+otherwise; older servers leave it out, and absent means `false`. `gpu.name` is
+`null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
 `--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
 and the server was not started with `--cpu`, and runs on the CPU otherwise).

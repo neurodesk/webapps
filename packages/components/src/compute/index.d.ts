@@ -76,6 +76,7 @@ export interface ComputeInfo {
   auth: 'pairing' | 'bearer';
   simulated?: boolean;
   runner?: string;
+  cpu?: boolean;
   gpu?: { available: boolean; name: string | null };
   tools?: { id: string; version: string; image: string; commands: string[]; gpuRequired?: boolean; gpuOptional?: boolean; gpu?: { available: boolean; name: string | null } }[];
   limits?: { maxUploadBytes: number; maxFiles: number; maxDownloadBytes?: number };
