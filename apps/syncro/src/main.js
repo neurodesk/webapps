@@ -11,7 +11,7 @@ import { registerAppAutomation, registerViewer, createNiivueAdapter } from '@neu
 import { readVolume } from '@neurodesk/synthsr';
 import { chooseBrowserBackend } from '@neurodesk/synthsr/browser';
 import { zip } from 'fflate';
-import { commitSlotState } from './inputs.js';
+import { applyOptionalReset, clearPrimaryState, commitSlotState, populatedOptionalSlots } from './inputs.js';
 import './styles.css';
 
 mountImagingWorkspace({
@@ -103,8 +103,9 @@ const pair = createImagePair({
     return { name: inspected.file.name, dims: inspected.volume.dims, dimensionality: 3 };
   },
   clear: () => {
-    inputs.primary = null;
-    resetOptionalInputs();
+    const { state, clearedSlots } = clearPrimaryState({ inputs, ct: $('ct').checked });
+    resetOptionalInputs(clearedSlots);
+    inputs = state.inputs;
     clearResults();
     rebuildViewItems();
     $('runButton').disabled = busy || !inputs.primary;
@@ -358,24 +359,27 @@ async function inspectInput(file) {
   return { file, volume };
 }
 
-function resetOptionalInputs() {
-  for (const slot of ['lesion', 'pathological']) {
-    inputs[slot] = null;
-    fileFields[slot].setHasFiles(false);
-    fileFields[slot].setText(slot === 'lesion' ? 'Drop a binary lesion map' : 'Drop pathological modality files');
-    $(`${slot}Info`).hidden = true;
-    $(`${slot}Info`).textContent = '';
-    $(slot).value = '';
-    $(slot).dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
-  }
-  $('clearLesion').hidden = true;
-  $('clearPathological').hidden = true;
-  $('ct').checked = false;
+function resetOptionalInputs(slots = populatedOptionalSlots(inputs)) {
+  applyOptionalReset(slots, {
+    resetSlot: (slot) => {
+      inputs[slot] = null;
+      fileFields[slot].setHasFiles(false);
+      fileFields[slot].setText(slot === 'lesion' ? 'Drop a binary lesion map' : 'Drop pathological modality files');
+      $(`${slot}Info`).hidden = true;
+      $(`${slot}Info`).textContent = '';
+      $(slot).value = '';
+      $(slot).dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
+      $(slot === 'lesion' ? 'clearLesion' : 'clearPathological').hidden = true;
+    },
+    resetCt: () => {
+      $('ct').checked = false;
+    },
+  });
 }
 
 function commitInput(slot, { file, volume }) {
-  const { state, clearedOptional } = commitSlotState({ inputs, ct: $('ct').checked }, slot, file);
-  if (clearedOptional) resetOptionalInputs();
+  const { state, clearedOptional, clearedSlots } = commitSlotState({ inputs, ct: $('ct').checked }, slot, file);
+  if (clearedOptional) resetOptionalInputs(clearedSlots);
   inputs = state.inputs;
   $('ct').checked = state.ct;
   if (slot !== 'primary') {
