@@ -9,11 +9,15 @@
  * 4. Optional slice-wise 4-connected 2D hole filling to include internal vessels and bronchial walls.
  */
 
-// Pure room air is ~-1000 HU (down to ~-955 HU median on noisy GE scans), while lung parenchyma medians
-// are typically -650 to -900 HU; validated across 5 LIDC/LCTSC chest CTs and padded/clipped/cropped variants.
-const ROOM_AIR_MEDIAN_HU = -950;
-// Hollow CT couch/table interiors touching border padding have >= 70% of voxels <= -900 HU (measured 0.71–0.89
-// vs 0.05–0.22 in lungs across LIDC/LCTSC scans) and are discarded when an enclosed lung component exists.
+// Clear exterior room-air thresholds measured across 5 LIDC/LCTSC chest CTs + severe emphysema variants
+// (-90 / -120 HU shift): room air reached through padding has 0.78–0.93 <= -950 HU and 0.037–0.057 > -700 HU,
+// whereas even the darkest emphysematous lungs (-120 HU shift) have <= 0.68 <= -950 HU and >= 0.084 > -700 HU.
+const ROOM_AIR_LOW_HU = -950;
+const ROOM_AIR_MIN_LOW_FRAC = 0.75;
+const ROOM_AIR_TISSUE_HU = -700;
+const ROOM_AIR_MAX_TISSUE_FRAC = 0.07;
+// Fill-touching CT table/residual-exterior cavities (>= 65% <= -900 HU, measured 0.71–0.88 on LIDC scans)
+// are dropped only when a strictly LARGER enclosed (!touchesFill) lung component exists, never a small airway.
 const EXTERIOR_TABLE_AIR_HU = -900;
 const EXTERIOR_TABLE_AIR_FRAC = 0.65;
 // Reject degenerate auto-segmentation outputs (e.g. a few isolated speckle voxels when no lung is enclosed).
@@ -300,8 +304,9 @@ export function segmentLungAuto(huData, dims, opts = {}) {
 
     // Phase B: Seed exterior BFS ONLY from direct slice-border air pixels (identical to unpadded CTs),
     // then flood 4-connectedly through exterior air. Air regions reached ONLY through border padding
-    // (`sliceFill`) are tagged instead of blindly flooded away, and rejected in 3D only when their
-    // component median HU is <= ROOM_AIR_MEDIAN_HU (-970 HU, i.e. room air rather than lung).
+    // (`sliceFill`) are tagged instead of blindly flooded away, and discarded in 3D only when they match
+    // clear room air (>= 75% <= -950 HU and < 7% > -700 HU) or a smaller table-like cavity next to a larger
+    // strictly enclosed lung component.
     for (let v = 0; v < nv; v++) {
       const rowOff = v * nu;
       const isBorderV = v === 0 || v === nv - 1;
@@ -396,8 +401,10 @@ export function segmentLungAuto(huData, dims, opts = {}) {
     let qHead = 0;
     let qTail = 0;
     let touchesFill = initState === 3;
-    let roomAirCount = huData[i] <= ROOM_AIR_MEDIAN_HU ? 1 : 0;
-    let veryLowHuCount = huData[i] <= EXTERIOR_TABLE_AIR_HU ? 1 : 0;
+    const h0 = huData[i];
+    let roomAirLowCount = h0 <= ROOM_AIR_LOW_HU ? 1 : 0;
+    let roomAirTissueCount = h0 > ROOM_AIR_TISSUE_HU ? 1 : 0;
+    let veryLowHuCount = h0 <= EXTERIOR_TABLE_AIR_HU ? 1 : 0;
     internal[i] = 2;
     q3d[qTail++] = i;
 
@@ -414,7 +421,8 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         if (st === 1 || st === 3) {
           if (st === 3) touchesFill = true;
           const nh = huData[nIdx];
-          if (nh <= ROOM_AIR_MEDIAN_HU) roomAirCount++;
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
           if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
           internal[nIdx] = 2;
           q3d[qTail++] = nIdx;
@@ -426,7 +434,8 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         if (st === 1 || st === 3) {
           if (st === 3) touchesFill = true;
           const nh = huData[nIdx];
-          if (nh <= ROOM_AIR_MEDIAN_HU) roomAirCount++;
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
           if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
           internal[nIdx] = 2;
           q3d[qTail++] = nIdx;
@@ -438,7 +447,8 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         if (st === 1 || st === 3) {
           if (st === 3) touchesFill = true;
           const nh = huData[nIdx];
-          if (nh <= ROOM_AIR_MEDIAN_HU) roomAirCount++;
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
           if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
           internal[nIdx] = 2;
           q3d[qTail++] = nIdx;
@@ -450,7 +460,8 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         if (st === 1 || st === 3) {
           if (st === 3) touchesFill = true;
           const nh = huData[nIdx];
-          if (nh <= ROOM_AIR_MEDIAN_HU) roomAirCount++;
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
           if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
           internal[nIdx] = 2;
           q3d[qTail++] = nIdx;
@@ -462,7 +473,8 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         if (st === 1 || st === 3) {
           if (st === 3) touchesFill = true;
           const nh = huData[nIdx];
-          if (nh <= ROOM_AIR_MEDIAN_HU) roomAirCount++;
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
           if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
           internal[nIdx] = 2;
           q3d[qTail++] = nIdx;
@@ -474,7 +486,8 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         if (st === 1 || st === 3) {
           if (st === 3) touchesFill = true;
           const nh = huData[nIdx];
-          if (nh <= ROOM_AIR_MEDIAN_HU) roomAirCount++;
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
           if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
           internal[nIdx] = 2;
           q3d[qTail++] = nIdx;
@@ -482,8 +495,10 @@ export function segmentLungAuto(huData, dims, opts = {}) {
       }
     }
 
-    // Discard components reached only through border padding when their median HU is room air (<= -950 HU).
-    if (touchesFill && roomAirCount * 2 >= qTail) {
+    const lowAirFrac = roomAirLowCount / qTail;
+    const tissueFrac = roomAirTissueCount / qTail;
+    // Rule 1: Discard clear exterior room air (>= 75% <= -950 HU and < 7% > -700 HU) reached through padding.
+    if (touchesFill && lowAirFrac >= ROOM_AIR_MIN_LOW_FRAC && tissueFrac < ROOM_AIR_MAX_TISSUE_FRAC) {
       continue;
     }
 
@@ -491,18 +506,34 @@ export function segmentLungAuto(huData, dims, opts = {}) {
       seed: i,
       size: qTail,
       touchesFill,
+      lowAirFrac,
       veryLowHuFrac: veryLowHuCount / qTail,
+      tissueFrac,
     });
   }
 
   if (onProgress) onProgress(0.65);
 
-  // When a strictly enclosed (non-fill-touching) lung-sized component exists, drop fill-touching
-  // hollow CT table/couch components whose voxels are predominantly <= -900 HU.
-  const hasEnclosedCandidate = compRecords.some((r) => !r.touchesFill && r.size >= MIN_AUTO_LUNG_VOXELS);
-  const filteredRecords = hasEnclosedCandidate
-    ? compRecords.filter((r) => !(r.touchesFill && r.veryLowHuFrac >= EXTERIOR_TABLE_AIR_FRAC))
-    : compRecords;
+  // Rule 2: Drop a table-like fill-touching component (>= 65% <= -900 HU) ONLY when a strictly larger
+  // enclosed (!touchesFill) component exists (a true lung, never a small enclosed airway or bowel pocket).
+  let maxEnclosedSize = 0;
+  for (const r of compRecords) {
+    if (!r.touchesFill && r.size > maxEnclosedSize) maxEnclosedSize = r.size;
+  }
+  const filteredRecords = [];
+  const droppedFillComponents = [];
+  for (const r of compRecords) {
+    if (r.touchesFill && r.veryLowHuFrac >= EXTERIOR_TABLE_AIR_FRAC && maxEnclosedSize > r.size) {
+      droppedFillComponents.push({
+        voxels: r.size,
+        lowAirFrac: r.lowAirFrac,
+        veryLowHuFrac: r.veryLowHuFrac,
+        tissueFrac: r.tissueFrac,
+      });
+    } else {
+      filteredRecords.push(r);
+    }
+  }
 
   if (filteredRecords.length === 0) {
     throw new Error(
@@ -659,10 +690,11 @@ export function segmentLungAuto(huData, dims, opts = {}) {
     axialAxis,
     maxAbsCosZ,
     isStronglyOblique,
-    componentCount: compRecords.length,
+    componentCount: filteredRecords.length,
     keptComponents,
     topComponents,
     segmentedVoxels,
     exteriorFillVoxels,
+    droppedFillComponents,
   };
 }

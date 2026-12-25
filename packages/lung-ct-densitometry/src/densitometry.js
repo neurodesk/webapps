@@ -182,6 +182,18 @@ export function analyzeLungCtVolume(input, options = {}) {
         `Automatic segmentation retained only the largest 3D air component (${segInfo.topComponents[0]} voxels) and excluded a second component (${segInfo.topComponents[1]} voxels, ${pct2}% of largest); if a smaller or collapsed lung was dropped, lower the second-component ratio or supply a lung mask.`
       );
     }
+    const maxKeptVoxels = segInfo.keptComponents[0] ?? 0;
+    const minRatio = Number(options.minSecondComponentRatio ?? 0.35);
+    const minWarnDropVoxels = maxKeptVoxels * minRatio;
+    for (const dropped of segInfo.droppedFillComponents ?? []) {
+      if (dropped.voxels >= minWarnDropVoxels) {
+        const dropVolMl = (dropped.voxels * voxelVolumeMm3) / 1000;
+        const dropVolText = dropVolMl >= 10 ? `${dropVolMl.toFixed(0)} mL` : `${dropVolMl.toFixed(2)} mL`;
+        warnings.push(
+          `Excluded a border-fill-adjacent air component (${dropVolText}, ${dropped.voxels} voxels) smaller than the enclosed lung because ${(dropped.veryLowHuFrac * 100).toFixed(0)}% of its voxels were <= -900 HU; review the lung mask overlay to verify no lung region was dropped.`
+        );
+      }
+    }
   }
 
   if (onProgress) onProgress(0.65);

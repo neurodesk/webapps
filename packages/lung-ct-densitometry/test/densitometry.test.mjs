@@ -344,4 +344,97 @@ describe("axial axis orientation, sheared affine volume, and automatic lung segm
       /too small to represent a lung volume/
     );
   });
+
+  it("keeps severe emphysema (~55% <= -950 HU) touching 0 fill even beside an enclosed airway, drops room air, and warns on dropped table-like fill components", () => {
+    const dims = [28, 28, 12];
+    const [nx, ny, nz] = dims;
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+
+    // Helper: fill a 3D box with severe-emphysema HU distribution (55% -970 HU, 35% -880 HU, 10% -650 HU)
+    const fillEmphysema = (vol, x0, x1, y0, y1, z0, z1) => {
+      let k = 0;
+      for (let z = z0; z <= z1; z++) {
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const m = k++ % 20;
+            vol[ix(x, y, z)] = m < 11 ? -970 : m < 18 ? -880 : -650;
+          }
+        }
+      }
+      return k;
+    };
+
+    // 1. Severe emphysema lung (55% <= -950 HU, 10% > -700 HU) touching 0-HU outside (lungs-only) -> kept with exact volume
+    const emphOnly = new Float32Array(nx * ny * nz).fill(0);
+    const lungVox = fillEmphysema(emphOnly, 8, 19, 8, 19, 2, 9); // 12*12*8 = 1152 voxels
+    const resEmphOnly = analyzeLungCtVolume({ data: emphOnly, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resEmphOnly.roiSummary[0].voxelCount, lungVox);
+    assert.ok(resEmphOnly.roiSummary[0].laa950Pct >= 50, "must preserve high-LAA950 emphysema");
+
+    // 2. Severe emphysema lung touching 0 fill PLUS a smaller strictly enclosed airway (80 voxels inside +50 HU wall)
+    //    -> smaller enclosed airway must NOT cause the larger fill-touching emphysema lung to be dropped!
+    const emphPlusAirway = new Float32Array(nx * ny * nz).fill(0);
+    fillEmphysema(emphPlusAirway, 12, 23, 8, 19, 2, 9); // 1152 voxels touching 0 fill
+    for (let z = 3; z <= 8; z++) {
+      for (let y = 10; y <= 17; y++) {
+        for (let x = 2; x <= 9; x++) emphPlusAirway[ix(x, y, z)] = 50; // enclosing soft-tissue wall
+      }
+    }
+    for (let z = 4; z <= 7; z++) {
+      for (let y = 12; y <= 15; y++) {
+        for (let x = 4; x <= 7; x++) emphPlusAirway[ix(x, y, z)] = -980; // 4*4*4 = 64 enclosed airway voxels
+      }
+    }
+    const resEmphAirway = analyzeLungCtVolume({ data: emphPlusAirway, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resEmphAirway.roiSummary[0].voxelCount, lungVox, "emphysema lung must not be dropped by smaller enclosed airway");
+
+    // 3. Pure room air (>= 75% <= -950 HU, < 7% > -700 HU) trapped behind 0-HU border padding is still dropped silently
+    const paddedRoomAir = new Float32Array(nx * ny * nz).fill(-1000);
+    for (let z = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++) {
+          if (x < 3 || x >= 25 || y < 3 || y >= 25) paddedRoomAir[ix(x, y, z)] = 0;
+          else if (x >= 7 && x <= 20 && y >= 7 && y <= 20) paddedRoomAir[ix(x, y, z)] = 50;
+        }
+      }
+    }
+    const enclLungVox = fillEmphysema(paddedRoomAir, 9, 18, 9, 18, 2, 9); // 10*10*8 = 800 enclosed lung voxels
+    const resPaddedAir = analyzeLungCtVolume({ data: paddedRoomAir, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resPaddedAir.roiSummary[0].voxelCount, enclLungVox);
+    assert.equal(
+      resPaddedAir.warnings.some((w) => /border-fill-adjacent air component/i.test(w)),
+      false,
+      "clear room air dropped by rule 1 must not emit a table-drop warning"
+    );
+
+    // 4. Large non-room-air table-like fill-touching component (80% -920 HU, 20% -650 HU -> fails rule 1,
+    //    hits rule 2 because a larger enclosed lung exists) is dropped WITH an explicit volume + overlay warning (rule 3)
+    const withTable = new Float32Array(nx * ny * nz).fill(0);
+    // Larger enclosed lung (1000 voxels at -750 HU inside +50 HU chest wall)
+    for (let z = 1; z <= 10; z++) {
+      for (let y = 2; y <= 15; y++) {
+        for (let x = 2; x <= 15; x++) withTable[ix(x, y, z)] = 50;
+      }
+    }
+    for (let z = 2; z <= 9; z++) {
+      for (let y = 4; y <= 13; y++) {
+        for (let x = 4; x <= 13; x++) withTable[ix(x, y, z)] = -750; // 10*10*8 = 800 voxels enclosed
+      }
+    }
+    // Smaller fill-touching table cavity (500 voxels: >= 35% of 800, 80% -920 HU, 20% -650 HU)
+    let tk = 0;
+    for (let z = 2; z <= 9; z++) {
+      for (let y = 17; y <= 24; y++) {
+        for (let x = 17; x <= 24; x++) {
+          withTable[ix(x, y, z)] = tk++ % 5 === 0 ? -650 : -920; // 8*8*8 = 512 voxels touching 0 fill
+        }
+      }
+    }
+    const resTable = analyzeLungCtVolume({ data: withTable, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resTable.roiSummary[0].voxelCount, 800, "enclosed lung must be retained and table cavity excluded");
+    assert.ok(
+      resTable.warnings.some((w) => /border-fill-adjacent air component.*0\.51 mL.*512 voxels.*overlay/i.test(w)),
+      `expected rule 3 warning naming volume and overlay, got: ${JSON.stringify(resTable.warnings)}`
+    );
+  });
 });
