@@ -52,9 +52,10 @@ async function addFrontend(directory, id, frontend, { servedByServer = false } =
   const catalogPath = join(target, 'standalone.json');
   const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
   // The installed server cannot embed a checksum for its own containing archive.
-  // NeSVoR drops the whole setup; cryo-em keeps its cluster steps without the download.
-  if (id === 'nesvor') delete catalog.apps[id].computeServer;
-  else delete catalog.apps[id].computeServer?.download;
+  // cryo-em keeps its cluster steps; NeSVoR's start at connecting, as this server is the one they set up.
+  const { computeServer } = catalog.apps[id];
+  delete computeServer?.download;
+  if (id === 'nesvor' && computeServer) computeServer.bundled = true;
   await writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
   const indexPath = join(target, 'index.html');
   let index = (await readFile(indexPath, 'utf8')).replace(/\sdata-ga4-measurement-id="[^"]*"/g, '');

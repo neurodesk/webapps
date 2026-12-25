@@ -97,7 +97,7 @@ test('the browser preflight passes a T1w that fits and names the way out when it
   assert.equal(noGpu.ok, false);
   assert.match(noGpu.reason, /WebGPU/);
   assert.ok(noGpu.reason.endsWith(ELSEWHERE));
-  assert.match(ELSEWHERE, /Run on local computer/);
+  assert.match(ELSEWHERE, /Run on compute server/);
   assert.match(ELSEWHERE, /Export CLI/);
   // A whole 1 mm head (256³) needs a 4.5 GiB buffer at 1 mm: refused, with no neck crop and no
   // coarser grid offered (preprocess-mri runs SynthSeg on the whole volume at 1 mm).

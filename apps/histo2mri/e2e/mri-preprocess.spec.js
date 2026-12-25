@@ -89,7 +89,7 @@ test("without WebGPU the browser does not preprocess, and says where it can be d
   const urls = recordRequests(context);
   await loadCase(page, { mask: false });
   await page.locator("#preprocessMri").check();
-  const reason = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on local computer (a compute server) or Export CLI to preprocess this MRI.";
+  const reason = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on compute server or Export CLI to preprocess this MRI.";
   await expect(page.locator("#preprocessMriHint")).toHaveText(reason);
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
   await expect(page.locator("#browserRunButton")).toBeDisabled();
@@ -106,7 +106,7 @@ test("an MRI whose 1 mm SynthSeg grid exceeds the GPU's buffer limit is refused,
   await loadCase(page, { mask: false });
   await page.locator("#preprocessMri").check();
   // 24 × 28 × 20 at 1 mm pads to SynthSeg's 128³ minimum: 128³ × 288 bytes = 576 MiB.
-  const reason = "SynthSeg 2.0 at 1 mm needs a 576 MiB GPU buffer (128 × 128 × 128 grid); this GPU allows 256 MiB. Use Run on local computer (a compute server) or Export CLI to preprocess this MRI.";
+  const reason = "SynthSeg 2.0 at 1 mm needs a 576 MiB GPU buffer (128 × 128 × 128 grid); this GPU allows 256 MiB. Use Run on compute server or Export CLI to preprocess this MRI.";
   await expect(page.locator("#preprocessMriHint")).toHaveText(reason);
   await expect(page.locator("#preprocessMriButton")).toBeDisabled();
   await expect(page.locator("#browserRunMessage")).toBeHidden();

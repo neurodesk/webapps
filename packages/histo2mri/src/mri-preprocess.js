@@ -45,7 +45,7 @@ export const MAX_N4_NATIVE_VOXELS = 96_000_000;
 export const MAX_GPU_BUFFER_BYTES = 2 ** 31 - 1;
 
 /** Said whenever the browser cannot prepare the MRI: where it can be done instead. */
-export const ELSEWHERE = 'Use Run on local computer (a compute server) or Export CLI to preprocess this MRI.';
+export const ELSEWHERE = 'Use Run on compute server or Export CLI to preprocess this MRI.';
 
 /**
  * N4BiasFieldCorrection argv equal to mriprep.n4_correct: `-x` takes the Otsu foreground mask

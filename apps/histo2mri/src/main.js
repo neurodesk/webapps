@@ -4,7 +4,7 @@
 // cleaned section here (Run in browser: @neurodesk/histo2mri, histo2mri v0.2.0 in
 // WebAssembly, in src/registration-worker.js) or exports the `histo2mri register` command
 // (src/spec.js) for the container, or sends it to a neurodesk-compute server the user connects
-// to (Run on local computer, src/remote-run.js). Nothing is uploaded unless the user runs it there.
+// to (Run on compute server, src/remote-run.js). Nothing is uploaded unless the user runs it there.
 // With "Preprocess raw MRI" (histo2mri --preprocess-mri) the loaded MRI is the raw T1w: a
 // compute server prepares it (N4, SynthSeg 2.0 brain mask, crop), or this browser does
 // (src/mri-preprocess-worker.js: N4 in WebAssembly, SynthSeg 2.0 on WebGPU, loaded only then), and
@@ -1642,7 +1642,7 @@ function updatePreprocess() {
   button.hidden = !on;
   button.disabled = busy || pendingLoads > 0 || !on || !readiness.ready;
   button.textContent = readiness.route === "server"
-    ? "Preprocess MRI on local computer"
+    ? "Preprocess MRI on compute server"
     : readiness.route === "browser"
       ? "Preprocess MRI in browser"
       : "Preprocess MRI";

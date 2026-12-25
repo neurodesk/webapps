@@ -283,7 +283,7 @@ test("with --preprocess-mri the browser registers a prepared MRI, or prepares it
   assert.deepEqual(browserRunReadiness({ ...raw, browserPreprocess: { ok: true, reason: null } }), { ready: true, blocker: false, reason: null, prepares: true });
   assert.equal(browserRunReadiness({ ...raw, cleanslide: true, tissueMask: null, browserPreprocess: { ok: true } }).prepares, true);
   // It cannot: the preflight's own reason, which names the other routes.
-  const reason = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on local computer (a compute server) or Export CLI to preprocess this MRI.";
+  const reason = "In-browser MRI preprocessing needs WebGPU for SynthSeg 2.0, and this browser has none. Use Run on compute server or Export CLI to preprocess this MRI.";
   assert.deepEqual(browserRunReadiness({ ...raw, browserPreprocess: { ok: false, reason } }), { ready: false, blocker: true, reason, prepares: false });
   // The form's own errors come first.
   assert.equal(browserRunReadiness({ ...raw, pixelSize: { text: "" } }).blocker, false);

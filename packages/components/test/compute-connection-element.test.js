@@ -83,7 +83,7 @@ test('connect validates the address, stores it, and exposes the client on succes
   assert.equal(panel.addressInput.disabled, false);
 });
 
-test('a simulated server is labelled and a rejected token is explained', async () => {
+test('a simulated server is labelled and a rejected pairing code is explained', async () => {
   const window = setup();
   const simulated = fakeClient({ service: 'neurodesk-compute', simulated: true, tools: [{ id: 'nesvor', version: '0.5.0' }], runner: 'simulate', gpu: { available: false, name: null } });
   const panel = createComputeConnection({ storageKey: 'a', autodetect: false, createClient: simulated.createClient }, window.document);
@@ -101,10 +101,141 @@ test('a simulated server is labelled and a rejected token is explained', async (
   other.address = 'http://localhost:8766';
   await other.connect();
   assert.equal(other.state, 'error');
-  assert.match(other.message.textContent, /needs an access token/);
+  assert.match(other.message.textContent, /Enter the pairing code.*“pair code:”/);
   other.token = 'wrong';
   await other.connect();
-  assert.match(other.message.textContent, /rejected the access token/);
+  assert.match(other.message.textContent, /rejected the pairing code.*“pair code:”/);
+});
+
+test('the panel leads to the setup steps until it is connected or served by the server itself', async () => {
+  const window = setup();
+  const { document } = window;
+  let opened = 0;
+  let focused;
+  const standalone = document.createElement('button');
+  standalone.dataset.neurodeskShellControl = 'standalone';
+  standalone.addEventListener('click', () => { opened += 1; focused = document.activeElement; });
+  const { createClient } = fakeClient({ service: 'neurodesk-compute', tools: [{ id: 'sct', version: '7.3', gpuRequired: false }], runner: 'docker' });
+  const panel = createComputeConnection({ autodetect: false, createClient }, document);
+  document.body.append(standalone, panel);
+  const button = [...panel.querySelectorAll('button')].find(item => item.textContent === 'Download and set up compute server');
+  assert.equal(button.hidden, false);
+  assert.equal(button.classList.contains('nd-btn-primary'), false);
+  // Like Safari, jsdom leaves focus where it was when a button is clicked. The dialog returns focus to what had it.
+  panel.addressInput.focus();
+  button.click();
+  assert.equal(opened, 1);
+  assert.equal(focused, button);
+  panel.address = 'https://compute.example:8765';
+  panel.token = 'code';
+  await panel.connect();
+  assert.equal(button.hidden, true);
+  assert.equal(panel.tokenInput.closest('.nd-field').hidden, true, 'the code is spent once the tab is paired');
+  await panel.disconnect();
+  assert.equal(button.hidden, false);
+  assert.equal(panel.tokenInput.closest('.nd-field').hidden, false);
+
+  const served = setup('https://192.168.1.20:8765/nesvor/');
+  const own = createComputeConnection({ createClient: fakeClient({ service: 'neurodesk-compute' }).createClient }, served.document);
+  served.document.body.append(own);
+  await tick();
+  assert.equal([...own.querySelectorAll('button')].at(-1).hidden, true);
+});
+
+test('a connected panel says how results get lost, except where jobs outlive the tab', async () => {
+  const window = setup();
+  const connect = async (config, info) => {
+    const { createClient } = fakeClient({ service: 'neurodesk-compute', tools: [{ id: 'nesvor', version: '0.5.0' }], runner: 'docker', gpu: { available: true }, ...info });
+    const panel = createComputeConnection({ storageKey: Math.random().toString(36), autodetect: false, createClient, ...config }, window.document);
+    window.document.body.append(panel);
+    const note = [...panel.querySelectorAll('.nd-hint')].find(item => /save results/.test(item.textContent));
+    assert.equal(note.hidden, true, 'nothing to lose before connecting');
+    panel.address = 'https://compute.example:8765';
+    panel.token = 'code';
+    await panel.connect();
+    return { panel, note };
+  };
+  const { panel, note } = await connect();
+  assert.equal(note.hidden, false);
+  const text = note.firstChild;
+  assert.ok(text.textContent.trim().length <= 90, 'visible help keeps to 90 characters');
+  assert.match(text.textContent, /Keep this tab open.*deleted after 1 hour by default/);
+  // A button, so that a tap opens it on a phone, where the shared styles give it a 44 px target.
+  const icon = note.querySelector('button.nd-info-icon');
+  const help = note.querySelector('.nd-info-tooltip');
+  assert.equal(icon.getAttribute('aria-label'), 'About keeping results');
+  assert.equal(help.hidden, true);
+  icon.click();
+  assert.equal(help.hidden, false);
+  assert.match(help.textContent, /close the tab or disconnect, you lose access.*still running.*Standalone dialog shows how/);
+  await panel.disconnect();
+  assert.equal(note.hidden, true);
+  assert.equal((await connect({}, { ownership: 'single' })).note.hidden, true, 'a single-owner server keeps its projects');
+  const gateway = await connect({ jobs: false });
+  assert.equal(gateway.note.hidden, true, 'a connection that starts no jobs has none to lose');
+  await gateway.panel.disconnect();
+  assert.equal([...gateway.panel.querySelectorAll('button')].at(-1).hidden, true);
+});
+
+test('a missing GPU is a warning only for tools that need one', async () => {
+  const window = setup();
+  const tools = [
+    { id: 'nesvor', version: '0.5.0', gpuRequired: true, gpuOptional: false },
+    { id: 'sct', version: '7.3', gpuRequired: false, gpuOptional: false },
+    { id: 'histo2mri', version: '0.2.0', gpuRequired: false, gpuOptional: true },
+  ];
+  const connect = async (tool, info = {}) => {
+    const { createClient } = fakeClient({ service: 'neurodesk-compute', tools, runner: 'docker', gpu: { available: false, name: null }, ...info });
+    const panel = createComputeConnection({ storageKey: Math.random().toString(36), autodetect: false, createClient, tool }, window.document);
+    window.document.body.append(panel);
+    panel.address = 'https://compute.example:8765';
+    panel.token = 'code';
+    await panel.connect();
+    return panel;
+  };
+  const nesvor = await connect('nesvor');
+  assert.equal(nesvor.state, 'connected');
+  assert.equal(nesvor.missingGpu, true);
+  assert.equal(nesvor.message.className, 'nd-message warning');
+  assert.match(nesvor.message.textContent, /no GPU visible\. These jobs normally need an NVIDIA GPU\. Run \.\/neurodesk-compute doctor/);
+  for (const [tool, words] of [['sct', /docker, no GPU needed$/], ['histo2mri', /no GPU visible, runs on the CPU$/]]) {
+    const panel = await connect(tool);
+    assert.equal(panel.missingGpu, false, tool);
+    assert.equal(panel.message.className, 'nd-message success', tool);
+    assert.match(panel.message.textContent, words);
+  }
+  assert.equal((await connect('nesvor', { gpu: { available: true, name: 'A6000' } })).missingGpu, false);
+  assert.equal((await connect('nesvor', { simulated: true, runner: 'simulate' })).missingGpu, false);
+  const cluster = await connect('nesvor', { runner: 'slurm' });
+  assert.equal(cluster.missingGpu, false, 'Slurm jobs get their GPU from the cluster');
+  assert.doesNotMatch(cluster.message.textContent, /GPU/);
+});
+
+test('a connection that starts no jobs says nothing about the server\'s tools or GPU', async () => {
+  const window = setup();
+  // As the server lists them: NeSVoR, which needs a GPU, comes first.
+  const { createClient } = fakeClient({ service: 'neurodesk-compute', tools: [{ id: 'nesvor', version: '0.5.0', gpuRequired: true }], runner: 'docker', gpu: { available: false, name: null } });
+  const panel = createComputeConnection({ storageKey: 'pacs', autodetect: false, jobs: false, createClient }, window.document);
+  window.document.body.append(panel);
+  panel.address = 'https://gateway.example:8765';
+  panel.token = 'code';
+  await panel.connect();
+  assert.equal(panel.missingGpu, false);
+  assert.equal(panel.message.className, 'nd-message success');
+  assert.equal(panel.message.textContent, 'Connected to gateway.example:8765');
+});
+
+test('an expired pairing asks for the code again', async () => {
+  const window = setup();
+  const info = { service: 'neurodesk-compute' };
+  const panel = createComputeConnection({ storageKey: 'expired', autodetect: false, createClient: fakeClient(info).createClient }, window.document);
+  window.sessionStorage.setItem('expired.session.https://compute.example:8765', 'old');
+  window.document.body.append(panel);
+  panel.address = 'https://compute.example:8765';
+  await panel.connect();
+  assert.equal(panel.state, 'error');
+  assert.match(panel.message.textContent, /no longer paired.*Enter the pairing code/);
+  assert.equal(window.sessionStorage.length, 0);
 });
 
 test('network failures are explained from the two origins', async () => {
@@ -118,7 +249,7 @@ test('network failures are explained from the two origins', async () => {
   assert.match(panel.message.textContent, /HTTPS/);
   panel.address = 'https://192.168.1.20:8765';
   await panel.connect();
-  assert.match(panel.message.textContent, /accept the certificate/);
+  assert.match(panel.message.textContent, /check and accept it first: “Download and set up compute server” shows how\. Clinical use/);
 });
 
 test('a token in the page URL is discarded and removed from the address bar', async () => {
@@ -149,6 +280,18 @@ test('a page served by a compute server adopts its own origin', async () => {
   hosted.document.body.append(other);
   await tick();
   assert.equal(other.address, '');
+});
+
+test('a page served by a compute server keeps the address of another server saved earlier', async () => {
+  const window = setup('https://192.168.1.20:8765/nesvor/');
+  window.localStorage.setItem('own', JSON.stringify({ address: 'https://192.168.1.30:8765' }));
+  const { createClient, calls } = fakeClient({ service: 'neurodesk-compute' });
+  const panel = createComputeConnection({ storageKey: 'own', createClient }, window.document);
+  window.document.body.append(panel);
+  await tick();
+  // The Standalone dialog therefore names the address to expect (test/standalone.test.mjs).
+  assert.equal(panel.address, 'https://192.168.1.30:8765');
+  assert.equal(calls.length, 0);
 });
 
 test('saved connections are restored and disabled panels stay inert', async () => {

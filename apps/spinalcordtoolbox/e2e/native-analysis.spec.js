@@ -27,6 +27,17 @@ async function mount(page) {
     await expect(page.locator('#sctComputeConnection')).toHaveAttribute('data-state', 'simulated');
 }
 
+test('the compute server panel leads to its setup steps', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#sctAnalysisSection').evaluate(section => { section.open = true; });
+    await page.locator('#sctAnalysisExecution').selectOption('server');
+    const panel = page.locator('#sctComputeConnection');
+    // Both fields look alike: the pairing code is a password input.
+    const [address, code] = await Promise.all(['text', 'password'].map(type => panel.locator(`input[type="${type}"]`).evaluate(input => getComputedStyle(input).borderStyle + getComputedStyle(input).height)));
+    expect(code).toBe(address);
+    await expect(panel.getByRole('button', { name: 'Download and set up compute server' })).toBeEnabled();
+});
+
 test('mask-only morphometry downloads original bytes and can reopen a server job', async ({ page }) => {
     await mount(page);
     await page.locator('#sctCordMask').setInputFiles({ name: 'cord.nii.gz', mimeType: 'application/gzip', buffer: mask });

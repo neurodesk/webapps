@@ -494,8 +494,9 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
       });
       // Dialog managers remember the focused element when they open. Restore
       // focus to the visible trigger before an action launches its dialog.
+      // An app control that opens a dialog through a closed menu keeps its focus.
       panel.addEventListener('click', event => {
-        if (!event.target.closest('button, a')) return;
+        if (!event.target.closest('button, a') || !panel.matches(':popover-open')) return;
         panel.hidePopover();
         menu.focus({ preventScroll: true });
       }, true);
