@@ -68,6 +68,7 @@ export function selectBaselineWindow(conditioned, dropoutInfo, envRms, fs, optio
   const n = conditioned.length;
   const durationSec = n / fs;
   const mode = options.baselineMode ?? 'auto';
+  const timeOriginSec = options.timeOriginSec ?? 0;
   const warnings = [];
 
   if (durationSec < 0.25) {
@@ -76,8 +77,8 @@ export function selectBaselineWindow(conditioned, dropoutInfo, envRms, fs, optio
       mode,
       startSample: 0,
       endSample: n,
-      startSec: 0,
-      endSec: durationSec,
+      startSec: timeOriginSec,
+      endSec: timeOriginSec + durationSec,
       baselineRms: null,
       continuousActivity: false,
       warnings: ['Recording shorter than 0.25 s; burst detection and fatigue tracking skipped.'],
@@ -97,13 +98,14 @@ export function selectBaselineWindow(conditioned, dropoutInfo, envRms, fs, optio
     if (!Number.isFinite(startSec) || !Number.isFinite(endSec)) {
       throw new Error('Explicit baseline window requires finite start and end times (s)');
     }
-    if (startSec < 0 || endSec > durationSec + 1e-9 || endSec - startSec < 0.25 - 1e-9) {
+    const maxSec = timeOriginSec + durationSec;
+    if (startSec < timeOriginSec - 1e-9 || endSec > maxSec + 1e-9 || endSec - startSec < 0.25 - 1e-9) {
       throw new Error(
-        `Baseline window [${startSec}, ${endSec}] s must lie within [0, ${durationSec.toFixed(3)}] s and span at least 0.25 s`,
+        `Baseline window [${startSec}, ${endSec}] s must lie within [${timeOriginSec.toFixed(3)}, ${maxSec.toFixed(3)}] s and span at least 0.25 s`,
       );
     }
-    const startSample = Math.max(0, Math.round(startSec * fs));
-    const endSample = Math.min(n, Math.round(endSec * fs));
+    const startSample = Math.max(0, Math.round((startSec - timeOriginSec) * fs));
+    const endSample = Math.min(n, Math.round((endSec - timeOriginSec) * fs));
     if (endSample - startSample < 2) {
       throw new Error('Baseline window contains fewer than 2 samples');
     }
@@ -120,8 +122,8 @@ export function selectBaselineWindow(conditioned, dropoutInfo, envRms, fs, optio
         mode,
         startSample,
         endSample,
-        startSec: startSample / fs,
-        endSec: endSample / fs,
+        startSec: timeOriginSec + startSample / fs,
+        endSec: timeOriginSec + endSample / fs,
         baselineRms: 0,
         continuousActivity: false,
         warnings: ['Selected baseline window has zero signal energy.'],
@@ -138,8 +140,8 @@ export function selectBaselineWindow(conditioned, dropoutInfo, envRms, fs, optio
       mode,
       startSample,
       endSample,
-      startSec: startSample / fs,
-      endSec: endSample / fs,
+      startSec: timeOriginSec + startSample / fs,
+      endSec: timeOriginSec + endSample / fs,
       baselineRms: baseRms,
       continuousActivity,
       warnings,
@@ -184,8 +186,8 @@ export function selectBaselineWindow(conditioned, dropoutInfo, envRms, fs, optio
       mode,
       startSample: 0,
       endSample: 0,
-      startSec: 0,
-      endSec: 0,
+      startSec: timeOriginSec,
+      endSec: timeOriginSec,
       baselineRms: null,
       continuousActivity: false,
       warnings: [
@@ -206,8 +208,8 @@ export function selectBaselineWindow(conditioned, dropoutInfo, envRms, fs, optio
     mode,
     startSample: bestStart,
     endSample: bestEnd,
-    startSec: bestStart / fs,
-    endSec: bestEnd / fs,
+    startSec: timeOriginSec + bestStart / fs,
+    endSec: timeOriginSec + bestEnd / fs,
     baselineRms: bestRms,
     continuousActivity,
     warnings,

@@ -95,7 +95,25 @@ test("the compute server section leads to its setup steps", async ({ page }) => 
   await page.locator("#computeConnection").getByRole("button", { name: "Download and set up compute server" }).click();
   const dialog = page.locator("#neurodeskStandaloneDialog");
   await expect(dialog.locator("#compute-pull")).toHaveText(/^docker pull vnmd\/histo2mri_/);
+  await expect(dialog.locator("#compute-doctor")).toHaveText("./neurodesk-compute doctor");
+  expect(await dialog.evaluate((root) => Boolean(
+    root.querySelector("#compute-pull").compareDocumentPosition(root.querySelector("#compute-doctor")) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ))).toBe(true);
+  await expect(dialog).toContainText("Check that Histology to MRI is reported as ready.");
   await expect(dialog.locator("#compute-start")).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
+});
+
+test("a server started with --cpu reports processor execution without saying no GPU visible", async ({ page }) => {
+  await page.context().route(`${server.origin}/api/v1/info`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), simulated: false, runner: "docker", cpu: true } });
+  });
+  await page.goto("/");
+  const panel = await connect(page);
+  await expect(panel).toHaveAttribute("data-state", "connected");
+  await expect(panel.locator(".nd-message.success")).toContainText("docker, CPU. Slower than a GPU.");
+  await expect(panel.locator(".nd-message.success")).not.toContainText("no GPU visible");
+  await expect(page.locator("#technicalLog")).toContainText("CPU (--cpu)");
 });
 
 test("the compute server section is closed, secondary, and says what blocks it", async ({ page }) => {
@@ -172,6 +190,12 @@ test("a run on the compute server loads its grid in the 3D panel and the MRI on 
   await expect(page.locator("#cancelButton")).toBeVisible();
   await expect(page.locator("#orientation")).toBeDisabled();
   await expect(page.locator("#browserRunButton")).toBeDisabled();
+  for (const id of ["mriInput", "histologyInput", "tissueMaskInput", "brainMaskInput"]) await expect(page.locator(`#${id}`)).toBeDisabled();
+  // A run keeps its case, also from the Undo of an earlier drop (checked again after the run).
+  await page.locator("#histologyInput").evaluate((input) => {
+    input.dispatchEvent(new CustomEvent("nd-replace", { bubbles: true, detail: { undo: true } }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
   await expect(page.locator("#computeConnection").getByRole("button", { name: "Disconnect" })).toBeDisabled();
   await expect(page.locator("#statusText")).toContainText("(compute server)", { timeout: 30000 });
@@ -179,6 +203,7 @@ test("a run on the compute server loads its grid in the 3D panel and the MRI on 
   await expect(page.locator("#cancelButton")).toBeHidden();
   await expect(page.locator("#orientation")).toBeEnabled();
   await expect(page.locator("#remoteRunButton")).toBeEnabled();
+  await expect(page.locator("#histologyInfo")).toContainText(section.name);
   await expect(page.locator("#technicalLog")).toContainText(/Job [0-9a-f-]+ submitted/);
   await expect(page.locator("#technicalLog")).toContainText("[19/19] Save the transform");
 

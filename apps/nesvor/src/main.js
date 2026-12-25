@@ -131,11 +131,22 @@ function show(file, label) {
 // 5. Compute server connection.
 const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'nesvor.compute', autodetect: false, tool: 'nesvor' });
 $('computeControl').append(connection);
-connection.addEventListener('nd-compute-change', ({ detail }) => {
+function syncComputeBadge() {
   const badge = $('computeBadge');
+  if (isBrowser()) {
+    badge.textContent = '';
+    badge.hidden = true;
+    return;
+  }
   const labels = { connected: 'connected', simulated: 'simulated', connecting: 'connecting', error: 'not connected' };
-  badge.textContent = connection.missingGpu ? 'no GPU' : labels[detail.state] || '';
+  badge.textContent = connection.state === 'connected'
+    ? (connection.missingGpu ? 'no GPU' : connection.cpuOnly ? 'CPU' : labels.connected)
+    : labels[connection.state] || '';
   badge.hidden = !badge.textContent;
+}
+
+connection.addEventListener('nd-compute-change', ({ detail }) => {
+  syncComputeBadge();
   if (detail.state === 'connected' || detail.state === 'simulated') {
     const warning = detail.state === 'simulated' || connection.missingGpu;
     log.log(`Compute server: ${connection.message.textContent}`, warning ? 'warning' : 'success');
@@ -579,6 +590,7 @@ function syncExecutionMode() {
     $(id).step = String(browser && !reference || id === 'log2HashmapSize' ? 1 : remoteMinimum);
   }
   $('runButton').textContent = reference ? 'Run browser reference' : browser ? 'Reconstruct in browser' : 'Reconstruct volume';
+  syncComputeBadge();
   syncRun();
 }
 $('executionMode').addEventListener('change', syncExecutionMode);

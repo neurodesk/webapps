@@ -62,6 +62,7 @@ self.onmessage = async (event) => {
       const parsed = await parseEmgInput(new Uint8Array(payload.buffer), {
         filename: payload.filename,
         inputUnit: payload.inputUnit ?? "uV",
+        fallbackInputUnit: payload.fallbackInputUnit,
         sampleRateHz: payload.sampleRateHz,
       });
       const previewChannels = parsed.channels.map((arr, idx) => ({
@@ -80,8 +81,11 @@ self.onmessage = async (event) => {
           channelNames: parsed.channelNames,
           sampleRateHz: parsed.sampleRateHz,
           sampleRateSource: parsed.sampleRateSource,
+          timeOriginSec: parsed.timeOriginSec ?? 0,
           durationSec: parsed.durationSec,
           inputUnit: parsed.inputUnit,
+          detectedInputUnit: parsed.detectedInputUnit ?? null,
+          inputUnitSource: parsed.inputUnitSource ?? "explicit",
           outputUnit: parsed.outputUnit,
           warnings: parsed.warnings,
           previewChannels,

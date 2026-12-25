@@ -119,6 +119,20 @@ connection. A reverse proxy can terminate trusted TLS.
 always allowed unless the server runs with `--strict-origins`; other origins, such as
 `https://microscopyapps.sciget.org`, need `--allow-origin`.
 
+Without HTTPS (`--insecure-http`), the server checks the host name of every request
+(including static pages at `/` and API routes, with or without `--strict-origins`) and
+answers only for IP addresses (IPv4 and IPv6, any port), `localhost` and `.localhost`
+names, this computer's configured host name (plus its first label and `.local`), the
+host in `--listen`, and extra bare host names passed with `--allow-host`. Requests for
+other host names are refused with HTTP 421. Pass `--allow-host <name>` when reaching a
+plain-HTTP server by another DNS name — such as a full domain name not set as the OS
+host name, a VPN alias (for example Tailscale), or a container service name. A reverse
+proxy in front of a plain-HTTP server must either rewrite `Host` to `127.0.0.1:<port>`
+(while enforcing its own host allowlist) or forward its public host name with
+`--allow-host <name>` on `neurodesk-compute` (and `--allow-origin https://<name>` when
+serving the bundled page behind HTTPS). Over HTTPS, the certificate governs host names,
+so this host list is not applied.
+
 ## GPU requirements
 
 NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
@@ -169,8 +183,9 @@ tool by a placeholder that averages the uploaded stacks; every response and the
 UI mark such results as simulated. It is what the tests and
 `make run-simulated` use.
 
-Containers run with `--rm`, `--network none`, only the job directory mounted at
-`/job`, and the GPU. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
+Containers run with `--rm`, `--network none`, the job directory mounted at
+`/job`, and the GPU; NeSVoR GPU jobs also mount a CUDA code cache at
+`/cuda-cache`. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
 the authenticated client's jobs. Status, events, outputs, cancellation and deletion
 enforce the same owner. Credentials are accepted only in Authorization headers.
 
@@ -183,6 +198,15 @@ this; validate the real pinned image offline before deployment.
 ## Data retention and privacy
 
 Inputs and outputs exist only in `<data-dir>/jobs/<id>/` on the compute host.
+For NeSVoR GPU jobs (Docker and Apptainer), `<data-dir>/cuda-cache/` is meant
+for the GPU code that the NVIDIA driver compiles (up to 512 MiB per image;
+NVIDIA's server default is 1 GiB) so NeSVoR starts faster after the first job.
+Job retention and startup recovery leave it alone. If the server cannot create
+or write to the folder — or something unexpected such as a link or a `.dirty`
+folder blocks it — the job runs without the cache and the server logs why.
+Delete `<data-dir>/cuda-cache/` (or old image folders inside it) while the
+server is stopped to free space, repair a blocked cache, or recover if NeSVoR
+jobs fail again and again at the start; the next GPU job recreates it.
 Successful submission writes synchronized input files and an atomic job record
 before acknowledgment. `Idempotency-Key` identifies an immutable submission within
 one client identity. Retrying the same key returns its existing receipt while that
@@ -219,15 +243,17 @@ analytics. Model acquisition must be completed separately before offline operati
 | --- | --- | --- |
 | `--listen ADDR` | `0.0.0.0:8765` | Socket address to bind. |
 | `--token T` / `NEURODESK_COMPUTE_TOKEN` | generated | Installation pairing code. |
-| `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image. |
+| `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image, CUDA cache. |
 | `--runner R` | auto (docker, apptainer, native) | `docker`, `apptainer`, `native`, `simulate` or `slurm`. |
 | `--image REF` | pinned digest / `<data-dir>/nesvor_0.5.0_20260722.simg` | Docker image or `.simg` path. |
 | `--cpu` | off | No GPU for any tool; does not change Slurm jobs. NeSVoR runs with `--device -1`. |
 | `--parallel N` | 1 | Must be 1 for production runners; larger values are simulator-only. |
 | `--retain DUR` | `1h` | Delete finished jobs after this, except project jobs. |
 | `--allow-origin O` | — | Extra CORS origin (repeatable). |
+| `--allow-host NAME` | — | Extra bare host name accepted without HTTPS (repeatable; no scheme, port or path). |
+| `--strict-origins` | off | Admit only explicit `--allow-origin` entries and the server's own origin. |
 | `--tls-cert PEM --tls-key PEM` | self-signed | Site certificate. |
-| `--insecure-http` | off | Plain HTTP. |
+| `--insecure-http` | off | Plain HTTP; checks request host names against IP addresses, `localhost`, configured host name, `--listen`, and `--allow-host`. |
 | `--www DIR` | `www` beside the executable | Static files served at `/`. |
 | `--max-upload-bytes N` | 4 GiB | Request body limit. |
 | `--max-files N` | 40 | File parts per job. |

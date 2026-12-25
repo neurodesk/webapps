@@ -26,6 +26,8 @@ pub struct Running {
     pub store: Arc<JobStore>,
     /// Opt-in PACS gateway store (for tests and shutdown).
     pub pacs: Option<Arc<PacsStore>>,
+    /// Summary of accepted plain-HTTP hosts, when running without HTTPS.
+    pub host_summary: Option<String>,
     handle: JoinHandle<io::Result<()>>,
     shutdown: CancellationToken,
     _locks: crate::instance::Locks,
@@ -70,8 +72,9 @@ pub fn app_with_pacs(
     store: Arc<JobStore>,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<(Router, Option<Arc<PacsStore>>)> {
+    let host_policy = crate::cors::HostPolicy::from_config(&config).map_err(io::Error::other)?;
     let (router, pacs, _sessions, _pairing_token) =
-        app_with_pacs_and_sessions(config, store, tools)?;
+        app_with_pacs_and_sessions(config, store, tools, host_policy)?;
     Ok((router, pacs))
 }
 
@@ -80,6 +83,7 @@ fn app_with_pacs_and_sessions(
     config: Arc<ServeConfig>,
     store: Arc<JobStore>,
     tools: Vec<Arc<dyn Tool>>,
+    host_policy: crate::cors::HostPolicy,
 ) -> io::Result<(
     Router,
     Option<Arc<PacsStore>>,
@@ -119,6 +123,11 @@ fn app_with_pacs_and_sessions(
     let router = Router::new()
         .nest("/api/v1", api::router(state))
         .merge(www_router)
+        .layer(axum::middleware::from_fn_with_state(
+            host_policy,
+            crate::cors::check_host,
+        ))
+        .layer(axum::middleware::map_request(crate::api::unread::read_on))
         .layer(tower_http::trace::TraceLayer::new_for_http());
     Ok((router, pacs, sessions, pairing_token))
 }
@@ -230,6 +239,8 @@ pub async fn start_with_tools(
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<Running> {
     validate(&config, &tools)?;
+    let host_policy = crate::cors::HostPolicy::from_config(&config).map_err(io::Error::other)?;
+    let host_summary = host_policy.summary();
     std::fs::create_dir_all(config.data_dir.join("jobs"))?;
     #[cfg(unix)]
     {
@@ -247,7 +258,7 @@ pub async fn start_with_tools(
     let config = Arc::new(config);
     let store = store(&config, tools.clone())?;
     let (app, pacs, sessions, pairing_token) =
-        app_with_pacs_and_sessions(config.clone(), store.clone(), tools)?;
+        app_with_pacs_and_sessions(config.clone(), store.clone(), tools, host_policy)?;
     let shutdown = CancellationToken::new();
     if pacs.is_some() {
         crate::pacs::operator::start_listener(
@@ -301,6 +312,7 @@ pub async fn start_with_tools(
         addr,
         store,
         pacs,
+        host_summary,
         handle,
         shutdown,
         _locks: locks,

@@ -112,9 +112,10 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
  * `replace` first fires `nd-replace` on the input, so an app whose input adds
  * to a file list (marked `data-appends`) can clear it. Such an app fires
  * `nd-files` (detail.files) on the input whenever its list changes otherwise.
+ * The event's `detail.undo` tells the Undo of a page drop from a drop.
  */
-export function deliverFiles(input, files, { replace = false } = {}) {
-  if (replace) input.dispatchEvent(new CustomEvent('nd-replace', { bubbles: true }));
+export function deliverFiles(input, files, { replace = false, undo = false } = {}) {
+  if (replace) input.dispatchEvent(new CustomEvent('nd-replace', { bubbles: true, detail: { undo } }));
   const transfer = new DataTransfer();
   for (const file of files) transfer.items.add(file);
   input.files = transfer.files;
@@ -208,9 +209,9 @@ export function bindPageDrop(doc = globalThis.document) {
     show();
   }
 
-  function replace(input, files) {
+  function replace(input, files, undo = false) {
     replacing.add(input);
-    deliverFiles(input, files, { replace: true });
+    deliverFiles(input, files, { replace: true, undo });
     replacing.delete(input);
   }
 
@@ -229,8 +230,9 @@ export function bindPageDrop(doc = globalThis.document) {
     view.clearTimeout(undoTimer);
     undoTimer = view.setTimeout(() => {
       // A large preview can take longer than the whole Undo interval. Keep
-      // Undo usable while loading, even before the app reports its new files.
-      if (doc[PROGRESS_MANAGER_KEY]?.isRunActive?.() && undoSnapshot?.some(([input]) => input.matches(':disabled'))) {
+      // Undo usable while loading, even before the app reports its new files. An input that
+      // takes more files meanwhile (`data-queues`) is not disabled then.
+      if (doc[PROGRESS_MANAGER_KEY]?.isRunActive?.() && undoSnapshot?.some(([input]) => input.matches(':disabled, [data-queues]'))) {
         scheduleUndoExpiry();
       } else {
         withdrawUndo();
@@ -249,7 +251,7 @@ export function bindPageDrop(doc = globalThis.document) {
     button.textContent = 'Undo';
     button.addEventListener('click', () => {
       supersede();
-      for (const [input, files] of snapshot) replace(input, files);
+      for (const [input, files] of snapshot) replace(input, files, true);
     });
     status.append(button);
     scheduleUndoExpiry();

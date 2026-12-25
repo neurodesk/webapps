@@ -212,6 +212,66 @@ test('a missing GPU is a warning only for tools that need one', async () => {
   assert.doesNotMatch(cluster.message.textContent, /GPU/);
 });
 
+test('a server started with --cpu explains processor execution without a GPU repair warning', async () => {
+  const window = setup();
+  const tools = [
+    { id: 'nesvor', version: '0.5.0', gpuRequired: true, gpuOptional: false, gpu: { available: false, name: null } },
+    { id: 'histo2mri', version: '0.2.0', gpuRequired: false, gpuOptional: true, gpu: { available: false, name: null } },
+    { id: 'sct', version: '7.3', gpuRequired: false, gpuOptional: false },
+  ];
+  const connect = async (tool, info = {}) => {
+    const { createClient } = fakeClient({
+      service: 'neurodesk-compute',
+      simulated: false,
+      runner: 'docker',
+      cpu: true,
+      gpu: { available: false, name: null },
+      tools,
+      ...info,
+    });
+    const panel = createComputeConnection({ storageKey: Math.random().toString(36), autodetect: false, createClient, tool }, window.document);
+    window.document.body.append(panel);
+    panel.address = panel.addressInput.placeholder;
+    panel.token = 'code';
+    await panel.connect();
+    return panel;
+  };
+  const nesvor = await connect('nesvor');
+  assert.equal(nesvor.state, 'connected');
+  assert.equal(nesvor.cpuOnly, true);
+  assert.equal(nesvor.missingGpu, false);
+  assert.equal(nesvor.message.className, 'nd-message success');
+  assert.match(nesvor.message.textContent, /docker, CPU\. Slower than a GPU\.$/);
+  assert.ok(nesvor.message.textContent.length <= 90, `status message stays within 90 characters (${nesvor.message.textContent.length}): ${nesvor.message.textContent}`);
+  assert.doesNotMatch(nesvor.message.textContent, /no GPU|doctor|normally need/);
+
+  const histo = await connect('histo2mri');
+  assert.equal(histo.cpuOnly, true);
+  assert.equal(histo.missingGpu, false);
+  assert.equal(histo.message.className, 'nd-message success');
+  assert.match(histo.message.textContent, /docker, CPU\. Slower than a GPU\.$/);
+  assert.ok(histo.message.textContent.length <= 90, `status message stays within 90 characters (${histo.message.textContent.length}): ${histo.message.textContent}`);
+  assert.doesNotMatch(histo.message.textContent, /no GPU visible/);
+
+  const sct = await connect('sct');
+  assert.equal(sct.cpuOnly, true);
+  assert.equal(sct.missingGpu, false);
+  assert.equal(sct.message.className, 'nd-message success');
+  assert.match(sct.message.textContent, /docker, no GPU needed$/);
+  assert.doesNotMatch(sct.message.textContent, /Slower/);
+
+  // Simulated and Slurm servers do not report cpuOnly.
+  assert.equal((await connect('nesvor', { simulated: true, runner: 'simulate' })).cpuOnly, false);
+  assert.equal((await connect('nesvor', { runner: 'slurm' })).cpuOnly, false);
+
+  // Older servers do not send `cpu`, so missing GPU keeps the existing repair warning.
+  const older = await connect('nesvor', { cpu: undefined });
+  assert.equal(older.cpuOnly, false);
+  assert.equal(older.missingGpu, true);
+  assert.equal(older.message.className, 'nd-message warning');
+  assert.match(older.message.textContent, /no GPU visible\. These jobs normally need an NVIDIA GPU/);
+});
+
 test('the GPU shown is the one of the tool, which can differ from the one of the server', async () => {
   const window = setup();
   const name = 'NVIDIA A100';
@@ -248,18 +308,96 @@ test('the GPU shown is the one of the tool, which can differ from the one of the
   assert.match((await connect('sct-of-an-older-server')).message.textContent, /docker, NVIDIA A100$/);
 });
 
-test('a connection that starts no jobs says nothing about the server\'s tools or GPU', async () => {
+test('a connection that starts no jobs says nothing about tools, jobs, simulated results or GPU in any state', async () => {
   const window = setup();
   // As the server lists them: NeSVoR, which needs a GPU, comes first.
-  const { createClient } = fakeClient({ service: 'neurodesk-compute', tools: [{ id: 'nesvor', version: '0.5.0', gpuRequired: true }], runner: 'docker', gpu: { available: false, name: null } });
+  const realInfo = { service: 'neurodesk-compute', tools: [{ id: 'nesvor', version: '0.5.0', gpuRequired: true }], runner: 'docker', gpu: { available: false, name: null } };
+  const simulatedInfo = { service: 'neurodesk-compute', simulated: true, tools: [{ id: 'nesvor', version: '0.5.0', gpuRequired: true }], runner: 'simulate', gpu: { available: false, name: null } };
+  let mode = 'real';
+  const createClient = options => ({
+    baseUrl: options.baseUrl,
+    token: options.token || '',
+    async pair(code) {
+      if (mode === 'wrong-code') throw Object.assign(new Error('Unauthorized'), { status: 401 });
+      if (mode === 'offline') throw new TypeError('Failed to fetch');
+      this.token = `tok-${code || 'empty'}`;
+    },
+    async disconnect() {},
+    async info() {
+      if (mode === 'offline') throw new TypeError('Failed to fetch');
+      if (mode === 'anonymous') return { service: 'neurodesk-compute' };
+      return mode === 'simulated' ? simulatedInfo : realInfo;
+    },
+  });
   const panel = createComputeConnection({ storageKey: 'pacs', autodetect: false, jobs: false, createClient }, window.document);
   window.document.body.append(panel);
+  // Not connected (idle)
+  assert.equal(panel.state, 'idle');
+  assert.doesNotMatch(panel.message.textContent, /Processing runs|GPU|tool|job/i);
+  // Wrong pairing code
   panel.address = 'https://gateway.example:8765';
+  panel.token = 'wrong';
+  mode = 'wrong-code';
+  await panel.connect();
+  assert.equal(panel.state, 'error');
+  assert.match(panel.message.textContent, /rejected the pairing code/);
+  assert.doesNotMatch(panel.message.textContent, /Processing|GPU|tool|job/i);
+  // Connected to a real server
+  mode = 'real';
   panel.token = 'code';
   await panel.connect();
+  assert.equal(panel.state, 'connected');
   assert.equal(panel.missingGpu, false);
   assert.equal(panel.message.className, 'nd-message success');
   assert.equal(panel.message.textContent, 'Connected to gateway.example:8765');
+  // Reload with a saved paired session
+  panel.remove();
+  const reloaded = createComputeConnection({ storageKey: 'pacs', autodetect: false, jobs: false, createClient }, window.document);
+  window.document.body.append(reloaded);
+  assert.match(reloaded.message.textContent, /paired session is available/i);
+  assert.doesNotMatch(reloaded.message.textContent, /recover its jobs|Processing|GPU|tool/i);
+  // Connected to a simulated gateway (compute runner is unused for PACS)
+  mode = 'simulated';
+  await reloaded.connect();
+  assert.equal(reloaded.state, 'connected');
+  assert.equal(reloaded.missingGpu, false);
+  assert.equal(reloaded.message.className, 'nd-message success');
+  assert.equal(reloaded.message.textContent, 'Connected to gateway.example:8765');
+  assert.doesNotMatch(reloaded.message.textContent, /Simulated|placeholder|GPU|tool/i);
+  // Disconnected
+  await reloaded.disconnect();
+  assert.equal(reloaded.state, 'idle');
+  assert.doesNotMatch(reloaded.message.textContent, /Processing runs|GPU|tool|job/i);
+  // Connection lost / unreachable
+  mode = 'offline';
+  reloaded.token = 'code';
+  await reloaded.connect();
+  assert.equal(reloaded.state, 'error');
+  assert.match(reloaded.message.textContent, /Could not reach gateway\.example:8765/);
+  assert.doesNotMatch(reloaded.message.textContent, /Download and set up compute server|GPU|tool|job/i);
+
+  // Reconfiguring jobs on a clean idle panel updates its default message, but never overwrites a disconnect warning.
+  const toggle = createComputeConnection({ storageKey: 'pacs-toggle', autodetect: false, createClient: options => ({
+    baseUrl: options.baseUrl,
+    token: options.token || '',
+    async pair() { this.token = 'tok'; },
+    async info() { return realInfo; },
+    async disconnect() { throw new Error('revocation timed out'); },
+  }) }, window.document);
+  window.document.body.append(toggle);
+  assert.match(toggle.message.textContent, /Processing runs/);
+  toggle.configure({ jobs: false });
+  assert.equal(toggle.message.textContent, 'Not connected. Enter the address and pairing code of your server.');
+  toggle.address = 'https://gateway.example:8765';
+  toggle.token = 'code';
+  await toggle.connect();
+  await toggle.disconnect();
+  assert.equal(toggle.state, 'idle');
+  assert.equal(toggle.message.className, 'nd-message warning');
+  assert.match(toggle.message.textContent, /revocation timed out/);
+  toggle.configure({ jobs: false });
+  assert.equal(toggle.message.className, 'nd-message warning');
+  assert.match(toggle.message.textContent, /revocation timed out/);
 });
 
 test('an expired pairing asks for the code again', async () => {

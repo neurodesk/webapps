@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 export async function verifyOffline(page, { download }) {
-  await page.locator('select[data-neurodesk-example]').selectOption('ds002168-t1w');
+  await selectExample(page, 'ds002168-t1w');
   await expect(page.locator('#fileInfo')).toContainText('sub-1425_T1w.nii.gz', { timeout: 120_000 });
   await expect(page.locator('#runButton')).toBeEnabled();
 

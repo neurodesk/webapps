@@ -620,7 +620,7 @@ test('the catalog workflow computes without write access and publishes without r
 });
 
 test('the scripts release jobs run without installing dependencies import only Node built-ins', async () => {
-  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs'].map((path) => new URL(path, import.meta.url));
+  const pending = ['../scripts/dispatch-native-release.mjs', '../scripts/apply-catalog-update.mjs', '../scripts/verify-catalog-update.mjs', '../scripts/check-native-receipts.mjs', '../scripts/verify-compute-release.mjs', '../scripts/compute-release-notes.mjs'].map((path) => new URL(path, import.meta.url));
   const seen = new Set();
   while (pending.length) {
     const url = pending.pop();
@@ -795,7 +795,14 @@ test('verifyComputeReleaseDir checks archive bytes against .sha256 and .json bef
 test('compute-server-native publishes new versions automatically on main and announces them to standalone-catalog', async () => {
   const flow = await workflow('compute-server-native.yml');
   assert.equal(flow.on.workflow_dispatch.inputs.publish_release.type, 'boolean');
-  assert.equal(flow.jobs['draft-release'].if, "github.event_name == 'workflow_dispatch' && inputs.draft_release && !inputs.publish_release");
+  assert.ok(flow.on.pull_request.paths.includes('scripts/compute-release-notes.mjs'), 'PR filter includes compute-release-notes.mjs');
+  assert.ok(flow.on.push.paths.includes('scripts/compute-release-notes.mjs'), 'push filter includes compute-release-notes.mjs');
+  const draft = flow.jobs['draft-release'];
+  assert.equal(draft.if, "github.event_name == 'workflow_dispatch' && inputs.draft_release && !inputs.publish_release");
+  assert.ok(!draft.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'draft-release runs no dependency code with the write token');
+  const draftStep = draft.steps.find((step) => step.name === 'Create draft release');
+  assert.ok(draftStep.run.includes('node scripts/compute-release-notes.mjs "$version" --out release-notes.md'), 'draft-release reads release notes from the single source');
+  assert.doesNotMatch(draftStep.run, /<<\s*'?NOTES'?/, 'draft-release does not duplicate inline release notes');
   const release = flow.jobs.release;
   assert.equal(release.if, "needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))");
   assert.deepEqual(release.concurrency, {
@@ -811,6 +818,8 @@ test('compute-server-native publishes new versions automatically on main and ann
   assert.ok(targetStep.run.includes('Draft release $tag already exists'), 'warns when a leftover draft blocks auto-publish');
   const publishStep = release.steps.find((step) => step.name === 'Verify and publish release');
   assert.ok(publishStep.run.includes('node scripts/verify-compute-release.mjs release-assets "$VERSION"'));
+  assert.ok(publishStep.run.includes('node scripts/compute-release-notes.mjs "$VERSION" --out release-notes.md'), 'release reads release notes from the single source');
+  assert.doesNotMatch(publishStep.run, /<<\s*'?NOTES'?/, 'release does not duplicate inline release notes');
   assert.ok(publishStep.run.includes('--latest=false'));
   assert.equal(release.steps.at(-1).run, CATALOG_DISPATCH);
   const catalogUpdateSource = await readFile(new URL('../scripts/catalog-update.mjs', import.meta.url), 'utf8');

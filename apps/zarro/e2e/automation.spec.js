@@ -25,6 +25,7 @@ test('OME-Zarr operation loads real chunks and retains geometry, crosshair and l
   });
   await page.goto('./?backend=webgl2');
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.locator('#neurodesk-input-transfer').waitFor({ state: 'attached' });
   await expect(page.locator('#neurodesk-input-transfer')).toHaveCount(1);
   await dispatch(page, 'start', { operation: 'open-url', inputs: { store: { url: 'http://localhost:4173/automation-store/' } } });
   await expect.poll(async () => (await dispatch(page, 'snapshot')).state, { timeout: 30000 }).toBe('succeeded');

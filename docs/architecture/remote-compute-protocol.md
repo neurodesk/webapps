@@ -24,19 +24,32 @@ PACS policy and an eligible isolated pairing grant.
 - `DELETE /api/v1/session` revokes the current credential. `GET /api/v1/jobs`
   returns `{ "jobs": [...] }` for that credential's owner. Other owners' job IDs
   return 404 on every endpoint, including output and cancellation.
+- Host names without HTTPS: when the server runs over plain HTTP
+  (`--insecure-http`), it checks the host name of every request on every route
+  (`/api/v1/*`, static pages and `/`), whether or not `Origin` is present. It
+  accepts IPv4 and IPv6 addresses (with any port), `localhost` and names under
+  `.localhost`, the machine's configured host name (plus its first label and
+  `<first label>.local`), the host named by `--listen`, and bare host names
+  added with `--allow-host` (case-insensitive, with an optional single trailing
+  dot). HTTP/1.x requests without a `Host` header (including absolute request
+  targets) are refused with 400 (`invalid-host`), and requests for other host
+  names are refused with 421 (`host-not-allowed` in JSON on `/api/v1/*`, plain
+  text elsewhere, `Cache-Control: no-store`, no CORS headers) with a message
+  naming `--allow-host`. Over HTTPS the certificate governs host names, so this
+  host list is not applied.
 - CORS: the server answers preflights for allowed origins with
   `Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Headers: Authorization, Content-Type, Idempotency-Key`,
   `Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS`,
   `Access-Control-Allow-Private-Network: true`, `Access-Control-Max-Age: 600`, and
   `Vary: Origin`. Requests from other origins are rejected before executing a handler. `Origin`-less
-  requests (same origin, curl) are always allowed. So is the server's own origin, which browsers
+  requests (same origin, curl) are allowed once the host check passes. So is the server's own origin, which browsers
   send with same-origin POSTs: the server compares it with the host the request names, in `Host`
   or, in HTTP/2, in `:authority`. A missing port means the scheme's default (80 or 443). A request
   that repeats `Host`, or whose `Host` differs from its `:authority` or absolute request target,
   is refused with 400.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
-  `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
-  `runner-unavailable` (503).
+  `invalid-host` (400), `unauthorized` (401), `not-found` (404), `conflict` (409),
+  `too-large` (413), `host-not-allowed` (421), `runner-unavailable` (503).
 - The server can answer before the end of an upload. Over HTTP/1.1 it then reads the rest for up to 60 s,
   or until nothing has arrived for 5 s, so that a client that sends everything first still
   gets the answer.
@@ -58,6 +71,7 @@ With a valid token the same object also contains:
 {
   "simulated": false,
   "runner": "docker",
+  "cpu": false,
   "gpu": { "available": true, "name": "NVIDIA RTX A6000" },
   "tools": [
     {
@@ -71,7 +85,9 @@ With a valid token the same object also contains:
 ```
 
 `simulated` is `true` when the server runs the placeholder tool instead of the
-container. `gpu.name` is `null` when unknown. A tool entry may carry
+container. `cpu` is `true` when the server was started with `--cpu` and `false`
+otherwise; older servers leave it out, and absent means `false`. `gpu.name` is
+`null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
 `--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
 and the server was not started with `--cpu`, and runs on the CPU otherwise).
@@ -867,9 +883,10 @@ deleted.
 New `error.code` values: `interrupted` (the server cannot establish the job ever
 ran), `scheduler-lost` (Slurm no longer knows the job), `scheduler-failed` (a
 terminal Slurm state other than `COMPLETED`; `message` names the state and
-`exit:signal`; also an `sbatch` that reports *Batch job submission failed*,
-without reconciliation). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with no
-marker within the grace period, is `tool-failed`.
+`exit:signal`; also an `sbatch` whose *Batch job submission failed* line reports
+a known definitive Slurm refusal, without reconciliation; other `sbatch` errors
+are reconciled by job name). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with
+no marker within the grace period, is `tool-failed`.
 
 While Slurm holds a job, `message` is its pending reason; log lines do not
 replace it. In Slurm mode a job not yet handed to Slurm stays queued across a

@@ -85,6 +85,8 @@ pub struct ServeConfig {
     pub retain: Duration,
     /// Extra origins allowed by CORS.
     pub allow_origins: Vec<String>,
+    /// Extra host names accepted over plain HTTP (`--allow-host`).
+    pub allow_hosts: Vec<String>,
     /// When true, admit only explicit `--allow-origin` entries and the server's own origin.
     pub strict_origins: bool,
     /// TLS mode.
@@ -131,6 +133,7 @@ impl ServeConfig {
             parallel: 1,
             retain: Duration::from_secs(3600),
             allow_origins: Vec::new(),
+            allow_hosts: Vec::new(),
             strict_origins: false,
             tls: TlsMode::Insecure,
             www: None,
