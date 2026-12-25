@@ -542,13 +542,34 @@ test('compute server setup leads with download, startup and pairing for the curr
   assert.match(section.querySelector('a[download]').href, /neurodesk-compute-.*\.tar\.gz$/);
   assert.match(section.textContent, /Preview build for testing/);
   // A terminal has no page address, so the command names the whole one.
-  assert.equal(section.querySelector('#compute-extract').textContent.split('\n')[0], `curl -fLO https://preview.example/nesvor/downloads/${filename}`);
+  assert.equal(section.querySelector('#compute-extract').textContent.split('\n')[0], `curl -fLO 'https://preview.example/nesvor/downloads/${filename}'`);
   assert.match(section.querySelector('#compute-extract').textContent, /\ntar -xzf neurodesk-compute/);
   assert.equal(section.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
   assert.equal(section.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
   assert.match(section.textContent, /Pairing code/);
   assert.match(section.textContent, /port 8765/);
   dom.window.close();
+});
+
+test('the compute server download command names an address that the compute machine can reach', async () => {
+  const catalog = await loadStandalone(await loadAppsRegistry());
+  const app = structuredClone(catalog.apps.nesvor);
+  const setup = ({ url, base = '', download = {}, installed }) => {
+    const dom = new JSDOM(`<html><head>${base}</head><body></body></html>`, { url });
+    app.computeServer.download = { filename: 'server.tar.gz', url: 'downloads/server.tar.gz', bytes: 1, ...download };
+    const section = openStandalone({ title: 'NeSVoR', app, installed }, dom.window.document).root.querySelector('section');
+    return { lines: section.querySelector('#compute-extract').textContent.split('\n'), text: section.textContent };
+  };
+  const extract = ['tar -xzf server.tar.gz', 'cd server'];
+  assert.deepEqual(setup({ url: 'https://site.example/nesvor/', base: '<base href="https://files.example/it\'s/">' }).lines, ["curl -fLO 'https://files.example/it'\\''s/downloads/server.tar.gz'", ...extract]);
+  // Only this computer has these archives, so the user copies them.
+  for (const page of [{ url: 'http://127.0.0.1:41234/nesvor/' }, { url: 'http://localhost:5173/nesvor/' }, { url: 'http://127.0.0.1:41234/nesvor/', installed: true }, { url: 'file:///nesvor/index.html' }, { url: 'about:blank' }]) {
+    const { lines, text } = setup(page);
+    assert.deepEqual(lines, extract, page.url);
+    assert.match(text, /Copy the archive to the compute machine/, page.url);
+  }
+  // A released archive has its own address, wherever the page comes from.
+  assert.equal(setup({ url: 'http://127.0.0.1:41234/nesvor/', installed: true, download: { url: 'https://github.example/server.tar.gz' } }).lines[0], "curl -fLO 'https://github.example/server.tar.gz'");
 });
 
 test('every app with remote_compute explains its server from download to saved results', async () => {
@@ -580,10 +601,11 @@ test('every app with remote_compute explains its server from download to saved r
       // The server's own certificate is checked before it is accepted.
       assert.match(certificate, /path that the server prints after “tls:”.*openssl x509 .*-fingerprint.*Compare its SHA-256 fingerprint.*Only if they match.*no way to continue, use a trusted certificate/s, id);
       assert.match(certificate, /Server address, enter the name in your trusted certificate, such as https:\/\/compute\.example\.org:8765.*enter the address that you opened in step 4/s, id);
-      // A cloud machine prints only the addresses of its own networks, and is often reached without a browser.
-      assert.match(certificate, /open a new tab with a printed address that this computer can reach.*A cloud machine does not print its public address; use that address instead, such as https:\/\/203\.0\.113\.10:8765/s, id);
-      assert.match(certificate, /cannot reach the server.*port 8765.*cloud machine, allow the port in your provider’s firewall or security group, only for the address of this computer/s, id);
-      assert.ok(section.querySelector('#compute-extract').textContent.startsWith(`curl -fLO ${app.computeServer.download.url}\ntar -xzf `), id);
+      // Many cloud machines know only the addresses of their own networks.
+      assert.match(certificate, /open a new tab with a printed address that this computer can reach.*cloud machine’s public address is often not printed.*https:\/\/203\.0\.113\.10:8765/s, id);
+      // The firewall rule is needed before the first attempt to open the server.
+      assert.match(start, /cloud machine, also allow incoming TCP port 8765 in your provider’s firewall or security group\. Allow it only from the public address/, id);
+      assert.ok(section.querySelector('#compute-extract').textContent.startsWith(`curl -fLO '${app.computeServer.download.url}'\ntar -xzf `), id);
       assert.match(certificate, /devices on your local network, or apps and services on this device\. Select Allow/, id);
       assert.match(certificate, /If you blocked local network access.*Local network.*Loopback network.*Firefox.*Local network devices.*same computer, open Device apps and services.*Safari does not need/s, id);
       assert.doesNotMatch(section.textContent, /checkpoint/, id);
@@ -626,7 +648,7 @@ test('an installed application explains the servers and certificates it accepts 
   const command = id => section.querySelector(`#compute-${id}`)?.textContent;
   assert.equal([...section.querySelectorAll('h4')][3].textContent, '4. Allow the server in this application');
   // Its links are blocked, so the archive comes through the terminal; its loopback page needs no --allow-origin.
-  assert.ok(command('extract').startsWith(`curl -fLO ${app.computeServer.download.url}\ntar -xzf `));
+  assert.ok(command('extract').startsWith(`curl -fLO '${app.computeServer.download.url}'\ntar -xzf `));
   assert.match(command('tls'), /^\.\/start\.sh --runner docker --tls-cert /);
   for (const id of ['start', 'fingerprint']) assert.equal(command(id), undefined, 'it cannot accept the server\'s own certificate');
   assert.match(command('origins'), /^export NEURODESK_COMPUTE_ORIGINS=https:/);

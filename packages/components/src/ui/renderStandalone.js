@@ -129,7 +129,7 @@ const DOCKER_SERVER = {
   },
   optional: {
     heading: 'Compute server · Linux with Docker (optional NVIDIA GPU)',
-    needs: 'The machine needs Docker. Jobs use an NVIDIA GPU if the machine has one with driver 580 or newer and the NVIDIA Container Toolkit. Without a GPU they run on the CPU, much more slowly.',
+    needs: 'The machine needs Docker. Jobs use an NVIDIA GPU if the machine has one with driver 580 or newer and the NVIDIA Container Toolkit. Otherwise they run on the CPU, much more slowly.',
     check: 'Fix any Docker problem it reports. NVIDIA lines matter only if the machine has an NVIDIA GPU; ignore missing images and lines about other tools.',
   },
   none: {
@@ -186,12 +186,20 @@ function renderDockerServer({ title, app, installed, section, element, command }
     if (download) {
       if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
       const links = element('p');
-      links.append(element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename }));
+      const archive = element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename });
+      links.append(archive);
       if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
       root.append(links);
-      root.append(element('p', installed ? 'Or download it in a terminal on the compute machine:'
-        : 'Or download it in a terminal on the compute machine. If the archive is already there, open its folder and leave out the first line:'));
-      command(root, 'compute-extract', `curl -fLO ${new URL(download.url, doc.baseURI)}\ntar -xzf ${download.filename}\ncd ${download.filename.replace(/\.tar\.gz$/, '')}`);
+      // A preview build may offer its archive only on this computer, where the compute machine cannot fetch it.
+      const fetchable = /^https?:\/\/(?!localhost\b|127\.|\[::1\])/.test(archive.href);
+      root.append(element('p', fetchable
+        ? 'Or download it in a terminal on the compute machine. If you copied the archive there, open its folder and leave out the first line:'
+        : 'Copy the archive to the compute machine. In a terminal there, open its folder, then run:'));
+      command(root, 'compute-extract', [
+        ...(fetchable ? [`curl -fLO '${archive.href.replaceAll("'", "'\\''")}'`] : []),
+        `tar -xzf ${download.filename}`,
+        `cd ${download.filename.replace(/\.tar\.gz$/, '')}`,
+      ].join('\n'));
     } else {
       const notice = element('p', 'A released server download is not available yet. ');
       notice.append(element('a', 'Source and build instructions', { href: server.documentation }));
@@ -219,6 +227,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
     }
     if (server.gpu === 'optional') root.append(element('p', 'If the machine has an NVIDIA GPU that Docker cannot use, for example because the NVIDIA Container Toolkit is missing, add --cpu to your start command.'));
     root.append(element('p', 'Leave this terminal open. After “pair code:” it prints the pairing code for step 5. Ctrl+C stops the server and any running job.'));
+    root.append(element('p', 'On a cloud machine, also allow incoming TCP port 8765 in your provider’s firewall or security group. Allow it only from the public address of the computer with your browser, which many providers offer as “My IP”.'));
 
     if (installed) {
       stepHeading('Allow the server in this application');
@@ -231,7 +240,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
       root.append(element('p', 'With a trusted certificate there is nothing to accept. If the server made its own, check it before you accept it. In a second terminal on the compute machine, show its SHA-256 fingerprint. Use the path that the server prints after “tls:”, for example:'));
       command(root, 'compute-fingerprint', 'openssl x509 -noout -fingerprint -sha256 -in ~/.local/share/neurodesk-compute/cert.pem');
       steps(
-        `In the browser you use for this webapp, open a new tab with a printed address that this computer can reach, such as https://192.168.1.20:8765. A cloud machine does not print its public address; use that address instead, such as ${CLOUD_ADDRESS}. The browser warns you about the certificate.`,
+        `In the browser you use for this webapp, open a new tab with a printed address that this computer can reach, such as https://192.168.1.20:8765. A cloud machine’s public address is often not printed: look it up in your provider’s console and open it instead, such as ${CLOUD_ADDRESS}. The browser warns you about the certificate.`,
         'View the certificate: look in the warning’s details, or select the warning beside the page address. Compare its SHA-256 fingerprint with the one in the terminal, ignoring colons and capital letters.',
         'Only if they match, choose to continue to the site; the option is in the warning’s details. When a page opens, you can close that tab. The browser may ask again after some days.',
       );
@@ -265,8 +274,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
     return;
   }
   const details = disclosure('If the webapp cannot reach the server',
-    'Ask your network administrator to allow TCP port 8765 from this computer to the compute machine.',
-    'For a cloud machine, allow the port in your provider’s firewall or security group, only for the address of this computer.');
+    'Ask your network administrator to allow TCP port 8765 from this computer to the compute machine. A cloud machine also needs the firewall rule from step 3.');
   details.append(element('a', 'Compute server documentation', { href: server.documentation }));
 }
 
