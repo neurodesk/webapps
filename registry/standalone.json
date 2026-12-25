@@ -2575,10 +2575,6 @@
       ],
       "containers": [],
       "scanners": {
-        "openrecon": {
-          "recipe": "defacing",
-          "label": "Defacing (SynthStrip, Quickshear)"
-        },
         "pride": {
           "packageId": "deface",
           "label": "Deface",

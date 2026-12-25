@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELION_COMMANDS, RELION_DEFINITION, validateRelionSpec } from '@neurodesk/cryo-em';
-import { INPUT_TEXT, OPTION_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, defaultInput, finalResultFirst, forgetProjectFiles, inputChoices, isClassAverages, parseOption, shownInput, stepForm, typeLabel } from '../src/steps.js';
+import { INPUT_TEXT, OPTION_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, defaultInput, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, shownInput, stepForm, typeLabel } from '../src/steps.js';
 import { EXAMPLE_SETTINGS, exampleMovies } from '../src/example.js';
 
 const PROJECT = '0123456789abcdef0123456789abcdef';
@@ -247,4 +247,18 @@ test('the tutorial settings pass the servers\' validation', () => {
     const inputs = Object.fromEntries(stepForm(command).inputs.filter(input => !input.optional).map(input => [input.name, defaultInput(input, tutorialJobs())]));
     assert.doesNotThrow(() => validateRelionSpec({ ...spec(command), inputs }), command);
   }
+});
+
+test('globMatches follows the server wildcard rules without regular expressions', () => {
+  assert.equal(globMatches('*', 'anything'), true);
+  assert.equal(globMatches('*.tiff', '20170629_00021_frameImage.tiff'), true);
+  assert.equal(globMatches('*.tiff', '.tiff'), true);
+  assert.equal(globMatches('a*b?c', 'aXXbYc'), true);
+  assert.equal(globMatches('a*b', 'acd'), false);
+  assert.equal(globMatches('?', ''), false);
+  assert.equal(globMatches('[x](a)+.$', '[x](a)+.$'), true);
+  assert.equal(globMatches('a?b', 'a😀b'), true);
+  assert.equal(globMatches(`${'*a'.repeat(40)}*b`, 'a'.repeat(80)), false);
+  assert.equal(globMatches('x'.repeat(50000), 'x'.repeat(50000)), true);
+  assert.equal(globMatches('*'.repeat(50000), 'file.tiff'), true);
 });

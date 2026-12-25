@@ -114,6 +114,7 @@ network access once those packages are installed.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 packages/datascience-core/test/reference.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 packages/datascience-core/test/edge_models_test.py
 pnpm --filter @neurodesk/datascience-core test
 pnpm --filter format-converter test:e2e
 ```

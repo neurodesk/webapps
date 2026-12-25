@@ -14,10 +14,8 @@ import { fitsInMemory, loadShoreline, runShoreline, threadCount } from "@neurode
 import { createMuscleMapPipeline } from "@neurodesk/musclemap";
 import { MODELS_BY_ID } from "@neurodesk/musclemap/catalog";
 import {
-  buildBinaryRoiMask,
   classifyStudy,
   computeMeanB0,
-  computeMuscleMetrics,
   extractMuscleRois,
   formatBval,
   formatBvec,
@@ -34,7 +32,7 @@ import {
   reexpressBvecs,
   resampleVolumeToGrid,
   runLimbStackPipeline,
-  trackMuscleFibers,
+  runMuscleTractographyAndMetrics,
   voxelSpacingFromAffine,
   writeNiftiBuffer,
   writeTck,
@@ -928,55 +926,33 @@ self.onmessage = async ({ data: msg }) => {
           labelScheme: lastLabelScheme,
         });
       }
-      const dtiGrid = {
-        dims: lastState.dtiStitched.dims.slice(0, 3),
-        affine: lastState.dtiStitched.affine,
-      };
-      const uteGrid = lastState.uteDes
-        ? { dims: lastState.uteDes.dims.slice(0, 3), affine: lastState.uteDes.affine }
-        : null;
-
-      lastState.tracts = [];
-      lastState.metrics = [];
-      const { faCutoff = 0.1, maxAngleDeg = 60, trackScale = 0.5 } = msg.options ?? {};
+      const {
+        runTractography = true,
+        faCutoff = 0.1,
+        maxAngleDeg = 60,
+        trackScale = 0.5,
+      } = msg.options ?? {};
+      const { tracts, metrics } = runMuscleTractographyAndMetrics(lastState, {
+        runTractography,
+        faCutoff,
+        maxAngleDeg,
+        trackScale,
+        seed: 1337,
+        progressStart: 0.1,
+        progressSpan: 0.85,
+        onProgress: progress,
+        onLog: log,
+      });
+      lastState.tracts = tracts;
+      lastState.metrics = metrics;
       lastState.provenance = {
         ...lastState.provenance,
         faCutoff,
         maxAngleDeg,
         trackScale,
-        retracked: true,
+        retracked: Boolean(runTractography && lastState.rois.length > 0),
         labelsEdited: Boolean(msg.editedLabelsBuffer || lastState.provenance?.labelsEdited),
       };
-
-      for (let i = 0; i < lastState.rois.length; i++) {
-        const roi = lastState.rois[i];
-        progress(0.1 + (i / Math.max(1, lastState.rois.length)) * 0.85, `Tracking ${roi.code} (${roi.name})…`);
-        const anatMask = roi.maskVolume ?? buildBinaryRoiMask(lastState.segmentation, roi.labelValues);
-        const dtiMask = resampleVolumeToGrid(anatMask, dtiGrid, { interpolation: "nearest" });
-        const uteMask = uteGrid ? resampleVolumeToGrid(anatMask, uteGrid, { interpolation: "nearest" }) : null;
-        const targetCount = Math.max(10, Math.round(roi.defaultTracks * trackScale));
-        const tractResult = trackMuscleFibers({
-          dwiVol: lastState.dtiStitched,
-          bvals: lastState.dtiBvals,
-          bvecs: lastState.dtiBvecs,
-          roiMask: dtiMask,
-          select: targetCount,
-          faCutoff,
-          maxAngleDeg,
-          seed: 1337 + i * 97,
-        });
-        lastState.tracts.push({ roi, ...tractResult });
-        lastState.metrics.push(computeMuscleMetrics({
-          roi,
-          anatomicalMaskVol: anatMask,
-          dtiRoiMaskVol: dtiMask,
-          tensorResult: lastState.tensor,
-          uteRoiMaskVol: uteMask,
-          desVol: lastState.uteDes,
-          desValidMask: lastState.uteValidMask,
-          tractResult,
-        }));
-      }
 
       postResult(lastState);
     }

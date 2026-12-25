@@ -5392,7 +5392,7 @@ apps:
 
   k-means:
     about:
-      - "Partition complete observations by squared Euclidean distance using Lloyd iterations and deterministic farthest-first starting centres. The plot shows the first two selected measurements. All selected measurements affect assignment. Solutions can depend on row order."
+      - "Partition complete observations by squared Euclidean distance using Lloyd iterations from multiple seeded k-means++ starts (up to ten, fewer on very large tables), keeping the lowest inertia. The plot shows the first two selected measurements. All selected measurements affect assignment."
       - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
@@ -5402,6 +5402,10 @@ apps:
         title: K-means clustering
         reference: "Lloyd SP. Least squares quantization in PCM. IEEE Transactions on Information Theory. 1982, 28, 129–137."
         doi: 10.1109/TIT.1982.1056489
+      - group: K-Means
+        title: k-means++ seeding
+        reference: "Arthur D, Vassilvitskii S. k-means++: The advantages of careful seeding. Proceedings of the Eighteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA). 2007, 1027–1035."
+        url: https://dl.acm.org/doi/10.5555/1283383.1283494
       - group: K-Means
         title: Centring and scaling
         reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."

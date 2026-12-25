@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Cluster rows",
-      "description": "Partition complete observations by squared Euclidean distance using Lloyd iterations and deterministic farthest-first starting centres. The plot shows the first two selected measurements. All selected measurements affect assignment. Solutions can depend on row order.",
+      "description": "Partition complete observations by squared Euclidean distance using Lloyd iterations from multiple seeded k-means++ starts (up to ten, fewer on very large tables), keeping the lowest inertia. The plot shows the first two selected measurements. All selected measurements affect assignment.",
       "mode": "batch",
       "inputs": {
         "dataset": {

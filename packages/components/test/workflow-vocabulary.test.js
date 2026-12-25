@@ -691,3 +691,14 @@ test('contrast inputs, wide report tables, stat cards and numeric cell gaps prev
   assert.match(css, /\.nd-stat-label\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*break-word;/);
   assert.match(css, /\.nd-stat-value\s*\{[^}]*min-width:\s*0;[^}]*line-height:\s*1\.3;[^}]*overflow-wrap:\s*break-word;/);
 });
+
+test('scroll list reserves fixed height and scrolls internally using shared tokens', async () => {
+  const css = await readFile(new URL('../src/styles/imaging-workspace.css', import.meta.url), 'utf8');
+  const match = /\.nd-scroll-list\s*\{([^}]*)\}/.exec(css);
+  assert.ok(match, 'imaging-workspace.css must define .nd-scroll-list');
+  const body = match[1];
+  assert.match(body, /(?:^|;)\s*height:\s*[^;]+;/);
+  assert.match(body, /(?:^|;)\s*overflow-y:\s*auto;/);
+  assert.doesNotMatch(body, /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i);
+  assert.match(css, /\.nd-scroll-list\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
+});

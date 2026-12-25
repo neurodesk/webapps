@@ -234,9 +234,9 @@ export async function verifyWorkflow(id, page, { root, resources, desktop, compu
       await page.locator('#runButton').click();
       await expect(page.locator('#statusText')).toContainText(`${label} finished`, { timeout: 120000 });
     }
-    await expect(page.locator('#imageLabel')).toContainText('MotionCorr/job002/Movies/', { timeout: 60000 });
+    await expect(page.locator('#imageLabel')).toContainText('MotionCorr/job002/Import/job001/data/', { timeout: 60000 });
     const star = await download('#resultList [data-stage$="/corrected_micrographs.star"] .nd-download-btn');
-    assert.match(star.bytes.toString('utf8'), /MotionCorr\/job002\/Movies\/20170629_00021_frameImage\.mrc/);
+    assert.match(star.bytes.toString('utf8'), /MotionCorr\/job002\/Import\/job001\/data\/20170629_00021_frameImage\.mrc/);
     return { filename: star.filename, bytes: star.bytes.length, simulated: true };
   }
   if (id === 'musclemap') return verifyMuscleMapFullPipeline(page, page.url());

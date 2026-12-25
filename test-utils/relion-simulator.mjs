@@ -298,8 +298,21 @@ export function parseReference(value) {
   return { path: match[2], index: match[1] === undefined ? null : Number(match[1]) };
 }
 
-function stem(path) {
-  return path.split('/').at(-1).replace(/\.[^.]*$/, '');
+/** A project-relative path without its last extension: `Import/job001/data/a.tiff` → `Import/job001/data/a`. */
+function withoutExtension(path) {
+  const slash = path.lastIndexOf('/');
+  const dot = path.lastIndexOf('.');
+  return dot > slash ? path.slice(0, dot) : path;
+}
+
+/** MotioncorrRunner::getOutputFileNames drops the last extension and replaces every remaining dot with `_`. */
+function motioncorrBase(path) {
+  return withoutExtension(path).replaceAll('.', '_');
+}
+
+/** A micrograph path under a later job: drops the leading `<Type>/jobNNN/` and last extension. */
+function micrographBase(path) {
+  return withoutExtension(path.replace(/^[^/]+\/job\d+\//, ''));
 }
 
 function pad(value, width) {
@@ -553,8 +566,8 @@ function motioncorrJob(context) {
   const rows = [];
   for (const row of movies.rows) {
     const movie = cell(movies, row, 'rlnMicrographMovieName');
-    const name = stem(movie);
-    write(context, `Movies/${name}.mrc`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: micrograph(), angpix }));
+    const base = motioncorrBase(movie);
+    write(context, `${base}.mrc`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: micrograph(), angpix }));
     const general = [
       ['rlnImageSizeX', MICROGRAPH_SIZE],
       ['rlnImageSizeY', MICROGRAPH_SIZE],
@@ -571,16 +584,16 @@ function motioncorrJob(context) {
       ['rlnMicrographStartFrame', options.firstFrameSum],
       ['rlnMotionModelVersion', 0],
     );
-    write(context, `Movies/${name}.star`, formatStar([pairsBlock('general', general)]));
-    const out = [`${dir}/Movies/${name}.mrc`];
+    write(context, `${base}.star`, formatStar([pairsBlock('general', general)]));
+    const out = [`${dir}/${base}.mrc`];
     if (options.doSaveNoDW) {
-      write(context, `Movies/${name}_noDW.mrc`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: micrograph(), angpix }));
-      out.push(`${dir}/Movies/${name}_noDW.mrc`);
+      write(context, `${base}_noDW.mrc`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: micrograph(), angpix }));
+      out.push(`${dir}/${base}_noDW.mrc`);
     }
-    out.push(`${dir}/Movies/${name}.star`, cell(movies, row, 'rlnOpticsGroup'), 0.5, 0.25, 0.25);
+    out.push(`${dir}/${base}.star`, cell(movies, row, 'rlnOpticsGroup'), 0.5, 0.25, 0.25);
     if (options.doSavePs) {
-      write(context, `Movies/${name}_PS.mrc`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: disk(MICROGRAPH_SIZE, 32, 32, 20), angpix }));
-      out.push(`${dir}/Movies/${name}_PS.mrc`);
+      write(context, `${base}_PS.mrc`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: disk(MICROGRAPH_SIZE, 32, 32, 20), angpix }));
+      out.push(`${dir}/${base}_PS.mrc`);
     }
     rows.push(out);
   }
@@ -602,8 +615,10 @@ function ctffindJob(context) {
   const optics = findBlock(blocks, 'optics', context.inputPaths.micrographs);
   const micrographs = findBlock(blocks, 'micrographs', context.inputPaths.micrographs);
   const angpix = Number(cell(optics, optics.rows[0], 'rlnMicrographPixelSize'));
+  // CtffindRunner names the .ctf after whichever image column it actually estimated from.
+  const ctfColumn = options.useNoDW ? 'rlnMicrographNameNoDW' : options.useGivenPs ? 'rlnCtfPowerSpectrum' : 'rlnMicrographName';
   const entries = [
-    ['rlnCtfImage', row => `${dir}/Movies/${stem(cell(micrographs, row, 'rlnMicrographName'))}.ctf:mrc`],
+    ['rlnCtfImage', row => `${dir}/${micrographBase(cell(micrographs, row, ctfColumn))}.ctf:mrc`],
     ['rlnDefocusU', (row, index) => 15000 + 1000 * index],
     ['rlnDefocusV', (row, index) => 14800 + 1000 * index],
     ['rlnCtfAstigmatism', () => 200],
@@ -613,8 +628,8 @@ function ctffindJob(context) {
   ];
   if (options.doPhaseshift) entries.push(['rlnPhaseShift', () => options.phaseMin]);
   for (const row of micrographs.rows) {
-    const name = stem(cell(micrographs, row, 'rlnMicrographName'));
-    write(context, `Movies/${name}.ctf`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: disk(MICROGRAPH_SIZE, 32, 32, 24), angpix }));
+    const base = micrographBase(cell(micrographs, row, ctfColumn));
+    write(context, `${base}.ctf`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: disk(MICROGRAPH_SIZE, 32, 32, 24), angpix }));
   }
   write(context, 'micrographs_ctf.star', formatStar([
     loopBlock('optics', optics.columns, optics.rows),
@@ -630,7 +645,7 @@ function autopickJob(context) {
   const rows = [];
   for (const row of micrographs.rows) {
     const micrographName = cell(micrographs, row, 'rlnMicrographName');
-    const coordinates = `Movies/${stem(micrographName)}_autopick.star`;
+    const coordinates = `${micrographBase(micrographName)}_autopick.star`;
     const picks = PARTICLE_POSITIONS.map(([x, y], index) => [x, y, 0, 1 - 0.1 * index, -999]);
     write(context, coordinates, formatStar([
       loopBlock('', ['rlnCoordinateX', 'rlnCoordinateY', 'rlnClassNumber', 'rlnAutopickFigureOfMerit', 'rlnAnglePsi'], picks),
@@ -660,7 +675,7 @@ function extractJob(context) {
     const coordinates = coordinatesOf.get(micrographName);
     if (!coordinates) continue;
     const picks = findBlock(readStar(context, coordinates), '', coordinates);
-    const stack = `Movies/${stem(micrographName)}.mrcs`;
+    const stack = `${micrographBase(micrographName)}.mrcs`;
     write(context, stack, writeMrc({ nx: BOX, ny: BOX, nz: picks.rows.length, data: imageStack(picks.rows.length, index => 6 + (index % 3)), angpix, stack: 'appended' }));
     picks.rows.forEach((pick, index) => {
       rows.push([
