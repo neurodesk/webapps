@@ -192,6 +192,50 @@ test('omop-3-02: note-deid redacts 2-digit-year, dotted, compact, lowercase and 
   assert.equal(cleanAudit.rows[0][2], 'PASS');
   assert.ok(!/verified clean/i.test(cleanAudit.rows[0][6]));
   assert.match(cleanAudit.rows[0][6], /review.*manually/i);
+
+  // Review 2: table-driven regression for dates in sentences with score words vs genuine clinical scores and vitals
+  const review2Redact = [
+    ['Pain since 3/15', 'Pain since [REDACTED_DATE]'],
+    ['Pain started 3/15, seen 3/22', 'Pain started [REDACTED_DATE], seen [REDACTED_DATE]'],
+    ['Grade 2 sprain on 03/12, review 04/02', 'Grade 2 sprain on [REDACTED_DATE], review [REDACTED_DATE]'],
+    ['BP checked 3/15', 'BP checked [REDACTED_DATE]'],
+    ['BP high on 12/28 and 12/30', 'BP high on [REDACTED_DATE] and [REDACTED_DATE]'],
+    ['Pain score recorded on 11/14', 'Pain score recorded on [REDACTED_DATE]'],
+    ['Seen 3/15 for pain', 'Seen [REDACTED_DATE] for pain'],
+    ['Chest pain onset 11/25', 'Chest pain onset [REDACTED_DATE]'],
+    ['Reflex exam done 02/14', 'Reflex exam done [REDACTED_DATE]'],
+    ['Vision clinic 10/16', 'Vision clinic [REDACTED_DATE]'],
+    ['Large scale study visit 12/20', 'Large scale study visit [REDACTED_DATE]'],
+    ['Motor vehicle accident 3/15', 'Motor vehicle accident [REDACTED_DATE]'],
+    ['Seen 10/10', 'Seen [REDACTED_DATE]'],
+    ['Motor vehicle accident on 3/15/2024', 'Motor vehicle accident on [REDACTED_DATE]'],
+    ['Pain since 3/15/24', 'Pain since [REDACTED_DATE]'],
+    ['Pulse steady; 95 M admitted', 'Pulse steady; [REDACTED_AGE_90+] admitted'],
+    ['BP stable, 92F seen', 'BP stable, [REDACTED_AGE_90+] seen'],
+    ['Follow-up day 3 Mar 2023', 'Follow-up day [REDACTED_DATE]'],
+    ['Patient admitted day of 3 Mar', 'Patient admitted day of [REDACTED_DATE]'],
+    ['ward 5 Mar', 'ward [REDACTED_DATE]'],
+  ];
+  for (const [input, expected] of review2Redact) {
+    assert.equal(scrubClinicalNoteText(input).scrubbed, expected, `Expected redaction for "${input}"`);
+  }
+
+  const review2Keep = [
+    'Pain 7/10 today, was 9/10',
+    'BP 12/8 at rest',
+    'Visual acuity OD 6/12, OS 6/18',
+    'Motor power 4/5 in both arms',
+    'GCS 12/15 on arrival',
+    'Titer 1/20',
+    'Pain score rest 3/10 movement 8/10',
+    'T 98 F',
+    'Vitals: 98 F',
+  ];
+  for (const input of review2Keep) {
+    const res = scrubClinicalNoteText(input);
+    assert.equal(res.phiCount, 0, `False positive on "${input}" -> "${res.scrubbed}"`);
+    assert.equal(res.scrubbed, input);
+  }
 });
 
 test('omop-3-03: note-deid redacts Unicode/accented names, ALL-CAPS honorifics and Signed: labels without breaking radiology terms', () => {

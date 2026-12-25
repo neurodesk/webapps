@@ -201,10 +201,30 @@ const MONTH_ALL = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?
 const DATE_UNIT_LOOKAHEAD = '(?!\\s*(?:days?|weeks?|wks?|months?|mos?|years?|yrs?|hours?|hrs?|mins?|minutes?|times?|x\\b|mg|mcg|ug|g|ml|l|meq|mmol|iu|u|units?|tabs?|caps?|drops?|puffs?|%)\\b)';
 
 const NON_DATE_FRACTION_PREFIX = /\b(?:titer|titre|dilution|ratio|bp|blood\s+pressure|score|grade|strength|pain|gcs|glasgow|visual\s+acuity|acuity|vision|va|os|od|ou|apgar|scale|motor|power|reflex|murmur)\s*[:#-]?\s*$/i;
-const SENTENCE_SCORE_CONTEXT_RE = /\b(?:titer|titre|dilution|ratio|bp|blood\s+pressure|score|grade|strength|pain|gcs|glasgow|visual\s+acuity|acuity|vision|va|snellen|apgar|scale|motor|power|reflex|murmur)\b/i;
-const DAY_COUNT_PREFIX_RE = /\b(?:day|pod|hd|grade|stage|type|class|phase|cycle|dose|step|level|tier|room|bed|ward)\s*$/i;
-const DATE_CONTEXT_PREFIX = /\b(?:on|seen(?:\s+again)?|visit(?:ed)?|admitted|discharged|dated?|since|from|until|through|thru|after|before|next|last|due|scheduled|performed|done|drawn|collected|clinic|f\/u|follow[- ]?up)\s*[:#-]?\s*$/i;
-const VITALS_OR_TEMP_CONTEXT_RE = /\b(?:temp(?:erature)?|t|afebrile|febrile|fever|max|tmax|vitals?|vs|bp|blood\s+pressure|hr|heart\s+rate|rr|spo2|o2\s*sat|pulse)\b/i;
+const DAY_COUNT_PREFIX_RE = /\b(?:day|pod|hd)\s*$/i;
+const DATE_CONTEXT_PREFIX = /\b(?:on|seen(?:\s+again)?|visit(?:ed)?|admitted|discharged|dated?|since|from|until|through|thru|after|before|next|last|due|scheduled|performed|done|drawn|collected|checked|started|onset|recorded|taken|measured|exam|review(?:ed)?|evaluated|clinic|f\/u|follow[- ]?up)\s*[:#-]?\s*$/i;
+const DIRECT_TEMP_OR_VITALS_PREFIX_RE = /\b(?:temp(?:erature)?|t|afebrile|febrile|fever|max|tmax|vitals?|vs)(?:\s*[:=#-]?\s*(?:\d+(?:[./]\d+)?\s*(?:bpm|mmhg|%|c|f|l)?\s*[,;/]\s*)*|\s*[:=#-]\s*|\s+)$/i;
+const SNELLEN_DENOMS = new Set([5, 6, 9, 10, 12, 15, 18, 20, 24, 25, 30]);
+const TITER_DENOMS = new Set([2, 4, 8, 10, 16, 20]);
+
+function isMatchedSentenceScore(mNum, dNum, sameSentencePrefix) {
+  if (dNum === 10 && mNum <= 10 && (/\b(?:pain|score|scale|apgar)\b/i.test(sameSentencePrefix) || /\b\d{1,2}\/10\b/.test(sameSentencePrefix))) {
+    return true;
+  }
+  if ((dNum === 5 || dNum === 4) && mNum <= dNum && /\b(?:power|motor|strength|reflex|grade)\b/i.test(sameSentencePrefix)) {
+    return true;
+  }
+  if (dNum === 15 && mNum >= 3 && mNum <= 15 && /\b(?:gcs|glasgow)\b/i.test(sameSentencePrefix)) {
+    return true;
+  }
+  if ((mNum === 6 || mNum === 20) && SNELLEN_DENOMS.has(dNum) && /\b(?:visual\s+acuity|acuity|vision|va|snellen|od|os|ou)\b/i.test(sameSentencePrefix)) {
+    return true;
+  }
+  if (mNum === 1 && TITER_DENOMS.has(dNum) && /\b(?:titer|titre|dilution)\b/i.test(sameSentencePrefix)) {
+    return true;
+  }
+  return false;
+}
 
 const ALLCAPS_HONORIFIC_CLINICAL_WORDS = new Set([
   ...CLINICAL_HEADING_WORDS,
@@ -400,11 +420,11 @@ const PHI_TEXT_RULES = [
         count += 1;
         return '[REDACTED_DATE]';
       });
-      // 7: Yearless Day-Month and Month-Day (case-insensitive for non-May months; guards modal "may 2 days" and "day 2 mar")
+      // 7: Yearless Day-Month and Month-Day (case-insensitive for non-May months; guards modal "may 2 days" and lowercase "day 2 mar")
       const yearlessDayMonthRe = new RegExp(`\\b(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?[\\s-]+${MONTH_CI_NON_MAY}\\.?\\b`, 'gi');
       out = out.replace(yearlessDayMonthRe, (match, offset, fullStr) => {
         const prefix = fullStr.slice(Math.max(0, offset - 20), offset);
-        if (DAY_COUNT_PREFIX_RE.test(prefix)) return match;
+        if (/^\d{1,2}\s+[a-z]{3}$/.test(match) && DAY_COUNT_PREFIX_RE.test(prefix)) return match;
         count += 1;
         return '[REDACTED_DATE]';
       });
@@ -427,19 +447,23 @@ const PHI_TEXT_RULES = [
         count += 1;
         return '[REDACTED_DATE]';
       });
-      // 8: Short numeric M/D (e.g. 3/15, 03/05, or date-context "Seen again 3/5") — exclude titers, ratios, BP, acuity, pain/score fractions
+      // 8: Short numeric M/D (e.g. 3/15, 03/05, or date-context "Seen again 3/5") — exclude direct-prefix clinical fractions
+      // and shape-matched scores in the same sentence (only when not zero-padded and not after a date-context word).
       const shortMdRe = /(?<![\d/])(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?![\d/])(?!\s*(?:mg|mcg|ug|g|ml|mmhg|hz|bpm|%|of|murmur|strength|pain|motor|power|reflex|tabs?|pills?|cups?|patients?)\b)/gi;
       out = out.replace(shortMdRe, (match, mStr, dStr, offset, fullStr) => {
         const prefix = fullStr.slice(Math.max(0, offset - 28), offset);
         if (NON_DATE_FRACTION_PREFIX.test(prefix)) return match;
-        const sentWindow = fullStr.slice(Math.max(0, offset - 64), offset);
-        const lastBreak = Math.max(sentWindow.lastIndexOf('.'), sentWindow.lastIndexOf(';'), sentWindow.lastIndexOf('\n'), sentWindow.lastIndexOf('\r'));
-        const sameSentencePrefix = lastBreak >= 0 ? sentWindow.slice(lastBreak + 1) : sentWindow;
-        if (SENTENCE_SCORE_CONTEXT_RE.test(sameSentencePrefix)) return match;
-        if (dStr === '10' && /\b\d{1,2}\/10\b/.test(sameSentencePrefix)) return match;
+        const monthNum = Number(mStr);
         const dayNum = Number(dStr);
         const zeroPadded = mStr.startsWith('0') || dStr.startsWith('0');
-        if (dayNum <= 10 && !zeroPadded && !DATE_CONTEXT_PREFIX.test(prefix)) {
+        const hasDateContext = DATE_CONTEXT_PREFIX.test(prefix);
+        if (!zeroPadded && !hasDateContext) {
+          const sentWindow = fullStr.slice(Math.max(0, offset - 64), offset);
+          const lastBreak = Math.max(sentWindow.lastIndexOf('.'), sentWindow.lastIndexOf(';'), sentWindow.lastIndexOf('\n'), sentWindow.lastIndexOf('\r'));
+          const sameSentencePrefix = lastBreak >= 0 ? sentWindow.slice(lastBreak + 1) : sentWindow;
+          if (isMatchedSentenceScore(monthNum, dayNum, sameSentencePrefix)) return match;
+        }
+        if (dayNum <= 10 && !zeroPadded && !hasDateContext) {
           return match;
         }
         count += 1;
@@ -461,13 +485,16 @@ const PHI_TEXT_RULES = [
         count += 1;
         return '[REDACTED_AGE_90+]';
       });
-      // 2: Compact age+sex shorthand ("92F", "95M", "92 F", "95 M") — exclude BP fractions ("BP 130/95 M") and vitals/temperatures ("Vitals: 98 F", "Temp 99F", "98.6F")
+      // 2: Compact age+sex shorthand ("92F", "95M", "92 F", "95 M") — exclude BP fractions ("BP 130/95 M")
+      // and Fahrenheit temperatures directly after a temp/vitals header or numeric vitals list ("Vitals: 98 F", "Temp 99F").
       const ageSexRe = /(?<![.\d°/])\b(?:9\d|1[01]\d)[-\s]?[MF]\b/g;
       out = out.replace(ageSexRe, (match, offset, fullStr) => {
-        const phraseWindow = fullStr.slice(Math.max(0, offset - 48), offset);
-        const lastBreak = Math.max(phraseWindow.lastIndexOf('.'), phraseWindow.lastIndexOf(';'), phraseWindow.lastIndexOf('\n'), phraseWindow.lastIndexOf('\r'));
-        const sameClause = lastBreak >= 0 ? phraseWindow.slice(lastBreak + 1) : phraseWindow;
-        if (VITALS_OR_TEMP_CONTEXT_RE.test(sameClause)) return match;
+        if (match.endsWith('F')) {
+          const phraseWindow = fullStr.slice(Math.max(0, offset - 48), offset);
+          const lastBreak = Math.max(phraseWindow.lastIndexOf('.'), phraseWindow.lastIndexOf(';'), phraseWindow.lastIndexOf('\n'), phraseWindow.lastIndexOf('\r'));
+          const sameClause = lastBreak >= 0 ? phraseWindow.slice(lastBreak + 1) : phraseWindow;
+          if (DIRECT_TEMP_OR_VITALS_PREFIX_RE.test(sameClause)) return match;
+        }
         count += 1;
         return '[REDACTED_AGE_90+]';
       });
