@@ -82,6 +82,13 @@ function computeMaxOverlapMap(sets, candidates) {
   return maxOverlap;
 }
 
+function hasValues(column) {
+  if (!column) return false;
+  if (typeof column.present === 'number') return column.present > 0;
+  if (typeof column.distinct === 'number') return column.distinct > 0;
+  return true;
+}
+
 function isRowNumberColumn(column, counterpart) {
   return Boolean(
     column?.generatedHeader
@@ -101,11 +108,14 @@ export function resolveSettings(source, schema, selectors, requested = {}, { cur
   const rightColumns = secondary[0] ?? [];
   const hasRightSelector = rightColumns.length > 0 && Object.values(selectors).some(spec => spec?.kind === 'right');
   const rightByName = hasRightSelector ? new Map(rightColumns.map(c => [c.name, c])) : null;
+  const rightHasValues = hasRightSelector && rightColumns.some(hasValues);
   let cachedValueSets = null;
 
   for (const [key, spec] of Object.entries(selectors)) {
     if (requested[key] !== undefined) continue;
-    const candidates = availableColumns(key, schema[key], columns, secondary, selectors);
+    const allCandidates = availableColumns(key, schema[key], columns, secondary, selectors);
+    const populated = allCandidates.filter(hasValues);
+    const candidates = populated.length ? populated : allCandidates;
     const preferred = spec.prefer
       .map(name => candidates.find(c => c.name.toLowerCase() === name && (!spec.preferNumeric || c.numeric)))
       .filter(Boolean);
@@ -122,7 +132,7 @@ export function resolveSettings(source, schema, selectors, requested = {}, { cur
         if (!column.numeric) return 1;
         return 2;
       };
-      const allShared = candidates.filter(c => rightByName.has(c.name));
+      const allShared = candidates.filter(c => rightByName.has(c.name) && (!rightHasValues || hasValues(rightByName.get(c.name))));
       const nonRowNumber = allShared.filter(c => !isRowNumberColumn(c, rightByName.get(c.name)));
       const sharedPool = nonRowNumber.length ? nonRowNumber : allShared;
       shared = sharedPool.sort((a, b) => {

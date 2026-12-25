@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
 import { parseTable } from '../src/table.js';
 import {
+  availableColumns,
   resolveSettings,
   checkColumns,
   formatValidationIssue,
@@ -266,4 +267,54 @@ test('resolveSettings leaves mostly-missing numeric columns unchecked by default
   const schema = { target: column, features: { type: 'array', minimum: 1, maximum: 32 } };
   const selectors = { target: { kind: 'any', prefer: ['country'] } };
   assert.deepEqual(resolveSettings(owid, schema, selectors).features, ['cases', 'deaths']);
+});
+
+test('empty columns stay selectable but are never chosen as defaults while populated columns exist', () => {
+  const trailing = parseTable('species,value,\nA,1,\nB,2,');
+  const distSchema = { group: column, column };
+  const distSelectors = {
+    group: { kind: 'any', prefer: ['group', 'visit', 'subject'] },
+    column: { kind: 'number', prefer: ['value', 'x'] },
+  };
+  assert.deepEqual(
+    availableColumns('group', distSchema.group, trailing.columns, [], distSelectors).map(c => c.name),
+    ['species', 'value', 'column_3'],
+  );
+  assert.deepEqual(resolveSettings(trailing, distSchema, distSelectors), { group: 'species', column: 'value' });
+
+  const pivotSchema = { group: column, across: column, column, summary: { type: 'string', default: 'Mean' } };
+  const pivotSelectors = {
+    group: { kind: 'any', prefer: ['group', 'subject'] },
+    across: { kind: 'any', prefer: ['outcome', 'visit'] },
+    column: { kind: 'any', prefer: ['value', 'x'], preferNumeric: true },
+  };
+  const pivotDefaults = resolveSettings(trailing, pivotSchema, pivotSelectors);
+  assert.notEqual(pivotDefaults.group, 'column_3');
+  assert.notEqual(pivotDefaults.across, 'column_3');
+  assert.notEqual(pivotDefaults.column, 'column_3');
+
+  const netSchema = { source: column, destination: column };
+  const netSelectors = {
+    source: { kind: 'any', prefer: ['source'], preferOverlap: true },
+    destination: { kind: 'any', prefer: ['destination'], overlapWith: 'source' },
+  };
+  assert.deepEqual(resolveSettings(trailing, netSchema, netSelectors), { source: 'species', destination: 'value' });
+
+  const joinLeft = parseTable('id,species,\n1,A,\n2,B,');
+  const joinRight = parseTable('id,species,\n,A,\n,B,');
+  const joinSchema = { leftKey: column, rightKey: column };
+  const joinSelectors = {
+    leftKey: { kind: 'any', prefer: ['id'] },
+    rightKey: { kind: 'right', prefer: ['id'] },
+  };
+  assert.deepEqual(
+    resolveSettings({ ...joinLeft, secondary: [joinRight.columns] }, joinSchema, joinSelectors),
+    { leftKey: 'species', rightKey: 'species' },
+  );
+
+  const namedEmpty = parseTable('group,species,value\n,A,1\n,B,2');
+  assert.deepEqual(resolveSettings(namedEmpty, distSchema, distSelectors), { group: 'species', column: 'value' });
+
+  const allEmpty = parseTable('a,b\n,\n,');
+  assert.deepEqual(resolveSettings(allEmpty, { group: column }, { group: { kind: 'any', prefer: [] } }), { group: 'a' });
 });

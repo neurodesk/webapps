@@ -8,11 +8,12 @@ const MAX_CELLS = 1_000_000;
 const ROW_NUMBER_NAME = /^(?:index|row[\s._-]?(?:names?|num(?:ber)?|no|index|id)|unnamed:\s*\d+)$/i;
 const IDENTIFIER_NAME = /^(?:index|row[\s._-]?(?:names?|num(?:ber)?|no|index)|unnamed:\s*\d+|(?:patient|subject|sample|record|user|row)id)$/i;
 const INTEGER_TEXT = /^[+-]?\d+$/;
+const SCIENTIFIC_INTEGER = /^[+-]?\d+e[+-]?\d+$/i;
 const COMMA_DECIMAL = /^[+-]?(?:\d+,\d*|,\d+)(?:e[+-]?\d+)?$/i;
 const EU_THOUSANDS_WITH_DECIMAL = /^[+-]?\d{1,3}(?:\.\d{3})+,\d+$/;
 const EU_MULTI_THOUSANDS = /^[+-]?\d{1,3}(?:\.\d{3}){2,}$/;
 const EU_SINGLE_THOUSANDS = /^[+-]?[1-9]\d{0,2}\.\d{3}$/;
-const DOT_DECIMAL = /^[+-]?\d*\.\d+(?:e[+-]?\d+)?$/i;
+const DOT_DECIMAL = /^[+-]?(?:\d+\.\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
 export function missing(cell) {
   return /^(?:na|n\/a|null|nan|\?)?$/i.test(cell.trim());
@@ -168,7 +169,7 @@ function normalizeEuropeanNumbers(headers, rows) {
       if (missing(cell)) continue;
       present++;
       const t = cell.trim();
-      if (INTEGER_TEXT.test(t)) continue;
+      if (INTEGER_TEXT.test(t) || (SCIENTIFIC_INTEGER.test(t) && Number.isFinite(Number(t)))) continue;
       if (EU_THOUSANDS_WITH_DECIMAL.test(t)) {
         hasEuThousandsDec = true;
         allDotCompatible = false;
@@ -228,14 +229,14 @@ function normalizeEuropeanNumbers(headers, rows) {
         if (value.includes(',')) value = value.replace(',', '.');
         row[j] = value;
       }
-    } else if (kind === 'eu-multi-thousands' || (kind === 'eu-single-thousands' && fileUsesCommaDecimals)) {
+    } else if (kind === 'eu-multi-thousands' || (kind === 'eu-single-thousands' && fileUsesCommaDecimals && !fileUsesDotDecimals)) {
       thousandsCols.push(headers[j]);
       for (const row of rows) {
         if (missing(row[j])) continue;
         const value = row[j].trim();
         if (value.includes('.')) row[j] = value.replaceAll('.', '');
       }
-    } else if (kind === 'eu-single-thousands' && !fileUsesDotDecimals) {
+    } else if (kind === 'eu-single-thousands' && (!fileUsesDotDecimals || fileUsesCommaDecimals)) {
       forcedText.add(j);
       ambiguousCols.push(headers[j]);
     }
@@ -407,7 +408,7 @@ export function defaultsFor(columns, schema, requested = {}) {
     else if (key === 'features') {
       params[key] = selectDefaultFeatures(numericCandidates, field.minimum ?? 0, field.maximum ?? 32);
     } else if (key === 'group') {
-      const candidates = columns.filter(column => column.distinct && column.name !== requested.column);
+      const candidates = columns.filter(column => column.present !== 0 && column.distinct && column.name !== requested.column);
       // Prefer a categorical variable and leave a numeric measurement available.
       function score(column) {
         if (column.identifier) return 2;

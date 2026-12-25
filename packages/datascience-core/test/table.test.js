@@ -159,6 +159,18 @@ test('semicolon files handle European thousands dots, ambiguous dots with visibl
   assert.equal(ambiguous.columns[1].numeric, false);
   assert.ok(ambiguous.visibleNotices.some(n => n.includes('Einwohner')));
 
+  const mixedConventions = parseTable('a;b;c;d;e\n12,5;.5;1.234;1.234,5;1.234.567\n3,2;1.5E+2;5.678;2.345,75;8.917.205');
+  assert.deepEqual(mixedConventions.columns.map(col => col.numeric), [true, true, false, true, true]);
+  assert.deepEqual(mixedConventions.rows[0], ['12.5', '.5', '1.234', '1234.5', '1234567']);
+  assert.deepEqual(mixedConventions.rows[1], ['3.2', '1.5E+2', '5.678', '2345.75', '8917205']);
+  assert.ok(mixedConventions.visibleNotices.some(n => /Kept as text.*c/.test(n)));
+  assert.ok(mixedConventions.visibleNotices.some(n => /Removed thousands dots.*d.*e/.test(n)));
+
+  const dotOnly = parseTable('a;b\n.5;1.234\n1.5E+2;5.678');
+  assert.deepEqual(dotOnly.columns.map(col => col.numeric), [true, true]);
+  assert.deepEqual(dotOnly.rows[0], ['.5', '1.234']);
+  assert.deepEqual(dotOnly.visibleNotices, []);
+
   const excelSep = parseTable('sep=;\na;b\n1;2\n3;4');
   assert.deepEqual(excelSep.headers, ['a', 'b']);
   assert.deepEqual(excelSep.rows, [['1', '2'], ['3', '4']]);
