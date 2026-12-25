@@ -205,6 +205,8 @@ let busy = false;
 let editing = false; // an open mask edit holds the viewer and the results it was opened on
 let maskEditor = null;
 let editedBodyMaskBytes = null; // Uint8Array | null (manual MaskEditor body mask override)
+let editedLabels = null; // the last applied label edit: { bytes, labelSpaceId, engine, source }
+let resultLabelSource = null; // what the labels of `lastResult` were made from, see labelSource()
 
 function setStatus(message, isError = false, channel = "analysis") {
   $("statusText").textContent = message;
@@ -516,6 +518,7 @@ async function loadPrimaryFiles(filesPromise, signal = null, { labelScheme = "au
     // Commit primary study transactionally: clear stale secondary files & previous outputs
     clearSecondaryInputs();
     editedBodyMaskBytes = null;
+    editedLabels = null;
     invalidateResults();
     loadedFiles = entries;
     exampleLabelScheme = labelScheme;
@@ -1022,7 +1025,13 @@ const results = createResultList({
             setStatus("Re-running pipeline with edited limb body mask…");
             void runPipeline({ editedBodyMaskBytes }).catch(() => {});
           } else {
-            void runRetrack(restoreEditedLabels(rawBytes, editToOrig));
+            editedLabels = {
+              bytes: restoreEditedLabels(rawBytes, editToOrig),
+              labelSpaceId: lastResult.labelSpaceId,
+              engine: lastResult.provenance.engines.segmentation,
+              source: resultLabelSource,
+            };
+            void runRetrack(editedLabels.bytes);
           }
         },
         onCancel: () => setStatus("Edit discarded"),
@@ -1050,6 +1059,11 @@ const results = createResultList({
     }
   },
 });
+
+/** What the muscle labels are made from. A label edit is only used again while all of this is the same. */
+function labelSource({ segmentationMode, bodyPart }) {
+  return [segmentationMode, bodyPart === "arm", extraSegFiles, extraTransformFiles];
+}
 
 function readUiOptions(overrides = {}) {
   const uiBodyPart = $("bodyPart").value;
@@ -1132,6 +1146,12 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
   const { editedBodyMaskBytes: overrideBodyMask, ...uiOverrides } = optionOverrides;
   const options = readUiOptions(uiOverrides);
   const bodyMaskToUse = overrideBodyMask !== undefined ? overrideBodyMask : editedBodyMaskBytes;
+  const source = labelSource(options);
+  const usesLabelEdit = Boolean(editedLabels?.source.every((value, i) => value === source[i]));
+  const skipsLabelEdit = Boolean(editedLabels) && !usesLabelEdit;
+  if (skipsLabelEdit) {
+    log.log("Your label edits are not used, because the segmentation settings or files changed", "warning", "analysis");
+  }
   terminatePipelineWorker();
   const worker = createWorker();
   activeWorker = worker;
@@ -1175,12 +1195,19 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
         runMessage.editedBodyMaskBuffer = copy;
         transfer.push(copy);
       }
+      if (usesLabelEdit) {
+        const { bytes, labelSpaceId, engine } = editedLabels;
+        const { buffer } = bytes.slice();
+        runMessage.editedLabels = { buffer, labelSpaceId, engine };
+        transfer.push(buffer);
+      }
       worker.postMessage(runMessage, transfer);
     });
 
+    resultLabelSource = source;
     applyRunResult(result);
     progress.end("Processing complete");
-    setStatus(`Done · ${result.artifacts.length} output(s) ready`);
+    setStatus(`Done · ${result.artifacts.length} output(s) ready${skipsLabelEdit ? " · label edits not used" : ""}`);
     return {
       artifacts: result.artifacts.map((a) => ({
         role: a.role,
@@ -1261,7 +1288,7 @@ async function runRetrack(editedLabelsBytes = null) {
   } catch (error) {
     if (error.name === "AbortError") {
       progress.reset("Tractography cancelled");
-      setStatus("Tractography cancelled");
+      setStatus(`Tractography cancelled${editedLabelsBytes ? ". The next run uses your label edits" : ""}`);
     } else {
       progress.reset("Tractography failed");
       setStatus(error.message, true);

@@ -541,6 +541,8 @@ test("masks of one muscle stay separate ROIs, named by side or by file", async (
   assert.deepEqual(rois("sub-01_GM_L.nii.gz", "sub-01_GM_R.nii.gz"), bothSides);
   assert.deepEqual(rois("sub-01_hemi-L_GM.nii.gz", "sub-01_hemi-R_GM.nii.gz"), bothSides);
   assert.deepEqual(rois("GM-L.nii.gz", "R-GM.nii.gz"), bothSides);
+  assert.deepEqual(rois("GM_L_registered.nii.gz", "GM_R_registered.nii.gz"), bothSides);
+  assert.deepEqual(rois("GM_L_axial.nii.gz", "GM_R_resampled_axial.nii.gz"), bothSides);
   assert.deepEqual(rois("sub-01_run-1_dir-AP_hemi-L_label-GM_mask.nii.gz", "lowerLeg_GM_R_final.nii.gz"), bothSides);
   assert.deepEqual(rois("sub-01-GM-L-mask.nii.gz", "right-leg_GM.nii.gz").map(([code]) => code), ["GM", "GM_R"]);
 
@@ -713,6 +715,37 @@ test("semi-automatic limb compartment body mask auto-generates from FSE without 
   const [dnx, dny] = outEdited.tensor.fa.dims;
   const infFaSum = outEdited.tensor.fa.data.slice(0, dnx * dny).reduce((s, v) => s + v, 0);
   assert.equal(infFaSum, 0, "manual editedBodyMask must mask out inferior DTI slices");
+});
+
+test("labels edited by hand replace uploaded labels and a new segmentation, and keep their label names", async () => {
+  const { files } = buildSyntheticLimbPhantom();
+  const study = classifyStudy(loadPhantomAsItems(files));
+  const uploaded = study.segmentation.labelMap.volume;
+  const wholebodyGm = 8141;
+  const volume = { ...uploaded, data: Float32Array.from(uploaded.data, (value) => (value === 1 ? wholebodyGm : 0)) };
+  const options = { registrationMode: "none", degibbs: false, sdcAndEddy: false, runTractography: false };
+  const editedLabels = { volume, labelSpaceId: "musclemap-wholebody-v1.4", engine: "musclemap-wholebody-v1.4" };
+  const engines = { segmentMuscles: () => assert.fail("the muscles must not be segmented again") };
+
+  const plain = await runLimbStackPipeline(study, { ...options, labelScheme: "workshop-leg" });
+  assert.ok(plain.rois.length > 1);
+  assert.equal(plain.provenance.labelsEdited, undefined);
+
+  for (const segmentation of [study.segmentation, { labelMap: null, muscleMasks: [] }]) {
+    const out = await runLimbStackPipeline(
+      { ...study, segmentation },
+      { ...options, editedLabels, runSegmentation: true },
+      engines,
+    );
+    assert.equal(out.segmentation, volume);
+    assert.equal(out.labelSpaceId, "musclemap-wholebody-v1.4");
+    assert.deepEqual(out.rois.map(({ labelValues, source }) => [labelValues, source]), [
+      [[wholebodyGm], "musclemap-wholebody-v1.4"],
+    ]);
+    assert.equal(out.metrics.length, 1);
+    assert.equal(out.provenance.engines.segmentation, "musclemap-wholebody-v1.4");
+    assert.equal(out.provenance.labelsEdited, true);
+  }
 });
 
 test("MuscleMap whole-body pelvis/thigh dictionary names ROIs, excludes bones, infers thigh anatomy, and builds full 28-ROI MaskEditor LUT", async () => {

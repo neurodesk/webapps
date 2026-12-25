@@ -1,0 +1,6 @@
+---
+"@neurodesk/limbstack": patch
+"limbstack": patch
+---
+
+Muscle label edits now stay in use for later runs of the same study, as body mask edits already did. Before, pressing Run or applying a body mask edit replaced them with the original labels, and cancelling the re-tracking discarded them. If you change the muscle segmentation setting, the body part or the added files, the next run does not use the edits and says so. Masks whose names contain words such as `registered` or `axial`, for example `GM_L_registered`, are now recognised as left or right.
