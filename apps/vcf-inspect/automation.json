@@ -23,7 +23,7 @@
         "passOnly": {
           "type": "boolean",
           "default": true,
-          "description": "Keep only PASS filter records."
+          "description": "Keep PASS and unfiltered (.) records, excluding failed FILTER values."
         },
         "minQual": {
           "type": "number",
