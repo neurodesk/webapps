@@ -324,6 +324,7 @@ async function decodeCbctFiles(files, signal = null) {
   const isNifti = list.length === 1 && /\.nii(\.gz)?$/i.test(list[0].name);
   let bytes;
   let name;
+  let seriesWarning = null;
   if (isNifti) {
     assertNiftiFileSize(list[0]);
     bytes = new Uint8Array(await list[0].arrayBuffer());
@@ -331,13 +332,18 @@ async function decodeCbctFiles(files, signal = null) {
   } else {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
-    const nii = selectSingleConvertedVolume(out);
+    const selected = await selectSingleConvertedVolume(out);
+    const nii = selected.file;
+    seriesWarning = selected.warning;
     assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
   }
   const sha256 = await sha256Hex(bytes);
   const vol = await decodeNiftiVolume(bytes, { signal });
+  if (seriesWarning) {
+    vol.warnings = [seriesWarning, ...(vol.warnings || [])];
+  }
   return { vol, meta: { name, sha256, size: bytes.byteLength } };
 }
 
@@ -378,8 +384,15 @@ async function loadCbct(slot, files, signal = null) {
   updateSliceSliderBounds();
   if (loaded && viewMode === slot) $('sliceIndex').value = String(Math.floor(Number($('sliceIndex').max) / 2));
   updateViewMode();
-  if (loaded) status(`Loaded ${baseline ? 'baseline T1' : 'follow-up T2'} "${loaded.meta.name}" (${loaded.vol.dims.join('×')} vox).`);
-  else status(t1State || t2State ? `Cleared ${slot.toUpperCase()}.` : 'Drag and drop files');
+  if (loaded) {
+    for (const w of loaded.vol.warnings || []) {
+      log.log(w, 'warn');
+    }
+    const warnSuffix = loaded.vol.warnings?.length ? ` · ${loaded.vol.warnings[0]}` : '';
+    status(`Loaded ${baseline ? 'baseline T1' : 'follow-up T2'} "${loaded.meta.name}" (${loaded.vol.dims.join('×')} vox).${warnSuffix}`);
+  } else {
+    status(t1State || t2State ? `Cleared ${slot.toUpperCase()}.` : 'Drag and drop files');
+  }
 }
 
 function applyAnalysisSettings(parameters) {

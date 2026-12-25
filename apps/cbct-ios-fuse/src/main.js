@@ -350,6 +350,7 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   let bytes;
   let name;
 
+  let seriesWarning = null;
   if (isNifti) {
     assertNiftiFileSize(list[0]);
     bytes = new Uint8Array(await list[0].arrayBuffer());
@@ -357,7 +358,9 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   } else {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
-    const nii = selectSingleConvertedVolume(out);
+    const selected = await selectSingleConvertedVolume(out);
+    const nii = selected.file;
+    seriesWarning = selected.warning;
     assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
@@ -367,6 +370,9 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   const sha256 = await sha256Hex(bytes);
   const vol = await decodeNiftiVolume(bytes, { signal });
   if (seq !== loadSeq) return;
+  if (seriesWarning) {
+    vol.warnings = [seriesWarning, ...(vol.warnings || [])];
+  }
   runSeq += 1;
   activeWorkerCancel?.();
   clearPairPreset();
@@ -380,7 +386,11 @@ async function loadCbctFiles(files, { signal = null } = {}) {
   populateFiducialSelect();
   updateRunButton();
   renderMprCanvas();
-  status(`Loaded CBCT "${name}" (${vol.dims.join('×')} vox).`);
+  for (const w of vol.warnings || []) {
+    log.log(w, 'warn');
+  }
+  const warnSuffix = vol.warnings?.length ? ` · ${vol.warnings[0]}` : '';
+  status(`Loaded CBCT "${name}" (${vol.dims.join('×')} vox).${warnSuffix}`);
 }
 
 async function loadIosFile(file) {

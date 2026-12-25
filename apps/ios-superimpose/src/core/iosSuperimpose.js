@@ -24,11 +24,20 @@ import { APP, readSuperimposeSettings } from "../config.js";
 
 const WEAR_RMS_TOLERANCE_MM = 0.15;
 const WEAR_RMS_WARN_MM = 0.05;
-const SCALE_REFUSE_RATIO = 2.0;
-const SCALE_WITHHOLD_RATIO = 1.3;
+const UNIT_CONVERSION_RATIOS = [10, 25.4, 1000];
+const UNIT_RATIO_REL_TOL = 0.2;
 const MIN_PLAUSIBLE_IOS_EXTENT_MM = 5.0;
 const MAX_PLAUSIBLE_IOS_EXTENT_MM = 200.0;
-const MIN_T1_COVERAGE_FRACTION = 0.5;
+const MIN_SMALLER_SCAN_COVERAGE_FRACTION = 0.5;
+
+function findMatchedUnitRatio(ratio) {
+  for (const factor of UNIT_CONVERSION_RATIOS) {
+    if (Math.abs(ratio - factor) / factor <= UNIT_RATIO_REL_TOL) {
+      return factor;
+    }
+  }
+  return null;
+}
 
 function computeMeshScaleMetrics(mesh) {
   const b = mesh.bounds;
@@ -58,7 +67,25 @@ function computeMeshScaleMetrics(mesh) {
     sumSq += rx * rx + ry * ry + rz * rz;
   }
   const rmsRadiusMm = Math.sqrt(sumSq / Math.max(1, n));
-  return { maxExtentMm, diagMm, rmsRadiusMm };
+  let surfaceAreaMm2 = 0;
+  const idx = mesh.indices;
+  const triCount = mesh.triangleCount || Math.floor((idx?.length || 0) / 3);
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idx[t * 3] * 3;
+    const i1 = idx[t * 3 + 1] * 3;
+    const i2 = idx[t * 3 + 2] * 3;
+    const ax = v[i1] - v[i0];
+    const ay = v[i1 + 1] - v[i0 + 1];
+    const az = v[i1 + 2] - v[i0 + 2];
+    const bx = v[i2] - v[i0];
+    const by = v[i2 + 1] - v[i0 + 1];
+    const bz = v[i2 + 2] - v[i0 + 2];
+    const ex = ay * bz - az * by;
+    const ey = az * bx - ax * bz;
+    const ez = ax * by - ay * bx;
+    surfaceAreaMm2 += 0.5 * Math.hypot(ex, ey, ez);
+  }
+  return { maxExtentMm, diagMm, rmsRadiusMm, surfaceAreaMm2 };
 }
 
 function computeTargetCoverageFraction(targetMesh, alignedSourceMesh, maxDistanceMm) {
@@ -107,9 +134,10 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
     / Math.max(1e-9, Math.min(t1Scale.maxExtentMm, t2Scale.maxExtentMm));
   const maxScaleRatio = Math.max(rmsScaleRatio, extentRatio);
 
-  if (maxScaleRatio > SCALE_REFUSE_RATIO) {
+  const matchedUnitFactor = findMatchedUnitRatio(rmsScaleRatio) ?? findMatchedUnitRatio(extentRatio);
+  if (matchedUnitFactor !== null) {
     throw new Error(
-      `Scan unit or scale mismatch: baseline T1 extent (${t1Scale.maxExtentMm.toFixed(2)} mm) and follow-up T2 extent (${t2Scale.maxExtentMm.toFixed(2)} mm) differ by ${maxScaleRatio.toFixed(1)}×. Convert both scans to millimetres before superimposition.`,
+      `Scan unit or scale mismatch: baseline T1 extent (${t1Scale.maxExtentMm.toFixed(2)} mm) and follow-up T2 extent (${t2Scale.maxExtentMm.toFixed(2)} mm) differ by ${maxScaleRatio.toFixed(1)}× (near ${matchedUnitFactor}× unit conversion). Convert both scans to millimetres before superimposition.`,
     );
   }
 
@@ -136,8 +164,9 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
   });
 
   const t1CoveredFraction = computeTargetCoverageFraction(t1Mesh, alignedT2Mesh, maxDistanceMm);
-  const scaleMismatchModerate = maxScaleRatio > SCALE_WITHHOLD_RATIO;
-  const lowT1Coverage = t1CoveredFraction < MIN_T1_COVERAGE_FRACTION;
+  const t2IsSmaller = t2Scale.surfaceAreaMm2 <= t1Scale.surfaceAreaMm2;
+  const smallerScanMatchedFraction = t2IsSmaller ? dist.matchedFraction : t1CoveredFraction;
+  const lowOverlap = smallerScanMatchedFraction < MIN_SMALLER_SCAN_COVERAGE_FRACTION;
   const unitRangeSuspicious =
     t1Scale.maxExtentMm < MIN_PLAUSIBLE_IOS_EXTENT_MM
     || t1Scale.maxExtentMm > MAX_PLAUSIBLE_IOS_EXTENT_MM
@@ -148,8 +177,7 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
     icp.converged
     && icp.trimmedRmsMm <= WEAR_RMS_TOLERANCE_MM
     && dist.matchedVertexCount > 0
-    && !scaleMismatchModerate
-    && !lowT1Coverage;
+    && !lowOverlap;
 
   let wornAreaMm2 = 0;
   let volumeLossMm3 = 0;
@@ -242,14 +270,9 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
       `Scan extent (T1 ${t1Scale.maxExtentMm.toFixed(1)} mm, T2 ${t2Scale.maxExtentMm.toFixed(1)} mm) is outside the expected ${MIN_PLAUSIBLE_IOS_EXTENT_MM}–${MAX_PLAUSIBLE_IOS_EXTENT_MM} mm intraoral scan range; verify both scans are in millimetres.`,
     );
   }
-  if (scaleMismatchModerate) {
+  if (lowOverlap) {
     warnings.push(
-      `Baseline T1 (${t1Scale.maxExtentMm.toFixed(1)} mm) and follow-up T2 (${t2Scale.maxExtentMm.toFixed(1)} mm) extents differ by ${((maxScaleRatio - 1) * 100).toFixed(0)}%; quantitative wear metrics are withheld.`,
-    );
-  }
-  if (lowT1Coverage) {
-    warnings.push(
-      `Follow-up T2 covers only ${(t1CoveredFraction * 100).toFixed(1)}% of baseline T1 surface (< ${(MIN_T1_COVERAGE_FRACTION * 100).toFixed(0)}%); quantitative wear metrics are withheld.`,
+      `Matched surface overlap on the smaller scan is only ${(smallerScanMatchedFraction * 100).toFixed(1)}% (< ${(MIN_SMALLER_SCAN_COVERAGE_FRACTION * 100).toFixed(0)}%); quantitative wear metrics are withheld.`,
     );
   }
   if (!t1Orient.hasConsistentWinding || !t2Orient.hasConsistentWinding) {
@@ -290,6 +313,7 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
       reliable: registrationReliable,
       matchedFractionPct: Number((dist.matchedFraction * 100).toFixed(1)),
       t1CoveredFractionPct: Number((t1CoveredFraction * 100).toFixed(1)),
+      smallerScanMatchedFractionPct: Number((smallerScanMatchedFraction * 100).toFixed(1)),
       t1ExtentMm: Number(t1Scale.maxExtentMm.toFixed(2)),
       t2ExtentMm: Number(t2Scale.maxExtentMm.toFixed(2)),
       scaleRatio: Number(maxScaleRatio.toFixed(3)),

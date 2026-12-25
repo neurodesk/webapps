@@ -521,6 +521,7 @@ async function loadPhantomFiles(files, signal = null) {
   const isNifti = list.length === 1 && /\.nii(\.gz)?$/i.test(list[0].name);
   let bytes;
   let name;
+  let seriesWarning = null;
   if (isNifti) {
     assertNiftiFileSize(list[0]);
     bytes = new Uint8Array(await list[0].arrayBuffer());
@@ -528,7 +529,9 @@ async function loadPhantomFiles(files, signal = null) {
   } else {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
-    const nii = selectSingleConvertedVolume(out);
+    const selected = await selectSingleConvertedVolume(out);
+    const nii = selected.file;
+    seriesWarning = selected.warning;
     assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
@@ -536,6 +539,9 @@ async function loadPhantomFiles(files, signal = null) {
 
   const sha256 = await sha256Hex(bytes);
   const vol = await decodeNiftiVolume(bytes, { signal });
+  if (seriesWarning) {
+    vol.warnings = [seriesWarning, ...(vol.warnings || [])];
+  }
   signal?.throwIfAborted();
   runSeq += 1;
   activeWorkerCancel?.();
@@ -563,7 +569,11 @@ async function loadPhantomFiles(files, signal = null) {
   updateProtocolReadout();
   updateRunButton();
   renderQaCanvas();
-  status(`Loaded CBCT volume "${name}" (${vol.dims.join('×')} vox).`);
+  for (const w of vol.warnings || []) {
+    log.log(w, 'warn');
+  }
+  const warnSuffix = vol.warnings?.length ? ` · ${vol.warnings[0]}` : '';
+  status(`Loaded CBCT volume "${name}" (${vol.dims.join('×')} vox).${warnSuffix}`);
 }
 
 function readOptionsFromUi() {
@@ -710,6 +720,17 @@ async function loadProtocolFile(file) {
   }
   activeProtocol = validateQaProtocol(parsed);
   protocolSource = 'custom';
+  runSeq += 1;
+  activeWorkerCancel?.();
+  lastRun = null;
+  results.render({});
+  $('reportView').replaceChildren();
+  $('outputSection').open = false;
+  if (viewMode === 'report') {
+    viewMode = 'qa';
+    toolbar.setActive(viewMode);
+    updateViewMode();
+  }
   updateProtocolReadout();
   renderQaCanvas();
   status(`Loaded QA ROI protocol "${activeProtocol.name || file.name}".`);

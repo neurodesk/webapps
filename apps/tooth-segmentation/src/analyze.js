@@ -234,6 +234,199 @@ function grayscaleUnderlay(values) {
   return out;
 }
 
+function solveLinear3x3(A, b) {
+  const M = [
+    [A[0][0], A[0][1], A[0][2], b[0]],
+    [A[1][0], A[1][1], A[1][2], b[1]],
+    [A[2][0], A[2][1], A[2][2], b[2]],
+  ];
+  for (let col = 0; col < 3; col++) {
+    let pivot = col;
+    let maxAbs = Math.abs(M[col][col]);
+    for (let r = col + 1; r < 3; r++) {
+      const v = Math.abs(M[r][col]);
+      if (v > maxAbs) {
+        maxAbs = v;
+        pivot = r;
+      }
+    }
+    if (maxAbs < 1e-10) return null;
+    if (pivot !== col) {
+      const tmp = M[col];
+      M[col] = M[pivot];
+      M[pivot] = tmp;
+    }
+    const diag = M[col][col];
+    for (let r = col + 1; r < 3; r++) {
+      const factor = M[r][col] / diag;
+      for (let c = col; c < 4; c++) {
+        M[r][c] -= factor * M[col][c];
+      }
+    }
+  }
+  const x = [0, 0, 0];
+  for (let r = 2; r >= 0; r--) {
+    let sum = M[r][3];
+    for (let c = r + 1; c < 3; c++) {
+      sum -= M[r][c] * x[c];
+    }
+    x[r] = sum / M[r][r];
+  }
+  return x.every(Number.isFinite) ? x : null;
+}
+
+/**
+ * Estimate the bilateral arch midline RAS X from the anterior curvature / symmetry axis
+ * of the detected tooth candidates rather than from min/max X extents.
+ * Returns { reliable: boolean, x: number | null, reason: string | null }.
+ */
+function estimateArchMidlineX(selected) {
+  if (selected.length < 4) {
+    return { reliable: false, x: null, reason: "fewer than 4 candidates" };
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let sumX = 0;
+  let sumY = 0;
+  for (const s of selected) {
+    if (s.x < minX) minX = s.x;
+    if (s.x > maxX) maxX = s.x;
+    if (s.y < minY) minY = s.y;
+    if (s.y > maxY) maxY = s.y;
+    sumX += s.x;
+    sumY += s.y;
+  }
+  const xSpan = maxX - minX;
+  const ySpan = maxY - minY;
+  if (xSpan < 10 || ySpan < 4) {
+    return { reliable: false, x: null, reason: "insufficient arch span" };
+  }
+
+  // Fit y = a * u^2 + b * u + c where u = x - meanX (in RAS, +Y is anterior so a dental arch is concave: a < 0).
+  const meanX = sumX / selected.length;
+  const meanY = sumY / selected.length;
+  let s0 = 0;
+  let s1 = 0;
+  let s2 = 0;
+  let s3 = 0;
+  let s4 = 0;
+  let t0 = 0;
+  let t1 = 0;
+  let t2 = 0;
+  for (const s of selected) {
+    const u = s.x - meanX;
+    const u2 = u * u;
+    s0 += 1;
+    s1 += u;
+    s2 += u2;
+    s3 += u2 * u;
+    s4 += u2 * u2;
+    t0 += s.y;
+    t1 += u * s.y;
+    t2 += u2 * s.y;
+  }
+  const coeffs = solveLinear3x3(
+    [
+      [s4, s3, s2],
+      [s3, s2, s1],
+      [s2, s1, s0],
+    ],
+    [t2, t1, t0],
+  );
+  if (!coeffs) {
+    return { reliable: false, x: null, reason: "degenerate arch geometry" };
+  }
+  const [a, b, c] = coeffs;
+  if (a >= -0.002) {
+    return { reliable: false, x: null, reason: "no anterior arch curvature" };
+  }
+
+  let ssTot = 0;
+  let ssRes = 0;
+  for (const s of selected) {
+    const u = s.x - meanX;
+    const pred = a * u * u + b * u + c;
+    ssRes += (s.y - pred) ** 2;
+    ssTot += (s.y - meanY) ** 2;
+  }
+  const r2 = ssTot > 1e-6 ? 1 - ssRes / ssTot : 0;
+  if (r2 < 0.45) {
+    return { reliable: false, x: null, reason: "irregular candidate distribution" };
+  }
+
+  const xParab = meanX - b / (2 * a);
+  if (xParab <= minX + 1.0 || xParab >= maxX - 1.0) {
+    return { reliable: false, x: null, reason: "one-sided arch" };
+  }
+
+  const rightSide = selected.filter((s) => s.x > xParab + 0.5);
+  const leftSide = selected.filter((s) => s.x < xParab - 0.5);
+  if (rightSide.length < 2 || leftSide.length < 2) {
+    return { reliable: false, x: null, reason: "one-sided or incomplete arch" };
+  }
+
+  // Refine with a symmetric anterior incisor pair straddling the parabola vertex when present.
+  const frontBandY = maxY - Math.min(6.0, ySpan * 0.3);
+  const frontRight = rightSide
+    .filter((s) => s.y >= frontBandY && s.x - xParab <= 12)
+    .sort((p, q) => (p.x - xParab) - (q.x - xParab))[0];
+  const frontLeft = leftSide
+    .filter((s) => s.y >= frontBandY && xParab - s.x <= 12)
+    .sort((p, q) => (xParab - p.x) - (xParab - q.x))[0];
+
+  let estX = xParab;
+  if (frontRight && frontLeft) {
+    const dR = frontRight.x - xParab;
+    const dL = xParab - frontLeft.x;
+    if (dR + dL <= 14 && Math.abs(dR - dL) <= 3.5 && Math.abs(frontRight.y - frontLeft.y) <= 5) {
+      estX = 0.5 * (frontLeft.x + frontRight.x);
+    }
+  }
+
+  return { reliable: true, x: estX, reason: null };
+}
+
+function resolveMidlineSetting(midline, midlineMode) {
+  if (midlineMode === "manual") {
+    const num = typeof midline === "string" ? Number(midline.trim()) : Number(midline);
+    if (!Number.isFinite(num) || num < -1000 || num > 1000) {
+      throw new Error("Manual midline RAS X must be a finite number between -1000 and 1000 mm.");
+    }
+    return { source: "manual", value: num };
+  }
+  if (midline === undefined || midline === null) {
+    return { source: "auto", value: null };
+  }
+  if (typeof midline === "string") {
+    const trimmed = midline.trim();
+    if (!trimmed || trimmed.toLowerCase() === "auto") {
+      return { source: "auto", value: null };
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < -1000 || num > 1000) {
+      throw new Error("Midline RAS X must be blank (Auto) or a finite number between -1000 and 1000 mm.");
+    }
+    return { source: "manual", value: num };
+  }
+  if (typeof midline === "number") {
+    if (!Number.isFinite(midline)) {
+      return { source: "auto", value: null };
+    }
+    // Preserve backward compatibility with callers passing default { midline: 0, midlineMode: "auto" }
+    // while ensuring any non-zero supplied midline always overrides auto mode.
+    if (midlineMode === "auto" && midline === 0) {
+      return { source: "auto", value: null };
+    }
+    if (midline < -1000 || midline > 1000) {
+      throw new Error("Midline RAS X must be between -1000 and 1000 mm.");
+    }
+    return { source: "manual", value: midline };
+  }
+  return { source: "auto", value: null };
+}
+
 export async function analyze({ image }, { threshold, minimum, separation, arch, midline, midlineMode }) {
   const grid = await volume(image[0]);
   const size = voxelSize(grid);
@@ -242,46 +435,51 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
   const selected = seeds.filter((s) => s.n * size >= minimum);
   if (!selected.length) throw new Error("No tooth candidates. Review threshold and minimum size.");
 
-  let minX = Infinity;
-  let maxX = -Infinity;
-  for (const s of selected) {
-    if (s.x < minX) minX = s.x;
-    if (s.x > maxX) maxX = s.x;
-  }
-  const archCenterX = 0.5 * (minX + maxX);
-  const useAutoMidline =
-    midlineMode === "auto"
-      ? true
-      : midlineMode === "manual"
-        ? false
-        : !Number.isFinite(midline);
-  const effectiveMidline = useAutoMidline ? archCenterX : midline;
+  const midlineSetting = resolveMidlineSetting(midline, midlineMode);
+  const autoEstimate = estimateArchMidlineX(selected);
+  const useAutoMidline = midlineSetting.source === "auto";
+  const effectiveMidline = useAutoMidline ? autoEstimate.x : midlineSetting.value;
+  const omitForUncertainMidline = arch !== "unassigned" && useAutoMidline && !autoEstimate.reliable;
 
   const rows = [];
   const remap = new Uint16Array(seeds.length + 1);
-  let rightCount = 0;
-  let leftCount = 0;
-  for (const right of [true, false]) {
-    const quadrant = arch === "upper" ? (right ? 1 : 2) : right ? 4 : 3;
-    const group = selected
-      .filter((s) => s.x >= effectiveMidline === right)
-      .sort((a, b) => b.y - a.y || Math.abs(a.x - effectiveMidline) - Math.abs(b.x - effectiveMidline));
-    if (right) rightCount = group.length;
-    else leftCount = group.length;
-    group.forEach((s, k) => {
-      const fdi = arch !== "unassigned" && group.length <= 8 ? 10 * quadrant + k + 1 : null;
-      const value = fdi ?? 100 + rows.length;
+  if (omitForUncertainMidline) {
+    const ordered = [...selected].sort((a, b) => b.y - a.y || b.x - a.x);
+    ordered.forEach((s) => {
+      const value = 100 + rows.length;
       remap[labels[s.i]] = value;
       rows.push([
         value,
-        fdi,
-        arch === "unassigned" ? "partial arch" : group.length === 8 ? "review" : "incomplete or extra candidates",
+        null,
+        "midline uncertain",
         s.n * size,
         s.x,
         s.y,
         s.z,
       ]);
     });
+  } else {
+    const splitX = effectiveMidline ?? 0;
+    for (const right of [true, false]) {
+      const quadrant = arch === "upper" ? (right ? 1 : 2) : right ? 4 : 3;
+      const group = selected
+        .filter((s) => s.x >= splitX === right)
+        .sort((a, b) => b.y - a.y || Math.abs(a.x - splitX) - Math.abs(b.x - splitX));
+      group.forEach((s, k) => {
+        const fdi = arch !== "unassigned" && group.length <= 8 ? 10 * quadrant + k + 1 : null;
+        const value = fdi ?? 100 + rows.length;
+        remap[labels[s.i]] = value;
+        rows.push([
+          value,
+          fdi,
+          arch === "unassigned" ? "partial arch" : group.length === 8 ? "review" : "incomplete or extra candidates",
+          s.n * size,
+          s.x,
+          s.y,
+          s.z,
+        ]);
+      });
+    }
   }
   const canonicalTeeth = labels.map((v) => remap[v]);
   const teeth = mapLabelsBack(canonicalTeeth);
@@ -291,13 +489,16 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
   const manualOffsetWarning =
     !useAutoMidline
     && arch !== "unassigned"
-    && (Math.abs(effectiveMidline - archCenterX) > 3 || rightCount === 0 || leftCount === 0);
+    && autoEstimate.reliable
+    && Math.abs(effectiveMidline - autoEstimate.x) > 4;
 
   let note;
   if (arch === "unassigned") {
     note = "Partial arch. Review the candidate masks. FDI numbers are omitted.";
+  } else if (omitForUncertainMidline) {
+    note = `Automatic midline could not be determined reliably (${autoEstimate.reason}); FDI numbers are omitted. Enter a manual Midline RAS X in More settings if known.`;
   } else if (manualOffsetWarning) {
-    note = `Warning: manual midline X = ${effectiveMidline.toFixed(1)} mm is offset from the detected arch centre (X = ${archCenterX.toFixed(1)} mm); use Auto midline or adjust Midline in More settings. Provisional numbering assumes a complete, level arch.`;
+    note = `Warning: manual midline X = ${effectiveMidline.toFixed(1)} mm differs from the estimated arch midline (X = ${autoEstimate.x.toFixed(1)} mm); verify Midline RAS X in More settings. Provisional numbering assumes a complete, level arch.`;
   } else if (useAutoMidline) {
     note = `Provisional numbering uses detected arch midline X = ${effectiveMidline.toFixed(1)} mm (adjust in More settings) and assumes a complete, level arch. Check every mask and number.`;
   } else {
@@ -317,8 +518,9 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
     note,
     details: {
       midlineSource: useAutoMidline ? "auto" : "manual",
-      effectiveMidlineMm: Number(effectiveMidline.toFixed(2)),
-      detectedArchCenterXMm: Number(archCenterX.toFixed(2)),
+      midlineReliable: useAutoMidline ? autoEstimate.reliable : true,
+      effectiveMidlineMm: Number.isFinite(effectiveMidline) ? Number(effectiveMidline.toFixed(2)) : null,
+      estimatedArchMidlineXMm: autoEstimate.reliable ? Number(autoEstimate.x.toFixed(2)) : null,
     },
   };
 }

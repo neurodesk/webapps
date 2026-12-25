@@ -261,6 +261,7 @@ async function loadCbctFiles(files, signal = null) {
   const isNifti = list.length === 1 && /\.nii(\.gz)?$/i.test(list[0].name);
   let bytes;
   let name;
+  let seriesWarning = null;
   if (isNifti) {
     assertNiftiFileSize(list[0]);
     bytes = new Uint8Array(await list[0].arrayBuffer());
@@ -269,7 +270,9 @@ async function loadCbctFiles(files, signal = null) {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
     if (myLoadSeq !== loadSeq || signal?.aborted) return false;
-    const nii = selectSingleConvertedVolume(out);
+    const selected = await selectSingleConvertedVolume(out);
+    const nii = selected.file;
+    seriesWarning = selected.warning;
     assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
@@ -280,6 +283,9 @@ async function loadCbctFiles(files, signal = null) {
   if (myLoadSeq !== loadSeq || signal?.aborted) return false;
   const vol = await decodeNiftiVolume(bytes, { signal });
   if (myLoadSeq !== loadSeq || signal?.aborted) return false;
+  if (seriesWarning) {
+    vol.warnings = [seriesWarning, ...(vol.warnings || [])];
+  }
 
   runSeq += 1;
   abortActiveRun();
@@ -308,7 +314,11 @@ async function loadCbctFiles(files, signal = null) {
   $('fileInfo').textContent = `${name} (${vol.dims.join('×')} vox)`;
   updateRunButton();
   renderMprCanvas();
-  status(`Loaded CBCT volume "${name}" (${vol.dims.join('×')} vox).`);
+  for (const w of vol.warnings || []) {
+    log.log(w, 'warn');
+  }
+  const warnSuffix = vol.warnings?.length ? ` · ${vol.warnings[0]}` : '';
+  status(`Loaded CBCT volume "${name}" (${vol.dims.join('×')} vox).${warnSuffix}`);
   return true;
 }
 

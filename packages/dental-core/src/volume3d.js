@@ -72,22 +72,174 @@ export function assertTotalInputSize(files, maxBytes = MAX_NIFTI_FILE_BYTES) {
   return total;
 }
 
+function parseNiftiHeaderDims(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < NIFTI_HEADER_SIZE) {
+    return null;
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, NIFTI_HEADER_SIZE);
+  let littleEndian;
+  if (dv.getInt32(0, true) === NIFTI_HEADER_SIZE) {
+    littleEndian = true;
+  } else if (dv.getInt32(0, false) === NIFTI_HEADER_SIZE) {
+    littleEndian = false;
+  } else {
+    return null;
+  }
+  const ndim = dv.getInt16(40, littleEndian);
+  if (ndim < 2 || ndim > 7) {
+    return null;
+  }
+  const nx = dv.getInt16(42, littleEndian);
+  const ny = dv.getInt16(44, littleEndian);
+  const nz = ndim >= 3 ? dv.getInt16(46, littleEndian) : 1;
+  if (nx <= 0 || ny <= 0 || nz <= 0) {
+    return null;
+  }
+  return [nx, ny, nz];
+}
+
+async function gunzipHeaderPrefix(bytes, minBytes = NIFTI_HEADER_SIZE) {
+  if (typeof DecompressionStream !== 'function') {
+    return null;
+  }
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  const reader = ds.readable.getReader();
+  let stopped = false;
+
+  const writePromise = (async () => {
+    try {
+      const chunkSize = 4096;
+      for (let off = 0; off < bytes.byteLength; off += chunkSize) {
+        if (stopped) break;
+        await writer.write(bytes.subarray(off, Math.min(off + chunkSize, bytes.byteLength)));
+      }
+      if (!stopped) {
+        await writer.close();
+      }
+    } catch {
+      // Expected when the reader cancels early once the header prefix is collected.
+    }
+  })();
+
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < minBytes) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } catch {
+    // Truncated compressed tail is fine once minBytes uncompressed header bytes were read.
+  } finally {
+    stopped = true;
+    await Promise.allSettled([
+      reader.cancel().catch(() => {}),
+      writer.abort().catch(() => {}),
+    ]);
+    reader.releaseLock();
+    await writePromise.catch(() => {});
+  }
+
+  if (total < minBytes) {
+    return null;
+  }
+  const out = new Uint8Array(minBytes);
+  let cursor = 0;
+  for (const c of chunks) {
+    const take = Math.min(c.byteLength, minBytes - cursor);
+    out.set(c.subarray(0, take), cursor);
+    cursor += take;
+    if (cursor >= minBytes) break;
+  }
+  return out;
+}
+
 /**
- * Require exactly one NIfTI volume from a file/DICOM conversion list.
- * Refuses empty or multi-series results instead of silently dropping extra volumes.
+ * Inspect only the 348-byte NIfTI-1 header of a File, Blob, Uint8Array, or descriptor object
+ * to obtain its [nx, ny, nz] dimensions without decoding the full voxel payload.
  */
-export function selectSingleConvertedVolume(volumes) {
+export async function peekNiftiHeaderDims(entry) {
+  if (!entry) {
+    return null;
+  }
+  if (
+    Array.isArray(entry.dims)
+    && entry.dims.length >= 3
+    && entry.dims.slice(0, 3).every((v) => Number.isFinite(v) && v > 0)
+  ) {
+    return [entry.dims[0], entry.dims[1], entry.dims[2]];
+  }
+  let head = null;
+  if (entry instanceof Uint8Array) {
+    head = entry.subarray(0, Math.min(entry.byteLength, 32768));
+  } else if (typeof entry.slice === 'function') {
+    const ab = await entry.slice(0, 32768).arrayBuffer();
+    head = new Uint8Array(ab);
+  } else if (typeof entry.arrayBuffer === 'function') {
+    const ab = await entry.arrayBuffer();
+    head = new Uint8Array(ab, 0, Math.min(ab.byteLength, 32768));
+  }
+  if (!head || head.byteLength < 2) {
+    return null;
+  }
+  if (isGzipBytes(head)) {
+    const inflated = await gunzipHeaderPrefix(head, NIFTI_HEADER_SIZE);
+    return inflated ? parseNiftiHeaderDims(inflated) : null;
+  }
+  return parseNiftiHeaderDims(head);
+}
+
+/**
+ * Require exactly one real 3D NIfTI volume from a file/DICOM conversion list.
+ * When extra converted items are single- or few-slice localizer/scout images (min dim < minSlices)
+ * and exactly one real 3D volume remains, returns that volume with a warning naming the ignored scout(s).
+ * Refuses empty results or two or more real 3D volumes instead of silently dropping extra series.
+ */
+export async function selectSingleConvertedVolume(volumes, { minSlices = 8 } = {}) {
   const list = Array.from(volumes || []);
   if (list.length === 0) {
     throw new Error('dcm2niix did not produce a NIfTI volume.');
   }
-  if (list.length > 1) {
-    const names = list.map((f) => f?.name || 'unnamed').join(', ');
-    throw new Error(
-      `Selection produced ${list.length} volumes (${names}); choose one NIfTI file or one DICOM series.`,
-    );
+  if (list.length === 1) {
+    return { file: list[0], ignored: [], warning: null };
   }
-  return list[0];
+
+  const inspected = await Promise.all(
+    list.map(async (entry) => ({ entry, dims: await peekNiftiHeaderDims(entry) })),
+  );
+  const real = [];
+  const scouts = [];
+  for (const item of inspected) {
+    const isScout = item.dims !== null && Math.min(item.dims[0], item.dims[1], item.dims[2]) < minSlices;
+    if (isScout) {
+      scouts.push(item);
+    } else {
+      real.push(item);
+    }
+  }
+
+  if (real.length === 1 && scouts.length > 0) {
+    const chosen = real[0];
+    const ignoredDesc = scouts
+      .map((s) => `${s.entry?.name || 'unnamed'} (${s.dims.join('×')})`)
+      .join(', ');
+    const chosenName = chosen.entry?.name || 'unnamed';
+    const chosenDims = chosen.dims ? ` (${chosen.dims.join('×')})` : '';
+    const warning = `Ignored ${scouts.length === 1 ? 'scout/localizer image' : `${scouts.length} scout/localizer images`} (${ignoredDesc}); loaded 3D volume "${chosenName}"${chosenDims}.`;
+    return {
+      file: chosen.entry,
+      ignored: scouts.map((s) => s.entry),
+      warning,
+    };
+  }
+
+  const names = list.map((f) => f?.name || 'unnamed').join(', ');
+  throw new Error(
+    `Selection produced ${list.length} volumes (${names}); choose one NIfTI file or one DICOM series.`,
+  );
 }
 
 /**
@@ -726,12 +878,16 @@ export function axisOrientationLabels(vec) {
   return vec[2] >= 0 ? { neg: 'I', pos: 'S' } : { neg: 'S', pos: 'I' };
 }
 
+function isAffineLike(affine) {
+  return (Array.isArray(affine) || ArrayBuffer.isView(affine)) && affine.length >= 12;
+}
+
 /**
  * Derive screen-edge anatomical orientation letters ({ left, right, top, bottom }) for a raw
  * orthogonal slice returned by `extractOrthoSlice(vol, plane, index)`.
  */
 export function deriveOrthoOrientationLabels(affine, plane = 'axial') {
-  if (!Array.isArray(affine) || affine.length < 12) {
+  if (!isAffineLike(affine)) {
     if (plane === 'coronal') return { left: 'L', right: 'R', top: 'S', bottom: 'I' };
     if (plane === 'sagittal') return { left: 'P', right: 'A', top: 'S', bottom: 'I' };
     return { left: 'L', right: 'R', top: 'A', bottom: 'P' };
@@ -772,7 +928,7 @@ const AXIS_PERMUTATIONS = [
  * Map world RAS+ axes (R=0, A=1, S=2) bijectively to the closest array axes (0, 1, 2) and signs (+1/-1).
  */
 export function resolveAnatomicalAxes(affine) {
-  if (!Array.isArray(affine) || affine.length < 12) {
+  if (!isAffineLike(affine)) {
     return {
       r: { axis: 0, sign: 1 },
       a: { axis: 1, sign: 1 },
@@ -1284,6 +1440,108 @@ export function traceTubularCenterline(vol, startVox, endVox, {
     );
   }
 
+  // Scale default expansion budget with voxel density (0.125 mm^3 = 0.5 mm isotropic reference)
+  // so high-resolution 0.2-0.25 mm CBCT scans do not exhaust a fixed 400k-voxel budget.
+  const voxelVolMm3 = Math.max(1e-4, sx * sy * sz);
+  const densityScale = Math.max(1, 0.125 / voxelVolMm3);
+  const effectiveMaxExpanded = Number.isFinite(maxExpanded)
+    ? Math.max(0, Math.floor(maxExpanded))
+    : Math.min(bSize, Math.min(4_000_000, Math.round(400_000 * densityScale)));
+
+  const xy = nx * ny;
+  const vData = vol.data;
+
+  // Coarse (~1 mm) min-pooled reachability pre-check on large ROIs when using the default budget:
+  // if every path between start and end must tunnel through more than 6 mm of solid cortical bone
+  // (voxels > targetIntensity + 650), abort early instead of spending millions of A* expansions.
+  if (!Number.isFinite(maxExpanded) && bSize > 400_000 && !(s[0] === e[0] && s[1] === e[1] && s[2] === e[2])) {
+    const strideX = Math.max(1, Math.round(1.0 / Math.max(0.05, sx)));
+    const strideY = Math.max(1, Math.round(1.0 / Math.max(0.05, sy)));
+    const strideZ = Math.max(1, Math.round(1.0 / Math.max(0.05, sz)));
+    const gx = Math.ceil(bx / strideX);
+    const gy = Math.ceil(by / strideY);
+    const gz = Math.ceil(bz / strideZ);
+    const gSize = gx * gy * gz;
+    const boneCutoff = targetIntensity + 650;
+    const blockFree = new Uint8Array(gSize);
+
+    for (let kz = 0; kz < bz; kz++) {
+      if ((kz & 15) === 0) checkAbort(signal);
+      const gk = Math.floor(kz / strideZ) * gx * gy;
+      const vzOff = (z0 + kz) * xy;
+      for (let ky = 0; ky < by; ky++) {
+        const gj = gk + Math.floor(ky / strideY) * gx;
+        const vyOff = vzOff + (y0 + ky) * nx + x0;
+        for (let kx = 0; kx < bx; kx++) {
+          if (vData[vyOff + kx] <= boneCutoff) {
+            blockFree[gj + Math.floor(kx / strideX)] = 1;
+          }
+        }
+      }
+    }
+
+    const gStart = Math.floor((s[0] - x0) / strideX)
+      + Math.floor((s[1] - y0) / strideY) * gx
+      + Math.floor((s[2] - z0) / strideZ) * gx * gy;
+    const gEnd = Math.floor((e[0] - x0) / strideX)
+      + Math.floor((e[1] - y0) / strideY) * gx
+      + Math.floor((e[2] - z0) / strideZ) * gx * gy;
+
+    const MAX_CORTICAL_BLOCKS = 6;
+    const gDist = new Uint8Array(gSize);
+    gDist.fill(255);
+    const buckets = Array.from({ length: MAX_CORTICAL_BLOCKS + 1 }, () => []);
+    const startCost = blockFree[gStart] ? 0 : 1;
+    if (startCost <= MAX_CORTICAL_BLOCKS) {
+      gDist[gStart] = startCost;
+      buckets[startCost].push(gStart);
+    }
+    let coarseReachable = gStart === gEnd;
+    for (let cost = 0; cost <= MAX_CORTICAL_BLOCKS && !coarseReachable; cost++) {
+      const q = buckets[cost];
+      for (let qi = 0; qi < q.length; qi++) {
+        const cur = q[qi];
+        if (gDist[cur] < cost) continue;
+        if (cur === gEnd) {
+          coarseReachable = true;
+          break;
+        }
+        const czG = Math.floor(cur / (gx * gy));
+        const remG = cur - czG * gx * gy;
+        const cyG = Math.floor(remG / gx);
+        const cxG = remG - cyG * gx;
+        for (let dz = -1; dz <= 1; dz++) {
+          const uz = czG + dz;
+          if (uz < 0 || uz >= gz) continue;
+          for (let dy = -1; dy <= 1; dy++) {
+            const uy = cyG + dy;
+            if (uy < 0 || uy >= gy) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0 && dz === 0) continue;
+              const ux = cxG + dx;
+              if (ux < 0 || ux >= gx) continue;
+              const nid = ux + uy * gx + uz * gx * gy;
+              const nc = cost + (blockFree[nid] ? 0 : 1);
+              if (nc <= MAX_CORTICAL_BLOCKS && nc < gDist[nid]) {
+                gDist[nid] = nc;
+                buckets[nc].push(nid);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!coarseReachable) {
+      return {
+        pointsMm: [voxelToWorld(vol.affine, s[0], s[1], s[2]), voxelToWorld(vol.affine, e[0], e[1], e[2])],
+        expandedVoxels: 0,
+        maxExpanded: effectiveMaxExpanded,
+        reachedTarget: false,
+      };
+    }
+  }
+
   const bIdx = (x, y, z) => (x - x0) + (y - y0) * bx + (z - z0) * bx * by;
   const distArr = new Float32Array(bSize);
   distArr.fill(Infinity);
@@ -1294,14 +1552,6 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   const startId = bIdx(s[0], s[1], s[2]);
   const endId = bIdx(e[0], e[1], e[2]);
   distArr[startId] = 0;
-
-  // Scale default expansion budget with voxel density (0.125 mm^3 = 0.5 mm isotropic reference)
-  // so high-resolution 0.2-0.25 mm CBCT scans do not exhaust a fixed 400k-voxel budget.
-  const voxelVolMm3 = Math.max(1e-4, sx * sy * sz);
-  const densityScale = Math.max(1, 0.125 / voxelVolMm3);
-  const effectiveMaxExpanded = Number.isFinite(maxExpanded)
-    ? Math.max(0, Math.floor(maxExpanded))
-    : Math.min(bSize, Math.min(4_000_000, Math.round(400_000 * densityScale)));
 
   const heap = new MinHeap();
   const startH = Math.hypot((s[0] - e[0]) * sx, (s[1] - e[1]) * sy, (s[2] - e[2]) * sz);
@@ -1318,8 +1568,6 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   }
 
   const invSigma = 1 / Math.max(25, intensitySigma);
-  const xy = nx * ny;
-  const vData = vol.data;
   const ex = e[0];
   const ey = e[1];
   const ez = e[2];

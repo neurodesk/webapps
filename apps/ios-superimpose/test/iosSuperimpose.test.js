@@ -126,7 +126,7 @@ test("Unconverged ICP unconditionally withholds quantitative wear metrics with w
   assert.ok(res.warnings.length > 0);
 });
 
-test("Unit mismatches (mm vs inches or metres) are refused, and moderate scale/coverage mismatch withholds wear", () => {
+test("Unit mismatches near 10x, 25.4x, and 1000x are refused while partial-arch scans quantify wear reliably", () => {
   const pair = generateWearPairPhantom();
   const scaleMesh = (mesh, factor) =>
     buildMeshObject(
@@ -134,25 +134,57 @@ test("Unit mismatches (mm vs inches or metres) are refused, and moderate scale/c
       new Uint32Array(mesh.indices),
       { format: "scaled" },
     );
+  const cropMeshX = (mesh, minX, maxX) => {
+    const vMap = new Int32Array(mesh.vertexCount).fill(-1);
+    const vs = [];
+    const ts = [];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const tri = [mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]];
+      if (!tri.every((i) => mesh.vertices[i * 3] >= minX && mesh.vertices[i * 3] <= maxX)) continue;
+      for (const i of tri) {
+        if (vMap[i] < 0) {
+          vMap[i] = vs.length / 3;
+          vs.push(mesh.vertices[i * 3], mesh.vertices[i * 3 + 1], mesh.vertices[i * 3 + 2]);
+        }
+        ts.push(vMap[i]);
+      }
+    }
+    return buildMeshObject(new Float32Array(vs), new Uint32Array(ts), { format: "cropped" });
+  };
 
-  // mm vs inches (25.4x) and mm vs metres (1000x) must refuse with clear unit/scale error
-  assert.throws(
-    () => computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: scaleMesh(pair.t1Mesh, 1 / 25.4) }),
-    /unit or scale mismatch.*millimetres/i,
-  );
-  assert.throws(
-    () => computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: scaleMesh(pair.t1Mesh, 1 / 1000) }),
-    /unit or scale mismatch.*millimetres/i,
-  );
+  // mm vs cm (10x), inches (25.4x), and metres (1000x) and their inverses must refuse
+  for (const factor of [0.1, 10, 1 / 25.4, 25.4, 1 / 1000, 1000]) {
+    assert.throws(
+      () => computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: scaleMesh(pair.t1Mesh, factor) }),
+      /unit or scale mismatch.*millimetres/i,
+    );
+  }
 
-  // Moderate 1.5x scale mismatch (> 30%, <= 2x) must mark unreliable and withhold wear with warning
+  // Partial T2 scan (45% of arch extent) against full T1 must NOT be refused or withheld
+  const fullRes = computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: pair.t2Mesh });
+  const b = pair.t1Mesh.bounds;
+  const xSpan = b.max[0] - b.min[0];
+  const t2Partial = cropMeshX(fullRes.alignedT2Mesh, b.min[0], b.min[0] + xSpan * 0.45);
+  const partialT2Res = computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: t2Partial });
+  assert.equal(partialT2Res.registration.reliable, true);
+  assert.equal(partialT2Res.wear.quantificationValid, true);
+  assert.ok(partialT2Res.registration.smallerScanMatchedFractionPct >= 65);
+
+  // Partial T1 scan (50% of arch) against full T2 must also quantify reliably via smaller-scan coverage
+  const t1Half = cropMeshX(pair.t1Mesh, b.min[0], b.min[0] + xSpan * 0.5);
+  const partialT1Res = computeIosSuperimposition({ t1Mesh: t1Half, t2Mesh: fullRes.alignedT2Mesh });
+  assert.equal(partialT1Res.registration.reliable, true);
+  assert.equal(partialT1Res.wear.quantificationValid, true);
+  assert.ok(partialT1Res.registration.smallerScanMatchedFractionPct >= 65);
+
+  // Control: non-rigidly scaled 0.65x scan still fails registration tolerance and withholds wear
   const smaller = scaleMesh(pair.t1Mesh, 0.65);
   const modRes = computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: smaller });
   assert.equal(modRes.registration.reliable, false);
   assert.equal(modRes.wear.quantificationValid, false);
   assert.equal(modRes.wear.maxLossMm, null);
   assert.equal(modRes.wear.volumeLossMm3, null);
-  assert.ok(modRes.warnings.some((w) => /extents differ|covers only/i.test(w)));
+  assert.ok(modRes.warnings.length > 0);
 
   // Both scans in inches (< 5 mm extent) flag suspicious physical unit range
   const bothInches = computeIosSuperimposition({

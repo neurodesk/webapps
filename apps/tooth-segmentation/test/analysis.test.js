@@ -105,10 +105,91 @@ test("Auto midline preserves FDI numbers for off-center scans and manual offset 
   assert.deepEqual(c0Res.tables.metrics.rows.map((r) => r[1]), [41, 42, 31, 32]);
   assert.match(s6Res.note, /detected arch midline X =/i);
 
-  // Manual midline at X = 0 on the +6 mm shifted arch warns explicitly about the offset
+  // Manual midline at X = 0 on the +6 mm shifted arch warns explicitly about the offset without recommending Auto
   const manualRes = await analyze(
     { image: makeNiiFile([nx, ny, nz], shift6Aff, data) },
-    { arch: "lower", threshold: 1500, minimum: 10, separation: 4, midlineMode: "manual", midline: 0 },
+    { arch: "lower", threshold: 1500, minimum: 10, separation: 4, midline: "0" },
   );
-  assert.match(manualRes.note, /Warning: manual midline X = 0\.0 mm is offset/i);
+  assert.match(manualRes.note, /Warning: manual midline X = 0\.0 mm differs/i);
+  assert.doesNotMatch(manualRes.note, /use Auto/i);
+});
+
+test("Auto midline uses anterior arch symmetry on asymmetric arches, omits FDI on one-sided arches, and respects manual midline", async () => {
+  const pos = {
+    1: [3.2, 36],
+    2: [9.5, 34],
+    3: [15.5, 30],
+    4: [20, 24],
+    5: [23.5, 17],
+    6: [27, 9],
+    7: [30, 0],
+    8: [32, -9],
+  };
+  const makeArchFile = (rightNums, leftNums, shiftX = 0) => {
+    const dims = [110, 80, 14];
+    const data = new Float32Array(dims[0] * dims[1] * dims[2]);
+    const teeth = [
+      ...rightNums.map((n) => ({ fdi: 40 + n, x: pos[n][0], y: pos[n][1] })),
+      ...leftNums.map((n) => ({ fdi: 30 + n, x: -pos[n][0], y: pos[n][1] })),
+    ];
+    for (const t of teeth) {
+      for (let k = 4; k <= 9; k++) {
+        for (let j = 0; j < dims[1]; j++) {
+          for (let i = 0; i < dims[0]; i++) {
+            const x = i - 55;
+            const y = j - 35;
+            if (Math.hypot(x - t.x, y - t.y) <= 2.4) {
+              data[i + j * dims[0] + k * dims[0] * dims[1]] = 2000;
+            }
+          }
+        }
+      }
+    }
+    const aff = [1, 0, 0, -55 + shiftX, 0, 1, 0, -35, 0, 0, 1, -7, 0, 0, 0, 1];
+    return makeNiiFile(dims, aff, data, "parabola.nii");
+  };
+
+  const baseParams = { arch: "lower", threshold: 1500, minimum: 15, separation: 4, midline: "" };
+
+  // Asymmetric arch (left 6-8 missing): auto midline stays near 0 mm and numbers all 13 teeth accurately
+  const asym13 = await analyze({ image: makeArchFile([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5]) }, baseParams);
+  assert.deepEqual(
+    asym13.tables.metrics.rows.map((r) => r[1]),
+    [41, 42, 43, 44, 45, 46, 47, 48, 31, 32, 33, 34, 35],
+  );
+
+  // Asymmetric arch (left 4-8 missing): auto midline still numbers all 11 teeth accurately
+  const asym11 = await analyze({ image: makeArchFile([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3]) }, baseParams);
+  assert.deepEqual(
+    asym11.tables.metrics.rows.map((r) => r[1]),
+    [41, 42, 43, 44, 45, 46, 47, 48, 31, 32, 33],
+  );
+
+  // One-sided quadrant only (right 1-7): auto midline refuses to split wrongly and omits FDI numbers
+  const oneSide = await analyze({ image: makeArchFile([1, 2, 3, 4, 5, 6, 7], []) }, baseParams);
+  assert.equal(oneSide.tables.metrics.rows.length, 7);
+  assert.ok(oneSide.tables.metrics.rows.every((r) => r[1] === null));
+  assert.match(oneSide.note, /omitted|manual Midline/i);
+
+  // Control: explicit manual midline always wins (even when passed as number or string) and does not recommend Auto
+  const manualOneSide = await analyze(
+    { image: makeArchFile([1, 2, 3, 4, 5, 6, 7], []) },
+    { ...baseParams, midline: "0" },
+  );
+  assert.deepEqual(
+    manualOneSide.tables.metrics.rows.map((r) => r[1]),
+    [41, 42, 43, 44, 45, 46, 47],
+  );
+  assert.doesNotMatch(manualOneSide.note, /use Auto/i);
+
+  const manualShifted = await analyze(
+    { image: makeArchFile([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5], 6) },
+    { ...baseParams, midline: 6, midlineMode: "auto" },
+  );
+  assert.equal(manualShifted.details.midlineSource, "manual");
+  assert.equal(manualShifted.details.effectiveMidlineMm, 6);
+  assert.deepEqual(
+    manualShifted.tables.metrics.rows.map((r) => r[1]),
+    [41, 42, 43, 44, 45, 46, 47, 48, 31, 32, 33, 34, 35],
+  );
 });

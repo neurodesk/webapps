@@ -7,6 +7,7 @@ import {
   decodeNiftiVolume,
   generateCbctIosFusePhantom,
   queryClosestPoint,
+  runTrimmedIcp3d,
   sha256Hex,
   transformMeshRigid,
 } from '@neurodesk/dental-core';
@@ -176,9 +177,39 @@ test('CBCT-IOS Fuse enforces fiducial rank, rejects missing fiducials in fiducia
   assert.ok(signedVol6 / 6 > 26 && signedVol6 / 6 < 28, `expected +27 mm^3 signed volume, got ${signedVol6 / 6}`);
 });
 
-test('Surface-only multi-start ICP recovers 8 mm rigid offset and flags high-discrepancy misalignments as unreliable', async () => {
+test('Surface-only multi-start ICP preserves an already-aligned pose, recovers an 8 mm offset, and flags misalignments', async () => {
   const phantom = await generateCbctIosFusePhantom();
   const cbctVol = await decodeNiftiVolume(phantom.cbctNiftiGzBytes);
+  const baseBvh = buildMeshBvh(phantom.baseMesh);
+
+  // Control: an already-aligned scan keeps the full-resolution starting-pose refinement without degradation
+  const { mesh: isoMesh } = extractCbctIsosurfaceMesh(cbctVol, 1200);
+  const isoBvh = buildMeshBvh(isoMesh);
+  const singleStart = runTrimmedIcp3d(phantom.baseMesh, isoMesh, {
+    preAlign: false,
+    trimFraction: 0.85,
+    maxIterations: 60,
+    targetBvh: isoBvh,
+  });
+  const singleMesh = transformMeshRigid(phantom.baseMesh, singleStart.R, singleStart.t);
+  const inPlaceRes = fuseCbctAndIos(cbctVol, phantom.baseMesh, {
+    mode: 'icp-only',
+    thresholdHu: 1200,
+    trimFraction: 0.85,
+    maxIterations: 60,
+  });
+  let inPlaceDrift = 0;
+  for (let i = 0; i < inPlaceRes.alignedIosMesh.vertexCount; i++) {
+    const err = Math.hypot(
+      inPlaceRes.alignedIosMesh.vertices[i * 3] - singleMesh.vertices[i * 3],
+      inPlaceRes.alignedIosMesh.vertices[i * 3 + 1] - singleMesh.vertices[i * 3 + 1],
+      inPlaceRes.alignedIosMesh.vertices[i * 3 + 2] - singleMesh.vertices[i * 3 + 2],
+    );
+    if (err > inPlaceDrift) inPlaceDrift = err;
+  }
+  assert.ok(inPlaceDrift < 1e-3, `expected in-place multi-start to preserve starting-pose refinement, got ${inPlaceDrift.toFixed(4)} mm diff`);
+  assert.equal(inPlaceRes.reliable, true);
+
   const movedR = buildEulerRotation3(8, -5, 4);
   const movedIos = transformMeshRigid(phantom.baseMesh, movedR, [7.5, -4.5, 3.0]);
 
@@ -190,7 +221,6 @@ test('Surface-only multi-start ICP recovers 8 mm rigid offset and flags high-dis
   });
 
   // Verify surface recovery against true pose (not stuck at identity 8+ mm away)
-  const baseBvh = buildMeshBvh(phantom.baseMesh);
   let sum2 = 0;
   for (let i = 0; i < res.alignedIosMesh.vertexCount; i++) {
     const q = queryClosestPoint(baseBvh, [
@@ -207,7 +237,7 @@ test('Surface-only multi-start ICP recovers 8 mm rigid offset and flags high-dis
   assert.ok(res.transform.translationNormMm > 5.0, `expected recovered translation > 5 mm, got ${res.transform.translationNormMm}`);
   assert.equal(res.reliable, true);
 
-  // A distorted mesh that cannot fit within p95 <= 1.5 mm must be marked unreliable with warning
+  // A distorted mesh that cannot fit within reliability thresholds must be marked unreliable with warning
   const stretchedVerts = Float32Array.from(phantom.baseMesh.vertices, (v, idx) => (idx % 3 === 0 ? v * 1.4 : v));
   const distortedIos = { ...phantom.baseMesh, vertices: stretchedVerts };
   const badRes = fuseCbctAndIos(cbctVol, distortedIos, {

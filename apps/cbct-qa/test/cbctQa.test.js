@@ -283,3 +283,13 @@ test('buildQaSliceOverlays projects inserts, background, and uniformity ROIs and
   const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   assert.ok(overlapX <= 0 || overlapY <= 0, `Expected separated labels, got overlap (${overlapX}, ${overlapY})`);
 });
+
+test('analyzeCbctQa forwards decoded volume NaN warnings into both result and report JSON', async () => {
+  const phantom = await generateCbctQaPhantom();
+  const vol = await decodeNiftiVolume(phantom.niftiGzBytes);
+  vol.warnings = ['Replaced 12 NaN voxel(s) with volume minimum (-1000).'];
+  const res = analyzeCbctQa(vol, null);
+  assert.ok(res.warnings.some((w) => /Replaced 12 NaN voxel/i.test(w)));
+  const json = JSON.parse(buildCbctQaReportJson(res, { phantom: { name: 'nan.nii.gz' } }));
+  assert.ok(json.warnings.some((w) => /Replaced 12 NaN voxel/i.test(w)));
+});

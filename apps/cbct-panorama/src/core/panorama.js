@@ -143,11 +143,33 @@ function estimateIntensityQuantiles(vol) {
     const v = data[i];
     if (Number.isFinite(v)) sample.push(v);
   }
-  if (sample.length === 0) return { bg: -1000, p998: -1000, range: 0 };
+  if (sample.length === 0) return { bg: -1000, p99: -1000, p998: -1000, range: 0 };
   sample.sort((a, b) => a - b);
-  const bg = sample[Math.floor(sample.length * 0.05)];
-  const p998 = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.998))];
-  return { bg, p998, range: Math.max(0, p998 - bg) };
+
+  // Exclude constant minimum exterior padding (e.g. -3024 / -2000 outside a cylindrical CBCT FOV)
+  // before estimating background air intensity so padding never drags down thresholds.
+  let startIdx = 0;
+  const minVal = sample[0];
+  let firstNonMin = 0;
+  while (firstNonMin < sample.length && sample[firstNonMin] <= minVal + 1e-3) {
+    firstNonMin++;
+  }
+  const padFrac = firstNonMin / sample.length;
+  if (padFrac >= 0.02 && padFrac < 0.85) {
+    const rem = sample.length - firstNonMin;
+    const interiorLow = sample[firstNonMin + Math.floor(rem * 0.02)];
+    if (interiorLow - minVal >= 200) {
+      startIdx = firstNonMin;
+    }
+  }
+
+  const count = sample.length - startIdx;
+  const bg = sample[startIdx + Math.floor(count * 0.05)];
+  const p998 = sample[startIdx + Math.min(count - 1, Math.floor(count * 0.998))];
+  // Cap effective range at 2800 HU so bright metal crowns do not inflate bone/enamel thresholds
+  // while still distinguishing tooth enamel from cranial bone on full-head scans.
+  const range = Math.max(0, Math.min(p998 - bg, 2800));
+  return { bg, p998, range };
 }
 
 function findConnectedComponents2d(mask, nx, ny) {
@@ -277,11 +299,14 @@ export function fitArchControlPointsFromVolume(vol) {
     }
   }
 
-  // Select dense dental/cortical threshold; fall back to bone threshold when no enamel peak exists.
-  const candidateThresholds = [
-    Math.min(2200, Math.max(1550, range * 0.58)),
-    Math.min(1400, Math.max(300, range * 0.45)),
-  ];
+  // Select dense dental/cortical threshold; cropped jaw FOVs use a bone/dentin threshold directly
+  // so metal molars cannot exclude anterior incisors, while full-head FOVs prefer enamel peaks first.
+  const candidateThresholds = isLargeHeadFov
+    ? [
+      Math.min(2000, Math.max(1500, range * 0.58)),
+      Math.min(1400, Math.max(300, range * 0.45)),
+    ]
+    : [Math.min(1350, Math.max(300, range * 0.42))];
   let activeThresh = candidateThresholds[candidateThresholds.length - 1];
   const mask = new Uint8Array(nxG * nyG);
   for (const th of candidateThresholds) {
@@ -326,7 +351,7 @@ export function fitArchControlPointsFromVolume(vol) {
       let wSum = 0;
       for (const p of origPixels) {
         const y = gyCoord(Math.floor(p / nxG));
-        const w = Math.min(2500, mipRel[p] - activeThresh + 100);
+        const w = Math.min(1200, mipRel[p] - activeThresh + 100);
         if (y > maxY) maxY = y;
         sumY += y * w;
         wSum += w;
@@ -380,7 +405,7 @@ export function fitArchControlPointsFromVolume(vol) {
     const iy = Math.floor(p / nxG);
     const x = gxCoord(ix);
     const y = gyCoord(iy);
-    const w = Math.min(2500, mipRel[p] - activeThresh + 100);
+    const w = Math.min(1200, mipRel[p] - activeThresh + 100);
     return { x, y, w };
   });
 
@@ -539,22 +564,38 @@ export function fitArchControlPointsFromVolume(vol) {
     if (cosAng < -0.17) return null;
   }
 
-  // Verify the fitted arch actually traverses dense bone/teeth rather than tongue/airway.
-  const supportThresh = Math.min(1200, Math.max(250, range * 0.35));
-  const checkStep = Math.max(1, Math.floor(splineCheck.samples.length / 25));
+  // Verify the fitted arch actually traverses bone/teeth continuously rather than cutting across
+  // empty palate, tongue, or airway; reject arches with a long unsupported stretch.
+  const supportThresh = Math.min(1150, Math.max(250, range * 0.35));
+  const samples = splineCheck.samples;
   let supported = 0;
-  let checked = 0;
-  for (let i = 0; i < splineCheck.samples.length; i += checkStep) {
-    const [sx, sy] = splineCheck.samples[i].point;
+  let curGapMm = 0;
+  let maxGapMm = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i];
+    const [sx, sy] = sample.point;
+    const [nxVec, nyVec] = sample.normal;
     let bestV = -Infinity;
-    for (let sz = 0; sz < slabZs.length; sz++) {
-      const v = sampleVolumeWorld(vol, sx, sy, slabZs[sz], bg);
-      if (v > bestV) bestV = v;
+    for (const dn of [-1.5, 0, 1.5]) {
+      const px = sx + nxVec * dn;
+      const py = sy + nyVec * dn;
+      for (let sz = 0; sz < slabZs.length; sz++) {
+        const v = sampleVolumeWorld(vol, px, py, slabZs[sz], bg);
+        if (v > bestV) bestV = v;
+      }
     }
-    checked++;
-    if (bestV - bg >= supportThresh) supported++;
+    if (bestV - bg >= supportThresh) {
+      supported++;
+      curGapMm = 0;
+    } else {
+      const stepMm = i > 0 ? Math.max(0, sample.arcMm - samples[i - 1].arcMm) : 2.0;
+      curGapMm += stepMm;
+      if (curGapMm > maxGapMm) maxGapMm = curGapMm;
+    }
   }
-  if (checked === 0 || supported / checked < 0.45) return null;
+  if (samples.length === 0 || supported / samples.length < 0.65 || maxGapMm > 16) {
+    return null;
+  }
 
   const midArch = points3d[3];
   const [, , fk] = worldToVoxel(vol.invAffine, midArch[0], midArch[1], clampedZ);

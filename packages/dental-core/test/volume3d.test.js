@@ -499,11 +499,82 @@ test('traceTubularCenterline traces a 42 mm canal at 0.25 mm spacing with defaul
   assert.ok(sampleVolumeWorld(vol, mid[0], mid[1], mid[2]) < 0);
 });
 
-test('selectSingleConvertedVolume accepts one volume and refuses zero or multi-series conversions', () => {
+test('deriveOrthoOrientationLabels and resolveAnatomicalAxes accept Float32Array and Float64Array affines', () => {
+  const las = [-0.5, 0, 0, 10, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1];
+  const asr = [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+  assert.deepEqual(
+    deriveOrthoOrientationLabels(Float64Array.from(las), 'axial'),
+    deriveOrthoOrientationLabels(las, 'axial'),
+  );
+  assert.deepEqual(
+    deriveOrthoOrientationLabels(Float32Array.from(las), 'coronal'),
+    deriveOrthoOrientationLabels(las, 'coronal'),
+  );
+  assert.deepEqual(
+    resolveAnatomicalAxes(Float64Array.from(asr)),
+    resolveAnatomicalAxes(asr),
+  );
+});
+
+test('traceTubularCenterline stops early when target region is separated by solid cortical bone', () => {
+  const [nx, ny, nz] = [140, 70, 70];
+  const sp = 0.2;
+  const affine = [sp, 0, 0, 0, 0, sp, 0, 0, 0, 0, sp, 0, 0, 0, 0, 1];
+  const data = new Float32Array(nx * ny * nz).fill(1500);
+  const vol = {
+    dims: [nx, ny, nz],
+    spacing: [sp, sp, sp],
+    voxelVolumeMm3: sp ** 3,
+    affine,
+    invAffine: invertAffine4x4(affine),
+    data,
+  };
+  const t0 = performance.now();
+  const res = traceTubularCenterline(vol, [10, 35, 35], [130, 35, 35], { targetIntensity: -50 });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(res.reachedTarget, false);
+  assert.equal(res.expandedVoxels, 0);
+  assert.ok(elapsedMs < 2000, `expected early abort in < 2 s, took ${elapsedMs.toFixed(0)} ms`);
+});
+
+test('selectSingleConvertedVolume ignores scout/localizer slices with notice while still refusing two 3D volumes', async () => {
   const one = { name: 'series_1.nii.gz' };
-  assert.equal(selectSingleConvertedVolume([one]), one);
-  assert.throws(() => selectSingleConvertedVolume([]), /did not produce/i);
-  assert.throws(
+  const single = await selectSingleConvertedVolume([one]);
+  assert.equal(single.file, one);
+  assert.equal(single.warning, null);
+  assert.deepEqual(single.ignored, []);
+
+  await assert.rejects(() => selectSingleConvertedVolume([]), /did not produce/i);
+
+  const makeNiiFile = async (dims, name, gz = false) => {
+    const data = new Float32Array(dims[0] * dims[1] * dims[2]).fill(-1000);
+    const affine = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const bytes = gz
+      ? await encodeNiftiGz({ dims, affine, data, datatype: 'INT16' })
+      : encodeNiftiVolume({ dims, affine, data, datatype: 'INT16' });
+    return new File([bytes], name);
+  };
+
+  const cbct = await makeNiiFile([16, 16, 20], 'jaw_cbct.nii');
+  const cbctB = await makeNiiFile([16, 16, 18], 'sharp_cbct.nii');
+  const scout1 = await makeNiiFile([16, 16, 1], 'Scout_localizer.nii');
+  const scoutGz = await makeNiiFile([16, 16, 3], 'localizer_3slice.nii.gz', true);
+
+  // Scout before or after a single 3D CBCT loads the 3D CBCT and names the ignored scout
+  for (const pair of [[scout1, cbct], [cbct, scout1], [scoutGz, cbct]]) {
+    const picked = await selectSingleConvertedVolume(pair);
+    assert.equal(picked.file, cbct);
+    assert.equal(picked.ignored.length, 1);
+    assert.match(picked.warning, new RegExp(picked.ignored[0].name.replace('.', '\\.')));
+    assert.match(picked.warning, /jaw_cbct\.nii/);
+  }
+
+  // Control: two real 3D volumes (or unreadable mock entries) must still be refused
+  await assert.rejects(
+    () => selectSingleConvertedVolume([cbct, cbctB]),
+    /2 volumes.*jaw_cbct\.nii.*sharp_cbct\.nii/i,
+  );
+  await assert.rejects(
     () => selectSingleConvertedVolume([{ name: 'right_half.nii' }, { name: 'left_half.nii' }]),
     /2 volumes.*right_half\.nii.*left_half\.nii/i,
   );

@@ -581,3 +581,58 @@ test("fitArchControlPointsFromVolume ignores posterior cervical spine and stays 
   const spineVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: rasAff, data: spineOnly, datatype: "INT16" }));
   assert.equal(fitArchControlPointsFromVolume(spineVol), null);
 });
+
+test("fitArchControlPointsFromVolume excludes -3024 exterior padding, resists metal brackets, and rejects unsupported gaps", async () => {
+  const [nx, ny, nz] = [60, 50, 24];
+  const sp = 1.5;
+  const affine = [sp, 0, 0, -45, 0, sp, 0, -25, 0, 0, sp, -18, 0, 0, 0, 1];
+  const xy = nx * ny;
+
+  const paintArch = ({ padFill = -1000, metalMolars = false, dropAnterior = false } = {}) => {
+    const data = new Float32Array(nx * ny * nz).fill(-1000);
+    for (let k = 0; k < nz; k++) {
+      const z = -18 + k * sp;
+      for (let j = 0; j < ny; j++) {
+        const y = -25 + j * sp;
+        for (let i = 0; i < nx; i++) {
+          const x = -45 + i * sp;
+          if (Math.hypot(i - nx / 2, j - ny / 2) > Math.min(nx, ny) * 0.48) {
+            data[i + j * nx + k * xy] = padFill;
+            continue;
+          }
+          // Soft tissue tongue/palate at +40 HU
+          if (Math.hypot(x / 32, (y - 6) / 22) <= 1.0 && Math.abs(z) <= 10) {
+            data[i + j * nx + k * xy] = 40;
+          }
+          const ang = Math.atan2(y - 2, x);
+          const rArch = Math.hypot(x, y - 2);
+          if (ang >= 0.15 && ang <= Math.PI - 0.15 && Math.abs(rArch - 26) <= 3.5 && Math.abs(z) <= 6) {
+            if (dropAnterior && ang > 0.55 && ang < Math.PI - 0.55) continue;
+            const isMolar = ang < 0.5 || ang > Math.PI - 0.5;
+            data[i + j * nx + k * xy] = metalMolars && isMolar ? 14000 : 1500;
+          }
+        }
+      }
+    }
+    return data;
+  };
+
+  const makeVol = async (opts) =>
+    decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine, data: paintArch(opts), datatype: "INT16" }));
+
+  const baseFit = fitArchControlPointsFromVolume(await makeVol({}));
+  const padFit = fitArchControlPointsFromVolume(await makeVol({ padFill: -3024 }));
+  const metalFit = fitArchControlPointsFromVolume(await makeVol({ metalMolars: true }));
+  const gapFit = fitArchControlPointsFromVolume(await makeVol({ dropAnterior: true }));
+
+  assert.ok(baseFit, "control unpadded arch must auto-fit");
+  assert.ok(padFit, "arch with -3024 cylindrical padding must still auto-fit");
+  assert.ok(metalFit, "arch with bright metal molars must still follow anterior teeth");
+  // Apex must sit anteriorly on the teeth (y > 22 mm), not straight across the tongue/palate (y ~ 6 mm)
+  assert.ok(padFit.points[3][1] > 22, `expected padded apex y > 22 mm, got ${padFit.points[3][1]}`);
+  assert.ok(metalFit.points[3][1] > 22, `expected metal-bracket apex y > 22 mm, got ${metalFit.points[3][1]}`);
+  assert.ok(Math.abs(padFit.points[3][1] - baseFit.points[3][1]) < 4);
+
+  // Two disconnected posterior molar blobs with a >35 mm empty anterior gap must be rejected (null fallback)
+  assert.equal(gapFit, null);
+});
