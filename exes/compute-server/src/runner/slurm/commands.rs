@@ -3,11 +3,13 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 /// The five commands the runner uses.
@@ -92,6 +94,85 @@ pub fn slurm_time(time: DateTime<Utc>) -> String {
         .to_string()
 }
 
+/// Kills the command's process group on timeout or cancellation so a site
+/// wrapper script around `sbatch` cannot leave the real `sbatch` running.
+struct KillGroup {
+    #[cfg(unix)]
+    pid: Option<u32>,
+}
+
+impl KillGroup {
+    fn new(child: &tokio::process::Child) -> Self {
+        Self {
+            #[cfg(unix)]
+            pid: child.id(),
+        }
+    }
+
+    fn disarm(&mut self) {
+        #[cfg(unix)]
+        {
+            self.pid = None;
+        }
+    }
+
+    async fn kill_now(&mut self, child: &mut tokio::process::Child) {
+        #[cfg(unix)]
+        if let Some(pid) = self.pid.take() {
+            let group = format!("-{pid}");
+            let killed = Command::new("kill")
+                .args(["-KILL", "--", &group])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await;
+            if !killed.is_ok_and(|status| status.success()) {
+                let _ = child.start_kill();
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = child.start_kill();
+        let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+    }
+}
+
+impl Drop for KillGroup {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(pid) = self.pid.take() {
+            let group = format!("-{pid}");
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", "--", &group])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
+/// Whether `stderr` from `sbatch` reports a transport/controller communication
+/// failure where Slurm may still have accepted the job despite the error.
+fn is_sbatch_transport_error(stderr: &str) -> bool {
+    const SIGNS: &[&str] = &[
+        "socket timed out",
+        "zero bytes were transmitted",
+        "unable to contact slurm controller",
+        "communication connection failure",
+        "communication send failure",
+        "communication receive failure",
+        "communication shutdown failure",
+        "connection reset by peer",
+        "connection timed out",
+        "broken pipe",
+        "unexpected message received",
+        "resource temporarily unavailable",
+    ];
+    let lower = stderr.to_ascii_lowercase();
+    SIGNS.iter().any(|sign| lower.contains(sign))
+}
+
 impl Slurm {
     /// Runs one command with the deadline.
     pub async fn call(
@@ -108,6 +189,8 @@ impl Slurm {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
         if let Some(path) = &self.path {
             command.env("PATH", path);
         }
@@ -117,15 +200,55 @@ impl Slurm {
         if let Some(directory) = directory {
             command.current_dir(directory);
         }
-        let output = tokio::time::timeout(self.timeout, command.output())
-            .await
-            .map_err(|_| format!("{program} timed out after {}s", self.timeout.as_secs()))?
+        let mut child = command
+            .spawn()
             .map_err(|error| format!("cannot run {program}: {error}"))?;
-        Ok(Output {
-            ok: output.status.success(),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        })
+        let mut guard = KillGroup::new(&child);
+        let mut stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+        let result = {
+            let read_out = async {
+                let mut buf = Vec::new();
+                if let Some(out) = stdout.as_mut() {
+                    out.read_to_end(&mut buf).await?;
+                }
+                Ok::<_, io::Error>(buf)
+            };
+            let read_err = async {
+                let mut buf = Vec::new();
+                if let Some(err) = stderr.as_mut() {
+                    err.read_to_end(&mut buf).await?;
+                }
+                Ok::<_, io::Error>(buf)
+            };
+            tokio::time::timeout(self.timeout, async {
+                tokio::try_join!(child.wait(), read_out, read_err)
+            })
+            .await
+        };
+        drop(stdout);
+        drop(stderr);
+        match result {
+            Ok(Ok((status, out, err))) => {
+                guard.disarm();
+                Ok(Output {
+                    ok: status.success(),
+                    stdout: String::from_utf8_lossy(&out).into_owned(),
+                    stderr: String::from_utf8_lossy(&err).trim().to_string(),
+                })
+            }
+            Ok(Err(error)) => {
+                guard.kill_now(&mut child).await;
+                Err(format!("cannot run {program}: {error}"))
+            }
+            Err(_) => {
+                guard.kill_now(&mut child).await;
+                Err(format!(
+                    "{program} timed out after {}s",
+                    self.timeout.as_secs()
+                ))
+            }
+        }
     }
 
     async fn checked(&self, program: &str, args: &[&str]) -> Result<String, String> {
@@ -150,11 +273,15 @@ impl Slurm {
             .await
             .map_err(SbatchError::Unknown)?;
         if !output.ok {
-            return Err(if output.stderr.contains("Batch job submission failed") {
-                SbatchError::Rejected(output.stderr)
-            } else {
-                SbatchError::Unknown(format!("sbatch failed: {}", output.stderr))
-            });
+            return Err(
+                if output.stderr.contains("Batch job submission failed")
+                    && !is_sbatch_transport_error(&output.stderr)
+                {
+                    SbatchError::Rejected(output.stderr)
+                } else {
+                    SbatchError::Unknown(format!("sbatch failed: {}", output.stderr))
+                },
+            );
         }
         let id = output
             .stdout
@@ -214,24 +341,33 @@ impl Slurm {
         Ok(jobs)
     }
 
-    /// Ids of the user's queued jobs named `name`.
+    /// Ids of the user's jobs named `name` known to `slurmctld` (including recently finished ones).
     pub async fn queued_named(&self, name: &str) -> Result<Vec<String>, String> {
         let stdout = self
             .checked(
                 "squeue",
-                &["--me", "--noheader", "--name", name, "--format=%i"],
+                &[
+                    "--me",
+                    "--states=all",
+                    "--noheader",
+                    "--name",
+                    name,
+                    "--format=%i",
+                ],
             )
             .await?;
         Ok(ids(&stdout))
     }
 
-    /// Ids of the user's accounted jobs named `name` submitted since `since`.
+    /// Ids of the user's accounted jobs named `name` submitted between `since` and `until`.
     pub async fn accounted_named(
         &self,
         name: &str,
         since: DateTime<Utc>,
+        until: DateTime<Utc>,
     ) -> Result<Vec<String>, String> {
         let since = slurm_time(since);
+        let until = slurm_time(until);
         let stdout = self
             .checked(
                 "sacct",
@@ -242,6 +378,8 @@ impl Slurm {
                     name,
                     "-S",
                     &since,
+                    "-E",
+                    &until,
                     "-X",
                     "-n",
                     "-P",
@@ -351,5 +489,91 @@ mod tests {
             assert!(!state(active).is_terminal(), "{active}");
         }
         assert_eq!(first_word("CANCELLED by 1000"), "CANCELLED");
+    }
+
+    #[tokio::test]
+    async fn sbatch_transport_errors_are_unknown_not_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = super::super::fake::FakeSlurm::new(&dir.path().join("slurm"));
+        let slurm = Slurm {
+            path: Some(fake.path()),
+            timeout: Duration::from_secs(5),
+            user: "tester".into(),
+        };
+        let script = dir.path().join("job.sbatch");
+        std::fs::write(&script, "#!/bin/bash\n#SBATCH --job-name=nd-1\n").unwrap();
+
+        fake.mode("sbatch", Some("lose_prefixed"));
+        let err = slurm.sbatch(&script, dir.path(), &[]).await.unwrap_err();
+        assert!(
+            matches!(err, SbatchError::Unknown(_)),
+            "socket timeout with Batch job submission failed prefix must reconcile, got {err:?}"
+        );
+
+        fake.mode("sbatch", Some("reject"));
+        let err = slurm.sbatch(&script, dir.path(), &[]).await.unwrap_err();
+        assert!(
+            matches!(err, SbatchError::Rejected(_)),
+            "partition rejection must remain Rejected, got {err:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn command_timeout_kills_wrapper_descendants() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let pid_file = dir.path().join("child.pid");
+        let wrapper = bin.join("sbatch");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\nsleep 30 &\necho $! > {}\nwait\n",
+                super::super::script::quote(&pid_file.display().to_string())
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut paths = vec![bin];
+        if let Some(path) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&path));
+        }
+        let slurm = Slurm {
+            path: Some(std::env::join_paths(paths).unwrap()),
+            timeout: Duration::from_millis(200),
+            user: "tester".into(),
+        };
+        let err = slurm
+            .call("sbatch", &[], &[], Some(dir.path()))
+            .await
+            .err()
+            .unwrap();
+        assert!(err.contains("timed out"), "{err}");
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let pid = pid.trim();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let alive = loop {
+            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Ok(stat) => {
+                    let state = stat
+                        .rsplit_once(") ")
+                        .and_then(|(_, rest)| rest.split_whitespace().next());
+                    if state == Some("Z") {
+                        break false;
+                    }
+                }
+                Err(_) => break false,
+            }
+            if std::time::Instant::now() >= deadline {
+                break true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(
+            !alive,
+            "wrapper descendant pid {pid} survived sbatch timeout"
+        );
     }
 }

@@ -44,6 +44,7 @@ mv "$new" "$S/jobs/$id"
 if [ -x "$S/mode/on_submit" ]; then "$S/mode/on_submit" "$id" "$script"; fi
 case "$mode" in
   lose) echo "sbatch: error: Socket timed out on send/recv operation" >&2; exit 1 ;;
+  lose_prefixed) echo "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation" >&2; exit 1 ;;
   hang) exec sleep 30 ;;
 esac
 echo "$id"
@@ -53,19 +54,25 @@ const SQUEUE: &str = r#"
 if [ -f "$S/mode/squeue_fail" ]; then echo "squeue: error: Socket timed out on send/recv operation" >&2; exit 1; fi
 want=""
 format=""
+states=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) want="$2"; shift ;;
     --format=*) format="${1#--format=}" ;;
+    --states=*) states="${1#--states=}" ;;
+    --states) states="$2"; shift ;;
   esac
   shift
 done
 for dir in "$S"/jobs/*/; do
-  [ -f "$dir/queue" ] || continue
+  file="$dir/queue"
+  if [ ! -f "$file" ]; then
+    if [ "$states" = "all" ] && [ -f "$dir/ctld_done" ]; then file="$dir/ctld_done"; else continue; fi
+  fi
   id=$(basename "$dir")
   name=$(cat "$dir/name")
   if [ -n "$want" ] && [ "$name" != "$want" ]; then continue; fi
-  IFS='|' read -r state reason < "$dir/queue"
+  IFS='|' read -r state reason < "$file"
   if [ "$format" = "%i" ]; then echo "$id"; else echo "$id|$name|$state|${reason:-None}"; fi
 done
 "#;
@@ -74,12 +81,14 @@ const SACCT: &str = r#"
 job=""
 want=""
 start=""
+end=""
 user=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -j) job="$2"; shift ;;
     --name) want="$2"; shift ;;
     -S) start="$2"; shift ;;
+    -E) end="$2"; shift ;;
     -u) user="$2"; shift ;;
   esac
   shift
@@ -90,11 +99,13 @@ if [ -n "$job" ]; then
 fi
 if [ -n "$want" ]; then
   if [ -z "$start" ]; then start=$(cat "$S/today" 2>/dev/null || echo 0000); fi
+  if [ -z "$end" ]; then end=$(cat "$S/now" 2>/dev/null || echo 9999); fi
   for dir in "$S"/jobs/*/; do
     [ -f "$dir/accounted" ] || continue
     [ "$(cat "$dir/name")" = "$want" ] || continue
     submitted=$(cat "$dir/submitted")
     if [[ "$submitted" < "$start" ]]; then continue; fi
+    if [[ "$submitted" > "$end" ]]; then continue; fi
     basename "$dir"
   done
 fi
@@ -194,6 +205,16 @@ impl FakeSlurm {
     /// The "today" sacct uses without `-S`.
     pub fn today(&self, start: &str) {
         Self::put(self.state.join("today"), start);
+    }
+
+    /// The "now" sacct uses without `-E`.
+    pub fn now(&self, end: &str) {
+        Self::put(self.state.join("now"), end);
+    }
+
+    /// Marks a finished job still retained in `slurmctld` memory (visible to `squeue --states=all`).
+    pub fn ctld_done(&self, id: &str, state: &str) {
+        Self::put(self.job(id).join("ctld_done"), format!("{state}|None"));
     }
 
     /// The Slurm id of the job named `nd-<job id>`.

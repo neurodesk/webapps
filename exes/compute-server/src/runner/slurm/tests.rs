@@ -513,7 +513,8 @@ async fn lost_sbatch_answers_are_reconciled_by_name() {
     assert!(fake
         .calls()
         .iter()
-        .any(|call| call == &format!("squeue --me --noheader --name nd-{id} --format=%i")));
+        .any(|call| call
+            == &format!("squeue --me --states=all --noheader --name nd-{id} --format=%i")));
     succeed(&fake, &slurm_id, &dir);
     harness.wait_status(&id, "succeeded").await;
 

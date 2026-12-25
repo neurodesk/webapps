@@ -337,6 +337,7 @@ impl Shared {
             if snapshot.generation != seen {
                 seen = snapshot.generation;
                 if let Some(queue) = snapshot.queue {
+                    let checked_at = Instant::now();
                     let seen_as = match queue.get(id) {
                         Some(entry) => Seen::Queued(entry.state.clone(), entry.reason.clone()),
                         None => self.left_queue(id).await,
@@ -350,14 +351,22 @@ impl Shared {
                             }
                         }
                         Seen::Ended(ended) => return Tracked::Ended(ended),
-                        Seen::Unknown => {
-                            let first = *missing_since.get_or_insert_with(Instant::now);
-                            if first.elapsed() >= self.timings().retry_window {
+                        Seen::Unknown => match missing_since {
+                            None => missing_since = Some(Instant::now()),
+                            Some(first)
+                                if checked_at.saturating_duration_since(first)
+                                    >= self.timings().retry_window =>
+                            {
                                 return Tracked::Lost;
                             }
+                            Some(_) => {}
+                        },
+                        Seen::Unavailable => {
+                            missing_since = None;
                         }
-                        Seen::Unavailable => {}
                     }
+                } else {
+                    missing_since = None;
                 }
             }
             tokio::select! {
