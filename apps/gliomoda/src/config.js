@@ -32,6 +32,14 @@ const TOKENS = [
   ["t2w", ["t2w", "t2"]],
 ];
 
+const TOKEN_PATTERNS = TOKENS.map(([role, tokens]) => [
+  role,
+  tokens.map((token) => {
+    const escaped = token.replace(/[\\.*+?^${}()|[\]]/g, "\\$&").replace(/[-_]/g, "[-_]");
+    return new RegExp(`(^|[-_.\\s])${escaped}($|[-_.\\s])`);
+  }),
+]);
+
 const HAS_T1_TOKEN = /(^|[-_.\s])(t1|t1w|mprage|t1mprage|spgr|bravo)($|[-_.\s])/;
 const HAS_CONTRAST_TOKEN = /(^|[-_.\s])(gd|gad|gadolinium|ce|post|postcontrast|contrast|km|\+c|c\+|plusc|enh|enhancing)($|[-_.\s])/;
 const HAS_PRE_TOKEN = /(^|[-_.\s])(pre|precontrast|noncontrast|native|unenhanced)($|[-_.\s])/;
@@ -57,10 +65,9 @@ export function sequenceFromName(name) {
   }
   // Any T1 scan carrying a contrast/post-contrast token (e.g. T1_GD, T1w_post, T1_CE) is T1c.
   if (HAS_T1_TOKEN.test(cleaned) && HAS_CONTRAST_TOKEN.test(cleaned)) return "t1c";
-  for (const [role, tokens] of TOKENS) {
-    for (const token of tokens) {
-      const escaped = token.replace(/[+]/g, "\\+").replace(/[-_]/g, "[-_]");
-      if (new RegExp(`(^|[-_.\\s])${escaped}($|[-_.\\s])`).test(cleaned)) return role;
+  for (const [role, patterns] of TOKEN_PATTERNS) {
+    for (const pattern of patterns) {
+      if (pattern.test(cleaned)) return role;
     }
   }
   return null;
