@@ -17,12 +17,58 @@ test("sequences are read from BraTS, BraTS Toolkit and common file names", () =>
     "BraTS2021_00000_t2.nii.gz": "t2w",
     "TCGA-DU-7294_fla_bet.nii.gz": "t2f",
     "sub-01_ce-gadolinium_T1w.nii": "t1c",
+    "T1_GD.nii.gz": "t1c",
+    "sub-01_T1-gd.nii.gz": "t1c",
+    "T1_CE.nii.gz": "t1c",
+    "T1+C.nii.gz": "t1c",
+    "sub-01_T1w_post.nii.gz": "t1c",
+    "sub-01_T1_pre_contrast.nii.gz": "t1n",
+    "sub-01_ses-post_T1w.nii.gz": "t1n",
+    "sub-01_ses-post_ce-gad_T1w.nii.gz": "t1c",
+    "post_op_T1.nii.gz": "t1n",
+    "post_op_T1c.nii.gz": "t1c",
+    "T1_no_contrast.nii.gz": "t1n",
+    "T1_without_contrast.nii.gz": "t1n",
+    "T1_wo_contrast.nii.gz": "t1n",
+    "T1_w_contrast.nii.gz": "t1c",
+    "T1_ohne_KM.nii.gz": "t1n",
+    "T1_non_contrast.nii.gz": "t1n",
     "sub-01_T1w.nii.gz": "t1n",
     "sub-01_FLAIR.nii.gz": "t2f",
     "case12.nii.gz": null,
     "t2star.nii.gz": null,
   };
   for (const [name, role] of Object.entries(cases)) assert.equal(sequenceFromName(name), role, name);
+});
+
+test("post-op and ses-post native T1 scans pair cleanly with contrast T1c", () => {
+  assert.deepEqual(
+    assignSequences(["sub-01_ses-post_T1w.nii.gz", "sub-01_ses-post_ce-gad_T1w.nii.gz", "sub-01_ses-post_FLAIR.nii.gz", "sub-01_ses-post_T2w.nii.gz"]),
+    {
+      t1n: "sub-01_ses-post_T1w.nii.gz",
+      t1c: "sub-01_ses-post_ce-gad_T1w.nii.gz",
+      t2f: "sub-01_ses-post_FLAIR.nii.gz",
+      t2w: "sub-01_ses-post_T2w.nii.gz",
+    },
+  );
+  assert.deepEqual(
+    assignSequences(["post_op_T1.nii.gz", "post_op_T1c.nii.gz", "post_op_FLAIR.nii.gz", "post_op_T2.nii.gz"]),
+    {
+      t1n: "post_op_T1.nii.gz",
+      t1c: "post_op_T1c.nii.gz",
+      t2f: "post_op_FLAIR.nii.gz",
+      t2w: "post_op_T2.nii.gz",
+    },
+  );
+  assert.deepEqual(
+    assignSequences(["T1_wo_contrast.nii.gz", "T1_w_contrast.nii.gz", "FLAIR.nii.gz", "T2.nii.gz"]),
+    {
+      t1n: "T1_wo_contrast.nii.gz",
+      t1c: "T1_w_contrast.nii.gz",
+      t2f: "FLAIR.nii.gz",
+      t2w: "T2.nii.gz",
+    },
+  );
 });
 
 test("named files keep their sequence and unnamed files fill the free ones in order", () => {
@@ -33,6 +79,19 @@ test("named files keep their sequence and unnamed files fill the free ones in or
   });
   assert.throws(() => assignSequences(["a_t1c.nii", "b_t1ce.nii"]), /both T1c images/);
   assert.throws(() => assignSequences(["1", "2", "3", "4", "5"]), /at most four/);
+
+  // T1_GD is assigned to T1c both alone and alongside native T1.
+  assert.deepEqual(assignSequences(["T1_GD.nii.gz", "FLAIR.nii.gz", "T2.nii.gz"]), {
+    t1c: "T1_GD.nii.gz",
+    t2f: "FLAIR.nii.gz",
+    t2w: "T2.nii.gz",
+  });
+  assert.deepEqual(assignSequences(["T1_GD.nii.gz", "T1.nii.gz", "FLAIR.nii.gz", "T2.nii.gz"]), {
+    t1c: "T1_GD.nii.gz",
+    t1n: "T1.nii.gz",
+    t2f: "FLAIR.nii.gz",
+    t2w: "T2.nii.gz",
+  });
 });
 
 test("each sequence combination maps to its manifest model or says it has none", () => {

@@ -12,9 +12,12 @@ export const TUMOUR_TYPE_LABELS = Object.freeze(
   Object.fromEntries(TUMOUR_TYPES.map(({ id, label }) => [id, label])),
 );
 
-export function modeHint({ hasT1c, hasMask, computeMniReport, skullStripped }) {
+export function modeHint({ hasT1c, hasMask, needsMaskLabels = false, computeMniReport, skullStripped }) {
   if (!hasT1c) return "Load a native-space post-contrast T1 scan.";
   if (hasMask) {
+    if (needsMaskLabels) {
+      return "Choose which mask labels to include before running.";
+    }
     return computeMniReport
       ? "Supplied mask mode · native morphometry + MNI report."
       : "Supplied mask mode · native morphometry only.";
@@ -81,4 +84,48 @@ export function statusSummary(report) {
 
 export function geometryMatches(a, b, tolerances) {
   return gridsMatch(a, b, tolerances);
+}
+
+// Clear a previously loaded mask whenever a new T1c replaces an existing T1c
+// (even if the voxel grids match, as on atlas-aligned datasets), or whenever
+// geometry does not match.
+export function shouldClearMaskOnT1cLoad({
+  hadT1c,
+  hasMask,
+  clearMask = false,
+  t1cDescription,
+  maskDescription,
+}) {
+  if (!hasMask) return false;
+  if (clearMask || hadT1c) return true;
+  return !geometryMatches(t1cDescription, maskDescription);
+}
+
+export function maskLabelOptions(labels) {
+  if (!Array.isArray(labels) || labels.length < 2) return [];
+  const options = [{ value: "", label: "Choose labels to include…" }];
+  if (labels.includes(1) && labels.includes(3)) {
+    options.push({ value: "1,3", label: "BraTS tumour core (labels 1 + 3)" });
+  } else if (labels.includes(1) && labels.includes(4)) {
+    options.push({ value: "1,4", label: "BraTS tumour core (labels 1 + 4)" });
+  }
+  const summary = labels.length <= 12
+    ? labels.join(", ")
+    : `${labels.length} labels: ${labels[0]}..${labels[labels.length - 1]}`;
+  options.push({ value: "all", label: `All non-zero labels (${summary})` });
+  if (labels.length <= 32) {
+    for (const label of labels) {
+      options.push({ value: String(label), label: `Label ${label} only` });
+    }
+  }
+  return options;
+}
+
+export function parseMaskLabelsChoice(value) {
+  if (!value) return null;
+  if (value === "all") return "all";
+  return String(value)
+    .split(",")
+    .map((part) => Number(part.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
 }

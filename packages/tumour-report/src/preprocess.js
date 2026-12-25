@@ -663,3 +663,184 @@ export function brainOverlapRefinement(tumourMask, brainMask, dims) {
   for (let id = 1; id <= count; id++) kept += keep[id];
   return { mask, kept, raw: count };
 }
+
+const MAX_ALWAYS_DISCRETE_LABELS = 16;
+const MAX_TRACKED_DISTINCT_VALUES = 512;
+
+function formatLabelList(labels) {
+  if (labels.length <= 16) return labels.join(', ');
+  return `${labels.length} labels: ${labels[0]}..${labels[labels.length - 1]}`;
+}
+
+// Inspects voxel values of a user-supplied tumour mask to distinguish binary,
+// discrete multi-label (e.g., BraTS / GlioMODA 1/2/3 or numbered lesion instances),
+// and continuous maps.
+export function inspectSuppliedMask(data) {
+  const distinct = new Set();
+  let allIntegers = true;
+  let positiveCount = 0;
+  let nonFiniteCount = 0;
+  let negativeCount = 0;
+  let minPositive = Infinity;
+  let maxPositive = -Infinity;
+
+  for (let i = 0; i < data.length; i += 1) {
+    const v = data[i];
+    if (!Number.isFinite(v)) {
+      nonFiniteCount += 1;
+      continue;
+    }
+    if (v === 0) continue;
+    if (v < 0) {
+      negativeCount += 1;
+      continue;
+    }
+    positiveCount += 1;
+    if (v < minPositive) minPositive = v;
+    if (v > maxPositive) maxPositive = v;
+    const rounded = Math.round(v);
+    if (Math.abs(v - rounded) >= 1e-4) {
+      allIntegers = false;
+    }
+    if (distinct.size < MAX_TRACKED_DISTINCT_VALUES) {
+      distinct.add(allIntegers ? rounded : v);
+    }
+  }
+
+  if (positiveCount === 0) {
+    return {
+      kind: 'empty',
+      labels: [],
+      positiveCount,
+      nonFiniteCount,
+      negativeCount,
+      minPositive: null,
+      maxPositive: null,
+    };
+  }
+  if (allIntegers && distinct.size === 1) {
+    return {
+      kind: 'binary',
+      labels: [...distinct],
+      positiveCount,
+      nonFiniteCount,
+      negativeCount,
+      minPositive,
+      maxPositive,
+    };
+  }
+  const isDiscreteMultiLabel = allIntegers && (
+    distinct.size <= MAX_ALWAYS_DISCRETE_LABELS
+    || (
+      distinct.size < MAX_TRACKED_DISTINCT_VALUES
+      && distinct.size <= positiveCount * 0.25
+      && (distinct.size <= 64 || positiveCount <= data.length * 0.25)
+    )
+  );
+  if (isDiscreteMultiLabel) {
+    return {
+      kind: 'multilabel',
+      labels: [...distinct].sort((a, b) => a - b),
+      positiveCount,
+      nonFiniteCount,
+      negativeCount,
+      minPositive,
+      maxPositive,
+    };
+  }
+  return {
+    kind: 'continuous',
+    labels: [],
+    positiveCount,
+    nonFiniteCount,
+    negativeCount,
+    minPositive,
+    maxPositive,
+  };
+}
+
+// Normalises a user-supplied mask into a binary Uint8Array tumour mask, refusing
+// continuous maps, multi-label masks whose label selection was not specified,
+// and explicit label selections that are absent from the supplied mask.
+export function buildSuppliedTumourMask(data, { maskLabels = null } = {}) {
+  const info = inspectSuppliedMask(data);
+  const warnings = [];
+
+  if (info.kind === 'continuous') {
+    throw new Error(
+      `Supplied tumour mask contains continuous or non-discrete values (${info.minPositive.toFixed(3)} to ${info.maxPositive.toFixed(3)}). Supply a binary or integer label mask.`,
+    );
+  }
+
+  let selectedSet = null;
+  let selectedLabels = info.labels;
+  const labelSummary = formatLabelList(info.labels);
+
+  if (info.kind === 'multilabel') {
+    if (maskLabels === null || maskLabels === undefined || maskLabels === '') {
+      const hasBratsCore13 = info.labels.includes(1) && info.labels.includes(3);
+      const hasBratsCore14 = !hasBratsCore13 && info.labels.includes(1) && info.labels.includes(4);
+      const coreHint = hasBratsCore13
+        ? ' (for BraTS/GlioMODA, labels 1,3 are tumour core and label 2 is oedema)'
+        : hasBratsCore14
+          ? ' (for BraTS, labels 1,4 are tumour core and label 2 is oedema)'
+          : '';
+      throw new Error(
+        `Supplied tumour mask contains multiple labels (${labelSummary}). Specify which labels to measure${coreHint}, or select all labels explicitly.`,
+      );
+    }
+    if (maskLabels === 'all') {
+      selectedLabels = [...info.labels];
+      warnings.push(
+        `Supplied mask contained multiple labels (${labelSummary}); all non-zero labels were merged into the tumour mask.`,
+      );
+    } else if (Array.isArray(maskLabels) && maskLabels.length > 0) {
+      const parsed = maskLabels.map((v) => Number(v));
+      if (parsed.some((v) => !Number.isInteger(v) || v <= 0)) {
+        throw new Error('maskLabels must be "all" or an array of positive integer labels.');
+      }
+      selectedLabels = [...new Set(parsed)].sort((a, b) => a - b);
+      const missing = selectedLabels.filter((lbl) => !info.labels.includes(lbl));
+      if (missing.length > 0) {
+        throw new Error(
+          `Requested mask label(s) ${missing.join(', ')} are not present in the supplied mask (available labels: ${labelSummary || 'none'}).`,
+        );
+      }
+      selectedSet = new Set(selectedLabels);
+      warnings.push(
+        `Supplied mask contained multiple labels (${labelSummary}); measured selected labels ${selectedLabels.join(', ')}.`,
+      );
+    } else {
+      throw new Error('maskLabels must be "all" or a non-empty array of positive integer labels.');
+    }
+  } else if (Array.isArray(maskLabels) && maskLabels.length > 0) {
+    const parsed = maskLabels.map((v) => Number(v));
+    if (parsed.some((v) => !Number.isInteger(v) || v <= 0)) {
+      throw new Error('maskLabels must be "all" or an array of positive integer labels.');
+    }
+    selectedLabels = [...new Set(parsed)].sort((a, b) => a - b);
+    const missing = selectedLabels.filter((lbl) => !info.labels.includes(lbl));
+    if (missing.length > 0) {
+      throw new Error(
+        `Requested mask label(s) ${missing.join(', ')} are not present in the supplied mask (available labels: ${labelSummary || 'none'}).`,
+      );
+    }
+    selectedSet = new Set(selectedLabels);
+  }
+
+  if (info.nonFiniteCount > 0) {
+    warnings.push(`Ignored ${info.nonFiniteCount} non-finite (NaN/Inf) voxels in the supplied tumour mask.`);
+  }
+
+  const mask = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i += 1) {
+    const v = data[i];
+    if (!Number.isFinite(v) || v <= 0) continue;
+    if (selectedSet) {
+      if (selectedSet.has(Math.round(v))) mask[i] = 1;
+    } else {
+      mask[i] = 1;
+    }
+  }
+  return { mask, info, selectedLabels, warnings };
+}

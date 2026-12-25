@@ -21,6 +21,123 @@ export const CLASSES = Object.freeze([
 ]);
 
 /**
+ * Check whether a 3D volume's intensity distribution is consistent with a non-contrast
+ * head CT calibrated in Hounsfield Units (air near -1000 HU, soft tissue in [-15, 100] HU).
+ * Returns `{ ok: true, warning: string | null, stats }` or `{ ok: false, reason, stats }`.
+ */
+export function checkHounsfieldUnits(data) {
+  if (!data || data.length === 0) {
+    return { ok: false, reason: 'Volume has no voxel data.', stats: null };
+  }
+  const maxSamples = 200000;
+  let stride = Math.max(1, Math.floor(data.length / maxSamples));
+  // Ensure the sampling step has no common factor with typical power-of-2 / decimal row lengths
+  // (e.g. 256, 300, 512, 1024) so a 512x512x391 volume does not sample a single air column.
+  while (stride > 1 && (stride % 2 === 0 || stride % 3 === 0 || stride % 5 === 0)) {
+    stride += 1;
+  }
+
+  const sample = [];
+  let min = Infinity;
+  let max = -Infinity;
+  let finiteCount = 0;
+  let inBrainWindow = 0;
+  let inShiftedBrainBand = 0;
+
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    if (!Number.isFinite(v)) continue;
+    finiteCount += 1;
+    if (v < min) min = v;
+    if (v > max) max = v;
+    if (i % stride === 0) {
+      sample.push(v);
+      if (v >= HU_LOWER && v <= HU_UPPER) inBrainWindow += 1;
+      if (v >= 980 && v <= 1150) inShiftedBrainBand += 1;
+    }
+  }
+
+  if (finiteCount === 0 || sample.length === 0) {
+    return { ok: false, reason: 'Volume contains no finite voxel values.', stats: null };
+  }
+  sample.sort((a, b) => a - b);
+  const p01 = sample[Math.floor((sample.length - 1) * 0.01)];
+  const p99 = sample[Math.floor((sample.length - 1) * 0.99)];
+  const windowFraction = inBrainWindow / sample.length;
+  const shiftedFraction = inShiftedBrainBand / sample.length;
+
+  // Interior voxels excluding background 0 and the clipped floor value (min), used when a
+  // valid head CT has been skull-stripped, cropped inside the head, or clipped (no air <= -200 HU).
+  const interior = [];
+  let interiorInWindow = 0;
+  const minTol = 1e-6;
+  for (let i = 0; i < sample.length; i++) {
+    const v = sample[i];
+    if (v === 0 || Math.abs(v - min) <= minTol) continue;
+    interior.push(v);
+    if (v >= HU_LOWER && v <= HU_UPPER) interiorInWindow += 1;
+  }
+  const interiorMedian = interior.length > 0 ? interior[interior.length >> 1] : null;
+  const interiorWindowFraction = interior.length > 0 ? interiorInWindow / interior.length : 0;
+
+  const stats = {
+    min,
+    max,
+    p01,
+    p99,
+    windowFraction,
+    interiorMedian,
+    interiorWindowFraction,
+  };
+
+  if (min <= -200) {
+    if (windowFraction < 0.005 && interiorWindowFraction < 0.05) {
+      return {
+        ok: false,
+        reason: `Almost no voxels fall inside the [-15, 100] HU brain window (range ${Math.round(min)} to ${Math.round(max)}). Verify the scan is calibrated in Hounsfield units.`,
+        stats,
+      };
+    }
+    return { ok: true, warning: null, stats };
+  }
+
+  // No air (min > -200 HU): accept with a warning if non-background/non-minimum voxels sit in
+  // the soft-tissue Hounsfield range (median ~10 to 65 HU), e.g. skull-stripped or clipped CT.
+  if (
+    interior.length >= 32
+    && interiorMedian >= 10
+    && interiorMedian <= 65
+    && interiorWindowFraction >= 0.45
+  ) {
+    return {
+      ok: true,
+      warning: `No air background detected (min ${Math.round(min)} HU, interior median ${Math.round(interiorMedian)} HU); proceeding assuming a skull-stripped or clipped CT in Hounsfield units.`,
+      stats,
+    };
+  }
+
+  if (min >= -50 && max <= 260 && p99 >= 100) {
+    return {
+      ok: false,
+      reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) looks like an 8-bit or windowed image rather than Hounsfield units (air near -1000 HU). Load the original CT in Hounsfield units.`,
+      stats,
+    };
+  }
+  if (min >= -100 && p99 >= 900 && shiftedFraction >= 0.05) {
+    return {
+      ok: false,
+      reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) lacks negative Hounsfield units (air near -1000 HU) and may be a CT stored at HU + 1024 (rescale intercept lost) or an MRI. Convert to Hounsfield units before running BLAST-CT.`,
+      stats,
+    };
+  }
+  return {
+    ok: false,
+    reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) is not a head CT in Hounsfield units (expected air near -1000 HU; MRI and windowed exports are not supported).`,
+    stats,
+  };
+}
+
+/**
  * Exact port of `blast_ct.nifti.transformation.IntensityWindowNormalization(-15.0, 100.0)`:
  * clamps HU to [-15, 100] and linearly maps to [-1, 1].
  */

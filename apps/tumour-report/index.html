@@ -22,6 +22,11 @@
               <span class="nd-info-icon" tabindex="0" aria-label="About the optional tumour mask">i<span class="nd-info-tooltip">Supply an existing native-space binary tumour mask (NIfTI) aligned to the T1c scan to skip segmentation and compute morphometry and MNI RADS characterization directly.</span></span>
             </label>
             <p id="maskInfo" class="nd-file-info" hidden></p>
+            <div class="nd-field" id="maskLabelsField" hidden>
+              <label for="maskLabels">Mask labels</label>
+              <select id="maskLabels"></select>
+              <p id="maskLabelsHint" class="nd-hint">Multi-label mask; choose which classes to measure.</p>
+            </div>
             <button id="clearMaskButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove mask</button>
           </div>
         </div>

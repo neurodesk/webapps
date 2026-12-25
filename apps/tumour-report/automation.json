@@ -60,6 +60,11 @@
           "default": false,
           "description": "Enable when the input T1c is already skull-stripped; uses non-zero voxels as the brain mask instead of running MRI_Brain."
         },
+        "maskLabels": {
+          "type": "string",
+          "default": "",
+          "description": "Labels to include when a multi-label tumour mask is supplied: \"all\" or comma-separated positive integers (e.g. \"1,3\" for BraTS tumour core)."
+        },
         "backend": {
           "type": "string",
           "enum": [

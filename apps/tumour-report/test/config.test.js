@@ -7,8 +7,11 @@ import {
   formatRegionName,
   formatTractName,
   geometryMatches,
+  maskLabelOptions,
   modeHint,
+  parseMaskLabelsChoice,
   runButtonLabel,
+  shouldClearMaskOnT1cLoad,
   statusSummary,
   tumourColormap,
 } from "../src/config.js";
@@ -27,6 +30,7 @@ test("modeHint stays within the 90-character visible-help limit", () => {
     { hasT1c: true, hasMask: false, computeMniReport: true, skullStripped: false },
     { hasT1c: true, hasMask: false, computeMniReport: false, skullStripped: true },
     { hasT1c: true, hasMask: true, computeMniReport: true, skullStripped: false },
+    { hasT1c: true, hasMask: true, needsMaskLabels: true, computeMniReport: true, skullStripped: false },
     { hasT1c: true, hasMask: true, computeMniReport: false, skullStripped: false },
   ];
   for (const params of cases) {
@@ -70,4 +74,41 @@ test("geometryMatches compares dims and full 4x4 affine matrices", () => {
   assert.equal(geometryMatches({ dims: [64, 64, 40], affine: base }, { dims: [64, 64, 41], affine: base }), false);
   assert.equal(geometryMatches({ dims: [64, 64, 40], affine: base }, { dims: [64, 64, 40], affine: translated }), false);
   assert.equal(geometryMatches({ dims: [64, 64, 40], affine: base }, { dims: [64, 64, 40], affine: scaled }), false);
+});
+
+test("shouldClearMaskOnT1cLoad clears a prior patient mask even when grids match", () => {
+  const sameGrid = { dims: [240, 240, 155], affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] };
+  const otherGrid = { dims: [182, 218, 182], affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] };
+  // Replacing an existing T1c clears the previous mask even on the same atlas grid.
+  assert.equal(shouldClearMaskOnT1cLoad({
+    hadT1c: true,
+    hasMask: true,
+    t1cDescription: sameGrid,
+    maskDescription: sameGrid,
+  }), true);
+  // Loading the first T1c after an aligned mask was pre-loaded keeps the mask.
+  assert.equal(shouldClearMaskOnT1cLoad({
+    hadT1c: false,
+    hasMask: true,
+    t1cDescription: sameGrid,
+    maskDescription: sameGrid,
+  }), false);
+  // Loading the first T1c when a pre-loaded mask is on a different grid clears the mask.
+  assert.equal(shouldClearMaskOnT1cLoad({
+    hadT1c: false,
+    hasMask: true,
+    t1cDescription: sameGrid,
+    maskDescription: otherGrid,
+  }), true);
+});
+
+test("maskLabelOptions offers BraTS tumour core 1+3 and explicit label choices for multi-label masks", () => {
+  const brats = maskLabelOptions([1, 2, 3]);
+  assert.equal(brats[0].value, "");
+  assert.equal(brats[1].value, "1,3");
+  assert.match(brats[1].label, /1 \+ 3/);
+  assert.ok(brats.some((o) => o.value === "all"));
+  assert.deepEqual(parseMaskLabelsChoice("1,3"), [1, 3]);
+  assert.equal(parseMaskLabelsChoice("all"), "all");
+  assert.equal(parseMaskLabelsChoice(""), null);
 });

@@ -18,23 +18,49 @@ export const SEQUENCES = Object.freeze([
 // Filename tokens per sequence, checked in this order so t1c/t1ce/t1gd win over t1 and flair
 // over t2. A token must stand alone between separators or at either end of the stem.
 const TOKENS = [
-  ["t1c", ["t1c", "t1ce", "t1gd", "t1post", "t1-post", "t1_post", "t1contrast", "ce-t1", "cet1", "t1w-ce", "postcontrast"]],
+  [
+    "t1c",
+    [
+      "t1c", "t1ce", "t1-ce", "t1_ce", "t1gd", "t1-gd", "t1_gd", "t1gad", "t1-gad",
+      "t1+c", "t1c+", "t1post", "t1-post", "t1_post", "t1contrast", "t1-contrast",
+      "t1w-ce", "t1w-gd", "t1w-post", "t1w-contrast", "t1w+c",
+      "ce-t1", "cet1", "gd-t1", "post-t1", "postcontrast",
+    ],
+  ],
   ["t2f", ["t2f", "flair", "fla", "t2flair", "t2-flair", "t2_flair"]],
   ["t1n", ["t1n", "t1", "t1w", "t1native", "t1pre", "t1-pre", "t1_pre", "native"]],
   ["t2w", ["t2w", "t2"]],
 ];
 
+const HAS_T1_TOKEN = /(^|[-_.\s])(t1|t1w|mprage|t1mprage|spgr|bravo)($|[-_.\s])/;
+const HAS_CONTRAST_TOKEN = /(^|[-_.\s])(gd|gad|gadolinium|ce|post|postcontrast|contrast|km|\+c|c\+|plusc|enh|enhancing)($|[-_.\s])/;
+const HAS_PRE_TOKEN = /(^|[-_.\s])(pre|precontrast|noncontrast|native|unenhanced)($|[-_.\s])/;
+const HAS_NEGATED_CONTRAST = /(^|[-_.\s])(no|non|without|wo|w[-_]?o|ohne)[-_.\s]?(contrast|gd|gad|gadolinium|ce|km|c|enh|enhancing)($|[-_.\s])/;
+
 const stem = (name) => name.toLowerCase().replace(/\.nii(\.gz)?$/, "");
+
+function stripNonContrastEntities(text) {
+  return text
+    .replace(/(^|[-_.\s])ses-[a-z0-9]+(?=$|[-_.\s])/g, "$1")
+    .replace(/(^|[-_.\s])(?:post|pre)[-_.]?op(?:erative)?(?=$|[-_.\s])/g, "$1");
+}
 
 /** The sequence a file name states, or null when it states none. */
 export function sequenceFromName(name) {
   const text = stem(name);
   // A BIDS T1w with a contrast-agent entity (ce-gadolinium) is the contrast-enhanced T1.
-  if (/(^|_)ce-[a-z0-9]+_/.test(text) && /_t1w$/.test(text)) return "t1c";
+  if (/(^|_)ce-(?!none_|no_)[a-z0-9]+_/.test(text) && /_t1w$/.test(text)) return "t1c";
+  const cleaned = stripNonContrastEntities(text);
+  // Explicit native / negated-contrast T1 wording (e.g. T1_no_contrast, T1_wo_contrast, T1_ohne_KM).
+  if (HAS_T1_TOKEN.test(cleaned) && (HAS_PRE_TOKEN.test(cleaned) || HAS_NEGATED_CONTRAST.test(cleaned))) {
+    return "t1n";
+  }
+  // Any T1 scan carrying a contrast/post-contrast token (e.g. T1_GD, T1w_post, T1_CE) is T1c.
+  if (HAS_T1_TOKEN.test(cleaned) && HAS_CONTRAST_TOKEN.test(cleaned)) return "t1c";
   for (const [role, tokens] of TOKENS) {
     for (const token of tokens) {
-      const escaped = token.replace(/[-_]/g, "[-_]");
-      if (new RegExp(`(^|[-_.\\s])${escaped}($|[-_.\\s])`).test(text)) return role;
+      const escaped = token.replace(/[+]/g, "\\+").replace(/[-_]/g, "[-_]");
+      if (new RegExp(`(^|[-_.\\s])${escaped}($|[-_.\\s])`).test(cleaned)) return role;
     }
   }
   return null;

@@ -4,6 +4,7 @@ import {
   annotateFindingLocations,
   buildAriaReport,
   composeGreedyMatrices,
+  computeSlicePlaneAngleDeg,
   detectLongitudinalAriaE,
   detectSiderosisCandidates,
   extractMicrobleedFindings,
@@ -124,6 +125,124 @@ test('detectLongitudinalAriaE isolates new ARIA-E foci, ignores chronic WMH, and
   });
   assert.equal(zeroOverlap.comparable, false);
   assert.ok(zeroOverlap.incomparableReason);
+});
+
+test('detectLongitudinalAriaE suppresses partial-FOV edges and thick-slice pitched resampling artifacts while detecting real new lesions', () => {
+  // Thick-slice 0.9x0.9x3.2 mm FLAIR with sharp cortical/sulcal bands along Z and partial-FOV
+  // cutoff cutting through inferior brain slices (z <= 5). On this fixture, the old detector
+  // without FOV coverage masking and baseline-gradient attenuation flags false ARIA-E sites.
+  const dims = [40, 40, 24];
+  const [nx, ny, nz] = dims;
+  const affine = [
+    [0.9, 0, 0, -18],
+    [0, 0.9, 0, -18],
+    [0, 0, 3.2, -38],
+    [0, 0, 0, 1],
+  ];
+  const { volume: fu, mask } = makeSyntheticBrain({ dims, affine });
+  // Smooth baseline brain tissue (~280) with localized cortical/sulcal bands along Z.
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (!mask[idx]) continue;
+        fu.data[idx] = 280 + 35 * Math.sin(x * 0.35) + (z === 14 ? 70 : 0);
+      }
+    }
+  }
+
+  // Simulate baseline resliced across 10-degree pitched 3.2 mm slices: partial FOV on inferior
+  // brain slices (z <= 5 inside the brain ellipsoid) + subtle Z blur on the sharp sulcal slice.
+  const blData = new Float32Array(fu.data.length);
+  const coverage = new Float32Array(fu.data.length);
+  const slice = nx * ny;
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (z <= 4) {
+          coverage[idx] = 0;
+          blData[idx] = 0;
+        } else if (z === 5) {
+          // Partial trilinear FOV boundary inside the inferior brain
+          coverage[idx] = 0.5;
+          blData[idx] = fu.data[idx] * 0.5;
+        } else {
+          coverage[idx] = 1;
+          const prev = fu.data[Math.max(0, z - 1) * slice + y * nx + x];
+          const next = fu.data[Math.min(nz - 1, z + 1) * slice + y * nx + x];
+          blData[idx] = 0.2 * prev + 0.6 * fu.data[idx] + 0.2 * next;
+        }
+      }
+    }
+  }
+
+  // 10-degree pitch around X axis.
+  const rad = (10 * Math.PI) / 180;
+  const pitchedAffine = [
+    [0.9, 0, 0, -18],
+    [0, 0.9 * Math.cos(rad), -3.2 * Math.sin(rad), -18],
+    [0, 0.9 * Math.sin(rad), 3.2 * Math.cos(rad), -38],
+    [0, 0, 0, 1],
+  ];
+  const angle = computeSlicePlaneAngleDeg(affine, pitchedAffine);
+  assert.ok(Math.abs(angle - 10) < 0.1, `expected ~10 deg slice angle, got ${angle}`);
+
+  // Specificity: unchanged brain with partial FOV & thick-slice pitch -> 0 false ARIA-E sites.
+  const pitched = detectLongitudinalAriaE({
+    followupVolume: fu,
+    registeredBaselineData: blData,
+    baselineCoverageData: coverage,
+    slicePlaneAngleDeg: angle,
+    brainMask: mask,
+  });
+  assert.equal(pitched.comparable, true);
+  assert.equal(pitched.sites.length, 0, `expected 0 false ARIA-E sites on pitched unchanged brain, got ${pitched.sites.length}`);
+
+  // Report for 0 sites includes the detection-limit caveat in JSON and Markdown exports.
+  const noneReport = buildAriaReport({
+    caseId: 'aria-case-specificity',
+    inputs: { hasFlair: true, hasBaselineFlair: true, flairComparisonRun: true },
+    findings: { ariaE: pitched.sites },
+  });
+  assert.equal(noneReport.report.grades.ariaE.grade, 'none');
+  assert.ok(noneReport.report.grades.ariaE.notes.some((n) => /miss/i.test(n)));
+  assert.ok(/miss/i.test(noneReport.markdown));
+
+  // Sensitivity: a realistic new 12 mm (+40%) parenchymal ARIA-E lesion on the SAME pitched
+  // thick-slice volume MUST be detected.
+  const fuWithLesion = Float32Array.from(fu.data);
+  const cx = 24;
+  const cy = 20;
+  const cz = 11;
+  const lesionVoxels = [];
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (!mask[idx]) continue;
+        const rMm = Math.hypot((x - cx) * 0.9, (y - cy) * 0.9, (z - cz) * 3.2);
+        if (rMm <= 6.0) {
+          fuWithLesion[idx] += 280 * 0.4;
+          lesionVoxels.push(idx);
+        }
+      }
+    }
+  }
+  const detected = detectLongitudinalAriaE({
+    followupVolume: { data: fuWithLesion, dims, affine },
+    registeredBaselineData: blData,
+    baselineCoverageData: coverage,
+    slicePlaneAngleDeg: angle,
+    brainMask: mask,
+  });
+  assert.equal(detected.comparable, true);
+  assert.equal(detected.sites.length, 1, `expected 1 detected ARIA-E site, got ${detected.sites.length}`);
+  const overlapCount = lesionVoxels.filter((idx) => detected.siteLabelMask[idx] > 0).length;
+  assert.ok(
+    overlapCount / lesionVoxels.length >= 0.4,
+    `expected >=40% of synthetic 12 mm +40% lesion marked, got ${((100 * overlapCount) / lesionVoxels.length).toFixed(0)}%`,
+  );
 });
 
 test('extractSingleTimepointFlairFindings tags regions as unconfirmed candidates', () => {

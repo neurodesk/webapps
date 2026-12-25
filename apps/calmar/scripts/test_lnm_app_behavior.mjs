@@ -4695,3 +4695,68 @@ console.log('lnm-app behavior OK: dispatch + precondition + explicit-start + spl
     globalThis.caches = originalCaches;
   }
 }
+
+// ---- Test: empty and non-overlapping uploaded/drawn masks are refused before prealign or reporting ----
+{
+  globalThis.nifti = niftiModule.default || niftiModule;
+  const app = makeApp();
+  const dims = [4, 4, 4];
+  const t1Affine = [
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1]
+  ];
+  const farAffine = [
+    [1, 0, 0, 200],
+    [0, 1, 0, 200],
+    [0, 0, 1, 200],
+    [0, 0, 0, 1]
+  ];
+  const flatAffine = (a) => [
+    a[0][0], a[0][1], a[0][2], a[0][3],
+    a[1][0], a[1][1], a[1][2], a[1][3],
+    a[2][0], a[2][1], a[2][2], a[2][3]
+  ];
+  app.nativeStructuralInfo = { dims, affine: t1Affine, spacing: [1, 1, 1] };
+
+  // 1. All-zero uploaded mask is rejected by resampleSeedMaskToNative.
+  const emptyFile = makeNiftiFile('empty.nii', writeNifti1(new Uint8Array(64), {
+    dims,
+    spacing: [1, 1, 1],
+    affine: flatAffine(t1Affine),
+    description: 'empty mask'
+  }));
+  await assert.rejects(
+    () => app.resampleSeedMaskToNative(emptyFile),
+    /empty\.nii.*has no voxels on this image/i
+  );
+
+  // 2. Non-empty mask shifted out of world-space overlap with T1 is rejected.
+  const farData = new Uint8Array(64);
+  farData[2 + 1 * 4 + 1 * 16] = 1;
+  const farFile = makeNiftiFile('far.nii', writeNifti1(farData, {
+    dims,
+    spacing: [1, 1, 1],
+    affine: flatAffine(farAffine),
+    description: 'far mask'
+  }));
+  await assert.rejects(
+    () => app.resampleSeedMaskToNative(farFile),
+    /far\.nii.*does not overlap/i
+  );
+
+  // 3. Confirming an empty drawing refuses before starting prealign.
+  let prealignCalled = false;
+  app.prealignToMni160 = async () => { prealignCalled = true; };
+  app.maskDrawingController = {
+    hasDrawing: true,
+    copyNativeDrawingBitmap: () => new Uint8Array(64),
+    close: () => {}
+  };
+  await assert.rejects(
+    () => app.confirmLesionDrawing({ resumePipeline: true }),
+    /has no voxels on this image/i
+  );
+  assert.equal(prealignCalled, false, 'confirming an empty drawing must not start prealign/registration');
+}

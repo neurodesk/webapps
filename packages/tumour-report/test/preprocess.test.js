@@ -4,9 +4,11 @@ import {
   affinesMatch,
   binaryFillHoles6,
   brainOverlapRefinement,
+  buildSuppliedTumourMask,
   clipAndNormalize,
   cropBackgroundMinimum,
   gridsMatch,
+  inspectSuppliedMask,
   invertAffine4,
   labelComponents26,
   multiplyAffine4,
@@ -217,4 +219,53 @@ test('labelComponents26 connects diagonal neighbours and brainOverlapRefinement 
   assert.equal(ref.kept, 1);
   assert.equal(ref.mask[voxelIndex(2, 2, 2, dims)], 1);
   assert.equal(ref.mask[voxelIndex(5, 5, 5, dims)], 0);
+});
+
+test('inspectSuppliedMask and buildSuppliedTumourMask handle binary, multi-label BraTS, and continuous masks', () => {
+  const binary = new Uint8Array([0, 1, 0, 1]);
+  assert.equal(inspectSuppliedMask(binary).kind, 'binary');
+  const binOut = buildSuppliedTumourMask(binary);
+  assert.deepEqual(Array.from(binOut.mask), [0, 1, 0, 1]);
+  assert.equal(binOut.warnings.length, 0);
+
+  // BraTS / GlioMODA multi-label mask: 1=necrosis, 2=oedema, 3=enhancing.
+  const brats = new Uint8Array([0, 1, 2, 2, 3, 0]);
+  const info = inspectSuppliedMask(brats);
+  assert.equal(info.kind, 'multilabel');
+  assert.deepEqual(info.labels, [1, 2, 3]);
+  // Refused when label selection is omitted so oedema is never silently merged into tumour core.
+  assert.throws(() => buildSuppliedTumourMask(brats), /multiple labels \(1, 2, 3\).*1,3/);
+  // Selecting core labels 1+3 excludes oedema (label 2) and records a warning.
+  const core = buildSuppliedTumourMask(brats, { maskLabels: [1, 3] });
+  assert.deepEqual(Array.from(core.mask), [0, 1, 0, 0, 1, 0]);
+  assert.ok(core.warnings.some((w) => /1, 3/.test(w)));
+  // Explicitly selecting all labels merges them with a warning.
+  const all = buildSuppliedTumourMask(brats, { maskLabels: 'all' });
+  assert.deepEqual(Array.from(all.mask), [0, 1, 1, 1, 1, 0]);
+  assert.ok(all.warnings.some((w) => /all non-zero labels were merged/i.test(w)));
+
+  // Continuous float masks are refused rather than binarising every tiny positive value.
+  const prob = new Float32Array([0, 0.002, 0.4, 0.85]);
+  assert.equal(inspectSuppliedMask(prob).kind, 'continuous');
+  assert.throws(() => buildSuppliedTumourMask(prob), /continuous or non-discrete/);
+
+  // Integer instance maps with > 16 labels (e.g. 20 numbered lesions) are discrete multi-label, not continuous.
+  const twenty = new Uint16Array(400);
+  for (let i = 0; i < 200; i += 1) twenty[i] = 1 + (i % 20);
+  const twentyInfo = inspectSuppliedMask(twenty);
+  assert.equal(twentyInfo.kind, 'multilabel');
+  assert.equal(twentyInfo.labels.length, 20);
+  const twentyAll = buildSuppliedTumourMask(twenty, { maskLabels: 'all' });
+  assert.equal(twentyAll.mask.reduce((a, b) => a + b, 0), 200);
+
+  // Requesting labels absent from the mask (e.g. --mask-labels 1,3 on a 0/255 mask) is refused rather than returning 0 mL.
+  const mask255 = new Uint8Array([0, 255, 255, 0]);
+  assert.throws(
+    () => buildSuppliedTumourMask(mask255, { maskLabels: [1, 3] }),
+    /1, 3.*not present.*255/i,
+  );
+  assert.throws(
+    () => buildSuppliedTumourMask(brats, { maskLabels: [1, 9] }),
+    /9.*not present.*1, 2, 3/i,
+  );
 });

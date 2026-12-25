@@ -15,6 +15,7 @@ import {
   CLASSES,
   CPU_OUTPUT_PATCH,
   WEBGPU_OUTPUT_PATCH,
+  checkHounsfieldUnits,
   extractPaddedPatch,
   intensityWindowNormalize,
   planPatches,
@@ -224,4 +225,70 @@ test('segmentHeadCt, resampleLabelsNearest, measureLesions, and lesionsCsv integ
   // Verify nearest-neighbor label round-trip on identical geometry
   const same = resampleLabelsNearest(res.labels, res.nativeGeom, res.nativeGeom);
   assert.deepEqual(same, res.labels);
+});
+
+test('checkHounsfieldUnits accepts head CTs in HU and refuses HU+1024, 8-bit windowed CT, and MRI', () => {
+  // Real head CT distribution: air ~-1000, brain ~35, skull ~1200
+  const ct = new Float32Array(1000);
+  ct.fill(-1000, 0, 350);
+  ct.fill(35, 350, 850);
+  ct.fill(1200, 850, 1000);
+  assert.equal(checkHounsfieldUnits(ct).ok, true);
+
+  // HU + 1024 (lost DICOM rescale intercept): air ~24, brain ~1059, bone ~2224
+  const plus1024 = Float32Array.from(ct, (v) => v + 1024);
+  const res1024 = checkHounsfieldUnits(plus1024);
+  assert.equal(res1024.ok, false);
+  assert.match(res1024.reason, /1024|Hounsfield/i);
+
+  // 8-bit brain window [0, 255]
+  const win8 = new Float32Array(1000);
+  win8.fill(0, 0, 350);
+  win8.fill(130, 350, 850);
+  win8.fill(255, 850, 1000);
+  const res8 = checkHounsfieldUnits(win8);
+  assert.equal(res8.ok, false);
+  assert.match(res8.reason, /8-bit|windowed/i);
+
+  // Magnitude MRI [0, 800]
+  const mri = new Float32Array(1000);
+  mri.fill(0, 0, 300);
+  for (let i = 300; i < 1000; i++) mri[i] = 150 + (i % 500);
+  const resMri = checkHounsfieldUnits(mri);
+  assert.equal(resMri.ok, false);
+  assert.match(resMri.reason, /Hounsfield|MRI/i);
+
+  // 512x512x391 thin-slice CT whose length/200000 is 512 must not sample a single air column.
+  const thin512 = new Float32Array(512 * 512 * 391);
+  for (let i = 0; i < thin512.length; i++) {
+    const x = i % 512;
+    thin512[i] = x > 100 && x < 400 ? 35 : -1000;
+  }
+  assert.equal(checkHounsfieldUnits(thin512).ok, true);
+
+  // Interior head crop (min -710), skull-stripped CT (0 or NaN background), and clipped [-100, 300] CT.
+  const crop = new Float32Array(1000);
+  crop.fill(-710, 0, 5);
+  crop.fill(32, 5, 900);
+  crop.fill(1500, 900, 1000);
+  const cropRes = checkHounsfieldUnits(crop);
+  assert.equal(cropRes.ok, true);
+  assert.equal(cropRes.warning, null);
+
+  const skullStripped0 = new Float32Array(1000);
+  skullStripped0.fill(0, 0, 400);
+  for (let i = 400; i < 1000; i++) skullStripped0[i] = 20 + (i % 30);
+  const ss0Res = checkHounsfieldUnits(skullStripped0);
+  assert.equal(ss0Res.ok, true);
+  assert.match(ss0Res.warning, /no air/i);
+
+  const skullStrippedNan = Float32Array.from(skullStripped0, (v) => (v === 0 ? NaN : v));
+  const ssNanRes = checkHounsfieldUnits(skullStrippedNan);
+  assert.equal(ssNanRes.ok, true);
+  assert.match(ssNanRes.warning, /no air/i);
+
+  const clipped = Float32Array.from(ct, (v) => Math.min(300, Math.max(-100, v)));
+  const clipRes = checkHounsfieldUnits(clipped);
+  assert.equal(clipRes.ok, true);
+  assert.match(clipRes.warning, /no air/i);
 });
