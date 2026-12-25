@@ -77,6 +77,13 @@ const EXCLUDED_FHIR_STATUSES = new Set([
   'draft',
 ]);
 
+// Per-resource FHIR R4 statuses representing planned/intended/unstarted records that did not occur
+const EXCLUDED_STATUSES_BY_TYPE = new Map([
+  ['Encounter', new Set(['planned'])],
+  ['Procedure', new Set(['preparation'])],
+  ['MedicationStatement', new Set(['intended'])],
+]);
+
 // FHIR R4 Condition.verificationStatus codes that exclude a condition from clinical occurrence tables
 const EXCLUDED_CONDITION_VERIFICATION = new Set([
   'entered-in-error',
@@ -199,9 +206,15 @@ function resolveContainedMedication(res, refObj) {
 }
 
 function getExcludedResourceStatus(res) {
+  const rType = res?.resourceType;
   const status = String(res?.status ?? '').trim().toLowerCase();
   if (status && EXCLUDED_FHIR_STATUSES.has(status)) return status;
-  if (res?.resourceType === 'Condition' && res.verificationStatus) {
+  const typeExcluded = EXCLUDED_STATUSES_BY_TYPE.get(rType);
+  if (status && typeExcluded?.has(status)) return status;
+  if (rType === 'MedicationRequest' && res.doNotPerform === true) {
+    return 'do-not-perform';
+  }
+  if (rType === 'Condition' && res.verificationStatus) {
     const codings = Array.isArray(res.verificationStatus.coding) ? res.verificationStatus.coding : [];
     for (const c of codings) {
       const code = String(c?.code ?? '').trim().toLowerCase();
