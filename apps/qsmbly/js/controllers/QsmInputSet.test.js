@@ -229,3 +229,62 @@ describe('moveFile and removeFile', () => {
     expect(names(io.buckets.magnitude)).toEqual(['b']);
   });
 });
+
+describe('sidecar echo-time ordering and validation', () => {
+  const jsonFile = (name, obj) => ({ name, text: async () => JSON.stringify(obj) });
+
+  test('sorts magnitude and phase buckets by sidecar EchoTime even when filenames are scrambled', async () => {
+    const { io } = controller();
+    await io.addFiles([
+      file('scan_a_mag.nii.gz'), jsonFile('scan_a_mag.json', { EchoTime: 0.06702 }),
+      file('scan_b_mag.nii.gz'), jsonFile('scan_b_mag.json', { EchoTime: 0.03154 }),
+      file('scan_c_mag.nii.gz'), jsonFile('scan_c_mag.json', { EchoTime: 0.04928 }),
+      file('scan_d_mag.nii.gz'), jsonFile('scan_d_mag.json', { EchoTime: 0.0138 }),
+      file('scan_a_phase.nii.gz'), jsonFile('scan_a_phase.json', { EchoTime: 0.06702 }),
+      file('scan_b_phase.nii.gz'), jsonFile('scan_b_phase.json', { EchoTime: 0.03154 }),
+      file('scan_c_phase.nii.gz'), jsonFile('scan_c_phase.json', { EchoTime: 0.04928 }),
+      file('scan_d_phase.nii.gz'), jsonFile('scan_d_phase.json', { EchoTime: 0.0138 }),
+    ]);
+
+    expect(names(io.buckets.magnitude)).toEqual([
+      'scan_d_mag.nii.gz', 'scan_b_mag.nii.gz', 'scan_c_mag.nii.gz', 'scan_a_mag.nii.gz',
+    ]);
+    expect(names(io.buckets.phase)).toEqual([
+      'scan_d_phase.nii.gz', 'scan_b_phase.nii.gz', 'scan_c_phase.nii.gz', 'scan_a_phase.nii.gz',
+    ]);
+    expect(io.validateEchoOrder([13.8, 31.54, 49.28, 67.02])).toBeNull();
+  });
+
+  test('setFilesFromDicom keeps echo-time order instead of reverting to filename sort', () => {
+    const { io } = controller();
+    io.setFilesFromDicom(
+      [{ name: 'ser_a_mag.nii', echoTime: 30, echoNumber: 2 }, { name: 'ser_z_mag.nii', echoTime: 10, echoNumber: 1 }],
+      [{ name: 'ser_a_ph.nii', echoTime: 30, echoNumber: 2 }, { name: 'ser_z_ph.nii', echoTime: 10, echoNumber: 1 }],
+      [],
+    );
+    expect(names(io.buckets.magnitude)).toEqual(['ser_z_mag.nii', 'ser_a_mag.nii']);
+    expect(names(io.buckets.phase)).toEqual(['ser_z_ph.nii', 'ser_a_ph.nii']);
+  });
+
+  test('validateEchoOrder refuses mismatched manual reordering or edited echo times while allowing unannotated files', () => {
+    const { io } = controller();
+    io.buckets.magnitude = [
+      { name: 'scan_a_mag.nii', echoTime: 67.02 },
+      { name: 'scan_d_mag.nii', echoTime: 13.8 },
+    ];
+    io.buckets.phase = [
+      { name: 'scan_a_ph.nii', echoTime: 67.02 },
+      { name: 'scan_d_ph.nii', echoTime: 13.8 },
+    ];
+    expect(io.validateEchoOrder([13.8, 67.02])).toMatch(/Echo time mismatch.*scan_a_mag\.nii.*67\.02 ms.*13\.80 ms/);
+
+    // Reordering only phase breaks magnitude-phase pairing.
+    io.buckets.phase.reverse();
+    expect(io.validateEchoOrder([13.8, 67.02])).toMatch(/Echo pairing mismatch/);
+
+    // Ordinary files without sidecar echo times remain allowed.
+    io.buckets.magnitude = [{ name: 'mag1.nii' }, { name: 'mag2.nii' }];
+    io.buckets.phase = [{ name: 'ph1.nii' }, { name: 'ph2.nii' }];
+    expect(io.validateEchoOrder([5, 10])).toBeNull();
+  });
+});

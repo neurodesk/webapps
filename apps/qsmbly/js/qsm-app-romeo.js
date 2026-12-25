@@ -19,6 +19,7 @@ import { escapeHtml } from './modules/ui/escapeHtml.js';
 import { formatDependencyVersion, showDependencyVersion } from './modules/ui/BuildVersions.js';
 import { Tutorial } from './modules/ui/Tutorial.js';
 import { QsmInputSet, QsmPipelineController, PipelineSettingsController, MaskController, ViewerController } from './controllers/index.js';
+import { formatFailureStatus } from './controllers/QsmPipelineController.js';
 import { QsmDicomInput } from './controllers/QsmDicomInput.js';
 import { DicompareReportRenderer } from '@neurodesk/webapp-components/ui';
 import * as QSMConfig from './app/config.js';
@@ -197,7 +198,7 @@ class QSMApp {
       setProgress: (val, text) => this.setProgress(val, text),
       onStageData: (data) => this._onStageData(data),
       onPipelineComplete: () => this._onPipelineComplete(),
-      onPipelineError: () => this._onPipelineError(),
+      onPipelineError: (message) => this._onPipelineError(message),
       onJobStart: () => this._setJobRunning(true),
       config: window.QSMConfig
     });
@@ -332,10 +333,16 @@ class QSMApp {
     this.updateEchoInfo();
   }
 
-  _onPipelineError() {
+  _openConsole() {
+    document.getElementById('console')?.classList.remove('collapsed');
+  }
+
+  _onPipelineError(message) {
     this._setJobRunning(false);
     document.getElementById('runSWI').disabled = false;
     document.getElementById('runT2starR2star').disabled = false;
+    if (message) this.setProgress(0, formatFailureStatus(message));
+    this._openConsole();
     this.updateEchoInfo();
   }
 
@@ -2528,6 +2535,11 @@ class QSMApp {
       return null;
     }
 
+    const echoOrderError = this.fileIOController.validateEchoOrder(echoTimes, { magnitudeOnly });
+    if (echoOrderError) {
+      throw new Error(echoOrderError);
+    }
+
     if (!magnitudeOnly && (!magField || magField <= 0)) {
       this.updateOutput("Please enter a valid magnetic field strength");
       return null;
@@ -2590,7 +2602,8 @@ class QSMApp {
       }
     } catch (error) {
       this.updateOutput(`Error: ${error.message}`);
-      this.setProgress(0, 'Failed');
+      this.setProgress(0, formatFailureStatus(error.message));
+      this._openConsole();
       this._setJobRunning(false);
       this.updateEchoInfo();
       console.error(error);
@@ -2699,7 +2712,8 @@ class QSMApp {
       }
     } catch (error) {
       this.updateOutput(`Error: ${error.message}`);
-      this.setProgress(0, 'Failed');
+      this.setProgress(0, formatFailureStatus(error.message));
+      this._openConsole();
       this._setJobRunning(false);
       this.updateEchoInfo();
       console.error(error);
@@ -2783,7 +2797,8 @@ class QSMApp {
       }
     } catch (error) {
       this.updateOutput(`Error: ${error.message}`);
-      this.setProgress(0, 'Failed');
+      this.setProgress(0, formatFailureStatus(error.message));
+      this._openConsole();
       this._setJobRunning(false);
       this.updateEchoInfo();
       console.error(error);

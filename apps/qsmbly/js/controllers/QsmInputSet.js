@@ -100,8 +100,9 @@ export class QsmInputSet {
       const json = metadata.get(file.name.replace(/\.nii(\.gz)?$/i, ''));
       const bucket = this.categorizeFile(file, json);
       const entry = { file, name: file.name };
-      if (json?.EchoTime != null) entry.echoTime = json.EchoTime * 1000;
-      if (json?.EchoNumber != null) entry.echoNumber = json.EchoNumber;
+      const echoTime = this._extractEchoTimeMs(json);
+      if (echoTime != null) entry.echoTime = echoTime;
+      if (json?.EchoNumber != null) entry.echoNumber = Number(json.EchoNumber);
 
       this._addToBucket(bucket, entry);
       results.added.push({ entry, bucket });
@@ -118,8 +119,9 @@ export class QsmInputSet {
         const json = metadata.get(stem);
         if (files.includes(entry.file) || !arrived.has(stem) || !json) continue;
         this.buckets[bucket].splice(this.buckets[bucket].indexOf(entry), 1);
-        if (json.EchoTime != null) entry.echoTime = json.EchoTime * 1000;
-        if (json.EchoNumber != null) entry.echoNumber = json.EchoNumber;
+        const echoTime = this._extractEchoTimeMs(json);
+        if (echoTime != null) entry.echoTime = echoTime;
+        if (json.EchoNumber != null) entry.echoNumber = Number(json.EchoNumber);
         this._addToBucket(this.categorizeFile(entry.file, json), entry);
       }
     }
@@ -153,12 +155,69 @@ export class QsmInputSet {
     this._enforceExclusivity(bucket);
   }
 
+  _extractEchoTimeMs(json) {
+    if (!json || typeof json !== 'object') return null;
+    if (Number.isFinite(Number(json.EchoTime)) && Number(json.EchoTime) > 0) return Number(json.EchoTime) * 1000;
+    if (Number.isFinite(Number(json.echo_time)) && Number(json.echo_time) > 0) return Number(json.echo_time) * 1000;
+    if (Number.isFinite(Number(json.TE)) && Number(json.TE) > 0) return Number(json.TE);
+    return null;
+  }
+
   /**
-   * Sort a bucket's contents alphabetically by filename.
+   * Sort a bucket's contents. Multi-echo image buckets (`magnitude`, `phase`) sort
+   * ascending by sidecar echo time when every entry provides one (then echo number),
+   * falling back to natural filename order when sidecars are absent or incomplete.
    */
   _sortBucket(bucket) {
-    if (!this.buckets[bucket] || this.buckets[bucket].length <= 1) return;
-    this.buckets[bucket].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const entries = this.buckets[bucket];
+    if (!entries || entries.length <= 1) return;
+    const isEchoBucket = bucket === 'magnitude' || bucket === 'phase';
+    if (isEchoBucket && entries.every(e => Number.isFinite(e.echoTime))) {
+      entries.sort((a, b) =>
+        (a.echoTime - b.echoTime)
+        || (Number.isFinite(a.echoNumber) && Number.isFinite(b.echoNumber) ? a.echoNumber - b.echoNumber : 0)
+        || a.name.localeCompare(b.name, undefined, { numeric: true }),
+      );
+      return;
+    }
+    if (isEchoBucket && entries.every(e => Number.isFinite(e.echoNumber))) {
+      entries.sort((a, b) =>
+        (a.echoNumber - b.echoNumber)
+        || a.name.localeCompare(b.name, undefined, { numeric: true }),
+      );
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }
+
+  /**
+   * Verify that per-file sidecar echo times match between magnitude/phase pairs
+   * and agree with the active echo-time list (within 0.05 ms for 2-decimal rounding).
+   * Returns an error message on mismatch, or null when consistent or unannotated.
+   */
+  validateEchoOrder(echoTimes, { magnitudeOnly = false, toleranceMs = 0.05 } = {}) {
+    const mag = this.buckets.magnitude;
+    const phase = this.buckets.phase;
+    if (!magnitudeOnly && mag.length === phase.length) {
+      for (let i = 0; i < mag.length; i += 1) {
+        if (Number.isFinite(mag[i].echoTime) && Number.isFinite(phase[i].echoTime)) {
+          if (Math.abs(mag[i].echoTime - phase[i].echoTime) > toleranceMs) {
+            return `Echo pairing mismatch at echo ${i + 1}: ${mag[i].name} (TE ${mag[i].echoTime.toFixed(2)} ms) is paired with ${phase[i].name} (TE ${phase[i].echoTime.toFixed(2)} ms). Reorder the files so magnitude and phase echoes match.`;
+          }
+        }
+      }
+    }
+    const bucketsToCheck = magnitudeOnly ? [['magnitude', mag]] : [['magnitude', mag], ['phase', phase]];
+    for (const [label, entries] of bucketsToCheck) {
+      if (entries.length === 0 || echoTimes.length !== entries.length) continue;
+      if (!entries.every(e => Number.isFinite(e.echoTime))) continue;
+      for (let i = 0; i < entries.length; i += 1) {
+        if (Math.abs(entries[i].echoTime - echoTimes[i]) > toleranceMs) {
+          return `Echo time mismatch in ${label}: ${entries[i].name} has sidecar TE ${entries[i].echoTime.toFixed(2)} ms, but echo ${i + 1} is set to ${echoTimes[i].toFixed(2)} ms. Reorder the files or update Echo Times to match.`;
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -431,15 +490,8 @@ export class QsmInputSet {
         const text = await f.text();
         const json = JSON.parse(text);
 
-        // Extract echo time (in seconds, convert to ms)
-        let echoTime = null;
-        if (json.EchoTime) {
-          echoTime = json.EchoTime * 1000;
-        } else if (json.echo_time) {
-          echoTime = json.echo_time * 1000;
-        } else if (json.TE) {
-          echoTime = json.TE;
-        }
+        // Extract echo time (in ms)
+        const echoTime = this._extractEchoTimeMs(json);
 
         // Extract field strength (in Tesla)
         if (fieldStrength === null) {
