@@ -174,8 +174,8 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
     match builder.create(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let meta = std::fs::metadata(path)?;
-            if !meta.is_dir() {
+            let meta = std::fs::symlink_metadata(path)?;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
                 return Err(io::Error::other("cache path is not a directory"));
             }
             #[cfg(unix)]
@@ -276,10 +276,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn symlinked_cache_root_and_symlinked_dirty_marker_never_clobber_targets() {
+    fn symlinked_cache_paths_skip_the_cache_and_leave_targets_untouched() {
         use std::os::unix::fs::symlink;
 
-        // Symlinked <data-dir>/cuda-cache keeps unrelated files and other image folders.
+        // Symlinked <data-dir>/cuda-cache skips the cache and leaves target files untouched.
         let data = tempfile::tempdir().unwrap();
         let target_root = tempfile::tempdir().unwrap();
         symlink(target_root.path(), data.path().join(DIR_NAME)).unwrap();
@@ -289,16 +289,32 @@ mod tests {
         std::fs::create_dir(&other_dir).unwrap();
         std::fs::write(other_dir.join("cached"), b"other").unwrap();
 
-        let run = prepare_sync(data.path(), RunnerKind::Docker, "img:1", "j1").unwrap();
-        run.finish_sync(true);
+        assert!(prepare_sync(data.path(), RunnerKind::Docker, "img:1", "j1").is_none());
         assert_eq!(std::fs::read(&unrelated).unwrap(), b"untouched");
         assert_eq!(std::fs::read(other_dir.join("cached")).unwrap(), b"other");
+
+        // Symlinked image cache dir skips the cache and leaves its target untouched.
+        let data = tempfile::tempdir().unwrap();
+        let root = data.path().join(DIR_NAME);
+        std::fs::create_dir(&root).unwrap();
+        let target_img = tempfile::tempdir().unwrap();
+        std::fs::write(target_img.path().join("keep"), b"stay").unwrap();
+        symlink(
+            target_img.path(),
+            root.join(folder_name(RunnerKind::Docker, "img:1")),
+        )
+        .unwrap();
+        assert!(prepare_sync(data.path(), RunnerKind::Docker, "img:1", "j1").is_none());
+        assert_eq!(
+            std::fs::read(target_img.path().join("keep")).unwrap(),
+            b"stay"
+        );
 
         // A `.dirty` symlink pointing to an existing file leaves that file unchanged.
         let outside = tempfile::tempdir().unwrap();
         let precious = outside.path().join("precious.txt");
         std::fs::write(&precious, b"do not truncate").unwrap();
-        let dirty_link = target_root.path().join(format!(
+        let dirty_link = root.join(format!(
             "{}.dirty",
             folder_name(RunnerKind::Docker, "img:2")
         ));
@@ -312,69 +328,44 @@ mod tests {
     async fn keeps_cache_on_tool_exit_and_drops_on_cancel_signal_or_crash() {
         let data = tempfile::tempdir().unwrap();
         let req = request("nesvor", true, data.path().join("jobs/a"));
+        let open = || async {
+            prepare(
+                data.path().to_path_buf(),
+                RunnerKind::Docker,
+                "img:1".into(),
+                &req,
+            )
+            .await
+            .unwrap()
+        };
 
         // Normal failure (e.g. OOM RuntimeError, exit 1) keeps the warm cache.
-        let run = prepare(
-            data.path().to_path_buf(),
-            RunnerKind::Docker,
-            "img:1".into(),
-            &req,
-        )
-        .await
-        .unwrap();
+        let run = open().await;
         let entry = run.path.join("compiled");
         std::fs::write(&entry, b"good").unwrap();
         run.finish(&Ok(RunOutcome::Exited(1))).await;
         assert!(entry.is_file(), "normal non-zero exit must keep the cache");
 
         // Signal kill (exit > 128, e.g. 137 = SIGKILL) drops the cache.
-        let run = prepare(
-            data.path().to_path_buf(),
-            RunnerKind::Docker,
-            "img:1".into(),
-            &req,
-        )
-        .await
-        .unwrap();
+        let run = open().await;
         assert!(entry.is_file());
         run.finish(&Ok(RunOutcome::Exited(137))).await;
         assert!(!entry.exists(), "signal kill must drop the cache");
 
         // Cancel drops the cache.
-        let run = prepare(
-            data.path().to_path_buf(),
-            RunnerKind::Docker,
-            "img:1".into(),
-            &req,
-        )
-        .await
-        .unwrap();
+        let run = open().await;
         std::fs::write(&entry, b"partial").unwrap();
         run.finish(&Ok(RunOutcome::Cancelled)).await;
         assert!(!entry.exists(), "cancellation must drop the cache");
 
         // Server crash mid-run (dropped without finish) leaves `.dirty`, so the
         // next prepare wipes the folder before reuse.
-        let run = prepare(
-            data.path().to_path_buf(),
-            RunnerKind::Docker,
-            "img:1".into(),
-            &req,
-        )
-        .await
-        .unwrap();
+        let run = open().await;
         std::fs::write(&entry, b"truncated").unwrap();
         drop(run);
         assert!(entry.exists());
 
-        let recovered = prepare(
-            data.path().to_path_buf(),
-            RunnerKind::Docker,
-            "img:1".into(),
-            &req,
-        )
-        .await
-        .unwrap();
+        let recovered = open().await;
         assert!(!entry.exists(), "dirty cache must be wiped after a crash");
         recovered.finish(&Ok(RunOutcome::Exited(0))).await;
     }
