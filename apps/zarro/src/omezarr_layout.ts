@@ -1,6 +1,10 @@
 import * as zarr from 'zarrita'
 import type { Shape3 } from './logical_volume.ts'
-import type { CoordinateTransform } from './mosaic_layout.ts'
+import {
+  flattenCoordinateTransforms,
+  selectCoordinateTransforms,
+  type CoordinateTransform,
+} from './mosaic_layout.ts'
 import type { NgffAxisMetadata } from './rgb_omezarr.ts'
 
 export type RawNgffAxis = NgffAxisMetadata | string
@@ -90,13 +94,47 @@ export function unitToMm(unit: string | undefined): number {
 }
 
 /**
+ * Read Zarr v3 dimension names from a Zarrita Array (`dimensionNames`) with a
+ * raw-metadata (`dimension_names`) fallback.
+ */
+export function dimensionNamesFromArray(
+  array: { dimensionNames?: unknown; dimension_names?: unknown } | null | undefined,
+): readonly (string | null)[] | null {
+  if (!array) return null
+  if (Array.isArray(array.dimensionNames)) {
+    return array.dimensionNames as readonly (string | null)[]
+  }
+  if (Array.isArray(array.dimension_names)) {
+    return array.dimension_names as readonly (string | null)[]
+  }
+  return null
+}
+
+/** Resolve the RFC-5 coordinate system name matching a dataset's transforms. */
+export function preferredCoordinateSystemName(
+  multiscale: NgffMultiscaleAxesSource | undefined,
+  datasetTransforms?: readonly CoordinateTransform[],
+): string | undefined {
+  const systems = multiscale?.coordinateSystems
+  if (!systems || systems.length === 0) return undefined
+  const outputName = datasetTransforms?.find(
+    (transform) => typeof transform.output === 'string' && transform.output.trim(),
+  )?.output?.trim()
+  const matched = outputName
+    ? systems.find((system) => system.name?.trim() === outputName && system.axes?.length)
+    : undefined
+  const chosen = matched ?? systems.find((system) => system.axes && system.axes.length > 0)
+  return chosen?.name?.trim() || outputName
+}
+
+/**
  * Extract raw axes metadata from NGFF 0.3–0.5 `multiscale.axes`, RFC-5 /
  * `0.4-zarr3` `multiscale.coordinateSystems[].axes`, or Zarr v3 array
- * `dimension_names`. Returns undefined for NGFF 0.1–0.2 stores with no axes.
+ * `dimensionNames` / `dimension_names`. Returns undefined for NGFF 0.1–0.2 stores with no axes.
  */
 export function axesFromMultiscale(
   multiscale: NgffMultiscaleAxesSource | undefined,
-  datasetTransforms?: readonly (CoordinateTransform & { output?: string })[],
+  datasetTransforms?: readonly CoordinateTransform[],
   dimensionNames?: readonly (string | null)[] | null,
 ): readonly RawNgffAxis[] | undefined {
   if (multiscale?.axes && multiscale.axes.length > 0) {
@@ -104,11 +142,9 @@ export function axesFromMultiscale(
   }
   const systems = multiscale?.coordinateSystems
   if (systems && systems.length > 0) {
-    const outputName = datasetTransforms?.find(
-      (transform) => typeof transform.output === 'string' && transform.output.trim(),
-    )?.output
+    const outputName = preferredCoordinateSystemName(multiscale, datasetTransforms)
     const matched = outputName
-      ? systems.find((system) => system.name === outputName && system.axes?.length)
+      ? systems.find((system) => system.name?.trim() === outputName && system.axes?.length)
       : undefined
     const chosen = matched ?? systems.find((system) => system.axes && system.axes.length > 0)
     if (chosen?.axes && chosen.axes.length > 0) {
@@ -334,9 +370,29 @@ export function resolveOmezarrAxisLayout(
     return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm)
   }
 
-  const xAxis = ndim - 1
-  const yAxis = ndim - 2
-  const zAxis = ndim - 3
+  const nonSpatialIndices: number[] = []
+  const spatialCandidateIndices: number[] = []
+  for (let i = 0; i < axes.length; i++) {
+    const axis = axes[i]!
+    if (isTimeAxis(axis) || isChannelAxis(axis)) {
+      nonSpatialIndices.push(i)
+    } else {
+      spatialCandidateIndices.push(i)
+    }
+  }
+  if (nonSpatialIndices.length > 0 && spatialCandidateIndices.length < 3) {
+    throw new Error(
+      `OME-Zarr store has axes (${declared}) with fewer than 3 spatial axes; Zarro requires a 3D volume with 3 spatial axes`,
+    )
+  }
+
+  const fallbackTriple =
+    nonSpatialIndices.length > 0 && spatialCandidateIndices.length >= 3
+      ? spatialCandidateIndices.slice(-3)
+      : [ndim - 3, ndim - 2, ndim - 1]
+  const zAxis = fallbackTriple[0]!
+  const yAxis = fallbackTriple[1]!
+  const xAxis = fallbackTriple[2]!
   const channelAxis = resolveChannelAxis(axes, ndim, xAxis, yAxis, zAxis)
   const fallbackNote = `Axis names (${declared}) are not known; using the last three dimensions as z, y, x`
   return buildAxisLayout(ndim, xAxis, yAxis, zAxis, channelAxis, unitsMm, fallbackNote)
@@ -526,15 +582,18 @@ export function bytesFromZarrView(
 
 export function hasScaleTransform(
   transforms: readonly CoordinateTransform[] | undefined,
+  targetOutput?: string,
 ): boolean {
-  return Boolean(
-    transforms?.some(
-      (transform) =>
-        transform.type === 'scale' &&
-        Array.isArray(transform.scale) &&
-        transform.scale.length > 0,
-    ),
-  )
+  const [selected] = selectCoordinateTransforms(transforms, undefined, targetOutput)
+  return flattenCoordinateTransforms(selected).hasScale
+}
+
+export function formatUnsupportedTransformNotice(
+  unsupportedTypes: readonly string[],
+): string | null {
+  const unique = [...new Set(unsupportedTypes.map((type) => type.trim()).filter(Boolean))]
+  if (unique.length === 0) return null
+  return `Unsupported NGFF transform (${unique.join(', ')}); spacing treated as missing`
 }
 
 /**

@@ -139,4 +139,13 @@ test('pickMrcFile prefers .mrc and .mrcs files and formats status summaries for 
     localMrcFeedback({ name: 'gain.mrc', error: modeErr, connected: false, busy: false }),
     { target: 'status', level: 'error', message: 'Could not open gain.mrc: MRC mode 4 is not supported' },
   );
+  // A slow local preview that finishes after a newer status notice logs instead of overwriting it.
+  assert.deepEqual(
+    localMrcFeedback({ name: 'gain.mrc', mrc: mapMrc, connected: true, busy: false, stale: true }),
+    { target: 'log', level: 'info', message: 'Opened gain.mrc · 64 × 64 × 64 · 1.500 Å/px' },
+  );
+  assert.deepEqual(
+    localMrcFeedback({ name: 'gain.mrc', error: modeErr, connected: false, busy: false, stale: true }),
+    { target: 'log', level: 'warning', message: 'Could not preview gain.mrc: MRC mode 4 is not supported' },
+  );
 });

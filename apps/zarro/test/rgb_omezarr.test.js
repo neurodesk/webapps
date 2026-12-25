@@ -194,6 +194,40 @@ test('detectOmezarrColorModel enforces strict RGB and label detection across all
   )
 })
 
+test('detectOmezarrColorModel accepts channel/ch and time axis aliases and resolved channel layouts', () => {
+  const omero = rgbOmeAttrs.ome.omero
+  for (const chName of ['channel', 'ch']) {
+    const attrs4d = {
+      multiscales: [{ axes: [{ name: chName }, { name: 'z' }, { name: 'y' }, { name: 'x' }] }],
+      omero,
+    }
+    assert.equal(detectOmezarrColorModel(attrs4d, [[3, 4, 5, 6]], 'uint8'), 'rgb')
+
+    const attrs5d = {
+      multiscales: [
+        { axes: [{ name: 'time' }, { name: chName }, { name: 'z' }, { name: 'y' }, { name: 'x' }] },
+      ],
+      omero,
+    }
+    assert.equal(detectOmezarrColorModel(attrs5d, [[1, 3, 4, 5, 6]], 'uint8'), 'rgb')
+  }
+
+  // Trailing channel axis resolved from axis metadata still passes RGB checks.
+  const trailingAttrs = {
+    multiscales: [{ axes: [{ name: 'z' }, { name: 'y' }, { name: 'x' }, { name: 'channel' }] }],
+    omero,
+  }
+  assert.equal(
+    detectOmezarrColorModel(
+      trailingAttrs,
+      [[4, 5, 6, 3]],
+      'uint8',
+      [{ zAxis: 0, yAxis: 1, xAxis: 2, channelAxis: 3 }],
+    ),
+    'rgb',
+  )
+})
+
 test('parseImageLabelLut and labelIdsToRgba render LUT colours and opaque background', () => {
   const lut = parseImageLabelLut(labelOmeAttrs)
   assert.ok(lut)

@@ -5,13 +5,20 @@ import {
   axesFromMultiscale,
   buildZarrRegionSelection,
   bytesFromZarrView,
+  dimensionNamesFromArray,
   formatOmezarrLoadError,
+  formatUnsupportedTransformNotice,
   hasScaleTransform,
+  preferredCoordinateSystemName,
   resolveOmezarrAxisLayout,
   resolvePyramidLevelSpacings,
   spatialDimensions,
 } from '../src/omezarr_layout.ts'
-import { spatialTransformMm } from '../src/mosaic_layout.ts'
+import {
+  inspectSpatialTransformMm,
+  selectCoordinateTransforms,
+  spatialTransformMm,
+} from '../src/mosaic_layout.ts'
 
 const encoder = new TextEncoder()
 
@@ -403,4 +410,150 @@ test('formatOmezarrLoadError explains CORS and missing-store failures with the s
 
   const abort = new DOMException('Aborted', 'AbortError')
   assert.equal(formatOmezarrLoadError(abort, 'https://example.org/a.zarr'), 'Aborted')
+})
+
+test('RFC-5 sequence transforms compose scale/translation in order, isolate target outputs, and flag unsupported steps', () => {
+  const datasetTransforms = [
+    {
+      type: 'sequence',
+      output: 'physical',
+      transformations: [
+        { type: 'scale', scale: [4, 2, 2] },
+        { type: 'translation', translation: [5, 6, 7] },
+      ],
+    },
+    {
+      type: 'scale',
+      output: 'stage',
+      scale: [99, 99, 99],
+    },
+  ]
+  const multiscaleTransforms = [
+    {
+      type: 'sequence',
+      input: 'physical',
+      output: 'world',
+      transformations: [
+        { type: 'scale', scale: [2, 2, 2] },
+        { type: 'translation', translation: [1, 2, 3] },
+      ],
+    },
+    {
+      type: 'scale',
+      input: 'stage',
+      output: 'other',
+      scale: [50, 50, 50],
+    },
+  ]
+  const multiscale = {
+    coordinateSystems: [
+      { name: 'physical', axes: [{ name: 'z', type: 'space' }, { name: 'y', type: 'space' }, { name: 'x', type: 'space' }] },
+      { name: 'stage', axes: [{ name: 'z', type: 'space' }, { name: 'y', type: 'space' }, { name: 'x', type: 'space' }] },
+    ],
+  }
+  const target = preferredCoordinateSystemName(multiscale, datasetTransforms)
+  assert.equal(target, 'physical')
+  assert.equal(hasScaleTransform(datasetTransforms, target), true)
+
+  const datasetOnly = inspectSpatialTransformMm(
+    selectCoordinateTransforms(datasetTransforms, undefined, target),
+    [1, 1, 1],
+    [2, 1, 0],
+  )
+  assert.deepEqual(datasetOnly, {
+    spacing: [2, 2, 4],
+    translation: [7, 6, 5],
+    hasScale: true,
+    unsupportedTypes: [],
+  })
+
+  const chained = inspectSpatialTransformMm(
+    selectCoordinateTransforms(datasetTransforms, multiscaleTransforms, target),
+    [1, 1, 1],
+    [2, 1, 0],
+  )
+  assert.deepEqual(chained, {
+    spacing: [4, 4, 8],
+    translation: [17, 14, 11],
+    hasScale: true,
+    unsupportedTypes: [],
+  })
+
+  for (const unsupported of ['rotation', 'affine', 'displacements']) {
+    const seq = [
+      {
+        type: 'sequence',
+        transformations: [
+          { type: 'scale', scale: [4, 2, 2] },
+          { type: unsupported },
+        ],
+      },
+    ]
+    assert.equal(hasScaleTransform(seq), false)
+    const result = inspectSpatialTransformMm([seq], [1, 1, 1], [2, 1, 0])
+    assert.equal(result.hasScale, false)
+    assert.deepEqual(result.unsupportedTypes, [unsupported])
+    assert.match(
+      formatUnsupportedTransformNotice(result.unsupportedTypes) ?? '',
+      new RegExp(unsupported),
+    )
+  }
+})
+
+test('dimensionNamesFromArray reads Zarrita v3 dimensionNames and falls back to raw dimension_names', async () => {
+  const store = new Map()
+  store.set(
+    '/a/zarr.json',
+    encoder.encode(
+      JSON.stringify({
+        zarr_format: 3,
+        node_type: 'array',
+        shape: [6, 5, 4],
+        data_type: 'uint8',
+        chunk_grid: { name: 'regular', configuration: { chunk_shape: [6, 5, 4] } },
+        chunk_key_encoding: { name: 'default', configuration: { separator: '/' } },
+        codecs: [{ name: 'bytes', configuration: { endian: 'little' } }],
+        fill_value: 0,
+        dimension_names: ['x', 'y', 'z'],
+      }),
+    ),
+  )
+  const opened = await zarr.open(zarr.root(store).resolve('a'), { kind: 'array' })
+  const rawAxes = axesFromMultiscale({}, undefined, dimensionNamesFromArray(opened))
+  assert.deepEqual(rawAxes, ['x', 'y', 'z'])
+  const layout = resolveOmezarrAxisLayout(rawAxes, opened.shape.length)
+  assert.deepEqual(spatialDimensions(opened.shape, layout), [6, 5, 4])
+  assert.equal(layout.xAxis, 0)
+  assert.equal(layout.yAxis, 1)
+  assert.equal(layout.zAxis, 2)
+
+  assert.deepEqual(
+    dimensionNamesFromArray({ dimension_names: ['z', 'y', 'x'] }),
+    ['z', 'y', 'x'],
+  )
+})
+
+test('resolveOmezarrAxisLayout refuses 2D non-canonical spatial axes paired with time or channel', () => {
+  const sp = (name) => ({ name, type: 'space' })
+  const rejected = [
+    [{ name: 't', type: 'time' }, sp('row'), sp('column')],
+    [{ name: 'c', type: 'channel' }, sp('row'), sp('column')],
+    [{ name: 't', type: 'time' }, { name: 'c', type: 'channel' }, sp('row'), sp('column')],
+    ['t', 'row', 'column'],
+    ['c', 'row', 'column'],
+    ['t', 'c', 'row', 'column'],
+  ]
+  for (const axes of rejected) {
+    assert.throws(
+      () => resolveOmezarrAxisLayout(axes, axes.length),
+      /3D volume|spatial axes/i,
+    )
+  }
+
+  // A 3D store with a trailing time axis never uses time as z, y, or x.
+  const layout = resolveOmezarrAxisLayout(['row', 'column', 'depth', 't'], 4)
+  assert.equal(layout.zAxis, 0)
+  assert.equal(layout.yAxis, 1)
+  assert.equal(layout.xAxis, 2)
+  assert.equal(layout.channelAxis, null)
 })

@@ -132,16 +132,17 @@ export function mrcStatusLabel(name, mrc) {
 
 /**
  * Decide where local MRC preview feedback goes: leave the status bar alone while
- * a server job is running, and log preview failures instead of showing a red
- * status error when a server is connected (the upload itself may still succeed).
+ * a server job is running or after a newer status notice superseded this preview,
+ * and log preview failures instead of showing a red status error when a server is
+ * connected (the upload itself may still succeed).
  */
-export function localMrcFeedback({ name, mrc = null, error = null, connected = false, busy = false }) {
+export function localMrcFeedback({ name, mrc = null, error = null, connected = false, busy = false, stale = false }) {
   if (error) {
-    if (connected || busy) {
+    if (connected || busy || stale) {
       return { target: 'log', level: 'warning', message: `Could not preview ${name}: ${error.message}` };
     }
     return { target: 'status', level: 'error', message: `Could not open ${name}: ${error.message}` };
   }
   const message = mrcStatusLabel(name, mrc);
-  return { target: busy ? 'log' : 'status', level: 'info', message };
+  return { target: busy || stale ? 'log' : 'status', level: 'info', message };
 }

@@ -163,8 +163,11 @@ import {
   axesFromMultiscale,
   buildZarrRegionSelection,
   bytesFromZarrView,
+  dimensionNamesFromArray,
   formatOmezarrLoadError,
+  formatUnsupportedTransformNotice,
   hasScaleTransform,
+  preferredCoordinateSystemName,
   resolveOmezarrAxisLayout,
   resolvePyramidLevelSpacings,
   spatialDimensions,
@@ -173,11 +176,14 @@ import {
   type RawNgffAxis,
 } from './omezarr_layout.ts'
 import {
+  inspectSpatialTransformMm,
   layoutTranslatedBlocks,
   mosaicTileShape,
-  spatialTransformMm,
+  selectCoordinateTransforms,
   translatedMosaicId,
+  type CoordinateTransform,
   type MosaicBlockLayout,
+  type SpatialTransformInspection,
 } from './mosaic_layout'
 import { createMosaicChunkedVolumeSource } from './mosaic_chunked_source.ts'
 import {
@@ -300,23 +306,16 @@ interface RangeManifest {
   order: string
 }
 
-interface NgffCoordinateTransform {
-  type: string
-  scale?: number[]
-  translation?: number[]
-  output?: string
-}
-
 interface NgffDataset {
   path: string
-  coordinateTransformations?: NgffCoordinateTransform[]
+  coordinateTransformations?: CoordinateTransform[]
 }
 
 interface NgffMultiscale {
   datasets?: NgffDataset[]
   axes?: RawNgffAxis[]
   coordinateSystems?: NgffCoordinateSystem[]
-  coordinateTransformations?: NgffCoordinateTransform[]
+  coordinateTransformations?: CoordinateTransform[]
 }
 
 interface OmezarrRootAttributes {
@@ -379,6 +378,7 @@ interface OmezarrSource extends LoadedSourceBase {
   levels: OmezarrLevel[]
   decodedCache: DecodedChunkCache
   labelLut?: LabelColorTable
+  transformNotice?: string
 }
 
 interface OmezarrLevel {
@@ -413,6 +413,7 @@ interface OmezarrMosaicSource extends LoadedSourceBase {
   worldOrigin: Shape3
   levels: OmezarrMosaicLevel[]
   decodedCache: DecodedChunkCache
+  transformNotice?: string
 }
 
 type LoadedSource = RangeSource | OmezarrSource | OmezarrMosaicSource
@@ -3192,12 +3193,14 @@ function transformFromDataset(
   dataset: NgffDataset,
   multiscale: NgffMultiscale,
   axes: OmezarrAxisLayout,
-): { spacing: Shape3; translation: Shape3 } {
-  return spatialTransformMm(
-    [
+  targetOutput?: string,
+): SpatialTransformInspection {
+  return inspectSpatialTransformMm(
+    selectCoordinateTransforms(
       dataset.coordinateTransformations,
       multiscale.coordinateTransformations,
-    ],
+      targetOutput,
+    ),
     axes.unitsMm,
     [axes.xAxis, axes.yAxis, axes.zAxis],
   )
@@ -3323,9 +3326,7 @@ async function openOmezarrSource(
       const rawAxes = axesFromMultiscale(
         multiscale,
         levelDataset.coordinateTransformations,
-        'dimension_names' in openedArray && Array.isArray(openedArray.dimension_names)
-          ? openedArray.dimension_names
-          : null,
+        dimensionNamesFromArray(openedArray),
       )
       const axes = resolveOmezarrAxisLayout(rawAxes, array.shape.length)
       const shape = spatialDimensions(array.shape, axes)
@@ -3335,7 +3336,16 @@ async function openOmezarrSource(
         Math.ceil(shape[1] / chunkShape[1]),
         Math.ceil(shape[2] / chunkShape[2]),
       ]
-      const transform = transformFromDataset(levelDataset, multiscale, axes)
+      const targetOutput = preferredCoordinateSystemName(
+        multiscale,
+        levelDataset.coordinateTransformations,
+      )
+      const transform = transformFromDataset(
+        levelDataset,
+        multiscale,
+        axes,
+        targetOutput,
+      )
       return {
         level: levelIndex,
         path: levelDataset.path,
@@ -3346,13 +3356,23 @@ async function openOmezarrSource(
         translation: transform.translation,
         chunkGrid,
         chunkShape,
-        hasDatasetScale: hasScaleTransform(levelDataset.coordinateTransformations),
+        hasDatasetScale:
+          transform.unsupportedTypes.length === 0 &&
+          hasScaleTransform(levelDataset.coordinateTransformations, targetOutput),
+        unsupportedTransformTypes: transform.unsupportedTypes,
       }
     }),
   )
   const resolvedSpacings = resolvePyramidLevelSpacings(rawLevels)
   if (rawLevels[0]?.axes.fallbackNote) {
     technicalLog.log(rawLevels[0].axes.fallbackNote, 'info')
+  }
+  const transformNotice =
+    formatUnsupportedTransformNotice(
+      rawLevels.flatMap((raw) => raw.unsupportedTransformTypes),
+    ) ?? undefined
+  if (transformNotice) {
+    technicalLog.log(transformNotice, 'warning')
   }
   const levels: OmezarrLevel[] = rawLevels.map((raw, index) => {
     const spacing = resolvedSpacings[index]!
@@ -3386,6 +3406,7 @@ async function openOmezarrSource(
     attrs,
     levels.map((pyramidLevel) => pyramidLevel.array.shape),
     dtype,
+    levels.map((pyramidLevel) => pyramidLevel.axes),
   )
   const labelLut =
     colorModel === 'label' ? (parseImageLabelLut(attrs) ?? undefined) : undefined
@@ -3444,6 +3465,7 @@ async function openOmezarrSource(
     baseLevel: level,
     levels,
     decodedCache,
+    transformNotice,
   }
 }
 
@@ -3618,6 +3640,7 @@ async function loadOmezarrSource(
     worldOrigin: finest.worldOrigin,
     levels: mosaicLevels,
     decodedCache,
+    transformNotice: sources.find((source) => source.transformNotice)?.transformNotice,
   }
 }
 
@@ -7289,9 +7312,14 @@ async function performReloadVolume(
     els.emptyState.hidden = true
     if (reportsLoad && !downloadInProgress) {
       const level = currentDetailLevel ?? (activeSource.kind === 'synthetic' ? null : activeSource.baseLevel)
+      const transformNote =
+        activeSource.kind !== 'synthetic' && activeSource.transformNotice
+          ? ` · ${activeSource.transformNotice}`
+          : ''
       status(
         `${layerName ?? activeSource.name} loaded · ${activeSource.shape.join(' × ')} ${activeSource.dtype}` +
-          (level !== null ? ` · L${level}` : ''),
+          (level !== null ? ` · L${level}` : '') +
+          transformNote,
         { background: downloadInProgress },
       )
     }

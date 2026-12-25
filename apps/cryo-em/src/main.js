@@ -1424,7 +1424,7 @@ $('cancelButton').addEventListener('click', async () => {
   }
 });
 
-async function openLocalMrc(file) {
+async function openLocalMrc(file, footerCurrent = currentContext({ keys: ['noticeSelection'] })) {
   const current = currentView(() => true);
   try {
     const mrc = readMrc(await file.arrayBuffer(), file.name);
@@ -1437,6 +1437,7 @@ async function openLocalMrc(file) {
       mrc,
       connected: Boolean(state.client),
       busy: Boolean(state.following || state.submitting),
+      stale: !footerCurrent(),
     });
     if (feedback.target === 'status') status(feedback.message, feedback.level);
     else log.log(feedback.message, feedback.level);
@@ -1447,18 +1448,11 @@ async function openLocalMrc(file) {
       error,
       connected: Boolean(state.client),
       busy: Boolean(state.following || state.submitting),
+      stale: !footerCurrent(),
     });
     if (feedback.target === 'status') status(feedback.message, feedback.level);
     else log.log(feedback.message, feedback.level);
   }
-}
-
-for (const picker of Object.values(PICKERS)) {
-  const input = $(picker).querySelector('input');
-  input.addEventListener('change', () => {
-    const file = pickMrcFile(input.files);
-    if (file) void openLocalMrc(file);
-  });
 }
 
 // 10. Uploaded MRC inputs: their pickers, and a page drop onto the gain picker.
@@ -1473,6 +1467,7 @@ for (const [name, picker] of Object.entries(PICKERS)) {
     if (state.values[owner]?.inputs) state.values[owner].inputs[name] = { part: name };
     settingsChanged({ command: name === 'gain' ? 'motioncorr' : state.command, formMessage: null });
     renderForm();
+    void openLocalMrc(file, currentContext({ keys: ['noticeSelection'] }));
   });
 }
 

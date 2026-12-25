@@ -4,6 +4,22 @@ export interface CoordinateTransform {
   type: string
   scale?: number[]
   translation?: number[]
+  transformations?: CoordinateTransform[]
+  input?: string
+  output?: string
+}
+
+export interface FlattenedCoordinateTransforms {
+  steps: CoordinateTransform[]
+  unsupportedTypes: string[]
+  hasScale: boolean
+}
+
+export interface SpatialTransformInspection {
+  spacing: Shape3
+  translation: Shape3
+  hasScale: boolean
+  unsupportedTypes: string[]
 }
 export interface MosaicBlockInput {
   id: string
@@ -45,13 +61,176 @@ function close(left: number, right: number): boolean {
   return Math.abs(left - right) <= Math.max(1e-9, Math.abs(right) * 1e-6)
 }
 
-/** Compose NGFF transforms in application order and return X/Y/Z in mm. */
-export function spatialTransformMm(
-  transformSequences: Array<CoordinateTransform[] | undefined>,
+const MAX_SEQUENCE_DEPTH = 16
+
+function collectFlattenedTransforms(
+  transforms: readonly CoordinateTransform[] | undefined,
+  steps: CoordinateTransform[],
+  unsupported: Set<string>,
+  depth: number,
+): void {
+  if (!transforms) return
+  for (const transform of transforms) {
+    if (!transform || typeof transform.type !== 'string') continue
+    const kind = transform.type.trim().toLowerCase()
+    if (kind === 'identity') continue
+    if (kind === 'sequence') {
+      if (
+        depth >= MAX_SEQUENCE_DEPTH ||
+        !Array.isArray(transform.transformations)
+      ) {
+        unsupported.add('sequence')
+        continue
+      }
+      collectFlattenedTransforms(
+        transform.transformations,
+        steps,
+        unsupported,
+        depth + 1,
+      )
+      continue
+    }
+    if (
+      kind === 'scale' &&
+      Array.isArray(transform.scale) &&
+      transform.scale.length > 0
+    ) {
+      steps.push(transform)
+      continue
+    }
+    if (
+      kind === 'translation' &&
+      Array.isArray(transform.translation) &&
+      transform.translation.length > 0
+    ) {
+      steps.push(transform)
+      continue
+    }
+    unsupported.add(kind || 'unknown')
+  }
+}
+
+/**
+ * Flatten NGFF 0.4/0.5 and RFC-5 `sequence` transforms into ordered primitive
+ * scale/translation steps and report any unsupported transform types.
+ */
+export function flattenCoordinateTransforms(
+  transforms: readonly CoordinateTransform[] | undefined,
+): FlattenedCoordinateTransforms {
+  const steps: CoordinateTransform[] = []
+  const unsupported = new Set<string>()
+  collectFlattenedTransforms(transforms, steps, unsupported, 0)
+  const unsupportedTypes = [...unsupported]
+  const hasScale =
+    unsupportedTypes.length === 0 &&
+    steps.some(
+      (transform) =>
+        transform.type.trim().toLowerCase() === 'scale' &&
+        Array.isArray(transform.scale) &&
+        transform.scale.length > 0,
+    )
+  return { steps, unsupportedTypes, hasScale }
+}
+
+/**
+ * Distinguish RFC-5 coordinate-system-tagged transform lists (which may map
+ * into multiple alternative output systems) from sequential NGFF 0.4/0.5 lists.
+ */
+export function selectCoordinateTransforms(
+  datasetTransforms: readonly CoordinateTransform[] | undefined,
+  multiscaleTransforms?: readonly CoordinateTransform[] | undefined,
+  targetOutput?: string,
+): Array<CoordinateTransform[] | undefined> {
+  const datasetHasOutput = Boolean(
+    datasetTransforms?.some(
+      (transform) => typeof transform.output === 'string' && transform.output.trim(),
+    ),
+  )
+  let selectedDataset: CoordinateTransform[] | undefined = datasetTransforms
+    ? [...datasetTransforms]
+    : undefined
+  let currentOutput = targetOutput?.trim() || undefined
+
+  if (datasetHasOutput && datasetTransforms) {
+    const matched = currentOutput
+      ? datasetTransforms.find((transform) => transform.output?.trim() === currentOutput)
+      : undefined
+    const chosen =
+      matched ??
+      datasetTransforms.find(
+        (transform) => typeof transform.output === 'string' && transform.output.trim(),
+      )
+    if (chosen) {
+      selectedDataset = [chosen]
+      currentOutput = chosen.output?.trim() || currentOutput
+    }
+  }
+
+  let selectedMultiscale: CoordinateTransform[] | undefined = multiscaleTransforms
+    ? [...multiscaleTransforms]
+    : undefined
+  const multiscaleHasSystems = Boolean(
+    multiscaleTransforms?.some(
+      (transform) =>
+        (typeof transform.input === 'string' && transform.input.trim()) ||
+        (typeof transform.output === 'string' && transform.output.trim()),
+    ),
+  )
+  if (multiscaleHasSystems && multiscaleTransforms) {
+    const chained: CoordinateTransform[] = []
+    let cursor = currentOutput
+    const visited = new Set<string>()
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor)
+      const next = multiscaleTransforms.find(
+        (transform) => transform.input?.trim() === cursor,
+      )
+      if (!next) break
+      chained.push(next)
+      cursor = next.output?.trim() || undefined
+    }
+    if (chained.length > 0) {
+      selectedMultiscale = chained
+    } else if (datasetHasOutput) {
+      selectedMultiscale = []
+    } else {
+      const firstTagged = multiscaleTransforms.find(
+        (transform) => typeof transform.output === 'string' && transform.output.trim(),
+      )
+      selectedMultiscale = firstTagged ? [firstTagged] : [...multiscaleTransforms]
+    }
+  }
+
+  return [selectedDataset, selectedMultiscale]
+}
+
+/**
+ * Compose NGFF transforms (including RFC-5 `sequence` transforms) in
+ * application order and return X/Y/Z in mm plus unsupported transform diagnostics.
+ */
+export function inspectSpatialTransformMm(
+  transformSequences: Array<readonly CoordinateTransform[] | undefined>,
   axisUnits: number[],
   spatialIndices?: readonly [number, number, number],
-): { spacing: Shape3; translation: Shape3 } {
-  const transforms = transformSequences.flatMap((sequence) => sequence ?? [])
+): SpatialTransformInspection {
+  const flattened = transformSequences.map((sequence) =>
+    flattenCoordinateTransforms(sequence),
+  )
+  const unsupportedSet = new Set<string>()
+  for (const item of flattened) {
+    for (const type of item.unsupportedTypes) unsupportedSet.add(type)
+  }
+  const unsupportedTypes = [...unsupportedSet]
+  if (unsupportedTypes.length > 0) {
+    return {
+      spacing: [1, 1, 1],
+      translation: [0, 0, 0],
+      hasScale: false,
+      unsupportedTypes,
+    }
+  }
+  const transforms = flattened.flatMap((item) => item.steps)
+  const hasScale = flattened.some((item) => item.hasScale)
   const maxSpatialIndex = spatialIndices ? Math.max(...spatialIndices) + 1 : 3
   const dimensions = Math.max(
     3,
@@ -65,13 +244,14 @@ export function spatialTransformMm(
   const scale = Array.from({ length: dimensions }, () => 1)
   const translation = Array.from({ length: dimensions }, () => 0)
   for (const transform of transforms) {
-    if (transform.type === 'scale') {
+    const kind = transform.type.trim().toLowerCase()
+    if (kind === 'scale') {
       for (let axis = 0; axis < dimensions; axis++) {
         const factor = transform.scale?.[axis] ?? 1
         scale[axis] *= factor
         translation[axis] *= factor
       }
-    } else if (transform.type === 'translation') {
+    } else if (kind === 'translation') {
       for (let axis = 0; axis < dimensions; axis++) {
         translation[axis] += transform.translation?.[axis] ?? 0
       }
@@ -97,7 +277,23 @@ export function spatialTransformMm(
       translation[yIndex]! * (units[yIndex] ?? 1),
       translation[zIndex]! * (units[zIndex] ?? 1),
     ],
+    hasScale,
+    unsupportedTypes: [],
   }
+}
+
+/** Compose NGFF transforms in application order and return X/Y/Z in mm. */
+export function spatialTransformMm(
+  transformSequences: Array<readonly CoordinateTransform[] | undefined>,
+  axisUnits: number[],
+  spatialIndices?: readonly [number, number, number],
+): { spacing: Shape3; translation: Shape3 } {
+  const { spacing, translation } = inspectSpatialTransformMm(
+    transformSequences,
+    axisUnits,
+    spatialIndices,
+  )
+  return { spacing, translation }
 }
 
 /**
