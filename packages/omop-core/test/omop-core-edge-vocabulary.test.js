@@ -54,7 +54,7 @@ function makeComboVocabFiles() {
   return [makeFile('concept.csv', conceptCsv), makeFile('concept_relationship.csv', relCsv)];
 }
 
-test('omop-1-02: DQD JSON with failed:0 and passed:0 is imported as PASS in omop-dqd and ares-explorer', async () => {
+test('DQD JSON with failed:0 and passed:0 is imported as PASS in omop-dqd and ares-explorer', async () => {
   const dqdJson = JSON.stringify({
     CheckResults: [
       { checkId: 'chk_1', category: 'Conformance', subcategory: 'Relational', cdmTableName: 'PERSON', passed: 0, failed: 0, isError: 0, notApplicable: 0, numViolatedRows: 0, numDenominatorRows: 100, pctViolatedRows: 0 },
@@ -101,7 +101,7 @@ test('omop-1-02: DQD JSON with failed:0 and passed:0 is imported as PASS in omop
   assert.equal(aresRes.details.topPrevalenceDrift[0].spreadPct, 5);
 });
 
-test('omop-1-09: DQD checks date datatypes and marks unevaluable temporal checks NOT_APPLICABLE', async () => {
+test('DQD checks date datatypes and marks unevaluable temporal checks NOT_APPLICABLE', async () => {
   const personCsv = [
     'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
     ...Array.from({ length: 10 }, (_, i) => `${i + 1},8532,1980,0,0`),
@@ -188,9 +188,32 @@ test('omop-1-09: DQD checks date datatypes and marks unevaluable temporal checks
   assert.equal(emptyById.get('datatype_date_condition_occurrence_condition_end_date').status, 'NOT_APPLICABLE');
   assert.equal(emptyById.get('temporal_order_condition_occurrence').status, 'NOT_APPLICABLE');
   assert.equal(emptyById.get('temporal_birth_condition_occurrence').status, 'PASS');
+
+  // 4. Partial observation_period coverage: 60 people, 30 with a period -> FAIL 30/60
+  const person60Csv = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    ...Array.from({ length: 60 }, (_, i) => `${i + 1},8532,1980,0,0`),
+  ].join('\n');
+  const obs30Csv = [
+    'observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id',
+    ...Array.from({ length: 30 }, (_, i) => `${i + 1},${i + 1},2019-01-01,2022-12-31,44814724`),
+  ].join('\n');
+  const cond60Csv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
+    ...Array.from({ length: 60 }, (_, i) => `${i + 1},${i + 1},201,2020-01-01,2020-01-05,32817`),
+  ].join('\n');
+  const partialObsRes = evaluateOmopDqd(await loadOmopFiles([
+    makeFile('person.csv', person60Csv),
+    makeFile('observation_period.csv', obs30Csv),
+    makeFile('condition_occurrence.csv', cond60Csv),
+  ]));
+  const partialObsById = new Map(partialObsRes.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  assert.equal(partialObsById.get('temporal_obs_period_condition_occurrence').status, 'FAIL');
+  assert.equal(partialObsById.get('temporal_obs_period_condition_occurrence').violated, '30');
+  assert.equal(partialObsById.get('temporal_obs_period_condition_occurrence').total, '60');
 });
 
-test('omop-1-19: code-mapper emits one row per standard target for multi-target Maps to relationships', async () => {
+test('code-mapper emits one row per standard target for multi-target Maps to relationships', async () => {
   const codesCsv = [
     'source_code,source_code_description,source_vocabulary_id,frequency',
     'N02AJ22,hydrocodone and paracetamol,ATC,25',
@@ -208,7 +231,7 @@ test('omop-1-19: code-mapper emits one row per standard target for multi-target 
   assert.match(res.note, /multiple standard concepts/i);
 });
 
-test('omop-1-03: Ares Explorer reads AresIndexer CSVs and row-oriented JSONs, and warns on non-Ares zips', async () => {
+test('Ares Explorer reads AresIndexer CSVs and row-oriented JSONs, and warns on non-Ares zips', async () => {
   const aresZip = makeZipFile('ares_indexer.zip', {
     'SYNTH-A/20240101/cdmsource.csv': 'cdm_source_name,cdm_version,cdm_release_date,vocabulary_version\nSynth A,5.4,2024-01-01,v5.0\n',
     'SYNTH-A/20240101/person.json': JSON.stringify({
@@ -267,7 +290,7 @@ test('omop-1-03: Ares Explorer reads AresIndexer CSVs and row-oriented JSONs, an
   assert.match(nonAresRes.note, /no recognized Ares/i);
 });
 
-test('omop-1-04: Ares Explorer loads release archives with >1024 per-concept drilldown entries', async () => {
+test('Ares Explorer loads release archives with >1024 per-concept drilldown entries', async () => {
   const manyEntries = {
     'NJ/20240101/cdmsource.csv': 'cdm_source_name,cdm_version,cdm_release_date\nNJ,5.4,2024-01-01\n',
     'NJ/20240101/person.json': JSON.stringify({ SUMMARY: [{ ATTRIBUTE_NAME: 'Number of persons', ATTRIBUTE_VALUE: '500' }] }),
@@ -280,7 +303,7 @@ test('omop-1-04: Ares Explorer loads release archives with >1024 per-concept dri
   assert.equal(njRes.stats['Network Persons'], '500');
 });
 
-test('omop-1-05: ETL Designer avoids ROW_NUMBER on foreign keys, filters deathdate IS NOT NULL, and places PK ROW_NUMBER outside UNION ALL', async () => {
+test('ETL Designer avoids ROW_NUMBER on foreign keys, filters deathdate IS NOT NULL, and places PK ROW_NUMBER outside UNION ALL', async () => {
   const patientsCsv = [
     'Id,BIRTHDATE,DEATHDATE,GENDER,HEALTHCARE_EXPENSES',
     'p1,1980-01-01,2022-05-01,F,1000',
@@ -317,7 +340,7 @@ test('omop-1-05: ETL Designer avoids ROW_NUMBER on foreign keys, filters deathda
   assert.match(costSection, /WITH\s+combined\s+AS\s*\(/i);
 });
 
-test('omop-1-08: vocab explorer exports all resolved concepts in ATLAS conceptSetJson', async () => {
+test('vocab explorer exports all resolved concepts in ATLAS conceptSetJson', async () => {
   const rows = ['concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,concept_code,valid_start_date,valid_end_date,invalid_reason'];
   for (let i = 1; i <= 75; i += 1) {
     rows.push(`${i},Blood test ${i},Measurement,LOINC,Lab Test,S,B-${i},1970-01-01,2099-12-31,`);
@@ -328,7 +351,7 @@ test('omop-1-08: vocab explorer exports all resolved concepts in ATLAS conceptSe
   assert.equal(res.conceptSetJson.items.length, 75);
 });
 
-test('omop-1-13: code-mapper skips concept_id 0 lookup when stock Athena CONCEPT.csv includes concept 0', async () => {
+test('code-mapper skips concept_id 0 lookup when stock Athena CONCEPT.csv includes concept 0', async () => {
   const conceptCsv = [
     'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,concept_code,valid_start_date,valid_end_date,invalid_reason',
     '0,No matching concept,Metadata,None,Undefined,,No matching concept,1970-01-01,2099-12-31,',
@@ -355,7 +378,7 @@ test('omop-1-13: code-mapper skips concept_id 0 lookup when stock Athena CONCEPT
   assert.equal(chol[7], 4299360);
 });
 
-test('omop-1-10: Achilles includes date-shifted birth years >2100 and observation years >2030', async () => {
+test('Achilles includes date-shifted birth years >2100 and observation years >2030', async () => {
   const personCsv = [
     'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
     '1,8532,2080,8527,38003564',
@@ -380,7 +403,7 @@ test('omop-1-10: Achilles includes date-shifted birth years >2100 and observatio
   assert.ok(a109Rows.length >= 6);
 });
 
-test('omop-1-12: OmopSketch reports Not assessable / WARNING when concepts are absent from loaded concept table', async () => {
+test('OmopSketch reports Not assessable / WARNING when concepts are absent from loaded concept table', async () => {
   const persons = ['person_id,gender_concept_id,year_of_birth'];
   const ops = ['observation_period_id,person_id,observation_period_start_date,observation_period_end_date'];
   const conds = ['condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_type_concept_id'];
@@ -417,7 +440,7 @@ test('omop-1-12: OmopSketch reports Not assessable / WARNING when concepts are a
   assert.match(drugRow[10], /50\.0%.*not found/i);
 });
 
-test('omop-1-16: vocab-audit marks Standard & Valid as Not assessable without concept table and warns in CSV and note', async () => {
+test('vocab-audit marks Standard & Valid as Not assessable without concept table and warns in CSV and note', async () => {
   const condCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date',
     ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},320128,2022-01-01`),
@@ -434,7 +457,7 @@ test('omop-1-16: vocab-audit marks Standard & Valid as Not assessable without co
   assert.match(res.csv, /LOAD_ATHENA_VOCAB/);
 });
 
-test('omop-1-14: Achilles uses record total for x01/119 analyses and omits share_pct on non-person imported analyses', async () => {
+test('Achilles uses record total for x01/119 analyses and omits share_pct on non-person imported analyses', async () => {
   const impCsv = [
     'analysis_id,stratum_1,count_value',
     '1,,100',
@@ -472,7 +495,7 @@ test('omop-1-14: Achilles uses record total for x01/119 analyses and omits share
   assert.equal(r402[5], '—');
 });
 
-test('omop-1-18: ETL Designer rejects unknown target columns and reports unused mapping overrides', async () => {
+test('ETL Designer rejects unknown target columns and reports unused mapping overrides', async () => {
   const patientsCsv = 'Id,BIRTHDATE,GENDER\np1,1980-01-01,F\np2,1985-02-02,M\np3,1990-03-03,F\np4,1975-04-04,M\np5,1965-05-05,F\n';
   const bundle = await loadOmopFiles([makeFile('patients.csv', patientsCsv)]);
   const overrideRes = runEtlDesigner(bundle, {
@@ -492,7 +515,7 @@ test('omop-1-18: ETL Designer rejects unknown target columns and reports unused 
   assert.match(overrideRes.note, /nosuch\.x/);
 });
 
-test('omop-1-20: code-mapper preserves declared source_vocabulary_id in source_to_concept_map.csv', async () => {
+test('code-mapper preserves declared source_vocabulary_id in source_to_concept_map.csv', async () => {
   const codesCsv = [
     'source_code,source_code_description,source_vocabulary_id,frequency',
     'N02AJ22,hydrocodone and paracetamol,ATC,25',
@@ -505,7 +528,7 @@ test('omop-1-20: code-mapper preserves declared source_vocabulary_id in source_t
   assert.ok(stcmLines.some(l => l.startsWith('E11.9,0,LOCAL_SOURCE,')));
 });
 
-test('omop-1-21: code-mapper parses comma-formatted frequencies and warns on unreadable frequencies', async () => {
+test('code-mapper parses comma-formatted frequencies and warns on unreadable frequencies', async () => {
   const codesCsv = [
     'source_code,source_code_description,source_vocabulary_id,frequency',
     'N02AJ22,hydrocodone and paracetamol,ATC,25',

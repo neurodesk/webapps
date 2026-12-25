@@ -420,11 +420,9 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             if (s > dDate + 60 * 86_400_000) afterDeath += 1;
           }
           if (obsByPerson.size > 0 && name !== 'death') {
+            obsEvaluable += 1;
             const spans = obsByPerson.get(pid);
-            if (spans) {
-              obsEvaluable += 1;
-              if (!spans.some(([lo, hi]) => s >= lo && s <= hi)) outsideObs += 1;
-            }
+            if (!spans || !spans.some(([lo, hi]) => s >= lo && s <= hi)) outsideObs += 1;
           }
         }
         if (personBirthYear.size > 0) {
