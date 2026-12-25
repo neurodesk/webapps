@@ -14,7 +14,7 @@ const DAY_MS = 86_400_000;
 // HIPAA Safe Harbor direct-identifier patterns — matched text is NEVER echoed to outputs/logs
 const PHI_PATTERNS = [
   { id: 'us_ssn', label: 'US SSN pattern (###-##-####)', regex: /\b\d{3}-\d{2}-\d{4}\b/ },
-  { id: 'email', label: 'Email address', regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/ },
+  { id: 'email', label: 'Email address', regex: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/ },
   { id: 'phone', label: 'Phone number', regex: /(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/ },
   { id: 'uuid_identifier', label: 'UUID / external subject key', regex: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i },
   { id: 'zip5', label: '5-digit US ZIP code', regex: /^\d{5}(?:-\d{4})?$/, columnHint: /zip|postal|address|location/i },
@@ -962,8 +962,25 @@ function isOpenEndSentinelValue(value) {
   return Boolean(m && Number(m[1]) >= 2999);
 }
 
-function parseYearFromValue(value) {
-  if (value === null || value === undefined || isOpenEndSentinelValue(value)) return null;
+function isOverflowSentinelValue(value) {
+  if (value === null || value === undefined) return false;
+  const text = String(value).trim();
+  if (!text) return false;
+  const ms = parseIsoDate(text);
+  if (ms !== null && new Date(ms).getUTCFullYear() >= 2999) return true;
+  const m = text.match(/^(\d{4})$/);
+  return Boolean(m && Number(m[1]) >= 2999);
+}
+
+function formatUnchangedSentinelDate(value) {
+  const text = String(value).trim();
+  const m = text.match(/^(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?:[T\s].*)?$/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+
+function parseYearFromValue(value, { ignoreOpenEnd2099 = true } = {}) {
+  if (value === null || value === undefined) return null;
+  if (ignoreOpenEnd2099 ? isOpenEndSentinelValue(value) : isOverflowSentinelValue(value)) return null;
   const text = String(value).trim();
   if (!text) return null;
   const ms = parseIsoDate(text);
@@ -1038,7 +1055,7 @@ function buildPersonReferenceYears(tables, tableNames) {
       for (const r of obsTbl.rows) {
         const pid = normalizeId(r[pCol]);
         if (eCol >= 0) recordMax(obsEndYearByPerson, pid, parseYearFromValue(r[eCol]));
-        if (sCol >= 0) recordMax(obsStartYearByPerson, pid, parseYearFromValue(r[sCol]));
+        if (sCol >= 0) recordMax(obsStartYearByPerson, pid, parseYearFromValue(r[sCol], { ignoreOpenEnd2099: false }));
       }
     }
   }
@@ -1237,9 +1254,11 @@ export function runDisclosureAudit(bundle, params = {}) {
       'Remove month_of_birth, day_of_birth and birth_datetime for Safe Harbor exports.',
     );
   }
-  if (riskyPersons > 0) {
-    // When minK itself is small-cell suppressed (< minCellCount), never distinguish HIGH (k=1) vs MEDIUM (k>=2)
-    // because publishing MEDIUM would prove uniquePersons === 0 (minK >= 2) and leak suppressed cross-tab counts.
+  const hideKBelowMinCell = minCellCount > 0 && kThreshold < minCellCount && isSuppressedCount(minK, minCellCount);
+  if (riskyPersons > 0 || hideKBelowMinCell) {
+    // When minK itself is small-cell suppressed (< minCellCount), never distinguish HIGH (k=1) vs MEDIUM (k>=2),
+    // and when kThreshold < minCellCount, emit a uniform suppressed HIGH finding even if riskyPersons === 0
+    // so publishing PASS / 0 cannot prove minK >= kThreshold and pin suppressed cross-tab counts.
     const kSeverity = (uniquePersons > 0 || isSuppressedCount(minK, minCellCount)) ? 'HIGH' : 'MEDIUM';
     addFinding(
       kSeverity,
@@ -1249,9 +1268,13 @@ export function runDisclosureAudit(bundle, params = {}) {
       riskyPersons,
       `Generalize birth year to decades, drop location_id or suppress small cells (min k = ${displayMinK}).`,
     );
+    if (hideKBelowMinCell) {
+      findings[findings.length - 1].affectedRows = '[suppressed]';
+    }
   }
 
   let totalPhiPatternHits = 0;
+  let anyPhiFindingSuppressed = false;
   for (const tName of tableNames) {
     const acc = tableAccessor(tables[tName]);
     if (!acc || !acc.rows.length) continue;
@@ -1274,11 +1297,13 @@ export function runDisclosureAudit(bundle, params = {}) {
           if (!pat.columnHint && typeof v === 'number') continue;
           const s = String(v);
           if (!pat.columnHint && PLAIN_NUMBER_RE.test(s)) continue;
+          if (pat.id === 'email' && !s.includes('@')) continue;
           if (pat.regex.test(s)) hits += 1;
         }
         if (hits > 0) {
           patternMatched = true;
           totalPhiPatternHits += hits;
+          if (isSuppressedCount(hits, minCellCount)) anyPhiFindingSuppressed = true;
           addFinding(
             pat.id === 'uuid_identifier' ? 'MEDIUM' : 'HIGH',
             `Direct identifier: ${pat.label}`,
@@ -1298,6 +1323,7 @@ export function runDisclosureAudit(bundle, params = {}) {
         }
         if (nonNull > 0) {
           totalPhiPatternHits += nonNull;
+          if (isSuppressedCount(nonNull, minCellCount)) anyPhiFindingSuppressed = true;
           addFinding(
             'HIGH',
             'Direct-identifier column name',
@@ -1367,9 +1393,10 @@ export function runDisclosureAudit(bundle, params = {}) {
   deidPersonRows.sort((a, b) => a[0] - b[0]);
 
   // Consistently date-shifted observation_period CSV (preserves within-person relative intervals;
-  // open-end sentinel dates such as 2099-12-31 / 9999-12-31 are never shifted so offsets cannot leak;
-  // for top-coded age > 89 patients, periods ending before the top-coded birth year are dropped and
-  // clipped intervals are merged so exported observation periods remain valid and non-overlapping).
+  // open-end sentinel dates such as 2099-12-31 / 2999-12-31 / 9999-12-31 are written unchanged so
+  // offsets cannot leak while keeping the CDM NOT NULL end date valid, and are treated as open
+  // during interval merging; for top-coded age > 89 patients, periods ending before the top-coded
+  // birth year are dropped and clipped intervals are merged).
   const obsTable = tableAccessor(tables.observation_period);
   let deidObsCsv = '';
   if (obsTable && obsTable.rows.length) {
@@ -1383,8 +1410,9 @@ export function runDisclosureAudit(bundle, params = {}) {
       const r = obsTable.rows[i];
       const mapEntry = personShiftMap.get(normalizeId(r[opP]) ?? '');
       if (!mapEntry) continue;
-      const startSentinel = isOpenEndSentinelValue(r[opS]);
+      const startSentinel = isOverflowSentinelValue(r[opS]);
       const endSentinel = isOpenEndSentinelValue(r[opE]);
+      const openEndDate = endSentinel ? (formatUnchangedSentinelDate(r[opE]) || null) : null;
       const sMs = startSentinel ? null : parseIsoDate(r[opS]);
       const eMs = endSentinel ? null : parseIsoDate(r[opE]);
       const shiftMs = mapEntry.shift * DAY_MS;
@@ -1396,24 +1424,35 @@ export function runDisclosureAudit(bundle, params = {}) {
       // Never emit observation dates preceding the de-identified/top-coded year_of_birth:
       // drop periods wholly before minObsMs and clip surviving intervals at minObsMs.
       if (mapEntry.minObsMs !== null) {
-        if (shiftedEnd !== null && shiftedEnd < mapEntry.minObsMs) continue;
+        if (openEndDate === null && shiftedEnd !== null && shiftedEnd < mapEntry.minObsMs) continue;
         if (shiftedStart !== null && shiftedStart < mapEntry.minObsMs) shiftedStart = mapEntry.minObsMs;
       }
-      if (shiftedStart !== null && shiftedEnd !== null && shiftedEnd < shiftedStart) {
+      if (openEndDate !== null && shiftedStart !== null) {
+        const openEndMs = parseIsoDate(openEndDate);
+        if (openEndMs !== null && shiftedStart > openEndMs) {
+          shiftedStart = openEndMs;
+        }
+      }
+      if (openEndDate === null && shiftedStart !== null && shiftedEnd !== null && shiftedEnd < shiftedStart) {
         shiftedEnd = shiftedStart;
       }
-      if (shiftedStart !== null && shiftedEnd !== null) {
+      if (shiftedStart !== null && (shiftedEnd !== null || openEndDate !== null)) {
         let list = datedByPerson.get(mapEntry.newId);
         if (!list) {
           list = [];
           datedByPerson.set(mapEntry.newId, list);
         }
-        list.push({ start: shiftedStart, end: shiftedEnd, periodType });
+        list.push({
+          start: shiftedStart,
+          end: openEndDate !== null ? Infinity : shiftedEnd,
+          openEndDate,
+          periodType,
+        });
       } else {
         undatedRows.push([
           mapEntry.newId,
-          shiftedStart !== null ? formatIsoDate(shiftedStart) : '',
-          shiftedEnd !== null ? formatIsoDate(shiftedEnd) : '',
+          startSentinel ? formatUnchangedSentinelDate(r[opS]) : (shiftedStart !== null ? formatIsoDate(shiftedStart) : ''),
+          openEndDate !== null ? openEndDate : (shiftedEnd !== null ? formatIsoDate(shiftedEnd) : ''),
           periodType,
         ]);
       }
@@ -1421,18 +1460,28 @@ export function runDisclosureAudit(bundle, params = {}) {
     const obsRows = [];
     for (const [newId, intervals] of [...datedByPerson.entries()].sort((a, b) => a[0] - b[0])) {
       intervals.sort((a, b) => a.start - b.start || a.end - b.end);
-      const merged = [intervals[0]];
+      const merged = [{ ...intervals[0] }];
       for (let k = 1; k < intervals.length; k += 1) {
         const cur = intervals[k];
         const prev = merged[merged.length - 1];
         if (cur.start <= prev.end) {
-          if (cur.end > prev.end) prev.end = cur.end;
+          if (cur.end > prev.end) {
+            prev.end = cur.end;
+            prev.openEndDate = cur.openEndDate;
+          } else if (cur.openEndDate !== null && prev.openEndDate !== null && cur.openEndDate > prev.openEndDate) {
+            prev.openEndDate = cur.openEndDate;
+          }
         } else {
           merged.push({ ...cur });
         }
       }
       for (const iv of merged) {
-        obsRows.push([newId, formatIsoDate(iv.start), formatIsoDate(iv.end), iv.periodType]);
+        obsRows.push([
+          newId,
+          formatIsoDate(iv.start),
+          iv.openEndDate !== null ? iv.openEndDate : formatIsoDate(iv.end),
+          iv.periodType,
+        ]);
       }
     }
     obsRows.push(...undatedRows);
@@ -1454,6 +1503,7 @@ export function runDisclosureAudit(bundle, params = {}) {
   const highCount = findings.filter(f => f.severity === 'HIGH').length;
   const medCount = findings.filter(f => f.severity === 'MEDIUM').length;
   const riskyDisplaySup = grandTotalSuppressed
+    || hideKBelowMinCell
     || isSuppressedCount(riskyPersons, minCellCount)
     || isSuppressedCount(totalPersons, minCellCount)
     || isSuppressedCount(totalPersons - riskyPersons, minCellCount);
@@ -1461,9 +1511,10 @@ export function runDisclosureAudit(bundle, params = {}) {
   const displayRiskyPersons = riskyDisplaySup ? '[suppressed]' : String(riskyPersons);
 
   // Complementary suppression on k-anonymity chart buckets so total - visible cannot recover a hidden bucket.
-  // When grandTotalSuppressed is set, drop the chart completely so summing its buckets can never reveal totalPersons.
+  // When grandTotalSuppressed or hideKBelowMinCell is set, drop the chart completely so buckets cannot leak totals or minK >= kThreshold.
   // When minK is suppressed (< minCellCount), collapse Unique (k=1) and At risk (2..k-1) into one At-risk bucket
   // so a zero Unique bucket cannot prove minK >= 2 and pin suppressed cross-tab cells.
+  const dropKChart = grandTotalSuppressed || hideKBelowMinCell;
   const collapseUniqueBucket = minCellCount > 0 && isSuppressedCount(minK, minCellCount);
   const rawBuckets = collapseUniqueBucket
     ? [
@@ -1475,8 +1526,8 @@ export function runDisclosureAudit(bundle, params = {}) {
         { label: `At risk (2..${kThreshold - 1})`, value: Math.max(0, riskyPersons - uniquePersons) },
         { label: `Safe (k >= ${kThreshold})`, value: Math.max(0, totalPersons - riskyPersons) },
       ];
-  const bucketSup = rawBuckets.map(b => grandTotalSuppressed || isSuppressedCount(b.value, minCellCount));
-  if (!grandTotalSuppressed && bucketSup.filter(Boolean).length === 1) {
+  const bucketSup = rawBuckets.map(b => dropKChart || isSuppressedCount(b.value, minCellCount));
+  if (!dropKChart && bucketSup.filter(Boolean).length === 1) {
     let minVal = Infinity;
     let minIdx = -1;
     rawBuckets.forEach((b, idx) => {
@@ -1487,7 +1538,7 @@ export function runDisclosureAudit(bundle, params = {}) {
     });
     if (minIdx >= 0) bucketSup[minIdx] = true;
   }
-  const kBuckets = grandTotalSuppressed ? [] : rawBuckets.filter((_, idx) => !bucketSup[idx]);
+  const kBuckets = dropKChart ? [] : rawBuckets.filter((_, idx) => !bucketSup[idx]);
 
   // If colTotalSuppressed[5] (the 90+ column) is suppressed, mask agesOver89 everywhere (finding, stats, details)
   // so it can never reveal the hidden 90+ column total and unravel secondary suppressions.
@@ -1510,6 +1561,9 @@ export function runDisclosureAudit(bundle, params = {}) {
       f.affectedRows = '[suppressed]';
     } else if (grandTotalSuppressed && f.table === 'person' && f.rawCount === totalPersons) {
       f.affectedRows = '[suppressed]';
+      if (f.category.startsWith('Direct identifier:') || f.category === 'Direct-identifier column name') {
+        anyPhiFindingSuppressed = true;
+      }
     }
   }
   const safeRows = findings.map(f => [f.severity, f.category, f.table, f.column, f.affectedRows, f.recommendation]);
@@ -1544,19 +1598,21 @@ export function runDisclosureAudit(bundle, params = {}) {
       totalPersons: displayGrandTotal,
       kThreshold,
       minK: displayMinK,
-      riskyClasses: grandTotalSuppressed || isSuppressedCount(riskyClasses, minCellCount) ? '[suppressed]' : riskyClasses,
+      riskyClasses: dropKChart || isSuppressedCount(riskyClasses, minCellCount) ? '[suppressed]' : riskyClasses,
       riskyPersons: displayRiskyPersons,
       agesOver89: displayAgesOver89,
       birthYearAfterRef: displayBirthYearAfterRef,
       dateShiftedEpoch: shiftedPersonCount > 0,
       dateShiftedPersons: displayShiftedPersons,
       exactDobRows: grandTotalSuppressed && exactDobRows === totalPersons ? '[suppressed]' : suppressSmallCell(exactDobRows, minCellCount),
-      phiPatternHits: grandTotalSuppressed && totalPhiPatternHits === totalPersons ? '[suppressed]' : suppressSmallCell(totalPhiPatternHits, minCellCount),
+      phiPatternHits: anyPhiFindingSuppressed || (grandTotalSuppressed && totalPhiPatternHits === totalPersons)
+        ? '[suppressed]'
+        : suppressSmallCell(totalPhiPatternHits, minCellCount),
       suppressedCells: totalSuppressedCells,
       minCellCount,
       table: { headers: crossHeaders, rows: crossRows, count: crossRows.length },
     },
-    plot: !grandTotalSuppressed && kBuckets.some(b => b.value > 0)
+    plot: !dropKChart && kBuckets.some(b => b.value > 0)
       ? {
           kind: 'hbar',
           title: `Quasi-identifier k-anonymity breakdown (threshold k = ${kThreshold})`,

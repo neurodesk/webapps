@@ -19,9 +19,10 @@ const SSN_VALUE_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/;
 const EMAIL_VALUE_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/;
 const PHONE_VALUE_RE = /(?:\+?1[-.\s]?)?\(\d{3}\)[-.\s]?\d{3}[-.\s]\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/;
 const COMPACT_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{7,14}(?!\d)/;
-const GROUPED_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-. \t]{1,3}(?!\d{4}-\d{2}-\d{2}\b)(?:\(0\)\d{1,4}|\(?\d{1,4}\)?)(?![ \t]*(?:bpm|mmhg|mg|mcg|ug|ml|l|kg|lb|cm|mm|%|hr|rr|spo2|f|c)\b)){2,5}(?!\d)/i;
+const GROUPED_INTL_PHONE_RE = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:(?:[ \t]+(?!(?:\d{4}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])[-/](?:19|20|21|22)\d{2}|(?:1[3-9]|2\d|3[01])[-/](?:0?[1-9]|1[0-2])[-/](?:19|20|21|22)\d{2}|\d{1,3}[ \t]*(?:[lcfgu]|bpm|mmhg|mg|mcg|ug|ml|kg|lb|cm|mm|units?|tabs?|tablets?|caps?|puffs?|drops?|doses?|meq|mmol|iu|cc|dl|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?))\b|\d{1,3}[ \t]*[%°]|\d{1,3}\.\d{1,2}(?![.\d]))|[-.]+(?!(?:\d{4}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])[-/](?:19|20|21|22)\d{2}|(?:1[3-9]|2\d|3[01])[-/](?:0?[1-9]|1[0-2])[-/](?:19|20|21|22)\d{2})\b))(?:\(0\)\d{1,6}|\(?\d{1,8}\)?)(?!\d|\/\d)){2,6}(?!\d)/i;
 const NON_US_PAREN_PHONE_RE = /(?<!\d)\(0\d{1,4}\)[-.\s]?\d{3,4}[-.\s]\d{3,4}(?!\d)/;
 const LONG_INT_ID_RE = /^\d{6,}$/;
+const DATE_NAME_COL_RE = /(?:^|[_-])(?:date|dt|dob|dod|time|datetime|day|ym|ymd)(?:$|[_-]|\d)/i;
 
 function countTrimmedIntlPhoneDigits(match) {
   let end = match.length;
@@ -31,7 +32,7 @@ function countTrimmedIntlPhoneDigits(match) {
     if (ch >= 48 && ch <= 57) digits += 1;
   }
   let trimmedGroups = 0;
-  while (digits > 15 && trimmedGroups < 5) {
+  while (digits > 15 && trimmedGroups < 6) {
     let pos = end;
     let groupDigits = 0;
     while (pos > 0) {
@@ -39,7 +40,7 @@ function countTrimmedIntlPhoneDigits(match) {
       if (ch >= 48 && ch <= 57) {
         groupDigits += 1;
         pos -= 1;
-      } else if (ch === 40 || ch === 41) {
+      } else if (ch === 40 || ch === 41 || ch === 45 || ch === 46) {
         pos -= 1;
       } else {
         break;
@@ -54,7 +55,8 @@ function countTrimmedIntlPhoneDigits(match) {
     digits -= groupDigits;
     trimmedGroups += 1;
   }
-  return digits;
+  const prefix = match.slice(0, end);
+  return { digits, hasDot: prefix.includes('.'), hasMultiDigitGroup: /\d{2}/.test(prefix) };
 }
 
 function isPhoneValue(trimmed) {
@@ -63,8 +65,9 @@ function isPhoneValue(trimmed) {
     if (COMPACT_INTL_PHONE_RE.test(trimmed)) return true;
     const gm = trimmed.match(GROUPED_INTL_PHONE_RE);
     if (gm) {
-      const digits = countTrimmedIntlPhoneDigits(gm[0]);
-      if (digits >= 7 && digits <= 15) return true;
+      const { digits, hasDot, hasMultiDigitGroup } = countTrimmedIntlPhoneDigits(gm[0]);
+      const minDigits = hasDot ? 8 : 7;
+      if (digits >= minDigits && digits <= 15 && hasMultiDigitGroup) return true;
     }
   }
   if (trimmed.includes('(0')) {
@@ -79,7 +82,7 @@ function isPhoneValue(trimmed) {
 
 // Identifier and direct person-name columns whose raw values should never be echoed in top-value frequency lists.
 // Preserves unanchored matches for concatenated and numbered forms (e.g. address1, homephone, mrn2, patient_name_1).
-const IDENTIFIER_COL_RE = /(?:^id$|[_-]id(?:[_-]?\d+)?$|^(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har)(?:[_-]?(?:id|nbr|num|number|no|key|code|uuid|guid))?(?:[_-]?\d+)?$|[_-](?:nbr|uuid|guid)(?:[_-]?\d+)?$|person_source_value|provider_source_value|mrn|ssn|social_?security|e_?mail|phone|telephone|mobile|address|street|patient_?name|first_?name|last_?name|full_?name|middle_?name|given_?name|family_?name|maiden_?name|sur_?name|(?:^|[_-])(?:cell|fax|drivers?|passport|license|national_?id|tax_?id|ip_?address|dob|birth_?date|birthdate|birth_?datetime)(?:$|[_-]|\d)|(?:^|[_-])(?:person|subject|member|owner|subscriber|guardian|contact|spouse|parent|mother|father|provider|physician|doctor|clinician|nurse|attending)[_-]?name(?:$|[_-]|\d)|^(?:first|last|middle|maiden|fname|lname|mname)(?:[_-]?\d+)?$)/i;
+const IDENTIFIER_COL_RE = /(?:^id$|[_-]id(?:[_-]?\d+)?$|^(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har)(?:[_-]?(?:id|nbr|num|number|no|key|code|uuid|guid))?(?:[_-]?\d+)?$|(?:^|[_-])(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat)[_-]?code(?:[_-]?\d+)?$|[_-](?:nbr|uuid|guid)(?:[_-]?\d+)?$|person_source_value|provider_source_value|mrn|ssn|social_?security|e_?mail|phone|telephone|mobile|address|street|patient_?name|first_?name|last_?name|full_?name|middle_?name|given_?name|family_?name|maiden_?name|sur_?name|(?:^|[_-])(?:cell|fax|drivers?|passport|license|national_?id|tax_?id|ip_?address|dob|birth_?date|birthdate|birth_?datetime)(?:$|[_-]|\d)|(?:^|[_-])(?:person|subject|member|owner|subscriber|guardian|contact|spouse|parent|mother|father|provider|physician|doctor|clinician|nurse|attending)[_-]?name(?:$|[_-]|\d)|^(?:first|last|middle|maiden|fname|lname|mname)(?:[_-]?\d+)?$)/i;
 
 // Standard OMOP vocabulary enumeration columns (e.g. SNOMED, Condition) that retain frequencies on vocabulary tables
 const VOCAB_METADATA_ID_COLS = new Set([
@@ -89,8 +92,8 @@ const VOCAB_METADATA_ID_COLS = new Set([
   'relationship_id',
 ]);
 
-// Reference vocabulary / organizational tables where bare `name` is non-person metadata
-const NON_PHI_BARE_NAME_TABLES = new Set([
+// Standard OHDSI vocabulary/metadata tables exempt from entity FK destination censoring
+const OMOP_VOCAB_TABLES = new Set([
   'concept',
   'concept_ancestor',
   'concept_relationship',
@@ -102,6 +105,11 @@ const NON_PHI_BARE_NAME_TABLES = new Set([
   'drug_strength',
   'cdm_source',
   'metadata',
+]);
+
+// Reference vocabulary / organizational tables where bare `name` is non-person metadata
+const NON_PHI_BARE_NAME_TABLES = new Set([
+  ...OMOP_VOCAB_TABLES,
   'care_site',
   'organizations',
   'payers',
@@ -115,9 +123,10 @@ const NUMERIC_MEASURE_COL_RE = /(?:^|[_-])(?:cost|charge|amount|price|revenue|sa
 const REFERENCE_CODE_TABLE_RE = /(?:^|[_-])(?:concept|vocab|vocabulary|domain|relationship|code|dict|dictionary|lookup|ref|reference|terminology|mapping|catalog|catalogue|snomed|loinc|icd|rxnorm|ndc|atc|cpt|hcpcs|drug_strength|metadata|cdm_source)(?:$|[_-])/i;
 const CLINICAL_CODE_PREFIX_RE = /^(?:icd|snomed|loinc|ndc|atc|rxnorm|cpt|hcpcs|drg)/i;
 const CLINICAL_CODE_SUFFIX_RE = /(?:^|[_-])code$/i;
-const ENTITY_CODE_COL_RE = /^(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat)[_-]?code(?:[_-]?\d+)?$/i;
+const ENTITY_CODE_COL_RE = /(?:^|[_-])(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat)[_-]?code(?:[_-]?\d+)?$/i;
 const ENTITY_KEY_NAME_RE = /(?:^id$|[_-]id(?:[_-]?\d+)?$|patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har|nbr|uuid|guid)/i;
-const ENTITY_TABLE_RE = /(?:patient|person|subject|member|encounter|visit|admit|admission|stay|icu|provider|clinician|account|claim|payer_transition|beneficiary|enrollee|user|client)/i;
+const EXPLICIT_PERSON_ID_COL_RE = /(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har)/i;
+const ENTITY_TABLE_RE = /(?:^|[_-])(?:id|crosswalk|linkage|patient|person|subject|member|encounter|visit|admit|admission|stay|icu|provider|clinician|account|claim|payer_transition|beneficiary|enrollee|user|client)(?:$|[_-]|\d)|(?:patient|person|subject|member|encounter|visit|admit|admission|stay|icu|provider|clinician|account|claim|beneficiary|enrollee)/i;
 
 function isClinicalCodeColumn(colName) {
   const lower = String(colName).toLowerCase();
@@ -133,16 +142,21 @@ const PLACEHOLDER_VALUES = new Set([
   'default', 'empty', 'blank', 'unassigned', 'invalid', 'error', 'false', 'true',
 ]);
 
-function isStrongIdentifierValue(trimmed, colType) {
+function isStrongIdentifierValue(trimmed, colType, dateFormat = '') {
   if (colType === 'string') {
     if (UUID_RE.test(trimmed)) return true;
     if (trimmed.length < 5 || /^\d{1,4}$/.test(trimmed)) return false;
     return !PLACEHOLDER_VALUES.has(trimmed.toLowerCase());
   }
-  if (colType === 'integer') {
+  if (colType === 'integer' || (colType === 'date' && dateFormat === 'YYYYMMDD')) {
     return /^\d{5,}$/.test(trimmed);
   }
   return false;
+}
+
+function isNumericKeyLikeCol(col) {
+  return col.type === 'integer'
+    || (col.type === 'date' && col.dateFormat === 'YYYYMMDD' && !DATE_NAME_COL_RE.test(col.colName));
 }
 
 function isRawPhiValue(trimmed, isRefTable) {
@@ -304,16 +318,16 @@ function isNonTrivialKeyPool(col) {
     }
     return strongCount / nonPlaceholderCount >= 0.8;
   }
-  if (col.type === 'integer') {
+  if (col.type === 'integer' || (col.type === 'date' && col.dateFormat === 'YYYYMMDD' && col.censorReason === 'identifier-name')) {
     if (col.freq.size === 1) {
       if (col.censorReason !== 'identifier-name') return false;
       const [onlyKey] = col.freq.keys();
-      return isStrongIdentifierValue(onlyKey.trim(), 'integer');
+      return isStrongIdentifierValue(onlyKey.trim(), col.type, col.dateFormat);
     }
     if (col.freq.size < 5 && col.censorReason !== 'identifier-name') return false;
     let largeCount = 0;
     for (const key of col.freq.keys()) {
-      if (isStrongIdentifierValue(key.trim(), 'integer')) largeCount += 1;
+      if (isStrongIdentifierValue(key.trim(), col.type, col.dateFormat)) largeCount += 1;
     }
     return largeCount / col.freq.size >= 0.8;
   }
@@ -464,7 +478,9 @@ export function scanSourceSchema(bundle, params = {}) {
   const censoredIdValues = new Set();
   for (const pt of profiledTables) {
     for (const col of pt.cols) {
-      if (col.isRefTable || col.isCodeCol) continue;
+      if (col.isCodeCol) continue;
+      const isExplicitPersonId = col.censorReason === 'identifier-name' && EXPLICIT_PERSON_ID_COL_RE.test(col.colName);
+      if (col.isRefTable && !isExplicitPersonId) continue;
       const isEntityPool = col.censorReason === 'identifier-name'
         || col.censorReason === 'uuid'
         || (
@@ -475,7 +491,7 @@ export function scanSourceSchema(bundle, params = {}) {
         // Collect individually strong identifiers independently of pool-level qualification
         for (const key of col.freq.keys()) {
           const trimmedKey = key.trim();
-          if (isStrongIdentifierValue(trimmedKey, col.type)) {
+          if (isStrongIdentifierValue(trimmedKey, col.type, col.dateFormat)) {
             censoredIdValues.add(trimmedKey);
           }
         }
@@ -487,16 +503,20 @@ export function scanSourceSchema(bundle, params = {}) {
   }
   if (censoredKeyPools.length) {
     for (const pt of profiledTables) {
+      const isOmopVocab = OMOP_VOCAB_TABLES.has(pt.tableName.toLowerCase());
       for (const col of pt.cols) {
-        if (col.censorReason || col.isRefTable || col.isCodeCol) continue;
-        if (col.nonNull === 0 || (col.type !== 'string' && col.type !== 'integer')) continue;
-        if (col.type === 'integer' && NUMERIC_MEASURE_COL_RE.test(col.colName)) continue;
+        if (col.censorReason || col.isCodeCol || isOmopVocab) continue;
+        const colNumericLike = isNumericKeyLikeCol(col);
+        if (col.nonNull === 0 || (col.type !== 'string' && !colNumericLike)) continue;
+        if (colNumericLike && NUMERIC_MEASURE_COL_RE.test(col.colName)) continue;
         if (col.distinct < 1) continue;
         for (const pool of censoredKeyPools) {
-          if (pool.type !== col.type) continue;
+          const poolNumericLike = isNumericKeyLikeCol(pool);
+          const compatibleType = pool.type === col.type || (poolNumericLike && colNumericLike);
+          if (!compatibleType) continue;
           if (col.distinct === 1) {
             const [onlyKey] = col.freq.keys();
-            if (pool.freq.has(onlyKey) && isStrongIdentifierValue(onlyKey.trim(), col.type)) {
+            if (pool.freq.has(onlyKey) && isStrongIdentifierValue(onlyKey.trim(), col.type, col.dateFormat)) {
               col.censorReason = `foreign-key (${pool.tableName}.${pool.colName})`;
               break;
             }
@@ -517,6 +537,7 @@ export function scanSourceSchema(bundle, params = {}) {
 
   // Pass 3: emit shareable rows, mapping spec, starter SQL and explicit censored-column summary
   for (const { tableName, tbl, rowCount, sampleLen, targetTable, cols } of profiledTables) {
+    const isOmopVocab = OMOP_VOCAB_TABLES.has(tableName.toLowerCase());
     const colSpecs = [];
     for (const col of cols) {
       const { colName, freq, nonNull, missing, type, dateFormat, distinct, isKey, isRefTable, isCodeCol, censorReason } = col;
@@ -533,7 +554,7 @@ export function scanSourceSchema(bundle, params = {}) {
           const trimmedVal = val.trim();
           if (
             isRawPhiValue(trimmedVal, isRefTable)
-            || (!isRefTable && !isCodeCol && censoredIdValues.has(trimmedVal))
+            || (!isOmopVocab && !isCodeCol && censoredIdValues.has(trimmedVal))
           ) {
             phiOmitted = true;
             continue;

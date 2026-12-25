@@ -52,10 +52,11 @@ test('note-deid extracts only 4-digit year from non-ISO note_date and clears unp
   assert.ok(!redacted.scrubbedCsv.includes('03-M'));
   assert.match(redacted.note, /lacked a 4-digit year/i);
 
-  // Control: redactDates=false preserves raw note_date values
+  // Control: redactDates=false preserves raw/loaded note_date values
   const unredacted = runNoteDeidAudit(bundle, { redactDates: false, minCellCount: 0 });
-  assert.ok(unredacted.scrubbedCsv.includes(',3/3/2023,'));
+  assert.match(unredacted.scrubbedCsv, /,(?:3\/3\/2023|2023-03-03),/);
   assert.ok(unredacted.scrubbedCsv.includes(',03-MAR-23,'));
+  assert.ok(unredacted.scrubbedCsv.includes(',not-a-date,'));
 });
 
 test('source-scan censors *_nbr, bare entity/UUID columns, owner_name and cross-table foreign keys while preserving clinical values', async () => {
@@ -590,8 +591,9 @@ test('disclosure audit hides primary/secondary split, aligns k-anonymity with ex
   assert.equal(pairRes.stats['Suppressed Cells'], splitRes.stats['Suppressed Cells']);
   assert.equal(pairRes.details.suppressedCells, 4, 'Must count final masked interior + marginal cells directly');
 
-  // 1b) [2,2,2] vs [1,1,4] with kThreshold=5, minCellCount=5: neither severity nor chart buckets may reveal minK >= 2
-  const makeGenderSplit = counts => {
+  // 1b) [2,2,2] vs [1,1,4] with kThreshold=5 or kThreshold=2, and [5,5,5] vs [2,6,7] with kThreshold=5, minCellCount=10:
+  //     neither finding severity, PASS vs HIGH, riskyPersons, nor chart buckets may leak minK >= kThreshold when minK < minCellCount
+  const makeGenderSplit = (counts, kThreshold = 5, minCellCount = 5) => {
     const rows = [];
     const genders = [8532, 8507, 0];
     let pid = 1;
@@ -604,15 +606,21 @@ test('disclosure audit hides primary/secondary split, aligns k-anonymity with ex
     return runDisclosureAudit({
       tableNames: ['person'],
       tables: { person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], rows) },
-    }, { kThreshold: 5, minCellCount: 5, randomSeed: 1 });
+    }, { kThreshold, minCellCount, randomSeed: 1 });
   };
-  const res222 = makeGenderSplit([2, 2, 2]);
-  const res114 = makeGenderSplit([1, 1, 4]);
-  assert.deepEqual(res222.details.table.rows, res114.details.table.rows);
-  assert.deepEqual(res222.rows, res114.rows, 'Finding severities must not distinguish [2,2,2] from [1,1,4]');
-  assert.deepEqual(res222.stats, res114.stats, 'Published KPIs must not distinguish [2,2,2] from [1,1,4]');
-  assert.deepEqual(res222.plot, res114.plot, 'k-anonymity chart must not expose zero Unique bucket when minK is suppressed');
-  assert.equal(res222.details.riskyClasses, '[suppressed]');
+  for (const [a, b, kT, mC] of [
+    [[2, 2, 2], [1, 1, 4], 5, 5],
+    [[2, 2, 2], [1, 1, 4], 2, 5],
+    [[5, 5, 5], [2, 6, 7], 5, 10],
+  ]) {
+    const resA = makeGenderSplit(a, kT, mC);
+    const resB = makeGenderSplit(b, kT, mC);
+    assert.deepEqual(resA.details.table.rows, resB.details.table.rows);
+    assert.deepEqual(resA.rows, resB.rows, `Findings must not distinguish [${a}] from [${b}] at k=${kT}, minCell=${mC}`);
+    assert.deepEqual(resA.stats, resB.stats, `KPIs must not distinguish [${a}] from [${b}] at k=${kT}, minCell=${mC}`);
+    assert.deepEqual(resA.plot, resB.plot, `Chart must not distinguish [${a}] from [${b}] at k=${kT}, minCell=${mC}`);
+    assert.equal(resA.details.riskyClasses, '[suppressed]');
+  }
 
   // 2) death_datetime fallback when death_date column exists but is null
   const deathDtRes = runDisclosureAudit({
@@ -647,7 +655,8 @@ test('disclosure audit hides primary/secondary split, aligns k-anonymity with ex
   assert.equal(topCodeRes.details.riskyPersons, '5');
 
   // 3) Open-ended observation period (2110..9999-12-31) must NOT mask a later clinical measurement in 2126,
-  //    and sentinel dates must NEVER be shifted (nor overflow into '+010000') in deidObsCsv
+  //    sentinel dates must be preserved UNCHANGED (keeping CDM NOT NULL end date valid without leaking shift
+  //    or overflowing into '+010000'), and later intervals for the same person must merge into the open period
   const openEndBundle = {
     tableNames: ['person', 'observation_period', 'measurement'],
     tables: {
@@ -656,6 +665,7 @@ test('disclosure audit hides primary/secondary split, aligns k-anonymity with ex
       ]),
       observation_period: makeTable(['observation_period_id', 'person_id', 'observation_period_start_date', 'observation_period_end_date', 'period_type_concept_id'], [
         [1, 1, '2110-01-01', '9999-12-31', 32817],
+        [2, 1, '2120-01-01', '2125-06-01', 32817],
       ]),
       measurement: makeTable(['measurement_id', 'person_id', 'measurement_concept_id', 'measurement_date'], [
         [1, 1, 3004501, '2126-05-10'],
@@ -671,9 +681,69 @@ test('disclosure audit hides primary/secondary split, aligns k-anonymity with ex
     });
     assert.equal(openRes.details.agesOver89, '1', 'Person born 2031 with measurement in 2126 is age 95 (>89)');
     assert.ok(openRes.deidPersonCsv.includes(',2036,'), 'Age 95 at 2126 must top-code birth year to 2036');
-    assert.ok(!openRes.deidObsCsv.includes('9999-'), `Seed ${seed} must never emit shifted 9999 sentinel date`);
+    const obsDataRows = openRes.deidObsCsv.trim().split('\n').slice(1);
+    assert.equal(obsDataRows.length, 1, `Seed ${seed} must merge later interval inside open-ended observation period`);
+    const exportedEnd = obsDataRows[0].split(',')[3];
+    assert.equal(exportedEnd, '9999-12-31', `Seed ${seed} must keep open-end sentinel unchanged rather than shifting or clearing it`);
     assert.ok(!openRes.deidObsCsv.includes('+010000'), `Seed ${seed} must never overflow year 9999`);
   }
+
+  // 3b) Start date right before an open-end sentinel (2099-12-30..2099-12-31) must never invert start > end after shifting,
+  //     a valid shifted start on 2099-12-31..2100-01-01 must shift normally, a 2099-12-31..9999-12-31 start must still
+  //     count as shifted age reference for someone born in 1990, and non-date text starting with 9999 must never echo verbatim
+  const boundaryObsRes = runDisclosureAudit({
+    tableNames: ['person', 'observation_period'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], [
+        [1, 8532, 1980, 8527, 0],
+        [2, 8507, 2050, 8527, 0],
+        [3, 8532, 1990, 8527, 0],
+        [4, 8507, 1985, 8527, 0],
+      ]),
+      observation_period: makeTable(['observation_period_id', 'person_id', 'observation_period_start_date', 'observation_period_end_date', 'period_type_concept_id'], [
+        [1, 1, '2099-12-30', '2099-12-31', 32817],
+        [2, 2, '2099-12-31', '2100-01-01', 32817],
+        [3, 3, '2099-12-31', '9999-12-31', 32817],
+        [4, 4, '9999 MRN: 123456', '2020-01-01', 32817],
+      ]),
+    },
+  }, { minCellCount: 0, generalizeBirthYear: false, maxDateShiftDays: 30, randomSeed: 1 });
+  assert.equal(boundaryObsRes.details.agesOver89, '2', 'Both 1980 (obs 2099-12-30) and 1990 (obs 2099-12-31..9999-12-31) are aged >89');
+  assert.ok(boundaryObsRes.deidPersonCsv.includes(',2009,'), 'Age 109 at 2099 start must top-code birth year to 2009');
+  assert.ok(!boundaryObsRes.deidObsCsv.includes('9999 MRN: 123456'), 'Unvalidated text starting with 9999 must never echo verbatim');
+  for (const line of boundaryObsRes.deidObsCsv.trim().split('\n').slice(1)) {
+    const cols = line.split(',');
+    if (cols[2] && cols[3]) {
+      assert.ok(cols[2] <= cols[3], `Shifted start (${cols[2]}) must never exceed end (${cols[3]})`);
+    }
+  }
+
+  // 3c) phiPatternHits must suppress when any individual PHI finding is suppressed (by small cell OR grandTotalSuppressed)
+  const phiSubRes = runDisclosureAudit({
+    tableNames: ['person'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id', 'email_col', 'ssn_col'], [
+        ...Array.from({ length: 10 }, (_, i) => [i + 1, 8532, yr - 40, 8527, 0, `u${i}@example.org`, i < 2 ? '123-45-6789' : '']),
+      ]),
+    },
+  }, { minCellCount: 5, randomSeed: 1 });
+  assert.equal(phiSubRes.details.phiPatternHits, '[suppressed]', 'phiPatternHits must be suppressed when any PHI finding is suppressed');
+
+  const grandTotalPhiRes = runDisclosureAudit({
+    tableNames: ['person'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id', 'email_a', 'email_b'], [
+        [1, 8532, yr - 20, 8527, 0, 'a1@example.org', 'b1@example.org'],
+        [2, 8532, yr - 40, 8527, 0, 'a2@example.org', 'b2@example.org'],
+        [3, 8532, yr - 55, 8527, 0, 'a3@example.org', 'b3@example.org'],
+        [4, 8532, yr - 70, 8527, 0, 'a4@example.org', 'b4@example.org'],
+        [5, 8532, yr - 85, 8527, 0, 'a5@example.org', 'b5@example.org'],
+        [6, 8532, yr - 95, 8527, 0, 'a6@example.org', ''],
+      ]),
+    },
+  }, { minCellCount: 5, randomSeed: 1 });
+  assert.equal(grandTotalPhiRes.details.totalPersons, '[suppressed]');
+  assert.equal(grandTotalPhiRes.details.phiPatternHits, '[suppressed]', 'phiPatternHits must be suppressed when grandTotalSuppressed masks a PHI finding');
 
   // 4) Birth-year anomaly count must suppress small complements (5 of 6 -> complement is 1 < 5)
   const compPRows = [];
@@ -697,13 +767,21 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
   for (let i = 0; i < 10; i += 1) {
     phiRows.push(`12 Baker Street,0455123456,ABC1234,Jane Smith,PAT998877,${i < 5 ? repeatedUuid : 'unknown'}`);
   }
-  const singleFkRows = ['alias_ref,ehr_ref,other_ref,contact_text,phone_year,status'];
+  const singleFkRows = ['alias_ref,ehr_ref,other_ref,contact_text,phone_year,spaced_phone,uk_mobile,phone_date,phone_date2,phone_slash,fr_hyphen,fr_dot,uk_mixed,numeric_ref,id_map_ref,status'];
   for (let i = 0; i < 10; i += 1) {
-    singleFkRows.push(`PAT998877,PAT998877,${i < 5 ? 'PAT998877' : 'unknown'},${i < 5 ? '+442079460958' : '+44 (0)20 7946 0958'},Call +44 20 7946 0958 2024,active`);
+    singleFkRows.push(`PAT998877,PAT998877,${i < 5 ? 'PAT998877' : 'unknown'},${i < 5 ? '+442079460958' : '+44 (0)20 7946 0958'},Call +44 20 7946 0958 2024,+44    20 7946 0958,+44 7911 123456,Call +44 20 7946 0958 03-05-2024,Call +44 20 7946 0958 05-06-24,Call +44 7911 123456/office,+33-6-45-67-89-01,+33.6.12.34.56.78,+44 20.7946.0958,20250327,20260415,active`);
   }
-  const patMapRows = ['patient_code,mixed_col'];
+  const patMapRows = ['patient_code,person_code,mixed_col'];
   for (let i = 0; i < 10; i += 1) {
-    patMapRows.push(`${i < 5 ? 'MAPID7788' : 'unknown'},${i < 5 ? repeatedUuid : 'unknown'}`);
+    patMapRows.push(`${i < 5 ? 'MAPID7788' : 'unknown'},20250327,${i < 5 ? repeatedUuid : 'unknown'}`);
+  }
+  const idMapRows = ['patient_code,source_sys'];
+  for (let i = 0; i < 10; i += 1) {
+    idMapRows.push('20260415,EHR');
+  }
+  const mapDestRows = ['alt_ref,external_patient_code,label'];
+  for (let i = 0; i < 10; i += 1) {
+    mapDestRows.push('PAT998877,PAT998877,primary');
   }
   const patMapRefRows = ['ext_ref,note'];
   for (let i = 0; i < 10; i += 1) {
@@ -717,6 +795,8 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
     makeFile('intake.csv', phiRows.join('\n')),
     makeFile('linked.csv', singleFkRows.join('\n')),
     makeFile('patient_mapping.csv', patMapRows.join('\n')),
+    makeFile('id_mapping.csv', idMapRows.join('\n')),
+    makeFile('mapping.csv', mapDestRows.join('\n')),
     makeFile('patient_links.csv', patMapRefRows.join('\n')),
     makeFile('concept.csv', vocabRows.join('\n')),
   ]);
@@ -738,9 +818,22 @@ test('source-scan censors concatenated/numbered identifier columns, omits indivi
   assert.ok(!scan.csv.includes('Jane Smith'));
   assert.ok(!scan.csv.includes('PAT998877'), 'Mixed other_ref must not expose pooled identifier PAT998877');
   assert.ok(!scan.csv.includes('MAPID7788'));
+  assert.equal(getTop('linked', 'numeric_ref'), '[identifier values omitted]', '8-digit date-like patient code FK must be censored');
+  assert.equal(getTop('linked', 'id_map_ref'), '[identifier values omitted]', 'id_mapping.patient_code must propagate to foreign keys');
+  assert.equal(getTop('mapping', 'alt_ref'), '[identifier values omitted]', 'mapping.alt_ref holding pooled patient code must be censored');
+  assert.equal(getTop('mapping', 'external_patient_code'), '[identifier values omitted]', 'external_patient_code must be censored as an entity identifier');
+  assert.ok(!scan.csv.includes('20250327'), 'Compact 8-digit patient code must not leak via date type inference');
+  assert.ok(!scan.csv.includes('20260415'), 'id_mapping patient_code must not leak in linked tables');
+  assert.ok(!scan.transferCsv.includes('20250327'));
+  assert.ok(!scan.transferCsv.includes('20260415'));
   assert.ok(!scan.csv.includes('79460958'), 'International E.164 phone must be omitted/censored');
-  assert.ok(!scan.csv.includes('7946 0958'), 'Grouped international phone including trailing year must be omitted/censored');
+  assert.ok(!scan.csv.includes('7946 0958'), 'Grouped international phone including spaced/date/trailing-year variants must be omitted/censored');
+  assert.ok(!scan.csv.includes('7946.0958'), 'Mixed-dot international phone (+44 20.7946.0958) must be omitted/censored');
+  assert.ok(!scan.csv.includes('67-89-01'), 'French hyphenated international phone (+33-6-45-67-89-01) must be omitted/censored');
+  assert.ok(!scan.csv.includes('34.56.78'), 'French dotted international phone (+33.6.12.34.56.78) must be omitted/censored');
+  assert.ok(!scan.csv.includes('123456'), 'UK mobile (+44 7911 123456 and /office) must be omitted/censored');
   assert.ok(!scan.transferCsv.includes('7946 0958'));
+  assert.ok(!scan.transferCsv.includes('123456'));
   assert.ok(!scan.csv.includes(repeatedUuid), 'Individual UUID in mixed column must be omitted from frequency output');
   assert.ok(!scan.transferCsv.includes(repeatedUuid));
   assert.ok(!scan.transferCsv.includes('PAT998877'));
@@ -765,6 +858,42 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   const redactCases = [
     ['MRN1234567 seen in clinic.', '[REDACTED_MRN]', '1234567'],
     ['MRNAB12345 seen in clinic.', '[REDACTED_MRN]', 'AB12345'],
+    ['MRN No.1234567 seen in clinic.', '[REDACTED_MRN]', '1234567'],
+    ['Acct No.1234567 billed.', '[REDACTED_MRN]', '1234567'],
+    ['Case No.1234567 reviewed.', '[REDACTED_MRN]', '1234567'],
+    ['Claim No.AB12345 denied.', '[REDACTED_MRN]', 'AB12345'],
+    ['MRN 1234567 left leg pain.', '[REDACTED_MRN] left leg pain.', '1234567'],
+    ['MRN: 00123456 Good recovery.', '[REDACTED_MRN] Good recovery.', '00123456'],
+    ['Patient ID: 1234567 lung cancer.', '[REDACTED_MRN] lung cancer.', '1234567'],
+    ['MRN: 123456 last seen.', '[REDACTED_MRN] last seen.', '123456'],
+    ['Patient ID: 123456 lives here.', '[REDACTED_MRN] lives here.', '123456'],
+    ['MRN:\n\n1234567', '[REDACTED_MRN]', '1234567'],
+    ['MRN\n\n1234567', '[REDACTED_MRN]', '1234567'],
+    ['MR #\n\nAB442765', '[REDACTED_MRN]', 'AB442765'],
+    ['Medical Record\n\n1234567', '[REDACTED_MRN]', '1234567'],
+    ['Patient ID:\n\n\n1234567', '[REDACTED_MRN]', '1234567'],
+    ['Medical Record2884795 reviewed.', '[REDACTED_MRN] reviewed.', '2884795'],
+    ['Medical RecordAB772361 reviewed.', '[REDACTED_MRN] reviewed.', 'AB772361'],
+    ['Med Rec2884795 reviewed.', '[REDACTED_MRN] reviewed.', '2884795'],
+    ['CSN82097470 admitted.', '[REDACTED_MRN] admitted.', '82097470'],
+    ['FIN12345678 billed.', '[REDACTED_MRN] billed.', '12345678'],
+    ['NHS1234567890 verified.', '[REDACTED_MRN] verified.', '1234567890'],
+    ['Surgery on Feb 5 L knee replaced.', 'Surgery on [REDACTED_DATE] L knee replaced.', 'Feb 5'],
+    ['On June 4 G tube placed.', 'On [REDACTED_DATE] G tube placed.', 'June 4'],
+    ['on May 7 g tube.', 'on [REDACTED_DATE] g tube.', 'May 7'],
+    ['Jan 13 days after surgery.', '[REDACTED_DATE] days after surgery.', 'Jan 13'],
+    ['Mar 4 min walk.', '[REDACTED_DATE] min walk.', 'Mar 4'],
+    ['on Mar 14 weeks pregnant.', 'on [REDACTED_DATE] weeks pregnant.', 'Mar 14'],
+    ['Jan 3 units RBC transfused.', '[REDACTED_DATE] units RBC transfused.', 'Jan 3'],
+    ['Aug 20 g IV access.', '[REDACTED_DATE] g IV access.', 'Aug 20'],
+    ['Sept 9 U/S abdomen.', '[REDACTED_DATE] U/S abdomen.', 'Sept 9'],
+    ['admitted Apr 11th g.', 'admitted [REDACTED_DATE] g.', 'Apr 11th'],
+    ['PatientIDAB12345 seen in clinic.', '[REDACTED_MRN]', 'AB12345'],
+    ['PtIDAB12345 seen in clinic.', '[REDACTED_MRN]', 'AB12345'],
+    ['Patient IDAB12345 seen in clinic.', '[REDACTED_MRN]', 'AB12345'],
+    ['Patient\nID: 123456 seen in clinic.', '[REDACTED_MRN]', '123456'],
+    ['Patient\n    ID: 123456 seen in clinic.', '[REDACTED_MRN]', '123456'],
+    ['MRN\n: 1234567 seen in clinic.', '[REDACTED_MRN]', '1234567'],
     ['MRN:         1234567 admitted.', '[REDACTED_MRN]', '1234567'],
     ['MRN:\n1234567 admitted.', '[REDACTED_MRN]', '1234567'],
     ['MRN\n1234567 admitted.', '[REDACTED_MRN]', '1234567'],
@@ -773,14 +902,42 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
     ['Patient ID1234567 admitted.', '[REDACTED_MRN]', '1234567'],
     ['Unit No.123456 admitted.', '[REDACTED_MRN]', '123456'],
     ['Account123456 billed.', '[REDACTED_MRN]', '123456'],
+    ['Age92 with chest pain.', '[REDACTED_AGE_90+]', '92'],
     ['Age:\n92 with chest pain.', '[REDACTED_AGE_90+]', '92'],
     ['Patient is 92    years old.', '[REDACTED_AGE_90+]', '92'],
     ['Patient is 92\nyears old.', '[REDACTED_AGE_90+]', '92'],
+    ['Lives at 123 Baker\nStreet.', '[REDACTED_ADDRESS]', 'Baker'],
+    ['Lives at 123 Old Baker\nStreet.', '[REDACTED_ADDRESS]', 'Baker'],
+    ['123 Oak Dr. Springfield', '[REDACTED_ADDRESS] [REDACTED_NAME]', 'Springfield'],
+    ['SpO2 98\nAttending Dr. Smith reviewed', 'SpO2 98\nAttending [REDACTED_NAME] reviewed', 'Smith'],
+    ['SpO2 98 Attending Dr. Smith reviewed', '[REDACTED_ADDRESS] [REDACTED_NAME] reviewed', 'Smith'],
+    ['SpO2 98 Attending Dr.\nSmith reviewed', '[REDACTED_ADDRESS] [REDACTED_NAME] reviewed', 'Smith'],
+    ['ZIPcode: 02139 noted.', '[REDACTED_ZIP]', '02139'],
     ['Call +442079460958 for records.', '[REDACTED_PHONE]', '79460958'],
     ['Call +44 (0)20 7946 0958 today.', '[REDACTED_PHONE]', '7946'],
+    ['Call +44    20 7946 0958 today.', '[REDACTED_PHONE]', '7946'],
+    ['Call +33-6-45-67-89-01 today.', '[REDACTED_PHONE]', '67-89'],
+    ['Call +33.6.12.34.56.78 today.', '[REDACTED_PHONE]', '34.56'],
+    ['Call +44 20.7946.0958 today.', '[REDACTED_PHONE]', '7946'],
+    ['Call +44.20.7946 0958 today.', '[REDACTED_PHONE]', '0958'],
+    ['Call +44 7911 123456 today.', '[REDACTED_PHONE]', '123456'],
+    ['Call +44 7911 123456/office.', '[REDACTED_PHONE]/office.', '123456'],
+    ['Call +1 212 555 0123 HR 98.', '[REDACTED_PHONE] HR 98.', '0123'],
     ['Call +44 20 7946 0958 2024-05-05.', '[REDACTED_PHONE] [REDACTED_DATE]', '7946'],
+    ['Call +44 20 7946 0958 03-05-2024.', '[REDACTED_PHONE] [REDACTED_DATE]', '7946'],
+    ['Call +44 20 7946 0958 05-06-24.', '[REDACTED_PHONE] [REDACTED_DATE]', '7946'],
+    ['Call +44 20 7946 0958 12/05/2024.', '[REDACTED_PHONE] [REDACTED_DATE]', '/05/2024'],
     ['Call +44 20 7946 0958 2024.', '[REDACTED_PHONE] 2024.', '7946'],
     ['Call +44 20 7946 0958 98 bpm.', '[REDACTED_PHONE] 98 bpm.', '7946'],
+    ['Call +44 20 7946 0958 98%.', '[REDACTED_PHONE] 98%.', '7946'],
+    ['Call +44 20 7946 0958 98 %.', '[REDACTED_PHONE] 98 %.', '7946'],
+    ['Call +44 20 7946 0958 2 L oxygen.', '[REDACTED_PHONE] 2 L oxygen.', '7946'],
+    ['Call +44 20 7946 0958 37 C.', '[REDACTED_PHONE] 37 C.', '7946'],
+    ['Call +44 20 7946 0958 5 units insulin.', '[REDACTED_PHONE] 5 units insulin.', '7946'],
+    ['Call +44 20 7946 0958 5 g IV.', '[REDACTED_PHONE] 5 g IV.', '7946'],
+    ['Call +44 20 7946 0958 10 minutes.', '[REDACTED_PHONE] 10 minutes.', '7946'],
+    ['Call +44 20 7946 0958 120/80 mmHg.', '[REDACTED_PHONE] 120/80 mmHg.', '7946'],
+    ['Call +44 20 7946 0958 37.5 C.', '[REDACTED_PHONE] 37.5 C.', '7946'],
     ['Signed: J. Müller, MD', '[REDACTED_NAME]', 'Müller'],
     ['Signed: María del Río, MD', '[REDACTED_NAME]', 'Río'],
     ['Seen by Dr. van de Berg today.', '[REDACTED_NAME]', 'Berg'],
@@ -803,6 +960,17 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
     'BP 120/90 male noted.',
     'MR PELVIS WITHOUT CONTRAST.',
     'Start 500 MG DR daily.',
+    'Pain 6\nNo Change\nClose follow up.',
+    'Creatinine 1\nAdmit To ICU\nCT Abdomen.',
+    'Patient identified12 markers.',
+    'Subject IDEAL2 trial.',
+    'Person identity1234.',
+    'Patient idiopathic2021 disease.',
+    'NHS 2023 guideline.',
+    'MPI 2022 imaging.',
+    'FIN 2024 review.',
+    'Patient may 10 mg titrate.',
+    'Reflexes +2 2 2 2 2 2 2.',
   ];
   for (const text of clinicalKeep) {
     const res = scrubClinicalNoteText(text);
@@ -815,13 +983,17 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   assert.deepEqual(extractSafeNoteYear('31-APR-2023'), { year: '', unparsed: true });
   assert.deepEqual(extractSafeNoteYear('29 Feb 2024'), { year: '2024', unparsed: false });
 
-  // Linear-time adversarial age, surname-particle and phone-space input guards (no quadratic backtracking)
+  // Linear-time adversarial age, surname-particle, phone-space, SSN and ZIP input guards (no quadratic backtracking)
   const advAge = 'age  '.repeat(16000);
   const advParticle = `Dr. van de${' '.repeat(16000)}x`;
   const advPhone = `+44${' '.repeat(32000)}20 7946 0958 2024`;
+  const advZip = `ZIP${' '.repeat(16000)}x`;
+  const advSsn = `SSN${' '.repeat(16000)}x`;
   const t0 = performance.now();
   scrubClinicalNoteText(advAge);
   scrubClinicalNoteText(advParticle);
   scrubClinicalNoteText(advPhone);
-  assert.ok(performance.now() - t0 < 500, 'Adversarial age, particle and phone strings must scrub in linear time');
+  scrubClinicalNoteText(advZip);
+  scrubClinicalNoteText(advSsn);
+  assert.ok(performance.now() - t0 < 500, 'Adversarial age, particle, phone, ZIP and SSN strings must scrub in linear time');
 });
