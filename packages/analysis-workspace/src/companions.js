@@ -185,31 +185,68 @@ export function bindPrimaryCompanionGuard({
     }
     if (clearBtn && typeof clearBtn.addEventListener === "function") {
       clearBtn.addEventListener("click", () => {
+        const prevPrimaryOnClear = isPrimary
+          ? verifiedPrimaryFiles.length > 0
+            ? verifiedPrimaryFiles
+            : trackedFiles.get(input) ?? []
+          : [];
+        const prevTrackedPrimaryOnClear = isPrimary ? trackedFiles.get(input) ?? [] : [];
         trackedFiles.set(input, []);
         bumpVersion(input);
         if (autoClearing) return;
         reportInputFiles(input, [], { cancelPending: true });
-        if (isPrimary) {
-          primaryReplaceSeq += 1;
-          verifiedPrimaryFiles = [];
+        if (!isPrimary) {
+          pendingCandidateSnapshots?.delete(input);
+          return;
+        }
+        primaryReplaceSeq += 1;
+        verifiedPrimaryFiles = [];
+        finishValidation();
+        onPrimaryClear?.();
+        if (clearCompanionsOnPrimaryClear) {
           pendingCandidateSnapshots = null;
-          finishValidation();
-          onPrimaryClear?.();
-          if (clearCompanionsOnPrimaryClear) {
-            autoClearing = true;
-            try {
-              for (const other of roles) {
-                if (!other.isPrimary && other.filesInfo && !other.filesInfo.hidden && other.clearBtn) {
-                  other.clearBtn.click();
-                  trackedFiles.set(other.input, []);
-                  bumpVersion(other.input);
-                  reportInputFiles(other.input, [], { cancelPending: true });
-                }
+          autoClearing = true;
+          try {
+            for (const other of roles) {
+              if (!other.isPrimary && other.filesInfo && !other.filesInfo.hidden && other.clearBtn) {
+                other.clearBtn.click();
+                trackedFiles.set(other.input, []);
+                bumpVersion(other.input);
+                reportInputFiles(other.input, [], { cancelPending: true });
               }
-            } finally {
-              autoClearing = false;
+            }
+          } finally {
+            autoClearing = false;
+          }
+        } else if (prevPrimaryOnClear.length > 0) {
+          // Preserve ownership of remaining companions so loading a different primary later
+          // still clears them (with Undo) while loading a new companion after Clear works normally.
+          const preserved = new Map(pendingCandidateSnapshots ?? []);
+          for (const other of roles) {
+            if (!other.isPrimary && other.filesInfo && !other.filesInfo.hidden && other.clearBtn) {
+              const curFiles = trackedFiles.get(other.input) ?? [];
+              const curVersion = slotVersion.get(other.input) ?? 0;
+              const existing = preserved.get(other.input);
+              if (!existing) {
+                preserved.set(other.input, {
+                  other,
+                  files: curFiles,
+                  version: curVersion,
+                  ownerPrimary: prevPrimaryOnClear,
+                });
+              } else if (existing.version !== curVersion || !sameFileRefs(existing.files, curFiles)) {
+                preserved.set(other.input, {
+                  other,
+                  files: curFiles,
+                  version: curVersion,
+                  ownerPrimary: prevTrackedPrimaryOnClear.length > 0 ? prevTrackedPrimaryOnClear : prevPrimaryOnClear,
+                });
+              }
             }
           }
+          pendingCandidateSnapshots = preserved.size > 0 ? preserved : null;
+        } else {
+          pendingCandidateSnapshots = null;
         }
       });
     }
@@ -271,8 +308,12 @@ export function bindPrimaryCompanionGuard({
           const baselinePrimaryFiles =
             verifiedPrimaryFiles.length > 0 ? verifiedPrimaryFiles : prevPrimaryFiles;
           const hadPendingReplacement = pendingCandidateSnapshots !== null;
+          const hasOwnedPendingCompanions = Boolean(
+            pendingCandidateSnapshots && pendingCandidateSnapshots.size > 0
+          );
           const effectiveReplacedPrimary =
             replacedPrimary || (hadPendingReplacement && baselinePrimaryFiles.length > 0);
+          const shouldValidateCompanions = effectiveReplacedPrimary || hasOwnedPendingCompanions;
           if (effectiveReplacedPrimary) {
             onBeforePrimaryReplace?.({ primary, prevPrimaryFiles, wasSlotDrop });
           }
@@ -288,7 +329,10 @@ export function bindPrimaryCompanionGuard({
                     other,
                     files: curFiles,
                     version: curVersion,
-                    ownerPrimary: baselinePrimaryFiles,
+                    ownerPrimary:
+                      hadPendingReplacement && prevPrimaryFiles.length > 0
+                        ? prevPrimaryFiles
+                        : baselinePrimaryFiles,
                   });
                 } else if (existing.version !== curVersion || !sameFileRefs(existing.files, curFiles)) {
                   // Companion changed while an earlier primary replacement was pending;
@@ -303,13 +347,13 @@ export function bindPrimaryCompanionGuard({
               }
             }
           }
-          if (effectiveReplacedPrimary) {
+          if (shouldValidateCompanions) {
             pendingCandidateSnapshots = mergedSnapshots;
           }
           const candidateSnapshots = [...mergedSnapshots.values()];
           const primaryPending = pending.get(primary.field);
           const replaceToken = ++primaryReplaceSeq;
-          if (effectiveReplacedPrimary) {
+          if (shouldValidateCompanions) {
             beginValidation(replaceToken);
           }
 
@@ -333,7 +377,9 @@ export function bindPrimaryCompanionGuard({
               if (primaryRejected || (!hasNewPrimaryFiles && primary.filesInfo && !primary.filesInfo.hidden)) {
                 const currentPrimary = trackedFiles.get(primary.input) ?? [];
                 if (!effectiveReplacedPrimary || sameFileRefs(currentPrimary, baselinePrimaryFiles)) {
-                  pendingCandidateSnapshots = null;
+                  if (!hasOwnedPendingCompanions || effectiveReplacedPrimary) {
+                    pendingCandidateSnapshots = null;
+                  }
                   onAfterUpdate?.({
                     source: "primary",
                     replacedPrimary: effectiveReplacedPrimary,
@@ -366,9 +412,11 @@ export function bindPrimaryCompanionGuard({
                 if (replaceToken !== primaryReplaceSeq) return;
               }
 
-              if (effectiveReplacedPrimary && candidateSnapshots.length > 0) {
+              if (shouldValidateCompanions && candidateSnapshots.length > 0) {
                 const ownerMatchCache = new Map();
-                ownerMatchCache.set(baselinePrimaryFiles, samePrimary);
+                if (effectiveReplacedPrimary) {
+                  ownerMatchCache.set(baselinePrimaryFiles, samePrimary);
+                }
                 const staleSnapshots = [];
                 for (const snap of candidateSnapshots) {
                   const ownerRef = snap.ownerPrimary ?? baselinePrimaryFiles;

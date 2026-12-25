@@ -725,12 +725,26 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         hasMeasurable2dReappearance = true;
       }
     }
-    const computeCommonVisitNadir = (mergedSet, targetField, ntField, historyMergedKey) => {
+    const skipped2dNadirVisits = new Set();
+    const computeCommonVisitNadir = (mergedSet, targetField, ntField, historyMergedKey, skippedSet = null) => {
       let minCombined = Infinity;
       for (let v = 0; v < visitMetricsHistory.length; v += 1) {
         const hist = visitMetricsHistory[v];
-        let combined = hist[targetField];
         const alreadyInTarget = hist[historyMergedKey];
+        let incomparable = false;
+        for (const ntId of mergedSet) {
+          // If this non-target was absorbed into a target outside historyMergedKey (e.g. a 1D-only
+          // target during 2D evaluation), it is absent from both hist[targetField] and hist.ntGroups.
+          if (hist.mergedNt1dIds.has(ntId) && !alreadyInTarget.has(ntId)) {
+            incomparable = true;
+            break;
+          }
+        }
+        if (incomparable) {
+          skippedSet?.add(v + 1);
+          continue;
+        }
+        let combined = hist[targetField];
         for (let gi = 0; gi < hist.ntGroups.length; gi += 1) {
           const g = hist.ntGroups[gi];
           let overlaps = false;
@@ -756,11 +770,17 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         : nadir3dTarget;
     const effNadir2dMerged =
       mergedNt2dIds.size > 0
-        ? computeCommonVisitNadir(mergedNt2dIds, 'sum2dMm2', 'ranoProduct', 'mergedNt2dIds')
+        ? computeCommonVisitNadir(mergedNt2dIds, 'sum2dMm2', 'ranoProduct', 'mergedNt2dIds', skipped2dNadirVisits)
         : nadir2d;
     const effNadir2dVolMerged =
       mergedNt2dIds.size > 0
-        ? computeCommonVisitNadir(mergedNt2dIds, 'tracked2dVolumeMl', 'volumeMl', 'mergedNt2dIds')
+        ? computeCommonVisitNadir(
+            mergedNt2dIds,
+            'tracked2dVolumeMl',
+            'volumeMl',
+            'mergedNt2dIds',
+            skipped2dNadirVisits,
+          )
         : null;
 
     // Baseline non-targets, sub-threshold unassigned components, and new measurable lesions
@@ -807,6 +827,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
     if (tIdx > 0 && targetMergedNonTargetIds.size > 0) {
       warnings.push(
         `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): Target lesion(s) coalesced with ${targetMergedNonTargetIds.size} baseline non-target lesion(s); target progression was evaluated against their combined nadir.`,
+      );
+    }
+    if (tIdx > 0 && skipped2dNadirVisits.size > 0) {
+      const skippedList = [...skipped2dNadirVisits].sort((a, b) => a - b).join(', ');
+      warnings.push(
+        `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): Skipped prior visit ${skippedList} in the 2D combined-nadir comparison because coalesced non-target lesion(s) were merged with a 1D-only target at that visit.`,
       );
     }
 

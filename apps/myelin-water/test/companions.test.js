@@ -17,11 +17,13 @@ function createMyelinDom() {
   const inputSection = new EventTarget();
   const statusEl = { textContent: "Drag and drop files" };
   const logs = [];
+  const undoCalls = [];
   const roles = ["image", "b1map", "mask"].map((role) => {
     const field = new EventTarget();
     field.closest = (sel) => (sel === "nd-file-field" ? field : null);
     const input = new EventTarget();
     input.tagName = "INPUT";
+    input.addEventListener("nd-files", (ev) => undoCalls.push({ role, detail: ev.detail }));
     const filesInfo = { hidden: true, textContent: "" };
     const clearBtn = new EventTarget();
     clearBtn.click = () => {
@@ -57,7 +59,7 @@ function createMyelinDom() {
     return promise;
   }
 
-  return { inputSection, statusEl, logs, roles, pick };
+  return { inputSection, statusEl, logs, undoCalls, roles, pick };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 25));
@@ -113,4 +115,51 @@ test("myelin-water preserves B1+ and ROI mask on identical primary re-pick, clea
   await settle();
   assert.equal(dom.roles[2].filesInfo.hidden, false);
   assert.equal(dom.roles[2].filesInfo.textContent, "new_mask.nii.gz");
+});
+
+test("myelin-water Clear keeps B1+/mask and owner: companion-first works, same file keeps them, different file releases with Undo", async () => {
+  const dom = createMyelinDom();
+  const guard = wireMyelinCompanions({
+    roles: dom.roles,
+    inputSection: dom.inputSection,
+    log: { log: (m) => dom.logs.push(m) },
+    getStatusEl: () => dom.statusEl,
+  });
+
+  // 1. Companion-first then primary A keeps both B1+ and mask
+  const meseA1 = makeFakeFile("patA_mese.nii.gz", "mese-pat-A");
+  const meseA2 = makeFakeFile("patA_mese.nii.gz", "mese-pat-A");
+  const meseB = makeFakeFile("patB_mese.nii.gz", "mese-pat-B");
+  await dom.pick("b1map", makeFakeFile("pre_b1.nii.gz", "b1"));
+  await dom.pick("mask", makeFakeFile("pre_mask.nii.gz", "m1"));
+  await dom.pick("image", meseA1);
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+
+  // 2. Explicit Clear keeps B1+/mask, then re-loading byte-identical A keeps them
+  dom.roles[0].clearBtn.click();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+  await dom.pick("image", meseA2);
+  await guard.waitForValidation();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+
+  // 3. Explicit Clear keeps B1+/mask, then loading different patient B clears both with restoreWithUndo
+  dom.roles[0].clearBtn.click();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, false);
+  assert.equal(dom.roles[2].filesInfo.hidden, false);
+  dom.undoCalls.length = 0;
+  await dom.pick("image", meseB);
+  await guard.waitForValidation();
+  await settle();
+  assert.equal(dom.roles[1].filesInfo.hidden, true);
+  assert.equal(dom.roles[2].filesInfo.hidden, true);
+  assert.ok(dom.undoCalls.some((u) => u.role === "b1map" && u.detail.restoreWithUndo === true));
+  assert.ok(dom.undoCalls.some((u) => u.role === "mask" && u.detail.restoreWithUndo === true));
+  guard.dispose();
 });
