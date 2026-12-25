@@ -22,6 +22,8 @@ export interface ComputeConnectionElement extends HTMLElement {
   readonly state: ComputeConnectionState;
   readonly client: ComputeClient | null;
   readonly info: ComputeInfo | null;
+  /** Whether the connected server runs on the processor on purpose (`--cpu`, not simulated or Slurm). */
+  readonly cpuOnly: boolean;
   /** Whether the connected server lacks the GPU this app's jobs need. */
   readonly missingGpu: boolean;
   readonly addressInput: HTMLInputElement;

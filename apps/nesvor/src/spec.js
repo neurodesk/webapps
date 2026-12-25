@@ -110,6 +110,8 @@ export function validateNesvorSpec(spec, receivedParts = []) {
     if (stack.mask !== undefined) entry.mask = stack.mask;
     return entry;
   });
+  const maskCount = stacks.filter(stack => stack.mask !== undefined).length;
+  if (maskCount !== 0 && maskCount !== stacks.length) throw new Error('supply masks for every stack or none');
   const options = { ...DEFAULT_OPTIONS };
   const given = spec.options ?? {};
   if (typeof given !== 'object' || Array.isArray(given)) throw new Error('options must be an object');

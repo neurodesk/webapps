@@ -268,6 +268,7 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
     if let Some(object) = body.as_object_mut() {
         object.insert("simulated".to_string(), json!(state.store.simulated()));
         object.insert("runner".to_string(), json!(config.runner.id()));
+        object.insert("cpu".to_string(), json!(config.cpu));
         object.insert("gpu".to_string(), gpu);
         object.insert("tools".to_string(), Value::Array(tools));
         object.insert(

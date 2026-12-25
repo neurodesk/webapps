@@ -4,15 +4,16 @@ import { defineConfig } from "@playwright/test";
 // Serve the BUILT output so the shared preview headers are exercised, and run
 // the protocol's Node reference server (simulated nesvor) beside it so the whole
 // workflow from example to download runs without a GPU.
-export const COMPUTE_PORT = 8766;
+const PREVIEW_PORT = Number(process.env.NESVOR_PREVIEW_PORT || 4173);
+export const COMPUTE_PORT = Number(process.env.NESVOR_COMPUTE_PORT || 8766);
 export const COMPUTE_TOKEN = "test-token";
 
 export default defineConfig({
   testDir: "./e2e",
   webServer: [
     {
-      command: withBrowserBuild("pnpm preview --port 4173 --strictPort"),
-      url: "http://localhost:4173",
+      command: withBrowserBuild(`pnpm preview --port ${PREVIEW_PORT} --strictPort`),
+      url: `http://localhost:${PREVIEW_PORT}`,
       reuseExistingServer: !process.env.CI,
     },
     {
@@ -21,5 +22,5 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
   ],
-  use: { baseURL: "http://localhost:4173" },
+  use: { baseURL: `http://localhost:${PREVIEW_PORT}` },
 });

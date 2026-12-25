@@ -216,12 +216,14 @@ async fn info_and_auth() {
     assert_eq!(anonymous["protocol"], 1);
     assert_eq!(anonymous["auth"], "pairing");
     assert!(anonymous.get("tools").is_none());
+    assert!(anonymous.get("cpu").is_none());
 
     let response = server.get("/api/v1/info").send().await.unwrap();
     assert_eq!(response.headers()["cache-control"], "no-store");
     let info: Value = response.json().await.unwrap();
     assert_eq!(info["simulated"], true);
     assert_eq!(info["runner"], "simulate");
+    assert_eq!(info["cpu"], false);
     assert_eq!(info["tools"][0]["id"], "nesvor");
     assert_eq!(info["tools"][0]["commands"][0], "reconstruct");
     assert_eq!(info["limits"]["maxFiles"], 40);
@@ -264,6 +266,35 @@ async fn info_and_auth() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["error"]["code"], "not-found");
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn info_reports_cpu_mode_only_when_authenticated() {
+    let server = TestServer::start_with(|config| config.cpu = true).await;
+
+    let anonymous: Value = server
+        .client
+        .get(server.url("/api/v1/info"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(anonymous.get("cpu").is_none());
+
+    let info: Value = server
+        .get("/api/v1/info")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info["cpu"], true);
+    assert_eq!(info["gpu"]["available"], false);
 
     server.stop().await;
 }
