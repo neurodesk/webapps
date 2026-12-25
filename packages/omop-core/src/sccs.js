@@ -382,7 +382,10 @@ export function runSccsAnalysis(bundle, params = {}) {
   const exposureDomain = String(params.exposureDomain ?? 'drug_era');
   const outcomeDomain = String(params.outcomeDomain ?? 'condition_occurrence');
   const riskWindowStartOffset = Math.trunc(Number(params.riskWindowStartOffset ?? 0));
-  const riskWindowEndOffset = Math.max(0, Math.trunc(Number(params.riskWindowEndOffset ?? 0)));
+  const riskWindowEndOffset = Math.trunc(Number(params.riskWindowEndOffset ?? 0));
+  if (riskWindowEndOffset < 0) {
+    throw new Error(`Risk window end offset (${riskWindowEndOffset}d) must not be negative.`);
+  }
   const preExposureDays = Math.max(0, Math.trunc(Number(params.preExposureDays ?? 0)));
   const naivePeriodDays = Math.max(0, Math.trunc(Number(params.naivePeriodDays ?? 0)));
   const firstOutcomeOnly = params.firstOutcomeOnly !== false;
@@ -534,6 +537,30 @@ export function runSccsAnalysis(bundle, params = {}) {
     list.push([sDay, eDay]);
   }
 
+  // Validate risk window offsets against actual case exposure lengths so inverted windows fail clearly
+  let totalCaseExposures = 0;
+  let invalidWindowExposures = 0;
+  let maxExposureSpan = 0;
+  for (const rawExps of expByCase.values()) {
+    for (const [s, e] of rawExps) {
+      totalCaseExposures += 1;
+      const span = e - s;
+      if (span > maxExposureSpan) maxExposureSpan = span;
+      if (s + riskWindowStartOffset > e + riskWindowEndOffset) {
+        invalidWindowExposures += 1;
+      }
+    }
+  }
+  if (totalCaseExposures > 0 && invalidWindowExposures === totalCaseExposures) {
+    const expSup = isSuppressedCount(totalCaseExposures, minCellCount)
+      || isSuppressedCount(outcomesByPerson.size, minCellCount);
+    const displayCount = expSup ? `<${minCellCount}` : suppressSmallCell(totalCaseExposures, minCellCount);
+    const spanNote = expSup ? '' : ` (max exposure span ${maxExposureSpan}d)`;
+    throw new Error(
+      `Risk window end (exposure end + ${riskWindowEndOffset}d) is before risk window start (exposure start + ${riskWindowStartOffset}d) for all ${displayCount} case exposure(s)${spanNote}. Lower riskWindowStartOffset or raise riskWindowEndOffset so the window end is not before its start.`,
+    );
+  }
+
   // Build exact mutually-exclusive person-time & event counts for every case
   const hasPre = preExposureDays > 0;
   const stateNames = hasPre ? ['Unexposed baseline', `Pre-exposure (-${preExposureDays}..-1d)`, 'Exposed risk window'] : ['Unexposed baseline', 'Exposed risk window'];
@@ -586,6 +613,20 @@ export function runSccsAnalysis(bundle, params = {}) {
           : [pid, times[0], events[0], times[1], events[1]],
       );
     }
+  }
+
+  if (invalidWindowExposures > 0 && caseData.length === 0) {
+    const invSup = isSuppressedCount(invalidWindowExposures, minCellCount)
+      || isSuppressedCount(totalCaseExposures, minCellCount)
+      || isSuppressedCount(outcomesByPerson.size, minCellCount);
+    const invDisplay = invSup ? `<${minCellCount}` : suppressSmallCell(invalidWindowExposures, minCellCount);
+    const totDisplay = isSuppressedCount(totalCaseExposures, minCellCount)
+      || isSuppressedCount(outcomesByPerson.size, minCellCount)
+      ? `<${minCellCount}`
+      : suppressSmallCell(totalCaseExposures, minCellCount);
+    throw new Error(
+      `Risk window end (exposure end + ${riskWindowEndOffset}d) is before risk window start (exposure start + ${riskWindowStartOffset}d) for ${invDisplay} of ${totDisplay} case exposure(s), leaving no informative cases. Lower riskWindowStartOffset or raise riskWindowEndOffset.`,
+    );
   }
 
   const fit = fitSccsConditionalPoisson(caseData);
@@ -660,6 +701,10 @@ export function runSccsAnalysis(bundle, params = {}) {
         ? 'Converged (0-event arm omitted)'
         : (fit.converged ? 'Converged (Farrington MLE)' : 'Did not converge')));
 
+  const windowWarning = invalidWindowExposures > 0
+    ? `Warning: ${suppressSmallCell(invalidWindowExposures, minCellCount)} of ${suppressSmallCell(totalCaseExposures, minCellCount)} case exposure(s) were omitted because the risk window ended before it started (start +${riskWindowStartOffset}d, end +${riskWindowEndOffset}d).`
+    : null;
+
   return {
     headers,
     rows,
@@ -674,6 +719,7 @@ export function runSccsAnalysis(bundle, params = {}) {
       'Exposed p-value': String(expRow[6]),
       'Model Status': modelStatus,
       'Event Mode': firstOutcomeOnly ? 'First outcome only' : 'All distinct-day events',
+      ...(windowWarning ? { Warning: `${suppressSmallCell(invalidWindowExposures, minCellCount)} short exposure(s) had inverted risk windows` } : {}),
     },
     details: {
       exposureLabel: expLabel,
@@ -684,12 +730,15 @@ export function runSccsAnalysis(bundle, params = {}) {
       separated: Boolean(fit.separated),
       riskWindowStartOffset,
       riskWindowEndOffset,
+      invalidWindowExposures: invalidWindowExposures > 0 ? suppressSmallCell(invalidWindowExposures, minCellCount) : '0',
       preExposureDays,
       naivePeriodDays,
       priorOrNaiveExcluded: suppressSmallCell(priorOrNaiveExcluded, minCellCount),
       firstOutcomeOnly,
       minCellCount,
+      warnings: windowWarning ? [windowWarning] : [],
     },
+    warnings: windowWarning ? [windowWarning] : [],
     plot: forestItems.length
       ? {
           kind: 'forest',
@@ -698,6 +747,6 @@ export function runSccsAnalysis(bundle, params = {}) {
           items: forestItems,
         }
       : null,
-    note: `Fitted Farrington conditional Poisson SCCS across ${suppressSmallCell(fit.informativeCases, minCellCount)} informative exposed cases (${suppressSmallCell(outcomesByPerson.size, minCellCount)} qualifying cases; ${suppressSmallCell(priorOrNaiveExcluded, minCellCount)} excluded for prior/naive-period outcome) for ${expLabel} → ${outLabel}. Small-cell suppression applies to the aggregate IRR report only; the optional case-windows CSV is patient-level.`,
+    note: `${windowWarning ? `${windowWarning} ` : ''}Fitted Farrington conditional Poisson SCCS across ${suppressSmallCell(fit.informativeCases, minCellCount)} informative exposed cases (${suppressSmallCell(outcomesByPerson.size, minCellCount)} qualifying cases; ${suppressSmallCell(priorOrNaiveExcluded, minCellCount)} excluded for prior/naive-period outcome) for ${expLabel} → ${outLabel}. Small-cell suppression applies to the aggregate IRR report only; the optional case-windows CSV is patient-level.`,
   };
 }
