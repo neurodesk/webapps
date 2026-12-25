@@ -617,13 +617,14 @@ function serializeOutputs(out) {
     bundleFiles["DTI_tensor.nii.gz"] = writeNiftiBuffer({ dims: out.tensor.tensor.dims, affine: out.tensor.tensor.affine, data: out.tensor.tensor.data, datatype: "float32" });
   }
   if (out.segmentation) {
+    // An edit is applied by tracking again, which needs the diffusion stacks
     pushArtifact(
       "labels",
       "labels",
       "muscle_segmentation.nii.gz",
       `Muscle labels (${out.rois.length} ROIs)`,
       writeNiftiBuffer({ dims: out.segmentation.dims, affine: out.segmentation.affine, data: out.segmentation.data, datatype: "uint16" }),
-      { kind: "labels", editable: true, dims: out.segmentation.dims.slice(0, 3), affine: Array.from(out.segmentation.affine) },
+      { kind: "labels", editable: Boolean(out.dtiStitched), dims: out.segmentation.dims.slice(0, 3), affine: Array.from(out.segmentation.affine) },
     );
   }
 
