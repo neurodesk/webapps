@@ -215,6 +215,27 @@ export function isVerifiedPeriapical101(filename, sha256) {
   );
 }
 
+export function settingsForLoadedImage({
+  currentNotation = DEFAULTS.notation,
+  exampleParameters = null,
+  presetKnownFileLengthMm = null,
+} = {}) {
+  const base = exampleParameters
+    ? readSettings({ ...DEFAULTS, ...exampleParameters })
+    : readSettings({
+        ...DEFAULTS,
+        notation: SUPPORTED_NOTATIONS.includes(currentNotation) ? currentNotation : DEFAULTS.notation,
+      });
+  if (presetKnownFileLengthMm !== null && presetKnownFileLengthMm !== undefined) {
+    return readSettings({
+      ...base,
+      knownFileLengthMm: presetKnownFileLengthMm,
+      pixelsPerMm: 0,
+    });
+  }
+  return base;
+}
+
 export function defaultLandmarksForImage(width, height) {
   const w = Math.max(16, Number(width) || 512);
   const h = Math.max(16, Number(height) || 512);

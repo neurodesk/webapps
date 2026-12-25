@@ -22,7 +22,10 @@ import {
   readImageFileChecked,
   sha256Hex,
 } from "@neurodesk/dental-core/raster";
-import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
+import {
+  createRadiographViewer,
+  summarizeLandmarkReview,
+} from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -33,6 +36,7 @@ import {
   defaultLandmarksForImage,
   isVerifiedPeriapical101,
   readSettings,
+  settingsForLoadedImage,
 } from "./config.js";
 import { analyzeCanalCurvature } from "./core/curvature.js";
 import {
@@ -45,6 +49,7 @@ import examples from "../examples.json";
 
 const $ = (id) => document.getElementById(id);
 const PHANTOM_SHA256 = "fe18958f10f3fe1c72768cfedc8941bf6f85ea9a3134af282895c0a9bb12a844";
+const CANAL_LANDMARK_IDS = ["orifice", "curveStart", "midCurve", "apex"];
 const ADVANCED_FIELDS = new Set(["pixelsPerMm", "notation", "toothId"]);
 const EXAMPLE_SYNTHETIC_ID = "synthetic-curved-canal";
 let cachedPhantomTruth = null;
@@ -116,6 +121,8 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let input = null;
 let landmarks = {};
 let initialLandmarks = {};
+let placedLandmarks = new Set();
+let initialPlacedLandmarks = new Set();
 let previewAnalysis = null;
 let run = null;
 let loading = null;
@@ -261,7 +268,10 @@ canvas.addEventListener("keydown", blockLandmarkInteractionWhenBusy, true);
 const viewer = createRadiographViewer(canvas, {
   getLandmarks: () => {
     if (!input || activeView === "radiograph") return [];
-    return buildViewerLandmarks(landmarks);
+    return buildViewerLandmarks(landmarks).map((item) => ({
+      ...item,
+      template: CANAL_LANDMARK_IDS.includes(item.id) && !placedLandmarks.has(item.id),
+    }));
   },
   getOverlays: () => {
     if (!input) return [];
@@ -283,11 +293,13 @@ const viewer = createRadiographViewer(canvas, {
   onMoveLandmark: (id, pt) => {
     if (!input || loading || running) return;
     landmarks[id] = { x: pt.x, y: pt.y };
+    placedLandmarks.add(id);
     onLandmarksEdited();
   },
   onPlacePoint: (id, pt) => {
     if (!input || loading || running) return;
     landmarks[id] = { x: pt.x, y: pt.y };
+    placedLandmarks.add(id);
     onLandmarksEdited();
   },
   onHover: (hoverPt) => {
@@ -475,7 +487,6 @@ async function loadFiles(
     current.throwIfAborted();
     const digest = await sha256Hex(bytes);
     current.throwIfAborted();
-    const hadExamplePreset = Boolean(input?.examplePreset);
     const isPhantomBytes = Boolean(PHANTOM_SHA256 && digest === PHANTOM_SHA256);
     const examplePreset = !isPhantomBytes
       ? examples.find(
@@ -518,22 +529,24 @@ async function loadFiles(
 
     if (presetLandmarks) {
       landmarks = cloneLandmarks(presetLandmarks);
+      placedLandmarks = new Set(CANAL_LANDMARK_IDS);
     } else if (isPeriapical101) {
       landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
+      placedLandmarks = new Set(CANAL_LANDMARK_IDS);
     } else {
       landmarks = cloneLandmarks(defaultLandmarksForImage(input.width, input.height));
+      placedLandmarks = new Set();
     }
     initialLandmarks = cloneLandmarks(landmarks);
+    initialPlacedLandmarks = new Set(placedLandmarks);
 
-    if (examplePreset?.automation?.parameters) {
-      applyFormSettings(readSettings({ ...DEFAULTS, ...examplePreset.automation.parameters }));
-    } else if (hadExamplePreset) {
-      applyFormSettings(readSettings(DEFAULTS));
-    }
-    if (presetKnownFileLengthMm !== null) {
-      $("knownFileLengthMm").value = String(presetKnownFileLengthMm);
-      $("pixelsPerMm").value = "0";
-    }
+    applyFormSettings(
+      settingsForLoadedImage({
+        currentNotation: $("notation").value || DEFAULTS.notation,
+        exampleParameters: examplePreset?.automation?.parameters ?? null,
+        presetKnownFileLengthMm,
+      }),
+    );
 
     clearRun();
     viewer.setImage({
@@ -631,6 +644,7 @@ async function measureCurvature(signal, rawSettings = formValues()) {
   const current = operation.controller.signal;
   for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
     landmarks[id] = { x: pt.x, y: pt.y };
+    placedLandmarks.add(id);
   }
   const snapshotInputLandmarks = cloneLandmarks(landmarks);
   clearRun({ keepView: true });
@@ -680,12 +694,19 @@ async function measureCurvature(signal, rawSettings = formValues()) {
     });
     current.throwIfAborted();
 
+    const landmarkReview = summarizeLandmarkReview(CANAL_LANDMARK_IDS, placedLandmarks);
+    if (landmarkReview.hasUntouched) {
+      analysis.warnings.unshift(landmarkReview.warning);
+    }
+
     const { record, files } = buildOutputFiles(analysis, annotatedPngBytes, {
       inputName: input.file.name,
       settings,
+      landmarkReview,
     });
     run = Object.freeze({
       analysis,
+      landmarkReview,
       settings,
       landmarks: snapshotLandmarks,
       overlays: snapshotOverlays,
@@ -704,7 +725,7 @@ async function measureCurvature(signal, rawSettings = formValues()) {
       ? "R ∞"
       : `R ${formatLength(analysis.pruett.radiusPx, analysis.calibration, 1)}`;
     const wlSummary = `WL ${formatLength(analysis.lengths.workingLengthPx, analysis.calibration, 1)}`;
-    const done = `Measurement complete · Schneider ${analysis.schneider.angleDeg.toFixed(1)}° · ${rSummary} · ${wlSummary}`;
+    const done = `${landmarkReview.statusPrefix}Measurement complete · Schneider ${analysis.schneider.angleDeg.toFixed(1)}° · ${rSummary} · ${wlSummary}`;
 
     log.log(
       `Schneider ${analysis.schneider.angleDeg.toFixed(2)}° (${analysis.schneider.category.label}) · Weine ${analysis.weine.angleDeg.toFixed(2)}° · ${rSummary} · ${wlSummary}`,
@@ -766,6 +787,7 @@ $("activeLandmark").addEventListener("change", (event) => {
 $("resetLandmarksBtn").addEventListener("click", () => {
   if (!input || loading || running) return;
   landmarks = cloneLandmarks(initialLandmarks);
+  placedLandmarks = new Set(initialPlacedLandmarks);
   onLandmarksEdited();
   status("Landmarks reset to initial positions", false, "technical");
 });

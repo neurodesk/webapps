@@ -5,7 +5,12 @@ import { calibrationFromDicomMeta } from "@neurodesk/dental-core/calibration";
 import { generateCurvedCanalPhantom } from "@neurodesk/dental-core/phantoms";
 import { analyzeCanalCurvature, classifySchneider } from "../src/core/curvature.js";
 import { buildMetricsCsvText, buildProvenanceObject } from "../src/outputs.js";
-import { CLINICAL_PERIAPICAL_101, DEFAULTS, isVerifiedPeriapical101 } from "../src/config.js";
+import {
+  CLINICAL_PERIAPICAL_101,
+  DEFAULTS,
+  isVerifiedPeriapical101,
+  settingsForLoadedImage,
+} from "../src/config.js";
 
 test("straight vertical canal yields 0° Schneider, 0° Weine, infinite Pruett radius, and tortuosity 1.0", () => {
   const result = analyzeCanalCurvature({
@@ -272,4 +277,36 @@ test("clinical periapical-101 starter landmarks follow maxillary incisor orienta
   });
   assert.equal(res.schneider.category.id, "straight");
   assert.ok(res.schneider.angleDeg <= 5.0);
+});
+
+test("loading a new radiograph resets manual px/mm and toothId so DICOM PixelSpacing is honored", () => {
+  // User entered 12.5 px/mm and tooth 11 on film A, then loads a new DICOM film B (50 px/mm)
+  const resetSettings = settingsForLoadedImage({ currentNotation: "universal" });
+  assert.equal(resetSettings.pixelsPerMm, 0);
+  assert.equal(resetSettings.toothId, "");
+  assert.equal(resetSettings.knownFileLengthMm, DEFAULTS.knownFileLengthMm);
+  assert.equal(resetSettings.notation, "universal");
+
+  const dicomCal = calibrationFromDicomMeta({ pixelSpacing: [0.02, 0.02] });
+  const phantom = generateCurvedCanalPhantom();
+  const { points } = phantom.truth;
+  const res = analyzeCanalCurvature({
+    landmarks: {
+      orifice: points.orifice,
+      curveStart: points.curveStart,
+      midCurve: points.midCurve,
+      apex: points.apex,
+    },
+    settings: resetSettings,
+    imageCalibration: dicomCal,
+  });
+  assert.equal(res.calibration.kind, "dicom-pixel-spacing");
+  assert.equal(res.calibration.pixelsPerMm, 50);
+
+  const csvWithReview = buildMetricsCsvText(res, {
+    status: "template-unreviewed",
+    hasUntouched: true,
+    warning: "Template positions, not reviewed: orifice, curveStart, midCurve, apex",
+  });
+  assert.match(csvWithReview, /landmark_review.*template-unreviewed/);
 });
