@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  validateOverlayLength, extractOverlayFrame, finiteRange, robustRange
+  inspectOverlayFormat, validateOverlayLength, extractOverlayFrame, finiteRange, robustRange
 } from '../src/io/overlayValues.js';
 import { readCurvFrames } from '../src/io/freesurferCurv.js';
 
@@ -19,11 +19,31 @@ function makeCurv(values, { vertexCount = values.length, frames = 1 } = {}) {
   return buffer;
 }
 
-test('multi-map overlays whose length is a whole multiple of vertexCount are accepted', () => {
-  assert.equal(validateOverlayLength(10242, 10242), 1);
-  assert.equal(validateOverlayLength(30726, 10242), 3);
-  assert.throws(() => validateOverlayLength(30725, 10242), /different mesh/);
-  assert.throws(() => validateOverlayLength(0, 10242), /different mesh/);
+test('validateOverlayLength enforces declared map count and refuses unannounced multiples', () => {
+  assert.equal(validateOverlayLength(10242, 10242, 'overlay', 1), 1);
+  assert.equal(validateOverlayLength(30726, 10242, 'overlay', 3), 3);
+  assert.throws(() => validateOverlayLength(20484, 10242, 'overlay', 1), /different mesh/);
+  assert.throws(() => validateOverlayLength(30725, 10242, 'overlay', 3), /different mesh/);
+  assert.throws(() => validateOverlayLength(0, 10242, 'overlay', 1), /different mesh/);
+});
+
+test('inspectOverlayFormat reads declared map counts from GIfTI, MGH and NIfTI headers', () => {
+  const enc = new TextEncoder();
+  const multiGii = enc.encode(
+    '<GIFTI><DataArray Intent="NIFTI_INTENT_TIME_SERIES" Dimensionality="1" Dim0="10242"></DataArray>' +
+    '<DataArray Intent="NIFTI_INTENT_TIME_SERIES" Dimensionality="1" Dim0="10242"></DataArray></GIFTI>'
+  );
+  assert.deepEqual(inspectOverlayFormat(multiGii, 'lh.func.gii', 10242), { format: 'gifti', frameCount: 2 });
+
+  const doubleGii = enc.encode(
+    '<GIFTI><DataArray Intent="NIFTI_INTENT_SHAPE" Dimensionality="1" Dim0="20484"></DataArray></GIFTI>'
+  );
+  assert.throws(() => inspectOverlayFormat(doubleGii, 'both.shape.gii', 10242), /different mesh/);
+
+  const nodeIdx = enc.encode(
+    '<GIFTI><DataArray Intent="NIFTI_INTENT_NODE_INDEX" Dimensionality="1" Dim0="10242"></DataArray></GIFTI>'
+  );
+  assert.throws(() => inspectOverlayFormat(nodeIdx, 'sparse.func.gii', 10242), /NIFTI_INTENT_NODE_INDEX/);
 });
 
 test('extractOverlayFrame selects each map cleanly without cross-talk', () => {

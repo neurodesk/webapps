@@ -51,7 +51,7 @@ import { writeFreeSurferAnnot, uniqueAnnotColors } from './io/freesurferAnnot.js
 import { parcellationLabels } from './io/parcellationExport.js';
 import {
   writeSession, readSession, sessionFits, sessionFromGiftiMetadata, SESSION_METADATA_KEY,
-  buildTopologyKey
+  resolveLoadedTopologyKey
 } from './io/session.js';
 import { writePointsJson, hashTriangles } from './io/points.js';
 import { isCurvFormat, readCurvValues } from './io/freesurferCurv.js';
@@ -1171,6 +1171,31 @@ async function loadSurface(file, { assertCurrent = () => {}, rethrow = false } =
       anatomicalStructure: mesh.anatomicalStructurePrimary || '',
       filename: file.name
     });
+    const resolvedTopology = resolveLoadedTopologyKey({
+      vertexCount: geometry.vertexCount,
+      triangleHash,
+      hemisphere,
+      surfaces: state.surfaces,
+      rois: state.rois
+    });
+    if (resolvedTopology.adoptUnnamedKey) {
+      const oldKey = resolvedTopology.adoptUnnamedKey;
+      const newKey = resolvedTopology.topologyKey;
+      for (const existing of state.surfaces) {
+        if (existing.topologyKey === oldKey) existing.topologyKey = newKey;
+      }
+      for (const roi of state.rois) {
+        if (roi.topologyKey === oldKey) roi.topologyKey = newKey;
+      }
+      if (state.sessions.has(oldKey) && !state.sessions.has(newKey)) {
+        state.sessions.set(newKey, state.sessions.get(oldKey));
+        state.sessions.delete(oldKey);
+      }
+      if (state.masks.has(oldKey) && !state.masks.has(newKey)) {
+        state.masks.set(newKey, state.masks.get(oldKey));
+        state.masks.delete(oldKey);
+      }
+    }
     const entry = {
       id: state.nextId++,
       name: file.name,
@@ -1202,8 +1227,9 @@ async function loadSurface(file, { assertCurrent = () => {}, rethrow = false } =
       },
       // Two surfaces are interchangeable for ROI purposes when they share
       // vertex count, triangulation, and hemisphere (fsaverage lh and rh share
-      // one triangle list and must not share ROIs).
-      topologyKey: buildTopologyKey(geometry.vertexCount, triangleHash, hemisphere)
+      // one triangle list and must not share ROIs; unnamed surfaces share with
+      // an existing same-triangulation surface with a notice).
+      topologyKey: resolvedTopology.topologyKey
     };
 
     attachLabelLayer(mesh, entry.labelValues, currentLabelTable());
@@ -1237,13 +1263,22 @@ async function loadSurface(file, { assertCurrent = () => {}, rethrow = false } =
         (s) => s.topologyKey === entry.topologyKey).length - 1} matching surface(s).`
       : '';
     const elsewhere = state.rois.filter((roi) => roi.topologyKey !== entry.topologyKey);
+    const hiddenBrief = elsewhere.length
+      ? ` ${elsewhere.length} ROI(s) on other surfaces reappear when you switch back.`
+      : '';
     const otherRoisNote = elsewhere.length
       ? ` ${elsewhere.length} ROI(s) on other surfaces are not shown here and reappear when you switch back.`
       : '';
+    const sharedHemiNotice = !hemisphere && resolvedTopology.sharedWith
+      ? ` No hemisphere in filename — sharing ROIs with ${resolvedTopology.sharedWith}.`
+      : '';
     // Being able to close an ROI on the cut edge changes what the user can do; say so.
-    setStatus(`${file.name}: ${geometry.vertexCount.toLocaleString()} vertices.${openCount > 0 ? ' This surface is cut.' : ''}`, {
-      detail: `${(geometry.triangles.length / 3).toLocaleString()} faces.${note}${carried}${otherRoisNote}`
-    });
+    setStatus(
+      `${file.name}: ${geometry.vertexCount.toLocaleString()} vertices.${openCount > 0 ? ' This surface is cut.' : ''}${sharedHemiNotice}${hiddenBrief}`,
+      {
+        detail: `${(geometry.triangles.length / 3).toLocaleString()} faces.${note}${carried}${sharedHemiNotice}${otherRoisNote}`
+      }
+    );
   } catch (error) {
     if (mesh && !state.surfaces.some(entry => entry.mesh === mesh)) state.nv.removeMesh(mesh);
     if (error?.name === 'AbortError' && generation !== loadGeneration) {
@@ -1396,9 +1431,13 @@ async function addOverlay(file, { assertCurrent, rethrow = false, targetEntry = 
   setStatus(`Loading overlay ${file.name}…`, { busy: true, cancel: Boolean(assertCurrent) });
   let layer = null;
   try {
+    const currentColormap = selectedColormapKey();
+    const defaultColormap = activeOverlay()?.autoInvertedGray && currentColormap === 'gray_inv'
+      ? 'gray'
+      : currentColormap;
     const display = {
       opacity: Number(ui.overlayOpacity.value),
-      colormap: selectedColormapKey()
+      colormap: defaultColormap
     };
     const isLabel = await isFreeSurferLabel(file);
     assertCurrent?.();
@@ -1435,7 +1474,8 @@ async function addOverlay(file, { assertCurrent, rethrow = false, targetEntry = 
       // Curvature is the anatomy the mask is meant to reveal, not data to be
       // masked. A default, not a rule: a curvature file under another name is
       // one checkbox away.
-      ignoreMask: isCurvatureName(file.name)
+      ignoreMask: isCurvatureName(file.name),
+      autoInvertedGray: initialLayerState.colormap === 'gray_inv' && defaultColormap === 'gray'
     };
     const prevActiveOverlayId = entry.activeOverlayId;
     const prevOverlayLayer = state.overlayLayer;
@@ -2910,7 +2950,8 @@ async function importRois(file, { rethrow = false } = {}) {
   const fit = sessionFits(session, {
     vertexCount: entry.geometry.vertexCount,
     topologyKey: entry.topologyKey,
-    hemisphere: entry.hemisphere
+    hemisphere: entry.hemisphere,
+    filename: entry.name
   });
   if (!fit.ok) {
     if (rethrow) throw new Error(fit.reason);

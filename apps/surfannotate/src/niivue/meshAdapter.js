@@ -16,7 +16,7 @@ import { niivueTranslation } from '../io/geometryOffset.js';
 import { isCurvFormat, readCurvFrames } from '../io/freesurferCurv.js';
 import { isFreeSurferTriangle, readFreeSurferSurface } from '../io/freesurferSurface.js';
 import {
-  validateOverlayLength, extractOverlayFrame, finiteRange, robustRange
+  inspectOverlayFormat, validateOverlayLength, extractOverlayFrame, finiteRange, robustRange
 } from '../io/overlayValues.js';
 import { weldVertices } from '../surface/weld.js';
 
@@ -43,11 +43,23 @@ function isStlFilename(name) {
   return /\.stl(\.gz)?$/i.test(String(name || ''));
 }
 
+/**
+ * True for FreeSurfer .curv and .sulc files, where positive values denote sulci
+ * and the conventional cortical shading draws sulci dark (inverted greyscale).
+ */
+export function isInvertedCurvSulcName(name) {
+  return /(^|\.)(curv|sulc)(\.gz)?$/i.test(String(name || ''));
+}
+
 async function gunzipIfNeeded(buffer) {
   const bytes = new Uint8Array(buffer);
   if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return new Response(stream).arrayBuffer();
+    try {
+      const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return await new Response(stream).arrayBuffer();
+    } catch {
+      return buffer;
+    }
   }
   return buffer;
 }
@@ -303,19 +315,24 @@ export function commitLayer(nv, mesh) {
  */
 export async function loadOverlay(nv, mesh, file, options = {}) {
   const buffer = await file.arrayBuffer();
+  const rawBuffer = await gunzipIfNeeded(buffer);
   const vertexCount = mesh.pts.length / 3;
   let layer;
   let allValues = null;
   let frameCount = 1;
 
-  if (isCurvFormat(buffer)) {
-    const parsed = readCurvFrames(buffer, vertexCount);
+  if (isCurvFormat(rawBuffer)) {
+    const parsed = readCurvFrames(rawBuffer, vertexCount);
     frameCount = parsed.frameCount;
     allValues = frameCount > 1 ? parsed.values : null;
     const values = frameCount > 1
-      ? extractOverlayFrame(parsed.values, vertexCount, 0)
+      ? extractOverlayFrame(parsed.values, vertexCount, 0, frameCount)
       : parsed.values;
     const bounds = finiteRange(values);
+    const defaultColormap = isInvertedCurvSulcName(file.name)
+      && (!options.colormap || options.colormap === 'gray')
+      ? 'gray_inv'
+      : (options.colormap || 'gray');
     layer = {
       ...NVMeshLayerDefaults,
       name: file.name,
@@ -334,12 +351,13 @@ export async function loadOverlay(nv, mesh, file, options = {}) {
       colormapInvert: false,
       colormapType: 0,
       colormapLabel: null,
-      colormap: options.colormap || 'gray',
+      colormap: defaultColormap,
       colormapNegative: options.colormapNegative || 'winter',
       useNegativeCmap: options.useNegativeCmap ?? false,
       opacity: options.opacity ?? 1.0
     };
   } else {
+    const formatInfo = inspectOverlayFormat(rawBuffer, file.name, vertexCount, 'overlay');
     // NVMesh.loadLayer is STATIC and takes a layer descriptor, not a file — calling
     // it as an instance method silently throws. NVMeshLoaders.readLayer is the
     // buffer-level parser, and returns a layer we push ourselves.
@@ -361,12 +379,14 @@ export async function loadOverlay(nv, mesh, file, options = {}) {
       );
     }
     if (layer.values) {
-      frameCount = validateOverlayLength(layer.values.length, vertexCount, 'overlay');
+      frameCount = validateOverlayLength(
+        layer.values.length, vertexCount, 'overlay', formatInfo.frameCount
+      );
       if (frameCount > 1) {
         allValues = layer.values instanceof Float32Array
           ? layer.values
           : Float32Array.from(layer.values);
-        layer.values = extractOverlayFrame(allValues, vertexCount, 0);
+        layer.values = extractOverlayFrame(allValues, vertexCount, 0, frameCount);
         layer.nFrame4D = 1;
         layer.frame4D = 0;
       }
@@ -406,8 +426,12 @@ export async function loadOverlay(nv, mesh, file, options = {}) {
  * @returns {Promise<Float32Array>} one value per vertex
  */
 export async function readLayerValues(mesh, file) {
+  const buffer = await file.arrayBuffer();
+  const rawBuffer = await gunzipIfNeeded(buffer);
+  const vertexCount = mesh.pts.length / 3;
+  const formatInfo = inspectOverlayFormat(rawBuffer, file.name, vertexCount, 'it');
   const layer = await NVMeshLoaders.readLayer(
-    file.name, await file.arrayBuffer(), mesh, 1.0, 'gray', 'winter', false
+    file.name, buffer, mesh, 1.0, 'gray', 'winter', false
   );
   if (!layer?.values) {
     throw new Error(
@@ -416,9 +440,10 @@ export async function readLayerValues(mesh, file) {
       'and FreeSurfer .label.'
     );
   }
-  const vertexCount = mesh.pts.length / 3;
-  const frameCount = validateOverlayLength(layer.values.length, vertexCount, 'it');
-  return frameCount > 1 ? extractOverlayFrame(layer.values, vertexCount, 0) : layer.values;
+  const frameCount = validateOverlayLength(
+    layer.values.length, vertexCount, 'it', formatInfo.frameCount
+  );
+  return frameCount > 1 ? extractOverlayFrame(layer.values, vertexCount, 0, frameCount) : layer.values;
 }
 
 /**

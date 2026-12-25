@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   writeSession, readSession, sessionFits, sessionFromGiftiMetadata, SESSION_FORMAT,
-  SESSION_METADATA_KEY, buildTopologyKey, parseTopologyKey
+  SESSION_METADATA_KEY, buildTopologyKey, parseTopologyKey, resolveLoadedTopologyKey
 } from '../src/io/session.js';
 import { writeGiftiLabel } from '../src/io/gifti.js';
 
@@ -115,4 +115,43 @@ test('fsaverage left and right hemispheres with identical triangulation get dist
   assert.equal(sessionFits(legacyLh, { vertexCount: 10242, topologyKey: rhKey, hemisphere: 'rh' }).ok, false);
   // Unnamed surface (unknown hemisphere) stays compatible when triangulation matches.
   assert.deepEqual(sessionFits(legacyLh, { vertexCount: 10242, topologyKey: '10242:sha256:same' }), { ok: true });
+
+  // Loading an unnamed surface alongside lh.pial shares its topology key with a notice,
+  // while rh.pial stays isolated on its own key.
+  const surfaces = [{ name: 'lh.pial', topologyKey: lhKey, hemisphere: 'lh' }];
+  const rois = [{ topologyKey: lhKey }];
+  const unnamedRes = resolveLoadedTopologyKey({
+    vertexCount: 10242, triangleHash: 'sha256:same', hemisphere: '', surfaces, rois
+  });
+  assert.equal(unnamedRes.topologyKey, lhKey);
+  assert.equal(unnamedRes.sharedWith, 'lh.pial');
+
+  const rhRes = resolveLoadedTopologyKey({
+    vertexCount: 10242, triangleHash: 'sha256:same', hemisphere: 'rh', surfaces, rois
+  });
+  assert.equal(rhRes.topologyKey, rhKey);
+  assert.equal(rhRes.sharedWith, null);
+
+  // Loading an unnamed surface first, then lh.pial, adopts the unnamed key onto lh.
+  const adopted = resolveLoadedTopologyKey({
+    vertexCount: 10242,
+    triangleHash: 'sha256:same',
+    hemisphere: 'lh',
+    surfaces: [{ name: 'inflated.surf.gii', topologyKey: '10242:sha256:same', hemisphere: '' }],
+    rois: [{ topologyKey: '10242:sha256:same' }]
+  });
+  assert.equal(adopted.topologyKey, lhKey);
+  assert.equal(adopted.adoptUnnamedKey, '10242:sha256:same');
+
+  // An old session saved on an unwelded STL explains why it cannot open on the welded mesh.
+  const stlSession = readSession(writeSession({
+    rois: ROIS,
+    mesh: { numVertices: 61440, numTriangles: 20480, sourceFile: 'mesh.stl', triangleHash: 'sha256:old' },
+    topologyKey: '61440:sha256:old'
+  }));
+  const stlFit = sessionFits(stlSession, {
+    vertexCount: 10242, topologyKey: '10242:sha256:new', filename: 'mesh.stl'
+  });
+  assert.equal(stlFit.ok, false);
+  assert.match(stlFit.reason, /unwelded STL/i);
 });

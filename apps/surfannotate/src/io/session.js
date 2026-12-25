@@ -61,6 +61,65 @@ export function parseTopologyKey(key) {
 }
 
 /**
+ * Choose the topology key for a newly loaded surface while keeping opposite
+ * hemispheres isolated and allowing a surface with an unknown hemisphere to
+ * share ROIs with an existing same-triangulation surface.
+ *
+ * @param {object} input
+ * @param {number} input.vertexCount
+ * @param {string} input.triangleHash
+ * @param {'lh'|'rh'|''} input.hemisphere
+ * @param {Array<{name: string, topologyKey: string, hemisphere?: string}>} input.surfaces
+ * @param {Array<{topologyKey: string}>} [input.rois]
+ * @returns {{topologyKey: string, sharedWith: string|null, adoptUnnamedKey: string|null}}
+ */
+export function resolveLoadedTopologyKey({
+  vertexCount,
+  triangleHash,
+  hemisphere = '',
+  surfaces = [],
+  rois = []
+}) {
+  const baseKey = buildTopologyKey(vertexCount, triangleHash, '');
+  const sameTriangulation = surfaces.filter((surface) => {
+    const parsed = parseTopologyKey(surface.topologyKey);
+    return parsed.vertexCount === vertexCount && parsed.hash === triangleHash;
+  });
+
+  if (hemisphere === 'lh' || hemisphere === 'rh') {
+    const key = buildTopologyKey(vertexCount, triangleHash, hemisphere);
+    const hasUnnamed = sameTriangulation.some((surface) => surface.topologyKey === baseKey);
+    const hasOpposite = sameTriangulation.some((surface) => {
+      const parsed = parseTopologyKey(surface.topologyKey);
+      return parsed.hemisphere && parsed.hemisphere !== hemisphere;
+    });
+    return {
+      topologyKey: key,
+      sharedWith: hasUnnamed && !hasOpposite
+        ? sameTriangulation.find((surface) => surface.topologyKey === baseKey)?.name || null
+        : null,
+      adoptUnnamedKey: hasUnnamed && !hasOpposite ? baseKey : null
+    };
+  }
+
+  if (sameTriangulation.length > 0) {
+    const roiCounts = new Map();
+    for (const roi of rois) {
+      roiCounts.set(roi.topologyKey, (roiCounts.get(roi.topologyKey) || 0) + 1);
+    }
+    const donor = sameTriangulation.find((s) => (roiCounts.get(s.topologyKey) || 0) > 0)
+      || sameTriangulation[0];
+    return {
+      topologyKey: donor.topologyKey,
+      sharedWith: donor.name || null,
+      adoptUnnamedKey: null
+    };
+  }
+
+  return { topologyKey: baseKey, sharedWith: null, adoptUnnamedKey: null };
+}
+
+/**
  * @typedef {object} SessionRoi
  * @property {string} name
  * @property {number[]} clicks
@@ -188,10 +247,15 @@ export function sessionFits(session, surface) {
     return { ok: false, reason: 'the session does not say which surface it was drawn on' };
   }
   if (vertexCount !== surface.vertexCount) {
+    const unweldedStlNote = /\.stl(\.gz)?$/i.test(session.mesh?.sourceFile || '')
+      && /\.stl(\.gz)?$/i.test(surface.filename || '')
+      && vertexCount > surface.vertexCount
+      ? ' (sessions saved on an unwelded STL before vertex welding cannot be reopened on the welded mesh)'
+      : '';
     return {
       ok: false,
       reason: `the session was drawn on a surface with ${vertexCount.toLocaleString()} ` +
-        `vertices; this one has ${surface.vertexCount.toLocaleString()}`
+        `vertices; this one has ${surface.vertexCount.toLocaleString()}${unweldedStlNote}`
     };
   }
   const outOfRange = session.rois.flatMap((roi) => roi.clicks.concat(roi.border || []))
