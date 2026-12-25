@@ -672,16 +672,16 @@ class MuscleMapApp {
     if (loaded) {
       this._invalidInputFiles.delete(file);
       if (document.getElementById('statusText')?.classList.contains('error')) {
-        this.progress.reset('Drag and drop files');
+        this.progress?.reset?.('Drag and drop files');
       } else {
-        this.setStatusError(false);
+        this.setStatusError?.(false);
       }
     } else {
       this._invalidInputFiles.add(file);
       const reason = this.viewerController?.lastLoadError?.message
         || this.fallbackPreview?.lastError?.message
         || 'the file is truncated or unreadable';
-      this.progress.setError(`Could not read ${file.name}: ${reason}`);
+      this.progress?.setError?.(`Could not read ${file.name}: ${reason}`);
     }
     if (typeof this.syncRunButtonState === 'function') {
       this.syncRunButtonState();
