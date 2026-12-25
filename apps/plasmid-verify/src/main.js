@@ -181,7 +181,24 @@ function renderReportHtml(result) {
     )
     : `<p class="nd-hint">No coverage dropout regions below ${result.minDepth}×.</p>`;
 
-  return `${warningsHtml}${cards}<h3>Discrepancies (${result.variants.length})</h3>${variantTable}<h3>Coverage Dropouts (${result.dropoutRegions.length})</h3>${dropoutTable}<p class="nd-hint">For research use only; not validated for GMP or clinical construct release.</p>`;
+  const structuralAlerts = result.structuralAlerts ?? [];
+  const structuralSection = structuralAlerts.length
+    ? `<h3>Soft-Clip Breakpoints (${structuralAlerts.length})</h3>${renderDataTable(
+      ["Pos (1-based)", "Side", "Clipped reads", "Depth", "Clip %", "Median clip (bp)", "Features"],
+      structuralAlerts.map((a) => [
+        a.pos.toLocaleString(),
+        a.side,
+        String(a.clipCount),
+        String(a.depth),
+        `${(a.clipFraction * 100).toFixed(1)}%`,
+        String(a.medianClipLength),
+        a.features?.length ? a.features.join(", ") : "—",
+      ]),
+      { numericColumns: new Set([0, 2, 3, 4, 5]) },
+    )}`
+    : "";
+
+  return `${warningsHtml}${cards}<h3>Discrepancies (${result.variants.length})</h3>${variantTable}${structuralSection}<h3>Coverage Dropouts (${result.dropoutRegions.length})</h3>${dropoutTable}<p class="nd-hint">For research use only; not validated for GMP or clinical construct release.</p>`;
 }
 
 function renderActiveView() {
@@ -374,8 +391,10 @@ async function runAnalysis(externalSignal, overrideParams) {
         coveredMinDepthPct: Number(result.coveredMinDepthPct.toFixed(2)),
         variantCount: result.variants.length,
         dropoutCount: result.dropoutRegions.length,
+        structuralAlertCount: result.structuralAlerts?.length ?? 0,
         variants: result.variants,
         dropoutRegions: result.dropoutRegions,
+        structuralAlerts: result.structuralAlerts ?? [],
         warnings: result.warnings,
       },
     });
@@ -403,7 +422,11 @@ async function runAnalysis(externalSignal, overrideParams) {
     handoffActions.render();
     $("outputSection").open = true;
 
-    const doneMsg = `Verified ${result.plasmidName}: ${result.variants.length} discrepancy(ies), ${result.dropoutRegions.length} dropout(s)`;
+    const alertTag = result.structuralAlerts?.length
+      ? `, ${result.structuralAlerts.length} soft-clip breakpoint(s)`
+      : "";
+    const doneMsg = `Verified ${result.plasmidName}: ${result.variants.length} discrepancy(ies), ${result.dropoutRegions.length} dropout(s)${alertTag}`;
+    for (const w of result.warnings ?? []) log.log(`Notice: ${w}`, "warn", "analysis");
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

@@ -101,7 +101,7 @@
 
     <template id="aboutContent">
       <p>Plasmid Verify checks circular or linear plasmids against Sanger (.ab1) or long/short sequencing reads directly in your browser, calling consensus sequences, SNPs, deletions, insertions, and coverage dropouts mapped onto GenBank plasmid features.</p>
-      <p><strong>Methods.</strong> Reads are aligned onto a circularized reference with minimizer seed-and-extend DP (spanning position 0 seamlessly), followed by base-quality-filtered circular pileup consensus and discrepancy calling in a Web Worker.</p>
+      <p><strong>Methods &amp; limits.</strong> Reads are aligned onto a circularized reference with minimizer seed-and-extend DP (spanning position 0 seamlessly), followed by base-quality-filtered circular pileup consensus and discrepancy calling in a Web Worker. Browser limits: reads longer than 50,000 bp are skipped with a notice, and inputs are capped at 20,000 reads or 20 Mb of read bases.</p>
       <p>For research use only; not validated for GMP or clinical construct release.</p>
     </template>
     <template id="privacyContent">
