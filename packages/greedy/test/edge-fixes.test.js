@@ -12,21 +12,26 @@ import { loadGreedySingleThread } from '../src/single.js';
 const N = 24;
 
 function makeNifti({
+  dims = [N, N, N],
+  datatype = 16,
   sformCode = 1,
   qformCode = 1,
   sformOffset = [-24, -24, -24],
   qformOffset = [-24, -24, -24],
+  shearXY = 0,
   value = (x, y, z) => {
     const r = Math.hypot((x - 12) / 6, (y - 12) / 5, (z - 12) / 4);
     return r < 1 ? 100 + 10 * Math.sin(x / 2) : 0;
   },
 } = {}) {
-  const bytes = new Uint8Array(352 + 4 * N ** 3);
+  const [nx, ny, nz] = dims;
+  const bytesPerVoxel = datatype === 1024 ? 8 : 4;
+  const bytes = new Uint8Array(352 + bytesPerVoxel * nx * ny * nz);
   const view = new DataView(bytes.buffer);
   view.setInt32(0, 348, true);
-  for (const [i, d] of [3, N, N, N, 1, 1, 1, 1].entries()) view.setInt16(40 + 2 * i, d, true);
-  view.setInt16(70, 16, true);
-  view.setInt16(72, 32, true);
+  for (const [i, d] of [3, nx, ny, nz, 1, 1, 1, 1].entries()) view.setInt16(40 + 2 * i, d, true);
+  view.setInt16(70, datatype, true);
+  view.setInt16(72, bytesPerVoxel * 8, true);
   for (const [i, p] of [1, 2, 2, 2, 1, 1, 1, 1].entries()) view.setFloat32(76 + 4 * i, p, true);
   view.setFloat32(108, 352, true);
   view.setFloat32(112, 1, true);
@@ -37,6 +42,7 @@ function makeNifti({
   view.setFloat32(272, qformOffset[1], true);
   view.setFloat32(276, qformOffset[2], true);
   view.setFloat32(280, 2, true);
+  view.setFloat32(284, shearXY, true);
   view.setFloat32(292, sformOffset[0], true);
   view.setFloat32(300, 2, true);
   view.setFloat32(308, sformOffset[1], true);
@@ -44,18 +50,20 @@ function makeNifti({
   view.setFloat32(324, sformOffset[2], true);
   bytes.set([0x6e, 0x2b, 0x31, 0x00], 344);
   let off = 352;
-  for (let z = 0; z < N; z += 1) {
-    for (let y = 0; y < N; y += 1) {
-      for (let x = 0; x < N; x += 1) {
-        view.setFloat32(off, value(x, y, z), true);
-        off += 4;
+  for (let z = 0; z < nz; z += 1) {
+    for (let y = 0; y < ny; y += 1) {
+      for (let x = 0; x < nx; x += 1) {
+        const v = value(x, y, z);
+        if (datatype === 1024) view.setBigInt64(off, BigInt(Math.round(v)), true);
+        else view.setFloat32(off, v, true);
+        off += bytesPerVoxel;
       }
     }
   }
   return bytes;
 }
 
-test('n-seg-1-05: registerRigidGreedy honors initMode:"centers" for off-origin scans and rejects unknown options', async () => {
+test('registerRigidGreedy honors initMode:"centers" for off-origin scans and rejects unknown options', async () => {
   const api = await loadGreedySingleThread();
   const fixed = makeNifti({ sformOffset: [-24, -24, -24], qformOffset: [-24, -24, -24] });
   // Same phantom shifted 120 mm off origin (no initial overlap without image-center start).
@@ -70,10 +78,9 @@ test('n-seg-1-05: registerRigidGreedy honors initMode:"centers" for off-origin s
     initMode: 'centers',
   });
   const resliced = resliceAffineGreedy({ api, fixed, moving, matrix, interpolation: 'linear' });
-  const overlap = computeRegistrationOverlap(fixed, resliced);
+  const overlap = computeRegistrationOverlap(fixed, resliced, moving);
   assert.ok(overlap.overlapFraction > 0.9, `expected >0.9 overlap with initMode:"centers", got ${overlap.overlapFraction}`);
 
-  // Unknown options and conflicting options must be rejected loudly.
   assert.throws(
     () => registerRigidGreedy({ api, fixed, moving, bogusOption: true }),
     /Unknown registerRigidGreedy option: bogusOption/,
@@ -88,7 +95,7 @@ test('n-seg-1-05: registerRigidGreedy honors initMode:"centers" for off-origin s
   );
 });
 
-test('n-reg-02: Greedy preserves sform offset when sform_code=2 and qform_code=2 disagree (like MNI152)', async () => {
+test('Greedy preserves sform offset on disagreeing headers and warns on sheared sform with qform', async () => {
   const api = await loadGreedySingleThread();
   const expectedOffset = [-75.8, -110.8, -71.8];
   const fixed = makeNifti({ sformCode: 2, qformCode: 2, sformOffset: expectedOffset, qformOffset: [0, 0, 0] });
@@ -102,21 +109,57 @@ test('n-reg-02: Greedy preserves sform offset when sform_code=2 and qform_code=2
       `axis ${axis}: expected ${expectedOffset[axis]}, got ${gotOffset[axis]}`,
     );
   }
+  assert.ok(result.notices.some((n) => /harmonized to match sform/i.test(n)));
+
+  const shearedWithQform = makeNifti({ sformCode: 1, qformCode: 1, shearXY: 0.3 });
+  const shearRes = registerGreedy({ api, fixed: moving, moving: shearedWithQform, mode: 'affine', iterations: '10x5x0' });
+  assert.ok(shearRes.notices.some((n) => /sheared sform.*orthogonal qform/i.test(n)));
 });
 
-test('n-reg-06: Greedy refuses constant images and flags empty or low-overlap registrations', async () => {
+test('Greedy sanitizes NaN voxels with a notice, accepts int64, refuses constant/all-NaN, and measures foreground overlap accurately', async () => {
   const api = await loadGreedySingleThread();
   const fixed = makeNifti();
   const empty = makeNifti({ value: () => 0 });
-  assert.throws(() => registerGreedy({ api, fixed, moving: empty }), /no intensity variation/i);
-  assert.throws(() => registerGreedy({ api, fixed: empty, moving: fixed }), /no intensity variation/i);
+  const allNan = makeNifti({ value: () => Number.NaN });
+  const nanBg = makeNifti({
+    value: (x, y, z) => {
+      const r = Math.hypot((x - 12) / 6, (y - 12) / 5, (z - 12) / 4);
+      return r < 1 ? 100 + 10 * Math.sin(x / 2) : Number.NaN;
+    },
+  });
+  const int64Img = makeNifti({ datatype: 1024 });
 
-  const emptyOverlap = computeRegistrationOverlap(fixed, empty);
-  assert.equal(emptyOverlap.outputConstant, true);
-  assert.equal(emptyOverlap.overlapFraction, 0);
-  assert.ok(emptyOverlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
+  assert.throws(() => registerGreedy({ api, fixed, moving: empty }), /no finite intensity variation/i);
+  assert.throws(() => registerGreedy({ api, fixed: empty, moving: fixed }), /no finite intensity variation/i);
+  assert.throws(() => registerGreedy({ api, fixed, moving: allNan }), /no finite intensity variation/i);
 
-  const alignedOverlap = computeRegistrationOverlap(fixed, fixed);
-  assert.equal(alignedOverlap.outputConstant, false);
-  assert.equal(alignedOverlap.overlapFraction, 1);
+  const nanRes = registerGreedy({ api, fixed, moving: nanBg, mode: 'affine', iterations: '10x5x0' });
+  assert.ok(nanRes.notices.some((n) => /Replaced \d+ non-finite voxels? with 0/i.test(n)));
+  assert.ok(nanRes.image.byteLength > 352);
+
+  const int64Res = registerGreedy({ api, fixed, moving: int64Img, mode: 'affine', iterations: '10x5x0' });
+  assert.ok(int64Res.image.byteLength > 352);
+
+  // Small accurate slab (~12% of full foreground) does not trigger false low-overlap warning.
+  const slabMoving = makeNifti({
+    dims: [N, N, 3],
+    value: (x, y) => (Math.hypot((x - 12) / 6, (y - 12) / 5) < 1 ? 100 + 10 * Math.sin(x / 2) : 0),
+  });
+  const slabResliced = makeNifti({
+    value: (x, y, z) => (z >= 11 && z <= 13 && Math.hypot((x - 12) / 6, (y - 12) / 5) < 1 ? 100 + 10 * Math.sin(x / 2) : 0),
+  });
+  const slabOverlap = computeRegistrationOverlap(fixed, slabResliced, slabMoving);
+  assert.equal(slabOverlap.outputConstant, false);
+  assert.ok(slabOverlap.overlapFraction > 0.8, `expected > 0.8 overlap for accurate slab, got ${slabOverlap.overlapFraction}`);
+
+  // CT-air-only output (-1000 air and 0 fill) is flagged as constant/empty overlap instead of 1.0.
+  const ctMoving = makeNifti({
+    value: (x, y, z) => (Math.hypot(x - 12, y - 12, z - 12) < 6 ? 1500 : -1000),
+  });
+  const ctAirOnly = makeNifti({
+    value: (x, y, z) => (z > 4 && z < 20 ? -1000 : 0),
+  });
+  const ctOverlap = computeRegistrationOverlap(fixed, ctAirOnly, ctMoving);
+  assert.equal(ctOverlap.outputConstant, true);
+  assert.ok(ctOverlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
 });

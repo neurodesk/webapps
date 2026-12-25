@@ -1,21 +1,25 @@
 const bytes = (value) => value instanceof Uint8Array ? value : new Uint8Array(value);
 
 const SCALAR_TYPES = Object.freeze({
-  2: { method: "getUint8", bytes: 1 },
-  4: { method: "getInt16", bytes: 2 },
-  8: { method: "getInt32", bytes: 4 },
-  16: { method: "getFloat32", bytes: 4 },
-  64: { method: "getFloat64", bytes: 8 },
-  256: { method: "getInt8", bytes: 1 },
-  512: { method: "getUint16", bytes: 2 },
-  768: { method: "getUint32", bytes: 4 },
+  2: { read: "getUint8", write: "setUint8", bytes: 1, bigint: false },
+  4: { read: "getInt16", write: "setInt16", bytes: 2, bigint: false },
+  8: { read: "getInt32", write: "setInt32", bytes: 4, bigint: false },
+  16: { read: "getFloat32", write: "setFloat32", bytes: 4, bigint: false },
+  64: { read: "getFloat64", write: "setFloat64", bytes: 8, bigint: false },
+  256: { read: "getInt8", write: "setInt8", bytes: 1, bigint: false },
+  512: { read: "getUint16", write: "setUint16", bytes: 2, bigint: false },
+  768: { read: "getUint32", write: "setUint32", bytes: 4, bigint: false },
+  1024: { read: "getBigInt64", write: "setBigInt64", bytes: 8, bigint: true },
+  1280: { read: "getBigUint64", write: "setBigUint64", bytes: 8, bigint: true },
 });
+
+const SPATIAL_UNIT_MM = { 1: 1000, 2: 1, 3: 0.001 };
 
 const SHEARED_SFORM_MESSAGE =
   "NIfTI sform is not orthonormal (sheared) and there is no qform; resample it to an orthogonal grid.";
 
-// Minimum fraction of fixed foreground voxels overlapping nonzero resliced signal before warning.
-// Partial-FOV slabs typically cover >=25% of fixed foreground; diverged registrations leave 0-5%.
+// Minimum Szymkiewicz-Simpson foreground overlap (overlap / min(fixedFg, movingFg)) before warning.
+// Small slabs/ROIs aligned accurately reach ~0.85-1.0; diverged registrations or air-only outputs fall below 0.15.
 export const MIN_REGISTRATION_OVERLAP = 0.15;
 
 function parseNifti1Header(input) {
@@ -32,6 +36,7 @@ function parseNifti1Header(input) {
   const voxOffset = view.getFloat32(108, littleEndian);
   const sclSlope = view.getFloat32(112, littleEndian);
   const sclInter = view.getFloat32(116, littleEndian);
+  const xyztUnits = view.getUint8(123);
   const qformCode = view.getInt16(252, littleEndian);
   const sformCode = view.getInt16(254, littleEndian);
   const sform = [
@@ -58,7 +63,7 @@ function parseNifti1Header(input) {
     [rot[1][0] * pixDims[1], rot[1][1] * pixDims[2], rot[1][2] * pixDims[3] * qfac, qy],
     [rot[2][0] * pixDims[1], rot[2][1] * pixDims[2], rot[2][2] * pixDims[3] * qfac, qz],
   ];
-  return { view, littleEndian, dims, pixDims, datatype, voxOffset, sclSlope, sclInter, qformCode, sformCode, sform, qform };
+  return { view, littleEndian, dims, pixDims, datatype, voxOffset, sclSlope, sclInter, xyztUnits, qformCode, sformCode, sform, qform };
 }
 
 function isOrthonormalAffine(affine, tol = 1e-4) {
@@ -150,60 +155,20 @@ function affineToQuaternion(affine) {
 }
 
 /**
- * Harmonize an uncompressed NIfTI-1 buffer so Greedy uses the NIfTI-preferred sform when both
- * sform and qform exist and disagree. Leaves agreeing headers and non-NIfTI buffers untouched.
+ * Validate, sanitize non-finite voxels (replacing NaN/Inf with 0), and harmonize conflicting
+ * sform/qform headers before Greedy reads an uncompressed NIfTI-1 volume.
+ * Non-NIfTI buffers are returned untouched so unit tests using stub buffers keep working.
  */
-export function harmonizeNiftiSform(value) {
+export function prepareNiftiForGreedy(
+  value,
+  { label = "The image", allowConstant = true, sanitizeNonFinite = true } = {},
+) {
   const input = bytes(value);
   const header = parseNifti1Header(input);
-  if (!header) return input;
-  const { sformCode, qformCode, sform, qform, pixDims, littleEndian } = header;
-  if (sformCode <= 0) return input;
-  if (!isOrthonormalAffine(sform)) {
-    if (qformCode <= 0) throw new Error(SHEARED_SFORM_MESSAGE);
-    return input;
+  if (!header) {
+    return { bytes: input, harmonized: false, shearedWithQform: false, nonFiniteCount: 0, notices: [] };
   }
-  if (qformCode <= 0) return input;
-
-  let agrees = true;
-  for (let r = 0; r < 3 && agrees; r += 1) {
-    for (let c = 0; c < 4; c += 1) {
-      if (Math.abs(sform[r][c] - qform[r][c]) > 1e-4) {
-        agrees = false;
-        break;
-      }
-    }
-  }
-  if (agrees) {
-    const norms = [0, 1, 2].map((c) => Math.hypot(sform[0][c], sform[1][c], sform[2][c]));
-    if (norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) return input;
-  }
-
-  const out = input.slice();
-  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-  const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(sform);
-  view.setFloat32(76, qfac, littleEndian);
-  view.setFloat32(80, pixdim[0], littleEndian);
-  view.setFloat32(84, pixdim[1], littleEndian);
-  view.setFloat32(88, pixdim[2], littleEndian);
-  view.setFloat32(256, quatern[0], littleEndian);
-  view.setFloat32(260, quatern[1], littleEndian);
-  view.setFloat32(264, quatern[2], littleEndian);
-  view.setFloat32(268, qoffset[0], littleEndian);
-  view.setFloat32(272, qoffset[1], littleEndian);
-  view.setFloat32(276, qoffset[2], littleEndian);
-  return out;
-}
-
-/**
- * Validate an uncompressed NIfTI-1 3D scalar image before registration.
- * Non-NIfTI buffers are ignored so unit tests using stub buffers keep working.
- */
-export function validateNifti3D(value, { label = "The image", allowConstant = false, allowNonFinite = false } = {}) {
-  const input = bytes(value);
-  const header = parseNifti1Header(input);
-  if (!header) return;
-  const { view, littleEndian, dims, datatype, voxOffset, sclSlope, sclInter, qformCode, sformCode, sform } = header;
+  const { view, littleEndian, dims, pixDims, datatype, voxOffset, sclSlope, sclInter, qformCode, sformCode, sform, qform } = header;
   const rank = Math.max(1, Math.min(7, dims[0]));
   let frames = 1;
   for (let d = 4; d <= rank; d += 1) frames *= Math.max(1, dims[d]);
@@ -213,40 +178,130 @@ export function validateNifti3D(value, { label = "The image", allowConstant = fa
   if (rank < 3 || dims[1] < 1 || dims[2] < 1 || dims[3] < 1) {
     throw new Error(`${label} is not a 3D volume.`);
   }
-  if (sformCode > 0 && qformCode <= 0 && !isOrthonormalAffine(sform)) {
-    throw new Error(SHEARED_SFORM_MESSAGE);
-  }
-  if (allowConstant && allowNonFinite) return;
 
-  const type = SCALAR_TYPES[datatype];
-  if (!type) {
-    throw new Error(`${label} uses unsupported NIfTI datatype ${datatype}. Choose a scalar 3D image.`);
-  }
-  const offset = Math.ceil(voxOffset);
-  const count = dims[1] * dims[2] * dims[3];
-  if (!Number.isSafeInteger(offset) || offset < 348 || offset + count * type.bytes > view.byteLength) {
-    throw new Error(`${label} has truncated or invalid NIfTI voxel data.`);
-  }
-  const scaled = Number.isFinite(sclSlope) && sclSlope !== 0;
-  const slope = scaled ? sclSlope : 1;
-  const inter = scaled && Number.isFinite(sclInter) ? sclInter : 0;
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < count; i += 1) {
-    const val = view[type.method](offset + i * type.bytes, littleEndian) * slope + inter;
-    if (!Number.isFinite(val)) {
-      if (!allowNonFinite) {
-        throw new Error(`${label} contains non-finite voxels (NaN or Infinity) and cannot be registered.`);
+  const notices = [];
+  let out = input;
+  let harmonized = false;
+  let shearedWithQform = false;
+
+  if (sformCode > 0) {
+    if (!isOrthonormalAffine(sform)) {
+      if (qformCode <= 0) throw new Error(SHEARED_SFORM_MESSAGE);
+      shearedWithQform = true;
+      notices.push(
+        `Warning: ${label} has a sheared sform; Greedy uses the orthogonal qform instead, which may differ from the viewer.`,
+      );
+    } else if (qformCode > 0) {
+      let agrees = true;
+      for (let r = 0; r < 3 && agrees; r += 1) {
+        for (let c = 0; c < 4; c += 1) {
+          if (Math.abs(sform[r][c] - qform[r][c]) > 1e-4) {
+            agrees = false;
+            break;
+          }
+        }
       }
-      continue;
+      if (agrees) {
+        const norms = [0, 1, 2].map((c) => Math.hypot(sform[0][c], sform[1][c], sform[2][c]));
+        if (!norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) agrees = false;
+      }
+      if (!agrees) {
+        out = out === input ? input.slice() : out;
+        const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+        const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(sform);
+        outView.setFloat32(76, qfac, littleEndian);
+        outView.setFloat32(80, pixdim[0], littleEndian);
+        outView.setFloat32(84, pixdim[1], littleEndian);
+        outView.setFloat32(88, pixdim[2], littleEndian);
+        outView.setFloat32(256, quatern[0], littleEndian);
+        outView.setFloat32(260, quatern[1], littleEndian);
+        outView.setFloat32(264, quatern[2], littleEndian);
+        outView.setFloat32(268, qoffset[0], littleEndian);
+        outView.setFloat32(272, qoffset[1], littleEndian);
+        outView.setFloat32(276, qoffset[2], littleEndian);
+        harmonized = true;
+        notices.push(`${label} header qform disagreed with sform and was harmonized to match sform.`);
+      }
     }
-    if (val < min) min = val;
-    if (val > max) max = val;
   }
-  if (!allowConstant && (!Number.isFinite(min) || min === max)) {
-    const valueText = Number.isFinite(min) ? ` (all voxels equal ${min})` : "";
-    throw new Error(`${label} has no intensity variation${valueText} and cannot be registered.`);
+
+  let nonFiniteCount = 0;
+  const needVoxelScan = !allowConstant || (sanitizeNonFinite && (datatype === 16 || datatype === 64));
+  if (needVoxelScan) {
+    const type = SCALAR_TYPES[datatype];
+    if (!type) {
+      throw new Error(`${label} uses unsupported NIfTI datatype ${datatype}. Choose a scalar 3D image.`);
+    }
+    const offset = Math.ceil(voxOffset);
+    const count = dims[1] * dims[2] * dims[3];
+    if (!Number.isSafeInteger(offset) || offset < 348 || offset + count * type.bytes > view.byteLength) {
+      throw new Error(`${label} has truncated or invalid NIfTI voxel data.`);
+    }
+    const scaled = Number.isFinite(sclSlope) && sclSlope !== 0;
+    const slope = scaled ? sclSlope : 1;
+    const inter = scaled && Number.isFinite(sclInter) ? sclInter : 0;
+    let min = Infinity;
+    let max = -Infinity;
+    let finiteCount = 0;
+    for (let i = 0; i < count; i += 1) {
+      const raw = view[type.read](offset + i * type.bytes, littleEndian);
+      const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+      if (!Number.isFinite(val)) {
+        nonFiniteCount += 1;
+        continue;
+      }
+      finiteCount += 1;
+      if (val < min) min = val;
+      if (val > max) max = val;
+    }
+    const hasVariation = finiteCount > 0 && (max > min || (nonFiniteCount > 0 && min !== 0));
+    if (!allowConstant && !hasVariation) {
+      const valueText = finiteCount > 0 ? ` (all finite voxels equal ${min})` : " (no finite voxels)";
+      throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
+    }
+    if (nonFiniteCount > 0 && sanitizeNonFinite) {
+      out = out === input ? input.slice() : out;
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      const rawZero = slope !== 0 ? -inter / slope : 0;
+      const fillRaw = Number.isFinite(rawZero) ? rawZero : 0;
+      for (let i = 0; i < count; i += 1) {
+        const raw = outView[type.read](offset + i * type.bytes, littleEndian);
+        const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+        if (!Number.isFinite(val)) {
+          outView[type.write](offset + i * type.bytes, fillRaw, littleEndian);
+        }
+      }
+      const noun = nonFiniteCount === 1 ? "voxel" : "voxels";
+      notices.push(`Replaced ${nonFiniteCount} non-finite ${noun} with 0 in ${label}.`);
+    }
   }
+
+  return { bytes: out, harmonized, shearedWithQform, nonFiniteCount, notices };
+}
+
+export function harmonizeNiftiSform(value) {
+  return prepareNiftiForGreedy(value, { allowConstant: true, sanitizeNonFinite: false }).bytes;
+}
+
+export function validateNifti3D(value, options = {}) {
+  return prepareNiftiForGreedy(value, { allowConstant: false, sanitizeNonFinite: true, ...options });
+}
+
+function voxelVolumeMm3(header) {
+  const scale = SPATIAL_UNIT_MM[header.xyztUnits & 7] || 1;
+  const affine = header.sformCode > 0 ? header.sform : (header.qformCode > 0 ? header.qform : null);
+  if (affine) {
+    const det =
+      affine[0][0] * (affine[1][1] * affine[2][2] - affine[1][2] * affine[2][1])
+      - affine[0][1] * (affine[1][0] * affine[2][2] - affine[1][2] * affine[2][0])
+      + affine[0][2] * (affine[1][0] * affine[2][1] - affine[1][1] * affine[2][0]);
+    const vol = Math.abs(det) * scale ** 3;
+    if (Number.isFinite(vol) && vol > 0) return vol;
+  }
+  const dx = Math.abs(header.pixDims[1]) || 1;
+  const dy = Math.abs(header.pixDims[2]) || 1;
+  const dz = Math.abs(header.pixDims[3]) || 1;
+  return dx * dy * dz * scale ** 3;
 }
 
 function readScalarValues(input) {
@@ -262,54 +317,81 @@ function readScalarValues(input) {
   const inter = scaled && Number.isFinite(header.sclInter) ? header.sclInter : 0;
   const values = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
-    values[i] = header.view[type.method](offset + i * type.bytes, header.littleEndian) * slope + inter;
+    const raw = header.view[type.read](offset + i * type.bytes, header.littleEndian);
+    values[i] = (type.bigint ? Number(raw) : raw) * slope + inter;
   }
-  return values;
+  return { values, header };
+}
+
+function foregroundStats(data) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < data.length; i += 1) {
+    const val = data[i];
+    if (!Number.isFinite(val)) continue;
+    if (val < min) min = val;
+    if (val > max) max = val;
+  }
+  if (!Number.isFinite(min) || min === max) {
+    return { min, max, threshold: Infinity, count: 0, constant: true };
+  }
+  const threshold = min + 0.05 * (max - min);
+  let count = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    const val = data[i];
+    if (Number.isFinite(val) && val > threshold) count += 1;
+  }
+  return { min, max, threshold, count, constant: false };
 }
 
 /**
- * Measure overlap between the fixed image's foreground and nonzero resliced output voxels.
- * Returns null if either buffer is not a valid NIfTI-1 volume on a matching grid.
+ * Measure foreground overlap between fixed and resliced images: overlap volume divided by the
+ * smaller of the fixed and moving foreground volumes (Szymkiewicz-Simpson coefficient), using a
+ * foreground intensity threshold on the output rather than raw `!== 0`.
  */
-export function computeRegistrationOverlap(fixedBytes, reslicedBytes) {
-  const fixed = readScalarValues(bytes(fixedBytes));
-  const resliced = readScalarValues(bytes(reslicedBytes));
-  if (!fixed || !resliced || fixed.length !== resliced.length || fixed.length === 0) return null;
-  let fMin = Infinity;
-  let fMax = -Infinity;
-  let rMin = Infinity;
-  let rMax = -Infinity;
-  let outputNonzeroCount = 0;
-  for (let i = 0; i < fixed.length; i += 1) {
-    const fv = fixed[i];
-    if (Number.isFinite(fv)) {
-      if (fv < fMin) fMin = fv;
-      if (fv > fMax) fMax = fv;
-    }
-    const rv = resliced[i];
-    if (Number.isFinite(rv)) {
-      if (rv < rMin) rMin = rv;
-      if (rv > rMax) rMax = rv;
-      if (rv !== 0) outputNonzeroCount += 1;
+export function computeRegistrationOverlap(fixedBytes, reslicedBytes, movingBytes = null) {
+  const fixedVol = readScalarValues(bytes(fixedBytes));
+  const reslicedVol = readScalarValues(bytes(reslicedBytes));
+  if (!fixedVol || !reslicedVol || fixedVol.values.length !== reslicedVol.values.length || fixedVol.values.length === 0) {
+    return null;
+  }
+  const fixed = fixedVol.values;
+  const resliced = reslicedVol.values;
+  const fixedFg = foregroundStats(fixed);
+  const reslicedFg = foregroundStats(resliced);
+  const fixedVoxVol = voxelVolumeMm3(fixedVol.header);
+  const fixedFgMm3 = fixedFg.count * fixedVoxVol;
+
+  let outThreshold = reslicedFg.threshold;
+  let movingFgMm3 = null;
+  if (movingBytes) {
+    const movingVol = readScalarValues(bytes(movingBytes));
+    if (movingVol) {
+      const movingFg = foregroundStats(movingVol.values);
+      outThreshold = movingFg.threshold;
+      movingFgMm3 = movingFg.count * voxelVolumeMm3(movingVol.header);
     }
   }
-  const outputConstant = !Number.isFinite(rMin) || rMin === rMax;
-  const outputNonzeroFraction = outputNonzeroCount / fixed.length;
-  if (!Number.isFinite(fMin) || fMin === fMax) {
-    return { overlapFraction: 0, outputNonzeroFraction, outputConstant };
-  }
-  const fgThreshold = fMin + 0.05 * (fMax - fMin);
-  let fixedFgCount = 0;
+
+  let outputFgCount = 0;
   let overlapCount = 0;
   for (let i = 0; i < fixed.length; i += 1) {
-    if (fixed[i] > fgThreshold) {
-      fixedFgCount += 1;
-      if (resliced[i] !== 0) overlapCount += 1;
+    const rv = resliced[i];
+    const isOutFg = Number.isFinite(rv) && rv !== 0 && rv > outThreshold;
+    if (isOutFg) {
+      outputFgCount += 1;
+      if (fixed[i] > fixedFg.threshold) overlapCount += 1;
     }
   }
+  const outputConstant = reslicedFg.constant || outputFgCount === 0;
+  const overlapMm3 = overlapCount * fixedVoxVol;
+  const denomMm3 = movingFgMm3 !== null && movingFgMm3 > 0
+    ? Math.min(fixedFgMm3, movingFgMm3)
+    : fixedFgMm3;
+  const overlapFraction = !outputConstant && denomMm3 > 0 ? Math.min(1, overlapMm3 / denomMm3) : 0;
   return {
-    overlapFraction: fixedFgCount > 0 ? overlapCount / fixedFgCount : 0,
-    outputNonzeroFraction,
+    overlapFraction,
+    outputNonzeroFraction: outputFgCount / fixed.length,
     outputConstant,
   };
 }
@@ -330,20 +412,21 @@ export async function loadGreedy(moduleUrl, threads = Math.min(8, navigator.hard
 export function registerGreedy({ api, fixed, moving, mode = "affine", iterations = "100x50x10", onProgress = () => {} }) {
   if (!api) throw new Error("Greedy WebAssembly is not initialized.");
   if (!new Set(["affine", "deformable"]).has(mode)) throw new Error("Registration mode must be affine or deformable.");
-  const fixedBytes = harmonizeNiftiSform(fixed);
-  const movingBytes = harmonizeNiftiSform(moving);
-  validateNifti3D(fixedBytes, { label: "The fixed image" });
-  validateNifti3D(movingBytes, { label: "The moving image" });
+  const fixedPrep = prepareNiftiForGreedy(fixed, { label: "The fixed image", allowConstant: false, sanitizeNonFinite: true });
+  const movingPrep = prepareNiftiForGreedy(moving, { label: "The moving image", allowConstant: false, sanitizeNonFinite: true });
+  const fixedBytes = fixedPrep.bytes;
+  const movingBytes = movingPrep.bytes;
+  const notices = [...fixedPrep.notices, ...movingPrep.notices];
   onProgress("Running affine NMI registration");
   const matrix = api.register_affine_wasm(fixedBytes, movingBytes, "NMI", iterations, true);
   if (mode === "affine") {
     onProgress("Reslicing the moving image");
-    return { image: api.reslice_affine(fixedBytes, movingBytes, matrix), matrix, warp: null };
+    return { image: api.reslice_affine(fixedBytes, movingBytes, matrix), matrix, warp: null, notices };
   }
   onProgress("Affine complete; running deformable NMI registration");
   const warp = api.register_nmi_svf_wasm(fixedBytes, movingBytes, matrix, iterations);
   onProgress("Reslicing the moving image");
-  return { image: api.reslice_warp_affine(fixedBytes, movingBytes, warp, matrix), matrix, warp };
+  return { image: api.reslice_warp_affine(fixedBytes, movingBytes, warp, matrix), matrix, warp, notices };
 }
 
 // `initial`, the text of a Greedy `-ia` matrix, replaces the image-centre start.

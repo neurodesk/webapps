@@ -8,7 +8,7 @@ import { createImagePair, templatesFor, createResultList, createInfoDialog, rend
 import { describeNiftiFile, downloadFile } from "@neurodesk/webapp-components/file-io";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
-import { gunzip, MIN_REGISTRATION_OVERLAP, validateNifti3D } from "@neurodesk/greedy";
+import { gunzip, MIN_REGISTRATION_OVERLAP, prepareNiftiForGreedy } from "@neurodesk/greedy";
 import { extractBrain } from "./brain-extraction.js";
 import { createRegistrationRunner } from "./registration-runner.js";
 
@@ -230,8 +230,12 @@ const pair = createImagePair({
     }
     const raw = await gunzip(new Uint8Array(await candidate.file.arrayBuffer()));
     signal?.throwIfAborted();
-    validateNifti3D(raw, { label: candidate.file.name, allowConstant: false, allowNonFinite: false });
-    await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
+    const prep = prepareNiftiForGreedy(raw, { label: candidate.file.name, allowConstant: false, sanitizeNonFinite: true });
+    for (const notice of prep.notices) log.log(notice);
+    const displayFile = prep.nonFiniteCount > 0
+      ? new File([prep.bytes], candidate.file.name.replace(/\.gz$/i, ""))
+      : candidate.file;
+    await viewers[slot].loadVolumes([{ url: displayFile, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     const brainExtracted = candidate.brainExtracted ?? false;
@@ -314,16 +318,20 @@ async function register({
     $("progress").value = 1;
     const elapsed = ((performance.now() - started) / 1000).toFixed(1);
     const overlap = data.overlap;
+    const notices = data.notices ?? [];
     const lowOverlap = overlap && (overlap.outputConstant || overlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
     let warning = null;
     if (lowOverlap) {
       const pct = Math.round(overlap.overlapFraction * 100);
       warning = overlap.outputConstant
-        ? "Warning: registration diverged — the resliced output is empty (0% overlap with the fixed image)."
-        : `Warning: registration may have diverged — only ${pct}% of fixed foreground overlaps the resliced image.`;
-      $("outputWarning").textContent = warning;
+        ? "Warning: registration diverged — the resliced output has no foreground signal (0% overlap)."
+        : `Warning: registration may have diverged — only ${pct}% foreground overlap.`;
+    }
+    const banner = [warning, ...notices].filter(Boolean).join(" ");
+    if (banner) {
+      $("outputWarning").textContent = banner;
       $("outputWarning").hidden = false;
-      status(`${warning} (${elapsed} s)`);
+      status(warning ? `${banner} (${elapsed} s)` : `Registration complete in ${elapsed} s · ${notices.join(" ")}`);
     } else {
       $("outputWarning").hidden = true;
       $("outputWarning").textContent = "";
@@ -344,6 +352,7 @@ async function register({
         iterations: "100x50x10",
         elapsedMs: performance.now() - started,
         ...(overlap ? { overlapFraction: Number(overlap.overlapFraction.toFixed(4)) } : {}),
+        ...(notices.length ? { notices } : {}),
         ...(warning ? { warning } : {}),
       },
     };

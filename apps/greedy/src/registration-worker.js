@@ -27,12 +27,15 @@ self.onmessage = async ({ data }) => {
       mode: data.mode,
       onProgress: (phase) => self.postMessage({ phase }),
     });
-    const overlap = computeRegistrationOverlap(fixed, result.image);
+    const overlap = computeRegistrationOverlap(fixed, result.image, moving);
     const image = await gzip(result.image);
     const warp = result.warp ? await gzip(result.warp) : null;
     const transfer = [image.buffer];
     if (warp) transfer.push(warp.buffer);
-    self.postMessage({ image: image.buffer, matrix: result.matrix, warp: warp?.buffer ?? null, overlap }, transfer);
+    self.postMessage(
+      { image: image.buffer, matrix: result.matrix, warp: warp?.buffer ?? null, overlap, notices: result.notices ?? [] },
+      transfer,
+    );
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) });
   }

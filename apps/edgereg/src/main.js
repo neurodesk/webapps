@@ -3,13 +3,10 @@ import templateCatalogue from '../../../registry/templates.json';
 import NiiVueGPU, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import { Niimath } from "@niivue/niimath";
 import {
-  alignMovingCenterIfNeeded,
-  computeRegistrationOverlap,
   MIN_REGISTRATION_OVERLAP,
   OUTPUT_DATA_TYPE,
   registeredName,
   registrationChain,
-  validateEdgeregImage,
 } from "@neurodesk/edgereg";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
@@ -34,7 +31,65 @@ let viewersReady = false;
 let viewersDestroyed = false;
 let niimath = new Niimath();
 let niimathReady;
+let niftiWorker = null;
+let niftiJobId = 0;
+const niftiPending = new Map();
+const preparedCache = new WeakMap();
 let timer;
+
+function runNiftiWorker(payload, transfer = [], signal) {
+  signal?.throwIfAborted();
+  if (!niftiWorker) {
+    niftiWorker = new Worker(new URL("./nifti-worker.js", import.meta.url), { type: "module" });
+    niftiWorker.onmessage = ({ data }) => {
+      const entry = niftiPending.get(data.id);
+      if (!entry) return;
+      niftiPending.delete(data.id);
+      if (data.error) entry.reject(new Error(data.error));
+      else entry.resolve(data);
+    };
+    niftiWorker.onerror = (event) => {
+      const err = new Error(event.message || "NIfTI helper worker failed.");
+      for (const entry of niftiPending.values()) entry.reject(err);
+      niftiPending.clear();
+      niftiWorker?.terminate();
+      niftiWorker = null;
+    };
+  }
+  return new Promise((resolve, reject) => {
+    const id = ++niftiJobId;
+    const onAbort = () => {
+      niftiPending.delete(id);
+      reject(signal.reason || new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    niftiPending.set(id, {
+      resolve: (value) => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      reject: (error) => {
+        signal?.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    });
+    niftiWorker.postMessage({ id, ...payload }, transfer);
+  });
+}
+
+async function prepareImageOnce(file, signal) {
+  const cached = preparedCache.get(file);
+  if (cached) return cached;
+  const buffer = await file.arrayBuffer();
+  signal?.throwIfAborted();
+  const res = await runNiftiWorker({ op: "prepare", buffer, label: file.name }, [buffer], signal);
+  const runFile = res.sanitized
+    ? new File([res.sanitizedBytes], file.name.replace(/\.gz$/i, ""))
+    : file;
+  const entry = { runFile, sanitized: res.sanitized, nonFiniteCount: res.nonFiniteCount, notice: res.notice };
+  preparedCache.set(file, entry);
+  return entry;
+}
 
 niimath.setOutputDataType(OUTPUT_DATA_TYPE);
 
@@ -225,9 +280,10 @@ const pair = createImagePair({
     if (!viewersReady) throw new Error("The image viewers are not ready. Try again after initialization.");
     const desc = await describeNiftiFile(candidate.file);
     signal?.throwIfAborted();
-    await validateEdgeregImage(await candidate.file.arrayBuffer(), candidate.file.name);
+    const prep = await prepareImageOnce(candidate.file, signal);
     signal?.throwIfAborted();
-    await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
+    if (prep.notice) log.log(prep.notice, "info");
+    await viewers[slot].loadVolumes([{ url: prep.runFile, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     return desc;
@@ -274,29 +330,74 @@ async function register({
   $("progress").removeAttribute("value");
   $("cancelButton").hidden = false;
   try {
-    const [movingBuffer, fixedBuffer] = await Promise.all([moving.arrayBuffer(), fixed.arrayBuffer()]);
+    const [movingPrep, fixedPrep] = await Promise.all([
+      prepareImageOnce(moving, signal),
+      prepareImageOnce(fixed, signal),
+    ]);
     signal?.throwIfAborted();
     if (cancelled) return;
-    await validateEdgeregImage(fixedBuffer, fixed.name);
-    await validateEdgeregImage(movingBuffer, moving.name);
-    const centered = await alignMovingCenterIfNeeded(movingBuffer, fixedBuffer);
+    const notices = [fixedPrep.notice, movingPrep.notice].filter(Boolean);
+    const [movingBuf, fixedBuf] = await Promise.all([
+      movingPrep.runFile.arrayBuffer(),
+      fixedPrep.runFile.arrayBuffer(),
+    ]);
     signal?.throwIfAborted();
     if (cancelled) return;
-    const movingForRun = centered.shifted
-      ? new File([centered.bytes], moving.name.replace(/\.gz$/i, ""))
-      : moving;
-    if (centered.shifted) {
-      log.log(`Initial overlap was ${Math.round(centered.boxOverlap * 100)}%; pre-aligned moving image centre to fixed image before -allineate.`);
-    }
+    const centered = await runNiftiWorker(
+      { op: "center", moving: movingBuf.slice(0), fixed: fixedBuf.slice(0) },
+      [],
+      signal,
+    );
+    signal?.throwIfAborted();
+    if (cancelled) return;
+
     niimathReady ||= niimath.init();
     await niimathReady;
     signal?.throwIfAborted();
     if (cancelled) return;
-    const blob = await registrationChain(niimath.image(movingForRun), fixed, { robustFov }).run("registered.nii");
+
+    const originalBlob = await registrationChain(niimath.image(movingPrep.runFile), fixedPrep.runFile, { robustFov }).run("registered.nii");
     signal?.throwIfAborted();
     if (cancelled) return;
-    const reslicedBuffer = await blob.arrayBuffer();
-    const overlap = await computeRegistrationOverlap(fixedBuffer, reslicedBuffer);
+    let reslicedBuffer = await originalBlob.arrayBuffer();
+    let centeredInit = false;
+
+    if (centered.shifted && centered.centeredBytes) {
+      log.log(`Initial box overlap was ${Math.round(centered.boxOverlap * 100)}%; testing centre-aligned start as well.`);
+      status("Testing centre-aligned initialization…");
+      progress({ message: "Testing centre-aligned initialization" });
+      const centeredFile = new File([centered.centeredBytes], moving.name.replace(/\.gz$/i, ""));
+      const centeredBlob = await registrationChain(niimath.image(centeredFile), fixedPrep.runFile, { robustFov }).run("registered.nii");
+      signal?.throwIfAborted();
+      if (cancelled) return;
+      const centeredResliced = await centeredBlob.arrayBuffer();
+      const pick = await runNiftiWorker(
+        {
+          op: "select",
+          fixed: fixedBuf.slice(0),
+          moving: movingBuf.slice(0),
+          original: reslicedBuffer.slice(0),
+          centered: centeredResliced.slice(0),
+        },
+        [],
+        signal,
+      );
+      signal?.throwIfAborted();
+      if (cancelled) return;
+      if (pick.winner === "centered") {
+        reslicedBuffer = centeredResliced;
+        centeredInit = true;
+        log.log(`Kept centre-aligned registration (r=${pick.centeredScore.correlation.toFixed(4)} vs original r=${Number.isFinite(pick.originalScore.correlation) ? pick.originalScore.correlation.toFixed(4) : "n/a"}).`);
+      } else {
+        log.log(`Kept original-header registration (r=${pick.originalScore.correlation.toFixed(4)} vs centred r=${Number.isFinite(pick.centeredScore.correlation) ? pick.centeredScore.correlation.toFixed(4) : "n/a"}).`);
+      }
+    }
+
+    const { overlap } = await runNiftiWorker(
+      { op: "overlap", fixed: fixedBuf.slice(0), resliced: reslicedBuffer.slice(0), moving: movingBuf.slice(0) },
+      [],
+      signal,
+    );
     signal?.throwIfAborted();
     if (cancelled) return;
     output = new File([reslicedBuffer], registeredName(moving.name));
@@ -315,11 +416,14 @@ async function register({
     if (lowOverlap) {
       const pct = Math.round(overlap.overlapFraction * 100);
       warning = overlap.outputConstant
-        ? "Warning: registration diverged — the resliced output is empty (0% overlap with the fixed image)."
-        : `Warning: registration may have diverged — only ${pct}% of fixed foreground overlaps the resliced image.`;
-      $("outputWarning").textContent = warning;
+        ? "Warning: registration diverged — the resliced output has no foreground signal (0% overlap)."
+        : `Warning: registration may have diverged — only ${pct}% foreground overlap.`;
+    }
+    const banner = [warning, ...notices].filter(Boolean).join(" ");
+    if (banner) {
+      $("outputWarning").textContent = banner;
       $("outputWarning").hidden = false;
-      status(warning);
+      status(warning ? banner : `Registration complete · ${notices.join(" ")}`);
     } else {
       $("outputWarning").hidden = true;
       $("outputWarning").textContent = "";
@@ -330,8 +434,9 @@ async function register({
       provenance: {
         algorithm: "niimath allineate",
         robustFov,
-        ...(centered.shifted ? { centeredInit: true } : {}),
+        ...(centeredInit ? { centeredInit: true } : {}),
         ...(overlap ? { overlapFraction: Number(overlap.overlapFraction.toFixed(4)) } : {}),
+        ...(notices.length ? { notices } : {}),
         ...(warning ? { warning } : {}),
         elapsedMs: performance.now() - started,
       },
@@ -385,6 +490,8 @@ async function init() {
 window.addEventListener("pagehide", () => {
   pair.exampleControl?.destroy();
   clearInterval(timer);
+  niftiWorker?.terminate();
+  niftiWorker = null;
   niimath.dispose();
   destroyViewers();
 });
