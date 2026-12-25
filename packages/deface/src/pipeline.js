@@ -81,9 +81,33 @@ function parseNifti1(bytes) {
   const pixdim = [view.getFloat32(80, le), view.getFloat32(84, le), view.getFloat32(88, le)].map((v) => Math.abs(v) || 1);
   const qformCode = view.getInt16(252, le);
   const sformCode = view.getInt16(254, le);
+  const srowX = [view.getFloat32(280, le), view.getFloat32(284, le), view.getFloat32(288, le)];
+  const srowY = [view.getFloat32(296, le), view.getFloat32(300, le), view.getFloat32(304, le)];
+  const srowZ = [view.getFloat32(312, le), view.getFloat32(316, le), view.getFloat32(320, le)];
+  let maxShearDeg = 0;
+  let maxObliquityDeg = 0;
+  if (sformCode > 0) {
+    const cols = [0, 1, 2].map((c) => {
+      const v = [srowX[c], srowY[c], srowZ[c]];
+      const len = Math.hypot(v[0], v[1], v[2]);
+      return len > 0 ? [v[0] / len, v[1] / len, v[2] / len] : null;
+    });
+    if (cols.every(Boolean)) {
+      for (const col of cols) {
+        const maxComp = Math.min(1, Math.max(Math.abs(col[0]), Math.abs(col[1]), Math.abs(col[2])));
+        const deg = (Math.acos(maxComp) * 180) / Math.PI;
+        if (deg > maxObliquityDeg) maxObliquityDeg = deg;
+      }
+      for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+        const dot = Math.abs(cols[a][0] * cols[b][0] + cols[a][1] * cols[b][1] + cols[a][2] * cols[b][2]);
+        const deg = (Math.asin(Math.min(1, dot)) * 180) / Math.PI;
+        if (deg > maxShearDeg) maxShearDeg = deg;
+      }
+    }
+  }
   const count = dims[0] * dims[1] * dims[2];
   const canReadVoxels = Boolean(read && step > 0 && voxOffset + count * step <= bytes.byteLength);
-  return { view, le, dims, pixdim, qformCode, sformCode, read, step, voxOffset, slope, inter, count, canReadVoxels };
+  return { view, le, dims, pixdim, qformCode, sformCode, maxShearDeg, maxObliquityDeg, read, step, voxOffset, slope, inter, count, canReadVoxels };
 }
 
 /**
@@ -107,6 +131,9 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
 
   if (src.qformCode === 0 && src.sformCode === 0) {
     warnings.push('Input header has no anatomical orientation (qform and sform are 0); verify that only facial features were removed and brain tissue is intact.');
+  }
+  if (src.maxShearDeg > 5) {
+    warnings.push(`Input has ${src.maxShearDeg.toFixed(1)}° gantry tilt / sheared axes; affine defacing can miss facial features — verify the output.`);
   }
 
   const method = METHODS[methodName];
@@ -153,14 +180,18 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
   const foregroundLiters = (foreground * voxelMm3) / 1e6;
 
   // Thresholds derived from MNI152 head geometry (createFaceMask removes ~10-40% of head tissue
-  // on normal head scans; tilted/failed fits remove <3% of total volume & <8% of tissue, while
-  // non-head or misregistered scans erase >55% of foreground tissue or exceed human head volume).
-  if (removedTotalPct < 3 && removedFgPct < 8) {
+  // on normal head scans; tilted/failed fits remove <2.5% of total volume or <8% of tissue, while
+  // non-head or misregistered scans erase >55% of foreground tissue or exceed human head volume;
+  // full human heads have ~2.5-6 L of foreground tissue, so an oblique scan >12° with <2 L
+  // foreground tissue indicates a tilted partial/hollow skull scan where affine defacing can miss orbits).
+  if (removedTotalPct < 2.5 || removedFgPct < 8) {
     warnings.push(`Only ${removedTotalPct.toFixed(1)}% of voxels (${removedFgPct.toFixed(1)}% of tissue) were removed; registration may have failed and facial features may remain.`);
   } else if (removedFgPct > 55) {
     warnings.push(`${removedFgPct.toFixed(1)}% of foreground tissue (${removedTotalPct.toFixed(1)}% of voxels) was removed; registration may have failed or this scan may not be a head.`);
   } else if (foregroundLiters > 10) {
     warnings.push(`Foreground tissue volume (${foregroundLiters.toFixed(1)} L) is larger than a human head; verify the defaced output.`);
+  } else if (src.maxObliquityDeg > 12 && foregroundLiters > 0.1 && foregroundLiters < 2) {
+    warnings.push(`Input is oblique (${src.maxObliquityDeg.toFixed(1)}° from plumb) with small foreground volume (${foregroundLiters.toFixed(1)} L); affine defacing may miss facial features — verify the output.`);
   }
 
   return {
@@ -169,6 +200,8 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
       removedTotalPct: Number(removedTotalPct.toFixed(2)),
       removedForegroundPct: Number(removedFgPct.toFixed(2)),
       foregroundLiters: Number(foregroundLiters.toFixed(2)),
+      maxShearDeg: Number(src.maxShearDeg.toFixed(1)),
+      maxObliquityDeg: Number(src.maxObliquityDeg.toFixed(1)),
     },
   };
 }
