@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -29,6 +30,36 @@ test('offline missing models and corrupted installed assets fail without writes'
     await writeFile(join(cacheDir, asset.filename), 'fake');
     await assert.rejects(loadAsset(asset, { cacheDir, offline: true }), /checksum/);
   } finally {
+    await rm(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test('a model download retries an unavailable host but not a missing file', async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'calmar-download-'));
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    if (request.url === '/missing') return response.writeHead(404).end();
+    if (requests.length === 1) return response.writeHead(503, { 'Retry-After': '0' }).end();
+    response.end('real');
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address();
+  const asset = (name) => ({
+    filename: name,
+    bytes: 4,
+    sha256: hash('real'),
+    url: `http://127.0.0.1:${port}/${name}`,
+  });
+  try {
+    assert.equal((await loadAsset(asset('model'), { cacheDir, offline: false })).toString(), 'real');
+    assert.deepEqual(requests, ['/model', '/model']);
+    assert.equal(await readFile(join(cacheDir, 'model'), 'utf8'), 'real');
+    await assert.rejects(loadAsset(asset('missing'), { cacheDir, offline: false }), /404.*missing/);
+    assert.deepEqual(requests, ['/model', '/model', '/missing']);
+    assert.deepEqual(await readdir(cacheDir), ['model']);
+  } finally {
+    server.close();
     await rm(cacheDir, { recursive: true, force: true });
   }
 });

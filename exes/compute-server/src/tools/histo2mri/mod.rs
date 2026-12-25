@@ -303,6 +303,10 @@ impl Tool for Histo2mri {
     fn id(&self) -> &'static str {
         "histo2mri"
     }
+
+    fn label(&self) -> &'static str {
+        "Histology to MRI"
+    }
     fn version(&self) -> &'static str {
         VERSION
     }

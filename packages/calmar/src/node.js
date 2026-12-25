@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 // ORT 1.29 telemetry otherwise creates a device ID/database outside result directories.
 process.env.ORT_DISABLE_TELEMETRY = '1';
 const ort = await import('onnxruntime-node');
+import { fetchBytesWithRetry } from '@neurodesk/webapp-components/fetch';
 import { getOrientationTransform } from '@neurodesk/webapp-components/volume';
 import manifest from '../model.manifest.json' with { type: 'json' };
 import assets from '../assets.lock.json' with { type: 'json' };
@@ -80,9 +81,7 @@ export async function loadAsset(
       throw new Error(
         `Offline asset missing: ${asset.filename}. Run calmar download-models while online.`
       );
-    const response = await fetch(asset.url);
-    if (!response.ok) throw new Error(`Asset ${asset.filename}: HTTP ${response.status}.`);
-    bytes = Buffer.from(await response.arrayBuffer());
+    bytes = Buffer.from((await fetchBytesWithRetry(asset.url, {}, { retryTransient: true })).buffer);
     if (bytes.length !== asset.bytes || hash(bytes) !== asset.sha256)
       throw new Error(`Asset checksum failed: ${asset.filename}.`);
     await mkdir(dirname(path), { recursive: true });

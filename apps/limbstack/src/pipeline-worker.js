@@ -686,6 +686,7 @@ function serializeOutputs(out) {
     tractOverlays,
     bundleFiles,
     metrics: out.metrics,
+    labelSpaceId: out.labelSpaceId,
     rois: out.rois.map(({ code, name, color, labelValues, voxelCount, source }) => ({
       code, name, color, labelValues, voxelCount, source,
     })),
@@ -890,6 +891,9 @@ self.onmessage = async ({ data: msg }) => {
       const editedBodyMask = msg.editedBodyMaskBuffer
         ? parseNiftiBuffer(new Uint8Array(msg.editedBodyMaskBuffer))
         : null;
+      const editedLabels = msg.editedLabels
+        ? { ...msg.editedLabels, volume: parseNiftiBuffer(new Uint8Array(msg.editedLabels.buffer)) }
+        : null;
 
       const engines = createEngines();
       const out = await runLimbStackPipeline(
@@ -897,6 +901,7 @@ self.onmessage = async ({ data: msg }) => {
         {
           ...msg.options,
           editedBodyMask,
+          editedLabels,
           labelScheme,
           runSegmentation,
           muscleMapModel,

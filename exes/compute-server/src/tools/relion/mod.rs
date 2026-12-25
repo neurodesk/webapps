@@ -96,6 +96,10 @@ impl Tool for Relion {
         ID
     }
 
+    fn label(&self) -> &'static str {
+        "RELION"
+    }
+
     fn version(&self) -> &'static str {
         &definition::definition().version
     }

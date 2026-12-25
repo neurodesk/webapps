@@ -30,7 +30,7 @@ Web Workers; cancelling terminates the workers.
 Three routes run the same request:
 
 - **Run in browser** (default): everything on this computer; nothing is uploaded.
-- **Run on local computer**: sends the inputs to a `neurodesk-compute` server, which runs the
+- **Run on compute server**: sends the inputs to a `neurodesk-compute` server, which runs the
   pinned container
   `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
   at full resolution, with its registration QC images and, when enabled, cleanslide outputs.

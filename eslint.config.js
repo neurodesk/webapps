@@ -28,7 +28,7 @@ export default [
     },
   },
   {
-    files: ['{apps,templates}/*/e2e/**'],
+    files: ['{apps,templates}/*/{e2e,scripts}/**'],
     rules: { 'no-restricted-syntax': ['error', ...focusedTestSelectors, exampleLoadSelector] },
   },
   {

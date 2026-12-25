@@ -67,7 +67,6 @@ $('viewer').append(log);
 const info = createInfoDialog();
 $('aboutBtn').onclick = () => info.open('About NeSVoR', $('aboutContent'));
 $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
-$('standaloneLink').onclick = () => document.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
 
 // 4. State.
 const rows = [];
@@ -130,16 +129,16 @@ function show(file, label) {
 }
 
 // 5. Compute server connection.
-const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'nesvor.compute', autodetect: false });
+const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'nesvor.compute', autodetect: false, tool: 'nesvor' });
 $('computeControl').append(connection);
 connection.addEventListener('nd-compute-change', ({ detail }) => {
   const badge = $('computeBadge');
   const labels = { connected: 'connected', simulated: 'simulated', connecting: 'connecting', error: 'not connected' };
-  badge.textContent = labels[detail.state] || '';
+  badge.textContent = connection.missingGpu ? 'no GPU' : labels[detail.state] || '';
   badge.hidden = !badge.textContent;
   if (detail.state === 'connected' || detail.state === 'simulated') {
-    $('computeSection').open = false;
-    log.log(`Compute server ready: ${connection.message.textContent}`, detail.state === 'simulated' ? 'warning' : 'success');
+    const warning = detail.state === 'simulated' || connection.missingGpu;
+    log.log(`Compute server: ${connection.message.textContent}`, warning ? 'warning' : 'success');
   } else if (detail.state === 'idle') {
     $('computeSection').open = true;
   }
@@ -500,13 +499,16 @@ async function collectJob(client, id, controller, stamp, spec) {
     }, { signal: controller.signal });
     status('Downloading the reconstructed volume…');
     const volume = new File([await client.output(done.id, 'volume.nii.gz', { signal: controller.signal })], `${stamp}_nesvor.nii.gz`, { type: 'application/gzip' });
-    const record = new File([await client.output(done.id, 'result.json', { signal: controller.signal })], `${stamp}_nesvor.json`, { type: 'application/json' });
+    // A server started with --cpu has no result.json.
+    const record = done.outputs.some(output => output.name === 'result.json')
+      ? new File([await client.output(done.id, 'result.json', { signal: controller.signal })], `${stamp}_nesvor.json`, { type: 'application/json' })
+      : null;
     const logFile = new File([await client.output(done.id, 'log.txt', { signal: controller.signal })], `${stamp}_nesvor.log`, { type: 'text/plain' });
     results.render({
       volume: { description: done.simulated ? 'Simulated placeholder (mean of the stacks), not a reconstruction' : `Reconstructed volume, ${spec?.options.outputResolution ?? "recorded"} mm isotropic`, file: volume },
-      result: { description: 'Inputs and results recorded by nesvor', file: record, viewable: false },
+      ...(record && { result: { description: 'Inputs and results recorded by nesvor', file: record, viewable: false } }),
       log: { description: 'Complete output of the compute server', file: logFile, viewable: false },
-    }, ['volume', 'result', 'log']);
+    }, record ? ['volume', 'result', 'log'] : ['volume', 'log']);
     $('outputSection').open = true;
     $('progress').value = 1;
     await show(volume, `${volume.name} · reconstructed`);

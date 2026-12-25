@@ -79,6 +79,9 @@ try {
       if (!String(values.report).trim()) throw new Error('--report path must not be empty.');
       const report = {
         schemaVersion: 1,
+        app: 'carotid-flow',
+        operation: 'detect-pair',
+        ok: true,
         output: result.output,
         files: result.files.map((name) => join(result.output, name)),
         artifacts: [
@@ -87,6 +90,7 @@ try {
           { role: 'curves', path: join(result.output, result.files[2]), mediaType: 'text/csv' },
         ],
         measurements: result.measurements,
+        metrics: { summary: summary(result.measurements) },
       };
       await mkdir(dirname(reportPath), { recursive: true });
       await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');

@@ -299,6 +299,10 @@ try {
     artifacts.push({ role: 'provenance', path: provPath });
 
     const report = {
+      schemaVersion: 1,
+      app: 'mt-mri',
+      operation: 'analyze',
+      ok: true,
       output: outAbs,
       files: artifacts.map((a) => basename(a.path)),
       artifacts,

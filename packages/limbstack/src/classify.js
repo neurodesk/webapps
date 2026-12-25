@@ -112,7 +112,8 @@ const OTHER_SIDE = { left: /^R|R(?:G?T|H)?$|RIGHT/, right: /^L|L(?:F?T|H)?$|LEFT
 // Common words that match these patterns but say nothing about a side
 const NEUTRAL_WORDS = new Set([
   "LEG", "LEGS", "LIMB", "LOWER", "UPPER", "ANTERIOR", "POSTERIOR", "LATERAL", "MEDIAL", "LABEL", "LABELS", "LABELMAP",
-  "ROI", "ROIS", "MANUAL", "FINAL", "ORIGINAL", "RUN", "REC", "RES", "DIR", "MR", "CTRL", "CONTROL",
+  "ROI", "ROIS", "MANUAL", "FINAL", "ORIGINAL", "AXIAL", "CORONAL", "SAGITTAL", "REGISTERED", "RESAMPLED", "RESLICED",
+  "RUN", "REC", "RES", "DIR", "MR", "CTRL", "CONTROL",
 ]);
 
 /**

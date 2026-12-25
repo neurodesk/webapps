@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/pc-flow",
-  "version": "0.1.20261219",
+  "version": "0.2.20261225",
   "description": "Pure-JavaScript 2D cine phase-contrast MRI flow quantification, background phase-offset correction, and phase unwrapping.",
   "license": "MIT",
   "type": "module",

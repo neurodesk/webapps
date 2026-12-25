@@ -65,8 +65,10 @@ async function requestWithRetry(input, init, { retries = 4, baseDelay, maxDelay,
       if (attempt >= retries || (response.status !== 429 && !(transient && [502, 503, 504].includes(response.status)))) return await read(response);
     } catch (error) {
       const code = error.cause?.code ?? error.code;
-      if (!transient || signal?.aborted || attempt >= retries ||
-        !['ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(code)) throw error;
+      // Only the stall guard's timeout is retried: a caller's own timeout has aborted `signal`.
+      const retryable = error.name === 'TimeoutError' ||
+        ['ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(code);
+      if (!transient || signal?.aborted || attempt >= retries || !retryable) throw error;
     }
     const delay = retryDelay(response, attempt, { baseDelay, maxDelay });
     onRetry({ status: response?.status ?? 0, attempt: attempt + 1, delay });

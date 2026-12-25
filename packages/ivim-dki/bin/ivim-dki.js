@@ -175,6 +175,10 @@ try {
     }
 
     const report = {
+      schemaVersion: 1,
+      app: 'ivim-dki',
+      operation: 'analyze',
+      ok: true,
       output: outAbs,
       files: artifacts.map((a) => basename(a.path)),
       artifacts,

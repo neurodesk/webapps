@@ -9,7 +9,6 @@
 "disconnectome": patch
 "dwi2trx": patch
 "edgereg": patch
-"fastprep": patch
 "fireants": patch
 "medsam2": patch
 "n4": patch

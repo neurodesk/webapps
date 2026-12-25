@@ -1761,6 +1761,7 @@ export function definePacsPanel(view = globalThis.window) {
         id: `${prefix}-connection`,
         storageKey: this.#storageKey,
         autodetect: false,
+        jobs: false,
         createClient: this.#createClient || undefined,
         fetch: this.#fetch || undefined,
         beforeDisconnect: () => this.#confirmDisconnect(),

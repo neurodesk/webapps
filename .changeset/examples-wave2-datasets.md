@@ -23,13 +23,10 @@
 "dental-film-ruler": patch
 "dicompare": patch
 "dicomview": patch
-"dwicorrect": patch
-"fastprep": patch
 "feature-selection": patch
 "histo2mri": patch
 "implant-planner": patch
 "ios-superimpose": patch
-"limbstack": patch
 "mandible-indices": patch
 "mask-compare": patch
 "me-ica": patch

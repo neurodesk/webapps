@@ -15,6 +15,7 @@ use tokio::sync::{broadcast, mpsc, Notify};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::RunnerKind;
+use crate::gpu::{Gpu, GpuInfo, GpuState};
 use crate::profiles::Profiles;
 use crate::projects::{Project, ProjectDirs};
 use crate::roots::RelativePath;
@@ -23,7 +24,7 @@ use crate::runner::{
     RunnerEvent, StatusReporter,
 };
 use crate::tools::project::{job_directory, part_file_name, valid_job_type, ProjectArgs};
-use crate::tools::{Layout, LogLevel, Tool, ValidatedJob};
+use crate::tools::{self, Layout, LogLevel, Tool, ValidatedJob};
 
 pub use model::{Event, JobError, JobView, OutputInfo, SchedulerView, State, Status};
 pub use projects::{ProjectDetail, ProjectJobView, ProjectSummary};
@@ -38,8 +39,8 @@ pub struct StoreOptions {
     pub simulated: bool,
     /// GPU tools run on the CPU.
     pub cpu: bool,
-    /// A GPU was detected at start; tools whose GPU use is optional get it.
-    pub gpu_available: bool,
+    /// The GPU; tools whose GPU use is optional get it unless jobs cannot use it.
+    pub gpu: Arc<Gpu>,
     /// How long finished jobs outside projects are kept.
     pub retain: Duration,
     /// Jobs handed to the runner at once.
@@ -215,6 +216,8 @@ struct ProjectFiles {
 /// What an execution needs.
 struct Started {
     request: RunRequest,
+    /// The tool can also run without the GPU.
+    gpu_optional: bool,
     cancel: CancellationToken,
     log_path: Option<PathBuf>,
     project: Option<ProjectFiles>,
@@ -860,6 +863,7 @@ impl JobStore {
                     resume,
                 };
                 return Ok(Started {
+                    gpu_optional: false,
                     request,
                     cancel: job.cancel.clone(),
                     log_path: None,
@@ -880,10 +884,11 @@ impl JobStore {
             job.validated.clone(),
             &paths,
             self.options.cpu,
-            self.options.gpu_available,
+            self.options.gpu.info(job.tool.pinned_image()).offered(),
         );
         request.resume = resume;
         Ok(Started {
+            gpu_optional: job.tool.gpu_optional(),
             request,
             cancel: job.cancel.clone(),
             log_path: Some(job.dir.join("out").join("log.txt")),
@@ -893,7 +898,8 @@ impl JobStore {
 
     async fn execute(self: Arc<JobStore>, started: Started) {
         let Started {
-            request,
+            gpu_optional,
+            mut request,
             cancel,
             log_path,
             project,
@@ -930,7 +936,19 @@ impl JobStore {
             cancel,
             detach: self.stopping.clone(),
         };
-        let outcome = self.runner.run(request, context).await;
+        let mut outcome = self.runner.run(request.clone(), context.clone()).await;
+        if let Ok(RunOutcome::GpuRefused(error)) = &outcome {
+            self.options.gpu.refused(request.image, error.clone());
+            // Nothing ran yet, so the same command can start without the GPU.
+            if gpu_optional && !context.cancel.is_cancelled() {
+                let note = "Docker cannot pass the GPU to the container; running on the CPU";
+                let line = crate::runner::simulate::log_line("WARNING", note);
+                let _ = context.lines.send(line);
+                request.gpu = false;
+                outcome = self.runner.run(request, context.clone()).await;
+            }
+        }
+        drop(context);
         let _ = consumer.await;
         if matches!(outcome, Ok(RunOutcome::Detached)) {
             self.lock().executing -= 1;
@@ -1034,6 +1052,15 @@ impl JobStore {
                     "tool-failed",
                     format!("{tool_name} exited with status {code}"),
                 ));
+            }
+            Ok(RunOutcome::GpuRefused(error)) => {
+                let gpu = GpuInfo {
+                    state: GpuState::Refused(error.clone()),
+                    name: None,
+                };
+                let message = tools::gpu_refusal(job.tool.as_ref(), &gpu).unwrap_or(error);
+                job.state = State::Failed;
+                job.error = Some(JobError::new("runner-unavailable", message));
             }
             Ok(RunOutcome::Failed { code, message }) => {
                 job.state = State::Failed;

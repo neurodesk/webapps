@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseContract, validateRequest } from './contracts.js';
+import { missingOutputs } from './artifact-completion.js';
 import { describeFile, verifyRunReport } from './reports.js';
 
 export async function readJob(path) {
@@ -159,10 +160,8 @@ export async function runJob(contents, job, { signal, onProgress = () => {}, art
       }
     };
     if (contract) await performSteps();
-    else await artifacts.collectUnlabelled(job.expectedDownloads, performSteps, received => {
-      if (Date.now() > deadline) throw new Error(`Expected ${job.expectedDownloads} outputs, received ${received}`);
-      return check();
-    });
+    else await artifacts.collectUnlabelled(job.expectedDownloads, performSteps,
+      received => check(received < job.expectedDownloads ? missingOutputs(job.expectedDownloads, received) : undefined));
     await check();
     if (contract && snapshot?.runId !== currentRunId) throw new Error('App run changed before its outputs were saved');
     return await artifacts.verify(({ output, downloads }) => {

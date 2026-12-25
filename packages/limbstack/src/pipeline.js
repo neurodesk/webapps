@@ -51,6 +51,7 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     bodyMaskMode = "auto", // 'auto' | 'generate' | 'none'
     bodyMaskThreshold = 0.25,
     editedBodyMask = null,
+    editedLabels = null, // { volume, labelSpaceId, engine }: labels of an earlier result, edited by hand
     denoise = false,
     degibbs = true,
     sdcAndEddy = true,
@@ -637,7 +638,18 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
   // STAGE 4: Muscle Segmentation (Uploaded Labels or MuscleMap ONNX)
   // =========================================================================
   checkAbort();
-  if (study.segmentation?.labelMap || (study.segmentation?.muscleMasks?.length ?? 0) > 0) {
+  if (editedLabels) {
+    results.segmentation = editedLabels.volume;
+    results.labelSpaceId = editedLabels.labelSpaceId;
+    results.rois = extractMuscleRois({
+      labelMapVolume: results.segmentation,
+      labelSpaceId: results.labelSpaceId,
+      labelScheme,
+    });
+    results.provenance.engines.segmentation = editedLabels.engine;
+    results.provenance.labelsEdited = true;
+    onLog(`Muscles: using ${results.rois.length} ROI(s) with your label edits`, "analysis");
+  } else if (study.segmentation?.labelMap || (study.segmentation?.muscleMasks?.length ?? 0) > 0) {
     results.segmentation = study.segmentation.labelMap?.volume ?? null;
     results.rois = extractMuscleRois({
       labelMapVolume: results.segmentation,

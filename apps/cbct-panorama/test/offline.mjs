@@ -2,13 +2,11 @@ import examples from "../examples.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { decode } from "fast-png";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 export async function verifyOffline(page, { download }) {
   const [example] = examples;
-  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
-  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "ready", {
-    timeout: 120000,
-  });
+  await selectExample(page, example.id);
   await expect(page.locator("#fileInfo")).toContainText(example.files[0].name, {
     timeout: 60000,
   });

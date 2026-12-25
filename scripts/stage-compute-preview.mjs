@@ -19,7 +19,7 @@ if (bytes.length !== metadata.bytes || createHash('sha256').update(bytes).digest
 const catalog = JSON.parse(await readFile(join(root, 'registry/standalone.json'), 'utf8'));
 const url = `/nesvor/downloads/${metadata.archive}`;
 catalog.apps.nesvor.computeServer.download = { filename: metadata.archive, version: metadata.version, url, checksumUrl: `${url}.sha256`, bytes: metadata.bytes, sha256: metadata.sha256, preview: true };
-validateComputeServer(catalog.apps.nesvor.computeServer, 'nesvor');
+validateComputeServer(catalog.apps.nesvor.computeServer, 'nesvor', catalog.apps.nesvor.containers);
 await mkdir(join(output, 'downloads'), { recursive: true });
 await copyFile(archive, join(output, 'downloads', metadata.archive));
 await writeFile(join(output, 'downloads', `${metadata.archive}.sha256`), `${metadata.sha256}  ${metadata.archive}\n`);

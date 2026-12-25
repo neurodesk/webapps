@@ -198,6 +198,10 @@ pub struct OutputSpec {
 pub trait Tool: Send + Sync {
     /// Tool identifier (`nesvor`).
     fn id(&self) -> &'static str;
+    /// The tool's name as people know it, for messages.
+    fn label(&self) -> &'static str {
+        self.id()
+    }
     /// Tool version (`0.5.0`).
     fn version(&self) -> &'static str;
     /// Container image that replaces the configured `--image`, for tools pinned
@@ -207,9 +211,9 @@ pub trait Tool: Send + Sync {
     }
     /// Whether the tool runs on the GPU unless the server is started with `--cpu`.
     fn uses_gpu(&self) -> bool;
-    /// Whether a tool that does not require a GPU is given one when the server
-    /// detected one and was not started with `--cpu`; it runs on the CPU
-    /// otherwise and is never refused for lack of a GPU.
+    /// Whether a tool that does not require a GPU is given one unless jobs are
+    /// known not to be able to use it or the server was started with `--cpu`;
+    /// it then runs on the CPU and is never refused for lack of a GPU.
     fn gpu_optional(&self) -> bool {
         false
     }
@@ -247,12 +251,12 @@ pub trait FileTool: Send + Sync {
         let _ = name;
         PartFormat::Nifti
     }
-    /// Arguments appended to a GPU tool's command line when it runs on the CPU.
-    fn cpu_flags(&self) -> &'static [&'static str] {
-        &[]
-    }
     /// Builds the tool command line (first element is the program name).
     fn argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String>;
+    /// The command line of a GPU tool on a server started with `--cpu`.
+    fn cpu_argv(&self, job: &ValidatedJob, paths: &ToolPaths) -> Vec<String> {
+        self.argv(job, paths)
+    }
     /// The outputs the tool produces.
     fn outputs(&self, job: &ValidatedJob) -> &'static [OutputSpec];
     /// `(file the tool writes in out/, output name)`: after a successful run
@@ -297,6 +301,19 @@ pub fn available(
             }
         })
         .collect()
+}
+
+/// The message that refuses a job of `tool`: it requires a GPU, and jobs were
+/// confirmed not to be able to use one. `None` for every other tool and while
+/// the server does not know.
+pub fn gpu_refusal(tool: &dyn Tool, gpu: &crate::gpu::GpuInfo) -> Option<String> {
+    let problem = gpu.problem().filter(|_| tool.uses_gpu())?;
+    Some(format!(
+        "{} needs an NVIDIA GPU on the compute server. {}. {}",
+        tool.label(),
+        problem.reason,
+        problem.fix
+    ))
 }
 
 /// Looks up a tool by id.

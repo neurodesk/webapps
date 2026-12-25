@@ -1,5 +1,20 @@
 # carotid-flow
 
+## 0.5.20261225
+
+### Minor Changes
+
+- Enable the shared responsive inline viewer contrast controls (Min/Max, W/L, Auto, Reset, and time-sliced background refinement).
+
+### Patch Changes
+
+- Keep the pulsatility index (PI) readout of `carotid-flow` on one line in the sidebar metrics.
+- 33d957c: The `--report` file of these command lines names its schema version, app and operation, as the other scanner-ready command lines do. PC-MRI Flow and Carotid Flow also summarise the measured flow in it.
+- Add scanner contracts for GE SIGNAWorks and Philips PRIDE (`cardiac-cine`, `carotid-flow`), and `--report` JSON output to `@neurodesk/carotid-flow`.
+- Updated dependencies [33d957c]
+- Updated dependencies
+  - @neurodesk/carotid-flow@0.5.20261225
+
 ## 0.4.20261124
 
 ### Patch Changes

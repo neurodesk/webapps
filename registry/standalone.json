@@ -2221,6 +2221,23 @@
           "apptainerName": "spinalcordtoolbox_7.3.3_20260904"
         }
       ],
+      "computeServer": {
+        "name": "neurodesk-compute",
+        "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
+        "tool": "sct",
+        "container": "spinalcordtoolbox",
+        "gpu": "none",
+        "connect": "In **SCT analysis**, set **Run on** to **Compute server**.",
+        "run": "Choose your masks and select **Run analysis**. After a reload, connect again and open the job under **Previous analysis jobs**.",
+        "download": {
+          "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "version": "0.4.20261218",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.4.20261218/neurodesk-compute-0.4.20261218-linux-x64.tar.gz.sha256",
+          "bytes": 14696272,
+          "sha256": "1018cf7de421ba4004e90efc646d1d1e9954392a18497a3453f0d5d9d3a7e785"
+        }
+      },
       "scanners": {
         "openrecon": {
           "recipe": "spinalcordtoolbox",
@@ -3776,6 +3793,10 @@
       "computeServer": {
         "name": "neurodesk-compute",
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
+        "tool": "nesvor",
+        "gpu": "required",
+        "connect": "In **Processing**, set **Process with** to **Remote compute server**.",
+        "run": "Load your stacks and select **Reconstruct volume**. After a reload, connect again and open the job under **Previous jobs**.",
         "download": {
           "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
           "version": "0.4.20261218",
@@ -4442,39 +4463,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.4.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-linux-x64.tar.gz",
-          "sha256": "fc202617e0ea3165429d45290a1ded3ebbf4eeee4c94783825724edd4122dd38",
-          "bytes": 45737872,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf ants-denoise-0.4.20261220-linux-x64.tar.gz\n./ants-denoise-0.4.20261220-linux-x64/ants-denoise scan.nii.gz results",
+          "version": "0.5.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-linux-x64.tar.gz",
+          "sha256": "3e099af51a00644c6284d1c3be634d8d2a9fbc9d40663586d1e731191ac312d8",
+          "bytes": 45735280,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf ants-denoise-0.5.20261225-linux-x64.tar.gz\n./ants-denoise-0.5.20261225-linux-x64/ants-denoise scan.nii.gz results",
           "scanner": {
             "displayName": "ANTs DenoiseImage",
-            "descriptorSha256": "33599e2a8c69f8a1a74ec5fa7bd70ec69541affc7fbdfdc70c1082ed6769ee4b"
+            "descriptorSha256": "694ebc4c7728e58953889a02ae43801715f05181e9234a0ede8d0695d4abcda2"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.4.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-macos-arm64.pkg",
-          "sha256": "bba6c447a4b1c660fdc55f27c30ee18094f0169f83244744d92a9cdeeb5751a5",
-          "bytes": 39187916,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg ants-denoise-0.4.20261220-macos-arm64.pkg -target /\nants-denoise self-check\nants-denoise scan.nii.gz results"
+          "version": "0.5.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-macos-arm64.pkg",
+          "sha256": "dc7d54dcff2aac3d06587720865f92a438d7ad3353e72f898bfac3d054343a4f",
+          "bytes": 39187968,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg ants-denoise-0.5.20261225-macos-arm64.pkg -target /\nants-denoise self-check\nants-denoise scan.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.4.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-windows-x64.zip",
-          "sha256": "99643d53a895792d4ec2d3867e979cd5bb4bca12696a64be7e6f4d96426be704",
-          "bytes": 35398955,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.4.20261220/ants-denoise-0.4.20261220-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\ants-denoise-0.4.20261220-windows-x64.zip -DestinationPath .\n.\\ants-denoise-0.4.20261220-windows-x64\\ants-denoise.exe scan.nii.gz results",
+          "version": "0.5.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-windows-x64.zip",
+          "sha256": "633479ce5a41542a42dc5eb40014760e61c10fe23687edf4822d2f88196a23d2",
+          "bytes": 35397536,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-denoise-v0.5.20261225/ants-denoise-0.5.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\ants-denoise-0.5.20261225-windows-x64.zip -DestinationPath .\n.\\ants-denoise-0.5.20261225-windows-x64\\ants-denoise.exe scan.nii.gz results",
           "scanner": {
             "displayName": "ANTs DenoiseImage",
-            "descriptorSha256": "af3b9631c08ec3da2bdb31728416efe2c4701678a113b5aee34691e0777c06bb"
+            "descriptorSha256": "2c345210499347add7ffad7d12d9f360415089a47a5993eca465ed8876d46107"
           }
         }
       ],
@@ -5218,6 +5239,8 @@
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "tool": "histo2mri",
         "gpu": "optional",
+        "connect": "Open the **Compute server** section.",
+        "run": "For a first run, choose an example under **Input**, then select **Run on compute server**. For your own images, load the MRI, a TIFF slide, a brain mask and a tissue mask, and fill in **Section mounting**. Without a brain mask, turn on **Preprocess raw MRI**; without a tissue mask, turn on cleaning of the raw slide. Do not reload the page during a job.",
         "download": {
           "filename": "neurodesk-compute-0.4.20261218-linux-x64.tar.gz",
           "version": "0.4.20261218",
@@ -7763,39 +7786,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-linux-x64.tar.gz",
-          "sha256": "453d819303c2745464a89b42402bc16f552f011e190d54da75ee7d74c2ee8bf4",
-          "bytes": 43301334,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf ivim-dki-0.2.20261220-linux-x64.tar.gz\n./ivim-dki-0.2.20261220-linux-x64/ivim-dki dwi.nii.gz results --mode dki",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-linux-x64.tar.gz",
+          "sha256": "c51893288928061b2d25fac2788fd691fc5608b865d98a15a1346cee54fa50d0",
+          "bytes": 43299255,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf ivim-dki-0.2.20261225-linux-x64.tar.gz\n./ivim-dki-0.2.20261225-linux-x64/ivim-dki dwi.nii.gz results --mode dki",
           "scanner": {
             "displayName": "IVIM & DKI",
-            "descriptorSha256": "9c637785d3beccaa99b91c9f6e35de65c382d5121bb51886130d1c4693ee0f25"
+            "descriptorSha256": "b2cd77f9c0bc67173b0ca8cd85677745d205356cef7695c1e33c203176f854cf"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-macos-arm64.pkg",
-          "sha256": "773ae443d3b38cade82c84aa17f6a7edc3c3b09b694ce5df86472b4fcc73fc00",
-          "bytes": 36739367,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg ivim-dki-0.2.20261220-macos-arm64.pkg -target /\nivim-dki self-check\nivim-dki dwi.nii.gz results --mode dki"
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-macos-arm64.pkg",
+          "sha256": "55db9fbeabf3750acb46e88078fcca7855cac35a465898465a5f87a0f61c2e1a",
+          "bytes": 36739647,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg ivim-dki-0.2.20261225-macos-arm64.pkg -target /\nivim-dki self-check\nivim-dki dwi.nii.gz results --mode dki"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-windows-x64.zip",
-          "sha256": "f63fbe33eae06741edcc0fd7fe150a6422ada1bc0fc50dba231ae8ebb36bf33c",
-          "bytes": 32957972,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261220/ivim-dki-0.2.20261220-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\ivim-dki-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\ivim-dki-0.2.20261220-windows-x64\\ivim-dki.exe dwi.nii.gz results --mode dki",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-windows-x64.zip",
+          "sha256": "0c18f6df32fd484b76751ee21f9220b394fb467ec939c7708a899ab74f2d7d9b",
+          "bytes": 32956558,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\ivim-dki-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\ivim-dki-0.2.20261225-windows-x64\\ivim-dki.exe dwi.nii.gz results --mode dki",
           "scanner": {
             "displayName": "IVIM & DKI",
-            "descriptorSha256": "1e705344cc3bae2e43da47e1bab8518a66a72f9d0a291bf6e08ed1b1126f186c"
+            "descriptorSha256": "6ae47ed15eb0c59c469ebe825473f531bd1dab6d3b96ad932c1750a67e679952"
           }
         }
       ],
@@ -7890,39 +7913,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-linux-x64.tar.gz",
-          "sha256": "0fda91a44745dead494879a803ca2a6fb9ac619fe4397ff37a2fd19161673307",
-          "bytes": 43290172,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf mt-mri-0.1.20261218-linux-x64.tar.gz\n./mt-mri-0.1.20261218-linux-x64/mt-mri mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.2.20261225/mt-mri-0.2.20261225-linux-x64.tar.gz",
+          "sha256": "09c17237a3dc2838f0dac66be4a8522c99d2b0b742883df5c7a01307d2de09ad",
+          "bytes": 43291078,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.2.20261225/mt-mri-0.2.20261225-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf mt-mri-0.2.20261225-linux-x64.tar.gz\n./mt-mri-0.2.20261225-linux-x64/mt-mri mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat",
           "scanner": {
             "displayName": "Magnetization Transfer MRI",
-            "descriptorSha256": "5f104cc09e1abdb0f35763372926a016faad0392164651b1e2effb8141222c94"
+            "descriptorSha256": "d9f770e2e537d4774134cae8742ae6cc622b2f5e47ad29db91cd31195407ddba"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-macos-arm64.pkg",
-          "sha256": "c26a2c73743e3ad3582c332f9b293ab2551335ced47de9100dff4dfebaff0e06",
-          "bytes": 36733987,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg mt-mri-0.1.20261218-macos-arm64.pkg -target /\nmt-mri self-check\nmt-mri mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat"
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.2.20261225/mt-mri-0.2.20261225-macos-arm64.pkg",
+          "sha256": "f72ba221be01618d3acf4af77026c635c431cd5b9920775e392f7e6b79025750",
+          "bytes": 36734312,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.2.20261225/mt-mri-0.2.20261225-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg mt-mri-0.2.20261225-macos-arm64.pkg -target /\nmt-mri self-check\nmt-mri mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261218",
-          "url": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-windows-x64.zip",
-          "sha256": "b7cc4059480effed3b83c4907310abbcf0486c94028716699a74038f18102136",
-          "bytes": 32946106,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.1.20261218/mt-mri-0.1.20261218-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\mt-mri-0.1.20261218-windows-x64.zip -DestinationPath .\n.\\mt-mri-0.1.20261218-windows-x64\\mt-mri.exe mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat",
+          "version": "0.2.20261225",
+          "url": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.2.20261225/mt-mri-0.2.20261225-windows-x64.zip",
+          "sha256": "f8230c1e4d8f179d76273c3ad6063d43ff0fe40b2684958472b0173a3f3b293c",
+          "bytes": 32944691,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/mt-mri-v0.2.20261225/mt-mri-0.2.20261225-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\mt-mri-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\mt-mri-0.2.20261225-windows-x64\\mt-mri.exe mtw.nii.gz pdw.nii.gz results --t1w t1w.nii.gz --mode mtsat",
           "scanner": {
             "displayName": "Magnetization Transfer MRI",
-            "descriptorSha256": "aeaea6377b7c446a1b6b1b6b579cdd06ff3a5930e8d4fa12006e243504145a34"
+            "descriptorSha256": "29c7a51af4a50c9543e73b67e532ab6cf5b8940198d1c6469d85acc3898d2099"
           }
         }
       ],
