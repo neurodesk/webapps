@@ -46,7 +46,8 @@ try {
     const expected = given || !example.sidecar ? recorded : withoutSidecar(recorded);
     const output = join(work, id);
     const started = performance.now();
-    const args = [...command.slice(1), input, output, '--model', model, ...(given ? ['--bids', example.sidecar.path] : [])];
+    const reportPath = join(work, `${id}-report.json`);
+    const args = [...command.slice(1), input, output, '--model', model, ...(given ? ['--bids', example.sidecar.path] : []), '--report', reportPath];
     const run = spawnSync(command[0], args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (run.error) throw run.error;
     if (run.status !== 0) throw new Error(`${command[0]} ${args.join(' ')} exited with ${run.status}:\n${run.stderr.slice(-4000)}`);
@@ -60,6 +61,12 @@ try {
     check(
       JSON.stringify(run.stdout.trim().split(/\r?\n/).sort()) === JSON.stringify(names.map((name) => join(output, name)).sort()),
       `${id} standard output lists the written files and nothing else`,
+    );
+    const report = JSON.parse(await readFile(reportPath, 'utf8'));
+    check(
+      report.schemaVersion === 1 && report.app === 'browserqc' && report.operation === 'quality-control'
+        && JSON.stringify(report.artifacts?.map(({ path }) => path).sort()) === JSON.stringify(names.map((name) => join(output, name)).sort()),
+      `${id} report lists every written file under artifacts`,
     );
     const written = Object.fromEntries(await Promise.all(files.filter((name) => names.includes(name)).map(async (name) => [name, await readFile(join(output, name))])));
     const actual = summarize(written, await readFile(input));

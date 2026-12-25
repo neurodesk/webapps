@@ -106,6 +106,7 @@ try {
   ]);
 
   const rep = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.ok(rep.schemaVersion === 1 && rep.app === 'dixon-fat' && rep.operation === 'analyze', 'report includes standard scanner envelope');
   const byRole = new Map(rep.artifacts.map((a) => [a.role, a.path]));
   for (const role of ['fat_fraction', 'water', 'fat', 'r2star', 'off_resonance_hz', 'explained_energy', 'valid_mask', 'metrics', 'curves', 'provenance']) {
     assert.ok(byRole.has(role), `missing ${role}`);

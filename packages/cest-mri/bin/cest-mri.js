@@ -406,7 +406,16 @@ try {
   files.push(provPath);
   artifacts.push({ role: 'provenance', path: provPath, mediaType: 'application/json' });
 
-  const report = { output: outputDir, files, artifacts, provenance };
+  const report = {
+    schemaVersion: 1,
+    app: 'cest-mri',
+    operation: 'analyze',
+    ok: true,
+    output: outputDir,
+    files,
+    artifacts,
+    provenance,
+  };
   if (reportPath) {
     await mkdir(dirname(reportPath), { recursive: true });
     await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');

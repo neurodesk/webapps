@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/r2star-iron",
-  "version": "0.1.20261219",
+  "version": "0.2.20261225",
   "description": "Multi-echo GRE R2*, T2* and liver iron concentration (LIC) relaxometry",
   "license": "MIT",
   "private": true,
