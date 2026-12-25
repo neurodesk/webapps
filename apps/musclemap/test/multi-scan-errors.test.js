@@ -110,6 +110,17 @@ test('runSegmentation keeps finished scans, names the failing file, and continue
     assert.ok(endCall, 'progress must finish with a partial-failure summary');
     assert.match(endCall[1], /Segmented 2 of 3 scans; failed: mus_4D\.nii\.gz/);
     assert.deepEqual(endCall[2], { success: false });
+
+    // Automation mode (throwOnError: true) still keeps the completed results AND throws naming the failed scan.
+    runIndex = 0;
+    await assert.rejects(
+      () => app.runSegmentation({ throwOnError: true }),
+      /Segmented 2 of 3 scans; failed: mus_4D\.nii\.gz/,
+    );
+    assert.deepEqual(
+      app.segmentationResults.map((r) => r.file.name),
+      ['good1_segmentation.nii', 'good2_segmentation.nii'],
+    );
   } finally {
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;

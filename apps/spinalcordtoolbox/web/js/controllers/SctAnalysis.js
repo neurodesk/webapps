@@ -226,7 +226,11 @@ export class SctAnalysis {
             if (request?.spec.command === 'process_segmentation' && request.spec.options.slices) {
                 let header = null;
                 try { header = await readNiftiHeader(request.files.cord); } catch { header = null; }
-                if (header) validateSlicesForMask(request.spec.options.slices, header);
+                if (header) {
+                    validateSlicesForMask(request.spec.options.slices, header, {
+                        perSlice: Boolean(request.spec.options.perSlice),
+                    });
+                }
             }
             this.invalidate();
             this.analyzed = request?.files ?? {};
@@ -404,16 +408,31 @@ export function superiorInferiorSliceCount(header) {
 }
 
 /** Validate SCT -z slice indices against the cord mask's superior-inferior slice count before running SCT. */
-export function validateSlicesForMask(slicesSpec, header) {
+export function validateSlicesForMask(slicesSpec, header, { perSlice = false } = {}) {
     const siSlices = superiorInferiorSliceCount(header);
     if (!Number.isInteger(siSlices) || siSlices < 1) return;
-    for (const token of String(slicesSpec).split(',')) {
+    const tokens = String(slicesSpec).split(',');
+    let hasValidSlice = false;
+    for (const token of tokens) {
         const bounds = token.split(':').map(Number);
+        if (perSlice) {
+            if (bounds.length === 1) {
+                if (bounds[0] >= 0 && bounds[0] < siSlices) hasValidSlice = true;
+            } else {
+                const lo = Math.min(bounds[0], bounds[1]);
+                const hi = Math.max(bounds[0], bounds[1]);
+                if (Math.max(0, lo) <= Math.min(siSlices - 1, hi)) hasValidSlice = true;
+            }
+            continue;
+        }
         for (const index of bounds) {
             if (index < 0 || index >= siSlices) {
                 throw new Error(`Slice indices "${slicesSpec}" are outside the cord mask's superior-inferior range (0–${siSlices - 1}; ${siSlices} slices).`);
             }
         }
+    }
+    if (perSlice && !hasValidSlice) {
+        throw new Error(`Slice indices "${slicesSpec}" are outside the cord mask's superior-inferior range (0–${siSlices - 1}; ${siSlices} slices).`);
     }
 }
 

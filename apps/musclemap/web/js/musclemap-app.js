@@ -999,16 +999,29 @@ export class MuscleMapApp {
           this.updateOutput(summaryMsg);
           this.setStatusError(true);
           this.progress.end(summaryMsg, { success: false });
+          if (throwOnError) {
+            const err = new Error(summaryMsg);
+            err.alreadyReported = true;
+            throw err;
+          }
           return generatedSegmentations;
         }
         this.onInferenceError(failedSummary);
-        if (throwOnError) throw new Error(failedSummary);
+        if (throwOnError) {
+          const err = new Error(failedSummary);
+          err.alreadyReported = true;
+          throw err;
+        }
         return;
       }
       this.updateOutput(`Generated ${generatedSegmentations.length} segmentation${generatedSegmentations.length === 1 ? '' : 's'}.`);
       this.progress.end('Complete');
       return generatedSegmentations;
     } catch (error) {
+      if (error?.alreadyReported) {
+        if (throwOnError) throw error;
+        return;
+      }
       if (!this.isCurrentInferenceOp(opId)) {
         if (throwOnError) throw error;
         return;

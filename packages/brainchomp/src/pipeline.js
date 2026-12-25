@@ -34,16 +34,27 @@ export function volumeFovMm(volume) {
 export function checkRodentFov(volume) {
   const fovMm = volumeFovMm(volume);
   const maxFovMm = Math.max(...fovMm);
+  const spatialUnits = (volume.xyztUnits ?? 0) & 7;
   if (maxFovMm > MAX_RODENT_FOV_MM) {
     const formatted = fovMm.map((v) => Math.round(v)).join(' × ');
+    if (spatialUnits === 3) {
+      return {
+        ok: false,
+        reason: 'micrometres',
+        fovMm,
+        maxFovMm,
+        message: `Header spatial units are micrometres (µm); field of view reads ${formatted} µm instead of millimetres.`,
+      };
+    }
     return {
       ok: false,
+      reason: 'large-fov',
       fovMm,
       maxFovMm,
-      message: `Field of view is ${formatted} mm (above ${MAX_RODENT_FOV_MM} mm for a rodent head); voxel sizes look ×10 human-scaled. Divide voxel sizes by 10 before extracting.`,
+      message: `Field of view is ${formatted} mm (above ${MAX_RODENT_FOV_MM} mm for a rodent head); voxel sizes look ×10 human-scaled. Divide voxel sizes by 10, or allow large FOV if the true field of view exceeds ${MAX_RODENT_FOV_MM} mm.`,
     };
   }
-  return { ok: true, fovMm, maxFovMm, message: null };
+  return { ok: true, reason: null, fovMm, maxFovMm, message: null };
 }
 
 export function scaleVoxelSizes(volume, factor) {
@@ -91,10 +102,12 @@ export function validateOptions({
 /**
  * Prepare the temporary remapped NIfTI-1 buffer expected by brainchomp-lib.
  */
-export function prepareModelInput(volume) {
-  const fovCheck = checkRodentFov(volume);
-  if (!fovCheck.ok) {
-    throw new Error(fovCheck.message);
+export function prepareModelInput(volume, { allowLargeFov = false } = {}) {
+  if (!allowLargeFov) {
+    const fovCheck = checkRodentFov(volume);
+    if (!fovCheck.ok) {
+      throw new Error(fovCheck.message);
+    }
   }
   const remappedAffine = applyWorldRemap(volume.affine, INPUT_WORLD_REMAP);
   return writeNiftiVolume(

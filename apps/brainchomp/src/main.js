@@ -49,6 +49,7 @@ let viewRevision = 0;
 let displayedStage = null;
 let source = null;
 let sourceVolume = null;
+let allowLargeFov = false;
 let outputs = {};
 let state = { phase: 'idle' };
 
@@ -126,6 +127,7 @@ function refreshControls() {
   $('backend').disabled = busy;
   $('opening').disabled = busy;
   $('divideBy10Button').disabled = busy || !source || Boolean(editing);
+  $('allowLargeFovButton').disabled = busy || !source || Boolean(editing);
   $('reorientButton').disabled = busy || !source || Boolean(editing);
   $('runButton').disabled = busy || !source;
   $('reportBtn').disabled = busy || runs.snapshot().state !== 'succeeded';
@@ -279,6 +281,7 @@ async function importImages(filesSource, signal) {
   signal?.addEventListener('abort', abort, { once: true });
   source = null;
   sourceVolume = null;
+  allowLargeFov = false;
   ++viewRevision;
   $('gl1').hidden = true;
   toolbar.contrast?.setAvailable(false);
@@ -288,6 +291,7 @@ async function importImages(filesSource, signal) {
   $('fovWarning').hidden = true;
   $('fovWarning').textContent = '';
   $('divideBy10Button').hidden = true;
+  $('allowLargeFovButton').hidden = true;
   const cancelled = resetOutputs();
   $('fileInfo').hidden = true;
   picker.setHasFiles(false);
@@ -311,7 +315,8 @@ async function importImages(filesSource, signal) {
     const fovCheck = checkRodentFov(volume);
     $('fovWarning').hidden = fovCheck.ok;
     $('fovWarning').textContent = fovCheck.ok ? '' : fovCheck.message;
-    $('divideBy10Button').hidden = fovCheck.ok;
+    $('divideBy10Button').hidden = fovCheck.ok || fovCheck.reason === 'micrometres';
+    $('allowLargeFovButton').hidden = fovCheck.ok;
     picker.setHasFiles(true);
     await show(source, 'original');
     const loadMessage = fovCheck.ok ? 'Image loaded · ready to extract rodent brain' : fovCheck.message;
@@ -415,15 +420,25 @@ async function applyDivideBy10() {
   const cancelled = resetOutputs();
   await cancelled;
   const fovCheck = checkRodentFov(nextVolume);
+  allowLargeFov = false;
   $('fovWarning').hidden = fovCheck.ok;
   $('fovWarning').textContent = fovCheck.ok ? '' : fovCheck.message;
-  $('divideBy10Button').hidden = fovCheck.ok;
+  $('divideBy10Button').hidden = fovCheck.ok || fovCheck.reason === 'micrometres';
+  $('allowLargeFovButton').hidden = fovCheck.ok;
   $('fileInfo').textContent = `${source.name} · ${formatVoxelInfo(nextVolume)}`;
   await show(source, 'original');
   status(fovCheck.ok ? 'Divided voxel sizes by 10 · ready to extract rodent brain' : fovCheck.message);
 }
 
 $('divideBy10Button').onclick = () => void applyDivideBy10();
+
+$('allowLargeFovButton').onclick = () => {
+  if (!source || !sourceVolume || state.phase !== 'idle' || editing) return;
+  allowLargeFov = true;
+  $('allowLargeFovButton').hidden = true;
+  $('fovWarning').textContent = 'Proceeding without scaling; Brainchomp resamples around the volume centre at 0.1 mm.';
+  status('Large field of view allowed · ready to extract rodent brain');
+};
 
 async function extractBrain(parameters, { signal, progress: reportProgress = () => {} } = {}) {
   if (!source || state.phase !== 'idle') throw new Error('Load a rodent MRI image before extracting.');
@@ -501,7 +516,7 @@ async function extractBrain(parameters, { signal, progress: reportProgress = () 
         };
         job.worker.onerror = event => fail(new Error(event.message || 'The Brainchomp worker failed. Reload and try again.'));
         const assetPath = new URL('brainchomp/', new URL(import.meta.env.BASE_URL, location.href)).href;
-        job.worker.postMessage({ file: source, backend, opening, assetPath });
+        job.worker.postMessage({ file: source, backend, opening, allowLargeFov, assetPath });
       } catch (error) { fail(error); }
     });
   } finally {

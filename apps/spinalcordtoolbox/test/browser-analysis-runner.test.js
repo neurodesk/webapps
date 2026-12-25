@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBrowserAnalysisRunner } from '../web/js/app/browser-analysis.js';
-import { inspectMorphometryCsv, validateSlicesForMask } from '../web/js/controllers/SctAnalysis.js';
+import * as sctAnalysis from '../web/js/controllers/SctAnalysis.js';
+const { SctAnalysis } = sctAnalysis;
 
 function fixture() {
     const workers = [];
@@ -55,7 +56,52 @@ test('worker failure rejects the run and releases it for retry', async () => {
     await retry;
 });
 
-test('validateSlicesForMask rejects out-of-range slices using the superior-inferior axis and accepts valid ranges', () => {
+test('SctAnalysis fails cleanly when morphometry CSV contains only error text and enforces slice range by perSlice mode', async () => {
+    // Behavioral check through SctAnalysis.prototype.run: an error-only morphometry CSV must fail, not succeed.
+    const failedCsv = [
+        'Timestamp,SCT Version,Filename,Slice (I->S),VertLevel,DistancePMJ,MEAN(area),STD(area)',
+        '2026-12-25,7.3,cord.nii.gz,400:500,None,None,index 400 is out of bounds for axis 0 with size 320,index 400 is out of bounds for axis 0 with size 320',
+    ].join('\n');
+    const progressCalls = [];
+    const logs = [];
+    const analysis = Object.create(SctAnalysis.prototype);
+    analysis.connection = { client: null, info: null };
+    analysis.execution = { value: 'browser' };
+    analysis.revision = 1;
+    analysis.job = null;
+    analysis.canRun = () => true;
+    analysis.invalidate = () => {};
+    analysis.sync = () => {};
+    analysis.refreshJobs = async () => {};
+    analysis.log = (msg) => logs.push(msg);
+    analysis.results = { render() {} };
+    analysis.resultNote = { textContent: '' };
+    analysis.resultSection = { open: false };
+    analysis.renderTable = () => {};
+    analysis.progress = {
+        begin() {},
+        setProgress() {},
+        setCancellable() {},
+        stopTimer() {},
+        end(msg, opts) { progressCalls.push(['end', msg, opts]); },
+        setError(msg) { progressCalls.push(['error', msg]); },
+    };
+    analysis.capture = () => ({
+        spec: { tool: 'sct', command: 'process_segmentation', cord: 'cord', options: {} },
+        files: { cord: new File([new Uint8Array([0])], 'cord.nii') },
+    });
+    analysis.createBrowserRunner = () => ({
+        async run() {
+            return [{ name: 'morphometry.csv', bytes: new TextEncoder().encode(failedCsv), contentType: 'text/csv' }];
+        },
+        cancel() {},
+    });
+    await analysis.run();
+    const endCall = progressCalls.find(([kind]) => kind === 'end');
+    assert.ok(endCall, 'run must end progress');
+    assert.deepEqual(endCall[2], { success: false });
+    assert.match(endCall[1], /index 400 is out of bounds for axis 0 with size 320/);
+
     // Sagittal-stored mask where SI is axis 1 (size 320), RL is axis 0 (size 64), AP is axis 2 (size 256).
     const header = {
         dims: [3, 64, 320, 256],
@@ -66,30 +112,23 @@ test('validateSlicesForMask rejects out-of-range slices using the superior-infer
             [0, 0, 0, 1],
         ],
     };
-    assert.doesNotThrow(() => validateSlicesForMask('0:319', header));
-    assert.doesNotThrow(() => validateSlicesForMask('2:12,15', header));
+    assert.doesNotThrow(() => sctAnalysis.validateSlicesForMask('0:319', header));
+    assert.doesNotThrow(() => sctAnalysis.validateSlicesForMask('2:12,15', header));
     assert.throws(
-        () => validateSlicesForMask('400:500', header),
+        () => sctAnalysis.validateSlicesForMask('400:500', header),
         /outside the cord mask's superior-inferior range \(0–319; 320 slices\)/,
     );
-    assert.throws(
-        () => validateSlicesForMask('0:320', header),
-        /0–319/,
-    );
-});
-
-test('inspectMorphometryCsv rejects CSVs whose metric cells are all error strings and accepts numeric metrics', () => {
-    const failedCsv = [
-        'Timestamp,SCT Version,Filename,Slice (I->S),VertLevel,DistancePMJ,MEAN(area),STD(area)',
-        '2026-12-25,7.3,cord.nii.gz,400:500,None,None,index 400 is out of bounds for axis 0 with size 320,index 400 is out of bounds for axis 0 with size 320',
-    ].join('\n');
-    const bad = inspectMorphometryCsv(failedCsv);
-    assert.equal(bad.ok, false);
-    assert.match(bad.error, /index 400 is out of bounds for axis 0 with size 320/);
+    assert.throws(() => sctAnalysis.validateSlicesForMask('0:320', header), /0–319/);
+    // With perSlice enabled, a partially overlapping range like 0:30 on a 24-slice mask is allowed,
+    // while a completely non-overlapping range like 400:500 is still refused.
+    const smallHeader = { dims: [3, 32, 32, 24], affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] };
+    assert.throws(() => sctAnalysis.validateSlicesForMask('0:30', smallHeader, { perSlice: false }), /0–23/);
+    assert.doesNotThrow(() => sctAnalysis.validateSlicesForMask('0:30', smallHeader, { perSlice: true }));
+    assert.throws(() => sctAnalysis.validateSlicesForMask('400:500', smallHeader, { perSlice: true }), /0–23/);
 
     const okCsv = [
         'Timestamp,SCT Version,Filename,Slice (I->S),VertLevel,DistancePMJ,MEAN(area),STD(area)',
         '2026-12-25,7.3,cord.nii.gz,10:20,None,None,72.45,3.12',
     ].join('\n');
-    assert.deepEqual(inspectMorphometryCsv(okCsv), { ok: true });
+    assert.deepEqual(sctAnalysis.inspectMorphometryCsv(okCsv), { ok: true });
 });

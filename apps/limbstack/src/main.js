@@ -1243,15 +1243,24 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
     }
     resultLabelSource = source;
     applyRunResult(result);
-    const gapSeams = [
-      ...(result.seams?.fse ?? []),
-      ...(result.seams?.dti ?? []),
-      ...(result.seams?.ute ?? []),
-    ].filter((s) => s.gapSlices > 0);
-    const gapSuffix = gapSeams.length > 0
-      ? ` · warning: gap of ${gapSeams.reduce((sum, s) => sum + s.gapSlices, 0)} missing slice(s) (${gapSeams.reduce((sum, s) => sum + (s.gapMm ?? 0), 0).toFixed(1)} mm) between stations`
+    const modalityGaps = [result.seams?.fse, result.seams?.dti, result.seams?.ute]
+      .map((seams) => {
+        const gaps = (seams ?? []).filter((s) => s.gapSlices > 0);
+        if (!gaps.length) return null;
+        return {
+          slices: gaps.reduce((sum, s) => sum + s.gapSlices, 0),
+          mm: gaps.reduce((sum, s) => sum + (s.gapMm ?? 0), 0),
+        };
+      })
+      .filter(Boolean);
+    const maxGap = modalityGaps.reduce(
+      (best, cur) => (!best || cur.mm > best.mm || (cur.mm === best.mm && cur.slices > best.slices) ? cur : best),
+      null,
+    );
+    const gapSuffix = maxGap
+      ? ` · warning: gap of ${maxGap.slices} missing slice(s) (${maxGap.mm.toFixed(1)} mm) between stations`
       : "";
-    progress.end(gapSeams.length > 0 ? "Processing complete with warnings" : "Processing complete");
+    progress.end(maxGap ? "Processing complete with warnings" : "Processing complete");
     setStatus(`Done · ${result.artifacts.length} output(s) ready${skipsLabelEdit ? " · label edits not used" : ""}${gapSuffix}`);
     return {
       artifacts: result.artifacts.map((a) => ({

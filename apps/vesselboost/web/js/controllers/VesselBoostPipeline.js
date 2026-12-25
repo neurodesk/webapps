@@ -209,7 +209,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
   outputFileName(suffix) {
     const raw = this.sourceFile?.name;
     const stem = raw
-      ? raw.replace(/\.(?:nii\.gz|nii|mgz|mgh|nrrd|nhdr|mhd|mha)$/i, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '')
+      ? raw.replace(/\.(?:nii\.gz|nii|mgz|mgh|nrrd|nhdr|mhd|mha)$/i, '').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g, '')
       : '';
     return stem ? `${stem}_${suffix}` : suffix;
   }

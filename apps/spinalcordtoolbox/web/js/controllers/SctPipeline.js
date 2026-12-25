@@ -6,7 +6,7 @@ const VOLUME_EXT_RE = /\.(?:nii\.gz|nii|mgz|mgh|nrrd|nhdr|mhd|mha)$/i;
 export function stageFileName(stage, taskId, sourceName) {
   const base = `${taskId || 'spinalcord'}_${stage}.nii`;
   const stem = sourceName
-    ? String(sourceName).replace(VOLUME_EXT_RE, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '')
+    ? String(sourceName).replace(VOLUME_EXT_RE, '').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g, '')
     : '';
   return stem ? `${stem}_${base}` : base;
 }

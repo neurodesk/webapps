@@ -252,7 +252,7 @@ test('draw, erase and fill on the canvas with the shared toolbar, with undo, lab
   await loadInput(page);
   const model = maskVolume();
   await deliverStage(page, 'segmentation', 'lesion_sci_t2', stageFile(model));
-  await poll(() => page.evaluate(() => app.analysis.generated.cord?.name)).toBe('cord_lesion_sci_t2_segmentation.nii');
+  await poll(() => page.evaluate(() => app.analysis.generated.cord?.name)).toBe('sub-01_T2w_lesion_sci_t2_segmentation.nii');
 
   // Draw: one stroke on background, outside the cord (RAS x = k, y = 39 - i).
   await startEditing(page, 'SCT Segmentation');
@@ -272,7 +272,7 @@ test('draw, erase and fill on the canvas with the shared toolbar, with undo, lab
   await apply(page);
   await expect(page.locator('#stageButtons')).toContainText('SCT Segmentation (edited)');
   let download = await downloadStage(page, 'SCT Segmentation (edited)');
-  expect(download.name).toBe('lesion_sci_t2_segmentation_edited.nii');
+  expect(download.name).toBe('sub-01_T2w_lesion_sci_t2_segmentation_edited.nii');
   const drawn = changes(model, voxelsOf(download.bytes));
   expect(drawn.length).toBeGreaterThan(3);
   const drawnSlice = drawn[0].j;
@@ -283,7 +283,7 @@ test('draw, erase and fill on the canvas with the shared toolbar, with undo, lab
   }
   await expect(page.locator('#spinalcordtoolbox-log')).toContainText(/Manual edit applied to SCT Segmentation: \d+ voxels changed/);
   // SCT analysis offers the edited cord mask.
-  expect(await page.evaluate(() => app.analysis.generated.cord?.name)).toBe('lesion_sci_t2_segmentation_edited.nii');
+  expect(await page.evaluate(() => app.analysis.generated.cord?.name)).toBe('sub-01_T2w_lesion_sci_t2_segmentation_edited.nii');
   let current = voxelsOf(download.bytes).slice();
 
   // Erase: a stroke across the cord at x = 6 (native k = 6), then a second
@@ -385,16 +385,16 @@ test('an edit belongs to its image: it survives switching images, shows in Compa
   // Compare draws the first image's edited stage in its panel.
   await page.locator('#compareViewButton').click();
   await poll(() => page.evaluate(() => app.getComparisonPanels().map(panel => panel.entries.map(entry => entry.file.name)))).toEqual([
-    ['sub-01_T2w.nii', 'spinalcord_segmentation_edited.nii'],
+    ['sub-01_T2w.nii', 'sub-01_T2w_spinalcord_segmentation_edited.nii'],
     ['other.nii'],
   ]);
   await page.locator('#singleViewButton').click();
 
   // Back on the first image the edit, its mark and its analysis mask choice are all there.
   await page.evaluate(id => app.fileIOController.activateSession(id), firstId);
-  await poll(() => page.evaluate(() => app.nv.volumes.map(volume => volume.name))).toEqual(['sub-01_T2w.nii', 'spinalcord_segmentation_edited.nii']);
+  await poll(() => page.evaluate(() => app.nv.volumes.map(volume => volume.name))).toEqual(['sub-01_T2w.nii', 'sub-01_T2w_spinalcord_segmentation_edited.nii']);
   await expect(page.locator('#stageButtons')).toContainText('SCT Segmentation (edited)');
-  await poll(() => page.evaluate(() => app.analysis.generated.cord?.name)).toBe('spinalcord_segmentation_edited.nii');
+  await poll(() => page.evaluate(() => app.analysis.generated.cord?.name)).toBe('sub-01_T2w_spinalcord_segmentation_edited.nii');
   const { bytes } = await downloadStage(page, 'SCT Segmentation (edited)');
   expect(changes(model, voxelsOf(bytes))).toHaveLength(strokeVoxels);
 

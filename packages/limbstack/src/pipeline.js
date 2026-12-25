@@ -61,13 +61,27 @@ export function runMuscleTractographyAndMetrics(state, options = {}) {
     ? { dims: state.uteDes.dims.slice(0, 3), affine: state.uteDes.affine }
     : null;
 
-  const gapSeams = [
-    ...(state.fseSeams ?? []),
-    ...(state.dtiSeams ?? []),
-    ...(state.uteSeams ?? []),
-  ].filter((s) => s.gapSlices > 0);
-  const gapNote = gapSeams.length > 0
-    ? `Station gap (${gapSeams.reduce((sum, s) => sum + s.gapSlices, 0)} missing slices, ${gapSeams.reduce((sum, s) => sum + (s.gapMm ?? 0), 0).toFixed(1)} mm); volumes and lengths may be affected`
+  const gapByModality = [
+    ["FSE", state.fseSeams],
+    ["DTI", state.dtiSeams],
+    ["UTE", state.uteSeams],
+  ]
+    .map(([label, seams]) => {
+      const gaps = (seams || []).filter((s) => s.gapSlices > 0);
+      if (!gaps.length) return null;
+      return {
+        label,
+        slices: gaps.reduce((sum, s) => sum + s.gapSlices, 0),
+        mm: gaps.reduce((sum, s) => sum + (s.gapMm ?? 0), 0),
+      };
+    })
+    .filter(Boolean);
+  const gapNote = gapByModality.length > 0
+    ? `Station gap (${
+      gapByModality.length === 1
+        ? `${gapByModality[0].slices} missing slices, ${gapByModality[0].mm.toFixed(1)} mm`
+        : gapByModality.map((g) => `${g.label}: ${g.slices} missing slices (${g.mm.toFixed(1)} mm)`).join("; ")
+    }); volumes and lengths may be affected`
     : "";
 
   for (let rIdx = 0; rIdx < rois.length; rIdx++) {

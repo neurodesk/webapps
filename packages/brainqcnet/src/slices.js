@@ -54,7 +54,7 @@ export function cropToForeground(volume) {
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++, v++) {
         const value = data[v];
-        if (!Number.isFinite(value)) {
+        if (value - value !== 0) {
           nonFiniteVoxels++;
           continue;
         }
@@ -71,12 +71,21 @@ export function cropToForeground(volume) {
   if (hi[0] < 0) throw new Error('The image has no voxels above zero, so there is nothing to crop or classify.');
   const dims = /** @type {[number, number, number]} */ ([hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1]);
   const out = new Float64Array(dims[0] * dims[1] * dims[2]);
-  for (let k = 0, v = 0; k < dims[2]; k++) {
-    for (let j = 0; j < dims[1]; j++) {
-      const row = lo[0] + nx * (lo[1] + j + ny * (lo[2] + k));
-      for (let i = 0; i < dims[0]; i++, v++) {
-        const value = data[row + i];
-        out[v] = Number.isFinite(value) ? value : 0;
+  if (nonFiniteVoxels === 0) {
+    for (let k = 0, v = 0; k < dims[2]; k++) {
+      for (let j = 0; j < dims[1]; j++, v += dims[0]) {
+        const row = lo[0] + nx * (lo[1] + j + ny * (lo[2] + k));
+        out.set(data.subarray(row, row + dims[0]), v);
+      }
+    }
+  } else {
+    for (let k = 0, v = 0; k < dims[2]; k++) {
+      for (let j = 0; j < dims[1]; j++) {
+        const row = lo[0] + nx * (lo[1] + j + ny * (lo[2] + k));
+        for (let i = 0; i < dims[0]; i++, v++) {
+          const value = data[row + i];
+          out[v] = value - value === 0 ? value : 0;
+        }
       }
     }
   }

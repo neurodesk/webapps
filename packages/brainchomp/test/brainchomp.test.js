@@ -14,15 +14,14 @@ import {
   INPUT_WORLD_REMAP,
   outputNames,
 } from '../src/orient.js';
-import {
+import * as brainchompPipeline from '../src/pipeline.js';
+const {
   applyBrainMask,
-  checkRodentFov,
   prepareModelInput,
   readNifti3d,
-  scaleVoxelSizes,
   validateOptions,
   writeNifti3d,
-} from '../src/pipeline.js';
+} = brainchompPipeline;
 import { checkInstallation, downloadModels, extract } from '../src/node.js';
 
 const BIN = fileURLToPath(new URL('../bin/brainchomp.js', import.meta.url));
@@ -146,30 +145,33 @@ test('prepareModelInput and applyBrainMask preserve qform+sform, support NIfTI-2
   );
 });
 
-test('checkRodentFov and prepareModelInput reject x10 human-scaled rodent headers and scaleVoxelSizes restores rodent scale', () => {
+test('prepareModelInput rejects x10 human-scaled headers, flags micrometres, and allows explicit large-FOV override', () => {
   const x10Vol = {
     data: new Float32Array(8).fill(50),
-    dims: [128, 30, 128],
+    dims: [2, 2, 2],
     affine: [
-      [1.5, 0, 0, -96],
-      [0, 4.5, 0, -67.5],
-      [0, 0, 1.5, -96],
+      [96, 0, 0, -96],
+      [0, 67.5, 0, -67.5],
+      [0, 0, 96, -96],
       [0, 0, 0, 1],
     ],
   };
-  const check = checkRodentFov(x10Vol);
-  assert.equal(check.ok, false);
-  assert.match(check.message, /192 × 135 × 192 mm/);
-  assert.match(check.message, /×10 human-scaled/);
-  assert.throws(() => prepareModelInput(x10Vol), /×10 human-scaled/);
+  assert.throws(() => prepareModelInput(x10Vol), /192 × 135 × 192 mm.*×10 human-scaled/);
+  // Explicit allowLargeFov lets a genuine large-FOV scan proceed without dividing by 10.
+  const allowed = prepareModelInput(x10Vol, { allowLargeFov: true });
+  assert.ok(allowed.byteLength >= 352);
 
-  const fixed = scaleVoxelSizes(x10Vol, 0.1);
-  const fixedCheck = checkRodentFov(fixed);
+  // Micrometres header (xyzt_units & 7 === 3) reports micrometres instead of x10 human-scaled.
+  const umVol = { ...x10Vol, xyztUnits: 3 };
+  assert.throws(() => prepareModelInput(umVol), /micrometres/i);
+
+  const fixed = brainchompPipeline.scaleVoxelSizes(x10Vol, 0.1);
+  const fixedCheck = brainchompPipeline.checkRodentFov(fixed);
   assert.equal(fixedCheck.ok, true);
   assert.ok(Math.abs(fixedCheck.fovMm[0] - 19.2) < 1e-6);
   assert.ok(Math.abs(fixedCheck.fovMm[1] - 13.5) < 1e-6);
   assert.ok(Math.abs(fixedCheck.fovMm[2] - 19.2) < 1e-6);
-  assert.ok(Math.abs(fixed.affine[0][0] - 0.15) < 1e-6);
+  assert.ok(Math.abs(fixed.affine[0][0] - 9.6) < 1e-6);
 });
 
 test('packaged CPU WASM files match apps/brainchomp/public/brainchomp byte-for-byte', async () => {

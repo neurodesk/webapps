@@ -1081,6 +1081,43 @@ test("runLimbStackPipeline warns on a gap between stitched slabs and notes it in
   assert.equal(recomputed.metrics.length, out.metrics.length);
   assert.match(recomputed.metrics[0].note, /6 missing slices, 30\.0 mm/);
   assert.equal((recomputed.metrics[0].note.match(/Station gap/g) ?? []).length, 1);
+
+  // Same 6-slice (30 mm) gap present in both FSE and DTI must be reported per contrast, never summed to 12/60 mm.
+  const dwiSlab = (z0) => {
+    const data = new Float32Array(8 * 8 * 4 * 7).fill(200);
+    data.fill(300, 0, 256);
+    return {
+      dims: [8, 8, 4, 7],
+      affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, z0, 0, 0, 0, 1]),
+      data,
+    };
+  };
+  const bval = [0, 500, 500, 500, 500, 500, 500];
+  const bvec = [
+    [0, 1, 0, 0, 0.707, 0.707, 0],
+    [0, 0, 1, 0, 0.707, 0, 0.707],
+    [0, 0, 0, 1, 0, 0.707, 0.707],
+  ];
+  const multiStudy = classifyStudy([
+    { name: "slab_upper_fse.nii.gz", volume: mkSlab(50, 200) },
+    { name: "slab_lower_fse.nii.gz", volume: mkSlab(0, 180) },
+    { name: "slab_upper_dti_ap.nii.gz", volume: dwiSlab(50), bval, bvec },
+    { name: "slab_lower_dti_ap.nii.gz", volume: dwiSlab(0), bval, bvec },
+    { name: "GM.nii.gz", volume: gmMask, roleHint: "muscle-mask" },
+  ]);
+  const multiOut = await runLimbStackPipeline(multiStudy, {
+    registrationMode: "none",
+    bodyMaskMode: "none",
+    runTractography: false,
+  });
+  assert.match(multiOut.metrics[0].note, /FSE: 6 missing slices \(30\.0 mm\)/);
+  assert.match(multiOut.metrics[0].note, /DTI: 6 missing slices \(30\.0 mm\)/);
+  assert.doesNotMatch(multiOut.metrics[0].note, /12 missing|60\.0 mm/);
+  const recomputedMulti = runMuscleTractographyAndMetrics(multiOut, { runTractography: false });
+  assert.equal(recomputedMulti.tracts.length, 0);
+  assert.match(recomputedMulti.metrics[0].note, /FSE: 6 missing slices \(30\.0 mm\)/);
+  assert.match(recomputedMulti.metrics[0].note, /DTI: 6 missing slices \(30\.0 mm\)/);
+  assert.equal((recomputedMulti.metrics[0].note.match(/Station gap/g) ?? []).length, 1);
 });
 
 test("runLimbStackPipeline refuses a 4D series without .bval/.bvec instead of returning zero outputs", async () => {
