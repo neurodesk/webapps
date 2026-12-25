@@ -3,9 +3,9 @@ import { decodeNiftiBuffer, parseNiftiHeader } from '@neurodesk/webapp-component
 import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
 import { assertReportClean, buildReport, REPORT_TSV_HEADER } from './audit.js';
 import { createLedger, scanResidual } from './ledger.js';
-import { datasetFiles, ResidualIdentifierError, seriesOutputs } from './outputs.js';
+import { datasetFiles, ResidualIdentifierError, selectExportVolumes, seriesOutputs } from './outputs.js';
 import { detectCollisions } from './plan.js';
-import { createUidMapper, defaultPolicy, harvestSidecar } from './scrub.js';
+import { createUidMapper, defaultPolicy, harvestSidecar, TECHNICAL_FIELDS } from './scrub.js';
 import { createZipSink } from './sinks.js';
 import { parseSidecarJson, wrapSidecarEntry } from './sidecar-json.js';
 import { hasBurnedInAnnotation, supportsDefacing } from './study.js';
@@ -101,31 +101,44 @@ function verifyDefacing(input, image, method) {
   const after = new DataView(image.buffer, image.byteOffset, image.byteLength);
   const source = parseNiftiHeader(before);
   const output = parseNiftiHeader(after);
-  const stride = source.bitpix / 8;
-  const reader = { 2: 'getUint8', 4: 'getInt16', 8: 'getInt32', 16: 'getFloat32', 64: 'getFloat64',
-    256: 'getInt8', 512: 'getUint16', 768: 'getUint32' }[source.datatype];
+  const READERS = { 2: 'getUint8', 4: 'getInt16', 8: 'getInt32', 16: 'getFloat32', 64: 'getFloat64',
+    256: 'getInt8', 512: 'getUint16', 768: 'getUint32' };
+  const srcStride = source.bitpix / 8;
+  const dstStride = output.bitpix / 8;
+  const srcReader = READERS[source.datatype];
+  const dstReader = READERS[output.datatype];
   const total = h => h.dims.slice(1, h.dims[0] + 1).reduce((a, b) => a * b, 1);
-  const valid = (h, data) => h.dims[0] >= 3 && h.dims[0] <= 7 && h.dims.slice(1, h.dims[0] + 1).every(n => n > 0)
-    && Number.isInteger(h.voxOffset) && h.voxOffset >= 352 && h.voxOffset + total(h) * stride <= data.byteLength;
+  const valid = (h, data, hStride) => Number.isInteger(hStride) && hStride >= 1
+    && h.dims[0] >= 3 && h.dims[0] <= 7 && h.dims.slice(1, h.dims[0] + 1).every(n => n > 0)
+    && Number.isInteger(h.voxOffset) && h.voxOffset >= 352 && h.voxOffset + total(h) * hStride <= data.byteLength;
   const spatialUnit = h => (h.xyztUnits & 7) || 2;
-  if (!reader || !Number.isInteger(stride) || stride < 1 || !valid(source, before) || !valid(output, after)
-      || source.bitpix !== output.bitpix || source.datatype !== output.datatype
+  if (!srcReader || !dstReader || !valid(source, before, srcStride) || !valid(output, after, dstStride)
       || spatialUnit(source) !== spatialUnit(output)
       || source.dims.slice(0, source.dims[0] + 1).some((n, i) =>
         !(METHODS[method].robustfov && i >= 1 && i <= 3) && output.dims[i] !== n)) {
     throw new SeriesError('defacing-geometry');
+  }
+  const sameType = source.bitpix === output.bitpix && source.datatype === output.datatype;
+  const inputScaled = source.sclSlope !== 1 || source.sclInter !== 0;
+  const outputFloat = output.datatype === 16 || output.datatype === 64;
+  // niimath ignores `-odt input` when the input image carries scl_slope/scl_inter scaling
+  // (e.g. Philips MRI) and writes float32 with scaling applied. Accept float promotion for
+  // scaled inputs; reject unexpected datatype changes under their own reason code.
+  if (!sameType && !(inputScaled && outputFloat)) {
+    throw new SeriesError('defacing-datatype');
   }
   const [dx, dy, dz] = cropOrigin(source, output);
   const frameVoxels = output.nx * output.ny * output.nz;
   const frames = total(output) / frameVoxels;
   // A removed face is thousands of voxels; a handful of changed ones is a failed run.
   const minChanged = Math.ceil(frameVoxels * 0.0005);
-  const sameScaling = source.sclSlope === output.sclSlope && source.sclInter === output.sclInter;
-  const isFloatType = source.datatype === 16 || source.datatype === 64;
-  const isPhysicallyZero = (raw, scaled, slope, inter, maxEps) => {
+  const sameScaling = sameType && source.sclSlope === output.sclSlope && source.sclInter === output.sclInter;
+  const isSrcFloat = source.datatype === 16 || source.datatype === 64;
+  const isDstFloat = output.datatype === 16 || output.datatype === 64;
+  const isPhysicallyZero = (raw, scaled, slope, inter, maxEps, isFloat) => {
     if (inter === 0) return raw === 0;
     const cancelEps = 2e-6 * (Math.abs(raw * slope) + Math.abs(inter));
-    const quantEps = isFloatType ? 0 : 0.5 * Math.abs(slope);
+    const quantEps = isFloat ? 0 : 0.5 * Math.abs(slope);
     const eps = Math.min(maxEps, Math.max(1e-4, cancelEps + quantEps));
     return Math.abs(scaled) <= eps;
   };
@@ -145,10 +158,10 @@ function verifyDefacing(input, image, method) {
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
-        let src = source.voxOffset + index * stride;
-        for (let x = 0; x < output.nx; x++, src += stride, passDest += stride) {
-          const a = before[reader](src, source.littleEndian) * source.sclSlope + source.sclInter;
-          const b = after[reader](passDest, output.littleEndian) * output.sclSlope + output.sclInter;
+        let src = source.voxOffset + index * srcStride;
+        for (let x = 0; x < output.nx; x++, src += srcStride, passDest += dstStride) {
+          const a = before[srcReader](src, source.littleEndian) * source.sclSlope + source.sclInter;
+          const b = after[dstReader](passDest, output.littleEndian) * output.sclSlope + output.sclInter;
           if (!Number.isFinite(a)) continue;
           if (Math.abs(a) > maxAbs) maxAbs = Math.abs(a);
           if (a < minA) minA = a;
@@ -209,11 +222,11 @@ function verifyDefacing(input, image, method) {
     };
     const recordRetained = val => {
       retainedHist[binOf(val)]++;
-      if (isFloatType && !Number.isInteger(val)) hasNonIntegerFloat = true;
+      if (isSrcFloat && !Number.isInteger(val)) hasNonIntegerFloat = true;
     };
     const recordZeroed = val => {
       zeroedHist[binOf(val)]++;
-      if (isFloatType && !Number.isInteger(val)) hasNonIntegerFloat = true;
+      if (isSrcFloat && !Number.isInteger(val)) hasNonIntegerFloat = true;
       const key = val === 0 ? 0 : val;
       if (zeroed - 1 >= zeroedBuf.length) {
         const next = new Float64Array(Math.min(frameVoxels, zeroedBuf.length * 2));
@@ -226,17 +239,17 @@ function verifyDefacing(input, image, method) {
     for (let z = 0; z < output.nz; z++) {
       for (let y = 0; y < output.ny; y++) {
         const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
-        let src = source.voxOffset + index * stride;
+        let src = source.voxOffset + index * srcStride;
         const rowOffset = y * output.nx;
-        for (let x = 0; x < output.nx; x++, src += stride, dest += stride) {
-          const rawA = before[reader](src, source.littleEndian);
-          const rawB = after[reader](dest, output.littleEndian);
+        for (let x = 0; x < output.nx; x++, src += srcStride, dest += dstStride) {
+          const rawA = before[srcReader](src, source.littleEndian);
+          const rawB = after[dstReader](dest, output.littleEndian);
           const a = rawA * source.sclSlope + source.sclInter;
           const b = rawB * output.sclSlope + output.sclInter;
           const finiteA = Number.isFinite(a);
           const finiteB = Number.isFinite(b);
           if (hasAffine && finiteA && finiteB && Math.abs(b - (alpha * a + beta)) > affineEps) affineOutliers++;
-          const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
+          const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps, isDstFloat);
           const outZero = physZeroB || (rawB === 0 && sameScaling);
           if (finiteB && !outZero) retained++;
           let state = 0;
@@ -266,9 +279,9 @@ function verifyDefacing(input, image, method) {
               }
             } else {
               changed++;
-              if (rawA !== rawB) {
+              if (!sameScaling || rawA !== rawB) {
                 rawChanged++;
-                const srcZero = rawA === 0 || isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps);
+                const srcZero = isPhysicallyZero(rawA, a, source.sclSlope, source.sclInter, maxZeroEps, isSrcFloat);
                 const droppedToZero = (rawB === 0 && sameScaling) || (physZeroB && Math.abs(b) <= Math.abs(a) * 0.01);
                 if (!srcZero && droppedToZero && Math.abs(a) >= significantFloor) {
                   const normRawB = rawB === 0 ? 0 : rawB;
@@ -333,7 +346,7 @@ function verifyDefacing(input, image, method) {
         uniqueCounts[u]++;
       }
     }
-    const isContinuousFloat = isFloatType && hasNonIntegerFloat && uniqueLen * 2 > zeroed;
+    const isContinuousFloat = isSrcFloat && hasNonIntegerFloat && uniqueLen * 2 > zeroed;
     let overlapZeroed = 0;
     if (!isContinuousFloat) {
       if (uniqueLen > 0 && retained > 0) {
@@ -343,9 +356,9 @@ function verifyDefacing(input, image, method) {
         for (let z = 0; z < output.nz && matchedCount < uniqueLen; z++) {
           for (let y = 0; y < output.ny && matchedCount < uniqueLen; y++) {
             const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
-            let src = source.voxOffset + index * stride;
-            for (let x = 0; x < output.nx && matchedCount < uniqueLen; x++, src += stride, scanDest += stride) {
-              const rawA = before[reader](src, source.littleEndian);
+            let src = source.voxOffset + index * srcStride;
+            for (let x = 0; x < output.nx && matchedCount < uniqueLen; x++, src += srcStride, scanDest += dstStride) {
+              const rawA = before[srcReader](src, source.littleEndian);
               const a = rawA * source.sclSlope + source.sclInter;
               if (!Number.isFinite(a)) continue;
               const key = a === 0 ? 0 : a;
@@ -360,10 +373,10 @@ function verifyDefacing(input, image, method) {
                 else hi = mid - 1;
               }
               if (found < 0 || matched[found]) continue;
-              const rawB = after[reader](scanDest, output.littleEndian);
+              const rawB = after[dstReader](scanDest, output.littleEndian);
               const b = rawB * output.sclSlope + output.sclInter;
               if (!Number.isFinite(b)) continue;
-              const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
+              const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps, isDstFloat);
               const outZero = physZeroB || (rawB === 0 && sameScaling);
               if (outZero) continue;
               if ((rawA === rawB && sameScaling) || (sameScaling && a === b)) {
@@ -403,15 +416,15 @@ function verifyDefacing(input, image, method) {
         for (let z = 0; z < output.nz; z++) {
           for (let y = 0; y < output.ny; y++) {
             const index = dx + source.nx * (dy + y + source.ny * (dz + z + source.nz * frame));
-            let src = source.voxOffset + index * stride;
-            for (let x = 0; x < output.nx; x++, src += stride, scanDest += stride) {
-              const rawA = before[reader](src, source.littleEndian);
+            let src = source.voxOffset + index * srcStride;
+            for (let x = 0; x < output.nx; x++, src += srcStride, scanDest += dstStride) {
+              const rawA = before[srcReader](src, source.littleEndian);
               const a = rawA * source.sclSlope + source.sclInter;
               if (!Number.isFinite(a)) continue;
-              const rawB = after[reader](scanDest, output.littleEndian);
+              const rawB = after[dstReader](scanDest, output.littleEndian);
               const b = rawB * output.sclSlope + output.sclInter;
               if (!Number.isFinite(b)) continue;
-              const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps);
+              const physZeroB = isPhysicallyZero(rawB, b, output.sclSlope, output.sclInter, maxZeroEps, isDstFloat);
               const outZero = physZeroB || (rawB === 0 && sameScaling);
               if (outZero) continue;
               const sameVal = (rawA === rawB && sameScaling) || (sameScaling && a === b)
@@ -518,9 +531,13 @@ async function processSeries(item, options) {
         continue;
       }
       if (rawEntries) {
+        const manufacturer = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            && typeof parsed.Manufacturer === 'string' && TECHNICAL_FIELDS.Manufacturer(parsed.Manufacturer)
+          ? parsed.Manufacturer.trim().toLowerCase()
+          : '';
         for (const entry of rawEntries) {
           const wrapped = wrapSidecarEntry(entry);
-          harvestSidecar(wrapped, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode });
+          harvestSidecar(wrapped, options.ledger, { allowPatientIdAsCode: options.allowPatientIdAsCode, manufacturer });
           if (hasBurnedInAnnotation(wrapped)) sidecarFailure = new SeriesError('unsafe-source');
         }
       }
@@ -539,12 +556,14 @@ async function processSeries(item, options) {
       if (hasDuplicates) sidecarFailure ??= new SeriesError('invalid-sidecar');
     }
     if (sidecarFailure) throw sidecarFailure;
+    stage = 'invalid-sidecar';
+    const exportVolumes = selectExportVolumes(volumes, item.series.modality);
     const files = [];
     const keptDatesByPath = new Map();
     const rawGradientsByPath = new Map();
     const defacedFlags = [];
     const audit = { removedFields: [], keptExemptFields: [], keptFreeTextTokens: [] };
-    for (const original of volumes) {
+    for (const original of exportVolumes) {
       signal?.throwIfAborted();
       stage = 'defacing-failed';
       const final = await defaceVolume(original, item, driver, options);
@@ -559,10 +578,11 @@ async function processSeries(item, options) {
       for (const file of result.files) keptDatesByPath.set(file.path, scanDates);
       for (const key of Object.keys(audit)) audit[key].push(...result[key]);
     }
-    const defaced = volumes.length > 0 && defacedFlags.every(Boolean);
+    const defaced = exportVolumes.length > 0 && defacedFlags.every(Boolean);
     return { files, keptDatesByPath, rawGradientsByPath, ...audit, defaced };
   } catch (error) {
     if (error instanceof SeriesError || error instanceof ResidualIdentifierError || error?.name === 'AbortError') throw error;
+    if (error?.code === 'UNEQUAL_SLICE_SPACING') throw new SeriesError('unequal-slice-spacing');
     throw new SeriesError(stage === 'invalid-sidecar' && error.code === 'UNSUPPORTED_SUFFIX' ? 'unsupported-suffix' : stage);
   } finally {
     if (driver.dispose) await driver.dispose();
@@ -635,6 +655,7 @@ async function exportStudy(options, sink) {
       row.status = error instanceof ResidualIdentifierError ? 'blocked' : 'failed';
       row.reasonCode = row.status === 'blocked' ? 'residual-identifier'
         : error instanceof SeriesError ? error.reasonCode : 'conversion-failed';
+      if (error instanceof ResidualIdentifierError && error.fields?.length) row.residualFields = error.fields;
     }
     signal?.throwIfAborted();
     // Sink errors and collisions are fatal. Never retry a partial write as a new series.

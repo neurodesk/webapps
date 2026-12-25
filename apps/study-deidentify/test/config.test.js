@@ -444,3 +444,18 @@ test("CT, PET and NM default to included without defacing while XA is locked out
   const xaOnlyPlan = { errors: [], items: [mixedPlan.items[1]] };
   assert.match(runBlockers(xaOnlyPlan, { method: "allineate" })[0], /No supported NIfTI imaging series found/);
 });
+
+test("failureReason names colliding standard residual fields without exposing source values", () => {
+  assert.equal(
+    failureReason({ status: "blocked", reasonCode: "residual-identifier", residualFields: ["Manufacturer"] }),
+    "an original identifier remained in the output (Manufacturer)",
+  );
+  assert.equal(
+    failureReason({ status: "failed", reasonCode: "defacing-datatype" }),
+    "defacing changed the image data type unexpectedly",
+  );
+  assert.equal(
+    failureReason({ status: "failed", reasonCode: "unequal-slice-spacing" }),
+    "missing or unequal slices in source series",
+  );
+});

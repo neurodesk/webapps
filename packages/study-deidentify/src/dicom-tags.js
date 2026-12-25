@@ -208,16 +208,42 @@ const encodings = {
   '': 'ascii', '6': 'ascii', '192': 'utf-8', '100': 'windows-1252',
   '101': 'iso-8859-2', '109': 'iso-8859-3', '110': 'iso-8859-4',
   '126': 'iso-8859-7', '127': 'iso-8859-6', '144': 'iso-8859-5', '148': 'windows-1254',
+  '166': 'windows-874',
+  '13': 'iso-2022-jp', '87': 'iso-2022-jp', '159': 'iso-2022-jp',
+  '149': 'iso-2022-kr',
+  '58': 'gb18030', 'gb18030': 'gb18030', 'gbk': 'gbk',
 };
 
 function resolveCharset(specificCharacterSet = '') {
   const parts = String(specificCharacterSet ?? '').split('\\').map(part => part.trim()).filter(Boolean);
   if (!parts.length) return 'ascii';
+  let chosen = null;
   for (const part of parts) {
-    const id = part.replace(/^ISO[_\s]+(?:2022\s+)?IR\s*/i, '').replace(/^ASCII$/i, '');
-    if (Object.hasOwn(encodings, id)) return encodings[id];
+    const id = part.replace(/^ISO[_\s]+(?:2022\s+)?IR\s*/i, '').replace(/^ASCII$/i, '').toLowerCase();
+    if (!Object.hasOwn(encodings, id)) return null;
+    const enc = encodings[id];
+    if (enc === 'iso-2022-jp' || enc === 'iso-2022-kr') chosen = enc;
+    else if (chosen === null || chosen === 'ascii') chosen = enc;
   }
-  return null;
+  return chosen;
+}
+
+// DICOM ISO 2022 IR 149 (Korean) designates KS X 1001 into G1 via ESC $ ) C with high-bit
+// bytes (identical to EUC-KR). Strip the designation escapes and decode via TextDecoder('euc-kr').
+function decodeIso2022Kr(bytes) {
+  const stripped = [];
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] === 0x1b && i + 3 < bytes.length && bytes[i + 1] === 0x24 && bytes[i + 2] === 0x29 && bytes[i + 3] === 0x43) {
+      i += 3;
+      continue;
+    }
+    if (bytes[i] === 0x1b && i + 2 < bytes.length && bytes[i + 1] === 0x28 && bytes[i + 2] === 0x42) {
+      i += 2;
+      continue;
+    }
+    stripped.push(bytes[i]);
+  }
+  return new TextDecoder('euc-kr', { fatal: true }).decode(new Uint8Array(stripped));
 }
 
 export function decodeDicomText(element, specificCharacterSet = '', { binary = false } = {}) {
@@ -234,10 +260,18 @@ export function decodeDicomText(element, specificCharacterSet = '', { binary = f
   const encoding = resolveCharset(specificCharacterSet);
   let text = rawLatin1;
   let unsupportedCharset = !binary && !encoding;
-  if (!binary && encoding && /[\u0080-\uffff]/.test(rawLatin1)) {
+  const isIso2022 = encoding === 'iso-2022-jp' || encoding === 'iso-2022-kr';
+  const needsDecode = (isIso2022 && rawLatin1.includes('\u001b')) || /[\u0080-\uffff]/.test(rawLatin1);
+  if (!binary && encoding && needsDecode) {
     try {
-      if (encoding === 'ascii') unsupportedCharset = true;
-      else text = new TextDecoder(encoding, { fatal: true }).decode(Uint8Array.from(rawLatin1, c => c.charCodeAt(0)));
+      if (encoding === 'ascii') {
+        unsupportedCharset = true;
+      } else {
+        const rawBytes = Uint8Array.from(rawLatin1, c => c.charCodeAt(0));
+        text = encoding === 'iso-2022-kr'
+          ? decodeIso2022Kr(rawBytes)
+          : new TextDecoder(encoding, { fatal: true }).decode(rawBytes);
+      }
     } catch {
       unsupportedCharset = true;
     }

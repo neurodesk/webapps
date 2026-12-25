@@ -9,6 +9,59 @@ export { ResidualIdentifierError };
 const encoder = new TextEncoder();
 const textFile = (path, text) => ({ path, bytes: encoder.encode(text) });
 
+const ROI_SUFFIX = /_ROI(?:\d+|_\d+)?$/i;
+const TILT_SUFFIX = /_Tilt(?:_Eq)?(?:_\d+)?$/i;
+const EQ_SUFFIX = /_Eq(?:_\d+)?$/i;
+
+/**
+ * Filter dcm2niix companion outputs after all sidecars have been harvested:
+ * - drop `_ROI` overlay masks when main image(s) exist (overlays may carry burned-in text)
+ * - for gantry-tilted CT, export the tilt-corrected `_Tilt` volume under the clean base name
+ * - refuse remaining `_Eq` outputs with a dedicated `UNEQUAL_SLICE_SPACING` code
+ */
+export function selectExportVolumes(volumes, modality = 'MR') {
+  const nonRoi = volumes.filter(v => !ROI_SUFFIX.test(v.suffix ?? ''));
+  let active = nonRoi.length ? nonRoi : volumes;
+  if (String(modality ?? '').trim().toUpperCase() === 'CT' && active.some(v => TILT_SUFFIX.test(v.suffix ?? ''))) {
+    const tiltByBase = new Map();
+    for (const v of active) {
+      const suffix = v.suffix ?? '';
+      if (!TILT_SUFFIX.test(suffix)) continue;
+      const base = suffix.replace(TILT_SUFFIX, '');
+      tiltByBase.set(base, (tiltByBase.get(base) ?? 0) + 1);
+    }
+    const unambiguous = new Set([...tiltByBase].filter(([, count]) => count === 1).map(([base]) => base));
+    if (unambiguous.size) {
+      const baseBySuffix = new Map();
+      for (const v of active) {
+        const suffix = v.suffix ?? '';
+        if (unambiguous.has(suffix) && (v.json != null || v.sidecar != null)) baseBySuffix.set(suffix, v);
+      }
+      active = active.flatMap(v => {
+        const suffix = v.suffix ?? '';
+        if (TILT_SUFFIX.test(suffix)) {
+          const base = suffix.replace(TILT_SUFFIX, '');
+          if (!unambiguous.has(base)) return [v];
+          const fallback = v.json == null && v.sidecar == null ? baseBySuffix.get(base) : null;
+          return [{
+            ...v,
+            suffix: base,
+            ...(fallback?.json != null ? { json: fallback.json } : {}),
+            ...(fallback?.sidecar != null ? { sidecar: fallback.sidecar } : {}),
+          }];
+        }
+        const strippedEq = suffix.replace(EQ_SUFFIX, '');
+        if (unambiguous.has(suffix) || unambiguous.has(strippedEq)) return [];
+        return [v];
+      });
+    }
+  }
+  if (active.some(v => EQ_SUFFIX.test(v.suffix ?? ''))) {
+    throw Object.assign(new Error('Missing or unequal slices in source series.'), { code: 'UNEQUAL_SLICE_SPACING' });
+  }
+  return active;
+}
+
 function outputBase(item, suffix) {
   const match = /^(?:_e([1-9]\d*))?(_ph)?$/.exec(suffix);
   if (!match) throw Object.assign(new Error('Unsupported converter suffix.'), { code: 'UNSUPPORTED_SUFFIX' });
@@ -63,7 +116,7 @@ export async function seriesOutputs(item, volume, options = {}) {
     : scrubbed.keptDates;
   for (const file of [...rawGradientFiles, ...files]) {
     const matches = scanResidual(file, ledger, { policy, keptDates: scanDates, uncompressed: image });
-    if (matches.length) throw new ResidualIdentifierError();
+    if (matches.length) throw new ResidualIdentifierError(matches.map(m => m.field));
   }
   return { files, rawGradientFiles, ...scrubbed };
 }
@@ -77,7 +130,8 @@ export function datasetFiles(items, { layout = 'bids', datasetName, ledger } = {
     textFile('participants.tsv', ['participant_id', ...subjects].join('\n') + '\n'),
   ];
   for (const file of files) {
-    if (scanResidual(file, ledger).length) throw new ResidualIdentifierError();
+    const matches = scanResidual(file, ledger);
+    if (matches.length) throw new ResidualIdentifierError(matches.map(m => m.field));
   }
   return files;
 }

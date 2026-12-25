@@ -1,4 +1,12 @@
 import { METHODS } from '@neurodesk/deface';
+import { DICOM_TAGS } from './dicom-tags.js';
+import { TECHNICAL_FIELDS } from './metadata.js';
+
+const safeResidualField = value => typeof value === 'string' && (
+  RESIDUAL_LOCATIONS.includes(value)
+  || Object.hasOwn(TECHNICAL_FIELDS, value)
+  || [...DICOM_TAGS.values()].some(spec => spec.keyword === value)
+);
 
 // The report's own vocabulary. This package writes these keys and values; none of them is text
 // from a source file. The residual scan must not read them as identifiers: dcm2niix writes
@@ -6,10 +14,12 @@ import { METHODS } from '@neurodesk/deface';
 // every undefaced export, and a scan dated like the package version would match the version.
 // A closed field holding anything else is scanned like any other text.
 export const REASON_CODES = Object.freeze([
-  'conversion-failed', 'defacing-failed', 'defacing-unchanged', 'defacing-geometry',
-  'undefaced-not-allowed', 'residual-identifier', 'unsafe-source', 'unsupported-suffix', 'invalid-sidecar',
+  'conversion-failed', 'defacing-failed', 'defacing-unchanged', 'defacing-geometry', 'defacing-datatype',
+  'undefaced-not-allowed', 'residual-identifier', 'unsafe-source', 'unsupported-suffix',
+  'unequal-slice-spacing', 'invalid-sidecar',
 ]);
 export const REPORT_TSV_HEADER = 'participant\tsession\tstatus\tdefaced\toutputs';
+export const RESIDUAL_LOCATIONS = Object.freeze(['NIfTI header', 'output path', 'gradients']);
 
 const oneOf = (...values) => value => values.includes(value);
 const flag = value => typeof value === 'boolean';
@@ -32,6 +42,7 @@ const closed = [
     status: seriesStatus, reasonCode: value => value === null || REASON_CODES.includes(value),
     method: value => value === 'none' || Object.hasOwn(METHODS, value),
     defaced: flag, reviewRequired: flag, removedCount: count, keptExemptCount: count,
+    residualFields: value => Array.isArray(value) && value.every(safeResidualField),
   },
 ];
 // Keys that hold source-derived values, which are always scanned; the keys themselves are ours.

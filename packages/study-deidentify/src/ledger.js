@@ -6,9 +6,10 @@ import { normalizeDob } from './mapping.js';
 import { REPORT_TSV_HEADER, isClosedReportValue, isReportKey, reportTableCells } from './report-schema.js';
 
 export class ResidualIdentifierError extends Error {
-  constructor() {
+  constructor(fields = []) {
     super('A residual identifier blocked export.');
     this.name = 'ResidualIdentifierError';
+    this.fields = [...new Set(fields)].filter(Boolean);
   }
 }
 
@@ -362,10 +363,10 @@ export function scanResidual(input, ledger, options = {}) {
   if (!ledger?.contains) throw new Error('A residual identifier ledger is required.');
   const path = options.path ?? input?.path ?? '';
   const findings = [];
-  function check(value, location, allowedDate) {
-    if (ledger.contains(value, allowedDate)) findings.push({ location });
+  function check(value, location, allowedDate, field = null) {
+    if (ledger.contains(value, allowedDate)) findings.push(field ? { location, field } : { location });
   }
-  check(path, 'path', { isPath: true });
+  check(path, 'path', { isPath: true }, 'output path');
   let data = input;
   if (input?.path && (input.bytes !== undefined || input.text !== undefined)) data = input.bytes ?? input.text;
   else if (input?.sidecar && input.keptDates) data = input.sidecar;
@@ -373,7 +374,7 @@ export function scanResidual(input, ledger, options = {}) {
   if (data instanceof Uint8Array) {
     if (/\.nii(\.gz)?$/i.test(path)) {
       const bytes = options.uncompressed ?? (/\.gz$/i.test(path) ? gunzipSync(data) : data);
-      for (const text of headerText(bytes)) check(text, 'header', { denyCodeWaiver: true });
+      for (const text of headerText(bytes)) check(text, 'header', { denyCodeWaiver: true }, 'NIfTI header');
       return findings;
     }
     data = new TextDecoder('utf-8', { fatal: true }).decode(data);
@@ -390,11 +391,11 @@ export function scanResidual(input, ledger, options = {}) {
     const tokens = data.trim() ? data.trim().split(/\s+/) : [];
     const numeric = tokens.length > 0 && tokens.every(tok => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(tok) && Number.isFinite(Number(tok)));
     if (numeric) {
-      check(data, 'content', { physicsValue: true, multiTokenOnly: true, denyCodeWaiver: true });
+      check(data, 'content', { physicsValue: true, multiTokenOnly: true, denyCodeWaiver: true }, 'gradients');
       for (const tok of tokens) {
         const num = Number(tok);
         const isSmallFraction = tok.includes('.') && Math.abs(num) < 10;
-        check(tok, 'content', { physicsValue: true, isSmallFraction, denyCodeWaiver: true });
+        check(tok, 'content', { physicsValue: true, isSmallFraction, denyCodeWaiver: true }, 'gradients');
       }
       return findings;
     }
@@ -405,9 +406,9 @@ export function scanResidual(input, ledger, options = {}) {
   const mode = actions.dates;
   const report = path === 'deidentification_report.json';
   const datasetDesc = path === 'dataset_description.json';
-  function visit(value, depth = 0, ctx = null) {
+  function visit(value, depth = 0, ctx = null, field = null) {
     if (!value || typeof value !== 'object') {
-      check(value, 'content', ctx);
+      check(value, 'content', ctx, field);
       return;
     }
     for (const [key, child] of Object.entries(value)) {
@@ -418,15 +419,16 @@ export function scanResidual(input, ledger, options = {}) {
       // Vendor private headers spell out field names such as EchoTime; a key this
       // package writes itself is vocabulary, so only its value is scanned.
       const ownKey = !report && !datasetDesc && depth === 0 && !Array.isArray(value) && isSidecarKey(key);
+      const safeField = ownKey || reportKey || datasetKey ? key : field;
       if (!Array.isArray(value) && !reportKey && !datasetKey && !ownKey) check(key, 'key', { denyCodeWaiver: true });
       if (reportKey && isClosedReportValue(key, child, depth)) continue;
       if (report && depth === 2 && key === 'outputs' && Array.isArray(child)) {
-        for (const outPath of child) check(outPath, 'content', { isPath: true });
+        for (const outPath of child) check(outPath, 'content', { isPath: true }, 'output path');
         continue;
       }
       if (datasetDesc && depth === 0) {
         if ((key === 'BIDSVersion' && child === '1.10.0') || (key === 'DatasetType' && child === 'raw')) continue;
-        check(child, 'content', { denyCodeWaiver: true });
+        check(child, 'content', { denyCodeWaiver: true }, key);
         continue;
       }
       if (!report && depth === 0) {
@@ -434,12 +436,12 @@ export function scanResidual(input, ledger, options = {}) {
           const nums = Array.isArray(child) ? child : [child];
           for (const num of nums) {
             const isSmallFraction = typeof num === 'number' && !Number.isInteger(num) && Math.abs(num) < 10;
-            check(num, 'content', { physicsValue: true, isSmallFraction, denyCodeWaiver: true });
+            check(num, 'content', { physicsValue: true, isSmallFraction, denyCodeWaiver: true }, safeField);
           }
           continue;
         }
         if (key === 'ConversionSoftwareVersion' && typeof child === 'string' && softwareVersionPattern.test(child.trim())) {
-          check(child, 'content', { technicalVersion: true, denyCodeWaiver: true });
+          check(child, 'content', { technicalVersion: true, denyCodeWaiver: true }, safeField);
           continue;
         }
         if (actions.uids === 'replace_consistent' && typeof child === 'string'
@@ -449,22 +451,22 @@ export function scanResidual(input, ledger, options = {}) {
             && typeof child === 'string' && /^ACC-[a-f\d]{12}$/i.test(child)) continue;
         // Custom can keep institution fields. Every other source value still blocks them.
         if (actions.institution === false && institutionKeys().has(key) && typeof child === 'string') {
-          if (ledger.contains(child, { denyCodeWaiver: true }, keptInstitutionSources())) findings.push({ location: 'content' });
+          if (ledger.contains(child, { denyCodeWaiver: true }, keptInstitutionSources())) findings.push({ location: 'content', field: key });
           continue;
         }
       }
       if (!report && depth === 0 && options.policy?.keepExtra?.includes(key)) {
-        check(child, 'content', { keepExtraKey: key, denyCodeWaiver: true });
+        check(child, 'content', { keepExtraKey: key, denyCodeWaiver: true }, key);
         continue;
       }
       const dateField = dateKeys.has(key) || (key === 'AcquisitionDateTime' && actions.times === 'date_only');
       const permitted = !report && depth === 0 && dateField && keptDates[key] === child
         && ((mode === 'keep' && child === normalizeDicomDate(child)) || (mode === 'year_only' && /^\d{4}$/.test(child)));
-      if (permitted) check(child, 'content', { date: child, denyCodeWaiver: true });
+      if (permitted) check(child, 'content', { date: child, denyCodeWaiver: true }, safeField);
       else {
         const allowCode = (report && depth === 2 && key === 'participant')
           || (!report && depth === 0 && key === 'PatientID' && actions.patientId === 'replace_research_id');
-        visit(child, depth + 1, allowCode ? null : { denyCodeWaiver: true });
+        visit(child, depth + 1, allowCode ? null : { denyCodeWaiver: true }, safeField);
       }
     }
   }
