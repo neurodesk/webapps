@@ -280,11 +280,13 @@ export function createSuperimposeViewer(canvas, {
   let panY = 0;
 
   let dragging = null; // { id, timepoint, inverseFromT1Point }
+  let pendingHit = null; // { id, timepoint, inverseFromT1Point, startX, startY }
   let panning = null; // { startX, startY, origPanX, origPanY, moved }
   let pointerImg = null;
   let isTouch = false;
 
   const HIT_RADIUS_CSS = 14;
+  const DRAG_THRESHOLD_CSS = 3;
 
   function referenceSize() {
     if (t1Buf) return { width: t1Buf.width, height: t1Buf.height };
@@ -696,13 +698,13 @@ export function createSuperimposeViewer(canvas, {
       const hit = findHitLandmark(event.clientX, event.clientY, state);
       if (hit) {
         canvas.setPointerCapture?.(event.pointerId);
-        dragging = {
+        pendingHit = {
           id: hit.id,
           timepoint: hit.timepoint,
           inverseFromT1Point: state.registration?.inverseFromT1Point ?? null,
+          startX: event.clientX,
+          startY: event.clientY,
         };
-        onSelectLandmark?.(hit.id, hit.timepoint);
-        render();
         return;
       }
     }
@@ -721,6 +723,23 @@ export function createSuperimposeViewer(canvas, {
     if (!t1Buf && !t2Buf) return;
     const pos = clientToBaseCoords(event.clientX, event.clientY);
     pointerImg = pos;
+
+    if (pendingHit) {
+      const moved = Math.hypot(event.clientX - pendingHit.startX, event.clientY - pendingHit.startY);
+      if (moved >= DRAG_THRESHOLD_CSS) {
+        dragging = {
+          id: pendingHit.id,
+          timepoint: pendingHit.timepoint,
+          inverseFromT1Point: pendingHit.inverseFromT1Point,
+        };
+        pendingHit = null;
+        onSelectLandmark?.(dragging.id, dragging.timepoint);
+        const mapped = mapBaseToTimepoint(pos, dragging.timepoint, dragging.inverseFromT1Point);
+        onMoveLandmark?.(dragging.id, dragging.timepoint, mapped);
+        render();
+      }
+      return;
+    }
 
     if (dragging) {
       const mapped = mapBaseToTimepoint(pos, dragging.timepoint, dragging.inverseFromT1Point);
@@ -747,6 +766,29 @@ export function createSuperimposeViewer(canvas, {
   }
 
   function onPointerUp(event) {
+    if (pendingHit) {
+      const hitInfo = pendingHit;
+      pendingHit = null;
+      canvas.releasePointerCapture?.(event.pointerId);
+      if (event.type !== "pointercancel" && !isBusy()) {
+        const state = getState();
+        const pos = clientToBaseCoords(event.clientX, event.clientY);
+        const tp =
+          state.activeTimepoint === "t2" && t2Buf
+            ? "t2"
+            : t1Buf
+              ? "t1"
+              : "t2";
+        if (state.activeLandmarkId && onPlaceLandmark) {
+          const mapped = mapBaseToTimepoint(pos, tp, state.registration?.inverseFromT1Point ?? null);
+          onPlaceLandmark(state.activeLandmarkId, tp, mapped);
+        } else {
+          onSelectLandmark?.(hitInfo.id, hitInfo.timepoint);
+        }
+        render();
+      }
+      return;
+    }
     if (dragging) {
       dragging = null;
       canvas.releasePointerCapture?.(event.pointerId);

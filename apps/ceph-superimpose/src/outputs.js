@@ -39,7 +39,7 @@ function serializeRegistration(reg) {
   };
 }
 
-export function buildPancherzCsv(analysis) {
+export function buildPancherzCsv(analysis, landmarkReview = null) {
   const headers = [
     "section",
     "id",
@@ -164,6 +164,24 @@ export function buildPancherzCsv(analysis) {
     ]);
   }
 
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "provenance",
+      "landmark_review",
+      "Landmark review status",
+      "Provenance",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      landmarkReview.status,
+      landmarkReview.warning,
+    ]);
+  }
+
   return buildCsv(headers, rows);
 }
 
@@ -174,11 +192,12 @@ export function buildOutputFiles(
     t2Info,
     landmarksT1,
     landmarksT2,
+    landmarkReview = null,
     settings,
     overlayPngBytes,
   },
 ) {
-  const csvText = buildPancherzCsv(analysis);
+  const csvText = buildPancherzCsv(analysis, landmarkReview);
 
   const record = buildProvenanceReport({
     app: APP.id,
@@ -225,6 +244,16 @@ export function buildOutputFiles(
       calibrated: analysis.calibrated,
       unit: analysis.unit,
       status: analysis.status,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       registration: serializeRegistration(analysis.registration),
       cranialBaseRegistration: serializeRegistration(analysis.cranialBaseRegistration),
       pancherz: {

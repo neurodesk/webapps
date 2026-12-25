@@ -297,6 +297,58 @@ test("overlays, landmark list, and output file builders produce complete artifac
   assert.equal(record.results.calibrated, true);
 });
 
+test("anisotropic DICOM pixel spacing preserves exact physical angles, distances, and anisotropy warning", () => {
+  const isoCal = calibrationFromDicomMeta({ pixelSpacing: [0.5, 0.5] });
+  const isoRes = computeCephalometricAnalysis(truthLandmarks, isoCal, { preset: "all" });
+
+  // Halve y coordinates to simulate 2:1 row anisotropy (row=1.0 mm/px, col=0.5 mm/px)
+  const squashed = {};
+  for (const [id, pt] of Object.entries(truthLandmarks)) {
+    squashed[id] = { x: pt.x, y: pt.y * 0.5 };
+  }
+  const anisoMetaCal = calibrationFromDicomMeta({ pixelSpacing: [1.0, 0.5] });
+  const resolved = resolveCalibration({ pixelsPerMm: 0, dicomCalibration: anisoMetaCal });
+  assert.equal(resolved.anisotropic, true);
+  assert.match(resolved.note, /anisotropic/i);
+
+  const anisoRes = computeCephalometricAnalysis(squashed, resolved, { preset: "all" });
+  assert.equal(anisoRes.calibrated, true);
+  assert.equal(anisoRes.anisotropic, true);
+  assert.ok(anisoRes.warnings.some((w) => /anisotropic/i.test(w)));
+
+  const isoMap = mapById(isoRes.measures);
+  const anisoMap = mapById(anisoRes.measures);
+  for (const spec of CEPH_MEASURE_SPECS) {
+    assert.ok(
+      Math.abs(isoMap[spec.id].value - anisoMap[spec.id].value) < 1e-6,
+      `anisotropic mismatch for ${spec.id}: iso=${isoMap[spec.id].value}, aniso=${anisoMap[spec.id].value}`,
+    );
+  }
+  assert.equal(anisoRes.summary.skeletalClass, isoRes.summary.skeletalClass);
+
+  const { landmarksPayload, csvText, record } = buildOutputFiles(anisoRes, {
+    inputName: "ceph_aniso.dcm",
+    width: phantom.width,
+    height: Math.round(phantom.height / 2),
+    format: "dicom",
+    landmarks: squashed,
+    landmarkReview: {
+      status: "template-unreviewed",
+      placedCount: 0,
+      totalCount: 21,
+      untouchedLandmarks: ["S", "N"],
+      hasUntouched: true,
+      warning: "Template positions, not reviewed: S, N",
+    },
+    settings: readSettings({ preset: "all", pixelsPerMm: 0 }),
+    annotatedPngBytes: phantom.png,
+  });
+  assert.ok(Math.abs(landmarksPayload.landmarks.S.yMm - truthLandmarks.S.y * 0.5) < 1e-2);
+  assert.equal(landmarksPayload.landmarkReview.status, "template-unreviewed");
+  assert.equal(record.results.landmarkReview.status, "template-unreviewed");
+  assert.match(csvText, /landmark_review.*template-unreviewed/);
+});
+
 test("calibrated Aariz clinical starter landmarks reproduce skeletal Class II cephalometry at 10 px/mm", () => {
   const cal = resolveCalibration({ pixelsPerMm: 10.0 });
   const res = computeCephalometricAnalysis(CLINICAL_AARIZ_LANDMARKS, cal, { preset: "all" });

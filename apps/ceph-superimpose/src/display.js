@@ -53,7 +53,7 @@ export function renderSuperimposeReport(container, run) {
 
   for (const msg of analysis.warnings ?? []) {
     const alert = doc.createElement("p");
-    alert.className = "nd-message info";
+    alert.className = "nd-message warning";
     alert.textContent = msg;
     stack.append(alert);
   }

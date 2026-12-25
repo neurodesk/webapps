@@ -330,3 +330,52 @@ test("uncalibrated mode preserves px units with status 'uncalibrated-px' and nev
   assert.equal(partial.status, "uncalibrated-px");
   assert.ok(partial.warnings.length >= 1);
 });
+
+test("uncalibrated T1/T2 with unequal pixel scales emit scale-mismatch warning while matching scales stay clean", () => {
+  const phantom = generateSerialCephPairPhantom();
+  const halfT2 = scaleLandmarks(phantom.t2.landmarks, 0.5);
+
+  const mismatch = computeSuperimposition({
+    landmarksT1: phantom.t1.landmarks,
+    landmarksT2: halfT2,
+    method: "cranial-base-kabsch",
+    calibrationT1: uncalibrated(),
+    calibrationT2: uncalibrated(),
+    imageSizeT1: { width: phantom.t1.width, height: phantom.t1.height },
+    imageSizeT2: { width: Math.round(phantom.t2.width / 2), height: Math.round(phantom.t2.height / 2) },
+  });
+  assert.ok(
+    mismatch.warnings.some((w) => /different pixel scales/i.test(w) && /S–N/i.test(w)),
+    `expected scale-mismatch warning, got ${JSON.stringify(mismatch.warnings)}`,
+  );
+
+  // Ordinary control: uncalibrated pair with same image size and same S-N length gets no scale-mismatch warning
+  const matched = computeSuperimposition({
+    landmarksT1: phantom.t1.landmarks,
+    landmarksT2: phantom.t2.landmarks,
+    method: "cranial-base-kabsch",
+    calibrationT1: uncalibrated(),
+    calibrationT2: uncalibrated(),
+    imageSizeT1: { width: phantom.t1.width, height: phantom.t1.height },
+    imageSizeT2: { width: phantom.t2.width, height: phantom.t2.height },
+  });
+  assert.equal(matched.warnings.some((w) => /different pixel scales/i.test(w)), false);
+});
+
+test("opposite-facing cephalograms (right-facing T1 vs left-facing T2) are refused with an actionable error", () => {
+  const phantom = generateSerialCephPairPhantom();
+  const cal = calibrationFromPixelsPerMm(phantom.t1.pxPerMm);
+  const leftFacingT2 = mirrorLandmarks(phantom.t2.landmarks, phantom.t2.width);
+
+  assert.throws(
+    () =>
+      computeSuperimposition({
+        landmarksT1: phantom.t1.landmarks,
+        landmarksT2: leftFacingT2,
+        method: "cranial-base-kabsch",
+        calibrationT1: cal,
+        calibrationT2: cal,
+      }),
+    /Baseline T1 faces right while Follow-up T2 faces left.*Flip Follow-up T2 horizontally/i,
+  );
+});

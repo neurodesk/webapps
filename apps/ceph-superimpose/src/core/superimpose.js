@@ -124,7 +124,7 @@ export function resolvePairCalibration(calibrationT1, calibrationT2) {
  * Auto-detect lateral cephalogram facing direction from S->N (+1 = right, -1 = left).
  * Fallback to Po->Or if S or N are missing or vertically aligned.
  */
-export function detectFacingSign(landmarks) {
+export function detectFacingSignStrict(landmarks) {
   const s = validPoint(landmarks, "S");
   const n = validPoint(landmarks, "N");
   if (s && n && Math.abs(n.x - s.x) > 1e-6) {
@@ -135,7 +135,11 @@ export function detectFacingSign(landmarks) {
   if (po && or && Math.abs(or.x - po.x) > 1e-6) {
     return or.x >= po.x ? 1 : -1;
   }
-  return 1;
+  return null;
+}
+
+export function detectFacingSign(landmarks) {
+  return detectFacingSignStrict(landmarks) ?? 1;
 }
 
 /**
@@ -271,6 +275,15 @@ export function computeRegistration(
   const methodDef = METHOD_MAP[method];
   if (!methodDef) {
     throw new Error(`Unsupported registration method: ${method}`);
+  }
+  const facingT1 = detectFacingSignStrict(landmarksT1);
+  const facingT2 = detectFacingSignStrict(landmarksT2);
+  if (facingT1 !== null && facingT2 !== null && facingT1 !== facingT2) {
+    const dir1 = facingT1 > 0 ? "right" : "left";
+    const dir2 = facingT2 > 0 ? "right" : "left";
+    throw new Error(
+      `Baseline T1 faces ${dir1} while Follow-up T2 faces ${dir2}. Flip Follow-up T2 horizontally so both radiographs face the same direction, or verify S and N landmark placement.`,
+    );
   }
   const safeScale = Number.isFinite(scaleRatio) && scaleRatio > 0 ? scaleRatio : 1;
 
@@ -719,12 +732,64 @@ export function computeSuperimposition({
   method = "cranial-base-kabsch",
   calibrationT1 = null,
   calibrationT2 = null,
+  imageSizeT1 = null,
+  imageSizeT2 = null,
 }) {
+  const facingT1 = detectFacingSignStrict(landmarksT1);
+  const facingT2 = detectFacingSignStrict(landmarksT2);
+  if (facingT1 !== null && facingT2 !== null && facingT1 !== facingT2) {
+    const dir1 = facingT1 > 0 ? "right" : "left";
+    const dir2 = facingT2 > 0 ? "right" : "left";
+    throw new Error(
+      `Baseline T1 faces ${dir1} while Follow-up T2 faces ${dir2}. Flip Follow-up T2 horizontally so both radiographs face the same direction, or verify S and N landmark placement.`,
+    );
+  }
+
   const pairCal = resolvePairCalibration(calibrationT1, calibrationT2);
   const warnings = [];
   if (pairCal.warning) warnings.push(pairCal.warning);
 
-  const facingSign = detectFacingSign(landmarksT1);
+  // When neither side is calibrated, flag clearly unequal image dimensions or S-N pixel lengths
+  // (>10% relative difference; normal longitudinal cranial-base S-N growth is typically 2-6%).
+  const SCALE_DIFF_WARN_THRESHOLD = 0.1;
+  if (!pairCal.calibrated && !pairCal.warning) {
+    const s1 = validPoint(landmarksT1, "S");
+    const n1 = validPoint(landmarksT1, "N");
+    const s2 = validPoint(landmarksT2, "S");
+    const n2 = validPoint(landmarksT2, "N");
+    const sn1 = s1 && n1 ? dist2d(s1, n1) : null;
+    const sn2 = s2 && n2 ? dist2d(s2, n2) : null;
+    const snDiff = sn1 && sn2 && sn1 > 1e-3 && sn2 > 1e-3
+      ? Math.abs(sn1 - sn2) / Math.max(sn1, sn2)
+      : 0;
+    const hasSizes =
+      Number.isFinite(imageSizeT1?.width) && imageSizeT1.width > 0
+      && Number.isFinite(imageSizeT1?.height) && imageSizeT1.height > 0
+      && Number.isFinite(imageSizeT2?.width) && imageSizeT2.width > 0
+      && Number.isFinite(imageSizeT2?.height) && imageSizeT2.height > 0;
+    const dimDiff = hasSizes
+      ? Math.max(
+          Math.abs(imageSizeT1.width - imageSizeT2.width) / Math.max(imageSizeT1.width, imageSizeT2.width),
+          Math.abs(imageSizeT1.height - imageSizeT2.height) / Math.max(imageSizeT1.height, imageSizeT2.height),
+        )
+      : 0;
+    if (dimDiff > SCALE_DIFF_WARN_THRESHOLD || snDiff > SCALE_DIFF_WARN_THRESHOLD) {
+      const details = [];
+      if (hasSizes && dimDiff > SCALE_DIFF_WARN_THRESHOLD) {
+        details.push(
+          `image sizes ${imageSizeT1.width}×${imageSizeT1.height} vs ${imageSizeT2.width}×${imageSizeT2.height} px`,
+        );
+      }
+      if (sn1 && sn2 && snDiff > SCALE_DIFF_WARN_THRESHOLD) {
+        details.push(`S–N lengths ${sn1.toFixed(1)} vs ${sn2.toFixed(1)} px (${(sn1 / sn2).toFixed(2)}×)`);
+      }
+      warnings.push(
+        `Uncalibrated T1 and T2 appear to have different pixel scales (${details.join("; ")}). Superimposition at scale 1 reports resolution or magnification differences as displacements; enter px/mm for both T1 and T2.`,
+      );
+    }
+  }
+
+  const facingSign = facingT1 ?? 1;
   const facing = facingSign >= 0 ? "right" : "left";
 
   const registration = computeRegistration(landmarksT1, landmarksT2, {
