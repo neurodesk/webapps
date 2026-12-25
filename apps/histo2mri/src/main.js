@@ -253,8 +253,6 @@ let busy = false;
 // Set once the user picks a greyscale Colour by hand; until then a result shows in stain colour
 // whenever its colour slide is loaded. A new or removed result clears it.
 let colourChosen = false;
-// Masks still loading: the export waits for them.
-let pendingLoads = 0;
 let current = null;
 let exported = null; // { run, results } of the last export
 let browserRun = null; // { results } of the last in-browser registration: its grid and run log
@@ -331,12 +329,22 @@ function showField(key, file, text) {
 async function openMri(file, signal) {
   const mri = await readMri(file, signal);
   signal?.throwIfAborted();
-  if (!bids.enabled() && state.mri?.file && state.mri.file !== file) prepared.delete(state.mri.file);
+  const before = state.mri;
   mohSourceCache = null;
   state.mri = mri;
   updateGeometry({ recentre: true });
   const spacing = mri.header.voxelSize.map((value) => formatMm(Math.abs(value)));
-  await showVolumes(signal);
+  try {
+    await showVolumes(signal);
+    signal?.throwIfAborted();
+  } catch (error) {
+    // Cancelled while it was drawn: the field never showed it, so the case must not hold it.
+    state.mri = before;
+    updateGeometry({ recentre: true });
+    await showVolumes().catch(() => {});
+    throw error;
+  }
+  if (!bids.enabled() && before?.file && before.file !== file) prepared.delete(before.file);
   showField("mri", file, `${file.name} · ${mri.dims.join("×")} · ${spacing.join("×")} mm`);
   changed();
 }
@@ -359,9 +367,8 @@ async function openHistology(file, signal) {
   await updateStain();
 }
 
+// Runs in the queue, so it never meets a load half done.
 function clearInput(key) {
-  if (busy) return;
-  exampleControl.reset();
   mohSourceCache = null;
   if (key === "mri") {
     if (state.mri?.file) prepared.delete(state.mri.file);
@@ -374,11 +381,34 @@ function clearInput(key) {
     void updateStain();
   }
   showField(key, null);
-  status(key === "mri" ? "MRI removed" : "Histology removed");
+  loaded(key === "mri" ? "MRI removed" : "Histology removed");
   changed();
 }
-$("clearMri").addEventListener("click", () => clearInput("mri"));
-$("clearHistology").addEventListener("click", () => clearInput("histology"));
+for (const [id, key] of [["clearMri", "mri"], ["clearHistology", "histology"]]) {
+  $(id).addEventListener("click", () => {
+    exampleControl.reset();
+    reportFiles(fields[key].input, null, { cancelPending: true });
+    void enqueue(() => clearInput(key));
+  });
+}
+
+// Undo of a page drop hands a field the files it had. Here a file goes where it belongs, whichever
+// field it was dropped on, so the app puts back what the drop replaced instead (undoImport).
+for (const field of [...Object.values(fields), resultField]) {
+  field.input.toggleAttribute("data-queues", true);
+  let undoing = false;
+  field.addEventListener("nd-replace", ({ detail }) => { undoing = Boolean(detail?.undo); });
+  field.addEventListener("change", (event) => {
+    if (!undoing) return;
+    undoing = false;
+    event.stopPropagation();
+    event.target.value = "";
+    if (field.disabled) return;
+    if (withdrawImport()) return status("Queued files removed");
+    current?.abort(); // the drop may still be loading
+    enqueueLoad(Promise.resolve([]), undoImport);
+  }, true);
+}
 
 // Loads run one at a time, so a page drop that fills both fields loads them in turn.
 let queue = Promise.resolve();
@@ -386,6 +416,52 @@ function enqueue(task) {
   const run = queue.then(task);
   queue = run.catch(() => {});
   return run;
+}
+
+// Files that arrive while others load wait for them, and the status bar says so. `files` promises
+// what was dropped or chosen; `load` gets it once the loads before it are done. The returned
+// function takes the files out again if their load has not started, and says whether it did.
+let waitingLoads = 0;
+const failures = []; // why loads failed, said again as the ones that waited behind them end
+function enqueueLoad(files, load) {
+  const waits = busy;
+  let started = false;
+  let withdrawn = false;
+  waitingLoads += 1;
+  if (!busy) setBusy(true, { loadsFiles: true });
+  exampleControl.disabled = true; // also the menu of an example that these files interrupt
+  files.then((dropped) => {
+    const [file, ...more] = dropped.flat();
+    if (waits && !started && !withdrawn && file) status(`Queued: ${file.name}${more.length ? ` and ${more.length} more` : ""}`);
+  }, () => {});
+  void enqueue(async () => {
+    started = true;
+    waitingLoads -= 1;
+    try {
+      if (!withdrawn) await load(await files);
+    } catch (error) {
+      notLoaded(`Could not read the files: ${error.message}`);
+    } finally {
+      if (!waitingLoads) {
+        failures.length = 0;
+        setBusy(false);
+      }
+    }
+  });
+  return () => {
+    withdrawn = !started;
+    return withdrawn;
+  };
+}
+
+function loaded(text, isError = false) {
+  status([text, ...failures].join(" · "), isError || failures.length > 0);
+}
+
+function notLoaded(message, name = "") {
+  loaded(message, true);
+  // Said again beside another file's name, it has to name its own.
+  if (waitingLoads) failures.push(message.includes(name) ? message : `${name}: ${message}`);
 }
 
 // The slide and its preview are read off the page's thread (src/histology-worker.js): a TIFF in
@@ -436,81 +512,104 @@ function joinShares(shares) {
   return { ...info, preview: { width, height, data: previewFromSums(sums, width, height) }, note: "" };
 }
 
-async function perform(message, task) {
+// `loadsFiles`: the file fields stay open, since enqueueLoad takes what they get after this task.
+async function perform(message, task, { loadsFiles = false } = {}) {
   const controller = new AbortController();
   current = controller;
-  setBusy(true);
+  setBusy(true, { loadsFiles });
   progress.begin(message);
   status(message);
   try {
     return await task(controller.signal);
   } finally {
     current = null;
-    setBusy(false);
+    // Between two loads nothing but the file fields opens.
+    setBusy(waitingLoads > 0, { loadsFiles: true });
     progress.stopTimer();
     progress.setCancellable(false);
   }
 }
 
-function loadFailed(error) {
+function loadFailed(error, name) {
   progress.end(null, { success: false });
-  if (error?.name === "AbortError") status("Loading cancelled");
-  else status(error?.message || String(error), true);
+  if (error?.name === "AbortError") loaded("Loading cancelled");
+  else notLoaded(error?.message || String(error), name);
 }
 
 // Either field takes either image: NIfTI files are the MRI and slides the histology, so a drop
 // or a choice on the wrong field still lands where it belongs.
 // The page drop fills both fields in one turn; collecting them first loads them together.
 let incoming = [];
+let withdrawImport = () => false; // for the files received last
 function receive(files, { resultOnly = false } = {}) {
   incoming.push({ files, resultOnly });
   if (incoming.length === 1) queueMicrotask(() => {
     const batch = incoming;
     incoming = [];
-    void enqueue(() => importFiles(batch));
+    withdrawImport = enqueueLoad(Promise.all(batch.map((entry) => entry.files)), (groups) => importFiles(groups.map((group, i) => ({ files: group, resultOnly: batch[i].resultOnly }))));
   });
 }
 fields.mri.onFiles((files) => receive(files));
 fields.histology.onFiles((files) => receive(files));
 resultField.onFiles((files) => receive(files, { resultOnly: true }));
 
-async function importFiles(batch) {
-  let entries;
-  try {
-    entries = await Promise.all(batch.map(async ({ files, resultOnly }) => ({ files: await files, resultOnly })));
-  } catch (error) {
-    status(`Could not read the files: ${error.message}`, true);
-    return;
-  }
+async function importFiles(entries) {
   const imageFiles = entries.filter((entry) => !entry.resultOnly).flatMap((entry) => entry.files);
   const allFiles = entries.flatMap((entry) => entry.files);
+  replaced = [];
   const mri = !bids.enabled() && imageFiles.find((file) => NIFTI.test(file.name));
   const slide = !bids.enabled() && imageFiles.find((file) => SLIDE.test(file.name));
   const grid = allFiles.find((file) => NPZ.test(file.name));
   if (!mri && !slide && !grid) {
     if (allFiles.length) {
       const onlyResult = entries.every((entry) => entry.resultOnly);
-      status(onlyResult
+      notLoaded(onlyResult
         ? `${allFiles[0].name}: choose a histo2mri transform grid (.npz).`
-        : `${allFiles[0].name}: choose the MRI as a NIfTI file, the histology as a TIFF, PNG or JPEG file, or a result .npz.`, true);
+        : `${allFiles[0].name}: choose the MRI as a NIfTI file, the histology as a TIFF, PNG or JPEG file, or a result .npz.`);
     }
     return;
   }
-  const names = [mri, slide, grid].filter(Boolean).map((file) => file.name);
+  await openFiles({ mri, histology: slide, result: grid });
+}
+
+const OPENERS = { mri: openMri, histology: openHistology, result: openResult };
+const held = (key) => (key === "result" ? result.file : state[key]?.file) ?? null;
+let replaced = []; // the files last brought in, each with the one it took the place of
+
+async function openFiles(files) {
+  // The result comes last, so it is checked against an MRI dropped with it.
+  const loads = Object.keys(OPENERS).filter((key) => files[key]).map((key) => [key, files[key]]);
+  const names = loads.map(([, file]) => file.name);
+  let opening = "";
   try {
-    // The result comes last, so it is checked against an MRI dropped with it.
     await perform(`Loading ${names.join(" and ")}…`, async (signal) => {
-      if (mri) await openMri(mri, signal);
-      if (slide) await openHistology(slide, signal);
-      if (grid) await openResult(grid, signal);
-    });
+      for (const [key, file] of loads) {
+        opening = file.name;
+        replaced.push({ key, file, before: held(key) });
+        await OPENERS[key](file, signal);
+      }
+    }, { loadsFiles: true });
     progress.end(`${names.join(" and ")} loaded`);
     // A grid that does not fit the MRI says so rather than "loaded".
-    if (result.match && !result.match.ok) status(result.match.reason, true);
-    else status(`${names.join(" and ")} loaded`);
+    if (result.match && !result.match.ok) loaded(result.match.reason, true);
+    else loaded(`${names.join(" and ")} loaded`);
   } catch (error) {
-    loadFailed(error);
+    loadFailed(error, opening);
   }
+}
+
+// What the last files brought in goes, and what they replaced comes back. All of it goes first, so
+// that an Undo that fails or is cancelled leaves an empty field, never old and new files together.
+async function undoImport() {
+  const undone = replaced.filter(({ key, file }) => held(key) === file);
+  replaced = [];
+  for (const { key } of undone) {
+    if (key === "result") await clearResult({ keepPrepared: true });
+    else clearInput(key);
+  }
+  const back = undone.filter(({ before }) => before);
+  if (back.length) await openFiles(Object.fromEntries(back.map(({ key, before }) => [key, before])));
+  replaced = [];
 }
 
 // An example is one whole case: the MRI, its brain mask and the raw slide (roles mri, brain-mask
@@ -538,17 +637,24 @@ const exampleControl = createExampleSelector({
           if (!byRole.mri || !byRole.section) throw new Error(`${example.label} needs an mri and a section file.`);
           // Nothing of the previous case survives: masks, result and mounting.
           await resetCase();
-          if (byRole["brain-mask"]) await readBrainMask(byRole["brain-mask"]);
-          await openMri(byRole.mri, loadSignal);
-          assertCurrent();
-          await openHistology(byRole.section, loadSignal);
-          assertCurrent();
-          if (byRole["tissue-mask"]) await loadTissueMask(byRole["tissue-mask"]);
+          try {
+            if (byRole["brain-mask"]) await readBrainMask(byRole["brain-mask"]);
+            await openMri(byRole.mri, loadSignal);
+            assertCurrent();
+            await openHistology(byRole.section, loadSignal);
+            assertCurrent();
+            if (byRole["tissue-mask"]) await loadTissueMask(byRole["tissue-mask"]);
+            assertCurrent();
+          } catch (error) {
+            // A file that waits must not join half an example.
+            await resetCase();
+            throw error;
+          }
           applyExampleParameters({ ...example.automation?.parameters, ...example.parameters });
         } finally {
           taskSignal.removeEventListener("abort", onAppAbort);
         }
-      });
+      }, { loadsFiles: true });
       progress.end(`${example.label} loaded`);
     } catch (error) {
       progress.end(null, { success: false });
@@ -612,8 +718,8 @@ function showInfo(id, text) {
   $(id).textContent = text ?? "";
 }
 
-function reportFiles(input, file) {
-  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: file ? [file] : [] } }));
+function reportFiles(input, file, detail) {
+  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: file ? [file] : [], ...detail } }));
 }
 
 // The header alone: it is checked against the MRI grid and named in the command, never drawn.
@@ -683,29 +789,24 @@ const LOADERS = {
 
 async function loadSecondary(id, file) {
   const { load } = LOADERS[id];
-  pendingLoads += 1;
-  changed();
   try {
     const cleanslide = $("cleanslide").checked;
     await load(file);
-    status(cleanslide && !$("cleanslide").checked ? `${file.name} loaded · --cleanslide turned off, so this tissue mask is used` : `${file.name} loaded`);
+    loaded(cleanslide && !$("cleanslide").checked ? `${file.name} loaded · --cleanslide turned off, so this tissue mask is used` : `${file.name} loaded`);
   } catch (error) {
-    status(error.message, true);
-  } finally {
-    pendingLoads -= 1;
+    notLoaded(error.message, file.name);
   }
   changed();
 }
 
 for (const [id, { drop }] of Object.entries(LOADERS)) {
+  const receiveMask = (files) => enqueueLoad(files.then((dropped) => dropped.slice(0, 1)), ([file]) => file && loadSecondary(id, file));
   $(id).addEventListener("change", (event) => {
-    const [file] = Array.from(event.target.files);
+    const files = Array.from(event.target.files);
     event.target.value = "";
-    if (file) void enqueue(() => loadSecondary(id, file));
+    if (files.length) receiveMask(Promise.resolve(files));
   });
-  bindFileDrop($(drop), (filesPromise) => filesPromise.then((files) => {
-    if (files[0]) void enqueue(() => loadSecondary(id, files[0]));
-  }), document, () => busy);
+  bindFileDrop($(drop), receiveMask, document, () => $(id).disabled);
 }
 
 // Forget the whole case, as before anything was loaded: every input, the registration result,
@@ -778,13 +879,14 @@ function caseStarted() {
 }
 
 function updateClearAll() {
-  $("clearAll").disabled = busy || pendingLoads > 0 || !caseStarted();
+  $("clearAll").disabled = busy || !caseStarted();
   updateDownloadAll();
 }
 
 $("clearAll").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   exampleControl.reset();
+  reportFiles(fields.mri.input, null, { cancelPending: true });
   void enqueue(async () => {
     bids.clear();
     bids.showMode();
@@ -916,7 +1018,7 @@ $("preprocessMri").addEventListener("change", () => {
   void enqueue(() => syncActiveMri());
 });
 $("preprocessMriButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(runPreprocess);
 });
 
@@ -1065,7 +1167,7 @@ function changed() {
   const anything = Object.values(state).some(Boolean);
   $("exportMessage").hidden = !anything || !errors.length;
   $("exportMessage").textContent = errors.length > 1 ? `${errors[0]} (${errors.length - 1} more)` : errors[0] ?? "";
-  $("runButton").disabled = busy || pendingLoads > 0 || errors.length > 0;
+  $("runButton").disabled = busy || errors.length > 0;
   checkBrowserPrep();
   updateBrowserRun();
   updateRemoteRun();
@@ -1083,21 +1185,22 @@ function changed() {
   drawHistology();
 }
 
-function setBusy(value) {
+function setBusy(value, { loadsFiles = false } = {}) {
   busy = value;
-  for (const field of Object.values(fields)) field.disabled = value;
+  const closed = value && !loadsFiles;
+  for (const field of [...Object.values(fields), resultField]) field.disabled = closed;
+  for (const id of Object.keys(LOADERS)) $(id).disabled = closed;
   for (const id of ["clearMri", "clearHistology", "clearBrainMask", "clearTissueMask"]) $(id).disabled = value;
   // A loading example keeps its own Cancel; the menu disables itself while it loads.
   if (!exampleLoading) exampleControl.disabled = value;
-  resultField.disabled = value;
-  for (const id of [...Object.keys(LOADERS), ...RESULT_CONTROLS, "clearResult", "orientation", "rotation", "rotateCcw", "rotateCw", "flip", "pixelSize", "applyPixelHint", "cleanslide", "preprocessMri", "threshold", "cleanView", "profile", "ransacSampleSize"]) $(id).disabled = value;
+  for (const id of [...RESULT_CONTROLS, "clearResult", "orientation", "rotation", "rotateCcw", "rotateCw", "flip", "pixelSize", "applyPixelHint", "cleanslide", "preprocessMri", "threshold", "cleanView", "profile", "ransacSampleSize"]) $(id).disabled = value;
   // Stain colour stays unavailable without a matching colour slide, busy or not.
   if (!value) updateColourOptions();
   // The tile size belongs to the 2D checkerboard sheet view only.
   $("checkerTile").disabled = value || $("sheetMode").value !== "checkerboard";
   bids.setBusy(value);
   results.inert = value;
-  $("runButton").disabled = value || pendingLoads > 0 || Object.keys(currentErrors()).length > 0;
+  $("runButton").disabled = value || Object.keys(currentErrors()).length > 0;
   updateBrowserRun();
   updateRemoteRun();
   updatePreprocess();
@@ -1119,7 +1222,7 @@ function updateBrowserRun() {
   // Do not repeat a preprocessing blocker already shown right above it under the checkbox.
   const repeated = readiness.blocker && readiness.reason === preprocessHint().text;
   const show = anything && readiness.blocker && !repeated;
-  $("browserRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
+  $("browserRunButton").disabled = busy || !readiness.ready;
   showHint("browserRunMessage", show ? { text: readiness.reason, detail: readiness.detail } : { text: "" });
 }
 
@@ -1171,7 +1274,7 @@ function remoteReadiness() {
 function updateRemoteRun() {
   const readiness = remoteReadiness();
   const anything = Object.values(state).some(Boolean);
-  $("remoteRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
+  $("remoteRunButton").disabled = busy || !readiness.ready;
   $("remoteRunMessage").hidden = !anything || !readiness.blocker;
   $("remoteRunMessage").textContent = readiness.blocker ? readiness.reason : "";
   connection.disabled = busy;
@@ -1264,7 +1367,7 @@ function renderResults() {
 function updateDownloadAll() {
   const button = $("downloadAllButton");
   button.hidden = Object.keys(outputRows).length === 0;
-  button.disabled = busy || pendingLoads > 0;
+  button.disabled = busy;
 }
 
 function archiveStem() {
@@ -1276,7 +1379,7 @@ const yieldToPaint = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function downloadAllOutputs() {
   const items = Object.values(outputRows);
-  if (busy || pendingLoads || !items.length) return;
+  if (busy || !items.length) return;
   const name = `${archiveStem()}_outputs.zip`;
   const started = performance.now();
   // Gathering takes the first 90 % of the bar, the CRC pass over the archive the rest.
@@ -1341,7 +1444,7 @@ async function downloadAllOutputs() {
 }
 
 $("downloadAllButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(downloadAllOutputs);
 });
 
@@ -1376,7 +1479,7 @@ function exportRun() {
 }
 
 $("runButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   try {
     exportRun();
   } catch (error) {
@@ -1384,11 +1487,11 @@ $("runButton").addEventListener("click", () => {
   }
 });
 $("browserRunButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(runInBrowser);
 });
 $("remoteRunButton").addEventListener("click", () => {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   void enqueue(runOnServer);
 });
 $("cancelButton").addEventListener("click", () => {
@@ -1659,7 +1762,7 @@ function updatePreprocess() {
   const readiness = preprocessRoute();
   const button = $("preprocessMriButton");
   button.hidden = !on;
-  button.disabled = busy || pendingLoads > 0 || !on || !readiness.ready;
+  button.disabled = busy || !on || !readiness.ready;
   button.textContent = readiness.route === "server"
     ? "Preprocess MRI on compute server"
     : readiness.route === "browser"
@@ -1899,7 +2002,7 @@ function buildHistoOnSheet() {
 }
 
 async function downloadBuilt(item) {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   try {
     let file;
     await perform(`Writing ${item.description.split(" · ").pop()}…`, async (signal) => {
@@ -2300,11 +2403,11 @@ async function openResult(file, signal, { nextBrowserRun = null, nextRemoteRun =
   await refreshOverlay();
 }
 
-async function clearResult() {
-  if (busy) return;
+// Runs in the queue, as clearInput does.
+async function clearResult({ keepPrepared = false } = {}) {
   Object.assign(result, { file: null, grid: null, match: null, mriGrey: null, stain: null, grey: null, centre: null, span: null });
   // Every Output row goes with the result, including the preparation for this MRI.
-  prepared.delete(state.mri?.file);
+  if (!keepPrepared) prepared.delete(state.mri?.file);
   result.overlay = null;
   exported = null;
   browserRun = null;
@@ -2331,10 +2434,11 @@ async function clearResult() {
   changed();
   await syncActiveMri();
   void refreshOverlay();
-  status("Result removed");
+  loaded("Result removed");
 }
 $("clearResult").addEventListener("click", () => {
-  void enqueue(clearResult).catch((error) => status(error.message, true));
+  reportFiles(resultField.input, null, { cancelPending: true });
+  void enqueue(() => clearResult()).catch((error) => status(error.message, true));
 });
 
 // Histology colours per canvas pixel: the stain when a matching colour slide is loaded, else grey
@@ -2672,7 +2776,7 @@ function sameOptionalParts(a, b) {
 
 // Download on the Output row: the file already written for these inputs, window and pixel size, or a new one.
 function downloadMohTiff() {
-  if (busy || pendingLoads) return;
+  if (busy) return;
   const source = mohSource();
   if (!source) return;
   const window = mohExportWindow(source);
