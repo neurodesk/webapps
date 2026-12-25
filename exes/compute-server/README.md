@@ -169,8 +169,9 @@ tool by a placeholder that averages the uploaded stacks; every response and the
 UI mark such results as simulated. It is what the tests and
 `make run-simulated` use.
 
-Containers run with `--rm`, `--network none`, only the job directory mounted at
-`/job`, and the GPU. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
+Containers run with `--rm`, `--network none`, the job directory mounted at
+`/job`, and the GPU; NeSVoR GPU jobs also mount a CUDA code cache at
+`/cuda-cache`. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
 the authenticated client's jobs. Status, events, outputs, cancellation and deletion
 enforce the same owner. Credentials are accepted only in Authorization headers.
 
@@ -183,6 +184,15 @@ this; validate the real pinned image offline before deployment.
 ## Data retention and privacy
 
 Inputs and outputs exist only in `<data-dir>/jobs/<id>/` on the compute host.
+For NeSVoR GPU jobs (Docker and Apptainer), `<data-dir>/cuda-cache/` is meant
+for the GPU code that the NVIDIA driver compiles (up to 512 MiB per image;
+NVIDIA's server default is 1 GiB) so NeSVoR starts faster after the first job.
+Job retention and startup recovery leave it alone. If the server cannot create
+or write to the folder — or something unexpected such as a link or a `.dirty`
+folder blocks it — the job runs without the cache and the server logs why.
+Delete `<data-dir>/cuda-cache/` (or old image folders inside it) while the
+server is stopped to free space, repair a blocked cache, or recover if NeSVoR
+jobs fail again and again at the start; the next GPU job recreates it.
 Successful submission writes synchronized input files and an atomic job record
 before acknowledgment. `Idempotency-Key` identifies an immutable submission within
 one client identity. Retrying the same key returns its existing receipt while that
@@ -219,7 +229,7 @@ analytics. Model acquisition must be completed separately before offline operati
 | --- | --- | --- |
 | `--listen ADDR` | `0.0.0.0:8765` | Socket address to bind. |
 | `--token T` / `NEURODESK_COMPUTE_TOKEN` | generated | Installation pairing code. |
-| `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image. |
+| `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image, CUDA cache. |
 | `--runner R` | auto (docker, apptainer, native) | `docker`, `apptainer`, `native`, `simulate` or `slurm`. |
 | `--image REF` | pinned digest / `<data-dir>/nesvor_0.5.0_20260722.simg` | Docker image or `.simg` path. |
 | `--cpu` | off | No GPU for any tool; does not change Slurm jobs. NeSVoR runs with `--device -1`. |
