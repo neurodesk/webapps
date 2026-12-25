@@ -4406,6 +4406,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "bison",
+          "label": "BISON"
+        },
         "pride": {
           "packageId": "bison",
           "label": "BISON",
@@ -6314,6 +6318,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "hippunfold",
+          "label": "HippUnfold"
+        },
         "pride": {
           "packageId": "hippunfold",
           "label": "HippUnfold",

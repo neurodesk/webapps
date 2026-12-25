@@ -16,6 +16,10 @@
           "recipe": "aria-report",
           "label": "ARIA Report"
         },
+        "bison": {
+          "recipe": "bison",
+          "label": "BISON"
+        },
         "brain-extraction": {
           "recipe": "brain-extraction",
           "label": "BrainExtraction"
@@ -47,6 +51,10 @@
         "easy-mp2rage": {
           "recipe": "mp2ragedenoise",
           "label": "MP2RAGE UNI denoising"
+        },
+        "hippunfold": {
+          "recipe": "hippunfold",
+          "label": "HippUnfold"
         },
         "hmc": {
           "recipe": "hmc",
