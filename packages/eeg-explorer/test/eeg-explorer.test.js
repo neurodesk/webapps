@@ -709,7 +709,7 @@ test('Regression tests for adversarial review findings: ill-conditioned filter, 
 test('Edge-case regressions: EDF record padding, flat-fraction QC, degenerate separators, focus channel index, UTF-8 µV, and early reference check', () => {
   const fs = 128;
 
-  // 1. msk-ephys-01: Constant trailing record padding shared by all channels is trimmed with warning
+  // 1. Constant trailing record padding shared by all channels is trimmed with warning
   const paddedEdf = buildSyntheticRecording({
     numRecords: 10,
     recordDurationSec: 2,
@@ -765,7 +765,7 @@ test('Edge-case regressions: EDF record padding, flat-fraction QC, degenerate se
   assert.ok(flatFracRes.warnings.some((w) => /Flatline QC flagged.*Fp2.*5\.00–9\.00 s/i.test(w)));
   assert.ok(flatFracRes.warnings.some((w) => /Brief flat segment.*Fp1/i.test(w)));
 
-  // 2. msk-ephys-02: "-" placeholder channels with digMin === digMax === 0 are skipped as non-EEG
+  // 2. "-" placeholder channels with digMin === digMax === 0 are skipped as non-EEG
   const chbWithDash = buildSyntheticRecording({
     numRecords: 4,
     recordDurationSec: 1,
@@ -806,7 +806,7 @@ test('Edge-case regressions: EDF record padding, flat-fraction QC, degenerate se
   });
   assert.throws(() => parseEdfHeader(allDegenerate), /degenerate digital range/i);
 
-  // 3. msk-ephys-03: Auto focus channel uses global eegIndex when bad channels shrink the good pool
+  // 3. Auto focus channel uses global eegIndex when bad channels shrink the good pool
   const focusEdf = buildSyntheticRecording({
     numRecords: 6,
     recordDurationSec: 1,
@@ -842,7 +842,7 @@ test('Edge-case regressions: EDF record padding, flat-fraction QC, degenerate se
   assert.equal(focusFallback.spectrogram.channelIndex, 5);
   assert.equal(focusFallback.spectrogram.channelLabel, 'CH_ALPHA_5');
 
-  // 4. msk-ephys-04: UTF-8 'µV' (C2 B5 56) and 'μV' (CE BC 56) headers load cleanly; unknown units are named in error
+  // 4. UTF-8 'µV' (C2 B5 56) and 'μV' (CE BC 56) headers load cleanly; unknown units are named in error
   const utf8MuEdf = buildSyntheticRecording({
     numRecords: 2,
     recordDurationSec: 1,
@@ -863,7 +863,7 @@ test('Edge-case regressions: EDF record padding, flat-fraction QC, degenerate se
   });
   assert.throws(() => parseEdfHeader(badUnitEdf), /unrecognized physical dimension.*"degC"/i);
 
-  // 5. msk-ephys-05: Bipolar or single-channel EDF with CAR throws early and suggests "As recorded"
+  // 5. Bipolar or single-channel EDF with CAR throws early and suggests "As recorded"
   assert.throws(
     () => analyzeEegRecording(chbWithDash, { reference: 'car', highpassHz: 0.5, lowpassHz: 40, notchHz: 0 }),
     /As recorded/i,

@@ -344,7 +344,7 @@ test('live engine reproduces deterministic Gate 1 oracle fixture values offline'
 test('Edge-case regressions: header units, duplicate time columns, rounded/overridden timestamps, Windows-1252 fallback, and timeOriginSec exports', async () => {
   const fs = 1000;
 
-  // 1. msk-ephys-06 & 07: Delsys multi-sensor export with [V] headers and X [s].N duplicate time columns
+  // 1. Delsys multi-sensor export with [V] headers and X [s].N duplicate time columns
   const delsysRows = [
     'X [s],R BICEPS BRACHII: EMG 1 [V],X [s].1,R DELTOID: EMG 2 [V],X [s].5,R TRICEPS: EMG 3 [V]',
   ];
@@ -382,7 +382,7 @@ test('Edge-case regressions: header units, duplicate time columns, rounded/overr
   assert.equal(parsedSuffixed.inputUnit, 'mV');
   assert.deepEqual(parsedSuffixed.channelNames, ['EMG 1 (mV)']);
 
-  // 2. msk-ephys-08: Rounded timestamps at 1925.93 Hz (4 dp) and 1024 Hz (3 dp with equal adjacent values)
+  // 2. Rounded timestamps at 1925.93 Hz (4 dp) and 1024 Hz (3 dp with equal adjacent values)
   const trignoLines = ['time_s,emg_uV'];
   const fsTrigno = 1925.93;
   for (let i = 0; i < 4000; i += 1) {
@@ -406,7 +406,7 @@ test('Edge-case regressions: header units, duplicate time columns, rounded/overr
   assert.equal(irregOverride.sampleRateSource, 'user_override');
   assert.ok(irregOverride.warnings.some((w) => /time column check failed/i.test(w)));
 
-  // 3. msk-ephys-09: Windows-1252/Latin-1 header (0xB5 = µ) decodes cleanly; stray 0xED in data reports row & encoding
+  // 3. Windows-1252/Latin-1 header (0xB5 = µ) decodes cleanly; stray 0xED in data reports row & encoding
   const latinStr = 'time_s,EMG (\xb5V)\n0.000,1.5\n0.001,-1.5\n0.002,2.0\n';
   const latinBytes = Uint8Array.from(latinStr, (ch) => ch.charCodeAt(0));
   const parsedLatin = await parseEmgInput(latinBytes);
@@ -421,7 +421,7 @@ test('Edge-case regressions: header units, duplicate time columns, rounded/overr
     /data row 3.*column 2.*Windows-1252/i,
   );
 
-  // 4. msk-ephys-10: Offset time origin (100 s) propagates to bursts, fatigue, baseline, and envelopes CSV
+  // 4. Offset time origin (100 s) propagates to bursts, fatigue, baseline, and envelopes CSV
   const origin = 100.0;
   const gauss = makeGaussianPrng(2025);
   const offsetRows = ['time_s,biceps_uV'];
@@ -448,7 +448,7 @@ test('Edge-case regressions: header units, duplicate time columns, rounded/overr
   assert.equal(Number(envLines[1].split(',')[0]), 100);
 });
 
-test('Review 1 regressions: partial/mixed header units, muscle channels T_1/T.1/time.1, and coarse rounded timestamp refusal', async () => {
+test('Header unit guards, muscle channel names, and coarse rounded timestamp refusal', async () => {
   const fs = 1000;
   const makeBurstVal = (i) => {
     const t = i / fs;
