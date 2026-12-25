@@ -2306,6 +2306,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "calmar",
+          "label": "CALMaR"
+        },
         "pride": {
           "packageId": "calmar",
           "label": "CALMaR",
@@ -2454,6 +2458,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "prostatefiducialseg",
+          "label": "ProstateFiducialSeg"
+        },
         "pride": {
           "packageId": "seedseg",
           "label": "SeedSeg",
@@ -2567,6 +2575,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "defacing",
+          "label": "Defacing (SynthStrip, Quickshear)"
+        },
         "pride": {
           "packageId": "deface",
           "label": "Deface",
@@ -3189,6 +3201,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "edgereg",
+          "label": "EdgeReg"
+        },
         "pride": {
           "packageId": "edgereg",
           "label": "EdgeReg",
@@ -3261,6 +3277,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "greedy",
+          "label": "Greedy"
+        },
         "pride": {
           "packageId": "greedy",
           "label": "Greedy Registration",
@@ -3333,6 +3353,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "ants-webapp",
+          "label": "ANTsSyN"
+        },
         "pride": {
           "packageId": "ants",
           "label": "ANTs SyN",
@@ -3710,6 +3734,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "carotid-flow",
+          "label": "CarotidFlow"
+        },
         "pride": {
           "packageId": "carotid-flow",
           "label": "Carotid Flow",
@@ -3913,6 +3941,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "elastix-webapp",
+          "label": "elastix"
+        },
         "pride": {
           "packageId": "elastix",
           "label": "Elastix",
@@ -5614,6 +5646,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "brainchomp",
+          "label": "Brainchomp"
+        },
         "pride": {
           "packageId": "brainchomp",
           "label": "Brainchomp",
@@ -6392,6 +6428,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "limbstack",
+          "label": "LimbStack"
+        },
         "pride": {
           "packageId": "limbstack",
           "label": "LimbStack MRI",
@@ -6946,6 +6986,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "lst-ai",
+          "label": "LSTAI"
+        },
         "pride": {
           "packageId": "lst-ai",
           "label": "LST-AI",
@@ -7246,6 +7290,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "asl-perfusion",
+          "label": "ASLPerfusion"
+        },
         "pride": {
           "packageId": "asl-perfusion",
           "label": "ASL Perfusion",
@@ -8015,6 +8063,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "mt-mri",
+          "label": "MTMRI"
+        },
         "pride": {
           "packageId": "mt-mri",
           "label": "Magnetization Transfer MRI",
@@ -8732,6 +8784,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "pc-flow",
+          "label": "PCMRIFlow"
+        },
         "pride": {
           "packageId": "pc-flow",
           "label": "PC-MRI Flow Quantification",
