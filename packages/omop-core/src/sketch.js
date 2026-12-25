@@ -388,10 +388,13 @@ export function runOmopSketch(bundle, params = {}) {
         : suppressBinaryRate(missingConceptCount, mappedCount, minCellCount))
       : { pct: '—', suppressed: false, numericPct: null };
     // M2: non_standard_pct divides by lookedUpCount = mappedCount - missingConceptCount;
-    // suppress if unmappedInfo or missingVocabInfo is suppressed, and mark "Not assessable" when 0 concepts matched concept.csv
+    // suppress if unmappedInfo or missingVocabInfo is suppressed, and mark "Not assessable" when no concept table is loaded or 0 concepts matched
     let nonStdInfo = { pct: '—', suppressed: false, numericPct: null };
-    if (conceptCol && colsSet.has(conceptCol) && hasConceptTable && mappedCount > 0) {
-      if (unmappedInfo.suppressed || missingVocabInfo.suppressed) {
+    const noVocabForDomain = Boolean(conceptCol && colsSet.has(conceptCol) && !hasConceptTable && mappedCount > 0);
+    if (conceptCol && colsSet.has(conceptCol) && mappedCount > 0) {
+      if (!hasConceptTable) {
+        nonStdInfo = { count: '0', pct: 'Not assessable', suppressed: false, numericPct: null };
+      } else if (unmappedInfo.suppressed || missingVocabInfo.suppressed) {
         nonStdInfo = { count: '[suppressed]', pct: '[suppressed]', suppressed: true, numericPct: null };
       } else if (lookedUpCount === 0) {
         nonStdInfo = { count: '0', pct: 'Not assessable', suppressed: false, numericPct: null };
@@ -448,6 +451,7 @@ export function runOmopSketch(bundle, params = {}) {
     const notes = [];
     if (missingSchemaCols.length) notes.push(`Missing required columns: ${missingSchemaCols.join(', ')}`);
     if (unsupMissingVocab) notes.push(`${missingVocabInfo.pct} of mapped rows not found in loaded concept table`);
+    if (noVocabForDomain) notes.push('Standard concept status not assessed (no concept table loaded)');
     if (unsupPostDeath) notes.push(`>60d post-death rows: ${postDeathInfo.pct}`);
     if (!notes.length) notes.push(status === 'PASS' ? 'Meets DARWIN EU network-readiness thresholds' : 'Review threshold warnings before network study');
 
@@ -542,6 +546,6 @@ export function runOmopSketch(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `OmopSketch / CdmInspection profile for ${cdmSourceName} (${cdmVersion || 'detected'}): ${passCount} PASS, ${warnCount} WARNING, ${failCount} FAIL across ${reportRows.length} profiled tables.${minCellCount > 0 ? ` Small-cell suppression (<${minCellCount}) with complementary partition protection applied to all counts, rates, and boundary years.` : ' Small-cell suppression disabled (minCellCount = 0).'}`,
+    note: `OmopSketch / CdmInspection profile for ${cdmSourceName} (${cdmVersion || 'detected'}): ${passCount} PASS, ${warnCount} WARNING, ${failCount} FAIL across ${reportRows.length} profiled tables.${!hasConceptTable ? ' No concept table was loaded, so standard-concept status was not assessed.' : ''}${minCellCount > 0 ? ` Small-cell suppression (<${minCellCount}) with complementary partition protection applied to all counts, rates, and boundary years.` : ' Small-cell suppression disabled (minCellCount = 0).'}`,
   };
 }

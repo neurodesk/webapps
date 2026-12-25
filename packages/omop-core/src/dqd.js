@@ -8,6 +8,28 @@ import {
   toCsv,
 } from './privacy.js';
 
+const STRICT_ISO_DATE_RE = /^(?:\d{4}-\d{2}-\d{2}(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|([+-])(\d{2}):?(\d{2}))?)?|\d{8})$/;
+
+function parseStrictIsoDate(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  const m = text.match(STRICT_ISO_DATE_RE);
+  if (!m) return null;
+  if (m[1] !== undefined) {
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    const ss = m[3] !== undefined ? Number(m[3]) : 0;
+    if (hh > 23 || mm > 59 || ss > 60) return null;
+  }
+  if (m[5] !== undefined) {
+    const tzH = Number(m[5]);
+    const tzM = Number(m[6]);
+    if (tzH > 14 || tzM > 59 || (tzH === 14 && tzM > 0)) return null;
+  }
+  return parseIsoDate(text);
+}
+
 function addCheck(list, {
   checkId,
   category,
@@ -18,6 +40,8 @@ function addCheck(list, {
   total,
   thresholdPct = 0,
   isMetadataCheck = false,
+  parentTotals = null,
+  suppressSmallComplement = false,
 }) {
   if (!total) {
     list.push({
@@ -32,6 +56,8 @@ function addCheck(list, {
       thresholdPct,
       status: 'NOT_APPLICABLE',
       isMetadataCheck,
+      parentTotals,
+      suppressSmallComplement,
     });
     return;
   }
@@ -49,6 +75,8 @@ function addCheck(list, {
     thresholdPct,
     status: passed ? 'PASS' : 'FAIL',
     isMetadataCheck,
+    parentTotals,
+    suppressSmallComplement,
   });
 }
 
@@ -268,15 +296,17 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
       });
     }
 
+    const hasObsPeriodTable = Boolean(obsPeriod);
+    const obsPeriodHasRows = Boolean(obsPeriod && obsPeriod.rows.length);
     const obsByPerson = new Map();
-    if (obsPeriod && obsPeriod.rows.length) {
+    if (obsPeriodHasRows) {
       const pIdx = obsPeriod.index('person_id');
       const sIdx = obsPeriod.index('observation_period_start_date');
       const eIdx = obsPeriod.index('observation_period_end_date');
       for (const r of obsPeriod.rows) {
         const pid = pIdx >= 0 ? r[pIdx] : null;
-        const s = sIdx >= 0 ? parseIsoDate(r[sIdx]) : null;
-        const e = eIdx >= 0 ? parseIsoDate(r[eIdx]) : null;
+        const s = sIdx >= 0 ? parseStrictIsoDate(r[sIdx]) : null;
+        const e = eIdx >= 0 ? parseStrictIsoDate(r[eIdx]) : null;
         if (pid !== null && s !== null && e !== null) {
           let list = obsByPerson.get(pid);
           if (!list) {
@@ -286,21 +316,21 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
           list.push([s, e]);
         }
       }
-      if (personIds.size > 0) {
-        let missingObsPerson = 0;
-        for (const pid of personIds) {
-          if (!obsByPerson.has(pid)) missingObsPerson += 1;
-        }
-        addCheck(checks, {
-          checkId: 'completeness_obs_period_coverage',
-          category: 'Completeness',
-          subcategory: 'Relational',
-          table: 'observation_period',
-          description: 'Every person has at least one observation_period record.',
-          violated: missingObsPerson,
-          total: personIds.size,
-        });
+    }
+    if (hasObsPeriodTable && personIds.size > 0) {
+      let missingObsPerson = 0;
+      for (const pid of personIds) {
+        if (!obsByPerson.has(pid)) missingObsPerson += 1;
       }
+      addCheck(checks, {
+        checkId: 'completeness_obs_period_coverage',
+        category: 'Completeness',
+        subcategory: 'Relational',
+        table: 'observation_period',
+        description: 'Every person has at least one observation_period record.',
+        violated: missingObsPerson,
+        total: personIds.size,
+      });
     }
 
     const deathByPerson = new Map();
@@ -309,7 +339,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
       const dIdx = death.index('death_date');
       for (const r of death.rows) {
         const pid = pIdx >= 0 ? r[pIdx] : null;
-        const ms = dIdx >= 0 ? parseIsoDate(r[dIdx]) : null;
+        const ms = dIdx >= 0 ? parseStrictIsoDate(r[dIdx]) : null;
         if (pid !== null && ms !== null) deathByPerson.set(pid, ms);
       }
     }
@@ -351,6 +381,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
       const dateCols = [spec.startDate, spec.endDate].filter(
         (col, idx, arr) => col && arr.indexOf(col) === idx && acc.has(col),
       );
+      const filledByDateCol = new Map();
       for (const dateCol of dateCols) {
         const dIdx = acc.index(dateCol);
         let filledDates = 0;
@@ -359,8 +390,9 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
           const rawVal = r[dIdx];
           if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
           filledDates += 1;
-          if (parseIsoDate(rawVal) === null) unreadableDates += 1;
+          if (parseStrictIsoDate(rawVal) === null) unreadableDates += 1;
         }
+        filledByDateCol.set(dateCol, filledDates);
         addCheck(checks, {
           checkId: `datatype_date_${name}_${dateCol}`,
           category: 'Conformance',
@@ -369,6 +401,8 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
           description: `${dateCol} values are readable ISO dates (YYYY-MM-DD or YYYYMMDD).`,
           violated: unreadableDates,
           total: filledDates,
+          parentTotals: [total],
+          suppressSmallComplement: true,
         });
       }
 
@@ -378,8 +412,8 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
         let invertedDates = 0;
         let orderEvaluable = 0;
         for (const r of table.rows) {
-          const s = parseIsoDate(r[sIdx]);
-          const e = parseIsoDate(r[eIdx]);
+          const s = parseStrictIsoDate(r[sIdx]);
+          const e = parseStrictIsoDate(r[eIdx]);
           if (s !== null && e !== null) {
             orderEvaluable += 1;
             if (e < s) invertedDates += 1;
@@ -393,6 +427,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
           description: `${spec.endDate} is on or after ${spec.startDate}.`,
           violated: invertedDates,
           total: orderEvaluable,
+          parentTotals: [total, filledByDateCol.get(spec.startDate), filledByDateCol.get(spec.endDate)],
         });
       }
 
@@ -405,9 +440,10 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
         let deathEvaluable = 0;
         let outsideObs = 0;
         let obsEvaluable = 0;
+        const canEvaluateObs = hasObsPeriodTable && (obsByPerson.size > 0 || !obsPeriodHasRows) && name !== 'death';
         for (const r of table.rows) {
           const pid = r[pIdx];
-          const s = parseIsoDate(r[sIdx]);
+          const s = parseStrictIsoDate(r[sIdx]);
           if (pid === null || s === null) continue;
           const yob = personBirthYear.get(pid);
           if (yob !== undefined) {
@@ -419,12 +455,13 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             deathEvaluable += 1;
             if (s > dDate + 60 * 86_400_000) afterDeath += 1;
           }
-          if (obsByPerson.size > 0 && name !== 'death') {
+          if (canEvaluateObs) {
             obsEvaluable += 1;
             const spans = obsByPerson.get(pid);
             if (!spans || !spans.some(([lo, hi]) => s >= lo && s <= hi)) outsideObs += 1;
           }
         }
+        const startParents = [total, filledByDateCol.get(spec.startDate)];
         if (personBirthYear.size > 0) {
           addCheck(checks, {
             checkId: `temporal_birth_${name}`,
@@ -434,6 +471,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             description: `${spec.startDate} occurs on or after year_of_birth.`,
             violated: beforeBirth,
             total: birthEvaluable,
+            parentTotals: startParents,
           });
         }
         if (deathByPerson.size > 0 && name !== 'death') {
@@ -445,9 +483,10 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             description: `${spec.startDate} does not occur more than 60 days after death_date.`,
             violated: afterDeath,
             total: deathEvaluable,
+            parentTotals: startParents,
           });
         }
-        if (obsByPerson.size > 0 && name !== 'death') {
+        if (hasObsPeriodTable && name !== 'death') {
           addCheck(checks, {
             checkId: `temporal_obs_period_${name}`,
             category: 'Plausibility',
@@ -457,6 +496,7 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
             violated: outsideObs,
             total: obsEvaluable,
             thresholdPct: 5,
+            parentTotals: startParents,
           });
         }
       }
@@ -516,11 +556,21 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
     }
   }
 
-  // Apply small-cell suppression uniformly to both CSV rows and exported DQD JSON
+  // Apply small-cell suppression uniformly to both CSV rows and exported DQD JSON,
+  // including complementary suppression on evaluable subset denominators (and their
+  // violation counts / percentages) whose difference from a published parent population
+  // is a small cell.
   const exportedChecks = checks.map(c => {
     const mask = !c.isMetadataCheck && minCellCount > 0;
-    const violatedSuppressed = mask && isSuppressedCount(c.violated, minCellCount);
-    const totalSuppressed = mask && isSuppressedCount(c.total, minCellCount);
+    const denomComplementarySup = mask && c.total > 0 && (c.parentTotals ?? []).some(
+      p => Number.isFinite(p) && p > c.total && isSuppressedCount(p - c.total, minCellCount),
+    );
+    const complementSup = mask && c.suppressSmallComplement && c.total > 0
+      && isSuppressedCount(c.total - c.violated, minCellCount);
+    const violatedSuppressed = mask && (
+      isSuppressedCount(c.violated, minCellCount) || denomComplementarySup || complementSup
+    );
+    const totalSuppressed = mask && (isSuppressedCount(c.total, minCellCount) || denomComplementarySup);
     const pct = (violatedSuppressed || totalSuppressed) ? null : c.pctViolated;
     return {
       checkId: c.checkId,
@@ -528,8 +578,12 @@ export function evaluateOmopDqd(bundle, { unmappedThresholdPct = 5, minCellCount
       subcategory: c.subcategory,
       table: c.table,
       status: c.status,
-      violated: mask ? suppressSmallCell(c.violated, minCellCount) : String(c.violated),
-      total: mask ? suppressSmallCell(c.total, minCellCount) : String(c.total),
+      violated: !mask
+        ? String(c.violated)
+        : ((denomComplementarySup || complementSup) ? '[suppressed]' : suppressSmallCell(c.violated, minCellCount)),
+      total: !mask
+        ? String(c.total)
+        : (denomComplementarySup ? '[suppressed]' : suppressSmallCell(c.total, minCellCount)),
       pctViolated: pct,
       thresholdPct: c.thresholdPct,
       description: c.description,

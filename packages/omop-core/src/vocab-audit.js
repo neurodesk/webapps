@@ -829,7 +829,9 @@ export function runVocabAudit(dataset, params = {}) {
   const noConceptNoticeRow = [
     'ALL_TABLES',
     '—',
-    'Concept table not loaded — standard/valid status not assessable (only unmapped 0 checked)',
+    includeUnmapped
+      ? 'Concept table not loaded — standard/valid status not assessable (only unmapped 0 checked)'
+      : 'Concept table not loaded and unmapped (0) check disabled — no vocabulary checks evaluated',
     '—',
     'NOT_ASSESSABLE',
     '—',
@@ -851,7 +853,9 @@ export function runVocabAudit(dataset, params = {}) {
     cdmVersion: dataset.cdmVersion ?? 'unknown',
     hasConceptTable: vocabIdx.hasConceptTable,
     warning: !vocabIdx.hasConceptTable
-      ? 'No concept table was loaded; standard status, deprecation, and domain alignment were not assessed.'
+      ? (includeUnmapped
+        ? 'No concept table was loaded; standard status, deprecation, and domain alignment were not assessed.'
+        : 'No concept table was loaded and unmapped (0) checks were disabled; no vocabulary checks could be evaluated.')
       : null,
     vocabVersions: vocabIdx.vocabVersions.slice(0, 20),
     tablesAudited: tableSummaries.map(t => t.table),
@@ -896,18 +900,24 @@ export function runVocabAudit(dataset, params = {}) {
   });
 
   const vocabNote = !vocabIdx.hasConceptTable
-    ? ' Warning: no `concept` table was loaded, so only unmapped (0) concepts could be checked.'
+    ? (includeUnmapped
+      ? ' Warning: no `concept` table was loaded, so only unmapped (0) concepts could be checked.'
+      : ' Warning: no `concept` table was loaded and unmapped (0) checks are disabled, so no vocabulary checks could be evaluated.')
     : (vocabIdx.vocabVersions.length > 0 ? ` Vocabularies: ${vocabIdx.vocabVersions.slice(0, 3).join('; ')}.` : '');
 
   const note = tableSummaries.length === 0 && csTotalItems > 0
     ? (csFindings.length === 0
       ? (!vocabIdx.hasConceptTable
-        ? `Audited ${csTotalItems} Concept Set item(s) for unmapped (0) concepts only; load an OMOP concept table to verify standard status, deprecation, and domain alignment.`
+        ? (includeUnmapped
+          ? `Audited ${csTotalItems} Concept Set item(s) for unmapped (0) concepts only; load an OMOP concept table to verify standard status, deprecation, and domain alignment.`
+          : `No vocabulary checks could be evaluated for ${csTotalItems} Concept Set item(s) (no concept table loaded and unmapped (0) check disabled). Load an OMOP concept table to verify standard status, deprecation, and domain alignment.`)
         : `Audited ${csTotalItems} Concept Set item(s) with no vocabulary upgrade issues found.${vocabNote}`)
       : `Audited ${csTotalItems} Concept Set item(s) (${csFindings.length} concept-set issues; ${autoRemappable} with unique active standard replacements; ${upgradedCount} upgraded in JSON).${vocabNote}`)
     : (clinicalFindings.length + csFindings.length === 0
       ? (!vocabIdx.hasConceptTable
-        ? `Checked ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical table(s) for unmapped (0) concepts only (0 unmapped found). Load an OMOP concept table to assess standard status, deprecation, and domain alignment.`
+        ? (includeUnmapped
+          ? `Checked ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical table(s) for unmapped (0) concepts only (0 unmapped found). Load an OMOP concept table to assess standard status, deprecation, and domain alignment.`
+          : `No vocabulary checks could be evaluated across ${tableSummaries.length} clinical table(s) (no concept table loaded and unmapped (0) check disabled). Load an OMOP concept table to assess standard status, deprecation, and domain alignment.`)
         : `All ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical tables are active, standard, and domain-aligned.${vocabNote}`)
       : `Audited ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} tables (${clinicalFindings.length} clinical issues, ${csFindings.length} concept-set issues; ${autoRemappable} with unique active standard replacements).${supSet.size > 0 ? ` Small-cell suppression (<${minCellCount}) applied to ${supSet.size} findings.` : ''}${vocabNote}`);
 

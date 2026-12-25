@@ -457,42 +457,120 @@ test('vocab-audit marks Standard & Valid as Not assessable without concept table
   assert.match(res.csv, /LOAD_ATHENA_VOCAB/);
 });
 
-test('Achilles uses record total for x01/119 analyses and omits share_pct on non-person imported analyses', async () => {
+test('Achilles uses record total for x01/119 analyses, keeps person shares on 101/402, and tracks suppressed imported rows', async () => {
   const impCsv = [
     'analysis_id,stratum_1,count_value',
     '1,,100',
+    '101,35,40',
     '118,,5',
     '119,44814724,120',
     '119,32817,80',
     '209,,4',
+    '221,2020,40',
     '400,4281516,80',
     '401,4281516,400',
     '401,40481087,100',
+    '402,202001,25',
     '409,,6',
+    '420,202001,250',
     '701,1118084,300',
-    '402,202001,250',
+    '1101,CA,18',
+    '2003,,70',
   ].join('\n');
   const impRes = runAchillesExplorer(await loadOmopFiles([makeFile('achilles_results.csv', impCsv)]), { minCellCount: 0 });
+  const r101 = impRes.rows.find(r => r[0] === 101 && r[2] === '35');
   const r118 = impRes.rows.find(r => r[0] === 118);
   const r119a = impRes.rows.find(r => r[0] === 119 && r[2] === '44814724');
   const r119b = impRes.rows.find(r => r[0] === 119 && r[2] === '32817');
   const r209 = impRes.rows.find(r => r[0] === 209);
+  const r221 = impRes.rows.find(r => r[0] === 221 && r[2] === '2020');
   const r400 = impRes.rows.find(r => r[0] === 400 && r[2] === '4281516');
   const r401a = impRes.rows.find(r => r[0] === 401 && r[2] === '4281516');
   const r401b = impRes.rows.find(r => r[0] === 401 && r[2] === '40481087');
-  const r409 = impRes.rows.find(r => r[0] === 409);
-  const r701 = impRes.rows.find(r => r[0] === 701 && r[2] === '1118084');
   const r402 = impRes.rows.find(r => r[0] === 402 && r[2] === '202001');
+  const r409 = impRes.rows.find(r => r[0] === 409);
+  const r420 = impRes.rows.find(r => r[0] === 420 && r[2] === '202001');
+  const r701 = impRes.rows.find(r => r[0] === 701 && r[2] === '1118084');
+  const r1101 = impRes.rows.find(r => r[0] === 1101 && r[2] === 'CA');
+  const r2003 = impRes.rows.find(r => r[0] === 2003);
+  assert.equal(r101[5], '40.0%');
   assert.equal(r118[5], '—');
   assert.equal(r119a[5], '60.0%');
   assert.equal(r119b[5], '40.0%');
   assert.equal(r209[5], '—');
+  assert.equal(r221[5], '40.0%');
   assert.equal(r400[5], '80.0%');
   assert.equal(r401a[5], '80.0%');
   assert.equal(r401b[5], '20.0%');
+  assert.equal(r402[5], '25.0%');
   assert.equal(r409[5], '—');
+  assert.equal(r420[5], '—');
   assert.equal(r701[5], '100.0%');
-  assert.equal(r402[5], '—');
+  assert.equal(r1101[5], '18.0%');
+  assert.equal(r2003[5], '70.0%');
+
+  // Local Achilles birth-year exclusion warning must stay count-free when complement (1 valid) is suppressed
+  const badYobPerson = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    '1,8532,1980,0,0',
+    ...Array.from({ length: 99 }, (_, i) => `${i + 2},8532,0,0,0`),
+  ].join('\n');
+  const badYobRes = runAchillesExplorer(await loadOmopFiles([makeFile('person.csv', badYobPerson)]), { minCellCount: 5 });
+  assert.match(badYobRes.note, /Excluded row\(s\) with year_of_birth outside 1800–3000/);
+  assert.ok(!/Excluded 99 row\(s\)/.test(badYobRes.note));
+
+  // Reversed proportion: 99 valid (1980) + 1 excluded (0) -> Analysis 3 row and chart must suppress 1980 so 100 - 99 cannot leak 1
+  const oneBadYobPerson = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    '1,8532,0,0,0',
+    ...Array.from({ length: 99 }, (_, i) => `${i + 2},8532,1980,0,0`),
+  ].join('\n');
+  const oneBadYobRes = runAchillesExplorer(await loadOmopFiles([makeFile('person.csv', oneBadYobPerson)]), { minCellCount: 5 });
+  const r3_1980 = oneBadYobRes.rows.find(r => r[0] === 3 && r[2] === '1980');
+  assert.equal(r3_1980[4], '[suppressed]');
+  assert.equal(r3_1980[5], '—');
+  assert.equal(oneBadYobRes.plot, null);
+  assert.equal(oneBadYobRes.details.table, null);
+  assert.match(oneBadYobRes.note, /Excluded row\(s\) with year_of_birth outside 1800–3000/);
+  assert.ok(!/Excluded 1 row\(s\)/.test(oneBadYobRes.note));
+
+  // Complementary-suppressed residual (8 excluded complements 2 born in 1990) must also hide dist N and exclusion count
+  const compResidPerson = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    ...Array.from({ length: 90 }, (_, i) => `${i + 1},8532,1980,0,0`),
+    '91,8532,1990,0,0',
+    '92,8532,1990,0,0',
+    ...Array.from({ length: 8 }, (_, i) => `${i + 93},8532,0,0,0`),
+  ].join('\n');
+  const compResidRes = runAchillesExplorer(await loadOmopFiles([makeFile('person.csv', compResidPerson)]), { minCellCount: 5 });
+  assert.equal(compResidRes.details.table, null);
+  assert.match(compResidRes.note, /Excluded row\(s\) with year_of_birth outside 1800–3000/);
+  assert.ok(!/Excluded 8 row\(s\)/.test(compResidRes.note));
+
+  // 8 born in 1980 + 2 born in 1990 -> yobSup suppresses both; distribution mean (1982) must not leak the 2
+  const split82Person = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    ...Array.from({ length: 8 }, (_, i) => `${i + 1},8532,1980,0,0`),
+    '9,8532,1990,0,0',
+    '10,8532,1990,0,0',
+  ].join('\n');
+  const split82Res = runAchillesExplorer(await loadOmopFiles([makeFile('person.csv', split82Person)]), { minCellCount: 5 });
+  assert.equal(split82Res.details.table, null);
+
+  // Textual suppression marker (<5) in imported 401 must not be dropped or inflate visible row to 100.0%
+  const supImpCsv = [
+    'analysis_id,stratum_1,count_value',
+    '1,,100',
+    '401,4281516,30',
+    '401,40481087,<5',
+  ].join('\n');
+  const supRes = runAchillesExplorer(await loadOmopFiles([makeFile('achilles_results.csv', supImpCsv)]), { minCellCount: 5 });
+  const supVis = supRes.rows.find(r => r[0] === 401 && r[2] === '4281516');
+  const supMask = supRes.rows.find(r => r[0] === 401 && r[2] === '40481087');
+  assert.equal(supVis[4], '30');
+  assert.equal(supVis[5], '—');
+  assert.equal(supMask[4], '<5');
+  assert.equal(supMask[5], '—');
 });
 
 test('ETL Designer rejects unknown target columns and reports unused mapping overrides', async () => {
@@ -541,4 +619,270 @@ test('code-mapper parses comma-formatted frequencies and warns on unreadable fre
   assert.equal(res.rows[0][3], '1234');
   assert.ok(res.details.warnings.some(w => /frequency/i.test(w)));
   assert.match(res.note, /frequency/i);
+
+  // When minCellCount=5 applies, small invalid-frequency count must not be disclosed in warning or note
+  const singleBadCsv = 'source_code,source_code_description,source_vocabulary_id,frequency\nE11.9,Type 2 diabetes,ICD10CM,approx\n';
+  const supRes = mapSourceCodes(
+    await loadOmopFiles([makeFile('single.csv', singleBadCsv), ...makeComboVocabFiles()]),
+    { minCellCount: 5 },
+  );
+  assert.ok(supRes.details.warnings.some(w => /Some source row\(s\)/i.test(w)));
+  assert.ok(!/\b1 source row\(s\)/i.test(supRes.note));
+  assert.ok(!supRes.details.warnings.some(w => /\b1 source row\(s\)/i.test(w)));
+
+  // 6 suggested codes where 1 maps to 2 targets -> stcmCount and count must be suppressed so 7 - 6 cannot leak 1
+  const sixCodesCsv = [
+    'source_code,source_code_description,source_vocabulary_id,frequency',
+    'N02AJ22,hydrocodone and paracetamol,ATC,20',
+    'E11.9,Type 2 diabetes,ICD10CM,15',
+    'C1,Type 2 diabetes mellitus,LOCAL,14',
+    'C2,hydrocodone,LOCAL,13',
+    'C3,acetaminophen,LOCAL,12',
+    'C4,atorvastatin,LOCAL,11',
+  ].join('\n');
+  const multiSupRes = mapSourceCodes(
+    await loadOmopFiles([makeFile('six.csv', sixCodesCsv), ...makeComboVocabFiles()]),
+    { minCellCount: 5 },
+  );
+  assert.equal(multiSupRes.details.multiTargetCodes, '[suppressed]');
+  assert.equal(multiSupRes.details.stcmCount, '[suppressed]');
+  assert.equal(multiSupRes.count, '[suppressed]');
+});
+
+test('DQD applies complementary suppression on evaluable denominators, rejects date suffixes, and handles empty observation_period', async () => {
+  const person100 = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    ...Array.from({ length: 100 }, (_, i) => `${i + 1},8532,1980,0,0`),
+  ].join('\n');
+  const cond100 = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
+    '1,1,201,2020-01-01T00:00:00+99:99,2020-01-05,32817',
+    ...Array.from({ length: 99 }, (_, i) => `${i + 2},${i + 2},201,2020-01-10,2020-01-05,32817`),
+  ].join('\n');
+  const res = evaluateOmopDqd(
+    await loadOmopFiles([makeFile('person.csv', person100), makeFile('condition_occurrence.csv', cond100)]),
+    { minCellCount: 5 },
+  );
+  const byId = new Map(res.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  const dtStart = byId.get('datatype_date_condition_occurrence_condition_start_date');
+  assert.equal(dtStart.status, 'FAIL');
+  assert.equal(dtStart.violated, '<5');
+  assert.equal(dtStart.total, '100');
+  assert.equal(dtStart.pctViolated, null);
+  // All 99 evaluable rows fail temporal_order -> violated AND total must both be [suppressed] in JSON and CSV
+  assert.equal(byId.get('temporal_order_condition_occurrence').violated, '[suppressed]');
+  assert.equal(byId.get('temporal_order_condition_occurrence').total, '[suppressed]');
+  assert.equal(byId.get('temporal_order_condition_occurrence').pctViolated, null);
+  assert.match(res.csv, /temporal_order_condition_occurrence,Plausibility,Temporal,condition_occurrence,FAIL,\[suppressed\],\[suppressed\],—/);
+  assert.equal(byId.get('temporal_birth_condition_occurrence').violated, '[suppressed]');
+  assert.equal(byId.get('temporal_birth_condition_occurrence').total, '[suppressed]');
+  assert.equal(byId.get('temporal_birth_condition_occurrence').pctViolated, null);
+
+  // Reversed proportion: 99 unreadable + 1 valid start date -> datatype check must mask 99 so 100 - 99 cannot leak 1 valid row
+  const cond99Bad = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
+    '1,1,201,2020-01-01,2020-01-05,32817',
+    ...Array.from({ length: 99 }, (_, i) => `${i + 2},${i + 2},201,01-JAN-20,2020-01-05,32817`),
+  ].join('\n');
+  const revRes = evaluateOmopDqd(
+    await loadOmopFiles([makeFile('person.csv', person100), makeFile('condition_occurrence.csv', cond99Bad)]),
+    { minCellCount: 5 },
+  );
+  const revById = new Map(revRes.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  assert.equal(revById.get('datatype_date_condition_occurrence_condition_start_date').violated, '[suppressed]');
+  assert.equal(revById.get('datatype_date_condition_occurrence_condition_start_date').pctViolated, null);
+  assert.equal(revById.get('temporal_birth_condition_occurrence').total, '<5');
+
+  // Header-only observation_period table still runs coverage and temporal_obs_period checks
+  const person10 = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},8532,1980,0,0`),
+  ].join('\n');
+  const emptyObs = 'observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id\n';
+  const cond10 = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date,condition_type_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},201,2020-01-01,2020-01-05,32817`),
+  ].join('\n');
+  const emptyObsRes = evaluateOmopDqd(
+    await loadOmopFiles([
+      makeFile('person.csv', person10),
+      makeFile('observation_period.csv', emptyObs),
+      makeFile('condition_occurrence.csv', cond10),
+    ]),
+    { minCellCount: 0 },
+  );
+  const emptyObsById = new Map(emptyObsRes.dqdJson.CheckResults.map(c => [c.checkId, c]));
+  assert.equal(emptyObsById.get('completeness_obs_period_coverage').status, 'FAIL');
+  assert.equal(emptyObsById.get('completeness_obs_period_coverage').violated, '10');
+  assert.equal(emptyObsById.get('temporal_obs_period_condition_occurrence').status, 'FAIL');
+  assert.equal(emptyObsById.get('temporal_obs_period_condition_occurrence').violated, '10');
+  assert.equal(emptyObsById.get('temporal_obs_period_condition_occurrence').total, '10');
+});
+
+test('Ares deduplicates mixed domain record counts, recomputes treemap pct from Achilles persons, and skips >2048 nested drilldowns', async () => {
+  const mixedZip = makeZipFile('ares_mixed.zip', {
+    'RelA/records-by-domain.csv': 'domain,count_records\nCondition,5000\n',
+    'RelA/achilles_results.csv': 'analysis_id,stratum_1,count_value\n1,,1000\n401,320128,5000\n',
+    'RelA/condition_treemap.json': JSON.stringify({
+      CONCEPT_ID: [320128],
+      CONCEPT_PATH: ['Circulatory||Hypertension'],
+      NUM_PERSONS: [5],
+      PERCENT_PERSONS: [0.5],
+    }),
+    'RelB/achilles_results.csv': 'analysis_id,stratum_1,count_value\n1,,1000\n401,320128,5000\n',
+    'RelB/condition_treemap.json': JSON.stringify({
+      CONCEPT_ID: [320128],
+      CONCEPT_PATH: ['Circulatory||Hypertension'],
+      NUM_PERSONS: [55],
+      PERCENT_PERSONS: [5.5],
+    }),
+  });
+  const mixedRes = runAresExplorer(await loadAresBundle([mixedZip]), { minCellCount: 0 });
+  const relARow = mixedRes.rows.find(r => r[0] === 'RelA');
+  assert.equal(relARow[7], '5.0');
+  assert.equal(mixedRes.details.topPrevalenceDrift[0].minPct, 0.5);
+  assert.equal(mixedRes.details.topPrevalenceDrift[0].maxPct, 5.5);
+  assert.equal(mixedRes.details.topPrevalenceDrift[0].spreadPct, 5);
+
+  // Nested drilldown folder (R/2_achilles_json/conditions/*) with >2048 files skipped before inflation
+  const nestedEntries = {
+    'R/2_achilles_json/person.json': JSON.stringify({ SUMMARY: [{ ATTRIBUTE_NAME: 'Number of persons', ATTRIBUTE_VALUE: '500' }] }),
+  };
+  for (let i = 0; i < 2100; i += 1) {
+    nestedEntries[`R/2_achilles_json/conditions/cond_${i}.json`] = `{"CONCEPT_ID":[${i}]}`;
+  }
+  const nestedZip = makeZipFile('ares_nested.zip', nestedEntries);
+  const nestedRes = runAresExplorer(await loadAresBundle([nestedZip]), { minCellCount: 5 });
+  assert.equal(nestedRes.stats['Network Persons'], '500');
+
+  // Blank count in records-by-domain.csv must not turn into 0 and block Achilles 401 fallback
+  const blankFallbackZip = makeZipFile('ares_blank_rbd.zip', {
+    'RelA/records-by-domain.csv': 'domain,count_records\nCondition,\n',
+    'RelA/achilles_results.csv': 'analysis_id,stratum_1,count_value\n1,,100\n401,320128,150\n',
+  });
+  const blankFallbackRes = runAresExplorer(await loadAresBundle([blankFallbackZip]), { minCellCount: 0 });
+  assert.equal(blankFallbackRes.rows[0][7], '1.5');
+
+  // Negative/null gender counts stay unavailable (—); explicit 0 domain count stays 0.0 and plots in chart
+  const edgeGenderZeroZip = makeZipFile('ares_gender_zero.zip', {
+    'RelNeg/person.json': JSON.stringify({
+      SUMMARY: [{ ATTRIBUTE_NAME: 'Number of persons', ATTRIBUTE_VALUE: 100 }],
+      GENDER_DATA: [{ CONCEPT_ID: 8532, CONCEPT_NAME: 'FEMALE', COUNT_VALUE: -5 }],
+    }),
+    'RelNeg/records-by-domain.csv': 'domain,count_records\nCondition,0\n',
+    'RelNull/person.json': JSON.stringify({
+      SUMMARY: [{ ATTRIBUTE_NAME: 'Number of persons', ATTRIBUTE_VALUE: 100 }],
+      GENDER_DATA: [{ CONCEPT_ID: 8532, CONCEPT_NAME: 'FEMALE', COUNT_VALUE: null }],
+    }),
+  });
+  const edgeRes = runAresExplorer(
+    await loadAresBundle([edgeGenderZeroZip]),
+    { minCellCount: 5, metricFocus: 'records_per_person' },
+  );
+  const negRow = edgeRes.rows.find(r => r[0] === 'RelNeg');
+  const nullRow = edgeRes.rows.find(r => r[0] === 'RelNull');
+  assert.equal(negRow[5], '—');
+  assert.equal(nullRow[5], '—');
+  assert.equal(negRow[7], '0.0');
+  assert.equal(nullRow[7], '—');
+  assert.deepEqual(edgeRes.plot.items, [{ label: 'RelNeg', value: 0 }]);
+});
+
+test('ETL Designer enforces CDM version restrictions on overrides and generates outer PK for mixed UNION ALL branches', async () => {
+  const specimensCsv = 'id,patient,encounter,code,date\ns1,p1,e1,123,2022-01-01\ns2,p2,e2,123,2022-01-02\n';
+  const specBundle = await loadOmopFiles([makeFile('specimens.csv', specimensCsv)]);
+  const ov = JSON.stringify([
+    { source_table: 'specimens', source_column: 'encounter', omop_target_table: 'specimen', omop_target_column: 'visit_occurrence_id' },
+  ]);
+  const res54 = runEtlDesigner(specBundle, { targetCdmVersion: '5.4', minCellCount: 0, customMappingJson: ov });
+  assert.ok(!res54.dbtSql.includes('"visit_occurrence_id"'));
+  assert.match(res54.details.warning ?? '', /specimen\.visit_occurrence_id/);
+  const res55 = runEtlDesigner(specBundle, { targetCdmVersion: '5.5', minCellCount: 0, customMappingJson: ov });
+  assert.match(res55.dbtSql, /"encounter"\s+AS\s+"visit_occurrence_id"/);
+
+  // Mixed PK coverage: encounters has id, visits does not -> single outer ROW_NUMBER PK, crosswalk in CTE, downstream FK NULL + warning
+  const encCsv = 'id,patient,start,stop\ne1,p1,2022-01-01,2022-01-02\ne2,p2,2022-01-03,2022-01-04\n';
+  const visCsv = 'patient,start,stop\np3,2022-02-01,2022-02-02\np4,2022-02-03,2022-02-04\n';
+  const condCsv = 'patient,encounter,code,start\np1,e1,44054006,2022-01-01\np2,e2,44054006,2022-01-03\n';
+  const mixedPkRes = runEtlDesigner(
+    await loadOmopFiles([makeFile('encounters.csv', encCsv), makeFile('visits.csv', visCsv), makeFile('conditions.csv', condCsv)]),
+    { targetCdmVersion: '5.5', minCellCount: 0 },
+  );
+  const visitSection = mixedPkRes.dbtSql.split('-- model: models/omop/visit_occurrence.sql')[1].split('-- model:')[0];
+  assert.match(visitSection, /WITH\s+combined\s+AS\s*\(/i);
+  assert.match(visitSection, /"_source_visit_occurrence_id"/);
+  assert.match(visitSection, /ROW_NUMBER\(\)\s+OVER\s*\(\)\s+AS\s+"visit_occurrence_id"/i);
+  assert.ok(!/NULL\s+AS\s+"visit_occurrence_id"/i.test(visitSection));
+  const condSection = mixedPkRes.dbtSql.split('-- model: models/omop/condition_occurrence.sql')[1].split('-- model:')[0];
+  assert.match(condSection, /NULL\s+AS\s+"visit_occurrence_id"/i);
+  assert.ok(!/"encounter"\s+AS\s+"visit_occurrence_id"/i.test(condSection));
+  assert.match(mixedPkRes.details.warning ?? '', /condition_occurrence\.visit_occurrence_id/);
+
+  // Mixed person PK (patients has id, demographics does not) -> death.person_id must not emit raw "id"
+  const patDeathCsv = 'id,gender,deathdate\np1,F,2022-05-01\np2,M,\n';
+  const demoCsv = 'gender,birthdate\nF,1980-01-01\nM,1985-02-02\n';
+  const mixedPersonRes = runEtlDesigner(
+    await loadOmopFiles([makeFile('patients.csv', patDeathCsv), makeFile('demographics.csv', demoCsv)]),
+    { targetCdmVersion: '5.5', minCellCount: 0 },
+  );
+  const deathSec = mixedPersonRes.dbtSql.split('-- model: models/omop/death.sql')[1].split('-- model:')[0];
+  assert.match(deathSec, /NULL\s+AS\s+"person_id"/i);
+  assert.ok(!/"id"\s+AS\s+"person_id"/i.test(deathSec));
+  assert.match(mixedPersonRes.details.warning ?? '', /death\.person_id/);
+
+  // Single-branch visits.csv without PK -> conditions.encounter must emit NULL AS visit_occurrence_id + warning
+  const noPkVisitRes = runEtlDesigner(
+    await loadOmopFiles([makeFile('visits.csv', visCsv), makeFile('conditions.csv', condCsv)]),
+    { targetCdmVersion: '5.5', minCellCount: 0 },
+  );
+  const condSec2 = noPkVisitRes.dbtSql.split('-- model: models/omop/condition_occurrence.sql')[1].split('-- model:')[0];
+  assert.match(condSec2, /NULL\s+AS\s+"visit_occurrence_id"/i);
+  assert.ok(!/"encounter"\s+AS\s+"visit_occurrence_id"/i.test(condSec2));
+  assert.match(noPkVisitRes.details.warning ?? '', /condition_occurrence\.visit_occurrence_id/);
+
+  // Self-referencing FK (preceding_visit_occurrence_id) on mixed-PK visit_occurrence must emit NULL + crosswalk TODO
+  const encPrevCsv = 'id,previous,patient,start,stop\ne1,,p1,2022-01-01,2022-01-02\ne2,e1,p1,2022-01-03,2022-01-04\n';
+  const selfRefRes = runEtlDesigner(
+    await loadOmopFiles([makeFile('encounters.csv', encPrevCsv), makeFile('visits.csv', visCsv)]),
+    {
+      targetCdmVersion: '5.5',
+      minCellCount: 0,
+      customMappingJson: JSON.stringify([
+        { source_table: 'encounters', source_column: 'previous', omop_target_table: 'visit_occurrence', omop_target_column: 'preceding_visit_occurrence_id' },
+      ]),
+    },
+  );
+  const selfVisitSec = selfRefRes.dbtSql.split('-- model: models/omop/visit_occurrence.sql')[1].split('-- model:')[0];
+  assert.match(selfVisitSec, /NULL\s+AS\s+"preceding_visit_occurrence_id"/i);
+  assert.ok(!/"previous"\s+AS\s+"preceding_visit_occurrence_id"/i.test(selfVisitSec));
+  assert.match(selfRefRes.details.warning ?? '', /visit_occurrence\.preceding_visit_occurrence_id/);
+});
+
+test('OmopSketch and vocab-audit handle missing concept table and includeUnmapped=false consistently', async () => {
+  const personCsv = [
+    'person_id,gender_concept_id,year_of_birth,race_concept_id,ethnicity_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},8532,1980,0,0`),
+  ].join('\n');
+  const obsCsv = [
+    'observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},2019-01-01,2022-12-31,44814724`),
+  ].join('\n');
+  const condCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_type_concept_id',
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1},${i + 1},320128,2021-01-01,32817`),
+  ].join('\n');
+  const noVocabBundle = await loadOmopFiles([
+    makeFile('person.csv', personCsv),
+    makeFile('observation_period.csv', obsCsv),
+    makeFile('condition_occurrence.csv', condCsv),
+  ]);
+  const skRes = runOmopSketch(noVocabBundle, { minCellCount: 5 });
+  const condRow = skRes.rows.find(r => r[0] === 'condition_occurrence');
+  assert.equal(condRow[6], 'Not assessable');
+  assert.ok(!/Meets DARWIN EU network-readiness thresholds/i.test(condRow[10]));
+  assert.match(condRow[10], /no concept table loaded/i);
+
+  const vaRes = runVocabAudit(noVocabBundle, { minCellCount: 5, includeUnmapped: false });
+  assert.ok(!/0 unmapped found/i.test(vaRes.note));
+  assert.match(vaRes.note, /no vocabulary checks could be evaluated/i);
 });

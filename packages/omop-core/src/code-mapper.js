@@ -98,10 +98,7 @@ function extractSourceEntries(tables, { includeMappedSources = true } = {}) {
         existingConceptId: 0,
       });
     }
-    const warnings = invalidFrequencyCount > 0
-      ? [`${invalidFrequencyCount} source row(s) had an unreadable frequency value and defaulted to 1.`]
-      : [];
-    if (entries.length) return { mode: 'source-code-list', entries, warnings };
+    if (entries.length) return { mode: 'source-code-list', entries, invalidFrequencyCount };
   }
 
   // Mode B: Extract distinct *_source_value codes from OMOP clinical tables
@@ -138,7 +135,7 @@ function extractSourceEntries(tables, { includeMappedSources = true } = {}) {
       if (!entry.existingConceptId && cid > 0) entry.existingConceptId = cid;
     }
   }
-  return { mode: 'omop-source-values', entries: [...agg.values()], warnings: [] };
+  return { mode: 'omop-source-values', entries: [...agg.values()], invalidFrequencyCount: 0 };
 }
 
 /**
@@ -260,7 +257,6 @@ export function mapSourceCodes(bundle, params = {}) {
   }
 
   const extracted = extractSourceEntries(tables, { includeMappedSources: !unmappedOnly });
-  const warnings = [...(extracted.warnings ?? [])];
   let entries = extracted.entries;
   if (domainFilter !== 'all') {
     entries = entries.filter(e => !e.sourceDomain || e.sourceDomain.toLowerCase() === domainFilter.toLowerCase());
@@ -564,12 +560,34 @@ export function mapSourceCodes(bundle, params = {}) {
     || isSuppressedCount(exactCodeMatches, minCellCount)
     || isSuppressedCount(scored.length - exactCodeMatches, minCellCount)
     || (suggestedCount > 0 && isSuppressedCount(suggestedCount - exactCodeMatches, minCellCount));
-  const stcmCountDisplay = anyBucketSup ? '[suppressed]' : stcmRows.length;
+  const multiTargetExtraRows = Math.max(0, multiTargetRows - multiTargetCodes);
+  const multiTargetSup = minCellCount > 0 && (
+    anyBucketSup
+    || suppressTotalCodes
+    || isSuppressedCount(multiTargetCodes, minCellCount)
+    || isSuppressedCount(scored.length - multiTargetCodes, minCellCount)
+    || isSuppressedCount(multiTargetExtraRows, minCellCount)
+  );
+  const stcmCountDisplay = (anyBucketSup || multiTargetSup) ? '[suppressed]' : stcmRows.length;
+  const outputRowCountDisplay = (anyBucketSup || multiTargetSup) ? '[suppressed]' : rows.length;
   const rareSourcesDisplay = anyBucketSup
     ? '[suppressed]'
     : (minCellCount > 0 ? suppressSmallCell(suppressedRareCount, minCellCount) : suppressedRareCount);
 
-  const multiTargetNote = multiTargetCodes > 0 && !anyBucketSup && !isSuppressedCount(multiTargetCodes, minCellCount)
+  const invalidFrequencyCount = extracted.invalidFrequencyCount ?? 0;
+  const freqWarnSup = minCellCount > 0 && (
+    anyBucketSup
+    || suppressTotalCodes
+    || isSuppressedCount(invalidFrequencyCount, minCellCount)
+    || isSuppressedCount(extracted.entries.length - invalidFrequencyCount, minCellCount)
+  );
+  const warnings = invalidFrequencyCount > 0
+    ? [freqWarnSup
+      ? 'Some source row(s) had an unreadable frequency value and defaulted to 1.'
+      : `${invalidFrequencyCount} source row(s) had an unreadable frequency value and defaulted to 1.`]
+    : [];
+
+  const multiTargetNote = multiTargetCodes > 0 && !multiTargetSup
     ? ` ${multiTargetCodes} source code(s) mapped to multiple standard concepts (${multiTargetRows} target rows emitted).`
     : '';
   const warningNote = warnings.length ? ` Warning: ${warnings.join(' ')}` : '';
@@ -577,7 +595,7 @@ export function mapSourceCodes(bundle, params = {}) {
   return {
     headers,
     rows: rows.slice(0, 500),
-    count: rows.length,
+    count: outputRowCountDisplay,
     provenanceOutputRows: totalCodesDisplay,
     csv: toCsv(headers, rows, { spreadsheetSafe: true }),
     transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
@@ -603,7 +621,7 @@ export function mapSourceCodes(bundle, params = {}) {
       exactCodeMatches: exactHitsSup ? '[suppressed]' : suppressSmallCell(exactCodeMatches, minCellCount),
       suppressedRareSources: rareSourcesDisplay,
       stcmCount: stcmCountDisplay,
-      multiTargetCodes: anyBucketSup || isSuppressedCount(multiTargetCodes, minCellCount) ? '[suppressed]' : multiTargetCodes,
+      multiTargetCodes: multiTargetSup ? '[suppressed]' : multiTargetCodes,
       minScore,
       domainFilter,
       minCellCount,

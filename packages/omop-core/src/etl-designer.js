@@ -372,27 +372,67 @@ const OMOP_EXTRA_COLUMNS = {
   cohort_attribute: ['value_as_number', 'value_as_concept_id'],
 };
 
-const OMOP_TABLE_COLUMNS = Object.fromEntries(
-  Object.entries(OMOP_TABLES).map(([tbl, spec]) => [
-    tbl,
-    new Set([
+const OMOP_V53_ONLY_EXTRA_COLUMNS = {
+  visit_occurrence: ['admitting_source_value', 'discharge_to_source_value'],
+  visit_detail: ['admitting_source_value', 'discharge_to_source_value'],
+};
+
+const OMOP_V54_PLUS_EXTRA_COLUMNS = {
+  visit_occurrence: ['admitted_from_source_value', 'discharged_to_source_value'],
+  visit_detail: ['admitted_from_source_value', 'discharged_to_source_value'],
+  procedure_occurrence: ['procedure_end_date', 'procedure_end_datetime'],
+  device_exposure: ['unit_source_value', 'unit_source_concept_id'],
+  measurement: ['meas_event_field_concept_id'],
+  observation: ['obs_event_field_concept_id'],
+  note: ['note_event_field_concept_id'],
+  location: ['country_source_value'],
+  metadata: ['metadata_id'],
+};
+
+function getValidOmopColumnsForVersion(targetCdmVersion) {
+  const ver = String(targetCdmVersion ?? '5.5').replace(/^v/i, '');
+  const is53 = ver === '5.3';
+  const is55 = ver === '5.5';
+  const map = {};
+  for (const [tbl, spec] of Object.entries(OMOP_TABLES)) {
+    if (spec.v53Only && !is53) continue;
+    if (spec.v54Only && is53) continue;
+    if (spec.v55Only && !is55) continue;
+    const v53Extras = new Set(OMOP_V53_ONLY_EXTRA_COLUMNS[tbl] ?? []);
+    const v54PlusExtras = new Set(OMOP_V54_PLUS_EXTRA_COLUMNS[tbl] ?? []);
+    const cols = new Set([
       ...(spec.primaryKey ? [spec.primaryKey] : []),
       ...(spec.required ?? []),
       ...(spec.conceptCols ?? []),
-      ...(spec.v53Cols ?? []),
-      ...(spec.v54Cols ?? []),
-      ...(spec.v55Cols ?? []),
       ...(spec.startDate ? [spec.startDate] : []),
       ...(spec.endDate ? [spec.endDate] : []),
       ...(spec.domainConceptCol ? [spec.domainConceptCol] : []),
       ...(OMOP_EXTRA_COLUMNS[tbl] ?? []),
-    ]),
-  ]),
-);
+    ]);
+    if (is53) {
+      for (const c of spec.v53Cols ?? []) cols.add(c);
+      for (const c of spec.v54Cols ?? []) cols.delete(c);
+      for (const c of spec.v55Cols ?? []) cols.delete(c);
+      for (const c of v54PlusExtras) cols.delete(c);
+    } else {
+      for (const c of spec.v54Cols ?? []) cols.add(c);
+      for (const c of spec.v53Cols ?? []) cols.delete(c);
+      for (const c of v53Extras) cols.delete(c);
+      if (is55) {
+        for (const c of spec.v55Cols ?? []) cols.add(c);
+      } else {
+        for (const c of spec.v55Cols ?? []) cols.delete(c);
+      }
+    }
+    map[tbl] = cols;
+  }
+  return map;
+}
 
-function parseCustomOverrides(rawJson) {
+function parseCustomOverrides(rawJson, targetCdmVersion = '5.5') {
   if (!rawJson || !String(rawJson).trim()) return { overrides: new Map(), warnings: [] };
   try {
+    const validTables = getValidOmopColumnsForVersion(targetCdmVersion);
     const parsed = JSON.parse(String(rawJson));
     const overrides = new Map();
     const skippedTables = [];
@@ -409,16 +449,16 @@ function parseCustomOverrides(rawJson) {
         ? rawTgtCol.toUpperCase()
         : safeModelIdent(rawTgtCol);
       if (srcTbl && srcCol && tgtTbl && tgtCol) {
-        if (tgtCol !== 'DROP_PHI' && tgtCol !== 'UNMAPPED' && !Object.hasOwn(OMOP_TABLES, tgtTbl)) {
+        if (tgtCol !== 'DROP_PHI' && tgtCol !== 'UNMAPPED' && !Object.hasOwn(validTables, tgtTbl)) {
           skippedTables.push(sanitizeJinja(tgtTbl));
           continue;
         }
-        const validCols = OMOP_TABLE_COLUMNS[tgtTbl];
+        const validCols = validTables[tgtTbl];
         if (tgtCol !== 'DROP_PHI' && tgtCol !== 'UNMAPPED' && validCols && !validCols.has(tgtCol)) {
           skippedColumns.push(`${tgtTbl}.${tgtCol}`);
           continue;
         }
-        const safeTgtTbl = Object.hasOwn(OMOP_TABLES, tgtTbl)
+        const safeTgtTbl = Object.hasOwn(validTables, tgtTbl)
           ? tgtTbl
           : (tgtCol === 'DROP_PHI' ? '—' : safeModelIdent(tgtTbl));
         overrides.set(`${srcTbl}.${srcCol}`, {
@@ -430,10 +470,10 @@ function parseCustomOverrides(rawJson) {
     }
     const warnings = [];
     if (skippedTables.length) {
-      warnings.push(`Ignored ${skippedTables.length} override(s) targeting unknown OMOP CDM table(s): ${[...new Set(skippedTables)].slice(0, 5).join(', ')}`);
+      warnings.push(`Ignored ${skippedTables.length} override(s) targeting unknown or CDM v${targetCdmVersion}-unsupported OMOP table(s): ${[...new Set(skippedTables)].slice(0, 5).join(', ')}`);
     }
     if (skippedColumns.length) {
-      warnings.push(`Ignored ${skippedColumns.length} override(s) targeting unknown OMOP CDM column(s): ${[...new Set(skippedColumns)].slice(0, 5).join(', ')}`);
+      warnings.push(`Ignored ${skippedColumns.length} override(s) targeting unknown or CDM v${targetCdmVersion}-unsupported OMOP column(s): ${[...new Set(skippedColumns)].slice(0, 5).join(', ')}`);
     }
     return { overrides, warnings };
   } catch (err) {
@@ -476,7 +516,7 @@ export function runEtlDesigner(bundle, params = {}) {
   const targetCdmVersion = String(params.targetCdmVersion ?? '5.5') === '5.4' ? '5.4' : '5.5';
   const includeDqdbtTests = params.includeDqdbtTests !== false;
   const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
-  const { overrides, warnings: parseOverrideWarnings } = parseCustomOverrides(params.customMappingJson);
+  const { overrides, warnings: parseOverrideWarnings } = parseCustomOverrides(params.customMappingJson, targetCdmVersion);
   const overrideWarnings = [...parseOverrideWarnings];
   const matchedOverrideKeys = new Set();
 
@@ -723,7 +763,6 @@ export function runEtlDesigner(bundle, params = {}) {
       `Unused override(s) did not match any loaded source table/column: ${unusedOverrides.slice(0, 5).join(', ')}`,
     );
   }
-  const overrideWarning = overrideWarnings.length ? overrideWarnings.join('; ') : null;
 
   // Evaluate required OMOP columns per covered target table
   const targetAudit = [];
@@ -736,7 +775,39 @@ export function runEtlDesigner(bundle, params = {}) {
   const carrotRules = {};
   const dqdbtModels = [];
 
-  for (const [omopTable, cov] of [...targetCoverage.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+  const sortedTargets = [...targetCoverage.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+  // Pre-scan every target table whose primary key will be synthesized via ROW_NUMBER
+  // (mixed or missing source PKs) so downstream foreign keys never emit raw source IDs
+  // that cannot match the synthesized surrogate keys.
+  const synthesizedPkByCol = new Map();
+  for (const [omopTable, cov] of sortedTargets) {
+    const spec = OMOP_TABLES[omopTable];
+    const surrogatePk = spec?.primaryKey && !(omopTable === 'death' && spec.primaryKey === 'person_id')
+      ? spec.primaryKey
+      : null;
+    if (!surrogatePk) continue;
+    const bySrc = new Map();
+    for (const m of cov.mappings) {
+      if (!bySrc.has(m.sourceTable)) bySrc.set(m.sourceTable, []);
+      bySrc.get(m.sourceTable).push(m);
+    }
+    const allHavePk = [...bySrc.values()].every(maps => maps.some(m => m.targetCol === surrogatePk));
+    const anyHasPk = [...bySrc.values()].some(maps => maps.some(m => m.targetCol === surrogatePk));
+    if (!allHavePk) {
+      synthesizedPkByCol.set(surrogatePk, { omopTable, mixed: anyHasPk && bySrc.size > 1 });
+    }
+  }
+  const OMOP_FK_TARGET_PK = {
+    preceding_visit_occurrence_id: 'visit_occurrence_id',
+    preceding_visit_detail_id: 'visit_detail_id',
+    parent_visit_detail_id: 'visit_detail_id',
+    visit_detail_parent_id: 'visit_detail_id',
+    episode_parent_id: 'episode_id',
+  };
+  const unresolvedCrosswalkRefs = [];
+
+  for (const [omopTable, cov] of sortedTargets) {
     const spec = OMOP_TABLES[omopTable];
     const requiredCols = spec?.required ?? [];
     const missingRequired = requiredCols.filter(req => !cov.mappedCols.has(req));
@@ -777,8 +848,16 @@ export function runEtlDesigner(bundle, params = {}) {
     const surrogatePk = spec?.primaryKey && !(omopTable === 'death' && spec.primaryKey === 'person_id')
       ? spec.primaryKey
       : null;
-    const needsSurrogatePk = Boolean(surrogatePk && missingRequired.includes(surrogatePk));
+    const allBranchesHavePk = Boolean(surrogatePk) && [...bySource.values()].every(
+      maps => maps.some(m => m.targetCol === surrogatePk),
+    );
+    const anyBranchHasPk = Boolean(surrogatePk) && [...bySource.values()].some(
+      maps => maps.some(m => m.targetCol === surrogatePk),
+    );
+    const needsSurrogatePk = Boolean(surrogatePk && !allBranchesHavePk);
     const useOuterPk = needsSurrogatePk && bySource.size > 1;
+    const keepSourcePkCrosswalk = useOuterPk && anyBranchHasPk;
+    const sourcePkCrosswalkCol = keepSourcePkCrosswalk ? `_source_${surrogatePk}` : null;
     const branchTargetCols = useOuterPk
       ? unifiedTargetCols.filter(c => c !== surrogatePk)
       : unifiedTargetCols;
@@ -792,6 +871,16 @@ export function runEtlDesigner(bundle, params = {}) {
       const items = branchTargetCols.map(targetCol => {
         const m = mapByTarget.get(targetCol);
         if (m) {
+          const referencedPk = OMOP_FK_TARGET_PK[targetCol] ?? targetCol;
+          const isSelfRefFk = Object.hasOwn(OMOP_FK_TARGET_PK, targetCol);
+          const synthParent = synthesizedPkByCol.get(referencedPk);
+          if (synthParent && (synthParent.omopTable !== omopTable || isSelfRefFk)) {
+            unresolvedCrosswalkRefs.push({ ref: `${omopTable}.${targetCol}`, pk: referencedPk });
+            return {
+              expr: `    NULL AS ${sqlIdent(targetCol)}`,
+              comment: `TODO: resolve via ${synthParent.omopTable} surrogate-key crosswalk on ${sqlCommentSafe(srcTbl)}.${sqlCommentSafe(m.sourceCol)}`,
+            };
+          }
           const srcExpr = sqlIdent(m.sourceCol);
           if (targetCol === 'year_of_birth' && /^(?:birthdate|birth_date|dob|date_of_birth|birth_datetime)$/i.test(m.sourceCol)) {
             return {
@@ -817,6 +906,14 @@ export function runEtlDesigner(bundle, params = {}) {
           };
         }
         if (targetCol === 'person_id' && personKeyBySourceTable.has(srcTbl)) {
+          const synthPerson = synthesizedPkByCol.get('person_id');
+          if (synthPerson && synthPerson.omopTable !== omopTable) {
+            unresolvedCrosswalkRefs.push({ ref: `${omopTable}.person_id`, pk: 'person_id' });
+            return {
+              expr: `    NULL AS ${sqlIdent(targetCol)}`,
+              comment: `TODO: resolve via person surrogate-key crosswalk on ${sqlCommentSafe(srcTbl)}.${sqlCommentSafe(personKeyBySourceTable.get(srcTbl))}`,
+            };
+          }
           return {
             expr: `    ${sqlIdent(personKeyBySourceTable.get(srcTbl))} AS ${sqlIdent(targetCol)}`,
             comment: 'TODO: join to person model on source patient key',
@@ -839,6 +936,18 @@ export function runEtlDesigner(bundle, params = {}) {
             : 'not present in this source branch',
         };
       });
+      if (keepSourcePkCrosswalk) {
+        const srcPkMap = mapByTarget.get(surrogatePk);
+        items.unshift(srcPkMap
+          ? {
+              expr: `    CAST(${sqlIdent(srcPkMap.sourceCol)} AS VARCHAR) AS ${sqlIdent(sourcePkCrosswalkCol)}`,
+              comment: `preserve source key from ${sqlCommentSafe(srcTbl)}.${sqlCommentSafe(srcPkMap.sourceCol)} for downstream FK crosswalk`,
+            }
+          : {
+              expr: `    NULL AS ${sqlIdent(sourcePkCrosswalkCol)}`,
+              comment: 'no source primary key in this branch',
+            });
+      }
 
       const formattedLines = items.map((item, idx) => {
         const comma = idx < items.length - 1 ? ',' : '';
@@ -857,8 +966,11 @@ export function runEtlDesigner(bundle, params = {}) {
     dbtSqlSections.push(`-- model: models/omop/${safeModelIdent(omopTable)}.sql`);
     dbtSqlSections.push(`{{ config(materialized='table', tags=['omop_cdm_v${targetCdmVersion.replace('.', '')}']) }}`);
     if (useOuterPk) {
+      const pkComment = anyBranchHasPk
+        ? 'surrogate primary key across unioned branches (partial source PK coverage)'
+        : 'surrogate primary key across unioned branches';
       const outerCols = [
-        { expr: `    ROW_NUMBER() OVER () AS ${sqlIdent(surrogatePk)}`, comment: `surrogate primary key across unioned branches` },
+        { expr: `    ROW_NUMBER() OVER () AS ${sqlIdent(surrogatePk)}`, comment: pkComment },
         ...branchTargetCols.map(c => ({ expr: `    ${sqlIdent(c)}`, comment: null })),
       ];
       const outerLines = outerCols.map((item, idx) => {
@@ -897,6 +1009,23 @@ export function runEtlDesigner(bundle, params = {}) {
       });
     }
   }
+
+  const mixedPkTables = [...synthesizedPkByCol.values()].filter(v => v.mixed).map(v => v.omopTable);
+  const affectedSynthTables = [...new Set([
+    ...mixedPkTables,
+    ...unresolvedCrosswalkRefs
+      .map(entry => synthesizedPkByCol.get(entry.pk)?.omopTable)
+      .filter(Boolean),
+  ])];
+  if (affectedSynthTables.length > 0) {
+    const fkDetail = unresolvedCrosswalkRefs.length
+      ? `; downstream foreign key(s) (${[...new Set(unresolvedCrosswalkRefs.map(e => e.ref))].join(', ')}) emitted as NULL with crosswalk TODO`
+      : '';
+    overrideWarnings.push(
+      `Synthesized ROW_NUMBER() primary keys for ${affectedSynthTables.join(', ')}${fkDetail}`,
+    );
+  }
+  const overrideWarning = overrideWarnings.length ? overrideWarnings.join('; ') : null;
 
   const carrotSpec = {
     metadata: {
