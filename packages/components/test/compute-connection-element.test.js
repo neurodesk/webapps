@@ -220,6 +220,8 @@ test('the GPU shown is the one of the tool, which can differ from the one of the
       tools: [
         { id: 'nesvor', version: '0.5.0', gpuRequired: true, gpuOptional: false, gpu: nesvorGpu },
         { id: 'histo2mri', version: '0.2.0', gpuRequired: false, gpuOptional: true, gpu: histo2mriGpu },
+        { id: 'sct', version: '7.3', gpuRequired: false, gpuOptional: false },
+        { id: 'sct-of-an-older-server', version: '7.3', gpuRequired: false },
       ],
       runner: 'docker',
       gpu: { available: true, name },
@@ -239,6 +241,8 @@ test('the GPU shown is the one of the tool, which can differ from the one of the
   assert.equal(nesvor.missingGpu, false);
   assert.equal((await connect('nesvor', works, refused)).missingGpu, true);
   assert.match((await connect('histo2mri')).message.textContent, /docker, NVIDIA A100$/, 'an older server reports one GPU for all tools');
+  assert.match((await connect('sct')).message.textContent, /docker, no GPU needed$/);
+  assert.match((await connect('sct-of-an-older-server')).message.textContent, /docker, NVIDIA A100$/);
 });
 
 test('a connection that starts no jobs says nothing about the server\'s tools or GPU', async () => {

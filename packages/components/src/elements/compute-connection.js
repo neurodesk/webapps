@@ -18,7 +18,9 @@ function jobGpu(info, tool) {
 
 function describeGpu(info, tool) {
   const gpu = jobGpu(info, tool);
-  if (gpu?.available) return gpu.name || 'GPU available';
+  // Older servers do not say `gpuOptional`, so their GPU is shown for every tool.
+  const unused = tool?.gpuRequired === false && tool.gpuOptional === false;
+  if (gpu?.available && !unused) return gpu.name || 'GPU available';
   if (info.runner === 'slurm') return '';
   if (tool?.gpuOptional) return `${gpu?.name ? `cannot use ${gpu.name}` : 'no GPU visible'}, runs on the CPU`;
   return tool?.gpuRequired === false ? 'no GPU needed' : 'no GPU visible';
