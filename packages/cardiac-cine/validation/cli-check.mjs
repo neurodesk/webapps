@@ -111,6 +111,7 @@ try {
   ]);
 
   const rep = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.ok(rep.schemaVersion === 1 && rep.app === 'cardiac-cine' && rep.operation === 'analyze' && rep.ok === true, 'report has the scanner envelope');
   const byRole = new Map(rep.artifacts.map((a) => [a.role, a.path]));
   for (const role of ['ed_segmentation', 'wall_thickness_ed', 'wall_thickness_es', 'metrics', 'slices', 'sectors', 'time_volume', 'provenance']) {
     assert.ok(byRole.has(role), `missing ${role}`);
