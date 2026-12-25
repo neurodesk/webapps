@@ -2,6 +2,8 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use compute_server::config::{ServeConfig, TlsMode};
@@ -839,6 +841,66 @@ async fn a_refusal_does_not_wait_for_the_rest_of_the_upload() {
     assert!(answered < Duration::from_secs(3), "{answered:?}");
     assert!(closed < Duration::from_secs(15), "{closed:?}");
     server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_does_not_ask_for_an_upload_that_the_client_holds_back() {
+    let server = TestServer::start().await;
+    let mut connection = TcpStream::connect(server.running.addr).unwrap();
+    let limit = Some(Duration::from_secs(20));
+    connection.set_read_timeout(limit).unwrap();
+    let head = "POST /api/v1/jobs HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer wrong\r\n\
+                Expect: 100-continue\r\nContent-Length: 40000000\r\n\r\n";
+    let begin = std::time::Instant::now();
+    let answer = tokio::task::spawn_blocking(move || {
+        connection.write_all(head.as_bytes()).unwrap();
+        let mut answer = String::new();
+        let _ = connection.read_to_string(&mut answer);
+        answer
+    });
+    let answer = answer.await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    // The server closes the connection at once and waits for nothing.
+    assert!(begin.elapsed() < Duration::from_secs(4), "{answer}");
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_stops_an_upload_over_http_2() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tls::load_or_create_self_signed(data_dir.path(), &[], &[]).unwrap();
+    let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
+    config.tls = TlsMode::Site {
+        cert: files.cert,
+        key: files.key,
+    };
+    let running = server::start(config).await.unwrap();
+    let client = reqwest::Client::builder().danger_accept_invalid_certs(true);
+    let sent = Arc::new(AtomicUsize::new(0));
+    let count = sent.clone();
+    // An upload without an end.
+    let pieces = futures_util::stream::repeat_with(move || {
+        count.fetch_add(1, Ordering::Relaxed);
+        Ok::<_, std::io::Error>(vec![0; 16 * 1024])
+    });
+    let response = client
+        .build()
+        .unwrap()
+        .post(format!("{}/api/v1/jobs", running.base_url("https")))
+        .bearer_auth("wrong")
+        .body(reqwest::Body::wrap_stream(pieces))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.version(), reqwest::Version::HTTP_2);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "unauthorized");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let before = sent.load(Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(sent.load(Ordering::Relaxed), before, "the upload goes on");
+    running.shutdown().await;
 }
 
 #[tokio::test]

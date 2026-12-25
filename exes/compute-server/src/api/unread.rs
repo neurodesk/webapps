@@ -5,7 +5,8 @@
 //! discards the answer, and Firefox over plain HTTP or curl report a network
 //! error instead of the reason. So the rest is read and thrown away for a while,
 //! like nginx's `lingering_close`. The answer does not wait for that, but
-//! browsers show it only once they have sent everything.
+//! browsers show it only once they have sent everything. HTTP/2 needs none of
+//! this: there the server can stop an upload and keep the connection.
 
 use std::pin::Pin;
 use std::task::{ready, Context, Poll};
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use axum::body::{Body, BodyDataStream, Bytes, HttpBody};
 use axum::extract::Request;
-use axum::http::header::EXPECT;
+use axum::http::{header::EXPECT, Version};
 use futures_util::{Stream, StreamExt};
 use tokio::time::timeout;
 
@@ -24,6 +25,9 @@ const SILENCE: Duration = Duration::from_secs(5);
 
 /// Middleware: reads on when the request's body is dropped before its end.
 pub async fn read_on(request: Request) -> Request {
+    if request.version() == Version::HTTP_2 {
+        return request;
+    }
     // Such a client sends the body only once the server starts to read it.
     let waits = request.headers().contains_key(EXPECT);
     request.map(|body| {

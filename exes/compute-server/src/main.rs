@@ -718,6 +718,8 @@ fn gpu_line(tool: &dyn tools::Tool, gpu: &GpuInfo) -> String {
 async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String> {
     let resolved = resolve(&args, true).await?;
     let config = resolved.config;
+    server::validate(&config, &tools::available(&config, tools::registry()))
+        .map_err(|error| format!("cannot start server: {error}"))?;
     // Before the server accepts jobs, which a stop must end even while Apptainer hangs.
     let apptainer = apptainer_problem(&config).await;
     let running = server::start(config.clone())

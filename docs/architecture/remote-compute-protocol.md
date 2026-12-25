@@ -37,7 +37,7 @@ PACS policy and an eligible isolated pairing grant.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
   `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
   `runner-unavailable` (503).
-- The server can answer before the end of an upload. It then reads the rest for up to 60 s,
+- The server can answer before the end of an upload. Over HTTP/1.1 it then reads the rest for up to 60 s,
   or until nothing has arrived for 5 s, so that a client that sends everything first still
   gets the answer.
 - Every response carries `Cache-Control: no-store`.

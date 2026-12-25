@@ -1238,16 +1238,22 @@ fn rename_outputs(out_dir: &Path, names: &[(&str, &str)]) -> std::io::Result<()>
 }
 
 /// The error among the last lines of a failed job's log, which says more than
-/// the exit status. In a Python traceback that is the line after the indented ones.
+/// the exit status. In a Python traceback that is the line after the indented ones,
+/// in RELION the one below a line that only says `ERROR:`.
 fn last_error(job: &Job) -> Option<String> {
     const LAST: usize = 10;
     // The message is the last line even when the kept log is full.
     let lines = job.log.iter().rev().take(LAST).map(|(line, _)| line);
+    let mut below = "";
     job.message.iter().chain(lines).find_map(|line| {
         let level = job.tool.parse_log_line(&job.validated, line).level;
         let (_, text) = tools::split_python_log(line);
         let context = text.starts_with(char::is_whitespace) || text.starts_with("Traceback");
-        (level == LogLevel::Error && !context).then(|| crate::detect::said(text))
+        let bare = matches!(text.trim_end_matches([':', ' ']), "" | "ERROR");
+        let error = if bare { below } else { text };
+        below = error;
+        let found = level == LogLevel::Error && !context && !error.is_empty();
+        found.then(|| crate::detect::said(error))
     })
 }
 

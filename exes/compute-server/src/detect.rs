@@ -230,7 +230,8 @@ pub fn said(output: &str) -> String {
         .or_else(|| {
             lines().rev().find_map(|line| {
                 let (level, error) = line.split_once(':')?;
-                matches!(level.trim_end(), "FATAL" | "ERROR").then(|| error.trim_start())
+                let marked = matches!(level.trim_end(), "FATAL" | "ERROR") && !error.is_empty();
+                marked.then(|| error.trim_start())
             })
         })
         .or_else(|| lines().next_back())

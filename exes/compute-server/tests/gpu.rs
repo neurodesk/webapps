@@ -175,6 +175,8 @@ if [ "$2" = true ]; then
 fi
 case "$(basename "$1")" in
   works.simg) echo volume > "$out/volume.nii.gz" ;;
+  below.simg) printf 'ERROR: \nNot enough memory\n'; exit 1 ;;
+  bare.simg) echo 'ERROR:'; exit 1 ;;
   killed.simg) echo '2026-01-01 10:00:00 [INFO] NeSVoR training starts.'; exit 137 ;;
   raises.simg) cat >&2 <<'END'
 Traceback (most recent call last):
@@ -399,6 +401,8 @@ async fn a_failed_job_says_why_its_tool_or_apptainer_stopped() {
             "raises",
             json!("nesvor exited with status 1: RuntimeError: CUDA out of memory"),
         ),
+        ("below", json!("nesvor exited with status 1: Not enough memory")),
+        ("bare", json!("nesvor exited with status 1")),
         // The last line of its log is no error.
         ("killed", json!("nesvor exited with status 137")),
     ] {
@@ -814,6 +818,20 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     let broken = stand_ins().join("broken").display().to_string();
     let error = "cannot import NeSVoR (ImportError: no torch)";
     doctor(&cpu, &broken, 1, &[error, "/bin/activate"]);
+}
+
+#[test]
+fn serve_refuses_its_flags_before_it_tries_apptainer() {
+    let directory = tempfile::tempdir().unwrap();
+    let image = directory.path().join("hangs.simg");
+    std::fs::write(&image, "").unwrap();
+    let mut arguments = vec!["serve", "--runner", "apptainer", "--parallel", "2"];
+    arguments.extend(["--image", image.to_str().unwrap()]);
+    let start = std::time::Instant::now();
+    let (status, text) = run(&arguments, &[]);
+    assert_eq!(status, Some(1), "{text}");
+    assert!(text.contains("require --parallel 1"), "{text}");
+    assert!(start.elapsed() < Duration::from_secs(30));
 }
 
 #[test]
