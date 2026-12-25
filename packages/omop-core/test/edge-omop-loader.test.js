@@ -96,7 +96,7 @@ function makeCoreCdmCsvs({ sep = ',', dateFn = d => d } = {}) {
   };
 }
 
-test('omop-1-06: sharded parts append cleanly, identical duplicates are skipped without doubling, and key conflicts warn instead of merging', async () => {
+test('sharded parts append cleanly, identical duplicates are skipped without doubling, and key conflicts warn instead of merging', async () => {
   const part1 = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_type_concept_id',
     '1,1,192671,2020-03-15,32020',
@@ -191,7 +191,7 @@ test('omop-1-06: sharded parts append cleanly, identical duplicates are skipped 
   assert.ok(mismatch.warnings.some(w => /Duplicate table "person".*different columns.*replaced/i.test(w)));
 });
 
-test('omop-2-23: selecting two separate ZIP archives with overlapping tables is refused while disjoint archives succeed', async () => {
+test('selecting two separate ZIP archives with overlapping tables is refused while disjoint archives succeed', async () => {
   const zipA = makeZipFile('dataset_a.zip', {
     'person.csv': 'person_id,gender_concept_id,year_of_birth\n1,8532,1970\n',
     'observation_period.csv': 'observation_period_id,person_id,observation_period_start_date,observation_period_end_date\n1,1,2020-01-01,2021-01-01\n',
@@ -215,7 +215,7 @@ test('omop-2-23: selecting two separate ZIP archives with overlapping tables is 
   assert.equal(combined.warnings.length, 0);
 });
 
-test('omop-3-19 & omop-1-11: semicolon, pipe, UTF-16LE/BE and BOM-less UTF-16 match comma UTF-8; unreadable single-column tables are refused', async () => {
+test('semicolon, pipe, UTF-16LE/BE and BOM-less UTF-16 match comma UTF-8; unreadable single-column tables are refused', async () => {
   const commaCsvs = makeCoreCdmCsvs({ sep: ',' });
   const semiCsvs = makeCoreCdmCsvs({ sep: ';' });
   const pipeCsvs = makeCoreCdmCsvs({ sep: '|' });
@@ -274,7 +274,7 @@ test('omop-3-19 & omop-1-11: semicolon, pipe, UTF-16LE/BE and BOM-less UTF-16 ma
   );
 });
 
-test('omop-1-07: exact "Na", quoted "NA", and vocabulary NA stay text in code/name columns while typed columns stay null', async () => {
+test('exact "Na", quoted "NA", and vocabulary NA stay text in code/name columns while typed columns stay null', async () => {
   assert.equal(normalizeCell('Na', false, { allowSodiumNa: true }), 'Na');
   assert.equal(normalizeCell('Na', false, { allowSodiumNa: false }), null);
   assert.equal(normalizeCell('NA', false, { allowUpperNa: true }), 'NA');
@@ -407,7 +407,7 @@ test('omop-1-07: exact "Na", quoted "NA", and vocabulary NA stay text in code/na
   assert.equal(rNaHarm.csv, rEmptyHarm.csv);
 });
 
-test('omop-1-15: buildConceptLookup retains concept_code so lab harmonizer resolves unit_concept_id when unit_source_value is empty', async () => {
+test('buildConceptLookup retains concept_code so lab harmonizer resolves unit_concept_id when unit_source_value is empty', async () => {
   const measCsv = [
     'measurement_id,person_id,measurement_concept_id,measurement_date,measurement_type_concept_id,value_as_number,unit_concept_id,unit_source_value',
     '1,1,3027018,2020-01-15,44818702,72,8541,',
@@ -438,7 +438,7 @@ test('omop-1-15: buildConceptLookup retains concept_code so lab harmonizer resol
   assert.match(hrRow[6], /\/min/);
 });
 
-test('omop-1-09, omop-2-22 & omop-3-20: unambiguous M/D/YYYY and D/M/YYYY dates normalize with warning; ambiguous or unreadable dates are reported without guessing', async () => {
+test('unambiguous M/D/YYYY and D/M/YYYY dates normalize with warning; ambiguous or unreadable dates are reported without guessing', async () => {
   const toUsDate = iso => {
     const [y, m, d] = iso.split('-');
     return `${Number(m)}/${Number(d)}/${y}`;
@@ -533,7 +533,7 @@ test('omop-1-09, omop-2-22 & omop-3-20: unambiguous M/D/YYYY and D/M/YYYY dates 
   assert.equal(dateRow[2], 'date');
 });
 
-test('omop-1-17 & omop-3-20: worker keeps file names unredacted, still redacts personId, and appends date warnings to analysis errors', async () => {
+test('worker keeps file names unredacted, still redacts personId, and appends date warnings to analysis errors', async () => {
   const prevSelf = globalThis.self;
   const messages = [];
   globalThis.self = {

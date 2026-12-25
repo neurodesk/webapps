@@ -59,7 +59,7 @@ function buildWorkspaceDom() {
 
 const tick = (ms = 25) => new Promise(resolve => setTimeout(resolve, ms));
 
-test('omop-2-10 & omop-1-06: workspace preserves user settings on file load and surfaces loader warnings visibly', async () => {
+test('workspace preserves user settings on file load and surfaces loader warnings visibly', async () => {
   const dom = buildWorkspaceDom();
   const { window } = dom;
   const savedGlobals = {};
