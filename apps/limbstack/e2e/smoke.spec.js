@@ -50,6 +50,7 @@ test.describe("LimbStack MRI", () => {
     }, null, { timeout: 120_000 });
     expect((await outputsAtFullProgress.jsonValue()).outputs).toBeGreaterThan(0);
     await expect(page.locator("#statusText")).toContainText("Done");
+    await expect(page.locator("#technicalLog")).not.toContainText("Gibbs correction continues on one thread");
     await expect(page.locator("#outputSection")).toHaveAttribute("open", "");
 
     // Verify LabelLegend rendered color swatches for GM and SOL and NiiVue viewer loaded output
