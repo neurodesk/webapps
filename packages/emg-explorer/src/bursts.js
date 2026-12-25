@@ -56,6 +56,7 @@ export function detectTkeoBursts(conditioned, envRms, dropoutInfo, baseline, fs,
   const minBurstMs = options.minBurstMs ?? 200;
   const lowCutHz = options.lowCutHz ?? 20;
   const highCutHz = options.highCutHz ?? 450;
+  const timeOriginSec = options.timeOriginSec ?? 0;
 
   const tkeoEnv = computeTkeoEnvelope(conditioned, fs, smoothHz, 4);
 
@@ -167,8 +168,8 @@ export function detectTkeoBursts(conditioned, envRms, dropoutInfo, baseline, fs,
       burstIndex: bursts.length + 1,
       onsetSample: s,
       offsetSample: e,
-      onsetSec: s / fs,
-      offsetSec: e / fs,
+      onsetSec: timeOriginSec + s / fs,
+      offsetSec: timeOriginSec + e / fs,
       durationSec: len / fs,
       meanRms,
       peakRms,

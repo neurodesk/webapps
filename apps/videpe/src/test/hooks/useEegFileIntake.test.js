@@ -120,6 +120,15 @@ describe('useEegFileIntake › handleEegFiles result', () => {
     expect(detectAndLoadEEG).not.toHaveBeenCalled();
   });
 
+  it('resolves to true when base names differ but the .vhdr DataFile names the .eeg file', async () => {
+    const { drop, setEeg } = setup();
+    const vhdr = file('test_units.vhdr', '[Common Infos]\nDataFile=test.eeg\n');
+    const eeg = file('test.eeg');
+    expect(await drop(vhdr, eeg)).toBe(true);
+    expect(detectAndLoadEEG).toHaveBeenCalledWith([vhdr, eeg]);
+    expect(setEeg).toHaveBeenCalledWith(PARSED_EEG);
+  });
+
   it('resolves to false, with an error toast, when parsing the recording fails', async () => {
     const toast = (await import('react-hot-toast')).default;
     detectAndLoadEEG.mockRejectedValue(new Error('corrupt header'));
