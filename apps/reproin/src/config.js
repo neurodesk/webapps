@@ -92,27 +92,54 @@ export function hasBidsSubject(tree) {
   return false;
 }
 
-const ANONYMIZED_SIDECAR_KEYS = new Set([
-  "AcquisitionDateTime", "AcquisitionTime", "AcquisitionDate",
-  "StudyDate", "SeriesDate", "ContentDate", "InstanceCreationDate",
-  "StudyTime", "SeriesTime", "ContentTime", "InstanceCreationTime",
-  "StudyDateTime", "SeriesDateTime", "ContentDateTime",
-  "PatientName", "PatientID", "PatientBirthDate", "PatientBirthTime",
-  "PatientSex", "PatientAge", "PatientWeight", "PatientSize", "PatientPosition",
-  "PatientAddress", "PatientTelephoneNumbers", "PatientComments",
-  "OtherPatientIDs", "OtherPatientNames", "OtherPatientIDsSequence",
-  "IssuerOfPatientID", "PatientSexNeutered",
-  "InstitutionName", "InstitutionAddress", "InstitutionalDepartmentName",
-  "StationName", "DeviceSerialNumber",
-  "ReferringPhysicianName", "PerformingPhysicianName", "PhysiciansOfRecord",
-  "NameOfPhysiciansReadingStudy", "OperatorsName", "RequestingPhysician",
-  "AccessionNumber", "StudyID",
-  "StudyInstanceUID", "SeriesInstanceUID", "SOPInstanceUID",
-  "FrameOfReferenceUID", "MediaStorageSOPInstanceUID", "ReferencedSOPInstanceUID",
-  "StudyDescription", "SeriesDescription", "ProtocolName",
-  "ProcedureStepDescription", "PerformedProcedureStepDescription",
-  "ImageComments", "StudyComments", "DeidentificationMethod",
+// Strict allowlist of technical acquisition and BIDS structural fields retained when
+// "Anonymize sidecars" is enabled. Unknown vendor fields (such as CMRRMeasurementUUID,
+// WipMemBlock, private UUIDs, dates, times, institution or patient tags) are dropped.
+const ALLOWED_SIDECAR_KEYS = new Set([
+  "TaskName", "CogAtlasID", "IntendedFor", "B0FieldIdentifier", "B0FieldSource",
+  "Modality", "MagneticFieldStrength", "ImagingFrequency",
+  "Manufacturer", "ManufacturersModelName", "ManufacturerModelName", "SoftwareVersions",
+  "BodyPart", "BodyPartExamined",
+  "MRAcquisitionType", "ScanningSequence", "SequenceVariant", "ScanOptions",
+  "PulseSequenceType", "SequenceName", "PulseSequenceDetails", "InternalPulseSequenceName",
+  "ImageType", "ImageTypeText", "NonlinearGradientCorrection",
+  "SpoilingState", "SpoilingType", "MTState",
+  "SeriesNumber", "AcquisitionNumber", "EchoNumber",
+  "SliceThickness", "SpacingBetweenSlices", "SAR",
+  "EchoTime", "EchoTime1", "EchoTime2", "RepetitionTime", "InversionTime", "FlipAngle",
+  "SliceTiming", "VolumeTiming", "DelayTime", "AcquisitionDuration",
+  "PartialFourier", "PartialFourierDirection", "PartialFourierEnabled",
+  "BaseResolution", "ShimSetting", "TxRefAmp", "PhaseResolution",
+  "ReceiveCoilName", "ReceiveCoilActiveElements", "CoilString", "CoilCombinationMethod",
+  "ConsistencyInfo", "MatrixCoilMode",
+  "PercentPhaseFOV", "PercentSampling",
+  "PhaseEncodingSteps", "FrequencyEncodingSteps", "PhaseEncodingStepsOutOfPlane",
+  "AcquisitionMatrixPE", "ReconMatrixPE", "PhaseEncodingLines", "Interpolation2D",
+  "ParallelReductionFactorInPlane", "ParallelReductionFactorOutOfPlane", "ParallelAcquisitionTechnique",
+  "MultibandAccelerationFactor", "EffectiveEchoSpacing", "TotalReadoutTime",
+  "BandwidthPerPixelPhaseEncode", "PixelBandwidth", "DwellTime", "WaterFatShift",
+  "EchoTrainLength", "NumberOfAverages", "RefLinesPE", "TablePosition",
+  "ImageOrientationPatientDICOM", "ImageOrientationText", "PixelSpacing",
+  "PhaseEncodingDirection", "SliceEncodingDirection", "PhaseEncodingAxis",
+  "InPlanePhaseEncodingDirectionDICOM", "PhaseEncodingPolarityGE", "PhaseEncodingDirectionDisplayed",
+  "PrescanReuseString", "RawImage",
+  "KVP", "KilovoltagePeak", "XRayTubeCurrent", "ExposureTime", "Exposure", "XRayExposure",
+  "GantryDetectorTilt", "TableHeight", "ReconstructionDiameter", "DataCollectionDiameter",
+  "DistanceSourceToDetector", "DistanceSourceToPatient", "SpiralPitchFactor",
+  "SingleCollimationWidth", "TotalCollimationWidth", "RescaleSlope", "RescaleIntercept", "RescaleType",
+  "ConvolutionKernel", "FilterType", "RotationDirection", "ExposureModulationType",
+  "Units", "DecayFactor", "DecayCorrection", "WindowCenter", "WindowWidth",
+  "BidsGuess", "ConversionSoftware", "ConversionSoftwareVersion",
 ]);
+
+const BIDS_METADATA_JSON_RE = /(?:^|\/)(?:dataset_description|participants|scans)\.json$/i;
+const TEXT_REWRITE_RE = /(?:^|\/)(?:\.bidsignore|README(?:\.md)?|CHANGES)$/i;
+const UNKNOWN_FILE_RE = /^((?:.*\/)?Unknown\/)([^/]+?)(\.nii\.gz|\.[^/.]+)?$/i;
+const DICOM_UID_RE = /\b(?:\d+\.\d+(?:\.\d+){3,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi;
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function escapeControlCharsInJson(text) {
   let out = "";
@@ -145,62 +172,245 @@ function escapeControlCharsInJson(text) {
   return chunkStart === 0 ? text : out + text.slice(chunkStart);
 }
 
-function scrubTsvColumns(text, columnPattern) {
+function scrubTsvColumns(text, columnPattern, rewriteCell = null) {
   const lines = text.split(/\r?\n/);
-  if (lines.length <= 1) return null;
+  if (lines.length <= 1) return text;
   const headers = lines[0].split("\t");
   const scrubCols = new Set();
   headers.forEach((col, idx) => {
     if (columnPattern.test(col.trim())) scrubCols.add(idx);
   });
-  if (!scrubCols.size) return null;
   return [lines[0], ...lines.slice(1).map((line) => {
     if (!line) return line;
     const cells = line.split("\t");
-    for (const idx of scrubCols) {
-      if (idx < cells.length) cells[idx] = "n/a";
+    for (let idx = 0; idx < cells.length; idx += 1) {
+      if (scrubCols.has(idx)) cells[idx] = "n/a";
+      else if (rewriteCell) cells[idx] = rewriteCell(cells[idx], headers[idx]?.trim() ?? "");
     }
     return cells.join("\t");
   })].join("\n");
 }
 
-/**
- * Strip identifying fields, dates, times, institution metadata and free-text descriptions
- * from BIDS scan sidecars, participants.tsv, scans.tsv and internal provenance files
- * after the reproin-rs post-pass has built the sub-/ses- layout.
- */
-export async function anonymizeBidsTree(tree, { shiftDates = false } = {}) {
-  const out = new Map();
-  for (const [path, blob] of tree) {
+function buildLabelMaps(tree, { subject = "", session = "" } = {}) {
+  const subjects = new Set();
+  const sessionsBySubject = new Map();
+  const orphanSessions = new Set();
+  const unknownStems = new Set();
+
+  for (const path of tree.keys()) {
     if (/(?:^|\/)\.reproin_provenance\.tsv$/i.test(path)) continue;
-    if (/\.json$/i.test(path) && !/(?:^|\/)dataset_description\.json$/i.test(path)) {
+    const subMatch = /(?:^|\/)sub-([A-Za-z0-9]+)(?=[/_]|$)/.exec(path);
+    const sesMatch = /(?:^|\/|_)ses-([A-Za-z0-9]+)(?=[/_]|$)/.exec(path);
+    if (subMatch) {
+      subjects.add(subMatch[1]);
+      if (sesMatch) {
+        if (!sessionsBySubject.has(subMatch[1])) sessionsBySubject.set(subMatch[1], new Set());
+        sessionsBySubject.get(subMatch[1]).add(sesMatch[1]);
+      }
+    } else if (sesMatch) {
+      orphanSessions.add(sesMatch[1]);
+    }
+    const unk = UNKNOWN_FILE_RE.exec(path);
+    if (unk) unknownStems.add(`${unk[1]}${unk[2]}`);
+  }
+
+  const cleanSub = label(subject);
+  const cleanSes = label(session);
+  const sortedSubjects = [...subjects].sort();
+  const subjectMap = new Map();
+  sortedSubjects.forEach((raw, idx) => {
+    const mapped = cleanSub
+      ? (sortedSubjects.length === 1 ? cleanSub : `${cleanSub}${String(idx + 1).padStart(2, "0")}`)
+      : String(idx + 1).padStart(2, "0");
+    subjectMap.set(raw, mapped);
+  });
+
+  const sessionMapBySubject = new Map();
+  const globalSessionMap = new Map();
+  for (const rawSub of sortedSubjects) {
+    const sortedSessions = [...(sessionsBySubject.get(rawSub) ?? [])].sort();
+    const map = new Map();
+    sortedSessions.forEach((rawSes, idx) => {
+      const mapped = cleanSes
+        ? (sortedSessions.length === 1 ? cleanSes : `${cleanSes}${String(idx + 1).padStart(2, "0")}`)
+        : String(idx + 1).padStart(2, "0");
+      map.set(rawSes, mapped);
+      if (!globalSessionMap.has(rawSes)) globalSessionMap.set(rawSes, mapped);
+    });
+    sessionMapBySubject.set(rawSub, map);
+  }
+  const sortedOrphans = [...orphanSessions].sort();
+  sortedOrphans.forEach((rawSes, idx) => {
+    if (!globalSessionMap.has(rawSes)) {
+      globalSessionMap.set(rawSes, cleanSes
+        ? (sortedOrphans.length === 1 ? cleanSes : `${cleanSes}${String(idx + 1).padStart(2, "0")}`)
+        : String(idx + 1).padStart(2, "0"));
+    }
+  });
+
+  const unknownStemMap = new Map();
+  [...unknownStems].sort().forEach((stemPath, idx) => {
+    const slash = stemPath.lastIndexOf("/");
+    const dir = slash >= 0 ? stemPath.slice(0, slash + 1) : "";
+    unknownStemMap.set(stemPath, `${dir}series-${String(idx + 1).padStart(2, "0")}`);
+  });
+
+  return { subjectMap, sessionMapBySubject, globalSessionMap, unknownStemMap };
+}
+
+function rewriteTextEntities(text, maps, rawSubjectHint = null) {
+  let out = String(text ?? "");
+  let currentSub = rawSubjectHint;
+  if (!currentSub) {
+    const found = /(?:^|[^A-Za-z0-9])sub-([A-Za-z0-9]+)(?![A-Za-z0-9])/.exec(out);
+    if (found && maps.subjectMap.has(found[1])) currentSub = found[1];
+  }
+  const sesMap = (currentSub && maps.sessionMapBySubject.get(currentSub)) || maps.globalSessionMap;
+  if (maps.subjectMap.size) {
+    out = out.replace(/(^|[^A-Za-z0-9])sub-([A-Za-z0-9]+)(?![A-Za-z0-9])/g, (match, lead, raw) => (
+      maps.subjectMap.has(raw) ? `${lead}sub-${maps.subjectMap.get(raw)}` : match
+    ));
+  }
+  if (sesMap.size || maps.globalSessionMap.size) {
+    out = out.replace(/(^|[^A-Za-z0-9])ses-([A-Za-z0-9]+)(?![A-Za-z0-9])/g, (match, lead, raw) => {
+      const mapped = sesMap.get(raw) ?? maps.globalSessionMap.get(raw);
+      return mapped !== undefined ? `${lead}ses-${mapped}` : match;
+    });
+  }
+  if (maps.unknownStemMap.size) {
+    const entries = [...maps.unknownStemMap.entries()].sort((a, b) => b[0].length - a[0].length);
+    for (const [oldStem, newStem] of entries) {
+      if (out.includes(oldStem)) out = out.replaceAll(oldStem, newStem);
+      const oldBase = oldStem.split("/").pop();
+      const newBase = newStem.split("/").pop();
+      if (oldBase && oldBase !== newBase && out.includes(`Unknown/${oldBase}`)) {
+        out = out.replaceAll(`Unknown/${oldBase}`, `Unknown/${newBase}`);
+      }
+    }
+  }
+  return out;
+}
+
+function extractProvenanceSecrets(text) {
+  const secrets = new Set();
+  const lines = String(text ?? "").split(/\r?\n/).filter(Boolean);
+  if (lines.length < 2) return secrets;
+  const headers = lines[0].split("\t").map((col) => col.trim());
+  const sensitiveCols = new Set([
+    "StudyInstanceUID", "StudyDescription", "SeriesDescription", "ProtocolName",
+    "StudyDate", "StudyTime", "PatientID", "OutputStem",
+  ]);
+  for (let i = 1; i < lines.length; i += 1) {
+    const cells = lines[i].split("\t");
+    if (cells[0]?.trim() === "StudyInstanceUID") continue;
+    headers.forEach((col, idx) => {
+      if (!sensitiveCols.has(col) || idx >= cells.length) return;
+      const val = cells[idx].trim();
+      if (!val) return;
+      if (col === "PatientID" ? val.length >= 2 : val.length >= 4) secrets.add(val);
+      if (col === "StudyTime") {
+        const hhmmss = val.split(".")[0];
+        if (hhmmss.length >= 6) secrets.add(hhmmss);
+      }
+    });
+  }
+  return secrets;
+}
+
+/** Redact DICOM UIDs from a conversion log line when anonymization is enabled. */
+export function redactLogUids(line) {
+  return String(line ?? "").replace(DICOM_UID_RE, "(anonymized)");
+}
+
+/**
+ * Anonymize a BIDS tree after the reproin-rs post-pass:
+ * - strip `.reproin_provenance.tsv`
+ * - rewrite `sub-*` / `ses-*` (and unrescued `Unknown/` stems) to typed or neutral labels
+ *   across paths, `participants.tsv`, `*_scans.tsv`, `IntendedFor`, and `.bidsignore`/`README`
+ * - filter scan JSON sidecars through an allowlist of technical & BIDS fields
+ * - scrub `participants.tsv` demographics (`age`, `sex`) and `*_scans.tsv` (`acq_time`, `operator`, `randstr`)
+ * - track unreadable JSON sidecars and build a log redactor so raw UIDs/paths never appear in logs.
+ */
+export async function anonymizeBidsTree(tree, { subject = "", session = "" } = {}) {
+  const provenanceSecrets = new Set();
+  for (const [path, blob] of tree) {
+    if (/(?:^|\/)\.reproin_provenance\.tsv$/i.test(path)) {
+      for (const secret of extractProvenanceSecrets(await blob.text())) provenanceSecrets.add(secret);
+    }
+  }
+
+  const maps = buildLabelMaps(tree, { subject, session });
+  const out = new Map();
+  const unreadableSidecars = [];
+
+  for (const [origPath, blob] of tree) {
+    if (/(?:^|\/)\.reproin_provenance\.tsv$/i.test(origPath)) continue;
+    const rawSubMatch = /(?:^|\/)sub-([A-Za-z0-9]+)(?=[/_]|$)/.exec(origPath);
+    const rawSub = rawSubMatch?.[1] ?? null;
+    const newPath = rewriteTextEntities(origPath, maps, rawSub);
+
+    if (/\.json$/i.test(origPath) && !BIDS_METADATA_JSON_RE.test(origPath)) {
       const raw = await blob.text();
       try {
         const parsed = JSON.parse(escapeControlCharsInJson(raw));
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          for (const key of ANONYMIZED_SIDECAR_KEYS) delete parsed[key];
-          out.set(path, new Blob([`${JSON.stringify(parsed, null, 2)}\n`], { type: "application/json" }));
+          const clean = {};
+          for (const [key, value] of Object.entries(parsed)) {
+            if (!ALLOWED_SIDECAR_KEYS.has(key)) continue;
+            if (key === "IntendedFor") {
+              if (typeof value === "string") clean[key] = rewriteTextEntities(value, maps, rawSub);
+              else if (Array.isArray(value)) {
+                clean[key] = value.map((entry) => (typeof entry === "string" ? rewriteTextEntities(entry, maps, rawSub) : entry));
+              }
+            } else {
+              clean[key] = value;
+            }
+          }
+          out.set(newPath, new Blob([`${JSON.stringify(clean, null, 2)}\n`], { type: "application/json" }));
           continue;
         }
+        unreadableSidecars.push(newPath);
+        out.set(newPath, new Blob(["{}\n"], { type: "application/json" }));
+        continue;
       } catch {
-        // Leave unparseable JSON stripped to an empty object rather than leaking raw text.
-        out.set(path, new Blob(["{}\n"], { type: "application/json" }));
+        unreadableSidecars.push(newPath);
+        out.set(newPath, new Blob(["{}\n"], { type: "application/json" }));
         continue;
       }
-    } else if (/(?:^|\/)participants\.tsv$/i.test(path)) {
-      const cleaned = scrubTsvColumns(await blob.text(), /^(?:age|sex)$/i);
-      if (cleaned !== null) {
-        out.set(path, new Blob([cleaned], { type: "text/tab-separated-values" }));
-        continue;
-      }
-    } else if (!shiftDates && /(?:^|\/)[^/]*_scans\.tsv$/i.test(path)) {
-      const cleaned = scrubTsvColumns(await blob.text(), /^(?:acq_time|operator|randstr)$/i);
-      if (cleaned !== null) {
-        out.set(path, new Blob([cleaned], { type: "text/tab-separated-values" }));
-        continue;
-      }
+    } else if (/(?:^|\/)participants\.tsv$/i.test(origPath)) {
+      const cleaned = scrubTsvColumns(
+        await blob.text(),
+        /^(?:age|sex)$/i,
+        (cell, col) => (col === "participant_id" ? rewriteTextEntities(cell, maps) : cell),
+      );
+      out.set(newPath, new Blob([cleaned], { type: "text/tab-separated-values" }));
+      continue;
+    } else if (/(?:^|\/)[^/]*_scans\.tsv$/i.test(origPath)) {
+      // Always scrub acq_time, operator and randstr when anonymizing (even if shiftDates is checked).
+      const cleaned = scrubTsvColumns(
+        await blob.text(),
+        /^(?:acq_time|operator|randstr)$/i,
+        (cell, col) => (col === "filename" ? rewriteTextEntities(cell, maps, rawSub) : cell),
+      );
+      out.set(newPath, new Blob([cleaned], { type: "text/tab-separated-values" }));
+      continue;
+    } else if (TEXT_REWRITE_RE.test(origPath)) {
+      const rewritten = rewriteTextEntities(await blob.text(), maps, rawSub);
+      out.set(newPath, new Blob([rewritten], { type: blob.type || "text/plain" }));
+      continue;
     }
-    out.set(path, blob);
+    out.set(newPath, blob);
   }
-  return out;
+
+  const secretPatterns = [...provenanceSecrets]
+    .sort((a, b) => b.length - a.length)
+    .map((secret) => new RegExp(escapeRegex(secret), "gi"));
+
+  const redactLogLine = (line) => {
+    let text = rewriteTextEntities(redactLogUids(line), maps);
+    for (const pattern of secretPatterns) text = text.replace(pattern, "(anonymized)");
+    return text;
+  };
+
+  return { files: out, unreadableSidecars, redactLogLine };
 }

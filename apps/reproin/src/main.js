@@ -22,6 +22,7 @@ import {
   conversionOptions,
   formatConversionError,
   hasBidsSubject,
+  redactLogUids,
   resultRows,
   selectInitialPreviewRow,
 } from "./config.js";
@@ -230,30 +231,52 @@ async function convertSession(files, options, signal) {
   results.render();
   progress.begin("Converting DICOM…");
   log.log(`dcm2niix ${files.length} files: ${JSON.stringify(options)}`);
+  const bufferedDcm2niixLogs = [];
   try {
     // Run dcm2niix with -ba o (anonymize: false) so -f %H and the reproin-rs post-pass keep
-    // the BIDS sub-/ses- hierarchy, then strip identifying sidecar fields afterwards.
+    // the BIDS sub-/ses- hierarchy, then anonymize paths, sidecars, TSVs and logs afterwards.
     const out = await convertToBids(files, {
       ...options,
       anonymize: false,
       signal: controller.signal,
-      onLog: (line) => log.log(line),
+      onLog: (line) => {
+        if (options.anonymize) bufferedDcm2niixLogs.push(line);
+        else log.log(line);
+      },
       onProgress: (fraction) => progress.setProgress(fraction, "Applying BIDS post-pass…"),
     });
-    for (const line of out.log ?? []) log.log(line);
-    for (const failure of out.failures ?? []) log.log(JSON.stringify(failure), "warning");
-    if (out.fatal) throw new Error(`Post-pass failed: ${typeof out.fatal === "string" ? out.fatal : JSON.stringify(out.fatal)}`);
-    const outputFiles = options.anonymize
-      ? await anonymizeBidsTree(out.files, { shiftDates: options.shiftDates })
-      : out.files;
-    if (options.anonymize) log.log("Anonymized BIDS sidecars after post-pass.");
+    let outputFiles = out.files;
+    let unreadableSidecars = [];
+    let redactLine = (line) => line;
+    if (options.anonymize) {
+      const anonymized = await anonymizeBidsTree(out.files, {
+        subject: options.subject,
+        session: options.session,
+      });
+      outputFiles = anonymized.files;
+      unreadableSidecars = anonymized.unreadableSidecars;
+      redactLine = anonymized.redactLogLine;
+      for (const line of bufferedDcm2niixLogs) log.log(redactLine(line));
+    }
+    for (const line of out.log ?? []) log.log(redactLine(line));
+    for (const failure of out.failures ?? []) log.log(redactLine(JSON.stringify(failure)), "warning");
+    if (out.fatal) throw new Error(`Post-pass failed: ${redactLine(typeof out.fatal === "string" ? out.fatal : JSON.stringify(out.fatal))}`);
+    if (options.anonymize) log.log("Anonymized BIDS paths, sidecars and tables after post-pass.");
+    for (const badPath of unreadableSidecars) {
+      log.log(`Warning: sidecar ${badPath} could not be parsed and was cleared.`, "warning");
+    }
     const archive = await zip(outputFiles, `${DATASET}/`);
     controller.signal.throwIfAborted();
     const dataset = new File([archive], `${DATASET}.zip`, { type: "application/zip" });
     const rows = resultRows(outputFiles, dataset);
     results.render(rows);
     $("outputSection").open = true;
-    const warn = out.failures?.length ? ` · ${out.failures.length} series failed, see console` : "";
+    const warnParts = [];
+    if (out.failures?.length) warnParts.push(`${out.failures.length} series failed, see console`);
+    if (unreadableSidecars.length) {
+      warnParts.push(`${unreadableSidecars.length} unreadable sidecar${unreadableSidecars.length === 1 ? "" : "s"} cleared`);
+    }
+    const warn = warnParts.length ? ` · ${warnParts.join(" · ")}` : "";
     const hasSubject = hasBidsSubject(outputFiles);
     if (!hasSubject) {
       log.log("Warning: no BIDS sub-* folder was created (outputs placed under Unknown/). Enter Subject/Session or use ReproIn names.", "warning");
@@ -262,7 +285,7 @@ async function convertSession(files, options, signal) {
       ? `BIDS dataset ready: ${outputFiles.size} files${warn}`
       : `Converted ${outputFiles.size} files · warning: no BIDS sub-* folder created${warn}`;
     progress.end(doneMessage);
-    log.log(`${doneMessage}, ${out.ops.length} operations`, hasSubject ? "info" : "warning");
+    log.log(`${doneMessage}, ${out.ops.length} operations`, hasSubject && !unreadableSidecars.length ? "info" : "warning");
     const firstStage = selectInitialPreviewRow(rows);
     if (firstStage && !controller.signal.aborted) {
       try {
@@ -273,12 +296,15 @@ async function convertSession(files, options, signal) {
     }
     return { dataset, files: outputFiles };
   } catch (error) {
+    if (options.anonymize && bufferedDcm2niixLogs.length) {
+      for (const line of bufferedDcm2niixLogs) log.log(redactLogUids(line));
+    }
     const cancelled = controller.signal.aborted;
     const message = cancelled ? "Conversion cancelled" : formatConversionError(error);
     progress.end(message, { success: false });
     if (!cancelled) {
       $("statusText").classList.add("error");
-      log.log(message, "error");
+      log.log(options.anonymize ? redactLogUids(message) : message, "error");
     }
     throw error;
   } finally {
