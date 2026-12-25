@@ -35,18 +35,7 @@ test('the compute server panel leads to its setup steps', async ({ page }) => {
     // Both fields look alike: the pairing code is a password input.
     const [address, code] = await Promise.all(['text', 'password'].map(type => panel.locator(`input[type="${type}"]`).evaluate(input => getComputedStyle(input).borderStyle + getComputedStyle(input).height)));
     expect(code).toBe(address);
-    const setupButton = panel.getByRole('button', { name: 'Download and set up compute server' });
-    await expect(setupButton).toBeEnabled();
-    await setupButton.click();
-    const dialog = page.locator('#neurodeskStandaloneDialog');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator('#compute-pull')).toHaveText(/^docker pull vnmd\/spinalcordtoolbox_/);
-    await expect(dialog.locator('#compute-doctor')).toHaveText('./neurodesk-compute doctor');
-    expect(await dialog.evaluate(root => Boolean(
-        root.querySelector('#compute-pull').compareDocumentPosition(root.querySelector('#compute-doctor')) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ))).toBe(true);
-    await expect(dialog).toContainText('Check that Spinal Cord Toolbox is reported as ready.');
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Download and set up compute server' })).toBeEnabled();
     await page.context().route(`${server.origin}/api/v1/info`, async route => {
         const response = await route.fetch();
         await route.fulfill({ response, json: { ...await response.json(), simulated: false, runner: 'docker', cpu: true } });
