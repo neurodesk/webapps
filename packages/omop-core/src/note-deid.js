@@ -162,7 +162,7 @@ const FRANK_BLOOD_CLINICAL_RE = /^[ \t]+(?:pressure\b|(?:(?:seen|observed|found|
 
 const SALTER_CREDENTIAL_RE = /^(?:[ \t]*,[ \t]*|[ \t]+)(?:M\.?D\.?|D\.?O\.?|R\.?N\.?|N\.?P\.?|P\.?A\.?|Ph\.?D\.?|M\.?B\.?B\.?S\.?|M\.?B\.?Ch\.?B\.?|F\.?R\.?A\.?C\.?[SP]\.?|D\.?D\.?S\.?|D\.?M\.?D\.?|D\.?P\.?M\.?|Pharm\.?D\.?|M\.?P\.?H\.?|F\.?A\.?C\.?[SP]\.?|Jr\.?|Sr\.?)(?=\s|$|[,;.)\]!?:/-])/i;
 
-const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
+const EXPLICIT_PERSON_NAME_LABEL_RE = /\b(?:Name|Signed(?:[ \t]+by)?|Dictated(?:[ \t]+by)?|Co-?signed(?:[ \t]+by)?|Verified(?:[ \t]+by)?|Authored(?:[ \t]+by)?|Reviewed[ \t]+by|Prepared[ \t]+by|Referred[ \t]+by|Ordered[ \t]+by|Completed[ \t]+by|Attending|PCP|Provider|Clinician|Doctor|Physician|Surgeon|Resident|Fellow|Nurse|Contact|Spouse|Daughter|Son|Mother|Father)\b/i;
 
 // Recognizes demographic age/sex expressions ("36-year-old", "42M", "45F", ", 52M", "34 y/o", "61 F")
 // so surnames followed by an age ("Priya Blood 36-year-old", "Wei Pain 45F") are never mistaken for metrics.
@@ -190,15 +190,90 @@ const CLINICAL_TRAILING_STOP_WORDS = new Set([
   'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
 ]);
 
-// Disjoint-branch linear-time capitalized name token (>= 2 chars; supports Title-Case, ALL-CAPS,
-// McDonald/MacArthur, O'Connor/O\u2019Connor, O\u2019Neill-Jones, Jean-Luc without catastrophic backtracking).
-const NAME_TOK_SRC = "[A-Z](?:[a-z][a-z'\\u2019-]{0,20}(?:[A-Z][a-z'\\u2019-]{1,20}){0,2}|['\\u2019](?:[A-Z][a-z'\\u2019-]{1,20}(?:[A-Z][a-z'\\u2019-]{1,20})?|[A-Z]{2,20})|[A-Z][A-Z'\\u2019-]{0,21})";
+// Disjoint-branch linear-time Unicode capitalized name token (>= 2 chars; supports accented letters,
+// Title-Case, ALL-CAPS, McDonald/MacArthur, O'Connor/O\u2019Connor, O\u2019Neill-Jones, Jean-Luc without ReDoS).
+const NAME_TOK_SRC = "\\p{Lu}(?:\\p{Ll}[\\p{Ll}'\\u2019-]{0,20}(?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20}){0,2}|['\\u2019](?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20}(?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20})?|\\p{Lu}{2,20})|\\p{Lu}[\\p{Lu}'\\u2019-]{0,21})";
 
 const CLINICAL_EPONYM_FOLLOWERS = /^[ \t]+(?:murmur|syndrome|stain|position|sign|phenomenon|triad|criteria|classification|reflex|maneuver|titer|assay)\b/i;
 
-const MONTH_CAP = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)';
+const MONTH_CI_NON_MAY = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+const MONTH_ALL = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+const DATE_UNIT_LOOKAHEAD = '(?!\\s*(?:days?|weeks?|wks?|months?|mos?|years?|yrs?|hours?|hrs?|mins?|minutes?|times?|x\\b|mg|mcg|ug|g|ml|l|meq|mmol|iu|u|units?|tabs?|caps?|drops?|puffs?|%)\\b)';
 
-const NON_DATE_FRACTION_PREFIX = /\b(?:titer|titre|dilution|ratio|bp|blood\s+pressure|score|grade|strength|pain|gcs|vision|va|os|od|ou|apgar|scale)\s*[:#-]?\s*$/i;
+const NON_DATE_FRACTION_PREFIX = /\b(?:titer|titre|dilution|ratio|bp|blood\s+pressure|score|grade|strength|pain|gcs|vision|va|os|od|ou|apgar|scale|motor|power|reflex|murmur)\s*[:#-]?\s*$/i;
+const DATE_CONTEXT_PREFIX = /\b(?:on|seen(?:\s+again)?|visit(?:ed)?|admitted|discharged|dated?|since|from|until|through|thru|after|before|next|last|due|scheduled|performed|done|drawn|collected|clinic|f\/u|follow[- ]?up)\s*[:#-]?\s*$/i;
+const TEMP_CONTEXT_PREFIX = /\b(?:temp(?:erature)?|t|afebrile|febrile|fever|max|tmax)\s*[:=#-]?\s*$/i;
+
+const ALLCAPS_HONORIFIC_CLINICAL_WORDS = new Set([
+  ...CLINICAL_HEADING_WORDS,
+  ...CLINICAL_QUALIFIER_WORDS,
+  ...NON_SURNAME_WORDS,
+  'angiography', 'arthrogram', 'cholangiopancreatography', 'contrast', 'enterography',
+  'flare', 'lesion', 'lesions', 'plaque', 'protocol', 'relapse', 'scan', 'screening',
+  'spectroscopy', 'study', 'urography', 'venography',
+]);
+
+function stripDiacritics(str) {
+  return String(str).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function isValidCalendarYmd(year, month, day) {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+const NOTE_DATE_ISO_RE = /^((?:19|20|21|22)\d{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])(?:[T\s].*)?$/;
+const NOTE_DATE_COMPACT_RE = /^((?:19|20|21|22)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
+const NOTE_DATE_YEAR_ONLY_RE = /^((?:19|20|21|22)\d{2})$/;
+const NOTE_DATE_DMY_MDY_RE = /^(0?[1-9]|[12]\d|3[01])[-/.](0?[1-9]|[12]\d|3[01])[-/.]((?:19|20|21|22)\d{2})(?:[T\s].*)?$/;
+const NOTE_DATE_DAY_MON_Y4_RE = new RegExp(`^(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?[-/\\s]+${MONTH_ALL}\\.?(?:[-/\\s,]+)((?:19|20|21|22)\\d{2})(?:[T\\s].*)?$`, 'i');
+const NOTE_DATE_MON_DAY_Y4_RE = new RegExp(`^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\\s+)?${MONTH_ALL}\\.?\\s+(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:,?\\s+|\\s+)((?:19|20|21|22)\\d{2})(?:[T\\s].*)?$`, 'i');
+const NOTE_DATE_MON_Y4_RE = new RegExp(`^${MONTH_ALL}\\.?\\s+((?:19|20|21|22)\\d{2})$`, 'i');
+
+/**
+ * Extract only a 4-digit year from a structured note_date cell for Safe Harbor date redaction.
+ * Returns empty string for 2-digit-year (century-ambiguous) or unparseable dates so month/day never leak.
+ */
+export function extractSafeNoteYear(rawValue) {
+  if (rawValue === null || rawValue === undefined) return { year: '', unparsed: false };
+  const s = String(rawValue).trim();
+  if (!s) return { year: '', unparsed: false };
+
+  let m = s.match(NOTE_DATE_YEAR_ONLY_RE);
+  if (m) return { year: m[1], unparsed: false };
+
+  m = s.match(NOTE_DATE_ISO_RE);
+  if (m && isValidCalendarYmd(Number(m[1]), Number(m[2]), Number(m[3]))) {
+    return { year: m[1], unparsed: false };
+  }
+
+  m = s.match(NOTE_DATE_COMPACT_RE);
+  if (m && isValidCalendarYmd(Number(m[1]), Number(m[2]), Number(m[3]))) {
+    return { year: m[1], unparsed: false };
+  }
+
+  m = s.match(NOTE_DATE_DMY_MDY_RE);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const y = Number(m[3]);
+    if (isValidCalendarYmd(y, a, b) || isValidCalendarYmd(y, b, a)) {
+      return { year: m[3], unparsed: false };
+    }
+  }
+
+  m = s.match(NOTE_DATE_DAY_MON_Y4_RE);
+  if (m) return { year: m[1], unparsed: false };
+
+  m = s.match(NOTE_DATE_MON_DAY_Y4_RE);
+  if (m) return { year: m[1], unparsed: false };
+
+  m = s.match(NOTE_DATE_MON_Y4_RE);
+  if (m) return { year: m[1], unparsed: false };
+
+  return { year: '', unparsed: true };
+}
 
 /**
  * HIPAA Safe Harbor (45 CFR 164.514(b)(2)) clinical-text PHI detection & redaction patterns.
@@ -236,16 +311,41 @@ const PHI_TEXT_RULES = [
     label: 'MRN / medical record or account ID',
     severity: 'HIGH',
     token: '[REDACTED_MRN]',
-    // Catches MRN, MR#, Med Rec #, Unit No, Acct #, Patient ID number ... and requires >=1 digit so "Patient identified" never matches
-    regex: /\b(?:MRN|MR(?=\s*[:#-])|Med(?:ical)?\.?\s+Rec(?:ord)?\.?(?:\s*(?:Number|Num\.?|No\.?|#))?|Unit\s+(?:Number|Num\.?|No\.?|#)|Acct\.?(?:\s*(?:Number|Num\.?|No\.?|#))?|Account(?:\s*(?:Number|Num\.?|No\.?|#))?|Patient\s+ID(?:\s*(?:Number|Num\.?|No\.?|#))?)\s*(?:[:#-]+\s*)?(?=[A-Z0-9-]{4,18}\b)(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,18}\b/gi,
+    // Catches MRN, MR#, **MRN:**, MRN is ..., Med Rec #, PatientID, Pt ID, Hospital No., Unit No, Acct # ...
+    // Requires >=1 digit so prose like "Patient identified" or "Patient Identification OK" never matches.
+    regex: /\b(?:MRN(?:\s*(?:Number|Num\.?|No\.?|#))?|MR(?=\s*[*_]*[:#-])|Med(?:ical)?\.?\s*Rec(?:ord)?\.?(?:\s*(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:Patient|Pt\.?|Member|Subject|Person)[\s_-]*ID(?![A-Za-z])(?:\s*(?:Number|Num\.?|No\.?|#))?|(?:Patient|Hospital|Chart|Unit|Medical|Health\s+Record|Record|Case|Visit|Encounter|Claim|Policy|Beneficiary)\s+(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#)|(?:Acct\.?|Account)(?:\s*(?:ID(?![A-Za-z])|Number|Num\.?|No\.?|#))?|(?:FIN|CSN|HAR|MPI|EMPI|URN|NHI|NHS)(?:\s*(?:Number|Num\.?|No\.?|#))?(?=\s*[*_]*[:#-]|\s+(?:is\s+)?[*_]*(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,20}\b))(?:[\s:*_#-]{1,8}|\s+is[\s:*_#-]{1,4})(?:is[\s:*_#-]{1,4})?(?=[A-Z0-9-]{4,20}\b)(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,20}\b/gi,
   },
   {
     id: 'phone_fax',
     label: 'Phone or fax number',
     severity: 'HIGH',
     token: '[REDACTED_PHONE]',
-    // Catches (617) 555-1234, 617-555-1234, +1 617.555.1234, 5551234567, and 7-digit local 555-1234 (excluding ranges like "250-1000 mL" or "Lot 345-6789A")
-    regex: /(?<!\d)(?:(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}|[2-9]\d{9}|(?<!-)[2-9]\d{2}-\d{4}(?![-\w])(?!\s*(?:ml|mg|mcg|ug|g|l|cc|units?|iu)\b))(?!\d)/gi,
+    customScrub(text) {
+      let count = 0;
+      // 1: International E.164-style numbers (+44 20 7946 0958, +61 7 3365 1111, +1-617-555-1234) with 7..15 digits
+      const intlPhoneRe = /(?<![\dA-Za-z])\+[1-9]\d{0,2}(?:[-.\s]+\(?\d{1,4}\)?){2,5}(?!\d)/g;
+      let out = text.replace(intlPhoneRe, match => {
+        const digits = match.replace(/\D/g, '').length;
+        if (digits < 7 || digits > 15) return match;
+        count += 1;
+        return '[REDACTED_PHONE]';
+      });
+      // 2: Non-US parenthesized area code numbers ((07) 3365 1111, (020) 7946 0958, (02) 9876-5432)
+      const nonUsParenRe = /(?<!\d)\(0\d{1,4}\)[-.\s]?\d{3,4}[-.\s]\d{3,4}(?!\d)/g;
+      out = out.replace(nonUsParenRe, match => {
+        const digits = match.replace(/\D/g, '').length;
+        if (digits < 8 || digits > 13) return match;
+        count += 1;
+        return '[REDACTED_PHONE]';
+      });
+      // 3: US/North American and 7-digit local numbers (excluding ranges like "250-1000 mL" or "Lot 345-6789A")
+      const usPhoneRe = /(?<!\d)(?:(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}|[2-9]\d{9}|(?<!-)[2-9]\d{2}-\d{4}(?![-\w])(?!\s*(?:ml|mg|mcg|ug|g|l|cc|units?|iu)\b))(?!\d)/gi;
+      out = out.replace(usPhoneRe, () => {
+        count += 1;
+        return '[REDACTED_PHONE]';
+      });
+      return { text: out, matches: count };
+    },
   },
   {
     id: 'date_full',
@@ -254,26 +354,72 @@ const PHI_TEXT_RULES = [
     token: '[REDACTED_DATE]',
     customScrub(text) {
       let count = 0;
-      // 1-5: Unambiguous calendar date formats (ISO with -/./, ISO datetime, MDY/DMY, Day-Mon-Year, Month Day/Year)
-      const explicitDateRe = new RegExp(
+      // 1-4: Unambiguous numeric calendar dates (ISO with -/./, ISO datetime, MDY/DMY with -/./, 2-digit year variants)
+      const numericDateRe = new RegExp(
         '(?:'
-        + '\\b(?:19|20)\\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])(?:[T ]\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:?\\d{2})?)?\\b'
-        + '|\\b(?:(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])|(?:1[3-9]|2\\d|3[01])[-/](?:0?[1-9]|1[0-2]))[-/](?:19|20)\\d{2}\\b'
-        + '|\\b(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])[-/]\\d{2}\\b(?!\\s*(?:mg|mcg|ug|g|ml|l|meq|mmol|iu|u|units?|tabs?|caps?|drops?|puffs?|%)\\b)'
-        + `|\\b(?:0?[1-9]|[12]\\d|3[01])[\\s-]+${MONTH_CAP}\\.?(?:[\\s,-]+(?:19|20)\\d{2})\\b`
-        + `|\\b${MONTH_CAP}\\.?\\s+(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:,?\\s+(?:19|20)\\d{2})?|(?:19|20)\\d{2})\\b`
+        + '(?<!(?:\\d|\\d\\.))(?:19|20)\\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])(?:[T ]\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:?\\d{2})?)?(?!(?:\\d|\\.\\d))'
+        + '|(?<!(?:\\d|\\d\\.))(?:(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])|(?:1[3-9]|2\\d|3[01])[-/.](?:0?[1-9]|1[0-2]))[-/.](?:19|20)\\d{2}(?!(?:\\d|\\.\\d))'
+        + '|(?<!(?:\\d|\\d\\.))(?:(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])|(?:1[3-9]|2\\d|3[01])[-/](?:0?[1-9]|1[0-2]))[-/]\\d{2}\\b' + DATE_UNIT_LOOKAHEAD
+        + '|(?<!(?:\\d|\\d\\.))(?:(?:0[1-9]|1[0-2])\\.(?:0[1-9]|[12]\\d|3[01])|(?:1[3-9]|2\\d|3[01])\\.(?:0[1-9]|1[0-2]))\\.\\d{2}(?!(?:\\d|\\.\\d))' + DATE_UNIT_LOOKAHEAD
         + ')',
-        'g',
+        'gi',
       );
-      let out = text.replace(explicitDateRe, () => {
+      let out = text.replace(numericDateRe, () => {
         count += 1;
         return '[REDACTED_DATE]';
       });
-      // 6: Short numeric M/D (e.g. 3/15) — exclude clinical titers ("titer 1/16"), ratios ("Ratio 12/14"), BP ("BP 11/13"), and dosing units
-      const shortMdRe = /(?<![\d/])(?:0?[1-9]|1[0-2])\/(?:1[1-9]|2\d|3[01])(?![\d/])(?!\s*(?:mg|mcg|ug|g|ml|mmhg|hz|bpm|%|of)\b)/g;
-      out = out.replace(shortMdRe, (match, offset, fullStr) => {
+      // 5: Compact YYYYMMDD (validated calendar date)
+      const compactYmdRe = /(?<!\d)((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/g;
+      out = out.replace(compactYmdRe, (match, y, mo, d) => {
+        if (!isValidCalendarYmd(Number(y), Number(mo), Number(d))) return match;
+        count += 1;
+        return '[REDACTED_DATE]';
+      });
+      // 6: Named-month dates with year (case-insensitive; supports 2-digit & 4-digit years, e.g. 15-Mar-23, march 15, 2023, January 2023)
+      const namedWithYearRe = new RegExp(
+        '(?:'
+        + `\\b(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?[\\s-]+${MONTH_ALL}\\.?(?:[\\s,-]+(?:(?:19|20)\\d{2}|\\d{2}))\\b`
+        + `|\\b${MONTH_ALL}\\.?\\s+(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?,?\\s+(?:(?:19|20)\\d{2}|\\d{2})|(?:19|20)\\d{2})\\b`
+        + ')',
+        'gi',
+      );
+      out = out.replace(namedWithYearRe, () => {
+        count += 1;
+        return '[REDACTED_DATE]';
+      });
+      // 7: Yearless Day-Month and Month-Day (case-insensitive for non-May months; guards lowercase modal "may 2 days")
+      const yearlessNonMayRe = new RegExp(
+        '(?:'
+        + `\\b(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?[\\s-]+${MONTH_CI_NON_MAY}\\.?\\b`
+        + `|\\b${MONTH_CI_NON_MAY}\\.?\\s+(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?\\b${DATE_UNIT_LOOKAHEAD}`
+        + ')',
+        'gi',
+      );
+      out = out.replace(yearlessNonMayRe, () => {
+        count += 1;
+        return '[REDACTED_DATE]';
+      });
+      const yearlessMayRe = new RegExp(
+        '(?:'
+        + '\\b(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:[\\s-]+(?:May|MAY)|-[Mm][Aa][Yy])\\b'
+        + `|\\b(?:(?:May|MAY)\\s+(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?|may\\s+(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th))\\b${DATE_UNIT_LOOKAHEAD}`
+        + ')',
+        'g',
+      );
+      out = out.replace(yearlessMayRe, () => {
+        count += 1;
+        return '[REDACTED_DATE]';
+      });
+      // 8: Short numeric M/D (e.g. 3/15, 03/05, or date-context "Seen again 3/5") — exclude titers, ratios, BP, strength/pain fractions
+      const shortMdRe = /(?<![\d/])(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?![\d/])(?!\s*(?:mg|mcg|ug|g|ml|mmhg|hz|bpm|%|of|murmur|strength|pain|motor|power|reflex|tabs?|pills?|cups?|patients?)\b)/gi;
+      out = out.replace(shortMdRe, (match, mStr, dStr, offset, fullStr) => {
         const prefix = fullStr.slice(Math.max(0, offset - 28), offset);
         if (NON_DATE_FRACTION_PREFIX.test(prefix)) return match;
+        const dayNum = Number(dStr);
+        const zeroPadded = mStr.length === 2 || dStr.length === 2;
+        if (dayNum <= 10 && !zeroPadded && !DATE_CONTEXT_PREFIX.test(prefix)) {
+          return match;
+        }
         count += 1;
         return '[REDACTED_DATE]';
       });
@@ -285,8 +431,24 @@ const PHI_TEXT_RULES = [
     label: 'Age > 89 years',
     severity: 'HIGH',
     token: '[REDACTED_AGE_90+]',
-    // Catches "92-year-old", "102-year-old", "92 year old", "Age: 95", "aged 93", "92 y.o.", "93 y/o"
-    regex: /\b(?:age(?:d)?\s*(?:[:#-]|\bof\b)?\s*(?:9\d|1[01]\d)\b|(?:9\d|1[01]\d)[-\s]*(?:year(?:s)?(?:[-\s]*old)?|yr(?:s)?\.?(?:[-\s]*old)?|y\/o|y\.o\.|yo)(?=\s|$|[,;.)\]]))/gi,
+    customScrub(text) {
+      let count = 0;
+      // 1: Explicit age > 89 phrasing ("92-year-old", "102-year-old", "Age: 95", "aged 93", "92 y.o.", "97 y.o F", "93 y/o", "92 female")
+      const explicitAgeRe = /\b(?:age(?:d)?\s*(?:[:#-]|\bof\b)?\s*(?:9\d|1[01]\d)\b|(?:9\d|1[01]\d)[-\s]*(?:year(?:s)?(?:[-\s]*old)?|yr(?:s)?\.?(?:[-\s]*old)?|y\/o|y\.o\.?|yo)(?=\s|$|[,;.)\]])|(?:9\d|1[01]\d)[-\s]*(?:male|female|man|woman)\b)/gi;
+      let out = text.replace(explicitAgeRe, () => {
+        count += 1;
+        return '[REDACTED_AGE_90+]';
+      });
+      // 2: Compact age+sex shorthand ("92F", "95M", "92 F", "95 M") — exclude temperatures ("98.6F", "Temp 99F", "101°F")
+      const ageSexRe = /(?<![.\d°])\b(?:9\d|1[01]\d)[-\s]?[MF]\b/g;
+      out = out.replace(ageSexRe, (match, offset, fullStr) => {
+        const prefix = fullStr.slice(Math.max(0, offset - 20), offset);
+        if (TEMP_CONTEXT_PREFIX.test(prefix)) return match;
+        count += 1;
+        return '[REDACTED_AGE_90+]';
+      });
+      return { text: out, matches: count };
+    },
   },
   {
     id: 'zip_code',
@@ -300,8 +462,23 @@ const PHI_TEXT_RULES = [
     label: 'Street address',
     severity: 'HIGH',
     token: '[REDACTED_ADDRESS]',
-    // Supports optional cardinal direction prefix ("123 N. Main St.") and trailing sentence/abbreviation periods ("412 Maple Avenue.", "45 Oak St.")
-    regex: /\b\d{1,5}\s+(?:(?:(?:N|S|E|W)\.?|NE|NW|SE|SW|North|South|East|West)\s+)?[A-Z][A-Za-z'-]{1,24}(?:\s+[A-Z][A-Za-z'-]{1,24}){0,2}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Court|Ct\.?|Way|Parkway|Pkwy\.?)(?=\s|$|[.,;)\]])/g,
+    customScrub(text) {
+      let count = 0;
+      // 1: PO Box / GPO Box / Locked Bag / Private Bag postal addresses
+      const poBoxRe = /\b(?:G?P\.?\s*O\.?\s*Box|Locked\s+Bag|Private\s+Bag)\s+[A-Z0-9-]{1,10}\b/gi;
+      let out = text.replace(poBoxRe, () => {
+        count += 1;
+        return '[REDACTED_ADDRESS]';
+      });
+      // 2: Street addresses with optional alphanumeric house number ("12B Baker Street"), direction ("123 N. Main St."),
+      // ordinal street names ("123 5th Avenue"), and trailing sentence/abbreviation periods ("412 Maple Avenue.", "45 Oak St.").
+      const streetRe = /\b\d{1,5}[A-Za-z]?(?:-\d{1,5}[A-Za-z]?)?\s+(?:(?:(?:N|S|E|W)\.?|NE|NW|SE|SW|North|South|East|West)\s+)?(?:[A-Z][A-Za-z'-]{1,24}|\d{1,3}(?:st|nd|rd|th))(?:\s+(?:[A-Z][A-Za-z'-]{1,24}|\d{1,3}(?:st|nd|rd|th))){0,2}\s+(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Court|Ct\.?|Way|Parkway|Pkwy\.?|Place|Pl\.?|Terrace|Ter\.?|Circle|Cir\.?|Trail|Trl\.?|Highway|Hwy\.?|Crescent|Cres\.?|Close|Parade|Pde\.?|Square|Sq\.?)(?=\s|$|[.,;)\]])/g;
+      out = out.replace(streetRe, () => {
+        count += 1;
+        return '[REDACTED_ADDRESS]';
+      });
+      return { text: out, matches: count };
+    },
   },
   {
     id: 'honorific_name',
@@ -356,15 +533,16 @@ const PHI_TEXT_RULES = [
         if (!firstAllCaps && tokAllCaps) return false;
         return true;
       };
-      const trailingNameTokRe = new RegExp(`^([ \\t]+)(?:([A-Z]\\.?)[ \\t]+)?(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+      const trailingNameTokRe = new RegExp(`^([ \\t]+)(?:(\\p{Lu}\\.?)[ \\t]+)?(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`, 'u');
 
       // 1. Honorific + name: allow at most ONE newline between honorific and the first name token
       // ("Seen by Dr.\nSmith"), while keeping token-to-token gaps horizontal so headings on the next line
       // ("Dr. Jane Smith\nAssessment: stable") are never consumed.
-      // Requires a period for all-caps DR./MR./MRS./MS./PROF. so radiology "MR Brain" / "MS Relapse" are preserved.
+      // Supports Title-Case honorifics, period-terminated ALL-CAPS honorifics, periodless MRS/MISS/PROF,
+      // and periodless ALL-CAPS DR/MR/MS only before ALL-CAPS non-clinical surnames (preserving "MR Brain" / "MS Relapse" / "DR Screening").
       const honorificRe = new RegExp(
-        `\\b(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\\.[ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]+)|(?:DR|MR|MRS|MS|PROF)\\.[ \\t]*(?:\\r?\\n[ \\t]*)?)(?:[A-Z]\\.?[ \\t]+){0,2}(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
-        'g',
+        `(?<![\\p{L}\\p{N}_])((?:Dr|Mr|Mrs|Ms|Miss|Prof)(?:\\.[ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]+)|(?:DR|MR|MRS|MS|MISS|PROF)\\.[ \\t]*(?:\\r?\\n[ \\t]*)?|(?:MRS|MISS|PROF)[ \\t]+|(?:DR|MR|MS)[ \\t]+)(?:\\p{Lu}\\.?[ \\t]+){0,2}(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
+        'gu',
       );
       {
         const chunks = [];
@@ -372,14 +550,21 @@ const PHI_TEXT_RULES = [
         let m;
         while ((m = honorificRe.exec(out)) !== null) {
           const offset = m.index;
-          const firstTok = m[1];
+          const honPrefix = m[1];
+          const firstTok = m[2];
           const nextAfterFirst = out[offset + m[0].length] ?? '';
+          const firstAllCaps = firstTok === firstTok.toUpperCase() && firstTok.length >= 2;
+          const isPeriodlessAllCaps = /^(?:DR|MR|MS|MRS|MISS|PROF)[ \t]+$/.test(honPrefix);
           // Right after an honorific, surnames like "May", "Flint", "Day", "Head", "See", "Blood", "Pain" are valid person names;
           // reject clinical acronyms, function/role words ("Mr. The", "Dr.\nPatient tolerated"), or headings followed by ':'.
           if (isClinicalAcronym(firstTok)) continue;
           if (HONORIFIC_NON_NAME_WORDS.has(firstTok.toLowerCase())) continue;
           if (nextAfterFirst === ':' && CLINICAL_HEADING_WORDS.has(firstTok.toLowerCase())) continue;
-          const firstAllCaps = firstTok === firstTok.toUpperCase() && firstTok.length >= 2;
+          if (isPeriodlessAllCaps) {
+            const honWord = honPrefix.trim();
+            if ((honWord === 'DR' || honWord === 'MR' || honWord === 'MS') && !firstAllCaps) continue;
+            if (ALLCAPS_HONORIFIC_CLINICAL_WORDS.has(firstTok.toLowerCase())) continue;
+          }
           let endPos = offset + m[0].length;
           for (let extra = 0; extra < 2; extra += 1) {
             const tail = out.slice(endPos, endPos + 40);
@@ -407,9 +592,9 @@ const PHI_TEXT_RULES = [
       // 2. Context-labeled person name (supports "Last,First [M.]", "Last, First [M.]", "Last , First", and "First [M.] Last [Last2]").
       // Allows at most ONE newline between the label colon/dash and the first name token ("Patient Name:\nPriya Sharma\nDOB:"),
       // while keeping token-to-token gaps horizontal so headings on the next line ("Patient: Jane Doe\nDiagnosis:") stay intact.
-      const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Signed[ \t]+by|Dictated[ \t]+by|Attending|PCP|Provider|Clinician|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[:–-][ \t]*(?:\r?\n[ \t]*)?/gi;
-      const commaNameRe = new RegExp(`^(${NAME_TOK_SRC})[ \\t]*,[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
-      const spaceNameRe = new RegExp(`^(${NAME_TOK_SRC})(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC}|SpO2|Spo2|SPO2)(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`);
+      const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Electronically[ \t]+signed(?:[ \t]+by)?|Co-?signed(?:[ \t]+by)?|Signed(?:[ \t]+by)?|Dictated(?:[ \t]+by)?|Verified(?:[ \t]+by)?|Authored(?:[ \t]+by)?|Reviewed[ \t]+by|Prepared[ \t]+by|Referred[ \t]+by|Ordered[ \t]+by|Completed[ \t]+by|Attending|PCP|Provider|Clinician|Doctor|Physician|Surgeon|Resident|Fellow|Nurse|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[*_]{0,2}[:–-][*_]{0,2}[ \t]*(?:\r?\n[ \t]*)?/gi;
+      const commaNameRe = new RegExp(`^(${NAME_TOK_SRC})[ \\t]*,[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+(\\p{Lu}\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`, 'u');
+      const spaceNameRe = new RegExp(`^(${NAME_TOK_SRC})(?:[ \\t]+(\\p{Lu}\\.?))?[ \\t]+(${NAME_TOK_SRC}|SpO2|Spo2|SPO2)(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`, 'u');
       {
         const chunks = [];
         let cursor = 0;
@@ -533,8 +718,8 @@ const PHI_TEXT_RULES = [
       // Advances lastIndex by first.length on non-matches so capitalized prefixes ("Patient John Smith",
       // "Patient JOHN O\u2019Connor", "Patient Mary Ann O\u2019Neill-Jones") never bypass redaction.
       const givenSurnameRe = new RegExp(
-        `\\b([A-Z](?:[a-z]{1,18}|[A-Z]{1,18}))(?:[ \\t]+([A-Z]\\.?))?[ \\t]+(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
-        'g',
+        `(?<![\\p{L}\\p{N}_])(\\p{Lu}(?:\\p{Ll}{1,18}|\\p{Lu}{1,18}))(?:[ \\t]+(\\p{Lu}\\.?))?[ \\t]+(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
+        'gu',
       );
       const chunks = [];
       let cursor = 0;
@@ -542,8 +727,8 @@ const PHI_TEXT_RULES = [
       while ((m = givenSurnameRe.exec(out)) !== null) {
         const [full, first, mid, last] = m;
         const offset = m.index;
-        const firstLow = first.toLowerCase();
-        const lastLow = last.toLowerCase();
+        const firstLow = stripDiacritics(first).toLowerCase();
+        const lastLow = stripDiacritics(last).toLowerCase();
         const isFirstAllCaps = first === first.toUpperCase() && first.length >= 2;
         const isLastAllCaps = last === last.toUpperCase() && last.length >= 2;
         const after = out.slice(offset + full.length, offset + full.length + 32);
@@ -555,7 +740,7 @@ const PHI_TEXT_RULES = [
           || (!mid && CLINICAL_EPONYM_PAIRS.has(pairKey) && !AGE_OR_SEX_NUM_RE.test(after))
           || (NON_SURNAME_WORDS.has(lastLow) && CLINICAL_EPONYM_FOLLOWERS.test(after));
         // Allow ALL-CAPS given name with ALL-CAPS surname OR mixed/apostrophe surname ("JOHN O\u2019Connor", "JOHN SMITH")
-        const caseCompatible = !isFirstAllCaps || isLastAllCaps || /^[A-Z](?:[a-z]|['\u2019][A-Z])/.test(last);
+        const caseCompatible = !isFirstAllCaps || isLastAllCaps || /^\p{Lu}(?:\p{Ll}|['\u2019]\p{Lu})/u.test(last);
         const periodlessMidConflict = Boolean(
           mid
           && !mid.endsWith('.')
@@ -749,6 +934,7 @@ export function runNoteDeidAudit(bundle, params = {}) {
   let notesWithPhi = 0;
   let notesWithPreDeid = 0;
   let totalPhiMatches = 0;
+  let unparsedNoteDates = 0;
   const uniquePersons = new Set();
   const scrubbedRows = [];
 
@@ -791,11 +977,22 @@ export function runNoteDeidAudit(bundle, params = {}) {
         ruleNotes.set(rid, (ruleNotes.get(rid) ?? 0) + 1);
       }
 
+      let safeDateVal = '';
+      if (dtIdx >= 0 && r[dtIdx] !== null) {
+        if (redactDates) {
+          const parsed = extractSafeNoteYear(r[dtIdx]);
+          safeDateVal = parsed.year;
+          if (parsed.unparsed) unparsedNoteDates += 1;
+        } else {
+          safeDateVal = String(r[dtIdx]);
+        }
+      }
+
       if (scrubbedRows.length < MAX_SCRUBBED_EXPORT_ROWS) {
         scrubbedRows.push([
           idIdx >= 0 && r[idIdx] !== null ? String(r[idIdx]) : String(rIdx + 1),
           pidIdx >= 0 && r[pidIdx] !== null ? String(r[pidIdx]) : '',
-          dtIdx >= 0 && r[dtIdx] !== null ? (redactDates ? String(r[dtIdx]).slice(0, 4) : String(r[dtIdx])) : '',
+          safeDateVal,
           titleRes.scrubbed,
           textRes.scrubbed,
           combinedPhi,
@@ -859,7 +1056,7 @@ export function runNoteDeidAudit(bundle, params = {}) {
       '0',
       '0',
       '0.0%',
-      'Verified clean against configured text PHI rules',
+      'No configured pattern matched; review notes manually',
     ]);
   }
 
@@ -933,6 +1130,9 @@ export function runNoteDeidAudit(bundle, params = {}) {
       nlpRowsTotal: nlpTotalSup ? '[suppressed]' : String(nlpRowsTotal),
       nlpMapped: nlpMappedSup ? '[suppressed]' : String(nlpMapped),
       nlpNegated: isSuppressedCount(nlpNegated, minCellCount) || isSuppressedCount(nlpRowsTotal - nlpNegated, minCellCount) ? '[suppressed]' : String(nlpNegated),
+      unparsedNoteDates: isSuppressedCount(unparsedNoteDates, minCellCount) || isSuppressedCount(totalNotes - unparsedNoteDates, minCellCount)
+        ? '[suppressed]'
+        : String(unparsedNoteDates),
       scrubbedTruncated,
       minCellCount,
       table: nlpRows.length ? { headers: nlpHeaders, rows: nlpRows, count: nlpRows.length } : null,
@@ -945,6 +1145,6 @@ export function runNoteDeidAudit(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Audited ${suppressSmallCell(totalNotes, minCellCount)} clinical note(s) (${displayPhiMatches} Safe Harbor PHI matches redacted across titles and text; ${preDeidSup ? '[suppressed]' : notesWithPreDeid} notes containing pre-existing de-ID markers; ${nlpTotalSup ? '[suppressed]' : nlpRowsTotal} note_nlp records). Rule- and lexicon-based scrubbing is a first-pass Safe Harbor aid and does not replace human review or certified NLP de-identification. No raw PHI or note_nlp lexical_variant values appear in this aggregate report; the downloadable scrubbed notes CSV is row-level and excluded from cross-app handoff${scrubbedTruncated ? ` (capped at ${MAX_SCRUBBED_EXPORT_ROWS.toLocaleString('en-US')} notes)` : ''}.`,
+    note: `Audited ${suppressSmallCell(totalNotes, minCellCount)} clinical note(s) (${displayPhiMatches} Safe Harbor PHI matches redacted across titles and text; ${preDeidSup ? '[suppressed]' : notesWithPreDeid} notes containing pre-existing de-ID markers; ${nlpTotalSup ? '[suppressed]' : nlpRowsTotal} note_nlp records).${unparsedNoteDates > 0 ? ' Some note_date values lacked a 4-digit year and were cleared during date redaction.' : ''} Rule- and lexicon-based scrubbing is a first-pass Safe Harbor aid and does not replace human review or certified NLP de-identification. No raw PHI or note_nlp lexical_variant values appear in this aggregate report; the downloadable scrubbed notes CSV is row-level and excluded from cross-app handoff${scrubbedTruncated ? ` (capped at ${MAX_SCRUBBED_EXPORT_ROWS.toLocaleString('en-US')} notes)` : ''}.`,
   };
 }
