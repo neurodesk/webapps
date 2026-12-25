@@ -1367,10 +1367,6 @@ async fn plain_http_checks_the_host_name_on_every_route() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let data_dir = tempfile::tempdir().unwrap();
     struct ChildGuard(std::process::Child);
     impl Drop for ChildGuard {
@@ -1379,7 +1375,7 @@ async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
             let _ = self.0.wait();
         }
     }
-    let _child = ChildGuard(
+    let mut child = ChildGuard(
         std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
             .args([
                 "serve",
@@ -1387,7 +1383,7 @@ async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
                 "simulate",
                 "--insecure-http",
                 "--listen",
-                &format!("127.0.0.1:{port}"),
+                "127.0.0.1:0",
                 "--data-dir",
                 data_dir.path().to_str().unwrap(),
                 "--token",
@@ -1399,29 +1395,63 @@ async fn wrong_hostname_env_is_ignored_and_allow_host_is_repeatable() {
             ])
             .env("HOSTNAME", "wrong-env.example")
             .env("COMPUTERNAME", "wrong-env.example")
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn()
             .expect("spawn neurodesk-compute"),
     );
 
-    let ready = async {
-        for _ in 0..100 {
-            if let Ok(mut stream) = TcpStream::connect(addr) {
-                let _ = stream.write_all(
-                    b"GET /api/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
-                );
-                let mut buf = String::new();
-                if stream.read_to_string(&mut buf).is_ok() && buf.starts_with("HTTP/1.1 200 ") {
-                    return true;
+    let stdout = child.0.stdout.take().expect("piped stdout");
+    let addr: std::net::SocketAddr = tokio::time::timeout(
+        Duration::from_secs(15),
+        tokio::task::spawn_blocking(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if let Some(rest) = line.trim().strip_prefix("http://") {
+                    if let Ok(addr) = rest.parse::<std::net::SocketAddr>() {
+                        return addr;
+                    }
                 }
+            }
+            panic!("neurodesk-compute did not print a listening address");
+        }),
+    )
+    .await
+    .expect("timed out waiting for listening address")
+    .unwrap();
+    let port = addr.port();
+
+    let ready = async {
+        for _ in 0..50 {
+            let check = tokio::task::spawn_blocking(move || {
+                let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
+                stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .ok()?;
+                stream
+                    .write_all(
+                        b"GET /api/v1/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                    )
+                    .ok()?;
+                let mut buf = String::new();
+                stream.read_to_string(&mut buf).ok()?;
+                Some(buf.starts_with("HTTP/1.1 200 "))
+            })
+            .await
+            .unwrap();
+            if check == Some(true) {
+                return true;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         false
     }
     .await;
-    assert!(ready, "neurodesk-compute did not start");
+    assert!(ready, "neurodesk-compute did not answer on {addr}");
 
     let wrong = send_raw(
         addr,

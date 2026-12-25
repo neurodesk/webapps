@@ -175,7 +175,6 @@ pub fn validate(config: &ServeConfig, tools: &[Arc<dyn Tool>]) -> io::Result<()>
         return refuse("--runner slurm listens on loopback only (--listen 127.0.0.1:<port>); reach it through an SSH tunnel");
     }
     address(&config.listen)?;
-    crate::cors::HostPolicy::from_config(config).map_err(io::Error::other)?;
     if slurm {
         checks::paths(&config.data_dir, &config.data_roots).map_err(io::Error::other)?;
     }

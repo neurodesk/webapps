@@ -292,7 +292,7 @@ struct ServeArgs {
     #[arg(long = "allow-origin")]
     allow_origin: Vec<String>,
     /// Additional host name accepted without HTTPS (repeatable, bare host name only).
-    #[arg(long = "allow-host")]
+    #[arg(long = "allow-host", value_parser = compute_server::cors::parse_allow_host)]
     allow_host: Vec<String>,
     /// Admit only explicit `--allow-origin` entries and the server's own origin (blocks built-in public/loopback origins).
     #[arg(long)]
@@ -1764,6 +1764,16 @@ mod tests {
         assert_eq!(args.data_root.len(), 2);
         assert_eq!(args.max_download_bytes, 1024);
         assert_eq!(args.allow_host, ["compute.example", "alias.example"]);
+        for bad in [
+            "https://compute.example",
+            "compute.example:8765",
+            "compute.example/api",
+        ] {
+            assert!(
+                Cli::try_parse_from(["neurodesk-compute", "serve", "--allow-host", bad]).is_err(),
+                "{bad}"
+            );
+        }
         let cli = Cli::parse_from(["neurodesk-compute", "unlock", "--data-dir", "/d"]);
         assert!(matches!(cli.command, Some(Command::Unlock(_))));
         let cli = Cli::parse_from([

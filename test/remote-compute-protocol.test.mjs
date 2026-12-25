@@ -4,8 +4,8 @@
 // and COMPUTE_SERVER_CPU=1 when that server was started with `--cpu`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { connect, createServer } from 'node:net';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -231,27 +231,20 @@ test('plain HTTP host list uses --allow-host separately from --allow-origin and 
   }
 
   // CLI --allow-host is repeatable and accepts every named host.
-  const cliPort = await new Promise((resolve, reject) => {
-    const s = createServer();
-    s.on('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const chosen = s.address().port;
-      s.close(() => resolve(chosen));
-    });
-  });
+  const cliDataDir = mkdtempSync(join(tmpdir(), 'nd-compute-cli-'));
   const cliPath = fileURLToPath(new URL('../test-utils/compute-reference-server.mjs', import.meta.url));
-  const cliUrl = `http://127.0.0.1:${cliPort}`;
   const child = spawn(process.execPath, [
-    cliPath, '--port', String(cliPort), '--host', '127.0.0.1',
+    cliPath, '--port', '0', '--host', '127.0.0.1', '--data-dir', cliDataDir,
     '--allow-host', 'first-cli.example', '--allow-host', 'second-cli.example',
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
   try {
-    await new Promise((resolve, reject) => {
+    const cliUrl = await new Promise((resolve, reject) => {
       let out = '';
       const timer = setTimeout(() => reject(new Error(`reference CLI did not start: ${out}`)), 10000);
       child.stdout.on('data', chunk => {
         out += chunk;
-        if (out.includes('listening at')) { clearTimeout(timer); resolve(); }
+        const match = /listening at (http:\/\/127\.0\.0\.1:\d+)/.exec(out);
+        if (match) { clearTimeout(timer); resolve(match[1]); }
       });
       child.once('exit', code => { clearTimeout(timer); reject(new Error(`reference CLI exited ${code}: ${out}`)); });
     });
@@ -260,7 +253,12 @@ test('plain HTTP host list uses --allow-host separately from --allow-origin and 
     }
     assert.match(await rawRequest({ url: cliUrl, target: '/api/v1/info', headers: ['Host: third-cli.example:8765'] }), /^HTTP\/1\.1 421 /);
   } finally {
+    const exited = child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise(resolve => child.once('exit', resolve));
     child.kill();
+    await exited;
+    rmSync(cliDataDir, { recursive: true, force: true });
   }
 });
 

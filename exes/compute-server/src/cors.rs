@@ -224,6 +224,11 @@ impl CorsPolicy {
     /// Whether `origin` may call the API. `host` is the host the request
     /// addressed, so that the server's own origin is allowed.
     pub fn allows(&self, origin: &str, host: Option<&str>) -> bool {
+        let own = host.and_then(|value| normal_host(value, self.scheme));
+        self.allows_normal_host(origin, own.as_deref())
+    }
+
+    fn allows_normal_host(&self, origin: &str, own_host: Option<&str>) -> bool {
         let origin_lower = origin.to_ascii_lowercase();
         if !self.strict_origins && BUILTIN_ORIGINS.contains(&origin_lower.as_str()) {
             return true;
@@ -238,9 +243,8 @@ impl CorsPolicy {
         let same_scheme = origin_lower
             .strip_prefix(self.scheme)
             .and_then(|rest| rest.strip_prefix("://"));
-        if let (Some(origin_host), Some(host)) = (same_scheme, host) {
-            let own = normal_host(host, self.scheme);
-            if own.is_some() && own == normal_host(origin_host, self.scheme) {
+        if let (Some(origin_host), Some(own)) = (same_scheme, own_host) {
+            if normal_host(origin_host, self.scheme).as_deref() == Some(own) {
                 return true;
             }
         }
@@ -443,7 +447,9 @@ pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next
         .extensions()
         .get::<CachedHost>()
         .and_then(|cached| cached.0.as_deref());
-    let allowed = origin.as_deref().map(|origin| policy.allows(origin, host));
+    let allowed = origin
+        .as_deref()
+        .map(|origin| policy.allows_normal_host(origin, host));
 
     if request.method() == Method::OPTIONS && origin.is_some() {
         let mut response = StatusCode::NO_CONTENT.into_response();
