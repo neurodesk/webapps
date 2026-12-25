@@ -8162,20 +8162,6 @@
       "kind": "runtime-cdn",
       "dependencies": []
     },
-    "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.css": {
-      "sha256": "f66cab4e02447d3a1e343c63adebe24a16f8f6186b1ca588c3db0c81693c2762",
-      "bytes": 12395,
-      "contentType": "text/css; charset=utf-8",
-      "kind": "runtime-cdn",
-      "dependencies": []
-    },
-    "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.js": {
-      "sha256": "a4e16ccd7c4ec09c9fc37ca4b2d48fe4de4c60945b4ba019822560780916f0ec",
-      "bytes": 68826,
-      "contentType": "text/javascript; charset=utf-8",
-      "kind": "runtime-cdn",
-      "dependencies": []
-    },
     "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b2afe58e559fca2c8e1eab824ec696e39961b683/dsc-mri/examples/upenn_gbm_00007_dsc_3t_preload.nii.gz": {
       "sha256": "5c016babc2a141c1a695f78de5629ceec6d38b597a9e97865ba587e65a8ac2dc",
       "bytes": 2566612,
@@ -11786,8 +11772,6 @@
     "qsmbly": [
       "https://webapps.neurodesk.org/dicompare/embed/DicompareController.js",
       "https://webapps.neurodesk.org/dicompare/embed/dicompare-worker.js",
-      "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.js",
-      "https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.css",
       "https://webapps.neurodesk.org/dicompare/schemas/QSM_Consensus_Guidelines_v1.0.json",
       "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa2JL7W0Q5n-wU.woff2",
       "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa0ZL7W0Q5n-wU.woff2",

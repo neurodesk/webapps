@@ -317,12 +317,13 @@ test('dicompare\'s audit files are the runtime its lock entry pins, and an app o
 test('each page-asset app\'s audit files hold what its page fetched from other hosts, and none of its models', async () => {
   const lock = JSON.parse(await readFile(new URL('../registry/offline-assets.lock.json', import.meta.url), 'utf8'));
   // What each page fetched from other hosts in the audit on 2026-11-16, besides its example.
+  // QSMbly's two files were Tagify, which it has served itself since.
   const fetched = {
     deface: [
       'https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3390ec024ac302bde8f365a4f6169b4a1580538f/fastprep/templates/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz',
     ],
     disconnectome: ['https://huggingface.co/datasets/neurodeskorg/webapps/resolve/544f1362f367355e61a85e0694f5075aba2792b6/reg/templates/MNI152_T1_1mm_brain.nii.gz'],
-    qsmbly: ['https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.js', 'https://unpkg.com/@yaireo/tagify@4.39.0/dist/tagify.css'],
+    qsmbly: [],
     surfannotate: ['https://fonts.gstatic.com/s/pontanosans/v19/qFdD35GdgYR8EzR6oBLDHa3axT8N.woff2'],
     zarro: [],
   };

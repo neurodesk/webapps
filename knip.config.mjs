@@ -68,7 +68,7 @@ for (const app of ['seedseg', 'musclemap', 'vesselboost', 'spinalcordtoolbox']) 
   workspaces[`apps/${app}`].entry.push('web/js/inference-worker.js');
 }
 workspaces['apps/qsmbly'].entry.push('js/qsm-worker-pure.js');
-workspaces['apps/qsmbly'].project.push('!niivue/**');
+workspaces['apps/qsmbly'].project.push('!niivue/**', '!tagify/**');
 workspaces['packages/vesselboost'].project.push('!preprocessing/**');
 workspaces['packages/easy-mp2rage'].project.push('!wasm/**');
 workspaces['packages/nesvor'].entry.push('src/**/verify*.mjs', 'src/**/compare*.mjs', 'src/deformation/fixture.mjs');
