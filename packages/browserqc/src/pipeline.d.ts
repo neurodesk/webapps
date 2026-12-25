@@ -44,8 +44,12 @@ export interface SanitizeNiftiResult {
   nonFiniteCount: number;
 }
 
+export interface GunzipOptions {
+  gunzip?: (bytes: Uint8Array) => Uint8Array | Promise<Uint8Array>;
+}
+
 export declare function parseScalar3dNiftiHeaderBytes(bytes: Uint8Array): NiftiHeaderSummary | null;
-export declare function readScalar3dNiftiHeader(source: Blob | Uint8Array): Promise<NiftiHeaderSummary | null>;
+export declare function readScalar3dNiftiHeader(source: Blob | Uint8Array, options?: GunzipOptions): Promise<NiftiHeaderSummary | null>;
 export declare function validateScalar3dNiftiHeader(header: Pick<NiftiHeaderSummary, 'dims' | 'datatype'>): string | null;
 export declare function formatNonFiniteWarning(nonFiniteCount: number): string;
-export declare function sanitizeNiftiNonFinite(bytes: Uint8Array): Promise<SanitizeNiftiResult>;
+export declare function sanitizeNiftiNonFinite(bytes: Uint8Array, options?: GunzipOptions): Promise<SanitizeNiftiResult>;

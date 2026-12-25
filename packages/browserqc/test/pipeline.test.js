@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { qcCommand } from '../src/node.js';
 import {
   AIR_TEMPLATE,
@@ -195,10 +195,36 @@ test('sanitizeNiftiNonFinite replaces NaN and Inf voxels with 0 in a copy while 
   assert.equal(intRes.bytes, int16Gz);
 });
 
-test('sanitizeNiftiNonFinite refuses all-non-finite images and images without contrast after replacement', async () => {
+test('sanitizeNiftiNonFinite refuses all-non-finite images, truncated float images and images without contrast after replacement', async () => {
   const allNan = makeNifti1({ datatype: 16, values: [NaN, NaN, Infinity, -Infinity, NaN, NaN, NaN, NaN] });
   await assert.rejects(sanitizeNiftiNonFinite(allNan), /no finite voxels/i);
 
   const zeroAfterReplace = makeNifti1({ datatype: 16, values: [NaN, 0, 0, NaN, 0, Infinity, 0, 0] });
   await assert.rejects(sanitizeNiftiNonFinite(zeroAfterReplace), /no intensity contrast/i);
+
+  const truncatedUncompressed = makeNifti1({ datatype: 16, values: [1, 2, 3, 4, 5, 6, 7, 8] }).subarray(0, 352 + 16);
+  await assert.rejects(sanitizeNiftiNonFinite(truncatedUncompressed), /ends before the last voxel/i);
+});
+
+test('sanitizeNiftiNonFinite supports multi-member and zero-padded gzip with gunzipSync and surfaces compressed-input errors on truncated gzip', async () => {
+  const raw = makeNifti1({ datatype: 16, values: [NaN, 10, 20, Infinity, 30, 40, 50, 60] });
+  const single = new Uint8Array(gzipSync(raw));
+  const twoMembers = new Uint8Array(Buffer.concat([gzipSync(raw.subarray(0, 200)), gzipSync(raw.subarray(200))]));
+  const zeroPadded = new Uint8Array(Buffer.concat([single, Buffer.alloc(16)]));
+
+  const fromSingle = await sanitizeNiftiNonFinite(single, { gunzip: gunzipSync });
+  const fromTwo = await sanitizeNiftiNonFinite(twoMembers, { gunzip: gunzipSync });
+  const fromPadded = await sanitizeNiftiNonFinite(zeroPadded, { gunzip: gunzipSync });
+  assert.equal(fromTwo.nonFiniteCount, fromSingle.nonFiniteCount);
+  assert.deepEqual(fromTwo.bytes, fromSingle.bytes);
+  assert.equal(fromPadded.nonFiniteCount, fromSingle.nonFiniteCount);
+  assert.deepEqual(fromPadded.bytes, fromSingle.bytes);
+
+  const truncatedGz = single.subarray(0, single.byteLength - 10);
+  for (const options of [undefined, { gunzip: gunzipSync }]) {
+    await assert.rejects(
+      sanitizeNiftiNonFinite(truncatedGz, options),
+      (err) => err instanceof Error && !/failed to fetch/i.test(err.message) && /compress|gzip/i.test(err.message),
+    );
+  }
 });

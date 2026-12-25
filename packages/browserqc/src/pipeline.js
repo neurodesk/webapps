@@ -110,6 +110,25 @@ export function parseScalar3dNiftiHeaderBytes(bytes) {
   return null;
 }
 
+function normalizeGunzipError(error) {
+  const detail = error instanceof Error ? error.message.trim() : String(error ?? '').trim();
+  if (!detail) return new Error('Compressed input was truncated or corrupted.', { cause: error });
+  if (/compress|gzip/i.test(detail)) return error instanceof Error ? error : new Error(detail);
+  return new Error(`Could not decompress compressed NIfTI input: ${detail}`, { cause: error });
+}
+
+async function runGunzip(gunzip, bytes) {
+  let unpacked;
+  try {
+    unpacked = await gunzip(bytes);
+  } catch (error) {
+    throw normalizeGunzipError(error);
+  }
+  return unpacked instanceof Uint8Array && unpacked.byteOffset === 0 && unpacked.byteLength === unpacked.buffer.byteLength
+    ? unpacked
+    : new Uint8Array(unpacked);
+}
+
 async function gunzipPrefix(source, maxBytes) {
   const blob = source instanceof Uint8Array ? new Blob([source]) : source;
   const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'));
@@ -124,19 +143,53 @@ async function gunzipPrefix(source, maxBytes) {
       collected.set(value.subarray(0, take), offset);
       offset += take;
     }
+  } catch (error) {
+    throw normalizeGunzipError(error);
   } finally {
     await reader.cancel().catch(() => {});
   }
   return collected.subarray(0, offset);
 }
 
+async function gunzipAll(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+  } catch (error) {
+    throw normalizeGunzipError(error);
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 /** Read a NIfTI-1 or NIfTI-2 header (plain or gzipped) from a Blob or Uint8Array without decoding the whole image. */
-export async function readScalar3dNiftiHeader(source) {
+export async function readScalar3dNiftiHeader(source, options = {}) {
   const head = source instanceof Uint8Array
     ? source.subarray(0, Math.min(source.byteLength, 1024))
     : new Uint8Array(await source.slice(0, 1024).arrayBuffer());
   if (head.byteLength < 2) return null;
   if (!isGzip(head)) return parseScalar3dNiftiHeaderBytes(head);
+  if (typeof options.gunzip === 'function') {
+    const raw = source instanceof Uint8Array ? source : new Uint8Array(await source.arrayBuffer());
+    return parseScalar3dNiftiHeaderBytes(await runGunzip(options.gunzip, raw));
+  }
   return parseScalar3dNiftiHeaderBytes(await gunzipPrefix(source, 544));
 }
 
@@ -170,19 +223,27 @@ export function formatNonFiniteWarning(nonFiniteCount) {
 /**
  * Scan float32/float64 NIfTI bytes and replace non-finite (NaN/Inf) voxels with physical 0
  * in a copy used for calculation. Integer images skip the scan completely, and clean float
- * images return the exact input bytes untouched. Throws if no finite voxel exists or if
- * intensity contrast is zero after replacement.
+ * images return the exact input bytes untouched. Throws if no finite voxel exists, if the
+ * file ends before the last voxel, or if intensity contrast is zero after replacement.
  */
-export async function sanitizeNiftiNonFinite(bytes) {
-  const header = await readScalar3dNiftiHeader(bytes);
-  if (!header || (header.datatype !== 16 && header.datatype !== 64)) {
-    return { bytes, nonFiniteCount: 0 };
-  }
+export async function sanitizeNiftiNonFinite(bytes, options = {}) {
   const gzipped = isGzip(bytes);
-  const raw = gzipped
-    ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
-    : bytes;
-  const parsed = parseScalar3dNiftiHeaderBytes(raw);
+  let raw;
+  let parsed;
+  if (gzipped && typeof options.gunzip === 'function') {
+    raw = await runGunzip(options.gunzip, bytes);
+    parsed = parseScalar3dNiftiHeaderBytes(raw);
+    if (!parsed || (parsed.datatype !== 16 && parsed.datatype !== 64)) {
+      return { bytes, nonFiniteCount: 0 };
+    }
+  } else {
+    const header = await readScalar3dNiftiHeader(bytes);
+    if (!header || (header.datatype !== 16 && header.datatype !== 64)) {
+      return { bytes, nonFiniteCount: 0 };
+    }
+    raw = gzipped ? await gunzipAll(bytes) : bytes;
+    parsed = parseScalar3dNiftiHeaderBytes(raw);
+  }
   if (!parsed) return { bytes, nonFiniteCount: 0 };
   const elemBytes = parsed.datatype === 64 ? 8 : 4;
   const voxOffset = Math.trunc(parsed.voxOffset);
@@ -193,8 +254,12 @@ export async function sanitizeNiftiNonFinite(bytes) {
     if (dim <= 0) return { bytes, nonFiniteCount: 0 };
     count *= dim;
   }
-  if (!Number.isFinite(voxOffset) || voxOffset < parsed.headerSize || voxOffset + count * elemBytes > raw.byteLength) {
+  if (!Number.isFinite(voxOffset) || voxOffset < parsed.headerSize) {
     return { bytes, nonFiniteCount: 0 };
+  }
+  const requiredBytes = voxOffset + count * elemBytes;
+  if (requiredBytes > raw.byteLength) {
+    throw new Error(`The file ends before the last voxel (expected ${requiredBytes} bytes, got ${raw.byteLength}).`);
   }
   const scaled = Number.isFinite(parsed.sclSlope) && parsed.sclSlope !== 0;
   const inter = scaled && Number.isFinite(parsed.sclInter) ? parsed.sclInter : 0;
