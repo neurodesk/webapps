@@ -65,6 +65,7 @@ const statusMsg = $<HTMLLabelElement>('statusMsg')
 const methodSelect = $<HTMLSelectElement>('methodSelect')
 const applyBtn = $<HTMLButtonElement>('applyBtn')
 const saveBtn = $<HTMLButtonElement>('saveBtn')
+const defaceWarning = $<HTMLParagraphElement>('defaceWarning')
 const aboutBtn = $<HTMLButtonElement>('aboutBtn')
 const aboutDialog = createInfoDialog({ id: 'aboutDialog' })
 const privacyDialog = createInfoDialog({ id: 'privacyDialog' })
@@ -211,6 +212,8 @@ async function loadFromFile(file: File, asSource = true, signal?: AbortSignal): 
   // leave Save enabled over the un-defaced image (same pattern as makeBrainMask).
   if (asSource) {
     hasDefaced = false
+    defaceWarning.hidden = true
+    defaceWarning.textContent = ''
     updateButtons()
   }
   try {
@@ -278,7 +281,14 @@ async function runDeface(method = methodSelect.value, options: { signal?: AbortS
     )
     const out = new File([result.image.bytes.slice().buffer], result.image.name)
     await loadFromFile(out, false, signal) // display result; keep sourceFile pristine
-    report(`Defaced with ${label} (${Math.round(performance.now() - t0)} ms)`)
+    const warnings = result.warnings ?? []
+    defaceWarning.textContent = warnings.join(' ')
+    defaceWarning.hidden = warnings.length === 0
+    for (const warning of warnings) technicalLog.log(`Warning: ${warning}`, 'warning')
+    const elapsed = Math.round(performance.now() - t0)
+    report(warnings.length
+      ? `Defaced with ${label} (${elapsed} ms) — Warning: ${warnings[0]}`
+      : `Defaced with ${label} (${elapsed} ms)`)
     return out
   } catch (err) {
     // A failed or out-of-memory run can leave the niimath heap corrupt; the next

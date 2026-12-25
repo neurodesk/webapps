@@ -45,6 +45,38 @@ test('cropping keeps the bounding box of positive voxels and slices rotate as np
   assert.throws(() => cropToForeground({ dims, data: new Float64Array(24), precision: 'float32' }), /no voxels above zero/);
 });
 
+test('cropToForeground zeroes non-finite voxels so NaN outside the FOV matches zero-filled volumes', () => {
+  const dims = [4, 4, 4];
+  const zeroData = new Float64Array(64);
+  const nanData = new Float64Array(64).fill(NaN);
+  const at = (i, j, k) => i + 4 * (j + 4 * k);
+  for (let k = 1; k <= 2; k++) {
+    for (let j = 1; j <= 2; j++) {
+      for (let i = 1; i <= 2; i++) {
+        const value = 10 + i + 2 * j + 4 * k;
+        zeroData[at(i, j, k)] = value;
+        nanData[at(i, j, k)] = value;
+      }
+    }
+  }
+  // Place a NaN inside the foreground bounding box too (like a rotated SPM reslice corner).
+  nanData[at(1, 1, 1)] = NaN;
+  zeroData[at(1, 1, 1)] = 0;
+
+  const zeroCropped = cropToForeground({ dims, data: zeroData, precision: 'float32' });
+  const nanCropped = cropToForeground({ dims, data: nanData, precision: 'float32' });
+  assert.equal(zeroCropped.nonFiniteVoxels, 0);
+  assert.equal(nanCropped.nonFiniteVoxels, 57);
+  assert.deepEqual(nanCropped.dims, zeroCropped.dims);
+  assert.deepEqual(nanCropped.offset, zeroCropped.offset);
+  assert.deepEqual([...nanCropped.data], [...zeroCropped.data]);
+  assert.deepEqual(
+    [...modelSlice(nanCropped, 'z', 0)],
+    [...modelSlice(zeroCropped, 'z', 0)],
+  );
+  assert.ok(modelSlice(nanCropped, 'z', 0).some((v) => v > 0));
+});
+
 test('the input tensor is ToTensor then ImageNet Normalize in float32', () => {
   const target = new Float32Array(3);
   writeInputTensor(Uint8Array.of(255), target);

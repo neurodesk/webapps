@@ -289,6 +289,9 @@ async function checkQuality(signal, settings = formSettings()) {
     results.render({ input: { description: "T1-weighted image", isInput: true, file: input.file }, ...outputs });
     renderVerdict(summary);
     $("outputSection").open = true;
+    if (result.nonFiniteVoxels > 0) {
+      log.log(`Warning: replaced ${result.nonFiniteVoxels} non-finite (NaN/Inf) voxels with 0 before classification.`, "warning", "analysis");
+    }
     log.log(`Classified ${result.predictions.length} slices in ${result.seconds.toFixed(1)} s on ${result.backend === "wasm" ? "WebAssembly" : "WebGPU"}`, "info", "technical");
     const message = verdictStatus(summary);
     progress.end(message);

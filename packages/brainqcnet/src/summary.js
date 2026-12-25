@@ -62,11 +62,39 @@ function proba(preds, method) {
   return round2(preds.filter((p) => p > 0).length / preds.length);
 }
 
+/** Maximum areas per axis for a cropped volume so every axis satisfies trunc((slices - 1) / areas) > 1. */
+export function maxAreasForCount(slices) {
+  return Math.floor((slices - 1) / 2);
+}
+
+/** Validate summary options against cropped [nx, ny, nz] dimensions before classifying slices. */
+export function validateAreasForDims(dims, areas = DEFAULT_AREAS, method = DEFAULT_METHOD) {
+  if (!METHODS.includes(method)) throw new Error(`Unknown method ${method}; use percentage, mean or median.`);
+  if (!Number.isInteger(areas) || areas < 1) throw new Error('The number of areas must be a whole number of at least 1.');
+  const axes = ['x', 'y', 'z'];
+  for (let i = 0; i < axes.length; i++) {
+    const count = dims[i];
+    const maxAreas = maxAreasForCount(count);
+    if (areas > maxAreas) {
+      if (maxAreas < 1) {
+        throw new Error(`Too few slices along the ${axes[i]} axis (${count} after foreground crop; at least 3 are required).`);
+      }
+      throw new Error(`Too few slices along the ${axes[i]} axis (${count} after foreground crop) for ${areas} areas; use at most ${maxAreas}.`);
+    }
+  }
+}
+
 /** get_results_locally: the axis cut into bins of floor(max slice / areas) slices. */
-function localResults(rows, method, areas) {
+function localResults(rows, method, areas, axis) {
   const last = rows[rows.length - 1].slice;
   const n = Math.trunc(last / areas);
-  if (!(n > 1)) throw new Error(`Too few slices along an axis for ${areas} areas.`);
+  if (!(n > 1)) {
+    const count = last + 1;
+    const maxAreas = maxAreasForCount(count);
+    const axisLabel = axis ? `the ${axis} axis (${count} slices)` : 'an axis';
+    const limit = maxAreas >= 1 ? `; use at most ${maxAreas}` : '';
+    throw new Error(`Too few slices along ${axisLabel} for ${areas} areas${limit}.`);
+  }
   const bins = [];
   const bin = (start, end) => {
     const preds = rows.filter((r) => r.slice >= start && r.slice <= end).map((r) => r.pred);
@@ -104,7 +132,7 @@ export function summarize(predictions, { method = DEFAULT_METHOD, areas = DEFAUL
     const rows = table.filter((r) => r.axis === axis);
     if (!rows.length) throw new Error(`No ${axis} slices were classified.`);
     const p = proba(rows.map((r) => r.pred), method);
-    axes[axis] = { proba: p, pred: toPred(p), areas: localResults(rows, method, areas) };
+    axes[axis] = { proba: p, pred: toPred(p), areas: localResults(rows, method, areas, axis) };
   }
   const flagged = table.filter((r) => r.pred === 1);
   return {
