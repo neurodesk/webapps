@@ -184,6 +184,7 @@ export function analyzeR2Star({
   const licMap = hasLic ? new Float32Array(volSize) : null;
   const validityMask = new Uint8Array(volSize); // 0=excluded/outside, 1=valid, 2=QC-flagged
   const usableMask = new Uint8Array(volSize);   // 1 iff validityMask === 1
+  const saturatedMask = new Uint8Array(volSize); // 1 iff voxel reached R2* upper bound
 
   // Exact float64 arrays for summary statistics & oracle inspection (NaN outside valid)
   const r2starExact = new Float64Array(volSize);
@@ -291,7 +292,11 @@ export function analyzeR2Star({
     const isLowR2 = minR2 > 0 && (!Number.isFinite(r2) || r2 < minR2);
     const isFloat32Overflow = !Number.isFinite(Math.fround(s0)) || !Number.isFinite(Math.fround(noiseFloor));
 
-    if (isSaturated) saturatedVoxels += 1;
+    if (isSaturated) {
+      saturatedVoxels += 1;
+      saturatedMask[v] = 1;
+      if (licMap) licMap[v] = NaN;
+    }
     if (isFirstEchoDominated) firstEchoDominatedVoxels += 1;
     if (isLowR2) lowR2Voxels += 1;
 
@@ -368,12 +373,14 @@ export function analyzeR2Star({
     let regValid = 0;
     let regZeroRate = 0;
     let regFlagged = 0;
+    let regSaturated = 0;
 
     for (let v = 0; v < volSize; v += 1) {
       if (!predicate(v)) continue;
       const vm = validityMask[v];
       if (vm === 0) continue;
       regEligible += 1;
+      if (saturatedMask[v] === 1) regSaturated += 1;
       if (vm === 2) {
         regFlagged += 1;
         continue;
@@ -395,13 +402,16 @@ export function analyzeR2Star({
       }
     }
 
+    const regLicWithheld = hasLic && regEligible > 0 && regSaturated / regEligible > 0.5;
     return {
       eligibleVoxels: regEligible,
       validVoxels: regValid,
       flaggedVoxels: regFlagged,
+      saturatedVoxels: regSaturated,
       zeroRateVoxels: regZeroRate,
       t2starFiniteVoxels: t2sVals.length,
-      licValidVoxels: licMgVals.length,
+      licValidVoxels: regLicWithheld ? 0 : licMgVals.length,
+      licWithheld: regLicWithheld,
       validVolumeMl: regValid * voxelMl,
       r2starS1: summarizeValues(r2sVals),
       t2starMs: summarizeValues(t2sVals),
@@ -409,8 +419,8 @@ export function analyzeR2Star({
       fitR2: summarizeValues(r2Vals),
       noiseFloor: hasNoiseFloor ? summarizeValues(nfVals) : null,
       echoesUsed: isTruncation ? summarizeValues(echoVals) : null,
-      licMgG: hasLic ? summarizeValues(licMgVals) : null,
-      licUmolG: hasLic ? summarizeValues(licUmolVals) : null,
+      licMgG: hasLic && !regLicWithheld ? summarizeValues(licMgVals) : null,
+      licUmolG: hasLic && !regLicWithheld ? summarizeValues(licUmolVals) : null,
       _r2sRaw: r2sVals,
     };
   }
@@ -432,17 +442,8 @@ export function analyzeR2Star({
     }
   }
 
-  const licWithheld = hasLic && eligibleVoxels > 0 && saturatedVoxels / eligibleVoxels > 0.5;
-  if (licWithheld) {
-    wholeSummary.licMgG = null;
-    wholeSummary.licUmolG = null;
-    for (const r of roiSummaries) {
-      r.licMgG = null;
-      r.licUmolG = null;
-    }
-    if (licMap) licMap.fill(0);
-    if (licExact) licExact.fill(NaN);
-  }
+  const finalLicMap = hasLic && licValidVoxels > 0 ? licMap : null;
+  const finalLicExact = hasLic && licValidVoxels > 0 ? licExact : null;
 
   // Median observed signal across echoes inside valid voxels (for decay curve plot)
   const medianDecayCurve = new Array(frames).fill(0);
@@ -484,16 +485,29 @@ export function analyzeR2Star({
         `First echo (${tesMs[0].toFixed(2)} ms) or echo spacing (${medDte.toFixed(2)} ms) exceeds 1.5 ms; ESGAR/SAR guidelines recommend <= 1 ms for severe hepatic iron.`
       );
     }
-    if (!licWithheld && aboveLicLimitVoxels > 0 && licValidVoxels > 0) {
+    if (!wholeSummary.licWithheld && aboveLicLimitVoxels > 0 && licValidVoxels > 0) {
       const pct = ((100 * aboveLicLimitVoxels) / licValidVoxels).toFixed(1);
       warnings.push(
         `${aboveLicLimitVoxels} voxels (${pct}%) exceed ESGAR/SAR practical R2*-LIC guidance (>${calInfo.upperPracticalMgG} mg Fe/g dw at ${calInfo.fieldStrengthT} T).`
       );
     }
-    if (licWithheld) {
+    if (licValidVoxels === 0) {
       warnings.push(
-        `LIC summary withheld because ${saturatedVoxels}/${eligibleVoxels} voxels (${((100 * saturatedVoxels) / eligibleVoxels).toFixed(1)}%) reached the R2* upper bound (${r2MaxS1} s^-1).`
+        `No valid LIC voxels remain (${saturatedVoxels}/${eligibleVoxels} reached the R2* upper bound ${r2MaxS1} s^-1); liver iron map and summary were omitted.`
       );
+    } else {
+      if (wholeSummary.licWithheld) {
+        warnings.push(
+          `LIC summary for whole_mask withheld because ${wholeSummary.saturatedVoxels}/${wholeSummary.eligibleVoxels} voxels (${((100 * wholeSummary.saturatedVoxels) / wholeSummary.eligibleVoxels).toFixed(1)}%) reached the R2* upper bound (${r2MaxS1} s^-1).`
+        );
+      }
+      for (const r of roiSummaries) {
+        if (r.licWithheld) {
+          warnings.push(
+            `LIC summary for roi_${r.label} withheld because ${r.saturatedVoxels}/${r.eligibleVoxels} voxels (${((100 * r.saturatedVoxels) / r.eligibleVoxels).toFixed(1)}%) reached the R2* upper bound (${r2MaxS1} s^-1).`
+          );
+        }
+      }
     }
   }
   if (eligibleVoxels > 0 && saturatedVoxels / eligibleVoxels > 0.05) {
@@ -547,7 +561,7 @@ export function analyzeR2Star({
       fitR2: fitR2Map,
       noiseFloor: noiseFloorMap,
       echoesUsed: echoesUsedMap,
-      lic: licMap,
+      lic: finalLicMap,
       validityMask,
       usableMask,
     },
@@ -557,7 +571,7 @@ export function analyzeR2Star({
       s0: s0Exact,
       fitR2: fitR2Exact,
       noiseFloor: noiseFloorExact,
-      lic: licExact,
+      lic: finalLicExact,
     },
   };
 }
