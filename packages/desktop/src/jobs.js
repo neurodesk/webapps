@@ -161,7 +161,7 @@ export async function runJob(contents, job, { signal, onProgress = () => {}, art
     };
     if (contract) await performSteps();
     else await artifacts.collectUnlabelled(job.expectedDownloads, performSteps,
-      received => check(missingOutputs(job.expectedDownloads, received)));
+      received => check(received < job.expectedDownloads ? missingOutputs(job.expectedDownloads, received) : undefined));
     await check();
     if (contract && snapshot?.runId !== currentRunId) throw new Error('App run changed before its outputs were saved');
     return await artifacts.verify(({ output, downloads }) => {

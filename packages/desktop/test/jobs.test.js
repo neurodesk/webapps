@@ -161,29 +161,42 @@ test('a timeout says how many outputs arrived, whichever clock reading passes th
   }
 });
 
-test("the caller's time limit also says how many outputs arrived, wherever it ends the wait", async t => {
+test("the caller's time limit names the outputs that were missing when it ended the wait", async t => {
   const directory = await mkdtemp(join(tmpdir(), 'offline-job-limit-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const expired = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
-  const run = (name, endWait) => {
+  // One of two outputs arrives at once. `afterClick` and `duringCheck` then decide when the limit and the other output come.
+  const run = (name, { afterClick = () => {}, duringCheck = () => {} }) => {
     const limit = new AbortController();
-    let started = false;
+    const page = {
+      expire: () => limit.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
+      cancel: () => limit.abort(),
+      finish: () => contents.startDownload('second.nii.gz')('completed'),
+    };
+    let clicked = false;
+    let checked = false;
     const contents = fakeContents({
       '#download': { click() {
-        started = true;
+        clicked = true;
         contents.startDownload('first.nii.gz')('completed');
-        endWait.afterClick?.(limit);
+        afterClick(page);
       } },
       get '#statusText.error'() {
-        if (started) endWait.duringCheck?.(limit);
+        if (clicked && !checked) {
+          checked = true;
+          duringCheck(page);
+        }
         return null;
       },
     });
-    return runCompletedJob(contents, { ...downloadJob, expectedDownloads: 2, timeoutMs: 60_000 }, join(directory, name), { signal: limit.signal });
+    const job = { ...downloadJob, expectedDownloads: 2, timeoutMs: 60_000 };
+    return runCompletedJob(contents, job, join(directory, name), { signal: limit.signal });
   };
-  await assert.rejects(run('check', { duringCheck: limit => limit.abort(expired()) }), /Expected 2 outputs, received 1/);
-  await assert.rejects(run('pause', { afterClick: limit => setTimeout(() => limit.abort(expired()), 20) }), /Expected 2 outputs, received 1/);
-  await assert.rejects(run('cancelled', { duringCheck: limit => limit.abort() }), { name: 'AbortError' });
+  const oneMissing = /Expected 2 outputs, received 1/;
+  await assert.rejects(run('check', { duringCheck: page => page.expire() }), oneMissing);
+  await assert.rejects(run('pause', { afterClick: page => setTimeout(page.expire, 20) }), oneMissing);
+  await assert.rejects(run('late', { duringCheck: page => setTimeout(() => { page.expire(); page.finish(); }, 20) }), oneMissing);
+  await assert.rejects(run('complete', { duringCheck: page => { page.finish(); page.expire(); } }), { name: 'TimeoutError' });
+  await assert.rejects(run('cancelled', { duringCheck: page => page.cancel() }), { name: 'AbortError' });
 });
 
 test('a duplicate output still fails after the expected output completes', async t => {

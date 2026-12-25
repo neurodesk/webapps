@@ -110,6 +110,9 @@ export async function completeBrowserArtifacts(contents, { outputDirectory, sign
       if (unlabelled) throw new Error('Artifact collection is already active');
       unlabelled = true;
       let waiting = false;
+      let arrived;
+      const countArrived = () => { arrived = downloads.length; };
+      signal?.addEventListener('abort', countArrived, { once: true });
       try {
         await performSteps();
         waiting = true;
@@ -118,17 +121,17 @@ export async function completeBrowserArtifacts(contents, { outputDirectory, sign
           assertHealthy();
           if (downloads.length < expectedCount) await pause();
         }
-        waiting = false;
         await observe(downloads.length);
         assertComplete();
         if (downloads.length !== expectedCount) throw new Error('Batch output validation failed');
       } catch (error) {
         // The caller's time limit covers the whole job, so it can end this wait with only "aborted due to timeout"
-        if (waiting && error === signal?.reason && error.name === 'TimeoutError') {
-          throw new Error(missingOutputs(expectedCount, downloads.length), { cause: error });
+        if (waiting && arrived < expectedCount && error === signal.reason && error?.name === 'TimeoutError') {
+          throw new Error(missingOutputs(expectedCount, arrived), { cause: error });
         }
         throw error;
       } finally {
+        signal?.removeEventListener('abort', countArrived);
         unlabelled = false;
       }
     },
