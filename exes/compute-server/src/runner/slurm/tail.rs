@@ -90,30 +90,24 @@ impl Tail {
                 continue;
             }
             let mut buf = [0u8; READ_CHUNK_BYTES];
-            let mut lines = Vec::new();
             loop {
                 match handle.read(&mut buf).await {
                     Ok(0) => break,
                     Ok(read) => {
                         file.offset += read as u64;
-                        file.splitter.push(&buf[..read], &mut lines);
-                        for line in lines.drain(..) {
-                            if sink.send(line).await.is_err() {
-                                return;
-                            }
+                        if !file
+                            .splitter
+                            .push(&buf[..read], |line| sink.send(line).is_ok())
+                        {
+                            return;
                         }
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 }
             }
-            if finish {
-                file.splitter.finish(&mut lines);
-                for line in lines.drain(..) {
-                    if sink.send(line).await.is_err() {
-                        return;
-                    }
-                }
+            if finish && !file.splitter.finish(|line| sink.send(line).is_ok()) {
+                return;
             }
         }
     }
@@ -137,7 +131,7 @@ mod tests {
     #[tokio::test]
     async fn forwards_complete_lines_and_rereads_from_the_start() {
         let (project, dir) = project();
-        let (sink, mut lines) = tokio::sync::mpsc::channel(crate::runner::LINE_QUEUE_CAPACITY);
+        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
         let mut tail = Tail::new(project.path(), JOB);
         tail.forward(&sink, false).await;
         std::fs::write(dir.join("run.out"), "one\ntw").unwrap();
@@ -169,7 +163,7 @@ mod tests {
         std::fs::write(outside.path().join("job006/run.out"), "outside job\n").unwrap();
         symlink(outside.path().join("secret"), dir.join("run.out")).unwrap();
         std::fs::write(dir.join("run.err"), "inside\n").unwrap();
-        let (sink, mut lines) = tokio::sync::mpsc::channel(crate::runner::LINE_QUEUE_CAPACITY);
+        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
         let mut tail = Tail::new(project.path(), JOB);
         tail.forward(&sink, true).await;
         assert_eq!(lines.recv().await.unwrap(), "inside");
@@ -184,7 +178,7 @@ mod tests {
     #[tokio::test]
     async fn bounds_unterminated_lines_and_handles_non_utf8_and_progress() {
         let (project, dir) = project();
-        let (sink, mut lines) = tokio::sync::mpsc::channel(crate::runner::LINE_QUEUE_CAPACITY);
+        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
         let mut tail = Tail::new(project.path(), JOB);
         let mut content = Vec::new();
         content.extend_from_slice(b"\x1b[31mstep 1\x1b[0m\rstep 2\r");

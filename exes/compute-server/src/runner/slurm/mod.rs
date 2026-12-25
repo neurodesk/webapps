@@ -174,7 +174,10 @@ impl Shared {
         let id = match &request.resume {
             Some(resume) => match &resume.scheduler_id {
                 Some(id) => id.clone(),
-                None => match self.adopt(&name, resume.submitted_at, &context).await? {
+                None => match self
+                    .adopt(&name, resume.submitted_at, None, &context)
+                    .await?
+                {
                     Ok(id) => id,
                     Err(outcome) => return Ok(outcome),
                 },
@@ -223,7 +226,7 @@ impl Shared {
         let at = Utc::now();
         context.status.report(RunnerEvent::Submitting { at })?;
         let submitted = tokio::select! {
-            submitted = self.slurm.sbatch(&script_path, &request.job_dir, &[]) => submitted,
+            submitted = self.slurm.sbatch(&script_path, name, &request.job_dir, &[]) => submitted,
             _ = context.detach.cancelled() => return Ok(Err(RunOutcome::Detached)),
         };
         match submitted {
@@ -241,7 +244,7 @@ impl Shared {
             })),
             Err(SbatchError::Unknown(message)) => {
                 tracing::warn!(job = name, %message, "sbatch answer lost; reconciling");
-                self.adopt(name, at, context).await
+                self.adopt(name, at, Some(&message), context).await
             }
         }
     }
@@ -251,8 +254,14 @@ impl Shared {
         &self,
         name: &str,
         submitted_at: chrono::DateTime<Utc>,
+        cause: Option<&str>,
         context: &RunContext,
     ) -> io::Result<Result<String, RunOutcome>> {
+        if let Some(cause) = cause {
+            let _ = context
+                .lines
+                .send(format!("Checking whether Slurm accepted {name} ({cause})"));
+        }
         let reconciled = reconcile::reconcile(
             &self.slurm,
             name,
@@ -272,9 +281,14 @@ impl Shared {
             Reconciled::Absent if context.cancel.is_cancelled() => Err(RunOutcome::Cancelled),
             Reconciled::Absent => Err(RunOutcome::Failed {
                 code: "interrupted",
-                message: format!(
-                    "Slurm has no job named {name}: the submission was never accepted. Submit a new job to retry."
-                ),
+                message: match cause {
+                    Some(cause) => format!(
+                        "Slurm has no job named {name}: the submission was never accepted ({cause}). Submit a new job to retry."
+                    ),
+                    None => format!(
+                        "Slurm has no job named {name}: the submission was never accepted. Submit a new job to retry."
+                    ),
+                },
             }),
         })
     }

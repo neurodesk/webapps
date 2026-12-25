@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -532,25 +533,17 @@ enum WorkItem {
 }
 
 struct ActiveTransferGuard {
-    active: Arc<Mutex<BTreeSet<String>>>,
+    active: Arc<Mutex<BTreeMap<String, u64>>>,
     id: String,
-    released: bool,
-}
-
-impl ActiveTransferGuard {
-    /// Marks the transfer inactive while the caller still holds `self.state`,
-    /// so clients observing the settled state never hit a spurious conflict.
-    fn release(&mut self) {
-        if !self.released {
-            self.released = true;
-            self.active.lock().unwrap().remove(&self.id);
-        }
-    }
+    token: u64,
 }
 
 impl Drop for ActiveTransferGuard {
     fn drop(&mut self) {
-        self.release();
+        let mut active = self.active.lock().unwrap();
+        if active.get(&self.id) == Some(&self.token) {
+            active.remove(&self.id);
+        }
     }
 }
 
@@ -570,7 +563,8 @@ pub struct PacsStore {
     grants: Mutex<Vec<OwnerGrant>>,
     protected: Mutex<Vec<ProtectedDeliveryRecord>>,
     channels: Mutex<BTreeMap<String, broadcast::Sender<TransferEvent>>>,
-    active_transfers: Arc<Mutex<BTreeSet<String>>>,
+    active_transfers: Arc<Mutex<BTreeMap<String, u64>>>,
+    active_seq: AtomicU64,
     idempotency_locks: SubmissionLocks,
     cleanup_lock: tokio::sync::Mutex<()>,
     work_tx: mpsc::UnboundedSender<WorkItem>,
@@ -900,7 +894,8 @@ impl PacsStore {
             grants: Mutex::new(grants),
             protected: Mutex::new(protected),
             channels: Mutex::new(BTreeMap::new()),
-            active_transfers: Arc::new(Mutex::new(BTreeSet::new())),
+            active_transfers: Arc::new(Mutex::new(BTreeMap::new())),
+            active_seq: AtomicU64::new(1),
             idempotency_locks: SubmissionLocks::default(),
             cleanup_lock: tokio::sync::Mutex::new(()),
             work_tx,
@@ -1181,14 +1176,27 @@ impl PacsStore {
 
     fn try_acquire_active(&self, transfer_id: &str) -> Option<ActiveTransferGuard> {
         let mut active = self.active_transfers.lock().unwrap();
-        if active.insert(transfer_id.to_string()) {
-            Some(ActiveTransferGuard {
-                active: self.active_transfers.clone(),
-                id: transfer_id.to_string(),
-                released: false,
-            })
-        } else {
-            None
+        if active.contains_key(transfer_id) {
+            return None;
+        }
+        let token = self.active_seq.fetch_add(1, Ordering::Relaxed);
+        active.insert(transfer_id.to_string(), token);
+        Some(ActiveTransferGuard {
+            active: self.active_transfers.clone(),
+            id: transfer_id.to_string(),
+            token,
+        })
+    }
+
+    /// Saves the settled transfer state, emits the terminal `done` event, and
+    /// releases the active worker guard while `self.state` is still locked (in
+    /// that exact order) so a quick retry never hits a stale active guard or
+    /// receives an old `done` event on its new SSE stream.
+    fn settle_transfer_locked(&self, st: &PersistedState, snap: Option<&TransferRecord>) {
+        let _ = self.persist_state(st);
+        if let Some(t) = snap {
+            self.emit_transfer_state(t, true);
+            self.active_transfers.lock().unwrap().remove(&t.transfer_id);
         }
     }
 
@@ -1382,7 +1390,12 @@ impl PacsStore {
         reviewed_destination: &str,
     ) -> Result<Value, ApiError> {
         self.reload_external_files();
-        if self.active_transfers.lock().unwrap().contains(transfer_id) {
+        if self
+            .active_transfers
+            .lock()
+            .unwrap()
+            .contains_key(transfer_id)
+        {
             return Err(ApiError::conflict(
                 "delivery transfer worker is currently active; wait for it to pause before authorizing",
             ));
@@ -1436,7 +1449,12 @@ impl PacsStore {
         )?;
         let snapshot = {
             let mut st = self.state.lock().unwrap();
-            if self.active_transfers.lock().unwrap().contains(transfer_id) {
+            if self
+                .active_transfers
+                .lock()
+                .unwrap()
+                .contains_key(transfer_id)
+            {
                 return Err(ApiError::conflict(
                     "delivery transfer worker is currently active; wait for it to pause before authorizing",
                 ));
@@ -2454,7 +2472,7 @@ impl PacsStore {
     }
 
     async fn run_retrieval(&self, transfer_id: &str) {
-        let Some(mut active_guard) = self.try_acquire_active(transfer_id) else {
+        let Some(_active_guard) = self.try_acquire_active(transfer_id) else {
             return;
         };
         self.reload_external_files();
@@ -2493,7 +2511,7 @@ impl PacsStore {
                     && g.study_scope.allows_identity(&pat_id, &study_uid, &mods)
             });
         if grant_ok.filter(|_| eligible).is_none() {
-            self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+            self.pause_transfer(transfer_id);
             return;
         }
         if self.adapter(&node_id).is_none() {
@@ -2506,7 +2524,6 @@ impl PacsStore {
                 0,
                 "adapter-unavailable",
                 "PACS adapter unavailable",
-                &mut active_guard,
             );
             return;
         }
@@ -2530,7 +2547,6 @@ impl PacsStore {
                     &node_id,
                     vec![],
                     0,
-                    &mut active_guard,
                 )
                 .await;
             }
@@ -2584,7 +2600,6 @@ impl PacsStore {
                         &node_id,
                         vec![],
                         0,
-                        &mut active_guard,
                     )
                     .await;
                 }
@@ -2600,7 +2615,7 @@ impl PacsStore {
                 }) {
                 Some((g, _)) => g,
                 None => {
-                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                    self.pause_transfer(transfer_id);
                     return;
                 }
             };
@@ -2614,7 +2629,6 @@ impl PacsStore {
                     0,
                     "adapter-unavailable",
                     "PACS adapter unavailable",
-                    &mut active_guard,
                 );
                 return;
             };
@@ -2634,7 +2648,6 @@ impl PacsStore {
                         0,
                         failure.code,
                         &failure.message,
-                        &mut active_guard,
                     );
                     return;
                 }
@@ -2660,7 +2673,6 @@ impl PacsStore {
                         &node_id,
                         batch_local_ids,
                         batch_adapter_bytes,
-                        &mut active_guard,
                     )
                     .await;
                 } else {
@@ -2746,17 +2758,13 @@ impl PacsStore {
                     batch_adapter_bytes,
                     code,
                     &msg,
-                    &mut active_guard,
                 );
                 return;
             }
 
             enum CommitOutcome {
-                Committed(Option<TransferRecord>),
-                Terminal {
-                    snap: Option<TransferRecord>,
-                    queued_cleanup: bool,
-                },
+                Committed(Option<Box<TransferRecord>>),
+                Terminal { queued_cleanup: bool },
             }
 
             let commit_outcome = {
@@ -2785,10 +2793,7 @@ impl PacsStore {
                     } else {
                         false
                     };
-                    CommitOutcome::Terminal {
-                        snap: None,
-                        queued_cleanup,
-                    }
+                    CommitOutcome::Terminal { queued_cleanup }
                 } else if matches!(transfer_state, Some((true, _))) {
                     let queued_cleanup = Self::clear_retrieval_and_queue_cleanup(
                         &mut st,
@@ -2813,11 +2818,8 @@ impl PacsStore {
                     } else {
                         None
                     };
-                    let _ = self.persist_state(&st);
-                    CommitOutcome::Terminal {
-                        snap,
-                        queued_cleanup,
-                    }
+                    self.settle_transfer_locked(&st, snap.as_ref());
+                    CommitOutcome::Terminal { queued_cleanup }
                 } else {
                     let mut commit_error: Option<(&'static str, String)> = None;
                     for (parsed, bytes, adapter_local_id) in prepared {
@@ -2919,12 +2921,8 @@ impl PacsStore {
                         } else {
                             None
                         };
-                        let _ = self.persist_state(&st);
-                        active_guard.release();
-                        CommitOutcome::Terminal {
-                            snap,
-                            queued_cleanup,
-                        }
+                        self.settle_transfer_locked(&st, snap.as_ref());
+                        CommitOutcome::Terminal { queued_cleanup }
                     } else {
                         if let Some((ref pid, ref issuer, ref orig)) = batch_identity {
                             if let Some(ret) = st.retrievals.get_mut(&retrieval_id) {
@@ -2934,22 +2932,16 @@ impl PacsStore {
                                 ret.identity_established = true;
                             }
                         }
-                        let snap = st.transfers.get(transfer_id).cloned();
+                        let snap = st.transfers.get(transfer_id).cloned().map(Box::new);
                         let _ = self.persist_state(&st);
                         CommitOutcome::Committed(snap)
                     }
                 }
             };
             match commit_outcome {
-                CommitOutcome::Terminal {
-                    snap,
-                    queued_cleanup,
-                } => {
+                CommitOutcome::Terminal { queued_cleanup } => {
                     if queued_cleanup {
                         let _ = self.work_tx.send(WorkItem::Cleanup);
-                    }
-                    if let Some(t) = snap {
-                        self.emit_transfer_state(&t, true);
                     }
                     return;
                 }
@@ -2980,7 +2972,6 @@ impl PacsStore {
                     &node_id,
                     vec![],
                     0,
-                    &mut active_guard,
                 )
                 .await;
             }
@@ -2988,7 +2979,7 @@ impl PacsStore {
         }
 
         enum FinalOutcome {
-            Ready(Box<TransferRecord>),
+            Ready,
             Incomplete,
             Cancelled,
             Stop,
@@ -3037,10 +3028,9 @@ impl PacsStore {
                     } else {
                         None
                     };
-                    let _ = self.persist_state(&st);
-                    active_guard.release();
+                    self.settle_transfer_locked(&st, snap.as_ref());
                     match snap {
-                        Some(s) => FinalOutcome::Ready(Box::new(s)),
+                        Some(_) => FinalOutcome::Ready,
                         None => FinalOutcome::Stop,
                     }
                 }
@@ -3058,7 +3048,6 @@ impl PacsStore {
                     &node_id,
                     vec![],
                     0,
-                    &mut active_guard,
                 )
                 .await;
                 return;
@@ -3073,13 +3062,10 @@ impl PacsStore {
                     0,
                     "incomplete-inventory",
                     "received SOP inventory does not match frozen expected inventory",
-                    &mut active_guard,
                 );
                 return;
             }
-            FinalOutcome::Ready(t) => {
-                self.emit_transfer_state(&t, true);
-            }
+            FinalOutcome::Ready => {}
         }
         let _ = self.write_audit(
             &owner,
@@ -3176,7 +3162,6 @@ impl PacsStore {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn cancel_retrieval_cleanup(
         &self,
         transfer_id: &str,
@@ -3185,9 +3170,8 @@ impl PacsStore {
         node_id: &str,
         extra_local_ids: Vec<String>,
         extra_bytes: u64,
-        active_guard: &mut ActiveTransferGuard,
     ) {
-        let (snap, queued) = {
+        let queued = {
             let mut st = self.state.lock().unwrap();
             let queued = Self::clear_retrieval_and_queue_cleanup(
                 &mut st,
@@ -3212,15 +3196,11 @@ impl PacsStore {
             } else {
                 None
             };
-            let _ = self.persist_state(&st);
-            active_guard.release();
-            (snap, queued)
+            self.settle_transfer_locked(&st, snap.as_ref());
+            queued
         };
         if queued {
             let _ = self.work_tx.send(WorkItem::Cleanup);
-        }
-        if let Some(t) = snap {
-            self.emit_transfer_state(&t, true);
         }
     }
 
@@ -3235,9 +3215,8 @@ impl PacsStore {
         extra_bytes: u64,
         code: &str,
         message: &str,
-        active_guard: &mut ActiveTransferGuard,
     ) {
-        let (snap, queued) = {
+        let queued = {
             let mut st = self.state.lock().unwrap();
             let queued = Self::clear_retrieval_and_queue_cleanup(
                 &mut st,
@@ -3266,15 +3245,11 @@ impl PacsStore {
             } else {
                 None
             };
-            let _ = self.persist_state(&st);
-            active_guard.release();
-            (snap, queued)
+            self.settle_transfer_locked(&st, snap.as_ref());
+            queued
         };
         if queued {
             let _ = self.work_tx.send(WorkItem::Cleanup);
-        }
-        if let Some(t) = snap {
-            self.emit_transfer_state(&t, true);
         }
     }
 
@@ -3307,32 +3282,15 @@ impl PacsStore {
     }
 
     fn pause_transfer(&self, transfer_id: &str) {
-        self.pause_transfer_releasing(transfer_id, None);
-    }
-
-    fn pause_transfer_releasing(
-        &self,
-        transfer_id: &str,
-        active_guard: Option<&mut ActiveTransferGuard>,
-    ) {
-        let snap = {
-            let mut st = self.state.lock().unwrap();
-            let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
-                t.state = TransferState::Paused;
-                t.sequence += 1;
-                Some(t.clone())
-            } else {
-                None
-            };
-            let _ = self.persist_state(&st);
-            if let Some(guard) = active_guard {
-                guard.release();
-            }
-            snap
+        let mut st = self.state.lock().unwrap();
+        let snap = if let Some(t) = st.transfers.get_mut(transfer_id) {
+            t.state = TransferState::Paused;
+            t.sequence += 1;
+            Some(t.clone())
+        } else {
+            None
         };
-        if let Some(t) = snap {
-            self.emit_transfer_state(&t, true);
-        }
+        self.settle_transfer_locked(&st, snap.as_ref());
     }
 
     fn is_transfer_cancelled_or_paused(&self, transfer_id: &str) -> bool {
@@ -5407,7 +5365,7 @@ impl PacsStore {
     }
 
     async fn run_delivery(&self, transfer_id: &str) {
-        let Some(mut active_guard) = self.try_acquire_active(transfer_id) else {
+        let Some(_active_guard) = self.try_acquire_active(transfer_id) else {
             return;
         };
         self.reload_external_files();
@@ -5511,7 +5469,7 @@ impl PacsStore {
         };
 
         if check_dispatch_auth().is_none() {
-            self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+            self.pause_transfer(transfer_id);
             return;
         }
 
@@ -5557,7 +5515,7 @@ impl PacsStore {
             for (slot, sop) in unknown_slots {
                 self.reload_external_files();
                 let Some(reconcile_adapter) = check_dispatch_auth() else {
-                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                    self.pause_transfer(transfer_id);
                     return;
                 };
                 if reconcile_adapter
@@ -5626,7 +5584,7 @@ impl PacsStore {
             // Reload config and re-resolve BOTH revision authorization AND adapter before every slot!
             self.reload_external_files();
             let Some(slot_adapter) = check_dispatch_auth() else {
-                self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                self.pause_transfer(transfer_id);
                 return;
             };
 
@@ -5648,7 +5606,7 @@ impl PacsStore {
             let blob_bytes = match fs::read(self.blobs_dir.join(&hash)) {
                 Ok(b) => b,
                 Err(_) => {
-                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                    self.pause_transfer(transfer_id);
                     return;
                 }
             };
@@ -5748,7 +5706,7 @@ impl PacsStore {
             for sop in &sops {
                 self.reload_external_files();
                 let Some(q_adapter) = check_dispatch_auth() else {
-                    self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                    self.pause_transfer(transfer_id);
                     return;
                 };
                 query_adapter_kind = q_adapter.kind_name();
@@ -5777,7 +5735,7 @@ impl PacsStore {
             // and store grant IMMEDIATELY before outbound read-back (after query_verify!).
             self.reload_external_files();
             let Some(rb_adapter) = check_dispatch_auth() else {
-                self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                self.pause_transfer(transfer_id);
                 return;
             };
             let (read_back_cfg, spool_limit) = {
@@ -5892,11 +5850,11 @@ impl PacsStore {
                     // Recheck authorization right before firing the remote read-back retrieve.
                     self.reload_external_files();
                     let Some(rb_adapter_live) = check_dispatch_auth() else {
-                        self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                        self.pause_transfer(transfer_id);
                         return;
                     };
                     if check_retrieve_verify_grant().is_none() {
-                        self.pause_transfer_releasing(transfer_id, Some(&mut active_guard));
+                        self.pause_transfer(transfer_id);
                         return;
                     }
                     match rb_adapter_live
@@ -6085,12 +6043,10 @@ impl PacsStore {
             } else {
                 None
             };
-            let _ = self.persist_state(&st);
-            active_guard.release();
+            self.settle_transfer_locked(&st, snap.as_ref());
             snap
         };
         if let Some(t) = final_snap {
-            self.emit_transfer_state(&t, true);
             if read_back_coerced {
                 let _ = self.write_audit(
                     &owner,
@@ -6322,7 +6278,7 @@ impl PacsStore {
             )
         };
 
-        if state.is_active() || self.active_transfers.lock().unwrap().contains(id) {
+        if state.is_active() || self.active_transfers.lock().unwrap().contains_key(id) {
             return Err(ApiError::conflict(
                 "transfer is already in progress; wait for it to settle before retrying",
             ));

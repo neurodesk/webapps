@@ -31,7 +31,7 @@ struct Cli {
 enum Command {
     /// Start the server (the default when no subcommand is given).
     Serve(ServeArgs),
-    /// Check the host and report which tools can run here; print the URLs and token.
+    /// Check the host and report which tools can run here; print the URLs.
     ///
     /// Exits with 0 when at least one tool is ready and with 1 when none is,
     /// when no runner is usable, or when serve would refuse these flags.
@@ -1211,7 +1211,6 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     for url in listening_urls(&config, port) {
         println!("  {url}");
     }
-    println!("pair code: {}", config.token);
     println!("data dir: {}", config.data_dir.display());
     println!("{ready} of {} tools ready", tools.len());
     if ready > 0 {

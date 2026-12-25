@@ -725,6 +725,10 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         let arguments = [&["doctor", "--runner"], arguments].concat();
         let (status, text) = run(&arguments, &[("PYTHONPATH", python)]);
         assert_eq!(status, Some(code), "{arguments:?}\n{text}");
+        assert!(
+            !text.contains("pair code:"),
+            "{arguments:?} leaked pair code\n{text}"
+        );
         for part in parts {
             assert!(text.contains(part), "{arguments:?} lacks {part}\n{text}");
         }
@@ -757,6 +761,21 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     );
     let named = ["simulate", "--listen", "localhost:9123"];
     doctor(&named, "", 0, &["simulated", ":9123"]);
+    let (status, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "simulate",
+            "--token",
+            "secret-pair-code",
+        ],
+        &[],
+    );
+    assert_eq!(status, Some(0), "{text}");
+    assert!(
+        !text.contains("secret-pair-code") && !text.contains("pair code:"),
+        "doctor output must not print the pairing code:\n{text}"
+    );
 
     // What serve refuses.
     let refuses = "serve refuses these flags";

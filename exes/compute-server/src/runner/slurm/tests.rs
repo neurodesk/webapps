@@ -231,10 +231,11 @@ async fn a_job_runs_through_pending_running_and_success() {
     assert!(script.contains("#SBATCH --cpus-per-task=4\n"));
     assert!(script.contains(":/data/facility:ro'"));
     assert!(script.contains("\nrun 'fake_relion' '--o' 'Import/job001/'"));
-    assert!(fake
-        .calls()
-        .iter()
-        .any(|call| call == &format!("sbatch --parsable {}/job.sbatch", dir.display())));
+    assert!(fake.calls().iter().any(|call| call
+        == &format!(
+            "sbatch --parsable --job-name nd-{id} {}/job.sbatch",
+            dir.display()
+        )));
 
     fake.queue(&slurm_id, "RUNNING", None);
     let job = harness.wait_status(&id, "running").await;
@@ -578,6 +579,34 @@ async fn lost_sbatch_answers_are_reconciled_by_name() {
             .filter(|call| call.starts_with("sbatch --parsable"))
             .count(),
         3
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn sbatch_unknown_error_is_shown_while_reconciling_and_when_absent() {
+    let (mut harness, fake) = cluster(4).await;
+    let project = harness.project("unknown-msg").await;
+    fake.mode("sbatch", Some("lose_header"));
+    fake.mode("initial_queue", Some("none"));
+    fake.mode("unaccounted", Some(""));
+
+    let id = harness.accepted(&import(&project)).await;
+    let while_checking = until(&harness, &id, |job| {
+        job["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("Header lengths are longer than data received"))
+    })
+    .await;
+    assert_eq!(while_checking["status"], "queued");
+    assert!(while_checking["scheduler"].is_null());
+
+    let ended = harness.wait_status(&id, "failed").await;
+    assert_eq!(ended["error"]["code"], "interrupted");
+    let error_msg = ended["error"]["message"].as_str().unwrap_or("");
+    assert!(
+        error_msg.contains("Header lengths are longer than data received"),
+        "expected Slurm message in final error, got: {error_msg}"
     );
     harness.stop().await;
 }

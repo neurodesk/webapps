@@ -2503,6 +2503,200 @@ async fn r3_cancel_paused_delivery_then_authorize_settles_partial() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = server::start(serve_config(
+        dir.path().to_path_buf(),
+        false,
+        pacs_config("r1", 64 * 1024 * 1024, 512),
+    ))
+    .await
+    .unwrap();
+    let base = running.base_url("http");
+    let pacs = running.pacs.clone().unwrap();
+    let mem = pacs.memory_backend("lab").unwrap();
+    let (study_uid, _, sops) = seed_study(&mem, 2);
+
+    let client = reqwest::Client::new();
+    let (tok, owner) = pair(&client, &base).await;
+    pacs.grant_owner(grant_all(&owner, "dr-r3-sse")).unwrap();
+
+    let search: Value = client
+        .post(format!("{base}/api/v1/dicom/searches"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-sse-s")
+        .json(&json!({ "nodeId": "lab", "profileRevision": "r1", "filters": { "patientId": "PAT001" } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let series_id = search["studies"][0]["series"][0]["seriesId"]
+        .as_str()
+        .unwrap();
+    let ret: Value = client
+        .post(format!("{base}/api/v1/dicom/retrievals"))
+        .bearer_auth(&tok)
+        .header("Idempotency-Key", "r3-sse-r")
+        .json(&json!({ "searchId": search["searchId"], "inputs": [{ "role": "uni", "seriesId": series_id }] }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rid = ret["retrievalId"].as_str().unwrap().to_string();
+    assert_eq!(
+        wait_transfer(&client, &base, &tok, ret["transferId"].as_str().unwrap()).await["state"],
+        "ready"
+    );
+
+    // Repeat with a fresh export per round to catch any race between state
+    // persistence, `done` emission, and guard release.
+    for round in 0..5 {
+        let exp: Value = client
+            .post(format!("{base}/api/v1/dicom/exports"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-sse-e-{round}"))
+            .json(&json!({
+                "retrievalId": rid,
+                "nodeId": "lab",
+                "profileRevision": "r1",
+                "family": "derivedMR",
+                "method": { "app": "r3" },
+                "resultDigest": format!("sse-retry-order-{round}"),
+                "mapping": { "spatialReferenceRole": "uni" },
+                "objectCount": 2
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let eid = exp["exportId"].as_str().unwrap().to_string();
+        let ser = exp["seriesInstanceUid"].as_str().unwrap();
+        for idx in 0..2 {
+            let b = make_mr(
+                "PAT001",
+                &study_uid,
+                ser,
+                exp["slots"][idx]["sopInstanceUid"].as_str().unwrap(),
+                (idx + 1) as u32,
+                (idx + 1) as f64,
+                Some(&sops[idx]),
+                false,
+            );
+            assert_eq!(
+                client
+                    .post(format!("{base}/api/v1/dicom/exports/{eid}/objects/{idx}"))
+                    .bearer_auth(&tok)
+                    .header("Content-Type", "application/dicom")
+                    .body(b)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        let sealed: Value = client
+            .post(format!("{base}/api/v1/dicom/exports/{eid}/seal"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        mem.set_store_behavior(MemoryStoreBehavior::RejectSlot(1));
+        mem.set_delay_ms(0);
+        let created: Value = client
+            .post(format!("{base}/api/v1/dicom/transfers"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-sse-t-{round}"))
+            .json(&json!({
+                "exportId": eid,
+                "manifestDigest": sealed["manifestDigest"],
+                "profileRevision": "r1"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let tid = created["transferId"].as_str().unwrap().to_string();
+        // Subscribe BEFORE the worker settles, then poll tightly so we catch the
+        // exact instant `partial` becomes visible (before any post-lock audit or emit).
+        let (_replay, mut pre_rx) = pacs.subscribe_transfer(&owner, &tok, &tid).unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let snap = pacs.get_transfer(&owner, &tok, &tid).unwrap();
+            if snap["state"] == "partial" {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "round {round}: transfer did not settle to partial: {snap}"
+            );
+            tokio::task::yield_now().await;
+        }
+        let mut saw_done = false;
+        while let Ok(ev) = pre_rx.try_recv() {
+            if ev.name == "done" {
+                saw_done = true;
+            }
+        }
+        assert!(
+            saw_done,
+            "round {round}: terminal done event was not emitted before settled state became visible"
+        );
+
+        // Immediately retry with a delay and subscribe to SSE: retry must not conflict and the
+        // new SSE stream must finish with `succeeded`, never a stale `partial` done event.
+        mem.set_store_behavior(MemoryStoreBehavior::AcceptAll);
+        mem.set_delay_ms(25);
+        let retry = client
+            .post(format!("{base}/api/v1/dicom/transfers/{tid}/retry"))
+            .bearer_auth(&tok)
+            .header("Idempotency-Key", format!("r3-sse-retry-{round}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            retry.status(),
+            StatusCode::ACCEPTED,
+            "round {round}: immediate retry after partial conflicted"
+        );
+        let sse_body = client
+            .get(format!("{base}/api/v1/dicom/transfers/{tid}/events"))
+            .bearer_auth(&tok)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let done_line = sse_body
+            .split("\n\n")
+            .find(|block| block.contains("event: done"))
+            .and_then(|block| block.lines().find_map(|l| l.strip_prefix("data: ")))
+            .expect("SSE stream ended without a done event");
+        let done_json: Value = serde_json::from_str(done_line).unwrap();
+        assert_eq!(
+            done_json["state"], "accepted",
+            "round {round}: retry SSE stream closed prematurely with stale event: {done_json}"
+        );
+        assert_eq!(done_json["counts"]["accepted"], 2);
+    }
+
+    running.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn r3_quota_exceeded_and_mixed_identity_leave_zero_orphan_blobs() {
     // Part A: Tiny 1-byte owner quota (with generous spool limit so store_blob itself rejects)
     // must fail with `quota-exceeded` and write ZERO blob files to disk!

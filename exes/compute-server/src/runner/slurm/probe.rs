@@ -151,7 +151,7 @@ pub async fn check(
         .map(|name| (*name, canary_text.as_str()))
         .collect();
     let slurm_id = slurm
-        .sbatch(&script_path, &job_dir, &env)
+        .sbatch(&script_path, &name, &job_dir, &env)
         .await
         .map_err(|error| format!("sbatch refused the probe: {error:?}"))?;
     let ended = wait(&slurm, &slurm_id, timeout, settings.timings.poll).await;

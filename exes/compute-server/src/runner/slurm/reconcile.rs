@@ -94,6 +94,24 @@ mod tests {
         }
     }
 
+    async fn wait_calls(fake: &FakeSlurm, prefix: &str, count: usize) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while fake
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with(prefix))
+            .count()
+            < count
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "expected {count} calls starting with {prefix:?}, got {:?}",
+                fake.calls()
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     #[tokio::test]
     async fn lookup_errors_reset_the_absence_window() {
         let dir = tempfile::tempdir().unwrap();
@@ -103,11 +121,11 @@ mod tests {
             timeout: Duration::from_secs(5),
             user: "tester".into(),
         };
-        let timings = test_timings(Duration::from_millis(300));
+        let retry_window = Duration::from_millis(800);
+        let timings = test_timings(retry_window);
         let detach = CancellationToken::new();
         let name = "nd-outage";
 
-        // Start reconciling while both squeue and sacct return empty.
         let task = {
             let slurm = slurm.clone();
             let detach = detach.clone();
@@ -116,29 +134,30 @@ mod tests {
             )
         };
 
-        // Wait for the first empty lookup, then make squeue fail for longer than retry_window.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while !fake.calls().iter().any(|c| c.starts_with("sacct ")) {
-            assert!(tokio::time::Instant::now() < deadline);
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        fake.mode("squeue_fail", Some(""));
-        tokio::time::sleep(Duration::from_millis(450)).await;
-        // Clear the outage: reconcile must NOT immediately conclude Absent on the next empty lookup.
-        fake.mode("squeue_fail", None);
-        let calls_after_outage = fake.calls().len();
-        while fake
+        // Wait for round 1 to finish empty (both squeue and sacct ran).
+        wait_calls(&fake, "sacct ", 1).await;
+
+        // Induce an outage lasting longer than retry_window and confirm failing
+        // squeue calls actually occurred during it.
+        let squeue_before_outage = fake
             .calls()
             .iter()
-            .skip(calls_after_outage)
-            .filter(|c| c.starts_with("sacct "))
-            .count()
-            < 1
+            .filter(|call| call.starts_with("squeue "))
+            .count();
+        fake.mode("squeue_fail", Some(""));
+        let outage_start = Instant::now();
+        wait_calls(&fake, "squeue ", squeue_before_outage + 2).await;
+        if let Some(remaining) =
+            (retry_window + Duration::from_millis(100)).checked_sub(outage_start.elapsed())
         {
-            assert!(tokio::time::Instant::now() < deadline);
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            tokio::time::sleep(remaining).await;
         }
-        // Now the job appears in squeue (simulating a late-visible job after controller recovery).
+
+        // Clear the outage: reconcile must NOT conclude Absent on the next empty lookup.
+        fake.mode("squeue_fail", None);
+        wait_calls(&fake, "sacct ", 2).await;
+
+        // Now the job appears in squeue and reconciliation must adopt it.
         let job_dir = dir.path().join("slurm/state/jobs/4242");
         std::fs::create_dir_all(&job_dir).unwrap();
         std::fs::write(job_dir.join("name"), format!("{name}\n")).unwrap();

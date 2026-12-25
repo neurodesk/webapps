@@ -155,7 +155,7 @@ impl RemoveOnDrop {
 impl Drop for RemoveOnDrop {
     fn drop(&mut self) {
         if self.armed {
-            let _ = std::process::Command::new("docker")
+            let _ = Command::new("docker")
                 .args(["rm", "--force", &self.name])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())

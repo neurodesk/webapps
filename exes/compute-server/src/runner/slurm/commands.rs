@@ -152,25 +152,41 @@ impl Drop for KillGroup {
     }
 }
 
-/// Whether `stderr` from `sbatch` reports a transport/controller communication
-/// failure where Slurm may still have accepted the job despite the error.
-fn is_sbatch_transport_error(stderr: &str) -> bool {
-    const SIGNS: &[&str] = &[
-        "socket timed out",
-        "zero bytes were transmitted",
-        "unable to contact slurm controller",
-        "communication connection failure",
-        "communication send failure",
-        "communication receive failure",
-        "communication shutdown failure",
-        "connection reset by peer",
-        "connection timed out",
-        "broken pipe",
-        "unexpected message received",
-        "resource temporarily unavailable",
+/// Whether `stderr` from `sbatch` is a known definitive refusal by Slurm where
+/// no job was accepted. Everything else (socket timeouts, header/protocol/auth
+/// errors, controller disconnects, unknown errors) is reconciled by job name.
+fn is_sbatch_refusal(stderr: &str) -> bool {
+    const REFUSALS: &[&str] = &[
+        "invalid partition",
+        "invalid account",
+        "invalid qos",
+        "requested node configuration is not available",
+        "requested time limit",
+        "invalid time limit",
+        "memory specification",
+        "memory limit",
+        "exceeds memory",
+        "violates accounting/qos policy",
+        "violates policy",
+        "access/permission denied",
+        "permission denied",
+        "access denied",
+        "invalid generic resource",
+        "invalid gres",
+        "invalid feature",
+        "invalid constraint",
+        "invalid reservation",
+        "invalid node count",
+        "more processors requested than permitted",
+        "unable to allocate resources",
+        "partition is down",
+        "partition is inactive",
+        "not permitted",
+        "not allowed",
+        "user not authorized",
     ];
     let lower = stderr.to_ascii_lowercase();
-    SIGNS.iter().any(|sign| lower.contains(sign))
+    REFUSALS.iter().any(|phrase| lower.contains(phrase))
 }
 
 impl Slurm {
@@ -260,26 +276,38 @@ impl Slurm {
         }
     }
 
-    /// `sbatch --parsable <script>` in the job directory.
+    /// `sbatch --parsable --job-name <name> <script>` in the job directory.
+    /// Passing `--job-name` on the command line overrides any inherited
+    /// `SBATCH_JOB_NAME` environment variable so reconciliation by name works.
     pub async fn sbatch(
         &self,
         script: &Path,
+        name: &str,
         directory: &Path,
         env: &[(&str, &str)],
     ) -> Result<String, SbatchError> {
         let script = script.display().to_string();
         let output = self
-            .call("sbatch", &["--parsable", &script], env, Some(directory))
+            .call(
+                "sbatch",
+                &["--parsable", "--job-name", name, &script],
+                env,
+                Some(directory),
+            )
             .await
             .map_err(SbatchError::Unknown)?;
         if !output.ok {
             return Err(
                 if output.stderr.contains("Batch job submission failed")
-                    && !is_sbatch_transport_error(&output.stderr)
+                    && is_sbatch_refusal(&output.stderr)
                 {
                     SbatchError::Rejected(output.stderr)
                 } else {
-                    SbatchError::Unknown(format!("sbatch failed: {}", output.stderr))
+                    SbatchError::Unknown(if output.stderr.is_empty() {
+                        "sbatch exited with an error and no message".to_string()
+                    } else {
+                        output.stderr
+                    })
                 },
             );
         }
@@ -492,7 +520,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sbatch_transport_errors_are_unknown_not_rejected() {
+    async fn sbatch_only_known_refusals_skip_reconciliation() {
         let dir = tempfile::tempdir().unwrap();
         let fake = super::super::fake::FakeSlurm::new(&dir.path().join("slurm"));
         let slurm = Slurm {
@@ -503,19 +531,64 @@ mod tests {
         let script = dir.path().join("job.sbatch");
         std::fs::write(&script, "#!/bin/bash\n#SBATCH --job-name=nd-1\n").unwrap();
 
-        fake.mode("sbatch", Some("lose_prefixed"));
-        let err = slurm.sbatch(&script, dir.path(), &[]).await.unwrap_err();
-        assert!(
-            matches!(err, SbatchError::Unknown(_)),
-            "socket timeout with Batch job submission failed prefix must reconcile, got {err:?}"
-        );
+        for (mode, expected_fragment) in [
+            ("lose_prefixed", "Socket timed out on send/recv operation"),
+            (
+                "lose_header",
+                "Header lengths are longer than data received",
+            ),
+            ("lose_auth", "Protocol authentication error"),
+        ] {
+            fake.mode("sbatch", Some(mode));
+            let err = slurm
+                .sbatch(&script, "nd-1", dir.path(), &[])
+                .await
+                .unwrap_err();
+            match err {
+                SbatchError::Unknown(message) => {
+                    assert!(
+                        message.contains(expected_fragment),
+                        "{mode}: expected Slurm message, got {message}"
+                    );
+                }
+                other => panic!("{mode}: must reconcile, got {other:?}"),
+            }
+        }
 
         fake.mode("sbatch", Some("reject"));
-        let err = slurm.sbatch(&script, dir.path(), &[]).await.unwrap_err();
+        let err = slurm
+            .sbatch(&script, "nd-1", dir.path(), &[])
+            .await
+            .unwrap_err();
         assert!(
             matches!(err, SbatchError::Rejected(_)),
             "partition rejection must remain Rejected, got {err:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn sbatch_passes_job_name_on_command_line_overriding_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = super::super::fake::FakeSlurm::new(&dir.path().join("slurm"));
+        let slurm = Slurm {
+            path: Some(fake.path()),
+            timeout: Duration::from_secs(5),
+            user: "tester".into(),
+        };
+        let script = dir.path().join("job.sbatch");
+        std::fs::write(&script, "#!/bin/bash\n#SBATCH --job-name=nd-1\n").unwrap();
+
+        let id = slurm
+            .sbatch(
+                &script,
+                "nd-1",
+                dir.path(),
+                &[("SBATCH_JOB_NAME", "inherited")],
+            )
+            .await
+            .unwrap();
+        assert_eq!(fake.kept(&id, "name").trim(), "nd-1");
+        assert_eq!(slurm.queued_named("nd-1").await.unwrap(), vec![id]);
     }
 
     #[cfg(unix)]
@@ -526,54 +599,107 @@ mod tests {
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let pid_file = dir.path().join("child.pid");
+        let tmp_file = dir.path().join("child.pid.tmp");
         let wrapper = bin.join("sbatch");
         std::fs::write(
             &wrapper,
             format!(
-                "#!/bin/sh\nsleep 30 &\necho $! > {}\nwait\n",
-                super::super::script::quote(&pid_file.display().to_string())
+                "#!/bin/sh\nsleep 30 &\necho $! > {}\nmv {} {}\nwait\n",
+                super::super::script::quote(&tmp_file.display().to_string()),
+                super::super::script::quote(&tmp_file.display().to_string()),
+                super::super::script::quote(&pid_file.display().to_string()),
             ),
         )
         .unwrap();
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let wait_dead = |pid: &str| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                    Ok(stat) => {
+                        let state = stat
+                            .rsplit_once(") ")
+                            .and_then(|(_, rest)| rest.split_whitespace().next());
+                        if state == Some("Z") {
+                            return true;
+                        }
+                    }
+                    Err(_) => return true,
+                }
+                if std::time::Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+
+        // 1. Wait deterministically for the wrapper to spawn its child, then
+        //    exercise KillGroup::kill_now (the timeout cleanup path) without
+        //    depending on machine speed.
+        let mut command = Command::new(&wrapper);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .process_group(0);
+        let mut child = command.spawn().unwrap();
+        let mut guard = KillGroup::new(&child);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let pid = loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    break trimmed.to_string();
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "wrapper never recorded descendant pid"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        guard.kill_now(&mut child).await;
+        assert!(
+            wait_dead(&pid),
+            "wrapper descendant pid {pid} survived KillGroup::kill_now"
+        );
+
+        // 2. Also exercise cancelling/dropping a running Slurm::call (e.g. on detach)
+        //    after the wrapper has spawned its descendant.
+        let _ = std::fs::remove_file(&pid_file);
         let mut paths = vec![bin];
         if let Some(path) = std::env::var_os("PATH") {
             paths.extend(std::env::split_paths(&path));
         }
         let slurm = Slurm {
             path: Some(std::env::join_paths(paths).unwrap()),
-            timeout: Duration::from_millis(200),
+            timeout: Duration::from_secs(30),
             user: "tester".into(),
         };
-        let err = slurm
-            .call("sbatch", &[], &[], Some(dir.path()))
-            .await
-            .err()
-            .unwrap();
-        assert!(err.contains("timed out"), "{err}");
-        let pid = std::fs::read_to_string(&pid_file).unwrap();
-        let pid = pid.trim();
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
-        let alive = loop {
-            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-                Ok(stat) => {
-                    let state = stat
-                        .rsplit_once(") ")
-                        .and_then(|(_, rest)| rest.split_whitespace().next());
-                    if state == Some("Z") {
-                        break false;
-                    }
+        let work_dir = dir.path().to_path_buf();
+        let call =
+            tokio::spawn(async move { slurm.call("sbatch", &[], &[], Some(&work_dir)).await });
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let pid = loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    break trimmed.to_string();
                 }
-                Err(_) => break false,
             }
-            if std::time::Instant::now() >= deadline {
-                break true;
-            }
-            std::thread::sleep(Duration::from_millis(20));
+            assert!(
+                std::time::Instant::now() < deadline,
+                "wrapper never recorded descendant pid on Slurm::call"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
         };
+        call.abort();
+        let _ = call.await;
         assert!(
-            !alive,
-            "wrapper descendant pid {pid} survived sbatch timeout"
+            wait_dead(&pid),
+            "wrapper descendant pid {pid} survived dropped Slurm::call"
         );
     }
 }

@@ -26,13 +26,28 @@ if [ "$1" = "--test-only" ]; then
   exit 0
 fi
 script="${@: -1}"
+cli_name=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--job-name" ] || [ "$prev" = "-J" ]; then cli_name="$arg"; fi
+  case "$arg" in
+    --job-name=*) cli_name="${arg#--job-name=}" ;;
+  esac
+  prev="$arg"
+done
 mode=$(cat "$S/mode/sbatch" 2>/dev/null)
 if [ "$mode" = reject ]; then echo "sbatch: error: Batch job submission failed: Invalid partition name specified" >&2; exit 1; fi
 id=$(( $(cat "$S/next_id" 2>/dev/null || echo 4000) + 1 ))
 echo "$id" > "$S/next_id"
 new="$S/jobs/.new-$id"
 mkdir -p "$new"
-sed -n 's/^#SBATCH --job-name=//p' "$script" > "$new/name"
+if [ -n "$cli_name" ]; then
+  echo "$cli_name" > "$new/name"
+elif [ -n "${SBATCH_JOB_NAME:-}" ]; then
+  echo "$SBATCH_JOB_NAME" > "$new/name"
+else
+  sed -n 's/^#SBATCH --job-name=//p' "$script" > "$new/name"
+fi
 if [ -f "$S/mode/submitted" ]; then cp "$S/mode/submitted" "$new/submitted"; else date +%Y-%m-%dT%H:%M:%S > "$new/submitted"; fi
 cp "$script" "$new/script"
 env > "$new/env"
@@ -45,6 +60,8 @@ if [ -x "$S/mode/on_submit" ]; then "$S/mode/on_submit" "$id" "$script"; fi
 case "$mode" in
   lose) echo "sbatch: error: Socket timed out on send/recv operation" >&2; exit 1 ;;
   lose_prefixed) echo "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation" >&2; exit 1 ;;
+  lose_header) echo "sbatch: error: Batch job submission failed: Header lengths are longer than data received" >&2; exit 1 ;;
+  lose_auth) echo "sbatch: error: Batch job submission failed: Protocol authentication error" >&2; exit 1 ;;
   hang) exec sleep 30 ;;
 esac
 echo "$id"

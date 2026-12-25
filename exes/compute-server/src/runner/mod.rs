@@ -28,11 +28,8 @@ use crate::profiles::Profile;
 use crate::tools::project::LaunchPlan;
 use crate::tools::{FileTool, Tool, ToolPaths, ValidatedJob};
 
-/// Bounded capacity of the queue between reading a job's output and writing its log.
-pub const LINE_QUEUE_CAPACITY: usize = 512;
-
-/// Receives every stdout/stderr line of the tool, applying backpressure when full.
-pub type LineSink = mpsc::Sender<String>;
+/// Receives every stdout/stderr line of the tool.
+pub type LineSink = mpsc::UnboundedSender<String>;
 
 /// A boxed future returned by [`Runner::run`].
 pub type RunFuture = Pin<Box<dyn Future<Output = io::Result<RunOutcome>> + Send>>;

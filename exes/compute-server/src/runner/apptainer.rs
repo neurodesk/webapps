@@ -76,7 +76,7 @@ async fn start_with(config: &ServeConfig, folder: &Path, limit: Duration) -> Sta
         let mut last = kept.lock().unwrap_or_else(PoisonError::into_inner);
         last.truncate(LAST - 1);
         last.push_front(line);
-        std::future::ready(true)
+        true
     };
     let (status, cancel) = (Arc::new(Unreported), CancellationToken::new());
     let kill = KillStrategy::Apptainer;
