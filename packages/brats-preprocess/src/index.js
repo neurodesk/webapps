@@ -40,9 +40,13 @@ export {
   maskCentroidAndCount,
 } from './qc.js';
 export {
+  SFORM_QFORM_WARN_MM,
   decodeRawNifti,
   encodeNiftiVolume,
   encodeUint8MatchingNative,
+  inspectNativeNiftiHeader,
+  readNativeNifti,
+  readNativeNiftiAsync,
 } from './nifti.js';
 export {
   DEFAULT_RIGID_ITERATIONS,

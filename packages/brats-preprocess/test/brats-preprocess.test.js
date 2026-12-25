@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { loadGreedySingleThread } from '@neurodesk/greedy/single';
 import { registerMultichannelAffineGreedy, resliceAffineGreedy } from '@neurodesk/greedy';
 import {
@@ -13,6 +14,7 @@ import {
   decidePreprocessing,
   decodeRawNifti,
   encodeNiftiVolume,
+  encodeUint8MatchingNative,
   evaluatePreprocessingQc,
   inspectSkullState,
   invertGreedyMatrix,
@@ -20,6 +22,8 @@ import {
   multiplyMat4,
   parseGreedyMatrix,
   preprocessForBrats,
+  readNativeNifti,
+  readNativeNiftiAsync,
   rigidRotationDegrees,
   selectCentreRole,
 } from '../src/index.js';
@@ -326,4 +330,187 @@ test('Greedy round-trip preserves physical alignment and left-right handedness a
   });
   assert.equal(bypassed.preprocessed, false);
   assert.equal(bypassed.volumes.t1c, sriStripped);
+});
+
+function buildCustomNifti1({
+  dims = [8, 10, 6],
+  pixdim0 = 1,
+  pixDims = [1, 1, 1],
+  qformCode = 0,
+  sformCode = 0,
+  quat = [0, 0, 0],
+  qoff = [0, 0, 0],
+  srows = null,
+  xyztUnits = 2,
+}) {
+  const [nx, ny, nz] = dims;
+  const voxels = nx * ny * nz;
+  const buf = new ArrayBuffer(352 + voxels * 4);
+  const dv = new DataView(buf);
+  dv.setInt32(0, 348, true);
+  dv.setInt16(40, 3, true);
+  dv.setInt16(42, nx, true);
+  dv.setInt16(44, ny, true);
+  dv.setInt16(46, nz, true);
+  dv.setInt16(48, 1, true);
+  dv.setInt16(70, 16, true);
+  dv.setInt16(72, 32, true);
+  dv.setFloat32(76, pixdim0, true);
+  dv.setFloat32(80, pixDims[0], true);
+  dv.setFloat32(84, pixDims[1], true);
+  dv.setFloat32(88, pixDims[2], true);
+  dv.setFloat32(108, 352, true);
+  dv.setFloat32(112, 1, true);
+  dv.setUint8(123, xyztUnits);
+  dv.setInt16(252, qformCode, true);
+  dv.setInt16(254, sformCode, true);
+  dv.setFloat32(256, quat[0], true);
+  dv.setFloat32(260, quat[1], true);
+  dv.setFloat32(264, quat[2], true);
+  dv.setFloat32(268, qoff[0], true);
+  dv.setFloat32(272, qoff[1], true);
+  dv.setFloat32(276, qoff[2], true);
+  if (srows) {
+    for (let c = 0; c < 4; c++) {
+      dv.setFloat32(280 + c * 4, srows[0][c], true);
+      dv.setFloat32(296 + c * 4, srows[1][c], true);
+      dv.setFloat32(312 + c * 4, srows[2][c], true);
+    }
+  }
+  new Uint8Array(buf).set([0x6e, 0x2b, 0x31, 0x00], 344);
+  const data = new Float32Array(buf, 352, voxels);
+  for (let i = 0; i < voxels; i++) data[i] = i + 1;
+  return new Uint8Array(buf);
+}
+
+test('readNativeNifti enforces one unified orientation and unit rule across qform, sform, conflicts, missing codes, oblique and non-mm units', async () => {
+  // 1. qform-only (like UPENN-GBM): uses qform cleanly, zero warnings, preserves header
+  const qOnly = buildCustomNifti1({
+    pixdim0: 1,
+    pixDims: [1, 1, 1],
+    qformCode: 1,
+    sformCode: 0,
+    quat: [0, 0, 1], // 180 deg around Z -> diag(-1, -1, 1)
+    qoff: [0, 239, 0],
+  });
+  const qVol = readNativeNifti(qOnly, { label: 'qonly.nii' });
+  assert.equal(qVol.affineSource, 'qform');
+  assert.deepEqual(qVol.warnings, []);
+  assert.ok(qVol.headerBytes !== null);
+  assert.ok(Math.abs(qVol.affine[0][0] + 1) < 1e-6);
+  assert.ok(Math.abs(qVol.affine[1][1] + 1) < 1e-6);
+  assert.ok(Math.abs(qVol.affine[1][3] - 239) < 1e-6);
+
+  // 2. sform-only: uses sform cleanly, zero warnings, preserves header
+  const sOnly = buildCustomNifti1({
+    qformCode: 0,
+    sformCode: 1,
+    srows: [[-1, 0, 0, 10], [0, -1, 0, 20], [0, 0, 1, 30]],
+  });
+  const sVol = readNativeNifti(sOnly, { label: 'sonly.nii' });
+  assert.equal(sVol.affineSource, 'sform');
+  assert.deepEqual(sVol.warnings, []);
+  assert.ok(sVol.headerBytes !== null);
+
+  // 3. Conflicting sform/qform with opposite handedness -> REFUSED
+  const oppHand = buildCustomNifti1({
+    pixdim0: -1, // det(qform) < 0
+    pixDims: [1, 1, 1],
+    qformCode: 1,
+    sformCode: 1,
+    quat: [0, 0, 0],
+    qoff: [0, 0, 0],
+    srows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], // det(sform) > 0
+  });
+  assert.throws(() => readNativeNifti(oppHand, { label: 'opp.nii' }), /opposite handedness/);
+
+  // 4. Conflicting sform/qform with SAME handedness (> 1 mm diff) -> uses sform, warns, clears ambiguous headerBytes
+  const sameHandConflict = buildCustomNifti1({
+    pixdim0: 1,
+    pixDims: [1, 1, 1],
+    qformCode: 1,
+    sformCode: 1,
+    quat: [0, 0, 0],
+    qoff: [0, 0, 0],
+    srows: [[1, 0, 0, 12], [0, 1, 0, -5], [0, 0, 1, 0]], // 13 mm shifted, same handedness
+  });
+  const conflictVol = readNativeNifti(sameHandConflict, { label: 'conflict.nii' });
+  assert.equal(conflictVol.affineSource, 'sform');
+  assert.equal(conflictVol.affine[0][3], 12);
+  assert.equal(conflictVol.headerAmbiguous, true);
+  assert.equal(conflictVol.headerBytes, null);
+  assert.equal(conflictVol.warnings.length, 1);
+  assert.match(conflictVol.warnings[0], /sform and qform differ/);
+  // Preprocessed output written from ambiguous input must have clean sform-only mm header
+  const cleanOut = encodeUint8MatchingNative(
+    { data: new Uint8Array(8 * 10 * 6), dims: conflictVol.dims, affine: conflictVol.affine, headerBytes: conflictVol.headerBytes },
+    'clean',
+  );
+  const rereadClean = readNativeNifti(cleanOut, { label: 'clean.nii' });
+  assert.deepEqual(rereadClean.warnings, []);
+  assert.equal(rereadClean.affine[0][3], 12);
+
+  // 5. Missing both codes -> LAS-centered pixdim fallback + warning
+  const noCodes = buildCustomNifti1({ pixDims: [2, 2, 3], qformCode: 0, sformCode: 0 });
+  const fbVol = readNativeNifti(noCodes, { label: 'nocodes.nii' });
+  assert.equal(fbVol.affineSource, 'fallback');
+  assert.equal(fbVol.affine[0][0], -2);
+  assert.equal(fbVol.affine[1][1], 2);
+  assert.equal(fbVol.affine[2][2], 3);
+  assert.equal(fbVol.warnings.length, 1);
+  assert.match(fbVol.warnings[0], /missing both sform_code and qform_code/);
+
+  // 6. Oblique matching sform + qform (30 deg around Z)
+  const theta = Math.PI / 6;
+  const c = Math.cos(theta);
+  const s = Math.sin(theta);
+  const oblique = buildCustomNifti1({
+    pixdim0: 1,
+    pixDims: [1, 1, 2],
+    qformCode: 1,
+    sformCode: 1,
+    quat: [0, 0, Math.sin(theta / 2)],
+    qoff: [5, -3, 2],
+    srows: [[c, -s, 0, 5], [s, c, 0, -3], [0, 0, 2, 2]],
+  });
+  const obVol = readNativeNifti(oblique, { label: 'oblique.nii' });
+  assert.deepEqual(obVol.warnings, []);
+  assert.ok(Math.abs(obVol.affine[0][0] - c) < 1e-5);
+  assert.ok(Math.abs(obVol.affine[0][1] + s) < 1e-5);
+
+  // 7. Non-mm units: metres (1) and micrometres (3) scale consistently to mm; unknown unit code (5) refused
+  const inMetres = buildCustomNifti1({
+    pixDims: [0.001, 0.001, 0.002],
+    sformCode: 1,
+    srows: [[0.001, 0, 0, 0.01], [0, 0.001, 0, 0.02], [0, 0, 0.002, 0.03]],
+    xyztUnits: 1,
+  });
+  const mVol = readNativeNifti(inMetres, { label: 'metres.nii' });
+  assert.ok(Math.abs(mVol.affine[0][0] - 1) < 1e-5);
+  assert.ok(Math.abs(mVol.affine[2][2] - 2) < 1e-5);
+  assert.ok(Math.abs(mVol.affine[0][3] - 10) < 1e-4);
+  assert.equal(mVol.headerBytes, null);
+
+  const inMicrons = buildCustomNifti1({
+    pixDims: [1000, 1000, 2000],
+    sformCode: 1,
+    srows: [[1000, 0, 0, 10000], [0, 1000, 0, 20000], [0, 0, 2000, 30000]],
+    xyztUnits: 3,
+  });
+  const umVol = readNativeNifti(inMicrons, { label: 'microns.nii' });
+  assert.ok(Math.abs(umVol.affine[0][0] - 1) < 1e-5);
+  assert.ok(Math.abs(umVol.affine[2][2] - 2) < 1e-5);
+  assert.ok(Math.abs(umVol.affine[0][3] - 10) < 1e-4);
+
+  const badUnits = buildCustomNifti1({ sformCode: 1, srows: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], xyztUnits: 5 });
+  assert.throws(() => readNativeNifti(badUnits, { label: 'badunits.nii' }), /unsupported NIfTI spatial unit code/);
+
+  // 8. Browser async reader on gzipped input matches Node sync reader identically
+  const gz = gzipSync(oblique);
+  const syncVol = readNativeNifti(gz, { label: 'oblique.nii.gz', decompress: (b) => gunzipSync(b) });
+  const asyncVol = await readNativeNiftiAsync(gz, { label: 'oblique.nii.gz' });
+  assert.deepEqual(asyncVol.dims, syncVol.dims);
+  assert.deepEqual(asyncVol.affine, syncVol.affine);
+  assert.deepEqual(asyncVol.data, syncVol.data);
+  assert.deepEqual(asyncVol.warnings, syncVol.warnings);
 });

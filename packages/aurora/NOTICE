@@ -13,10 +13,19 @@ and fetched at runtime from the pinned Hugging Face revision in model.manifest.j
 
 Native-space preprocessing (@neurodesk/brats-preprocess, Apache-2.0) uses:
 - Greedy rigid registration (@neurodesk/greedy, Apache-2.0, Paul Yushkevich / PICSL)
-- SynthStrip (@neurodesk/synthstrip, Apache-2.0, Hoopes et al., NeuroImage 2022)
-- MindGrab (@brainchop/core, Apache-2.0, Masoud et al., JOSS 2023)
-- BET (@neurodesk/brain-extraction, QSMbly Rust/WASM port of Smith 2002)
-- SRI24 T1 atlas template (atlastImage.nii.gz from CBICA/CaPTk, Rohlfing et al.,
-  Human Brain Mapping 2010, doi:10.1002/hbm.20906), distributed separately and
-  unmodified under Creative Commons Attribution-ShareAlike 3.0 Unported
-  (CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/).
+- SynthStrip (@neurodesk/synthstrip, Apache-2.0, Hoopes et al., NeuroImage 2022;
+  synthstrip-browser.onnx declared Apache-2.0 in models/syncro.manifest.json,
+  converted from freesurfer/freesurfer mri_synthstrip/synthstrip.1.pt under
+  FreeSurfer Software License Agreement v1.0)
+- MindGrab (@brainchop/core, MIT, Masoud et al., JOSS 2023)
+- BET (@neurodesk/brain-extraction, QSM.rs Rust/WASM port, MIT, Smith 2002)
+- SRI24 T1 atlas template (atlastImage.nii.gz from CBICA/CaPTk at commit
+  cce88180d3159546a057b32ca9b4172d3ee2624d), distributed separately and
+  unmodified as an independent asset under CBICA/CaPTk/data/sri24/LICENSE:
+  "The SRI24 atlas is licensed under the terms of the Creative Commons
+  Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0) license
+  (https://creativecommons.org/licenses/by-sa/3.0/). In publications using
+  the SRI24 atlas, please cite: T. Rohlfing, N.M. Zahr, E.V. Sullivan,
+  A. Pfefferbaum, 'The SRI24 Multichannel Atlas of Normal Adult Human Brain
+  Structure,' Human Brain Mapping, vol. 31, no. 5, pp. 798-819, 2010.
+  http://dx.doi.org/10.1002/hbm.20906".

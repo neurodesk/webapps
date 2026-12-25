@@ -6,9 +6,8 @@ import { availableParallelism, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
-import { readVolume } from '@neurodesk/synthsr';
 import { validatePreprocessMode, validateSkullStripMethod } from '@neurodesk/brats-preprocess';
 import {
   PREPROCESS_ASSETS,
@@ -16,6 +15,7 @@ import {
   checkPreprocessAssets,
   downloadPreprocessAssets,
   preprocessForBratsNode,
+  readNativeNiftiNode,
 } from '@neurodesk/brats-preprocess/node';
 import packageJson from '../package.json' with { type: 'json' };
 import { MODELS, manifest, modelById } from './models.js';
@@ -23,9 +23,9 @@ import {
   MODALITIES,
   SEQUENCE_PRESETS,
   assertRequestedSequences,
+  finalizeGlioModaSegmentation,
   modeFor,
   segmentGlioma,
-  thresholdRegionProbabilities,
   validateSequencesOption,
 } from './pipeline.js';
 import { caseName, segmentationResults } from './results.js';
@@ -188,12 +188,7 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
 
 async function loadNifti(filePath) {
   const raw = await readFile(resolve(filePath));
-  const bytes = raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
-  const vol = readVolume(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-  // Preserve NIfTI-1 header (348-byte sizeof_hdr) so native outputs retain exact input qform/sform.
-  const isNifti1 = bytes.byteLength >= 352 && new DataView(bytes.buffer, bytes.byteOffset, 4).getInt32(0, true) === 348;
-  const headerBytes = isNifti1 ? bytes.slice(0, 352).buffer : null;
-  return { ...vol, headerBytes };
+  return readNativeNiftiNode(raw, basename(filePath));
 }
 
 export async function runGlioModa({
@@ -281,39 +276,17 @@ export async function runGlioModa({
       await session.release();
     }
 
-    let finalLabels = seg.labels;
-    let finalDims = seg.dims;
-    let finalAffine = seg.affine;
-    let finalHeaderBytes = null;
-
-    if (prep.preprocessed) {
-      onProgress('Mapping segmentation probabilities to native grid…');
-      const nativeProbs = await backprojectProbabilitiesNode({
-        channels: seg.probabilities,
-        atlasDims: prep.atlasDims,
-        atlasAffine: prep.atlasAffine,
-        nativeCentreNii: prep.nativeCentreNii,
-        centerToAtlasMatrix: prep.centerToAtlasMatrix,
-        signal,
-      });
-      finalLabels = thresholdRegionProbabilities(nativeProbs, model.regions_class_order);
-      finalDims = prep.nativeCentre.dims;
-      finalAffine = prep.nativeCentre.affine;
-      finalHeaderBytes = prep.nativeCentre.headerBytes ?? null;
-    }
+    if (prep.preprocessed) onProgress('Mapping segmentation probabilities to native grid…');
+    const finalized = await finalizeGlioModaSegmentation({
+      seg,
+      prep,
+      model,
+      backprojectProbabilities: backprojectProbabilitiesNode,
+      signal,
+    });
 
     const label = caseName(supplied.map(([, p]) => basename(p)));
-    const results = segmentationResults(
-      {
-        labels: finalLabels,
-        brainMask: prep.preprocessed ? prep.nativeBrainMask : null,
-        dims: finalDims,
-        affine: finalAffine,
-        headerBytes: finalHeaderBytes,
-        grid: prep.preprocessed ? 'native' : null,
-      },
-      label,
-    );
+    const results = segmentationResults(finalized, label);
 
     const elapsedSeconds = Number(((performance.now() - started) / 1000).toFixed(2));
     const summary = {

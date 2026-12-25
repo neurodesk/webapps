@@ -14,6 +14,7 @@ import {
   boundingBox,
   checkAtlasGrid,
   f16round,
+  finalizeGlioModaSegmentation,
   flip,
   gaussianWeights,
   mirrorCombinations,
@@ -296,4 +297,40 @@ test('explicit --sequences presets accept exact sets and refuse missing or surpl
     },
   );
   assert.equal(existsSync(outDir), false, 'output dir must not be created on surplus sequence');
+});
+
+test('finalizeGlioModaSegmentation uses model.regions_class_order and shared back-projection for preprocessed runs', async () => {
+  const model = { id: 't1c', channels: ['t1c'], regions_class_order: [2, 1, 3] };
+  const nativeDims = [4, 4, 2];
+  const nativeAffine = [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]];
+  const nvox = 32;
+  const pWT = new Float32Array(nvox);
+  const pTC = new Float32Array(nvox);
+  const pET = new Float32Array(nvox);
+  pWT[1] = 0.9;
+  pWT[2] = 0.9; pTC[2] = 0.9;
+  pWT[3] = 0.9; pTC[3] = 0.9; pET[3] = 0.9;
+  const nativeBrainMask = new Uint8Array(nvox).fill(1);
+
+  const finalized = await finalizeGlioModaSegmentation({
+    seg: { labels: new Uint8Array(nvox), probabilities: [pWT, pTC, pET], dims: [4, 4, 2], affine: atlasAffine },
+    prep: {
+      preprocessed: true,
+      atlasDims: [4, 4, 2],
+      atlasAffine,
+      nativeCentre: { dims: nativeDims, affine: nativeAffine, headerBytes: null },
+      nativeCentreNii: new Uint8Array(0),
+      centerToAtlasMatrix: '',
+      nativeBrainMask,
+    },
+    model,
+    backprojectProbabilities: async ({ channels }) => channels,
+  });
+  assert.equal(finalized.grid, 'native');
+  assert.deepEqual(finalized.dims, nativeDims);
+  assert.equal(finalized.labels[0], 0);
+  assert.equal(finalized.labels[1], 2);
+  assert.equal(finalized.labels[2], 1);
+  assert.equal(finalized.labels[3], 3);
+  assert.equal(finalized.brainMask, nativeBrainMask);
 });

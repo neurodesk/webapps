@@ -441,3 +441,52 @@ export async function segmentMetastasis({
     threshold,
   };
 }
+
+/**
+ * Shared post-inference step used by both Node CLI and browser worker so back-projection,
+ * probability thresholding, brain mask attachment and output grid geometry cannot drift.
+ * Note: `seg.probabilities` from `segmentMetastasis` are already in NIfTI voxel order.
+ */
+export async function finalizeAuroraSegmentation({
+  seg,
+  prep,
+  nativeVolume,
+  threshold = DEFAULT_THRESHOLD,
+  backprojectProbabilities,
+  signal,
+}) {
+  if (!prep.preprocessed) {
+    return {
+      labels: seg.labels,
+      wholeMask: seg.wholeMask,
+      enhancingMask: seg.enhancingMask,
+      brainMask: null,
+      dims: seg.dims,
+      affine: seg.affine,
+      headerBytes: nativeVolume.headerBytes ?? null,
+      grid: null,
+    };
+  }
+  if (!seg.probabilities || seg.probabilities.length !== 2) {
+    throw new Error('AURORA native back-projection requires both atlas probability channels.');
+  }
+  const [nativePWhole, nativePEnh] = await backprojectProbabilities({
+    channels: seg.probabilities,
+    atlasDims: prep.atlasDims,
+    atlasAffine: prep.atlasAffine,
+    nativeCentreNii: prep.nativeCentreNii,
+    centerToAtlasMatrix: prep.centerToAtlasMatrix,
+    signal,
+  });
+  const nativePost = thresholdProbabilities(nativePWhole, nativePEnh, threshold);
+  return {
+    labels: nativePost.labels,
+    wholeMask: nativePost.wholeMask,
+    enhancingMask: nativePost.enhancingMask,
+    brainMask: prep.nativeBrainMask,
+    dims: nativeVolume.dims,
+    affine: nativeVolume.affine,
+    headerBytes: nativeVolume.headerBytes ?? null,
+    grid: 'native',
+  };
+}

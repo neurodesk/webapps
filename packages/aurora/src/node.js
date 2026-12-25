@@ -6,9 +6,8 @@ import { availableParallelism, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
-import { readNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti-volume';
 import { validatePreprocessMode, validateSkullStripMethod } from '@neurodesk/brats-preprocess';
 import {
   PREPROCESS_ASSETS,
@@ -16,10 +15,11 @@ import {
   checkPreprocessAssets,
   downloadPreprocessAssets,
   preprocessForBratsNode,
+  readNativeNiftiNode,
 } from '@neurodesk/brats-preprocess/node';
 import packageJson from '../package.json' with { type: 'json' };
 import { DEFAULT_MODEL_ID, MODELS, manifest, modelById } from './models.js';
-import { DEFAULT_THRESHOLD, segmentMetastasis, thresholdProbabilities } from './pipeline.js';
+import { DEFAULT_THRESHOLD, finalizeAuroraSegmentation, segmentMetastasis } from './pipeline.js';
 import { segmentationResults, stemName } from './results.js';
 
 process.env.ORT_DISABLE_TELEMETRY = '1';
@@ -167,14 +167,7 @@ export async function runAurora({
 
   try {
     const rawBytes = await readFile(resolve(t1c));
-    const niftiBytes = rawBytes.length >= 2 && rawBytes[0] === 0x1f && rawBytes[1] === 0x8b
-      ? gunzipSync(rawBytes)
-      : rawBytes;
-    const vol = readNiftiVolume(
-      new Uint8Array(niftiBytes.buffer, niftiBytes.byteOffset, niftiBytes.byteLength),
-      basename(t1c),
-    );
-    const headerBytes = vol.version === 1 && niftiBytes.byteLength >= 352 ? niftiBytes.slice(0, 352).buffer : null;
+    const nativeVolume = readNativeNiftiNode(rawBytes, basename(t1c));
     const model = modelById(DEFAULT_MODEL_ID);
     const modelPath = await ensureAsset(model, { cacheDir, offline, onProgress, signal });
 
@@ -182,7 +175,7 @@ export async function runAurora({
     const started = performance.now();
 
     const prep = await preprocessForBratsNode({
-      volumes: { t1c: { dims: vol.dims, affine: vol.affine, data: vol.data, headerBytes } },
+      volumes: { t1c: nativeVolume },
       roles: ['t1c'],
       mode: preprocess,
       skullStrip,
@@ -228,44 +221,18 @@ export async function runAurora({
       await session.release();
     }
 
-    let finalLabels = seg.labels;
-    let finalWholeMask = seg.wholeMask;
-    let finalEnhancingMask = seg.enhancingMask;
-    let finalDims = seg.dims;
-    let finalAffine = seg.affine;
-
-    if (prep.preprocessed) {
-      onProgress('Mapping segmentation probabilities to native grid…');
-      const [nativePWhole, nativePEnh] = await backprojectProbabilitiesNode({
-        channels: seg.probabilities,
-        atlasDims: prep.atlasDims,
-        atlasAffine: prep.atlasAffine,
-        nativeCentreNii: prep.nativeCentreNii,
-        centerToAtlasMatrix: prep.centerToAtlasMatrix,
-        signal,
-      });
-      const nativePost = thresholdProbabilities(nativePWhole, nativePEnh, threshold);
-      finalLabels = nativePost.labels;
-      finalWholeMask = nativePost.wholeMask;
-      finalEnhancingMask = nativePost.enhancingMask;
-      finalDims = vol.dims;
-      finalAffine = vol.affine;
-    }
+    if (prep.preprocessed) onProgress('Mapping segmentation probabilities to native grid…');
+    const finalized = await finalizeAuroraSegmentation({
+      seg,
+      prep,
+      nativeVolume,
+      threshold,
+      backprojectProbabilities: backprojectProbabilitiesNode,
+      signal,
+    });
 
     const caseLabel = stemName(basename(t1c));
-    const results = segmentationResults(
-      {
-        labels: finalLabels,
-        wholeMask: finalWholeMask,
-        enhancingMask: finalEnhancingMask,
-        brainMask: prep.preprocessed ? prep.nativeBrainMask : null,
-        dims: finalDims,
-        affine: finalAffine,
-        headerBytes,
-        grid: prep.preprocessed ? 'native' : null,
-      },
-      caseLabel,
-    );
+    const results = segmentationResults(finalized, caseLabel);
 
     const elapsedSeconds = Number(((performance.now() - started) / 1000).toFixed(2));
     const summary = {

@@ -390,6 +390,9 @@ export function regionLabels(logits, voxels, classOrder) {
 
 // Threshold pre-computed (or back-projected) per-region probability maps in regions_class_order.
 export function thresholdRegionProbabilities(probChannels, classOrder) {
+  if (!Array.isArray(classOrder) || !classOrder.length) {
+    throw new Error('regions_class_order must be a non-empty array.');
+  }
   const voxels = probChannels[0]?.length ?? 0;
   const labels = new Uint8Array(voxels);
   for (const [r, label] of classOrder.entries()) {
@@ -471,5 +474,49 @@ export async function segmentGlioma({ volumes, model, runPatch, mirror = true, o
     box,
     windows: count,
     passes,
+  };
+}
+
+/**
+ * Shared post-inference step used by both Node CLI and browser worker so back-projection,
+ * probability thresholding (`model.regions_class_order`), brain mask attachment and output
+ * grid geometry cannot drift apart.
+ */
+export async function finalizeGlioModaSegmentation({
+  seg,
+  prep,
+  model,
+  backprojectProbabilities,
+  signal,
+}) {
+  if (!prep.preprocessed) {
+    return {
+      labels: seg.labels,
+      brainMask: null,
+      dims: seg.dims,
+      affine: seg.affine,
+      headerBytes: null,
+      grid: null,
+    };
+  }
+  if (!seg.probabilities || !seg.probabilities.length) {
+    throw new Error('GlioMODA native back-projection requires atlas region probability channels.');
+  }
+  const nativeProbs = await backprojectProbabilities({
+    channels: seg.probabilities,
+    atlasDims: prep.atlasDims,
+    atlasAffine: prep.atlasAffine,
+    nativeCentreNii: prep.nativeCentreNii,
+    centerToAtlasMatrix: prep.centerToAtlasMatrix,
+    signal,
+  });
+  const labels = thresholdRegionProbabilities(nativeProbs, model.regions_class_order);
+  return {
+    labels,
+    brainMask: prep.nativeBrainMask,
+    dims: prep.nativeCentre.dims,
+    affine: prep.nativeCentre.affine,
+    headerBytes: prep.nativeCentre.headerBytes ?? null,
+    grid: 'native',
   };
 }

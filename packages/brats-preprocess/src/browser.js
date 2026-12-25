@@ -12,7 +12,10 @@ import { runMindgrab } from '@neurodesk/brain-extraction/mindgrab';
 import mindgrabPackage from '@brainchop/core/package.json' with { type: 'json' };
 import { SRI24_TEMPLATE } from './template.js';
 import { decidePreprocessing } from './detect.js';
+import { readNativeNiftiAsync } from './nifti.js';
 import { backprojectLabelsNearest, backprojectProbabilities, preprocessForBrats } from './pipeline.js';
+
+export { readNativeNiftiAsync as readNativeNiftiBrowser };
 
 let greedyReady = null;
 let cachedBetRuntime = null;

@@ -4,14 +4,14 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { decodeNiftiBuffer, parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
 import { fetchModel } from "@neurodesk/webapp-components/worker";
 import { withBackendChoice } from "@neurodesk/runtime-support/mindgrab/backend";
 import {
   backprojectProbabilitiesBrowser,
   preprocessForBratsBrowser,
+  readNativeNiftiBrowser,
 } from "@neurodesk/brats-preprocess/browser";
-import { checkAtlasGrid, segmentGlioma, thresholdRegionProbabilities } from "@neurodesk/gliomoda";
+import { checkAtlasGrid, finalizeGlioModaSegmentation, segmentGlioma } from "@neurodesk/gliomoda";
 import { modelById } from "@neurodesk/gliomoda/models";
 
 ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
@@ -71,11 +71,9 @@ self.onmessage = async ({ data: job }) => {
 
     progress(0, "Reading the images…");
     const nativeVolumes = {};
-    const nativeHeaders = {};
     for (const role of model.channels) {
-      const parsed = parseNiftiVolume(await decodeNiftiBuffer(await job.files[role].arrayBuffer()));
-      nativeVolumes[role] = { data: parsed.imageData, dims: parsed.dims, affine: parsed.affine };
-      nativeHeaders[role] = parsed.headerBytes;
+      const file = job.files[role];
+      nativeVolumes[role] = await readNativeNiftiBrowser(await file.arrayBuffer(), { label: file.name || `${role}.nii` });
     }
 
     const prep = await preprocessForBratsBrowser({
@@ -134,38 +132,28 @@ self.onmessage = async ({ data: job }) => {
       });
     }
 
-    let labels = result.labels;
-    let outDims = result.dims;
-    let outAffine = result.affine;
-    let headerBytes = null;
-    const brainMask = prep.preprocessed ? prep.nativeBrainMask : null;
-
     if (prep.preprocessed) {
       progress(0.92, "Mapping segmentation probabilities to native grid…");
-      const nativeChannels = await backprojectProbabilitiesBrowser({
-        channels: result.probabilities,
-        atlasDims: prep.atlasDims,
-        atlasAffine: prep.atlasAffine,
-        nativeCentreNii: prep.nativeCentreNii,
-        centerToAtlasMatrix: prep.centerToAtlasMatrix,
-      });
-      labels = thresholdRegionProbabilities(nativeChannels, model.regionsClassOrder);
-      outDims = prep.nativeCentre.dims;
-      outAffine = prep.nativeCentre.affine;
-      headerBytes = nativeHeaders[prep.centreRole] ?? null;
     }
+    const finalized = await finalizeGlioModaSegmentation({
+      seg: result,
+      prep,
+      model,
+      backprojectProbabilities: backprojectProbabilitiesBrowser,
+    });
 
-    const transfers = [labels.buffer];
-    if (brainMask) transfers.push(brainMask.buffer);
-    if (headerBytes) transfers.push(headerBytes);
+    const transfers = [finalized.labels.buffer];
+    if (finalized.brainMask) transfers.push(finalized.brainMask.buffer);
+    if (finalized.headerBytes) transfers.push(finalized.headerBytes);
 
     self.postMessage({
       type: "result",
-      labels,
-      brainMask,
-      dims: outDims,
-      affine: outAffine,
-      headerBytes,
+      labels: finalized.labels,
+      brainMask: finalized.brainMask,
+      dims: finalized.dims,
+      affine: finalized.affine,
+      headerBytes: finalized.headerBytes,
+      grid: finalized.grid,
       centreRole: prep.centreRole,
       preprocessed: prep.preprocessed,
       qc: prep.qc,

@@ -271,6 +271,13 @@ export async function preprocessForBrats({
   const centreRole = selectCentreRole(activeRoles);
 
   const selectedVolumes = Object.fromEntries(activeRoles.map((r) => [r, volumes[r]]));
+  const inputWarnings = [];
+  for (const role of activeRoles) {
+    for (const w of selectedVolumes[role]?.warnings ?? []) {
+      inputWarnings.push(w);
+      onLog(`Warning: ${w}`);
+    }
+  }
   const decision = decidePreprocessing({ volumes: selectedVolumes, mode, skullStrip });
   onLog(`Preprocessing (${mode}): ${decision.reason}`);
 
@@ -289,7 +296,7 @@ export async function preprocessForBrats({
         centre_sequence: centreRole,
         skull_strip_method: 'none',
         output_grid: 'atlas',
-        warnings: [],
+        warnings: inputWarnings,
       },
     };
   }
@@ -464,6 +471,9 @@ export async function preprocessForBrats({
     coregMetrics,
   });
   for (const w of qc.warnings) onLog(`Warning: ${w}`);
+  if (inputWarnings.length) {
+    qc.warnings = [...inputWarnings, ...qc.warnings];
+  }
   onProgress(1, 'Preprocessing complete');
 
   return {

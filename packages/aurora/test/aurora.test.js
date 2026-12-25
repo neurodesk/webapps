@@ -6,6 +6,7 @@ import {
   checkLogits,
   checkPreparedGrid,
   densePatchOrigins,
+  finalizeAuroraSegmentation,
   monaiGaussianWeights,
   monaiToNiftiFloat32,
   monaiToNiftiUint8,
@@ -253,4 +254,54 @@ test('returnProbabilities matches direct postprocessLogits and supports native g
   // Verify float32 MONAI reorder matches uint8 reorder on non-cubic dims
   const f32 = Float32Array.from([1, 2, 3, 4, 5, 6]);
   assert.deepEqual(Array.from(monaiToNiftiFloat32(f32, [2, 3, 1])), [1, 4, 2, 5, 3, 6]);
+});
+
+test('finalizeAuroraSegmentation preserves NIfTI probability order on non-cubic grids without double-transposing', async () => {
+  const dims = [8, 10, 6];
+  const nvox = 8 * 10 * 6;
+  const data = new Float32Array(nvox);
+  // Put an asymmetric 2x2x2 bright block at NIfTI (x=5..6, y=1..2, z=3..4) so any transpose bug shifts it.
+  const targetIdx = 6 + 8 * (2 + 10 * 4);
+  for (let z = 3; z <= 4; z++) {
+    for (let y = 1; y <= 2; y++) {
+      for (let x = 5; x <= 6; x++) {
+        data[x + 8 * (y + 10 * z)] = 100;
+      }
+    }
+  }
+  const seg = await segmentMetastasis({
+    volume: { data, dims, affine: IDENTITY_AFFINE },
+    model: { patch: [6, 6, 6], overlap: 0.5 },
+    skipGridCheck: true,
+    returnProbabilities: true,
+    runPatch: async (tile) => {
+      const n = tile.length;
+      const out = new Float32Array(2 * n);
+      for (let i = 0; i < n; i++) {
+        const jitter = (i % 7) * 0.01;
+        out[i] = (tile[i] > 0.5 ? 5 : -5) + jitter;
+        out[n + i] = (tile[i] > 0.5 ? 5 : -5) + jitter;
+      }
+      return out;
+    },
+  });
+  const brainMask = new Uint8Array(nvox).fill(1);
+  const finalized = await finalizeAuroraSegmentation({
+    seg,
+    prep: {
+      preprocessed: true,
+      atlasDims: dims,
+      atlasAffine: IDENTITY_AFFINE,
+      nativeCentreNii: new Uint8Array(0),
+      centerToAtlasMatrix: '',
+      nativeBrainMask: brainMask,
+    },
+    nativeVolume: { dims, affine: IDENTITY_AFFINE, headerBytes: null },
+    threshold: 0.5,
+    backprojectProbabilities: async ({ channels }) => channels,
+  });
+  assert.equal(finalized.grid, 'native');
+  assert.equal(finalized.labels[targetIdx], 2);
+  assert.equal(finalized.labels[0], 0);
+  assert.deepEqual(finalized.labels, seg.labels);
 });

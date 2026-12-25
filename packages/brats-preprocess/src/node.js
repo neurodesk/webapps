@@ -20,7 +20,12 @@ import { runMindgrab } from '@neurodesk/brain-extraction/mindgrab';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import mindgrabPackage from '@brainchop/core/package.json' with { type: 'json' };
 import { SRI24_TEMPLATE } from './template.js';
+import { readNativeNifti } from './nifti.js';
 import { backprojectLabelsNearest, backprojectProbabilities, preprocessForBrats } from './pipeline.js';
+
+export function readNativeNiftiNode(bytes, label = 'volume.nii') {
+  return readNativeNifti(bytes, { label, decompress: (buf) => gunzipSync(buf) });
+}
 
 export const PREPROCESS_ASSETS = Object.freeze([
   Object.freeze({ id: 'sri24-template', ...SRI24_TEMPLATE }),

@@ -4,18 +4,17 @@
 import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { decodeNiftiBuffer, parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
 import { fetchModel } from "@neurodesk/webapp-components/worker";
 import { withBackendChoice } from "@neurodesk/runtime-support/mindgrab/backend";
 import {
   backprojectProbabilitiesBrowser,
   preprocessForBratsBrowser,
+  readNativeNiftiBrowser,
 } from "@neurodesk/brats-preprocess/browser";
 import {
   checkPreparedGrid,
-  monaiToNiftiFloat32,
+  finalizeAuroraSegmentation,
   segmentMetastasis,
-  thresholdProbabilities,
 } from "@neurodesk/aurora";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/aurora/models";
 
@@ -74,13 +73,7 @@ self.onmessage = async ({ data: job }) => {
     const started = performance.now();
 
     progress(0, "Reading T1c image…");
-    const parsed = parseNiftiVolume(await decodeNiftiBuffer(await job.file.arrayBuffer()));
-    const nativeVolume = {
-      data: parsed.imageData,
-      dims: parsed.dims,
-      affine: parsed.affine,
-    };
-    const { headerBytes } = parsed;
+    const nativeVolume = await readNativeNiftiBrowser(await job.file.arrayBuffer(), { label: job.file.name || "t1c.nii" });
 
     const prep = await preprocessForBratsBrowser({
       volumes: { t1c: nativeVolume },
@@ -139,44 +132,32 @@ self.onmessage = async ({ data: job }) => {
       });
     }
 
-    let labels = result.labels;
-    let wholeMask = result.wholeMask;
-    let enhancingMask = result.enhancingMask;
-    let outDims = result.dims;
-    let outAffine = result.affine;
-    const brainMask = prep.preprocessed ? prep.nativeBrainMask : null;
-
     if (prep.preprocessed) {
       progress(0.92, "Mapping segmentation probabilities to native grid…");
-      const [atlasWhole, atlasEnh] = result.probabilities.map((ch) => monaiToNiftiFloat32(ch, result.dims));
-      const [nativeWhole, nativeEnh] = await backprojectProbabilitiesBrowser({
-        channels: [atlasWhole, atlasEnh],
-        atlasDims: prep.atlasDims,
-        atlasAffine: prep.atlasAffine,
-        nativeCentreNii: prep.nativeCentreNii,
-        centerToAtlasMatrix: prep.centerToAtlasMatrix,
-      });
-      const thresholded = thresholdProbabilities(nativeWhole, nativeEnh, job.threshold);
-      labels = thresholded.labels;
-      wholeMask = thresholded.wholeMask;
-      enhancingMask = thresholded.enhancingMask;
-      outDims = nativeVolume.dims;
-      outAffine = nativeVolume.affine;
     }
+    const finalized = await finalizeAuroraSegmentation({
+      seg: result,
+      prep,
+      nativeVolume,
+      threshold: job.threshold,
+      backprojectProbabilities: backprojectProbabilitiesBrowser,
+    });
 
-    const transfers = [labels.buffer, wholeMask.buffer, enhancingMask.buffer, headerBytes];
-    if (brainMask) transfers.push(brainMask.buffer);
+    const transfers = [finalized.labels.buffer, finalized.wholeMask.buffer, finalized.enhancingMask.buffer];
+    if (finalized.headerBytes) transfers.push(finalized.headerBytes);
+    if (finalized.brainMask) transfers.push(finalized.brainMask.buffer);
 
     self.postMessage(
       {
         type: "result",
-        labels,
-        wholeMask,
-        enhancingMask,
-        brainMask,
-        dims: outDims,
-        affine: outAffine,
-        headerBytes,
+        labels: finalized.labels,
+        wholeMask: finalized.wholeMask,
+        enhancingMask: finalized.enhancingMask,
+        brainMask: finalized.brainMask,
+        dims: finalized.dims,
+        affine: finalized.affine,
+        headerBytes: finalized.headerBytes,
+        grid: finalized.grid,
         preprocessed: prep.preprocessed,
         qc: prep.qc,
         provenance: {
