@@ -765,7 +765,9 @@ jobs:
           }
           mkdir -p .e2e/cache
           artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RECORDINGS&per_page=100") || run_live
-          id=$(jq -r --arg branch "$GITHUB_REF_NAME" '[.artifacts[] | select(.expired | not) | select(.workflow_run | .head_repository_id == .repository_id and (.head_branch == "main" or .head_branch == $branch))] | max_by(.created_at).id // empty' <<< "$artifacts") || run_live
+          # The newest run comes first: a re-run of an older run uploads later, but tested an
+          # older site. `input` fails on an empty reply, which jq would otherwise accept.
+          id=$(jq -nr --arg branch "$GITHUB_REF_NAME" --argjson repository "$GITHUB_REPOSITORY_ID" '[input.artifacts[] | select(.expired | not) | select(.workflow_run | .head_repository_id == $repository and (.head_branch == "main" or .head_branch == $branch))] | max_by([.workflow_run.id, .created_at]).id // empty' <<< "$artifacts") || run_live
           if [ -n "$id" ]; then
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/agent-recordings.zip" || run_live
             unzip -q "$RUNNER_TEMP/agent-recordings.zip" -d .e2e/cache || run_live
@@ -801,8 +803,10 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+      # A run of some apps on main can finish after a nightly it overlapped, so it uploads
+      # nothing: its set would replace the complete one.
       - name: Keep the recorded steps for the next run
-        if: ${{ !cancelled() && steps.recorded.outputs.keep == 'true' }}
+        if: ${{ !cancelled() && steps.recorded.outputs.keep == 'true' && (github.ref_name != 'main' || !inputs.agentic_apps) }}
         uses: actions/upload-artifact@v7
         with:
           name: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}
