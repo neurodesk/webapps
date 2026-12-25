@@ -16,12 +16,21 @@ const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SSN_VALUE_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/;
-const EMAIL_VALUE_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
+const EMAIL_VALUE_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/;
 const PHONE_VALUE_RE = /(?:\+?1[-.\s]?)?\(\d{3}\)[-.\s]?\d{3}[-.\s]\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/;
 const LONG_INT_ID_RE = /^\d{6,}$/;
 
-// Identifier and direct person-name columns whose raw values should never be echoed in top-value frequency lists
-const IDENTIFIER_COL_RE = /(?:^id$|[_-]id$|^(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har)(?:[_-]?(?:id|nbr|num|number|no|key|uuid|guid))?$|[_-](?:nbr|uuid|guid)$|person_source_value|provider_source_value|(?:^|[_-])(?:mrn|ssn|social_?security|email|e_?mail|phone|telephone|mobile|cell|fax|address|street|drivers?|passport|license|national_?id|tax_?id|ip_?address|dob|birth_?date|birthdate|birth_?datetime)(?:$|[_-])|(?:^|[_-])(?:first|last|middle|full|given|family|maiden|sur|patient|person|subject|member|owner|subscriber|guardian|contact|spouse|parent|mother|father|provider|physician|doctor|clinician|nurse|attending)[_-]?name$|^(?:first|last|middle|maiden|fname|lname|mname)$)/i;
+// Identifier and direct person-name columns whose raw values should never be echoed in top-value frequency lists.
+// Preserves unanchored matches for concatenated and numbered forms (e.g. address1, homephone, mrn2, patient_name_1).
+const IDENTIFIER_COL_RE = /(?:^id$|[_-]id(?:[_-]?\d+)?$|^(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har)(?:[_-]?(?:id|nbr|num|number|no|key|code|uuid|guid))?(?:[_-]?\d+)?$|[_-](?:nbr|uuid|guid)(?:[_-]?\d+)?$|person_source_value|provider_source_value|mrn|ssn|social_?security|e_?mail|phone|telephone|mobile|address|street|patient_?name|first_?name|last_?name|full_?name|middle_?name|given_?name|family_?name|maiden_?name|sur_?name|(?:^|[_-])(?:cell|fax|drivers?|passport|license|national_?id|tax_?id|ip_?address|dob|birth_?date|birthdate|birth_?datetime)(?:$|[_-]|\d)|(?:^|[_-])(?:person|subject|member|owner|subscriber|guardian|contact|spouse|parent|mother|father|provider|physician|doctor|clinician|nurse|attending)[_-]?name(?:$|[_-]|\d)|^(?:first|last|middle|maiden|fname|lname|mname)(?:[_-]?\d+)?$)/i;
+
+// Standard OMOP vocabulary enumeration columns (e.g. SNOMED, Condition) that retain frequencies on vocabulary tables
+const VOCAB_METADATA_ID_COLS = new Set([
+  'domain_id',
+  'vocabulary_id',
+  'concept_class_id',
+  'relationship_id',
+]);
 
 // Reference vocabulary / organizational tables where bare `name` is non-person metadata
 const NON_PHI_BARE_NAME_TABLES = new Set([
@@ -49,15 +58,35 @@ const NUMERIC_MEASURE_COL_RE = /(?:cost|charge|amount|price|revenue|salary|incom
 const REFERENCE_CODE_TABLE_RE = /(?:^|[_-])(?:concept|vocab|vocabulary|domain|relationship|code|dict|dictionary|lookup|ref|reference|terminology|mapping|catalog|catalogue|snomed|loinc|icd|rxnorm|ndc|atc|cpt|hcpcs|drug_strength|metadata|cdm_source)(?:$|[_-])/i;
 const CLINICAL_CODE_PREFIX_RE = /^(?:icd|snomed|loinc|ndc|atc|rxnorm|cpt|hcpcs|drg)/i;
 const CLINICAL_CODE_SUFFIX_RE = /(?:^|[_-])code$/i;
-const ENTITY_KEY_NAME_RE = /(?:^id$|[_-]id$|patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har|nbr|uuid|guid)/i;
+const ENTITY_CODE_COL_RE = /^(?:patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat)[_-]?code(?:[_-]?\d+)?$/i;
+const ENTITY_KEY_NAME_RE = /(?:^id$|[_-]id(?:[_-]?\d+)?$|patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har|nbr|uuid|guid)/i;
 const ENTITY_TABLE_RE = /(?:patient|person|subject|member|encounter|visit|admit|admission|stay|icu|provider|clinician|account|claim|payer_transition|beneficiary|enrollee|user|client)/i;
 
 function isClinicalCodeColumn(colName) {
   const lower = String(colName).toLowerCase();
   if (lower === 'person_source_value' || lower === 'provider_source_value') return false;
+  if (ENTITY_CODE_COL_RE.test(lower)) return false;
   return CLINICAL_CODE_SUFFIX_RE.test(lower)
     || CLINICAL_CODE_PREFIX_RE.test(lower)
     || lower.endsWith('_source_value');
+}
+
+function isStrongIdentifierValue(trimmed, colType) {
+  if (colType === 'string') {
+    return UUID_RE.test(trimmed) || (trimmed.length >= 5 && !/^\d{1,4}$/.test(trimmed));
+  }
+  if (colType === 'integer') {
+    return /^\d{5,}$/.test(trimmed);
+  }
+  return false;
+}
+
+function isRawPhiValue(trimmed, isRefTable) {
+  if (!isRefTable && UUID_RE.test(trimmed)) return true;
+  if (SSN_VALUE_RE.test(trimmed)) return true;
+  if (trimmed.includes('@') && EMAIL_VALUE_RE.test(trimmed)) return true;
+  if (PHONE_VALUE_RE.test(trimmed)) return true;
+  return false;
 }
 
 const KEY_CANDIDATE_COL_RE = /(?:^id$|[_-]id$|key|code|mrn|nbr|num|uuid|guid|patient|person|subject|encounter|visit|member|account)/i;
@@ -195,22 +224,24 @@ function sqlCommentSafe(value) {
 }
 
 function isNonTrivialKeyPool(col) {
-  if (col.freq.size < 2) return false;
+  if (col.freq.size < 1) return false;
+  if (col.freq.size === 1) {
+    if (col.censorReason !== 'identifier-name' && col.censorReason !== 'uuid') return false;
+    const [onlyKey] = col.freq.keys();
+    return isStrongIdentifierValue(onlyKey.trim(), col.type);
+  }
   if (col.type === 'string') {
     let longCount = 0;
     for (const key of col.freq.keys()) {
-      const trimmed = key.trim();
-      if (UUID_RE.test(trimmed) || (trimmed.length >= 5 && !/^\d{1,4}$/.test(trimmed))) {
-        longCount += 1;
-      }
+      if (isStrongIdentifierValue(key.trim(), 'string')) longCount += 1;
     }
     return longCount / col.freq.size >= 0.8;
   }
   if (col.type === 'integer') {
-    if (col.freq.size < 5) return false;
+    if (col.freq.size < 5 && col.censorReason !== 'identifier-name') return false;
     let largeCount = 0;
     for (const key of col.freq.keys()) {
-      if (/^\d{5,}$/.test(key.trim())) largeCount += 1;
+      if (isStrongIdentifierValue(key.trim(), 'integer')) largeCount += 1;
     }
     return largeCount / col.freq.size >= 0.8;
   }
@@ -289,7 +320,7 @@ export function scanSourceSchema(bundle, params = {}) {
         sampleVals.push(s);
         freq.set(s, (freq.get(s) ?? 0) + 1);
         if (UUID_RE.test(trimmed)) uuidCount += 1;
-        if (!hasSsnOrEmail && (SSN_VALUE_RE.test(trimmed) || EMAIL_VALUE_RE.test(trimmed))) {
+        if (!hasSsnOrEmail && (SSN_VALUE_RE.test(trimmed) || (trimmed.includes('@') && EMAIL_VALUE_RE.test(trimmed)))) {
           hasSsnOrEmail = true;
         }
         if (PHONE_VALUE_RE.test(trimmed)) phoneCount += 1;
@@ -308,13 +339,15 @@ export function scanSourceSchema(bundle, params = {}) {
         && (KEY_CANDIDATE_COL_RE.test(colName) || (nonNull >= 5 && isUuidCol));
       if (isKey) keyCandidates += 1;
 
-      const isBarePersonName = colName.toLowerCase() === 'name' && !NON_PHI_BARE_NAME_TABLES.has(lowerTable);
+      const lowerCol = colName.toLowerCase();
+      const isBarePersonName = lowerCol === 'name' && !NON_PHI_BARE_NAME_TABLES.has(lowerTable);
       const isRefTable = REFERENCE_CODE_TABLE_RE.test(lowerTable);
+      const isVocabMetadataId = isRefTable && VOCAB_METADATA_ID_COLS.has(lowerCol);
       const isCodeCol = isClinicalCodeColumn(colName);
       let censorReason = null;
-      if (IDENTIFIER_COL_RE.test(colName) || isBarePersonName) {
+      if ((IDENTIFIER_COL_RE.test(colName) && !isVocabMetadataId) || isBarePersonName) {
         censorReason = 'identifier-name';
-      } else if (isUuidCol) {
+      } else if (isUuidCol && !isRefTable) {
         censorReason = 'uuid';
       } else if (hasSsnOrEmail) {
         censorReason = 'phi-pattern';
@@ -376,9 +409,17 @@ export function scanSourceSchema(bundle, params = {}) {
         if (col.censorReason || col.isRefTable || col.isCodeCol) continue;
         if (col.nonNull === 0 || (col.type !== 'string' && col.type !== 'integer')) continue;
         if (NUMERIC_MEASURE_COL_RE.test(col.colName)) continue;
-        if (col.distinct < 2) continue;
+        if (col.distinct < 1) continue;
         for (const pool of censoredKeyPools) {
           if (pool.type !== col.type) continue;
+          if (col.distinct === 1) {
+            const [onlyKey] = col.freq.keys();
+            if (pool.freq.has(onlyKey) && isStrongIdentifierValue(onlyKey.trim(), col.type)) {
+              col.censorReason = `foreign-key (${pool.tableName}.${pool.colName})`;
+              break;
+            }
+            continue;
+          }
           let matchedDistinct = 0;
           for (const key of col.freq.keys()) {
             if (pool.freq.has(key)) matchedDistinct += 1;
@@ -396,7 +437,7 @@ export function scanSourceSchema(bundle, params = {}) {
   for (const { tableName, tbl, rowCount, sampleLen, targetTable, cols } of profiledTables) {
     const colSpecs = [];
     for (const col of cols) {
-      const { colName, freq, nonNull, missing, type, dateFormat, distinct, isKey, censorReason } = col;
+      const { colName, freq, nonNull, missing, type, dateFormat, distinct, isKey, isRefTable, censorReason } = col;
       const isIdentifierColumn = Boolean(censorReason);
       const safeTop = [];
       if (isIdentifierColumn) {
@@ -405,7 +446,12 @@ export function scanSourceSchema(bundle, params = {}) {
       } else {
         const sortedFreq = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
         let censoredCount = 0;
+        let phiOmitted = false;
         for (const [val, cnt] of sortedFreq) {
+          if (isRawPhiValue(val.trim(), isRefTable)) {
+            phiOmitted = true;
+            continue;
+          }
           if (isSuppressedCount(cnt, minCellCount)) {
             censoredCount += 1;
             continue;
@@ -415,8 +461,11 @@ export function scanSourceSchema(bundle, params = {}) {
             safeTop.push(`${safeVal} (${cnt})`);
           }
         }
+        if (phiOmitted && safeTop.length < maxValuesPerColumn) {
+          safeTop.push('[PHI/UUID values omitted]');
+        }
         if (!safeTop.length && distinct > 0) {
-          safeTop.push(minCellCount > 0 ? `[all ${distinct} distinct values <${minCellCount}]` : '—');
+          safeTop.push(phiOmitted ? '[PHI/UUID values omitted]' : (minCellCount > 0 ? `[all ${distinct} distinct values <${minCellCount}]` : '—'));
         } else if (censoredCount > 0 && safeTop.length < maxValuesPerColumn) {
           safeTop.push(`+${censoredCount} rare (<${minCellCount})`);
         }
@@ -492,7 +541,7 @@ export function scanSourceSchema(bundle, params = {}) {
 
   const censoredColLabels = censoredColumns.map(c => `${c.table}.${c.column}`);
   const censoredPreview = censoredColLabels.length > 12
-    ? `${censoredColLabels.slice(0, 12).join(', ')} (+${censoredColLabels.length - 12} more)`
+    ? `${censoredColLabels.slice(0, 12).join(', ')} (+${censoredColLabels.length - 12} more; full list in mapping JSON)`
     : censoredColLabels.join(', ');
   const censorSummary = censoredColumns.length
     ? ` Censored ${censoredColumns.length} identifier column(s) (${censoredPreview}); review remaining columns before sharing.`

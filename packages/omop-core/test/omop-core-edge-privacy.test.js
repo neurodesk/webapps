@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strToU8 } from 'fflate';
 import { loadOmopFiles } from '../src/loader.js';
-import { runNoteDeidAudit, scrubClinicalNoteText } from '../src/note-deid.js';
+import { extractSafeNoteYear, runNoteDeidAudit, scrubClinicalNoteText } from '../src/note-deid.js';
 import { scanSourceSchema } from '../src/source-scan.js';
 import {
   applyComplementarySuppression,
@@ -556,4 +556,179 @@ test('disclosure audit uses per-person reference year for date-shifted (MIMIC) a
   assert.equal(mixedRes.details.dateShiftedEpoch, true);
   assert.equal(mixedRes.details.dateShiftedPersons, '10');
   assert.equal(mixedRes.details.agesOver89, '12');
+});
+
+test('disclosure audit hides primary/secondary split, aligns k-anonymity with exported birth years, preserves sentinel dates and suppresses small complements', () => {
+  const yr = new Date().getUTCFullYear();
+
+  // 1) Published report must NOT expose primary/secondary breakdown (which on [4,4,0,...] with total=8 would prove both cells are 4)
+  const pairRows = [];
+  for (let i = 1; i <= 4; i += 1) pairRows.push([i, 8532, yr - 25, 8527, 0]); // Female <30: 4
+  for (let i = 5; i <= 8; i += 1) pairRows.push([i, 8532, yr - 40, 8527, 0]); // Female 30-49: 4
+  const pairRes = runDisclosureAudit({
+    tableNames: ['person'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], pairRows),
+    },
+  }, { minCellCount: 5, randomSeed: 1 });
+  assert.equal('Suppressed Cells (1° / 2°)' in pairRes.stats, false);
+  assert.equal('primarySuppressedCells' in pairRes.details, false);
+  assert.equal('secondarySuppressedCells' in pairRes.details, false);
+  assert.ok(!/primary\s*\(\d+\)/i.test(pairRes.note), 'Note must not publish primary vs secondary suppression counts');
+  assert.equal(Number(pairRes.stats['Suppressed Cells']), pairRes.details.suppressedCells);
+
+  // 2) Shifted persons top-coded to distinct exported birth years (2031..2035) must report minK=1 and riskyPersons=5
+  const topCodePRows = [];
+  const topCodeORows = [];
+  for (let i = 1; i <= 5; i += 1) {
+    topCodePRows.push([i, 8532, 2030, 8527, 0]);
+    topCodeORows.push([i, i, `2115-01-01`, `${2120 + i}-06-01`, 32817]);
+  }
+  const topCodeRes = runDisclosureAudit({
+    tableNames: ['person', 'observation_period'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], topCodePRows),
+      observation_period: makeTable(['observation_period_id', 'person_id', 'observation_period_start_date', 'observation_period_end_date', 'period_type_concept_id'], topCodeORows),
+    },
+  }, { minCellCount: 0, kThreshold: 5, generalizeBirthYear: true, maxDateShiftDays: 0, randomSeed: 1 });
+  assert.equal(topCodeRes.details.minK, '1');
+  assert.equal(topCodeRes.details.riskyPersons, '5');
+
+  // 3) Open-ended observation period (2110..9999-12-31) must NOT mask a later clinical measurement in 2126,
+  //    and sentinel dates must NEVER be shifted (nor overflow into '+010000') in deidObsCsv
+  const openEndBundle = {
+    tableNames: ['person', 'observation_period', 'measurement'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], [
+        [1, 8532, 2031, 8527, 0],
+      ]),
+      observation_period: makeTable(['observation_period_id', 'person_id', 'observation_period_start_date', 'observation_period_end_date', 'period_type_concept_id'], [
+        [1, 1, '2110-01-01', '9999-12-31', 32817],
+      ]),
+      measurement: makeTable(['measurement_id', 'person_id', 'measurement_concept_id', 'measurement_date'], [
+        [1, 1, 3004501, '2126-05-10'],
+      ]),
+    },
+  };
+  for (const seed of [1, 2, 3, 4]) {
+    const openRes = runDisclosureAudit(openEndBundle, {
+      minCellCount: 0,
+      generalizeBirthYear: false,
+      maxDateShiftDays: 30,
+      randomSeed: seed,
+    });
+    assert.equal(openRes.details.agesOver89, '1', 'Person born 2031 with measurement in 2126 is age 95 (>89)');
+    assert.ok(openRes.deidPersonCsv.includes(',2036,'), 'Age 95 at 2126 must top-code birth year to 2036');
+    assert.ok(!openRes.deidObsCsv.includes('9999-'), `Seed ${seed} must never emit shifted 9999 sentinel date`);
+    assert.ok(!openRes.deidObsCsv.includes('+010000'), `Seed ${seed} must never overflow year 9999`);
+  }
+
+  // 4) Birth-year anomaly count must suppress small complements (5 of 6 -> complement is 1 < 5)
+  const compPRows = [];
+  for (let i = 1; i <= 5; i += 1) compPRows.push([i, 8532, yr + 20, 8527, 0]);
+  compPRows.push([6, 8532, yr - 40, 8527, 0]);
+  const compRes = runDisclosureAudit({
+    tableNames: ['person'],
+    tables: {
+      person: makeTable(['person_id', 'gender_concept_id', 'year_of_birth', 'race_concept_id', 'ethnicity_concept_id'], compPRows),
+    },
+  }, { minCellCount: 5, randomSeed: 1 });
+  assert.equal(compRes.details.birthYearAfterRef, '[suppressed]');
+  const anomalyRow = compRes.rows.find(r => r[1] === 'Data quality: Birth year after reference date');
+  assert.ok(anomalyRow);
+  assert.equal(anomalyRow[4], '[suppressed]', 'Finding row must suppress birth-year anomaly when complement < minCellCount');
+});
+
+test('source-scan censors concatenated/numbered identifier columns, omits individual UUIDs, catches single-value FKs and patient_code, and runs in linear time', async () => {
+  const repeatedUuid = '277e995d-a4a3-1d51-9deb-c4f147240479';
+  const phiRows = ['address1,homephone,mrn2,patient_name_1,patient_code,mixed_col'];
+  for (let i = 0; i < 10; i += 1) {
+    phiRows.push(`12 Baker Street,0455123456,ABC1234,Jane Smith,PAT998877,${i < 5 ? repeatedUuid : 'unknown'}`);
+  }
+  const singleFkRows = ['alias_ref,status'];
+  for (let i = 0; i < 10; i += 1) {
+    singleFkRows.push('PAT998877,active');
+  }
+  const vocabRows = ['concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,concept_code'];
+  for (let i = 0; i < 10; i += 1) {
+    vocabRows.push(`${1000 + i},Term ${i},Condition,SNOMED,Clinical Finding,C${i}`);
+  }
+  const bundle = await loadOmopFiles([
+    makeFile('intake.csv', phiRows.join('\n')),
+    makeFile('linked.csv', singleFkRows.join('\n')),
+    makeFile('concept.csv', vocabRows.join('\n')),
+  ]);
+
+  const scan = scanSourceSchema(bundle, { minCellCount: 5 });
+  const topIdx = scan.headers.indexOf('top_values_censored');
+  const getTop = (tbl, col) => scan.rows.find(r => r[0] === tbl && r[1] === col)?.[topIdx];
+
+  for (const col of ['address1', 'homephone', 'mrn2', 'patient_name_1', 'patient_code']) {
+    assert.equal(getTop('intake', col), '[identifier values omitted]', `Column ${col} must be censored`);
+  }
+  assert.equal(getTop('linked', 'alias_ref'), '[identifier values omitted]', 'Single-value FK matching patient_code pool must be censored');
+  assert.ok(!scan.csv.includes('12 Baker Street'));
+  assert.ok(!scan.csv.includes('0455123456'));
+  assert.ok(!scan.csv.includes('ABC1234'));
+  assert.ok(!scan.csv.includes('Jane Smith'));
+  assert.ok(!scan.csv.includes('PAT998877'));
+  assert.ok(!scan.csv.includes(repeatedUuid), 'Individual UUID in mixed column must be omitted from frequency output');
+  assert.ok(!scan.transferCsv.includes(repeatedUuid));
+  assert.ok(getTop('intake', 'mixed_col').includes('unknown (5)'), 'Non-PHI value in mixed column stays visible');
+  assert.ok(getTop('concept', 'domain_id').includes('Condition (10)'), 'Vocabulary domain_id retains frequencies');
+  assert.ok(getTop('concept', 'vocabulary_id').includes('SNOMED (10)'), 'Vocabulary vocabulary_id retains frequencies');
+
+  // Linear-time adversarial email input guard (no quadratic backtracking)
+  const longDotted = `${'a.'.repeat(8000)}b`;
+  const perfBundle = {
+    tableNames: ['notes'],
+    tables: { notes: makeTable(['comment'], [[longDotted], [longDotted]]) },
+  };
+  const t0 = performance.now();
+  scanSourceSchema(perfBundle, { minCellCount: 5 });
+  assert.ok(performance.now() - t0 < 500, 'Adversarial dotted string must scan in linear time');
+});
+
+test('note-deid covers attached/spaced MRNs, international phones, initials/particles, shifted years, uppercase streets, calendar validation, clinical exclusions and linear age performance', () => {
+  const redactCases = [
+    ['MRN1234567 seen in clinic.', '[REDACTED_MRN]', '1234567'],
+    ['MRN:         1234567 admitted.', '[REDACTED_MRN]', '1234567'],
+    ['Call +442079460958 for records.', '[REDACTED_PHONE]', '79460958'],
+    ['Call +44 (0)20 7946 0958 today.', '[REDACTED_PHONE]', '7946'],
+    ['Signed: J. Müller, MD', '[REDACTED_NAME]', 'Müller'],
+    ['Signed: María del Río, MD', '[REDACTED_NAME]', 'Río'],
+    ['Visit 2150-03-05 scheduled.', '[REDACTED_DATE]', '2150-03-05'],
+    ['Patient is 92f with chest pain.', '[REDACTED_AGE_90+]', '92f'],
+    ['Lives at 123 5TH AVENUE.', '[REDACTED_ADDRESS]', '5TH AVENUE'],
+    ['Seen on 3/5 and 3/6 in clinic.', '[REDACTED_DATE] and [REDACTED_DATE]', '3/6'],
+  ];
+  for (const [input, token, leaked] of redactCases) {
+    const res = scrubClinicalNoteText(input);
+    assert.ok(res.scrubbed.includes(token), `Expected ${token} for "${input}", got "${res.scrubbed}"`);
+    assert.ok(!res.scrubbed.includes(leaked), `Leaked "${leaked}" in "${res.scrubbed}"`);
+  }
+
+  // Clinical exclusions must not be erased
+  const clinicalKeep = [
+    'On 1/2 tablet daily.',
+    'BP 120/90 male noted.',
+    'MR PELVIS WITHOUT CONTRAST.',
+    'Start 500 MG DR daily.',
+  ];
+  for (const text of clinicalKeep) {
+    const res = scrubClinicalNoteText(text);
+    assert.equal(res.phiCount, 0, `False positive on "${text}" -> "${res.scrubbed}"`);
+    assert.equal(res.scrubbed, text);
+  }
+
+  // Named-month calendar validation in extractSafeNoteYear
+  assert.deepEqual(extractSafeNoteYear('29 Feb 2023'), { year: '', unparsed: true });
+  assert.deepEqual(extractSafeNoteYear('31-APR-2023'), { year: '', unparsed: true });
+  assert.deepEqual(extractSafeNoteYear('29 Feb 2024'), { year: '2024', unparsed: false });
+
+  // Linear-time adversarial age-rule input guard (no quadratic backtracking)
+  const advAge = 'age  '.repeat(16000);
+  const t0 = performance.now();
+  scrubClinicalNoteText(advAge);
+  assert.ok(performance.now() - t0 < 500, 'Adversarial age string must scrub in linear time');
 });
