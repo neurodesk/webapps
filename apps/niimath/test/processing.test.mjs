@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  STAGED_INPUT_NAME,
   applyOverlayAppearance,
   classifyCommand,
   clearProcessedViewerState,
   createProcessedOutput,
+  createStagedInputFile,
   ensureSourceVolumeForProcessing,
+  formatNiimathError,
   replaceSourceVolume,
   saveProcessedOutput,
   syncInitialCommand,
@@ -181,12 +182,24 @@ test('ensureSourceVolumeForProcessing always restores the unedited volume before
   assert.deepEqual(afterOverlayVolume.volumes.map((v) => v.id), ['unedited', 'overlay-vol']);
 });
 
-test('staged input filename cannot collide with volume output stem', async () => {
+test('staged input filename cannot collide with volume output stem and missing operands report clearly', () => {
   const stem = (name) => name.replace(/\.nii(\.gz)?$/i, '');
-  const volumeOut = classifyCommand('-add').outName;
-  assert.notEqual(stem(STAGED_INPUT_NAME), stem(volumeOut));
-  const mainSource = await readFile(new URL('../main.js', import.meta.url), 'utf8');
-  assert.match(mainSource, /new File\(\[niiBuffer\],\s*STAGED_INPUT_NAME\)/);
+  const spec = classifyCommand('-add');
+  const staged = createStagedInputFile(new Uint8Array([1, 2, 3]));
+  assert.equal(staged.name, 'input.nii');
+  assert.notEqual(stem(staged.name), stem(spec.outName));
+
+  const missingOperand = formatNiimathError(
+    new Error("niimath exited with code 134: ** failed to find header file for 'image.nii.gz'"),
+    spec,
+  );
+  assert.equal(missingOperand, "Command '-add' is missing an operand.");
+
+  const unrelated = formatNiimathError(
+    new Error("niimath exited with code 134: ** failed to find header file for 'other.nii.gz'"),
+    classifyCommand('-add other.nii.gz'),
+  );
+  assert.match(unrelated, /other\.nii\.gz/);
 });
 
 test('populateMoreCommands aligns the initial command input with dropdown option 0', async () => {

@@ -7,7 +7,6 @@ export const DTI_MAPS = ['FA', 'MD', 'AD', 'RD', 'S0', 'V1x', 'V1y', 'V1z'];
 
 const B0_THRESHOLD = 50;
 const SHELL_TOLERANCE = 50;
-const DTI_MAX_B = 1200;
 
 /**
  * Clusters sorted non-zero b-values within `SHELL_TOLERANCE` (50 s/mm²) so jittered shells
@@ -35,37 +34,17 @@ export function describeShells(bvals) {
   }
   const shells = clusters.map((c) => Math.round(c.meanB / 50) * 50);
   const shellCounts = clusters.map((c) => c.indices.length);
-  const shellByVolume = new Array(bvals.length).fill(0);
-  clusters.forEach((c, idx) => {
-    for (const v of c.indices) shellByVolume[v] = shells[idx];
-  });
-
-  let dtiVolumes = [];
-  let dtiError = null;
-  if (!b0.length) {
-    dtiError = `The tensor fit needs a b0 volume (b < ${B0_THRESHOLD} s/mm²). This data has none.`;
-  } else if (!shells.length) {
-    dtiError = 'The tensor fit needs diffusion-weighted volumes. This data has only b0.';
-  } else {
-    const lowest = shells[0];
-    const maxB = lowest <= DTI_MAX_B ? DTI_MAX_B : lowest;
-    dtiVolumes = Array.from({ length: bvals.length }, (_, i) => i)
-      .filter((i) => bvals[i] < B0_THRESHOLD || shellByVolume[i] <= maxB);
-    if (dtiVolumes.length - b0.length < 6) {
-      const used = shells.filter((s) => s <= maxB).join(', ');
-      dtiError = `The tensor fit needs six or more directions with b ≤ ${maxB} s/mm² (shells ${used}). This data has ${dtiVolumes.length - b0.length}.`;
-      dtiVolumes = [];
-    }
-  }
 
   let noddiError = null;
   if (!b0.length) {
     noddiError = `NODDI needs a b0 volume (b < ${B0_THRESHOLD} s/mm²). This data has none.`;
+  } else if (shells.length === 0) {
+    noddiError = 'NODDI needs two or more non-zero b-value shells. This data has none.';
   } else if (shells.length < 2) {
-    noddiError = `NODDI needs two or more non-zero b-value shells. This data has one (${shells.join(', ')} s/mm²).`;
+    noddiError = `NODDI needs two or more non-zero b-value shells. This data has one (${shells[0]} s/mm²).`;
   }
 
-  return { volumes: bvals.length, b0, shells, shellCounts, dtiVolumes, dtiError, noddiError };
+  return { shells, shellCounts, noddiError };
 }
 
 /** @param source a Response, a Promise of one, an ArrayBuffer/TypedArray or a WebAssembly.Module */
@@ -108,8 +87,14 @@ export async function loadNoddi(source) {
     const v = copyIn(g.bvecs);
     try {
       if (wasm.describe(b.ptr, v.ptr, g.n) !== 0) throw new Error(text());
-      JSON.parse(text());
-      return describeShells(Array.from(g.bvals));
+      const kernel = JSON.parse(text());
+      const js = describeShells(Array.from(g.bvals));
+      return {
+        ...kernel,
+        shells: js.shells,
+        shellCounts: js.shellCounts,
+        noddiError: js.noddiError ?? kernel.noddiError,
+      };
     } finally {
       b.free();
       v.free();

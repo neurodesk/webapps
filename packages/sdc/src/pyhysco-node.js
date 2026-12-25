@@ -100,7 +100,14 @@ function assertMatchingGrids(vol1, vol2) {
   }
   const parts = [];
   if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}° orientation offset`);
-  parts.push(`up to ${maxCornerMm.toFixed(1)} mm at the grid corners`);
+  const cornerText = maxCornerMm >= 0.1
+    ? maxCornerMm.toFixed(1)
+    : maxCornerMm >= 0.01
+      ? maxCornerMm.toFixed(2)
+      : maxCornerMm > 0
+        ? maxCornerMm.toFixed(3)
+        : '0';
+  parts.push(`up to ${cornerText} mm at the grid corners`);
   throw new Error(`Input images share matrix size (${vol1.dims.join('x')}) but their affines differ (${parts.join(', ')}); resample one onto the other's grid first.`);
 }
 

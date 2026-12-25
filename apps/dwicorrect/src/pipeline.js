@@ -419,7 +419,14 @@ export function describeGridDifference(entry, dwi) {
   }
   const parts = [];
   if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}°`);
-  parts.push(`up to ${maxCornerMm.toFixed(1)} mm`);
+  const cornerText = maxCornerMm >= 0.1
+    ? maxCornerMm.toFixed(1)
+    : maxCornerMm >= 0.01
+      ? maxCornerMm.toFixed(2)
+      : maxCornerMm > 0
+        ? maxCornerMm.toFixed(3)
+        : "0";
+  parts.push(`up to ${cornerText} mm`);
   return `grid differs from DWI (${parts.join(", ")}); resample to the DWI grid`;
 }
 
@@ -523,13 +530,11 @@ export function shellLeaveOneOutCorrelations(data, voxels, frames, bvals, mask) 
 }
 
 /**
- * Checks post-correction within-shell alignment and motion consistency.
- * Flags:
- *  - Volumes whose leave-one-out shell correlation dropped after correction (rAfter < rBefore - 0.02)
- *    or remains markedly below the shell median (rAfter < median - 0.06 and rAfter < 0.90), which
- *    happens when motion estimation settles in a split/local minimum.
- *  - Small-scheme series (< 30 DWI volumes) with a large estimated rotation (>= 3 deg) whose
- *    volumes still show residual disagreement (min within-shell correlation < 0.90).
+ * Checks post-correction within-shell alignment.
+ * Flags volumes whose leave-one-out shell correlation dropped after correction
+ * (rAfter < rBefore - 0.02) or remains markedly below the shell median
+ * (rAfter < median - 0.06 and rAfter < 0.90), which happens when motion estimation settles in a
+ * split/local minimum.
  */
 export function assessCorrectionAlignment({ before, after, voxels, frames, bvals, mask, summary }) {
   const beforeMap = before ? shellLeaveOneOutCorrelations(before, voxels, frames, bvals, mask) : new Map();
@@ -555,7 +560,6 @@ export function assessCorrectionAlignment({ before, after, voxels, frames, bvals
       }
     }
   }
-  const dwiCount = afterMap.size;
   const maxRotationDeg = (summary ?? []).reduce(
     (max, row) => Math.max(max, ...row.rotationDegrees.map((deg) => Math.abs(deg))),
     0,
@@ -569,10 +573,7 @@ export function assessCorrectionAlignment({ before, after, voxels, frames, bvals
   if (poorVolumes.length) {
     const list = poorVolumes.slice(0, 5).map((v) => `#${v.volume} (r=${v.rAfter.toFixed(2)})`).join(", ");
     const more = poorVolumes.length > 5 ? ` and ${poorVolumes.length - 5} more` : "";
-    warnings.push(`Possible residual misalignment: ${poorVolumes.length} volume${poorVolumes.length === 1 ? "" : "s"} disagree with the rest of the shell after correction (${list}${more}). Inspect the preview and Motion tab.`);
-  }
-  if (!warnings.length && dwiCount > 0 && dwiCount < 30 && maxRotationDeg >= 3 && minAfterR < 0.90) {
-    warnings.push(`Large estimated rotation (${maxRotationDeg.toFixed(1)}°) with only ${dwiCount} diffusion directions and residual volume disagreement (min r=${minAfterR.toFixed(2)}). Inspect the preview and Motion tab.`);
+    warnings.push(`Possible residual misalignment: ${poorVolumes.length} volume${poorVolumes.length === 1 ? " disagrees" : "s disagree"} with the rest of the shell after correction (${list}${more}). Inspect the preview and Motion tab.`);
   }
   return { warnings, degradedVolumes, poorVolumes, minAfterR, maxRotationDeg };
 }

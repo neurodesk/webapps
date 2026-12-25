@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { formatFileSummary, formatMs, groupEchoes, parseEchoTimes } from "../src/inputs.js";
+import { applyLoadedEchoes, applyMask, createSessionState, formatFileSummary, formatMs, groupEchoes, parseEchoTimes } from "../src/inputs.js";
 
 const file = (name, text = "") => ({ name, text: async () => text });
 
@@ -51,20 +50,31 @@ test("sidecar EchoTime written in milliseconds (>= 1) is interpreted as millisec
   assert.match(ms.echoTimeWarning, /interpreted as milliseconds/);
 
   const mixedFiles = [
-    file("e1_bold.nii.gz"), file("e2_bold.nii.gz"), file("e3_bold.nii.gz"),
-    file("e1_bold.json", '{"EchoTime": 0.012}'), file("e2_bold.json", '{"EchoTime": 28}'),
-    file("e3_bold.json", '{"EchoTime": 44}'),
+    file("echo-1_bold.nii.gz"), file("echo-2_bold.nii.gz"), file("echo-3_bold.nii.gz"), file("echo-4_bold.nii.gz"),
+    file("echo-1_bold.json", '{"EchoTime": 12}'), file("echo-2_bold.json", '{"EchoTime": 28}'),
+    file("echo-3_bold.json", '{"EchoTime": 44}'), file("echo-4_bold.json", '{"EchoTime": 0.06}'),
   ];
   const mixed = await groupEchoes(mixedFiles);
   assert.equal(mixed.echoTimes, "");
   assert.match(mixed.echoTimeWarning, /mix seconds and milliseconds/);
+  assert.deepEqual(
+    mixed.echoes.map((e) => e.file.name),
+    ["echo-1_bold.nii.gz", "echo-2_bold.nii.gz", "echo-3_bold.nii.gz", "echo-4_bold.nii.gz"],
+  );
 });
 
 test("loading new echoes clears any previous mask and shows an active mask in the input summary", async () => {
-  const echoes = [{ file: file("e1.nii.gz") }, { file: file("e2.nii.gz") }, { file: file("e3.nii.gz") }];
-  assert.match(formatFileSummary({ echoes, mask: file("brain_mask.nii.gz") }), /mask brain_mask\.nii\.gz/);
-  assert.doesNotMatch(formatFileSummary({ echoes, mask: null }), /mask/);
-  const mainSource = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
-  const loadFilesBody = /async function loadFiles\([\s\S]*?\n\}/.exec(mainSource)?.[0] ?? "";
-  assert.match(loadFilesBody, /\bsetMask\(null\)/);
+  const scanA = await groupEchoes([file("a1.nii.gz"), file("a2.nii.gz"), file("a3.nii.gz")]);
+  const scanB = await groupEchoes([file("b1.nii.gz"), file("b2.nii.gz"), file("b3.nii.gz")]);
+
+  let session = createSessionState();
+  session = applyLoadedEchoes(session, scanA);
+  session = applyMask(session, file("brain_mask.nii.gz"));
+  assert.equal(session.mask?.name, "brain_mask.nii.gz");
+  assert.match(formatFileSummary(session), /mask brain_mask\.nii\.gz/);
+
+  session = applyLoadedEchoes(session, scanB);
+  assert.equal(session.mask, null);
+  assert.doesNotMatch(formatFileSummary(session), /mask/);
+  assert.deepEqual(session.echoes.map((e) => e.file.name), ["b1.nii.gz", "b2.nii.gz", "b3.nii.gz"]);
 });

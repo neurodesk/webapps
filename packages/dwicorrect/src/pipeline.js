@@ -298,7 +298,6 @@ export function assessCorrectionAlignment({ before, after, voxels, frames, bvals
       }
     }
   }
-  const dwiCount = afterMap.size;
   const rows = table(parametersText);
   const maxRotationDeg = rows.reduce(
     (max, row) => Math.max(max, ...row.slice(3, 6).map((rad) => Math.abs((rad * 180) / Math.PI))),
@@ -313,10 +312,7 @@ export function assessCorrectionAlignment({ before, after, voxels, frames, bvals
   if (poorVolumes.length) {
     const list = poorVolumes.slice(0, 5).map((v) => `#${v.volume} (r=${v.rAfter.toFixed(2)})`).join(', ');
     const more = poorVolumes.length > 5 ? ` and ${poorVolumes.length - 5} more` : '';
-    warnings.push(`Possible residual misalignment: ${poorVolumes.length} volume${poorVolumes.length === 1 ? '' : 's'} disagree with the rest of the shell after correction (${list}${more}).`);
-  }
-  if (!warnings.length && dwiCount > 0 && dwiCount < 30 && maxRotationDeg >= 3 && minAfterR < 0.90) {
-    warnings.push(`Large estimated rotation (${maxRotationDeg.toFixed(1)} deg) with only ${dwiCount} diffusion directions and residual volume disagreement (min r=${minAfterR.toFixed(2)}).`);
+    warnings.push(`Possible residual misalignment: ${poorVolumes.length} volume${poorVolumes.length === 1 ? ' disagrees' : 's disagree'} with the rest of the shell after correction (${list}${more}).`);
   }
   return { warnings, degradedVolumes, poorVolumes, minAfterR, maxRotationDeg };
 }

@@ -558,20 +558,26 @@ async function correct(signal) {
     };
     controller.signal.throwIfAborted();
     const summary = motionSummary({ parameters, movementRms, outlierMap });
-    const beforeData = readNiftiFrames(await decodeNiftiBuffer(await input.file.arrayBuffer())).data;
-    const alignment = assessCorrectionAlignment({
-      before: beforeData,
-      after: corrected.data,
-      voxels,
-      frames: corrected.frames,
-      bvals: input.bvals,
-      mask: maskData,
-      summary,
-    });
-    for (const warning of alignment.warnings) log.log(`Warning: ${warning}`, "warn");
-    const sidecar = preprocSidecar({ input: sidecarInput, settings, args, field, fieldUnits, threads, seconds, mask: maskSource, version: APP.version, warnings: alignment.warnings });
+    let alignmentWarnings = [];
+    try {
+      const beforeData = readNiftiFrames(await decodeNiftiBuffer(await input.file.arrayBuffer())).data;
+      const alignment = assessCorrectionAlignment({
+        before: beforeData,
+        after: corrected.data,
+        voxels,
+        frames: corrected.frames,
+        bvals: input.bvals,
+        mask: maskData,
+        summary,
+      });
+      alignmentWarnings = alignment.warnings;
+      for (const warning of alignmentWarnings) log.log(`Warning: ${warning}`, "warn");
+    } catch (checkError) {
+      log.log(`Warning: alignment check could not run (${checkError?.message ?? checkError}).`, "warn");
+    }
+    const sidecar = preprocSidecar({ input: sidecarInput, settings, args, field, fieldUnits, threads, seconds, mask: maskSource, version: APP.version, warnings: alignmentWarnings });
     rows.sidecar.file = textFile(`${JSON.stringify(sidecar, null, 2)}\n`, names.sidecar, "application/json");
-    outputs = { rows, summary, warnings: alignment.warnings, names };
+    outputs = { rows, summary, warnings: alignmentWarnings, names };
     results.render(rows);
     // Not cancellable: the run is done, and the preview takes a moment.
     progress.begin("Making the before/after preview…", { cancellable: false });
@@ -588,7 +594,7 @@ async function correct(signal) {
     motionTab(true);
     const replaced = summary.reduce((sum, row) => sum + row.outlierSlices.length, 0);
     progress.end("Series corrected");
-    const warnSuffix = alignment.warnings.length ? ` · warning: ${alignment.warnings[0]}` : "";
+    const warnSuffix = alignmentWarnings.length ? ` · warning: ${alignmentWarnings[0]}` : "";
     status(`Corrected in ${Math.round(seconds)} s on ${threads} thread${threads === 1 ? "" : "s"}; ${replaced} outlier slice${replaced === 1 ? "" : "s"} replaced${warnSuffix}`);
     return {
       artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),

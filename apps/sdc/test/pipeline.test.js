@@ -125,4 +125,8 @@ test("describeGridMismatch reports orientation angle and corner distance when ma
 
   const diffDimsMsg = describeGridMismatch({ dims, affine: a1 }, { dims: [64, 64, 40], affine: a1 });
   assert.match(diffDimsMsg, /different dimensions \(96×96×60 and 64×64×40\)/);
+
+  const shifted = a1.map((row, i) => (i === 2 ? [row[0], row[1], row[2], row[3] + 0.03] : row));
+  const tinyShiftMsg = describeGridMismatch({ dims, affine: a1 }, { dims, affine: shifted });
+  assert.match(tinyShiftMsg, /up to 0\.03 mm at the grid corners/);
 });

@@ -38,22 +38,47 @@ export async function groupEchoes(files, readText = (f) => f.text()) {
     echoes.push({ file, te });
   }
   const known = echoes.length > 0 && echoes.every((e) => e.te !== null);
-  echoes.sort(known ? (a, b) => a.te - b.te : (a, b) => natural(a.file.name, b.file.name));
   let echoTimes = "";
   let echoTimeWarning = null;
   if (known) {
     const allSeconds = echoes.every((e) => e.te < 1);
     const allMilliseconds = echoes.every((e) => e.te >= 1);
     if (allSeconds) {
+      echoes.sort((a, b) => a.te - b.te);
       echoTimes = echoes.map((e) => formatMs(e.te)).join(" ");
     } else if (allMilliseconds) {
+      echoes.sort((a, b) => a.te - b.te);
       echoTimes = echoes.map((e) => formatValue(e.te)).join(" ");
       echoTimeWarning = "sidecar EchoTime values are >= 1 s and were interpreted as milliseconds";
     } else {
+      echoes.sort((a, b) => natural(a.file.name, b.file.name));
       echoTimeWarning = "sidecar EchoTime values mix seconds and milliseconds; enter echo times manually";
     }
+  } else {
+    echoes.sort((a, b) => natural(a.file.name, b.file.name));
   }
   return { echoes, echoTimes, echoTimeWarning, regressors, ignored };
+}
+
+/** Pure session state for the loaded echoes and optional mask. */
+export function createSessionState() {
+  return { echoes: [], regressors: null, ignored: [], mask: null };
+}
+
+/** Commits newly loaded echoes and drops any previous scan's mask. */
+export function applyLoadedEchoes(state, grouped) {
+  return {
+    ...state,
+    echoes: grouped.echoes,
+    regressors: grouped.regressors,
+    ignored: grouped.ignored,
+    mask: null,
+  };
+}
+
+/** Sets or clears the optional brain mask on the current session. */
+export function applyMask(state, mask) {
+  return { ...state, mask: mask ?? null };
 }
 
 /** One-line summary of the active echoes, regressors, optional mask and ignored files. */

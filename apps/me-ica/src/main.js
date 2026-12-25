@@ -16,7 +16,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipStore } from "./zip.js";
 import { APP } from "./config.js";
-import { formatFileSummary, groupEchoes, parseEchoTimes } from "./inputs.js";
+import { applyLoadedEchoes, applyMask, createSessionState, formatFileSummary, groupEchoes, parseEchoTimes } from "./inputs.js";
 import { createRunner } from "./runner.js";
 import examples from "../examples.json";
 
@@ -85,6 +85,7 @@ function status(message, error = false) {
 }
 
 // Workflow state: echoes in TE order, optional brain mask, then the last run's outputs.
+let session = createSessionState();
 let echoes = [];
 let ignoredFiles = [];
 let outputs = null;
@@ -119,13 +120,14 @@ function setBusy(value) {
 }
 
 function renderFileInfo() {
-  const summary = formatFileSummary({ echoes, regressors, mask: maskFile, ignored: ignoredFiles });
+  const summary = formatFileSummary(session);
   $("fileInfo").hidden = !summary;
   $("fileInfo").textContent = summary;
 }
 
 function setMask(file, { clearPending = false } = {}) {
-  maskFile = file ?? null;
+  session = applyMask(session, file);
+  maskFile = session.mask;
   if (maskFile) {
     $("maskInfo").hidden = false;
     $("maskInfo").textContent = `Mask: ${maskFile.name}`;
@@ -223,10 +225,11 @@ async function loadFiles(files, signal) {
     dataController.abort();
     dataController = new AbortController();
     clearOutputs();
-    echoes = grouped.echoes;
-    regressors = grouped.regressors;
-    ignoredFiles = grouped.ignored;
-    setMask(null);
+    session = applyLoadedEchoes(session, grouped);
+    echoes = session.echoes;
+    regressors = session.regressors;
+    ignoredFiles = session.ignored;
+    setMask(session.mask);
     $("echoTimes").value = grouped.echoTimes;
     renderFileInfo();
     $("dropZone").classList.add("has-files");

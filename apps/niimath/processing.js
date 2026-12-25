@@ -1,5 +1,20 @@
 export const STAGED_INPUT_NAME = 'input.nii';
 
+export function createStagedInputFile(buffer) {
+  return new File([buffer], STAGED_INPUT_NAME);
+}
+
+export function formatNiimathError(error, spec) {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (spec?.outName && message.includes(spec.outName)) {
+    const lastOp = [...(spec.commands ?? [])].reverse().find((token) => token.startsWith('-'));
+    return lastOp
+      ? `Command '${lastOp}' is missing an operand.`
+      : 'Command is missing an operand.';
+  }
+  return message;
+}
+
 export function extractBitmapFilename(commands) {
   const bitmapIndex = commands.indexOf('-bitmap');
   if (bitmapIndex === -1) return 'bitmap.png';

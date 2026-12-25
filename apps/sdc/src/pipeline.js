@@ -207,6 +207,8 @@ export function affineMismatch(dims, affine1, affine2) {
   return { maxCornerMm, maxAngleDeg };
 }
 
+const formatDistanceMm = (mm) => (mm >= 0.1 ? mm.toFixed(1) : mm >= 0.01 ? mm.toFixed(2) : mm > 0 ? mm.toFixed(3) : "0");
+
 /** Human-readable explanation when two pair images do not share one spatial grid. */
 export function describeGridMismatch(first, second) {
   if (first.dims.join() !== second.dims.join()) {
@@ -215,7 +217,7 @@ export function describeGridMismatch(first, second) {
   const { maxCornerMm, maxAngleDeg } = affineMismatch(first.dims, first.affine, second.affine);
   const parts = [];
   if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}° orientation offset`);
-  parts.push(`up to ${maxCornerMm.toFixed(1)} mm at the grid corners`);
+  parts.push(`up to ${formatDistanceMm(maxCornerMm)} mm at the grid corners`);
   return `The images share matrix size (${first.dims.join("×")}) but their affines differ (${parts.join(", ")}); resample one onto the other's grid first.`;
 }
 

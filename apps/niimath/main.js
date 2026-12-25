@@ -9,12 +9,13 @@ import { Niimath } from "@niivue/niimath"
 
 import examples from './examples.json'
 import {
-  STAGED_INPUT_NAME,
   applyOverlayAppearance,
   classifyCommand,
   clearProcessedViewerState,
   createProcessedOutput,
+  createStagedInputFile,
   ensureSourceVolumeForProcessing,
+  formatNiimathError,
   replaceSourceVolume,
   saveProcessedOutput,
   syncInitialCommand,
@@ -162,7 +163,7 @@ async function processImage(isOverlay, { command = $('command').value, signal, t
     }
     const imageIndex = 0;
     const niiBuffer = await nv.saveImage({ volumeByIndex: imageIndex })
-    const niiFile = new File([niiBuffer], STAGED_INPUT_NAME)
+    const niiFile = createStagedInputFile(niiBuffer)
     const imageProcessor = niimath.image(niiFile)
     imageProcessor.commands = [...spec.commands]
     log.log(`niimath ${spec.commands.join(' ')} → ${spec.outName}`, 'info')
@@ -203,7 +204,7 @@ async function processImage(isOverlay, { command = $('command').value, signal, t
     return { file: new File([processedBlob], spec.outName), type: spec.artifactType, commands: spec.commands };
   } catch (error) {
     updateImageControls();
-    endWork(`niimath failed: ${errorMessage(error)}`, true)
+    endWork(`niimath failed: ${formatNiimathError(error, spec)}`, true)
     if (throwOnError) throw error;
   }
 }
