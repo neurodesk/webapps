@@ -234,9 +234,9 @@ test('a stage round-trips voxel-exactly through the shared editor on a permuted,
   });
   await apply(page);
   await poll(() => page.evaluate(() => app.inferenceExecutor.getResult('spine_step1').manualEdit?.changedVoxels)).toBe(1);
-  await poll(() => page.evaluate(() => app.nv.volumes.map(volume => volume.name))).toEqual(['permuted.nii', 'spine_spine_step1_edited.nii']);
+  await poll(() => page.evaluate(() => app.nv.volumes.map(volume => volume.name))).toEqual(['permuted.nii', 'permuted_spine_spine_step1_edited.nii']);
   const { name, bytes } = await downloadStage(page, 'TotalSpineSeg Labels (edited)');
-  expect(name).toBe('spine_spine_step1_edited.nii');
+  expect(name).toBe('permuted_spine_spine_step1_edited.nii');
   const expected = Uint8Array.from(labels);
   expected[19 + 20 * 13] = 70;
   expect([...voxelsOf(bytes)]).toEqual([...expected]);
@@ -252,7 +252,7 @@ test('draw, erase and fill on the canvas with the shared toolbar, with undo, lab
   await loadInput(page);
   const model = maskVolume();
   await deliverStage(page, 'segmentation', 'lesion_sci_t2', stageFile(model));
-  await poll(() => page.evaluate(() => app.analysis.generated.cord?.name)).toBe('lesion_sci_t2_segmentation.nii');
+  await poll(() => page.evaluate(() => app.analysis.generated.cord?.name)).toBe('cord_lesion_sci_t2_segmentation.nii');
 
   // Draw: one stroke on background, outside the cord (RAS x = k, y = 39 - i).
   await startEditing(page, 'SCT Segmentation');

@@ -520,3 +520,26 @@ test('index.html has balanced main/section tags and VIEWER_CONFIG avoids depreca
   assert.ok(VIEWER_CONFIG.fontMinPx > 0);
   assert.ok(VIEWER_CONFIG.fontSizeScaling > 0);
 });
+
+test('VesselBoostPipeline prefixes stage and brain mask downloads with the source file stem', async () => {
+  const { createWorker, emit } = makeFakeWorkerHarness();
+  const pipeline = new VesselBoostPipeline({
+    createWorker,
+    updateOutput: () => {},
+    initTimeoutMs: 2000,
+  });
+  const initPromise = pipeline.initialize();
+  emit({ type: 'initialized', wasmPreprocessingAvailable: true, webgpuAvailable: false });
+  await initPromise;
+
+  const nifti = makeTinyNifti();
+  pipeline.setSourceFile(new File([nifti], 'chris_MRA.nii.gz'), nifti);
+  emit({ type: 'stageData', stage: 'segmentation', niftiData: makeTinyNifti(), description: 'Vessel segmentation' });
+  emit({ type: 'brain-mask-overlay', niftiData: makeTinyNifti() });
+  assert.equal(pipeline.getResult('segmentation').file.name, 'chris_MRA_segmentation.nii');
+  assert.equal(pipeline.getResult('brainmask').file.name, 'chris_MRA_brain-mask.nii');
+
+  pipeline.setSourceFile(new File([nifti], 'ds003949_crop_f32.nii.gz'), nifti);
+  emit({ type: 'stageData', stage: 'segmentation', niftiData: makeTinyNifti(), description: 'Vessel segmentation' });
+  assert.equal(pipeline.getResult('segmentation').file.name, 'ds003949_crop_f32_segmentation.nii');
+});
