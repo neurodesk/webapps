@@ -507,3 +507,217 @@ test('network-aggregator groups effect estimates by analysis_id and comparison a
   assert.equal(dupRes.rows[0][1], '2 (3 rows)');
   assert.match(dupRes.note, /Warning: 1 group\(s\) contain multiple estimates from the same site/i);
 });
+
+test('sql-studio compares quoted numeric literals numerically on numeric columns while keeping leading-zero text codes distinct', async () => {
+  const bundle = await loadOmopFiles([
+    makeFile('measurement.csv', [
+      'measurement_id,person_id,value_as_number,custom_tag',
+      '1,1,10,4111',
+      '2,1,.5,04111',
+      '3,2,9,4111',
+      '4,2,1.5E+2,04111',
+      '5,3,5.0,4111',
+    ].join('\n')),
+    makeFile('person.csv', 'person_id,year_of_birth\n1,1950\n2,1960\n3,1970\n'),
+  ]);
+
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT measurement_id FROM measurement WHERE value_as_number > '5' ORDER BY measurement_id ASC").rows,
+    [['1'], ['3'], ['4']],
+  );
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT measurement_id FROM measurement WHERE value_as_number = '5'").rows,
+    [['5']],
+  );
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT person_id FROM person WHERE year_of_birth BETWEEN '955' AND '1965' ORDER BY person_id ASC").rows,
+    [['1'], ['2']],
+  );
+  // Control: leading-zero codes remain distinct even on columns not named *_source_value
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT measurement_id FROM measurement WHERE custom_tag = '4111' ORDER BY measurement_id ASC").rows,
+    [['1'], ['3'], ['5']],
+  );
+});
+
+test('sql-studio handles decimal-point and scientific-notation numbers in MIN, MAX, ORDER BY and comparisons', async () => {
+  const bundle = await loadOmopFiles([
+    makeFile('measurement.csv', [
+      'measurement_id,measurement_date,value_as_number',
+      '1,2020-01-01,10',
+      '2,2020-01-02,.5',
+      '3,2020-01-03,9',
+      '4,2020-01-04,1.5E+2',
+      '5,2020-01-05,5.',
+    ].join('\n')),
+  ]);
+
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, 'SELECT MIN(value_as_number) AS lo, MAX(value_as_number) AS hi FROM measurement').rows,
+    [[0.5, 150]],
+  );
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, 'SELECT value_as_number FROM measurement ORDER BY value_as_number ASC').rows,
+    [['.5'], ['5.'], ['9'], ['10'], ['1.5E+2']],
+  );
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, 'SELECT measurement_id FROM measurement WHERE value_as_number > 5 ORDER BY measurement_id ASC').rows,
+    [['1'], ['3'], ['4']],
+  );
+  // Control: ISO dates continue to compare chronologically as strings
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT measurement_id FROM measurement WHERE measurement_date >= '2020-01-03' ORDER BY measurement_id ASC").rows,
+    [['3'], ['4'], ['5']],
+  );
+});
+
+test('sql-studio treats column comparisons against empty-string literal as IS NULL / IS NOT NULL', async () => {
+  const bundle = await loadOmopFiles([
+    makeFile('measurement.csv', [
+      'measurement_id,unit_source_value',
+      '1,mg',
+      '2,g',
+      '3,',
+      '4,NULL',
+    ].join('\n')),
+  ]);
+
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT measurement_id FROM measurement WHERE unit_source_value <> '' ORDER BY measurement_id ASC").rows,
+    [['1'], ['2']],
+  );
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT measurement_id FROM measurement WHERE unit_source_value = '' ORDER BY measurement_id ASC").rows,
+    [['3'], ['4']],
+  );
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, "SELECT measurement_id FROM measurement WHERE NOT (unit_source_value = '') ORDER BY measurement_id ASC").rows,
+    [['1'], ['2']],
+  );
+  // Control: explicit NULL literal still follows SQL three-valued logic (unknown -> 0 rows)
+  assert.deepEqual(
+    executeOmopSql(bundle.tables, 'SELECT measurement_id FROM measurement WHERE unit_source_value = NULL').rows,
+    [],
+  );
+});
+
+test('sql-studio refuses set-operator branches truncated by the browser row cap while allowing explicit branch LIMIT', async () => {
+  const rows = ['id'];
+  for (let i = 1; i <= 10; i += 1) rows.push(String(i));
+  const bundle = await loadOmopFiles([
+    makeFile('t1.csv', rows.join('\n')),
+    makeFile('t2.csv', 'id\n1\n2\n3\n'),
+  ]);
+
+  assert.throws(
+    () => executeOmopSql(bundle.tables, 'SELECT id FROM t1 EXCEPT SELECT id FROM t2', { maxBranchRows: 5 }),
+    /exceeded the 5-row browser limit/i,
+  );
+  // Control: explicit user LIMIT inside a parenthesized branch is respected without error
+  const limited = executeOmopSql(
+    bundle.tables,
+    '(SELECT id FROM t1 ORDER BY id ASC LIMIT 4) EXCEPT SELECT id FROM t2',
+    { maxBranchRows: 5 },
+  );
+  assert.deepEqual(limited.rows, [['4']]);
+});
+
+test('fhir-bridge skips MedicationRequest doNotPerform, MedicationStatement intended, Procedure preparation and Encounter planned', async () => {
+  const pat = { resourceType: 'Patient', id: 'p1', gender: 'male', birthDate: '1950-01-01' };
+  const sub = { reference: 'Patient/p1' };
+  const med = {
+    medicationCodeableConcept: { coding: [{ system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '1191', display: 'aspirin' }] },
+    subject: sub,
+  };
+  const fhir = {
+    resourceType: 'Bundle',
+    type: 'collection',
+    entry: [
+      { resource: pat },
+      { resource: { resourceType: 'MedicationRequest', id: 'mr-dnp', status: 'active', intent: 'order', doNotPerform: true, ...med } },
+      { resource: { resourceType: 'MedicationStatement', id: 'ms-int', status: 'intended', ...med } },
+      { resource: { resourceType: 'Procedure', id: 'pr-prep', status: 'preparation', subject: sub, code: { coding: [{ code: '1', system: 'http://snomed.info/sct' }] }, performedDateTime: '2020-01-01' } },
+      { resource: { resourceType: 'Encounter', id: 'enc-plan', status: 'planned', class: { code: 'AMB' }, subject: sub, period: { start: '2030-01-01' } } },
+      // Controls that DID occur must still convert
+      { resource: { resourceType: 'Procedure', id: 'pr-done', status: 'completed', subject: sub, code: { coding: [{ code: '2', system: 'http://snomed.info/sct' }] }, performedDateTime: '2020-01-02' } },
+      { resource: { resourceType: 'Encounter', id: 'enc-done', status: 'finished', class: { code: 'AMB' }, subject: sub, period: { start: '2020-01-02' } } },
+    ],
+  };
+
+  const bundle = await loadOmopFiles([makeFile('non_occurred.json', JSON.stringify(fhir))]);
+  const res = runFhirToOmopBridge(bundle, { minCellCount: 0 });
+  const unzipped = unzipSync(res.omopZipBytes);
+  const drugLines = new TextDecoder().decode(unzipped['omop_v5.4/drug_exposure.csv']).trimEnd().split('\n');
+  const procLines = new TextDecoder().decode(unzipped['omop_v5.4/procedure_occurrence.csv']).trimEnd().split('\n');
+  const visitLines = new TextDecoder().decode(unzipped['omop_v5.4/visit_occurrence.csv']).trimEnd().split('\n');
+
+  assert.equal(drugLines.length, 1, 'doNotPerform and intended medications must emit 0 drug_exposure rows');
+  assert.equal(procLines.length, 2, 'Only the completed Procedure should emit a procedure_occurrence row');
+  assert.equal(visitLines.length, 2, 'Only the finished Encounter should emit a visit_occurrence row');
+  assert.equal(res.details.skippedStatusTotal, '4');
+  assert.deepEqual(res.details.skippedByStatus, {
+    'do-not-perform': 1,
+    intended: 1,
+    planned: 1,
+    preparation: 1,
+  });
+});
+
+test('network-aggregator keeps cohort_id and outcome_id separate in incidence_rate tables', async () => {
+  const irCsv = [
+    'database_id,cohort_id,outcome_id,cohort_count,person_years',
+    '1,10,100,50,1000',
+    '1,10,200,5,1000',
+    '2,10,100,60,1000',
+    '2,10,200,6,1000',
+  ].join('\n');
+  const bundle = await loadOmopFiles([makeFile('incidence_rate.csv', irCsv)]);
+  const res = runNetworkAggregator(bundle, { minCellCount: 0 });
+
+  assert.equal(res.rows.length, 2);
+  assert.equal(res.details.duplicateSiteGroups, 0);
+  assert.equal(res.rows[0][0], 'Cohort 10 · Outcome 100');
+  assert.equal(res.rows[0][1], 2);
+  assert.equal(res.rows[0][3], '110');
+  assert.equal(res.rows[0][5], '55.00');
+  assert.equal(res.rows[1][0], 'Cohort 10 · Outcome 200');
+  assert.equal(res.rows[1][1], 2);
+  assert.equal(res.rows[1][3], '11');
+  assert.equal(res.rows[1][5], '5.50');
+});
+
+test('network-aggregator and meta-calibration group target_name/comparator_name comparisons separately', async () => {
+  const estCsv = [
+    'site,target_name,comparator_name,outcome_name,log_rr,se_log_rr',
+    'A,X,Y,Bleed,0.1,0.1',
+    'B,X,Y,Bleed,0.2,0.1',
+    'A,X,Z,Bleed,1.1,0.1',
+    'B,X,Z,Bleed,1.2,0.1',
+  ].join('\n');
+  const bundle = await loadOmopFiles([makeFile('estimates.csv', estCsv)]);
+
+  const netRes = runNetworkAggregator(bundle, { model: 'random' });
+  assert.equal(netRes.rows.length, 2);
+  assert.equal(netRes.details.duplicateSiteGroups, 0);
+  assert.equal(netRes.rows[0][0], 'X vs Y · Bleed');
+  assert.equal(netRes.rows[0][1], 2);
+  assert.ok(Math.abs(Number(netRes.rows[0][3]) - Math.exp(0.15)) < 0.01);
+  assert.equal(netRes.rows[1][0], 'X vs Z · Bleed');
+  assert.equal(netRes.rows[1][1], 2);
+  assert.ok(Math.abs(Number(netRes.rows[1][3]) - Math.exp(1.15)) < 0.01);
+
+  const metaRes = runMetaCalibration(bundle, { minCellCount: 0 });
+  assert.equal(metaRes.details.groupCount, 2);
+  assert.equal(metaRes.rows[0][2], 'X vs Y · Bleed');
+  assert.equal(metaRes.rows[1][2], 'X vs Z · Bleed');
+
+  // Control: single comparison omits redundant comparison prefix
+  const singleCompCsv = [
+    'site,target_name,comparator_name,outcome_name,log_rr,se_log_rr',
+    'A,X,Y,Bleed,0.1,0.1',
+    'B,X,Y,Bleed,0.2,0.1',
+  ].join('\n');
+  const singleRes = runNetworkAggregator(await loadOmopFiles([makeFile('single.csv', singleCompCsv)]), { model: 'random' });
+  assert.equal(singleRes.rows.length, 1);
+  assert.equal(singleRes.rows[0][0], 'Bleed');
+});
