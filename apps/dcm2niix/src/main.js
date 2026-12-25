@@ -13,7 +13,7 @@ import {
 } from '@neurodesk/webapp-components/ui';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
-import { runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
+import { extractDcm2niixWarnings, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { SCAN_TYPES, exportReadiness, seriesFromOutputs, validateDataset } from './bids.js';
 import { exportBids } from './export.js';
 import { examinationFiles, expandInputs } from './input.js';
@@ -297,13 +297,19 @@ async function loadFiles(inputs, signal) {
       progress.setIndeterminate('Converting MRI series with dcm2niix…');
       // Preserve all outputs, including bval/bvec, and retain metadata in memory
       // until the user explicitly chooses their download privacy policy.
+      const dcm2niixLog = [];
       const outputs = await runDcm2niix(examination.files, {
         signal,
         niftiOnly: false,
         args: ["-ba", "n"],
         timeoutMs: 10 * 60 * 1000,
+        onLog: (line) => {
+          dcm2niixLog.push(line);
+          if (line.trim()) log.log(line, /warning|interslice|not equidistant|missing/i.test(line) ? 'warning' : 'info');
+        },
       });
-      const converted = await seriesFromOutputs(outputs, { signal });
+      const warnings = extractDcm2niixWarnings(dcm2niixLog);
+      const converted = await seriesFromOutputs(outputs, { signal, warnings });
       signal.throwIfAborted();
       if (current !== generation) throw new DOMException('Input replaced', 'AbortError');
       series = converted;
@@ -311,10 +317,28 @@ async function loadFiles(inputs, signal) {
       $('emptyState').hidden = true;
       $('seriesReport').hidden = false;
       $('fileInfo').hidden = false;
-      $('fileInfo').textContent = `${examination.files.length} DICOM files · ${series.length} acquisitions`;
-      $('location').textContent = `${series.length} converted acquisitions · review before export`;
-      if (examination.skipped) log.log(`${examination.skipped} ancillary files skipped.`);
-      progress.end('Conversion complete · confirm included series');
+      const skippedSummary = examination.skipped ? ` · ${examination.skipped} skipped` : '';
+      $('fileInfo').textContent = `${examination.files.length} DICOM files · ${series.length} acquisitions${skippedSummary}`;
+      const seriesWarnings = series.flatMap((item) => item.warnings || []);
+      const allWarnings = [...new Set([...warnings, ...seriesWarnings])];
+      const spacingWarn = allWarnings.some((line) => /equidistant|interslice|missing/i.test(line));
+      $('location').textContent = allWarnings.length
+        ? `${series.length} converted acquisitions · warning: ${spacingWarn ? 'missing or unequal slices' : 'check technical log'}`
+        : `${series.length} converted acquisitions · review before export`;
+      if (examination.skippedDetails?.length) {
+        for (const { path, reason } of examination.skippedDetails) log.log(`Skipped ${path}: ${reason}`, 'warning');
+      } else if (examination.skipped) {
+        log.log(`${examination.skipped} ancillary files skipped.`);
+      }
+      if (allWarnings.length) {
+        const message = spacingWarn
+          ? 'Conversion complete · warning: missing or unequal slices — review series before export'
+          : `Conversion complete · ${allWarnings.length} warning${allWarnings.length === 1 ? '' : 's'} — review log and series`;
+        progress.end(message);
+        log.log(message, 'warning');
+      } else {
+        progress.end('Conversion complete · confirm included series');
+      }
     });
   } catch (error) {
     $('retryButton').hidden = false;

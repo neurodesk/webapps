@@ -17,8 +17,98 @@ const NAMING = ['-f', '%p_%t_%s']
 // Upstream has no default deadline; a stalled WASM fetch would hold its worker forever.
 const TIMEOUT_MS = 120_000
 
+// WebAssembly trap messages emitted by the bundled dcm2niix binary (for example on
+// lossless JPEG 2000 YBR_RCT colour images). Map these to an actionable explanation.
+const WASM_TRAP_RE = /(?:function signature mismatch|memory access out of bounds|table index is out of bounds|indirect call to null|integer divide by zero|integer overflow|invalid conversion to integer|\bunreachable\b|\bRuntimeError\b)/i
+
+/** Map raw WebAssembly trap errors from dcm2niix to a readable message. */
+export function formatDcm2niixError(error: unknown): Error {
+  if (error instanceof Error) {
+    if (error.name === 'AbortError' || error.name === 'TimeoutError') return error
+    if (WASM_TRAP_RE.test(error.message)) {
+      return new Error(
+        'dcm2niix could not decode this DICOM file in the browser (unsupported compressed format or decoder error). Convert it to uncompressed DICOM or NIfTI locally first.',
+        { cause: error },
+      )
+    }
+    return error
+  }
+  const text = String(error ?? '')
+  if (WASM_TRAP_RE.test(text)) {
+    return new Error(
+      'dcm2niix could not decode this DICOM file in the browser (unsupported compressed format or decoder error). Convert it to uncompressed DICOM or NIfTI locally first.',
+    )
+  }
+  return new Error(text || 'dcm2niix conversion failed.')
+}
+
+// dcm2niix copies ISO 2022 escape bytes (such as ESC 0x1B in Japanese/Korean patient names)
+// unescaped into JSON sidecar strings. Escape control characters below 0x20 inside string
+// literals so JSON.parse succeeds without altering valid JSON.
+export function sanitizeJsonControlChars(text: string): string {
+  let out = ''
+  let chunkStart = 0
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (!inString) {
+      if (code === 0x22) inString = true
+      continue
+    }
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (code === 0x5c) {
+      escaped = true
+      continue
+    }
+    if (code === 0x22) {
+      inString = false
+      continue
+    }
+    if (code < 0x20) {
+      out += text.slice(chunkStart, i) + `\\u${code.toString(16).padStart(4, '0')}`
+      chunkStart = i + 1
+    }
+  }
+  return chunkStart === 0 ? text : out + text.slice(chunkStart)
+}
+
+/** Parse a dcm2niix JSON sidecar string, escaping unescaped control characters inside strings. */
+export function parseSidecarJsonText(text: string): unknown {
+  return JSON.parse(sanitizeJsonControlChars(text))
+}
+
+const WARNING_LINE_RE = /interslice distance varies|slices not equidistant|unable to rotate 3d volume|missing\s+\d*\s*(?:slice|image)|unable to equalize|slice\s+(?:thickness|spacing)\s+varies|unequal\s+slice/i
+
+/** Extract unique warning lines (such as missing/unequal slice spacing) from dcm2niix console output. */
+export function extractDcm2niixWarnings(logLines: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const warnings: string[] = []
+  for (const raw of logLines) {
+    const line = String(raw ?? '').trim()
+    if (!line || !WARNING_LINE_RE.test(line) || seen.has(line)) continue
+    seen.add(line)
+    warnings.push(line)
+  }
+  return warnings
+}
+
+/** Whether a dcm2niix output filename is an equidistant-resampled companion (`_Eq`, `_Eq_1`). */
+export function isEquidistantResampleName(name: string): boolean {
+  return /_Eq(?:_\d+)?\.nii(?:\.gz)?$/i.test(name)
+}
+
 /** `runDcm2niix` from @niivue/dcm2niix, naming outputs without the input folder, with a deadline. */
-export const runDcm2niix: typeof convertFiles = (files, options = {}) => convertFiles(files, withDefaults(options))
+export const runDcm2niix: typeof convertFiles = async (files, options = {}) => {
+  try {
+    return await convertFiles(files, withDefaults(options))
+  } catch (error) {
+    throw formatDcm2niixError(error)
+  }
+}
 
 function withDefaults<T extends ConvertOptions>({ timeoutMs = TIMEOUT_MS, args = [], ...options }: T) {
   return { ...options, timeoutMs, args: [...NAMING, ...args] }
@@ -30,6 +120,10 @@ export interface ReadImageFilesOptions {
   timeoutMs?: number
   /** Files that skip dcm2niix. Default: NIfTI. */
   directVolume?: RegExp
+  /** Called with each dcm2niix console line. */
+  onLog?: (text: string, stream: 'stdout' | 'stderr') => void
+  /** Called with deduplicated dcm2niix warning lines (e.g. missing/unequal slices) when present. */
+  onWarnings?: (warnings: string[]) => void
 }
 
 export interface ReadSeriesOptions extends ReadImageFilesOptions {
@@ -91,12 +185,16 @@ export async function readDiffusionSeries(
       const sidecar = jsons.get(stem(image.name))
       return { image, sidecar: sidecar ? asObject(await parseJson(sidecar)) : null, bval: null, bvec: null }
     })),
-    ...converted.map((entry) => ({
+    ...await Promise.all(converted.map(async (entry) => ({
       image: entry.image,
-      sidecar: asObject(entry.json),
+      sidecar: entry.json !== undefined
+        ? asObject(entry.json)
+        : entry.sidecar
+          ? asObject(await parseJson(entry.sidecar))
+          : null,
       bval: entry.bval ?? null,
       bvec: entry.bvec ?? null,
-    })),
+    }))),
   ]
   const bvals = byStem(list.filter((file) => BVAL_FILE.test(file.name)))
   const bvecs = byStem(list.filter((file) => BVEC_FILE.test(file.name)))
@@ -112,9 +210,16 @@ export async function readDiffusionSeries(
 // only a conversion that yields no image is an error.
 async function convertDicom(
   files: File[],
-  { signal, timeoutMs, anonymizeSidecar = false }: ReadSeriesOptions,
+  { signal, timeoutMs, anonymizeSidecar = false, onLog, onWarnings }: ReadSeriesOptions,
 ) {
-  const result = await convert(files, withDefaults({ signal, timeoutMs, args: anonymizeSidecar ? [] : ['-ba', 'n'] }))
+  let result
+  try {
+    result = await convert(files, withDefaults({ signal, timeoutMs, onLog, args: anonymizeSidecar ? [] : ['-ba', 'n'] }))
+  } catch (error) {
+    throw formatDcm2niixError(error)
+  }
+  const warnings = extractDcm2niixWarnings(result.log)
+  if (warnings.length) onWarnings?.(warnings)
   if (!result.series.length) {
     const detail = result.log.at(-1)
     throw new Error(`No images produced. Choose NIfTI files or a complete DICOM series.${detail ? ` (dcm2niix: ${detail})` : ''}`)
@@ -148,7 +253,7 @@ function byStem(files: File[]): Map<string, File> {
 
 async function parseJson(file: File): Promise<unknown> {
   try {
-    return JSON.parse(await file.text())
+    return parseSidecarJsonText(await file.text())
   } catch {
     return null
   }

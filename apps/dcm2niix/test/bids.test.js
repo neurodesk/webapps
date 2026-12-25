@@ -383,3 +383,74 @@ test('exportReadiness gates Download BIDS ZIP on labels, metadata policy and ser
   const ready = exportReadiness([{ ...unconfirmed, reviewed: true }], settings);
   assert.deepEqual(ready, { ready: true, missing: [], hint: '' });
 });
+
+test('ISO 2022 control characters in sidecar JSON parse cleanly without aborting the examination', async () => {
+  const rawJson = '{"Modality":"MR","SeriesDescription":"T1 MPRAGE","PatientName":"Yamada^Tarou=\x1b$B;3ED\x1b(B"}';
+  const [item] = await seriesFromOutputs([image('t1.nii'), new File([rawJson], 't1.json')]);
+  assert.equal(item.type, 'T1w');
+  assert.equal(item.metadata.PatientName, 'Yamada^Tarou=\x1b$B;3ED\x1b(B');
+});
+
+test('REST1 4D fMRI is excluded rather than suggested as T1w, and 4D anatomical scans are refused', async () => {
+  const [rest1] = await seriesFromOutputs([
+    image('rest1.nii', 4),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'REST1 w SMS PF7-8', ProtocolName: 'rfMRI_REST1' })], 'rest1.json'),
+  ]);
+  assert.equal(rest1.volumes, 4);
+  assert.equal(rest1.type, 'exclude');
+
+  // Even a 4D series whose name contains T1 starts excluded and cannot be validated as T1w/T2w/FLAIR.
+  const [t1FourD] = await seriesFromOutputs([
+    image('t1_4d.nii', 4),
+    new File([JSON.stringify({ Modality: 'MR', SeriesDescription: 'T1_dynamic' })], 't1_4d.json'),
+  ]);
+  assert.equal(t1FourD.type, 'exclude');
+  for (const type of ['T1w', 'T2w', 'FLAIR']) {
+    const errors = validateDataset([{ ...rest1, type, reviewed: true }], settings);
+    assert.ok(errors.some((error) => error.field === 'type' && /3D \(1 volume\)/.test(error.message)), type);
+  }
+
+  // Ordinary 3D anatomical names (including Philips T1W3D and GE 3D_Ax_T1_MP_RAGE) still suggest T1w/T2w.
+  for (const [desc, expected] of [
+    ['05_3D_Ax_T1_MP_RAGE_R22', 'T1w'],
+    ['AnatBrain_T1W3D', 'T1w'],
+    ['t1_gre_fsp_3d_sag', 'T1w'],
+    ['T2_SPACE_3D', 'T2w'],
+    ['rfMRI_REST1', 'exclude'],
+    ['FAST2_bold', 'exclude'],
+  ]) {
+    const [item] = await seriesFromOutputs([
+      image('scan.nii', 1),
+      new File([JSON.stringify({ Modality: 'MR', SeriesDescription: desc })], 'scan.json'),
+    ]);
+    assert.equal(item.type, expected, desc);
+  }
+});
+
+test('equidistant-resampled _Eq companions attach missing-slice warnings to the series and exported README', async () => {
+  const warnLines = [
+    'Warning: Interslice distance varies in this volume (incompatible with NIfTI format).',
+    'slices not equidistant: 1.19999 != 4.8',
+  ];
+  const converted = await seriesFromOutputs([
+    image('t1_mprage_5.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesNumber: 5, SeriesDescription: '3D_Ax_T1_MP_RAGE' })], 't1_mprage_5.json'),
+    image('t1_mprage_5_Eq_1.nii'),
+    new File([JSON.stringify({ Modality: 'MR', SeriesNumber: 5, SeriesDescription: '3D_Ax_T1_MP_RAGE' })], 't1_mprage_5_Eq_1.json'),
+  ], { warnings: warnLines });
+  assert.equal(converted.length, 2);
+  const [main, eq] = converted;
+  assert.equal(main.type, 'T1w');
+  assert.equal(main.resampled, false);
+  assert.ok(main.warnings.some((line) => /missing or unequal slices/i.test(line)));
+  assert.ok(main.warnings.some((line) => /1\.19999 != 4\.8/.test(line)));
+  assert.equal(eq.type, 'exclude');
+  assert.equal(eq.resampled, true);
+  assert.match(eq.description, /equidistant resample/);
+  assert.ok(eq.warnings.length > 0);
+
+  const { entries } = await buildDataset([{ ...main, reviewed: true }, eq], settings);
+  const readme = strFromU8(entries.README);
+  assert.match(readme, /Conversion warnings:/);
+  assert.match(readme, /missing or unequal slices/i);
+});

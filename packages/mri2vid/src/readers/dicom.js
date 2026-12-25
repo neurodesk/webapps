@@ -1,7 +1,7 @@
 // DICOM header parsing for the video pipeline, and the series reader.
 //
-// Headers are read here for series grouping: any little-endian transfer syntax, since a
-// header is never compressed. Pixels come from dcm2niix, which decodes compressed and
+// Headers are read here for series grouping: any little-endian or Explicit VR Big Endian
+// transfer syntax, since a header is never compressed. Pixels come from dcm2niix, which decodes compressed and
 // vendor-specific DICOM (Siemens mosaics included). readDicomFrames still decodes
 // uncompressed pixels itself for DICOM View's frames that share no plane.
 //
@@ -291,40 +291,36 @@ export class DicomError extends Error {}
 // pixel data or per-frame sequences.
 export function parseDicom(arrayBuffer, { headerOnly = false } = {}) {
   const { meta, dataStart, transferSyntax } = parseFileMeta(arrayBuffer);
-  if (transferSyntax === TS_EXPLICIT_BE) {
-    throw new DicomError('Explicit VR Big Endian is not supported. Convert to Little Endian first.');
-  }
-  const uncompressed = transferSyntax === TS_IMPLICIT_LE || transferSyntax === TS_EXPLICIT_LE;
+  const uncompressed = transferSyntax === TS_IMPLICIT_LE || transferSyntax === TS_EXPLICIT_LE || transferSyntax === TS_EXPLICIT_BE;
   // Encapsulated syntaxes compress only the pixels; their header is Explicit VR Little Endian.
   if (!uncompressed && !(headerOnly && transferSyntax !== TS_DEFLATED_LE)) {
     throw new DicomError(`Unsupported (likely compressed) transfer syntax ${transferSyntax}. Decode to uncompressed DICOM/NIfTI locally first.`);
   }
   const implicitVR = transferSyntax === TS_IMPLICIT_LE;
-  const ctx = { view: meta.view, bytes: meta.bytes, implicitVR, littleEndian: true };
+  const littleEndian = transferSyntax !== TS_EXPLICIT_BE;
+  const ctx = { view: meta.view, bytes: meta.bytes, implicitVR, littleEndian };
   const { map } = parseDataset(ctx, dataStart, meta.bytes.length, { stopGroupAbove: headerOnly ? 0x0028 : null });
-  return { map, view: meta.view, bytes: meta.bytes, transferSyntax, implicitVR };
+  return { map, view: meta.view, bytes: meta.bytes, transferSyntax, implicitVR, littleEndian };
 }
 
 // Every element before the pixel data: the file meta group and the dataset, with nested
-// sequence items. Any little-endian transfer syntax is read, compressed ones included,
-// because the pixels are never touched, and a deflated dataset is inflated first; a buffer
-// may be just the start of a file. vrOf(tag) supplies the VR of Implicit VR elements, e.g.
-// from a DICOM dictionary. probeSequences treats unknown Implicit VR values starting with
-// an item tag as sequences. complete is false when the buffer ended before the pixel data;
-// headerBytes is the file offset of the pixel data, null when unknown.
+// sequence items. Any little-endian or Explicit VR Big Endian transfer syntax is read,
+// compressed ones included, because the pixels are never touched, and a deflated dataset is
+// inflated first; a buffer may be just the start of a file. vrOf(tag) supplies the VR of
+// Implicit VR elements, e.g. from a DICOM dictionary. probeSequences treats unknown Implicit
+// VR values starting with an item tag as sequences. complete is false when the buffer ended
+// before the pixel data; headerBytes is the file offset of the pixel data, null when unknown.
 export async function parseDicomHeader(arrayBuffer, { vrOf, probeSequences = false } = {}) {
   const { meta, dataStart, transferSyntax } = parseFileMeta(arrayBuffer);
-  if (transferSyntax === TS_EXPLICIT_BE) {
-    throw new DicomError(`Transfer syntax ${transferSyntax} is not supported.`);
-  }
   const deflated = transferSyntax === TS_DEFLATED_LE;
   const bytes = deflated ? await inflateDataset(meta.bytes, dataStart) : meta.bytes;
   const view = deflated ? new DataView(bytes.buffer) : meta.view;
   const implicitVR = transferSyntax === TS_IMPLICIT_LE;
-  const ctx = { view, bytes, implicitVR, littleEndian: true, vrOf, probeSequences, header: true };
+  const littleEndian = transferSyntax !== TS_EXPLICIT_BE;
+  const ctx = { view, bytes, implicitVR, littleEndian, vrOf, probeSequences, header: true };
   const { map, stop, next } = parseDataset(ctx, dataStart, bytes.length, { topLevel: true });
   const complete = stop === 'pixels';
-  return { meta: meta.map, map, transferSyntax, implicitVR, complete, headerBytes: complete && !deflated ? next : null };
+  return { meta: meta.map, map, transferSyntax, implicitVR, littleEndian, complete, headerBytes: complete && !deflated ? next : null };
 }
 
 // Inflating stops here: a prefix of highly compressed pixels could expand without bound.
@@ -456,7 +452,7 @@ function frameMeta(map, perFrameItem, sharedItem, frameIndex) {
 
 // Decode raw pixels of one frame into a typed array of length rows*cols*spp.
 function decodeFramePixels(ctx, rows, cols, spp, bitsAllocated, pixelRep, planar, frameIndex) {
-  const { view, bytes, map } = ctx;
+  const { view, map, littleEndian = true } = ctx;
   const pd = map.get(T.PixelData);
   if (!pd || pd.pixelOffset === undefined) throw new DicomError('Missing pixel data');
   const nPix = rows * cols;
@@ -475,7 +471,7 @@ function decodeFramePixels(ctx, rows, cols, spp, bitsAllocated, pixelRep, planar
     if (bytesPerSample === 1) {
       for (let i = 0; i < nPix; i++) out[i] = pixelRep ? view.getInt8(base + i) : view.getUint8(base + i);
     } else {
-      for (let i = 0; i < nPix; i++) out[i] = pixelRep ? view.getInt16(base + i * 2, true) : view.getUint16(base + i * 2, true);
+      for (let i = 0; i < nPix; i++) out[i] = pixelRep ? view.getInt16(base + i * 2, littleEndian) : view.getUint16(base + i * 2, littleEndian);
     }
     return out;
   }
@@ -528,7 +524,7 @@ function datasetToSlices(parsed, name) {
   const sharedSeq = map.get(T.SharedFunctionalGroupsSequence);
   const sharedItem = sharedSeq && sharedSeq.items && sharedSeq.items[0] ? sharedSeq.items[0] : null;
 
-  const ctx = { view: parsed.view, bytes: parsed.bytes, map };
+  const ctx = { view: parsed.view, bytes: parsed.bytes, map, littleEndian: parsed.littleEndian ?? true };
   const isColor = spp === 3;
   const slices = [];
   for (let f = 0; f < nFrames; f++) {

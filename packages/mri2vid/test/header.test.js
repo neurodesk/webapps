@@ -221,3 +221,71 @@ test('a probed sequence cannot expose its malformed tail as top-level tags', asy
   assert.equal(header.map.has(0x00100020), false);
   assert.deepEqual(header.map.get(0x00280010).numbers, [32]);
 });
+
+test('Explicit VR Big Endian headers, sequences, numeric VRs and pixels are read accurately', async () => {
+  const LONG_VR = new Set(['OB', 'OW', 'OF', 'OD', 'OL', 'OV', 'SQ', 'UT', 'UN', 'UC', 'UR', 'SV', 'UV']);
+  const explicitBE = (group, element, vr, value) => {
+    let payload = Buffer.isBuffer(value) ? value : Buffer.from(value, 'latin1');
+    if (payload.length % 2 === 1) payload = Buffer.concat([payload, Buffer.from([vr === 'UI' ? 0 : 0x20])]);
+    if (LONG_VR.has(vr)) {
+      const head = Buffer.alloc(12);
+      head.writeUInt16BE(group, 0);
+      head.writeUInt16BE(element, 2);
+      head.write(vr, 4, 'ascii');
+      head.writeUInt32BE(payload.length, 8);
+      return Buffer.concat([head, payload]);
+    }
+    const head = Buffer.alloc(8);
+    head.writeUInt16BE(group, 0);
+    head.writeUInt16BE(element, 2);
+    head.write(vr, 4, 'ascii');
+    head.writeUInt16BE(payload.length, 6);
+    return Buffer.concat([head, payload]);
+  };
+  const uint16BE = (n) => {
+    const b = Buffer.alloc(2);
+    b.writeUInt16BE(n, 0);
+    return b;
+  };
+  const itemBE = (body) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt16BE(0xfffe, 0);
+    head.writeUInt16BE(0xe000, 2);
+    head.writeUInt32BE(body.length, 4);
+    return Buffer.concat([head, body]);
+  };
+  const pixels = Buffer.alloc(4 * 2);
+  pixels.writeInt16BE(1234, 0);
+  pixels.writeInt16BE(-56, 2);
+  pixels.writeInt16BE(32000, 4);
+  pixels.writeInt16BE(0, 6);
+  // Group 0002 meta is always Explicit VR Little Endian; dataset uses Explicit VR Big Endian.
+  const buffer = dicomFile('1.2.840.10008.1.2.2', [
+    explicitBE(0x0008, 0x0060, 'CS', 'MR'),
+    explicitBE(0x0008, 0x103e, 'LO', 'big_endian_t1'),
+    explicitBE(0x0020, 0x000e, 'UI', '1.2.840.999.1'),
+    explicitBE(0x0028, 0x0010, 'US', uint16BE(2)),
+    explicitBE(0x0028, 0x0011, 'US', uint16BE(2)),
+    explicitBE(0x0028, 0x0100, 'US', uint16BE(16)),
+    explicitBE(0x0028, 0x0103, 'US', uint16BE(1)),
+    explicitBE(0x0040, 0xa730, 'SQ', itemBE(explicitBE(0x0040, 0xa040, 'CS', 'NESTED'))),
+    explicitBE(0x7fe0, 0x0010, 'OW', pixels),
+  ]);
+  const header = await parseDicomHeader(arrayBuffer(buffer));
+  assert.equal(header.complete, true);
+  assert.equal(header.transferSyntax, '1.2.840.10008.1.2.2');
+  assert.equal(header.littleEndian, false);
+  assert.equal(header.map.get(0x00080060).str, 'MR');
+  assert.equal(header.map.get(0x0008103e).str, 'big_endian_t1');
+  assert.deepEqual(header.map.get(0x00280010).numbers, [2]);
+  assert.deepEqual(header.map.get(0x00280011).numbers, [2]);
+  assert.equal(header.map.get(0x0040a730).items[0].get(0x0040a040).str, 'NESTED');
+
+  const parsed = parseDicom(arrayBuffer(buffer), { headerOnly: true });
+  assert.equal(parsed.littleEndian, false);
+  assert.deepEqual(parsed.map.get(0x00280010).numbers, [2]);
+
+  const { readDicomFrames } = await import('../src/readers/dicom.js');
+  const [frame] = readDicomFrames(arrayBuffer(buffer), 'be.dcm');
+  assert.deepEqual([...frame.pixels], [1234, -56, 32000, 0]);
+});

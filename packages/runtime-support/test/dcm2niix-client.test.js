@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readDiffusionSeries, readImageFiles, readImageSeries, runDcm2niix } from '../src/dcm2niix-client/index.ts';
+import {
+  extractDcm2niixWarnings,
+  formatDcm2niixError,
+  isEquidistantResampleName,
+  parseSidecarJsonText,
+  readDiffusionSeries,
+  readImageFiles,
+  readImageSeries,
+  runDcm2niix,
+  sanitizeJsonControlChars,
+} from '../src/dcm2niix-client/index.ts';
 
 function file(name, text = '') {
   return new File([text], name);
@@ -220,4 +230,82 @@ test('readDiffusionSeries pairs one converted series with loose FSL gradients an
   const bvecs = file('bvecs', '0 1\n0 0\n0 0');
   const { result } = await withFakeWorker(outputs, () => readDiffusionSeries([file('IM0001'), bvals, bvecs]));
   assert.deepEqual(result.map(({ image, sidecar, bval, bvec }) => [image.name, sidecar, bval, bvec]), [['dwi_4.nii', null, bvals, bvecs]]);
+});
+
+test('parseSidecarJsonText escapes ISO 2022 ESC control bytes inside JSON strings and readImageSeries recovers the sidecar', async () => {
+  const raw = '{"PatientName":"Yamada^Tarou=\x1b$B;3ED\x1b(B","SeriesNumber":5}';
+  assert.throws(() => JSON.parse(raw), /control character/i);
+  assert.equal(sanitizeJsonControlChars('{"ok":"plain"}'), '{"ok":"plain"}');
+  const parsed = parseSidecarJsonText(raw);
+  assert.deepEqual(parsed, { PatientName: 'Yamada^Tarou=\x1b$B;3ED\x1b(B', SeriesNumber: 5 });
+
+  const outputs = [file('t1_5.nii'), file('t1_5.json', raw)];
+  const { result } = await withFakeWorker(outputs, () => readImageSeries([file('IM0001')]));
+  assert.deepEqual(result[0].sidecar, { PatientName: 'Yamada^Tarou=\x1b$B;3ED\x1b(B', SeriesNumber: 5 });
+});
+
+test('extractDcm2niixWarnings surfaces missing-slice warnings and readImageSeries forwards them via onWarnings', async () => {
+  const log = [
+    'Found 127 DICOM file(s)',
+    'Warning: Missing GE protocol data block (0025,101B)',
+    'Warning: Interslice distance varies in this volume (incompatible with NIfTI format).',
+    'Missing 3 slices: slices not equidistant: 1.19999 != 4.8',
+    'Warning: Interslice distance varies in this volume (incompatible with NIfTI format).',
+    'Conversion required 0.42s',
+  ];
+  assert.deepEqual(extractDcm2niixWarnings(log), [
+    'Warning: Interslice distance varies in this volume (incompatible with NIfTI format).',
+    'Missing 3 slices: slices not equidistant: 1.19999 != 4.8',
+  ]);
+  assert.equal(isEquidistantResampleName('t1_mprage_Eq_1.nii.gz'), true);
+  assert.equal(isEquidistantResampleName('t1_mprage_Eq.nii'), true);
+  assert.equal(isEquidistantResampleName('t1_mprage_e1.nii.gz'), false);
+
+  const OriginalWorker = globalThis.Worker;
+  globalThis.Worker = class {
+    constructor() {
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+    }
+    postMessage() {
+      queueMicrotask(() => this.onmessage?.({
+        data: { type: 'result', convertedFiles: [file('t1_5.nii'), file('t1_5_Eq_1.nii')], exitCode: 0, log },
+      }));
+    }
+    terminate() {}
+  };
+  const seen = [];
+  try {
+    const series = await readImageSeries([file('IM0001')], { onWarnings: (w) => seen.push(...w) });
+    assert.equal(series.length, 2);
+  } finally {
+    globalThis.Worker = OriginalWorker;
+  }
+  assert.equal(seen.length, 2);
+  assert.match(seen[0], /Interslice distance varies/);
+});
+
+test('formatDcm2niixError maps WebAssembly trap errors to a readable message while preserving aborts', async () => {
+  const trap = formatDcm2niixError(new Error('function signature mismatch'));
+  assert.match(trap.message, /could not decode this DICOM file/i);
+  assert.doesNotMatch(trap.message, /function signature mismatch/);
+
+  const abort = new DOMException('cancelled', 'AbortError');
+  assert.equal(formatDcm2niixError(abort), abort);
+
+  const OriginalWorker = globalThis.Worker;
+  globalThis.Worker = class {
+    constructor() {
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+    }
+    postMessage() {
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'error', message: 'RuntimeError: function signature mismatch' } }));
+    }
+    terminate() {}
+  };
+  try {
+    await assert.rejects(runDcm2niix([file('GDCMJ2K_TextGBR.dcm')]), /could not decode this DICOM file/i);
+    await assert.rejects(readImageSeries([file('GDCMJ2K_TextGBR.dcm')]), /could not decode this DICOM file/i);
+  } finally {
+    globalThis.Worker = OriginalWorker;
+  }
 });

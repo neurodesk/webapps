@@ -46,3 +46,30 @@ test('folder paths and repeated imports are stable without mutating the source F
   assert.equal(retry._webkitRelativePath, first._webkitRelativePath);
   assert.equal(source._webkitRelativePath, undefined);
 });
+
+test('non-MR secondary capture and empty or tiny .dcm files are skipped when MR images are present', async () => {
+  const source = files();
+  const otBytes = Buffer.from(await source[0].arrayBuffer());
+  const mrPos = otBytes.indexOf(Buffer.from('MR'));
+  assert.ok(mrPos > 0);
+  otBytes.write('OT', mrPos, 'ascii');
+  const screenSave = new File([otBytes], 'screensave.dcm');
+  const empty = new File([], 'empty.dcm');
+  const small = new File([new Uint8Array(60)], 'small.dcm');
+
+  const mixed = await examinationFiles([...source, screenSave, empty, small]);
+  assert.equal(mixed.files.length, source.length);
+  assert.equal(mixed.skipped, 3);
+  assert.deepEqual(
+    mixed.skippedDetails.map(({ path, reason }) => [path, reason]),
+    [
+      ['screensave.dcm', 'non-MR modality (OT)'],
+      ['empty.dcm', 'File too small to be a DICOM image'],
+      ['small.dcm', 'File too small to be a DICOM image'],
+    ],
+  );
+
+  // When NO MR images remain, non-MR-only and unreadable-only selections are still refused.
+  await assert.rejects(examinationFiles([screenSave]), /MRI examinations only/);
+  await assert.rejects(examinationFiles([empty, small]), /No MRI DICOM images found \(empty\.dcm: File too small/);
+});
