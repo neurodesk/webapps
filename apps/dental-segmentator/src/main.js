@@ -21,8 +21,10 @@ import {
   decodeNiftiVolume,
   encodeNiftiGz,
   encodeRgbaToPng,
-  extractOrthoSlice,
+  extractAnatomicalSlice,
   maskToBinaryStl,
+  resolveAnatomicalAxes,
+  selectSingleConvertedVolume,
   sha256Hex,
   sliceToRgba,
 } from '@neurodesk/dental-core';
@@ -167,6 +169,7 @@ function renderMprCanvas() {
   const cs = getComputedStyle(document.documentElement);
   const bg = cs.getPropertyValue('--nd-color-viewer-bg').trim() || '#11161d';
   const fg = cs.getPropertyValue('--nd-color-text').trim() || '#e5e7eb';
+  const muted = cs.getPropertyValue('--nd-color-text-muted').trim() || '#94a3b8';
   const border = cs.getPropertyValue('--nd-color-border').trim() || '#334155';
 
   ctx.fillStyle = bg;
@@ -191,10 +194,10 @@ function renderMprCanvas() {
 
   planes.forEach((p, slot) => {
     const x0 = slot * panelW;
-    const slice = extractOrthoSlice(volState.vol, p.key, p.idx);
+    const slice = extractAnatomicalSlice(volState.vol, p.key, p.idx);
     let rgba = sliceToRgba(slice.data, slice.width, slice.height, { windowWidth: 2800, windowCenter: 600 });
     if (lastRun?.labelVol) {
-      const lSlice = extractOrthoSlice(lastRun.labelVol, p.key, p.idx);
+      const lSlice = extractAnatomicalSlice(lastRun.labelVol, p.key, p.idx);
       rgba = compositeLabelOverlay(rgba, lSlice.data);
     }
 
@@ -216,7 +219,17 @@ function renderMprCanvas() {
     ctx.fillStyle = fg;
     ctx.font = '12px Inter, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`${p.label} ${p.idx + 1}/${slice.depth}`, x0 + 10, 16);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(`${p.label} ${slice.index + 1}/${slice.depth}`, x0 + 10, 16);
+
+    ctx.fillStyle = muted;
+    ctx.font = '600 11px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(slice.labels.top, x0 + panelW * 0.5, 28);
+    ctx.fillText(slice.labels.bottom, x0 + panelW * 0.5, panelH - 10);
+    ctx.fillText(slice.labels.left, x0 + 11, panelH * 0.5);
+    ctx.fillText(slice.labels.right, x0 + panelW - 11, panelH * 0.5);
   });
 
   // Draw 5-class color legend along bottom strip
@@ -256,8 +269,8 @@ async function loadCbctFiles(files, signal = null) {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
     if (myLoadSeq !== loadSeq || signal?.aborted) return false;
-    const nii = out[0];
-    if (!nii) throw new Error('dcm2niix did not produce a NIfTI volume.');
+    const nii = selectSingleConvertedVolume(out);
+    assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
   }
@@ -282,14 +295,15 @@ async function loadCbctFiles(files, signal = null) {
   }
   $('emptyState').hidden = true;
 
+  const anat = resolveAnatomicalAxes(vol.affine);
   const setSlider = (id, dim) => {
     const el = $(id);
     el.max = String(Math.max(0, dim - 1));
     el.value = String(Math.floor(dim / 2));
   };
-  setSlider('sagittalSlider', vol.dims[0]);
-  setSlider('coronalSlider', vol.dims[1]);
-  setSlider('axialSlider', vol.dims[2]);
+  setSlider('sagittalSlider', vol.dims[anat.r.axis]);
+  setSlider('coronalSlider', vol.dims[anat.a.axis]);
+  setSlider('axialSlider', vol.dims[anat.s.axis]);
 
   $('fileInfo').textContent = `${name} (${vol.dims.join('×')} vox)`;
   updateRunButton();

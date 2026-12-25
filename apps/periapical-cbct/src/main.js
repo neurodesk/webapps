@@ -22,6 +22,7 @@ import {
   encodeRgbaToPng,
   extractOrthoSlice,
   maskToBinaryStl,
+  selectSingleConvertedVolume,
   sha256Hex,
   sliceToRgba,
   voxelToWorld,
@@ -330,8 +331,8 @@ async function decodeCbctFiles(files, signal = null) {
   } else {
     status('Converting DICOM series via dcm2niix...');
     const out = await readImageFiles(list, { signal });
-    const nii = out[0];
-    if (!nii) throw new Error('dcm2niix did not produce a NIfTI volume.');
+    const nii = selectSingleConvertedVolume(out);
+    assertNiftiFileSize(nii);
     bytes = new Uint8Array(await nii.arrayBuffer());
     name = nii.name;
   }

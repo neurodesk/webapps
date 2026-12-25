@@ -22,6 +22,7 @@ import {
   encodeRgbaToPng,
   extractOrthoSlice,
   generateCeph3dPhantom,
+  selectSingleConvertedVolume,
   sha256Hex,
   sliceToRgba,
   voxelToWorld,
@@ -375,8 +376,7 @@ async function loadCbctFiles(rawFiles, signal) {
     });
     controller.signal.throwIfAborted();
     if (seq !== loadSeq) return;
-    if (!series.length) throw new Error("No readable NIfTI or DICOM volume found.");
-    const primaryFile = series[0];
+    const primaryFile = selectSingleConvertedVolume(series);
     assertNiftiFileSize(primaryFile);
     const bytes = new Uint8Array(await primaryFile.arrayBuffer());
     controller.signal.throwIfAborted();
