@@ -21,7 +21,7 @@ import { ComputeError } from '@neurodesk/webapp-components/compute';
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
-import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
+import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
 import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
@@ -654,7 +654,9 @@ async function refreshProject() {
     renderJobs();
     renderForm();
     const active = [...project.jobs].reverse().find(job => ACTIVE.has(job.status));
-    if (active && !state.following && !state.submitting && !state.ended.has(active.id)) void follow(active.id, `${stepLabel(active.command)} (${active.directory})`);
+    if (active && !state.following && !state.submitting && !state.ended.has(active.id)) {
+      void follow(active.id, `${stepLabel(active.command)} (${active.directory})`, {}, active.command);
+    }
     return true;
   } catch (error) {
     if (current()) throw error;
@@ -1000,6 +1002,7 @@ function rootBrowser(id, input, value, onChange) {
   const directory = () => (pickFile ? current.path.split('/').slice(0, -1).join('/') : current.path);
   let folder = pickFile && value?.path ? directory() : current.path;
   let loadedFiles = null;
+  let listError = '';
   const box = document.createElement('div');
   const rootSelect = document.createElement('select');
   rootSelect.id = `${id}-root`;
@@ -1013,7 +1016,7 @@ function rootBrowser(id, input, value, onChange) {
   const where = document.createElement('p');
   where.className = 'nd-file-info';
   const list = document.createElement('div');
-  list.className = 'cryoem-entries';
+  list.className = 'nd-scroll-list';
   list.setAttribute('role', 'list');
   const pattern = document.createElement('input');
   pattern.type = 'text';
@@ -1025,10 +1028,9 @@ function rootBrowser(id, input, value, onChange) {
   };
   const matchCount = (text = current.pattern) => {
     if (pickFile || !loadedFiles) return '';
-    const matcher = new RegExp(`^${text.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
-    return ` · ${loadedFiles.filter(entry => matcher.test(entry.name)).length} of ${loadedFiles.length} files match`;
+    return ` · ${loadedFiles.filter(entry => globMatches(text, entry.name)).length} of ${loadedFiles.length} files match`;
   };
-  const renderWhere = ({ error = '', patternText = current.pattern } = {}) => {
+  const renderWhere = ({ error = listError, patternText = current.pattern } = {}) => {
     if (!state.client && !current.root) {
       where.textContent = 'Connect to a compute server to browse data roots.';
       return;
@@ -1045,6 +1047,8 @@ function rootBrowser(id, input, value, onChange) {
     const mine = ++token;
     const currentListing = () => mine === token && currentContextMatches() && box.isConnected;
     loadedFiles = null;
+    listError = '';
+    list.hidden = !state.client || !current.root;
     // The chosen file is submitted from whatever folder is open, so its name always shows.
     renderWhere({ patternText: pattern.value.trim() });
     list.replaceChildren();
@@ -1059,7 +1063,10 @@ function rootBrowser(id, input, value, onChange) {
         cursor = page.next;
       } while (cursor && entries.length < 5000);
     } catch (error) {
-      if (currentListing()) renderWhere({ error: error.message });
+      if (currentListing()) {
+        listError = error.message;
+        renderWhere();
+      }
       return;
     }
     if (!currentListing()) return;
@@ -1238,7 +1245,7 @@ $('runButton').addEventListener('click', async () => {
   }
   const command = state.command;
   const label = stepLabel(command);
-  const knownJobs = new Set(state.jobs.keys());
+  const idempotencyKey = crypto.randomUUID();
   // Only this submission clears its own guard: an earlier step's handler can
   // still be finishing its project refresh after this one starts.
   const submission = { message: `Submitting ${label}…`, cancellable: false };
@@ -1247,14 +1254,13 @@ $('runButton').addEventListener('click', async () => {
   exampleControl.cancel();
   updateState({ submitting: submission, runSelection, exampleActivity: null, formMessage: null });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
-  const selected = currentContext({ keys: ['jobSelection'] });
   let accepted = false;
   try {
-    const receipt = await client.submit(request.spec, request.files);
+    const receipt = await client.submit(request.spec, request.files, { idempotencyKey });
     if (!current() || state.submitting !== submission) return;
     accepted = true;
     log.log(`Submitted ${label}: ${JSON.stringify(request.spec)}`);
-    const following = follow(receipt.id, label, runSelection);
+    const following = follow(receipt.id, label, runSelection, command);
     await Promise.all([refreshProject(), following]);
   } catch (error) {
     if (!current()) return;
@@ -1262,36 +1268,33 @@ $('runButton').addEventListener('click', async () => {
       status(`Project refresh failed: ${error.message}`, 'error');
       return;
     }
-    // The refresh below confirms typed text, which clears notices as any edit does.
+    // Confirm typed text before recording the refusal so blurring does not clear it.
     confirmTyping();
-    const message = `${label} was not accepted: ${error.message}`;
+    if (error instanceof ComputeError) {
+      const message = `${label} was not accepted: ${error.message}`;
+      updateState({
+        ...(state.submitting === submission && { submitting: null }),
+        notice: { message, level: 'error', success: false },
+        ...(state.command === command && { formMessage: stepMessage(error.message, 'refusal', command) }),
+      });
+      log.log(message, 'error');
+      return;
+    }
+    const message = `${label}: no answer arrived (${error.message}). Check the job list before running it again.`;
     updateState({
       ...(state.submitting === submission && { submitting: null }),
       notice: { message, level: 'error', success: false },
-      ...(state.command === command && { formMessage: stepMessage(error.message, 'refusal', command) }),
+      ...(state.command === command && { formMessage: stepMessage('No answer arrived. Check the job list before running this step again.', 'refusal', command) }),
     });
     log.log(message, 'error');
-    // The server may have created the job although no receipt arrived; a refresh follows it,
-    // or reconciles its outcome when it already finished before the refresh.
+    // No HTTP answer arrived, so the server may have created the job: refresh to follow an active one,
+    // or ask once more with the same idempotency key to get the exact receipt if it already ended.
     const refreshed = await refreshProject().catch(() => false);
     if (!current() || !refreshed || state.following) return;
-    const created = [...(state.project?.jobs ?? [])].reverse()
-      .map(job => state.jobs.get(job.id) ?? job)
-      .find(job => !knownJobs.has(job.id) && job.command === command && TERMINAL.has(job.status));
-    if (!created) return;
-    const jobText = `${label} (${created.directory})`;
-    const clearRefusal = state.formMessage?.kind === 'refusal' && state.formMessage.command === command ? { formMessage: null } : {};
-    if (created.status === 'succeeded') {
-      const doneMessage = `${jobText} finished${created.simulated ? ' (simulated)' : ''}`;
-      updateState({ notice: { message: doneMessage, success: true }, ...clearRefusal });
-      log.log(`${jobText} finished in ${created.directory}`, 'success');
-    } else {
-      const cancelled = created.status === 'cancelled';
-      const doneMessage = cancelled ? `${jobText} cancelled` : `${jobText} failed: ${created.error?.message ?? 'Job failed'}`;
-      updateState({ notice: { message: doneMessage, success: false, level: cancelled ? 'warning' : 'error' }, ...clearRefusal });
-      log.log(doneMessage, cancelled ? 'warning' : 'error');
-    }
-    if (selected()) selectJob(created.id, { show: created.status === 'succeeded' });
+    const receipt = await client.submit(request.spec, request.files, { idempotencyKey }).catch(() => null);
+    if (!current() || state.following || !receipt) return;
+    const found = state.jobs.get(receipt.id);
+    await follow(receipt.id, found ? `${label} (${found.directory})` : label, runSelection, command);
   } finally {
     if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
     syncControls();
@@ -1304,11 +1307,12 @@ function queuedText(label, event, job) {
   return event.position > 0 ? `${label}: queued behind ${event.position}` : `${label}: queued`;
 }
 
-async function follow(id, label, runSelection = {}) {
+async function follow(id, label, runSelection = {}, command = null) {
   const client = state.client;
   const controller = new AbortController();
   const following = { id, controller, message: `${label}: queued`, cancellable: true };
-  updateState({ following, submitting: null, runSelection, exampleActivity: null, formMessage: null });
+  const clearMessage = command && state.formMessage?.command === command ? { formMessage: null } : {};
+  updateState({ following, submitting: null, runSelection, exampleActivity: null, ...clearMessage });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   const watching = () => current() && state.following === following && !controller.signal.aborted;
   const selected = currentContext({ keys: ['jobSelection'] });

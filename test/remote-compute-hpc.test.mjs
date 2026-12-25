@@ -58,6 +58,8 @@ function buildFixture(root, outside) {
   writeFileSync(join(grid, '.hidden.tiff'), 'hidden\n');
   writeFileSync(join(grid, 'notes.txt'), 'notes\n');
   writeFileSync(join(grid, 'raw/frame.tiff'), 'frame\n');
+  mkdirSync(join(root, '2026-11/dotted'), { recursive: true });
+  writeFileSync(join(root, '2026-11/dotted/grid.1.tiff'), 'simulated dotted movie\n');
   mkdirSync(join(root, 'links'));
   linkFile(join(outside, 'secret.tiff'), join(root, 'links/escape.tiff'));
   symlinkSync(outside, join(root, 'links/escape-dir'), 'junction');
@@ -401,6 +403,9 @@ test('a simulated RELION chain from import to postprocess follows real reference
 
   const ctffind = await run(client, relion(p, 'ctffind', { micrographs: 'MotionCorr/job002/corrected_micrographs.star' }));
   assert.deepEqual(ctffind.dependsOn, [motioncorr.id]);
+  assert.ok(outputNames(ctffind).includes('CtfFind/job003/Import/job001/data/FoilHole_1_PS.ctf'));
+  const ctfTable = blockNamed(await star(client, ctffind.id, 'CtfFind/job003/micrographs_ctf.star'), 'micrographs');
+  assert.equal(column(ctfTable, 'rlnCtfImage')[0], 'CtfFind/job003/Import/job001/data/FoilHole_1_PS.ctf:mrc');
   const autopick = await run(client, relion(p, 'autopick', { micrographs: 'CtfFind/job003/micrographs_ctf.star' }));
   const extract = await run(client, relion(p, 'extract', { micrographs: 'CtfFind/job003/micrographs_ctf.star', coordinates: 'AutoPick/job004/autopick.star' }));
   assert.equal(extract.directory, 'Extract/job005');
@@ -575,4 +580,28 @@ test('jobs with dependants cannot be deleted; a chain deletes from the newest ba
   assert.equal(next.directory, 'Import/job012', 'job numbers are never reused');
   await client.remove(next.id);
   await client.removeProject(chain.project);
+});
+
+test('motioncorr replaces extra dots with underscores and ctffind names .ctf after its input', async () => {
+  const client = api();
+  const project = await client.createProject('Dotted and CTF names');
+  const p = project.id;
+  await run(client, importSpec(p, '2026-11/dotted', '*.tiff'));
+  const motion = await run(client, relion(p, 'motioncorr', { movies: 'Import/job001/movies.star' }, { dosePerFrame: 1.2, doSaveNoDW: true, doSavePs: true }));
+  for (const suffix of ['.mrc', '_noDW.mrc', '_PS.mrc', '.star']) {
+    assert.ok(outputNames(motion).includes(`MotionCorr/job002/Import/job001/data/grid_1${suffix}`), suffix);
+  }
+  const ctfPs = await run(client, relion(p, 'ctffind', { micrographs: 'MotionCorr/job002/corrected_micrographs.star' }));
+  assert.ok(outputNames(ctfPs).includes('CtfFind/job003/Import/job001/data/grid_1_PS.ctf'));
+  assert.equal(column(blockNamed(await star(client, ctfPs.id, 'CtfFind/job003/micrographs_ctf.star'), 'micrographs'), 'rlnCtfImage')[0], 'CtfFind/job003/Import/job001/data/grid_1_PS.ctf:mrc');
+
+  const ctfNoDw = await run(client, relion(p, 'ctffind', { micrographs: 'MotionCorr/job002/corrected_micrographs.star' }, { useNoDW: true }));
+  assert.ok(outputNames(ctfNoDw).includes('CtfFind/job004/Import/job001/data/grid_1_noDW.ctf'));
+  assert.equal(column(blockNamed(await star(client, ctfNoDw.id, 'CtfFind/job004/micrographs_ctf.star'), 'micrographs'), 'rlnCtfImage')[0], 'CtfFind/job004/Import/job001/data/grid_1_noDW.ctf:mrc');
+
+  const ctfDw = await run(client, relion(p, 'ctffind', { micrographs: 'MotionCorr/job002/corrected_micrographs.star' }, { useGivenPs: false, useNoDW: false }));
+  assert.ok(outputNames(ctfDw).includes('CtfFind/job005/Import/job001/data/grid_1.ctf'));
+  assert.equal(column(blockNamed(await star(client, ctfDw.id, 'CtfFind/job005/micrographs_ctf.star'), 'micrographs'), 'rlnCtfImage')[0], 'CtfFind/job005/Import/job001/data/grid_1.ctf:mrc');
+
+  await client.removeProject(p);
 });

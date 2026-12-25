@@ -1165,19 +1165,24 @@ size is the import `angpix` × `binFactor` for micrographs and the particles'
 ### Outputs per command
 
 Paths are relative to the job directory `<Type>/jobNNN`; `<dir>` in a value is
-that directory. `<movie>` is the movie path without its last extension
-(for example `Import/job001/data/FoilHole_1`), and `<micrograph>` is the
-micrograph path without its leading `<Type>/jobNNN/` and last extension (also
-`Import/job001/data/FoilHole_1` after motion correction, or `data/FoilHole_1`
-when imported directly). Every `data_optics` table has the optics group name
-`opticsGroup1` and number 1, and every later job copies the optics table of
-its input and adds the columns listed here.
+that directory. `<movie>` is the movie path without its last extension and with
+every remaining `.` replaced by `_` (for example
+`Import/job001/data/FoilHole_1`, or `Import/job001/data/grid_1` for
+`grid.1.tiff`), and `<micrograph>` is the micrograph path without its leading
+`<Type>/jobNNN/` and last extension (also `Import/job001/data/FoilHole_1` after
+motion correction, or `data/FoilHole_1` when imported directly). `<ctf>` is the
+same base taken from the image column `ctffind` estimated from:
+`rlnMicrographNameNoDW` with `useNoDW` (`<micrograph>_noDW`),
+`rlnCtfPowerSpectrum` with `useGivenPs` (`<micrograph>_PS`, the default), or
+`rlnMicrographName` otherwise (`<micrograph>`). Every `data_optics` table has
+the optics group name `opticsGroup1` and number 1, and every later job copies
+the optics table of its input and adds the columns listed here.
 
 | Command | Files | Blocks and columns |
 | --- | --- | --- |
 | `import` | `movies.star` (`isMultiframe`) or `micrographs.star` | `optics`: `rlnOpticsGroupName`, `rlnOpticsGroup`, `rlnMicrographOriginalPixelSize`, `rlnVoltage`, `rlnSphericalAberration`, `rlnAmplitudeContrast` (and `rlnMicrographPixelSize` for micrographs). `movies`: `rlnMicrographMovieName`, `rlnOpticsGroup`; or `micrographs`: `rlnMicrographName`, `rlnOpticsGroup`. One row per matched file, `<Type>/jobNNN/data/<name>`, in byte order: like real import, the simulator first links `<Type>/jobNNN/data` to the data-root directory (in the container `/data/<root>/<path>`; the simulator links the host directory). |
 | `motioncorr` | `<movie>.mrc` (64²); `<movie>.star`; `<movie>_noDW.mrc` with `doSaveNoDW`; `<movie>_PS.mrc` with `doSavePs`; `corrected_micrographs.star` | `<movie>.star` has `general` pairs `rlnImageSizeX` 64, `rlnImageSizeY` 64, `rlnImageSizeZ` 24, `rlnMicrographMovieName`, `rlnMicrographGainName` (when a gain is given: its job-visible path), `rlnMicrographBinning`, `rlnMicrographOriginalPixelSize`, `rlnMicrographDoseRate`, `rlnMicrographPreExposure`, `rlnVoltage`, `rlnMicrographStartFrame`, `rlnMotionModelVersion` 0. `corrected_micrographs.star`: `optics` + `rlnMicrographPixelSize`; `micrographs`: `rlnMicrographName` (`<dir>/<movie>.mrc`), `rlnMicrographNameNoDW` (with `doSaveNoDW`), `rlnMicrographMetadata`, `rlnOpticsGroup`, `rlnAccumMotionTotal`, `rlnAccumMotionEarly`, `rlnAccumMotionLate`, `rlnCtfPowerSpectrum` (with `doSavePs`). |
-| `ctffind` | `<micrograph>.ctf` (MRC, 64²) per micrograph; `micrographs_ctf.star` | `optics` copied; `micrographs`: the input's columns + `rlnCtfImage` (`<dir>/<micrograph>.ctf:mrc`), `rlnDefocusU`, `rlnDefocusV`, `rlnCtfAstigmatism`, `rlnDefocusAngle`, `rlnCtfFigureOfMerit`, `rlnCtfMaxResolution` (and `rlnPhaseShift` with `doPhaseshift`). |
+| `ctffind` | `<ctf>.ctf` (MRC, 64²) per micrograph; `micrographs_ctf.star` | `optics` copied; `micrographs`: the input's columns + `rlnCtfImage` (`<dir>/<ctf>.ctf:mrc`), `rlnDefocusU`, `rlnDefocusV`, `rlnCtfAstigmatism`, `rlnDefocusAngle`, `rlnCtfFigureOfMerit`, `rlnCtfMaxResolution` (and `rlnPhaseShift` with `doPhaseshift`). |
 | `autopick` | `<micrograph>_autopick.star` per micrograph; `autopick.star` | Each coordinate file has one block `data_` with `rlnCoordinateX`, `rlnCoordinateY`, `rlnClassNumber`, `rlnAutopickFigureOfMerit`, `rlnAnglePsi` and four picks at (16, 16), (48, 16), (16, 48) and (48, 48). `autopick.star`: `coordinate_files` with `rlnMicrographName`, `rlnMicrographCoordinates` (`<dir>/<micrograph>_autopick.star`). |
 | `extract` | `<micrograph>.mrcs` (one 32² image per pick); `particles.star` | `optics` + `rlnImagePixelSize` (micrograph pixel × `extractSize / rescale` with `doRescale`), `rlnImageSize` 32, `rlnImageDimensionality` 2, `rlnCtfDataAreCtfPremultiplied` 0. `particles`: `rlnCoordinateX`, `rlnCoordinateY`, `rlnAutopickFigureOfMerit`, `rlnClassNumber`, `rlnAnglePsi`, `rlnImageName` (`<nnnnnn>@<dir>/<micrograph>.mrcs`, six digits, from 1), `rlnMicrographName` (the CTF table's), `rlnOpticsGroup`, `rlnCtfMaxResolution`, `rlnCtfFigureOfMerit`, `rlnDefocusU`, `rlnDefocusV`, `rlnDefocusAngle`, `rlnCtfBfactor`, `rlnCtfScalefactor`, `rlnPhaseShift`. Micrographs without a coordinate file are skipped. |
 | `class2d` | `run_itNNN_data.star`, `run_itNNN_classes.mrcs` (K images of 32²), `run_itNNN_model.star`, `run_itNNN_optimiser.star`; NNN = `nrIterGrad`, K = `nrClasses` | Data: the input's `optics` and `particles` with `rlnClassNumber` = (row mod K) + 1 and `rlnAnglePsi`, `rlnOriginXAngst`, `rlnOriginYAngst`, `rlnNormCorrection`, `rlnLogLikeliContribution`, `rlnMaxValueProbDistribution`, `rlnNrOfSignificantSamples`, `rlnGroupNumber` set. Model: `model_general` pairs (`rlnReferenceDimensionality` 2, `rlnDataDimensionality` 2, `rlnOriginalImageSize` 32, `rlnCurrentResolution`, `rlnCurrentImageSize`, `rlnPaddingFactor`, `rlnPixelSize`, `rlnNrClasses` K, `rlnNrBodies`, `rlnNrGroups`, `rlnNrOpticsGroups`, `rlnTau2FudgeFactor`); `model_classes`: `rlnReferenceImage` (`<k>@<dir>/run_itNNN_classes.mrcs`), `rlnClassDistribution`, `rlnAccuracyRotations`, `rlnAccuracyTranslationsAngst`, `rlnEstimatedResolution`, `rlnOverallFourierCompleteness`. Optimiser: `optimiser_general` pairs `rlnOutputRootName` (`<dir>/run`), `rlnModelStarFile`, `rlnExperimentalDataStarFile`, `rlnCurrentIteration`, `rlnNumberOfIterations`, `rlnDoSplitRandomHalves` 0, `rlnParticleDiameter`. |

@@ -287,6 +287,10 @@ fn without_extension(path: &str) -> &str {
     }
 }
 
+fn motioncorr_base(path: &str) -> String {
+    without_extension(path).replace('.', "_")
+}
+
 fn strip_job_directory(path: &str) -> &str {
     let Some((_, after_type)) = path.split_once('/') else {
         return path;
@@ -785,7 +789,7 @@ impl Job<'_> {
         let mut rows = Vec::new();
         for row in &movies.rows {
             let movie = movies.text(row, "rlnMicrographMovieName")?;
-            let base = without_extension(&movie);
+            let base = motioncorr_base(&movie);
             self.put_mrc(
                 &format!("{base}.mrc"),
                 size,
@@ -890,7 +894,15 @@ impl Job<'_> {
             .first()
             .ok_or_else(|| format!("{input} has no optics group"))?;
         let angpix = optics.cell(first, "rlnMicrographPixelSize")?.number();
-        let name_index = micrographs.index("rlnMicrographName")?;
+        // CtffindRunner names the .ctf after whichever image column it actually estimated from.
+        let ctf_column = if self.validated.flag("useNoDW") {
+            "rlnMicrographNameNoDW"
+        } else if self.validated.flag("useGivenPs") {
+            "rlnCtfPowerSpectrum"
+        } else {
+            "rlnMicrographName"
+        };
+        let name_index = micrographs.index(ctf_column)?;
         let name_of = move |row: &[Cell]| match row.get(name_index) {
             Some(Cell::Text(text)) => micrograph_base(text).to_string(),
             _ => String::new(),

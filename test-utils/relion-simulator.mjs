@@ -305,6 +305,11 @@ function withoutExtension(path) {
   return dot > slash ? path.slice(0, dot) : path;
 }
 
+/** MotioncorrRunner::getOutputFileNames drops the last extension and replaces every remaining dot with `_`. */
+function motioncorrBase(path) {
+  return withoutExtension(path).replaceAll('.', '_');
+}
+
 /** A micrograph path under a later job: drops the leading `<Type>/jobNNN/` and last extension. */
 function micrographBase(path) {
   return withoutExtension(path.replace(/^[^/]+\/job\d+\//, ''));
@@ -561,7 +566,7 @@ function motioncorrJob(context) {
   const rows = [];
   for (const row of movies.rows) {
     const movie = cell(movies, row, 'rlnMicrographMovieName');
-    const base = withoutExtension(movie);
+    const base = motioncorrBase(movie);
     write(context, `${base}.mrc`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: micrograph(), angpix }));
     const general = [
       ['rlnImageSizeX', MICROGRAPH_SIZE],
@@ -610,8 +615,10 @@ function ctffindJob(context) {
   const optics = findBlock(blocks, 'optics', context.inputPaths.micrographs);
   const micrographs = findBlock(blocks, 'micrographs', context.inputPaths.micrographs);
   const angpix = Number(cell(optics, optics.rows[0], 'rlnMicrographPixelSize'));
+  // CtffindRunner names the .ctf after whichever image column it actually estimated from.
+  const ctfColumn = options.useNoDW ? 'rlnMicrographNameNoDW' : options.useGivenPs ? 'rlnCtfPowerSpectrum' : 'rlnMicrographName';
   const entries = [
-    ['rlnCtfImage', row => `${dir}/${micrographBase(cell(micrographs, row, 'rlnMicrographName'))}.ctf:mrc`],
+    ['rlnCtfImage', row => `${dir}/${micrographBase(cell(micrographs, row, ctfColumn))}.ctf:mrc`],
     ['rlnDefocusU', (row, index) => 15000 + 1000 * index],
     ['rlnDefocusV', (row, index) => 14800 + 1000 * index],
     ['rlnCtfAstigmatism', () => 200],
@@ -621,7 +628,7 @@ function ctffindJob(context) {
   ];
   if (options.doPhaseshift) entries.push(['rlnPhaseShift', () => options.phaseMin]);
   for (const row of micrographs.rows) {
-    const base = micrographBase(cell(micrographs, row, 'rlnMicrographName'));
+    const base = micrographBase(cell(micrographs, row, ctfColumn));
     write(context, `${base}.ctf`, writeMrc({ nx: MICROGRAPH_SIZE, ny: MICROGRAPH_SIZE, data: disk(MICROGRAPH_SIZE, 32, 32, 24), angpix }));
   }
   write(context, 'micrographs_ctf.star', formatStar([

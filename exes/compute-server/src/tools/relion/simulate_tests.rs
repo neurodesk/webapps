@@ -237,7 +237,7 @@ fn a_chain_from_import_to_postprocess_follows_real_references() {
     let ctf = fixture.table("CtfFind/job003/micrographs_ctf.star", "micrographs");
     assert_eq!(
         column(&ctf, "rlnCtfImage")[0],
-        "CtfFind/job003/Import/job001/data/a.ctf:mrc"
+        "CtfFind/job003/Import/job001/data/a_PS.ctf:mrc"
     );
     fixture.run(
         "autopick",
@@ -548,6 +548,10 @@ fn log_lines_and_launch_lines() {
         "Import/job001/data/FoilHole_1"
     );
     assert_eq!(
+        motioncorr_base("Import/job001/data/grid.1.tiff"),
+        "Import/job001/data/grid_1"
+    );
+    assert_eq!(
         micrograph_base("MotionCorr/job002/Import/job001/data/FoilHole_1.mrc"),
         "Import/job001/data/FoilHole_1"
     );
@@ -557,4 +561,84 @@ fn log_lines_and_launch_lines() {
     );
     let resolution = fsc_resolution(1.0, 0.143);
     assert!(resolution > 2.0 && resolution < 3.0, "{resolution}");
+}
+
+#[test]
+fn motioncorr_replaces_dots_and_ctffind_names_after_its_input_image() {
+    let mut fixture = Fixture::new();
+    std::fs::write(fixture.root.join("grid/grid.1.tiff"), "movie").unwrap();
+    import(&mut fixture, "grid.1.tiff");
+    fixture.run(
+        "motioncorr",
+        json!({ "movies": "Import/job001/movies.star" }),
+        json!({ "dosePerFrame": 1.2, "doSaveNoDW": true, "doSavePs": true }),
+    );
+    for suffix in [".mrc", "_noDW.mrc", "_PS.mrc", ".star"] {
+        assert!(
+            fixture
+                .file(&format!(
+                    "MotionCorr/job002/Import/job001/data/grid_1{suffix}"
+                ))
+                .is_file(),
+            "{suffix}"
+        );
+    }
+    let corrected = fixture.table(
+        "MotionCorr/job002/corrected_micrographs.star",
+        "micrographs",
+    );
+    assert_eq!(
+        column(&corrected, "rlnMicrographName"),
+        ["MotionCorr/job002/Import/job001/data/grid_1.mrc"]
+    );
+    assert_eq!(
+        column(&corrected, "rlnCtfPowerSpectrum"),
+        ["MotionCorr/job002/Import/job001/data/grid_1_PS.mrc"]
+    );
+    assert_eq!(
+        column(&corrected, "rlnMicrographNameNoDW"),
+        ["MotionCorr/job002/Import/job001/data/grid_1_noDW.mrc"]
+    );
+
+    fixture.run(
+        "ctffind",
+        json!({ "micrographs": "MotionCorr/job002/corrected_micrographs.star" }),
+        json!({}),
+    );
+    let ctf_ps = fixture.table("CtfFind/job003/micrographs_ctf.star", "micrographs");
+    assert_eq!(
+        column(&ctf_ps, "rlnCtfImage"),
+        ["CtfFind/job003/Import/job001/data/grid_1_PS.ctf:mrc"]
+    );
+    assert!(fixture
+        .file("CtfFind/job003/Import/job001/data/grid_1_PS.ctf")
+        .is_file());
+
+    fixture.run(
+        "ctffind",
+        json!({ "micrographs": "MotionCorr/job002/corrected_micrographs.star" }),
+        json!({ "useNoDW": true }),
+    );
+    let ctf_nodw = fixture.table("CtfFind/job004/micrographs_ctf.star", "micrographs");
+    assert_eq!(
+        column(&ctf_nodw, "rlnCtfImage"),
+        ["CtfFind/job004/Import/job001/data/grid_1_noDW.ctf:mrc"]
+    );
+    assert!(fixture
+        .file("CtfFind/job004/Import/job001/data/grid_1_noDW.ctf")
+        .is_file());
+
+    fixture.run(
+        "ctffind",
+        json!({ "micrographs": "MotionCorr/job002/corrected_micrographs.star" }),
+        json!({ "useGivenPs": false, "useNoDW": false }),
+    );
+    let ctf_dw = fixture.table("CtfFind/job005/micrographs_ctf.star", "micrographs");
+    assert_eq!(
+        column(&ctf_dw, "rlnCtfImage"),
+        ["CtfFind/job005/Import/job001/data/grid_1.ctf:mrc"]
+    );
+    assert!(fixture
+        .file("CtfFind/job005/Import/job001/data/grid_1.ctf")
+        .is_file());
 }
