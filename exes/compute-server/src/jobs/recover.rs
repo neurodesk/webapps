@@ -129,7 +129,10 @@ impl JobStore {
             return Ok(None);
         }
         if job.cancel_requested && job.submitted_at.is_none() {
+            // It still runs when the earlier server could not stop it.
+            self.runner.recover(&job.id, false)?;
             job.state = State::Cancelled;
+            job.error = None;
             job.finished_at = Some(Utc::now());
             job.persist()?;
             return Ok(None);

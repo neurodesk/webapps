@@ -17,7 +17,7 @@ pub struct DockerRunner {
     pub image: String,
 }
 
-/// Name of the container for a job, so that cancellation can `docker kill` it.
+/// Name of the container for a job, so that cancellation can remove it.
 pub fn container_name(job_id: &str) -> String {
     format!("neurodesk-compute-{job_id}")
 }
@@ -107,11 +107,10 @@ impl Runner for DockerRunner {
 
     fn run(&self, request: RunRequest, mut context: RunContext) -> RunFuture {
         let args = docker_args(&self.image, &request);
-        let kill = KillStrategy::Command(vec![
-            "docker".to_string(),
-            "kill".to_string(),
-            container_name(&request.job_id),
-        ]);
+        let kill = KillStrategy::RemoveContainer {
+            name: container_name(&request.job_id),
+            limit: super::process::REMOVAL,
+        };
         Box::pin(async move {
             let (lines, mut printed) = mpsc::unbounded_channel::<String>();
             let sink = std::mem::replace(&mut context.lines, lines);
@@ -128,7 +127,14 @@ impl Runner for DockerRunner {
             });
             let outcome = run_process("docker", &args, context, kill).await;
             let errors = errors.await.unwrap_or_default();
-            Ok(explain(outcome?, request.gpu, &errors))
+            match outcome {
+                Ok(outcome) => Ok(explain(outcome, request.gpu, &errors)),
+                Err(error) if errors.is_empty() => Err(error),
+                Err(error) => Err(std::io::Error::other(format!(
+                    "{}; {error}",
+                    detect::said(&errors)
+                ))),
+            }
         })
     }
 }
