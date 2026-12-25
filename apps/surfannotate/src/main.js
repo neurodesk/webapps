@@ -51,7 +51,8 @@ import { writeFreeSurferAnnot, uniqueAnnotColors } from './io/freesurferAnnot.js
 import { parcellationLabels } from './io/parcellationExport.js';
 import {
   writeSession, readSession, sessionFits, sessionFromGiftiMetadata, SESSION_METADATA_KEY,
-  resolveLoadedTopologyKey
+  resolveLoadedTopologyKey, buildTopologyKey, parseTopologyKey,
+  sessionHemisphere, migrateTopologyState
 } from './io/session.js';
 import { writePointsJson, hashTriangles } from './io/points.js';
 import { isCurvFormat, readCurvValues } from './io/freesurferCurv.js';
@@ -1044,7 +1045,7 @@ async function init() {
     ui.overlayFrame.value = String(frameIndex + 1);
     overlay.frameIndex = frameIndex;
     overlay.baseValues = extractOverlayFrame(
-      overlay.allValues, entry.geometry.vertexCount, frameIndex
+      overlay.allValues, entry.geometry.vertexCount, frameIndex, overlay.frameCount
     );
     overlay.autoRange = robustRange(overlay.baseValues);
     state.overlayAutoRange = overlay.autoRange;
@@ -1179,22 +1180,15 @@ async function loadSurface(file, { assertCurrent = () => {}, rethrow = false } =
       rois: state.rois
     });
     if (resolvedTopology.adoptUnnamedKey) {
-      const oldKey = resolvedTopology.adoptUnnamedKey;
-      const newKey = resolvedTopology.topologyKey;
-      for (const existing of state.surfaces) {
-        if (existing.topologyKey === oldKey) existing.topologyKey = newKey;
-      }
-      for (const roi of state.rois) {
-        if (roi.topologyKey === oldKey) roi.topologyKey = newKey;
-      }
-      if (state.sessions.has(oldKey) && !state.sessions.has(newKey)) {
-        state.sessions.set(newKey, state.sessions.get(oldKey));
-        state.sessions.delete(oldKey);
-      }
-      if (state.masks.has(oldKey) && !state.masks.has(newKey)) {
-        state.masks.set(newKey, state.masks.get(oldKey));
-        state.masks.delete(oldKey);
-      }
+      // Put any reopened ROI back on the list before migrating keys so it is
+      // never restored later under an obsolete topology key.
+      restoreEdited();
+      migrateTopologyState(
+        state,
+        resolvedTopology.adoptUnnamedKey,
+        resolvedTopology.topologyKey,
+        hemisphere
+      );
     }
     const entry = {
       id: state.nextId++,
@@ -1805,7 +1799,7 @@ function syncOverlaySettings(from, to) {
     if (sibling.frameIndex !== overlay.frameIndex && overlay.allValues) {
       overlay.frameIndex = sibling.frameIndex;
       overlay.baseValues = extractOverlayFrame(
-        overlay.allValues, to.geometry.vertexCount, overlay.frameIndex
+        overlay.allValues, to.geometry.vertexCount, overlay.frameIndex, overlay.frameCount
       );
       overlay.autoRange = sibling.autoRange;
     }
@@ -2820,6 +2814,7 @@ function roiName() {
  */
 function exportStem() {
   return buildExportStem(selectedRoi()?.name ?? roiName(), {
+    hemisphere: activeSurface()?.hemisphere || '',
     anatomicalStructure: state.mesh?.anatomicalStructurePrimary || '',
     filename: state.sourceName || ''
   });
@@ -2965,6 +2960,22 @@ async function importRois(file, { rethrow = false } = {}) {
   // An ROI mid-edit goes back on the list first, so the appended ones land
   // after it rather than in its place.
   restoreEdited();
+
+  // If the session names a hemisphere and this surface is still unnamed, bind
+  // the unnamed topology to the session's hemisphere so opposite-hemisphere
+  // surfaces with identical triangulation (e.g. fsaverage rh) cannot adopt it.
+  const importedHemi = sessionHemisphere(session);
+  let boundHemiLabel = '';
+  if (importedHemi && !parseTopologyKey(entry.topologyKey).hemisphere) {
+    const oldKey = entry.topologyKey;
+    const newKey = buildTopologyKey(
+      entry.geometry.vertexCount, entry.identity.triangleHash, importedHemi
+    );
+    migrateTopologyState(state, oldKey, newKey, importedHemi);
+    state.meshIdentity = entry.identity;
+    showExportName();
+    boundHemiLabel = importedHemi === 'lh' ? 'left' : 'right';
+  }
   const existing = savedRois();
   for (const roi of session.rois) {
     state.rois.push({
@@ -3016,11 +3027,19 @@ async function importRois(file, { rethrow = false } = {}) {
   scheduleMarkers();
   if (rethrow && failed.length) throw new Error('Some imported ROIs could not be reconstructed on this surface.');
   const n = session.rois.length;
-  setStatus(`Loaded ${n} ROI${n === 1 ? '' : 's'} and ${landmarks} landmark${landmarks === 1 ? '' : 's'}`, {
-    detail: `From ${file.name}.` +
-      (recoloured.length ? ` Recoloured ${recoloured.join(', ')} to stay distinct.` : '') +
-      unresolvedNote(failed)
-  });
+  const hemiStatus = boundHemiLabel ? ` · surface now treated as ${boundHemiLabel} hemisphere` : '';
+  const hemiDetail = boundHemiLabel
+    ? ` Surface is now treated as ${boundHemiLabel} hemisphere from this session.`
+    : '';
+  setStatus(
+    `Loaded ${n} ROI${n === 1 ? '' : 's'} and ${landmarks} landmark${landmarks === 1 ? '' : 's'}${hemiStatus}`,
+    {
+      detail: `From ${file.name}.` +
+        hemiDetail +
+        (recoloured.length ? ` Recoloured ${recoloured.join(', ')} to stay distinct.` : '') +
+        unresolvedNote(failed)
+    }
+  );
 }
 
 /** The name field for the whole-parcellation files, or a sensible default. */
@@ -3031,6 +3050,7 @@ function parcellationName() {
 /** `lh.retinotopy` — the hemisphere and the parcellation, never a single ROI. */
 function parcellationStem() {
   return buildExportStem(parcellationName(), {
+    hemisphere: activeSurface()?.hemisphere || '',
     anatomicalStructure: state.mesh?.anatomicalStructurePrimary || '',
     filename: state.sourceName || ''
   });

@@ -68,6 +68,152 @@ function inspectMghOverlay(bytes, vertexCount, subject) {
   return { format: 'mgh', frameCount: Math.max(1, nframes) };
 }
 
+function readNiftiScalarCodec(datatype, view, le) {
+  switch (datatype) {
+    case 2:
+      return { elemBytes: 1, readElem: (off) => view.getUint8(off) };
+    case 4:
+      return { elemBytes: 2, readElem: (off) => view.getInt16(off, le) };
+    case 8:
+      return { elemBytes: 4, readElem: (off) => view.getInt32(off, le) };
+    case 16:
+      return { elemBytes: 4, readElem: (off) => view.getFloat32(off, le) };
+    case 64:
+      return { elemBytes: 8, readElem: (off) => view.getFloat64(off, le) };
+    case 256:
+      return { elemBytes: 1, readElem: (off) => view.getInt8(off) };
+    case 512:
+      return { elemBytes: 2, readElem: (off) => view.getUint16(off, le) };
+    case 768:
+      return { elemBytes: 4, readElem: (off) => view.getUint32(off, le) };
+    default:
+      throw new Error(`Unsupported NIfTI datatype ${datatype}`);
+  }
+}
+
+/**
+ * Normalise NIfTI scl_slope/scl_inter: a slope of 0 or NaN means "no scaling",
+ * and a non-finite intercept defaults to 0.
+ */
+export function normalizeNiftiScaling(rawSlope, rawInter) {
+  if (!Number.isFinite(rawSlope) || rawSlope === 0) {
+    return { apply: false, slope: 1, inter: 0 };
+  }
+  const inter = Number.isFinite(rawInter) ? rawInter : 0;
+  return {
+    apply: rawSlope !== 1 || inter !== 0,
+    slope: rawSlope,
+    inter
+  };
+}
+
+/**
+ * Apply NIfTI scl_slope/scl_inter once to a flat overlay array.
+ *
+ * @param {ArrayLike<number>} values
+ * @param {number} rawSlope
+ * @param {number} rawInter
+ * @returns {Float32Array}
+ */
+export function applyNiftiScaling(values, rawSlope, rawInter) {
+  const { apply, slope, inter } = normalizeNiftiScaling(rawSlope, rawInter);
+  if (!apply) {
+    return values instanceof Float32Array ? values : Float32Array.from(values);
+  }
+  const out = new Float32Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    out[i] = values[i] * slope + inter;
+  }
+  return out;
+}
+
+/**
+ * True when an uncompressed buffer is a FreeSurfer NIfTI-1 surface overlay
+ * that stores a >32,767 vertex count in glmin (byte 144) with dim[1] = -1.
+ *
+ * @param {ArrayBuffer|Uint8Array} buffer
+ * @returns {boolean}
+ */
+export function isFreeSurferGlminNifti1(buffer) {
+  if (!buffer) return false;
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength < 348) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const hdrLe = view.getInt32(0, true);
+  const hdrBe = view.getInt32(0, false);
+  if (hdrLe !== 348 && hdrBe !== 348) return false;
+  const le = hdrLe === 348;
+  return view.getInt16(42, le) === -1;
+}
+
+/**
+ * Decode a FreeSurfer NIfTI-1 surface overlay whose vertex count exceeds int16
+ * range (dim[1] = -1, true count in glmin at byte 144). Supports both byte
+ * orders, all scalar NIfTI datatypes, scl_slope/scl_inter, and multiple maps.
+ *
+ * @param {ArrayBuffer|Uint8Array} buffer uncompressed NIfTI-1 bytes
+ * @param {number} vertexCount
+ * @param {string} [subject]
+ * @returns {{values: Float32Array, frameCount: number}}
+ */
+export function readFreeSurferGlminNifti1(buffer, vertexCount, subject = 'overlay') {
+  if (!Number.isInteger(vertexCount) || vertexCount <= 0) {
+    throw new Error('surface has no vertices');
+  }
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength < 348) {
+    throw new Error('NIfTI-1 overlay header is truncated');
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const hdrLe = view.getInt32(0, true);
+  const hdrBe = view.getInt32(0, false);
+  if (hdrLe !== 348 && hdrBe !== 348) {
+    throw new Error('not a NIfTI-1 file');
+  }
+  const le = hdrLe === 348;
+  const rawD1 = view.getInt16(42, le);
+  if (rawD1 !== -1) {
+    throw new Error('not a FreeSurfer glmin NIfTI-1 surface overlay');
+  }
+  const d1 = Math.max(0, view.getInt32(144, le));
+  const d2 = Math.max(1, view.getInt16(44, le));
+  const d3 = Math.max(1, view.getInt16(46, le));
+  const d4 = Math.max(1, view.getInt16(48, le));
+  const d5 = Math.max(1, view.getInt16(50, le));
+  const d6 = Math.max(1, view.getInt16(52, le));
+  const d7 = Math.max(1, view.getInt16(54, le));
+  const spatial = d1 * d2 * d3;
+  if (spatial !== vertexCount) {
+    throw new Error(
+      `${subject} has ${spatial} values but the surface has ` +
+      `${vertexCount} vertices — it belongs to a different mesh`
+    );
+  }
+  const frameCount = d4 * d5 * d6 * d7;
+  const datatype = view.getInt16(70, le);
+  const { elemBytes, readElem } = readNiftiScalarCodec(datatype, view, le);
+  const rawOffset = view.getFloat32(108, le);
+  const voxOffset = Number.isFinite(rawOffset) && rawOffset >= 348
+    ? Math.trunc(rawOffset)
+    : 352;
+  const total = vertexCount * frameCount;
+  if (voxOffset + total * elemBytes > bytes.byteLength) {
+    throw new Error('NIfTI-1 overlay payload is shorter than its header declares');
+  }
+  const { apply, slope, inter } = normalizeNiftiScaling(
+    view.getFloat32(112, le),
+    view.getFloat32(116, le)
+  );
+  const values = new Float32Array(total);
+  let pos = voxOffset;
+  for (let i = 0; i < total; i++) {
+    const raw = readElem(pos);
+    values[i] = apply ? raw * slope + inter : raw;
+    pos += elemBytes;
+  }
+  return { values, frameCount };
+}
+
 function inspectNifti1Overlay(bytes, littleEndian, vertexCount, subject) {
   if (bytes.byteLength < 348) {
     throw new Error('NIfTI-1 overlay header is truncated');
@@ -84,13 +230,19 @@ function inspectNifti1Overlay(bytes, littleEndian, vertexCount, subject) {
   const d6 = Math.max(1, view.getInt16(52, littleEndian));
   const d7 = Math.max(1, view.getInt16(54, littleEndian));
   const spatial = d1 * d2 * d3;
-  if (spatial !== vertexCount) {
-    throw new Error(
-      `${subject} has ${spatial} values but the surface has ` +
-      `${vertexCount} vertices — it belongs to a different mesh`
-    );
+  // 1. Exact vertex-count match (including FreeSurfer multi-dimension factoring).
+  if (spatial === vertexCount) {
+    return { format: 'nifti1', frameCount: d4 * d5 * d6 * d7 };
   }
-  return { format: 'nifti1', frameCount: d4 * d5 * d6 * d7 };
+  // 2. Genuine 3D volume: defer to NiiVue's volume-to-surface sampler (1 map).
+  if (rawD1 !== -1 && d1 > 1 && d2 > 1 && d3 > 1) {
+    return { format: 'nifti1-volume', frameCount: 1 };
+  }
+  // 3. Per-vertex array belonging to a different mesh.
+  throw new Error(
+    `${subject} has ${spatial} values but the surface has ` +
+    `${vertexCount} vertices — it belongs to a different mesh`
+  );
 }
 
 /**
@@ -146,11 +298,10 @@ export function readCiftiOverlay(buffer, vertexCount, surface = {}) {
   const datatype = view.getInt16(12, le);
   const frameCount = Math.max(1, Number(view.getBigInt64(56, le)));
   const voxOffset = Number(view.getBigInt64(168, le));
-  const rawSlope = view.getFloat64(176, le);
-  const rawInter = view.getFloat64(184, le);
-  const hasScale = Number.isFinite(rawSlope) && rawSlope !== 0;
-  const slope = hasScale ? rawSlope : 1;
-  const inter = hasScale && Number.isFinite(rawInter) ? rawInter : 0;
+  const { apply: hasScale, slope, inter } = normalizeNiftiScaling(
+    view.getFloat64(176, le),
+    view.getFloat64(184, le)
+  );
 
   if (!Number.isInteger(voxOffset) || voxOffset < 552 || voxOffset > bytes.byteLength) {
     throw new Error('CIFTI overlay header has an invalid data offset');
@@ -220,23 +371,7 @@ export function readCiftiOverlay(buffer, vertexCount, surface = {}) {
     throw new Error('CIFTI BrainModel is missing VertexIndices for a partial surface');
   }
 
-  let elemBytes;
-  let readElem;
-  if (datatype === 16) {
-    elemBytes = 4;
-    readElem = (off) => view.getFloat32(off, le);
-  } else if (datatype === 64) {
-    elemBytes = 8;
-    readElem = (off) => view.getFloat64(off, le);
-  } else if (datatype === 8) {
-    elemBytes = 4;
-    readElem = (off) => view.getInt32(off, le);
-  } else if (datatype === 4) {
-    elemBytes = 2;
-    readElem = (off) => view.getInt16(off, le);
-  } else {
-    throw new Error(`Unsupported CIFTI datatype ${datatype}`);
-  }
+  const { elemBytes, readElem } = readNiftiScalarCodec(datatype, view, le);
 
   const dataStart = voxOffset + chosen.indexOffset * frameCount * elemBytes;
   const dataEnd = dataStart + chosen.indexCount * frameCount * elemBytes;
@@ -292,7 +427,9 @@ function inspectNifti2OrCiftiOverlay(bytes, littleEndian, vertexCount, subject) 
     );
   }
   const frameCount = Math.max(1, dim[4]) * Math.max(1, dim[5]) * Math.max(1, dim[6]) * Math.max(1, dim[7]);
-  return { format: 'nifti2', frameCount };
+  const sclSlope = view.getFloat64(176, littleEndian);
+  const sclInter = view.getFloat64(184, littleEndian);
+  return { format: 'nifti2', frameCount, sclSlope, sclInter };
 }
 
 /**
@@ -386,11 +523,11 @@ export function validateOverlayLength(valueCount, vertexCount, subject = 'overla
  * @param {number} [frameCount]
  * @returns {Float32Array}
  */
-export function extractOverlayFrame(allValues, vertexCount, frameIndex = 0, frameCount = null) {
-  const declared = Number.isInteger(frameCount) && frameCount >= 1
-    ? frameCount
-    : Math.floor((allValues?.length ?? 0) / vertexCount);
-  const count = validateOverlayLength(allValues?.length ?? 0, vertexCount, 'overlay', declared);
+export function extractOverlayFrame(allValues, vertexCount, frameIndex = 0, frameCount) {
+  if (!Number.isInteger(frameCount) || frameCount < 1) {
+    throw new Error('overlay frameCount must be a positive integer');
+  }
+  const count = validateOverlayLength(allValues?.length ?? 0, vertexCount, 'overlay', frameCount);
   const clamped = Math.min(Math.max(0, Math.trunc(frameIndex)), count - 1);
   const start = clamped * vertexCount;
   const end = start + vertexCount;

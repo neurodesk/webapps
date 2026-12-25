@@ -16,7 +16,8 @@ import { niivueTranslation } from '../io/geometryOffset.js';
 import { isCurvFormat, readCurvFrames } from '../io/freesurferCurv.js';
 import { isFreeSurferTriangle, readFreeSurferSurface } from '../io/freesurferSurface.js';
 import {
-  isCiftiOverlay, readCiftiOverlay, inspectOverlayFormat, validateOverlayLength,
+  isCiftiOverlay, readCiftiOverlay, isFreeSurferGlminNifti1, readFreeSurferGlminNifti1,
+  applyNiftiScaling, inspectOverlayFormat, validateOverlayLength,
   extractOverlayFrame, finiteRange, robustRange
 } from '../io/overlayValues.js';
 import { weldVertices } from '../surface/weld.js';
@@ -322,14 +323,16 @@ export async function loadOverlay(nv, mesh, file, options = {}) {
   let allValues = null;
   let frameCount = 1;
 
-  if (isCurvFormat(rawBuffer) || isCiftiOverlay(rawBuffer)) {
+  if (isCurvFormat(rawBuffer) || isCiftiOverlay(rawBuffer) || isFreeSurferGlminNifti1(rawBuffer)) {
     const isCurv = isCurvFormat(rawBuffer);
     const parsed = isCurv
       ? readCurvFrames(rawBuffer, vertexCount)
-      : readCiftiOverlay(rawBuffer, vertexCount, {
-        anatomicalStructure: mesh.anatomicalStructurePrimary || '',
-        filename: mesh.name || ''
-      });
+      : isCiftiOverlay(rawBuffer)
+        ? readCiftiOverlay(rawBuffer, vertexCount, {
+          anatomicalStructure: mesh.anatomicalStructurePrimary || '',
+          filename: mesh.name || ''
+        })
+        : readFreeSurferGlminNifti1(rawBuffer, vertexCount, 'overlay');
     frameCount = parsed.frameCount;
     allValues = frameCount > 1 ? parsed.values : null;
     const values = frameCount > 1
@@ -390,6 +393,11 @@ export async function loadOverlay(nv, mesh, file, options = {}) {
       frameCount = validateOverlayLength(
         layer.values.length, vertexCount, 'overlay', formatInfo.frameCount
       );
+      // NiiVue's readNII2 ignores scl_slope/scl_inter on non-CIFTI NIfTI-2 files;
+      // apply scaling once here so display colours and all downstream consumers match.
+      if (formatInfo.format === 'nifti2') {
+        layer.values = applyNiftiScaling(layer.values, formatInfo.sclSlope, formatInfo.sclInter);
+      }
       if (frameCount > 1) {
         allValues = layer.values instanceof Float32Array
           ? layer.values
@@ -446,6 +454,12 @@ export async function readLayerValues(mesh, file) {
       ? extractOverlayFrame(parsed.values, vertexCount, 0, parsed.frameCount)
       : parsed.values;
   }
+  if (isFreeSurferGlminNifti1(rawBuffer)) {
+    const parsed = readFreeSurferGlminNifti1(rawBuffer, vertexCount, 'it');
+    return parsed.frameCount > 1
+      ? extractOverlayFrame(parsed.values, vertexCount, 0, parsed.frameCount)
+      : parsed.values;
+  }
   const formatInfo = inspectOverlayFormat(rawBuffer, file.name, vertexCount, 'it');
   const layer = await NVMeshLoaders.readLayer(
     file.name, buffer, mesh, 1.0, 'gray', 'winter', false
@@ -460,7 +474,10 @@ export async function readLayerValues(mesh, file) {
   const frameCount = validateOverlayLength(
     layer.values.length, vertexCount, 'it', formatInfo.frameCount
   );
-  return frameCount > 1 ? extractOverlayFrame(layer.values, vertexCount, 0, frameCount) : layer.values;
+  const scaled = formatInfo.format === 'nifti2'
+    ? applyNiftiScaling(layer.values, formatInfo.sclSlope, formatInfo.sclInter)
+    : layer.values;
+  return frameCount > 1 ? extractOverlayFrame(scaled, vertexCount, 0, frameCount) : scaled;
 }
 
 /**

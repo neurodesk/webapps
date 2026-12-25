@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 
 import {
   writeSession, readSession, sessionFits, sessionFromGiftiMetadata, SESSION_FORMAT,
-  SESSION_METADATA_KEY, buildTopologyKey, parseTopologyKey, resolveLoadedTopologyKey
+  SESSION_METADATA_KEY, buildTopologyKey, parseTopologyKey, resolveLoadedTopologyKey,
+  sessionHemisphere, migrateTopologyState
 } from '../src/io/session.js';
+import { parcellationLabels } from '../src/io/parcellationExport.js';
+import { exportStem } from '../src/io/naming.js';
 import { writeGiftiLabel } from '../src/io/gifti.js';
 
 const MESH = { structure: 'CortexLeft', numVertices: 1681, numTriangles: 3200, triangleHash: 'sha256:abc' };
@@ -154,4 +157,117 @@ test('fsaverage left and right hemispheres with identical triangulation get dist
   });
   assert.equal(stlFit.ok, false);
   assert.match(stlFit.reason, /unwelded STL/i);
+});
+
+test('importing a hemisphere-tagged session onto an unnamed surface binds it so rh cannot adopt lh ROIs', () => {
+  const baseKey = buildTopologyKey(10242, 'sha256:same', '');
+  const lhKey = buildTopologyKey(10242, 'sha256:same', 'lh');
+  const rhKey = buildTopologyKey(10242, 'sha256:same', 'rh');
+
+  const lhSession = readSession(writeSession({
+    rois: ROIS,
+    mesh: { numVertices: 10242, numTriangles: 20480, sourceFile: 'lh.pial', triangleHash: 'sha256:same', hemisphere: 'lh' },
+    topologyKey: lhKey
+  }));
+  const unnamedSession = readSession(writeSession({
+    rois: ROIS,
+    mesh: { numVertices: 10242, numTriangles: 20480, sourceFile: 'inflated.surf.gii', triangleHash: 'sha256:same' },
+    topologyKey: baseKey
+  }));
+
+  // 1. Unnamed surface + lh session binds the surface/ROIs/session/mask to lh.
+  const state = {
+    surfaces: [{
+      name: 'pial.surf.gii',
+      hemisphere: '',
+      topologyKey: baseKey,
+      identity: { numVertices: 10242, triangleHash: 'sha256:same' }
+    }],
+    rois: [{ id: 1, name: 'V1', topologyKey: baseKey }],
+    editing: null,
+    sessions: new Map([[baseKey, { points: [{ vertex: 10 }] }]]),
+    masks: new Map([[baseKey, { name: 'm.curv', mask: new Uint8Array(10) }]])
+  };
+  const importedHemi = sessionHemisphere(lhSession);
+  assert.equal(importedHemi, 'lh');
+  migrateTopologyState(state, baseKey, lhKey, importedHemi);
+  assert.equal(state.surfaces[0].topologyKey, lhKey);
+  assert.equal(state.surfaces[0].hemisphere, 'lh');
+  assert.equal(state.surfaces[0].identity.hemisphere, 'lh');
+  assert.equal(state.rois[0].topologyKey, lhKey);
+  assert.equal(state.sessions.has(lhKey), true);
+  assert.equal(state.sessions.has(baseKey), false);
+  assert.equal(state.masks.has(lhKey), true);
+  assert.equal(exportStem('V1', { hemisphere: state.surfaces[0].hemisphere, filename: state.surfaces[0].name }), 'lh.V1');
+
+  // Loading rh.pial afterward stays isolated on rhKey; lh ROIs remain on lhKey.
+  const rhAfter = resolveLoadedTopologyKey({
+    vertexCount: 10242, triangleHash: 'sha256:same', hemisphere: 'rh',
+    surfaces: state.surfaces, rois: state.rois
+  });
+  assert.equal(rhAfter.topologyKey, rhKey);
+  assert.equal(rhAfter.adoptUnnamedKey, null);
+  assert.equal(state.rois.filter((r) => r.topologyKey === rhKey).length, 0);
+
+  // Loading lh.pial afterward shares lhKey and sees the lh ROIs.
+  const lhAfter = resolveLoadedTopologyKey({
+    vertexCount: 10242, triangleHash: 'sha256:same', hemisphere: 'lh',
+    surfaces: state.surfaces, rois: state.rois
+  });
+  assert.equal(lhAfter.topologyKey, lhKey);
+  assert.equal(state.rois.filter((r) => r.topologyKey === lhAfter.topologyKey).length, 1);
+
+  // 2. A session without a hemisphere leaves the unnamed surface unbound as before.
+  assert.equal(sessionHemisphere(unnamedSession), '');
+  const unboundState = {
+    surfaces: [{ name: 'pial.surf.gii', hemisphere: '', topologyKey: baseKey }],
+    rois: [{ id: 1, name: 'V1', topologyKey: baseKey }]
+  };
+  const adoptedByRh = resolveLoadedTopologyKey({
+    vertexCount: 10242, triangleHash: 'sha256:same', hemisphere: 'rh',
+    surfaces: unboundState.surfaces, rois: unboundState.rois
+  });
+  assert.equal(adoptedByRh.adoptUnnamedKey, baseKey);
+});
+
+test('reopened ROI in state.editing survives unnamed-surface adoption in exports and edit cancellation', () => {
+  const baseKey = buildTopologyKey(6, 'sha256:oct', '');
+  const lhKey = buildTopologyKey(6, 'sha256:oct', 'lh');
+  const reopenedRoi = {
+    id: 2, name: 'V2', topologyKey: baseKey, clicks: [0, 1, 2], closure: 'loop',
+    colorIndex: 1, visible: true, mask: Uint8Array.from([1, 1, 0, 0, 0, 0])
+  };
+  const savedRoi = {
+    id: 1, name: 'V1', topologyKey: baseKey, clicks: [3, 4, 5], closure: 'loop',
+    colorIndex: 0, visible: true, mask: Uint8Array.from([0, 0, 0, 1, 1, 0])
+  };
+
+  // Migrating while state.editing is held updates editing.topologyKey too, so
+  // cancelling/undoing the edit restores it onto lhKey and into exports.
+  const state = {
+    surfaces: [{ name: 'mesh.gii', hemisphere: '', topologyKey: baseKey, identity: { numVertices: 6 } }],
+    rois: [savedRoi],
+    editing: reopenedRoi,
+    sessions: new Map([[baseKey, { points: [] }]]),
+    masks: new Map()
+  };
+  migrateTopologyState(state, baseKey, lhKey, 'lh');
+  assert.equal(state.editing.topologyKey, lhKey);
+
+  // Simulate restoreEdited() (cancel/undo of reopened ROI) after adoption.
+  state.rois.push(state.editing);
+  state.editing = null;
+
+  const activeRois = state.rois.filter((r) => r.topologyKey === lhKey);
+  assert.deepEqual(activeRois.map((r) => r.name), ['V1', 'V2']);
+
+  // Parcellation (.annot / .label.gii) and session exports both include the restored ROI.
+  const parcellation = parcellationLabels(activeRois, 6, [[255, 0, 0], [0, 255, 0]]);
+  assert.deepEqual(parcellation.entries.map((e) => e.name), ['V1', 'V2']);
+  const exportedSession = readSession(writeSession({
+    rois: activeRois,
+    mesh: { numVertices: 6, numTriangles: 8, sourceFile: 'lh.pial', triangleHash: 'sha256:oct', hemisphere: 'lh' },
+    topologyKey: lhKey
+  }));
+  assert.deepEqual(exportedSession.rois.map((r) => r.name), ['V1', 'V2']);
 });

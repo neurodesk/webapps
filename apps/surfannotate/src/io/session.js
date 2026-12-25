@@ -120,6 +120,66 @@ export function resolveLoadedTopologyKey({
 }
 
 /**
+ * Determine the hemisphere recorded in a session document, if any.
+ *
+ * @param {SessionDocument} session
+ * @returns {'lh'|'rh'|''}
+ */
+export function sessionHemisphere(session) {
+  const parsed = parseTopologyKey(session?.topologyKey);
+  return parsed.hemisphere
+    || session?.mesh?.hemisphere
+    || hemispherePrefix({
+      anatomicalStructure: session?.mesh?.structure || '',
+      filename: session?.mesh?.sourceFile || ''
+    });
+}
+
+/**
+ * Migrate all topology-keyed state (surfaces, saved ROIs, a currently reopened
+ * ROI in `state.editing`, sessions, and masks) from `oldKey` to `newKey`.
+ *
+ * When `hemisphere` is `'lh'` or `'rh'`, unnamed surfaces on `oldKey` are also
+ * bound to that hemisphere so they cannot later be adopted by the opposite side.
+ *
+ * @param {object} state
+ * @param {string} oldKey
+ * @param {string} newKey
+ * @param {'lh'|'rh'|''} [hemisphere]
+ */
+export function migrateTopologyState(state, oldKey, newKey, hemisphere = '') {
+  if (!oldKey || !newKey || oldKey === newKey) return;
+  for (const existing of state.surfaces || []) {
+    if (existing.topologyKey !== oldKey) continue;
+    existing.topologyKey = newKey;
+    if ((hemisphere === 'lh' || hemisphere === 'rh') && !existing.hemisphere) {
+      existing.hemisphere = hemisphere;
+      if (existing.identity) {
+        existing.identity = { ...existing.identity, hemisphere };
+      }
+    }
+  }
+  for (const roi of state.rois || []) {
+    if (roi.topologyKey === oldKey) roi.topologyKey = newKey;
+  }
+  if (state.editing && state.editing.topologyKey === oldKey) {
+    state.editing.topologyKey = newKey;
+  }
+  if (state.sessions?.has(oldKey)) {
+    if (!state.sessions.has(newKey)) {
+      state.sessions.set(newKey, state.sessions.get(oldKey));
+    }
+    state.sessions.delete(oldKey);
+  }
+  if (state.masks?.has(oldKey)) {
+    if (!state.masks.has(newKey)) {
+      state.masks.set(newKey, state.masks.get(oldKey));
+    }
+    state.masks.delete(oldKey);
+  }
+}
+
+/**
  * @typedef {object} SessionRoi
  * @property {string} name
  * @property {number[]} clicks
@@ -269,12 +329,7 @@ export function sessionFits(session, surface) {
         'so it is not the surface the session was drawn on'
     };
   }
-  const sessionHemi = parsedSession.hemisphere
-    || session.mesh?.hemisphere
-    || hemispherePrefix({
-      anatomicalStructure: session.mesh?.structure || '',
-      filename: session.mesh?.sourceFile || ''
-    });
+  const sessionHemi = sessionHemisphere(session);
   const surfaceHemi = parsedSurface.hemisphere
     || surface.hemisphere
     || hemispherePrefix({

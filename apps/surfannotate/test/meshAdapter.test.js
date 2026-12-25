@@ -338,4 +338,233 @@ test('loadOverlay and readLayerValues read both single-line NiBabel and multi-li
   })], 'rh_only.dscalar.nii');
   await assert.rejects(loadOverlay(nv, lhMesh, rightOnly, {}), /No data for this surface's structure/);
   await assert.rejects(readLayerValues(lhMesh, rightOnly), /No data for this surface's structure/);
+
+  // Scaled CIFTI applies scl_slope/scl_inter exactly once (never double-scaled).
+  const scaledCiftiBuf = makeCifti2({
+    models: [{ structure: 'CIFTI_STRUCTURE_CORTEX_LEFT', surfaceVerts: 6, offset: 0, indices: [1, 3] }],
+    nFrames: 1,
+    matrixValues: [10, 20],
+    multiline: false
+  });
+  const scaledCiftiView = new DataView(scaledCiftiBuf);
+  scaledCiftiView.setFloat64(176, 0.5, true);
+  scaledCiftiView.setFloat64(184, 1.0, true);
+  lhMesh.layers = [];
+  const scaledCiftiLayer = await loadOverlay(nv, lhMesh, new File([scaledCiftiBuf], 'scaled.dscalar.nii'), {});
+  assert.deepEqual([...scaledCiftiLayer.values], [0, 6, 0, 11, 0, 0]);
+});
+
+function makeGlminNifti1({
+  glmin,
+  d4 = 1,
+  datatype = 16,
+  littleEndian = true,
+  slope = 1,
+  inter = 0,
+  values
+}) {
+  const bytesPerElem = { 2: 1, 4: 2, 8: 4, 16: 4, 64: 8, 256: 1, 512: 2, 768: 4 }[datatype];
+  const voxOffset = 352;
+  const buf = new ArrayBuffer(voxOffset + values.length * bytesPerElem);
+  const v = new DataView(buf);
+  v.setInt32(0, 348, littleEndian);
+  v.setInt16(40, d4 > 1 ? 4 : 3, littleEndian);
+  v.setInt16(42, -1, littleEndian);
+  v.setInt16(44, 1, littleEndian);
+  v.setInt16(46, 1, littleEndian);
+  v.setInt16(48, d4, littleEndian);
+  v.setInt16(70, datatype, littleEndian);
+  v.setInt16(72, bytesPerElem * 8, littleEndian);
+  v.setFloat32(108, voxOffset, littleEndian);
+  v.setFloat32(112, slope, littleEndian);
+  v.setFloat32(116, inter, littleEndian);
+  v.setInt32(144, glmin, littleEndian);
+  new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+  for (let i = 0; i < values.length; i++) {
+    const off = voxOffset + i * bytesPerElem;
+    if (datatype === 2) v.setUint8(off, values[i]);
+    else if (datatype === 4) v.setInt16(off, values[i], littleEndian);
+    else if (datatype === 8) v.setInt32(off, values[i], littleEndian);
+    else if (datatype === 16) v.setFloat32(off, values[i], littleEndian);
+    else if (datatype === 64) v.setFloat64(off, values[i], littleEndian);
+    else if (datatype === 256) v.setInt8(off, values[i]);
+    else if (datatype === 512) v.setUint16(off, values[i], littleEndian);
+    else if (datatype === 768) v.setUint32(off, values[i], littleEndian);
+  }
+  return buf;
+}
+
+test('loadOverlay and readLayerValues decode FreeSurfer glmin NIfTI-1 overlays across endianness, datatypes, scaling and maps', async () => {
+  const nv = makeStubNv();
+  const vertexCount = 32770; // > 32,767 triggers FreeSurfer dim[1] = -1 + glmin
+  const bigMesh = {
+    pts: new Float32Array(vertexCount * 3),
+    tris: new Uint32Array([0, 1, 2]),
+    layers: [],
+    name: 'lh.pial',
+    updateMesh() {}
+  };
+
+  // Little-endian int16, 2 maps, scaled (raw 100 -> 3.0 on map 0, raw 200 -> 4.0 on map 1).
+  const twoMapVals = new Array(vertexCount * 2).fill(100);
+  for (let i = vertexCount; i < vertexCount * 2; i++) twoMapVals[i] = 200;
+  twoMapVals[0] = 50;
+  twoMapVals[vertexCount + 1] = 300;
+  const leInt16 = new File(
+    [makeGlminNifti1({ glmin: vertexCount, d4: 2, datatype: 4, littleEndian: true, slope: 0.01, inter: 2, values: twoMapVals })],
+    'lh.glmin_le.nii'
+  );
+  const leLayer = await loadOverlay(nv, bigMesh, leInt16, {});
+  assert.equal(leLayer.surfannotateFrames.count, 2);
+  assert.ok(Math.abs(leLayer.values[0] - 2.5) < 1e-5);
+  assert.ok(Math.abs(leLayer.values[1] - 3.0) < 1e-5);
+  assert.ok(Math.abs(leLayer.surfannotateFrames.values[vertexCount + 1] - 5.0) < 1e-5);
+  const leMask = await readLayerValues(bigMesh, leInt16);
+  assert.equal(leMask.length, vertexCount);
+  assert.ok(Math.abs(leMask[0] - 2.5) < 1e-5);
+
+  // Big-endian float32 with slope = 0 (must mean no scaling).
+  const beVals = new Array(vertexCount).fill(4.25);
+  beVals[2] = -1.5;
+  const beF32 = new File(
+    [makeGlminNifti1({ glmin: vertexCount, d4: 1, datatype: 16, littleEndian: false, slope: 0, inter: 99, values: beVals })],
+    'lh.glmin_be.nii'
+  );
+  bigMesh.layers = [];
+  const beLayer = await loadOverlay(nv, bigMesh, beF32, {});
+  assert.ok(Math.abs(beLayer.values[0] - 4.25) < 1e-5);
+  assert.ok(Math.abs(beLayer.values[2] - -1.5) < 1e-5);
+
+  // Big-endian float64 with NaN slope (no scaling) and uint16 with scaling.
+  const f64File = new File(
+    [makeGlminNifti1({ glmin: vertexCount, d4: 1, datatype: 64, littleEndian: false, slope: Number.NaN, inter: 5, values: beVals })],
+    'lh.glmin_f64.nii'
+  );
+  const f64Vals = await readLayerValues(bigMesh, f64File);
+  assert.ok(Math.abs(f64Vals[2] - -1.5) < 1e-5);
+
+  const u16Vals = new Array(vertexCount).fill(10);
+  const u16File = new File(
+    [makeGlminNifti1({ glmin: vertexCount, d4: 1, datatype: 512, littleEndian: true, slope: 0.5, inter: 1, values: u16Vals })],
+    'lh.glmin_u16.nii'
+  );
+  const u16Out = await readLayerValues(bigMesh, u16File);
+  assert.ok(Math.abs(u16Out[0] - 6) < 1e-5);
+
+  // Wrong vertex count in glmin is still refused with a clear message.
+  const wrongGlmin = new File(
+    [makeGlminNifti1({ glmin: 40000, d4: 1, datatype: 16, littleEndian: true, values: new Array(40000).fill(1) })],
+    'lh.wrong_glmin.nii'
+  );
+  await assert.rejects(loadOverlay(nv, bigMesh, wrongGlmin, {}), /40000 values/);
+  await assert.rejects(readLayerValues(bigMesh, wrongGlmin), /40000 values/);
+});
+
+function makeNifti2Scalar({ values, d1, d4 = 1, datatype = 4, slope = 1, inter = 0 }) {
+  const bytesPerElem = datatype === 4 ? 2 : 4;
+  const voxOffset = 544;
+  const buf = new ArrayBuffer(voxOffset + values.length * bytesPerElem);
+  const v = new DataView(buf);
+  v.setInt32(0, 540, true);
+  new Uint8Array(buf, 4, 4).set([0x6e, 0x2b, 0x32, 0x00]);
+  v.setInt16(12, datatype, true);
+  v.setInt16(14, bytesPerElem * 8, true);
+  v.setBigInt64(16, BigInt(d4 > 1 ? 4 : 3), true);
+  v.setBigInt64(24, BigInt(d1), true);
+  v.setBigInt64(32, 1n, true);
+  v.setBigInt64(40, 1n, true);
+  v.setBigInt64(48, BigInt(d4), true);
+  v.setBigInt64(168, BigInt(voxOffset), true);
+  v.setFloat64(176, slope, true);
+  v.setFloat64(184, inter, true);
+  for (let i = 0; i < values.length; i++) {
+    const off = voxOffset + i * bytesPerElem;
+    if (datatype === 4) v.setInt16(off, values[i], true);
+    else v.setFloat32(off, values[i], true);
+  }
+  return buf;
+}
+
+test('loadOverlay and readLayerValues apply NIfTI-2 scl_slope and scl_inter exactly once for int16 and float32', async () => {
+  const nv = makeStubNv();
+  const mesh = await loadMeshFromFile(nv, new File([makeFreeSurferTriangle(OCT_POS, OCT_TRI)], 'lh.pial'));
+
+  // 2-map int16: raw 100 on map 0 -> 3.0, raw 200 on map 1 -> 4.0.
+  const int16Two = new File([makeNifti2Scalar({
+    values: [100, 100, 100, 100, 100, 100, 200, 200, 200, 200, 200, 200],
+    d1: 6, d4: 2, datatype: 4, slope: 0.01, inter: 2
+  })], 'two_int16.nii');
+  const layer2 = await loadOverlay(nv, mesh, int16Two, {});
+  assert.equal(layer2.surfannotateFrames.count, 2);
+  assert.ok(Math.abs(layer2.values[0] - 3) < 1e-5);
+  assert.ok(Math.abs(layer2.surfannotateFrames.values[6] - 4) < 1e-5);
+  const mask2 = await readLayerValues(mesh, int16Two);
+  assert.ok(Math.abs(mask2[0] - 3) < 1e-5);
+
+  // 1-map float32 with scaling and 1-map float32 with slope = 0 (no scaling).
+  const f32Scaled = new File([makeNifti2Scalar({
+    values: [2, 4, 6, 8, 10, 12],
+    d1: 6, d4: 1, datatype: 16, slope: 0.5, inter: 1
+  })], 'one_f32.nii');
+  mesh.layers = [];
+  const layerF32 = await loadOverlay(nv, mesh, f32Scaled, {});
+  assert.deepEqual([...layerF32.values], [2, 3, 4, 5, 6, 7]);
+  assert.deepEqual([...await readLayerValues(mesh, f32Scaled)], [2, 3, 4, 5, 6, 7]);
+
+  const f32NoScale = new File([makeNifti2Scalar({
+    values: [2, 4, 6, 8, 10, 12],
+    d1: 6, d4: 1, datatype: 16, slope: 0, inter: 99
+  })], 'one_f32_noscale.nii');
+  mesh.layers = [];
+  const layerNoScale = await loadOverlay(nv, mesh, f32NoScale, {});
+  assert.deepEqual([...layerNoScale.values], [2, 4, 6, 8, 10, 12]);
+});
+
+test('loadOverlay and readLayerValues preserve 3D volumetric NIfTI-1 sampling and keep finite ranges when vertices fall outside', async () => {
+  const nv = makeStubNv();
+  const pts = new Float32Array([0, 0, 0, 1, 0, 0, 2, 1, 0, 1, 2, 3, 4, 4, 4, 2, 2, 2]);
+  const mesh = {
+    pts,
+    tris: new Uint32Array([0, 1, 2]),
+    layers: [],
+    name: 'lh.pial',
+    updateMesh() {}
+  };
+  const n = 5 * 5 * 5;
+  const buf = new ArrayBuffer(352 + n * 4);
+  const v = new DataView(buf);
+  v.setInt32(0, 348, true);
+  v.setInt16(40, 3, true);
+  v.setInt16(42, 5, true);
+  v.setInt16(44, 5, true);
+  v.setInt16(46, 5, true);
+  v.setInt16(70, 16, true);
+  v.setInt16(72, 32, true);
+  v.setFloat32(76, 1, true);
+  v.setFloat32(80, 1, true);
+  v.setFloat32(84, 1, true);
+  v.setFloat32(88, 1, true);
+  v.setFloat32(108, 352, true);
+  v.setInt16(254, 1, true);
+  v.setFloat32(280, 1, true);
+  v.setFloat32(300, 1, true);
+  v.setFloat32(320, 1, true);
+  new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+  for (let i = 0; i < n; i++) v.setFloat32(352 + i * 4, i + 10, true);
+
+  const volFile = new File([buf], 'aligned_volume.nii');
+  const layer = await loadOverlay(nv, mesh, volFile, {});
+  const maskVals = await readLayerValues(mesh, volFile);
+  assert.equal(layer.values.length, 6);
+  assert.equal(maskVals.length, 6);
+  // Display values and mask/stat values match at every finite vertex; NaN does not poison min/max/window.
+  assert.ok(Number.isNaN(layer.values[4]));
+  assert.ok(Number.isFinite(layer.global_min) && layer.global_min >= 10);
+  assert.ok(Number.isFinite(layer.global_max) && layer.global_max > layer.global_min);
+  assert.ok(Number.isFinite(layer.cal_min) && layer.cal_min >= 10);
+  assert.ok(Number.isFinite(layer.cal_max));
+  for (let i = 0; i < 6; i++) {
+    if (Number.isNaN(layer.values[i])) assert.ok(Number.isNaN(maskVals[i]));
+    else assert.equal(layer.values[i], maskVals[i]);
+  }
 });
