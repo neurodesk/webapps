@@ -489,10 +489,11 @@ function runMultiStartIcp(iosMesh, cbctIsoMesh, cbctBvh, opts, onProgress) {
 
   const identityPose = { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] };
 
-  // Refine the starting (identity) pose at full resolution first so an already-aligned scan
-  // is never degraded by a noisy coarse-sample score.
+  // Refine the starting (identity) pose with default ICP sampling (up to 1,500 sample points)
+  // and discrepancy evaluation (up to 4,000 vertices) first so an already-aligned scan is never
+  // degraded by a noisy coarse-sample score.
   if (onProgress) {
-    onProgress(45, 'Refining starting pose at full resolution...');
+    onProgress(45, 'Refining starting pose with default ICP sampling...');
   }
   const startIcp = runTrimmedIcp3d(iosMesh, cbctIsoMesh, {
     initialR: identityPose.R,
@@ -685,7 +686,8 @@ function runMultiStartIcp(iosMesh, cbctIsoMesh, cbctBvh, opts, onProgress) {
   const altStats = computeSurfaceDiscrepancy(transformMeshRigid(iosMesh, altIcp.R, altIcp.t), cbctBvh);
   const altObj = altStats.rmsMm + 0.5 * altStats.p95Mm;
 
-  // Keep the starting-pose refinement unless the full-resolution alternative is clearly better.
+  // Keep the starting-pose refinement unless the candidate refinement (default 1,500-point ICP,
+  // 4,000-vertex discrepancy check) is clearly better.
   if (
     altStats.rmsMm < startStats.rmsMm - MULTISTART_MIN_RMS_IMPROVEMENT_MM
     && altObj < startObj - MULTISTART_MIN_OBJ_IMPROVEMENT_MM

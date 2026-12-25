@@ -137,11 +137,50 @@ function resamplePolyline2d(pts, count) {
 function estimateIntensityQuantiles(vol) {
   const data = vol.data;
   const n = data.length;
-  const stride = Math.max(1, Math.floor(n / 32768));
+  const dims = vol.dims;
   const sample = [];
-  for (let i = 0; i < n; i += stride) {
-    const v = data[i];
-    if (Number.isFinite(v)) sample.push(v);
+  if (
+    Array.isArray(dims)
+    && dims.length >= 3
+    && dims[0] > 0
+    && dims[1] > 0
+    && dims[2] > 0
+    && dims[0] * dims[1] * dims[2] === n
+  ) {
+    const [nx, ny, nz] = dims;
+    const plane = nx * ny;
+    if (n <= 32768) {
+      for (let i = 0; i < n; i++) {
+        const v = data[i];
+        if (Number.isFinite(v)) sample.push(v);
+      }
+    } else {
+      // Sample on a 3D lattice so power-of-two widths (256^3, 512^3, 512x512x320)
+      // never alias onto a single exterior column.
+      const rawStep = Math.cbrt(n / 32768);
+      const stepX = Math.max(1, Math.min(nx, Math.round(rawStep)));
+      const stepY = Math.max(1, Math.min(ny, Math.round(rawStep)));
+      const stepZ = Math.max(1, Math.min(nz, Math.round(rawStep)));
+      const offX = Math.floor(stepX / 2);
+      const offY = Math.floor(stepY / 2);
+      const offZ = Math.floor(stepZ / 2);
+      for (let k = offZ; k < nz; k += stepZ) {
+        const kOff = k * plane;
+        for (let j = offY; j < ny; j += stepY) {
+          const rowOff = kOff + j * nx;
+          for (let i = offX; i < nx; i += stepX) {
+            const v = data[rowOff + i];
+            if (Number.isFinite(v)) sample.push(v);
+          }
+        }
+      }
+    }
+  } else {
+    const stride = Math.max(1, Math.floor(n / 32768));
+    for (let i = 0; i < n; i += stride) {
+      const v = data[i];
+      if (Number.isFinite(v)) sample.push(v);
+    }
   }
   if (sample.length === 0) return { bg: -1000, p99: -1000, p998: -1000, range: 0 };
   sample.sort((a, b) => a - b);
@@ -565,8 +604,8 @@ export function fitArchControlPointsFromVolume(vol) {
   }
 
   // Verify the fitted arch actually traverses bone/teeth continuously rather than cutting across
-  // empty palate, tongue, or airway; reject arches with a long unsupported stretch.
-  const supportThresh = Math.min(1150, Math.max(250, range * 0.35));
+  // empty palate, soft tissue/tongue, or airway; reject arches with a long unsupported stretch.
+  const supportThresh = Math.min(1250, Math.max(250, range * 0.45));
   const samples = splineCheck.samples;
   let supported = 0;
   let curGapMm = 0;

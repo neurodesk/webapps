@@ -198,17 +198,45 @@ function separate(grid, field, separation) {
   return { seeds, labels };
 }
 
-function grayscaleUnderlay(values) {
-  const stride = Math.max(1, Math.floor(values.length / 65536));
+function grayscaleUnderlay(values, dims = null) {
   const sample = [];
   let min = Infinity;
   let max = -Infinity;
-  for (let i = 0; i < values.length; i += stride) {
-    const v = values[i];
-    if (!Number.isFinite(v)) continue;
+  const record = (v) => {
+    if (!Number.isFinite(v)) return;
     if (v < min) min = v;
     if (v > max) max = v;
     sample.push(v);
+  };
+  if (
+    Array.isArray(dims)
+    && dims.length >= 3
+    && dims[0] > 0
+    && dims[1] > 0
+    && dims[2] > 0
+    && dims[0] * dims[1] * dims[2] === values.length
+    && values.length > 65536
+  ) {
+    const [nx, ny, nz] = dims;
+    const plane = nx * ny;
+    const rawStep = Math.cbrt(values.length / 65536);
+    const stepX = Math.max(1, Math.min(nx, Math.round(rawStep)));
+    const stepY = Math.max(1, Math.min(ny, Math.round(rawStep)));
+    const stepZ = Math.max(1, Math.min(nz, Math.round(rawStep)));
+    for (let k = Math.floor(stepZ / 2); k < nz; k += stepZ) {
+      const kOff = k * plane;
+      for (let j = Math.floor(stepY / 2); j < ny; j += stepY) {
+        const rowOff = kOff + j * nx;
+        for (let i = Math.floor(stepX / 2); i < nx; i += stepX) {
+          record(values[rowOff + i]);
+        }
+      }
+    }
+  } else {
+    const stride = Math.max(1, Math.floor(values.length / 65536));
+    for (let i = 0; i < values.length; i += stride) {
+      record(values[i]);
+    }
   }
   let lo = min;
   let hi = max;
@@ -394,7 +422,7 @@ function estimateArchMidlineX(selected) {
     const nearEst = Math.min(Math.abs(pL.x - xParab), Math.abs(pR.x - xParab)) <= 3.0;
     if (!straddles && !nearEst) continue;
     const split = countSplit(midX);
-    if (split.right < 1 || split.left < 1 || split.right > 8 || split.left > 8) continue;
+    if (split.right < 2 || split.left < 2 || split.right > 8 || split.left > 8) continue;
     const midOffset = Math.abs(midX - xParab);
     // When xParab already gives <= 8 per side, avoid shifting > 3 mm for an asymmetric missing-incisor gap.
     if (!parabOver8 && midOffset > 3.0) continue;
@@ -405,11 +433,47 @@ function estimateArchMidlineX(selected) {
       || midOffset < bestPair.midOffset - 0.5
       || (Math.abs(midOffset - bestPair.midOffset) <= 0.5 && pairFrontY > bestPair.pairFrontY)
     ) {
-      bestPair = { midX, midOffset, pairFrontY };
+      bestPair = { idx: i, midX, midOffset, pairFrontY };
     }
   }
 
   const estX = bestPair ? bestPair.midX : xParab;
+  const finalSplit = countSplit(estX);
+  if (finalSplit.right < 2 || finalSplit.left < 2) {
+    return { reliable: false, x: null, reason: "fewer than 2 candidates on one side" };
+  }
+
+  // Withhold numbering when another adjacent front pair lies clearly further forward than the
+  // chosen split (for example, a strongly one-sided arch where parabola bias shifts onto a flank),
+  // unless one side already exceeds 8 candidates (which triggers the dedicated overcrowded-side notice).
+  if (finalSplit.right <= 8 && finalSplit.left <= 8) {
+    let chosenPairIdx = bestPair ? bestPair.idx : -1;
+    let chosenFrontY = bestPair ? bestPair.pairFrontY : null;
+    if (chosenFrontY === null) {
+      for (let i = 0; i < frontCandidates.length - 1; i++) {
+        const pL = frontCandidates[i];
+        const pR = frontCandidates[i + 1];
+        if (pL.x <= estX && pR.x >= estX) {
+          chosenPairIdx = i;
+          chosenFrontY = Math.min(pL.y, pR.y);
+          break;
+        }
+      }
+    }
+    if (chosenFrontY !== null) {
+      for (let i = 0; i < frontCandidates.length - 1; i++) {
+        if (i === chosenPairIdx) continue;
+        const qL = frontCandidates[i];
+        const qR = frontCandidates[i + 1];
+        if (qR.x - qL.x > 14 || Math.abs(qR.y - qL.y) > 5) continue;
+        const qFrontY = Math.min(qL.y, qR.y);
+        if (qFrontY >= chosenFrontY + 1.5) {
+          return { reliable: false, x: null, reason: "ambiguous anterior midline" };
+        }
+      }
+    }
+  }
+
   return { reliable: true, x: estX, reason: null };
 }
 
@@ -525,7 +589,7 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
   const canonicalTeeth = labels.map((v) => remap[v]);
   const teeth = mapLabelsBack(canonicalTeeth);
   const teethImage = imageResult("Candidate labels", grid, teeth, true);
-  teethImage.preview.background = grayscaleUnderlay(grid.data);
+  teethImage.preview.background = grayscaleUnderlay(grid.data, grid.dims);
 
   const manualOffsetWarning =
     !useAutoMidline

@@ -30,6 +30,13 @@ const MIN_PLAUSIBLE_IOS_EXTENT_MM = 5.0;
 const MAX_PLAUSIBLE_IOS_EXTENT_MM = 200.0;
 const MIN_SMALLER_SCAN_COVERAGE_FRACTION = 0.5;
 
+function formatExtentMm(val) {
+  if (!Number.isFinite(val)) return "0";
+  if (Math.abs(val) < 0.1) return val.toFixed(4);
+  if (Math.abs(val) < 10) return val.toFixed(2);
+  return val.toFixed(1);
+}
+
 function findMatchedUnitRatio(ratio) {
   for (const factor of UNIT_CONVERSION_RATIOS) {
     if (Math.abs(ratio - factor) / factor <= UNIT_RATIO_REL_TOL) {
@@ -177,7 +184,8 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
     icp.converged
     && icp.trimmedRmsMm <= WEAR_RMS_TOLERANCE_MM
     && dist.matchedVertexCount > 0
-    && !lowOverlap;
+    && !lowOverlap
+    && !unitRangeSuspicious;
 
   let wornAreaMm2 = 0;
   let volumeLossMm3 = 0;
@@ -250,8 +258,14 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
   }
 
   const meanLossInWornMm = wornAreaMm2 > 1e-6 ? volumeLossMm3 / wornAreaMm2 : 0;
+  const exportedSignedDistances = unitRangeSuspicious
+    ? new Float32Array(dist.signedDistances.length).fill(NaN)
+    : dist.signedDistances;
+  const exportedValidMask = unitRangeSuspicious
+    ? new Uint8Array(dist.validMask.length)
+    : dist.validMask;
   const vertexColors = scalarsToVertexColors(
-    dist.signedDistances,
+    exportedSignedDistances,
     -cfg.displayRangeMm,
     cfg.displayRangeMm,
     "diverging",
@@ -259,15 +273,17 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
   const alignedStlBytes = encodeMeshToBinaryStl(alignedT2Mesh, "NeuroDesk IOS Superimpose Aligned T2");
   const deviationPlyBytes = encodeAsciiPly(alignedT2Mesh, {
     vertexColors,
-    scalars: dist.signedDistances,
+    scalars: unitRangeSuspicious ? null : dist.signedDistances,
     scalarName: "deviation_mm",
-    comment: "NeuroDesk IOS Superimpose signed surface deviation (mm)",
+    comment: unitRangeSuspicious
+      ? "NeuroDesk IOS Superimpose (deviation withheld: scan units outside plausible mm range)"
+      : "NeuroDesk IOS Superimpose signed surface deviation (mm)",
   });
 
   const warnings = [];
   if (unitRangeSuspicious) {
     warnings.push(
-      `Scan extent (T1 ${t1Scale.maxExtentMm.toFixed(1)} mm, T2 ${t2Scale.maxExtentMm.toFixed(1)} mm) is outside the expected ${MIN_PLAUSIBLE_IOS_EXTENT_MM}–${MAX_PLAUSIBLE_IOS_EXTENT_MM} mm intraoral scan range; verify both scans are in millimetres.`,
+      `Likely scan unit mismatch (for example, inches or metres instead of millimetres): measured scan extents (T1 ${formatExtentMm(t1Scale.maxExtentMm)} mm, T2 ${formatExtentMm(t2Scale.maxExtentMm)} mm) are outside the expected ${MIN_PLAUSIBLE_IOS_EXTENT_MM}–${MAX_PLAUSIBLE_IOS_EXTENT_MM} mm intraoral scan range; quantitative wear metrics and deviation map are withheld.`,
     );
   }
   if (lowOverlap) {
@@ -299,8 +315,8 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
     settings: { ...cfg, maxDistanceMm },
     alignedT2Mesh,
     vertexColors,
-    signedDistances: dist.signedDistances,
-    validMask: dist.validMask,
+    signedDistances: exportedSignedDistances,
+    validMask: exportedValidMask,
     alignedStlBytes,
     deviationPlyBytes,
     registration: {
@@ -311,11 +327,12 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
       iterations: icp.iterations,
       converged: icp.converged,
       reliable: registrationReliable,
+      unitRangeSuspicious,
       matchedFractionPct: Number((dist.matchedFraction * 100).toFixed(1)),
       t1CoveredFractionPct: Number((t1CoveredFraction * 100).toFixed(1)),
       smallerScanMatchedFractionPct: Number((smallerScanMatchedFraction * 100).toFixed(1)),
-      t1ExtentMm: Number(t1Scale.maxExtentMm.toFixed(2)),
-      t2ExtentMm: Number(t2Scale.maxExtentMm.toFixed(2)),
+      t1ExtentMm: Number(t1Scale.maxExtentMm.toFixed(4)),
+      t2ExtentMm: Number(t2Scale.maxExtentMm.toFixed(4)),
       scaleRatio: Number(maxScaleRatio.toFixed(3)),
       eulerConvention: "Rx(pitch) * Ry(roll) * Rz(yaw)",
       yawDeg: Number(icp.eulerDeg.yawDeg.toFixed(2)),
@@ -334,7 +351,7 @@ export function computeIosSuperimposition({ t1Mesh, t2Mesh, settings = {}, onPro
       maxGainUm: registrationReliable ? Number((maxGainMm * 1000).toFixed(1)) : null,
       gainAreaMm2: registrationReliable ? Number(gainAreaMm2.toFixed(2)) : null,
       volumeGainMm3: registrationReliable ? Number(volumeGainMm3.toFixed(3)) : null,
-      rmsDeviationMm: dist.rmsMm !== null ? Number(dist.rmsMm.toFixed(4)) : null,
+      rmsDeviationMm: registrationReliable && dist.rmsMm !== null ? Number(dist.rmsMm.toFixed(4)) : null,
     },
     warnings,
   };

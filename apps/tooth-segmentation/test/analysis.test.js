@@ -244,3 +244,100 @@ test("Auto midline prefers a front pair near the parabola vertex for a 4/8 split
   assert.ok(overRes.tables.metrics.rows.every((r) => r[1] === null));
   assert.match(overRes.note, /\b(9|10) candidates on one side; check the midline/i);
 });
+
+test("Auto midline withholds FDI on strongly asymmetric 8+1 arches, preserves manual override, resists head turn, and avoids underlay stride aliasing", async () => {
+  const paintCoords = (coords, { dims = [120, 90, 20], origin = [-60, -45, -10], padCol0 = false } = {}) => {
+    const data = new Float32Array(dims[0] * dims[1] * dims[2]).fill(-1000);
+    if (padCol0) {
+      for (let k = 0; k < dims[2]; k++) {
+        for (let j = 0; j < dims[1]; j++) {
+          data[j * dims[0] + k * dims[0] * dims[1]] = -3024;
+        }
+      }
+    }
+    const zMid = Math.floor(dims[2] / 2);
+    for (const [cx, cy] of coords) {
+      for (let k = zMid - 2; k <= zMid + 2; k++) {
+        for (let j = 0; j < dims[1]; j++) {
+          for (let i = 0; i < dims[0]; i++) {
+            const x = origin[0] + i;
+            const y = origin[1] + j;
+            if (Math.hypot(x - cx, y - cy) <= 2.2) {
+              data[i + j * dims[0] + k * dims[0] * dims[1]] = 2000;
+            }
+          }
+        }
+      }
+    }
+    const aff = [1, 0, 0, origin[0], 0, 1, 0, origin[1], 0, 0, 1, origin[2], 0, 0, 0, 1];
+    return makeNiiFile(dims, aff, data, "arch.nii");
+  };
+
+  // Lower right 41-48 plus only left 31: Auto must withhold numbering rather than mislabelling 31/41
+  const right8PlusLeft1 = [
+    [3, 36], [10, 34], [16, 30], [20, 24], [24, 17], [27, 9], [30, 0], [32, -9], [-3, 36],
+  ];
+  const autoUneven = await analyze(
+    { image: paintCoords(right8PlusLeft1) },
+    { arch: "lower", threshold: 1500, minimum: 15, separation: 4, midline: "" },
+  );
+  assert.equal(autoUneven.tables.metrics.rows.length, 9);
+  assert.equal(autoUneven.details.midlineReliable, false);
+  assert.ok(autoUneven.tables.metrics.rows.every((r) => r[1] === null));
+  assert.match(autoUneven.note, /manual Midline/i);
+
+  // Mirror: lower left 31-38 plus only right 41 must also be withheld in Auto
+  const left8PlusRight1 = right8PlusLeft1.map(([x, y]) => [-x, y]);
+  const autoMirror = await analyze(
+    { image: paintCoords(left8PlusRight1) },
+    { arch: "lower", threshold: 1500, minimum: 15, separation: 4, midline: "" },
+  );
+  assert.equal(autoMirror.details.midlineReliable, false);
+  assert.ok(autoMirror.tables.metrics.rows.every((r) => r[1] === null));
+
+  // Manual midline X = 0 on the same 8+1 arch recovers exact FDI 41-48 and 31
+  const manualUneven = await analyze(
+    { image: paintCoords(right8PlusLeft1) },
+    { arch: "lower", threshold: 1500, minimum: 15, separation: 4, midline: "0" },
+  );
+  assert.deepEqual(
+    manualUneven.tables.metrics.rows.map((r) => r[1]),
+    [41, 42, 43, 44, 45, 46, 47, 48, 31],
+  );
+
+  // Turned full 16-tooth arch (5 and 15 degrees): never mislabels central incisors as lateral/canine
+  const full16 = [
+    [3.2, 36], [9.5, 34], [15.5, 30], [20, 24], [24, 17], [27, 9], [30, 0], [32, -9],
+    [-3.2, 36], [-9.5, 34], [-15.5, 30], [-20, 24], [-24, 17], [-27, 9], [-30, 0], [-32, -9],
+  ];
+  for (const deg of [-15, -5, 5, 15]) {
+    const rad = (deg * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const rotated = full16.map(([x, y]) => [x * c + (y - 16) * s, 16 - x * s + (y - 16) * c]);
+    const rotRes = await analyze(
+      { image: paintCoords(rotated) },
+      { arch: "lower", threshold: 1500, minimum: 15, separation: 4, midline: "" },
+    );
+    const fdis = rotRes.tables.metrics.rows.map((r) => r[1]);
+    const allOmitted = fdis.every((v) => v === null);
+    const exact16 =
+      fdis.length === 16
+      && fdis.slice(0, 8).every((v, idx) => v === 41 + idx)
+      && fdis.slice(8).every((v, idx) => v === 31 + idx);
+    assert.ok(allOmitted || exact16, `expected exact 8+8 or withheld FDI at ${deg} deg, got ${fdis.join(",")}`);
+  }
+
+  // Power-of-two width (128x128x16 = 262144 > 65536) with padded column x=0 must not flatten underlay contrast
+  const aliasedRes = await analyze(
+    { image: paintCoords(full16, { dims: [128, 128, 16], origin: [-64, -64, -8], padCol0: true }) },
+    { arch: "lower", threshold: 1500, minimum: 15, separation: 4, midline: "" },
+  );
+  const bg = aliasedRes.images.teeth.preview.background;
+  const airByte = bg[10 + 10 * 128 + 8 * 128 * 128];
+  const toothByte = bg[67 + 100 * 128 + 8 * 128 * 128];
+  assert.ok(
+    toothByte === 255 && airByte < 100,
+    `expected non-aliased underlay contrast, got air=${airByte}, tooth=${toothByte}`,
+  );
+});

@@ -957,6 +957,92 @@ export function resolveAnatomicalAxes(affine) {
 }
 
 /**
+ * Reorder a 3D volume's voxels via pure axis permutations and flips (no resampling)
+ * so array axes (i, j, k) align with nearest world RAS+ (+X Right, +Y Anterior, +Z Superior),
+ * updating dims, affine, invAffine, spacing, and handedness accordingly.
+ */
+export function canonicalizeVolumeToRas(vol) {
+  if (!vol || !Array.isArray(vol.dims) || vol.dims.length < 3 || !isAffineLike(vol.affine)) {
+    return vol;
+  }
+  const anat = resolveAnatomicalAxes(vol.affine);
+  const perm = [anat.r.axis, anat.a.axis, anat.s.axis];
+  const flip = [anat.r.sign < 0, anat.a.sign < 0, anat.s.sign < 0];
+  if (perm[0] === 0 && perm[1] === 1 && perm[2] === 2 && !flip[0] && !flip[1] && !flip[2]) {
+    return vol;
+  }
+
+  const [nx, ny, nz] = vol.dims;
+  const origStrides = [1, nx, nx * ny];
+  const newDims = [vol.dims[perm[0]], vol.dims[perm[1]], vol.dims[perm[2]]];
+  const [cx, cy, cz] = newDims;
+  const cPlane = cx * cy;
+
+  const aff = vol.affine;
+  const newAffine = [
+    0, 0, 0, aff[3],
+    0, 0, 0, aff[7],
+    0, 0, 0, aff[11],
+    0, 0, 0, 1,
+  ];
+  for (let c = 0; c < 3; c++) {
+    const src = perm[c];
+    const sign = flip[c] ? -1 : 1;
+    const maxIdx = vol.dims[src] - 1;
+    for (let r = 0; r < 3; r++) {
+      const colVal = aff[r * 4 + src];
+      newAffine[r * 4 + c] = sign * colVal;
+      if (flip[c]) {
+        newAffine[r * 4 + 3] += maxIdx * colVal;
+      }
+    }
+  }
+
+  const invAffine = invertAffine4x4(newAffine);
+  if (!invAffine) {
+    return vol;
+  }
+  const spacing = spacingFromAffine(newAffine);
+  const det =
+    newAffine[0] * (newAffine[5] * newAffine[10] - newAffine[6] * newAffine[9])
+    - newAffine[1] * (newAffine[4] * newAffine[10] - newAffine[6] * newAffine[8])
+    + newAffine[2] * (newAffine[4] * newAffine[9] - newAffine[5] * newAffine[8]);
+
+  const srcData = vol.data;
+  const Ctor = srcData?.constructor || Float32Array;
+  const newData = new Ctor(srcData.length);
+  const s0 = origStrides[perm[0]];
+  const s1 = origStrides[perm[1]];
+  const s2 = origStrides[perm[2]];
+  const m0 = vol.dims[perm[0]] - 1;
+  const m1 = vol.dims[perm[1]] - 1;
+  const m2 = vol.dims[perm[2]] - 1;
+
+  for (let k = 0; k < cz; k++) {
+    const ok = (flip[2] ? m2 - k : k) * s2;
+    const kBase = k * cPlane;
+    for (let j = 0; j < cy; j++) {
+      const oj = ok + (flip[1] ? m1 - j : j) * s1;
+      const rowBase = kBase + j * cx;
+      for (let i = 0; i < cx; i++) {
+        const oi = oj + (flip[0] ? m0 - i : i) * s0;
+        newData[rowBase + i] = srcData[oi];
+      }
+    }
+  }
+
+  return {
+    ...vol,
+    dims: newDims,
+    spacing,
+    handedness: Math.sign(det),
+    affine: newAffine,
+    invAffine,
+    data: newData,
+  };
+}
+
+/**
  * Extract an anatomical orthogonal slice aligned to world RAS+ planes regardless of voxel storage order.
  * - axial: slices along +S; left=L, right=R, top=A, bottom=P
  * - coronal: slices along +A; left=L, right=R, top=S, bottom=I

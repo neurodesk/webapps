@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   assertNiftiFileSize,
   buildCurvedMpr,
+  canonicalizeVolumeToRas,
   decodeNiftiVolume,
   deriveOrthoOrientationLabels,
   encodeNiftiGz,
@@ -578,4 +579,81 @@ test('selectSingleConvertedVolume ignores scout/localizer slices with notice whi
     () => selectSingleConvertedVolume([{ name: 'right_half.nii' }, { name: 'left_half.nii' }]),
     /2 volumes.*right_half\.nii.*left_half\.nii/i,
   );
+});
+
+test('canonicalizeVolumeToRas reorders all 48 axis orders to RAS+ without resampling and preserves world coordinates', () => {
+  const [nx, ny, nz] = [4, 5, 6];
+  const baseAff = [0.7, 0, 0, -10, 0, 0.8, 0, -15, 0, 0, 1.1, -20, 0, 0, 0, 1];
+  const baseData = new Float32Array(nx * ny * nz);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        baseData[i + j * nx + k * nx * ny] = i * 100 + j * 10 + k;
+      }
+    }
+  }
+  const rasVol = {
+    dims: [nx, ny, nz],
+    affine: baseAff,
+    invAffine: invertAffine4x4(baseAff),
+    spacing: spacingFromAffine(baseAff),
+    data: baseData,
+  };
+  // Already RAS+ returns the same volume reference with zero allocation
+  assert.equal(canonicalizeVolumeToRas(rasVol), rasVol);
+
+  const perms = [
+    [0, 1, 2], [0, 2, 1], [1, 0, 2],
+    [1, 2, 0], [2, 0, 1], [2, 1, 0],
+  ];
+  const baseDims = [nx, ny, nz];
+  const baseStrides = [1, nx, nx * ny];
+  for (const perm of perms) {
+    for (let mask = 0; mask < 8; mask++) {
+      const flips = [(mask & 1) !== 0, (mask & 2) !== 0, (mask & 4) !== 0];
+      const pDims = [baseDims[perm[0]], baseDims[perm[1]], baseDims[perm[2]]];
+      const pAff = [0, 0, 0, baseAff[3], 0, 0, 0, baseAff[7], 0, 0, 0, baseAff[11], 0, 0, 0, 1];
+      for (let c = 0; c < 3; c++) {
+        const src = perm[c];
+        const sign = flips[c] ? -1 : 1;
+        for (let r = 0; r < 3; r++) {
+          pAff[r * 4 + c] = sign * baseAff[r * 4 + src];
+          if (flips[c]) pAff[r * 4 + 3] += (baseDims[src] - 1) * baseAff[r * 4 + src];
+        }
+      }
+      const pData = new Float32Array(baseData.length);
+      const [px, py, pz] = pDims;
+      for (let k = 0; k < pz; k++) {
+        const srcK = flips[2] ? pz - 1 - k : k;
+        for (let j = 0; j < py; j++) {
+          const srcJ = flips[1] ? py - 1 - j : j;
+          for (let i = 0; i < px; i++) {
+            const srcI = flips[0] ? px - 1 - i : i;
+            pData[i + j * px + k * px * py] = baseData[
+              srcI * baseStrides[perm[0]] + srcJ * baseStrides[perm[1]] + srcK * baseStrides[perm[2]]
+            ];
+          }
+        }
+      }
+      const canon = canonicalizeVolumeToRas({
+        dims: pDims,
+        affine: pAff,
+        invAffine: invertAffine4x4(pAff),
+        spacing: spacingFromAffine(pAff),
+        data: pData,
+      });
+      assert.deepEqual(canon.dims, [nx, ny, nz]);
+      assert.deepEqual(resolveAnatomicalAxes(canon.affine), {
+        r: { axis: 0, sign: 1 },
+        a: { axis: 1, sign: 1 },
+        s: { axis: 2, sign: 1 },
+      });
+      for (let idx = 0; idx < baseData.length; idx++) {
+        assert.equal(canon.data[idx], baseData[idx]);
+      }
+      for (let m = 0; m < 16; m++) {
+        assert.ok(Math.abs(canon.affine[m] - baseAff[m]) < 1e-6);
+      }
+    }
+  }
 });

@@ -8,7 +8,12 @@ import {
   parseStl,
   transformMeshRigid,
 } from "@neurodesk/dental-core";
-import { buildIosSuperimposeCsv, computeIosSuperimposition } from "../src/core/iosSuperimpose.js";
+import {
+  buildIosSuperimposeCsv,
+  buildIosSuperimposeReportJson,
+  computeIosSuperimposition,
+} from "../src/core/iosSuperimpose.js";
+import { renderIosSuperimposeReport } from "../src/display.js";
 
 function buildFlatPatch(nx, ny, width, depth, zFn) {
   const verts = [];
@@ -186,10 +191,103 @@ test("Unit mismatches near 10x, 25.4x, and 1000x are refused while partial-arch 
   assert.equal(modRes.wear.volumeLossMm3, null);
   assert.ok(modRes.warnings.length > 0);
 
-  // Both scans in inches (< 5 mm extent) flag suspicious physical unit range
-  const bothInches = computeIosSuperimposition({
-    t1Mesh: scaleMesh(pair.t1Mesh, 1 / 25.4),
-    t2Mesh: scaleMesh(pair.t1Mesh, 1 / 25.4),
+  // Both scans in inches or metres (< 5 mm extent) must withhold wear everywhere (metrics, CSV, JSON, HTML report, colour map, PLY)
+  const makeMockDoc = () => {
+    const makeEl = (tag) => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      scope: "",
+      children: [],
+      append(...nodes) {
+        this.children.push(...nodes);
+      },
+      replaceChildren(...nodes) {
+        this.children = [...nodes];
+      },
+    });
+    const collectText = (node) =>
+      [node.textContent, ...(node.children || []).map(collectText)].filter(Boolean).join(" | ");
+    return { createElement: makeEl, collectText };
+  };
+
+  for (const [label, factor] of [["inches", 1 / 25.4], ["metres", 1 / 1000]]) {
+    const res = computeIosSuperimposition({
+      t1Mesh: scaleMesh(pair.t1Mesh, factor),
+      t2Mesh: scaleMesh(pair.t2Mesh, factor),
+    });
+    assert.equal(res.registration.reliable, false, `${label}: expected reliable=false`);
+    assert.equal(res.registration.unitRangeSuspicious, true, `${label}: expected unitRangeSuspicious=true`);
+    assert.equal(res.wear.quantificationValid, false, `${label}: expected quantificationValid=false`);
+    for (const key of [
+      "maxLossMm",
+      "maxLossUm",
+      "meanWornLossUm",
+      "wornAreaMm2",
+      "volumeLossMm3",
+      "maxGainMm",
+      "maxGainUm",
+      "gainAreaMm2",
+      "volumeGainMm3",
+      "rmsDeviationMm",
+    ]) {
+      assert.equal(res.wear[key], null, `${label}: expected wear.${key} to be null`);
+    }
+    assert.ok(
+      res.warnings.some((w) => /unit/i.test(w) && /mm/i.test(w) && /withheld/i.test(w)),
+      `${label}: expected warning naming units, measured size, and withholding`,
+    );
+
+    // CSV must have empty values for every wear/gain row
+    const csv = buildIosSuperimposeCsv(res);
+    for (const line of csv.split(/\r?\n/)) {
+      if (line.startsWith("wear,") || line.startsWith("gain,")) {
+        const cols = line.split(",");
+        assert.equal(cols[3], "", `${label}: expected empty CSV wear/gain cell in "${line}"`);
+      }
+    }
+
+    // JSON provenance report must carry null wear fields
+    const reportJson = buildIosSuperimposeReportJson(res, { baseline: { name: "t1.stl" }, followup: { name: "t2.stl" } });
+    assert.equal(reportJson.results.wear.quantificationValid, false);
+    assert.equal(reportJson.results.wear.maxLossMm, null);
+    assert.equal(reportJson.results.wear.volumeLossMm3, null);
+    assert.equal(reportJson.results.wear.rmsDeviationMm, null);
+
+    // HTML report must display Withheld and never a numeric wear loss
+    const doc = makeMockDoc();
+    const container = doc.createElement("div");
+    container.ownerDocument = doc;
+    renderIosSuperimposeReport(container, res, "t1.stl", "t2.stl");
+    const rendered = doc.collectText(container);
+    assert.match(rendered, /Withheld/);
+    assert.match(rendered, /unit/i);
+    assert.doesNotMatch(rendered, /Max loss \d/);
+
+    // Colour map and PLY must not display or encode loss scalars
+    assert.ok(Array.from(res.signedDistances).every((v) => Number.isNaN(v)), `${label}: expected NaN signedDistances`);
+    assert.ok(Array.from(res.validMask).every((v) => v === 0), `${label}: expected zeroed validMask`);
+    for (let i = 0; i < res.vertexColors.length; i += 3) {
+      assert.deepEqual(
+        [res.vertexColors[i], res.vertexColors[i + 1], res.vertexColors[i + 2]],
+        [160, 168, 178],
+      );
+    }
+    const plyText = new TextDecoder().decode(res.deviationPlyBytes);
+    assert.doesNotMatch(plyText, /property float deviation_mm/);
+  }
+
+  // Control: genuine single-tooth scan (~7.5 mm extent) remains valid and quantifies wear accurately
+  const toothT1 = buildFlatPatch(20, 20, 7.5, 7.5, (x, y) => 0.15 * Math.cos(x * 0.5) * Math.cos(y * 0.5));
+  const toothT2 = buildFlatPatch(20, 20, 7.5, 7.5, (x, y) => {
+    const base = 0.15 * Math.cos(x * 0.5) * Math.cos(y * 0.5);
+    const r = Math.hypot(x, y);
+    return r < 1.2 ? base - 0.5 * (1 - r / 1.2) : base;
   });
-  assert.ok(bothInches.warnings.some((w) => /5–200 mm/i.test(w)));
+  const singleToothRes = computeIosSuperimposition({ t1Mesh: toothT1, t2Mesh: toothT2 });
+  assert.equal(singleToothRes.registration.reliable, true);
+  assert.equal(singleToothRes.registration.unitRangeSuspicious, false);
+  assert.equal(singleToothRes.wear.quantificationValid, true);
+  assert.ok(singleToothRes.wear.maxLossMm > 0.42 && singleToothRes.wear.maxLossMm < 0.58);
+  assert.ok(singleToothRes.wear.volumeLossMm3 > 0.5);
 });
