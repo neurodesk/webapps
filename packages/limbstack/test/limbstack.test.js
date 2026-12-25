@@ -739,8 +739,8 @@ test("labels edited by hand replace uploaded labels and a new segmentation, and 
     );
     assert.equal(out.segmentation, volume);
     assert.equal(out.labelSpaceId, "musclemap-wholebody-v1.4");
-    assert.deepEqual(out.rois.map(({ labelValues, source }) => [labelValues, source]), [
-      [[wholebodyGm], "musclemap-wholebody-v1.4"],
+    assert.deepEqual(out.rois.map(({ code, name, side, labelValues }) => [code, name, side, labelValues]), [
+      ["GM_L", "Medial Gastrocnemius (L)", "left", [wholebodyGm]],
     ]);
     assert.equal(out.metrics.length, 1);
     assert.equal(out.provenance.engines.segmentation, "musclemap-wholebody-v1.4");

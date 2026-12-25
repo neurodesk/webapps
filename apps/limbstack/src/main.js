@@ -1060,7 +1060,10 @@ const results = createResultList({
   },
 });
 
-/** What the muscle labels are made from. A label edit is only used again while all of this is the same. */
+/**
+ * What the muscle labels are made from. A label edit is only used again while all of this is the same.
+ * Leg and thigh share one MuscleMap model, so only a switch to or from the arm changes the labels.
+ */
 function labelSource({ segmentationMode, bodyPart }) {
   return [segmentationMode, bodyPart === "arm", extraSegFiles, extraTransformFiles];
 }
@@ -1288,7 +1291,7 @@ async function runRetrack(editedLabelsBytes = null) {
   } catch (error) {
     if (error.name === "AbortError") {
       progress.reset("Tractography cancelled");
-      setStatus(`Tractography cancelled${editedLabelsBytes ? ". The next run uses your label edits" : ""}`);
+      setStatus(`Tractography cancelled${editedLabelsBytes ? ". Your label edits are kept" : ""}`);
     } else {
       progress.reset("Tractography failed");
       setStatus(error.message, true);

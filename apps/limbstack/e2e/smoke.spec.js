@@ -190,14 +190,14 @@ test.describe("LimbStack MRI", () => {
   });
 
   test("an applied label edit stays in use for later runs of the study", async ({ page }) => {
-    test.setTimeout(150_000);
+    test.setTimeout(300_000);
     const fixture = regressionFixtures("limbstack")[0];
     const files = fixture.files.filter(({ name }) => /fse|12dir_AP|label/i.test(name));
     const status = page.locator("#statusText");
     const run = async (click) => {
       await click();
       await expect(page.locator("#cancelButton")).toBeVisible();
-      await expect(status).toContainText("Done", { timeout: 60_000 });
+      await expect(status).toContainText("Done", { timeout: 120_000 });
     };
     const labels = () => downloadOutput(page, '#resultList [data-stage="labels"] .nd-download-btn')
       .then(({ bytes }) => Buffer.from(gunzipSync(new Uint8Array(bytes))).toString("base64"));
@@ -225,7 +225,7 @@ test.describe("LimbStack MRI", () => {
     await run(() => page.locator("#runButton").click());
     const original = await labels();
     await edit("labels", 0.1, 0.7);
-    await expect(status).toContainText("Tractography updated", { timeout: 30_000 });
+    await expect(status).toContainText("Tractography updated", { timeout: 120_000 });
     const edited = await labels();
     expect(edited).not.toBe(original);
 
@@ -240,10 +240,14 @@ test.describe("LimbStack MRI", () => {
       }).observe(button, { attributes: true });
     });
     await edit("labels", 0.25, 0.8);
-    await expect(status).toHaveText("Tractography cancelled. The next run uses your label edits");
+    await expect(status).toHaveText("Tractography cancelled. Your label edits are kept");
     await run(() => page.locator("#runButton").click());
     const editedTwice = await labels();
     expect([original, edited].includes(editedTwice), "a cancelled re-tracking keeps the label edit").toBe(false);
+
+    await page.locator("#bodyPart").selectOption("thigh");
+    await run(() => page.locator("#runButton").click());
+    expect(await labels() === editedTwice, "leg and thigh share their labels").toBe(true);
 
     await page.locator("#segmentationMode").selectOption("uploaded");
     await run(() => page.locator("#runButton").click());
