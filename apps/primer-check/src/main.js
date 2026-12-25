@@ -141,6 +141,15 @@ function normalizeParams(raw = {}) {
   };
 }
 
+function formatTemplateTopology(result) {
+  const templates = result.templates ?? [];
+  if (!templates.length) return "None";
+  const allCirc = templates.every((t) => t.isCircular);
+  const allLin = templates.every((t) => !t.isCircular);
+  const base = allCirc ? "Circular" : allLin ? "Linear" : "Mixed";
+  return result.conditions?.topology === "auto" ? `${base} (auto)` : base;
+}
+
 function renderReportHtml(result) {
   const warningsHtml = result.warnings?.length
     ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
@@ -148,12 +157,14 @@ function renderReportHtml(result) {
   const flagsHtml = result.flags?.length
     ? result.flags.map((f) => `<p class="nd-hint"><strong>${escapeHtml(f.severity.toUpperCase())}:</strong> ${escapeHtml(f.message)}</p>`).join("")
     : '<p class="nd-hint"><strong>PASS:</strong> No thermodynamic or specificity warnings raised.</p>';
+  const topoLabel = formatTemplateTopology(result);
   const cards = renderStatCards([
     { label: "Forward Tm", value: `${result.forward.tmC.toFixed(1)} °C` },
     { label: "Reverse Tm", value: `${result.reverse.tmC.toFixed(1)} °C` },
     { label: "ΔTm", value: `${result.deltaTmC.toFixed(1)} °C` },
     { label: "Heterodimer ΔG", value: `${result.heterodimer.dG37.toFixed(1)} kcal/mol` },
     { label: "Amplicons", value: String(result.amplicons.length) },
+    { label: "Template topology", value: topoLabel },
     { label: "Free Mg²⁺", value: `${result.conditions.freeMgMm.toFixed(2)} mM` },
   ]);
   const primerTable = renderDataTable(
@@ -240,7 +251,7 @@ function renderActiveView() {
       ? `no amplicon ≤${(result.conditions?.maxAmpliconBp ?? 5000).toLocaleString()} bp (candidate ${result.shortestOverLimit.length.toLocaleString()} bp)`
       : "no amplicon";
   $("viewerPrimary").textContent = `F ${result.forward.tmC.toFixed(1)} °C · R ${result.reverse.tmC.toFixed(1)} °C · ${ampLabel}`;
-  $("viewerSecondary").textContent = `ΔTm ${result.deltaTmC.toFixed(1)} °C · Heterodimer ${result.heterodimer.dG37.toFixed(1)} kcal/mol`;
+  $("viewerSecondary").textContent = `ΔTm ${result.deltaTmC.toFixed(1)} °C · Heterodimer ${result.heterodimer.dG37.toFixed(1)} kcal/mol · Topology: ${formatTemplateTopology(result)}`;
 }
 
 const results = createResultList({

@@ -17,8 +17,14 @@ import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } f
 import { drawCoveragePlot } from "@neurodesk/genomics-core/plots-wave3";
 import { createInputPreviewController } from "@neurodesk/genomics-core/preview";
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
-import { serializeDelimited } from "@neurodesk/genomics-core/tables";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
+import {
+  buildCoverageCsv,
+  buildCoverageProvenanceSummary,
+  buildCoverageReportSpec,
+  formatCoverageDoneMessage,
+  formatCoverageHeadline,
+} from "./summary.js";
 import examples from "../examples.json";
 import pkg from "../package.json";
 
@@ -119,40 +125,14 @@ function renderReportHtml(result) {
   const warningsHtml = result.warnings?.length
     ? result.warnings.map((w) => `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(w)}</p>`).join("")
     : "";
-  const isTargeted = result.qcScope === "targets";
-  const td = result.targetDepth ?? 20;
-  const targetBreadth = result.breadthTarget ?? result.breadth20x;
-  const cards = renderStatCards([
-    { label: "Mean depth", value: `${result.meanDepth.toFixed(1)}×` },
-    { label: "Median depth", value: `${result.medianDepth}×` },
-    { label: "Breadth ≥1×", value: `${result.breadth1x.toFixed(1)}%` },
-    { label: `Breadth ≥${td}×`, value: `${targetBreadth.toFixed(1)}%` },
-    {
-      label: isTargeted ? "Target reads" : "Mapped reads",
-      value: isTargeted
-        ? result.mappedReads.toLocaleString()
-        : `${result.mappedReads.toLocaleString()} / ${result.totalReads.toLocaleString()}`,
-    },
-    { label: isTargeted ? "Target mean MAPQ" : "Mean MAPQ", value: result.meanMapq.toFixed(1) },
-  ]);
-  const rows = result.hasTargets ? result.perTarget : result.perContig;
-  const tableTitle = result.hasTargets ? "Per-Target BED Coverage" : "Per-Contig Coverage";
+  const spec = buildCoverageReportSpec(result);
+  const cards = renderStatCards(spec.cards);
   const table = renderDataTable(
-    ["Region", "Chrom", "Length (bp)", "Reads", "Mean depth", "Median", "≥1× (%)", "≥10× (%)", `≥${td}× (%)`],
-    rows.slice(0, 200).map((r) => [
-      r.name,
-      r.chrom,
-      r.length.toLocaleString(),
-      (r.reads ?? 0).toLocaleString(),
-      r.meanDepth.toFixed(2),
-      String(r.medianDepth),
-      r.breadth1x.toFixed(1),
-      r.breadth10x.toFixed(1),
-      (r.breadthTarget ?? r.breadth20x).toFixed(1),
-    ]),
+    spec.tableHeaders,
+    spec.tableRows,
     { numericColumns: new Set([2, 3, 4, 5, 6, 7, 8]) },
   );
-  return `${warningsHtml}${cards}<h3>${tableTitle}</h3>${table}<p class="nd-hint">For research use only; not validated for clinical diagnostic sequencing QA.</p>`;
+  return `${warningsHtml}${cards}<h3>${spec.tableTitle}</h3>${table}<p class="nd-hint">For research use only; not validated for clinical diagnostic sequencing QA.</p>`;
 }
 
 function renderActiveView() {
@@ -197,9 +177,7 @@ function renderActiveView() {
     });
   }
 
-  const td = result.targetDepth ?? 20;
-  const targetBreadth = result.breadthTarget ?? result.breadth20x;
-  $("viewerPrimary").textContent = `Mean ${result.meanDepth.toFixed(1)}× · Median ${result.medianDepth}× · ≥${td}× ${targetBreadth.toFixed(1)}%`;
+  $("viewerPrimary").textContent = formatCoverageHeadline(result);
   const readScopeLabel = result.qcScope === "targets" ? "target reads" : "mapped";
   const dupScopeLabel = result.qcScope === "targets" ? "target dup" : "dup";
   $("viewerSecondary").textContent = `${result.mappedReads.toLocaleString()} ${readScopeLabel} · ${result.duplicateReads.toLocaleString()} ${dupScopeLabel} · ${result.hasTargets ? `${result.perTarget.length} BED targets` : `${result.perContig.length} contigs`}`;
@@ -381,19 +359,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     );
     if (!run.isActive()) throw new DOMException("Cancelled", "AbortError");
 
-    const td = result.targetDepth ?? params.targetDepth;
-    const targetBreadth = result.breadthTarget ?? result.breadth20x;
-    const rows = result.hasTargets ? result.perTarget : result.perContig;
-    const csvText = serializeDelimited(
-      ["name", "chrom", "start", "end", "length", "reads", "meanDepth", "medianDepth", "breadth1x", "breadth10x", "breadth20x", "breadth30x", "breadthTarget"],
-      rows.map((r) => [
-        r.name, r.chrom, r.start, r.end, r.length, r.reads ?? 0,
-        r.meanDepth.toFixed(4), r.medianDepth,
-        r.breadth1x.toFixed(2), r.breadth10x.toFixed(2), r.breadth20x.toFixed(2), r.breadth30x.toFixed(2),
-        (r.breadthTarget ?? r.breadth20x).toFixed(2),
-      ]),
-      ",",
-    );
+    const csvText = buildCoverageCsv(result);
     const stem = (runFiles.find((f) => /\.bam$/i.test(f.name)) || runFiles[0]).name.replace(/\.bam$/i, "") || "coverage";
     const coverageCsv = new File([csvText], `${stem}_coverage.csv`, { type: "text/csv" });
     const provenance = buildProvenanceReport({
@@ -401,21 +367,7 @@ async function runAnalysis(externalSignal, overrideParams) {
       version: pkg.version,
       inputName: runTarget ? `${runFiles.map((f) => f.name).join(", ")}, ${runTarget.name}` : runFiles.map((f) => f.name).join(", "),
       parameters: params,
-      summary: {
-        totalReads: result.totalReads,
-        mappedReads: result.mappedReads,
-        unmappedReads: result.unmappedReads,
-        duplicateReads: result.duplicateReads,
-        meanDepth: Number(result.meanDepth.toFixed(4)),
-        medianDepth: result.medianDepth,
-        targetDepth: td,
-        breadth1x: Number(result.breadth1x.toFixed(2)),
-        breadth20x: Number(result.breadth20x.toFixed(2)),
-        breadth30x: Number(result.breadth30x.toFixed(2)),
-        breadthTarget: Number(targetBreadth.toFixed(2)),
-        hasTargets: result.hasTargets,
-        warnings: result.warnings,
-      },
+      summary: buildCoverageProvenanceSummary(result, params.targetDepth),
     });
     const summaryFile = new File([JSON.stringify(provenance, null, 2)], `${stem}_coverage_summary.json`, { type: "application/json" });
 
@@ -450,7 +402,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     handoffActions.render();
     $("outputSection").open = true;
 
-    const doneMsg = `Coverage ready · mean ${result.meanDepth.toFixed(1)}× · ≥${td}× ${targetBreadth.toFixed(1)}%`;
+    const doneMsg = formatCoverageDoneMessage(result, params.targetDepth);
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

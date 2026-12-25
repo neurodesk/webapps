@@ -183,15 +183,15 @@ function renderReportHtml(result) {
 
   const structuralAlerts = result.structuralAlerts ?? [];
   const structuralSection = structuralAlerts.length
-    ? `<h3>Soft-Clip Breakpoints (${structuralAlerts.length})</h3>${renderDataTable(
-      ["Pos (1-based)", "Side", "Clipped reads", "Depth", "Clip %", "Median clip (bp)", "Features"],
+    ? `<h3>Structural Discrepancy Signals (${structuralAlerts.length})</h3>${renderDataTable(
+      ["Pos (1-based)", "Signal", "Support reads", "Depth", "Support %", "Est. size / clip (bp)", "Features"],
       structuralAlerts.map((a) => [
         a.pos.toLocaleString(),
-        a.side,
+        a.kind === "ANCHOR_INS" ? "Insertion (split)" : a.kind === "ANCHOR_DEL" ? "Deletion (split)" : `Soft-clip (${a.side})`,
         String(a.clipCount),
         String(a.depth),
         `${(a.clipFraction * 100).toFixed(1)}%`,
-        String(a.medianClipLength),
+        a.estimatedSize ? `~${a.estimatedSize}` : String(a.medianClipLength),
         a.features?.length ? a.features.join(", ") : "—",
       ]),
       { numericColumns: new Set([0, 2, 3, 4, 5]) },

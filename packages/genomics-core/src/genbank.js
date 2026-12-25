@@ -127,6 +127,21 @@ export function parseSequenceRecord(text, { maxBytes = MAX_GENBANK_BYTES } = {})
   throw new GenomicsFormatError('Expected a GenBank (LOCUS) or FASTA (>) sequence file');
 }
 
+export function inferFastaTopology(headerText) {
+  const text = String(headerText || '');
+  const explicit = text.match(/\btopology\s*=\s*(circular|linear)\b/i);
+  if (explicit) {
+    return explicit[1].toLowerCase() === 'circular' ? 'circular' : 'linear';
+  }
+  if (/\b(?:non[-\s]?circular|not\s+circular|linear(?:ized|ised)?|circular\s+rna|circrna)\b/i.test(text)) {
+    return 'linear';
+  }
+  if (/\bcircular\b/i.test(text)) {
+    return 'circular';
+  }
+  return 'linear';
+}
+
 function parseFastaSingle(text) {
   const lines = text.split(/\r?\n/);
   let name = 'Unnamed';
@@ -160,7 +175,7 @@ function parseFastaSingle(text) {
     name,
     definition: definition || name,
     accession: name,
-    topology: /circular/i.test(definition) ? 'circular' : 'linear',
+    topology: inferFastaTopology(definition),
     length: sequence.length,
     sequence,
     features: [],
@@ -202,6 +217,7 @@ function parseGenBank(text) {
   let currentQualifier = null;
   let currentQualifierIndex = -1;
   let inOpenQuote = false;
+  let lastLineEndedWithQuote = false;
   const seqParts = [];
 
   for (let i = 1; i < lines.length; i++) {
@@ -242,13 +258,18 @@ function parseGenBank(text) {
       currentQualifier = null;
       currentQualifierIndex = -1;
       inOpenQuote = false;
+      lastLineEndedWithQuote = false;
       continue;
     }
 
     if (current && line.startsWith('                     ')) {
       const content = line.slice(21);
       const trimmed = content.trimStart();
-      if (!inOpenQuote && trimmed.startsWith('/')) {
+      const startsNewQualifier = trimmed.startsWith('/') && (
+        !inOpenQuote
+        || (lastLineEndedWithQuote && /^\/[A-Za-z][A-Za-z0-9_-]*(?:=|\s*$)/.test(trimmed))
+      );
+      if (startsNewQualifier) {
         const eq = trimmed.indexOf('=');
         if (eq === -1) {
           const key = trimmed.slice(1).trim();
@@ -257,6 +278,7 @@ function parseGenBank(text) {
           currentQualifier = key;
           currentQualifierIndex = current.qualifierList.length - 1;
           inOpenQuote = false;
+          lastLineEndedWithQuote = false;
         } else {
           const key = trimmed.slice(1, eq).trim();
           const rawVal = trimmed.slice(eq + 1).trimEnd();
@@ -265,10 +287,12 @@ function parseGenBank(text) {
           if (quoted) {
             const closesHere = rawVal.length >= 2 && endsWithClosingQuote(rawVal, 1);
             inOpenQuote = !closesHere;
+            lastLineEndedWithQuote = rawVal.length >= 2 && rawVal.endsWith('"');
             const inner = closesHere ? rawVal.slice(1, -1) : rawVal.slice(1);
             unquoted = inner.replaceAll('""', '"');
           } else {
             inOpenQuote = false;
+            lastLineEndedWithQuote = false;
             unquoted = rawVal.trim();
           }
           current.qualifiers[key] = unquoted;
@@ -286,8 +310,10 @@ function parseGenBank(text) {
         if (inOpenQuote) {
           const closesHere = endsWithClosingQuote(contRaw, 0);
           inOpenQuote = !closesHere;
+          lastLineEndedWithQuote = contRaw.endsWith('"');
           cont = (closesHere ? contRaw.slice(0, -1) : contRaw).replaceAll('""', '"');
         } else {
+          lastLineEndedWithQuote = false;
           cont = contRaw.replace(/"$/, '').replaceAll('""', '"');
         }
         const joiner = currentQualifier === 'translation' ? '' : ' ';

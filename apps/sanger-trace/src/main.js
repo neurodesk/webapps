@@ -148,7 +148,10 @@ function renderReportHtml(result) {
   let alnSection = "";
   if (result.alignment) {
     const queryCoordLabel = result.alignment.strand === "-" ? "Trimmed rev-comp pos" : "Trimmed query pos";
-    alnSection = `<h3>Reference alignment (${escapeHtml(result.referenceName || "reference")}, strand ${result.alignment.strand}, ${result.alignment.mismatches.length} mismatches)</h3>${
+    const alnNoteHtml = result.alignment.alignmentNote
+      ? `<p class="nd-hint"><strong>Notice:</strong> ${escapeHtml(result.alignment.alignmentNote)}</p>`
+      : "";
+    alnSection = `<h3>Reference alignment (${escapeHtml(result.referenceName || "reference")}, strand ${result.alignment.strand}, ${result.alignment.mismatches.length} mismatches)</h3>${alnNoteHtml}${
       result.alignment.mismatches.length
         ? renderDataTable(
           ["Ref pos", queryCoordLabel, "Ref", "Query", "Kind"],

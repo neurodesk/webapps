@@ -316,7 +316,7 @@ export function scoreAffineAlignment(
 export function alignSangerToReference(
   query,
   reference,
-  { match = 2, mismatch = -2, gapOpen = -5, gapExtend = -1, checkRevComp = true } = {},
+  { match = 2, mismatch = -2, gapOpen = -5, gapExtend = -1, checkRevComp = true, circular = 'auto' } = {},
 ) {
   const qClean = normalizeDnaPreserveLength(query);
   const rClean = normalizeDnaPreserveLength(reference);
@@ -658,35 +658,54 @@ export function alignSangerToReference(
       }
       if (list.length <= 16) list.push(i);
     }
-    const diags = [];
+    const hits = [];
     const MAX_HITS = 200_000;
     for (let j = 0; j <= r.length - kmerLen; j++) {
       const km = r.slice(j, j + kmerLen);
       const qPositions = qIndex.get(km);
       if (!qPositions || qPositions.length > 16) continue;
       for (let t = 0; t < qPositions.length; t++) {
-        diags.push(j - qPositions[t]);
-        if (diags.length >= MAX_HITS) break;
+        const qp = qPositions[t];
+        hits.push({ diag: j - qp, qPos: qp, rPos: j });
+        if (hits.length >= MAX_HITS) break;
       }
-      if (diags.length >= MAX_HITS) break;
+      if (hits.length >= MAX_HITS) break;
     }
-    if (!diags.length) return [];
-    diags.sort((a, b) => a - b);
+    if (!hits.length) return [];
+    hits.sort((a, b) => (a.diag - b.diag) || (a.qPos - b.qPos));
     const diagTol = Math.max(40, Math.min(250, Math.floor(q.length * 0.1)));
     const minClusterHits = q.length >= 30 ? 2 : 1;
     const clusters = [];
     let cStart = 0;
-    for (let i = 1; i <= diags.length; i++) {
-      if (i === diags.length || diags[i] - diags[i - 1] > diagTol) {
+    for (let i = 1; i <= hits.length; i++) {
+      if (i === hits.length || hits[i].diag - hits[i - 1].diag > diagTol) {
         const count = i - cStart;
         if (count >= minClusterHits) {
-          clusters.push({ diag: diags[cStart + Math.floor(count / 2)], count });
+          let qMin = hits[cStart].qPos;
+          let qMax = qMin;
+          let rMin = hits[cStart].rPos;
+          let rMax = rMin;
+          for (let t = cStart + 1; t < i; t++) {
+            const h = hits[t];
+            if (h.qPos < qMin) qMin = h.qPos;
+            if (h.qPos > qMax) qMax = h.qPos;
+            if (h.rPos < rMin) rMin = h.rPos;
+            if (h.rPos > rMax) rMax = h.rPos;
+          }
+          clusters.push({
+            diag: hits[cStart + Math.floor(count / 2)].diag,
+            count,
+            qMin,
+            qMax: qMax + kmerLen,
+            rMin,
+            rMax: rMax + kmerLen,
+          });
         }
         cStart = i;
       }
     }
     clusters.sort((a, b) => b.count - a.count);
-    return clusters.slice(0, 3);
+    return clusters.slice(0, 6);
   }
 
   function alignSeededOrientation(q, r) {
@@ -696,8 +715,52 @@ export function alignSangerToReference(
     }
     if (!clusters.length) return null;
     const pad = Math.max(128, Math.min(512, Math.ceil(q.length * 0.25)));
+
+    // Identify complementary good anchor clusters (e.g. flanking a large deletion or insertion)
+    const topCount = clusters[0].count;
+    const minGoodCount = Math.max(2, Math.min(12, Math.floor(topCount * 0.15)));
+    const goodClusters = [clusters[0]];
+    for (let i = 1; i < clusters.length; i++) {
+      const cl = clusters[i];
+      if (cl.count < minGoodCount) continue;
+      // Include clusters that are co-linear with the primary cluster and cover a distinct query region
+      const colinear = goodClusters.every((g) => (
+        (cl.qMax <= g.qMin + 60 && cl.rMax <= g.rMin + 60)
+        || (cl.qMin >= g.qMax - 60 && cl.rMin >= g.rMax - 60)
+      ));
+      if (colinear) {
+        goodClusters.push(cl);
+      }
+    }
+
     let best = null;
-    for (const cl of clusters) {
+    let partialAlignment = false;
+    let alignmentNote = null;
+
+    if (goodClusters.length >= 2) {
+      let minRef = Infinity;
+      let maxRef = -Infinity;
+      for (const cl of goodClusters) {
+        const lo = Math.min(cl.rMin, cl.diag);
+        const hi = Math.max(cl.rMax, cl.diag + q.length);
+        if (lo < minRef) minRef = lo;
+        if (hi > maxRef) maxRef = hi;
+      }
+      const combStart = Math.max(0, minRef - pad);
+      const combEnd = Math.min(r.length, maxRef + pad);
+      const combLen = combEnd - combStart;
+      if (combLen > 0 && q.length * combLen <= MAX_ALIGNMENT_CELLS) {
+        const combRes = runSemiGlobal(q, r.slice(combStart, combEnd), combStart);
+        if (combRes) {
+          best = combRes;
+        }
+      } else if (combLen > 0) {
+        partialAlignment = true;
+        alignmentNote = `Only part of the read was aligned: matching anchor regions span ${combLen.toLocaleString()} bp, exceeding the ${MAX_ALIGNMENT_CELLS.toLocaleString()}-cell dynamic-programming budget.`;
+      }
+    }
+
+    for (const cl of clusters.slice(0, 3)) {
       const winStart = Math.max(0, cl.diag - pad);
       const winEnd = Math.min(r.length, cl.diag + q.length + pad);
       if (winEnd <= winStart) continue;
@@ -719,23 +782,72 @@ export function alignSangerToReference(
         best = res;
       }
     }
+
+    if (best && partialAlignment) {
+      return { ...best, partialAlignment: true, alignmentNote };
+    }
     return best;
   }
 
-  if (qClean.length * rClean.length <= MAX_ALIGNMENT_CELLS) {
-    const fwd = runSemiGlobal(qClean, rClean);
-    if (!checkRevComp) return { ...fwd, strand: '+' };
-    const rev = runSemiGlobal(reverseComplement(qClean), rClean);
-    return rev.score > fwd.score ? { ...rev, strand: '-' } : { ...fwd, strand: '+' };
+  function alignLinear(q, r) {
+    if (q.length * r.length <= MAX_ALIGNMENT_CELLS) {
+      const fwd = runSemiGlobal(q, r);
+      if (!checkRevComp) return { ...fwd, strand: '+' };
+      const rev = runSemiGlobal(reverseComplement(q), r);
+      return rev.score > fwd.score ? { ...rev, strand: '-' } : { ...fwd, strand: '+' };
+    }
+    const fwd = alignSeededOrientation(q, r);
+    const rev = checkRevComp ? alignSeededOrientation(reverseComplement(q), r) : null;
+    if (!fwd && !rev) return null;
+    if (rev && (!fwd || rev.score > fwd.score)) return { ...rev, strand: '-' };
+    return { ...fwd, strand: '+' };
   }
 
-  const fwd = alignSeededOrientation(qClean, rClean);
-  const rev = checkRevComp ? alignSeededOrientation(reverseComplement(qClean), rClean) : null;
-  if (!fwd && !rev) {
+  function alignCircularOrigin(q, r) {
+    const rLen = r.length;
+    if (rLen < 200 || q.length < 30) return null;
+    const jLen = Math.min(rLen, Math.max(q.length + 512, 2000));
+    const jSeq = r.slice(rLen - jLen) + r.slice(0, jLen);
+    const jRes = alignLinear(q, jSeq);
+    if (!jRes) return null;
+    // Must actually cross the circular origin (jLen is the 1-based last base before origin)
+    if (!(jRes.refStart <= jLen && jRes.refEnd > jLen)) return null;
+    const originShift = rLen - jLen;
+    const wrapPos = (pos1) => (((pos1 - 1 + originShift) % rLen) + rLen) % rLen + 1;
+    const refStart = wrapPos(jRes.refStart);
+    const refEnd = wrapPos(jRes.refEnd);
+    const mismatches = jRes.mismatches.map((m) => ({ ...m, refPos: wrapPos(m.refPos) }));
+    const note = `Read spans the circular origin (${refStart.toLocaleString()}..${rLen.toLocaleString()} and 1..${refEnd.toLocaleString()}).`;
+    return {
+      ...jRes,
+      refStart,
+      refEnd,
+      mismatches,
+      wrapsOrigin: true,
+      alignmentNote: jRes.alignmentNote ? `${note} ${jRes.alignmentNote}` : note,
+    };
+  }
+
+  const linearRes = alignLinear(qClean, rClean);
+  const tryOrigin = circular === true
+    || (circular === 'auto' && rClean.length >= 200 && qClean.length >= 50 && (!linearRes || linearRes.identity < 0.85));
+
+  if (tryOrigin) {
+    const originRes = alignCircularOrigin(qClean, rClean);
+    if (originRes) {
+      const beatsLinear = !linearRes || originRes.score > linearRes.score;
+      const confidentAuto = circular === true
+        || (originRes.identity >= 0.85 && originRes.identity >= (linearRes ? linearRes.identity + 0.15 : 0.85));
+      if (beatsLinear && confidentAuto) {
+        return originRes;
+      }
+    }
+  }
+
+  if (!linearRes) {
     throw new GenomicsLimitError(
       `No matching seed region found between ${qClean.length.toLocaleString()} bp read and ${rClean.length.toLocaleString()} bp reference.`,
     );
   }
-  if (rev && (!fwd || rev.score > fwd.score)) return { ...rev, strand: '-' };
-  return { ...fwd, strand: '+' };
+  return linearRes;
 }

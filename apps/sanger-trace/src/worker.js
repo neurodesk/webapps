@@ -23,7 +23,9 @@ self.addEventListener("message", async (event) => {
           : "Alignment skipped: Mott trimming retained 0 bases at the selected cutoff.";
       } else {
         try {
-          alignment = alignSangerToReference(trimmedSequence, refRec.sequence);
+          alignment = alignSangerToReference(trimmedSequence, refRec.sequence, {
+            circular: refRec.topology === "circular" ? true : "auto",
+          });
         } catch (alnErr) {
           alignmentSkippedReason = alnErr?.message || "Reference alignment exceeded dynamic-programming budget.";
         }

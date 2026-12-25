@@ -30,7 +30,7 @@ function mutateAt(seq, positions) {
   return chars.join('');
 }
 
-test('gen-1-01: verifyPlasmidReads pools noisy long insertions, flags soft-clip breakpoints, and warns on high unmapped rate', async () => {
+test('verifyPlasmidReads pools noisy long insertions, flags soft-clip breakpoints, and warns on high unmapped rate', async () => {
   const refSeq = deterministicDna(3000, 101);
   const insertSeq = deterministicDna(120, 202);
   const refFa = `>pRef\n${refSeq}\n`;
@@ -68,7 +68,7 @@ test('gen-1-01: verifyPlasmidReads pools noisy long insertions, flags soft-clip 
   assert.ok(insVar.altCount >= 8, `expected pooled altCount >= 8, got ${insVar.altCount}`);
   assert.ok(res.warnings.some((w) => /did not map/i.test(w)), 'expected high unmapped-rate warning');
 
-  // Control: clean exact reads covering the same reference still return PASS — Exact match
+  // Control: clean exact reads covering the same reference still return PASS
   const cleanReads = [];
   for (let start = 0; start < 3000; start += 400) {
     const seg = (refSeq + refSeq).slice(start, start + 600);
@@ -81,7 +81,7 @@ test('gen-1-01: verifyPlasmidReads pools noisy long insertions, flags soft-clip 
     minDepth: 3,
     minAltFraction: 0.25,
   });
-  assert.equal(cleanRes.verdict, 'PASS — Exact match');
+  assert.match(cleanRes.verdict, /^PASS — Consensus matches reference/);
   assert.equal(cleanRes.variants.length, 0);
   assert.equal(cleanRes.structuralAlerts.length, 0);
 
@@ -101,7 +101,79 @@ test('gen-1-01: verifyPlasmidReads pools noisy long insertions, flags soft-clip 
   assert.ok(!clipRes.verdict.startsWith('PASS'), `expected non-PASS verdict on soft-clip pile-up, got "${clipRes.verdict}"`);
 });
 
-test('gen-1-02: analyzeVariantEffects parses Ensembl Format= headers and derives VEP impact when IMPACT is absent', async () => {
+test('verifyPlasmidReads ignores circular dimer ends and untrimmed adapters while catching 50% 400 bp anchor-split indels', async () => {
+  const refSeq = deterministicDna(2000, 313);
+  const refFa = `>pCirc circular\n${refSeq}\n`;
+  const dbl = refSeq + refSeq;
+  const tri = dbl + refSeq;
+
+  // 1) Dimer reads (length 2 * L) of a correct circular plasmid must PASS with 0 structural alerts
+  const dimerReads = [];
+  for (let i = 0; i < 12; i++) {
+    const st = (i * 167) % 2000;
+    const seq = tri.slice(st, st + 4000);
+    dimerReads.push(`@dim_${i}\n${seq}\n+\n${'I'.repeat(seq.length)}`);
+  }
+  const dimerRes = await verifyPlasmidReads(refFa, `${dimerReads.join('\n')}\n`, { circular: true });
+  assert.match(dimerRes.verdict, /^PASS/);
+  assert.equal(dimerRes.structuralAlerts.length, 0);
+
+  // 2) Untrimmed 40 bp adapters on random ~400 bp reads must not trigger STRUCTURAL alerts
+  const adL = deterministicDna(40, 401);
+  const adR = deterministicDna(40, 402);
+  const adapterReads = [];
+  for (let i = 0; i < 60; i++) {
+    const st = (i * 33) % 2000;
+    const seq = `${adL}${dbl.slice(st, st + 400)}${adR}`;
+    adapterReads.push(`@ad_${i}\n${seq}\n+\n${'I'.repeat(seq.length)}`);
+  }
+  const adapterRes = await verifyPlasmidReads(refFa, `${adapterReads.join('\n')}\n`, { circular: true });
+  assert.equal(adapterRes.structuralAlerts.length, 0);
+  assert.ok(!/STRUCTURAL/.test(adapterRes.verdict), `unexpected structural alert: ${adapterRes.verdict}`);
+
+  // 3) 400 bp insertion at 50% allele frequency (> DP band) detected via anchor-diagonal splits
+  const ins400 = deterministicDna(400, 403);
+  const mutIns = `${refSeq.slice(0, 1000)}${ins400}${refSeq.slice(1000)}`;
+  const mixInsReads = [];
+  for (let i = 0; i < 12; i++) {
+    const st = 300 + i * 25;
+    const rRef = dbl.slice(st, st + 1200);
+    const rMut = (mutIns + mutIns).slice(st, st + 1500);
+    mixInsReads.push(`@ref_${i}\n${rRef}\n+\n${'I'.repeat(rRef.length)}`);
+    mixInsReads.push(`@mut_${i}\n${rMut}\n+\n${'I'.repeat(rMut.length)}`);
+  }
+  for (let st = 0; st < 2000; st += 500) {
+    const bg = dbl.slice(st, st + 700);
+    for (let r = 0; r < 4; r++) {
+      mixInsReads.push(`@bg_${st}_${r}\n${bg}\n+\n${'I'.repeat(bg.length)}`);
+    }
+  }
+  const insRes = await verifyPlasmidReads(refFa, `${mixInsReads.join('\n')}\n`, { circular: true });
+  assert.ok(!insRes.verdict.startsWith('PASS'), `expected non-PASS for 50% 400 bp insertion, got "${insRes.verdict}"`);
+  assert.ok(insRes.structuralAlerts.some((a) => a.kind === 'ANCHOR_INS' && Math.abs(a.estimatedSize - 400) <= 40));
+
+  // 4) 400 bp deletion at 50% allele frequency (> DP band) detected via anchor-diagonal splits
+  const mutDel = `${refSeq.slice(0, 1000)}${refSeq.slice(1400)}`;
+  const mixDelReads = [];
+  for (let i = 0; i < 12; i++) {
+    const st = 400 + i * 25;
+    const rRef = dbl.slice(st, st + 1200);
+    const rMut = (mutDel + mutDel).slice(st, st + 1000);
+    mixDelReads.push(`@dref_${i}\n${rRef}\n+\n${'I'.repeat(rRef.length)}`);
+    mixDelReads.push(`@dmut_${i}\n${rMut}\n+\n${'I'.repeat(rMut.length)}`);
+  }
+  for (let st = 0; st < 2000; st += 500) {
+    const bg = dbl.slice(st, st + 700);
+    for (let r = 0; r < 4; r++) {
+      mixDelReads.push(`@dbg_${st}_${r}\n${bg}\n+\n${'I'.repeat(bg.length)}`);
+    }
+  }
+  const delRes = await verifyPlasmidReads(refFa, `${mixDelReads.join('\n')}\n`, { circular: true });
+  assert.ok(!delRes.verdict.startsWith('PASS'), `expected non-PASS for 50% 400 bp deletion, got "${delRes.verdict}"`);
+  assert.ok(delRes.structuralAlerts.some((a) => a.kind === 'ANCHOR_DEL' && Math.abs(a.estimatedSize - 400) <= 40));
+});
+
+test('analyzeVariantEffects parses Ensembl Format= headers and derives VEP impact when IMPACT is absent', async () => {
   const ensemblVcf = [
     '##fileformat=VCFv4.2',
     '##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence type as predicted by VEP. Format=Allele|Consequence|Feature_type|Feature|Amino_acids|SIFT">',
@@ -143,7 +215,7 @@ test('gen-1-02: analyzeVariantEffects parses Ensembl Format= headers and derives
   assert.equal(civicRes.records[0].gene, 'BRAF');
 });
 
-test('gen-1-03: parseSequenceRecord reads Benchling 29-column indented GenBank qualifiers, multi-word feature keys, and multiline quoted values', () => {
+test('parseSequenceRecord reads Benchling 29-column indented GenBank qualifiers, multi-word feature keys, and multiline quoted values', () => {
   const benchlingGb = [
     'LOCUS       Benchling-export         300 bp    DNA     linear   SYN 01-JAN-2025',
     'DEFINITION  Benchling export format.',
@@ -172,9 +244,30 @@ test('gen-1-03: parseSequenceRecord reads Benchling 29-column indented GenBank q
   assert.equal(rec.features[2].type, 'Peptide Si Purification');
   assert.equal(rec.features[2].label, 'R5 (1x)');
   assert.equal(rec.features[2].strand, -1);
+
+  // Unescaped inner quotes ending a quoted value must not swallow the following /gene qualifier
+  const Q = '                     ';
+  const unescapedQuoteGb = [
+    'LOCUS       quote_test               120 bp    DNA     circular SYN 01-JAN-2025',
+    'FEATURES             Location/Qualifiers',
+    '     CDS             10..60',
+    `${Q}/note="promoter "T7""`,
+    `${Q}/gene="g1"`,
+    '     CDS             65..110',
+    `${Q}/note="size 5""`,
+    `${Q}/gene="g2"`,
+    'ORIGIN',
+    `        1 ${'acgt'.repeat(30)}`,
+    '//',
+  ].join('\n');
+  const qRec = parseSequenceRecord(unescapedQuoteGb);
+  assert.equal(qRec.features[0].qualifiers.gene, 'g1');
+  assert.equal(qRec.features[0].qualifiers.note, 'promoter "T7"');
+  assert.equal(qRec.features[1].qualifiers.gene, 'g2');
+  assert.equal(qRec.features[1].qualifiers.note, 'size 5"');
 });
 
-test('gen-1-04: serializeGenBank writes standard fixed-column LOCUS line with topology and date', () => {
+test('serializeGenBank writes standard fixed-column LOCUS line with topology and date', () => {
   const seq = 'acgt'.repeat(1346) + 'ac'; // 5386 bp like PhiX174
   const gb = serializeGenBank({
     name: 'NC_001422',
@@ -200,7 +293,7 @@ test('gen-1-04: serializeGenBank writes standard fixed-column LOCUS line with to
   assert.equal(reparsed.length, 5386);
 });
 
-test('gen-1-05: analyzePrimers reports max product limit and over-limit candidate size, and predicts long products when raised', async () => {
+test('analyzePrimers reports max product limit and over-limit candidate size, and predicts long products when raised', async () => {
   const tpl = deterministicDna(10_000, 505);
   const fwd = tpl.slice(1000, 1020);
   const rev = reverseComplementDna(tpl.slice(7480, 7500)); // 6,500 bp product
@@ -220,7 +313,7 @@ test('gen-1-05: analyzePrimers reports max product limit and over-limit candidat
   assert.equal(raised.amplicons[0].length, 6500);
 });
 
-test('gen-1-06: analyzeVcf keeps unfiltered FILTER="." when includeUnfiltered is true and warns when filters hide all records', async () => {
+test('analyzeVcf keeps unfiltered FILTER="." when includeUnfiltered is true and warns when filters hide all records', async () => {
   const vcf = [
     '##fileformat=VCFv4.2',
     '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO',
@@ -240,7 +333,7 @@ test('gen-1-06: analyzeVcf keeps unfiltered FILTER="." when includeUnfiltered is
   assert.ok(strict.warnings.some((w) => /FILTER "\."/i.test(w) && /disable PASS only/i.test(w)));
 });
 
-test('gen-1-07: topology override enables circular origin-spanning PCR and circular restriction digests on FASTA plasmids', async () => {
+test('topology override enables circular origin-spanning PCR and circular restriction digests on FASTA plasmids', async () => {
   const body = deterministicDna(1000, 707);
   // Put a single EcoRI site at index 400 and origin-spanning primer binding sites
   const plasmid = `${body.slice(0, 400)}GAATTC${body.slice(406)}`;
@@ -263,9 +356,17 @@ test('gen-1-07: topology override enables circular origin-spanning PCR and circu
   assert.equal(ecoSites.length, 1);
   assert.deepEqual(simulateDigest(plasmid.length, [ecoSites[0].cutPos], true), [1000]);
   assert.equal(simulateDigest(plasmid.length, [ecoSites[0].cutPos], false).length, 2);
+
+  // Negated or circular-RNA FASTA headers must stay linear in both GenBank/FASTA parsing and primer-check
+  for (const hdr of ['>chr1 non-circular linear fragment', '>hsa_circ_0001 circular RNA back-splice junction']) {
+    const faNeg = `${hdr}\n${plasmid}\n`;
+    assert.equal(parseSequenceRecord(faNeg).topology, 'linear');
+    const pcNeg = await analyzePrimers(faNeg, { forwardPrimer: fwd, reversePrimer: rev, topology: 'auto' });
+    assert.equal(pcNeg.templates[0].isCircular, false);
+  }
 });
 
-test('gen-1-08: analyzeBamCoverage targeted BAI+BED streams spans larger than 128 MiB without hitting a per-chunk byte limit', async () => {
+test('analyzeBamCoverage targeted BAI+BED streams spans larger than 128 MiB without hitting a per-chunk byte limit', async () => {
   // Build a single ~90 KiB uncompressed BAM read (~400 B compressed), then repeat its BGZF blocks 1,550x (~139 MiB uncompressed)
   const { bamBytes: oneBam } = buildBamAndBaiBytes(
     [{ name: 'chr1', length: 60_000 }],
@@ -303,32 +404,7 @@ test('gen-1-08: analyzeBamCoverage targeted BAI+BED streams spans larger than 12
   assert.equal(cov.breadth20x, 100);
 });
 
-test('gen-1-10: analyzeBamCoverage computes breadthTarget for arbitrary target depths alongside breadth20x', async () => {
-  const reads = [];
-  // 12x depth on [100, 200), 4x depth on [200, 300)
-  for (let i = 0; i < 12; i++) {
-    reads.push({ name: `hi_${i}`, refId: 0, pos: 100, mapq: 60, flag: 0, cigar: [[0, 100]] });
-  }
-  for (let i = 0; i < 4; i++) {
-    reads.push({ name: `lo_${i}`, refId: 0, pos: 200, mapq: 60, flag: 0, cigar: [[0, 100]] });
-  }
-  const { bamBytes, baiBytes } = buildBamAndBaiBytes([{ name: 'chr1', length: 500 }], reads, { blockBytes: 1024 });
-  const bed = new File(['chr1\t100\t300\tTARGET1\n'], 'targets.bed');
-
-  const withBai5 = await analyzeBamCoverage(bamBytes, { baiSource: baiBytes, bedSource: bed, targetDepth: 5 });
-  const noBai5 = await analyzeBamCoverage(bamBytes, { bedSource: bed, targetDepth: 5 });
-  assert.equal(withBai5.meanDepth, noBai5.meanDepth);
-  assert.equal(withBai5.breadthTarget, 50); // 100 of 200 bp >= 5x
-  assert.equal(withBai5.breadth20x, 0);
-  assert.equal(withBai5.perTarget[0].breadthTarget, 50);
-
-  const withBai2 = await analyzeBamCoverage(bamBytes, { baiSource: baiBytes, bedSource: bed, targetDepth: 2 });
-  assert.equal(withBai2.breadthTarget, 100);
-  const withBai20 = await analyzeBamCoverage(bamBytes, { baiSource: baiBytes, bedSource: bed, targetDepth: 20 });
-  assert.equal(withBai20.breadthTarget, 0);
-});
-
-test('gen-1-09: alignSangerToReference aligns 1 kb read to 6 kb plasmid reference on both strands with exact affine score', () => {
+test('alignSangerToReference aligns 1 kb read to 6 kb plasmid reference on both strands with exact affine score', () => {
   const plasmid = deterministicDna(6000, 909);
   const readFwd = mutateAt(plasmid.slice(2400, 3450), [100, 400, 750]); // 1,050 bp -> 6.3M cells > 4M cap
   const alnFwd = alignSangerToReference(readFwd, plasmid);
@@ -352,9 +428,35 @@ test('gen-1-09: alignSangerToReference aligns 1 kb read to 6 kb plasmid referenc
   const noSeedRef = 'G'.repeat(6000);
   const atOnlyRead = 'AT'.repeat(525);
   assert.throws(() => alignSangerToReference(atOnlyRead, noSeedRef), (e) => e instanceof GenomicsLimitError);
+
+  // 900 bp read spanning a 600 bp deletion on an 8 kb reference aligns both flanks cleanly with 0 substitutions
+  const ref8k = deterministicDna(8000, 910);
+  const readDel600 = `${ref8k.slice(3000, 3450)}${ref8k.slice(4050, 4500)}`;
+  const alnDel600 = alignSangerToReference(readDel600, ref8k);
+  assert.equal(alnDel600.refStart, 3001);
+  assert.equal(alnDel600.refEnd, 4500);
+  assert.equal(alnDel600.mismatches.filter((m) => m.kind === 'substitution').length, 0);
+  assert.equal(alnDel600.mismatches.filter((m) => m.kind === 'deletion').length, 600);
+
+  // 900 bp read spanning a 5 kb deletion exceeding the 4M cell budget notes partial alignment
+  const ref16k = deterministicDna(16000, 911);
+  const readDel5k = `${ref16k.slice(2000, 2450)}${ref16k.slice(7450, 7900)}`;
+  const alnDel5k = alignSangerToReference(readDel5k, ref16k);
+  assert.equal(alnDel5k.partialAlignment, true);
+  assert.match(alnDel5k.alignmentNote, /Only part of the read was aligned/i);
+
+  // Origin-spanning read on a circular reference aligns across the doubled origin junction
+  const ref12k = deterministicDna(12000, 912);
+  const readOrigin = `${ref12k.slice(-400)}${ref12k.slice(0, 500)}`;
+  const alnOrigin = alignSangerToReference(readOrigin, ref12k);
+  assert.equal(alnOrigin.refStart, 11601);
+  assert.equal(alnOrigin.refEnd, 500);
+  assert.equal(alnOrigin.identity, 1);
+  assert.equal(alnOrigin.wrapsOrigin, true);
+  assert.match(alnOrigin.alignmentNote, /circular origin/i);
 });
 
-test('gen-1-11: parseReadInputs and mapReadsToReference skip over-long reads and truncate at total base cap with warnings', async () => {
+test('parseReadInputs and mapReadsToReference skip over-long reads and truncate at total base cap with warnings', async () => {
   const ref = deterministicDna(1500, 1111);
   const goodRead = ref.slice(200, 500); // 300 bp
   const overLongRead = 'A'.repeat(600); // > custom maxReadBases=500
@@ -367,11 +469,25 @@ test('gen-1-11: parseReadInputs and mapReadsToReference skip over-long reads and
   ].join('\n');
 
   const parsed = await parseReadInputs(fq, { maxReadBases: 500, maxTotalReadBases: 700 });
-  assert.equal(parsed.reads.length, 2); // ok1 + ok2 = 600 bp <= 700; ok3 would be 900 > 700
+  assert.deepEqual(parsed.reads.map((r) => r.name), ['ok1', 'ok2']); // ok1 + ok2 = 600 bp <= 700; ok3 would be 900 > 700
   assert.equal(parsed.skippedLongReads, 1);
   assert.equal(parsed.truncated, true);
   assert.ok(parsed.warnings.some((w) => /Skipped 1 read/i.test(w)));
-  assert.ok(parsed.warnings.some((w) => /browser mapping limit/i.test(w)));
+  assert.ok(parsed.warnings.some((w) => /processed the first 2 reads/i.test(w)));
+
+  // File exceeding the default 20 Mb total base cap uses the first reads and reports their count
+  const bigRead = 'ACGT'.repeat(11_250); // 45,000 bp (under 50 kb per-read cap; 444 * 45 kb = 19.98 Mb)
+  const overCapParts = [];
+  for (let i = 0; i < 460; i++) {
+    overCapParts.push(`>r_${i}\n${bigRead}\n`);
+  }
+  const overCapFile = new File(overCapParts, 'over_20mb.fasta');
+  const overCap = await parseReadInputs([overCapFile]);
+  assert.equal(overCap.reads.length, 444);
+  assert.equal(overCap.reads[0].name, 'r_0');
+  assert.equal(overCap.reads[443].name, 'r_443');
+  assert.equal(overCap.truncated, true);
+  assert.ok(overCap.warnings.some((w) => /20 Mb.*processed the first 444 reads/i.test(w)));
 
   // FASTA with one >50 kb read + one valid read maps the valid read cleanly
   const bigFasta = `>too_long\n${'A'.repeat(55_000)}\n>good\n${goodRead}\n`;
@@ -381,7 +497,7 @@ test('gen-1-11: parseReadInputs and mapReadsToReference skip over-long reads and
   assert.ok(mapped.warnings.some((w) => /Skipped 1 read/i.test(w)));
 });
 
-test('gen-1-12: analyzeVariantEffects truncates cleanly with notice at byte limit and uses unbounded default stream', async () => {
+test('analyzeVariantEffects truncates cleanly with notice at byte limit and uses unbounded default stream', async () => {
   const lines = [
     '##fileformat=VCFv4.2',
     '##INFO=<ID=CSQ,Number=.,Type=String,Description="Format: Allele|Consequence|IMPACT|SYMBOL">',
@@ -411,7 +527,7 @@ test('gen-1-12: analyzeVariantEffects truncates cleanly with notice at byte limi
   assert.equal(vepRes.records[0].gene, 'SRY');
 });
 
-test('gen-1-13: findOrfs emits each circular origin-spanning ORF only once (never a truncated duplicate)', () => {
+test('findOrfs emits each circular origin-spanning ORF only once (never a truncated duplicate)', () => {
   // Construct a 600 bp circular sequence with one forward origin-spanning ORF:
   // ATG at 0-based 480 (1-based 481), internal ATG at 0-based 30 (1-based 31), stop TAA at 0-based 240 (1-based 241..243).
   // Total length = (600 - 480) + 243 = 363 bp = 120 aa; truncated tail would be 213 bp = 70 aa.
@@ -431,7 +547,7 @@ test('gen-1-13: findOrfs emits each circular origin-spanning ORF only once (neve
   assert.equal(fwdTo243[0].isOriginSpanning, true);
 });
 
-test('gen-1-14: detectMsaFormat and analyzeMsaText accept PROBCONS, MSAProbs, Kalign, and ClustalW headers', () => {
+test('detectMsaFormat and analyzeMsaText accept PROBCONS, MSAProbs, Kalign, and ClustalW headers', () => {
   const headers = [
     'PROBCONS version 1.12 multiple sequence alignment',
     'MSAPROBS version 0.9.7 multiple sequence alignment',

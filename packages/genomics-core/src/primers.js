@@ -1,6 +1,6 @@
 import { readBoundedText } from './io.js';
 import { parseFastaTracks } from './intervals.js';
-import { parseSequenceRecord } from './genbank.js';
+import { inferFastaTopology, parseSequenceRecord } from './genbank.js';
 
 const R_CAL = 1.9872; // cal / (mol * K)
 const T_37C = 310.15; // 37 C in Kelvin
@@ -577,7 +577,7 @@ export async function analyzePrimers(templateFile, {
           ? true
           : topoMode === 'linear'
             ? false
-            : /\bcircular\b/i.test(r.description || ''),
+            : inferFastaTopology(r.description || '') === 'circular',
       }));
       warnings.push(...fa.warnings);
     }
