@@ -1253,7 +1253,6 @@ async function runRetrack(editedLabelsBytes = null) {
   try {
     const result = await new Promise((resolve, reject) => {
       const onAbort = () => {
-        terminatePipelineWorker();
         const err = new Error("Tractography cancelled.");
         err.name = "AbortError";
         reject(err);
@@ -1273,7 +1272,6 @@ async function runRetrack(editedLabelsBytes = null) {
       };
       worker.onerror = (ev) => {
         controller.signal.removeEventListener("abort", onAbort);
-        terminatePipelineWorker();
         reject(new Error(ev.message || "Tractography worker crashed."));
       };
 
@@ -1290,6 +1288,7 @@ async function runRetrack(editedLabelsBytes = null) {
     progress.end("Tractography updated");
     setStatus(`Tractography updated · ${result.metrics.length} ROI(s)`);
   } catch (error) {
+    terminatePipelineWorker(); // it may not have the label edit, so only a full run may follow
     if (error.name === "AbortError") {
       progress.reset("Tractography cancelled");
       setStatus(`Tractography cancelled${kept}`);

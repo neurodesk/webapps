@@ -255,6 +255,7 @@ test.describe("LimbStack MRI", () => {
     });
     await edit("labels", 0.3, 0.6);
     await expect(status).toHaveText("Re-tracking failed (your label edits are kept)", { timeout: 30_000 });
+    await expect(page.locator("#retrackButton")).toBeDisabled(); // its worker still has the labels from before the edit
     await page.locator("#bodyPart").selectOption("thigh");
     await run(() => page.locator("#runButton").click());
     const last = await labels();
