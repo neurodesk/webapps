@@ -57,7 +57,10 @@ With a valid token the same object also contains:
   "runner": "docker",
   "gpu": { "available": true, "name": "NVIDIA RTX A6000" },
   "tools": [
-    { "id": "nesvor", "version": "0.5.0", "image": "vnmd/nesvor_0.5.0@sha256:4a9b3462…", "commands": ["reconstruct"] }
+    {
+      "id": "nesvor", "version": "0.5.0", "image": "vnmd/nesvor_0.5.0@sha256:4a9b3462…", "commands": ["reconstruct"],
+      "gpu": { "available": true, "name": "NVIDIA RTX A6000" }
+    }
   ],
   "limits": { "maxUploadBytes": 4294967296, "maxFiles": 40 }
 }
@@ -68,7 +71,8 @@ container. `gpu.name` is `null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
 `--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
 and the server was not started with `--cpu`, and runs on the CPU otherwise).
-Absent means `false`.
+Absent means `false`. A tool with either of them also has its own `gpu`, in the form of
+the server's; servers up to 0.4.20261218 leave it out, and clients then use the server's.
 
 The server checks for each tool whether its jobs can use a GPU, because Docker can
 pass the GPU to one image and refuse it to another, for example when an image needs a
@@ -77,10 +81,11 @@ because the host has none or Docker refused to pass it to a container of this im
 or not confirmed, for example because the image is not present yet. Jobs are then
 tried on the GPU.
 
-`gpu.available` sums this up for display. It is `true` when the GPU works for at least
-one tool, and when no check was conclusive. It is `false` with `--cpu`, and when it
-works for no tool and the server confirmed for at least one that jobs cannot use it
-(`gpu.name` may still name it). A server whose jobs cannot use a GPU still advertises
+A tool's `gpu.available` is `false` when its jobs cannot use one, and with `--cpu`;
+`gpu.name` may still name the GPU. The server's `gpu.available` sums this up. It is
+`true` when the GPU works for at least one tool, and when no check was conclusive. It is `false` with `--cpu`, and when it
+works for no tool and the server confirmed for at least one that jobs cannot use it.
+A server whose jobs cannot use a GPU still advertises
 a `gpuRequired` tool, and refuses its jobs unless it was started with `--cpu` (see
 `POST /api/v1/jobs`).
 

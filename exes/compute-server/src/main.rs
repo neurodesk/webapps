@@ -544,7 +544,7 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
         let pinned = tools
             .iter()
             .filter(|tool| runner == RunnerKind::Docker && (tool.uses_gpu() || tool.gpu_optional()))
-            .filter_map(|tool| tool.pinned_image());
+            .filter_map(|tool| Some((tool.pinned_image()?, tool.min_cuda())));
         Gpu::new(runner, image.clone(), pinned.collect())
     };
     let www = args.www.clone().or_else(www::default_www_dir);

@@ -135,6 +135,12 @@ newer driver than another. The result for each tool is one of three:
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
 
+Histology to MRI needs NVIDIA driver 580 or newer (CUDA 13), because of the PyTorch
+version in its image. With an older driver its jobs run on the CPU, and `doctor` and the
+app say so. When the Container Toolkit passes the GPU in a CDI mode instead of its hook
+for `--gpus`, nothing checks this: the jobs still run on the CPU, but `doctor` names the
+GPU. Check there that `nvidia-smi` on the host shows driver 580 or newer.
+
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete
 job: on 24 cores (two Xeon E5-2650 v4) a step took 4.3 s at batch size 1024, and the

@@ -854,6 +854,7 @@ impl JobStore {
                     job: job.validated.clone(),
                     gpu: launch.as_ref().is_some_and(|launch| launch.plan.gpus > 0),
                     image: job.tool.pinned_image(),
+                    min_cuda: job.tool.min_cuda(),
                     project: Some(ProjectRun {
                         tool: Arc::clone(&job.tool),
                         project_dir: project_dir.clone(),

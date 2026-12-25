@@ -91,10 +91,29 @@ const NVIDIA_TRACES: [&str; 3] = [
 /// How long removing a test container may take, on top of the check's limit.
 const REMOVAL: Duration = Duration::from_secs(5);
 
+/// What gives a container the GPUs. With `min_cuda` ([`Tool::min_cuda`]) the
+/// NVIDIA toolkit refuses an older driver, with which the tool would run on the
+/// CPU and nobody would know. The toolkit does not look at it in its CDI modes.
+///
+/// [`Tool::min_cuda`]: crate::tools::Tool::min_cuda
+pub fn gpu_args(min_cuda: Option<&str>) -> Vec<String> {
+    let mut args = vec!["--gpus".to_string(), "all".to_string()];
+    if let Some(version) = min_cuda {
+        args.push("--env".to_string());
+        args.push(format!("NVIDIA_REQUIRE_CUDA=cuda>={version}"));
+    }
+    args
+}
+
 /// The GPU that jobs of `runner` get in `image`, as far as `limit` allows to find out.
-pub async fn gpu_for(runner: RunnerKind, image: &str, limit: Duration) -> GpuInfo {
+pub async fn gpu_for(
+    runner: RunnerKind,
+    image: &str,
+    min_cuda: Option<&str>,
+    limit: Duration,
+) -> GpuInfo {
     match runner {
-        RunnerKind::Docker => docker_gpu(image, limit).await,
+        RunnerKind::Docker => docker_gpu(image, min_cuda, limit).await,
         RunnerKind::Apptainer | RunnerKind::Native => host_gpu().await,
         RunnerKind::Simulate | RunnerKind::Slurm => GpuInfo::default(),
     }
@@ -111,7 +130,7 @@ pub fn test_container() -> &'static str {
 /// Lists the GPUs in a container started like a job's. What Docker reports
 /// about itself is not enough: a listed NVIDIA runtime or device can fail, and
 /// a GPU can work without a listing.
-async fn docker_gpu(image: &str, limit: Duration) -> GpuInfo {
+async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration) -> GpuInfo {
     let start = Instant::now();
     let left = || limit.saturating_sub(start.elapsed());
     let (host, info) = tokio::join!(host_gpu(), probe("docker", &["info"], left()));
@@ -135,7 +154,9 @@ async fn docker_gpu(image: &str, limit: Duration) -> GpuInfo {
     }
     let name = test_container();
     let mut args = vec!["run", "--rm", "--name", name, "--pull=never"];
-    args.extend(["--network", "none", "--gpus", "all"]);
+    args.extend(["--network", "none"]);
+    let gpus = gpu_args(min_cuda);
+    args.extend(gpus.iter().map(String::as_str));
     args.extend(["--entrypoint", "nvidia-smi", image]);
     args.extend(LIST_GPUS);
     let container = probe("docker", &args, left()).await;

@@ -909,9 +909,9 @@ export function startReferenceServer({
           runner: 'simulate',
           gpu: { available: false, name: null },
           tools: [
-            { id: 'nesvor', version: '0.5.0', image: NESVOR_IMAGE, commands: ['reconstruct'], gpuRequired: true, gpuOptional: false },
+            { id: 'nesvor', version: '0.5.0', image: NESVOR_IMAGE, commands: ['reconstruct'], gpuRequired: true, gpuOptional: false, gpu: { available: false, name: null } },
             { id: 'sct', version: SCT_VERSION, image: SCT_IMAGE, commands: SCT_COMMANDS, gpuRequired: false, gpuOptional: false },
-            { id: 'histo2mri', version: HISTO2MRI_VERSION, image: HISTO2MRI_IMAGE, commands: [...HISTO2MRI_COMMANDS], gpuRequired: false, gpuOptional: true },
+            { id: 'histo2mri', version: HISTO2MRI_VERSION, image: HISTO2MRI_IMAGE, commands: [...HISTO2MRI_COMMANDS], gpuRequired: false, gpuOptional: true, gpu: { available: false, name: null } },
           ],
           limits: { maxUploadBytes, maxFiles, maxDownloadBytes },
           ownership: singleOwner ? 'single' : 'pairing',

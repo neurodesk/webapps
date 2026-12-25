@@ -211,6 +211,36 @@ test('a missing GPU is a warning only for tools that need one', async () => {
   assert.doesNotMatch(cluster.message.textContent, /GPU/);
 });
 
+test('the GPU shown is the one of the tool, which can differ from the one of the server', async () => {
+  const window = setup();
+  const name = 'NVIDIA A100';
+  const connect = async (tool, histo2mriGpu, nesvorGpu) => {
+    const { createClient } = fakeClient({
+      service: 'neurodesk-compute',
+      tools: [
+        { id: 'nesvor', version: '0.5.0', gpuRequired: true, gpuOptional: false, gpu: nesvorGpu },
+        { id: 'histo2mri', version: '0.2.0', gpuRequired: false, gpuOptional: true, gpu: histo2mriGpu },
+      ],
+      runner: 'docker',
+      gpu: { available: true, name },
+    });
+    const panel = createComputeConnection({ storageKey: Math.random().toString(36), autodetect: false, createClient, tool }, window.document);
+    window.document.body.append(panel);
+    panel.address = 'https://compute.example:8765';
+    panel.token = 'code';
+    await panel.connect();
+    return panel;
+  };
+  const works = { available: true, name };
+  const refused = { available: false, name };
+  assert.match((await connect('histo2mri', refused, works)).message.textContent, /docker, cannot use NVIDIA A100, runs on the CPU$/);
+  const nesvor = await connect('nesvor', refused, works);
+  assert.match(nesvor.message.textContent, /docker, NVIDIA A100$/);
+  assert.equal(nesvor.missingGpu, false);
+  assert.equal((await connect('nesvor', works, refused)).missingGpu, true);
+  assert.match((await connect('histo2mri')).message.textContent, /docker, NVIDIA A100$/, 'an older server reports one GPU for all tools');
+});
+
 test('a connection that starts no jobs says nothing about the server\'s tools or GPU', async () => {
   const window = setup();
   // As the server lists them: NeSVoR, which needs a GPU, comes first.

@@ -11,10 +11,16 @@ const JOBS_HELP = 'The server ties your jobs to this tab. If you close the tab o
   + 'even to a job that is still running, and pairing again does not bring them back. '
   + 'The Standalone dialog shows how to make the server keep finished jobs longer.';
 
+/** The GPU of the jobs: the tool's own, which older servers do not tell apart from the server's. */
+function jobGpu(info, tool) {
+  return tool?.gpu ?? info.gpu;
+}
+
 function describeGpu(info, tool) {
-  if (info.gpu?.available) return info.gpu.name || 'GPU available';
+  const gpu = jobGpu(info, tool);
+  if (gpu?.available) return gpu.name || 'GPU available';
   if (info.runner === 'slurm') return '';
-  if (tool?.gpuOptional) return 'no GPU visible, runs on the CPU';
+  if (tool?.gpuOptional) return `${gpu?.name ? `cannot use ${gpu.name}` : 'no GPU visible'}, runs on the CPU`;
   return tool?.gpuRequired === false ? 'no GPU needed' : 'no GPU visible';
 }
 
@@ -236,8 +242,9 @@ export function defineComputeConnection(view = globalThis.window) {
     /** Whether the connected server lacks the GPU this app's jobs need. Slurm jobs get theirs from the cluster. */
     get missingGpu() {
       const info = this.#info;
-      if (!info || info.simulated || info.runner === 'slurm' || info.gpu?.available) return false;
-      return Boolean(this.#tool(info)?.gpuRequired);
+      if (!info || info.simulated || info.runner === 'slurm') return false;
+      const tool = this.#tool(info);
+      return Boolean(tool?.gpuRequired) && !jobGpu(info, tool)?.available;
     }
 
     #describe(info) {

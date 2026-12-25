@@ -79,8 +79,9 @@ def main():
 /// Docker for images named after what they show. `info` always lists an NVIDIA
 /// runtime, which proves nothing. `works` gets the GPU, `refused` never,
 /// `repaired:FILE` once FILE exists and `later` only as a test container.
-/// `hook` and the pinned histo2mri image never get it either, with the error of
-/// an NVIDIA toolkit in `cdi` mode. `bare` has no nvidia-smi, `slow` takes too
+/// `hook` never gets it either, with the error of an NVIDIA toolkit in `cdi` mode.
+/// The pinned histo2mri image gets it from this old driver, and cannot use it,
+/// unless its need for a newer one is passed on. `bare` has no nvidia-smi, `slow` takes too
 /// long to start and `unanswered` to be looked up, `taken` meets a container
 /// left behind and `absent` is not there. Removed containers are listed in
 /// `removed`. NeSVoR fails in every image when it is asked for its JSON record.
@@ -92,13 +93,14 @@ case "$1" in
   rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
   pull) exit ;;
 esac
-gpus= smi= image= name= last= record=
+gpus= smi= image= name= last= record= cuda=
 for word; do
   [ "$last" != --name ] || name=$word
   last=$word
   case "$word" in
     --gpus) gpus=yes ;;
     nvidia-smi) smi=yes ;;
+    NVIDIA_REQUIRE_CUDA=*) cuda=${word#*=} ;;
     *:/job) out=${word%:/job}/out ;;
     --output-json) record=yes ;;
     works|refused|hook|repaired:*|later|bare|slow|taken|vnmd/*) image=$word ;;
@@ -110,7 +112,15 @@ refuse() {
 }
 case "$gpus$image" in
   yesrefused) refuse ;;
-  yeshook|yesvnmd/histo2mri*)
+  yesvnmd/histo2mri*)
+    [ "$cuda" != 'cuda>=13.0' ] || { cat >&2 <<'END'
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running prestart hook #0: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'
+nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0, please update your driver to a newer version, or use an earlier cuda container
+
+Run 'docker run --help' for more information
+END
+    exit 125; } ;;
+  yeshook)
     cat >&2 <<'END'
 docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running prestart hook #0: exit status 1, stdout: , stderr: Using requested mode 'cdi'
 invoking the NVIDIA Container Runtime Hook directly (e.g. specifying the docker --gpus flag) is not supported. Please use the NVIDIA Container Runtime (e.g. specify the --runtime=nvidia flag) instead.
@@ -290,6 +300,7 @@ fn gpu(image: &str) -> Gpu {
 
 const REFUSAL: &str = "could not select device driver \"\" with capabilities: [[gpu]]";
 const HOOK: &str = "invoking the NVIDIA Container Runtime Hook directly (e.g. specifying the docker --gpus flag) is not supported. Please use the NVIDIA Container Runtime (e.g. specify the --runtime=nvidia flag) instead";
+const OLD_DRIVER: &str = "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0, please update your driver to a newer version, or use an earlier cuda container";
 
 fn assert_refused(status: StatusCode, body: &Value, parts: &[&str]) {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
@@ -364,7 +375,8 @@ async fn without_a_gpu_only_tools_that_need_one_are_refused() {
 async fn a_test_container_decides_whether_docker_can_use_the_gpu() {
     stand_ins();
     let find = |image: &'static str, seconds| async move {
-        detect::gpu_for(RunnerKind::Docker, image, Duration::from_secs(seconds)).await
+        let limit = Duration::from_secs(seconds);
+        detect::gpu_for(RunnerKind::Docker, image, Some("13.0"), limit).await
     };
     // The name is the one the container sees.
     let works = find("works", 30).await;
@@ -406,24 +418,33 @@ async fn a_test_container_decides_whether_docker_can_use_the_gpu() {
 async fn a_finding_about_one_image_leaves_the_tools_of_another_alone() {
     stand_ins();
     let data = tempfile::tempdir().unwrap();
-    let pinned = |id| {
-        let tool = tools::find(&tools::registry(), id).unwrap();
-        tool.pinned_image().unwrap()
-    };
+    let histo2mri_tool = tools::find(&tools::registry(), "histo2mri").unwrap();
+    let pinned = histo2mri_tool.pinned_image().unwrap();
     // The whole server has a GPU when it works for some tool.
     for (image, works) in [("works", true), ("bare", false)] {
         let gpu = Gpu::new(
             RunnerKind::Docker,
             image.to_string(),
-            vec![pinned("histo2mri")],
+            vec![(pinned, histo2mri_tool.min_cuda())],
         );
         gpu.check().await;
-        let refused = gpu.info(Some(pinned("histo2mri"))).state;
-        assert_eq!(refused, GpuState::Refused(HOOK.into()));
+        let refused = gpu.info(Some(pinned)).state;
+        assert_eq!(refused, GpuState::Refused(OLD_DRIVER.into()));
         assert_eq!(gpu.info(None).state == GpuState::Works, works);
         assert_eq!(gpu.summary().offered(), works, "{image}");
 
         let server = docker(data.path(), image, gpu).await;
+        let info = server.get("/info").await;
+        let shown = |id| {
+            let mut tools = info["tools"].as_array().unwrap().iter();
+            tools.find(|tool| tool["id"] == id).unwrap()["gpu"].clone()
+        };
+        assert_eq!(shown("nesvor")["available"], true, "{info}");
+        assert_eq!(shown("sct"), Value::Null);
+        assert_eq!(
+            shown("histo2mri"),
+            json!({ "available": false, "name": "Test GPU" })
+        );
         for (spec, part) in [(histo2mri(), "mri"), (nesvor(), "stack-0")] {
             let job = server.run(&spec, part).await;
             assert_eq!(job["status"], "succeeded", "{image}: {job}");
@@ -514,7 +535,7 @@ async fn an_optional_gpu_that_docker_refuses_is_left_out_and_the_job_runs() {
     let job = server.run(&histo2mri(), "mri").await;
     assert_eq!(job["status"], "succeeded", "{job}");
     let log = server.text(&job, "outputs/log.txt").await;
-    for part in [HOOK, "running on the CPU"] {
+    for part in [OLD_DRIVER, "running on the CPU"] {
         assert!(log.contains(part), "{log}");
     }
     // The refusal is about histo2mri's image, not NeSVoR's.
@@ -599,8 +620,9 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
             REFUSAL,
             "[--] NeSVoR (nesvor): not ready; Docker cannot pass",
             "[ok] Spinal Cord Toolbox",
-            "[ok] Histology to MRI (histo2mri): ready; runs on the CPU, because",
-            HOOK,
+            "[ok] Histology to MRI (histo2mri): ready; runs on the CPU, because the NVIDIA driver is too old",
+            OLD_DRIVER,
+            "update it to use the GPU",
         ],
     );
     doctor(
