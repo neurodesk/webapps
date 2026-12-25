@@ -24,17 +24,26 @@ PACS policy and an eligible isolated pairing grant.
 - `DELETE /api/v1/session` revokes the current credential. `GET /api/v1/jobs`
   returns `{ "jobs": [...] }` for that credential's owner. Other owners' job IDs
   return 404 on every endpoint, including output and cancellation.
+- Plain HTTP (`--insecure-http`): listens on loopback only. When `--listen` is
+  omitted, `--insecure-http` defaults to `127.0.0.1:8765` (HTTPS defaults to
+  `0.0.0.0:8765`). Any non-loopback `--listen` address (`0.0.0.0`, `[::]`, a
+  LAN address, another host name, or `localhost` resolving to a non-loopback
+  address) is refused before creating state or binding a port; only
+  `127.0.0.0/8`, `[::1]` and `localhost` are accepted. Reach a plain-HTTP
+  server from another computer through an SSH tunnel or a reverse proxy on the
+  same computer that provides HTTPS, or use HTTPS directly.
 - Host names without HTTPS: when the server runs over plain HTTP
   (`--insecure-http`), it checks the host name of every request on every route
   (`/api/v1/*`, static pages and `/`), whether or not `Origin` is present. It
   accepts IPv4 and IPv6 addresses (with any port), `localhost` and names under
   `.localhost`, the machine's configured host name (plus its first label and
   `<first label>.local`), the host named by `--listen`, and bare host names
-  added with `--allow-host` (case-insensitive, with an optional single trailing
-  dot). HTTP/1.x requests without a `Host` header (including absolute request
-  targets) are refused with 400 (`invalid-host`), and requests for other host
-  names are refused with 421 (`host-not-allowed` in JSON on `/api/v1/*`, plain
-  text elsewhere, `Cache-Control: no-store`, no CORS headers) with a message
+  added with `--allow-host` (for example from a reverse proxy on the same
+  computer; case-insensitive, with an optional single trailing dot). HTTP/1.x
+  requests without a `Host` header (including absolute request targets) are
+  refused with 400 (`invalid-host`), and requests for other host names are
+  refused with 421 (`host-not-allowed` in JSON on `/api/v1/*`, plain text
+  elsewhere, `Cache-Control: no-store`, no CORS headers) with a message
   naming `--allow-host`. Over HTTPS the certificate governs host names, so this
   host list is not applied.
 - CORS: the server answers preflights for allowed origins with
