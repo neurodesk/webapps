@@ -92,16 +92,17 @@ async function serveProjects(page, contents) {
   const projects = Object.entries(contents).map(([name, jobs], index) => ({
     id: id(index + 1),
     name,
-    jobs: Object.entries(jobs).map(([directory, { status = "succeeded", files }], position) => ({
+    jobs: Object.entries(jobs).map(([directory, { status = "succeeded", files, large = [] }], position) => ({
       id: id((index + 1) * 100 + position),
       directory,
       command: COMMANDS[directory.split("/")[0]],
       status,
       files,
+      large,
     })),
   }));
-  const summary = ({ files, ...job }) => job;
-  const detail = job => ({ ...summary(job), outputs: job.status === "running" ? [] : Object.keys(job.files).map(name => ({ name: `${job.directory}/${name}` })) });
+  const summary = ({ files, large, ...job }) => job;
+  const detail = job => ({ ...summary(job), outputs: job.status === "running" ? [] : Object.keys(job.files).map(name => ({ name: `${job.directory}/${name}`, download: !job.large.includes(name) })) });
   const ended = new Map(projects.flatMap(project => project.jobs).filter(job => job.status === "running").map(job => [job.id, new Promise(resolve => {
     endings.set(job.directory, () => {
       job.status = "succeeded";
@@ -474,8 +475,11 @@ test("classes typed for one project's form do not count for the project opened n
   await page.locator("#projectSelect").selectOption({ label: "First" });
   await page.locator("#stepSelect").selectOption("select");
   await page.locator("#option-mode").selectOption("classes");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#option-classes").fill("1");
   await page.locator("#option-classes").blur();
+  await expect(page.locator("#option-classes")).toHaveValue("1");
   await page.locator("#projectSelect").selectOption({ label: "Second" });
   await expect(page.locator("#option-classes")).toHaveValue("");
   let release;
@@ -629,7 +633,11 @@ test("the reason a step was refused stays although text was typed while it was s
   await page.locator("#projectSelect").selectOption({ label: "Refused" });
   await page.locator("#stepSelect").selectOption("select");
   await page.locator("#option-mode").selectOption("classes");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#option-classes").fill("1");
+  await page.locator("#option-classes").blur();
+  await expect(page.locator("#option-classes")).toHaveValue("1");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Submitting Class selection");
   const field = await page.locator("#option-classes").elementHandle();
@@ -885,19 +893,25 @@ test("an image restored over one an agent loaded is shown under its own name", a
   await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
 });
 
-test("a finished motion correction shows its first micrograph, wherever the movies were", async ({ page }) => {
-  const server = await serveProjects(page, { Real: { "MotionCorr/job002": { status: "running", files: {
-    "Import/job001/data/20170629_00030_frameImage_PS.mrc": mapFile(8),
-    "Import/job001/data/20170629_00030_frameImage.mrc": writeMrc({ nx: 16, ny: 12, nz: 1, data: Float32Array.from({ length: 192 }, (_, index) => index % 7) }),
-    "Import/job001/data/20170629_00030_frameImage.star": "",
-    "corrected_micrographs.star": "",
-  } } } });
-  await connect(page);
-  await page.locator("#projectSelect").selectOption({ label: "Real" });
-  await expect(page.locator("#cancelButton")).toBeVisible();
-  server.finish("MotionCorr/job002");
-  await expect(page.locator("#imageLabel")).toContainText("MotionCorr/job002/Import/job001/data/20170629_00030_frameImage.mrc · 16 × 12", { timeout: STEP_TIMEOUT });
-});
+for (const [what, movies, large, shown] of [
+  ["its first micrograph, wherever the movies were", ["20170629_00030_frameImage", "20170629_00031_frameImage"], [], "20170629_00030_frameImage"],
+  ["a micrograph and not the gain, which sorts first", ["Grid1_it001_A"], [], "Grid1_it001_A"],
+  ["the next micrograph when the first is too large to open", ["X", "Y"], ["X"], "Y"],
+]) {
+  test(`a finished motion correction shows ${what}`, async ({ page }) => {
+    // RELION repeats the movie's own path under the job.
+    const path = name => `Import/job001/data/${name}`;
+    const micrograph = writeMrc({ nx: 16, ny: 12, nz: 1, data: Float32Array.from({ length: 192 }, (_, index) => index % 7) });
+    const files = { "gain.mrc": mapFile(8), "corrected_micrographs.star": "" };
+    for (const name of movies) Object.assign(files, { [path(`${name}_PS.mrc`)]: mapFile(8), [path(`${name}.mrc`)]: micrograph, [path(`${name}.star`)]: "" });
+    const server = await serveProjects(page, { Real: { "MotionCorr/job002": { status: "running", files, large: large.map(name => path(`${name}.mrc`)) } } });
+    await connect(page);
+    await page.locator("#projectSelect").selectOption({ label: "Real" });
+    await expect(page.locator("#cancelButton")).toBeVisible();
+    server.finish("MotionCorr/job002");
+    await expect(page.locator("#imageLabel")).toContainText(`MotionCorr/job002/${path(shown)}.mrc · 16 × 12`, { timeout: STEP_TIMEOUT });
+  });
+}
 
 test("a step whose input file is gone fails, and runs again once the input is rebuilt", async ({ page }) => {
   test.setTimeout(120000);
