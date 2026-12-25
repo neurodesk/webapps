@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { packageComputeServer, checkFrontend } from '../scripts/package-compute-server.mjs';
+import { readComputeReleaseNotes, renderComputeReleaseNotes } from '../scripts/compute-release-notes.mjs';
 
 async function fixture() {
   const directory = await mkdtemp(join(process.env.TMPDIR || tmpdir(), 'compute-distribution-'));
@@ -99,4 +100,35 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
     assert.match(await readFile(join(bundle, 'INSTALL.md'), 'utf8'), /neurodesk-compute cryo-em/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
+});
+
+test('compute-server release notes cover the current Cargo.toml version and reject stale or malformed entries', async () => {
+  const cargoToml = await readFile(new URL('../exes/compute-server/Cargo.toml', import.meta.url), 'utf8');
+  const cargoLock = await readFile(new URL('../exes/compute-server/Cargo.lock', import.meta.url), 'utf8');
+  const versionMatch = /^version = "(\d+\.\d+\.\d{8})"\r?$/m.exec(cargoToml);
+  assert.ok(versionMatch, 'exes/compute-server/Cargo.toml has a MAJOR.MINOR.YYYYMMDD version');
+  const version = versionMatch[1];
+  assert.match(cargoLock, new RegExp(`name = "compute-server"\\r?\\nversion = "${version.replaceAll('.', '\\.')}"`), 'Cargo.lock matches Cargo.toml');
+
+  const rendered = await readComputeReleaseNotes(version);
+  assert.match(rendered, new RegExp(`^## What is new in ${version.replaceAll('.', '\\.')}$`, 'm'));
+  assert.match(rendered, /--cpu/);
+  assert.match(rendered, /Pull container images before running `doctor`/);
+  assert.match(rendered, /Update the app or the installed desktop suite before the server/);
+  assert.match(rendered, /result\.json/);
+  assert.match(rendered, /hosted websites/i);
+
+  const sample = 'Overview text.\n\n## Changes\n\n### 0.4.20261225\n\n- Second release.\n\n### 0.4.20261218\n\n- First release.\n';
+  const selected = renderComputeReleaseNotes('0.4.20261225', sample);
+  assert.equal(selected, 'Overview text.\n\n## What is new in 0.4.20261225\n\n- Second release.\n');
+  assert.doesNotMatch(selected, /First release/);
+
+  assert.throws(() => renderComputeReleaseNotes('0.4.20261226', sample), /Missing release notes entry for 0\.4\.20261226/);
+  assert.throws(() => renderComputeReleaseNotes('0.4.1', sample), /Expected MAJOR\.MINOR\.YYYYMMDD/);
+  assert.throws(() => renderComputeReleaseNotes('0.4.20261225', 'Overview only.\n'), /missing a "## Changes" section/);
+  assert.throws(() => renderComputeReleaseNotes('0.4.20261225', 'Overview.\n\n## Changes\n\n### 0.4.20261225\n\n'), /entry for 0\.4\.20261225 is empty/);
+  assert.throws(
+    () => renderComputeReleaseNotes('0.4.20261225', 'Overview.\n\n## Changes\n\n### 0.4.20261225\n\n- A\n\n### 0.4.20261225\n\n- B\n'),
+    /Duplicate release notes entry for 0\.4\.20261225/,
+  );
 });
