@@ -81,8 +81,8 @@ const state = {
   values: Object.fromEntries(STEPS.map(step => [step.command, { inputs: {}, options: {}, profile: '' }])),
   // The project whose files `values` names.
   valuesProject: null,
-  // The inputs the step form shows and their project; a run submits exactly these.
-  shown: { project: null, inputs: {} },
+  // What the step form shows: its inputs, which a run submits exactly, and the file its class numbers belong to.
+  shown: { inputs: {}, file: {} },
   uploads: {},
   selectedJob: null,
   jobSelection: null,
@@ -627,8 +627,6 @@ async function refreshProject() {
       return { ...job, ...detail };
     }));
     if (!current()) return;
-    // Text still being typed is meant for the form as it is; confirming it must not clear the notice.
-    const { notice, noticeSelection } = state;
     confirmTyping();
     // Commit the snapshot only after its job details are ready and still current.
     for (const detail of details) {
@@ -638,7 +636,7 @@ async function refreshProject() {
     for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
     for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
     if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
-    updateState({ project, valuesProject: project.id, notice, noticeSelection }, { preserveNotice: true });
+    updateState({ project, valuesProject: project.id }, { preserveNotice: true });
     renderJobs();
     renderForm();
     const active = [...project.jobs].reverse().find(job => ACTIVE.has(job.status));
@@ -767,7 +765,8 @@ function primaryOutput(job) {
   const names = (job.outputs ?? []).filter(output => output.download !== false).map(output => output.name).sort(finalResultFirst);
   const pick = pattern => names.find(name => pattern.test(name));
   return {
-    motioncorr: pick(/\/Movies\/[^/]+\.mrc$/),
+    // RELION repeats the movie's own path under the job; a micrograph sorts before its _noDW and _PS files.
+    motioncorr: pick(/\.mrc$/),
     ctffind: pick(/\.ctf$/),
     extract: pick(/\.mrcs$/),
     class2d: pick(/_classes\.mrcs$/),
@@ -894,9 +893,7 @@ function optionControl(command, option) {
   const onChange = event => {
     const target = event.currentTarget;
     values[option.name] = parseOption(option, option.type === 'bool' ? target.checked : target.value);
-    // Without an open project the form knows no files: the classes stay with the file they have.
-    if (option.name === 'classes' && state.project?.jobs) chooseClassesFor(state.values.select, shownParticles(), values.classes);
-    $('formMessage').hidden = true;
+    if (option.name === 'classes') chooseClassesFor(state.values.select, state.shown.file, values.classes);
     settingsChanged();
     if (stepForm(command, state.values[command]).controlling.has(option.name)) renderForm();
   };
@@ -938,12 +935,6 @@ function projectJobs() {
   return state.project?.jobs?.map(job => state.jobs.get(job.id) ?? job) ?? [];
 }
 
-/** The particle file Class selection shows, with the optimiser of its iteration. */
-function shownParticles() {
-  const { project, inputs } = state.shown;
-  return { project, ...classSelectionInputs(inputs.particles ?? '', projectJobs().flatMap(job => job.outputs ?? [])) };
-}
-
 function inputControl(command, input) {
   const id = `input-${input.name}`;
   const values = state.values[command].inputs;
@@ -971,7 +962,6 @@ function inputControl(command, input) {
       : choice === '@part' ? { part: input.name }
         : choice === '@dataFile' ? { root: state.info.dataRoots[0]?.id ?? '', path: '' }
           : choice;
-    $('formMessage').hidden = true;
     settingsChanged();
     renderForm();
   });
@@ -1020,7 +1010,8 @@ function rootBrowser(id, input, value, onChange) {
     const client = state.client;
     const mine = ++token;
     const currentListing = () => mine === token && currentContextMatches() && box.isConnected;
-    where.textContent = `${current.root || 'No data root'} / ${folder || '(top)'}`;
+    // The chosen file is submitted from whatever folder is open, so its name always shows.
+    where.textContent = `${current.root || 'No data root'} / ${folder || '(top)'}${pickFile && current.path ? ` · chosen: ${current.path}` : ''}`;
     list.replaceChildren();
     if (!state.client) where.textContent += ' · connect to list its files';
     if (!state.client || !current.root) return;
@@ -1034,7 +1025,7 @@ function rootBrowser(id, input, value, onChange) {
         cursor = page.next;
       } while (cursor && entries.length < 5000);
     } catch (error) {
-      if (currentListing()) where.textContent = `${current.root} / ${folder}: ${error.message}`;
+      if (currentListing()) where.textContent += ` · ${error.message}`;
       return;
     }
     if (!currentListing()) return;
@@ -1103,6 +1094,9 @@ function confirmTyping() {
   if ($('stepForm').contains(document.activeElement)) document.activeElement.blur();
 }
 
+// Hidden while typing: hiding it once the field loses focus would move the Run button away from the click.
+$('stepForm').addEventListener('input', () => { $('formMessage').hidden = true; });
+
 function renderForm() {
   confirmTyping();
   const command = state.command;
@@ -1110,9 +1104,12 @@ function renderForm() {
   const form = stepForm(command, state.values[command]);
   const jobs = projectJobs();
   const chosen = state.values[command].inputs;
-  state.shown = { project: state.project?.id, inputs: Object.fromEntries(form.inputs.map(input => [input.name, shownInput(input, chosen[input.name], jobs)])) };
-  if (state.project?.jobs && command === 'select' && 'particles' in state.shown.inputs && !classesFor(state.values.select, shownParticles())) {
+  const inputs = Object.fromEntries(form.inputs.map(input => [input.name, shownInput(input, chosen[input.name], jobs)]));
+  const file = { project: state.project?.id, ...classSelectionInputs(inputs.particles ?? '', jobs.flatMap(job => job.outputs ?? [])) };
+  state.shown = { inputs, file };
+  if (state.project?.jobs && command === 'select' && 'particles' in inputs && !classesFor(state.values.select, file)) {
     delete state.values.select.options.classes;
+    delete state.values.select.classesFrom;
     delete chosen.optimiser;
     $('formMessage').textContent = 'Classes cleared: they were chosen for another particle file.';
     $('formMessage').hidden = false;
@@ -1176,7 +1173,7 @@ function buildSpec() {
     const value = state.values[command].options[option.name];
     if (value !== undefined) options[option.name] = value;
   }
-  if (options.classes && !classesFor(state.values.select, shownParticles())) throw new Error('Choose the classes again: they do not belong to the particle file shown');
+  if (options.classes && !classesFor(state.values.select, state.shown.file)) throw new Error('Choose the classes again: they do not belong to the particle file shown');
   const spec = { tool: 'relion', command, project: state.project.id, inputs, options };
   if (state.values[command].profile) spec.profile = state.values[command].profile;
   validateRelionSpec(spec, { parts: Object.keys(files) });
@@ -1220,6 +1217,8 @@ $('runButton').addEventListener('click', async () => {
       status(`Project refresh failed: ${error.message}`, 'error');
       return;
     }
+    // The refresh below confirms typed text, which clears notices as any edit does.
+    confirmTyping();
     $('formMessage').textContent = error.message;
     $('formMessage').hidden = false;
     if (state.submitting === submission) updateState({ submitting: null });
@@ -1268,12 +1267,15 @@ async function follow(id, label, runSelection = {}) {
       onLog: event => { if (watching()) log.log(event.line, event.level); },
     }, { signal: controller.signal });
     if (!watching()) return;
+    // Before the notice: the refresh below confirms typed text, which clears notices as any edit does.
+    confirmTyping();
     state.jobs.set(id, done);
     state.ended.add(id);
     updateState({ following: null, notice: { message: `${label} finished${done.simulated ? ' (simulated)' : ''}`, success: true } });
     log.log(`${label} finished in ${done.directory}`, 'success');
   } catch (error) {
     if (!watching()) return;
+    confirmTyping();
     if (error instanceof ComputeError && error.job) {
       state.jobs.set(id, error.job);
       state.ended.add(id);

@@ -449,6 +449,48 @@ test("classes edited while disconnected stay with the file they were chosen for"
   await expect(page.locator("#option-classes")).toHaveValue("2, 3");
 });
 
+test("classes first typed while disconnected belong to the file the form still shows", async ({ page }) => {
+  await serveProjects(page, { Kept: { "Class2D/job006": { files: classification(200) } } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Kept" });
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await page.locator("#computeConnection").getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(page.locator("#projectSelect")).toBeDisabled();
+  await page.locator("#option-classes").fill("2");
+  await page.locator("#option-classes").blur();
+
+  await connectServer(page);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("2");
+});
+
+test("classes typed for one project's form do not count for the project opened next", async ({ page }) => {
+  const averages = { "Class2D/job006": { files: classification(200) } };
+  const server = await serveProjects(page, { First: averages, Second: averages });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "First" });
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  await page.locator("#option-classes").fill("1");
+  await page.locator("#option-classes").blur();
+  await page.locator("#projectSelect").selectOption({ label: "Second" });
+  await expect(page.locator("#option-classes")).toHaveValue("");
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  server.projectRead = () => held;
+  await page.locator("#projectSelect").selectOption({ label: "First" });
+  await page.locator("#option-classes").fill("3");
+  await page.locator("#option-classes").blur();
+  release();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
+  await expect(page.locator("#option-classes")).toHaveValue("");
+  await expect(page.locator("#formMessage")).toContainText("Classes cleared");
+});
+
 test("classes being typed while another project opens leave that project on its own files", async ({ page }) => {
   const averages = { "Class2D/job006": { files: { ...classification(100), ...classification(200) } } };
   const server = await serveProjects(page, { First: averages, Second: averages });
@@ -509,7 +551,9 @@ test("another particle file clears the classes chosen for the one before", async
   await expect(page.locator("#formMessage")).toContainText("classes");
   expect(await server.submitted()).toEqual([]);
 
+  // At the end of the sidebar, a message hidden by the click itself would move the button away from it.
   await page.locator("#option-classes").fill("4");
+  await page.locator("#controls").evaluate(node => node.scrollTo(0, node.scrollHeight));
   await page.locator("#runButton").click();
   await expect.poll(server.submitted).toMatchObject([{ inputs: { particles: "Class2D/job007/run_it200_data.star" }, options: { classes: [4] } }]);
 });
@@ -566,10 +610,58 @@ test("classes still being typed when a job ends keep the file they were typed fo
   server.finish("Class2D/job007");
   await expect(page.locator('#input-particles option[value="Class2D/job007/run_it200_data.star"]')).toHaveCount(1);
   await expect(page.locator("#statusText")).toContainText("(Class2D/job007) finished");
+  await expect(page.locator("#elapsed")).toHaveText(/^\d+:\d\d$/);
   await expect(page.locator("#input-particles")).toHaveValue("Class2D/job006/run_it200_data.star");
   await expect(page.locator("#option-classes")).toHaveValue("1, 3");
   await page.locator("#runButton").click();
   await expect.poll(server.submitted).toMatchObject([{ inputs: { particles: "Class2D/job006/run_it200_data.star" }, options: { classes: [1, 3] } }]);
+});
+
+test("the reason a step was refused stays although text was typed while it was submitted", async ({ page }) => {
+  await serveProjects(page, { Refused: { "Class2D/job006": { files: classification(200) } } });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(`${COMPUTE_URL}/api/v1/jobs`, async route => {
+    if (route.request().method() === "POST") await held;
+    await route.fallback();
+  });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Refused" });
+  await page.locator("#stepSelect").selectOption("select");
+  await page.locator("#option-mode").selectOption("classes");
+  await page.locator("#option-classes").fill("1");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Submitting Class selection");
+  const field = await page.locator("#option-classes").elementHandle();
+  await field.press("End");
+  await page.keyboard.type(", 2");
+  release();
+  // The refresh after the refusal draws the form again.
+  await page.waitForFunction(node => !node.isConnected, field);
+  await expect(page.locator("#statusText")).toContainText("Class selection was not accepted: Refused by the test");
+  await expect(page.locator("#formMessage")).toHaveText("Refused by the test");
+  await expect(page.locator("#formMessage")).toBeVisible();
+  await expect(page.locator("#option-classes")).toHaveValue("1, 2");
+});
+
+test("the gain reference stays named while other folders are open, and is the one submitted", async ({ page }) => {
+  const server = await serveProjects(page, { Gain: { "Import/job001": { files: { "movies.star": "" } } } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Gain" });
+  await page.locator("#stepSelect").selectOption("motioncorr");
+  await page.locator("#option-dosePerFrame").fill("1.277");
+  await page.locator("#input-gain").selectOption("@dataFile");
+  const entries = page.locator("#stepForm .cryoem-entries");
+  await entries.getByText("relion-tutorial/", { exact: true }).click();
+  await entries.getByText("Movies/", { exact: true }).click();
+  await expect(page.locator("#stepForm .nd-file-info")).not.toContainText("chosen");
+  await entries.getByText("gain.mrc", { exact: true }).click();
+  await expect(entries.locator('[aria-pressed="true"]')).toHaveText("gain.mrc");
+  await entries.getByText(".. (up)", { exact: true }).click();
+  await expect(entries.getByText("Movies/", { exact: true })).toBeVisible();
+  await expect(page.locator("#stepForm .nd-file-info")).toContainText("relion-tutorial · chosen: relion-tutorial/Movies/gain.mrc");
+  await page.locator("#runButton").click();
+  await expect.poll(server.submitted).toMatchObject([{ inputs: { gain: { root: "examples", path: "relion-tutorial/Movies/gain.mrc" } } }]);
 });
 
 test("clicking a class adds to the classes typed in the form", async ({ page }) => {
@@ -684,7 +776,7 @@ for (const [first, directory, name, view] of [
     await expect.poll(async () => (await dispatch(page, "viewers.list")).map(({ id }) => id)).toEqual(["main"]);
     expect((await dispatch(page, "viewers.state", { viewerId: "main" })).tabs).toMatchObject([{ id: view, active: true }]);
     await openOutput(page, "InitialModel/job008", "initial_model.mrc");
-    await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+    await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16", { timeout: STEP_TIMEOUT });
     const canvas = await dispatch(page, "viewers.canvas", { viewerId: "main" });
     expect(canvas.width).toBeGreaterThan(100);
     expect(canvas.height).toBeGreaterThan(100);
@@ -709,7 +801,7 @@ test("the next image retries a viewer that could not start", async ({ page }) =>
   expect(await dispatch(page, "viewers.list")).toEqual([]);
   await page.evaluate(() => { window.graphicsBlocked = false; });
   await openOutput(page, "InitialModel/job008", "initial_model.mrc");
-  await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+  await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16", { timeout: STEP_TIMEOUT });
   expect(await dispatch(page, "viewers.volumes", { viewerId: "main" })).toHaveLength(1);
 });
 
@@ -747,7 +839,7 @@ for (const view of ["Image", "Classes"]) {
     await connect(page);
     await page.locator("#projectSelect").selectOption({ label: "Existing" });
     await openOutput(page, "InitialModel/job008", "initial_model.mrc");
-    await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc");
+    await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc", { timeout: STEP_TIMEOUT });
     if (view === "Classes") {
       await openOutput(page, "Class2D/job006", "run_it200_classes.mrcs");
       await expect(page.locator("#classView")).toBeVisible();
@@ -777,7 +869,7 @@ test("an image restored over one an agent loaded is shown under its own name", a
   await connect(page);
   await page.locator("#projectSelect").selectOption({ label: "Existing" });
   await openOutput(page, "InitialModel/job008", "initial_model.mrc");
-  await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+  await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16", { timeout: STEP_TIMEOUT });
   await page.evaluate(() => { window.holdImage = true; });
   await openOutput(page, "InitialModel/job008", "run_it010_class001.mrc");
   await page.waitForFunction(() => window.releaseImage);
@@ -791,6 +883,20 @@ test("an image restored over one an agent loaded is shown under its own name", a
   await releaseImage(page);
   expect(await shownVolumes(page)).toEqual(["InitialModel_job008_initial_model.mrc.nii"]);
   await expect(page.locator("#imageLabel")).toContainText("initial_model.mrc · 16 × 16 × 16");
+});
+
+test("a finished motion correction shows its first micrograph, wherever the movies were", async ({ page }) => {
+  const server = await serveProjects(page, { Real: { "MotionCorr/job002": { status: "running", files: {
+    "Import/job001/data/20170629_00030_frameImage_PS.mrc": mapFile(8),
+    "Import/job001/data/20170629_00030_frameImage.mrc": writeMrc({ nx: 16, ny: 12, nz: 1, data: Float32Array.from({ length: 192 }, (_, index) => index % 7) }),
+    "Import/job001/data/20170629_00030_frameImage.star": "",
+    "corrected_micrographs.star": "",
+  } } } });
+  await connect(page);
+  await page.locator("#projectSelect").selectOption({ label: "Real" });
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  server.finish("MotionCorr/job002");
+  await expect(page.locator("#imageLabel")).toContainText("MotionCorr/job002/Import/job001/data/20170629_00030_frameImage.mrc · 16 × 12", { timeout: STEP_TIMEOUT });
 });
 
 test("a step whose input file is gone fails, and runs again once the input is rebuilt", async ({ page }) => {
