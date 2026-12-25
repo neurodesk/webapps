@@ -633,39 +633,45 @@ function followActiveJob() {
   }
 }
 
+let latestRefresh = null;
+
 /** Re-read the project and the details (outputs) of jobs that changed. */
-async function refreshProject() {
+function refreshProject() {
   const client = state.client;
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'], channel: 'project' });
-  try {
-    const project = await client.project(state.project.id);
-    if (!current()) return;
-    const details = await Promise.all(project.jobs.map(async job => {
-      const known = state.jobs.get(job.id);
-      if (TERMINAL.has(known?.status)) return known;
-      const detail = await client.job(job.id);
-      if (!current()) return;
-      return { ...job, ...detail };
-    }));
-    if (!current()) return;
-    confirmTyping();
-    // Commit the snapshot only after its job details are ready and still current.
-    for (const detail of details) {
-      // A follower may have recorded completion during this read.
-      if (!TERMINAL.has(state.jobs.get(detail.id)?.status)) state.jobs.set(detail.id, detail);
+  const run = (async () => {
+    try {
+      const project = await client.project(state.project.id);
+      if (!current()) return false;
+      const details = await Promise.all(project.jobs.map(async job => {
+        const known = state.jobs.get(job.id);
+        if (TERMINAL.has(known?.status)) return known;
+        const detail = await client.job(job.id);
+        if (!current()) return;
+        return { ...job, ...detail };
+      }));
+      if (!current()) return false;
+      confirmTyping();
+      // Commit the snapshot only after its job details are ready and still current.
+      for (const detail of details) {
+        // A follower may have recorded completion during this read.
+        if (!TERMINAL.has(state.jobs.get(detail.id)?.status)) state.jobs.set(detail.id, detail);
+      }
+      for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
+      for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
+      if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
+      updateState({ project, valuesProject: project.id }, { preserveNotice: true });
+      renderJobs();
+      renderForm();
+      followActiveJob();
+      return true;
+    } catch (error) {
+      if (current()) throw error;
+      return false;
     }
-    for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
-    for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
-    if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
-    updateState({ project, valuesProject: project.id }, { preserveNotice: true });
-    renderJobs();
-    renderForm();
-    followActiveJob();
-    return true;
-  } catch (error) {
-    if (current()) throw error;
-    return false;
-  }
+  })();
+  latestRefresh = run;
+  return run;
 }
 
 $('projectSelect').addEventListener('change', event => {
@@ -1301,10 +1307,27 @@ $('runButton').addEventListener('click', async () => {
       ...(state.command === command && { formMessage: stepMessage('No answer arrived. Check the job list before running this step again.', 'refusal', command) }),
     });
     log.log(`${label}: no answer arrived (${error.message}). Check the job list before running again.`, 'error');
-    const refreshed = await refreshProject().catch(() => false);
+    void refreshProject().catch(() => false);
+    let refreshed = false;
+    while (current()) {
+      const pending = latestRefresh;
+      refreshed = await pending.catch(() => false);
+      if (!current()) return;
+      if (latestRefresh === pending) break;
+    }
     if (!current()) return;
-    if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
-    if (refreshed) followActiveJob();
+    if (refreshed) {
+      if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
+      followActiveJob();
+    } else {
+      const outdatedNotice = `${label}: no answer arrived; the job list may be outdated. Reconnect first.`;
+      updateState({
+        ...(state.submitting === submission && { submitting: null }),
+        notice: { message: outdatedNotice, level: 'error', success: false },
+        ...(state.command === command && { formMessage: stepMessage('No answer arrived and the job list may be outdated. Reconnect before running again.', 'refusal', command) }),
+      });
+      log.log(outdatedNotice, 'error');
+    }
   } finally {
     if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
     syncControls();

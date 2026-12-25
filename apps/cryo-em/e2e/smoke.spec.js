@@ -1179,10 +1179,135 @@ test("when both submit responses are lost after the job finishes, it appears in 
   await page.locator("#stepSelect").selectOption("import");
   await page.locator("#runButton").click();
   await expect(page.locator("#jobList")).toContainText("Import/job001 · succeeded", { timeout: STEP_TIMEOUT });
+  await expect(page.locator("#formMessage")).toBeVisible();
   await expect(page.locator("#formMessage")).toHaveText("No answer arrived. Check the job list before running this step again.");
   await expect(page.locator("#statusText")).toContainText("no answer arrived");
+  await expect(page.locator("#jobSummary")).toBeHidden();
   await expect(page.locator("#runButton")).toBeEnabled();
   expect(submissions).toBe(2);
+});
+
+for (const order of ["recovery first", "deletion first"]) {
+  test(`an overtaking refresh after a lost answer still waits and follows the active job (${order})`, async ({ page }) => {
+    let submissions = 0;
+    let streams = 0;
+    let projectReads = 0;
+    let releaseDelete;
+    let deleteHeld = false;
+    const reads = [];
+    let finishActive;
+    const ended = new Promise(resolve => { finishActive = resolve; });
+    const project = { id: "0".repeat(31) + "1", name: `Overtaken ${order}` };
+    const oldJob = { id: "0".repeat(30) + "63", directory: "Import/job001", command: "import", status: "succeeded", outputs: [{ name: "Import/job001/movies.star", download: true }] };
+    const activeJob = { id: "0".repeat(30) + "64", directory: "Import/job002", command: "import", status: "running", outputs: [] };
+    let jobs = [oldJob];
+    let holdReads = false;
+    await page.route(`${COMPUTE_URL}/api/v1/**`, async route => {
+      const [kind, key] = new URL(route.request().url()).pathname.replace("/api/v1/", "").split("/").map(decodeURIComponent);
+      const method = route.request().method();
+      if (kind === "projects" && method === "GET") {
+        if (!key) return route.fulfill({ json: { projects: [project] } });
+        if (!holdReads) return route.fulfill({ json: { ...project, jobs } });
+        projectReads += 1;
+        await new Promise(resolve => { reads.push(resolve); });
+        return route.fulfill({ json: { ...project, jobs } });
+      }
+      if (kind === "jobs" && method === "DELETE" && key === oldJob.id) {
+        deleteHeld = true;
+        await new Promise(resolve => { releaseDelete = resolve; });
+        jobs = jobs.filter(job => job.id !== oldJob.id);
+        return route.fulfill({ status: 204 });
+      }
+      if (kind === "jobs" && method === "POST") {
+        submissions += 1;
+        if (!jobs.some(job => job.id === activeJob.id)) jobs = [...jobs, activeJob];
+        holdReads = true;
+        return route.abort("connectionreset");
+      }
+      if (kind === "jobs" && key === oldJob.id) return route.fulfill({ json: oldJob });
+      if (kind === "jobs" && key === activeJob.id) {
+        if (route.request().url().endsWith("/events")) {
+          streams += 1;
+          await ended;
+          activeJob.status = "succeeded";
+          activeJob.outputs = [{ name: "Import/job002/movies.star", download: true }];
+          return route.fulfill({ contentType: "text/event-stream", body: `event: done\ndata: ${JSON.stringify(activeJob)}\n\n` });
+        }
+        return route.fulfill({ json: activeJob });
+      }
+      return route.fallback();
+    });
+
+    await connect(page);
+    await page.locator("#projectSelect").selectOption(project.id);
+    await loadExample(page);
+    await page.getByRole("button", { name: "View Import/job001", exact: true }).click();
+    await page.locator("#deleteJob").click();
+    await page.locator("#confirmDialog").getByRole("button", { name: "Delete job", exact: true }).click();
+    await expect.poll(() => deleteHeld).toBe(true);
+
+    await page.locator("#runButton").click();
+    await expect.poll(() => projectReads).toBe(1);
+    releaseDelete();
+    await expect.poll(() => projectReads).toBe(2);
+
+    if (order === "recovery first") {
+      const answered = page.waitForResponse(`${COMPUTE_URL}/api/v1/projects/${project.id}`);
+      reads[0]();
+      await answered;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(page.locator("#runButton")).toBeDisabled();
+      expect(streams).toBe(0);
+      reads[1]();
+    } else {
+      const answered = page.waitForResponse(`${COMPUTE_URL}/api/v1/projects/${project.id}`);
+      reads[1]();
+      await answered;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(page.locator("#runButton")).toBeDisabled();
+      reads[0]();
+    }
+
+    await expect.poll(() => streams).toBe(1);
+    await expect(page.locator("#cancelButton")).toBeVisible();
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await expect(page.locator("#formMessage")).toBeVisible();
+    await expect(page.locator("#formMessage")).toHaveText("No answer arrived. Check the job list before running this step again.");
+
+    holdReads = false;
+    finishActive();
+    await expect(page.locator("#statusText")).toContainText("Import movies (Import/job002) finished", { timeout: STEP_TIMEOUT });
+    await expect(page.locator("#runButton")).toBeEnabled();
+    expect(streams).toBe(1);
+    expect(submissions).toBe(2);
+  });
+}
+
+test("when the recovery refresh also fails after a lost answer, the message warns the list may be outdated", async ({ page }) => {
+  await connect(page);
+  const projectId = await createProject(page, "Lost receipt refresh fails");
+  await loadExample(page);
+  let submissions = 0;
+  let projectReads = 0;
+  await page.route(`${COMPUTE_URL}/api/v1/jobs`, async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    submissions += 1;
+    return route.abort("connectionreset");
+  });
+  await page.route(`${COMPUTE_URL}/api/v1/projects/${projectId}`, async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    projectReads += 1;
+    return route.abort("connectionreset");
+  });
+  await page.locator("#stepSelect").selectOption("import");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await expect(page.locator("#formMessage")).toBeVisible();
+  await expect(page.locator("#formMessage")).toHaveText("No answer arrived and the job list may be outdated. Reconnect before running again.");
+  await expect(page.locator("#statusText")).toHaveText("Import movies: no answer arrived; the job list may be outdated. Reconnect first.");
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  expect(submissions).toBe(2);
+  expect(projectReads).toBe(1);
 });
 
 test("after a lost answer while another window has an active job, Run stays disabled and the message stays", async ({ page }) => {
