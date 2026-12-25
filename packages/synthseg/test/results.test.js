@@ -29,17 +29,34 @@ test('a table without exactly one subject row is refused', () => {
   assert.throws(() => parseVolumesCsv(`${freesurfer}${freesurfer.split('\r\n')[1]}\r\n`), /one header and one subject row/);
 });
 
-test('looksLikeCt requires Hounsfield air and soft-tissue bands and ignores MRI interpolation undershoot', () => {
+test('looksLikeCt detects Hounsfield CTs (including padded, cropped, clipped) and rejects signed MRIs', () => {
+  const fill = (spec) => {
+    const out = [];
+    for (const [value, count] of spec) {
+      for (let i = 0; i < count; i++) out.push(value);
+    }
+    return Float32Array.from(out);
+  };
   // Spline-resampled / fMRIPrep T1w MRI with negative undershoot must stay MRI
   assert.equal(looksLikeCt(Float32Array.of(-42, -12, -0.5, 0, 120, 450, 980)), false);
   // Raw positive MRI
   assert.equal(looksLikeCt(Float32Array.of(0, 115, 944, 1980)), false);
-  // Signed phase MRI spanning [-4096, 4096]
+  // Signed phase MRI spanning [-4096, 4096] and [-1000, 1000]
   assert.equal(looksLikeCt(Float32Array.from({ length: 100 }, (_, i) => -4096 + i * 82)), false);
+  assert.equal(looksLikeCt(Float32Array.from({ length: 201 }, (_, i) => -1000 + i * 10)), false);
+  // Z-scored MR (bg -900, brain ~1300) and PSIR (symmetric zero-centered background)
+  assert.equal(looksLikeCt(fill([[-900, 70], [1300, 30]])), false);
+  assert.equal(looksLikeCt(fill([[-1000, 5], [-15, 25], [15, 25], [700, 45]])), false);
   // Non-finite or all-negative values
   assert.equal(looksLikeCt(Float32Array.of(NaN, Infinity, -Infinity)), false);
   assert.equal(looksLikeCt(Float32Array.of(-1000, -500, -10)), false);
-  // Hounsfield-unit head CT (air near -1000, soft tissue near 40, bone > 300)
-  assert.equal(looksLikeCt(Float32Array.of(-1024, -100, 40, 850)), true);
-  assert.equal(looksLikeCt(Float32Array.of(-32768, -32768, -1024, -1000, 40, 500)), true);
+  // Standard and gantry-padded Hounsfield head CTs (-1500, -2048, -3024 padding)
+  assert.equal(looksLikeCt(fill([[-1024, 50], [-80, 5], [35, 35], [850, 10]])), true);
+  assert.equal(looksLikeCt(fill([[-1500, 35], [-1000, 35], [35, 22], [900, 8]])), true);
+  assert.equal(looksLikeCt(fill([[-3024, 30], [-1000, 40], [35, 20], [1000, 10]])), true);
+  // Cropped CT with <1% air, clipped CT [-500, 1300] and [-100, 300], and skull-stripped CT (-1024 outside)
+  assert.equal(looksLikeCt(fill([[-1000, 1], [-80, 10], [35, 160], [1000, 29]])), true);
+  assert.equal(looksLikeCt(fill([[-500, 50], [-80, 5], [35, 35], [1300, 10]])), true);
+  assert.equal(looksLikeCt(fill([[-100, 50], [35, 40], [300, 10]])), true);
+  assert.equal(looksLikeCt(fill([[-1024, 80], [35, 20]])), true);
 });

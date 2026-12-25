@@ -53,6 +53,50 @@ export interface NiftiHeaderSummary {
   datatype: number
 }
 
+/** Parse dims and datatype from an uncompressed NIfTI-1 (348) or NIfTI-2 (540) header. */
+export function parseScalar3dNiftiHeaderBytes(bytes: Uint8Array): NiftiHeaderSummary | null {
+  if (bytes.byteLength < 348) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const leSize = view.getInt32(0, true)
+  const beSize = view.getInt32(0, false)
+  if (leSize === 348 || beSize === 348) {
+    const le = leSize === 348
+    const dims = Array.from({ length: 8 }, (_, i) => view.getInt16(40 + i * 2, le))
+    return { dims, datatype: view.getInt16(70, le) }
+  }
+  if ((leSize === 540 || beSize === 540) && bytes.byteLength >= 540) {
+    const le = leSize === 540
+    const dims = Array.from({ length: 8 }, (_, i) => Number(view.getBigInt64(16 + i * 8, le)))
+    return { dims, datatype: view.getInt16(12, le) }
+  }
+  return null
+}
+
+/** Read the NIfTI-1 or NIfTI-2 header (plain or gzipped) without decoding the whole file. */
+export async function readScalar3dNiftiHeader(file: Blob): Promise<NiftiHeaderSummary | null> {
+  const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer())
+  if (head.byteLength < 2) return null
+  if (head[0] !== 0x1f || head[1] !== 0x8b) {
+    return parseScalar3dNiftiHeaderBytes(head)
+  }
+  const stream = file.stream().pipeThrough(new DecompressionStream('gzip'))
+  const reader = stream.getReader()
+  const collected = new Uint8Array(544)
+  let offset = 0
+  try {
+    while (offset < 544) {
+      const { value, done } = await reader.read()
+      if (done || !value) break
+      const take = Math.min(value.byteLength, 544 - offset)
+      collected.set(value.subarray(0, take), offset)
+      offset += take
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+  return parseScalar3dNiftiHeaderBytes(collected.subarray(0, offset))
+}
+
 /** Reject 4D (frames > 1), non-3D, or RGB/complex NIfTI inputs before segmentation. */
 export function validateScalar3dNiftiHeader(header: NiftiHeaderSummary): string | null {
   const rank = Math.max(1, Math.min(7, Number(header.dims[0]) || 0))

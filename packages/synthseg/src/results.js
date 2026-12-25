@@ -94,32 +94,94 @@ export function parseVolumesCsv(text) {
   return { subject: rows[1][0], volumes };
 }
 
-// SynthSeg's CT path expects Hounsfield units (clamped to 0-80 HU): require both an
-// air band near -1000 HU ([-1150, -850]) and a soft-tissue band ([-150, 300]) without
-// broad sub-air negative intensities (rejecting MRI spline undershoot and phase MRI).
+// SynthSeg's CT path expects Hounsfield units (clamped to 0-80 HU).
+// Exclude a single constant gantry padding value below air (e.g. -1500, -2000, -2048,
+// -3024, -3071, -8192), reject broad sub-air ranges (phase/MP2RAGE) and zero-background
+// MR volumes with negative spline undershoot, and accept both full-FOV CTs (air near
+// -1000 HU + brain soft tissue) and cropped/clipped CTs (negative HU floor/fat + brain
+// parenchyma peak + bone/high-HU upper range).
 export function looksLikeCt(voxels) {
-  let valid = 0;
-  let airHu = 0;
-  let softHu = 0;
-  let belowAir = 0;
-  let maxValid = -Infinity;
+  let finite = 0;
+  let minAll = Infinity;
   for (let i = 0; i < voxels.length; i++) {
     const value = voxels[i];
-    if (!Number.isFinite(value) || value < -4096) continue;
+    if (!Number.isFinite(value)) continue;
+    finite++;
+    if (value < minAll) minAll = value;
+  }
+  if (finite === 0 || minAll >= 0) return false;
+
+  let minCount = 0;
+  if (minAll < -200) {
+    for (let i = 0; i < voxels.length; i++) {
+      const value = voxels[i];
+      if (Number.isFinite(value) && Math.abs(value - minAll) <= 1e-3) minCount++;
+    }
+  }
+  const skipPad = minAll < -1150 && minCount / finite >= 0.005;
+  const clippedMidNegFloor = minAll >= -850 && minAll < -200 && minCount / finite >= 0.05;
+
+  let valid = 0;
+  let minValid = Infinity;
+  let maxValid = -Infinity;
+  let belowAir = 0;
+  let airHu = 0;
+  let midNeg = 0;
+  let clippedFloor = 0;
+  let fatNeg = 0;
+  let nearZeroNeg = 0;
+  let zeroExact = 0;
+  let brainHu = 0;
+  let midPos = 0;
+  let boneHu = 0;
+  let aboveBone = 0;
+
+  for (let i = 0; i < voxels.length; i++) {
+    const value = voxels[i];
+    if (!Number.isFinite(value)) continue;
+    if (skipPad && Math.abs(value - minAll) <= 1e-3) continue;
     valid++;
+    if (value < minValid) minValid = value;
     if (value > maxValid) maxValid = value;
     if (value < -1150) belowAir++;
     else if (value <= -850) airHu++;
-    else if (value >= -150 && value <= 300) softHu++;
+    else if (value < -200) {
+      if (clippedMidNegFloor && Math.abs(value - minAll) <= 1e-3) clippedFloor++;
+      else midNeg++;
+    } else if (value < -20) fatNeg++;
+    else if (value < -1e-3) nearZeroNeg++;
+    else if (value <= 1e-3) zeroExact++;
+    else if (value <= 100) brainHu++;
+    else if (value < 300) midPos++;
+    else if (value <= 3500) boneHu++;
+    else aboveBone++;
   }
-  return (
-    valid > 0
-    && maxValid >= 100
-    && maxValid <= 32768
-    && airHu / valid >= 0.01
-    && softHu / valid >= 0.01
-    && belowAir / valid < 0.05
+
+  if (
+    valid === 0
+    || minValid >= 0
+    || maxValid < 20
+    || maxValid > 32768
+    || belowAir / valid >= 0.05
+    || aboveBone / valid >= 0.05
+    || midNeg / valid >= 0.15
+    || zeroExact / valid >= 0.25
+  ) {
+    return false;
+  }
+
+  const symmetricZeroBg = nearZeroNeg >= 0.35 * brainHu;
+  if (symmetricZeroBg) return false;
+
+  const hasAirAndSoft = airHu / valid >= 0.01 && brainHu / valid >= 0.01;
+  const hasCroppedOrClippedCt = (
+    minValid <= -50
+    && (airHu + midNeg + clippedFloor + fatNeg) / valid >= 0.01
+    && brainHu / valid >= 0.05
+    && brainHu > midPos
+    && (boneHu / valid >= 0.005 || maxValid >= 250)
   );
+  return hasAirAndSoft || hasCroppedOrClippedCt;
 }
 
 export const TISSUE_ARTIFACT = Object.freeze({
