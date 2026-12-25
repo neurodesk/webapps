@@ -51,7 +51,7 @@ The page does make some network requests of its own. None of them carries image 
 - **Google Analytics.** The website counts page views. Google receives the page address, the
   referrer, and the browser, language and screen size, and sets cookies to recognise a returning
   browser. It is not loaded when the browser sends a Do Not Track or Global Privacy Control signal,
-  and the Standalone version has no analytics.
+  and the offline desktop version has no analytics.
 - **Fonts.** The Inter font files come from Google Fonts (pinned in `css/inter.css`), which sees
   the request like any other web request. NiiVue and Tagify are served with the app.
 - **Deep-learning model weights**, downloaded from Hugging Face (`huggingface.co/qsmxt`) the first

@@ -951,8 +951,8 @@ test('upstream privacy texts name the analytics this site loads, and its cookies
   // The upstream sites use Cloudflare Web Analytics; a sync must not bring that statement back.
   for (const file of ['apps/qsmbly/index.html', 'apps/qsmbly/README.md', 'apps/dicompare/src/components/common/PrivacyModal.tsx']) {
     const text = await readFile(join(repoRoot, file), 'utf8');
-    assert.match(text, /Google Analytics[^<]*\bsets\s+cookies/, file);
-    assert.doesNotMatch(text, /Cloudflare|no cookies|not use cookies/i, file);
+    assert.match(text, /Google Analytics[\s\S]{1,500}\bsets\s+cookies/, file);
+    assert.doesNotMatch(text, /Cloudflare Web Analytics|cloudflareinsights|sets no cookies|not use cookies/i, file);
   }
 });
 

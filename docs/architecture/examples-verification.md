@@ -132,9 +132,9 @@ pinned example store does not have; Hugging Face answers each with 404. An
 example store is pinned to a commit and its files list is the whole store, so
 the audit answers a metadata key under the store's root that the list lacks
 with 404 itself, as the desktop bundle answers a URL it does not hold
-(`absentZarrKey`). QSMbly loads dicompare from webapps.neurodesk.org only
-once DICOM files are opened, and its schema and Python only for the report; the
-audit does neither, and those requests would be refused.
+(`absentZarrKey`). QSMbly loads dicompare's code from webapps.neurodesk.org
+once DICOM files are opened, and its schema and Python for the report. The
+audit does neither; it would refuse the request for the code.
 
 micropip resolves `dicompare` through PyPI's simple index, which changes with
 every release and cannot be pinned, so the audit answers each index request
