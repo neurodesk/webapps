@@ -92,9 +92,10 @@ const OPTIONAL_VOCAB_TABLES = new Set([
 
 const TEXT_CODE_COLUMN_RE = /(?:^|_)(?:source_value|code|name|text|string)$/i;
 const INT_STR_RE = /^[+-]?(?:0|[1-9]\d*)$/;
-const STRICT_NUM_STR_RE = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const STRICT_NUM_STR_RE = /^[+-]?(?:(?:0|[1-9]\d*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE_BIGINT = -MAX_SAFE_BIGINT;
+const SET_OP_BRANCH_ROW_CAP = 500_000;
 
 /**
  * Substitute OHDSI SqlRender `@param` placeholders cleanly (stripping schema prefixes
@@ -229,7 +230,7 @@ function parseLiteralMeta(raw) {
   const s = raw.trim();
   if (/^NULL$/i.test(s)) return { kind: 'null', value: null };
   if (/^'(?:[^']|'')*'$/.test(s)) return { kind: 'string', value: s.slice(1, -1).replace(/''/g, '\'') };
-  if (/^[+-]?\d+(?:\.\d+)?$/.test(s)) return { kind: 'number', value: s };
+  if (STRICT_NUM_STR_RE.test(s) && Number.isFinite(Number(s))) return { kind: 'number', value: s };
   return null;
 }
 
@@ -252,7 +253,10 @@ function isSafeIntVal(val) {
 
 function isStrictNumVal(val) {
   if (typeof val === 'number') return Number.isFinite(val);
-  if (typeof val === 'string') return STRICT_NUM_STR_RE.test(val.trim());
+  if (typeof val === 'string') {
+    const t = val.trim();
+    return STRICT_NUM_STR_RE.test(t) && Number.isFinite(Number(t));
+  }
   return false;
 }
 
@@ -408,6 +412,15 @@ function compareSqlValues(lhsRaw, op, rhsRaw, { forceText = false } = {}) {
   return false;
 }
 
+/**
+ * Compile a WHERE/HAVING predicate with SQL three-valued logic (true/false/null).
+ * Text comparison is forced only by text-code column names (*_source_value, *_code, etc.);
+ * quoted numeric literals against numeric columns compare numerically, while leading-zero
+ * codes like '04111' fail STRICT_NUM_STR_RE and stay distinct as text.
+ * Because empty CSV cells are stored as null by the OMOP loader, comparisons of a column
+ * against the empty-string literal '' (`col = ''`, `col <> ''`, `col != ''`) evaluate as
+ * IS NULL / IS NOT NULL.
+ */
 function compilePredicate(rawText, validateRef = null) {
   const s = stripBalancedParens(rawText);
   if (!s) throw new Error('Empty WHERE/HAVING predicate.');
@@ -467,8 +480,6 @@ function compilePredicate(rawText, validateRef = null) {
     if (loRef && validateRef) validateRef(loRef);
     if (hiRef && validateRef) validateRef(hiRef);
     const forceText = isTextColumnRef(lhsRef)
-      || loLit?.kind === 'string'
-      || hiLit?.kind === 'string'
       || (loRef ? isTextColumnRef(loRef) : false)
       || (hiRef ? isTextColumnRef(hiRef) : false);
     return getVal => {
@@ -488,7 +499,7 @@ function compilePredicate(rawText, validateRef = null) {
     const lhsRef = inM[1].trim();
     if (validateRef) validateRef(lhsRef);
     const negated = Boolean(inM[2]);
-    const lhsText = isTextColumnRef(lhsRef);
+    const forceText = isTextColumnRef(lhsRef);
     const items = splitTopLevelCommas(inM[3]).map(v => {
       const lit = parseLiteralMeta(v);
       if (lit === null) throw new Error(`Unsupported IN list value: "${v}"`);
@@ -498,7 +509,6 @@ function compilePredicate(rawText, validateRef = null) {
       const lhs = getVal(lhsRef);
       let acc = false;
       for (const item of items) {
-        const forceText = lhsText || item.kind === 'string';
         acc = or3(acc, compareSqlValues(lhs, '=', item.value, { forceText }));
         if (acc === true) break;
       }
@@ -532,9 +542,19 @@ function compilePredicate(rawText, validateRef = null) {
     const rhsLit = parseLiteralMeta(rhsRaw);
     if (lhsLit === null && validateRef) validateRef(lhsRef);
     if (rhsLit === null && validateRef) validateRef(rhsRaw);
-    const forceText = lhsLit?.kind === 'string'
-      || rhsLit?.kind === 'string'
-      || (lhsLit === null && isTextColumnRef(lhsRef))
+    if (op === '=' || op === '!=' || op === '<>') {
+      const rhsEmptyStr = rhsLit?.kind === 'string' && rhsLit.value === '' && lhsLit === null;
+      const lhsEmptyStr = lhsLit?.kind === 'string' && lhsLit.value === '' && rhsLit === null;
+      if (rhsEmptyStr || lhsEmptyStr) {
+        const colRef = rhsEmptyStr ? lhsRef : rhsRaw;
+        const negated = op !== '=';
+        return getVal => {
+          const isEmpty = isSqlNull(getVal(colRef));
+          return negated ? !isEmpty : isEmpty;
+        };
+      }
+    }
+    const forceText = (lhsLit === null && isTextColumnRef(lhsRef))
       || (rhsLit === null && isTextColumnRef(rhsRaw));
     return getVal => {
       const lhs = lhsLit !== null ? lhsLit.value : getVal(lhsRef);
@@ -1198,11 +1218,13 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
 
   const totalBeforeLimit = resultRecords.length;
   let limit = maxRows;
+  let userLimit = null;
   let offset = 0;
   if (clauses.LIMIT) {
     const limM = clauses.LIMIT.match(/^(\d+)(?:\s+OFFSET\s+(\d+))?$/i);
     if (limM) {
-      limit = Math.min(maxRows, Number.parseInt(limM[1], 10));
+      userLimit = Number.parseInt(limM[1], 10);
+      limit = Math.min(maxRows, userLimit);
       if (limM[2]) offset = Number.parseInt(limM[2], 10);
     } else {
       throw new Error(`Invalid LIMIT clause: "${clauses.LIMIT}"`);
@@ -1217,6 +1239,7 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
   const sliced = resultRecords.slice(offset, offset + limit);
   const rows = sliced.map(rec => rec.vals.map(v => v ?? ''));
   const suppressedRowFlags = sliced.map(rec => rec.isSmallGroup);
+  const cappedByMaxRows = totalBeforeLimit - offset > maxRows && (userLimit === null || userLimit > maxRows);
 
   return {
     headers,
@@ -1229,6 +1252,7 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
     countColIndices,
     havingBlockedSmallGroups,
     missingOptionalTables,
+    cappedByMaxRows,
     truncated: totalBeforeLimit > offset + limit,
   };
 }
@@ -1239,7 +1263,7 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
  * IS [NOT] NULL, LIKE), GROUP BY, aggregates (COUNT(*), COUNT(DISTINCT), SUM, AVG, MIN, MAX),
  * HAVING, UNION [ALL] / INTERSECT [ALL] / EXCEPT [ALL], ORDER BY, and LIMIT ... [OFFSET ...].
  */
-export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount = 0 } = {}) {
+export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount = 0, maxBranchRows = SET_OP_BRANCH_ROW_CAP } = {}) {
   const cleaned = stripSqlComments(sqlInput).replace(/;\s*$/, '').trim();
   if (!cleaned) throw new Error('Enter a SELECT SQL query or choose a built-in OMOP template.');
 
@@ -1258,7 +1282,13 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
 
   const lastExtracted = extractTrailingOrderLimit(branches[branches.length - 1]);
   const branchSqls = [...branches.slice(0, -1), lastExtracted.body];
-  const branchResults = branchSqls.map(sql => executeSingleSelect(tables, sql, { maxRows: 500_000, minCellCount }));
+  const branchCap = Math.max(1, Number(maxBranchRows) || SET_OP_BRANCH_ROW_CAP);
+  const branchResults = branchSqls.map(sql => executeSingleSelect(tables, sql, { maxRows: branchCap, minCellCount }));
+  for (let i = 0; i < branchResults.length; i += 1) {
+    if (branchResults[i].cappedByMaxRows) {
+      throw new Error(`Set operator branch ${i + 1} exceeded the ${branchCap.toLocaleString('en-US')}-row browser limit (${branchResults[i].totalBeforeLimit.toLocaleString('en-US')} rows); add a WHERE filter to avoid truncated set results.`);
+    }
+  }
   const first = branchResults[0];
   for (let i = 1; i < branchResults.length; i += 1) {
     if (branchResults[i].headers.length !== first.headers.length) {
