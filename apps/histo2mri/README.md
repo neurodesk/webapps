@@ -34,6 +34,8 @@ Three routes run the same request:
   pinned container
   `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
   at full resolution, with its registration QC images and, when enabled, cleanslide outputs.
+  While a server that offers histo2mri is connected, this is the highlighted run button and
+  **Run in browser** is the secondary one.
 - **Export CLI**: a runnable shell script for `histo2mri register`, or `histo2mri bids` for a
   BIDS folder. The app registers one section at a time; for a whole dataset, run
   `histo2mri bids` in the container.

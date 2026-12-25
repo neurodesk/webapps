@@ -152,7 +152,7 @@
             <span class="nd-info-icon" tabindex="0" aria-label="About MRI preprocessing">i<span class="nd-info-tooltip">For a raw T1w without a brain mask: generates a brain tissue mask (e.g. excluding CSF) and prepares the MRI for registration with histology.</span></span>
           </label>
           <p id="preprocessMriNote" class="nd-hint" aria-live="polite" hidden></p>
-          <p id="preprocessMriHint" class="nd-hint" aria-live="polite" hidden></p>
+          <p id="preprocessMriHint" class="nd-hint" hidden><span aria-live="polite"></span></p>
           <button id="preprocessMriButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden disabled>Preprocess MRI</button>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
@@ -173,7 +173,7 @@
             </div>
           </details>
           <p id="exportMessage" class="nd-message warning" hidden></p>
-          <p id="browserRunMessage" class="nd-hint" aria-live="polite" hidden></p>
+          <p id="browserRunMessage" class="nd-hint" hidden><span aria-live="polite"></span></p>
           <button id="browserRunButton" class="nd-btn nd-btn-primary" type="button" disabled>Run in browser</button>
           <button id="runButton" class="nd-btn nd-btn-secondary" type="button" disabled>Export CLI</button>
           <details class="nd-sidebar-section" id="computeSection">

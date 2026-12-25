@@ -103,16 +103,16 @@ test('the browser preflight passes a T1w that fits and names the way out when it
   // coarser grid offered (preprocess-mri runs SynthSeg on the whole volume at 1 mm).
   const head = assessBrowserMriPreprocess({ header: header([256, 256, 256], [1, 1, 1]), hasWebGpu: true });
   assert.equal(head.ok, false);
-  assert.match(head.reason, /SynthSeg 2\.0 at 1 mm needs a \d+ MiB GPU buffer \(256 × 256 × 256 grid\); this GPU allows 2048 MiB\./);
-  assert.doesNotMatch(head.reason, /mm voxels to reduce|neck/);
+  assert.match(head.detail, /SynthSeg 2\.0 at 1 mm needs a \d+ MiB GPU buffer \(256 × 256 × 256 grid\); this GPU allows 2048 MiB\./);
+  assert.doesNotMatch(`${head.reason} ${head.detail}`, /mm voxels to reduce|neck/);
   // A small GPU: the 1 mm grid does not fit its buffer limit.
   const small = assessBrowserMriPreprocess({ header: header([160, 192, 192], [1, 1, 1]), hasWebGpu: true, maxBufferBytes: 2 ** 30 });
   assert.equal(small.ok, false);
-  assert.match(small.reason, /this GPU allows 1024 MiB/);
+  assert.match(small.detail, /this GPU allows 1024 MiB/);
   // Past N4's wasm32 ceiling: 600³ at 0.3 mm is 180³ at 1 mm (fits SynthSeg) but 216 M voxels for N4.
   const big = assessBrowserMriPreprocess({ header: header([600, 600, 600], [0.3, 0.3, 0.3]), hasWebGpu: true });
   assert.equal(big.ok, false);
-  assert.match(big.reason, /N4 in the browser handles at most/);
+  assert.match(big.detail, /216\.0 M voxels \(600 × 600 × 600\); N4 in the browser handles at most 96\.0 M/);
   assert.ok(big.voxels > MAX_N4_NATIVE_VOXELS);
   // The public NextBrain T1w (450³ at 0.4 mm, 192³ padded at 1 mm) fits both.
   const nextbrain = assessBrowserMriPreprocess({ header: header([450, 450, 450], [0.4, 0.4, 0.4]), hasWebGpu: true });
@@ -123,6 +123,34 @@ test('the browser preflight passes a T1w that fits and names the way out when it
   assert.equal(xform.ok, false);
   assert.match(xform.reason, /qform and sform/);
   assert.equal(assessBrowserMriPreprocess({ header: null, hasWebGpu: true }).ok, false);
+});
+
+test('every refusal fits a visible hint with its info icon, says what to do, and keeps its numbers in the detail', () => {
+  const t1w = header([160, 192, 192], [1, 1, 1]);
+  const values = new Array(8 * 8 * 8).fill(1);
+  const conflict = niftiXformProblem(nifti([8, 8, 8], [1, 1, 1], [10, 20, 30], values, { sformShift: 4321.123 }));
+  const refusals = {
+    'unreadable header': [{ header: null, hasWebGpu: true }, null],
+    'truncated header': [{ header: t1w, hasWebGpu: true, xformProblem: niftiXformProblem(new Uint8Array(10)) }, null],
+    '4D volume': [{ header: header([64, 64, 64], [1, 1, 1], 4, 3), hasWebGpu: true }, null],
+    'qform and sform': [{ header: t1w, hasWebGpu: true, xformProblem: conflict }, /up to 4321\.123 mm apart\); keep the correct one in both/],
+    'no WebGPU': [{ header: t1w, hasWebGpu: false }, /SynthSeg 2\.0/],
+    'voxel size': [{ header: header([64, 64, 64], [40, 40, 40]), hasWebGpu: true }, /0\.05–20 mm/],
+    'GPU buffer': [{ header: header([2048, 2048, 2048], [1, 1, 1]), hasWebGpu: true }, /this GPU allows 2048 MiB/],
+    'N4 voxels': [{ header: header([1600, 1600, 1600], [0.1, 0.1, 0.1]), hasWebGpu: true }, /at most 96\.0 M/],
+  };
+  for (const [name, [options, detail]] of Object.entries(refusals)) {
+    const refused = assessBrowserMriPreprocess(options);
+    assert.equal(refused.ok, false, name);
+    // 90 characters for a visible hint (docs/architecture/interface-standard.md), " i" for the icon.
+    assert.ok(refused.reason.length + ' i'.length <= 90, `${name}: ${refused.reason.length} characters in "${refused.reason}"`);
+    // Two placements of the head are fixed in the file; everything else can run on another route.
+    if (name === 'qform and sform') assert.match(refused.reason, /Keep the correct one in both and load it again\.$/);
+    else assert.ok(refused.reason.endsWith(ELSEWHERE), name);
+    if (detail) assert.match(refused.detail, detail, name);
+    else assert.equal(refused.detail, null, name);
+  }
+  assert.equal(assessBrowserMriPreprocess({ header: t1w, hasWebGpu: true }).detail, null);
 });
 
 test('the page refuses a header whose qform and sform disagree, as the module does', () => {

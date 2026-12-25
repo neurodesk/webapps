@@ -24,6 +24,7 @@ import {
   createInfoDialog,
   createResultList,
   createViewerToolbar,
+  renderInfoIcon,
 } from "@neurodesk/webapp-components/ui";
 import { decodeNiftiBuffer, downloadFile, readNiftiHeader, sameVoxelGrid } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
@@ -50,7 +51,7 @@ import {
 import { CHECKER_TILE, greyColours, isColourImage, matchMri, preparedMriSource, mriGrey, renderSheet, sheetCentre, sheetSliceSpan, stainColours, voxelToWorld, worldToVoxel } from "./result.js";
 import { histoOnSheetTiff, mriOnSheetTiff, sheetExportNames, sheetExportStem, sheetPixelSizeMm } from "./sheet-export.js";
 import { cleanPreview } from "./clean-preview.js";
-import { PREPROCESS_FIRST, browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
+import { PREPROCESS_CHECK_FAILED, PREPROCESS_FIRST, browserRunReadiness, browserWorkerCount, cleanslideLine, cleanslideWorkingUm, engineSettings, exportMetaFor, outputNames, preparedHint, preparedSummary, progressOf, resolveSectionId, runLog, stageLine } from "./browser-run.js";
 import { PREPARED_OUTPUT_NAMES, createRemoteEngine, preprocessReadiness, remoteRunReadiness, remoteTool } from "./remote-run.js";
 import { createMriOnHisto, mriVolumeFromNifti, sheetBox, sheetCoverage, sheetWindow, slideFrame, volumeRange } from "./mri-on-histo.js";
 import { createMriOnHistoView } from "./mri-on-histo-view.js";
@@ -228,12 +229,13 @@ function checkBrowserPrep() {
     check.assessment = assessment;
     const gpuText = gpu.hasWebGpu ? `WebGPU buffer limit ${Math.round(gpu.maxBufferBytes / 2 ** 20)} MiB` : "no WebGPU";
     const plan = assessment.plan ? `, SynthSeg 1 mm grid ${assessment.plan.paddedShape.join("×")}` : "";
-    log.log(`In-browser MRI preprocessing for ${mri.file.name}: ${assessment.ok ? "available" : "not available"} (${gpuText}${plan}, ${(assessment.voxels / 1e6).toFixed(1)} M voxels for N4)${assessment.ok ? "" : `: ${assessment.reason}`}`, "info");
+    log.log(`In-browser MRI preprocessing for ${mri.file.name}: ${assessment.ok ? "available" : "not available"} (${gpuText}${plan}, ${(assessment.voxels / 1e6).toFixed(1)} M voxels for N4)${assessment.ok ? "" : `: ${[assessment.reason, assessment.detail].filter(Boolean).join(" ")}`}`, "info");
     updateBrowserRun();
     updatePreprocess();
   })().catch((error) => {
     if (browserPrep !== check) return;
-    check.assessment = { ok: false, reason: `The in-browser MRI preprocessing check failed: ${error?.message || error}` };
+    check.assessment = { ok: false, reason: PREPROCESS_CHECK_FAILED, detail: String(error?.message || error) };
+    log.log(`${check.assessment.reason} ${check.assessment.detail}`, "warning");
     updateBrowserRun();
     updatePreprocess();
   });
@@ -1113,11 +1115,29 @@ function updateBrowserRun() {
   const readiness = browserReadiness();
   const anything = Object.values(state).some(Boolean);
   // Do not repeat a preprocessing blocker already shown right above it under the checkbox.
-  const repeated = readiness.blocker && readiness.reason === preprocessHint();
+  const repeated = readiness.blocker && readiness.reason === preprocessHint().text;
   const show = anything && readiness.blocker && !repeated;
   $("browserRunButton").disabled = busy || pendingLoads > 0 || !readiness.ready;
-  $("browserRunMessage").hidden = !show;
-  $("browserRunMessage").textContent = show ? readiness.reason : "";
+  showHint("browserRunMessage", show ? { text: readiness.reason, detail: readiness.detail } : { text: "" });
+}
+
+const shownHints = new Map();
+/** Shows a hint of at most 90 characters, with its detail, if any, in an info icon. */
+function showHint(id, { text, detail }) {
+  const hint = $(id);
+  hint.hidden = !text;
+  // Written again only when it changed, so that other updates leave an open tooltip open.
+  const key = JSON.stringify([text, detail]);
+  if (shownHints.get(id) === key) return;
+  shownHints.set(id, key);
+  // Only the words are a live region, which stays in place so that a screen reader announces its
+  // change; a tooltip that opens is no change of it.
+  const words = hint.firstElementChild;
+  words.textContent = text;
+  while (words.nextSibling) words.nextSibling.remove();
+  if (!detail) return;
+  hint.append(" ", renderInfoIcon(detail, { label: "MRI preprocessing details", button: true }));
+  bindInfoTooltips(hint);
 }
 
 // Run on compute server: the same case and settings, checked against what the connected server
@@ -1153,10 +1173,16 @@ function updateRemoteRun() {
   $("remoteRunMessage").hidden = !anything || !readiness.blocker;
   $("remoteRunMessage").textContent = readiness.blocker ? readiness.reason : "";
   connection.disabled = busy;
-  // Primary, beside Run in browser, while a connected server offers histo2mri register.
+  // The sidebar has one primary button. Connecting is a deliberate step, so while the connected
+  // server offers histo2mri register its run is the primary one, and otherwise Run in browser.
   const offered = Boolean(connection.client && remoteTool(connection.info));
-  $("remoteRunButton").classList.toggle("nd-btn-primary", offered);
-  $("remoteRunButton").classList.toggle("nd-btn-secondary", !offered);
+  setPrimary($("remoteRunButton"), offered);
+  setPrimary($("browserRunButton"), !offered);
+}
+
+function setPrimary(button, primary) {
+  button.classList.toggle("nd-btn-primary", primary);
+  button.classList.toggle("nd-btn-secondary", !primary);
 }
 
 const results = createResultList({
@@ -1532,17 +1558,6 @@ const OUTPUT_LABELS = {
 // --- MRI preprocessing (histo2mri --preprocess-mri / preprocess-mri on a compute server). The
 // prepared files are kept per raw MRI, named after it, and listed under Output while in use.
 const mriStem = (name) => String(name).replace(/\.nii(\.gz)?$/i, "").replace(/_T1w$/i, "").replace(/[^\w.-]+/g, "_") || "mri";
-const formatList = (values, digits = 4) => values.map((value) => Number(Number(value).toPrecision(digits))).join("×");
-
-/** Measurements of the prepared MRI, from its sidecar: geometry and mask volume only. */
-function preparedSummary(entry) {
-  const m = entry.sidecar?.Measurements ?? {};
-  const size = m.final_size ?? entry.mri.dims;
-  const spacing = m.final_spacing_mm ?? entry.mri.header.voxelSize.map(Math.abs);
-  const mask = Number.isFinite(m.brain_mask_cm3) ? ` · mask ${m.brain_mask_cm3.toFixed(1)} cm³` : "";
-  const sim = entry.simulated ? " (simulated placeholder)" : "";
-  return `Prepared MRI: ${formatList(size)} voxels at ${formatList(spacing, 3)} mm${mask}${sim}`;
-}
 
 function preparedSummaryRecord(entry) {
   return { t1w: entry.t1w.name, mask: entry.mask.name, measurements: entry.sidecar?.Measurements ?? null, simulated: Boolean(entry.simulated) };
@@ -1615,7 +1630,8 @@ function syncBrainMaskGroup() {
 
 /**
  * Where Preprocess MRI runs: on a connected compute server that advertises preprocess-mri, else in
- * this browser when its check passed. Otherwise the reason, which names the other routes.
+ * this browser when its check passed. Otherwise the reason, which says what to do instead, and its
+ * detail for the tooltip.
  */
 function preprocessRoute() {
   const raw = state.mri?.file ?? null;
@@ -1624,15 +1640,16 @@ function preprocessRoute() {
   if (!raw || !NIFTI.test(raw.name)) return { route: null, ready: false, reason: server.reason };
   const browser = browserPrepFor(raw);
   if (browser?.ok) return { route: "browser", ready: true, reason: null };
-  return { route: null, ready: false, reason: browser ? browser.reason : PREPROCESS_FIRST };
+  return { route: null, ready: false, reason: browser ? browser.reason : PREPROCESS_FIRST, detail: browser?.detail };
 }
 
+/** The line under the checkbox (at most 90 characters with its icon) and the icon's tooltip, if any. */
 function preprocessHint() {
-  if (!preprocessOn()) return "";
+  if (!preprocessOn()) return { text: "" };
   const entry = preparedFor();
-  if (entry) return preparedSummary(entry);
-  const readiness = preprocessRoute();
-  return readiness.ready ? "" : readiness.reason;
+  if (entry) return preparedHint(entry);
+  const { ready, reason, detail } = preprocessRoute();
+  return ready ? { text: "" } : { text: reason, detail };
 }
 
 function updatePreprocess() {
@@ -1651,9 +1668,7 @@ function updatePreprocess() {
     : readiness.route === "server" && connection.client
       ? `Uploads the raw MRI to ${new URL(connection.client.baseUrl).host} for histo2mri preprocess-mri`
       : "";
-  const hint = preprocessHint();
-  $("preprocessMriHint").hidden = !hint;
-  $("preprocessMriHint").textContent = hint;
+  showHint("preprocessMriHint", preprocessHint());
   const section = bids.enabled() ? bids.section : null;
   let note = "";
   if (on && section && !section.hasBrainMask) note = "No brain mask in BIDS; MRI preprocessing enabled (uncheck to load a mask manually).";
