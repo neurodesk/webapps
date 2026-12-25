@@ -285,6 +285,42 @@ test('CSV AIF accepts small negative pre-contrast noise with a note and warns on
   });
   assert.ok(resLarge.warnings.some((w) => /% of peak/i.test(w)));
 
+  // Baseline shifted down so most samples are negative must be refused
+  const shiftedRows = rows.map((r, i) => ({
+    time_s: r.time_s,
+    aif_mM: parker.cpAtFrames[i] - 0.2 * peak,
+  }));
+  assert.throws(
+    () =>
+      analyzeDceMri({
+        dceData,
+        timingRows: shiftedRows,
+        expectedFrames: 45,
+        model: 'Tofts',
+        signalMode: 'concentration',
+        aifSource: 'csv',
+      }),
+    /negative samples/i,
+  );
+
+  // Inverted AIF (|min| > peak) must be refused
+  const invertedRows = rows.map((r, i) => ({
+    time_s: r.time_s,
+    aif_mM: i === 5 ? 0.5 : -parker.cpAtFrames[i],
+  }));
+  assert.throws(
+    () =>
+      analyzeDceMri({
+        dceData,
+        timingRows: invertedRows,
+        expectedFrames: 45,
+        model: 'Tofts',
+        signalMode: 'concentration',
+        aifSource: 'csv',
+      }),
+    /exceeds positive peak/i,
+  );
+
   // Timing entered in minutes (total duration 3.0 s instead of 180 s) warns about seconds vs minutes
   const minuteRows = rows.map((r, i) => ({
     time_s: r.time_s / 60,

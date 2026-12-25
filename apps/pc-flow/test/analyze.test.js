@@ -228,11 +228,30 @@ describe("pc-flow analyze()", () => {
     assert.equal(out3d.details.maskSource, "dynamic_4d_roi");
     assert.match(out3d.note, /3D ROI mask/i);
 
-    // Non-matching multi-slice ROI mask names "ROI mask" in the refusal
+    // 4D mask stored as nx x ny x nt x 1 (dim[0]=4, dim[3]=nt, dim[4]=1) is also accepted
+    const mask4dFrames = buildNifti1({
+      dims: [nx, ny, nt, 1],
+      data: roiData,
+      datatype: 2,
+      xyztUnits: 0,
+      affine: [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+    });
+    const out4d = await analyze(
+      { phase: [phaseFile], mask: [mask4dFrames] },
+      { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }
+    );
+    assert.equal(out4d.details.maskSource, "dynamic_4d_roi");
+
+    // Non-matching multi-slice ROI mask names "ROI mask" and reports the frame count mismatch
     const badSliceMask = buildNifti1({ dims: [nx, ny, 3], data: new Uint8Array(nPix * 3).fill(1), datatype: 2, affine: aff });
     await assert.rejects(
       () => analyze({ phase: [phaseFile], mask: [badSliceMask] }, { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }),
-      /ROI mask.*dim\[3\]=1, got 3/i
+      /ROI mask has 3 slices\/frames.*phase series frame count \(6\)/i
     );
 
     // Phase series with xyzt_units=0 is accepted assuming mm and warns in report and provenance

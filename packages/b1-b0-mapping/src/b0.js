@@ -50,12 +50,22 @@ export function detectPhaseUnits(volumeArrays, phaseUnits = "auto") {
       );
     }
   } else if (phaseUnits === "siemens_unsigned") {
+    if (min >= -2 * Math.PI - 0.01 && max <= 2 * Math.PI + 0.01) {
+      throw new Error(
+        `Phase range [${min.toFixed(2)}, ${max.toFixed(2)}] lies within ±2π and looks like radians rather than Siemens unsigned 12-bit [0, 4095]. Select "Radians" or "Auto".`
+      );
+    }
     if (min < -50 || max > 4200) {
       throw new Error(
         `Phase range [${min.toFixed(1)}, ${max.toFixed(1)}] is outside Siemens unsigned 12-bit [0, 4095]. Select "Siemens signed (-4096 to 4094)", "Radians", or "Auto".`
       );
     }
   } else if (phaseUnits === "siemens_signed") {
+    if (min >= -2 * Math.PI - 0.01 && max <= 2 * Math.PI + 0.01 && (min !== 0 || max !== 0)) {
+      throw new Error(
+        `Phase range [${min.toFixed(2)}, ${max.toFixed(2)}] lies within ±2π and looks like radians rather than Siemens signed 12-bit [-4096, 4094]. Select "Radians" or "Auto".`
+      );
+    }
     if (min < -4200 || max > 4200) {
       throw new Error(
         `Phase range [${min.toFixed(1)}, ${max.toFixed(1)}] is outside Siemens signed 12-bit [-4096, 4094]. Verify phase units.`

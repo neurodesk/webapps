@@ -64,6 +64,23 @@ export function prepareOffsets(offsetsRaw, opts = {}) {
     throw new Error(`M0 offset threshold must be positive (got ${m0OffsetMinPpm}).`);
   }
 
+  // Check offset units before splitting M0 frames so high-field Hz lists (e.g. 7–11.7 T)
+  // are rejected as Hz rather than failing with "At least 5 unique saturation offsets".
+  const nonZeroAbs = [];
+  for (let i = 0; i < offsets.length; i++) {
+    const a = Math.abs(offsets[i]);
+    if (a > 1e-6) nonZeroAbs.push(a);
+  }
+  if (nonZeroAbs.length > 0) {
+    const medAbs = summarizeValues(nonZeroAbs).median;
+    if (medAbs > 100) {
+      throw new Error(
+        `Saturation frequency offsets appear to be in Hz rather than ppm (median |offset| = ${medAbs.toFixed(1)}, > 100 ppm). ` +
+          `Convert Hz offsets to ppm by dividing by the scanner Larmor frequency in MHz (e.g. 127.7 MHz at 3 T).`
+      );
+    }
+  }
+
   const m0Indices = [];
   const m0Offsets = [];
   const satEntries = [];
@@ -308,22 +325,6 @@ export function analyzeCestVolume(input, options = {}) {
   const offsetPlan = prepareOffsets(parsedOffsets, { m0OffsetMinPpm });
   const { m0Indices, uniqueOffsets, frameGroups, minOffsetPpm, maxOffsetPpm } = offsetPlan;
   const nUnique = uniqueOffsets.length;
-
-  // Saturation offset unit plausibility check (reject Hz accidentally entered as ppm)
-  const nonZeroSatAbs = [];
-  for (let i = 0; i < nUnique; i++) {
-    const a = Math.abs(uniqueOffsets[i]);
-    if (a > 1e-6) nonZeroSatAbs.push(a);
-  }
-  if (nonZeroSatAbs.length > 0) {
-    const medAbsSat = summarizeValues(nonZeroSatAbs).median;
-    if (medAbsSat > 100) {
-      throw new Error(
-        `Saturation frequency offsets appear to be in Hz rather than ppm (median |offset| = ${medAbsSat.toFixed(1)}, > 100 ppm). ` +
-          `Convert Hz offsets to ppm by dividing by the scanner Larmor frequency in MHz (e.g. 127.7 MHz at 3 T).`
-      );
-    }
-  }
 
   if (analysisMode === "asymmetry") {
     if (b0Method === "none") {
