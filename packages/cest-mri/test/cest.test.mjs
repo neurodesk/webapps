@@ -310,5 +310,54 @@ describe("multi-pool Lorentzian fitting (3-pool, 4-pool, b0Method semantics, cov
     );
     assert.equal(resEdge.diagnostics.edgePinnedB0Voxels, 1);
     assert.ok(resEdge.warnings.some((w) => /search bound/.test(w)));
+
+    // 6. Frequency offsets typed in Hz (3T and high-field 7T/11.7T with default M0 threshold 100 ppm)
+    // are refused as Hz before M0 separation can trigger "At least 5 unique saturation offsets".
+    const hzOffsets = [5108, ...wideOffsets.slice(1).map((w) => +(w * 127.7).toFixed(2))];
+    assert.throws(
+      () =>
+        analyzeCestVolume(
+          { data: farData, dims: [1, 1, 1, hzOffsets.length] },
+          {
+            analysisMode: "asymmetry",
+            b0Method: "smoothing_spline",
+            offsetsPpm: hzOffsets,
+            m0OffsetMinPpm: 1000,
+            targetOffsetPpm: 3.5,
+          }
+        ),
+      /Hz rather than ppm/i
+    );
+    const hz7t = [5000, ...wideOffsets.slice(1).map((w) => +(w * 298.0).toFixed(2))];
+    assert.throws(
+      () =>
+        analyzeCestVolume(
+          { data: farData, dims: [1, 1, 1, hz7t.length] },
+          {
+            analysisMode: "asymmetry",
+            b0Method: "none",
+            offsetsPpm: hz7t,
+            targetOffsetPpm: 3.5,
+          }
+        ),
+      /Hz rather than ppm/i
+    );
+
+    // 7. Valid ppm acquisitions with interleaved repeated M0 reference frames are accepted
+    const interleavedOffsets = [300, -4, 300, -2, 300, 0, 300, 2, 300, 4];
+    const interData = new Float32Array(interleavedOffsets.length);
+    for (let t = 0; t < interleavedOffsets.length; t++) {
+      interData[t] = Math.abs(interleavedOffsets[t]) >= 200 ? 1000 : 800;
+    }
+    const resInter = analyzeCestVolume(
+      { data: interData, dims: [1, 1, 1, interleavedOffsets.length] },
+      {
+        analysisMode: "asymmetry",
+        b0Method: "none",
+        offsetsPpm: interleavedOffsets,
+        targetOffsetPpm: 2.0,
+      }
+    );
+    assert.equal(resInter.diagnostics.validVoxels, 1);
   });
 });

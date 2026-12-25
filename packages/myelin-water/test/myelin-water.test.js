@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -396,4 +398,47 @@ test("Parameter validation rejects invalid timing, chi2 <= 1, missing B1 map, an
       }),
     (err) => err.name === "AbortError",
   );
+});
+
+test("CLI reports assumed 6 ms echo spacing warning when neither --echo-spacing nor sidecar is supplied", () => {
+  const nTE = 8;
+  const buf = Buffer.alloc(352 + nTE * 4);
+  buf.writeInt32LE(348, 0);
+  buf.writeInt16LE(4, 40);
+  buf.writeInt16LE(1, 42);
+  buf.writeInt16LE(1, 44);
+  buf.writeInt16LE(1, 46);
+  buf.writeInt16LE(nTE, 48);
+  buf.writeInt16LE(16, 70);
+  buf.writeInt16LE(32, 72);
+  buf.writeFloatLE(1, 76);
+  buf.writeFloatLE(1, 80);
+  buf.writeFloatLE(1, 84);
+  buf.writeFloatLE(1, 88);
+  buf.writeFloatLE(352, 108);
+  buf.writeFloatLE(1, 112);
+  buf[123] = 2;
+  buf.writeInt16LE(1, 254);
+  buf.writeFloatLE(1, 280);
+  buf.writeFloatLE(1, 300);
+  buf.writeFloatLE(1, 320);
+  buf.write("n+1\0", 344, "latin1");
+  for (let e = 0; e < nTE; e += 1) {
+    buf.writeFloatLE(1000 * Math.exp(-((e + 1) * 10) / 80), 352 + e * 4);
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mwi-cli-"));
+  try {
+    const imgPath = path.join(dir, "scan.nii");
+    fs.writeFileSync(imgPath, buf);
+    const cli = fileURLToPath(new URL("../bin/myelin-water.js", import.meta.url));
+    const report = JSON.parse(
+      execFileSync(process.execPath, [cli, imgPath, path.join(dir, "out"), "--model", "exponential"], {
+        encoding: "utf8",
+      }),
+    );
+    assert.equal(report.ok, true);
+    assert.ok(report.provenance.warnings?.some((w) => /assumed default 6 ms/i.test(w)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

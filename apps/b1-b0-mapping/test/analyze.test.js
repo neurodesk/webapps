@@ -119,4 +119,17 @@ test("app analyze() rejects malformed vox_offset and dim[4]=0, and supports 2D d
     { mode: "b0_dual_echo", deltaTeMs: 2.5, fieldStrengthT: 3, unwrapMethod: "none", smoothingFwhmMm: 0 }
   );
   assert.equal(outN2.details.summary.validVoxels, n);
+
+  // Oversized header (> 32M voxels) names the 32M limit and suggests cropping
+  const hugeBytes = new Uint8Array(baseBytes);
+  const dvHuge = new DataView(hugeBytes.buffer);
+  dvHuge.setInt16(40, 4, true);
+  dvHuge.setInt16(42, 256, true);
+  dvHuge.setInt16(44, 256, true);
+  dvHuge.setInt16(46, 144, true);
+  dvHuge.setInt16(48, 5, true);
+  await assert.rejects(
+    analyze({ primary: [new File([hugeBytes], "huge.nii")] }, { mode: "b0_dual_echo" }),
+    /32M.*crop/i
+  );
 });

@@ -191,4 +191,96 @@ describe("pc-flow analyze()", () => {
     );
     assert.equal(out5d.tables.metrics.rows.length, 1);
   });
+
+  it("interprets 3D x*y*frames ROI masks as dynamic frames, names mask on dim[3] mismatch, and accepts xyzt_units=0 phase with mm warning", async () => {
+    const nx = 8;
+    const ny = 8;
+    const nt = 6;
+    const nPix = nx * ny;
+    const ph = new Float32Array(nPix * nt).fill(25);
+    const aff = [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 5, 0],
+      [0, 0, 0, 1],
+    ];
+    const phaseFile = buildNifti1({ dims: [nx, ny, 1, nt], data: ph, affine: aff });
+    // Published-style 3D ROI mask stored as nx x ny x nt (frames along dim 3) with different z-step
+    const roiData = new Uint8Array(nPix * nt);
+    for (let t = 0; t < nt; t++) roiData[t * nPix + 3 * nx + 3] = 1;
+    const mask3dFrames = buildNifti1({
+      dims: [nx, ny, nt],
+      data: roiData,
+      datatype: 2,
+      xyztUnits: 0,
+      affine: [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+    });
+
+    const out3d = await analyze(
+      { phase: [phaseFile], mask: [mask3dFrames] },
+      { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }
+    );
+    assert.equal(out3d.details.maskSource, "dynamic_4d_roi");
+    assert.match(out3d.note, /3D ROI mask/i);
+    assert.match(out3d.note, /within 0\.01 mm/i);
+
+    // 4D mask stored as nx x ny x nt x 1 (dim[0]=4, dim[3]=nt, dim[4]=1) is also accepted
+    const mask4dFrames = buildNifti1({
+      dims: [nx, ny, nt, 1],
+      data: roiData,
+      datatype: 2,
+      xyztUnits: 0,
+      affine: [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+    });
+    const out4d = await analyze(
+      { phase: [phaseFile], mask: [mask4dFrames] },
+      { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }
+    );
+    assert.equal(out4d.details.maskSource, "dynamic_4d_roi");
+
+    // Non-matching multi-slice ROI mask names "ROI mask" and reports the frame count mismatch
+    const badSliceMask = buildNifti1({ dims: [nx, ny, 3], data: new Uint8Array(nPix * 3).fill(1), datatype: 2, affine: aff });
+    await assert.rejects(
+      () => analyze({ phase: [phaseFile], mask: [badSliceMask] }, { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }),
+      /ROI mask has 3 slices\/frames.*phase series frame count \(6\)/i
+    );
+
+    // Phase series with xyzt_units=0 is accepted assuming mm and warns in report and provenance
+    const unitlessPhase = buildNifti1({ dims: [nx, ny, 1, nt], data: ph, xyztUnits: 0, affine: aff });
+    const staticMask = buildNifti1({ dims: [nx, ny, 1], data: new Uint8Array(nPix).fill(1), datatype: 2, affine: aff });
+    const outUnitless = await analyze(
+      { phase: [unitlessPhase], mask: [staticMask] },
+      { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }
+    );
+    assert.ok(outUnitless.details.warnings.some((w) => /assumed millimetres/i.test(w)));
+    assert.match(outUnitless.note, /assumed millimetres/i);
+
+    // Shifted 3D x*y*frames ROI mask exceeding 0.01 mm corner displacement is rejected consistently with CLI
+    const shiftedMask = buildNifti1({
+      dims: [nx, ny, nt],
+      data: roiData,
+      datatype: 2,
+      xyztUnits: 0,
+      affine: [
+        [1, 0, 0, 0.05],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+    });
+    await assert.rejects(
+      () => analyze({ phase: [phaseFile], mask: [shiftedMask] }, { phaseEncoding: "cm_s", vencCmS: "100", backgroundOrder: "none" }),
+      /corner displacement/i
+    );
+  });
 });

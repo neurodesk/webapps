@@ -50,6 +50,7 @@ export function analyzePcFlow({
 
   const warnings = [];
   const decoded = decodePhaseToVelocity(rawPhase, { phaseEncoding, vencCmS });
+  if (decoded.warnings?.length) warnings.push(...decoded.warnings);
   let velocity = decoded.velocity;
   const resolvedVenc = decoded.vencCmS;
 

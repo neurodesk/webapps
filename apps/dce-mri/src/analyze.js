@@ -194,6 +194,9 @@ export async function analyze(inputs, params) {
   if (result.voxelSummary.exclusionCounts.saturated > 0) {
     summaryParts.push(`${result.voxelSummary.exclusionCounts.saturated} saturated`);
   }
+  if (result.warnings?.length) {
+    summaryParts.push(result.warnings.join(" "));
+  }
 
   return {
     tables: {
@@ -211,6 +214,7 @@ export async function analyze(inputs, params) {
       totalDurationS: result.timing.totalDurationS,
       voxelSummary: result.voxelSummary,
       roiCurveFits: result.roiResults.map((r) => ({ label: r.label, ...r.roiCurveFit })),
+      ...(result.warnings?.length ? { warnings: result.warnings } : {}),
     },
     note: summaryParts.join(" · "),
   };

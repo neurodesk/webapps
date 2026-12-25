@@ -178,6 +178,7 @@ async function main() {
       { role: 'valid', path: validPath, mediaType: 'application/gzip' },
       { role: 'metrics', path: metricsPath, mediaType: 'text/csv' },
     ],
+    ...(result.warnings?.length ? { warnings: result.warnings } : {}),
   };
 
   if (values.report) {

@@ -170,7 +170,14 @@ try {
       throw new Error(`Expected 4D multi-echo T2 NIfTI with >= 4 echoes, got ${vol.frames}.`);
     }
     const sidecar = await readMwiSidecar(imgPath);
+    const echoSpacingAssumed = explicitEchoSpacing === null && !sidecar?.echoSpacingMs;
     const echoSpacingMs = explicitEchoSpacing ?? sidecar?.echoSpacingMs ?? 6;
+    const cliWarnings = [];
+    if (echoSpacingAssumed) {
+      const msg = 'No --echo-spacing or BIDS sidecar EchoTime found; assumed default 6 ms. Confirm this matches your acquisition.';
+      cliWarnings.push(msg);
+      console.error(`Warning: ${msg}`);
+    }
 
     const nVoxels = vol.dims[0] * vol.dims[1] * vol.dims[2];
     const volumes = Array.from({ length: vol.frames }, (_, e) =>
@@ -277,6 +284,7 @@ try {
         algorithm: `Neurodesk Myelin Water Imaging (${params.model}/${params.regularization})`,
         params,
         counts: res.counts,
+        ...(cliWarnings.length ? { warnings: cliWarnings } : {}),
       },
     };
     if (reportPath) {

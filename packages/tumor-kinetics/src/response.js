@@ -49,6 +49,15 @@ function dist3(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
+function resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd) {
+  const count = (targetPd ? 1 : 0) + (hasNewLesion ? 1 : 0) + (hasNonTargetPd ? 1 : 0);
+  if (count === 0) return null;
+  if (count > 1) return 'both';
+  if (hasNewLesion) return 'new_lesion';
+  if (hasNonTargetPd) return 'non_target_progression';
+  return 'target_increase';
+}
+
 function computeBestBeforePd(categories) {
   let best = null;
   for (let i = 1; i < categories.length; i += 1) {
@@ -242,6 +251,10 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         baselineMorph: m,
         is1dMeasurable: is1dMeas,
         lastCentroidMm: [...entry.comp.centroidMm],
+        nadirL: m.recistL,
+        nadirRanoProduct: m.ranoProduct,
+        nadirVolMl: entry.comp.volumeMl,
+        nadirDisappeared: false,
         reason: is1dMeas ? 'exceeds_max_targets' : 'below_measurability_threshold',
       });
     }
@@ -268,11 +281,6 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   const baseline3dMeasurable = baseline3dTargets.length > 0;
   const baselineHasAnyVolume = frames[0].totalMaskVoxels > 0;
 
-  if (!baseline1dMeasurable) {
-    warnings.push(
-      `No baseline component reached the ${effMinMm.toFixed(1)} mm measurability threshold; target-lesion 1D/2D response categories are Not Evaluable (NE).`,
-    );
-  }
   if (baselineTargets.some((t) => t.baselineMorph.recistHollowCenter || t.baselineMorph.ranoHollowCenter)) {
     warnings.push(
       'One or more target lesions have a hollow/ring cross-section (longest diameter midpoint outside the enhancing label); 2D diameters measure the outer enhancing envelope across the central cavity.',
@@ -292,6 +300,8 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   let nadir3dTotal = Infinity;
   let nadir3dTotalIdx = 0;
   let nadir3dTotalDisappeared = false;
+  let nadirNtTotalVolMl = baselineNonTargets.reduce((s, b) => s + b.baselineComp.volumeMl, 0);
+  let nadirNtTotalDisappeared = false;
 
   let base1dSum = 0;
   let base2dSum = 0;
@@ -302,6 +312,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   let warnedCrDowngrade = false;
 
   const visits = [];
+  const visitMetricsHistory = [];
 
   for (let tIdx = 0; tIdx < T; tIdx += 1) {
     const frame = frames[tIdx];
@@ -311,7 +322,9 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       kind: 'unassigned', // 'target' | 'nontarget' | 'new' | 'unassigned'
       targetIds: [],
       nonTargetId: null,
+      nonTargetIds: [],
       overlapsTargetIds: [],
+      overlapsNonTargetIds: [],
     }));
 
     const targetMatchedComps = new Map();
@@ -322,6 +335,8 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
     for (let i = 0; i < baselineNonTargets.length; i += 1) {
       nonTargetMatchedComps.set(baselineNonTargets[i].id, []);
     }
+    const coveredNonTargetIds = new Set();
+    const targetMergedNonTargetIds = new Set();
 
     if (tIdx === 0) {
       for (let ci = 0; ci < comps.length; ci += 1) {
@@ -333,9 +348,13 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           compAssignment[ci].overlapsTargetIds = [code];
           targetMatchedComps.get(code).push(ci);
         } else if (code < 0) {
+          const ntId = -code;
           compAssignment[ci].kind = 'nontarget';
-          compAssignment[ci].nonTargetId = -code;
-          nonTargetMatchedComps.get(-code).push(ci);
+          compAssignment[ci].nonTargetId = ntId;
+          compAssignment[ci].nonTargetIds = [ntId];
+          compAssignment[ci].overlapsNonTargetIds = [ntId];
+          nonTargetMatchedComps.get(ntId).push(ci);
+          coveredNonTargetIds.add(ntId);
         }
       }
     } else {
@@ -352,6 +371,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
             const ntId = -code;
             nonTargetOverlaps.set(ntId, (nonTargetOverlaps.get(ntId) ?? 0) + 1);
           }
+        }
+
+        const allOverlappedNts = [...nonTargetOverlaps.keys()].sort((a, b) => a - b);
+        compAssignment[ci].overlapsNonTargetIds = allOverlappedNts;
+        for (let ni = 0; ni < allOverlappedNts.length; ni += 1) {
+          coveredNonTargetIds.add(allOverlappedNts[ni]);
         }
 
         let bestTargetId = null;
@@ -372,7 +397,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           }
         }
 
-        if (bestTargetOv > 0 && bestTargetOv >= bestNtOv) {
+        if (bestTargetOv > 0) {
           const allOverlappedTargets = [...targetOverlaps.keys()].sort((a, b) => a - b);
           compAssignment[ci].kind = 'target';
           compAssignment[ci].targetIds = allOverlappedTargets;
@@ -380,10 +405,16 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
           for (let ti = 0; ti < allOverlappedTargets.length; ti += 1) {
             targetMatchedComps.get(allOverlappedTargets[ti]).push(ci);
           }
+          for (let ni = 0; ni < allOverlappedNts.length; ni += 1) {
+            targetMergedNonTargetIds.add(allOverlappedNts[ni]);
+          }
         } else if (bestNtOv > 0) {
           compAssignment[ci].kind = 'nontarget';
           compAssignment[ci].nonTargetId = bestNtId;
-          nonTargetMatchedComps.get(bestNtId).push(ci);
+          compAssignment[ci].nonTargetIds = allOverlappedNts;
+          for (let ni = 0; ni < allOverlappedNts.length; ni += 1) {
+            nonTargetMatchedComps.get(allOverlappedNts[ni]).push(ci);
+          }
         }
       }
 
@@ -404,7 +435,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // Pass 3: Optimal bipartite motion fallback for unmatched baseline non-targets
       const unmatchedNonTargets = baselineNonTargets.filter(
-        (bnt) => nonTargetMatchedComps.get(bnt.id).length === 0,
+        (bnt) => !coveredNonTargetIds.has(bnt.id),
       );
       unassignedComps = [];
       for (let ci = 0; ci < comps.length; ci += 1) {
@@ -414,27 +445,181 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       for (const m of ntCentroidMatches) {
         compAssignment[m.ci].kind = 'nontarget';
         compAssignment[m.ci].nonTargetId = m.entity.id;
+        compAssignment[m.ci].nonTargetIds = [m.entity.id];
         nonTargetMatchedComps.get(m.entity.id).push(m.ci);
+        coveredNonTargetIds.add(m.entity.id);
       }
     }
 
-    // Update lastCentroidMm for baseline non-targets that were matched this visit
+    // Group baseline non-targets connected via shared 'nontarget' components, update centroids/nadirs,
+    // and evaluate non-target progression per RECIST 1.1 §4.3.4 (Eisenhauer et al. 2009):
+    // - single non-target diameter = largest single fragment (never sum of fragments);
+    // - coalesced component covering multiple baseline non-targets compared against their summed length & volume;
+    // - disappeared only when no component at all covers its baseline voxels;
+    // - non-measurable-only disease: automatic PD requires measurable size, >= +20% & >= +5 mm, AND total NT vol >= +73%;
+    // - mixed measurable + non-measurable disease: automatic PD additionally requires overall tumour burden vol >= +73%
+    //   (substantial overall worsening); otherwise warn for reader decision;
+    // - substantial volume-only (e.g. through-plane) non-target growth warns for reader decision without auto-PD.
+    const ntById = new Map(baselineNonTargets.map((bnt) => [bnt.id, bnt]));
+    const visitedNtIds = new Set();
+    const nonTargetDiameterGrowthEntries = [];
+    const nonTargetVolumeOnlyGrowthEntries = [];
+    const matchedNtCompSet = new Set();
+    const visitNtGroups = [];
+
     for (let nti = 0; nti < baselineNonTargets.length; nti += 1) {
-      const bnt = baselineNonTargets[nti];
-      const matched = nonTargetMatchedComps.get(bnt.id);
-      if (matched.length > 0) {
-        let voxSum = 0;
-        let cx = 0;
-        let cy = 0;
-        let cz = 0;
-        for (const ci of matched) {
-          const w = comps[ci].comp.voxelCount;
-          voxSum += w;
-          cx += comps[ci].comp.centroidMm[0] * w;
-          cy += comps[ci].comp.centroidMm[1] * w;
-          cz += comps[ci].comp.centroidMm[2] * w;
+      const startBnt = baselineNonTargets[nti];
+      if (visitedNtIds.has(startBnt.id)) continue;
+
+      const startMatched = nonTargetMatchedComps.get(startBnt.id);
+      if (startMatched.length === 0) {
+        visitedNtIds.add(startBnt.id);
+        if (tIdx > 0 && !coveredNonTargetIds.has(startBnt.id)) {
+          startBnt.nadirDisappeared = true;
+          startBnt.nadirL = 0;
+          startBnt.nadirRanoProduct = 0;
+          startBnt.nadirVolMl = 0;
         }
-        if (voxSum > 0) bnt.lastCentroidMm = [cx / voxSum, cy / voxSum, cz / voxSum];
+        continue;
+      }
+
+      // BFS to find all baseline non-targets & 'nontarget' components connected in this visit
+      const groupNtIds = [];
+      const groupCompIds = new Set();
+      const queue = [startBnt.id];
+      visitedNtIds.add(startBnt.id);
+      while (queue.length > 0) {
+        const curId = queue.shift();
+        groupNtIds.push(curId);
+        const cis = nonTargetMatchedComps.get(curId);
+        for (let k = 0; k < cis.length; k += 1) {
+          const ci = cis[k];
+          if (groupCompIds.has(ci)) continue;
+          groupCompIds.add(ci);
+          matchedNtCompSet.add(ci);
+          const linkedNts = compAssignment[ci].nonTargetIds;
+          for (let j = 0; j < linkedNts.length; j += 1) {
+            const otherId = linkedNts[j];
+            if (!visitedNtIds.has(otherId)) {
+              visitedNtIds.add(otherId);
+              queue.push(otherId);
+            }
+          }
+        }
+      }
+
+      const groupNts = groupNtIds.map((id) => ntById.get(id));
+      const groupComps = [...groupCompIds];
+      let ntMaxL = 0;
+      let ntMaxRanoP = 0;
+      let ntVolMl = 0;
+      let voxSum = 0;
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
+      for (let k = 0; k < groupComps.length; k += 1) {
+        const entry = comps[groupComps[k]];
+        const w = entry.comp.voxelCount;
+        voxSum += w;
+        cx += entry.comp.centroidMm[0] * w;
+        cy += entry.comp.centroidMm[1] * w;
+        cz += entry.comp.centroidMm[2] * w;
+        if (entry.morph.recistL > ntMaxL) ntMaxL = entry.morph.recistL;
+        if (entry.morph.ranoProduct > ntMaxRanoP) ntMaxRanoP = entry.morph.ranoProduct;
+        ntVolMl += entry.comp.volumeMl;
+      }
+      if (groupNts.length === 1 && voxSum > 0) {
+        groupNts[0].lastCentroidMm = [cx / voxSum, cy / voxSum, cz / voxSum];
+      }
+      visitNtGroups.push({
+        ntIds: new Set(groupNtIds),
+        recistL: ntMaxL,
+        ranoProduct: ntMaxRanoP,
+        volumeMl: ntVolMl,
+      });
+
+      if (tIdx > 0) {
+        const refNadirL = groupNts.reduce((s, b) => s + b.nadirL, 0);
+        const refNadirVolMl = groupNts.reduce((s, b) => s + b.nadirVolMl, 0);
+        const refBaseL = groupNts.reduce((s, b) => s + b.baselineMorph.recistL, 0);
+        const allDisappeared = groupNts.every((b) => b.nadirDisappeared);
+        const isMeasurableNow = ntMaxL >= effMinMm - THRESH_EPS;
+        const grewFromNadir =
+          (refNadirL > 0 &&
+            (ntMaxL - refNadirL) / refNadirL >= 0.2 - THRESH_EPS &&
+            ntMaxL - refNadirL >= 5.0 - THRESH_EPS) ||
+          (refNadirL === 0 && !allDisappeared && ntMaxL >= 5.0 - THRESH_EPS) ||
+          (allDisappeared && isMeasurableNow);
+        const mergedVolGrew = groupNts.length === 1 || ntVolMl > refNadirVolMl + THRESH_EPS;
+        if (isMeasurableNow && grewFromNadir && mergedVolGrew) {
+          nonTargetDiameterGrowthEntries.push({
+            nonTargetId: groupNts[0].id,
+            nonTargetIds: groupNtIds,
+            baselineL: refBaseL,
+            nadirL: refNadirL,
+            currentL: ntMaxL,
+            volumeMl: ntVolMl,
+          });
+        } else if (
+          refNadirVolMl > 0 &&
+          (ntVolMl - refNadirVolMl) / refNadirVolMl >= 0.73 - THRESH_EPS &&
+          ntVolMl - refNadirVolMl >= 0.2 - THRESH_EPS
+        ) {
+          nonTargetVolumeOnlyGrowthEntries.push({
+            nonTargetId: groupNts[0].id,
+            nonTargetIds: groupNtIds,
+            nadirVolMl: refNadirVolMl,
+            volumeMl: ntVolMl,
+            pctRise: ((ntVolMl - refNadirVolMl) / refNadirVolMl) * 100,
+          });
+        }
+        // Only update individual nadirs when a non-target is tracked individually (not coalesced or target-merged)
+        if (groupNts.length === 1 && !targetMergedNonTargetIds.has(groupNts[0].id)) {
+          if (ntMaxL < groupNts[0].nadirL) {
+            groupNts[0].nadirL = ntMaxL;
+          }
+          if (ntMaxRanoP < groupNts[0].nadirRanoProduct) {
+            groupNts[0].nadirRanoProduct = ntMaxRanoP;
+          }
+          if (ntVolMl < groupNts[0].nadirVolMl) {
+            groupNts[0].nadirVolMl = ntVolMl;
+          }
+        }
+      }
+    }
+
+    let totalBaselineNtVolMl = 0;
+    for (const ci of matchedNtCompSet) {
+      totalBaselineNtVolMl += comps[ci].comp.volumeMl;
+    }
+    const nonTargetProgressionEntries = [];
+    const nonTargetBorderlineEntries = [];
+    if (tIdx > 0 && baselineNonTargets.length > 0) {
+      const totalNtVolRose73 =
+        (nadirNtTotalVolMl > 0 &&
+          (totalBaselineNtVolMl - nadirNtTotalVolMl) / nadirNtTotalVolMl >= 0.73 - THRESH_EPS) ||
+        (nadirNtTotalDisappeared && totalBaselineNtVolMl > 0);
+      const overallBurdenRose73 =
+        (nadir3dTotal > 0 &&
+          (frame.totalMaskVolumeMl - nadir3dTotal) / nadir3dTotal >= 0.73 - THRESH_EPS) ||
+        (nadir3dTotalDisappeared && frame.totalMaskVolumeMl > 0);
+      const qualifiesAutomaticNtPd = baseline1dMeasurable
+        ? totalNtVolRose73 && overallBurdenRose73
+        : totalNtVolRose73;
+      if (nonTargetDiameterGrowthEntries.length > 0) {
+        if (qualifiesAutomaticNtPd) {
+          nonTargetProgressionEntries.push(...nonTargetDiameterGrowthEntries);
+        } else {
+          nonTargetBorderlineEntries.push(...nonTargetDiameterGrowthEntries);
+        }
+      }
+      if (targetMergedNonTargetIds.size === 0) {
+        if (totalBaselineNtVolMl === 0) {
+          nadirNtTotalDisappeared = true;
+        }
+        if (totalBaselineNtVolMl < nadirNtTotalVolMl) {
+          nadirNtTotalVolMl = totalBaselineNtVolMl;
+        }
       }
     }
 
@@ -472,7 +657,9 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         const entry = comps[ci];
         counted1dCompIndices.add(ci);
         if (baseline2dIdSet.has(bt.id)) counted2dCompIndices.add(ci);
-        if (compAssignment[ci].targetIds.length > 1) coalesced = true;
+        if (compAssignment[ci].targetIds.length > 1 || compAssignment[ci].overlapsNonTargetIds.length > 0) {
+          coalesced = true;
+        }
 
         tVox += entry.comp.voxelCount;
         tVolMl += entry.comp.volumeMl;
@@ -511,8 +698,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
     let trackedTargetVoxels = 0;
     let trackedTargetVolumeMl = 0;
     let maxTracked1dMm = 0;
+    const mergedNt1dIds = new Set();
     for (const ci of counted1dCompIndices) {
-      if (compAssignment[ci].targetIds.length > 1) coalesceEventCount += 1;
+      if (compAssignment[ci].targetIds.length > 1 || compAssignment[ci].overlapsNonTargetIds.length > 0) {
+        coalesceEventCount += 1;
+      }
+      for (const ntId of compAssignment[ci].overlapsNonTargetIds) mergedNt1dIds.add(ntId);
       sum1dMm += comps[ci].morph.recistL;
       maxTracked1dMm = Math.max(maxTracked1dMm, comps[ci].morph.recistL);
       trackedTargetVoxels += comps[ci].comp.voxelCount;
@@ -521,15 +712,76 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
     let sum2dMm2 = 0;
     let tracked2dVoxels = 0;
+    let tracked2dVolumeMl = 0;
     let hasMeasurable2dReappearance = false;
+    const mergedNt2dIds = new Set();
     for (const ci of counted2dCompIndices) {
       const m = comps[ci].morph;
+      for (const ntId of compAssignment[ci].overlapsNonTargetIds) mergedNt2dIds.add(ntId);
       sum2dMm2 += m.ranoProduct;
       tracked2dVoxels += comps[ci].comp.voxelCount;
+      tracked2dVolumeMl += comps[ci].comp.volumeMl;
       if (m.ranoL >= effMinMm - THRESH_EPS && m.ranoW >= effMinMm - THRESH_EPS) {
         hasMeasurable2dReappearance = true;
       }
     }
+    const skipped2dNadirVisits = new Set();
+    const computeCommonVisitNadir = (mergedSet, targetField, ntField, historyMergedKey, skippedSet = null) => {
+      let minCombined = Infinity;
+      for (let v = 0; v < visitMetricsHistory.length; v += 1) {
+        const hist = visitMetricsHistory[v];
+        const alreadyInTarget = hist[historyMergedKey];
+        let incomparable = false;
+        for (const ntId of mergedSet) {
+          // If this non-target was absorbed into a target outside historyMergedKey (e.g. a 1D-only
+          // target during 2D evaluation), it is absent from both hist[targetField] and hist.ntGroups.
+          if (hist.mergedNt1dIds.has(ntId) && !alreadyInTarget.has(ntId)) {
+            incomparable = true;
+            break;
+          }
+        }
+        if (incomparable) {
+          skippedSet?.add(v + 1);
+          continue;
+        }
+        let combined = hist[targetField];
+        for (let gi = 0; gi < hist.ntGroups.length; gi += 1) {
+          const g = hist.ntGroups[gi];
+          let overlaps = false;
+          for (const ntId of mergedSet) {
+            if (!alreadyInTarget.has(ntId) && g.ntIds.has(ntId)) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (overlaps) combined += g[ntField];
+        }
+        if (combined < minCombined) minCombined = combined;
+      }
+      return minCombined;
+    };
+    const effNadir1dMerged =
+      mergedNt1dIds.size > 0
+        ? computeCommonVisitNadir(mergedNt1dIds, 'sum1dMm', 'recistL', 'mergedNt1dIds')
+        : nadir1d;
+    const effNadir3dTargetMerged =
+      mergedNt1dIds.size > 0
+        ? computeCommonVisitNadir(mergedNt1dIds, 'trackedTargetVolumeMl', 'volumeMl', 'mergedNt1dIds')
+        : nadir3dTarget;
+    const effNadir2dMerged =
+      mergedNt2dIds.size > 0
+        ? computeCommonVisitNadir(mergedNt2dIds, 'sum2dMm2', 'ranoProduct', 'mergedNt2dIds', skipped2dNadirVisits)
+        : nadir2d;
+    const effNadir2dVolMerged =
+      mergedNt2dIds.size > 0
+        ? computeCommonVisitNadir(
+            mergedNt2dIds,
+            'tracked2dVolumeMl',
+            'volumeMl',
+            'mergedNt2dIds',
+            skipped2dNadirVisits,
+          )
+        : null;
 
     // Baseline non-targets, sub-threshold unassigned components, and new measurable lesions
     let nonTargetCount = 0;
@@ -572,6 +824,44 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       );
     }
 
+    if (tIdx > 0 && targetMergedNonTargetIds.size > 0) {
+      warnings.push(
+        `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): Target lesion(s) coalesced with ${targetMergedNonTargetIds.size} baseline non-target lesion(s); target progression was evaluated against their combined nadir.`,
+      );
+    }
+    if (tIdx > 0 && skipped2dNadirVisits.size > 0) {
+      const skippedList = [...skipped2dNadirVisits].sort((a, b) => a - b).join(', ');
+      warnings.push(
+        `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): Skipped prior visit ${skippedList} in the 2D combined-nadir comparison because coalesced non-target lesion(s) were merged with a 1D-only target at that visit.`,
+      );
+    }
+
+    if (nonTargetProgressionEntries.length > 0) {
+      const maxCur = nonTargetProgressionEntries.reduce((m, e) => Math.max(m, e.currentL), 0);
+      const burdenClause = baseline1dMeasurable
+        ? 'with both total non-target and overall tumour burden volume >= +73% vs nadir (substantial overall worsening per RECIST 1.1 §4.3.4)'
+        : 'with total non-target volume >= +73% vs nadir (comparable to the RECIST 1.1 §4.3.4 volume-increase comparison for non-measurable disease)';
+      warnings.push(
+        `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): ${nonTargetProgressionEntries.length} baseline non-target lesion(s) progressed to measurable size (up to ${maxCur.toFixed(1)} mm, >= +20% and +5 mm vs nadir) ${burdenClause}; classified as unequivocal non-target PD.`,
+      );
+    }
+    if (nonTargetBorderlineEntries.length > 0) {
+      for (let bi = 0; bi < nonTargetBorderlineEntries.length; bi += 1) {
+        const e = nonTargetBorderlineEntries[bi];
+        warnings.push(
+          `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): Non-target lesion grew from ${e.nadirL.toFixed(1)} to ${e.currentL.toFixed(1)} mm; RECIST 1.1 needs unequivocal progression, a reader must decide.`,
+        );
+      }
+    }
+    if (nonTargetVolumeOnlyGrowthEntries.length > 0) {
+      for (let vi = 0; vi < nonTargetVolumeOnlyGrowthEntries.length; vi += 1) {
+        const e = nonTargetVolumeOnlyGrowthEntries[vi];
+        warnings.push(
+          `Visit ${tIdx + 1} (day ${timepointsDays[tIdx]}): Non-target lesion volume grew from ${e.nadirVolMl.toFixed(2)} to ${e.volumeMl.toFixed(2)} mL (+${e.pctRise.toFixed(0)}%) without meeting the in-plane diameter threshold; RECIST 1.1 needs unequivocal progression, a reader must decide.`,
+        );
+      }
+    }
+
     // Step 4: Response categories (threshold-derived, mask-only, unconfirmed)
     let recistCategory = 'Baseline';
     let rano2dCategory = 'Baseline';
@@ -608,25 +898,33 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       if (!baselineHasAnyVolume) volTotalCategory = 'NE';
     } else {
       const hasNewLesion = newLesionEntries.length > 0;
+      const hasNonTargetPd = nonTargetProgressionEntries.length > 0;
       const allDiseaseCleared = frame.totalMaskVoxels === 0 && !hasNewLesion;
 
       // 1D Diameter (RECIST 1.1 / RANO-BM derived)
       if (!baseline1dMeasurable) {
-        recistCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          recistCategory = 'PD';
+          pdReason1d = resolvePdReason(false, hasNewLesion, hasNonTargetPd);
+        } else {
+          recistCategory = 'NE';
+        }
       } else {
         pctChange1dBase = base1dSum > 0 ? ((sum1dMm - base1dSum) / base1dSum) * 100 : 0;
         pctChange1dNadir = nadir1d > 0 ? ((sum1dMm - nadir1d) / nadir1d) * 100 : sum1dMm > 0 ? Infinity : 0;
         absChange1dNadir = sum1dMm - nadir1d;
         // Reappearance after true CR requires measurable size (>= effMinMm); residual 0-mm speck never flips PR->PD
+        const hasMergedNt1d = mergedNt1dIds.size > 0;
+        const effNadir1d = hasMergedNt1d ? effNadir1dMerged : nadir1d;
         const targetPd =
-          (nadir1d > 0 &&
-            (sum1dMm - nadir1d) / nadir1d >= 0.2 - THRESH_EPS &&
-            sum1dMm - nadir1d >= 5.0 - THRESH_EPS) ||
-          (nadir1d === 0 && !nadir1dDisappeared && sum1dMm >= 5.0 - THRESH_EPS) ||
+          (effNadir1d > 0 &&
+            (sum1dMm - effNadir1d) / effNadir1d >= 0.2 - THRESH_EPS &&
+            sum1dMm - effNadir1d >= 5.0 - THRESH_EPS) ||
+          (effNadir1d === 0 && !nadir1dDisappeared && sum1dMm >= 5.0 - THRESH_EPS) ||
           (nadir1dDisappeared && maxTracked1dMm >= effMinMm - THRESH_EPS);
-        if (targetPd || hasNewLesion) {
+        if (targetPd || hasNewLesion || hasNonTargetPd) {
           recistCategory = 'PD';
-          pdReason1d = targetPd && hasNewLesion ? 'both' : hasNewLesion ? 'new_lesion' : 'target_increase';
+          pdReason1d = resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd);
         } else if (allDiseaseCleared) {
           recistCategory = 'CR';
         } else if (trackedTargetVoxels === 0) {
@@ -646,7 +944,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         if (trackedTargetVoxels === 0) {
           nadir1dDisappeared = true;
         }
-        if (sum1dMm < nadir1d) {
+        if (!hasMergedNt1d && sum1dMm < nadir1d) {
           nadir1d = sum1dMm;
           nadir1dIdx = tIdx;
         }
@@ -654,17 +952,28 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // 2D Bidimensional Product (RANO 2.0 glioma-derived)
       if (!baseline2dMeasurable) {
-        rano2dCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          rano2dCategory = 'PD';
+          pdReason2d = resolvePdReason(false, hasNewLesion, hasNonTargetPd);
+        } else {
+          rano2dCategory = 'NE';
+        }
       } else {
         pctChange2dBase = base2dSum > 0 ? ((sum2dMm2 - base2dSum) / base2dSum) * 100 : 0;
         pctChange2dNadir = nadir2d > 0 ? ((sum2dMm2 - nadir2d) / nadir2d) * 100 : sum2dMm2 > 0 ? Infinity : 0;
+        const hasMergedNt2d = mergedNt2dIds.size > 0;
+        const effNadir2d = hasMergedNt2d ? effNadir2dMerged : nadir2d;
+        const effNadir2dVol = hasMergedNt2d ? effNadir2dVolMerged : null;
+        const merged2dVolConfirmed =
+          !hasMergedNt2d ||
+          (effNadir2dVol > 0 && (tracked2dVolumeMl - effNadir2dVol) / effNadir2dVol >= 0.25 - THRESH_EPS);
         const targetPd =
-          (nadir2d > 0 && (sum2dMm2 - nadir2d) / nadir2d >= 0.25 - THRESH_EPS) ||
-          (nadir2d === 0 && !nadir2dDisappeared && hasMeasurable2dReappearance) ||
+          (effNadir2d > 0 && (sum2dMm2 - effNadir2d) / effNadir2d >= 0.25 - THRESH_EPS && merged2dVolConfirmed) ||
+          (effNadir2d === 0 && !nadir2dDisappeared && hasMeasurable2dReappearance) ||
           (nadir2dDisappeared && hasMeasurable2dReappearance);
-        if (targetPd || hasNewLesion) {
+        if (targetPd || hasNewLesion || hasNonTargetPd) {
           rano2dCategory = 'PD';
-          pdReason2d = targetPd && hasNewLesion ? 'both' : hasNewLesion ? 'new_lesion' : 'target_increase';
+          pdReason2d = resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd);
         } else if (allDiseaseCleared) {
           rano2dCategory = 'CR';
         } else if (tracked2dVoxels === 0) {
@@ -683,7 +992,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         if (tracked2dVoxels === 0) {
           nadir2dDisappeared = true;
         }
-        if (sum2dMm2 < nadir2d) {
+        if (!hasMergedNt2d && sum2dMm2 < nadir2d) {
           nadir2d = sum2dMm2;
           nadir2dIdx = tIdx;
         }
@@ -691,7 +1000,12 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // 3D Volumetric Equivalent (tracked target volume)
       if (!baseline1dMeasurable) {
-        volTargetCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          volTargetCategory = 'PD';
+          pdReasonVol = resolvePdReason(false, hasNewLesion, hasNonTargetPd);
+        } else {
+          volTargetCategory = 'NE';
+        }
       } else {
         pctChangeVolTargetBase =
           base3dTargetVol > 0
@@ -703,13 +1017,15 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
             : trackedTargetVolumeMl > 0
               ? Infinity
               : 0;
+        const hasMergedNtVol = mergedNt1dIds.size > 0;
+        const effNadir3dTarget = hasMergedNtVol ? effNadir3dTargetMerged : nadir3dTarget;
         const targetPd =
-          (nadir3dTarget > 0 &&
-            (trackedTargetVolumeMl - nadir3dTarget) / nadir3dTarget >= 0.4 - THRESH_EPS) ||
+          (effNadir3dTarget > 0 &&
+            (trackedTargetVolumeMl - effNadir3dTarget) / effNadir3dTarget >= 0.4 - THRESH_EPS) ||
           (nadir3dTargetDisappeared && maxTracked1dMm >= effMinMm - THRESH_EPS);
-        if (targetPd || hasNewLesion) {
+        if (targetPd || hasNewLesion || hasNonTargetPd) {
           volTargetCategory = 'PD';
-          pdReasonVol = targetPd && hasNewLesion ? 'both' : hasNewLesion ? 'new_lesion' : 'target_increase';
+          pdReasonVol = resolvePdReason(targetPd, hasNewLesion, hasNonTargetPd);
         } else if (allDiseaseCleared) {
           volTargetCategory = 'CR';
         } else if (trackedTargetVoxels === 0) {
@@ -725,7 +1041,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         if (trackedTargetVoxels === 0) {
           nadir3dTargetDisappeared = true;
         }
-        if (trackedTargetVolumeMl < nadir3dTarget) {
+        if (!hasMergedNtVol && trackedTargetVolumeMl < nadir3dTarget) {
           nadir3dTarget = trackedTargetVolumeMl;
           nadir3dTargetIdx = tIdx;
         }
@@ -733,7 +1049,11 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
 
       // 3D Volumetric Equivalent (total target-label compartment volume)
       if (!baselineHasAnyVolume) {
-        volTotalCategory = 'NE';
+        if (hasNewLesion || hasNonTargetPd) {
+          volTotalCategory = 'PD';
+        } else {
+          volTotalCategory = 'NE';
+        }
       } else {
         const vTot = frame.totalMaskVolumeMl;
         const maxAnyL = comps.reduce((m, e) => Math.max(m, e.morph.recistL), 0);
@@ -744,7 +1064,7 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         const totPd =
           (nadir3dTotal > 0 && (vTot - nadir3dTotal) / nadir3dTotal >= 0.4 - THRESH_EPS) ||
           (nadir3dTotalDisappeared && maxAnyL >= effMinMm - THRESH_EPS);
-        if (totPd || hasNewLesion) {
+        if (totPd || hasNewLesion || hasNonTargetPd) {
           volTotalCategory = 'PD';
         } else if (allDiseaseCleared) {
           volTotalCategory = 'CR';
@@ -762,6 +1082,16 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
         }
       }
     }
+
+    visitMetricsHistory.push({
+      sum1dMm,
+      sum2dMm2,
+      trackedTargetVolumeMl,
+      tracked2dVolumeMl,
+      mergedNt1dIds: new Set(mergedNt1dIds),
+      mergedNt2dIds: new Set(mergedNt2dIds),
+      ntGroups: visitNtGroups,
+    });
 
     visits.push({
       visitIndex: tIdx,
@@ -794,6 +1124,10 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
       coalesceEventCount,
       nonTargetCount,
       nonTargetVolumeMl,
+      nonTargetProgression: {
+        count: nonTargetProgressionEntries.length,
+        items: nonTargetProgressionEntries,
+      },
       newLesions: {
         count: newLesionEntries.length,
         totalVolumeMl: newLesionEntries.reduce((s, e) => s + e.volumeMl, 0),
@@ -808,6 +1142,15 @@ export function trackLesionsAndResponse(targetMasks, timepointsDays, geom, optio
   const rano2dCats = visits.map((v) => v.rano2dCategory);
   const volTargetCats = visits.map((v) => v.volTargetCategory);
   const volTotalCats = visits.map((v) => v.volTotalCategory);
+
+  if (!baseline1dMeasurable) {
+    const anyFollowupPd = recistCats.slice(1).includes('PD');
+    warnings.push(
+      anyFollowupPd
+        ? `No baseline component reached the ${effMinMm.toFixed(1)} mm measurability threshold; follow-up visits without new measurable lesions or non-target progression are Not Evaluable (NE).`
+        : `No baseline component reached the ${effMinMm.toFixed(1)} mm measurability threshold; target-lesion 1D/2D response categories are Not Evaluable (NE).`,
+    );
+  }
 
   return {
     settings: {

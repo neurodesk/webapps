@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import { evalMultiPoolLorentzian } from "@neurodesk/cest-mri";
 import { analyze } from "../src/analyze.js";
 
-function makeNifti1File(name, dims, values, { voxOffset = 352, dx = 1, dy = 1, dz = 1 } = {}) {
+function makeNifti1File(name, dims, values, { voxOffset = 352, dx = 1, dy = 1, dz = 1, xyztUnits = null } = {}) {
   const is4d = dims.length === 4;
   const nTotal = dims.reduce((a, b) => a * b, 1);
   const raw = new ArrayBuffer(voxOffset + nTotal * 4);
@@ -25,7 +25,7 @@ function makeNifti1File(name, dims, values, { voxOffset = 352, dx = 1, dy = 1, d
   dv.setFloat32(108, voxOffset, true);
   dv.setFloat32(112, 1, true); // scl_slope
   dv.setFloat32(116, 0, true); // scl_inter
-  dv.setUint8(123, is4d ? 10 : 2); // mm + sec / mm
+  dv.setUint8(123, xyztUnits ?? (is4d ? 10 : 2)); // mm + sec / mm
   dv.setInt16(252, 1, true); // qform_code
   dv.setInt16(254, 1, true); // sform_code
   dv.setFloat32(280, dx, true);
@@ -122,5 +122,32 @@ describe("apps/cest-mri analyze() integration", () => {
     assert.ok(res.images.amide_amp_pct);
     assert.ok(res.images.mt_amp_pct);
     assert.equal(res.tables.metrics.plots.length, 3);
+  });
+
+  it("accepts xyzt_units=0 assuming millimetres with warning and rejects invalid spatial unit codes", async () => {
+    const sat = Array.from({ length: 17 }, (_, i) => -4 + 0.5 * i);
+    const offsets = [-300, ...sat];
+    const nt = offsets.length;
+    const zCurve = evalMultiPoolLorentzian(sat, [1.0, 0.85, 1.3, 0.15, 0.05, 1.4, 0.02, 2.2], "3pool");
+    const data = new Float32Array(2 * nt);
+    for (let v = 0; v < 2; v++) {
+      data[v] = 1000;
+      for (let t = 0; t < sat.length; t++) data[(t + 1) * 2 + v] = 1000 * zCurve[t];
+    }
+
+    const unitlessFile = makeNifti1File("cest_unitless.nii.gz", [2, 1, 1, nt], data, { xyztUnits: 0 });
+    const res = await analyze(
+      { image: [unitlessFile] },
+      { analysisMode: "asymmetry", b0Method: "smoothing_spline", offsetsPpm: offsets.join(", "), targetOffsetPpm: 3.5 }
+    );
+    assert.equal(res.details.diagnostics.validVoxels, 2);
+    assert.ok(res.details.warnings.some((w) => /assumed millimetres/i.test(w)));
+    assert.match(res.note, /assumed millimetres/i);
+
+    const invalidUnitsFile = makeNifti1File("cest_badunits.nii.gz", [2, 1, 1, nt], data, { xyztUnits: 7 });
+    await assert.rejects(
+      () => analyze({ image: [invalidUnitsFile] }, { offsetsPpm: offsets.join(", ") }),
+      /spatial units/i
+    );
   });
 });

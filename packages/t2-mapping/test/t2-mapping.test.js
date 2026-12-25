@@ -56,6 +56,38 @@ test('analyzeT2Mapping recovers exact synthetic T2, S0, and fit R2 and excludes 
   assert.ok(res.maps.fit[0] > 0.9999);
   assert.equal(res.maps.valid[4], 0);
   assert.equal(res.maps.valid[5], 0);
+  assert.equal(res.warnings.length, 0);
+
+  // Unbounded T2 (> 10x last TE) is excluded and reported alongside median/IQR; echo times in seconds warn
+  const dataUnbounded = new Float32Array(3 * tes.length);
+  for (let k = 0; k < tes.length; k += 1) {
+    dataUnbounded[k * 3 + 0] = 1000 * Math.exp(-tes[k] / 60);
+    dataUnbounded[k * 3 + 1] = 1000 * Math.exp(-tes[k] / 80);
+    dataUnbounded[k * 3 + 2] = 1000 * Math.exp(-tes[k] / 50000);
+  }
+  const unboundedRes = analyzeT2Mapping({ data: dataUnbounded, dims: [3, 1, 1], frames: tes.length, timesMs: tes, floor: 0, minR2: 0 });
+  assert.equal(unboundedRes.summary.validVoxels, 2);
+  assert.ok(unboundedRes.summary.medianT2Ms > 65 && unboundedRes.summary.medianT2Ms < 75);
+  assert.ok(unboundedRes.warnings.some((w) => /unbounded/i.test(w)));
+
+  const secRes = analyzeT2Mapping({
+    data: dataUnbounded,
+    dims: [3, 1, 1],
+    frames: tes.length,
+    timesMs: tes.map((t) => t / 1000),
+    floor: 0,
+    minR2: 0,
+  });
+  assert.ok(secRes.warnings.some((w) => /milliseconds.*seconds/i.test(w)));
+
+  const customCeilingRes = analyzeT2Mapping({
+    data: Float32Array.from([1000, 999, 998, 997]),
+    dims: [1, 1, 1],
+    frames: 4,
+    timesMs: [10, 20, 30, 40],
+    maxT2Ms: 250,
+  });
+  assert.ok(customCeilingRes.warnings.some((w) => /250\.0 ms/.test(w) && !/10× last echo time/.test(w)));
 });
 
 test('t2-mapping CLI reads BIDS EchoTimes sidecar, writes NIfTI maps and --report JSON', async () => {

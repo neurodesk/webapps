@@ -29,6 +29,27 @@ export async function analyze({ control, label, m0 }, parameters) {
     }
   }
   const { n, mean, sd, min, max } = moments(measurements());
+  const warnings = [];
+  if ((parameters.delay > 0 && parameters.delay < 100) || parameters.duration < 100) {
+    warnings.push(
+      `Timing looks like seconds rather than milliseconds (delay = ${parameters.delay} ms, duration = ${parameters.duration} ms); enter post-label delay and labelling duration in milliseconds.`
+    );
+  }
+  if (parameters.bloodT1 < 100) {
+    warnings.push(
+      `Blood T1 (${parameters.bloodT1} ms) looks like seconds rather than milliseconds; enter blood T1 in milliseconds.`
+    );
+  }
+  if (n > 0 && negative > n / 2) {
+    warnings.push(
+      `Most valid voxels have negative CBF (${negative}/${n}, ${((100 * negative) / n).toFixed(1)}%; median < 0); check whether Control and Label images are exchanged.`
+    );
+  }
+  if (parameters.delay === 1800 && parameters.duration === 1800) {
+    warnings.push(
+      "Using default timing values (delay 1800 ms, duration 1800 ms); confirm they match your acquisition."
+    );
+  }
   return {
     tables: {
       metrics: table(
@@ -41,6 +62,7 @@ export async function analyze({ control, label, m0 }, parameters) {
       cbf: imageResult("CBF (mL/100 g/min)", grid, flow),
       valid: imageResult("Valid voxels", grid, valid, true),
     },
-    note: "Values outside the valid mask are stored as zero.",
+    ...(warnings.length ? { details: { warnings } } : {}),
+    note: ["Values outside the valid mask are stored as zero.", ...warnings].join(" "),
   };
 }

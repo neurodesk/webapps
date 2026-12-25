@@ -164,8 +164,8 @@ async function main() {
 
   const s = result.summary;
   const csv = [
-    'valid_voxels,excluded,mean_ms,sd_ms,min_ms,max_ms',
-    `${s.validVoxels},${s.excludedVoxels},${s.meanT2Ms.toFixed(6)},${s.sdT2Ms.toFixed(6)},${s.minT2Ms.toFixed(6)},${s.maxT2Ms.toFixed(6)}`,
+    'valid_voxels,excluded,median_ms,iqr_ms,mean_ms,sd_ms,min_ms,max_ms',
+    `${s.validVoxels},${s.excludedVoxels},${s.medianT2Ms.toFixed(6)},${s.iqrT2Ms.toFixed(6)},${s.meanT2Ms.toFixed(6)},${s.sdT2Ms.toFixed(6)},${s.minT2Ms.toFixed(6)},${s.maxT2Ms.toFixed(6)}`,
   ].join('\n') + '\n';
   await writeFile(metricsPath, csv, 'utf8');
 
@@ -177,6 +177,8 @@ async function main() {
     summary: {
       valid_voxels: s.validVoxels,
       excluded_voxels: s.excludedVoxels,
+      median_t2_ms: Number(s.medianT2Ms.toFixed(3)),
+      iqr_t2_ms: Number(s.iqrT2Ms.toFixed(3)),
       mean_t2_ms: Number(s.meanT2Ms.toFixed(3)),
       sd_t2_ms: Number(s.sdT2Ms.toFixed(3)),
       min_t2_ms: Number(s.minT2Ms.toFixed(3)),
@@ -189,6 +191,7 @@ async function main() {
       { role: 'valid', path: validPath, mediaType: 'application/gzip' },
       { role: 'metrics', path: metricsPath, mediaType: 'text/csv' },
     ],
+    ...(result.warnings?.length ? { warnings: result.warnings } : {}),
   };
 
   if (values.report) {

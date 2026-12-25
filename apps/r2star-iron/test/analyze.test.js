@@ -114,15 +114,29 @@ test("analyze decodes NIfTI-1 and NIfTI-2 4D multi-echo volumes, masks, and expo
   assert.ok(Math.abs(out2.details.wholeSummary.r2starS1.median - 150) < 1e-2);
 });
 
-test("analyze rejects malformed vox_offset, uncoded spatial units, and 3D primary volumes", async () => {
-  const arr = new Float32Array(2 * 2 * 1 * 4).fill(100);
+test("analyze accepts xyzt_units=0 with mm warning, rejects invalid unit codes, vox_offset, 3D volumes, and oversized headers", async () => {
+  const tesMs = [2, 4, 6, 8];
+  const arr = new Float32Array(2 * 2 * 1 * 4);
+  for (let e = 0; e < 4; e += 1) {
+    for (let v = 0; v < 4; v += 1) {
+      arr[e * 4 + v] = 500 * Math.exp(-80 * (tesMs[e] / 1000));
+    }
+  }
   const badOffset = makeNifti1([2, 2, 1], 4, arr, { voxOffset: 348 });
   await assert.rejects(
     analyze({ image: [badOffset] }, { echoTimesMs: "2, 4, 6, 8", model: "mono_exp" }),
     /vox_offset/i
   );
 
-  const badUnits = makeNifti1([2, 2, 1], 4, arr, { xyztUnits: 0 });
+  // xyzt_units=0 is accepted assuming millimetres and warned in report + provenance
+  const unitless = makeNifti1([2, 2, 1], 4, arr, { xyztUnits: 0 });
+  const unitlessOut = await analyze({ image: [unitless] }, { echoTimesMs: "2, 4, 6, 8", model: "mono_exp" });
+  assert.ok(Math.abs(unitlessOut.details.wholeSummary.r2starS1.median - 80) < 0.5);
+  assert.ok(unitlessOut.details.warnings.some((w) => /assumed millimetres/i.test(w)));
+  assert.match(unitlessOut.note, /assumed millimetres/i);
+
+  // Reserved invalid spatial unit code 7 is still refused
+  const badUnits = makeNifti1([2, 2, 1], 4, arr, { xyztUnits: 7 });
   await assert.rejects(
     analyze({ image: [badUnits] }, { echoTimesMs: "2, 4, 6, 8", model: "mono_exp" }),
     /spatial units/i
@@ -132,5 +146,17 @@ test("analyze rejects malformed vox_offset, uncoded spatial units, and 3D primar
   await assert.rejects(
     analyze({ image: [vol3d] }, { echoTimesMs: "2, 4, 6, 8", model: "mono_exp" }),
     /4D multi-echo/i
+  );
+
+  // Oversized volume (> 32M samples) states the 32M limit and suggests cropping
+  const hugeAb = await makeNifti1([2, 2, 1], 4, arr).arrayBuffer();
+  const dvHuge = new DataView(hugeAb);
+  dvHuge.setInt16(42, 256, true);
+  dvHuge.setInt16(44, 256, true);
+  dvHuge.setInt16(46, 144, true);
+  dvHuge.setInt16(48, 5, true);
+  await assert.rejects(
+    analyze({ image: [new File([hugeAb], "huge.nii")] }, { echoTimesMs: "2, 4, 6, 8, 10", model: "mono_exp" }),
+    /32M.*crop/i
   );
 });
