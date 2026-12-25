@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- Updated dependencies
+  - @neurodesk/sdc@0.9.20261225
 - Fix shared workspace input previews, table/chart readability, contrast formatting, NIfTI display scaling, and publisher example caching:
 
   - Preserve the primary scan and example parameters only when clearing an optional companion input (while still resetting sample files and settings on personal uploads or clearing required inputs), keep the live input preview visible while an analysis is running, and add an "Input preview" choice to the result selector after completion without invalidating downloads.

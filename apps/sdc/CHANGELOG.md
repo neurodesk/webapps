@@ -8,6 +8,9 @@
 
 ### Patch Changes
 
+- The `--report` file of `sdc pyhysco` names its schema version, app and operation, as the other scanner-ready command lines do.
+- Updated dependencies
+  - @neurodesk/sdc@0.9.20261225
 - Updated dependencies
 - Updated dependencies [eddfa77]
 - Updated dependencies [4b9b3de]

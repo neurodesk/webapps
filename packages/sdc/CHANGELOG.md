@@ -8,6 +8,7 @@
 
 ### Patch Changes
 
+- The `--report` file of `sdc pyhysco` names its schema version, app and operation, as the other scanner-ready command lines do.
 - eddfa77: Two `sdc` runs started together on an empty cache no longer fail with `ENOENT` while downloading the prior. The Node API's Synb0-DisCo files are cached the same way.
 - Updated dependencies
   - @neurodesk/ants-denoise@0.5.20261225

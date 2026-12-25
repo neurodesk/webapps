@@ -256,6 +256,10 @@ export async function runPyhyscoFiles({
   artifacts.push({ role: 'sidecar', path: sidecarPath });
 
   const report = {
+    schemaVersion: 1,
+    app: 'sdc',
+    operation: 'pyhysco',
+    ok: true,
     output: outAbs,
     files: artifacts.map((a) => basename(a.path)),
     artifacts,

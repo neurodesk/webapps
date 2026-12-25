@@ -1,5 +1,12 @@
 # @neurodesk/fastprep
 
+## 0.3.7
+
+### Patch Changes
+
+- Updated dependencies
+  - @neurodesk/sdc@0.9.20261225
+
 ## 0.3.6
 
 ### Patch Changes

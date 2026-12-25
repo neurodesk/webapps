@@ -61,6 +61,8 @@ test('sdc pyhysco emits corrected1, corrected2, and Hz field with exact BIDS sid
     });
 
     const report = JSON.parse(await readFile(reportPath, 'utf8'));
+    const { schemaVersion, app, operation, ok } = report;
+    assert.deepEqual({ schemaVersion, app, operation, ok }, { schemaVersion: 1, app: 'sdc', operation: 'pyhysco', ok: true });
     const roles = new Set(report.artifacts.map((a) => a.role));
     assert.equal(roles.has('corrected1'), true);
     assert.equal(roles.has('corrected2'), true);
