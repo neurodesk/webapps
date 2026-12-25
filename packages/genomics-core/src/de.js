@@ -405,15 +405,15 @@ function parseCountMatrix(text, designSampleSet = null) {
   const decimalComma = sep === ';';
   const trimmedHeaders = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
 
-  // Vote across up to 50 valid data rows to distinguish standard (N+1 headers) vs R-style (N sample headers)
-  // and disambiguate mixed-width tables using the design table's known sample IDs.
+  // Vote across up to 50 valid data rows (continuing past leading sparse/NA rows) to distinguish
+  // standard (N+1 headers) vs R-style (N sample headers) and disambiguate using design sample IDs.
   let stdVotes = 0;
   let rStyleVotes = 0;
   let trailingDelimVotes = 0;
 
-  for (let r = 1; r < Math.min(lines.length, 51); r++) {
+  for (let r = 1; r < lines.length && (stdVotes + rStyleVotes) < 50; r++) {
     const cols = splitDelimited(lines[r], sep);
-    if (cols.length < 2 || !cols[0]) continue;
+    if (cols.length < 2 || !cols[0] || SUMMARY_ROW_RE.test(cols[0])) continue;
     if (cols.length === trimmedHeaders.length + 1 && cols[cols.length - 1] === '') {
       // Single trailing empty cell on a standard-width row (e.g. Excel trailing tab)
       const withoutTail = cols.slice(0, -1);

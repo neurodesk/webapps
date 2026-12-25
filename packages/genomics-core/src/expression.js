@@ -214,6 +214,7 @@ export function parseSampleMetadata(text, sampleNames) {
     rStyleShifted,
     sampleHeaderRe: /^(?:sample|sample_?id|id|name|taxon|tip)$/i,
     minDirectHits: 1,
+    requireUnique: false,
   });
   if (idResolution.ambiguous) {
     throw new Error(

@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { GenomicsFormatError, GenomicsLimitError } from '../src/io.js';
 import {
   analyzeGwasStream,
+  analyzeGwasTable,
   analyzeVolcanoTable,
   detectRStyleHeader,
   parseDelimitedTable,
@@ -1053,4 +1054,177 @@ test('Cell Atlas handles shared filename prefixes, R-style barcode companions, 0
   });
   assert.ok(zeroMatch.warnings.some((w) => /matched 0 of 3.*QC coordinates/i.test(w)));
   assert.ok(zeroMatch.cells.every((c) => c.x > 0 && c.y > 0), 'expected non-zero QC coordinates on 0-match embedding');
+});
+
+test('MatrixMarket accepts SciPy unsigned-integer headers and rejects duplicate aggregation float32 overflow', async () => {
+  const uintMtx = [
+    '%%MatrixMarket matrix coordinate unsigned-integer general',
+    '2 2 2',
+    '1 1 5',
+    '2 2 10',
+  ].join('\n');
+  const streamed = await parseMatrixMarketStream(uintMtx);
+  const parsed = parseMatrixMarket(uintMtx);
+  assert.equal(streamed.rawCount, 2);
+  assert.equal(streamed.values[0], 5);
+  assert.equal(parsed.nnz, 2);
+  assert.equal(parsed.values[1], 10);
+
+  // Two entries individually representable in float32 whose sum overflows float32 must be rejected
+  const dupOverflowMtx = [
+    '%%MatrixMarket matrix coordinate real general',
+    '2 2 2',
+    '1 1 2e38',
+    '1 1 2e38',
+  ].join('\n');
+  assert.throws(
+    () => parseMatrixMarket(dupOverflowMtx),
+    (err) => err instanceof GenomicsFormatError && /overflows 32-bit float/i.test(err.message),
+  );
+  await assert.rejects(
+    () => analyzeSingleCellDataset({
+      files: [
+        new File([dupOverflowMtx], 'matrix.mtx'),
+        new File(['C1\nC2\n'], 'barcodes.tsv'),
+        new File(['E1\tG1\nE2\tG2\n'], 'features.tsv'),
+      ],
+    }),
+    (err) => err instanceof GenomicsFormatError && /overflows 32-bit float/i.test(err.message),
+  );
+});
+
+test('sample metadata matches non-unique non-standard ID columns, and synthetic R row numbers never fabricate unrelated matches', async () => {
+  // Sample metadata with IDs in Run_ID and one repeated row matches all distinct samples
+  const metaDup = [
+    'patient,Run_ID,group',
+    'P1,S1,A',
+    'P1,S1,A',
+    'P2,S2,A',
+    'P3,S3,A',
+    'P4,S4,B',
+    'P5,S5,B',
+    'P6,S6,B',
+  ].join('\n');
+  const metaRes = parseSampleMetadata(metaDup, ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']);
+  assert.equal(metaRes.idColumn, 'Run_ID');
+  assert.equal(metaRes.matchedCount, 6);
+
+  // Numeric matrix samples 1..4 with unrelated R-style design (sample=A,B,C,D) must NOT match via 1..4 row numbers
+  const unrelatedDesign = [
+    'sample,condition',
+    '1,A,control',
+    '2,B,control',
+    '3,C,treated',
+    '4,D,treated',
+  ].join('\n');
+  const unrelatedMeta = parseSampleMetadata(unrelatedDesign, ['1', '2', '3', '4']);
+  assert.equal(unrelatedMeta.matchedCount, 0);
+  const numCounts = [
+    'gene\t1\t2\t3\t4',
+    'G1\t100\t110\t200\t210',
+    'G2\t200\t210\t100\t110',
+    'G3\t150\t160\t155\t145',
+  ].join('\n');
+  await assert.rejects(
+    () => analyzeDifferentialExpression(numCounts, unrelatedDesign),
+    (err) => err instanceof GenomicsFormatError && /Matched only 0 sample/i.test(err.message),
+  );
+
+  // Numeric Cell Atlas barcodes 1..3 with unrelated R-style companion (barcode=NO1..NO3) must fall back to QC
+  const mtx = '%%MatrixMarket matrix coordinate integer general\n2 3 3\n1 1 50\n1 2 40\n2 3 60\n';
+  const rUnrelated = 'barcode,PCA 1,PCA 2\n1,NO1,90,91\n2,NO2,80,81\n3,NO3,70,71\n';
+  const scRes = await analyzeSingleCellDataset({
+    files: [
+      new File([mtx], 'matrix.mtx'),
+      new File(['1\n2\n3\n'], 'barcodes.tsv'),
+      new File(['E1\tG1\nE2\tG2\n'], 'features.tsv'),
+      new File([rUnrelated], 'pca.csv'),
+    ],
+  });
+  assert.ok(scRes.warnings.some((w) => /matched 0 of 3.*QC coordinates/i.test(w)));
+  assert.ok(scRes.cells[0].x < 10, `expected QC log10(UMI) coordinate, got ${scRes.cells[0].x}`);
+});
+
+test('DE drops entirely-NA protected sample columns with a notice and handles >50 leading sparse rows', async () => {
+  const design5 = [
+    'sample\tcondition',
+    'S1\tctrl',
+    'S2\tctrl',
+    'S3\ttrt',
+    'S4\ttrt',
+    'S5\ttrt',
+  ].join('\n');
+  const countsAllNaS5 = [
+    'gene\tS1\tS2\tS3\tS4\tS5',
+    'G1\t10\t12\t900\t920\tNA',
+    'G2\t900\t920\t10\t12\tNA',
+    'G3\t200\t210\t205\t195\tNA',
+    'G4\t300\t310\t305\t295\tNA',
+    'G5\t400\t410\t405\t395\tNA',
+  ].join('\n');
+  const deNa = await analyzeDifferentialExpression(countsAllNaS5, design5);
+  assert.equal(deNa.samples.length, 4);
+  assert.ok(deNa.warnings.some((w) => /non-numeric or annotation column\(s\).*S5/i.test(w)));
+
+  // 55 leading rows with only 1 numeric cell followed by valid 4-sample counts must still succeed
+  const sparsePrefix = Array.from({ length: 55 }, (_, i) => `SP_${i}\tNA\tNA\tNA\t21`);
+  const validBody = [
+    'G1\t10\t12\t900\t920',
+    'G2\t900\t920\t10\t12',
+    'G3\t200\t210\t205\t195',
+    'G4\t300\t310\t305\t295',
+    'G5\t400\t410\t405\t395',
+  ];
+  const design4 = 'sample\tcondition\nS1\tctrl\nS2\tctrl\nS3\ttrt\nS4\ttrt\n';
+  const deSparse = await analyzeDifferentialExpression(
+    ['gene\tS1\tS2\tS3\tS4', ...sparsePrefix, ...validBody].join('\n'),
+    design4,
+  );
+  assert.equal(deSparse.samples.length, 4);
+  assert.equal(deSparse.testedGeneCount, 5);
+});
+
+test('Volcano accepts 0-100 pct.1/pct.2 in R layout, and GWAS resolves BP=1 + leading NA rows and preserves SNP in analyzeGwasTable', async () => {
+  const pct100R = [
+    'p_val\tavg_log2FC\tpct.1\tpct.2\tp_val_adj',
+    'TP53\t0.001\t-2.5\t55\t20\t0.02',
+    'MYC\t0.002\t2.8\t80\t15\t0.03',
+    'ACTB\t0.500\t0.1\t95\t94\t0.80',
+  ].join('\n');
+  const pctRes = analyzeVolcanoTable(await parseDelimitedTable(pct100R));
+  assert.equal(pctRes.upCount, 1);
+  assert.equal(pctRes.downCount, 1);
+  assert.deepEqual(pctRes.points.map((pt) => pt.gene), ['TP53', 'MYC', 'ACTB']);
+
+  // Empty/unusable R-width table preserves "neither alignment yields valid numeric values"
+  await assert.rejects(
+    () => parseDelimitedTable('gene\tlog2FC\tpvalue\n1\tG1\tNA\tNA\n2\tG2\tNA\tNA\n'),
+    (err) => err instanceof GenomicsFormatError && /neither alignment yields valid numeric values/i.test(err.message),
+  );
+
+  // GWAS R-layout with 55 leading NA rows starting at BP=1 followed by genuine hits
+  const bp1NaPrefix = Array.from({ length: 55 }, (_, i) => `${i + 1}\trs${i + 1}\t2\t${i + 1}\tNA`);
+  const bp1Hits = [
+    '56\trsHit\t2\t200\t1e-8',
+    '57\trsOther\t2\t300\t0.001',
+  ];
+  const gwasRes = await analyzeGwasStream(['SNP\tCHR\tBP\tP', ...bp1NaPrefix, ...bp1Hits].join('\n'), { suggestiveP: 0.01 });
+  assert.equal(gwasRes.validRows, 2);
+  assert.equal(gwasRes.chromosomes.length, 1);
+  assert.equal(gwasRes.chromosomes[0].chrom, '2');
+  assert.deepEqual(gwasRes.topHits.map((h) => [h.snp, h.p]), [['rsHit', 1e-8], ['rsOther', 0.001]]);
+
+  // All-NA BP=1 prefix alone must refuse (must NOT fabricate 1 row with chrom="rs1")
+  await assert.rejects(
+    () => analyzeGwasStream(['SNP\tCHR\tBP\tP', ...bp1NaPrefix].join('\n')),
+    (err) => err instanceof GenomicsFormatError,
+  );
+
+  // Non-streaming analyzeGwasTable preserves SNP column over synthetic prepended id
+  const tableGwas = analyzeGwasTable(
+    await parseDelimitedTable('SNP\tCHR\tBP\tP\n1\trsA\t1\t1\t0.01\n2\trsB\t1\t1000\t0.05\n'),
+    { suggestiveP: 0.1 },
+  );
+  assert.equal(tableGwas.columns.snp, 'SNP');
+  assert.deepEqual(tableGwas.topHits.map((h) => [h.snp, h.p]), [['rsA', 0.01], ['rsB', 0.05]]);
 });

@@ -42,6 +42,7 @@ export function resolveSampleIdColumn(
     rStyleShifted = false,
     sampleHeaderRe = /^(?:sample|sample_?id|id|name|library|run|taxon|tip)$/i,
     minDirectHits = 1,
+    requireUnique = true,
   } = {},
 ) {
   const stats = headers.map((header, c) => {
@@ -82,8 +83,9 @@ export function resolveSampleIdColumn(
 
   if (rStyleShifted && stats.length > 1) {
     const col0 = stats[0];
-    const explicitCandidates = stats
-      .filter((s) => s.c > 0 && s.isExplicitHeader && s.unique && s.hits > 0)
+    const explicitHeaderCols = stats.filter((s) => s.c > 0 && s.isExplicitHeader);
+    const explicitCandidates = explicitHeaderCols
+      .filter((s) => (!requireUnique || s.unique) && s.hits > 0)
       .sort((a, b) => b.hits - a.hits || a.c - b.c);
     const bestExplicit = explicitCandidates[0] ?? null;
 
@@ -101,11 +103,20 @@ export function resolveSampleIdColumn(
       };
     }
 
-    // No explicit sample header matched: check whether col 0 (R row names) conflicts with another unique matching column
-    const otherUniqueMatches = stats
-      .filter((s) => s.c > 0 && s.unique && s.hits > 0 && !s.isSeqRowNum)
+    // No explicit sample header matched: check whether another non-row-number column matches
+    const otherMatches = stats
+      .filter((s) => s.c > 0 && (!requireUnique || s.unique) && s.hits > 0 && !s.isSeqRowNum)
       .sort((a, b) => b.hits - a.hits || a.c - b.c);
-    const bestOther = otherUniqueMatches[0] ?? null;
+    const bestOther = otherMatches[0] ?? null;
+
+    // Never fall back to synthetic sequential 1..N R row numbers when an explicit sample column exists
+    if (explicitHeaderCols.length > 0 && col0.isSeqRowNum) {
+      if (bestOther) {
+        return { idIdx: bestOther.c, ambiguous: false, conflictColumns: [] };
+      }
+      return { idIdx: explicitHeaderCols[0].c, ambiguous: false, conflictColumns: [] };
+    }
+
     if (col0.hits > 0) {
       if (bestOther && col0.isSeqRowNum && bestOther.hits >= col0.hits && !rowsAgreeOnMatched(0, bestOther.c)) {
         return {
@@ -133,7 +144,7 @@ export function resolveSampleIdColumn(
   let bestIdx = defaultIdx;
   let bestHits = defaultStat ? defaultStat.hits : 0;
   for (const s of stats) {
-    if (s.c === defaultIdx || !s.unique) continue;
+    if (s.c === defaultIdx || (requireUnique && !s.unique)) continue;
     if (s.hits > bestHits) {
       bestHits = s.hits;
       bestIdx = s.c;
@@ -357,7 +368,7 @@ export function probeMatrixColumns(
     const hasOnlyMissing = validNumCounts[j] === 0 && nonNumTextCounts[j] === 0;
     const isNonNumeric = nProbed > 0 && (
       nonNumTextCounts[j] > validNumCounts[j]
-      || (hasOnlyMissing && !isProtected)
+      || hasOnlyMissing
     );
     if (isNonNumeric) {
       nonNumericMask[j] = 1;

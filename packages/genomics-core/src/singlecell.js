@@ -2,6 +2,7 @@ import { GenomicsFormatError, GenomicsLimitError, readBoundedText, streamDecoded
 import {
   detectDelimitedSep,
   detectRStyleHeader,
+  isSequentialOneBasedIntegers,
   parseDecimalNumber,
   prependUniqueHeader,
   trimTrailingEmptyHeaders,
@@ -11,7 +12,7 @@ export const DEFAULT_MAX_MTX_ENTRIES = 30_000_000;
 export const DEFAULT_MAX_MTX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
 export const DEFAULT_MAX_MTX_LINE_BYTES = 1024 * 1024;
 
-const SUPPORTED_MTX_FIELDS = new Set(['real', 'integer', 'pattern']);
+const SUPPORTED_MTX_FIELDS = new Set(['real', 'integer', 'unsigned-integer', 'pattern']);
 const ID_HEADER_PATTERNS = [
   /^(?:barcode|cell|cell_?id|spot|spot_?id)$/i,
   /^(?:id|name)$/i,
@@ -164,7 +165,9 @@ export async function parseMatrixMarketStream(source, {
       }
       fieldType = parts[3] || 'real';
       if (!SUPPORTED_MTX_FIELDS.has(fieldType)) {
-        throw new GenomicsFormatError(`Unsupported MatrixMarket field type "${fieldType}"; expected real, integer, or pattern.`);
+        throw new GenomicsFormatError(
+          `Unsupported MatrixMarket field type "${fieldType}"; expected real, integer, unsigned-integer, or pattern.`,
+        );
       }
       const symmetry = parts[4] || 'general';
       if (symmetry !== 'general') {
@@ -404,7 +407,9 @@ export function parseMatrixMarket(text, {
       }
       fieldType = parts[3] || 'real';
       if (!SUPPORTED_MTX_FIELDS.has(fieldType)) {
-        throw new GenomicsFormatError(`Unsupported MatrixMarket field type "${fieldType}"; expected real, integer, or pattern.`);
+        throw new GenomicsFormatError(
+          `Unsupported MatrixMarket field type "${fieldType}"; expected real, integer, unsigned-integer, or pattern.`,
+        );
       }
       const symmetry = parts[4] || 'general';
       if (symmetry !== 'general') {
@@ -543,6 +548,9 @@ export function parseMatrixMarket(text, {
           curVal += bVals[idx];
           duplicateMerged += 1;
         } else {
+          if (!Number.isFinite(Math.fround(curVal))) {
+            throw new GenomicsFormatError('Aggregated MatrixMarket coordinate value overflows 32-bit float range.');
+          }
           outRowIdx[outCount] = r;
           outColIdx[outCount] = curCol;
           outValues[outCount] = curVal;
@@ -550,6 +558,9 @@ export function parseMatrixMarket(text, {
           curCol = bCols[idx];
           curVal = bVals[idx];
         }
+      }
+      if (!Number.isFinite(Math.fround(curVal))) {
+        throw new GenomicsFormatError('Aggregated MatrixMarket coordinate value overflows 32-bit float range.');
       }
       outRowIdx[outCount] = r;
       outColIdx[outCount] = curCol;
@@ -604,23 +615,32 @@ function isHeaderlessSpaceRangerPositions(lines, sep) {
   return true;
 }
 
-function resolveCompanionIdIndex(headers, lines, dataStart, sep, knownIds) {
+function resolveCompanionIdIndex(headers, lines, dataStart, sep, knownIds, { rStyleShifted = false } = {}) {
   const preferred = findHeaderByPriority(headers, ID_HEADER_PATTERNS);
   const fallbackIdx = preferred >= 0 ? preferred : 0;
   if (!knownIds || knownIds.size === 0) return fallbackIdx;
 
+  const probeEnd = Math.min(lines.length, dataStart + 200);
+  const probedRows = [];
+  for (let r = dataStart; r < probeEnd; r++) {
+    probedRows.push(splitDelimited(lines[r], sep));
+  }
+  const hasExplicitIdHeader = preferred > 0 && /^(?:barcode|cell|cell_?id|spot|spot_?id|id|name)$/i.test(headers[preferred] || '');
+  const skipSyntheticRowNums = rStyleShifted
+    && hasExplicitIdHeader
+    && isSequentialOneBasedIntegers(probedRows, 0, { limit: probedRows.length });
+
   const candidateIndices = [];
   for (let c = 0; c < headers.length; c++) {
+    if (skipSyntheticRowNums && c === 0) continue;
     if (c === fallbackIdx || ID_HEADER_PATTERNS.some((re) => re.test(headers[c] || '')) || c === 0) {
       if (!candidateIndices.includes(c)) candidateIndices.push(c);
     }
   }
-  const probeEnd = Math.min(lines.length, dataStart + 200);
   const countMatches = (colIdx) => {
     let hits = 0;
-    for (let r = dataStart; r < probeEnd; r++) {
-      const cols = splitDelimited(lines[r], sep);
-      if (knownIds.has(cols[colIdx])) hits += 1;
+    for (let r = 0; r < probedRows.length; r++) {
+      if (knownIds.has(probedRows[r][colIdx])) hits += 1;
     }
     return hits;
   };
@@ -654,6 +674,7 @@ function parseEmbeddingsTable(text, {
   let dataStart = 1;
   let scaleYBySqrt3 = false;
   let explicitCoords = true;
+  let rStyleShifted = false;
 
   if (isHeaderlessSpaceRangerPositions(lines, sep)) {
     headers = ['barcode', 'in_tissue', 'array_row', 'array_col', 'pxl_row_in_fullres', 'pxl_col_in_fullres'];
@@ -665,11 +686,12 @@ function parseEmbeddingsTable(text, {
     headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
     if (detectRStyleShift(lines, sep, headers)) {
       headers = prependUniqueHeader(headers, 'row_id', '_row_id').headers;
+      rStyleShifted = true;
       warnings.push('Detected R-style header without row-name column in coordinate table; shifted headers by 1.');
     }
   }
 
-  const idIdx = resolveCompanionIdIndex(headers, lines, dataStart, sep, knownIds);
+  const idIdx = resolveCompanionIdIndex(headers, lines, dataStart, sep, knownIds, { rStyleShifted });
   let xIdx = findHeaderByPriority(headers, X_COORD_PATTERNS);
   let yIdx = findHeaderByPriority(headers, Y_COORD_PATTERNS);
   const clusterIdx = findClusterColumn(headers);
@@ -753,10 +775,12 @@ function parseClusterAnnotationTable(text, { knownIds = null } = {}) {
   if (lines.length < 2) return null;
   const sep = detectSep(lines[0]);
   let headers = trimTrailingEmptyHeaders(splitDelimited(lines[0], sep));
+  let rStyleShifted = false;
   if (detectRStyleShift(lines, sep, headers)) {
     headers = prependUniqueHeader(headers, 'row_id', '_row_id').headers;
+    rStyleShifted = true;
   }
-  const idIdx = resolveCompanionIdIndex(headers, lines, 1, sep, knownIds);
+  const idIdx = resolveCompanionIdIndex(headers, lines, 1, sep, knownIds, { rStyleShifted });
   const clusterIdx = findClusterColumn(headers);
   if (clusterIdx < 0 || clusterIdx === idIdx) return null;
   const byId = new Map();
@@ -998,12 +1022,18 @@ export async function analyzeSingleCellDataset({
             curVal += geneNormVal[idx];
             duplicateMerged += 1;
           } else {
+            if (!Number.isFinite(Math.fround(curVal))) {
+              throw new GenomicsFormatError('Aggregated MatrixMarket coordinate value overflows 32-bit float range.');
+            }
             tmpCols[mLen] = curCol;
             tmpVals[mLen] = curVal;
             mLen += 1;
             curCol = geneCellIdx[idx];
             curVal = geneNormVal[idx];
           }
+        }
+        if (!Number.isFinite(Math.fround(curVal))) {
+          throw new GenomicsFormatError('Aggregated MatrixMarket coordinate value overflows 32-bit float range.');
         }
         tmpCols[mLen] = curCol;
         tmpVals[mLen] = curVal;
