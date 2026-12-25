@@ -62,23 +62,31 @@ export async function groupEchoes(files, readText = (f) => f.text()) {
 
 /** Pure session state for the loaded echoes and optional mask. */
 export function createSessionState() {
-  return { echoes: [], regressors: null, ignored: [], mask: null };
+  return { echoes: [], regressors: null, ignored: [], mask: null, maskVersion: 0 };
 }
 
-/** Commits newly loaded echoes and drops any previous scan's mask. */
-export function applyLoadedEchoes(state, grouped) {
+/**
+ * Commits newly loaded echoes. Drops a mask that belonged to the previous scan, while preserving
+ * any mask selected after the echo import started (`state.maskVersion !== maskVersionAtStart`).
+ */
+export function applyLoadedEchoes(state, grouped, { maskVersionAtStart = state.maskVersion } = {}) {
+  const preserveMask = state.maskVersion !== maskVersionAtStart;
+  const clearedMask = !preserveMask && state.mask !== null;
   return {
-    ...state,
-    echoes: grouped.echoes,
-    regressors: grouped.regressors,
-    ignored: grouped.ignored,
-    mask: null,
+    state: {
+      ...state,
+      echoes: grouped.echoes,
+      regressors: grouped.regressors,
+      ignored: grouped.ignored,
+      mask: preserveMask ? state.mask : null,
+    },
+    clearedMask,
   };
 }
 
 /** Sets or clears the optional brain mask on the current session. */
 export function applyMask(state, mask) {
-  return { ...state, mask: mask ?? null };
+  return { ...state, mask: mask ?? null, maskVersion: state.maskVersion + 1 };
 }
 
 /** One-line summary of the active echoes, regressors, optional mask and ignored files. */

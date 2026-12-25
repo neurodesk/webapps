@@ -213,6 +213,7 @@ async function loadFiles(files, signal) {
   importController?.abort();
   const controller = new AbortController();
   importController = controller;
+  const maskVersionAtStart = session.maskVersion;
   $("runButton").disabled = true;
   const abort = () => controller.abort(signal.reason);
   signal?.addEventListener("abort", abort, { once: true });
@@ -225,11 +226,13 @@ async function loadFiles(files, signal) {
     dataController.abort();
     dataController = new AbortController();
     clearOutputs();
-    session = applyLoadedEchoes(session, grouped);
+    const committed = applyLoadedEchoes(session, grouped, { maskVersionAtStart });
+    session = committed.state;
     echoes = session.echoes;
     regressors = session.regressors;
     ignoredFiles = session.ignored;
-    setMask(session.mask);
+    if (committed.clearedMask) setMask(null);
+    else maskFile = session.mask;
     $("echoTimes").value = grouped.echoTimes;
     renderFileInfo();
     $("dropZone").classList.add("has-files");

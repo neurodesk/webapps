@@ -196,10 +196,17 @@ test('staged input filename cannot collide with volume output stem and missing o
   assert.equal(missingOperand, "Command '-add' is missing an operand.");
 
   const unrelated = formatNiimathError(
-    new Error("niimath exited with code 134: ** failed to find header file for 'other.nii.gz'"),
-    classifyCommand('-add other.nii.gz'),
+    new Error("niimath exited with code 134: ** failed to find header file for 'otherimage.nii.gz'"),
+    classifyCommand('-add otherimage.nii.gz -mul -2'),
   );
-  assert.match(unrelated, /other\.nii\.gz/);
+  assert.match(unrelated, /otherimage\.nii\.gz/);
+  assert.doesNotMatch(unrelated, /Command '-2'/);
+
+  const missingAfterNegative = formatNiimathError(
+    new Error("niimath exited with code 134: ** failed to find header file for 'image.nii.gz'"),
+    classifyCommand('-mul -2 -add'),
+  );
+  assert.equal(missingAfterNegative, "Command '-add' is missing an operand.");
 });
 
 test('populateMoreCommands aligns the initial command input with dropdown option 0', async () => {

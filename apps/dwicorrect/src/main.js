@@ -39,6 +39,7 @@ import {
   outputNames,
   preprocSidecar,
   readGradients,
+  runOptionalCheck,
   shorelineArgs,
 } from "./pipeline.js";
 import { renderMotionReport } from "./report.js";
@@ -558,23 +559,25 @@ async function correct(signal) {
     };
     controller.signal.throwIfAborted();
     const summary = motionSummary({ parameters, movementRms, outlierMap });
-    let alignmentWarnings = [];
-    try {
-      const beforeData = readNiftiFrames(await decodeNiftiBuffer(await input.file.arrayBuffer())).data;
-      const alignment = assessCorrectionAlignment({
-        before: beforeData,
-        after: corrected.data,
-        voxels,
-        frames: corrected.frames,
-        bvals: input.bvals,
-        mask: maskData,
-        summary,
-      });
-      alignmentWarnings = alignment.warnings;
-      for (const warning of alignmentWarnings) log.log(`Warning: ${warning}`, "warn");
-    } catch (checkError) {
-      log.log(`Warning: alignment check could not run (${checkError?.message ?? checkError}).`, "warn");
-    }
+    const alignmentWarnings = await runOptionalCheck(
+      controller.signal,
+      async () => {
+        const beforeData = readNiftiFrames(await decodeNiftiBuffer(await input.file.arrayBuffer())).data;
+        controller.signal.throwIfAborted();
+        const alignment = assessCorrectionAlignment({
+          before: beforeData,
+          after: corrected.data,
+          voxels,
+          frames: corrected.frames,
+          bvals: input.bvals,
+          mask: maskData,
+          summary,
+        });
+        for (const warning of alignment.warnings) log.log(`Warning: ${warning}`, "warn");
+        return alignment.warnings;
+      },
+      (checkError) => log.log(`Warning: alignment check could not run (${checkError?.message ?? checkError}).`, "warn"),
+    );
     const sidecar = preprocSidecar({ input: sidecarInput, settings, args, field, fieldUnits, threads, seconds, mask: maskSource, version: APP.version, warnings: alignmentWarnings });
     rows.sidecar.file = textFile(`${JSON.stringify(sidecar, null, 2)}\n`, names.sidecar, "application/json");
     outputs = { rows, summary, warnings: alignmentWarnings, names };

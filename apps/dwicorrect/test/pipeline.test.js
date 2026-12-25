@@ -9,11 +9,13 @@ import {
   defaultSettings,
   describeGridDifference,
   describeSeries,
+  medianOf,
   motionSummary,
   multibandFactor,
   outliersTsv,
   outputNames,
   readGradients,
+  runOptionalCheck,
   shellOf,
   shorelineArgs,
 } from "../src/pipeline.js";
@@ -342,4 +344,47 @@ test("assessCorrectionAlignment warns when volumes correlate poorly after correc
   const flagged = assessCorrectionAlignment({ before: aligned, after: misaligned, voxels, frames, bvals, mask, summary: badSummary });
   assert.ok(flagged.warnings.length > 0, "expected residual misalignment warning");
   assert.match(flagged.warnings[0], /misalignment/i);
+});
+
+test("assessCorrectionAlignment uses the true median on even-sized shells and runOptionalCheck honors abort", async () => {
+  assert.ok(Math.abs(medianOf([0.8, 0.8, 0.8, 0.9, 0.9, 0.9]) - 0.85) < 1e-12);
+  assert.equal(medianOf([0.7, 0.85, 0.95]), 0.85);
+
+  const voxels = 64;
+  const frames = 7;
+  const bvals = [0, 1200, 1200, 1200, 1200, 1200, 1200];
+  const mask = new Uint8Array(voxels).fill(1);
+  const a = Float32Array.from({ length: voxels }, (_, i) => Math.sin(i * 0.7) * 100 + 200);
+  const b = Float32Array.from({ length: voxels }, (_, i) => a[i] + Math.cos(i * 1.9) * 115 + Math.sin(i * 3.1) * 40);
+  const evenShell = new Float32Array(voxels * frames);
+  evenShell.set(a, 0);
+  for (let v = 1; v <= 3; v++) evenShell.set(a, v * voxels);
+  for (let v = 4; v <= 6; v++) evenShell.set(b, v * voxels);
+  const res = assessCorrectionAlignment({ before: evenShell, after: evenShell, voxels, frames, bvals, mask, summary: [] });
+  assert.deepEqual(res.warnings, []);
+
+  // Cancelling during the async diagnostic check must reject instead of publishing outputs.
+  const controller = new AbortController();
+  const warnings = [];
+  await assert.rejects(
+    runOptionalCheck(
+      controller.signal,
+      async () => {
+        controller.abort(new DOMException("Cancelled", "AbortError"));
+        return ["should-not-publish"];
+      },
+      (err) => warnings.push(err),
+    ),
+    { name: "AbortError" },
+  );
+  assert.deepEqual(warnings, []);
+
+  // Non-abort failures log one warning and return [] so finished outputs are kept.
+  const kept = await runOptionalCheck(
+    new AbortController().signal,
+    async () => { throw new RangeError("out of memory"); },
+    (err) => warnings.push(err.message),
+  );
+  assert.deepEqual(kept, []);
+  assert.deepEqual(warnings, ["out of memory"]);
 });

@@ -4,16 +4,28 @@
 export const DEFAULTS = Object.freeze({ nshifts: 20, minW: 1, maxW: 3, axes: [0, 1] });
 
 /**
- * Counts non-finite (NaN or ±Infinity) voxels in `data` and replaces them with 0 in a clean copy
- * so the 2D FFT cannot propagate a single NaN across an entire slice. Refuses images with no
- * finite voxels, and returns `data` unchanged (zero copy) when every voxel is already finite.
+ * Counts non-finite (NaN or ±Infinity) voxels in `data` (per frame when `frames > 1`) and
+ * replaces them with 0 in a clean copy so the 2D FFT cannot propagate a single NaN across an
+ * entire slice. Refuses images with no finite voxels at all, reports 1-based `invalidFrames`
+ * whose voxels are all non-finite, and returns `data` unchanged (zero copy) when every voxel is
+ * already finite.
  */
-export function sanitizeNonFinite(data) {
+export function sanitizeNonFinite(data, frames = 1) {
+  const frameCount = Math.max(1, frames | 0);
+  const frameSize = data.length / frameCount;
   let nonFiniteCount = 0;
-  for (let i = 0; i < data.length; i++) {
-    if (!Number.isFinite(data[i])) nonFiniteCount++;
+  const invalidFrames = [];
+  for (let f = 0; f < frameCount; f++) {
+    const start = Math.floor(f * frameSize);
+    const end = Math.floor((f + 1) * frameSize);
+    let frameNonFinite = 0;
+    for (let i = start; i < end; i++) {
+      if (!Number.isFinite(data[i])) frameNonFinite++;
+    }
+    nonFiniteCount += frameNonFinite;
+    if (end > start && frameNonFinite === end - start) invalidFrames.push(f + 1);
   }
-  if (nonFiniteCount === 0) return { data, nonFiniteCount: 0 };
+  if (nonFiniteCount === 0) return { data, nonFiniteCount: 0, invalidFrames: [] };
   if (nonFiniteCount === data.length) {
     throw new Error("The image contains no finite voxels.");
   }
@@ -22,7 +34,19 @@ export function sanitizeNonFinite(data) {
     const value = data[i];
     clean[i] = Number.isFinite(value) ? value : 0;
   }
-  return { data: clean, nonFiniteCount };
+  return { data: clean, nonFiniteCount, invalidFrames };
+}
+
+/** Human-readable warning summarizing replaced non-finite voxels and any all-non-finite frames. */
+export function formatNonFiniteWarning(nonFiniteCount, invalidFrames = [], { tense = "past" } = {}) {
+  if (!nonFiniteCount) return "";
+  const base = tense === "future"
+    ? `${nonFiniteCount} non-finite voxel${nonFiniteCount === 1 ? "" : "s"} (will be treated as 0)`
+    : `${nonFiniteCount} non-finite voxel${nonFiniteCount === 1 ? "" : "s"} treated as 0`;
+  if (!invalidFrames.length) return base;
+  const label = invalidFrames.length === 1 ? `frame ${invalidFrames[0]} has` : `frames ${invalidFrames.join(", ")} have`;
+  const zeroText = tense === "future" ? "will be zero" : "are zero";
+  return `${base}; ${label} no finite voxels and ${zeroText}`;
 }
 
 /** @param source a Response, a Promise of one, an ArrayBuffer/TypedArray or a WebAssembly.Module */
@@ -39,7 +63,7 @@ export async function loadDegibbs(source) {
     const { nshifts, minW, maxW, axes } = { ...DEFAULTS, ...options };
     const length = dims[0] * dims[1] * dims[2] * frames;
     if (data.length !== length) throw new Error(`Expected ${length} voxels, received ${data.length}.`);
-    const { data: clean } = sanitizeNonFinite(data);
+    const { data: clean } = sanitizeNonFinite(data, frames);
     const bytes = length * 4;
     const input = wasm.alloc(bytes);
     const output = wasm.alloc(bytes);

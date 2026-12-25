@@ -14,6 +14,7 @@ import {
   isValidNifti1,
   parseNiftiHeader,
   readNiftiFrames,
+  sameNiftiGrid,
 } from '@neurodesk/webapp-components/file-io/nifti';
 import { binaryMask, readBrainMask } from '@neurodesk/webapp-components/file-io/brain-mask';
 import packageJson from '../package.json' with { type: 'json' };
@@ -25,6 +26,7 @@ import {
   assessCorrectionAlignment,
   confoundsTsv,
   defaultSettings,
+  describeGridDifference,
   describeSeries,
   fieldmapSidecar,
   meanB0Data,
@@ -276,6 +278,7 @@ export async function correctDwi({
       writeFile(join(workDir, SESSION.index), `${Array(dwiFrames.frames).fill(1).join(' ')}\n`, 'utf8'),
     ]);
 
+    const inputWarnings = [];
     let fieldMode = 'none';
     let fieldBytesGz = null;
     let fieldSidecarObj = null;
@@ -296,14 +299,11 @@ export async function correctDwi({
       const revSide = reverseSidecar ? JSON.parse(await readFile(reverseSidecar, 'utf8')) : null;
       const revPe = revSide?.PhaseEncodingDirection ?? null;
       if (!revPe || isReversePair(pe, revPe)) {
-        onProgress('Estimating susceptibility field from reverse-PE b0 (PyHySCO)');
         const revBuf = await readNifti(reverse, 'reverse-PE b0');
+        const revHeader = parseNiftiHeader(revBuf);
         const revFrames = readNiftiFrames(revBuf);
-        if (
-          revFrames.dims[0] === dwiFrames.dims[0]
-          && revFrames.dims[1] === dwiFrames.dims[1]
-          && revFrames.dims[2] === dwiFrames.dims[2]
-        ) {
+        if (sameNiftiGrid(revBuf, dwiBuffer, 0.01)) {
+          onProgress('Estimating susceptibility field from reverse-PE b0 (PyHySCO)');
           const revMean = meanB0Data(revFrames.data, voxels, revFrames.frames, null);
           const { pyhysco } = await loadSdcCpu(await readFile(resolveSdcWasmPath()));
           const out = pyhysco(meanB0, revMean, dwiFrames.dims, voxelSizes(dwiHeader.affine), {
@@ -315,6 +315,14 @@ export async function correctDwi({
           await writeFile(join(workDir, SESSION.field), fieldBytesGz);
           fieldSidecarObj = fieldmapSidecar({ pe, readout, reverse: basename(reverse), version: packageJson.version });
           fieldMode = 'estimated';
+        } else {
+          const reason = describeGridDifference(
+            { dims: revFrames.dims, affine: revHeader.affine },
+            { dims: dwiFrames.dims, affine: dwiHeader.affine },
+          );
+          const warning = `Reverse-PE b0 ${basename(reverse)} not used (${reason}).`;
+          onProgress(`Warning: ${warning}`);
+          inputWarnings.push(warning);
         }
       }
     }
@@ -351,6 +359,7 @@ export async function correctDwi({
       parametersText,
     });
     for (const warning of alignment.warnings) onProgress(`Warning: ${warning}`);
+    const allWarnings = [...inputWarnings, ...alignment.warnings];
     const correctedMeanB0 = meanB0Data(correctedFrames.data, voxels, correctedFrames.frames, bvals);
     const correctedMeanB0Gz = gzipSync(
       new Uint8Array(createNiftiFromData(Float32Array.from(correctedMeanB0), dwiBuffer, { dims: correctedFrames.dims })),
@@ -378,7 +387,7 @@ export async function correctDwi({
         Threads: threads,
         Seconds: seconds,
         CommandLine: `shoreline ${args.join(' ')}`,
-        ...(alignment.warnings.length ? { Warnings: alignment.warnings } : {}),
+        ...(allWarnings.length ? { Warnings: allWarnings } : {}),
       },
     };
 
@@ -421,7 +430,7 @@ export async function correctDwi({
         max_rms_mm: Number(maxRmsMm.toFixed(4)),
         elapsed_s: seconds,
       },
-      ...(alignment.warnings.length ? { warnings: alignment.warnings } : {}),
+      ...(allWarnings.length ? { warnings: allWarnings } : {}),
       artifacts,
     };
 

@@ -274,6 +274,57 @@ export function shellLeaveOneOutCorrelations(data, voxels, frames, bvals, mask) 
   return out;
 }
 
+export function describeGridDifference(entry, dwi) {
+  if (!entry.dims || !dwi.dims) return 'grid differs from DWI';
+  if (entry.dims.join() !== dwi.dims.join()) {
+    return `dimensions ${entry.dims.join('×')} differ from DWI ${dwi.dims.join('×')}; resample to the DWI grid`;
+  }
+  if (!entry.affine || !dwi.affine) return 'affine differs from DWI; resample to the DWI grid';
+  const world = (a, [i, j, k]) => [
+    a[0][0] * i + a[0][1] * j + a[0][2] * k + a[0][3],
+    a[1][0] * i + a[1][1] * j + a[1][2] * k + a[1][3],
+    a[2][0] * i + a[2][1] * j + a[2][2] * k + a[2][3],
+  ];
+  let maxCornerMm = 0;
+  for (const i of [0, Math.max(0, dwi.dims[0] - 1)]) {
+    for (const j of [0, Math.max(0, dwi.dims[1] - 1)]) {
+      for (const k of [0, Math.max(0, dwi.dims[2] - 1)]) {
+        const p = world(entry.affine, [i, j, k]);
+        const q = world(dwi.affine, [i, j, k]);
+        const distance = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        if (distance > maxCornerMm) maxCornerMm = distance;
+      }
+    }
+  }
+  let maxAngleDeg = 0;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const n1 = Math.hypot(entry.affine[0][axis], entry.affine[1][axis], entry.affine[2][axis]);
+    const n2 = Math.hypot(dwi.affine[0][axis], dwi.affine[1][axis], dwi.affine[2][axis]);
+    if (n1 > 0 && n2 > 0) {
+      const dot = (entry.affine[0][axis] * dwi.affine[0][axis] + entry.affine[1][axis] * dwi.affine[1][axis] + entry.affine[2][axis] * dwi.affine[2][axis]) / (n1 * n2);
+      const angle = (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
+      if (angle > maxAngleDeg) maxAngleDeg = angle;
+    }
+  }
+  const parts = [];
+  if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}°`);
+  const cornerText = maxCornerMm >= 0.1
+    ? maxCornerMm.toFixed(1)
+    : maxCornerMm >= 0.01
+      ? maxCornerMm.toFixed(2)
+      : maxCornerMm > 0
+        ? maxCornerMm.toFixed(3)
+        : '0';
+  parts.push(`up to ${cornerText} mm`);
+  return `grid differs from DWI (${parts.join(', ')}); resample to the DWI grid`;
+}
+
+export function medianOf(sorted) {
+  if (!sorted.length) return 0;
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 export function assessCorrectionAlignment({ before, after, voxels, frames, bvals, mask, parametersText }) {
   const beforeMap = before ? shellLeaveOneOutCorrelations(before, voxels, frames, bvals, mask) : new Map();
   const afterMap = shellLeaveOneOutCorrelations(after, voxels, frames, bvals, mask);
@@ -287,7 +338,7 @@ export function assessCorrectionAlignment({ before, after, voxels, frames, bvals
   let minAfterR = 1;
   for (const entries of byShell.values()) {
     const sorted = entries.map((e) => e.r).sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
+    const median = medianOf(sorted);
     for (const entry of entries) {
       if (entry.r < minAfterR) minAfterR = entry.r;
       const rBefore = beforeMap.get(entry.volume)?.r;

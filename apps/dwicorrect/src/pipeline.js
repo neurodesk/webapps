@@ -529,6 +529,30 @@ export function shellLeaveOneOutCorrelations(data, voxels, frames, bvals, mask) 
   return out;
 }
 
+export function medianOf(sorted) {
+  if (!sorted.length) return 0;
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Runs an optional post-processing diagnostic check: honors cancellation (never swallowing
+ * AbortError or returning after abort), while turning non-abort failures into a warning so
+ * finished outputs are preserved.
+ */
+export async function runOptionalCheck(signal, task, onWarn) {
+  signal?.throwIfAborted();
+  let result = [];
+  try {
+    result = await task();
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    onWarn?.(error);
+  }
+  signal?.throwIfAborted();
+  return result;
+}
+
 /**
  * Checks post-correction within-shell alignment.
  * Flags volumes whose leave-one-out shell correlation dropped after correction
@@ -549,7 +573,7 @@ export function assessCorrectionAlignment({ before, after, voxels, frames, bvals
   let minAfterR = 1;
   for (const entries of byShell.values()) {
     const sorted = entries.map((e) => e.r).sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
+    const median = medianOf(sorted);
     for (const entry of entries) {
       if (entry.r < minAfterR) minAfterR = entry.r;
       const rBefore = beforeMap.get(entry.volume)?.r;

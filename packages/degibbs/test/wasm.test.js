@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { loadDegibbs, sanitizeNonFinite, sliceAxes } from "../src/wasm.js";
+import { formatNonFiniteWarning, loadDegibbs, sanitizeNonFinite, sliceAxes } from "../src/wasm.js";
+import { derivativeSidecar } from "../src/outputs.js";
 
 const { degibbs } = await loadDegibbs(readFileSync(new URL("../src/degibbs.wasm", import.meta.url)));
 
@@ -54,6 +55,17 @@ test("non-finite voxels are treated as 0 without wiping out the slice, and all-n
   assert.ok(out.every(Number.isFinite), "output must have no NaN/Inf voxels");
   // Slice 0 must match clean slice 1 since the 3 NaNs were on background voxels that became 0.
   assert.deepEqual(out.subarray(0, sliceLen), out.subarray(sliceLen));
+
+  // One completely non-finite frame in a multi-frame image is named in invalidFrames and warning, while keeping the valid frame.
+  const twoFrames = new Float32Array(sliceLen * dims[2] * 2);
+  twoFrames.set(data, 0);
+  twoFrames.fill(Number.NaN, sliceLen * dims[2]);
+  const partial = sanitizeNonFinite(twoFrames, 2);
+  assert.deepEqual(partial.invalidFrames, [2]);
+  assert.match(formatNonFiniteWarning(partial.nonFiniteCount, partial.invalidFrames), /frame 2 has no finite voxels/);
+  const partialSidecar = derivativeSidecar(null, { nonFiniteReplaced: partial.nonFiniteCount, invalidFrames: partial.invalidFrames });
+  assert.deepEqual(partialSidecar.InvalidFrames, [2]);
+  assert.match(partialSidecar.Description, /frame 2 had no finite voxels/);
 
   // All-NaN input is refused clearly.
   const allNan = new Float32Array(sliceLen * dims[2]).fill(Number.NaN);

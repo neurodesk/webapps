@@ -6,11 +6,15 @@ export function createStagedInputFile(buffer) {
 
 export function formatNiimathError(error, spec) {
   const message = error instanceof Error ? error.message : String(error ?? '');
-  if (spec?.outName && message.includes(spec.outName)) {
-    const lastOp = [...(spec.commands ?? [])].reverse().find((token) => token.startsWith('-'));
-    return lastOp
-      ? `Command '${lastOp}' is missing an operand.`
-      : 'Command is missing an operand.';
+  if (spec?.outName) {
+    const escaped = spec.outName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const mentionsStagedOutput = new RegExp(`(?:^|[\\s'"])${escaped}(?:$|[\\s'":,])`).test(message);
+    if (mentionsStagedOutput) {
+      const lastOp = [...(spec.commands ?? [])].reverse().find((token) => /^-[A-Za-z]/.test(token));
+      return lastOp
+        ? `Command '${lastOp}' is missing an operand.`
+        : 'Command is missing an operand.';
+    }
   }
   return message;
 }

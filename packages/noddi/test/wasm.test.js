@@ -163,8 +163,9 @@ test('describe agrees with dtiFit and noddiModel on kernel shell-rounding edge c
   // 3. 5 b0 + 15x955 + 15x1045: JS clusters two groups (gap 90 > 50) but kernel rounds both to 1000 and refuses NODDI.
   const wide1000 = makeTable([...Array(5).fill(0), ...Array(15).fill(955), ...Array(15).fill(1045)]);
   const d3 = noddi.describe(wide1000.bvals, wide1000.bvecs);
-  assert.match(d3.noddiError, /two or more non-zero b-value shells/);
-  assert.throws(() => noddi.noddiModel(wide1000.bvals, wide1000.bvecs), /two or more non-zero b-value shells/);
+  assert.deepEqual(d3.shells, [950, 1050]);
+  assert.equal(d3.noddiError, 'b950 and b1050 are closer than the kernel can separate and count as one shell; NODDI needs two.');
+  assert.throws(() => noddi.noddiModel(wide1000.bvals, wide1000.bvecs), /b950 and b1050 are closer than the kernel can separate/);
 });
 
 test('noddiModel fits a multi-shell voxel and skips masked voxels', () => {

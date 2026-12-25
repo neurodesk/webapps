@@ -63,18 +63,32 @@ test("sidecar EchoTime written in milliseconds (>= 1) is interpreted as millisec
   );
 });
 
-test("loading new echoes clears any previous mask and shows an active mask in the input summary", async () => {
+test("loading new echoes clears an older mask, preserves a mask selected during import, and shows active masks in the summary", async () => {
   const scanA = await groupEchoes([file("a1.nii.gz"), file("a2.nii.gz"), file("a3.nii.gz")]);
   const scanB = await groupEchoes([file("b1.nii.gz"), file("b2.nii.gz"), file("b3.nii.gz")]);
+  const scanC = await groupEchoes([file("c1.nii.gz"), file("c2.nii.gz"), file("c3.nii.gz")]);
 
   let session = createSessionState();
-  session = applyLoadedEchoes(session, scanA);
-  session = applyMask(session, file("brain_mask.nii.gz"));
-  assert.equal(session.mask?.name, "brain_mask.nii.gz");
-  assert.match(formatFileSummary(session), /mask brain_mask\.nii\.gz/);
+  session = applyLoadedEchoes(session, scanA).state;
+  session = applyMask(session, file("mask_A.nii.gz"));
+  assert.equal(session.mask?.name, "mask_A.nii.gz");
+  assert.match(formatFileSummary(session), /mask mask_A\.nii\.gz/);
 
-  session = applyLoadedEchoes(session, scanB);
+  // Loading scan B clears scan A's mask when no new mask was chosen during import.
+  const bStartVersion = session.maskVersion;
+  const loadedB = applyLoadedEchoes(session, scanB, { maskVersionAtStart: bStartVersion });
+  assert.equal(loadedB.clearedMask, true);
+  session = loadedB.state;
   assert.equal(session.mask, null);
   assert.doesNotMatch(formatFileSummary(session), /mask/);
   assert.deepEqual(session.echoes.map((e) => e.file.name), ["b1.nii.gz", "b2.nii.gz", "b3.nii.gz"]);
+
+  // Selecting mask_C while scan C is still importing must be preserved when scan C commits.
+  const cStartVersion = session.maskVersion;
+  session = applyMask(session, file("mask_C.nii.gz"));
+  const loadedC = applyLoadedEchoes(session, scanC, { maskVersionAtStart: cStartVersion });
+  assert.equal(loadedC.clearedMask, false);
+  session = loadedC.state;
+  assert.equal(session.mask?.name, "mask_C.nii.gz");
+  assert.match(formatFileSummary(session), /mask mask_C\.nii\.gz/);
 });

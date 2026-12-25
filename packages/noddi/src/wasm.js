@@ -89,11 +89,19 @@ export async function loadNoddi(source) {
       if (wasm.describe(b.ptr, v.ptr, g.n) !== 0) throw new Error(text());
       const kernel = JSON.parse(text());
       const js = describeShells(Array.from(g.bvals));
+      let noddiError = js.noddiError;
+      if (!noddiError && kernel.noddiError) {
+        const names = js.shells.map((bVal) => `b${bVal}`);
+        const list = names.length > 2
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : names.join(' and ');
+        noddiError = `${list} are closer than the kernel can separate and count as one shell; NODDI needs two.`;
+      }
       return {
         ...kernel,
         shells: js.shells,
         shellCounts: js.shellCounts,
-        noddiError: js.noddiError ?? kernel.noddiError,
+        noddiError,
       };
     } finally {
       b.free();

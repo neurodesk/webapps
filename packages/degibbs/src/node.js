@@ -8,7 +8,7 @@ import { createNiftiFromData, createNiftiHeaderFromVolume, decodeNiftiBuffer, re
 import packageJson from '../package.json' with { type: 'json' };
 import { sidecarText } from '@neurodesk/webapp-components/file-io/bids-derivatives';
 import { derivativeSidecar, outputNames } from './outputs.js';
-import { DEFAULTS, loadDegibbs, sanitizeNonFinite, sliceAxes } from './wasm.js';
+import { DEFAULTS, formatNonFiniteWarning, loadDegibbs, sanitizeNonFinite, sliceAxes } from './wasm.js';
 
 // The web app's slice-axes choices (automation.json `sliceAxes`).
 export const AXES = Object.freeze(['0,1', '0,2', '1,2']);
@@ -122,7 +122,7 @@ export async function removeRinging({ input, output, bval, bvec, json, axes, nsh
   const sliceAxesUsed = parseAxes(axes, sidecar);
   const buffer = await decodeNiftiBuffer(await readFile(input));
   const frames = readNiftiFrames(buffer);
-  const { data: cleanData, nonFiniteCount } = sanitizeNonFinite(frames.data);
+  const { data: cleanData, nonFiniteCount, invalidFrames } = sanitizeNonFinite(frames.data, frames.frames);
   const started = performance.now();
   const corrected = await correct({ ...frames, data: cleanData }, sliceAxesUsed, settings, onProgress);
   const names = outputNames(basename(input));
@@ -131,12 +131,14 @@ export async function removeRinging({ input, output, bval, bvec, json, axes, nsh
   for (const role of ['bval', 'bvec']) {
     if (paired[role]) written.push({ role, name: names[role], bytes: await readFile(paired[role]) });
   }
-  written.push({ role: 'sidecar', name: names.sidecar, bytes: Buffer.from(sidecarText(derivativeSidecar(sidecar, { nonFiniteReplaced: nonFiniteCount }))) });
+  written.push({ role: 'sidecar', name: names.sidecar, bytes: Buffer.from(sidecarText(derivativeSidecar(sidecar, { nonFiniteReplaced: nonFiniteCount, invalidFrames }))) });
   await mkdir(destination, { recursive: true });
   for (const file of written) await writeAtomically(join(destination, file.name), file.bytes);
+  const warning = formatNonFiniteWarning(nonFiniteCount, invalidFrames);
   return {
     output: destination,
     files: written.map(({ role, name }) => ({ role, name })),
+    ...(warning ? { warnings: [warning] } : {}),
     provenance: {
       app: `degibbs command line ${packageJson.version}`,
       method: 'mrdegibbs-3.0.8-port',
@@ -144,6 +146,7 @@ export async function removeRinging({ input, output, bval, bvec, json, axes, nsh
       ...settings,
       volumes: frames.frames,
       ...(nonFiniteCount > 0 ? { nonFiniteVoxelsReplaced: nonFiniteCount } : {}),
+      ...(invalidFrames.length > 0 ? { invalidFrames } : {}),
       seconds: Math.round((performance.now() - started) / 100) / 10,
     },
   };
