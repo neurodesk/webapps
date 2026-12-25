@@ -155,7 +155,7 @@ esac
 const APPTAINER: &str = r#"#!/bin/sh
 [ "$1 $2" = 'exec --containall' ] || exit 9
 while [ "$1" = "${1%.simg}" ]; do
-  case "$1" in *:/job) out=${1%:/job}/out ;; esac
+  case "$1" in *:/job) job=${1%:/job}; out=$job/out ;; esac
   shift
 done
 if [ "$(basename "$1")" = refused.simg ]; then
@@ -166,7 +166,13 @@ if [ "$(basename "$1")" = refused.simg ]; then
   exit 255
 fi
 [ "$(basename "$1")" != hangs.simg ] || exec sleep 60
-[ "$2" != true ] || exit 0
+if [ "$(basename "$1")" = noisy.simg ]; then
+  echo 'ERROR: at first'; yes | head -n 5000; echo 'at last'; exit 1
+fi
+if [ "$2" = true ]; then
+  : > "$job/left by the image"
+  [ "$(ls -A "$job")" = 'left by the image' ]; exit
+fi
 case "$(basename "$1")" in
   works.simg) echo volume > "$out/volume.nii.gz" ;;
   killed.simg) echo '2026-01-01 10:00:00 [INFO] NeSVoR training starts.'; exit 137 ;;
@@ -418,6 +424,24 @@ async fn the_check_of_apptainer_ends_when_apptainer_hangs() {
     let check = apptainer::start(&config, limit);
     let start = tokio::time::timeout(Duration::from_secs(30), check).await;
     assert_eq!(start.unwrap(), Start::Unknown(limit));
+}
+
+#[tokio::test]
+async fn the_check_of_apptainer_shows_the_image_no_file_of_the_server() {
+    stand_ins();
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(data.path().join("token"), CODE).unwrap();
+    let mut config = ServeConfig::simulated(data.path().to_path_buf(), CODE);
+    // Of a long output, only the end is kept.
+    let noisy = Start::Fails("at last".into());
+    for (image, expected) in [("works", Start::Works), ("noisy", noisy)] {
+        config.image = format!("/images/{image}.simg");
+        let start = apptainer::start(&config, Duration::from_secs(30)).await;
+        assert_eq!(start, expected);
+        let files = std::fs::read_dir(data.path()).unwrap();
+        let files: Vec<_> = files.map(|file| file.unwrap().file_name()).collect();
+        assert_eq!(files, ["token"], "{image}");
+    }
 }
 
 #[tokio::test]

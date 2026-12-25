@@ -1,5 +1,6 @@
 //! `apptainer exec` runner.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,11 +52,24 @@ pub enum Start {
 pub const START_FIX: &str = "run the server where Apptainer may create isolated containers, which \
      is often not allowed inside another container, or use --runner docker";
 
-/// Runs `true` in the image as a job would run its tool.
+/// Runs `true` in the image as a job would run its tool, with an empty folder in
+/// place of the job's: the image must not see the files of the server.
 pub async fn start(config: &ServeConfig, limit: Duration) -> Start {
+    let folder = format!("apptainer-check-{}", crate::api::new_job_id());
+    let folder = config.data_dir.join(folder);
+    if let Err(error) = std::fs::create_dir(&folder) {
+        return Start::Fails(format!("cannot create {}: {error}", folder.display()));
+    }
+    let start = start_with(config, &folder, limit).await;
+    let _ = std::fs::remove_dir_all(&folder);
+    start
+}
+
+async fn start_with(config: &ServeConfig, folder: &Path, limit: Duration) -> Start {
+    /// Lines of the output that are kept for the message.
+    const LAST: usize = 100;
     let argv = ["true".to_string()];
-    let image = Path::new(&config.image);
-    let args = exec_args(image, !config.cpu, &config.data_dir, &argv);
+    let args = exec_args(Path::new(&config.image), !config.cpu, folder, &argv);
     let (sink, mut printed) = tokio::sync::mpsc::unbounded_channel();
     let cancel = CancellationToken::new();
     let context = RunContext {
@@ -65,24 +79,29 @@ pub async fn start(config: &ServeConfig, limit: Duration) -> Start {
         detach: CancellationToken::new(),
     };
     let run = run_process("apptainer", &args, context, KillStrategy::Apptainer);
-    tokio::pin!(run);
-    let outcome = tokio::select! {
-        outcome = &mut run => outcome,
-        _ = tokio::time::sleep(limit) => {
-            cancel.cancel();
-            run.await
+    let late = tokio::time::sleep(limit);
+    tokio::pin!(run, late);
+    let mut last = VecDeque::new();
+    let mut keep = |line: String| {
+        last.truncate(LAST - 1);
+        last.push_front(line);
+    };
+    let outcome = loop {
+        tokio::select! {
+            outcome = &mut run => break outcome,
+            Some(line) = printed.recv() => keep(line),
+            _ = &mut late, if !cancel.is_cancelled() => cancel.cancel(),
         }
     };
+    while let Ok(line) = printed.try_recv() {
+        keep(line);
+    }
     match outcome {
         Ok(RunOutcome::Exited(0)) => Start::Works,
         Ok(RunOutcome::Cancelled) => Start::Unknown(limit),
         Ok(_) => {
-            let mut output = String::new();
-            while let Ok(line) = printed.try_recv() {
-                output.push_str(&line);
-                output.push('\n');
-            }
-            Start::Fails(detect::said(&output))
+            let output: Vec<String> = last.into_iter().rev().collect();
+            Start::Fails(detect::said(&output.join("\n")))
         }
         Err(error) => Start::Fails(error.to_string()),
     }
