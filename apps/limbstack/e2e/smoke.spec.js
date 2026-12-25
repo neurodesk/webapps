@@ -201,14 +201,16 @@ test.describe("LimbStack MRI", () => {
     };
     const labels = () => downloadOutput(page, '#resultList [data-stage="labels"] .nd-download-btn')
       .then(({ bytes }) => Buffer.from(gunzipSync(new Uint8Array(bytes))).toString("base64"));
-    const edit = async (stage, from, to) => {
+    // Each edit paints a line at its own height, so that every edit changes other voxels
+    const edit = async (stage, height) => {
       await page.locator(`#resultList [data-stage="${stage}"]`).getByRole("button", { name: "Edit" }).click();
       await expect(page.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 10_000 });
       await page.locator('.nd-view-tab[data-view="coronal"]').click();
-      const { x, y, width, height } = await page.locator("#gl1").boundingBox();
-      await page.mouse.move(x + width * from, y + height * from);
+      const canvas = await page.locator("#gl1").boundingBox();
+      const y = canvas.y + canvas.height * height;
+      await page.mouse.move(canvas.x + canvas.width * 0.3, y);
       await page.mouse.down();
-      await page.mouse.move(x + width * to, y + height * to, { steps: 12 });
+      await page.mouse.move(canvas.x + canvas.width * 0.7, y, { steps: 12 });
       await page.mouse.up();
       await page.getByRole("button", { name: "Apply" }).click();
     };
@@ -224,12 +226,12 @@ test.describe("LimbStack MRI", () => {
     await page.locator("#trackScale").selectOption("0.25");
     await run(() => page.locator("#runButton").click());
     const original = await labels();
-    await edit("labels", 0.1, 0.7);
+    await edit("labels", 0.3);
     await expect(status).toContainText("Tractography updated", { timeout: 120_000 });
     const edited = await labels();
     expect(edited).not.toBe(original);
 
-    await run(() => edit("body-mask", 0.2, 0.6));
+    await run(() => edit("body-mask", 0.4));
     expect(await labels() === edited, "a body mask edit keeps the label edit").toBe(true);
 
     await page.locator("#cancelButton").evaluate((button) => {
@@ -239,7 +241,7 @@ test.describe("LimbStack MRI", () => {
         button.click();
       }).observe(button, { attributes: true });
     });
-    await edit("labels", 0.25, 0.8);
+    await edit("labels", 0.5);
     await expect(status).toHaveText("Tractography cancelled (your label edits are kept)", { timeout: 30_000 });
     await run(() => page.locator("#runButton").click());
     const editedTwice = await labels();
@@ -253,7 +255,7 @@ test.describe("LimbStack MRI", () => {
         throw new Error("Re-tracking failed");
       };
     });
-    await edit("labels", 0.3, 0.6);
+    await edit("labels", 0.7);
     await expect(status).toHaveText("Re-tracking failed (your label edits are kept)", { timeout: 30_000 });
     await expect(page.locator("#retrackButton")).toBeDisabled(); // its worker still has the labels from before the edit
     await page.locator("#bodyPart").selectOption("thigh");
