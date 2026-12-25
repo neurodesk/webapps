@@ -72,6 +72,7 @@ try {
   check(run.status === 0, `cartilage-t1rho exited 0 (got ${run.status}: ${run.stderr?.trim() ?? ''})`);
   if (run.status === 0) {
     const rep = JSON.parse(await readFile(repPath, 'utf8'));
+    check(rep.schemaVersion === 1 && rep.app === 'cartilage-t1rho' && rep.operation === 'analyze', 'report includes standard scanner envelope');
     const tArt = rep.artifacts.find((a) => a.role === 'relaxation_time_ms');
     const csvArt = rep.artifacts.find((a) => a.role === 'metrics');
     check(Boolean(tArt && csvArt), 'report includes relaxation_time_ms and metrics');

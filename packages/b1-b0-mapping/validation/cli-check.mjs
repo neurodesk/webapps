@@ -73,6 +73,7 @@ try {
   runCli([imgPath, outDir, '--mode', 'b1_afi', '--nominal-flip-deg', '60', '--tr1-ms', '20', '--tr2-ms', '100', '--smoothing-fwhm-mm', '0', '--report', reportPath]);
 
   const rep = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.ok(rep.schemaVersion === 1 && rep.app === 'b1-b0-mapping' && rep.operation === 'analyze', 'report includes standard scanner envelope');
   const byRole = new Map(rep.artifacts.map((a) => [a.role, a.path]));
   for (const role of ['b1_relative', 'b1_raw', 'usable_mask', 'validity_mask', 'metrics', 'provenance']) {
     assert.ok(byRole.has(role), `missing ${role}`);

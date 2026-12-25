@@ -77,6 +77,7 @@ try {
   check(run.status === 0, `r2star-iron exited 0 (got ${run.status}: ${run.stderr?.trim() ?? ''})`);
   if (run.status === 0) {
     const rep = JSON.parse(await readFile(repPath, 'utf8'));
+    check(rep.schemaVersion === 1 && rep.app === 'r2star-iron' && rep.operation === 'analyze', 'report includes standard scanner envelope');
     const r2Art = rep.artifacts.find((a) => a.role === 'r2star_s1');
     const t2Art = rep.artifacts.find((a) => a.role === 't2star_ms');
     const licArt = rep.artifacts.find((a) => a.role === 'lic_mg_g');
