@@ -14,6 +14,33 @@ export const MONTAGE_EXTENSIONS = ['.mtg'];
 
 const baseName = (filename) => filename.slice(0, filename.lastIndexOf('.'));
 
+/**
+ * Extracts the referenced binary data filename (basename) from a BrainVision .vhdr header's
+ * [Common Infos] DataFile entry, or returns null when absent.
+ */
+export function parseVhdrDataFile(text) {
+  let section = '';
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith(';')) continue;
+    if (line.startsWith('[')) {
+      section = line.slice(1, -1);
+      continue;
+    }
+    if (section !== 'Common Infos') continue;
+    const eqIndex = line.indexOf('=');
+    if (eqIndex === -1) continue;
+    const key = line.slice(0, eqIndex).trim();
+    if (key.toLowerCase() === 'datafile') {
+      const value = line.slice(eqIndex + 1).trim();
+      if (!value) return null;
+      const leaf = value.split(/[\\/]/).pop()?.trim() ?? '';
+      return leaf || null;
+    }
+  }
+  return null;
+}
+
 // Builds the format entry for a recording stored in one file (e.g. .edf, .trc): the file's
 // extension is the only thing that differs, so nothing has to be renamed per format
 function singleFileFormat({ name, extension, load }) {
@@ -130,6 +157,33 @@ export function checkEegFiles(files) {
 }
 
 /**
+ * Resolves a synchronous checkEegFiles() warning by inspecting header metadata when available.
+ * For BrainVision pairs with differing base names (e.g. test_units.vhdr + test.eeg), accepts the
+ * pair when the .vhdr [Common Infos] DataFile field names the supplied .eeg file.
+ */
+export async function resolveEegFileCheck(files, initialCheck = checkEegFiles(files)) {
+  if (initialCheck.complete || !initialCheck.warning) return initialCheck;
+  const vhdr = files.find((f) => f.name.toLowerCase().endsWith('.vhdr'));
+  const eeg = files.find((f) => f.name.toLowerCase().endsWith('.eeg'));
+  if (!vhdr || !eeg || typeof vhdr.text !== 'function') return initialCheck;
+  try {
+    const referenced = parseVhdrDataFile(await vhdr.text());
+    if (referenced && referenced === eeg.name) {
+      return { ...initialCheck, complete: true, warning: null };
+    }
+    if (referenced) {
+      return {
+        ...initialCheck,
+        warning: `Name mismatch — header (.vhdr) expects "${referenced}" rather than "${eeg.name}".\nDrop the correct matching file to replace.`,
+      };
+    }
+  } catch {
+    // Keep the synchronous mismatch warning if the header text cannot be read
+  }
+  return initialCheck;
+}
+
+/**
  * Loads an EEG recording with the first format whose validate() reports a complete file set.
  * Call checkEegFiles first if you need to tell the user what's missing; this function only
  * reports that no format matched.
@@ -143,10 +197,23 @@ export function checkEegFiles(files) {
 export function detectAndLoadEEG(files) {
   // find the first format that has all required files present
   const format = EEG_FORMATS.find((f) => f.validate(files).complete);
-  // if no format matches, throw an error listing the supported formats
-  if (!format) {
-    throw new Error(`Unrecognized EEG format. Supported: ${SUPPORTED_EEG_FORMATS_TEXT}`);
+  if (format) {
+    return format.load(files);
   }
-  // if a format is found, use its load function to load the data
-  return format.load(files);
+  // Allow BrainVision pairs whose base names differ when .vhdr DataFile names the .eeg file
+  const vhdr = files.find((f) => f.name.toLowerCase().endsWith('.vhdr'));
+  const eeg = files.find((f) => f.name.toLowerCase().endsWith('.eeg'));
+  if (vhdr && eeg) {
+    return (async () => {
+      const resolved = await resolveEegFileCheck(files);
+      if (!resolved.complete) {
+        throw new Error(
+          resolved.warning ?? `Unrecognized EEG format. Supported: ${SUPPORTED_EEG_FORMATS_TEXT}`
+        );
+      }
+      return loadEegBrainVision(vhdr, eeg);
+    })();
+  }
+  // if no format matches, throw an error listing the supported formats
+  throw new Error(`Unrecognized EEG format. Supported: ${SUPPORTED_EEG_FORMATS_TEXT}`);
 }

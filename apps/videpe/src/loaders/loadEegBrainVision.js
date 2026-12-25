@@ -33,6 +33,7 @@ function parseVhdr(text) {
   const channelNames = []; // ordered labels parsed from [Channel Infos], e.g. ['Fp1', 'Fp2', ...]
   const scales = []; // per channel, the factor converting its stored values to µV
   // Starting values, used when the header doesn't have the line
+  let dataFile = ''; // DataFile from [Common Infos]
   let nChannels = 0; // NumberOfChannels from [Common Infos]
   let samplingInterval = 0; // SamplingInterval from [Common Infos], in microseconds
   let dataFormat = 'BINARY'; // DataFormat from [Common Infos]
@@ -58,6 +59,7 @@ function parseVhdr(text) {
     const value = line.slice(eqIndex + 1).trim();
 
     if (section === 'Common Infos') {
+      if (key.toLowerCase() === 'datafile') dataFile = value;
       if (key === 'NumberOfChannels') nChannels = parseInt(value, 10);
       if (key === 'SamplingInterval') samplingInterval = parseFloat(value);
       if (key === 'DataFormat') dataFormat = value.toUpperCase();
@@ -78,6 +80,7 @@ function parseVhdr(text) {
   }
 
   return {
+    dataFile,
     nChannels,
     samplingInterval,
     channelNames,
