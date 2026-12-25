@@ -46,6 +46,20 @@ function normalizeCode(code) {
   return String(code ?? '').trim().toLowerCase();
 }
 
+function parseFrequency(raw) {
+  if (raw === null || raw === undefined) return { value: 1, invalid: false };
+  const trimmed = String(raw).trim();
+  if (!trimmed) return { value: 1, invalid: false };
+  const normalized = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(trimmed)
+    ? trimmed.replace(/,/g, '')
+    : (/^[+-]?\d{1,3}(?: \d{3})+(?:\.\d+)?$/.test(trimmed) ? trimmed.replace(/ /g, '') : trimmed);
+  const num = Number(normalized);
+  if (Number.isFinite(num) && num >= 0) {
+    return { value: Math.max(1, num), invalid: false };
+  }
+  return { value: 1, invalid: true };
+}
+
 function extractSourceEntries(tables, { includeMappedSources = true } = {}) {
   // Mode A: Dedicated raw source code CSV (ONLY non-OMOP tables — never CDM metadata/vocabulary tables!)
   for (const [name, tbl] of Object.entries(tables)) {
@@ -64,11 +78,14 @@ function extractSourceEntries(tables, { includeMappedSources = true } = {}) {
     const domIdx = domCol ? acc.index(domCol) : -1;
     const vocIdx = vocCol ? acc.index(vocCol) : -1;
     const entries = [];
+    let invalidFrequencyCount = 0;
     for (const r of acc.rows) {
       const code = cIdx >= 0 && r[cIdx] !== null ? String(r[cIdx]).trim() : '';
       const desc = dIdx >= 0 && r[dIdx] !== null ? String(r[dIdx]).trim() : '';
       if (!code && !desc) continue;
-      const freq = fIdx >= 0 && r[fIdx] !== null && Number.isFinite(Number(r[fIdx])) ? Math.max(1, Number(r[fIdx])) : 1;
+      const parsedFreq = fIdx >= 0 ? parseFrequency(r[fIdx]) : { value: 1, invalid: false };
+      if (parsedFreq.invalid) invalidFrequencyCount += 1;
+      const freq = parsedFreq.value;
       const dom = domIdx >= 0 && r[domIdx] ? String(r[domIdx]).trim() : '';
       const voc = vocIdx >= 0 && r[vocIdx] ? String(r[vocIdx]).trim() : '';
       entries.push({
@@ -81,7 +98,10 @@ function extractSourceEntries(tables, { includeMappedSources = true } = {}) {
         existingConceptId: 0,
       });
     }
-    if (entries.length) return { mode: 'source-code-list', entries };
+    const warnings = invalidFrequencyCount > 0
+      ? [`${invalidFrequencyCount} source row(s) had an unreadable frequency value and defaulted to 1.`]
+      : [];
+    if (entries.length) return { mode: 'source-code-list', entries, warnings };
   }
 
   // Mode B: Extract distinct *_source_value codes from OMOP clinical tables
@@ -118,7 +138,7 @@ function extractSourceEntries(tables, { includeMappedSources = true } = {}) {
       if (!entry.existingConceptId && cid > 0) entry.existingConceptId = cid;
     }
   }
-  return { mode: 'omop-source-values', entries: [...agg.values()] };
+  return { mode: 'omop-source-values', entries: [...agg.values()], warnings: [] };
 }
 
 /**
@@ -160,8 +180,13 @@ export function mapSourceCodes(bundle, params = {}) {
         if (rInv >= 0 && r[rInv]) continue;
         const src = Number(r[c1]);
         const dst = Number(r[c2]);
-        if (Number.isFinite(src) && Number.isFinite(dst) && !mapsTo.has(src)) {
-          mapsTo.set(src, dst);
+        if (Number.isFinite(src) && Number.isFinite(dst)) {
+          let list = mapsTo.get(src);
+          if (!list) {
+            list = [];
+            mapsTo.set(src, list);
+          }
+          if (!list.includes(dst)) list.push(dst);
         }
       }
     }
@@ -235,6 +260,7 @@ export function mapSourceCodes(bundle, params = {}) {
   }
 
   const extracted = extractSourceEntries(tables, { includeMappedSources: !unmappedOnly });
+  const warnings = [...(extracted.warnings ?? [])];
   let entries = extracted.entries;
   if (domainFilter !== 'all') {
     entries = entries.filter(e => !e.sourceDomain || e.sourceDomain.toLowerCase() === domainFilter.toLowerCase());
@@ -259,7 +285,7 @@ export function mapSourceCodes(bundle, params = {}) {
     const isRareSource = isSuppressedCount(item.frequency, minCellCount);
     if (isRareSource) suppressedRareCount += 1;
 
-    let best = null;
+    let bestTargets = [];
     let bestScore = 0;
     let matchMethod = 'none';
 
@@ -290,42 +316,57 @@ export function mapSourceCodes(bundle, params = {}) {
         // If a source vocabulary is declared (or sourceVocabularyId is a real OMOP vocabulary), never cross vocabularies
         if (declaredVocab && hit.vocabulary_id.toLowerCase() !== declaredVocab) continue;
 
-        let target = hit;
+        let candidates = [];
         let via = 'exact_code';
-        if (hit.standard_concept !== 'S') {
-          const mappedId = mapsTo.get(hit.concept_id);
-          if (mappedId && byId.has(mappedId)) {
-            target = byId.get(mappedId);
-            via = 'code_maps_to';
+        if (hit.standard_concept === 'S') {
+          candidates = [hit];
+        } else {
+          const mappedIds = mapsTo.get(hit.concept_id) ?? [];
+          for (const mappedId of mappedIds) {
+            const resolved = byId.get(mappedId);
+            if (resolved) candidates.push(resolved);
           }
+          via = 'code_maps_to';
         }
-        if (target.standard_concept !== 'S' || target.invalid_reason || !domainMatches(target)) continue;
 
-        // When no vocabulary was declared and an independent textual description exists, require lexical agreement
-        // so a local code like "23457" ("serum glucose") cannot cross vocabularies onto an unrelated SNOMED condition.
-        if (!declaredVocab && descTokens && descTokens.size > 0) {
-          const candToks = new Set([...tokenize(hit.concept_name), ...tokenize(target.concept_name)]);
-          let shared = 0;
-          for (const tok of descTokens) {
-            if (candToks.has(tok)) shared += 1;
+        const validTargets = [];
+        const seenTargetIds = new Set();
+        for (const target of candidates) {
+          if (target.standard_concept !== 'S' || target.invalid_reason || !domainMatches(target)) continue;
+
+          // When no vocabulary was declared and an independent textual description exists, require lexical agreement
+          // so a local code like "23457" ("serum glucose") cannot cross vocabularies onto an unrelated SNOMED condition.
+          if (!declaredVocab && descTokens && descTokens.size > 0) {
+            const candToks = new Set([...tokenize(hit.concept_name), ...tokenize(target.concept_name)]);
+            let shared = 0;
+            for (const tok of descTokens) {
+              if (candToks.has(tok)) shared += 1;
+            }
+            if (shared === 0) continue;
           }
-          if (shared === 0) continue;
+
+          if (!seenTargetIds.has(target.concept_id)) {
+            seenTargetIds.add(target.concept_id);
+            validTargets.push(target);
+          }
         }
+        if (!validTargets.length) continue;
 
         // Without vocabulary, domain, OR description evidence, an exact code match is ambiguous -> NEEDS_REVIEW only
         const hasContext = Boolean(declaredVocab || item.sourceDomain || domainFilter !== 'all' || hasIndependentDesc);
         const score = hasContext ? 1.0 : 0.5;
         if (score > bestScore) {
-          best = target;
+          bestTargets = validTargets;
           bestScore = score;
           matchMethod = via;
         }
       }
 
       // 2. Lexical TF-IDF cosine + Jaccard similarity over source description/name (domain-enforced)
+      const existingName = item.existingConceptId > 0 ? byId.get(item.existingConceptId)?.concept_name : '';
       const queryText = item.sourceDescription !== item.sourceCode
         ? item.sourceDescription
-        : (byId.get(item.existingConceptId)?.concept_name ?? item.sourceCode);
+        : (existingName || item.sourceCode);
       const qToks = tokenize(queryText);
       const hasSubstantiveQueryTok = qToks.some(t => !SPECIMEN_QUALIFIERS.has(t));
       if (bestScore < 0.95 && qToks.length && hasSubstantiveQueryTok) {
@@ -361,7 +402,7 @@ export function mapSourceCodes(bundle, params = {}) {
           const jaccard = inter / (qTf.size + entry.tf.size - inter);
           const combined = Math.min(0.99, 0.7 * cosine + 0.3 * jaccard);
           if (combined > bestScore) {
-            best = entry.concept;
+            bestTargets = [entry.concept];
             bestScore = combined;
             matchMethod = 'tfidf_lexical';
           }
@@ -375,17 +416,17 @@ export function mapSourceCodes(bundle, params = {}) {
 
     const roundedScore = Number(bestScore.toFixed(3));
     let status = 'UNMAPPED';
-    if (!isRareSource && best && roundedScore >= minScore) {
+    if (!isRareSource && bestTargets.length && roundedScore >= minScore) {
       status = 'SUGGESTED';
       suggestedCount += 1;
-    } else if (!isRareSource && best && roundedScore >= Math.max(0.25, minScore * 0.5)) {
+    } else if (!isRareSource && bestTargets.length && roundedScore >= Math.max(0.25, minScore * 0.5)) {
       status = 'NEEDS_REVIEW';
       reviewCount += 1;
     } else {
       unmappedOutCount += 1;
     }
 
-    const emittedTarget = status === 'UNMAPPED' ? null : best;
+    const emittedTargets = status === 'UNMAPPED' ? [] : bestTargets;
     const emittedScore = status === 'UNMAPPED' ? 0 : roundedScore;
     const emittedMethod = isRareSource ? 'redacted_rare' : (status === 'UNMAPPED' ? 'none' : matchMethod);
 
@@ -397,7 +438,8 @@ export function mapSourceCodes(bundle, params = {}) {
       status,
       score: emittedScore,
       matchMethod: emittedMethod,
-      target: emittedTarget,
+      targets: emittedTargets,
+      target: emittedTargets[0] ?? null,
     });
   }
 
@@ -415,19 +457,31 @@ export function mapSourceCodes(bundle, params = {}) {
     'target_vocabulary',
   ];
 
-  const rows = scored.map(s => [
-    s.safeSourceCode,
-    s.safeSourceDescription,
-    s.sourceTable,
-    suppressSmallCell(s.frequency, minCellCount),
-    s.status,
-    s.score,
-    s.matchMethod,
-    s.target ? s.target.concept_id : 0,
-    s.target ? s.target.concept_name : 'No matching concept',
-    s.target ? s.target.domain_id : '—',
-    s.target ? s.target.vocabulary_id : '—',
-  ]);
+  const rows = [];
+  let multiTargetCodes = 0;
+  let multiTargetRows = 0;
+  for (const s of scored) {
+    if (s.targets.length > 1) {
+      multiTargetCodes += 1;
+      multiTargetRows += s.targets.length;
+    }
+    const rowTargets = s.targets.length ? s.targets : [null];
+    for (const target of rowTargets) {
+      rows.push([
+        s.safeSourceCode,
+        s.safeSourceDescription,
+        s.sourceTable,
+        suppressSmallCell(s.frequency, minCellCount),
+        s.status,
+        s.score,
+        s.matchMethod,
+        target ? target.concept_id : 0,
+        target ? target.concept_name : 'No matching concept',
+        target ? target.domain_id : '—',
+        target ? target.vocabulary_id : '—',
+      ]);
+    }
+  }
 
   // Draft OMOP CDM source_to_concept_map CSV (human review required before ETL!)
   const stcmHeaders = [
@@ -441,19 +495,24 @@ export function mapSourceCodes(bundle, params = {}) {
     'valid_end_date',
     'invalid_reason',
   ];
-  const stcmRows = scored
-    .filter(s => s.status === 'SUGGESTED' && s.target && !s.isRareSource)
-    .map(s => [
-      s.sourceCode,
-      0,
-      sourceVocabularyId,
-      s.sourceDescription,
-      s.target.concept_id,
-      s.target.vocabulary_id,
-      '1970-01-01',
-      '2099-12-31',
-      '',
-    ]);
+  const stcmRows = [];
+  for (const s of scored) {
+    if (s.status !== 'SUGGESTED' || !s.targets.length || s.isRareSource) continue;
+    const rowVocabId = s.sourceVocabulary || sourceVocabularyId;
+    for (const target of s.targets) {
+      stcmRows.push([
+        s.sourceCode,
+        0,
+        rowVocabId,
+        s.sourceDescription,
+        target.concept_id,
+        target.vocabulary_id,
+        '1970-01-01',
+        '2099-12-31',
+        '',
+      ]);
+    }
+  }
 
   // Complementary suppression with residual-slack check on status buckets so neither
   // Total - visible buckets nor minimum positive bounds (supSum < minCellCount + supCount - 1)
@@ -510,6 +569,11 @@ export function mapSourceCodes(bundle, params = {}) {
     ? '[suppressed]'
     : (minCellCount > 0 ? suppressSmallCell(suppressedRareCount, minCellCount) : suppressedRareCount);
 
+  const multiTargetNote = multiTargetCodes > 0 && !anyBucketSup && !isSuppressedCount(multiTargetCodes, minCellCount)
+    ? ` ${multiTargetCodes} source code(s) mapped to multiple standard concepts (${multiTargetRows} target rows emitted).`
+    : '';
+  const warningNote = warnings.length ? ` Warning: ${warnings.join(' ')}` : '';
+
   return {
     headers,
     rows: rows.slice(0, 500),
@@ -539,9 +603,11 @@ export function mapSourceCodes(bundle, params = {}) {
       exactCodeMatches: exactHitsSup ? '[suppressed]' : suppressSmallCell(exactCodeMatches, minCellCount),
       suppressedRareSources: rareSourcesDisplay,
       stcmCount: stcmCountDisplay,
+      multiTargetCodes: anyBucketSup || isSuppressedCount(multiTargetCodes, minCellCount) ? '[suppressed]' : multiTargetCodes,
       minScore,
       domainFilter,
       minCellCount,
+      warnings,
     },
     plot: statusBuckets.length
       ? {
@@ -551,6 +617,6 @@ export function mapSourceCodes(bundle, params = {}) {
           items: statusBuckets,
         }
       : null,
-    note: `Matched ${totalCodesDisplay} source codes against ${standardConcepts.length.toLocaleString('en-US')} standard concepts (${bucketSup[0] ? '[suppressed]' : suggestedCount} suggested at score >= ${minScore}). Review all suggested mappings in draft source_to_concept_map.csv before loading into ETL.`,
+    note: `Matched ${totalCodesDisplay} source codes against ${standardConcepts.length.toLocaleString('en-US')} standard concepts (${bucketSup[0] ? '[suppressed]' : suggestedCount} suggested at score >= ${minScore}).${multiTargetNote} Review all suggested mappings in draft source_to_concept_map.csv before loading into ETL.${warningNote}`,
   };
 }
