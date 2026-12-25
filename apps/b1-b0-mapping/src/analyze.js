@@ -69,7 +69,9 @@ async function readNiftiFlex(file, reference = null) {
   const volSize = nx * ny * nz;
   const totalVoxels = volSize * frames;
   if (volSize < 1 || totalVoxels > MAX_VOXELS) {
-    throw new Error(`Image volume (${dims.join("x")}x${frames}) exceeds supported voxel limit.`);
+    throw new Error(
+      `Image volume (${dims.join("x")}x${frames}, ${(totalVoxels / 1e6).toFixed(1)}M samples) exceeds the ${(MAX_VOXELS / (1024 * 1024)).toFixed(0)}M-sample limit (${MAX_VOXELS.toLocaleString()}). Crop the volume or drop unused slices/frames before loading.`
+    );
   }
 
   const type = SCALAR_TYPES[hdr.datatype];

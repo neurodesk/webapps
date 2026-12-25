@@ -2,6 +2,8 @@ import { readImageFiles } from "@neurodesk/runtime-support/dcm2niix-client";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createConsole, createInfoDialog, createViewerToolbar } from "@neurodesk/webapp-components/ui";
+import { decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io";
+import { parseNiftiVolumeHeader } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
 import { APP } from "./config.js";
 import contract from "../automation.json";
@@ -154,6 +156,8 @@ new MutationObserver(syncVisibleControls).observe(document.getElementById("statu
   subtree: true,
 });
 
+const log = createConsole({ id: "technicalLog", resizable: true });
+
 createAnalysis({
   app: APP,
   readImageFiles,
@@ -171,7 +175,7 @@ createAnalysis({
     screenshot: false,
   }),
   info: createInfoDialog(),
-  log: createConsole({ id: "technicalLog", resizable: true }),
+  log,
 });
 
 // Mark secondary and auxiliary slots kind="mask" so whole-page drops never silently assign
@@ -181,12 +185,41 @@ for (const inputId of ["secondaryInput", "magnitudeInput", "maskInput"]) {
   if (host) host.setAttribute("kind", "mask");
 }
 
-// Clear stale paired companions whenever an already-loaded primary volume is replaced manually,
-// while preserving files supplied in the same drop, Undo replay, or example load.
+async function readNiftiGrid3d(file) {
+  if (!file || !/\.nii(\.gz)?$/i.test(file.name ?? "")) return null;
+  try {
+    const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
+    const header = parseNiftiVolumeHeader(bytes);
+    const ndim = header.dims?.[0];
+    if (!Number.isInteger(ndim) || ndim < 2 || ndim > 7) return null;
+    const dims = [header.dims[1], header.dims[2], ndim >= 3 ? header.dims[3] : 1];
+    if (dims.some((d) => !Number.isInteger(d) || d < 1)) return null;
+    if (!Array.isArray(header.affine) || header.affine.length < 3) return null;
+    return { dims, affine: header.affine };
+  } catch {
+    return null;
+  }
+}
+
+function sameNiftiGrid3d(a, b) {
+  if (!a || !b) return false;
+  if (a.dims[0] !== b.dims[0] || a.dims[1] !== b.dims[1] || a.dims[2] !== b.dims[2]) return false;
+  for (let r = 0; r < 3; r += 1) {
+    for (let c = 0; c < 4; c += 1) {
+      if (Math.abs(a.affine[r][c] - b.affine[r][c]) > 1e-4) return false;
+    }
+  }
+  return true;
+}
+
+// Keep matching-grid companions when an already-loaded primary volume is replaced manually;
+// clear mismatched companions with Undo support and a status notice.
+const ROLE_LABELS = { primary: "primary volume", secondary: "secondary volume", magnitude: "magnitude", mask: "ROI mask" };
 const ALL_ROLES = ["primary", "secondary", "magnitude", "mask"].map((role) => {
   const input = document.getElementById(`${role}Input`);
   return {
     role,
+    label: ROLE_LABELS[role] ?? role,
     isPrimary: role === "primary",
     input,
     field: input?.closest("nd-file-field"),
@@ -200,6 +233,7 @@ let batchPending = false;
 let touchedFields = new Set();
 let loadedBeforeBatch = new Set();
 let prevFilesBeforeBatch = new Map();
+let pendingByField = new Map();
 let prevParamsBeforeBatch = null;
 let undoParamsSnapshot = null;
 let activeParamsSnapshot = null;
@@ -353,11 +387,13 @@ document.getElementById("inputSection").addEventListener("nd-files", (event) => 
       const hadBefore = loadedBeforeBatch;
       const prevFiles = prevFilesBeforeBatch;
       const prevParams = prevParamsBeforeBatch;
+      const pending = pendingByField;
       const wasSlotDrop = slotDropPending;
       touchedFields = new Set();
       loadedBeforeBatch = new Set();
       prevFilesBeforeBatch = new Map();
       prevParamsBeforeBatch = null;
+      pendingByField = new Map();
       slotDropPending = false;
       batchPending = false;
 
@@ -378,17 +414,52 @@ document.getElementById("inputSection").addEventListener("nd-files", (event) => 
             );
           }
         }
-        autoClearing = true;
-        try {
-          for (const { field: otherField, input: otherInput, clearBtn } of ALL_ROLES) {
-            if (!touched.has(otherField) && hadBefore.has(otherField) && clearBtn) {
-              clearBtn.click();
-              trackedFiles.set(otherInput, []);
-              reportInputFiles(otherInput, [], { restoreWithUndo: true });
+        const candidates = ALL_ROLES.filter(
+          (r) => !touched.has(r.field) && hadBefore.has(r.field) && r.clearBtn
+        );
+        if (candidates.length) {
+          const primaryPending = pending.get(primary.field);
+          void (async () => {
+            let newPrimaryFiles = null;
+            try {
+              newPrimaryFiles = await primaryPending;
+            } catch {
+              newPrimaryFiles = null;
             }
-          }
-        } finally {
-          autoClearing = false;
+            const primaryGrid =
+              Array.isArray(newPrimaryFiles) && newPrimaryFiles.length
+                ? await readNiftiGrid3d(newPrimaryFiles[0])
+                : null;
+            const clearedLabels = [];
+            autoClearing = true;
+            try {
+              for (const other of candidates) {
+                if (!other.filesInfo || other.filesInfo.hidden) continue;
+                const compFiles = prevFiles.get(other.input) ?? [];
+                const compGrid =
+                  primaryGrid && compFiles.length ? await readNiftiGrid3d(compFiles[0]) : null;
+                if (sameNiftiGrid3d(primaryGrid, compGrid)) continue;
+                other.clearBtn.click();
+                trackedFiles.set(other.input, []);
+                reportInputFiles(other.input, [], { restoreWithUndo: true });
+                clearedLabels.push(other.label);
+              }
+            } finally {
+              autoClearing = false;
+            }
+            if (clearedLabels.length) {
+              const msg = `Cleared ${clearedLabels.join(", ")} (different grid).`;
+              log.log(msg, "info");
+              setTimeout(() => {
+                const statusEl = document.getElementById("statusText");
+                if (statusEl && !statusEl.textContent.includes("Cleared ")) {
+                  statusEl.textContent = `${statusEl.textContent} · ${msg}`;
+                }
+              }, 0);
+            }
+            syncVisibleControls();
+            activeParamsSnapshot = captureParams();
+          })();
         }
       }
       syncVisibleControls();
@@ -399,6 +470,7 @@ document.getElementById("inputSection").addEventListener("nd-files", (event) => 
 
   const entry = ALL_ROLES.find((r) => r.field === field);
   if (entry && event.detail?.files && typeof event.detail.files.then === "function") {
+    pendingByField.set(field, event.detail.files);
     event.detail.files
       .then((files) => {
         if (Array.isArray(files) && files.length) {
