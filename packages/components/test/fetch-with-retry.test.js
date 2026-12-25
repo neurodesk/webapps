@@ -176,4 +176,8 @@ test('a browser that hides the abort reason still reports a stall as a TimeoutEr
   const pending = fetchWithRetry('https://host/a', { signal: controller.signal }, { fetch, stallTimeout: 5000 });
   controller.abort(new DOMException('stop', 'AbortError'));
   await assert.rejects(pending, { name: 'AbortError', message: 'stop' });
+  const withoutReason = new AbortController();
+  const cancelled = fetchWithRetry('https://host/a', { signal: withoutReason.signal }, { fetch, stallTimeout: 5000 });
+  withoutReason.abort(null);
+  await assert.rejects(cancelled, (reason) => reason === null);
 });
