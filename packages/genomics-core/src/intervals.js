@@ -302,8 +302,19 @@ function parseGffAttributes(attrText = '') {
         }
       }
     } else {
-      const m = trimmed.match(/^([^\s]+)\s+"?([^"]*)"?$/);
-      if (m) attrs[m[1]] = m[2];
+      const wsIdx = trimmed.search(/\s/);
+      if (wsIdx > 0) {
+        const key = trimmed.slice(0, wsIdx);
+        let val = trimmed.slice(wsIdx).trim();
+        if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+          val = val.slice(1, -1);
+        } else if (val.startsWith('"')) {
+          val = val.slice(1);
+        } else if (val.endsWith('"')) {
+          val = val.slice(0, -1);
+        }
+        if (!val.includes('"')) attrs[key] = val;
+      }
     }
   }
   const parents = rawParents.length > 0
