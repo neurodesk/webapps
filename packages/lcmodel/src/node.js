@@ -9,7 +9,6 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/p
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { fetchWithRetry } from "@neurodesk/webapp-components/fetch";
 import packageJson from "../package.json" with { type: "json" };
 import manifest from "../model.manifest.json" with { type: "json" };
 import PARAMETERS from "./parameters.json" with { type: "json" };
@@ -138,7 +137,7 @@ async function loadAsset(asset, { cacheDir, offline, onProgress }) {
     throw new Error(`${asset.filename} is missing from the offline model directory ${cacheDir}. Run "lcmodel download-models" while online, or reinstall the complete release.`);
   }
   onProgress(`Downloading ${asset.filename}…`);
-  const response = await fetchWithRetry(asset.url ?? manifest.base_url + asset.filename, {}, { retryTransient: true });
+  const response = await fetch(asset.url ?? manifest.base_url + asset.filename);
   if (!response.ok) throw new Error(`Failed to download ${asset.filename}: HTTP ${response.status}`);
   bytes = Buffer.from(await response.arrayBuffer());
   if (!verified(bytes)) throw new Error(`${asset.filename} download failed checksum verification.`);
