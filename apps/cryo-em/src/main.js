@@ -22,7 +22,7 @@ import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-co
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
 import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
-import { displayRange, imagePixels, mrcImage, mrcStatusLabel, pickMrcFile, readMrc } from './mrc.js';
+import { displayRange, imagePixels, localMrcFeedback, mrcImage, pickMrcFile, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
 import { EXAMPLE_ROOT, EXAMPLE_SETTINGS, exampleMovies, tutorialPreviewData } from './example.js';
@@ -1432,9 +1432,24 @@ async function openLocalMrc(file) {
     if (mrc.stack) showStack(mrc, file.name);
     else await showMrc(mrc, file.name, current);
     if (!current()) return;
-    status(mrcStatusLabel(file.name, mrc));
+    const feedback = localMrcFeedback({
+      name: file.name,
+      mrc,
+      connected: Boolean(state.client),
+      busy: Boolean(state.following || state.submitting),
+    });
+    if (feedback.target === 'status') status(feedback.message, feedback.level);
+    else log.log(feedback.message, feedback.level);
   } catch (error) {
-    if (current()) status(`Could not open ${file.name}: ${error.message}`, 'error');
+    if (!current()) return;
+    const feedback = localMrcFeedback({
+      name: file.name,
+      error,
+      connected: Boolean(state.client),
+      busy: Boolean(state.following || state.submitting),
+    });
+    if (feedback.target === 'status') status(feedback.message, feedback.level);
+    else log.log(feedback.message, feedback.level);
   }
 }
 
@@ -1450,7 +1465,7 @@ for (const picker of Object.values(PICKERS)) {
 for (const [name, picker] of Object.entries(PICKERS)) {
   const input = $(picker).querySelector('input');
   input.addEventListener('change', () => {
-    const file = [...input.files].find(item => /\.mrc$/i.test(item.name)) ?? input.files[0];
+    const file = pickMrcFile(input.files);
     input.value = '';
     if (!file) return;
     state.uploads[name] = file;
