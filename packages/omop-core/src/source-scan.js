@@ -47,9 +47,18 @@ const NUMERIC_MEASURE_COL_RE = /(?:cost|charge|amount|price|revenue|salary|incom
 // Dictionary, vocabulary, lookup and clinical-code columns/tables must not become FK identifier pools
 // or be censored through foreign-key propagation (unless their values match a UUID or PHI pattern).
 const REFERENCE_CODE_TABLE_RE = /(?:^|[_-])(?:concept|vocab|vocabulary|domain|relationship|code|dict|dictionary|lookup|ref|reference|terminology|mapping|catalog|catalogue|snomed|loinc|icd|rxnorm|ndc|atc|cpt|hcpcs|drug_strength|metadata|cdm_source)(?:$|[_-])/i;
-const CLINICAL_CODE_COL_RE = /^(?:code|.*[_-]code|concept_code|source_code|icd\d*.*|snomed.*|loinc.*|ndc.*|atc.*|rxnorm.*|cpt.*|hcpcs.*|drg.*|(?!person_source_value$|provider_source_value$).*_source_value)$/i;
+const CLINICAL_CODE_PREFIX_RE = /^(?:icd|snomed|loinc|ndc|atc|rxnorm|cpt|hcpcs|drg)/i;
+const CLINICAL_CODE_SUFFIX_RE = /(?:^|[_-])code$/i;
 const ENTITY_KEY_NAME_RE = /(?:^id$|[_-]id$|patient|person|subject|member|encounter|visit|provider|clinician|physician|doctor|subscriber|owner|guardian|beneficiary|enrollee|client|user|account|acct|record|chart|case|claim|policy|mrn|pat|hadm|icustay|stay|epi|mpi|empi|fin|csn|har|nbr|uuid|guid)/i;
 const ENTITY_TABLE_RE = /(?:patient|person|subject|member|encounter|visit|admit|admission|stay|icu|provider|clinician|account|claim|payer_transition|beneficiary|enrollee|user|client)/i;
+
+function isClinicalCodeColumn(colName) {
+  const lower = String(colName).toLowerCase();
+  if (lower === 'person_source_value' || lower === 'provider_source_value') return false;
+  return CLINICAL_CODE_SUFFIX_RE.test(lower)
+    || CLINICAL_CODE_PREFIX_RE.test(lower)
+    || lower.endsWith('_source_value');
+}
 
 const KEY_CANDIDATE_COL_RE = /(?:^id$|[_-]id$|key|code|mrn|nbr|num|uuid|guid|patient|person|subject|encounter|visit|member|account)/i;
 
@@ -301,7 +310,7 @@ export function scanSourceSchema(bundle, params = {}) {
 
       const isBarePersonName = colName.toLowerCase() === 'name' && !NON_PHI_BARE_NAME_TABLES.has(lowerTable);
       const isRefTable = REFERENCE_CODE_TABLE_RE.test(lowerTable);
-      const isCodeCol = CLINICAL_CODE_COL_RE.test(colName);
+      const isCodeCol = isClinicalCodeColumn(colName);
       let censorReason = null;
       if (IDENTIFIER_COL_RE.test(colName) || isBarePersonName) {
         censorReason = 'identifier-name';
