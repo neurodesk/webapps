@@ -2,16 +2,21 @@
  * Holds the load of the next MRI (a file named *T1w*) until the test calls window.releaseMri():
  * while the app reads the file ("read", which window.failMri() fails instead), before the viewer's
  * worker gets it to draw ("drawn"), or before the result is laid over it ("overlaid").
- * window.mriHeld says that the load got there.
+ * window.mriHeld says that the load got there; window.holdMriAgain() holds the next one as well.
  */
 export function holdMri(page, stage = "read") {
   return page.addInitScript((stage) => {
     const { arrayBuffer } = Blob.prototype;
     const { postMessage } = Worker.prototype;
-    const released = new Promise((resolve, reject) => {
-      window.releaseMri = resolve;
-      window.failMri = () => reject(new Error("The file could not be found."));
-    });
+    let released;
+    window.holdMriAgain = () => {
+      window.mriHeld = false;
+      released = new Promise((resolve, reject) => {
+        window.releaseMri = resolve;
+        window.failMri = () => reject(new Error("The file could not be found."));
+      });
+    };
+    window.holdMriAgain();
     const isMri = (file) => file instanceof File && /T1w/.test(file.name);
     const holds = (at) => {
       if (at !== stage) return false;

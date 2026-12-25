@@ -404,8 +404,9 @@ for (const field of [...Object.values(fields), resultField]) {
     event.stopPropagation();
     event.target.value = "";
     if (field.disabled) return;
-    if (withdrawImport()) status("Queued files removed");
-    else enqueueLoad(Promise.resolve([]), undoImport);
+    if (withdrawImport()) return status("Queued files removed");
+    current?.abort(); // the drop may still be loading
+    enqueueLoad(Promise.resolve([]), undoImport);
   }, true);
 }
 
@@ -584,9 +585,8 @@ async function openFiles(files) {
     await perform(`Loading ${names.join(" and ")}…`, async (signal) => {
       for (const [key, file] of loads) {
         opening = file.name;
-        const before = held(key);
+        replaced.push({ key, file, before: held(key) });
         await OPENERS[key](file, signal);
-        replaced.push({ key, file, before });
       }
     }, { loadsFiles: true });
     progress.end(`${names.join(" and ")} loaded`);
@@ -598,13 +598,13 @@ async function openFiles(files) {
   }
 }
 
-// What the last files brought in goes, and what they replaced comes back.
+// What the last files brought in goes, and what they replaced comes back. All of it goes first, so
+// that an Undo that fails or is cancelled leaves an empty field, never old and new files together.
 async function undoImport() {
   const undone = replaced.filter(({ key, file }) => held(key) === file);
   replaced = [];
-  for (const { key, before } of undone) {
-    if (before) continue;
-    if (key === "result") await clearResult();
+  for (const { key } of undone) {
+    if (key === "result") await clearResult({ keepPrepared: true });
     else clearInput(key);
   }
   const back = undone.filter(({ before }) => before);
@@ -2404,10 +2404,10 @@ async function openResult(file, signal, { nextBrowserRun = null, nextRemoteRun =
 }
 
 // Runs in the queue, as clearInput does.
-async function clearResult() {
+async function clearResult({ keepPrepared = false } = {}) {
   Object.assign(result, { file: null, grid: null, match: null, mriGrey: null, stain: null, grey: null, centre: null, span: null });
   // Every Output row goes with the result, including the preparation for this MRI.
-  prepared.delete(state.mri?.file);
+  if (!keepPrepared) prepared.delete(state.mri?.file);
   result.overlay = null;
   exported = null;
   browserRun = null;
@@ -2437,7 +2437,8 @@ async function clearResult() {
   loaded("Result removed");
 }
 $("clearResult").addEventListener("click", () => {
-  void enqueue(clearResult).catch((error) => status(error.message, true));
+  reportFiles(resultField.input, null, { cancelPending: true });
+  void enqueue(() => clearResult()).catch((error) => status(error.message, true));
 });
 
 // Histology colours per canvas pixel: the stain when a matching colour slide is loaded, else grey

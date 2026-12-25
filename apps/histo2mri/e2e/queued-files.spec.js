@@ -28,16 +28,16 @@ async function startMri(page) {
 }
 
 /**
- * A file dragged from the desktop onto `target`; the page must accept the drag for a drop to follow.
+ * Files dragged from the desktop onto `target`; the page must accept the drag for a drop to follow.
  * Says whether the drop closed the input mode at once.
  */
-async function drop(page, target, file) {
-  const { accepted, closed } = await page.locator(target).evaluate((node, { name, base64 }) => {
+async function drop(page, target, ...files) {
+  const { accepted, closed } = await page.locator(target).evaluate((node, files) => {
     const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name));
+    for (const { name, base64 } of files) dataTransfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name));
     const fire = (type) => !node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer }));
     return { accepted: fire("dragover") && fire("drop"), closed: document.getElementById("inputMode").disabled };
-  }, { name: file.name, base64: file.buffer.toString("base64") });
+  }, files.map((file) => ({ name: file.name, base64: file.buffer.toString("base64") })));
   expect(accepted).toBe(true);
   return closed;
 }
@@ -174,6 +174,41 @@ test("Undo gives back what a drop on the page replaced, whichever field it went 
   await expect(histology).toContainText(slide.name, { timeout: 30000 });
   await expect(page.locator("#statusText")).toHaveText(`${slide.name} loaded`);
   await expect(mriInfo).toContainText(otherMri.name);
+});
+
+test("Undo while the dropped MRI is drawn stops it and keeps the one before", async ({ page }) => {
+  await open(page, "drawn");
+  await page.locator("#mriInput").setInputFiles(otherMri);
+  await expect(page.locator("#mriInfo")).toContainText(otherMri.name, { timeout: 30000 });
+  await drop(page, "#viewer", mri);
+  await page.waitForFunction(() => window.mriHeld);
+  await page.locator(".nd-status-undo").click();
+  await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#inputMode")).toBeEnabled({ timeout: 30000 });
+  await expect(page.locator("#mriInfo")).toContainText(otherMri.name);
+  await expect(page.locator("#technicalLog")).toContainText("Loading cancelled");
+  await expect(page.locator("#technicalLog")).not.toContainText(`${mri.name} loaded`);
+});
+
+test("a cancelled Undo leaves no file of the drop beside those it replaced", async ({ page }) => {
+  await open(page, "drawn");
+  await page.locator("#mriInput").setInputFiles([mri, slide]);
+  await page.waitForFunction(() => window.mriHeld);
+  await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#histologyInfo")).toContainText(slide.name, { timeout: 30000 });
+  await expect(page.locator("#inputMode")).toBeEnabled();
+  await drop(page, "#viewer", otherMri, otherSlide);
+  await expect(page.locator("#histologyInfo")).toContainText(otherSlide.name, { timeout: 30000 });
+  await expect(page.locator("#mriInfo")).toContainText(otherMri.name);
+  await expect(page.locator("#inputMode")).toBeEnabled();
+  await page.evaluate(() => window.holdMriAgain());
+  await page.locator(".nd-status-undo").click();
+  await page.waitForFunction(() => window.mriHeld);
+  await page.locator("#cancelButton").click();
+  await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#statusText")).toHaveText("Loading cancelled", { timeout: 30000 });
+  await expect(page.locator("#mriInfo")).toBeHidden();
+  await expect(page.locator("#histologyInfo")).toBeHidden();
 });
 
 test("Undo of a queued slide never loads it and keeps the error of the MRI before it", async ({ page }) => {

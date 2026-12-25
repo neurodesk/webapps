@@ -92,7 +92,7 @@ test("Clear all closes the Input section, starts disabled and resets the whole c
   const handler = main.slice(main.indexOf('$("clearAll").addEventListener'), main.indexOf("// The run settings an example states"));
   assert.match(handler, /if \(busy\) return;/);
   // A load counts as busy from the moment its files arrive.
-  assert.match(main.slice(main.indexOf("function enqueueLoad(")), /^[^}]*\n  if \(!busy\) setBusy\(true, \{ loadsFiles: true \}\);/);
+  assert.match(main.slice(main.indexOf("function enqueueLoad(")), /^[^}]*\n {2}if \(!busy\) setBusy\(true, \{ loadsFiles: true \}\);/);
   assert.match(handler, /exampleControl\.reset\(\);/);
   assert.match(handler, /await resetCase\(\);/);
   assert.match(handler, /status\("Cleared"\)/);
