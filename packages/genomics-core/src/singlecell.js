@@ -816,14 +816,18 @@ export async function analyzeSingleCellDataset({
   const warnings = [];
   const mtxFile = files.find((f) => /\.mtx(?:\.gz)?$/i.test(f.name || ''));
   const nonMtx = files.filter((f) => f !== mtxFile);
-  const companionSuffixRe = /(?:^|[_\-./\\])(?:projection|umap|t-?sne|pca|embeddings?|clusters?|metadata|meta|annotations?|tissue_positions(?:_list)?)(?:\.[^/\\]+)*$/i;
-  const barcodesSuffixRe = /(?:^|[_\-./\\])barcodes?(?:\.(?:tsv|txt|csv))?(?:\.gz)?$/i;
-  const featuresSuffixRe = /(?:^|[_\-./\\])(?:features?|genes?)(?:\.(?:tsv|txt|csv))?(?:\.gz)?$/i;
-  const barcodesFile = nonMtx.find((f) => barcodesSuffixRe.test(f.name || ''))
-    ?? nonMtx.find((f) => /barcode/i.test(f.name || '') && !featuresSuffixRe.test(f.name || '') && !companionSuffixRe.test(f.name || ''));
+  const fileStem = (name) => {
+    const base = String(name || '').split(/[/\\]/).pop() || '';
+    return base.replace(/\.gz$/i, '').replace(/\.(?:tsv|csv|txt|tab|mtx)$/i, '');
+  };
+  const companionSuffixRe = /(?:^|[_\-.])(?:projection|umap|t-?sne|pca|embeddings?|clusters?|metadata|meta|annotations?|tissue_positions(?:_list)?)$/i;
+  const barcodesSuffixRe = /(?:^|[_\-.])barcodes?$/i;
+  const featuresSuffixRe = /(?:^|[_\-.])(?:features?|genes?)$/i;
+  const barcodesFile = nonMtx.find((f) => barcodesSuffixRe.test(fileStem(f.name)))
+    ?? nonMtx.find((f) => /barcode/i.test(f.name || '') && !featuresSuffixRe.test(fileStem(f.name)) && !companionSuffixRe.test(fileStem(f.name)));
   const remainingForFeatures = nonMtx.filter((f) => f !== barcodesFile);
-  const featuresFile = remainingForFeatures.find((f) => featuresSuffixRe.test(f.name || ''))
-    ?? remainingForFeatures.find((f) => /(?:feature|gene)/i.test(f.name || '') && !companionSuffixRe.test(f.name || ''));
+  const featuresFile = remainingForFeatures.find((f) => featuresSuffixRe.test(fileStem(f.name)))
+    ?? remainingForFeatures.find((f) => /(?:feature|gene)/i.test(f.name || '') && !companionSuffixRe.test(fileStem(f.name)));
   const companionFiles = nonMtx.filter((f) => f !== barcodesFile && f !== featuresFile);
 
   let barcodes = [];
