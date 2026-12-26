@@ -2,14 +2,12 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 const ANALYTICS_HOST = /(?:cloudflareinsights|googletagmanager|google-analytics|analytics\.google)/i;
-const SCRIPT_ELEMENT = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
-const SCRIPT_OPEN_TAG = /<script\b[^>]*>/gi;
-const META_ELEMENT = /[ \t]*<meta\b[^>]*>\r?\n?/gi;
 const SCRIPT_SRC_ATTR = /\bsrc=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const APP_SHELL_ATTR = /\bdata-neurodesk-app-shell(?=[\s=>])/i;
 const GA4_META_NAME_ATTR = /\bname=(?:"neurodesk-ga4-measurement-id"|'neurodesk-ga4-measurement-id')/i;
 const GA4_MEASUREMENT_ID_ATTR = /\s+data-ga4-measurement-id=(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
 const ANALYTICS_HREF_ATTR = /\bdata-analytics-href=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const TAG_NAME_BOUNDARY = /[\s/>]/;
 
 export function disabledAnalyticsModule(reason = 'offline') {
   if (typeof reason !== 'string' || !reason.trim()) {
@@ -27,57 +25,137 @@ export function disabledAnalyticsModule(reason = 'offline') {
   ].join('\n');
 }
 
-function removeElements(html, pattern, shouldRemove) {
-  let current = html;
-  for (;;) {
-    let next = '';
-    let cursor = 0;
-    for (const match of current.matchAll(pattern)) {
-      if (!shouldRemove(match[0])) continue;
-      next += current.slice(cursor, match.index);
-      cursor = match.index + match[0].length;
+function findTagEnd(html, from) {
+  let quote = '';
+  for (let i = from; i < html.length; i += 1) {
+    const ch = html[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
     }
-    if (cursor === 0) return current;
-    next += current.slice(cursor);
-    if (next === current) return current;
-    current = next;
   }
+  return -1;
 }
 
-function stripShellMeasurementIds(html) {
-  let current = html;
-  for (;;) {
-    let next = '';
-    let cursor = 0;
-    for (const match of current.matchAll(SCRIPT_OPEN_TAG)) {
-      const tag = match[0];
-      if (!APP_SHELL_ATTR.test(tag)) continue;
-      const stripped = tag.replace(GA4_MEASUREMENT_ID_ATTR, '');
-      if (stripped === tag) continue;
-      next += current.slice(cursor, match.index) + stripped;
-      cursor = match.index + tag.length;
+function findScriptElements(html) {
+  const lower = html.toLowerCase();
+  const elements = [];
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) break;
+    if (html.startsWith('<!--', lt)) {
+      const commentEnd = html.indexOf('-->', lt + 4);
+      if (commentEnd < 0) break;
+      i = commentEnd + 3;
+      continue;
     }
-    if (cursor === 0) return current;
-    next += current.slice(cursor);
-    if (next === current) return current;
-    current = next;
+    if (!lower.startsWith('<script', lt) || (html[lt + 7] && !TAG_NAME_BOUNDARY.test(html[lt + 7]))) {
+      i = lt + 1;
+      continue;
+    }
+    const openEnd = findTagEnd(html, lt + 7);
+    if (openEnd < 0) break;
+    let search = openEnd + 1;
+    let end = -1;
+    while (search < html.length) {
+      const closeStart = lower.indexOf('</script', search);
+      if (closeStart < 0) break;
+      const afterClose = html[closeStart + 8];
+      if (!afterClose || TAG_NAME_BOUNDARY.test(afterClose)) {
+        const closeEnd = html.indexOf('>', closeStart + 8);
+        if (closeEnd >= 0) end = closeEnd + 1;
+        break;
+      }
+      search = closeStart + 8;
+    }
+    if (end < 0) {
+      elements.push({ start: lt, openEnd: openEnd + 1, end: openEnd + 1, openOnly: true });
+      i = openEnd + 1;
+      continue;
+    }
+    elements.push({ start: lt, openEnd: openEnd + 1, end, openOnly: false });
+    i = end;
   }
+  return elements;
 }
 
-function isExternalAnalyticsScript(element) {
-  const openEnd = element.indexOf('>');
-  const openTag = openEnd >= 0 ? element.slice(0, openEnd + 1) : element;
+function findMetaElements(html) {
+  const lower = html.toLowerCase();
+  const elements = [];
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) break;
+    if (html.startsWith('<!--', lt)) {
+      const commentEnd = html.indexOf('-->', lt + 4);
+      if (commentEnd < 0) break;
+      i = commentEnd + 3;
+      continue;
+    }
+    if (!lower.startsWith('<meta', lt) || (html[lt + 5] && !TAG_NAME_BOUNDARY.test(html[lt + 5]))) {
+      i = lt + 1;
+      continue;
+    }
+    const tagEnd = findTagEnd(html, lt + 5);
+    if (tagEnd < 0) break;
+    let lineStart = lt;
+    while (lineStart > 0 && (html[lineStart - 1] === ' ' || html[lineStart - 1] === '\t')) {
+      lineStart -= 1;
+    }
+    let afterEnd = tagEnd + 1;
+    if (html[afterEnd] === '\r' && html[afterEnd + 1] === '\n') afterEnd += 2;
+    else if (html[afterEnd] === '\n') afterEnd += 1;
+    elements.push({ start: lt, end: tagEnd + 1, lineStart, afterEnd });
+    i = tagEnd + 1;
+  }
+  return elements;
+}
+
+function isExternalAnalyticsOpenTag(openTag) {
   const srcMatch = openTag.match(SCRIPT_SRC_ATTR);
   const src = srcMatch ? (srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? '') : '';
   return ANALYTICS_HOST.test(src);
 }
 
+function stripAnalyticsPass(html) {
+  let next = '';
+  let cursor = 0;
+  for (const element of findScriptElements(html)) {
+    const openTag = html.slice(element.start, element.openEnd);
+    if (!element.openOnly && isExternalAnalyticsOpenTag(openTag)) {
+      next += html.slice(cursor, element.start);
+      cursor = element.end;
+      continue;
+    }
+    if (APP_SHELL_ATTR.test(openTag)) {
+      const stripped = openTag.replace(GA4_MEASUREMENT_ID_ATTR, '');
+      if (stripped !== openTag) {
+        next += html.slice(cursor, element.start) + stripped;
+        cursor = element.openEnd;
+      }
+    }
+  }
+  const afterScripts = cursor === 0 ? html : next + html.slice(cursor);
+
+  next = '';
+  cursor = 0;
+  for (const meta of findMetaElements(afterScripts)) {
+    const tag = afterScripts.slice(meta.start, meta.end);
+    if (!GA4_META_NAME_ATTR.test(tag)) continue;
+    next += afterScripts.slice(cursor, meta.lineStart);
+    cursor = meta.afterEnd;
+  }
+  return cursor === 0 ? afterScripts : next + afterScripts.slice(cursor);
+}
+
 export function stripAnalyticsFromHtml(html) {
   let current = html;
   for (;;) {
-    let next = removeElements(current, SCRIPT_ELEMENT, isExternalAnalyticsScript);
-    next = stripShellMeasurementIds(next);
-    next = removeElements(next, META_ELEMENT, (tag) => GA4_META_NAME_ATTR.test(tag));
+    const next = stripAnalyticsPass(current);
     if (next === current) return current;
     current = next;
   }
@@ -112,9 +190,10 @@ export async function disableAnalytics(directory, { reason = 'offline', requireA
         htmlFiles += 1;
         const html = await readFile(path, 'utf8');
         const updated = stripAnalyticsFromHtml(html);
-        for (const [tag] of updated.matchAll(SCRIPT_OPEN_TAG)) {
-          if (!APP_SHELL_ATTR.test(tag)) continue;
-          const match = tag.match(ANALYTICS_HREF_ATTR);
+        for (const element of findScriptElements(updated)) {
+          const openTag = updated.slice(element.start, element.openEnd);
+          if (!APP_SHELL_ATTR.test(openTag)) continue;
+          const match = openTag.match(ANALYTICS_HREF_ATTR);
           if (!match) {
             throw new Error(`${relative(root, path)}: app shell script tag is missing data-analytics-href`);
           }
