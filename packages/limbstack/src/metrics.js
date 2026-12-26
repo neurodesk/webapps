@@ -186,8 +186,8 @@ export function computeMuscleMetrics({
   // Fiber tract metrics
   const streamlines = tractResult?.streamlines ?? [];
   const lengths = [];
+  const tortuosities = [];
   let endToEndSum = 0;
-  let tortSum = 0;
   let angleSum = 0;
   const longAxis = computeRoiPrincipalAxis(anatomicalMaskVol ?? dtiRoiMaskVol);
 
@@ -208,7 +208,7 @@ export function computeMuscleMetrics({
     const chord = Math.hypot(cx, cy, cz);
     lengths.push(arcLen);
     endToEndSum += chord;
-    tortSum += chord > 1e-6 ? arcLen / chord : 1;
+    tortuosities.push(arcLen / Math.max(chord, 1e-6));
 
     if (chord > 1e-6) {
       const cosAng = Math.min(1, Math.abs((cx * longAxis[0] + cy * longAxis[1] + cz * longAxis[2]) / chord));
@@ -216,6 +216,7 @@ export function computeMuscleMetrics({
     }
   }
   lengths.sort((a, b) => a - b);
+  tortuosities.sort((a, b) => a - b);
 
   const nTracts = lengths.length;
   const q25 = quantile(lengths, 0.25);
@@ -241,7 +242,7 @@ export function computeMuscleMetrics({
     medianLengthMm: q50,
     iqrLengthMm: q75 !== null && q25 !== null ? q75 - q25 : null,
     meanEndToEndMm: nTracts > 0 ? endToEndSum / nTracts : null,
-    meanTortuosity: nTracts > 0 ? tortSum / nTracts : null,
+    medianTortuosity: quantile(tortuosities, 0.5),
     pennationProxyDeg: nTracts > 0 ? angleSum / nTracts : null,
     uteCoveragePct,
     meanDes: uteValidVoxels > 0 ? desSum / uteValidVoxels : null,
@@ -263,7 +264,7 @@ const COLUMNS = [
   ["tractCount", "Tracts"],
   ["medianLengthMm", "Length_median_mm"],
   ["iqrLengthMm", "Length_IQR_mm"],
-  ["meanTortuosity", "Tortuosity"],
+  ["medianTortuosity", "Tortuosity_median"],
   ["pennationProxyDeg", "FiberAngle_proxy_deg"],
   ["meanDes", "UTE_dES_mean"],
 ];
