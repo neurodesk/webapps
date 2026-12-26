@@ -654,8 +654,8 @@ function ppmAxesMatch(a, b, tol = 1e-4) {
   return true;
 }
 
-/** Linearly resample a monotonic (ascending or descending) spectrum array onto `targetPpm`. */
-function resampleToPpm(srcPpm, srcVals, targetPpm) {
+/** Linearly resample a monotonic (ascending or descending) spectrum array onto `targetPpm`, without interpolating across PPMGAP windows. */
+function resampleToPpm(srcPpm, srcVals, targetPpm, gaps = null) {
   const m = srcPpm.length;
   const n = targetPpm.length;
   const out = new Float32Array(n);
@@ -664,9 +664,25 @@ function resampleToPpm(srcPpm, srcVals, targetPpm) {
   const covered = new Uint8Array(n);
   const pMin = desc ? srcPpm[m - 1] : srcPpm[0];
   const pMax = desc ? srcPpm[0] : srcPpm[m - 1];
+  const explicitGaps = Array.isArray(gaps)
+    ? gaps.map((g) => {
+        const a = Array.isArray(g) ? Number(g[0]) : Number(g?.from ?? g?.hi ?? g?.start);
+        const b = Array.isArray(g) ? Number(g[1]) : Number(g?.to ?? g?.lo ?? g?.end);
+        return Number.isFinite(a) && Number.isFinite(b) ? [Math.min(a, b), Math.max(a, b)] : null;
+      }).filter(Boolean)
+    : [];
+  let gapThresh = Infinity;
+  if (m >= 3) {
+    const steps = [];
+    for (let k = 1; k < m; k += 1) steps.push(Math.abs(srcPpm[k] - srcPpm[k - 1]));
+    steps.sort((a, b) => a - b);
+    const med = steps[Math.floor(steps.length / 2)] || 0;
+    if (med > 0) gapThresh = med * 5;
+  }
   for (let k = 0; k < n; k += 1) {
     const p = targetPpm[k];
     if (p < pMin - 1e-6 || p > pMax + 1e-6) continue;
+    if (explicitGaps.some(([lo, hi]) => p > lo + 1e-6 && p < hi - 1e-6)) continue;
     let lo = 0;
     let hi = m - 1;
     while (lo + 1 < hi) {
@@ -676,8 +692,12 @@ function resampleToPpm(srcPpm, srcVals, targetPpm) {
     }
     const p0 = srcPpm[lo];
     const p1 = srcPpm[hi];
+    const absSpan = Math.abs(p1 - p0);
+    if (absSpan > gapThresh && Math.abs(p - p0) > gapThresh * 0.1 && Math.abs(p - p1) > gapThresh * 0.1) {
+      continue;
+    }
     const span = p1 - p0;
-    const t = Math.abs(span) > 1e-12 ? Math.max(0, Math.min(1, (p - p0) / span)) : 0;
+    const t = absSpan > 1e-12 ? Math.max(0, Math.min(1, (p - p0) / span)) : 0;
     const v0 = srcVals[lo];
     const v1 = srcVals[hi];
     if (Number.isFinite(v0) && Number.isFinite(v1)) {
@@ -688,73 +708,407 @@ function resampleToPpm(srcPpm, srcVals, targetPpm) {
   return { values: out, covered };
 }
 
-/** Average an array of spectrum objects (`{ ppm, real, imag?, fit?, background? }`), resampling if ppm axes differ. */
-export function computeRoiMeanSpectrum(spectra) {
+function roiAlignBand(nucleus) {
+  const n = parseNucleus(nucleus);
+  if (n === "2H") return [0.5, 5.5];
+  if (n === "31P") return [-5.0, 8.0];
+  return [1.8, 3.4];
+}
+
+function bandEnvelope(spec, loPpm, hiPpm) {
+  const ppm = spec.ppm;
+  const src = spec.real ?? spec.data;
+  const im = spec.imag?.length === ppm.length ? spec.imag : null;
+  const idx = [];
+  for (let k = 0; k < ppm.length; k += 1) {
+    if (ppm[k] >= loPpm && ppm[k] <= hiPpm) idx.push(k);
+  }
+  const env = new Float64Array(idx.length);
+  let energy = 0;
+  let sum = 0;
+  let maxVal = -Infinity;
+  for (let i = 0; i < idx.length; i += 1) {
+    const k = idx[i];
+    const r = src[k];
+    const v = im ? (Number.isFinite(r) && Number.isFinite(im[k]) ? Math.hypot(r, im[k]) : NaN) : r;
+    const finiteV = Number.isFinite(v) ? v : 0;
+    env[i] = finiteV;
+    energy += finiteV * finiteV;
+    sum += finiteV;
+    if (finiteV > maxVal) maxVal = finiteV;
+  }
+  const mean = idx.length > 0 ? sum / idx.length : 0;
+  let varSum = 0;
+  for (let i = 0; i < idx.length; i += 1) {
+    const d = env[i] - mean;
+    varSum += d * d;
+  }
+  // Robust peak SNR: estimate noise median + MAD from the outer 10% at each
+  // end of the full spectrum (falling back to the band itself for very short
+  // spectra) so broad metabolite lines (10-16 Hz) never inflate the noise floor.
+  let snr = 0;
+  if (idx.length >= 6) {
+    const edgeCount = Math.floor(ppm.length * 0.1);
+    let noiseSamples;
+    if (edgeCount >= 4 && ppm.length >= 40) {
+      noiseSamples = [];
+      for (let k = 0; k < edgeCount; k += 1) {
+        const r = src[k];
+        const v = im ? (Number.isFinite(r) && Number.isFinite(im[k]) ? Math.hypot(r, im[k]) : NaN) : r;
+        if (Number.isFinite(v)) noiseSamples.push(v);
+      }
+      for (let k = ppm.length - edgeCount; k < ppm.length; k += 1) {
+        const r = src[k];
+        const v = im ? (Number.isFinite(r) && Number.isFinite(im[k]) ? Math.hypot(r, im[k]) : NaN) : r;
+        if (Number.isFinite(v)) noiseSamples.push(v);
+      }
+    }
+    if (!noiseSamples || noiseSamples.length < 6) {
+      noiseSamples = Array.from(env);
+    }
+    noiseSamples.sort((a, b) => a - b);
+    const med = noiseSamples[Math.floor(noiseSamples.length / 2)];
+    const devs = noiseSamples.map((v) => Math.abs(v - med)).sort((a, b) => a - b);
+    const mad = devs[Math.floor(devs.length / 2)];
+    const sigma = mad * 1.4826;
+    if (sigma > 1e-18) {
+      snr = (maxVal - med) / sigma;
+    } else if (maxVal - med > 1e-18) {
+      snr = Infinity;
+    }
+  }
+  return { idx, env, energy, mean, centeredEnergy: varSum, snr };
+}
+
+const MIN_ALIGN_BAND_SNR = 4.5;
+
+/**
+ * Estimate bounded sub-bin frequency shift (in ppm, positive = spectrum shifted
+ * downfield to higher ppm relative to reference) via zero-mean normalized
+ * cross-correlation in the nucleus metabolite band. Returns `{ shiftPpm, corr }`
+ * or null if SNR is too low, correlation is weak, or the peak hits ±maxLag.
+ */
+function estimateXcorrShiftPpm(refSpec, curSpec, { nucleus = "1H", maxShiftHz = 20 } = {}) {
+  const [loPpm, hiPpm] = roiAlignBand(nucleus);
+  const refB = bandEnvelope(refSpec, loPpm, hiPpm);
+  if (refB.idx.length < 8 || !(refB.centeredEnergy > 1e-24) || refB.snr < MIN_ALIGN_BAND_SNR) return null;
+  const curB = bandEnvelope(curSpec, loPpm, hiPpm);
+  if (curB.idx.length < 8 || !(curB.centeredEnergy > 1e-24) || curB.snr < MIN_ALIGN_BAND_SNR) return null;
+  const stepPpm = refSpec.ppm.length > 1 ? Math.abs(refSpec.ppm[1] - refSpec.ppm[0]) : 0;
+  if (!(stepPpm > 1e-9)) return null;
+  const f0 = curSpec.frequencyMhz ?? refSpec.frequencyMhz ?? 123.25;
+  const maxAllowedLag = Math.max(1, Math.ceil((maxShiftHz / Math.max(1, f0)) / stepPpm));
+  // Search one guard bin past maxAllowedLag so true shifts near ±maxShiftHz
+  // stay strictly interior for parabolic refinement while larger shifts are rejected.
+  const maxLag = Math.max(2, Math.min(Math.floor(refB.idx.length / 2), maxAllowedLag + 1));
+  const src = curSpec.real ?? curSpec.data;
+  const curIm = curSpec.imag?.length === curSpec.ppm.length ? curSpec.imag : null;
+  const sameAxis = ppmAxesMatch(curSpec.ppm, refSpec.ppm);
+  let curEnvFull;
+  if (sameAxis) {
+    curEnvFull = new Float64Array(refSpec.ppm.length);
+    for (let k = 0; k < curEnvFull.length; k += 1) {
+      const r = src[k];
+      const v = curIm ? (Number.isFinite(r) && Number.isFinite(curIm[k]) ? Math.hypot(r, curIm[k]) : 0) : (Number.isFinite(r) ? r : 0);
+      curEnvFull[k] = v;
+    }
+  } else {
+    const rr = resampleToPpm(curSpec.ppm, src, refSpec.ppm, curSpec.gaps);
+    const ri = curIm ? resampleToPpm(curSpec.ppm, curIm, refSpec.ppm, curSpec.gaps) : null;
+    curEnvFull = new Float64Array(refSpec.ppm.length);
+    for (let k = 0; k < curEnvFull.length; k += 1) {
+      curEnvFull[k] = ri ? Math.hypot(rr.values[k], ri.values[k]) : rr.values[k];
+    }
+  }
+
+  const desc = refSpec.ppm.length > 1 && refSpec.ppm[0] > refSpec.ppm[refSpec.ppm.length - 1];
+  const corrs = new Float64Array(2 * maxLag + 1);
+  let bestLag = 0;
+  let bestCorr = -Infinity;
+  for (let lag = -maxLag; lag <= maxLag; lag += 1) {
+    let meanA = 0;
+    let meanB = 0;
+    let count = 0;
+    for (let i = 0; i < refB.idx.length; i += 1) {
+      const ck = refB.idx[i] + lag;
+      if (ck < 0 || ck >= curEnvFull.length) continue;
+      meanA += refB.env[i];
+      meanB += curEnvFull[ck];
+      count += 1;
+    }
+    if (count < 6) {
+      corrs[lag + maxLag] = 0;
+      continue;
+    }
+    meanA /= count;
+    meanB /= count;
+    let dot = 0;
+    let nr = 0;
+    let nc = 0;
+    for (let i = 0; i < refB.idx.length; i += 1) {
+      const ck = refB.idx[i] + lag;
+      if (ck < 0 || ck >= curEnvFull.length) continue;
+      const a = refB.env[i] - meanA;
+      const b = curEnvFull[ck] - meanB;
+      dot += a * b;
+      nr += a * a;
+      nc += b * b;
+    }
+    const denom = Math.sqrt(nr * nc);
+    const c = denom > 1e-24 ? dot / denom : 0;
+    corrs[lag + maxLag] = c;
+    if (c > bestCorr) {
+      bestCorr = c;
+      bestLag = lag;
+    }
+  }
+  // Reject weak matches AND peaks pinned at the ±maxLag search boundary
+  // (e.g. a shift exceeding ±maxShiftHz that would otherwise be silently truncated).
+  if (!(bestCorr >= 0.6) || bestLag === -maxLag || bestLag === maxLag) return null;
+
+  // Parabolic sub-bin interpolation around interior bestLag.
+  let fracLag = bestLag;
+  const cL = corrs[bestLag - 1 + maxLag];
+  const c0 = corrs[bestLag + maxLag];
+  const cR = corrs[bestLag + 1 + maxLag];
+  const d = cL - 2 * c0 + cR;
+  if (d < -1e-12) {
+    const delta = 0.5 * (cL - cR) / d;
+    if (Number.isFinite(delta) && Math.abs(delta) <= 0.5) fracLag += delta;
+  }
+  const shiftPpm = (desc ? -fracLag : fracLag) * stepPpm;
+  if (Math.abs(shiftPpm * f0) > maxShiftHz + 0.5 * stepPpm * f0) return null;
+  return { shiftPpm, corr: bestCorr };
+}
+
+/**
+ * Align a complex spectrum's zero-order phase to `refSpec` in the nucleus
+ * metabolite band via normalized complex inner product, only when both have
+ * sufficient band SNR (so pure noise is never coherently phase-stacked).
+ */
+function alignComplexPhaseToRef(spec, refSpec, nucleus) {
+  if (!refSpec || spec === refSpec) return spec;
+  if (!(spec.imag?.length === spec.ppm.length && refSpec.imag?.length === refSpec.ppm.length)) return spec;
+  if (!ppmAxesMatch(spec.ppm, refSpec.ppm)) return spec;
+  const [loPpm, hiPpm] = roiAlignBand(nucleus);
+  if (bandEnvelope(spec, loPpm, hiPpm).snr < MIN_ALIGN_BAND_SNR) return spec;
+  const refR = refSpec.real ?? refSpec.data;
+  const refI = refSpec.imag;
+  const curR = spec.real ?? spec.data;
+  const curI = spec.imag;
+  let qRe = 0;
+  let qIm = 0;
+  for (let k = 0; k < refSpec.ppm.length; k += 1) {
+    const p = refSpec.ppm[k];
+    if (p < loPpm || p > hiPpm) continue;
+    const rr = refR[k];
+    const ri = refI[k];
+    const cr = curR[k];
+    const ci = curI[k];
+    if (!(Number.isFinite(rr) && Number.isFinite(ri) && Number.isFinite(cr) && Number.isFinite(ci))) continue;
+    qRe += rr * cr + ri * ci;
+    qIm += ri * cr - rr * ci;
+  }
+  const qn = Math.sqrt(qRe * qRe + qIm * qIm);
+  if (!(qn > 1e-24)) return spec;
+  const ur = qRe / qn;
+  const ui = qIm / qn;
+  const rotR = new Float32Array(curR.length);
+  const rotI = new Float32Array(curI.length);
+  for (let k = 0; k < curR.length; k += 1) {
+    rotR[k] = curR[k] * ur - curI[k] * ui;
+    rotI[k] = curR[k] * ui + curI[k] * ur;
+  }
+  return { ...spec, real: rotR, data: rotR, imag: rotI };
+}
+
+/**
+ * Average an array of spectrum objects (`{ ppm, real, imag?, fit?, background?, b0Hz?, shiftPpm?, alreadyAligned?, dwellS?, frequencyMhz? }`).
+ * - Applies explicit `b0Hz` (time-domain shift for complex spectra with `dwellS`, or ppm shift for real-only)
+ *   and QUEST `shiftPpm` unless `alreadyAligned` is true (e.g. LCModel `.coord` spectra).
+ * - Aligns complex zero-order phase across frequency-corrected complex spectra (both B0 and xcorr paths)
+ *   only for voxels exceeding the band SNR gate so noise is never coherently stacked.
+ * - When `align === "xcorr"`, estimates bounded frequency shifts (±maxShiftHz) against the highest-SNR
+ *   reference spectrum for raw unaligned spectra before averaging.
+ */
+export function computeRoiMeanSpectrum(spectra, { align = "metadata", nucleus = "1H", maxShiftHz = 20 } = {}) {
   const valid = (spectra ?? []).filter((s) => s?.ppm?.length && (s.real?.length || s.data?.length));
   if (!valid.length) return null;
-  const ref = valid[0];
+
+  let b0Aligned = 0;
+  let shiftAligned = 0;
+  let xcorrAligned = 0;
+  let unaligned = 0;
+  const [loPpm, hiPpm] = roiAlignBand(nucleus);
+
+  let xcorrRef = null;
+  let xcorrRefIdx = -1;
+  if (align === "xcorr") {
+    let bestScore = -1;
+    for (let i = 0; i < valid.length; i += 1) {
+      const s = valid[i];
+      if (s.alreadyAligned || Number.isFinite(s.b0Hz) || Number.isFinite(s.shiftPpm)) continue;
+      const b = bandEnvelope(s, loPpm, hiPpm);
+      if (b.snr >= MIN_ALIGN_BAND_SNR && b.centeredEnergy > bestScore) {
+        bestScore = b.centeredEnergy;
+        xcorrRef = s;
+        xcorrRefIdx = i;
+      }
+    }
+  }
+
+  const b0ComplexIndices = [];
+  const prepared = valid.map((s, idx) => {
+    const src = s.real ?? s.data;
+    const hasIm = s.imag?.length === s.ppm.length;
+    if (s.alreadyAligned) {
+      return s;
+    }
+    if (Number.isFinite(s.shiftPpm) && Math.abs(s.shiftPpm) > 1e-9) {
+      shiftAligned += 1;
+      const ppmShifted = Float32Array.from(s.ppm, (p) => p + s.shiftPpm);
+      return { ...s, ppm: ppmShifted };
+    }
+    if (Number.isFinite(s.b0Hz)) {
+      b0Aligned += 1;
+      let outSpec = s;
+      if (Math.abs(s.b0Hz) > 1e-9) {
+        if (hasIm && s.dwellS > 0) {
+          const sh = applyB0DisplayShift(src, s.imag, { b0Hz: s.b0Hz, dwellS: s.dwellS, sign: -1 });
+          outSpec = { ...s, real: sh.real, data: sh.real, imag: sh.imag };
+        } else if (s.frequencyMhz > 0) {
+          const dPpm = s.b0Hz / s.frequencyMhz;
+          outSpec = { ...s, ppm: Float32Array.from(s.ppm, (p) => p - dPpm) };
+        }
+      }
+      if (outSpec.imag?.length === outSpec.ppm.length) b0ComplexIndices.push(idx);
+      return outSpec;
+    }
+    if (align === "xcorr" && xcorrRef && idx !== xcorrRefIdx) {
+      const est = estimateXcorrShiftPpm(xcorrRef, s, { nucleus, maxShiftHz });
+      if (est) {
+        xcorrAligned += 1;
+        let outSpec = s;
+        if (Math.abs(est.shiftPpm) > 1e-9) {
+          const f0 = s.frequencyMhz ?? xcorrRef.frequencyMhz ?? 123.25;
+          if (hasIm && s.dwellS > 0) {
+            const sh = applyB0DisplayShift(src, s.imag, { b0Hz: est.shiftPpm * f0, dwellS: s.dwellS, sign: -1 });
+            outSpec = { ...s, real: sh.real, data: sh.real, imag: sh.imag };
+          } else {
+            outSpec = { ...s, ppm: Float32Array.from(s.ppm, (p) => p - est.shiftPpm) };
+          }
+        }
+        return alignComplexPhaseToRef(outSpec, xcorrRef, nucleus);
+      }
+      unaligned += 1;
+      return s;
+    }
+    if (align === "xcorr" && idx === xcorrRefIdx) {
+      xcorrAligned += 1;
+      return s;
+    }
+    unaligned += 1;
+    return s;
+  });
+
+  if (b0ComplexIndices.length > 1) {
+    let b0PhaseRef = null;
+    let bestScore = -1;
+    for (const idx of b0ComplexIndices) {
+      const b = bandEnvelope(prepared[idx], loPpm, hiPpm);
+      if (b.snr >= MIN_ALIGN_BAND_SNR && b.centeredEnergy > bestScore) {
+        bestScore = b.centeredEnergy;
+        b0PhaseRef = prepared[idx];
+      }
+    }
+    if (b0PhaseRef) {
+      for (const idx of b0ComplexIndices) {
+        prepared[idx] = alignComplexPhaseToRef(prepared[idx], b0PhaseRef, nucleus);
+      }
+    }
+  }
+
+  const ref = prepared[0];
   const n = ref.ppm.length;
   const real = new Float32Array(n);
   const binCounts = new Uint32Array(n);
-  const hasImag = valid.every((s) => s.imag?.length === s.ppm.length);
+  const hasImag = prepared.every((s) => s.imag?.length === s.ppm.length);
   const imag = hasImag ? new Float32Array(n) : null;
-  const hasFit = valid.every((s) => s.fit?.length === s.ppm.length);
+  const imagCounts = hasImag ? new Uint32Array(n) : null;
+  const hasFit = prepared.every((s) => s.fit?.length === s.ppm.length);
   const fit = hasFit ? new Float32Array(n) : null;
-  const hasBg = valid.every((s) => s.background?.length === s.ppm.length);
+  const fitCounts = hasFit ? new Uint32Array(n) : null;
+  const hasBg = prepared.every((s) => s.background?.length === s.ppm.length);
   const background = hasBg ? new Float32Array(n) : null;
+  const bgCounts = hasBg ? new Uint32Array(n) : null;
 
   let count = 0;
-  for (const s of valid) {
+  for (const s of prepared) {
     const src = s.real ?? s.data;
     if (src.length !== s.ppm.length) continue;
     if (ppmAxesMatch(s.ppm, ref.ppm)) {
-      count += 1;
-      for (let k = 0; k < n; k += 1) {
-        real[k] += src[k];
-        binCounts[k] += 1;
-        if (imag) imag[k] += s.imag[k];
-        if (fit) fit[k] += s.fit[k];
-        if (background) background[k] += s.background[k];
-      }
-    } else {
-      const rReal = resampleToPpm(s.ppm, src, ref.ppm);
-      const rImag = imag ? resampleToPpm(s.ppm, s.imag, ref.ppm) : null;
-      const rFit = fit ? resampleToPpm(s.ppm, s.fit, ref.ppm) : null;
-      const rBg = background ? resampleToPpm(s.ppm, s.background, ref.ppm) : null;
       let contributed = false;
       for (let k = 0; k < n; k += 1) {
-        if (!rReal.covered[k]) continue;
-        contributed = true;
-        real[k] += rReal.values[k];
-        binCounts[k] += 1;
-        if (imag && rImag) imag[k] += rImag.values[k];
-        if (fit && rFit) fit[k] += rFit.values[k];
-        if (background && rBg) background[k] += rBg.values[k];
+        if (Number.isFinite(src[k])) {
+          real[k] += src[k];
+          binCounts[k] += 1;
+          contributed = true;
+        }
+        if (imag && Number.isFinite(s.imag[k])) {
+          imag[k] += s.imag[k];
+          imagCounts[k] += 1;
+        }
+        if (fit && Number.isFinite(s.fit[k])) {
+          fit[k] += s.fit[k];
+          fitCounts[k] += 1;
+        }
+        if (background && Number.isFinite(s.background[k])) {
+          background[k] += s.background[k];
+          bgCounts[k] += 1;
+        }
+      }
+      if (contributed) count += 1;
+    } else {
+      const rReal = resampleToPpm(s.ppm, src, ref.ppm, s.gaps);
+      const rImag = imag ? resampleToPpm(s.ppm, s.imag, ref.ppm, s.gaps) : null;
+      const rFit = fit ? resampleToPpm(s.ppm, s.fit, ref.ppm, s.gaps) : null;
+      const rBg = background ? resampleToPpm(s.ppm, s.background, ref.ppm, s.gaps) : null;
+      let contributed = false;
+      for (let k = 0; k < n; k += 1) {
+        if (rReal.covered[k]) {
+          contributed = true;
+          real[k] += rReal.values[k];
+          binCounts[k] += 1;
+        }
+        if (imag && rImag?.covered[k]) {
+          imag[k] += rImag.values[k];
+          imagCounts[k] += 1;
+        }
+        if (fit && rFit?.covered[k]) {
+          fit[k] += rFit.values[k];
+          fitCounts[k] += 1;
+        }
+        if (background && rBg?.covered[k]) {
+          background[k] += rBg.values[k];
+          bgCounts[k] += 1;
+        }
       }
       if (contributed) count += 1;
     }
   }
   if (!count) return null;
   for (let k = 0; k < n; k += 1) {
-    const c = binCounts[k];
-    if (c > 0) {
-      const inv = 1 / c;
-      real[k] *= inv;
-      if (imag) imag[k] *= inv;
-      if (fit) fit[k] *= inv;
-      if (background) background[k] *= inv;
-    } else {
-      real[k] = NaN;
-      if (imag) imag[k] = NaN;
-      if (fit) fit[k] = NaN;
-      if (background) background[k] = NaN;
-    }
+    real[k] = binCounts[k] > 0 ? real[k] / binCounts[k] : NaN;
+    if (imag) imag[k] = imagCounts[k] > 0 ? imag[k] / imagCounts[k] : NaN;
+    if (fit) fit[k] = fitCounts[k] > 0 ? fit[k] / fitCounts[k] : NaN;
+    if (background) background[k] = bgCounts[k] > 0 ? background[k] / bgCounts[k] : NaN;
   }
   return {
     count,
     ppm: Float32Array.from(ref.ppm),
     real,
     data: real,
+    alignment: { b0Aligned, shiftAligned, xcorrAligned, unaligned },
     ...(imag ? { imag } : {}),
     ...(fit ? { fit } : {}),
     ...(background ? { background } : {}),
@@ -883,6 +1237,7 @@ export async function computeSpectralMap(dims, getVoxel, {
   logScale = false,
   mask = null,
   b0OffsetPpm = null,
+  streamVoxels = null,
   onProgress = null,
   signal = null,
 } = {}) {
@@ -893,35 +1248,50 @@ export async function computeSpectralMap(dims, getVoxel, {
   let max = -Infinity;
   let finiteCount = 0;
 
-  for (let z = 0; z < nz; z += 1) {
-    signal?.throwIfAborted();
-    for (let y = 0; y < ny; y += 1) {
+  const evalSpec = (idx, spec) => {
+    if (mask && !mask[idx]) return;
+    if (!spec?.ppm?.length || !spec?.real?.length) return;
+    const off = b0OffsetPpm ? (b0OffsetPpm[idx] || 0) : 0;
+    let v;
+    if (kind === "point") {
+      const span = ppmBandIndices(spec.ppm, ppmPoint + off, ppmPoint + off);
+      v = span ? complexComponent(spec.real[span[0]], spec.imag ? spec.imag[span[0]] : 0, mode, phaseRad) : NaN;
+    } else {
+      v = computeBandIntegral(spec.ppm, spec.real, spec.imag, {
+        ppmHi, ppmLo, mode, phaseRad, subtractBaseline, b0OffsetPpm: off,
+      });
+    }
+    if (logScale) v = v > 0 ? Math.log10(v) : NaN;
+    if (Number.isFinite(v)) {
+      values[idx] = v;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      finiteCount += 1;
+    }
+  };
+
+  if (typeof streamVoxels === "function") {
+    let seen = 0;
+    await streamVoxels((idx, spec) => {
+      evalSpec(idx, spec);
+      seen += 1;
+      if ((seen & 255) === 0) onProgress?.(seen / Math.max(1, total));
+    }, { signal });
+    onProgress?.(1);
+  } else {
+    for (let z = 0; z < nz; z += 1) {
       signal?.throwIfAborted();
-      for (let x = 0; x < nx; x += 1) {
-        const idx = x + nx * (y + ny * z);
-        if (mask && !mask[idx]) continue;
-        const spec = await getVoxel(x, y, z, idx);
-        if (!spec?.ppm?.length || !spec?.real?.length) continue;
-        const off = b0OffsetPpm ? (b0OffsetPpm[idx] || 0) : 0;
-        let v;
-        if (kind === "point") {
-          const span = ppmBandIndices(spec.ppm, ppmPoint + off, ppmPoint + off);
-          v = span ? complexComponent(spec.real[span[0]], spec.imag ? spec.imag[span[0]] : 0, mode, phaseRad) : NaN;
-        } else {
-          v = computeBandIntegral(spec.ppm, spec.real, spec.imag, {
-            ppmHi, ppmLo, mode, phaseRad, subtractBaseline, b0OffsetPpm: off,
-          });
-        }
-        if (logScale) v = v > 0 ? Math.log10(v) : NaN;
-        if (Number.isFinite(v)) {
-          values[idx] = v;
-          if (v < min) min = v;
-          if (v > max) max = v;
-          finiteCount += 1;
+      for (let y = 0; y < ny; y += 1) {
+        signal?.throwIfAborted();
+        for (let x = 0; x < nx; x += 1) {
+          const idx = x + nx * (y + ny * z);
+          if (mask && !mask[idx]) continue;
+          const spec = await getVoxel(x, y, z, idx);
+          evalSpec(idx, spec);
         }
       }
+      onProgress?.((z + 1) / nz);
     }
-    onProgress?.((z + 1) / nz);
   }
   const hi = Math.max(ppmHi, ppmLo);
   const lo = Math.min(ppmHi, ppmLo);

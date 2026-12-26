@@ -51,9 +51,12 @@ export function plotMargins(fontSize = 11, { hasTitle = false, hasYAxis = true }
   };
 }
 
+const COUPLED_FIT_KINDS = new Set(["fit", "background", "residual"]);
+
 /**
- * Optionally normalize series amplitudes so each trace's visible peak matches
- * the first trace's peak ("MATCH PEAKS"). Returns `{ series, factors }`.
+ * Optionally normalize series amplitudes so each independent spectrum (together
+ * with its coupled fit, baseline, and residual curves) matches the first
+ * spectrum's visible peak ("MATCH PEAKS"). Returns `{ series, factors }`.
  */
 export function applyMatchPeaks(ppm, series, [hi, lo]) {
   if (!series?.length) return { series: [], factors: [] };
@@ -68,21 +71,53 @@ export function applyMatchPeaks(ppm, series, [hi, lo]) {
     }
     return best;
   };
-  const refPeak = peakOf(series[0]);
+  // Assign each trace to a spectrum group so a data trace and its associated fit,
+  // baseline, and residual always share one scale factor.
+  const groupKeys = [];
+  let implicitGroup = -1;
+  for (let idx = 0; idx < series.length; idx += 1) {
+    const s = series[idx];
+    if (s.group != null) {
+      groupKeys.push(`g:${s.group}`);
+    } else if (!COUPLED_FIT_KINDS.has(s.kind) || implicitGroup < 0) {
+      implicitGroup += 1;
+      groupKeys.push(`i:${implicitGroup}`);
+    } else {
+      groupKeys.push(`i:${implicitGroup}`);
+    }
+  }
+  const groupPrimary = new Map();
+  for (let idx = 0; idx < series.length; idx += 1) {
+    const g = groupKeys[idx];
+    if (!groupPrimary.has(g)) {
+      groupPrimary.set(g, series[idx]);
+    } else if (!COUPLED_FIT_KINDS.has(series[idx].kind) && COUPLED_FIT_KINDS.has(groupPrimary.get(g).kind)) {
+      groupPrimary.set(g, series[idx]);
+    }
+  }
+  const firstGroup = groupKeys[0];
+  const refPeak = peakOf(groupPrimary.get(firstGroup));
   if (!(refPeak > 0)) return { series, factors: series.map(() => 1) };
+
+  const groupFactor = new Map([[firstGroup, 1]]);
+  for (const [g, primary] of groupPrimary.entries()) {
+    if (g === firstGroup) continue;
+    const pk = peakOf(primary);
+    groupFactor.set(g, pk > 1e-18 ? refPeak / pk : 1);
+  }
+
   const factors = [];
   const scaled = series.map((s, idx) => {
-    if (idx === 0 || s.kind === "residual") {
-      factors.push(1);
-      return s;
-    }
-    const pk = peakOf(s);
-    const f = pk > 1e-18 ? refPeak / pk : 1;
+    const g = groupKeys[idx];
+    const f = groupFactor.get(g) ?? 1;
     factors.push(f);
+    if (Math.abs(f - 1) <= 1e-12) return s;
+    const isPrimary = groupPrimary.get(g) === s;
     return {
       ...s,
-      label: Math.abs(f - 1) > 0.01 ? `${s.label} (×${f.toPrecision(3)})` : s.label,
+      label: isPrimary && Math.abs(f - 1) > 0.01 ? `${s.label} (×${f.toPrecision(3)})` : s.label,
       values: Array.from(s.values, (v) => v * f),
+      ...(s.offset != null ? { offset: s.offset * f } : {}),
     };
   });
   return { series: scaled, factors };
@@ -181,9 +216,15 @@ export function renderSpectrumSvg({
   ariaLabel = "MR spectrum",
 }) {
   const [ppmLoVal, ppmHiVal] = ppmMinMax(ppm);
-  const [hi, lo] = range
+  let [hi, lo] = range
     ? [Math.max(range[0], range[1]), Math.min(range[0], range[1])]
     : [ppmHiVal, ppmLoVal];
+  const midPpm = 0.5 * (hi + lo);
+  const minPpmSpan = Math.max(1e-4, Math.abs(midPpm) * 1e-9);
+  if (!(hi - lo >= minPpmSpan)) {
+    hi = midPpm + 0.5 * minPpmSpan;
+    lo = midPpm - 0.5 * minPpmSpan;
+  }
 
   const activeSeries = matchPeaks ? applyMatchPeaks(ppm, series, [hi, lo]).series : series;
   const [ymin, ymax] = computePlotYRange(ppm, activeSeries, [hi, lo], { yRange, stableYMax });
@@ -234,7 +275,8 @@ export function renderSpectrumSvg({
   // X grid & ticks (decreasing ppm)
   const xStep = tickStep(hi - lo, Math.max(4, Math.round(plotW / 90)));
   if (xStep > 0 && Number.isFinite(xStep)) {
-    for (let t = Math.ceil(lo / xStep) * xStep; t <= hi + 1e-9; t += xStep) {
+    let t = Math.ceil(lo / xStep) * xStep;
+    for (let iter = 0; t <= hi + xStep * 1e-6 && iter < 100; iter += 1) {
       const tx = x(t).toFixed(1);
       parts.push(
         standalone
@@ -246,6 +288,9 @@ export function renderSpectrumSvg({
           ? `<text x="${tx}" y="${margin.top + plotH + fontSize + 4}" text-anchor="middle" fill="${pal.muted}" font-size="${fontSize}" font-family="Inter, system-ui, sans-serif">${Number(t.toFixed(3))}</text>`
           : `<text x="${tx}" y="${margin.top + plotH + 14}" text-anchor="middle">${Number(t.toFixed(3))}</text>`,
       );
+      const nextT = t + xStep;
+      if (!(nextT > t)) break;
+      t = nextT;
     }
   }
 
@@ -253,10 +298,14 @@ export function renderSpectrumSvg({
   if (standalone) {
     const yStep = tickStep(ymax - ymin, 5);
     if (yStep > 0 && Number.isFinite(yStep)) {
-      for (let t = Math.ceil(ymin / yStep) * yStep; t <= ymax + 1e-12; t += yStep) {
+      let t = Math.ceil(ymin / yStep) * yStep;
+      for (let iter = 0; t <= ymax + yStep * 1e-6 && iter < 100; iter += 1) {
         const ty = y(t).toFixed(1);
         parts.push(`<line x1="${margin.left}" x2="${margin.left + plotW}" y1="${ty}" y2="${ty}" stroke="${pal.grid}" stroke-dasharray="2 4"/>`);
         parts.push(`<text x="${margin.left - 6}" y="${(Number(ty) + fontSize * 0.35).toFixed(1)}" text-anchor="end" fill="${pal.muted}" font-size="${fontSize}" font-family="Inter, system-ui, sans-serif">${escapeXml(fmtTick(t))}</text>`);
+        const nextT = t + yStep;
+        if (!(nextT > t)) break;
+        t = nextT;
       }
     }
   }
@@ -316,7 +365,7 @@ export function renderSpectrumSvg({
     const ax = s.ppm ?? ppm;
     const off = s.offset ?? 0;
     const idx = visibleIndices(ax, s.values, lo, hi);
-    const runs = splitAtGaps(ax, idx);
+    const runs = splitAtGaps(ax, idx, s.values);
     const baseLw = s.kind === "fit" ? 1.5 : s.kind === "residual" ? 0.9 : 1.1;
     const lw = (baseLw * lineWidth).toFixed(2);
     const dash = dashFor(s.kind, lineWidth);
@@ -405,9 +454,15 @@ export function renderSpectrumPython({
   filename = "spectrum.py",
 }) {
   const [ppmLoVal, ppmHiVal] = ppmMinMax(ppm);
-  const [hi, lo] = range
+  let [hi, lo] = range
     ? [Math.max(range[0], range[1]), Math.min(range[0], range[1])]
     : [ppmHiVal, ppmLoVal];
+  const midPpm = 0.5 * (hi + lo);
+  const minPpmSpan = Math.max(1e-4, Math.abs(midPpm) * 1e-9);
+  if (!(hi - lo >= minPpmSpan)) {
+    hi = midPpm + 0.5 * minPpmSpan;
+    lo = midPpm - 0.5 * minPpmSpan;
+  }
   const activeSeries = matchPeaks ? applyMatchPeaks(ppm, series, [hi, lo]).series : series;
   const [ymin, ymax] = computePlotYRange(ppm, activeSeries, [hi, lo], { yRange, stableYMax });
   const pal = EXPORT_PALETTES[theme] ?? EXPORT_PALETTES.light;

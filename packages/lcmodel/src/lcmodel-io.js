@@ -152,15 +152,49 @@ export function buildControl(options) {
   return lines.join("\n");
 }
 
-function numbersAfter(lines, start, count) {
+const COORD_HEADING_RE = /^\s*(?:\d+\s+lines in following|\d+\s+points on ppm-axis|NY\s+(?:phased data|points of the fit|background)|\S+\s+Conc\.\s*=)/;
+
+/** Split a Fortran numeric token that may have glued signed values (e.g. `1.2E-01-3.4E-01`). */
+function splitFortranTokens(token) {
+  const out = [];
+  let start = 0;
+  for (let i = 1; i < token.length; i += 1) {
+    const ch = token[i];
+    if (ch === "+" || ch === "-") {
+      const prev = token[i - 1];
+      if (prev !== "e" && prev !== "E" && prev !== "d" && prev !== "D") {
+        out.push(token.slice(start, i));
+        start = i;
+      }
+    }
+  }
+  out.push(token.slice(start));
+  return out;
+}
+
+function numbersAfter(lines, start, count, label = "curve", warnings = null) {
   const values = [];
   for (let k = start; k < lines.length && values.length < count; k += 1) {
-    for (const token of lines[k].trim().split(/\s+/)) {
-      if (token === "") continue;
-      const value = Number(token);
-      if (!Number.isFinite(value)) return values;
-      values.push(value);
+    const line = lines[k];
+    if (COORD_HEADING_RE.test(line)) break;
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    for (const rawTok of trimmed.split(/\s+/)) {
+      if (!rawTok) continue;
+      for (const part of splitFortranTokens(rawTok)) {
+        if (values.length >= count) break;
+        const value = Number(part.replace(/[dD]/g, "e"));
+        if (!Number.isFinite(value)) {
+          warnings?.push(`Unreadable value "${part}" in .coord ${label} at point ${values.length + 1}`);
+          values.push(NaN);
+        } else {
+          values.push(value);
+        }
+      }
     }
+  }
+  if (count > 0 && values.length < count) {
+    warnings?.push(`Truncated .coord ${label}: expected ${count} points, got ${values.length}`);
   }
   return values;
 }
@@ -252,6 +286,7 @@ function parseConcentrations(lines, start, count) {
  */
 export function parseCoord(text) {
   const lines = text.split(/\r?\n/);
+  const warnings = [];
   const result = { ratioTo: null, rows: [], misc: [], ppm: [], data: [], fit: [], background: [], metabolites: [], diagnostics: [] };
   for (let k = 0; k < lines.length; k += 1) {
     const line = lines[k];
@@ -265,19 +300,20 @@ export function parseCoord(text) {
     } else if ((m = line.match(/^\s*(\d+) lines in following diagnostic table/))) {
       result.diagnostics = lines.slice(k + 1, k + 1 + Number(m[1])).map((l) => l.trim()).filter(Boolean);
     } else if ((m = line.match(/^\s*(\d+) points on ppm-axis = NY/))) {
-      result.ppm = numbersAfter(lines, k + 1, Number(m[1]));
+      result.ppm = numbersAfter(lines, k + 1, Number(m[1]), "ppm axis", warnings);
     } else if (/NY phased data points follow/.test(line)) {
-      result.data = numbersAfter(lines, k + 1, result.ppm.length);
+      result.data = numbersAfter(lines, k + 1, result.ppm.length, "data", warnings);
     } else if (/NY points of the fit to the data follow/.test(line)) {
-      result.fit = numbersAfter(lines, k + 1, result.ppm.length);
+      result.fit = numbersAfter(lines, k + 1, result.ppm.length, "fit", warnings);
     } else if (/NY background values follow/.test(line)) {
-      result.background = numbersAfter(lines, k + 1, result.ppm.length);
+      result.background = numbersAfter(lines, k + 1, result.ppm.length, "background", warnings);
     } else if ((m = line.match(/^\s*(\S+)\s+Conc\. =\s*(\S+)/))) {
-      result.metabolites.push({ name: m[1], concentration: Number(m[2]), curve: numbersAfter(lines, k + 1, result.ppm.length) });
+      result.metabolites.push({ name: m[1], concentration: Number(m[2].replace(/[dD]/g, "e")), curve: numbersAfter(lines, k + 1, result.ppm.length, `${m[1]} curve`, warnings) });
     }
   }
   result.summary = summarizeMisc(result.misc);
   result.gaps = coordGaps(result.ppm);
+  if (warnings.length) result.parseWarnings = warnings;
   return result;
 }
 

@@ -5,6 +5,8 @@
 // concentrations even when the fit looks good. This module ranks the
 // available basis sets for a dataset and explains each mismatch.
 
+import { fieldStrengthT, parseNucleus } from "./mrsi-analysis.js";
+
 // LCModel (MYBASI) warns when HZPPPM differs by 5% and stops at 20%.
 const FIELD_WARN = 0.05;
 const FIELD_FATAL = 0.2;
@@ -44,18 +46,25 @@ function similarFamilies(a, b) {
 }
 
 // Rate one basis set for one dataset.
-// data: { hzpppm, teMs, sequence }  (any may be missing)
-// basis: { id, label, hzpppm, teMs, sequence }
+// data: { hzpppm, teMs, sequence, nucleus? }  (any may be missing)
+// basis: { id, label, hzpppm, teMs, sequence, nucleus? }
 export function assessBasis(data, basis) {
   const notes = [];
   let score = 100;
   let usable = true;
-  if (data.hzpppm > 0 && basis.hzpppm > 0) {
+  const dataNucleus = parseNucleus(data.nucleus);
+  const basisNucleus = parseNucleus(basis.nucleus);
+  if (dataNucleus !== basisNucleus) {
+    usable = false;
+    score -= 200;
+    const fieldNote = data.hzpppm > 0 ? ` (${fieldLabel(data.hzpppm, dataNucleus)})` : "";
+    notes.push({ level: "error", text: `Basis is for ${basisNucleus}; the data are ${dataNucleus}${fieldNote}.` });
+  } else if (data.hzpppm > 0 && basis.hzpppm > 0) {
     const mismatch = Math.abs(basis.hzpppm / data.hzpppm - 1);
     if (mismatch >= FIELD_FATAL) {
       usable = false;
       score -= 100;
-      notes.push({ level: "error", text: `Simulated at ${fieldLabel(basis.hzpppm)}; the data are ${fieldLabel(data.hzpppm)}.` });
+      notes.push({ level: "error", text: `Simulated at ${fieldLabel(basis.hzpppm, basisNucleus)}; the data are ${fieldLabel(data.hzpppm, dataNucleus)}.` });
     } else if (mismatch >= FIELD_WARN) {
       score -= 40;
       notes.push({ level: "warning", text: `Field strength differs by ${Math.round(mismatch * 100)}%.` });
@@ -185,8 +194,9 @@ export function hasBasisMacromolecules(header) {
   return Boolean(header?.metabolites?.some((m) => /^(MM|Mac|Macromol)/i.test(m)));
 }
 
-function fieldLabel(hzpppm) {
-  return `${(hzpppm / 42.577).toFixed(1)} T`;
+function fieldLabel(hzpppm, nucleus = "1H") {
+  const t = fieldStrengthT(hzpppm, nucleus);
+  return t != null ? `${t.toFixed(1)} T` : `${hzpppm.toFixed(1)} MHz`;
 }
 
 function fmt(x) {
