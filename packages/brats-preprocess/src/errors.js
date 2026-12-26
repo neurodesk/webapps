@@ -11,24 +11,50 @@ export class UserFacingError extends Error {
   }
 }
 
+function hasAny(text, terms) {
+  return terms.some((term) => text.includes(term));
+}
+
 export function classifyErrorReason(error) {
-  const raw = String(error instanceof Error ? error.message : error).toLowerCase();
-  if (/out of memory|oom|allocation failed|memory access out of bounds|rangeerror.*array buffer/.test(raw)) {
+  const raw = String(error instanceof Error ? error.message : error).slice(0, 1024).toLowerCase();
+  if (
+    hasAny(raw, ['out of memory', 'oom', 'allocation failed', 'memory access out of bounds'])
+    || (raw.includes('rangeerror') && raw.includes('array buffer'))
+  ) {
     return 'out of memory';
   }
-  if (/gzip|gunzip|inflate|zlib|incorrect header|invalid.*block|unexpected end|corrupt|compressed data|decompression|truncated|incomplete/.test(raw)) {
+  if (
+    hasAny(raw, [
+      'gzip',
+      'gunzip',
+      'inflate',
+      'zlib',
+      'incorrect header',
+      'unexpected end',
+      'corrupt',
+      'compressed data',
+      'decompression',
+      'truncated',
+      'incomplete',
+    ])
+    || (raw.includes('invalid') && raw.includes('block'))
+  ) {
     return 'damaged gzip';
   }
-  if (/unsupported.*datatype|data type|datatype/.test(raw)) {
+  if (hasAny(raw, ['data type', 'datatype'])) {
     return 'unsupported data type';
   }
-  if (/3d|4d|dimension|shape|grid|voxel|240/.test(raw)) {
+  if (hasAny(raw, ['3d', '4d', 'dimension', 'shape', 'grid', 'voxel', '240'])) {
     return 'wrong dimensions';
   }
-  if (/not.*nifti|invalid.*nifti|magic|sizeof_hdr|header.*too short|invalid image size/.test(raw)) {
+  if (
+    hasAny(raw, ['magic', 'sizeof_hdr', 'invalid image size'])
+    || (raw.includes('nifti') && (raw.includes('not') || raw.includes('invalid')))
+    || (raw.includes('header') && raw.includes('too short'))
+  ) {
     return 'not NIfTI';
   }
-  if (/dicom|dcm2niix/.test(raw)) {
+  if (hasAny(raw, ['dicom', 'dcm2niix'])) {
     return 'DICOM conversion failed';
   }
   return 'other';
