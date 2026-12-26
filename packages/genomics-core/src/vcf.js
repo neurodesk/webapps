@@ -190,6 +190,7 @@ export async function analyzeVcf(source, options = {}) {
   let matchedRecords = 0;
   let passRecords = 0;
   let unfilteredRecords = 0;
+  let skippedByUnfiltered = 0;
   let multiallelicRecords = 0;
   let transitions = 0;
   let transversions = 0;
@@ -289,7 +290,10 @@ export async function analyzeVcf(source, options = {}) {
 
     if (opts.passOnly) {
       const okFilter = filter === 'PASS' || (opts.includeUnfiltered && filter === '.');
-      if (!okFilter) continue;
+      if (!okFilter) {
+        if (filter === '.') skippedByUnfiltered += 1;
+        continue;
+      }
     }
     if (opts.minQual !== null && (qual === null || !Number.isFinite(qual) || qual < opts.minQual)) continue;
     if (opts.minDepth !== null && (dp === null || !Number.isFinite(dp) || dp < opts.minDepth)) continue;
@@ -381,6 +385,26 @@ export async function analyzeVcf(source, options = {}) {
   }
   if (exportTruncated) {
     warnings.push(`Filtered VCF export reached ${opts.maxExportBytes} byte buffer cap (${filteredLines.length.toLocaleString()} of ${matchedRecords.toLocaleString()} matched records retained).`);
+  }
+  if (opts.passOnly && opts.includeUnfiltered && unfilteredRecords > 0) {
+    warnings.push(`Kept ${unfilteredRecords.toLocaleString()} record(s) with FILTER "." (no filters applied per the VCF specification).`);
+  }
+  if (totalRecords > 0 && matchedRecords === 0) {
+    if (opts.passOnly && !opts.includeUnfiltered && skippedByUnfiltered > 0) {
+      warnings.push(
+        `0 of ${totalRecords.toLocaleString()} record(s) matched active filters (${skippedByUnfiltered.toLocaleString()} have FILTER ".", meaning no filters were applied; disable PASS only to include them).`,
+      );
+    } else {
+      const active = [];
+      if (opts.passOnly) active.push(opts.includeUnfiltered ? 'PASS or .' : 'PASS only');
+      if (opts.minQual !== null) active.push(`QUAL ≥ ${opts.minQual}`);
+      if (opts.minDepth !== null) active.push(`DP ≥ ${opts.minDepth}`);
+      if (chromFilter) active.push(`chrom = ${chromFilter}`);
+      if (opts.regionStart !== null || opts.regionEnd !== null) active.push('region');
+      if (searchLower) active.push(`search = "${searchLower}"`);
+      const filterDesc = active.length ? ` (${active.join(', ')})` : '';
+      warnings.push(`0 of ${totalRecords.toLocaleString()} scanned record(s) matched the active filters${filterDesc}; relax filters to view variants.`);
+    }
   }
 
   return {

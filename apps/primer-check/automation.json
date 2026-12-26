@@ -71,6 +71,12 @@
           "maximum": 5,
           "default": 2,
           "description": "Maximum allowed template mismatches outside the 3-bp 3' anchor."
+        },
+        "topology": {
+          "type": "string",
+          "enum": ["auto", "circular", "linear"],
+          "default": "auto",
+          "description": "Template topology override (auto uses GenBank/FASTA header)."
         }
       },
       "artifacts": {

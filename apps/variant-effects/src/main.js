@@ -279,6 +279,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     $("outputSection").open = true;
 
     const doneMsg = `Effects ready · ${result.matchedCount} matched · ${result.impactCounts.HIGH} HIGH · ${result.impactCounts.MODERATE} MODERATE`;
+    for (const w of result.warnings ?? []) log.log(`Notice: ${w}`, "warn", "analysis");
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

@@ -3,7 +3,7 @@
     "id": "real-sars2-srr11140744-mapping",
     "label": "Real SARS-CoV-2 Illumina MiSeq reads → Wuhan-Hu-1 RefSeq (NC_045512.2)",
     "description": "400 Illumina MiSeq WGS reads (ENA unpaired SRR11140744 spots .502866–.503265, UW-Madison USA-WI1/2020 Vero STAT-1 KO passage, PRJNA607948) mapped against NCBI RefSeq SARS-CoV-2 Wuhan-Hu-1 (NC_045512.2, 29,903 bp).",
-    "expectedResult": "Maps ~356/400 reads (~89% mapped, ~98.6% mean identity) across the 29.9 kb SARS-CoV-2 genome and exports coordinate-sorted BAM, BAI index, SAM, PNG, and JSON summary.",
+    "expectedResult": "Maps ~361/400 reads (~90% mapped, ~99.2% mean identity) across the 29.9 kb SARS-CoV-2 genome and exports coordinate-sorted BAM, BAI index, SAM, PNG, and JSON summary.",
     "files": [
       {
         "role": "dataset",

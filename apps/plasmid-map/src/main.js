@@ -101,12 +101,15 @@ const preview = createInputPreviewController({
 function normalizeParams(raw = {}) {
   const minOrfNum = Number(raw.minOrfAa ?? $("minOrfAa").value);
   const codeNum = Number(raw.geneticCode ?? $("geneticCode").value);
+  const rawTopo = String(raw.topology ?? $("topology").value).toLowerCase();
+  const topology = ["auto", "circular", "linear"].includes(rawTopo) ? rawTopo : "auto";
   const uniqueCuttersOnly = raw.uniqueCuttersOnly !== undefined
     ? Boolean(raw.uniqueCuttersOnly)
     : $("uniqueCuttersOnly").checked;
   return {
     minOrfAa: Number.isFinite(minOrfNum) ? Math.max(20, Math.min(1000, Math.round(minOrfNum))) : 100,
     geneticCode: codeNum === 1 ? 1 : 11,
+    topology,
     uniqueCuttersOnly,
   };
 }
@@ -447,6 +450,7 @@ registerAppAutomation({
       const params = normalizeParams(parameters);
       $("minOrfAa").value = String(params.minOrfAa);
       $("geneticCode").value = String(params.geneticCode);
+      $("topology").value = params.topology;
       $("uniqueCuttersOnly").checked = params.uniqueCuttersOnly;
       return runAnalysis(signal, params);
     },
