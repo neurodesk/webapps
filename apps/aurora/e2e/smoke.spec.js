@@ -3,8 +3,13 @@
 // running-job cancellation, and full @heavy metastasis segmentation parity on BraTS-MET.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/aurora/models";
+import { compareLabels } from "@neurodesk/aurora/results";
+import { runAurora } from "@neurodesk/aurora/node";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
@@ -195,15 +200,15 @@ test("segments hosted BraTS-MET T1c example matching upstream AuroraInferer(tta=
   expect(tsvText).toMatch(/^MET\tMetastasis \(label 2\)\t\d+\t[\d.]+\t1$/m);
 });
 
-test("segments native full-head BEAMSTER T1c example end to end and maps results back to native grid", { tag: '@heavy' }, async ({ page }) => {
-  test.setTimeout(25 * 60 * 1000);
+test("segments native full-head BEAMSTER T1c example end to end and matches CLI output on native grid", { tag: '@heavy' }, async ({ page }) => {
+  test.setTimeout(30 * 60 * 1000);
   const nativeExample = examples.find(({ id }) => id === "beamster-a-038");
   expect(nativeExample).toBeTruthy();
   await page.goto("./");
   await selectExample(page, nativeExample.id);
   await expect(page.locator("#fileInfo")).toContainText("157 × 218 × 169");
   await expect(page.locator("#preprocess")).toHaveValue("auto");
-  await page.locator("#skullStrip").selectOption("bet");
+  await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 24 * 60 * 1000 });
   await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" })).toBeVisible();
@@ -228,4 +233,50 @@ test("segments native full-head BEAMSTER T1c example end to end and maps results
   const tsvText = readFileSync(await tsvDl.path(), "utf8");
   expect(tsvText).toContain("\tgrid");
   expect(tsvText).toContain("\tnative");
+
+  // Changing a setting that affects inference must clear the stale result immediately.
+  await page.locator("#skullStrip").selectOption("bet");
+  await expect(page.locator("#labelLegend")).toBeHidden();
+  await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Metastasis labels" })).toHaveCount(0);
+
+  // Compare downloaded browser segmentation and brain mask directly against the CLI on the same scan.
+  const scratch = await mkdtemp(join(tmpdir(), "aurora-e2e-cli-parity-"));
+  try {
+    const inputPath = join(scratch, nativeExample.files[0].name);
+    const inputBytes = Buffer.from(await (await fetch(nativeExample.files[0].url)).arrayBuffer());
+    await writeFile(inputPath, inputBytes);
+    const cliOut = join(scratch, "out");
+    const cliRes = await runAurora({
+      t1c: inputPath,
+      outputDir: cliOut,
+      preprocess: "auto",
+      skullStrip: "synthstrip",
+      threads: 4,
+    });
+    const cliSegPath = cliRes.files.find((f) => f.endsWith("_aurora_seg.nii.gz"));
+    const cliBrainPath = cliRes.files.find((f) => f.endsWith("_aurora_brain_mask.nii.gz"));
+    const cliSegRaw = gunzipSync(await readFile(cliSegPath));
+    const cliBrainRaw = gunzipSync(await readFile(cliBrainPath));
+    const browserLabels = new Uint8Array(segRaw.buffer, segRaw.byteOffset + 352, 157 * 218 * 169);
+    const cliLabels = new Uint8Array(cliSegRaw.buffer, cliSegRaw.byteOffset + 352, 157 * 218 * 169);
+    const cmp = compareLabels(browserLabels, cliLabels);
+    console.log(`AURORA native browser vs CLI: ${JSON.stringify(cmp)}`);
+    expect(cmp.dice.WL).toBeGreaterThanOrEqual(0.99);
+    expect(cmp.dice.MET).toBeGreaterThanOrEqual(0.99);
+
+    const bBrain = new Uint8Array(brainRaw.buffer, brainRaw.byteOffset + 352, 157 * 218 * 169);
+    const cBrain = new Uint8Array(cliBrainRaw.buffer, cliBrainRaw.byteOffset + 352, 157 * 218 * 169);
+    let inter = 0; let sa = 0; let sb = 0;
+    for (let i = 0; i < bBrain.length; i++) {
+      const a = bBrain[i] > 0 ? 1 : 0;
+      const b = cBrain[i] > 0 ? 1 : 0;
+      sa += a; sb += b;
+      if (a && b) inter++;
+    }
+    const brainDice = (2 * inter) / (sa + sb);
+    console.log(`AURORA native browser vs CLI brain mask Dice: ${brainDice.toFixed(6)}`);
+    expect(brainDice).toBeGreaterThanOrEqual(0.99);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 });

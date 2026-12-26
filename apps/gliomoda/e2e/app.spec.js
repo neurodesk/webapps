@@ -1,10 +1,14 @@
 import { test, expect } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { readVolume } from "@neurodesk/synthsr";
 import { compareLabels } from "@neurodesk/gliomoda/results";
 import { MODELS } from "@neurodesk/gliomoda/models";
+import { runGlioModa } from "@neurodesk/gliomoda/node";
+import { readNativeNifti } from "@neurodesk/brats-preprocess";
 import reference from "../../../packages/gliomoda/validation/container-reference.json" with { type: "json" };
 
 import { readContainerReference } from "../../../packages/gliomoda/validation/reference.mjs";
@@ -205,4 +209,83 @@ test("cancelling an example download leaves nothing loaded and permits a retry",
   await expect(page.locator("#sequenceFields")).toBeHidden();
   await expect(page.locator("#runButton")).toBeDisabled();
   await selectExample(page, example.id);
+});
+
+test("segments native full-head ds007045 multi-sequence example end to end and matches CLI output on native grid", { tag: '@heavy' }, async ({ page }) => {
+  test.setTimeout(35 * 60 * 1000);
+  const nativeExample = examples.find(({ id }) => id === "ds007045-sub-bo101");
+  expect(nativeExample).toBeTruthy();
+  await page.goto("./");
+  await selectExample(page, nativeExample.id);
+  for (const { role, name } of nativeExample.files) {
+    await expect(page.locator(`#${role}Select option:checked`)).toHaveText(name);
+  }
+  await expect(page.locator("#preprocess")).toHaveValue("auto");
+  await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+  await page.locator("#advancedSettings summary").click();
+  await page.locator("#mirror").uncheck();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · whole tumour [\d.]+ ml$/, { timeout: 30 * 60 * 1000 });
+  await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" })).toBeVisible();
+
+  const seg = await download(page, "Tumour labels");
+  expect(seg.name).toBe("sub-BO101_gliomoda_seg.nii.gz");
+  const brain = await download(page, "Brain mask");
+  expect(brain.name).toBe("sub-BO101_gliomoda_brain_mask.nii.gz");
+  const table = await download(page, "Volumes");
+  expect(table.bytes.toString("utf8")).toContain("\tgrid");
+  expect(table.bytes.toString("utf8")).toContain("\tnative");
+
+  // Changing an inference-affecting setting must clear the stale result immediately.
+  await page.locator("#skullStrip").selectOption("bet");
+  await expect(page.locator("#labelLegend")).toBeHidden();
+  await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Tumour labels" })).toHaveCount(0);
+
+  const browserSeg = readNativeNifti(seg.bytes, { label: seg.name, decompress: gunzipSync });
+  const browserBrain = readNativeNifti(brain.bytes, { label: brain.name, decompress: gunzipSync });
+  expect(browserSeg.dims).toEqual([169, 240, 240]);
+  expect(browserBrain.dims).toEqual([169, 240, 240]);
+
+  // Run the GlioMODA CLI on the exact same 4 native files and verify browser vs CLI parity.
+  const scratch = await mkdtemp(join(tmpdir(), "gliomoda-e2e-cli-parity-"));
+  try {
+    const cliInputs = {};
+    for (const file of nativeExample.files) {
+      const dest = join(scratch, file.name);
+      await writeFile(dest, Buffer.from(await (await fetch(file.url)).arrayBuffer()));
+      cliInputs[file.role] = dest;
+    }
+    const cliRes = await runGlioModa({
+      inputs: cliInputs,
+      outputDir: join(scratch, "out"),
+      mirror: false,
+      preprocess: "auto",
+      skullStrip: "synthstrip",
+      sequences: "t1c-t2f-t1n-t2w",
+      threads: 4,
+    });
+    const cliSegPath = cliRes.files.find((f) => f.endsWith("_gliomoda_seg.nii.gz"));
+    const cliBrainPath = cliRes.files.find((f) => f.endsWith("_gliomoda_brain_mask.nii.gz"));
+    const cliSeg = readNativeNifti(await readFile(cliSegPath), { label: "cli_seg.nii.gz", decompress: gunzipSync });
+    const cliBrain = readNativeNifti(await readFile(cliBrainPath), { label: "cli_brain.nii.gz", decompress: gunzipSync });
+    expect(browserSeg.dims).toEqual(cliSeg.dims);
+    const cmp = compareLabels(Uint8Array.from(browserSeg.data), Uint8Array.from(cliSeg.data));
+    console.log(`GlioMODA native browser vs CLI: ${JSON.stringify(cmp)}`);
+    for (const region of ["WT", "TC", "ET"]) {
+      expect(cmp.dice[region]).toBeGreaterThanOrEqual(0.99);
+    }
+
+    let inter = 0; let sa = 0; let sb = 0;
+    for (let i = 0; i < browserBrain.data.length; i++) {
+      const a = browserBrain.data[i] > 0 ? 1 : 0;
+      const b = cliBrain.data[i] > 0 ? 1 : 0;
+      sa += a; sb += b;
+      if (a && b) inter++;
+    }
+    const brainDice = (2 * inter) / (sa + sb);
+    console.log(`GlioMODA native browser vs CLI brain mask Dice: ${brainDice.toFixed(6)}`);
+    expect(brainDice).toBeGreaterThanOrEqual(0.99);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 });
