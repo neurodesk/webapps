@@ -1,4 +1,5 @@
 import { filesFromDataTransferItems } from '../file-io/detectFiles.js';
+import { ConsoleOutput } from './ConsoleOutput.js';
 
 // Kinds that go to an input of their own when the page has one; anything else
 // is the session's main input. Recognised by extension only.
@@ -30,7 +31,10 @@ const topFolder = rel => (rel.includes('/') ? rel.split('/')[0] : '');
 
 // The automation contract's hidden input (automation/app-automation.js) takes runs, not people's files.
 const AUTOMATION_INPUT = 'neurodesk-input-transfer';
+const CONSOLE_OUTPUT_SELECTOR = 'nd-console .nd-console-output, .nd-console-output, .console-output, #consoleOutput';
 const usable = input => input.id !== AUTOMATION_INPUT && !input.matches(':disabled, [webkitdirectory]') && !input.closest('[inert], dialog:not([open])');
+const hasClassifiedInputs = scope => [...(scope?.querySelectorAll('input[type="file"][data-neurodesk-input]') ?? [])]
+  .some(input => input.id !== AUTOMATION_INPUT);
 
 /** The classified file inputs that can take files now. */
 export function classifiedInputs(scope) {
@@ -145,13 +149,87 @@ export function openFilesInPage(doc = globalThis.document, files = [], { target 
   return true;
 }
 
+export function droppedFileNames(transfer) {
+  const names = [];
+  if (transfer?.items?.length) {
+    for (const item of transfer.items) {
+      const name = item?.webkitGetAsEntry?.()?.name || item?.getAsFile?.()?.name || '';
+      if (name) names.push(name);
+    }
+  }
+  if (!names.length && transfer?.files?.length) {
+    for (const file of transfer.files) {
+      if (file?.name) names.push(file.name);
+    }
+  }
+  return names;
+}
+
+function logDropMessage(doc, message, level = 'warning') {
+  const ndConsole = doc?.querySelector?.('nd-console');
+  if (ndConsole && typeof ndConsole.log === 'function') {
+    const channel = Array.isArray(ndConsole.channels) && ndConsole.channels.includes('technical')
+      ? 'technical'
+      : undefined;
+    ndConsole.log(message, level, channel);
+    return true;
+  }
+  const output = doc?.querySelector?.(CONSOLE_OUTPUT_SELECTOR);
+  if (!output) return false;
+  ConsoleOutput.forElement(output).log(message, level);
+  return true;
+}
+
+function showDropStatus(doc, message) {
+  const progress = doc?.[PROGRESS_MANAGER_KEY];
+  if (progress?.setError) {
+    progress.setError(message);
+    return true;
+  }
+  const text = doc?.querySelector?.('footer#status .nd-status-text, #statusText, #statusMsg');
+  if (text) {
+    text.textContent = message;
+    text.classList?.add('error');
+    return true;
+  }
+  return false;
+}
+
+function dispatchDropNotice(doc, type, detail) {
+  const EventCtor = doc?.defaultView?.CustomEvent ?? globalThis.CustomEvent;
+  if (EventCtor) doc?.dispatchEvent?.(new EventCtor(type, { detail }));
+}
+
+function isTaskActive(doc) {
+  return Boolean(doc?.[PROGRESS_MANAGER_KEY]?.isRunActive?.() || doc?.querySelector?.('footer#status[data-running]'));
+}
+
+export function disabledDropReason(doc, { field = false } = {}) {
+  if (isTaskActive(doc)) return 'another task is in progress';
+  return field ? 'this input is currently unavailable' : 'inputs are currently unavailable';
+}
+
+export function cancelDropReason(doc) {
+  return isTaskActive(doc) ? 'another task is in progress' : 'cancelled before reading finished';
+}
+
+export function reportIgnoredDrop(doc, names, reason) {
+  const list = Array.isArray(names) ? names.filter(Boolean) : [];
+  const subject = !list.length ? 'Dropped files' : list.length === 1 ? list[0] : `${list[0]} and ${list.length - 1} more`;
+  const verb = list.length === 1 ? 'was' : 'were';
+  const message = `${subject} ${verb} not loaded: ${reason}`;
+  showDropStatus(doc, message);
+  logDropMessage(doc, message, 'warning');
+  dispatchDropNotice(doc, 'nd-drop-ignored', { message, names: list, reason });
+  return message;
+}
+
 export function reportDropError(doc, error) {
   const message = `Could not read the dropped files: ${error?.message ?? error}`;
-  const progress = doc[PROGRESS_MANAGER_KEY];
-  if (progress?.setError) return progress.setError(message);
-  const text = doc.querySelector('footer#status .nd-status-text, #statusText, #statusMsg');
-  if (text) text.textContent = message;
-  else console.error(error);
+  const shown = showDropStatus(doc, message);
+  logDropMessage(doc, message, 'error');
+  if (!shown) console.error(error);
+  dispatchDropNotice(doc, 'nd-drop-error', { message, error });
 }
 
 /**
@@ -178,6 +256,7 @@ export function bindPageDrop(doc = globalThis.document) {
   let undoTimer;
   let hideTimer;
   let undoSnapshot = null;
+  let pendingDrop = null;
 
   const carriesFiles = event => event.dataTransfer?.types?.includes('Files');
   // NiiVue loads canvas drops itself, behind the app; capture takes those first. A viewer in a
@@ -203,7 +282,10 @@ export function bindPageDrop(doc = globalThis.document) {
       return;
     }
     // Look the input up once per drag; dragover repeats every few milliseconds.
-    if (overlay.hidden && !primaryInput(doc)) return;
+    if (overlay.hidden && !primaryInput(doc)) {
+      if (hasClassifiedInputs(doc)) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
     show();
@@ -221,8 +303,11 @@ export function bindPageDrop(doc = globalThis.document) {
     undoSnapshot = null;
   }
 
-  function supersede() {
+  function supersede(cancelReason = null) {
     generation += 1;
+    if (pendingDrop && cancelReason && !pendingDrop.cancelReason) {
+      pendingDrop.cancelReason = cancelReason;
+    }
     withdrawUndo();
   }
 
@@ -296,17 +381,40 @@ export function bindPageDrop(doc = globalThis.document) {
     if (!carriesFiles(event) || !ours(event)) return;
     // Even without an input to take them, a dropped file must not navigate away from the session.
     event.preventDefault();
+    const names = droppedFileNames(event.dataTransfer);
     const primary = primaryInput(doc);
-    if (!primary) return;
+    if (!primary) {
+      event.stopPropagation();
+      overlay.hidden = true;
+      if (hasClassifiedInputs(doc)) reportIgnoredDrop(doc, names, disabledDropReason(doc));
+      return;
+    }
     event.stopPropagation();
     overlay.hidden = true;
     const current = ++generation;
     withdrawUndo();
     const inputs = classifiedInputs(doc);
+    const pending = { generation: current, names, cancelReason: null };
+    pendingDrop = pending;
     filesFromDataTransferItems(event.dataTransfer.items).then(files => {
+      if (pendingDrop === pending) pendingDrop = null;
+      const resolvedNames = names.length ? names : files.map(file => file?.name).filter(Boolean);
+      if (current !== generation) {
+        if (pending.cancelReason) reportIgnoredDrop(doc, resolvedNames, pending.cancelReason);
+        return;
+      }
+      if (!files.length) return;
+      if (!primary.isConnected || !usable(primary)) {
+        reportIgnoredDrop(doc, resolvedNames, disabledDropReason(doc));
+        return;
+      }
       applyRoutedFiles(files, current, primary, inputs);
     }).catch(error => {
-      if (current !== generation) return;
+      if (pendingDrop === pending) pendingDrop = null;
+      if (current !== generation) {
+        if (pending.cancelReason) reportIgnoredDrop(doc, names, pending.cancelReason);
+        return;
+      }
       reportDropError(doc, error);
     });
   }
@@ -345,7 +453,7 @@ export function bindPageDrop(doc = globalThis.document) {
       undoSnapshot.push([input, prior]);
     }
     previous.set(input, next);
-    if (event.detail.cancelPending === true) supersede();
+    if (event.detail.cancelPending === true) supersede(cancelDropReason(doc));
     else if (undoSnapshot?.some(([field]) => field === input)) scheduleUndoExpiry();
   }
 

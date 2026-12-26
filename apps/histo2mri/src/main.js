@@ -178,8 +178,8 @@ $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"))
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 function status(message, error = false) {
-  $("statusText").textContent = message;
-  $("statusText").classList.toggle("error", error);
+  if (error) progress.setError(message);
+  else progress.setText(message);
   log.log(message, error ? "error" : "info");
 }
 
@@ -386,16 +386,26 @@ function clearInput(key) {
   loaded(key === "mri" ? "MRI removed" : "Histology removed");
   changed();
 }
+let activeClear = 0;
 for (const [id, key] of [["clearMri", "mri"], ["clearHistology", "histology"]]) {
   $(id).addEventListener("click", () => {
     exampleControl.reset();
+    activeClear += 1;
     reportFiles(fields[key].input, null, { cancelPending: true });
-    void enqueue(() => clearInput(key));
+    void enqueue(() => {
+      try {
+        clearInput(key);
+      } finally {
+        activeClear -= 1;
+        if (!activeClear && !activeLoad && !waitingLoads) failures.length = 0;
+      }
+    });
   });
 }
 
 // Undo of a page drop hands a field the files it had. Here a file goes where it belongs, whichever
 // field it was dropped on, so the app puts back what the drop replaced instead (undoImport).
+let undoQueued = false;
 for (const field of [...Object.values(fields), resultField]) {
   field.input.toggleAttribute("data-queues", true);
   let undoing = false;
@@ -405,7 +415,9 @@ for (const field of [...Object.values(fields), resultField]) {
     undoing = false;
     event.stopPropagation();
     event.target.value = "";
-    if (field.disabled) return;
+    if (field.disabled || undoQueued) return;
+    undoQueued = true;
+    queueMicrotask(() => { undoQueued = false; });
     if (withdrawImport()) return status("Queued files removed");
     current?.abort(); // the drop may still be loading
     enqueueLoad(Promise.resolve([]), undoImport);
@@ -424,7 +436,18 @@ function enqueue(task) {
 // what was dropped or chosen; `load` gets it once the loads before it are done. The returned
 // function takes the files out again if their load has not started, and says whether it did.
 let waitingLoads = 0;
+let activeLoad = false;
 const failures = []; // why loads failed, said again as the ones that waited behind them end
+document.addEventListener("nd-drop-error", ({ detail }) => {
+  if (detail?.message && (activeLoad || waitingLoads > 0) && !failures.includes(detail.message)) {
+    failures.push(detail.message);
+  }
+});
+document.addEventListener("nd-drop-ignored", ({ detail }) => {
+  if (detail?.message && activeClear > 0 && !failures.includes(detail.message)) {
+    failures.push(detail.message);
+  }
+});
 function enqueueLoad(files, load) {
   const waits = busy;
   let started = false;
@@ -438,21 +461,24 @@ function enqueueLoad(files, load) {
   }, () => {});
   void enqueue(async () => {
     started = true;
+    activeLoad = true;
     waitingLoads -= 1;
     try {
       if (!withdrawn) await load(await files);
     } catch (error) {
       notLoaded(`Could not read the files: ${error.message}`);
     } finally {
+      activeLoad = false;
       if (!waitingLoads) {
-        failures.length = 0;
+        if (!activeClear) failures.length = 0;
         setBusy(false);
       }
     }
   });
   return () => {
-    withdrawn = !started;
-    return withdrawn;
+    if (withdrawn || started) return false;
+    withdrawn = true;
+    return true;
   };
 }
 
@@ -515,12 +541,13 @@ function joinShares(shares) {
 }
 
 // `loadsFiles`: the file fields stay open, since enqueueLoad takes what they get after this task.
-async function perform(message, task, { loadsFiles = false } = {}) {
+async function perform(message, task, { loadsFiles = false, cancellable = true } = {}) {
   const controller = new AbortController();
   current = controller;
   setBusy(true, { loadsFiles });
-  progress.begin(message);
+  progress.begin(message, { cancellable });
   status(message);
+  if (!loadsFiles) reportFiles(fields.mri.input, state.mri?.file ?? null, { cancelPending: true });
   try {
     return await task(controller.signal);
   } finally {
@@ -587,7 +614,10 @@ async function openFiles(files) {
     await perform(`Loading ${names.join(" and ")}…`, async (signal) => {
       for (const [key, file] of loads) {
         opening = file.name;
-        replaced.push({ key, file, before: held(key) });
+        const beforePixel = key === "histology" && pixelOrigin === "example"
+          ? { value: $("pixelSize").value, source: $("pixelSource").textContent }
+          : null;
+        replaced.push({ key, file, before: held(key), beforePixel });
         await OPENERS[key](file, signal);
       }
     }, { loadsFiles: true });
@@ -611,6 +641,14 @@ async function undoImport() {
   }
   const back = undone.filter(({ before }) => before);
   if (back.length) await openFiles(Object.fromEntries(back.map(({ key, before }) => [key, before])));
+  const restoredSlide = back.find(({ key, beforePixel }) => key === "histology" && beforePixel);
+  if (restoredSlide && state.histology?.file === restoredSlide.before && pixelOrigin !== "manual") {
+    $("pixelSize").value = restoredSlide.beforePixel.value;
+    pixelOrigin = "example";
+    setPixelSource(restoredSlide.beforePixel.source);
+    applyPixelMetadata();
+    changed();
+  }
   replaced = [];
 }
 
@@ -808,9 +846,11 @@ async function loadSecondary(id, file) {
   const { load } = LOADERS[id];
   try {
     const cleanslide = $("cleanslide").checked;
-    await load(file);
+    await perform(`Loading ${file.name}…`, () => load(file), { loadsFiles: true, cancellable: false });
+    progress.end(`${file.name} loaded`);
     loaded(cleanslide && !$("cleanslide").checked ? `${file.name} loaded · --cleanslide turned off, so this tissue mask is used` : `${file.name} loaded`);
   } catch (error) {
+    progress.end(null, { success: false });
     notLoaded(error.message, file.name);
   }
   changed();
@@ -903,18 +943,25 @@ function updateClearAll() {
 $("clearAll").addEventListener("click", () => {
   if (busy) return;
   exampleControl.reset();
+  activeClear += 1;
   reportFiles(fields.mri.input, null, { cancelPending: true });
   void enqueue(async () => {
-    bids.clear();
-    bids.showMode();
-    bids.setBusy(false);
-    await resetCase();
-    $("resultSection").open = false;
-    $("outputSection").open = false;
-    // An empty bar and no elapsed time, as on a fresh page.
-    progress.end(null, { success: false });
-    progress.stopTimer(true);
-    status("Cleared");
+    try {
+      bids.clear();
+      bids.showMode();
+      bids.setBusy(false);
+      await resetCase();
+      $("resultSection").open = false;
+      $("outputSection").open = false;
+      // An empty bar and no elapsed time, as on a fresh page.
+      progress.end(null, { success: false });
+      progress.stopTimer(true);
+      if (failures.length) loaded("Cleared");
+      else status("Cleared");
+    } finally {
+      activeClear -= 1;
+      if (!activeClear && !activeLoad && !waitingLoads) failures.length = 0;
+    }
   });
 });
 
@@ -1221,8 +1268,8 @@ function setBusy(value, { loadsFiles = false } = {}) {
   for (const field of [...Object.values(fields), resultField]) field.disabled = closed;
   for (const id of Object.keys(LOADERS)) $(id).disabled = closed;
   for (const id of ["clearMri", "clearHistology", "clearBrainMask", "clearTissueMask"]) $(id).disabled = value;
-  // A loading example keeps its own Cancel; the menu disables itself while it loads.
-  if (!exampleLoading) exampleControl.disabled = value;
+  // Disabling the selector locks its menu even while a cancelled example cleans up; its Cancel button stays live.
+  exampleControl.disabled = value;
   for (const id of [...RESULT_CONTROLS, "clearResult", "orientation", "rotation", "rotateCcw", "rotateCw", "flip", "pixelSize", "applyPixelHint", "cleanslide", "preprocessMri", "threshold", "cleanView", "profile", "ransacSampleSize"]) $(id).disabled = value;
   // Stain colour stays unavailable without a matching colour slide, busy or not.
   if (!value) updateColourOptions();
@@ -2487,8 +2534,16 @@ async function clearResult({ keepPrepared = false } = {}) {
   loaded("Result removed");
 }
 $("clearResult").addEventListener("click", () => {
+  activeClear += 1;
   reportFiles(resultField.input, null, { cancelPending: true });
-  void enqueue(() => clearResult()).catch((error) => status(error.message, true));
+  void enqueue(async () => {
+    try {
+      await clearResult();
+    } finally {
+      activeClear -= 1;
+      if (!activeClear && !activeLoad && !waitingLoads) failures.length = 0;
+    }
+  }).catch((error) => status(error.message, true));
 });
 
 // Histology colours per canvas pixel: the stain when a matching colour slide is loaded, else grey
