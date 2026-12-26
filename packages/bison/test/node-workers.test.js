@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 import { loadDenoise } from '@neurodesk/ants-denoise/node';
 import { loadHmcRegistration } from '@neurodesk/hmc-registration/node';
@@ -153,26 +153,140 @@ test('a load failure rejects the factory and leaves no worker behind', async () 
   await assert.rejects(createRegistration({ wasm: new URL('./missing.wasm', import.meta.url) }), /ENOENT|no such file/);
 });
 
-// RSS is process-wide and the allocator keeps some pages, so the numbers are reported, not pinned.
+// Measure worker teardown in a fresh child process so in-thread WebAssembly modules loaded by
+// earlier tests cannot keep shared NativeModules alive and trigger background TurboFan tier-up
+// during the RSS check.
 test('dispose() returns the worker heap to the system', async (t) => {
-  const rss = () => process.memoryUsage().rss;
-  const settle = async () => {
-    globalThis.gc?.();
-    await delay(500);
-    return rss();
-  };
-  const start = await settle();
-  const workers = [await createRegistration(), await createRegistration(), await createDenoiser()];
-  const big = phantom();
-  await registrationOutputs(workers[0]);
-  await registrationOutputs(workers[1]);
-  await workers[2].denoise({ image: big });
-  const loaded = rss();
-  const heaps = [];
-  for (const worker of workers) heaps.push((await worker.dispose()).heapBytes);
-  const after = await settle();
-  t.diagnostic(`rss before load ${MB(start)}, after runs ${MB(loaded)}, after dispose ${MB(after)}`);
-  t.diagnostic(`wasm heaps at dispose: ${heaps.map(MB).join(', ')}; largest ${MB(Math.max(...heaps))}`);
-  assert.ok(loaded > start, 'three live instances should raise RSS');
-  assert.ok(after < loaded, 'disposing should lower RSS');
+  const probe = `
+    const { createHook } = require('node:async_hooks');
+    const { setTimeout: delay } = require('node:timers/promises');
+    const { gzipSync } = require('node:zlib');
+
+    (async () => {
+      const chunks = [];
+      for await (const chunk of process.stdin) chunks.push(chunk);
+      const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const fixed = Uint8Array.from(Buffer.from(input.fixed, 'base64'));
+      const moving = Uint8Array.from(Buffer.from(input.moving, 'base64'));
+      const { createDenoiser, createRegistration } = await import(input.workersUrl);
+
+      const live = new Set();
+      const hook = createHook({
+        init(id, type) { if (type === 'WORKER') live.add(id); },
+        destroy(id) { live.delete(id); },
+      }).enable();
+
+      const start = process.memoryUsage().rss;
+      const workers = [await createRegistration(), await createRegistration(), await createDenoiser()];
+      const liveAfterCreate = live.size;
+
+      for (const worker of [workers[0], workers[1]]) {
+        const { outputs: reg } = await worker.run([...input.rigidArgv], { 'fixed.nii': fixed, 'moving.nii': Buffer.from(moving) });
+        await worker.run([...input.applyArgv], { 'fixed.nii': fixed.buffer, 'moving.nii.gz': gzipSync(moving), 'out.mat': reg['out0GenericAffine.mat'] });
+      }
+      await workers[2].denoise({ image: fixed });
+
+      const loaded = process.memoryUsage().rss;
+      const disposed = [];
+      for (const worker of workers) disposed.push(await worker.dispose());
+      const rejectedAfterDispose = [];
+      for (const worker of workers) {
+        const call = worker.run ? worker.run([...input.rigidArgv], {}) : worker.denoise({ image: fixed });
+        rejectedAfterDispose.push(await call.then(() => false, (error) => /disposed/.test(error.message)));
+      }
+
+      const startedWait = Date.now();
+      const deadline = startedWait + 5000;
+      let after = process.memoryUsage().rss;
+      while ((live.size > 0 || after >= loaded) && Date.now() < deadline) {
+        await delay(50);
+        after = process.memoryUsage().rss;
+      }
+      const elapsedMs = Date.now() - startedWait;
+      const liveAfterDispose = live.size;
+      hook.disable();
+
+      process.send({
+        start,
+        loaded,
+        after,
+        elapsedMs,
+        liveAfterCreate,
+        liveAfterDispose,
+        rejectedAfterDispose,
+        heaps: disposed.map((item) => item.heapBytes),
+        runs: disposed.map((item) => item.runs),
+      }, () => process.disconnect());
+    })().catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+  `;
+
+  const payload = JSON.stringify({
+    workersUrl: new URL('../src/node-workers.js', import.meta.url).href,
+    fixed: Buffer.from(fixed).toString('base64'),
+    moving: Buffer.from(moving).toString('base64'),
+    rigidArgv: rigidArgv(),
+    applyArgv: applyArgv(),
+  });
+
+  const result = await new Promise((resolve, reject) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('Disposal probe timed out after 60000 ms')), 60_000);
+    const child = spawn(process.execPath, ['-e', probe], {
+      stdio: ['pipe', 'ignore', 'pipe', 'ipc'],
+      signal: AbortSignal.any([t.signal, controller.signal]),
+    });
+    let message;
+    const err = [];
+    child.on('message', (data) => { message = data; });
+    child.stderr.on('data', (chunk) => err.push(chunk));
+    child.stdin.on('error', () => {});
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0 && message) resolve(message);
+      else reject(new Error(`Disposal probe exited with code ${code ?? signal}: ${Buffer.concat(err).toString('utf8')}`));
+    });
+    child.stdin.end(payload);
+  });
+
+  t.diagnostic(`rss before load ${MB(result.start)}, after runs ${MB(result.loaded)}, after dispose ${MB(result.after)} (settled in ${result.elapsedMs} ms)`);
+  t.diagnostic(`live workers before dispose ${result.liveAfterCreate}, after dispose ${result.liveAfterDispose}`);
+  t.diagnostic(`wasm heaps at dispose: ${result.heaps.map(MB).join(', ')}; largest ${MB(Math.max(...result.heaps))}`);
+  assert.equal(result.liveAfterCreate, 3, 'three worker threads should be live before dispose');
+  assert.equal(result.liveAfterDispose, 0, 'all worker threads should exit after dispose');
+  assert.deepEqual(result.rejectedAfterDispose, [true, true, true], 'disposed workers should reject further work');
+  assert.deepEqual(result.runs, [2, 2, 1]);
+  assert.ok(result.heaps.every((bytes) => bytes >= 256 * 2 ** 20), 'each worker should report its 256 MiB wasm heap');
+  assert.ok(result.loaded > result.start, 'three live instances should raise RSS');
+  assert.ok(result.after < result.loaded, 'disposing should lower RSS');
+});
+
+test('a synchronous postMessage error unrefs the worker and concurrent dispose() waits for exit', async (t) => {
+  const activePorts = () => process.getActiveResourcesInfo().filter((name) => name === 'MessagePort').length;
+  const baseline = activePorts();
+  const worker = await createRegistration();
+  t.after(() => worker.dispose());
+  assert.equal(activePorts(), baseline, 'an idle worker should stay unrefed');
+  const inflight = worker.run(['--float', '0'], {});
+  assert.equal(activePorts(), baseline + 1, 'an in-flight call should ref the worker');
+  await assert.rejects(inflight, /--float 1/);
+  assert.equal(activePorts(), baseline, 'a settled call should unref the worker');
+  await assert.rejects(worker.run([() => {}], {}), { name: 'DataCloneError' });
+  assert.equal(activePorts(), baseline, 'a failed postMessage must not leave the worker refed');
+  let firstDone = false;
+  const first = worker.dispose().then((summary) => {
+    firstDone = true;
+    return summary;
+  });
+  const second = worker.dispose().then((summary) => ({ summary, firstDone }));
+  const [firstSummary, secondResult] = await Promise.all([first, second]);
+  assert.equal(secondResult.firstDone, true, 'concurrent dispose() must wait for termination');
+  assert.equal(firstSummary.runs, 1, 'a failed postMessage should not increment runs');
+  assert.deepEqual(secondResult.summary, firstSummary);
 });
