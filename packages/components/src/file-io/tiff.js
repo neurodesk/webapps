@@ -14,8 +14,134 @@
 //
 // A 2D image with several channels (RGB, palette, multi-sample or one page per channel) is read
 // with `openTiffPlanes`, which keeps every sample as a plane of its own.
-import { GeoTIFF, fromArrayBuffer } from 'geotiff';
+import { GeoTIFF, fromArrayBuffer, getDecoder } from 'geotiff';
 import { InputTooLargeError, MAX_INPUT_BYTES } from './input-limits.js';
+
+// PhotometricInterpretation values converted to RGB through geotiff's readRGB.
+const CONVERTED_TO_RGB = new Set([3, 5, 6, 8]);
+
+// geotiff converts CMYK, YCbCr and CIELab with 8-bit arithmetic (255 - c), so only 8-bit samples
+// convert correctly; a palette looks its 8 or 16-bit index up in the colour map.
+const EIGHT_BIT_CONVERSIONS = new Set([5, 6, 8]);
+
+function bitsPerSample(image) {
+  // TIFF 6.0 section 8: BitsPerSample defaults to 1 (bilevel) when omitted, whereas
+  // geotiff's getBitsPerSample() returns 0 when the tag is absent.
+  const raw = image.fileDirectory.getValue('BitsPerSample');
+  if (raw === undefined || raw === null) return 1;
+  return Array.isArray(raw) || ArrayBuffer.isView(raw) ? Number(raw[0] ?? 1) : Number(raw);
+}
+
+// geotiff 3.0.5's applyPredictor accumulates predictor 2 in host little-endian TypedArrays and
+// always unshuffles predictor 3 floats into little-endian byte order, corrupting big-endian TIFFs.
+function applyBigEndianPredictor(block, predictor, width, height, bps, planarConfiguration) {
+  if (!predictor || predictor === 1) return block;
+  for (let i = 0; i < bps.length; i += 1) {
+    if (bps[i] % 8 !== 0) throw new Error('When decoding with predictor, only multiple of 8 bits are supported.');
+    if (bps[i] !== bps[0]) throw new Error('When decoding with predictor, all samples must have the same size.');
+  }
+  const bits = bps[0];
+  const bytesPerSample = bits / 8;
+  const stride = planarConfiguration === 2 ? 1 : bps.length;
+  const rowStrideBytes = stride * width * bytesPerSample;
+  for (let row = 0; row < height; row += 1) {
+    const rowOffset = row * rowStrideBytes;
+    if (rowOffset >= block.byteLength) break;
+    const rowBytes = Math.min(rowStrideBytes, block.byteLength - rowOffset);
+    if (predictor === 2) {
+      if (bits === 8) {
+        const bytes = new Uint8Array(block, rowOffset, rowBytes);
+        for (let i = stride; i < bytes.length; i += 1) bytes[i] = (bytes[i] + bytes[i - stride]) & 0xff;
+      } else if (bits === 16) {
+        const view = new DataView(block, rowOffset, rowBytes);
+        const samples = Math.floor(rowBytes / 2);
+        for (let s = stride; s < samples; s += 1) {
+          const off = s * 2;
+          const prev = (s - stride) * 2;
+          view.setUint16(off, (view.getUint16(off, false) + view.getUint16(prev, false)) & 0xffff, false);
+        }
+      } else if (bits === 32) {
+        const view = new DataView(block, rowOffset, rowBytes);
+        const samples = Math.floor(rowBytes / 4);
+        for (let s = stride; s < samples; s += 1) {
+          const off = s * 4;
+          const prev = (s - stride) * 4;
+          view.setUint32(off, (view.getUint32(off, false) + view.getUint32(prev, false)) >>> 0, false);
+        }
+      } else {
+        throw new Error(`Predictor 2 not allowed with ${bits} bits per sample.`);
+      }
+    } else if (predictor === 3) {
+      const bytes = new Uint8Array(block, rowOffset, rowBytes);
+      for (let i = stride; i < bytes.length; i += 1) bytes[i] = (bytes[i] + bytes[i - stride]) & 0xff;
+      const wc = Math.floor(bytes.length / bytesPerSample);
+      const copy = bytes.slice();
+      // Adobe Tech Note 3 stores byte planes MSB-first; big-endian samples keep byte 0 = MSB.
+      for (let i = 0; i < wc; i += 1) {
+        for (let b = 0; b < bytesPerSample; b += 1) {
+          bytes[bytesPerSample * i + b] = copy[b * wc + i];
+        }
+      }
+    }
+  }
+  return block;
+}
+
+const BIG_ENDIAN_PREDICTOR_POOL = {
+  bindParameters(compression, decoderParameters) {
+    const { predictor, tileWidth, tileHeight, bitsPerSample: bps, planarConfiguration } = decoderParameters;
+    const decoderPromise = getDecoder(compression, { ...decoderParameters, predictor: 1 });
+    return {
+      async decode(buffer) {
+        const decoder = await decoderPromise;
+        const decoded = await decoder.decode(buffer);
+        if (predictor === 2 || predictor === 3) {
+          const adapted = Array.isArray(bps) || ArrayBuffer.isView(bps) ? Array.from(bps) : [bps];
+          return applyBigEndianPredictor(decoded, predictor, tileWidth, tileHeight, adapted, planarConfiguration);
+        }
+        return decoded;
+      },
+    };
+  },
+};
+
+function wrapBigEndianImage(image) {
+  if (!image || image.littleEndian) return image;
+  const predictor = Number(image.fileDirectory?.getValue?.('Predictor') ?? 1);
+  if (predictor !== 2 && predictor !== 3) return image;
+  const withPool = (options = {}) => (options.pool ? options : { ...options, pool: BIG_ENDIAN_PREDICTOR_POOL });
+  return new Proxy(image, {
+    get(target, key) {
+      if (key === 'readRasters') return (options) => target.readRasters(withPool(options));
+      if (key === 'readRGB') return (options) => target.readRGB(withPool(options));
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+function wrapBigEndianTiff(tiff) {
+  if (!tiff || tiff.littleEndian) return tiff;
+  return new Proxy(tiff, {
+    get(target, key) {
+      if (key === 'getImage') return async (index = 0) => wrapBigEndianImage(await target.getImage(index));
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+async function checkYcbcrSubsampling(image, photometric) {
+  if (photometric !== 6) return;
+  const compression = Number((await tag(image, 'Compression')) ?? 1);
+  // JPEG compression (7) upsamples chroma inside the JPEG decoder; other compressions pack subsampled bytes.
+  if (compression === 7) return;
+  const sub = values(await tag(image, 'YCbCrSubSampling'));
+  const [horiz, vert] = sub.length >= 2 ? sub : [2, 2];
+  if (horiz !== 1 || vert !== 1) {
+    throw new Error(`This YCbCr TIFF uses chroma subsampling (${horiz}:${vert} without JPEG compression), which cannot be decoded here; save it as RGB.`);
+  }
+}
 
 const TYPES = {
   '1:8': Uint8Array,
@@ -331,7 +457,7 @@ async function pageLayout(image, imagej, rgb) {
   const photometric = await tag(image, 'PhotometricInterpretation');
   if (rgb === 'mean' && photometric === 2 && samples >= 3) return { rgb: true, whiteIsZero: false };
   const intensities = sampleRoles(1, samples, values(await tag(image, 'ExtraSamples'))).filter((role) => role !== 'alpha').length;
-  if (photometric === 3 && !(imagej && intensities === 1 && image.getBitsPerSample() === 8)) return { refusal: 'This TIFF is a palette (indexed colour) image; save it as greyscale.' };
+  if (photometric === 3 && !(imagej && intensities === 1 && bitsPerSample(image) === 8)) return { refusal: 'This TIFF is a palette (indexed colour) image; save it as greyscale.' };
   if (intensities !== 1) {
     const kind = PHOTOMETRIC[photometric] ?? 'multi-sample';
     return { refusal: `This TIFF stores ${samples} samples per pixel (${kind}); save one greyscale channel as its own stack.` };
@@ -365,7 +491,8 @@ function baselineSpacing(image, resolution) {
 }
 
 async function openGeoTiff(source) {
-  return source instanceof Blob ? GeoTIFF.fromSource(blobSource(source)) : fromArrayBuffer(source);
+  const tiff = source instanceof Blob ? await GeoTIFF.fromSource(blobSource(source)) : await fromArrayBuffer(source);
+  return wrapBigEndianTiff(tiff);
 }
 
 /** The first page's ImageDescription (NUL terminator removed), or '' when it has none. */
@@ -386,9 +513,9 @@ export async function readTiffDescription(source) {
 /** A page's sample type, or a refusal naming the types the reader decodes. */
 function sampleType(image) {
   const format = image.getSampleFormat();
-  const bits = image.getBitsPerSample();
+  const bits = bitsPerSample(image);
   const Type = TYPES[`${format}:${bits}`];
-  if (!Type) throw new Error(`TIFF sample type (format ${format}, ${bits} bits) is not 8, 16 or 32-bit integer or 32/64-bit float.`);
+  if (!Type) throw new Error(`${bits}-bit TIFF samples (format ${format}) are not supported; use 8, 16 or 32-bit integer or 32/64-bit float samples.`);
   return { format, bits, Type };
 }
 
@@ -442,7 +569,7 @@ async function openStack(source, rgb) {
     const ifd = ifds[index];
     const image = ifd === 0 ? first : await tiff.getImage(ifd);
     if (image.getWidth() !== width || image.getHeight() !== height) throw new Error(`TIFF page ${ifd + 1} is ${image.getWidth()} × ${image.getHeight()}, not ${width} × ${height} like page 1.`);
-    if (image.getSampleFormat() !== format || image.getBitsPerSample() !== bits) throw new Error(`TIFF page ${ifd + 1} has a different sample type from page 1.`);
+    if (image.getSampleFormat() !== format || bitsPerSample(image) !== bits) throw new Error(`TIFF page ${ifd + 1} has a different sample type from page 1.`);
     const layout = await pageLayout(image, Boolean(imagej), rgb);
     if (layout.refusal) throw new Error(`TIFF page ${ifd + 1}: ${layout.refusal}`);
     if (layout.rgb) {
@@ -514,25 +641,39 @@ export async function readTiffStack(buffer, { signal, maxBytes = MAX_INPUT_BYTES
 }
 
 const RGB_SAMPLES = ['red', 'green', 'blue'];
+// openTiffPlanes converts only 8-bit YCbCr and standard 4-ink CMYK (InkSet 1 / absent);
+// geotiff 3.0.5's CIELab converter mis-scales 8-bit L* and breaks 1-sample L*, so CIELab
+// and custom/multi-ink separated TIFFs keep their raw sample planes.
+const PLANE_RGB8_CONVERSIONS = new Set([5, 6]);
+
+async function shouldConvertToRgb8(image, photometric) {
+  if (!PLANE_RGB8_CONVERSIONS.has(photometric)) return false;
+  if (bitsPerSample(image) !== 8 || (image.getSampleFormat() ?? 1) !== 1) return false;
+  if (photometric === 6) return image.getSamplesPerPixel() === 3;
+  // TIFF 6.0 section 16: InkSet defaults to 1 (CMYK); InkSet 2 marks non-CMYK inks.
+  const inkSet = Number((await tag(image, 'InkSet')) ?? 1);
+  return image.getSamplesPerPixel() === 4 && inkSet === 1;
+}
 
 /**
- * What each sample of a page is: red, green and blue for the first three samples of an RGB page
- * and the three colours of a palette page read as colour, "alpha" for an ExtraSamples alpha, and
- * "sample N" for every other sample, a channel of its own (a MinIsBlack page with four
- * fluorescence samples has four channels, a palette page read as indices has one).
+ * What each sample of a page is: red, green and blue for the first three samples of an RGB page,
+ * a palette page read as colour, or an 8-bit YCbCr/4-ink CMYK page converted to RGB, "alpha"
+ * for an ExtraSamples alpha, and "sample N" for every other sample, a channel of its own.
  */
 async function sampleKinds(image, palette) {
   const count = image.getSamplesPerPixel();
   const photometric = Number((await tag(image, 'PhotometricInterpretation')) ?? 1);
   if (photometric === 3 && palette === 'rgb') return [...RGB_SAMPLES];
+  if (await shouldConvertToRgb8(image, photometric)) return [...RGB_SAMPLES];
   // Every layout but RGB is one base sample followed by its ExtraSamples.
   const roles = sampleRoles(photometric === 2 && count >= 3 ? 2 : 1, count, values(await tag(image, 'ExtraSamples')));
   return roles.map((role, sample) => (role === 'value' ? `sample ${sample + 1}` : role));
 }
 
 function splitRgb(data, count) {
+  const Output = data instanceof Uint8ClampedArray ? Uint8Array : data.constructor;
   return [0, 1, 2].map((c) => {
-    const plane = new data.constructor(count);
+    const plane = new Output(count);
     for (let i = 0; i < count; i++) plane[i] = data[i * 3 + c];
     return plane;
   });
@@ -540,10 +681,10 @@ function splitRgb(data, count) {
 
 /**
  * The planes of a 2D image TIFF: every sample of every full-resolution page, whatever it holds
- * (RGB, palette, several channel samples, one page per channel). Reduced-resolution pages
- * (NewSubfileType bit 0) are pyramid levels and are left out. A palette page is read as its red,
- * green and blue colours (`palette: 'rgb'`, the default) or as its colour indices, one sample, as
- * tifffile and Python StarDist read it (`palette: 'index'`).
+ * (RGB, palette, 8-bit YCbCr/CMYK/CIELab converted to RGB, several channel samples, one page per
+ * channel). Reduced-resolution pages (NewSubfileType bit 0) are pyramid levels and are left out.
+ * A palette page is read as its red, green and blue colours (`palette: 'rgb'`, the default) or as
+ * its colour indices, one sample, as tifffile and Python StarDist read it (`palette: 'index'`).
  *
  * Only the page directories are read here, at most `pageLimit` full-resolution pages of them, and
  * nothing that depends on the sample type, so the caller can refuse a file by its page count,
@@ -553,17 +694,25 @@ function splitRgb(data, count) {
  * @param {{ pageLimit?: number, palette?: 'rgb' | 'index' }} [options]
  */
 export async function openTiffPlanes(buffer, { pageLimit = Infinity, palette = 'rgb' } = {}) {
-  const tiff = await fromArrayBuffer(buffer);
+  const tiff = await openGeoTiff(buffer);
   const count = await tiff.getImageCount();
   const images = [];
-  const colours = [];
+  const colourModes = [];
   const pages = [];
   for (let ifd = 0; ifd < count && pages.length < pageLimit; ifd++) {
     const image = await tiff.getImage(ifd);
     if (await reducedResolution(image)) continue;
+    const photometric = Number((await tag(image, 'PhotometricInterpretation')) ?? 1);
+    let colourMode = null;
+    if (photometric === 3 && palette === 'rgb') {
+      colourMode = 'palette';
+    } else if (await shouldConvertToRgb8(image, photometric)) {
+      await checkYcbcrSubsampling(image, photometric);
+      colourMode = 'rgb8';
+    }
     const samples = await sampleKinds(image, palette);
     images.push(image);
-    colours.push(palette === 'rgb' && Number((await tag(image, 'PhotometricInterpretation')) ?? 1) === 3);
+    colourModes.push(colourMode);
     pages.push({ ifd, width: image.getWidth(), height: image.getHeight(), samples });
   }
   const description = images.length ? ((await tag(images[0], 'ImageDescription')) ?? null) : null;
@@ -576,9 +725,20 @@ export async function openTiffPlanes(buffer, { pageLimit = Infinity, palette = '
       for (const [index, image] of images.entries()) {
         const { width, height } = pages[index];
         // Decoded size, not stored size: geotiff widens some samples (float16 to Float32Array),
-        // and a palette page read as colour decodes to three 16-bit samples at most.
-        for (let sample = 0; sample < image.getSamplesPerPixel(); sample++) {
-          bytes += width * height * (colours[index] ? 3 * 2 : image.getArrayForSample(sample, 1).BYTES_PER_ELEMENT);
+        // a palette page read as colour decodes to three 16-bit samples at most, and 8-bit
+        // YCbCr/CMYK/CIELab pages convert to three 8-bit RGB planes.
+        if (colourModes[index] === 'palette') {
+          bytes += width * height * 3 * 2;
+        } else if (colourModes[index] === 'rgb8') {
+          bytes += width * height * 3;
+        } else {
+          const bits = bitsPerSample(image);
+          if (bits < 8) {
+            throw new Error(`${bits}-bit TIFF samples are not supported; use 8, 16 or 32-bit integer or 32/64-bit float samples.`);
+          }
+          for (let sample = 0; sample < image.getSamplesPerPixel(); sample++) {
+            bytes += width * height * image.getArrayForSample(sample, 1).BYTES_PER_ELEMENT;
+          }
         }
       }
       return bytes;
@@ -588,7 +748,9 @@ export async function openTiffPlanes(buffer, { pageLimit = Infinity, palette = '
       for (const [index, image] of images.entries()) {
         signal?.throwIfAborted();
         const { width, height, samples } = pages[index];
-        const rasters = colours[index] ? splitRgb(await image.readRGB({ interleave: true, signal }), width * height) : await image.readRasters({ interleave: false, signal });
+        const rasters = colourModes[index]
+          ? splitRgb(await image.readRGB({ interleave: true, enableAlpha: false, signal }), width * height)
+          : await image.readRasters({ interleave: false, signal });
         planes.push(rasters.flatMap((data, sample) => (samples[sample] === 'alpha' ? [] : [{ kind: samples[sample], data }])));
       }
       return planes;
@@ -680,6 +842,20 @@ export function imagejDescription({ frames = 1, slices = 1, frameInterval = null
   return `${lines.join('\n')}\n`;
 }
 
+const MAX_UINT32 = 0xffffffff;
+
+function resolutionRational(value) {
+  let denominator = 1e6;
+  while (denominator > 1 && Math.round(value * denominator) > MAX_UINT32) {
+    denominator /= 10;
+  }
+  const numerator = Math.round(value * denominator);
+  if (!Number.isFinite(numerator) || numerator < 0 || numerator > MAX_UINT32) {
+    throw new RangeError(`TIFF resolution ${value} does not fit in a 32-bit unsigned rational.`);
+  }
+  return [numerator, denominator];
+}
+
 /**
  * Writes a stack as an uncompressed little-endian baseline TIFF, one strip per page.
  * `pixelSize` (micrometres) becomes X/YResolution with ImageJ's `unit=micron` convention.
@@ -717,7 +893,7 @@ export function writeTiffStack({ width, height, data, description = '', pixelSiz
   if (hasText && !inlineText) out.set(text, 8);
   view.setUint32(4, headerBytes, true);
   const source = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  const resolution = hasResolution ? [1 / pixelSize.x, 1 / pixelSize.y] : null;
+  const resolution = hasResolution ? [resolutionRational(1 / pixelSize.x), resolutionRational(1 / pixelSize.y)] : null;
   for (let page = 0; page < pages; page++) {
     const ifd = headerBytes + page * pageBytes;
     const extra = ifd + ifdBytes;
@@ -750,9 +926,9 @@ export function writeTiffStack({ width, height, data, description = '', pixelSiz
     });
     view.setUint32(ifd + 2 + tags.length * 12, page + 1 < pages ? ifd + pageBytes : 0, true);
     if (resolution) {
-      for (const [index, value] of resolution.entries()) {
-        view.setUint32(extra + index * 8, Math.round(value * 1e6), true);
-        view.setUint32(extra + index * 8 + 4, 1e6, true);
+      for (const [index, [numerator, denominator]] of resolution.entries()) {
+        view.setUint32(extra + index * 8, numerator, true);
+        view.setUint32(extra + index * 8 + 4, denominator, true);
       }
     }
     if (rgb) for (let k = 0; k < 3; k++) view.setUint16(extra + bitsAt + 2 * k, 8, true);
@@ -822,7 +998,7 @@ export function sampleRoles(photometric, samplesPerPixel, extraSamples = []) {
 
 async function describePage(image) {
   const format = image.getSampleFormat() ?? 1;
-  const bits = image.getBitsPerSample();
+  const bits = bitsPerSample(image);
   return {
     width: image.getWidth(),
     height: image.getHeight(),
@@ -872,7 +1048,7 @@ export async function openTiffPages(source, { signal, maxBytes = Infinity, unequ
     pages.push(image);
   }
   if (!first) throw new Error('The TIFF has no full-resolution page.');
-  if (!first.Type) throw new Error(`TIFF samples of ${first.bitsPerSample} bits are not supported; use 8, 16 or 32-bit integer or 32/64-bit float samples.`);
+  if (!first.Type) throw new Error(`${first.bitsPerSample}-bit TIFF samples are not supported; use 8, 16 or 32-bit integer or 32/64-bit float samples.`);
   const roles = sampleRoles(first.photometric, first.samplesPerPixel, first.extraSamples);
   if (!roles) throw new Error(`TIFF ${PHOTOMETRIC_NAMES[first.photometric] ?? `photometric ${first.photometric}`} images are not supported; save them as greyscale or RGB.`);
   if (bytes > maxBytes) throw new InputTooLargeError(bytes, maxBytes, { subject: 'The decoded TIFF stack' });
@@ -902,13 +1078,6 @@ export async function openTiffPages(source, { signal, maxBytes = Infinity, unequ
     },
   };
 }
-
-// PhotometricInterpretation values readTiffImage converts to RGB through geotiff's readRGB.
-const CONVERTED_TO_RGB = new Set([3, 5, 6, 8]);
-
-// geotiff converts CMYK, YCbCr and CIELab with 8-bit arithmetic (255 − c), so only 8-bit samples
-// convert correctly; a palette looks its 8 or 16-bit index up in the colour map.
-const EIGHT_BIT_CONVERSIONS = new Set([5, 6, 8]);
 
 function imagePixelSize(metadata) {
   const size = metadata?.kind === 'ome' || metadata?.kind === 'imagej' ? metadata.pixelSize : null;
@@ -952,7 +1121,7 @@ async function colourLayout(image) {
  */
 export async function readTiffImage(buffer, { signal, maxBytes = MAX_INPUT_BYTES } = {}) {
   signal?.throwIfAborted();
-  const tiff = await fromArrayBuffer(buffer);
+  const tiff = await openGeoTiff(buffer);
   const pages = await tiff.getImageCount();
   const image = await tiff.getImage(0);
   const width = image.getWidth();
@@ -970,11 +1139,12 @@ export async function readTiffImage(buffer, { signal, maxBytes = MAX_INPUT_BYTES
   if (metadata && (metadata.sizeZ > 1 || metadata.sizeT > 1)) throw new Error(`This TIFF is a ${metadata.sizeZ > 1 ? 'z-stack' : 'time series'}, not one image; save the section you need as its own file.`);
   const layout = await colourLayout(image);
   const format = image.getSampleFormat();
-  const bits = image.getBitsPerSample();
-  if (format !== 1 || (bits !== 8 && bits !== 16)) throw new Error(`TIFF sample type (format ${format}, ${bits} bits) is not 8 or 16-bit unsigned; save the image as 8 or 16-bit.`);
+  const bits = bitsPerSample(image);
+  if (format !== 1 || (bits !== 8 && bits !== 16)) throw new Error(`${bits}-bit TIFF samples (format ${format}) are not 8 or 16-bit unsigned; save the image as 8 or 16-bit.`);
   if (layout.convert && EIGHT_BIT_CONVERSIONS.has(layout.photometric) && bits !== 8) {
     throw new Error(`This ${bits}-bit ${PHOTOMETRIC[layout.photometric]} TIFF cannot be converted to RGB (only 8-bit ${PHOTOMETRIC[layout.photometric]} can); save it as 8 or 16-bit RGB.`);
   }
+  if (layout.convert) await checkYcbcrSubsampling(image, layout.photometric);
   const outputBits = layout.convert ? 8 : bits;
   const bytes = width * height * layout.channels * (outputBits / 8);
   if (bytes > maxBytes) throw new InputTooLargeError(bytes, maxBytes, { subject: 'Decoded TIFF image' });

@@ -649,43 +649,81 @@ class MuscleMapApp {
 
   async onFileLoaded(file) {
     // The input set calls onFilesChanged in the same turn. Mark this file
-    // immediately so the list refresh does not start a second preview.
+    // immediately so the list refresh does not start a second preview or enable Run.
     this.inputFile = file;
-    await this.maskEditor.cancel();
-    if (this.inputFile !== file) return;
-    if (this.isViewerAvailable()) {
-      const loaded = await this.viewerController.loadBaseVolume(file);
-      if (this.inputFile !== file) return;
-      if (loaded) {
-        this.fallbackPreview?.clear?.();
-      } else {
-        await this.renderFallbackPreview(file, { stageName: 'Input image' });
-      }
-      this.syncWindowControls();
-    } else {
-      await this.renderFallbackPreview(file, { stageName: 'Input image' });
-    }
-
-    if (this.inputFile !== file) return;
+    this._invalidInputFiles ??= new WeakSet();
+    this._validatingInputFiles ??= new Set();
+    const validationToken = { file };
+    this._validatingInputFiles.add(validationToken);
     if (typeof this.syncRunButtonState === 'function') {
       this.syncRunButtonState();
     } else {
       const runBtn = this.elements?.runButton || document.getElementById('runSegmentation');
-      if (runBtn) runBtn.disabled = false;
+      if (runBtn) runBtn.disabled = true;
     }
+    let fileUnreadable = false;
+    try {
+      await this.maskEditor.cancel();
+      if (this.inputFile !== file) return;
+      let loaded = false;
+      let fallbackAttempted = false;
+      if (this.isViewerAvailable()) {
+        loaded = await this.viewerController.loadBaseVolume(file);
+        if (this.inputFile !== file) return;
+        if (loaded) {
+          this.fallbackPreview?.clear?.();
+        } else {
+          fallbackAttempted = Boolean(this.fallbackPreview?.isSupported?.());
+          loaded = Boolean(await this.renderFallbackPreview(file, { stageName: 'Input image' }));
+        }
+        this.syncWindowControls();
+      } else {
+        fallbackAttempted = Boolean(this.fallbackPreview?.isSupported?.());
+        loaded = Boolean(await this.renderFallbackPreview(file, { stageName: 'Input image' }));
+      }
 
-    this.currentResultTab = 'input';
-    const overlayControl = document.getElementById('overlayControl');
-    if (overlayControl) overlayControl.classList.add('hidden');
+      if (this.inputFile !== file) return;
+      // A viewer/WebGL failure is not a file failure; mark unreadable only when reading or parsing failed.
+      const viewerFileError = this.viewerController?.lastLoadErrorKind === 'file';
+      const fallbackFileError = fallbackAttempted && Boolean(this.fallbackPreview?.lastError);
+      fileUnreadable = !loaded && (viewerFileError || fallbackFileError);
 
-    // Hide legend and metrics
-    this.muscleLegend.hide();
-    this.metricsSummary.hide();
-    this._pendingMetrics = null;
-    this._metricsSourceId = null;
-    this._detectedLabels = null;
-    this.syncImfControls();
-    this.syncPostprocessingControls();
+      if (!fileUnreadable) {
+        this._invalidInputFiles.delete(file);
+        if (document.getElementById('statusText')?.classList.contains('error')) {
+          this.progress?.reset?.('Drag and drop files');
+        } else {
+          this.setStatusError?.(false);
+        }
+      } else {
+        this._invalidInputFiles.add(file);
+        const reason = this.fallbackPreview?.lastError?.message
+          || this.viewerController?.lastLoadError?.message
+          || 'the file is truncated or unreadable';
+        this.progress?.setError?.(`Could not read ${file.name}: ${reason}`);
+      }
+
+      this.currentResultTab = 'input';
+      const overlayControl = document.getElementById('overlayControl');
+      if (overlayControl) overlayControl.classList.add('hidden');
+
+      // Hide legend and metrics
+      this.muscleLegend.hide();
+      this.metricsSummary.hide();
+      this._pendingMetrics = null;
+      this._metricsSourceId = null;
+      this._detectedLabels = null;
+      this.syncImfControls();
+      this.syncPostprocessingControls();
+    } finally {
+      this._validatingInputFiles.delete(validationToken);
+      if (typeof this.syncRunButtonState === 'function') {
+        this.syncRunButtonState();
+      } else {
+        const runBtn = this.elements?.runButton || document.getElementById('runSegmentation');
+        if (runBtn) runBtn.disabled = fileUnreadable;
+      }
+    }
   }
 
   onFilesChanged() {
@@ -795,7 +833,11 @@ class MuscleMapApp {
   syncRunButtonState() {
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) {
-      runBtn.disabled = this.isActionLocked() || this.fileIOController.getSegmentEntries().length === 0;
+      const validating = (this._validatingInputFiles?.size ?? 0) > 0;
+      const validSegments = this.fileIOController
+        .getSegmentEntries()
+        .filter(entry => !this._invalidInputFiles?.has(entry.file));
+      runBtn.disabled = this.isActionLocked() || validating || validSegments.length === 0;
     }
   }
 
@@ -866,8 +908,20 @@ class MuscleMapApp {
     const webgpuToggle = document.getElementById('webgpuToggle');
     const useWebGPU = webgpuToggle ? webgpuToggle.checked : true;
 
-    const segmentEntries = this.fileIOController.getSegmentEntries();
+    const allSegmentEntries = this.fileIOController.getSegmentEntries();
+    const skippedInvalid = allSegmentEntries.filter(entry => this._invalidInputFiles?.has(entry.file));
+    const segmentEntries = allSegmentEntries.filter(entry => !this._invalidInputFiles?.has(entry.file));
     const uploadedSegmentations = this.fileIOController.getSegmentationEntries();
+    if (skippedInvalid.length > 0) {
+      const skippedNames = skippedInvalid.map(entry => entry.file.name).join(', ');
+      const skipMessage = `Skipped unreadable input file${skippedInvalid.length === 1 ? '' : 's'}: ${skippedNames}`;
+      this.updateOutput(skipMessage);
+      if (segmentEntries.length === 0 && uploadedSegmentations.length === 0) {
+        this.progress?.setError?.(skipMessage);
+        if (throwOnError) throw new Error(skipMessage);
+        return;
+      }
+    }
     if (segmentEntries.length === 0 && uploadedSegmentations.length === 0) {
       this.updateOutput('Select at least one contrast to segment or provide a segmentation label map.');
       return;
@@ -983,7 +1037,11 @@ class MuscleMapApp {
       const firstResult = this.segmentationResults[0];
       if (firstResult) await this.showSegmentationSource(firstResult.id);
       if (abortIfStale()) return;
-      this.progress.end('Complete');
+      this.progress.end(
+        skippedInvalid.length > 0
+          ? `Complete (skipped ${skippedInvalid.length} unreadable file${skippedInvalid.length === 1 ? '' : 's'})`
+          : 'Complete'
+      );
       return generatedSegmentations;
     } catch (error) {
       if (!this.isCurrentInferenceOp(opId)) {

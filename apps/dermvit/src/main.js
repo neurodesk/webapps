@@ -15,7 +15,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { InputTooLargeError } from "@neurodesk/webapp-components/file-io/input-limits";
-import { probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
+import { orientedRasterDimensions, probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -129,16 +129,17 @@ async function decodeColorManagedSrgb(file, { maxBytes = MAX_DECODED_BYTES, sign
   if (decodedBytes > maxBytes) {
     throw new InputTooLargeError(decodedBytes, maxBytes, { subject: "Decoded image" });
   }
+  const expected = orientedRasterDimensions(header, bytes);
   signal?.throwIfAborted();
   const bitmap = await createImageBitmap(new Blob([bytes]), {
-    imageOrientation: "none",
+    imageOrientation: "from-image",
     premultiplyAlpha: "none",
     colorSpaceConversion: "default",
   });
   try {
-    if (bitmap.width !== header.width || bitmap.height !== header.height) {
+    if (bitmap.width !== expected.width || bitmap.height !== expected.height) {
       throw new Error(
-        `The decoded image is ${bitmap.width} × ${bitmap.height}, not ${header.width} × ${header.height} as its header says.`,
+        `The decoded image is ${bitmap.width} × ${bitmap.height}, not ${expected.width} × ${expected.height} as its header says.`,
       );
     }
     const offscreen = new OffscreenCanvas(bitmap.width, bitmap.height);

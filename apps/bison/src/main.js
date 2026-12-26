@@ -15,6 +15,7 @@ import {
   createViewerToolbar,
   createExampleSelector,
   bindInfoTooltips,
+  detectScanContrast,
   LabelLegend,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
@@ -99,6 +100,7 @@ const info = createInfoDialog();
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 
 const flairField = createFileField({ id: "flairInput", rootId: "flairDrop", text: "Drop a FLAIR image or DICOM series", label: "Choose an optional FLAIR image or DICOM series" });
+flairField.input.dataset.contrast = "flair";
 $("flairField").querySelector("label").after(flairField);
 const legend = new LabelLegend({ element: $("classLegend") });
 
@@ -174,7 +176,17 @@ function renderInputs() {
     if (picker === flairField) flairField.setHasFiles(Boolean(input));
     else picker.classList.toggle("has-files", Boolean(input));
   }
-  $("modeHint").textContent = modeHint(inputMode(inputs));
+  const t1Detected = inputs.t1 ? detectScanContrast(inputs.t1.file.name) : null;
+  const flairDetected = inputs.flair ? detectScanContrast(inputs.flair.file.name) : null;
+  const mismatch =
+    t1Detected === "flair" && flairDetected === "t1"
+      ? "Check inputs: T1 and FLAIR filenames look swapped."
+      : t1Detected === "flair"
+        ? "Check inputs: T1 slot holds a FLAIR filename."
+        : flairDetected === "t1"
+          ? "Check inputs: FLAIR slot holds a T1 filename."
+          : null;
+  $("modeHint").textContent = mismatch ?? modeHint(inputMode(inputs));
   $("emptyState").hidden = Boolean(inputs.t1 || inputs.flair);
 }
 

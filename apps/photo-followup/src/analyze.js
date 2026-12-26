@@ -1,4 +1,4 @@
-import { decodeRasterImage, probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
+import { decodeRasterImage, orientedRasterDimensions, probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { orderVisits, records, number, ordered, table } from "@neurodesk/analysis-workspace/tables";
 
@@ -73,10 +73,12 @@ export async function analyze({ photos, visits }, { mode, threshold }) {
   let height = 0;
   for (const file of files) {
     if (!regions.get(file.name).length) throw new Error("No measurements for " + file.name);
-    const header = probeRasterImage(new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const header = probeRasterImage(bytes);
     if (!header) throw new Error("Select PNG or JPEG images.");
-    width = Math.max(width, header.width);
-    height = Math.max(height, header.height);
+    const oriented = orientedRasterDimensions(header, bytes);
+    width = Math.max(width, oriented.width);
+    height = Math.max(height, oriented.height);
   }
   if (width * height * files.length > 64000000) throw new Error("Choose fewer or smaller photos.");
   const data = new Uint16Array(width * height * files.length);

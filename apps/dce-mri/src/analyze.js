@@ -1,5 +1,5 @@
 import { analyzeDceMri } from "@neurodesk/dce-mri";
-import { series, volume, checkLabels, voxelSize, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { series, volume, checkLabels, voxelSize, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { records, number, table } from "@neurodesk/analysis-workspace/tables";
 
 function formatPlotSec(sec) {
@@ -40,18 +40,22 @@ export async function analyze(inputs, params) {
       : {}),
   }));
 
+  let maskVol = null;
   let maskData = null;
   if (inputs.mask?.length) {
-    const maskVol = await volume(inputs.mask[0], grid);
+    maskVol = await volume(inputs.mask[0], grid, { allowSingleSlice: true });
     checkLabels(maskVol.data);
     maskData = maskVol.data;
   }
 
+  let t10Vol = null;
   let t10Data = null;
   if (params.signalMode === "spgr" && inputs["t10-map"]?.length) {
-    const t10Vol = await volume(inputs["t10-map"][0], grid);
+    t10Vol = await volume(inputs["t10-map"][0], grid, { allowSingleSlice: true });
     t10Data = t10Vol.data;
   }
+
+  const warnings = volumeWarnings([grid, maskVol, t10Vol]);
 
   const result = analyzeDceMri({
     dceData: grid.data,
@@ -195,6 +199,8 @@ export async function analyze(inputs, params) {
     summaryParts.push(`${result.voxelSummary.exclusionCounts.saturated} saturated`);
   }
 
+  if (warnings.length) summaryParts.push(warnings.join(" "));
+
   return {
     tables: {
       metrics: metricsTable,
@@ -211,6 +217,7 @@ export async function analyze(inputs, params) {
       totalDurationS: result.timing.totalDurationS,
       voxelSummary: result.voxelSummary,
       roiCurveFits: result.roiResults.map((r) => ({ label: r.label, ...r.roiCurveFit })),
+      ...(warnings.length ? { warnings } : {}),
     },
     note: summaryParts.join(" · "),
   };

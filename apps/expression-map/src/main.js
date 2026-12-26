@@ -381,6 +381,18 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
+  if (files.length >= 2) {
+    const looksLikeMeta = (f) => /(?:meta|design|sample|coldata|pheno|annot|sheet)/i.test(f.name || "");
+    const looksLikeCounts = (f) => /(?:expr|count|matrix|gene|tpm|fpkm|cpm|rpkm)/i.test(f.name || "");
+    let meta = files.find((f) => looksLikeMeta(f) && !looksLikeCounts(f)) ?? null;
+    let counts = files.find((f) => looksLikeCounts(f) && f !== meta) ?? null;
+    if (!counts) counts = files.find((f) => f !== meta) ?? files[0];
+    if (!meta) meta = files.find((f) => f !== counts) ?? null;
+    setInputs(counts, meta, { announcePrimary: true, announceSecondary: true, restoreSecondaryWithUndo: true, fromExample: false });
+    const extra = files.length > 2 ? ` (${files.length - 2} extra ignored)` : "";
+    status(`Loaded ${counts.name}${meta ? ` + ${meta.name}` : ""}${extra}`, false, "technical");
+    return;
+  }
   const clearExampleMeta = metaFromExample;
   const keepMeta = clearExampleMeta ? null : currentMetaFile;
   setInputs(files[0], keepMeta, { announcePrimary: true, announceSecondary: clearExampleMeta, restoreSecondaryWithUndo: clearExampleMeta });

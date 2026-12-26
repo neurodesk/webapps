@@ -129,19 +129,35 @@ export function isValidNifti1(data) {
  * are decoded, so the result may be longer than `maxBytes` but is usually far shorter than the
  * whole image.
  */
+function gzipReadError(error) {
+  if (error?.name === 'AbortError') return error;
+  const msg = String(error?.message ?? error ?? '');
+  if (/trailing|junk found after/i.test(msg) || error?.code === 'ERR_TRAILING_JUNK_AFTER_STREAM_END') {
+    return new Error('This gzip file has multiple compressed members (such as bgzip) or trailing padding, which the browser gzip decoder does not support; re-compress it as a single standard .gz file.');
+  }
+  if (/truncat|unexpected end|eof|buf_error/i.test(msg) || error?.code === 'Z_BUF_ERROR') {
+    return new Error('Compressed input was truncated.');
+  }
+  return new Error('This compressed file is damaged or incomplete.');
+}
+
 export async function decodeNiftiBuffer(bufferLike, { maxBytes = Infinity } = {}) {
   const buffer = toArrayBuffer(bufferLike);
   if (!isGzipped(buffer)) return buffer;
   if (typeof DecompressionStream === 'function') {
     const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
-    if (maxBytes === Infinity) return new Response(stream).arrayBuffer();
     return readStreamPrefix(stream, maxBytes);
   }
+  let gunzipSync;
   try {
-    const { gunzipSync } = await import('node:zlib');
-    return toArrayBuffer(gunzipSync(new Uint8Array(buffer)));
+    ({ gunzipSync } = await import('node:zlib'));
   } catch (error) {
     throw new Error(`Compressed NIfTI decoding requires DecompressionStream or node:zlib: ${error.message}`);
+  }
+  try {
+    return toArrayBuffer(gunzipSync(new Uint8Array(buffer)));
+  } catch (error) {
+    throw gzipReadError(error);
   }
 }
 
@@ -149,11 +165,16 @@ async function readStreamPrefix(stream, maxBytes) {
   const reader = stream.getReader();
   const chunks = [];
   let length = 0;
-  while (length < maxBytes) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    length += value.length;
+  try {
+    while (length < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      length += value.length;
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw gzipReadError(error);
   }
   if (length >= maxBytes) await reader.cancel().catch(() => {});
   const result = new Uint8Array(length);
@@ -195,9 +216,11 @@ function readScaledVoxels(view, header, total, OutputCtor) {
   if (
     !Number.isSafeInteger(total) || total < 1
     || !Number.isSafeInteger(dataStart) || dataStart < 348
-    || dataStart + total * stride > view.byteLength
   ) {
     throw new Error('Invalid image size.');
+  }
+  if (dataStart + total * stride > view.byteLength) {
+    throw new Error('NIfTI image data is truncated.');
   }
   const output = new OutputCtor(total);
   for (let i = 0; i < total; i++) {

@@ -277,7 +277,7 @@ test("truncated voxel data is refused before an image can be run", async ({ page
   const image = Buffer.from(phantom(12));
   const offset = image.readFloatLE(108);
   await page.locator("#imageInput").setInputFiles(nifti("truncated.nii", image.subarray(0, offset + 12 * 4)));
-  await expect(page.locator("#statusText")).toContainText("Invalid image size");
+  await expect(page.locator("#statusText")).toContainText("NIfTI image data is truncated.");
   await expect(page.locator("#runButton")).toBeDisabled();
   await expect(page.locator("#resultList .nd-volume-toggle")).toHaveCount(0);
   await loadImage(page, nifti("valid.nii", image));

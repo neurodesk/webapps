@@ -1,5 +1,5 @@
 import { analyzeT1Mapping, checkGridAlignment } from "@neurodesk/t1-mapping";
-import { series, volume, checkLabels, voxelSize, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { series, volume, checkLabels, voxelSize, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { table } from "@neurodesk/analysis-workspace/tables";
 
 function numVal(v) {
@@ -10,20 +10,24 @@ export async function analyze(inputs, params) {
   const mode = params.mode;
   const img = await series(inputs.image[0]);
 
+  let b1Vol = null;
   let b1Data = null;
   if (mode === "vfa" && inputs.b1map?.length) {
-    const b1Vol = await volume(inputs.b1map[0]);
+    b1Vol = await volume(inputs.b1map[0], null, { allowSingleSlice: true });
     checkGridAlignment(img, b1Vol, "B1+ flip-angle map");
     b1Data = b1Vol.data;
   }
 
+  let maskVol = null;
   let labels = null;
   if (inputs.mask?.length) {
-    const maskVol = await volume(inputs.mask[0]);
+    maskVol = await volume(inputs.mask[0], null, { allowSingleSlice: true });
     checkGridAlignment(img, maskVol, "ROI label mask");
     checkLabels(maskVol.data);
     labels = maskVol.data;
   }
+
+  const inputWarns = volumeWarnings([img, b1Vol, maskVol]);
 
   const result = analyzeT1Mapping({
     mode,
@@ -133,7 +137,8 @@ export async function analyze(inputs, params) {
       `median T1 = ${w.t1Ms.median !== null ? w.t1Ms.median.toFixed(1) + " ms" : "n/a"}`,
       `R1 = ${w.r1S1.median !== null ? w.r1S1.median.toFixed(3) + " s⁻¹" : "n/a"}`,
     ];
-    if (result.diagnostics.warnings.length) noteParts.push(result.diagnostics.warnings.join(" "));
+    const allWarnings = [...inputWarns, ...result.diagnostics.warnings];
+    if (allWarnings.length) noteParts.push(allWarnings.join(" "));
 
     return {
       tables: { metrics: metricsTable, curves: curvesTable },
@@ -146,7 +151,7 @@ export async function analyze(inputs, params) {
         acquisition: result.acquisition,
         wholeSummary: result.wholeSummary,
         roiSummaries: result.roiSummaries,
-        diagnostics: result.diagnostics,
+        diagnostics: { ...result.diagnostics, warnings: allWarnings },
       },
       note: noteParts.join(" · "),
     };
@@ -237,7 +242,8 @@ export async function analyze(inputs, params) {
     `R1 = ${w.r1S1.median !== null ? w.r1S1.median.toFixed(3) + " s⁻¹" : "n/a"}`,
     `fit R² = ${w.fitR2.median !== null ? w.fitR2.median.toFixed(3) : "n/a"}`,
   ];
-  if (result.diagnostics.warnings.length) noteParts.push(result.diagnostics.warnings.join(" "));
+  const allWarnings = [...inputWarns, ...result.diagnostics.warnings];
+  if (allWarnings.length) noteParts.push(allWarnings.join(" "));
 
   return {
     tables: { metrics: metricsTable, curves: curvesTable },
@@ -250,7 +256,7 @@ export async function analyze(inputs, params) {
       acquisition: result.acquisition,
       wholeSummary: result.wholeSummary,
       roiSummaries: result.roiSummaries,
-      diagnostics: result.diagnostics,
+      diagnostics: { ...result.diagnostics, warnings: allWarnings },
     },
     note: noteParts.join(" · "),
   };
