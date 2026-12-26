@@ -3,6 +3,9 @@
 //
 // `-allineate` finds the registration that `-deface` uses and can save it. The scan and the result
 // are brought to the grid of the template with it, so a cropped result needs no extra step.
+//
+// Ghosts of a head that moved can pull the template forward by centimetres and still fit it. So the
+// brain that MindGrab finds without a template has to end where the brain of the template ends.
 
 import { createFaceMask } from './face-mask.js';
 import { TEMPLATE_NAME, inputName } from './pipeline.js';
@@ -18,6 +21,20 @@ const BELOW_EYES = 18;
 const COLUMN_RADIUS = 5;
 // Half the edge of the block around each eye that is fitted on its own.
 const EYE_BLOCK = 20;
+// The front of the brain that MindGrab finds in the template, as y in voxels: a row for each
+// z = -36, -28, ... 36 mm, with x = -32, -24, ... 32 mm.
+const BRAIN_FRONT = [
+  [157, 153, 144, 135, 124, 137, 146, 154, 159],
+  [161, 160, 173, 186, 191, 189, 178, 160, 162],
+  [184, 189, 196, 198, 198, 199, 197, 193, 189],
+  [196, 199, 201, 202, 202, 202, 202, 201, 198],
+  [198, 201, 203, 204, 204, 205, 204, 203, 200],
+  [198, 201, 203, 204, 204, 205, 205, 203, 200],
+  [197, 201, 203, 204, 204, 205, 205, 203, 199],
+  [195, 199, 202, 202, 202, 203, 203, 201, 197],
+  [190, 195, 199, 200, 200, 201, 200, 198, 192],
+  [184, 190, 194, 196, 197, 197, 196, 192, 186],
+];
 // Fewer voxels than this say nothing about the fit.
 const MIN_VOXELS = 1000;
 
@@ -29,6 +46,10 @@ export const LIMITS = Object.freeze({
   faceAlignment: 0.25,
   // How much better the template may fit the block around an eye when it is shifted.
   eyeShiftGain: 1.9,
+  // Distance in mm between the front of the brain in the scan and in the template.
+  brainShift: 5,
+  // Part of one slice of the column below each eye that has to be tissue.
+  belowEye: 0.5,
   // Largest part of each eye, and of the tissue in front of the face mask, that may be left.
   eyeLeft: 0.25,
   faceLeft: 0.1,
@@ -47,7 +68,9 @@ function voxels(bytes) {
 }
 
 function percentiles(values, fractions) {
-  const sorted = values.slice().sort();
+  // A part of a large image is enough.
+  const step = Math.ceil(values.length / 500_000);
+  const sorted = values.filter((_, i) => i % step === 0).sort();
   return fractions.map((fraction) => sorted[Math.round(fraction * (sorted.length - 1))]);
 }
 
@@ -123,7 +146,7 @@ function eyeShiftGain(centre, { scan, inScan, classes }) {
       for (let x = cx - EYE_BLOCK; x <= cx + EYE_BLOCK; x += 2) if (inScan[x + NX * (y + NY * z)] === 1) points.push([x, y, z]);
     }
   }
-  if (points.length < MIN_VOXELS) return Infinity;
+  if (points.length < MIN_VOXELS) return 100;
   const bins = binned(Float32Array.from(points, ([x, y, z]) => scan[x + NX * (y + NY * z)]));
   const within = (value, size) => Math.min(size - 1, Math.max(0, value));
   const shifted = (dx, dy, dz) => mutualInformation(bins, (n) => {
@@ -146,11 +169,12 @@ function eyeShiftGain(centre, { scan, inScan, classes }) {
 export function measureFace({ scan, result, inScan, template, kept }) {
   const count = scan.length;
   const values = pick(count, (i) => inScan[i] === 1, scan);
-  if (!values.length) return { headAlignment: 0, turnedRatio: 0, faceAlignment: 0, eyeShiftGains: [Infinity, Infinity], eyesLeft: [0, 0], faceLeft: 0, reachesBelowEyes: false };
+  if (!values.length) return { headAlignment: 0, turnedRatio: 0, faceAlignment: 0, eyeShiftGains: [100, 100], eyesLeft: [0, 0], faceLeft: 0, reachesBelowEyes: false };
   // Not from the lowest value: one very negative voxel would turn empty slices into tissue.
-  const [lowest, dark, bright] = percentiles(values, [0, 0.01, 0.99]);
+  const [dark, bright] = percentiles(values, [0.01, 0.99]);
+  const lowest = values.reduce((a, b) => Math.min(a, b));
   const isTissue = (value) => value > dark + 0.1 * (bright - dark) && value !== 0;
-  const eyes = EYES.map(() => ({ all: 0, left: 0, below: false }));
+  const eyes = EYES.map(() => ({ all: 0, left: 0, below: new Uint32Array(NZ) }));
   const front = { all: 0, left: 0 };
   const inFace = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
@@ -167,7 +191,7 @@ export function measureFace({ scan, result, inScan, template, kept }) {
         eyes[n].all++;
         if (left) eyes[n].left++;
       }
-      if (isTissue(scan[i]) && isBelow(EYES[n], x, y, z)) eyes[n].below = true;
+      if (isTissue(scan[i]) && isBelow(EYES[n], x, y, z)) eyes[n].below[z - ORIGIN[2]]++;
     }
     if (!isFace(x, z)) continue;
     inFace[i] = 1;
@@ -179,6 +203,7 @@ export function measureFace({ scan, result, inScan, template, kept }) {
   const { classes, turned } = templateClasses(template);
   const [headAlignment, turnedAlignment] = alignments(scan, pick(count, (i) => inScan[i] === 1 && kept[i]), [classes, turned]);
   const [faceAlignment] = alignments(scan, pick(count, (i) => inFace[i]), [classes]);
+  const slice = (2 * COLUMN_RADIUS - 1) ** 2;
   const part = ({ all, left }) => left / Math.max(all, 1);
   return {
     headAlignment,
@@ -187,16 +212,33 @@ export function measureFace({ scan, result, inScan, template, kept }) {
     eyeShiftGains: EYES.map((centre) => eyeShiftGain(centre, { scan, inScan, classes })),
     eyesLeft: eyes.map(part),
     faceLeft: part(front),
-    reachesBelowEyes: eyes.every(({ below }) => below),
+    reachesBelowEyes: eyes.every(({ below }) => Math.max(...below) >= LIMITS.belowEye * slice),
   };
 }
 
+/**
+ * How far (in mm) the front of the brain lies before (+) or behind (-) that of the template:
+ * the median over the columns that the scan covers. `brain` and `inScan` are on the template grid.
+ */
+export function brainShift(brain, inScan) {
+  const shifts = [];
+  BRAIN_FRONT.forEach((row, j) => row.forEach((front, i) => {
+    const column = 64 + 8 * i + NX * NY * (42 + 8 * j);
+    if (inScan[column + NX * front] !== 1) return;
+    let y = NY - 1;
+    while (y >= 0 && !(brain[column + NX * y] > 0)) y--;
+    shifts.push(y - front);
+  }));
+  return shifts.length < 30 ? -100 : shifts.sort((a, b) => a - b)[shifts.length >> 1];
+}
+
 /** Why the measured result cannot be trusted, or null. */
-export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyeShiftGains, eyesLeft, faceLeft, reachesBelowEyes }) {
+export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyeShiftGains, eyesLeft, faceLeft, reachesBelowEyes, brainShift: shift = 0 }) {
   if (headAlignment < LIMITS.headAlignment || turnedRatio < LIMITS.turnedRatio) return 'the template does not fit this scan';
   if (!reachesBelowEyes) return 'the scan has to reach at least 2 cm below both eyes, otherwise the face cannot be found reliably';
   if (faceAlignment < LIMITS.faceAlignment) return 'the template does not fit the face';
   if (Math.max(...eyeShiftGains) > LIMITS.eyeShiftGain) return 'an eye is not where the template expects it, for example after movement';
+  if (Math.abs(shift) > LIMITS.brainShift) return 'the brain is not where the template expects it, for example after movement';
   if (Math.max(...eyesLeft) > LIMITS.eyeLeft || faceLeft > LIMITS.faceLeft) return 'a part of the face is left';
   return null;
 }
@@ -208,9 +250,10 @@ export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyeShif
  * @param {Uint8Array} options.input
  * @param {Uint8Array} options.result
  * @param {Uint8Array} options.template
+ * @param {() => Promise<Uint8Array>} options.findBrain a brain mask of the scan, on any grid
  * @param {{ run(args: string[], files: { inputs: Record<string, Uint8Array>, output: string }): Promise<Uint8Array> }} options.niimath
  */
-export async function checkFace({ input, result, template, niimath }) {
+export async function checkFace({ input, result, template, niimath, findBrain }) {
   const image = inputName(input);
   const matrix = await niimath.run(
     [image, '-gz', '0', '-allineate', TEMPLATE_NAME, '-savemat', 'matrix.json', 'aligned.nii'],
@@ -220,14 +263,21 @@ export async function checkFace({ input, result, template, niimath }) {
     [name, '-gz', '0', ...operations, '-allineate', TEMPLATE_NAME, '-applymat', 'matrix.json', '-final', 'NN', 'aligned.nii', '-odt', 'float'],
     { inputs: { [name]: bytes, [TEMPLATE_NAME]: template, 'matrix.json': matrix }, output: 'aligned.nii' },
   ));
+  const refuse = (measured) => {
+    const problem = faceProblem(measured);
+    if (problem) throw new Error(`Not defaced: ${problem}. Nothing was written. Face check: ${JSON.stringify(measured)}`);
+  };
+  const inScan = await onTemplate(image, input, ['-mul', '0', '-add', '1']);
   const measured = measureFace({
     scan: await onTemplate(image, input),
     result: await onTemplate('defaced.nii', result),
-    inScan: await onTemplate(image, input, ['-mul', '0', '-add', '1']),
+    inScan,
     template: voxels(await niimath.run([TEMPLATE_NAME, '-gz', '0', 'template.nii', '-odt', 'float'], { inputs: { [TEMPLATE_NAME]: template }, output: 'template.nii' })),
     kept: createFaceMask().subarray(-NX * NY * NZ),
   });
-  const problem = faceProblem(measured);
-  if (problem) throw new Error(`Not defaced: ${problem}. Nothing was written. Face check: ${JSON.stringify(measured)}`);
+  // MindGrab takes longer than all the rest, so it only runs for a result that is good so far.
+  refuse(measured);
+  measured.brainShift = brainShift(await onTemplate('brain.nii', await findBrain()), inScan);
+  refuse(measured);
   return measured;
 }

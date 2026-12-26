@@ -37,19 +37,25 @@ provenance, including the template checksums or the MindGrab version and backend
 niimath also reports success when the template lands on the wrong part of the head, and then
 the eyes stay in the image. So the command line checks each result, of every method, before it
 writes it (`src/face-check.js`), and otherwise fails with the reason and the measurements.
-It registers the template once more, which takes about as long as `allineate`, and refuses a
-result when
+It registers the template once more and, if all is well so far, finds the brain with MindGrab,
+which needs no template. Together this adds one to two minutes and needs about 2.6 GB of memory.
+It refuses a result when
 
 - the template does not fit the head, or fits hardly better than one that faces backwards,
 - the scan does not show tissue 2 cm below both eyes: the registration of shorter scans can be
   wrong by some centimetres,
 - the template does not fit the block around the eyes, or fits one eye much better when it is
-  shifted, as after movement, or
+  shifted, as after movement,
+- the front of the brain lies more than 5 mm from where the template has it: the ghosts of a head
+  that moved can pull the template forward by centimetres, and it still seems to fit, or
 - more than a quarter of an eye or a tenth of the tissue of the face is left.
 
-The limits come from 22 T1w, T2w and PD heads of adults (IXI), whole, cut off, turned and with
-one eye moved. The check is an estimate. Movement, or a head that is tilted far back, can still
-leave a part of an eye or, in rare cases, all of it. Look at every image before you share it. `--skip-face-check` writes the result without the check.
+The limits come from 22 T1w, T2w and PD heads of adults (IXI), whole, cut off, turned, with one
+eye moved and with simulated ghosts. The check is an estimate. Movement, or a head that is tilted
+far back, can still leave a part of an eye. It does not look for a nose that is folded over to
+the back of the image. It also refuses some good results, for example when a saturation band
+hides the tissue below the eyes. Look at every image before you share it. `--skip-face-check`
+writes the result without the check.
 GE SIGNA Works and Philips PRIDE run this command and always check. The web apps
 never refuse a result: they show it for review, and warn when the amount of removed tissue is
 implausible or the header has no orientation. The command line prints these warnings too.

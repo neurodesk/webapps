@@ -59,6 +59,8 @@ try {
     const report = JSON.parse(run.stdout);
     console.log(`INFO ${id}: ${((Date.now() - started) / 1000).toFixed(1)} s, browser ${expected.seconds} s, ${JSON.stringify(report.provenance)}`);
     check(report.provenance.method === expected.method, `${id}: provenance names method ${report.provenance.method}`);
+    const { brainShift } = report.provenance.faceCheck;
+    check(Math.abs(brainShift) <= 2, `${id}: the brain that MindGrab finds ends ${brainShift} mm from the template's`);
     const written = await files(output);
     const measured = measureOutputs(written);
     check(same(measured.files, expected.files), `${id}: outputs ${measured.files.join(', ')}`);

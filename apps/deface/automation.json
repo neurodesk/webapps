@@ -72,7 +72,7 @@
               "{opt:method}"
             ]
           },
-          "timeoutSecs": 1200,
+          "timeoutSecs": 2400,
           "capabilities": [
             "input.3d-nifti"
           ],
