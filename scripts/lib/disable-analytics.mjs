@@ -1,10 +1,14 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
-const ANALYTICS_SCRIPT_TAG = /<script\b[^>]*\bsrc=(?:["'][^"']*(?:cloudflareinsights|googletagmanager|google-analytics|analytics\.google)[^"']*["']|[^\s>]*(?:cloudflareinsights|googletagmanager|google-analytics|analytics\.google)[^\s>]*)[^>]*>[\s\S]*?<\/script>/gi;
-const APP_SHELL_SCRIPT_TAG = /<script\b[^>]*\bdata-neurodesk-app-shell(?=[\s=>])[^>]*>/gi;
+const ANALYTICS_HOST = /(?:cloudflareinsights|googletagmanager|google-analytics|analytics\.google)/i;
+const SCRIPT_ELEMENT = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+const SCRIPT_OPEN_TAG = /<script\b[^>]*>/gi;
+const META_ELEMENT = /[ \t]*<meta\b[^>]*>\r?\n?/gi;
+const SCRIPT_SRC_ATTR = /\bsrc=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const APP_SHELL_ATTR = /\bdata-neurodesk-app-shell(?=[\s=>])/i;
+const GA4_META_NAME_ATTR = /\bname=(?:"neurodesk-ga4-measurement-id"|'neurodesk-ga4-measurement-id')/i;
 const GA4_MEASUREMENT_ID_ATTR = /\s+data-ga4-measurement-id=(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-const GA4_META_TAG = /[ \t]*<meta\b[^>]*\bname=["']neurodesk-ga4-measurement-id["'][^>]*>\r?\n?/gi;
 const ANALYTICS_HREF_ATTR = /\bdata-analytics-href=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 
 export function disabledAnalyticsModule(reason = 'offline') {
@@ -23,11 +27,60 @@ export function disabledAnalyticsModule(reason = 'offline') {
   ].join('\n');
 }
 
+function removeElements(html, pattern, shouldRemove) {
+  let current = html;
+  for (;;) {
+    let next = '';
+    let cursor = 0;
+    for (const match of current.matchAll(pattern)) {
+      if (!shouldRemove(match[0])) continue;
+      next += current.slice(cursor, match.index);
+      cursor = match.index + match[0].length;
+    }
+    if (cursor === 0) return current;
+    next += current.slice(cursor);
+    if (next === current) return current;
+    current = next;
+  }
+}
+
+function stripShellMeasurementIds(html) {
+  let current = html;
+  for (;;) {
+    let next = '';
+    let cursor = 0;
+    for (const match of current.matchAll(SCRIPT_OPEN_TAG)) {
+      const tag = match[0];
+      if (!APP_SHELL_ATTR.test(tag)) continue;
+      const stripped = tag.replace(GA4_MEASUREMENT_ID_ATTR, '');
+      if (stripped === tag) continue;
+      next += current.slice(cursor, match.index) + stripped;
+      cursor = match.index + tag.length;
+    }
+    if (cursor === 0) return current;
+    next += current.slice(cursor);
+    if (next === current) return current;
+    current = next;
+  }
+}
+
+function isExternalAnalyticsScript(element) {
+  const openEnd = element.indexOf('>');
+  const openTag = openEnd >= 0 ? element.slice(0, openEnd + 1) : element;
+  const srcMatch = openTag.match(SCRIPT_SRC_ATTR);
+  const src = srcMatch ? (srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? '') : '';
+  return ANALYTICS_HOST.test(src);
+}
+
 export function stripAnalyticsFromHtml(html) {
-  return html
-    .replace(ANALYTICS_SCRIPT_TAG, '')
-    .replace(APP_SHELL_SCRIPT_TAG, (tag) => tag.replace(GA4_MEASUREMENT_ID_ATTR, ''))
-    .replace(GA4_META_TAG, '');
+  let current = html;
+  for (;;) {
+    let next = removeElements(current, SCRIPT_ELEMENT, isExternalAnalyticsScript);
+    next = stripShellMeasurementIds(next);
+    next = removeElements(next, META_ELEMENT, (tag) => GA4_META_NAME_ATTR.test(tag));
+    if (next === current) return current;
+    current = next;
+  }
 }
 
 /**
@@ -58,14 +111,15 @@ export async function disableAnalytics(directory, { reason = 'offline', requireA
       } else if (entry.isFile() && /\.html?$/i.test(entry.name)) {
         htmlFiles += 1;
         const html = await readFile(path, 'utf8');
-        for (const [tag] of html.matchAll(APP_SHELL_SCRIPT_TAG)) {
+        const updated = stripAnalyticsFromHtml(html);
+        for (const [tag] of updated.matchAll(SCRIPT_OPEN_TAG)) {
+          if (!APP_SHELL_ATTR.test(tag)) continue;
           const match = tag.match(ANALYTICS_HREF_ATTR);
           if (!match) {
             throw new Error(`${relative(root, path)}: app shell script tag is missing data-analytics-href`);
           }
           shellAnalyticsRefs.push({ htmlPath: path, href: match[1] ?? match[2] ?? match[3] ?? '' });
         }
-        const updated = stripAnalyticsFromHtml(html);
         if (updated !== html) {
           await writeFile(path, updated);
           strippedHtmlFiles += 1;

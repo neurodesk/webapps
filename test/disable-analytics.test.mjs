@@ -184,6 +184,7 @@ test('disableAnalytics strips external analytics tags and rejects unstubbed or e
     '<!doctype html><html><head>',
     '  <meta name="neurodesk-ga4-measurement-id" content="G-4Z9774J59Y">',
     '  <script async src="https://www.googletagmanager.com/gtag/js?id=G-4Z9774J59Y"></script>',
+    '  <scr<script src="https://www.googletagmanager.com/gtag/js?id=G-4Z9774J59Y"></script>ipt src="https://www.googletagmanager.com/gtag/js?id=G-4Z9774J59Y"></script>',
     '  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=\'{"token":"x"}\'></script>',
     '  <script type="module" src="./app.js"></script>',
     '</head><body></body></html>',
