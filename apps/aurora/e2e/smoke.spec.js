@@ -198,6 +198,7 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   };
   await page.locator("#imageInput").setInputFiles(secretCorrupt);
   await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 15000 });
+  await expect(page.locator("#statusText")).toContainText(/\((damaged gzip|file is incomplete or damaged)\)/i);
   expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
   expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
 
@@ -272,7 +273,7 @@ test("automation refuses busy jobs without mutating controls, restores settings 
     mimeType: "application/gzip",
     buffer: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]),
   });
-  await expect(page.locator("#statusText")).toContainText(/damaged gzip/i, { timeout: 15000 });
+  await expect(page.locator("#statusText")).toContainText(/\((damaged gzip|file is incomplete or damaged)\)/i, { timeout: 15000 });
   expect(await page.locator("#statusText").textContent()).not.toContain("Müller");
   expect(await page.locator("#statusText").textContent()).not.toContain("患者");
   expect(await page.locator("#technicalLog").textContent()).not.toContain("Müller");
