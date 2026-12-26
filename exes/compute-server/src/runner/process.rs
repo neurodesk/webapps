@@ -1,5 +1,6 @@
 //! Shared child-process handling for the docker, apptainer and native runners.
 
+use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -52,6 +53,17 @@ pub async fn run_process(
     context: RunContext,
     kill: KillStrategy,
 ) -> io::Result<RunOutcome> {
+    run_process_with_env(program, args, &[], context, kill).await
+}
+
+/// [`run_process`] with additional environment variables set on the child.
+pub async fn run_process_with_env(
+    program: &str,
+    args: &[String],
+    env: &[(&str, &OsStr)],
+    context: RunContext,
+    kill: KillStrategy,
+) -> io::Result<RunOutcome> {
     let RunContext {
         lines,
         status,
@@ -59,7 +71,7 @@ pub async fn run_process(
         ..
     } = context;
     let send = move |line| lines.send(line).is_ok();
-    run_with(program, args, send, status, cancel, kill).await
+    run_with_env(program, args, env, send, status, cancel, kill).await
 }
 
 /// [`run_process`] that calls `line` for every line, until it returns `false`.
@@ -72,11 +84,27 @@ pub async fn run_with(
     cancel: CancellationToken,
     kill: KillStrategy,
 ) -> io::Result<RunOutcome> {
+    run_with_env(program, args, &[], line, status, cancel, kill).await
+}
+
+/// [`run_with`] with additional environment variables set on the child.
+pub async fn run_with_env(
+    program: &str,
+    args: &[String],
+    env: &[(&str, &OsStr)],
+    line: impl Fn(String) -> bool + Clone + Send + 'static,
+    status: Arc<dyn StatusReporter>,
+    cancel: CancellationToken,
+    kill: KillStrategy,
+) -> io::Result<RunOutcome> {
     if cancel.is_cancelled() {
         return Ok(RunOutcome::Cancelled);
     }
     let mut command = Command::new(program);
     command.args(args);
+    for (key, value) in env {
+        command.env(key, value);
+    }
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
@@ -101,17 +129,39 @@ pub async fn run_with(
         status = child.wait() => status?,
         _ = cancel.cancelled() => {
             cancelled = true;
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             if matches!(kill, KillStrategy::Apptainer) {
-                // Without a `kill` program only the way below is left.
+                if let Some(pid) = child.id() {
+                    // Without a `kill` program only the way below is left.
+                    // Keep `child` unreaped so `pid` stays reserved until the
+                    // process-group kill below stops any surviving `unsquashfs`.
+                    let _ = end_apptainer_linux(pid).await;
+                }
+            }
+            #[cfg(all(unix, not(target_os = "linux")))]
+            if matches!(kill, KillStrategy::Apptainer) {
                 let _ = end_apptainer(&mut child).await;
             }
             #[cfg(unix)]
             if let Some(pid) = child.id() {
                 let group = format!("-{pid}");
-                let killed = Command::new("kill").args(["-KILL", "--", &group]).status().await;
+                let killed = Command::new("kill")
+                    .args(["-KILL", "--", &group])
+                    .stderr(Stdio::null())
+                    .status()
+                    .await;
                 if !killed.is_ok_and(|status| status.success()) {
-                    child.start_kill()?;
+                    #[cfg(target_os = "linux")]
+                    let already_exited = process_exited(pid);
+                    #[cfg(not(target_os = "linux"))]
+                    let already_exited = false;
+                    if !already_exited {
+                        child.start_kill()?;
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(kill, KillStrategy::Apptainer) {
+                    wait_group_gone(pid, Duration::from_secs(2)).await;
                 }
             }
             #[cfg(not(unix))]
@@ -151,22 +201,18 @@ pub async fn run_with(
 /// Ends `apptainer exec` in a way that lets it unmount its image. The program
 /// that serves the mount, `squashfuse_ll`, has a process group of its own: a
 /// kill of the job's group misses it and stops Apptainer before it can end it.
-/// Leaves an Apptainer that does not end to the caller.
-#[cfg(unix)]
-async fn end_apptainer(child: &mut tokio::process::Child) -> io::Result<()> {
-    let Some(pid) = child.id() else {
-        return Ok(());
-    };
-    let kill = |signal: &str, pid: u32| {
+/// Does not reap `pid`, so the caller can still `kill -KILL -- -$pid` to stop
+/// descendants (such as `unsquashfs` when Apptainer died immediately on
+/// `SIGTERM` during image conversion) without a PID-reuse race.
+#[cfg(target_os = "linux")]
+async fn end_apptainer_linux(pid: u32) -> io::Result<()> {
+    let kill = |signal: &str, target: u32| {
         let mut command = Command::new("kill");
-        command.args([signal, &pid.to_string()]);
+        command.args([signal, &target.to_string()]);
         command.stderr(Stdio::null()).status()
     };
     kill("-TERM", pid).await?;
-    if tokio::time::timeout(APPTAINER_END, child.wait())
-        .await
-        .is_ok()
-    {
+    if wait_exited(pid, APPTAINER_END).await {
         return Ok(());
     }
     // Apptainer ignores the request while it starts, and the tool may ignore it
@@ -174,12 +220,89 @@ async fn end_apptainer(child: &mut tokio::process::Child) -> io::Result<()> {
     for first in first_processes(pid) {
         kill("-KILL", first).await?;
     }
+    let _ = wait_exited(pid, APPTAINER_END).await;
+    Ok(())
+}
+
+/// Whether `pid` has exited (zombie or gone) without reaping it.
+#[cfg(target_os = "linux")]
+fn process_exited(pid: u32) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return true;
+    };
+    let state = stat
+        .rsplit_once(") ")
+        .and_then(|(_, fields)| fields.split_whitespace().next());
+    matches!(state, None | Some("Z" | "X"))
+}
+
+#[cfg(target_os = "linux")]
+async fn wait_exited(pid: u32, limit: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        if process_exited(pid) {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Waits briefly until no live (non-zombie) process remains in process group
+/// `pgid`, so a killed `unsquashfs` has finished exiting before temp-dir cleanup.
+#[cfg(target_os = "linux")]
+async fn wait_group_gone(pgid: u32, limit: Duration) {
+    let deadline = tokio::time::Instant::now() + limit;
+    let group = pgid.to_string();
+    loop {
+        let Ok(processes) = std::fs::read_dir("/proc") else {
+            return;
+        };
+        let alive = processes
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+            .any(|pid| {
+                let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                    return false;
+                };
+                let Some((_, fields)) = stat.rsplit_once(") ") else {
+                    return false;
+                };
+                let mut fields = fields.split_whitespace();
+                let state = fields.next();
+                let _ppid = fields.next();
+                let proc_pgid = fields.next();
+                proc_pgid == Some(group.as_str()) && !matches!(state, None | Some("Z" | "X"))
+            });
+        if !alive || tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+async fn end_apptainer(child: &mut tokio::process::Child) -> io::Result<()> {
+    let Some(pid) = child.id() else {
+        return Ok(());
+    };
+    let kill = |signal: &str, target: &str| {
+        let mut command = Command::new("kill");
+        command.args([signal, "--", target]);
+        command.stderr(Stdio::null()).status()
+    };
+    let pid_arg = pid.to_string();
+    kill("-TERM", &pid_arg).await?;
     let _ = tokio::time::timeout(APPTAINER_END, child.wait()).await;
+    let group = format!("-{pid}");
+    let _ = kill("-KILL", &group).await;
     Ok(())
 }
 
 /// The children of `leader` in its own process group.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn first_processes(leader: u32) -> Vec<u32> {
     let Ok(processes) = std::fs::read_dir("/proc") else {
         return Vec::new();
@@ -605,6 +728,44 @@ mod tests {
             "Apptainer ends after the container's first process"
         );
         assert!(stuck, "an Apptainer that does not end is killed");
+    }
+
+    #[tokio::test]
+    async fn cancelling_apptainer_during_unpacking_kills_surviving_child() {
+        // Mirrors outer `apptainer` dying immediately on SIGTERM during
+        // `convertImage` while its wrapped `unsquashfs` stays alive in the
+        // same process group.
+        let (sink, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        let cancel = CancellationToken::new();
+        let task_cancel = cancel.clone();
+        let task = tokio::spawn(async move {
+            run_process(
+                "sh",
+                &[
+                    "-c".into(),
+                    "sh -c 'trap \"\" TERM; echo $$; sleep 60' & wait".into(),
+                ],
+                context(sink, task_cancel),
+                KillStrategy::Apptainer,
+            )
+            .await
+        });
+        let child_pid = lines.recv().await.unwrap();
+        cancel.cancel();
+        let outcome = tokio::time::timeout(4 * APPTAINER_END, task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(outcome, RunOutcome::Cancelled);
+        if let Ok(stat) = std::fs::read_to_string(format!("/proc/{child_pid}/stat")) {
+            let mut fields = stat.rsplit_once(") ").unwrap().1.split_whitespace();
+            let state = fields.next().unwrap();
+            assert!(
+                matches!(state, "Z" | "X"),
+                "child survived Apptainer cancellation: {stat}"
+            );
+        }
     }
 
     /// Docker with a file for each container, all named after what they do:

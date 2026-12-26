@@ -185,7 +185,12 @@ runners require `--parallel 1` until GPU allocation is implemented.
 
 `--runner` selects `docker` (default when `docker info` works), `apptainer`,
 `native` (a `nesvor` on `PATH`), `simulate`, or `slurm` for project tools on a
-cluster ([HPC](#hpc-single-owner-mode-and-slurm)). The simulated runner replaces the
+cluster ([HPC](#hpc-single-owner-mode-and-slurm)). With `--runner apptainer`,
+install `squashfuse` so Apptainer mounts the `.simg` directly; without it,
+Apptainer unpacks the whole image into `APPTAINER_TMPDIR` (default `/tmp`,
+needing roughly four times the image size) on every start. On a setuid
+Apptainer installation where `squashfuse` is only on your `PATH`, set
+`APPTAINER_USERNS=1` before starting the server. The simulated runner replaces the
 tool by a placeholder that averages the uploaded stacks; every response and the
 UI mark such results as simulated. It is what the tests and
 `make run-simulated` use.

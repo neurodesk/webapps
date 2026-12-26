@@ -733,9 +733,10 @@ async fn apptainer_problem(config: &ServeConfig) -> Option<String> {
     }
     match apptainer::start(config, APPTAINER_LIMIT).await {
         Start::Works => None,
+        Start::Unpacks { warning, .. } => Some(warning),
         Start::Fails(error) => Some(format!(
             "cannot start a container, so every job will fail ({error}); {}",
-            apptainer::START_FIX
+            apptainer::start_fix(&error)
         )),
         Start::Unknown(limit) => Some(not_confirmed(limit)),
     }
@@ -1189,6 +1190,20 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
                     report(CHECK, true, "starts");
                     None
                 }
+                Start::Unpacks {
+                    warning,
+                    confirmed: true,
+                } => {
+                    report(CHECK, true, &format!("starts (warning: {warning})"));
+                    None
+                }
+                Start::Unpacks {
+                    warning,
+                    confirmed: false,
+                } => {
+                    report(CHECK, false, &warning);
+                    None
+                }
                 Start::Unknown(limit) => {
                     report(CHECK, false, &not_confirmed(limit));
                     None
@@ -1196,7 +1211,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
                 Start::Fails(error) => {
                     report(CHECK, false, &error);
                     let problem = format!("Apptainer cannot start a container ({error})");
-                    Some((problem, apptainer::START_FIX.to_string()))
+                    Some((problem, apptainer::start_fix(&error).to_string()))
                 }
             }
         }
