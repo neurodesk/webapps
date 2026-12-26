@@ -190,39 +190,139 @@ const CLINICAL_TRAILING_STOP_WORDS = new Set([
   'testing', 'tests', 'therapy', 'today', 'treatment', 'vital', 'yesterday',
 ]);
 
-// Explicit clinician / signature labels that may be followed by a single surname ("Attending: Smith")
-const CLINICIAN_SINGLE_SURNAME_LABEL_RE = /\b(?:Attending|PCP|Provider|Clinician|Doctor|Physician|Surgeon|Resident|Fellow|Nurse|Electronically[ \t]+signed(?:[ \t]+by)?|Co-?signed(?:[ \t]+by)?|Signed(?:[ \t]+by)?|Dictated(?:[ \t]+by)?|Verified(?:[ \t]+by)?|Authored(?:[ \t]+by)?|Reviewed[ \t]+by|Prepared[ \t]+by|Referred[ \t]+by|Ordered[ \t]+by|Completed[ \t]+by)\b/i;
+// Honorific titles that must never be consumed as a standalone given name or surname
+const HONORIFIC_TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'miss', 'prof']);
 
-// Colon-less signature phrases that may precede a single surname ("Signed by Smith")
-const COLONLESS_SIGNATURE_SINGLE_OK_RE = /^(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Verified|Authored)[ \t]+by\b/i;
+// Explicit clinician / signature labels with a colon on the SAME line that may precede a single surname
+const SINGLE_SURNAME_COLON_LABEL_RE = /\b(?:Attending|PCP|Provider|Clinician|Physician|Surgeon|(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Authored)[ \t]+by)[ \t]*[*_]{0,2}:[*_]{0,2}[ \t]*$/i;
+
+// Colon-less signature phrases that may precede a single surname (or 2 capitalized words without extra evidence)
+const STRONG_SIGNATURE_BY_RE = /^(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Authored)[ \t]+by$/i;
+
+// Follower permitted immediately after a bare single-word surname (end of line/text, punctuation, or person verb)
+const SINGLE_SURNAME_FOLLOWER_RE = /^(?:$|\r?\n|[,;.)(\]!?/]|[ \t]+(?:$|\r?\n|[,;.)(\]!?/]|(?:reviewed|saw|examined|agrees|agreed|concurs|concurred|notified|informed|attested|signed|dictated|cosigned|co-signed|evaluated|assessed|consulted|approved|ordered|performed|operated|discharged|admitted|called|paged|present|aware|updated|followed|discussed|stated|noted|wrote|verified|authored|completed|on[ \t]+call)\b))/;
+
+// Structural surname patterns: Celtic/apostrophe prefixes, two capitalized hyphenated parts, or high-precision international endings
+const SURNAME_PREFIX_SHAPE_RE = /^(?:O['\u2019]\p{Lu}\p{Ll}+|Mc\p{Lu}\p{Ll}+|Mac\p{Lu}\p{Ll}{2,}|D['\u2019]\p{Lu}\p{Ll}+)$/u;
+const SURNAME_HYPHEN_SHAPE_RE = /^(\p{Lu}\p{Ll}{2,18})-(\p{Lu}\p{Ll}{2,18})$/u;
+const SURNAME_SUFFIX_SHAPE_RE = /^\p{Lu}\p{Ll}{2,}(?:mann|berg|stein|baum|witz|wicz|wski|wsky|ski|sky|sson|sen|ez|opoulos|akis|idis|enko|chuk|vich|vych|ashvili|idze|escu)$/u;
+const NON_SURNAME_SEN_WORDS = new Set(['arisen', 'chosen', 'essen', 'lessen', 'loosen', 'risen', 'worsen']);
+
+// Bundled international common surnames (diacritic-stripped lowercase), vetted to exclude clinical/anatomical words
+const COMMON_SURNAMES = new Set([
+  'ackerman', 'adams', 'adeyemi', 'agarwal', 'aguilar', 'ahmed', 'albrecht', 'alexander', 'ali',
+  'allen', 'almeida', 'alvarez', 'alves', 'amato', 'andersen', 'anderson', 'andersson', 'andrews',
+  'aoki', 'armstrong', 'arnaud', 'arnold', 'arora', 'asplund', 'aubert', 'bailey', 'bains',
+  'bajaj', 'baker', 'bakker', 'banerjee', 'barbieri', 'barker', 'barnes', 'bauer', 'baumann',
+  'becker', 'benedetti', 'bennett', 'benoit', 'benson', 'berger', 'bergman', 'bernard', 'bernardi',
+  'bertrand', 'bhatia', 'bhatt', 'bianchi', 'blanchard', 'bohm', 'bonnet', 'booth', 'bose',
+  'botha', 'bourgeois', 'boyd', 'boyer', 'boyle', 'bradley', 'brandt', 'braun', 'brennan',
+  'brouwer', 'brown', 'brunet', 'bryant', 'bui', 'burton', 'butler', 'byrne', 'cameron',
+  'campbell', 'caputo', 'cardoso', 'caron', 'carpenter', 'carroll', 'carter', 'caruso',
+  'carvalho', 'castillo', 'castro', 'cattaneo', 'chandra', 'chang', 'chapman', 'chatterjee',
+  'chauhan', 'chavez', 'chen', 'chevalier', 'choi', 'chopra', 'choudhary', 'christensen',
+  'christiansen', 'clark', 'clarke', 'coelho', 'coleman', 'colin', 'collins', 'colombo',
+  'cooper', 'coppola', 'correia', 'craig', 'crawford', 'cruz', 'cunningham', 'curtis', 'dabrowski',
+  'daniels', 'danielsson', 'das', 'davies', 'davis', 'dawson', 'dekker', 'delgado', 'deng',
+  'desai', 'deshmukh', 'dhillon', 'diaz', 'dietrich', 'dijkstra', 'dinh', 'dixon', 'dlamini',
+  'doherty', 'doyle', 'duarte', 'dubey', 'dubois', 'duda', 'dudek', 'dufour', 'dumas', 'dumont',
+  'duncan', 'dunn', 'dunne', 'duong', 'dupont', 'dupuy', 'durand', 'edwards', 'eklund', 'elliott',
+  'ellis', 'endo', 'engstrom', 'eriksson', 'esposito', 'estrada', 'evans', 'fabbri', 'fabre',
+  'farouk', 'farrell', 'faure', 'feng', 'ferguson', 'fernandes', 'ferrara', 'ferrari', 'ferraro',
+  'ferreira', 'ferri', 'fischer', 'fisher', 'fitzgerald', 'fletcher', 'flores', 'fontana',
+  'forsberg', 'foster', 'fournier', 'franke', 'franklin', 'fraser', 'fredriksson', 'freeman',
+  'friedrich', 'fujii', 'fujimoto', 'fujiwara', 'fukuda', 'gaillard', 'gallagher', 'galli',
+  'garcia', 'gardner', 'garnier', 'gerard', 'ghosh', 'gibbs', 'gibson', 'gill', 'giordano',
+  'girard', 'giraud', 'giuliani', 'gomes', 'gomez', 'goncalves', 'gonzalez', 'graham', 'greco',
+  'greene', 'grewal', 'griffin', 'griffiths', 'guerin', 'guerrero', 'guillot', 'gunther', 'guo',
+  'gupta', 'gustafsson', 'gutierrez', 'haas', 'haddad', 'hansen', 'hansson', 'harada', 'hardy',
+  'harper', 'harris', 'harrison', 'hartmann', 'harvey', 'hasegawa', 'hashimoto', 'hassan',
+  'hawkins', 'hayashi', 'hayes', 'haynes', 'henderson', 'hendriks', 'henriksson', 'hernandez',
+  'herrera', 'herrmann', 'hicks', 'hirano', 'hoang', 'hobbs', 'hoffmann', 'hofmann', 'holmes',
+  'hong', 'howard', 'howell', 'huang', 'huber', 'hubert', 'hudson', 'hughes', 'hussein', 'huynh',
+  'hwang', 'ibrahim', 'ikeda', 'imai', 'inoue', 'ishida', 'ishii', 'ishikawa', 'ivanov', 'iyer',
+  'jackson', 'jadhav', 'jakobsson', 'jang', 'jansson', 'janssen', 'jenkins', 'jensen', 'jeon',
+  'jimenez', 'johansen', 'johansson', 'johnson', 'johnston', 'jones', 'jonsson', 'jorgensen',
+  'joshi', 'kaneko', 'kapoor', 'karlsson', 'kato', 'kaur', 'keller', 'kelley', 'kelly',
+  'kennedy', 'kerr', 'khalil', 'khan', 'khanna', 'khoury', 'khumalo', 'kim', 'kimura',
+  'kobayashi', 'koch', 'kohler', 'kondo', 'kowalczyk', 'koyama', 'kozlov', 'kramer', 'kraus',
+  'krause', 'krishnan', 'kristensen', 'krol', 'kruger', 'kubo', 'kudo', 'kuhn', 'kulkarni',
+  'kumar', 'kuznetsov', 'kwak', 'kwon', 'lacroix', 'lambert', 'lange', 'larsen', 'larsson',
+  'laurent', 'lawrence', 'lawson', 'leclerc', 'lecomte', 'lee', 'lefebvre', 'lefevre', 'lehmann',
+  'lemaire', 'lemoine', 'leroux', 'leroy', 'lewis', 'liang', 'liao', 'lin', 'lindberg',
+  'lindgren', 'lindqvist', 'lindstrom', 'liu', 'lloyd', 'lombardi', 'lopes', 'lopez', 'lorenz',
+  'ludwig', 'lundberg', 'lundgren', 'lundin', 'lundqvist', 'madsen', 'magnusson', 'maier',
+  'malhotra', 'malik', 'mancini', 'mansour', 'marchetti', 'mariani', 'marini', 'marino',
+  'marques', 'marshall', 'martin', 'martinelli', 'martinez', 'martini', 'martino', 'martins',
+  'maruyama', 'masuda', 'matsuda', 'matsumoto', 'matthews', 'mattsson', 'mayer', 'mazur', 'mazza',
+  'mccarthy', 'mccoy', 'mcdonald', 'mcdowell', 'mackenzie', 'medina', 'mehta', 'meier', 'meijer',
+  'mendes', 'mendoza', 'menon', 'mensah', 'mercier', 'messina', 'meunier', 'meyer', 'miller',
+  'mishra', 'mitchell', 'miura', 'miyamoto', 'miyazaki', 'mohammed', 'mokoena', 'moller',
+  'montanari', 'monteiro', 'montgomery', 'moore', 'morales', 'moreau', 'moreira', 'morel',
+  'moreno', 'moretti', 'morgan', 'morita', 'morris', 'morrison', 'morton', 'mueller', 'mukherjee',
+  'mulder', 'muller', 'murakami', 'murata', 'murphy', 'murray', 'myers', 'naidoo', 'nair',
+  'nakagawa', 'nakamura', 'nakano', 'nakayama', 'nasser', 'ndlovu', 'nelson', 'neumann', 'ngo',
+  'nguyen', 'nichols', 'nielsen', 'nilsson', 'nishimura', 'nkosi', 'nolan', 'norman', 'norton',
+  'nowak', 'nunes', 'nyberg', 'ogawa', 'okada', 'okafor', 'okamoto', 'oliveira', 'olofsson',
+  'olsen', 'olson', 'olsson', 'orlov', 'ortega', 'ortiz', 'osei', 'otsuka', 'owen', 'palmer',
+  'palmieri', 'palumbo', 'pandey', 'parisi', 'park', 'parker', 'patel', 'patil', 'patterson',
+  'pavlov', 'payet', 'payne', 'pearson', 'pedersen', 'pellegrini', 'pellegrino', 'peng',
+  'pereira', 'perez', 'perkins', 'perry', 'persson', 'peters', 'petersen', 'peterson', 'petrov',
+  'pettersson', 'pfeiffer', 'pham', 'phan', 'phillips', 'picard', 'pierce', 'pillai', 'pohl',
+  'popov', 'porter', 'poulsen', 'powell', 'prasad', 'qian', 'quinn', 'raman', 'ramirez', 'ramos',
+  'rao', 'rashid', 'rasmussen', 'reddy', 'reid', 'renard', 'renaud', 'reyes', 'reynolds',
+  'ribeiro', 'ricci', 'richards', 'richardson', 'richter', 'riley', 'rinaldi', 'riviere',
+  'rizzi', 'rizzo', 'roberts', 'robertson', 'robinson', 'rodrigues', 'rodriguez', 'rogers',
+  'rolland', 'romano', 'romero', 'ross', 'rossetti', 'rossi', 'rousseau', 'ruiz', 'russell',
+  'russo', 'ryan', 'saito', 'sakai', 'sakamoto', 'salem', 'samuelsson', 'sanchez', 'sandberg',
+  'sanders', 'sandhu', 'santoro', 'santos', 'sasaki', 'sato', 'sauer', 'saxena', 'schafer',
+  'schmidt', 'schmitt', 'schmitz', 'schneider', 'scholz', 'schreiber', 'schroder', 'schubert',
+  'schulz', 'schulze', 'schumacher', 'schuster', 'scott', 'seidel', 'sethi', 'shah', 'sharma',
+  'shaw', 'shibata', 'shimizu', 'shin', 'sidhu', 'sikora', 'silva', 'silvestri', 'simmons',
+  'simon', 'simpson', 'singh', 'sinha', 'sjoberg', 'smirnov', 'smit', 'smith', 'smits', 'snyder',
+  'soares', 'sokolov', 'sorensen', 'sorrentino', 'sousa', 'souza', 'spencer', 'srivastava',
+  'stephens', 'stepien', 'stevens', 'stewart', 'subramanian', 'sugawara', 'sugiyama', 'sullivan',
+  'sundaram', 'suzuki', 'svensson', 'takada', 'takagi', 'takahashi', 'takeda', 'takeuchi',
+  'tamura', 'tanaka', 'tandon', 'taniguchi', 'taylor', 'teixeira', 'thakur', 'thomas', 'thompson',
+  'thomsen', 'thomson', 'tiwari', 'torres', 'tran', 'truong', 'tucker', 'turner', 'uchida',
+  'ueda', 'ueno', 'valentini', 'vargas', 'varma', 'verma', 'vidal', 'vieira', 'vincent', 'visser',
+  'vogt', 'voigt', 'volkov', 'wada', 'wagner', 'walker', 'wallace', 'wallin', 'walsh', 'walter',
+  'walton', 'wang', 'warren', 'watanabe', 'watkins', 'watson', 'watts', 'weaver', 'webb', 'weber',
+  'weiss', 'werner', 'white', 'wikstrom', 'williams', 'williamson', 'willis', 'wilson', 'winkler',
+  'wolff', 'wright', 'wu', 'xiao', 'xie', 'xiong', 'yadav', 'yamada', 'yamaguchi', 'yamamoto',
+  'yamazaki', 'yang', 'yokoyama', 'yoon', 'yoshida', 'young', 'zhang', 'zhao', 'zheng', 'zhou',
+  'zhu', 'ziegler', 'zimmermann',
+]);
 
 // Clinical roles, specialties, and institutional nouns that must not be redacted after signatures/labels
 const CLINICAL_ROLE_OR_INSTITUTION_WORDS = new Set([
   'agency', 'ambulance', 'anaesthesia', 'anesthesia', 'anesthesiology', 'aprn', 'assistant',
   'attending', 'attorney', 'audiology', 'board', 'brother', 'cardiology', 'care', 'center',
   'centre', 'chart', 'clinic', 'clinician', 'cm', 'cna', 'committee', 'consent', 'consultant',
-  'coordinator', 'court', 'crna', 'daughter', 'dental', 'dentistry', 'department', 'dept',
-  'dermatology', 'dictation', 'dietary', 'dietetics', 'director', 'do', 'doctor', 'document',
-  'employer', 'ems', 'emt', 'endocrinology', 'ent', 'facility', 'family', 'father', 'fellow',
-  'file', 'floor', 'form', 'gastroenterology', 'geriatrics', 'group', 'guardian', 'guideline',
-  'guidelines', 'gynaecology', 'gynecology', 'hematology', 'hospice', 'hospital', 'husband',
-  'imaging', 'insurance', 'insurer', 'intern', 'interpreter', 'lab', 'laboratory', 'letter', 'lpn',
-  'lvn', 'ma', 'manager', 'md', 'medicine', 'member', 'midwife', 'mother', 'neonatology',
-  'nephrology', 'neurology', 'neurosurgery', 'np', 'nurse', 'nursing', 'nutrition', 'observation',
-  'obstetrics', 'office', 'oncology', 'ophthalmology', 'optometry', 'order', 'orders',
-  'orthopaedics', 'orthopedics', 'ot', 'otolaryngology', 'pa', 'pacu', 'paediatrics', 'palliative',
-  'parent', 'parents', 'parties', 'partner', 'party', 'pathology', 'payer', 'pcp', 'pediatrics',
-  'pgy', 'pharmacist', 'pharmacy', 'physician', 'podiatry', 'police', 'policy', 'portal',
-  'practitioner', 'protocol', 'provider', 'proxy', 'psychiatry', 'pt', 'pulmonology', 'radiology',
-  'recognition', 'record', 'rehab', 'rehabilitation', 'relative', 'representative', 'resident',
-  'rheumatology', 'rn', 'rt', 'school', 'scribe', 'service', 'sister', 'son', 'specialist',
-  'spouse', 'staff', 'standing', 'stepdown', 'student', 'surgeon', 'surgery', 'sw', 'system',
-  'team', 'technician', 'telemetry', 'therapist', 'therapy', 'transcription', 'transport',
-  'ultrasound', 'unit', 'urology', 'vendor', 'voice', 'ward', 'wife', 'witness', 'worker',
+  'control', 'coordinator', 'court', 'crna', 'daughter', 'dental', 'dentistry', 'department',
+  'dept', 'dermatology', 'dictation', 'dietary', 'dietetics', 'director', 'do', 'doctor',
+  'document', 'employer', 'ems', 'emt', 'endocrinology', 'ent', 'facility', 'family', 'father',
+  'fellow', 'file', 'floor', 'form', 'gastroenterology', 'geriatrics', 'group', 'guardian',
+  'guideline', 'guidelines', 'gynaecology', 'gynecology', 'hematology', 'hospice', 'hospital',
+  'husband', 'imaging', 'infection', 'insurance', 'insurer', 'intern', 'interpreter', 'kin', 'lab',
+  'laboratory', 'letter', 'lpn', 'lvn', 'ma', 'manager', 'md', 'medicine', 'member', 'midwife',
+  'mother', 'neonatology', 'nephrology', 'neurology', 'neurosurgery', 'np', 'nurse', 'nursing',
+  'nutrition', 'observation', 'obstetrics', 'office', 'oncology', 'ophthalmology', 'optometry',
+  'order', 'orders', 'orthopaedics', 'orthopedics', 'ot', 'otolaryngology', 'pa', 'pacu',
+  'paediatrics', 'palliative', 'parent', 'parents', 'parties', 'partner', 'party', 'pathology',
+  'payer', 'pcp', 'pediatrics', 'pgy', 'pharmacist', 'pharmacy', 'physician', 'physicians',
+  'podiatry', 'police', 'policy', 'portal', 'practitioner', 'protocol', 'provider', 'proxy',
+  'psychiatry', 'pt', 'pulmonology', 'radiology', 'recognition', 'record', 'rehab',
+  'rehabilitation', 'relative', 'representative', 'resident', 'rheumatology', 'rn', 'rt', 'school',
+  'scribe', 'service', 'sister', 'son', 'specialist', 'spouse', 'staff', 'standing', 'stepdown',
+  'sterile', 'student', 'surgeon', 'surgery', 'sw', 'system', 'team', 'technician', 'technique',
+  'telemetry', 'therapist', 'therapy', 'transcription', 'transport', 'ultrasound', 'unit',
+  'urology', 'vendor', 'voice', 'ward', 'wife', 'witness', 'worker',
 ]);
 
 // Words that must never be redacted as a single-token surname after a clinician/signature label
 const SINGLE_SURNAME_CLINICAL_STOP_WORDS = new Set([
+  ...HONORIFIC_TITLES,
   ...NON_SURNAME_WORDS,
   ...HONORIFIC_NON_NAME_WORDS,
   ...CLINICAL_VERB_OR_HEADING_STOP_WORDS,
@@ -247,6 +347,68 @@ const SINGLE_SURNAME_CLINICAL_STOP_WORDS = new Set([
 ]);
 
 const TRAILING_CREDENTIAL_SRC = 'M\\.?D\\.?|D\\.?O\\.?|R\\.?N\\.?|N\\.?P\\.?|P\\.?A\\.?(?:-C)?|Ph\\.?D\\.?|M\\.?B\\.?B\\.?S\\.?|M\\.?B\\.?Ch\\.?B\\.?|F\\.?R\\.?A\\.?C\\.?[SP]\\.?|D\\.?D\\.?S\\.?|D\\.?M\\.?D\\.?|D\\.?P\\.?M\\.?|Pharm\\.?D\\.?|F\\.?A\\.?C\\.?[SP]\\.?|A\\.?P\\.?R\\.?N\\.?|C\\.?R\\.?N\\.?A\\.?|B\\.?S\\.?N\\.?|M\\.?S\\.?N\\.?|L\\.?P\\.?N\\.?|M\\.?P\\.?H\\.?';
+const AMBIGUOUS_BARE_CREDS = new Set(['MD', 'DO', 'RN', 'NP', 'PA']);
+const AMBIGUOUS_CRED_FOLLOWER_RE = new RegExp(
+  `^(?:$|\\r?\\n|[.,;)(\\/]|-[ \\t]|\\[REDACTED_|[ \\t]+(?:$|\\r?\\n|[.,;)(\\/]|-[ \\t]|\\[REDACTED_|\\d{1,2}:\\d{2}\\b|(?:${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])|(?:reviewed|signed|dictated|attested|[Aa]ttending)\\b))`,
+);
+const FOLLOWING_CREDENTIAL_RE = new RegExp(
+  `^(?:,[ \\t]{0,4}|[ \\t]+(?:,[ \\t]{0,4})?)(?:${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`,
+);
+
+function hasSurnameEvidence(tok, hasParticle, afterText = '') {
+  const low = stripDiacritics(tok).toLowerCase();
+  if (HONORIFIC_TITLES.has(low) || SINGLE_SURNAME_CLINICAL_STOP_WORDS.has(low)) return false;
+  if (tok === tok.toUpperCase() && tok.length >= 2 && CLINICAL_ALLCAPS_WORDS.has(tok)) return false;
+  if (hasParticle) return true;
+  if (afterText && FOLLOWING_CREDENTIAL_RE.test(afterText)) return true;
+  if (COMMON_SURNAMES.has(low)) return true;
+  if (SURNAME_PREFIX_SHAPE_RE.test(tok)) return true;
+  const hm = SURNAME_HYPHEN_SHAPE_RE.exec(tok);
+  if (hm) {
+    const p1 = stripDiacritics(hm[1]).toLowerCase();
+    const p2 = stripDiacritics(hm[2]).toLowerCase();
+    if (!SINGLE_SURNAME_CLINICAL_STOP_WORDS.has(p1) && !SINGLE_SURNAME_CLINICAL_STOP_WORDS.has(p2)) return true;
+  }
+  if (SURNAME_SUFFIX_SHAPE_RE.test(tok) && !NON_SURNAME_SEN_WORDS.has(low)) return true;
+  return false;
+}
+
+function isClockTimeDateOrYearSequence(cand) {
+  const groups = cand.match(/\d+/g) ?? [];
+  if (groups.length === 0) return false;
+  // Compact 8-digit calendar date (YYYYMMDD) or YYYYMMDD + time (e.g. "20230506 1030")
+  if (groups[0].length === 8 && /^(?:19|20|21|22)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(groups[0])
+    && isValidCalendarYmd(Number(groups[0].slice(0, 4)), Number(groups[0].slice(4, 6)), Number(groups[0].slice(6, 8)))) {
+    if (groups.length === 1 || (groups.length === 2 && groups[1].length === 4 && Number(groups[1].slice(0, 2)) <= 23 && Number(groups[1].slice(2)) <= 59)) {
+      return true;
+    }
+  }
+  // All groups are 4-digit HHMM clock times with minutes 00/15/30/45 (e.g. "0900-1700", "0800 1700", "0900 1000 1100")
+  if (groups.length >= 2 && groups.every(g => g.length === 4 && Number(g.slice(0, 2)) <= 23 && (g.slice(2) === '00' || g.slice(2) === '15' || g.slice(2) === '30' || g.slice(2) === '45'))) {
+    return true;
+  }
+  // All groups are 4-digit years (e.g. "2023 2024", "2024 2025")
+  if (groups.length >= 2 && groups.every(g => /^(?:19|20|21|22)\d{2}$/.test(g))) {
+    return true;
+  }
+  const isDateTriple = (a, b, c) => {
+    const na = Number(a);
+    const nb = Number(b);
+    const nc = Number(c);
+    if (/^(?:19|20|21|22)\d{2}$/.test(a) && b.length <= 2 && c.length <= 2) {
+      return isValidCalendarYmd(na, nb, nc) || isValidCalendarYmd(na, nc, nb);
+    }
+    if (/^(?:19|20|21|22)\d{2}$/.test(c) && a.length <= 2 && b.length <= 2) {
+      return isValidCalendarYmd(nc, na, nb) || isValidCalendarYmd(nc, nb, na);
+    }
+    return false;
+  };
+  if (groups.length === 3 && isDateTriple(groups[0], groups[1], groups[2])) return true;
+  if (groups.length === 4 && (isDateTriple(groups[0], groups[1], groups[2]) || isDateTriple(groups[1], groups[2], groups[3]))) {
+    return true;
+  }
+  return false;
+}
 
 function trimTrailingPhoneGroups(match) {
   let end = match.length;
@@ -592,15 +754,40 @@ const PHI_TEXT_RULES = [
         return '[REDACTED_PHONE]';
       });
       // 3: Explicitly labeled national phone numbers without "+" (e.g. "Phone: 07 5550 1234", "Tel 030 5550123",
-      // "Mobile 0491 570 156", "Phone: 030/5550123", "Tel: (030) 5550123"). Uses a bounded pointer scan after
-      // the label so whitespace runs stay strictly O(N), and runs before usPhoneRe so leading area codes are not stranded.
-      const phoneLabelRe = /\b((?:Phone|Tel(?:ephone)?\.?|Mobile|Mob\.?|Cell|Fax|Pager|Ph\.?|Callback|Direct[ \t]+(?:Line|Phone|Tel\.?)|Contact)(?:[ \t]+(?:Phone|Number|Num\.?|No\.?|#))?|Call)(?=[ \t:#/-])/gi;
+      // "Mobile 0491 570 156", "Phone (home): 07 5550 1234", "Tel: 089 / 4400 0123", "Tel: 07 5550 1234 / 0491 570 156").
+      // Uses a bounded pointer scan after the label so whitespace runs stay strictly O(N), and runs before usPhoneRe
+      // so leading area codes are not stranded.
+      const phoneLabelRe = /\b((?:Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Cell|Fax|Pager|Ph\.?|Callback|Direct[ \t]+(?:Line|Phone|Tel\.?)|Contact)(?:[ \t]+(?:Phone|Number|Num\.?|No\.?|#))?|Call)(?=[ \t:#/=(;-])/gi;
+      const STRONG_PHONE_LABEL_RE = /^(?:Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Fax|Pager)\b/i;
+      const BRACKET_TAG_RE = /^\([A-Za-z-]{1,16}\)/;
       const labeledNationalRe = new RegExp(
-        `^(?:\\(0\\d{1,4}\\)(?:[ \\t]*${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{3,8}(?!\\d|\\/\\d)|0\\d{1,4}\\/\\d{3,9}(?!\\d|\\/\\d)|\\d{2,14}(?!\\d|\\/\\d))(?:(?:[ \\t]+${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{2,8}(?!\\d|\\/\\d)){0,5}(?!\\d)`,
+        `^(?:\\(0\\d{1,4}\\)(?:[ \\t]*${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{3,8}(?!\\d|\\/\\d)|0\\d{1,4}[ \\t]*\\/[ \\t]*\\d{3,9}(?!\\d|\\/\\d)|\\d{2,14}(?!\\d|\\/\\d))(?:(?:[ \\t]+${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{2,8}(?!\\d|\\/\\d)){0,5}(?!\\d)`,
         'i',
       );
       const CALENDAR_DATE_ONLY_RE = /^(?:(?:19|20|21|22)\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])[-/.](?:(?:19|20|21|22)\d{2}|\d{2})|(?:1[3-9]|2\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:(?:19|20|21|22)\d{2}|\d{2}))$/;
-      const COMPACT_UNIT_AFTER_RE = /^[ \t]*(?:cells?|ml|ul|µl|mg|mcg|ug|g|l|bpm|mmhg|%|mm|cm|kg|lb|units?|iu|meq|mmol|cc|dl|pages?|hrs?|hours?|mins?|minutes?|days?|wks?|weeks?|mos?|months?|yrs?|years?)\b|^\s*\/[a-zA-Z]*[lL]\b/i;
+      const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:cells?|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*\/[a-zA-Z]*[lL]\b/i;
+      const SECOND_PHONE_SEP_RE = /^(?:[/,][ \t]*|[ \t]+(?:[/,][ \t]*|(?:or|and)[ \t]+))/i;
+
+      const matchLabeledNationalAt = (startPos, isStrongColon) => {
+        const firstCh = out[startPos];
+        if (!(firstCh >= '0' && firstCh <= '9') && !(firstCh === '(' && out[startPos + 1] === '0')) return 0;
+        const slice = out.slice(startPos, startPos + 44);
+        const nm = labeledNationalRe.exec(slice);
+        if (!nm) return 0;
+        const { end, digits } = trimTrailingPhoneGroups(nm[0]);
+        const cand = nm[0].slice(0, end);
+        const startsZero = cand.startsWith('0') || cand.startsWith('(0');
+        if (isStrongColon) {
+          const minDigits = startsZero ? (cand.includes('.') ? 8 : 7) : 8;
+          if (digits < minDigits || digits > 15) return 0;
+        } else {
+          if (!startsZero || digits < 9 || digits > 15) return 0;
+        }
+        if (CALENDAR_DATE_ONLY_RE.test(cand) || isClockTimeDateOrYearSequence(cand)) return 0;
+        if (LABELED_PHONE_UNIT_AFTER_RE.test(out.slice(startPos + end, startPos + end + 24))) return 0;
+        return end;
+      };
+
       {
         const chunks = [];
         let cursor = 0;
@@ -610,59 +797,64 @@ const PHI_TEXT_RULES = [
           if (labelWord === 'pH') continue;
           let pos = lm.index + lm[0].length;
           while (pos < out.length && (out[pos] === ' ' || out[pos] === '\t')) pos += 1;
+          // Allow one optional bracketed word between label and separator/number ("Phone (home): ...", "Phone (mobile) ...")
+          if (out[pos] === '(') {
+            const bm = BRACKET_TAG_RE.exec(out.slice(pos, pos + 20));
+            if (bm) {
+              pos += bm[0].length;
+              while (pos < out.length && (out[pos] === ' ' || out[pos] === '\t')) pos += 1;
+            }
+          }
           let hasColonOrHash = false;
           let hasPunct = false;
           const sepCh = out[pos];
-          if (sepCh === ':' || sepCh === '#' || sepCh === '-' || sepCh === '/') {
+          if (sepCh === ':' || sepCh === '#' || sepCh === '-' || sepCh === '/' || sepCh === '=' || sepCh === ';') {
             hasPunct = true;
             hasColonOrHash = sepCh === ':' || sepCh === '#';
             pos += 1;
             while (pos < out.length && (out[pos] === ' ' || out[pos] === '\t')) pos += 1;
-            if (sepCh !== '/') {
+            if (sepCh !== '/' && sepCh !== ';') {
               if (out[pos] === '\r' && out[pos + 1] === '\n') pos += 2;
               else if (out[pos] === '\n') pos += 1;
               while (pos < out.length && (out[pos] === ' ' || out[pos] === '\t')) pos += 1;
             }
+          } else if (/^is(?=[ \t])/i.test(out.slice(pos, pos + 4))) {
+            pos += 2;
+            while (pos < out.length && (out[pos] === ' ' || out[pos] === '\t')) pos += 1;
           }
           if (pos === lm.index + lm[0].length && !hasPunct) continue;
-          const firstCh = out[pos];
-          if (!(firstCh >= '0' && firstCh <= '9') && !(firstCh === '(' && out[pos + 1] === '0')) {
-            if (pos > phoneLabelRe.lastIndex) phoneLabelRe.lastIndex = pos;
-            continue;
+          const isStrongColon = STRONG_PHONE_LABEL_RE.test(labelWord) && hasColonOrHash;
+
+          let matchedAny = false;
+          if (out.startsWith('[REDACTED_PHONE]', pos)) {
+            chunks.push(out.slice(cursor, pos + '[REDACTED_PHONE]'.length));
+            cursor = pos + '[REDACTED_PHONE]'.length;
+            matchedAny = true;
+          } else {
+            const firstLen = matchLabeledNationalAt(pos, isStrongColon);
+            if (firstLen > 0) {
+              chunks.push(out.slice(cursor, pos), '[REDACTED_PHONE]');
+              cursor = pos + firstLen;
+              count += 1;
+              matchedAny = true;
+            }
           }
-          const slice = out.slice(pos, pos + 44);
-          const nm = labeledNationalRe.exec(slice);
-          if (!nm) {
-            if (pos > phoneLabelRe.lastIndex) phoneLabelRe.lastIndex = pos;
-            continue;
+          if (matchedAny) {
+            // Also redact up to 2 follow-on numbers separated by "/", ",", "or", or "and"
+            for (let extra = 0; extra < 2; extra += 1) {
+              const sepMatch = SECOND_PHONE_SEP_RE.exec(out.slice(cursor, cursor + 12));
+              if (!sepMatch) break;
+              const nextStart = cursor + sepMatch[0].length;
+              const nextLen = matchLabeledNationalAt(nextStart, isStrongColon);
+              if (nextLen <= 0) break;
+              chunks.push(out.slice(cursor, nextStart), '[REDACTED_PHONE]');
+              cursor = nextStart + nextLen;
+              count += 1;
+            }
+            phoneLabelRe.lastIndex = cursor;
+          } else if (pos > phoneLabelRe.lastIndex) {
+            phoneLabelRe.lastIndex = pos;
           }
-          const { end, digits } = trimTrailingPhoneGroups(nm[0]);
-          const cand = nm[0].slice(0, end);
-          const minDigits = cand.includes('.') ? 8 : 7;
-          if (digits < minDigits || digits > 15) {
-            if (pos > phoneLabelRe.lastIndex) phoneLabelRe.lastIndex = pos;
-            continue;
-          }
-          if (CALENDAR_DATE_ONLY_RE.test(cand)) continue;
-          if (/^(?:19|20|21|22)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(cand)
-            && isValidCalendarYmd(Number(cand.slice(0, 4)), Number(cand.slice(4, 6)), Number(cand.slice(6, 8)))) {
-            continue;
-          }
-          const isCompact = /^\d+$/.test(cand);
-          const startsZero = cand.startsWith('0') || cand.startsWith('(0');
-          const labelLow = labelWord.toLowerCase();
-          if (isCompact) {
-            if (!startsZero && (!hasColonOrHash || labelLow === 'call' || labelLow === 'cell')) continue;
-            if (COMPACT_UNIT_AFTER_RE.test(out.slice(pos + end, pos + end + 20))) continue;
-          } else if (labelLow === 'call' && !hasColonOrHash && !startsZero && digits < 8) {
-            continue;
-          } else if (labelLow === 'cell' && !hasColonOrHash && !startsZero && digits < 8) {
-            continue;
-          }
-          chunks.push(out.slice(cursor, pos), '[REDACTED_PHONE]');
-          cursor = pos + end;
-          phoneLabelRe.lastIndex = cursor;
-          count += 1;
         }
         if (chunks.length) {
           chunks.push(out.slice(cursor));
@@ -1009,14 +1201,16 @@ const PHI_TEXT_RULES = [
       // while keeping token-to-token gaps horizontal so headings on the next line ("Patient: Jane Doe\nDiagnosis:") stay intact.
       const labelPrefixRe = /\b(?:Patient(?:[ \t]+Name)?|Pt\.?[ \t]+Name|Pt|Name|Electronically[ \t]+signed(?:[ \t]+by)?|Co-?signed(?:[ \t]+by)?|Signed(?:[ \t]+by)?|Dictated(?:[ \t]+by)?|Verified(?:[ \t]+by)?|Authored(?:[ \t]+by)?|Reviewed[ \t]+by|Prepared[ \t]+by|Referred[ \t]+by|Ordered[ \t]+by|Completed[ \t]+by|Attending|PCP|Provider|Clinician|Doctor|Physician|Surgeon|Resident|Fellow|Nurse|Contact|Spouse|Daughter|Son|Mother|Father|Emergency[ \t]+Contact|Discharge[ \t]+summary)[ \t]*[*_]{0,2}[:–-][*_]{0,2}[ \t]*(?:\r?\n[ \t]*)?/gi;
       const commaNameRe = new RegExp(`^(${NAME_TOK_SRC})[ \\t]*,[ \\t]*(${NAME_TOK_SRC})(?:[ \\t]+(\\p{Lu}\\.?|${NAME_TOK_SRC}))?(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`, 'u');
-      const spaceNameRe = new RegExp(`^(\\p{Lu}\\.|${NAME_TOK_SRC})(?:[ \\t]+(\\p{Lu}\\.?))?[ \\t]+(?:${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC}|SpO2|Spo2|SPO2)(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`, 'u');
-      const singleSurnameRe = new RegExp(`^(?:${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`, 'u');
+      const spaceNameRe = new RegExp(`^(\\p{Lu}\\.|${NAME_TOK_SRC})(?:[ \\t]+(\\p{Lu}\\.?))?[ \\t]+(${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC}|SpO2|Spo2|SPO2)(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`, 'u');
+      const singleSurnameRe = new RegExp(`^(${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)(\\]!?:\\/\\r\\n])`, 'u');
       const credentialTokRe = new RegExp(`^(?:${TRAILING_CREDENTIAL_SRC})$`);
 
       const matchNameAfterLabel = (prefixEnd, labelText, { colonless = false } = {}) => {
         const tail = out.slice(prefixEnd, prefixEnd + 96);
         let matchLen = 0;
         let hadRejectedTwoToken = false;
+        const isStrongColonlessBy = colonless && STRONG_SIGNATURE_BY_RE.test(labelText);
+        const isWeakColonlessBy = colonless && !isStrongColonlessBy;
         const cm = commaNameRe.exec(tail);
         if (cm) {
           const [, tok1, tok2, tok3] = cm;
@@ -1027,14 +1221,20 @@ const PHI_TEXT_RULES = [
           const tok2Low = stripDiacritics(tok2).toLowerCase();
           const pairLow = `${tok1Low} ${tok2Low}`;
           const isHeadingColon = nextAfter2 === ':' && (CLINICAL_HEADING_WORDS.has(tok1Low) || CLINICAL_HEADING_WORDS.has(tok2Low));
+          const isHonorificTok = HONORIFIC_TITLES.has(tok1Low) || HONORIFIC_TITLES.has(tok2Low);
           const isRoleBlock = colonless && (CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok1Low) || CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok2Low));
+          const hasWeakByEvidence = !isWeakColonlessBy
+            || COMMON_GIVEN_NAMES.has(tok2Low)
+            || hasSurnameEvidence(tok1, false, '');
           if (
-            !isClinicalAcronym(tok1)
+            !isHonorificTok
+            && !isClinicalAcronym(tok1)
             && !HONORIFIC_NON_NAME_WORDS.has(tok1Low)
             && isValidSurnameAfterContext(tok2, nextAfter2, after2Pos)
             && !CLINICAL_HEADING_PHRASES.has(pairLow)
             && !isHeadingColon
             && !isRoleBlock
+            && hasWeakByEvidence
           ) {
             if (tok3) {
               const after3Pos = prefixEnd + cm[0].length;
@@ -1053,7 +1253,7 @@ const PHI_TEXT_RULES = [
         } else {
           const sm = spaceNameRe.exec(tail);
           if (sm) {
-            const [baseFull, tok1, mid, tok2] = sm;
+            const [baseFull, tok1, mid, particle, tok2] = sm;
             const afterBasePos = prefixEnd + baseFull.length;
             const nextAfterBase = out[afterBasePos] ?? '';
             const afterBase = out.slice(afterBasePos, afterBasePos + 32);
@@ -1088,16 +1288,24 @@ const PHI_TEXT_RULES = [
               && COLON_CLINICAL_LABEL_WORDS.has(tok2Low)
               && /^[ \t]+\d/.test(afterBase)
               && !hasDemographicAge;
+            const isHonorificTok = HONORIFIC_TITLES.has(tok1Low) || HONORIFIC_TITLES.has(tok2Low);
             const isRoleBlock = colonless && (
               CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok1Low)
               || CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok2Low)
             );
+            const hasWeakByPersonEvidence = !isWeakColonlessBy
+              || tok1.endsWith('.')
+              || Boolean(mid)
+              || COMMON_GIVEN_NAMES.has(tok1Low)
+              || hasSurnameEvidence(tok2, Boolean(particle), afterBase);
             if (
-              isValidSurnameAfterContext(tok1, '')
+              !isHonorificTok
+              && isValidSurnameAfterContext(tok1, '')
               && !CLINICAL_HEADING_PHRASES.has(pairLow)
               && !isClinicalEponymPair
               && !isQualifiedNumericMetric
               && !isRoleBlock
+              && hasWeakByPersonEvidence
             ) {
               if (isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)) {
                 matchLen = baseFull.length;
@@ -1129,25 +1337,41 @@ const PHI_TEXT_RULES = [
             }
           }
         }
-        // Single-surname fallback after explicit clinician/signature labels (e.g. "Attending: Smith",
-        // "Attending: van Dijk", "Attending: Müller, MD", "Signed by Smith") while preserving clinical statuses/roles.
+        // Single-surname fallback strictly restricted to:
+        // (a) Attending/PCP/Provider/Clinician/Physician/Surgeon or Signed/Dictated/Authored by;
+        // (b) colon on the SAME line (not hyphen/dash, not newline) or colon-less strong signature phrase;
+        // (c) followed by end-of-line/text, punctuation, or a short list of person verbs;
+        // (d) explicit surname evidence (following credential, particle/prefix/hyphen/suffix shape, or common surname).
         const allowSingle = colonless
-          ? COLONLESS_SIGNATURE_SINGLE_OK_RE.test(labelText)
-          : CLINICIAN_SINGLE_SURNAME_LABEL_RE.test(labelText);
+          ? isStrongColonlessBy
+          : SINGLE_SURNAME_COLON_LABEL_RE.test(labelText);
         if (matchLen === 0 && allowSingle && !hadRejectedTwoToken) {
           const ssm = singleSurnameRe.exec(tail);
           if (ssm) {
-            const tok = ssm[1];
+            const hasParticle = Boolean(ssm[1]);
+            const tok = ssm[2];
             const afterSinglePos = prefixEnd + ssm[0].length;
             const nextAfterSingle = out[afterSinglePos] ?? '';
-            const tokLow = stripDiacritics(tok).toLowerCase();
+            const afterSingle = out.slice(afterSinglePos, afterSinglePos + 32);
             if (
               nextAfterSingle !== ':'
-              && !isClinicalAcronym(tok)
-              && !SINGLE_SURNAME_CLINICAL_STOP_WORDS.has(tokLow)
+              && SINGLE_SURNAME_FOLLOWER_RE.test(afterSingle)
+              && hasSurnameEvidence(tok, hasParticle, afterSingle)
               && !startsClinicalHeadingOrMetric(tok, afterSinglePos, true)
             ) {
               matchLen = ssm[0].length;
+              // Handle slash-paired clinician surnames (e.g. "Attending: Smith/Jones")
+              if (nextAfterSingle === '/') {
+                const pairTail = out.slice(afterSinglePos + 1, afterSinglePos + 48);
+                const ssm2 = singleSurnameRe.exec(pairTail);
+                if (ssm2) {
+                  const after2Pos = afterSinglePos + 1 + ssm2[0].length;
+                  const after2 = out.slice(after2Pos, after2Pos + 32);
+                  if (out[after2Pos] !== ':' && SINGLE_SURNAME_FOLLOWER_RE.test(after2) && hasSurnameEvidence(ssm2[2], Boolean(ssm2[1]), after2)) {
+                    matchLen += 1 + ssm2[0].length;
+                  }
+                }
+              }
             }
           }
         }
@@ -1225,12 +1449,10 @@ const PHI_TEXT_RULES = [
         let cm;
         while ((cm = credAnchorRe.exec(out)) !== null) {
           const cred = cm[1];
-          const afterCred = out.slice(cm.index + cm[0].length, cm.index + cm[0].length + 24);
-          if (cred === 'DO' && /^[ \t]+not\b/i.test(afterCred)) continue;
-          if (cred === 'PA' && /^(?:\/|[ \t]+(?:view|views|film|films|cxr|xray|x-ray|lat|lateral|projection|pressure|artery|line|catheter|systolic|mean|hypertension)\b)/i.test(afterCred)) continue;
-          if ((cred === 'MD' || cred === 'DO' || cred === 'RN' || cred === 'NP' || cred === 'PA')
-            && /^[ \t]+(?:aware|notified|informed|paged|updated|consulted|ordered|at[ \t]+bedside)\b/i.test(afterCred)) {
-            continue;
+          const afterCred = out.slice(cm.index + cm[0].length, cm.index + cm[0].length + 28);
+          if (AMBIGUOUS_BARE_CREDS.has(cred)) {
+            if (!AMBIGUOUS_CRED_FOLLOWER_RE.test(afterCred)) continue;
+            if (cred === 'PA' && /^\/(?:lat|lateral|ap|oblique)\b/i.test(afterCred)) continue;
           }
           const winStart = Math.max(credCursor, cm.index - 64);
           let segStart = winStart;
@@ -1248,16 +1470,16 @@ const PHI_TEXT_RULES = [
           const tok2IsInit = tok2.endsWith('.');
           const tok2Low = stripDiacritics(tok2).toLowerCase();
           const tok3Low = stripDiacritics(tok3).toLowerCase();
-          if (isClinicalAcronym(tok3) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok3Low)) continue;
+          if (HONORIFIC_TITLES.has(tok3Low) || isClinicalAcronym(tok3) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok3Low)) continue;
           if (!tok2IsInit) {
-            if (isClinicalAcronym(tok2) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok2Low)) continue;
+            if (HONORIFIC_TITLES.has(tok2Low) || isClinicalAcronym(tok2) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok2Low)) continue;
             if (CLINICAL_HEADING_PHRASES.has(`${tok2Low} ${tok3Low}`)) continue;
           }
           let nameStartInSeg = nm.index + (nm[0].startsWith(tok1 || tok2) ? 0 : 1);
           if (tok1) {
             const tok1IsInit = tok1.endsWith('.');
             const tok1Low = stripDiacritics(tok1).toLowerCase();
-            const keepTok1 = (tok1IsInit ? tok2IsInit : (!isClinicalAcronym(tok1) && !CREDENTIAL_CLINICAL_STOP_WORDS.has(tok1Low)));
+            const keepTok1 = (tok1IsInit ? tok2IsInit : (!HONORIFIC_TITLES.has(tok1Low) && !isClinicalAcronym(tok1) && !CREDENTIAL_CLINICAL_STOP_WORDS.has(tok1Low)));
             if (!keepTok1) {
               const afterTok1 = nm[0].indexOf(tok2, (nm[0].startsWith(tok1) ? 0 : 1) + tok1.length);
               if (afterTok1 >= 0) nameStartInSeg = nm.index + afterTok1;
