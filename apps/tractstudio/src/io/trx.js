@@ -2,7 +2,10 @@
 // Coordinates in TRX are stored in RAS+ millimetres (voxel-center origin).
 
 import { unzipSync, zipSync } from "fflate";
-import { computePointsBounds } from "../coordinates/affine.js";
+import {
+  computePointsBounds,
+  isValidReferenceGrid,
+} from "../coordinates/affine.js";
 
 function toUint8(bufferLike) {
   if (bufferLike instanceof Uint8Array) return bufferLike;
@@ -216,6 +219,62 @@ function toLittleEndianBytes(typedArray) {
 }
 
 /**
+ * Resolve the reference grid (VOXEL_TO_RASMM, DIMENSIONS) for a TRX export,
+ * preserving TRX or TRK source headers when present and flagging when a
+ * bounding-box grid had to be synthesized.
+ */
+export function resolveTrxReferenceGrid({ vertices, sourceHeader = null, referenceVolume = null }) {
+  if (
+    sourceHeader?.format === "trx" &&
+    isValidReferenceGrid(sourceHeader.header?.VOXEL_TO_RASMM, sourceHeader.header?.DIMENSIONS)
+  ) {
+    return {
+      voxelToRasmm: sourceHeader.header.VOXEL_TO_RASMM,
+      dimensions: sourceHeader.header.DIMENSIONS,
+      synthesized: false,
+    };
+  }
+  if (
+    sourceHeader?.format === "trk" &&
+    !sourceHeader.voxToRasMissing &&
+    isValidReferenceGrid(sourceHeader.voxToRas, sourceHeader.dim)
+  ) {
+    // TrackVis header `dim` is already in VOXEL_TO_RASMM axis order (matching
+    // NiBabel's `inv_ornt_aff(ornt_transform(header_ornt, affine_ornt), dim)`).
+    return {
+      voxelToRasmm: sourceHeader.voxToRas.map((row) => [...row]),
+      dimensions: sourceHeader.dim.slice(0, 3).map((d) => Math.round(d)),
+      synthesized: false,
+    };
+  }
+  if (isValidReferenceGrid(referenceVolume?.affine, referenceVolume?.dims)) {
+    return {
+      voxelToRasmm: referenceVolume.affine,
+      dimensions: referenceVolume.dims.slice(0, 3),
+      synthesized: false,
+    };
+  }
+  const bounds = computePointsBounds(vertices);
+  const minX = Math.floor(bounds.min[0]) - 2;
+  const minY = Math.floor(bounds.min[1]) - 2;
+  const minZ = Math.floor(bounds.min[2]) - 2;
+  return {
+    voxelToRasmm: [
+      [1, 0, 0, minX],
+      [0, 1, 0, minY],
+      [0, 0, 1, minZ],
+      [0, 0, 0, 1],
+    ],
+    dimensions: [
+      Math.max(4, Math.ceil(bounds.max[0]) - minX + 4),
+      Math.max(4, Math.ceil(bounds.max[1]) - minY + 4),
+      Math.max(4, Math.ceil(bounds.max[2]) - minZ + 4),
+    ],
+    synthesized: true,
+  };
+}
+
+/**
  * Serialize streamlines to uncompressed TRX (.trx) archive per tee-ar-ex spec.
  */
 export function writeTrx({
@@ -230,31 +289,11 @@ export function writeTrx({
   const nbStreamlines = offsets.length - 1;
   const nbVertices = offsets[nbStreamlines];
 
-  let voxelToRasmm;
-  let dimensions;
-  if (sourceHeader?.format === "trx" && sourceHeader.header?.VOXEL_TO_RASMM && sourceHeader.header?.DIMENSIONS) {
-    voxelToRasmm = sourceHeader.header.VOXEL_TO_RASMM;
-    dimensions = sourceHeader.header.DIMENSIONS;
-  } else if (referenceVolume?.affine && referenceVolume?.dims) {
-    voxelToRasmm = referenceVolume.affine;
-    dimensions = referenceVolume.dims.slice(0, 3);
-  } else {
-    const bounds = computePointsBounds(vertices);
-    const minX = Math.floor(bounds.min[0]) - 2;
-    const minY = Math.floor(bounds.min[1]) - 2;
-    const minZ = Math.floor(bounds.min[2]) - 2;
-    voxelToRasmm = [
-      [1, 0, 0, minX],
-      [0, 1, 0, minY],
-      [0, 0, 1, minZ],
-      [0, 0, 0, 1],
-    ];
-    dimensions = [
-      Math.max(4, Math.ceil(bounds.max[0]) - minX + 4),
-      Math.max(4, Math.ceil(bounds.max[1]) - minY + 4),
-      Math.max(4, Math.ceil(bounds.max[2]) - minZ + 4),
-    ];
-  }
+  const { voxelToRasmm, dimensions } = resolveTrxReferenceGrid({
+    vertices,
+    sourceHeader,
+    referenceVolume,
+  });
 
   const headerObj = {
     VOXEL_TO_RASMM: voxelToRasmm,

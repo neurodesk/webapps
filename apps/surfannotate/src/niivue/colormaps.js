@@ -195,7 +195,18 @@ export function colormapKey(base, flipped) {
   return flipped && canFlip(base) ? `${base}${FLIP_SUFFIX}` : base;
 }
 
+// Inverted greyscale (white at low values, black at high values) so FreeSurfer
+// .curv and .sulc files keep sulci dark and gyri light without altering values.
+export const GRAY_INVERTED = Object.freeze({
+  R: [255, 0],
+  G: [255, 0],
+  B: [255, 0],
+  A: [255, 255],
+  I: [0, 255]
+});
+
 const BASE_COLORMAPS = {
+  gray_inv: GRAY_INVERTED,
   gist_rainbow: GIST_RAINBOW,
   RYGBP_eccentricity: ECCENTRICITY_RYGBP,
   RYBC_eccentricity: ECCENTRICITY_RYBC,

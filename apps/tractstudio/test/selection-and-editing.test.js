@@ -31,7 +31,11 @@ import {
   formatAlongTractCsv,
   sampleScalarAlongTract,
 } from "../src/tractometry/quantify.js";
-import { renderAlongTractProfileSvg, renderLengthHistogramSvg } from "../src/ui/charts.js";
+import {
+  clearDerivedTractPanels,
+  renderAlongTractProfileSvg,
+  renderLengthHistogramSvg,
+} from "../src/ui/charts.js";
 
 function makeSyntheticTract() {
   const synth = generateSyntheticTractogram({
@@ -685,4 +689,41 @@ test("Mask ROI Full containment rejects two-point segments crossing a 0-voxel ga
   });
   const hits = evaluateRoiRules(tract, [roi]);
   assert.deepEqual(Array.from(hits), [1]);
+});
+
+test("clearDerivedTractPanels hides stale scalar summary and clears along-tract chart and QC text", () => {
+  const scalarSummary = {
+    hidden: false,
+    textContent: "mni152.nii.gz (trilinear): Refined 67.3349 +/- 1.9081 vs Orig 67.3349",
+  };
+  const profileChartHost = {
+    innerHTML: '<svg class="ts-chart"></svg>',
+  };
+  const qcSummary = {
+    textContent: "Flagged 2 of 13 streamlines into selection for review.",
+  };
+
+  clearDerivedTractPanels({ scalarSummary, profileChartHost, qcSummary });
+
+  assert.equal(scalarSummary.hidden, true);
+  assert.equal(scalarSummary.textContent, "");
+  assert.equal(profileChartHost.innerHTML, "");
+  assert.equal(qcSummary.textContent, "");
+});
+
+test("commitTractogram populates scalar options before mounting so scalar-colouring uses a valid key on the new tractogram", async () => {
+  const { readFileSync } = await import("node:fs");
+  const mainSource = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  const commitStart = mainSource.indexOf("async function commitTractogram(");
+  assert.ok(commitStart >= 0, "commitTractogram should exist in main.js");
+  const commitEnd = mainSource.indexOf("async function commitVolumes(", commitStart);
+  assert.ok(commitEnd > commitStart);
+  const commitBody = mainSource.slice(commitStart, commitEnd);
+  const popIdx = commitBody.indexOf("populateScalarOptions()");
+  const mountIdx = commitBody.indexOf("bridge.mountTractogram(");
+  assert.ok(popIdx >= 0 && mountIdx >= 0);
+  assert.ok(
+    popIdx < mountIdx,
+    "populateScalarOptions() must run before bridge.mountTractogram() so the mounted tractogram uses the new scalar key",
+  );
 });
