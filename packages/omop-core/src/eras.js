@@ -60,28 +60,43 @@ function formatMissingConceptAncestorWarning(status, detail) {
   return `Warning: concept_ancestor table is missing; ${detail}.`;
 }
 
+export function collectActiveDrugIngredientIds(concept) {
+  const ingredientIds = new Set();
+  if (!concept || !concept.rows.length) return ingredientIds;
+  const idIdx = concept.index('concept_id');
+  const clsIdx = concept.index('concept_class_id');
+  if (idIdx < 0 || clsIdx < 0) return ingredientIds;
+  const domIdx = concept.index('domain_id');
+  const stdIdx = concept.index('standard_concept');
+  const invIdx = concept.index('invalid_reason');
+
+  const candidates = [];
+  for (const r of concept.rows) {
+    const cid = Number(r[idIdx]);
+    if (!Number.isFinite(cid) || cid <= 0) continue;
+    const cls = String(r[clsIdx] ?? '').trim().toLowerCase();
+    const inv = invIdx >= 0 ? String(r[invIdx] ?? '').trim() : '';
+    if (cls !== 'ingredient' || inv) continue;
+    const dom = domIdx >= 0 ? String(r[domIdx] ?? '').trim().toLowerCase() : '';
+    const std = stdIdx >= 0 ? String(r[stdIdx] ?? '').trim().toUpperCase() : '';
+    if (dom && dom !== 'drug') continue;
+    if (std && std !== 'S') continue;
+    candidates.push({ cid, dom, std });
+  }
+  if (!candidates.length) return ingredientIds;
+
+  const hasDrugDomain = candidates.some(c => c.dom === 'drug');
+  const drugCandidates = hasDrugDomain ? candidates.filter(c => c.dom === 'drug') : candidates;
+  const hasStandard = drugCandidates.some(c => c.std === 'S');
+  const finalCandidates = hasStandard ? drugCandidates.filter(c => c.std === 'S') : drugCandidates;
+  for (const c of finalCandidates) ingredientIds.add(c.cid);
+  return ingredientIds;
+}
+
 function buildIngredientMap(tables) {
   const concept = tableAccessor(tables.concept);
   const ancestor = tableAccessor(tables.concept_ancestor);
-  const ingredientIds = new Set();
-  if (concept) {
-    const idIdx = concept.index('concept_id');
-    const clsIdx = concept.index('concept_class_id');
-    const domIdx = concept.index('domain_id');
-    const stdIdx = concept.index('standard_concept');
-    const invIdx = concept.index('invalid_reason');
-    for (const r of concept.rows) {
-      const cid = Number(r[idIdx]);
-      if (!Number.isFinite(cid)) continue;
-      const cls = clsIdx >= 0 ? String(r[clsIdx] ?? '') : '';
-      const dom = domIdx >= 0 ? String(r[domIdx] ?? '') : '';
-      const std = stdIdx >= 0 ? String(r[stdIdx] ?? '') : '';
-      const inv = invIdx >= 0 ? String(r[invIdx] ?? '') : '';
-      if (dom === 'Drug' && cls === 'Ingredient' && std === 'S' && !inv) {
-        ingredientIds.add(cid);
-      }
-    }
-  }
+  const ingredientIds = collectActiveDrugIngredientIds(concept);
 
   // Map each drug descendant to ALL distinct standard Ingredient ancestors (matching OHDSI drug_era SQL,
   // which emits one era per active ingredient for combination drugs without filtering by separation depth).

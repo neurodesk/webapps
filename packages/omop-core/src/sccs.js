@@ -552,9 +552,10 @@ export function runSccsAnalysis(bundle, params = {}) {
     }
   }
   if (totalCaseExposures > 0 && invalidWindowExposures === totalCaseExposures) {
-    const expSup = isSuppressedCount(totalCaseExposures, minCellCount)
-      || isSuppressedCount(outcomesByPerson.size, minCellCount);
-    const displayCount = expSup ? `<${minCellCount}` : suppressSmallCell(totalCaseExposures, minCellCount);
+    const casesSup = isSuppressedCount(outcomesByPerson.size, minCellCount);
+    const expSmall = isSuppressedCount(totalCaseExposures, minCellCount);
+    const expSup = casesSup || expSmall;
+    const displayCount = expSmall ? `<${minCellCount}` : (casesSup ? '[suppressed]' : String(totalCaseExposures));
     const spanNote = expSup ? '' : ` (max exposure span ${maxExposureSpan}d)`;
     throw new Error(
       `Risk window end (exposure end + ${riskWindowEndOffset}d) is before risk window start (exposure start + ${riskWindowStartOffset}d) for all ${displayCount} case exposure(s)${spanNote}. Lower riskWindowStartOffset or raise riskWindowEndOffset so the window end is not before its start.`,
@@ -616,14 +617,11 @@ export function runSccsAnalysis(bundle, params = {}) {
   }
 
   if (invalidWindowExposures > 0 && caseData.length === 0) {
-    const invSup = isSuppressedCount(invalidWindowExposures, minCellCount)
-      || isSuppressedCount(totalCaseExposures, minCellCount)
-      || isSuppressedCount(outcomesByPerson.size, minCellCount);
-    const invDisplay = invSup ? `<${minCellCount}` : suppressSmallCell(invalidWindowExposures, minCellCount);
-    const totDisplay = isSuppressedCount(totalCaseExposures, minCellCount)
-      || isSuppressedCount(outcomesByPerson.size, minCellCount)
-      ? `<${minCellCount}`
-      : suppressSmallCell(totalCaseExposures, minCellCount);
+    const casesSup = isSuppressedCount(outcomesByPerson.size, minCellCount);
+    const invSmall = isSuppressedCount(invalidWindowExposures, minCellCount);
+    const totSmall = isSuppressedCount(totalCaseExposures, minCellCount);
+    const invDisplay = invSmall ? `<${minCellCount}` : (casesSup || totSmall ? '[suppressed]' : String(invalidWindowExposures));
+    const totDisplay = totSmall ? `<${minCellCount}` : (casesSup || invSmall ? '[suppressed]' : String(totalCaseExposures));
     throw new Error(
       `Risk window end (exposure end + ${riskWindowEndOffset}d) is before risk window start (exposure start + ${riskWindowStartOffset}d) for ${invDisplay} of ${totDisplay} case exposure(s), leaving no informative cases. Lower riskWindowStartOffset or raise riskWindowEndOffset.`,
     );
@@ -701,8 +699,13 @@ export function runSccsAnalysis(bundle, params = {}) {
         ? 'Converged (0-event arm omitted)'
         : (fit.converged ? 'Converged (Farrington MLE)' : 'Did not converge')));
 
+  const casesSup = isSuppressedCount(outcomesByPerson.size, minCellCount);
+  const invSmall = isSuppressedCount(invalidWindowExposures, minCellCount);
+  const totSmall = isSuppressedCount(totalCaseExposures, minCellCount);
+  const invWarnDisplay = invSmall ? `<${minCellCount}` : (casesSup ? '[suppressed]' : String(invalidWindowExposures));
+  const totWarnDisplay = totSmall ? `<${minCellCount}` : (casesSup ? '[suppressed]' : String(totalCaseExposures));
   const windowWarning = invalidWindowExposures > 0
-    ? `Warning: ${suppressSmallCell(invalidWindowExposures, minCellCount)} of ${suppressSmallCell(totalCaseExposures, minCellCount)} case exposure(s) were omitted because the risk window ended before it started (start +${riskWindowStartOffset}d, end +${riskWindowEndOffset}d).`
+    ? `Warning: ${invWarnDisplay} of ${totWarnDisplay} case exposure(s) were omitted because the risk window ended before it started (start +${riskWindowStartOffset}d, end +${riskWindowEndOffset}d).`
     : null;
 
   return {
@@ -719,7 +722,7 @@ export function runSccsAnalysis(bundle, params = {}) {
       'Exposed p-value': String(expRow[6]),
       'Model Status': modelStatus,
       'Event Mode': firstOutcomeOnly ? 'First outcome only' : 'All distinct-day events',
-      ...(windowWarning ? { Warning: `${suppressSmallCell(invalidWindowExposures, minCellCount)} short exposure(s) had inverted risk windows` } : {}),
+      ...(windowWarning ? { Warning: `${invWarnDisplay} short exposure(s) had inverted risk windows` } : {}),
     },
     details: {
       exposureLabel: expLabel,
@@ -730,7 +733,7 @@ export function runSccsAnalysis(bundle, params = {}) {
       separated: Boolean(fit.separated),
       riskWindowStartOffset,
       riskWindowEndOffset,
-      invalidWindowExposures: invalidWindowExposures > 0 ? suppressSmallCell(invalidWindowExposures, minCellCount) : '0',
+      invalidWindowExposures: invalidWindowExposures > 0 ? invWarnDisplay : '0',
       preExposureDays,
       naivePeriodDays,
       priorOrNaiveExcluded: suppressSmallCell(priorOrNaiveExcluded, minCellCount),

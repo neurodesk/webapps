@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
+import { collectActiveDrugIngredientIds } from './eras.js';
 import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
   formatSuppressedPercent,
@@ -300,9 +301,6 @@ function buildIngredientRollupMap(tables) {
   }
   const idIdx = concept.index('concept_id');
   const clsIdx = concept.index('concept_class_id');
-  const domIdx = concept.index('domain_id');
-  const stdIdx = concept.index('standard_concept');
-  const invIdx = concept.index('invalid_reason');
   if (idIdx < 0 || clsIdx < 0) {
     return {
       rollup,
@@ -310,18 +308,7 @@ function buildIngredientRollupMap(tables) {
     };
   }
 
-  const ingredientIds = new Set();
-  for (const r of concept.rows) {
-    const cid = Number(r[idIdx]);
-    if (!Number.isFinite(cid) || cid <= 0) continue;
-    const cls = String(r[clsIdx] ?? '').trim().toLowerCase();
-    const dom = domIdx >= 0 ? String(r[domIdx] ?? '').trim().toLowerCase() : 'drug';
-    const std = stdIdx >= 0 ? String(r[stdIdx] ?? '').trim().toUpperCase() : 'S';
-    const inv = invIdx >= 0 ? String(r[invIdx] ?? '').trim() : '';
-    if (cls === 'ingredient' && (!dom || dom === 'drug') && (!std || std === 'S') && !inv) {
-      ingredientIds.add(cid);
-    }
-  }
+  const ingredientIds = collectActiveDrugIngredientIds(concept);
   if (!ingredientIds.size) return { rollup, warning: null };
 
   const descendantToIngredients = new Map();

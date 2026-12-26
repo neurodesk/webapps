@@ -573,3 +573,175 @@ test('SCCS refuses risk windows ending before start across all exposures and war
   assert.equal(partial.details.invalidWindowExposures, '2');
   assert.match(partial.note, /Warning: 2 of 20 case exposure\(s\) were omitted/);
 });
+
+test('eras and oncology share active Drug ingredient selection across normal, mixed blank/S, all-blank, and missing-column concept tables', async () => {
+  const ancCsv = [
+    'ancestor_concept_id,descendant_concept_id',
+    '101,201',
+    '102,201',
+    '103,201',
+  ].join('\n');
+  const drugCsv = [
+    'drug_exposure_id,person_id,drug_concept_id,drug_exposure_start_date,drug_exposure_end_date',
+    '1,1,201,2020-01-01,2020-01-10',
+  ].join('\n');
+
+  const cases = [
+    {
+      label: 'normal table',
+      conceptCsv: [
+        'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,invalid_reason',
+        '101,StandardDrug,Drug,RxNorm,Ingredient,S,',
+        '102,ClassDrug,Drug,ATC,Ingredient,C,',
+        '103,CondIngredient,Condition,SNOMED,Ingredient,S,',
+        '201,Product 10mg,Drug,RxNorm,Clinical Drug,S,',
+      ].join('\n'),
+      expectedIds: [101],
+      expectedRegimen: 'StandardDrug',
+    },
+    {
+      label: 'mixed blank and S',
+      conceptCsv: [
+        'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,invalid_reason',
+        '101,StandardDrug,Drug,RxNorm,Ingredient,S,',
+        '102,NonStandardDrug,Drug,VANDF,Ingredient,,',
+        '103,BlankDomainDrug,,RxNorm,Ingredient,S,',
+        '201,Product 10mg,Drug,RxNorm,Clinical Drug,S,',
+      ].join('\n'),
+      expectedIds: [101],
+      expectedRegimen: 'StandardDrug',
+    },
+    {
+      label: 'all blank standard_concept and domain_id',
+      conceptCsv: [
+        'concept_id,concept_name,domain_id,vocabulary_id,concept_class_id,standard_concept,invalid_reason',
+        '101,AlphaDrug,,RxNorm,Ingredient,,',
+        '102,BetaDrug,,RxNorm,Ingredient,,',
+        '103,RetiredDrug,,RxNorm,Ingredient,,D',
+        '201,Combo Product,,RxNorm,Clinical Drug,,',
+      ].join('\n'),
+      expectedIds: [101, 102],
+      expectedRegimen: 'AlphaDrug + BetaDrug',
+    },
+    {
+      label: 'missing standard_concept and domain_id columns',
+      conceptCsv: [
+        'concept_id,concept_name,concept_class_id',
+        '101,AlphaDrug,Ingredient',
+        '102,BetaDrug,Ingredient',
+        '201,Combo Product,Clinical Drug',
+      ].join('\n'),
+      expectedIds: [101, 102],
+      expectedRegimen: 'AlphaDrug + BetaDrug',
+    },
+  ];
+
+  for (const tc of cases) {
+    const bundle = await loadOmopFiles([
+      makeFile('CONCEPT.csv', tc.conceptCsv),
+      makeFile('CONCEPT_ANCESTOR.csv', ancCsv),
+      makeFile('DRUG_EXPOSURE.csv', drugCsv),
+    ]);
+    const eraRes = buildOmopEras(bundle, { eraType: 'drug_era', rollupToIngredient: true, minCellCount: 0 });
+    const eraIds = eraRes.rows.map(r => r[2]).sort((a, b) => a - b);
+    assert.deepEqual(eraIds, tc.expectedIds, `eras mismatch for ${tc.label}`);
+
+    const oncRes = runOncologyEpisodes(bundle, { regimenDrugIds: '', minCellCount: 0 });
+    assert.equal(oncRes.rows[0][1], tc.expectedRegimen, `oncology mismatch for ${tc.label}`);
+  }
+});
+
+test('Strategus validates CohortIncidence analysisList targets, outcomes, and TARs against empty or populated irDesign definition arrays while allowing omitted arrays', async () => {
+  const baseResources = [
+    {
+      cohortDefinitions: [
+        { cohortId: 1, cohortName: 'Target', cohortDefinition: '{"ConceptSets":[]}' },
+        { cohortId: 3, cohortName: 'Outcome', cohortDefinition: '{"ConceptSets":[]}' },
+      ],
+    },
+    { negativeControlOutcomes: [] },
+  ];
+  const makeCiBundle = irDesign => loadOmopFiles([
+    makeJsonFile('ci_check.json', {
+      strategusVersion: '1.6.0',
+      sharedResources: baseResources,
+      moduleSpecifications: [{ module: 'CohortIncidenceModule', settings: { irDesign } }],
+    }),
+  ]);
+
+  // Empty targetDefs array must fail when analysisList references a target
+  const emptyTargets = runStrategusStudio(await makeCiBundle({
+    targetDefs: [],
+    outcomeDefs: [{ id: 1, cohortId: 3 }],
+    timeAtRiskDefs: [{ id: 1, start: { dateField: 'start', offset: 0 }, end: { dateField: 'end', offset: 0 } }],
+    analysisList: [{ targets: [1], outcomes: [1], tars: [1] }],
+  }), { governanceMinCellCount: 5 });
+  assert.equal(emptyTargets.details.overallStatus, 'FAIL');
+  assert.match(emptyTargets.rows[1][5], /analysisList target \(1\) is not in irDesign\.targetDefs/);
+
+  // Omitted targetDefs/outcomeDefs/timeAtRiskDefs arrays must not produce false FAIL
+  const omittedDefs = runStrategusStudio(await makeCiBundle({
+    analysisList: [{ targets: [1], outcomes: [1], tars: [1] }],
+  }), { governanceMinCellCount: 5 });
+  assert.equal(omittedDefs.details.overallStatus, 'PASS');
+
+  // Missing outcomeDef id referenced in analysisList.outcomes must fail
+  const badOutcome = runStrategusStudio(await makeCiBundle({
+    targetDefs: [{ id: 1, name: 'Target' }],
+    outcomeDefs: [{ id: 1, cohortId: 3 }],
+    timeAtRiskDefs: [{ id: 1, start: { dateField: 'start', offset: 0 }, end: { dateField: 'end', offset: 0 } }],
+    analysisList: [{ targets: [1], outcomes: [99], tars: [1] }],
+  }), { governanceMinCellCount: 5 });
+  assert.equal(badOutcome.details.overallStatus, 'FAIL');
+  assert.match(badOutcome.rows[1][5], /analysisList outcome \(99\) is not in irDesign\.outcomeDefs/);
+
+  // Missing timeAtRiskDef id referenced in analysisList.tars must fail
+  const badTar = runStrategusStudio(await makeCiBundle({
+    targetDefs: [{ id: 1, name: 'Target' }],
+    outcomeDefs: [{ id: 1, cohortId: 3 }],
+    timeAtRiskDefs: [{ id: 1, start: { dateField: 'start', offset: 0 }, end: { dateField: 'end', offset: 0 } }],
+    analysisList: [{ targets: [1], outcomes: [1], tars: [77] }],
+  }), { governanceMinCellCount: 5 });
+  assert.equal(badTar.details.overallStatus, 'FAIL');
+  assert.match(badTar.rows[1][5], /analysisList TAR \(77\) is not in irDesign\.timeAtRiskDefs/);
+});
+
+test('SCCS suppresses exposure count as [suppressed] rather than <minCellCount when fewer than minCellCount cases have >= minCellCount inverted exposures', async () => {
+  const bundle = await loadOmopFiles([
+    makeFile('OBSERVATION_PERIOD.csv', [
+      'observation_period_id,person_id,observation_period_start_date,observation_period_end_date',
+      '1,1,2020-01-01,2020-12-31',
+      '2,2,2020-01-01,2020-12-31',
+      '3,3,2020-01-01,2020-12-31',
+    ].join('\n')),
+    makeFile('DRUG_ERA.csv', [
+      'drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date',
+      '1,1,1118084,2020-02-01,2020-02-10',
+      '2,1,1118084,2020-05-01,2020-05-10',
+      '3,2,1118084,2020-02-01,2020-02-10',
+      '4,2,1118084,2020-05-01,2020-05-10',
+      '5,3,1118084,2020-02-01,2020-02-10',
+      '6,3,1118084,2020-05-01,2020-05-10',
+    ].join('\n')),
+    makeFile('CONDITION_OCCURRENCE.csv', [
+      'condition_occurrence_id,person_id,condition_concept_id,condition_start_date',
+      '1,1,192671,2020-02-05',
+      '2,2,192671,2020-02-05',
+      '3,3,192671,2020-08-05',
+    ].join('\n')),
+  ]);
+
+  assert.throws(
+    () => runSccsAnalysis(bundle, {
+      exposureConceptIds: '1118084',
+      outcomeConceptIds: '192671',
+      riskWindowStartOffset: 60,
+      riskWindowEndOffset: 30,
+      minCellCount: 5,
+    }),
+    err => err.message.includes('for all [suppressed] case exposure(s).')
+      && !err.message.includes('<5')
+      && !err.message.includes(' 6 ')
+      && !err.message.includes('max exposure span'),
+  );
+});

@@ -73,13 +73,41 @@ function normalizeTarAnchor(raw) {
 
 function collectCohortIncidenceChecks(irDesign, refs, tarIssues) {
   if (!irDesign || typeof irDesign !== 'object') return;
+  const hasTargetDefs = Array.isArray(irDesign.targetDefs);
   const targetDefIds = new Set();
-  if (Array.isArray(irDesign.targetDefs)) {
+  if (hasTargetDefs) {
     for (const td of irDesign.targetDefs) {
       const id = Number(td?.id);
       if (Number.isInteger(id) && id > 0) {
         refs.add(id);
         targetDefIds.add(id);
+      }
+    }
+  }
+  const hasOutcomeDefs = Array.isArray(irDesign.outcomeDefs);
+  const outcomeDefIds = new Set();
+  if (hasOutcomeDefs) {
+    for (const od of irDesign.outcomeDefs) {
+      const id = Number(od?.id);
+      if (Number.isInteger(id) && id >= 0) outcomeDefIds.add(id);
+    }
+  }
+  const hasTarDefs = Array.isArray(irDesign.timeAtRiskDefs);
+  const tarDefIds = new Set();
+  if (hasTarDefs) {
+    for (let i = 0; i < irDesign.timeAtRiskDefs.length; i += 1) {
+      const def = irDesign.timeAtRiskDefs[i];
+      if (!def || typeof def !== 'object') continue;
+      const defId = Number(def.id);
+      if (Number.isInteger(defId) && defId >= 0) tarDefIds.add(defId);
+      const startOffset = Number(def.start?.offset);
+      const endOffset = Number(def.end?.offset);
+      if (!Number.isFinite(startOffset) || !Number.isFinite(endOffset)) continue;
+      const startAnchor = normalizeTarAnchor(def.start?.dateField);
+      const endAnchor = normalizeTarAnchor(def.end?.dateField);
+      if ((startAnchor === endAnchor || (startAnchor === 'end' && endAnchor === 'start')) && endOffset < startOffset) {
+        const label = def.id !== undefined ? `timeAtRiskDefs[${def.id}]` : `timeAtRiskDefs[${i}]`;
+        tarIssues.push(`${label} ends before it starts (end offset ${endOffset} < start offset ${startOffset})`);
       }
     }
   }
@@ -90,25 +118,28 @@ function collectCohortIncidenceChecks(irDesign, refs, tarIssues) {
         const id = Number(t);
         if (Number.isInteger(id) && id > 0) {
           refs.add(id);
-          if (targetDefIds.size > 0 && !targetDefIds.has(id)) {
+          if (hasTargetDefs && !targetDefIds.has(id)) {
             tarIssues.push(`CohortIncidence analysisList target (${id}) is not in irDesign.targetDefs`);
           }
         }
       }
-    }
-  }
-  if (Array.isArray(irDesign.timeAtRiskDefs)) {
-    for (let i = 0; i < irDesign.timeAtRiskDefs.length; i += 1) {
-      const def = irDesign.timeAtRiskDefs[i];
-      if (!def || typeof def !== 'object') continue;
-      const startOffset = Number(def.start?.offset);
-      const endOffset = Number(def.end?.offset);
-      if (!Number.isFinite(startOffset) || !Number.isFinite(endOffset)) continue;
-      const startAnchor = normalizeTarAnchor(def.start?.dateField);
-      const endAnchor = normalizeTarAnchor(def.end?.dateField);
-      if ((startAnchor === endAnchor || (startAnchor === 'end' && endAnchor === 'start')) && endOffset < startOffset) {
-        const label = def.id !== undefined ? `timeAtRiskDefs[${def.id}]` : `timeAtRiskDefs[${i}]`;
-        tarIssues.push(`${label} ends before it starts (end offset ${endOffset} < start offset ${startOffset})`);
+      if (hasOutcomeDefs) {
+        const outcomes = Array.isArray(analysis?.outcomes) ? analysis.outcomes : [];
+        for (const o of outcomes) {
+          const id = Number(o);
+          if (Number.isInteger(id) && id >= 0 && !outcomeDefIds.has(id)) {
+            tarIssues.push(`CohortIncidence analysisList outcome (${id}) is not in irDesign.outcomeDefs`);
+          }
+        }
+      }
+      if (hasTarDefs) {
+        const tars = Array.isArray(analysis?.tars) ? analysis.tars : [];
+        for (const tar of tars) {
+          const id = Number(tar);
+          if (Number.isInteger(id) && id >= 0 && !tarDefIds.has(id)) {
+            tarIssues.push(`CohortIncidence analysisList TAR (${id}) is not in irDesign.timeAtRiskDefs`);
+          }
+        }
       }
     }
   }
