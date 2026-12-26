@@ -288,6 +288,7 @@ export function defineImagePair(view = globalThis.window) {
         select.addEventListener('change', () => {
           const entry = this.templates.find(item => item.id === select.value);
           if (entry && !this.disabled) {
+            this.#cancelPendingDrop('fixed');
             this.#report({ cancelPending: true });
             void this.#operation(`Loading the ${entry.label} template…`, signal => this.#loadTemplate(entry, signal));
           }
@@ -303,6 +304,7 @@ export function defineImagePair(view = globalThis.window) {
       series.addEventListener('change', () => {
         const state = this.#state[slot];
         if (!state || this.disabled) return;
+        this.#cancelPendingDrop(slot);
         this.#report({ cancelPending: true });
         const index = Number(series.value);
         void this.#operation(`Loading the ${slot} series…`, signal => this.#commit(slot, state.series, index, signal));

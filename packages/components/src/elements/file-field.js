@@ -19,7 +19,12 @@ export function defineFileField(view = globalThis.window) {
       upgradeProperties(this, ['disabled']);
       this.#initialize();
       this.#input.addEventListener('change', this.#change);
-      this.#drop = bindFileDrop(this.#label, files => this.#emit(files), this.ownerDocument, () => this.disabled || this.#input.disabled);
+      this.#drop = bindFileDrop(
+        this.#label,
+        files => this.#emit(files),
+        this.ownerDocument,
+        () => this.disabled || this.#input.matches(':disabled') || Boolean(this.closest('[inert]')),
+      );
     }
 
     disconnectedCallback() {

@@ -825,3 +825,63 @@ test('a page with only a directory input does not falsely report inputs unavaila
   assert.equal(statusText.textContent, 'Ready');
   assert.equal(consoleEl.getText(), '');
 });
+
+test('temporarily disabling and re-enabling an input mid-traversal still rejects stale page and field drops', async t => {
+  const { window, input, deferredDrop } = dropSession('<fieldset><input type="file" data-neurodesk-input="image"></fieldset>', t);
+  const { statusText, consoleEl } = withStatusAndLog(window);
+  const finishPage = deferredDrop('late-page.nii');
+  input.parentElement.disabled = true;
+  input.parentElement.disabled = false;
+  await finishPage();
+  assert.deepEqual([...input.files], []);
+  assert.equal(statusText.textContent, 'late-page.nii was not loaded: inputs are currently unavailable');
+  assert.match(consoleEl.getText(), /late-page\.nii was not loaded/);
+
+  const fieldSession = dropSession('<label class="nd-file" data-test-drop><input type="file" data-neurodesk-input="image" /></label>', t);
+  const fieldUi = withStatusAndLog(fieldSession.window);
+  const fieldBinding = bindFileInputDrop(fieldSession.input, assert.fail);
+  t.after(() => fieldBinding.destroy());
+  const finishField = fieldSession.deferredDrop('late-field.dcm');
+  fieldSession.input.disabled = true;
+  fieldSession.input.disabled = false;
+  await finishField();
+  assert.deepEqual([...fieldSession.input.files], []);
+  assert.equal(fieldUi.statusText.textContent, 'late-field.dcm was not loaded: this input is currently unavailable');
+  assert.match(fieldUi.consoleEl.getText(), /late-field\.dcm was not loaded/);
+});
+
+test('untargeted openFiles clears pendingDrop so a later Clear does not emit a stale notice', async t => {
+  const { window, input, deferredDrop, binding } = dropSession('<input type="file" data-neurodesk-input="image">', t);
+  const { statusText, consoleEl } = withStatusAndLog(window);
+
+  const finishOld = deferredDrop('old-folder.nii');
+  binding.openFiles([new window.File([], 'mounted.nii')]);
+  statusText.textContent = 'mounted.nii loaded';
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+  await finishOld();
+
+  assert.equal(statusText.textContent, 'mounted.nii loaded');
+  assert.doesNotMatch(consoleEl.getText(), /old-folder\.nii/);
+});
+
+test('nd-file-field rejects drops when disabled by an ancestor fieldset or inert container', async t => {
+  const { window } = dropSession('<fieldset disabled></fieldset>', t);
+  const { statusText, consoleEl } = withStatusAndLog(window);
+  const field = createFileField({ id: 'fieldsetSlide', kind: 'image' }, window.document);
+  window.document.querySelector('fieldset').append(field);
+  let called = 0;
+  field.onFiles(() => { called += 1; });
+
+  const event = new window.Event('drop', { bubbles: true, cancelable: true });
+  event.dataTransfer = {
+    types: ['Files'],
+    items: [{ kind: 'file', getAsFile: () => new window.File([], 'oops.png') }],
+    files: [new window.File([], 'oops.png')],
+  };
+  field.querySelector('label').dispatchEvent(event);
+  await new Promise(resolve => setTimeout(resolve));
+
+  assert.equal(called, 0);
+  assert.equal(statusText.textContent, 'oops.png was not loaded: this input is currently unavailable');
+  assert.match(consoleEl.getText(), /oops\.png was not loaded: this input is currently unavailable/);
+});

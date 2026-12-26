@@ -733,3 +733,63 @@ test('nd-image-pair cancels and reports slot drops when disabled, cleared, or re
   assert.deepEqual(loaded, []);
   assert.equal(statusText.textContent, 'cleared-drop.nii was not loaded: cancelled before reading finished');
 });
+
+test('nd-image-pair template and series selection silently supersede a pending slot drop', async t => {
+  const { window, pair, calls } = setup({
+    templates: [brainTemplate],
+    perform: async (_msg, task) => {
+      pair.disabled = true;
+      try {
+        return await task();
+      } finally {
+        pair.disabled = false;
+      }
+    },
+  });
+  const { document } = window;
+  t.after(() => window.close());
+  const footer = document.createElement('footer');
+  footer.id = 'status';
+  footer.innerHTML = '<span id="statusText" class="nd-status-text">Ready</span>';
+  const statusText = footer.querySelector('#statusText');
+  document.body.append(footer);
+
+  const fixedSection = pair.querySelector('[data-slot="fixed"]');
+  const startDeferredDrop = name => {
+    let finish;
+    const event = new window.Event('drop', { bubbles: true, cancelable: true });
+    event.dataTransfer = {
+      types: ['Files'],
+      items: [{ webkitGetAsEntry: () => ({ isFile: true, name, file: cb => { finish = () => cb(new window.File(['x'], name)); } }) }],
+    };
+    fixedSection.dispatchEvent(event);
+    return async () => {
+      finish();
+      await settle();
+    };
+  };
+
+  // Template selection supersedes pending fixed drop without a spurious error.
+  const finishBeforeTemplate = startDeferredDrop('stale-before-template.nii');
+  const templateSelect = document.getElementById('fixedTemplate');
+  templateSelect.value = brainTemplate.id;
+  templateSelect.dispatchEvent(new window.Event('change'));
+  await settle();
+  await finishBeforeTemplate();
+  assert.equal(pair.fixed?.image.name, brainTemplate.label);
+  assert.equal(statusText.textContent, 'Ready');
+
+  // Series selection supersedes pending fixed drop without a spurious error.
+  pair.read = files => files.map(file => ({ name: file.name, file }));
+  await pair.load('fixed', Promise.resolve([new window.File(['a'], 's1.nii'), new window.File(['b'], 's2.nii')]));
+  await settle();
+  const finishBeforeSeries = startDeferredDrop('stale-before-series.nii');
+  const seriesSelect = document.getElementById('fixedSeries');
+  seriesSelect.value = '1';
+  seriesSelect.dispatchEvent(new window.Event('change'));
+  await settle();
+  await finishBeforeSeries();
+  assert.equal(pair.fixed?.image.name, 's2.nii');
+  assert.equal(calls.open.at(-1)[1], 's2.nii');
+  assert.equal(statusText.textContent, 'Ready');
+});

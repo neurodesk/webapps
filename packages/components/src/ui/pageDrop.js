@@ -213,6 +213,31 @@ export function cancelDropReason(doc) {
   return isTaskActive(doc) ? 'another task is in progress' : 'cancelled before reading finished';
 }
 
+export function observeInputUnavailable(doc, input, isUnavailable, onUnavailable) {
+  const Observer = doc?.defaultView?.MutationObserver;
+  if (!Observer || !input) return () => {};
+  const observer = new Observer(records => {
+    const becameUnavailable = isUnavailable() || records.some(record => {
+      if (record.type !== 'attributes') return false;
+      if (record.attributeName === 'disabled') {
+        return record.oldValue === null && (record.target === input || record.target.tagName === 'FIELDSET');
+      }
+      if (record.attributeName === 'inert') return record.oldValue === null;
+      if (record.attributeName === 'open') return record.oldValue !== null && record.target.tagName === 'DIALOG';
+      return false;
+    });
+    if (becameUnavailable) {
+      observer.disconnect();
+      onUnavailable();
+    }
+  });
+  for (let node = input; node && node.nodeType === 1; node = node.parentElement) {
+    observer.observe(node, { attributes: true, attributeOldValue: true, attributeFilter: ['disabled', 'inert', 'open'] });
+  }
+  if (doc.body) observer.observe(doc.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
+
 export function reportIgnoredDrop(doc, names, reason) {
   const list = Array.isArray(names) ? names.filter(Boolean) : [];
   const subject = !list.length ? 'Dropped files' : list.length === 1 ? list[0] : `${list[0]} and ${list.length - 1} more`;
@@ -308,6 +333,7 @@ export function bindPageDrop(doc = globalThis.document) {
     generation += 1;
     if (!cancelReason) replacementGeneration = generation;
     if (pendingDrop) {
+      pendingDrop.stopObserving?.();
       if (cancelReason) {
         pendingDrop.cancelReason = cancelReason;
         pendingDrop.cancelAtReplacement = replacementGeneration;
@@ -378,9 +404,8 @@ export function bindPageDrop(doc = globalThis.document) {
     }
     const primary = primaryInput(doc);
     if (!primary) return false;
-    const current = ++generation;
-    replacementGeneration = current;
-    withdrawUndo();
+    supersede();
+    const current = generation;
     return applyRoutedFiles(files, current, primary, classifiedInputs(doc));
   }
 
@@ -402,9 +427,16 @@ export function bindPageDrop(doc = globalThis.document) {
     replacementGeneration = current;
     withdrawUndo();
     const inputs = classifiedInputs(doc);
-    const pending = { generation: current, names, cancelReason: null, cancelAtReplacement: 0 };
+    const pending = { generation: current, names, cancelReason: null, cancelAtReplacement: 0, stopObserving: null };
     pendingDrop = pending;
+    pending.stopObserving = observeInputUnavailable(
+      doc,
+      primary,
+      () => !primary.isConnected || !usable(primary),
+      () => { if (pendingDrop === pending) supersede(disabledDropReason(doc)); },
+    );
     filesFromDataTransferItems(event.dataTransfer.items).then(files => {
+      pending.stopObserving?.();
       if (pendingDrop === pending) pendingDrop = null;
       const resolvedNames = names.length ? names : files.map(file => file?.name).filter(Boolean);
       if (current !== generation) {
@@ -420,6 +452,7 @@ export function bindPageDrop(doc = globalThis.document) {
       }
       applyRoutedFiles(files, current, primary, inputs);
     }).catch(error => {
+      pending.stopObserving?.();
       if (pendingDrop === pending) pendingDrop = null;
       if (current !== generation) {
         if (pending.cancelReason && pending.cancelAtReplacement === replacementGeneration) {

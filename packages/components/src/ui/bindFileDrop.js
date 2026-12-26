@@ -4,6 +4,7 @@ import {
   deliverFiles,
   disabledDropReason,
   droppedFileNames,
+  observeInputUnavailable,
   reportDropError,
   reportIgnoredDrop,
 } from './pageDrop.js';
@@ -36,6 +37,7 @@ export function bindFileInputDrop(input, onError) {
     revision += 1;
     if (!cancelReason) replacementRevision = revision;
     if (pendingDrop) {
+      pendingDrop.stopObserving?.();
       if (cancelReason) {
         pendingDrop.cancelReason = cancelReason;
         pendingDrop.cancelAtReplacement = replacementRevision;
@@ -53,10 +55,17 @@ export function bindFileInputDrop(input, onError) {
   const binding = bindFileDrop(input.closest('.nd-file'), async (pending, names = []) => {
     const current = ++revision;
     replacementRevision = current;
-    const dropState = { names, cancelReason: null, cancelAtReplacement: 0 };
+    const dropState = { names, cancelReason: null, cancelAtReplacement: 0, stopObserving: null };
     pendingDrop = dropState;
+    dropState.stopObserving = observeInputUnavailable(
+      doc,
+      input,
+      disabled,
+      () => { if (pendingDrop === dropState) invalidate(disabledDropReason(doc, { field: true })); },
+    );
     try {
       const files = await pending;
+      dropState.stopObserving?.();
       if (pendingDrop === dropState) pendingDrop = null;
       const resolvedNames = names.length ? names : files.map(file => file?.name).filter(Boolean);
       if (current !== revision) {
@@ -72,6 +81,7 @@ export function bindFileInputDrop(input, onError) {
       }
       deliverFiles(input, files);
     } catch (error) {
+      dropState.stopObserving?.();
       if (pendingDrop === dropState) pendingDrop = null;
       if (current !== revision) {
         if (dropState.cancelReason && dropState.cancelAtReplacement === replacementRevision) {
