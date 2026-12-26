@@ -59,6 +59,37 @@ const FHIR_UCUM_UNIT_MAP = new Map([
   ['g/dl', 8713],
 ]);
 
+// Standard OMOP CDM Meas Value Operator concept_ids for FHIR Quantity.comparator
+const FHIR_COMPARATOR_MAP = new Map([
+  ['<', 4171756],
+  ['<=', 4171754],
+  ['=', 4172703],
+  ['>=', 4171755],
+  ['>', 4172704],
+]);
+
+// FHIR R4 resource statuses that indicate a record did not occur or is invalid
+const EXCLUDED_FHIR_STATUSES = new Set([
+  'entered-in-error',
+  'not-done',
+  'not-taken',
+  'cancelled',
+  'draft',
+]);
+
+// Per-resource FHIR R4 statuses representing planned/intended/unstarted records that did not occur
+const EXCLUDED_STATUSES_BY_TYPE = new Map([
+  ['Encounter', new Set(['planned'])],
+  ['Procedure', new Set(['preparation'])],
+  ['MedicationStatement', new Set(['intended'])],
+]);
+
+// FHIR R4 Condition.verificationStatus codes that exclude a condition from clinical occurrence tables
+const EXCLUDED_CONDITION_VERIFICATION = new Set([
+  'entered-in-error',
+  'refuted',
+]);
+
 // Common standard LOINC vital-sign & lab codes -> OMOP Measurement concept_id
 const COMMON_LOINC_MAP = new Map([
   ['8480-6', 3004249], // Systolic blood pressure
@@ -161,6 +192,101 @@ function extractPrimaryCoding(codeable) {
     system: String(first.system ?? '').trim(),
     display: String(first.display ?? codeable?.text ?? '').trim(),
   };
+}
+
+function resolveContainedMedication(res, refObj) {
+  const ref = (typeof refObj === 'string' ? refObj : refObj?.reference)?.trim() ?? '';
+  if (!ref.startsWith('#') || !Array.isArray(res?.contained)) return undefined;
+  const targetId = ref.slice(1);
+  if (!targetId) return undefined;
+  const found = res.contained.find(
+    c => c?.resourceType === 'Medication' && String(c.id ?? '').trim() === targetId,
+  );
+  return found ? extractPrimaryCoding(found.code) : undefined;
+}
+
+function getExcludedResourceStatus(res) {
+  const rType = res?.resourceType;
+  const status = String(res?.status ?? '').trim().toLowerCase();
+  if (status && EXCLUDED_FHIR_STATUSES.has(status)) return status;
+  const typeExcluded = EXCLUDED_STATUSES_BY_TYPE.get(rType);
+  if (status && typeExcluded?.has(status)) return status;
+  if (rType === 'MedicationRequest' && res.doNotPerform === true) {
+    return 'do-not-perform';
+  }
+  if (rType === 'Condition' && res.verificationStatus) {
+    const codings = Array.isArray(res.verificationStatus.coding) ? res.verificationStatus.coding : [];
+    for (const c of codings) {
+      const code = String(c?.code ?? '').trim().toLowerCase();
+      if (EXCLUDED_CONDITION_VERIFICATION.has(code)) return code;
+    }
+    const txt = String(res.verificationStatus.text ?? '').trim().toLowerCase();
+    if (EXCLUDED_CONDITION_VERIFICATION.has(txt)) return txt;
+  }
+  return null;
+}
+
+function parseFiniteNumber(val) {
+  if (val === null || val === undefined || typeof val === 'boolean') return NaN;
+  if (typeof val === 'string' && val.trim() === '') return NaN;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function extractObservationValue(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  if (obj.valueQuantity && Number.isFinite(parseFiniteNumber(obj.valueQuantity.value))) {
+    return { kind: 'quantity', qty: obj.valueQuantity };
+  }
+  const intVal = parseFiniteNumber(obj.valueInteger);
+  if (Number.isFinite(intVal)) {
+    return { kind: 'number', value: intVal, text: '', sourceValue: String(intVal) };
+  }
+  if (obj.valueCodeableConcept) {
+    const vc = obj.valueCodeableConcept;
+    const primary = extractPrimaryCoding(vc);
+    const text = String(vc.text ?? primary.display ?? primary.code ?? '').trim();
+    if (text || primary.code) {
+      return { kind: 'coded', codeable: vc, text, code: primary.code, sourceValue: primary.code || text };
+    }
+  }
+  if (typeof obj.valueString === 'string' && obj.valueString.trim() !== '') {
+    const text = obj.valueString.trim();
+    return { kind: 'string', text, sourceValue: text };
+  }
+  if (typeof obj.valueBoolean === 'boolean') {
+    const text = String(obj.valueBoolean);
+    return { kind: 'string', text, sourceValue: text };
+  }
+  if (typeof obj.valueDateTime === 'string' && obj.valueDateTime.trim() !== '') {
+    const text = obj.valueDateTime.trim();
+    return { kind: 'string', text, sourceValue: text };
+  }
+  if (typeof obj.valueTime === 'string' && obj.valueTime.trim() !== '') {
+    const text = obj.valueTime.trim();
+    return { kind: 'string', text, sourceValue: text };
+  }
+  if (obj.valuePeriod && (obj.valuePeriod.start || obj.valuePeriod.end)) {
+    const text = `${obj.valuePeriod.start ?? ''}..${obj.valuePeriod.end ?? ''}`;
+    return { kind: 'string', text, sourceValue: text };
+  }
+  if (obj.valueRange) {
+    const lo = parseFiniteNumber(obj.valueRange.low?.value);
+    const hi = parseFiniteNumber(obj.valueRange.high?.value);
+    if (Number.isFinite(lo) || Number.isFinite(hi)) {
+      const text = `${Number.isFinite(lo) ? lo : ''}..${Number.isFinite(hi) ? hi : ''}`;
+      return { kind: 'string', text, sourceValue: text };
+    }
+  }
+  if (obj.valueRatio) {
+    const num = parseFiniteNumber(obj.valueRatio.numerator?.value);
+    const den = parseFiniteNumber(obj.valueRatio.denominator?.value);
+    if (Number.isFinite(num) && Number.isFinite(den)) {
+      const text = `${num}/${den}`;
+      return { kind: 'string', text, sourceValue: text };
+    }
+  }
+  return null;
 }
 
 function extractUsCoreCode(extensions, profileSubstr) {
@@ -390,16 +516,23 @@ export function runFhirToOmopBridge(bundle, params = {}) {
 
   const resourceStats = new Map();
   const unmappedCodes = new Map();
+  const skippedByStatus = new Map();
+  let skippedNoValueObs = 0;
 
   const trackStat = (rType, omopTable, mapped = false) => {
     let st = resourceStats.get(rType);
     if (!st) {
-      st = { rType, omopTable, inputCount: 0, outputRows: 0, mappedStandard: 0 };
+      st = { rType, omopTable, inputCount: 0, outputRows: 0, mappedStandard: 0, skippedStatus: 0 };
       resourceStats.set(rType, st);
     }
     st.inputCount += 1;
     if (mapped) st.mappedStandard += 1;
     return st;
+  };
+
+  const trackSkippedStatus = (st, status) => {
+    st.skippedStatus += 1;
+    skippedByStatus.set(status, (skippedByStatus.get(status) ?? 0) + 1);
   };
 
   const trackUnmapped = (domain, coding) => {
@@ -516,6 +649,11 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   for (const { resource: res, fullUrl } of entries) {
     if (res.resourceType !== 'Encounter') continue;
     const st = trackStat('Encounter', 'visit_occurrence', false);
+    const excludedStatus = getExcludedResourceStatus(res);
+    if (excludedStatus) {
+      trackSkippedStatus(st, excludedStatus);
+      continue;
+    }
     const vid = visitRows.length + 1;
     const encKeys = resourceRegistrationKeys(res, fullUrl);
     for (const k of encKeys) encounterIdMap.set(k, vid);
@@ -562,6 +700,11 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     const rType = res.resourceType;
     if (rType === 'Condition') {
       const st = trackStat('Condition', 'condition_occurrence', false);
+      const excludedStatus = getExcludedResourceStatus(res);
+      if (excludedStatus) {
+        trackSkippedStatus(st, excludedStatus);
+        continue;
+      }
       const pid = getOrCreatePersonId(res.subject);
       const vid = resolveRefFromMap(res.encounter, encounterIdMap) ?? '';
       const encDate = resolveRefFromMap(res.encounter, encounterDateMap) ?? '';
@@ -599,12 +742,18 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       }
     } else if (rType === 'MedicationRequest' || rType === 'MedicationStatement') {
       const st = trackStat(rType, 'drug_exposure', false);
+      const excludedStatus = getExcludedResourceStatus(res);
+      if (excludedStatus) {
+        trackSkippedStatus(st, excludedStatus);
+        continue;
+      }
       const pid = getOrCreatePersonId(res.subject);
       const vid = resolveRefFromMap(res.encounter, encounterIdMap) ?? '';
       const encDate = resolveRefFromMap(res.encounter, encounterDateMap) ?? '';
       let coding = extractPrimaryCoding(res.medicationCodeableConcept);
       if (!coding.code && res.medicationReference) {
-        const resolved = resolveRefFromMap(res.medicationReference, medByRef);
+        const resolved = resolveContainedMedication(res, res.medicationReference)
+          ?? resolveRefFromMap(res.medicationReference, medByRef);
         coding = resolved ?? {
           code: '[unresolved_medication_ref]',
           system: 'unresolved-medication-reference',
@@ -627,8 +776,8 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       recordPersonDate(pid, startDate);
       recordPersonDate(pid, endDate);
 
-      const daysSupply = Number(res.dispenseRequest?.expectedSupplyDuration?.value);
-      const qty = Number(res.dispenseRequest?.quantity?.value);
+      const daysSupply = parseFiniteNumber(res.dispenseRequest?.expectedSupplyDuration?.value);
+      const qty = parseFiniteNumber(res.dispenseRequest?.quantity?.value);
       // 32838 = EHR prescription (MedicationRequest); 32817 = EHR (MedicationStatement)
       const drugTypeCid = rType === 'MedicationRequest' ? 32838 : 32817;
       const targetCids = cids.length > 0 ? cids : [0];
@@ -654,6 +803,11 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       }
     } else if (rType === 'Procedure') {
       const st = trackStat('Procedure', 'procedure_occurrence', false);
+      const excludedStatus = getExcludedResourceStatus(res);
+      if (excludedStatus) {
+        trackSkippedStatus(st, excludedStatus);
+        continue;
+      }
       const pid = getOrCreatePersonId(res.subject);
       const vid = resolveRefFromMap(res.encounter, encounterIdMap) ?? '';
       const encDate = resolveRefFromMap(res.encounter, encounterDateMap) ?? '';
@@ -689,6 +843,11 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       }
     } else if (rType === 'Observation') {
       const st = trackStat('Observation', 'measurement / observation', false);
+      const excludedStatus = getExcludedResourceStatus(res);
+      if (excludedStatus) {
+        trackSkippedStatus(st, excludedStatus);
+        continue;
+      }
       const pid = getOrCreatePersonId(res.subject);
       const vid = resolveRefFromMap(res.encounter, encounterIdMap) ?? '';
       const encDate = resolveRefFromMap(res.encounter, encounterDateMap) ?? '';
@@ -701,14 +860,22 @@ export function runFhirToOmopBridge(bundle, params = {}) {
 
       const components = Array.isArray(res.component) && res.component.length ? res.component : null;
       let anyMapped = false;
+      let emittedForObs = 0;
+
       const emitMeasurement = (coding, valQty, refRange) => {
         const cids = resolveStandardConcepts(coding, 'Measurement');
         if (cids.length > 0) anyMapped = true;
         else trackUnmapped('Measurement', coding);
         const unitRaw = String(valQty?.code ?? valQty?.unit ?? '').trim();
         const unitCid = FHIR_UCUM_UNIT_MAP.get(unitRaw.toLowerCase()) ?? 0;
-        const low = Number(refRange?.[0]?.low?.value);
-        const high = Number(refRange?.[0]?.high?.value);
+        const comparator = String(valQty?.comparator ?? '').trim();
+        const operatorCid = FHIR_COMPARATOR_MAP.get(comparator) ?? 0;
+        const rawValWithComp = comparator
+          ? `${comparator}${valQty.value}${unitRaw ? ` ${unitRaw}` : ''}`.slice(0, 50)
+          : '';
+        const low = parseFiniteNumber(refRange?.[0]?.low?.value);
+        const high = parseFiniteNumber(refRange?.[0]?.high?.value);
+        const measVal = parseFiniteNumber(valQty.value);
         const targetCids = cids.length > 0 ? cids : [0];
         for (const cid of targetCids) {
           measRows.push([
@@ -719,8 +886,8 @@ export function runFhirToOmopBridge(bundle, params = {}) {
             res.effectiveDateTime ?? '',
             '',
             32817,
-            0,
-            Number(valQty.value),
+            operatorCid,
+            measVal,
             0,
             unitCid,
             Number.isFinite(low) ? low : '',
@@ -730,27 +897,24 @@ export function runFhirToOmopBridge(bundle, params = {}) {
             0,
             includeSourceValues ? unitRaw : '',
             0,
-            '',
+            includeSourceValues ? rawValWithComp : '',
             '', '',
           ]);
           st.outputRows += 1;
+          emittedForObs += 1;
         }
       };
 
-      if (components) {
-        for (const comp of components) {
-          if (comp?.valueQuantity && Number.isFinite(Number(comp.valueQuantity.value))) {
-            emitMeasurement(extractPrimaryCoding(comp.code), comp.valueQuantity, comp.referenceRange ?? res.referenceRange);
-          }
-        }
-      } else if (res.valueQuantity && Number.isFinite(Number(res.valueQuantity.value))) {
-        emitMeasurement(extractPrimaryCoding(res.code), res.valueQuantity, res.referenceRange);
-      } else {
-        const coding = extractPrimaryCoding(res.code);
+      const emitObservation = (coding, valInfo) => {
         const cids = resolveStandardConcepts(coding, 'Observation');
         if (cids.length > 0) anyMapped = true;
         else trackUnmapped('Observation', coding);
-        const valStr = res.valueString ?? res.valueCodeableConcept?.text ?? res.valueCodeableConcept?.coding?.[0]?.display ?? '';
+        const valNum = valInfo?.kind === 'number' ? valInfo.value : '';
+        const valStr = valInfo?.text ?? '';
+        const valSrc = valInfo?.sourceValue ?? valStr;
+        const valConceptId = valInfo?.kind === 'coded'
+          ? (resolveStandardConcepts(extractPrimaryCoding(valInfo.codeable), '')[0] ?? 0)
+          : 0;
         const targetCids = cids.length > 0 ? cids : [0];
         for (const cid of targetCids) {
           obsRows.push([
@@ -760,14 +924,41 @@ export function runFhirToOmopBridge(bundle, params = {}) {
             obsDate,
             res.effectiveDateTime ?? '',
             32817,
-            '',
+            valNum,
             includeSourceValues ? String(valStr).slice(0, 60) : '',
-            0, 0, 0, '', vid, '',
+            valConceptId,
+            0, 0, '', vid, '',
             includeSourceValues ? coding.code : '',
-            0, '', '', '', '', '',
+            0, '', '',
+            includeSourceValues ? String(valSrc).slice(0, 50) : '',
+            '', '',
           ]);
           st.outputRows += 1;
+          emittedForObs += 1;
         }
+      };
+
+      const parentVal = extractObservationValue(res);
+      if (parentVal?.kind === 'quantity') {
+        emitMeasurement(extractPrimaryCoding(res.code), parentVal.qty, res.referenceRange);
+      } else if (parentVal) {
+        emitObservation(extractPrimaryCoding(res.code), parentVal);
+      }
+
+      if (components) {
+        for (const comp of components) {
+          const compVal = extractObservationValue(comp);
+          if (compVal?.kind === 'quantity') {
+            emitMeasurement(extractPrimaryCoding(comp.code), compVal.qty, comp.referenceRange ?? res.referenceRange);
+          } else if (compVal) {
+            emitObservation(extractPrimaryCoding(comp.code), compVal);
+          }
+        }
+        if (emittedForObs === 0) {
+          skippedNoValueObs += 1;
+        }
+      } else if (!parentVal) {
+        emitObservation(extractPrimaryCoding(res.code), null);
       }
       if (anyMapped) st.mappedStandard += 1;
     } else if (rType && rType !== 'Patient' && rType !== 'Encounter' && rType !== 'Medication') {
@@ -1002,6 +1193,54 @@ export function runFhirToOmopBridge(bundle, params = {}) {
   const distinctUnmappedSystems = new Set(unmappedList.map(u => u.system)).size;
   const unmappedKpiValue = includeSourceValues ? unmappedList.length : distinctUnmappedSystems;
 
+  // Report skipped resources by excluded FHIR status and valueless component observations,
+  // enforcing small-cell suppression whenever minCellCount > 0.
+  const skippedStatusEntries = [...skippedByStatus.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const skippedStatusTotal = skippedStatusEntries.reduce((s, [, n]) => s + n, 0);
+  const statusTotalSuppressed = minCellCount > 0 && (
+    supIdx.size > 0 || isSuppressedCount(skippedStatusTotal, minCellCount)
+  );
+  const statusPart = suppressPartition(skippedStatusEntries.map(([, n]) => n), minCellCount);
+  const displaySkippedStatusTotal = statusTotalSuppressed
+    ? '[suppressed]'
+    : suppressSmallCell(skippedStatusTotal, minCellCount);
+  const displaySkippedByStatus = {};
+  const skippedStatusParts = [];
+  skippedStatusEntries.forEach(([status, count], idx) => {
+    const val = (statusTotalSuppressed || statusPart.supIdx.has(idx)) ? '[suppressed]' : count;
+    displaySkippedByStatus[status] = val;
+    skippedStatusParts.push(`${status}: ${val}`);
+  });
+  const skippedStatusNote = skippedStatusTotal > 0
+    ? (statusTotalSuppressed
+      ? ' Skipped [suppressed] resource(s) with excluded FHIR status (e.g. entered-in-error, not-done, cancelled, draft, refuted).'
+      : ` Skipped ${displaySkippedStatusTotal} resource(s) by status (${skippedStatusParts.join(', ')}).`)
+    : '';
+
+  const noValueSuppressed = minCellCount > 0 && (
+    supIdx.size > 0 || isSuppressedCount(skippedNoValueObs, minCellCount)
+  );
+  const displaySkippedNoValueObs = noValueSuppressed
+    ? '[suppressed]'
+    : suppressSmallCell(skippedNoValueObs, minCellCount);
+  const noValueNote = skippedNoValueObs > 0
+    ? ` ${displaySkippedNoValueObs} component Observation(s) had no convertible value and emitted 0 rows.`
+    : '';
+
+  const stats = {
+    'FHIR Resources': displayTotalRes,
+    'OMOP Persons': displayPersons,
+    'OMOP Rows Emitted': displayTotalOmop,
+    'OMOP Tables Built': Object.keys(omopFiles).length,
+    [includeSourceValues ? 'Unmapped Distinct Codes' : 'Unmapped Code Systems']: unmappedKpiValue,
+    'Target CDM': 'v5.4 (756265)',
+  };
+  if (skippedStatusTotal > 0) {
+    stats['Skipped (Status)'] = statusTotalSuppressed
+      ? '[suppressed]'
+      : `${displaySkippedStatusTotal} (${skippedStatusParts.join(', ')})`;
+  }
+
   return {
     headers,
     rows,
@@ -1010,20 +1249,16 @@ export function runFhirToOmopBridge(bundle, params = {}) {
     transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
     unmappedCsv: toCsv(unmappedHeaders, unmappedRows, { spreadsheetSafe: true }),
     omopZipBytes,
-    stats: {
-      'FHIR Resources': displayTotalRes,
-      'OMOP Persons': displayPersons,
-      'OMOP Rows Emitted': displayTotalOmop,
-      'OMOP Tables Built': Object.keys(omopFiles).length,
-      [includeSourceValues ? 'Unmapped Distinct Codes' : 'Unmapped Code Systems']: unmappedKpiValue,
-      'Target CDM': 'v5.4 (756265)',
-    },
+    stats,
     details: {
       totalResources: displayTotalRes,
       persons: displayPersons,
       totalOmopRows: displayTotalOmop,
       tablesEmitted: Object.keys(omopFiles).length,
       unmappedCodeCount: unmappedKpiValue,
+      skippedStatusTotal: skippedStatusTotal > 0 ? displaySkippedStatusTotal : 0,
+      skippedByStatus: displaySkippedByStatus,
+      skippedNoValueObs: skippedNoValueObs > 0 ? displaySkippedNoValueObs : 0,
       minCellCount,
     },
     plot: chartItems.length
@@ -1034,6 +1269,6 @@ export function runFhirToOmopBridge(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Converted ${displayTotalRes} HL7 FHIR R4 resource(s) (${displayPersons} persons) into ${Object.keys(omopFiles).length} OMOP CDM v5.4 CSV tables (${displayTotalOmop} total rows) locally in browser memory. Small-cell suppression (<${minCellCount}) protects the aggregate mapping audit and unmapped-code frequencies; the exported OMOP v5.4 ZIP is row-level and can be opened directly in other OMOP webapps on the same host.`,
+    note: `Converted ${displayTotalRes} HL7 FHIR R4 resource(s) (${displayPersons} persons) into ${Object.keys(omopFiles).length} OMOP CDM v5.4 CSV tables (${displayTotalOmop} total rows) locally in browser memory.${skippedStatusNote}${noValueNote} Small-cell suppression (<${minCellCount}) protects the aggregate mapping audit and unmapped-code frequencies; the exported OMOP v5.4 ZIP is row-level and can be opened directly in other OMOP webapps on the same host.`,
   };
 }

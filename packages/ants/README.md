@@ -95,6 +95,12 @@ antsApplyTransforms -d 3 -i other.nii.gz -r fixed.nii.gz -o other_in_fixed.nii.g
   -t moving_1Warp.nii.gz -t moving_0GenericAffine.mat
 ```
 
+When an input NIfTI has disagreeing `sform` and `qform` headers, `@neurodesk/registration`
+harmonizes `qform` to match the NIfTI-preferred `sform` before running ITK so outputs match
+NiiVue, NiBabel, and FSL. Before applying the exported transforms to the original file with
+native ANTs, set the file's `qform` equal to its `sform` (the app and CLI warn whenever a
+header was harmonized).
+
 ### Accuracy
 
 `validation/cli-check.mjs` is the release gate. It registers the web app's

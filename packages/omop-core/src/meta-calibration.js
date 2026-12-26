@@ -3,6 +3,7 @@ import {
   daysBetween,
   formatPValue,
   isSuppressedCount,
+  normalizeId,
   parseIsoDate,
   toCsv,
 } from './privacy.js';
@@ -234,6 +235,247 @@ export function calibrateEstimate(logRr, se, empiricalNull) {
   };
 }
 
+function hasNonEmptyCell(cell) {
+  return cell !== null && cell !== undefined && String(cell).trim() !== '';
+}
+
+function pickAllCols(lowerCols, candidates, isId) {
+  const out = [];
+  for (const cand of candidates) {
+    const idx = lowerCols.indexOf(cand);
+    if (idx >= 0) out.push({ idx, name: cand, isId });
+  }
+  return out;
+}
+
+function pickFirstCell(row, colSpecs) {
+  for (const spec of colSpecs) {
+    if (hasNonEmptyCell(row[spec.idx])) {
+      return { raw: String(row[spec.idx]).trim(), name: spec.name, isId: spec.isId };
+    }
+  }
+  return null;
+}
+
+/**
+ * Create an accumulator tracking both ID -> Set<name> (for blank-name fallback) and
+ * (site, name) -> Set<ID> (to detect names that map to 2+ distinct IDs within one site).
+ */
+export function createEntityNameState() {
+  return { namesById: new Map(), idsBySiteName: new Map() };
+}
+
+/**
+ * Accumulate ID/name pairs across rows from one or more tables.
+ */
+export function collectEntityNameStats(state, rows, idCols, nameCols, getSiteKey = null) {
+  if (!idCols.length || !nameCols.length) return;
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    const idHit = pickFirstCell(row, idCols);
+    const nameHit = pickFirstCell(row, nameCols);
+    if (!idHit || !nameHit) continue;
+    const normId = normalizeId(idHit.raw) ?? idHit.raw;
+    const name = nameHit.raw;
+    let names = state.namesById.get(normId);
+    if (!names) {
+      names = new Set();
+      state.namesById.set(normId, names);
+    }
+    names.add(name);
+    if (getSiteKey) {
+      const siteKey = getSiteKey(row, i);
+      const snKey = `${siteKey}\u0000${name}`;
+      let ids = state.idsBySiteName.get(snKey);
+      if (!ids) {
+        ids = new Set();
+        state.idsBySiteName.set(snKey, ids);
+      }
+      ids.add(normId);
+    }
+  }
+}
+
+/**
+ * Finalize a unique ID -> name map (omitting IDs with 2+ distinct names) and the set of names
+ * that are ambiguous within at least one site (2+ distinct IDs sharing one name at the same site).
+ */
+export function finalizeEntityNameLookup(state) {
+  const nameById = new Map();
+  for (const [id, names] of state.namesById.entries()) {
+    if (names.size === 1) {
+      nameById.set(id, [...names][0]);
+    }
+  }
+  const ambiguousNames = new Set();
+  for (const [snKey, ids] of state.idsBySiteName.entries()) {
+    if (ids.size >= 2) {
+      const sep = snKey.indexOf('\u0000');
+      ambiguousNames.add(snKey.slice(sep + 1));
+    }
+  }
+  return { nameById, ambiguousNames };
+}
+
+/**
+ * Resolve an entity's display/group value from name and ID columns:
+ * - If a name is ambiguous within any site and the row has an ID, disambiguate as "Name (Prefix ID)".
+ * - If a name is ambiguous and the row has no ID, keep the plain name as its own group (do not guess).
+ * - If the name is blank and the row has an ID, use the unique name for that ID (disambiguated if ambiguous),
+ *   else fall back to "Prefix ID".
+ */
+export function resolveEntityField(row, nameCols, idCols, lookup, idPrefix) {
+  const nameHit = pickFirstCell(row, nameCols);
+  const idHit = pickFirstCell(row, idCols);
+  const normId = idHit ? (normalizeId(idHit.raw) ?? idHit.raw) : '';
+  const fmtId = normId ? (idPrefix ? `${idPrefix} ${normId}` : normId) : '';
+  const nameById = lookup?.nameById;
+  const ambiguousNames = lookup?.ambiguousNames;
+
+  if (nameHit) {
+    const name = nameHit.raw;
+    if (normId && ambiguousNames?.has(name)) {
+      return { value: `${name} (${fmtId})`, kind: 'both' };
+    }
+    return { value: name, kind: normId ? 'both' : 'name' };
+  }
+  if (normId) {
+    const mappedName = nameById?.get(normId);
+    if (mappedName) {
+      if (ambiguousNames?.has(mappedName)) {
+        return { value: `${mappedName} (${fmtId})`, kind: 'both' };
+      }
+      return { value: mappedName, kind: 'both' };
+    }
+    return { value: fmtId, kind: 'id' };
+  }
+  return { value: '', kind: '' };
+}
+
+function combineEntityKinds(k1, k2) {
+  if (k1 === k2) return k1;
+  if (k1 === 'both') return k2 || 'both';
+  if (k2 === 'both') return k1 || 'both';
+  return 'mixed';
+}
+
+function pickEstimateColumnSpecs(columns) {
+  const lower = columns.map(c => String(c ?? '').toLowerCase());
+  return {
+    siteNameCols: pickAllCols(lower, ['site', 'database', 'source_name', 'partner', 'cdm_source', 'label', 'study'], false),
+    siteIdCols: pickAllCols(lower, ['database_id'], true),
+    outcomeNameCols: pickAllCols(lower, ['outcome_name', 'outcome'], false),
+    outcomeIdCols: pickAllCols(lower, ['outcome_id'], true),
+    stratumCols: pickAllCols(lower, ['stratum', 'strata_name', 'subgroup'], false),
+    analysisNameCols: pickAllCols(lower, ['analysis_name', 'analysis'], false),
+    analysisIdCols: pickAllCols(lower, ['analysis_id'], true),
+    tcNameCols: pickAllCols(lower, ['comparison_name', 'comparison'], false),
+    tcIdCols: pickAllCols(lower, ['target_comparator_id'], true),
+    targetNameCols: pickAllCols(lower, ['target_name', 'target_cohort_name'], false),
+    targetIdCols: pickAllCols(lower, ['target_id', 'target_cohort_id'], true),
+    comparatorNameCols: pickAllCols(lower, ['comparator_name', 'comparator_cohort_name'], false),
+    comparatorIdCols: pickAllCols(lower, ['comparator_id', 'comparator_cohort_id'], true),
+  };
+}
+
+/**
+ * Shared column resolver for multi-site effect-estimate tables (Strategus, CohortMethod,
+ * EvidenceSynthesis, custom CSVs) used by both Meta-Calibration and Network Aggregator.
+ */
+export function resolveEstimateGroupColumns(columns, rows = []) {
+  return resolveEstimateGroupColumnsForTables([{ columns, rows, name: '' }])[0];
+}
+
+/**
+ * Resolve column specs for one or more effect-estimate tables while sharing unique ID->name maps
+ * and within-site ambiguous-name sets across all tables.
+ */
+export function resolveEstimateGroupColumnsForTables(tables) {
+  const specsList = tables.map(t => pickEstimateColumnSpecs(t.columns));
+  const siteState = createEntityNameState();
+  for (let i = 0; i < tables.length; i += 1) {
+    const s = specsList[i];
+    collectEntityNameStats(siteState, tables[i].rows, s.siteIdCols, s.siteNameCols);
+  }
+  const siteLookup = finalizeEntityNameLookup(siteState);
+
+  const outcomeState = createEntityNameState();
+  const analysisState = createEntityNameState();
+  const tcState = createEntityNameState();
+  const targetState = createEntityNameState();
+  const comparatorState = createEntityNameState();
+
+  for (let i = 0; i < tables.length; i += 1) {
+    const rows = tables[i].rows;
+    const s = specsList[i];
+    const fallbackSiteKey = tables[i].name ?? '';
+    const getSiteKey = row => resolveEntityField(row, s.siteNameCols, s.siteIdCols, siteLookup, '').value || fallbackSiteKey;
+    collectEntityNameStats(outcomeState, rows, s.outcomeIdCols, s.outcomeNameCols, getSiteKey);
+    collectEntityNameStats(analysisState, rows, s.analysisIdCols, s.analysisNameCols, getSiteKey);
+    collectEntityNameStats(tcState, rows, s.tcIdCols, s.tcNameCols, getSiteKey);
+    collectEntityNameStats(targetState, rows, s.targetIdCols, s.targetNameCols, getSiteKey);
+    collectEntityNameStats(comparatorState, rows, s.comparatorIdCols, s.comparatorNameCols, getSiteKey);
+  }
+
+  const sharedLookups = {
+    siteLookup,
+    outcomeLookup: finalizeEntityNameLookup(outcomeState),
+    analysisLookup: finalizeEntityNameLookup(analysisState),
+    tcLookup: finalizeEntityNameLookup(tcState),
+    targetLookup: finalizeEntityNameLookup(targetState),
+    comparatorLookup: finalizeEntityNameLookup(comparatorState),
+  };
+  return specsList.map(specs => ({ ...specs, ...sharedLookups }));
+}
+
+/**
+ * Extract normalized site, outcome, stratum, analysis and comparison fields from a row,
+ * falling back from blank name cells to populated IDs and disambiguating names that map to
+ * multiple IDs within one site.
+ */
+export function extractEstimateGroupMeta(row, cols, fallbackSite) {
+  const siteEnt = resolveEntityField(row, cols.siteNameCols, cols.siteIdCols, cols.siteLookup, '');
+  const siteName = siteEnt.value || fallbackSite;
+
+  const outcomeEnt = resolveEntityField(row, cols.outcomeNameCols, cols.outcomeIdCols, cols.outcomeLookup, 'Outcome');
+  let outcome = outcomeEnt.value;
+
+  const stratumHit = pickFirstCell(row, cols.stratumCols);
+  const stratum = stratumHit ? stratumHit.raw : '';
+
+  const analysisEnt = resolveEntityField(row, cols.analysisNameCols, cols.analysisIdCols, cols.analysisLookup, 'Analysis');
+  const analysis = analysisEnt.value;
+  const analysisKind = analysisEnt.kind;
+
+  const tcEnt = resolveEntityField(row, cols.tcNameCols, cols.tcIdCols, cols.tcLookup, 'TC');
+  let comparison = tcEnt.value;
+  let comparisonKind = tcEnt.kind;
+  if (!comparison) {
+    const targetEnt = resolveEntityField(row, cols.targetNameCols, cols.targetIdCols, cols.targetLookup, '');
+    const compEnt = resolveEntityField(row, cols.comparatorNameCols, cols.comparatorIdCols, cols.comparatorLookup, '');
+    if (targetEnt.value && compEnt.value) {
+      comparison = `${targetEnt.value} vs ${compEnt.value}`;
+      comparisonKind = combineEntityKinds(targetEnt.kind, compEnt.kind);
+    } else if (!outcome && !analysis && !stratum && targetEnt.value) {
+      outcome = targetEnt.kind === 'id' ? `Target ${targetEnt.value}` : targetEnt.value;
+    }
+  }
+
+  return { siteName, outcome, stratum, analysis, analysisKind, comparison, comparisonKind };
+}
+
+/**
+ * Format a concise display label for an effect-estimate group from comparison, outcome, analysis and stratum.
+ */
+export function formatEstimateGroupLabel({ comparison, outcome, analysis, stratum, showComparison, fallbackLabel = 'Primary outcome' }) {
+  const parts = [];
+  if ((showComparison || (!outcome && !analysis && !stratum)) && comparison) parts.push(comparison);
+  if (outcome) parts.push(outcome);
+  if (analysis && analysis !== outcome) parts.push(analysis);
+  if (stratum && stratum !== outcome && stratum !== analysis) parts.push(stratum);
+  return parts.length ? parts.join(' · ') : fallbackLabel;
+}
+
 function tryExtractEstimateCsv(tables) {
   for (const [name, tbl] of Object.entries(tables)) {
     const acc = tableAccessor(tbl);
@@ -241,21 +483,18 @@ function tryExtractEstimateCsv(tables) {
     const logCol = ['log_rr', 'log_hr', 'log_or', 'logrr', 'estimate_log'].find(c => acc.has(c));
     const seCol = ['se_log_rr', 'se_log_hr', 'se_log_or', 'selogrr', 'se'].find(c => acc.has(c));
     const rrCol = ['rr', 'hr', 'or', 'irr', 'estimate'].find(c => acc.has(c));
-    const loCol = ['ci_lower', 'ci_95_lower', 'ci95lb', 'lower'].find(c => acc.has(c));
-    const hiCol = ['ci_upper', 'ci_95_upper', 'ci95ub', 'upper'].find(c => acc.has(c));
+    const loCol = ['ci_lower', 'ci_95_lower', 'ci_95_lb', 'ci95lb', 'lower'].find(c => acc.has(c));
+    const hiCol = ['ci_upper', 'ci_95_upper', 'ci_95_ub', 'ci95ub', 'upper'].find(c => acc.has(c));
     const hasLogSe = Boolean(logCol && seCol);
     const hasRrCi = Boolean(rrCol && loCol && hiCol);
     if (!hasLogSe && !hasRrCi) continue;
 
-    const siteCol = ['site', 'database', 'database_id', 'cdm_source', 'label', 'study'].find(c => acc.has(c));
+    const groupCols = resolveEstimateGroupColumns(acc.columns, acc.rows);
     const typeCol = ['estimate_type', 'type', 'role', 'control_type'].find(c => acc.has(c));
-    const outCol = ['outcome_name', 'outcome', 'outcome_id'].find(c => acc.has(c));
 
     const targetEsts = [];
     const negEsts = [];
-    const sIdx = siteCol ? acc.index(siteCol) : -1;
     const tIdx = typeCol ? acc.index(typeCol) : -1;
-    const oIdx = outCol ? acc.index(outCol) : -1;
     const lIdx = logCol ? acc.index(logCol) : -1;
     const seIdx = seCol ? acc.index(seCol) : -1;
     const rIdx = rrCol ? acc.index(rrCol) : -1;
@@ -265,10 +504,10 @@ function tryExtractEstimateCsv(tables) {
     acc.rows.forEach((r, rowNum) => {
       let logRr = NaN;
       let se = NaN;
-      if (hasLogSe && r[lIdx] !== null && r[seIdx] !== null) {
+      if (hasLogSe && hasNonEmptyCell(r[lIdx]) && hasNonEmptyCell(r[seIdx])) {
         logRr = Number(r[lIdx]);
         se = Number(r[seIdx]);
-      } else if (hasRrCi && r[rIdx] !== null && r[loIdx] !== null && r[hiIdx] !== null) {
+      } else if (hasRrCi && hasNonEmptyCell(r[rIdx]) && hasNonEmptyCell(r[loIdx]) && hasNonEmptyCell(r[hiIdx])) {
         const rr = Number(r[rIdx]);
         const lo = Number(r[loIdx]);
         const hi = Number(r[hiIdx]);
@@ -279,19 +518,44 @@ function tryExtractEstimateCsv(tables) {
       }
       if (!Number.isFinite(logRr) || !Number.isFinite(se) || se <= 0) return;
 
-      const siteName = sIdx >= 0 && r[sIdx] !== null ? String(r[sIdx]).trim() : `Site ${rowNum + 1}`;
-      const outcome = oIdx >= 0 && r[oIdx] !== null ? String(r[oIdx]).trim() : 'Primary outcome';
-      const rawType = tIdx >= 0 && r[tIdx] !== null ? String(r[tIdx]).trim().toLowerCase() : 'target';
+      const meta = extractEstimateGroupMeta(r, groupCols, `Site ${rowNum + 1}`);
+      const outcome = meta.outcome || 'Primary outcome';
+
+      const rawType = tIdx >= 0 && hasNonEmptyCell(r[tIdx]) ? String(r[tIdx]).trim().toLowerCase() : 'target';
       // Explicitly exclude positive controls from BOTH the empirical null and primary target pooling
       // (anchored so words like "composite", "exposure" or "purpose" are NOT dropped!)
       if (/^(?:pos|positive|pc)(?:$|[_ -])|positive[_ -]?control|\bpc\b/.test(rawType)) return;
       const isNc = /^(?:neg|negative|null|nc)(?:$|[_ -])|negative[_ -]?control|\bnc\b/.test(rawType);
-      const rec = { siteName, outcome, logRr, se, isNegativeControl: isNc };
+      const rec = {
+        siteName: meta.siteName,
+        outcome,
+        stratum: meta.stratum,
+        analysis: meta.analysis,
+        analysisKind: meta.analysisKind,
+        comparison: meta.comparison,
+        comparisonKind: meta.comparisonKind,
+        logRr,
+        se,
+        isNegativeControl: isNc,
+      };
       if (isNc) negEsts.push(rec);
       else targetEsts.push(rec);
     });
 
     if (targetEsts.length || negEsts.length) {
+      const distinctComparisons = new Set(targetEsts.map(e => e.comparison).filter(Boolean));
+      const showComparison = distinctComparisons.size > 1;
+      for (const rec of targetEsts) {
+        rec.groupKey = [rec.comparison, rec.outcome, rec.analysis, rec.stratum].join('\u0000');
+        rec.groupLabel = formatEstimateGroupLabel({
+          comparison: rec.comparison,
+          outcome: rec.outcome,
+          analysis: rec.analysis,
+          stratum: rec.stratum,
+          showComparison,
+          fallbackLabel: 'Primary outcome',
+        });
+      }
       return { sourceTable: name, targetEsts, negEsts };
     }
   }
@@ -506,43 +770,106 @@ export function runMetaCalibration(bundle, params = {}) {
     throw new Error(`All local OMOP target/comparator strata have arm event counts below minCellCount (${minCellCount}); estimates withheld to prevent small-cell disclosure.`);
   }
 
-  const meta = poolMetaAnalysis(activeTargets);
-  if (!meta) {
-    throw new Error('No valid target estimates (finite log_rr and positive se_log_rr) found.');
+  // Partition target estimates by (comparison, outcome, analysis, stratum) so distinct outcomes,
+  // analyses, comparisons and strata are never pooled together into one risk ratio.
+  const groupMap = new Map();
+  for (const e of activeTargets) {
+    const key = e.groupKey ?? e.outcome ?? 'Primary outcome';
+    const label = e.groupLabel ?? e.outcome ?? 'Primary outcome';
+    let grp = groupMap.get(key);
+    if (!grp) {
+      grp = {
+        key,
+        label,
+        comparison: e.comparison ?? '',
+        comparisonKind: e.comparisonKind ?? '',
+        analysis: e.analysis ?? '',
+        analysisKind: e.analysisKind ?? '',
+        estimates: [],
+      };
+      groupMap.set(key, grp);
+    }
+    grp.estimates.push(e);
   }
+  const targetGroups = [...groupMap.values()];
 
-  // Per-site calibration BEFORE pooling (Schuemie 2018 federated standard) when every target site has >= 3 site-level NCs;
-  // otherwise fit a single study-level empirical null and clearly label pooled-level calibration.
-  const ncsBySite = new Map();
-  for (const nc of activeNegs) {
-    let list = ncsBySite.get(nc.siteName);
-    if (!list) {
-      list = [];
-      ncsBySite.set(nc.siteName, list);
+  // Match negative controls strictly by comparison and analysis (never by stratum, and never
+  // falling back to controls from a different analysis/comparison). When targets and controls
+  // carry incompatible label kinds (e.g. analysis_id vs analysis_name), matching cannot be
+  // judged so controls are retained and the report notes the mismatch.
+  const isUnjudgeablePair = (k1, k2) => (k1 === 'id' && k2 === 'name') || (k1 === 'name' && k2 === 'id');
+  const selectGroupNegativeControls = (grp, allNegs) => {
+    let unjudgeableLabelKind = false;
+    const matched = [];
+    for (const nc of allNegs) {
+      const compDiffKind = isUnjudgeablePair(grp.comparisonKind, nc.comparisonKind);
+      const analysisDiffKind = isUnjudgeablePair(grp.analysisKind, nc.analysisKind);
+      if (compDiffKind || analysisDiffKind) {
+        unjudgeableLabelKind = true;
+      }
+      const compOk = !grp.comparison || !nc.comparison || compDiffKind || nc.comparison === grp.comparison;
+      const analysisOk = !grp.analysis || !nc.analysis || analysisDiffKind || nc.analysis === grp.analysis;
+      if (compOk && analysisOk) {
+        matched.push(nc);
+      }
     }
-    list.push(nc);
-  }
-  const canCalibratePerSite = activeTargets.length >= 2 && activeTargets.every(t => (ncsBySite.get(t.siteName)?.length ?? 0) >= 3);
+    return { negs: matched, unjudgeableLabelKind };
+  };
 
-  let empNull = fitEmpiricalNull(activeNegs);
-  let calRandom = null;
-  let calibrationScope = 'none';
-  if (canCalibratePerSite) {
-    const calibratedSites = [];
-    for (const t of activeTargets) {
-      const siteNull = fitEmpiricalNull(ncsBySite.get(t.siteName));
-      if (siteNull) calibratedSites.push(calibrateEstimate(t.logRr, t.se, siteNull));
+  // Precompute per-(comparison, analysis) empirical nulls for the negative-control table so each
+  // NC row's cal_p uses the null of its own analysis/comparison rather than pooling across analyses.
+  const buildNcNullLookup = negs => {
+    const byStratum = new Map();
+    for (const nc of negs) {
+      const k = `${nc.comparison ?? ''}\u0000${nc.analysis ?? ''}`;
+      let list = byStratum.get(k);
+      if (!list) {
+        list = [];
+        byStratum.set(k, list);
+      }
+      list.push(nc);
     }
-    if (calibratedSites.length === activeTargets.length) {
-      const calMeta = poolMetaAnalysis(calibratedSites);
-      calRandom = calMeta?.random ?? null;
-      calibrationScope = 'per-site-before-pooling';
+    const nullMap = new Map();
+    for (const [k, list] of byStratum.entries()) {
+      nullMap.set(k, fitEmpiricalNull(list));
     }
-  }
-  if (!calRandom && empNull) {
-    calRandom = calibrateEstimate(meta.random.logRr, meta.random.se, empNull);
-    calibrationScope = 'pooled-level';
-  }
+    return nullMap;
+  };
+
+  const calibrateGroup = (grpEstimates, grpNegs) => {
+    const meta = poolMetaAnalysis(grpEstimates);
+    if (!meta) return null;
+    const ncsBySite = new Map();
+    for (const nc of grpNegs) {
+      let list = ncsBySite.get(nc.siteName);
+      if (!list) {
+        list = [];
+        ncsBySite.set(nc.siteName, list);
+      }
+      list.push(nc);
+    }
+    const canCalibratePerSite = grpEstimates.length >= 2 && grpEstimates.every(t => (ncsBySite.get(t.siteName)?.length ?? 0) >= 3);
+    const empNull = fitEmpiricalNull(grpNegs);
+    let calRandom = null;
+    let calibrationScope = 'none';
+    if (canCalibratePerSite) {
+      const calibratedSites = [];
+      for (const t of grpEstimates) {
+        const siteNull = fitEmpiricalNull(ncsBySite.get(t.siteName));
+        if (siteNull) calibratedSites.push(calibrateEstimate(t.logRr, t.se, siteNull));
+      }
+      if (calibratedSites.length === grpEstimates.length) {
+        const calMeta = poolMetaAnalysis(calibratedSites);
+        calRandom = calMeta?.random ?? null;
+        calibrationScope = 'per-site-before-pooling';
+      }
+    }
+    if (!calRandom && empNull) {
+      calRandom = calibrateEstimate(meta.random.logRr, meta.random.se, empNull);
+      calibrationScope = 'pooled-level';
+    }
+    return { meta, empNull, calRandom, calibrationScope, canCalibratePerSite, ncsBySite };
+  };
 
   const fmtP = p => formatPValue(p);
   const fmtRow = (role, label, outcome, est, extra = '') => [
@@ -557,8 +884,186 @@ export function runMetaCalibration(bundle, params = {}) {
     fmtP(est.p),
     extra,
   ];
-
   const headers = ['role', 'site_or_summary', 'outcome', 'rr_or_hr', 'ci_95_lower', 'ci_95_upper', 'log_rr', 'se_log_rr', 'p_value', 'notes'];
+  const ncHeaders = ['negative_control', 'site', 'rr', 'ci_95_lower', 'ci_95_upper', 'uncal_p', 'cal_p'];
+  const ncNullByAnalysis = buildNcNullLookup(activeNegs);
+
+  if (targetGroups.length > 1) {
+    const rows = [];
+    const forestItems = [];
+    const groupSummaries = [];
+    const uncalibratedGroupNotes = [];
+    const perSiteNullByAnalysisSite = new Map();
+    let duplicateSiteGroups = 0;
+    let anyUnjudgeableNcLabel = false;
+
+    for (const grp of targetGroups) {
+      const { negs: grpNegs, unjudgeableLabelKind } = selectGroupNegativeControls(grp, activeNegs);
+      if (unjudgeableLabelKind) anyUnjudgeableNcLabel = true;
+      const res = calibrateGroup(grp.estimates, grpNegs);
+      if (!res) continue;
+
+      if (res.canCalibratePerSite) {
+        for (const [siteName, siteNcs] of res.ncsBySite.entries()) {
+          const sk = `${grp.comparison}\u0000${grp.analysis}\u0000${siteName}`;
+          if (!perSiteNullByAnalysisSite.has(sk)) {
+            perSiteNullByAnalysisSite.set(sk, fitEmpiricalNull(siteNcs));
+          }
+        }
+      }
+
+      const distinctGroupSites = new Set(grp.estimates.map(e => e.siteName));
+      const hasDupSite = grp.estimates.length > distinctGroupSites.size;
+      if (hasDupSite) duplicateSiteGroups += 1;
+      const dupNote = hasDupSite ? `; ${distinctGroupSites.size} unique sites (${grp.estimates.length} rows)` : '';
+      const uncalNote = activeNegs.length > 0 && grpNegs.length < 3
+        ? `; not calibrated: only ${grpNegs.length} negative controls for this analysis`
+        : '';
+      if (uncalNote) {
+        uncalibratedGroupNotes.push(`"${grp.label}" (not calibrated: only ${grpNegs.length} negative controls for this analysis)`);
+      }
+
+      rows.push(fmtRow(
+        'Pooled (Random)',
+        `DerSimonian–Laird RE (k=${res.meta.k})`,
+        grp.label,
+        res.meta.random,
+        `I²=${res.meta.I2.toFixed(1)}%, τ=${res.meta.tau.toFixed(3)}${dupNote}${uncalNote}`,
+      ));
+
+      if (res.calRandom) {
+        const scopeNote = res.calibrationScope === 'per-site-before-pooling'
+          ? 'Per-site empirical null before RE pooling'
+          : `Pooled-level null (μ=${res.empNull.mu.toFixed(3)}, σ=${res.empNull.sigma.toFixed(3)})`;
+        rows.push(fmtRow('Calibrated (OHDSI)', 'Empirically calibrated RE', grp.label, res.calRandom, scopeNote));
+      }
+
+      if (forestItems.length < 20) {
+        forestItems.push({
+          label: `${grp.label} (k=${res.meta.k})`,
+          estimate: res.meta.random.rr,
+          lower: res.meta.random.lower,
+          upper: res.meta.random.upper,
+          summary: false,
+        });
+      }
+
+      groupSummaries.push({
+        label: grp.label,
+        k: res.meta.k,
+        distinctSites: distinctGroupSites.size,
+        matchingNegativeControls: grpNegs.length,
+        fixed: res.meta.fixed,
+        random: res.meta.random,
+        Q: Number(res.meta.Q.toFixed(3)),
+        I2: Number(res.meta.I2.toFixed(1)),
+        tau2: Number(res.meta.tau2.toFixed(5)),
+        tau: Number(res.meta.tau.toFixed(4)),
+        empiricalNull: res.empNull,
+        calibratedRandom: res.calRandom,
+        calibrationScope: res.calibrationScope,
+      });
+    }
+
+    if (!groupSummaries.length) {
+      throw new Error('No valid target estimates (finite log_rr and positive se_log_rr) found.');
+    }
+
+    const primary = groupSummaries[0];
+    const allDistinctSites = new Set(activeTargets.map(e => e.siteName));
+    const ncRows = activeNegs.map(e => {
+      const rr = Math.exp(e.logRr);
+      const lo = Math.exp(e.logRr - Z_95 * e.se);
+      const hi = Math.exp(e.logRr + Z_95 * e.se);
+      const uP = normalTwoSidedP(e.logRr / e.se);
+      const perSiteNull = perSiteNullByAnalysisSite.get(`${e.comparison ?? ''}\u0000${e.analysis ?? ''}\u0000${e.siteName}`);
+      const ownNull = perSiteNull ?? ncNullByAnalysis.get(`${e.comparison ?? ''}\u0000${e.analysis ?? ''}`) ?? null;
+      const cP = ownNull ? calibrateEstimate(e.logRr, e.se, ownNull).p : null;
+      return [
+        e.outcome,
+        e.siteName,
+        Number(rr.toFixed(3)),
+        Number(lo.toFixed(3)),
+        Number(hi.toFixed(3)),
+        fmtP(uP),
+        cP !== null ? fmtP(cP) : '—',
+      ];
+    });
+
+    const dupWarn = duplicateSiteGroups > 0
+      ? ` Warning: ${duplicateSiteGroups} group(s) contain multiple rows from the same site.`
+      : '';
+    const uncalSummary = uncalibratedGroupNotes.length > 0
+      ? ` ${uncalibratedGroupNotes.slice(0, 5).join('; ')}${uncalibratedGroupNotes.length > 5 ? `; and ${uncalibratedGroupNotes.length - 5} more` : ''}.`
+      : '';
+    const labelKindWarn = anyUnjudgeableNcLabel
+      ? ' Analysis/comparison label kinds differed between targets and negative controls (ID vs name), so analysis matching could not be judged; negative controls were retained.'
+      : '';
+
+    return {
+      headers,
+      rows,
+      count: rows.length,
+      csv: toCsv(headers, rows, { spreadsheetSafe: true }),
+      transferCsv: toCsv(headers, rows, { spreadsheetSafe: false }),
+      negativeControlsCsv: ncRows.length ? toCsv(ncHeaders, ncRows, { spreadsheetSafe: true }) : '',
+      stats: {
+        'Groups Pooled': groupSummaries.length,
+        'Contributing Sites': allDistinctSites.size,
+        'Primary Group': `${primary.label} (k=${primary.k})`,
+        'Random-Effects RR': `${primary.random.rr.toFixed(2)} (${primary.random.lower.toFixed(2)}–${primary.random.upper.toFixed(2)})`,
+        'Negative Controls': String(activeNegs.length),
+        'Calibrated RR (p)': primary.calibratedRandom
+          ? `${primary.calibratedRandom.rr.toFixed(2)} (${primary.calibratedRandom.lower.toFixed(2)}–${primary.calibratedRandom.upper.toFixed(2)}; p=${fmtP(primary.calibratedRandom.p)})`
+          : '—',
+      },
+      details: {
+        mode,
+        calibrationScope: primary.calibrationScope,
+        groupCount: groupSummaries.length,
+        distinctSites: allDistinctSites.size,
+        k: primary.k,
+        fixed: primary.fixed,
+        random: primary.random,
+        Q: primary.Q,
+        I2: primary.I2,
+        tau2: primary.tau2,
+        tau: primary.tau,
+        empiricalNull: primary.empiricalNull,
+        calibratedRandom: primary.calibratedRandom,
+        groups: groupSummaries,
+        anyLocalSup,
+        minCellCount,
+        table: ncRows.length ? { headers: ncHeaders, rows: ncRows, count: ncRows.length } : null,
+      },
+      plot: {
+        kind: 'forest',
+        title: `Meta-analysis by outcome/analysis (${groupSummaries.length} groups, RE)`,
+        xLabel: 'Rate / Risk Ratio (log scale, dashed line = 1.0)',
+        items: forestItems,
+      },
+      note: `Detected ${groupSummaries.length} distinct outcome/analysis groups across ${allDistinctSites.size} unique sites (${activeTargets.length} site estimates); pooled each group separately via DerSimonian–Laird random-effects meta-analysis rather than combining across outcomes. Primary group "${primary.label}" (k=${primary.k}): RR ${primary.random.rr.toFixed(2)} (95% CI ${primary.random.lower.toFixed(2)}–${primary.random.upper.toFixed(2)}, I² = ${primary.I2.toFixed(1)}%).${dupWarn}${uncalSummary}${labelKindWarn}${activeNegs.length < 3 ? ' Add >= 3 negative controls to enable OHDSI empirical calibration.' : ''}`,
+    };
+  }
+
+  const singleGrp = targetGroups[0];
+  const { negs: singleMatchedNegs, unjudgeableLabelKind: singleUnjudgeableLabel } = selectGroupNegativeControls(singleGrp, activeNegs);
+  const singleRes = calibrateGroup(activeTargets, singleMatchedNegs);
+  if (!singleRes) {
+    throw new Error('No valid target estimates (finite log_rr and positive se_log_rr) found.');
+  }
+  const { meta, empNull, calRandom, calibrationScope, canCalibratePerSite, ncsBySite } = singleRes;
+  const distinctSingleSites = new Set(activeTargets.map(e => e.siteName));
+  const singleDupWarn = activeTargets.length > distinctSingleSites.size
+    ? ` Warning: ${activeTargets.length} rows span only ${distinctSingleSites.size} unique site(s); duplicate site estimates are not independent.`
+    : '';
+  const singleUncalNote = activeNegs.length > 0 && singleMatchedNegs.length < 3
+    ? ` Not calibrated: only ${singleMatchedNegs.length} negative controls for this analysis.`
+    : '';
+  const singleLabelKindWarn = singleUnjudgeableLabel
+    ? ' Analysis/comparison label kinds differed between targets and negative controls (ID vs name), so analysis matching could not be judged; negative controls were retained.'
+    : '';
+
   const rows = [];
   const forestItems = [];
 
@@ -567,11 +1072,11 @@ export function runMetaCalibration(bundle, params = {}) {
     const lo = Math.exp(e.logRr - Z_95 * e.se);
     const hi = Math.exp(e.logRr + Z_95 * e.se);
     const p = normalTwoSidedP(e.logRr / e.se);
-    rows.push(fmtRow('Site estimate', e.siteName, e.outcome, { logRr: e.logRr, se: e.se, rr, lower: lo, upper: hi, p }, 'Uncalibrated'));
+    rows.push(fmtRow('Site estimate', e.siteName, e.groupLabel ?? e.outcome, { logRr: e.logRr, se: e.se, rr, lower: lo, upper: hi, p }, 'Uncalibrated'));
     forestItems.push({ label: e.siteName, estimate: rr, lower: lo, upper: hi, summary: false });
   }
 
-  const primaryOutcome = activeTargets[0]?.outcome ?? 'Primary outcome';
+  const primaryOutcome = singleGrp?.label ?? activeTargets[0]?.outcome ?? 'Primary outcome';
   rows.push(fmtRow('Pooled (Fixed)', 'Fixed-effect IVW', primaryOutcome, meta.fixed, `k=${meta.k}`));
   rows.push(fmtRow('Pooled (Random)', 'DerSimonian–Laird RE', primaryOutcome, meta.random, `I²=${meta.I2.toFixed(1)}%, τ=${meta.tau.toFixed(3)}`));
   forestItems.push({ label: 'Pooled (Random-effects)', estimate: meta.random.rr, lower: meta.random.lower, upper: meta.random.upper, summary: true });
@@ -584,13 +1089,20 @@ export function runMetaCalibration(bundle, params = {}) {
     forestItems.push({ label: 'Calibrated (Empirical Null)', estimate: calRandom.rr, lower: calRandom.lower, upper: calRandom.upper, summary: true });
   }
 
-  const ncHeaders = ['negative_control', 'site', 'rr', 'ci_95_lower', 'ci_95_upper', 'uncal_p', 'cal_p'];
+  const matchedNcSet = new Set(singleMatchedNegs);
   const ncRows = activeNegs.map(e => {
     const rr = Math.exp(e.logRr);
     const lo = Math.exp(e.logRr - Z_95 * e.se);
     const hi = Math.exp(e.logRr + Z_95 * e.se);
     const uP = normalTwoSidedP(e.logRr / e.se);
-    const nullToUse = canCalibratePerSite ? fitEmpiricalNull(ncsBySite.get(e.siteName)) : empNull;
+    let nullToUse = null;
+    if (matchedNcSet.has(e) && canCalibratePerSite) {
+      nullToUse = fitEmpiricalNull(ncsBySite.get(e.siteName));
+    } else if (matchedNcSet.has(e) && empNull) {
+      nullToUse = empNull;
+    } else {
+      nullToUse = ncNullByAnalysis.get(`${e.comparison ?? ''}\u0000${e.analysis ?? ''}`) ?? null;
+    }
     const cP = nullToUse ? calibrateEstimate(e.logRr, e.se, nullToUse).p : null;
     return [
       e.outcome,
@@ -614,13 +1126,18 @@ export function runMetaCalibration(bundle, params = {}) {
       'Sites Pooled (k)': meta.k,
       'Random-Effects RR': `${meta.random.rr.toFixed(2)} (${meta.random.lower.toFixed(2)}–${meta.random.upper.toFixed(2)})`,
       'Heterogeneity (I² / τ)': `${meta.I2.toFixed(1)}% / ${meta.tau.toFixed(3)}`,
-      'Negative Controls': String(activeNegs.length),
+      'Negative Controls': singleMatchedNegs.length === activeNegs.length
+        ? String(singleMatchedNegs.length)
+        : `${singleMatchedNegs.length} matched (${activeNegs.length} total)`,
       'Empirical Null (μ / σ)': empNull ? `${empNull.mu.toFixed(3)} / ${empNull.sigma.toFixed(3)}` : 'Need >= 3 NCs',
       'Calibrated RR (p)': calRandom ? `${calRandom.rr.toFixed(2)} (${calRandom.lower.toFixed(2)}–${calRandom.upper.toFixed(2)}; p=${fmtP(calRandom.p)})` : '—',
     },
     details: {
       mode,
       calibrationScope,
+      groupCount: 1,
+      distinctSites: distinctSingleSites.size,
+      matchingNegativeControls: singleMatchedNegs.length,
       k: meta.k,
       fixed: meta.fixed,
       random: meta.random,
@@ -640,6 +1157,6 @@ export function runMetaCalibration(bundle, params = {}) {
       xLabel: 'Rate / Risk Ratio (log scale, dashed line = 1.0)',
       items: forestItems,
     },
-    note: `Pooled ${meta.k} estimate(s) via inverse-variance fixed & DerSimonian–Laird random-effects meta-analysis (I² = ${meta.I2.toFixed(1)}%).${calRandom ? ` Applied OHDSI empirical calibration (${calibrationScope}; ${activeNegs.length} negative controls${empNull ? `, μ = ${empNull.mu.toFixed(3)}, σ = ${empNull.sigma.toFixed(3)}` : ''}).` : ' Add >= 3 negative controls to enable OHDSI empirical calibration.'}${mode === 'local-omop-cdm' ? ' Local CDM mode is an unadjusted single-database demonstration across calendar-era strata (disjoint ever-exposed arms without washout); upload per-database estimate CSVs for formal federated network synthesis.' : ''}`,
+    note: `Pooled ${meta.k} estimate(s) via inverse-variance fixed & DerSimonian–Laird random-effects meta-analysis (I² = ${meta.I2.toFixed(1)}%).${singleDupWarn}${calRandom ? ` Applied OHDSI empirical calibration (${calibrationScope}; ${singleMatchedNegs.length} negative controls${empNull ? `, μ = ${empNull.mu.toFixed(3)}, σ = ${empNull.sigma.toFixed(3)}` : ''}).` : (singleUncalNote || ' Add >= 3 negative controls to enable OHDSI empirical calibration.')}${singleLabelKindWarn}${mode === 'local-omop-cdm' ? ' Local CDM mode is an unadjusted single-database demonstration across calendar-era strata (disjoint ever-exposed arms without washout); upload per-database estimate CSVs for formal federated network synthesis.' : ''}`,
   };
 }
