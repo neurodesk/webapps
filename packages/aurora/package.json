@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/aurora",
-  "version": "0.1.20261126",
+  "version": "0.2.20261226",
   "description": "BrainLes AURORA brain metastasis segmentation (MONAI BasicUNet) for browsers and command line",
   "type": "module",
   "license": "Apache-2.0",

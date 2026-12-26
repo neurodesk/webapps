@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/gliomoda",
-  "version": "0.2.20261219",
+  "version": "0.3.20261226",
   "description": "GlioMODA glioma segmentation (nnU-Net) for browsers and command line",
   "type": "module",
   "license": "Apache-2.0",
