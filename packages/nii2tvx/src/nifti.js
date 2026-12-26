@@ -472,12 +472,16 @@ export function prepareLesionNifti(bytes, targetGrid = null) {
   }
 
   let thresholded = false;
+  let writtenCount = 0;
   const binary = new Uint8Array(parsed.data.length);
   if (info.kind === 'probabilistic') {
     thresholded = true;
     for (let i = 0; i < parsed.data.length; i += 1) {
       const v = parsed.data[i];
-      if (Number.isFinite(v) && v > 0.5) binary[i] = 1;
+      if (Number.isFinite(v) && v > 0.5) {
+        binary[i] = 1;
+        writtenCount += 1;
+      }
     }
     warnings.push(
       `Non-binary lesion map (${info.minFinite.toFixed(2)} to ${info.maxPositive.toFixed(2)}); thresholded at > 0.5 (${info.aboveHalf.toLocaleString()} of ${info.nonZeroCount.toLocaleString()} non-zero voxels kept).`,
@@ -485,7 +489,10 @@ export function prepareLesionNifti(bytes, targetGrid = null) {
   } else if (info.kind === 'binary' || info.kind === 'discrete') {
     for (let i = 0; i < parsed.data.length; i += 1) {
       const v = parsed.data[i];
-      if (Number.isFinite(v) && Math.round(v) > 0) binary[i] = 1;
+      if (Number.isFinite(v) && v > 1e-4) {
+        binary[i] = 1;
+        writtenCount += 1;
+      }
     }
     if (info.kind === 'discrete') {
       const labelText = info.labels.length <= 16
@@ -495,6 +502,10 @@ export function prepareLesionNifti(bytes, targetGrid = null) {
         `Lesion mask contains multiple discrete labels (${labelText}); all non-zero labels were included.`,
       );
     }
+  }
+
+  if (info.kind === 'empty' || writtenCount === 0) {
+    warnings.push('The lesion mask has no lesion voxels; every bundle is scored 0.');
   }
 
   if (info.nanCount > 0) {

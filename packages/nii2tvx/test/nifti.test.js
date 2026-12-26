@@ -215,3 +215,46 @@ test('prepareLesionNifti keeps background zero under nibabel int16 scl_slope/scl
   for (const v of outNib.data) if (v > 0) fgNib += 1;
   assert.equal(fgNib, 2);
 });
+
+test('prepareLesionNifti keeps sub-0.5 single-value masks', () => {
+  const nvox = 6 * 5 * 4;
+  // Binary 0/1 mask scaled by slope 0.0039 -> single positive value 0.0039 (< 0.5).
+  const u8Vals = new Uint8Array(nvox);
+  for (let i = 0; i < 15; i += 1) u8Vals[i] = 1;
+  const sloped = prepareLesionNifti(
+    buildNifti1({ datatype: 2, values: u8Vals, sclSlope: 0.0039, sclInter: 0 }),
+    LAS_GRID,
+  );
+  assert.equal(sloped.info.kind, 'binary');
+  const outSloped = parseNifti1(sloped.nii);
+  let fgSloped = 0;
+  for (const v of outSloped.data) if (v > 0) fgSloped += 1;
+  assert.equal(fgSloped, 15);
+
+  // Float mask with single lesion value 0.4 (< 0.5) keeps all lesion voxels.
+  const f4 = new Float32Array(nvox);
+  for (let i = 0; i < 12; i += 1) f4[i] = 0.4;
+  const float04 = prepareLesionNifti(
+    buildNifti1({ datatype: 16, values: f4 }),
+    LAS_GRID,
+  );
+  assert.equal(float04.info.kind, 'binary');
+  const out04 = parseNifti1(float04.nii);
+  let fg04 = 0;
+  for (const v of out04.data) if (v > 0) fg04 += 1;
+  assert.equal(fg04, 12);
+});
+
+test('prepareLesionNifti warns on empty masks while keeping zero output', () => {
+  const nvox = 6 * 5 * 4;
+  const empty = prepareLesionNifti(
+    buildNifti1({ datatype: 2, values: new Uint8Array(nvox) }),
+    LAS_GRID,
+  );
+  assert.equal(empty.info.kind, 'empty');
+  assert.ok(empty.warnings.some((w) => /no lesion voxels/i.test(w)));
+  const outEmpty = parseNifti1(empty.nii);
+  let fgEmpty = 0;
+  for (const v of outEmpty.data) if (v > 0) fgEmpty += 1;
+  assert.equal(fgEmpty, 0);
+});

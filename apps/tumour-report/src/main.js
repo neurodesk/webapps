@@ -851,12 +851,14 @@ const automation = registerAppAutomation({
       if (typeof parameters.skullStripped === "boolean") $("skullStripped").checked = parameters.skullStripped;
       if (parameters.maskLabels !== undefined && parameters.maskLabels !== null && parameters.maskLabels !== "") {
         const parsedLabels = parseMaskLabelsChoice(parameters.maskLabels);
-        const choice = parsedLabels === "all" ? "all" : parsedLabels.join(",");
-        const select = $("maskLabels");
-        if (!Array.from(select.options).some((opt) => opt.value === choice)) {
-          select.add(new Option(choice === "all" ? "All non-zero labels" : `Labels ${choice}`, choice));
+        if (parsedLabels !== null) {
+          const choice = parsedLabels === "all" ? "all" : parsedLabels.join(",");
+          const select = $("maskLabels");
+          if (!Array.from(select.options).some((opt) => opt.value === choice)) {
+            select.add(new Option(choice === "all" ? "All non-zero labels" : `Labels ${choice}`, choice));
+          }
+          select.value = choice;
         }
-        select.value = choice;
       }
       if (parameters.backend) $("backend").value = parameters.backend;
       refreshControls();

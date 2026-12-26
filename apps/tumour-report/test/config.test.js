@@ -111,6 +111,8 @@ test("maskLabelOptions offers BraTS tumour core 1+3 and explicit label choices f
   assert.deepEqual(parseMaskLabelsChoice("1,3"), [1, 3]);
   assert.equal(parseMaskLabelsChoice("all"), "all");
   assert.equal(parseMaskLabelsChoice(""), null);
+  assert.equal(parseMaskLabelsChoice("   "), null);
+  assert.equal(parseMaskLabelsChoice([]), null);
   assert.throws(() => parseMaskLabelsChoice("1,3a"), /Invalid mask label "3a"/);
   assert.throws(() => parseMaskLabelsChoice("1,0"), /Invalid mask label "0"/);
   assert.throws(() => parseMaskLabelsChoice("1,"), /Invalid mask label ""/);
