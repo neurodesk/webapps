@@ -258,58 +258,105 @@ function pickFirstCell(row, colSpecs) {
 }
 
 /**
- * Accumulate normalizedId -> Set<name> pairs across rows from one or more tables.
+ * Create an accumulator tracking both ID -> Set<name> (for blank-name fallback) and
+ * (site, name) -> Set<ID> (to detect names that map to 2+ distinct IDs within one site).
  */
-export function collectIdNameCandidates(candidates, rows, idCols, nameCols) {
+export function createEntityNameState() {
+  return { namesById: new Map(), idsBySiteName: new Map() };
+}
+
+/**
+ * Accumulate ID/name pairs across rows from one or more tables.
+ */
+export function collectEntityNameStats(state, rows, idCols, nameCols, getSiteKey = null) {
   if (!idCols.length || !nameCols.length) return;
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
     const idHit = pickFirstCell(row, idCols);
     const nameHit = pickFirstCell(row, nameCols);
     if (!idHit || !nameHit) continue;
     const normId = normalizeId(idHit.raw) ?? idHit.raw;
-    let names = candidates.get(normId);
+    const name = nameHit.raw;
+    let names = state.namesById.get(normId);
     if (!names) {
       names = new Set();
-      candidates.set(normId, names);
+      state.namesById.set(normId, names);
     }
-    names.add(nameHit.raw);
+    names.add(name);
+    if (getSiteKey) {
+      const siteKey = getSiteKey(row, i);
+      const snKey = `${siteKey}\u0000${name}`;
+      let ids = state.idsBySiteName.get(snKey);
+      if (!ids) {
+        ids = new Set();
+        state.idsBySiteName.set(snKey, ids);
+      }
+      ids.add(normId);
+    }
   }
 }
 
 /**
- * Convert a candidate Map<normalizedId, Set<name>> into Map<normalizedId, uniqueName>,
- * omitting any ID that maps to 2+ distinct names so blank-name rows fall back to the ID safely.
+ * Finalize a unique ID -> name map (omitting IDs with 2+ distinct names) and the set of names
+ * that are ambiguous within at least one site (2+ distinct IDs sharing one name at the same site).
  */
-export function finalizeUniqueIdNameMap(candidates) {
-  const unique = new Map();
-  for (const [id, names] of candidates.entries()) {
+export function finalizeEntityNameLookup(state) {
+  const nameById = new Map();
+  for (const [id, names] of state.namesById.entries()) {
     if (names.size === 1) {
-      unique.set(id, [...names][0]);
+      nameById.set(id, [...names][0]);
     }
   }
-  return unique;
+  const ambiguousNames = new Set();
+  for (const [snKey, ids] of state.idsBySiteName.entries()) {
+    if (ids.size >= 2) {
+      const sep = snKey.indexOf('\u0000');
+      ambiguousNames.add(snKey.slice(sep + 1));
+    }
+  }
+  return { nameById, ambiguousNames };
 }
 
 /**
- * Build a Map<normalizedId, uniqueName> across rows for any ID that maps to exactly one non-empty name.
+ * Resolve an entity's display/group value from name and ID columns:
+ * - If a name is ambiguous within any site and the row has an ID, disambiguate as "Name (Prefix ID)".
+ * - If a name is ambiguous and the row has no ID, keep the plain name as its own group (do not guess).
+ * - If the name is blank and the row has an ID, use the unique name for that ID (disambiguated if ambiguous),
+ *   else fall back to "Prefix ID".
  */
-export function buildUniqueIdNameMap(rows, idCols, nameCols) {
-  const candidates = new Map();
-  collectIdNameCandidates(candidates, rows, idCols, nameCols);
-  return finalizeUniqueIdNameMap(candidates);
-}
-
-function resolveEntityField(row, nameCols, idCols, nameById, idPrefix) {
+export function resolveEntityField(row, nameCols, idCols, lookup, idPrefix) {
   const nameHit = pickFirstCell(row, nameCols);
-  if (nameHit) return { value: nameHit.raw, kind: 'name' };
   const idHit = pickFirstCell(row, idCols);
-  if (idHit) {
-    const normId = normalizeId(idHit.raw) ?? idHit.raw;
-    const mappedName = nameById.get(normId);
-    if (mappedName) return { value: mappedName, kind: 'name' };
-    return { value: idPrefix ? `${idPrefix} ${normId}` : normId, kind: 'id' };
+  const normId = idHit ? (normalizeId(idHit.raw) ?? idHit.raw) : '';
+  const fmtId = normId ? (idPrefix ? `${idPrefix} ${normId}` : normId) : '';
+  const nameById = lookup?.nameById;
+  const ambiguousNames = lookup?.ambiguousNames;
+
+  if (nameHit) {
+    const name = nameHit.raw;
+    if (normId && ambiguousNames?.has(name)) {
+      return { value: `${name} (${fmtId})`, kind: 'both' };
+    }
+    return { value: name, kind: normId ? 'both' : 'name' };
+  }
+  if (normId) {
+    const mappedName = nameById?.get(normId);
+    if (mappedName) {
+      if (ambiguousNames?.has(mappedName)) {
+        return { value: `${mappedName} (${fmtId})`, kind: 'both' };
+      }
+      return { value: mappedName, kind: 'both' };
+    }
+    return { value: fmtId, kind: 'id' };
   }
   return { value: '', kind: '' };
+}
+
+function combineEntityKinds(k1, k2) {
+  if (k1 === k2) return k1;
+  if (k1 === 'both') return k2 || 'both';
+  if (k2 === 'both') return k1 || 'both';
+  return 'mixed';
 }
 
 function pickEstimateColumnSpecs(columns) {
@@ -336,78 +383,79 @@ function pickEstimateColumnSpecs(columns) {
  * EvidenceSynthesis, custom CSVs) used by both Meta-Calibration and Network Aggregator.
  */
 export function resolveEstimateGroupColumns(columns, rows = []) {
-  const specs = pickEstimateColumnSpecs(columns);
-  return {
-    ...specs,
-    siteNameById: buildUniqueIdNameMap(rows, specs.siteIdCols, specs.siteNameCols),
-    outcomeNameById: buildUniqueIdNameMap(rows, specs.outcomeIdCols, specs.outcomeNameCols),
-    analysisNameById: buildUniqueIdNameMap(rows, specs.analysisIdCols, specs.analysisNameCols),
-    tcNameById: buildUniqueIdNameMap(rows, specs.tcIdCols, specs.tcNameCols),
-    targetNameById: buildUniqueIdNameMap(rows, specs.targetIdCols, specs.targetNameCols),
-    comparatorNameById: buildUniqueIdNameMap(rows, specs.comparatorIdCols, specs.comparatorNameCols),
-  };
+  return resolveEstimateGroupColumnsForTables([{ columns, rows, name: '' }])[0];
 }
 
 /**
- * Resolve column specs for multiple effect-estimate tables while sharing unique ID->name maps
- * across all tables so a site file leaving names blank still unifies with named rows from peers.
+ * Resolve column specs for one or more effect-estimate tables while sharing unique ID->name maps
+ * and within-site ambiguous-name sets across all tables.
  */
 export function resolveEstimateGroupColumnsForTables(tables) {
   const specsList = tables.map(t => pickEstimateColumnSpecs(t.columns));
-  const candSite = new Map();
-  const candOutcome = new Map();
-  const candAnalysis = new Map();
-  const candTc = new Map();
-  const candTarget = new Map();
-  const candComparator = new Map();
+  const siteState = createEntityNameState();
+  for (let i = 0; i < tables.length; i += 1) {
+    const s = specsList[i];
+    collectEntityNameStats(siteState, tables[i].rows, s.siteIdCols, s.siteNameCols);
+  }
+  const siteLookup = finalizeEntityNameLookup(siteState);
+
+  const outcomeState = createEntityNameState();
+  const analysisState = createEntityNameState();
+  const tcState = createEntityNameState();
+  const targetState = createEntityNameState();
+  const comparatorState = createEntityNameState();
+
   for (let i = 0; i < tables.length; i += 1) {
     const rows = tables[i].rows;
     const s = specsList[i];
-    collectIdNameCandidates(candSite, rows, s.siteIdCols, s.siteNameCols);
-    collectIdNameCandidates(candOutcome, rows, s.outcomeIdCols, s.outcomeNameCols);
-    collectIdNameCandidates(candAnalysis, rows, s.analysisIdCols, s.analysisNameCols);
-    collectIdNameCandidates(candTc, rows, s.tcIdCols, s.tcNameCols);
-    collectIdNameCandidates(candTarget, rows, s.targetIdCols, s.targetNameCols);
-    collectIdNameCandidates(candComparator, rows, s.comparatorIdCols, s.comparatorNameCols);
+    const fallbackSiteKey = tables[i].name ?? '';
+    const getSiteKey = row => resolveEntityField(row, s.siteNameCols, s.siteIdCols, siteLookup, '').value || fallbackSiteKey;
+    collectEntityNameStats(outcomeState, rows, s.outcomeIdCols, s.outcomeNameCols, getSiteKey);
+    collectEntityNameStats(analysisState, rows, s.analysisIdCols, s.analysisNameCols, getSiteKey);
+    collectEntityNameStats(tcState, rows, s.tcIdCols, s.tcNameCols, getSiteKey);
+    collectEntityNameStats(targetState, rows, s.targetIdCols, s.targetNameCols, getSiteKey);
+    collectEntityNameStats(comparatorState, rows, s.comparatorIdCols, s.comparatorNameCols, getSiteKey);
   }
-  const sharedMaps = {
-    siteNameById: finalizeUniqueIdNameMap(candSite),
-    outcomeNameById: finalizeUniqueIdNameMap(candOutcome),
-    analysisNameById: finalizeUniqueIdNameMap(candAnalysis),
-    tcNameById: finalizeUniqueIdNameMap(candTc),
-    targetNameById: finalizeUniqueIdNameMap(candTarget),
-    comparatorNameById: finalizeUniqueIdNameMap(candComparator),
+
+  const sharedLookups = {
+    siteLookup,
+    outcomeLookup: finalizeEntityNameLookup(outcomeState),
+    analysisLookup: finalizeEntityNameLookup(analysisState),
+    tcLookup: finalizeEntityNameLookup(tcState),
+    targetLookup: finalizeEntityNameLookup(targetState),
+    comparatorLookup: finalizeEntityNameLookup(comparatorState),
   };
-  return specsList.map(specs => ({ ...specs, ...sharedMaps }));
+  return specsList.map(specs => ({ ...specs, ...sharedLookups }));
 }
 
 /**
  * Extract normalized site, outcome, stratum, analysis and comparison fields from a row,
- * falling back from blank name cells to populated IDs (or to the unique name seen for that ID).
+ * falling back from blank name cells to populated IDs and disambiguating names that map to
+ * multiple IDs within one site.
  */
 export function extractEstimateGroupMeta(row, cols, fallbackSite) {
-  const siteEnt = resolveEntityField(row, cols.siteNameCols, cols.siteIdCols, cols.siteNameById, '');
+  const siteEnt = resolveEntityField(row, cols.siteNameCols, cols.siteIdCols, cols.siteLookup, '');
   const siteName = siteEnt.value || fallbackSite;
 
-  const outcomeEnt = resolveEntityField(row, cols.outcomeNameCols, cols.outcomeIdCols, cols.outcomeNameById, 'Outcome');
+  const outcomeEnt = resolveEntityField(row, cols.outcomeNameCols, cols.outcomeIdCols, cols.outcomeLookup, 'Outcome');
   let outcome = outcomeEnt.value;
 
   const stratumHit = pickFirstCell(row, cols.stratumCols);
   const stratum = stratumHit ? stratumHit.raw : '';
 
-  const analysisEnt = resolveEntityField(row, cols.analysisNameCols, cols.analysisIdCols, cols.analysisNameById, 'Analysis');
+  const analysisEnt = resolveEntityField(row, cols.analysisNameCols, cols.analysisIdCols, cols.analysisLookup, 'Analysis');
   const analysis = analysisEnt.value;
   const analysisKind = analysisEnt.kind;
 
-  const tcEnt = resolveEntityField(row, cols.tcNameCols, cols.tcIdCols, cols.tcNameById, 'TC');
+  const tcEnt = resolveEntityField(row, cols.tcNameCols, cols.tcIdCols, cols.tcLookup, 'TC');
   let comparison = tcEnt.value;
   let comparisonKind = tcEnt.kind;
   if (!comparison) {
-    const targetEnt = resolveEntityField(row, cols.targetNameCols, cols.targetIdCols, cols.targetNameById, '');
-    const compEnt = resolveEntityField(row, cols.comparatorNameCols, cols.comparatorIdCols, cols.comparatorNameById, '');
+    const targetEnt = resolveEntityField(row, cols.targetNameCols, cols.targetIdCols, cols.targetLookup, '');
+    const compEnt = resolveEntityField(row, cols.comparatorNameCols, cols.comparatorIdCols, cols.comparatorLookup, '');
     if (targetEnt.value && compEnt.value) {
       comparison = `${targetEnt.value} vs ${compEnt.value}`;
-      comparisonKind = targetEnt.kind === compEnt.kind ? targetEnt.kind : 'mixed';
+      comparisonKind = combineEntityKinds(targetEnt.kind, compEnt.kind);
     } else if (!outcome && !analysis && !stratum && targetEnt.value) {
       outcome = targetEnt.kind === 'id' ? `Target ${targetEnt.value}` : targetEnt.value;
     }
@@ -749,12 +797,13 @@ export function runMetaCalibration(bundle, params = {}) {
   // falling back to controls from a different analysis/comparison). When targets and controls
   // carry incompatible label kinds (e.g. analysis_id vs analysis_name), matching cannot be
   // judged so controls are retained and the report notes the mismatch.
+  const isUnjudgeablePair = (k1, k2) => (k1 === 'id' && k2 === 'name') || (k1 === 'name' && k2 === 'id');
   const selectGroupNegativeControls = (grp, allNegs) => {
     let unjudgeableLabelKind = false;
     const matched = [];
     for (const nc of allNegs) {
-      const compDiffKind = Boolean(grp.comparisonKind && nc.comparisonKind && grp.comparisonKind !== nc.comparisonKind);
-      const analysisDiffKind = Boolean(grp.analysisKind && nc.analysisKind && grp.analysisKind !== nc.analysisKind);
+      const compDiffKind = isUnjudgeablePair(grp.comparisonKind, nc.comparisonKind);
+      const analysisDiffKind = isUnjudgeablePair(grp.analysisKind, nc.analysisKind);
       if (compDiffKind || analysisDiffKind) {
         unjudgeableLabelKind = true;
       }

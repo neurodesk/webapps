@@ -1088,3 +1088,104 @@ test('network-aggregator counts distinct censored sites separately from censored
   assert.equal(twoSitesRes.rows[0][1], 2);
   assert.equal(twoSitesRes.rows[0][2], 2);
 });
+
+test('meta-calibration and network-aggregator disambiguate names shared by multiple IDs within one site while keeping site-local IDs pooled by name', async () => {
+  // Same analysis_name "Cox" for analysis_id 1 and 2 within one site -> separate groups in both apps
+  const ambigAnalysisCsv = [
+    'site,analysis_id,analysis_name,outcome_name,log_rr,se_log_rr',
+    'A,1,Cox,MI,0,0.1',
+    'B,1,Cox,MI,0,0.1',
+    'A,2,Cox,MI,1,0.1',
+    'B,2,Cox,MI,1,0.1',
+  ].join('\n');
+  const ambigBundle = await loadOmopFiles([makeFile('ambig_analysis.csv', ambigAnalysisCsv)]);
+
+  const metaRes = runMetaCalibration(ambigBundle, { minCellCount: 0 });
+  assert.equal(metaRes.details.groupCount, 2);
+  assert.equal(metaRes.rows[0][2], 'MI · Cox (Analysis 1)');
+  assert.ok(Math.abs(metaRes.rows[0][3] - 1) < 0.01);
+  assert.equal(metaRes.rows[1][2], 'MI · Cox (Analysis 2)');
+  assert.ok(Math.abs(metaRes.rows[1][3] - Math.exp(1)) < 0.01);
+
+  const netRes = runNetworkAggregator(ambigBundle, { model: 'random' });
+  assert.equal(netRes.rows.length, 2);
+  assert.equal(netRes.rows[0][0], 'MI · Cox (Analysis 1)');
+  assert.equal(netRes.rows[0][3], '1.000');
+  assert.equal(netRes.rows[1][0], 'MI · Cox (Analysis 2)');
+  assert.equal(netRes.rows[1][3], '2.718');
+
+  // Ambiguous analysis names with 3 NCs each -> each analysis gets its own empirical null
+  const ambigNcCsv = [
+    'site,analysis_id,analysis_name,outcome_name,estimate_type,log_rr,se_log_rr',
+    'A,1,Cox,MI,target,0,0.1',
+    'B,1,Cox,MI,target,0,0.1',
+    'A,2,Cox,MI,target,0,0.1',
+    'B,2,Cox,MI,target,0,0.1',
+    'A,1,Cox,NC1a,negative_control,-0.02,0.1',
+    'A,1,Cox,NC1b,negative_control,0.00,0.1',
+    'A,1,Cox,NC1c,negative_control,0.02,0.1',
+    'A,2,Cox,NC2a,negative_control,0.40,0.1',
+    'A,2,Cox,NC2b,negative_control,0.50,0.1',
+    'A,2,Cox,NC2c,negative_control,0.60,0.1',
+  ].join('\n');
+  const ambigNcRes = runMetaCalibration(await loadOmopFiles([makeFile('ambig_nc.csv', ambigNcCsv)]), { minCellCount: 0 });
+  assert.equal(ambigNcRes.details.groups.length, 2);
+  const g1 = ambigNcRes.details.groups.find(g => g.label === 'MI · Cox (Analysis 1)');
+  const g2 = ambigNcRes.details.groups.find(g => g.label === 'MI · Cox (Analysis 2)');
+  assert.ok(g1?.calibratedRandom && g2?.calibratedRandom);
+  assert.ok(Math.abs(g1.calibratedRandom.rr - 1.0) < 0.02, 'Analysis 1 should calibrate against near-zero null');
+  assert.ok(Math.abs(g2.calibratedRandom.rr - Math.exp(-0.5)) < 0.02, 'Analysis 2 should calibrate against 0.5 null');
+
+  // Ambiguous comparison text with target_comparator_id 1 vs 2 within one site
+  const ambigTcCsv = [
+    'site,target_comparator_id,comparison,outcome_name,log_rr,se_log_rr',
+    'A,1,X vs Y,MI,0,0.1',
+    'A,2,X vs Y,MI,1,0.1',
+  ].join('\n');
+  const ambigTcNet = runNetworkAggregator(await loadOmopFiles([makeFile('ambig_tc.csv', ambigTcCsv)]), { model: 'random' });
+  assert.deepEqual(ambigTcNet.rows.map(r => r[0]), ['X vs Y (TC 1) · MI', 'X vs Y (TC 2) · MI']);
+
+  // Ambiguous name + a site having only the plain name (no ID) stays its own group without guessing
+  const missingIdCsv = [
+    'site,analysis_id,analysis_name,outcome_name,log_rr,se_log_rr',
+    'A,1,Cox,MI,0,0.1',
+    'A,2,Cox,MI,1,0.1',
+    'B,1,,MI,0,0.1',
+    'C,,Cox,MI,0.5,0.1',
+  ].join('\n');
+  const missingIdNet = runNetworkAggregator(await loadOmopFiles([makeFile('ambig_missing_id.csv', missingIdCsv)]), { model: 'random' });
+  assert.deepEqual(missingIdNet.rows.map(r => r[0]), ['MI · Cox (Analysis 1)', 'MI · Cox (Analysis 2)', 'MI · Cox']);
+  assert.equal(missingIdNet.rows[0][1], 2, 'Blank-name row with analysis_id=1 should unify with Cox (Analysis 1)');
+  assert.equal(missingIdNet.rows[2][1], 1, 'Row with ambiguous name and no ID must stay its own group');
+
+  // Control: site-local IDs differing ONLY BETWEEN sites must still pool by name
+  const siteLocalCsv = [
+    'site,outcome_id,outcome_name,log_rr,se_log_rr',
+    'A,1,MI,0.2,0.1',
+    'B,77,MI,0.4,0.1',
+  ].join('\n');
+  const siteLocalBundle = await loadOmopFiles([makeFile('site_local.csv', siteLocalCsv)]);
+  const siteLocalNet = runNetworkAggregator(siteLocalBundle, { model: 'random' });
+  assert.equal(siteLocalNet.rows.length, 1);
+  assert.equal(siteLocalNet.rows[0][0], 'MI');
+  assert.equal(siteLocalNet.rows[0][1], 2);
+  const siteLocalMeta = runMetaCalibration(siteLocalBundle, { minCellCount: 0 });
+  assert.equal(siteLocalMeta.details.groupCount, 1);
+  assert.equal(siteLocalMeta.details.k, 2);
+
+  // Incidence aggregator: disambiguate within-site ambiguous cohort/outcome names, keep plain name when ID missing, and pool site-local IDs
+  const irAmbigCsv = [
+    'site,cohort_id,cohort_name,outcome_id,outcome_name,cases,person_years',
+    'A,10,T2DM,100,MI,10,1000',
+    'A,20,T2DM,100,MI,90,1000',
+    'B,,T2DM,200,MI,30,1000',
+  ].join('\n');
+  const irAmbigRes = runNetworkAggregator(await loadOmopFiles([makeFile('ir_ambig.csv', irAmbigCsv)]), { minCellCount: 0 });
+  assert.deepEqual(
+    irAmbigRes.rows.map(r => r[0]),
+    ['T2DM (Cohort 10) · MI', 'T2DM (Cohort 20) · MI', 'T2DM · MI'],
+  );
+  assert.equal(irAmbigRes.rows[0][5], '10.00');
+  assert.equal(irAmbigRes.rows[1][5], '90.00');
+  assert.equal(irAmbigRes.rows[2][5], '30.00');
+});

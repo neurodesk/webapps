@@ -16,10 +16,12 @@
 
 import { tableAccessor } from './loader.js';
 import {
-  collectIdNameCandidates,
+  collectEntityNameStats,
+  createEntityNameState,
   extractEstimateGroupMeta,
-  finalizeUniqueIdNameMap,
+  finalizeEntityNameLookup,
   formatEstimateGroupLabel,
+  resolveEntityField,
   resolveEstimateGroupColumnsForTables,
 } from './meta-calibration.js';
 import {
@@ -659,26 +661,6 @@ function findAllColSpecs(columns, candidates, isId) {
   return out;
 }
 
-function firstNonEmptyFromSpecs(row, specs) {
-  for (const s of specs) {
-    if (hasCellVal(row[s.idx])) return { raw: String(row[s.idx]).trim(), name: s.name, isId: s.isId };
-  }
-  return null;
-}
-
-function resolveIrEntity(row, nameSpecs, idSpecs, nameById, idPrefix) {
-  const nameHit = firstNonEmptyFromSpecs(row, nameSpecs);
-  if (nameHit) return nameHit.raw;
-  const idHit = firstNonEmptyFromSpecs(row, idSpecs);
-  if (idHit) {
-    const normId = normalizeId(idHit.raw) ?? idHit.raw;
-    const mappedName = nameById.get(normId);
-    if (mappedName) return mappedName;
-    return idPrefix ? `${idPrefix} ${normId}` : normId;
-  }
-  return '';
-}
-
 function runIncidenceAggregation(irTables, params) {
   const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
   const groups = new Map();
@@ -702,18 +684,24 @@ function runIncidenceAggregation(irTables, params) {
       iPy: findColumnIndex(cols, ['person_years', 'py', 'time_at_risk_years']),
     };
   });
-  const candSite = new Map();
-  const candCohort = new Map();
-  const candOutcome = new Map();
+  const siteState = createEntityNameState();
   for (let ti = 0; ti < irTables.length; ti += 1) {
     const s = irSpecs[ti];
-    collectIdNameCandidates(candSite, irTables[ti].rows, s.siteIdSpecs, s.siteNameSpecs);
-    collectIdNameCandidates(candCohort, irTables[ti].rows, s.cohortIdSpecs, s.cohortNameSpecs);
-    collectIdNameCandidates(candOutcome, irTables[ti].rows, s.outcomeIdSpecs, s.outcomeNameSpecs);
+    collectEntityNameStats(siteState, irTables[ti].rows, s.siteIdSpecs, s.siteNameSpecs);
   }
-  const siteNameById = finalizeUniqueIdNameMap(candSite);
-  const cohortNameById = finalizeUniqueIdNameMap(candCohort);
-  const outcomeNameById = finalizeUniqueIdNameMap(candOutcome);
+  const siteLookup = finalizeEntityNameLookup(siteState);
+
+  const cohortState = createEntityNameState();
+  const outcomeState = createEntityNameState();
+  for (let ti = 0; ti < irTables.length; ti += 1) {
+    const s = irSpecs[ti];
+    const fallbackSiteKey = irTables[ti].name ?? '';
+    const getSiteKey = row => resolveEntityField(row, s.siteNameSpecs, s.siteIdSpecs, siteLookup, '').value || fallbackSiteKey;
+    collectEntityNameStats(cohortState, irTables[ti].rows, s.cohortIdSpecs, s.cohortNameSpecs, getSiteKey);
+    collectEntityNameStats(outcomeState, irTables[ti].rows, s.outcomeIdSpecs, s.outcomeNameSpecs, getSiteKey);
+  }
+  const cohortLookup = finalizeEntityNameLookup(cohortState);
+  const outcomeLookup = finalizeEntityNameLookup(outcomeState);
 
   for (let ti = 0; ti < irTables.length; ti += 1) {
     const t = irTables[ti];
@@ -738,9 +726,9 @@ function runIncidenceAggregation(irTables, params) {
       const parsed = parseIncidenceCountCell(iCases >= 0 ? r[iCases] : null);
       if (!Number.isFinite(py) || py <= 0 || (!parsed.censored && !Number.isFinite(parsed.count))) continue;
 
-      const site = resolveIrEntity(r, siteNameSpecs, siteIdSpecs, siteNameById, '') || t.name;
-      const cohortPart = resolveIrEntity(r, cohortNameSpecs, cohortIdSpecs, cohortNameById, 'Cohort');
-      const outcomePart = resolveIrEntity(r, outcomeNameSpecs, outcomeIdSpecs, outcomeNameById, 'Outcome');
+      const site = resolveEntityField(r, siteNameSpecs, siteIdSpecs, siteLookup, '').value || t.name;
+      const cohortPart = resolveEntityField(r, cohortNameSpecs, cohortIdSpecs, cohortLookup, 'Cohort').value;
+      const outcomePart = resolveEntityField(r, outcomeNameSpecs, outcomeIdSpecs, outcomeLookup, 'Outcome').value;
       const stratumPart = iStratum >= 0 && hasCellVal(r[iStratum]) ? String(r[iStratum]).trim() : '';
       const agePart = iAge >= 0 && !isBlankOrAll(r[iAge]) ? String(r[iAge]).trim() : '';
       const genPart = iGen >= 0 && !isBlankOrAll(r[iGen]) ? String(r[iGen]).trim() : '';
