@@ -5,7 +5,7 @@
 // concentrations even when the fit looks good. This module ranks the
 // available basis sets for a dataset and explains each mismatch.
 
-import { fieldStrengthT, parseNucleus } from "./mrsi-analysis.js";
+import { fieldStrengthT, parseNucleus } from "./nucleus.js";
 
 // LCModel (MYBASI) warns when HZPPPM differs by 5% and stops at 20%.
 const FIELD_WARN = 0.05;
