@@ -36,7 +36,7 @@ export function encodeRgbaPng(rgba, width, height) {
 }
 
 /** Build the downloadable comparison metrics CSV table. */
-export function metricsCsv({ registration, metrics, preprocessing, settings = null }) {
+export function metricsCsv({ registration, metrics, preprocessing, settings = null, warnings = [] }) {
   const scaleFitted = Boolean(settings?.allowScale || metrics?.growthStatus === "indeterminate-scale-fitted");
   const areaLabel = scaleFitted ? "post_alignment_area_diff_pct" : "area_change_pct";
   const diceLabel = scaleFitted ? "post_alignment_shape_dice" : "dice_overlap";
@@ -81,6 +81,9 @@ export function metricsCsv({ registration, metrics, preprocessing, settings = nu
       "Similarity scaling enabled; fitted magnification can absorb real lesion growth so physical growth is indeterminate",
       "",
     ]);
+  }
+  if (Array.isArray(warnings) && warnings.length) {
+    rows.push(["alignment_warnings", warnings.join(" | "), ""]);
   }
   return formatCsv(["metric", "value", "unit"], rows);
 }

@@ -48,6 +48,173 @@ function computeSignedGradientCorrelation(bGray, fGray, width, height, validMask
   return dot / Math.sqrt(normB * normF);
 }
 
+function computePearsonNcc(bGray, fGray, validMask) {
+  let count = 0;
+  let sumB = 0;
+  let sumF = 0;
+  for (let i = 0; i < validMask.length; i++) {
+    if (!validMask[i]) continue;
+    sumB += bGray[i];
+    sumF += fGray[i];
+    count++;
+  }
+  if (count < 16) return 0;
+  const meanB = sumB / count;
+  const meanF = sumF / count;
+  let num = 0;
+  let denB = 0;
+  let denF = 0;
+  for (let i = 0; i < validMask.length; i++) {
+    if (!validMask[i]) continue;
+    const db = bGray[i] - meanB;
+    const df = fGray[i] - meanF;
+    num += db * df;
+    denB += db * db;
+    denF += df * df;
+  }
+  if (denB <= 1e-6 || denF <= 1e-6) return 0;
+  return num / Math.sqrt(denB * denF);
+}
+
+/**
+ * When either image has a dark border-connected circular/corner dermoscope vignette,
+ * build an interior verification mask eroded inward from the dark-vignette boundary
+ * so smooth lens-edge falloff cannot produce spurious alignment between unrelated lesions.
+ * Non-overlap pixels (from rectangular crops or shifts) let the flood reach a shifted
+ * dark ring, but only dark opaque pixels present in either source image count toward the
+ * 1.5% vignette threshold and seed the erosion distance.
+ * Returns null for ordinary unvignetted rectangular frames.
+ */
+function buildInteriorVerificationMask(
+  baselineRgba, bGray, followupRgba, fGray, fw, fh, transform, mutualValid, width, height,
+) {
+  const n = width * height;
+  // Border-connected luminance < 35 covering >= 1.5% of frame detects dark round dermoscope bezels
+  // (leaving normal unvignetted rectangular frames untouched); eroding inward by 12% of min(w,h)
+  // removes lens-edge falloff that caused false alignment on ISIC_0000030 vs ISIC_0000031 (see test/core.test.js).
+  const darkCutoff = 35;
+
+  // Mark pixels that are genuinely dark and opaque in baseline or in the warped follow-up image.
+  const realDark = new Uint8Array(n);
+  const cxB = (width - 1) * 0.5;
+  const cyB = (height - 1) * 0.5;
+  const cxF = (fw - 1) * 0.5;
+  const cyF = (fh - 1) * 0.5;
+  const rad = (transform.angleDeg ?? 0) * DEG_TO_RAD;
+  const scale = transform.scale ?? 1;
+  const cos = Math.cos(rad) * scale;
+  const sin = Math.sin(rad) * scale;
+  const dx = transform.dx ?? 0;
+  const dy = transform.dy ?? 0;
+  const maxU = fw - 1;
+  const maxV = fh - 1;
+
+  for (let y = 0; y < height; y++) {
+    const ry = y - cyB;
+    const row = y * width;
+    const uRow = cxF - sin * ry + dx;
+    const vRow = cyF + cos * ry + dy;
+    for (let x = 0; x < width; x++) {
+      const idx = row + x;
+      if (baselineRgba[idx * 4 + 3] >= ALPHA_VALID_THRESHOLD && bGray[idx] < darkCutoff) {
+        realDark[idx] = 1;
+        continue;
+      }
+      const rx = x - cxB;
+      const u = uRow + cos * rx;
+      const v = vRow + sin * rx;
+      if (u >= 0 && u <= maxU && v >= 0 && v <= maxV) {
+        const fi = Math.round(v) * fw + Math.round(u);
+        if (followupRgba[fi * 4 + 3] >= ALPHA_VALID_THRESHOLD && fGray[fi] < darkCutoff) {
+          realDark[idx] = 1;
+        }
+      }
+    }
+  }
+
+  // Flood from the frame border across non-overlap and real dark pixels so a shifted dark ring
+  // behind a non-overlap strip is still reached, while counting and eroding only real dark pixels.
+  const visited = new Uint8Array(n);
+  const vignette = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  let vignetteCount = 0;
+  const seed = (idx) => {
+    if (visited[idx]) return;
+    if (!mutualValid[idx] || realDark[idx]) {
+      visited[idx] = 1;
+      queue[tail++] = idx;
+      if (realDark[idx]) {
+        vignette[idx] = 1;
+        vignetteCount++;
+      }
+    }
+  };
+  for (let x = 0; x < width; x++) {
+    seed(x);
+    seed((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    seed(y * width);
+    seed(y * width + (width - 1));
+  }
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % width;
+    const y = (idx - x) / width;
+    if (x > 0) seed(idx - 1);
+    if (x + 1 < width) seed(idx + 1);
+    if (y > 0) seed(idx - width);
+    if (y + 1 < height) seed(idx + width);
+  }
+
+  // Only erode when genuine dark vignette pixels cover >= 1.5% of the frame (leaves rectangular crops untouched).
+  if (vignetteCount < n * 0.015) return null;
+
+  // 2-pass Manhattan distance transform from the dark vignette mask.
+  const inf = width + height;
+  const dist = new Int32Array(n);
+  for (let i = 0; i < n; i++) dist[i] = vignette[i] ? 0 : inf;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const idx = row + x;
+      let d = dist[idx];
+      if (x > 0 && dist[idx - 1] + 1 < d) d = dist[idx - 1] + 1;
+      if (y > 0 && dist[idx - width] + 1 < d) d = dist[idx - width] + 1;
+      dist[idx] = d;
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    const row = y * width;
+    for (let x = width - 1; x >= 0; x--) {
+      const idx = row + x;
+      let d = dist[idx];
+      if (x + 1 < width && dist[idx + 1] + 1 < d) d = dist[idx + 1] + 1;
+      if (y + 1 < height && dist[idx + width] + 1 < d) d = dist[idx + width] + 1;
+      dist[idx] = d;
+    }
+  }
+
+  const margin = Math.max(8, Math.round(Math.min(width, height) * 0.12));
+  const interior = new Uint8Array(n);
+  let mutualCount = 0;
+  let interiorCount = 0;
+  for (let i = 0; i < n; i++) {
+    if (!mutualValid[i]) continue;
+    mutualCount++;
+    if (dist[i] > margin) {
+      interior[i] = 1;
+      interiorCount++;
+    }
+  }
+  if (interiorCount < Math.max(MIN_ABS_SUPPORT, Math.round(mutualCount * 0.15))) {
+    return null;
+  }
+  return interior;
+}
+
 /**
  * Compute the minimum Pearson NCC across all RGB channels that carry non-trivial variance
  * in both aligned images. Rejects random color textures that accidentally align luminance
@@ -919,6 +1086,22 @@ export function registerImages(
   if (gradientNcc < minGradientNcc || minChNcc < minChannelNcc) {
     onProgress?.(1.0);
     return fail(LOW_CORRELATION_FAILURE_REASON);
+  }
+  const interiorMask = buildInteriorVerificationMask(
+    baselineRgba, bGray, followupRgba, fGray, fw, fh, transform, mutualValid, bw, bh,
+  );
+  if (interiorMask) {
+    const interiorNcc = computePearsonNcc(bGray, warpedGray, interiorMask);
+    const interiorGradNcc = computeSignedGradientCorrelation(bGray, warpedGray, bw, bh, interiorMask);
+    const interiorMinChNcc = computeMinChannelNcc(baselineRgba, warped.rgba, bw, bh, interiorMask);
+    if (
+      interiorNcc < minAlignedNcc
+      || interiorGradNcc < minGradientNcc
+      || interiorMinChNcc < minChannelNcc
+    ) {
+      onProgress?.(1.0);
+      return fail(LOW_CORRELATION_FAILURE_REASON);
+    }
   }
   onProgress?.(1.0);
 
