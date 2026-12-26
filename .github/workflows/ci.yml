@@ -81,11 +81,11 @@ jobs:
       easter_egg: ${{ steps.plan.outputs.easter_egg }}
       package_tests: ${{ steps.plan.outputs.package_tests }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -140,9 +140,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -189,9 +189,9 @@ jobs:
     env:
       CI_PACKAGE_SHARD: ${{ matrix.shard }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -227,13 +227,13 @@ jobs:
       max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.apps) }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: matrix.rust_wasm
         with:
           targets: wasm32-unknown-unknown
@@ -256,7 +256,7 @@ jobs:
       - name: Restore ${{ matrix.app }} Rust build cache
         id: rust-cache
         if: matrix.rust_wasm
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -267,7 +267,7 @@ jobs:
             exes/dwi/target
           key: rust-wasm-${{ matrix.app }}-${{ runner.os }}-${{ hashFiles(format('apps/{0}/**/Cargo.lock', matrix.app), 'exes/greedy/Cargo.lock', 'exes/dwi/Cargo.lock') }}
           restore-keys: rust-wasm-${{ matrix.app }}-${{ runner.os }}-
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: matrix.python_reference
         with:
           python-version: '3.13'
@@ -280,7 +280,7 @@ jobs:
       - name: Restore built WASM outputs
         id: wasm-cache
         if: matrix.rust_wasm && matrix.app != 'qsmbly'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ steps.wasm-key.outputs.paths }}
           key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
@@ -295,7 +295,7 @@ jobs:
       - name: Restore built WASM outputs for QSMbly
         id: qsmbly-wasm-cache
         if: matrix.app == 'qsmbly'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ steps.wasm-key.outputs.paths }}
           key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
@@ -304,7 +304,7 @@ jobs:
         run: pnpm --filter ${{ matrix.app }} build
       - name: Save ${{ matrix.app }} Rust build cache
         if: matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -339,9 +339,9 @@ jobs:
       # First, so the log names the apps even when a later step stops the job.
       - name: List the batch
         run: 'echo "App batch: $APPS"'
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -364,9 +364,9 @@ jobs:
       webmcp_shards: ${{ steps.check-apps.outputs.webmcp_shards }}
       agent_site_ready: ${{ steps.agent-site.outputs.ready }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -423,9 +423,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -449,9 +449,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -470,7 +470,7 @@ jobs:
         run: df -h
       - name: Restore the examples the interface audit imports
         id: example-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/example-assets
           key: example-assets-${{ hashFiles('registry/offline-assets.lock.json', 'apps/*/examples.json', 'scripts/lib/example-asset-cache.mjs') }}
@@ -483,7 +483,7 @@ jobs:
         run: df -h
       - name: Save the examples for later runs
         if: github.ref == 'refs/heads/main' && steps.example-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/example-assets
           key: ${{ steps.example-cache.outputs.cache-primary-key }}
@@ -495,7 +495,7 @@ jobs:
           EXAMPLE_ASSET_CACHE: ${{ runner.temp }}/example-assets
           INTERFACE_ARTIFACTS: interface-artifacts
           SMOKE_APPS: ${{ needs.composite-site.outputs.smoke_apps }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: interface-audit
@@ -510,9 +510,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -535,7 +535,7 @@ jobs:
           args=(--skip-build --site-dir dist --output .e2e/workspace)
           if [ -n "$SMOKE_APPS" ]; then args+=(--app "$SMOKE_APPS"); fi
           pnpm test:e2e:catalog "${args[@]}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: catalog-e2e
@@ -551,9 +551,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -584,9 +584,9 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.composite-site.outputs.webmcp_shards) }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -610,9 +610,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -643,7 +643,7 @@ jobs:
         run: pnpm test:app-handoff
       - name: Check local folder mounting, persistence, save-back, and Phase 3 integrations
         run: pnpm test:local-mounts
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: interface-elements
@@ -659,9 +659,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -683,7 +683,7 @@ jobs:
           args=(--skip-build --site-dir dist --target desktop --no-cache --output .e2e/pipeline)
           if [ -n "$AGENTIC_APPS" ]; then args+=(--app "$AGENTIC_APPS"); fi
           pnpm test:e2e:pipeline "${args[@]}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: catalog-pipeline
@@ -735,9 +735,9 @@ jobs:
         target: [desktop, phone]
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -795,7 +795,7 @@ jobs:
           args=(--skip-build --site-dir dist --target "$AGENTIC_TARGET" --shard "$AGENTIC_SHARD" --output ".e2e/agent-$AGENTIC_TARGET-${AGENTIC_SHARD%/*}")
           if [ -n "$AGENTIC_APPS" ]; then args+=(--app "$AGENTIC_APPS"); fi
           pnpm test:e2e:agent "${args[@]}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: catalog-agent-${{ matrix.target }}-${{ matrix.shard }}
@@ -807,7 +807,7 @@ jobs:
       # the newer run, and its set would replace the complete one.
       - name: Keep the recorded steps for the next run
         if: ${{ !cancelled() && steps.recorded.outputs.keep == 'true' && (github.ref_name != 'main' || !inputs.agentic_apps) }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agent-recordings-${{ matrix.target }}-${{ matrix.shard }}
           path: .e2e/cache/
@@ -827,13 +827,13 @@ jobs:
       max-parallel: ${{ fromJSON(needs.app-plan.outputs.max_parallel).browser_apps }}
       matrix: ${{ fromJSON(needs.app-plan.outputs.browser_apps) }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: matrix.rust_wasm
       - name: Install Greedy WebAssembly toolchain
         if: matrix.rust_wasm
@@ -855,7 +855,7 @@ jobs:
       - name: Restore ${{ matrix.app }} Rust build cache
         id: rust-cache
         if: matrix.rust_wasm
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -866,7 +866,7 @@ jobs:
             exes/dwi/target
           key: rust-wasm-${{ matrix.app }}-${{ runner.os }}-${{ hashFiles(format('apps/{0}/**/Cargo.lock', matrix.app), 'exes/greedy/Cargo.lock', 'exes/dwi/Cargo.lock') }}
           restore-keys: rust-wasm-${{ matrix.app }}-${{ runner.os }}-
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: matrix.python_reference
         with:
           python-version: '3.13'
@@ -887,7 +887,7 @@ jobs:
         env:
           APP: ${{ matrix.app }}
         run: node scripts/e2e-data-key.mjs "$APP" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/neurodesk-e2e-test-data
           key: e2e-test-data-${{ runner.os }}-${{ matrix.app }}-${{ steps.data.outputs.pins }}-${{ hashFiles('scripts/lib/e2e-test-data.mjs', 'scripts/e2e-data-key.mjs', 'scripts/lib/offline-inputs.mjs') }}
@@ -901,7 +901,7 @@ jobs:
       - name: Restore built WASM outputs
         id: wasm-cache
         if: matrix.rust_wasm
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ steps.wasm-key.outputs.paths }}
           key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
@@ -910,7 +910,7 @@ jobs:
         run: pnpm --filter ${{ matrix.app }} build
       - name: Save ${{ matrix.app }} Rust build cache
         if: matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -945,7 +945,7 @@ jobs:
         run: node scripts/desktop-check.mjs "$APP"
       # A failed test's error-context.md holds the page's accessibility snapshot, so
       # the status text behind a wrong example state or empty file info survives the run.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: ${{ github.job }}-${{ matrix.app }}-${{ strategy.job-index }}
@@ -969,9 +969,9 @@ jobs:
       # First, so the log names the apps even when a later step stops the job.
       - name: List the batch
         run: 'echo "App batch: $APPS"'
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -988,7 +988,7 @@ jobs:
           # As in browser-e2e, edited apps run their desktop check before they merge.
           DESKTOP_CHECK: ${{ matrix.heavy_tests && github.event_name != 'push' && github.event_name != 'schedule' && '--desktop-check' || '' }}
         run: node scripts/test-app-batch.mjs "$SUITE" $APPS $DESKTOP_CHECK
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: ${{ github.job }}-${{ strategy.job-index }}
@@ -1015,14 +1015,14 @@ jobs:
       NEURODESK_HARDWARE_GPU: '1'
       NEURODESK_HARDWARE_GPU_VENDOR: apple
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
       # SynthSR's full-volume reference comes from its native CLI.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: matrix.rust_wasm || matrix.app == 'synthsr'
       - name: Install Greedy WebAssembly toolchain
         if: matrix.rust_wasm
@@ -1036,7 +1036,7 @@ jobs:
         uses: ./.github/actions/setup-wasm-opt
       - name: Restore ${{ matrix.app }} Rust build cache
         if: matrix.rust_wasm
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -1047,7 +1047,7 @@ jobs:
             exes/dwi/target
           key: rust-wasm-${{ matrix.app }}-${{ runner.os }}-${{ hashFiles(format('apps/{0}/**/Cargo.lock', matrix.app), 'exes/greedy/Cargo.lock', 'exes/dwi/Cargo.lock') }}
           restore-keys: rust-wasm-${{ matrix.app }}-${{ runner.os }}-
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: matrix.python_reference
         with:
           python-version: '3.13'
@@ -1067,7 +1067,7 @@ jobs:
         env:
           APP: ${{ matrix.app }}
         run: node scripts/e2e-data-key.mjs "$APP" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cache/neurodesk-e2e-test-data
@@ -1089,7 +1089,7 @@ jobs:
           # Pure-CPU @heavy tests already run in browser-e2e on Linux when this app was edited.
           NEURODESK_E2E_SKIP_CPU_OWNED: ${{ matrix.heavy_tests && (github.event.schedule == '23 3 * * 1-6' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '' }}
         run: pnpm --filter ${{ matrix.app }} test:e2e
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: gpu-e2e-${{ matrix.app }}
@@ -1107,9 +1107,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm

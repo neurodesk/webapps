@@ -7,12 +7,12 @@ runs:
     # so pull requests never crowd out Rust and reference-data caches under the 10 GB limit.
     - name: Restore Turborepo build cache
       id: turbo-cache
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: .turbo
         key: turbo-ci-${{ runner.os }}-${{ github.sha }}
         restore-keys: turbo-ci-${{ runner.os }}-
-    - uses: dtolnay/rust-toolchain@stable
+    - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       with:
         targets: wasm32-unknown-unknown
     - name: Install pinned nightly toolchain
@@ -30,7 +30,7 @@ runs:
       run: node scripts/wasm-cache-key.mjs
     - name: Restore built WASM outputs
       id: wasm-cache
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.wasm-key.outputs.paths }}
         key: wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}
@@ -44,7 +44,7 @@ runs:
       run: node scripts/wasm-cache-key.mjs --check-complete
     - name: Save built WASM outputs
       if: github.ref == 'refs/heads/main' && steps.wasm-cache.outputs.cache-hit != 'true' && steps.wasm-complete.outputs.complete == 'true'
-      uses: actions/cache/save@v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.wasm-key.outputs.paths }}
         key: ${{ steps.wasm-cache.outputs.cache-primary-key }}
@@ -57,7 +57,7 @@ runs:
       run: node scripts/prune-turbo-cache.mjs
     - name: Save Turborepo build cache
       if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: .turbo
         key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
@@ -77,7 +77,7 @@ runs:
         tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/composite-site.tar.zst" -C dist .
         (cd "$RUNNER_TEMP" && sha256sum composite-site.tar.zst > composite-site.tar.zst.sha256)
         ls -l "$RUNNER_TEMP/composite-site.tar.zst"
-    - uses: actions/upload-artifact@v7
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: composite-site-${{ github.sha }}
         path: |

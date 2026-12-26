@@ -385,13 +385,15 @@ test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort p
   assert.ok(ci.jobs['composite-site'].steps.some(step => step.uses === './.github/actions/build-composite'));
   const ciComposite = readWorkflow('../actions/build-composite/action.yml').runs.steps;
 
+  const isPinnedCache = (uses, sub) => new RegExp(`^actions/cache/${sub}@[0-9a-f]{40}$`).test(uses ?? '');
+
   for (const [label, steps] of [['deploy-pages.yml', pagesBuild], ['ci.yml', ciComposite]]) {
     const restore = steps.find(step => step.id === 'turbo-cache');
     assert.ok(restore, `${label}: missing turbo-cache restore step`);
-    assert.equal(restore.uses, 'actions/cache/restore@v6');
+    assert.ok(isPinnedCache(restore.uses, 'restore'), `${label}: expected SHA-pinned actions/cache/restore, got ${restore.uses}`);
     assert.match(restore.with.key, /^turbo-ci-/);
     const pruneAt = steps.findIndex(step => (step.run ?? '').includes('scripts/prune-turbo-cache.mjs'));
-    const saveAt = steps.findIndex(step => step.uses === 'actions/cache/save@v6' && step.with?.path === '.turbo');
+    const saveAt = steps.findIndex(step => isPinnedCache(step.uses, 'save') && step.with?.path === '.turbo');
     if (label === 'deploy-pages.yml') {
       assert.equal(pruneAt, -1);
       assert.equal(saveAt, -1, 'CI alone saves the build cache per commit');
@@ -468,22 +470,23 @@ test('selectWasmBuilds subsets WASM_BUILDS for targeted caches such as neuroflow
 test('app-tests and browser-e2e restore built WASM outputs after toolchain setup without poisoning Cargo caches', () => {
   const ci = readWorkflow('ci.yml');
   const expectedRustSaveIf = "matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''";
+  const isPinnedCache = (uses, sub) => new RegExp(`^actions/cache/${sub}@[0-9a-f]{40}$`).test(uses ?? '');
   for (const jobId of ['app-tests', 'browser-e2e']) {
     const steps = ci.jobs[jobId].steps;
     const bindgenAt = steps.findIndex(step => step.uses === './.github/actions/setup-wasm-bindgen');
     const keyAt = steps.findIndex(step => step.id === 'wasm-key');
     const restoreAt = steps.findIndex(step => step.id === 'wasm-cache');
     const rustRestoreAt = steps.findIndex(step => step.id === 'rust-cache');
-    const rustSaveAt = steps.findIndex(step => step.uses === 'actions/cache/save@v6' && step.with?.key === '${{ steps.rust-cache.outputs.cache-primary-key }}');
+    const rustSaveAt = steps.findIndex(step => isPinnedCache(step.uses, 'save') && step.with?.key === '${{ steps.rust-cache.outputs.cache-primary-key }}');
     const buildAt = steps.findIndex(step => step.run === 'pnpm --filter ${{ matrix.app }} build');
     assert.ok(bindgenAt >= 0 && steps[bindgenAt].if === 'matrix.rust_wasm', `${jobId}: setup-wasm-bindgen runs for every rust_wasm app`);
     assert.ok(keyAt > bindgenAt && steps[keyAt].if === 'matrix.rust_wasm' && steps[keyAt].run === 'node scripts/wasm-cache-key.mjs', `${jobId}: computes wasm-cache-key after toolchain setup`);
     assert.ok(restoreAt > keyAt && restoreAt < buildAt, `${jobId}: restores wasm-outputs before building`);
-    assert.equal(steps[restoreAt].uses, 'actions/cache/restore@v6', `${jobId}: wasm-outputs restore is read-only`);
+    assert.ok(isPinnedCache(steps[restoreAt].uses, 'restore'), `${jobId}: wasm-outputs restore is read-only and SHA-pinned`);
     assert.equal(steps[restoreAt].with.path, '${{ steps.wasm-key.outputs.paths }}');
     assert.equal(steps[restoreAt].with.key, 'wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}');
     assert.equal(steps[restoreAt].with['restore-keys'], 'wasm-outputs-${{ runner.os }}-');
-    assert.ok(rustRestoreAt >= 0 && steps[rustRestoreAt].uses === 'actions/cache/restore@v6', `${jobId}: restores Cargo cache via cache/restore`);
+    assert.ok(rustRestoreAt >= 0 && isPinnedCache(steps[rustRestoreAt].uses, 'restore'), `${jobId}: restores Cargo cache via SHA-pinned cache/restore`);
     assert.ok(rustSaveAt > buildAt, `${jobId}: saves Cargo cache after build`);
     assert.equal(steps[rustSaveAt].with.path, steps[rustRestoreAt].with.path, `${jobId}: Cargo save and restore paths match`);
     assert.equal(steps[rustSaveAt].if, expectedRustSaveIf);
@@ -494,7 +497,7 @@ test('app-tests and browser-e2e restore built WASM outputs after toolchain setup
       assert.equal(steps[restoreAt].if, "matrix.rust_wasm && matrix.app != 'qsmbly'");
       assert.ok(restoreAt < unitTestAt, `${jobId}: restores non-QSMbly WASM outputs before unit tests`);
       assert.ok(qsmblyRestoreAt > unitTestAt && qsmblyRestoreAt < buildAt && roundtripAt > buildAt, `${jobId}: restores QSMbly WASM outputs after initial unit tests and before build + round trip`);
-      assert.equal(steps[qsmblyRestoreAt].uses, 'actions/cache/restore@v6');
+      assert.ok(isPinnedCache(steps[qsmblyRestoreAt].uses, 'restore'), `${jobId}: qsmbly restore is SHA-pinned`);
       assert.equal(steps[qsmblyRestoreAt].if, "matrix.app == 'qsmbly'");
       assert.equal(steps[qsmblyRestoreAt].with.path, '${{ steps.wasm-key.outputs.paths }}');
       assert.equal(steps[qsmblyRestoreAt].with.key, 'wasm-outputs-${{ runner.os }}-${{ steps.wasm-key.outputs.key }}');
