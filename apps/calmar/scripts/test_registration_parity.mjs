@@ -28,6 +28,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchBytesWithRetry } from '../../../packages/components/src/net/fetchWithRetry.js';
 import * as ort from 'onnxruntime-node';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -60,9 +61,7 @@ async function ensureFile(cachePath, url, minBytes, label) {
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   await fs.mkdir(path.dirname(cachePath), { recursive: true });
   console.log(`Downloading ${label} from ${url}...`);
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${label} download failed: HTTP ${r.status}`);
-  const buf = Buffer.from(await r.arrayBuffer());
+  const buf = Buffer.from(await fetchBytesWithRetry(url, {}, { retryTransient: true }));
   if (buf.length < minBytes) {
     throw new Error(`${label} unexpectedly small: ${buf.length} bytes`);
   }

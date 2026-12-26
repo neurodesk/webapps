@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchBytesWithRetry } from '../../../packages/components/src/net/fetchWithRetry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PHANTOM_PATH = path.join(ROOT, 'tests/fixtures/lnm-phantom/lesion-mni2.nii.gz');
@@ -43,9 +44,7 @@ async function ensureFile(cachePath, url, minBytes, label) {
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   await fs.mkdir(path.dirname(cachePath), { recursive: true });
   console.log(`Fetching ${label}...`);
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${label} HTTP ${r.status}`);
-  const buf = Buffer.from(await r.arrayBuffer());
+  const buf = Buffer.from(await fetchBytesWithRetry(url, {}, { retryTransient: true }));
   await fs.writeFile(cachePath, buf);
   return buf;
 }
