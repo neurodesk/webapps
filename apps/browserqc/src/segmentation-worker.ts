@@ -17,6 +17,15 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
     const images = result.kind === 'pve' ? [result.tissues.csf, result.tissues.gm, result.tissues.wm] : [result.image]
     self.postMessage(result, { transfer: [result.mask, ...images] })
   } catch (error) {
-    self.postMessage({ error: error instanceof Error ? error.message : String(error) })
+    const base = error instanceof Error ? error.message : String(error)
+    const rawLog = error && typeof error === 'object' && 'log' in error ? (error as { log?: unknown }).log : undefined
+    const lines = Array.isArray(rawLog)
+      ? rawLog.map(String).map((line) => line.trim()).filter(Boolean)
+      : typeof rawLog === 'string'
+        ? rawLog.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+        : []
+    const detail = lines.at(-1)
+    const message = detail && !base.includes(detail) ? `${base}: ${detail}` : base
+    self.postMessage({ error: message })
   }
 }

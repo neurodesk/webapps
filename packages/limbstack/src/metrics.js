@@ -267,6 +267,7 @@ const COLUMNS = [
   ["medianTortuosity", "Tortuosity_median"],
   ["pennationProxyDeg", "FiberAngle_proxy_deg"],
   ["meanDes", "UTE_dES_mean"],
+  ["note", "Note"],
 ];
 
 function fmtCell(v) {

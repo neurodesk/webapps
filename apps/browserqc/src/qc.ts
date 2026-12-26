@@ -37,11 +37,25 @@ const QUALITY: MetricSpec[] = [
   { key: 'efc_brain', label: 'EFC', desc: 'Entropy focus criterion (ghosting / blur)', better: 'low' },
 ]
 
-const TISSUES: { key: string; label: string }[] = [
-  { key: 'gm', label: 'GM' },
-  { key: 'wm', label: 'WM' },
-  { key: 'csf', label: 'CSF' },
+const TISSUES: { key: string; label: string; compositionLabel?: string; desc: string }[] = [
+  { key: 'gm', label: 'GM', desc: 'Grey matter fraction inside the brain mask' },
+  { key: 'wm', label: 'WM', desc: 'White matter fraction inside the brain mask' },
+  {
+    key: 'csf',
+    label: 'CSF',
+    compositionLabel: 'CSF*',
+    desc: 'Remainder of the brain mask outside GM and WM (sulcal CSF, ventricles, meninges); csf.nii exports ventricles only.',
+  },
 ]
+
+export {
+  formatNonFiniteWarning,
+  parseScalar3dNiftiHeaderBytes,
+  readScalar3dNiftiHeader,
+  sanitizeNiftiNonFinite,
+  validateScalar3dNiftiHeader,
+} from '@neurodesk/browserqc'
+export type { NiftiHeaderSummary, SanitizeNiftiResult } from '@neurodesk/browserqc'
 
 // 3 significant figures, trailing zeros trimmed; nan/inf → em dash.
 function num(v: number): string {
@@ -85,8 +99,8 @@ export function renderQc(body: HTMLElement, metrics: QcMetrics | null): void {
   const tissues = TISSUES.map((t) => {
     const frac = metrics[`icvs_${t.key}`]
     const w = Number.isFinite(frac) ? Math.max(0, Math.min(100, frac * 100)) : 0
-    return `<div class="qc-tissue">
-      <span class="qc-tlabel">${t.label}</span>
+    return `<div class="qc-tissue" title="${esc(t.desc)}">
+      <span class="qc-tlabel">${t.compositionLabel ?? t.label}</span>
       <div class="qc-bar"><div class="qc-fill qc-fill-${t.key}" style="width:${w}%"></div></div>
       <span class="qc-tval">${pct(frac)} · ${cm3(metrics[`vol_${t.key}_mm3`])}</span>
     </div>`
@@ -96,5 +110,6 @@ export function renderQc(body: HTMLElement, metrics: QcMetrics | null): void {
     <div class="qc-group">${quality}</div>
     <h4 class="qc-subtitle">Tissue composition <span class="qc-subnote">(% intracranial)</span></h4>
     <div class="qc-group">${tissues}</div>
+    <p class="qc-note">*CSF is the brain-mask remainder outside GM and WM; csf.nii exports ventricles only.</p>
     <p class="qc-note">MRIQC-style estimates, not MRIQC normative values.</p>`
 }

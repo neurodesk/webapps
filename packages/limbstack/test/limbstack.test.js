@@ -297,6 +297,7 @@ test("stitchStacks handles gaps and single-slice overlaps without NaN", () => {
   const gapRes = stitchStacks([{ volume: mkVol(30, 10) }, { volume: mkVol(0, 20) }]);
   assert.deepEqual(gapRes.volume.dims, [4, 4, 10]);
   assert.equal(gapRes.seams[0].gapSlices, 2);
+  assert.equal(gapRes.seams[0].gapMm, 10);
   assert.equal(gapRes.volume.data[4 * 16], 0); // gap slice is zero
   assert.equal(gapRes.coverage.data[4 * 16], 0); // gap coverage is zero
 
@@ -1075,4 +1076,95 @@ test("custom labels keep their own colours in the editor when others are erased"
   assert.equal(new Set(original.map(String)).size, 3);
   assert.deepEqual(colors(lutFor([2, 3], kept)), original);
   assert.deepEqual(colors(lutFor([3], kept)), original);
+});
+
+test("runLimbStackPipeline warns on a gap between stitched slabs and notes it in metrics", async () => {
+  const mkSlab = (z0, val) => ({
+    dims: [8, 8, 4],
+    affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, z0, 0, 0, 0, 1]),
+    data: new Float32Array(8 * 8 * 4).fill(val),
+  });
+  const maskData = new Float32Array(8 * 8 * 14).fill(0);
+  for (let i = 0; i < 64; i++) maskData[i] = 1;
+  const gmMask = {
+    dims: [8, 8, 14],
+    affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1]),
+    data: maskData,
+  };
+  const study = classifyStudy([
+    { name: "slab_upper_fse.nii.gz", volume: mkSlab(50, 200) },
+    { name: "slab_lower_fse.nii.gz", volume: mkSlab(0, 180) },
+    { name: "GM.nii.gz", volume: gmMask, roleHint: "muscle-mask" },
+  ]);
+  const logs = [];
+  const out = await runLimbStackPipeline(study, {
+    registrationMode: "none",
+    bodyMaskMode: "none",
+    runTractography: false,
+    onLog: (msg) => logs.push(msg),
+  });
+  assert.equal(out.fseSeams.length, 1);
+  assert.equal(out.fseSeams[0].gapSlices, 6);
+  assert.equal(out.fseSeams[0].gapMm, 30);
+  assert.ok(out.warnings.some((w) => /6 missing slice\(s\) \(30\.0 mm\)/.test(w)));
+  assert.ok(logs.some((l) => /6 missing slice\(s\) \(30\.0 mm\)/.test(l)));
+  assert.match(out.metrics[0].note, /6 missing slices, 30\.0 mm/);
+  assert.match(formatMetricsTable(out.metrics), /6 missing slices, 30\.0 mm/);
+
+  // Recomputing stage 5 (e.g. after editing labels) keeps the station-gap note once and not twice, even with tracking off.
+  const recomputed = runMuscleTractographyAndMetrics(out, { runTractography: false });
+  assert.equal(recomputed.tracts.length, 0);
+  assert.equal(recomputed.metrics.length, out.metrics.length);
+  assert.match(recomputed.metrics[0].note, /6 missing slices, 30\.0 mm/);
+  assert.equal((recomputed.metrics[0].note.match(/Station gap/g) ?? []).length, 1);
+
+  // Same 6-slice (30 mm) gap present in both FSE and DTI must be reported per contrast, never summed to 12/60 mm.
+  const dwiSlab = (z0) => {
+    const data = new Float32Array(8 * 8 * 4 * 7).fill(200);
+    data.fill(300, 0, 256);
+    return {
+      dims: [8, 8, 4, 7],
+      affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, z0, 0, 0, 0, 1]),
+      data,
+    };
+  };
+  const bval = [0, 500, 500, 500, 500, 500, 500];
+  const bvec = [
+    [0, 1, 0, 0, 0.707, 0.707, 0],
+    [0, 0, 1, 0, 0.707, 0, 0.707],
+    [0, 0, 0, 1, 0, 0.707, 0.707],
+  ];
+  const multiStudy = classifyStudy([
+    { name: "slab_upper_fse.nii.gz", volume: mkSlab(50, 200) },
+    { name: "slab_lower_fse.nii.gz", volume: mkSlab(0, 180) },
+    { name: "slab_upper_dti_ap.nii.gz", volume: dwiSlab(50), bval, bvec },
+    { name: "slab_lower_dti_ap.nii.gz", volume: dwiSlab(0), bval, bvec },
+    { name: "GM.nii.gz", volume: gmMask, roleHint: "muscle-mask" },
+  ]);
+  const multiOut = await runLimbStackPipeline(multiStudy, {
+    registrationMode: "none",
+    bodyMaskMode: "none",
+    runTractography: false,
+  });
+  assert.match(multiOut.metrics[0].note, /FSE: 6 missing slices \(30\.0 mm\)/);
+  assert.match(multiOut.metrics[0].note, /DTI: 6 missing slices \(30\.0 mm\)/);
+  assert.doesNotMatch(multiOut.metrics[0].note, /12 missing|60\.0 mm/);
+  const recomputedMulti = runMuscleTractographyAndMetrics(multiOut, { runTractography: false });
+  assert.equal(recomputedMulti.tracts.length, 0);
+  assert.match(recomputedMulti.metrics[0].note, /FSE: 6 missing slices \(30\.0 mm\)/);
+  assert.match(recomputedMulti.metrics[0].note, /DTI: 6 missing slices \(30\.0 mm\)/);
+  assert.equal((recomputedMulti.metrics[0].note.match(/Station gap/g) ?? []).length, 1);
+});
+
+test("runLimbStackPipeline refuses a 4D series without .bval/.bvec instead of returning zero outputs", async () => {
+  const boldVol = {
+    dims: [4, 4, 4, 12],
+    affine: new Float64Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1]),
+    data: new Float32Array(4 * 4 * 4 * 12).fill(50),
+  };
+  const study = classifyStudy([{ name: "bold_12vol.nii.gz", volume: boldVol }]);
+  await assert.rejects(
+    runLimbStackPipeline(study, { registrationMode: "none", bodyMaskMode: "none", runTractography: false }),
+    /4D series needs matching \.bval and \.bvec files; nothing was processed/,
+  );
 });

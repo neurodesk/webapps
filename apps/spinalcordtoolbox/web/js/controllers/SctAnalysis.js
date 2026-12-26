@@ -1,6 +1,7 @@
 import { createFileField, createResultList, renderSidebarSection } from '@neurodesk/webapp-components/ui';
 import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile, readNiftiHeader } from '@neurodesk/webapp-components/file-io';
+import { getOrientationTransform } from '@neurodesk/webapp-components/volume';
 import { createBrowserAnalysisRunner } from '../app/browser-analysis.js';
 import { SCT_IMAGE, SCT_VERSION, validateSctSpec } from '../app/analysis-spec.js';
 
@@ -229,55 +230,73 @@ export class SctAnalysis {
                 : { client, id: previousId, key: crypto.randomUUID() }) };
             this.job = job;
             this.sync();
-            this.progress.begin(backend === 'browser' ? 'Loading SCT in your browser…' : previousId ? 'Opening server job…' : 'Uploading masks to your compute server…');
+            const current = () => this.job === job && job.revision === this.revision;
             try {
-                const current = () => this.job === job && job.revision === this.revision;
-                const callbacks = {
-                    onProgress: event => { if (current()) this.progress.setProgress(event.fraction, event.stage); },
-                    onLog: event => { if (current()) this.log(typeof event === 'string' ? event : event.line); },
-                };
-                let done;
-                let outputs;
-                if (backend === 'browser') {
-                    outputs = await job.runner.run({ ...request, ...callbacks });
-                } else {
-                    if (!job.id) {
-                        const receipt = await client.submit(request.spec, request.files, { idempotencyKey: job.key });
-                        job.id = receipt.id;
-                    }
-                    if (job.cancelled) await client.cancel(job.id);
-                    done = await client.watch(job.id, {
-                        ...callbacks,
-                        onStatus: event => { if (current()) this.progress.setIndeterminate(`SCT analysis ${event.status}`); },
-                    });
+                if (request?.spec.command === 'process_segmentation' && request.spec.options.slices) {
+                    let header = null;
+                    try { header = await readNiftiHeader(request.files.cord); } catch { header = null; }
                     if (job.cancelled || !current()) return;
-                    this.progress.setText('Downloading native SCT outputs…');
-                    outputs = await Promise.all(done.outputs.map(async output => ({ ...output, bytes: await client.output(done.id, output.name) })));
+                    if (header) {
+                        validateSlicesForMask(request.spec.options.slices, header, {
+                            perSlice: Boolean(request.spec.options.perSlice),
+                        });
+                    }
                 }
-                const artifacts = outputs.map(output => ({
-                    file: new File([output.bytes], output.name, { type: output.contentType }),
-                    description: output.name,
-                    viewable: false,
-                }));
-                if (job.cancelled || !current()) return;
-                this.outputs = Object.fromEntries(artifacts.map(result => [result.file.name, result]));
-                this.results.render(this.outputs);
-                this.resultNote.textContent = backend === 'browser' ? 'SCT 7.3 in your browser. WebAssembly results may differ from native SCT.' : done.simulated ? 'Simulated placeholders. No scientific analysis was performed.' : `Native SCT ${SCT_VERSION} outputs, preserved unchanged.`;
-                const csv = this.outputs['morphometry.csv'];
-                if (csv) {
-                    const text = await csv.file.text();
-                    if (!current() || job.cancelled) return;
-                    this.renderTable(text);
+                this.progress.begin(backend === 'browser' ? 'Loading SCT in your browser…' : previousId ? 'Opening server job…' : 'Uploading masks to your compute server…');
+                try {
+                    const callbacks = {
+                        onProgress: event => { if (current()) this.progress.setProgress(event.fraction, event.stage); },
+                        onLog: event => { if (current()) this.log(typeof event === 'string' ? event : event.line); },
+                    };
+                    let done;
+                    let outputs;
+                    if (backend === 'browser') {
+                        outputs = await job.runner.run({ ...request, ...callbacks });
+                    } else {
+                        if (!job.id) {
+                            const receipt = await client.submit(request.spec, request.files, { idempotencyKey: job.key });
+                            job.id = receipt.id;
+                        }
+                        if (job.cancelled) await client.cancel(job.id);
+                        done = await client.watch(job.id, {
+                            ...callbacks,
+                            onStatus: event => { if (current()) this.progress.setIndeterminate(`SCT analysis ${event.status}`); },
+                        });
+                        if (job.cancelled || !current()) return;
+                        this.progress.setText('Downloading native SCT outputs…');
+                        outputs = await Promise.all(done.outputs.map(async output => ({ ...output, bytes: await client.output(done.id, output.name) })));
+                    }
+                    const artifacts = outputs.map(output => ({
+                        file: new File([output.bytes], output.name, { type: output.contentType }),
+                        description: output.name,
+                        viewable: false,
+                    }));
+                    if (job.cancelled || !current()) return;
+                    this.outputs = Object.fromEntries(artifacts.map(result => [result.file.name, result]));
+                    this.results.render(this.outputs);
+                    this.resultNote.textContent = backend === 'browser' ? 'SCT 7.3 in your browser. WebAssembly results may differ from native SCT.' : done.simulated ? 'Simulated placeholders. No scientific analysis was performed.' : `Native SCT ${SCT_VERSION} outputs, preserved unchanged.`;
+                    const csv = this.outputs['morphometry.csv'];
+                    if (csv) {
+                        const text = await csv.file.text();
+                        if (!current() || job.cancelled) return;
+                        if (!done?.simulated) {
+                            const check = inspectMorphometryCsv(text);
+                            if (!check.ok) throw new Error(check.error);
+                        }
+                        this.renderTable(text);
+                    }
+                    if (!current()) return;
+                    this.resultSection.open = true;
+                    this.progress.end(backend === 'browser' ? 'Browser SCT results ready' : done.simulated ? 'Simulated SCT results ready' : 'Native SCT results ready');
+                } catch (error) {
+                    if (job.revision === this.revision && !job.cancelled && error.name !== 'AbortError' && error.code !== 'cancelled') {
+                        const message = backend === 'browser' ? `Analysis failed: ${error.message}` : `Analysis interrupted: ${error.message}. Check Previous analysis jobs.`;
+                        this.progress.end(message, { success: false });
+                        this.progress.setError?.(message);
+                    }
+                    if (error.code === 'cancelled' || error.name === 'AbortError') job.cancelled = true;
+                    this.log(error.message);
                 }
-                if (!current()) return;
-                this.resultSection.open = true;
-                this.progress.end(backend === 'browser' ? 'Browser SCT results ready' : done.simulated ? 'Simulated SCT results ready' : 'Native SCT results ready');
-            } catch (error) {
-                if (job.revision === this.revision && !job.cancelled && error.name !== 'AbortError' && error.code !== 'cancelled') {
-                    this.progress.end(backend === 'browser' ? `Analysis failed: ${error.message}` : `Analysis interrupted: ${error.message}. Check Previous analysis jobs.`, { success: false });
-                }
-                if (error.code === 'cancelled' || error.name === 'AbortError') job.cancelled = true;
-                this.log(error.message);
             } finally {
                 if (this.job === job) {
                     if (job.cancelled && job.revision === this.revision) this.progress.end('Analysis cancelled', { success: false });
@@ -288,7 +307,10 @@ export class SctAnalysis {
                     void this.refreshJobs();
                 }
             }
-        } catch (error) { this.progress.end(error.message, { success: false }); }
+        } catch (error) {
+            this.progress.end(error.message, { success: false });
+            this.progress.setError?.(error.message);
+        }
     }
 
     async cancel() {
@@ -362,4 +384,97 @@ export function parseMetricTable(csv) {
     }
     if (field || row.length) rows.push([...row, field]);
     return rows;
+}
+
+const MORPHOMETRY_META_COLUMNS = new Set([
+    'Timestamp',
+    'SCT Version',
+    'Filename',
+    'Slice (I->S)',
+    'VertLevel',
+    'DistancePMJ',
+    'Size [vox]',
+    'Warning',
+]);
+
+/** Superior-inferior slice count of a NIfTI header, falling back to the third axis when no affine is present. */
+export function superiorInferiorSliceCount(header) {
+    const dims = Array.isArray(header?.dims) && header.dims.length >= 4
+        ? [header.dims[1], header.dims[2], header.dims[3]]
+        : [header?.nx, header?.ny, header?.nz];
+    const affine = header?.affine;
+    const hasAffine = Array.isArray(affine)
+        && affine.length >= 3
+        && [0, 1, 2].every(col => Math.hypot(affine[0]?.[col] || 0, affine[1]?.[col] || 0, affine[2]?.[col] || 0) > 0);
+    const siAxis = hasAffine ? getOrientationTransform(affine).perm[2] : 2;
+    return dims[siAxis];
+}
+
+/** Validate SCT -z slice indices against the cord mask's superior-inferior slice count before running SCT. */
+export function validateSlicesForMask(slicesSpec, header, { perSlice = false } = {}) {
+    const siSlices = superiorInferiorSliceCount(header);
+    if (!Number.isInteger(siSlices) || siSlices < 1) return;
+    const tokens = String(slicesSpec).split(',');
+    let hasValidSlice = false;
+    for (const token of tokens) {
+        const bounds = token.split(':').map(Number);
+        if (perSlice) {
+            if (bounds.length === 1) {
+                if (bounds[0] >= 0 && bounds[0] < siSlices) hasValidSlice = true;
+            } else {
+                const lo = Math.min(bounds[0], bounds[1]);
+                const hi = Math.max(bounds[0], bounds[1]);
+                if (Math.max(0, lo) <= Math.min(siSlices - 1, hi)) hasValidSlice = true;
+            }
+            continue;
+        }
+        for (const index of bounds) {
+            if (index < 0 || index >= siSlices) {
+                throw new Error(`Slice indices "${slicesSpec}" are outside the cord mask's superior-inferior range (0–${siSlices - 1}; ${siSlices} slices).`);
+            }
+        }
+    }
+    if (perSlice && !hasValidSlice) {
+        throw new Error(`Slice indices "${slicesSpec}" are outside the cord mask's superior-inferior range (0–${siSlices - 1}; ${siSlices} slices).`);
+    }
+}
+
+/** Reject morphometry CSVs where every metric cell is missing or holds an SCT exception string. */
+export function inspectMorphometryCsv(csv) {
+    const rows = parseMetricTable(csv);
+    if (rows.length < 2) {
+        return { ok: false, error: 'SCT morphometry produced no data rows.' };
+    }
+    const header = rows[0].map(cell => cell.trim());
+    let metricColumns = header
+        .map((name, index) => (/^(?:MEAN|STD|SUM)\(/i.test(name) ? index : -1))
+        .filter(index => index >= 0);
+    if (metricColumns.length === 0) {
+        metricColumns = header
+            .map((name, index) => (MORPHOMETRY_META_COLUMNS.has(name) ? -1 : index))
+            .filter(index => index >= 0);
+    }
+    if (metricColumns.length === 0) return { ok: true };
+    let numericCount = 0;
+    let firstError = null;
+    for (const row of rows.slice(1)) {
+        for (const col of metricColumns) {
+            const raw = (row[col] ?? '').trim();
+            if (!raw || /^(?:none|nan|n\/a)$/i.test(raw)) continue;
+            if (Number.isFinite(Number(raw))) {
+                numericCount += 1;
+            } else if (!firstError) {
+                firstError = raw;
+            }
+        }
+    }
+    if (numericCount === 0) {
+        return {
+            ok: false,
+            error: firstError
+                ? `SCT morphometry produced no numeric metrics: ${firstError}`
+                : 'SCT morphometry produced no numeric metrics for the selected slices.',
+        };
+    }
+    return { ok: true };
 }

@@ -26,7 +26,7 @@ import { generateNiivueColormap, getLabelName, getLabelColor, getMuscleLabels, g
 import { editableLabelNames, editedSegmentation, findEditTarget } from './app/segmentation-edit.js';
 import { applyExampleStatus, cancelActiveOperation } from './app/example-status.js';
 
-class MuscleMapApp {
+export class MuscleMapApp {
   static VIEWER_UNAVAILABLE_GUIDANCE =
     'Image preview unavailable: WebGL2 could not initialize. You can still load images, run segmentation, and download results. '
     + 'To restore the interactive 3D viewer, enable hardware acceleration in your browser (Chrome: Settings > System; details at chrome://gpu), then reload.';
@@ -919,6 +919,7 @@ class MuscleMapApp {
       }
 
       const generatedSegmentations = [];
+      const failedEntries = [];
       const baseSettings = {
         model: modelConfig,
         overlap,
@@ -935,63 +936,100 @@ class MuscleMapApp {
         signal?.throwIfAborted();
         this.updateOutput(`Segmenting ${entry.file.name}...`);
         this._lastDetectedLabelIndices = [];
-        const inputData = await entry.file.arrayBuffer();
-        if (abortIfStale()) return;
-        signal?.throwIfAborted();
-        await this.inferenceExecutor.run({ inputData, settings: { ...baseSettings } });
-        if (abortIfStale()) return;
-        const fullResult = this.inferenceExecutor.getResult('segmentation');
-        if (!fullResult?.file) throw new Error(`No segmentation produced for ${entry.file.name}`);
+        try {
+          const inputData = await entry.file.arrayBuffer();
+          if (abortIfStale()) return;
+          signal?.throwIfAborted();
+          await this.inferenceExecutor.run({ inputData, settings: { ...baseSettings } });
+          if (abortIfStale()) return;
+          const fullResult = this.inferenceExecutor.getResult('segmentation');
+          if (!fullResult?.file) throw new Error(`No segmentation produced for ${entry.file.name}`);
 
-        const baseName = (entry.file.name || 'contrast').replace(/\.(nii|nii\.gz)$/i, '');
-        const displayResult = this.inferenceExecutor.getResult('segmentation_display');
-        const file = await this.cloneResultFile(fullResult.file, `${baseName}_segmentation.nii`);
-        if (abortIfStale()) return;
-        const displayFile = displayResult?.file
-          ? await this.cloneResultFile(displayResult.file, `${baseName}_segmentation_display.nii`)
-          : null;
-        if (abortIfStale()) return;
-        const labelEncoding = fullResult.provenance?.encoding;
-        const editFile = await findEditTarget({ file, displayFile, labelEncoding });
-        if (abortIfStale()) return;
-        const segmentation = {
-          id: `generated-${Date.now()}-${generatedSegmentations.length}`,
-          type: 'generated',
-          label: `${entry.file.name} segmentation`,
-          file,
-          displayFile,
-          editFile,
-          baseFile: entry.file,
-          modelName: modelConfig.name,
-          numClasses: modelConfig.numClasses,
-          labelSpaceId: fullResult.provenance?.labelSpaceId,
-          labelEncoding,
-          labelSpace: modelConfig.labelSpace,
-          provenance: fullResult.provenance,
-          labelIndices: [...this._lastDetectedLabelIndices]
-        };
-        generatedSegmentations.push(segmentation);
-        this.segmentationResults.push(segmentation);
+          const baseName = (entry.file.name || 'contrast').replace(/\.(nii|nii\.gz)$/i, '');
+          const displayResult = this.inferenceExecutor.getResult('segmentation_display');
+          const file = await this.cloneResultFile(fullResult.file, `${baseName}_segmentation.nii`);
+          if (abortIfStale()) return;
+          const displayFile = displayResult?.file
+            ? await this.cloneResultFile(displayResult.file, `${baseName}_segmentation_display.nii`)
+            : null;
+          if (abortIfStale()) return;
+          const labelEncoding = fullResult.provenance?.encoding;
+          const editFile = await findEditTarget({ file, displayFile, labelEncoding });
+          if (abortIfStale()) return;
+          const segmentation = {
+            id: `generated-${Date.now()}-${generatedSegmentations.length}`,
+            type: 'generated',
+            label: `${entry.file.name} segmentation`,
+            file,
+            displayFile,
+            editFile,
+            baseFile: entry.file,
+            modelName: modelConfig.name,
+            numClasses: modelConfig.numClasses,
+            labelSpaceId: fullResult.provenance?.labelSpaceId,
+            labelEncoding,
+            labelSpace: modelConfig.labelSpace,
+            provenance: fullResult.provenance,
+            labelIndices: [...this._lastDetectedLabelIndices]
+          };
+          generatedSegmentations.push(segmentation);
+          this.segmentationResults.push(segmentation);
+        } catch (scanError) {
+          if (abortIfStale() || signal?.aborted || scanError?.name === 'AbortError' || scanError?.message === 'Cancelled') {
+            throw scanError;
+          }
+          const reason = scanError instanceof Error ? scanError.message : String(scanError);
+          failedEntries.push({ name: entry.file.name, message: reason });
+          this.updateOutput(`Error segmenting ${entry.file.name}: ${reason}`);
+        }
       }
 
       if (abortIfStale()) return;
       this._suppressIntermediateResults = false;
       this._activeWorkerTask = null;
-      this.updateOutput(`Generated ${generatedSegmentations.length} segmentation${generatedSegmentations.length === 1 ? '' : 's'}.`);
       this.refreshResultsPanel();
       this.syncPostprocessingControls();
       const firstResult = this.segmentationResults[0];
       if (firstResult) await this.showSegmentationSource(firstResult.id);
       if (abortIfStale()) return;
+      if (failedEntries.length > 0) {
+        const failedSummary = failedEntries.map(item => `${item.name}: ${item.message}`).join('; ');
+        if (generatedSegmentations.length > 0) {
+          const summaryMsg = `Segmented ${generatedSegmentations.length} of ${segmentEntries.length} scans; failed: ${failedSummary}`;
+          this.updateOutput(summaryMsg);
+          this.setStatusError(true);
+          this.progress.end(summaryMsg, { success: false });
+          if (throwOnError) {
+            const err = new Error(summaryMsg);
+            err.alreadyReported = true;
+            throw err;
+          }
+          return generatedSegmentations;
+        }
+        this.onInferenceError(failedSummary);
+        if (throwOnError) {
+          const err = new Error(failedSummary);
+          err.alreadyReported = true;
+          throw err;
+        }
+        return;
+      }
+      this.updateOutput(`Generated ${generatedSegmentations.length} segmentation${generatedSegmentations.length === 1 ? '' : 's'}.`);
       this.progress.end('Complete');
       return generatedSegmentations;
     } catch (error) {
+      if (error?.alreadyReported) {
+        if (throwOnError) throw error;
+        return;
+      }
       if (!this.isCurrentInferenceOp(opId)) {
         if (throwOnError) throw error;
         return;
       }
       this._suppressIntermediateResults = false;
       this._activeWorkerTask = null;
+      this.refreshResultsPanel();
+      this.syncPostprocessingControls();
       this.updateOutput(`Error: ${error.message}`);
       this.onInferenceError(error.message);
       if (throwOnError) throw error;
@@ -1884,6 +1922,7 @@ class MuscleMapApp {
   }
 
   onInferenceError(msg) {
+    if (this._suppressIntermediateResults) return;
     this.syncRunButtonState();
     if (msg === 'Cancelled') return;
     this.setStatusError(true);

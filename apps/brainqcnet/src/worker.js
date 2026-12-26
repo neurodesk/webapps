@@ -2,8 +2,8 @@ import * as ort from "onnxruntime-web/webgpu";
 import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { fetchModel } from "@neurodesk/webapp-components/worker";
-import { IMG_SIZE } from "@neurodesk/brainqcnet/slices";
-import { INPUT_NAME, MODEL, OUTPUT_NAME, readVolume, runBrainQCNet } from "@neurodesk/brainqcnet";
+import { IMG_SIZE, cropToForeground } from "@neurodesk/brainqcnet/slices";
+import { INPUT_NAME, MODEL, OUTPUT_NAME, readVolume, runBrainQCNet, validateAreasForDims } from "@neurodesk/brainqcnet";
 
 ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 1) : 1;
@@ -14,7 +14,7 @@ const BACKEND_LABELS = { webgpu: "WebGPU", wasm: "WebAssembly" };
 const progress = (value, message) => self.postMessage({ type: "progress", value, message });
 const log = (message) => self.postMessage({ type: "log", message });
 
-async function classifyAll(model, backend, volume, { method, areas }) {
+async function classifyAll(model, backend, volume, { method, areas, cropped }) {
   const session = await ort.InferenceSession.create(model, { executionProviders: [backend], graphOptimizationLevel: "all" });
   log(`BrainQCNet on ${backend === "wasm" ? `WebAssembly, ${ort.env.wasm.numThreads} threads` : BACKEND_LABELS[backend]}`);
   const classify = async (data, count) => {
@@ -29,6 +29,7 @@ async function classifyAll(model, backend, volume, { method, areas }) {
       batchSize: BATCH_SIZE,
       method,
       areas,
+      cropped,
       onProgress: (done, total) => progress(0.1 + 0.9 * done / total, `Classifying slices · ${done} of ${total}`),
     });
     return { ...result, seconds: (performance.now() - started) / 1000 };
@@ -41,6 +42,9 @@ self.onmessage = async ({ data: job }) => {
   try {
     progress(0, "Reading the T1-weighted image…");
     const volume = await readVolume(job.bytes);
+    // Validate foreground crop and areas per axis before fetching the model or classifying slices.
+    const cropped = cropToForeground(volume);
+    validateAreasForDims(cropped.dims, job.areas, job.method);
     progress(0.01, "Downloading the BrainQCNet model…");
     const fetched = performance.now();
     const model = await fetchModel({ url: MODEL.url, integrity: { bytes: MODEL.bytes, sha256: MODEL.sha256 } }, {
@@ -50,12 +54,12 @@ self.onmessage = async ({ data: job }) => {
     let backend = job.backend;
     let result;
     try {
-      result = await classifyAll(model, backend, volume, job);
+      result = await classifyAll(model, backend, volume, { ...job, cropped });
     } catch (error) {
       if (backend !== "webgpu") throw error;
       log(`WebGPU failed (${error.message}); continuing on the CPU`);
       backend = "wasm";
-      result = await classifyAll(model, backend, volume, job);
+      result = await classifyAll(model, backend, volume, { ...job, cropped });
     }
     self.postMessage({ type: "result", dims: volume.dims, backend, ...result });
   } catch (error) {

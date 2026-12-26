@@ -836,10 +836,17 @@ function renderReportTable(result) {
 
   const notes = [];
   for (const s of result.seams.fse ?? []) {
-    notes.push(`FSE ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}`);
+    const gap = s.gapSlices > 0 ? ` — WARNING: ${s.gapSlices} missing slice(s) (${(s.gapMm ?? 0).toFixed(1)} mm) gap` : "";
+    notes.push(`FSE ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}${gap}`);
   }
   for (const s of result.seams.dti ?? []) {
-    notes.push(`DTI ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, b0 gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}`);
+    const gap = s.gapSlices > 0 ? ` — WARNING: ${s.gapSlices} missing slice(s) (${(s.gapMm ?? 0).toFixed(1)} mm) gap` : "";
+    notes.push(`DTI ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, b0 gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}${gap}`);
+  }
+  for (const s of result.seams.ute ?? []) {
+    if (s.gapSlices > 0) {
+      notes.push(`UTE ${s.upperLabel}–${s.lowerLabel}: WARNING: ${s.gapSlices} missing slice(s) (${(s.gapMm ?? 0).toFixed(1)} mm) gap`);
+    }
   }
   $("seamNotes").textContent = notes.join(" · ");
 }
@@ -1232,10 +1239,30 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
       worker.postMessage(runMessage, transfer);
     });
 
+    if (!result.artifacts.length) {
+      throw new Error(result.warnings?.[0] || "No outputs were produced; check that all required series files are loaded.");
+    }
     resultLabelSource = source;
     applyRunResult(result);
-    progress.end("Processing complete");
-    setStatus(`Done · ${result.artifacts.length} output(s) ready${skipsLabelEdit ? " · label edits not used" : ""}`);
+    const modalityGaps = [result.seams?.fse, result.seams?.dti, result.seams?.ute]
+      .map((seams) => {
+        const gaps = (seams ?? []).filter((s) => s.gapSlices > 0);
+        if (!gaps.length) return null;
+        return {
+          slices: gaps.reduce((sum, s) => sum + s.gapSlices, 0),
+          mm: gaps.reduce((sum, s) => sum + (s.gapMm ?? 0), 0),
+        };
+      })
+      .filter(Boolean);
+    const maxGap = modalityGaps.reduce(
+      (best, cur) => (!best || cur.mm > best.mm || (cur.mm === best.mm && cur.slices > best.slices) ? cur : best),
+      null,
+    );
+    const gapSuffix = maxGap
+      ? ` · warning: gap of ${maxGap.slices} missing slice(s) (${maxGap.mm.toFixed(1)} mm) between stations`
+      : "";
+    progress.end(maxGap ? "Processing complete with warnings" : "Processing complete");
+    setStatus(`Done · ${result.artifacts.length} output(s) ready${skipsLabelEdit ? " · label edits not used" : ""}${gapSuffix}`);
     return {
       artifacts: result.artifacts.map((a) => ({
         role: a.role,

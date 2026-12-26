@@ -1,8 +1,27 @@
 import { PipelineExecutor, StepPipelineState } from '@neurodesk/webapp-components';
 import { VERSION } from '../app/config.js';
 
+const VOLUME_EXT_RE = /\.(?:nii\.gz|nii|mgz|mgh|nrrd|nhdr|mhd|mha)$/i;
+
+function trimUnderscores(value) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === '_') start++;
+  while (end > start && value[end - 1] === '_') end--;
+  return value.slice(start, end);
+}
+
+export function stageFileName(stage, taskId, sourceName) {
+  const base = `${taskId || 'spinalcord'}_${stage}.nii`;
+  const stem = sourceName
+    ? trimUnderscores(String(sourceName).replace(VOLUME_EXT_RE, '').replace(/[^\p{L}\p{N}._-]+/gu, '_'))
+    : '';
+  return stem ? `${stem}_${base}` : base;
+}
+
 export class SctPipeline extends PipelineExecutor {
   constructor(options = {}) {
+    const getSourceName = typeof options.getSourceName === 'function' ? options.getSourceName : () => null;
     super({
       ...options,
       workerUrl: `js/inference-worker.js?v=${VERSION}`,
@@ -12,7 +31,7 @@ export class SctPipeline extends PipelineExecutor {
       currentTaskId: 'spinalcord',
       readyMessage: 'ONNX Runtime ready',
       hiddenArtifacts: { segmentationState: { segLabelsRAS: null, segMinComponentSize: 10 } },
-      resultFileName: (stage, data) => `${data.taskId || 'spinalcord'}_${stage}.nii`,
+      resultFileName: (stage, data) => stageFileName(stage, data.taskId, getSourceName()),
     });
     this.graph = new StepPipelineState({
       nodeOrder: ['load', 'inference'],

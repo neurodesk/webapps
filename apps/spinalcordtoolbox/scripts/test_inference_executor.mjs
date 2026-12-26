@@ -263,4 +263,40 @@ function attachFakeWorker(exec) {
   assert.equal(fakeWorker.terminated, false);
 }
 
+// Test 14: stage file names include the loaded source file stem when available
+{
+  let sourceName = 'sub-01_T2w.nii.gz';
+  const { exec } = makeExecutor({ getSourceName: () => sourceName });
+  attachFakeWorker(exec);
+  exec.workerSession.worker.onmessage({
+    data: {
+      type: 'stageData',
+      stage: 'segmentation',
+      taskId: 'spinalcord',
+      niftiData: new Uint8Array([1, 2, 3]).buffer,
+    },
+  });
+  assert.equal(exec.getResult('segmentation').file.name, 'sub-01_T2w_spinalcord_segmentation.nii');
+  sourceName = 'sub-02_T2w.nii';
+  exec.workerSession.worker.onmessage({
+    data: {
+      type: 'stageData',
+      stage: 'segmentation',
+      taskId: 'spinalcord',
+      niftiData: new Uint8Array([4, 5, 6]).buffer,
+    },
+  });
+  assert.equal(exec.getResult('segmentation').file.name, 'sub-02_T2w_spinalcord_segmentation.nii');
+  sourceName = '患者二.nii.gz';
+  exec.workerSession.worker.onmessage({
+    data: {
+      type: 'stageData',
+      stage: 'segmentation',
+      taskId: 'spinalcord',
+      niftiData: new Uint8Array([7, 8, 9]).buffer,
+    },
+  });
+  assert.equal(exec.getResult('segmentation').file.name, '患者二_spinalcord_segmentation.nii');
+}
+
 console.log('SctPipeline shared executor tests passed');

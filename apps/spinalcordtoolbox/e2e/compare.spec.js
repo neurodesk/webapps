@@ -115,7 +115,7 @@ test.describe('Compare', () => {
     await expect(page.locator('#compareLinkButton')).toHaveAttribute('aria-pressed', 'true');
     // Each panel shows its own overlays: post has its cord mask, pre has none.
     await poll(() => panelVolumes(page, pre)).toEqual([{ name: 'pre_op.nii', opacity: 1 }]);
-    await poll(() => panelVolumes(page, post)).toEqual([{ name: 'post_op.nii', opacity: 1 }, { name: 'spinalcord_segmentation.nii', opacity: 0.7 }]);
+    await poll(() => panelVolumes(page, post)).toEqual([{ name: 'post_op.nii', opacity: 1 }, { name: 'post_op_spinalcord_segmentation.nii', opacity: 0.7 }]);
     expect(await page.evaluate(id => app.viewer.getComparisonViewer(id).volumes[1].colormapLabel.labels, post)).toEqual(['Background', 'Spinal cord']);
 
     // Linked: a click in one panel moves the other panel's crosshair to the same
@@ -153,7 +153,7 @@ test.describe('Compare', () => {
     await expect(panel(page, 'post_op.nii')).toHaveAttribute('aria-current', 'true');
     await expect(page.locator('#comparisonGrid .nd-compare-title')).toHaveText(['pre_op.nii', 'post_op.nii · active']);
     await poll(() => resultNames(page)).toEqual(['Input', 'SCT Segmentation']);
-    expect(await page.evaluate(() => app.inferenceExecutor.getResult('segmentation').file.name)).toBe('spinalcord_segmentation.nii');
+    expect(await page.evaluate(() => app.inferenceExecutor.getResult('segmentation').file.name)).toBe('post_op_spinalcord_segmentation.nii');
     // The switch kept both canvases (and so the user's zoom).
     expect(await page.evaluate(() => app.viewer.getComparisonViewerCount())).toBe(2);
     expect(await page.evaluate(id => app.viewer.getComparisonViewer(id).pan2Dxyzmm[3], pre)).toBe(3);
@@ -175,7 +175,7 @@ test.describe('Compare', () => {
     await expect(page.locator('#comparisonGrid')).toBeHidden();
     await expect(page.locator('#compareViewButton')).toBeDisabled();
     await expect(page.locator('#compareLayoutSelect')).toBeHidden();
-    await poll(() => page.evaluate(() => app.nv.volumes.map(volume => volume.name))).toEqual(['post_op.nii', 'spinalcord_segmentation.nii']);
+    await poll(() => page.evaluate(() => app.nv.volumes.map(volume => volume.name))).toEqual(['post_op.nii', 'post_op_spinalcord_segmentation.nii']);
     expect(await page.evaluate(() => app.viewer.getComparisonViewerCount())).toBe(0);
 
     // Clearing files forgets every image's results.
@@ -215,7 +215,7 @@ test.describe('Compare', () => {
     const exampleId = await sessionId(page, examples[0].files[0].name);
     await poll(async () => (await panelVolumes(page, exampleId)).length).toBe(2);
     expect(await page.evaluate(id => app.sessionResults.peek(id).results.segmentation.file === globalThis.earlierMask, earlier)).toBe(true);
-    expect((await panelVolumes(page, earlier)).map(v => v.name)).toEqual(['earlier.nii', 'spinalcord_segmentation.nii']);
+    expect((await panelVolumes(page, earlier)).map(v => v.name)).toEqual(['earlier.nii', 'earlier_spinalcord_segmentation.nii']);
 
     // Back on A: its own mask, and B's is parked in turn.
     await panel(page, 'earlier.nii').locator('.nd-compare-title').click();

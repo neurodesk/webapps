@@ -68,6 +68,29 @@ export function runMuscleTractographyAndMetrics(state, options = {}) {
     ? { dims: state.uteDes.dims.slice(0, 3), affine: state.uteDes.affine }
     : null;
 
+  const gapByModality = [
+    ["FSE", state.fseSeams],
+    ["DTI", state.dtiSeams],
+    ["UTE", state.uteSeams],
+  ]
+    .map(([label, seams]) => {
+      const gaps = (seams || []).filter((s) => s.gapSlices > 0);
+      if (!gaps.length) return null;
+      return {
+        label,
+        slices: gaps.reduce((sum, s) => sum + s.gapSlices, 0),
+        mm: gaps.reduce((sum, s) => sum + (s.gapMm ?? 0), 0),
+      };
+    })
+    .filter(Boolean);
+  const gapNote = gapByModality.length > 0
+    ? `Station gap (${
+      gapByModality.length === 1
+        ? `${gapByModality[0].slices} missing slices, ${gapByModality[0].mm.toFixed(1)} mm`
+        : gapByModality.map((g) => `${g.label}: ${g.slices} missing slices (${g.mm.toFixed(1)} mm)`).join("; ")
+    }); volumes and lengths may be affected`
+    : "";
+
   for (let rIdx = 0; rIdx < rois.length; rIdx++) {
     checkAbort();
     const roi = rois[rIdx];
@@ -106,7 +129,7 @@ export function runMuscleTractographyAndMetrics(state, options = {}) {
       );
     }
 
-    metrics.push(computeMuscleMetrics({
+    const row = computeMuscleMetrics({
       roi,
       anatomicalMaskVol: anatMask,
       dtiRoiMaskVol: dtiMask,
@@ -115,7 +138,11 @@ export function runMuscleTractographyAndMetrics(state, options = {}) {
       desVol: state.uteDes,
       desValidMask: state.uteValidMask,
       tractResult,
-    }));
+    });
+    if (gapNote) {
+      row.note = row.note ? `${row.note}; ${gapNote}` : gapNote;
+    }
+    metrics.push(row);
   }
 
   return { tracts, metrics };
@@ -282,6 +309,11 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
         `FSE seam ${seam.upperLabel}–${seam.lowerLabel}: ${seam.overlapSlices} overlap slices, gain=${seam.gainFactor.toFixed(3)}, ${rStr}`,
         "analysis",
       );
+      if (seam.gapSlices > 0) {
+        const msg = `Warning: FSE stations ${seam.upperLabel}–${seam.lowerLabel} do not overlap; gap of ${seam.gapSlices} missing slice(s) (${seam.gapMm.toFixed(1)} mm) filled with zeros. Volumes and lengths across the gap are affected.`;
+        results.warnings.push(msg);
+        onLog(msg, "analysis");
+      }
     }
   }
 
@@ -395,16 +427,25 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
     results.uteDes = stitchedDes.volume;
     results.uteValidMask = stitchedDes.validMask;
     results.uteSeams = stitchedDes.seams;
+    for (const seam of stitchedDes.seams) {
+      if (seam.gapSlices > 0) {
+        const msg = `Warning: UTE stations ${seam.upperLabel}–${seam.lowerLabel} do not overlap; gap of ${seam.gapSlices} missing slice(s) (${seam.gapMm.toFixed(1)} mm) filled with zeros.`;
+        results.warnings.push(msg);
+        onLog(msg, "analysis");
+      }
+    }
   }
 
   // =========================================================================
   // STAGE 3: DTI Preprocessing, Correction, Registration, Tensor Fit, Synthesis & Stitching
   // =========================================================================
   const hasValidGradients = (item) => Boolean(item && Array.isArray(item.bval) && item.bval.length > 0 && Array.isArray(item.bvec) && item.bvec.length === 3);
+  let skippedIncompleteDwi = 0;
   const dwiStacks = workingStacks.filter((s) => {
     const apOk = hasValidGradients(s.dwi.ap);
     const paOk = hasValidGradients(s.dwi.pa);
     if ((s.dwi.ap && !apOk) || (s.dwi.pa && !paOk)) {
+      skippedIncompleteDwi++;
       const msg = `DTI Stack ${s.index}: missing .bval/.bvec sidecar for DWI volume; skipping incomplete polarity.`;
       results.warnings.push(msg);
       onLog(msg, "analysis");
@@ -704,6 +745,11 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
         `DTI seam ${seam.upperLabel}–${seam.lowerLabel}: ${seam.overlapSlices} overlap slices, b0 gain=${seam.gainFactor.toFixed(3)}, ${rStr}`,
         "analysis",
       );
+      if (seam.gapSlices > 0) {
+        const msg = `Warning: DTI stations ${seam.upperLabel}–${seam.lowerLabel} do not overlap; gap of ${seam.gapSlices} missing slice(s) (${seam.gapMm.toFixed(1)} mm) filled with zeros. Tract lengths across the gap are affected.`;
+        results.warnings.push(msg);
+        onLog(msg, "analysis");
+      }
     }
 
     // 3h. Fit final whole-limb tensor maps (FA, MD, AD, RD, V1, 6-comp tensor) on the stitched DWI
@@ -791,6 +837,25 @@ export async function runLimbStackPipeline(study, options = {}, engines = {}) {
   });
   results.tracts = stage5.tracts;
   results.metrics = stage5.metrics;
+
+  const producedAny = Boolean(
+    results.fseNative
+    || results.fseResampled
+    || results.bodyMask
+    || results.uteDes
+    || results.dtiStitched
+    || results.tensor
+    || results.segmentation
+    || results.rois.length
+    || results.tracts.length
+    || results.metrics.length,
+  );
+  if (!producedAny) {
+    if (skippedIncompleteDwi > 0) {
+      throw new Error("4D series needs matching .bval and .bvec files; nothing was processed.");
+    }
+    throw new Error("No complete FSE, dual-echo UTE, or DTI (.bval/.bvec) series found; nothing was processed.");
+  }
 
   return results;
 }

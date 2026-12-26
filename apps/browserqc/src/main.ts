@@ -16,7 +16,7 @@ import { AIR_TEMPLATE, finishReport, qcTissues, type QcTissues } from '@neurodes
 import { MODELS as BRAINCHOP } from '@brainchop/core'
 import { MODELS, parseModel, type Model } from './models'
 import { version as mindgrabVersion } from '@brainchop/core/package.json'
-import { bindSidecar, readQcReport, renderQc } from './qc'
+import { bindSidecar, formatNonFiniteWarning, readQcReport, readScalar3dNiftiHeader, renderQc, sanitizeNiftiNonFinite, validateScalar3dNiftiHeader } from './qc'
 import type { QcMetrics, QcReport } from './qc'
 import { clearRating, resetRating, readRating } from './rate'
 import { describeSeries } from './series'
@@ -273,10 +273,12 @@ async function computeQc(t1: Uint8Array, tissues: QcTissues, model: Model, signa
 
 // Load `file` as the displayed volume, segment it, and QC the result.
 let sourceFile: File | null = null
+let preparedT1: { file: File; bytes: Uint8Array; nonFiniteCount: number } | null = null
 let viewerReady = false
 async function loadSource(file: File, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
   sourceFile = null
+  preparedT1 = null
   clearRating()
   labelSummary = null
   lastReport = null
@@ -285,14 +287,29 @@ async function loadSource(file: File, signal?: AbortSignal): Promise<void> {
   $('fileInfo').hidden = true
   renderQc(qcBody, null)
   $<HTMLDetailsElement>('resultsSection').open = false
+  let sanitized: { bytes: Uint8Array; nonFiniteCount: number } | null = null
   try {
+    if (/\.nii(\.gz)?$/i.test(file.name)) {
+      const header = await readScalar3dNiftiHeader(file)
+      const refusal = header ? validateScalar3dNiftiHeader(header) : null
+      if (refusal) throw new Error(refusal)
+      const rawBytes = new Uint8Array(await file.arrayBuffer())
+      signal?.throwIfAborted()
+      sanitized = await sanitizeNiftiNonFinite(rawBytes)
+      signal?.throwIfAborted()
+    }
     await nv.loadVolumes([{ url: file, name: file.name }])
+    const loadedDims = nv.volumes[0]?.hdr?.dims
+    if (loadedDims && loadedDims[4] > 1) {
+      throw new Error(`This image has ${loadedDims[4]} volumes. Choose one 3D T1-weighted image.`)
+    }
   } catch (err) {
     locationEl.textContent = EMPTY_LOCATION
     throw err
   }
   signal?.throwIfAborted()
   sourceFile = file
+  preparedT1 = sanitized ? { file, ...sanitized } : null
   locationEl.textContent = file.name
   resetRating()
   await showView()
@@ -303,7 +320,11 @@ async function loadSource(file: File, signal?: AbortSignal): Promise<void> {
   $('fileInfo').hidden = false
   $('fileInfo').textContent = file.name
   $<HTMLButtonElement>('runButton').disabled = false
-  setStatus('Image loaded. Run quality control when ready.')
+  if (preparedT1 && preparedT1.nonFiniteCount > 0) {
+    setStatus(`Image loaded — warning: ${formatNonFiniteWarning(preparedT1.nonFiniteCount)}. Run quality control when ready.`)
+  } else {
+    setStatus('Image loaded. Run quality control when ready.')
+  }
 }
 
 async function runSegment(file: File, options: { backend?: SegmentationBackend; model?: Model; signal?: AbortSignal; strictQc?: boolean; progress?: OperationContext['progress'] } = {}) {
@@ -335,11 +356,25 @@ async function runSegment(file: File, options: { backend?: SegmentationBackend; 
     reportProgress(`Loading ${file.name}…`)
     await nv.loadVolumes([{ url: file, name: file.name }])
     current()
-    reportProgress(`Brain mask and ${MODELS[model].label}… first run downloads the models`)
     // MindGrab and niimath read a NIfTI file's own bytes, as the command line does; NiiVue
-    // serialises only the formats it converts.
-    const t1 = /\.nii(\.gz)?$/i.test(file.name) ? new Uint8Array(await file.arrayBuffer()) : await nv.saveVolume({ volumeByIndex: 0, filename: '' })
-    if (!(t1 instanceof Uint8Array)) throw new Error('could not serialize the input volume')
+    // serialises only the formats it converts. Non-finite float voxels are replaced with 0
+    // in the calculation bytes only, leaving the user's file and displayed volume unchanged.
+    let t1: Uint8Array
+    let nonFiniteCount = 0
+    if (preparedT1?.file === file) {
+      t1 = preparedT1.bytes
+      nonFiniteCount = preparedT1.nonFiniteCount
+    } else {
+      const raw = /\.nii(\.gz)?$/i.test(file.name) ? new Uint8Array(await file.arrayBuffer()) : await nv.saveVolume({ volumeByIndex: 0, filename: '' })
+      if (!(raw instanceof Uint8Array)) throw new Error('could not serialize the input volume')
+      const sanitized = await sanitizeNiftiNonFinite(raw)
+      current()
+      t1 = sanitized.bytes
+      nonFiniteCount = sanitized.nonFiniteCount
+      if (nonFiniteCount > 0) technicalLog.log(`Warning: ${formatNonFiniteWarning(nonFiniteCount)}`)
+    }
+    const warningSuffix = nonFiniteCount > 0 ? ` — warning: ${formatNonFiniteWarning(nonFiniteCount)}` : ''
+    reportProgress(`Brain mask and ${MODELS[model].label}… first run downloads the models`)
     // MindGrab's auto mode falls back to WebGL when WebGPU has no adapter; on a software GL
     // stack that never finishes, so adapter-less browsers use the CPU bundle instead.
     const adapter = navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null
@@ -384,7 +419,7 @@ async function runSegment(file: File, options: { backend?: SegmentationBackend; 
       const qc = await computeQc(t1, tissues, model, signal)
       $<HTMLDetailsElement>('resultsSection').open = true
       current()
-      reportProgress(`Segmentation + QC complete (${Math.round(performance.now() - t0)} ms)`)
+      reportProgress(`Segmentation + QC complete (${Math.round(performance.now() - t0)} ms)${warningSuffix}`)
       return { artifacts, qc, measurements, segmentation: { model, version: mindgrabVersion, backend: result.backend, elapsedMs: result.elapsedMs } }
     } catch (err) {
       if (signal.aborted) throw err
@@ -392,7 +427,7 @@ async function runSegment(file: File, options: { backend?: SegmentationBackend; 
       resetNiimathWorker()
       renderQc(qcBody, null)
       $<HTMLDetailsElement>('resultsSection').open = true
-      reportProgress(`Segmented — QC unavailable: ${err instanceof Error ? err.message : String(err)}`)
+      reportProgress(`Segmented — QC unavailable: ${err instanceof Error ? err.message : String(err)}${warningSuffix}`)
       if (options.strictQc) throw err
     }
   } finally {

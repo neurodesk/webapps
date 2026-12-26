@@ -7,7 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createFloat32Nifti, extractNiftiHeader, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
 import { readMz3, writeMz3 } from '@neurodesk/webapp-components/file-io/mesh';
-import { PARAMETERS, createMesh, meshArgs, meshOptions, orientMesh } from '../src/pipeline.js';
+import * as pipeline from '../src/pipeline.js';
+const { PARAMETERS, createMesh, meshArgs, meshOptions, orientMesh, segmentBrain } = pipeline;
 import { ballNifti, createBrainMesh, niimathMesh, parseParameters } from '../src/node.js';
 import { flipWinding, inspectMesh } from '../src/mesh.js';
 
@@ -21,6 +22,37 @@ const scratch = () => mkdtemp(join(tmpdir(), 'brain2print-test-'));
 
 test('the command line takes exactly the web app create-mesh parameters', () => {
   assert.deepEqual(PARAMETERS, automation.operations['create-mesh'].parameters);
+});
+
+test('segmentBrain refuses 4D multi-volume and RGB NIfTI inputs before running MindGrab', async () => {
+  const makeNifti = (dims, datatype) => {
+    const bytes = new Uint8Array(352 + 16);
+    const view = new DataView(bytes.buffer);
+    view.setInt32(0, 348, true);
+    dims.forEach((d, i) => view.setInt16(40 + i * 2, d, true));
+    view.setInt16(70, datatype, true);
+    view.setInt16(72, datatype === 128 ? 24 : 32, true);
+    view.setFloat32(108, 352, true);
+    bytes.set([0x6e, 0x2b, 0x31, 0], 344);
+    return bytes;
+  };
+  let invoked = false;
+  const guardMindgrab = {
+    version: 'test',
+    segment: async () => { invoked = true; return { image: ballNifti().buffer, backend: 'cpu', elapsedMs: 1 }; },
+    segmentTissues: async () => { invoked = true; return { tissues: ballTissues(), backend: 'cpu', elapsedMs: 1 }; },
+  };
+  await assert.rejects(
+    () => segmentBrain(guardMindgrab, makeNifti([4, 64, 64, 33, 120, 1, 1, 1], 16), 'pve'),
+    /120 volumes.*single 3D scalar image/i,
+  );
+  await assert.rejects(
+    () => segmentBrain(guardMindgrab, makeNifti([3, 64, 64, 33, 1, 1, 1, 1], 128), 'pve'),
+    /RGB\/complex datatype 128.*single 3D scalar image/i,
+  );
+  assert.equal(invoked, false, 'MindGrab must not be invoked for refused inputs');
+  assert.equal(pipeline.validateScalar3dHeader({ dims: [3, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
+  assert.equal(pipeline.validateScalar3dHeader({ dims: [4, 160, 192, 192, 1, 1, 1, 1], datatype: 16 }), null);
 });
 
 test('the command line pins the MindGrab build the web app stages', () => {
@@ -134,4 +166,30 @@ test('the executable reports usage errors on stderr with a failing status', () =
   const help = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
   assert.equal(help.status, 0);
   for (const flag of ['--model', '--backend', '--simplify', '--smooth', '--[no-]largest-only', '--[no-]fill-bubbles']) assert.match(help.stdout, new RegExp(flag.replace(/[[\]]/g, '\\$&')));
+});
+
+test('segmentBrain rejects RGB and 4D NIfTI-2 inputs before invoking MindGrab', async () => {
+  const makeNifti2 = (dims, datatype) => {
+    const buf = new Uint8Array(544 + 24);
+    const view = new DataView(buf.buffer);
+    view.setInt32(0, 540, true);
+    view.setInt16(12, datatype, true);
+    dims.forEach((d, i) => view.setBigInt64(16 + i * 8, BigInt(d), true));
+    view.setBigInt64(168, 544n, true);
+    return buf;
+  };
+  let invoked = false;
+  const stub = {
+    version: 'test',
+    segment: async () => { invoked = true; throw new Error('should not invoke MindGrab'); },
+  };
+  await assert.rejects(
+    segmentBrain(stub, makeNifti2([3, 4, 4, 4, 1, 1, 1, 1], 128), 'mindmap'),
+    /not a scalar 3D volume/i,
+  );
+  await assert.rejects(
+    segmentBrain(stub, makeNifti2([4, 4, 4, 4, 8, 1, 1, 1], 16), 'mindmap'),
+    /8 volumes/i,
+  );
+  assert.equal(invoked, false);
 });
