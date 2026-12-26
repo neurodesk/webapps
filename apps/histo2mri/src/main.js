@@ -439,7 +439,7 @@ let waitingLoads = 0;
 let activeLoad = false;
 const failures = []; // why loads failed, said again as the ones that waited behind them end
 document.addEventListener("nd-drop-error", ({ detail }) => {
-  if (detail?.message && (activeLoad || waitingLoads > 0) && !failures.includes(detail.message)) {
+  if (detail?.message && (activeLoad || waitingLoads > 0 || exampleLoading) && !failures.includes(detail.message)) {
     failures.push(detail.message);
   }
 });
@@ -661,7 +661,14 @@ let exampleLoading = false;
 const exampleControl = createExampleSelector({
   examples,
   fileActions: false,
-  onStatus: status,
+  onStatus: (message, error) => {
+    if (!exampleLoading && failures.length) {
+      loaded(message, error);
+      if (!activeLoad && !waitingLoads && !activeClear) failures.length = 0;
+    } else {
+      status(message, error);
+    }
+  },
   onLoad: (example, { fetchFiles, assertCurrent, signal }) => enqueue(async () => {
     exampleLoading = true;
     try {
@@ -701,6 +708,7 @@ const exampleControl = createExampleSelector({
       throw error;
     } finally {
       exampleLoading = false;
+      if (signal.aborted && !activeLoad && !waitingLoads && !activeClear) failures.length = 0;
       exampleControl.disabled = busy;
     }
   }),

@@ -34,7 +34,7 @@ const AUTOMATION_INPUT = 'neurodesk-input-transfer';
 const CONSOLE_OUTPUT_SELECTOR = 'nd-console .nd-console-output, .nd-console-output, .console-output, #consoleOutput';
 const usable = input => input.id !== AUTOMATION_INPUT && !input.matches(':disabled, [webkitdirectory]') && !input.closest('[inert], dialog:not([open])');
 const hasClassifiedInputs = scope => [...(scope?.querySelectorAll('input[type="file"][data-neurodesk-input]') ?? [])]
-  .some(input => input.id !== AUTOMATION_INPUT);
+  .some(input => input.id !== AUTOMATION_INPUT && !input.matches('[webkitdirectory]'));
 
 /** The classified file inputs that can take files now. */
 export function classifiedInputs(scope) {
@@ -248,6 +248,7 @@ export function bindPageDrop(doc = globalThis.document) {
   const beforeExample = new WeakMap();
   const replacing = new WeakSet();
   let generation = 0;
+  let replacementGeneration = 0;
   const overlay = doc.createElement('div');
   overlay.className = 'nd-drop-overlay';
   overlay.hidden = true;
@@ -305,8 +306,13 @@ export function bindPageDrop(doc = globalThis.document) {
 
   function supersede(cancelReason = null) {
     generation += 1;
-    if (pendingDrop && cancelReason && !pendingDrop.cancelReason) {
-      pendingDrop.cancelReason = cancelReason;
+    if (!cancelReason) replacementGeneration = generation;
+    if (pendingDrop) {
+      if (cancelReason) {
+        pendingDrop.cancelReason = cancelReason;
+        pendingDrop.cancelAtReplacement = replacementGeneration;
+      }
+      pendingDrop = null;
     }
     withdrawUndo();
   }
@@ -373,6 +379,7 @@ export function bindPageDrop(doc = globalThis.document) {
     const primary = primaryInput(doc);
     if (!primary) return false;
     const current = ++generation;
+    replacementGeneration = current;
     withdrawUndo();
     return applyRoutedFiles(files, current, primary, classifiedInputs(doc));
   }
@@ -392,15 +399,18 @@ export function bindPageDrop(doc = globalThis.document) {
     event.stopPropagation();
     overlay.hidden = true;
     const current = ++generation;
+    replacementGeneration = current;
     withdrawUndo();
     const inputs = classifiedInputs(doc);
-    const pending = { generation: current, names, cancelReason: null };
+    const pending = { generation: current, names, cancelReason: null, cancelAtReplacement: 0 };
     pendingDrop = pending;
     filesFromDataTransferItems(event.dataTransfer.items).then(files => {
       if (pendingDrop === pending) pendingDrop = null;
       const resolvedNames = names.length ? names : files.map(file => file?.name).filter(Boolean);
       if (current !== generation) {
-        if (pending.cancelReason) reportIgnoredDrop(doc, resolvedNames, pending.cancelReason);
+        if (pending.cancelReason && pending.cancelAtReplacement === replacementGeneration) {
+          reportIgnoredDrop(doc, resolvedNames, pending.cancelReason);
+        }
         return;
       }
       if (!files.length) return;
@@ -412,7 +422,9 @@ export function bindPageDrop(doc = globalThis.document) {
     }).catch(error => {
       if (pendingDrop === pending) pendingDrop = null;
       if (current !== generation) {
-        if (pending.cancelReason) reportIgnoredDrop(doc, names, pending.cancelReason);
+        if (pending.cancelReason && pending.cancelAtReplacement === replacementGeneration) {
+          reportIgnoredDrop(doc, names, pending.cancelReason);
+        }
         return;
       }
       reportDropError(doc, error);

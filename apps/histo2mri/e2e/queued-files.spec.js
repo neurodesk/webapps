@@ -283,7 +283,7 @@ async function serveFirstExample(page) {
 
 test("files dropped on the viewer or a disabled field during a run are reported without breaking the run", async ({ page }) => {
   test.setTimeout(120000);
-  const server = await startReferenceServer({ token: "drop-token", stageDelayMs: 250 });
+  const server = await startReferenceServer({ token: "drop-token", stageDelayMs: 400 });
   try {
     await page.goto("/");
     await expect(page.locator("#mriInput")).toBeEnabled({ timeout: 30000 });
@@ -324,7 +324,7 @@ test("files dropped on the viewer or a disabled field during a run are reported 
     await expect(page.locator("#statusText")).toHaveClass(/error/);
     await expect(page.locator("#technicalLog")).toContainText(expectedViewer);
     await expect(page.locator("#cancelButton")).toBeVisible();
-    await expect(page.locator("#elapsed")).not.toHaveText("");
+    await expect(page.locator("#elapsed")).toHaveText(/^\d+:\d{2}$/);
 
     // Progress keeps advancing while the status message stays pinned instead of vanishing on the next tick.
     const progressBefore = await page.locator("#progress").evaluate((el) => el.value);
@@ -486,4 +486,68 @@ test("an unreadable file dropped on the viewer during a load stays reported afte
   await expect(page.locator("#mriInfo")).toContainText(mri.name, { timeout: 30000 });
   await expect(page.locator("#statusText")).toContainText("Could not read the dropped files: Access denied");
   await expect(page.locator("#statusText")).toHaveClass(/error/);
+});
+
+test("an unreadable file dropped on the viewer canvas during an example load stays reported after completion", async ({ page }) => {
+  const example = await serveFirstExample(page);
+  await open(page, "read");
+  await page.locator("select[data-neurodesk-example]").selectOption(example.id);
+  await page.waitForFunction(() => window.mriHeld);
+
+  await page.locator("#gl1").evaluate((canvas) => {
+    const event = new Event("drop", { bubbles: true, cancelable: true, composed: true });
+    const entry = { isFile: true, name: "bad-example-drop.tif", file: (_ok, fail) => fail(new Error("Access denied")) };
+    Object.defineProperty(event, "dataTransfer", {
+      value: { types: ["Files"], items: [{ webkitGetAsEntry: () => entry }] },
+    });
+    canvas.dispatchEvent(event);
+  });
+  await expect(page.locator("#statusText")).toContainText("Could not read the dropped files: Access denied");
+
+  await page.evaluate(() => window.releaseMri());
+  await expect(page.locator("#histologyInfo")).toContainText(example.files[2].name, { timeout: 30000 });
+  await expect(page.locator("#statusText")).toContainText("Could not read the dropped files: Access denied");
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#technicalLog")).toContainText("Could not read the dropped files: Access denied");
+});
+
+test("cancelling a dropped folder before Clear all finishes still keeps the cancelled notice", async ({ page }) => {
+  await open(page);
+  await page.locator("#histologyInput").setInputFiles(slide);
+  await expect(page.locator("#histologyInfo")).toContainText(slide.name, { timeout: 30000 });
+
+  await page.locator("#viewer").evaluate((node) => {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    let done = false;
+    const entry = {
+      isFile: false,
+      isDirectory: true,
+      name: "raced-folder",
+      createReader: () => ({
+        readEntries(resolve) {
+          if (done) return resolve([]);
+          done = true;
+          window.finishRacedFolder = () => resolve([
+            { isFile: true, name: "late.tif", file: (cb) => cb(new File([new Uint8Array(16)], "late.tif")) },
+          ]);
+        },
+      }),
+    };
+    Object.defineProperty(event, "dataTransfer", {
+      value: { types: ["Files"], items: [{ webkitGetAsEntry: () => entry }] },
+    });
+    node.dispatchEvent(event);
+  });
+
+  // Trigger Clear all and immediately resolve the folder listing in the same turn so it lands while activeClear > 0.
+  await page.evaluate(() => {
+    document.getElementById("clearAll").click();
+    window.finishRacedFolder();
+  });
+
+  const notice = "raced-folder was not loaded: cancelled before reading finished";
+  await expect(page.locator("#histologyInfo")).toBeHidden();
+  await expect(page.locator("#statusText")).toContainText(notice);
+  await expect(page.locator("#statusText")).toHaveClass(/error/);
+  await expect(page.locator("#technicalLog")).toContainText(notice);
 });

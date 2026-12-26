@@ -1,6 +1,7 @@
 import { defineElement, upgradeProperties } from './define.js';
 import { createExampleSelector } from './example-selector.js';
 import { bindFileDrop } from '../ui/bindFileDrop.js';
+import { cancelDropReason, disabledDropReason, reportIgnoredDrop } from '../ui/pageDrop.js';
 import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
 import { templateAsset } from '../ui/templates.js';
 import { fetchModel } from '../worker/fetchModel.js';
@@ -33,6 +34,8 @@ export function defineImagePair(view = globalThis.window) {
     #initialized = false;
     #drops = [];
     #dropGen = { fixed: 0, moving: 0 };
+    #dropReplacement = { fixed: 0, moving: 0 };
+    #pendingDrops = { fixed: null, moving: null };
     #loading = 0;
     #loadingExample = false;
     #example;
@@ -48,12 +51,15 @@ export function defineImagePair(view = globalThis.window) {
     }
 
     disconnectedCallback() {
+      for (const slot of IMAGE_SLOTS) this.#cancelPendingDrop(slot);
       for (const drop of this.#drops.splice(0)) drop.destroy();
       this.#initialized = false;
     }
 
     attributeChangedCallback(name, oldValue, newValue) {
       if (name === 'disabled' && oldValue === null && newValue !== null && this.#loading === 0 && !this.#loadingExample) {
+        const reason = disabledDropReason(this.ownerDocument, { field: true });
+        for (const slot of IMAGE_SLOTS) this.#cancelPendingDrop(slot, reason);
         this.#report({ cancelPending: true });
       }
       this.#refresh();
@@ -80,9 +86,22 @@ export function defineImagePair(view = globalThis.window) {
       return this.showFolder !== false;
     }
 
+    #cancelPendingDrop(slot, cancelReason = null) {
+      this.#dropGen[slot] += 1;
+      if (!cancelReason) this.#dropReplacement[slot] = this.#dropGen[slot];
+      const pending = this.#pendingDrops[slot];
+      if (pending) {
+        if (cancelReason) {
+          pending.cancelReason = cancelReason;
+          pending.cancelAtReplacement = this.#dropReplacement[slot];
+        }
+        this.#pendingDrops[slot] = null;
+      }
+    }
+
     /** Read files into a slot, as the picker and a drop do. */
     load(slot, files, { force = false } = {}) {
-      this.#dropGen[slot] += 1;
+      this.#cancelPendingDrop(slot);
       const name = this.#slotLabel(slot).toLowerCase();
       const message = this.#hasFolderPicker()
         ? `Reading the ${name} image · converting DICOM if needed…`
@@ -93,7 +112,7 @@ export function defineImagePair(view = globalThis.window) {
     /** Put one already-read candidate into a slot, as automation and an app action do. */
     use(slot, candidate) {
       if (this.disabled) return Promise.resolve();
-      this.#dropGen[slot] += 1;
+      this.#cancelPendingDrop(slot);
       this.#report({ cancelPending: true });
       const name = this.#slotLabel(slot).toLowerCase();
       return this.#operation(`Loading the ${name} image…`, signal => this.#commit(slot, [candidate], 0, signal));
@@ -104,20 +123,20 @@ export function defineImagePair(view = globalThis.window) {
      * such as an automation run: no second `perform`, and failures throw.
      */
     async useWithin(slot, candidate, signal) {
-      this.#dropGen[slot] += 1;
+      this.#cancelPendingDrop(slot);
       this.#report({ cancelPending: true });
       await this.#commit(slot, [candidate], 0, signal);
     }
 
     async loadWithin(slot, files, signal) {
-      this.#dropGen[slot] += 1;
+      this.#cancelPendingDrop(slot);
       this.#report({ cancelPending: true });
       await this.#loadFiles(slot, files, signal);
     }
 
     reset(slot, { cancelPending = false } = {}) {
       if (slot === 'fixed' && this.lockedFixed) return;
-      this.#dropGen[slot] += 1;
+      this.#cancelPendingDrop(slot, cancelPending ? cancelDropReason(this.ownerDocument) : null);
       this.#example?.reset();
       this.#state[slot] = null;
       this.clear?.(slot);
@@ -127,8 +146,9 @@ export function defineImagePair(view = globalThis.window) {
     swap() {
       if (this.disabled || this.lockedFixed) return Promise.resolve();
       if (!this.#state.fixed && !this.#state.moving) return Promise.resolve();
-      this.#dropGen.fixed += 1;
-      this.#dropGen.moving += 1;
+      const reason = cancelDropReason(this.ownerDocument);
+      this.#cancelPendingDrop('fixed', reason);
+      this.#cancelPendingDrop('moving', reason);
       this.#report({ cancelPending: true });
       const fixedName = this.#slotLabel('fixed').toLowerCase();
       const movingName = this.#slotLabel('moving').toLowerCase();
@@ -142,10 +162,25 @@ export function defineImagePair(view = globalThis.window) {
       for (const slot of IMAGE_SLOTS) {
         const parts = this.#parts[slot];
         if (parts.section && !this.#isLocked(slot)) {
-          this.#drops.push(bindFileDrop(parts.section, filesPromise => {
+          this.#drops.push(bindFileDrop(parts.section, (filesPromise, names = []) => {
             const gen = ++this.#dropGen[slot];
+            this.#dropReplacement[slot] = gen;
+            const dropState = { names, cancelReason: null, cancelAtReplacement: 0 };
+            this.#pendingDrops[slot] = dropState;
             void Promise.resolve(filesPromise).then(async files => {
-              if (gen !== this.#dropGen[slot] || !files?.length || this.disabled) return;
+              if (this.#pendingDrops[slot] === dropState) this.#pendingDrops[slot] = null;
+              const resolvedNames = names.length ? names : (files || []).map(f => f?.name).filter(Boolean);
+              if (gen !== this.#dropGen[slot]) {
+                if (dropState.cancelReason && dropState.cancelAtReplacement === this.#dropReplacement[slot]) {
+                  reportIgnoredDrop(this.ownerDocument, resolvedNames, dropState.cancelReason);
+                }
+                return;
+              }
+              if (!files?.length) return;
+              if (this.disabled) {
+                reportIgnoredDrop(this.ownerDocument, resolvedNames, disabledDropReason(this.ownerDocument, { field: true }));
+                return;
+              }
               const previousState = this.#state[slot];
               const previousFile = previousState?.candidate?.file ?? null;
               this.#report({ cancelPending: true });
@@ -159,7 +194,14 @@ export function defineImagePair(view = globalThis.window) {
                 }));
               }
             }, error => {
-              if (gen === this.#dropGen[slot]) this.onStatus?.(error?.message || String(error), true);
+              if (this.#pendingDrops[slot] === dropState) this.#pendingDrops[slot] = null;
+              if (gen !== this.#dropGen[slot]) {
+                if (dropState.cancelReason && dropState.cancelAtReplacement === this.#dropReplacement[slot]) {
+                  reportIgnoredDrop(this.ownerDocument, names, dropState.cancelReason);
+                }
+                return;
+              }
+              this.onStatus?.(error?.message || String(error), true);
             });
           }, this.ownerDocument, () => this.disabled));
         }
@@ -365,8 +407,8 @@ export function defineImagePair(view = globalThis.window) {
     }
 
     async #loadExample(example, { fetchFiles, assertCurrent, signal }) {
-      this.#dropGen.fixed += 1;
-      this.#dropGen.moving += 1;
+      this.#cancelPendingDrop('fixed');
+      this.#cancelPendingDrop('moving');
       // The selector reports a failure itself, so this task rethrows instead of reporting.
       await this.#enqueue(async () => {
         this.#loadingExample = true;
