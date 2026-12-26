@@ -8,7 +8,7 @@ WebAssembly and write the same files.
 ## Command line
 
 `deface` removes the face from one NIfTI image on the CPU and writes
-`defaced.nii`, the file the web app downloads, on the input's grid and datatype:
+`defaced.nii`, the file the web app downloads, on the input's grid (a robustfov method crops it):
 
 ```sh
 deface head.nii.gz results                              # allineate (fast)
@@ -43,12 +43,13 @@ result when
 - the template does not fit the head, or fits hardly better than one that faces backwards,
 - the scan does not show tissue 2 cm below both eyes: the registration of shorter scans can be
   wrong by some centimetres,
-- the template does not fit the block around the eyes, or
+- the template does not fit the block around the eyes, or fits one eye much better when it is
+  shifted, as after movement, or
 - more than a quarter of an eye or a tenth of the tissue of the face is left.
 
-The limits come from 22 T1w, T2w and PD heads of adults (IXI), whole, cut off and turned.
-Strong movement or a head that is tilted far back can still leave a part of an eye. Look at
-every image before you share it. `--skip-face-check` writes the result without the check.
+The limits come from 22 T1w, T2w and PD heads of adults (IXI), whole, cut off, turned and with
+one eye moved. The check is an estimate. Movement, or a head that is tilted far back, can still
+leave a part of an eye or, in rare cases, all of it. Look at every image before you share it. `--skip-face-check` writes the result without the check.
 GE SIGNA Works and Philips PRIDE run this command and always check. The web apps
 do not: they show the result for review.
 
@@ -107,7 +108,8 @@ sizes in `browser-reference.json`. Keep only the JSON and recording code in Git.
 niimath's `defaced.nii` must be the browser's byte for byte; a MindGrab mask must
 reach Dice 0.99 with the browser's, and when it is identical, so must the defaced
 image. On linux-x64 every file was identical. Hellinger is not a release case: it
-differs from the fast engine only by `-cost hel` and takes minutes. The example cut off near
+differs from the fast engine only by `-cost hel` and takes minutes. The example with
+empty slices below it must be cropped and keep the rest in place, and the example cut off near
 the eyes must be refused.
 
 The portable archives are built by `exes/node-cli` for Linux x64, Windows x64 and

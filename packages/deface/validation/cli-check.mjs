@@ -5,7 +5,8 @@
 // command line runs the same builds through the Node drivers. niimath's output must be the
 // browser's byte for byte. A MindGrab mask must reach Dice 0.99 with the browser's
 // (downloaded from the pinned dataset), and when it is the browser's exactly, so must the defaced image.
-// The example cut off near the eyes (case refused-cut) must fail and leave no file.
+// The example with empty slices below it (case cropped) must lose slices and keep the rest in place,
+// and the example cut off near the eyes (case refused-cut) must fail and leave no file.
 //
 //   node validation/cli-check.mjs [--executable PATH] [--only CASE,...]
 import { spawnSync } from 'node:child_process';
@@ -14,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { REFERENCE_URL, dice, exampleCutBelowEyes, exampleInput, measureOutputs, readNifti, referenceMask, unpackMask } from './cases.mjs';
+import { REFERENCE_URL, dice, exampleInput, exampleWithSlices, measureOutputs, readNifti, referenceMask, unpackMask } from './cases.mjs';
 
 const MINIMUM_DICE = 0.99;
 const { values } = parseArgs({ options: { executable: { type: 'string' }, only: { type: 'string' } } });
@@ -83,13 +84,29 @@ try {
       check(measured.sha256['defaced.nii'] === expected.sha256['defaced.nii'], `${id}: with the browser's mask, defaced.nii is identical to the browser's (${measured.sha256['defaced.nii'].slice(0, 16)})`);
     }
   }
-  if (!only || only.has('refused-cut')) {
-    const input = join(work, 'cut.nii');
-    const output = join(work, 'refused-cut');
-    await writeFile(input, exampleCutBelowEyes(example));
-    const run = spawnSync(command[0], [...command.slice(1), input, output], { encoding: 'utf8', env });
+  const runOn = async (id, slices, args) => {
+    const input = join(work, `${id}.nii`);
+    const bytes = exampleWithSlices(example, slices);
+    await writeFile(input, bytes);
+    const run = spawnSync(command[0], [...command.slice(1), input, join(work, id), ...args], { encoding: 'utf8', env });
     if (run.error) throw run.error;
-    check(run.status === 1 && /Not defaced: /.test(run.stderr), `refused-cut: a scan that ends near the eyes is refused (exit ${run.status}: ${run.stderr.trim().split('\n').at(-1)})`);
+    return { ...run, before: readNifti(bytes), message: run.stderr.trim().split('\n').at(-1) };
+  };
+  if (!only || only.has('cropped')) {
+    const { status, before, message } = await runOn('cropped', 50, ['--method', 'allineate_robustfov']);
+    check(status === 0, `cropped: exit ${status}: ${message}`);
+    if (status === 0) {
+      const after = readNifti(await readFile(join(work, 'cropped', 'defaced.nii')));
+      const [nx, ny, nz] = after.dims;
+      check(nx === before.dims[0] && ny === before.dims[1] && nz < before.dims[2], `cropped: grid ${before.dims.join(' x ')} became ${after.dims.join(' x ')}`);
+      const first = nx * ny * Math.round((after.origin[2] - before.origin[2]) / before.up);
+      const moved = after.values.reduce((sum, value, n) => sum + (value !== 0 && value !== before.values[n + first]), 0);
+      check(moved === 0, `cropped: ${moved} voxels differ from the input at the same place`);
+    }
+  }
+  if (!only || only.has('refused-cut')) {
+    const { status, message } = await runOn('refused-cut', -45, []);
+    check(status === 1 && message.startsWith('Not defaced: '), `refused-cut: a scan that ends near the eyes is refused (exit ${status}: ${message})`);
     check(!(await readdir(work)).includes('refused-cut'), 'refused-cut: nothing is written');
   }
 } finally {

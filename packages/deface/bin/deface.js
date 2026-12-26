@@ -9,8 +9,8 @@ const HELP = `Usage: deface IMAGE.nii[.gz] OUTPUT_DIR [options]
        deface self-check
 
 Removes the face from one head NIfTI image on the CPU, with the Deface web
-app's methods, and writes defaced.nii, the file the web app downloads, in the
-input's grid and datatype. The MindGrab methods also write brain-mask.nii,
+app's methods, and writes defaced.nii, the file the web app downloads. It keeps
+the input's grid, unless a robustfov method crops the neck. The MindGrab methods also write brain-mask.nii,
 the mask the image was multiplied by.
 
 Options:
@@ -30,10 +30,10 @@ Options:
   -h, --help         Show this help
 
 Every result is checked with a second registration. The command fails and writes
-nothing if the template does not fit the head, the scan ends less than 2 cm
-below the eyes, or a part of the face is left. The check was tested on T1w, T2w
-and PD heads of adults and can miss a part of the face: look at every image
-before you share it.
+nothing if the template does not fit the head or an eye, the scan ends less
+than 2 cm below the eyes, or a part of the face is left. This is an estimate,
+tested on T1w, T2w and PD heads of adults. It can miss a face, for example after
+strong movement: look at every image before you share it.
 
 OUTPUT_DIR must be new or empty. The check and the allineate methods need the
 MNI template, which downloads once and is SHA-256 checked on every load.

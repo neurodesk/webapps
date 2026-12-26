@@ -16,6 +16,10 @@ const EYE_RADIUS = 12;
 // Columns under the centre of each eye, from 18 mm below it to the end of the template.
 const BELOW_EYES = 18;
 const COLUMN_RADIUS = 5;
+// Half the edge of the block around each eye that is fitted on its own.
+const EYE_BLOCK = 20;
+// Fewer voxels than this say nothing about the fit.
+const MIN_VOXELS = 1000;
 
 export const LIMITS = Object.freeze({
   // Mutual information (nats) between the scan and the four intensity classes of the template.
@@ -23,6 +27,8 @@ export const LIMITS = Object.freeze({
   // How much better the template fits than one that faces backwards.
   turnedRatio: 1.5,
   faceAlignment: 0.25,
+  // How much better the template may fit the block around an eye when it is shifted.
+  eyeShiftGain: 1.9,
   // Largest part of each eye, and of the tissue in front of the face mask, that may be left.
   eyeLeft: 0.25,
   faceLeft: 0.1,
@@ -74,28 +80,63 @@ function templateClasses(template) {
   return { classes, turned };
 }
 
-/** Mutual information in nats between the scan and each set of classes at the given voxels. */
-function alignments(scan, indices, classSets) {
-  const count = indices.length;
-  if (count < 1000) return classSets.map(() => 0);
-  const values = Float32Array.from(indices, (i) => scan[i]);
+/** Sort intensities into 32 bins between their 1st and 99th percentile. */
+function binned(values) {
   const [low, high] = percentiles(values, [0.01, 0.99]);
   const scale = 32 / Math.max(high - low, 1e-6);
-  return classSets.map((classes) => {
-    const joint = new Float64Array(32 * 4);
-    const rows = new Float64Array(32);
-    const columns = new Float64Array(4);
-    for (let n = 0; n < count; n++) {
-      const bin = Math.min(31, Math.max(0, Math.floor((values[n] - low) * scale)));
-      const column = classes[indices[n]];
-      joint[4 * bin + column]++;
-      rows[bin]++;
-      columns[column]++;
+  return Uint8Array.from(values, (value) => Math.min(31, Math.max(0, Math.floor((value - low) * scale))));
+}
+
+/** Mutual information in nats between binned intensities and the class of each. */
+function mutualInformation(bins, classOf) {
+  const count = bins.length;
+  const joint = new Float64Array(32 * 4);
+  const rows = new Float64Array(32);
+  const columns = new Float64Array(4);
+  for (let n = 0; n < count; n++) {
+    const column = classOf(n);
+    joint[4 * bins[n] + column]++;
+    rows[bins[n]]++;
+    columns[column]++;
+  }
+  return joint.reduce((sum, seen, j) => (seen
+    ? sum + (seen / count) * Math.log((seen * count) / (rows[j >> 2] * columns[j & 3]))
+    : sum), 0);
+}
+
+/** How well each set of classes explains the scan at the given voxels. */
+function alignments(scan, indices, classSets) {
+  if (indices.length < MIN_VOXELS) return classSets.map(() => 0);
+  const bins = binned(Float32Array.from(indices, (i) => scan[i]));
+  return classSets.map((classes) => mutualInformation(bins, (n) => classes[indices[n]]));
+}
+
+/**
+ * How much better the template fits the block around an eye when it is shifted by up to 24 mm.
+ * Movement can take an eye away from where the registration of the whole head expects it.
+ */
+function eyeShiftGain(centre, { scan, inScan, classes }) {
+  const [cx, cy, cz] = centre.map((mm, axis) => mm - ORIGIN[axis]);
+  const points = [];
+  for (let z = Math.max(2, cz - EYE_BLOCK); z <= cz + EYE_BLOCK; z += 2) {
+    for (let y = cy - EYE_BLOCK; y <= cy + EYE_BLOCK; y += 2) {
+      for (let x = cx - EYE_BLOCK; x <= cx + EYE_BLOCK; x += 2) if (inScan[x + NX * (y + NY * z)] === 1) points.push([x, y, z]);
     }
-    return joint.reduce((sum, seen, j) => (seen
-      ? sum + (seen / count) * Math.log((seen * count) / (rows[j >> 2] * columns[j & 3]))
-      : sum), 0);
+  }
+  if (points.length < MIN_VOXELS) return Infinity;
+  const bins = binned(Float32Array.from(points, ([x, y, z]) => scan[x + NX * (y + NY * z)]));
+  const within = (value, size) => Math.min(size - 1, Math.max(0, value));
+  const shifted = (dx, dy, dz) => mutualInformation(bins, (n) => {
+    const [x, y, z] = points[n];
+    return classes[within(x + dx, NX) + NX * (within(y + dy, NY) + NY * within(z + dz, NZ))];
   });
+  let best = 0;
+  for (let dz = -24; dz <= 24; dz += 4) {
+    for (let dy = -24; dy <= 24; dy += 4) {
+      for (let dx = -6; dx <= 6; dx += 6) best = Math.max(best, shifted(dx, dy, dz));
+    }
+  }
+  return best / Math.max(shifted(0, 0, 0), 1e-6);
 }
 
 /**
@@ -105,9 +146,10 @@ function alignments(scan, indices, classSets) {
 export function measureFace({ scan, result, inScan, template, kept }) {
   const count = scan.length;
   const values = pick(count, (i) => inScan[i] === 1, scan);
-  if (!values.length) return { headAlignment: 0, turnedRatio: 0, faceAlignment: 0, eyesLeft: [0, 0], faceLeft: 0, reachesBelowEyes: false };
-  const [lowest, bright] = percentiles(values, [0, 0.99]);
-  const tissue = lowest + 0.1 * (bright - lowest);
+  if (!values.length) return { headAlignment: 0, turnedRatio: 0, faceAlignment: 0, eyeShiftGains: [Infinity, Infinity], eyesLeft: [0, 0], faceLeft: 0, reachesBelowEyes: false };
+  // Not from the lowest value: one very negative voxel would turn empty slices into tissue.
+  const [lowest, dark, bright] = percentiles(values, [0, 0.01, 0.99]);
+  const isTissue = (value) => value > dark + 0.1 * (bright - dark) && value !== 0;
   const eyes = EYES.map(() => ({ all: 0, left: 0, below: false }));
   const front = { all: 0, left: 0 };
   const inFace = new Uint8Array(count);
@@ -125,11 +167,11 @@ export function measureFace({ scan, result, inScan, template, kept }) {
         eyes[n].all++;
         if (left) eyes[n].left++;
       }
-      if (scan[i] > tissue && isBelow(EYES[n], x, y, z)) eyes[n].below = true;
+      if (isTissue(scan[i]) && isBelow(EYES[n], x, y, z)) eyes[n].below = true;
     }
     if (!isFace(x, z)) continue;
     inFace[i] = 1;
-    if (!kept[i] && scan[i] > tissue) {
+    if (!kept[i] && isTissue(scan[i])) {
       front.all++;
       if (left) front.left++;
     }
@@ -142,6 +184,7 @@ export function measureFace({ scan, result, inScan, template, kept }) {
     headAlignment,
     turnedRatio: headAlignment / Math.max(turnedAlignment, 1e-6),
     faceAlignment,
+    eyeShiftGains: EYES.map((centre) => eyeShiftGain(centre, { scan, inScan, classes })),
     eyesLeft: eyes.map(part),
     faceLeft: part(front),
     reachesBelowEyes: eyes.every(({ below }) => below),
@@ -149,10 +192,11 @@ export function measureFace({ scan, result, inScan, template, kept }) {
 }
 
 /** Why the measured result cannot be trusted, or null. */
-export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyesLeft, faceLeft, reachesBelowEyes }) {
+export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyeShiftGains, eyesLeft, faceLeft, reachesBelowEyes }) {
   if (headAlignment < LIMITS.headAlignment || turnedRatio < LIMITS.turnedRatio) return 'the template does not fit this scan';
   if (!reachesBelowEyes) return 'the scan has to reach at least 2 cm below both eyes, otherwise the face cannot be found reliably';
   if (faceAlignment < LIMITS.faceAlignment) return 'the template does not fit the face';
+  if (Math.max(...eyeShiftGains) > LIMITS.eyeShiftGain) return 'an eye is not where the template expects it, for example after movement';
   if (Math.max(...eyesLeft) > LIMITS.eyeLeft || faceLeft > LIMITS.faceLeft) return 'a part of the face is left';
   return null;
 }

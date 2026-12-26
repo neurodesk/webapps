@@ -8,14 +8,17 @@ const ORIGIN = [-96, -132, -78];
 const size = NX * NY * NZ;
 const kept = createFaceMask().subarray(-size);
 
-// A head without left-right detail: an ellipsoid with tissue in shells that lie further to the front.
+// An ellipsoid with a texture of 8 mm cubes that never repeats.
 function drawHead(facing = 1) {
   const head = new Float32Array(size);
   for (let i = 0, z = ORIGIN[2]; z < ORIGIN[2] + NZ; z++) {
     for (let y = ORIGIN[1]; y < ORIGIN[1] + NY; y++) {
       for (let x = ORIGIN[0]; x < ORIGIN[0] + NX; x++, i++) {
         const front = facing * (y + 18);
-        if ((x / 85) ** 2 + (front / 113) ** 2 + ((z - 5) / 130) ** 2 < 1) head[i] = 100 + 50 * Math.sin(front / 9) + 30 * Math.sin((z + front) / 11);
+        if ((x / 85) ** 2 + (front / 113) ** 2 + ((z - 5) / 130) ** 2 >= 1) continue;
+        const cube = Math.floor(x / 8) * 71 + Math.floor(front / 8) * 113 + Math.floor(z / 8) * 157;
+        const noise = Math.sin(cube) * 43758.5453;
+        head[i] = 50 + 100 * (noise - Math.floor(noise));
       }
     }
   }
@@ -49,6 +52,23 @@ test('a scan that ends near the eyes is refused, also when empty slices follow',
   const scan = template.map((value, i) => (i < end ? 0 : value));
   assert.match(problem({ scan, result: remove(scan), inScan }), /at least 2 cm below both eyes/);
   assert.match(problem({ scan, result: remove(scan) }), /at least 2 cm below both eyes/);
+});
+
+test('one very negative voxel does not turn empty slices into tissue', () => {
+  const end = NX * NY * (-38 - 15 - ORIGIN[2]);
+  const scan = template.map((value, i) => (i < end ? 0 : value));
+  scan[80 + NX * (125 + NY * 10)] = -1500;
+  assert.match(problem({ scan, result: remove(scan) }), /at least 2 cm below both eyes/);
+});
+
+test('an eye that moved away from the rest of the head is refused', () => {
+  // The part around one eye lies 16 mm further back, as after movement.
+  const scan = template.map((value, i) => {
+    const x = i % NX;
+    if (x < 47 || x > 79 || i < NX * NY * 25) return value;
+    return Math.floor(i / NX) % NY + 16 < NY ? template[i + 16 * NX] : 0;
+  });
+  assert.match(problem({ scan, result: remove(scan) }), /an eye is not where the template expects it/);
 });
 
 test('an image that is empty or does not overlap the template is refused', () => {
