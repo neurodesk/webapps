@@ -21,7 +21,10 @@ import {
   encodeRgbaToPng,
   sha256Hex,
 } from "@neurodesk/dental-core/raster";
-import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
+import {
+  createRadiographViewer,
+  summarizeLandmarkReview,
+} from "@neurodesk/dental-core/viewer2d";
 import { isCalibrated } from "@neurodesk/dental-core/calibration";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -143,6 +146,7 @@ function cloneLandmarks(map) {
 // Application state
 let input = null;
 let landmarks = {};
+let placedLandmarks = new Set();
 let activeLandmarkId = "Pn";
 let rulerP1 = null;
 let rulerP2 = null;
@@ -231,6 +235,7 @@ function handlePointUpdate(id, pt) {
   }
   if (LANDMARK_IDS.includes(id)) {
     landmarks[id] = { x: pt.x, y: pt.y };
+    placedLandmarks.add(id);
     if (SKELETAL_IDS.includes(id) && $("omitSkeletal").checked) {
       $("omitSkeletal").checked = false;
     }
@@ -249,7 +254,10 @@ const viewer = createRadiographViewer(canvas, {
       rulerP1,
       rulerP2,
       showRuler: Boolean(rulerPlacementStep),
-    });
+    }).map((item) => ({
+      ...item,
+      template: LANDMARK_IDS.includes(item.id) && !placedLandmarks.has(item.id),
+    }));
   },
   getOverlays: () => {
     if (!input) return [];
@@ -402,8 +410,13 @@ function applyFormSettings(settings) {
   rulerP2 = settings.rulerP2 ? { ...settings.rulerP2 } : null;
   if (settings.landmarkOverrides) {
     for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
-      if (pt === null) delete landmarks[id];
-      else landmarks[id] = { x: pt.x, y: pt.y };
+      if (pt === null) {
+        delete landmarks[id];
+        placedLandmarks.delete(id);
+      } else {
+        landmarks[id] = { x: pt.x, y: pt.y };
+        placedLandmarks.add(id);
+      }
     }
   }
 }
@@ -466,6 +479,7 @@ function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
     if (omitSkeletal) {
       for (const id of SKELETAL_IDS) delete landmarks[id];
     }
+    placedLandmarks = new Set(Object.keys(landmarks));
     $("pixelsPerMm").value = String(PHANTOM_PX_PER_MM);
     $("knownMm").value = String(PHANTOM_BAR_MM);
   } else if (isAarizClinical) {
@@ -473,11 +487,13 @@ function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
     if (omitSkeletal) {
       for (const id of SKELETAL_IDS) delete landmarks[id];
     }
+    placedLandmarks = new Set(Object.keys(landmarks));
     $("pixelsPerMm").value = String(CLINICAL_AARIZ_PX_PER_MM);
   } else {
     landmarks = defaultLandmarksForSize(input.width, input.height, {
       includeSkeletal: !omitSkeletal,
     });
+    placedLandmarks = new Set();
     $("pixelsPerMm").value = "0";
   }
   activeLandmarkId = "Pn";
@@ -698,8 +714,13 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
   }
   if (settings.landmarkOverrides) {
     for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
-      if (pt === null) delete landmarks[id];
-      else landmarks[id] = { x: pt.x, y: pt.y };
+      if (pt === null) {
+        delete landmarks[id];
+        placedLandmarks.delete(id);
+      } else {
+        landmarks[id] = { x: pt.x, y: pt.y };
+        placedLandmarks.add(id);
+      }
     }
     viewer.render();
   }
@@ -760,6 +781,12 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
+    const activeIds = LANDMARK_IDS.filter((id) => Boolean(landmarksSnapshot[id]));
+    const landmarkReview = summarizeLandmarkReview(activeIds, placedLandmarks);
+    if (landmarkReview.hasUntouched) {
+      analysis.warnings.unshift(landmarkReview.warning);
+    }
+
     const tracingPngBytes = captureTracingPngBytes(snapshotLandmarks, snapshotOverlays);
     const { record, files, csvText } = buildOutputFiles(analysis, {
       inputName: input.file.name,
@@ -767,11 +794,12 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
       height: input.height,
       format: input.format,
       landmarks: landmarksSnapshot,
+      landmarkReview,
       settings,
       tracingPngBytes,
     });
 
-    run = { analysis, landmarks: landmarksSnapshot, record, files, csvText };
+    run = { analysis, landmarks: landmarksSnapshot, landmarkReview, record, files, csvText };
 
     renderSoftProfileReport($("report"), run, input.file.name);
     results.render(run.files);
@@ -787,9 +815,12 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
     const calLabel = analysis.calibrated
       ? `${analysis.calibration.pixelsPerMm.toFixed(2)} px/mm`
       : "uncalibrated px";
-    const done = `Analysis complete · H-angle ${hStr} · Z-angle ${zStr} · facing ${analysis.facing} (${calLabel})`;
+    const done = `${landmarkReview.statusPrefix}Analysis complete · H-angle ${hStr} · Z-angle ${zStr} · facing ${analysis.facing} (${calLabel})`;
 
     log.log(`${done} · ${analysis.measures.length} measures`, "info", "analysis");
+    for (const warningMsg of analysis.warnings ?? []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(
       `Computed ${analysis.measures.length} measures in ${seconds.toFixed(2)} s (${analysis.calibration.note})`,
       "info",

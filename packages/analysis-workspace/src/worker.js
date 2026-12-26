@@ -1,7 +1,7 @@
 import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 import { csv } from "./tables.js";
 
-export async function processFiles(app, contract, analyze, inputs, settings) {
+export async function processFiles(app, contract, analyze, inputs, settings, meta = {}) {
   const operation = contract.operations.analyze;
   for (const [role, spec] of Object.entries(operation.inputs)) {
     const files = inputs[role] ?? [];
@@ -37,6 +37,13 @@ export async function processFiles(app, contract, analyze, inputs, settings) {
     for (const file of group) {
       sources[role].push({ bytes: file.size, sha256: await sha256(await file.arrayBuffer()) });
     }
+  }
+  if (meta?.userOrderedRoles?.length) {
+    Object.defineProperty(inputs, "userOrderedRoles", {
+      value: meta.userOrderedRoles,
+      enumerable: false,
+      configurable: true,
+    });
   }
   const {
     tables,
@@ -75,7 +82,7 @@ export async function processFiles(app, contract, analyze, inputs, settings) {
 export function analysisWorker(app, contract, analyze) {
   self.onmessage = async ({ data }) => {
     try {
-      const result = await processFiles(app, contract, analyze, data.inputs, data.parameters);
+      const result = await processFiles(app, contract, analyze, data.inputs, data.parameters, data.meta);
       const buffers = new Set(
         Object.values(result.results)
           .flatMap((r) => [r.preview?.data.buffer, r.preview?.background?.buffer])

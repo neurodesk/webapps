@@ -241,6 +241,44 @@ export function layoutLabels(
   return results;
 }
 
+export function summarizeLandmarkReview(
+  allIds,
+  placedIds,
+  { itemLabel = 'landmark', itemPlural = 'landmarks' } = {},
+) {
+  const ids = Array.isArray(allIds) ? allIds : [];
+  const totalCount = ids.length;
+  const placedSet = placedIds instanceof Set ? placedIds : new Set(placedIds || []);
+  const untouched = ids.filter((id) => !placedSet.has(id));
+  const placedCount = totalCount - untouched.length;
+  const status = untouched.length === 0
+    ? 'reviewed'
+    : placedCount === 0
+      ? 'template-unreviewed'
+      : 'partially-reviewed';
+
+  let warning = null;
+  let statusPrefix = '';
+  if (status === 'template-unreviewed') {
+    warning = `Template positions, not reviewed: all ${totalCount} ${itemPlural} remain at default template positions (${untouched.join(', ')}). Place or adjust ${itemPlural} on the image before interpreting measurements.`;
+    statusPrefix = `Template positions (not reviewed: 0/${totalCount} placed) · `;
+  } else if (status === 'partially-reviewed') {
+    const noun = untouched.length === 1 ? itemLabel : itemPlural;
+    warning = `Template positions, not reviewed: ${untouched.length} of ${totalCount} ${noun} remain at default template positions (${untouched.join(', ')}). Review them before relying on dependent measurements.`;
+    statusPrefix = `${untouched.length}/${totalCount} template ${noun} not reviewed · `;
+  }
+
+  return Object.freeze({
+    status,
+    placedCount,
+    totalCount,
+    untouchedLandmarks: Object.freeze(untouched),
+    hasUntouched: untouched.length > 0,
+    warning,
+    statusPrefix,
+  });
+}
+
 export function createRadiographViewer(canvas, {
   onSelectLandmark = null,
   onMoveLandmark = null,
@@ -267,12 +305,21 @@ export function createRadiographViewer(canvas, {
   let invert = false;
 
   let draggingLandmarkId = null;
+  let pendingHit = null;
   let panning = false;
   let panStart = null;
   let pointerImg = null;
   let isTouchPointer = false;
 
   const HIT_RADIUS_CSS = 14;
+  const DRAG_THRESHOLD_MOUSE_CSS = 3;
+  const DRAG_THRESHOLD_TOUCH_CSS = 10;
+
+  function dragThresholdForPointer(pointerType) {
+    return pointerType === 'touch' || pointerType === 'pen'
+      ? DRAG_THRESHOLD_TOUCH_CSS
+      : DRAG_THRESHOLD_MOUSE_CSS;
+  }
 
   function ensureOffscreen() {
     if (!imageWidth || !imageHeight) return;
@@ -631,24 +678,30 @@ export function createRadiographViewer(canvas, {
     isTouchPointer = e.pointerType === 'touch';
     canvas.setPointerCapture?.(e.pointerId);
 
-    const hit = findHitLandmark(e.clientX, e.clientY);
-    if (hit && e.button !== 1 && !e.altKey) {
-      draggingLandmarkId = hit.id;
-      onSelectLandmark?.(hit.id);
-      pointerImg = clampToImage(screenToImage(e.clientX, e.clientY));
-      render();
-      return;
-    }
-
     if (e.button === 1 || e.altKey || e.shiftKey) {
       panning = true;
       panStart = { x: e.clientX, y: e.clientY, panX, panY };
       return;
     }
 
+    const activeId = getActiveLandmarkId();
     const pt = screenToImage(e.clientX, e.clientY);
-    if (pt.x >= 0 && pt.y >= 0 && pt.x < imageWidth && pt.y < imageHeight) {
-      const activeId = getActiveLandmarkId();
+    const inImage = pt.x >= 0 && pt.y >= 0 && pt.x < imageWidth && pt.y < imageHeight;
+    const hit = findHitLandmark(e.clientX, e.clientY);
+    if (hit) {
+      pendingHit = {
+        id: hit.id,
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerType: e.pointerType || 'mouse',
+        activeId,
+        imgPt: { x: pt.x, y: pt.y },
+        inImage,
+      };
+      return;
+    }
+
+    if (inImage) {
       if (activeId && onPlacePoint) {
         onPlacePoint(activeId, { x: pt.x, y: pt.y });
         draggingLandmarkId = activeId;
@@ -664,6 +717,19 @@ export function createRadiographViewer(canvas, {
   function handlePointerMove(e) {
     if (!imageWidth || !imageHeight) return;
     const pt = screenToImage(e.clientX, e.clientY);
+    if (pendingHit) {
+      const moved = Math.hypot(e.clientX - pendingHit.startX, e.clientY - pendingHit.startY);
+      if (moved >= dragThresholdForPointer(pendingHit.pointerType)) {
+        draggingLandmarkId = pendingHit.id;
+        pendingHit = null;
+        onSelectLandmark?.(draggingLandmarkId);
+        const clamped = clampToImage(pt);
+        pointerImg = clamped;
+        onMoveLandmark?.(draggingLandmarkId, clamped);
+        render();
+      }
+      return;
+    }
     if (draggingLandmarkId) {
       const clamped = clampToImage(pt);
       pointerImg = clamped;
@@ -688,6 +754,18 @@ export function createRadiographViewer(canvas, {
   }
 
   function handlePointerUp(e) {
+    if (pendingHit) {
+      const hitInfo = pendingHit;
+      pendingHit = null;
+      if (e.type !== 'pointercancel') {
+        if (hitInfo.activeId && onPlacePoint && hitInfo.inImage) {
+          onPlacePoint(hitInfo.activeId, hitInfo.imgPt);
+        } else {
+          onSelectLandmark?.(hitInfo.id);
+        }
+        render();
+      }
+    }
     if (draggingLandmarkId) {
       draggingLandmarkId = null;
       pointerImg = null;

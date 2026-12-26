@@ -1,13 +1,6 @@
 {
   "schemaVersion": 1,
   "assets": {
-    "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm": {
-      "sha256": "828ee46ad8cca8d3f50fe47ed3b9415bb6494e776764fa3603711f68676f06ab",
-      "bytes": 38372638,
-      "contentType": "application/wasm",
-      "kind": "runtime-cdn",
-      "dependencies": []
-    },
     "https://cdn.jsdelivr.net/npm/localforage@1.10.0/+esm": {
       "sha256": "d8238f9d8a962a553dd6b2126cb771ce65f7d0ba3af7c9bbc2082b9bd293fbe2",
       "bytes": 29949,
@@ -13807,7 +13800,7 @@
     ],
     "format-converter": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/orthodont.csv",
-      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm"
+      "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm"
     ],
     "scatter-explorer": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/5ba2e6d6c1b00504d8cea85ab5a555da9911cc8c/analysis/measurements-v1/penguins.csv"

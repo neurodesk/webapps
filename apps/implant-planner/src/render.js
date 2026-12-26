@@ -7,6 +7,7 @@ import {
 } from "@neurodesk/dental-core/mprViewer";
 import {
   add3,
+  deriveOrthoOrientationLabels,
   dot3,
   scale3,
   sub3,
@@ -109,17 +110,17 @@ function drawAxialOverlays(ctx, panelRect, transform, state, palette) {
   ctx.rect(panelRect.x + 1, panelRect.y + 1, panelRect.w - 2, panelRect.h - 2);
   ctx.clip();
 
-  // Orientation letters
+  // Orientation letters derived from the RAS+ affine
+  const orient = deriveOrthoOrientationLabels(volumeMeta.affine, "axial");
   ctx.fillStyle = palette.muted;
   ctx.font = "600 11px Inter, system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("A", panelRect.x + panelRect.w * 0.5, panelRect.y + 34);
-  ctx.fillText("P", panelRect.x + panelRect.w * 0.5, panelRect.y + panelRect.h - 8);
-  const rightOnRight = volumeMeta.affine[0] > 0;
+  ctx.fillText(orient.top, panelRect.x + panelRect.w * 0.5, panelRect.y + 34);
+  ctx.fillText(orient.bottom, panelRect.x + panelRect.w * 0.5, panelRect.y + panelRect.h - 8);
   ctx.textAlign = "left";
-  ctx.fillText(rightOnRight ? "L" : "R", panelRect.x + 10, panelRect.y + panelRect.h * 0.5);
+  ctx.fillText(orient.left, panelRect.x + 10, panelRect.y + panelRect.h * 0.5);
   ctx.textAlign = "right";
-  ctx.fillText(rightOnRight ? "R" : "L", panelRect.x + panelRect.w - 10, panelRect.y + panelRect.h * 0.5);
+  ctx.fillText(orient.right, panelRect.x + panelRect.w - 10, panelRect.y + panelRect.h * 0.5);
 
   // Buccal-lingual cross-section cut plane line
   if (crestMm && frame) {

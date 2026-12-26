@@ -32,6 +32,7 @@
       "@neurodesk/webapp-components/viewer": "./vendor/webapp-components/src/viewer/index.js",
       "@neurodesk/webapp-components/file-io": "./vendor/webapp-components/src/file-io/index.js",
       "@neurodesk/webapp-components/volume": "./vendor/webapp-components/src/volume/index.js",
+      "@neurodesk/webapp-components/fetch": "./vendor/webapp-components/src/net/fetchWithRetry.js",
       "@neurodesk/webapp-components/": "./vendor/webapp-components/src/"
     }
   }
@@ -496,6 +497,7 @@
             <div class="nd-report-heading nd-heading-inline"><h3>Scan confirmation</h3></div>
             <button type="button" id="captureReportScan" class="btn btn-secondary">View scan with lesion mask</button>
           </section>
+          <div id="lesionMaskWarning" class="nd-message warning hidden" role="note"></div>
           <div id="outsideAtlasWarning" class="nd-message warning hidden" role="note"></div>
           <section aria-label="Direct lesion overlap">
             <div class="nd-report-heading nd-heading-inline">

@@ -8,9 +8,19 @@ import {
 import { isCalibrated, pxToMm } from "@neurodesk/dental-core/calibration";
 import { APP, LANDMARK_DEFS } from "./config.js";
 
-export function buildLandmarksPayload(landmarks, analysis, { inputName, width, height }) {
+export function buildLandmarksPayload(
+  landmarks,
+  analysis,
+  { inputName, width, height, landmarkReview = null },
+) {
   const cal = analysis.calibration;
   const calibrated = isCalibrated(cal);
+  const isAnisotropic = Boolean(
+    cal?.anisotropic
+      && Number.isFinite(cal.rowMmPerPx)
+      && Number.isFinite(cal.colMmPerPx),
+  );
+  const untouchedSet = new Set(landmarkReview?.untouchedLandmarks ?? []);
   const entries = {};
   for (const def of LANDMARK_DEFS) {
     const pt = landmarks?.[def.id];
@@ -20,12 +30,18 @@ export function buildLandmarksPayload(landmarks, analysis, { inputName, width, h
       group: def.group,
       xPx: Number(pt.x.toFixed(2)),
       yPx: Number(pt.y.toFixed(2)),
-      ...(calibrated
+      ...(landmarkReview ? { reviewed: !untouchedSet.has(def.id) } : {}),
+      ...(isAnisotropic
         ? {
-            xMm: Number(pxToMm(pt.x, cal).toFixed(3)),
-            yMm: Number(pxToMm(pt.y, cal).toFixed(3)),
+            xMm: Number((pt.x * cal.colMmPerPx).toFixed(3)),
+            yMm: Number((pt.y * cal.rowMmPerPx).toFixed(3)),
           }
-        : {}),
+        : calibrated
+          ? {
+              xMm: Number(pxToMm(pt.x, cal).toFixed(3)),
+              yMm: Number(pxToMm(pt.y, cal).toFixed(3)),
+            }
+          : {}),
     };
   }
   return {
@@ -39,6 +55,16 @@ export function buildLandmarksPayload(landmarks, analysis, { inputName, width, h
       height,
     },
     calibration: cal,
+    ...(landmarkReview
+      ? {
+          landmarkReview: {
+            status: landmarkReview.status,
+            placedCount: landmarkReview.placedCount,
+            totalCount: landmarkReview.totalCount,
+            untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+          },
+        }
+      : {}),
     landmarks: entries,
   };
 }
@@ -51,16 +77,36 @@ export function buildOutputFiles(
     height,
     format = "png",
     landmarks,
+    landmarkReview = null,
     settings,
     annotatedPngBytes,
   },
 ) {
   const stem = baseStem(inputName);
-  const csvText = buildMetricsCsv(analysis.measures, { decimals: 2 });
+  const csvMeasures = landmarkReview?.hasUntouched
+    ? [
+        ...analysis.measures,
+        {
+          id: "landmark_review",
+          label: "Landmark review status",
+          group: "Provenance",
+          value: null,
+          unit: "",
+          valuePx: null,
+          norm: null,
+          sd: null,
+          zScore: null,
+          status: landmarkReview.status,
+          citation: landmarkReview.warning,
+        },
+      ]
+    : analysis.measures;
+  const csvText = buildMetricsCsv(csvMeasures, { decimals: 2 });
   const landmarksPayload = buildLandmarksPayload(landmarks, analysis, {
     inputName,
     width,
     height,
+    landmarkReview,
   });
 
   const record = buildProvenanceReport({
@@ -86,6 +132,16 @@ export function buildOutputFiles(
       facing: analysis.facing,
       landmarkCount: analysis.landmarkCount,
       totalLandmarks: analysis.totalLandmarks,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       summary: analysis.summary,
       measures: analysis.measures,
       allMeasures: analysis.allMeasures,

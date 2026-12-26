@@ -22,6 +22,7 @@ import {
   evaluateCvmStaging,
   resolveCalibration,
 } from "../src/core/cvmStaging.js";
+import { renderCvmReport } from "../src/display.js";
 import { buildOutputFiles } from "../src/outputs.js";
 
 /**
@@ -442,4 +443,66 @@ test("calibrated Aariz clinical C2–C4 starter landmarks sit on lower-left spin
   assert.equal(res.vertebrae.C2.concavity.concave, true);
   assert.equal(res.vertebrae.C3.concavity.concave, true);
   assert.equal(res.vertebrae.C4.concavity.concave, true);
+});
+
+test("renderCvmReport displays unreviewed template warning in page report and omits it when reviewed", () => {
+  const phantom = generateCvmCephPhantom();
+  const cal = calibrationFromPixelsPerMm(phantom.pxPerMm);
+  const analysis = evaluateCvmStaging(phantom.landmarks, cal, { patientSex: "female" });
+
+  function makeFakeDoc() {
+    const createElement = (tag) => {
+      const el = {
+        tag,
+        className: "",
+        textContent: "",
+        dataset: {},
+        children: [],
+        append(...items) {
+          this.children.push(...items);
+        },
+        replaceChildren(...items) {
+          this.children = [...items];
+        },
+      };
+      return el;
+    };
+    const collectText = (node) =>
+      [node.textContent || "", ...(node.children || []).map(collectText)].join(" ");
+    const container = createElement("div");
+    container.ownerDocument = { createElement };
+    return { container, collectText };
+  }
+
+  const unreviewed = makeFakeDoc();
+  renderCvmReport(
+    unreviewed.container,
+    {
+      analysis,
+      landmarks: phantom.landmarks,
+      landmarkReview: {
+        status: "template-unreviewed",
+        hasUntouched: true,
+        warning: "Template positions, not reviewed: all 13 landmarks remain at default template positions.",
+      },
+    },
+    "ceph.png",
+  );
+  assert.match(unreviewed.collectText(unreviewed.container), /Template positions, not reviewed/i);
+
+  const reviewed = makeFakeDoc();
+  renderCvmReport(
+    reviewed.container,
+    {
+      analysis,
+      landmarks: phantom.landmarks,
+      landmarkReview: {
+        status: "reviewed",
+        hasUntouched: false,
+        warning: null,
+      },
+    },
+    "ceph.png",
+  );
+  assert.doesNotMatch(reviewed.collectText(reviewed.container), /Template positions, not reviewed/i);
 });

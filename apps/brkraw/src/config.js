@@ -48,6 +48,27 @@ export function defaultRecoOf(summary) {
   return preferred ?? recos.find((r) => r.numSlicePacks === 1 && (r.shape?.[2] ?? 0) > 1) ?? recos[0];
 }
 
+export async function isZipArchiveFile(file) {
+  if (!file) return false;
+  if (/\.(zip|pvdatasets)$/i.test(file.name || "")) return true;
+  if (typeof file.slice !== "function" || typeof file.size !== "number" || file.size < 4) return false;
+  try {
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    return (
+      head.byteLength >= 4
+      && head[0] === 0x50
+      && head[1] === 0x4b
+      && (
+        (head[2] === 0x03 && head[3] === 0x04)
+        || (head[2] === 0x05 && head[3] === 0x06)
+        || (head[2] === 0x07 && head[3] === 0x08)
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function scanOptionLabel(reco) {
   const dims = reco.shape?.length ? reco.shape.join("×") : "?";
   const packs = reco.numSlicePacks > 1 ? `, ${reco.numSlicePacks} packs` : "";
@@ -56,7 +77,9 @@ export function scanOptionLabel(reco) {
     ? ""
     : reco.exceedsLimit
       ? " [exceeds 1 GiB limit]"
-      : " [unsupported]";
+      : reco.isSpectroscopic
+        ? " [spectroscopic — unsupported]"
+        : " [unsupported]";
   return `Scan ${reco.scanId} · Reco ${reco.recoId} — ${reco.protocol} (${dims}${packs}${method ? `, ${method}` : ""})${suffix}`;
 }
 

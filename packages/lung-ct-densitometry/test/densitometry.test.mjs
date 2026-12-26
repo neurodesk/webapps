@@ -246,4 +246,254 @@ describe("axial axis orientation, sheared affine volume, and automatic lung segm
     );
     assert.ok(resDrop.warnings.some((w) => /excluded a second component/.test(w)));
   });
+
+  it("excludes room air inside 0-HU or NaN resampled/circular border padding instead of counting it as lung", () => {
+    // 24x24x10 axial phantom:
+    // outer border ring (x<3 || x>=21 || y<3 || y>=21) = 0 HU (or NaN) padding
+    // inside ring (3..20) = -1000 HU room air
+    // patient torso (6..17) = +50 HU soft tissue
+    // enclosed lung (8..15, z=2..7) = -750 HU (8*8*6 = 384 voxels)
+    const dims = [24, 24, 10];
+    const [nx, ny, nz] = dims;
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+    const buildPadded = (padValue) => {
+      const vol = new Float32Array(nx * ny * nz).fill(-1000);
+      for (let z = 0; z < nz; z++) {
+        for (let y = 0; y < ny; y++) {
+          for (let x = 0; x < nx; x++) {
+            if (x < 3 || x >= 21 || y < 3 || y >= 21) {
+              vol[ix(x, y, z)] = padValue;
+            } else if (x >= 6 && x <= 17 && y >= 6 && y <= 17) {
+              vol[ix(x, y, z)] = 50;
+            }
+          }
+        }
+      }
+      for (let z = 2; z <= 7; z++) {
+        for (let y = 8; y <= 15; y++) {
+          for (let x = 8; x <= 15; x++) {
+            vol[ix(x, y, z)] = -750;
+          }
+        }
+      }
+      return vol;
+    };
+
+    const baselineAir = buildPadded(-1000);
+    const zeroPad = buildPadded(0);
+    const nanPad = buildPadded(Number.NaN);
+
+    const resBase = analyzeLungCtVolume({ data: baselineAir, dims, spacingMm: [1, 1, 1] });
+    const resZero = analyzeLungCtVolume({ data: zeroPad, dims, spacingMm: [1, 1, 1] });
+    const resNan = analyzeLungCtVolume({ data: nanPad, dims, spacingMm: [1, 1, 1] });
+
+    for (const r of [resBase, resZero, resNan]) {
+      assert.equal(r.roiSummary[0].voxelCount, 384, "must segment only enclosed lung, not room air");
+      assert.ok(Math.abs(r.roiSummary[0].meanHu - -750) < 1e-6);
+      assert.equal(r.roiSummary[0].laa950Pct, 0);
+    }
+    assert.ok(resZero.diagnostics.exteriorFillVoxels > 0);
+    assert.ok(resNan.diagnostics.exteriorFillVoxels > 0);
+  });
+
+  it("preserves lungs touching 0/NaN fill (lungs-only, clipped [-1000, 0], round FOV) and rejects tiny speckle masks", () => {
+    const dims = [24, 24, 10];
+    const [nx, ny, nz] = dims;
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+
+    // 1. Lungs-only CT with 0 HU or NaN everywhere outside the lungs (384 lung voxels at -750 HU)
+    for (const outside of [0, Number.NaN]) {
+      const vol = new Float32Array(nx * ny * nz).fill(outside);
+      for (let z = 2; z <= 7; z++) {
+        for (let y = 8; y <= 15; y++) {
+          for (let x = 8; x <= 15; x++) vol[ix(x, y, z)] = -750;
+        }
+      }
+      const res = analyzeLungCtVolume({ data: vol, dims, spacingMm: [1, 1, 1] });
+      assert.equal(res.roiSummary[0].voxelCount, 384, `lungs-only (${outside}) must keep full lung`);
+      assert.ok(Math.abs(res.roiSummary[0].meanHu - -750) < 1e-6);
+    }
+
+    // 2. Chest CT clipped to [-1000, 0] where soft-tissue torso (0 HU) touches border and lung directly
+    const clipped = new Float32Array(nx * ny * nz).fill(-1000);
+    for (let z = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++) {
+          // Soft tissue reaching bottom border (y >= 6, x in 6..17) clipped to 0 HU
+          if (x >= 6 && x <= 17 && y >= 6) clipped[ix(x, y, z)] = 0;
+        }
+      }
+    }
+    for (let z = 2; z <= 7; z++) {
+      for (let y = 8; y <= 15; y++) {
+        for (let x = 8; x <= 15; x++) clipped[ix(x, y, z)] = -760;
+      }
+    }
+    const resClipped = analyzeLungCtVolume({ data: clipped, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resClipped.roiSummary[0].voxelCount, 384);
+    assert.ok(Math.abs(resClipped.roiSummary[0].meanHu - -760) < 1e-6);
+
+    // 3. Degenerate speckle-only volume (only 4 enclosed air voxels) must be refused instead of reporting 0.004 mL
+    const speckle = new Float32Array(nx * ny * nz).fill(50);
+    speckle[ix(12, 12, 5)] = -700;
+    speckle[ix(13, 12, 5)] = -700;
+    speckle[ix(12, 13, 5)] = -700;
+    speckle[ix(13, 13, 5)] = -700;
+    assert.throws(
+      () => analyzeLungCtVolume({ data: speckle, dims, spacingMm: [1, 1, 1] }),
+      /too small to represent a lung volume/
+    );
+  });
+
+  it("keeps severe emphysema (~55% <= -950 HU) touching 0 fill even beside an enclosed airway, drops room air, and warns on dropped table-like fill components", () => {
+    const dims = [28, 28, 12];
+    const [nx, ny, nz] = dims;
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+
+    // Helper: fill a 3D box with severe-emphysema HU distribution (55% -970 HU, 35% -880 HU, 10% -650 HU)
+    const fillEmphysema = (vol, x0, x1, y0, y1, z0, z1) => {
+      let k = 0;
+      for (let z = z0; z <= z1; z++) {
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const m = k++ % 20;
+            vol[ix(x, y, z)] = m < 11 ? -970 : m < 18 ? -880 : -650;
+          }
+        }
+      }
+      return k;
+    };
+
+    // 1. Severe emphysema lung (55% <= -950 HU, 10% > -700 HU) touching 0-HU outside (lungs-only) -> kept with exact volume
+    const emphOnly = new Float32Array(nx * ny * nz).fill(0);
+    const lungVox = fillEmphysema(emphOnly, 8, 19, 8, 19, 2, 9); // 12*12*8 = 1152 voxels
+    const resEmphOnly = analyzeLungCtVolume({ data: emphOnly, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resEmphOnly.roiSummary[0].voxelCount, lungVox);
+    assert.ok(resEmphOnly.roiSummary[0].laa950Pct >= 50, "must preserve high-LAA950 emphysema");
+
+    // 2. Severe emphysema lung touching 0 fill PLUS a smaller strictly enclosed airway (80 voxels inside +50 HU wall)
+    //    -> smaller enclosed airway must NOT cause the larger fill-touching emphysema lung to be dropped!
+    const emphPlusAirway = new Float32Array(nx * ny * nz).fill(0);
+    fillEmphysema(emphPlusAirway, 12, 23, 8, 19, 2, 9); // 1152 voxels touching 0 fill
+    for (let z = 3; z <= 8; z++) {
+      for (let y = 10; y <= 17; y++) {
+        for (let x = 2; x <= 9; x++) emphPlusAirway[ix(x, y, z)] = 50; // enclosing soft-tissue wall
+      }
+    }
+    for (let z = 4; z <= 7; z++) {
+      for (let y = 12; y <= 15; y++) {
+        for (let x = 4; x <= 7; x++) emphPlusAirway[ix(x, y, z)] = -980; // 4*4*4 = 64 enclosed airway voxels
+      }
+    }
+    const resEmphAirway = analyzeLungCtVolume({ data: emphPlusAirway, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resEmphAirway.roiSummary[0].voxelCount, lungVox, "emphysema lung must not be dropped by smaller enclosed airway");
+
+    // 3. Pure room air (>= 75% <= -950 HU, < 7% > -700 HU) trapped behind 0-HU border padding is still dropped silently
+    const paddedRoomAir = new Float32Array(nx * ny * nz).fill(-1000);
+    for (let z = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++) {
+          if (x < 3 || x >= 25 || y < 3 || y >= 25) paddedRoomAir[ix(x, y, z)] = 0;
+          else if (x >= 7 && x <= 20 && y >= 7 && y <= 20) paddedRoomAir[ix(x, y, z)] = 50;
+        }
+      }
+    }
+    const enclLungVox = fillEmphysema(paddedRoomAir, 9, 18, 9, 18, 2, 9); // 10*10*8 = 800 enclosed lung voxels
+    const resPaddedAir = analyzeLungCtVolume({ data: paddedRoomAir, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resPaddedAir.roiSummary[0].voxelCount, enclLungVox);
+    assert.equal(
+      resPaddedAir.warnings.some((w) => /border-fill-adjacent air component/i.test(w)),
+      false,
+      "clear room air dropped by rule 1 must not emit a table-drop warning"
+    );
+
+    // 4. Large non-room-air table-like fill-touching component (80% -920 HU, 20% -650 HU -> fails rule 1,
+    //    hits rule 2 because a larger enclosed lung exists) is dropped WITH an explicit volume + overlay warning (rule 3)
+    const withTable = new Float32Array(nx * ny * nz).fill(0);
+    // Larger enclosed lung (1000 voxels at -750 HU inside +50 HU chest wall)
+    for (let z = 1; z <= 10; z++) {
+      for (let y = 2; y <= 15; y++) {
+        for (let x = 2; x <= 15; x++) withTable[ix(x, y, z)] = 50;
+      }
+    }
+    for (let z = 2; z <= 9; z++) {
+      for (let y = 4; y <= 13; y++) {
+        for (let x = 4; x <= 13; x++) withTable[ix(x, y, z)] = -750; // 10*10*8 = 800 voxels enclosed
+      }
+    }
+    // Smaller fill-touching table cavity (500 voxels: >= 35% of 800, 80% -920 HU, 20% -650 HU)
+    let tk = 0;
+    for (let z = 2; z <= 9; z++) {
+      for (let y = 17; y <= 24; y++) {
+        for (let x = 17; x <= 24; x++) {
+          withTable[ix(x, y, z)] = tk++ % 5 === 0 ? -650 : -920; // 8*8*8 = 512 voxels touching 0 fill
+        }
+      }
+    }
+    const resTable = analyzeLungCtVolume({ data: withTable, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resTable.roiSummary[0].voxelCount, 800, "enclosed lung must be retained and table cavity excluded");
+    assert.ok(
+      resTable.warnings.some((w) => /border-fill-adjacent air component.*0\.51 mL.*512 voxels.*overlay/i.test(w)),
+      `expected rule 3 warning naming volume and overlay, got: ${JSON.stringify(resTable.warnings)}`
+    );
+  });
+
+  it("propagates fill adjacency through multi-voxel -2048 HU scanner borders without losing emphysema touching the ring", () => {
+    const nx = 36;
+    const ny = 36;
+    const nz = 12;
+    const dims = [nx, ny, nz];
+    const ix = (x, y, z) => x + nx * (y + ny * z);
+
+    // Build a chest CT with a 3-voxel-thick -2048 HU circular scanner border outside -1000 HU room air.
+    const buildChest = (addZeroPad) => {
+      const vol = new Float32Array(nx * ny * nz).fill(-1000);
+      for (let z = 0; z < nz; z++) {
+        for (let y = 0; y < ny; y++) {
+          for (let x = 0; x < nx; x++) {
+            const r = Math.hypot(x - 17.5, y - 17.5);
+            if (r < 5.5 && z >= 2 && z <= 9) vol[ix(x, y, z)] = -750;
+            else if (r <= 10.5 && z >= 1 && z <= 10) vol[ix(x, y, z)] = 40;
+            else if (r > 13.5) vol[ix(x, y, z)] = -2048; // multi-voxel below-cutoff scanner ring
+            if (addZeroPad && (x < 2 || x >= nx - 2 || y < 2 || y >= ny - 2)) vol[ix(x, y, z)] = 0;
+          }
+        }
+      }
+      return vol;
+    };
+
+    const unpadded = analyzeLungCtVolume({ data: buildChest(false), dims, spacingMm: [1, 1, 1] });
+    const padded = analyzeLungCtVolume({ data: buildChest(true), dims, spacingMm: [1, 1, 1] });
+    assert.equal(padded.roiSummary[0].voxelCount, unpadded.roiSummary[0].voxelCount);
+    assert.equal(padded.roiSummary[0].laa950Pct, unpadded.roiSummary[0].laa950Pct);
+    assert.equal(padded.roiSummary[0].laa950Pct, 0);
+
+    // Severe emphysema (~55% <= -950 HU, ~12% > -700 HU) directly touching a multi-voxel -2048 HU ring
+    // behind 0 HU padding must still be preserved by the 3D rule with exact volume and LAA-950.
+    const emphTouchingRing = new Float32Array(nx * ny * nz).fill(0);
+    let expectedVox = 0;
+    let expectedLaa = 0;
+    let k = 0;
+    for (let z = 2; z <= 9; z++) {
+      for (let y = 2; y <= ny - 3; y++) {
+        for (let x = 2; x <= nx - 3; x++) {
+          const r = Math.hypot(x - 17.5, y - 17.5);
+          if (r > 12.5) {
+            emphTouchingRing[ix(x, y, z)] = -2048;
+          } else if (x >= 8 && x <= 23 && y >= 8 && y <= 23) {
+            const m = k++ % 20;
+            const hu = m < 11 ? -965 : m < 17 ? -860 : -650;
+            emphTouchingRing[ix(x, y, z)] = hu;
+            expectedVox++;
+            if (hu <= -950) expectedLaa++;
+          } else {
+            emphTouchingRing[ix(x, y, z)] = 40;
+          }
+        }
+      }
+    }
+    const resEmph = analyzeLungCtVolume({ data: emphTouchingRing, dims, spacingMm: [1, 1, 1] });
+    assert.equal(resEmph.roiSummary[0].voxelCount, expectedVox);
+    assert.ok(Math.abs(resEmph.roiSummary[0].laa950Pct - (100 * expectedLaa) / expectedVox) < 0.01);
+  });
 });

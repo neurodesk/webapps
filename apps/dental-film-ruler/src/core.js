@@ -374,6 +374,14 @@ export function measureFilmRuler({
   };
 }
 
+export function activeReviewPointIds({ calibrationMode = "none", extraPoints = [] } = {}) {
+  const base = calibrationMode === "ruler" ? ["REF_1", "REF_2", "P1", "P2", "P3"] : ["P1", "P2", "P3"];
+  const extras = Array.isArray(extraPoints)
+    ? extraPoints.map((pt) => pt?.id).filter((id) => typeof id === "string" && id.length > 0)
+    : [];
+  return [...base, ...extras];
+}
+
 // Compute arc polyline points for the interior angle at vertex B between rays B->A and B->C.
 export function buildAngleArcPoints(a, b, c, radiusPx = 28, steps = 20) {
   const lenA = dist2d(b, a);
@@ -505,11 +513,27 @@ export function buildOutputArtifacts({
   settings,
   landmarks,
   extraPoints = [],
+  landmarkReview = null,
   inputMeta,
   annotatedPngBytes,
 }) {
   const stem = baseStem(inputMeta?.name || "dental-film");
-  const csvText = buildMetricsCsv(measurement.measures, { decimals: 3 });
+  const csvMeasures = landmarkReview?.hasUntouched
+    ? [
+        ...measurement.measures,
+        {
+          id: "landmark_review",
+          label: "Landmark review status",
+          group: "Provenance",
+          value: null,
+          valuePx: null,
+          unit: "",
+          status: landmarkReview.status,
+          citation: landmarkReview.warning,
+        },
+      ]
+    : measurement.measures;
+  const csvText = buildMetricsCsv(csvMeasures, { decimals: 3 });
 
   const landmarkMap = {
     REF_1: landmarks.REF_1 ?? null,
@@ -546,6 +570,16 @@ export function buildOutputArtifacts({
     landmarks: landmarkMap,
     results: {
       calibrated: measurement.calibrated,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       segments: {
         p1p2: { px: measurement.segments.p1p2.px, mm: measurement.segments.p1p2.mm },
         p2p3: { px: measurement.segments.p2p3.px, mm: measurement.segments.p2p3.mm },

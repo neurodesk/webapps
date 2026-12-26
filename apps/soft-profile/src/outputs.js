@@ -33,7 +33,7 @@ export function buildLandmarksExport(landmarks, calibration) {
   return entries;
 }
 
-export function buildMeasurementsCsv(measures, { decimals = 2 } = {}) {
+export function buildMeasurementsCsv(measures, { decimals = 2, landmarkReview = null } = {}) {
   const headers = [
     "id",
     "label",
@@ -60,6 +60,21 @@ export function buildMeasurementsCsv(measures, { decimals = 2 } = {}) {
     m.status || "",
     m.citation || "",
   ]);
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "landmark_review",
+      "Landmark review status",
+      "Provenance",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      landmarkReview.status,
+      landmarkReview.warning,
+    ]);
+  }
   return buildCsv(headers, rows);
 }
 
@@ -71,11 +86,12 @@ export function buildOutputFiles(
     height,
     format = "png",
     landmarks,
+    landmarkReview = null,
     settings,
     tracingPngBytes,
   },
 ) {
-  const csvText = buildMeasurementsCsv(analysis.measures, { decimals: 2 });
+  const csvText = buildMeasurementsCsv(analysis.measures, { decimals: 2, landmarkReview });
   const landmarksExport = buildLandmarksExport(landmarks, analysis.calibration);
 
   const record = buildProvenanceReport({
@@ -104,6 +120,16 @@ export function buildOutputFiles(
       softTissueCount: analysis.softTissueCount,
       skeletalCount: analysis.skeletalCount,
       totalLandmarks: analysis.totalLandmarks,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       summary: analysis.summary,
       measures: analysis.measures,
     },

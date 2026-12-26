@@ -7,6 +7,7 @@ import {
   annotateFindingLocations,
   buildAriaReport,
   checkAriaProtocolWarnings,
+  computeSlicePlaneAngleDeg,
   detectLongitudinalAriaE,
   detectSiderosisCandidates,
   extractMicrobleedFindings,
@@ -161,13 +162,14 @@ function extractPhysicsMeta(file, sidecar) {
 export async function runAriaPipeline({
   files,
   params,
+  extraWarnings = [],
   signal,
   onProgress = () => {},
   onLog = () => {},
 }) {
   const started = performance.now();
   const modelsUsed = [];
-  const warnings = [];
+  const warnings = [...extraWarnings];
   const registrationInfo = {};
 
   const flairFile = files.flair || null;
@@ -239,11 +241,23 @@ export async function runAriaPipeline({
       onLog(`Baseline FLAIR: ${blFlairVol.dims.join('×')} — running Greedy rigid registration`);
       const reg = await runWorkerOnce(
         () => new Worker(new URL('./reg-worker.js', import.meta.url), { type: 'module' }),
-        { op: 'registerRigid', fixedVolume: flairVol, movingVolume: blFlairVol, label: 'baseline FLAIR', reslice: true },
+        { op: 'registerRigid', fixedVolume: flairVol, movingVolume: blFlairVol, label: 'baseline FLAIR', reslice: true, resliceCoverage: true },
         [],
         { signal, onProgress: (f, msg) => onProgress(0.16 + 0.1 * f, msg), onLog },
       );
       registrationInfo.flairRigidMatrix = reg.matrix;
+      const flairSliceAngleDeg = computeSlicePlaneAngleDeg(
+        flairVol.affine,
+        blFlairVol.affine,
+        parseGreedyMatrix(reg.matrix),
+      );
+      registrationInfo.flairSlicePlaneAngleDeg = flairSliceAngleDeg;
+      const maxFlairSliceMm = Math.max(...flairSpacing);
+      if (flairSliceAngleDeg >= 5 && (maxFlairSliceMm >= 1.5 * Math.min(...flairSpacing) || flairSliceAngleDeg >= 8)) {
+        const msg = `Baseline and follow-up FLAIR slice planes differ by ${flairSliceAngleDeg.toFixed(1)}° (slice thickness ${maxFlairSliceMm.toFixed(1)} mm); oblique reslicing reduces longitudinal sensitivity and specificity.`;
+        warnings.push(msg);
+        onLog(msg);
+      }
       registeredBlFlairBytes = await serializeNiftiGz(reg.reslicedData, flairVol.dims, flairVol.affine, 'Registered baseline FLAIR');
 
       let blWmhMask = null;
@@ -273,6 +287,8 @@ export async function runAriaPipeline({
       const det = detectLongitudinalAriaE({
         followupVolume: flairVol,
         registeredBaselineData: reg.reslicedData,
+        baselineCoverageData: reg.coverageData,
+        slicePlaneAngleDeg: flairSliceAngleDeg,
         brainMask: flairBrainMask,
         baselineWmhMask: blWmhMask,
         followupWmhMask: fuWmhMask,

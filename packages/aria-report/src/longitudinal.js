@@ -5,6 +5,7 @@
 
 import {
   applyAffinePoint,
+  invertAffine4,
   labelComponents26,
   voxelSpacingMm,
   voxelVolumeMl,
@@ -16,20 +17,68 @@ import {
 } from '@neurodesk/tumour-report/morphometry';
 import {
   dilateMask3d,
+  erodeMask3d,
   gaussianSmooth3d,
-  matchIntensityLandmarks,
+  matchIntensityLandmarksRobust,
+  quantileSorted,
   robustMaskStats,
 } from './normalise.js';
 
 export const DEFAULT_ARIA_E_OPTIONS = Object.freeze({
   zThreshold: 2.5,
-  followupMarginSd: 0.75,
+  followupMarginSd: 0.5,
   smoothSigmaMm: 1.2,
-  minComponentMl: 0.05,
-  mergeGapMm: 10.0,
+  minComponentMl: 0.1,
+  mergeGapMm: 4.0,
   enlargingGrowthRatio: 0.25,
   wmhDilateIterations: 1,
 });
+
+function throughPlaneAxisIndex(spacing, affine = null) {
+  const minSp = Math.min(spacing[0], spacing[1], spacing[2]);
+  const maxSp = Math.max(spacing[0], spacing[1], spacing[2]);
+  if (maxSp > minSp * 1.05) {
+    let axis = 0;
+    for (let i = 1; i < 3; i++) {
+      if (spacing[i] > spacing[axis]) axis = i;
+    }
+    return axis;
+  }
+  return affine ? axialAxisIndex(affine) : 2;
+}
+
+/**
+ * Angle in degrees between the follow-up and rigidly-aligned baseline slice-plane normals.
+ * `fixedToMovingMatrix` is the Greedy 4x4 RAS matrix mapping follow-up -> baseline.
+ */
+export function computeSlicePlaneAngleDeg(fixedAffine, movingAffine, fixedToMovingMatrix = null) {
+  const fixedSpacing = voxelSpacingMm(fixedAffine);
+  const movingSpacing = voxelSpacingMm(movingAffine);
+  const fAxis = throughPlaneAxisIndex(fixedSpacing, fixedAffine);
+  const mAxis = throughPlaneAxisIndex(movingSpacing, movingAffine);
+
+  const normalize = (v) => {
+    const len = Math.hypot(v[0], v[1], v[2]);
+    return len > 1e-12 ? [v[0] / len, v[1] / len, v[2] / len] : [0, 0, 1];
+  };
+
+  const nFixed = normalize([fixedAffine[0][fAxis], fixedAffine[1][fAxis], fixedAffine[2][fAxis]]);
+  let nMoving = normalize([movingAffine[0][mAxis], movingAffine[1][mAxis], movingAffine[2][mAxis]]);
+
+  if (fixedToMovingMatrix) {
+    const movingToFixed = invertAffine4(fixedToMovingMatrix);
+    nMoving = normalize([
+      movingToFixed[0][0] * nMoving[0] + movingToFixed[0][1] * nMoving[1] + movingToFixed[0][2] * nMoving[2],
+      movingToFixed[1][0] * nMoving[0] + movingToFixed[1][1] * nMoving[1] + movingToFixed[1][2] * nMoving[2],
+      movingToFixed[2][0] * nMoving[0] + movingToFixed[2][1] * nMoving[1] + movingToFixed[2][2] * nMoving[2],
+    ]);
+  }
+
+  const cosTheta = Math.min(1, Math.max(0, Math.abs(
+    nFixed[0] * nMoving[0] + nFixed[1] * nMoving[1] + nFixed[2] * nMoving[2],
+  )));
+  return Number((Math.acos(cosTheta) * (180 / Math.PI)).toFixed(2));
+}
 
 function boundaryPointsMm(voxels, mask, dims, affine) {
   const [nx, ny, nz] = dims;
@@ -134,6 +183,8 @@ export function measureVoxelGroup(voxels, binaryMask, dims, affine) {
 export function detectLongitudinalAriaE({
   followupVolume,
   registeredBaselineData,
+  baselineCoverageData = null,
+  slicePlaneAngleDeg = 0,
   brainMask,
   baselineWmhMask = null,
   followupWmhMask = null,
@@ -144,6 +195,18 @@ export function detectLongitudinalAriaE({
   const spacing = voxelSpacingMm(affine);
   const n = fuData.length;
 
+  // Require full baseline FOV support (no partial-FOV zero fill) when coverage is supplied,
+  // eroded by 1 voxel so smoothing never bleeds out-of-FOV zeros into the comparison mask.
+  let fullCovMask = null;
+  let interiorCovMask = null;
+  if (baselineCoverageData && baselineCoverageData.length === n) {
+    fullCovMask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (baselineCoverageData[i] >= 0.999) fullCovMask[i] = 1;
+    }
+    interiorCovMask = erodeMask3d(fullCovMask, dims, 1);
+  }
+
   // Preserve a 2-voxel cortical/sulcal margin around the brain mask so sulcal effusions are not clipped
   const analysisMask = brainMask ? dilateMask3d(brainMask, dims, 2) : null;
   const jointMask = new Uint8Array(n);
@@ -153,7 +216,8 @@ export function detectLongitudinalAriaE({
     const fuInside = (!analysisMask || analysisMask[i]) && fuData[i] > 0;
     if (fuInside) {
       followupValidCount++;
-      if (registeredBaselineData[i] > 0) {
+      const blCovered = !interiorCovMask || interiorCovMask[i] === 1;
+      if (blCovered && registeredBaselineData[i] > 0) {
         jointMask[i] = 1;
         jointCount++;
       }
@@ -176,44 +240,133 @@ export function detectLongitudinalAriaE({
         comparable: false,
         diffSd: 0,
         followupMedian: 0,
+        slicePlaneAngleDeg,
       },
     };
   }
 
-  const fuSmooth = gaussianSmooth3d(fuData, dims, spacing, cfg.smoothSigmaMm);
-  const blSmooth = gaussianSmooth3d(registeredBaselineData, dims, spacing, cfg.smoothSigmaMm);
-  const { data: blMatched } = matchIntensityLandmarks(blSmooth, fuSmooth, jointMask);
+  // Match through-plane smoothing on thick-slice acquisitions so resliced baseline and
+  // native follow-up share a comparable point-spread function without blurring small lesions away.
+  const axisSigmas = spacing.map((s) => Math.max(cfg.smoothSigmaMm, 0.4 * s));
+  const fuSmooth = gaussianSmooth3d(fuData, dims, spacing, axisSigmas);
+
+  // Normalized Gaussian smoothing of baseline inside fullCovMask prevents out-of-FOV zeros
+  // from depressing baseline intensities near slice-stack edges.
+  let blSmooth;
+  if (fullCovMask) {
+    const maskedBl = new Float32Array(n);
+    const covFloat = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      if (fullCovMask[i]) {
+        maskedBl[i] = registeredBaselineData[i];
+        covFloat[i] = 1;
+      }
+    }
+    const blNum = gaussianSmooth3d(maskedBl, dims, spacing, axisSigmas);
+    const blDen = gaussianSmooth3d(covFloat, dims, spacing, axisSigmas);
+    blSmooth = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      blSmooth[i] = blDen[i] > 0.25 ? blNum[i] / blDen[i] : 0;
+    }
+  } else {
+    blSmooth = gaussianSmooth3d(registeredBaselineData, dims, spacing, axisSigmas);
+  }
+
+  const { data: blMatched } = matchIntensityLandmarksRobust(blSmooth, fuSmooth, jointMask);
 
   const rawDiff = new Float32Array(n);
   const absDiffVals = [];
+  const negDiffVals = [];
   for (let i = 0; i < n; i++) {
     if (!jointMask[i]) continue;
     const d = fuSmooth[i] - blMatched[i];
     rawDiff[i] = d;
     absDiffVals.push(Math.abs(d));
+    if (d < 0) negDiffVals.push(-d);
   }
   absDiffVals.sort((a, b) => a - b);
+  negDiffVals.sort((a, b) => a - b);
   const madDiff = absDiffVals[Math.floor(absDiffVals.length * 0.5)] || 0;
+  // Negative-tail 95th percentile / 1.6449 estimates inter-visit registration/reslicing/bias spread
+  // without being inflated by true positive ARIA-E increases.
+  const negTailSd = negDiffVals.length >= 32 ? quantileSorted(negDiffVals, 0.95) / 1.6449 : 0;
   const fuStats = robustMaskStats(fuSmooth, jointMask);
   // Floor diffSd at 15% of follow-up robust SD so synthetic noiseless pairs never divide by ~0
-  const diffSd = Math.max(1.4826 * madDiff, fuStats.robustSd * 0.15, 1e-5);
+  const diffSd = Math.max(1.4826 * madDiff, negTailSd, fuStats.robustSd * 0.15, 1e-5);
+
+  const [nx, ny, nz] = dims;
+  const slice = nx * ny;
+  const sliceAxis = throughPlaneAxisIndex(spacing, affine);
+  const strides = [1, nx, slice];
+  const [uAxis, vAxis] = [0, 1, 2].filter((a) => a !== sliceAxis);
+  const uStride = strides[uAxis];
+  const vStride = strides[vAxis];
+  const sliceStride = strides[sliceAxis];
+  const uDim = dims[uAxis];
+  const vDim = dims[vAxis];
+  const sliceDim = dims[sliceAxis];
+  const oblique = slicePlaneAngleDeg >= 2;
+  // Baseline-only local gradient attenuation models sub-voxel rigid registration / oblique reslicing
+  // uncertainty at sharp anatomical boundaries without subtracting blMax or penalizing new follow-up lesions.
+  const edgeScale = oblique ? 0.65 : 0.50;
 
   const changeZMap = new Float32Array(n);
   const candidateMask = new Uint8Array(n);
   const fuMinIntensity = fuStats.median + cfg.followupMarginSd * fuStats.robustSd;
 
-  for (let i = 0; i < n; i++) {
-    if (!jointMask[i]) continue;
-    const z = rawDiff[i] / diffSd;
-    changeZMap[i] = z;
-    if (z > cfg.zThreshold && fuSmooth[i] > fuMinIntensity) {
-      candidateMask[i] = 1;
+  for (let z = 0; z < nz; z++) {
+    const zBase = z * slice;
+    for (let y = 0; y < ny; y++) {
+      const yBase = zBase + y * nx;
+      for (let x = 0; x < nx; x++) {
+        const i = yBase + x;
+        if (!jointMask[i]) continue;
+        const d = rawDiff[i];
+        if (d <= 0) {
+          changeZMap[i] = d / diffSd;
+          continue;
+        }
+
+        // In-plane 3x3 baseline half-range follows the image slice plane (the two axes other than
+        // through-plane), never hardcoded array X/Y, so storage orientation does not alter detection.
+        const uCoord = uAxis === 0 ? x : uAxis === 1 ? y : z;
+        const vCoord = vAxis === 0 ? x : vAxis === 1 ? y : z;
+        const sCoord = sliceAxis === 0 ? x : sliceAxis === 1 ? y : z;
+        let blMaxPlane = blMatched[i];
+        let blMinPlane = blMatched[i];
+        const du0 = uCoord > 0 ? -1 : 0;
+        const du1 = uCoord < uDim - 1 ? 1 : 0;
+        const dv0 = vCoord > 0 ? -1 : 0;
+        const dv1 = vCoord < vDim - 1 ? 1 : 0;
+        for (let dv = dv0; dv <= dv1; dv++) {
+          const vOff = i + dv * vStride;
+          for (let du = du0; du <= du1; du++) {
+            const nb = vOff + du * uStride;
+            if (!jointMask[nb]) continue;
+            const bv = blMatched[nb];
+            if (bv > blMaxPlane) blMaxPlane = bv;
+            if (bv < blMinPlane) blMinPlane = bv;
+          }
+        }
+        const blRangePlane = 0.5 * (blMaxPlane - blMinPlane);
+
+        // Through-plane baseline half-range captures oblique thick-slice partial-volume mismatch
+        // strictly from baseline anatomy so thin-slice follow-up lesions never attenuate themselves.
+        const bPrev = sCoord > 0 && jointMask[i - sliceStride] ? blMatched[i - sliceStride] : blMatched[i];
+        const bNext = sCoord < sliceDim - 1 && jointMask[i + sliceStride] ? blMatched[i + sliceStride] : blMatched[i];
+        const blRangeThrough = 0.5 * (Math.max(blMatched[i], bPrev, bNext) - Math.min(blMatched[i], bPrev, bNext));
+
+        const localNoise = Math.hypot(diffSd, edgeScale * blRangePlane, edgeScale * blRangeThrough);
+        const zScore = d / localNoise;
+        changeZMap[i] = zScore;
+        if (zScore > cfg.zThreshold && fuSmooth[i] > fuMinIntensity) {
+          candidateMask[i] = 1;
+        }
+      }
     }
   }
 
   const { labels, count } = labelComponents26(candidateMask, dims);
-  const [nx, ny] = dims;
-  const slice = nx * ny;
   const compVoxels = Array.from({ length: count + 1 }, () => []);
   for (let idx = 0; idx < n; idx++) {
     const lbl = labels[idx];
@@ -366,6 +519,7 @@ export function detectLongitudinalAriaE({
       diffSd: Number(diffSd.toFixed(3)),
       followupMedian: Number(fuStats.median.toFixed(2)),
       followupRobustSd: Number(fuStats.robustSd.toFixed(2)),
+      slicePlaneAngleDeg,
     },
   };
 }

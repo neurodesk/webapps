@@ -169,3 +169,92 @@ test("images over 4096 × 4096 pixels are refused before decoding", async () => 
   view.setUint16(ifd + 2 + 36 + 8, 64, true);
   await assert.rejects(readImage("big.tif", uint64), /4097 × 4096; split images over 16 megapixels \(4096 × 4096\) into tiles first/);
 });
+
+test("2D ImageJ and OME-TIFF pixel sizes are read and preserved in exported 2D label TIFFs", async () => {
+  const { inspectTiffStack, writeTiffStack, imagejDescription } = await import("@neurodesk/webapp-components/file-io/tiff");
+  const { writeLabelsTiff } = await import("../src/image-io.js");
+
+  const raw = new Uint8Array(16 * 16).fill(100);
+  const ijInput = writeTiffStack({
+    width: 16,
+    height: 16,
+    data: raw,
+    pixelSize: { x: 0.65, y: 0.65 },
+    description: imagejDescription({ slices: 1, unit: "micron" }),
+  });
+  const decoded = await readImage("nuc_cal.tif", ijInput.buffer);
+  assert.ok(decoded.pixelSize, "expected pixelSize from 2D ImageJ TIFF");
+  assert.ok(Math.abs(decoded.pixelSize.x - 0.65) < 1e-6);
+  assert.ok(Math.abs(decoded.pixelSize.y - 0.65) < 1e-6);
+
+  const labels = new Uint32Array(16 * 16);
+  labels[5 * 16 + 5] = 1;
+  const labelBytes = writeLabelsTiff(labels, 16, 16, 1, decoded.pixelSize);
+  const labelInfo = await inspectTiffStack(labelBytes.buffer);
+  assert.equal(labelInfo.metadata.kind, "imagej");
+  assert.ok(Math.abs(labelInfo.metadata.pixelSize.x - 0.65) < 1e-6);
+  assert.ok(Math.abs(labelInfo.metadata.pixelSize.y - 0.65) < 1e-6);
+
+  // Uncalibrated 2D images still export valid label TIFFs without inventing a pixel size.
+  const uncalBytes = writeLabelsTiff(labels, 16, 16, 1, null);
+  const uncalInfo = await inspectTiffStack(uncalBytes.buffer);
+  assert.equal(uncalInfo.metadata.pixelSize.x, null);
+});
+
+test("sub-nanometre EM label TIFFs use unit=nm to avoid uint32 overflow while >= 1 nm output is byte-identical", async () => {
+  const { writeTiffStack, imagejDescription } = await import("@neurodesk/webapp-components/file-io/tiff");
+  const { writeLabelsTiff } = await import("../src/image-io.js");
+
+  const labels2D = new Uint16Array(16 * 16);
+  labels2D[3 * 16 + 4] = 1;
+
+  // Round-trip 0.05, 0.2, 0.9, and 1.0 nm (in micrometres)
+  for (const nm of [0.05, 0.2, 0.9, 1.0]) {
+    const um = nm / 1000;
+    const bytes = writeLabelsTiff(labels2D, 16, 16, 1, { x: um, y: um, z: null });
+    const back = await readImage(`em_${nm}nm.tif`, bytes.buffer);
+    assert.ok(Math.abs(back.pixelSize.x - um) / um < 1e-5, `x round-trip for ${nm} nm`);
+    assert.ok(Math.abs(back.pixelSize.y - um) / um < 1e-5, `y round-trip for ${nm} nm`);
+  }
+
+  // Different x and y (both < 1 nm, and one < 1 nm with one >= 1 nm)
+  for (const [xNm, yNm] of [[0.2, 0.5], [0.2, 2.0]]) {
+    const xUm = xNm / 1000;
+    const yUm = yNm / 1000;
+    const bytes = writeLabelsTiff(labels2D, 16, 16, 1, { x: xUm, y: yUm, z: null });
+    const back = await readImage(`em_${xNm}x${yNm}.tif`, bytes.buffer);
+    assert.ok(Math.abs(back.pixelSize.x - xUm) / xUm < 1e-5, `aniso x for ${xNm}x${yNm}`);
+    assert.ok(Math.abs(back.pixelSize.y - yUm) / yUm < 1e-5, `aniso y for ${xNm}x${yNm}`);
+  }
+
+  // 3D Z-stack with sub-nm XY and nm Z spacing
+  const labels3D = new Uint16Array(3 * 16 * 16);
+  labels3D[16 * 16 + 5] = 1;
+  const stackBytes = writeLabelsTiff(labels3D, 16, 16, 3, { x: 0.0002, y: 0.0002, z: 0.0015 });
+  const stackBack = await readImage("em_stack.tif", stackBytes.buffer);
+  assert.equal(stackBack.depth, 3);
+  assert.ok(Math.abs(stackBack.pixelSize.x - 0.0002) / 0.0002 < 1e-5);
+  assert.ok(Math.abs(stackBack.pixelSize.y - 0.0002) / 0.0002 < 1e-5);
+  assert.ok(Math.abs(stackBack.pixelSize.z - 0.0015) / 0.0015 < 1e-5);
+
+  // Only x known or only y known
+  for (const px of [{ x: 0.0002, y: null, z: null }, { x: null, y: 0.0002, z: null }]) {
+    const bytes = writeLabelsTiff(labels2D, 16, 16, 1, px);
+    const back = await readImage("em_single_axis.tif", bytes.buffer);
+    assert.ok(Math.abs(back.pixelSize.x - 0.0002) / 0.0002 < 1e-5);
+    assert.ok(Math.abs(back.pixelSize.y - 0.0002) / 0.0002 < 1e-5);
+  }
+
+  // Values >= 1 nm (1.0 nm and 0.65 um) produce byte-identical TIFFs to micron encoding
+  for (const um of [0.001, 0.65]) {
+    const actual = writeLabelsTiff(labels2D, 16, 16, 1, { x: um, y: um, z: null });
+    const expected = writeTiffStack({
+      width: 16,
+      height: 16,
+      data: labels2D,
+      pixelSize: { x: um, y: um },
+      description: imagejDescription({ slices: 1, spacing: null, unit: "micron" }),
+    });
+    assert.deepEqual(actual, expected, `byte-identical at ${um} um`);
+  }
+});

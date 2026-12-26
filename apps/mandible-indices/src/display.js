@@ -231,6 +231,14 @@ export function renderMandibleReport(container, run, inputName) {
   warning.className = "nd-message warning";
   warning.textContent = APP.disclaimer;
 
+  stack.append(warning);
+  for (const msg of run.warnings ?? []) {
+    const warnEl = doc.createElement("p");
+    warnEl.className = "nd-message warning";
+    warnEl.textContent = msg;
+    stack.append(warnEl);
+  }
+
   const caveat = doc.createElement("p");
   caveat.className = "nd-message info";
   caveat.textContent = PANORAMIC_MAGNIFICATION_CAVEAT;
@@ -387,7 +395,7 @@ export function renderMandibleReport(container, run, inputName) {
   notes.textContent =
     "Radiological convention: Patient Right = Image Left (x < width/2), Patient Left = Image Right (x > width/2). Straight-line Co–Go ramus height uses the Habets et al. (1988) asymmetry index formula 100·(R−L)/(R+L) %; panoramic head positioning variation alone can introduce up to ~6% vertical asymmetry. References: Ledgerton et al. 1999, Klemetti et al. 1994 & Taguchi et al. 2006 (MI/MCW ~3.0 mm research screening threshold), Benson et al. 1991 (PMI), Klemetti et al. 1994 (MCI C1–C3), Habets et al. 1988 (asymmetry index formula).";
 
-  stack.append(warning, caveat, lead, corticalTable, ramusTable);
+  stack.append(caveat, lead, corticalTable, ramusTable);
   if (chartGrid.childElementCount > 0) stack.append(chartGrid);
   stack.append(notes);
   container.replaceChildren(stack);

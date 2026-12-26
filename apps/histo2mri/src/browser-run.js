@@ -232,7 +232,7 @@ export function cleanslideRecord(settings, info, seconds) {
  * The run log: everything needed to compare this run with a container run of the same section.
  * @param {object} p
  */
-export function runLog({ app, engine, form, exportMeta, out, gridName, gridSha256, workers, environment, memory, inputs }) {
+export function runLog({ app, engine, form, exportMeta, out, gridName, gridSha256, workers, environment, memory, inputs, quality = null }) {
   const settings = engineSettings(form);
   const [patch, hStride, mStride] = out.stage2.chosen;
   const cleanslide = cleanslideRecord(settings, out.cleanslide, out.timings?.cleanslide);
@@ -262,6 +262,7 @@ export function runLog({ app, engine, form, exportMeta, out, gridName, gridSha25
         warnings: out.stage3.warnings,
       },
       refinement: { foldingPct: out.stage4?.fold_pct ?? null, calls: out.stage4?.n_calls ?? null, blocks: out.stage4?.blocks ?? [] },
+      ...(quality ? { quality } : {}),
       transformGrid: { name: gridName, bytes: out.transformGrid?.byteLength ?? 0, sha256: gridSha256 },
     },
     timingsSeconds: out.timings,

@@ -22,6 +22,7 @@ import {
   encodeRgbaToPng,
   extractOrthoSlice,
   generateCeph3dPhantom,
+  selectSingleConvertedVolume,
   sha256Hex,
   sliceToRgba,
   voxelToWorld,
@@ -375,13 +376,17 @@ async function loadCbctFiles(rawFiles, signal) {
     });
     controller.signal.throwIfAborted();
     if (seq !== loadSeq) return;
-    if (!series.length) throw new Error("No readable NIfTI or DICOM volume found.");
-    const primaryFile = series[0];
+    const selected = await selectSingleConvertedVolume(series);
+    const primaryFile = selected.file;
+    const seriesWarning = selected.warning;
     assertNiftiFileSize(primaryFile);
     const bytes = new Uint8Array(await primaryFile.arrayBuffer());
     controller.signal.throwIfAborted();
     if (seq !== loadSeq) return;
     const vol = await decodeNiftiVolume(bytes, { signal: controller.signal });
+    if (seriesWarning) {
+      vol.warnings = [seriesWarning, ...(vol.warnings || [])];
+    }
     const digest = await sha256Hex(bytes);
     controller.signal.throwIfAborted();
     if (seq !== loadSeq) return;
@@ -413,16 +418,20 @@ async function loadCbctFiles(rawFiles, signal) {
     $("emptyState").hidden = true;
     renderSliceCanvas();
     progress.setProgress(0);
+    for (const w of vol.warnings || []) {
+      log.log(w, "warn");
+    }
+    const warnSuffix = vol.warnings?.length ? ` · ${vol.warnings[0]}` : "";
     if (skull) {
       status(
-        noMandible
+        (noMandible
           ? "Review the estimated cranial guides. The specimen has no mandible."
-          : "Review the estimated 3D cephalometric guides.",
+          : "Review the estimated 3D cephalometric guides.") + warnSuffix,
       );
     } else status(
-      verified
+      (verified
         ? `${primaryFile.name} loaded with verified example 3D landmarks`
-        : `${primaryFile.name} loaded — click MPR slices to place 3D landmarks`,
+        : `${primaryFile.name} loaded — click MPR slices to place 3D landmarks`) + warnSuffix,
     );
   } catch (err) {
     emitNdFiles(volState ? [volState.file] : [], true);
@@ -520,6 +529,7 @@ function runAnalysis(signal) {
       landmarks,
       isVerifiedPhantom: volState.verified,
       landmarkSource,
+      volumeWarnings: volState.vol.warnings || [],
     });
     const frame = buildAnatomicalFrame3d(landmarks);
     lastRun = { result, frame, files: null };

@@ -242,11 +242,18 @@ try {
     if (vol.frames !== 1) {
       throw new Error(`Expected 3D CT volume, got 4D volume with ${vol.frames} frames.`);
     }
+    const ioWarnings = [];
+    if ((vol.xyztUnits & 0x07) === 0) {
+      ioWarnings.push('Lung CT volume header did not declare spatial units (xyzt_units=0); assumed millimetres.');
+    }
 
     let maskData = null;
     if (values.mask) {
       const mVol = readNifti4d(await readFile(values.mask), { asFloat64: true });
       assertAlignedCompanion(vol, mVol, 'Lung mask');
+      if ((mVol.xyztUnits & 0x07) === 0) {
+        ioWarnings.push('Lung label mask header did not declare spatial units (xyzt_units=0); assumed millimetres.');
+      }
       for (let i = 0; i < mVol.data.length; i += 1) {
         const raw = mVol.data[i];
         if (!Number.isFinite(raw)) continue;
@@ -339,8 +346,11 @@ try {
         minSecondComponentRatio,
       },
       roiSummary: res.roiSummary,
-      diagnostics: res.diagnostics,
-      warnings: res.warnings,
+      diagnostics: {
+        ...res.diagnostics,
+        assumedMillimetres: ioWarnings.length > 0,
+      },
+      warnings: [...ioWarnings, ...res.warnings],
     };
     const provPath = join(outAbs, `${stem}_provenance.json`);
     await writeFile(provPath, `${JSON.stringify(provenance, null, 2)}\n`, 'utf8');

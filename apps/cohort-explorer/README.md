@@ -1,6 +1,6 @@
 # Cohort Explorer
 
-Compare measurements, outliers and visits across subjects. Use one row per subject and visit with a numeric measurement. Leave the visit column blank for a cross-sectional cohort. Visit order is natural numeric or ISO date order. Outlier flags are descriptive. Research use only.
+Compare measurements, outliers and visits across subjects. Use one row per subject and visit with a numeric measurement. Leave the visit column blank for a cross-sectional cohort. Visits sort numerically, by date, or by file order. Missing values are skipped and counted. SD is sample SD (n − 1). Outlier flags are descriptive. Research use only.
 
 ## Try it
 

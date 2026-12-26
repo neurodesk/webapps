@@ -4,6 +4,7 @@ import {
   annotateFindingLocations,
   buildAriaReport,
   composeGreedyMatrices,
+  computeSlicePlaneAngleDeg,
   detectLongitudinalAriaE,
   detectSiderosisCandidates,
   extractMicrobleedFindings,
@@ -124,6 +125,221 @@ test('detectLongitudinalAriaE isolates new ARIA-E foci, ignores chronic WMH, and
   });
   assert.equal(zeroOverlap.comparable, false);
   assert.ok(zeroOverlap.incomparableReason);
+});
+
+test('detectLongitudinalAriaE suppresses partial-FOV edges and thick-slice pitched resampling artifacts while detecting real new lesions', () => {
+  // Thick-slice 0.9x0.9x3.2 mm FLAIR with sharp cortical/sulcal bands along Z and partial-FOV
+  // cutoff cutting through inferior brain slices (z <= 5). On this fixture, the old detector
+  // without FOV coverage masking and baseline-gradient attenuation flags false ARIA-E sites.
+  const dims = [40, 40, 24];
+  const [nx, ny, nz] = dims;
+  const affine = [
+    [0.9, 0, 0, -18],
+    [0, 0.9, 0, -18],
+    [0, 0, 3.2, -38],
+    [0, 0, 0, 1],
+  ];
+  const { volume: fu, mask } = makeSyntheticBrain({ dims, affine });
+  // Smooth baseline brain tissue (~280) with localized cortical/sulcal bands along Z.
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (!mask[idx]) continue;
+        fu.data[idx] = 280 + 35 * Math.sin(x * 0.35) + (z === 14 ? 70 : 0);
+      }
+    }
+  }
+
+  // Simulate baseline resliced across 10-degree pitched 3.2 mm slices: partial FOV on inferior
+  // brain slices (z <= 5 inside the brain ellipsoid) + subtle Z blur on the sharp sulcal slice.
+  const blData = new Float32Array(fu.data.length);
+  const coverage = new Float32Array(fu.data.length);
+  const slice = nx * ny;
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (z <= 4) {
+          coverage[idx] = 0;
+          blData[idx] = 0;
+        } else if (z === 5) {
+          // Partial trilinear FOV boundary inside the inferior brain
+          coverage[idx] = 0.5;
+          blData[idx] = fu.data[idx] * 0.5;
+        } else {
+          coverage[idx] = 1;
+          const prev = fu.data[Math.max(0, z - 1) * slice + y * nx + x];
+          const next = fu.data[Math.min(nz - 1, z + 1) * slice + y * nx + x];
+          blData[idx] = 0.2 * prev + 0.6 * fu.data[idx] + 0.2 * next;
+        }
+      }
+    }
+  }
+
+  // 10-degree pitch around X axis.
+  const rad = (10 * Math.PI) / 180;
+  const pitchedAffine = [
+    [0.9, 0, 0, -18],
+    [0, 0.9 * Math.cos(rad), -3.2 * Math.sin(rad), -18],
+    [0, 0.9 * Math.sin(rad), 3.2 * Math.cos(rad), -38],
+    [0, 0, 0, 1],
+  ];
+  const angle = computeSlicePlaneAngleDeg(affine, pitchedAffine);
+  assert.ok(Math.abs(angle - 10) < 0.1, `expected ~10 deg slice angle, got ${angle}`);
+
+  // Specificity: unchanged brain with partial FOV & thick-slice pitch -> 0 false ARIA-E sites.
+  const pitched = detectLongitudinalAriaE({
+    followupVolume: fu,
+    registeredBaselineData: blData,
+    baselineCoverageData: coverage,
+    slicePlaneAngleDeg: angle,
+    brainMask: mask,
+  });
+  assert.equal(pitched.comparable, true);
+  assert.equal(pitched.sites.length, 0, `expected 0 false ARIA-E sites on pitched unchanged brain, got ${pitched.sites.length}`);
+
+  // Report for 0 sites includes the detection-limit caveat in JSON and Markdown exports.
+  const noneReport = buildAriaReport({
+    caseId: 'aria-case-specificity',
+    inputs: { hasFlair: true, hasBaselineFlair: true, flairComparisonRun: true },
+    findings: { ariaE: pitched.sites },
+  });
+  assert.equal(noneReport.report.grades.ariaE.grade, 'none');
+  assert.ok(noneReport.report.grades.ariaE.notes.some((n) => /miss/i.test(n)));
+  assert.ok(/miss/i.test(noneReport.markdown));
+
+  // Sensitivity: a realistic new 12 mm (+40%) parenchymal ARIA-E lesion on the SAME pitched
+  // thick-slice volume MUST be detected.
+  const fuWithLesion = Float32Array.from(fu.data);
+  const cx = 24;
+  const cy = 20;
+  const cz = 11;
+  const lesionVoxels = [];
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (!mask[idx]) continue;
+        const rMm = Math.hypot((x - cx) * 0.9, (y - cy) * 0.9, (z - cz) * 3.2);
+        if (rMm <= 6.0) {
+          fuWithLesion[idx] += 280 * 0.4;
+          lesionVoxels.push(idx);
+        }
+      }
+    }
+  }
+  const detected = detectLongitudinalAriaE({
+    followupVolume: { data: fuWithLesion, dims, affine },
+    registeredBaselineData: blData,
+    baselineCoverageData: coverage,
+    slicePlaneAngleDeg: angle,
+    brainMask: mask,
+  });
+  assert.equal(detected.comparable, true);
+  assert.equal(detected.sites.length, 1, `expected 1 detected ARIA-E site, got ${detected.sites.length}`);
+  const overlapCount = lesionVoxels.filter((idx) => detected.siteLabelMask[idx] > 0).length;
+  assert.ok(
+    overlapCount / lesionVoxels.length >= 0.4,
+    `expected >=40% of synthetic 12 mm +40% lesion marked, got ${((100 * overlapCount) / lesionVoxels.length).toFixed(0)}%`,
+  );
+});
+
+test('detectLongitudinalAriaE is invariant across axial, sagittal, and coronal storage orientations with axis swaps and flips', () => {
+  const dims = [32, 32, 32];
+  const [nx, ny, nz] = dims;
+  const n = nx * ny * nz;
+  const baseAffine = [
+    [1, 0, 0, -16],
+    [0, 1, 0, -16],
+    [0, 0, 1, -16],
+    [0, 0, 0, 1],
+  ];
+  const bl = new Float32Array(n);
+  const fu = new Float32Array(n);
+  const mask = new Uint8Array(n);
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + nx * (y + ny * z);
+        if (Math.hypot(x - 16, y - 16, z - 16) < 13) {
+          mask[idx] = 1;
+          // Sharp anatomical step along superior-inferior (Z) and AP (Y), plus off-center right-hemisphere lesion.
+          const val = 100 + (z > 16 ? 40 : 0) + (y > 16 ? 25 : 0);
+          bl[idx] = val;
+          fu[idx] = val + (Math.hypot(x - 21, y - 17, z - 17) < 3.6 ? 35 : 0);
+        }
+      }
+    }
+  }
+
+  // Re-store the identical physical volume under axis permutations and flips, updating the RAS affine.
+  const reorient = (perm, signs) => {
+    const newDims = [dims[perm[0]], dims[perm[1]], dims[perm[2]]];
+    const [dnx, dny, dnz] = newDims;
+    const outBl = new Float32Array(n);
+    const outFu = new Float32Array(n);
+    const outMask = new Uint8Array(n);
+    for (let dz = 0; dz < dnz; dz++) {
+      for (let dy = 0; dy < dny; dy++) {
+        for (let dx = 0; dx < dnx; dx++) {
+          const dst = [dx, dy, dz];
+          const src = [0, 0, 0];
+          for (let a = 0; a < 3; a++) {
+            src[perm[a]] = signs[a] > 0 ? dst[a] : dims[perm[a]] - 1 - dst[a];
+          }
+          const sIdx = src[0] + nx * (src[1] + ny * src[2]);
+          const dIdx = dx + dnx * (dy + dny * dz);
+          outBl[dIdx] = bl[sIdx];
+          outFu[dIdx] = fu[sIdx];
+          outMask[dIdx] = mask[sIdx];
+        }
+      }
+    }
+    const outAffine = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 1]];
+    for (let r = 0; r < 3; r++) {
+      let trans = baseAffine[r][3];
+      for (let a = 0; a < 3; a++) {
+        const srcAxis = perm[a];
+        outAffine[r][a] = baseAffine[r][srcAxis] * signs[a];
+        if (signs[a] < 0) trans += baseAffine[r][srcAxis] * (dims[srcAxis] - 1);
+      }
+      outAffine[r][3] = trans;
+    }
+    return { dims: newDims, affine: outAffine, bl: outBl, fu: outFu, mask: outMask };
+  };
+
+  const orientations = [
+    { name: 'axial', perm: [0, 1, 2], signs: [1, 1, 1] },
+    { name: 'sagittal-flipped', perm: [2, 1, 0], signs: [-1, 1, -1] },
+    { name: 'coronal-flipped', perm: [0, 2, 1], signs: [-1, -1, 1] },
+  ];
+
+  const results = orientations.map(({ name, perm, signs }) => {
+    const vol = reorient(perm, signs);
+    const det = detectLongitudinalAriaE({
+      followupVolume: { data: vol.fu, dims: vol.dims, affine: vol.affine },
+      registeredBaselineData: vol.bl,
+      brainMask: vol.mask,
+    });
+    return {
+      name,
+      siteCount: det.sites.length,
+      volumes: det.sites.map((s) => s.volumeMl),
+      laterality: det.sites.map((s) => (s.centroidMm[0] >= 0 ? 'Right' : 'Left')),
+      centroids: det.sites.map((s) => s.centroidMm),
+    };
+  });
+
+  const ref = results[0];
+  assert.equal(ref.siteCount, 1, 'expected 1 detected site in reference axial orientation');
+  assert.deepEqual(ref.laterality, ['Right']);
+  for (const r of results.slice(1)) {
+    assert.equal(r.siteCount, ref.siteCount, `${r.name} site count differed from axial`);
+    assert.deepEqual(r.volumes, ref.volumes, `${r.name} volumes differed from axial`);
+    assert.deepEqual(r.laterality, ref.laterality, `${r.name} laterality differed from axial`);
+    assert.deepEqual(r.centroids, ref.centroids, `${r.name} RAS centroid differed from axial`);
+  }
 });
 
 test('extractSingleTimepointFlairFindings tags regions as unconfirmed candidates', () => {

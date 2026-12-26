@@ -6,7 +6,12 @@ import {
   generateSmileDesignPhantom,
   sha256Hex,
 } from '@neurodesk/dental-core';
-import { isVerifiedSmilePhantom, validateMmPerPx, VERIFIED_PHANTOM } from '../src/config.js';
+import {
+  executeValidatedSmileRun,
+  isVerifiedSmilePhantom,
+  validateMmPerPx,
+  VERIFIED_PHANTOM,
+} from '../src/config.js';
 import {
   buildSmileDesignCsv,
   buildSmileDesignReportJson,
@@ -109,4 +114,32 @@ test('Shared bounded color PNG decoder expands palette PNGs, preserves grayscale
   assert.equal(empty.placedCount, 0);
   assert.equal(empty.proportions.centralWhRatioPct, null);
   assert.throws(() => validateMmPerPx(0), /mmPerPx/);
+});
+
+test('executeValidatedSmileRun clears stale results and reports out-of-range mmPerPx to onError', () => {
+  const errors = [];
+  let clears = 0;
+  for (const bad of ['-1', '0', '1e9']) {
+    assert.throws(
+      () =>
+        executeValidatedSmileRun({
+          hasPhoto: true,
+          rawScale: bad,
+          clearResults: () => {
+            clears++;
+          },
+          beginProgress: () => {},
+          run: () => {
+            throw new Error('must not run compute on invalid scale');
+          },
+          onError: (err) => errors.push(err.message),
+        }),
+      /mmPerPx must be between 0\.005 and 5 mm\/px/,
+    );
+  }
+  assert.equal(errors.length, 3);
+  assert.ok(clears >= 6);
+  for (const msg of errors) {
+    assert.match(msg, /mmPerPx must be between 0\.005 and 5 mm\/px/);
+  }
 });

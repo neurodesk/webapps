@@ -4,10 +4,16 @@ import assert from "node:assert/strict";
 import { decode as decodePng } from "fast-png";
 import { gunzipSync } from "node:zlib";
 import {
+  canonicalizeVolumeToRas,
   decodeNiftiVolume,
+  deriveOrthoOrientationLabels,
   dot3,
   encodeNiftiGz,
+  invertAffine4x4,
   sampleVolumeWorld,
+  spacingFromAffine,
+  voxelToWorld,
+  worldToVoxel,
 } from "@neurodesk/dental-core/volume3d";
 import {
   buildMandibleCbctPhantomData,
@@ -490,4 +496,374 @@ test("fitArchControlPointsFromVolume tracks unilateral hemi-jaw bone and falls b
   assert.equal(fitArchControlPointsFromVolume(emptyVol), null);
   const fallback = buildDefaultArchControlPoints(emptyVol);
   assert.equal(fallback.length, 7);
+});
+
+test("fitArchControlPointsFromVolume ignores posterior cervical spine and stays invariant across RAS, LPS, sagittal, and uint16-offset storages", async () => {
+  // Synthetic 160x160x80 mm head volume (2 mm isotropic = 80x80x40 voxels):
+  // - Anterior horseshoe dental arch at radius ~30 mm centered at (0, +18, 0), teeth at 2100 HU
+  // - Posterior cervical spine cylinder at (0, -52, z), bone at 850 HU
+  const [nx, ny, nz] = [80, 80, 40];
+  const sp = 2.0;
+  const rasData = new Float32Array(nx * ny * nz).fill(-1000);
+  const xy = nx * ny;
+  for (let k = 0; k < nz; k++) {
+    const z = -40 + k * sp;
+    for (let j = 0; j < ny; j++) {
+      const y = -80 + j * sp;
+      for (let i = 0; i < nx; i++) {
+        const x = -80 + i * sp;
+        // Soft tissue head ellipsoid
+        if (Math.hypot(x / 68, y / 74, z / 38) <= 1.0) {
+          rasData[i + j * nx + k * xy] = 40;
+        }
+        // Cervical spine posteriorly (y around -52 mm)
+        if (Math.hypot(x / 14, (y + 52) / 14) <= 1.0 && Math.abs(z) <= 34) {
+          rasData[i + j * nx + k * xy] = 850;
+        }
+        // Anterior horseshoe dental arch (y in [12, 52], x in [-32, +32], z in [-8, +8])
+        const ang = Math.atan2(y - 18, x);
+        const rArch = Math.hypot(x, y - 18);
+        if (ang >= 0.1 && ang <= Math.PI - 0.1 && Math.abs(rArch - 30) <= 4.5 && Math.abs(z) <= 8) {
+          rasData[i + j * nx + k * xy] = 2100;
+        }
+      }
+    }
+  }
+
+  const rasAff = [sp, 0, 0, -80, 0, sp, 0, -80, 0, 0, sp, -40, 0, 0, 0, 1];
+  const lpsAff = [-sp, 0, 0, -80 + (nx - 1) * sp, 0, -sp, 0, -80 + (ny - 1) * sp, 0, 0, sp, -40, 0, 0, 0, 1];
+  const sagAff = [0, 0, sp, -80, sp, 0, 0, -80, 0, sp, 0, -40, 0, 0, 0, 1];
+
+  const lpsData = new Float32Array(nx * ny * nz);
+  const sagData = new Float32Array(ny * nz * nx);
+  const u16Data = new Float32Array(nx * ny * nz);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const v = rasData[i + j * nx + k * xy];
+        lpsData[(nx - 1 - i) + (ny - 1 - j) * nx + k * xy] = v;
+        sagData[j + k * ny + i * ny * nz] = v;
+        u16Data[i + j * nx + k * xy] = v + 1024;
+      }
+    }
+  }
+
+  const rasVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: rasAff, data: rasData, datatype: "INT16" }));
+  const lpsVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: lpsAff, data: lpsData, datatype: "INT16" }));
+  const sagVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [ny, nz, nx], affine: sagAff, data: sagData, datatype: "INT16" }));
+  const u16Vol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: rasAff, data: u16Data, datatype: "INT16" }));
+
+  const fits = [rasVol, lpsVol, sagVol, u16Vol].map((v) => fitArchControlPointsFromVolume(v));
+  const lengths = [];
+  for (const fit of fits) {
+    assert.ok(fit, "expected valid anterior dental arch fit");
+    assert.equal(fit.points.length, 7);
+    // Every control point must sit in the anterior arch (y > 5 mm), never back in the spine (y ~ -52 mm)
+    for (const [, y] of fit.points) {
+      assert.ok(y > 5, `expected anterior arch point y > 5 mm, got ${y}`);
+    }
+    // Apex must be anterior to posterior ends
+    assert.ok(fit.points[3][1] > fit.points[0][1] + 15);
+    let len = 0;
+    for (let p = 1; p < fit.points.length; p++) {
+      len += Math.hypot(fit.points[p][0] - fit.points[p - 1][0], fit.points[p][1] - fit.points[p - 1][1]);
+    }
+    lengths.push(len);
+  }
+  const maxDiff = Math.max(...lengths) - Math.min(...lengths);
+  assert.ok(maxDiff < 5.0, `expected consistent arch length across 4 storages, got ${lengths.map((l) => l.toFixed(1)).join(", ")}`);
+
+  // Spine-only volume without an anterior dental arch must refuse auto-fit (return null)
+  const spineOnly = new Float32Array(nx * ny * nz).fill(-1000);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      const y = -80 + j * sp;
+      for (let i = 0; i < nx; i++) {
+        const x = -80 + i * sp;
+        if (Math.hypot(x / 12, (y + 52) / 12) <= 1.0) spineOnly[i + j * nx + k * xy] = 900;
+      }
+    }
+  }
+  const spineVol = await decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine: rasAff, data: spineOnly, datatype: "INT16" }));
+  assert.equal(fitArchControlPointsFromVolume(spineVol), null);
+});
+
+test("fitArchControlPointsFromVolume excludes -3024 exterior padding, resists metal brackets, and rejects unsupported gaps", async () => {
+  const [nx, ny, nz] = [60, 50, 24];
+  const sp = 1.5;
+  const affine = [sp, 0, 0, -45, 0, sp, 0, -25, 0, 0, sp, -18, 0, 0, 0, 1];
+  const xy = nx * ny;
+
+  const paintArch = ({ padFill = -1000, metalMolars = false, dropAnterior = false } = {}) => {
+    const data = new Float32Array(nx * ny * nz).fill(-1000);
+    for (let k = 0; k < nz; k++) {
+      const z = -18 + k * sp;
+      for (let j = 0; j < ny; j++) {
+        const y = -25 + j * sp;
+        for (let i = 0; i < nx; i++) {
+          const x = -45 + i * sp;
+          if (Math.hypot(i - nx / 2, j - ny / 2) > Math.min(nx, ny) * 0.48) {
+            data[i + j * nx + k * xy] = padFill;
+            continue;
+          }
+          // Soft tissue tongue/palate at +40 HU
+          if (Math.hypot(x / 32, (y - 6) / 22) <= 1.0 && Math.abs(z) <= 10) {
+            data[i + j * nx + k * xy] = 40;
+          }
+          const ang = Math.atan2(y - 2, x);
+          const rArch = Math.hypot(x, y - 2);
+          if (ang >= 0.15 && ang <= Math.PI - 0.15 && Math.abs(rArch - 26) <= 3.5 && Math.abs(z) <= 6) {
+            if (dropAnterior && ang > 0.55 && ang < Math.PI - 0.55) continue;
+            const isMolar = ang < 0.5 || ang > Math.PI - 0.5;
+            data[i + j * nx + k * xy] = metalMolars && isMolar ? 14000 : 1500;
+          }
+        }
+      }
+    }
+    return data;
+  };
+
+  const makeVol = async (opts) =>
+    decodeNiftiVolume(await encodeNiftiGz({ dims: [nx, ny, nz], affine, data: paintArch(opts), datatype: "INT16" }));
+
+  const baseFit = fitArchControlPointsFromVolume(await makeVol({}));
+  const padFit = fitArchControlPointsFromVolume(await makeVol({ padFill: -3024 }));
+  const metalFit = fitArchControlPointsFromVolume(await makeVol({ metalMolars: true }));
+  const gapFit = fitArchControlPointsFromVolume(await makeVol({ dropAnterior: true }));
+
+  assert.ok(baseFit, "control unpadded arch must auto-fit");
+  assert.ok(padFit, "arch with -3024 cylindrical padding must still auto-fit");
+  assert.ok(metalFit, "arch with bright metal molars must still follow anterior teeth");
+  // Apex must sit anteriorly on the teeth (y > 22 mm), not straight across the tongue/palate (y ~ 6 mm)
+  assert.ok(padFit.points[3][1] > 22, `expected padded apex y > 22 mm, got ${padFit.points[3][1]}`);
+  assert.ok(metalFit.points[3][1] > 22, `expected metal-bracket apex y > 22 mm, got ${metalFit.points[3][1]}`);
+  assert.ok(Math.abs(padFit.points[3][1] - baseFit.points[3][1]) < 4);
+
+  // Two disconnected posterior molar blobs with a >35 mm empty anterior gap must be rejected (null fallback)
+  assert.equal(gapFit, null);
+});
+
+test("fitArchControlPointsFromVolume rejects +40 HU and uncalibrated 1000 soft-tissue gaps and handles 256-wide cylindrical padding without stride aliasing", async () => {
+  // 1. 26 mm anterior gap filled with +40 HU soft tissue vs noisy air (-1000 HU): BOTH must be rejected
+  const [nx, ny, nz] = [60, 50, 20];
+  const sp = 1.5;
+  const affine = [sp, 0, 0, -45, 0, sp, 0, -25, 0, 0, sp, -15, 0, 0, 0, 1];
+  const xy = nx * ny;
+  const buildArchVol = (bgVal, softVal, toothVal, { gapDeg = 0, metal = false } = {}) => {
+    const data = new Float32Array(nx * ny * nz);
+    let seed = 42;
+    const nextNoise = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return ((seed / 4294967296) - 0.5) * 30;
+    };
+    for (let k = 0; k < nz; k++) {
+      const z = -15 + k * sp;
+      for (let j = 0; j < ny; j++) {
+        const y = -25 + j * sp;
+        for (let i = 0; i < nx; i++) {
+          const x = -45 + i * sp;
+          let v = bgVal + nextNoise();
+          if (Math.hypot(x / 34, (y - 6) / 26) <= 1.0 && Math.abs(z) <= 10) {
+            v = softVal;
+          }
+          const ang = Math.atan2(y - 2, x);
+          const rArch = Math.hypot(x, y - 2);
+          const halfGapRad = ((gapDeg * Math.PI) / 180) * 0.5;
+          const inGap = gapDeg > 0 && Math.abs(ang - Math.PI * 0.5) < halfGapRad;
+          if (ang >= 0.15 && ang <= Math.PI - 0.15 && Math.abs(rArch - 26) <= 3.5 && Math.abs(z) <= 6 && !inGap) {
+            const isMolar = ang < 0.45 || ang > Math.PI - 0.45;
+            v = metal && isMolar ? 14000 : toothVal;
+          }
+          data[i + j * nx + k * xy] = v;
+        }
+      }
+    }
+    return {
+      dims: [nx, ny, nz],
+      affine,
+      invAffine: invertAffine4x4(affine),
+      spacing: spacingFromAffine(affine),
+      data,
+    };
+  };
+
+  // HU scale (-1000 air, +40 soft tissue, +1500 teeth): continuous arch fits, 26 mm soft-tissue gap rejected
+  const huFull = fitArchControlPointsFromVolume(buildArchVol(-1000, 40, 1500));
+  assert.ok(huFull, "continuous HU dental arch must fit");
+  const huSoftGap = fitArchControlPointsFromVolume(buildArchVol(-1000, 40, 1500, { gapDeg: 60 }));
+  assert.equal(huSoftGap, null, "26 mm anterior gap filled with +40 HU soft tissue must be rejected");
+  const huMetal = fitArchControlPointsFromVolume(buildArchVol(-1000, 40, 1500, { metal: true }));
+  assert.ok(huMetal, "HU arch with metal crowns must still fit");
+
+  // Uncalibrated 0-4095 CBCT (air ~0, soft tissue ~1000, teeth ~2500): continuous fits, soft-tissue gap rejected
+  const uncalFull = fitArchControlPointsFromVolume(buildArchVol(20, 1000, 2500));
+  assert.ok(uncalFull, "uncalibrated 0-4095 CBCT arch must fit");
+  const uncalSoftGap = fitArchControlPointsFromVolume(buildArchVol(20, 1000, 2500, { gapDeg: 60 }));
+  assert.equal(uncalSoftGap, null, "uncalibrated 0-4095 CBCT with 1000-level soft-tissue gap must be rejected");
+
+  // 2. Power-of-two 256x256x4 volume (262144 voxels: old stride=8 hit x=0..248, and 256x256x16 stride=32)
+  // Build 256x256x16 with cylindrical -3024 exterior padding covering column x=0 so 1D stride aliasing fails
+  const [px, py, pz] = [256, 256, 16];
+  const pSp = 0.5;
+  const pAff = [pSp, 0, 0, -64, 0, pSp, 0, -64, 0, 0, 1.5, -12, 0, 0, 0, 1];
+  const pData = new Float32Array(px * py * pz).fill(-1000);
+  const pXy = px * py;
+  for (let k = 0; k < pz; k++) {
+    const z = -12 + k * 1.5;
+    for (let j = 0; j < py; j++) {
+      const y = -64 + j * pSp;
+      for (let i = 0; i < px; i++) {
+        const x = -64 + i * pSp;
+        if (Math.hypot(i - px / 2, j - py / 2) > px * 0.46) {
+          pData[i + j * px + k * pXy] = -3024;
+          continue;
+        }
+        const ang = Math.atan2(y - 4, x);
+        const rArch = Math.hypot(x, y - 4);
+        if (ang >= 0.15 && ang <= Math.PI - 0.15 && Math.abs(rArch - 28) <= 4 && Math.abs(z) <= 6) {
+          pData[i + j * px + k * pXy] = 1600;
+        }
+      }
+    }
+  }
+  const pVol = {
+    dims: [px, py, pz],
+    affine: pAff,
+    invAffine: invertAffine4x4(pAff),
+    spacing: spacingFromAffine(pAff),
+    data: pData,
+  };
+  const pFit = fitArchControlPointsFromVolume(pVol);
+  assert.ok(pFit, "256x256x16 volume with cylindrical -3024 padding must auto-fit without column-0 aliasing");
+  assert.ok(pFit.points[3][1] > 24, `expected anterior apex y > 24 mm, got ${pFit.points[3][1]}`);
+});
+
+test("canonicalizeVolumeToRas gives identical fitted arch, panorama values, and axial drag behavior across all 48 axis orders", () => {
+  const [nx, ny, nz] = [42, 36, 18];
+  const [sx, sy, sz] = [1.8, 1.8, 2.0];
+  const rasAff = [sx, 0, 0, -37, 0, sy, 0, -24, 0, 0, sz, -17, 0, 0, 0, 1];
+  const rasData = new Float32Array(nx * ny * nz).fill(-1000);
+  const xy = nx * ny;
+  for (let k = 0; k < nz; k++) {
+    const z = -17 + k * sz;
+    for (let j = 0; j < ny; j++) {
+      const y = -24 + j * sy;
+      for (let i = 0; i < nx; i++) {
+        const x = -37 + i * sx;
+        const ang = Math.atan2(y - 2, x);
+        const rArch = Math.hypot(x, y - 2);
+        if (ang >= 0.2 && ang <= Math.PI - 0.2 && Math.abs(rArch - 24) <= 3.8 && Math.abs(z) <= 6) {
+          // Asymmetric left-right and superior-inferior gradient to catch any hidden flip/swap
+          rasData[i + j * nx + k * xy] = 1500 + Math.round(x * 8 + z * 12);
+        }
+      }
+    }
+  }
+  const baseVol = {
+    dims: [nx, ny, nz],
+    affine: rasAff,
+    invAffine: invertAffine4x4(rasAff),
+    spacing: spacingFromAffine(rasAff),
+    data: rasData,
+  };
+  const baseFit = fitArchControlPointsFromVolume(baseVol);
+  assert.ok(baseFit, "reference RAS arch must auto-fit");
+  const baseRecon = reconstructCbctPanorama(baseVol, baseFit.points, {
+    slabThicknessMm: 4,
+    slabMode: "mean",
+    crossSectionSpacingMm: 10,
+    stepMm: 1.5,
+  });
+
+  const perms = [
+    [0, 1, 2], [0, 2, 1], [1, 0, 2],
+    [1, 2, 0], [2, 0, 1], [2, 1, 0],
+  ];
+  const baseDims = [nx, ny, nz];
+  const baseStrides = [1, nx, xy];
+  let checked = 0;
+
+  for (const perm of perms) {
+    for (let mask = 0; mask < 8; mask++) {
+      const flips = [(mask & 1) !== 0, (mask & 2) !== 0, (mask & 4) !== 0];
+      // Build storage volume whose axis c traverses RAS axis perm[c] with optional flip
+      const pDims = [baseDims[perm[0]], baseDims[perm[1]], baseDims[perm[2]]];
+      const pAff = [0, 0, 0, rasAff[3], 0, 0, 0, rasAff[7], 0, 0, 0, rasAff[11], 0, 0, 0, 1];
+      for (let c = 0; c < 3; c++) {
+        const src = perm[c];
+        const sign = flips[c] ? -1 : 1;
+        for (let r = 0; r < 3; r++) {
+          pAff[r * 4 + c] = sign * rasAff[r * 4 + src];
+          if (flips[c]) pAff[r * 4 + 3] += (baseDims[src] - 1) * rasAff[r * 4 + src];
+        }
+      }
+      const pData = new Float32Array(rasData.length);
+      const [px, py, pz] = pDims;
+      for (let k = 0; k < pz; k++) {
+        const srcK = flips[2] ? pz - 1 - k : k;
+        for (let j = 0; j < py; j++) {
+          const srcJ = flips[1] ? py - 1 - j : j;
+          for (let i = 0; i < px; i++) {
+            const srcI = flips[0] ? px - 1 - i : i;
+            const origIdx =
+              srcI * baseStrides[perm[0]]
+              + srcJ * baseStrides[perm[1]]
+              + srcK * baseStrides[perm[2]];
+            pData[i + j * px + k * px * py] = rasData[origIdx];
+          }
+        }
+      }
+      const rawVol = {
+        dims: pDims,
+        affine: pAff,
+        invAffine: invertAffine4x4(pAff),
+        spacing: spacingFromAffine(pAff),
+        data: pData,
+      };
+      const canon = canonicalizeVolumeToRas(rawVol);
+      assert.deepEqual(deriveOrthoOrientationLabels(canon.affine, "axial"), {
+        left: "L",
+        right: "R",
+        top: "A",
+        bottom: "P",
+      });
+
+      const fit = fitArchControlPointsFromVolume(canon);
+      assert.ok(fit, `expected fit on perm=${perm} mask=${mask}`);
+      assert.equal(fit.sliceIndex, baseFit.sliceIndex);
+      for (let p = 0; p < 7; p++) {
+        for (let a = 0; a < 3; a++) {
+          assert.ok(
+            Math.abs(fit.points[p][a] - baseFit.points[p][a]) < 1e-2,
+            `point mismatch perm=${perm} mask=${mask} p=${p} a=${a}`,
+          );
+        }
+      }
+
+      const recon = reconstructCbctPanorama(canon, fit.points, {
+        slabThicknessMm: 4,
+        slabMode: "mean",
+        crossSectionSpacingMm: 10,
+        stepMm: 1.5,
+      });
+      assert.equal(recon.panorama.data.length, baseRecon.panorama.data.length);
+      let maxDiff = 0;
+      for (let idx = 0; idx < recon.panorama.data.length; idx++) {
+        const diff = Math.abs(recon.panorama.data[idx] - baseRecon.panorama.data[idx]);
+        if (diff > maxDiff) maxDiff = diff;
+      }
+      assert.ok(maxDiff < 1e-3, `panorama pixel diff ${maxDiff} on perm=${perm} mask=${mask}`);
+
+      // Verify dragging an arch control point in the axial viewer along +i (or +j) keeps the other two RAS coordinates fixed
+      const pt = fit.points[3];
+      const [fi, fj, fk] = worldToVoxel(canon.invAffine, pt[0], pt[1], pt[2]);
+      const draggedX = voxelToWorld(canon.affine, fi + 2, fj, Math.round(fk));
+      const baseOnSlice = voxelToWorld(canon.affine, fi, fj, Math.round(fk));
+      assert.ok(Math.abs(draggedX[0] - (baseOnSlice[0] + 2 * sx)) < 1e-4);
+      assert.ok(Math.abs(draggedX[1] - baseOnSlice[1]) < 1e-4);
+      assert.ok(Math.abs(draggedX[2] - baseOnSlice[2]) < 1e-4);
+      checked++;
+    }
+  }
+  assert.equal(checked, 48);
 });

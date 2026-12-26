@@ -18,23 +18,81 @@ export const SEQUENCES = Object.freeze([
 // Filename tokens per sequence, checked in this order so t1c/t1ce/t1gd win over t1 and flair
 // over t2. A token must stand alone between separators or at either end of the stem.
 const TOKENS = [
-  ["t1c", ["t1c", "t1ce", "t1gd", "t1post", "t1-post", "t1_post", "t1contrast", "ce-t1", "cet1", "t1w-ce", "postcontrast"]],
+  [
+    "t1c",
+    [
+      "t1c", "t1ce", "t1-ce", "t1_ce", "t1gd", "t1-gd", "t1_gd", "t1gad", "t1-gad",
+      "t1+c", "t1c+", "t1post", "t1-post", "t1_post", "t1contrast", "t1-contrast",
+      "t1w-ce", "t1w-gd", "t1w-post", "t1w-contrast", "t1w+c",
+      "ce-t1", "cet1", "gd-t1", "post-t1", "postcontrast",
+    ],
+  ],
   ["t2f", ["t2f", "flair", "fla", "t2flair", "t2-flair", "t2_flair"]],
   ["t1n", ["t1n", "t1", "t1w", "t1native", "t1pre", "t1-pre", "t1_pre", "native"]],
   ["t2w", ["t2w", "t2"]],
 ];
 
+const TOKEN_PATTERNS = TOKENS.map(([role, tokens]) => [
+  role,
+  tokens.map((token) => {
+    const escaped = token.replace(/[\\.*+?^${}()|[\]]/g, "\\$&").replace(/[-_]/g, "[-_]");
+    return new RegExp(`(^|[-_.\\s])${escaped}($|[-_.\\s])`);
+  }),
+]);
+
+const HAS_T1_TOKEN = /(^|[-_.\s/])(t1|t1w|mprage|t1mprage|spgr|bravo)($|[-_.\s/])/;
+const HAS_CONTRAST_TOKEN = /(^|[-_.\s/])(gd|gad|gadolinium|ce|post|postcontrast|contrast|km|\+c|c\+|plusc|enh|enhancing)($|[-_.\s/])/;
+
+const NATIVE_ALONE_WORDS = new Set([
+  "pre", "precontrast", "noncontrast", "native", "plain", "unenhanced",
+  "nocontrast", "withoutcontrast", "wocontrast", "ohnekm", "ohnecontrast",
+]);
+const NEGATOR_WORDS = new Set(["no", "non", "without", "wo", "ohne", "none"]);
+const CONTRAST_BRIDGE_WORDS = new Set(["iv", "gad", "gd", "gadolinium", "contrast", "ce"]);
+const CONTRAST_TARGET_WORDS = new Set(["contrast", "gd", "gad", "gadolinium", "ce", "km", "c", "enh", "enhancing", "iv"]);
+
 const stem = (name) => name.toLowerCase().replace(/\.nii(\.gz)?$/, "");
+
+function stripNonContrastEntities(text) {
+  return text
+    .replace(/(^|[-_.\s/])ses-[a-z0-9]+(?=$|[-_.\s/])/g, "$1")
+    .replace(/(^|[-_.\s/])(?:post|pre)[-_.]?op(?:erative)?(?=$|[-_.\s/])/g, "$1");
+}
+
+function hasNativeOrNegatedContrast(cleaned) {
+  const words = cleaned.split(/[-_.\s/]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (NATIVE_ALONE_WORDS.has(word)) return true;
+    if (word === "ce" && (words[i + 1] === "none" || words[i + 1] === "no")) return true;
+    let start = -1;
+    if (NEGATOR_WORDS.has(word)) start = i + 1;
+    else if (word === "w" && words[i + 1] === "o") start = i + 2;
+    if (start !== -1) {
+      for (let j = start; j < Math.min(words.length, start + 3); j += 1) {
+        if (CONTRAST_TARGET_WORDS.has(words[j])) return true;
+        if (!CONTRAST_BRIDGE_WORDS.has(words[j])) break;
+      }
+    }
+  }
+  return false;
+}
 
 /** The sequence a file name states, or null when it states none. */
 export function sequenceFromName(name) {
   const text = stem(name);
+  const cleaned = stripNonContrastEntities(text);
+  // Explicit native / negated-contrast T1 wording (e.g. T1_no_IV_contrast, T1_w/o_contrast, ce-none_T1w, T1_plain).
+  if (HAS_T1_TOKEN.test(cleaned) && hasNativeOrNegatedContrast(cleaned)) {
+    return "t1n";
+  }
   // A BIDS T1w with a contrast-agent entity (ce-gadolinium) is the contrast-enhanced T1.
-  if (/(^|_)ce-[a-z0-9]+_/.test(text) && /_t1w$/.test(text)) return "t1c";
-  for (const [role, tokens] of TOKENS) {
-    for (const token of tokens) {
-      const escaped = token.replace(/[-_]/g, "[-_]");
-      if (new RegExp(`(^|[-_.\\s])${escaped}($|[-_.\\s])`).test(text)) return role;
+  if (/(^|_)ce-(?!none_|no_)[a-z0-9]+_/.test(cleaned) && /_t1w$/.test(cleaned)) return "t1c";
+  // Any T1 scan carrying a contrast/post-contrast token (e.g. T1_GD, T1w_post, T1_CE) is T1c.
+  if (HAS_T1_TOKEN.test(cleaned) && HAS_CONTRAST_TOKEN.test(cleaned)) return "t1c";
+  for (const [role, patterns] of TOKEN_PATTERNS) {
+    for (const pattern of patterns) {
+      if (pattern.test(cleaned)) return role;
     }
   }
   return null;

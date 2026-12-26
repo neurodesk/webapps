@@ -81,6 +81,7 @@ self.onmessage = ({ data }) => {
         preprocessing: result.preprocessing,
         registration: result.registration,
         metrics: result.metrics,
+        warnings: result.warnings ?? [],
         alignedPng,
         changeMapPng,
         elapsedSeconds,

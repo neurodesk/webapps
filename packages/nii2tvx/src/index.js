@@ -8,6 +8,23 @@
 //   - The only channel for a failure reason is stderr, so printErr is captured and attached to
 //     the thrown error.
 import createModule from '../wasm/nii2tvx.mjs';
+import {
+  inspectLesionData,
+  matchAxisReorientation,
+  parseNifti1,
+  parseTvxHeader,
+  prepareLesionNifti,
+  writeUint8Nifti1,
+} from './nifti.js';
+
+export {
+  inspectLesionData,
+  matchAxisReorientation,
+  parseNifti1,
+  parseTvxHeader,
+  prepareLesionNifti,
+  writeUint8Nifti1,
+};
 
 const GZIP = [0x1f, 0x8b];
 
@@ -59,15 +76,35 @@ function readName(module, pointer) {
   return new TextDecoder().decode(heap.slice(pointer, end));
 }
 
-/** The CLI's table: a header of tract names, then one row per lesion. */
-export function toTsv(tracts, rows) {
-  return [['id', ...tracts].join('\t'), ...rows.map(({ id, fractions }) => [id, ...Array.from(fractions, formatG)].join('\t'))]
-    .join('\n') + '\n';
+/** The CLI's table: a header of tract names, then one row per lesion.
+ *  Optional `notes` (e.g. non-binary thresholding notices) are prefixed as `# ...` comment lines
+ *  only when present so standard binary-mask tables stay byte-for-byte identical to the C CLI. */
+export function toTsv(tracts, rows, { notes = [] } = {}) {
+  const commentLines = notes
+    .map((line) => String(line || '').replace(/[\r\n]+/g, ' ').trim())
+    .filter(Boolean)
+    .map((line) => `# ${line}`);
+  return [
+    ...commentLines,
+    ['id', ...tracts].join('\t'),
+    ...rows.map(({ id, fractions }) => [id, ...Array.from(fractions, formatG)].join('\t')),
+  ].join('\n') + '\n';
+}
+
+/** Inspect a NIfTI-1 file (gzipped or plain) for lesion-vs-anatomical classification without failing on inactive sform or 4D. */
+export async function inspectNiftiBuffer(bytes) {
+  try {
+    const nii = await gunzip(bytes);
+    const parsed = parseNifti1(nii, { allowInactiveSform: true, allow4D: true });
+    return { ...inspectLesionData(parsed.data), is4D: parsed.is4D, dims: parsed.dims };
+  } catch {
+    return { kind: 'invalid', is4D: false, dims: null };
+  }
 }
 
 /**
  * @param {Uint8Array|ArrayBuffer} atlas  a .tvx file, gzipped or not
- * @returns {Promise<{tracts: string[], query: (lesion: Uint8Array|ArrayBuffer) => Float32Array, close: () => void}>}
+ * @returns {Promise<{tracts: string[], grid: {dim: number[], sform: number[][]}, query: (lesion: Uint8Array|ArrayBuffer, options?: {onNotice?: (notices: {warnings: string[], notices: string[], thresholded: boolean, reoriented: boolean}) => void}) => Promise<Float32Array>, close: () => void}>}
  */
 export async function openAtlas(atlas) {
   const log = [];
@@ -75,6 +112,7 @@ export async function openAtlas(atlas) {
   const reason = (fallback) => new Error(log.length ? log[log.length - 1] : fallback);
 
   const bytes = await gunzip(atlas);
+  const grid = parseTvxHeader(bytes);
   const atlasPtr = allocate(module, bytes);
   log.length = 0;
   const handle = module._tvx_open(atlasPtr, bytes.length); // takes ownership of atlasPtr
@@ -86,10 +124,21 @@ export async function openAtlas(atlas) {
 
   return {
     tracts,
-    async query(lesion) {
+    grid,
+    async query(lesion, { onNotice } = {}) {
       if (closed) throw new Error('This atlas is closed.');
-      const nii = await gunzip(lesion); // mask_open does not inflate
+      const raw = await gunzip(lesion); // mask_open does not inflate
       if (closed) throw new Error('This atlas is closed.');
+      const prepared = prepareLesionNifti(raw, grid);
+      if (onNotice && (prepared.warnings.length || prepared.notices.length)) {
+        onNotice({
+          warnings: prepared.warnings,
+          notices: prepared.notices,
+          thresholded: prepared.thresholded,
+          reoriented: prepared.reoriented,
+        });
+      }
+      const nii = prepared.nii;
       const niiPtr = allocate(module, nii);
       log.length = 0;
       const mask = module._mask_open(niiPtr, nii.length);

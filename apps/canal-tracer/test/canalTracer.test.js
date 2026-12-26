@@ -454,3 +454,45 @@ test("switching side clears prior side seeds so partial override cannot mix righ
   });
   assert.ok(tracedLeft.profile.every((st) => st.pointMm[0] < 0));
 });
+
+test("traces a 42 mm canal at 0.25 mm spacing with default budget and reports spacing/budget when exhausted", async () => {
+  const vol = makeSyntheticVolume([200, 64, 64], [0.25, 0.25, 0.25], 450);
+  const [nx, ny, nz] = vol.dims;
+  const xy = nx * ny;
+  for (let k = 0; k < nz; k++) {
+    const z = k * 0.25;
+    if (Math.abs(z - 8.0) > 2.0) continue;
+    for (let j = 0; j < ny; j++) {
+      const y = j * 0.25;
+      if (Math.abs(y - 8.0) > 2.0) continue;
+      for (let i = 16; i <= 184; i++) {
+        if (Math.hypot(y - 8.0, z - 8.0) <= 1.4) {
+          vol.data[i + j * nx + k * xy] = -200;
+        }
+      }
+    }
+  }
+
+  const res = await traceMandibularCanal(vol, {
+    side: "right",
+    startMm: [4.0, 8.0, 8.0],
+    endMm: [46.0, 8.0, 8.0],
+    targetIntensity: -200,
+  });
+  assert.ok(
+    res.summary.lengthMm >= 41.0 && res.summary.lengthMm <= 44.0,
+    `expected ~42 mm canal length, got ${res.summary.lengthMm}`,
+  );
+
+  await assert.rejects(
+    () =>
+      traceMandibularCanal(vol, {
+        side: "right",
+        startMm: [4.0, 8.0, 8.0],
+        endMm: [46.0, 8.0, 8.0],
+        targetIntensity: -200,
+        maxExpanded: 5,
+      }),
+    /5 \/ 5 voxels at 0\.25×0\.25×0\.25 mm spacing/,
+  );
+});

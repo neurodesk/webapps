@@ -1,6 +1,6 @@
 [package]
 name = "compute-server"
-version = "0.4.20261225"
+version = "0.4.20261226"
 edition = "2021"
 license = "MIT"
 description = "neurodesk-compute: paired HTTP + SSE server for pinned NeSVoR, SCT, and histo2mri tools and, in single-owner mode, Slurm project jobs"
