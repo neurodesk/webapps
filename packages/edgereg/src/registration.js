@@ -5,7 +5,8 @@
 // niimath's affine registration (AFNI 3dAllineate's fast engine) reslices the moving image onto the
 // fixed grid, uncompressed and in the moving image's datatype.
 
-import { decodeNiftiBuffer, parseNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti';
+import { decodeNiftiBuffer } from '@neurodesk/webapp-components/file-io/nifti';
+import { parseNiftiVolumeHeader } from '@neurodesk/webapp-components/file-io/nifti-volume';
 
 export const OUTPUT_DATA_TYPE = 'input';
 
@@ -60,28 +61,44 @@ export function registrationChain(image, fixed, { robustFov = false } = {}) {
   return cropped.allineate(fixed);
 }
 
+function scalingParams(header) {
+  const scaled = Number.isFinite(header.sclSlope) && header.sclSlope !== 0;
+  return {
+    slope: scaled ? header.sclSlope : 1,
+    inter: scaled && Number.isFinite(header.sclInter) ? header.sclInter : 0,
+  };
+}
+
 function readVolumeInfo(decoded) {
   const bytes = decoded instanceof Uint8Array ? decoded : new Uint8Array(decoded);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const header = parseNiftiHeader(view);
+  const header = parseNiftiVolumeHeader(bytes);
   const type = SCALAR_TYPES[header.datatype];
   if (!type) throw new Error(`Unsupported NIfTI datatype: ${header.datatype}`);
+  const minHeader = header.version === 2 ? 540 : 348;
   const offset = Math.ceil(header.voxOffset);
-  const count = header.nx * header.ny * header.nz;
-  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(offset) || offset < 348 || offset + count * type.bytes > view.byteLength) {
+  const nx = header.dims[1];
+  const ny = header.dims[2];
+  const nz = header.dims[3];
+  const count = nx * ny * nz;
+  if (
+    nx < 1 || ny < 1 || nz < 1
+    || !Number.isSafeInteger(count) || count < 1
+    || !Number.isSafeInteger(offset) || offset < minHeader
+    || offset + count * type.bytes > view.byteLength
+  ) {
     throw new Error('Invalid image size.');
   }
   return { bytes, view, header, type, offset, count };
 }
 
 function voxelVolumeMm3(header) {
-  const scale = SPATIAL_UNIT_MM[header.xyztUnits & 7] || 1;
   const a = header.affine;
   const det =
     a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
     - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
     + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
-  const vol = Math.abs(det) * scale ** 3;
+  const vol = Math.abs(det);
   return Number.isFinite(vol) && vol > 0 ? vol : 1;
 }
 
@@ -89,8 +106,7 @@ function readScaledValues(decoded) {
   const { view, header, type, offset, count } = readVolumeInfo(decoded);
   const data = new Float32Array(count);
   const le = header.littleEndian;
-  const slope = header.sclSlope;
-  const inter = header.sclInter;
+  const { slope, inter } = scalingParams(header);
   for (let i = 0; i < count; i += 1) {
     const raw = view[type.read](offset + i * type.bytes, le);
     data[i] = (type.bigint ? Number(raw) : raw) * slope + inter;
@@ -103,7 +119,7 @@ function formatFillValue(value) {
 }
 
 /**
- * Validate and sanitize a NIfTI-1 image (gzipped or uncompressed) before EdgeReg runs.
+ * Validate and sanitize a NIfTI-1 or NIfTI-2 image (gzipped or uncompressed) before EdgeReg runs.
  * Non-finite voxels (NaN/Infinity) are replaced with the finite minimum when below -500 (CT air)
  * or 0 otherwise, with a notice. Datatypes niimath cannot output via `-odt input` (uint32, int64,
  * uint64) are promoted to float32 before calling the kernel. Volumes with no remaining finite
@@ -113,8 +129,7 @@ export async function prepareEdgeregImage(bufferLike, label = 'The image') {
   const decoded = await decodeNiftiBuffer(bufferLike);
   const { bytes, view, header, type, offset, count } = readVolumeInfo(decoded);
   const le = header.littleEndian;
-  const slope = header.sclSlope;
-  const inter = header.sclInter;
+  const { slope, inter } = scalingParams(header);
   let min = Infinity;
   let max = -Infinity;
   let finiteCount = 0;
@@ -149,22 +164,38 @@ export async function prepareEdgeregImage(bufferLike, label = 'The image') {
   let out;
 
   if (convertName) {
-    out = new Uint8Array(352 + maxVoxels * 4);
-    out.set(bytes.subarray(0, 348), 0);
-    const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
-    outView.setInt16(70, 16, le);
-    outView.setInt16(72, 32, le);
-    outView.setFloat32(108, 352, le);
-    outView.setFloat32(112, 1, le);
-    outView.setFloat32(116, 0, le);
-    for (let i = 0; i < maxVoxels; i += 1) {
-      const raw = view[type.read](offset + i * type.bytes, le);
-      const val = (type.bigint ? Number(raw) : raw) * slope + inter;
-      outView.setFloat32(352 + i * 4, Number.isFinite(val) ? val : fillValue, le);
+    if (header.version === 2) {
+      out = new Uint8Array(544 + maxVoxels * 4);
+      out.set(bytes.subarray(0, 540), 0);
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      outView.setInt16(12, 16, le);
+      outView.setInt16(14, 32, le);
+      outView.setBigInt64(168, 544n, le);
+      outView.setFloat64(176, 1, le);
+      outView.setFloat64(184, 0, le);
+      for (let i = 0; i < maxVoxels; i += 1) {
+        const raw = view[type.read](offset + i * type.bytes, le);
+        const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+        outView.setFloat32(544 + i * 4, Number.isFinite(val) ? val : fillValue, le);
+      }
+    } else {
+      out = new Uint8Array(352 + maxVoxels * 4);
+      out.set(bytes.subarray(0, 348), 0);
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      outView.setInt16(70, 16, le);
+      outView.setInt16(72, 32, le);
+      outView.setFloat32(108, 352, le);
+      outView.setFloat32(112, 1, le);
+      outView.setFloat32(116, 0, le);
+      for (let i = 0; i < maxVoxels; i += 1) {
+        const raw = view[type.read](offset + i * type.bytes, le);
+        const val = (type.bigint ? Number(raw) : raw) * slope + inter;
+        outView.setFloat32(352 + i * 4, Number.isFinite(val) ? val : fillValue, le);
+      }
     }
     noticeParts.push(`Converted ${convertName} to float32 in ${label}.`);
   } else {
-    out = bytes.slice();
+    out = new Uint8Array(bytes);
     const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
     const rawFill = slope !== 0 ? (fillValue - inter) / slope : fillValue;
     const fillRaw = Number.isFinite(rawFill) ? rawFill : 0;
@@ -197,7 +228,7 @@ export async function validateEdgeregImage(bufferLike, label = 'The image') {
 
 function worldBoundsAndCenter(header) {
   const scale = SPATIAL_UNIT_MM[header.xyztUnits & 7] || 1;
-  const dims = [header.nx, header.ny, header.nz];
+  const dims = [header.dims[1], header.dims[2], header.dims[3]];
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   for (let corner = 0; corner < 8; corner += 1) {
@@ -206,7 +237,7 @@ function worldBoundsAndCenter(header) {
     const vz = corner & 4 ? dims[2] - 1 : 0;
     for (let r = 0; r < 3; r += 1) {
       const row = header.affine[r];
-      const world = (row[0] * vx + row[1] * vy + row[2] * vz + row[3]) * scale;
+      const world = row[0] * vx + row[1] * vy + row[2] * vz + row[3];
       if (world < min[r]) min[r] = world;
       if (world > max[r]) max[r] = world;
     }
@@ -216,7 +247,7 @@ function worldBoundsAndCenter(header) {
   const cz = (dims[2] - 1) / 2;
   const center = [0, 1, 2].map((r) => {
     const row = header.affine[r];
-    return (row[0] * cx + row[1] * cy + row[2] * cz + row[3]) * scale;
+    return row[0] * cx + row[1] * cy + row[2] * cz + row[3];
   });
   return { min, max, center, scale };
 }
@@ -247,8 +278,8 @@ export async function alignMovingCenterIfNeeded(movingBuffer, fixedBuffer) {
     decodeNiftiBuffer(movingBuffer),
     decodeNiftiBuffer(fixedBuffer),
   ]);
-  const movingHeader = parseNiftiHeader(movingDecoded);
-  const fixedHeader = parseNiftiHeader(fixedDecoded);
+  const movingHeader = parseNiftiVolumeHeader(movingDecoded);
+  const fixedHeader = parseNiftiVolumeHeader(fixedDecoded);
   const movingBox = worldBoundsAndCenter(movingHeader);
   const fixedBox = worldBoundsAndCenter(fixedHeader);
   const boxOverlap = boxOverlapFraction(movingBox, fixedBox);
@@ -260,24 +291,52 @@ export async function alignMovingCenterIfNeeded(movingBuffer, fixedBuffer) {
   const out = new Uint8Array(movingDecoded).slice();
   const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
   const le = movingHeader.littleEndian;
-  if (movingHeader.sformCode > 0) {
-    view.setFloat32(292, view.getFloat32(292, le) + delta[0], le);
-    view.setFloat32(308, view.getFloat32(308, le) + delta[1], le);
-    view.setFloat32(324, view.getFloat32(324, le) + delta[2], le);
-  }
-  if (movingHeader.qformCode > 0) {
-    view.setFloat32(268, view.getFloat32(268, le) + delta[0], le);
-    view.setFloat32(272, view.getFloat32(272, le) + delta[1], le);
-    view.setFloat32(276, view.getFloat32(276, le) + delta[2], le);
-  }
-  if (movingHeader.sformCode <= 0 && movingHeader.qformCode <= 0) {
-    view.setInt16(254, 1, le);
-    view.setFloat32(280, movingHeader.voxelSize[0], le);
-    view.setFloat32(292, delta[0], le);
-    view.setFloat32(300, movingHeader.voxelSize[1], le);
-    view.setFloat32(308, delta[1], le);
-    view.setFloat32(320, movingHeader.voxelSize[2], le);
-    view.setFloat32(324, delta[2], le);
+  if (movingHeader.version === 2) {
+    if (movingHeader.sformCode > 0) {
+      view.setFloat64(424, view.getFloat64(424, le) + delta[0], le);
+      view.setFloat64(456, view.getFloat64(456, le) + delta[1], le);
+      view.setFloat64(488, view.getFloat64(488, le) + delta[2], le);
+    }
+    if (movingHeader.qformCode > 0) {
+      view.setFloat64(376, view.getFloat64(376, le) + delta[0], le);
+      view.setFloat64(384, view.getFloat64(384, le) + delta[1], le);
+      view.setFloat64(392, view.getFloat64(392, le) + delta[2], le);
+    }
+    if (movingHeader.sformCode <= 0 && movingHeader.qformCode <= 0) {
+      const invScale = 1 / movingBox.scale;
+      view.setInt32(348, 1, le);
+      for (let r = 0; r < 3; r += 1) {
+        const base = 400 + r * 32;
+        const row = movingHeader.affine[r];
+        view.setFloat64(base, row[0] * invScale, le);
+        view.setFloat64(base + 8, row[1] * invScale, le);
+        view.setFloat64(base + 16, row[2] * invScale, le);
+        view.setFloat64(base + 24, row[3] * invScale + delta[r], le);
+      }
+    }
+  } else {
+    if (movingHeader.sformCode > 0) {
+      view.setFloat32(292, view.getFloat32(292, le) + delta[0], le);
+      view.setFloat32(308, view.getFloat32(308, le) + delta[1], le);
+      view.setFloat32(324, view.getFloat32(324, le) + delta[2], le);
+    }
+    if (movingHeader.qformCode > 0) {
+      view.setFloat32(268, view.getFloat32(268, le) + delta[0], le);
+      view.setFloat32(272, view.getFloat32(272, le) + delta[1], le);
+      view.setFloat32(276, view.getFloat32(276, le) + delta[2], le);
+    }
+    if (movingHeader.sformCode <= 0 && movingHeader.qformCode <= 0) {
+      const invScale = 1 / movingBox.scale;
+      view.setInt16(254, 1, le);
+      for (let r = 0; r < 3; r += 1) {
+        const base = 280 + r * 16;
+        const row = movingHeader.affine[r];
+        view.setFloat32(base, row[0] * invScale, le);
+        view.setFloat32(base + 4, row[1] * invScale, le);
+        view.setFloat32(base + 8, row[2] * invScale, le);
+        view.setFloat32(base + 12, row[3] * invScale + delta[r], le);
+      }
+    }
   }
   return { shifted: true, boxOverlap, shiftMm, bytes: out };
 }
@@ -294,7 +353,7 @@ function foregroundStats(data) {
   if (!Number.isFinite(min) || min === max) {
     return { min, max, threshold: Infinity, count: 0, constant: true };
   }
-  const threshold = min + 0.05 * (max - min);
+  const threshold = min < -500 ? -500 : min + 0.05 * (max - min);
   let count = 0;
   for (let i = 0; i < data.length; i += 1) {
     const val = data[i];
@@ -303,12 +362,33 @@ function foregroundStats(data) {
   return { min, max, threshold, count, constant: false };
 }
 
+function isBinaryForeground(data) {
+  let fgValue = null;
+  for (let i = 0; i < data.length; i += 1) {
+    const val = data[i];
+    if (!Number.isFinite(val) || val === 0) continue;
+    if (fgValue === null) {
+      fgValue = val;
+    } else if (val !== fgValue) {
+      return false;
+    }
+  }
+  return fgValue !== null;
+}
+
 /**
  * Score a candidate resliced image against the fixed image using contrast-invariant 32-bin
- * Normalized Mutual Information (NMI = (H(F) + H(R)) / H(F, R)) inside the nonzero overlap
- * region, requiring non-degenerate foreground overlap support.
+ * Normalized Mutual Information (NMI = (H(F) + H(R)) / H(F, R)), requiring non-degenerate
+ * foreground overlap support. Uses nonzero overlap for multi-valued images and full-volume NMI
+ * for binary/constant-foreground moving masks (chosen once from the moving image so both
+ * candidates are always compared with the same measure).
  */
-export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, movingBuffer = null) {
+export async function scoreRegistrationCandidate(
+  fixedBuffer,
+  reslicedBuffer,
+  movingBuffer = null,
+  { fullVolumeNmi = null } = {},
+) {
   const [fixedDecoded, reslicedDecoded, movingDecoded] = await Promise.all([
     decodeNiftiBuffer(fixedBuffer),
     decodeNiftiBuffer(reslicedBuffer),
@@ -322,11 +402,13 @@ export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, mo
   const fixedFg = foregroundStats(fixed);
   const fixedVoxVol = voxelVolumeMm3(fixedHeader);
   let minFgMm3 = fixedFg.count * fixedVoxVol;
+  let useFullVolume = fullVolumeNmi === true;
   if (movingDecoded) {
     const { data: moving, header: movingHeader } = readScaledValues(movingDecoded);
     const movingFg = foregroundStats(moving);
     const movingMm3 = movingFg.count * voxelVolumeMm3(movingHeader);
     if (movingMm3 > 0) minFgMm3 = Math.min(minFgMm3, movingMm3);
+    if (fullVolumeNmi === null) useFullVolume = isBinaryForeground(moving);
   }
 
   let n = 0;
@@ -338,13 +420,14 @@ export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, mo
   for (let i = 0; i < fixed.length; i += 1) {
     const fv = fixed[i];
     const rv = resliced[i];
-    if (!Number.isFinite(fv) || !Number.isFinite(rv) || rv === 0) continue;
+    if (!Number.isFinite(fv) || !Number.isFinite(rv)) continue;
+    if (!useFullVolume && rv === 0) continue;
     n += 1;
     if (fv < minF) minF = fv;
     if (fv > maxF) maxF = fv;
     if (rv < minR) minR = rv;
     if (rv > maxR) maxR = rv;
-    if (fv > fixedFg.threshold) fgOverlapVoxels += 1;
+    if (rv !== 0 && fv > fixedFg.threshold) fgOverlapVoxels += 1;
   }
   const minSupport = Math.max(32, Math.floor((0.05 * minFgMm3) / fixedVoxVol));
   if (n < 32 || fgOverlapVoxels < minSupport || maxF <= minF || maxR <= minR) {
@@ -360,7 +443,8 @@ export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, mo
   for (let i = 0; i < fixed.length; i += 1) {
     const fv = fixed[i];
     const rv = resliced[i];
-    if (!Number.isFinite(fv) || !Number.isFinite(rv) || rv === 0) continue;
+    if (!Number.isFinite(fv) || !Number.isFinite(rv)) continue;
+    if (!useFullVolume && rv === 0) continue;
     const bf = Math.min(bins - 1, Math.max(0, Math.floor((fv - minF) * scaleF)));
     const br = Math.min(bins - 1, Math.max(0, Math.floor((rv - minR) * scaleR)));
     joint[bf * bins + br] += 1;
@@ -392,20 +476,29 @@ export async function scoreRegistrationCandidate(fixedBuffer, reslicedBuffer, mo
 
 /**
  * Choose between the original-header registration and the centre-aligned registration by
- * contrast-invariant NMI inside the overlap region. Prefers the original header unless it is
- * invalid or the centre-aligned start beats it by at least CENTERED_NMI_MARGIN (0.05), and
- * flags poorAlignment when neither candidate reaches MIN_PLAUSIBLE_NMI (1.05).
+ * contrast-invariant NMI. The scoring mode (full-volume for binary/constant-foreground masks,
+ * nonzero overlap otherwise) is chosen once from the moving image so both candidates use the
+ * same measure. Prefers the original header unless it is invalid or the centre-aligned start
+ * beats it by at least CENTERED_NMI_MARGIN (0.05); breaks ties between two invalid candidates
+ * in favor of larger foreground overlap, and flags poorAlignment below MIN_PLAUSIBLE_NMI (1.05).
  */
 export async function selectBetterRegistration(fixedBuffer, originalResliced, centeredResliced, movingBuffer = null) {
+  let fullVolumeNmi = false;
+  if (movingBuffer) {
+    const movingDecoded = await decodeNiftiBuffer(movingBuffer);
+    fullVolumeNmi = isBinaryForeground(readScaledValues(movingDecoded).data);
+  }
   const [originalScore, centeredScore] = await Promise.all([
-    scoreRegistrationCandidate(fixedBuffer, originalResliced, movingBuffer),
-    scoreRegistrationCandidate(fixedBuffer, centeredResliced, movingBuffer),
+    scoreRegistrationCandidate(fixedBuffer, originalResliced, movingBuffer, { fullVolumeNmi }),
+    scoreRegistrationCandidate(fixedBuffer, centeredResliced, movingBuffer, { fullVolumeNmi }),
   ]);
   let useCentered = false;
   if (centeredScore.valid && !originalScore.valid) {
     useCentered = true;
   } else if (centeredScore.valid && originalScore.valid) {
     useCentered = centeredScore.nmi > originalScore.nmi + CENTERED_NMI_MARGIN;
+  } else if (!centeredScore.valid && !originalScore.valid) {
+    useCentered = centeredScore.overlapVoxels > originalScore.overlapVoxels;
   }
   const bestScore = useCentered ? centeredScore : originalScore;
   const poorAlignment = !bestScore.valid || bestScore.nmi < MIN_PLAUSIBLE_NMI;

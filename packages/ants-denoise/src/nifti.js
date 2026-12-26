@@ -197,7 +197,7 @@ export function inspectAndHarmonizeNifti(bufferLike, label = 'The image') {
     }
   }
 
-  const out = bytes.slice();
+  const out = new Uint8Array(bytes);
   const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
   const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(sform);
   view.setFloat32(76, qfac, littleEndian);

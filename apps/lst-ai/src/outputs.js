@@ -93,8 +93,10 @@ export async function recomputeFromEditedMask(editedFile, existingAnnotatedFile,
   }
   const spacing = voxelSpacing(editedVol.affine);
   const binStats = computeBinaryStats(mask, editedVol.dims, spacing);
-  const annStats = annotatedMask ? computeAnnotatedStats(annotatedMask, editedVol.dims, spacing) : null;
   const table = computeLesionTable(mask, annotatedMask, editedVol.dims, editedVol.affine);
+  const annStats = annotatedMask
+    ? computeAnnotatedStats(annotatedMask, editedVol.dims, spacing, { lesions: table.rows })
+    : null;
   return {
     summary: { count: table.rows.length, count6: binStats.numLesions, totalMl: table.totalMl, regions: annStats?.rows ?? null },
     lesions: table.rows.map(({ ml: volMl, region, regionId, world }) => ({ ml: volMl, region, regionId, world })),

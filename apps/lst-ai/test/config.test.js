@@ -10,7 +10,8 @@ import {
   parseThreshold,
   readinessHint,
 } from "../src/config.js";
-import { buildOutputEntries, lesionStatistics, lesionSummary } from "../src/outputs.js";
+import { buildOutputEntries, lesionStatistics, lesionSummary, recomputeFromEditedMask } from "../src/outputs.js";
+import { writeHarmonizedNifti } from "@neurodesk/lst-ai/nifti";
 
 test("McDonald colormap and legend expose all four anatomical classes", () => {
   assert.equal(APP.id, "lst-ai");
@@ -90,4 +91,32 @@ test("lesionStatistics uses 26-connected region counts and result rows label con
   assert.match(entries.stats.description, /6- & 26-connected/);
   assert.match(entries.annotatedStats.description, /6- & 26-connected/);
   assert.match(entries.table.description, /26-connected/);
+});
+
+test("recomputeFromEditedMask keeps regional 26-connected counts consistent with edited multi-class lesions", async () => {
+  const dims = [6, 6, 6];
+  const idx = (x, y, z) => x + 6 * (y + 6 * z);
+  const affine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  // Existing annotation has 2 periventricular voxels; user paints a diagonally touching 3rd voxel
+  // (which recomputeFromEditedMask labels subcortical = 3).
+  const existingAnn = new Uint8Array(6 ** 3);
+  existingAnn[idx(1, 1, 1)] = 1;
+  existingAnn[idx(2, 1, 1)] = 1;
+  const editedMask = new Uint8Array(6 ** 3);
+  editedMask[idx(1, 1, 1)] = 1;
+  editedMask[idx(2, 1, 1)] = 1;
+  editedMask[idx(3, 2, 2)] = 1;
+
+  const editedFile = new File([writeHarmonizedNifti({ dims, affine, data: editedMask }, "mask")], "edited.nii");
+  const annFile = new File([writeHarmonizedNifti({ dims, affine, data: existingAnn }, "ann")], "ann.nii");
+  const res = await recomputeFromEditedMask(editedFile, annFile, {
+    stats: "stats.csv",
+    table: "lesions.tsv",
+    annotatedStats: "ann.csv",
+  });
+  assert.equal(res.summary.count, 1);
+  assert.equal(res.lesions.length, 1);
+  assert.equal(res.lesions[0].region, "Periventricular");
+  assert.equal(res.summary.regions.find((r) => r.key === "periventricular").numLesions26, 1);
+  assert.equal(res.summary.regions.find((r) => r.key === "subcortical").numLesions26, 0);
 });

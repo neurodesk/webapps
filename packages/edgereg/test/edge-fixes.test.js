@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { createNiftiFromVolume, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
 import {
   alignMovingCenterIfNeeded,
@@ -305,4 +306,222 @@ test('overlap metric avoids false warnings on accurate small slabs and flags CT-
   const ctAirOverlap = await computeRegistrationOverlap(full, ctAirOnly, ctMoving);
   assert.equal(ctAirOverlap.outputConstant, true);
   assert.ok(ctAirOverlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
+
+  // CT padding (-1024, -2000, -3024), air noise (-950), and metal (3071, 30000):
+  // fixed -500 HU threshold keeps air-only failures at 0 while good CT-CT and CT-MR pass without warning.
+  for (const pad of [-1024, -2000, -3024]) {
+    for (const metal of [3071, 30000]) {
+      const ctPadded = makePhantom({
+        value: (x, y, z) => {
+          if (x < 3 || x > 20) return pad;
+          const r = Math.hypot(x - 12, y - 12, z - 12);
+          if (r < 2) return metal;
+          if (r < 7) return 40;
+          return (x + y + z) % 2 === 0 ? -950 : -1000;
+        },
+      });
+      const airNoiseFail = makePhantom({
+        value: (x, y, z) => (z > 4 && z < 20 ? ((x + y) % 2 === 0 ? -950 : -1000) : 0),
+      });
+      const failOverlap = await computeRegistrationOverlap(ctPadded, airNoiseFail, ctPadded);
+      assert.equal(failOverlap.outputConstant, true, `pad=${pad} metal=${metal} air-only must be constant/empty`);
+      assert.ok(failOverlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
+
+      const goodCtCt = await computeRegistrationOverlap(ctPadded, ctPadded, ctPadded);
+      assert.equal(goodCtCt.outputConstant, false);
+      assert.ok(goodCtCt.overlapFraction > 0.9, `CT-CT pad=${pad} metal=${metal} got ${goodCtCt.overlapFraction}`);
+
+      const goodCtMr = await computeRegistrationOverlap(full, ctPadded, ctPadded);
+      assert.equal(goodCtMr.outputConstant, false);
+      assert.ok(goodCtMr.overlapFraction > 0.9, `MR-CT pad=${pad} metal=${metal} got ${goodCtMr.overlapFraction}`);
+
+      const goodMrOnCt = await computeRegistrationOverlap(ctPadded, full, full);
+      assert.equal(goodMrOnCt.outputConstant, false);
+      assert.ok(goodMrOnCt.overlapFraction > 0.9, `CT-MR pad=${pad} metal=${metal} got ${goodMrOnCt.overlapFraction}`);
+    }
+  }
+});
+
+function makeNifti2({
+  dims = [24, 24, 24],
+  origin = [-36, -36, -36],
+  datatype = 2,
+  value = (x, y, z) => Math.max(0, Math.min(255, Math.round(phantomIntensity(-36 + x * 3, -36 + y * 3, -36 + z * 3)))),
+} = {}) {
+  const [nx, ny, nz] = dims;
+  const bytesPerVoxel = datatype === 16 ? 4 : 1;
+  const bytes = new Uint8Array(544 + nx * ny * nz * bytesPerVoxel);
+  const view = new DataView(bytes.buffer);
+  view.setInt32(0, 540, true);
+  bytes.set([0x6e, 0x2b, 0x32, 0x00, 0x0d, 0x0a, 0x1a, 0x0a], 4);
+  view.setInt16(12, datatype, true);
+  view.setInt16(14, bytesPerVoxel * 8, true);
+  for (const [i, d] of [3, nx, ny, nz, 1, 1, 1, 1].entries()) view.setBigInt64(16 + 8 * i, BigInt(d), true);
+  for (const [i, p] of [1, 3, 3, 3, 1, 1, 1, 1].entries()) view.setFloat64(104 + 8 * i, p, true);
+  view.setBigInt64(168, 544n, true);
+  view.setFloat64(176, 1, true);
+  view.setFloat64(184, 0, true);
+  view.setInt32(344, 1, true);
+  view.setInt32(348, 1, true);
+  view.setFloat64(376, origin[0], true);
+  view.setFloat64(384, origin[1], true);
+  view.setFloat64(392, origin[2], true);
+  view.setFloat64(400, 3, true);
+  view.setFloat64(424, origin[0], true);
+  view.setFloat64(440, 3, true);
+  view.setFloat64(456, origin[1], true);
+  view.setFloat64(480, 3, true);
+  view.setFloat64(488, origin[2], true);
+  view.setInt32(500, 2, true);
+  let off = 544;
+  for (let z = 0; z < nz; z += 1) {
+    for (let y = 0; y < ny; y += 1) {
+      for (let x = 0; x < nx; x += 1) {
+        const v = value(x, y, z);
+        if (datatype === 16) view.setFloat32(off, v, true);
+        else view.setUint8(off, v);
+        off += bytesPerVoxel;
+      }
+    }
+  }
+  return bytes;
+}
+
+test('binary mask scoring handles empty vs perfect, half-shifted, 0/255 masks, multi-label atlases, and invalid ties', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'edgereg-mask-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ellipsoid = (x, y, z, dx = 0, scale = 1) => (
+    Math.hypot((x - 12 - dx) / 7, (y - 12) / 6, (z - 12) / 5) < 1 ? scale : 0
+  );
+  const mask1 = makePhantom({ value: (x, y, z) => ellipsoid(x, y, z, 0, 1) });
+  const mask1Shifted = makePhantom({ value: (x, y, z) => ellipsoid(x, y, z, 5, 1) });
+  const empty = makePhantom({ value: () => 0 });
+
+  // Empty vs perfect in both candidate orders.
+  const emptyFirst = await selectBetterRegistration(mask1, empty, mask1, mask1);
+  assert.equal(emptyFirst.winner, 'centered');
+  assert.equal(emptyFirst.poorAlignment, false);
+  const perfectFirst = await selectBetterRegistration(mask1, mask1, empty, mask1);
+  assert.equal(perfectFirst.winner, 'original');
+  assert.equal(perfectFirst.poorAlignment, false);
+
+  // Shifted by half vs perfect in both orders.
+  const shiftedVsPerfect = await selectBetterRegistration(mask1, mask1Shifted, mask1, mask1);
+  assert.equal(shiftedVsPerfect.winner, 'centered');
+  const perfectVsShifted = await selectBetterRegistration(mask1, mask1, mask1Shifted, mask1);
+  assert.equal(perfectVsShifted.winner, 'original');
+
+  // 0/255 binary mask selects perfect over empty and shifted.
+  const mask255 = makePhantom({ value: (x, y, z) => ellipsoid(x, y, z, 0, 255) });
+  const mask255Shifted = makePhantom({ value: (x, y, z) => ellipsoid(x, y, z, 5, 255) });
+  const pick255 = await selectBetterRegistration(mask255, mask255Shifted, mask255, mask255);
+  assert.equal(pick255.winner, 'centered');
+  assert.equal(pick255.poorAlignment, false);
+
+  // Multi-label atlas {0, 1, 2, 3} keeps nonzero-overlap NMI and selects perfect over empty or shifted.
+  const atlas = makePhantom({
+    value: (x, y, z) => {
+      if (Math.hypot((x - 12) / 8, (y - 12) / 7, (z - 12) / 6) >= 1) return 0;
+      if (z < 10) return 1;
+      return x < 12 ? 2 : 3;
+    },
+  });
+  const atlasShifted = makePhantom({
+    value: (x, y, z) => {
+      if (Math.hypot((x - 17) / 8, (y - 12) / 7, (z - 12) / 6) >= 1) return 0;
+      if (z < 10) return 1;
+      return x < 17 ? 2 : 3;
+    },
+  });
+  const atlasPick = await selectBetterRegistration(atlas, atlasShifted, atlas, atlas);
+  assert.equal(atlasPick.winner, 'centered');
+  assert.equal(atlasPick.poorAlignment, false);
+
+  // Ties between two invalid candidates go to the larger overlap.
+  const tiny5 = makePhantom({ value: (x, y, z) => (x >= 10 && x < 15 && y === 12 && z === 12 ? 1 : 0) });
+  const tiePick = await selectBetterRegistration(mask1, empty, tiny5, mask1);
+  assert.equal(tiePick.originalScore.valid, false);
+  assert.equal(tiePick.centeredScore.valid, false);
+  assert.equal(tiePick.winner, 'centered');
+  assert.equal(tiePick.poorAlignment, true);
+
+  // End-to-end binary mask registration with far-apart origins recovers all foreground voxels.
+  const fixedMask = makePhantom({ origin: [-36, -36, -36], value: (x, y, z) => ellipsoid(x, y, z, 0, 1) });
+  const farMask = makePhantom({ origin: [150, 150, 150], value: (x, y, z) => ellipsoid(x, y, z, 0, 1) });
+  const fixedPath = join(root, 'fixed-mask.nii');
+  const movingPath = join(root, 'moving-mask.nii');
+  const outDir = join(root, 'out-mask');
+  await writeFile(fixedPath, fixedMask);
+  await writeFile(movingPath, farMask);
+  const res = await register({ moving: movingPath, fixed: fixedPath, output: outDir });
+  assert.equal(res.provenance.centeredInit, true);
+  const regData = readNiftiImageData(await readFile(join(outDir, res.files[0]))).data;
+  const fgCount = regData.reduce((acc, v) => acc + (v > 0.5 ? 1 : 0), 0);
+  const fixedFgCount = readNiftiImageData(fixedMask).data.reduce((acc, v) => acc + (v > 0.5 ? 1 : 0), 0);
+  assert.ok(fgCount > fixedFgCount * 0.9, `expected binary mask foreground recovery, got ${fgCount}/${fixedFgCount}`);
+});
+
+test('NIfTI-2 plain, gzipped, and float-with-NaN register identically to NIfTI-1 without mutating Node Buffers', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'edgereg-nifti2-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const n1Fixed = makePhantom({
+    value: (x, y, z) => Math.max(0, Math.min(255, Math.round(phantomIntensity(-36 + x * 3, -36 + y * 3, -36 + z * 3)))),
+  });
+  const n2Plain = makeNifti2({ datatype: 2 });
+  const n2Gz = gzipSync(n2Plain);
+  const n2FloatNan = makeNifti2({
+    datatype: 16,
+    value: (x, y, z) => (x === 12 && y === 12 && z === 12
+      ? Number.NaN
+      : phantomIntensity(-36 + x * 3, -36 + y * 3, -36 + z * 3)),
+  });
+
+  // Node Buffer immutability on NaN sanitization and centre alignment.
+  const nanBuf = Buffer.from(n2FloatNan);
+  const nanSnap = Uint8Array.from(nanBuf);
+  const prep = await prepareEdgeregImage(nanBuf, 'n2-nan.nii');
+  assert.equal(prep.sanitized, true);
+  assert.match(prep.notice, /Replaced 1 non-finite voxel with 0/);
+  assert.deepEqual(new Uint8Array(nanBuf), nanSnap, 'prepareEdgeregImage must not mutate caller Buffer');
+
+  const farBuf = Buffer.from(makeNifti2({ origin: [150, 150, 150], datatype: 2 }));
+  const farSnap = Uint8Array.from(farBuf);
+  const shifted = await alignMovingCenterIfNeeded(farBuf, n2Plain);
+  assert.equal(shifted.shifted, true);
+  assert.deepEqual(new Uint8Array(farBuf), farSnap, 'alignMovingCenterIfNeeded must not mutate caller Buffer');
+
+  // Uncompressed ArrayBuffer inputs must also remain unchanged after a centre shift (NIfTI-1 and NIfTI-2).
+  const farN1Ab = makePhantom({ origin: [150, 150, 150] }).buffer.slice(0);
+  const farN1AbSnap = new Uint8Array(farN1Ab.slice(0));
+  const shiftedN1Ab = await alignMovingCenterIfNeeded(farN1Ab, n1Fixed.buffer.slice(0));
+  assert.equal(shiftedN1Ab.shifted, true);
+  assert.deepEqual(new Uint8Array(farN1Ab), farN1AbSnap, 'alignMovingCenterIfNeeded must not mutate caller NIfTI-1 ArrayBuffer');
+
+  const farN2Ab = makeNifti2({ origin: [150, 150, 150], datatype: 2 }).buffer.slice(0);
+  const farN2AbSnap = new Uint8Array(farN2Ab.slice(0));
+  const shiftedN2Ab = await alignMovingCenterIfNeeded(farN2Ab, n2Plain.buffer.slice(0));
+  assert.equal(shiftedN2Ab.shifted, true);
+  assert.deepEqual(new Uint8Array(farN2Ab), farN2AbSnap, 'alignMovingCenterIfNeeded must not mutate caller NIfTI-2 ArrayBuffer');
+
+  const n1Path = join(root, 'n1.nii');
+  const n2Path = join(root, 'n2.nii');
+  const n2GzPath = join(root, 'n2.nii.gz');
+  const n2NanPath = join(root, 'n2-nan.nii');
+  await writeFile(n1Path, n1Fixed);
+  await writeFile(n2Path, n2Plain);
+  await writeFile(n2GzPath, n2Gz);
+  await writeFile(n2NanPath, n2FloatNan);
+
+  const [res1, res2, res2Gz, res2Nan] = await Promise.all([
+    register({ moving: n1Path, fixed: n1Path, output: join(root, 'out-n1') }),
+    register({ moving: n2Path, fixed: n2Path, output: join(root, 'out-n2') }),
+    register({ moving: n2GzPath, fixed: n2GzPath, output: join(root, 'out-n2gz') }),
+    register({ moving: n2NanPath, fixed: n1Path, output: join(root, 'out-n2nan') }),
+  ]);
+  assert.ok(res2Nan.provenance.notices?.some((n) => /Replaced 1 non-finite voxel with 0/.test(n)));
+  const d1 = readNiftiImageData(await readFile(join(root, 'out-n1', res1.files[0]))).data;
+  const d2 = readNiftiImageData(await readFile(join(root, 'out-n2', res2.files[0]))).data;
+  const d2Gz = readNiftiImageData(await readFile(join(root, 'out-n2gz', res2Gz.files[0]))).data;
+  assert.ok(pearsonInMask(d1, d2, () => true) > 0.9999);
+  assert.ok(pearsonInMask(d1, d2Gz, () => true) > 0.9999);
 });

@@ -219,7 +219,7 @@ export function prepareNiftiForItk(
         if (!norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) agrees = false;
       }
       if (!agrees) {
-        out = out === bytes ? bytes.slice() : out;
+        out = out === bytes ? new Uint8Array(bytes) : out;
         const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
         const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(sform);
         outView.setFloat32(76, qfac, littleEndian);
@@ -276,7 +276,7 @@ export function prepareNiftiForItk(
       throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
     }
     if (nonFiniteCount > 0 && sanitizeNonFinite) {
-      out = out === bytes ? bytes.slice() : out;
+      out = out === bytes ? new Uint8Array(bytes) : out;
       const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
       const rawFill = slope !== 0 ? (fillValue - inter) / slope : fillValue;
       const fillRaw = Number.isFinite(rawFill) ? rawFill : 0;

@@ -187,7 +187,7 @@ export async function prepareFireantsInput(bufferLike, label = 'The image') {
     }
     noticeParts.push(`Converted ${convertName} to float32 in ${label}.`);
   } else {
-    out = bytes.slice();
+    out = new Uint8Array(bytes);
     const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
     const rawFill = slope !== 0 ? (fillValue - inter) / slope : fillValue;
     const fillRaw = Number.isFinite(rawFill) ? rawFill : 0;

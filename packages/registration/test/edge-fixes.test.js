@@ -100,9 +100,13 @@ test('4D moving or fixed volumes are refused while 3D and int64 controls succeed
 test('conflicting sform_code=2 and qform_code=1 preserves the sform grid and warns about native ANTs transforms', async () => {
   const ants = await loadRegistration();
   const expectedOffset = [-40, -52, -30];
-  const fixed = makeNifti({ sformCode: 2, qformCode: 1, sformOffset: expectedOffset, qformOffset: [0, 0, 0] });
-  const moving = makeNifti({ sformCode: 2, qformCode: 1, sformOffset: expectedOffset, qformOffset: [0, 0, 0] });
+  const fixed = Buffer.from(makeNifti({ sformCode: 2, qformCode: 1, sformOffset: expectedOffset, qformOffset: [0, 0, 0] }));
+  const moving = Buffer.from(makeNifti({ sformCode: 2, qformCode: 1, sformOffset: expectedOffset, qformOffset: [0, 0, 0] }));
+  const fixedSnapshot = Uint8Array.from(fixed);
+  const movingSnapshot = Uint8Array.from(moving);
   const result = ants.registerWithArgs({ fixed, moving, buildArgs: fastAffineArgs });
+  assert.deepEqual(new Uint8Array(fixed), fixedSnapshot, 'harmonizing fixed Buffer must not mutate caller bytes');
+  assert.deepEqual(new Uint8Array(moving), movingSnapshot, 'harmonizing moving Buffer must not mutate caller bytes');
   const gotOffset = readSformOffset(result.warped);
   for (let axis = 0; axis < 3; axis += 1) {
     assert.ok(

@@ -206,7 +206,7 @@ export function prepareNiftiForGreedy(
         if (!norms.every((n, i) => Math.abs(n - pixDims[i + 1]) <= 1e-4)) agrees = false;
       }
       if (!agrees) {
-        out = out === input ? input.slice() : out;
+        out = out === input ? new Uint8Array(input) : out;
         const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
         const { qfac, pixdim, quatern, qoffset } = affineToQuaternion(sform);
         outView.setFloat32(76, qfac, littleEndian);
@@ -261,7 +261,7 @@ export function prepareNiftiForGreedy(
       throw new Error(`${label} has no finite intensity variation${valueText} and cannot be registered.`);
     }
     if (nonFiniteCount > 0 && sanitizeNonFinite) {
-      out = out === input ? input.slice() : out;
+      out = out === input ? new Uint8Array(input) : out;
       const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
       const rawFill = slope !== 0 ? (fillValue - inter) / slope : fillValue;
       const fillRaw = Number.isFinite(rawFill) ? rawFill : 0;
@@ -337,7 +337,7 @@ function foregroundStats(data) {
   if (!Number.isFinite(min) || min === max) {
     return { min, max, threshold: Infinity, count: 0, constant: true };
   }
-  const threshold = min + 0.05 * (max - min);
+  const threshold = min < -500 ? -500 : min + 0.05 * (max - min);
   let count = 0;
   for (let i = 0; i < data.length; i += 1) {
     const val = data[i];
@@ -674,12 +674,12 @@ export function invertWarpGreedy({ api, warp, warpPrecision = 0.1 }) {
   return api.invert_warp_wasm(bytes(warp), warpPrecision);
 }
 
-export function resliceGreedy({ api, fixed, moving, registration, precedingMatrix = null, interpolation = "linear", fill = 0 }) {
+export function resliceGreedy({ api, fixed, moving, registration, precedingMatrix = null, interpolation = "linear", fill = 0, harmonizeSform = true }) {
   if (!api) throw new Error("Greedy WebAssembly is not initialized.");
   if (!registration?.matrix || !registration?.warp) throw new Error("Greedy deformable transforms are required.");
   if (!Number.isFinite(fill)) throw new Error("Invalid resampling settings.");
-  const fixedBytes = harmonizeNiftiSform(fixed);
-  const movingBytes = harmonizeNiftiSform(moving);
+  const fixedBytes = harmonizeSform ? harmonizeNiftiSform(fixed) : bytes(fixed);
+  const movingBytes = harmonizeSform ? harmonizeNiftiSform(moving) : bytes(moving);
   const mode = formatInterpolation(interpolation);
   if (mode === "LINEAR" || mode === "NN") {
     return api.reslice_warp_affine_options(
@@ -703,12 +703,12 @@ export function resliceGreedy({ api, fixed, moving, registration, precedingMatri
   );
 }
 
-export function resliceAffineGreedy({ api, fixed, moving, matrix, interpolation = "linear", fill = 0 }) {
+export function resliceAffineGreedy({ api, fixed, moving, matrix, interpolation = "linear", fill = 0, harmonizeSform = true }) {
   if (!api) throw new Error("Greedy WebAssembly is not initialized.");
   if (!matrix) throw new Error("A Greedy affine transform is required.");
   if (!Number.isFinite(fill)) throw new Error("Invalid resampling settings.");
-  const fixedBytes = harmonizeNiftiSform(fixed);
-  const movingBytes = harmonizeNiftiSform(moving);
+  const fixedBytes = harmonizeSform ? harmonizeNiftiSform(fixed) : bytes(fixed);
+  const movingBytes = harmonizeSform ? harmonizeNiftiSform(moving) : bytes(moving);
   const mode = formatInterpolation(interpolation);
   if (mode === "LINEAR" || mode === "NN") {
     return api.reslice_affine_options(fixedBytes, movingBytes, matrix, mode === "NN", fill);
@@ -718,7 +718,8 @@ export function resliceAffineGreedy({ api, fixed, moving, matrix, interpolation 
 
 // Reslice through an arbitrary chain of `{ affine, invert? }` and `{ warp, invert? }` steps in
 // Greedy `-r` order, with any supported interpolation (`linear`, `nearest`, `bspline 4`, `gaussian 1 2`).
-export function resliceChainGreedy({ api, fixed, moving, transforms, interpolation = "linear", fill = 0 }) {
+// Pass `harmonizeSform: false` when applying transforms computed in qform space by older versions or native Greedy.
+export function resliceChainGreedy({ api, fixed, moving, transforms, interpolation = "linear", fill = 0, harmonizeSform = true }) {
   if (!api) throw new Error("Greedy WebAssembly is not initialized.");
   if (!Array.isArray(transforms) || transforms.length === 0) throw new Error("At least one transform is required.");
   if (!Number.isFinite(fill)) throw new Error("Invalid resampling settings.");
@@ -730,7 +731,9 @@ export function resliceChainGreedy({ api, fixed, moving, transforms, interpolati
       else if (step?.warp !== undefined) chain.add_warp(bytes(step.warp), Boolean(step.invert));
       else throw new Error("Each transform step must provide an affine matrix or a warp field.");
     }
-    return chain.reslice(harmonizeNiftiSform(fixed), harmonizeNiftiSform(moving), mode, fill);
+    const fixedBytes = harmonizeSform ? harmonizeNiftiSform(fixed) : bytes(fixed);
+    const movingBytes = harmonizeSform ? harmonizeNiftiSform(moving) : bytes(moving);
+    return chain.reslice(fixedBytes, movingBytes, mode, fill);
   } finally {
     chain.free();
   }

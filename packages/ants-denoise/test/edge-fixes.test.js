@@ -44,9 +44,11 @@ function makeNifti({
 test('ants-denoise preserves sform offset when sform_code=2 and qform_code=1 disagree by 40 mm', async () => {
   const denoiser = await loadDenoise();
   const expectedOffset = [-40, -52, -30];
-  const conflicting = makeNifti({ sformCode: 2, qformCode: 1, sformOffset: expectedOffset, qformOffset: [0, -52, -30] });
+  const conflicting = Buffer.from(makeNifti({ sformCode: 2, qformCode: 1, sformOffset: expectedOffset, qformOffset: [0, -52, -30] }));
+  const conflictingSnapshot = Uint8Array.from(conflicting);
   const inspected = inspectAndHarmonizeNifti(conflicting, 'conflicting.nii');
   assert.equal(inspected.harmonized, true);
+  assert.deepEqual(new Uint8Array(conflicting), conflictingSnapshot, 'harmonizing Buffer must not mutate caller bytes');
   assert.ok(inspected.notices.some((n) => /harmonized to match sform/i.test(n)));
 
   const denoised = await denoiser.denoise({ image: conflicting, patchRadius: 1, searchRadius: 1 });

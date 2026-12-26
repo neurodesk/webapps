@@ -6,6 +6,7 @@ import {
   registerGreedy,
   registerRigidGreedy,
   resliceAffineGreedy,
+  resliceChainGreedy,
 } from '../src/index.js';
 import { loadGreedySingleThread } from '../src/single.js';
 
@@ -169,4 +170,70 @@ test('Greedy sanitizes NaN voxels with a notice, accepts int64, refuses constant
   const ctOverlap = computeRegistrationOverlap(fixed, ctAirOnly, ctMoving);
   assert.equal(ctOverlap.outputConstant, true);
   assert.ok(ctOverlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
+
+  // CT padding (-1024, -2000, -3024), air noise (-950), and metal (3071, 30000):
+  // fixed -500 HU threshold keeps air-only failures at 0 while good CT-CT and CT-MR stay clean.
+  for (const pad of [-1024, -2000, -3024]) {
+    for (const metal of [3071, 30000]) {
+      const ctPadded = makeNifti({
+        value: (x, y, z) => {
+          if (x < 3 || x > 20) return pad;
+          const r = Math.hypot(x - 12, y - 12, z - 12);
+          if (r < 2) return metal;
+          if (r < 7) return 40;
+          return (x + y + z) % 2 === 0 ? -950 : -1000;
+        },
+      });
+      const airOnly = makeNifti({
+        value: (x, y, z) => (z > 4 && z < 20 ? ((x + y) % 2 === 0 ? -950 : -1000) : 0),
+      });
+      const fail = computeRegistrationOverlap(ctPadded, airOnly, ctPadded);
+      assert.equal(fail.outputConstant, true, `pad=${pad} metal=${metal} air-only must be constant/empty`);
+      assert.ok(fail.overlapFraction < MIN_REGISTRATION_OVERLAP);
+
+      const goodCtCt = computeRegistrationOverlap(ctPadded, ctPadded, ctPadded);
+      assert.equal(goodCtCt.outputConstant, false);
+      assert.ok(goodCtCt.overlapFraction > 0.9);
+
+      const goodMrCt = computeRegistrationOverlap(fixed, ctPadded, ctPadded);
+      assert.equal(goodMrCt.outputConstant, false);
+      assert.ok(goodMrCt.overlapFraction > 0.9);
+
+      const goodCtMr = computeRegistrationOverlap(ctPadded, fixed, fixed);
+      assert.equal(goodCtMr.outputConstant, false);
+      assert.ok(goodCtMr.overlapFraction > 0.9);
+    }
+  }
+});
+
+test('resliceAffineGreedy and resliceChainGreedy support harmonizeSform:false for qform-space transforms without mutating Node Buffers', async () => {
+  const api = await loadGreedySingleThread();
+  const identity = '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
+  const fixed = Buffer.from(makeNifti({ sformCode: 2, qformCode: 1, sformOffset: [-24, -24, -24], qformOffset: [-24, -24, -24] }));
+  const moving = Buffer.from(makeNifti({ sformCode: 2, qformCode: 1, sformOffset: [86, -24, -24], qformOffset: [-24, -24, -24] }));
+  const movingSnapshot = Uint8Array.from(moving);
+
+  // Default harmonized reslice follows sform (0 overlap for a legacy qform-space identity transform).
+  const defaultResliced = resliceAffineGreedy({ api, fixed, moving, matrix: identity });
+  assert.deepEqual(new Uint8Array(moving), movingSnapshot, 'harmonization must not mutate caller Node Buffer');
+  assert.equal(computeRegistrationOverlap(fixed, defaultResliced, moving).overlapFraction, 0);
+
+  // Passing harmonizeSform:false preserves qform-space transforms in both affine and chain reslice.
+  const qformAffine = resliceAffineGreedy({ api, fixed, moving, matrix: identity, harmonizeSform: false });
+  assert.ok(computeRegistrationOverlap(fixed, qformAffine, moving).overlapFraction > 0.95);
+
+  const qformChain = resliceChainGreedy({
+    api,
+    fixed,
+    moving,
+    transforms: [{ affine: identity }],
+    harmonizeSform: false,
+  });
+  assert.ok(computeRegistrationOverlap(fixed, qformChain, moving).overlapFraction > 0.95);
+
+  // Default harmonized chain still matches a transform computed in the same harmonized run.
+  const regMatrix = registerRigidGreedy({ api, fixed, moving, metric: 'NMI', iterations: '40x10x0', initMode: 'centers' });
+  const harmonizedChain = resliceChainGreedy({ api, fixed, moving, transforms: [{ affine: regMatrix }] });
+  assert.ok(computeRegistrationOverlap(fixed, harmonizedChain, moving).overlapFraction > 0.9);
+  assert.deepEqual(new Uint8Array(moving), movingSnapshot, 'registration must not mutate caller Node Buffer');
 });

@@ -84,7 +84,8 @@ test('FireANTs replaces finite-signal NaNs with 0 and a notice while refusing co
   const root = await mkdtemp(join(tmpdir(), 'fireants-invalid-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const valid = makeNifti();
-  const withNan = makeNifti({ value: (x, y, z) => (x === 4 && y === 4 && z === 4 ? Number.NaN : x + y + z) });
+  const withNan = Buffer.from(makeNifti({ value: (x, y, z) => (x === 4 && y === 4 && z === 4 ? Number.NaN : x + y + z) }));
+  const withNanSnapshot = Uint8Array.from(withNan);
   const allNan = makeNifti({ value: () => Number.NaN });
   const constant = makeNifti({ value: () => 0 });
 
@@ -92,6 +93,7 @@ test('FireANTs replaces finite-signal NaNs with 0 and a notice while refusing co
   assert.equal(prepared.sanitized, true);
   assert.equal(prepared.nonFiniteCount, 1);
   assert.match(prepared.notice, /Replaced 1 non-finite voxel with 0/);
+  assert.deepEqual(new Uint8Array(withNan), withNanSnapshot, 'sanitizing NaN Buffer must not mutate caller bytes');
 
   // CT image with finite minimum below -500 fills NaN with -1000 (not 0 HU water) and names it.
   const ctNan = makeNifti({ value: (x, y, z) => (x === 0 && y === 0 && z === 0 ? Number.NaN : (x > 6 ? 800 : -1000)) });
