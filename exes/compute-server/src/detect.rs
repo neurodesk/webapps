@@ -264,9 +264,11 @@ pub fn said(output: &str) -> String {
     short.trim_end_matches('.').to_string()
 }
 
-/// Extracts the failure lines below Apptainer's `FATAL: ... extract command
-/// failed:` line, dropping inner container warnings and `unsquashfs` summary
-/// lines.
+/// Extracts the failure lines of Apptainer's `FATAL: ... extract command
+/// failed:` message (starting right after `extract command failed:` when not a
+/// warning, plus following lines), dropping inner container warnings and
+/// `unsquashfs` summary lines, and dropping the image path before any cause if
+/// the combined message would exceed 300 characters.
 fn extract_error(header: &str, following: &[&str]) -> String {
     let is_top_log = |line: &str| {
         line.split_once(':').is_some_and(|(level, _)| {
@@ -286,25 +288,34 @@ fn extract_error(header: &str, following: &[&str]) -> String {
                 .is_some_and(|first| first.bytes().all(|b| b.is_ascii_digit()))
                 && line.split_whitespace().nth(1) == Some("inodes")
     };
-    let causes: Vec<&str> = following
-        .iter()
-        .copied()
-        .take_while(|line| !is_top_log(line))
-        .filter(|line| !is_noise(line))
-        .collect();
+    let (prefix_before, first_after) = header
+        .split_once("extract command failed:")
+        .unwrap_or((header, ""));
+    let first = first_after.trim();
+    let mut causes: Vec<&str> = Vec::new();
+    if !first.is_empty() && !is_noise(first) {
+        causes.push(first);
+    }
+    causes.extend(
+        following
+            .iter()
+            .copied()
+            .take_while(|line| !is_top_log(line))
+            .filter(|line| !is_noise(line)),
+    );
     if causes.is_empty() {
         return header.to_string();
     }
-    let prefix = header
-        .split_once(": WARNING:")
-        .map_or(header, |(head, _)| head)
-        .trim_end_matches([':', ' ']);
     let cause = causes.join("; ");
-    let combined = format!("{prefix}: {cause}");
+    let combined = format!("{prefix_before}extract command failed: {cause}");
     if combined.chars().count() <= 300 {
-        combined
+        return combined;
+    }
+    let short = format!("root filesystem extraction failed: {cause}");
+    if short.chars().count() <= 300 {
+        short
     } else {
-        format!("root filesystem extraction failed: {cause}")
+        cause
     }
 }
 
@@ -544,13 +555,24 @@ Parallel unsquashfs: Using 16 processors\n\
         );
         assert!(!msg.contains("passwd file doesn't exist"), "{msg}");
 
-        // Even with a very long image path, the real cause stays visible.
+        // Even with a very long image path, the real cause stays visible — both
+        // after an inner WARNING and directly after `extract command failed:` with no warning.
         let long_v161 = format!(
             "FATAL:   while extracting /{}/img.sif: root filesystem extraction failed: extract command failed: WARNING: Skipping mount /etc/hosts\n\
 Write on output file failed because No space left on device\n: exit status 1\n",
             "a".repeat(260)
         );
         assert!(said(&long_v161).contains("No space left on device"));
+        let long_no_warn = format!(
+            "FATAL:   while extracting /{}/img.sif: root filesystem extraction failed: extract command failed: Write on output file failed because No space left on device\n\
+FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exit status 1\n",
+            "a".repeat(260)
+        );
+        let no_warn_msg = said(&long_no_warn);
+        assert!(
+            no_warn_msg.contains("Write on output file failed because No space left on device"),
+            "{no_warn_msg}"
+        );
 
         // Non-extraction errors stay single-line (Docker, nvidia-smi, single-line Apptainer).
         assert_eq!(

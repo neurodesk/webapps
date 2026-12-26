@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use super::cuda_cache;
-use super::process::{run_with_env, KillStrategy};
+use super::process::{run_with, KillStrategy};
 use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner, RunnerEvent, StatusReporter};
 use crate::config::{RunnerKind, ServeConfig};
 use crate::detect;
@@ -58,6 +58,14 @@ const UNPACK_SPACE_FACTOR: u64 = 4;
 
 /// Line Apptainer logs (at default `INFO` level) right before unpacking a SIF.
 const UNPACKING_MARKER: &str = "Converting SIF file to temporary sandbox";
+
+/// Whether `line` is one of Apptainer's own log lines at `level` (for example
+/// `INFO:    ...` or `FATAL:   ...`) containing `needle`.
+fn is_apptainer_line(line: &str, level: &str, needle: &str) -> bool {
+    line.strip_prefix(level)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace) && rest.contains(needle))
+}
 
 /// Whether Apptainer starts containers with the flags of a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,7 +284,7 @@ async fn run_apptainer(
     let cancel_cb = run_cancel.clone();
     let keep = move |line: String| {
         let mut obs = state_cb.lock().unwrap_or_else(PoisonError::into_inner);
-        if obs.unpacked.is_none() && line.contains(UNPACKING_MARKER) {
+        if obs.unpacked.is_none() && is_apptainer_line(&line, "INFO", UNPACKING_MARKER) {
             let img = std::fs::metadata(&image_path).ok().map(|m| m.len());
             let free = free_space(&tmp_cb);
             obs.unpacked = Some((img, free));
@@ -293,7 +301,7 @@ async fn run_apptainer(
         on_line(line)
     };
 
-    let result = run_with_env(
+    let result = run_with(
         "apptainer",
         args,
         &extra_env,
@@ -358,6 +366,9 @@ pub async fn start(config: &ServeConfig, limit: Duration, cancel: CancellationTo
         Ok(run) => run,
         Err(error) => return Start::Fails(error.to_string()),
     };
+    if let Some(problem) = run.obs.no_space {
+        return Start::NoSpace(problem);
+    }
     match run.outcome {
         RunOutcome::Exited(0) => match run.obs.unpacked {
             Some((img, free)) => Start::Unpacks {
@@ -366,7 +377,6 @@ pub async fn start(config: &ServeConfig, limit: Duration, cancel: CancellationTo
             },
             None => Start::Works,
         },
-        _ if run.obs.no_space.is_some() => Start::NoSpace(run.obs.no_space.unwrap_or_default()),
         RunOutcome::Cancelled if timed_out => match run.obs.unpacked {
             Some((img, free)) => Start::Unpacks {
                 warning: unpack_message(&run.tmpdir, img, free, Some(limit), true),
@@ -427,16 +437,31 @@ impl Runner for ApptainerRunner {
                     };
                 }
                 if let RunOutcome::Exited(code) = run.outcome {
-                    let output = run.output();
-                    if code != 0 && output.contains("extract command failed") {
-                        return RunOutcome::Failed {
-                            code: "tool-failed",
-                            message: format!(
-                                "{} exited with status {code}: {}",
-                                request.job.tool,
-                                detect::said(&output)
-                            ),
-                        };
+                    if code != 0 {
+                        let setuid =
+                            run.obs.last.iter().any(|l| {
+                                is_apptainer_line(l, "FATAL", "in setuid mode, try --userns")
+                            });
+                        let extract = run
+                            .obs
+                            .last
+                            .iter()
+                            .any(|l| is_apptainer_line(l, "FATAL", "extract command failed"));
+                        if setuid || extract {
+                            let said = detect::said(&run.output());
+                            let message = if setuid {
+                                format!(
+                                    "{} exited with status {code}: {said}; {SETUID_MOUNT_FIX}",
+                                    request.job.tool
+                                )
+                            } else {
+                                format!("{} exited with status {code}: {said}", request.job.tool)
+                            };
+                            return RunOutcome::Failed {
+                                code: "tool-failed",
+                                message,
+                            };
+                        }
                     }
                 }
                 run.outcome

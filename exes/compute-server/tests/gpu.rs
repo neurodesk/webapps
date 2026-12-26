@@ -1444,20 +1444,23 @@ fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
     let images = tempfile::tempdir().unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let tmp_str = tmp.path().to_str().unwrap();
+    let doctor = |img: &Path, env: &[(&str, &str)]| {
+        run(
+            &[
+                "doctor",
+                "--runner",
+                "apptainer",
+                "--image",
+                img.to_str().unwrap(),
+            ],
+            env,
+        )
+    };
 
     // Setuid mount refusal -> APPTAINER_USERNS=1 fix, not START_FIX.
     let setuid = images.path().join("setuid-refused.simg");
     std::fs::write(&setuid, b"sif").unwrap();
-    let (code, text) = run(
-        &[
-            "doctor",
-            "--runner",
-            "apptainer",
-            "--image",
-            setuid.to_str().unwrap(),
-        ],
-        &[],
-    );
+    let (code, text) = doctor(&setuid, &[]);
     assert_eq!(code, Some(1), "{text}");
     assert_has(
         &text,
@@ -1471,16 +1474,7 @@ fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
     // Multi-line extraction FATAL -> real cause + unpacking fix.
     let full = images.path().join("extract-full.simg");
     std::fs::write(&full, b"").unwrap();
-    let (code, text) = run(
-        &[
-            "doctor",
-            "--runner",
-            "apptainer",
-            "--image",
-            full.to_str().unwrap(),
-        ],
-        &[],
-    );
+    let (code, text) = doctor(&full, &[]);
     assert_eq!(code, Some(1), "{text}");
     assert_has(
         &text,
@@ -1498,16 +1492,7 @@ fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
     // Unpacking with enough space -> ready (exit 0) with warning and clean tmpdir.
     let ok_img = images.path().join("unpack-ok.simg");
     std::fs::write(&ok_img, vec![0u8; 4096]).unwrap();
-    let (code, text) = run(
-        &[
-            "doctor",
-            "--runner",
-            "apptainer",
-            "--image",
-            ok_img.to_str().unwrap(),
-        ],
-        &[("APPTAINER_TMPDIR", tmp_str)],
-    );
+    let (code, text) = doctor(&ok_img, &[("APPTAINER_TMPDIR", tmp_str)]);
     assert_eq!(code, Some(0), "{text}");
     assert_has(
         &text,
@@ -1527,14 +1512,8 @@ fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
     let slow = images.path().join("unpack-slow.simg");
     sparse_over_free(&slow, tmp.path());
     let pid_file = images.path().join("low-space.pid");
-    let (code, text) = run(
-        &[
-            "doctor",
-            "--runner",
-            "apptainer",
-            "--image",
-            slow.to_str().unwrap(),
-        ],
+    let (code, text) = doctor(
+        &slow,
         &[
             ("APPTAINER_TMPDIR", tmp_str),
             ("UNSQUASHFS_PID_FILE", pid_file.to_str().unwrap()),
@@ -1619,12 +1598,14 @@ fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
 }
 
 #[tokio::test]
-async fn apptainer_job_refuses_low_space_and_surfaces_extract_error() {
+async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
     let images = tempfile::tempdir().unwrap();
     let low = images.path().join("unpack-slow.simg");
     sparse_over_free(&low, &apptainer::apptainer_tmpdir());
     let full = images.path().join("extract-full.simg");
     std::fs::write(&full, b"").unwrap();
+    let setuid = images.path().join("setuid-refused.simg");
+    std::fs::write(&setuid, b"sif").unwrap();
     for (img, expected, forbidden) in [
         (
             &low,
@@ -1640,6 +1621,14 @@ async fn apptainer_job_refuses_low_space_and_surfaces_extract_error() {
             &full,
             &["Write on output file failed because No space left on device"][..],
             Some("passwd file doesn't exist"),
+        ),
+        (
+            &setuid,
+            &[
+                "mounting SIF squashFS partition in setuid mode, try --userns",
+                "APPTAINER_USERNS=1",
+            ][..],
+            None,
         ),
     ] {
         let data = tempfile::tempdir().unwrap();

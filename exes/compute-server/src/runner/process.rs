@@ -65,24 +65,12 @@ pub async fn run_process(
         ..
     } = context;
     let send = move |line| lines.send(line).is_ok();
-    run_with_env(program, args, &[], send, status, cancel, kill).await
+    run_with(program, args, &[], send, status, cancel, kill).await
 }
 
 /// [`run_process`] that calls `line` for every line, until it returns `false`.
 /// Nothing is queued: a program that prints faster than that has to wait.
 pub async fn run_with(
-    program: &str,
-    args: &[String],
-    line: impl Fn(String) -> bool + Clone + Send + 'static,
-    status: Arc<dyn StatusReporter>,
-    cancel: CancellationToken,
-    kill: KillStrategy,
-) -> io::Result<RunOutcome> {
-    run_with_env(program, args, &[], line, status, cancel, kill).await
-}
-
-/// [`run_with`] with additional environment variables set on the child.
-pub async fn run_with_env(
     program: &str,
     args: &[String],
     env: &[(&str, &OsStr)],
@@ -143,8 +131,10 @@ pub async fn run_with_env(
             child.start_kill()?;
             let status = child.wait().await?;
             #[cfg(unix)]
-            if let Some(pgid) = pgid {
-                wait_group_gone(pgid).await;
+            if matches!(kill, KillStrategy::Apptainer) {
+                if let Some(pgid) = pgid {
+                    wait_group_gone(pgid).await;
+                }
             }
             status
         }
@@ -889,6 +879,7 @@ esac
         let outcome = run_with(
             "sh",
             &args,
+            &[],
             |_| true,
             Arc::new(RejectRunning),
             cancel,
