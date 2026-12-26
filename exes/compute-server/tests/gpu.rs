@@ -168,14 +168,32 @@ while [ "$1" = "${1%.simg}" ]; do
   case "$1" in *:/job) job=${1%:/job}; out=$job/out ;; esac
   shift
 done
-if [ "$(basename "$1")" = refused.simg ]; then
-  echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
-  printf '\033[31mFATAL:  \033[0m container creation failed: %s\n\033[0m\n' \
-    'mount proc->/proc error: operation not permitted' >&2
-  printf '\033[34mINFO:   \033[0m Cleaning up image...\n' >&2
-  exit 255
-fi
-[ "$(basename "$1")" != hangs.simg ] || exec sleep 60
+case "$(basename "$1")" in
+  refused.simg)
+    echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
+    printf '\033[31mFATAL:  \033[0m container creation failed: %s\n\033[0m\n' 'mount proc->/proc error: operation not permitted' >&2
+    printf '\033[34mINFO:   \033[0m Cleaning up image...\n' >&2
+    exit 255 ;;
+  setuid-refused.simg)
+    printf '\033[31mFATAL:  \033[0m %s\n' 'configuration disallows users from mounting SIF squashFS partition in setuid mode, try --userns' >&2
+    exit 255 ;;
+  extract-full.simg)
+    echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
+    printf 'FATAL:   while extracting %s: root filesystem extraction failed: extract command failed: WARNING: passwd file doesn'\''t exist in container, not updating\nWrite on output file failed because No space left on device\nFATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\nParallel unsquashfs: Using 16 processors\n446 inodes (154 blocks) to write\n: exit status 1\n' "$1" >&2
+    exit 255 ;;
+  unpack-ok.simg)
+    echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
+    [ -z "${APPTAINER_TMPDIR:-}" ] || mkdir -p "$APPTAINER_TMPDIR/rootfs-fake/root"
+    [ "$2" != true ] || exit 0
+    printf '%s\n' "$all_args" > "$job/apptainer-args"; echo volume > "$out/volume.nii.gz"; exit 0 ;;
+  unpack-slow.simg)
+    [ -z "${APPTAINER_TMPDIR:-}" ] || { mkdir -p "$APPTAINER_TMPDIR/rootfs-fake/root"; : > "$APPTAINER_TMPDIR/rootfs-fake/root/partial"; }
+    sh -c 'trap "" TERM; [ -z "${UNSQUASHFS_PID_FILE:-}" ] || { printf "%s\n" "$$" > "$UNSQUASHFS_PID_FILE.tmp" && mv "$UNSQUASHFS_PID_FILE.tmp" "$UNSQUASHFS_PID_FILE"; }; sleep 60' &
+    [ -z "${UNSQUASHFS_PID_FILE:-}" ] || while [ ! -s "$UNSQUASHFS_PID_FILE" ]; do sleep 0.01; done
+    echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
+    wait ;;
+  hangs.simg) exec sleep 60 ;;
+esac
 if [ "$(basename "$1")" = noisy.simg ]; then
   echo 'ERROR: at first'; yes | head -n 5000; echo 'at last'; exit 1
 fi
@@ -439,7 +457,7 @@ async fn the_check_of_apptainer_ends_when_apptainer_hangs() {
     let mut config = ServeConfig::simulated(data.path().to_path_buf(), CODE);
     config.image = "/images/hangs.simg".into();
     let limit = Duration::from_millis(300);
-    let check = apptainer::start(&config, limit);
+    let check = apptainer::start(&config, limit, tokio_util::sync::CancellationToken::new());
     let start = tokio::time::timeout(Duration::from_secs(30), check).await;
     assert_eq!(start.unwrap(), Start::Unknown(limit));
 }
@@ -454,7 +472,12 @@ async fn the_check_of_apptainer_shows_the_image_no_file_of_the_server() {
     let noisy = Start::Fails("at last".into());
     for (image, expected) in [("works", Start::Works), ("noisy", noisy)] {
         config.image = format!("/images/{image}.simg");
-        let start = apptainer::start(&config, Duration::from_secs(30)).await;
+        let start = apptainer::start(
+            &config,
+            Duration::from_secs(30),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await;
         assert_eq!(start, expected);
         let files = std::fs::read_dir(data.path()).unwrap();
         let files: Vec<_> = files.map(|file| file.unwrap().file_name()).collect();
@@ -1380,6 +1403,257 @@ async fn nesvor_gpu_jobs_in_apptainer_mount_the_cuda_cache_and_cpu_jobs_do_not()
             let job_meta = std::fs::metadata(job_dir(data.path(), &job)).unwrap();
             assert!(cache_meta.is_dir() && !cache_meta.file_type().is_symlink());
             assert_eq!(cache_meta.uid(), job_meta.uid());
+        }
+        server.running.shutdown().await;
+    }
+}
+
+fn assert_pid_gone(pid: i32) {
+    let raw = rustix::process::Pid::from_raw(pid).expect("positive pid");
+    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        let state = stat
+            .rsplit_once(") ")
+            .and_then(|(_, f)| f.split_whitespace().next());
+        assert!(matches!(state, None | Some("Z" | "X")), "alive: {stat}");
+    } else {
+        assert!(rustix::process::test_kill_process(raw).is_err());
+    }
+}
+
+fn sparse_over_free(path: &Path, tmp: &Path) {
+    let s = rustix::fs::statvfs(tmp).unwrap();
+    let free = s.f_bavail.saturating_mul(if s.f_frsize > 0 {
+        s.f_frsize
+    } else {
+        s.f_bsize
+    });
+    std::fs::File::create(path)
+        .unwrap()
+        .set_len(free / 2 + 1024 * 1024)
+        .unwrap();
+}
+
+fn assert_has(text: &str, parts: &[&str]) {
+    for part in parts {
+        assert!(text.contains(part), "missing {part:?} in:\n{text}");
+    }
+}
+
+#[test]
+fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
+    let images = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp_str = tmp.path().to_str().unwrap();
+
+    // Setuid mount refusal -> APPTAINER_USERNS=1 fix, not START_FIX.
+    let setuid = images.path().join("setuid-refused.simg");
+    std::fs::write(&setuid, b"sif").unwrap();
+    let (code, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "apptainer",
+            "--image",
+            setuid.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert_eq!(code, Some(1), "{text}");
+    assert_has(
+        &text,
+        &[
+            "mounting SIF squashFS partition in setuid mode, try --userns",
+            "APPTAINER_USERNS=1",
+        ],
+    );
+    assert!(!text.contains("inside another container"), "{text}");
+
+    // Multi-line extraction FATAL -> real cause + unpacking fix.
+    let full = images.path().join("extract-full.simg");
+    std::fs::write(&full, b"").unwrap();
+    let (code, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "apptainer",
+            "--image",
+            full.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert_eq!(code, Some(1), "{text}");
+    assert_has(
+        &text,
+        &[
+            "Write on output file failed because No space left on device",
+            "install squashfuse",
+            "APPTAINER_TMPDIR",
+        ],
+    );
+    assert!(
+        !text.contains("passwd file doesn't exist") && !text.contains("inside another container"),
+        "{text}"
+    );
+
+    // Unpacking with enough space -> ready (exit 0) with warning and clean tmpdir.
+    let ok_img = images.path().join("unpack-ok.simg");
+    std::fs::write(&ok_img, vec![0u8; 4096]).unwrap();
+    let (code, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "apptainer",
+            "--image",
+            ok_img.to_str().unwrap(),
+        ],
+        &[("APPTAINER_TMPDIR", tmp_str)],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert_has(
+        &text,
+        &[
+            "[ok] container in Apptainer: starts (warning:",
+            "unpacks the whole image",
+            tmp_str,
+            "install squashfuse",
+            "APPTAINER_USERNS=1",
+            "APPTAINER_TMPDIR",
+            "[ok] NeSVoR (nesvor): ready",
+        ],
+    );
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+
+    // Too little space -> cancels early, kills child, removes temp folder.
+    let slow = images.path().join("unpack-slow.simg");
+    sparse_over_free(&slow, tmp.path());
+    let pid_file = images.path().join("low-space.pid");
+    let (code, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "apptainer",
+            "--image",
+            slow.to_str().unwrap(),
+        ],
+        &[
+            ("APPTAINER_TMPDIR", tmp_str),
+            ("UNSQUASHFS_PID_FILE", pid_file.to_str().unwrap()),
+        ],
+    );
+    assert_eq!(code, Some(1), "{text}");
+    assert_has(
+        &text,
+        &[
+            "unpacks the whole image",
+            tmp_str,
+            "install squashfuse",
+            "APPTAINER_USERNS=1",
+            "APPTAINER_TMPDIR",
+        ],
+    );
+    assert!(!text.contains("inside another container"), "{text}");
+    assert_pid_gone(
+        std::fs::read_to_string(&pid_file)
+            .expect("child PID missing")
+            .trim()
+            .parse()
+            .unwrap(),
+    );
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+
+    // SIGTERM during check -> cancels Apptainer and leaves no child, temp dir or check dir.
+    let small_dir = images.path().join("small");
+    std::fs::create_dir(&small_dir).unwrap();
+    let small_img = small_dir.join("unpack-slow.simg");
+    std::fs::write(&small_img, vec![0u8; 4096]).unwrap();
+    let int_pid = images.path().join("interrupt.pid");
+    let data = tempfile::tempdir().unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+        .args([
+            "doctor",
+            "--runner",
+            "apptainer",
+            "--image",
+            small_img.to_str().unwrap(),
+            "--data-dir",
+            data.path().to_str().unwrap(),
+        ])
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                stand_ins().display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env("APPTAINER_TMPDIR", tmp.path())
+        .env("UNSQUASHFS_PID_FILE", &int_pid)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let child_pid: i32 = loop {
+        if let Ok(pid) = std::fs::read_to_string(&int_pid)
+            .unwrap_or_default()
+            .trim()
+            .parse()
+        {
+            break pid;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stand-in never reported child PID"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let doc_pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
+    rustix::process::kill_process(doc_pid, rustix::process::Signal::TERM).unwrap();
+    assert!(!child.wait().unwrap().success());
+    assert_pid_gone(child_pid);
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+    assert!(!std::fs::read_dir(data.path()).unwrap().flatten().any(|e| e
+        .file_name()
+        .to_string_lossy()
+        .starts_with("apptainer-check-")));
+}
+
+#[tokio::test]
+async fn apptainer_job_refuses_low_space_and_surfaces_extract_error() {
+    let images = tempfile::tempdir().unwrap();
+    let low = images.path().join("unpack-slow.simg");
+    sparse_over_free(&low, &apptainer::apptainer_tmpdir());
+    let full = images.path().join("extract-full.simg");
+    std::fs::write(&full, b"").unwrap();
+    for (img, expected, forbidden) in [
+        (
+            &low,
+            &[
+                "unpacks the whole image",
+                "install squashfuse",
+                "APPTAINER_USERNS=1",
+                "APPTAINER_TMPDIR",
+            ][..],
+            None,
+        ),
+        (
+            &full,
+            &["Write on output file failed because No space left on device"][..],
+            Some("passwd file doesn't exist"),
+        ),
+    ] {
+        let data = tempfile::tempdir().unwrap();
+        let server = Server::start(data.path(), |c| {
+            c.runner = RunnerKind::Apptainer;
+            c.image = img.display().to_string();
+        })
+        .await;
+        let job = server.run(&nesvor(), "stack-0").await;
+        assert_eq!(job["status"], "failed", "{job}");
+        let msg = job["error"]["message"].as_str().unwrap();
+        assert_has(msg, expected);
+        if let Some(bad) = forbidden {
+            assert!(!msg.contains(bad), "{msg}");
         }
         server.running.shutdown().await;
     }

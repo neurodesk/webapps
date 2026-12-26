@@ -1,6 +1,8 @@
 //! `apptainer exec` runner.
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -8,10 +10,11 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use super::cuda_cache;
-use super::process::{run_process, run_with, KillStrategy};
+use super::process::{run_with_env, KillStrategy};
 use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner, RunnerEvent, StatusReporter};
 use crate::config::{RunnerKind, ServeConfig};
 use crate::detect;
+use crate::examples;
 use crate::tools::ToolPaths;
 
 /// Runs the tool inside a `.simg` image with apptainer.
@@ -49,67 +52,330 @@ fn exec_args(
     args
 }
 
+/// Peak space in `APPTAINER_TMPDIR` relative to the `.simg` file size (~1x
+/// staging copy `archive-*` plus ~2-3x unpacked rootfs).
+const UNPACK_SPACE_FACTOR: u64 = 4;
+
+/// Line Apptainer logs (at default `INFO` level) right before unpacking a SIF.
+const UNPACKING_MARKER: &str = "Converting SIF file to temporary sandbox";
+
 /// Whether Apptainer starts containers with the flags of a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
     /// It does.
     Works,
+    /// It unpacks the image on every start (slow, valid when enough space is
+    /// free). `confirmed` is `false` on timeout.
+    Unpacks {
+        /// Plain-word warning naming folder, space estimate and remedy.
+        warning: String,
+        /// Whether `true` finished within the limit.
+        confirmed: bool,
+    },
+    /// It tried to unpack into a folder with too little free space; jobs are
+    /// refused while space stays too low.
+    NoSpace(String),
     /// It reported this error, so every job fails.
     Fails(String),
     /// The check did not finish within this time; jobs are tried.
     Unknown(Duration),
 }
 
-/// What to do when [`Start::Fails`].
+/// What to do when [`Start::Fails`] for a general container creation error.
 pub const START_FIX: &str = "run the server where Apptainer may create isolated containers, which \
      is often not allowed inside another container, or use --runner docker";
 
+/// What to do when Apptainer unpacks without enough space or hits ENOSPC.
+pub const UNPACK_FIX: &str = "install squashfuse (with a setuid Apptainer installation also set \
+     APPTAINER_USERNS=1), or point APPTAINER_TMPDIR to a folder with enough free space";
+
+/// What to do when a setuid Apptainer installation refuses to mount a SIF.
+pub const SETUID_MOUNT_FIX: &str = "set APPTAINER_USERNS=1 so Apptainer mounts the image in a \
+     user namespace with squashfuse instead of setuid mode, or install squashfuse system-wide for \
+     Apptainer";
+
+/// Picks the most specific remedy for an Apptainer [`Start::Fails`] message.
+pub fn start_fix(error: &str) -> &'static str {
+    if error.contains("in setuid mode, try --userns") {
+        SETUID_MOUNT_FIX
+    } else if error
+        .to_ascii_lowercase()
+        .contains("no space left on device")
+    {
+        UNPACK_FIX
+    } else {
+        START_FIX
+    }
+}
+
+/// The folder Apptainer uses for temporary sandboxes (`APPTAINER_TMPDIR` ->
+/// `SINGULARITY_TMPDIR` -> `TMPDIR` -> `/tmp`).
+pub fn apptainer_tmpdir() -> PathBuf {
+    tmpdir_from(|name| std::env::var_os(name))
+}
+
+fn tmpdir_from(get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    for var in ["APPTAINER_TMPDIR", "SINGULARITY_TMPDIR", "TMPDIR"] {
+        if let Some(value) = get(var).filter(|v| !v.to_string_lossy().trim().is_empty()) {
+            return PathBuf::from(value);
+        }
+    }
+    #[cfg(unix)]
+    return PathBuf::from("/tmp");
+    #[cfg(not(unix))]
+    std::env::temp_dir()
+}
+
+fn free_space(dir: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let s = rustix::fs::statvfs(dir).ok()?;
+        Some(s.f_bavail.saturating_mul(if s.f_frsize > 0 {
+            s.f_frsize
+        } else {
+            s.f_bsize
+        }))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+fn unpack_message(
+    tmpdir: &Path,
+    img: Option<u64>,
+    free: Option<u64>,
+    timed_out: Option<Duration>,
+    remedy: bool,
+) -> String {
+    let dir = tmpdir.display();
+    let space = match (img.filter(|&b| b > 0), free) {
+        (Some(b), Some(f)) => format!(
+            "needs roughly {} (about {UNPACK_SPACE_FACTOR}x the {} image), while {dir} has {} free",
+            examples::size(b.saturating_mul(UNPACK_SPACE_FACTOR)),
+            examples::size(b),
+            examples::size(f)
+        ),
+        (Some(b), None) => format!(
+            "needs roughly {} (about {UNPACK_SPACE_FACTOR}x the {} image) in {dir}",
+            examples::size(b.saturating_mul(UNPACK_SPACE_FACTOR)),
+            examples::size(b)
+        ),
+        (None, Some(f)) => format!("{dir} has {} free", examples::size(f)),
+        (None, None) => format!("uses {dir}"),
+    };
+    let head = format!("this Apptainer unpacks the whole image into {dir} on every start");
+    match (remedy, timed_out) {
+        (false, _) => format!("{head}, which {space}"),
+        (true, Some(limit)) => format!(
+            "{head} ({space}) and did not finish within {}s, so jobs are tried without confirmation; {UNPACK_FIX}",
+            limit.as_secs()
+        ),
+        (true, None) => format!("{head} (slow; {space}); {UNPACK_FIX}"),
+    }
+}
+
+/// Removes `path` recursively, fixing read-only extracted directories first
+/// without following symlinks.
+fn remove_tree(path: &Path) -> io::Result<()> {
+    let remove = |p: &Path| match std::fs::remove_dir_all(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    };
+    if remove(path).is_ok() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(meta) = std::fs::symlink_metadata(&dir) else {
+                continue;
+            };
+            if !meta.file_type().is_dir() {
+                continue;
+            }
+            let mode = meta.permissions().mode();
+            if mode & 0o700 != 0o700 {
+                let _ =
+                    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode | 0o700));
+            }
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.file_type().is_dir()) {
+                    stack.push(entry.path());
+                }
+            }
+        }
+    }
+    remove(path)
+}
+
+#[derive(Default)]
+struct Observe {
+    last: VecDeque<String>,
+    unpacked: Option<(Option<u64>, Option<u64>)>,
+    no_space: Option<String>,
+}
+
+struct ApptainerRun {
+    outcome: RunOutcome,
+    tmpdir: PathBuf,
+    obs: Observe,
+}
+
+impl ApptainerRun {
+    fn output(&self) -> String {
+        self.obs
+            .last
+            .iter()
+            .rev()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// Runs `apptainer` with a private `0700` `APPTAINER_TMPDIR` subfolder, stops
+/// immediately when unpacking starts with too little free space, and removes
+/// the temporary folder on a blocking thread.
+async fn run_apptainer(
+    image: &Path,
+    args: &[String],
+    on_line: impl Fn(String) -> bool + Clone + Send + 'static,
+    status: Arc<dyn StatusReporter>,
+    cancel: CancellationToken,
+) -> io::Result<ApptainerRun> {
+    const LAST: usize = 100;
+    let tmpdir = apptainer_tmpdir();
+    let candidate = tmpdir.join(format!(
+        "neurodesk-compute-apptainer-{}",
+        crate::api::new_job_id()
+    ));
+    #[cfg(unix)]
+    let run_tmp = {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&candidate)
+            .ok()
+            .map(|()| candidate)
+    };
+    #[cfg(not(unix))]
+    let run_tmp = std::fs::create_dir(&candidate).ok().map(|()| candidate);
+    let extra_env: Vec<(&str, &std::ffi::OsStr)> = run_tmp
+        .as_ref()
+        .map(|p| vec![("APPTAINER_TMPDIR", p.as_os_str())])
+        .unwrap_or_default();
+
+    let state = Arc::new(Mutex::new(Observe::default()));
+    let (state_cb, image_path, tmp_cb) = (state.clone(), image.to_path_buf(), tmpdir.clone());
+    let run_cancel = cancel.child_token();
+    let cancel_cb = run_cancel.clone();
+    let keep = move |line: String| {
+        let mut obs = state_cb.lock().unwrap_or_else(PoisonError::into_inner);
+        if obs.unpacked.is_none() && line.contains(UNPACKING_MARKER) {
+            let img = std::fs::metadata(&image_path).ok().map(|m| m.len());
+            let free = free_space(&tmp_cb);
+            obs.unpacked = Some((img, free));
+            if let (Some(b), Some(f)) = (img, free) {
+                if b > 0 && f < b.saturating_mul(UNPACK_SPACE_FACTOR) {
+                    obs.no_space = Some(unpack_message(&tmp_cb, Some(b), Some(f), None, false));
+                    cancel_cb.cancel();
+                }
+            }
+        }
+        obs.last.truncate(LAST - 1);
+        obs.last.push_front(line.clone());
+        drop(obs);
+        on_line(line)
+    };
+
+    let result = run_with_env(
+        "apptainer",
+        args,
+        &extra_env,
+        keep,
+        status,
+        run_cancel,
+        KillStrategy::Apptainer,
+    )
+    .await;
+    if let Some(dir) = run_tmp {
+        let label = dir.clone();
+        match tokio::task::spawn_blocking(move || remove_tree(&dir)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(path = %label.display(), %error, "could not remove temporary Apptainer directory")
+            }
+            Err(error) => {
+                tracing::warn!(path = %label.display(), %error, "temporary Apptainer cleanup task failed")
+            }
+        }
+    }
+    let outcome = result?;
+    let obs = std::mem::take(&mut *state.lock().unwrap_or_else(PoisonError::into_inner));
+    Ok(ApptainerRun {
+        outcome,
+        tmpdir,
+        obs,
+    })
+}
+
 /// Runs `true` in the image as a job would run its tool, with an empty folder in
 /// place of the job's: the image must not see the files of the server.
-pub async fn start(config: &ServeConfig, limit: Duration) -> Start {
-    let folder = format!("apptainer-check-{}", crate::api::new_job_id());
-    let folder = config.data_dir.join(folder);
+pub async fn start(config: &ServeConfig, limit: Duration, cancel: CancellationToken) -> Start {
+    let folder = config
+        .data_dir
+        .join(format!("apptainer-check-{}", crate::api::new_job_id()));
     if let Err(error) = std::fs::create_dir(&folder) {
         return Start::Fails(format!("cannot create {}: {error}", folder.display()));
     }
-    let start = start_with(config, &folder, limit).await;
-    let _ = std::fs::remove_dir_all(&folder);
-    start
-}
-
-async fn start_with(config: &ServeConfig, folder: &Path, limit: Duration) -> Start {
-    /// Lines of the output that are kept for the message.
-    const LAST: usize = 100;
-    let argv = ["true".to_string()];
-    let args = exec_args(Path::new(&config.image), !config.cpu, folder, &argv, None);
-    let last = Arc::new(Mutex::new(VecDeque::new()));
-    let kept = last.clone();
-    let keep = move |line| {
-        let mut last = kept.lock().unwrap_or_else(PoisonError::into_inner);
-        last.truncate(LAST - 1);
-        last.push_front(line);
-        true
-    };
-    let (status, cancel) = (Arc::new(Unreported), CancellationToken::new());
-    let kill = KillStrategy::Apptainer;
-    let run = run_with("apptainer", &args, keep, status, cancel.clone(), kill);
+    let image = Path::new(&config.image);
+    let args = exec_args(image, !config.cpu, &folder, &["true".to_string()], None);
+    let timeout_cancel = cancel.child_token();
+    let mut timed_out = false;
+    let run = run_apptainer(
+        image,
+        &args,
+        |_| true,
+        Arc::new(Unreported),
+        timeout_cancel.clone(),
+    );
     tokio::pin!(run);
-    let outcome = tokio::select! {
+    let run = tokio::select! {
         outcome = &mut run => outcome,
         _ = tokio::time::sleep(limit) => {
-            cancel.cancel();
+            timed_out = true;
+            timeout_cancel.cancel();
             run.await
         }
     };
-    match outcome {
-        Ok(RunOutcome::Exited(0)) => Start::Works,
-        Ok(RunOutcome::Cancelled) => Start::Unknown(limit),
-        Ok(_) => {
-            let last = last.lock().unwrap_or_else(PoisonError::into_inner);
-            let output: Vec<String> = last.iter().rev().cloned().collect();
-            Start::Fails(detect::said(&output.join("\n")))
-        }
-        Err(error) => Start::Fails(error.to_string()),
+    let _ = std::fs::remove_dir_all(&folder);
+    let run = match run {
+        Ok(run) => run,
+        Err(error) => return Start::Fails(error.to_string()),
+    };
+    match run.outcome {
+        RunOutcome::Exited(0) => match run.obs.unpacked {
+            Some((img, free)) => Start::Unpacks {
+                warning: unpack_message(&run.tmpdir, img, free, None, true),
+                confirmed: true,
+            },
+            None => Start::Works,
+        },
+        _ if run.obs.no_space.is_some() => Start::NoSpace(run.obs.no_space.unwrap_or_default()),
+        RunOutcome::Cancelled if timed_out => match run.obs.unpacked {
+            Some((img, free)) => Start::Unpacks {
+                warning: unpack_message(&run.tmpdir, img, free, Some(limit), true),
+                confirmed: false,
+            },
+            None => Start::Unknown(limit),
+        },
+        RunOutcome::Cancelled => Start::Unknown(limit),
+        _ => Start::Fails(detect::said(&run.output())),
     }
 }
 
@@ -117,7 +383,7 @@ async fn start_with(config: &ServeConfig, folder: &Path, limit: Duration) -> Sta
 struct Unreported;
 
 impl StatusReporter for Unreported {
-    fn report(&self, _event: RunnerEvent) -> std::io::Result<()> {
+    fn report(&self, _event: RunnerEvent) -> io::Result<()> {
         Ok(())
     }
 }
@@ -132,14 +398,49 @@ impl Runner for ApptainerRunner {
     }
 
     fn run(&self, request: RunRequest, context: RunContext) -> RunFuture {
-        let image = self.image.clone();
-        let data_dir = self.data_dir.clone();
+        let (image, data_dir) = (self.image.clone(), self.data_dir.clone());
         Box::pin(async move {
-            let image_ref = image.to_string_lossy().into_owned();
-            let cache =
-                cuda_cache::prepare(data_dir, RunnerKind::Apptainer, image_ref, &request).await;
+            let cache = cuda_cache::prepare(
+                data_dir,
+                RunnerKind::Apptainer,
+                image.to_string_lossy().into_owned(),
+                &request,
+            )
+            .await;
             let args = apptainer_args(&image, &request, cache.as_ref().map(|c| c.path.as_path()));
-            let result = run_process("apptainer", &args, context, KillStrategy::Apptainer).await;
+            let lines = context.lines.clone();
+            let result = run_apptainer(
+                &image,
+                &args,
+                move |line| lines.send(line).is_ok(),
+                context.status,
+                context.cancel,
+            )
+            .await
+            .map(|run| {
+                if let Some(problem) = &run.obs.no_space {
+                    let message = format!("{problem}; {UNPACK_FIX}");
+                    let _ = context.lines.send(message.clone());
+                    return RunOutcome::Failed {
+                        code: "runner-unavailable",
+                        message,
+                    };
+                }
+                if let RunOutcome::Exited(code) = run.outcome {
+                    let output = run.output();
+                    if code != 0 && output.contains("extract command failed") {
+                        return RunOutcome::Failed {
+                            code: "tool-failed",
+                            message: format!(
+                                "{} exited with status {code}: {}",
+                                request.job.tool,
+                                detect::said(&output)
+                            ),
+                        };
+                    }
+                }
+                run.outcome
+            });
             if let Some(cache) = cache {
                 cache.finish(&result).await;
             }
@@ -193,5 +494,57 @@ mod tests {
         assert!(!cpu_args.contains("--nv"));
         assert!(!cpu_args.contains("CUDA_CACHE_"));
         assert!(!cpu_args.contains(":/cuda-cache"));
+    }
+
+    #[test]
+    fn tmpdir_precedence_and_start_fix() {
+        let env = |pairs: &[(&str, &str)]| {
+            let map: std::collections::HashMap<&str, &str> = pairs.iter().copied().collect();
+            tmpdir_from(move |k| map.get(k).map(OsString::from))
+        };
+        assert_eq!(
+            env(&[("APPTAINER_TMPDIR", "/a"), ("SINGULARITY_TMPDIR", "/s")]),
+            PathBuf::from("/a")
+        );
+        assert_eq!(
+            env(&[("APPTAINER_TMPDIR", " "), ("SINGULARITY_TMPDIR", "/s")]),
+            PathBuf::from("/s")
+        );
+        assert_eq!(env(&[("TMPDIR", "/t")]), PathBuf::from("/t"));
+        #[cfg(unix)]
+        assert_eq!(env(&[]), PathBuf::from("/tmp"));
+
+        assert_eq!(start_fix("configuration disallows users from mounting SIF squashFS partition in setuid mode, try --userns"), SETUID_MOUNT_FIX);
+        assert_eq!(
+            start_fix("root filesystem extraction failed: No space left on device"),
+            UNPACK_FIX
+        );
+        assert_eq!(
+            start_fix(
+                "container creation failed: mount proc->/proc error: operation not permitted"
+            ),
+            START_FIX
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_tree_removes_read_only_extracted_directories() {
+        use std::os::unix::fs::PermissionsExt;
+        if rustix::process::geteuid().is_root() {
+            eprintln!("skipping read-only remove_tree check as root");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().join("rootfs-test");
+        let nested = tree.join("root/etc");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("file"), b"data").unwrap();
+        for p in [&nested, &tree.join("root")] {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        assert!(std::fs::remove_dir_all(&tree).is_err());
+        remove_tree(&tree).unwrap();
+        assert!(!tree.exists());
     }
 }

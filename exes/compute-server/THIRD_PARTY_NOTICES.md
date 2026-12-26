@@ -43,6 +43,7 @@ Direct dependencies:
 - `ring` (crypto provider for `rustls` and `rcgen`) — Apache-2.0 AND ISC;
   includes BoringSSL-derived code (ISC / OpenSSL licence).
 - `if-addrs` — MIT OR BSD-3-Clause.
+- `rustix` (Unix only) — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT.
 - `regex` (with `regex-automata`, `regex-syntax`) — MIT OR Apache-2.0.
 - `reqwest` (`fetch-example` downloads) — MIT OR Apache-2.0; `hyper-rustls` —
   Apache-2.0 OR ISC OR MIT; `webpki-roots` (Mozilla's CA certificates) —
