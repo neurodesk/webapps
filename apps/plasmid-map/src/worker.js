@@ -12,6 +12,9 @@ self.addEventListener("message", async (event) => {
   try {
     const text = await readBoundedText(file, { maxDecompressedBytes: 5 * 1024 * 1024 });
     const record = parseSequenceRecord(text);
+    if (options?.topology === "circular" || options?.topology === "linear") {
+      record.topology = options.topology;
+    }
     const gcPercent = computeGcPercent(record.sequence);
     const circular = record.topology === "circular";
     const orfs = findOrfs(record.sequence, {

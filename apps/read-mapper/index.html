@@ -81,7 +81,7 @@
 
     <template id="aboutContent">
       <p>Read Mapper aligns FASTQ, FASTA, or Sanger AB1 reads against local FASTA or GenBank references (amplicons, viral genomes, plasmids, or small contigs up to 5 Mb) directly in your browser and exports coordinate-sorted BAM + BAI and SAM alignments.</p>
-      <p><strong>Methods.</strong> Canonical (k, w) minimizer seeding and diagonal clustering locate primary and secondary candidate chains, followed by banded affine-gap semi-global dynamic programming and minimap2-style MAPQ estimation in a Web Worker.</p>
+      <p><strong>Methods &amp; limits.</strong> Canonical (k, w) minimizer seeding and diagonal clustering locate primary and secondary candidate chains, followed by banded affine-gap semi-global dynamic programming and minimap2-style MAPQ estimation in a Web Worker. Browser limits: reads longer than 50,000 bp are skipped with a notice, and inputs are capped at 50,000 reads or 20 Mb of read bases.</p>
       <p>For research use only; not validated for clinical diagnostic sequencing workflows.</p>
     </template>
     <template id="privacyContent">

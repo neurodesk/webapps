@@ -189,28 +189,41 @@ export async function parseReadInputs(sources, {
 
   const reads = [];
   const warnings = [];
-  let truncated = false;
+  let truncatedByReads = false;
+  let truncatedByBases = false;
+  let skippedLongReads = 0;
+  let maxSkippedLen = 0;
   let totalBases = 0;
 
   const pushRead = (entry) => {
     if (entry.seq.length > maxReadBases) {
-      throw new GenomicsLimitError(
-        `Read "${entry.name}" (${entry.seq.length.toLocaleString()} bp) exceeds ${maxReadBases.toLocaleString()} bp browser alignment limit.`,
-      );
+      skippedLongReads += 1;
+      if (entry.seq.length > maxSkippedLen) maxSkippedLen = entry.seq.length;
+      return 'skip';
+    }
+    if (reads.length >= maxReads) {
+      truncatedByReads = true;
+      return 'stop_reads';
+    }
+    if (totalBases + entry.seq.length > maxTotalReadBases) {
+      if (reads.length === 0) {
+        throw new GenomicsLimitError(
+          `Read "${entry.name}" (${entry.seq.length.toLocaleString()} bp) exceeds ${maxTotalReadBases.toLocaleString()} bp browser mapping limit.`,
+        );
+      }
+      truncatedByBases = true;
+      return 'stop_bases';
     }
     totalBases += entry.seq.length;
-    if (totalBases > maxTotalReadBases) {
-      throw new GenomicsLimitError(
-        `Total read bases (${totalBases.toLocaleString()} bp) exceed ${maxTotalReadBases.toLocaleString()} bp browser mapping limit.`,
-      );
-    }
     reads.push(entry);
+    return 'ok';
   };
 
   for (const src of list) {
     signal?.throwIfAborted();
+    if (truncatedByReads || truncatedByBases) break;
     if (reads.length >= maxReads) {
-      truncated = true;
+      truncatedByReads = true;
       break;
     }
 
@@ -260,28 +273,41 @@ export async function parseReadInputs(sources, {
     let fqState = 0;
     let curName = '';
     let curSeq = '';
+    let curSeqLen = 0;
+    let skipCurFastq = false;
     let faChunks = [];
     let curFastaLen = 0;
+    let skipCurFasta = false;
 
     const flushFastaRead = () => {
-      if (!curName) return;
-      const seq = faChunks.join('').toUpperCase().replace(/[^ACGTN]/g, 'N');
-      if (seq.length > 0 && reads.length < maxReads) {
-        pushRead({
-          name: curName,
-          seq,
-          quals: null,
-          sourceKind: 'fasta',
-        });
+      if (!curName) return 'ok';
+      let status = 'ok';
+      if (skipCurFasta) {
+        skippedLongReads += 1;
+        if (curFastaLen > maxSkippedLen) maxSkippedLen = curFastaLen;
+        status = 'skip';
+      } else {
+        const seq = faChunks.join('').toUpperCase().replace(/[^ACGTN]/g, 'N');
+        if (seq.length > 0) {
+          status = pushRead({
+            name: curName,
+            seq,
+            quals: null,
+            sourceKind: 'fasta',
+          });
+        }
       }
       curName = '';
       faChunks = [];
       curFastaLen = 0;
+      skipCurFasta = false;
+      return status;
     };
 
     const textSrc = typeof src === 'string' ? UTF8_ENCODER.encode(src) : src;
+    const streamByteCap = Math.max(256 * 1024 * 1024, maxTotalReadBases * 6);
     let lineNo = 0;
-    for await (const rawLine of streamLines(textSrc, { maxDecompressedBytes: 64 * 1024 * 1024, signal })) {
+    for await (const rawLine of streamLines(textSrc, { maxDecompressedBytes: streamByteCap, signal })) {
       lineNo += 1;
       const rawNoCr = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
       const line = rawNoCr.trim();
@@ -301,15 +327,17 @@ export async function parseReadInputs(sources, {
           curName = validateReadName(rawNoCr.slice(1), `read_${reads.length + 1}`);
           fqState = 1;
         } else if (fqState === 1) {
-          if (rawNoCr.length > maxReadBases) {
-            throw new GenomicsLimitError(
-              `Read "${curName}" (${rawNoCr.length.toLocaleString()} bp) exceeds ${maxReadBases.toLocaleString()} bp browser alignment limit.`,
-            );
-          }
           if (/\s/.test(rawNoCr)) {
             throw new GenomicsFormatError(`Whitespace inside FASTQ sequence for read "${curName}" on line ${lineNo}.`);
           }
-          curSeq = rawNoCr.toUpperCase().replace(/[^ACGTN]/g, 'N');
+          curSeqLen = rawNoCr.length;
+          if (curSeqLen > maxReadBases) {
+            skipCurFastq = true;
+            curSeq = '';
+          } else {
+            skipCurFastq = false;
+            curSeq = rawNoCr.toUpperCase().replace(/[^ACGTN]/g, 'N');
+          }
           fqState = 2;
         } else if (fqState === 2) {
           if (!rawNoCr.startsWith('+')) {
@@ -317,10 +345,17 @@ export async function parseReadInputs(sources, {
           }
           fqState = 3;
         } else if (fqState === 3) {
-          if (rawNoCr.length !== curSeq.length) {
+          if (rawNoCr.length !== curSeqLen) {
             throw new GenomicsFormatError(
-              `FASTQ quality length (${rawNoCr.length}) does not match sequence length (${curSeq.length}) for read "${curName}" on line ${lineNo}.`,
+              `FASTQ quality length (${rawNoCr.length}) does not match sequence length (${curSeqLen}) for read "${curName}" on line ${lineNo}.`,
             );
+          }
+          if (skipCurFastq) {
+            skippedLongReads += 1;
+            if (curSeqLen > maxSkippedLen) maxSkippedLen = curSeqLen;
+            skipCurFastq = false;
+            fqState = 0;
+            continue;
           }
           const len = curSeq.length;
           const quals = new Uint8Array(len);
@@ -331,22 +366,19 @@ export async function parseReadInputs(sources, {
             }
             quals[i] = code;
           }
-          if (len > 0) {
-            if (reads.length >= maxReads) {
-              truncated = true;
-              fqState = 0;
-              break;
-            }
-            pushRead({ name: curName, seq: curSeq, quals, sourceKind: 'fastq' });
-          }
           fqState = 0;
+          if (len > 0) {
+            const st = pushRead({ name: curName, seq: curSeq, quals, sourceKind: 'fastq' });
+            if (st === 'stop_reads' || st === 'stop_bases') break;
+          }
         }
       } else {
         if (!line) continue;
         if (line.startsWith('>')) {
-          flushFastaRead();
+          const st = flushFastaRead();
+          if (st === 'stop_reads' || st === 'stop_bases') break;
           if (reads.length >= maxReads) {
-            truncated = true;
+            truncatedByReads = true;
             break;
           }
           curName = validateReadName(line.slice(1), `read_${reads.length + 1}`);
@@ -354,27 +386,44 @@ export async function parseReadInputs(sources, {
           const piece = line.replace(/\s+/g, '');
           curFastaLen += piece.length;
           if (curFastaLen > maxReadBases) {
-            throw new GenomicsLimitError(
-              `Read "${curName}" (${curFastaLen.toLocaleString()} bp) exceeds ${maxReadBases.toLocaleString()} bp browser alignment limit.`,
-            );
+            if (!skipCurFasta) {
+              skipCurFasta = true;
+              faChunks = [];
+            }
+          } else if (!skipCurFasta) {
+            faChunks.push(piece);
           }
-          faChunks.push(piece);
         }
       }
     }
     if (mode === 'fastq' && fqState !== 0) {
       throw new GenomicsFormatError(`Truncated FASTQ record "${curName}" at end of file.`);
     }
-    if (mode === 'fasta') flushFastaRead();
+    if (mode === 'fasta' && !truncatedByReads && !truncatedByBases) flushFastaRead();
   }
 
   if (!reads.length) {
+    if (skippedLongReads > 0) {
+      throw new GenomicsLimitError(
+        `All ${skippedLongReads.toLocaleString()} input read(s) exceeded the ${maxReadBases.toLocaleString()} bp browser alignment limit (longest ${maxSkippedLen.toLocaleString()} bp).`,
+      );
+    }
     throw new GenomicsFormatError('No valid sequencing reads found in the provided FASTQ/FASTA/AB1 file(s).');
   }
-  if (truncated) {
+  if (skippedLongReads > 0) {
+    warnings.push(
+      `Skipped ${skippedLongReads.toLocaleString()} read(s) longer than ${maxReadBases.toLocaleString()} bp (longest ${maxSkippedLen.toLocaleString()} bp).`,
+    );
+  }
+  if (truncatedByReads) {
     warnings.push(`Input reads exceeded ${maxReads.toLocaleString()} read cap; mapped the first ${maxReads.toLocaleString()} reads.`);
   }
-  return { reads, warnings, truncated };
+  if (truncatedByBases) {
+    warnings.push(
+      `Input reads exceeded ${(maxTotalReadBases / 1_000_000).toFixed(0)} Mb (${maxTotalReadBases.toLocaleString()} bp) browser mapping limit; processed the first ${reads.length.toLocaleString()} reads (${totalBases.toLocaleString()} bp).`,
+    );
+  }
+  return { reads, warnings, truncated: truncatedByReads || truncatedByBases, skippedLongReads };
 }
 
 /**
@@ -527,11 +576,14 @@ function bandedSemiGlobalAlign(query, refSlice, {
     ? Math.max(-m, Math.min(n, Math.round(expectedDiag)))
     : Math.floor((n - m) / 2);
 
-  // Full DP tables over band only: row i in [0..m], col offset d = j - (i + diagCenter) + band in [0..width-1]
+  // Two-row DP buffers over band (fits in L1 cache); only trace needs full rows x stride
   const stride = width;
-  const M = new Int32Array(rows * stride).fill(NEG_INF);
-  const I = new Int32Array(rows * stride).fill(NEG_INF);
-  const D = new Int32Array(rows * stride).fill(NEG_INF);
+  let prevM = new Int32Array(stride).fill(NEG_INF);
+  let prevI = new Int32Array(stride).fill(NEG_INF);
+  let prevD = new Int32Array(stride).fill(NEG_INF);
+  let currM = new Int32Array(stride);
+  let currI = new Int32Array(stride);
+  let currD = new Int32Array(stride);
   // Trace bits: state 0=M, 1=I (insertion in query), 2=D (deletion from ref)
   // Store prev state per (row, d) for each of the 3 matrices (2 bits each -> 1 byte)
   const trace = new Uint8Array(rows * stride);
@@ -540,16 +592,7 @@ function bandedSemiGlobalAlign(query, refSlice, {
   for (let d = 0; d < width; d++) {
     const j = diagCenter + d - band;
     if (j >= 0 && j <= n) {
-      M[d] = 0;
-    }
-  }
-
-  // Track best local-end alignment (allowing query soft-clipping at both ends if needed, while strongly preferring full-length)
-  // First initialize i > 0, j = 0 column
-  for (let i = 1; i <= m; i++) {
-    const d0 = 0 - (i + diagCenter) + band;
-    if (d0 >= 0 && d0 < width) {
-      I[i * stride + d0] = -(gapOpen + (i - 1) * gapExtend);
+      prevM[d] = 0;
     }
   }
 
@@ -561,7 +604,15 @@ function bandedSemiGlobalAlign(query, refSlice, {
   for (let i = 1; i <= m; i++) {
     const qCh = query.charCodeAt(i - 1);
     const rowOff = i * stride;
-    const prevRowOff = (i - 1) * stride;
+    currM.fill(NEG_INF);
+    currI.fill(NEG_INF);
+    currD.fill(NEG_INF);
+
+    const d0 = -(i + diagCenter) + band;
+    if (d0 >= 0 && d0 < width) {
+      currI[d0] = -(gapOpen + (i - 1) * gapExtend);
+    }
+
     const jMin = Math.max(1, i + diagCenter - band);
     const jMax = Math.min(n, i + diagCenter + band);
 
@@ -571,43 +622,56 @@ function bandedSemiGlobalAlign(query, refSlice, {
       const rCh = refSlice.charCodeAt(j - 1);
       const sub = (qCh === rCh && qCh !== 78) ? match : -mismatch;
 
-      // M(i, j): from (i-1, j-1) -> same diagonal d!
-      const pDiag = prevRowOff + d;
-      let mPrev = M[pDiag];
+      // M(i, j): from (i-1, j-1) -> same diagonal d
+      let mPrev = prevM[d];
       let mFrom = 0;
-      if (I[pDiag] > mPrev) { mPrev = I[pDiag]; mFrom = 1; }
-      if (D[pDiag] > mPrev) { mPrev = D[pDiag]; mFrom = 2; }
+      if (prevI[d] > mPrev) {
+        mPrev = prevI[d];
+        mFrom = 1;
+      }
+      if (prevD[d] > mPrev) {
+        mPrev = prevD[d];
+        mFrom = 2;
+      }
       let mVal = mPrev + sub;
       // Allow free local start if preceding score was negative (produces leading soft-clip)
-      if (sub > mVal && i <= Math.min(25, Math.floor(m * 0.35))) {
+      if (sub > mVal && i <= Math.floor(m * 0.35)) {
         mVal = sub;
         mFrom = 3; // restart
       }
-      M[cell] = mVal;
+      currM[d] = mVal;
 
       // I(i, j): insertion in query (consumes query base i, keeps ref j) -> from (i-1, j) -> diag d + 1
       let iVal = NEG_INF;
       let iFrom = 0;
       if (d + 1 < width) {
-        const pUp = prevRowOff + d + 1;
-        const openI = M[pUp] - gapOpen;
-        const extI = I[pUp] - gapExtend;
-        if (openI >= extI) { iVal = openI; iFrom = 0; }
-        else { iVal = extI; iFrom = 1; }
+        const openI = prevM[d + 1] - gapOpen;
+        const extI = prevI[d + 1] - gapExtend;
+        if (openI >= extI) {
+          iVal = openI;
+          iFrom = 0;
+        } else {
+          iVal = extI;
+          iFrom = 1;
+        }
       }
-      I[cell] = iVal;
+      currI[d] = iVal;
 
       // D(i, j): deletion from ref (keeps query i, consumes ref j) -> from (i, j-1) -> diag d - 1
       let dVal = NEG_INF;
       let dFrom = 0;
       if (d - 1 >= 0) {
-        const pLeft = rowOff + d - 1;
-        const openD = M[pLeft] - gapOpen;
-        const extD = D[pLeft] - gapExtend;
-        if (openD >= extD) { dVal = openD; dFrom = 0; }
-        else { dVal = extD; dFrom = 2; }
+        const openD = currM[d - 1] - gapOpen;
+        const extD = currD[d - 1] - gapExtend;
+        if (openD >= extD) {
+          dVal = openD;
+          dFrom = 0;
+        } else {
+          dVal = extD;
+          dFrom = 2;
+        }
       }
-      D[cell] = dVal;
+      currD[d] = dVal;
 
       trace[cell] = (mFrom & 3) | ((iFrom & 3) << 2) | ((dFrom & 3) << 4);
 
@@ -621,6 +685,16 @@ function bandedSemiGlobalAlign(query, refSlice, {
         }
       }
     }
+
+    let tmp = prevM;
+    prevM = currM;
+    currM = tmp;
+    tmp = prevI;
+    prevI = currI;
+    currI = tmp;
+    tmp = prevD;
+    prevD = currD;
+    currD = tmp;
   }
 
   if (bestScore <= 0) return null;
@@ -693,6 +767,342 @@ function bandedSemiGlobalAlign(query, refSlice, {
   };
 }
 
+/**
+ * Detect large insertions and deletions directly from same-strand minimizer anchor clusters
+ * on distinct circularized diagonals. Dimers and circular origin crossings share a single
+ * modulo-L diagonal and produce zero false events; repeats and tandem arrays are suppressed
+ * whenever a continuous cluster spans across the candidate junction.
+ */
+function detectAnchorSplitSvs(anchors, rInfo, k) {
+  const L = rInfo.origLength;
+  const isCircular = rInfo.circular;
+  if (L < 120) return [];
+
+  let count0 = 0;
+  let count1 = 0;
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i];
+    if (a.refId !== 0 || a.rPos >= L) continue;
+    if (a.strand === 0) count0 += 1;
+    else count1 += 1;
+  }
+  const domStrand = count0 >= count1 ? 0 : 1;
+  const domCount = domStrand === 0 ? count0 : count1;
+  if (domCount < 8) return [];
+
+  const strandAnchors = [];
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i];
+    if (a.refId !== 0 || a.rPos >= L || a.strand !== domStrand) continue;
+    const rawDiag = a.rPos - a.qPos;
+    const normDiag = isCircular ? (((rawDiag % L) + L) % L) : rawDiag;
+    strandAnchors.push({ rPos: a.rPos, qPos: a.qPos, normDiag });
+  }
+  strandAnchors.sort((a, b) => (a.normDiag - b.normDiag) || (a.qPos - b.qPos));
+
+  const svDiagTol = 25;
+  const rawGroups = [];
+  let gStart = 0;
+  for (let i = 1; i <= strandAnchors.length; i++) {
+    if (i === strandAnchors.length || (strandAnchors[i].normDiag - strandAnchors[i - 1].normDiag) > svDiagTol) {
+      rawGroups.push(strandAnchors.slice(gStart, i));
+      gStart = i;
+    }
+  }
+
+  // Merge circular wrap-around clusters straddling normDiag = 0 / L
+  if (isCircular && rawGroups.length >= 2) {
+    const first = rawGroups[0];
+    const last = rawGroups[rawGroups.length - 1];
+    const wrapGap = L - last[last.length - 1].normDiag + first[0].normDiag;
+    if (wrapGap <= svDiagTol) {
+      rawGroups[0] = last.concat(first);
+      rawGroups.pop();
+    }
+  }
+
+  if (rawGroups.length < 2) return [];
+
+  const good = [];
+  for (const grp of rawGroups) {
+    grp.sort((a, b) => (a.qPos - b.qPos) || (a.rPos - b.rPos));
+    const unique = [];
+    for (let i = 0; i < grp.length; i++) {
+      if (unique.length === 0 || grp[i].qPos !== unique[unique.length - 1].qPos) {
+        unique.push(grp[i]);
+      }
+    }
+    if (unique.length < 4) continue;
+    const firstA = unique[0];
+    const lastA = unique[unique.length - 1];
+    const qSpan = lastA.qPos - firstA.qPos;
+    if (qSpan < 35) continue;
+    good.push({
+      count: unique.length,
+      qMin: firstA.qPos,
+      qMax: lastA.qPos,
+      firstQ: firstA.qPos,
+      firstR: firstA.rPos,
+      lastQ: lastA.qPos,
+      lastR: lastA.rPos,
+    });
+  }
+
+  if (good.length < 2) return [];
+  good.sort((a, b) => (a.qMin - b.qMin) || (b.count - a.count));
+
+  const events = [];
+  for (let i = 0; i < good.length; i++) {
+    const c1 = good[i];
+    for (let j = i + 1; j < good.length; j++) {
+      const c2 = good[j];
+      if (c1.qMax > c2.qMin + 30) continue;
+
+      // Reject if a continuous cluster spans across the candidate junction (repeats / tandem arrays / duplications)
+      let spanned = false;
+      for (let m = 0; m < good.length; m++) {
+        if (m === i || m === j) continue;
+        const cs = good[m];
+        if (cs.qMin <= c1.qMax - 30 && cs.qMax >= c2.qMin + 30 && cs.count >= Math.min(c1.count, c2.count)) {
+          spanned = true;
+          break;
+        }
+      }
+      if (spanned) continue;
+
+      // Only pair adjacent non-overlapping clusters along the read
+      let hasBetween = false;
+      for (let m = i + 1; m < j; m++) {
+        const cm = good[m];
+        if (cm.qMin >= c1.qMax - 20 && cm.qMax <= c2.qMin + 20) {
+          hasBetween = true;
+          break;
+        }
+      }
+      if (hasBetween) continue;
+
+      const qGap = c2.firstQ - (c1.lastQ + k);
+      const rGapRaw = c2.firstR - (c1.lastR + k);
+      let rGap;
+      if (isCircular) {
+        const mod = ((rGapRaw % L) + L) % L;
+        rGap = mod >= L - 60 ? mod - L : mod;
+      } else {
+        rGap = rGapRaw;
+      }
+
+      const rawPos = c1.lastR + k;
+      const pos = isCircular ? (((rawPos % L) + L) % L) : Math.max(0, Math.min(L - 1, rawPos));
+
+      if (qGap >= 45 && rGap >= -45 && rGap <= 80) {
+        const estSize = qGap - rGap;
+        if (estSize >= 50) {
+          events.push({ kind: 'INS', pos, size: estSize });
+        }
+      } else if (rGap >= 45 && rGap <= L - 100 && qGap >= -45 && qGap <= 80) {
+        const estSize = rGap - qGap;
+        if (estSize >= 50 && estSize <= L - 100) {
+          events.push({ kind: 'DEL', pos, size: estSize });
+        }
+      }
+    }
+  }
+  return events;
+}
+
+function formatEtaSuffix(elapsedMs, done, total) {
+  if (done < 4 || elapsedMs < 2000 || done >= total) return '';
+  const etaSec = Math.round(((elapsedMs / 1000) / done) * (total - done));
+  if (etaSec < 5) return '';
+  if (etaSec < 60) return ` (~${etaSec}s left)`;
+  const mins = Math.floor(etaSec / 60);
+  const secs = etaSec % 60;
+  return secs > 0 ? ` (~${mins}m ${secs}s left)` : ` (~${mins}m left)`;
+}
+
+function boundedEditDistance(a, b, maxDist) {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > maxDist) return maxDist + 1;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = new Int32Array(n + 1);
+  let curr = new Int32Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    const lo = Math.max(1, i - maxDist);
+    const hi = Math.min(n, i + maxDist);
+    curr.fill(maxDist + 1);
+    if (lo === 1) curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    let rowMin = curr[0];
+    for (let j = lo; j <= hi; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      let val = prev[j - 1] + cost;
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      if (del < val) val = del;
+      if (ins < val) val = ins;
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[n];
+}
+
+function sliceRefWrapped(refSeq, L, isCircular, start, len) {
+  if (len <= 0) return '';
+  if (!isCircular) {
+    return refSeq.slice(Math.max(0, start), Math.min(L, start + len));
+  }
+  let out = '';
+  for (let t = 0; t < len; t++) {
+    out += refSeq[((start + t) % L + L) % L];
+  }
+  return out;
+}
+
+function signedCircularDelta(aPos, bPos, L, isCircular) {
+  let delta = bPos - aPos;
+  if (isCircular) {
+    if (delta > L / 2) delta -= L;
+    else if (delta < -L / 2) delta += L;
+  }
+  return delta;
+}
+
+function insertionHaplotypeDistance(refSeq, L, isCircular, aPos, aSeq, bPos, bSeq, maxDist) {
+  const delta = signedCircularDelta(aPos, bPos, L, isCircular);
+  if (delta === 0) {
+    return boundedEditDistance(aSeq, bSeq, maxDist);
+  }
+  const shift = Math.abs(delta);
+  if (shift > 15) return maxDist + 1;
+  let hapA;
+  let hapB;
+  if (delta > 0) {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, aPos + 1, shift);
+    hapA = `${aSeq}${bridge}`;
+    hapB = `${bridge}${bSeq}`;
+  } else {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, bPos + 1, shift);
+    hapA = `${bridge}${aSeq}`;
+    hapB = `${bSeq}${bridge}`;
+  }
+  return boundedEditDistance(hapA, hapB, maxDist);
+}
+
+function shiftInsertionToAnchor(refSeq, L, isCircular, itemPos, itemSeq, targetPos) {
+  const delta = signedCircularDelta(itemPos, targetPos, L, isCircular);
+  if (delta === 0) return itemSeq;
+  const shift = Math.abs(delta);
+  if (shift >= itemSeq.length || shift > 15) return itemSeq;
+  if (delta > 0) {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, itemPos + 1, shift);
+    return `${itemSeq}${bridge}`.slice(shift);
+  }
+  const bridge = sliceRefWrapped(refSeq, L, isCircular, targetPos + 1, shift);
+  return `${bridge}${itemSeq}`.slice(0, itemSeq.length);
+}
+
+function homopolymerRunsEqual(a, b, minRunLen = 4) {
+  let ia = 0;
+  let ib = 0;
+  const na = a.length;
+  const nb = b.length;
+  while (ia < na && ib < nb) {
+    const ch = a[ia];
+    if (ch !== b[ib]) return false;
+    let ea = ia + 1;
+    while (ea < na && a[ea] === ch) ea += 1;
+    let eb = ib + 1;
+    while (eb < nb && b[eb] === ch) eb += 1;
+    const lenA = ea - ia;
+    const lenB = eb - ib;
+    if (lenA !== lenB && Math.max(lenA, lenB) < minRunLen) return false;
+    ia = ea;
+    ib = eb;
+  }
+  return ia === na && ib === nb;
+}
+
+function insertionHomopolymerEqual(refSeq, L, isCircular, aPos, aSeq, bPos, bSeq) {
+  const delta = signedCircularDelta(aPos, bPos, L, isCircular);
+  const shift = Math.abs(delta);
+  if (shift > 15) return false;
+  const lo = delta >= 0 ? aPos : bPos;
+  const hi = delta >= 0 ? bPos : aPos;
+  const leftFlank = sliceRefWrapped(refSeq, L, isCircular, lo, 1);
+  const rightFlank = sliceRefWrapped(refSeq, L, isCircular, hi + 1, 1);
+  if (delta === 0) {
+    return homopolymerRunsEqual(`${leftFlank}${aSeq}${rightFlank}`, `${leftFlank}${bSeq}${rightFlank}`);
+  }
+  let hapA;
+  let hapB;
+  if (delta > 0) {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, aPos + 1, shift);
+    hapA = `${leftFlank}${aSeq}${bridge}${rightFlank}`;
+    hapB = `${leftFlank}${bridge}${bSeq}${rightFlank}`;
+  } else {
+    const bridge = sliceRefWrapped(refSeq, L, isCircular, bPos + 1, shift);
+    hapA = `${leftFlank}${bridge}${aSeq}${rightFlank}`;
+    hapB = `${leftFlank}${bSeq}${bridge}${rightFlank}`;
+  }
+  return homopolymerRunsEqual(hapA, hapB);
+}
+
+function deletionsCanPool(refSeq, L, isCircular, s1, l1, s2, l2) {
+  const delta = signedCircularDelta(s1, s2, L, isCircular);
+  const overlap = Math.max(0, Math.min(l1, delta + l2) - Math.max(0, delta));
+  if (overlap >= Math.max(l1, l2) * 0.5) return true;
+  const shift = Math.abs(delta);
+  if (l1 !== l2 || shift === 0 || shift > 15) return false;
+  const lo = delta >= 0 ? s1 : s2;
+  const win = sliceRefWrapped(refSeq, L, isCircular, lo, shift + l1);
+  const off1 = delta >= 0 ? 0 : shift;
+  const off2 = delta >= 0 ? shift : 0;
+  return `${win.slice(0, off1)}${win.slice(off1 + l1)}` === `${win.slice(0, off2)}${win.slice(off2 + l2)}`;
+}
+
+function extractClipOut(seq, start, len, side, maxLen = 20) {
+  const n = Math.min(len, maxLen);
+  if (side === 'right') {
+    return seq.slice(start, start + n);
+  }
+  let out = '';
+  for (let t = 0; t < n; t++) {
+    out += seq[start + len - 1 - t];
+  }
+  return out;
+}
+
+function clipOutSimilarity(a, b) {
+  const lenA = a.length;
+  const lenB = b.length;
+  const minLen = Math.min(lenA, lenB);
+  if (minLen < 12) return 0;
+  let best = 0;
+  for (let shift = -3; shift <= 3; shift++) {
+    const startA = shift > 0 ? shift : 0;
+    const startB = shift < 0 ? -shift : 0;
+    const overlap = Math.min(lenA - startA, lenB - startB);
+    if (overlap < 12) continue;
+    let matches = 0;
+    for (let t = 0; t < overlap; t++) {
+      if (a.charCodeAt(startA + t) === b.charCodeAt(startB + t)) {
+        matches += 1;
+      }
+    }
+    const sim = matches / overlap;
+    if (sim > best) best = sim;
+  }
+  return best;
+}
+
 /** Map a single read against a minimizer index, returning best alignment + second-best score for MAPQ. */
 function alignSingleRead(read, index, {
   minSeedMatches = 2,
@@ -701,6 +1111,8 @@ function alignSingleRead(read, index, {
   gapOpen = 4,
   gapExtend = 2,
   bandWidth = 40,
+  needMapq = true,
+  onAnchorSvs = null,
 } = {}) {
   const { k, w, table, indexedSeqs } = index;
   const qLen = read.seq.length;
@@ -723,7 +1135,19 @@ function alignSingleRead(read, index, {
     }
   }
 
-  if (anchors.length < minSeedMatches) return null;
+  if (onAnchorSvs && indexedSeqs.length === 1 && anchors.length >= 8) {
+    const svEvents = detectAnchorSplitSvs(anchors, indexedSeqs[0], k);
+    if (svEvents.length > 0) {
+      onAnchorSvs(svEvents);
+    }
+  }
+
+  const effectiveMinSeeds = qLen >= 4000
+    ? Math.max(minSeedMatches, 6)
+    : qLen >= 1500
+      ? Math.max(minSeedMatches, 4)
+      : minSeedMatches;
+  if (anchors.length < effectiveMinSeeds) return null;
 
   const adaptiveBand = Math.min(400, Math.max(bandWidth, Math.ceil(qLen * 0.05) + 20));
   // Cluster anchors by (refId, strand, diagonal within tolerance)
@@ -738,13 +1162,15 @@ function alignSingleRead(read, index, {
       && (anchors[i].diag - anchors[i - 1].diag) <= diagTol;
     if (!same) {
       const count = i - cStart;
-      if (count >= minSeedMatches) {
+      if (count >= effectiveMinSeeds) {
         // Median diagonal in cluster
         const mid = anchors[cStart + Math.floor(count / 2)];
         clusters.push({
           refId: mid.refId,
           strand: mid.strand,
           diag: mid.diag,
+          minDiag: anchors[cStart].diag,
+          maxDiag: anchors[i - 1].diag,
           count,
         });
       }
@@ -754,9 +1180,15 @@ function alignSingleRead(read, index, {
   if (!clusters.length) return null;
 
   clusters.sort((a, b) => b.count - a.count);
+  const topCount = clusters[0].count;
+  const minSecondaryCount = topCount >= 10
+    ? Math.max(effectiveMinSeeds, Math.floor(topCount * 0.15))
+    : effectiveMinSeeds;
+
   // Deduplicate circular wrap-around hits referring to the same physical locus
   const candidates = [];
   for (const cl of clusters) {
+    if (candidates.length > 0 && cl.count < minSecondaryCount) break;
     const rInfo = indexedSeqs[cl.refId];
     const normDiag = rInfo.circular ? ((cl.diag % rInfo.origLength) + rInfo.origLength) % rInfo.origLength : cl.diag;
     const dup = candidates.some((c) => c.refId === cl.refId && c.strand === cl.strand
@@ -771,12 +1203,17 @@ function alignSingleRead(read, index, {
   let best = null;
   let secondScore = 0;
 
-  const pad = Math.max(24, Math.min(adaptiveBand, 400));
   const minScore = Math.max(24, Math.floor(qLen * matchScore * 0.35));
 
-  for (const cand of candidates) {
+  for (let ci = 0; ci < candidates.length; ci++) {
+    const cand = candidates[ci];
     const rInfo = indexedSeqs[cand.refId];
     const qSeq = cand.strand === 0 ? read.seq : (revSeq || (revSeq = reverseComplement(read.seq)));
+    const clusterReach = Math.max(cand.diag - cand.minDiag, cand.maxDiag - cand.diag);
+    const candBand = qLen > 2000
+      ? Math.max(64, Math.min(adaptiveBand, clusterReach + 48))
+      : adaptiveBand;
+    const pad = Math.max(24, Math.min(candBand, 400));
     const winStart = Math.max(0, cand.diag - pad);
     const winEnd = Math.min(rInfo.seq.length, cand.diag + qLen + pad);
     if (winEnd <= winStart) continue;
@@ -786,7 +1223,7 @@ function alignSingleRead(read, index, {
       mismatch: mismatchPenalty,
       gapOpen,
       gapExtend,
-      bandWidth: adaptiveBand,
+      bandWidth: candBand,
       expectedDiag: cand.diag - winStart,
     });
     if (!aln || aln.score < minScore) continue;
@@ -806,6 +1243,13 @@ function alignSingleRead(read, index, {
       };
     } else if (aln.score > secondScore) {
       secondScore = aln.score;
+    }
+
+    if (ci === 0 && best && !needMapq && best.identity >= 0.80 && (best.queryEnd - best.queryStart) >= qLen * 0.70) {
+      break;
+    }
+    if (ci === 1 && best && qLen > 2000 && best.identity >= 0.85) {
+      break;
     }
   }
 
@@ -1114,10 +1558,31 @@ export async function mapReadsToReference(referenceSource, readSources, {
   let sumMapq = 0;
   let sumReadLen = 0;
 
+  const mapStartMs = performance.now();
+  let lastProgressMs = 0;
+  let slowWarningEmitted = false;
+
   for (let i = 0; i < reads.length; i++) {
-    if (i % 64 === 0) {
-      signal?.throwIfAborted();
-      onProgress?.(0.2 + (i / Math.max(1, reads.length)) * 0.65, `Mapping read ${(i + 1).toLocaleString()} / ${reads.length.toLocaleString()}…`);
+    signal?.throwIfAborted();
+    const now = performance.now();
+    if (i === 0 || (now - lastProgressMs) >= 1000) {
+      const elapsedMs = now - mapStartMs;
+      const eta = formatEtaSuffix(elapsedMs, i, reads.length);
+      if (!slowWarningEmitted && i >= 4 && elapsedMs >= 2000) {
+        const estTotalSec = ((elapsedMs / 1000) / i) * reads.length;
+        if (estTotalSec >= 120) {
+          slowWarningEmitted = true;
+          warnings.push(
+            `Estimated mapping time for ${reads.length.toLocaleString()} reads is ~${Math.ceil(estTotalSec / 60)} min; cancel anytime or subsample long reads for faster turnaround.`,
+          );
+        }
+      }
+      const slowNote = slowWarningEmitted ? ' — slow long-read run, Cancel to stop' : '';
+      onProgress?.(
+        0.2 + (i / Math.max(1, reads.length)) * 0.65,
+        `Mapping read ${(i + 1).toLocaleString()} / ${reads.length.toLocaleString()}${eta}${slowNote}…`,
+      );
+      lastProgressMs = now;
     }
     const read = reads[i];
     sumReadLen += read.seq.length;
@@ -1448,22 +1913,69 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
   ];
   const depthArr = new Int32Array(L);
   const insSpanDepth = new Int32Array(L);
-  // Complete allele-level indel tracking (never merges distinct read deletions into phantom events)
+  // Complete allele-level indel tracking (never merges distinct short read deletions into phantom events)
+  // Long indels (>= 8 bp) are pooled by locus and similar length so noisy long-read copies are not fragmented
+  const POOL_MIN_INDEL_LEN = 8;
+  const MIN_STRUCTURAL_CLIP = 25;
+  // Only reads ending within 35% of a breakpoint soft-clip, so breakpoint clip fraction is lower than total variant allele share.
+  const MIN_STRUCTURAL_CLIP_FRACTION = 0.12;
+  const indexedSeqLen = index.indexedSeqs[0].seq.length;
   const deletionsByKey = new Map(); // `${start}:${len}` -> { start, len, count }
   const insertionsByPos = new Map(); // anchorPos -> Map(insSeq -> count)
+  const longDeletions = []; // { readIdx, start, len }
+  const longInsertions = []; // { readIdx, anchorPos, seq, len }
+  const softClips = []; // { readIdx, pos, side, clipLen, clipOut, fullPlasmidCut }
+  const anchorSvEvents = []; // { readIdx, kind, pos, size }
+  const cleanSpans = []; // { start, end, readLen }
+
+  const circularDist = (a, b) => {
+    const d = Math.abs(a - b);
+    return isCircular ? Math.min(d, L - d) : d;
+  };
 
   let mappedReads = 0;
   let unmappedReads = 0;
   let originSpanningReads = 0;
   let sumIdentity = 0;
+  const verifyStartMs = performance.now();
+  let lastProgressMs = 0;
+  let slowWarningEmitted = false;
 
   for (let i = 0; i < reads.length; i++) {
-    if (i % 32 === 0) {
-      signal?.throwIfAborted();
-      onProgress?.(0.2 + (i / Math.max(1, reads.length)) * 0.65, `Verifying read ${i + 1} / ${reads.length}…`);
+    signal?.throwIfAborted();
+    const now = performance.now();
+    if (i === 0 || (now - lastProgressMs) >= 1000) {
+      const elapsedMs = now - verifyStartMs;
+      const eta = formatEtaSuffix(elapsedMs, i, reads.length);
+      if (!slowWarningEmitted && i >= 4 && elapsedMs >= 2000) {
+        const estTotalSec = ((elapsedMs / 1000) / i) * reads.length;
+        if (estTotalSec >= 120) {
+          slowWarningEmitted = true;
+          warnings.push(
+            `Estimated verification time for ${reads.length.toLocaleString()} reads is ~${Math.ceil(estTotalSec / 60)} min; cancel anytime or subsample long reads for faster turnaround.`,
+          );
+        }
+      }
+      const slowNote = slowWarningEmitted ? ' — slow long-read run, Cancel to stop' : '';
+      onProgress?.(
+        0.2 + (i / Math.max(1, reads.length)) * 0.65,
+        `Verifying read ${(i + 1).toLocaleString()} / ${reads.length.toLocaleString()}${eta}${slowNote}…`,
+      );
+      lastProgressMs = now;
     }
     const read = reads[i];
-    const hit = alignSingleRead(read, index, { minSeedMatches: 2, bandWidth: 48 });
+    let readHasAnchorSv = false;
+    const hit = alignSingleRead(read, index, {
+      minSeedMatches: 2,
+      bandWidth: 48,
+      needMapq: false,
+      onAnchorSvs: (svs) => {
+        readHasAnchorSv = true;
+        for (const sv of svs) {
+          anchorSvEvents.push({ readIdx: i, kind: sv.kind, pos: sv.pos, size: sv.size });
+        }
+      },
+    });
     if (!hit) {
       unmappedReads += 1;
       continue;
@@ -1471,13 +1983,46 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     mappedReads += 1;
     sumIdentity += hit.identity;
     if (isCircular && hit.rawStart < L && hit.rawEnd > L) originSpanningReads += 1;
+    if (!readHasAnchorSv) {
+      cleanSpans.push({ start: hit.rawStart, end: hit.rawEnd, readLen: read.seq.length });
+    }
+
+    const alignedRefSpan = hit.rawEnd - hit.rawStart;
+    const fullPlasmidCut = isCircular
+      && alignedRefSpan >= L - 30
+      && circularDist(((hit.rawStart % L) + L) % L, (((hit.rawEnd - 1) % L) + L) % L) <= 15;
 
     // Walk exact CIGAR onto circular/linear pileup with strict quality filtering on bases & indels
     let rPos = hit.rawStart;
     let qPos = 0;
     const hasQuals = hit.quals !== null;
-    for (const [op, len] of hit.cigarOps) {
+    const nOps = hit.cigarOps.length;
+    for (let opIdx = 0; opIdx < nOps; opIdx++) {
+      const [op, len] = hit.cigarOps[opIdx];
       if (op === 4) {
+        if (len >= MIN_STRUCTURAL_CLIP) {
+          const isLead = opIdx === 0;
+          const isTrail = opIdx === nOps - 1;
+          if (isLead || isTrail) {
+            const rawEdge = isLead ? rPos : rPos - 1;
+            const edgePos = isCircular ? (((rawEdge % L) + L) % L) : Math.max(0, Math.min(L - 1, rawEdge));
+            const nearBoundary = edgePos < 10
+              || edgePos >= L - 10
+              || rawEdge < 10
+              || rawEdge >= indexedSeqLen - 10;
+            if (!nearBoundary) {
+              const side = isLead ? 'left' : 'right';
+              softClips.push({
+                readIdx: i,
+                pos: edgePos,
+                side,
+                clipLen: len,
+                clipOut: extractClipOut(hit.seq, qPos, len, side, 20),
+                fullPlasmidCut,
+              });
+            }
+          }
+        }
         qPos += len;
       } else if (op === 0 || op === 7 || op === 8) {
         for (let t = 0; t < len; t++) {
@@ -1502,20 +2047,43 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         // Require quality-passing flanking bases around deletion when base qualities exist
         let delQualOk = true;
         if (hasQuals) {
-          const qLeft = qPos > 0 ? hit.quals[qPos - 1] : null;
-          const qRight = qPos < hit.quals.length ? hit.quals[qPos] : null;
-          if ((qLeft !== null && qLeft < minBaseQual) || (qRight !== null && qRight < minBaseQual)) {
-            delQualOk = false;
+          if (len >= POOL_MIN_INDEL_LEN) {
+            // For long deletions, average up to 3 flanking bases on each side so a single low-Q base doesn't hide a structural deletion
+            let lSum = 0;
+            let lCnt = 0;
+            for (let k = Math.max(0, qPos - 3); k < qPos; k++) {
+              lSum += hit.quals[k];
+              lCnt += 1;
+            }
+            let rSum = 0;
+            let rCnt = 0;
+            for (let k = qPos; k < Math.min(hit.quals.length, qPos + 3); k++) {
+              rSum += hit.quals[k];
+              rCnt += 1;
+            }
+            if ((lCnt > 0 && lSum / lCnt < minBaseQual) || (rCnt > 0 && rSum / rCnt < minBaseQual)) {
+              delQualOk = false;
+            }
+          } else {
+            const qLeft = qPos > 0 ? hit.quals[qPos - 1] : null;
+            const qRight = qPos < hit.quals.length ? hit.quals[qPos] : null;
+            if ((qLeft !== null && qLeft < minBaseQual) || (qRight !== null && qRight < minBaseQual)) {
+              delQualOk = false;
+            }
           }
         }
         if (delQualOk) {
           const delStart = isCircular ? (((rPos % L) + L) % L) : rPos;
           const delLen = Math.min(len, isCircular ? L : Math.max(0, L - delStart));
           if (delStart >= 0 && delStart < L && delLen > 0) {
-            const key = `${delStart}:${delLen}`;
-            const cur = deletionsByKey.get(key);
-            if (cur) cur.count += 1;
-            else deletionsByKey.set(key, { start: delStart, len: delLen, count: 1 });
+            if (delLen >= POOL_MIN_INDEL_LEN) {
+              longDeletions.push({ readIdx: i, start: delStart, len: delLen });
+            } else {
+              const key = `${delStart}:${delLen}`;
+              const cur = deletionsByKey.get(key);
+              if (cur) cur.count += 1;
+              else deletionsByKey.set(key, { start: delStart, len: delLen, count: 1 });
+            }
             for (let t = 0; t < delLen; t++) {
               const p = isCircular ? ((delStart + t) % L) : (delStart + t);
               if (p >= 0 && p < L) depthArr[p] += 1;
@@ -1524,25 +2092,29 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
         }
         rPos += len;
       } else if (op === 1) {
-        // Require mean inserted base quality >= minBaseQual AND anchor base quality >= minBaseQual
+        // Require mean inserted base quality >= minBaseQual (and anchor base quality for short insertions)
         let insQualOk = true;
         if (hasQuals) {
           let sumQ = 0;
           for (let t = 0; t < len; t++) sumQ += hit.quals[qPos + t];
           const meanInsQ = sumQ / Math.max(1, len);
           const anchorQ = qPos > 0 ? hit.quals[qPos - 1] : meanInsQ;
-          if (meanInsQ < minBaseQual || anchorQ < minBaseQual) insQualOk = false;
+          if (meanInsQ < minBaseQual || (len < POOL_MIN_INDEL_LEN && anchorQ < minBaseQual)) insQualOk = false;
         }
         if (insQualOk) {
           const anchorPos = isCircular ? (((rPos - 1) % L) + L) % L : Math.max(0, Math.min(L - 1, rPos - 1));
           const insSeq = hit.seq.slice(qPos, qPos + len);
           if (insSeq.length > 0 && /^[ACGTN]+$/.test(insSeq)) {
-            let imap = insertionsByPos.get(anchorPos);
-            if (!imap) {
-              imap = new Map();
-              insertionsByPos.set(anchorPos, imap);
+            if (len >= POOL_MIN_INDEL_LEN) {
+              longInsertions.push({ readIdx: i, anchorPos, seq: insSeq, len });
+            } else {
+              let imap = insertionsByPos.get(anchorPos);
+              if (!imap) {
+                imap = new Map();
+                insertionsByPos.set(anchorPos, imap);
+              }
+              imap.set(insSeq, (imap.get(insSeq) || 0) + 1);
             }
-            imap.set(insSeq, (imap.get(insSeq) || 0) + 1);
             // Guarantee anchorPos was counted in insSpanDepth if insertion was preceded by non-M or sat at end
             const prevRefCoord = rPos - 1;
             const alreadySpanCounted = qPos > 0 && prevRefCoord < hit.rawEnd - 1 && (!hasQuals || hit.quals[qPos - 1] >= minBaseQual);
@@ -1667,8 +2239,73 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     });
   }
 
+  // Pool long deletions (>= 8 bp) by locus (±15 bp), seeding length sub-clusters by modal length first
+  const pooledDelAlleles = [];
+  if (longDeletions.length > 0) {
+    longDeletions.sort((a, b) => a.start - b.start);
+    const delLocusGroups = [];
+    for (const d of longDeletions) {
+      let target = null;
+      for (const lg of delLocusGroups) {
+        if (circularDist(d.start, lg.centerStart) <= 15) {
+          target = lg;
+          break;
+        }
+      }
+      if (target) target.items.push(d);
+      else delLocusGroups.push({ centerStart: d.start, items: [d] });
+    }
+    const delClusters = [];
+    for (const lg of delLocusGroups) {
+      const lenFreq = new Map();
+      for (const d of lg.items) {
+        lenFreq.set(d.len, (lenFreq.get(d.len) || 0) + 1);
+      }
+      lg.items.sort((a, b) => (lenFreq.get(b.len) - lenFreq.get(a.len)) || (b.len - a.len));
+      for (const d of lg.items) {
+        let target = null;
+        let bestDiff = Infinity;
+        for (const cl of delClusters) {
+          if (cl.locusGroup !== lg) continue;
+          const lenTol = Math.max(5, Math.round(cl.centerLen * 0.25));
+          const diff = Math.abs(d.len - cl.centerLen);
+          if (diff <= lenTol && diff < bestDiff && deletionsCanPool(refSeq, L, isCircular, d.start, d.len, cl.centerStart, cl.centerLen)) {
+            bestDiff = diff;
+            target = cl;
+          }
+        }
+        if (target) target.items.push(d);
+        else delClusters.push({ locusGroup: lg, centerStart: d.start, centerLen: d.len, items: [d] });
+      }
+    }
+    for (const cl of delClusters) {
+      const byRead = new Map();
+      for (const item of cl.items) {
+        if (!byRead.has(item.readIdx)) byRead.set(item.readIdx, item);
+      }
+      const uniqueItems = [...byRead.values()];
+      const startFreq = new Map();
+      const lens = [];
+      for (const item of uniqueItems) {
+        startFreq.set(item.start, (startFreq.get(item.start) || 0) + 1);
+        lens.push(item.len);
+      }
+      let modalStart = uniqueItems[0].start;
+      let modalStartCnt = 0;
+      for (const [st, cnt] of startFreq.entries()) {
+        if (cnt > modalStartCnt) {
+          modalStartCnt = cnt;
+          modalStart = st;
+        }
+      }
+      lens.sort((a, b) => a - b);
+      const medLen = lens[Math.floor(lens.length / 2)];
+      pooledDelAlleles.push({ start: modalStart, len: medLen, count: uniqueItems.length });
+    }
+  }
+
   // Evaluate complete deletion alleles (supports circular origin-spanning deletions; consensus >50% decoupled from reporting)
-  const sortedDelAlleles = [...deletionsByKey.values()].sort((a, b) => (a.start - b.start) || (b.count - a.count));
+  const sortedDelAlleles = [...deletionsByKey.values(), ...pooledDelAlleles].sort((a, b) => (a.start - b.start) || (b.count - a.count));
   const consensusDeletedPos = new Uint8Array(L);
   const pushLinearDelVariant = (segStart, segEnd, avgDepth, altCount, altFrac) => {
     const segLen = segEnd - segStart;
@@ -1734,20 +2371,20 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     }
   }
 
-  // Evaluate complete insertion alleles (quality-filtered, junction-spanning denominator; consensus >50% decoupled from reporting)
+  // Evaluate complete short insertion alleles (quality-filtered, junction-spanning denominator; consensus >50% decoupled from reporting)
+  const appliedInsertionAnchors = new Set();
   for (const [anchorPos, imap] of insertionsByPos.entries()) {
     const refBase = refSeq[anchorPos];
     const sortedIns = [...imap.entries()].sort((a, b) => b[1] - a[1]);
-    let appliedToConsensus = false;
     for (const [insSeq, cnt] of sortedIns) {
       const denom = Math.max(insSpanDepth[anchorPos], cnt);
       if (denom < minDepth) continue;
       const altFrac = Math.min(1, cnt / denom);
 
       // Apply insertion to consensus whenever it is the strict majority (>50%), independent of minAltFraction
-      if (!appliedToConsensus && altFrac > 0.5 && consensusChars[anchorPos] !== '') {
+      if (!appliedInsertionAnchors.has(anchorPos) && altFrac > 0.5 && consensusChars[anchorPos] !== '') {
         consensusChars[anchorPos] = `${consensusChars[anchorPos]}${insSeq}`;
-        appliedToConsensus = true;
+        appliedInsertionAnchors.add(anchorPos);
       }
 
       if (altFrac >= minAltFraction && passesMinAltCount(cnt, altFrac)) {
@@ -1768,6 +2405,518 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     }
   }
 
+  const structuralAlerts = [];
+
+  // Pool long insertions (>= 8 bp) by anchor locus (±15 bp), preserving independently supported exact haplotypes before assigning noisy reads
+  if (longInsertions.length > 0) {
+    longInsertions.sort((a, b) => a.anchorPos - b.anchorPos);
+    const insClusters = [];
+    for (const ins of longInsertions) {
+      let target = null;
+      for (const cl of insClusters) {
+        if (circularDist(ins.anchorPos, cl.centerPos) <= 15) {
+          target = cl;
+          break;
+        }
+      }
+      if (target) {
+        target.items.push(ins);
+      } else {
+        insClusters.push({ centerPos: ins.anchorPos, items: [ins] });
+      }
+    }
+    for (const cl of insClusters) {
+      signal?.throwIfAborted();
+      // Keep the longest insertion per read at this locus so a fragmented sub-indel does not shadow the full allele
+      const byRead = new Map();
+      for (const item of cl.items) {
+        const prev = byRead.get(item.readIdx);
+        if (!prev || item.len > prev.len) byRead.set(item.readIdx, item);
+      }
+      const locusItems = [...byRead.values()];
+
+      // 1) Group exact reference-normalized haplotypes first so closely related supported alleles never merge
+      const exactGroups = [];
+      for (const item of locusItems) {
+        let matched = null;
+        for (const eg of exactGroups) {
+          if (
+            item.len === eg.seedSeq.length
+            && insertionHaplotypeDistance(refSeq, L, isCircular, item.anchorPos, item.seq, eg.seedAnchor, eg.seedSeq, 0) === 0
+          ) {
+            matched = eg;
+            break;
+          }
+        }
+        if (matched) matched.items.push(item);
+        else exactGroups.push({ seedAnchor: item.anchorPos, seedSeq: item.seq, items: [item] });
+      }
+
+      const locusPosFreq = new Map();
+      for (const item of locusItems) {
+        locusPosFreq.set(item.anchorPos, (locusPosFreq.get(item.anchorPos) || 0) + 1);
+      }
+      let locusModalAnchor = locusItems[0].anchorPos;
+      let locusModalCnt = 0;
+      for (const [ap, cnt] of locusPosFreq.entries()) {
+        if (cnt > locusModalCnt) {
+          locusModalCnt = cnt;
+          locusModalAnchor = ap;
+        }
+      }
+      const locusSpanDepth = Math.max(insSpanDepth[locusModalAnchor], locusItems.length);
+      const exactSeedMinCount = 2;
+      const exactSeedMinFrac = minAltFraction * 0.5;
+
+      exactGroups.sort((a, b) => (
+        (b.items.length - a.items.length)
+        || (b.seedSeq.length - a.seedSeq.length)
+        || a.seedSeq.localeCompare(b.seedSeq)
+      ));
+
+      const seqGroups = [];
+      const remainingItems = [];
+      for (const eg of exactGroups) {
+        if (eg.items.length >= exactSeedMinCount && (eg.items.length / locusSpanDepth) >= exactSeedMinFrac) {
+          // Collapse homopolymer-slippage copies into an already-accepted exact seed rather than splitting one allele
+          let homoTarget = null;
+          for (const grp of seqGroups) {
+            if (insertionHomopolymerEqual(refSeq, L, isCircular, eg.seedAnchor, eg.seedSeq, grp.seedAnchor, grp.seedSeq)) {
+              homoTarget = grp;
+              break;
+            }
+          }
+          if (homoTarget) {
+            for (const it of eg.items) homoTarget.items.push(it);
+            homoTarget.mergedHomopolymer = true;
+          } else {
+            seqGroups.push({
+              seedAnchor: eg.seedAnchor,
+              seedSeq: eg.seedSeq,
+              topExactCount: eg.items.length,
+              mergedHomopolymer: false,
+              items: [...eg.items],
+            });
+          }
+        } else {
+          for (const it of eg.items) remainingItems.push(it);
+        }
+      }
+
+      const remLenFreq = new Map();
+      for (const item of remainingItems) {
+        remLenFreq.set(item.len, (remLenFreq.get(item.len) || 0) + 1);
+      }
+      remainingItems.sort((a, b) => (
+        (remLenFreq.get(b.len) - remLenFreq.get(a.len))
+        || (b.len - a.len)
+        || a.seq.localeCompare(b.seq)
+      ));
+
+      for (const item of remainingItems) {
+        let bestGroup = null;
+        let bestDist = Infinity;
+        for (const grp of seqGroups) {
+          const maxLen = Math.max(item.len, grp.seedSeq.length);
+          const maxDist = Math.max(2, Math.floor(maxLen * 0.30));
+          const dist = insertionHaplotypeDistance(
+            refSeq,
+            L,
+            isCircular,
+            item.anchorPos,
+            item.seq,
+            grp.seedAnchor,
+            grp.seedSeq,
+            maxDist,
+          );
+          if (dist <= maxDist && dist < bestDist) {
+            bestDist = dist;
+            bestGroup = grp;
+          }
+        }
+        if (bestGroup) {
+          bestGroup.items.push(item);
+        } else {
+          seqGroups.push({ seedAnchor: item.anchorPos, seedSeq: item.seq, items: [item] });
+        }
+      }
+
+      seqGroups.sort((a, b) => b.items.length - a.items.length);
+      let reportedAnyGroup = false;
+
+      for (const grp of seqGroups) {
+        const uniqueItems = grp.items;
+        const posFreq = new Map();
+        const lens = [];
+        for (const item of uniqueItems) {
+          posFreq.set(item.anchorPos, (posFreq.get(item.anchorPos) || 0) + 1);
+          lens.push(item.len);
+        }
+        let modalAnchor = uniqueItems[0].anchorPos;
+        let modalAnchorCnt = 0;
+        for (const [ap, cnt] of posFreq.entries()) {
+          if (cnt > modalAnchorCnt) {
+            modalAnchorCnt = cnt;
+            modalAnchor = ap;
+          }
+        }
+        let repSeq;
+        if (grp.mergedHomopolymer && grp.topExactCount >= 2) {
+          modalAnchor = grp.seedAnchor;
+          repSeq = grp.seedSeq;
+        } else {
+          lens.sort((a, b) => a - b);
+          const medianLen = lens[Math.floor(lens.length / 2)];
+          const grpLenFreq = new Map();
+          for (const l of lens) {
+            grpLenFreq.set(l, (grpLenFreq.get(l) || 0) + 1);
+          }
+          let modalLen = medianLen;
+          let modalLenCnt = 0;
+          for (const [l, cnt] of grpLenFreq.entries()) {
+            if (cnt > modalLenCnt || (cnt === modalLenCnt && Math.abs(l - medianLen) < Math.abs(modalLen - medianLen))) {
+              modalLenCnt = cnt;
+              modalLen = l;
+            }
+          }
+          const repLen = modalLenCnt >= 2 ? modalLen : medianLen;
+          const exactMed = uniqueItems.filter((item) => item.len === repLen);
+          if (exactMed.length >= 2) {
+            // Normalize shifted anchors into modalAnchor's frame before column-wise majority consensus
+            const alignedSeqs = exactMed.map((item) => shiftInsertionToAnchor(
+              refSeq,
+              L,
+              isCircular,
+              item.anchorPos,
+              item.seq,
+              modalAnchor,
+            ));
+            const chars = new Array(repLen);
+            for (let k = 0; k < repLen; k++) {
+              const counts = [0, 0, 0, 0];
+              for (const seq of alignedSeqs) {
+                const b = BASE_TO_2BIT[seq.charCodeAt(k)];
+                if (b >= 0) counts[b] += 1;
+              }
+              let bestB = 0;
+              for (let b = 1; b < 4; b++) {
+                if (counts[b] > counts[bestB]) bestB = b;
+              }
+              chars[k] = counts[bestB] > 0 ? LETTERS[bestB] : alignedSeqs[0][k];
+            }
+            repSeq = chars.join('');
+          } else if (exactMed.length === 1) {
+            repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, exactMed[0].anchorPos, exactMed[0].seq, modalAnchor);
+          } else {
+            let bestItem = uniqueItems[0];
+            let bestDiff = Math.abs(bestItem.len - repLen);
+            for (const item of uniqueItems) {
+              const diff = Math.abs(item.len - repLen);
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                bestItem = item;
+              }
+            }
+            repSeq = shiftInsertionToAnchor(refSeq, L, isCircular, bestItem.anchorPos, bestItem.seq, modalAnchor);
+          }
+        }
+
+        const cnt = uniqueItems.length;
+        const denom = Math.max(insSpanDepth[modalAnchor], cnt);
+        if (denom < minDepth) continue;
+        const altFrac = Math.min(1, cnt / denom);
+        const refBase = refSeq[modalAnchor];
+
+        if (!appliedInsertionAnchors.has(modalAnchor) && altFrac > 0.5 && consensusChars[modalAnchor] !== '') {
+          consensusChars[modalAnchor] = `${consensusChars[modalAnchor]}${repSeq}`;
+          appliedInsertionAnchors.add(modalAnchor);
+        }
+
+        if (altFrac >= minAltFraction && passesMinAltCount(cnt, altFrac)) {
+          reportedAnyGroup = true;
+          variants.push({
+            pos: modalAnchor + 1,
+            start: modalAnchor,
+            end: modalAnchor + 1,
+            type: 'INS',
+            ref: refBase,
+            alt: `${refBase}${repSeq}`,
+            lengthDelta: repSeq.length,
+            depth: denom,
+            altCount: cnt,
+            altFraction: altFrac,
+            features: featuresForSpan(modalAnchor, modalAnchor + 1),
+          });
+        }
+      }
+
+      // If multiple sub-threshold alleles at this locus collectively exceed minAltFraction, alert without altering consensus
+      if (!reportedAnyGroup && locusSpanDepth >= minDepth) {
+        const totalCnt = locusItems.length;
+        const totalFrac = Math.min(1, totalCnt / locusSpanDepth);
+        if (totalFrac >= minAltFraction && passesMinAltCount(totalCnt, totalFrac)) {
+          const allLens = locusItems.map((it) => it.len).sort((a, b) => a - b);
+          const medInsLen = allLens[Math.floor(allLens.length / 2)];
+          structuralAlerts.push({
+            pos: locusModalAnchor + 1,
+            start: locusModalAnchor,
+            side: 'ins',
+            kind: 'MIXED_INS',
+            clipCount: totalCnt,
+            depth: locusSpanDepth,
+            clipFraction: totalFrac,
+            medianClipLength: medInsLen,
+            estimatedSize: medInsLen,
+            features: featuresForSpan(locusModalAnchor, Math.min(L, locusModalAnchor + 1)),
+          });
+          warnings.push(
+            `Insertions of different sequence at ${ref.name}:${locusModalAnchor + 1} in ${totalCnt}/${locusSpanDepth} reads (${(totalFrac * 100).toFixed(0)}%, no single allele ≥ ${(minAltFraction * 100).toFixed(0)}%).`,
+          );
+        }
+      }
+    }
+  }
+
+  // Pool anchor-diagonal split SV signals (large insertions/deletions exceeding the DP band)
+  const countCleanSpanning = (pos, minReadLen) => {
+    const margin = 40;
+    let count = 0;
+    for (let idx = 0; idx < cleanSpans.length; idx++) {
+      const sp = cleanSpans[idx];
+      if (sp.readLen < minReadLen) continue;
+      if (sp.start + margin <= pos && sp.end - margin >= pos) {
+        count += 1;
+      } else if (isCircular && sp.start + margin <= pos + L && sp.end - margin >= pos + L) {
+        count += 1;
+      }
+    }
+    return count;
+  };
+
+  if (anchorSvEvents.length > 0) {
+    for (const kind of ['INS', 'DEL']) {
+      const kindEvents = anchorSvEvents
+        .filter((e) => e.kind === kind)
+        .sort((a, b) => (a.pos - b.pos) || (a.size - b.size));
+      const svClusters = [];
+      for (const ev of kindEvents) {
+        let target = null;
+        for (const cl of svClusters) {
+          const sizeTol = Math.max(25, Math.round(cl.centerSize * 0.30));
+          if (circularDist(ev.pos, cl.centerPos) <= 35 && Math.abs(ev.size - cl.centerSize) <= sizeTol) {
+            target = cl;
+            break;
+          }
+        }
+        if (target) {
+          target.items.push(ev);
+        } else {
+          svClusters.push({ centerPos: ev.pos, centerSize: ev.size, items: [ev] });
+        }
+      }
+      for (const cl of svClusters) {
+        const byRead = new Map();
+        for (const item of cl.items) {
+          if (!byRead.has(item.readIdx)) byRead.set(item.readIdx, item);
+        }
+        const uniqueItems = [...byRead.values()];
+        const supportCount = uniqueItems.length;
+        if (supportCount < Math.max(minDepth, 3)) continue;
+
+        const sizes = uniqueItems.map((it) => it.size).sort((a, b) => a - b);
+        const medSize = sizes[Math.floor(sizes.length / 2)];
+        const posFreq = new Map();
+        for (const item of uniqueItems) {
+          posFreq.set(item.pos, (posFreq.get(item.pos) || 0) + 1);
+        }
+        let modalPos = uniqueItems[0].pos;
+        let modalCnt = 0;
+        for (const [p, cnt] of posFreq.entries()) {
+          if (cnt > modalCnt) {
+            modalCnt = cnt;
+            modalPos = p;
+          }
+        }
+
+        const minSpanReadLen = kind === 'INS' ? medSize + 80 : 100;
+        const refSpan = countCleanSpanning(modalPos, minSpanReadLen);
+        const denom = Math.max(supportCount, refSpan + supportCount);
+        const supportFraction = supportCount / denom;
+        if (denom < minDepth || supportFraction < minAltFraction) continue;
+
+        const explainedByIndel = variants.some(
+          (v) => v.type === kind
+            && circularDist(v.start, modalPos) <= 40
+            && Math.abs(Math.abs(v.lengthDelta) - medSize) <= Math.max(25, medSize * 0.4),
+        );
+        if (explainedByIndel) continue;
+
+        structuralAlerts.push({
+          pos: modalPos + 1,
+          start: modalPos,
+          side: kind === 'INS' ? 'ins' : 'del',
+          kind: kind === 'INS' ? 'ANCHOR_INS' : 'ANCHOR_DEL',
+          clipCount: supportCount,
+          depth: denom,
+          clipFraction: supportFraction,
+          medianClipLength: medSize,
+          estimatedSize: medSize,
+          features: featuresForSpan(modalPos, Math.min(L, modalPos + 1)),
+        });
+        warnings.push(
+          `Structural discrepancy (${kind === 'INS' ? 'insertion' : 'deletion'} ~${medSize} bp) at ${ref.name}:${modalPos + 1} (${supportCount}/${denom} spanning reads, ${(supportFraction * 100).toFixed(0)}%).`,
+        );
+      }
+    }
+  }
+
+  // Detect localized soft-clip breakpoint pile-ups (requiring excess over background, clip-sequence agreement, and global adapter exclusion)
+  if (softClips.length > 0) {
+    for (const side of ['left', 'right']) {
+      const sideClips = softClips.filter((c) => c.side === side).sort((a, b) => a.pos - b.pos);
+      const totalSideReads = new Set(sideClips.map((c) => c.readIdx)).size;
+      const clipClusters = [];
+      for (const sc of sideClips) {
+        let target = null;
+        for (const cl of clipClusters) {
+          if (circularDist(sc.pos, cl.centerPos) <= 3) {
+            target = cl;
+            break;
+          }
+        }
+        if (target) target.items.push(sc);
+        else clipClusters.push({ centerPos: sc.pos, items: [sc] });
+      }
+      for (const cl of clipClusters) {
+        signal?.throwIfAborted();
+        const byRead = new Map();
+        for (const item of cl.items) {
+          if (!byRead.has(item.readIdx)) byRead.set(item.readIdx, item);
+        }
+        const uniqueItems = [...byRead.values()];
+        const clipCount = uniqueItems.length;
+        if (clipCount < Math.max(minDepth, 3)) continue;
+
+        // Exclude restriction-cut linearized plasmid adapters where full-length reads wrap to the same cut locus
+        const fullCutReads = uniqueItems.filter((it) => it.fullPlasmidCut).length;
+        if (fullCutReads / clipCount >= 0.75) continue;
+
+        // Require stacking clearly above background random read-end clipping
+        const bgClips = Math.max(0, totalSideReads - clipCount);
+        if (bgClips > 2) {
+          const expected = (bgClips * 7) / Math.max(1, L);
+          const minStack = Math.max(minDepth, 4, Math.ceil(expected + 4 * Math.sqrt(Math.max(expected, 1)) + 2));
+          if (clipCount < minStack) continue;
+        }
+
+        // Aggregate identical clipped sequences and bound representative search so high-depth breakpoints stay linear
+        const seqCounts = new Map();
+        for (const item of uniqueItems) {
+          seqCounts.set(item.clipOut, (seqCounts.get(item.clipOut) || 0) + 1);
+        }
+        const rankedSeqs = [...seqCounts.entries()].sort((a, b) => b[1] - a[1]);
+        const maxRepCandidates = Math.min(16, rankedSeqs.length);
+        const maxComparePeers = Math.min(128, rankedSeqs.length);
+        let bestRepSeq = rankedSeqs[0][0];
+        let bestSampleScore = 0;
+        for (let a = 0; a < maxRepCandidates; a++) {
+          const candSeq = rankedSeqs[a][0];
+          let score = rankedSeqs[a][1];
+          for (let b = 0; b < maxComparePeers; b++) {
+            if (a === b) continue;
+            if (clipOutSimilarity(candSeq, rankedSeqs[b][0]) >= 0.68) {
+              score += rankedSeqs[b][1];
+            }
+          }
+          if (score > bestSampleScore) {
+            bestSampleScore = score;
+            bestRepSeq = candSeq;
+          }
+        }
+        let bestAgreeCount = 0;
+        for (let idx = 0; idx < rankedSeqs.length; idx++) {
+          if ((idx & 255) === 0) signal?.throwIfAborted();
+          const [seq, count] = rankedSeqs[idx];
+          if (seq === bestRepSeq || clipOutSimilarity(bestRepSeq, seq) >= 0.68) {
+            bestAgreeCount += count;
+          }
+        }
+        if (bestAgreeCount < Math.max(minDepth, 3) || (bestAgreeCount / clipCount) < 0.65) continue;
+
+        const posFreq = new Map();
+        const clipLens = [];
+        for (const item of uniqueItems) {
+          posFreq.set(item.pos, (posFreq.get(item.pos) || 0) + 1);
+          clipLens.push(item.clipLen);
+        }
+        let modalPos = uniqueItems[0].pos;
+        let modalCnt = 0;
+        for (const [p, cnt] of posFreq.entries()) {
+          if (cnt > modalCnt) {
+            modalCnt = cnt;
+            modalPos = p;
+          }
+        }
+
+        // Exclude global untrimmed adapters (same clipped sequence appearing at multiple distant positions)
+        const adapterLimit = Math.max(3, Math.floor(bestAgreeCount * 0.5));
+        const distantMatchingReads = new Set();
+        const adapterSimCache = new Map();
+        for (let idx = 0; idx < sideClips.length; idx++) {
+          if ((idx & 255) === 0) signal?.throwIfAborted();
+          const other = sideClips[idx];
+          if (circularDist(other.pos, modalPos) <= 15) continue;
+          let matched = adapterSimCache.get(other.clipOut);
+          if (matched === undefined) {
+            matched = other.clipOut === bestRepSeq || clipOutSimilarity(bestRepSeq, other.clipOut) >= 0.62;
+            adapterSimCache.set(other.clipOut, matched);
+          }
+          if (matched) {
+            distantMatchingReads.add(other.readIdx);
+            if (distantMatchingReads.size >= adapterLimit) break;
+          }
+        }
+        if (distantMatchingReads.size >= adapterLimit) continue;
+
+        const localDepth = Math.max(depthArr[modalPos], bestAgreeCount);
+        const clipFraction = bestAgreeCount / localDepth;
+        const minClipFrac = Math.min(minAltFraction, MIN_STRUCTURAL_CLIP_FRACTION);
+        if (localDepth < minDepth || clipFraction < minClipFrac) continue;
+        const explainedByIndel = variants.some(
+          (v) => (v.type === 'INS' || v.type === 'DEL') && circularDist(v.start, modalPos) <= 30,
+        ) || structuralAlerts.some(
+          (a) => circularDist(a.start, modalPos) <= 35,
+        );
+        if (explainedByIndel) continue;
+
+        clipLens.sort((a, b) => a - b);
+        const medianClipLength = clipLens[Math.floor(clipLens.length / 2)];
+        structuralAlerts.push({
+          pos: modalPos + 1,
+          start: modalPos,
+          side,
+          kind: 'SOFT_CLIP',
+          clipCount: bestAgreeCount,
+          depth: localDepth,
+          clipFraction,
+          medianClipLength,
+          estimatedSize: null,
+          features: featuresForSpan(modalPos, Math.min(L, modalPos + 1)),
+        });
+        warnings.push(
+          `Structural discrepancy signal at ${ref.name}:${modalPos + 1} (${side} soft-clip pile-up in ${bestAgreeCount}/${localDepth} reads, ${(clipFraction * 100).toFixed(0)}%, median clip ${medianClipLength} bp).`,
+        );
+      }
+    }
+  }
+  structuralAlerts.sort((a, b) => a.pos - b.pos);
+
+  if (mappedReads > 0 && unmappedReads > 0 && (unmappedReads / reads.length) >= 0.5) {
+    warnings.push(
+      `${unmappedReads.toLocaleString()} of ${reads.length.toLocaleString()} reads (${((unmappedReads / reads.length) * 100).toFixed(1)}%) did not map to ${ref.name}.`,
+    );
+  }
+
   variants.sort((a, b) => (a.pos - b.pos) || a.type.localeCompare(b.type));
 
   const consensusSeq = consensusChars.join('');
@@ -1776,7 +2925,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
   const breadth1x = (covered1x / L) * 100;
   const meanDepth = sumDepth / L;
 
-  let verdict = 'PASS — Exact match';
+  let verdict = 'PASS — Consensus matches reference (SNPs, indels & read-spanned SVs)';
   if (mappedReads === 0) {
     verdict = 'NO MAPPED READS';
   } else if (dropoutRegions.length > 0 && variants.length > 0) {
@@ -1785,6 +2934,8 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     verdict = `VARIANTS FOUND (${variants.length} discrepancy(ies))`;
   } else if (dropoutRegions.length > 0) {
     verdict = `INCOMPLETE COVERAGE (${coveredPct.toFixed(1)}% ≥ ${minDepth}×)`;
+  } else if (structuralAlerts.length > 0) {
+    verdict = `STRUCTURAL DISCREPANCY (${structuralAlerts.length} signal(s))`;
   } else if (!consensusMatchesRef) {
     verdict = 'CONSENSUS DIVERGENT (sub-threshold alternate majority)';
   }
@@ -1852,6 +3003,7 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     coveredMinDepthPct: coveredPct,
     variants,
     dropoutRegions,
+    structuralAlerts,
     profile,
     consensusLength: consensusSeq.length,
     consensusFasta,
