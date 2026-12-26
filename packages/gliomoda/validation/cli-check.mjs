@@ -179,7 +179,7 @@ try {
   assert.notEqual(corruptSc.status, 0, 'self-check must exit non-zero when an asset checksum is corrupt');
   const corruptScJson = JSON.parse(corruptSc.stdout);
   assert.equal(corruptScJson.ok, false);
-  const badAsset = corruptScJson.preprocessAssets.find((a) => a.id === 'sri24-template');
+  const badAsset = corruptScJson.preprocessAssets.find((a) => a.filename === 'atlastImage.nii.gz');
   assert.equal(badAsset?.present, false);
   assert.match(badAsset?.error ?? '', /checksum/i);
 
