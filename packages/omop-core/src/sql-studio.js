@@ -96,6 +96,7 @@ const STRICT_NUM_STR_RE = /^[+-]?(?:(?:0|[1-9]\d*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE_BIGINT = -MAX_SAFE_BIGINT;
 const SET_OP_BRANCH_ROW_CAP = 500_000;
+const TEXT_COLLATOR = new Intl.Collator('en-US');
 
 /**
  * Substitute OHDSI SqlRender `@param` placeholders cleanly (stripping schema prefixes
@@ -260,21 +261,35 @@ function isStrictNumVal(val) {
   return false;
 }
 
-function compareSortValues(a, b) {
-  const aNull = isSqlNull(a);
-  const bNull = isSqlNull(b);
-  if (aNull && bNull) return 0;
-  if (aNull) return 1;
-  if (bNull) return -1;
-  if (isSafeIntVal(a) && isSafeIntVal(b)) {
+function compareNonNullSortValues(a, b, { forceText = false } = {}) {
+  if (!forceText && isSafeIntVal(a) && isSafeIntVal(b)) {
     const ba = BigInt(typeof a === 'number' ? a : a.trim());
     const bb = BigInt(typeof b === 'number' ? b : b.trim());
     return ba < bb ? -1 : ba > bb ? 1 : 0;
   }
-  if (isStrictNumVal(a) && isStrictNumVal(b)) {
-    return Number(a) - Number(b);
+  if (!forceText && isStrictNumVal(a) && isStrictNumVal(b)) {
+    const na = Number(a);
+    const nb = Number(b);
+    return na < nb ? -1 : na > nb ? 1 : 0;
   }
-  return String(a).localeCompare(String(b));
+  return TEXT_COLLATOR.compare(String(a), String(b));
+}
+
+function canonicalValueKey(val, forceText = false) {
+  if (isSqlNull(val)) return '\u0000';
+  const s = typeof val === 'string' ? val.trim() : String(val);
+  if (!forceText) {
+    if (isSafeIntVal(val)) {
+      return `N:${BigInt(typeof val === 'number' ? val : s).toString()}`;
+    }
+    if (isStrictNumVal(val)) {
+      const n = Number(s);
+      if (Object.is(n, -0)) return 'N:0';
+      if (Number.isSafeInteger(n)) return `N:${n}`;
+      return `N:${n}`;
+    }
+  }
+  return `S:${s}`;
 }
 
 function not3(v) {
@@ -711,16 +726,17 @@ function computeMinMax(vals, fn, colRef) {
   let best = String(vals[0]);
   for (let i = 1; i < vals.length; i += 1) {
     const cur = String(vals[i]);
-    if (fn === 'MIN' ? cur < best : cur > best) best = cur;
+    const cmp = TEXT_COLLATOR.compare(cur, best);
+    if (fn === 'MIN' ? cmp < 0 : cmp > 0) best = cur;
   }
   return best;
 }
 
-function rowRecordKey(vals) {
-  return vals.map(v => (v === null || v === undefined ? '\u0000' : String(v))).join('\u0001');
+function rowRecordKey(vals, colTextFlags = null) {
+  return vals.map((v, idx) => canonicalValueKey(v, Boolean(colTextFlags?.[idx]))).join('\u0001');
 }
 
-function combineSetRecords(left, op, right) {
+function combineSetRecords(left, op, right, colTextFlags) {
   if (op === 'UNION ALL') {
     return [...left, ...right];
   }
@@ -728,7 +744,7 @@ function combineSetRecords(left, op, right) {
     const seen = new Set();
     const out = [];
     for (const rec of [...left, ...right]) {
-      const k = rowRecordKey(rec.vals);
+      const k = rowRecordKey(rec.vals, colTextFlags);
       if (seen.has(k)) continue;
       seen.add(k);
       out.push(rec);
@@ -738,13 +754,13 @@ function combineSetRecords(left, op, right) {
   if (op === 'INTERSECT' || op === 'INTERSECT ALL') {
     const counts = new Map();
     for (const rec of right) {
-      const k = rowRecordKey(rec.vals);
+      const k = rowRecordKey(rec.vals, colTextFlags);
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
     const seen = new Set();
     const out = [];
     for (const rec of left) {
-      const k = rowRecordKey(rec.vals);
+      const k = rowRecordKey(rec.vals, colTextFlags);
       const rem = counts.get(k) ?? 0;
       if (rem <= 0) continue;
       if (op === 'INTERSECT') {
@@ -760,13 +776,13 @@ function combineSetRecords(left, op, right) {
   if (op === 'EXCEPT' || op === 'EXCEPT ALL') {
     const counts = new Map();
     for (const rec of right) {
-      const k = rowRecordKey(rec.vals);
+      const k = rowRecordKey(rec.vals, colTextFlags);
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
     const seen = new Set();
     const out = [];
     for (const rec of left) {
-      const k = rowRecordKey(rec.vals);
+      const k = rowRecordKey(rec.vals, colTextFlags);
       const rem = counts.get(k) ?? 0;
       if (op === 'EXCEPT ALL') {
         if (rem > 0) {
@@ -982,11 +998,12 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
       throw new Error(`Unknown JOIN key column "${rightKeyCol}" in table "${rightRef.tblName}".`);
     }
     const rIdx = rightColMap.get(rightKeyCol);
+    const joinForceText = isTextColumnRef(leftKeyRef) || isTextColumnRef(rightKeyCol);
     const indexMap = new Map();
     for (const rr of rightTable.rows) {
       const k = rr[rIdx];
-      if (k === null || k === undefined) continue;
-      const ks = String(k);
+      if (isSqlNull(k)) continue;
+      const ks = canonicalValueKey(k, joinForceText);
       let bucket = indexMap.get(ks);
       if (!bucket) {
         bucket = [];
@@ -998,7 +1015,7 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
     const joined = [];
     for (const tup of workingTuples) {
       const lk = leftResolver(tup, leftKeyRef);
-      const matchesRight = lk !== null && lk !== undefined ? indexMap.get(String(lk)) : null;
+      const matchesRight = !isSqlNull(lk) ? indexMap.get(canonicalValueKey(lk, joinForceText)) : null;
       if (matchesRight && matchesRight.length) {
         for (const rr of matchesRight) {
           joined.push([...tup, rr]);
@@ -1057,6 +1074,10 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
   });
 
   const headers = selectItems.map(it => it.alias);
+  const colTextFlags = selectItems.map(it => (
+    (it.kind === 'col' && isTextColumnRef(it.expr))
+    || (it.kind === 'agg' && (it.fn === 'MIN' || it.fn === 'MAX') && isTextColumnRef(it.arg))
+  ));
   const countColIndices = new Set(
     selectItems
       .map((it, idx) => (it.kind === 'agg' && it.fn === 'COUNT' ? idx : -1))
@@ -1108,10 +1129,11 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
   let havingBlockedSmallGroups = 0;
 
   if (hasAgg) {
+    const groupTextFlags = groupCols.map(g => isTextColumnRef(g));
     const groups = new Map();
     for (const tup of workingTuples) {
       const key = groupCols.length
-        ? groupCols.map(g => String(getField(tup, g) ?? '\u0000')).join('\u0001')
+        ? groupCols.map((g, gi) => canonicalValueKey(getField(tup, g), groupTextFlags[gi])).join('\u0001')
         : '__ALL__';
       let bucket = groups.get(key);
       if (!bucket) {
@@ -1133,10 +1155,11 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
           if (it.arg === '*') {
             outVals[colIdx] = bucket.length;
           } else if (it.distinct) {
+            const argIsText = isTextColumnRef(it.arg);
             const s = new Set();
             for (const r of bucket) {
               const v = getField(r, it.arg);
-              if (v !== null && v !== undefined && v !== '') s.add(String(v));
+              if (!isSqlNull(v)) s.add(canonicalValueKey(v, argIsText));
             }
             outVals[colIdx] = s.size;
             if (s.size > 0 && s.size < minGroupCount) minGroupCount = s.size;
@@ -1190,7 +1213,7 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
   if (isDistinct) {
     const seen = new Set();
     resultRecords = resultRecords.filter(rec => {
-      const k = rec.vals.map(v => String(v ?? '\u0000')).join('\u0001');
+      const k = rowRecordKey(rec.vals, colTextFlags);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
@@ -1205,11 +1228,22 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
       if (colIdx < 0) {
         throw new Error(`Unknown ORDER BY column or expression: "${rawKey}"`);
       }
-      return { colIdx, desc: (m[2] ?? 'ASC').toUpperCase() === 'DESC' };
+      return {
+        colIdx,
+        desc: (m[2] ?? 'ASC').toUpperCase() === 'DESC',
+        forceText: colTextFlags[colIdx] || isTextColumnRef(rawKey),
+      };
     });
     resultRecords.sort((a, b) => {
-      for (const { colIdx, desc } of specs) {
-        const cmp = compareSortValues(a.vals[colIdx], b.vals[colIdx]);
+      for (const { colIdx, desc, forceText } of specs) {
+        const av = a.vals[colIdx];
+        const bv = b.vals[colIdx];
+        const aNull = isSqlNull(av);
+        const bNull = isSqlNull(bv);
+        if (aNull && bNull) continue;
+        if (aNull) return 1;
+        if (bNull) return -1;
+        const cmp = compareNonNullSortValues(av, bv, { forceText });
         if (cmp !== 0) return desc ? -cmp : cmp;
       }
       return 0;
@@ -1243,6 +1277,7 @@ function executeSingleSelect(tables, rawSql, { maxRows = 5000, minCellCount = 0 
 
   return {
     headers,
+    colTextFlags,
     rows,
     records: sliced,
     suppressedRowFlags,
@@ -1302,6 +1337,9 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
     throw new Error('UNION, INTERSECT and EXCEPT on grouped/aggregate queries require minCellCount = 0; use UNION ALL or run each SELECT separately.');
   }
 
+  // If a column is text in any branch, treat it as text across set ops and ORDER BY
+  const colTextFlags = first.headers.map((_, idx) => branchResults.some(b => b.colTextFlags[idx]));
+
   // Evaluate INTERSECT first (standard SQL precedence), then UNION/EXCEPT left-to-right
   const stageRecords = [branchResults[0].records];
   const stageOps = [];
@@ -1309,7 +1347,7 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
     const op = ops[i];
     const right = branchResults[i + 1].records;
     if (op === 'INTERSECT' || op === 'INTERSECT ALL') {
-      stageRecords[stageRecords.length - 1] = combineSetRecords(stageRecords[stageRecords.length - 1], op, right);
+      stageRecords[stageRecords.length - 1] = combineSetRecords(stageRecords[stageRecords.length - 1], op, right, colTextFlags);
     } else {
       stageOps.push(op);
       stageRecords.push(right);
@@ -1317,7 +1355,7 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
   }
   let combined = stageRecords[0];
   for (let i = 0; i < stageOps.length; i += 1) {
-    combined = combineSetRecords(combined, stageOps[i], stageRecords[i + 1]);
+    combined = combineSetRecords(combined, stageOps[i], stageRecords[i + 1], colTextFlags);
   }
 
   const aliasToIdx = new Map();
@@ -1335,11 +1373,22 @@ export function executeOmopSql(tables, sqlInput, { maxRows = 5000, minCellCount 
       if (colIdx < 0) {
         throw new Error(`Unknown ORDER BY column or expression: "${rawKey}"`);
       }
-      return { colIdx, desc: (m[2] ?? 'ASC').toUpperCase() === 'DESC' };
+      return {
+        colIdx,
+        desc: (m[2] ?? 'ASC').toUpperCase() === 'DESC',
+        forceText: colTextFlags[colIdx] || isTextColumnRef(rawKey),
+      };
     });
     combined.sort((a, b) => {
-      for (const { colIdx, desc } of specs) {
-        const cmp = compareSortValues(a.vals[colIdx], b.vals[colIdx]);
+      for (const { colIdx, desc, forceText } of specs) {
+        const av = a.vals[colIdx];
+        const bv = b.vals[colIdx];
+        const aNull = isSqlNull(av);
+        const bNull = isSqlNull(bv);
+        if (aNull && bNull) continue;
+        if (aNull) return 1;
+        if (bNull) return -1;
+        const cmp = compareNonNullSortValues(av, bv, { forceText });
         if (cmp !== 0) return desc ? -cmp : cmp;
       }
       return 0;

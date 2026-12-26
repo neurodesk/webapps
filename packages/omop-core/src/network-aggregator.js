@@ -16,9 +16,11 @@
 
 import { tableAccessor } from './loader.js';
 import {
+  collectIdNameCandidates,
   extractEstimateGroupMeta,
+  finalizeUniqueIdNameMap,
   formatEstimateGroupLabel,
-  resolveEstimateGroupColumns,
+  resolveEstimateGroupColumnsForTables,
 } from './meta-calibration.js';
 import {
   daysBetween,
@@ -308,9 +310,11 @@ function runEffectAggregation(effectTables, params) {
   const focusOutcome = String(params.focusOutcome ?? '').trim().toLowerCase();
 
   const rawEntries = [];
-  for (const t of effectTables) {
+  const resolvedGroupCols = resolveEstimateGroupColumnsForTables(effectTables);
+  for (let ti = 0; ti < effectTables.length; ti += 1) {
+    const t = effectTables[ti];
     const cols = t.columns;
-    const groupCols = resolveEstimateGroupColumns(cols);
+    const groupCols = resolvedGroupCols[ti];
     const iType = findColumnIndex(cols, ['estimate_type', 'analysis_type', 'role']);
     const iTrue = findColumnIndex(cols, ['true_log_rr', 'true_effect_size', 'injected_log_rr']);
     const iLog = findColumnIndex(cols, ['log_rr', 'log_hr', 'log_or', 'log_irr', 'estimate', 'beta']);
@@ -347,6 +351,7 @@ function runEffectAggregation(effectTables, params) {
         estType,
         comparison: meta.comparison,
         outcome: meta.outcome,
+        stratum: meta.stratum,
         analysis: meta.analysis,
         trueSuffix,
         logEst,
@@ -366,11 +371,12 @@ function runEffectAggregation(effectTables, params) {
       comparison: e.comparison,
       outcome: e.outcome,
       analysis: e.analysis,
+      stratum: e.stratum,
       showComparison,
       fallbackLabel: 'Primary analysis',
     });
     const label = `${e.estType === 'target' ? '' : `[${e.estType}] `}${body}${e.trueSuffix}`;
-    const groupKey = [e.estType, e.comparison, e.outcome, e.analysis, e.trueSuffix].join('\u0000');
+    const groupKey = [e.estType, e.comparison, e.outcome, e.analysis, e.stratum, e.trueSuffix].join('\u0000');
     return { ...e, key: label, groupKey };
   });
 
@@ -643,27 +649,88 @@ function isBlankOrAll(cell) {
   return /^all$/i.test(String(cell).trim());
 }
 
+function findAllColSpecs(columns, candidates, isId) {
+  const lower = columns.map(c => c.toLowerCase());
+  const out = [];
+  for (const cand of candidates) {
+    const idx = lower.indexOf(cand.toLowerCase());
+    if (idx >= 0) out.push({ idx, name: lower[idx], isId });
+  }
+  return out;
+}
+
+function firstNonEmptyFromSpecs(row, specs) {
+  for (const s of specs) {
+    if (hasCellVal(row[s.idx])) return { raw: String(row[s.idx]).trim(), name: s.name, isId: s.isId };
+  }
+  return null;
+}
+
+function resolveIrEntity(row, nameSpecs, idSpecs, nameById, idPrefix) {
+  const nameHit = firstNonEmptyFromSpecs(row, nameSpecs);
+  if (nameHit) return nameHit.raw;
+  const idHit = firstNonEmptyFromSpecs(row, idSpecs);
+  if (idHit) {
+    const normId = normalizeId(idHit.raw) ?? idHit.raw;
+    const mappedName = nameById.get(normId);
+    if (mappedName) return mappedName;
+    return idPrefix ? `${idPrefix} ${normId}` : normId;
+  }
+  return '';
+}
+
 function runIncidenceAggregation(irTables, params) {
   const minCellCount = Math.max(0, Number(params.minCellCount ?? 5));
   const groups = new Map();
   const distinctSites = new Set();
   const siteRows = [];
 
-  for (const t of irTables) {
+  const irSpecs = irTables.map(t => {
     const cols = t.columns;
-    const iSite = findColumnIndex(cols, ['site', 'database_id', 'database', 'source_name', 'partner']);
-    const iCohort = findColumnIndex(cols, ['cohort_name', 'cohort_id', 'target_cohort_name', 'target_cohort_id']);
-    const iOutcome = findColumnIndex(cols, ['outcome_name', 'outcome_id', 'outcome_cohort_name', 'outcome_cohort_id']);
-    const iStratum = findColumnIndex(cols, ['stratum', 'strata_name']);
-    const iAge = findColumnIndex(cols, ['age_group', 'age_decile', 'age_stratum']);
-    const iGen = findColumnIndex(cols, ['gender', 'sex']);
-    const iYear = findColumnIndex(cols, ['calendar_year', 'year', 'index_year']);
-    const iCases = findColumnIndex(cols, ['cases', 'outcomes', 'events', 'cohort_count', 'outcome_count']);
-    const iPy = findColumnIndex(cols, ['person_years', 'py', 'time_at_risk_years']);
+    return {
+      siteNameSpecs: findAllColSpecs(cols, ['site', 'database', 'source_name', 'partner'], false),
+      siteIdSpecs: findAllColSpecs(cols, ['database_id'], true),
+      cohortNameSpecs: findAllColSpecs(cols, ['cohort_name', 'target_cohort_name'], false),
+      cohortIdSpecs: findAllColSpecs(cols, ['cohort_id', 'target_cohort_id'], true),
+      outcomeNameSpecs: findAllColSpecs(cols, ['outcome_name', 'outcome_cohort_name'], false),
+      outcomeIdSpecs: findAllColSpecs(cols, ['outcome_id', 'outcome_cohort_id'], true),
+      iStratum: findColumnIndex(cols, ['stratum', 'strata_name']),
+      iAge: findColumnIndex(cols, ['age_group', 'age_decile', 'age_stratum']),
+      iGen: findColumnIndex(cols, ['gender', 'sex']),
+      iYear: findColumnIndex(cols, ['calendar_year', 'year', 'index_year']),
+      iCases: findColumnIndex(cols, ['cases', 'outcomes', 'events', 'cohort_count', 'outcome_count']),
+      iPy: findColumnIndex(cols, ['person_years', 'py', 'time_at_risk_years']),
+    };
+  });
+  const candSite = new Map();
+  const candCohort = new Map();
+  const candOutcome = new Map();
+  for (let ti = 0; ti < irTables.length; ti += 1) {
+    const s = irSpecs[ti];
+    collectIdNameCandidates(candSite, irTables[ti].rows, s.siteIdSpecs, s.siteNameSpecs);
+    collectIdNameCandidates(candCohort, irTables[ti].rows, s.cohortIdSpecs, s.cohortNameSpecs);
+    collectIdNameCandidates(candOutcome, irTables[ti].rows, s.outcomeIdSpecs, s.outcomeNameSpecs);
+  }
+  const siteNameById = finalizeUniqueIdNameMap(candSite);
+  const cohortNameById = finalizeUniqueIdNameMap(candCohort);
+  const outcomeNameById = finalizeUniqueIdNameMap(candOutcome);
 
-    const siteColName = iSite >= 0 ? cols[iSite].toLowerCase() : '';
-    const cohortColName = iCohort >= 0 ? cols[iCohort].toLowerCase() : '';
-    const outcomeColName = iOutcome >= 0 ? cols[iOutcome].toLowerCase() : '';
+  for (let ti = 0; ti < irTables.length; ti += 1) {
+    const t = irTables[ti];
+    const {
+      siteNameSpecs,
+      siteIdSpecs,
+      cohortNameSpecs,
+      cohortIdSpecs,
+      outcomeNameSpecs,
+      outcomeIdSpecs,
+      iStratum,
+      iAge,
+      iGen,
+      iYear,
+      iCases,
+      iPy,
+    } = irSpecs[ti];
     const hasStratCols = iAge >= 0 || iGen >= 0 || iYear >= 0;
 
     for (const r of t.rows) {
@@ -671,21 +738,9 @@ function runIncidenceAggregation(irTables, params) {
       const parsed = parseIncidenceCountCell(iCases >= 0 ? r[iCases] : null);
       if (!Number.isFinite(py) || py <= 0 || (!parsed.censored && !Number.isFinite(parsed.count))) continue;
 
-      const rawSite = iSite >= 0 && hasCellVal(r[iSite]) ? String(r[iSite]).trim() : '';
-      const site = rawSite
-        ? (siteColName === 'database_id' ? (normalizeId(rawSite) ?? rawSite) : rawSite)
-        : t.name;
-
-      let cohortPart = '';
-      if (iCohort >= 0 && hasCellVal(r[iCohort])) {
-        const rawCohort = String(r[iCohort]).trim();
-        cohortPart = cohortColName.endsWith('_id') ? `Cohort ${normalizeId(rawCohort) ?? rawCohort}` : rawCohort;
-      }
-      let outcomePart = '';
-      if (iOutcome >= 0 && hasCellVal(r[iOutcome])) {
-        const rawOut = String(r[iOutcome]).trim();
-        outcomePart = outcomeColName.endsWith('_id') ? `Outcome ${normalizeId(rawOut) ?? rawOut}` : rawOut;
-      }
+      const site = resolveIrEntity(r, siteNameSpecs, siteIdSpecs, siteNameById, '') || t.name;
+      const cohortPart = resolveIrEntity(r, cohortNameSpecs, cohortIdSpecs, cohortNameById, 'Cohort');
+      const outcomePart = resolveIrEntity(r, outcomeNameSpecs, outcomeIdSpecs, outcomeNameById, 'Outcome');
       const stratumPart = iStratum >= 0 && hasCellVal(r[iStratum]) ? String(r[iStratum]).trim() : '';
       const agePart = iAge >= 0 && !isBlankOrAll(r[iAge]) ? String(r[iAge]).trim() : '';
       const genPart = iGen >= 0 && !isBlankOrAll(r[iGen]) ? String(r[iGen]).trim() : '';
@@ -719,7 +774,8 @@ function runIncidenceAggregation(irTables, params) {
           stratDimCount: subParts.length,
           distinctSites: new Set(),
           rows: 0,
-          censoredSites: 0,
+          censoredSiteSet: new Set(),
+          censoredRows: 0,
           obsCases: 0,
           minCensoredCases: 0,
           maxCensoredCases: 0,
@@ -733,7 +789,8 @@ function runIncidenceAggregation(irTables, params) {
       g.rows += 1;
       g.totalPy += py;
       if (parsed.censored) {
-        g.censoredSites += 1;
+        g.censoredSiteSet.add(site);
+        g.censoredRows += 1;
         g.minCensoredCases += 1;
         g.maxCensoredCases += Math.max(1, parsed.threshold - 1);
       } else {
@@ -775,8 +832,9 @@ function runIncidenceAggregation(irTables, params) {
   let duplicateSiteGroups = 0;
 
   for (const g of orderedGroups) {
-    totalCensored += g.censoredSites;
+    totalCensored += g.censoredRows;
     const siteCount = g.distinctSites.size;
+    const censoredSiteCount = g.censoredSiteSet.size;
     const hasDupSite = g.rows > siteCount;
     if (hasDupSite) duplicateSiteGroups += 1;
     let casesStr = '';
@@ -784,7 +842,7 @@ function runIncidenceAggregation(irTables, params) {
     let ciStr = '';
     let dispPStr = '—';
 
-    if (g.censoredSites === 0) {
+    if (g.censoredRows === 0) {
       if (isSuppressedCount(g.obsCases, minCellCount)) {
         casesStr = `<${minCellCount}`;
         rateStr = '[suppressed]';
@@ -823,7 +881,7 @@ function runIncidenceAggregation(irTables, params) {
       } else {
         casesStr = `${loCases}–${hiCases} (bounded)`;
         rateStr = `${loRate.toFixed(2)}–${hiRate.toFixed(2)}`;
-        ciStr = `Censoring bounds (${g.censoredSites} censored)`;
+        ciStr = `Censoring bounds (${g.censoredRows} censored)`;
         plotItems.push({
           label: `${g.key} (midpoint)`,
           value: Number(((loRate + hiRate) / 2).toFixed(2)),
@@ -835,7 +893,7 @@ function runIncidenceAggregation(irTables, params) {
     rows.push([
       g.key,
       hasDupSite ? `${siteCount} (${g.rows} rows)` : siteCount,
-      g.censoredSites,
+      g.censoredRows > censoredSiteCount ? `${censoredSiteCount} (${g.censoredRows} rows)` : censoredSiteCount,
       casesStr,
       g.totalPy.toFixed(1),
       rateStr,

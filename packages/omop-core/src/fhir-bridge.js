@@ -226,13 +226,21 @@ function getExcludedResourceStatus(res) {
   return null;
 }
 
+function parseFiniteNumber(val) {
+  if (val === null || val === undefined || typeof val === 'boolean') return NaN;
+  if (typeof val === 'string' && val.trim() === '') return NaN;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : NaN;
+}
+
 function extractObservationValue(obj) {
   if (!obj || typeof obj !== 'object') return null;
-  if (obj.valueQuantity && Number.isFinite(Number(obj.valueQuantity.value))) {
+  if (obj.valueQuantity && Number.isFinite(parseFiniteNumber(obj.valueQuantity.value))) {
     return { kind: 'quantity', qty: obj.valueQuantity };
   }
-  if (typeof obj.valueInteger === 'number' && Number.isFinite(obj.valueInteger)) {
-    return { kind: 'number', value: obj.valueInteger, text: '', sourceValue: String(obj.valueInteger) };
+  const intVal = parseFiniteNumber(obj.valueInteger);
+  if (Number.isFinite(intVal)) {
+    return { kind: 'number', value: intVal, text: '', sourceValue: String(intVal) };
   }
   if (obj.valueCodeableConcept) {
     const vc = obj.valueCodeableConcept;
@@ -262,13 +270,21 @@ function extractObservationValue(obj) {
     const text = `${obj.valuePeriod.start ?? ''}..${obj.valuePeriod.end ?? ''}`;
     return { kind: 'string', text, sourceValue: text };
   }
-  if (obj.valueRange && (obj.valueRange.low?.value !== undefined || obj.valueRange.high?.value !== undefined)) {
-    const text = `${obj.valueRange.low?.value ?? ''}..${obj.valueRange.high?.value ?? ''}`;
-    return { kind: 'string', text, sourceValue: text };
+  if (obj.valueRange) {
+    const lo = parseFiniteNumber(obj.valueRange.low?.value);
+    const hi = parseFiniteNumber(obj.valueRange.high?.value);
+    if (Number.isFinite(lo) || Number.isFinite(hi)) {
+      const text = `${Number.isFinite(lo) ? lo : ''}..${Number.isFinite(hi) ? hi : ''}`;
+      return { kind: 'string', text, sourceValue: text };
+    }
   }
-  if (obj.valueRatio && obj.valueRatio.numerator?.value !== undefined && obj.valueRatio.denominator?.value !== undefined) {
-    const text = `${obj.valueRatio.numerator.value}/${obj.valueRatio.denominator.value}`;
-    return { kind: 'string', text, sourceValue: text };
+  if (obj.valueRatio) {
+    const num = parseFiniteNumber(obj.valueRatio.numerator?.value);
+    const den = parseFiniteNumber(obj.valueRatio.denominator?.value);
+    if (Number.isFinite(num) && Number.isFinite(den)) {
+      const text = `${num}/${den}`;
+      return { kind: 'string', text, sourceValue: text };
+    }
   }
   return null;
 }
@@ -760,8 +776,8 @@ export function runFhirToOmopBridge(bundle, params = {}) {
       recordPersonDate(pid, startDate);
       recordPersonDate(pid, endDate);
 
-      const daysSupply = Number(res.dispenseRequest?.expectedSupplyDuration?.value);
-      const qty = Number(res.dispenseRequest?.quantity?.value);
+      const daysSupply = parseFiniteNumber(res.dispenseRequest?.expectedSupplyDuration?.value);
+      const qty = parseFiniteNumber(res.dispenseRequest?.quantity?.value);
       // 32838 = EHR prescription (MedicationRequest); 32817 = EHR (MedicationStatement)
       const drugTypeCid = rType === 'MedicationRequest' ? 32838 : 32817;
       const targetCids = cids.length > 0 ? cids : [0];
@@ -857,8 +873,9 @@ export function runFhirToOmopBridge(bundle, params = {}) {
         const rawValWithComp = comparator
           ? `${comparator}${valQty.value}${unitRaw ? ` ${unitRaw}` : ''}`.slice(0, 50)
           : '';
-        const low = Number(refRange?.[0]?.low?.value);
-        const high = Number(refRange?.[0]?.high?.value);
+        const low = parseFiniteNumber(refRange?.[0]?.low?.value);
+        const high = parseFiniteNumber(refRange?.[0]?.high?.value);
+        const measVal = parseFiniteNumber(valQty.value);
         const targetCids = cids.length > 0 ? cids : [0];
         for (const cid of targetCids) {
           measRows.push([
@@ -870,7 +887,7 @@ export function runFhirToOmopBridge(bundle, params = {}) {
             '',
             32817,
             operatorCid,
-            Number(valQty.value),
+            measVal,
             0,
             unitCid,
             Number.isFinite(low) ? low : '',
