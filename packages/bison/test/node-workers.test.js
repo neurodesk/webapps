@@ -267,13 +267,18 @@ test('dispose() returns the worker heap to the system', async (t) => {
   assert.ok(result.after < result.loaded, 'disposing should lower RSS');
 });
 
-test('a synchronous postMessage error unrefs the worker and concurrent dispose() waits for exit', async () => {
-  const activeWorkers = () => process.getActiveResourcesInfo().filter((name) => name === 'Worker').length;
-  const baseline = activeWorkers();
+test('a synchronous postMessage error unrefs the worker and concurrent dispose() waits for exit', async (t) => {
+  const activePorts = () => process.getActiveResourcesInfo().filter((name) => name === 'MessagePort').length;
+  const baseline = activePorts();
   const worker = await createRegistration();
-  assert.equal(activeWorkers(), baseline, 'an idle worker should stay unrefed');
+  t.after(() => worker.dispose());
+  assert.equal(activePorts(), baseline, 'an idle worker should stay unrefed');
+  const inflight = worker.run(['--float', '0'], {});
+  assert.equal(activePorts(), baseline + 1, 'an in-flight call should ref the worker');
+  await assert.rejects(inflight, /--float 1/);
+  assert.equal(activePorts(), baseline, 'a settled call should unref the worker');
   await assert.rejects(worker.run([() => {}], {}), { name: 'DataCloneError' });
-  assert.equal(activeWorkers(), baseline, 'a failed postMessage must not leave the worker refed');
+  assert.equal(activePorts(), baseline, 'a failed postMessage must not leave the worker refed');
   let firstDone = false;
   const first = worker.dispose().then((summary) => {
     firstDone = true;
@@ -282,6 +287,6 @@ test('a synchronous postMessage error unrefs the worker and concurrent dispose()
   const second = worker.dispose().then((summary) => ({ summary, firstDone }));
   const [firstSummary, secondResult] = await Promise.all([first, second]);
   assert.equal(secondResult.firstDone, true, 'concurrent dispose() must wait for termination');
-  assert.equal(firstSummary.runs, 0, 'a failed postMessage should not increment runs');
+  assert.equal(firstSummary.runs, 1, 'a failed postMessage should not increment runs');
   assert.deepEqual(secondResult.summary, firstSummary);
 });
