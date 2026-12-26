@@ -100,6 +100,17 @@ function otsuThreshold(samples, minVal, maxVal) {
   return minVal + ((bestBin + 0.5) / bins) * span;
 }
 
+function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
 function parseNifti1(bytes) {
   if (!bytes || bytes.byteLength < 352) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -177,7 +188,9 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
   }
 
   const n = src.count;
-  const stride = Math.max(1, Math.floor(n / 65536));
+  const [nx, ny] = src.dims;
+  let stride = Math.max(1, Math.floor(n / 65536));
+  while (stride > 1 && (gcd(stride, nx) > 1 || gcd(stride, ny) > 1)) stride++;
   const samples = [];
   let minVal = Infinity;
   let outMin = Infinity;

@@ -7,10 +7,9 @@ import { runDcm2niix, readImageFiles } from '@neurodesk/runtime-support/dcm2niix
 import NiiVueGPU, { SLICE_TYPE } from '@niivue/niivue'
 import mindsnapColormap from './mindsnap-colormap.json'
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from '@neurodesk/webapp-components/automation'
-import { buildMesh, meshFiles, segmentBrain, validateScalar3dHeader } from '@neurodesk/brain2print'
+import { buildMesh, meshFiles, readScalar3dHeader, segmentBrain, validateScalar3dHeader } from '@neurodesk/brain2print'
 import { createNiimathMesher, mindgrab } from '@neurodesk/brain2print/browser'
 import { writeMz3 } from '@neurodesk/webapp-components/file-io/mesh'
-import { readNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti'
 import { APP } from './config.js'
 
 const $ = (id) => document.getElementById(id)
@@ -126,7 +125,7 @@ async function loadImage(file, signal) {
     if (/\.nii(\.gz)?$/i.test(file.name)) {
       let header = null
       try {
-        header = await readNiftiHeader(file)
+        header = await readScalar3dHeader(file)
       } catch {
         header = null
       }

@@ -86,6 +86,42 @@ export function validateScalar3dHeader(header) {
   return null;
 }
 
+/** Parse dims and datatype from an uncompressed NIfTI-1 (348) or NIfTI-2 (540) header. */
+export function parseScalar3dHeaderBytes(bufferLike) {
+  const bytes = bufferLike instanceof Uint8Array ? bufferLike : new Uint8Array(bufferLike);
+  if (bytes.byteLength < 348) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const leSize = view.getInt32(0, true);
+  const beSize = view.getInt32(0, false);
+  if (leSize === 348 || beSize === 348) {
+    const le = leSize === 348;
+    const dims = Array.from({ length: 8 }, (_, i) => view.getInt16(40 + i * 2, le));
+    return { dims, datatype: view.getInt16(70, le) };
+  }
+  if ((leSize === 540 || beSize === 540) && bytes.byteLength >= 540) {
+    const le = leSize === 540;
+    const dims = Array.from({ length: 8 }, (_, i) => Number(view.getBigInt64(16 + i * 8, le)));
+    return { dims, datatype: view.getInt16(12, le) };
+  }
+  return null;
+}
+
+/** Read dims and datatype from a NIfTI-1 or NIfTI-2 Blob or Uint8Array (plain or gzipped) without decoding the whole file. */
+export async function readScalar3dHeader(source) {
+  if (!source) return null;
+  if (typeof source.arrayBuffer === 'function' && typeof source.slice === 'function' && !(source instanceof Uint8Array)) {
+    const head = new Uint8Array(await source.slice(0, 1024).arrayBuffer());
+    if (head.byteLength < 2) return null;
+    if (head[0] !== 0x1f || head[1] !== 0x8b) return parseScalar3dHeaderBytes(head);
+    const decoded = await decodeNiftiBuffer(await source.arrayBuffer(), { maxBytes: 544 });
+    return parseScalar3dHeaderBytes(decoded);
+  }
+  const bytes = source instanceof Uint8Array ? source : new Uint8Array(source);
+  if (bytes.byteLength < 2) return null;
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return parseScalar3dHeaderBytes(bytes);
+  return parseScalar3dHeaderBytes(await decodeNiftiBuffer(bytes, { maxBytes: 544 }));
+}
+
 /**
  * Segment one NIfTI image (gzipped or not).
  * `mindgrab` has the wrapper's `segment` and `segmentTissues` and its package `version`.
@@ -94,10 +130,10 @@ export function validateScalar3dHeader(header) {
  */
 export async function segmentBrain(mindgrab, input, model, options = {}) {
   if (!Object.hasOwn(MINDGRAB_MODELS, model)) throw new Error(`Unknown model ${model}.`);
-  if (input && input.byteLength >= 348) {
+  if (input && input.byteLength >= 2) {
     let header = null;
     try {
-      header = parseNiftiHeader(await decodeNiftiBuffer(input, { maxBytes: 352 }));
+      header = await readScalar3dHeader(input);
     } catch {
       header = null;
     }

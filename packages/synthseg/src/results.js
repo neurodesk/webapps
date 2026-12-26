@@ -112,14 +112,14 @@ export function looksLikeCt(voxels) {
   if (finite === 0 || minAll >= 0) return false;
 
   let minCount = 0;
-  if (minAll < -200) {
+  if (minAll <= -200) {
     for (let i = 0; i < voxels.length; i++) {
       const value = voxels[i];
       if (Number.isFinite(value) && Math.abs(value - minAll) <= 1e-3) minCount++;
     }
   }
   const skipPad = minAll < -1150 && minCount / finite >= 0.005;
-  const clippedMidNegFloor = minAll >= -850 && minAll < -200 && minCount / finite >= 0.05;
+  const clippedMidNegFloor = minAll >= -850 && minAll <= -200 && minCount / finite >= 0.05;
 
   let valid = 0;
   let minValid = Infinity;
@@ -145,10 +145,9 @@ export function looksLikeCt(voxels) {
     if (value > maxValid) maxValid = value;
     if (value < -1150) belowAir++;
     else if (value <= -850) airHu++;
-    else if (value < -200) {
-      if (clippedMidNegFloor && Math.abs(value - minAll) <= 1e-3) clippedFloor++;
-      else midNeg++;
-    } else if (value < -20) fatNeg++;
+    else if (clippedMidNegFloor && Math.abs(value - minAll) <= 1e-3) clippedFloor++;
+    else if (value < -200) midNeg++;
+    else if (value < -20) fatNeg++;
     else if (value < -1e-3) nearZeroNeg++;
     else if (value <= 1e-3) zeroExact++;
     else if (value <= 100) brainHu++;
@@ -182,7 +181,15 @@ export function looksLikeCt(voxels) {
     && brainHu > midPos
     && (boneHu / valid >= 0.005 || maxValid >= 250)
   );
-  return hasAirAndSoft || hasCroppedOrClippedCt;
+  const hasClippedFloorZeroPadCt = (
+    clippedMidNegFloor
+    && nonZeroValid > 0
+    && clippedFloor / nonZeroValid >= 0.05
+    && brainHu / nonZeroValid >= 0.05
+    && brainHu > midPos
+    && boneHu / nonZeroValid >= 0.005
+  );
+  return hasAirAndSoft || hasCroppedOrClippedCt || hasClippedFloorZeroPadCt;
 }
 
 export const TISSUE_ARTIFACT = Object.freeze({

@@ -162,10 +162,15 @@ test('sanitizeNiftiNonFinite replaces NaN and Inf voxels with 0 in a copy while 
   assert.equal(formatNonFiniteWarning(cleaned.nonFiniteCount), 'replaced 4 non-finite (NaN/Inf) voxels with 0');
   const outFloats = Array.from(new Float32Array(cleaned.bytes.buffer, cleaned.bytes.byteOffset + 352, 8));
   assert.deepEqual(outFloats, [0, 12.5, 0, 0, 40, 80, 0, 100]);
-  // Original uncompressed buffer is never mutated when passed directly.
+  // Original uncompressed buffer (both Uint8Array and Node Buffer) is never mutated in place.
   const cleanedRaw = await sanitizeNiftiNonFinite(rawFloat);
   assert.notEqual(cleanedRaw.bytes, rawFloat);
   assert.ok(Number.isNaN(new DataView(rawFloat.buffer).getFloat32(352, true)));
+  const nodeBuf = Buffer.from(rawFloat);
+  const cleanedNodeBuf = await sanitizeNiftiNonFinite(nodeBuf);
+  assert.equal(cleanedNodeBuf.nonFiniteCount, 4);
+  assert.equal(new DataView(cleanedNodeBuf.bytes.buffer, cleanedNodeBuf.bytes.byteOffset).getFloat32(352, true), 0);
+  assert.ok(Number.isNaN(nodeBuf.readFloatLE(352)));
 
   // Float64 and scaled NIfTI-1 replace non-finite voxels with physical 0 (-inter / slope).
   const scaled = makeNifti1({ datatype: 64, values: [NaN, 10, 20, 30, 40, 50, 60, Infinity], sclSlope: 2, sclInter: 10 });

@@ -167,3 +167,29 @@ test('the executable reports usage errors on stderr with a failing status', () =
   assert.equal(help.status, 0);
   for (const flag of ['--model', '--backend', '--simplify', '--smooth', '--[no-]largest-only', '--[no-]fill-bubbles']) assert.match(help.stdout, new RegExp(flag.replace(/[[\]]/g, '\\$&')));
 });
+
+test('segmentBrain rejects RGB and 4D NIfTI-2 inputs before invoking MindGrab', async () => {
+  const makeNifti2 = (dims, datatype) => {
+    const buf = new Uint8Array(544 + 24);
+    const view = new DataView(buf.buffer);
+    view.setInt32(0, 540, true);
+    view.setInt16(12, datatype, true);
+    dims.forEach((d, i) => view.setBigInt64(16 + i * 8, BigInt(d), true));
+    view.setBigInt64(168, 544n, true);
+    return buf;
+  };
+  let invoked = false;
+  const stub = {
+    version: 'test',
+    segment: async () => { invoked = true; throw new Error('should not invoke MindGrab'); },
+  };
+  await assert.rejects(
+    segmentBrain(stub, makeNifti2([3, 4, 4, 4, 1, 1, 1, 1], 128), 'mindmap'),
+    /not a scalar 3D volume/i,
+  );
+  await assert.rejects(
+    segmentBrain(stub, makeNifti2([4, 4, 4, 4, 8, 1, 1, 1], 16), 'mindmap'),
+    /8 volumes/i,
+  );
+  assert.equal(invoked, false);
+});

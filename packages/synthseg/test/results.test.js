@@ -62,4 +62,16 @@ test('looksLikeCt detects Hounsfield CTs (including padded, cropped, clipped) an
   assert.equal(looksLikeCt(fill([[-500, 50], [-80, 5], [35, 35], [1300, 10]])), true);
   assert.equal(looksLikeCt(fill([[-100, 50], [35, 40], [300, 10]])), true);
   assert.equal(looksLikeCt(fill([[-1024, 80], [35, 20]])), true);
+  // Zero-padded clipped CTs (40% zero background + clipped negative floor at -500 or -200 HU)
+  assert.equal(looksLikeCt(fill([[-500, 200], [-80, 50], [35, 250], [900, 100], [0, 400]])), true);
+  assert.equal(looksLikeCt(fill([[-200, 150], [-80, 50], [35, 300], [800, 100], [0, 400]])), true);
+  // Zero-background QSM (ppb), signed SWI/phase, z-scored T1x100, and negative-ringing resampled MR stay MR
+  let seed = 123;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const randn = () => Math.sqrt(-2 * Math.log(Math.max(1e-12, rnd()))) * Math.cos(2 * Math.PI * rnd());
+  const zeroBg = (gen) => Float32Array.from({ length: 4000 }, (_, i) => (i < 2000 ? gen() : 0));
+  assert.equal(looksLikeCt(zeroBg(() => (rnd() < 0.05 ? 100 + rnd() * 250 : 15 + randn() * 50))), false);
+  assert.equal(looksLikeCt(zeroBg(() => (rnd() * 2 - 1) * 500)), false);
+  assert.equal(looksLikeCt(zeroBg(() => 50 + randn() * 100)), false);
+  assert.equal(looksLikeCt(zeroBg(() => { const u = rnd(); if (u < 0.08) return -180 * rnd() - 10; if (u < 0.65) return 15 + rnd() * 80; if (u < 0.85) return 100 + rnd() * 190; return 300 + rnd() * 500; })), false);
 });

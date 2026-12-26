@@ -34,7 +34,7 @@ export function volumeFovMm(volume) {
 export function checkRodentFov(volume) {
   const fovMm = volumeFovMm(volume);
   const maxFovMm = Math.max(...fovMm);
-  if (maxFovMm > MAX_RODENT_FOV_MM) {
+  if (maxFovMm > MAX_RODENT_FOV_MM + 1e-3) {
     const formatted = fovMm.map((v) => Math.round(v)).join(' × ');
     return {
       ok: false,
@@ -54,12 +54,24 @@ export function scaleVoxelSizes(volume, factor) {
     [0, 1, 2, 3].map((col) => volume.affine[row][col] * factor),
   );
   scaledAffine.push([0, 0, 0, 1]);
+  const transforms = volume.transforms
+    ? {
+        ...volume.transforms,
+        pixDims: volume.transforms.pixDims.map((v) => v * factor),
+        qoffsetX: volume.transforms.qoffsetX * factor,
+        qoffsetY: volume.transforms.qoffsetY * factor,
+        qoffsetZ: volume.transforms.qoffsetZ * factor,
+        srowX: volume.transforms.srowX.map((v) => v * factor),
+        srowY: volume.transforms.srowY.map((v) => v * factor),
+        srowZ: volume.transforms.srowZ.map((v) => v * factor),
+      }
+    : null;
   return {
     data: volume.data,
     dims: [...volume.dims],
     affine: scaledAffine,
     version: volume.version ?? null,
-    transforms: null,
+    transforms,
   };
 }
 

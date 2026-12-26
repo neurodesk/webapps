@@ -132,3 +132,96 @@ test('SctAnalysis fails cleanly when morphometry CSV contains only error text an
     ].join('\n');
     assert.deepEqual(sctAnalysis.inspectMorphometryCsv(okCsv), { ok: true });
 });
+
+test('SctAnalysis locks controls before reading the mask header, aborts superseded runs, and restores controls on invalid slice range', async () => {
+    const makeSmallNifti = (nz) => {
+        const buf = new ArrayBuffer(352 + 8);
+        const view = new DataView(buf);
+        view.setInt32(0, 348, true);
+        [3, 2, 2, nz, 1, 1, 1, 1].forEach((d, i) => view.setInt16(40 + i * 2, d, true));
+        view.setInt16(70, 2, true);
+        view.setInt16(72, 8, true);
+        view.setFloat32(76, 1, true);
+        view.setFloat32(80, 1, true);
+        view.setFloat32(84, 1, true);
+        view.setFloat32(88, 1, true);
+        view.setFloat32(108, 352, true);
+        view.setInt16(254, 1, true);
+        view.setFloat32(280, 1, true);
+        view.setFloat32(300, 1, true);
+        view.setFloat32(320, 1, true);
+        return buf;
+    };
+
+    const makeHarness = (cordFile, slices) => {
+        const progressCalls = [];
+        const runnerCalls = [];
+        let syncCount = 0;
+        const analysis = Object.create(SctAnalysis.prototype);
+        analysis.connection = { client: null, info: null };
+        analysis.execution = { value: 'browser' };
+        analysis.revision = 1;
+        analysis.job = null;
+        analysis.outputs = {};
+        analysis.analyzed = {};
+        analysis.canRun = () => true;
+        analysis.sync = () => { syncCount += 1; };
+        analysis.refreshJobs = async () => {};
+        analysis.log = () => {};
+        analysis.results = { render() {} };
+        analysis.table = { replaceChildren() {} };
+        analysis.resultNote = { textContent: '' };
+        analysis.resultSection = { open: false };
+        analysis.renderTable = () => {};
+        analysis.progress = {
+            begin() {},
+            setText() {},
+            setProgress() {},
+            setCancellable() {},
+            stopTimer() {},
+            end(msg, opts) { progressCalls.push(['end', msg, opts]); },
+            setError(msg) { progressCalls.push(['error', msg]); },
+        };
+        analysis.capture = () => ({
+            spec: { tool: 'sct', command: 'process_segmentation', cord: 'cord', options: { slices, perSlice: false } },
+            files: { cord: cordFile },
+        });
+        analysis.createBrowserRunner = () => ({
+            async run(req) {
+                runnerCalls.push(req);
+                return [];
+            },
+            cancel() {},
+        });
+        return { analysis, progressCalls, runnerCalls, getSyncCount: () => syncCount };
+    };
+
+    // 1. Slow header read locks busy immediately; invalidating mid-read prevents the superseded mask from running.
+    let resolveHeader;
+    const slowMask = {
+        name: 'mask_a.nii',
+        slice() { return { arrayBuffer: () => new Promise((r) => { resolveHeader = r; }) }; },
+        arrayBuffer: () => new Promise((r) => { resolveHeader = r; }),
+    };
+    const h1 = makeHarness(slowMask, '0:10');
+    const pending = h1.analysis.run();
+    await turn();
+    assert.equal(h1.analysis.busy, true, 'controls must be locked while reading header');
+    assert.ok(h1.getSyncCount() >= 1);
+    h1.analysis.invalidate();
+    resolveHeader(makeSmallNifti(24));
+    await pending;
+    assert.equal(h1.runnerCalls.length, 0, 'superseded mask must never run or publish');
+    assert.equal(h1.analysis.busy, false);
+
+    // 2. Out-of-range slices show the exact validation error and leave controls usable.
+    const fastMask = new File([makeSmallNifti(24)], 'mask_b.nii');
+    const h2 = makeHarness(fastMask, '400:500');
+    await h2.analysis.run();
+    assert.equal(h2.runnerCalls.length, 0);
+    assert.equal(h2.analysis.busy, false, 'controls must be re-enabled after slice validation error');
+    const endCall = h2.progressCalls.find(([k]) => k === 'end');
+    assert.ok(endCall);
+    assert.deepEqual(endCall[2], { success: false });
+    assert.match(endCall[1], /^Slice indices "400:500" are outside the cord mask's superior-inferior range \(0–23; 24 slices\)/);
+});

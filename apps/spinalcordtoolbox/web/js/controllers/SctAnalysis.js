@@ -223,15 +223,6 @@ export class SctAnalysis {
                 throw new Error(`Connect to a server with the pinned SCT ${SCT_VERSION} Docker tool`);
             }
             const request = previousId ? null : this.capture();
-            if (request?.spec.command === 'process_segmentation' && request.spec.options.slices) {
-                let header = null;
-                try { header = await readNiftiHeader(request.files.cord); } catch { header = null; }
-                if (header) {
-                    validateSlicesForMask(request.spec.options.slices, header, {
-                        perSlice: Boolean(request.spec.options.perSlice),
-                    });
-                }
-            }
             this.invalidate();
             this.analyzed = request?.files ?? {};
             const job = { backend, cancelled: false, revision: this.revision, ...(backend === 'browser'
@@ -239,61 +230,73 @@ export class SctAnalysis {
                 : { client, id: previousId, key: crypto.randomUUID() }) };
             this.job = job;
             this.sync();
-            this.progress.begin(backend === 'browser' ? 'Loading SCT in your browser…' : previousId ? 'Opening server job…' : 'Uploading masks to your compute server…');
+            const current = () => this.job === job && job.revision === this.revision;
             try {
-                const current = () => this.job === job && job.revision === this.revision;
-                const callbacks = {
-                    onProgress: event => { if (current()) this.progress.setProgress(event.fraction, event.stage); },
-                    onLog: event => { if (current()) this.log(typeof event === 'string' ? event : event.line); },
-                };
-                let done;
-                let outputs;
-                if (backend === 'browser') {
-                    outputs = await job.runner.run({ ...request, ...callbacks });
-                } else {
-                    if (!job.id) {
-                        const receipt = await client.submit(request.spec, request.files, { idempotencyKey: job.key });
-                        job.id = receipt.id;
-                    }
-                    if (job.cancelled) await client.cancel(job.id);
-                    done = await client.watch(job.id, {
-                        ...callbacks,
-                        onStatus: event => { if (current()) this.progress.setIndeterminate(`SCT analysis ${event.status}`); },
-                    });
+                if (request?.spec.command === 'process_segmentation' && request.spec.options.slices) {
+                    let header = null;
+                    try { header = await readNiftiHeader(request.files.cord); } catch { header = null; }
                     if (job.cancelled || !current()) return;
-                    this.progress.setText('Downloading native SCT outputs…');
-                    outputs = await Promise.all(done.outputs.map(async output => ({ ...output, bytes: await client.output(done.id, output.name) })));
-                }
-                const artifacts = outputs.map(output => ({
-                    file: new File([output.bytes], output.name, { type: output.contentType }),
-                    description: output.name,
-                    viewable: false,
-                }));
-                if (job.cancelled || !current()) return;
-                this.outputs = Object.fromEntries(artifacts.map(result => [result.file.name, result]));
-                this.results.render(this.outputs);
-                this.resultNote.textContent = backend === 'browser' ? 'SCT 7.3 in your browser. WebAssembly results may differ from native SCT.' : done.simulated ? 'Simulated placeholders. No scientific analysis was performed.' : `Native SCT ${SCT_VERSION} outputs, preserved unchanged.`;
-                const csv = this.outputs['morphometry.csv'];
-                if (csv) {
-                    const text = await csv.file.text();
-                    if (!current() || job.cancelled) return;
-                    if (!done?.simulated) {
-                        const check = inspectMorphometryCsv(text);
-                        if (!check.ok) throw new Error(check.error);
+                    if (header) {
+                        validateSlicesForMask(request.spec.options.slices, header, {
+                            perSlice: Boolean(request.spec.options.perSlice),
+                        });
                     }
-                    this.renderTable(text);
                 }
-                if (!current()) return;
-                this.resultSection.open = true;
-                this.progress.end(backend === 'browser' ? 'Browser SCT results ready' : done.simulated ? 'Simulated SCT results ready' : 'Native SCT results ready');
-            } catch (error) {
-                if (job.revision === this.revision && !job.cancelled && error.name !== 'AbortError' && error.code !== 'cancelled') {
-                    const message = backend === 'browser' ? `Analysis failed: ${error.message}` : `Analysis interrupted: ${error.message}. Check Previous analysis jobs.`;
-                    this.progress.end(message, { success: false });
-                    this.progress.setError?.(message);
+                this.progress.begin(backend === 'browser' ? 'Loading SCT in your browser…' : previousId ? 'Opening server job…' : 'Uploading masks to your compute server…');
+                try {
+                    const callbacks = {
+                        onProgress: event => { if (current()) this.progress.setProgress(event.fraction, event.stage); },
+                        onLog: event => { if (current()) this.log(typeof event === 'string' ? event : event.line); },
+                    };
+                    let done;
+                    let outputs;
+                    if (backend === 'browser') {
+                        outputs = await job.runner.run({ ...request, ...callbacks });
+                    } else {
+                        if (!job.id) {
+                            const receipt = await client.submit(request.spec, request.files, { idempotencyKey: job.key });
+                            job.id = receipt.id;
+                        }
+                        if (job.cancelled) await client.cancel(job.id);
+                        done = await client.watch(job.id, {
+                            ...callbacks,
+                            onStatus: event => { if (current()) this.progress.setIndeterminate(`SCT analysis ${event.status}`); },
+                        });
+                        if (job.cancelled || !current()) return;
+                        this.progress.setText('Downloading native SCT outputs…');
+                        outputs = await Promise.all(done.outputs.map(async output => ({ ...output, bytes: await client.output(done.id, output.name) })));
+                    }
+                    const artifacts = outputs.map(output => ({
+                        file: new File([output.bytes], output.name, { type: output.contentType }),
+                        description: output.name,
+                        viewable: false,
+                    }));
+                    if (job.cancelled || !current()) return;
+                    this.outputs = Object.fromEntries(artifacts.map(result => [result.file.name, result]));
+                    this.results.render(this.outputs);
+                    this.resultNote.textContent = backend === 'browser' ? 'SCT 7.3 in your browser. WebAssembly results may differ from native SCT.' : done.simulated ? 'Simulated placeholders. No scientific analysis was performed.' : `Native SCT ${SCT_VERSION} outputs, preserved unchanged.`;
+                    const csv = this.outputs['morphometry.csv'];
+                    if (csv) {
+                        const text = await csv.file.text();
+                        if (!current() || job.cancelled) return;
+                        if (!done?.simulated) {
+                            const check = inspectMorphometryCsv(text);
+                            if (!check.ok) throw new Error(check.error);
+                        }
+                        this.renderTable(text);
+                    }
+                    if (!current()) return;
+                    this.resultSection.open = true;
+                    this.progress.end(backend === 'browser' ? 'Browser SCT results ready' : done.simulated ? 'Simulated SCT results ready' : 'Native SCT results ready');
+                } catch (error) {
+                    if (job.revision === this.revision && !job.cancelled && error.name !== 'AbortError' && error.code !== 'cancelled') {
+                        const message = backend === 'browser' ? `Analysis failed: ${error.message}` : `Analysis interrupted: ${error.message}. Check Previous analysis jobs.`;
+                        this.progress.end(message, { success: false });
+                        this.progress.setError?.(message);
+                    }
+                    if (error.code === 'cancelled' || error.name === 'AbortError') job.cancelled = true;
+                    this.log(error.message);
                 }
-                if (error.code === 'cancelled' || error.name === 'AbortError') job.cancelled = true;
-                this.log(error.message);
             } finally {
                 if (this.job === job) {
                     if (job.cancelled && job.revision === this.revision) this.progress.end('Analysis cancelled', { success: false });
