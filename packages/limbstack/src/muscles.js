@@ -146,6 +146,24 @@ export const WHOLEBODY_BONE_NAMES = new Map([
 
 export const WHOLEBODY_BONE_VALUES = new Set(WHOLEBODY_BONE_NAMES.keys());
 
+const V0_BONE_NAMES = {
+  "musclemap-leg-v0.0": new Map([
+    [11, "Tibia (L)"],
+    [12, "Tibia (R)"],
+    [13, "Fibula (L)"],
+    [14, "Fibula (R)"],
+  ]),
+  "musclemap-forearm-v0.0": new Map([
+    [2, "Radius"],
+    [3, "Ulna"],
+  ]),
+};
+
+/** Bone names by label value. Uploaded maps that mix known and custom labels may hold whole-body bones. */
+export function boneNames(labelSpaceId) {
+  return V0_BONE_NAMES[labelSpaceId] ?? WHOLEBODY_BONE_NAMES;
+}
+
 export const LEG_V0_MUSCLES = [
   { code: "ANT", name: "Anterior Compartment", defaultTracks: 1000, color: [0, 187, 249], values: [1, 2] },
   { code: "DP", name: "Deep Posterior Compartment", defaultTracks: 1000, color: [69, 123, 157], values: [3, 4] },

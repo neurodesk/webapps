@@ -19,7 +19,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { createNiivueAdapter, registerAppAutomation, registerViewer } from "@neurodesk/webapp-components/automation";
 import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import {
-  WHOLEBODY_BONE_NAMES,
+  boneNames,
   buildEditableLabelColormap,
   buildRoiDisplayColormap,
   formatMetricsTable,
@@ -913,6 +913,7 @@ function prepareEditableLabels(labelArtifact) {
   }
   const carriedLabels = (lastResult?.provenance?.labelsEdited && editedLabels?.offeredLabels) || new Map();
 
+  const bones = boneNames(lastResult?.labelSpaceId);
   let nextId = 1;
   const registerLabel = (orig, fallbackName) => {
     let editId = origToEdit.get(orig);
@@ -925,7 +926,7 @@ function prepareEditableLabels(labelArtifact) {
     editToOrig.set(editId, orig);
     editLabelNames[editId] = roiNameByVal.get(orig)
       ?? fallbackName
-      ?? WHOLEBODY_BONE_NAMES.get(orig)
+      ?? bones.get(orig)
       ?? `Label ${orig}`;
     return editId;
   };

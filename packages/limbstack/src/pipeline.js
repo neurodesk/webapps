@@ -28,6 +28,13 @@ function throwIfCancelled(signal) {
   throw err;
 }
 
+/** A seed that depends on the muscle, not on its place in the list, so erasing one leaves the fibres of the others alone. */
+function roiSeed(seed, code) {
+  let hash = seed;
+  for (let i = 0; i < code.length; i++) hash = Math.imul(hash ^ code.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
 /**
  * Stage 5: per-muscle deterministic fibre tractography (optional) and quantitative metrics.
  * Shared by the full pipeline and the worker's label-edit / re-tracking path.
@@ -90,7 +97,7 @@ export function runMuscleTractographyAndMetrics(state, options = {}) {
         select: targetCount,
         faCutoff,
         maxAngleDeg,
-        seed: seed + rIdx * 97,
+        seed: roiSeed(seed, roi.code),
       });
       tracts.push({ roi, ...tractResult });
       onLog(

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import {
   classifyStudy,
   combineApPaDwi,
@@ -957,6 +958,24 @@ test("runMuscleTractographyAndMetrics skips fibre tracking when disabled and mat
     () => runMuscleTractographyAndMetrics(base, { runTractography: false, signal: controller.signal }),
     { name: "AbortError" },
   );
+});
+
+test("erasing one muscle leaves the fibres of the others unchanged", async () => {
+  const { files } = buildSyntheticLimbPhantom();
+  const study = classifyStudy(loadPhantomAsItems(files));
+  const options = { labelScheme: "workshop-leg", registrationMode: "none", degibbs: false, sdcAndEddy: false, trackScale: 0.05 };
+  const before = await runLimbStackPipeline(study, options);
+  assert.deepEqual(before.rois.map((roi) => roi.code), ["GM", "SOL"]);
+
+  const [erased] = before.rois[0].labelValues;
+  const volume = { ...before.segmentation, data: before.segmentation.data.map((value) => (value === erased ? 0 : value)) };
+  const after = await runLimbStackPipeline(study, {
+    ...options,
+    editedLabels: { volume, labelSpaceId: before.labelSpaceId, engine: "uploaded" },
+  });
+  assert.deepEqual(after.rois.map((roi) => roi.code), ["SOL"]);
+  assert.ok(after.tracts[0].accepted >= 20);
+  assert.ok(isDeepStrictEqual(after.tracts[0].streamlines, before.tracts[1].streamlines), "SOL fibres changed");
 });
 
 test("uploaded label map keeps its detected label space across edits when erasing changes the known-label ratio", async () => {
