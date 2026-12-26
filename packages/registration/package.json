@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.js",
+    "./nifti": "./src/nifti.js",
     "./node": "./src/node.js"
   },
   "files": [

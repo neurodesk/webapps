@@ -25,6 +25,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as ort from 'onnxruntime-node';
+import { fetchBytesWithRetry } from '../../../packages/components/src/net/fetchWithRetry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_HEALTHY = path.join(ROOT, 'tests/fixtures/synthstrip-mini/T1.nii.gz');
@@ -43,9 +44,7 @@ async function ensureModel() {
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   await fs.mkdir(MODEL_CACHE_DIR, { recursive: true });
   console.log(`Downloading lesion model from ${MODEL_URL}...`);
-  const response = await fetch(MODEL_URL);
-  if (!response.ok) throw new Error(`Model download failed: HTTP ${response.status}`);
-  const buf = Buffer.from(await response.arrayBuffer());
+  const buf = Buffer.from(await fetchBytesWithRetry(MODEL_URL, {}, { retryTransient: true }));
   if (buf.length < 10_000_000) {
     throw new Error(`Downloaded model is unexpectedly small: ${buf.length} bytes`);
   }

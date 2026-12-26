@@ -76,13 +76,18 @@ export function robustZScore(data, mask) {
 
 /**
  * Piecewise-linear Nyul-style percentile landmark matching mapping `source` intensities
- * onto `reference` intensities over their joint brain mask. Uses conservative interior
- * landmarks [10, 25, 50, 75, 90] so focal bright follow-up pathology (top 1-5%) does not
- * distort the intensity mapping.
+ * onto `reference` intensities over `jointMask`, optionally fitting landmarks on `fitMask`
+ * so large focal pathology does not pull up upper quantiles.
  */
-export function matchIntensityLandmarks(source, reference, jointMask, percentiles = [0.1, 0.25, 0.5, 0.75, 0.9]) {
-  const srcVals = maskedPositiveValues(source, jointMask);
-  const refVals = maskedPositiveValues(reference, jointMask);
+export function matchIntensityLandmarks(
+  source,
+  reference,
+  jointMask,
+  percentiles = [0.1, 0.25, 0.5, 0.75, 0.9],
+  fitMask = jointMask,
+) {
+  const srcVals = maskedPositiveValues(source, fitMask);
+  const refVals = maskedPositiveValues(reference, fitMask);
   if (srcVals.length < 32 || refVals.length < 32) {
     return { data: Float32Array.from(source), srcLandmarks: [], refLandmarks: [] };
   }
@@ -126,6 +131,58 @@ export function matchIntensityLandmarks(source, reference, jointMask, percentile
   return { data: out, srcLandmarks, refLandmarks };
 }
 
+/**
+ * Two-pass symmetric outlier-trimmed landmark matching: excludes |reference - g0 * source| > trimZ * sd0
+ * symmetrically from landmark fitting so unchanged pairs remain unbiased while large focal follow-up
+ * hyperintensities (e.g. 35-50 mm ARIA-E) do not pull up p75/p90 and suppress their own difference signal.
+ */
+export function matchIntensityLandmarksRobust(
+  source,
+  reference,
+  jointMask,
+  { percentiles = [0.1, 0.25, 0.5, 0.75, 0.9], trimZ = 3.0 } = {},
+) {
+  const srcPos = maskedPositiveValues(source, jointMask);
+  if (srcPos.length < 64) {
+    return matchIntensityLandmarks(source, reference, jointMask, percentiles);
+  }
+  const srcFloor = quantileSorted(srcPos, 0.2);
+  const ratios = [];
+  for (let i = 0; i < source.length; i++) {
+    if (jointMask && !jointMask[i]) continue;
+    if (source[i] >= srcFloor && reference[i] > 0) {
+      ratios.push(reference[i] / source[i]);
+    }
+  }
+  ratios.sort((a, b) => a - b);
+  const g0 = ratios.length ? quantileSorted(ratios, 0.5) : 1;
+
+  const absRes = [];
+  for (let i = 0; i < source.length; i++) {
+    if (jointMask && !jointMask[i]) continue;
+    absRes.push(Math.abs(reference[i] - g0 * source[i]));
+  }
+  absRes.sort((a, b) => a - b);
+  const sd0 = Math.max(1.4826 * quantileSorted(absRes, 0.5), 1e-5);
+
+  const fitMask = new Uint8Array(source.length);
+  let inliers = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (jointMask && !jointMask[i]) continue;
+    if (Math.abs(reference[i] - g0 * source[i]) <= trimZ * sd0) {
+      fitMask[i] = 1;
+      inliers++;
+    }
+  }
+  return matchIntensityLandmarks(
+    source,
+    reference,
+    jointMask,
+    percentiles,
+    inliers >= 100 ? fitMask : jointMask,
+  );
+}
+
 function gaussianKernel1d(sigmaVoxels) {
   if (!Number.isFinite(sigmaVoxels) || sigmaVoxels <= 0.05) return Float32Array.of(1);
   const radius = Math.max(1, Math.ceil(sigmaVoxels * 3));
@@ -142,14 +199,16 @@ function gaussianKernel1d(sigmaVoxels) {
 
 /**
  * Separable 3D Gaussian blur in physical mm (clamped boundary).
+ * `sigmaMm` may be a scalar (isotropic mm) or a 3-element array [sx, sy, sz] in mm.
  */
 export function gaussianSmooth3d(data, dims, spacingMm, sigmaMm) {
-  if (!Number.isFinite(sigmaMm) || sigmaMm <= 0) return Float32Array.from(data);
+  const sigmas = Array.isArray(sigmaMm) ? sigmaMm : [sigmaMm, sigmaMm, sigmaMm];
+  if (sigmas.every((s) => !Number.isFinite(s) || s <= 0)) return Float32Array.from(data);
   const [nx, ny, nz] = dims;
   const slice = nx * ny;
-  const kx = gaussianKernel1d(sigmaMm / spacingMm[0]);
-  const ky = gaussianKernel1d(sigmaMm / spacingMm[1]);
-  const kz = gaussianKernel1d(sigmaMm / spacingMm[2]);
+  const kx = gaussianKernel1d(sigmas[0] / spacingMm[0]);
+  const ky = gaussianKernel1d(sigmas[1] / spacingMm[1]);
+  const kz = gaussianKernel1d(sigmas[2] / spacingMm[2]);
 
   const tmp1 = new Float32Array(data.length);
   const rx = (kx.length - 1) >> 1;
@@ -224,6 +283,40 @@ export function dilateMask3d(mask, dims, iterations = 1) {
           if (y + 1 < ny) next[idx + nx] = 1;
           if (z > 0) next[idx - slice] = 1;
           if (z + 1 < nz) next[idx + slice] = 1;
+        }
+      }
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/**
+ * Binary 3D erosion with a 6-connected structuring element (volume borders treated as outside).
+ */
+export function erodeMask3d(mask, dims, iterations = 1) {
+  const [nx, ny, nz] = dims;
+  const slice = nx * ny;
+  let cur = Uint8Array.from(mask, (v) => (v ? 1 : 0));
+  for (let it = 0; it < iterations; it++) {
+    const next = new Uint8Array(cur.length);
+    for (let z = 1; z < nz - 1; z++) {
+      const zBase = z * slice;
+      for (let y = 1; y < ny - 1; y++) {
+        const yBase = zBase + y * nx;
+        for (let x = 1; x < nx - 1; x++) {
+          const idx = yBase + x;
+          if (
+            cur[idx]
+            && cur[idx - 1]
+            && cur[idx + 1]
+            && cur[idx - nx]
+            && cur[idx + nx]
+            && cur[idx - slice]
+            && cur[idx + slice]
+          ) {
+            next[idx] = 1;
+          }
         }
       }
     }

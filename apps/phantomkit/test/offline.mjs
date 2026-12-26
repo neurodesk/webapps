@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 export async function verifyOffline(page, { download }) {
-  await page.locator('select[data-neurodesk-example]').selectOption('nema-pet');
+  await selectExample(page, 'nema-pet');
   await expect(page.locator('#fileInfo')).toContainText('PET_ImageTemplate.nii.gz', { timeout: 60000 });
   await expect(page.locator('#phantomSelect')).toHaveValue('PET');
   await expect(page.locator('#registrationMode')).toHaveValue('rigid');

@@ -598,7 +598,7 @@ apps:
 
   dicompare:
     builders: dicompare is a collaboration between the Pestilli Lab (brainlife.io) and the Bollmann Lab (Neurodesk).
-    privacy: Your DICOM files and their metadata stay on your computer. On the website, dicompare downloads the Pyodide runtime from cdn.jsdelivr.net and Python packages from PyPI, and counts page views with Cloudflare Web Analytics, which sets no cookies. None of these requests contains data from your files. The offline Standalone version bundles Pyodide and its packages and makes none of these requests.
+    privacy: Your DICOM files and their metadata stay on your computer. On the website, dicompare downloads the Pyodide runtime from cdn.jsdelivr.net and Python packages from PyPI, and counts page views with Google Analytics, which sets cookies and is not loaded if your browser sends a Do Not Track or Global Privacy Control signal. None of these requests contains data from your files. The offline Standalone version bundles Pyodide and its packages and makes none of these requests.
     about:
       - dicompare validates DICOM acquisitions against protocol schemas so that scan parameters can be checked, compared and shared before data leave the scanner site.
     packages:
@@ -5324,7 +5324,7 @@ apps:
 
   k-means:
     about:
-      - "Partition complete observations by squared Euclidean distance using Lloyd iterations and deterministic farthest-first starting centres. The plot shows the first two selected measurements. All selected measurements affect assignment. Solutions can depend on row order."
+      - "Partition complete observations by squared Euclidean distance using Lloyd iterations from multiple seeded k-means++ starts (up to ten, fewer on very large tables), keeping the lowest inertia. The plot shows the first two selected measurements. All selected measurements affect assignment."
       - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
@@ -5334,6 +5334,10 @@ apps:
         title: K-means clustering
         reference: "Lloyd SP. Least squares quantization in PCM. IEEE Transactions on Information Theory. 1982, 28, 129–137."
         doi: 10.1109/TIT.1982.1056489
+      - group: K-Means
+        title: k-means++ seeding
+        reference: "Arthur D, Vassilvitskii S. k-means++: The advantages of careful seeding. Proceedings of the Eighteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA). 2007, 1027–1035."
+        url: https://dl.acm.org/doi/10.5555/1283383.1283494
       - group: K-Means
         title: Centring and scaling
         reference: "van den Berg RA et al. Centering, scaling, and transformations. BMC Genomics. 2006, 7, 142."
@@ -5637,7 +5641,7 @@ apps:
 
   format-converter:
     about:
-      - "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON requires an array of flat objects. DuckDB and Arrow read Parquet and larger delimited files."
+      - "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON accepts an array of flat objects or JSON Lines. DuckDB and Arrow read Parquet and larger delimited files."
       - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }

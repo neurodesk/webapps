@@ -94,7 +94,7 @@ case "$1" in
   rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
   pull|container) exit ;;
 esac
-gpus= smi= image= name= last= record= cuda=
+gpus= smi= image= name= last= record= cuda= job= cache=
 for word; do
   [ "$last" != --name ] || name=$word
   last=$word
@@ -102,11 +102,13 @@ for word; do
     --gpus) gpus=yes ;;
     nvidia-smi) smi=yes ;;
     NVIDIA_REQUIRE_CUDA=*) cuda=${word#*=} ;;
-    *:/job) out=${word%:/job}/out ;;
+    *:/job) job=${word%:/job}; out=$job/out ;;
+    *:/cuda-cache) cache=${word%:/cuda-cache} ;;
     --output-json) record=yes ;;
     works|refused|hook|repaired:*|later|bare|slow|taken|vnmd/*) image=$word ;;
   esac
 done
+[ -z "$job" ] || [ ! -d "$job" ] || printf '%s\n' "$@" > "$job/docker-args"
 refuse() {
   echo 'docker: Error response from daemon: could not select device driver "" with capabilities: [[gpu]].' >&2
   exit 125
@@ -144,7 +146,10 @@ fi
 case "$image" in
   vnmd/spinalcordtoolbox*) echo 'MEAN(area)' > "$out/morphometry.csv" ;;
   vnmd/histo2mri*) for name in preproc_T1w.nii.gz brain_mask.nii.gz preproc_T1w.json qc_00_mri_preproc.png; do echo x > "$out/$name"; done ;;
-  *) echo volume > "$out/volume.nii.gz"
+  *) if [ -n "$cache" ] && [ -d "$cache" ]; then
+       if [ -f "$cache/cached" ]; then echo hit > "$job/cache-status"; else echo miss > "$job/cache-status"; echo compiled > "$cache/cached"; fi
+     fi
+    echo volume > "$out/volume.nii.gz"
     [ -z "$record" ] || { echo 'TypeError: Object of type dtype is not JSON serializable' >&2; exit 1; } ;;
 esac
 "#;
@@ -153,7 +158,12 @@ esac
 /// inside another container, and `hangs` does not end; the others run anything
 /// but `true` as a job.
 const APPTAINER: &str = r#"#!/bin/sh
+if [ "$1" = pull ]; then
+  : > "$2"
+  exit
+fi
 [ "$1 $2" = 'exec --containall' ] || exit 9
+all_args="$*"
 while [ "$1" = "${1%.simg}" ]; do
   case "$1" in *:/job) job=${1%:/job}; out=$job/out ;; esac
   shift
@@ -173,6 +183,7 @@ if [ "$2" = true ]; then
   : > "$job/left by the image"
   [ "$(ls -A "$job")" = 'left by the image' ]; exit
 fi
+printf '%s\n' "$all_args" > "$job/apptainer-args"
 case "$(basename "$1")" in
   works.simg) echo volume > "$out/volume.nii.gz" ;;
   below.simg) printf 'ERROR: \nNot enough memory\n'; exit 1 ;;
@@ -718,6 +729,63 @@ fn run(arguments: &[&str], environment: &[(&str, &str)]) -> (Option<i32>, String
     (output.status.code(), String::from_utf8(text).unwrap())
 }
 
+/// Runs the binary with explicit arguments (without adding `--data-dir`) and a
+/// bounded wait + kill guard so a broken refusal that keeps serving cannot hang.
+fn run_bounded(
+    arguments: &[&str],
+    environment: &[(&str, &str)],
+    remove_env: &[&str],
+) -> (Option<i32>, String) {
+    use std::io::Read;
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"));
+    cmd.args(arguments)
+        .env("PATH", format!("{}:{path}", stand_ins().display()))
+        .envs(environment.iter().copied())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for var in remove_env {
+        cmd.env_remove(var);
+    }
+    let mut child = ChildGuard(cmd.spawn().unwrap());
+    let mut stdout = child.0.stdout.take().unwrap();
+    let mut stderr = child.0.stderr.take().unwrap();
+    let out = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stdout.read_to_string(&mut buf);
+        buf
+    });
+    let err = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stderr.read_to_string(&mut buf);
+        buf
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{arguments:?} did not exit within 15s"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let text = format!(
+        "{}{}",
+        out.join().unwrap_or_default(),
+        err.join().unwrap_or_default()
+    );
+    (status.code(), text)
+}
+
 #[test]
 fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     let package = stand_ins().join("python").display().to_string();
@@ -725,6 +793,10 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         let arguments = [&["doctor", "--runner"], arguments].concat();
         let (status, text) = run(&arguments, &[("PYTHONPATH", python)]);
         assert_eq!(status, Some(code), "{arguments:?}\n{text}");
+        assert!(
+            !text.contains("pair code:"),
+            "{arguments:?} leaked pair code\n{text}"
+        );
         for part in parts {
             assert!(text.contains(part), "{arguments:?} lacks {part}\n{text}");
         }
@@ -757,6 +829,21 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     );
     let named = ["simulate", "--listen", "localhost:9123"];
     doctor(&named, "", 0, &["simulated", ":9123"]);
+    let (status, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "simulate",
+            "--token",
+            "secret-pair-code",
+        ],
+        &[],
+    );
+    assert_eq!(status, Some(0), "{text}");
+    assert!(
+        !text.contains("secret-pair-code") && !text.contains("pair code:"),
+        "doctor output must not print the pairing code:\n{text}"
+    );
 
     // What serve refuses.
     let refuses = "serve refuses these flags";
@@ -796,6 +883,190 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         "/none.pem",
     ];
     doctor(&certificate, "", 1, &["cannot use certificate", refuses]);
+    doctor(
+        &["simulate", "--retain", "bogus"],
+        "",
+        1,
+        &["invalid --retain", "[--] start-up settings:", refuses],
+    );
+    doctor(
+        &["unknown"],
+        "",
+        1,
+        &["unknown runner", "[--] start-up settings:", refuses],
+    );
+
+    // --insecure-http defaults to 127.0.0.1:8765 (no LAN addresses) and refuses non-loopback.
+    let lan_ips: Vec<String> = compute_server::detect::local_ipv4_addresses()
+        .into_iter()
+        .filter(|ip| !ip.is_loopback())
+        .map(|ip| ip.to_string())
+        .collect();
+    for (args, expected_part) in [
+        (
+            &["doctor", "--runner", "simulate", "--insecure-http"][..],
+            "http://127.0.0.1:8765",
+        ),
+        (
+            &[
+                "doctor",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                "localhost:9123",
+            ][..],
+            ":9123",
+        ),
+        (
+            &[
+                "doctor",
+                "--runner",
+                "simulate",
+                "--listen",
+                "localhost:9123",
+            ][..],
+            "https://",
+        ),
+    ] {
+        let (status, text) = run(args, &[]);
+        assert_eq!(status, Some(0), "{args:?}\n{text}");
+        assert!(text.contains(expected_part), "{args:?}\n{text}");
+        let urls: Vec<&str> = text
+            .lines()
+            .skip_while(|line| *line != "urls:")
+            .skip(1)
+            .take_while(|line| line.starts_with("  "))
+            .collect();
+        assert_eq!(
+            urls.len(),
+            1,
+            "{args:?}: expected one loopback URL:\n{text}"
+        );
+        for lan in &lan_ips {
+            assert!(
+                !urls[0].contains(lan),
+                "{args:?}: printed LAN IP {lan}:\n{text}"
+            );
+        }
+    }
+    for bad in [
+        "0.0.0.0:8765",
+        "[::]:8765",
+        "192.168.1.20:8765",
+        "other.example:8765",
+    ] {
+        let parent = tempfile::tempdir().unwrap();
+        let fresh = parent.path().join("doctor-refused");
+        let path = std::env::var("PATH").unwrap_or_default();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                "doctor",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                bad,
+                "--data-dir",
+                fresh.to_str().unwrap(),
+            ])
+            .env("PATH", format!("{}:{path}", stand_ins().display()))
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{bad}\n{text}");
+        for part in [
+            "[--] start-up settings:",
+            "--insecure-http",
+            "SSH tunnel",
+            "HTTPS",
+            refuses,
+        ] {
+            assert!(text.contains(part), "{bad} lacks {part}\n{text}");
+        }
+        assert!(
+            !fresh.exists(),
+            "doctor with refused --listen {bad} created {}",
+            fresh.display()
+        );
+    }
+
+    // An unusable data directory (below a regular file, so this also fails as root)
+    // is refused by both doctor and serve.
+    let blocker_parent = tempfile::tempdir().unwrap();
+    let blocker = blocker_parent.path().join("not-a-dir");
+    std::fs::write(&blocker, b"file").unwrap();
+    let unusable = blocker.join("data");
+    let unusable_str = unusable.to_str().unwrap();
+    for (subcommand, expected) in [
+        (
+            "doctor",
+            &[
+                "[--] start-up settings:",
+                "cannot create",
+                unusable_str,
+                refuses,
+            ][..],
+        ),
+        ("serve", &["cannot create", unusable_str][..]),
+    ] {
+        let (code, text) = run_bounded(
+            &[
+                subcommand,
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                "127.0.0.1:0",
+                "--data-dir",
+                unusable_str,
+            ],
+            &[],
+            &[],
+        );
+        assert_eq!(code, Some(1), "{subcommand}\n{text}");
+        for part in expected {
+            assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
+        }
+    }
+
+    // With --single-owner, an existing token file readable by others is refused by doctor and serve.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shared_dir = tempfile::tempdir().unwrap();
+        let token_file = shared_dir.path().join("token");
+        std::fs::write(&token_file, "secret-token").unwrap();
+        std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let shared_str = shared_dir.path().to_str().unwrap();
+        for (subcommand, expected) in [
+            (
+                "doctor",
+                &["[--] start-up settings:", "chmod 600", refuses][..],
+            ),
+            ("serve", &["chmod 600"][..]),
+        ] {
+            let (code, text) = run_bounded(
+                &[
+                    subcommand,
+                    "--runner",
+                    "simulate",
+                    "--single-owner",
+                    "--insecure-http",
+                    "--listen",
+                    "127.0.0.1:0",
+                    "--data-dir",
+                    shared_str,
+                ],
+                &[],
+                &["NEURODESK_COMPUTE_TOKEN"],
+            );
+            assert_eq!(code, Some(1), "{subcommand}\n{text}");
+            for part in expected {
+                assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
+            }
+        }
+    }
 
     // Apptainer can be installed where it may not start a container.
     let images = tempfile::tempdir().unwrap();
@@ -835,14 +1106,281 @@ fn serve_refuses_its_flags_before_it_tries_apptainer() {
     assert_eq!(status, Some(1), "{text}");
     assert!(text.contains("require --parallel 1"), "{text}");
     assert!(start.elapsed() < Duration::from_secs(30));
+
+    let cert_args = [
+        "serve",
+        "--runner",
+        "apptainer",
+        "--image",
+        image.to_str().unwrap(),
+        "--tls-cert",
+        "/none.pem",
+        "--tls-key",
+        "/none.pem",
+    ];
+    let start = std::time::Instant::now();
+    let (status, text) = run(&cert_args, &[]);
+    assert_eq!(status, Some(1), "{text}");
+    assert!(text.contains("cannot use certificate"), "{text}");
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "bad --tls-cert waited for Apptainer check: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn help_hides_pairing_code_from_environment() {
+    let secret = "secret-env-token-marker";
+    for subcommand in ["doctor", "serve"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([subcommand, "--help"])
+            .env("NEURODESK_COMPUTE_TOKEN", secret)
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{subcommand} --help\n{text}");
+        assert!(
+            !text.contains(secret),
+            "{subcommand} --help leaked NEURODESK_COMPUTE_TOKEN:\n{text}"
+        );
+    }
 }
 
 #[test]
 fn pull_only_pulls() {
     let directory = tempfile::tempdir().unwrap();
     let calls = directory.path().join("calls");
-    let arguments = ["pull", "--runner", "docker", "--image", "works"];
-    let (status, text) = run(&arguments, &[("DOCKER_CALLS", calls.to_str().unwrap())]);
+    let docker_data = directory.path().join("docker-data");
+    let (status, text) = run_bounded(
+        &[
+            "pull",
+            "--runner",
+            "docker",
+            "--data-dir",
+            docker_data.to_str().unwrap(),
+            "--image",
+            "works",
+        ],
+        &[("DOCKER_CALLS", calls.to_str().unwrap())],
+        &[],
+    );
     assert_eq!(status, Some(0), "{text}");
     assert_eq!(std::fs::read_to_string(calls).unwrap(), "pull works\n");
+    assert!(
+        !docker_data.exists(),
+        "docker pull should not create unused data dir"
+    );
+
+    // Apptainer pull always creates --data-dir, also with an explicit --image inside it.
+    let apptainer_data = directory.path().join("new-apptainer-data");
+    let custom_image = apptainer_data.join("custom.simg");
+    let (status, text) = run_bounded(
+        &[
+            "pull",
+            "--runner",
+            "apptainer",
+            "--data-dir",
+            apptainer_data.to_str().unwrap(),
+            "--image",
+            custom_image.to_str().unwrap(),
+        ],
+        &[],
+        &[],
+    );
+    assert_eq!(status, Some(0), "{text}");
+    assert!(
+        custom_image.is_file(),
+        "expected apptainer pull to create {}:\n{text}",
+        custom_image.display()
+    );
+}
+
+fn job_dir(data: &Path, job: &Value) -> std::path::PathBuf {
+    data.join("jobs").join(job["id"].as_str().unwrap())
+}
+
+fn read_job_file(data: &Path, job: &Value, name: &str) -> String {
+    std::fs::read_to_string(job_dir(data, job).join(name)).unwrap()
+}
+
+fn cache_mount(args: &str) -> Option<&str> {
+    args.split_whitespace()
+        .find_map(|word| word.strip_suffix(":/cuda-cache"))
+}
+
+fn assert_no_cache(args: &str) {
+    assert!(!args.contains("CUDA_CACHE_"), "{args}");
+    assert!(!args.contains(":/cuda-cache"), "{args}");
+}
+
+#[tokio::test]
+async fn nesvor_gpu_jobs_in_docker_mount_an_owned_cuda_cache_and_others_do_not() {
+    use std::os::unix::fs::MetadataExt;
+
+    let data = tempfile::tempdir().unwrap();
+    let server = docker(data.path(), "works", gpu("works")).await;
+
+    let first = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(first["status"], "succeeded", "{first}");
+    let first_args = read_job_file(data.path(), &first, "docker-args");
+    assert!(
+        first_args.contains("CUDA_CACHE_PATH=/cuda-cache"),
+        "{first_args}"
+    );
+    assert!(
+        first_args.contains("CUDA_CACHE_MAXSIZE=536870912"),
+        "{first_args}"
+    );
+    let mount = cache_mount(&first_args)
+        .unwrap_or_else(|| panic!("missing :/cuda-cache mount:\n{first_args}"));
+    let cache_path = Path::new(mount);
+    assert!(
+        cache_path.starts_with(data.path().join("cuda-cache")),
+        "{mount}"
+    );
+    let cache_meta = std::fs::symlink_metadata(cache_path).unwrap();
+    let job_meta = std::fs::metadata(job_dir(data.path(), &first)).unwrap();
+    assert!(cache_meta.is_dir() && !cache_meta.file_type().is_symlink());
+    assert_eq!(
+        (cache_meta.uid(), cache_meta.gid()),
+        (job_meta.uid(), job_meta.gid())
+    );
+    assert_eq!(cache_meta.mode() & 0o700, 0o700);
+    assert_eq!(
+        read_job_file(data.path(), &first, "cache-status").trim(),
+        "miss"
+    );
+
+    // Second job reuses the same folder and sees what the first wrote.
+    let second = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(second["status"], "succeeded", "{second}");
+    assert_eq!(
+        cache_mount(&read_job_file(data.path(), &second, "docker-args")),
+        Some(mount)
+    );
+    assert_eq!(
+        read_job_file(data.path(), &second, "cache-status").trim(),
+        "hit"
+    );
+
+    // A leftover `.dirty` marker (as after a crash or cancel) resets the folder on the next run.
+    std::fs::write(format!("{mount}.dirty"), b"").unwrap();
+    let after_crash = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(after_crash["status"], "succeeded", "{after_crash}");
+    assert_eq!(
+        read_job_file(data.path(), &after_crash, "cache-status").trim(),
+        "miss"
+    );
+
+    // SCT never uses a GPU, and histo2mri has no measured JIT cache need.
+    for (spec, part) in [(sct(), "cord"), (histo2mri(), "mri")] {
+        let job = server.run(&spec, part).await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        assert_no_cache(&read_job_file(data.path(), &job, "docker-args"));
+    }
+    server.running.shutdown().await;
+
+    // --cpu jobs never get the GPU or the cache.
+    let cpu_data = tempfile::tempdir().unwrap();
+    let cpu_server = Server::start(cpu_data.path(), |config| {
+        config.runner = RunnerKind::Docker;
+        config.image = "works".into();
+        config.cpu = true;
+    })
+    .await;
+    let cpu_job = cpu_server.run(&nesvor(), "stack-0").await;
+    assert_eq!(cpu_job["status"], "succeeded", "{cpu_job}");
+    assert_no_cache(&read_job_file(cpu_data.path(), &cpu_job, "docker-args"));
+    assert!(!cpu_data.path().join("cuda-cache").exists());
+    cpu_server.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unwritable_cuda_cache_folder_does_not_stop_a_gpu_job() {
+    for read_only_dir in [true, false] {
+        let data = tempfile::tempdir().unwrap();
+        let cache = data.path().join("cuda-cache");
+        if read_only_dir {
+            std::fs::create_dir(&cache).unwrap();
+            std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o500)).unwrap();
+        } else {
+            std::fs::write(&cache, "not a dir").unwrap();
+        }
+        let server = docker(data.path(), "works", gpu("works")).await;
+        let job = server.run(&nesvor(), "stack-0").await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        assert_no_cache(&read_job_file(data.path(), &job, "docker-args"));
+        server.running.shutdown().await;
+        if read_only_dir {
+            std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn job_retention_and_startup_recovery_keep_the_cuda_cache() {
+    let data = tempfile::tempdir().unwrap();
+    let server = Server::start(data.path(), |config| {
+        config.runner = RunnerKind::Docker;
+        config.image = "works".into();
+        config.gpu = gpu("works").into();
+        config.retain = Duration::from_millis(500);
+        config.sweep_interval = Duration::from_millis(50);
+    })
+    .await;
+    let job = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(job["status"], "succeeded", "{job}");
+    let dir = job_dir(data.path(), &job);
+    let args = read_job_file(data.path(), &job, "docker-args");
+    let cache_dir = Path::new(cache_mount(&args).unwrap()).to_path_buf();
+    assert!(cache_dir.join("cached").is_file());
+
+    let mut swept = false;
+    for _ in 0..250 {
+        if !dir.exists() {
+            swept = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(swept, "finished job was not removed by retention");
+    assert!(cache_dir.join("cached").is_file());
+    server.running.shutdown().await;
+
+    let restarted = docker(data.path(), "works", gpu("works")).await;
+    assert!(cache_dir.join("cached").is_file());
+    restarted.running.shutdown().await;
+}
+
+#[tokio::test]
+async fn nesvor_gpu_jobs_in_apptainer_mount_the_cuda_cache_and_cpu_jobs_do_not() {
+    use std::os::unix::fs::MetadataExt;
+
+    for cpu in [false, true] {
+        let data = tempfile::tempdir().unwrap();
+        let server = Server::start(data.path(), |config| {
+            config.runner = RunnerKind::Apptainer;
+            config.image = "/images/works.simg".into();
+            config.cpu = cpu;
+        })
+        .await;
+        let job = server.run(&nesvor(), "stack-0").await;
+        assert_eq!(job["status"], "succeeded", "{job}");
+        let args = read_job_file(data.path(), &job, "apptainer-args");
+        if cpu {
+            assert_no_cache(&args);
+            assert!(!data.path().join("cuda-cache").exists());
+        } else {
+            assert!(args.contains("CUDA_CACHE_PATH=/cuda-cache"), "{args}");
+            assert!(args.contains("CUDA_CACHE_MAXSIZE=536870912"), "{args}");
+            let mount =
+                cache_mount(&args).unwrap_or_else(|| panic!("missing :/cuda-cache bind:\n{args}"));
+            let cache_meta = std::fs::symlink_metadata(mount).unwrap();
+            let job_meta = std::fs::metadata(job_dir(data.path(), &job)).unwrap();
+            assert!(cache_meta.is_dir() && !cache_meta.file_type().is_symlink());
+            assert_eq!(cache_meta.uid(), job_meta.uid());
+        }
+        server.running.shutdown().await;
+    }
 }

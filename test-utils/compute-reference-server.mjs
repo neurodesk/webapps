@@ -6,7 +6,8 @@
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { isIP } from 'node:net';
+import { availableParallelism, hostname as osHostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +31,103 @@ const SINGLE_OWNER = 'single-owner';
 const LOCAL_PROFILE = 'local';
 const ACTIVE = ['queued', 'running', 'cancelling'];
 const ALWAYS_ALLOWED = ['https://webapps.neurodesk.org', 'https://neurodesk.github.io'];
+const HOST_NOT_ALLOWED_MESSAGE = 'This server does not know the name in the address. Open it by IP address or localhost, use HTTPS, or start it with --allow-host <name>.';
+
+function isIpHost(host) {
+  if (host.startsWith('[') && host.endsWith(']')) return isIP(host.slice(1, -1)) === 6;
+  return isIP(host) === 4;
+}
+
+function normalizeDnsName(host) {
+  if (typeof host !== 'string' || isIpHost(host)) return null;
+  const lower = host.trim().toLowerCase();
+  const stripped = lower.endsWith('.') ? lower.slice(0, -1) : lower;
+  if (!stripped) return null;
+  if (!stripped.split('.').every(label => /^[a-z0-9_-]+$/.test(label))) return null;
+  if (isIP(stripped) === 4) return null;
+  return stripped;
+}
+
+function parseAllowHost(value) {
+  const trimmed = String(value ?? '').trim();
+  if (trimmed.includes('://')) throw new Error(`invalid --allow-host '${value}': omit the scheme and pass only the host name`);
+  if (/[/?#]/.test(trimmed)) throw new Error(`invalid --allow-host '${value}': omit any path and pass only the host name`);
+  if (trimmed.includes(':')) throw new Error(`invalid --allow-host '${value}': omit the port and pass only the host name (IP addresses are already accepted)`);
+  if (isIpHost(trimmed)) throw new Error(`invalid --allow-host '${value}': IP addresses are already accepted; pass a host name`);
+  const name = normalizeDnsName(trimmed);
+  if (!name) throw new Error(`invalid --allow-host '${value}': expected a host name without scheme, port or path`);
+  return name;
+}
+
+function parseAuthority(raw, scheme) {
+  if (typeof raw !== 'string' || !raw || /[/?#@\s]/.test(raw)) return null;
+  let host;
+  let portText = null;
+  if (raw.startsWith('[')) {
+    const close = raw.indexOf(']');
+    if (close < 0) return null;
+    host = raw.slice(0, close + 1).toLowerCase();
+    if (isIP(host.slice(1, -1)) !== 6) return null;
+    const rest = raw.slice(close + 1);
+    if (rest) {
+      if (!rest.startsWith(':')) return null;
+      portText = rest.slice(1);
+    }
+  } else {
+    const colon = raw.indexOf(':');
+    if (colon >= 0) {
+      if (raw.indexOf(':', colon + 1) >= 0) return null;
+      host = raw.slice(0, colon).toLowerCase();
+      portText = raw.slice(colon + 1);
+    } else {
+      host = raw.toLowerCase();
+    }
+  }
+  if (!host) return null;
+  let port = null;
+  if (portText !== null) {
+    if (!/^\d+$/.test(portText)) return null;
+    const parsed = Number(portText);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) return null;
+    port = parsed;
+  }
+  const url = `${scheme}://${host}${port === null ? '' : `:${port}`}`;
+  if (!URL.canParse(url)) return null;
+  const defaultPort = scheme === 'https' ? 443 : 80;
+  const normal = port !== null && port !== defaultPort ? `${host}:${port}` : host;
+  return { host, normal, origin: `${scheme}://${normal}` };
+}
+
+function buildAllowedHosts({ host, allowHosts }) {
+  const allowed = new Set();
+  const addDns = value => {
+    const name = normalizeDnsName(value);
+    if (name && name !== 'localhost' && !name.endsWith('.localhost')) allowed.add(name);
+  };
+  const full = normalizeDnsName(osHostname());
+  if (full) {
+    addDns(full);
+    const short = full.split('.')[0];
+    if (short) {
+      addDns(short);
+      addDns(`${short}.local`);
+    }
+  }
+  if (host) {
+    const parsed = parseAuthority(host, 'http');
+    if (parsed) addDns(parsed.host);
+  }
+  for (const name of allowHosts) addDns(parseAllowHost(name));
+  return allowed;
+}
+
+function allowsPlainHttpHost(host, allowedNames) {
+  if (isIpHost(host)) return true;
+  const name = normalizeDnsName(host);
+  if (!name) return false;
+  if (name === 'localhost' || name.endsWith('.localhost')) return true;
+  return allowedNames.has(name);
+}
 const STAGES = [
   ['Data loading starts ...', 'Loading stacks', 0.02],
   ['Registration starts ...', 'Motion correction', 0.25],
@@ -129,6 +227,7 @@ export function startReferenceServer({
   host = '127.0.0.1',
   token = 'test-token',
   allowOrigins = [],
+  allowHosts = [],
   stageDelayMs = 40,
   maxUploadBytes = 512 * 1024 * 1024,
   maxFiles = 40,
@@ -142,6 +241,7 @@ export function startReferenceServer({
   strictOrigins = false,
   cpu = false,
 } = {}) {
+  const allowedHostNames = buildAllowedHosts({ host, allowHosts });
   const jobs = new Map();
   const sessions = new Map();
   const owners = new Map();
@@ -215,34 +315,38 @@ export function startReferenceServer({
   let closed = false;
   const queue = [];
 
-  // The server's own origin as the request names it (undefined when it names no
-  // host), or null when `Host` is repeated, malformed or not the one of an
-  // absolute request target. URL drops the scheme's default port.
-  const ownOrigin = request => {
+  // The one host the request names (`undefined` when it names none), or `null`
+  // when `Host` is repeated, malformed, or conflicts with an absolute target.
+  const requestHost = request => {
     const scheme = request.socket?.encrypted ? 'https' : 'http';
     const hosts = request.headersDistinct.host ?? [];
     if (hosts.length > 1) return null;
+    const hasHostHeader = hosts.length > 0;
     const target = /^https?:\/\/([^/?#]*)/i.exec(request.url)?.[1];
-    const origins = [...hosts, ...(target === undefined ? [] : [target])].map(host => {
-      const url = `${scheme}://${host}`;
-      return /^[^/?#@\s]+$/.test(host) && URL.canParse(url) ? new URL(url).origin : null;
-    });
-    return origins.every(origin => origin === origins[0]) ? origins[0] : null;
+    const parsed = [...hosts, ...(target === undefined ? [] : [target])].map(entry => parseAuthority(entry, scheme));
+    if (parsed.some(item => item === null)) return null;
+    if (parsed.length === 0) return { host: undefined, hasHostHeader };
+    if (!parsed.every(item => item.normal === parsed[0].normal)) return null;
+    return { host: parsed[0], hasHostHeader };
   };
 
   const allowed = (origin, own) => {
     if (!origin) return true;
     const normalized = origin.replace(/\/+$/, '').toLowerCase();
     if (allowOrigins.some(o => o.replace(/\/+$/, '').toLowerCase() === normalized)) return true;
-    if (own && URL.canParse(normalized) && new URL(normalized).origin === own) return true;
+    if (own) {
+      const match = /^(https?):\/\/(.+)$/i.exec(normalized);
+      const parsed = match ? parseAuthority(match[2], match[1].toLowerCase()) : null;
+      if (parsed && parsed.origin === own) return true;
+    }
     if (strictOrigins) return false;
     if (ALWAYS_ALLOWED.includes(normalized)) return true;
     return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized);
   };
 
-  const cors = (request, response) => {
+  const cors = (request, response, own) => {
     const origin = request.headers.origin;
-    const ok = allowed(origin, ownOrigin(request));
+    const ok = allowed(origin, own);
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Vary', 'Origin');
     if (origin && ok) {
@@ -850,14 +954,52 @@ export function startReferenceServer({
     });
   };
 
-  const server = createServer(async (request, response) => {
-    if (ownOrigin(request) === null) {
-      response.writeHead(400, { 'Cache-Control': 'no-store' });
-      response.end();
+  const rejectHost = (request, response, status, code, message) => {
+    const pathname = (() => {
+      try { return new URL(request.url, 'http://localhost').pathname; }
+      catch { return request.url || '/'; }
+    })();
+    const isApi = pathname === '/api/v1' || pathname.startsWith('/api/v1/');
+    if (isApi) {
+      const payload = JSON.stringify({ error: { code, message } });
+      response.writeHead(status, {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      response.end(payload);
+    } else {
+      const payload = `${message}\n`;
+      response.writeHead(status, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': Buffer.byteLength(payload),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      response.end(payload);
+    }
+  };
+
+  const server = createServer({ requireHostHeader: false }, async (request, response) => {
+    const parsedHost = requestHost(request);
+    if (parsedHost === null) {
+      rejectHost(request, response, 400, 'invalid-host', 'Invalid or conflicting Host header.');
       return;
     }
+    const { host: named, hasHostHeader } = parsedHost;
+    if (!request.socket?.encrypted) {
+      if ((request.httpVersionMajor < 2 && !hasHostHeader) || !named) {
+        rejectHost(request, response, 400, 'invalid-host', 'Host header is required.');
+        return;
+      }
+      if (!allowsPlainHttpHost(named.host, allowedHostNames)) {
+        rejectHost(request, response, 421, 'host-not-allowed', HOST_NOT_ALLOWED_MESSAGE);
+        return;
+      }
+    }
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
-    const originAllowed = cors(request, response);
+    const originAllowed = cors(request, response, named?.origin);
     if (request.method === 'OPTIONS') {
       // Match Rust cors.rs: return 204 with CORS headers when allowed, and 204
       // with NO CORS/PNA headers when denied so browser preflight fails cleanly.
@@ -908,6 +1050,7 @@ export function startReferenceServer({
         Object.assign(info, {
           simulated: true,
           runner: 'simulate',
+          cpu: Boolean(cpu),
           gpu: { available: false, name: null },
           tools: [
             { id: 'nesvor', version: '0.5.0', image: NESVOR_IMAGE, commands: ['reconstruct'], gpuRequired: true, gpuOptional: false, gpu: { available: false, name: null } },
@@ -1037,10 +1180,28 @@ export function startReferenceServer({
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   const argument = (name, fallback) => {
     const index = process.argv.indexOf(name);
     return index < 0 ? fallback : process.argv[index + 1];
+  };
+  const repeated = name => {
+    const values = [];
+    process.argv.forEach((value, index) => {
+      if (value === name && process.argv[index + 1] !== undefined) {
+        values.push(...process.argv[index + 1].split(',').filter(Boolean));
+      }
+    });
+    return values;
   };
   const dataRoots = {};
   process.argv.forEach((value, index) => {
@@ -1052,7 +1213,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     port: Number(argument('--port', 8766)),
     host: argument('--host', '127.0.0.1'),
     token: argument('--token', 'test-token'),
-    allowOrigins: (argument('--allow-origin', '') || '').split(',').filter(Boolean),
+    allowOrigins: repeated('--allow-origin'),
+    allowHosts: repeated('--allow-host'),
     stageDelayMs: Number(argument('--stage-delay-ms', 400)),
     singleOwner: process.argv.includes('--single-owner'),
     dataRoots,

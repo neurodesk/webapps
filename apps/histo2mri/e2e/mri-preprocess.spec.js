@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
+import { syntheticTransformGrid } from "../../../test-utils/histo2mri-simulator.mjs";
 import { fakeGpu } from "./fake-gpu.mjs";
 import { expectHint } from "./hint.mjs";
 import { zipEntries } from "./zip-entries.mjs";
@@ -24,6 +25,7 @@ function slide(name, width = 48, height = 32) {
 }
 const section = slide("sub-01_sample-A_stain-HE_desc-clean_BF.tif");
 const tissueMask = slide("sub-01_sample-A_stain-HE_desc-tissue_mask.tif");
+const GRID = syntheticTransformGrid({ mri: mri.buffer, mriFile: mri.name, histo: section.buffer, orientation: "coronal" });
 // What only MRI preprocessing may fetch: N4, SynthSeg, its model and the preprocessing worker.
 const PREPROCESSING = /n4-bias|n4-worker|synthseg|\.onnx|mri-preprocess-worker|huggingface\.co/i;
 // The example service worker would answer requests past page.route and the request records.
@@ -252,6 +254,17 @@ test("Preprocess MRI runs in the browser with progress and the footer ×, lists 
   await expect(page.locator("#statusText")).toHaveText(/^Registration failed: /, { timeout: 90000 });
   await expect(page.locator("#technicalLog")).toContainText(`Run in browser: ${section.name} on ${preparedNames[0]}`);
   expect(await workers()).toEqual([true, true]);
+  await expect(rows).toHaveCount(4);
+
+  // Undo of a result dropped on the page keeps the prepared MRI, which takes minutes to make.
+  await page.locator("#viewer").evaluate((node, { name, base64 }) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name));
+    node.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, composed: true, dataTransfer }));
+  }, { name: "sub-01_transform_grid.npz", base64: GRID.toString("base64") });
+  await expect(page.locator("#resultInfo")).toContainText("sub-01_transform_grid.npz", { timeout: 60000 });
+  await page.locator(".nd-status-undo").click();
+  await expect(page.locator("#resultInfo")).toBeHidden({ timeout: 30000 });
   await expect(rows).toHaveCount(4);
 });
 

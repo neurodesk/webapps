@@ -12,6 +12,8 @@ import {
   isVerifiedClinicalSts2dOpg,
   isVerifiedPediatricPhantom,
   makeToothRecord,
+  recordTeethJsonReviews,
+  summarizeDentalAgeReview,
 } from "../src/config.js";
 import {
   DEMIRJIAN_CRITERIA,
@@ -327,4 +329,37 @@ test("clinical STS-2D-Tooth pediatric OPG starter calipers align inside mandibul
   const est = estimateDentalAge({ sex: "male", teeth });
   assert.ok(est.willems.ageYears >= 5.5 && est.willems.ageYears <= 8.5, `Willems=${est.willems.ageYears}`);
   assert.ok(est.cameriere.ageYears >= 5.5 && est.cameriere.ageYears <= 8.5, `Cameriere=${est.cameriere.ageYears}`);
+});
+
+test("staging all 7 teeth does not mark untouched Cameriere calipers as reviewed", () => {
+  const reviewedStages = new Set(TOOTH_FDIS);
+  const reviewedCalipers = new Set();
+
+  const stagesOnly = summarizeDentalAgeReview({ reviewedStages, reviewedCalipers });
+  assert.equal(stagesOnly.hasUntouched, true);
+  assert.equal(stagesOnly.status, "partially-reviewed");
+  assert.equal(stagesOnly.untouchedLandmarks.length, 7);
+  assert.ok(stagesOnly.untouchedLandmarks.every((id) => id.endsWith(":caliper")));
+  assert.match(stagesOnly.warning, /Template positions, not reviewed/);
+
+  // Partial teethJson override with stage only does not mark caliper reviewed
+  const partialStages = new Set();
+  const partialCalipers = new Set();
+  recordTeethJsonReviews(JSON.stringify({ 31: { stage: "G" }, 32: { stage: "G", lengthPx: 110 } }), {
+    reviewedStages: partialStages,
+    reviewedCalipers: partialCalipers,
+  });
+  assert.equal(partialStages.has("31"), true);
+  assert.equal(partialCalipers.has("31"), false);
+  assert.equal(partialStages.has("32"), true);
+  assert.equal(partialCalipers.has("32"), true);
+
+  // Control: once both stages and calipers are reviewed for all 7 teeth, no warning is emitted
+  const allReviewed = summarizeDentalAgeReview({
+    reviewedStages: new Set(TOOTH_FDIS),
+    reviewedCalipers: new Set(TOOTH_FDIS),
+  });
+  assert.equal(allReviewed.hasUntouched, false);
+  assert.equal(allReviewed.status, "reviewed");
+  assert.equal(allReviewed.warning, null);
 });

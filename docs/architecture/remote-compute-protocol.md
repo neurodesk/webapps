@@ -24,19 +24,41 @@ PACS policy and an eligible isolated pairing grant.
 - `DELETE /api/v1/session` revokes the current credential. `GET /api/v1/jobs`
   returns `{ "jobs": [...] }` for that credential's owner. Other owners' job IDs
   return 404 on every endpoint, including output and cancellation.
+- Plain HTTP (`--insecure-http`): listens on loopback only. When `--listen` is
+  omitted, `--insecure-http` defaults to `127.0.0.1:8765` (HTTPS defaults to
+  `0.0.0.0:8765`). Any non-loopback `--listen` address (`0.0.0.0`, `[::]`, a
+  LAN address, another host name, or `localhost` resolving to a non-loopback
+  address) is refused before creating state or binding a port; only
+  `127.0.0.0/8`, `[::1]` and `localhost` are accepted. Reach a plain-HTTP
+  server from another computer through an SSH tunnel or a reverse proxy on the
+  same computer that provides HTTPS, or use HTTPS directly.
+- Host names without HTTPS: when the server runs over plain HTTP
+  (`--insecure-http`), it checks the host name of every request on every route
+  (`/api/v1/*`, static pages and `/`), whether or not `Origin` is present. It
+  accepts IPv4 and IPv6 addresses (with any port), `localhost` and names under
+  `.localhost`, the machine's configured host name (plus its first label and
+  `<first label>.local`), the host named by `--listen`, and bare host names
+  added with `--allow-host` (for example from a reverse proxy on the same
+  computer; case-insensitive, with an optional single trailing dot). HTTP/1.x
+  requests without a `Host` header (including absolute request targets) are
+  refused with 400 (`invalid-host`), and requests for other host names are
+  refused with 421 (`host-not-allowed` in JSON on `/api/v1/*`, plain text
+  elsewhere, `Cache-Control: no-store`, no CORS headers) with a message
+  naming `--allow-host`. Over HTTPS the certificate governs host names, so this
+  host list is not applied.
 - CORS: the server answers preflights for allowed origins with
   `Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Headers: Authorization, Content-Type, Idempotency-Key`,
   `Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS`,
   `Access-Control-Allow-Private-Network: true`, `Access-Control-Max-Age: 600`, and
   `Vary: Origin`. Requests from other origins are rejected before executing a handler. `Origin`-less
-  requests (same origin, curl) are always allowed. So is the server's own origin, which browsers
+  requests (same origin, curl) are allowed once the host check passes. So is the server's own origin, which browsers
   send with same-origin POSTs: the server compares it with the host the request names, in `Host`
   or, in HTTP/2, in `:authority`. A missing port means the scheme's default (80 or 443). A request
   that repeats `Host`, or whose `Host` differs from its `:authority` or absolute request target,
   is refused with 400.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
-  `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
-  `runner-unavailable` (503).
+  `invalid-host` (400), `unauthorized` (401), `not-found` (404), `conflict` (409),
+  `too-large` (413), `host-not-allowed` (421), `runner-unavailable` (503).
 - The server can answer before the end of an upload. Over HTTP/1.1 it then reads the rest for up to 60 s,
   or until nothing has arrived for 5 s, so that a client that sends everything first still
   gets the answer.
@@ -58,6 +80,7 @@ With a valid token the same object also contains:
 {
   "simulated": false,
   "runner": "docker",
+  "cpu": false,
   "gpu": { "available": true, "name": "NVIDIA RTX A6000" },
   "tools": [
     {
@@ -71,7 +94,9 @@ With a valid token the same object also contains:
 ```
 
 `simulated` is `true` when the server runs the placeholder tool instead of the
-container. `gpu.name` is `null` when unknown. A tool entry may carry
+container. `cpu` is `true` when the server was started with `--cpu` and `false`
+otherwise; older servers leave it out, and absent means `false`. `gpu.name` is
+`null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
 `--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
 and the server was not started with `--cpu`, and runs on the CPU otherwise).
@@ -867,9 +892,10 @@ deleted.
 New `error.code` values: `interrupted` (the server cannot establish the job ever
 ran), `scheduler-lost` (Slurm no longer knows the job), `scheduler-failed` (a
 terminal Slurm state other than `COMPLETED`; `message` names the state and
-`exit:signal`; also an `sbatch` that reports *Batch job submission failed*,
-without reconciliation). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with no
-marker within the grace period, is `tool-failed`.
+`exit:signal`; also an `sbatch` whose *Batch job submission failed* line reports
+a known definitive Slurm refusal, without reconciliation; other `sbatch` errors
+are reconciled by job name). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with
+no marker within the grace period, is `tool-failed`.
 
 While Slurm holds a job, `message` is its pending reason; log lines do not
 replace it. In Slurm mode a job not yet handed to Slurm stays queued across a
@@ -1130,7 +1156,7 @@ none on cancellation. These files are then listed with the job's outputs.
   in the input path). Both half maps and the mask must have the same `nx`.
 
 Messages name the referring file and the reference:
-`Extract/job005/particles.star references Extract/job005/Movies/FoilHole_1.mrcs, which does not exist`
+`Extract/job005/particles.star references Extract/job005/Import/job001/data/FoilHole_1.mrcs, which does not exist`
 or `… references image 5 of …, which has 4`. For inputs the referrer is
 `inputs.<name>`.
 
@@ -1165,18 +1191,26 @@ size is the import `angpix` × `binFactor` for micrographs and the particles'
 ### Outputs per command
 
 Paths are relative to the job directory `<Type>/jobNNN`; `<dir>` in a value is
-that directory. `<stem>` is a file name without its directory and last
-extension. Every `data_optics` table has the optics group name
-`opticsGroup1` and number 1, and every later job copies the optics table of
-its input and adds the columns listed here.
+that directory. `<movie>` is the movie path without its last extension and with
+every remaining `.` replaced by `_` (for example
+`Import/job001/data/FoilHole_1`, or `Import/job001/data/grid_1` for
+`grid.1.tiff`), and `<micrograph>` is the micrograph path without its leading
+`<Type>/jobNNN/` and last extension (also `Import/job001/data/FoilHole_1` after
+motion correction, or `data/FoilHole_1` when imported directly). `<ctf>` is the
+same base taken from the image column `ctffind` estimated from:
+`rlnMicrographNameNoDW` with `useNoDW` (`<micrograph>_noDW`),
+`rlnCtfPowerSpectrum` with `useGivenPs` (`<micrograph>_PS`, the default), or
+`rlnMicrographName` otherwise (`<micrograph>`). Every `data_optics` table has
+the optics group name `opticsGroup1` and number 1, and every later job copies
+the optics table of its input and adds the columns listed here.
 
 | Command | Files | Blocks and columns |
 | --- | --- | --- |
 | `import` | `movies.star` (`isMultiframe`) or `micrographs.star` | `optics`: `rlnOpticsGroupName`, `rlnOpticsGroup`, `rlnMicrographOriginalPixelSize`, `rlnVoltage`, `rlnSphericalAberration`, `rlnAmplitudeContrast` (and `rlnMicrographPixelSize` for micrographs). `movies`: `rlnMicrographMovieName`, `rlnOpticsGroup`; or `micrographs`: `rlnMicrographName`, `rlnOpticsGroup`. One row per matched file, `<Type>/jobNNN/data/<name>`, in byte order: like real import, the simulator first links `<Type>/jobNNN/data` to the data-root directory (in the container `/data/<root>/<path>`; the simulator links the host directory). |
-| `motioncorr` | `Movies/<stem>.mrc` (64²); `Movies/<stem>.star`; `Movies/<stem>_noDW.mrc` with `doSaveNoDW`; `Movies/<stem>_PS.mrc` with `doSavePs`; `corrected_micrographs.star` | `<stem>.star` has `general` pairs `rlnImageSizeX` 64, `rlnImageSizeY` 64, `rlnImageSizeZ` 24, `rlnMicrographMovieName`, `rlnMicrographGainName` (when a gain is given: its job-visible path), `rlnMicrographBinning`, `rlnMicrographOriginalPixelSize`, `rlnMicrographDoseRate`, `rlnMicrographPreExposure`, `rlnVoltage`, `rlnMicrographStartFrame`, `rlnMotionModelVersion` 0. `corrected_micrographs.star`: `optics` + `rlnMicrographPixelSize`; `micrographs`: `rlnMicrographName` (`<dir>/Movies/<stem>.mrc`), `rlnMicrographNameNoDW` (with `doSaveNoDW`), `rlnMicrographMetadata`, `rlnOpticsGroup`, `rlnAccumMotionTotal`, `rlnAccumMotionEarly`, `rlnAccumMotionLate`, `rlnCtfPowerSpectrum` (with `doSavePs`). |
-| `ctffind` | `Movies/<stem>.ctf` (MRC, 64²) per micrograph; `micrographs_ctf.star` | `optics` copied; `micrographs`: the input's columns + `rlnCtfImage` (`<dir>/Movies/<stem>.ctf:mrc`), `rlnDefocusU`, `rlnDefocusV`, `rlnCtfAstigmatism`, `rlnDefocusAngle`, `rlnCtfFigureOfMerit`, `rlnCtfMaxResolution` (and `rlnPhaseShift` with `doPhaseshift`). |
-| `autopick` | `Movies/<stem>_autopick.star` per micrograph; `autopick.star` | Each coordinate file has one block `data_` with `rlnCoordinateX`, `rlnCoordinateY`, `rlnClassNumber`, `rlnAutopickFigureOfMerit`, `rlnAnglePsi` and four picks at (16, 16), (48, 16), (16, 48) and (48, 48). `autopick.star`: `coordinate_files` with `rlnMicrographName`, `rlnMicrographCoordinates` (`<dir>/Movies/<stem>_autopick.star`). |
-| `extract` | `Movies/<stem>.mrcs` (one 32² image per pick); `particles.star` | `optics` + `rlnImagePixelSize` (micrograph pixel × `extractSize / rescale` with `doRescale`), `rlnImageSize` 32, `rlnImageDimensionality` 2, `rlnCtfDataAreCtfPremultiplied` 0. `particles`: `rlnCoordinateX`, `rlnCoordinateY`, `rlnAutopickFigureOfMerit`, `rlnClassNumber`, `rlnAnglePsi`, `rlnImageName` (`<nnnnnn>@<dir>/Movies/<stem>.mrcs`, six digits, from 1), `rlnMicrographName` (the CTF table's), `rlnOpticsGroup`, `rlnCtfMaxResolution`, `rlnCtfFigureOfMerit`, `rlnDefocusU`, `rlnDefocusV`, `rlnDefocusAngle`, `rlnCtfBfactor`, `rlnCtfScalefactor`, `rlnPhaseShift`. Micrographs without a coordinate file are skipped. |
+| `motioncorr` | `<movie>.mrc` (64²); `<movie>.star`; `<movie>_noDW.mrc` with `doSaveNoDW`; `<movie>_PS.mrc` with `doSavePs`; `corrected_micrographs.star` | `<movie>.star` has `general` pairs `rlnImageSizeX` 64, `rlnImageSizeY` 64, `rlnImageSizeZ` 24, `rlnMicrographMovieName`, `rlnMicrographGainName` (when a gain is given: its job-visible path), `rlnMicrographBinning`, `rlnMicrographOriginalPixelSize`, `rlnMicrographDoseRate`, `rlnMicrographPreExposure`, `rlnVoltage`, `rlnMicrographStartFrame`, `rlnMotionModelVersion` 0. `corrected_micrographs.star`: `optics` + `rlnMicrographPixelSize`; `micrographs`: `rlnMicrographName` (`<dir>/<movie>.mrc`), `rlnMicrographNameNoDW` (with `doSaveNoDW`), `rlnMicrographMetadata`, `rlnOpticsGroup`, `rlnAccumMotionTotal`, `rlnAccumMotionEarly`, `rlnAccumMotionLate`, `rlnCtfPowerSpectrum` (with `doSavePs`). |
+| `ctffind` | `<ctf>.ctf` (MRC, 64²) per micrograph; `micrographs_ctf.star` | `optics` copied; `micrographs`: the input's columns + `rlnCtfImage` (`<dir>/<ctf>.ctf:mrc`), `rlnDefocusU`, `rlnDefocusV`, `rlnCtfAstigmatism`, `rlnDefocusAngle`, `rlnCtfFigureOfMerit`, `rlnCtfMaxResolution` (and `rlnPhaseShift` with `doPhaseshift`). |
+| `autopick` | `<micrograph>_autopick.star` per micrograph; `autopick.star` | Each coordinate file has one block `data_` with `rlnCoordinateX`, `rlnCoordinateY`, `rlnClassNumber`, `rlnAutopickFigureOfMerit`, `rlnAnglePsi` and four picks at (16, 16), (48, 16), (16, 48) and (48, 48). `autopick.star`: `coordinate_files` with `rlnMicrographName`, `rlnMicrographCoordinates` (`<dir>/<micrograph>_autopick.star`). |
+| `extract` | `<micrograph>.mrcs` (one 32² image per pick); `particles.star` | `optics` + `rlnImagePixelSize` (micrograph pixel × `extractSize / rescale` with `doRescale`), `rlnImageSize` 32, `rlnImageDimensionality` 2, `rlnCtfDataAreCtfPremultiplied` 0. `particles`: `rlnCoordinateX`, `rlnCoordinateY`, `rlnAutopickFigureOfMerit`, `rlnClassNumber`, `rlnAnglePsi`, `rlnImageName` (`<nnnnnn>@<dir>/<micrograph>.mrcs`, six digits, from 1), `rlnMicrographName` (the CTF table's), `rlnOpticsGroup`, `rlnCtfMaxResolution`, `rlnCtfFigureOfMerit`, `rlnDefocusU`, `rlnDefocusV`, `rlnDefocusAngle`, `rlnCtfBfactor`, `rlnCtfScalefactor`, `rlnPhaseShift`. Micrographs without a coordinate file are skipped. |
 | `class2d` | `run_itNNN_data.star`, `run_itNNN_classes.mrcs` (K images of 32²), `run_itNNN_model.star`, `run_itNNN_optimiser.star`; NNN = `nrIterGrad`, K = `nrClasses` | Data: the input's `optics` and `particles` with `rlnClassNumber` = (row mod K) + 1 and `rlnAnglePsi`, `rlnOriginXAngst`, `rlnOriginYAngst`, `rlnNormCorrection`, `rlnLogLikeliContribution`, `rlnMaxValueProbDistribution`, `rlnNrOfSignificantSamples`, `rlnGroupNumber` set. Model: `model_general` pairs (`rlnReferenceDimensionality` 2, `rlnDataDimensionality` 2, `rlnOriginalImageSize` 32, `rlnCurrentResolution`, `rlnCurrentImageSize`, `rlnPaddingFactor`, `rlnPixelSize`, `rlnNrClasses` K, `rlnNrBodies`, `rlnNrGroups`, `rlnNrOpticsGroups`, `rlnTau2FudgeFactor`); `model_classes`: `rlnReferenceImage` (`<k>@<dir>/run_itNNN_classes.mrcs`), `rlnClassDistribution`, `rlnAccuracyRotations`, `rlnAccuracyTranslationsAngst`, `rlnEstimatedResolution`, `rlnOverallFourierCompleteness`. Optimiser: `optimiser_general` pairs `rlnOutputRootName` (`<dir>/run`), `rlnModelStarFile`, `rlnExperimentalDataStarFile`, `rlnCurrentIteration`, `rlnNumberOfIterations`, `rlnDoSplitRandomHalves` 0, `rlnParticleDiameter`. |
 | `select`, `classes` | `classes_<aaa>_<bbb>.star` per run of consecutive classes when there is more than one run; `particles.star` | The input's `optics` and the `particles` rows whose `rlnClassNumber` lies in a run, runs in ascending order, rows in input order within a run. |
 | `select`, `ranker` | `particles.star`, `class_averages.star`, `rank_optimiser.star` | Reads the optimiser's model and data files. Class k of K scores 1 − (k − 1) / K. Selected: classes scoring at least `minScore`, then more classes in score order until `minClasses` and `minParticles` are met (when not −1). `class_averages.star`: block `data_` with `rlnReferenceImage`, `rlnClassScore`, `rlnClassDistribution`, `rlnEstimatedResolution`, best first. `rank_optimiser.star`: `optimiser_general` with `rlnOutputRootName` `<dir>/rank`, the input's `rlnModelStarFile`, `rlnExperimentalDataStarFile` `<dir>/particles.star` and `rlnCurrentIteration`. |

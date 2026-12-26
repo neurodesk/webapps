@@ -243,8 +243,22 @@ export function runUtilizationProfile(bundle, params = {}) {
     }
   }
 
+  // Restrict observation_period to persons present in PERSON when that table is loaded
+  const personAcc = tableAccessor(tables.person);
+  let personIds = null;
+  if (personAcc && personAcc.rows.length) {
+    const ppCol = personAcc.index('person_id');
+    if (ppCol >= 0) {
+      personIds = new Set();
+      for (const r of personAcc.rows) {
+        if (r[ppCol] !== null) personIds.add(String(r[ppCol]));
+      }
+    }
+  }
+
   // Exact person-time from unioned observation_period intervals per person, truncated at death_date
   let totalPersonDays = 0;
+  let orphanObsPeriodsDropped = 0;
   const obsAcc = tableAccessor(tables.observation_period);
   const rawObsByPerson = new Map();
   const hasObsPeriods = Boolean(obsAcc && obsAcc.rows.length);
@@ -255,6 +269,10 @@ export function runUtilizationProfile(bundle, params = {}) {
     for (const r of obsAcc.rows) {
       if (r[pCol] === null) continue;
       const pid = String(r[pCol]);
+      if (personIds && !personIds.has(pid)) {
+        orphanObsPeriodsDropped += 1;
+        continue;
+      }
       const sMs = parseIsoDate(r[sCol]);
       const eMs = parseIsoDate(r[eCol]);
       if (sMs === null || eMs === null || eMs < sMs) continue;
@@ -280,6 +298,11 @@ export function runUtilizationProfile(bundle, params = {}) {
     for (const [s, e] of merged) {
       totalPersonDays += Math.max(1, e - s + 1);
     }
+  }
+  if (hasObsPeriods && rawObsByPerson.size === 0 && orphanObsPeriodsDropped > 0) {
+    throw new Error(
+      `None of the observation_period person_id values match the loaded person table (${suppressSmallCell(orphanObsPeriodsDropped, minCellCount)} observation period(s) excluded). Check that person and observation_period come from the same OMOP extract.`,
+    );
   }
 
   // Optional OMOP cost linkage by visit_occurrence_id (selects the single highest-priority populated cost column)
@@ -336,10 +359,15 @@ export function runUtilizationProfile(bundle, params = {}) {
   const personSpanFallback = new Map();
   let totalVisits = 0;
   let totalInpatientVisits = 0;
+  let orphanVisitsDropped = 0;
 
   for (const r of visitAcc.rows) {
     if (r[pCol] === null) continue;
     const pid = String(r[pCol]);
+    if (personIds && !personIds.has(pid)) {
+      orphanVisitsDropped += 1;
+      continue;
+    }
     const cid = Number(r[cCol]) || 0;
     const sMs = parseIsoDate(r[sCol]);
     const eMs = parseIsoDate(r[eCol]) ?? sMs;
@@ -398,6 +426,11 @@ export function runUtilizationProfile(bundle, params = {}) {
   }
 
   if (!totalVisits) {
+    if (orphanVisitsDropped > 0) {
+      throw new Error(
+        `None of the visit_occurrence person_id values match the loaded person table (${suppressSmallCell(orphanVisitsDropped, minCellCount)} visit(s) excluded). Check that person and visit_occurrence come from the same OMOP extract.`,
+      );
+    }
     throw new Error('No visit records with valid visit_start_date found in visit_occurrence.');
   }
 
@@ -514,6 +547,17 @@ export function runUtilizationProfile(bundle, params = {}) {
     if (negativeCostRows > 0) costNotes.push(`${suppressSmallCell(negativeCostRows, minCellCount)} negative cost adjustment row(s) included`);
   }
 
+  const orphanParts = [];
+  if (orphanObsPeriodsDropped > 0) {
+    orphanParts.push(`${suppressSmallCell(orphanObsPeriodsDropped, minCellCount)} observation period(s)`);
+  }
+  if (orphanVisitsDropped > 0) {
+    orphanParts.push(`${suppressSmallCell(orphanVisitsDropped, minCellCount)} visit(s)`);
+  }
+  const orphanNote = orphanParts.length
+    ? ` Excluded ${orphanParts.join(' and ')} whose person_id is absent from person.`
+    : '';
+
   return {
     headers,
     rows,
@@ -542,6 +586,8 @@ export function runUtilizationProfile(bundle, params = {}) {
       sameDayTransfersExcluded: fmtExcl(readm.sameDayTransfersExcluded, 1),
       insufficientFollowUpExcluded: fmtExcl(readm.insufficientFollowUpExcluded, 2),
       hasObsPeriods,
+      orphanObsPeriodsDropped: orphanObsPeriodsDropped > 0 ? suppressSmallCell(orphanObsPeriodsDropped, minCellCount) : '0',
+      orphanVisitsDropped: orphanVisitsDropped > 0 ? suppressSmallCell(orphanVisitsDropped, minCellCount) : '0',
       hasCostData,
       costColumnUsed,
       currencyConceptIds: [...currencyConcepts],
@@ -556,6 +602,6 @@ export function runUtilizationProfile(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Profiled ${displayTotalVisits} visits across ${groups.length} OMOP care setting(s) and ${totalPersonYears.toFixed(1)} death-truncated, unioned observation person-years (${readmissionWindowDays}-day episode-merged all-cause readmission: ${readmLabel}${hasObsPeriods ? '; full post-discharge observation window verified' : '; no observation_period table loaded to verify post-discharge follow-up'}).${costNotes.length ? ` Cost notes: ${costNotes.join('; ')}.` : ''}${minCellCount > 0 ? ` Complementary small-cell suppression (<${minCellCount}) enforced across care settings, rates, LOS, costs, and readmission exclusions.` : ''}`,
+    note: `Profiled ${displayTotalVisits} visits across ${groups.length} OMOP care setting(s) and ${totalPersonYears.toFixed(1)} death-truncated, unioned observation person-years (${readmissionWindowDays}-day episode-merged all-cause readmission: ${readmLabel}${hasObsPeriods ? '; full post-discharge observation window verified' : '; no observation_period table loaded to verify post-discharge follow-up'}).${orphanNote}${costNotes.length ? ` Cost notes: ${costNotes.join('; ')}.` : ''}${minCellCount > 0 ? ` Complementary small-cell suppression (<${minCellCount}) enforced across care settings, rates, LOS, costs, and readmission exclusions.` : ''}`,
   };
 }

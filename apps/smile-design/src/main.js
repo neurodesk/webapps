@@ -23,9 +23,9 @@ import {
 } from '@neurodesk/dental-core';
 import {
   APP,
+  executeValidatedSmileRun,
   isVerifiedSmilePhantom,
   SMILE_LANDMARK_DEFS,
-  validateMmPerPx,
   VERIFIED_PHANTOM,
 } from './config.js';
 import {
@@ -202,6 +202,7 @@ function updateViewMode() {
 function clearPhotoResults() {
   lastRun = null;
   results.render({});
+  $('outputSection').open = false;
   $('reportView').replaceChildren();
   if (viewMode === 'report') {
     viewMode = 'photo';
@@ -211,6 +212,7 @@ function clearPhotoResults() {
 }
 
 $('mmPerPx').addEventListener('input', clearPhotoResults);
+$('mmPerPx').addEventListener('change', clearPhotoResults);
 $('canvas').addEventListener('click', (e) => {
   if (!photoState || !lastTransform) return;
   const rect = $('canvas').getBoundingClientRect();
@@ -273,61 +275,63 @@ async function loadPhotoFile(file, signal) {
 }
 
 function runAnalysis(overrideOptions = null) {
-  if (!photoState) throw new Error('Load a frontal smile photograph first.');
   const rawScale = overrideOptions && overrideOptions.mmPerPx !== undefined
     ? overrideOptions.mmPerPx
     : $('mmPerPx').value;
-  const mmPerPx = validateMmPerPx(rawScale);
+  return executeValidatedSmileRun({
+    hasPhoto: Boolean(photoState),
+    rawScale,
+    clearResults: clearPhotoResults,
+    beginProgress: () => progress.begin('Computing smile proportions...'),
+    onError: (err) => {
+      progress.reset('Smile analysis failed');
+      status(err instanceof Error ? err.message : String(err), true);
+    },
+    run: (mmPerPx) => {
+      const result = computeSmileDesign(landmarks, { mmPerPx });
+      if (photoState.meta.source) {
+        result.warnings.push('The Wikimedia photograph has no physical scale. Its initial guides are visual estimates.');
+      }
+      lastRun = { result };
 
-  progress.begin('Computing smile proportions...');
-  try {
-    const result = computeSmileDesign(landmarks, { mmPerPx });
-    if (photoState.meta.source) {
-      result.warnings.push('The Wikimedia photograph has no physical scale. Its initial guides are visual estimates.');
-    }
-    lastRun = { result };
+      renderPhotoCanvas();
+      const ctx = $('canvas').getContext('2d');
+      const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
+      const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
 
-    renderPhotoCanvas();
-    const ctx = $('canvas').getContext('2d');
-    const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
-    const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
+      const jsonText = buildSmileDesignReportJson(result, { photo: photoState.meta });
+      const csvText = buildSmileDesignCsv(result);
 
-    const jsonText = buildSmileDesignReportJson(result, { photo: photoState.meta });
-    const csvText = buildSmileDesignCsv(result);
+      const files = {
+        snapshot: {
+          description: 'Smile Proportions Overlay (PNG)',
+          file: new File([pngBytes], 'smile-design-overlay.png', { type: 'image/png' }),
+        },
+        provenance: {
+          description: 'Smile Esthetics Report (JSON)',
+          file: new File([jsonText], 'smile-design-report.json', { type: 'application/json' }),
+        },
+        metrics: {
+          description: 'Smile Metrics Table (CSV)',
+          file: new File([csvText], 'smile-design-metrics.csv', { type: 'text/csv' }),
+        },
+      };
 
-    const files = {
-      snapshot: {
-        description: 'Smile Proportions Overlay (PNG)',
-        file: new File([pngBytes], 'smile-design-overlay.png', { type: 'image/png' }),
-      },
-      provenance: {
-        description: 'Smile Esthetics Report (JSON)',
-        file: new File([jsonText], 'smile-design-report.json', { type: 'application/json' }),
-      },
-      metrics: {
-        description: 'Smile Metrics Table (CSV)',
-        file: new File([csvText], 'smile-design-metrics.csv', { type: 'text/csv' }),
-      },
-    };
-
-    results.render(files);
-    $('outputSection').open = true;
-    renderSmileDesignReport($('reportView'), result);
-    const msg = result.proportions.centralWhRatioPct !== null
-      ? `Central W/H ${result.proportions.centralWhRatioPct}% · RED ${result.proportions.redLateralCentralPct ?? '—'}% · Cant ${result.cant.commissureCantDeg ?? '—'}°`
-      : `Not measured · ${result.placedCount} landmarks placed`;
-    progress.end(msg);
-    status(msg);
-    return {
-      result,
-      artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
-      provenance: JSON.parse(jsonText),
-    };
-  } catch (err) {
-    progress.reset('Smile analysis failed');
-    status(err instanceof Error ? err.message : String(err), true);
-    throw err;
-  }
+      results.render(files);
+      $('outputSection').open = true;
+      renderSmileDesignReport($('reportView'), result);
+      const msg = result.proportions.centralWhRatioPct !== null
+        ? `Central W/H ${result.proportions.centralWhRatioPct}% · RED ${result.proportions.redLateralCentralPct ?? '—'}% · Cant ${result.cant.commissureCantDeg ?? '—'}°`
+        : `Not measured · ${result.placedCount} landmarks placed`;
+      progress.end(msg);
+      status(msg);
+      return {
+        result,
+        artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
+        provenance: JSON.parse(jsonText),
+      };
+    },
+  });
 }
 
 $('photoInput').addEventListener('change', async (e) => {

@@ -31,12 +31,18 @@ export function resolveCalibration({
   pixelsPerMm = DEFAULTS.pixelsPerMm,
   knownMm = DEFAULTS.knownMm,
   ruler = null,
+  rulerPlaced = true,
   dicomCalibration = null,
 } = {}) {
   if (calibrationMode === "none") {
     return uncalibrated("Uncalibrated mode selected; measurements reported in pixels.");
   }
   if (calibrationMode === "ruler") {
+    if (!rulerPlaced) {
+      return uncalibrated(
+        "Calibration bar endpoints (CAL 1, CAL 2) remain at default template positions; place both endpoints on a known reference object to calibrate millimetres.",
+      );
+    }
     if (!ruler?.p1 || !ruler?.p2) {
       throw new Error("Place both endpoints of the calibration bar before quantifying with ruler calibration.");
     }
@@ -53,6 +59,9 @@ export function resolveCalibration({
     });
   }
   if (isCalibrated(dicomCalibration)) {
+    return dicomCalibration;
+  }
+  if (dicomCalibration?.anisotropic) {
     return dicomCalibration;
   }
   return uncalibrated("No spatial calibration set; measurements reported in pixels.");

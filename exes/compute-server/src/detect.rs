@@ -112,8 +112,20 @@ pub async fn gpu_for(
     min_cuda: Option<&str>,
     limit: Duration,
 ) -> GpuInfo {
+    gpu_for_named(runner, image, min_cuda, limit, test_container()).await
+}
+
+/// [`gpu_for`] with an explicit test-container name so checks of distinct
+/// images can run concurrently without contending on one container name.
+pub async fn gpu_for_named(
+    runner: RunnerKind,
+    image: &str,
+    min_cuda: Option<&str>,
+    limit: Duration,
+    container: &str,
+) -> GpuInfo {
     match runner {
-        RunnerKind::Docker => docker_gpu(image, min_cuda, limit).await,
+        RunnerKind::Docker => docker_gpu(image, min_cuda, limit, container).await,
         RunnerKind::Apptainer | RunnerKind::Native => host_gpu().await,
         RunnerKind::Simulate | RunnerKind::Slurm => GpuInfo::default(),
     }
@@ -130,7 +142,7 @@ pub fn test_container() -> &'static str {
 /// Lists the GPUs in a container started like a job's. What Docker reports
 /// about itself is not enough: a listed NVIDIA runtime or device can fail, and
 /// a GPU can work without a listing.
-async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration) -> GpuInfo {
+async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration, name: &str) -> GpuInfo {
     let start = Instant::now();
     let left = || limit.saturating_sub(start.elapsed());
     let (host, info) = tokio::join!(host_gpu(), probe("docker", &["info"], left()));
@@ -152,7 +164,6 @@ async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration) -> Gpu
             None => said(&present.output),
         });
     }
-    let name = test_container();
     let mut args = vec!["run", "--rm", "--name", name, "--pull=never"];
     args.extend(["--network", "none"]);
     let gpus = gpu_args(min_cuda);
@@ -332,22 +343,37 @@ pub fn local_ipv4_addresses() -> Vec<std::net::Ipv4Addr> {
     addresses
 }
 
-/// The host name, when the OS reports one.
+/// The host name reported by the operating system (environment variables are
+/// used only as a last resort).
 pub fn hostname() -> Option<String> {
-    if let Ok(name) = std::env::var("HOSTNAME") {
-        if !name.is_empty() {
-            return Some(name);
+    for path in ["/proc/sys/kernel/hostname", "/etc/hostname"] {
+        if let Ok(name) = std::fs::read_to_string(path) {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
         }
     }
-    if let Ok(name) = std::env::var("COMPUTERNAME") {
-        if !name.is_empty() {
-            return Some(name);
+    if let Ok(output) = std::process::Command::new("hostname")
+        .stdin(Stdio::null())
+        .output()
+    {
+        if output.status.success() {
+            let trimmed = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !trimmed.is_empty() {
+                return Some(trimmed);
+            }
         }
     }
-    std::fs::read_to_string("/etc/hostname")
-        .ok()
-        .map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty())
+    for var in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(name) = std::env::var(var) {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

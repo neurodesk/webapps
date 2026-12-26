@@ -331,7 +331,7 @@ export function exploreVocabulary(bundle, {
   const exportedExpression = {
     items: expressionItems.length
       ? expressionItems
-      : resolved.slice(0, 50).map(c => ({
+      : resolved.map(c => ({
           concept: {
             CONCEPT_ID: c.concept_id,
             CONCEPT_NAME: c.concept_name,

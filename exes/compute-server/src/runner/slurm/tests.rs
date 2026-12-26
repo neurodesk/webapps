@@ -18,7 +18,7 @@ fn timings() -> SlurmTimings {
     SlurmTimings {
         poll: Duration::from_millis(40),
         sacct_margin: Duration::from_secs(300),
-        retry_window: Duration::from_millis(600),
+        retry_window: Duration::from_secs(2),
         marker_grace: Duration::from_millis(300),
         unavailable_after: Duration::from_millis(200),
         tail: Duration::from_millis(20),
@@ -231,10 +231,11 @@ async fn a_job_runs_through_pending_running_and_success() {
     assert!(script.contains("#SBATCH --cpus-per-task=4\n"));
     assert!(script.contains(":/data/facility:ro'"));
     assert!(script.contains("\nrun 'fake_relion' '--o' 'Import/job001/'"));
-    assert!(fake
-        .calls()
-        .iter()
-        .any(|call| call == &format!("sbatch --parsable {}/job.sbatch", dir.display())));
+    assert!(fake.calls().iter().any(|call| call
+        == &format!(
+            "sbatch --parsable --job-name nd-{id} {}/job.sbatch",
+            dir.display()
+        )));
 
     fake.queue(&slurm_id, "RUNNING", None);
     let job = harness.wait_status(&id, "running").await;
@@ -488,17 +489,34 @@ async fn cancelling_pending_jobs_waits_for_accounting() {
 
 #[tokio::test]
 async fn a_failing_scancel_is_retried_once_per_poll() {
-    let (mut harness, fake) = cluster(4).await;
+    let poll = Duration::from_millis(100);
+    let mut harness = Harness::start(|config, base| {
+        configure(config, base, 4);
+        config.slurm.as_mut().unwrap().timings.poll = poll;
+    })
+    .await;
+    let fake = FakeSlurm::new(&harness.data_dir.path().join("slurm"));
     let project = harness.project("cancel-retry").await;
     let (id, slurm_id, _) = accepted(&harness, &fake, &project).await;
     fake.queue(&slurm_id, "RUNNING", None);
     harness.wait_status(&id, "running").await;
     fake.mode("scancel_fail", Some(""));
+    let before_cancel = std::time::Instant::now();
     harness.post(&format!("/api/v1/jobs/{id}/cancel")).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    // 400 ms at one retry per 40 ms poll; unthrottled it was hundreds.
+    // Wait for retries rather than a fixed duration; check the throttle rate against real elapsed time.
+    until(&harness, &id, |_| fake.cancelled().len() >= 3).await;
+    let elapsed = before_cancel.elapsed();
     let attempts = fake.cancelled().len();
-    assert!((2..=20).contains(&attempts), "{attempts} scancel calls");
+    assert!(
+        elapsed >= 2 * poll,
+        "{attempts} scancel calls finished in {elapsed:?} (< 2 * poll {:?})",
+        poll
+    );
+    let max_allowed = (elapsed.as_millis() / poll.as_millis()) as usize + 2;
+    assert!(
+        attempts <= max_allowed,
+        "{attempts} scancel calls in {elapsed:?} (limit {max_allowed})"
+    );
     fake.mode("scancel_fail", None);
     harness.wait_status(&id, "cancelled").await;
     harness.stop().await;
@@ -513,15 +531,27 @@ async fn lost_sbatch_answers_are_reconciled_by_name() {
     assert!(fake
         .calls()
         .iter()
-        .any(|call| call == &format!("squeue --me --noheader --name nd-{id} --format=%i")));
+        .any(|call| call
+            == &format!("squeue --me --states=all --noheader --name nd-{id} --format=%i")));
     succeed(&fake, &slurm_id, &dir);
     harness.wait_status(&id, "succeeded").await;
 
     fake.mode("initial_queue", Some("none"));
     fake.mode("unaccounted", Some(""));
     let delayed = harness.accepted(&import(&project)).await;
-    until(&harness, &delayed, |_| fake.id_of(&delayed).is_some()).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let squeue_query = format!("squeue --me --states=all --noheader --name nd-{delayed} ");
+    // Wait until a second squeue lookup starts, proving round 1 of squeue+sacct returned empty
+    // without prematurely concluding absence.
+    until(&harness, &delayed, |_| {
+        fake.id_of(&delayed).is_some()
+            && fake
+                .calls()
+                .iter()
+                .filter(|call| call.starts_with(&squeue_query))
+                .count()
+                >= 2
+    })
+    .await;
     let job = harness.json(&format!("/api/v1/jobs/{delayed}")).await;
     assert_eq!(job["status"], "queued");
     assert!(job["scheduler"].is_null());
@@ -549,6 +579,63 @@ async fn lost_sbatch_answers_are_reconciled_by_name() {
             .filter(|call| call.starts_with("sbatch --parsable"))
             .count(),
         3
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn sbatch_unknown_error_is_shown_while_reconciling_and_when_absent() {
+    let (mut harness, fake) = cluster(4).await;
+    let project = harness.project("unknown-msg").await;
+    fake.mode("sbatch", Some("lose_header"));
+    fake.mode("initial_queue", Some("none"));
+    fake.mode("unaccounted", Some(""));
+
+    let id = harness.accepted(&import(&project)).await;
+    let while_checking = until(&harness, &id, |job| {
+        job["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("Header lengths are longer than data received"))
+    })
+    .await;
+    assert_eq!(while_checking["status"], "queued");
+    assert!(while_checking["scheduler"].is_null());
+
+    let ended = harness.wait_status(&id, "failed").await;
+    assert_eq!(ended["error"]["code"], "interrupted");
+    let error_msg = ended["error"]["message"].as_str().unwrap_or("");
+    assert!(
+        error_msg.contains("Header lengths are longer than data received"),
+        "expected Slurm message in final error, got: {error_msg}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn plugin_stderr_before_timeout_still_adopts_single_submission() {
+    let (mut harness, fake) = cluster(4).await;
+    let project = harness.project("plugin-noise").await;
+    fake.mode("sbatch", Some("lose_plugin_noise"));
+
+    let id = harness.accepted(&import(&project)).await;
+    let job = until(&harness, &id, |job| !job["scheduler"].is_null()).await;
+    let slurm_id = job["scheduler"]["id"].as_str().unwrap().to_string();
+    assert_eq!(fake.id_of(&id).as_deref(), Some(slurm_id.as_str()));
+    let dir = harness
+        .data()
+        .join("projects")
+        .join(&project)
+        .join(job["directory"].as_str().unwrap());
+    succeed(&fake, &slurm_id, &dir);
+    harness.wait_status(&id, "succeeded").await;
+
+    assert_eq!(
+        fake.calls()
+            .iter()
+            .filter(|call| call.starts_with("sbatch --parsable"))
+            .count(),
+        1,
+        "expected exactly one sbatch submission"
     );
     harness.stop().await;
 }
@@ -894,4 +981,25 @@ async fn check_slurm_reports_every_node_check() {
         .await
         .unwrap_err();
     assert!(error.contains("unknown profile"));
+
+    fake.mode("sbatch", Some("reject"));
+    let refused = super::probe::check(&settings, &data_dir, &[], "gpu-2", Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("sbatch refused the probe")
+            && refused.contains("Invalid partition name specified"),
+        "unexpected refusal message: {refused}"
+    );
+
+    fake.mode("sbatch", Some("lose_header"));
+    let unknown = super::probe::check(&settings, &data_dir, &[], "gpu-2", Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(
+        unknown.contains("unclear whether Slurm accepted the probe")
+            && unknown.contains("Header lengths are longer than data received")
+            && !unknown.contains("refused"),
+        "unexpected unknown-submit message: {unknown}"
+    );
 }

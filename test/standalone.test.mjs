@@ -592,7 +592,19 @@ test('every app with remote_compute explains its server from download to saved r
     assert.doesNotMatch(root.textContent, /access token|local computer|test build|not yet been/i, id);
     if (app.computeServer.runner !== 'slurm') {
       assert.equal(section.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://webapps.example'", id);
+      const pull = section.querySelector('#compute-pull');
+      const doctor = section.querySelector('#compute-doctor');
+      assert.ok(pull && doctor, id);
+      assert.ok(Boolean(pull.compareDocumentPosition(doctor) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING), `${id}: pull image before running doctor`);
+      assert.doesNotMatch(section.textContent, /missing until you run the next command|ignore missing images/i, id);
+      assert.match(section.textContent, new RegExp(`Check that ${title} is reported as ready`), id);
       const headings = [...section.querySelectorAll('h4')].map(node => node.textContent);
+      assert.equal(headings[1], '2. Get the container image and check the machine', id);
+      if (app.computeServer.gpu === 'required') {
+        assert.match(section.textContent, /without a GPU, see step 2/, id);
+        assert.match(section.textContent, /Without an NVIDIA GPU, add --cpu to doctor and to the start command in step 3; a job then takes an estimated day or longer\./, id);
+        assert.match(section.textContent, /If you started the server with --cpu, skip this check\. Otherwise, check that the message names your GPU\. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again\./, id);
+      }
       const allow = headings.indexOf('4. Allow the server in your browser');
       assert.ok(allow > 0 && headings[allow + 1].startsWith('5. Connect'), id);
       const text = section.textContent;
@@ -720,6 +732,19 @@ test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prom
   assert.equal(command('unpack'), `tar -xzf ${download.filename} &&\ncd ${folder}`);
   assert.ok(command('extract').endsWith(command('unpack')));
   assert.ok(command('resume').includes(`/scratch/user/$USER/cryo-em/${folder}`));
+  dom.window.close();
+});
+
+test('Cryo-EM Standalone in an installed desktop suite replaces dead links with readable addresses', async () => {
+  const catalog = await loadStandalone(await loadAppsRegistry());
+  const dom = new JSDOM('<html><body></body></html>', { url: 'http://127.0.0.1:41234/cryo-em/' });
+  const dialog = openStandalone({ title: 'Cryo-EM', app: catalog.apps['cryo-em'], installed: true }, dom.window.document);
+  const section = dialog.root.querySelector('#standalone-compute').parentElement;
+  assert.match(section.textContent, /does not open links/i);
+  assert.equal(section.querySelectorAll('a[href]').length, 0, 'installed desktop suite blocks external links');
+  assert.match(section.textContent, /https:\/\/onbunya\.rcc\.uq\.edu\.au\//);
+  assert.match(section.textContent, /https:\/\/github\.com\/UQ-RCC\/hpc-docs\/blob\/main\/guides\/Bunya-User-Guide\.md/);
+  assert.ok(section.querySelector('#compute-extract').textContent.includes(catalog.apps['cryo-em'].computeServer.download.url));
   dom.window.close();
 });
 

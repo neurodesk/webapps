@@ -326,18 +326,20 @@ fn gpu_is_passed_only_when_detected_and_never_required() {
     for (cpu, gpu) in [(false, false), (true, true)] {
         assert!(!request(cpu, gpu).argv.iter().any(|arg| arg == "--device"));
     }
-    let docker = crate::runner::docker::docker_args("custom-nesvor-image", &request(false, true));
+    let docker =
+        crate::runner::docker::docker_args("custom-nesvor-image", &request(false, true), None);
     assert!(docker.windows(2).any(|pair| pair == ["--gpus", "all"]));
     assert!(docker
         .windows(2)
         .any(|pair| pair[0] == "--pull=never" && pair[1] == IMAGE));
     let cpu_only =
-        crate::runner::docker::docker_args("custom-nesvor-image", &request(false, false));
+        crate::runner::docker::docker_args("custom-nesvor-image", &request(false, false), None);
     assert!(!cpu_only.contains(&"--gpus".to_string()));
     assert!(!cpu_only.contains(&"custom-nesvor-image".to_string()));
     let apptainer = crate::runner::apptainer::apptainer_args(
         std::path::Path::new("/i.sif"),
         &request(false, true),
+        None,
     );
     assert!(apptainer.contains(&"--nv".to_string()));
 }

@@ -72,10 +72,6 @@
           "recipe": "dce-mri",
           "label": "DCE-MRI"
         },
-        "deface": {
-          "recipe": "defacing",
-          "label": "Defacing (SynthStrip, Quickshear)"
-        },
         "degibbs": {
           "recipe": "degibbs",
           "label": "Degibbs"

@@ -20,8 +20,8 @@ export const modules = [
     // formatG only: the rest of index.js drives the WebAssembly module.
     id: 'format-g',
     file: 'packages/nii2tvx/src/index.js',
-    mutate: 'packages/nii2tvx/src/index.js:24-35',
-    files: ['packages/nii2tvx/package.json', 'packages/nii2tvx/wasm/nii2tvx.mjs', 'packages/nii2tvx/test/parity.test.js'],
+    mutate: 'packages/nii2tvx/src/index.js:41-52',
+    files: ['packages/nii2tvx/package.json', 'packages/nii2tvx/src/nifti.js', 'packages/nii2tvx/wasm/nii2tvx.mjs', 'packages/nii2tvx/test/parity.test.js'],
     command: 'node --test --test-name-pattern=printf packages/nii2tvx/test/parity.test.js',
   },
   {

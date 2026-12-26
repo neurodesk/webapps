@@ -22,6 +22,7 @@ import { readBrainMask } from "@neurodesk/webapp-components/file-io/brain-mask";
 import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import denoiseWorkerUrl from "@neurodesk/ants-denoise/worker?worker&url";
+import { inspectAndHarmonizeNifti } from "@neurodesk/ants-denoise/nifti";
 import { APP, denoiseSettings, denoisedName, provenance, volumeRefusal, maskValueRefusal } from "./config.js";
 import examples from "../examples.json";
 
@@ -106,6 +107,8 @@ const results = createResultList({
 function clearOutputs() {
   outputs = {};
   results.render();
+  $("outputWarning").hidden = true;
+  $("outputWarning").textContent = "";
   $("outputSection").open = false;
 }
 
@@ -165,11 +168,13 @@ async function loadFiles(filesPromise, signal) {
     const refusal = volumeRefusal(description);
     if (refusal) throw new Error(refusal);
     const buffer = await decodeNiftiBuffer(await file.arrayBuffer());
+    const headerInfo = inspectAndHarmonizeNifti(new Uint8Array(buffer), file.name);
+    for (const notice of headerInfo.notices) log.log(notice, "info");
     readNiftiFrames(buffer); // Validate the complete voxel payload before admitting it.
     current.throwIfAborted();
     await showVolume({ file }, { signal: current });
     current.throwIfAborted();
-    input = { file, buffer, description };
+    input = { file, buffer, description, notices: headerInfo.notices };
     clearMask();
     clearOutputs();
     syncInputFiles("imageInput", files);
@@ -281,9 +286,26 @@ async function denoise(signal, settings = formSettings()) {
     results.render({ input: { description: "Input image", isInput: true, file: input.file }, ...outputs });
     $("outputSection").open = true;
     log.log(`Denoised in ${seconds.toFixed(1)} s. Native equivalent: ${runProvenance.nativeCommand}`, "info");
-    progress.end("Image denoised");
-    status("Image denoised");
-    return { artifacts: [{ role: "image", file }], provenance: { ...runProvenance, seconds: Number(seconds.toFixed(1)) } };
+    const notices = input.notices ?? [];
+    if (notices.length) {
+      $("outputWarning").textContent = notices.join(" ");
+      $("outputWarning").hidden = false;
+      progress.end(`Image denoised · ${notices.join(" ")}`);
+      status(`Image denoised · ${notices.join(" ")}`);
+    } else {
+      $("outputWarning").hidden = true;
+      $("outputWarning").textContent = "";
+      progress.end("Image denoised");
+      status("Image denoised");
+    }
+    return {
+      artifacts: [{ role: "image", file }],
+      provenance: {
+        ...runProvenance,
+        ...(notices.length ? { notices } : {}),
+        seconds: Number(seconds.toFixed(1)),
+      },
+    };
   } catch (error) {
     progress.reset();
     throw error;

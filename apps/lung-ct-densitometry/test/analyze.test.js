@@ -46,7 +46,7 @@ function asFile(name, buf) {
 }
 
 describe("apps/lung-ct-densitometry analyze() integration", () => {
-  it("computes bilateral masked densitometry, rejects missing xyzt_units=0 and invalid vox_offset", async () => {
+  it("computes bilateral masked densitometry, assumes mm with warning for xyzt_units=0, and rejects reserved units and invalid vox_offset", async () => {
     const dims = [10, 10, 10];
     const n = 1000;
     const ct = new Int16Array(n).fill(-1000);
@@ -84,11 +84,25 @@ describe("apps/lung-ct-densitometry analyze() integration", () => {
     assert.equal(res.tables.metrics.plots.length, 2);
     assert.ok(res.images.aeration_map && res.images.air_fraction_map && res.images.lung_mask);
 
-    // Must reject xyzt_units=0 (like raw unmodified coronacases_003)
+    // Must accept xyzt_units=0 assuming millimetres with an explicit warning in note and provenance
+    const resUnitless = await analyze(
+      {
+        image: [asFile("nounits.nii.gz", makeNiftiGz(dims, ct, { xyztUnits: 0 }))],
+        mask: [asFile("mask.nii.gz", makeNiftiGz(dims, mask, { xyztUnits: 2 }))],
+      },
+      { aerationPreset: "clinical_gattinoni" }
+    );
+    assert.equal(resUnitless.details.roiSummary[0].voxelCount, 80);
+    assert.equal(resUnitless.details.roiSummary[0].volumeMl, res.details.roiSummary[0].volumeMl);
+    assert.equal(resUnitless.details.diagnostics.assumedMillimetres, true);
+    assert.ok(resUnitless.details.warnings.some((w) => /assumed millimetres/i.test(w)));
+    assert.match(resUnitless.note, /assumed millimetres/i);
+
+    // Must still reject reserved spatial unit codes (4..7)
     await assert.rejects(
       () =>
         analyze(
-          { image: [asFile("nounits.nii.gz", makeNiftiGz(dims, ct, { xyztUnits: 0 }))] },
+          { image: [asFile("badunits.nii.gz", makeNiftiGz(dims, ct, { xyztUnits: 4 }))] },
           { aerationPreset: "clinical_gattinoni" }
         ),
       /spatial units/

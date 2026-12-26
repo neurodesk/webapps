@@ -346,7 +346,16 @@ export function parseVoltageScaleToUv(dimRaw) {
   const dim = String(dimRaw ?? '').trim();
   if (!dim) return null;
   const lower = dim.toLowerCase();
-  if (lower === 'uv' || lower === 'µv' || lower === 'μv' || lower === 'microvolt' || lower === 'microvolts') {
+  // Also accept UTF-8 'µV' (C2 B5 56 -> 'ÂµV') and 'μV' (CE BC 56 -> 'Î¼V') decoded as Latin-1.
+  if (
+    lower === 'uv' ||
+    lower === 'µv' ||
+    lower === 'μv' ||
+    lower === '\u00e2\u00b5v' ||
+    lower === '\u00ee\u00bcv' ||
+    lower === 'microvolt' ||
+    lower === 'microvolts'
+  ) {
     return 1.0;
   }
   if (lower === 'mv' || lower === 'millivolt' || lower === 'millivolts') {

@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -264,6 +264,7 @@ assert.deepEqual(
       'resultsMethodText',
       'scanConfirmation',
       'captureReportScan',
+      'lesionMaskWarning',
       'outsideAtlasWarning',
       'directOverlapHelp',
       'networkOverlapTable',
@@ -297,7 +298,7 @@ assert.deepEqual(
   assert.deepEqual(columns('affectedNetworkTable'), ['Atlas label', 'Voxels', 'Map %']);
   assert.deepEqual(columns('directFunctionProfileTable'), ['Term', 'Score', 'Atlas label drivers']);
   assert.deepEqual(columns('mapFunctionProfileTable'), ['Term', 'Score', 'Atlas label drivers']);
-  for (const id of ['resultsMethod', 'outsideAtlasWarning', 'directFunctionProfileResults', 'affectedNetworkResults', 'mapFunctionProfileResults',
+  for (const id of ['resultsMethod', 'lesionMaskWarning', 'outsideAtlasWarning', 'directFunctionProfileResults', 'affectedNetworkResults', 'mapFunctionProfileResults',
     'kbMeasuresResults', 'kbLocationResults', 'kbWhiteMatterResults', 'kbTherapyResults', 'kbReportProvenance']) {
     assert.ok(document.getElementById(id).classList.contains('hidden'), `${id} is hidden until there is a result`);
   }
@@ -523,8 +524,8 @@ globalThis.Worker = class {
   terminate() {}
 };
 
-const { LesionNetworkMappingApp } = await import(path.join(ROOT, 'web/js/lnm-app.js'));
-const { VERSION } = await import(path.join(ROOT, 'web/js/app/config.js'));
+const { LesionNetworkMappingApp } = await import(pathToFileURL(path.join(ROOT, 'web/js/lnm-app.js')).href);
+const { VERSION } = await import(pathToFileURL(path.join(ROOT, 'web/js/app/config.js')).href);
 const app = new LesionNetworkMappingApp();
 await app.init();
 await new Promise(resolve => setTimeout(resolve, 0));

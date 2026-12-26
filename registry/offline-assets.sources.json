@@ -11371,10 +11371,10 @@
         "bytes": 1181
       },
       {
-        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-mvp.wasm",
+        "url": "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.30.0/dist/duckdb-eh.wasm",
         "kind": "runtime-cdn",
-        "sha256": "828ee46ad8cca8d3f50fe47ed3b9415bb6494e776764fa3603711f68676f06ab",
-        "bytes": 38372638
+        "sha256": "5c11d89272279142ddc69be39d35a4f9b290f859ca1e78a0c41691fc62a87bd5",
+        "bytes": 33504918
       }
     ],
     "scatter-explorer": [

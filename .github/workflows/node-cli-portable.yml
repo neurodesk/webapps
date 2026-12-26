@@ -72,7 +72,9 @@ jobs:
         env:
           PACKAGE_DIR: ${{ inputs.package }}
           TARGETS: ${{ inputs.targets }}
-          LINUX_ONLY: ${{ github.event_name == 'pull_request' && !inputs.all_platforms_on_pull_request }}
+          # PRs and main pushes verify linux-x64 quickly; nightly sweeps, releases,
+          # and the node-cli.yml packager gate (all_platforms_on_pull_request) run all OS targets.
+          LINUX_ONLY: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && !inputs.all_platforms_on_pull_request }}
         run: |
           if [ "$LINUX_ONLY" = true ]; then
             echo "targets=$(jq -c 'map(select(.platform == "linux-x64"))' <<<"$TARGETS")" >> "$GITHUB_OUTPUT"
@@ -173,7 +175,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not name the archive' }
           ./exes/node-cli/scripts/verify_clean_windows.ps1 -Archive "exes/node-cli/dist/$name"
       # The macOS installer built here is ad hoc signed; it is uploaded for testing, never released.
+      # Linux/Windows portable archives are only consumed by the release job when publish_release is true.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: inputs.publish_release || runner.os == 'macOS'
         with:
           name: ${{ runner.os == 'macOS' && 'test-installer' || 'portable' }}-${{ needs.runners.outputs.package }}-${{ matrix.platform }}
           path: |

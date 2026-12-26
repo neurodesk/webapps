@@ -12,6 +12,10 @@ export const ATLAS_RESOLUTION_UM = 50;
 export const DISPLAY_VOXELS = 24_000_000;
 /** Largest registration grid: four times the atlas (264 × 160 × 228 voxels at 50 µm). */
 export const REGISTRATION_VOXELS = 4 * 264 * 160 * 228;
+/** Smallest registration grid axis at 50 µm (0.5 mm): below this, voxel size is almost certainly in mm or too small to register. */
+export const MIN_REGISTRATION_AXIS_VOXELS = 10;
+/** Physical extent (mm) below which a registration stack warns that voxel size may be too small for a mouse brain. */
+export const MIN_REGISTRATION_WARN_MM = 3;
 /** Working memory a run may plan for, outside Greedy's own heap. */
 export const MEMORY_BUDGET_BYTES = 3 * 2 ** 30;
 
@@ -55,14 +59,29 @@ export function workingBytes({ shape, gridShape, detect, ballDepth = 0 }) {
 }
 
 function checkSize({ shape, voxelSizeUm, gridShape, register, detect, ballDepth }) {
-  if (register && product(gridShape) > REGISTRATION_VOXELS) {
-    const mm = shape.map((n, i) => ((n * voxelSizeUm[i]) / 1000).toFixed(1)).join(' × ');
-    throw new RangeError(`At this voxel size the stack is ${mm} mm (z × y × x), larger than a mouse brain (the atlas is 13.2 × 8 × 11.4 mm): check the voxel size, which is in µm.`);
+  const warnings = [];
+  if (register) {
+    const mmValues = shape.map((n, i) => (n * voxelSizeUm[i]) / 1000);
+    const mm = mmValues.map((v) => (v >= 0.1 ? v.toFixed(1) : v.toPrecision(2))).join(' × ');
+    if (product(gridShape) > REGISTRATION_VOXELS) {
+      throw new RangeError(`At this voxel size the stack is ${mm} mm (z × y × x), larger than a mouse brain (the atlas is 13.2 × 8 × 11.4 mm): check the voxel size, which is in µm.`);
+    }
+    if (gridShape.some((n) => n < MIN_REGISTRATION_AXIS_VOXELS)) {
+      throw new RangeError(
+        `At this voxel size the stack is ${mm} mm (z × y × x, ${gridShape.join(' × ')} voxels at ${ATLAS_RESOLUTION_UM} µm), too small to register to the Allen mouse brain atlas (13.2 × 8 × 11.4 mm): check the voxel size, which is in µm.`,
+      );
+    }
+    if (mmValues.some((v) => v < MIN_REGISTRATION_WARN_MM)) {
+      warnings.push(
+        `Warning: at this voxel size the stack is ${mm} mm (z × y × x), much smaller than a mouse brain (13.2 × 8 × 11.4 mm); check the voxel size, which is in µm.`,
+      );
+    }
   }
   const bytes = workingBytes({ shape, gridShape, detect, ballDepth });
   if (bytes > MEMORY_BUDGET_BYTES) {
     throw new RangeError(`This run needs about ${gib(bytes)} of working memory, more than the ${gib(MEMORY_BUDGET_BYTES)} this app plans for: crop the stack or choose a coarser level.`);
   }
+  return warnings;
 }
 
 /**
@@ -98,7 +117,8 @@ export async function runPipeline({ stack, voxelSizeUm, orientation, register, d
   const scale = source.voxelSizeUm.map((v, i) => v / spacing[i]);
   const targetStackOrder = downsampledShape(shape, scale, 1);
   const detector = detecting ? createDetector({ height: shape[1], width: shape[2], voxelSizesUm: voxelSizeUm, dtype: stack.dtype, options: detectOptions }) : null;
-  checkSize({ shape, voxelSizeUm: source.voxelSizeUm, gridShape: targetStackOrder, register, detect: detecting, ballDepth: detector?.settings.ball.z });
+  const warnings = checkSize({ shape, voxelSizeUm: source.voxelSizeUm, gridShape: targetStackOrder, register, detect: detecting, ballDepth: detector?.settings.ball.z });
+  for (const warning of warnings) onLog(warning);
   const downsampler = createDownsampler({ shape, voxelSizeUm: scale, orientation, resolutionUm: 1 });
   if (detector) {
     const s = detector.settings;
@@ -122,7 +142,7 @@ export async function runPipeline({ stack, voxelSizeUm, orientation, register, d
   const cells = injected ?? found?.cells ?? null;
   // cellfinder reports (x, y, z); the grid takes stack indices (z, y, x).
   const gridPoints = cells?.map(([x, y, z]) => stackToGrid([z, y, x], shape, targetStackOrder, orientation));
-  const result = { grid, spacingUm, cells, gridPoints, artifacts: found?.artifacts ?? null };
+  const result = { grid, spacingUm, cells, gridPoints, artifacts: found?.artifacts ?? null, warnings };
   if (!register) return result;
 
   check(signal);

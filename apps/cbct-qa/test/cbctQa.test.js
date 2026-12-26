@@ -153,6 +153,8 @@ test('CBCT QA withholds 0-deg axis-aligned and off-center truncated MTF, validat
   assert.equal(noProto.contrast, null);
   assert.equal(noProto.geometry, null);
   assert.ok(noProto.warnings.length > 0);
+  assert.equal(noProto.warnings.some((w) => /protocolJson/.test(w)), false);
+  assert.ok(noProto.warnings.some((w) => /ROI protocol JSON file/i.test(w)));
 
   // 1. 0-degree axis-aligned sharp edge (sigma = 0.25 mm, 0.5 mm voxels, binWidth = 0.1 mm):
   // insufficient sub-voxel phase coverage MUST withhold MTF with warning instead of returning biased MTF50!
@@ -280,4 +282,16 @@ test('buildQaSliceOverlays projects inserts, background, and uniformity ROIs and
   const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   assert.ok(overlapX <= 0 || overlapY <= 0, `Expected separated labels, got overlap (${overlapX}, ${overlapY})`);
+});
+
+test('analyzeCbctQa forwards decoded volume NaN warnings into both result and report JSON without duplicating across runs', async () => {
+  const phantom = await generateCbctQaPhantom();
+  const vol = await decodeNiftiVolume(phantom.niftiGzBytes);
+  vol.warnings = ['Replaced 12 NaN voxel(s) with volume minimum (-1000).'];
+  const res1 = analyzeCbctQa(vol, null);
+  const res2 = analyzeCbctQa(vol, null);
+  assert.equal(res1.warnings.filter((w) => /Replaced 12 NaN voxel/i.test(w)).length, 1);
+  assert.equal(res2.warnings.filter((w) => /Replaced 12 NaN voxel/i.test(w)).length, 1);
+  const json = JSON.parse(buildCbctQaReportJson(res2, { phantom: { name: 'nan.nii.gz' } }));
+  assert.equal(json.warnings.filter((w) => /Replaced 12 NaN voxel/i.test(w)).length, 1);
 });

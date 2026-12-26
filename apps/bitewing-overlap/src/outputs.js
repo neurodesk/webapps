@@ -6,7 +6,7 @@ function num(value, decimals = 3) {
   return Number.isFinite(value) ? Number(value.toFixed(decimals)) : "";
 }
 
-export function buildOverlapCsv(result) {
+export function buildOverlapCsv(result, landmarkReview = null) {
   const headers = [
     "contact_id",
     "pair_fdi",
@@ -58,13 +58,72 @@ export function buildOverlapCsv(result) {
     ];
   });
 
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "landmark_review",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      landmarkReview.status,
+      "",
+      "",
+      "",
+      "n/a",
+      landmarkReview.warning,
+    ]);
+  }
+  if (!result.calibrated && result.calibration?.note && /template|anisotropic/i.test(result.calibration.note)) {
+    rows.push([
+      "calibration_provenance",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "uncalibrated",
+      "",
+      "",
+      "",
+      "n/a",
+      result.calibration.note,
+    ]);
+  }
+
   return buildCsv(headers, rows);
 }
 
-export function buildProvenanceRecord(result, inputMeta, { contacts = [], ruler = null } = {}) {
+export function buildProvenanceRecord(result, inputMeta, { contacts = [], ruler = null, landmarkReview = null } = {}) {
   const warnings = [];
+  if (landmarkReview?.hasUntouched) {
+    warnings.push(landmarkReview.warning);
+  }
   if (!result.calibrated) {
-    warnings.push("Spatial calibration not set; linear outputs are reported in pixels only.");
+    const calNote = result.calibration?.note;
+    if (calNote && /template|anisotropic/i.test(calNote)) {
+      warnings.push(calNote);
+    } else {
+      warnings.push("Spatial calibration not set; linear outputs are reported in pixels only.");
+    }
   }
   if (result.summary.invalidCount > 0) {
     warnings.push(
@@ -119,16 +178,26 @@ export function buildProvenanceRecord(result, inputMeta, { contacts = [], ruler 
     landmarks,
     results: {
       summary: result.summary,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       contacts: contactMetrics,
     },
     warnings,
   });
 }
 
-export function buildOutputFiles(result, inputMeta, { annotatedPngBytes, contacts = [], ruler = null } = {}) {
+export function buildOutputFiles(result, inputMeta, { annotatedPngBytes, contacts = [], ruler = null, landmarkReview = null } = {}) {
   const stem = baseStem(inputMeta?.name || "bitewing");
-  const csvText = buildOverlapCsv(result);
-  const record = buildProvenanceRecord(result, inputMeta, { contacts, ruler });
+  const csvText = buildOverlapCsv(result, landmarkReview);
+  const record = buildProvenanceRecord(result, inputMeta, { contacts, ruler, landmarkReview });
   const jsonText = `${JSON.stringify(record, null, 2)}\n`;
 
   const metricsFile = new File([csvText], `${stem}_bitewing_overlap.csv`, { type: "text/csv" });

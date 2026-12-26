@@ -603,7 +603,7 @@ async function loadFiles(
         ? `${file.name} loaded with preset mandibular arch · adjust arch or reconstruct`
         : archOrigin === "auto-fitted"
           ? `${file.name} loaded with auto-fitted bone arch · adjust arch or reconstruct`
-          : `${file.name} loaded with default centered mid-axial arch · adjust arch and reconstruct`;
+          : `${file.name} loaded · no dental arch auto-fitted; place the arch by hand on the axial view`;
     status(readyMsg);
     log.log(
       `Loaded ${file.name} (${volume.dims.join("×")}, spacing ${spStr} mm, ${volume.affineSource}, sha256 ${sha256.slice(0, 12)}…)`,
@@ -683,13 +683,20 @@ async function reconstructPanorama(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
+    const runWarnings = [...(input.volume.warnings || [])];
+    if (frozenOrigin === "default-centered") {
+      runWarnings.push(
+        "No dental arch could be auto-fitted; reconstructed with the default centered arch. Place or adjust the arch control points by hand on the axial view.",
+      );
+    }
+
     const { record, files, csvText } = buildOutputFiles(reconstruction, panoramaNiftiGz, {
       inputName: input.file.name,
       inputSha256: input.sha256,
       isReferencePhantom: input.isReferencePhantom,
       windowWidth: wl.windowWidth,
       windowLevel: wl.windowLevel,
-      warnings: input.volume.warnings || [],
+      warnings: runWarnings,
     });
 
     run = {

@@ -671,11 +671,18 @@ function renderReport() {
     else $("report").replaceChildren();
     return;
   }
-  const { registration: reg, metrics: m, preprocessing: prep, settings } = comparison;
+  const { registration: reg, metrics: m, preprocessing: prep, settings, warnings = [] } = comparison;
   const scaleFitted = Boolean(settings.allowScale || m.growthStatus === "indeterminate-scale-fitted");
   const segOk = m.segmentationStatus === "ok";
   const stack = document.createElement("div");
   stack.className = "nd-report-stack";
+
+  for (const warningText of warnings) {
+    const warnEl = document.createElement("p");
+    warnEl.className = "nd-message warning";
+    warnEl.textContent = warningText;
+    stack.append(warnEl);
+  }
 
   const lead = document.createElement("p");
   lead.className = "nd-report-lead";
@@ -1093,6 +1100,7 @@ async function executeComparisonLocked(current, settings, onAutomationProgress) 
     preprocessing: result.preprocessing,
     registration: result.registration,
     metrics: result.metrics,
+    warnings: result.warnings ?? [],
     elapsedSeconds: result.elapsedSeconds,
   });
 
@@ -1130,10 +1138,14 @@ async function executeComparisonLocked(current, settings, onAutomationProgress) 
     : settings.allowScale
       ? `post-align area diff ${fmtSigned(result.metrics.areaChangePct, 1)}% (scale-fitted)`
       : `area ${fmtSigned(result.metrics.areaChangePct, 1)}%`;
-  const summary = `Aligned (NCC ${fmt(result.registration.initialNcc, 3)} → ${fmt(result.registration.alignedNcc, 3)}, ${areaSummary}, mean ΔE2000 ${fmt(result.metrics.lesionMeanDeltaE, 2)})`;
+  const warningSuffix = result.warnings?.length ? " · warning: verify alignment" : "";
+  const summary = `Aligned (NCC ${fmt(result.registration.initialNcc, 3)} → ${fmt(result.registration.alignedNcc, 3)}, ${areaSummary}, mean ΔE2000 ${fmt(result.metrics.lesionMeanDeltaE, 2)})${warningSuffix}`;
   settingsChanged = false;
   progress.end(summary);
   status(summary);
+  for (const warningText of result.warnings ?? []) {
+    log.log(warningText, "warn", "analysis");
+  }
   log.log(`Transform: dx=${fmt(result.registration.dx, 3)} px, dy=${fmt(result.registration.dy, 3)} px, angle=${fmt(result.registration.angleDeg, 3)}°, scale=${fmt(result.registration.scale, 4)}×, overlap=${fmt(result.registration.overlapPct, 2)}% (${result.elapsedSeconds.toFixed(2)} s)`, "info", "technical");
 
   return {

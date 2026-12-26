@@ -18,6 +18,7 @@ import { readNpz } from "../src/npz.js";
 import { greyColours, mriGrey, readTransformGrid, sheetSliceSpan } from "../src/result.js";
 import { syntheticTransformGrid } from "../test/npz-fixture.mjs";
 import { fakeGpu } from "./fake-gpu.mjs";
+import { holdMri } from "./hold-mri.mjs";
 import { zipEntries } from "./zip-entries.mjs";
 import { execFileSync } from "node:child_process";
 import { selectExample } from "../../../test-utils/load-example.mjs";
@@ -778,6 +779,23 @@ test.describe("examples", () => {
     await expect(page.locator("#histologyInfo")).toContainText(first.files[2].name);
   });
 
+  for (const stage of ["read", "drawn"]) test(`a slide chosen while an example's MRI is ${stage} is loaded without the rest of the example`, async ({ page }) => {
+    await serveExampleFixtures(page);
+    await holdMri(page, stage);
+    await open(page);
+    await page.getByRole("combobox", { name: "Input", exact: true }).selectOption(examples[0].id);
+    await page.waitForFunction(() => window.mriHeld);
+    await page.locator("#histologyInput").setInputFiles(section);
+    await page.evaluate(() => window.releaseMri());
+    await expect(page.locator("#histologyInfo")).toContainText(section.name, { timeout: 30000 });
+    await expect(page.locator("#mriInfo")).toBeHidden();
+    await expect(page.locator("#brainMaskInfo")).toBeHidden();
+    await expect(page.locator("#orientation")).toHaveValue("");
+    // There is no MRI to cut either.
+    await page.locator("#orientation").selectOption("coronal");
+    await expect(page.locator("#sliceIndex")).toBeDisabled();
+  });
+
   test("cancelling an example download permits a retry", async ({ page }) => {
     const example = examples[0];
     await serveExampleFixtures(page);
@@ -1141,6 +1159,35 @@ test.describe("registration result", () => {
     await expect(row).not.toContainText("Checker");
     await page.locator("#sheetMode").selectOption("mri");
     await expect(page.locator("#checkerTile")).toBeDisabled();
+  });
+
+  test("an MRI cancelled while the result is laid over it leaves the one before; Undo removes a dropped grid", async ({ page }) => {
+    test.setTimeout(120000);
+    await holdMri(page, "overlaid");
+    await open(page);
+    const before = { ...runMri, name: "sub-02_MPRAGE.nii.gz" };
+    await page.locator("#mriInput").setInputFiles(before);
+    await expect(page.locator("#mriInfo")).toContainText(before.name, { timeout: 60000 });
+    const dropGrid = () => page.locator("#viewer").evaluate((node, { name, base64 }) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name));
+      node.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, composed: true, dataTransfer }));
+    }, { name: grid.name, base64: grid.buffer.toString("base64") });
+    await dropGrid();
+    await expect(page.locator("#resultInfo")).toContainText(grid.name, { timeout: 60000 });
+    await page.locator(".nd-status-undo").click();
+    await expect(page.locator("#resultInfo")).toBeHidden();
+    await expect(page.locator("#mriInfo")).toContainText(before.name);
+
+    await dropGrid();
+    await expect(page.locator('#resultList .nd-volume-toggle[data-stage="overlay"]')).toContainText("Histology in MRI space", { timeout: 60000 });
+    await expect(page.locator("#inputMode")).toBeEnabled({ timeout: 30000 });
+    await page.locator("#mriInput").setInputFiles(runMri);
+    await page.waitForFunction(() => window.mriHeld);
+    await page.locator("#cancelButton").click();
+    await page.evaluate(() => window.releaseMri());
+    await expect(page.locator("#statusText")).toHaveText("Loading cancelled", { timeout: 30000 });
+    await expect(page.locator("#mriInfo")).toContainText(before.name);
   });
 
   test("a non-npz chosen on the result field does not overwrite the loaded MRI", async ({ page }) => {

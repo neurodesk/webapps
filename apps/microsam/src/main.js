@@ -18,8 +18,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import workerUrl from "./worker.js?worker&url";
 import { APP, DEFAULT_MODEL_ID, modelById } from "./config.js";
-import { writeLabelTiff, writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
-import { channelChoices, readImage } from "./image-io.js";
+import { channelChoices, readImage, writeLabelsTiff } from "./image-io.js";
 import { channelToUint8, encoderTensor, resizedChannels, threeChannels } from "./preprocess.js";
 import {
   boxFromCorners,
@@ -306,19 +305,7 @@ function refreshOutputs() {
   }
   const selected = choice();
   const planes0 = selected.planesAt(0);
-  let labelBytes;
-  if (is3D()) {
-    const zSpacing = input.pixelSize?.z ? `spacing=${input.pixelSize.z}\nunit=micron\n` : "";
-    labelBytes = writeTiffStack({
-      width: input.width,
-      height: input.height,
-      data: labels instanceof Uint16Array ? labels : Uint16Array.from(labels),
-      pixelSize: input.pixelSize ?? null,
-      description: `ImageJ=1.54f\nimages=${input.depth}\nslices=${input.depth}\n${zSpacing}`,
-    });
-  } else {
-    labelBytes = writeLabelTiff(labels, input.width, input.height);
-  }
+  const labelBytes = writeLabelsTiff(labels, input.width, input.height, is3D() ? input.depth : 1, input.pixelSize ?? null);
   const labelsFile = new File([labelBytes], `${baseName()}_microsam-labels.tif`, { type: "image/tiff" });
   const csv = is3D()
     ? objectsCsv3D(measureObjects3D(labels, input.width, input.height, input.depth, (z) => selected.planesAt(z), objects), planes0)
@@ -908,7 +895,8 @@ $("imageInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (files.length) void importFiles(Promise.resolve(files));
 });
-bindFileDrop($("dropZone"), importFiles);
+// A held decode disables the picker button, but dropping a new image still replaces the session.
+bindFileDrop($("dropZone"), importFiles, document, () => Boolean(loading || embedRun || propagateRun));
 const exampleControl = createExampleSelector({
   examples,
   onStatus: (message, error) => status(message, error, "technical"),

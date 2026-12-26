@@ -273,6 +273,29 @@ test('a server without a GPU says so before a job is submitted', async ({ page }
   await expect(page.locator('#computeBadge')).toHaveText('no GPU');
 });
 
+test('a server started with --cpu explains processor execution without a GPU repair warning', async ({ page }) => {
+  await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), simulated: false, runner: 'docker', cpu: true } });
+  });
+  await page.goto('/');
+  const panel = await connect(page);
+  await expect(panel).toHaveAttribute('data-state', 'connected');
+  await expect(panel.locator('.nd-message.success')).toContainText('docker, CPU. Slower than a GPU.');
+  await expect(panel.locator('.nd-message.success')).not.toContainText(/no GPU|doctor/i);
+  await expect(page.locator('#computeBadge')).toHaveText('CPU');
+  await page.locator('#executionMode').selectOption('browser-webgpu');
+  await expect(page.locator('#computeBadge')).toBeHidden();
+  await page.locator('#executionMode').selectOption('browser-reference');
+  await expect(page.locator('#computeBadge')).toBeHidden();
+  await page.locator('#executionMode').selectOption('remote');
+  await expect(page.locator('#computeBadge')).toHaveText('CPU');
+  await page.context().route(`${COMPUTE_URL}/**`, route => route.abort('connectionrefused'));
+  await panel.evaluate(el => el.connect());
+  await expect(panel).toHaveAttribute('data-state', 'error');
+  await expect(page.locator('#computeBadge')).toHaveText('not connected');
+});
+
 test('remote run locks patient inputs and a reload can recover the owned job', async ({ page }) => {
   const { syntheticNifti } = await import('../../../test-utils/nifti-fixture.mjs');
   await page.goto('/');
@@ -373,7 +396,15 @@ test('compute-server setup is reachable from the connection workflow', async ({ 
   const dialog = page.locator('#neurodeskStandaloneDialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('section').first()).toContainText('Compute server · Linux with NVIDIA GPU');
+  await expect(dialog.locator('#compute-pull')).toHaveText('./neurodesk-compute pull --runner docker');
   await expect(dialog.locator('#compute-doctor')).toHaveText('./neurodesk-compute doctor');
+  expect(await dialog.evaluate(root => Boolean(
+    root.querySelector('#compute-pull').compareDocumentPosition(root.querySelector('#compute-doctor')) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ))).toBe(true);
+  await expect(dialog).toContainText('Check that NeSVoR is reported as ready.');
+  await expect(dialog).toContainText('without a GPU, see step 2');
+  await expect(dialog).toContainText('add --cpu to doctor and to the start command in step 3');
+  await expect(dialog).toContainText('If you started the server with --cpu, skip this check. Otherwise, check that the message names your GPU.');
   await expect(dialog.locator('#compute-start')).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
   await expect(dialog).toContainText('Pairing code');
   // The step names the option as the menu shows it.

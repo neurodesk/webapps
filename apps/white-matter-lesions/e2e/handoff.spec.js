@@ -153,7 +153,7 @@ for (const step of ["claim", "copy"]) {
     await page.waitForFunction(() => window.reachedHold);
     await expect(page.locator("#cancelButton"), "the handoff is the current job").toBeVisible();
     await drop(page, "dropped.nii");
-    await expect(page.locator("#statusText")).toHaveText("Wait for the current step to finish or cancel it, then retry.");
+    await expect(page.locator("#statusText")).toHaveText("dropped.nii was not loaded: another task is in progress");
     await page.evaluate(() => window.release());
     await expect(page.locator("#statusText")).toHaveText("Loaded series4_FLAIR.nii from DICOM View", { timeout: 60000 });
     await expect(page.locator("#fileInfo")).toHaveText("series4_FLAIR.nii · 32 × 32 × 16 voxels");

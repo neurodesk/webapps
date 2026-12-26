@@ -2,9 +2,9 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { createHash } from 'node:crypto';
-import { reconstructionExample, requireScientificBackend, validateScientificOutput, cachedAsset, runScientificValidation, cleanupScientificJob } from '../scripts/verify-nesvor-real.mjs';
+import { reconstructionExample, requireScientificBackend, validateScientificOutput, cachedAsset, isOutsideDirectory, runScientificValidation, cleanupScientificJob } from '../scripts/verify-nesvor-real.mjs';
 import { writeVolume } from '../packages/synthsr/src/volume.js';
 import { nesvorArgv, presetOptions, validateNesvorSpec } from '../apps/nesvor/src/spec.js';
 
@@ -98,4 +98,15 @@ test('both reconstruction gates require the public PVR acquisition and confirmed
   const example = reconstructionExample([3]);
   assert.equal(example, reconstructionExample([3, 3, 3, 3]));
   assert.deepEqual(example.files.map(file => file.name), ['14', '10', '21', '23'].map(id => id + '_3T_nody_001.nii.gz'));
+});
+
+test('outside-directory check handles different Windows drives and rejects paths inside the repository', () => {
+  assert.equal(isOutsideDirectory('D:\\repo', 'C:\\Temp\\out', win32), true);
+  assert.equal(isOutsideDirectory('C:\\repo', 'D:\\temp\\out', win32), true);
+  assert.equal(isOutsideDirectory('D:\\repo', 'D:\\other\\out', win32), true);
+  assert.equal(isOutsideDirectory('D:\\repo', 'D:\\repo', win32), false);
+  assert.equal(isOutsideDirectory('D:\\repo', 'D:\\repo\\sub', win32), false);
+  assert.equal(isOutsideDirectory('D:\\repo', 'D:\\repo\\..cache', win32), false);
+  assert.equal(isOutsideDirectory('/repo', '/tmp/out', posix), true);
+  assert.equal(isOutsideDirectory('/repo', '/repo/..cache', posix), false);
 });

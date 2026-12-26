@@ -6,11 +6,26 @@ import {
 } from "@neurodesk/dental-core/report";
 import { APP } from "./config.js";
 
-export function buildMetricsCsvText(analysis) {
-  return buildMetricsCsv(analysis.measures, { decimals: 3 });
+export function buildMetricsCsvText(analysis, landmarkReview = null) {
+  const rows = landmarkReview?.hasUntouched
+    ? [
+        ...analysis.measures,
+        {
+          id: "landmark_review",
+          label: "Landmark review status",
+          group: "Provenance",
+          value: null,
+          unit: "",
+          valuePx: null,
+          status: landmarkReview.status,
+          citation: landmarkReview.warning,
+        },
+      ]
+    : analysis.measures;
+  return buildMetricsCsv(rows, { decimals: 3 });
 }
 
-export function buildProvenanceObject(analysis, { inputName, settings }) {
+export function buildProvenanceObject(analysis, { inputName, settings, landmarkReview = null }) {
   return buildProvenanceReport({
     app: APP.id,
     version: APP.version,
@@ -28,6 +43,16 @@ export function buildProvenanceObject(analysis, { inputName, settings }) {
     },
     landmarks: analysis.landmarks,
     results: {
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       schneider: analysis.schneider,
       weine: analysis.weine,
       pruett: {
@@ -45,10 +70,10 @@ export function buildProvenanceObject(analysis, { inputName, settings }) {
   });
 }
 
-export function buildOutputFiles(analysis, annotatedPngBytes, { inputName, settings }) {
+export function buildOutputFiles(analysis, annotatedPngBytes, { inputName, settings, landmarkReview = null }) {
   const stem = baseStem(inputName || "periapical-radiograph");
-  const csvText = buildMetricsCsvText(analysis);
-  const record = buildProvenanceObject(analysis, { inputName, settings });
+  const csvText = buildMetricsCsvText(analysis, landmarkReview);
+  const record = buildProvenanceObject(analysis, { inputName, settings, landmarkReview });
   const jsonText = `${JSON.stringify(record, null, 2)}\n`;
 
   const metricsFile = new File([csvText], `${stem}_canal_curvature.csv`, {

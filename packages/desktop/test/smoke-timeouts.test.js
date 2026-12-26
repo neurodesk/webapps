@@ -12,10 +12,8 @@ import {
 test('resolveAppTimeoutMs scales long workflow budgets with headroom and respects explicit overrides', () => {
   assert.equal(resolveAppTimeoutMs('fastprep', { workflows: false }), DEFAULT_STARTUP_TIMEOUT_MS);
   assert.equal(resolveAppTimeoutMs('derm-compare', { workflows: true }), DEFAULT_WORKFLOW_TIMEOUT_MS);
-  assert.equal(
-    resolveAppTimeoutMs('fastprep', { workflows: true }),
-    LONG_WORKFLOW_BUDGETS_MS.fastprep + WORKFLOW_STARTUP_HEADROOM_MS,
-  );
+  const fastprep = LONG_WORKFLOW_BUDGETS_MS.fastprep + WORKFLOW_STARTUP_HEADROOM_MS;
+  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true }), fastprep);
   assert.equal(
     resolveAppTimeoutMs('samsrf', { workflows: true }),
     LONG_WORKFLOW_BUDGETS_MS.samsrf + WORKFLOW_STARTUP_HEADROOM_MS,
@@ -33,10 +31,10 @@ test('resolveAppTimeoutMs scales long workflow budgets with headroom and respect
     LONG_WORKFLOW_BUDGETS_MS['white-matter-lesions'] + WORKFLOW_STARTUP_HEADROOM_MS,
   );
   assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: '450000' }), 450_000);
-  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: '' }), 39 * 60 * 1000);
-  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: '0' }), 39 * 60 * 1000);
-  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: '-5' }), 39 * 60 * 1000);
-  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: 'NaN' }), 39 * 60 * 1000);
+  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: '' }), fastprep);
+  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: '0' }), fastprep);
+  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: '-5' }), fastprep);
+  assert.equal(resolveAppTimeoutMs('fastprep', { workflows: true, envTimeoutMs: 'NaN' }), fastprep);
   assert.equal(
     resolveAppTimeoutMs('syncro', { workflows: true, syncroTimeoutMs: '2400000' }),
     (2 + 40 + 2) * 60 * 1000,
