@@ -32,7 +32,8 @@ Let running local jobs finish and save their results, then stop the old server; 
 - **`doctor` and start:** `doctor` tells invalid settings apart from missing software, and no longer prints the pairing code: you see the code when you start the server. `serve` and `doctor` refuse invalid settings before they create the data folder; `cryo-em --port 0` is refused. The start shows the address in use and, without HTTPS, the tunnel command.
 - **`--cpu` servers:** The NeSVoR and Histology to MRI pages now recognise servers started with `--cpu` and say that processing is slower.
 - **Cryo-EM page:** Dropping or picking a local `.mrc` or `.mrcs` file now opens it directly in the viewer without a server. The page updates the live count of matching movie files without shifting the Run button, clears stale step messages, prompts to connect when picking a remote gain reference while disconnected, and advises reconnecting when a submission gets no answer and the job list could not be refreshed. Simulated output paths now match RELION 5.1.1 more closely.
-- **Not tested:** GPU processing with Apptainer on a real GPU in the server's strict isolation; the PACS changes with a real hospital PACS; the Slurm changes on a real cluster.
+- **Apptainer on a GPU:** Tested with short NeSVoR jobs on one NVIDIA A100, using Apptainer 1.3.4 in user-namespace mode (`APPTAINER_USERNS=1`) with `squashfuse`. Full-length jobs, motion correction and brain masking were not tested. Install `squashfuse` first: without it, Apptainer unpacks the whole image at every start, including `doctor`, which needs more than 10 GB of temporary space.
+- **Not tested:** the PACS changes with a real hospital PACS; the Slurm changes on a real cluster.
 
 ### 0.4.20261225
 

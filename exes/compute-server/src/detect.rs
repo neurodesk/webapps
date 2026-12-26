@@ -228,31 +228,95 @@ fn listed(smi: &Probe) -> GpuInfo {
 
 /// The line of a command's `output` that says what went wrong, for a message:
 /// Docker's own error, or else the last one marked as an error, as Apptainer's
-/// are, or else the last line.
+/// are (including the cause lines of a multi-line Apptainer `extract command
+/// failed` FATAL message), or else the last line.
 pub fn said(output: &str) -> String {
-    let lines = || {
-        output
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-    };
-    let line = lines()
-        .find_map(|line| line.strip_prefix("docker: "))
-        .or_else(|| {
-            lines().rev().find_map(|line| {
-                let (level, error) = line.split_once(':')?;
-                let marked = matches!(level.trim_end(), "FATAL" | "ERROR") && !error.is_empty();
-                marked.then(|| error.trim_start())
-            })
+    let all: Vec<&str> = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let owned;
+    let line = if let Some(line) = all.iter().find_map(|line| line.strip_prefix("docker: ")) {
+        line
+    } else if let Some((index, level, error)) =
+        all.iter().enumerate().rev().find_map(|(index, line)| {
+            let (level, error) = line.split_once(':')?;
+            let level = level.trim_end();
+            let marked = matches!(level, "FATAL" | "ERROR") && !error.is_empty();
+            marked.then(|| (index, level, error.trim_start()))
         })
-        .or_else(|| lines().next_back())
-        .unwrap_or("no output");
+    {
+        if level == "FATAL" && error.contains("extract command failed") {
+            owned = extract_error(error, &all[index + 1..]);
+            owned.as_str()
+        } else {
+            error
+        }
+    } else {
+        all.last().copied().unwrap_or("no output")
+    };
     let line = line
         .strip_prefix("Error response from daemon: ")
         .unwrap_or(line);
     let line = line.strip_suffix(": unknown.").unwrap_or(line);
     let short: String = line.chars().take(300).collect();
     short.trim_end_matches('.').to_string()
+}
+
+/// Extracts the failure lines of Apptainer's `FATAL: ... extract command
+/// failed:` message (starting right after `extract command failed:` when not a
+/// warning, plus following lines), dropping inner container warnings and
+/// `unsquashfs` summary lines, and dropping the image path before any cause if
+/// the combined message would exceed 300 characters.
+fn extract_error(header: &str, following: &[&str]) -> String {
+    let is_top_log = |line: &str| {
+        line.split_once(':').is_some_and(|(level, _)| {
+            matches!(
+                level.trim_end(),
+                "FATAL" | "ERROR" | "INFO" | "VERBOSE" | "DEBUG"
+            )
+        })
+    };
+    let is_noise = |line: &str| {
+        line.starts_with("WARNING:")
+            || line.starts_with("Parallel unsquashfs:")
+            || line.starts_with(": exit status")
+            || line
+                .split_whitespace()
+                .next()
+                .is_some_and(|first| first.bytes().all(|b| b.is_ascii_digit()))
+                && line.split_whitespace().nth(1) == Some("inodes")
+    };
+    let (prefix_before, first_after) = header
+        .split_once("extract command failed:")
+        .unwrap_or((header, ""));
+    let first = first_after.trim();
+    let mut causes: Vec<&str> = Vec::new();
+    if !first.is_empty() && !is_noise(first) {
+        causes.push(first);
+    }
+    causes.extend(
+        following
+            .iter()
+            .copied()
+            .take_while(|line| !is_top_log(line))
+            .filter(|line| !is_noise(line)),
+    );
+    if causes.is_empty() {
+        return header.to_string();
+    }
+    let cause = causes.join("; ");
+    let combined = format!("{prefix_before}extract command failed: {cause}");
+    if combined.chars().count() <= 300 {
+        return combined;
+    }
+    let short = format!("root filesystem extraction failed: {cause}");
+    if short.chars().count() <= 300 {
+        short
+    } else {
+        cause
+    }
 }
 
 /// Docker's error when it rejected a `--gpus` request: it knows no GPU driver
@@ -472,5 +536,60 @@ mod tests {
             let gpu = state(code, output);
             assert!(matches!(gpu.state, GpuState::Unknown(_)), "{gpu:?}");
         }
+    }
+
+    #[test]
+    fn said_handles_multiline_extract_fatal_and_keeps_other_programs_single_line() {
+        let v134 = "\
+INFO:    Converting SIF file to temporary sandbox...\n\
+FATAL:   while extracting /images/nesvor.simg: root filesystem extraction failed: extract command failed: WARNING: passwd file doesn't exist in container, not updating\n\
+Write on output file failed because No space left on device\n\
+FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n\
+Parallel unsquashfs: Using 16 processors\n\
+446 inodes (154 blocks) to write\n\
+: exit status 1\n";
+        let msg = said(v134);
+        assert!(
+            msg.contains("Write on output file failed because No space left on device"),
+            "{msg}"
+        );
+        assert!(!msg.contains("passwd file doesn't exist"), "{msg}");
+
+        // Even with a very long image path, the real cause stays visible — both
+        // after an inner WARNING and directly after `extract command failed:` with no warning.
+        let long_v161 = format!(
+            "FATAL:   while extracting /{}/img.sif: root filesystem extraction failed: extract command failed: WARNING: Skipping mount /etc/hosts\n\
+Write on output file failed because No space left on device\n: exit status 1\n",
+            "a".repeat(260)
+        );
+        assert!(said(&long_v161).contains("No space left on device"));
+        let long_no_warn = format!(
+            "FATAL:   while extracting /{}/img.sif: root filesystem extraction failed: extract command failed: Write on output file failed because No space left on device\n\
+FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exit status 1\n",
+            "a".repeat(260)
+        );
+        let no_warn_msg = said(&long_no_warn);
+        assert!(
+            no_warn_msg.contains("Write on output file failed because No space left on device"),
+            "{no_warn_msg}"
+        );
+
+        // Non-extraction errors stay single-line (Docker, nvidia-smi, single-line Apptainer).
+        assert_eq!(
+            said("ERROR: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\nerrors pretty printing info\n"),
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+        );
+        assert_eq!(
+            said(&format!("ERROR: driver mismatch\n{}\n", "x".repeat(400))),
+            "driver mismatch"
+        );
+        assert_eq!(
+            said("FATAL:   container creation failed: operation not permitted\nINFO:    Cleaning up image...\n"),
+            "container creation failed: operation not permitted"
+        );
+        assert_eq!(
+            said("docker: Error response from daemon: No such image: lab/nesvor:1.\nFATAL: ignored\n"),
+            "No such image: lab/nesvor:1"
+        );
     }
 }
