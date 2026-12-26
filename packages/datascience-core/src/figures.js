@@ -96,17 +96,95 @@ export function drawSpecial(ctx, width, height, plot, palette, colors, format) {
     return { y, scale };
   }
 
+  const ISO_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?/;
+
+  function commonPrefix(items) {
+    if (items.length < 2) return '';
+    let prefix = items[0];
+    for (let i = 1; i < items.length && prefix; i++) {
+      let j = 0;
+      const limit = Math.min(prefix.length, items[i].length);
+      while (j < limit && prefix[j] === items[i][j]) j++;
+      prefix = prefix.slice(0, j);
+    }
+    const boundary = Math.max(
+      prefix.lastIndexOf('-'),
+      prefix.lastIndexOf('_'),
+      prefix.lastIndexOf('/'),
+      prefix.lastIndexOf(':'),
+      prefix.lastIndexOf(' '),
+      prefix.lastIndexOf('.'),
+    );
+    if (boundary >= 3) return prefix.slice(0, boundary + 1);
+    return prefix;
+  }
+
+  function compactTickLabels(chosen, maxWidth) {
+    const raw = chosen.map(value => String(value));
+    if (raw.length < 2) return raw;
+    const parsed = raw.map(label => ISO_TIMESTAMP.exec(label));
+    if (parsed.every(Boolean)) {
+      const dates = parsed.map(match => match[1]);
+      const uniqueDates = new Set(dates).size;
+      const uniqueRaw = new Set(raw).size;
+      if (uniqueDates === 1) {
+        const hm = parsed.map(match => match[2]);
+        const hms = parsed.map(match => (match[3] ? match[2] + ':' + match[3] : match[2]));
+        return new Set(hm).size === new Set(hms).size ? hm : hms;
+      }
+      if (uniqueDates === uniqueRaw) return dates;
+      const uniqueYears = new Set(dates.map(date => date.slice(0, 4))).size;
+      if (uniqueYears > 1) {
+        const withYear = parsed.map(match => match[1] + ' ' + match[2]);
+        return withYear.every(label => measureWidth(label) <= maxWidth) ? withYear : dates;
+      }
+      return parsed.map(match => match[1].slice(5) + ' ' + match[2]);
+    }
+    if (raw.every(label => measureWidth(label) <= maxWidth)) return raw;
+    const prefix = commonPrefix(raw);
+    if (prefix.length >= 4 && raw.every(label => label.length > prefix.length)) {
+      const stripped = raw.map(label => '…' + label.slice(prefix.length));
+      const beforeDistinct = new Set(raw.map(label => fitLabel(label, maxWidth))).size;
+      const afterDistinct = new Set(stripped.map(label => fitLabel(label, maxWidth))).size;
+      if (afterDistinct > beforeDistinct) return stripped;
+    }
+    return raw;
+  }
+
   function tickLabels(labels, toX) {
     if (!labels.length) return;
     const perLabel = w / labels.length;
-    const every = labels.length <= 12 && perLabel >= 52
-      ? 1
-      : Math.max(1, Math.ceil(labels.length * 64 / w));
-    const slot = w * every / labels.length;
-    const maxWidth = Math.max(24, slot - 8);
-    for (let i = 0; i < labels.length; i += every) {
-      text(labels[i], toX(i), bottom + 15, maxWidth, 'center', palette.textMuted);
+    let every;
+    if (labels.length <= 12 && perLabel >= 52) {
+      every = 1;
+    } else {
+      const sample = sampleIndices(labels.length, 8).map(i => String(labels[i]));
+      const isoSample = sample.every(label => ISO_TIMESTAMP.test(label));
+      const widest = isoSample
+        ? measureWidth('2026-12-23')
+        : Math.max(...sample.map(label => measureWidth(label)));
+      const desiredPitch = Math.min(Math.max(64, Math.ceil(widest + 20)), Math.max(64, Math.floor(w / 5)));
+      every = Math.max(1, Math.ceil(labels.length * desiredPitch / w));
     }
+    const slot = w * every / labels.length;
+    const maxWidth = Math.max(24, slot - 10);
+    const indices = [];
+    for (let i = 0; i < labels.length; i += every) indices.push(i);
+    const display = compactTickLabels(indices.map(i => labels[i]), maxWidth);
+    indices.forEach((index, k) => {
+      const pos = toX(index);
+      const half = Math.min(maxWidth, measureWidth(display[k])) / 2;
+      let align = 'center';
+      let limit = maxWidth;
+      if (pos + half > width - 4) {
+        align = 'right';
+        limit = Math.min(maxWidth, Math.max(24, slot * 0.85));
+      } else if (pos - half < 4) {
+        align = 'left';
+        limit = Math.min(maxWidth, Math.max(24, slot * 0.85));
+      }
+      text(display[k], pos, bottom + 15, limit, align, palette.textMuted);
+    });
   }
 
   function series() {
