@@ -939,6 +939,7 @@ test('the shell Privacy dialog adds the app\'s own network statement from the re
   const dialog = window.document.querySelector('.nd-app-dialog[data-dialog="privacy"]');
   assert.ok(dialog?.hasAttribute('open'));
   assert.match(dialog.textContent, /counts page views with Google Analytics, which sets cookies/);
+  assert.equal((dialog.textContent.match(/\bsets\s+cookies\b/gi) ?? []).length, 1, 'does not duplicate cookie disclosure when registry privacy already states it');
   assert.match(dialog.textContent, /cdn\.jsdelivr\.net/);
   const zarro = await mountShell('zarro');
   zarro.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
@@ -989,11 +990,16 @@ test('every Privacy text naming page views or Google Analytics also discloses co
     if (registryPrivacy) sources.push({ label: `registry/app-information.yml:${app.id}.privacy`, text: registryPrivacy });
     for (const rel of ['index.html', 'web/index.html', 'src/components/common/PrivacyModal.tsx']) {
       let raw;
-      try { raw = await readFile(join(repoRoot, 'apps', app.id, rel), 'utf8'); } catch { continue; }
+      try {
+        raw = await readFile(join(repoRoot, 'apps', app.id, rel), 'utf8');
+      } catch (error) {
+        if (error?.code === 'ENOENT') continue;
+        throw error;
+      }
       const blocks = rel.endsWith('.tsx')
         ? [raw]
         : [
-            ...extractTaggedBlocks(raw, 'template', 'privacyContent|privacyTemplate'),
+            ...extractTaggedBlocks(raw, 'template', 'privacyContent|privacyTemplate|privacyDlgContent'),
             ...extractTaggedBlocks(raw, 'div', 'privacyModal'),
             ...extractTaggedBlocks(raw, 'dialog', 'privacyDialog'),
           ];
@@ -1003,15 +1009,15 @@ test('every Privacy text naming page views or Google Analytics also discloses co
       }
     }
     for (const { label, text } of sources) {
-      if (!ANALYTICS_MENTION.test(text)) continue;
-      checked.push(label);
-      assert.match(text, /Google Analytics/, `${label} must name Google Analytics`);
-      assert.match(text, /\bsets\s+cookies\b/i, `${label} must state that Google Analytics sets cookies`);
       assert.doesNotMatch(
         text,
         /\banonymous\s+page[- ]?views?\b|Cloudflare Web Analytics|sets no cookies|not use cookies/i,
         `${label} must not claim anonymous page views, no cookies, or Cloudflare Web Analytics`,
       );
+      if (!ANALYTICS_MENTION.test(text)) continue;
+      checked.push(label);
+      assert.match(text, /Google Analytics/, `${label} must name Google Analytics`);
+      assert.match(text, /\bsets\s+cookies\b/i, `${label} must state that Google Analytics sets cookies`);
     }
   }
   assert.ok(checked.length >= 12, `expected at least 12 privacy texts naming analytics, found ${checked.length}`);
@@ -1178,9 +1184,39 @@ test('the shell appends the analytics and cookie notice to app Privacy dialogs t
   assert.match(plainBlock, /The Neurodesk hosting layer records page views only with Google Analytics/);
   assert.match(plainBlock, /Google Analytics sets cookies to recognise your browser on later visits/);
 
+  const scigetOwned = await mountAppShell({
+    appId: 'brain-extraction',
+    information: appInformationPayload(information, 'brain-extraction'),
+    brandName: 'SciGet',
+    moreAppsLabel: 'More MSK web apps',
+    bodyHtml: `
+      <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+      <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>Images are processed locally.</p></div></div></div>`,
+  });
+  scigetOwned.document.getElementById('openPrivacy').addEventListener('click', () => {
+    scigetOwned.document.getElementById('privacyModal').classList.add('active');
+  });
+  scigetOwned.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const scigetOwnedBlock = scigetOwned.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.match(scigetOwnedBlock, /The SciGet hosting layer records page views only with Google Analytics/);
+  assert.match(scigetOwnedBlock, /Google Analytics sets cookies to recognise your browser on later visits/);
+  assert.doesNotMatch(scigetOwnedBlock, /Neurodesk hosting/);
+
+  const incomplete = await mountShell('brain-extraction', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>The hosted page counts page views.</p></div></div></div>`);
+  incomplete.document.getElementById('openPrivacy').addEventListener('click', () => {
+    incomplete.document.getElementById('privacyModal').classList.add('active');
+  });
+  incomplete.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const incompleteBlock = incomplete.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.match(incompleteBlock, /Google Analytics sets cookies to recognise your browser on later visits/, 'incomplete page-view text still gets the shared cookie notice');
+
   const alreadyDisclosed = await mountShell('qsmbly', `
     <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
-    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>The website counts page views with Google Analytics. It sets cookies to recognise your browser on later visits.</p></div></div></div>`);
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>The website counts page views with Google\nAnalytics. It sets cookies to recognise your browser on later visits.</p></div></div></div>`);
   alreadyDisclosed.document.getElementById('openPrivacy').addEventListener('click', () => {
     alreadyDisclosed.document.getElementById('privacyModal').classList.add('active');
   });

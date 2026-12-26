@@ -249,6 +249,11 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     return '<h3>Local folders</h3><p>Mounting a folder keeps files on your device and never uploads them. Folders open read-only unless you explicitly save results to them. Remembering a folder across reloads is opt-in and stores a browser handle on this catalogue origin for its apps; use Forget to remove it. Apps that use a compute server still follow their own execution policy for files you open.</p>';
   }
 
+  function hasAnalyticsDisclosure(text) {
+    const normalized = String(text ?? '').replace(/\s+/g, ' ');
+    return /\bgoogle analytics\b/i.test(normalized) && /\bcookies?\b/i.test(normalized);
+  }
+
   // What a browser AI agent can read through the app's WebMCP tools, plus the
   // shared hosting analytics disclosure for apps whose own Privacy dialog omits
   // it: shared, so it closes every Privacy dialog, the app's own included.
@@ -320,6 +325,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     }
     const appPrivacy = information?.privacy ? `<p>${escapeHtml(information.privacy)}</p>` : '';
     const hostingAnalytics = document.documentElement.hasAttribute('data-neurodesk-offline')
+      || hasAnalyticsDisclosure(information?.privacy)
       ? ''
       : ` The ${escapeHtml(metadata.brandName)} hosting layer records page views only and sends no custom events. It makes no analytics request when Do Not Track or Global Privacy Control is enabled, and never sends your loaded imaging data to Google Analytics. Google Analytics sets cookies to recognise your browser on later visits.`;
     return `<p>Imaging files are processed in your browser unless the app clearly states otherwise.${hostingAnalytics}</p>${appPrivacy}${agentPrivacyHtml()}`;
@@ -360,7 +366,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   const sharedBlocks = {
     about: aboutInformationHtml,
     privacy: (bodyText = '') => agentPrivacyHtml({
-      includeAnalytics: !/\b(?:google analytics|page[- ]?views?|site analytics)\b/i.test(bodyText),
+      includeAnalytics: !hasAnalyticsDisclosure(bodyText),
     }),
   };
 
