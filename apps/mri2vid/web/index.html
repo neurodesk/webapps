@@ -5,8 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Allow only same-origin, blob:, and the Google Analytics hosts. Images and
-       results never leave the browser; the sole external requests are anonymous
-       page-view analytics. GitHub Pages cannot set headers, so this meta CSP is
+       results never leave the browser; external requests are example downloads
+       and page-view analytics. GitHub Pages cannot set headers, so this meta CSP is
        the only layer (no 'unsafe-inline' for scripts). -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://*.google-analytics.com https://*.googletagmanager.com; media-src 'self' blob:; connect-src 'self' blob: https://huggingface.co https://*.huggingface.co https://*.hf.co https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
   <title>MRI2VID</title>
@@ -201,7 +201,8 @@
 <dialog class="nd-app-dialog" id="privacyDialog"><div class="nd-app-dialog__panel"><h2>Privacy</h2>
     <p><strong>Runs in your browser.</strong> Your images and all processing stay on your computer and
       are never uploaded; the video is made right here in this tab. On Neurodesk hosting, Google Analytics
-      records page views only unless Do Not Track or Global Privacy Control is enabled; it never sees your images.</p>
+      records page views only unless Do Not Track or Global Privacy Control is enabled; it never sees your images.
+      It sets cookies to recognise your browser on later visits.</p>
   <form method="dialog"><button class="nd-app-dialog__close">Close</button></form></div></dialog>
 
   <!-- Preview modal: the actual video frames, reconstruction choice, and rotation. -->

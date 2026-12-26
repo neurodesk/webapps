@@ -159,8 +159,9 @@ assert.ok(
 );
 assert.ok(
   indexHtml.includes('The Neurodesk hosting layer records page views only, unless your browser sends Do Not Track or Global Privacy Control') &&
-    indexHtml.includes('It does not send custom events'),
-  'privacy copy discloses page-view-only analytics and privacy controls'
+    indexHtml.includes('It does not send custom events') &&
+    indexHtml.includes('Google Analytics sets cookies to recognise your browser on later visits.'),
+  'privacy copy discloses page-view-only analytics, cookies, and privacy controls'
 );
 assert.ok(
   indexHtml.includes('downloads the pinned Pyodide Python runtime and scientific libraries from jsDelivr (cdn.jsdelivr.net)'),

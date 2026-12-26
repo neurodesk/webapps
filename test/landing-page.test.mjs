@@ -27,6 +27,7 @@ test('landing page renders categorized, searchable app cards', async () => {
   assert.match(html, /data-analytics-apps/);
   assert.match(html, /page-view statistics only/);
   assert.match(html, /Do Not Track and Global Privacy Control/);
+  assert.match(html, /Google Analytics sets cookies to recognise your browser on later visits\./);
   assert.match(html, /name="neurodesk-ga4-measurement-id" content="G-4Z9774J59Y"/);
   assert.match(html, /src="\.\/neurodesk-logo\.svg" alt="Neurodesk"/);
   assert.match(html, /<html lang="en" data-neurodesk-theme="dark">/);

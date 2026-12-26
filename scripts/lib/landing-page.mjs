@@ -160,7 +160,7 @@ const analyticsSection = `
           </table>
         </div>
       </div>
-      <p class="analytics-privacy">No custom events, filenames, imaging metadata, processing settings, measurements, or results are sent to Google Analytics. Countries with fewer than five visitors are not published.</p>
+      <p class="analytics-privacy">No custom events, filenames, imaging metadata, processing settings, measurements, or results are sent to Google Analytics. Google Analytics sets cookies to recognise your browser on later visits. Countries with fewer than five visitors are not published.</p>
     </section>`;
 
 /**
