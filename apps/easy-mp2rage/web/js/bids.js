@@ -1,6 +1,7 @@
 // BIDS indexer for MP2RAGE T1-mapping.
 //
-// Self-contained ES module: pure functions only, no DOM, no network, no imports.
+// Pure ES module (no DOM, no network); shares `normalizeAcqGroup` with
+// `@neurodesk/easy-mp2rage` (`outputs.js`).
 // The browser app (index.html / app.js) feeds it a flat list of
 // { path, file } entries (path with forward slashes, file opaque) and gets back
 // a per-subject / per-session index with role matching (UNI / INV1 / INV2 /
@@ -10,6 +11,7 @@
 // Matching rules follow BIDS plus this dataset's real Siemens naming (a TB1TFL
 // sequence exports BOTH a flip-angle "famp" map AND an "anat" anatomical
 // reference, only the former is a usable B1 source).
+import { normalizeAcqGroup } from '../vendor/easy-mp2rage/src/outputs.js';
 
 // ---------------------------------------------------------------------------
 // parseEntities
@@ -96,24 +98,16 @@ export function parseEntities(path) {
 // ---------------------------------------------------------------------------
 
 const NULL_SES = '\x00__none__';
-const UNI_ACQ_SUFFIXES = ['uniden', 'unit1', 'uni', 'den'];
-const GENERIC_B1_ACQS = new Set(['famp', 'anat', 'sa2rage', 'b1', 'b1map', 'tfl', 'tflb1', 'b1tfl']);
 
 const acqOf = (f) => (f.entities && f.entities.acq != null ? String(f.entities.acq) : '');
 const baseName = (p) => String(p).split('/').pop();
 const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
-function normalizeAcqGroup(acq) {
-  if (acq == null) return '';
-  const raw = String(acq).trim();
-  if (!raw) return '';
-  const lower = raw.toLowerCase();
-  for (const suffix of UNI_ACQ_SUFFIXES) {
-    if (lower.endsWith(suffix) && raw.length > suffix.length) {
-      return raw.slice(0, raw.length - suffix.length);
-    }
-  }
-  return raw;
+function isDenoisedUni(f) {
+  const tags = [acqOf(f), f.entities?.desc, f.entities?.proc]
+    .filter((v) => v != null && String(v).length > 0)
+    .join(' ');
+  return /uniden|denois/i.test(tags);
 }
 
 function groupInfo(entities) {
@@ -139,30 +133,46 @@ function structuralRoleOf(f) {
 // contains multiple distinct MP2RAGE acquisitions or runs so UNI, INV1, INV2, B1
 // and JSON sidecars never leak across acquisitions.
 function partitionAcquisitionGroups(bucket) {
-  const groupRoles = new Map(); // key -> { info, roles: Set<string> }
+  const groupRoles = new Map(); // key -> { info, roles: Set<string>, images: [] }
   for (const f of bucket.images) {
     const role = structuralRoleOf(f);
     if (!role) continue;
     const info = groupInfo(f.entities);
     let entry = groupRoles.get(info.key);
     if (!entry) {
-      entry = { info, roles: new Set() };
+      entry = { info, roles: new Set(), images: [] };
       groupRoles.set(info.key, entry);
     }
     entry.roles.add(role);
+    entry.images.push(f);
   }
 
+  // A group holding only denoised UNI copies (uniden / denoised) must not form its own entry.
+  const isDenoisedOnlyGroup = (entry) =>
+    entry.roles.size === 1 && entry.roles.has('UNI') && entry.images.every(isDenoisedUni);
+
   const namedGroups = [...groupRoles.entries()]
-    .filter(([key]) => key !== '')
+    .filter(([key, entry]) => key !== '' && !isDenoisedOnlyGroup(entry))
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const ungrouped = groupRoles.get('') || null;
+
+  // Shared ungrouped INV images (e.g. run-01_UNIT1 + run-02_UNIT1 with one ungrouped INV pair)
+  // belong to the session as a whole and must not be split into orphaned entries.
+  const hasSharedUngroupedInvs = Boolean(
+    ungrouped
+    && (ungrouped.roles.has('INV1') || ungrouped.roles.has('INV2'))
+    && namedGroups.some(([, g]) => !g.roles.has('INV1') && !g.roles.has('INV2')),
+  );
 
   const substantiveNamed = namedGroups.filter(
     ([, g]) => g.roles.has('UNI') || g.roles.has('INV1') || g.roles.size >= 2,
   );
   const shouldSplit =
-    (namedGroups.length >= 2 && (!ungrouped || substantiveNamed.length >= 2))
-    || (Boolean(ungrouped?.roles.has('UNI')) && substantiveNamed.some(([, g]) => g.roles.has('UNI')));
+    !hasSharedUngroupedInvs
+    && (
+      (namedGroups.length >= 2 && (!ungrouped || substantiveNamed.length >= 2))
+      || (Boolean(ungrouped?.roles.has('UNI')) && substantiveNamed.some(([, g]) => g.roles.has('UNI')))
+    );
 
   if (!shouldSplit) {
     return [{ id: bucket.id, group: null, images: bucket.images, sidecars: bucket.sidecars }];
@@ -172,20 +182,19 @@ function partitionAcquisitionGroups(bucket) {
   if (ungrouped) groups.push({ key: '', info: ungrouped.info });
   for (const [key, entry] of namedGroups) groups.push({ key, info: entry.info });
 
-  const structuralKeySet = new Set(groups.map((g) => g.key));
+  const structuralAcqs = new Set(groups.map((g) => g.info.acq).filter(Boolean));
+  // An fmap without a run entity whose acq does not name one of the MP2RAGE groups is
+  // session-level and shared across all groups (e.g. acq-siemens_TB1map, acq-famp_TB1TFL).
   const isSharedSessionFmap = (f) => {
     const info = groupInfo(f.entities);
     if (info.run) return false;
     if (!info.acq) return true;
-    if (structuralKeySet.has(info.key)) return false;
-    return GENERIC_B1_ACQS.has(info.acq);
+    return !structuralAcqs.has(info.acq);
   };
   const fmapMatchesGroup = (f, g) => {
     const info = groupInfo(f.entities);
     if (info.key === g.key) return true;
-    // A B1 map carrying a generic modality tag (acq-famp / acq-sa2rage) plus a
-    // matching run entity (run-01) belongs to that run group.
-    if (g.info.run && info.run === g.info.run && (!info.acq || GENERIC_B1_ACQS.has(info.acq))) {
+    if (g.info.run && info.run === g.info.run && (!info.acq || !structuralAcqs.has(info.acq))) {
       return true;
     }
     return false;
@@ -333,11 +342,31 @@ function buildSession(subId, bucket) {
   const inv1Chosen = inv1[0] || null;
   const inv2Chosen = inv2[0] || null;
 
-  // UNI: prefer _UNIT1 (ok); else an MP2RAGE-derived _T1w (nonstandard).
+  // UNI: prefer non-denoised _UNIT1, then non-denoised MP2RAGE _T1w, falling back to
+  // denoised copies (uniden / denoised) only when no other UNI exists.
+  const uniPrimaryRaw = uniPrimary.filter((f) => !isDenoisedUni(f));
+  const uniFallbackRaw = uniFallback.filter((f) => !isDenoisedUni(f));
   let uniChosen = null;
   let uniState;
   let uniReason = '';
-  if (uniPrimary.length) {
+  if (uniPrimaryRaw.length) {
+    uniChosen = uniPrimaryRaw[0];
+    if (uniPrimaryRaw.length > 1) {
+      uniState = 'ambiguous';
+      uniReason = ambReason(uniPrimaryRaw.length, uniChosen);
+    } else {
+      uniState = 'ok';
+    }
+  } else if (uniFallbackRaw.length) {
+    uniChosen = uniFallbackRaw[0];
+    if (uniFallbackRaw.length > 1) {
+      uniState = 'ambiguous';
+      uniReason = ambReason(uniFallbackRaw.length, uniChosen);
+    } else {
+      uniState = 'nonstandard';
+      uniReason = 'UNI stored as _T1w; BIDS-preferred suffix is _UNIT1';
+    }
+  } else if (uniPrimary.length) {
     uniChosen = uniPrimary[0];
     if (uniPrimary.length > 1) {
       uniState = 'ambiguous';

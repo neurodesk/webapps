@@ -56,6 +56,32 @@ test("sorts dropped files and pairs water by name", () => {
   assert.equal(sorted.other.length, 1);
   assert.equal(textHead(new Uint8Array([0, 0, 0, 0, 0, 1, 2])), "");
   assert.equal(textHead(new TextEncoder().encode(" $NMID")), " $NMID");
+
+  // Non-BIDS whole-token .RAW water names stay recognised while BIDS sub-/ses-/task- labels stay metabolite files.
+  const waterRawNames = [
+    "press_w_01.raw",
+    "press_water_01.raw",
+    "water_01.raw",
+    "water_press.raw",
+    "ref_press.raw",
+    "w_press.raw",
+    "H2O_meas1.raw",
+    "sub01_ref_scan.raw",
+    "P12345_ref_avg.raw",
+    "S01-water-lcm.raw",
+    "S01.water.lcm.raw",
+    "press_unsup_run-01.raw",
+    "sub-01_ses-01_mrsref.raw",
+  ];
+  const metabRawNames = [
+    "sub-ref_press.raw",
+    "sub-w_press.raw",
+    "ses-w.raw",
+    "task-water.raw",
+  ];
+  const rawSorted = sortInputs([...waterRawNames, ...metabRawNames].map((name) => ({ name, head: nmid })));
+  assert.deepEqual(rawSorted.water.map((f) => f.name), waterRawNames);
+  assert.deepEqual(rawSorted.raw.map((f) => f.name), metabRawNames);
 });
 
 test("expands multi-directory zip archives, skips macOS metadata, and rejects unsafe paths", () => {

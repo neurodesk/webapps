@@ -40,29 +40,36 @@ export const MP2RAGE_PARAM_LABELS = Object.freeze({
   inveff: 'invEff',
 });
 
-const UNI_ACQ_SUFFIXES = ['uniden', 'unit1', 'uni', 'den'];
+const ACQ_ROLE_SUFFIXES = ['uniden', 'unit1', 'uni', 'den', 'inv-1', 'inv-2', 'inv1', 'inv2'];
 
 export function normalizeAcqGroup(acq) {
   if (acq == null) return '';
   const raw = String(acq).trim();
   if (!raw) return '';
   const lower = raw.toLowerCase();
-  for (const suffix of UNI_ACQ_SUFFIXES) {
+  for (const suffix of ACQ_ROLE_SUFFIXES) {
+    if (lower === suffix) return '';
     if (lower.endsWith(suffix) && raw.length > suffix.length) {
-      return raw.slice(0, raw.length - suffix.length);
+      let end = raw.length - suffix.length;
+      while (end > 0 && raw[end - 1] === '-') end -= 1;
+      return raw.slice(0, end);
     }
   }
   return raw;
 }
 
-export function parseBidsAcqRun(name) {
+function fileStemLower(name) {
   const raw = String(name ?? '');
   const slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
-  let base = slash >= 0 ? raw.slice(slash + 1) : raw;
-  const lower = base.toLowerCase();
-  if (lower.endsWith('.nii.gz')) base = base.slice(0, -7);
-  else if (lower.endsWith('.nii')) base = base.slice(0, -4);
-  else if (lower.endsWith('.json')) base = base.slice(0, -5);
+  const base = (slash >= 0 ? raw.slice(slash + 1) : raw).toLowerCase();
+  if (base.endsWith('.nii.gz')) return base.slice(0, -7);
+  if (base.endsWith('.nii')) return base.slice(0, -4);
+  if (base.endsWith('.json')) return base.slice(0, -5);
+  return base;
+}
+
+export function parseBidsAcqRun(name) {
+  const base = fileStemLower(name);
   let acq = '';
   let run = '';
   for (const tok of base.split('_')) {
@@ -77,14 +84,18 @@ export function parseBidsAcqRun(name) {
 }
 
 /**
- * Filter JSON sidecars to the same BIDS `acq`/`run` group as the selected MP2RAGE
- * image files, preserving ungrouped session-level sidecars (BIDS inheritance) first
- * so group-specific sidecars take precedence and other acquisitions never bleed in.
+ * Filter JSON sidecars to the selected MP2RAGE image files:
+ * 1. Any sidecar with the exact same file stem as a selected image always counts.
+ * 2. Ungrouped session-level sidecars (BIDS inheritance) and sidecars matching the
+ *    selected images' normalized `(acq, run)` group also count.
+ * 3. When active images carry neither `acq` nor `run`, fall back to all sidecars
+ *    only if all MP2RAGE sidecars belong to at most one `(acq, run)` group.
  */
 export function filterMatchingSidecars(selectedImageNames, jsons) {
   if (!Array.isArray(jsons) || !jsons.length) return [];
   const names = (selectedImageNames || []).filter(Boolean);
   if (!names.length) return jsons;
+  const selectedStems = new Set(names.map(fileStemLower));
   let target = null;
   for (const name of names) {
     const g = parseBidsAcqRun(name);
@@ -93,20 +104,26 @@ export function filterMatchingSidecars(selectedImageNames, jsons) {
       break;
     }
   }
-  const inherited = [];
-  const matched = [];
+  const exactMatches = [];
+  const exactSet = new Set();
   for (const item of jsons) {
+    if (selectedStems.has(fileStemLower(item?.name))) {
+      exactMatches.push(item);
+      exactSet.add(item);
+    }
+  }
+  const inherited = [];
+  const groupMatches = [];
+  for (const item of jsons) {
+    if (exactSet.has(item)) continue;
     const g = parseBidsAcqRun(item?.name);
     if (!g.acq && !g.run) {
       inherited.push(item);
     } else if (target && g.acq === target.acq && g.run === target.run) {
-      matched.push(item);
+      groupMatches.push(item);
     }
   }
-  if (target) return [...inherited, ...matched];
-  // Active images carry neither acq nor run: fall back to all sidecars only when
-  // all MP2RAGE sidecars belong to at most one (acq, run) group or are inherited;
-  // otherwise return only inherited sidecars so mixed acquisitions stay missing.
+  if (target) return [...inherited, ...groupMatches, ...exactMatches];
   const distinctGroups = new Set();
   for (const item of jsons) {
     if (isNonMp2rageSidecar(item?.name, item?.json)) continue;
@@ -114,7 +131,7 @@ export function filterMatchingSidecars(selectedImageNames, jsons) {
     if (g.acq || g.run) distinctGroups.add(`${g.acq}\0${g.run}`);
   }
   if (distinctGroups.size <= 1) return jsons;
-  return inherited;
+  return [...inherited, ...exactMatches];
 }
 
 function positiveFinite(value) {
@@ -452,9 +469,9 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   const { p005, p995 } = foregroundPercentiles(data, nonZeroCount);
 
   if (
-    p005 >= -1.0
+    p005 >= -410
     && p995 >= 50
-    && p995 <= 4096.5
+    && p995 <= 4505
     && p995 > p005
     && out4095Fg / nonZeroCount <= maxOutlierFraction
   ) {
@@ -486,9 +503,9 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   }
 
   if (
-    p005 >= -0.55
-    && p005 < -0.02
-    && p995 <= 0.55
+    p005 >= -0.6
+    && p005 <= -0.10
+    && p995 <= 0.6
     && p995 > p005
     && outHalfFg / nonZeroCount <= maxOutlierFraction
   ) {
@@ -509,10 +526,11 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   }
 
   if (
-    p005 >= -0.02
+    p005 >= -0.10
     && p995 > 0.1
-    && p995 <= 1.05
+    && p995 <= 1.10
     && p995 > p005
+    && (p005 >= -0.02 || p995 > 0.6)
     && outUnitFg / nonZeroCount <= maxOutlierFraction
   ) {
     const scaled = new Float32Array(data.length);

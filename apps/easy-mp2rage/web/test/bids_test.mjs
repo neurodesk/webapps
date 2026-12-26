@@ -208,6 +208,49 @@ const sess = (id, ses) => subj(id).sessions.find((s) => s.id === ses);
   eq(r2.roles.B1SOURCE, null, 'run-02 does not borrow run-01 B1');
   ok(r1.sidecars.every((j) => !/run-02/.test(j.path)), 'run-01 sidecars exclude run-02');
   ok(r2.sidecars.every((j) => !/run-01/.test(j.path)), 'run-02 sidecars exclude run-01');
+
+  // Denoised UNI copies (acq-UNIDEN_T1w, acq-mp2rageUNIDEN_T1w, acq-denoised_UNIT1) must not split
+  // into a second dataset and must not override the non-denoised UNIT1.
+  for (const [label, extra] of [
+    ['acq-UNIDEN_T1w', 'sub-03/ses-01/anat/sub-03_ses-01_acq-UNIDEN_T1w.nii.gz'],
+    ['acq-mp2rageUNIDEN_T1w', 'sub-03/ses-01/anat/sub-03_ses-01_acq-mp2rageUNIDEN_T1w.nii.gz'],
+    ['acq-denoised_UNIT1', 'sub-03/ses-01/anat/sub-03_ses-01_acq-denoised_UNIT1.nii.gz'],
+  ]) {
+    const idxDen = indexBids([
+      entry('sub-03/ses-01/anat/sub-03_ses-01_UNIT1.nii.gz'),
+      entry('sub-03/ses-01/anat/sub-03_ses-01_inv-1_MP2RAGE.nii.gz'),
+      entry('sub-03/ses-01/anat/sub-03_ses-01_inv-2_MP2RAGE.nii.gz'),
+      entry(extra),
+    ]);
+    eq(idxDen.nSessions, 1, `${label}: denoised copy stays 1 session`);
+    const ses = idxDen.subjects[0].sessions[0];
+    ok(ses.roles.UNI && /sub-03_ses-01_UNIT1\.nii\.gz$/.test(ses.roles.UNI.path), `${label}: chooses non-denoised UNIT1`);
+    eq(ses.status.UNI.state, 'ok', `${label}: UNIT1 state ok`);
+  }
+
+  // Two run-tagged UNIT1 images sharing one ungrouped INV pair must not split and strand the INVs.
+  const sharedInv = indexBids([
+    entry('sub-04/ses-01/anat/sub-04_ses-01_run-01_UNIT1.nii.gz'),
+    entry('sub-04/ses-01/anat/sub-04_ses-01_run-02_UNIT1.nii.gz'),
+    entry('sub-04/ses-01/anat/sub-04_ses-01_inv-1_MP2RAGE.nii.gz'),
+    entry('sub-04/ses-01/anat/sub-04_ses-01_inv-2_MP2RAGE.nii.gz'),
+  ]);
+  eq(sharedInv.nSessions, 1, 'shared ungrouped INVs do not split into orphaned entries');
+  ok(sharedInv.subjects[0].sessions[0].roles.INV1, 'shared INV1 retained');
+  ok(sharedInv.subjects[0].sessions[0].roles.INV2, 'shared INV2 retained');
+
+  // Free-text B1 acq (e.g. acq-siemens_TB1map) not matching any MP2RAGE group is shared by all groups.
+  const freeTextB1 = indexBids([
+    entry('sub-05/ses-01/anat/sub-05_ses-01_acq-a_UNIT1.nii.gz'),
+    entry('sub-05/ses-01/anat/sub-05_ses-01_acq-a_inv-2_MP2RAGE.nii.gz'),
+    entry('sub-05/ses-01/anat/sub-05_ses-01_acq-b_UNIT1.nii.gz'),
+    entry('sub-05/ses-01/anat/sub-05_ses-01_acq-b_inv-2_MP2RAGE.nii.gz'),
+    entry('sub-05/ses-01/fmap/sub-05_ses-01_acq-siemens_TB1map.nii.gz'),
+  ]);
+  eq(freeTextB1.nSessions, 2, 'free-text B1: 2 acquisition groups');
+  for (const g of freeTextB1.subjects[0].sessions) {
+    ok(g.roles.B1SOURCE && /acq-siemens_TB1map/.test(g.roles.B1SOURCE.path), `${g.group} shares acq-siemens_TB1map`);
+  }
 }
 
 console.log(`bids.js: ${checks} assertions`);

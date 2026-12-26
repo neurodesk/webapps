@@ -138,8 +138,10 @@ function buildForm(grid, spec, prefix) {
     grid.appendChild(f);
   }
 }
-function applyPreset(which) {
+function applyPreset(which, { preserveUser = false } = {}) {
+  if (!preserveUser) state.userParams.clear();
   for (const [id, , , d3] of MP_SPEC) {
+    if (preserveUser && state.userParams.has(id)) continue;
     const e = $(`#mp_${id}`);
     if (e) e.value = which === "3T" ? d3 : MP_SPEC.find((s) => s[0] === id)[2];
   }
@@ -188,7 +190,7 @@ const saParams = () => [
 
 // ---- file ingest -----------------------------------------------------------
 const ROLES = ["(ignore)", "UNI", "INV1", "INV2", "SA2RAGE", "B1 map"];
-const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), sidecarParamCount: 0 };
+const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), userParams: new Set(), sidecarParamCount: 0 };
 let appMode = "single"; // 'single' (drag/drop, DICOM) or 'bids' (whole directory)
 
 function guessRole(name) {
@@ -272,26 +274,31 @@ function activeMp2rageNames() {
     .filter(Boolean);
 }
 
-function resetAndApplySidecars(jsons) {
+function resetAndApplySidecars(jsons, { preserveUser = true } = {}) {
   const scoped = filterMatchingSidecars(activeMp2rageNames(), jsons);
   const b0 = scoped
     .map((j) => parseFloat(j.json?.MagneticFieldStrength))
     .find((v) => Number.isFinite(v));
-  applyPreset(b0 && b0 >= 6.5 ? "7T" : "3T");
-  applySidecars(jsons);
+  applyPreset(b0 && b0 >= 6.5 ? "7T" : "3T", { preserveUser });
+  applySidecars(jsons, { preserveUser });
+  $("#paramSource").value = "json";
 }
 
-function applySidecars(jsons) {
+function applySidecars(jsons, { preserveUser = true } = {}) {
+  if (!preserveUser) state.userParams.clear();
   const scoped = filterMatchingSidecars(activeMp2rageNames(), jsons);
   const { values, fromSidecar, presetKeys, assumedKeys } = extractSidecarParams(scoped);
   for (const [key, value] of Object.entries(values)) {
+    if (preserveUser && state.userParams.has(key)) continue;
     const el = $(`#mp_${key}`);
     if (el) el.value = value;
   }
-  state.presetParams = new Set(presetKeys);
-  state.assumedParams = new Set(assumedKeys);
+  const keptPreset = preserveUser ? presetKeys.filter((k) => !state.userParams.has(k)) : presetKeys;
+  const keptAssumed = preserveUser ? assumedKeys.filter((k) => !state.userParams.has(k)) : assumedKeys;
+  state.presetParams = new Set(keptPreset);
+  state.assumedParams = new Set(keptAssumed);
   state.sidecarParamCount = fromSidecar.length;
-  $("#paramSrcNote").textContent = formatSidecarSourceNote(presetKeys, fromSidecar.length, assumedKeys);
+  $("#paramSrcNote").textContent = formatSidecarSourceNote(keptPreset, fromSidecar.length, keptAssumed);
   if (typeof renderWarnings === "function") renderWarnings();
 }
 
@@ -300,7 +307,7 @@ function reloadFromJsons() {
     log("no JSON sidecars loaded, drop the .json files too");
     return;
   }
-  resetAndApplySidecars(state.jsons);
+  resetAndApplySidecars(state.jsons, { preserveUser: false });
   $("#paramSource").value = "json";
   log(`reloaded MP2RAGE parameters from ${state.jsons.length} sidecar(s)`);
 }
@@ -309,6 +316,7 @@ $("#paramSource").onchange = () => {
   const v = $("#paramSource").value;
   if (v === "json") reloadFromJsons();
   else {
+    state.userParams.clear();
     state.presetParams.clear();
     state.assumedParams.clear();
     state.sidecarParamCount = 0;
@@ -321,6 +329,7 @@ for (const [key] of MP_SPEC) {
   const el = $(`#mp_${key}`);
   if (el) {
     el.addEventListener("change", () => {
+      state.userParams.add(key);
       const removedPreset = state.presetParams.delete(key);
       const removedAssumed = state.assumedParams.delete(key);
       if ((removedPreset || removedAssumed) && $("#paramSource").value === "json") {

@@ -61,7 +61,6 @@ export function parseRaw(text) {
   };
 }
 
-const RAW_WATER_TOKENS = new Set(["w", "water", "h2o", "ref", "wref", "unsup", "mrsref"]);
 const ALLOWED_WATER_BIDS_KEYS = new Set(["acq", "desc"]);
 const DISALLOWED_WATER_BIDS_KEYS = new Set([
   "sub", "ses", "task", "run", "rec", "echo", "dir", "space", "voi",
@@ -74,27 +73,19 @@ function isWaterName(name) {
   const base = name.split(/[\\/]/).pop() ?? name;
   if (/\.h2o$/i.test(base)) return true;
   const stem = base.replace(/\.raw$/i, "");
-  const segs = stem.split("_").filter(Boolean);
-  if (!segs.length) return false;
-  for (let i = 0; i < segs.length; i += 1) {
-    const seg = segs[i];
+  // Strip BIDS entity segments whose key is not acq/desc (e.g. sub-ref, ses-w, task-water, run-01)
+  // before applying the whole-token check so subject/session/task labels never trigger water detection.
+  const kept = [];
+  for (const seg of stem.split("_")) {
     const dash = seg.indexOf("-");
     if (dash > 0) {
       const key = seg.slice(0, dash).toLowerCase();
-      const val = seg.slice(dash + 1).toLowerCase();
-      if (ALLOWED_WATER_BIDS_KEYS.has(key) && RAW_WATER_TOKENS.has(val)) return true;
       if (DISALLOWED_WATER_BIDS_KEYS.has(key)) continue;
     }
-    if (i === segs.length - 1) {
-      const lower = seg.toLowerCase();
-      if (RAW_WATER_TOKENS.has(lower)) return true;
-      const parts = seg.split(/[.-]/);
-      if (parts.length >= 2 && RAW_WATER_TOKENS.has(parts[parts.length - 1].toLowerCase())) {
-        return true;
-      }
-    }
+    if (seg) kept.push(seg);
   }
-  return false;
+  const cleaned = kept.join("_");
+  return /(^|[_.-])(w|water|h2o|ref|wref|unsup|mrsref)([_.-]|$)/i.test(cleaned);
 }
 
 /**

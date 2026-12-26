@@ -437,6 +437,44 @@ test('float UNI (-0.5..0.5 and 0..1 with overshoot) and resampled 0..4095 UNI ma
   // Empty T1 map guard refuses all-zero outputs instead of reporting success.
   assert.throws(() => assertNonEmptyT1Map(new Float32Array(64)), /no positive voxels/i);
   assert.doesNotThrow(() => assertNonEmptyT1Map(new Float32Array([0, 1200, 0])));
+
+  // Resampled volumes across all three scales with noise or zero background, 0 / 0.1 / 1 / 4 %
+  // symmetric overshoot, and 3 % / 8 % negative resampling rings must all be accepted on the right scale.
+  const scales = [
+    { kind: '0..4095', lo: 0, hi: 4095, bgMin: 150, bgMax: 3900 },
+    { kind: '-0.5..0.5', lo: -0.5, hi: 0.5, bgMin: -0.46, bgMax: 0.45 },
+    { kind: '0..1', lo: 0, hi: 1, bgMin: 0.04, bgMax: 0.95 },
+  ];
+  for (const sc of scales) {
+    const span = sc.hi - sc.lo;
+    for (const masked of [false, true]) {
+      const makeBase = () => {
+        const arr = new Float32Array(10000);
+        const fgStart = masked ? 5000 : 0;
+        const fgLen = arr.length - fgStart;
+        for (let i = 0; i < fgLen; i += 1) {
+          arr[fgStart + i] = sc.bgMin + ((i % 997) / 996) * (sc.bgMax - sc.bgMin);
+        }
+        return { arr, fgStart, fgLen };
+      };
+      for (const pct of [0, 0.001, 0.01, 0.04]) {
+        const { arr, fgStart, fgLen } = makeBase();
+        const totalOut = Math.round(fgLen * pct);
+        const halfOut = Math.floor(totalOut / 2);
+        for (let i = 0; i < halfOut; i += 1) arr[fgStart + i] = sc.lo - 0.06 * span;
+        for (let i = 0; i < totalOut - halfOut; i += 1) arr[fgStart + halfOut + i] = sc.hi + 0.06 * span;
+        const res = normalizeUniForT1(arr);
+        assert.equal(res.rangeKind, sc.kind, `${sc.kind} masked=${masked} overshoot=${pct * 100}%`);
+      }
+      for (const ringDepth of [0.03, 0.08]) {
+        const { arr, fgStart, fgLen } = makeBase();
+        const ringCount = Math.round(fgLen * 0.04);
+        for (let i = 0; i < ringCount; i += 1) arr[fgStart + i] = sc.lo - ringDepth * span;
+        const res = normalizeUniForT1(arr);
+        assert.equal(res.rangeKind, sc.kind, `${sc.kind} masked=${masked} ring=${ringDepth * 100}%`);
+      }
+    }
+  }
 });
 
 test('filterMatchingSidecars isolates acq/run groups and never mixes parameters across acquisitions', () => {
@@ -475,6 +513,46 @@ test('filterMatchingSidecars isolates acq/run groups and never mixes parameters 
     filterMatchingSidecars(['sub-01_ses-01_UNIT1.nii.gz'], [inherited, ...jsons]),
     [inherited],
   );
+
+  // Role-only acq tags (acq-UNI / acq-INV1 / acq-INV2) and suffixed acq tags (acq-mp2rageUNI / INV1 / INV2)
+  // keep all three images in one acquisition and retain TI/FA from both inversions.
+  const roleAcqJsons = [
+    { name: 'sub-01_acq-INV1_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 0.7, FlipAngle: 4 } },
+    { name: 'sub-01_acq-INV2_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 2.5, FlipAngle: 5 } },
+  ];
+  const roleAcqParams = extractSidecarParams(
+    filterMatchingSidecars(['sub-01_acq-UNI_UNIT1.nii.gz', 'sub-01_acq-INV1_MP2RAGE.nii.gz', 'sub-01_acq-INV2_MP2RAGE.nii.gz'], roleAcqJsons),
+  );
+  assert.equal(roleAcqParams.values.ti1, 0.7);
+  assert.equal(roleAcqParams.values.ti2, 2.5);
+  assert.equal(roleAcqParams.values.fa1, 4);
+  assert.equal(roleAcqParams.values.fa2, 5);
+
+  const prefixedAcqJsons = [
+    { name: 'sub-01_acq-mp2rageINV1_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 0.7, FlipAngle: 4 } },
+    { name: 'sub-01_acq-mp2rageINV2_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 2.5, FlipAngle: 5 } },
+  ];
+  const prefixedAcqParams = extractSidecarParams(
+    filterMatchingSidecars(['sub-01_acq-mp2rageUNI_UNIT1.nii.gz'], prefixedAcqJsons),
+  );
+  assert.equal(prefixedAcqParams.values.ti1, 0.7);
+  assert.equal(prefixedAcqParams.values.ti2, 2.5);
+
+  // Sidecars with the exact file stem of any selected image always count, even across differing run numbers.
+  const diffRunJsons = [
+    { name: 'sub-01_run-01_inv-1_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 0.7, FlipAngle: 4 } },
+    { name: 'sub-01_run-02_inv-2_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 2.5, FlipAngle: 5 } },
+  ];
+  const diffRunParams = extractSidecarParams(
+    filterMatchingSidecars(
+      ['sub-01_run-03_UNIT1.nii.gz', 'sub-01_run-01_inv-1_MP2RAGE.nii.gz', 'sub-01_run-02_inv-2_MP2RAGE.nii.gz'],
+      diffRunJsons,
+    ),
+  );
+  assert.equal(diffRunParams.values.ti1, 0.7);
+  assert.equal(diffRunParams.values.ti2, 2.5);
+  assert.equal(diffRunParams.values.fa1, 4);
+  assert.equal(diffRunParams.values.fa2, 5);
 });
 
 test('refuses millisecond MP2RAGE/SA2RAGE parameters and swapped inversion times before WASM runs', async (t) => {
