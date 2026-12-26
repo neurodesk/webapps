@@ -513,7 +513,8 @@ async function load(file, signal, existingRun, sidecar = null) {
     sourceGrid = gridOf(image);
     setSubject(sidecar ? subjectFromSidecar(sidecar) : {}, Boolean(sidecar));
     setFieldStrength(sidecar ? fieldStrengthFromSidecar(sidecar) : null);
-    $('ct').checked = looksLikeCt(data);
+    const ctDetected = looksLikeCt(data);
+    $('ct').checked = ctDetected;
     progressManager.reset();
     $('fileInfo').hidden = false;
     $('fileInfo').textContent = `${file.name} · ${dims.join(' × ')} voxels`;
@@ -524,12 +525,13 @@ async function load(file, signal, existingRun, sidecar = null) {
     signal?.throwIfAborted();
     run.signal.throwIfAborted();
     if (!run.current) return false;
-    if (hasWebGpu) run.ready('Image loaded · ready to segment');
+    const readyMessage = ctDetected
+      ? 'Image loaded · CT mode enabled (Hounsfield units)'
+      : 'Image loaded · ready to segment';
+    if (hasWebGpu) run.ready(readyMessage);
     else run.fail('Image loaded · this browser cannot run SynthSeg');
     status(
-      hasWebGpu
-        ? 'Image loaded · ready to segment'
-        : 'Image loaded · this browser cannot run SynthSeg',
+      hasWebGpu ? readyMessage : 'Image loaded · this browser cannot run SynthSeg',
       !hasWebGpu,
       hasWebGpu ? 'info' : 'warn',
     );

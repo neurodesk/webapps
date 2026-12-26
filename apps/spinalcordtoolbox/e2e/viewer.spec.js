@@ -200,7 +200,7 @@ test.describe('FreeBrowse viewer', () => {
     })));
     expect(await state()).toEqual([
       { name: 'cord.nii', opacity: 1, labels: null, colour: null },
-      { name: 'spinalcord_segmentation.nii', opacity: 0.7, labels: ['Background', 'Spinal cord'], colour: [68, 128, 255, 255] },
+      { name: 'cord_spinalcord_segmentation.nii', opacity: 0.7, labels: ['Background', 'Spinal cord'], colour: [68, 128, 255, 255] },
     ]);
     // Adding the overlay kept the loaded input, and with it the user's zoom.
     expect(await page.evaluate(() => [app.nv.volumes[0].id, app.nv.pan2Dxyzmm[3]])).toEqual([before, 2]);
@@ -252,7 +252,7 @@ test.describe('FreeBrowse viewer', () => {
     // The stage file is still downloadable from Results.
     const download = page.waitForEvent('download');
     await page.locator('#stageButtons .download-btn').click();
-    expect((await download).suggestedFilename()).toBe('spinalcord_segmentation.nii');
+    expect((await download).suggestedFilename()).toBe('cord_spinalcord_segmentation.nii');
 
     // Clearing results removes the overlay but not the input.
     await page.locator('#clearResults').click();
@@ -344,6 +344,6 @@ test.describe('without WebGL2', () => {
     await expect(page.locator('#stageButtons .view-btn[data-stage="segmentation"]')).toBeEnabled();
     const download = page.waitForEvent('download');
     await page.locator('#stageButtons .download-btn').click();
-    expect((await download).suggestedFilename()).toBe('spinalcord_segmentation.nii');
+    expect((await download).suggestedFilename()).toBe('cord_spinalcord_segmentation.nii');
   });
 });

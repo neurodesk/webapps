@@ -14,13 +14,14 @@ import {
   INPUT_WORLD_REMAP,
   outputNames,
 } from '../src/orient.js';
-import {
+import * as brainchompPipeline from '../src/pipeline.js';
+const {
   applyBrainMask,
   prepareModelInput,
   readNifti3d,
   validateOptions,
   writeNifti3d,
-} from '../src/pipeline.js';
+} = brainchompPipeline;
 import { checkInstallation, downloadModels, extract } from '../src/node.js';
 
 const BIN = fileURLToPath(new URL('../bin/brainchomp.js', import.meta.url));
@@ -142,6 +143,105 @@ test('prepareModelInput and applyBrainMask preserve qform+sform, support NIfTI-2
     }),
     /NIfTI-1 finite float32/,
   );
+});
+
+test('prepareModelInput rejects x10 human-scaled headers and allows explicit large-FOV override', () => {
+  const x10Vol = {
+    data: new Float32Array(8).fill(50),
+    dims: [2, 2, 2],
+    affine: [
+      [96, 0, 0, -96],
+      [0, 67.5, 0, -67.5],
+      [0, 0, 96, -96],
+      [0, 0, 0, 1],
+    ],
+  };
+  assert.throws(() => prepareModelInput(x10Vol), /192 × 135 × 192 mm.*×10 human-scaled/);
+  // Explicit allowLargeFov lets a genuine large-FOV scan proceed without dividing by 10.
+  const allowed = prepareModelInput(x10Vol, { allowLargeFov: true });
+  assert.ok(allowed.byteLength >= 352);
+
+  const fixed = brainchompPipeline.scaleVoxelSizes(x10Vol, 0.1);
+  const fixedCheck = brainchompPipeline.checkRodentFov(fixed);
+  assert.equal(fixedCheck.ok, true);
+  assert.ok(Math.abs(fixedCheck.fovMm[0] - 19.2) < 1e-6);
+  assert.ok(Math.abs(fixedCheck.fovMm[1] - 13.5) < 1e-6);
+  assert.ok(Math.abs(fixedCheck.fovMm[2] - 19.2) < 1e-6);
+  assert.ok(Math.abs(fixed.affine[0][0] - 9.6) < 1e-6);
+
+  // Exact 80 mm FOV with NIfTI-1 float32 spacing (400 * float32(0.2) = 80.00000119 mm) must pass.
+  const f32Step = Math.fround(0.2);
+  const exact80 = {
+    dims: [400, 100, 100],
+    affine: [
+      [f32Step, 0, 0, 0],
+      [0, f32Step, 0, 0],
+      [0, 0, f32Step, 0],
+      [0, 0, 0, 1],
+    ],
+  };
+  assert.equal(brainchompPipeline.checkRodentFov(exact80).ok, true);
+});
+
+test('scaleVoxelSizes preserves and scales independent qform and sform transforms across round-trips', () => {
+  const dims = [2, 2, 2];
+  const data = Float32Array.from({ length: 8 }, (_, i) => i + 1);
+  const affine = [
+    [2, 0, 0, 10],
+    [0, 2, 0, 20],
+    [0, 0, 2, 30],
+    [0, 0, 0, 1],
+  ];
+  const baseTransforms = {
+    qformCode: 1,
+    sformCode: 2,
+    pixdim0: -1,
+    pixDims: [2, 2, 2],
+    quaternB: 0,
+    quaternC: 0,
+    quaternD: 0,
+    qoffsetX: -5,
+    qoffsetY: -6,
+    qoffsetZ: -7,
+    srowX: [2, 0, 0, 10],
+    srowY: [0, 2, 0, 20],
+    srowZ: [0, 0, 2, 30],
+    xyztUnits: 2,
+  };
+
+  // Both qform and sform set with distinct origins.
+  const bothIn = readNifti3d(writeNifti3d({ data, dims, affine, transforms: baseTransforms, version: 1 }));
+  const bothOut = readNifti3d(writeNifti3d(brainchompPipeline.scaleVoxelSizes(bothIn, 0.1)));
+  assert.equal(bothOut.transforms.qformCode, 1);
+  assert.equal(bothOut.transforms.sformCode, 2);
+  assert.equal(bothOut.transforms.pixdim0, -1);
+  assert.ok(Math.abs(bothOut.transforms.qoffsetX - -0.5) < 1e-6);
+  assert.ok(Math.abs(bothOut.transforms.qoffsetY - -0.6) < 1e-6);
+  assert.ok(Math.abs(bothOut.transforms.qoffsetZ - -0.7) < 1e-6);
+  assert.ok(Math.abs(bothOut.transforms.srowX[0] - 0.2) < 1e-6);
+  assert.ok(Math.abs(bothOut.transforms.srowX[3] - 1.0) < 1e-6);
+  assert.ok(Math.abs(bothOut.transforms.pixDims[0] - 0.2) < 1e-6);
+
+  // Qform-only and sform-only headers preserve their respective codes.
+  const qOnlyIn = readNifti3d(writeNifti3d({ data, dims, affine, transforms: { ...baseTransforms, qformCode: 1, sformCode: 0 }, version: 1 }));
+  const qOnlyOut = readNifti3d(writeNifti3d(brainchompPipeline.scaleVoxelSizes(qOnlyIn, 0.1)));
+  assert.equal(qOnlyOut.transforms.qformCode, 1);
+  assert.equal(qOnlyOut.transforms.sformCode, 0);
+  assert.ok(Math.abs(qOnlyOut.transforms.qoffsetX - -0.5) < 1e-6);
+
+  const sOnlyIn = readNifti3d(writeNifti3d({ data, dims, affine, transforms: { ...baseTransforms, qformCode: 0, sformCode: 2 }, version: 1 }));
+  const sOnlyOut = readNifti3d(writeNifti3d(brainchompPipeline.scaleVoxelSizes(sOnlyIn, 0.1)));
+  assert.equal(sOnlyOut.transforms.qformCode, 0);
+  assert.equal(sOnlyOut.transforms.sformCode, 2);
+  assert.ok(Math.abs(sOnlyOut.transforms.srowZ[3] - 3.0) < 1e-6);
+});
+
+test('automation contract exposes optional allowLargeFov parameter and maps it to --allow-large-fov', async () => {
+  const contract = JSON.parse(await readFile(new URL('../../../apps/brainchomp/automation.json', import.meta.url), 'utf8'));
+  const extractOp = contract.operations.extract;
+  assert.equal(extractOp.parameters.allowLargeFov.type, 'boolean');
+  assert.equal(extractOp.parameters.allowLargeFov.default, false);
+  assert.deepEqual(extractOp.scanner.invocation.optionArgs.allowLargeFov, { true: ['--allow-large-fov'] });
 });
 
 test('packaged CPU WASM files match apps/brainchomp/public/brainchomp byte-for-byte', async () => {

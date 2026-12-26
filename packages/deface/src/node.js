@@ -189,6 +189,7 @@ export async function defaceImage({
   const mindgrab = engine === 'mindgrab' ? await loadMindgrab() : undefined;
   const started = performance.now();
   const result = await deface({ input: bytes, method, template, niimath, mindgrab, onProgress });
+  for (const warning of result.warnings ?? []) onProgress(`Warning: ${warning}`);
   let measured;
   if (faceCheck) {
     onProgress('Checking that the face is gone…');

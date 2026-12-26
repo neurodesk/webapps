@@ -7,7 +7,7 @@ import { runDcm2niix, readImageFiles } from '@neurodesk/runtime-support/dcm2niix
 import NiiVueGPU, { SLICE_TYPE } from '@niivue/niivue'
 import mindsnapColormap from './mindsnap-colormap.json'
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from '@neurodesk/webapp-components/automation'
-import { buildMesh, meshFiles, segmentBrain } from '@neurodesk/brain2print'
+import { buildMesh, meshFiles, readScalar3dHeader, segmentBrain, validateScalar3dHeader } from '@neurodesk/brain2print'
 import { createNiimathMesher, mindgrab } from '@neurodesk/brain2print/browser'
 import { writeMz3 } from '@neurodesk/webapp-components/file-io/mesh'
 import { APP } from './config.js'
@@ -122,7 +122,21 @@ async function loadImage(file, signal) {
     segmentation = null
     $('outputSection').open = false
     await clearMeshes()
+    if (/\.nii(\.gz)?$/i.test(file.name)) {
+      let header = null
+      try {
+        header = await readScalar3dHeader(file)
+      } catch {
+        header = null
+      }
+      const refusal = header ? validateScalar3dHeader(header) : null
+      if (refusal) throw new Error(refusal)
+    }
     await nv.loadVolumes([{ url: file, name: file.name }])
+    const loadedDims = nv.volumes[0]?.hdr?.dims
+    if (loadedDims && loadedDims[4] > 1) {
+      throw new Error(`This image has ${loadedDims[4]} volumes. Choose a single 3D scalar image.`)
+    }
     signal?.throwIfAborted()
     source = file
     segmentation = null
