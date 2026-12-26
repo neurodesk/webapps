@@ -8,7 +8,7 @@ data = json.loads(payload)
 p = data["parameters"]
 headers = data["headers"]
 records = data["rows"]
-absent = {"", "na", "n/a", "nan", "null"}
+absent = {"", "na", "n/a", "nan", "null", "?"}
 warnings.simplefilter("always")
 messages = []
 
@@ -30,11 +30,23 @@ def complete(names, minimum=2, maximum=100000):
     require(len(names) == len(set(names)), "Choose distinct columns.")
     indices = [headers.index(name) for name in names]
     positions, values = [], []
+    missing_counts = [0] * len(indices)
     for i, row in enumerate(records):
         chosen = [row[j] for j in indices]
-        if not any(cell.strip().lower() in absent for cell in chosen):
+        row_missing = [cell.strip().lower() in absent for cell in chosen]
+        if any(row_missing):
+            for k, is_absent in enumerate(row_missing):
+                if is_absent:
+                    missing_counts[k] += 1
+        else:
             positions.append(i)
             values.append(chosen)
+    if len(values) < minimum and len(records) >= minimum and max(missing_counts, default=0) > 0:
+        worst_idx = max(range(len(names)), key=lambda k: missing_counts[k])
+        raise ValueError(
+            f"Only {len(values):,} of {len(records):,} rows are complete across the selected columns "
+            f"(need at least {minimum:,}). Most missing: {names[worst_idx]} ({missing_counts[worst_idx]:,} missing)."
+        )
     require(minimum <= len(values) <= maximum,
             f"Choose between {minimum:,} and {maximum:,} complete observations.")
     return np.array(positions), values

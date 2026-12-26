@@ -6,10 +6,18 @@ export function analyze(table, { source, destination }) {
   const y = column(table, destination);
   if (x === y) throw new Error('Choose two different node columns.');
   const graph = new Map();
+  let skipped = 0;
+  let keptLiteralMissing = 0;
+  let trimmed = 0;
   for (const row of table.rows) {
-    const a = row[x];
-    const b = row[y];
-    if (missing(a) || missing(b) || a === b) continue;
+    const a = row[x].trim();
+    const b = row[y].trim();
+    if (!a || !b || a === b) {
+      skipped++;
+      continue;
+    }
+    if (a !== row[x] || b !== row[y]) trimmed++;
+    if (missing(a) || missing(b)) keptLiteralMissing++;
     if (!graph.has(a)) graph.set(a, new Set());
     if (!graph.has(b)) graph.set(b, new Set());
     graph.get(a).add(b);
@@ -37,10 +45,17 @@ export function analyze(table, { source, destination }) {
     }
   }
   if (edges.length > 5000) throw new Error('Select a network with at most 5,000 distinct edges.');
+  let note = 'Degree centrality is degree divided by the number of other nodes. Node colour indicates connected component.';
+  if (keptLiteralMissing > 0) {
+    note += ' Text codes such as NA are kept as node names; only blank endpoints are skipped.';
+  }
+  if (trimmed > 0) {
+    note += ' Leading and trailing spaces were trimmed from node names.';
+  }
   return {
     headers: ['node', 'degree', 'centrality', 'component'], rows,
-    stats: { Nodes: nodes.size, Edges: edges.length, Components: component },
+    stats: { Nodes: nodes.size, Edges: edges.length, Components: component, 'Skipped rows': skipped },
     plot: { type: 'network', nodes: rows, edges },
-    note: 'Degree centrality is degree divided by the number of other nodes. Node colour indicates connected component.',
+    note,
   };
 }

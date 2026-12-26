@@ -19,7 +19,7 @@ import {
   SHARED_MODULE_PACKAGES,
   sharedModuleUsers,
 } from '../scripts/lib/shared-module-users.mjs';
-import { SHELL_COMPONENTS } from '../scripts/lib/standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS } from '../scripts/lib/standalone.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
 
 const SHARED = 'packages/shared';
@@ -299,7 +299,19 @@ test('each listed read still describes its script', async () => {
   const shell = await readFile(join(repoRoot, 'site/app-shell.js'), 'utf8');
   const loaded = [...shell.matchAll(/new URL\('([^']+)', metadata\.componentsHref\)/g)].map(([, module]) => module);
   assert.ok(loaded.length > 0);
-  assert.deepEqual(loaded.filter((module) => !SHELL_COMPONENTS.includes(module)), []);
+  const allShell = [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS];
+  assert.deepEqual(loaded.filter((module) => !allShell.includes(module)), []);
+  // Compute-only shell modules must remain gated behind app?.computeServer and staged only for remote_compute apps.
+  for (const module of COMPUTE_SHELL_COMPONENTS) {
+    assert.ok(!SHELL_COMPONENTS.includes(module), `${module} must stay out of universal SHELL_COMPONENTS`);
+    const pattern = new RegExp(`app\\?\\.computeServer\\s*\\?\\s*import\\(/\\* @vite-ignore \\*/ new URL\\('${module.replaceAll('.', '\\.')}', metadata\\.componentsHref\\)\\.href\\)`);
+    assert.match(shell, pattern, `${module} must load only when app?.computeServer is set`);
+    assert.equal(shell.split(module).length, 2, `${module} must appear only once in site/app-shell.js`);
+  }
+  const appThemeDist = await readFile(join(repoRoot, 'scripts/lib/app-theme-dist.mjs'), 'utf8');
+  assert.match(appThemeDist, /stageStandaloneAssets\(distDir,\s*\{\s*remoteCompute:\s*Boolean\(app\.remote_compute\)\s*\}\)/);
+  const standaloneLib = await readFile(join(repoRoot, 'scripts/lib/standalone.mjs'), 'utf8');
+  assert.match(standaloneLib, /remoteCompute \? \[\.\.\.SHELL_COMPONENTS, \.\.\.COMPUTE_SHELL_COMPONENTS\] : SHELL_COMPONENTS/);
   // runtime-assets.mjs copies only the files runtime-assets/manifest.json pins from runtime-support.
   const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
   const runtimeAssetsExpected = manifest.families
@@ -447,6 +459,19 @@ test('a change to one component module selects the apps that load it', () => {
     tiffDts.length,
     'newly added module-scoped declaration narrows through the real graph',
   );
+  // Compute-server standalone instructions narrow to remote_compute apps (plus direct/WHOLE loaders) and the site build.
+  const computeStandalonePlan = createAppPlan(registry, [`${SHARED_MODULE_PACKAGE}/src/ui/renderComputeServer.js`], graph);
+  const computeStandaloneApps = computeStandalonePlan.selected.map((app) => app.id);
+  for (const app of registry.apps.filter((entry) => entry.remote_compute)) {
+    assert.ok(computeStandaloneApps.includes(app.id), `${app.id} declares remote_compute and must be selected`);
+  }
+  for (const app of ['zarro', 'dicompare', 'dermoscope', 'niimath', 'dcm2niix']) {
+    assert.ok(!computeStandaloneApps.includes(app), `${app} has no remote_compute and must not be selected`);
+  }
+  assert.equal(computeStandalonePlan.allApps, false);
+  assert.equal(computeStandalonePlan.site, true);
+  assert.equal(computeStandalonePlan.siteCode, true);
+  assert.equal(createAppPlan(registry, [`${SHARED_MODULE_PACKAGE}/src/ui/renderComputeServer.js`], null).selected.length, registry.apps.length);
   // What the shell and every sidebar load still selects the catalogue.
   for (const path of ['src/ui/renderStandalone.js', 'src/ui/index.js', 'src/styles/base.css', 'scripts/build-showcase.mjs']) {
     assert.equal(selected(`${SHARED_MODULE_PACKAGE}/${path}`).length, registry.apps.length, path);

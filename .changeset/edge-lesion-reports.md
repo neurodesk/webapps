@@ -7,7 +7,6 @@
 "@neurodesk/aria-report": patch
 "blastct": patch
 "@neurodesk/blastct": patch
-"gliomoda": patch
 "calmar": patch
 ---
 

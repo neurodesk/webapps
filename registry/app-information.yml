@@ -598,7 +598,7 @@ apps:
 
   dicompare:
     builders: dicompare is a collaboration between the Pestilli Lab (brainlife.io) and the Bollmann Lab (Neurodesk).
-    privacy: Your DICOM files and their metadata stay on your computer. On the website, dicompare downloads the Pyodide runtime from cdn.jsdelivr.net and Python packages from PyPI, and counts page views with Cloudflare Web Analytics, which sets no cookies. None of these requests contains data from your files. The offline Standalone version bundles Pyodide and its packages and makes none of these requests.
+    privacy: Your DICOM files and their metadata stay on your computer. On the website, dicompare downloads the Pyodide runtime from cdn.jsdelivr.net and Python packages from PyPI, and counts page views with Google Analytics, which sets cookies and is not loaded if your browser sends a Do Not Track or Global Privacy Control signal. None of these requests contains data from your files. The offline Standalone version bundles Pyodide and its packages and makes none of these requests.
     about:
       - dicompare validates DICOM acquisitions against protocol schemas so that scan parameters can be checked, compared and shared before data leave the scanner site.
     packages:
@@ -2729,13 +2729,19 @@ apps:
 
   gliomoda:
     about:
-      - "Segment adult gliomas with GlioMODA, a set of nnU-Net models trained on BraTS that each take a different combination of the four standard sequences: T1 contrast-enhanced, T2 FLAIR, T1 native and T2-weighted. The app picks the model for the sequences you load, normalises each image inside the brain and runs the network over overlapping patches with mirroring, as nnU-Net 2.5.2 does in the Neurocontainers GlioMODA image."
-      - "Labels follow BraTS 2023: 1 necrotic tumour core, 2 oedema (non-enhancing FLAIR hyperintensity), 3 enhancing tumour. The volume table adds the whole tumour (1 + 2 + 3) and the tumour core (1 + 3)."
-      - "Inputs must already be co-registered, skull-stripped and on the BraTS/SRI24 atlas grid, 240 × 240 × 155 at 1 mm, for example from BrainLesion's preprocessing package. On the example the app's labels match the container's for every model; packages/gliomoda/README.md lists the measurements."
-      - "Outputs are research estimates, not a diagnosis. Check them against the images."
+      - "Segment adult gliomas with GlioMODA, a set of nnU-Net models trained on BraTS that each take a different combination of the four standard sequences: T1 contrast-enhanced, T2 FLAIR, T1 native and T2-weighted. The app accepts both ordinary full-head scans (NIfTI or DICOM, on different native grids) and prepared 240 × 240 × 155 1 mm volumes on the BraTS/SRI24 atlas grid."
+      - "In Auto preprocessing mode, native or skull-on scans are rigidly co-registered to the centre sequence (T1c first, then T1, FLAIR, T2) and rigidly aligned to the SRI24 1 mm template with Greedy (single composed interpolation), skull-stripped in SRI24 space using SynthStrip (default), MindGrab or BET, segmented with the unchanged GlioMODA nnU-Net model, and mapped back to the centre input's original grid via probability back-projection. Already skull-stripped SRI24 inputs skip preprocessing for byte-identical outputs."
+      - "Labels follow BraTS 2023: 1 necrotic tumour core, 2 oedema (non-enhancing FLAIR hyperintensity), 3 enhancing tumour. The volume table adds the whole tumour (1 + 2 + 3) and the tumour core (1 + 3), computed on the output grid."
+      - "Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis."
     packages:
-      - { name: GlioMODA, url: https://github.com/BrainLesion/GlioMODA, role: glioma segmentation networks (weights v1.0.2, fold_all) }
-      - { name: nnU-Net, url: https://github.com/MIC-DKFZ/nnUNet, role: preprocessing and sliding-window prediction, ported from version 2.5.2 }
+      - { name: GlioMODA, url: https://github.com/BrainLesion/GlioMODA, role: "glioma segmentation networks (weights v1.0.2, fold_all)" }
+      - { name: nnU-Net, url: https://github.com/MIC-DKFZ/nnUNet, role: "preprocessing and sliding-window prediction, ported from version 2.5.2" }
+      - { name: Greedy, url: https://sites.google.com/view/greedyreg/about, role: "rigid co-registration, SRI24 alignment and native-grid resampling (WASM)" }
+      - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: "default deep-learning brain extraction in SRI24 space (weights CC BY 4.0, converted to ONNX with split decoder operations by Neurodesk)" }
+      - { name: MindGrab, url: https://github.com/neuroneural/brainchop, role: optional Brainchop neural brain extraction }
+      - { name: BET, url: https://fsl.fmrib.ox.ac.uk/fsl/docs/structural/bet.html, role: optional surface-based brain extraction (WASM) }
+      - { name: SRI24 Atlas, url: https://github.com/CBICA/CaPTk/tree/master/data/sri24, role: 1 mm T1 head reference template (CC BY-SA 3.0) }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
       - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: inference on WebGPU or the CPU }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
     citations:
@@ -2754,6 +2760,30 @@ apps:
         reference: 'Isensee F, Jaeger PF, Kohl SAA, Petersen J, Maier-Hein KH. nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation. Nature Methods. 2021;18(2):203–211.'
         doi: 10.1038/s41592-020-01008-z
         code: https://github.com/MIC-DKFZ/nnUNet
+      - group: Preprocessing and brain extraction
+        title: SynthStrip
+        reference: "Hoopes A, Mora JS, Dalca AV, Fischl B, Hoffmann M. SynthStrip: skull-stripping for any brain image. NeuroImage. 2022;260:119474."
+        doi: 10.1016/j.neuroimage.2022.119474
+      - group: Preprocessing and brain extraction
+        title: Brainchop (MindGrab)
+        reference: "Masoud M, Hu F, Plis S. Brainchop: In-browser MRI volumetric segmentation and rendering. Journal of Open Source Software. 2023;8(83):5098."
+        doi: 10.21105/joss.05098
+      - group: Preprocessing and brain extraction
+        title: Brain Extraction Tool (BET)
+        reference: "Smith SM. Fast robust automated brain extraction. Human Brain Mapping. 2002;17(3):143–155."
+        doi: 10.1002/hbm.10062
+      - group: Preprocessing and brain extraction
+        title: Greedy
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+      - group: Preprocessing and brain extraction
+        title: SRI24 multichannel brain atlas
+        reference: "Rohlfing T, Zahr NM, Sullivan EV, Pfefferbaum A. The SRI24 multichannel atlas of normal adult human brain structure. Human Brain Mapping. 2010;31(5):798–819."
+        doi: 10.1002/hbm.20906
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
       - group: Inference
         title: ONNX Runtime Web
         reference: "Microsoft. ONNX Runtime: cross-platform, high performance ML inferencing and training accelerator [Computer software]."
@@ -2762,6 +2792,10 @@ apps:
         title: UPENN-GBM
         reference: 'Bakas S, Sako C, Akbari H, et al. The University of Pennsylvania glioblastoma (UPenn-GBM) cohort: advanced MRI, clinical, genomics, & radiomics. Scientific Data. 2022;9:453.'
         doi: 10.1038/s41597-022-01560-7
+      - group: Example data
+        title: Multi-Institutional Glioblastoma MRI Dataset (OpenNeuro ds007045)
+        reference: "Filimonova E, Leone A, Carbone F, et al. Glioblastoma MRI Dataset with Standardized Preprocessing, Expert-Validated Segmentation, and MGMT Profiling. Scientific Data. 2026;13:1213 (OpenNeuro ds007045 v3.0.0, CC0)."
+        doi: 10.18112/openneuro.ds007045.v3.0.0
       - group: Visualization
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
@@ -3642,11 +3676,18 @@ apps:
 
   aurora:
     about:
-      - "AURORA segments brain metastases from a skull-stripped, contrast-enhanced T1 (T1c) MRI in the browser using the BrainLesion AURORA v0.2.7 MONAI 3D BasicUNet (t1c-o_best, deterministic baseline without test-time augmentation). Inference runs locally on WebGPU when a hardware GPU is available, or on threaded WebAssembly CPU."
-      - "Inputs must be skull-stripped and registered to the 240 × 240 × 155, 1 mm isotropic BraTS/SRI24 atlas grid; off-grid volumes are refused before inference. Output preserves upstream AURORA's two independent sigmoid channels as a combined label map (label 1 = peritumoral oedema, label 2 = metastasis enhancing + necrosis overwriting label 1), separate binary channel masks, per-region volumes (mL), and 26-connected metastasis lesion counts (minimum 5 voxels)."
+      - "AURORA segments brain metastases from a contrast-enhanced T1 (T1c) MRI in the browser using the BrainLesion AURORA v0.2.7 MONAI 3D BasicUNet (t1c-o_best, deterministic baseline without test-time augmentation). It accepts both ordinary skull-on scans (NIfTI or DICOM, any orientation or voxel size) and prepared 240 × 240 × 155 1 mm SRI24 volumes."
+      - "In Auto preprocessing mode, native or skull-on inputs are rigidly aligned to the 1 mm SRI24 template with Greedy, skull-stripped in SRI24 space using SynthStrip (default), MindGrab or BET, segmented with AURORA, and mapped back to your original image grid via linear probability back-projection. Already skull-stripped SRI24 scans skip preprocessing for byte-identical outputs. Output preserves upstream AURORA's two independent sigmoid channels (label 1 = peritumoral oedema, label 2 = metastasis enhancing + necrosis overwriting label 1), binary channel masks, optional native brain mask, per-region volumes (mL), and 26-connected metastasis lesion counts (minimum 5 voxels)."
       - "For multi-modality combinations (T1, FLAIR, T2) or 13-pass test-time augmentation, use the Neurodesk brainles-aurora 0.2.7 container listed under Standalone."
+      - "Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis."
     packages:
       - { name: BrainLes AURORA, url: https://github.com/BrainLesion/AURORA, role: "brain metastasis segmentation network and weights (v0.2.7, t1c-o_best)" }
+      - { name: Greedy, url: https://sites.google.com/view/greedyreg/about, role: rigid SRI24 alignment and native-grid resampling (WASM) }
+      - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: "default deep-learning brain extraction in SRI24 space (weights CC BY 4.0, converted to ONNX with split decoder operations by Neurodesk)" }
+      - { name: MindGrab, url: https://github.com/neuroneural/brainchop, role: optional Brainchop neural brain extraction }
+      - { name: BET, url: https://fsl.fmrib.ox.ac.uk/fsl/docs/structural/bet.html, role: optional surface-based brain extraction (WASM) }
+      - { name: SRI24 Atlas, url: https://github.com/CBICA/CaPTk/tree/master/data/sri24, role: 1 mm T1 head reference template (CC BY-SA 3.0) }
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
       - { name: ONNX Runtime Web, url: https://onnxruntime.ai/, role: browser WebGPU and WebAssembly inference }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
     citations:
@@ -3659,10 +3700,39 @@ apps:
         title: AURORA multicenter study
         reference: "Buchner JA, Kofler F, Etzel L, Mayinger M, Christ SM, Brunner TB, Wittig A, Menze B, Zimmer C, Meyer B, Wiestler B, Peeken JC. Development and external validation of an MRI-based neural network for brain metastasis segmentation in the AURORA multicenter study. Radiotherapy and Oncology. 2022;178:109425."
         doi: 10.1016/j.radonc.2022.11.014
+      - group: Preprocessing and brain extraction
+        title: SynthStrip
+        reference: "Hoopes A, Mora JS, Dalca AV, Fischl B, Hoffmann M. SynthStrip: skull-stripping for any brain image. NeuroImage. 2022;260:119474."
+        doi: 10.1016/j.neuroimage.2022.119474
+      - group: Preprocessing and brain extraction
+        title: Brainchop (MindGrab)
+        reference: "Masoud M, Hu F, Plis S. Brainchop: In-browser MRI volumetric segmentation and rendering. Journal of Open Source Software. 2023;8(83):5098."
+        doi: 10.21105/joss.05098
+      - group: Preprocessing and brain extraction
+        title: Brain Extraction Tool (BET)
+        reference: "Smith SM. Fast robust automated brain extraction. Human Brain Mapping. 2002;17(3):143–155."
+        doi: 10.1002/hbm.10062
+      - group: Preprocessing and brain extraction
+        title: Greedy
+        reference: "Yushkevich PA, Pluta J, Wang H, Wisse LEM, Das S, Wolk D. Fast automatic segmentation of hippocampal subfields and medial temporal lobe subregions in 3 Tesla and 7 Tesla T2-weighted MRI. Alzheimer's & Dementia. 2016;12(7):P126–P127."
+        url: https://sites.google.com/view/greedyreg/about
+      - group: Preprocessing and brain extraction
+        title: SRI24 multichannel brain atlas
+        reference: "Rohlfing T, Zahr NM, Sullivan EV, Pfefferbaum A. The SRI24 multichannel atlas of normal adult human brain structure. Human Brain Mapping. 2010;31(5):798–819."
+        doi: 10.1002/hbm.20906
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
       - group: Example data
         title: BraTS-METS 2023 challenge dataset
         reference: "Moawad AW, Janas A, Baid U, Ramakrishnan D, Jekel L, Krantchev K, et al. The Brain Tumor Segmentation (BraTS-METS) Challenge 2023: Brain Metastasis Segmentation on Pre-treatment MRI. arXiv:2306.00838. 2023 (CC BY 4.0)."
         url: https://arxiv.org/abs/2306.00838
+      - group: Example data
+        title: BEAMSTER brain metastasis cohort
+        reference: "Nohel M, Reguli S, Kaplanova R, Jackaninova J, Chmelik J, Knybel L. BEAMSTER: Brain mEtAstases segMentation for STEreotactic Radiotherapy, A Retrospective MRI Dataset with Expert Segmentations. Scientific Data. 2026;13:1512. Dataset: https://doi.org/10.6084/m9.figshare.29365844 (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, as stated in Data Records). Built-in example (Dataset_A_038) cropped by Neurodesk from the 512 × 512 × 250 radiotherapy FOV to a 157 × 218 × 169 head bounding box preserving the RAS affine."
+        doi: 10.1038/s41597-026-07777-0
+        url: https://doi.org/10.6084/m9.figshare.29365844
       - group: Visualization
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
@@ -5183,7 +5253,7 @@ apps:
   table-profile:
     about:
       - "Inspect column types, missing and distinct values, and exact duplicate records. Numeric columns include the mean, sample standard deviation and linearly interpolated quartiles. Distinct counts exclude missing cells and compare the original text."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5200,7 +5270,7 @@ apps:
   table-cleaner:
     about:
       - "Clean a table by trimming values, optionally excluding incomplete rows and keeping the first occurrence of each remaining record. Header normalization separates camel case and replaces punctuation with underscores. The original file is unchanged."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5213,7 +5283,7 @@ apps:
   feature-scaling:
     about:
       - "Scale each selected column independently with its sample standard deviation or map its minimum and maximum to zero and one. Missing values and unselected columns are preserved. Constant columns map to zero."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5226,7 +5296,7 @@ apps:
   group-summary:
     about:
       - "Choose a group and a measurement to compare sample sizes, means, sample standard deviations and quartiles. Rows without a group are excluded. Each group reports missing measurements separately."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5243,7 +5313,7 @@ apps:
   histogram:
     about:
       - "Count observations in equal-width bins. Automatic binning uses the ceiling of one plus the base-two logarithm of the sample size. Bins include the left edge, and the final bin includes both edges."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5260,7 +5330,7 @@ apps:
   outlier-check:
     about:
       - "Flag observations below Q1 minus a multiple of the interquartile range or above Q3 plus that amount. Quartiles use linear interpolation. Flags invite investigation and never remove observations."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5277,7 +5347,7 @@ apps:
   correlation-matrix:
     about:
       - "Calculate Pearson correlations or Spearman correlations using average ranks for ties. The matrix uses rows complete across the selected features. A constant column has undefined correlations."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5294,7 +5364,7 @@ apps:
   linear-regression:
     about:
       - "Fit ordinary least squares with an intercept to complete pairs. Inspect fitted values, residuals and in-sample R². A straight line describes association and cannot establish causation."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5307,7 +5377,7 @@ apps:
   pca-explorer:
     about:
       - "Centre the selected measurements and optionally standardize them before decomposing the sample covariance matrix. Review scores on the first two components, variance explained and axis weights. Only complete observations enter the analysis."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5325,7 +5395,7 @@ apps:
   k-means:
     about:
       - "Partition complete observations by squared Euclidean distance using Lloyd iterations from multiple seeded k-means++ starts (up to ten, fewer on very large tables), keeping the lowest inertia. The plot shows the first two selected measurements. All selected measurements affect assignment."
-      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN and null count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Use UTF-8 CSV or TSV files with unique column names. Blank fields, NA, N/A, NaN, null and ? count as missing. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local table analysis and reporting" }
       - { name: csv-parse, url: https://csv.js.org/parse/, role: "CSV and TSV parsing" }
@@ -5569,7 +5639,7 @@ apps:
   table-join:
     about:
       - "Match exact text keys across two files in selection order. Blank keys never match. Literal keys allow matching codes such as NA. Repeated keys produce all matching pairs."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5582,7 +5652,7 @@ apps:
   table-stack:
     about:
       - "Append rows by header name. Union keeps every field and fills gaps with blanks. Strict requires identical column sets."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5598,8 +5668,8 @@ apps:
 
   data-wrangler:
     about:
-      - "Filter or sort by one field. Optionally rename it and calculate a numeric column using a second operand. Equality compares original text. Ordered filters require numbers."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Filter or sort by one field. Optionally rename it and calculate a numeric column using a second operand. Equality compares numbers on non-identifier numeric columns (within safe integer precision) and trimmed text otherwise. Ordered filters require numbers."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5611,8 +5681,8 @@ apps:
 
   pivot-tables:
     about:
-      - "Compute one value per row and column category pair. Empty combinations remain blank. Summaries ignore missing measurements."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Compute one value per row and column category pair. Empty combinations remain blank. Summaries ignore missing measurements and report excluded rows. Literal categories keep codes such as NA and ?."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5629,7 +5699,7 @@ apps:
   missing-data:
     about:
       - "Show gaps by column. Replace selected missing measurements with their observed mean or median, forward fill from earlier rows, or keep the gaps. Imputation can bias estimates."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5642,7 +5712,7 @@ apps:
   format-converter:
     about:
       - "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON accepts an array of flat objects or JSON Lines. DuckDB and Arrow read Parquet and larger delimited files."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5662,7 +5732,7 @@ apps:
   scatter-explorer:
     about:
       - "Choose a pair of measurements and inspect observations by pointer or keyboard. Fit one least-squares trend across complete pairs. Group colours are descriptive."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5674,8 +5744,8 @@ apps:
 
   distribution-plots:
     about:
-      - "Inspect quartiles, spread, individual observations and a Gaussian kernel density estimate. The raincloud combines these layers."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Inspect quartiles, spread, individual observations and a Gaussian kernel density estimate. The raincloud combines these layers. Excluded incomplete rows are reported; literal categories keep codes such as NA and ?."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5696,7 +5766,7 @@ apps:
   heatmap-studio:
     about:
       - "Order complete rows by Ward linkage on Euclidean distances. Optional column standardization precedes clustering. The annotation stripe shows the selected group."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5716,7 +5786,7 @@ apps:
   chart-studio:
     about:
       - "Display a measurement in file order, labelled by a second column. Lines connect successive complete rows. Bars and filled areas include zero."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5729,7 +5799,7 @@ apps:
   group-comparison:
     about:
       - "Use Welch or Mann–Whitney for two independent groups. Paired t and Wilcoxon signed-rank tests use two columns matched within rows. Tests are two-sided."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5761,7 +5831,7 @@ apps:
   anova:
     about:
       - "Fit one-way or two-factor ANOVA with interaction and type II sums of squares. Repeated measures require one complete observation per subject and condition in a balanced table."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5785,7 +5855,7 @@ apps:
   contingency-tables:
     about:
       - "Construct a contingency table from paired categories. Report Pearson chi-square without continuity correction and expected counts, or a two-sided Fisher test for a two-by-two table."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5805,7 +5875,7 @@ apps:
   multiple-regression:
     about:
       - "Fit ordinary least squares with an intercept to complete cases. Inspect confidence intervals, leverage and Cook’s distance. In-sample diagnostics do not measure performance on new data."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5829,7 +5899,7 @@ apps:
   logistic-regression:
     about:
       - "Fit a binary logit with an intercept. Review Wald intervals on the odds ratio scale and fitted probabilities for the positive class. Complete rows only."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5849,7 +5919,7 @@ apps:
   mixed-effects:
     about:
       - "Fit a Gaussian random-intercept model with one numeric fixed predictor and restricted maximum likelihood. Compare the between-group variance with the residual variance."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5869,7 +5939,7 @@ apps:
   survival-analysis:
     about:
       - "Report the Kaplan–Meier curve using event code 1 and censoring code 0. Optionally fit a univariate Cox proportional hazards model with Breslow ties."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5893,7 +5963,7 @@ apps:
   power-calculator:
     about:
       - "Plan a two-sided independent t-test with equal group sizes and variance using a noncentral t distribution. Compare planned power to the power at a specified sample size. A reference table is optional."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5913,7 +5983,7 @@ apps:
   meta-analysis:
     about:
       - "Combine independent estimates on the same scale with inverse-variance weights. Random effects use the DerSimonian–Laird estimator. Intervals are normal approximations."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5933,7 +6003,7 @@ apps:
   bootstrap-explorer:
     about:
       - "Bootstrap a mean or median with replacement and report a 95% percentile interval. The two-sided permutation test compares two group means using random label exchanges."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5957,7 +6027,7 @@ apps:
   decision-trees:
     about:
       - "Train a CART decision tree on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5977,7 +6047,7 @@ apps:
   random-forest:
     about:
       - "Train a random forest on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -5997,7 +6067,7 @@ apps:
   gradient-boosting:
     about:
       - "Train gradient-boosted trees on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6017,7 +6087,7 @@ apps:
   support-vector-machines:
     about:
       - "Train a support vector machine on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6041,7 +6111,7 @@ apps:
   nearest-neighbours:
     about:
       - "Train nearest neighbours on a reproducible split of complete rows. Class splits are stratified. Assess predictions on the held-out observations only. Choose predictors available before the outcome."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6061,7 +6131,7 @@ apps:
   umap-explorer:
     about:
       - "Compute a seeded UMAP embedding with Euclidean distances. Inspect local neighbours. Global separation and distances between clusters can be misleading."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6075,7 +6145,7 @@ apps:
   tsne-explorer:
     about:
       - "Reduce complete rows to two dimensions using seeded t-SNE with PCA initialization. Perplexity must be smaller than the number of rows. Distances between groups are exploratory."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6095,7 +6165,7 @@ apps:
   hierarchical-clustering:
     about:
       - "Apply agglomerative clustering to complete rows with Euclidean distance. Cut the tree at the requested number of groups. The dendrogram follows the same leaf order."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6115,7 +6185,7 @@ apps:
   dbscan:
     about:
       - "Group complete rows within a fixed Euclidean neighbourhood. The minimum count includes the point itself. Noise is labelled −1. The plot uses the first two features."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6135,7 +6205,7 @@ apps:
   model-benchmark:
     about:
       - "Compare a baseline, tree, forest and nearest neighbours on identical shuffled folds. Classification is stratified. Scaling is fitted inside each training fold. Model selection needs independent confirmation."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6167,7 +6237,7 @@ apps:
   roc-explorer:
     about:
       - "Compare binary labels with scores where higher scores favour the positive class. Inspect all distinct thresholds, area under the ROC curve and average precision."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6191,7 +6261,7 @@ apps:
   agreement-analysis:
     about:
       - "Plot paired differences against paired means. Limits are the mean difference plus and minus 1.96 sample standard deviations. Assess whether agreement varies with magnitude."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6204,7 +6274,7 @@ apps:
   reliability-analysis:
     about:
       - "Compute the two-way random single-measure absolute-agreement ICC, unweighted Cohen’s kappa for two categorical ratings, or raw Cronbach alpha across selected numeric items."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6232,7 +6302,7 @@ apps:
   time-series:
     about:
       - "Decompose an uninterrupted, regularly sampled series with robust STL in file order. Inspect sample autocorrelation by lag. At least two complete cycles are required."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6252,7 +6322,7 @@ apps:
   forecast-studio:
     about:
       - "Fit Holt exponential smoothing or a non-seasonal ARIMA model to a complete regularly spaced series in file order. Forecasts extrapolate the fitted dynamics."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6272,7 +6342,7 @@ apps:
   signal-explorer:
     about:
       - "Compute a one-sided real FFT spectrum and filter a regularly sampled signal by zeroing frequencies outside the passband. A sharp cutoff can introduce ringing."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6292,7 +6362,7 @@ apps:
   feature-selection:
     about:
       - "Rank continuous features by estimated mutual information with a class or numeric response. Greedily exclude features correlated with higher-ranked selections. Use training data only."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6316,7 +6386,7 @@ apps:
   anomaly-detection:
     about:
       - "Score observations with an isolation forest or robust Mahalanobis distance using minimum covariance determinant. Flag the specified fraction. Flags need independent investigation."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6339,8 +6409,8 @@ apps:
 
   network-explorer:
     about:
-      - "Build an undirected simple graph from pairs of node names. Ignore loops, incomplete edges and repeated edges. Compute degrees, degree centrality and connected components."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Build an undirected simple graph from pairs of trimmed non-empty node names. Keep literal codes such as NA as node names. Ignore loops, blank endpoints and repeated edges. Compute degrees, degree centrality and connected components."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }
@@ -6353,7 +6423,7 @@ apps:
   synthetic-data:
     about:
       - "Generate two balanced groups with correlated Gaussian measurements using a seeded generator. The optional input table supplies a reference for comparison only. Synthetic output cannot establish model accuracy."
-      - "Blank, NA, N/A, NaN and null fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
+      - "Blank, NA, N/A, NaN, null and ? fields in delimited tables count as missing measurements. CSV downloads prefix potential spreadsheet formulas with an apostrophe."
     packages:
       - { name: "@neurodesk/datascience-core", url: https://github.com/neurodesk/webapps/tree/main/packages/datascience-core, role: "local analysis and reporting" }
       - { name: "csv-parse", url: https://csv.js.org/parse/, role: "delimited text parsing" }

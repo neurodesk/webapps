@@ -28,6 +28,10 @@ class AnalyticsMarkupTests(unittest.TestCase):
             "filenames, or analysis results to Google Analytics",
             self.html,
         )
+        self.assertIn(
+            "Google Analytics sets cookies to recognise your browser on later visits.",
+            self.html,
+        )
 
 
 if __name__ == "__main__":

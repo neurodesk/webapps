@@ -35,16 +35,21 @@ with the same settings. See [study sources and examples](../../docs/quality/data
 
 ## Table and method conventions
 
-- Use one UTF-8 file with unique, nonempty headers. The limits are 16 MiB,
+- Use one UTF-8 file with unique column names; blank headers are named
+  `column_1`, `column_2`, and so on, Excel `sep=` directives are skipped, and
+  semicolon-delimited CSVs (including European decimal commas and thousands
+  dots) are detected automatically. The limits are 16 MiB,
   100,000 data rows, 256 columns and one million data cells. A multivariate
-  analysis selects the first 32 numeric features by default, skipping ID
-  labels and zero-padded integer codes. Review the selection before fitting.
-- Empty or whitespace-only cells, `NA`, `N/A`, `NaN` and `null` are missing,
-  ignoring case. In one-column files, each blank record after the header
-  counts as missing, including trailing blank records. A column is numeric if at least one measurement is present
-  and all present values are finite decimal numbers. Original fields stay
-  strings until selected for calculation. CSV export protects spreadsheet
-  readers from formula-like text.
+  analysis selects up to 32 numeric features by default, skipping ID labels,
+  blank-header sequential row indices (`0..n-1` or `1..n`), unique `rank`
+  columns, zero-padded integer codes and mostly missing columns. Review the
+  selection before fitting.
+- Empty or whitespace-only cells, `NA`, `N/A`, `NaN`, `null` and `?` are
+  missing, ignoring case. In one-column files, each blank record after the
+  header counts as missing, including trailing blank records. A column is
+  numeric if at least one measurement is present and all present values are
+  finite decimal numbers. Original fields stay strings until selected for
+  calculation. CSV export protects spreadsheet readers from formula-like text.
 - Summaries and scaling use available values per column. Quartiles interpolate
   at zero-based sorted position `p × (n − 1)`. Correlation, regression, PCA and
   clustering use rows complete across the chosen features. Row annotations

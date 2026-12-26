@@ -452,7 +452,7 @@ assert.deepEqual(
   );
   assert.match(
     text($('#privacyModal')),
-    /The Neurodesk hosting layer records page views only, unless your browser sends Do Not Track or Global Privacy Control\..*It does not send custom events/
+    /The Neurodesk hosting layer records page views only, unless your browser sends Do Not Track or Global Privacy Control\..*It does not send custom events.*Google Analytics sets cookies to recognise your browser on later visits\./
   );
   for (const id of ['aboutModal', 'privacyModal']) {
     assert.ok(document.getElementById(id).classList.contains('modal-overlay'));

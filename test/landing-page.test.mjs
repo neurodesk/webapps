@@ -27,6 +27,7 @@ test('landing page renders categorized, searchable app cards', async () => {
   assert.match(html, /data-analytics-apps/);
   assert.match(html, /page-view statistics only/);
   assert.match(html, /Do Not Track and Global Privacy Control/);
+  assert.match(html, /On the hosted website, Google Analytics sets cookies to recognise your browser on later visits\./);
   assert.match(html, /name="neurodesk-ga4-measurement-id" content="G-4Z9774J59Y"/);
   assert.match(html, /src="\.\/neurodesk-logo\.svg" alt="Neurodesk"/);
   assert.match(html, /<html lang="en" data-neurodesk-theme="dark">/);
@@ -236,6 +237,7 @@ test('the offline desktop landing page carries no fallback to other hosts', asyn
   const html = renderLandingPage({ ...registry, apps: registry.apps.slice(0, 3) }, await loadStandalone(registry));
   assert.doesNotMatch(html, /elsewhere/);
   assert.doesNotMatch(html, /https:\/\/[a-z]+apps\.sciget\.org\/[a-z0-9-]+\//);
+  assert.match(html, /On the hosted website, Google Analytics sets cookies to recognise your browser on later visits\./);
 });
 
 test('Data Science uses task buttons and search without imaging or hardware filters', async t => {

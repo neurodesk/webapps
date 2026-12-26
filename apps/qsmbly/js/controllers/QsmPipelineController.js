@@ -6,6 +6,28 @@
 
 import { WorkerSession } from '@neurodesk/webapp-components/worker';
 
+/**
+ * Format a concise status-bar failure message containing the first sentence
+ * of `message` (without splitting decimal numbers like "2.7000 mm").
+ */
+export function formatFailureStatus(message, prefix = 'Failed') {
+  const raw = String(message ?? '').trim();
+  if (!raw) return prefix;
+  const firstLine = raw.split(/\r?\n/).map(line => line.trim()).find(Boolean) || '';
+  const cleaned = firstLine.replace(/^(?:Error|Failed):\s*/i, '').trim();
+  if (!cleaned) return prefix;
+  let sentence = cleaned;
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if ((ch === '.' || ch === '!' || ch === '?') && (i + 1 === cleaned.length || /\s/.test(cleaned[i + 1]))) {
+      sentence = cleaned.slice(0, i + 1);
+      break;
+    }
+  }
+  if (sentence.length > 180) sentence = `${sentence.slice(0, 177).trimEnd()}…`;
+  return `${prefix}: ${sentence}`;
+}
+
 export class QsmPipelineController {
   // Generous: the first load fetches and compiles several MB of WASM, possibly on a slow link.
   static INIT_TIMEOUT_MS = 120000;
@@ -207,13 +229,13 @@ export class QsmPipelineController {
       this.workerSession = null;
     }
     this.workerReady = false;
-    this.setProgress(0, 'Failed');
+    this.setProgress(0, formatFailureStatus(error?.message || error));
     this._settleInit(error);
   }
 
   _handleError(message) {
     this.updateOutput(`Error: ${message}`);
-    this.setProgress(0, 'Failed');
+    this.setProgress(0, formatFailureStatus(message));
     this.pipelineRunning = false;
     this.onPipelineError(message);
   }

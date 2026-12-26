@@ -33,7 +33,7 @@ export async function applyAppTheme({
   await cp(themeScriptFile, join(distDir, 'theme.js'));
   await cp(shellFile, join(distDir, 'app-shell.js'));
   if (shellAdaptersDir) await cp(shellAdaptersDir, join(distDir, 'shell-adapters'), { recursive: true });
-  await stageStandaloneAssets(distDir);
+  await stageStandaloneAssets(distDir, { remoteCompute: Boolean(app.remote_compute) });
   await publishAppContract({ app, version, distDir });
   await publishAppExamples({ app, distDir });
   await cp(analyticsFile, join(distDir, 'analytics.js'));

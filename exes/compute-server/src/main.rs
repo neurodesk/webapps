@@ -725,20 +725,40 @@ fn not_confirmed(limit: Duration) -> String {
     format!("no container started within {seconds}s, so jobs are tried without a confirmation")
 }
 
+/// Runs the Apptainer start-up check and cancels it cleanly on Ctrl+C / SIGTERM.
+async fn check_apptainer(config: &ServeConfig) -> Result<Start, String> {
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let check = apptainer::start(config, APPTAINER_LIMIT, cancel.clone());
+    tokio::pin!(check);
+    tokio::select! {
+        result = &mut check => Ok(result),
+        _ = wait_for_shutdown() => {
+            cancel.cancel();
+            let _ = check.await;
+            Err("interrupted".to_string())
+        }
+    }
+}
+
 /// What keeps the jobs of an Apptainer server from starting, for the start-up summary.
-async fn apptainer_problem(config: &ServeConfig) -> Option<String> {
+async fn apptainer_problem(config: &ServeConfig) -> Result<Option<String>, String> {
     let image = std::path::Path::new(&config.image);
     if config.runner != RunnerKind::Apptainer || !detect::simg_present(image) {
-        return None;
+        return Ok(None);
     }
-    match apptainer::start(config, APPTAINER_LIMIT).await {
+    Ok(match check_apptainer(config).await? {
         Start::Works => None,
+        Start::Unpacks { warning, .. } => Some(warning),
+        Start::NoSpace(problem) => Some(format!(
+            "jobs are refused while temporary space is too low ({problem}); {}",
+            apptainer::UNPACK_FIX
+        )),
         Start::Fails(error) => Some(format!(
             "cannot start a container, so every job will fail ({error}); {}",
-            apptainer::START_FIX
+            apptainer::start_fix(&error)
         )),
         Start::Unknown(limit) => Some(not_confirmed(limit)),
-    }
+    })
 }
 
 /// What the jobs of `tool` run on, for the start-up summary.
@@ -794,7 +814,7 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
                 .map_err(|error| format!("cannot start server: {error}"))?;
         }
     }
-    let apptainer = apptainer_problem(&config).await;
+    let apptainer = apptainer_problem(&config).await?;
     let running = server::start(config.clone())
         .await
         .map_err(|error| format!("cannot start server: {error}"))?;
@@ -1184,10 +1204,29 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         )),
         RunnerKind::Apptainer if detect::simg_present(std::path::Path::new(&config.image)) => {
             const CHECK: &str = "container in Apptainer";
-            match apptainer::start(&config, APPTAINER_LIMIT).await {
+            match check_apptainer(&config).await? {
                 Start::Works => {
                     report(CHECK, true, "starts");
                     None
+                }
+                Start::Unpacks {
+                    warning,
+                    confirmed: true,
+                } => {
+                    report(CHECK, true, &format!("starts (warning: {warning})"));
+                    None
+                }
+                Start::Unpacks {
+                    warning,
+                    confirmed: false,
+                } => {
+                    report(CHECK, false, &warning);
+                    None
+                }
+                Start::NoSpace(problem) => {
+                    report(CHECK, false, &problem);
+                    let note = format!("Apptainer cannot unpack the image ({problem})");
+                    Some((note, apptainer::UNPACK_FIX.to_string()))
                 }
                 Start::Unknown(limit) => {
                     report(CHECK, false, &not_confirmed(limit));
@@ -1196,7 +1235,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
                 Start::Fails(error) => {
                     report(CHECK, false, &error);
                     let problem = format!("Apptainer cannot start a container ({error})");
-                    Some((problem, apptainer::START_FIX.to_string()))
+                    Some((problem, apptainer::start_fix(&error).to_string()))
                 }
             }
         }

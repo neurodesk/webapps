@@ -1764,14 +1764,13 @@ apps:
     path: gliomoda
     catalog: neuro
     title: GlioMODA
-    description: Segment gliomas on atlas-registered brain MRI with GlioMODA.
+    description: Segment gliomas on native or SRI24 brain MRI with GlioMODA.
     categories: [segmentation, lesion-mapping]
-    keywords: [glioma, brain tumour, brain tumor, BraTS, tumour segmentation, GlioMODA, nnU-Net, T1c, FLAIR, BrainLesion]
+    keywords: [glioma, brain tumour, brain tumor, BraTS, tumour segmentation, GlioMODA, nnU-Net, T1c, FLAIR, BrainLesion, SynthStrip]
     anatomy: [brain]
     modalities: [mri]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: webgpu-optional
-    handoff: none
     legacy_domain: null
     runtime: vite-wasm
     model_manifest: models/gliomoda.manifest.json
@@ -2377,14 +2376,13 @@ apps:
     path: aurora
     catalog: neuro
     title: AURORA
-    description: Segment brain metastases on T1c MRI with AURORA.
+    description: Segment brain metastases on native or SRI24 T1c MRI.
     categories: [segmentation, lesion-mapping]
-    keywords: [brain metastasis, metastases, lesion, oncology, segmentation, BraTS-MET, AURORA, BrainLesion, T1c, MONAI]
+    keywords: [brain metastasis, metastases, lesion, oncology, segmentation, BraTS-MET, AURORA, BrainLesion, T1c, MONAI, SynthStrip]
     anatomy: [brain]
     modalities: [mri]
-    inputs: [nifti]
+    inputs: [dicom, nifti]
     hardware: webgpu-optional
-    handoff: none
     legacy_domain: null
     runtime: vite-wasm
     model_manifest: models/aurora.manifest.json

@@ -8,6 +8,7 @@
 import { computeOtsuThreshold } from '@neurodesk/webapp-components/volume';
 import { createMaskNifti, createNiftiHeaderFromVolume, decodeNiftiBuffer, isValidNifti1, parseNiftiHeader, readNiftiImageData, sameNiftiGrid } from '@neurodesk/webapp-components/file-io';
 import { gridMismatch } from '../modules/file-io/GridAgreement.js';
+import { formatFailureStatus } from './QsmPipelineController.js';
 
 export class MaskController {
   /**
@@ -1595,7 +1596,8 @@ export class MaskController {
           case 'betError':
             unsubscribe();
             this.updateOutput(`BET Error: ${data.message}`);
-            this.setProgress(0, 'BET Failed');
+            this.setProgress(0, formatFailureStatus(data.message, 'BET Failed'));
+            document.getElementById('console')?.classList.remove('collapsed');
             fail(data.message);
             break;
         }
@@ -1615,7 +1617,8 @@ export class MaskController {
 
     } catch (error) {
       this.updateOutput(`BET Error: ${error.message}`);
-      this.setProgress(0, 'Failed');
+      this.setProgress(0, formatFailureStatus(error.message));
+      document.getElementById('console')?.classList.remove('collapsed');
       fail(error.message);
       console.error(error);
     }

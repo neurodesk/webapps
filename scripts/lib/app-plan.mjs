@@ -5,11 +5,11 @@ import { LockfileAnalysisError, lockfileImpact } from './lockfile-impact.mjs';
 import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from './offline-impact.mjs';
 import { onlyAddsExports } from './module-closure.mjs';
 import { EMBEDDED_VERSION_FILES, releaseBookkeeping } from './release-bookkeeping.mjs';
-import { SHARED_MODULE_PACKAGES } from './shared-module-users.mjs';
+import { SHARED_MODULE_PACKAGE, SHARED_MODULE_PACKAGES } from './shared-module-users.mjs';
 import { CATALOG, INDEPENDENT_CONFIG, SITE, reachableFrom } from './workspace-graph.mjs';
 import { handoffCatalogEntry, validateAppInformation } from './app-information.mjs';
 import { appCatalogIds, parseAppsRegistry, resultTarget } from './apps-registry.mjs';
-import { validateStandalone } from './standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, validateStandalone } from './standalone.mjs';
 
 const NON_CODE_PREFIXES = ['docs/', '.changeset/'];
 // Self-contained packages outside apps/ with their own CI job (the homepage
@@ -37,6 +37,8 @@ const INDEPENDENT_CHECK_PATHS = [
 // CATALOG, SITE nor any app (outside the lint runner itself) reaches them.
 const LINT_RUNNER = /^scripts\/lint\.mjs$/;
 const LINT_TOOLING_PATHS = [LINT_RUNNER, /^scripts\/quality\//];
+// Shell modules staged only for remote_compute apps and the composite site.
+const COMPUTE_SHELL_PATHS = new Set(COMPUTE_SHELL_COMPONENTS.map((name) => `${SHARED_MODULE_PACKAGE}/src/${name}`));
 // Root files the workspace graph follows. Without a graph they count as shared.
 const ROOT_FILE = /^(?:scripts|test-utils|registry|test)\//;
 // An app's model manifest belongs to that app alone.
@@ -1181,6 +1183,12 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
       for (const candidate of registry.apps) {
         const user = loadedBy.find((user) => reach.get(candidate.id).has(user));
         if (user) select(candidate.id, `${path} (loaded by ${user})`);
+      }
+      if (COMPUTE_SHELL_PATHS.has(path)) {
+        siteBuild(`${path}: staged for remote_compute apps and the composite site`);
+        for (const candidate of registry.apps) {
+          if (candidate.remote_compute) select(candidate.id, `${path} (remote_compute shell component)`);
+        }
       }
       continue;
     }

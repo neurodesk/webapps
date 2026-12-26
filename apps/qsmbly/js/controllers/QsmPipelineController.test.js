@@ -4,7 +4,7 @@
  */
 
 import { jest } from '@jest/globals';
-import { QsmPipelineController } from './QsmPipelineController.js';
+import { QsmPipelineController, formatFailureStatus } from './QsmPipelineController.js';
 
 function makeExecutor() {
   const ex = new QsmPipelineController({ updateOutput: () => {}, setProgress: () => {} });
@@ -211,7 +211,7 @@ describe('QsmPipelineController initialization', () => {
     await assertion;
     expect(workers[0].terminated).toBe(true);
     expect(ex.workerInitializing).toBe(false);
-    expect(progress).toContain('Failed');
+    expect(progress).toContain('Failed: WASM module did not load within 5 s');
   });
 
   test('a fatal engine error discards the trapped WASM and the next run initializes a fresh worker', async () => {
@@ -360,5 +360,20 @@ describe('QsmPipelineController job start', () => {
     expect(posted).toHaveLength(0);
     expect(onPipelineError).toHaveBeenCalledWith('WASM init failed');
     spy.mockRestore();
+  });
+
+  test('surfaces the first sentence of a worker failure in the status bar without splitting decimals', () => {
+    const setProgress = jest.fn();
+    const ex = new QsmPipelineController({ updateOutput: () => {}, setProgress, onPipelineError: () => {} });
+    ex.pipelineRunning = true;
+    const msg = 'slices along axis 2 are 2.7000 mm thick but 2.9700 mm apart (gap of 0.2700 mm); the volume is not contiguous. Reacquire without a slice gap.';
+    ex._handleError(msg);
+
+    expect(setProgress).toHaveBeenCalledWith(
+      0,
+      'Failed: slices along axis 2 are 2.7000 mm thick but 2.9700 mm apart (gap of 0.2700 mm); the volume is not contiguous.',
+    );
+    expect(formatFailureStatus('')).toBe('Failed');
+    expect(formatFailureStatus('Error: Mask grid mismatch.\nSecond line')).toBe('Failed: Mask grid mismatch.');
   });
 });

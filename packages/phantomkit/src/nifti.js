@@ -462,6 +462,53 @@ export function regridLabelsNearest(sourceVolume, targetHeader) {
 }
 
 /**
+ * Nearest-neighbor world-space regridding of a scalar 3D volume onto a target volume's grid.
+ */
+export function regridVolumeNearest(sourceVolume, targetHeader) {
+  const [sx, sy, sz] = sourceVolume.dims;
+  const [tx, ty, tz] = targetHeader.dims;
+  const sameGrid =
+    sx === tx &&
+    sy === ty &&
+    sz === tz &&
+    sourceVolume.affine.every((v, i) => Math.abs(v - targetHeader.affine[i]) < 1e-4);
+
+  const nvoxTarget = tx * ty * tz;
+  if (sameGrid) {
+    return Float32Array.from(sourceVolume.data.subarray(0, nvoxTarget));
+  }
+
+  const out = new Float32Array(nvoxTarget);
+  const invSource = invertAffine4x4(sourceVolume.affine);
+  const t2s = multiplyAffine4x4(invSource, targetHeader.affine);
+  const [m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23] = t2s;
+
+  const sliceStride = sx * sy;
+  const src = sourceVolume.data;
+  let dstIdx = 0;
+  for (let k = 0; k < tz; k += 1) {
+    const xk = m02 * k + m03;
+    const yk = m12 * k + m13;
+    const zk = m22 * k + m23;
+    for (let j = 0; j < ty; j += 1) {
+      const xjk = m01 * j + xk;
+      const yjk = m11 * j + yk;
+      const zjk = m21 * j + zk;
+      for (let i = 0; i < tx; i += 1) {
+        const si = Math.round(m00 * i + xjk);
+        const sj = Math.round(m10 * i + yjk);
+        const sk = Math.round(m20 * i + zjk);
+        if (si >= 0 && si < sx && sj >= 0 && sj < sy && sk >= 0 && sk < sz) {
+          out[dstIdx] = src[si + sj * sx + sk * sliceStride];
+        }
+        dstIdx += 1;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Extract a single 3D volume from a 3D or 4D decoded NIfTI volume as uncompressed float32 NIfTI bytes.
  */
 export function extract3dVolume(decoded, volumeIndex = 0) {
