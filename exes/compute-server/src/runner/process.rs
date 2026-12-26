@@ -41,8 +41,13 @@ pub enum KillStrategy {
 }
 
 /// How long Apptainer may take to end after each of the two ways to ask it.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const APPTAINER_END: Duration = Duration::from_secs(3);
+
+#[cfg(unix)]
+fn raw_pid(pid: u32) -> Option<rustix::process::Pid> {
+    rustix::process::Pid::from_raw(i32::try_from(pid).ok()?)
+}
 
 /// Spawns `program args…` with piped stdout and stderr, reports the job
 /// running once spawned, forwards every line, and resolves when the process
@@ -53,17 +58,6 @@ pub async fn run_process(
     context: RunContext,
     kill: KillStrategy,
 ) -> io::Result<RunOutcome> {
-    run_process_with_env(program, args, &[], context, kill).await
-}
-
-/// [`run_process`] with additional environment variables set on the child.
-pub async fn run_process_with_env(
-    program: &str,
-    args: &[String],
-    env: &[(&str, &OsStr)],
-    context: RunContext,
-    kill: KillStrategy,
-) -> io::Result<RunOutcome> {
     let RunContext {
         lines,
         status,
@@ -71,7 +65,7 @@ pub async fn run_process_with_env(
         ..
     } = context;
     let send = move |line| lines.send(line).is_ok();
-    run_with_env(program, args, env, send, status, cancel, kill).await
+    run_with_env(program, args, &[], send, status, cancel, kill).await
 }
 
 /// [`run_process`] that calls `line` for every line, until it returns `false`.
@@ -131,42 +125,28 @@ pub async fn run_with_env(
             cancelled = true;
             #[cfg(target_os = "linux")]
             if matches!(kill, KillStrategy::Apptainer) {
-                if let Some(pid) = child.id() {
-                    // Without a `kill` program only the way below is left.
+                if let Some(pid) = child.id().and_then(raw_pid) {
                     // Keep `child` unreaped so `pid` stays reserved until the
-                    // process-group kill below stops any surviving `unsquashfs`.
-                    let _ = end_apptainer_linux(pid).await;
+                    // group SIGKILL below stops any surviving `unsquashfs`.
+                    end_apptainer(pid).await;
                 }
-            }
-            #[cfg(all(unix, not(target_os = "linux")))]
-            if matches!(kill, KillStrategy::Apptainer) {
-                let _ = end_apptainer(&mut child).await;
             }
             #[cfg(unix)]
-            if let Some(pid) = child.id() {
-                let group = format!("-{pid}");
-                let killed = Command::new("kill")
-                    .args(["-KILL", "--", &group])
-                    .stderr(Stdio::null())
-                    .status()
-                    .await;
-                if !killed.is_ok_and(|status| status.success()) {
-                    #[cfg(target_os = "linux")]
-                    let already_exited = process_exited(pid);
-                    #[cfg(not(target_os = "linux"))]
-                    let already_exited = false;
-                    if !already_exited {
-                        child.start_kill()?;
-                    }
-                }
-                #[cfg(target_os = "linux")]
-                if matches!(kill, KillStrategy::Apptainer) {
-                    wait_group_gone(pid, Duration::from_secs(2)).await;
+            let pgid = child.id().and_then(raw_pid);
+            #[cfg(unix)]
+            if let Some(pgid) = pgid {
+                if rustix::process::kill_process_group(pgid, rustix::process::Signal::KILL).is_err() {
+                    let _ = child.start_kill();
                 }
             }
             #[cfg(not(unix))]
             child.start_kill()?;
-            child.wait().await?
+            let status = child.wait().await?;
+            #[cfg(unix)]
+            if let Some(pgid) = pgid {
+                wait_group_gone(pgid).await;
+            }
+            status
         }
     };
     // Only now: `docker run` could otherwise still start the container. It can
@@ -201,104 +181,50 @@ pub async fn run_with_env(
 /// Ends `apptainer exec` in a way that lets it unmount its image. The program
 /// that serves the mount, `squashfuse_ll`, has a process group of its own: a
 /// kill of the job's group misses it and stops Apptainer before it can end it.
-/// Does not reap `pid`, so the caller can still `kill -KILL -- -$pid` to stop
-/// descendants (such as `unsquashfs` when Apptainer died immediately on
-/// `SIGTERM` during image conversion) without a PID-reuse race.
+/// Waits with `WNOWAIT` so `pid` stays unreaped until the caller kills the
+/// remaining process group (stopping any surviving `unsquashfs`).
 #[cfg(target_os = "linux")]
-async fn end_apptainer_linux(pid: u32) -> io::Result<()> {
-    let kill = |signal: &str, target: u32| {
-        let mut command = Command::new("kill");
-        command.args([signal, &target.to_string()]);
-        command.stderr(Stdio::null()).status()
-    };
-    kill("-TERM", pid).await?;
-    if wait_exited(pid, APPTAINER_END).await {
-        return Ok(());
+async fn end_apptainer(pid: rustix::process::Pid) {
+    use rustix::process::{kill_process, waitid, Signal, WaitId, WaitIdOptions};
+
+    let _ = kill_process(pid, Signal::TERM);
+    let mut waited = tokio::task::spawn_blocking(move || {
+        while let Err(rustix::io::Errno::INTR) = waitid(
+            WaitId::Pid(pid),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+        ) {}
+    });
+    if tokio::time::timeout(APPTAINER_END, &mut waited)
+        .await
+        .is_ok()
+    {
+        return;
     }
     // Apptainer ignores the request while it starts, and the tool may ignore it
     // too. Without its first process the container is gone.
-    for first in first_processes(pid) {
-        kill("-KILL", first).await?;
-    }
-    let _ = wait_exited(pid, APPTAINER_END).await;
-    Ok(())
-}
-
-/// Whether `pid` has exited (zombie or gone) without reaping it.
-#[cfg(target_os = "linux")]
-fn process_exited(pid: u32) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-        return true;
-    };
-    let state = stat
-        .rsplit_once(") ")
-        .and_then(|(_, fields)| fields.split_whitespace().next());
-    matches!(state, None | Some("Z" | "X"))
-}
-
-#[cfg(target_os = "linux")]
-async fn wait_exited(pid: u32, limit: Duration) -> bool {
-    let deadline = tokio::time::Instant::now() + limit;
-    loop {
-        if process_exited(pid) {
-            return true;
+    for first in first_processes(pid.as_raw_nonzero().get() as u32) {
+        if let Some(first) = raw_pid(first) {
+            let _ = kill_process(first, Signal::KILL);
         }
+    }
+    let _ = tokio::time::timeout(APPTAINER_END, waited).await;
+}
+
+/// Waits briefly until signal 0 to `pgid` fails (the killed group has exited),
+/// logging a warning if anything still lives past the deadline.
+#[cfg(unix)]
+async fn wait_group_gone(pgid: rustix::process::Pid) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while rustix::process::test_kill_process_group(pgid).is_ok() {
         if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-/// Waits briefly until no live (non-zombie) process remains in process group
-/// `pgid`, so a killed `unsquashfs` has finished exiting before temp-dir cleanup.
-#[cfg(target_os = "linux")]
-async fn wait_group_gone(pgid: u32, limit: Duration) {
-    let deadline = tokio::time::Instant::now() + limit;
-    let group = pgid.to_string();
-    loop {
-        let Ok(processes) = std::fs::read_dir("/proc") else {
-            return;
-        };
-        let alive = processes
-            .flatten()
-            .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
-            .any(|pid| {
-                let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-                    return false;
-                };
-                let Some((_, fields)) = stat.rsplit_once(") ") else {
-                    return false;
-                };
-                let mut fields = fields.split_whitespace();
-                let state = fields.next();
-                let _ppid = fields.next();
-                let proc_pgid = fields.next();
-                proc_pgid == Some(group.as_str()) && !matches!(state, None | Some("Z" | "X"))
-            });
-        if !alive || tokio::time::Instant::now() >= deadline {
+            tracing::warn!(
+                pgid = pgid.as_raw_nonzero().get(),
+                "process group still alive after SIGKILL"
+            );
             return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-}
-
-#[cfg(all(unix, not(target_os = "linux")))]
-async fn end_apptainer(child: &mut tokio::process::Child) -> io::Result<()> {
-    let Some(pid) = child.id() else {
-        return Ok(());
-    };
-    let kill = |signal: &str, target: &str| {
-        let mut command = Command::new("kill");
-        command.args([signal, "--", target]);
-        command.stderr(Stdio::null()).status()
-    };
-    let pid_arg = pid.to_string();
-    kill("-TERM", &pid_arg).await?;
-    let _ = tokio::time::timeout(APPTAINER_END, child.wait()).await;
-    let group = format!("-{pid}");
-    let _ = kill("-KILL", &group).await;
-    Ok(())
 }
 
 /// The children of `leader` in its own process group.

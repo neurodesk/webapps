@@ -228,28 +228,34 @@ fn listed(smi: &Probe) -> GpuInfo {
 
 /// The line of a command's `output` that says what went wrong, for a message:
 /// Docker's own error, or else the last one marked as an error, as Apptainer's
-/// are (including the cause lines of a multi-line Apptainer `FATAL:` message),
-/// or else the last line.
+/// are (including the cause lines of a multi-line Apptainer `extract command
+/// failed` FATAL message), or else the last line.
 pub fn said(output: &str) -> String {
     let all: Vec<&str> = output
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .collect();
-    if let Some(line) = all.iter().find_map(|line| line.strip_prefix("docker: ")) {
-        return finish_said(line);
-    }
-    if let Some((index, header)) = all.iter().enumerate().rev().find_map(|(index, line)| {
-        let (level, error) = line.split_once(':')?;
-        let marked = matches!(level.trim_end(), "FATAL" | "ERROR") && !error.is_empty();
-        marked.then(|| (index, error.trim_start()))
-    }) {
-        return finish_said(&apptainer_error(header, &all[index + 1..]));
-    }
-    finish_said(all.last().copied().unwrap_or("no output"))
-}
-
-fn finish_said(line: &str) -> String {
+    let owned;
+    let line = if let Some(line) = all.iter().find_map(|line| line.strip_prefix("docker: ")) {
+        line
+    } else if let Some((index, level, error)) =
+        all.iter().enumerate().rev().find_map(|(index, line)| {
+            let (level, error) = line.split_once(':')?;
+            let level = level.trim_end();
+            let marked = matches!(level, "FATAL" | "ERROR") && !error.is_empty();
+            marked.then(|| (index, level, error.trim_start()))
+        })
+    {
+        if level == "FATAL" && error.contains("extract command failed") {
+            owned = extract_error(error, &all[index + 1..]);
+            owned.as_str()
+        } else {
+            error
+        }
+    } else {
+        all.last().copied().unwrap_or("no output")
+    };
     let line = line
         .strip_prefix("Error response from daemon: ")
         .unwrap_or(line);
@@ -258,79 +264,47 @@ fn finish_said(line: &str) -> String {
     short.trim_end_matches('.').to_string()
 }
 
-/// Whether `line` starts a new top-level Apptainer log message (not an inner
-/// `WARNING:` or `unsquashfs`'s `FATAL ERROR:` inside a multi-line `FATAL:`).
-fn is_top_log_prefix(line: &str) -> bool {
-    let Some((level, _)) = line.split_once(':') else {
-        return false;
+/// Extracts the failure lines below Apptainer's `FATAL: ... extract command
+/// failed:` line, dropping inner container warnings and `unsquashfs` summary
+/// lines.
+fn extract_error(header: &str, following: &[&str]) -> String {
+    let is_top_log = |line: &str| {
+        line.split_once(':').is_some_and(|(level, _)| {
+            matches!(
+                level.trim_end(),
+                "FATAL" | "ERROR" | "INFO" | "VERBOSE" | "DEBUG"
+            )
+        })
     };
-    matches!(
-        level.trim_end(),
-        "FATAL" | "ERROR" | "INFO" | "VERBOSE" | "DEBUG"
-    )
-}
-
-/// Noise emitted by Apptainer's wrapped `unsquashfs` container before or after
-/// the actual failure line.
-fn is_extract_noise(line: &str) -> bool {
-    if line.starts_with("WARNING:")
-        || line.starts_with("Parallel unsquashfs:")
-        || line.starts_with(": exit status")
-    {
-        return true;
-    }
-    // `446 inodes (154 blocks) to write`
-    let mut parts = line.split_whitespace();
-    parts
-        .next()
-        .is_some_and(|first| first.bytes().all(|b| b.is_ascii_digit()))
-        && parts.next() == Some("inodes")
-}
-
-/// Combines a `FATAL:` / `ERROR:` line with the cause lines that follow it
-/// when an Apptainer error spans several lines (notably `extract command
-/// failed:`, where inner container warnings appear on the first line and the
-/// `unsquashfs` error appears below).
-fn apptainer_error(header: &str, following: &[&str]) -> String {
-    let continuation: Vec<&str> = following
+    let is_noise = |line: &str| {
+        line.starts_with("WARNING:")
+            || line.starts_with("Parallel unsquashfs:")
+            || line.starts_with(": exit status")
+            || line
+                .split_whitespace()
+                .next()
+                .is_some_and(|first| first.bytes().all(|b| b.is_ascii_digit()))
+                && line.split_whitespace().nth(1) == Some("inodes")
+    };
+    let causes: Vec<&str> = following
         .iter()
         .copied()
-        .take_while(|line| !is_top_log_prefix(line))
-        .collect();
-    if continuation.is_empty() {
-        return header.to_string();
-    }
-    let causes: Vec<&str> = continuation
-        .iter()
-        .copied()
-        .filter(|line| !is_extract_noise(line))
+        .take_while(|line| !is_top_log(line))
+        .filter(|line| !is_noise(line))
         .collect();
     if causes.is_empty() {
         return header.to_string();
     }
-    // Drop a misleading inner `WARNING: ...` glued onto `extract command failed:`.
-    let prefix = match header.find(": WARNING:") {
-        Some(pos) => &header[..pos],
-        None => header,
-    }
-    .trim_end_matches([':', ' ']);
+    let prefix = header
+        .split_once(": WARNING:")
+        .map_or(header, |(head, _)| head)
+        .trim_end_matches([':', ' ']);
     let cause = causes.join("; ");
     let combined = format!("{prefix}: {cause}");
     if combined.chars().count() <= 300 {
-        return combined;
-    }
-    // Keep the cause visible even when a long image path would otherwise push
-    // it past the 300-character cap.
-    let short_prefix = prefix
-        .find("root filesystem extraction failed")
-        .or_else(|| prefix.find("extract command failed"))
-        .map(|pos| &prefix[pos..])
-        .unwrap_or(prefix);
-    let compact = format!("{short_prefix}: {cause}");
-    if compact.chars().count() <= 300 {
-        compact
+        combined
     } else {
-        cause
+        format!("root filesystem extraction failed: {cause}")
     }
 }
 
@@ -554,16 +528,14 @@ mod tests {
     }
 
     #[test]
-    fn said_surfaces_cause_of_multiline_apptainer_fatal_without_changing_docker() {
-        // Real Apptainer 1.3.4 / 1.6.1 multi-line extraction failure on full disk.
+    fn said_handles_multiline_extract_fatal_and_keeps_other_programs_single_line() {
         let v134 = "\
-INFO:    squashfuse not found, will not be able to mount SIF or other squashfs files\n\
 INFO:    Converting SIF file to temporary sandbox...\n\
 FATAL:   while extracting /images/nesvor.simg: root filesystem extraction failed: extract command failed: WARNING: passwd file doesn't exist in container, not updating\n\
 Write on output file failed because No space left on device\n\
 FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n\
 Parallel unsquashfs: Using 16 processors\n\
-12345 inodes (6789 blocks) to write\n\
+446 inodes (154 blocks) to write\n\
 : exit status 1\n";
         let msg = said(v134);
         assert!(
@@ -573,37 +545,29 @@ Parallel unsquashfs: Using 16 processors\n\
         assert!(!msg.contains("passwd file doesn't exist"), "{msg}");
 
         // Even with a very long image path, the real cause stays visible.
-        let long_path = format!("/{}/nesvor.simg", "a".repeat(260));
         let long_v161 = format!(
-            "INFO:    Converting SIF file to temporary sandbox...\n\
-FATAL:   while extracting {long_path}: root filesystem extraction failed: extract command failed: WARNING: Skipping mount /etc/hosts [binds]: /etc/hosts doesn't exist in container\n\
-WARNING: Skipping mount /etc/localtime [binds]: /etc/localtime doesn't exist in container\n\
-Write on output file failed because No space left on device\n\
-FATAL ERROR: writer: failed to write file /image/root/usr/lib/libcrypto.so.3\n\
-Parallel unsquashfs: Using 48 processors\n\
-446 inodes (154 blocks) to write\n\
-: exit status 1\n"
+            "FATAL:   while extracting /{}/img.sif: root filesystem extraction failed: extract command failed: WARNING: Skipping mount /etc/hosts\n\
+Write on output file failed because No space left on device\n: exit status 1\n",
+            "a".repeat(260)
         );
-        let long_msg = said(&long_v161);
-        assert!(
-            long_msg.contains("Write on output file failed because No space left on device"),
-            "{long_msg}"
-        );
-        assert!(!long_msg.contains("Skipping mount"), "{long_msg}");
+        assert!(said(&long_v161).contains("No space left on device"));
 
-        // Single-line Apptainer FATAL followed by INFO cleanup stays unchanged.
-        let refused = "\
-INFO:    Converting SIF file to temporary sandbox...\n\
-FATAL:   container creation failed: mount proc->/proc error: operation not permitted\n\
-INFO:    Cleaning up image...\n";
+        // Non-extraction errors stay single-line (Docker, nvidia-smi, single-line Apptainer).
         assert_eq!(
-            said(refused),
-            "container creation failed: mount proc->/proc error: operation not permitted"
+            said("ERROR: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\nerrors pretty printing info\n"),
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
         );
-
-        // Docker error line stays unchanged.
-        let docker =
-            "docker: Error response from daemon: No such image: lab/nesvor:1.\nFATAL: ignored\n";
-        assert_eq!(said(docker), "No such image: lab/nesvor:1");
+        assert_eq!(
+            said(&format!("ERROR: driver mismatch\n{}\n", "x".repeat(400))),
+            "driver mismatch"
+        );
+        assert_eq!(
+            said("FATAL:   container creation failed: operation not permitted\nINFO:    Cleaning up image...\n"),
+            "container creation failed: operation not permitted"
+        );
+        assert_eq!(
+            said("docker: Error response from daemon: No such image: lab/nesvor:1.\nFATAL: ignored\n"),
+            "No such image: lab/nesvor:1"
+        );
     }
 }

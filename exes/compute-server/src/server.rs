@@ -302,10 +302,6 @@ pub async fn start_with_tools(
         std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))?;
     }
     let locks = crate::instance::acquire(&config.data_dir, config.runner == RunnerKind::Slurm)?;
-    crate::runner::apptainer::cleanup_stale_checks(
-        &config.data_dir,
-        std::time::Duration::from_secs(300),
-    );
     crate::pacs::operator::write_runtime_mode(&config.data_dir, config.single_owner)?;
     if let Some(settings) = &config.slurm {
         checks::startup(settings, &config.data_dir, &config.data_roots)
