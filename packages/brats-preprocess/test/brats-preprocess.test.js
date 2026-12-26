@@ -172,8 +172,10 @@ test('decidePreprocessing requires positive SRI24 brain evidence and catches Ast
   assert.equal(isOnAtlasGrid({ dims: [...SRI24_DIMS], affine: [[1, 0, 0, 0], [0, -1, 0, 239], [0, 0, 1, 0], [0, 0, 0, 1]] }), false); // L-R flip
   assert.equal(isOnAtlasGrid({ dims: [...SRI24_DIMS], affine: [[-1, 0, 0, 0], [0, -1, 0, 239], [0, 0, -1, 154], [0, 0, 0, 1]] }), false); // H-F flip
 
-  // 8. Non-zero background noise on SRI24 grid -> MUST preprocess
-  const noisyBg = makeCanonicalBrainVolume({ background: 15 });
+  // 8. Non-uniform background noise on SRI24 grid -> MUST preprocess
+  const noisyBg = makeCanonicalBrainVolume();
+  noisyBg.data[0] = 25;
+  noisyBg.data[SRI24_DIMS[0] - 1] = 85;
   assert.equal(decidePreprocessing({ volumes: { t1c: noisyBg }, mode: 'auto', skullStrip: 'synthstrip' }).run, true);
 
   // 9. Oblique 240x240x155 1 mm scan -> rejected by isOnAtlasGrid
@@ -819,4 +821,179 @@ test('stricter QC thresholds enforce 1.0060 brain-union NMI error and 6 mm centr
     atlasToCenterMatrix: idMat,
   });
   assert.ok(qc8.warnings.some((w) => /centre is offset/i.test(w)), `expected centroid warning at 8 mm, got ${JSON.stringify(qc8.warnings)}`);
+});
+
+test('normalized, negative, skewed and non-zero-background sequences are accepted in auto, never and native QC while partial/constant/mirrored still fail or warn', async () => {
+  const dims = SRI24_DIMS;
+  const affine = SRI24_AFFINE.map((r) => [...r]);
+  const prior = getSri24BrainPrior(0).mask;
+  const [nx, ny, nz] = dims;
+  const n = nx * ny * nz;
+  const plane = nx * ny;
+
+  // Build an asymmetric textured brain pair (positive raw T1c and FLAIR).
+  const rawT1c = new Float32Array(n);
+  const rawFlair = new Float32Array(n);
+  for (let z = 0; z < nz; z++) {
+    const zOff = z * plane;
+    for (let y = 0; y < ny; y++) {
+      const yOff = zOff + y * nx;
+      for (let x = 0; x < nx; x++) {
+        const i = yOff + x;
+        if (!prior[i]) continue;
+        const lesion = Math.exp(-((x - 155) ** 2 + (y - 120) ** 2 + (z - 82) ** 2) / 280);
+        const struct = Math.sin(x * 0.09 + z * 0.05) * Math.cos(y * 0.07) + 0.5 * ((x - 120) / 60);
+        rawT1c[i] = 400 + 180 * struct + 350 * lesion;
+        rawFlair[i] = 350 + 160 * struct + 420 * lesion;
+      }
+    }
+  }
+
+  // Helper transforms:
+  // (a) z-scored inside brain, background = 0
+  function zScoreInside(src) {
+    let sum = 0; let cnt = 0;
+    for (let i = 0; i < n; i++) if (prior[i]) { sum += src[i]; cnt++; }
+    const mean = sum / cnt;
+    let sq = 0;
+    for (let i = 0; i < n; i++) if (prior[i]) sq += (src[i] - mean) ** 2;
+    const std = Math.sqrt(sq / cnt) || 1;
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) if (prior[i]) out[i] = (src[i] - mean) / std;
+    return out;
+  }
+  // (b) z-scored over the whole image (constant negative background)
+  function zScoreWhole(src) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += src[i];
+    const mean = sum / n;
+    let sq = 0;
+    for (let i = 0; i < n; i++) sq += (src[i] - mean) ** 2;
+    const std = Math.sqrt(sq / n) || 1;
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = (src[i] - mean) / std;
+    return out;
+  }
+  // (c) skewed z-scored (like Astra's 25.7% positive case: 74% negative, 26% positive, bg = 0)
+  function skewedZScored(src) {
+    const out = new Float32Array(n);
+    let sum = 0; let cnt = 0;
+    for (let i = 0; i < n; i++) {
+      if (!prior[i]) continue;
+      const v = Math.exp((src[i] - 350) / 140); // strongly right-skewed
+      out[i] = v;
+      sum += v;
+      cnt++;
+    }
+    const mean = sum / cnt;
+    let sq = 0;
+    for (let i = 0; i < n; i++) if (prior[i]) sq += (out[i] - mean) ** 2;
+    const std = Math.sqrt(sq / cnt) || 1;
+    for (let i = 0; i < n; i++) if (prior[i]) out[i] = (out[i] - mean) / std;
+    return out;
+  }
+  // (d) constant positive offset (bg = +100)
+  function constantOffset(src, offset = 100) {
+    return Float32Array.from(src, (v) => v + offset);
+  }
+
+  const vol = (data) => ({ data, dims, affine });
+  const t1cRaw = vol(rawT1c);
+  const flairRaw = vol(rawFlair);
+  const t1cZIn = vol(zScoreInside(rawT1c));
+  const flairZIn = vol(zScoreInside(rawFlair));
+  const t1cZWhole = vol(zScoreWhole(rawT1c));
+  const flairZWhole = vol(zScoreWhole(rawFlair));
+  const flairSkewed = vol(skewedZScored(rawFlair));
+  const t1cOffset = vol(constantOffset(rawT1c, 100));
+  const flairOffset = vol(constantOffset(rawFlair, -50));
+
+  // Verify skewedZScored actually has < 30% positive voxels (reproducing Astra's refusal!)
+  let posCount = 0; let brainCount = 0;
+  for (let i = 0; i < n; i++) if (prior[i]) { brainCount++; if (flairSkewed.data[i] > 0) posCount++; }
+  assert.ok(posCount / brainCount < 0.35, `expected skewed z-scored positive fraction < 0.35, got ${(posCount / brainCount).toFixed(3)}`);
+
+  // Every valid normalized pair MUST bypass cleanly in auto AND pass in never with zero warnings and untouched buffers.
+  const validPairs = [
+    ['z-scored inside brain (bg=0)', t1cZIn, flairZIn],
+    ['z-scored whole image (neg bg)', t1cZWhole, flairZWhole],
+    ['skewed z-scored secondary (<30% >0)', t1cRaw, flairSkewed],
+    ['constant offset (+100 / -50)', t1cOffset, flairOffset],
+    ['normalized centre + raw secondary', t1cZWhole, flairRaw],
+    ['raw centre + normalized secondary', t1cRaw, flairZWhole],
+  ];
+  for (const [label, cVol, sVol] of validPairs) {
+    for (const mode of ['auto', 'never']) {
+      const res = await preprocessForBrats({
+        volumes: { t1c: cVol, t2f: sVol },
+        roles: ['t1c', 't2f'],
+        mode,
+        skullStrip: 'synthstrip',
+      });
+      assert.equal(res.preprocessed, false, `${label} (${mode}) must bypass preprocessing`);
+      assert.equal(res.volumes.t1c, cVol, `${label} (${mode}) must preserve centre buffer untouched`);
+      assert.equal(res.volumes.t2f, sVol, `${label} (${mode}) must preserve secondary buffer untouched`);
+      assert.deepEqual(res.qc.warnings, [], `${label} (${mode}) must emit zero warnings, got ${JSON.stringify(res.qc.warnings)}`);
+    }
+    // Also verify native computeSecondaryMetrics reports ~100% coverage
+    const m = computeSecondaryMetrics({ centreData: cVol.data, secondaryData: sVol.data, dims, brainMask: prior });
+    assert.ok(m.brainCoverage >= 0.99, `${label}: expected native coverage >= 0.99, got ${m.brainCoverage}`);
+  }
+
+  // Single-sequence AURORA path: z-scored whole-image and constant-offset T1c must also bypass in auto.
+  for (const [label, cVol] of [['z-scored whole T1c', t1cZWhole], ['offset T1c', t1cOffset], ['z-scored inside T1c', t1cZIn]]) {
+    const res = await preprocessForBrats({ volumes: { t1c: cVol }, roles: ['t1c'], mode: 'auto', skullStrip: 'synthstrip' });
+    assert.equal(res.preprocessed, false, `${label} must bypass in auto`);
+    assert.deepEqual(res.qc.warnings, [], `${label} must have zero warnings`);
+  }
+
+  // Partial coverage on a z-scored secondary: 50% covered -> warns; 20% covered -> refuses naming T2F.
+  const partial50 = Float32Array.from(flairSkewed.data);
+  const partial20 = Float32Array.from(flairSkewed.data);
+  for (let z = 0; z < nz; z++) {
+    if (z >= 75) partial50.fill(0, z * plane, (z + 1) * plane);
+    if (z >= 52) partial20.fill(0, z * plane, (z + 1) * plane);
+  }
+  const warn50 = await preprocessForBrats({
+    volumes: { t1c: t1cRaw, t2f: vol(partial50) },
+    roles: ['t1c', 't2f'],
+    mode: 'never',
+    skullStrip: 'synthstrip',
+  });
+  assert.ok(warn50.qc.warnings.some((w) => /T2F/.test(w) && /covers only/i.test(w)), `expected partial-coverage warning, got ${JSON.stringify(warn50.qc.warnings)}`);
+  await assert.rejects(
+    () => preprocessForBrats({
+      volumes: { t1c: t1cRaw, t2f: vol(partial20) },
+      roles: ['t1c', 't2f'],
+      mode: 'never',
+      skullStrip: 'synthstrip',
+    }),
+    (err) => err instanceof PreprocessingAlignmentError && /T2F/.test(err.message) && /coverage/i.test(err.message),
+  );
+
+  // Unknown background (noisy outer faces, no constant background): must NOT refuse or warn on coverage.
+  const noisyBgFlair = Float32Array.from(flairZIn.data);
+  for (let i = 0; i < n; i++) {
+    if (!prior[i]) noisyBgFlair[i] = ((i * 37) % 100) - 50; // varying noise on all borders/corners
+  }
+  const mUnknown = computeSecondaryMetrics({ centreData: rawT1c, secondaryData: noisyBgFlair, dims, brainMask: prior });
+  assert.equal(mUnknown.brainCoverage, null, 'unknown background must report null brainCoverage');
+  assert.equal(mUnknown.isConstant, false);
+
+  // Constant and mirrored z-scored FLAIR are still caught!
+  const constNeg = new Float32Array(n).fill(-0.45);
+  await assert.rejects(
+    () => preprocessForBrats({ volumes: { t1c: t1cZWhole, t2f: vol(constNeg) }, roles: ['t1c', 't2f'], mode: 'never', skullStrip: 'synthstrip' }),
+    (err) => err instanceof PreprocessingAlignmentError && /T2F/.test(err.message) && /constant/i.test(err.message),
+  );
+  const mirroredZ = vol(mirrorVolumeX(flairZWhole.data, dims, prior));
+  const mirRes = await preprocessForBrats({ volumes: { t1c: t1cZWhole, t2f: mirroredZ }, roles: ['t1c', 't2f'], mode: 'auto', skullStrip: 'synthstrip' });
+  assert.ok(mirRes.qc.warnings.some((w) => /T2F/.test(w) && /mirrored/i.test(w)), `expected mirror warning on z-scored FLAIR, got ${JSON.stringify(mirRes.qc.warnings)}`);
+
+  // NaN / Inf voxels inside brain do not crash or inflate coverage.
+  const withNan = Float32Array.from(flairZIn.data);
+  for (let i = 0; i < n; i += 97) if (prior[i]) withNan[i] = Number.NaN;
+  const mNan = computeSecondaryMetrics({ centreData: rawT1c, secondaryData: withNan, dims, brainMask: prior });
+  assert.equal(mNan.isConstant, false);
+  assert.ok(mNan.brainCoverage > 0.95 && mNan.brainCoverage < 1.0);
 });

@@ -18,6 +18,7 @@
 //      neighbour on discrete labels when probabilities are unavailable).
 import {
   decidePreprocessing,
+  estimateVolumeBackground,
   selectCentreRole,
   validatePreprocessMode,
   validateSkullStripMethod,
@@ -70,28 +71,37 @@ function downsample2x(volume) {
 export function foregroundCentroidRas(volume) {
   const { data, dims, affine } = volume;
   const [nx, ny, nz] = dims;
+  const bgInfo = estimateVolumeBackground(volume);
+  let minVal = Infinity;
   let maxVal = -Infinity;
   for (let i = 0; i < data.length; i++) {
     const v = data[i];
-    if (Number.isFinite(v) && v > maxVal) maxVal = v;
+    if (!Number.isFinite(v)) continue;
+    if (v < minVal) minVal = v;
+    if (v > maxVal) maxVal = v;
   }
-  const thresh = maxVal > 0 ? maxVal * 0.1 : 0;
+  const span = maxVal - minVal;
   const plane = nx * ny;
   let sx = 0;
   let sy = 0;
   let sz = 0;
   let sw = 0;
-  for (let z = 0; z < nz; z++) {
-    const zOff = z * plane;
-    for (let y = 0; y < ny; y++) {
-      const yOff = zOff + y * nx;
-      for (let x = 0; x < nx; x++) {
-        const v = data[yOff + x];
-        if (v > thresh) {
-          sx += x * v;
-          sy += y * v;
-          sz += z * v;
-          sw += v;
+  if (span > 0) {
+    const thresh = bgInfo.known ? Math.max(bgInfo.eps, span * 0.1) : span * 0.1;
+    for (let z = 0; z < nz; z++) {
+      const zOff = z * plane;
+      for (let y = 0; y < ny; y++) {
+        const yOff = zOff + y * nx;
+        for (let x = 0; x < nx; x++) {
+          const v = data[yOff + x];
+          if (!Number.isFinite(v)) continue;
+          const w = bgInfo.known ? Math.abs(v - bgInfo.value) : (v - minVal);
+          if (w > thresh) {
+            sx += x * w;
+            sy += y * w;
+            sz += z * w;
+            sw += w;
+          }
         }
       }
     }
@@ -299,6 +309,7 @@ export async function preprocessForBrats({
   mode = 'auto',
   skullStrip = 'synthstrip',
   iterations = DEFAULT_RIGID_ITERATIONS,
+  decision = null,
   templateNii,
   registerRigid,
   resliceAffine,
@@ -321,10 +332,10 @@ export async function preprocessForBrats({
       onLog(`Warning: ${w}`);
     }
   }
-  const decision = decidePreprocessing({ volumes: selectedVolumes, mode, skullStrip });
-  onLog(`Preprocessing (${mode}): ${decision.reason}`);
+  const resolvedDecision = decision ?? decidePreprocessing({ volumes: selectedVolumes, mode, skullStrip });
+  onLog(`Preprocessing (${mode}): ${resolvedDecision.reason}`);
 
-  if (!decision.run) {
+  if (!resolvedDecision.run) {
     const secondaryRoles = activeRoles.filter((r) => r !== centreRole);
     const secondaryVolumes = Object.fromEntries(secondaryRoles.map((r) => [r, selectedVolumes[r]]));
     const bypassSec = evaluateBypassSecondaryQc({
@@ -393,15 +404,17 @@ export async function preprocessForBrats({
   }
 
   // Step 2: Register centre sequence rigidly to SRI24 template.
-  // When --skull-strip none (already skull-stripped off-grid input), pass its positive voxel mask
-  // as movingMask so NMI aligns brain tissue rather than matching brain edges to the template skull.
+  // When --skull-strip none (already skull-stripped off-grid input), pass its foreground mask
+  // (voxels differing from its background) as movingMask so NMI aligns brain tissue rather than
+  // matching brain edges to the template skull.
   signal?.throwIfAborted();
   onProgress(0.3, `Registering ${centreRole.toUpperCase()} to SRI24 atlas…`);
   onLog(`Rigidly registering ${centreRole.toUpperCase()} to SRI24 atlas…`);
-  const movingMaskNii = skullStrip === 'none'
+  const centreBg = estimateVolumeBackground(cleanVolumes[centreRole]);
+  const movingMaskNii = skullStrip === 'none' && centreBg.known
     ? encodeNiftiVolume(
       {
-        data: Uint8Array.from(cleanVolumes[centreRole].data, (v) => (v > 0 ? 1 : 0)),
+        data: Uint8Array.from(cleanVolumes[centreRole].data, (v) => (Math.abs(v - centreBg.value) > centreBg.eps ? 1 : 0)),
         dims: cleanVolumes[centreRole].dims,
         affine: cleanVolumes[centreRole].affine,
       },
@@ -426,10 +439,13 @@ export async function preprocessForBrats({
   let skullStripProvenance = null;
   if (skullStrip === 'none') {
     onProgress(0.55, 'Using existing brain support (--skull-strip none)…');
-    onLog('Skipping skull stripping (--skull-strip none); deriving brain mask from positive voxels.');
+    onLog('Skipping skull stripping (--skull-strip none); deriving brain mask from non-background voxels.');
+    const warpedBg = estimateVolumeBackground(warpedCenterPass1);
     atlasBrainMask = new Uint8Array(warpedCenterPass1.data.length);
     for (let i = 0; i < atlasBrainMask.length; i++) {
-      if (warpedCenterPass1.data[i] > 0) atlasBrainMask[i] = 1;
+      const v = warpedCenterPass1.data[i];
+      const isFg = warpedBg.known ? (Number.isFinite(v) && Math.abs(v - warpedBg.value) > warpedBg.eps) : (Number.isFinite(v) && v !== 0);
+      if (isFg) atlasBrainMask[i] = 1;
     }
   } else {
     onProgress(0.45, `Skull-stripping ${centreRole.toUpperCase()} with ${skullStrip}…`);
@@ -553,12 +569,13 @@ export async function preprocessForBrats({
     const composed = composeAtlasToMoving(centerToMoving[role], atlasToCenterMatrix);
     assertProperRigidMatrix(composed, `composed atlas->${role}`);
     atlasToMoving[role] = composed;
+    const secBg = estimateVolumeBackground(cleanVolumes[role]);
     const warpedBytes = await resliceAffine({
       fixed: templateNii,
       moving: rawNii[role],
       matrix: composed,
       interpolation: 'linear',
-      fill: 0,
+      fill: secBg.known ? secBg.value : 0,
     });
     warpedUnmasked[role] = decodeRawNifti(warpedBytes, `${role}_atlas.nii`);
   }

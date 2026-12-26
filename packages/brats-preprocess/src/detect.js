@@ -4,7 +4,8 @@
 // position AND skull-stripped:
 //   1. Exact 240 x 240 x 155 dimensions, 1 mm isotropic diagonal affine, right-handed (+Z superior),
 //      and canonical BraTS/SRI24 origin (LPS [0, 239, 0] or BraTS-MET RAS [0, 239, 0] / [-239, 0, 0]).
-//   2. Clean near-zero background on all 8 corners and >= 70% background occupancy.
+//   2. Clean uniform background on all 8 corners and >= 70% background occupancy (zero or
+//      constant non-zero background, e.g. z-scored over the whole image).
 //   3. Plausible brain foreground volume (300..2200 mL), virtually empty outer boundary faces (< 1%),
 //      and low inferior neck-slab occupancy (< 5%).
 //   4. Positive anatomical agreement with the SRI24 brain prior: Dice >= 0.80, <= 2% foreground
@@ -108,13 +109,13 @@ export function isOnAtlasGrid(volume) {
 }
 
 /**
- * Conservatively determine whether a canonical SRI24-grid volume (240 x 240 x 155, 1 mm) is
- * already skull-stripped. Requires positive agreement with the anatomical SRI24 brain prior
- * (high overlap, <= 2% foreground outside +8 mm dilation, centered near SRI24 brain centroid)
- * in addition to clean corners, plausible volume, and empty boundary faces.
+ * Estimate whether a 3D volume has a clear constant background value shared across all 8 corners
+ * and at least 90% of its 6 outer-face voxels (e.g. 0 for raw MRI, negative constant for
+ * whole-image z-scored MRI, or a constant offset). Returns `{ known: false, value: null, ... }`
+ * when corners are non-uniform, outer faces do not share a clear constant, or the image is constant.
  */
-export function inspectSkullState(volume) {
-  const { data, dims, affine } = volume;
+export function estimateVolumeBackground(volume) {
+  const { data, dims } = volume;
   const [nx, ny, nz] = dims;
   const n = nx * ny * nz;
   let min = Infinity;
@@ -127,6 +128,100 @@ export function inspectSkullState(volume) {
   }
   const span = max - min;
   if (!(span > 0)) {
+    return {
+      known: false,
+      value: null,
+      eps: 0,
+      span: 0,
+      cornersUniform: false,
+      borderBackgroundFraction: 0,
+      isConstant: true,
+    };
+  }
+  const eps = 1e-5 * span;
+  const idx = (x, y, z) => x + nx * (y + ny * z);
+  const corners = [
+    data[idx(0, 0, 0)],
+    data[idx(nx - 1, 0, 0)],
+    data[idx(0, ny - 1, 0)],
+    data[idx(nx - 1, ny - 1, 0)],
+    data[idx(0, 0, nz - 1)],
+    data[idx(nx - 1, 0, nz - 1)],
+    data[idx(0, ny - 1, nz - 1)],
+    data[idx(nx - 1, ny - 1, nz - 1)],
+  ];
+  const candidate = corners[0];
+  const cornersUniform = Number.isFinite(candidate)
+    && corners.every((v) => Number.isFinite(v) && Math.abs(v - candidate) <= eps);
+  if (!cornersUniform) {
+    return {
+      known: false,
+      value: null,
+      eps,
+      span,
+      cornersUniform: false,
+      borderBackgroundFraction: 0,
+      isConstant: false,
+    };
+  }
+
+  let borderVoxels = 0;
+  let borderMatches = 0;
+  const plane = nx * ny;
+  for (let z = 0; z < nz; z++) {
+    const onZBorder = z === 0 || z === nz - 1;
+    const zOff = z * plane;
+    for (let y = 0; y < ny; y++) {
+      const onYBorder = y === 0 || y === ny - 1;
+      const yOff = zOff + y * nx;
+      if (onZBorder || onYBorder) {
+        for (let x = 0; x < nx; x++) {
+          borderVoxels++;
+          const v = data[yOff + x];
+          if (Number.isFinite(v) && Math.abs(v - candidate) <= eps) borderMatches++;
+        }
+      } else {
+        borderVoxels += 2;
+        const v0 = data[yOff];
+        const v1 = data[yOff + nx - 1];
+        if (Number.isFinite(v0) && Math.abs(v0 - candidate) <= eps) borderMatches++;
+        if (Number.isFinite(v1) && Math.abs(v1 - candidate) <= eps) borderMatches++;
+      }
+    }
+  }
+  const borderBackgroundFraction = borderVoxels > 0 ? borderMatches / borderVoxels : 0;
+  const known = borderBackgroundFraction >= 0.9;
+  return {
+    known,
+    value: known ? candidate : null,
+    eps,
+    span,
+    cornersUniform,
+    borderBackgroundFraction: Number(borderBackgroundFraction.toFixed(4)),
+    isConstant: false,
+  };
+}
+
+/** True iff `value` is finite and differs from a known constant background. */
+export function isForegroundVoxel(value, bgInfo) {
+  if (!Number.isFinite(value)) return false;
+  if (!bgInfo?.known) return true;
+  return Math.abs(value - bgInfo.value) > bgInfo.eps;
+}
+
+/**
+ * Conservatively determine whether a canonical SRI24-grid volume (240 x 240 x 155, 1 mm) is
+ * already skull-stripped. Requires positive agreement with the anatomical SRI24 brain prior
+ * (high overlap, <= 2% foreground outside +8 mm dilation, centered near SRI24 brain centroid)
+ * in addition to clean uniform corners (zero or constant non-zero background), plausible volume,
+ * and empty boundary faces.
+ */
+export function inspectSkullState(volume) {
+  const { data, dims, affine } = volume;
+  const [nx, ny, nz] = dims;
+  const n = nx * ny * nz;
+  const bgInfo = estimateVolumeBackground(volume);
+  if (bgInfo.isConstant) {
     return {
       looksSkullStripped: false,
       foregroundVolumeMl: 0,
@@ -141,20 +236,9 @@ export function inspectSkullState(volume) {
     };
   }
 
-  const idx = (x, y, z) => x + nx * (y + ny * z);
-  const corners = [
-    data[idx(0, 0, 0)],
-    data[idx(nx - 1, 0, 0)],
-    data[idx(0, ny - 1, 0)],
-    data[idx(nx - 1, ny - 1, 0)],
-    data[idx(0, 0, nz - 1)],
-    data[idx(nx - 1, 0, nz - 1)],
-    data[idx(0, ny - 1, nz - 1)],
-    data[idx(nx - 1, ny - 1, nz - 1)],
-  ];
-  const bg = corners[0];
-  const eps = 1e-5 * span;
-  const cornersClean = corners.every((v) => Math.abs(v - bg) <= eps) && Math.abs(bg) <= 1e-3 * span;
+  const cornersClean = bgInfo.cornersUniform;
+  const bg = bgInfo.known ? bgInfo.value : data[0];
+  const eps = bgInfo.eps;
 
   const fgMask = new Uint8Array(n);
   let foregroundVoxels = 0;
@@ -174,7 +258,8 @@ export function inspectSkullState(volume) {
       const onYBorder = y === 0 || y === ny - 1;
       const yOff = zOff + y * nx;
       for (let x = 0; x < nx; x++) {
-        const isFg = Math.abs(data[yOff + x] - bg) > eps;
+        const v = data[yOff + x];
+        const isFg = Number.isFinite(v) && Math.abs(v - bg) > eps;
         if (isFg) {
           fgMask[yOff + x] = 1;
           foregroundVoxels++;
@@ -206,7 +291,7 @@ export function inspectSkullState(volume) {
   let looksSkullStripped = true;
   if (!cornersClean) {
     looksSkullStripped = false;
-    reason = 'Volume corners are non-zero or non-uniform (background noise or unstripped head).';
+    reason = 'Volume corners are non-uniform (background noise or unstripped head).';
   } else if (bgFraction < 0.7) {
     looksSkullStripped = false;
     reason = `High non-background occupancy (${((1 - bgFraction) * 100).toFixed(1)}% of volume; skull/head likely present).`;

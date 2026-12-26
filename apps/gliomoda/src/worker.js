@@ -70,10 +70,11 @@ self.onmessage = async ({ data: job }) => {
     const started = performance.now();
 
     progress(0, "Reading the images…");
+    const roleLabels = { t1c: "T1c", t2f: "FLAIR", t1n: "T1", t2w: "T2" };
     const nativeVolumes = {};
     for (const role of model.channels) {
       const file = job.files[role];
-      nativeVolumes[role] = await readNativeNiftiBrowser(await file.arrayBuffer(), { label: role });
+      nativeVolumes[role] = await readNativeNiftiBrowser(await file.arrayBuffer(), { label: roleLabels[role] ?? role.toUpperCase() });
     }
 
     const prep = await preprocessForBratsBrowser({

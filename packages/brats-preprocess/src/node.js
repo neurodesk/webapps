@@ -334,6 +334,7 @@ export async function preprocessForBratsNode({
     roles: activeRoles,
     mode,
     skullStrip,
+    decision,
     templateNii,
     registerRigid: greedy?.registerRigid,
     resliceAffine: greedy?.resliceAffine,

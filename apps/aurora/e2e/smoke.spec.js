@@ -175,8 +175,10 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   await expect(page.locator("#preprocess")).toHaveValue("auto");
   await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
 
-  // Failed automation load (never mode on off-grid file) must restore prior controls.
-  await page.locator("#neurodesk-input-transfer").setInputFiles(makeOffGridNifti([32, 32, 32]));
+  // Failed automation load (never mode on off-grid file with identifying patient name) must restore controls and never log the filename.
+  const secretToken = "SMITH_JANE_MRN123456";
+  const secretOffGrid = { ...makeOffGridNifti([32, 32, 32]), name: `${secretToken}_offgrid_t1c.nii` };
+  await page.locator("#neurodesk-input-transfer").setInputFiles(secretOffGrid);
   await page.evaluate(() => window.neurodeskAutomation.dispatch("adopt", { role: "t1c" }));
   await page.evaluate(() => window.neurodeskAutomation.dispatch("start", {
     operation: "segment",
@@ -185,6 +187,50 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   await expect.poll(() => page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((v) => v.state))).toBe("failed");
   await expect(page.locator("#preprocess")).toHaveValue("auto");
   await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+  expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
+  expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
+
+  // Corrupt gzip with identifying filename must not leak into status or technical log.
+  const secretCorrupt = {
+    name: `${secretToken}_corrupt_t1c.nii.gz`,
+    mimeType: "application/gzip",
+    buffer: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]),
+  };
+  await page.locator("#imageInput").setInputFiles(secretCorrupt);
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 15000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
+  expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
+
+  // Conflicting sform/qform handedness with identifying filename must fail in worker with role label only.
+  const conflictHeader = Buffer.alloc(352);
+  conflictHeader.writeInt32LE(348, 0);
+  for (const [k, n] of [3, 16, 16, 16, 1, 1, 1, 1].entries()) conflictHeader.writeInt16LE(n, 40 + 2 * k);
+  conflictHeader.writeInt16LE(16, 70);
+  conflictHeader.writeInt16LE(32, 72);
+  conflictHeader.writeFloatLE(-1, 76); // det(qform) < 0
+  conflictHeader.writeFloatLE(1, 80);
+  conflictHeader.writeFloatLE(1, 84);
+  conflictHeader.writeFloatLE(1, 88);
+  conflictHeader.writeFloatLE(352, 108);
+  conflictHeader.writeFloatLE(1, 112);
+  conflictHeader.writeUInt8(2, 123);
+  conflictHeader.writeInt16LE(1, 252); // qform_code = 1
+  conflictHeader.writeInt16LE(1, 254); // sform_code = 1
+  conflictHeader.writeFloatLE(1, 280);
+  conflictHeader.writeFloatLE(1, 300);
+  conflictHeader.writeFloatLE(1, 320); // det(sform) > 0
+  conflictHeader.write("n+1\0", 344, "latin1");
+  const secretConflict = {
+    name: `${secretToken}_conflict_t1c.nii`,
+    mimeType: "application/octet-stream",
+    buffer: Buffer.concat([conflictHeader, Buffer.alloc(16 * 16 * 16 * 4)]),
+  };
+  await page.locator("#imageInput").setInputFiles(secretConflict);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText(/opposite handedness/i, { timeout: 30000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
+  expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
 
   // Start a real run (paused at model download) and try a concurrent automation start.
   await selectExample(page, primaryExample.id);
@@ -204,6 +250,7 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   const logText = await page.locator("#technicalLog").textContent();
   expect(logText).toContain("t1c (240×240×155");
   expect(logText).not.toContain(primaryFile.name);
+  expect(logText).not.toContain(secretToken);
 
   await page.locator("#cancelButton").click();
   releaseModel?.();

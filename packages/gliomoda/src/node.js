@@ -195,9 +195,23 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
   };
 }
 
-async function loadNifti(filePath) {
-  const raw = await readFile(resolve(filePath));
-  return readNativeNiftiNode(raw, basename(filePath));
+const ROLE_LABELS = Object.freeze({
+  t1c: 'T1c',
+  t2f: 'FLAIR',
+  t1n: 'T1',
+  t2w: 'T2',
+});
+
+async function loadNifti(filePath, role) {
+  const label = ROLE_LABELS[role] ?? String(role || 'input').toUpperCase();
+  let raw;
+  try {
+    raw = await readFile(resolve(filePath));
+  } catch (error) {
+    const code = error && typeof error === 'object' && typeof error.code === 'string' ? error.code : 'read error';
+    throw new Error(`${label}: could not read input file (${code}).`);
+  }
+  return readNativeNiftiNode(raw, label);
 }
 
 export async function runGlioModa({
@@ -231,7 +245,7 @@ export async function runGlioModa({
     const volumes = {};
     for (const [role, filePath] of supplied) {
       if (!model.channels.includes(role)) continue;
-      volumes[role] = await loadNifti(filePath);
+      volumes[role] = await loadNifti(filePath, role);
     }
 
     const modelPath = await ensureAsset(model, { cacheDir, offline, onProgress, signal });

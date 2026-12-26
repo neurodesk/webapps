@@ -132,6 +132,7 @@ export async function preprocessForBratsBrowser({
     roles: activeRoles,
     mode,
     skullStrip,
+    decision,
     templateNii,
     registerRigid: greedy?.registerRigid,
     resliceAffine: greedy?.resliceAffine,

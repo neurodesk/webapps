@@ -139,6 +139,19 @@ for (const { role, label, name } of SEQUENCES) {
   ]));
 }
 
+function sanitizeErrorMessage(error, names = []) {
+  let msg = error instanceof Error ? error.message : String(error);
+  const candidates = names.filter((n) => typeof n === "string" && n.length > 0);
+  for (const name of candidates) {
+    msg = msg.split(name).join("Selected image");
+    const base = name.replace(/\.nii(\.gz)?$/i, "");
+    if (base.length >= 4 && base !== name) {
+      msg = msg.split(base).join("Selected image");
+    }
+  }
+  return msg;
+}
+
 function status(message, error = false) {
   $("statusText").textContent = message;
   $("statusText").classList.toggle("error", error);
@@ -302,9 +315,10 @@ function show() {
     $("viewerNotice").hidden = true;
   }).catch((error) => {
     if (revision !== viewRevision) return;
+    const msg = sanitizeErrorMessage(error, files.map((f) => f?.name));
     $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${error.message}. Downloads remain available.`;
-    log.log(error.message, "error");
+    $("viewerNotice").textContent = `Visualization unavailable. ${msg}. Downloads remain available.`;
+    log.log(msg, "error");
   });
   return viewQueue;
 }
@@ -325,23 +339,25 @@ toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
   }).catch((error) => log.log(error.message, "error"));
 });
 
-function assertAtlasGridIfStrict(file, description) {
+const roleLabelOf = (role) => SEQUENCES.find((s) => s.role === role)?.label ?? "Selected image";
+
+function assertAtlasGridIfStrict(roleLabel, description) {
   if ($("preprocess").value !== "never") return;
   const onGrid = description.dims.length === 3 && description.dims.every((n, a) => n === ATLAS_DIMS[a]);
   if (!onGrid || description.spacingMm.some((mm) => Math.abs(mm - 1) > 1e-3)) {
-    throw new Error(`${file.name} is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`);
+    throw new Error(`${roleLabel} is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`);
   }
 }
 
-async function checkImage(file) {
+async function checkImage(file, roleLabel = "Selected image") {
   if (!/\.nii(\.gz)?$/i.test(file.name)) {
-    throw new Error(`${file.name} is not a NIfTI or DICOM image. GlioMODA reads .nii, .nii.gz or DICOM.`);
+    throw new Error(`${roleLabel} is not a NIfTI or DICOM image. GlioMODA reads .nii, .nii.gz or DICOM.`);
   }
   const description = await describeNiftiFile(file);
   if (description.dims.length !== 3) {
-    throw new Error(`${file.name} must be a 3D volume (got ${description.dims.join(" × ")}).`);
+    throw new Error(`${roleLabel} must be a 3D volume (got ${description.dims.join(" × ")}).`);
   }
-  assertAtlasGridIfStrict(file, description);
+  assertAtlasGridIfStrict(roleLabel, description);
   return description;
 }
 
@@ -349,6 +365,7 @@ async function checkImage(file) {
 // free one, and the selects can change that. Supports NIfTI and DICOM series.
 async function load(chosen, signal, roleOf = null) {
   if (job) throw new Error("Wait for the segmentation to finish or cancel it, then retry.");
+  const chosenNames = chosen.map((f) => f?.name).filter(Boolean);
   const current = begin("loading", "Reading images…");
   const abort = () => current.controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -370,7 +387,10 @@ async function load(chosen, signal, roleOf = null) {
     const byName = roleOf ? null : assignSequences(images.map((file) => file.name));
     const parsedDescriptions = [];
     for (const file of images) {
-      parsedDescriptions.push(await checkImage(file));
+      const assignedRole = roleOf
+        ? roleOf(file)
+        : Object.entries(byName).find(([, name]) => name === file.name)?.[0] ?? null;
+      parsedDescriptions.push(await checkImage(file, roleLabelOf(assignedRole)));
       current.controller.signal.throwIfAborted();
     }
     files = images;
@@ -390,8 +410,9 @@ async function load(chosen, signal, roleOf = null) {
   } catch (error) {
     const cancelled = error.name === "AbortError";
     const kept = files.length ? ` (kept ${files.length} loaded ${files.length === 1 ? "image" : "images"})` : "";
-    end(current, cancelled ? `Loading cancelled${kept}` : `${error.message}${kept}`, { success: false, error: !cancelled });
-    if (signal) throw error;
+    const safeMsg = sanitizeErrorMessage(error, chosenNames);
+    end(current, cancelled ? `Loading cancelled${kept}` : `${safeMsg}${kept}`, { success: false, error: !cancelled });
+    if (signal) throw (cancelled ? error : new Error(safeMsg));
   } finally {
     signal?.removeEventListener("abort", abort);
   }
@@ -448,7 +469,7 @@ async function segment(onProgress = () => {}) {
   if (!modelId || job) throw new Error("Load the images and wait for the current step to finish.");
   for (const role of roles()) {
     const idx = assigned[role];
-    if (idx !== null && descriptions[idx]) assertAtlasGridIfStrict(files[idx], descriptions[idx]);
+    if (idx !== null && descriptions[idx]) assertAtlasGridIfStrict(roleLabelOf(role), descriptions[idx]);
   }
   const preprocessMode = $("preprocess").value;
   const skullStrip = $("skullStrip").value;

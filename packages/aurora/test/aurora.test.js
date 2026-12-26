@@ -305,3 +305,81 @@ test('finalizeAuroraSegmentation preserves NIfTI probability order on non-cubic 
   assert.equal(finalized.labels[0], 0);
   assert.deepEqual(finalized.labels, seg.labels);
 });
+
+test('AURORA CLI omits identifying input filenames from errors, stderr, stdout and warnings', async (t) => {
+  const { execFile } = await import('node:child_process');
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { promisify } = await import('node:util');
+  const { gzipSync } = await import('node:zlib');
+  const execFileAsync = promisify(execFile);
+  const binPath = fileURLToPath(new URL('../bin/aurora.js', import.meta.url));
+  const scratch = await mkdtemp(join(tmpdir(), 'aurora-privacy-cli-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+
+  const token = 'PATIENT_SECRET_987654';
+  const makeNifti = ({ dims = [8, 8, 8], pixdim0 = 1, qformCode = 1, sformCode = 1, srows = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]] } = {}) => {
+    const [nx, ny, nz] = dims;
+    const buf = new ArrayBuffer(352 + nx * ny * nz * 4);
+    const dv = new DataView(buf);
+    dv.setInt32(0, 348, true);
+    dv.setInt16(40, 3, true);
+    dv.setInt16(42, nx, true);
+    dv.setInt16(44, ny, true);
+    dv.setInt16(46, nz, true);
+    dv.setInt16(48, 1, true);
+    dv.setInt16(70, 16, true);
+    dv.setInt16(72, 32, true);
+    dv.setFloat32(76, pixdim0, true);
+    dv.setFloat32(80, 1, true);
+    dv.setFloat32(84, 1, true);
+    dv.setFloat32(88, 1, true);
+    dv.setFloat32(108, 352, true);
+    dv.setFloat32(112, 1, true);
+    dv.setUint8(123, 2);
+    dv.setInt16(252, qformCode, true);
+    dv.setInt16(254, sformCode, true);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) dv.setFloat32(280 + r * 16 + c * 4, srows[r][c], true);
+    new Uint8Array(buf).set([0x6e, 0x2b, 0x31, 0x00], 344);
+    return gzipSync(new Uint8Array(buf));
+  };
+
+  // 1. Conflicting sform/qform handedness
+  const conflictPath = join(scratch, `${token}_conflict_t1c.nii.gz`);
+  await writeFile(conflictPath, makeNifti({ pixdim0: -1 }));
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, conflictPath, join(scratch, 'out1'), '--offline']),
+    (err) => {
+      assert.match(err.stderr, /opposite handedness/i);
+      assert.match(err.stderr, /T1c/);
+      assert.ok(!err.stderr.includes(token), `filename leaked to stderr: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token), `filename leaked to stdout: ${err.stdout}`);
+      return true;
+    },
+  );
+
+  // 2. Corrupt gzip file
+  const corruptPath = join(scratch, `${token}_corrupt_t1c.nii.gz`);
+  await writeFile(corruptPath, Uint8Array.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]));
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, corruptPath, join(scratch, 'out2'), '--offline']),
+    (err) => {
+      assert.ok(!err.stderr.includes(token), `filename leaked on corrupt gzip: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
+
+  // 3. Missing input file
+  const missingPath = join(scratch, `${token}_missing_t1c.nii.gz`);
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, missingPath, join(scratch, 'out3'), '--offline']),
+    (err) => {
+      assert.ok(!err.stderr.includes(token), `filename leaked on missing file: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
+});

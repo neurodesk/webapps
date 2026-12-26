@@ -132,13 +132,17 @@ export function inspectNativeNiftiHeader(bytes, label = 'input.nii') {
  * Canonical synchronous NIfTI reader for both Node CLI and pure unit tests.
  * Pass `{ decompress }` (e.g. `gunzipSync`) to accept `.nii.gz`.
  */
-export function readNativeNifti(bufferLike, { label = 'volume.nii', decompress = null, maxDecompressedBytes = 512 * 1024 * 1024 } = {}) {
+export function readNativeNifti(bufferLike, { label = 'volume', decompress = null, maxDecompressedBytes = 512 * 1024 * 1024 } = {}) {
   let bytes = toUint8(bufferLike);
   if (isGzipBytes(bytes)) {
     if (typeof decompress !== 'function') {
       throw new Error(`${label}: compressed NIfTI input requires a decompress function.`);
     }
-    bytes = toUint8(decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
+    try {
+      bytes = toUint8(decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
+    } catch (error) {
+      throw new Error(`${label}: failed to decompress gzip NIfTI (${error instanceof Error ? error.message : String(error)}).`);
+    }
   }
   const inspection = inspectNativeNiftiHeader(bytes, label);
   const vol = readNiftiVolume(bytes, { maxDecompressedBytes });
@@ -178,34 +182,44 @@ export function readNativeNifti(bufferLike, { label = 'volume.nii', decompress =
  */
 export async function readNativeNiftiAsync(
   bufferLike,
-  { label = 'volume.nii', decompress = null, maxDecompressedBytes = 512 * 1024 * 1024 } = {},
+  { label = 'volume', decompress = null, maxDecompressedBytes = 512 * 1024 * 1024 } = {},
 ) {
   let bytes = toUint8(bufferLike);
   if (isGzipBytes(bytes)) {
     if (typeof decompress === 'function') {
-      bytes = toUint8(await decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
+      try {
+        bytes = toUint8(await decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
+      } catch (error) {
+        throw new Error(`${label}: failed to decompress gzip NIfTI (${error instanceof Error ? error.message : String(error)}).`);
+      }
     } else if (typeof DecompressionStream === 'function') {
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const reader = stream.getReader();
-      const chunks = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > maxDecompressedBytes) {
-          await reader.cancel().catch(() => {});
-          throw new Error(`${label}: decompressed NIfTI exceeds maximum allowed size (${maxDecompressedBytes} bytes).`);
+      try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        const reader = stream.getReader();
+        const chunks = [];
+        let total = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > maxDecompressedBytes) {
+            await reader.cancel().catch(() => {});
+            throw new Error(`${label}: decompressed NIfTI exceeds maximum allowed size (${maxDecompressedBytes} bytes).`);
+          }
+          chunks.push(value);
         }
-        chunks.push(value);
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        bytes = merged;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.startsWith(`${label}:`)) throw error;
+        throw new Error(`${label}: failed to decompress gzip NIfTI (${msg}).`);
       }
-      const merged = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      bytes = merged;
     } else {
       throw new Error(`${label}: compressed NIfTI input requires DecompressionStream or a decompress function.`);
     }

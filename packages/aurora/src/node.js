@@ -175,8 +175,14 @@ export async function runAurora({
   const outputClaim = await claimOutputDir(destDir, { overwrite: true, tool: 'aurora' });
 
   try {
-    const rawBytes = await readFile(resolve(t1c));
-    const nativeVolume = readNativeNiftiNode(rawBytes, basename(t1c));
+    let rawBytes;
+    try {
+      rawBytes = await readFile(resolve(t1c));
+    } catch (error) {
+      const code = error && typeof error === 'object' && typeof error.code === 'string' ? error.code : 'read error';
+      throw new Error(`T1c: could not read input file (${code}).`);
+    }
+    const nativeVolume = readNativeNiftiNode(rawBytes, 'T1c');
     const model = modelById(DEFAULT_MODEL_ID);
     const modelPath = await ensureAsset(model, { cacheDir, offline, onProgress, signal });
 

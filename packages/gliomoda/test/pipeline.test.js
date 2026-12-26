@@ -334,3 +334,79 @@ test('finalizeGlioModaSegmentation uses model.regions_class_order and shared bac
   assert.equal(finalized.labels[3], 3);
   assert.equal(finalized.brainMask, nativeBrainMask);
 });
+
+test('GlioMODA CLI omits identifying input filenames from errors, stderr and stdout', async (t) => {
+  const { writeFile } = await import('node:fs/promises');
+  const { gzipSync } = await import('node:zlib');
+  const execFileAsync = promisify(execFile);
+  const binPath = fileURLToPath(new URL('../bin/gliomoda.js', import.meta.url));
+  const scratch = await mkdtemp(join(tmpdir(), 'gliomoda-privacy-cli-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+
+  const token = 'PATIENT_SECRET_654321';
+  const makeNifti = ({ pixdim0 = 1 } = {}) => {
+    const buf = new ArrayBuffer(352 + 8 * 8 * 8 * 4);
+    const dv = new DataView(buf);
+    dv.setInt32(0, 348, true);
+    dv.setInt16(40, 3, true);
+    dv.setInt16(42, 8, true);
+    dv.setInt16(44, 8, true);
+    dv.setInt16(46, 8, true);
+    dv.setInt16(48, 1, true);
+    dv.setInt16(70, 16, true);
+    dv.setInt16(72, 32, true);
+    dv.setFloat32(76, pixdim0, true);
+    dv.setFloat32(80, 1, true);
+    dv.setFloat32(84, 1, true);
+    dv.setFloat32(88, 1, true);
+    dv.setFloat32(108, 352, true);
+    dv.setFloat32(112, 1, true);
+    dv.setUint8(123, 2);
+    dv.setInt16(252, 1, true);
+    dv.setInt16(254, 1, true);
+    dv.setFloat32(280, 1, true);
+    dv.setFloat32(300, 1, true);
+    dv.setFloat32(320, 1, true);
+    new Uint8Array(buf).set([0x6e, 0x2b, 0x31, 0x00], 344);
+    return gzipSync(new Uint8Array(buf));
+  };
+
+  // 1. Conflicting sform/qform handedness on FLAIR
+  const okT1c = join(scratch, `${token}_t1c.nii.gz`);
+  const badFlair = join(scratch, `${token}_conflict_flair.nii.gz`);
+  await writeFile(okT1c, makeNifti({ pixdim0: 1 }));
+  await writeFile(badFlair, makeNifti({ pixdim0: -1 }));
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, okT1c, join(scratch, 'out1'), '--t2f', badFlair, '--offline']),
+    (err) => {
+      assert.match(err.stderr, /opposite handedness/i);
+      assert.match(err.stderr, /FLAIR/);
+      assert.ok(!err.stderr.includes(token), `filename leaked to stderr: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
+
+  // 2. Corrupt gzip on T1c
+  const corruptT1c = join(scratch, `${token}_corrupt_t1c.nii.gz`);
+  await writeFile(corruptT1c, Uint8Array.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]));
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, corruptT1c, join(scratch, 'out2'), '--offline']),
+    (err) => {
+      assert.ok(!err.stderr.includes(token), `filename leaked on corrupt gzip: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
+
+  // 3. Missing file
+  const missingT1c = join(scratch, `${token}_missing_t1c.nii.gz`);
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, missingT1c, join(scratch, 'out3'), '--offline']),
+    (err) => {
+      assert.ok(!err.stderr.includes(token), `filename leaked on missing file: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
+});

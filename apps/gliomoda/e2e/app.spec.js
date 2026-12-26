@@ -181,9 +181,10 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   for (let k = 0; k < 4; k++) header.writeFloatLE(1, 76 + 4 * k);
   header.writeFloatLE(352, 108);
   header.write("n+1\0", 344, "latin1");
-  const offGridFile = { name: "patient_offgrid_t1c.nii", mimeType: "application/octet-stream", buffer: Buffer.concat([header, Buffer.alloc(32 * 32 * 32)]) };
+  const secretToken = "SMITH_JOHN_MRN654321";
+  const offGridFile = { name: `${secretToken}_offgrid_t1c.nii`, mimeType: "application/octet-stream", buffer: Buffer.concat([header, Buffer.alloc(32 * 32 * 32)]) };
 
-  // Failed automation load (never mode on off-grid file) must restore prior controls.
+  // Failed automation load (never mode on off-grid file) must restore prior controls and never log the filename.
   await page.locator("#neurodesk-input-transfer").setInputFiles(offGridFile);
   await page.evaluate(() => window.neurodeskAutomation.dispatch("adopt", { role: "t1c" }));
   await page.evaluate(() => window.neurodeskAutomation.dispatch("start", {
@@ -193,6 +194,53 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   await expect.poll(() => page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((v) => v.state))).toBe("failed");
   await expect(page.locator("#preprocess")).toHaveValue("auto");
   await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+  expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
+  expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
+
+  // Corrupt gzip with identifying filename must not leak into status or technical log.
+  const corruptFile = {
+    name: `${secretToken}_corrupt_flair.nii.gz`,
+    mimeType: "application/gzip",
+    buffer: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]),
+  };
+  await page.locator("#imageInput").setInputFiles(corruptFile);
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 15000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
+  expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
+
+  // Conflicting sform/qform handedness with identifying filename must fail in worker with role label only.
+  const conflictHeader = Buffer.alloc(352);
+  conflictHeader.writeInt32LE(348, 0);
+  for (const [k, n] of [3, 16, 16, 16, 1, 1, 1, 1].entries()) conflictHeader.writeInt16LE(n, 40 + 2 * k);
+  conflictHeader.writeInt16LE(16, 70);
+  conflictHeader.writeInt16LE(32, 72);
+  conflictHeader.writeFloatLE(-1, 76); // det(qform) < 0
+  conflictHeader.writeFloatLE(1, 80);
+  conflictHeader.writeFloatLE(1, 84);
+  conflictHeader.writeFloatLE(1, 88);
+  conflictHeader.writeFloatLE(352, 108);
+  conflictHeader.writeFloatLE(1, 112);
+  conflictHeader.writeUInt8(2, 123);
+  conflictHeader.writeInt16LE(1, 252);
+  conflictHeader.writeInt16LE(1, 254);
+  conflictHeader.writeFloatLE(1, 280);
+  conflictHeader.writeFloatLE(1, 300);
+  conflictHeader.writeFloatLE(1, 320); // det(sform) > 0
+  conflictHeader.write("n+1\0", 344, "latin1");
+  const conflictFile = {
+    name: `${secretToken}_conflict_t1c.nii`,
+    mimeType: "application/octet-stream",
+    buffer: Buffer.concat([conflictHeader, Buffer.alloc(16 * 16 * 16 * 4)]),
+  };
+  await page.locator("#imageInput").setInputFiles(conflictFile);
+  await expect(page.locator("#runButton")).toBeEnabled();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText(/opposite handedness/i, { timeout: 30000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
+  expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
+
+  // Reload the four-sequence example before testing concurrent automation start.
+  await selectExample(page, example.id);
 
   // Start an active run (paused at model download) and dispatch concurrent automation start.
   await page.locator("#runButton").click();
@@ -209,6 +257,7 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   const logText = await page.locator("#technicalLog").textContent();
   expect(logText).toContain("t1c (240×240×155)");
   expect(logText).not.toContain(example.files[0].name);
+  expect(logText).not.toContain(secretToken);
 
   await page.locator("#cancelButton").click();
   await expect(page.locator("#cancelButton")).toBeHidden();

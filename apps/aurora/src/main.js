@@ -122,6 +122,19 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
+function sanitizeErrorMessage(error, names = []) {
+  let msg = error instanceof Error ? error.message : String(error);
+  const candidates = names.filter((n) => typeof n === "string" && n.length > 0);
+  for (const name of candidates) {
+    msg = msg.split(name).join("T1c image");
+    const base = name.replace(/\.nii(\.gz)?$/i, "");
+    if (base.length >= 4 && base !== name) {
+      msg = msg.split(base).join("T1c image");
+    }
+  }
+  return msg;
+}
+
 function status(message, error = false) {
   $("statusText").textContent = message;
   $("statusText").classList.toggle("error", error);
@@ -255,9 +268,10 @@ function show() {
     $("viewerNotice").hidden = true;
   }).catch((error) => {
     if (revision !== viewRevision) return;
+    const msg = sanitizeErrorMessage(error, t1cFile ? [t1cFile.name] : []);
     $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${error.message}. Downloads remain available.`;
-    log.log(error.message, "error");
+    $("viewerNotice").textContent = `Visualization unavailable. ${msg}. Downloads remain available.`;
+    log.log(msg, "error");
   });
   return viewQueue;
 }
@@ -278,30 +292,31 @@ toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
   }).catch((error) => log.log(error.message, "error"));
 });
 
-function assertAtlasGridIfStrict(file, description) {
+function assertAtlasGridIfStrict(description) {
   if ($("preprocess").value !== "never") return;
   const onGrid = description.dims.length === 3 && description.dims.every((n, a) => n === ATLAS_DIMS[a]);
   if (!onGrid || description.spacingMm.some((mm) => Math.abs(mm - 1) > 1e-3)) {
     throw new Error(
-      `${file.name} is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. AURORA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`,
+      `T1c image is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. AURORA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`,
     );
   }
 }
 
 async function checkImage(file) {
   if (!/\.nii(\.gz)?$/i.test(file.name)) {
-    throw new Error(`${file.name} is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.`);
+    throw new Error("Selected file is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.");
   }
   const description = await describeNiftiFile(file);
   if (description.dims.length !== 3) {
-    throw new Error(`${file.name} must be a 3D volume (got ${description.dims.join(" × ")}).`);
+    throw new Error(`T1c image must be a 3D volume (got ${description.dims.join(" × ")}).`);
   }
-  assertAtlasGridIfStrict(file, description);
+  assertAtlasGridIfStrict(description);
   return description;
 }
 
 async function load(chosen, signal) {
   if (job) throw new Error("Wait for the current operation to finish or cancel it, then retry.");
+  const chosenNames = chosen.map((f) => f?.name).filter(Boolean);
   const current = begin("loading", "Reading T1c image…");
   const abort = () => current.controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -317,7 +332,7 @@ async function load(chosen, signal) {
         throw new Error("Choose one T1c NIfTI image or one DICOM series.");
       }
       if (chosen.length === 1 && /\.(txt|json|csv|tsv|md|png|jpe?g|pdf)$/i.test(chosen[0].name)) {
-        throw new Error(`${chosen[0].name} is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.`);
+        throw new Error("Selected file is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.");
       }
       images = await readImageFiles(chosen, { signal: current.controller.signal });
       current.controller.signal.throwIfAborted();
@@ -341,8 +356,9 @@ async function load(chosen, signal) {
   } catch (error) {
     const cancelled = error.name === "AbortError";
     const kept = t1cFile ? " (kept loaded T1c image)" : "";
-    end(current, cancelled ? `Loading cancelled${kept}` : `${error.message}${kept}`, { success: false, error: !cancelled });
-    if (signal) throw error;
+    const safeMsg = sanitizeErrorMessage(error, chosenNames);
+    end(current, cancelled ? `Loading cancelled${kept}` : `${safeMsg}${kept}`, { success: false, error: !cancelled });
+    if (signal) throw (cancelled ? error : new Error(safeMsg));
   } finally {
     signal?.removeEventListener("abort", abort);
   }
@@ -397,7 +413,7 @@ const gzip = (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new 
 
 async function segment(onProgress = () => {}) {
   if (!t1cFile || job) throw new Error("Load a T1c image and wait for the current step to finish.");
-  if (t1cDescription) assertAtlasGridIfStrict(t1cFile, t1cDescription);
+  if (t1cDescription) assertAtlasGridIfStrict(t1cDescription);
   const threshold = normalizeThreshold($("threshold").value);
   const preprocessMode = $("preprocess").value;
   const skullStrip = $("skullStrip").value;

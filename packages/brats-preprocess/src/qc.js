@@ -30,7 +30,7 @@
 //
 // Calibration note: these thresholds were calibrated on a small set of adult heads and no
 // paediatric scans.
-import { voxelVolumeMl } from './detect.js';
+import { estimateVolumeBackground, voxelVolumeMl } from './detect.js';
 import { rigidRotationDegrees } from './matrix.js';
 import { compareMaskToSri24Prior, getSri24BrainPrior } from './sri24-prior.js';
 import { SRI24_BRAIN_CENTROID_VOX } from './template.js';
@@ -82,11 +82,13 @@ export class PreprocessingAlignmentError extends Error {
 
 /**
  * Studholme Normalized Mutual Information: (H(A) + H(B)) / H(A, B) in [1, 2].
- * Evaluated on voxels where mask[i] is non-zero (or union of positive values if mask is null).
+ * Evaluated on voxels where mask selects them (array entry truthy or predicate returns true),
+ * or on the union of non-zero finite values when mask is null.
  */
 export function computeNmi(dataA, dataB, mask = null, bins = 64) {
   const n = dataA.length;
   if (dataB.length !== n) throw new Error('computeNmi requires equal-length volumes.');
+  const isFn = typeof mask === 'function';
   let minA = Infinity;
   let maxA = -Infinity;
   let minB = Infinity;
@@ -94,7 +96,7 @@ export function computeNmi(dataA, dataB, mask = null, bins = 64) {
   let count = 0;
 
   for (let i = 0; i < n; i++) {
-    if (mask ? !mask[i] : !(dataA[i] > 0 || dataB[i] > 0)) continue;
+    if (mask ? (isFn ? !mask(i) : !mask[i]) : !(dataA[i] !== 0 || dataB[i] !== 0)) continue;
     const a = dataA[i];
     const b = dataB[i];
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
@@ -113,7 +115,7 @@ export function computeNmi(dataA, dataB, mask = null, bins = 64) {
   const scaleB = (bins - 1) / (maxB - minB);
 
   for (let i = 0; i < n; i++) {
-    if (mask ? !mask[i] : !(dataA[i] > 0 || dataB[i] > 0)) continue;
+    if (mask ? (isFn ? !mask(i) : !mask[i]) : !(dataA[i] !== 0 || dataB[i] !== 0)) continue;
     const a = dataA[i];
     const b = dataB[i];
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
@@ -150,15 +152,17 @@ export function computeNmi(dataA, dataB, mask = null, bins = 64) {
 /**
  * Robust 1st..99th-percentile clipped Studholme NMI (32 bins default) so contrast-enhanced
  * vessels or hot-pixel spikes cannot compress the tissue histogram into a few bins.
+ * Accepts an optional Uint8Array mask or boolean predicate `mask(i)`.
  */
 export function computeRobustNmi(dataA, dataB, mask = null, bins = 32) {
   const n = dataA.length;
   if (dataB.length !== n) throw new Error('computeRobustNmi requires equal-length volumes.');
+  const isFn = typeof mask === 'function';
   const step = Math.max(1, Math.floor(n / 200000));
   const valsA = [];
   const valsB = [];
   for (let i = 0; i < n; i += step) {
-    if (mask ? !mask[i] : !(dataA[i] > 0 || dataB[i] > 0)) continue;
+    if (mask ? (isFn ? !mask(i) : !mask[i]) : !(dataA[i] !== 0 || dataB[i] !== 0)) continue;
     const a = dataA[i];
     const b = dataB[i];
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
@@ -181,9 +185,91 @@ export function computeRobustNmi(dataA, dataB, mask = null, bins = 32) {
   const scaleB = (bins - 1) / (hiB - loB);
   let count = 0;
   for (let i = 0; i < n; i++) {
-    if (mask ? !mask[i] : !(dataA[i] > 0 || dataB[i] > 0)) continue;
+    if (mask ? (isFn ? !mask(i) : !mask[i]) : !(dataA[i] !== 0 || dataB[i] !== 0)) continue;
     const a = dataA[i];
     const b = dataB[i];
+    if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+    const ba = Math.max(0, Math.min(bins - 1, Math.floor((a - loA) * scaleA)));
+    const bb = Math.max(0, Math.min(bins - 1, Math.floor((b - loB) * scaleB)));
+    histA[ba]++;
+    histB[bb]++;
+    joint[ba * bins + bb]++;
+    count++;
+  }
+  if (count < 64) return 1.0;
+
+  let hA = 0;
+  let hB = 0;
+  let hAB = 0;
+  for (let i = 0; i < bins; i++) {
+    if (histA[i]) {
+      const p = histA[i] / count;
+      hA -= p * Math.log(p);
+    }
+    if (histB[i]) {
+      const p = histB[i] / count;
+      hB -= p * Math.log(p);
+    }
+  }
+  for (let i = 0; i < joint.length; i++) {
+    if (joint[i]) {
+      const p = joint[i] / count;
+      hAB -= p * Math.log(p);
+    }
+  }
+  if (!(hAB > 0)) return 1.0;
+  return (hA + hB) / hAB;
+}
+
+/**
+ * Zero-allocation reflected-index variant of computeRobustNmi: compares `dataA` at `(x, y, z)`
+ * against `dataB` reflected along X around `cx` (`mx = Math.round(2 * cx - x)`) without copying
+ * a full 3D Float32 volume.
+ */
+export function computeRobustNmiMirroredX(dataA, dataB, dims, mask = null, cx = null, bgB = 0, bins = 32) {
+  const n = dataA.length;
+  if (dataB.length !== n) throw new Error('computeRobustNmiMirroredX requires equal-length volumes.');
+  const [nx] = dims;
+  const centerX = Number.isFinite(cx) ? cx : (nx - 1) / 2;
+  const twoCx = 2 * centerX;
+  const isFn = typeof mask === 'function';
+  const step = Math.max(1, Math.floor(n / 200000));
+  const valsA = [];
+  const valsB = [];
+
+  for (let i = 0; i < n; i += step) {
+    if (mask && (isFn ? !mask(i) : !mask[i])) continue;
+    const x = i % nx;
+    const mx = Math.round(twoCx - x);
+    const a = dataA[i];
+    const b = mx >= 0 && mx < nx ? dataB[i - x + mx] : bgB;
+    if (!mask && !(a !== 0 || b !== 0)) continue;
+    if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+    valsA.push(a);
+    valsB.push(b);
+  }
+  if (valsA.length < 64) return 1.0;
+  valsA.sort((u, v) => u - v);
+  valsB.sort((u, v) => u - v);
+  const loA = valsA[Math.floor(valsA.length * 0.01)];
+  const hiA = valsA[Math.floor(valsA.length * 0.99)];
+  const loB = valsB[Math.floor(valsB.length * 0.01)];
+  const hiB = valsB[Math.floor(valsB.length * 0.99)];
+  if (!(hiA > loA) || !(hiB > loB)) return 1.0;
+
+  const joint = new Uint32Array(bins * bins);
+  const histA = new Uint32Array(bins);
+  const histB = new Uint32Array(bins);
+  const scaleA = (bins - 1) / (hiA - loA);
+  const scaleB = (bins - 1) / (hiB - loB);
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    if (mask && (isFn ? !mask(i) : !mask[i])) continue;
+    const x = i % nx;
+    const mx = Math.round(twoCx - x);
+    const a = dataA[i];
+    const b = mx >= 0 && mx < nx ? dataB[i - x + mx] : bgB;
+    if (!mask && !(a !== 0 || b !== 0)) continue;
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
     const ba = Math.max(0, Math.min(bins - 1, Math.floor((a - loA) * scaleA)));
     const bb = Math.max(0, Math.min(bins - 1, Math.floor((b - loB) * scaleB)));
@@ -255,7 +341,9 @@ export function mirrorVolumeX(data, dims, mask = null) {
     const stats = maskCentroidAndCount(mask, dims);
     if (stats.count > 0) cx = stats.centroid[0];
   }
+  const bg = estimateVolumeBackground({ data, dims });
   const out = new Float32Array(data.length);
+  if (bg.known && bg.value !== 0) out.fill(bg.value);
   for (let z = 0; z < nz; z++) {
     const zOff = z * plane;
     for (let y = 0; y < ny; y++) {
@@ -270,35 +358,45 @@ export function mirrorVolumeX(data, dims, mask = null) {
 }
 
 /**
- * Compute secondary-sequence alignment and left-right consistency metrics against the centre
- * sequence inside the brain mask.
+ * Compute secondary-sequence alignment, background-relative coverage, and zero-allocation
+ * left-right consistency metrics against the centre sequence inside the brain mask.
+ * `brainMask` may be a Uint8Array or a boolean predicate `(index) => boolean`.
  */
 export function computeSecondaryMetrics({ centreData, secondaryData, dims, brainMask }) {
+  const [nx] = dims;
+  const n = centreData.length;
+  const isFn = typeof brainMask === 'function';
+  const secBg = estimateVolumeBackground({ data: secondaryData, dims });
   let brainVoxelCount = 0;
+  let sumX = 0;
   let covered = 0;
   let secMin = Infinity;
   let secMax = -Infinity;
-  for (let i = 0; i < brainMask.length; i++) {
-    if (!brainMask[i]) continue;
+
+  for (let i = 0; i < n; i++) {
+    if (isFn ? !brainMask(i) : !brainMask[i]) continue;
     brainVoxelCount++;
+    sumX += i % nx;
     const v = secondaryData[i];
-    if (v > 0) covered++;
-    if (Number.isFinite(v)) {
-      if (v < secMin) secMin = v;
-      if (v > secMax) secMax = v;
-    }
+    if (!Number.isFinite(v)) continue;
+    if (v < secMin) secMin = v;
+    if (v > secMax) secMax = v;
+    if (secBg.known && Math.abs(v - secBg.value) > secBg.eps) covered++;
   }
   const isConstant = brainVoxelCount === 0 || !(secMax > secMin);
+  const cx = brainVoxelCount > 0 ? sumX / brainVoxelCount : (nx - 1) / 2;
   const nmi = isConstant ? 1.0 : computeRobustNmi(centreData, secondaryData, brainMask, 32);
-  let mirroredNmi = 1.0;
-  if (!isConstant) {
-    const mirrored = mirrorVolumeX(secondaryData, dims, brainMask);
-    mirroredNmi = computeRobustNmi(centreData, mirrored, brainMask, 32);
-  }
+  const mirroredNmi = isConstant
+    ? 1.0
+    : computeRobustNmiMirroredX(centreData, secondaryData, dims, brainMask, cx, secBg.known ? secBg.value : 0, 32);
+  const brainCoverage = secBg.known
+    ? Number((brainVoxelCount > 0 ? covered / brainVoxelCount : 0).toFixed(4))
+    : null;
   return {
     nmi: Number(nmi.toFixed(4)),
     mirroredNmi: Number(mirroredNmi.toFixed(4)),
-    brainCoverage: Number((brainVoxelCount > 0 ? covered / brainVoxelCount : 0).toFixed(4)),
+    brainCoverage,
+    backgroundKnown: secBg.known,
     isConstant,
   };
 }
@@ -309,11 +407,12 @@ export function evaluateSecondarySequences({ centreSequence, coregMetrics = {} }
   const warnings = [];
   for (const [role, m] of Object.entries(coregMetrics)) {
     const label = role.toUpperCase();
+    const hasCoverage = m.brainCoverage !== null && Number.isFinite(m.brainCoverage);
     if (m.isConstant) {
       errors.push(
         `${label} sequence is constant or empty inside the brain mask and cannot be co-registered.`,
       );
-    } else if (m.brainCoverage < QC_THRESHOLDS.minCoregCoverageError) {
+    } else if (hasCoverage && m.brainCoverage < QC_THRESHOLDS.minCoregCoverageError) {
       errors.push(
         `Co-registration failed for ${label} (only ${(m.brainCoverage * 100).toFixed(1)}% coverage inside the brain mask).`,
       );
@@ -324,7 +423,7 @@ export function evaluateSecondarySequences({ centreSequence, coregMetrics = {} }
     }
 
     if (!m.isConstant) {
-      if (m.brainCoverage < QC_THRESHOLDS.minCoregCoverageWarn) {
+      if (hasCoverage && m.brainCoverage < QC_THRESHOLDS.minCoregCoverageWarn) {
         warnings.push(
           `${label} covers only ${(m.brainCoverage * 100).toFixed(1)}% of the brain mask (partial FOV or suboptimal co-registration).`,
         );
@@ -346,7 +445,8 @@ export function evaluateSecondarySequences({ centreSequence, coregMetrics = {} }
 
 /**
  * Validate secondary sequences on the atlas-bypass path before running model inference.
- * Refuses constant/empty or severely misaligned secondary sequences by name and warns on
+ * Uses background-relative foreground support without allocating a full brain-mask copy,
+ * refuses constant/empty or severely misaligned secondary sequences by name, and warns on
  * borderline similarity, partial coverage, or left–right reflections without modifying the
  * input buffers (keeping valid atlas-space outputs byte-identical).
  */
@@ -355,19 +455,23 @@ export function evaluateBypassSecondaryQc({ centreSequence, centreVol, secondary
   if (!roles.length) {
     return { coregMetrics: {}, warnings: [] };
   }
-  const brainMask = new Uint8Array(centreVol.data.length);
-  for (let i = 0; i < brainMask.length; i++) {
-    if (centreVol.data[i] > 0) brainMask[i] = 1;
-  }
+  const centreData = centreVol.data;
+  const centreBg = estimateVolumeBackground(centreVol);
+  const isBrain = centreBg.known
+    ? (i) => {
+      const v = centreData[i];
+      return Number.isFinite(v) && Math.abs(v - centreBg.value) > centreBg.eps;
+    }
+    : (i) => Number.isFinite(centreData[i]);
   const coregMetrics = {};
   for (const role of roles) {
     const sec = secondaryVolumes[role];
-    if (!sec || sec.data.length !== centreVol.data.length) continue;
+    if (!sec || sec.data.length !== centreData.length) continue;
     coregMetrics[role] = computeSecondaryMetrics({
-      centreData: centreVol.data,
+      centreData,
       secondaryData: sec.data,
       dims: centreVol.dims,
-      brainMask,
+      brainMask: isBrain,
     });
   }
   const { errors, warnings } = evaluateSecondarySequences({ centreSequence, coregMetrics });
