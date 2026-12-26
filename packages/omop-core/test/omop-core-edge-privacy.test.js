@@ -1225,6 +1225,54 @@ test('note-deid redacts labeled national phones and untitled clinician/signature
     assert.equal(scrubClinicalNoteText(`Signed by Tamsin ${cap}`).scrubbed, 'Signed by [REDACTED_NAME]', `Listed surname "${cap}" must not be blocked after "Signed by"`);
   }
 
+  // Adjacent phones, phone+date/time/extension boundaries, 4-token names, comma-honorific, disease-stem vs -oma surnames, Next Of Kin, clinic hours, Dragon
+  const round2RedactCases = [
+    ['Phone: 212 555 0100 646 555 0199', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Phone: 212 555 0100 646 555 0199 312 555 0144', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Phone: 07 5550 1234 0491 570 156', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Phone: 07 5550 1234 0491 570 156 02 5550 9876', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Tel: 07 5550 1234, 0491 570 156, 02 5550 9876', 'Tel: [REDACTED_PHONE], [REDACTED_PHONE], [REDACTED_PHONE]'],
+    ['Tel: 07 5550 1234 / 0491 570 156 / 02 5550 9876', 'Tel: [REDACTED_PHONE] / [REDACTED_PHONE] / [REDACTED_PHONE]'],
+    ['Phone: 212-555-0100 12-5-23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 12-5-23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 5/12/23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 12.05.23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 2023-05-12 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 212-555-0100 09:30 - spoke with patient', 'Phone: [REDACTED_PHONE] 09:30 - spoke with patient'],
+    ['Phone: 07 5550 1234 09:30 - spoke with patient', 'Phone: [REDACTED_PHONE] 09:30 - spoke with patient'],
+    ['Phone: 07 5550 1234 9:30 am callback', 'Phone: [REDACTED_PHONE] 9:30 am callback'],
+    ['Phone: 07 5550 1234 x204', 'Phone: [REDACTED_PHONE] x204'],
+    ['Phone: 07 5550 1234 ext 12', 'Phone: [REDACTED_PHONE] ext 12'],
+    ['Phone: 0810-1640', 'Phone: [REDACTED_PHONE]'],
+    ['Signed by Mary Ann Garcia Lopez, RN', 'Signed by [REDACTED_NAME], RN'],
+    ['Signed by Mary Ann Garcia Lopez reviewed plan', 'Signed by [REDACTED_NAME] reviewed plan'],
+    ['Signed by Mary Ann Garcia Discharge Summary', 'Signed by [REDACTED_NAME] Discharge Summary'],
+    ['John A. Smith Jones, MD', '[REDACTED_NAME], MD'],
+    ['Patient: Jones, Mr J', 'Patient: [REDACTED_NAME]'],
+    ['Dr. Koroma reviewed imaging.', '[REDACTED_NAME] reviewed imaging.'],
+    ['Signed by Aminata Koroma, RN', 'Signed by [REDACTED_NAME], RN'],
+    ['Name: Thoma, Hans', 'Name: [REDACTED_NAME]'],
+    ['Dictated by Carlos DeSouza', 'Dictated by [REDACTED_NAME]'],
+  ];
+  for (const [input, expected] of round2RedactCases) {
+    assert.equal(scrubClinicalNoteText(input).scrubbed, expected, `Failed on "${input}"`);
+  }
+
+  const round2KeepCases = [
+    'Positive Rapid Strep, MD reviewed results.',
+    'Diagnosis: Hodgkin Lymphoma, MD reviewed.',
+    'Basal Carcinoma, MD.',
+    'Consent signed by Next Of Kin (NOK).',
+    'Phone: 0810-1640 Mon-Fri',
+    'Dictated by Dragon NaturallySpeaking.',
+    'Dictated by Dragon Medical One.',
+  ];
+  for (const sentence of round2KeepCases) {
+    const res = scrubClinicalNoteText(sentence);
+    assert.equal(res.phiCount, 0, `False positive on "${sentence}" -> "${res.scrubbed}"`);
+    assert.equal(res.scrubbed, sentence);
+  }
+
   // Linear-time adversarial input guards for labeled phones, bracketed tags, colon-less signatures and credentials
   const t0 = performance.now();
   scrubClinicalNoteText(`Phone${' '.repeat(32000)}x`);

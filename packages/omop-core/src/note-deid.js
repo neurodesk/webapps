@@ -208,8 +208,8 @@ const SURNAME_HYPHEN_SHAPE_RE = /^(\p{Lu}\p{Ll}{2,18})-(\p{Lu}\p{Ll}{2,18})$/u;
 const SURNAME_SUFFIX_SHAPE_RE = /^\p{Lu}\p{Ll}{2,}(?:mann|berg|stein|baum|witz|wicz|wski|wsky|ski|sky|sson|sen|ez|opoulos|akis|idis|enko|chuk|vich|vych|ashvili|idze|escu)$/u;
 const NON_SURNAME_SEN_WORDS = new Set(['arisen', 'chosen', 'essen', 'lessen', 'loosen', 'risen', 'worsen']);
 
-// Clinical and abstract noun endings that surnames virtually never have
-export const CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE = /(?:tion|sion|osis|itis|emia|aemia|ectomy|otomy|ostomy|plasty|graphy|scopy|gram|pathy|uria|pnea|order|ulfate|loride|iosus|ective|ity|ness)$/i;
+// Clinical and abstract noun endings that surnames virtually never have (using explicit disease stems for -oma so real surnames like Koroma/Thoma stay redacted)
+export const CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE = /(?:tion|sion|osis|itis|emia|aemia|ectomy|otomy|ostomy|plasty|graphy|scopy|gram|pathy|uria|pnea|order|ulfate|loride|iosus|ective|ity|ness|(?:carcin|lymph|melan|sarc|aden|gli|mening|blast|myel|neur|ha?emat|fibr|lip|angi|granul|terat|glauc|papill|chondr|oste|leiomy|rhabdomy|schwann|thym|mesotheli|pheochromocyt|insulin|gastrin|prolactin|retinoblast|neuroblast|nephroblast|hepatoblast|cholangiocarcin|osteosarc|liposarc|fibrosarc|angiosarc)oma)$/i;
 
 // Bundled international common surnames (diacritic-stripped lowercase), vetted to exclude clinical/anatomical words
 export const COMMON_SURNAMES = new Set([
@@ -304,12 +304,12 @@ const CLINICAL_ROLE_OR_INSTITUTION_WORDS = new Set([
   'care', 'center', 'centre', 'chart', 'child', 'clinic', 'clinician', 'cm', 'cna', 'committee',
   'consent', 'consultant', 'control', 'coordinator', 'court', 'crna', 'daughter', 'decision',
   'dental', 'dentistry', 'department', 'dept', 'dermatology', 'dictation', 'dietary', 'dietetics',
-  'director', 'do', 'doctor', 'document', 'employer', 'ems', 'emt', 'endocrinology', 'engine',
+  'director', 'do', 'doctor', 'document', 'dragon', 'employer', 'ems', 'emt', 'endocrinology', 'engine',
   'ent', 'facility', 'family', 'father', 'fellow', 'file', 'floor', 'form', 'gastroenterology',
   'geriatrics', 'group', 'guardian', 'guideline', 'guidelines', 'gynaecology', 'gynecology',
   'hematology', 'hospice', 'hospital', 'husband', 'imaging', 'infection', 'insurance', 'insurer',
   'interface', 'intern', 'interpreter', 'kin', 'lab', 'laboratory', 'letter', 'lpn', 'lvn', 'ma',
-  'maker', 'manager', 'md', 'medicine', 'member', 'midwife', 'module', 'mother', 'neonatology',
+  'maker', 'manager', 'md', 'medicine', 'member', 'midwife', 'module', 'mother', 'naturallyspeaking', 'neonatology',
   'nephrology', 'neurology', 'neurosurgery', 'np', 'nurse', 'nursing', 'nutrition', 'observation',
   'obstetrics', 'office', 'oncology', 'ophthalmology', 'optometry', 'order', 'orders',
   'orthopaedics', 'orthopedics', 'ot', 'otolaryngology', 'pa', 'pacu', 'paediatrics', 'palliative',
@@ -352,9 +352,12 @@ const SINGLE_SURNAME_CLINICAL_STOP_WORDS = new Set([
 
 const TRAILING_CREDENTIAL_SRC = 'M\\.?D\\.?|D\\.?O\\.?|R\\.?N\\.?|N\\.?P\\.?|P\\.?A\\.?(?:-C)?|Ph\\.?D\\.?|M\\.?B\\.?B\\.?S\\.?|M\\.?B\\.?Ch\\.?B\\.?|F\\.?R\\.?A\\.?C\\.?[SP]\\.?|D\\.?D\\.?S\\.?|D\\.?M\\.?D\\.?|D\\.?P\\.?M\\.?|Pharm\\.?D\\.?|F\\.?A\\.?C\\.?[SP]\\.?|A\\.?P\\.?R\\.?N\\.?|C\\.?R\\.?N\\.?A\\.?|B\\.?S\\.?N\\.?|M\\.?S\\.?N\\.?|L\\.?P\\.?N\\.?|M\\.?P\\.?H\\.?';
 const AMBIGUOUS_BARE_CREDS = new Set(['MD', 'DO', 'RN', 'NP', 'PA']);
-const AMBIGUOUS_CRED_FOLLOWER_RE = new RegExp(
-  `^(?:$|\\r?\\n|[.,;)(\\/]|-[ \\t]|\\[REDACTED_|[ \\t]+(?:$|\\r?\\n|[.,;)(\\/]|-[ \\t]|\\[REDACTED_|\\d{1,2}:\\d{2}\\b|(?:${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])|(?:reviewed|signed|dictated|attested|[Aa]ttending)\\b))`,
+const AMBIGUOUS_CRED_DELIM_FOLLOWER_RE = new RegExp(
+  `^(?:$|\\r?\\n|[.,;)(\\/]|-[ \\t]|\\[REDACTED_|[ \\t]+(?:$|\\r?\\n|[.,;)(\\/]|-[ \\t]|\\[REDACTED_|\\d{1,2}:\\d{2}\\b|(?:${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])|(?:signed|dictated|attested)\\b))`,
 );
+const AMBIGUOUS_CRED_VERB_FOLLOWER_RE = /^[ \t]+(?:reviewed|[Aa]ttending)\b/;
+const CLINIC_HOURS_RANGE_RE = /^(\d{4})[ \t]*-[ \t]*(\d{4})$/;
+const CLINIC_HOURS_FOLLOWER_RE = /^[ \t]*(?:Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|daily|weekdays?|am|pm)\b/i;
 const FOLLOWING_CREDENTIAL_RE = new RegExp(
   `^(?:,[ \\t]{0,4}|[ \\t]+(?:,[ \\t]{0,4})?)(?:${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`,
 );
@@ -533,7 +536,7 @@ const CREDENTIAL_CLINICAL_STOP_WORDS = new Set([
   'drain', 'drainage', 'dressing', 'drip', 'dyspnea', 'edema', 'effusion', 'embolism', 'emesis', 'erythema',
   'event', 'every', 'failure', 'fall', 'fatigue', 'fecal', 'feeding', 'fibrillation', 'fluid',
   'fracture', 'full', 'gait', 'glucose', 'good', 'guarding', 'headache', 'healing', 'hematoma',
-  'hemoptysis', 'hemorrhage', 'hemoglobin', 'heparin', 'hernia', 'hold', 'hypertension', 'hypotension',
+  'hemoptysis', 'hemorrhage', 'hemoglobin', 'heparin', 'hepatitis', 'hernia', 'hold', 'hypertension', 'hypotension',
   'hypoxia', 'if', 'ileus', 'incision', 'increase', 'infarction', 'infection', 'infusion', 'injury',
   'insulin', 'intact', 'intramuscular', 'intravenous', 'ischemia', 'jaundice', 'lactate', 'lesion',
   'lethargy', 'light', 'line', 'lines', 'loss', 'malaise', 'mass', 'melena', 'mellitus', 'mental',
@@ -547,7 +550,7 @@ const CREDENTIAL_CLINICAL_STOP_WORDS = new Set([
   'stasis', 'stenosis', 'stent', 'stool', 'stop', 'stridor', 'stroke', 'subcutaneous', 'swelling',
   'syncope', 'tachycardia', 'tachypnea', 'tenderness', 'tension', 'three', 'thrombosis', 'thrombus',
   'times', 'tinnitus', 'tissue', 'titrate', 'tone', 'tremor', 'troponin', 'tube', 'twice', 'ulcer',
-  'urine', 'vertigo', 'vision', 'voiding', 'vomiting', 'weakness', 'wheezing', 'wheezes', 'wound',
+  'urine', 'vertigo', 'vision', 'vitamin', 'voiding', 'vomiting', 'weakness', 'wheezing', 'wheezes', 'wound',
   'wounds',
 ]);
 
@@ -639,8 +642,23 @@ const PHI_TEXT_RULES = [
     label: 'Social Security Number',
     severity: 'HIGH',
     token: '[REDACTED_SSN]',
-    // Catches 123-45-6789, 123 45 6789, and labeled undelimited SSN: 123456789 in linear time
-    regex: /\b(?:(?:SSN|Social\s+Security(?:\s+Number)?)(?:\s*[:#-]\s*|\s+)?(?!000|666|9\d\d)\d{3}(?!00)\d{2}(?!0000)\d{4}|(?!000|666|9\d\d)\d{3}([- ])(?!00)\d{2}\1(?!0000)\d{4})\b/gi,
+    // Catches 123-45-6789, 123 45 6789, and labeled undelimited SSN: 123456789 in linear time;
+    // avoids tearing apart adjacent space-separated phone numbers when an unlabeled space-separated
+    // 3-2-4 triple is sandwiched by digits on both sides.
+    customScrub(text) {
+      let matches = 0;
+      const re = /\b(?:(?:SSN|Social\s+Security(?:\s+Number)?)(?:\s*[:#-]\s*|\s+)?(?!000|666|9\d\d)\d{3}(?!00)\d{2}(?!0000)\d{4}|(?!000|666|9\d\d)\d{3}([- ])(?!00)\d{2}\1(?!0000)\d{4})\b/gi;
+      const out = text.replace(re, (match, sep, offset, fullStr) => {
+        if (sep === ' ') {
+          const before = fullStr.slice(Math.max(0, offset - 2), offset);
+          const after = fullStr.slice(offset + match.length, offset + match.length + 2);
+          if (/\d[ \t]$/.test(before) && /^[ \t]\d/.test(after)) return match;
+        }
+        matches += 1;
+        return '[REDACTED_SSN]';
+      });
+      return { text: out, matches };
+    },
   },
   {
     id: 'email',
@@ -743,10 +761,10 @@ const PHI_TEXT_RULES = [
       // +44 (0)20 7946 0958, +1 212 555 0123). Per-group lookaheads preserve trailing calendar dates,
       // decimals ("37.5 C"), ratios ("120/80 mmHg"), percentages ("98 %"), and clinical units ("2 L oxygen",
       // "5 units insulin", "5 g IV", "10 minutes", "98 bpm").
-      const PHONE_GROUP_SPACE_GUARD = '(?!(?:\\d{4}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\\d|3[01])|(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])[-/](?:19|20|21|22)\\d{2}|(?:1[3-9]|2\\d|3[01])[-/](?:0?[1-9]|1[0-2])[-/](?:19|20|21|22)\\d{2}|\\d{1,3}[ \\t]*(?:[lcfgu]|bpm|mmhg|mg|mcg|ug|ml|kg|lb|cm|mm|units?|tabs?|tablets?|caps?|puffs?|drops?|doses?|meq|mmol|iu|cc|dl|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?))\\b|\\d{1,3}[ \\t]*[%°]|\\d{1,3}\\.\\d{1,2}(?![.\\d]))';
+      const PHONE_GROUP_SPACE_GUARD = '(?!(?:\\d{4}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\\d|3[01])|(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])[-/](?:19|20|21|22)\\d{2}|(?:1[3-9]|2\\d|3[01])[-/](?:0?[1-9]|1[0-2])[-/](?:19|20|21|22)\\d{2}|(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\\d|3[01])[-/.]\\d{2}(?![\\d.-])|(?:1[3-9]|2\\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.]\\d{2}(?![\\d.-])|\\d{1,2}:\\d{2}|\\d{1,3}[ \\t]*(?:[lcfgu]|bpm|mmhg|mg|mcg|ug|ml|kg|lb|cm|mm|units?|tabs?|tablets?|caps?|puffs?|drops?|doses?|meq|mmol|iu|cc|dl|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?))\\b|\\d{1,3}[ \\t]*[%°]|\\d{1,3}\\.\\d{1,2}(?![.\\d]))';
       const PHONE_GROUP_PUNCT_GUARD = '(?!(?:\\d{4}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\\d|3[01])|(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\\d|3[01])[-/](?:19|20|21|22)\\d{2}|(?:1[3-9]|2\\d|3[01])[-/](?:0?[1-9]|1[0-2])[-/](?:19|20|21|22)\\d{2})\\b)';
       const intlPhoneRe = new RegExp(
-        `(?<![\\dA-Za-z])\\+[1-9]\\d{0,2}(?:(?:[ \\t]+${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})(?:\\(0\\)\\d{1,6}|\\(?\\d{1,8}\\)?)(?!\\d|\\/\\d)){2,6}(?!\\d)`,
+        `(?<![\\dA-Za-z])\\+[1-9]\\d{0,2}(?:(?:[ \\t]+${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})(?:\\(0\\)\\d{1,6}|\\(?\\d{1,8}\\)?)(?!\\d|\\/\\d|:\\d)){2,6}(?!\\d)`,
         'gi',
       );
       out = out.replace(intlPhoneRe, match => {
@@ -765,22 +783,31 @@ const PHI_TEXT_RULES = [
         count += 1;
         return '[REDACTED_PHONE]';
       });
+      // 2b: Unambiguous 10-digit US/North American numbers run BEFORE labeled national phones so adjacent
+      // space-separated numbers ("Phone: 212 555 0100 646 555 0199") and trailing dates/times ("212-555-0100 12-5-23",
+      // "212-555-0100 09:30") are never merged or partially consumed, while 7-digit local numbers stay after step 3
+      // so leading non-US area codes ("Mobile 0491 570-1567") are redacted as a single number.
+      const usTenDigitRe = /(?<!\d)(?:(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}|[2-9]\d{9})(?!\d)/gi;
+      out = out.replace(usTenDigitRe, () => {
+        count += 1;
+        return '[REDACTED_PHONE]';
+      });
       // 3: Explicitly labeled national phone numbers without "+" (e.g. "Phone: 07 5550 1234", "Tel 030 5550123",
       // "Mobile 0491 570 156", "Phone (home): 07 5550 1234", "Tel: 089 / 4400 0123", "Tel: 07 5550 1234 / 0491 570 156").
-      // Uses a bounded pointer scan after the label so whitespace runs stay strictly O(N), and runs before usPhoneRe
-      // so leading area codes are not stranded.
+      // Uses a bounded pointer scan after the label so whitespace runs stay strictly O(N).
       const phoneLabelRe = /\b((?:Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Cell|Fax|Pager|Ph\.?|Callback|Direct[ \t]+(?:Line|Phone|Tel\.?)|Contact)(?:[ \t]+(?:Phone|Number|Num\.?|No\.?|#))?|Call)(?=[ \t:#/=(;-])/gi;
       const STRONG_PHONE_LABEL_RE = /^(?:Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Fax|Pager)\b/i;
       const BRACKET_TAG_RE = /^\([A-Za-z-]{1,16}\)/;
+      const NEXT_NAT_PHONE_GUARD = '(?!0\\d{1,4}[ \\t]+(?:\\d{3,4}[ \\t]+\\d{3,4}|\\d{5,8})\\b|\\(0\\d{1,4}\\))';
       const labeledNationalRe = new RegExp(
-        `^(?:\\(0\\d{1,4}\\)(?:[ \\t]*${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{3,8}(?!\\d|\\/\\d)|0\\d{1,4}[ \\t]*\\/[ \\t]*\\d{3,9}(?!\\d|\\/\\d)|\\d{2,14}(?!\\d|\\/\\d))(?:(?:[ \\t]+${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{2,8}(?!\\d|\\/\\d)){0,5}(?!\\d)`,
+        `^(?:\\(0\\d{1,4}\\)(?:[ \\t]*${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{3,8}(?!\\d|\\/\\d|:\\d)|0\\d{1,4}[ \\t]*\\/[ \\t]*\\d{3,9}(?!\\d|\\/\\d|:\\d)|\\d{2,14}(?!\\d|\\/\\d|:\\d))(?:(?:[ \\t]+${NEXT_NAT_PHONE_GUARD}${PHONE_GROUP_SPACE_GUARD}|[-.]+${PHONE_GROUP_PUNCT_GUARD})\\d{2,8}(?!\\d|\\/\\d|:\\d)){0,5}(?!\\d)`,
         'i',
       );
       const CALENDAR_DATE_ONLY_RE = /^(?:(?:19|20|21|22)\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])[-/.](?:(?:19|20|21|22)\d{2}|\d{2})|(?:1[3-9]|2\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:(?:19|20|21|22)\d{2}|\d{2}))$/;
       const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:cells?|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|steps?|metres?|meters?|feet|ft|yards?|yds?|laps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*\/[a-zA-Z]*[lL]\b/i;
-      const SECOND_PHONE_SEP_RE = /^(?:[/,][ \t]*|[ \t]+(?:[/,][ \t]*|(?:or|and)[ \t]+))/i;
+      const SECOND_PHONE_SEP_RE = /^(?:[/,][ \t]*|[ \t]+(?:[/,][ \t]*|(?:or|and)[ \t]+)?)/i;
 
-      const matchLabeledNationalAt = (startPos, isStrongColon) => {
+      const matchLabeledNationalAt = (startPos, isStrongColon, { requireZeroNine = false } = {}) => {
         const firstCh = out[startPos];
         if (!(firstCh >= '0' && firstCh <= '9') && !(firstCh === '(' && out[startPos + 1] === '0')) return 0;
         const slice = out.slice(startPos, startPos + 44);
@@ -789,14 +816,26 @@ const PHI_TEXT_RULES = [
         const { end, digits } = trimTrailingPhoneGroups(nm[0]);
         const cand = nm[0].slice(0, end);
         const startsZero = cand.startsWith('0') || cand.startsWith('(0');
-        if (isStrongColon) {
+        if (isStrongColon && !requireZeroNine) {
           const minDigits = startsZero ? (cand.includes('.') ? 8 : 7) : 8;
           if (digits < minDigits || digits > 15) return 0;
         } else {
           if (!startsZero || digits < 9 || digits > 15) return 0;
         }
         if (CALENDAR_DATE_ONLY_RE.test(cand) || isClockTimeDateOrYearSequence(cand)) return 0;
-        if (LABELED_PHONE_UNIT_AFTER_RE.test(out.slice(startPos + end, startPos + end + 24))) return 0;
+        const afterCand = out.slice(startPos + end, startPos + end + 24);
+        const hm = CLINIC_HOURS_RANGE_RE.exec(cand);
+        if (hm) {
+          const h1 = Number(hm[1].slice(0, 2));
+          const m1 = Number(hm[1].slice(2));
+          const h2 = Number(hm[2].slice(0, 2));
+          const m2 = Number(hm[2].slice(2));
+          if (h1 <= 23 && m1 <= 59 && h2 <= 23 && m2 <= 59 && (h1 * 60 + m1) < (h2 * 60 + m2)
+            && CLINIC_HOURS_FOLLOWER_RE.test(afterCand)) {
+            return 0;
+          }
+        }
+        if (LABELED_PHONE_UNIT_AFTER_RE.test(afterCand)) return 0;
         return end;
       };
 
@@ -852,12 +891,18 @@ const PHI_TEXT_RULES = [
             }
           }
           if (matchedAny) {
-            // Also redact up to 2 follow-on numbers separated by "/", ",", "or", or "and"
-            for (let extra = 0; extra < 2; extra += 1) {
+            // Also redact up to 3 follow-on numbers separated by "/", ",", "or", "and", or space (for zero-start >=9-digit numbers)
+            for (let extra = 0; extra < 3; extra += 1) {
               const sepMatch = SECOND_PHONE_SEP_RE.exec(out.slice(cursor, cursor + 12));
               if (!sepMatch) break;
               const nextStart = cursor + sepMatch[0].length;
-              const nextLen = matchLabeledNationalAt(nextStart, isStrongColon);
+              if (out.startsWith('[REDACTED_PHONE]', nextStart)) {
+                chunks.push(out.slice(cursor, nextStart + '[REDACTED_PHONE]'.length));
+                cursor = nextStart + '[REDACTED_PHONE]'.length;
+                continue;
+              }
+              const isBareSpace = /^[ \t]+$/.test(sepMatch[0]);
+              const nextLen = matchLabeledNationalAt(nextStart, isStrongColon, { requireZeroNine: isBareSpace });
               if (nextLen <= 0) break;
               chunks.push(out.slice(cursor, nextStart), '[REDACTED_PHONE]');
               cursor = nextStart + nextLen;
@@ -873,9 +918,9 @@ const PHI_TEXT_RULES = [
           out = chunks.join('');
         }
       }
-      // 4: US/North American and 7-digit local numbers (excluding ranges like "250-1000 mL" or "Lot 345-6789A")
-      const usPhoneRe = /(?<!\d)(?:(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}|[2-9]\d{9}|(?<!-)[2-9]\d{2}-\d{4}(?![-\w])(?!\s*(?:ml|mg|mcg|ug|g|l|cc|units?|iu)\b))(?!\d)/gi;
-      out = out.replace(usPhoneRe, () => {
+      // 4: 7-digit US local numbers (excluding ranges like "250-1000 mL" or "Lot 345-6789A")
+      const usLocalPhoneRe = /(?<!\d)(?<!-)[2-9]\d{2}-\d{4}(?![-\w])(?!\s*(?:ml|mg|mcg|ug|g|l|cc|units?|iu)\b)(?!\d)/gi;
+      out = out.replace(usLocalPhoneRe, () => {
         count += 1;
         return '[REDACTED_PHONE]';
       });
@@ -1233,7 +1278,7 @@ const PHI_TEXT_RULES = [
           const tok2Low = stripDiacritics(tok2).toLowerCase();
           const pairLow = `${tok1Low} ${tok2Low}`;
           const isHeadingColon = nextAfter2 === ':' && (CLINICAL_HEADING_WORDS.has(tok1Low) || CLINICAL_HEADING_WORDS.has(tok2Low));
-          const isHonorificTok = HONORIFIC_TITLES.has(tok1Low) || HONORIFIC_TITLES.has(tok2Low);
+          const isHonorificTok = HONORIFIC_TITLES.has(tok1Low) || (HONORIFIC_TITLES.has(tok2Low) && !tok3);
           const isRoleBlock = colonless && (CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok1Low) || CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok2Low));
           const hasWeakByEvidence = !isWeakColonlessBy
             || COMMON_GIVEN_NAMES.has(tok2Low)
@@ -1304,6 +1349,8 @@ const PHI_TEXT_RULES = [
             const isRoleBlock = colonless && (
               CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok1Low)
               || CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok2Low)
+              || NON_SURNAME_WORDS.has(tok2Low)
+              || (NON_SURNAME_WORDS.has(tok1Low) && !COMMON_GIVEN_NAMES.has(tok1Low))
             );
             const hasByPersonEvidence = tok1.endsWith('.')
               || Boolean(mid)
@@ -1326,14 +1373,15 @@ const PHI_TEXT_RULES = [
               if (isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)) {
                 matchLen = baseFull.length;
                 const firstAllCaps = tok1 === tok1.toUpperCase() && tok1.length >= 2;
-                const restTail = out.slice(prefixEnd + matchLen, prefixEnd + matchLen + 40);
-                const em = trailingNameTokRe.exec(restTail);
-                if (em) {
+                for (let extra = 0; extra < 2; extra += 1) {
+                  const restTail = out.slice(prefixEnd + matchLen, prefixEnd + matchLen + 40);
+                  const em = trailingNameTokRe.exec(restTail);
+                  if (!em) break;
                   const afterExtraPos = prefixEnd + matchLen + em[0].length;
                   const nextAfterExtra = out[afterExtraPos] ?? '';
-                  if (isValidTrailingTok(em[3], firstAllCaps, nextAfterExtra, afterExtraPos)) {
-                    matchLen += em[0].length;
-                  }
+                  const extraLow = stripDiacritics(em[3]).toLowerCase();
+                  if (HONORIFIC_TITLES.has(extraLow) || !isValidTrailingTok(em[3], firstAllCaps, nextAfterExtra, afterExtraPos)) break;
+                  matchLen += em[0].length;
                 }
               } else if (
                 !colonless
@@ -1457,7 +1505,7 @@ const PHI_TEXT_RULES = [
       if (out.includes(',')) {
         const credAnchorRe = new RegExp(`,[ \\t]{0,4}(${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`, 'g');
         const credNameTailRe = new RegExp(
-          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})$`,
+          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})$`,
           'u',
         );
         const credChunks = [];
@@ -1466,9 +1514,15 @@ const PHI_TEXT_RULES = [
         while ((cm = credAnchorRe.exec(out)) !== null) {
           const cred = cm[1];
           const afterCred = out.slice(cm.index + cm[0].length, cm.index + cm[0].length + 28);
+          let needsVerbPersonEvidence = false;
           if (AMBIGUOUS_BARE_CREDS.has(cred)) {
-            if (!AMBIGUOUS_CRED_FOLLOWER_RE.test(afterCred)) continue;
-            if (cred === 'PA' && /^\/(?:lat|lateral|ap|oblique)\b/i.test(afterCred)) continue;
+            if (AMBIGUOUS_CRED_DELIM_FOLLOWER_RE.test(afterCred)) {
+              if (cred === 'PA' && /^\/(?:lat|lateral|ap|oblique)\b/i.test(afterCred)) continue;
+            } else if (AMBIGUOUS_CRED_VERB_FOLLOWER_RE.test(afterCred)) {
+              needsVerbPersonEvidence = true;
+            } else {
+              continue;
+            }
           }
           const winStart = Math.max(credCursor, cm.index - 64);
           let segStart = winStart;
@@ -1482,30 +1536,48 @@ const PHI_TEXT_RULES = [
           const segment = out.slice(segStart, cm.index);
           const nm = credNameTailRe.exec(segment);
           if (!nm) continue;
-          const [, tok1, tok2, particle, tok3] = nm;
+          const [, tok0, tok1, tok2, particle, tok3] = nm;
           const tok2IsInit = tok2.endsWith('.');
           const tok2Low = stripDiacritics(tok2).toLowerCase();
           const tok3Low = stripDiacritics(tok3).toLowerCase();
           if (HONORIFIC_TITLES.has(tok3Low) || isClinicalAcronym(tok3) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok3Low)) continue;
           if (!tok2IsInit) {
             if (HONORIFIC_TITLES.has(tok2Low) || isClinicalAcronym(tok2) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok2Low)) continue;
-            if (CLINICAL_HEADING_PHRASES.has(`${tok2Low} ${tok3Low}`)) continue;
+            const pairLow = `${tok2Low} ${tok3Low}`;
+            if (CLINICAL_HEADING_PHRASES.has(pairLow) || CLINICAL_EPONYM_PAIRS.has(pairLow)) continue;
           }
-          const hasCredPersonEvidence = tok2IsInit
-            || COMMON_GIVEN_NAMES.has(tok2Low)
-            || hasSurnameEvidence(tok3, Boolean(particle), '');
-          if (!hasCredPersonEvidence && (CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok2Low) || CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok3Low))) {
-            continue;
-          }
-          let nameStartInSeg = nm.index + (nm[0].startsWith(tok1 || tok2) ? 0 : 1);
+          const tok0Valid = Boolean(tok0 && !tok0.endsWith('.') && !HONORIFIC_TITLES.has(stripDiacritics(tok0).toLowerCase()) && !isClinicalAcronym(tok0) && !CREDENTIAL_CLINICAL_STOP_WORDS.has(stripDiacritics(tok0).toLowerCase()));
+          let keepTok1 = false;
+          let keepTok0 = false;
           if (tok1) {
             const tok1IsInit = tok1.endsWith('.');
             const tok1Low = stripDiacritics(tok1).toLowerCase();
-            const keepTok1 = (tok1IsInit ? tok2IsInit : (!HONORIFIC_TITLES.has(tok1Low) && !isClinicalAcronym(tok1) && !CREDENTIAL_CLINICAL_STOP_WORDS.has(tok1Low)));
-            if (!keepTok1) {
-              const afterTok1 = nm[0].indexOf(tok2, (nm[0].startsWith(tok1) ? 0 : 1) + tok1.length);
-              if (afterTok1 >= 0) nameStartInSeg = nm.index + afterTok1;
-            }
+            keepTok1 = tok1IsInit
+              ? (tok2IsInit || tok0Valid)
+              : (!HONORIFIC_TITLES.has(tok1Low) && !isClinicalAcronym(tok1) && !CREDENTIAL_CLINICAL_STOP_WORDS.has(tok1Low));
+            keepTok0 = keepTok1 && tok0Valid;
+          }
+          const hasCredPersonEvidence = tok2IsInit
+            || (keepTok1 && tok1.endsWith('.'))
+            || COMMON_GIVEN_NAMES.has(tok2Low)
+            || (keepTok1 && COMMON_GIVEN_NAMES.has(stripDiacritics(tok1).toLowerCase()))
+            || (keepTok0 && COMMON_GIVEN_NAMES.has(stripDiacritics(tok0).toLowerCase()))
+            || hasSurnameEvidence(tok3, Boolean(particle), '');
+          if (needsVerbPersonEvidence && !hasCredPersonEvidence) continue;
+          if (!hasCredPersonEvidence && (CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok2Low) || CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok3Low))) {
+            continue;
+          }
+          const firstMatchedTok = tok0 || tok1 || tok2;
+          let nameStartInSeg = nm.index + (nm[0].startsWith(firstMatchedTok) ? 0 : 1);
+          if (tok0 && !keepTok0) {
+            const pos0End = (nm[0].startsWith(tok0) ? 0 : 1) + tok0.length;
+            const targetTok = keepTok1 ? tok1 : tok2;
+            const nextIdx = nm[0].indexOf(targetTok, pos0End);
+            if (nextIdx >= 0) nameStartInSeg = nm.index + nextIdx;
+          } else if (!tok0 && tok1 && !keepTok1) {
+            const pos1End = (nm[0].startsWith(tok1) ? 0 : 1) + tok1.length;
+            const nextIdx = nm[0].indexOf(tok2, pos1End);
+            if (nextIdx >= 0) nameStartInSeg = nm.index + nextIdx;
           }
           const absStart = segStart + nameStartInSeg;
           if (absStart < credCursor || absStart >= cm.index) continue;
