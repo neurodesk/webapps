@@ -198,8 +198,12 @@ export async function analyze(inputs, params) {
   if (result.voxelSummary.exclusionCounts.saturated > 0) {
     summaryParts.push(`${result.voxelSummary.exclusionCounts.saturated} saturated`);
   }
+  if (result.warnings?.length) {
+    summaryParts.push(result.warnings.join(" "));
+  }
 
   if (warnings.length) summaryParts.push(warnings.join(" "));
+  const allWarnings = [...warnings, ...(result.warnings ?? [])];
 
   return {
     tables: {
@@ -217,7 +221,7 @@ export async function analyze(inputs, params) {
       totalDurationS: result.timing.totalDurationS,
       voxelSummary: result.voxelSummary,
       roiCurveFits: result.roiResults.map((r) => ({ label: r.label, ...r.roiCurveFit })),
-      ...(warnings.length ? { warnings } : {}),
+      ...(allWarnings.length ? { warnings: allWarnings } : {}),
     },
     note: summaryParts.join(" · "),
   };

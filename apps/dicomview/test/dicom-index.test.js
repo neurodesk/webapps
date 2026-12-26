@@ -229,3 +229,36 @@ test('text, JSON, NIfTI and JPEG files are skipped after one prefix read', async
   assert.deepEqual(skipped.map(({ reason }) => reason), Array(4).fill('not a DICOM file'));
   for (const { file, read } of others) assert.ok(read.bytes <= PREFIX_BYTES, `${file.name} read ${read.bytes} bytes`);
 });
+
+test('an Explicit VR Big Endian series is indexed cleanly', async () => {
+  const explicitBE = (group, element, vr, value) => {
+    let payload = Buffer.isBuffer(value) ? value : Buffer.from(value, 'latin1');
+    if (payload.length % 2 === 1) payload = Buffer.concat([payload, Buffer.from([vr === 'UI' ? 0 : 0x20])]);
+    const longVr = vr === 'OW' || vr === 'OB' || vr === 'SQ' || vr === 'UN';
+    const head = Buffer.alloc(longVr ? 12 : 8);
+    head.writeUInt16BE(group, 0);
+    head.writeUInt16BE(element, 2);
+    head.write(vr, 4, 'ascii');
+    if (longVr) head.writeUInt32BE(payload.length, 8);
+    else head.writeUInt16BE(payload.length, 6);
+    return Buffer.concat([head, payload]);
+  };
+  const u16BE = (n) => {
+    const b = Buffer.alloc(2);
+    b.writeUInt16BE(n, 0);
+    return b;
+  };
+  const buffer = dicomFile('1.2.840.10008.1.2.2', [
+    explicitBE(0x0008, 0x0060, 'CS', 'MR'),
+    explicitBE(0x0008, 0x103e, 'LO', 'BE_T1'),
+    explicitBE(0x0020, 0x000e, 'UI', '1.2.840.555.9'),
+    explicitBE(0x0020, 0x0011, 'IS', '5'),
+    explicitBE(0x0028, 0x0010, 'US', u16BE(256)),
+    explicitBE(0x0028, 0x0011, 'US', u16BE(192)),
+    explicitBE(0x7fe0, 0x0010, 'OW', Buffer.alloc(4)),
+  ]);
+  const { series, skipped } = await indexFiles([toFile({ name: 'be.dcm', buffer })]);
+  assert.deepEqual(skipped, []);
+  assert.equal(series.length, 1);
+  assert.deepEqual([series[0].uid, series[0].number, series[0].modality, series[0].rows, series[0].cols], ['1.2.840.555.9', 5, 'MR', 256, 192]);
+});

@@ -94,6 +94,19 @@ test("qMRLab masked example parity, mode switching, B1+ requirement, and Undo co
   await expect(page.locator('#resultList [data-stage="mwf_pct"]')).toHaveCount(1);
   await expect(page.locator('#resultList [data-stage="alpha_deg"]')).toHaveCount(0);
 
+  // Page-drop another primary scan over the loaded masked example -> clears example mask ->
+  // Undo restores BOTH the example primary scan and the example ROI mask.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(352)], "subj_ex_replace_mese.nii", { type: "application/octet-stream" }));
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  });
+  await expect(page.locator("#imageFiles")).toContainText("subj_ex_replace_mese.nii");
+  await expect(page.locator("#maskFiles")).toBeHidden();
+  await page.locator(".nd-status-undo").click();
+  await expect(page.locator("#imageFiles")).toContainText("qmrlab_32echo_mwf.nii.gz");
+  await expect(page.locator("#maskFiles")).toContainText("qmrlab_32echo_mask.nii.gz");
+
   // Drop Subject A directly onto #imageSlot (field drop, not picker!), add B1+ & mask in EPG+B1+ mode,
   // then page-drop Subject B -> stale B1+ & mask clear + Run disables -> Undo restores Subject A + B1+ + mask!
   await page.evaluate(() => {

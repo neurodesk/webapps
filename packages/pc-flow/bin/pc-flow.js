@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { analyzePcFlow } from '../src/index.js';
 import {
   assertAlignedCompanion,
+  assertAlignedInPlaneCompanion,
   assertSafeReportPath,
   readNifti4d,
   validateIntegerLabels,
@@ -236,7 +237,7 @@ try {
   const [nx, ny, nz] = phaseVol.dims;
   const nt = phaseVol.frames;
   if (nz !== 1) {
-    throw new Error(`2D cine PC-MRI requires a single slice (dim[3]=1, got ${nz}).`);
+    throw new Error(`Phase series must be a single-slice 2D cine volume (dim[3]=1, got ${nz}).`);
   }
   if (nt < 4) {
     throw new Error(`2D cine PC-MRI requires at least 4 cardiac frames (got ${nt}).`);
@@ -257,8 +258,19 @@ try {
   let isDynamicRoi = false;
   if (maskPath) {
     const maskVol = readNifti4d(await readFile(maskPath), { asFloat64: true, allowUnitless: true });
-    assertAlignedCompanion(phaseVol, maskVol, 'ROI mask', { allowFrames: '3d-or-match' });
-    isDynamicRoi = maskVol.frames === nt;
+    if (maskVol.frames === 1 && maskVol.dims[2] > 1) {
+      if (maskVol.dims[2] === nt) {
+        assertAlignedInPlaneCompanion(phaseVol, maskVol, 'ROI mask');
+        isDynamicRoi = true;
+      } else {
+        throw new Error(
+          `ROI mask has ${maskVol.dims[2]} slices/frames on dim[3] (with dim[4]=1), which neither is a single-slice static ROI (dim[3]=1) nor matches the phase series frame count (${nt}).`,
+        );
+      }
+    } else {
+      assertAlignedCompanion(phaseVol, maskVol, 'ROI mask', { allowFrames: '3d-or-match' });
+      isDynamicRoi = maskVol.frames === nt;
+    }
     roiMask = validateIntegerLabels(maskVol.data, 'ROI mask');
   }
 

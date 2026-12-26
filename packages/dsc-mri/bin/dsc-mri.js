@@ -279,8 +279,21 @@ try {
     }
 
     const sidecar = await readDscSidecar(imgPath);
+    const teAssumed = explicitTeMs === null && !sidecar?.teMs;
+    const trAssumed = explicitTrSec === null && !sidecar?.trSec && !vol.headerTrSec;
     const teMs = explicitTeMs ?? sidecar?.teMs ?? 45;
     const trSec = explicitTrSec ?? sidecar?.trSec ?? vol.headerTrSec ?? 2.0;
+    const cliWarnings = [];
+    if (teAssumed) {
+      const msg = 'No --te-ms or BIDS sidecar EchoTime found; assumed default 45 ms. Confirm this matches your acquisition.';
+      cliWarnings.push(msg);
+      console.error(`Warning: ${msg}`);
+    }
+    if (trAssumed) {
+      const msg = 'No --tr-sec, BIDS sidecar RepetitionTime, or NIfTI header TR found; assumed default 2.0 s. Confirm this matches your acquisition.';
+      cliWarnings.push(msg);
+      console.error(`Warning: ${msg}`);
+    }
     const deconvolutionMethod = values.deconvolution ?? 'oSVD';
     const leakageCorrection = values['leakage-correction'] ?? 'bsw';
     const baselineMode = values['baseline-mode'] ?? 'auto';
@@ -379,6 +392,7 @@ try {
         aifVoxelCount,
       },
       summary: res.summary,
+      ...(cliWarnings.length ? { warnings: cliWarnings } : {}),
     };
     const provPath = join(outAbs, `${stem}_provenance.json`);
     await writeFile(provPath, `${JSON.stringify(provenance, null, 2)}\n`, 'utf8');

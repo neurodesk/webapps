@@ -241,16 +241,22 @@ export const REASON_LABELS = Object.freeze({
   "defacing-failed": "defacing failed",
   "defacing-unchanged": "defacing removed too little of the image",
   "defacing-geometry": "defacing changed the image grid unexpectedly",
+  "defacing-datatype": "defacing changed the image data type unexpectedly",
   "undefaced-not-allowed": "it has no defacing and undefaced export is not allowed",
   "residual-identifier": "an original identifier remained in the output",
   "unsafe-source": "burned-in text, incomplete header or unsupported modality",
   "unsupported-suffix": "the converter made an image type that has no output name",
+  "unequal-slice-spacing": "missing or unequal slices in source series",
   "invalid-sidecar": "its metadata could not be scrubbed",
 });
 
 /** Why a series was not saved, from the run's result row. Never holds a value from the source. */
 export function failureReason(result) {
-  return REASON_LABELS[result?.reasonCode] ?? (result?.status === "blocked" ? REASON_LABELS["residual-identifier"] : "processing failed");
+  const base = REASON_LABELS[result?.reasonCode] ?? (result?.status === "blocked" ? REASON_LABELS["residual-identifier"] : "processing failed");
+  if (result?.reasonCode === "residual-identifier" && result?.residualFields?.length) {
+    return `${base} (${result.residualFields.join(", ")})`;
+  }
+  return base;
 }
 
 // Reasons the study reader skips a file, for the technical log.
@@ -265,11 +271,19 @@ export const SKIP_LABELS = Object.freeze({
 
 export const skipLabel = reason => SKIP_LABELS[reason] ?? "not used";
 
-/** What the run did to one saved series: fields removed, sequence words kept, and a face left in. */
+const NOTE_LABELS = Object.freeze({
+  "dropped-roi-overlay": "ROI overlay omitted",
+  "used-tilt-corrected-image": "tilt-corrected image used",
+});
+
+/** What the run did to one saved series: fields removed, sequence words kept, converter adjustments, and a face left in. */
 function scrubSummary(result) {
   const count = result.removedCount ?? 0;
   const parts = [`${count} field${count === 1 ? "" : "s"} removed`];
   if (result.keptFreeTextTokens?.length) parts.push(`kept: ${result.keptFreeTextTokens.join(", ")}`);
+  for (const note of result.notes ?? []) {
+    if (NOTE_LABELS[note]) parts.push(NOTE_LABELS[note]);
+  }
   if (result.defaced === false) parts.push("undefaced");
   return parts.join(" · ");
 }

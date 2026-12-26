@@ -23,6 +23,8 @@ export function parseSidecarJson(text) {
 
   function parseString() {
     const start = pos;
+    let sanitized = '';
+    let chunkStart = start;
     pos++; // opening quote
     while (pos < len) {
       const ch = text.charCodeAt(pos);
@@ -30,9 +32,14 @@ export function parseSidecarJson(text) {
         pos += 2;
       } else if (ch === 0x22) { // closing quote
         pos++;
-        return JSON.parse(text.slice(start, pos));
+        const raw = sanitized ? sanitized + text.slice(chunkStart, pos) : text.slice(start, pos);
+        return JSON.parse(raw);
       } else if (ch < 0x20) {
-        throw new SyntaxError('Unescaped control character in JSON string.');
+        // dcm2niix copies ISO 2022 escape bytes (e.g. ESC 0x1B) unescaped into sidecar strings.
+        // Escape control bytes in-place so the sidecar parses and all identifiers are still harvested.
+        sanitized += text.slice(chunkStart, pos) + `\\u${ch.toString(16).padStart(4, '0')}`;
+        pos++;
+        chunkStart = pos;
       } else {
         pos++;
       }

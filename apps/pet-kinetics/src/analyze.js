@@ -165,9 +165,13 @@ export async function analyze({ pet, labels, timing }, params) {
   if (result.model === "PatlakRef") {
     summaryParts.push("Assumes irreversible trapping.");
   }
+  if (result.warnings?.length) {
+    summaryParts.push(result.warnings.join(" "));
+  }
 
   const warnings = volumeWarnings([grid, atlas]);
   if (warnings.length) summaryParts.push(warnings.join(" "));
+  const allWarnings = [...warnings, ...(result.warnings ?? [])];
 
   return {
     tables: {
@@ -188,7 +192,7 @@ export async function analyze({ pet, labels, timing }, params) {
       frames: result.timing.frames,
       totalDurationMin: result.timing.totalDurationMin,
       voxelSummary: result.voxelSummary,
-      ...(warnings.length ? { warnings } : {}),
+      ...(allWarnings.length ? { warnings: allWarnings } : {}),
     },
     note: summaryParts.join(" · "),
   };

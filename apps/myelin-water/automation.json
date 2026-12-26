@@ -63,7 +63,6 @@
         },
         "echoSpacingMs": {
           "type": "number",
-          "default": 6,
           "minimum": 0.5,
           "maximum": 500,
           "description": "Inter-echo spacing Delta TE (ms); assumes TE_k = k * Delta TE"

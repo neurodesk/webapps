@@ -106,3 +106,17 @@ test('CSV export neutralizes spreadsheet formula prefixes in untrusted DICOM tag
   assert.match(csv, /"\(0020,4000\)",ImageComments,LT,"'@HYPERLINK\(""https:\/\/example\.test""\)",0,false/);
   assert.match(csv, /"\(0008,1030\)",StudyDescription,LO,'\t=1\+1,0,false/);
 });
+
+test('Explicit VR Big Endian UN-wrapped numeric elements decode using big-endian byte order', async () => {
+  const unHead = Buffer.alloc(12);
+  unHead.writeUInt16BE(0x0028, 0);
+  unHead.writeUInt16BE(0x0107, 2);
+  unHead.write('UN', 4, 'ascii');
+  unHead.writeUInt32BE(2, 8);
+  const val = Buffer.alloc(2);
+  val.writeUInt16BE(507, 0);
+  const beFile = dicomFile('1.2.840.10008.1.2.2', [Buffer.concat([unHead, val])]);
+  const byTag = new Map((await rows(beFile)).map((row) => [row.tag, row]));
+  assert.equal(byTag.get('(0002,0010)').value, '1.2.840.10008.1.2.2');
+  assert.equal(byTag.get('(0028,0107)').value, '507');
+});

@@ -428,7 +428,8 @@ export function createAnalysis({
     exampleControl.setDisabled(busy);
     for (const key of Object.keys(operation.parameters)) $(key).disabled = busy;
     const runBtn = $("runButton");
-    runBtn.disabled = busy || imports.size > 0 || missing.length > 0;
+    const validatingCompanions = $("inputSection")?.dataset?.companionValidationPending === "1";
+    runBtn.disabled = busy || imports.size > 0 || missing.length > 0 || validatingCompanions;
     if (missing.length) {
       runBtn.title = "Choose " + missing[0];
     } else {
@@ -590,6 +591,7 @@ export function createAnalysis({
     if (clear) clear.onclick = () => setFiles(Promise.resolve([]));
   }
   $("exampleControl").append(exampleControl);
+  $("inputSection")?.addEventListener("nd-companion-validation-settled", () => sync());
   $("taskSection").addEventListener("input", () => {
     invalidate();
     if (!loadError || Object.keys(inputs).length) {
@@ -598,7 +600,39 @@ export function createAnalysis({
     sync();
     void showInputPreview({ allowTable: false });
   });
+  let runStarting = false;
+  async function awaitCompanionValidation(signal) {
+    while ($("inputSection")?.__ndCompanionValidationPromise) {
+      const pending = $("inputSection").__ndCompanionValidationPromise;
+      if (signal) {
+        await new Promise((resolve, reject) => {
+          if (signal.aborted) {
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+            return;
+          }
+          const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+          signal.addEventListener("abort", onAbort, { once: true });
+          pending.finally(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          });
+        });
+      } else {
+        await pending;
+      }
+      signal?.throwIfAborted();
+      if (controller) throw new Error("An analysis is in progress.");
+    }
+  }
   async function run(request = {}) {
+    if (controller || runStarting) throw new Error("An analysis is in progress.");
+    request.signal?.throwIfAborted();
+    runStarting = true;
+    try {
+      await awaitCompanionValidation(request.signal);
+    } finally {
+      runStarting = false;
+    }
     if (controller) throw new Error("An analysis is in progress.");
     request.signal?.throwIfAborted();
     generation++;

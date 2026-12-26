@@ -9,6 +9,7 @@
 import type { WorkerRequest, WorkerResponse, ProgressPayload } from './workerTypes';
 import { loadPyodide as loadPyodideModule, type PyodideInterface } from 'pyodide';
 import { DICOMPARE_VERSION } from '../version';
+import { SHARED_FUNCTIONAL_GROUPS_PATCH } from './sharedFunctionalGroupsPatch';
 
 // Use the official Pyodide types
 type PyodideInstance = PyodideInterface;
@@ -212,6 +213,7 @@ print("[Worker] dicompare modules imported successfully")
   }
 
   await pyodide.runPythonAsync(installCode);
+  await pyodide.runPythonAsync(SHARED_FUNCTIONAL_GROUPS_PATCH);
 
   reportProgress('Finalizing...', 90);
 
