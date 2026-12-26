@@ -106,7 +106,7 @@
         "description": "Brain metastasis segmentation on native or BraTS/SRI24 T1c MRI",
         "selfCheck": {
           "args": ["self-check"],
-          "minFreeRamMiB": 6144
+          "minFreeRamMiB": 9216
         },
         "invocation": {
           "args": ["{input:t1c}", "{output_dir}", "--offline", "--threads", "{threads}", "--report", "{report}"],
