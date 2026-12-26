@@ -1,6 +1,6 @@
 # Photo Follow-up
 
-Compare calibrated wound and lesion areas across visits. Load PNG or JPEG photos and a CSV with file, visit, lesion, x, y, radius and px_per_mm. Coordinates and radius are in pixels. Leave px_per_mm blank for pixel counts without physical changes. Review each threshold overlay. Research use only.
+Compare calibrated wound and lesion areas across visits. Load PNG or JPEG photos and a CSV with file, visit, lesion, x, y, radius and px_per_mm. Coordinates and radius are in pixels. Visits follow numeric, date, or CSV row order, with the first visit as baseline. Leave px_per_mm blank for pixel counts without physical changes. Review each threshold overlay. Research use only.
 
 ## Try it
 

@@ -1,6 +1,16 @@
 import { decodeRasterImage, probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { writeTiffStack } from "@neurodesk/webapp-components/file-io/tiff";
-import { records, number, ordered, table } from "@neurodesk/analysis-workspace/tables";
+import { orderVisits, records, number, ordered, table } from "@neurodesk/analysis-workspace/tables";
+
+const ORDER_LABELS = {
+  numeric: "numeric order",
+  "iso-date": "ISO date order",
+  date: "date order",
+  template: "numbered label order",
+  phase: "clinical stage order",
+  sequence: "within-lesion row order",
+  file: "CSV row order",
+};
 
 export function measure(image, row, mode, threshold, mark) {
   const { width, height, data } = image;
@@ -31,8 +41,24 @@ export async function analyze({ photos, visits }, { mode, threshold }) {
   const files = ordered(photos);
   const regions = new Map(files.map((f) => [f.name, []]));
   const lesions = new Map();
-  const order = new Intl.Collator("en", { numeric: true });
-  rows.sort((a, b) => order.compare(a.visit, b.visit));
+  const uniqueVisits = [];
+  const seenVisits = new Set();
+  const lesionSequences = new Map();
+  for (const row of rows) {
+    if (row.visit && !seenVisits.has(row.visit)) {
+      seenVisits.add(row.visit);
+      uniqueVisits.push(row.visit);
+    }
+    if (row.lesion && row.visit) {
+      if (!lesionSequences.has(row.lesion)) lesionSequences.set(row.lesion, []);
+      lesionSequences.get(row.lesion).push(row.visit);
+    }
+  }
+  const { visits: orderedVisits, method: orderMethod, warning: orderWarning } = orderVisits(uniqueVisits, {
+    sequences: [...lesionSequences.values()],
+  });
+  const visitRank = new Map(orderedVisits.map((v, i) => [v, i]));
+  rows.sort((a, b) => (visitRank.get(a.visit) ?? 0) - (visitRank.get(b.visit) ?? 0));
   for (const row of rows) {
     if (!row.visit || !row.lesion || !regions.has(row.file))
       throw new Error("Check visit and lesion names and attach " + row.file);
@@ -79,7 +105,10 @@ export async function analyze({ photos, visits }, { mode, threshold }) {
   const metrics = [];
   for (const r of rows) {
     const l = lesions.get(r.lesion);
-    if (!("baseline" in l)) l.baseline = r.area;
+    if (!("baseline" in l)) {
+      l.baseline = r.area;
+      l.baselineVisit = r.visit;
+    }
     const comparable = l.baseline !== null && r.area !== null;
     metrics.push([
       r.lesion,
@@ -94,6 +123,7 @@ export async function analyze({ photos, visits }, { mode, threshold }) {
     changes.push([
       r.lesion,
       r.visit,
+      l.baselineVisit,
       l.baseline,
       r.area,
       comparable ? r.area - l.baseline : null,
@@ -127,7 +157,7 @@ export async function analyze({ photos, visits }, { mode, threshold }) {
       },
       changes: table(
         "Changes by lesion",
-        ["lesion", "visit", "baseline_mm2", "area_mm2", "change_mm2", "change_pct"],
+        ["lesion", "visit", "baseline_visit", "baseline_mm2", "area_mm2", "change_mm2", "change_pct"],
         changes
       ),
     },
@@ -139,8 +169,21 @@ export async function analyze({ photos, visits }, { mode, threshold }) {
         preview: { data, background, labels: true, dims: [width, height, files.length] },
       },
     },
-    note: uncalibrated.size
-      ? "Missing scale. Pixel counts depend on magnification and cannot establish physical change."
-      : "Review the overlay for each photo. TIFF planes use filename order and top-left alignment.",
+    details: {
+      visitOrder: orderedVisits,
+      visitOrderMethod: orderMethod,
+      baselineVisit: orderedVisits[0] ?? null,
+    },
+    note: [
+      orderedVisits.length > 1
+        ? "Baseline: " + orderedVisits[0] + " (" + (ORDER_LABELS[orderMethod] ?? orderMethod) + ")."
+        : null,
+      orderWarning,
+      uncalibrated.size
+        ? "Missing scale. Pixel counts depend on magnification and cannot establish physical change."
+        : "Review the overlay for each photo. TIFF planes use filename order and top-left alignment.",
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }
