@@ -5,11 +5,52 @@
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { gunzipSync } from "node:zlib";
+import { crc32, gunzipSync } from "node:zlib";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
-const { zipSync } = createRequire(new URL("../../../packages/brkraw/package.json", import.meta.url))("fflate");
+function buildStoredZip(files) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const [name, data] of Object.entries(files)) {
+    const nameBytes = Buffer.from(name, "utf8");
+    const utf8Flag = nameBytes.length !== name.length ? 0x0800 : 0;
+    const body = Buffer.from(data);
+    const sum = crc32(body) >>> 0;
+    const local = Buffer.alloc(30 + nameBytes.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    if (utf8Flag) local.writeUInt16LE(utf8Flag, 6);
+    local.writeUInt32LE(sum, 14);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(body.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    nameBytes.copy(local, 30);
+    localParts.push(local, body);
+
+    const central = Buffer.alloc(46 + nameBytes.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    if (utf8Flag) central.writeUInt16LE(utf8Flag, 8);
+    central.writeUInt32LE(sum, 16);
+    central.writeUInt32LE(body.length, 20);
+    central.writeUInt32LE(body.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    nameBytes.copy(central, 46);
+    centralParts.push(central);
+    offset += local.length + body.length;
+  }
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(centralParts.length, 8);
+  eocd.writeUInt16LE(centralParts.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, centralBuf, eocd]);
+}
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const primaryExample = examples.find((e) => e.id === "unc-pv6-phantom") ?? examples[0];
@@ -243,12 +284,12 @@ test("cancelling a study switch restores Study 1 for Convert, and a 0-convertibl
   };
 
   // Study 1 has 2 scans (6, 7) with voxel value 111; Study 2 has 1 scan (12) with 222; Study 3 has 1 spectroscopic-only scan (30).
-  const multiZip = Buffer.from(zipSync({
+  const multiZip = buildStoredZip({
     ...makeScan("study1/", 6, 111, false),
     ...makeScan("study1/", 7, 111, false),
     ...makeScan("study2/", 12, 222, false),
     ...makeScan("study3/", 30, 333, true),
-  }));
+  });
 
   await page.goto("./");
   await page.locator("#studyInput").setInputFiles({
@@ -258,6 +299,9 @@ test("cancelling a study switch restores Study 1 for Convert, and a 0-convertibl
   });
   await expect(page.locator("#studySelect")).toBeVisible({ timeout: 30000 });
   await expect(page.locator("#studySelect")).toHaveValue("0");
+  await expect(page.locator("#studyWarning")).toBeVisible();
+  await expect(page.locator("#studyWarning")).toContainText("3 Bruker studies");
+  await expect(page.locator("#studyWarning")).toContainText("loaded study 1 of 3");
   await expect(page.locator("#runButton")).toBeEnabled();
   const study1ScanVal = await page.locator("#scanSelect").inputValue();
   expect(study1ScanVal).toMatch(/^(6|7):1$/);
@@ -281,8 +325,10 @@ test("cancelling a study switch restores Study 1 for Convert, and a 0-convertibl
   await page.locator("#cancelButton").click();
   await expect(page.locator("#statusText")).toHaveText("Loading cancelled");
 
-  // Selector, scan list, and Convert must all be restored to Study 1, and Convert must emit Study 1 voxels (111).
+  // Selector, warning, scan list, and Convert must all be restored to Study 1, and Convert must emit Study 1 voxels (111).
   await expect(page.locator("#studySelect")).toHaveValue("0");
+  await expect(page.locator("#studyWarning")).toBeVisible();
+  await expect(page.locator("#studyWarning")).toContainText("loaded study 1 of 3");
   await expect(page.locator("#scanSelect")).toHaveValue(study1ScanVal);
   await expect(page.locator("#runButton")).toBeEnabled();
 
