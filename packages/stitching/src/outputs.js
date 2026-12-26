@@ -97,7 +97,16 @@ export function summarise(result) {
   };
 }
 
+/** Plain-language warning when tiles did not link into one connected mosaic, else null. */
+export function unlinkedWarning(summary) {
+  if (!summary.unlinkedGroups) return null;
+  const groups = summary.unlinkedGroups === 1 ? "1 tile group was" : `${summary.unlinkedGroups} tile groups were`;
+  return `Warning: ${groups} not linked (${summary.used}/${summary.links} pairs used) and kept layout positions; check the grid order or overlap`;
+}
+
 export function provenance({ app, names, dims, dtype, pixelSize, settings, approximate, result, fused, timings }) {
+  const summary = summarise(result);
+  const warning = unlinkedWarning(summary);
   return {
     app: { id: app.id, version: app.version },
     method: {
@@ -107,7 +116,8 @@ export function provenance({ app, names, dims, dtype, pixelSize, settings, appro
     },
     input: { tiles: names.length, dims, sampleType: dtype, pixelSizeMicrometres: pixelSize },
     settings,
-    summary: summarise(result),
+    summary,
+    ...(warning ? { warnings: [warning] } : {}),
     tiles: names.map((name, k) => ({ name, layout: approximate[k], registered: result.positions[k] })),
     fused: { shape: fused.shape, originPixels: fused.origin },
     timings,

@@ -144,6 +144,8 @@ function clearOutputs() {
   outputs = {};
   shown = null;
   results.render();
+  $("runWarning").textContent = "";
+  $("runWarning").hidden = true;
   $("outputSection").open = false;
 }
 
@@ -309,19 +311,26 @@ async function analyse(signal, settings = formSettings()) {
     if (result.files.regions) next.regions = { description: `Regions · ${result.regionRows} rows`, file: csv(result.files.regions, names.regions), viewable: false };
     current.throwIfAborted();
     outputs = next;
+    const warnings = result.warnings ?? [];
+    if (warnings.length) {
+      $("runWarning").textContent = warnings.join(" ");
+      $("runWarning").hidden = false;
+      for (const w of warnings) log.log(w, "warning", "analysis");
+    }
     await show(next.sample, overlayOf(next.labels ? "labels" : next.candidates ? "candidates" : "sample"));
     results.render(next);
     $("outputSection").open = true;
     const seconds = (performance.now() - started) / 1000;
     if (settings.detect) log.log(`${result.candidateCount} cell candidates${result.assignedCandidates !== null && result.assignedCandidates !== undefined ? `, ${result.assignedCandidates} inside atlas regions` : ""}`, "info", "analysis");
     if (result.matrix) log.log(`Affine (sample to atlas, RAS):\n${result.matrix.trim()}`, "info", "technical");
-    const summary = settings.register ? `Registered to the Allen atlas${settings.detect ? ` · ${result.candidateCount} candidates` : ""}` : `${result.candidateCount} cell candidates`;
-    log.log(`${summary} in ${seconds.toFixed(0)} s`, "info", "analysis");
+    const baseSummary = settings.register ? `Registered to the Allen atlas${settings.detect ? ` · ${result.candidateCount} candidates` : ""}` : `${result.candidateCount} cell candidates`;
+    const summary = warnings.length ? `${baseSummary} · ${warnings[0]}` : baseSummary;
+    log.log(`${summary} in ${seconds.toFixed(0)} s`, warnings.length ? "warning" : "info", "analysis");
     progress.end(summary);
     status(summary);
     return {
       artifacts: Object.entries(next).map(([role, value]) => ({ role, file: value.file })),
-      provenance: { ...settings, seconds: Number(seconds.toFixed(1)), candidateCount: result.candidateCount, gridShape: result.gridShape },
+      provenance: { ...settings, seconds: Number(seconds.toFixed(1)), candidateCount: result.candidateCount, gridShape: result.gridShape, ...(warnings.length ? { warnings } : {}) },
     };
   } catch (error) {
     progress.reset();

@@ -169,6 +169,7 @@ export function analyzeFrapTable(rawTable, options = {}) {
         headers: parsed.headers,
         numericColumns: parsed.numericColumns,
         timeUnit: parsed.timeUnit,
+        timeUnitExplicit: parsed.timeUnitExplicit,
         columns: parsed.columns,
       },
     },
