@@ -23,7 +23,7 @@ export function defineFileField(view = globalThis.window) {
         this.#label,
         files => this.#emit(files),
         this.ownerDocument,
-        () => this.disabled || this.#input.matches(':disabled') || Boolean(this.closest('[inert]')),
+        () => this.disabled || this.#input.matches(':disabled') || Boolean(this.closest('[inert], dialog:not([open])')),
       );
     }
 

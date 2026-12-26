@@ -216,12 +216,13 @@ export function cancelDropReason(doc) {
 export function observeInputUnavailable(doc, input, isUnavailable, onUnavailable) {
   const Observer = doc?.defaultView?.MutationObserver;
   if (!Observer || !input) return () => {};
+  const ancestors = new Set();
   const observer = new Observer(records => {
     const becameUnavailable = isUnavailable() || records.some(record => {
       if (record.type === 'childList') {
         return [...record.removedNodes].some(node => node === input || node.contains?.(input));
       }
-      if (record.type !== 'attributes') return false;
+      if (record.type !== 'attributes' || !ancestors.has(record.target)) return false;
       if (record.attributeName === 'disabled') {
         return record.oldValue === null && (record.target === input || record.target.tagName === 'FIELDSET');
       }
@@ -237,6 +238,7 @@ export function observeInputUnavailable(doc, input, isUnavailable, onUnavailable
   const attrOptions = { attributes: true, attributeOldValue: true, attributeFilter: ['disabled', 'inert', 'open'] };
   let observedBody = false;
   for (let node = input; node && node.nodeType === 1; node = node.parentElement) {
+    ancestors.add(node);
     if (node === doc.body) {
       observedBody = true;
       observer.observe(node, { ...attrOptions, childList: true, subtree: true });

@@ -10,7 +10,7 @@ import {
 } from './pageDrop.js';
 
 function defaultDisabled(target) {
-  if (target?.closest?.('[inert]')) return true;
+  if (target?.closest?.('[inert], dialog:not([open])')) return true;
   const inputs = target?.matches?.('input[type="file"]')
     ? [target]
     : [...(target?.querySelectorAll?.('input[type="file"]') ?? [])];
@@ -29,7 +29,7 @@ function hasDroppedFiles(transfer, names) {
 /** Route a field's own drops through its file picker's normal change handler. */
 export function bindFileInputDrop(input, onError) {
   const doc = input.ownerDocument;
-  const disabled = () => !input.isConnected || input.matches(':disabled') || input.closest('[inert]');
+  const disabled = () => !input.isConnected || input.matches(':disabled') || Boolean(input.closest('[inert], dialog:not([open])'));
   let revision = 0;
   let replacementRevision = 0;
   let pendingDrop = null;

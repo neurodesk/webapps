@@ -972,3 +972,30 @@ test('overlapping bindFileInputDrop drops disconnect the earlier MutationObserve
   await finishFirst();
   await finishSecond();
 });
+
+test('unrelated attribute mutations do not cancel pending drops, and closing a dialog cancels field drops', async t => {
+  const { window, input, deferredDrop } = dropSession(
+    '<input type="file" data-neurodesk-input="image"><fieldset id="other"></fieldset><div id="sibling"></div><dialog id="unrelated"></dialog>', t,
+  );
+  const { statusText } = withStatusAndLog(window);
+
+  const finishPage = deferredDrop('still-valid.nii');
+  window.document.getElementById('other').disabled = true;
+  window.document.getElementById('sibling').setAttribute('inert', '');
+  window.document.getElementById('unrelated').setAttribute('open', '');
+  await finishPage();
+  assert.deepEqual([...input.files].map(f => f.name), ['still-valid.nii']);
+  assert.equal(statusText.textContent, 'Ready');
+
+  const fieldSession = dropSession(
+    '<dialog open><label class="nd-file" data-test-drop><input type="file" data-neurodesk-input="image" /></label></dialog>', t,
+  );
+  const fieldUi = withStatusAndLog(fieldSession.window);
+  const fieldBinding = bindFileInputDrop(fieldSession.input, assert.fail);
+  t.after(() => fieldBinding.destroy());
+  const finishField = fieldSession.deferredDrop('closed-field.dcm');
+  fieldSession.window.document.querySelector('dialog').removeAttribute('open');
+  await finishField();
+  assert.deepEqual([...fieldSession.input.files], []);
+  assert.equal(fieldUi.statusText.textContent, 'closed-field.dcm was not loaded: this input is currently unavailable');
+});
