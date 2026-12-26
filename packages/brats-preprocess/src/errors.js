@@ -30,16 +30,17 @@ export function classifyErrorReason(error) {
       'inflate',
       'zlib',
       'incorrect header',
-      'unexpected end',
       'corrupt',
       'compressed data',
       'decompression',
-      'truncated',
-      'incomplete',
     ])
     || (raw.includes('invalid') && raw.includes('block'))
+    || (raw.includes('unexpected end') && !raw.includes('nifti'))
   ) {
     return 'damaged gzip';
+  }
+  if (hasAny(raw, ['truncated', 'incomplete', 'unexpected end'])) {
+    return 'file is incomplete or damaged';
   }
   if (hasAny(raw, ['data type', 'datatype'])) {
     return 'unsupported data type';
@@ -48,7 +49,7 @@ export function classifyErrorReason(error) {
     return 'wrong dimensions';
   }
   if (
-    hasAny(raw, ['magic', 'sizeof_hdr', 'invalid image size'])
+    hasAny(raw, ['magic', 'sizeof_hdr', 'invalid image size', 'choose a valid nifti', 'must be a nifti'])
     || (raw.includes('nifti') && (raw.includes('not') || raw.includes('invalid')))
     || (raw.includes('header') && raw.includes('too short'))
   ) {

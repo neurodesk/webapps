@@ -154,7 +154,27 @@ export function estimateVolumeBackground(volume) {
     data[idx(nx - 1, ny - 1, nz - 1)],
   ];
 
-  // Find dominant corner value cluster (immune to 1-2 noisy corner voxels).
+  // Strict bypass uniformity check, independent of the background consensus: all 8 corners
+  // must be finite, within eps of the first corner, and span at most eps across all pairs
+  // (preventing +0.8*eps / -0.8*eps around 0 from passing by triangle inequality).
+  const firstCorner = corners[0];
+  let cornerMin = Infinity;
+  let cornerMax = -Infinity;
+  let allCornersFinite = Number.isFinite(firstCorner);
+  for (let i = 0; i < corners.length; i++) {
+    const c = corners[i];
+    if (!Number.isFinite(c)) {
+      allCornersFinite = false;
+      break;
+    }
+    if (c < cornerMin) cornerMin = c;
+    if (c > cornerMax) cornerMax = c;
+  }
+  const cornersUniform = allCornersFinite
+    && corners.every((v) => Math.abs(v - firstCorner) <= eps)
+    && (cornerMax - cornerMin) <= eps;
+
+  // Find dominant corner value cluster (immune to 1-2 noisy corner voxels) for coverage QC.
   let candidate = null;
   let bestCount = 0;
   for (let i = 0; i < corners.length; i++) {
@@ -170,7 +190,6 @@ export function estimateVolumeBackground(volume) {
       candidate = ci;
     }
   }
-  const cornersUniform = bestCount === 8;
   if (bestCount < 6 || candidate === null) {
     return {
       known: false,

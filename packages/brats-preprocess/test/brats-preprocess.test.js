@@ -1178,4 +1178,55 @@ test('border error classifier hides third-party filenames while keeping UserFaci
   const alignErr = new PreprocessingAlignmentError('Alignment failed: brain mask outside SRI24.');
   assert.equal(alignErr.userFacing, true);
   assert.equal(formatBorderError('T1c', 'segmentation failed', alignErr), alignErr.message);
+
+  // Truncated uncompressed .nii must report "file is incomplete or damaged" (not "damaged gzip"),
+  // and an invalid tiny file ("Choose a valid NIfTI...") must report "not NIfTI" (not "other").
+  assert.equal(
+    classifyErrorReason(new Error('The NIfTI voxel data is truncated or has an invalid vox_offset.')),
+    'file is incomplete or damaged',
+  );
+  assert.equal(
+    classifyErrorReason(new Error('Choose a valid NIfTI-1 or NIfTI-2 image (.nii or .nii.gz).')),
+    'not NIfTI',
+  );
+  const fullNii = encodeNiftiVolume({ data: new Float32Array(8 * 8 * 8), dims: [8, 8, 8], affine: SRI24_AFFINE }, 'ok');
+  const truncatedNii = fullNii.subarray(0, 352 + 64);
+  assert.throws(
+    () => readNativeNifti(truncatedNii, { label: 'T1c' }),
+    (err) => err instanceof UserFacingError
+      && err.message.includes('file is incomplete or damaged')
+      && !err.message.includes('damaged gzip'),
+  );
+  assert.throws(
+    () => readNativeNifti(Uint8Array.from([1, 2, 3, 4]), { label: 'T1c' }),
+    (err) => err instanceof UserFacingError
+      && err.message.includes('not NIfTI')
+      && !err.message.includes('(other)'),
+  );
+});
+
+test('strict cornersUniform rejects +0.0008 / -0.0008 opposite corners with six zero corners from auto bypass', () => {
+  const base = makeCanonicalBrainVolume();
+  // Scale to span = 100 so eps = 1e-5 * 100 = 0.001; +0.0008 and -0.0008 are each within eps
+  // of 0, yet differ from each other by 0.0016 > eps, so strict bypass must NOT fire.
+  let maxV = 0;
+  for (let i = 0; i < base.data.length; i++) if (base.data[i] > maxV) maxV = base.data[i];
+  const scale = 100 / maxV;
+  const [nx, ny, nz] = base.dims;
+  const idx = (x, y, z) => x + nx * (y + ny * z);
+
+  for (const [posIdx, negIdx] of [
+    [idx(0, 0, 0), idx(nx - 1, ny - 1, nz - 1)],
+    [idx(nx - 1, 0, 0), idx(0, ny - 1, 0)],
+  ]) {
+    const data = Float32Array.from(base.data, (v) => v * scale);
+    data[posIdx] = 0.0008;
+    data[negIdx] = -0.0008;
+    const vol = { data, dims: base.dims, affine: base.affine };
+    const skull = inspectSkullState(vol);
+    assert.equal(skull.cornersClean, false);
+    assert.equal(skull.looksSkullStripped, false);
+    const decision = decidePreprocessing({ volumes: { t1c: vol }, mode: 'auto' });
+    assert.equal(decision.run, true, 'opposite +/-0.0008 corners must not bypass preprocessing in auto mode');
+  }
 });
