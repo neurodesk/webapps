@@ -36,6 +36,7 @@ Differences from fastprep.py:
 - Opposite-PE (PEPOLAR) EPI pairs use the existing sdc PyHySCO solver instead of Python's SuCor. Invalid pairs get SynthSR SDC when
   `--synthsr` allows it.
 - Only single-file NIfTI-1 (`.nii`, `.nii.gz`) inputs are accepted.
+- Images whose BIDS suffix has no required sidecar keys (such as `T1w`) are accepted without a JSON sidecar, matching BIDS where anatomical sidecars are recommended rather than required.
 - BOLD `RepetitionTime` must be a positive finite JSON number. Discovery rejects strings, nulls and
   non-positive values before preprocessing. Reports escape metadata at the HTML boundary.
 - `commands.sh` starts each invocation with an `export` line of the tool environment.

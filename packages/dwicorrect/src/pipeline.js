@@ -222,3 +222,148 @@ export function fieldmapSidecar({ pe, readout, reverse, version }) {
     GeneratedBy: [{ Name: 'dwicorrect', Version: version, CodeURL: 'https://github.com/neurodesk/webapps' }],
   };
 }
+
+export function shellLeaveOneOutCorrelations(data, voxels, frames, bvals, mask) {
+  const shells = shellOf(bvals);
+  const byShell = new Map();
+  for (let v = 0; v < frames; v += 1) {
+    if (shells[v] > 0) {
+      if (!byShell.has(shells[v])) byShell.set(shells[v], []);
+      byShell.get(shells[v]).push(v);
+    }
+  }
+  const indices = [];
+  for (let i = 0; i < voxels; i += 1) if (!mask || mask[i]) indices.push(i);
+  const n = indices.length;
+  const out = new Map();
+  if (n < 2) return out;
+  for (const [shell, vols] of byShell) {
+    if (vols.length < 4) continue;
+    const sum = new Float64Array(n);
+    for (const v of vols) {
+      const off = v * voxels;
+      for (let k = 0; k < n; k += 1) sum[k] += data[off + indices[k]];
+    }
+    const denomCount = vols.length - 1;
+    for (const v of vols) {
+      const off = v * voxels;
+      let meanX = 0;
+      let meanY = 0;
+      for (let k = 0; k < n; k += 1) {
+        const x = data[off + indices[k]];
+        const y = (sum[k] - x) / denomCount;
+        meanX += x;
+        meanY += y;
+      }
+      meanX /= n;
+      meanY /= n;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      for (let k = 0; k < n; k += 1) {
+        const dx = data[off + indices[k]] - meanX;
+        const dy = (sum[k] - data[off + indices[k]]) / denomCount - meanY;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      }
+      const r = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0;
+      out.set(v, { volume: v, shell, r });
+    }
+  }
+  return out;
+}
+
+export function describeGridDifference(entry, dwi) {
+  if (!entry.dims || !dwi.dims) return 'grid differs from DWI';
+  if (entry.dims.join() !== dwi.dims.join()) {
+    return `dimensions ${entry.dims.join('×')} differ from DWI ${dwi.dims.join('×')}; resample to the DWI grid`;
+  }
+  if (!entry.affine || !dwi.affine) return 'affine differs from DWI; resample to the DWI grid';
+  const world = (a, [i, j, k]) => [
+    a[0][0] * i + a[0][1] * j + a[0][2] * k + a[0][3],
+    a[1][0] * i + a[1][1] * j + a[1][2] * k + a[1][3],
+    a[2][0] * i + a[2][1] * j + a[2][2] * k + a[2][3],
+  ];
+  let maxCornerMm = 0;
+  for (const i of [0, Math.max(0, dwi.dims[0] - 1)]) {
+    for (const j of [0, Math.max(0, dwi.dims[1] - 1)]) {
+      for (const k of [0, Math.max(0, dwi.dims[2] - 1)]) {
+        const p = world(entry.affine, [i, j, k]);
+        const q = world(dwi.affine, [i, j, k]);
+        const distance = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        if (distance > maxCornerMm) maxCornerMm = distance;
+      }
+    }
+  }
+  let maxAngleDeg = 0;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const n1 = Math.hypot(entry.affine[0][axis], entry.affine[1][axis], entry.affine[2][axis]);
+    const n2 = Math.hypot(dwi.affine[0][axis], dwi.affine[1][axis], dwi.affine[2][axis]);
+    if (n1 > 0 && n2 > 0) {
+      const dot = (entry.affine[0][axis] * dwi.affine[0][axis] + entry.affine[1][axis] * dwi.affine[1][axis] + entry.affine[2][axis] * dwi.affine[2][axis]) / (n1 * n2);
+      const angle = (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
+      if (angle > maxAngleDeg) maxAngleDeg = angle;
+    }
+  }
+  const parts = [];
+  if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}°`);
+  const cornerText = maxCornerMm >= 0.1
+    ? maxCornerMm.toFixed(1)
+    : maxCornerMm >= 0.01
+      ? maxCornerMm.toFixed(2)
+      : maxCornerMm > 0
+        ? maxCornerMm.toFixed(3)
+        : '0';
+  parts.push(`up to ${cornerText} mm`);
+  return `grid differs from DWI (${parts.join(', ')}); resample to the DWI grid`;
+}
+
+export function medianOf(sorted) {
+  if (!sorted.length) return 0;
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+export function assessCorrectionAlignment({ before, after, voxels, frames, bvals, mask, parametersText }) {
+  const beforeMap = before ? shellLeaveOneOutCorrelations(before, voxels, frames, bvals, mask) : new Map();
+  const afterMap = shellLeaveOneOutCorrelations(after, voxels, frames, bvals, mask);
+  const byShell = new Map();
+  for (const entry of afterMap.values()) {
+    if (!byShell.has(entry.shell)) byShell.set(entry.shell, []);
+    byShell.get(entry.shell).push(entry);
+  }
+  const poorVolumes = [];
+  const degradedVolumes = [];
+  let minAfterR = 1;
+  for (const entries of byShell.values()) {
+    const sorted = entries.map((e) => e.r).sort((a, b) => a - b);
+    const median = medianOf(sorted);
+    for (const entry of entries) {
+      if (entry.r < minAfterR) minAfterR = entry.r;
+      const rBefore = beforeMap.get(entry.volume)?.r;
+      if (rBefore !== undefined && entry.r < rBefore - 0.02) {
+        degradedVolumes.push({ volume: entry.volume + 1, rBefore, rAfter: entry.r });
+      } else if (entry.r < 0.90 && median - entry.r > 0.06) {
+        poorVolumes.push({ volume: entry.volume + 1, rAfter: entry.r, median });
+      }
+    }
+  }
+  const rows = table(parametersText);
+  const maxRotationDeg = rows.reduce(
+    (max, row) => Math.max(max, ...row.slice(3, 6).map((rad) => Math.abs((rad * 180) / Math.PI))),
+    0,
+  );
+  const warnings = [];
+  if (degradedVolumes.length) {
+    const list = degradedVolumes.slice(0, 5).map((v) => `#${v.volume} (r ${v.rBefore.toFixed(2)}->${v.rAfter.toFixed(2)})`).join(', ');
+    const more = degradedVolumes.length > 5 ? ` and ${degradedVolumes.length - 5} more` : '';
+    warnings.push(`Possible residual misalignment: ${degradedVolumes.length} volume${degradedVolumes.length === 1 ? '' : 's'} correlated worse with the shell mean after correction (${list}${more}).`);
+  }
+  if (poorVolumes.length) {
+    const list = poorVolumes.slice(0, 5).map((v) => `#${v.volume} (r=${v.rAfter.toFixed(2)})`).join(', ');
+    const more = poorVolumes.length > 5 ? ` and ${poorVolumes.length - 5} more` : '';
+    warnings.push(`Possible residual misalignment: ${poorVolumes.length} volume${poorVolumes.length === 1 ? ' disagrees' : 's disagree'} with the rest of the shell after correction (${list}${more}).`);
+  }
+  return { warnings, degradedVolumes, poorVolumes, minAfterR, maxRotationDeg };
+}

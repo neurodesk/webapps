@@ -21,7 +21,7 @@ export const SOFTWARE = Object.freeze({
 export const INTERPOLATION = "BSpline";
 
 const METHOD_DESCRIPTIONS = Object.freeze({
-  nifreeze: "NiFreeze 3bcfb00 rules (b0 volumes b <= 50 not registered; b-vectors rotated by inv(A) inv(M) A, %.6f)",
+  nifreeze: "NiFreeze 3bcfb00 rules (b0 volumes b <= 50 not registered; b-vectors rotated in FSL frame using direction cosines with x-flip when det(A) > 0, renormalised, %.6f)",
   shoreline: "QSIPrep 26.1.1 SHORELine rules (b0 volumes b < 100; b-vectors rotated by the inverse affine, renormalised, %.8f)",
 });
 

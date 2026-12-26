@@ -231,7 +231,7 @@ pub async fn discover<H: Host>(
         let (ents, suffix) = parse_name(file_name(rel))?;
         let hdr = nifti::read(h, &path).await?;
         let meta = sc.metadata(rel).await?;
-        if meta.is_empty() {
+        if meta.is_empty() && !required(&suffix).is_empty() {
             return Err(format!("missing JSON sidecar: {path}"));
         }
         let missing: Vec<&str> = required(&suffix)
@@ -1097,5 +1097,118 @@ mod tests {
         assert_eq!(pe_words(&las, "j-"), "anterior-to-posterior");
         assert_eq!(pe_words(&las, "j"), "posterior-to-anterior");
         assert_eq!(pe_words(&las, "i"), "right-to-left");
+    }
+
+    #[test]
+    fn discover_allows_t1w_without_sidecar_and_still_requires_bold_sidecar() {
+        use crate::host::{Exit, Host, Stat, Step};
+
+        struct MemHost(BTreeMap<String, Vec<u8>>);
+        impl Host for MemHost {
+            async fn run(&self, _: &Step) -> Result<Exit, String> {
+                Err("unused".into())
+            }
+            async fn read_range(&self, path: &str, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+                let bytes = self.0.get(path).ok_or_else(|| format!("missing {path}"))?;
+                let start = (offset as usize).min(bytes.len());
+                let end = start.saturating_add(len).min(bytes.len());
+                Ok(bytes[start..end].to_vec())
+            }
+            async fn read_text(&self, path: &str, limit: usize) -> Result<String, String> {
+                let bytes = self.0.get(path).ok_or_else(|| format!("missing {path}"))?;
+                if bytes.len() > limit {
+                    return Err(format!("{path} too large"));
+                }
+                String::from_utf8(bytes.clone()).map_err(|e| e.to_string())
+            }
+            async fn write(&self, _: &str, _: &[u8]) -> Result<(), String> {
+                Ok(())
+            }
+            async fn append(&self, _: &str, _: &[u8]) -> Result<(), String> {
+                Ok(())
+            }
+            fn exists(&self, path: &str) -> bool {
+                self.0.contains_key(path)
+            }
+            fn stat(&self, path: &str) -> Option<Stat> {
+                self.0.get(path).map(|b| (b.len() as u64, 0))
+            }
+            fn list(&self, dir: &str) -> Vec<String> {
+                let prefix = format!("{dir}/");
+                self.0
+                    .keys()
+                    .filter_map(|k| k.strip_prefix(&prefix).map(String::from))
+                    .collect()
+            }
+            fn mkdirs(&self, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn remove(&self, _: &str) {}
+            fn rename(&self, _: &str, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn copy(&self, _: &str, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn now(&self) -> f64 {
+                0.0
+            }
+            fn local_time(&self) -> String {
+                "2026-01-01 00:00".into()
+            }
+            fn log(&self, _: &str) {}
+        }
+
+        fn minimal_nifti(dims: [i16; 4]) -> Vec<u8> {
+            let mut b = vec![0u8; 352];
+            b[0..4].copy_from_slice(&348i32.to_le_bytes());
+            let ndim: i16 = if dims[3] > 1 { 4 } else { 3 };
+            for (i, d) in [ndim, dims[0], dims[1], dims[2], dims[3], 1, 1, 1]
+                .iter()
+                .enumerate()
+            {
+                b[40 + 2 * i..42 + 2 * i].copy_from_slice(&d.to_le_bytes());
+            }
+            b[70..72].copy_from_slice(&16i16.to_le_bytes());
+            b[72..74].copy_from_slice(&32i16.to_le_bytes());
+            for i in 0..8 {
+                b[76 + 4 * i..80 + 4 * i].copy_from_slice(&1f32.to_le_bytes());
+            }
+            b[108..112].copy_from_slice(&352f32.to_le_bytes());
+            b[344..348].copy_from_slice(b"n+1\0");
+            b
+        }
+
+        let mut files = BTreeMap::new();
+        files.insert(
+            "/bids/dataset_description.json".into(),
+            br#"{"Name":"ds","BIDSVersion":"1.9.0"}"#.to_vec(),
+        );
+        files.insert(
+            "/bids/task-rest_bold.json".into(),
+            br#"{"RepetitionTime":2.0,"TaskName":"rest"}"#.to_vec(),
+        );
+        files.insert(
+            "/bids/sub-01/anat/sub-01_T1w.nii".into(),
+            minimal_nifti([8, 8, 8, 1]),
+        );
+        files.insert(
+            "/bids/sub-01/func/sub-01_task-rest_bold.nii".into(),
+            minimal_nifti([8, 8, 8, 10]),
+        );
+        let host = MemHost(files.clone());
+        let subjects = crate::block_on(discover(&host, "/bids", &[])).unwrap();
+        assert_eq!(subjects.len(), 1);
+        assert_eq!(subjects[0].anat.len(), 1);
+        assert!(subjects[0].anat[0].meta.is_empty());
+        assert_eq!(subjects[0].func.len(), 1);
+
+        // Removing the BOLD sidecar must still fail because BOLD has required keys.
+        files.remove("/bids/task-rest_bold.json");
+        let missing_bold = MemHost(files);
+        let err = crate::block_on(discover(&missing_bold, "/bids", &[]))
+            .err()
+            .expect("missing BOLD sidecar should fail");
+        assert!(err.contains("missing JSON sidecar"), "{err}");
     }
 }

@@ -74,6 +74,45 @@ test("b0 rules and b-vector rotation of each method", () => {
   assert.throws(() => hmc.b0Flags("fsl", bvals, bvecs), /Unknown head-motion method/);
 });
 
+test("nifreeze b-vector rotation matches FSL convention for RAS storage and anisotropic voxels", () => {
+  // 6-degree rotation about RAS y (and z), stored as an ITK LPS transform M_lps = L * M_ras * L.
+  const deg = (d) => (d * Math.PI) / 180;
+  const [cy, sy] = [Math.cos(deg(6)), Math.sin(deg(6))];
+  const [cz, sz] = [Math.cos(deg(4)), Math.sin(deg(4))];
+  // RAS rotation R = Rz(4) * Ry(6), converted to LPS via L = diag(-1, -1, 1).
+  const rRas = [
+    [cz * cy, -sz, cz * sy],
+    [sz * cy, cz, sz * sy],
+    [-sy, 0, cy],
+  ];
+  const l = [-1, -1, 1];
+  const mLps = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => l[i] * rRas[i][j] * l[j]));
+  const rot = { parameters: [...mLps, 0, 0, 0], fixed: [0, 0, 0] };
+  const bvals = [0, 1200, 1200];
+  const bvecs = [
+    [0, 1 / Math.sqrt(3), 0.6],
+    [0, 1 / Math.sqrt(3), 0],
+    [0, 1 / Math.sqrt(3), 0.8],
+  ];
+  const lasIso = [[-2.5, 0, 0, 0], [0, 2.5, 0, 0], [0, 0, 2.5, 0], [0, 0, 0, 1]];
+  const rasIso = [[2.5, 0, 0, 0], [0, 2.5, 0, 0], [0, 0, 2.5, 0], [0, 0, 0, 1]];
+  const lasAniso = [[-2.5, 0, 0, 0], [0, 2.5, 0, 0], [0, 0, 5.0, 0], [0, 0, 0, 1]];
+  const rasAniso = [[2.5, 0, 0, 0], [0, 2.5, 0, 0], [0, 0, 5.0, 0], [0, 0, 0, 1]];
+
+  const parse = (text) => text.trim().split("\n").map((row) => row.split(" ").map(Number));
+  const ref = parse(hmc.rotateGradients("nifreeze", bvals, bvecs, [IDENTITY, rot, rot], lasIso).bvec);
+  for (const [label, affine] of [["rasIso", rasIso], ["lasAniso", lasAniso], ["rasAniso", rasAniso]]) {
+    const got = parse(hmc.rotateGradients("nifreeze", bvals, bvecs, [IDENTITY, rot, rot], affine).bvec);
+    for (let v = 1; v < 3; v++) {
+      const norm = Math.hypot(got[0][v], got[1][v], got[2][v]);
+      assert.ok(Math.abs(norm - 1) < 1e-5, `${label} vol ${v} norm ${norm}`);
+      for (let axis = 0; axis < 3; axis++) {
+        assert.ok(Math.abs(got[axis][v] - ref[axis][v]) < 2e-6, `${label} vol ${v} axis ${axis}: ${got[axis][v]} vs ${ref[axis][v]}`);
+      }
+    }
+  }
+});
+
 test("advanced_clip writes float volumes in place and leaves integer volumes", () => {
   const dims = [5, 4, 3];
   const values = Array.from({ length: 60 }, (_, i) => ((i * 37) % 23) * 10);

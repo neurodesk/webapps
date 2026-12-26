@@ -173,6 +173,54 @@ export function voxelSizes(affine) {
   return [0, 1, 2].map((j) => Math.hypot(affine[0][j], affine[1][j], affine[2][j]));
 }
 
+/**
+ * Largest physical distance (mm) across the 8 volume corners and largest axis angle difference
+ * (degrees) between two affines on the same matrix size.
+ */
+export function affineMismatch(dims, affine1, affine2) {
+  const world = (a, [i, j, k]) => [
+    a[0][0] * i + a[0][1] * j + a[0][2] * k + a[0][3],
+    a[1][0] * i + a[1][1] * j + a[1][2] * k + a[1][3],
+    a[2][0] * i + a[2][1] * j + a[2][2] * k + a[2][3],
+  ];
+  let maxCornerMm = 0;
+  for (const i of [0, Math.max(0, dims[0] - 1)]) {
+    for (const j of [0, Math.max(0, dims[1] - 1)]) {
+      for (const k of [0, Math.max(0, dims[2] - 1)]) {
+        const p = world(affine1, [i, j, k]);
+        const q = world(affine2, [i, j, k]);
+        const distance = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        if (distance > maxCornerMm) maxCornerMm = distance;
+      }
+    }
+  }
+  let maxAngleDeg = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const n1 = Math.hypot(affine1[0][axis], affine1[1][axis], affine1[2][axis]);
+    const n2 = Math.hypot(affine2[0][axis], affine2[1][axis], affine2[2][axis]);
+    if (n1 > 0 && n2 > 0) {
+      const dot = (affine1[0][axis] * affine2[0][axis] + affine1[1][axis] * affine2[1][axis] + affine1[2][axis] * affine2[2][axis]) / (n1 * n2);
+      const angle = (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
+      if (angle > maxAngleDeg) maxAngleDeg = angle;
+    }
+  }
+  return { maxCornerMm, maxAngleDeg };
+}
+
+const formatDistanceMm = (mm) => (mm >= 0.1 ? mm.toFixed(1) : mm >= 0.01 ? mm.toFixed(2) : mm > 0 ? mm.toFixed(3) : "0");
+
+/** Human-readable explanation when two pair images do not share one spatial grid. */
+export function describeGridMismatch(first, second) {
+  if (first.dims.join() !== second.dims.join()) {
+    return `The images have different dimensions (${first.dims.join("×")} and ${second.dims.join("×")}); resample one onto the other's grid first.`;
+  }
+  const { maxCornerMm, maxAngleDeg } = affineMismatch(first.dims, first.affine, second.affine);
+  const parts = [];
+  if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}° orientation offset`);
+  parts.push(`up to ${formatDistanceMm(maxCornerMm)} mm at the grid corners`);
+  return `The images share matrix size (${first.dims.join("×")}) but their affines differ (${parts.join(", ")}); resample one onto the other's grid first.`;
+}
+
 /** BIDS stem of an image name, without its suffix and any desc entity. */
 export function bidsStem(fileName) {
   const base = fileName.replace(/\.nii(\.gz)?$/i, "");

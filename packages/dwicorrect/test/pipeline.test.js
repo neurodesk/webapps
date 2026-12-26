@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   acqpRow,
+  assessCorrectionAlignment,
   confoundsTsv,
   defaultSettings,
+  describeGridDifference,
   describeSeries,
   meanB0Data,
+  medianOf,
   outputNames,
   readGradients,
   shorelineArgs,
@@ -50,4 +53,31 @@ test('acqpRow flips x when affine determinant is positive and meanB0Data average
   const tsv = confoundsTsv({ parameters: '0.1 0.2 0.3 0.01 0.02 0.03\n', movementRms: '0.5 0.1\n', outlierMap: null });
   assert.match(tsv, /^trans_x\ttrans_y\t/);
   assert.match(tsv, /0\.100000\t0\.200000\t0\.300000/);
+});
+
+test('medianOf and assessCorrectionAlignment use the true even-shell median and describeGridDifference reports tilted grids', () => {
+  assert.ok(Math.abs(medianOf([0.8, 0.8, 0.8, 0.9, 0.9, 0.9]) - 0.85) < 1e-12);
+  assert.equal(medianOf([0.7, 0.85, 0.95]), 0.85);
+
+  const voxels = 64;
+  const frames = 7;
+  const bvals = [0, 1200, 1200, 1200, 1200, 1200, 1200];
+  const mask = new Uint8Array(voxels).fill(1);
+  const a = Float32Array.from({ length: voxels }, (_, i) => Math.sin(i * 0.7) * 100 + 200);
+  const b = Float32Array.from({ length: voxels }, (_, i) => a[i] + Math.cos(i * 1.9) * 115 + Math.sin(i * 3.1) * 40);
+  const data = new Float32Array(voxels * frames);
+  data.set(a, 0);
+  for (let v = 1; v <= 3; v += 1) data.set(a, v * voxels);
+  for (let v = 4; v <= 6; v += 1) data.set(b, v * voxels);
+  const res = assessCorrectionAlignment({ before: data, after: data, voxels, frames, bvals, mask, parametersText: '' });
+  assert.deepEqual(res.warnings, []);
+
+  const dims = [96, 96, 60];
+  const a1 = [[2, 0, 0, -96], [0, 2, 0, -96], [0, 0, 2, -60], [0, 0, 0, 1]];
+  const rad = (0.6 * Math.PI) / 180;
+  const [c, s] = [Math.cos(rad), Math.sin(rad)];
+  const a2 = [[2, 0, 0, -96], [0, 2 * c, -2 * s, -96], [0, 2 * s, 2 * c, -60], [0, 0, 0, 1]];
+  const reason = describeGridDifference({ dims, affine: a2 }, { dims, affine: a1 });
+  assert.match(reason, /0\.6°/);
+  assert.match(reason, /resample to the DWI grid/);
 });
