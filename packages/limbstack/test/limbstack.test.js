@@ -628,6 +628,23 @@ test("arm muscle masks, bilateral MuscleMap L/R ROIs, generic integer labels, an
   assert.ok(Math.abs(m.dtiCoveragePct - 50) < 1e-6, `expected 50% coverage, got ${m.dtiCoveragePct}`);
 });
 
+test("one looping fibre does not change the tortuosity reported for a muscle", async () => {
+  const { computeMuscleMetrics } = await import("../src/metrics.js");
+  // A fibre that rises `height` halfway along a 6 mm chord: height 4 gives 10 / 6.
+  const bent = (height) => new Float32Array([0, 0, 0, 3, height, 0, 6, 0, 0]);
+  const loop = new Float32Array([0, 0, 0, 100, 0, 0, 100, 100, 0, 0, 1, 0]);
+  const closedLoop = new Float32Array([0, 0, 0, 100, 0, 0, 100, 100, 0, 0, 0, 0]);
+  const reported = (streamlines) => {
+    const metrics = computeMuscleMetrics({ roi: { code: "SOL", name: "Soleus", source: "test" }, tractResult: { streamlines, attempted: streamlines.length } });
+    const [header, row] = formatMetricsTable([metrics]).trim().split("\n").map((line) => line.split(","));
+    return Number(row[header.indexOf("Tortuosity_median")]);
+  };
+
+  assert.equal(reported([bent(0), bent(4), bent(4), bent(4)]), 1.6667);
+  assert.equal(reported([bent(0), bent(4), bent(4), loop]), 1.6667);
+  assert.equal(reported([bent(0), bent(0), bent(4), bent(4), closedLoop]), 1.6667, "a closed loop is not a straight fibre");
+});
+
 test("writeTck handles 1000 streamlines across offset digit boundaries without hanging and writeVtkPolyData emits SPACE=RAS", () => {
   const lines = Array.from({ length: 1000 }, (_, i) => new Float32Array([i, 1, 2, i + 1, 3, 4]));
   const tck = writeTck(lines, { roi: "SOL", fa_cutoff: 0.1 });
