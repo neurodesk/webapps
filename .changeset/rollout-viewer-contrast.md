@@ -1,5 +1,4 @@
 ---
-"aurora": minor
 "blastct": minor
 "brainqcnet": minor
 "brkraw": minor
