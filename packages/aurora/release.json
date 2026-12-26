@@ -7,9 +7,10 @@
   "readme": {
     "run": "Segment brain metastases on native or BraTS/SRI24 T1c MRI",
     "notes": [
-      "The pinned BrainLes AURORA t1c-o_best ONNX model (CC BY 4.0), SynthStrip ONNX model (Apache-2.0), and SRI24 template (CC BY-SA 3.0) are bundled offline.",
+      "The pinned BrainLes AURORA t1c-o_best ONNX model (CC BY 4.0), SynthStrip ONNX weights (Hoopes et al. 2022, CC BY 4.0, converted to ONNX with split decoder operations by Neurodesk), and SRI24 template (CC BY-SA 3.0) are bundled offline.",
       "Accepts native full-head T1c scans (auto-aligned to SRI24, skull-stripped, and mapped back to the native grid) as well as skull-stripped 240 x 240 x 155 1 mm BraTS/SRI24 scans.",
-      "Outputs two-region label map (1 peritumoral oedema, 2 metastasis core), binary channel masks, optional native brain mask, and a TSV volume table."
+      "Outputs two-region label map (1 peritumoral oedema, 2 metastasis core), binary channel masks, optional native brain mask, and a TSV volume table.",
+      "Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis."
     ]
   },
   "validation": "validation/cli-check.mjs",

@@ -168,6 +168,52 @@ test("cancelling a run stops it and keeps the inputs ready", async ({ page }) =>
   await expect(page.locator("#t1cSelect option:checked")).toHaveText(example.files[0].name);
 });
 
+test("automation refuses busy jobs without mutating controls, restores settings on failed load, and omits filenames from logs", async ({ page }) => {
+  test.setTimeout(5 * 60 * 1000);
+  await page.context().route(defaultModel.url, () => {});
+  await loadExample(page);
+
+  const header = Buffer.alloc(352);
+  header.writeInt32LE(348, 0);
+  for (const [k, n] of [3, 32, 32, 32, 1, 1, 1, 1].entries()) header.writeInt16LE(n, 40 + 2 * k);
+  header.writeInt16LE(2, 70);
+  header.writeInt16LE(8, 72);
+  for (let k = 0; k < 4; k++) header.writeFloatLE(1, 76 + 4 * k);
+  header.writeFloatLE(352, 108);
+  header.write("n+1\0", 344, "latin1");
+  const offGridFile = { name: "patient_offgrid_t1c.nii", mimeType: "application/octet-stream", buffer: Buffer.concat([header, Buffer.alloc(32 * 32 * 32)]) };
+
+  // Failed automation load (never mode on off-grid file) must restore prior controls.
+  await page.locator("#neurodesk-input-transfer").setInputFiles(offGridFile);
+  await page.evaluate(() => window.neurodeskAutomation.dispatch("adopt", { role: "t1c" }));
+  await page.evaluate(() => window.neurodeskAutomation.dispatch("start", {
+    operation: "segment",
+    parameters: { preprocess: "never", skullStrip: "bet", mirror: false },
+  }));
+  await expect.poll(() => page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((v) => v.state))).toBe("failed");
+  await expect(page.locator("#preprocess")).toHaveValue("auto");
+  await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+
+  // Start an active run (paused at model download) and dispatch concurrent automation start.
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Downloading the GlioMODA model…", { timeout: 60000 });
+  await page.evaluate(() => window.neurodeskAutomation.dispatch("start", {
+    operation: "segment",
+    parameters: { preprocess: "always", skullStrip: "mindgrab", mirror: false },
+  }));
+  await expect.poll(() => page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((v) => v.state))).toBe("failed");
+  await expect(page.locator("#preprocess")).toHaveValue("auto");
+  await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+
+  // Browser log panel must log sequence roles and dimensions rather than clinical input filenames.
+  const logText = await page.locator("#technicalLog").textContent();
+  expect(logText).toContain("t1c (240×240×155)");
+  expect(logText).not.toContain(example.files[0].name);
+
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#cancelButton")).toBeHidden();
+});
+
 for (const failure of ["download", "empty image"]) {
   test(`a failed example ${failure} can retry the same example`, async ({ page }) => {
     const [first] = example.files;
@@ -226,6 +272,9 @@ test("segments native full-head ds007045 multi-sequence example end to end and m
   await page.locator("#mirror").uncheck();
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · whole tumour [\d.]+ ml$/, { timeout: 30 * 60 * 1000 });
+  await expect(page.locator("#resultLimitationNotice")).toBeVisible();
+  await expect(page.locator("#resultLimitationNotice")).toContainText("Check the brain mask.");
+  await expect(page.locator("#resultLimitationNotice")).toContainText("Research use only, not for diagnosis.");
   await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" })).toBeVisible();
 
   const seg = await download(page, "Tumour labels");

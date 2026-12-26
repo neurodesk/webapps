@@ -73,7 +73,7 @@ self.onmessage = async ({ data: job }) => {
     const nativeVolumes = {};
     for (const role of model.channels) {
       const file = job.files[role];
-      nativeVolumes[role] = await readNativeNiftiBrowser(await file.arrayBuffer(), { label: file.name || `${role}.nii` });
+      nativeVolumes[role] = await readNativeNiftiBrowser(await file.arrayBuffer(), { label: role });
     }
 
     const prep = await preprocessForBratsBrowser({

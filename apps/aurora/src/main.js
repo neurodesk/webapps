@@ -181,6 +181,13 @@ function renderOutputs() {
   } else {
     notice.hidden = true;
   }
+  const limitation = $("resultLimitationNotice");
+  if (result?.notices?.length) {
+    limitation.textContent = result.notices.join(" ");
+    limitation.hidden = false;
+  } else {
+    limitation.hidden = true;
+  }
   $("outputSection").open = Boolean(result);
   for (const [index, key] of Object.keys(outputs).entries()) {
     const active =
@@ -329,11 +336,11 @@ async function load(chosen, signal) {
     $("fileInfo").textContent = `${file.name} · ${description.dims.join(" × ")} · ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm`;
     $("emptyState").hidden = true;
     clearResults();
-    end(current, `${file.name} loaded`);
+    end(current, `T1c loaded (${description.dims.join(" × ")})`);
     await show();
   } catch (error) {
     const cancelled = error.name === "AbortError";
-    const kept = t1cFile ? ` (kept ${t1cFile.name})` : "";
+    const kept = t1cFile ? " (kept loaded T1c image)" : "";
     end(current, cancelled ? `Loading cancelled${kept}` : `${error.message}${kept}`, { success: false, error: !cancelled });
     if (signal) throw error;
   } finally {
@@ -362,7 +369,7 @@ function invalidateResultsOnSettingChange() {
   if (!result) return;
   clearResults();
   if (t1cFile) {
-    status(`Settings changed · ${t1cFile.name} ready to re-run`);
+    status("Settings changed · T1c ready to re-run");
     void show();
   }
 }
@@ -399,7 +406,8 @@ async function segment(onProgress = () => {}) {
   current.completion = Promise.withResolvers();
   void current.completion.promise.catch(() => {});
   const name = stemName(t1cFile.name);
-  log.log(`AURORA ${DEFAULT_MODEL_ID} on ${t1cFile.name} (preprocess=${preprocessMode}, skullStrip=${skullStrip}, threshold=${threshold.toFixed(2)})`);
+  const dimsLabel = t1cDescription ? t1cDescription.dims.join("×") : "unknown";
+  log.log(`AURORA ${DEFAULT_MODEL_ID} on t1c (${dimsLabel}; preprocess=${preprocessMode}, skullStrip=${skullStrip}, threshold=${threshold.toFixed(2)})`);
   current.worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   current.worker.onmessage = ({ data }) => {
     if (job !== current) return;
@@ -450,7 +458,8 @@ async function finish(current, data, name) {
   const tableFile = new File([table.text], table.name, { type: "text/tab-separated-values" });
   if (job !== current) return;
   const warnings = data.qc?.warnings ?? [];
-  result = { rows, lesions, warnings };
+  const notices = data.qc?.notices ?? [];
+  result = { rows, lesions, warnings, notices };
   outputs = {
     ...inputRows(),
     segmentation: { description: "Metastasis labels", file: segFile },
@@ -465,6 +474,7 @@ async function finish(current, data, name) {
   log.log(`Metastasis lesions (26-connected, >= 5 voxels): ${lesions.length}`);
   if (data.qc) log.log(`QC: ${JSON.stringify(data.qc)}`);
   for (const warning of warnings) log.log(`Warning: ${warning}`, "warn");
+  for (const notice of notices) log.log(`Notice: ${notice}`);
   log.log(`Run: ${JSON.stringify(data.provenance)}`);
   const whole = rows.find(({ id }) => id === "WL");
   const met = rows.find(({ id }) => id === "MET");
@@ -513,15 +523,32 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     segment: async ({ inputs, parameters, signal, progress: reportProgress }) => {
+      if (job) throw new Error("Wait for the current operation to finish or cancel it, then retry.");
+      const prev = {
+        preprocess: $("preprocess").value,
+        skullStrip: $("skullStrip").value,
+        threshold: $("threshold").value,
+        backend: $("backend").value,
+      };
       exampleControl.cancel();
       if (parameters.preprocess) $("preprocess").value = parameters.preprocess;
       if (parameters.skullStrip) $("skullStrip").value = parameters.skullStrip;
       refreshControls();
       const chosen = inputs.t1c ?? [];
-      await load(chosen, signal);
+      try {
+        await load(chosen, signal);
+      } catch (error) {
+        $("preprocess").value = prev.preprocess;
+        $("skullStrip").value = prev.skullStrip;
+        $("threshold").value = prev.threshold;
+        $("backend").value = prev.backend;
+        refreshControls();
+        throw error;
+      }
       signal.throwIfAborted();
       $("threshold").value = String(normalizeThreshold(parameters.threshold ?? 0.5));
       $("backend").value = parameters.backend ?? "auto";
+      refreshControls();
       return runAbortable(signal, () => segment(reportProgress), cancel);
     },
   },

@@ -8,9 +8,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
 const exeIdx = process.argv.indexOf('--executable');
@@ -188,6 +188,46 @@ try {
   assert.equal(badAsset?.present, false);
   assert.match(badAsset?.error ?? '', /checksum/i);
 
+  // Negative controls on an extracted portable archive: missing mindgrab-worker.js and corrupt brainchop-mindgrab.js glue
+  const archiveRoot = dirname(executable);
+  const workerRel = join('app', 'node_modules', '@neurodesk', 'node-drivers', 'src', 'mindgrab-worker.js');
+  const glueRel = join('app', 'node_modules', '@brainchop', 'core', 'dist', 'brainchop-mindgrab.js');
+  if (existsSync(join(archiveRoot, workerRel)) && existsSync(join(archiveRoot, glueRel))) {
+    const brokenArchive = join(work, 'broken-mindgrab-archive');
+    await mkdir(brokenArchive, { recursive: true });
+    for (const entry of await readdir(archiveRoot, { withFileTypes: true })) {
+      const src = join(archiveRoot, entry.name);
+      const dst = join(brokenArchive, entry.name);
+      if (entry.name === 'models' || entry.name === 'runtime') {
+        await symlink(src, dst, process.platform === 'win32' && entry.isDirectory() ? 'junction' : undefined);
+      } else {
+        await cp(src, dst, { recursive: true });
+      }
+    }
+    const brokenExe = join(brokenArchive, basename(executable));
+    const runBroken = (args) => {
+      const res = spawnSync(brokenExe, args, { encoding: 'utf8', timeout: 120000, maxBuffer: 32 * 1024 * 1024 });
+      if (res.error) throw res.error;
+      return res;
+    };
+
+    const savedWorker = await readFile(join(brokenArchive, workerRel));
+    await rm(join(brokenArchive, workerRel));
+    const missingWorkerSc = runBroken(['self-check', '--cache-dir', scJson.cacheDir]);
+    assert.notEqual(missingWorkerSc.status, 0, 'self-check must exit non-zero when mindgrab-worker.js is missing');
+    const missingWorkerJson = JSON.parse(missingWorkerSc.stdout);
+    assert.equal(missingWorkerJson.ok, false);
+    assert.equal(missingWorkerJson.preprocessRuntimes.find((r) => r.id === 'mindgrab')?.present, false);
+
+    await writeFile(join(brokenArchive, workerRel), savedWorker);
+    await writeFile(join(brokenArchive, glueRel), 'export default async function () { throw new Error("corrupt mindgrab glue"); }\n');
+    const corruptGlueSc = runBroken(['self-check', '--cache-dir', scJson.cacheDir]);
+    assert.notEqual(corruptGlueSc.status, 0, 'self-check must exit non-zero when brainchop-mindgrab.js glue is corrupt');
+    const corruptGlueJson = JSON.parse(corruptGlueSc.stdout);
+    assert.equal(corruptGlueJson.ok, false);
+    assert.equal(corruptGlueJson.preprocessRuntimes.find((r) => r.id === 'mindgrab')?.present, false);
+  }
+
   const badInput = join(work, 'not-nifti.nii');
   await writeFile(badInput, 'invalid');
   const badRes = run([badInput, join(work, 'bad-out'), '--offline']);
@@ -210,6 +250,10 @@ try {
   const report = JSON.parse(await readFile(reportFile, 'utf8'));
   assert.equal(report.app, 'aurora');
   assert.equal(report.summary.preprocessed, false);
+  assert.deepEqual(report.summary.warnings, []);
+  assert.ok(Array.isArray(report.summary.notices) && report.summary.notices.length === 1);
+  assert.ok(!report.summary.notices[0].includes('Check the brain mask.'));
+  assert.match(okRes.stdout, /Notice: Only tissue inside the extracted brain is analysed\./);
   assert.equal(report.artifacts.length, 5);
   for (const art of report.artifacts) {
     assert.equal(existsSync(art.path), true, `missing artifact ${art.path}`);
@@ -232,6 +276,10 @@ try {
   assert.equal(nativeReport.summary.preprocessed, true);
   assert.equal(nativeReport.summary.output_grid, 'native');
   assert.equal(nativeReport.summary.skull_strip_method, 'synthstrip');
+  assert.deepEqual(nativeReport.summary.warnings, []);
+  assert.ok(Array.isArray(nativeReport.summary.notices) && nativeReport.summary.notices.length === 1);
+  assert.ok(nativeReport.summary.notices[0].includes('Check the brain mask.'));
+  assert.match(nativeRes.stdout, /Notice: Only tissue inside the extracted brain is analysed\..*Check the brain mask\./);
   assert.ok(nativeReport.summary.brain_volume_ml >= 900 && nativeReport.summary.brain_volume_ml <= 2200, `unexpected brain volume ${nativeReport.summary.brain_volume_ml}`);
   assert.ok(nativeReport.summary.registration.sri24_brain_dice >= 0.85, `low sri24_brain_dice ${nativeReport.summary.registration.sri24_brain_dice}`);
   assert.equal(nativeReport.artifacts.length, 6);

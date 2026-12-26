@@ -73,7 +73,7 @@ self.onmessage = async ({ data: job }) => {
     const started = performance.now();
 
     progress(0, "Reading T1c image…");
-    const nativeVolume = await readNativeNiftiBrowser(await job.file.arrayBuffer(), { label: job.file.name || "t1c.nii" });
+    const nativeVolume = await readNativeNiftiBrowser(await job.file.arrayBuffer(), { label: "t1c" });
 
     const prep = await preprocessForBratsBrowser({
       volumes: { t1c: nativeVolume },

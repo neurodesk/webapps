@@ -22,6 +22,9 @@ and this app is the browser interface.
   and tumour core, with `grid=native` when preprocessed).
 - Runtime: `src/worker.js` runs preprocessing and ONNX Runtime Web inference on WebGPU, or on the
   CPU when WebGPU is missing or fails. One worker per run, terminated to cancel.
+- Analysis scope & research use: Only tissue inside the extracted brain is analysed. Tumours at
+  the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask.
+  An empty result does not exclude disease. Research use only, not for diagnosis.
 
 Examples:
 - `upenn-gbm-00002`: skull-stripped SRI24 UPENN-GBM-00002 (TCIA, CC BY 4.0) for atlas-grid parity.

@@ -8,20 +8,28 @@
 //     * Brain volume < 100 mL or > 3500 mL
 //     * SRI24 anatomical prior overlap Dice < 0.72, > 10% outside +8 mm dilated SRI24 brain
 //       envelope, centroid offset > 18 mm, or X/Y/Z extent ratio outside [0.45, 1.35]
-//     * Brain-union robust 32-bin NMI < 1.0050 (catches 45 deg pitch, 180 deg pitch/yaw,
-//       H-F flips, and constant images while keeping T1c/FLAIR/T2w/resection/thick-slice green)
+//     * Brain-union robust 32-bin NMI < 1.0060 (catches 20 deg pitch, 45 deg pitch/yaw,
+//       180 deg flips, H-F flips, and constant images while keeping T1c/FLAIR/T2w/resection/
+//       thick-slice green)
 //     * Full-head atlas NMI < 1.02 or head-template containment < 50%
 //     * Any secondary sequence that is constant inside the brain mask, has < 30% brain coverage,
-//       or has robust co-registration NMI < 1.0060 (refused by sequence name)
+//       or has robust co-registration NMI < 1.0060 (refused by sequence name on both native and
+//       atlas-bypass paths)
 //   - WARNINGS (delivered with plain warnings in qc-report.json and UI):
 //     * Brain volume outside 800..2200 mL
-//     * Borderline SRI24 prior Dice < 0.85, outside +8 mm > 3%, centroid offset > 10 mm,
+//     * Borderline SRI24 prior Dice < 0.85, outside +8 mm > 3%, centroid offset > 6 mm,
 //       brain-union NMI < 1.0085, head NMI < 1.05, or containment < 85%
 //     * Borderline secondary sequence coverage < 75% or robust NMI < 1.012
+//     * Secondary sequence left–right mirror check: mirrored NMI exceeds unmirrored NMI by
+//       > 0.005 (warns naming the sequence on both native and atlas-bypass paths)
 //
-// Note on L-R flips: a human brain is nearly bilaterally symmetric so intensity/mask QC cannot
-// distinguish a pure L-R reflection; L-R integrity is enforced structurally by readNativeNifti
-// (refusing conflicting sform/qform handedness) and assertProperRigidMatrix (det(R) = +1).
+// Note on single-sequence L-R flips: a single human brain is nearly bilaterally symmetric so
+// intensity/mask QC cannot detect a mirrored single T1c from the image alone; L-R integrity for
+// single inputs relies on the NIfTI header (refusing conflicting sform/qform handedness) and
+// proper rigid matrices (det(R) = +1).
+//
+// Calibration note: these thresholds were calibrated on a small set of adult heads and no
+// paediatric scans.
 import { voxelVolumeMl } from './detect.js';
 import { rigidRotationDegrees } from './matrix.js';
 import { compareMaskToSri24Prior, getSri24BrainPrior } from './sri24-prior.js';
@@ -34,7 +42,7 @@ export const QC_THRESHOLDS = Object.freeze({
   maxBrainMlWarn: 2200,
   minAtlasNmiError: 1.02,
   minAtlasNmiWarn: 1.05,
-  minBrainUnionNmiError: 1.005,
+  minBrainUnionNmiError: 1.006,
   minBrainUnionNmiWarn: 1.0085,
   minContainmentError: 0.5,
   minContainmentWarn: 0.85,
@@ -43,14 +51,25 @@ export const QC_THRESHOLDS = Object.freeze({
   maxOutsideSri24Error: 0.1,
   maxOutsideSri24Warn: 0.03,
   maxCentroidOffsetErrorMm: 18,
-  maxCentroidOffsetWarnMm: 10,
+  maxCentroidOffsetWarnMm: 6,
   minExtentRatioError: 0.45,
   maxExtentRatioError: 1.35,
   minCoregCoverageError: 0.3,
   minCoregCoverageWarn: 0.75,
   minCoregNmiError: 1.006,
   minCoregNmiWarn: 1.012,
+  minCoregMirrorMarginWarn: 0.005,
 });
+
+export const BRAIN_EXTRACTION_NOTICE =
+  'Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis.';
+
+export const NO_SKULL_STRIP_NOTICE =
+  'Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. An empty result does not exclude disease. Research use only, not for diagnosis.';
+
+export function noticesForRun({ skullStripped }) {
+  return [skullStripped ? BRAIN_EXTRACTION_NOTICE : NO_SKULL_STRIP_NOTICE];
+}
 
 export class PreprocessingAlignmentError extends Error {
   constructor(message, qc = null) {
@@ -225,6 +244,148 @@ export function maskCentroidAndCount(mask, dims) {
 }
 
 /**
+ * Mirror a 3D volume along its first (left-right) axis around the brain mask X centroid
+ * (or volume midpoint when mask is omitted) for inter-sequence left-right flip detection.
+ */
+export function mirrorVolumeX(data, dims, mask = null) {
+  const [nx, ny, nz] = dims;
+  const plane = nx * ny;
+  let cx = (nx - 1) / 2;
+  if (mask) {
+    const stats = maskCentroidAndCount(mask, dims);
+    if (stats.count > 0) cx = stats.centroid[0];
+  }
+  const out = new Float32Array(data.length);
+  for (let z = 0; z < nz; z++) {
+    const zOff = z * plane;
+    for (let y = 0; y < ny; y++) {
+      const yOff = zOff + y * nx;
+      for (let x = 0; x < nx; x++) {
+        const mx = Math.round(2 * cx - x);
+        if (mx >= 0 && mx < nx) out[yOff + x] = data[yOff + mx];
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Compute secondary-sequence alignment and left-right consistency metrics against the centre
+ * sequence inside the brain mask.
+ */
+export function computeSecondaryMetrics({ centreData, secondaryData, dims, brainMask }) {
+  let brainVoxelCount = 0;
+  let covered = 0;
+  let secMin = Infinity;
+  let secMax = -Infinity;
+  for (let i = 0; i < brainMask.length; i++) {
+    if (!brainMask[i]) continue;
+    brainVoxelCount++;
+    const v = secondaryData[i];
+    if (v > 0) covered++;
+    if (Number.isFinite(v)) {
+      if (v < secMin) secMin = v;
+      if (v > secMax) secMax = v;
+    }
+  }
+  const isConstant = brainVoxelCount === 0 || !(secMax > secMin);
+  const nmi = isConstant ? 1.0 : computeRobustNmi(centreData, secondaryData, brainMask, 32);
+  let mirroredNmi = 1.0;
+  if (!isConstant) {
+    const mirrored = mirrorVolumeX(secondaryData, dims, brainMask);
+    mirroredNmi = computeRobustNmi(centreData, mirrored, brainMask, 32);
+  }
+  return {
+    nmi: Number(nmi.toFixed(4)),
+    mirroredNmi: Number(mirroredNmi.toFixed(4)),
+    brainCoverage: Number((brainVoxelCount > 0 ? covered / brainVoxelCount : 0).toFixed(4)),
+    isConstant,
+  };
+}
+
+/** Evaluate hard-error and warning checks for co-registered or pre-aligned secondary sequences. */
+export function evaluateSecondarySequences({ centreSequence, coregMetrics = {} }) {
+  const errors = [];
+  const warnings = [];
+  for (const [role, m] of Object.entries(coregMetrics)) {
+    const label = role.toUpperCase();
+    if (m.isConstant) {
+      errors.push(
+        `${label} sequence is constant or empty inside the brain mask and cannot be co-registered.`,
+      );
+    } else if (m.brainCoverage < QC_THRESHOLDS.minCoregCoverageError) {
+      errors.push(
+        `Co-registration failed for ${label} (only ${(m.brainCoverage * 100).toFixed(1)}% coverage inside the brain mask).`,
+      );
+    } else if (m.nmi < QC_THRESHOLDS.minCoregNmiError) {
+      errors.push(
+        `Co-registration failed for ${label} (no reliable mutual information with ${centreSequence.toUpperCase()}: NMI ${m.nmi.toFixed(4)} < ${QC_THRESHOLDS.minCoregNmiError}).`,
+      );
+    }
+
+    if (!m.isConstant) {
+      if (m.brainCoverage < QC_THRESHOLDS.minCoregCoverageWarn) {
+        warnings.push(
+          `${label} covers only ${(m.brainCoverage * 100).toFixed(1)}% of the brain mask (partial FOV or suboptimal co-registration).`,
+        );
+      }
+      if (m.nmi < QC_THRESHOLDS.minCoregNmiWarn) {
+        warnings.push(
+          `Borderline co-registration quality for ${label} (NMI ${m.nmi.toFixed(4)}). Visually verify sequence alignment.`,
+        );
+      }
+      if (Number.isFinite(m.mirroredNmi) && m.mirroredNmi - m.nmi > QC_THRESHOLDS.minCoregMirrorMarginWarn) {
+        warnings.push(
+          `Secondary sequence ${label} aligns substantially better with ${centreSequence.toUpperCase()} when left–right mirrored (NMI ${m.mirroredNmi.toFixed(4)} vs ${m.nmi.toFixed(4)}); check for a left–right orientation flip.`,
+        );
+      }
+    }
+  }
+  return { errors, warnings };
+}
+
+/**
+ * Validate secondary sequences on the atlas-bypass path before running model inference.
+ * Refuses constant/empty or severely misaligned secondary sequences by name and warns on
+ * borderline similarity, partial coverage, or left–right reflections without modifying the
+ * input buffers (keeping valid atlas-space outputs byte-identical).
+ */
+export function evaluateBypassSecondaryQc({ centreSequence, centreVol, secondaryVolumes = {} }) {
+  const roles = Object.keys(secondaryVolumes);
+  if (!roles.length) {
+    return { coregMetrics: {}, warnings: [] };
+  }
+  const brainMask = new Uint8Array(centreVol.data.length);
+  for (let i = 0; i < brainMask.length; i++) {
+    if (centreVol.data[i] > 0) brainMask[i] = 1;
+  }
+  const coregMetrics = {};
+  for (const role of roles) {
+    const sec = secondaryVolumes[role];
+    if (!sec || sec.data.length !== centreVol.data.length) continue;
+    coregMetrics[role] = computeSecondaryMetrics({
+      centreData: centreVol.data,
+      secondaryData: sec.data,
+      dims: centreVol.dims,
+      brainMask,
+    });
+  }
+  const { errors, warnings } = evaluateSecondarySequences({ centreSequence, coregMetrics });
+  if (errors.length) {
+    throw new PreprocessingAlignmentError(errors.join(' '), {
+      preprocessed: false,
+      centre_sequence: centreSequence,
+      skull_strip_method: 'none',
+      output_grid: 'atlas',
+      registration: { coregistration: coregMetrics },
+      warnings,
+      notices: noticesForRun({ skullStripped: false }),
+    });
+  }
+  return { coregMetrics, warnings };
+}
+
+/**
  * Evaluate preprocessing QC metrics and enforce calibrated hard-error vs warning gates.
  */
 export function evaluatePreprocessingQc({
@@ -332,22 +493,8 @@ export function evaluatePreprocessingQc({
     );
   }
 
-  for (const [role, m] of Object.entries(coregMetrics)) {
-    const label = role.toUpperCase();
-    if (m.isConstant) {
-      errors.push(
-        `${label} sequence is constant or empty inside the brain mask and cannot be co-registered.`,
-      );
-    } else if (m.brainCoverage < QC_THRESHOLDS.minCoregCoverageError) {
-      errors.push(
-        `Co-registration failed for ${label} (only ${(m.brainCoverage * 100).toFixed(1)}% coverage inside the brain mask).`,
-      );
-    } else if (m.nmi < QC_THRESHOLDS.minCoregNmiError) {
-      errors.push(
-        `Co-registration failed for ${label} (no reliable mutual information with ${centreSequence.toUpperCase()}: NMI ${m.nmi.toFixed(4)} < ${QC_THRESHOLDS.minCoregNmiError}).`,
-      );
-    }
-  }
+  const secEval = evaluateSecondarySequences({ centreSequence, coregMetrics });
+  errors.push(...secEval.errors);
 
   // Borderline warnings (when hard-error checks pass)
   if (brainVolumeMl < QC_THRESHOLDS.minBrainMlWarn) {
@@ -391,20 +538,7 @@ export function evaluatePreprocessingQc({
       `Brain centre is offset ${atlasBrainCentroidOffsetMm.toFixed(1)} mm from SRI24 centre. Visually verify alignment.`,
     );
   }
-
-  for (const [role, m] of Object.entries(coregMetrics)) {
-    const label = role.toUpperCase();
-    if (m.brainCoverage < QC_THRESHOLDS.minCoregCoverageWarn) {
-      warnings.push(
-        `${label} covers only ${(m.brainCoverage * 100).toFixed(1)}% of the brain mask (partial FOV or suboptimal co-registration).`,
-      );
-    }
-    if (m.nmi < QC_THRESHOLDS.minCoregNmiWarn) {
-      warnings.push(
-        `Borderline co-registration quality for ${label} (NMI ${m.nmi.toFixed(4)}). Visually verify sequence alignment.`,
-      );
-    }
-  }
+  warnings.push(...secEval.warnings);
 
   const qc = {
     preprocessed: true,
@@ -429,6 +563,7 @@ export function evaluatePreprocessingQc({
       ...(Object.keys(coregMetrics).length ? { coregistration: coregMetrics } : {}),
     },
     warnings,
+    notices: noticesForRun({ skullStripped: skullStripMethod !== 'none' }),
   };
 
   if (errors.length) {

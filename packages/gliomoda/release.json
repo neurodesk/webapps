@@ -7,9 +7,10 @@
   "readme": {
     "run": "Segment gliomas (BraTS labels 1 NCR, 2 ED, 3 ET) on native or BraTS/SRI24 brain MRI",
     "notes": [
-      "All six T1c-containing PlainConvUNet GlioMODA ONNX models (CC BY 4.0), SynthStrip (Apache-2.0), and SRI24 template (CC BY-SA 3.0) are bundled offline.",
+      "All six T1c-containing PlainConvUNet GlioMODA ONNX models (CC BY 4.0), SynthStrip ONNX weights (Hoopes et al. 2022, CC BY 4.0, converted to ONNX with split decoder operations by Neurodesk), and SRI24 template (CC BY-SA 3.0) are bundled offline.",
       "Accepts native full-head scans (co-registered, aligned to SRI24, skull-stripped, and mapped back to the centre input grid) as well as skull-stripped 240 x 240 x 155 1 mm BraTS/SRI24 scans.",
-      "Run \"gliomoda download-models --all\" while online to add non-T1c and 4-sequence ResEncL models."
+      "Run \"gliomoda download-models --all\" while online to add non-T1c and 4-sequence ResEncL models.",
+      "Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis."
     ]
   },
   "validation": "validation/cli-check.mjs",

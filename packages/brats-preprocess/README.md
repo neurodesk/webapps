@@ -32,5 +32,24 @@ Shared BraTS/SRI24 native-space preprocessing and native-grid back-projection fo
 5. **Back-projection & calibrated QC:** The brain mask and model output probabilities are linearly
    resampled back to the native centre grid through `M_atlas_to_center⁻¹` and thresholded on the
    native grid. Independent SRI24 brain-mask comparison (Dice, outside-dilated fraction, centroid
-   offset, extent ratios, brain-union NMI) and per-sequence co-registration NMI/variance checks
-   refuse failed alignments (`PreprocessingAlignmentError`) and warn on borderline cases.
+   offset, extent ratios, brain-union NMI) and per-sequence co-registration NMI/variance/left–right
+   mirror checks refuse failed alignments (`PreprocessingAlignmentError`) and warn on borderline cases.
+
+## Limitations & Attribution
+
+- **Analysis scope & research use:** Only tissue inside the extracted brain is analysed. Tumours at
+  the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask.
+  An empty result does not exclude disease. Research use only, not for diagnosis.
+- **Calibration scope:** QC thresholds were calibrated on a small set of adult clinical heads and
+  no paediatric scans; paediatric or severely atypical heads may trigger warnings or require review.
+- **Single-sequence laterality:** For a single T1c scan (or any single-sequence input), left–right
+  mirroring cannot be detected from image content alone and relies on NIfTI header handedness
+  (`readNativeNifti` refuses conflicting `sform`/`qform` handedness). Multi-sequence runs compare
+  each secondary image as-is against its left–right mirror and warn when the mirrored image agrees
+  better with the centre sequence.
+- **SynthStrip weights:** Hoopes et al., *NeuroImage* 260 (2022) 119474
+  (`https://doi.org/10.1016/j.neuroimage.2022.119474`). Original weights (`synthstrip.1.pt`) from
+  `https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/`, redistributed under **CC BY 4.0**
+  (`https://creativecommons.org/licenses/by/4.0/`), converted from PyTorch to ONNX with split
+  decoder operations by Neurodesk. Package wrapper code (`@neurodesk/brats-preprocess`,
+  `@neurodesk/synthstrip`) is Apache-2.0.

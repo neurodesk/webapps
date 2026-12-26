@@ -1,6 +1,7 @@
 // Node.js driver for @neurodesk/brats-preprocess: offline verified asset cache for SRI24 and
 // SynthStrip, single-threaded Greedy WASM registration/reslicing, and CPU skull stripping
 // (SynthStrip, BET, MindGrab).
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
@@ -8,6 +9,9 @@ import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import { gunzipSync } from 'node:zlib';
 import * as ort from 'onnxruntime-node';
 import { registerMultichannelAffineGreedy, resliceAffineGreedy } from '@neurodesk/greedy';
@@ -108,6 +112,62 @@ export async function downloadPreprocessAssets({ cacheDir, onProgress = () => {}
   return paths;
 }
 
+const execFileAsync = promisify(execFile);
+
+const MINDGRAB_PROBE_SOURCE = `
+import { parentPort, workerData } from 'node:worker_threads';
+try {
+  if (typeof navigator !== 'undefined') {
+    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 1, configurable: true });
+  }
+  const { default: createModule } = await import(workerData.moduleUrl);
+  if (typeof createModule !== 'function') {
+    throw new Error('brainchop-mindgrab.js does not export a default module factory');
+  }
+  const mod = await createModule({
+    noInitialRun: true,
+    thisProgram: 'brainchop-mindgrab',
+    print: () => {},
+    printErr: () => {},
+  });
+  if (!mod?.FS || typeof mod.callMain !== 'function') {
+    throw new Error('brainchop-mindgrab module did not expose FS/callMain');
+  }
+  parentPort.postMessage({ ok: true });
+} catch (error) {
+  parentPort.postMessage({ ok: false, error: error instanceof Error ? error.message : String(error) });
+}
+`;
+
+function probeMindgrabModuleInWorker(moduleUrl, timeoutMs = 30_000) {
+  return new Promise((resolveProbe, rejectProbe) => {
+    const worker = new Worker(MINDGRAB_PROBE_SOURCE, {
+      eval: true,
+      workerData: { moduleUrl },
+    });
+    let settled = false;
+    const finish = async (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      await worker.terminate().catch(() => {});
+      if (err) rejectProbe(err);
+      else resolveProbe();
+    };
+    const timer = setTimeout(() => {
+      void finish(new Error(`MindGrab runtime probe timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+    worker.on('message', (msg) => {
+      if (msg?.ok) void finish(null);
+      else void finish(new Error(msg?.error || 'MindGrab runtime probe failed'));
+    });
+    worker.on('error', (err) => void finish(err));
+    worker.on('exit', (code) => {
+      if (!settled) void finish(new Error(`MindGrab runtime probe exited prematurely with code ${code}`));
+    });
+  });
+}
+
 export async function checkPreprocessRuntimes() {
   const runtimes = [];
 
@@ -127,12 +187,19 @@ export async function checkPreprocessRuntimes() {
 
   try {
     const pkgUrl = import.meta.resolve('@brainchop/core/package.json');
+    const driverUrl = import.meta.resolve('@neurodesk/node-drivers/mindgrab');
+    const workerUrl = new URL('./mindgrab-worker.js', driverUrl);
+    const workerBytes = await readFile(workerUrl);
+    if (!workerBytes.byteLength) throw new Error('mindgrab-worker.js is empty');
+    await execFileAsync(process.execPath, ['--check', fileURLToPath(workerUrl)], { timeout: 15_000 });
     await getMindgrab();
-    const jsBytes = await readFile(new URL('dist/brainchop-mindgrab.js', pkgUrl));
+    const jsUrl = new URL('dist/brainchop-mindgrab.js', pkgUrl);
+    const jsBytes = await readFile(jsUrl);
     const wasmBytes = await readFile(new URL('dist/brainchop-mindgrab.wasm', pkgUrl));
     if (!jsBytes.byteLength) throw new Error('brainchop-mindgrab.js is empty');
     if (!WebAssembly.validate(wasmBytes)) throw new Error('brainchop-mindgrab.wasm is not valid WebAssembly');
     await WebAssembly.compile(wasmBytes);
+    await probeMindgrabModuleInWorker(jsUrl.href);
     runtimes.push({ id: 'mindgrab', present: true });
   } catch (error) {
     runtimes.push({ id: 'mindgrab', present: false, error: error instanceof Error ? error.message : String(error) });

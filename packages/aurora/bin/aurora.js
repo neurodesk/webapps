@@ -93,6 +93,9 @@ async function main() {
     onProgress: (m) => process.stderr.write(`${m}\n`),
   });
   process.stdout.write(`${res.outputDir}\n`);
+  for (const notice of res.summary.notices ?? []) {
+    process.stdout.write(`Notice: ${notice}\n`);
+  }
 }
 
 main().catch((error) => {

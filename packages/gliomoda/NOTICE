@@ -14,10 +14,16 @@ https://github.com/MIC-DKFZ/nnUNet
 
 Native-space preprocessing (@neurodesk/brats-preprocess, Apache-2.0) uses:
 - Greedy rigid registration (@neurodesk/greedy, Apache-2.0, Paul Yushkevich / PICSL)
-- SynthStrip (@neurodesk/synthstrip, Apache-2.0, Hoopes et al., NeuroImage 2022;
-  synthstrip-browser.onnx declared Apache-2.0 in models/syncro.manifest.json,
-  converted from freesurfer/freesurfer mri_synthstrip/synthstrip.1.pt under
-  FreeSurfer Software License Agreement v1.0)
+- SynthStrip package code (@neurodesk/synthstrip, Apache-2.0); SynthStrip model
+  weights (synthstrip-browser.onnx), Hoopes A, Mora JS, Dalca AV, Fischl B,
+  Hoffmann M, NeuroImage 260 (2022) 119474,
+  https://doi.org/10.1016/j.neuroimage.2022.119474. Original weights
+  (synthstrip.1.pt) obtained from https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/
+  under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; selected from
+  upstream's MIT / CC BY 4.0 dual offer). Changes made: exported from PyTorch to
+  ONNX by Neurodesk (neurodesk/vesselboost-webapp scripts/convert_synthstrip.py)
+  and algebraically rewritten by Neurodesk (packages/synthstrip/scripts/prepare-browser-model.py)
+  to split decoder concatenation/convolution operations for browser memory limits.
 - MindGrab (@brainchop/core, MIT, Masoud et al., JOSS 2023)
 - BET (@neurodesk/brain-extraction, QSM.rs Rust/WASM port, MIT, Smith 2002)
 - SRI24 T1 atlas template (atlastImage.nii.gz from CBICA/CaPTk at commit

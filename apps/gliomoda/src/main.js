@@ -225,6 +225,13 @@ function renderOutputs() {
   } else {
     notice.hidden = true;
   }
+  const limitation = $("resultLimitationNotice");
+  if (result?.notices?.length) {
+    limitation.textContent = result.notices.join(" ");
+    limitation.hidden = false;
+  } else {
+    limitation.hidden = true;
+  }
   $("outputSection").open = Boolean(result);
   for (const [index, key] of Object.keys(outputs).entries()) {
     const active =
@@ -451,7 +458,13 @@ async function segment(onProgress = () => {}) {
   void current.completion.promise.catch(() => {});
   const inputs = inputRows();
   const name = caseName(Object.values(inputs).map(({ file }) => file.name));
-  log.log(`GlioMODA ${modelId} (preprocess=${preprocessMode}, skullStrip=${skullStrip}) on ${Object.values(inputs).map(({ description, file }) => `${description} ${file.name}`).join(", ")}`);
+  const seqSummary = roles()
+    .map((role) => {
+      const desc = descriptions[assigned[role]];
+      return `${role} (${desc ? desc.dims.join("×") : "unknown"})`;
+    })
+    .join(", ");
+  log.log(`GlioMODA ${modelId} (preprocess=${preprocessMode}, skullStrip=${skullStrip}) on ${seqSummary}`);
   current.worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   current.worker.onmessage = ({ data }) => {
     if (job !== current) return;
@@ -497,7 +510,8 @@ async function finish(current, data, name) {
   const tableFile = new File([table.text], table.name, { type: "text/tab-separated-values" });
   if (job !== current) return;
   const warnings = data.qc?.warnings ?? [];
-  result = { rows, warnings };
+  const notices = data.qc?.notices ?? [];
+  result = { rows, warnings, notices };
   outputs = {
     ...inputRows(),
     segmentation: { description: "Tumour labels", file: segmentationFile },
@@ -510,6 +524,7 @@ async function finish(current, data, name) {
   for (const row of rows) log.log(`${row.name}: ${row.ml.toFixed(2)} ml`);
   if (data.qc) log.log(`QC: ${JSON.stringify(data.qc)}`);
   for (const warning of warnings) log.log(`Warning: ${warning}`, "warn");
+  for (const notice of notices) log.log(`Notice: ${notice}`);
   log.log(`Run: ${JSON.stringify(data.provenance)}`);
   const wholeTumour = rows.find(({ id }) => id === "WT");
   const artifacts = [
@@ -550,6 +565,14 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     segment: async ({ inputs, parameters, signal, progress: reportProgress }) => {
+      if (job) throw new Error("Wait for the segmentation to finish or cancel it, then retry.");
+      const prev = {
+        preprocess: $("preprocess").value,
+        skullStrip: $("skullStrip").value,
+        mirror: $("mirror").checked,
+        backend: $("backend").value,
+        resEncL: $("resEncL").checked,
+      };
       exampleControl.cancel();
       if (parameters.preprocess) $("preprocess").value = parameters.preprocess;
       if (parameters.skullStrip) $("skullStrip").value = parameters.skullStrip;
@@ -562,7 +585,17 @@ registerAppAutomation({
           roleOf.set(file, role);
         }
       }
-      await load(chosen, signal, (file) => roleOf.get(file));
+      try {
+        await load(chosen, signal, (file) => roleOf.get(file));
+      } catch (error) {
+        $("preprocess").value = prev.preprocess;
+        $("skullStrip").value = prev.skullStrip;
+        $("mirror").checked = prev.mirror;
+        $("backend").value = prev.backend;
+        $("resEncL").checked = prev.resEncL;
+        renderInputs();
+        throw error;
+      }
       signal.throwIfAborted();
       $("mirror").checked = parameters.mirror;
       $("backend").value = parameters.backend;

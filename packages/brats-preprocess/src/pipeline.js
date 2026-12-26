@@ -31,7 +31,14 @@ import {
   translationGreedyMatrix,
 } from './matrix.js';
 import { decodeRawNifti, encodeNiftiVolume } from './nifti.js';
-import { PreprocessingAlignmentError, computeNmi, computeRobustNmi, evaluatePreprocessingQc } from './qc.js';
+import {
+  PreprocessingAlignmentError,
+  computeNmi,
+  computeSecondaryMetrics,
+  evaluateBypassSecondaryQc,
+  evaluatePreprocessingQc,
+  noticesForRun,
+} from './qc.js';
 import { compareMaskToSri24Prior, getSri24BrainPrior } from './sri24-prior.js';
 import { SRI24_DIMS } from './template.js';
 
@@ -318,6 +325,15 @@ export async function preprocessForBrats({
   onLog(`Preprocessing (${mode}): ${decision.reason}`);
 
   if (!decision.run) {
+    const secondaryRoles = activeRoles.filter((r) => r !== centreRole);
+    const secondaryVolumes = Object.fromEntries(secondaryRoles.map((r) => [r, selectedVolumes[r]]));
+    const bypassSec = evaluateBypassSecondaryQc({
+      centreSequence: centreRole,
+      centreVol: selectedVolumes[centreRole],
+      secondaryVolumes,
+    });
+    for (const w of bypassSec.warnings) onLog(`Warning: ${w}`);
+    const warnings = [...inputWarnings, ...bypassSec.warnings];
     return {
       preprocessed: false,
       centreRole,
@@ -332,7 +348,11 @@ export async function preprocessForBrats({
         centre_sequence: centreRole,
         skull_strip_method: 'none',
         output_grid: 'atlas',
-        warnings: inputWarnings,
+        ...(Object.keys(bypassSec.coregMetrics).length
+          ? { registration: { coregistration: bypassSec.coregMetrics } }
+          : {}),
+        warnings,
+        notices: noticesForRun({ skullStripped: false }),
       },
     };
   }
@@ -557,33 +577,15 @@ export async function preprocessForBrats({
     };
   }
 
-  // Compute inter-sequence co-registration QC inside the extracted atlas brain mask.
+  // Compute inter-sequence co-registration QC (including L–R mirror check) inside the atlas brain mask.
   const coregMetrics = {};
-  let brainVoxelCount = 0;
-  for (let i = 0; i < atlasBrainMask.length; i++) {
-    if (atlasBrainMask[i]) brainVoxelCount++;
-  }
   for (const role of secondaryRoles) {
-    const secData = warpedUnmasked[role].data;
-    let covered = 0;
-    let secMin = Infinity;
-    let secMax = -Infinity;
-    for (let i = 0; i < atlasBrainMask.length; i++) {
-      if (!atlasBrainMask[i]) continue;
-      const v = secData[i];
-      if (v > 0) covered++;
-      if (Number.isFinite(v)) {
-        if (v < secMin) secMin = v;
-        if (v > secMax) secMax = v;
-      }
-    }
-    const isConstant = !(secMax > secMin);
-    const nmi = isConstant ? 1.0 : computeRobustNmi(warpedCenterUnmasked.data, secData, atlasBrainMask, 32);
-    coregMetrics[role] = {
-      nmi: Number(nmi.toFixed(4)),
-      brainCoverage: Number((brainVoxelCount > 0 ? covered / brainVoxelCount : 0).toFixed(4)),
-      isConstant,
-    };
+    coregMetrics[role] = computeSecondaryMetrics({
+      centreData: warpedCenterUnmasked.data,
+      secondaryData: warpedUnmasked[role].data,
+      dims: templateVol.dims,
+      brainMask: atlasBrainMask,
+    });
   }
 
   // Step 5: Map the atlas brain mask back onto the native centre grid.

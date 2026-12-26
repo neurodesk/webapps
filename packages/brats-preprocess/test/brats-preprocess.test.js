@@ -4,7 +4,10 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { loadGreedySingleThread } from '@neurodesk/greedy/single';
 import { registerMultichannelAffineGreedy, resliceAffineGreedy } from '@neurodesk/greedy';
 import {
+  BRAIN_EXTRACTION_NOTICE,
+  NO_SKULL_STRIP_NOTICE,
   PreprocessingAlignmentError,
+  QC_THRESHOLDS,
   SRI24_AFFINE,
   SRI24_BRAIN_ELLIPSOIDS,
   SRI24_DIMS,
@@ -14,16 +17,20 @@ import {
   composeAtlasToMoving,
   computeNmi,
   computeRobustNmi,
+  computeSecondaryMetrics,
   decidePreprocessing,
   decodeRawNifti,
   encodeNiftiVolume,
   encodeUint8MatchingNative,
+  evaluateBypassSecondaryQc,
   evaluatePreprocessingQc,
   getSri24BrainPrior,
   inspectSkullState,
   invertGreedyMatrix,
   isOnAtlasGrid,
+  mirrorVolumeX,
   multiplyMat4,
+  noticesForRun,
   parseGreedyMatrix,
   preprocessForBrats,
   readNativeNifti,
@@ -669,4 +676,147 @@ test('readNativeNifti enforces one unified orientation and unit rule across qfor
   assert.deepEqual(asyncVol.affine, syncVol.affine);
   assert.deepEqual(asyncVol.data, syncVol.data);
   assert.deepEqual(asyncVol.warnings, syncVol.warnings);
+
+  // 9. NIfTI-1 with vox_offset > 352 (e.g. AFNI XML header extension) normalizes headerBytes cleanly
+  const extBytes = 8128;
+  const voxOff = 352 + extBytes;
+  const extBuf = new ArrayBuffer(voxOff + 8 * 10 * 6 * 4);
+  const extU8 = new Uint8Array(extBuf);
+  extU8.set(sOnly.subarray(0, 352), 0);
+  const extDv = new DataView(extBuf);
+  extDv.setFloat32(108, voxOff, true);
+  extU8.set([1, 0, 0, 0], 348); // extension flag set
+  extU8.fill(0x41, 352, voxOff); // simulated XML payload
+  extU8.set(sOnly.subarray(352), voxOff);
+  const extVolNode = readNativeNifti(Buffer.from(extU8), { label: 'afni_ext.nii' });
+  const extVolBrowser = readNativeNifti(extU8, { label: 'afni_ext.nii' });
+  assert.equal(extVolNode.headerBytes.byteLength, 352);
+  assert.equal(extVolBrowser.headerBytes.byteLength, 352);
+  assert.deepEqual(new Uint8Array(extVolNode.headerBytes), new Uint8Array(extVolBrowser.headerBytes));
+  const outFromNode = encodeUint8MatchingNative(
+    { data: new Uint8Array(8 * 10 * 6).fill(1), dims: extVolNode.dims, affine: extVolNode.affine, headerBytes: extVolNode.headerBytes },
+    'mask',
+  );
+  const outFromBrowser = encodeUint8MatchingNative(
+    { data: new Uint8Array(8 * 10 * 6).fill(1), dims: extVolBrowser.dims, affine: extVolBrowser.affine, headerBytes: extVolBrowser.headerBytes },
+    'mask',
+  );
+  assert.deepEqual(outFromNode, outFromBrowser, 'Node Buffer and browser Uint8Array outputs must be byte-identical');
+  assert.equal(new DataView(outFromNode.buffer, outFromNode.byteOffset, 352).getFloat32(108, true), 352);
+  assert.deepEqual(Array.from(outFromNode.subarray(348, 352)), [0, 0, 0, 0]);
+});
+
+test('atlas bypass refuses constant secondary sequences by name and warns on left-right reflected secondaries', async () => {
+  // Build an asymmetric textured SRI24 brain pair (T1c + correlated FLAIR) so mirroring lowers NMI.
+  const dims = SRI24_DIMS;
+  const affine = SRI24_AFFINE.map((r) => [...r]);
+  const prior = getSri24BrainPrior(0).mask;
+  const [nx, ny, nz] = dims;
+  const n = nx * ny * nz;
+  const t1cData = new Float32Array(n);
+  const flairData = new Float32Array(n);
+  const constFlairData = new Float32Array(n);
+  const plane = nx * ny;
+  for (let z = 0; z < nz; z++) {
+    const zOff = z * plane;
+    for (let y = 0; y < ny; y++) {
+      const yOff = zOff + y * nx;
+      for (let x = 0; x < nx; x++) {
+        const i = yOff + x;
+        if (!prior[i]) continue;
+        // Strongly left-right asymmetric internal anatomy (left hemisphere lesion + gradient)
+        const lesion = Math.exp(-((x - 155) ** 2 + (y - 120) ** 2 + (z - 82) ** 2) / 280);
+        const struct = Math.sin(x * 0.09 + z * 0.05) * Math.cos(y * 0.07) + 0.5 * ((x - 120) / 60);
+        t1cData[i] = 400 + 180 * struct + 350 * lesion;
+        flairData[i] = 350 + 160 * struct + 420 * lesion;
+        constFlairData[i] = 250; // constant inside brain, 0 outside
+      }
+    }
+  }
+  const t1c = { data: t1cData, dims, affine };
+  const flair = { data: flairData, dims, affine };
+  const constFlair = { data: constFlairData, dims, affine };
+  const reflectedFlair = { data: mirrorVolumeX(flairData, dims, prior), dims, affine };
+
+  // 1. Valid multi-sequence atlas bypass: clean, zero warnings, untouched buffers, fixed notice without brain-mask line.
+  const cleanBypass = await preprocessForBrats({
+    volumes: { t1c, t2f: flair },
+    roles: ['t1c', 't2f'],
+    mode: 'auto',
+    skullStrip: 'synthstrip',
+  });
+  assert.equal(cleanBypass.preprocessed, false);
+  assert.equal(cleanBypass.volumes.t1c, t1c);
+  assert.equal(cleanBypass.volumes.t2f, flair);
+  assert.deepEqual(cleanBypass.qc.warnings, []);
+  assert.deepEqual(cleanBypass.qc.notices, [NO_SKULL_STRIP_NOTICE]);
+  assert.ok(!cleanBypass.qc.notices[0].includes('Check the brain mask.'));
+
+  // 2. Constant FLAIR inside brain mask on atlas bypass -> REFUSED naming T2F (in both auto and never modes).
+  for (const mode of ['auto', 'never']) {
+    await assert.rejects(
+      () => preprocessForBrats({
+        volumes: { t1c, t2f: constFlair },
+        roles: ['t1c', 't2f'],
+        mode,
+        skullStrip: 'synthstrip',
+      }),
+      (err) => err instanceof PreprocessingAlignmentError && /T2F/.test(err.message) && /constant/i.test(err.message),
+    );
+  }
+
+  // 3. Left-right reflected FLAIR on atlas bypass -> warns naming T2F.
+  const mirroredBypass = await preprocessForBrats({
+    volumes: { t1c, t2f: reflectedFlair },
+    roles: ['t1c', 't2f'],
+    mode: 'auto',
+    skullStrip: 'synthstrip',
+  });
+  assert.equal(mirroredBypass.preprocessed, false);
+  assert.ok(
+    mirroredBypass.qc.warnings.some((w) => /T2F/.test(w) && /mirrored/i.test(w)),
+    `expected L-R mirror warning naming T2F, got: ${JSON.stringify(mirroredBypass.qc.warnings)}`,
+  );
+
+  // 4. Native-path secondary metrics & QC also detect reflected T2F and emit skull-strip notice.
+  const secMir = computeSecondaryMetrics({ centreData: t1cData, secondaryData: reflectedFlair.data, dims, brainMask: prior });
+  assert.ok(secMir.mirroredNmi - secMir.nmi > QC_THRESHOLDS.minCoregMirrorMarginWarn);
+  const nativeQc = evaluatePreprocessingQc({
+    centreSequence: 't1c',
+    skullStripMethod: 'synthstrip',
+    warpedCenterUnmasked: t1c,
+    templateVol: t1c,
+    atlasBrainMask: prior,
+    nativeBrainMask: prior,
+    nativeAffine: affine,
+    atlasToCenterMatrix: '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n',
+    coregMetrics: { t2f: secMir },
+  });
+  assert.ok(nativeQc.warnings.some((w) => /T2F/.test(w) && /mirrored/i.test(w)));
+  assert.deepEqual(nativeQc.notices, [BRAIN_EXTRACTION_NOTICE]);
+  assert.ok(nativeQc.notices[0].includes('Check the brain mask.'));
+  assert.deepEqual(noticesForRun({ skullStripped: false }), [NO_SKULL_STRIP_NOTICE]);
+  assert.deepEqual(evaluateBypassSecondaryQc({ centreSequence: 't1c', centreVol: t1c, secondaryVolumes: { t2f: flair } }).warnings, []);
+});
+
+test('stricter QC thresholds enforce 1.0060 brain-union NMI error and 6 mm centroid warning', () => {
+  assert.equal(QC_THRESHOLDS.minBrainUnionNmiError, 1.006);
+  assert.equal(QC_THRESHOLDS.maxCentroidOffsetWarnMm, 6);
+  const affine = SRI24_AFFINE.map((r) => [...r]);
+  const tpl = makeCanonicalBrainVolume();
+  const idMat = '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
+  // 8 mm shift must trigger centroid warning (threshold 6 mm) without failing (error limit 18 mm).
+  const shifted8 = makeCanonicalBrainVolume({ shiftY: 8 });
+  const mask8 = Uint8Array.from(shifted8.data, (v) => (v > 0 ? 1 : 0));
+  const qc8 = evaluatePreprocessingQc({
+    centreSequence: 't1c',
+    skullStripMethod: 'synthstrip',
+    warpedCenterUnmasked: shifted8,
+    templateVol: tpl,
+    atlasBrainMask: mask8,
+    nativeBrainMask: mask8,
+    nativeAffine: affine,
+    atlasToCenterMatrix: idMat,
+  });
+  assert.ok(qc8.warnings.some((w) => /centre is offset/i.test(w)), `expected centroid warning at 8 mm, got ${JSON.stringify(qc8.warnings)}`);
 });

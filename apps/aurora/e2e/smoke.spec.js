@@ -10,6 +10,7 @@ import { gunzipSync } from "node:zlib";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/aurora/models";
 import { compareLabels } from "@neurodesk/aurora/results";
 import { runAurora } from "@neurodesk/aurora/node";
+import { readNativeNifti } from "@neurodesk/brats-preprocess";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
@@ -162,6 +163,53 @@ test("cancelling a running segmentation terminates the worker and re-enables con
   await expect(page.locator("#runButton")).toBeEnabled();
 });
 
+test("automation refuses busy jobs without mutating controls, restores settings on failed load, and omits filenames from logs", async ({ page }) => {
+  test.setTimeout(150000);
+  let releaseModel;
+  await page.context().route(primaryModel.url, async (route) => {
+    await new Promise((resolve) => { releaseModel = resolve; });
+    await route.abort("aborted").catch(() => {});
+  });
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles(makeOffGridNifti([32, 32, 32]));
+  await expect(page.locator("#preprocess")).toHaveValue("auto");
+  await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+
+  // Failed automation load (never mode on off-grid file) must restore prior controls.
+  await page.locator("#neurodesk-input-transfer").setInputFiles(makeOffGridNifti([32, 32, 32]));
+  await page.evaluate(() => window.neurodeskAutomation.dispatch("adopt", { role: "t1c" }));
+  await page.evaluate(() => window.neurodeskAutomation.dispatch("start", {
+    operation: "segment",
+    parameters: { preprocess: "never", skullStrip: "bet" },
+  }));
+  await expect.poll(() => page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((v) => v.state))).toBe("failed");
+  await expect(page.locator("#preprocess")).toHaveValue("auto");
+  await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+
+  // Start a real run (paused at model download) and try a concurrent automation start.
+  await selectExample(page, primaryExample.id);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#cancelButton")).toBeVisible();
+  await expect(page.locator("#statusText")).toContainText(/Starting AURORA segmentation|Reading T1c image|Downloading the AURORA model/, { timeout: 30000 });
+
+  await page.evaluate(() => window.neurodeskAutomation.dispatch("start", {
+    operation: "segment",
+    parameters: { preprocess: "always", skullStrip: "mindgrab" },
+  }));
+  await expect.poll(() => page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((v) => v.state))).toBe("failed");
+  await expect(page.locator("#preprocess")).toHaveValue("auto");
+  await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
+
+  // Browser log panel must log role and dimensions rather than clinical input filenames.
+  const logText = await page.locator("#technicalLog").textContent();
+  expect(logText).toContain("t1c (240×240×155");
+  expect(logText).not.toContain(primaryFile.name);
+
+  await page.locator("#cancelButton").click();
+  releaseModel?.();
+  await expect(page.locator("#statusText")).toHaveText("Segmentation cancelled");
+});
+
 test("segments hosted BraTS-MET T1c example matching upstream AuroraInferer(tta=False) parity", { tag: '@heavy' }, async ({ page }) => {
   test.setTimeout(25 * 60 * 1000);
   await page.goto("./");
@@ -211,6 +259,9 @@ test("segments native full-head BEAMSTER T1c example end to end and matches CLI 
   await expect(page.locator("#skullStrip")).toHaveValue("synthstrip");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 24 * 60 * 1000 });
+  await expect(page.locator("#resultLimitationNotice")).toBeVisible();
+  await expect(page.locator("#resultLimitationNotice")).toContainText("Check the brain mask.");
+  await expect(page.locator("#resultLimitationNotice")).toContainText("Research use only, not for diagnosis.");
   await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" })).toBeVisible();
 
   const brainEvent = page.waitForEvent("download");
@@ -218,14 +269,18 @@ test("segments native full-head BEAMSTER T1c example end to end and matches CLI 
   const brainDl = await brainEvent;
   expect(brainDl.suggestedFilename()).toBe("BEAMSTER_A_038_T1c_aurora_brain_mask.nii.gz");
   const brainRaw = gunzipSync(readFileSync(await brainDl.path()));
-  expect([brainRaw.readInt16LE(42), brainRaw.readInt16LE(44), brainRaw.readInt16LE(46)]).toEqual([157, 218, 169]);
+  const brainVol = readNativeNifti(brainRaw, { label: "browser_brain_mask.nii" });
+  expect(brainVol.dims).toEqual([157, 218, 169]);
+  expect(brainRaw.readFloatLE(108)).toBe(352);
 
   const segEvent = page.waitForEvent("download");
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Metastasis labels" }).getByRole("button", { name: "Download" }).click();
   const segDl = await segEvent;
   expect(segDl.suggestedFilename()).toBe("BEAMSTER_A_038_T1c_aurora_seg.nii.gz");
   const segRaw = gunzipSync(readFileSync(await segDl.path()));
-  expect([segRaw.readInt16LE(42), segRaw.readInt16LE(44), segRaw.readInt16LE(46)]).toEqual([157, 218, 169]);
+  const segVol = readNativeNifti(segRaw, { label: "browser_seg.nii" });
+  expect(segVol.dims).toEqual([157, 218, 169]);
+  expect(segRaw.readFloatLE(108)).toBe(352);
 
   const tsvEvent = page.waitForEvent("download");
   await page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Volumes (TSV)" }).getByRole("button", { name: "Download" }).click();
@@ -257,15 +312,19 @@ test("segments native full-head BEAMSTER T1c example end to end and matches CLI 
     const cliBrainPath = cliRes.files.find((f) => f.endsWith("_aurora_brain_mask.nii.gz"));
     const cliSegRaw = gunzipSync(await readFile(cliSegPath));
     const cliBrainRaw = gunzipSync(await readFile(cliBrainPath));
-    const browserLabels = new Uint8Array(segRaw.buffer, segRaw.byteOffset + 352, 157 * 218 * 169);
-    const cliLabels = new Uint8Array(cliSegRaw.buffer, cliSegRaw.byteOffset + 352, 157 * 218 * 169);
+    expect(cliSegRaw.readFloatLE(108)).toBe(352);
+    expect(cliBrainRaw.readFloatLE(108)).toBe(352);
+    const cliSegVol = readNativeNifti(cliSegRaw, { label: "cli_seg.nii" });
+    const cliBrainVol = readNativeNifti(cliBrainRaw, { label: "cli_brain_mask.nii" });
+    const browserLabels = Uint8Array.from(segVol.data);
+    const cliLabels = Uint8Array.from(cliSegVol.data);
     const cmp = compareLabels(browserLabels, cliLabels);
     console.log(`AURORA native browser vs CLI: ${JSON.stringify(cmp)}`);
     expect(cmp.dice.WL).toBeGreaterThanOrEqual(0.99);
     expect(cmp.dice.MET).toBeGreaterThanOrEqual(0.99);
 
-    const bBrain = new Uint8Array(brainRaw.buffer, brainRaw.byteOffset + 352, 157 * 218 * 169);
-    const cBrain = new Uint8Array(cliBrainRaw.buffer, cliBrainRaw.byteOffset + 352, 157 * 218 * 169);
+    const bBrain = brainVol.data;
+    const cBrain = cliBrainVol.data;
     let inter = 0; let sa = 0; let sb = 0;
     for (let i = 0; i < bBrain.length; i++) {
       const a = bBrain[i] > 0 ? 1 : 0;
@@ -275,7 +334,7 @@ test("segments native full-head BEAMSTER T1c example end to end and matches CLI 
     }
     const brainDice = (2 * inter) / (sa + sb);
     console.log(`AURORA native browser vs CLI brain mask Dice: ${brainDice.toFixed(6)}`);
-    expect(brainDice).toBeGreaterThanOrEqual(0.99);
+    expect(brainDice).toBeGreaterThanOrEqual(0.999);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

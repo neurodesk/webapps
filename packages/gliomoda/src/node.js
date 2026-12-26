@@ -313,8 +313,11 @@ export async function runGlioModa({
           brain_volume_ml: prep.qc.brain_volume_ml,
           registration: prep.qc.registration,
         }
-        : {}),
+        : prep.qc.registration
+          ? { registration: prep.qc.registration }
+          : {}),
       warnings: prep.qc.warnings,
+      notices: prep.qc.notices,
       whole_tumour_ml: Number((results.rows.find((r) => r.id === 'WT')?.ml ?? 0).toFixed(3)),
       tumour_core_ml: Number((results.rows.find((r) => r.id === 'TC')?.ml ?? 0).toFixed(3)),
       enhancing_tumour_ml: Number((results.rows.find((r) => r.id === 'ET')?.ml ?? 0).toFixed(3)),

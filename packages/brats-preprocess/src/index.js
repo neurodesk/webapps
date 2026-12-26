@@ -38,12 +38,19 @@ export {
   translationNormMm,
 } from './matrix.js';
 export {
+  BRAIN_EXTRACTION_NOTICE,
+  NO_SKULL_STRIP_NOTICE,
   PreprocessingAlignmentError,
   QC_THRESHOLDS,
   computeNmi,
   computeRobustNmi,
+  computeSecondaryMetrics,
+  evaluateBypassSecondaryQc,
   evaluatePreprocessingQc,
+  evaluateSecondarySequences,
   maskCentroidAndCount,
+  mirrorVolumeX,
+  noticesForRun,
 } from './qc.js';
 export {
   SFORM_QFORM_WARN_MM,

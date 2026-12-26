@@ -257,6 +257,7 @@ export async function runAurora({
         }
         : {}),
       warnings: prep.qc.warnings,
+      notices: prep.qc.notices,
       lesion_count: results.lesions.length,
       whole_lesion_ml: Number((results.rows.find((r) => r.id === 'WL')?.ml ?? 0).toFixed(3)),
       metastasis_ml: Number((results.rows.find((r) => r.id === 'MET')?.ml ?? 0).toFixed(3)),

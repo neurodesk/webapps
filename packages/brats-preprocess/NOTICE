@@ -11,13 +11,21 @@ https://github.com/BrainLesion/preprocessing) using Neurodesk's existing tools:
   Paul Yushkevich / PICSL, https://github.com/pyushkevich/greedy; see
   packages/greedy/NOTICE)
 - Brain extraction:
-  - SynthStrip (@neurodesk/synthstrip, Apache-2.0, Hoopes et al., NeuroImage
-    260:119474, 2022). The pinned ONNX weights (synthstrip-browser.onnx) carry
-    the repository declaration Apache-2.0 in models/syncro.manifest.json and
-    packages/synthstrip/src/model.js; the upstream PyTorch weights
-    (mri_synthstrip/synthstrip.1.pt) originate in freesurfer/freesurfer
-    (FreeSurfer Software License Agreement v1.0, MGH, February 2011,
-    https://github.com/freesurfer/freesurfer/blob/dev/LICENSE.txt).
+  - SynthStrip package code (@neurodesk/synthstrip): Apache-2.0 (JavaScript port
+    and runtime injection by Neurodesk).
+  - SynthStrip model weights (synthstrip-browser.onnx): Hoopes A, Mora JS, Dalca
+    AV, Fischl B, Hoffmann M, "SynthStrip: skull-stripping for any brain image,"
+    NeuroImage 260 (2022) 119474, https://doi.org/10.1016/j.neuroimage.2022.119474.
+    Original weights (synthstrip.1.pt) obtained from
+    https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/ (image
+    freesurfer/synthstrip@sha256:ebbc177221194371f16362513ace68312a22922bb581bdfa618ac7ff9c1d2c06),
+    offered upstream under MIT or CC BY 4.0 and redistributed here under CC BY 4.0
+    (https://creativecommons.org/licenses/by/4.0/).
+    Changes made: exported from PyTorch to ONNX by Neurodesk
+    (neurodesk/vesselboost-webapp scripts/convert_synthstrip.py) and algebraically
+    rewritten by Neurodesk (packages/synthstrip/scripts/prepare-browser-model.py)
+    to split decoder concatenation/convolution operations so browser intermediate
+    tensors stay below 2 GB without changing trained weights.
   - MindGrab (@brainchop/core, MIT, Masoud et al., JOSS 2023)
   - BET (@neurodesk/brain-extraction, QSM.rs Rust/WASM port by Ashley Stewart,
     MIT, Smith 2002)

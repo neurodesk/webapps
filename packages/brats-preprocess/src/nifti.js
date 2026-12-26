@@ -142,12 +142,24 @@ export function readNativeNifti(bufferLike, { label = 'volume.nii', decompress =
   }
   const inspection = inspectNativeNiftiHeader(bytes, label);
   const vol = readNiftiVolume(bytes, { maxDecompressedBytes });
-  // Keep verbatim 352-byte NIfTI-1 header only when clean and in mm (or unspecified=mm)
-  // so atlas-space outputs stay byte-identical and clean native outputs match scanner grids
-  // verbatim, while conflicting/missing/non-mm headers emit clean consistent mm outputs.
-  const headerBytes = vol.version === 1 && !inspection.headerAmbiguous && !inspection.nonMmUnits && bytes.byteLength >= 352
-    ? bytes.slice(0, 352).buffer
-    : null;
+  // Keep a clean 352-byte NIfTI-1 header copy (resetting vox_offset=352 and clearing
+  // extension bytes so AFNI/custom extensions never leave dangling offsets or Buffer-pool
+  // slices) whenever the source header is clean and in mm (or unspecified=mm).
+  let headerBytes = null;
+  if (vol.version === 1 && !inspection.headerAmbiguous && !inspection.nonMmUnits && bytes.byteLength >= 352) {
+    const hdrCopy = Uint8Array.prototype.slice.call(bytes, 0, 352);
+    const dv = new DataView(hdrCopy.buffer, hdrCopy.byteOffset, 352);
+    const littleEndian = dv.getInt32(0, true) === 348;
+    const rawVoxOffset = dv.getFloat32(108, littleEndian);
+    if (rawVoxOffset !== 352 || hdrCopy[348] !== 0 || hdrCopy[349] !== 0 || hdrCopy[350] !== 0 || hdrCopy[351] !== 0) {
+      dv.setFloat32(108, 352, littleEndian);
+      hdrCopy[348] = 0;
+      hdrCopy[349] = 0;
+      hdrCopy[350] = 0;
+      hdrCopy[351] = 0;
+    }
+    headerBytes = hdrCopy.buffer;
+  }
   return {
     data: vol.data instanceof Float32Array ? vol.data : Float32Array.from(vol.data),
     dims: vol.dims,

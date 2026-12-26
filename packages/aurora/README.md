@@ -15,3 +15,5 @@ Browser and CLI inference pipeline for **BrainLes AURORA** v0.2.7 brain metastas
   - `1`: Peritumoral oedema (channel 0 only; `# edema` upstream)
   - `2`: Metastasis (enhancing + necrosis, channel 1; overwrites label 1)
   - Separate binary masks (`whole_mask`, `metastasis_mask`), optional `brain_mask` when preprocessing ran, per-region volumes (mL), 26-connected metastasis lesion counts (`>= 5` voxels), and `qc-report.json`.
+- **Analysis scope & research use:** Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis.
+- **Calibration & laterality:** Preprocessing QC limits were calibrated on a small set of adult heads and no paediatric scans. For a single T1c input, left–right mirroring cannot be detected from the image alone and relies on the NIfTI header handedness.
