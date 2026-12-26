@@ -327,4 +327,29 @@ test('End-to-end analyzePetKinetics handles reference ROI, SRTM2 auto-k2prime, a
     () => analyzePetKinetics({ petData: propPet, labels: propLabels, timingRows, model: 'SRTM2', reference: 6, k2primeMode: 'auto' }),
     /Could not auto-estimate reference efflux/,
   );
+
+  // Frame timings accidentally entered in minutes (total duration 2 min instead of 120 min) emit a unit warning
+  const minuteRows = timingRows.map((r) => ({ start_s: r.start_s / 60, duration_s: r.duration_s / 60 }));
+  const resMin = analyzePetKinetics({
+    petData,
+    labels,
+    timingRows: minuteRows,
+    voxelVolumeMm3: 8,
+    model: 'SRTM',
+    reference: 6,
+    minR2: 0.0,
+  });
+  assert.ok(resMin.warnings.some((w) => /seconds.*minutes/i.test(w)));
+
+  // Standard 120-min scan emits no timing unit warning
+  const resStd = analyzePetKinetics({
+    petData,
+    labels,
+    timingRows,
+    voxelVolumeMm3: 8,
+    model: 'SRTM',
+    reference: 6,
+    minR2: 0.5,
+  });
+  assert.equal(resStd.warnings.length, 0);
 });

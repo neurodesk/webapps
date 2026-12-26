@@ -1081,3 +1081,14 @@ test('Periodic off-resonance summary statistics use circular wrapping around the
   assert.ok(Math.abs(Math.abs(sB0.median) - 250) < 0.1, `straddle circular median=${sB0.median}`);
   assert.ok(Math.abs(sB0.sd - Math.SQRT1_2) < 0.1, `straddle circular SD=${sB0.sd} vs ${Math.SQRT1_2}`);
 });
+
+test('parseEchoTimesMs refuses echo times entered in seconds (< 0.1 ms max TE) while accepting bone UTE and GRE ms', () => {
+  assert.throws(
+    () => parseEchoTimesMs('0.00127, 0.00233, 0.0033, 0.0044, 0.0055, 0.0066'),
+    /seconds rather than milliseconds/i,
+  );
+  const ute = parseEchoTimesMs('0.03, 0.15, 0.30, 0.45');
+  assert.equal(ute.count, 4);
+  const valid = parseEchoTimesMs('1.27, 2.33, 3.30, 4.40, 5.50, 6.60');
+  assert.equal(valid.count, 6);
+});

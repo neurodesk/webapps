@@ -327,6 +327,382 @@ test('validates integer masks, strictly increasing timepoints, weeks conversion,
   assert.equal(empty.spatial.centroidShiftMm, null);
 });
 
+test('unequivocal progression of a baseline non-target lesion triggers PD with warning while stable non-targets stay SD', () => {
+  const shape = [80, 60, 40];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+
+  // Stable measurable target lesion (20x20x10 mm) at all 3 visits
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f2, shape, 4, 23, 4, 23, 5, 14, 1);
+
+  // Baseline non-target lesion (5x5x4 mm, below 10 mm) that stays small at V2 and grows to 35x35x30 mm at V3
+  drawBox(f0, shape, 40, 44, 20, 24, 5, 8, 1);
+  drawBox(f1, shape, 40, 44, 20, 24, 5, 8, 1);
+  drawBox(f2, shape, 38, 72, 18, 52, 5, 34, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 60, 120],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.baselineTargets.length, 1);
+  assert.equal(res.response.baselineNonTargetCount, 1);
+  // Visit 2: non-target unchanged -> SD
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  // Visit 3: non-target progressed to 35x35x30 mm -> PD with non_target_progression
+  assert.equal(res.response.visits[2].recistCategory, 'PD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'PD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'PD');
+  assert.equal(res.response.visits[2].pdReason1d, 'non_target_progression');
+  assert.equal(res.response.visits[2].pdReason2d, 'non_target_progression');
+  assert.equal(res.response.visits[2].pdReasonVol, 'non_target_progression');
+  assert.equal(res.response.summary.recist1d.finalResponse, 'PD');
+  assert.ok(res.warnings.some((w) => /non-target/i.test(w) && /PD/i.test(w)));
+});
+
+test('fragmenting a shrinking baseline non-target lesion stays SD instead of summing fragment lengths', () => {
+  const shape = [80, 60, 30];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  // 8x6x9 mm non-target loses its middle slices -> two 8x6x3 mm pieces
+  drawBox(f0, shape, 40, 47, 20, 25, 5, 13, 1);
+  drawBox(f1, shape, 40, 47, 20, 25, 5, 7, 1);
+  drawBox(f1, shape, 40, 47, 20, 25, 11, 13, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+});
+
+test('merging two adjacent 6x6 mm non-target lesions via a 1-voxel bridge stays SD', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f0, shape, 40, 45, 20, 25, 5, 9, 1);
+  drawBox(f0, shape, 47, 52, 20, 25, 5, 9, 1);
+  drawBox(f1, shape, 40, 52, 20, 25, 5, 9, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+});
+
+test('two non-target lesions that merge at visit 2 and separate unchanged at visit 3 stay SD at both visits', () => {
+  const shape = [90, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f2, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f0, shape, 40, 49, 20, 27, 5, 10, 1);
+  drawBox(f0, shape, 51, 60, 20, 27, 5, 10, 1);
+  drawBox(f1, shape, 40, 60, 20, 27, 5, 10, 1);
+  drawBox(f2, shape, 40, 49, 20, 27, 5, 10, 1);
+  drawBox(f2, shape, 51, 60, 20, 27, 5, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 60, 120],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[2].recistCategory, 'SD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'SD');
+});
+
+test('non-target lesion touching a target at visit 2 and separating unchanged at visit 3 is not marked disappeared', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f2, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f0, shape, 25, 36, 4, 13, 5, 10, 1);
+  drawBox(f1, shape, 24, 36, 4, 13, 5, 10, 1);
+  drawBox(f2, shape, 25, 36, 4, 13, 5, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 60, 120],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].volTotalCategory, 'SD');
+  assert.equal(res.response.visits[2].recistCategory, 'SD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[2].volTotalCategory, 'SD');
+  assert.equal(res.response.visits[2].nonTargetProgression.count, 0);
+  assert.equal(res.response.summary.recist1d.bestResponseBeforePd, 'SD');
+  assert.equal(res.response.summary.recist1d.finalResponse, 'SD');
+  assert.equal(res.response.summary.rano2d.bestResponseBeforePd, 'SD');
+  assert.equal(res.response.summary.volumetricTarget.bestResponseBeforePd, 'SD');
+  assert.ok(res.warnings.some((w) => /coalesced with 1 baseline non-target/i.test(w)));
+});
+
+test('mixed measurable/non-measurable disease keeps PR and warns when target shrinks dramatically while small non-target grows', () => {
+  const shape = [80, 70, 50];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Target shrinks 40x40x30 (48 mL) -> 20x20x10 (4 mL)
+  drawBox(f0, shape, 2, 41, 2, 41, 5, 34, 1);
+  drawBox(f1, shape, 12, 31, 12, 31, 15, 24, 1);
+  // Small non-target grows 5x5x5 (0.125 mL) -> 9x9x5 (0.405 mL); overall burden drops 90.8%
+  drawBox(f0, shape, 55, 59, 50, 54, 15, 19, 1);
+  drawBox(f1, shape, 55, 63, 50, 58, 15, 19, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'PR');
+  assert.equal(res.response.visits[1].rano2dCategory, 'PR');
+  assert.equal(res.response.visits[1].volTargetCategory, 'PR');
+  assert.equal(res.response.visits[1].volTotalCategory, 'PR');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+  assert.ok(res.warnings.some((w) => /Non-target lesion grew from .* a reader must decide/i.test(w)));
+});
+
+test('non-measurable-only disease declares PD when non-target reaches measurable size with >= 73% volume rise', () => {
+  const shape = [50, 50, 25];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Only non-measurable baseline disease (5x5x4 mm = 0.10 mL) -> grows to 15x15x10 mm (2.25 mL)
+  drawBox(f0, shape, 20, 24, 20, 24, 5, 8, 1);
+  drawBox(f1, shape, 15, 29, 15, 29, 5, 14, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.baselineMeasurable.recist1d, false);
+  assert.equal(res.response.visits[1].recistCategory, 'PD');
+  assert.equal(res.response.visits[1].pdReason1d, 'non_target_progression');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 1);
+});
+
+test('purely through-plane non-target volume growth warns for reader assessment without false auto-PD', () => {
+  const shape = [70, 50, 50];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Stable target (20x20x10 mm)
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  // Non-target grows purely along Z: 6x6x2 (0.072 mL) -> 6x6x38 (1.368 mL), in-plane diameter unchanged
+  drawBox(f0, shape, 40, 45, 20, 25, 5, 6, 1);
+  drawBox(f1, shape, 40, 45, 20, 25, 5, 42, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+  assert.ok(res.warnings.some((w) => /Non-target lesion volume grew from 0\.07 to 1\.37 mL/i.test(w)));
+});
+
+test('coalescence uses common-visit combined nadir instead of independent target and non-target minima', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  const f3 = new Uint8Array(nVol);
+  // V0: target 12x12x10 (1.44 mL) + NT 12x12x10 (1.44 mL) -> combined 2.88 mL
+  drawBox(f0, shape, 4, 15, 10, 21, 5, 14, 1);
+  drawBox(f0, shape, 17, 28, 10, 21, 5, 14, 1);
+  // V1: target shrinks 10x10x10 (1.00 mL), NT grows 14x14x10 (1.96 mL) -> combined 2.96 mL
+  drawBox(f1, shape, 5, 14, 11, 20, 5, 14, 1);
+  drawBox(f1, shape, 17, 30, 9, 22, 5, 14, 1);
+  // V2: target returns 14x14x10 (1.96 mL), NT shrinks 10x10x10 (1.00 mL) -> combined 2.96 mL
+  drawBox(f2, shape, 2, 15, 9, 22, 5, 14, 1);
+  drawBox(f2, shape, 18, 27, 11, 20, 5, 14, 1);
+  // V3: back to 12x12x10 + 12x12x10 joined by a single 1-voxel bridge (2.881 mL)
+  drawBox(f3, shape, 4, 15, 10, 21, 5, 14, 1);
+  drawBox(f3, shape, 17, 28, 10, 21, 5, 14, 1);
+  drawBox(f3, shape, 16, 16, 15, 15, 10, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2, f3], shape, EYE_AFFINE, {
+    timepoints: [0, 30, 60, 90],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[3].recistCategory, 'SD');
+  assert.equal(res.response.visits[3].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[3].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[3].volTotalCategory, 'SD');
+});
+
+test('2D coalescence volume confirmation compares only the 2D-measurable target population', () => {
+  const shape = [90, 80, 25];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Target 1 (2D-measurable): 16x16x10 -> grows massively to 30x30x10 and touches adjacent NT
+  drawBox(f0, shape, 4, 19, 4, 19, 5, 14, 1);
+  drawBox(f1, shape, 4, 33, 4, 33, 5, 14, 1);
+  // Adjacent non-target (5x5x4) swallowed at V1
+  drawBox(f0, shape, 21, 25, 4, 8, 5, 8, 1);
+  // Target 2 (1D-only, width < 10 mm so excluded from 2D targets): large 60x6x10 unchanged
+  drawBox(f0, shape, 10, 69, 50, 55, 5, 14, 1);
+  drawBox(f1, shape, 10, 69, 50, 55, 5, 14, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+    maxTargets: 2,
+  });
+  assert.equal(res.response.baselineTargets.length, 2);
+  assert.equal(res.response.baselineTargets.filter((t) => t.is2dMeasurable).length, 1);
+  assert.equal(res.response.visits[1].rano2dCategory, 'PD');
+});
+
+test('non-target switching coalescence partner from 1D-only target to 2D target stays SD in RANO 2D', () => {
+  const shape = [80, 60, 20];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  const f2 = new Uint8Array(nVol);
+  const drawThree = (buf) => {
+    // 2D-measurable target: 16x16x10 (x=4..19, y=4..19, z=5..14)
+    drawBox(buf, shape, 4, 19, 4, 19, 5, 14, 1);
+    // Non-target (maxTargets=2): 14x14x10 (x=21..34, y=6..19, z=5..14)
+    drawBox(buf, shape, 21, 34, 6, 19, 5, 14, 1);
+    // 1D-only target (width 6 < 10 mm): 50x6x10 (x=21..70, y=21..26, z=5..14)
+    drawBox(buf, shape, 21, 70, 21, 26, 5, 14, 1);
+  };
+  drawThree(f0);
+  drawThree(f1);
+  drawThree(f2);
+  // V1: single voxel bridges NT (y=19) to 1D-only target (y=21) at (25, 20, 10)
+  drawBox(f1, shape, 25, 25, 20, 20, 10, 10, 1);
+  // V2: single voxel bridges NT (x=21) to 2D target (x=19) at (20, 10, 10)
+  drawBox(f2, shape, 20, 20, 10, 10, 10, 10, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 30, 60],
+    targetLabels: '1',
+    maxTargets: 2,
+  });
+  assert.equal(res.response.baselineTargets.length, 2);
+  assert.equal(res.response.baselineTargets.filter((t) => t.is2dMeasurable).length, 1);
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[2].recistCategory, 'SD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[2].volTotalCategory, 'SD');
+  assert.ok(
+    res.warnings.some((w) => /Skipped prior visit 2 in the 2D combined-nadir comparison/i.test(w)),
+  );
+
+  // Real 2D progression against the remaining comparable visit (visit 1) is still detected as PD
+  const f2Grow = new Uint8Array(nVol);
+  drawBox(f2Grow, shape, 4, 33, 4, 33, 5, 14, 1); // 2D target grows 16x16x10 -> 30x30x10 swallowing NT
+  drawBox(f2Grow, shape, 21, 70, 36, 41, 5, 14, 1); // 1D-only target remains separate & unchanged
+  const resGrow = analyzeTumorKinetics([f0, f1, f2Grow], shape, EYE_AFFINE, {
+    timepoints: [0, 30, 60],
+    targetLabels: '1',
+    maxTargets: 2,
+  });
+  assert.equal(resGrow.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(resGrow.response.visits[2].rano2dCategory, 'PD');
+  assert.ok(
+    resGrow.warnings.some((w) => /Skipped prior visit 2 in the 2D combined-nadir comparison/i.test(w)),
+  );
+});
+
+test('modest growth of one among several non-targets warns without flipping SD to PD when total volume is below +73%', () => {
+  const shape = [90, 70, 30];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol);
+  const f1 = new Uint8Array(nVol);
+  // Stable target (20x20x10 mm)
+  drawBox(f0, shape, 4, 23, 4, 23, 5, 14, 1);
+  drawBox(f1, shape, 4, 23, 4, 23, 5, 14, 1);
+  // Two non-targets (maxTargets=1): NT1 stable 18x18x15 mm (4.86 mL), NT2 grows 10x10x8 -> 15x15x8 mm (+1.0 mL; total NT +17.7% < 73%)
+  drawBox(f0, shape, 30, 47, 4, 21, 5, 19, 1);
+  drawBox(f1, shape, 30, 47, 4, 21, 5, 19, 1);
+  drawBox(f0, shape, 55, 64, 30, 39, 5, 12, 1);
+  drawBox(f1, shape, 55, 69, 30, 44, 5, 12, 1);
+
+  const res = analyzeTumorKinetics([f0, f1], shape, EYE_AFFINE, {
+    timepoints: [0, 60],
+    targetLabels: '1',
+    maxTargets: 1,
+  });
+  assert.equal(res.response.visits[1].recistCategory, 'SD');
+  assert.equal(res.response.visits[1].rano2dCategory, 'SD');
+  assert.equal(res.response.visits[1].volTargetCategory, 'SD');
+  assert.equal(res.response.visits[1].nonTargetProgression.count, 0);
+  assert.ok(
+    res.warnings.some((w) =>
+      /Non-target lesion grew from \d+\.\d+ to \d+\.\d+ mm; RECIST 1\.1 needs unequivocal progression, a reader must decide\./.test(w),
+    ),
+  );
+});
+
+test('new measurable lesion after a tumour-free or non-measurable baseline yields PD instead of NE', () => {
+  const shape = [40, 40, 12];
+  const nVol = shape[0] * shape[1] * shape[2];
+  const f0 = new Uint8Array(nVol); // post-resection tumour-free baseline
+  const f1 = new Uint8Array(nVol); // still tumour-free
+  const f2 = new Uint8Array(nVol); // measurable recurrence (15x15x6 mm)
+  drawBox(f2, shape, 10, 24, 10, 24, 3, 8, 1);
+
+  const res = analyzeTumorKinetics([f0, f1, f2], shape, EYE_AFFINE, {
+    timepoints: [0, 41, 144],
+    targetLabels: '1',
+  });
+  assert.equal(res.response.baselineMeasurable.recist1d, false);
+  assert.equal(res.response.visits[0].recistCategory, 'NE');
+  assert.equal(res.response.visits[1].recistCategory, 'NE');
+  assert.equal(res.response.visits[2].newLesions.count, 1);
+  assert.equal(res.response.visits[2].recistCategory, 'PD');
+  assert.equal(res.response.visits[2].rano2dCategory, 'PD');
+  assert.equal(res.response.visits[2].volTargetCategory, 'PD');
+  assert.equal(res.response.visits[2].volTotalCategory, 'PD');
+  assert.equal(res.response.visits[2].pdReason1d, 'new_lesion');
+  assert.equal(res.response.visits[2].pdReason2d, 'new_lesion');
+  assert.equal(res.response.visits[2].pdReasonVol, 'new_lesion');
+  assert.equal(res.response.summary.recist1d.finalResponse, 'PD');
+  assert.equal(res.response.summary.rano2d.finalResponse, 'PD');
+  assert.equal(res.response.summary.volumetricTarget.finalResponse, 'PD');
+  assert.equal(res.response.summary.volumetricTotal.finalResponse, 'PD');
+});
+
 test('hollow ring cross-section measures outer envelope and reports hollowCenter flag', () => {
   const shape = [40, 40, 6];
   const mask = new Uint8Array(shape[0] * shape[1] * shape[2]);

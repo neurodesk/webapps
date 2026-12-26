@@ -548,6 +548,7 @@ try {
     },
     voxelSummary: res.voxelSummary,
     roiResults: res.roiResults,
+    ...(res.warnings?.length ? { warnings: res.warnings } : {}),
   };
   const provPath = join(outputDir, `${stem}_provenance.json`);
   await writeFile(provPath, `${JSON.stringify(provenance, null, 2)}\n`, 'utf8');
