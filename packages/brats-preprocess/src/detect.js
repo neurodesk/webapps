@@ -109,10 +109,12 @@ export function isOnAtlasGrid(volume) {
 }
 
 /**
- * Estimate whether a 3D volume has a clear constant background value shared across all 8 corners
- * and at least 90% of its 6 outer-face voxels (e.g. 0 for raw MRI, negative constant for
- * whole-image z-scored MRI, or a constant offset). Returns `{ known: false, value: null, ... }`
- * when corners are non-uniform, outer faces do not share a clear constant, or the image is constant.
+ * Estimate whether a 3D volume has a clear constant background value:
+ *   - Robust consensus (`known`, `value`): dominant finite corner value shared by at least 6 of
+ *     the 8 corners within `eps` AND confirmed by at least 85% of the 6 outer-face voxels.
+ *     Immune to single-corner noise while still rejecting noisy clinical scans.
+ *   - Strict corner check (`cornersUniform`, `strictCornerValue`): all 8 corners equal within
+ *     `eps`, preserved for the stricter `auto` bypass decision in `inspectSkullState`.
  */
 export function estimateVolumeBackground(volume) {
   const { data, dims } = volume;
@@ -134,6 +136,7 @@ export function estimateVolumeBackground(volume) {
       eps: 0,
       span: 0,
       cornersUniform: false,
+      cornerConsensusCount: 0,
       borderBackgroundFraction: 0,
       isConstant: true,
     };
@@ -150,16 +153,33 @@ export function estimateVolumeBackground(volume) {
     data[idx(0, ny - 1, nz - 1)],
     data[idx(nx - 1, ny - 1, nz - 1)],
   ];
-  const candidate = corners[0];
-  const cornersUniform = Number.isFinite(candidate)
-    && corners.every((v) => Number.isFinite(v) && Math.abs(v - candidate) <= eps);
-  if (!cornersUniform) {
+
+  // Find dominant corner value cluster (immune to 1-2 noisy corner voxels).
+  let candidate = null;
+  let bestCount = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const ci = corners[i];
+    if (!Number.isFinite(ci)) continue;
+    let count = 0;
+    for (let j = 0; j < corners.length; j++) {
+      const cj = corners[j];
+      if (Number.isFinite(cj) && Math.abs(cj - ci) <= eps) count++;
+    }
+    if (count > bestCount) {
+      bestCount = count;
+      candidate = ci;
+    }
+  }
+  const cornersUniform = bestCount === 8;
+  if (bestCount < 6 || candidate === null) {
     return {
       known: false,
       value: null,
+      cornerValue: candidate,
       eps,
       span,
       cornersUniform: false,
+      cornerConsensusCount: bestCount,
       borderBackgroundFraction: 0,
       isConstant: false,
     };
@@ -190,13 +210,15 @@ export function estimateVolumeBackground(volume) {
     }
   }
   const borderBackgroundFraction = borderVoxels > 0 ? borderMatches / borderVoxels : 0;
-  const known = borderBackgroundFraction >= 0.9;
+  const known = bestCount >= 6 && borderBackgroundFraction >= 0.85;
   return {
     known,
     value: known ? candidate : null,
+    cornerValue: candidate,
     eps,
     span,
     cornersUniform,
+    cornerConsensusCount: bestCount,
     borderBackgroundFraction: Number(borderBackgroundFraction.toFixed(4)),
     isConstant: false,
   };
@@ -237,7 +259,7 @@ export function inspectSkullState(volume) {
   }
 
   const cornersClean = bgInfo.cornersUniform;
-  const bg = bgInfo.known ? bgInfo.value : data[0];
+  const bg = bgInfo.known ? bgInfo.value : (bgInfo.cornerValue ?? 0);
   const eps = bgInfo.eps;
 
   const fgMask = new Uint8Array(n);

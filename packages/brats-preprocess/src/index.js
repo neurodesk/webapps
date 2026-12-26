@@ -65,6 +65,11 @@ export {
   readNativeNiftiAsync,
 } from './nifti.js';
 export {
+  UserFacingError,
+  classifyErrorReason,
+  formatBorderError,
+} from './errors.js';
+export {
   DEFAULT_RIGID_ITERATIONS,
   backprojectLabelsNearest,
   backprojectProbabilities,

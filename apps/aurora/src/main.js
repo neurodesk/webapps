@@ -23,6 +23,7 @@ import { registerAppAutomation, runAbortable } from "@neurodesk/webapp-component
 import { ATLAS_DIMS } from "@neurodesk/aurora";
 import { DEFAULT_MODEL_ID } from "@neurodesk/aurora/models";
 import { segmentationResults, stemName } from "@neurodesk/aurora/results";
+import { UserFacingError, formatBorderError } from "@neurodesk/brats-preprocess";
 import { APP, labelColormap, legendOf, normalizeThreshold } from "./config.js";
 import examples from "../examples.json";
 
@@ -122,19 +123,6 @@ const results = createResultList({
   onDownload: (_stage, entry) => downloadFile(entry.file),
 });
 
-function sanitizeErrorMessage(error, names = []) {
-  let msg = error instanceof Error ? error.message : String(error);
-  const candidates = names.filter((n) => typeof n === "string" && n.length > 0);
-  for (const name of candidates) {
-    msg = msg.split(name).join("T1c image");
-    const base = name.replace(/\.nii(\.gz)?$/i, "");
-    if (base.length >= 4 && base !== name) {
-      msg = msg.split(base).join("T1c image");
-    }
-  }
-  return msg;
-}
-
 function status(message, error = false) {
   $("statusText").textContent = message;
   $("statusText").classList.toggle("error", error);
@@ -171,7 +159,7 @@ function end(current, message, { success = true, error = false, value } = {}) {
   refreshControls();
   if (current.completion) {
     if (success) current.completion.resolve(value);
-    else current.completion.reject(current.controller.signal.aborted ? current.controller.signal.reason : new Error(message));
+    else current.completion.reject(current.controller.signal.aborted ? current.controller.signal.reason : new UserFacingError(message));
   }
   return true;
 }
@@ -268,9 +256,9 @@ function show() {
     $("viewerNotice").hidden = true;
   }).catch((error) => {
     if (revision !== viewRevision) return;
-    const msg = sanitizeErrorMessage(error, t1cFile ? [t1cFile.name] : []);
+    const msg = formatBorderError("Viewer", "could not display image", error);
     $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${msg}. Downloads remain available.`;
+    $("viewerNotice").textContent = `Visualization unavailable. ${msg} Downloads remain available.`;
     log.log(msg, "error");
   });
   return viewQueue;
@@ -289,14 +277,14 @@ toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
     if (hasSeg && idx < viewer.volumes.length) {
       await viewer.setVolume(idx++, { opacity: overlayOpacity });
     }
-  }).catch((error) => log.log(error.message, "error"));
+  }).catch((error) => log.log(formatBorderError("Viewer", "could not update overlay", error), "error"));
 });
 
 function assertAtlasGridIfStrict(description) {
   if ($("preprocess").value !== "never") return;
   const onGrid = description.dims.length === 3 && description.dims.every((n, a) => n === ATLAS_DIMS[a]);
   if (!onGrid || description.spacingMm.some((mm) => Math.abs(mm - 1) > 1e-3)) {
-    throw new Error(
+    throw new UserFacingError(
       `T1c image is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. AURORA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`,
     );
   }
@@ -304,41 +292,50 @@ function assertAtlasGridIfStrict(description) {
 
 async function checkImage(file) {
   if (!/\.nii(\.gz)?$/i.test(file.name)) {
-    throw new Error("Selected file is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.");
+    throw new UserFacingError("Selected file is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.");
   }
-  const description = await describeNiftiFile(file);
+  let description;
+  try {
+    description = await describeNiftiFile(file);
+  } catch (error) {
+    throw new UserFacingError(formatBorderError("T1c", "could not read image", error));
+  }
   if (description.dims.length !== 3) {
-    throw new Error(`T1c image must be a 3D volume (got ${description.dims.join(" × ")}).`);
+    throw new UserFacingError(`T1c image must be a 3D volume (got ${description.dims.join(" × ")}).`);
   }
   assertAtlasGridIfStrict(description);
   return description;
 }
 
 async function load(chosen, signal) {
-  if (job) throw new Error("Wait for the current operation to finish or cancel it, then retry.");
-  const chosenNames = chosen.map((f) => f?.name).filter(Boolean);
+  if (job) throw new UserFacingError("Wait for the current operation to finish or cancel it, then retry.");
   const current = begin("loading", "Reading T1c image…");
   const abort = () => current.controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   try {
     signal?.throwIfAborted();
-    if (!chosen.length) throw new Error("Choose one T1c NIfTI image or a DICOM series.");
+    if (!chosen.length) throw new UserFacingError("Choose one T1c NIfTI image or a DICOM series.");
     let images;
     if (chosen.length === 1 && /\.nii(\.gz)?$/i.test(chosen[0].name)) {
       images = chosen;
     } else {
       const hasNifti = chosen.some((f) => /\.nii(\.gz)?$/i.test(f.name));
       if (hasNifti && chosen.length > 1) {
-        throw new Error("Choose one T1c NIfTI image or one DICOM series.");
+        throw new UserFacingError("Choose one T1c NIfTI image or one DICOM series.");
       }
       if (chosen.length === 1 && /\.(txt|json|csv|tsv|md|png|jpe?g|pdf)$/i.test(chosen[0].name)) {
-        throw new Error("Selected file is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.");
+        throw new UserFacingError("Selected file is not a NIfTI or DICOM image. AURORA reads .nii, .nii.gz or DICOM.");
       }
-      images = await readImageFiles(chosen, { signal: current.controller.signal });
+      try {
+        images = await readImageFiles(chosen, { signal: current.controller.signal });
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+        throw new UserFacingError(formatBorderError("T1c", "DICOM conversion failed", error));
+      }
       current.controller.signal.throwIfAborted();
     }
     if (images.length !== 1) {
-      throw new Error("Choose one T1c NIfTI image or one DICOM series.");
+      throw new UserFacingError("Choose one T1c NIfTI image or one DICOM series.");
     }
     const [file] = images;
     const description = await checkImage(file);
@@ -354,11 +351,11 @@ async function load(chosen, signal) {
     end(current, `T1c loaded (${description.dims.join(" × ")})`);
     await show();
   } catch (error) {
-    const cancelled = error.name === "AbortError";
+    const cancelled = error?.name === "AbortError";
     const kept = t1cFile ? " (kept loaded T1c image)" : "";
-    const safeMsg = sanitizeErrorMessage(error, chosenNames);
+    const safeMsg = formatBorderError("T1c", "could not read image", error);
     end(current, cancelled ? `Loading cancelled${kept}` : `${safeMsg}${kept}`, { success: false, error: !cancelled });
-    if (signal) throw (cancelled ? error : new Error(safeMsg));
+    if (signal) throw (cancelled ? error : new UserFacingError(safeMsg));
   } finally {
     signal?.removeEventListener("abort", abort);
   }
@@ -372,7 +369,7 @@ function importFiles(filesPromise) {
   exampleControl.cancel();
   return Promise.resolve(filesPromise)
     .then((chosen) => load(Array.from(chosen)))
-    .catch((error) => status(error.message, true));
+    .catch((error) => status(formatBorderError("T1c", "could not read image", error), true));
 }
 
 $("imageInput").addEventListener("change", (event) => {
@@ -412,7 +409,7 @@ $("exampleControl").append(exampleControl);
 const gzip = (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
 
 async function segment(onProgress = () => {}) {
-  if (!t1cFile || job) throw new Error("Load a T1c image and wait for the current step to finish.");
+  if (!t1cFile || job) throw new UserFacingError("Load a T1c image and wait for the current step to finish.");
   if (t1cDescription) assertAtlasGridIfStrict(t1cDescription);
   const threshold = normalizeThreshold($("threshold").value);
   const preprocessMode = $("preprocess").value;
@@ -435,12 +432,14 @@ async function segment(onProgress = () => {}) {
     } else if (data.type === "error") {
       end(current, data.message, { success: false, error: true });
     } else if (data.type === "result") {
-      void finish(current, data, name).catch((error) => end(current, error.message, { success: false, error: true }));
+      void finish(current, data, name).catch((error) =>
+        end(current, formatBorderError("Output", "could not package results", error), { success: false, error: true }),
+      );
     }
   };
   current.worker.onerror = (event) => {
     event.preventDefault?.();
-    end(current, event.message || "The AURORA worker failed. Reload the page and try again.", { success: false, error: true });
+    end(current, "The AURORA worker failed. Reload the page and try again.", { success: false, error: true });
   };
   current.worker.onmessageerror = () => {
     end(current, "The AURORA worker returned an unreadable message.", { success: false, error: true });
@@ -521,7 +520,7 @@ async function finish(current, data, name) {
 
 $("runButton").addEventListener("click", () => {
   void segment().catch((error) => {
-    if (error.name !== "AbortError") status(error.message, true);
+    if (error?.name !== "AbortError") status(formatBorderError("T1c", "segmentation failed", error), true);
   });
 });
 
@@ -539,7 +538,7 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     segment: async ({ inputs, parameters, signal, progress: reportProgress }) => {
-      if (job) throw new Error("Wait for the current operation to finish or cancel it, then retry.");
+      if (job) throw new UserFacingError("Wait for the current operation to finish or cancel it, then retry.");
       const prev = {
         preprocess: $("preprocess").value,
         skullStrip: $("skullStrip").value,

@@ -76,6 +76,7 @@ export class PreprocessingAlignmentError extends Error {
     super(message);
     this.name = 'PreprocessingAlignmentError';
     this.code = 'ALIGNMENT_FAILED';
+    this.userFacing = true;
     this.qc = qc;
   }
 }
@@ -358,15 +359,19 @@ export function mirrorVolumeX(data, dims, mask = null) {
 }
 
 /**
- * Compute secondary-sequence alignment, background-relative coverage, and zero-allocation
- * left-right consistency metrics against the centre sequence inside the brain mask.
+ * Compute secondary-sequence alignment, geometric + background-relative coverage, and
+ * zero-allocation left-right consistency metrics against the centre sequence inside the brain mask.
  * `brainMask` may be a Uint8Array or a boolean predicate `(index) => boolean`.
+ * On the native path, pass `fovMask` (resliced all-ones secondary FOV mask, nearest-neighbour,
+ * zero fill) so coverage is measured geometrically even on noisy clinical scans with unknown
+ * background; where background is also known, voxels must additionally differ from background.
  */
-export function computeSecondaryMetrics({ centreData, secondaryData, dims, brainMask }) {
+export function computeSecondaryMetrics({ centreData, secondaryData, dims, brainMask, fovMask = null }) {
   const [nx] = dims;
   const n = centreData.length;
   const isFn = typeof brainMask === 'function';
   const secBg = estimateVolumeBackground({ data: secondaryData, dims });
+  const hasFov = fovMask !== null && fovMask !== undefined;
   let brainVoxelCount = 0;
   let sumX = 0;
   let covered = 0;
@@ -381,7 +386,11 @@ export function computeSecondaryMetrics({ centreData, secondaryData, dims, brain
     if (!Number.isFinite(v)) continue;
     if (v < secMin) secMin = v;
     if (v > secMax) secMax = v;
-    if (secBg.known && Math.abs(v - secBg.value) > secBg.eps) covered++;
+    if (hasFov) {
+      if (fovMask[i] && (!secBg.known || Math.abs(v - secBg.value) > secBg.eps)) covered++;
+    } else if (secBg.known && Math.abs(v - secBg.value) > secBg.eps) {
+      covered++;
+    }
   }
   const isConstant = brainVoxelCount === 0 || !(secMax > secMin);
   const cx = brainVoxelCount > 0 ? sumX / brainVoxelCount : (nx - 1) / 2;
@@ -389,7 +398,8 @@ export function computeSecondaryMetrics({ centreData, secondaryData, dims, brain
   const mirroredNmi = isConstant
     ? 1.0
     : computeRobustNmiMirroredX(centreData, secondaryData, dims, brainMask, cx, secBg.known ? secBg.value : 0, 32);
-  const brainCoverage = secBg.known
+  const canMeasureCoverage = hasFov || secBg.known;
+  const brainCoverage = canMeasureCoverage
     ? Number((brainVoxelCount > 0 ? covered / brainVoxelCount : 0).toFixed(4))
     : null;
   return {
@@ -423,7 +433,11 @@ export function evaluateSecondarySequences({ centreSequence, coregMetrics = {} }
     }
 
     if (!m.isConstant) {
-      if (hasCoverage && m.brainCoverage < QC_THRESHOLDS.minCoregCoverageWarn) {
+      if (!hasCoverage) {
+        warnings.push(
+          `${label} background could not be determined; brain coverage could not be checked. Visually verify coverage and alignment.`,
+        );
+      } else if (m.brainCoverage < QC_THRESHOLDS.minCoregCoverageWarn) {
         warnings.push(
           `${label} covers only ${(m.brainCoverage * 100).toFixed(1)}% of the brain mask (partial FOV or suboptimal co-registration).`,
         );
@@ -528,7 +542,14 @@ export function evaluatePreprocessingQc({
       )
       : Infinity);
 
-  const atlasNmiHead = computeNmi(warpedCenterUnmasked.data, templateVol.data, null);
+  const warpedBg = estimateVolumeBackground(warpedCenterUnmasked);
+  const headMask = warpedBg.known && warpedBg.value !== 0
+    ? (i) => {
+      const v = warpedCenterUnmasked.data[i];
+      return (Number.isFinite(v) && Math.abs(v - warpedBg.value) > warpedBg.eps) || templateVol.data[i] > 0;
+    }
+    : null;
+  const atlasNmiHead = computeNmi(warpedCenterUnmasked.data, templateVol.data, headMask);
   const atlasNmiBrain = computeRobustNmi(warpedCenterUnmasked.data, templateVol.data, atlasBrainMask, 32);
   const atlasNmi = Math.max(atlasNmiHead, atlasNmiBrain);
 

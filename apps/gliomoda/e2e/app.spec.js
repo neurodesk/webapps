@@ -56,7 +56,7 @@ test("the example assigns each file to its sequence and picks the four-sequence 
   await expect(page.locator("#runButton")).toBeDisabled();
 });
 
-test("an off-grid image is accepted in Auto mode and refused by name in Never mode", async ({ page }) => {
+test("an off-grid image is accepted in Auto mode and refused by sequence role in Never mode", async ({ page }) => {
   await page.goto("./");
   const header = Buffer.alloc(352);
   header.writeInt32LE(348, 0);
@@ -75,7 +75,8 @@ test("an off-grid image is accepted in Auto mode and refused by name in Never mo
   await page.locator("#preprocess").selectOption("never");
   await expect(page.locator("#skullStrip")).toBeDisabled();
   await page.locator("#imageInput").setInputFiles(offGridFile);
-  await expect(page.locator("#statusText")).toContainText("mni_t1c.nii is 182 × 218 × 182 at 1.00 × 1.00 × 1.00 mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.");
+  await expect(page.locator("#statusText")).toContainText("T1c is 182 × 218 × 182 at 1.00 × 1.00 × 1.00 mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.");
+  await expect(page.locator("#statusText")).not.toContainText("mni_t1c.nii");
 });
 
 // The untagged run: the default model without mirroring, on the CPU (CI's headless Chromium has no
@@ -238,6 +239,50 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   await expect(page.locator("#statusText")).toContainText(/opposite handedness/i, { timeout: 30000 });
   expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
   expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
+
+  // Round 4 border-error privacy cases: prefix overlap, DICOM folder path, short filename "1", unicode, and intact "1 mm".
+  await page.locator("#imageInput").setInputFiles([
+    { name: "scan.nii", mimeType: "application/octet-stream", buffer: Buffer.from("not nifti") },
+    { name: "scan_Smith.nii.gz", mimeType: "application/gzip", buffer: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad]) },
+  ]);
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 15000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain("Smith");
+  expect(await page.locator("#technicalLog").textContent()).not.toContain("Smith");
+
+  await page.locator("#imageInput").setInputFiles({
+    name: "Smith Folder/001.dcm",
+    mimeType: "application/dicom",
+    buffer: Buffer.from("not a valid dicom"),
+  });
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 30000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain("Smith Folder");
+  expect(await page.locator("#statusText").textContent()).not.toContain("001.dcm");
+  expect(await page.locator("#technicalLog").textContent()).not.toContain("Smith Folder");
+
+  // Short filename "1" (both extensionless and .nii) must not corrupt "1 mm" or "T1c", and unicode filename must not leak.
+  await page.locator("#imageInput").setInputFiles({
+    name: "1",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("not a valid dicom or nifti"),
+  });
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 30000 });
+  await expect(page.locator("#statusText")).not.toContainText("Selected image mm");
+
+  await page.locator("#preprocess").selectOption("never");
+  await page.locator("#imageInput").setInputFiles({ ...offGridFile, name: "1.nii" });
+  await expect(page.locator("#statusText")).toContainText("1 mm BraTS/SRI24 grid");
+  await expect(page.locator("#statusText")).toContainText("T1c");
+  await page.locator("#preprocess").selectOption("auto");
+
+  await page.locator("#imageInput").setInputFiles({
+    name: "患者_Müller_flair.nii.gz",
+    mimeType: "application/gzip",
+    buffer: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]),
+  });
+  await expect(page.locator("#statusText")).toContainText(/damaged gzip/i, { timeout: 15000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain("Müller");
+  expect(await page.locator("#statusText").textContent()).not.toContain("患者");
+  expect(await page.locator("#technicalLog").textContent()).not.toContain("Müller");
 
   // Reload the four-sequence example before testing concurrent automation start.
   await selectExample(page, example.id);

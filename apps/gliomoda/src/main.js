@@ -24,6 +24,7 @@ import { registerAppAutomation, runAbortable } from "@neurodesk/webapp-component
 import { ATLAS_DIMS } from "@neurodesk/gliomoda";
 import { MODELS } from "@neurodesk/gliomoda/models";
 import { caseName, segmentationResults } from "@neurodesk/gliomoda/results";
+import { UserFacingError, formatBorderError } from "@neurodesk/brats-preprocess";
 import { APP, SEQUENCES, assignSequences, labelColormap, legendOf, modelChoice } from "./config.js";
 import examples from "../examples.json";
 
@@ -139,19 +140,6 @@ for (const { role, label, name } of SEQUENCES) {
   ]));
 }
 
-function sanitizeErrorMessage(error, names = []) {
-  let msg = error instanceof Error ? error.message : String(error);
-  const candidates = names.filter((n) => typeof n === "string" && n.length > 0);
-  for (const name of candidates) {
-    msg = msg.split(name).join("Selected image");
-    const base = name.replace(/\.nii(\.gz)?$/i, "");
-    if (base.length >= 4 && base !== name) {
-      msg = msg.split(base).join("Selected image");
-    }
-  }
-  return msg;
-}
-
 function status(message, error = false) {
   $("statusText").textContent = message;
   $("statusText").classList.toggle("error", error);
@@ -194,7 +182,7 @@ function end(current, message, { success = true, error = false, value } = {}) {
   refreshControls();
   if (current.completion) {
     if (success) current.completion.resolve(value);
-    else current.completion.reject(current.controller.signal.aborted ? current.controller.signal.reason : new Error(message));
+    else current.completion.reject(current.controller.signal.aborted ? current.controller.signal.reason : new UserFacingError(message));
   }
   return true;
 }
@@ -315,9 +303,9 @@ function show() {
     $("viewerNotice").hidden = true;
   }).catch((error) => {
     if (revision !== viewRevision) return;
-    const msg = sanitizeErrorMessage(error, files.map((f) => f?.name));
+    const msg = formatBorderError("Viewer", "could not display image", error);
     $("viewerNotice").hidden = false;
-    $("viewerNotice").textContent = `Visualization unavailable. ${msg}. Downloads remain available.`;
+    $("viewerNotice").textContent = `Visualization unavailable. ${msg} Downloads remain available.`;
     log.log(msg, "error");
   });
   return viewQueue;
@@ -336,7 +324,7 @@ toolbar.addEventListener("nd-overlay-change", ({ detail }) => {
     if (hasSeg && idx < viewer.volumes.length) {
       await viewer.setVolume(idx++, { opacity: overlayOpacity });
     }
-  }).catch((error) => log.log(error.message, "error"));
+  }).catch((error) => log.log(formatBorderError("Viewer", "could not update overlay", error), "error"));
 });
 
 const roleLabelOf = (role) => SEQUENCES.find((s) => s.role === role)?.label ?? "Selected image";
@@ -345,17 +333,22 @@ function assertAtlasGridIfStrict(roleLabel, description) {
   if ($("preprocess").value !== "never") return;
   const onGrid = description.dims.length === 3 && description.dims.every((n, a) => n === ATLAS_DIMS[a]);
   if (!onGrid || description.spacingMm.some((mm) => Math.abs(mm - 1) > 1e-3)) {
-    throw new Error(`${roleLabel} is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`);
+    throw new UserFacingError(`${roleLabel} is ${description.dims.join(" × ")} at ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm. GlioMODA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.`);
   }
 }
 
 async function checkImage(file, roleLabel = "Selected image") {
   if (!/\.nii(\.gz)?$/i.test(file.name)) {
-    throw new Error(`${roleLabel} is not a NIfTI or DICOM image. GlioMODA reads .nii, .nii.gz or DICOM.`);
+    throw new UserFacingError(`${roleLabel} is not a NIfTI or DICOM image. GlioMODA reads .nii, .nii.gz or DICOM.`);
   }
-  const description = await describeNiftiFile(file);
+  let description;
+  try {
+    description = await describeNiftiFile(file);
+  } catch (error) {
+    throw new UserFacingError(formatBorderError(roleLabel, "could not read image", error));
+  }
   if (description.dims.length !== 3) {
-    throw new Error(`${roleLabel} must be a 3D volume (got ${description.dims.join(" × ")}).`);
+    throw new UserFacingError(`${roleLabel} must be a 3D volume (got ${description.dims.join(" × ")}).`);
   }
   assertAtlasGridIfStrict(roleLabel, description);
   return description;
@@ -364,14 +357,13 @@ async function checkImage(file, roleLabel = "Selected image") {
 // A case's files replace the loaded ones; each takes the sequence its name states, or the next
 // free one, and the selects can change that. Supports NIfTI and DICOM series.
 async function load(chosen, signal, roleOf = null) {
-  if (job) throw new Error("Wait for the segmentation to finish or cancel it, then retry.");
-  const chosenNames = chosen.map((f) => f?.name).filter(Boolean);
+  if (job) throw new UserFacingError("Wait for the segmentation to finish or cancel it, then retry.");
   const current = begin("loading", "Reading images…");
   const abort = () => current.controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   try {
     signal?.throwIfAborted();
-    if (!chosen.length) throw new Error("Choose up to four NIfTI images or DICOM series of one case.");
+    if (!chosen.length) throw new UserFacingError("Choose up to four NIfTI images or DICOM series of one case.");
     const allNifti = chosen.every((file) => /\.nii(\.gz)?$/i.test(file.name));
     let images;
     if (allNifti) {
@@ -379,12 +371,25 @@ async function load(chosen, signal, roleOf = null) {
     } else {
       const niftiFiles = chosen.filter((file) => /\.nii(\.gz)?$/i.test(file.name));
       const nonNifti = chosen.filter((file) => !/\.nii(\.gz)?$/i.test(file.name));
-      const converted = await readImageFiles(nonNifti, { signal: current.controller.signal });
+      let converted;
+      try {
+        converted = await readImageFiles(nonNifti, { signal: current.controller.signal });
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+        throw new UserFacingError(formatBorderError("Selected image", "DICOM conversion failed", error));
+      }
       current.controller.signal.throwIfAborted();
       images = [...niftiFiles, ...converted];
     }
-    if (!images.length) throw new Error("Choose up to four NIfTI images or DICOM series of one case.");
-    const byName = roleOf ? null : assignSequences(images.map((file) => file.name));
+    if (!images.length) throw new UserFacingError("Choose up to four NIfTI images or DICOM series of one case.");
+    let byName = null;
+    if (!roleOf) {
+      try {
+        byName = assignSequences(images.map((file) => file.name));
+      } catch (error) {
+        throw new UserFacingError(error.message);
+      }
+    }
     const parsedDescriptions = [];
     for (const file of images) {
       const assignedRole = roleOf
@@ -408,21 +413,25 @@ async function load(chosen, signal, roleOf = null) {
     end(current, `${files.length} ${files.length === 1 ? "image" : "images"} loaded · ${choice().hint}`);
     await show();
   } catch (error) {
-    const cancelled = error.name === "AbortError";
+    const cancelled = error?.name === "AbortError";
     const kept = files.length ? ` (kept ${files.length} loaded ${files.length === 1 ? "image" : "images"})` : "";
-    const safeMsg = sanitizeErrorMessage(error, chosenNames);
+    const safeMsg = formatBorderError("Selected image", "could not read image", error);
     end(current, cancelled ? `Loading cancelled${kept}` : `${safeMsg}${kept}`, { success: false, error: !cancelled });
-    if (signal) throw (cancelled ? error : new Error(safeMsg));
+    if (signal) throw (cancelled ? error : new UserFacingError(safeMsg));
   } finally {
     signal?.removeEventListener("abort", abort);
   }
 }
 
 function importFiles(filesPromise) {
+  if (job) {
+    log.log("Wait for the current operation to finish or cancel it before loading another image.", "warn");
+    return Promise.resolve();
+  }
   exampleControl.cancel();
   return Promise.resolve(filesPromise)
     .then((chosen) => load(Array.from(chosen)))
-    .catch((error) => status(error.message, true));
+    .catch((error) => status(formatBorderError("Selected image", "could not read image", error), true));
 }
 
 $("imageInput").addEventListener("change", (event) => {
@@ -466,7 +475,7 @@ const gzip = (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new 
 /** Runs GlioMODA on the assigned images in a new worker; resolves to the automation result. */
 async function segment(onProgress = () => {}) {
   const { id: modelId } = choice();
-  if (!modelId || job) throw new Error("Load the images and wait for the current step to finish.");
+  if (!modelId || job) throw new UserFacingError("Load the images and wait for the current step to finish.");
   for (const role of roles()) {
     const idx = assigned[role];
     if (idx !== null && descriptions[idx]) assertAtlasGridIfStrict(roleLabelOf(role), descriptions[idx]);
@@ -497,12 +506,17 @@ async function segment(onProgress = () => {}) {
     } else if (data.type === "error") {
       end(current, data.message, { success: false, error: true });
     } else if (data.type === "result") {
-      void finish(current, data, name).catch((error) => end(current, error.message, { success: false, error: true }));
+      void finish(current, data, name).catch((error) =>
+        end(current, formatBorderError("Output", "could not package results", error), { success: false, error: true }),
+      );
     }
   };
   current.worker.onerror = (event) => {
     event.preventDefault?.();
-    end(current, event.message || "The GlioMODA worker failed. Reload the page and try again.", { success: false, error: true });
+    end(current, "The GlioMODA worker failed. Reload the page and try again.", { success: false, error: true });
+  };
+  current.worker.onmessageerror = () => {
+    end(current, "The GlioMODA worker returned an unreadable message.", { success: false, error: true });
   };
   current.worker.postMessage({
     files: Object.fromEntries(Object.entries(inputs).map(([role, { file }]) => [role, file])),
@@ -568,7 +582,7 @@ async function finish(current, data, name) {
 
 $("runButton").addEventListener("click", () => {
   void segment().catch((error) => {
-    if (error.name !== "AbortError") status(error.message, true);
+    if (error?.name !== "AbortError") status(formatBorderError("Selected image", "segmentation failed", error), true);
   });
 });
 
@@ -586,7 +600,7 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     segment: async ({ inputs, parameters, signal, progress: reportProgress }) => {
-      if (job) throw new Error("Wait for the segmentation to finish or cancel it, then retry.");
+      if (job) throw new UserFacingError("Wait for the segmentation to finish or cancel it, then retry.");
       const prev = {
         preprocess: $("preprocess").value,
         skullStrip: $("skullStrip").value,

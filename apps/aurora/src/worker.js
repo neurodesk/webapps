@@ -11,6 +11,7 @@ import {
   preprocessForBratsBrowser,
   readNativeNiftiBrowser,
 } from "@neurodesk/brats-preprocess/browser";
+import { UserFacingError, formatBorderError } from "@neurodesk/brats-preprocess";
 import {
   checkPreparedGrid,
   finalizeAuroraSegmentation,
@@ -59,10 +60,21 @@ async function gpuBackend() {
     return "wasm";
   }
   if (adapter.info?.isFallbackAdapter) {
-    log(`WebGPU offers only a software adapter (${adapter.info.description || adapter.info.vendor || "fallback"}); running on the CPU`);
+    log("WebGPU offers only a software adapter; running on the CPU");
     return "wasm";
   }
   return "webgpu";
+}
+
+function preserveModelDownloadError(error, fallback) {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/^Model download failed/.test(msg)) {
+    return new UserFacingError(msg.replace(/:\s*https?:\/\/\S+$/, ""));
+  }
+  if (/integrity|checksum|sha-?256|byte length/i.test(msg)) {
+    return new UserFacingError(`${fallback} failed integrity verification.`);
+  }
+  return new UserFacingError(`${fallback} failed.`);
 }
 
 self.onmessage = async ({ data: job }) => {
@@ -73,24 +85,41 @@ self.onmessage = async ({ data: job }) => {
     const started = performance.now();
 
     progress(0, "Reading T1c image…");
-    const nativeVolume = await readNativeNiftiBrowser(await job.file.arrayBuffer(), { label: "T1c" });
+    let rawBytes;
+    try {
+      rawBytes = await job.file.arrayBuffer();
+    } catch (error) {
+      throw new UserFacingError(formatBorderError("T1c", "could not read image", error));
+    }
+    const nativeVolume = await readNativeNiftiBrowser(rawBytes, { label: "T1c" });
 
-    const prep = await preprocessForBratsBrowser({
-      volumes: { t1c: nativeVolume },
-      roles: ["t1c"],
-      mode: preprocessMode,
-      skullStrip,
-      ort,
-      assetBase: job.assetBase,
-      backend: job.backend || "auto",
-      withMindgrabBackend: withBackendChoice,
-      onProgress: (fraction, message) => progress(0.45 * fraction, message),
-      onLog: log,
-    });
+    let prep;
+    try {
+      prep = await preprocessForBratsBrowser({
+        volumes: { t1c: nativeVolume },
+        roles: ["t1c"],
+        mode: preprocessMode,
+        skullStrip,
+        ort,
+        assetBase: job.assetBase,
+        backend: job.backend || "auto",
+        withMindgrabBackend: withBackendChoice,
+        onProgress: (fraction, message) => progress(0.45 * fraction, message),
+        onLog: log,
+      });
+    } catch (error) {
+      if (error?.userFacing) throw error;
+      if (/^Model download failed/.test(error?.message || "")) throw preserveModelDownloadError(error, "Preprocessing asset download");
+      throw new UserFacingError(formatBorderError("Preprocessing", "failed", error));
+    }
 
     const atlasVolume = prep.volumes.t1c;
     if (!prep.preprocessed) {
-      checkPreparedGrid(atlasVolume, "T1c");
+      try {
+        checkPreparedGrid(atlasVolume, "T1c");
+      } catch (error) {
+        throw new UserFacingError(error.message);
+      }
     }
 
     const dlStart = prep.preprocessed ? 0.45 : 0;
@@ -99,49 +128,67 @@ self.onmessage = async ({ data: job }) => {
     const infSpan = prep.preprocessed ? 0.37 : 1 - infStart;
 
     progress(dlStart, "Downloading the AURORA model…");
-    const bytes = await fetchModel({ url: model.url, integrity: { bytes: model.bytes, sha256: model.sha256 } }, {
-      onProgress: ({ fraction }) => progress(dlStart + dlSpan * (fraction || 0), "Downloading the AURORA model…"),
-    });
+    let bytes;
+    try {
+      bytes = await fetchModel({ url: model.url, integrity: { bytes: model.bytes, sha256: model.sha256 } }, {
+        onProgress: ({ fraction }) => progress(dlStart + dlSpan * (fraction || 0), "Downloading the AURORA model…"),
+      });
+    } catch (error) {
+      throw preserveModelDownloadError(error, "Model download");
+    }
 
     let backend = job.backend === "auto" ? await gpuBackend() : "wasm";
     let result;
+    const runInf = async (chosenBackend) => {
+      try {
+        return await runInference({
+          volume: atlasVolume,
+          model,
+          bytes,
+          backend: chosenBackend,
+          threshold: job.threshold,
+          returnProbabilities: prep.preprocessed,
+          baseProgress: infStart,
+          span: infSpan,
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (/^(The T1c image is constant or empty|The network returned|Probability threshold)/.test(msg)) {
+          throw new UserFacingError(msg);
+        }
+        throw error;
+      }
+    };
     try {
-      result = await runInference({
-        volume: atlasVolume,
-        model,
-        bytes,
-        backend,
-        threshold: job.threshold,
-        returnProbabilities: prep.preprocessed,
-        baseProgress: infStart,
-        span: infSpan,
-      });
+      result = await runInf(backend);
     } catch (error) {
-      if (backend !== "webgpu") throw error;
-      log(`WebGPU failed (${error.message}); continuing on the CPU`);
+      if (error?.userFacing || backend !== "webgpu") {
+        throw error?.userFacing ? error : new UserFacingError(formatBorderError("Segmentation", "inference failed", error));
+      }
+      log("WebGPU unavailable; continuing on the CPU");
       backend = "wasm";
-      result = await runInference({
-        volume: atlasVolume,
-        model,
-        bytes,
-        backend,
-        threshold: job.threshold,
-        returnProbabilities: prep.preprocessed,
-        baseProgress: infStart,
-        span: infSpan,
-      });
+      try {
+        result = await runInf(backend);
+      } catch (cpuError) {
+        throw cpuError?.userFacing ? cpuError : new UserFacingError(formatBorderError("Segmentation", "inference failed", cpuError));
+      }
     }
 
     if (prep.preprocessed) {
       progress(0.92, "Mapping segmentation probabilities to native grid…");
     }
-    const finalized = await finalizeAuroraSegmentation({
-      seg: result,
-      prep,
-      nativeVolume,
-      threshold: job.threshold,
-      backprojectProbabilities: backprojectProbabilitiesBrowser,
-    });
+    let finalized;
+    try {
+      finalized = await finalizeAuroraSegmentation({
+        seg: result,
+        prep,
+        nativeVolume,
+        threshold: job.threshold,
+        backprojectProbabilities: backprojectProbabilitiesBrowser,
+      });
+    } catch (error) {
+      throw error?.userFacing ? error : new UserFacingError(formatBorderError("Postprocessing", "could not map results to native grid", error));
+    }
 
     const transfers = [finalized.labels.buffer, finalized.wholeMask.buffer, finalized.enhancingMask.buffer];
     if (finalized.headerBytes) transfers.push(finalized.headerBytes);
@@ -176,6 +223,6 @@ self.onmessage = async ({ data: job }) => {
       transfers,
     );
   } catch (error) {
-    self.postMessage({ type: "error", message: error.message || String(error) });
+    self.postMessage({ type: "error", message: formatBorderError("Segmentation", "failed", error) });
   }
 };

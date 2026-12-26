@@ -19,6 +19,7 @@ import {
   readNiftiVolume,
 } from '@neurodesk/webapp-components/file-io/nifti-volume';
 import { writeVolume } from '@neurodesk/synthsr';
+import { UserFacingError, classifyErrorReason } from './errors.js';
 
 const SPATIAL_UNIT_MM = Object.freeze({ 0: 1, 1: 1000, 2: 1, 3: 0.001 });
 export const SFORM_QFORM_WARN_MM = 1.0;
@@ -64,12 +65,17 @@ function maxCornerDiscrepancyMm(affineA, affineB, dims) {
  * Inspect uncompressed NIfTI header orientation consistency and unit scaling.
  * Throws on invalid spatial unit codes or conflicting sform/qform handedness.
  */
-export function inspectNativeNiftiHeader(bytes, label = 'input.nii') {
+export function inspectNativeNiftiHeader(bytes, label = 'input') {
   const u8 = toUint8(bytes);
-  const header = parseNiftiVolumeHeader(u8);
+  let header;
+  try {
+    header = parseNiftiVolumeHeader(u8);
+  } catch (error) {
+    throw new UserFacingError(`${label}: could not read NIfTI header (${classifyErrorReason(error)}).`);
+  }
   const unitCode = header.xyztUnits & 7;
   if (!Object.hasOwn(SPATIAL_UNIT_MM, unitCode)) {
-    throw new Error(`${label}: unsupported NIfTI spatial unit code ${unitCode} (xyzt_units=${header.xyztUnits}). Expected m, mm, um, or unspecified.`);
+    throw new UserFacingError(`${label}: unsupported NIfTI spatial unit code ${unitCode} (xyzt_units=${header.xyztUnits}). Expected m, mm, um, or unspecified.`);
   }
   const unitScale = SPATIAL_UNIT_MM[unitCode];
   const dims = [header.dims[1], header.dims[2], header.dims[3]];
@@ -91,16 +97,16 @@ export function inspectNativeNiftiHeader(bytes, label = 'input.nii') {
     const detS = affineDeterminant3(sformAffine);
     const detQ = affineDeterminant3(qformAffine);
     if (!Number.isFinite(detS) || Math.abs(detS) < 1e-12 || !Number.isFinite(detQ) || Math.abs(detQ) < 1e-12) {
-      throw new Error(`${label}: singular or non-finite sform/qform transform.`);
+      throw new UserFacingError(`${label}: singular or non-finite sform/qform transform.`);
     }
     if (Math.sign(detS) !== Math.sign(detQ)) {
-      throw new Error(
+      throw new UserFacingError(
         `${label}: conflicting sform (det ${detS.toFixed(4)}) and qform (det ${detQ.toFixed(4)}) have opposite handedness. Fix the NIfTI header before processing.`,
       );
     }
     maxCornerDiffMm = maxCornerDiscrepancyMm(sformAffine, qformAffine, dims);
     if (!Number.isFinite(maxCornerDiffMm)) {
-      throw new Error(`${label}: non-finite sform/qform corner coordinates.`);
+      throw new UserFacingError(`${label}: non-finite sform/qform corner coordinates.`);
     }
     if (maxCornerDiffMm > SFORM_QFORM_WARN_MM) {
       headerAmbiguous = true;
@@ -136,16 +142,21 @@ export function readNativeNifti(bufferLike, { label = 'volume', decompress = nul
   let bytes = toUint8(bufferLike);
   if (isGzipBytes(bytes)) {
     if (typeof decompress !== 'function') {
-      throw new Error(`${label}: compressed NIfTI input requires a decompress function.`);
+      throw new UserFacingError(`${label}: compressed NIfTI input requires a decompress function.`);
     }
     try {
       bytes = toUint8(decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
-    } catch (error) {
-      throw new Error(`${label}: failed to decompress gzip NIfTI (${error instanceof Error ? error.message : String(error)}).`);
+    } catch {
+      throw new UserFacingError(`${label}: could not decompress gzip NIfTI (damaged gzip).`);
     }
   }
   const inspection = inspectNativeNiftiHeader(bytes, label);
-  const vol = readNiftiVolume(bytes, { maxDecompressedBytes });
+  let vol;
+  try {
+    vol = readNiftiVolume(bytes, { maxDecompressedBytes });
+  } catch (error) {
+    throw new UserFacingError(`${label}: could not read NIfTI data (${classifyErrorReason(error)}).`);
+  }
   // Keep a clean 352-byte NIfTI-1 header copy (resetting vox_offset=352 and clearing
   // extension bytes so AFNI/custom extensions never leave dangling offsets or Buffer-pool
   // slices) whenever the source header is clean and in mm (or unspecified=mm).
@@ -189,8 +200,8 @@ export async function readNativeNiftiAsync(
     if (typeof decompress === 'function') {
       try {
         bytes = toUint8(await decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
-      } catch (error) {
-        throw new Error(`${label}: failed to decompress gzip NIfTI (${error instanceof Error ? error.message : String(error)}).`);
+      } catch {
+        throw new UserFacingError(`${label}: could not decompress gzip NIfTI (damaged gzip).`);
       }
     } else if (typeof DecompressionStream === 'function') {
       try {
@@ -204,7 +215,7 @@ export async function readNativeNiftiAsync(
           total += value.byteLength;
           if (total > maxDecompressedBytes) {
             await reader.cancel().catch(() => {});
-            throw new Error(`${label}: decompressed NIfTI exceeds maximum allowed size (${maxDecompressedBytes} bytes).`);
+            throw new UserFacingError(`${label}: decompressed NIfTI exceeds maximum allowed size (${maxDecompressedBytes} bytes).`);
           }
           chunks.push(value);
         }
@@ -216,12 +227,11 @@ export async function readNativeNiftiAsync(
         }
         bytes = merged;
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        if (msg.startsWith(`${label}:`)) throw error;
-        throw new Error(`${label}: failed to decompress gzip NIfTI (${msg}).`);
+        if (error?.userFacing) throw error;
+        throw new UserFacingError(`${label}: could not decompress gzip NIfTI (damaged gzip).`);
       }
     } else {
-      throw new Error(`${label}: compressed NIfTI input requires DecompressionStream or a decompress function.`);
+      throw new UserFacingError(`${label}: compressed NIfTI input requires DecompressionStream or a decompress function.`);
     }
   }
   return readNativeNifti(bytes, { label, maxDecompressedBytes });

@@ -232,6 +232,51 @@ test("automation refuses busy jobs without mutating controls, restores settings 
   expect(await page.locator("#statusText").textContent()).not.toContain(secretToken);
   expect(await page.locator("#technicalLog").textContent()).not.toContain(secretToken);
 
+  // Round 4 border-error privacy cases: prefix overlap, DICOM folder path, short filename "1", unicode, and intact "1 mm".
+  await page.locator("#imageInput").setInputFiles([
+    { name: "scan.nii", mimeType: "application/octet-stream", buffer: Buffer.from("bad") },
+    { name: "scan_Smith.nii.gz", mimeType: "application/gzip", buffer: Buffer.from("bad") },
+  ]);
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 15000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain("Smith");
+  expect(await page.locator("#technicalLog").textContent()).not.toContain("Smith");
+
+  // Corrupt DICOM in an identifying folder name must not leak folder or file names from dcm2niix.
+  await page.locator("#imageInput").setInputFiles({
+    name: "Smith Folder/001.dcm",
+    mimeType: "application/dicom",
+    buffer: Buffer.from("not a valid dicom"),
+  });
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 30000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain("Smith Folder");
+  expect(await page.locator("#statusText").textContent()).not.toContain("001.dcm");
+  expect(await page.locator("#technicalLog").textContent()).not.toContain("Smith Folder");
+
+  // Short filename "1" (both extensionless and .nii) must not corrupt "1 mm" or "T1c", and unicode filename must not leak.
+  await page.locator("#imageInput").setInputFiles({
+    name: "1",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("not a valid dicom or nifti"),
+  });
+  await expect(page.locator("#statusText")).toHaveClass(/error/, { timeout: 30000 });
+  await expect(page.locator("#statusText")).not.toContainText("T1c image mm");
+
+  await page.locator("#preprocess").selectOption("never");
+  await page.locator("#imageInput").setInputFiles({ ...makeOffGridNifti([32, 32, 32]), name: "1.nii" });
+  await expect(page.locator("#statusText")).toContainText("1 mm BraTS/SRI24 grid");
+  await expect(page.locator("#statusText")).toContainText("T1c image");
+  await page.locator("#preprocess").selectOption("auto");
+
+  await page.locator("#imageInput").setInputFiles({
+    name: "患者_Müller_t1c.nii.gz",
+    mimeType: "application/gzip",
+    buffer: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]),
+  });
+  await expect(page.locator("#statusText")).toContainText(/damaged gzip/i, { timeout: 15000 });
+  expect(await page.locator("#statusText").textContent()).not.toContain("Müller");
+  expect(await page.locator("#statusText").textContent()).not.toContain("患者");
+  expect(await page.locator("#technicalLog").textContent()).not.toContain("Müller");
+
   // Start a real run (paused at model download) and try a concurrent automation start.
   await selectExample(page, primaryExample.id);
   await page.locator("#runButton").click();

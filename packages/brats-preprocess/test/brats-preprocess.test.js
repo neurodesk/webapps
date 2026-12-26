@@ -11,8 +11,10 @@ import {
   SRI24_AFFINE,
   SRI24_BRAIN_ELLIPSOIDS,
   SRI24_DIMS,
+  UserFacingError,
   backprojectLabelsNearest,
   backprojectProbabilities,
+  classifyErrorReason,
   compareMaskToSri24Prior,
   composeAtlasToMoving,
   computeNmi,
@@ -24,6 +26,7 @@ import {
   encodeUint8MatchingNative,
   evaluateBypassSecondaryQc,
   evaluatePreprocessingQc,
+  formatBorderError,
   getSri24BrainPrior,
   inspectSkullState,
   invertGreedyMatrix,
@@ -971,7 +974,7 @@ test('normalized, negative, skewed and non-zero-background sequences are accepte
     (err) => err instanceof PreprocessingAlignmentError && /T2F/.test(err.message) && /coverage/i.test(err.message),
   );
 
-  // Unknown background (noisy outer faces, no constant background): must NOT refuse or warn on coverage.
+  // Unknown background (noisy outer faces, no constant background): must NOT refuse, MUST warn that coverage could not be checked.
   const noisyBgFlair = Float32Array.from(flairZIn.data);
   for (let i = 0; i < n; i++) {
     if (!prior[i]) noisyBgFlair[i] = ((i * 37) % 100) - 50; // varying noise on all borders/corners
@@ -979,6 +982,30 @@ test('normalized, negative, skewed and non-zero-background sequences are accepte
   const mUnknown = computeSecondaryMetrics({ centreData: rawT1c, secondaryData: noisyBgFlair, dims, brainMask: prior });
   assert.equal(mUnknown.brainCoverage, null, 'unknown background must report null brainCoverage');
   assert.equal(mUnknown.isConstant, false);
+  const unknownBypass = await preprocessForBrats({
+    volumes: { t1c: t1cRaw, t2f: vol(noisyBgFlair) },
+    roles: ['t1c', 't2f'],
+    mode: 'never',
+    skullStrip: 'synthstrip',
+  });
+  assert.ok(
+    unknownBypass.qc.warnings.some((w) => /T2F/.test(w) && /coverage could not be checked/i.test(w)),
+    `expected unknown-background coverage warning, got ${JSON.stringify(unknownBypass.qc.warnings)}`,
+  );
+
+  // Astra's single-noisy-corner bypass case: 20% coverage + ONE corner flipped to 1 MUST still be refused!
+  const oneCornerPartial20 = Float32Array.from(partial20);
+  oneCornerPartial20[0] = 1;
+  await assert.rejects(
+    () => preprocessForBrats({
+      volumes: { t1c: t1cRaw, t2f: vol(oneCornerPartial20) },
+      roles: ['t1c', 't2f'],
+      mode: 'never',
+      skullStrip: 'synthstrip',
+    }),
+    (err) => err instanceof PreprocessingAlignmentError && /T2F/.test(err.message) && /coverage/i.test(err.message),
+    'single noisy corner must not defeat partial-coverage refusal',
+  );
 
   // Constant and mirrored z-scored FLAIR are still caught!
   const constNeg = new Float32Array(n).fill(-0.45);
@@ -996,4 +1023,159 @@ test('normalized, negative, skewed and non-zero-background sequences are accepte
   const mNan = computeSecondaryMetrics({ centreData: rawT1c, secondaryData: withNan, dims, brainMask: prior });
   assert.equal(mNan.isConstant, false);
   assert.ok(mNan.brainCoverage > 0.95 && mNan.brainCoverage < 1.0);
+});
+
+test('native --skull-strip none with real Greedy reslicing produces identical mask for backgrounds 0, -5 and +100', async () => {
+  const api = await loadGreedySingleThread();
+  const resliceAffine = async ({ fixed, moving, matrix, interpolation, fill }) =>
+    resliceAffineGreedy({ api, fixed, moving, matrix, interpolation, fill });
+  const idMat = '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
+  const registerRigid = async () => idMat;
+
+  // Canonical 240x240x155 SRI24 template & Astra's cropped 224x240x155 off-grid stripped phantom.
+  const tplVol = makeCanonicalBrainVolume();
+  const tplNii = encodeNiftiVolume(tplVol, 'tpl');
+
+  const [nx, ny, nz] = SRI24_DIMS;
+  const cropDims = [224, ny, nz];
+  const xStart = 8;
+  const cropAffine = [[-1, 0, 0, -xStart], [0, -1, 0, 239], [0, 0, 1, 0], [0, 0, 0, 1]];
+  const cropBase = new Float32Array(224 * ny * nz);
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      const srcOff = (z * ny + y) * nx + xStart;
+      const dstOff = (z * ny + y) * 224;
+      cropBase.set(tplVol.data.subarray(srcOff, srcOff + 224), dstOff);
+    }
+  }
+
+  const results = [];
+  for (const bg of [0, -5, 100]) {
+    const shifted = {
+      data: Float32Array.from(cropBase, (v) => v + bg),
+      dims: cropDims,
+      affine: cropAffine,
+    };
+    const res = await preprocessForBrats({
+      volumes: { t1c: shifted },
+      roles: ['t1c'],
+      mode: 'auto',
+      skullStrip: 'none',
+      templateNii: tplNii,
+      registerRigid,
+      resliceAffine,
+    });
+    assert.equal(res.preprocessed, true);
+    results.push(res);
+  }
+  const [r0, rNeg5, rPos100] = results;
+  assert.deepEqual(rNeg5.atlasBrainMask, r0.atlasBrainMask, 'bg=-5 atlasBrainMask must match bg=0 identically');
+  assert.deepEqual(rPos100.atlasBrainMask, r0.atlasBrainMask, 'bg=+100 atlasBrainMask must match bg=0 identically');
+  assert.deepEqual(rNeg5.nativeBrainMask, r0.nativeBrainMask, 'bg=-5 nativeBrainMask must match bg=0 identically');
+  assert.deepEqual(rPos100.nativeBrainMask, r0.nativeBrainMask, 'bg=+100 nativeBrainMask must match bg=0 identically');
+  assert.equal(rNeg5.qc.brain_volume_ml, r0.qc.brain_volume_ml);
+  assert.equal(rPos100.qc.brain_volume_ml, r0.qc.brain_volume_ml);
+});
+
+test('native-path geometric FOV coverage handles noisy backgrounds cleanly and warns when half the slices are missing', async () => {
+  const api = await loadGreedySingleThread();
+  const resliceAffine = async ({ fixed, moving, matrix, interpolation, fill }) =>
+    resliceAffineGreedy({ api, fixed, moving, matrix, interpolation, fill });
+  const idMat = '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n';
+  const registerRigid = async () => idMat;
+
+  const dims = [...SRI24_DIMS];
+  const affine = SRI24_AFFINE.map((r) => [...r]);
+  const [nx, ny, nz] = dims;
+  const n = nx * ny * nz;
+  const plane = nx * ny;
+  const prior = getSri24BrainPrior(0).mask;
+
+  const tplData = new Float32Array(n);
+  const fullNoisySec = new Float32Array(n);
+  for (let z = 0; z < nz; z++) {
+    const zOff = z * plane;
+    for (let y = 0; y < ny; y++) {
+      const yOff = zOff + y * nx;
+      for (let x = 0; x < nx; x++) {
+        const i = yOff + x;
+        if (prior[i]) {
+          const lesion = Math.exp(-((x - 155) ** 2 + (y - 120) ** 2 + (z - 82) ** 2) / 280);
+          const struct = Math.sin(x * 0.09 + z * 0.05) * Math.cos(y * 0.07) + 0.5 * ((x - 120) / 60);
+          tplData[i] = 400 + 180 * struct + 350 * lesion;
+          fullNoisySec[i] = 350 + 160 * struct + 420 * lesion;
+        } else {
+          // Varying exterior noise on all outer faces & corners -> unknown background!
+          fullNoisySec[i] = 10 + ((x * 13 + y * 29 + z * 43) % 70);
+        }
+      }
+    }
+  }
+  const tplVol = { data: tplData, dims, affine };
+  const tplNii = encodeNiftiVolume(tplVol, 'tpl');
+  const extractBrain = async ({ volume }) => ({
+    mask: { data: Uint8Array.from(prior), dims: volume.dims, affine: volume.affine },
+  });
+
+  // 1. Full-FOV noisy secondary on native path -> coverage = 1.0, NO coverage warning!
+  const fullRes = await preprocessForBrats({
+    volumes: { t1c: tplVol, t2f: { data: fullNoisySec, dims, affine } },
+    roles: ['t1c', 't2f'],
+    mode: 'always',
+    skullStrip: 'synthstrip',
+    templateNii: tplNii,
+    registerRigid,
+    resliceAffine,
+    extractBrain,
+  });
+  assert.equal(fullRes.qc.registration.coregistration.t2f.brainCoverage, 1);
+  assert.ok(
+    !fullRes.qc.warnings.some((w) => /T2F/.test(w) && /covers only|coverage/i.test(w)),
+    `noisy full-FOV secondary must not get a coverage warning, got ${JSON.stringify(fullRes.qc.warnings)}`,
+  );
+
+  // 2. Half-slices-missing noisy secondary (native FOV z = 0..77 -> ~50% of brain!) -> coverage ~0.5, WARNS!
+  const halfDims = [nx, ny, 78];
+  const halfData = fullNoisySec.subarray(0, plane * 78).slice();
+  const halfRes = await preprocessForBrats({
+    volumes: { t1c: tplVol, t2f: { data: halfData, dims: halfDims, affine } },
+    roles: ['t1c', 't2f'],
+    mode: 'always',
+    skullStrip: 'synthstrip',
+    templateNii: tplNii,
+    registerRigid,
+    resliceAffine,
+    extractBrain,
+  });
+  const halfCov = halfRes.qc.registration.coregistration.t2f.brainCoverage;
+  assert.ok(halfCov > 0.35 && halfCov < 0.65, `expected half-slab geometric coverage ~0.50, got ${halfCov}`);
+  assert.ok(
+    halfRes.qc.warnings.some((w) => /T2F/.test(w) && /covers only/i.test(w)),
+    `half-slab noisy secondary must emit a partial-FOV coverage warning, got ${JSON.stringify(halfRes.qc.warnings)}`,
+  );
+});
+
+test('border error classifier hides third-party filenames while keeping UserFacingError messages intact', () => {
+  assert.equal(classifyErrorReason(new Error('invalid gzip header in /Smith Folder/001.nii.gz')), 'damaged gzip');
+  assert.equal(classifyErrorReason(new Error('Not a valid NIfTI file: scan_Smith.nii')), 'not NIfTI');
+  assert.equal(classifyErrorReason(new Error('Unsupported NIfTI datatype 512 in 患者_Müller.nii')), 'unsupported data type');
+  assert.equal(classifyErrorReason(new Error('4D volume dimensions not supported for 1.nii')), 'wrong dimensions');
+  assert.equal(classifyErrorReason(new Error('dcm2niix failed on /Smith Folder/001.dcm')), 'DICOM conversion failed');
+  assert.equal(classifyErrorReason(new Error('RangeError: Array buffer allocation failed')), 'out of memory');
+  assert.equal(classifyErrorReason(new Error('mystery failure in /private/path/patient.nii')), 'other');
+
+  const safe = formatBorderError('T1c', 'could not read image', new Error('gunzip failed for /Smith Folder/scan_Smith.nii.gz'));
+  assert.equal(safe, 'T1c: could not read image (damaged gzip).');
+  assert.ok(!safe.includes('Smith'));
+
+  const dicomMsg = formatBorderError('FLAIR', 'DICOM conversion failed', new Error('dcm2niix: /Smith Folder/001.dcm'));
+  assert.equal(dicomMsg, 'FLAIR: DICOM conversion failed.');
+  assert.ok(!dicomMsg.includes('Smith') && !dicomMsg.includes('001.dcm'));
+
+  const own = new UserFacingError('T1c image is 32 × 32 × 32 at 1.00 × 1.00 × 1.00 mm. AURORA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid.');
+  assert.equal(formatBorderError('T1c', 'could not read image', own), own.message);
+
+  const alignErr = new PreprocessingAlignmentError('Alignment failed: brain mask outside SRI24.');
+  assert.equal(alignErr.userFacing, true);
+  assert.equal(formatBorderError('T1c', 'segmentation failed', alignErr), alignErr.message);
 });

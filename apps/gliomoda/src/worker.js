@@ -11,6 +11,7 @@ import {
   preprocessForBratsBrowser,
   readNativeNiftiBrowser,
 } from "@neurodesk/brats-preprocess/browser";
+import { UserFacingError, formatBorderError } from "@neurodesk/brats-preprocess";
 import { checkAtlasGrid, finalizeGlioModaSegmentation, segmentGlioma } from "@neurodesk/gliomoda";
 import { modelById } from "@neurodesk/gliomoda/models";
 
@@ -56,10 +57,21 @@ async function gpuBackend() {
     return "wasm";
   }
   if (adapter.info?.isFallbackAdapter) {
-    log(`WebGPU offers only a software adapter (${adapter.info.description || adapter.info.vendor || "fallback"}); running on the CPU`);
+    log("WebGPU offers only a software adapter; running on the CPU");
     return "wasm";
   }
   return "webgpu";
+}
+
+function preserveModelDownloadError(error, fallback) {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/^Model download failed/.test(msg)) {
+    return new UserFacingError(msg.replace(/:\s*https?:\/\/\S+$/, ""));
+  }
+  if (/integrity|checksum|sha-?256|byte length/i.test(msg)) {
+    return new UserFacingError(`${fallback} failed integrity verification.`);
+  }
+  return new UserFacingError(`${fallback} failed.`);
 }
 
 self.onmessage = async ({ data: job }) => {
@@ -74,24 +86,42 @@ self.onmessage = async ({ data: job }) => {
     const nativeVolumes = {};
     for (const role of model.channels) {
       const file = job.files[role];
-      nativeVolumes[role] = await readNativeNiftiBrowser(await file.arrayBuffer(), { label: roleLabels[role] ?? role.toUpperCase() });
+      const roleLabel = roleLabels[role] ?? role.toUpperCase();
+      let rawBytes;
+      try {
+        rawBytes = await file.arrayBuffer();
+      } catch (error) {
+        throw new UserFacingError(formatBorderError(roleLabel, "could not read image", error));
+      }
+      nativeVolumes[role] = await readNativeNiftiBrowser(rawBytes, { label: roleLabel });
     }
 
-    const prep = await preprocessForBratsBrowser({
-      volumes: nativeVolumes,
-      roles: model.channels,
-      mode: preprocessMode,
-      skullStrip,
-      ort,
-      assetBase: job.assetBase,
-      backend: job.backend || "auto",
-      withMindgrabBackend: withBackendChoice,
-      onProgress: (fraction, message) => progress(0.45 * fraction, message),
-      onLog: log,
-    });
+    let prep;
+    try {
+      prep = await preprocessForBratsBrowser({
+        volumes: nativeVolumes,
+        roles: model.channels,
+        mode: preprocessMode,
+        skullStrip,
+        ort,
+        assetBase: job.assetBase,
+        backend: job.backend || "auto",
+        withMindgrabBackend: withBackendChoice,
+        onProgress: (fraction, message) => progress(0.45 * fraction, message),
+        onLog: log,
+      });
+    } catch (error) {
+      if (error?.userFacing) throw error;
+      if (/^Model download failed/.test(error?.message || "")) throw preserveModelDownloadError(error, "Preprocessing asset download");
+      throw new UserFacingError(formatBorderError("Preprocessing", "failed", error));
+    }
 
     if (!prep.preprocessed) {
-      for (const role of model.channels) checkAtlasGrid(role, prep.volumes[role]);
+      try {
+        for (const role of model.channels) checkAtlasGrid(role, prep.volumes[role]);
+      } catch (error) {
+        throw new UserFacingError(error.message);
+      }
     }
 
     const dlStart = prep.preprocessed ? 0.45 : 0;
@@ -100,48 +130,66 @@ self.onmessage = async ({ data: job }) => {
     const infSpan = prep.preprocessed ? 0.37 : 1 - infStart;
 
     progress(dlStart, "Downloading the GlioMODA model…");
-    const bytes = await fetchModel({ url: model.url, integrity: { bytes: model.bytes, sha256: model.sha256 } }, {
-      onProgress: ({ fraction }) => progress(dlStart + dlSpan * (fraction || 0), "Downloading the GlioMODA model…"),
-    });
+    let bytes;
+    try {
+      bytes = await fetchModel({ url: model.url, integrity: { bytes: model.bytes, sha256: model.sha256 } }, {
+        onProgress: ({ fraction }) => progress(dlStart + dlSpan * (fraction || 0), "Downloading the GlioMODA model…"),
+      });
+    } catch (error) {
+      throw preserveModelDownloadError(error, "Model download");
+    }
 
     let backend = job.backend === "auto" ? await gpuBackend() : "wasm";
     let result;
+    const runInf = async (chosenBackend) => {
+      try {
+        return await segment({
+          volumes: prep.volumes,
+          model,
+          bytes,
+          backend: chosenBackend,
+          mirror: job.mirror,
+          returnProbabilities: prep.preprocessed,
+          baseProgress: infStart,
+          span: infSpan,
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (/^(Every input image is empty|the network returned|The .* image is not aligned|The .* model needs)/i.test(msg)) {
+          throw new UserFacingError(msg);
+        }
+        throw error;
+      }
+    };
     try {
-      result = await segment({
-        volumes: prep.volumes,
-        model,
-        bytes,
-        backend,
-        mirror: job.mirror,
-        returnProbabilities: prep.preprocessed,
-        baseProgress: infStart,
-        span: infSpan,
-      });
+      result = await runInf(backend);
     } catch (error) {
-      if (backend !== "webgpu") throw error;
-      log(`WebGPU failed (${error.message}); continuing on the CPU`);
+      if (error?.userFacing || backend !== "webgpu") {
+        throw error?.userFacing ? error : new UserFacingError(formatBorderError("Segmentation", "inference failed", error));
+      }
+      log("WebGPU unavailable; continuing on the CPU");
       backend = "wasm";
-      result = await segment({
-        volumes: prep.volumes,
-        model,
-        bytes,
-        backend,
-        mirror: job.mirror,
-        returnProbabilities: prep.preprocessed,
-        baseProgress: infStart,
-        span: infSpan,
-      });
+      try {
+        result = await runInf(backend);
+      } catch (cpuError) {
+        throw cpuError?.userFacing ? cpuError : new UserFacingError(formatBorderError("Segmentation", "inference failed", cpuError));
+      }
     }
 
     if (prep.preprocessed) {
       progress(0.92, "Mapping segmentation probabilities to native grid…");
     }
-    const finalized = await finalizeGlioModaSegmentation({
-      seg: result,
-      prep,
-      model,
-      backprojectProbabilities: backprojectProbabilitiesBrowser,
-    });
+    let finalized;
+    try {
+      finalized = await finalizeGlioModaSegmentation({
+        seg: result,
+        prep,
+        model,
+        backprojectProbabilities: backprojectProbabilitiesBrowser,
+      });
+    } catch (error) {
+      throw error?.userFacing ? error : new UserFacingError(formatBorderError("Postprocessing", "could not map results to native grid", error));
+    }
 
     const transfers = [finalized.labels.buffer];
     if (finalized.brainMask) transfers.push(finalized.brainMask.buffer);
@@ -173,6 +221,6 @@ self.onmessage = async ({ data: job }) => {
       },
     }, transfers);
   } catch (error) {
-    self.postMessage({ type: "error", message: error.message || String(error) });
+    self.postMessage({ type: "error", message: formatBorderError("Segmentation", "failed", error) });
   }
 };
