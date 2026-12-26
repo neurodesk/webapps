@@ -11,6 +11,7 @@ import {
   createViewerToolbar,
   createExampleSelector,
   bindInfoTooltips,
+  detectScanContrast,
   LabelLegend,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
@@ -129,6 +130,7 @@ const t1Field = createFileField({
   text: "Drop a T1 image or DICOM series",
   label: "Choose a T1-weighted image or DICOM series",
 });
+t1Field.input.dataset.contrast = "t1";
 $("t1Field").querySelector("label").after(t1Field);
 
 const legend = new LabelLegend({ element: $("regionLegend") });
@@ -169,7 +171,17 @@ function refreshControls() {
   $("thresholdInput").disabled = busy;
   $("lesionMinInput").disabled = busy;
   $("backend").disabled = busy;
-  $("modeHint").textContent = readinessHint(inputs);
+  const flairDetected = inputs.flair ? detectScanContrast(inputs.flair.file.name) : null;
+  const t1Detected = inputs.t1 ? detectScanContrast(inputs.t1.file.name) : null;
+  const mismatch =
+    flairDetected === "t1" && t1Detected === "flair"
+      ? "Check inputs: FLAIR and T1 filenames look swapped."
+      : flairDetected === "t1"
+        ? "Check inputs: FLAIR slot holds a T1 filename."
+        : t1Detected === "flair"
+          ? "Check inputs: T1 slot holds a FLAIR filename."
+          : null;
+  $("modeHint").textContent = mismatch ?? readinessHint(inputs);
   $("runButton").disabled = busy || !inputs.flair || !inputs.t1;
 }
 

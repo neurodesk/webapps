@@ -1,4 +1,4 @@
-import { volume, imageResult, voxelSize } from "@neurodesk/analysis-workspace/volume";
+import { volume, imageResult, voxelSize, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { moments } from "@neurodesk/analysis-workspace/statistics";
 import { table } from "@neurodesk/analysis-workspace/tables";
 
@@ -11,9 +11,9 @@ export function bloodFlowFactor({ delay, duration, bloodT1, efficiency, partitio
 }
 
 export async function analyze({ control, label, m0 }, parameters) {
-  const grid = await volume(control[0]);
-  const tagged = await volume(label[0], grid);
-  const baseline = await volume(m0[0], grid);
+  const grid = await volume(control[0], null, { allowSingleSlice: true, allowNaN: true });
+  const tagged = await volume(label[0], grid, { allowSingleSlice: true, allowNaN: true });
+  const baseline = await volume(m0[0], grid, { allowSingleSlice: true, allowNaN: true });
   const factor = bloodFlowFactor(parameters);
   if (!Number.isFinite(factor)) throw new Error("Check T1 and timing in milliseconds.");
   const valid = new Uint8Array(grid.data.length);
@@ -21,14 +21,18 @@ export async function analyze({ control, label, m0 }, parameters) {
   let negative = 0;
   function* measurements() {
     for (let i = 0; i < flow.length; i++) {
-      if (baseline.data[i] <= parameters.floor) continue;
-      flow[i] = (factor * (grid.data[i] - tagged.data[i])) / baseline.data[i];
+      const c = grid.data[i];
+      const l = tagged.data[i];
+      const b = baseline.data[i];
+      if (!Number.isFinite(c) || !Number.isFinite(l) || !Number.isFinite(b) || b <= parameters.floor) continue;
+      flow[i] = (factor * (c - l)) / b;
       valid[i] = 1;
       if (flow[i] < 0) negative++;
       yield flow[i];
     }
   }
   const { n, mean, sd, min, max } = moments(measurements());
+  const warnings = volumeWarnings([grid, tagged, baseline]);
   return {
     tables: {
       metrics: table(
@@ -41,6 +45,7 @@ export async function analyze({ control, label, m0 }, parameters) {
       cbf: imageResult("CBF (mL/100 g/min)", grid, flow),
       valid: imageResult("Valid voxels", grid, valid, true),
     },
-    note: "Values outside the valid mask are stored as zero.",
+    ...(warnings.length ? { details: { warnings } } : {}),
+    note: ["Values outside the valid mask are stored as zero.", ...warnings].join(" "),
   };
 }

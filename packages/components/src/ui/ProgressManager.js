@@ -25,6 +25,8 @@ export class ProgressManager {
     this.timer = null;
     this.startedAt = 0;
     this.pinnedError = false;
+    this._indeterminate = false;
+    this._wasRunActive = false;
     const doc = this.textElement?.ownerDocument;
     if (doc) doc[PROGRESS_MANAGER_KEY] = this;
   }
@@ -34,6 +36,7 @@ export class ProgressManager {
   }
 
   setProgress(value, text = null) {
+    this._indeterminate = false;
     const next = Number.isFinite(Number(value)) ? Math.max(0, Math.min(1, Number(value))) : 0;
     this.progress = next;
     this.targetProgress = next;
@@ -48,6 +51,7 @@ export class ProgressManager {
   }
 
   setIndeterminate(text = 'Working...') {
+    this._indeterminate = true;
     this.targetProgress = 0.98;
     if (this.textElement && !this.holdsPinnedError()) {
       if (this.textElement.classList?.contains('error')) this.textElement.classList.remove('error');
@@ -88,7 +92,9 @@ export class ProgressManager {
 
   /** Show an error message in the status bar without disturbing an active run's controls. */
   setError(text) {
-    this.pinnedError = this.isRunActive();
+    const active = this.isRunActive();
+    this.pinnedError = active;
+    if (!active && this._indeterminate) this.setProgress(0);
     if (!this.textElement) return;
     const next = String(text);
     if (this.textElement.textContent !== next) this.textElement.textContent = next;
@@ -98,7 +104,12 @@ export class ProgressManager {
   }
 
   syncRunState() {
-    this.textElement?.closest?.('footer#status')?.toggleAttribute('data-running', this.isRunActive());
+    const active = this.isRunActive();
+    this.textElement?.closest?.('footer#status')?.toggleAttribute('data-running', active);
+    if (this._wasRunActive && !active && this._indeterminate) {
+      this.setProgress(0);
+    }
+    this._wasRunActive = active;
   }
 
   /** Show or hide the cancel ×. Hidden and disabled when a run cannot be cancelled. */
@@ -111,7 +122,8 @@ export class ProgressManager {
 
   /** Start the elapsed counter (mm:ss) next to the message. */
   startTimer() {
-    this.stopTimer();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
     this.startedAt = Date.now();
     this.renderElapsed();
     if (globalThis.setInterval) {

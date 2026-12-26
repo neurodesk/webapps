@@ -34,6 +34,7 @@ export class ViewerController {
     this.nextStackFileId = 1;
     this.currentVolumeStackSignature = null;
     this.compareViewers = new Map();
+    this.lastLoadError = null;
   }
 
   isAvailable() { return Boolean(this.nv); }
@@ -175,6 +176,7 @@ export class ViewerController {
   }
 
   async loadBaseVolume(file, options = {}) {
+    this.lastLoadError = null;
     if (!this.isAvailable()) return false;
     if (options.assertCurrent) return this.loadCheckedBaseVolume(file, options);
     try {
@@ -183,6 +185,7 @@ export class ViewerController {
       this.recordBaseVolume(file, options);
       return true;
     } catch (error) {
+      this.lastLoadError = error;
       this.releaseUnusedObjectUrls();
       this.updateOutput(`Error loading ${file.name}: ${error.message}`);
       return false;

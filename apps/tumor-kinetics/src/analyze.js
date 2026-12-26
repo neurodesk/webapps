@@ -25,8 +25,8 @@ const SCALAR_TYPES = Object.freeze({
 
 function checkGeometry(hdr, byteLength, label) {
   const unitCode = hdr.xyztUnits & 7;
-  if (unitCode < 1 || unitCode > 3 || hdr.affineSource === "fallback") {
-    throw new Error(`${label} requires a coded NIfTI affine and spatial units (mm, µm, or m).`);
+  if (unitCode > 3 || hdr.affineSource === "fallback") {
+    throw new Error(`${label} requires a coded NIfTI affine (sform or qform) and valid spatial units (mm, µm, or m).`);
   }
   if (hdr.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(hdr.affine)) < 1e-12) {
     throw new Error(`${label} has an invalid or singular spatial transform.`);
@@ -197,6 +197,7 @@ async function readMaskNiftiFile(file, label) {
     transforms: cleanTransforms,
     version: hdr.version,
     transformNote: txCheck.note,
+    unitNote: (hdr.xyztUnits & 7) === 0 ? `${label}: spatial units unspecified (xyzt_units=0); assumed millimetres.` : null,
     frames,
   };
 }
@@ -331,6 +332,9 @@ async function validateReferenceNifti(file, maskDims, maskAffine, expectedFrames
   }
   const background = normalizeBackgroundToUint8(frame0);
   const notes = [];
+  if ((hdr.xyztUnits & 7) === 0) {
+    notes.push("Reference anatomy: spatial units unspecified (xyzt_units=0); assumed millimetres.");
+  }
   const tCheck = checkTransformAgreement(hdr, "Reference anatomy");
   if (tCheck.note) notes.push(tCheck.note);
   if (nt > 1 && nt !== expectedFrames) {
@@ -379,6 +383,7 @@ export async function analyze(inputs, params = {}, reportProgress) {
     transforms = parsed.transforms;
     version = parsed.version;
     if (parsed.transformNote) ioNotes.push(parsed.transformNote);
+    if (parsed.unitNote) ioNotes.push(parsed.unitNote);
     allFrames = parsed.frames;
     const baseName = maskFiles[0].name || "mask_4d.nii.gz";
     visitSourceNames = allFrames.map((_, idx) => `${baseName} [t=${idx}]`);
@@ -403,6 +408,7 @@ export async function analyze(inputs, params = {}, reportProgress) {
         assertSameGrid(dims, affine, parsed.dims, parsed.affine, f.name || `Mask ${i + 1}`);
       }
       if (parsed.transformNote) ioNotes.push(parsed.transformNote);
+      if (parsed.unitNote) ioNotes.push(parsed.unitNote);
       allFrames.push(parsed.frames[0]);
       visitSourceNames.push(f.name || `mask_${i + 1}.nii`);
     }

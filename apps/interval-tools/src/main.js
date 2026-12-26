@@ -362,6 +362,15 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
+  if (files.length >= 2) {
+    const looksLikeGenome = (f) => /\.(?:genome|fai|sizes|txt)(?:\.gz)?$/i.test(f.name || "");
+    const trackB = files.find(looksLikeGenome) ?? files[1];
+    const trackA = files.find((f) => f !== trackB) ?? files[0];
+    setInputs(trackA, trackB, { announcePrimary: true, announceSecondary: true, restoreSecondaryWithUndo: true, fromExample: false });
+    const extra = files.length > 2 ? ` (${files.length - 2} extra ignored)` : "";
+    status(`Loaded Track A: ${trackA.name} + Track B: ${trackB.name}${extra}`, false, "technical");
+    return;
+  }
   const clearExampleB = trackBFromExample;
   const keepB = clearExampleB ? null : currentFileB;
   setInputs(files[0], keepB, { announcePrimary: true, announceSecondary: clearExampleB, restoreSecondaryWithUndo: clearExampleB });

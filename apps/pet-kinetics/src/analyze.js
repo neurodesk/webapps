@@ -1,5 +1,5 @@
 import { analyzePetKinetics } from "@neurodesk/pet-kinetics";
-import { series, volume, checkLabels, voxelSize, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { series, volume, checkLabels, voxelSize, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { records, number, table } from "@neurodesk/analysis-workspace/tables";
 
 function formatPlotTime(min) {
@@ -47,7 +47,7 @@ function selectPeakTarget(roiResults, regions, model) {
 
 export async function analyze({ pet, labels, timing }, params) {
   const grid = await series(pet[0]);
-  const atlas = await volume(labels[0], grid);
+  const atlas = await volume(labels[0], grid, { allowSingleSlice: true });
   checkLabels(atlas.data);
   const rawTiming = await records(timing[0], ["start_s", "duration_s"]);
   const timingRows = rawTiming.map((row) => ({
@@ -166,6 +166,9 @@ export async function analyze({ pet, labels, timing }, params) {
     summaryParts.push("Assumes irreversible trapping.");
   }
 
+  const warnings = volumeWarnings([grid, atlas]);
+  if (warnings.length) summaryParts.push(warnings.join(" "));
+
   return {
     tables: {
       metrics: metricsTable,
@@ -185,6 +188,7 @@ export async function analyze({ pet, labels, timing }, params) {
       frames: result.timing.frames,
       totalDurationMin: result.timing.totalDurationMin,
       voxelSummary: result.voxelSummary,
+      ...(warnings.length ? { warnings } : {}),
     },
     note: summaryParts.join(" · "),
   };

@@ -5,6 +5,7 @@ export class FallbackNiftiPreview {
     this.updateOutput = updateOutput || (() => {});
     this.reason = '';
     this.lastRendered = null;
+    this.lastError = null;
   }
 
   isSupported() {
@@ -37,6 +38,7 @@ export class FallbackNiftiPreview {
   }
 
   async renderFile(file, { stageName = 'Image', reason = this.reason } = {}) {
+    this.lastError = null;
     if (!this.isSupported() || !file) return false;
 
     try {
@@ -49,6 +51,7 @@ export class FallbackNiftiPreview {
       this.setPreviewMessage(stageName, preview, fallbackReason);
       return true;
     } catch (error) {
+      this.lastError = error;
       document.body.classList.remove('viewer-fallback-2d');
       this.clearCanvas();
       this.updateOutput(`2D image preview unavailable: ${error.message}`);
@@ -74,6 +77,10 @@ export class FallbackNiftiPreview {
     const depth = Math.max(1, Number(header.dims?.[3]) || 1);
     const datatypeCode = Number(header.datatypeCode);
     const bytesPerVoxel = this.getBytesPerVoxel(header);
+    const expectedBytes = width * height * depth * bytesPerVoxel;
+    if (imageBuffer.byteLength < expectedBytes) {
+      throw new Error('NIfTI image data is truncated.');
+    }
     const view = new DataView(imageBuffer);
     const littleEndian = header.littleEndian !== false;
     const slope = Number.isFinite(header.scl_slope) && header.scl_slope !== 0 ? header.scl_slope : 1;

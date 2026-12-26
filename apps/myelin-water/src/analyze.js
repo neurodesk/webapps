@@ -1,5 +1,5 @@
 import { runMyelinWaterAnalysis } from "@neurodesk/myelin-water";
-import { series, requireGrid, checkLabels, voxelSize, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { series, requireGrid, checkLabels, voxelSize, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { table } from "@neurodesk/analysis-workspace/tables";
 import { decodeNiftiBuffer, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolumeHeader, affineDeterminant3 } from "@neurodesk/webapp-components/file-io/nifti-volume";
@@ -47,8 +47,8 @@ async function readCompanionVolume(file, reference) {
   ) {
     throw new Error("Companion NIfTI file has an invalid vox_offset or truncated voxel payload.");
   }
-  if (!(header.xyztUnits & 7) || (header.xyztUnits & 7) > 3 || header.affineSource === "fallback") {
-    throw new Error("Physical measurements need a coded NIfTI affine and spatial units.");
+  if ((header.xyztUnits & 7) > 3 || header.affineSource === "fallback") {
+    throw new Error(`${file?.name ? `${file.name}: ` : ""}Physical measurements need a coded NIfTI affine (sform or qform) and valid spatial units (mm, m, or µm).`);
   }
   if (header.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(header.affine)) < 1e-12) {
     throw new Error("Invalid spatial transform.");
@@ -61,7 +61,7 @@ async function readCompanionVolume(file, reference) {
   if (!data.every(Number.isFinite)) {
     throw new Error("Companion map contains non-finite values.");
   }
-  const vol = { ...header, dims, data };
+  const vol = { ...header, dims, data, fileName: file?.name || "", assumedUnitsMm: (header.xyztUnits & 7) === 0 };
   if (reference) requireGrid(reference, vol);
   return vol;
 }
@@ -291,7 +291,7 @@ export async function analyze(inputs, params) {
     valid_mask: imageResult("Valid MWI Voxels", ser, result.maps.valid_mask, true),
   };
 
-  const warnings = [];
+  const warnings = [...volumeWarnings([ser, maskVol, b1Vol])];
   if (result.counts.outOfRangeB1Count > 0) {
     warnings.push(`${result.counts.outOfRangeB1Count} voxels excluded for out-of-range B1+ values.`);
   }

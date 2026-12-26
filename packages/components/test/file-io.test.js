@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
 import {
   FileIOController,
   allocateNifti,
@@ -10,6 +11,7 @@ import {
   createRgb24Nifti,
   createNiftiHeaderFromVolume,
   createNiftiFromVolume,
+  decodeNiftiBuffer,
   filesFromDataTransferItems,
   isNiftiFile,
   parseNiftiHeader,
@@ -400,4 +402,64 @@ test('createNiftiFromData keeps exact raw max by default and supports opt-in rob
   for (let i = 0; i < 140; i++) labels16[i] = 1 + (i % 50);
   labels16[140] = 2035;
   assert.equal(calMaxOf(createNiftiFromData(labels16, header)), 2035);
+});
+
+test('decodeNiftiBuffer reports truncated gzip cleanly instead of Failed to fetch and readNiftiImageData reports truncated payloads', async () => {
+  const valid = createNiftiFromVolume({ dims: [4, 4, 4], img: new Float32Array(64) });
+  const gz = gzipSync(new Uint8Array(valid));
+  const truncatedGz = gz.subarray(0, Math.floor(gz.length / 2));
+  await assert.rejects(
+    decodeNiftiBuffer(truncatedGz),
+    (err) => /truncated|damaged/i.test(err.message) && !/Failed to fetch/i.test(err.message),
+  );
+  // Valid gzip still decodes completely.
+  const full = await decodeNiftiBuffer(gz);
+  assert.equal(full.byteLength, valid.byteLength);
+
+  // Uncompressed NIfTI cut short in its voxel payload reports truncation, not "Invalid image size."
+  const truncatedRaw = valid.slice(0, valid.byteLength - 16);
+  assert.throws(() => readNiftiImageData(truncatedRaw), /truncated/i);
+
+  // Multi-member gzip (bgzip) and trailing zero padding either decode completely (on runtimes whose
+  // DecompressionStream supports them) or explain the browser decoder limit rather than calling a
+  // valid stream damaged.
+  const half = Math.floor(valid.byteLength / 2);
+  const member1 = gzipSync(new Uint8Array(valid, 0, half));
+  const member2 = gzipSync(new Uint8Array(valid, half));
+  const multiMember = new Uint8Array(member1.length + member2.length);
+  multiMember.set(member1, 0);
+  multiMember.set(member2, member1.length);
+  const padded = new Uint8Array(gz.length + 64);
+  padded.set(gz, 0);
+  for (const input of [multiMember, padded]) {
+    try {
+      const decoded = await decodeNiftiBuffer(input);
+      assert.equal(decoded.byteLength, valid.byteLength);
+    } catch (err) {
+      assert.match(err.message, /multiple compressed members|trailing padding/i);
+      assert.doesNotMatch(err.message, /damaged/i);
+    }
+  }
+
+  // Deterministically verify Chromium's trailing-data DecompressionStream error across Node versions.
+  const OriginalDecompressionStream = globalThis.DecompressionStream;
+  globalThis.DecompressionStream = class {
+    constructor() {
+      const writable = new WritableStream();
+      const readable = new ReadableStream({
+        pull() {
+          throw new TypeError('Junk found after end of compressed data');
+        },
+      });
+      return { writable, readable };
+    }
+  };
+  try {
+    await assert.rejects(
+      decodeNiftiBuffer(multiMember),
+      (err) => /multiple compressed members|trailing padding/i.test(err.message) && !/damaged/i.test(err.message),
+    );
+  } finally {
+    globalThis.DecompressionStream = OriginalDecompressionStream;
+  }
 });
