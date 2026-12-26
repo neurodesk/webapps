@@ -334,14 +334,38 @@ export function runTreatmentPathways(bundle, params = {}) {
     throw new Error(`No qualifying treatment records found in ${eventCfg.table}.`);
   }
 
-  // Map every descendant concept back to its seed group label
-  const conceptToGroupLabel = new Map();
+  // Map every descendant concept back to its most specific matching seed group labels
+  // (order-independent: multi-ingredient combination products keep all distinct seed ingredients,
+  // while nested class+member seeds drop any ancestor seed when a more specific descendant seed matches).
+  const expandedBySeed = new Map();
+  const labelBySeed = new Map();
+  const conceptToMatchingSeeds = new Map();
   for (const seed of eventSeeds) {
     const label = concepts.get(String(seed))?.concept_name ?? `Concept ${seed}`;
     const expanded = expandValidIds(tables, [seed], includeDescendants);
+    expandedBySeed.set(seed, expanded);
+    labelBySeed.set(seed, label);
     for (const cid of expanded) {
-      if (!conceptToGroupLabel.has(cid)) conceptToGroupLabel.set(cid, label);
+      let seedList = conceptToMatchingSeeds.get(cid);
+      if (!seedList) {
+        seedList = [];
+        conceptToMatchingSeeds.set(cid, seedList);
+      }
+      seedList.push(seed);
     }
+  }
+  const conceptToGroupLabels = new Map();
+  for (const [cid, matchingSeeds] of conceptToMatchingSeeds.entries()) {
+    const specificSeeds = matchingSeeds.length > 1
+      ? matchingSeeds.filter(seed => !matchingSeeds.some(
+        other => other !== seed
+          && expandedBySeed.get(seed)?.has(other)
+          && !expandedBySeed.get(other)?.has(seed),
+      ))
+      : matchingSeeds;
+    const labels = [...new Set(specificSeeds.map(seed => labelBySeed.get(seed)))]
+      .sort((a, b) => a.localeCompare(b));
+    conceptToGroupLabels.set(cid, labels);
   }
 
   // Optional observation-period bounds
@@ -373,8 +397,8 @@ export function runTreatmentPathways(bundle, params = {}) {
     const pid = String(r[evPCol]);
     if (!targetIndexByPerson.has(pid)) continue;
     const cid = Number(r[evCCol]);
-    const label = conceptToGroupLabel.get(cid);
-    if (!label) continue;
+    const labels = conceptToGroupLabels.get(cid);
+    if (!labels) continue;
     const startMs = parseIsoDate(r[evSCol]);
     if (startMs === null) continue;
     const startDay = Math.floor(startMs / DAY_MS);
@@ -394,7 +418,9 @@ export function runTreatmentPathways(bundle, params = {}) {
       list = [];
       eventsByPerson.set(pid, list);
     }
-    list.push({ startDay, endDay, label });
+    for (const label of labels) {
+      list.push({ startDay, endDay, label });
+    }
   }
 
   // 4) Assemble pathways & transitions
