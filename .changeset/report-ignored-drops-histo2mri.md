@@ -1,6 +1,7 @@
 ---
 "@neurodesk/webapp-components": patch
 "histo2mri": patch
+"microsam": patch
 ---
 
 Report ignored and cancelled file drops in the status bar and technical log, and fix Histology to MRI drop/Undo leftovers:

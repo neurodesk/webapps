@@ -895,7 +895,8 @@ $("imageInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (files.length) void importFiles(Promise.resolve(files));
 });
-bindFileDrop($("dropZone"), importFiles);
+// A held decode disables the picker button, but dropping a new image still replaces the session.
+bindFileDrop($("dropZone"), importFiles, document, () => Boolean(loading || embedRun || propagateRun));
 const exampleControl = createExampleSelector({
   examples,
   onStatus: (message, error) => status(message, error, "technical"),
