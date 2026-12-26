@@ -1,7 +1,7 @@
 // Module Web Worker for CBCT Panorama:
 // Decodes NIfTI-1 CBCT volumes and executes curved panoramic MPR + perpendicular
 // cross-section reslicing off the main thread so Cancel terminates immediately.
-import { decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
+import { canonicalizeVolumeToRas, decodeNiftiVolume } from "@neurodesk/dental-core/volume3d";
 import { sha256Hex } from "@neurodesk/dental-core/raster";
 import {
   encodePanoramaNiftiGz,
@@ -27,7 +27,7 @@ self.onmessage = async ({ data }) => {
         value: 0.45,
         message: "Decoding NIfTI-1 CBCT volume…",
       });
-      const volume = await decodeNiftiVolume(bytes);
+      const volume = canonicalizeVolumeToRas(await decodeNiftiVolume(bytes));
 
       self.postMessage({
         type: "progress",

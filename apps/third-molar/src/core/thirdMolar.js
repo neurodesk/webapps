@@ -368,6 +368,7 @@ export function computeThirdMolarAnalysis({
   toothFdi = DEFAULTS.toothFdi,
   canalRadiusMm = DEFAULTS.canalRadiusMm,
   roodSignIds = [],
+  volumeWarnings = [],
 }) {
   const cleanLandmarks = validateLandmarks(landmarks);
   const radius = Number(canalRadiusMm);
@@ -391,7 +392,10 @@ export function computeThirdMolarAnalysis({
     frame,
   );
   const roodShehab = evaluateRoodShehabChecklist(roodSignIds);
-  const warnings = checkToothSideConsistency(cleanLandmarks, toothFdi);
+  const warnings = [
+    ...(Array.isArray(volumeWarnings) ? volumeWarnings : []),
+    ...checkToothSideConsistency(cleanLandmarks, toothFdi),
+  ];
 
   const measures = [
     {
