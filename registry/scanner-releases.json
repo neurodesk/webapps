@@ -72,6 +72,10 @@
           "recipe": "dce-mri",
           "label": "DCE-MRI"
         },
+        "deface": {
+          "recipe": "deface",
+          "label": "Deface"
+        },
         "degibbs": {
           "recipe": "degibbs",
           "label": "Degibbs"
@@ -168,6 +172,10 @@
         "r2star-iron": {
           "recipe": "r2star-iron",
           "label": "R2* & Iron"
+        },
+        "sdc": {
+          "recipe": "sdc",
+          "label": "EPIDistortionCorrection"
         },
         "seedseg": {
           "recipe": "prostatefiducialseg",
