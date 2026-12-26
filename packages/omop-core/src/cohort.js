@@ -61,12 +61,13 @@ export function formatMissingConceptAncestorWarning(
 }
 
 export function expandConceptSetWithStatus(tables, seedIds, { includeDescendants = true, includeMapped = false } = {}) {
-  const seeds = [...(seedIds ?? [])].map(Number).filter(n => Number.isFinite(n) && n > 0);
+  const seeds = [...(seedIds ?? [])].map(Number).filter(n => Number.isFinite(n) && n >= 0);
   const result = new Set(seeds);
   const ancStatus = getConceptAncestorStatus(tables);
   let warning = null;
   if (!seeds.length) return { ids: result, warning, ancestorAvailable: ancStatus.available };
-  if (includeDescendants) {
+  const positiveSeeds = seeds.filter(n => n > 0);
+  if (includeDescendants && positiveSeeds.length) {
     if (!ancStatus.available) {
       warning = formatMissingConceptAncestorWarning(ancStatus);
     } else {
@@ -85,14 +86,15 @@ export function expandConceptSetWithStatus(tables, seedIds, { includeDescendants
       const aIdx = anc.index('ancestor_concept_id');
       const dIdx = anc.index('descendant_concept_id');
       for (const r of anc.rows) {
-        if (result.has(Number(r[aIdx]))) {
+        const ancId = Number(r[aIdx]);
+        if (ancId > 0 && result.has(ancId)) {
           const d = Number(r[dIdx]);
           if (Number.isFinite(d) && !invalidIds.has(d)) result.add(d);
         }
       }
     }
   }
-  if (includeMapped) {
+  if (includeMapped && positiveSeeds.length) {
     const rel = tableAccessor(tables.concept_relationship);
     if (rel) {
       const c1 = rel.index('concept_id_1');
@@ -100,7 +102,7 @@ export function expandConceptSetWithStatus(tables, seedIds, { includeDescendants
       const rIdx = rel.index('relationship_id');
       const invIdx = rel.index('invalid_reason');
       if (c1 >= 0 && c2 >= 0 && rIdx >= 0) {
-        const snapshot = new Set(result);
+        const snapshot = new Set([...result].filter(n => n > 0));
         for (const r of rel.rows) {
           if (r[rIdx] !== 'Maps to') continue;
           if (invIdx >= 0 && r[invIdx]) continue;
@@ -156,7 +158,7 @@ function resolveCirceConceptSet(tables, conceptSets, codesetId, warnings = null)
   };
   for (const item of cs.expression.items) {
     const id = Number(item.concept?.CONCEPT_ID ?? item.concept?.concept_id);
-    if (!Number.isInteger(id)) continue;
+    if (!Number.isInteger(id) || id < 0) continue;
     const baseExp = expandConceptSetWithStatus(tables, [id], {
       includeDescendants: Boolean(item.includeDescendants),
       includeMapped: false,
@@ -541,6 +543,7 @@ function buildReproducibleSql({
   qualifiedLimitType,
   expressionLimitType,
   inclusionActive,
+  skippedInclusionDomain = null,
   inclusionDomain,
   inclusionConceptSet,
   inclusionAnyConcept = false,
@@ -664,7 +667,9 @@ function buildReproducibleSql({
     qualifiedLimitType === 'All' ? '  WHERE 1 = 1' : '  WHERE q.qual_rn = 1',
   );
 
-  if (inclusionActive && inclusionDomain && (inclusionAnyConcept || inclusionConceptSet.size)) {
+  if (skippedInclusionDomain) {
+    lines.push(`    -- Note: inclusion rule on ${skippedInclusionDomain} was skipped because the table was not loaded; add it before running on the full database.`);
+  } else if (inclusionActive && inclusionDomain && (inclusionAnyConcept || inclusionConceptSet.size)) {
     if (isGroupImpossible(inclusionGroupType, inclusionGroupCount)) {
       lines.push('    AND 1 = 0');
     } else if (!isGroupTautology(inclusionGroupType, inclusionGroupCount)) {
@@ -690,11 +695,74 @@ function buildReproducibleSql({
       );
     }
   }
+  const needsEraCollapse = primaryLimitType === 'All' && qualifiedLimitType === 'All' && expressionLimitType === 'All';
   const hasCensorWindow = Boolean(censorWindowStart || censorWindowEnd);
-  lines.push(hasCensorWindow ? '),' : ')');
-  if (primaryLimitType === 'All' && qualifiedLimitType === 'All' && expressionLimitType === 'All') {
-    lines.push(`-- Note: browser output collapses overlapping cohort periods per subject (EraPad = ${eraPadDays}d); this query returns uncollapsed periods.`);
+  const padDays = Math.max(0, Number(eraPadDays ?? 0));
+  lines.push(needsEraCollapse || hasCensorWindow ? '),' : ')');
+
+  if (needsEraCollapse || hasCensorWindow) {
+    lines.push(
+      'raw_cohort AS (',
+      '  SELECT',
+      '    f.subject_id,',
+      '    f.index_date AS cohort_start_date,',
+      `    ${endExpr} AS cohort_end_date${needsEraCollapse ? ',' : ''}`,
+      ...(needsEraCollapse
+        ? [`    ROW_NUMBER() OVER (PARTITION BY f.subject_id ORDER BY f.index_date, ${endExpr}) AS row_ord`]
+        : []),
+      '  FROM included_events f',
+      ...(expressionLimitType === 'All' ? [] : ['  WHERE f.expr_rn = 1']),
+      '),',
+    );
   }
+
+  let periodSource = 'raw_cohort';
+  if (needsEraCollapse) {
+    lines.push(
+      'era_bounds AS (',
+      '  SELECT',
+      '    subject_id,',
+      '    cohort_start_date,',
+      '    cohort_end_date,',
+      '    row_ord,',
+      '    MAX(cohort_end_date) OVER (',
+      '      PARTITION BY subject_id',
+      '      ORDER BY row_ord',
+      '      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING',
+      '    ) AS prev_max_end',
+      '  FROM raw_cohort',
+      '),',
+      'era_groups AS (',
+      '  SELECT',
+      '    subject_id,',
+      '    cohort_start_date,',
+      '    cohort_end_date,',
+      '    SUM(',
+      '      CASE',
+      '        WHEN prev_max_end IS NULL',
+      `          OR cohort_start_date > CAST(prev_max_end + INTERVAL '${padDays} days' AS DATE)`,
+      '        THEN 1',
+      '        ELSE 0',
+      '      END',
+      '    ) OVER (',
+      '      PARTITION BY subject_id',
+      '      ORDER BY row_ord',
+      '      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW',
+      '    ) AS era_id',
+      '  FROM era_bounds',
+      '),',
+      'collapsed_cohort AS (',
+      '  SELECT',
+      '    subject_id,',
+      '    MIN(cohort_start_date) AS cohort_start_date,',
+      '    MAX(cohort_end_date) AS cohort_end_date',
+      '  FROM era_groups',
+      '  GROUP BY subject_id, era_id',
+      hasCensorWindow ? '),' : ')',
+    );
+    periodSource = 'collapsed_cohort';
+  }
+
   if (hasCensorWindow) {
     const startClip = censorWindowStart
       ? `GREATEST(cohort_start_date, DATE '${censorWindowStart}')`
@@ -703,20 +771,12 @@ function buildReproducibleSql({
       ? `LEAST(cohort_end_date, DATE '${censorWindowEnd}')`
       : 'cohort_end_date';
     lines.push(
-      'raw_cohort AS (',
-      '  SELECT',
-      '    f.subject_id,',
-      '    f.index_date AS cohort_start_date,',
-      `    ${endExpr} AS cohort_end_date`,
-      '  FROM included_events f',
-      ...(expressionLimitType === 'All' ? [] : ['  WHERE f.expr_rn = 1']),
-      '),',
       'censored_cohort AS (',
       '  SELECT',
       '    subject_id,',
       `    ${startClip} AS cohort_start_date,`,
       `    ${endClip} AS cohort_end_date`,
-      '  FROM raw_cohort',
+      `  FROM ${periodSource}`,
       ')',
       'SELECT',
       `  ${cohortDefinitionId} AS cohort_definition_id,`,
@@ -725,6 +785,16 @@ function buildReproducibleSql({
       '  cohort_end_date',
       'FROM censored_cohort',
       'WHERE cohort_start_date <= cohort_end_date',
+      'ORDER BY subject_id, cohort_start_date;',
+    );
+  } else if (needsEraCollapse) {
+    lines.push(
+      'SELECT',
+      `  ${cohortDefinitionId} AS cohort_definition_id,`,
+      '  subject_id,',
+      '  cohort_start_date,',
+      '  cohort_end_date',
+      `FROM ${periodSource}`,
       'ORDER BY subject_id, cohort_start_date;',
     );
   } else {
@@ -1066,12 +1136,16 @@ export function buildOmopCohort(bundle, params = {}) {
 
   let inclusionConceptSet = new Set();
   const inclusionAnyConcept = Boolean(cfg.inclusionAnyConcept);
+  let inclusionEvaluated = false;
+  let skippedInclusionDomain = null;
   if (cfg.inclusionActive) {
     const incCfg = DOMAIN_CONFIG[cfg.inclusionDomain];
     const incTable = incCfg ? tableAccessor(tables[incCfg.table]) : null;
     if (!incTable) {
-      pushWarning(`Inclusion table ${cfg.inclusionDomain} not found; inclusion rule skipped.`);
+      skippedInclusionDomain = incCfg ? incCfg.table : cfg.inclusionDomain;
+      pushWarning(`Inclusion table ${skippedInclusionDomain} not found; inclusion rule skipped.`);
     } else {
+      inclusionEvaluated = true;
       if (!inclusionAnyConcept) {
         if (cfg.circePreResolved) {
           inclusionConceptSet = cfg.inclusionConceptSet;
@@ -1180,7 +1254,8 @@ export function buildOmopCohort(bundle, params = {}) {
     primaryLimitType: cfg.primaryLimitType,
     qualifiedLimitType: cfg.qualifiedLimitType,
     expressionLimitType: cfg.expressionLimitType,
-    inclusionActive: cfg.inclusionActive && (inclusionAnyConcept || inclusionConceptSet.size > 0),
+    inclusionActive: inclusionEvaluated && (inclusionAnyConcept || inclusionConceptSet.size > 0),
+    skippedInclusionDomain,
     inclusionDomain: cfg.inclusionDomain,
     inclusionConceptSet,
     inclusionAnyConcept,

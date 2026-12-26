@@ -72,7 +72,7 @@ function makeBaseTables({ includeConceptAncestor = true, emptyConceptAncestor = 
   return files;
 }
 
-test('omop-2-01: Circe all-events cohort ignores QualifiedLimit when AdditionalCriteria is absent', async () => {
+test('Circe all-events cohort ignores QualifiedLimit when AdditionalCriteria is absent', async () => {
   const condCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
     '1,1,28060,2020-01-10,2020-01-15',
@@ -144,7 +144,7 @@ test('omop-2-01: Circe all-events cohort ignores QualifiedLimit when AdditionalC
   assert.match(resWithAdd.sql, /q\.qual_rn = 1/);
 });
 
-test('omop-2-03: missing or empty concept_ancestor warns across cohort, table1, diagnostics, phenotype-eval and overlap, and marks Charlson not computable', async () => {
+test('missing or empty concept_ancestor warns across cohort, table1, diagnostics, phenotype-eval and overlap, and marks Charlson not computable', async () => {
   const condCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
     '1,1,316139,2020-01-10,2020-01-15',
@@ -246,7 +246,7 @@ test('omop-2-03: missing or empty concept_ancestor warns across cohort, table1, 
   assert.match(ovNoAnc.note, /concept_ancestor table is missing/i);
 });
 
-test('omop-2-04: Circe CensorWindow clips start/end dates, drops empty periods and updates SQL', async () => {
+test('Circe CensorWindow clips start/end dates, drops empty periods and updates SQL', async () => {
   const eraCsv = [
     'drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date',
     '1,1,1118084,1996-01-01,1998-06-01', // ends before 2000-01-01 -> dropped!
@@ -286,7 +286,7 @@ test('omop-2-04: Circe CensorWindow clips start/end dates, drops empty periods a
   assert.match(res.sql, /WHERE cohort_start_date <= cohort_end_date/);
 });
 
-test('omop-2-05: Circe PrimaryCriteriaLimit First runs before AdditionalCriteria age filter', async () => {
+test('Circe PrimaryCriteriaLimit First runs before AdditionalCriteria age filter', async () => {
   // Person 1 (born 1995): bronchitis at age 10 (2005) and age 25 (2020) -> first-ever is age 10 (<18) -> excluded!
   // Person 2 (born 1980): first bronchitis at age 40 (2020) -> included!
   const condCsv = [
@@ -321,7 +321,7 @@ test('omop-2-05: Circe PrimaryCriteriaLimit First runs before AdditionalCriteria
   assert.match(res.sql, /WHERE e\.prim_rn = 1\s+AND \(EXTRACT\(YEAR FROM e\.index_date\) - p\.year_of_birth\) >= 18/);
 });
 
-test('omop-2-06: Circe inclusion rule without CodesetId matches any record in rows and SQL', async () => {
+test('Circe inclusion rule without CodesetId matches any record in rows and SQL', async () => {
   const condCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
     '1,1,192671,2020-06-01,2020-06-05',
@@ -369,7 +369,7 @@ test('omop-2-06: Circe inclusion rule without CodesetId matches any record in ro
   assert.ok(!res.sql.includes('visit_concept_id IN'), 'SQL must not filter by concept_id when CodesetId is omitted');
 });
 
-test('omop-2-09: Table 1 excludePriorOutcome removes any outcome on or before index beyond lookbackDays', async () => {
+test('Table 1 excludePriorOutcome removes any outcome on or before index beyond lookbackDays', async () => {
   const eraCsv = [
     'drug_era_id,person_id,drug_concept_id,drug_era_start_date,drug_era_end_date',
     '1,1,1118084,2020-06-01,2020-09-01',
@@ -401,7 +401,7 @@ test('omop-2-09: Table 1 excludePriorOutcome removes any outcome on or before in
   assert.equal(res.details.priorOutcomeExcluded, '2');
 });
 
-test('omop-2-11: procedure entry SQL omits procedure_end_date on CDM v5.3 and uses it on CDM v5.4', async () => {
+test('procedure entry SQL omits procedure_end_date on CDM v5.3 and uses it on CDM v5.4', async () => {
   // CDM v5.3 procedure_occurrence (no procedure_end_date column)
   const procV53Csv = [
     'procedure_occurrence_id,person_id,procedure_concept_id,procedure_date,procedure_type_concept_id',
@@ -441,7 +441,7 @@ test('omop-2-11: procedure entry SQL omits procedure_end_date on CDM v5.3 and us
   assert.match(resV54.sql, /COALESCE\(CAST\(t\.procedure_end_date AS DATE\)/);
 });
 
-test('omop-2-12: event-end exit defaults null end dates to start + 1 day or drug days_supply in rows and SQL', async () => {
+test('event-end exit defaults null end dates to start + 1 day or drug days_supply in rows and SQL', async () => {
   const condNullCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
     '1,2,260139,2020-03-10,',
@@ -466,7 +466,7 @@ test('omop-2-12: event-end exit defaults null end dates to start + 1 day or drug
   assert.match(drugRes.sql, /t\.days_supply/);
 });
 
-test('omop-2-13: ATLAS WebAPI wrapper unwraps cleanly and any-visit primary criterion builds with unsupported-field warning', async () => {
+test('ATLAS WebAPI wrapper unwraps cleanly and any-visit primary criterion builds with unsupported-field warning', async () => {
   const condCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
     '1,2,192671,2020-01-10,2020-01-15',
@@ -528,7 +528,7 @@ test('omop-2-13: ATLAS WebAPI wrapper unwraps cleanly and any-visit primary crit
   assert.ok(!resVisit.sql.includes('visit_concept_id IN'));
 });
 
-test('omop-2-15: phenotype evaluation refuses missing tables and zero-match concept sets with actionable errors', async () => {
+test('phenotype evaluation refuses missing tables and zero-match concept sets with actionable errors', async () => {
   const condCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
     '1,1,313217,2020-01-10,2020-01-15',
@@ -586,7 +586,7 @@ test('omop-2-15: phenotype evaluation refuses missing tables and zero-match conc
   assert.equal(ok.details.warnings.length, 0);
 });
 
-test('omop-2-16: cohort diagnostics reports not-computable IR and warning when observation_period is absent', async () => {
+test('cohort diagnostics reports not-computable IR and warning when observation_period is absent', async () => {
   const condCsv = [
     'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
     '1,1,313217,2020-01-10,2020-01-15',
@@ -620,7 +620,7 @@ test('omop-2-16: cohort diagnostics reports not-computable IR and warning when o
   assert.equal(resWithObs.details.warnings.length, 0);
 });
 
-test('omop-2-21: Table 1 matches full comma-separated cohort_definition_id lists in cohort mode', async () => {
+test('Table 1 matches full comma-separated cohort_definition_id lists in cohort mode', async () => {
   const cohortCsv = [
     'cohort_definition_id,subject_id,cohort_start_date,cohort_end_date',
     '1,1,2020-01-10,2020-06-10',
@@ -653,7 +653,7 @@ test('omop-2-21: Table 1 matches full comma-separated cohort_definition_id lists
   assert.equal(t1.details.comparatorName, 'Cohort 2');
 });
 
-test('omop-2-24: cohort overlap warns and names omitted cohorts beyond the 6-cohort limit', async () => {
+test('cohort overlap warns and names omitted cohorts beyond the 6-cohort limit', async () => {
   const condRows = ['condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date'];
   const cids = [101, 102, 103, 104, 105, 106, 107, 108];
   let id = 1;
@@ -701,4 +701,152 @@ test('omop-2-24: cohort overlap warns and names omitted cohorts beyond the 6-coh
   });
   assert.deepEqual(okRes.details.omittedCohorts, []);
   assert.equal(okRes.details.warnings.length, 0);
+});
+
+test('skipped inclusion rules on missing tables are omitted from exported SQL with an explicit note', async () => {
+  const condCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
+    '1,1,192671,2020-06-01,2020-06-05',
+  ].join('\n');
+
+  // 1) Any-concept inclusion rule (no CodesetId) when visit_occurrence is absent
+  const anyVisitCirce = {
+    ConceptSets: [{ id: 0, name: 'GI Bleed', expression: { items: [{ concept: { CONCEPT_ID: 192671 } }] } }],
+    PrimaryCriteria: {
+      CriteriaList: [{ ConditionOccurrence: { CodesetId: 0 } }],
+      ObservationWindow: { PriorDays: 0, PostDays: 0 },
+      PrimaryCriteriaLimit: { Type: 'First' },
+    },
+    InclusionRules: [
+      {
+        name: 'any prior visit',
+        expression: {
+          Type: 'ALL',
+          CriteriaList: [
+            {
+              Criteria: { VisitOccurrence: {} },
+              StartWindow: { Start: { Coeff: -1 }, End: { Days: 0, Coeff: 1 } },
+              Occurrence: { Type: 2, Count: 1 },
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const bAny = await loadOmopFiles([
+    ...makeBaseTables(),
+    makeFile('CONDITION_OCCURRENCE.csv', condCsv),
+    makeFile('any_visit_missing.json', JSON.stringify(anyVisitCirce)),
+  ]);
+  const resAny = buildOmopCohort(bAny, { entryConceptIds: '' });
+  assert.equal(resAny.count, 1);
+  assert.ok(resAny.details.warnings.some(w => /visit_occurrence.*skipped/i.test(w)));
+  assert.ok(!resAny.sql.includes('FROM visit_occurrence'), 'SQL must omit missing inclusion table for any-concept rules');
+  assert.match(resAny.sql, /-- Note: inclusion rule on visit_occurrence was skipped because the table was not loaded/);
+
+  // 2) Concept-set inclusion rule when drug_exposure is absent
+  const drugIncCirce = {
+    ConceptSets: [
+      { id: 0, name: 'GI Bleed', expression: { items: [{ concept: { CONCEPT_ID: 192671 } }] } },
+      { id: 1, name: 'Celecoxib', expression: { items: [{ concept: { CONCEPT_ID: 1118084 } }] } },
+    ],
+    PrimaryCriteria: {
+      CriteriaList: [{ ConditionOccurrence: { CodesetId: 0 } }],
+      ObservationWindow: { PriorDays: 0, PostDays: 0 },
+      PrimaryCriteriaLimit: { Type: 'First' },
+    },
+    InclusionRules: [
+      {
+        name: 'prior celecoxib',
+        expression: {
+          Type: 'ALL',
+          CriteriaList: [
+            {
+              Criteria: { DrugExposure: { CodesetId: 1 } },
+              StartWindow: { Start: { Coeff: -1 }, End: { Days: 0, Coeff: 1 } },
+              Occurrence: { Type: 2, Count: 1 },
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const bSet = await loadOmopFiles([
+    ...makeBaseTables(),
+    makeFile('CONDITION_OCCURRENCE.csv', condCsv),
+    makeFile('drug_missing.json', JSON.stringify(drugIncCirce)),
+  ]);
+  const resSet = buildOmopCohort(bSet, { entryConceptIds: '' });
+  assert.equal(resSet.count, 1);
+  assert.ok(!resSet.sql.includes('FROM drug_exposure'), 'SQL must omit missing inclusion table for concept-set rules');
+  assert.match(resSet.sql, /-- Note: inclusion rule on drug_exposure was skipped because the table was not loaded/);
+});
+
+test('all-events exported SQL collapses eras using running max end date and EraPad before CensorWindow', async () => {
+  const condCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
+    '1,1,192671,2020-01-01,2020-01-05',
+    '2,1,192671,2020-01-20,2020-01-25',
+  ].join('\n');
+  const circe = {
+    ConceptSets: [{ id: 0, name: 'GI Bleed', expression: { items: [{ concept: { CONCEPT_ID: 192671 } }] } }],
+    PrimaryCriteria: {
+      CriteriaList: [{ ConditionOccurrence: { CodesetId: 0 } }],
+      ObservationWindow: { PriorDays: 0, PostDays: 0 },
+      PrimaryCriteriaLimit: { Type: 'All' },
+    },
+    ExpressionLimit: { Type: 'All' },
+    EndStrategy: { DateOffset: { DateField: 'EndDate', Offset: 0 } },
+    CollapseSettings: { CollapseType: 'ERA', EraPad: 30 },
+    CensorWindow: { StartDate: '2020-01-10', EndDate: '2020-01-15' },
+  };
+  const bundle = await loadOmopFiles([
+    ...makeBaseTables(),
+    makeFile('CONDITION_OCCURRENCE.csv', condCsv),
+    makeFile('erapad_censor.json', JSON.stringify(circe)),
+  ]);
+  const res = buildOmopCohort(bundle, { entryConceptIds: '' });
+  assert.deepEqual(res.rows, [[1, '1', '2020-01-10', '2020-01-15']]);
+  assert.ok(!res.sql.includes('returns uncollapsed periods'), 'Obsolete uncollapsed-periods SQL note must be removed');
+  assert.match(res.sql, /MAX\(cohort_end_date\) OVER \([\s\S]*ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING/);
+  assert.match(res.sql, /INTERVAL '30 days'/);
+  assert.match(res.sql, /collapsed_cohort AS \(/);
+  assert.match(res.sql, /censored_cohort AS \([\s\S]*FROM collapsed_cohort/);
+});
+
+test('Circe concept set preserves unmapped CONCEPT_ID 0 without ancestor lookup while manual input still requires positive IDs', async () => {
+  const condCsv = [
+    'condition_occurrence_id,person_id,condition_concept_id,condition_start_date,condition_end_date',
+    '1,1,0,2020-02-01,2020-02-05',
+    '2,2,192671,2020-02-01,2020-02-05',
+  ].join('\n');
+  const zeroCirce = {
+    ConceptSets: [
+      { id: 0, name: 'Unmapped', expression: { items: [{ concept: { CONCEPT_ID: 0 }, includeDescendants: true }] } },
+    ],
+    PrimaryCriteria: {
+      CriteriaList: [{ ConditionOccurrence: { CodesetId: 0 } }],
+      ObservationWindow: { PriorDays: 0, PostDays: 0 },
+      PrimaryCriteriaLimit: { Type: 'First' },
+    },
+  };
+  const bundle = await loadOmopFiles([
+    ...makeBaseTables({ includeConceptAncestor: false }),
+    makeFile('CONDITION_OCCURRENCE.csv', condCsv),
+    makeFile('unmapped_zero.json', JSON.stringify(zeroCirce)),
+  ]);
+  const res = buildOmopCohort(bundle, { entryConceptIds: '' });
+  assert.deepEqual(res.rows.map(r => r[1]), ['1']);
+  assert.equal(res.details.warnings.length, 0, 'CONCEPT_ID 0 should not trigger missing concept_ancestor warning');
+  assert.match(res.sql, /condition_concept_id IN \(0\)/);
+
+  // Manual entryConceptIds still rejects 0
+  const manualBundle = await loadOmopFiles([
+    ...makeBaseTables(),
+    makeFile('CONDITION_OCCURRENCE.csv', condCsv),
+  ]);
+  assert.throws(
+    () => buildOmopCohort(manualBundle, { entryDomain: 'condition_occurrence', entryConceptIds: '0' }),
+    /Specify at least one entry concept_id/i,
+  );
 });
