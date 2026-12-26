@@ -4,6 +4,7 @@
 "ants": patch
 "@neurodesk/ants-denoise": patch
 "ants-denoise": patch
+"bison": patch
 "@neurodesk/greedy": patch
 "greedy": patch
 "@neurodesk/edgereg": patch
