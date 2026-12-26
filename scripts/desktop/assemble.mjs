@@ -1,5 +1,5 @@
 import { createWriteStream } from 'node:fs';
-import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { catalogApps, loadAppsRegistry, repoRoot } from '../lib/apps-registry.mjs';
 import { loadAppInformation } from '../lib/app-information.mjs';
 import { projectCatalogSite } from '../lib/catalog-sites.mjs';
+import { disableAnalytics } from '../lib/disable-analytics.mjs';
 import { loadNotFoundTemplate } from '../lib/not-found-page.mjs';
 import { loadStandalone } from '../lib/standalone.mjs';
 import { stagePython } from './stage-python.mjs';
@@ -15,19 +16,6 @@ import { fileHash, verifyBundle, inventoryFiles } from '../../packages/desktop/s
 
 // What only a web host serves: its 404 redirects, header rules and Pages marker.
 const HOSTING_FILES = ['404.html', '_headers', '.nojekyll'];
-
-// Offline builds contain no analytics bootstrap or remote update checks.
-async function disableAnalytics(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) await disableAnalytics(path);
-    else if (entry.name.endsWith('.html')) {
-      const html = await readFile(path, 'utf8');
-      await writeFile(path, html.replace(/<script\b[^>]*src=["'][^"']*(?:cloudflareinsights|googletagmanager)[^"']*["'][^>]*>[\s\S]*?<\/script>/gi, ''));
-    }
-    else if (entry.name === 'analytics.js') await writeFile(path, 'export function initAnalytics() { return { enabled: false, reason: "offline" }; }\n');
-  }
-}
 
 /**
  * Puts a locked asset in the cache unless it is there: the whole cache is larger
@@ -117,7 +105,7 @@ export async function assembleSuite({ registry, catalog, ids, destination, dist 
     await add(url);
     return join(destination, assets[url].path);
   } });
-  await disableAnalytics(site);
+  await disableAnalytics(site, { reason: 'offline', requireAnalyticsFile: true });
   const files = await inventoryFiles(destination);
   const manifest = {
     schemaVersion: 1,
