@@ -14,9 +14,9 @@ import {
 import { createPacsPanel } from "../vendor/webapp-components/src/elements/pacs-panel.js";
 // Easy MP2RAGE T1 Map, in-browser controller.
 // Parses NIfTI in JS (nifti.js), runs the WASM core in a Web Worker, previews
-// with a self-contained canvas viewer, and offers client-side downloads. Your
-// images/results never leave the tab (the hosted page loads GA4, which sees
-// anonymous page views only).
+// with a self-contained canvas viewer, and offers client-side downloads. Local
+// processing keeps images and results in this tab (the hosted page loads GA4,
+// which sees page views only and sets cookies).
 import { readNifti, voxelGrid, writeNiftiF32, writeNiftiGz } from "../vendor/easy-mp2rage/src/nifti.js";
 import { sameVoxelGrid } from "../vendor/webapp-components/src/file-io/NiftiUtils.js";
 import {
