@@ -10,6 +10,7 @@
  */
 
 import { tableAccessor } from './loader.js';
+import { formatMissingConceptAncestorWarning, getConceptAncestorStatus } from './cohort.js';
 import {
   daysBetween,
   isSuppressedCount,
@@ -90,7 +91,7 @@ function parseCohortSpecs(specText, conceptNames) {
   if (!raw) return [];
   const segments = raw.split(/[;\n]+/).map(s => s.trim()).filter(Boolean);
   const specs = [];
-  for (let i = 0; i < segments.length && specs.length < MAX_COHORTS; i += 1) {
+  for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i];
     const eqIdx = seg.indexOf('=');
     let name = '';
@@ -440,6 +441,8 @@ export function runCohortOverlap(dataset, params = {}) {
 
   let cohorts = [];
   let resolvedMode = '';
+  const warnings = [];
+  let omittedCohorts = [];
 
   const cohortAcc = tableAccessor(tables.cohort);
   const hasMultiCohortTable = (() => {
@@ -507,15 +510,33 @@ export function runCohortOverlap(dataset, params = {}) {
       }
     }
 
-    cohorts = [...byDef.values()]
-      .sort((a, b) => b.persons.size - a.persons.size)
-      .slice(0, MAX_COHORTS);
+    const sortedCohorts = [...byDef.values()]
+      .sort((a, b) => b.persons.size - a.persons.size);
+    if (sortedCohorts.length > MAX_COHORTS) {
+      omittedCohorts = sortedCohorts.slice(MAX_COHORTS).map(c => c.name);
+      warnings.push(
+        `Warning: only 2–${MAX_COHORTS} cohorts are supported; ${omittedCohorts.length} smaller cohort(s) from the cohort table were left out: ${omittedCohorts.join(', ')}.`,
+      );
+    }
+    cohorts = sortedCohorts.slice(0, MAX_COHORTS);
     resolvedMode = 'cohort_table';
   } else {
+    const ancStatus = getConceptAncestorStatus(tables);
+    if (includeDescendants && !ancStatus.available) {
+      const warn = formatMissingConceptAncestorWarning(ancStatus);
+      if (warn) warnings.push(warn);
+    }
     const ancestorMap = includeDescendants ? buildAncestorMap(tables, invalidConcepts) : new Map();
     let specs = parseCohortSpecs(cohortSpecsText, conceptNames);
     if (specs.length === 0) {
       specs = autoSelectSpecs(tables, conceptNames);
+    }
+    if (specs.length > MAX_COHORTS) {
+      omittedCohorts = specs.slice(MAX_COHORTS).map(s => s.name);
+      warnings.push(
+        `Warning: only 2–${MAX_COHORTS} cohorts are supported; ${omittedCohorts.length} cohort(s) after the ${MAX_COHORTS}th were left out: ${omittedCohorts.join(', ')}.`,
+      );
+      specs = specs.slice(0, MAX_COHORTS);
     }
     if (specs.length < 2) {
       throw new Error('Provide at least 2 cohorts (via `cohort.csv` or Cohort definitions like `Celecoxib=1118084; Diclofenac=1124300; GI Bleed=192671`).');
@@ -884,9 +905,11 @@ export function runCohortOverlap(dataset, params = {}) {
       jaccard: p.suppressed ? '[suppressed]' : Number(p.jaccard.toFixed(4)),
       overlapCoef: p.suppressed ? '[suppressed]' : Number(p.overlapCoef.toFixed(4)),
     })),
+    warnings,
+    omittedCohorts,
   }, null, 2);
 
-  const note = `Compared ${k} cohorts (${cohorts.map(c => c.name).join(', ')}) across ${publishUnion ? unionN.toLocaleString('en-US') : '[suppressed]'} union subjects.${supList.length > 0 ? ` Rare exclusive intersections rolled up under complementary small-cell protection (<${minCellCount}).` : ''} Pairwise Jaccard summary shown below; full UpSet, pairwise and cohort attrition CSVs are available in Downloads.`;
+  const note = `Compared ${k} cohorts (${cohorts.map(c => c.name).join(', ')}) across ${publishUnion ? unionN.toLocaleString('en-US') : '[suppressed]'} union subjects.${warnings.length ? ` ${warnings.join(' ')}` : ''}${supList.length > 0 ? ` Rare exclusive intersections rolled up under complementary small-cell protection (<${minCellCount}).` : ''} Pairwise Jaccard summary shown below; full UpSet, pairwise and cohort attrition CSVs are available in Downloads.`;
 
   return {
     headers: upsetHeaders,
@@ -939,6 +962,8 @@ export function runCohortOverlap(dataset, params = {}) {
       cohortTotalsPublished: cohortPublishTotal,
       pairwiseSuppressedCount: pairwiseRows.filter(p => p.suppressed).length,
       mode: resolvedMode,
+      warnings,
+      omittedCohorts,
       table: pairwiseCsvRows.length
         ? { headers: pairwiseHeaders, rows: pairwiseCsvRows, count: pairwiseCsvRows.length }
         : null,

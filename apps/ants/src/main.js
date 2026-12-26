@@ -10,6 +10,8 @@ import { describeNiftiFile, downloadFile } from "@neurodesk/webapp-components/fi
 import { artifactFiles } from "@neurodesk/ants/outputs";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
+import { inflateNifti } from "@neurodesk/registration";
+import { prepareNiftiForItk } from "@neurodesk/registration/nifti";
 import { extractBrain } from "./brain-extraction.js";
 import { createRegistrationRunner } from "./registration-runner.js";
 
@@ -220,6 +222,8 @@ async function clearOutput() {
   outputs = {};
   reslicedValue = null;
   $("outputSection").open = false;
+  $("outputWarning").hidden = true;
+  $("outputWarning").textContent = "";
   $("resultList").replaceChildren();
   $("progress").value = 0;
   await viewers.resliced.removeAllVolumes();
@@ -250,11 +254,26 @@ const pair = createImagePair({
   read: async (files) => (await readImageFiles(files)).map((file) => ({ name: file.name, file })),
   open: async (slot, candidate, { signal }) => {
     if (!viewersReady) throw new Error("The image viewers are not ready. Try again after initialization.");
-    await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
+    const desc = await describeNiftiFile(candidate.file);
+    signal?.throwIfAborted();
+    if (desc.frames > 1) {
+      throw new Error(`${candidate.file.name} has ${desc.frames} volumes (4D). Extract a single 3D volume first.`);
+    }
+    if (desc.dimensionality !== 3) {
+      throw new Error(`${candidate.file.name} is ${desc.dimensionality}D. ANTs requires a 3D volume.`);
+    }
+    const raw = await inflateNifti(await candidate.file.arrayBuffer());
+    signal?.throwIfAborted();
+    const prep = prepareNiftiForItk(raw, { label: candidate.file.name, allowConstant: false, sanitizeNonFinite: true });
+    for (const notice of prep.notices) log.log(notice);
+    const displayFile = prep.nonFiniteCount > 0
+      ? new File([prep.bytes], candidate.file.name.replace(/\.gz$/i, ""))
+      : candidate.file;
+    await viewers[slot].loadVolumes([{ url: displayFile, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     const brainExtracted = candidate.brainExtracted ?? false;
-    return { ...await describeNiftiFile(candidate.file), brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
+    return { ...desc, brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
   },
   clear: (slot) => viewers[slot].removeAllVolumes(),
   perform,
@@ -343,10 +362,28 @@ async function register({
     });
     $("outputSection").open = true;
     $("progress").value = 1;
-    status(`Registration complete in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    const elapsed = ((performance.now() - started) / 1000).toFixed(1);
+    const notices = data.notices ?? [];
+    if (notices.length) {
+      $("outputWarning").textContent = notices.join(" ");
+      $("outputWarning").hidden = false;
+      status(`Registration complete in ${elapsed} s · ${notices.join(" ")}`);
+    } else {
+      $("outputWarning").hidden = true;
+      $("outputWarning").textContent = "";
+      status(`Registration complete in ${elapsed} s`);
+    }
     return {
       artifacts: Object.entries(outputs).map(([role, file]) => ({ role, file })),
-      provenance: { algorithm: "ANTs SyN", implementation: "@neurodesk/registration", seed: 42, affineIterations: "2100x1200x1200x0", synIterations: "40x20x0", elapsedMs: performance.now() - started },
+      provenance: {
+        algorithm: "ANTs SyN",
+        implementation: "@neurodesk/registration",
+        seed: 42,
+        affineIterations: "2100x1200x1200x0",
+        synIterations: "40x20x0",
+        elapsedMs: performance.now() - started,
+        ...(notices.length ? { notices } : {}),
+      },
     };
   } catch (error) {
     $("progress").value = 0;

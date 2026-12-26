@@ -62,7 +62,12 @@ export function labelColormap(table, labels) {
 export function resultFiles(result, { register, voxelSizeUm }) {
   const { grid } = result;
   const encoder = new TextEncoder();
-  const out = { gridShape: grid.shape, spacingUm: result.spacingUm, candidateCount: result.cells?.length ?? null };
+  const out = {
+    gridShape: grid.shape,
+    spacingUm: result.spacingUm,
+    candidateCount: result.cells?.length ?? null,
+    warnings: result.warnings ?? [],
+  };
   const files = {};
   if (register) {
     const atlasHeader = result.atlasTemplate;

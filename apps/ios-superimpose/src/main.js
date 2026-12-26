@@ -101,6 +101,10 @@ const viewer = createMeshViewer($("canvas"), {
     const i0 = alignedT2Mesh.indices[t];
     const i1 = alignedT2Mesh.indices[t + 1];
     const i2 = alignedT2Mesh.indices[t + 2];
+    if (lastRun.result.registration.unitRangeSuspicious) {
+      $("location").textContent = "Signed deviation: withheld (check scan units)";
+      return;
+    }
     if (!validMask[i0] || !validMask[i1] || !validMask[i2]) {
       $("location").textContent = "Signed deviation: outside matched overlap";
       return;
@@ -368,7 +372,9 @@ async function runSuperimpose(paramOverrides = null, signal = null) {
 
     const wearLabel = result.wear.quantificationValid
       ? `Max loss ${result.wear.maxLossUm.toFixed(0)} µm`
-      : "Wear withheld (check alignment)";
+      : result.registration.unitRangeSuspicious
+        ? "Wear withheld (check scan units)"
+        : "Wear withheld (check alignment)";
     const done = `Superimposition ready · RMS ${result.registration.trimmedRmsUm.toFixed(1)} µm · ${wearLabel}`;
     progress.end(done);
     status(done);

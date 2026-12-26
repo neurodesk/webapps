@@ -69,6 +69,7 @@ self.onmessage = async ({ data: req }) => {
         iterations: req.iterations || '100x50x10',
       });
       let reslicedData = null;
+      let coverageData = null;
       if (req.reslice !== false) {
         self.postMessage({ type: 'progress', fraction: 0.75, message: `Reslicing ${req.label || 'baseline'}…` });
         const outBytes = resliceAffineGreedy({
@@ -81,9 +82,25 @@ self.onmessage = async ({ data: req }) => {
         });
         const vol = readVolume(outBytes.slice().buffer);
         reslicedData = Float32Array.from(vol.data);
+
+        if (req.resliceCoverage) {
+          const ones = new Float32Array(req.movingVolume.data.length).fill(1);
+          const onesNii = new Uint8Array(writeVolume({ ...req.movingVolume, data: ones }, 'fov'));
+          const covBytes = resliceAffineGreedy({
+            api,
+            fixed: fixedNii,
+            moving: onesNii,
+            matrix,
+            interpolation: 'linear',
+            fill: 0,
+          });
+          coverageData = Float32Array.from(readVolume(covBytes.slice().buffer).data);
+        }
       }
-      const transfers = reslicedData ? [reslicedData.buffer] : [];
-      self.postMessage({ type: 'result', matrix, reslicedData }, transfers);
+      const transfers = [];
+      if (reslicedData) transfers.push(reslicedData.buffer);
+      if (coverageData) transfers.push(coverageData.buffer);
+      self.postMessage({ type: 'result', matrix, reslicedData, coverageData }, transfers);
       return;
     }
 

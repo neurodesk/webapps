@@ -965,7 +965,7 @@ export function summarizeDentalSegmentation(labels, vol) {
     }
   }
 
-  const warnings = [];
+  const warnings = [...(vol?.warnings || [])];
   const structures = stats.map((st) => {
     const volMm3 = st.voxelCount * vol.voxelVolumeMm3;
     const present = st.voxelCount > 0;

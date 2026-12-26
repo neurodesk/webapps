@@ -8,7 +8,12 @@ import {
   parseStl,
   transformMeshRigid,
 } from "@neurodesk/dental-core";
-import { buildIosSuperimposeCsv, computeIosSuperimposition } from "../src/core/iosSuperimpose.js";
+import {
+  buildIosSuperimposeCsv,
+  buildIosSuperimposeReportJson,
+  computeIosSuperimposition,
+} from "../src/core/iosSuperimpose.js";
+import { renderIosSuperimposeReport } from "../src/display.js";
 
 function buildFlatPatch(nx, ny, width, depth, zFn) {
   const verts = [];
@@ -124,4 +129,165 @@ test("Unconverged ICP unconditionally withholds quantitative wear metrics with w
   assert.equal(res.wear.volumeLossMm3, null);
   assert.equal(res.wear.maxLossMm, null);
   assert.ok(res.warnings.length > 0);
+});
+
+test("Unit mismatches near 10x, 25.4x, and 1000x are refused while partial-arch scans quantify wear reliably", () => {
+  const pair = generateWearPairPhantom();
+  const scaleMesh = (mesh, factor) =>
+    buildMeshObject(
+      Float32Array.from(mesh.vertices, (v) => v * factor),
+      new Uint32Array(mesh.indices),
+      { format: "scaled" },
+    );
+  const cropMeshX = (mesh, minX, maxX) => {
+    const vMap = new Int32Array(mesh.vertexCount).fill(-1);
+    const vs = [];
+    const ts = [];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const tri = [mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]];
+      if (!tri.every((i) => mesh.vertices[i * 3] >= minX && mesh.vertices[i * 3] <= maxX)) continue;
+      for (const i of tri) {
+        if (vMap[i] < 0) {
+          vMap[i] = vs.length / 3;
+          vs.push(mesh.vertices[i * 3], mesh.vertices[i * 3 + 1], mesh.vertices[i * 3 + 2]);
+        }
+        ts.push(vMap[i]);
+      }
+    }
+    return buildMeshObject(new Float32Array(vs), new Uint32Array(ts), { format: "cropped" });
+  };
+
+  // mm vs cm (10x), inches (25.4x), and metres (1000x) and their inverses must refuse
+  for (const factor of [0.1, 10, 1 / 25.4, 25.4, 1 / 1000, 1000]) {
+    assert.throws(
+      () => computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: scaleMesh(pair.t1Mesh, factor) }),
+      /unit or scale mismatch.*millimetres/i,
+    );
+  }
+
+  // Partial T2 scan (45% of arch extent) against full T1 must NOT be refused or withheld
+  const fullRes = computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: pair.t2Mesh });
+  const b = pair.t1Mesh.bounds;
+  const xSpan = b.max[0] - b.min[0];
+  const t2Partial = cropMeshX(fullRes.alignedT2Mesh, b.min[0], b.min[0] + xSpan * 0.45);
+  const partialT2Res = computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: t2Partial });
+  assert.equal(partialT2Res.registration.reliable, true);
+  assert.equal(partialT2Res.wear.quantificationValid, true);
+  assert.ok(partialT2Res.registration.smallerScanMatchedFractionPct >= 65);
+
+  // Partial T1 scan (50% of arch) against full T2 must also quantify reliably via smaller-scan coverage
+  const t1Half = cropMeshX(pair.t1Mesh, b.min[0], b.min[0] + xSpan * 0.5);
+  const partialT1Res = computeIosSuperimposition({ t1Mesh: t1Half, t2Mesh: fullRes.alignedT2Mesh });
+  assert.equal(partialT1Res.registration.reliable, true);
+  assert.equal(partialT1Res.wear.quantificationValid, true);
+  assert.ok(partialT1Res.registration.smallerScanMatchedFractionPct >= 65);
+
+  // Control: non-rigidly scaled 0.65x scan still fails registration tolerance and withholds wear
+  const smaller = scaleMesh(pair.t1Mesh, 0.65);
+  const modRes = computeIosSuperimposition({ t1Mesh: pair.t1Mesh, t2Mesh: smaller });
+  assert.equal(modRes.registration.reliable, false);
+  assert.equal(modRes.wear.quantificationValid, false);
+  assert.equal(modRes.wear.maxLossMm, null);
+  assert.equal(modRes.wear.volumeLossMm3, null);
+  assert.ok(modRes.warnings.length > 0);
+
+  // Both scans in inches or metres (< 5 mm extent) must withhold wear everywhere (metrics, CSV, JSON, HTML report, colour map, PLY)
+  const makeMockDoc = () => {
+    const makeEl = (tag) => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      scope: "",
+      children: [],
+      append(...nodes) {
+        this.children.push(...nodes);
+      },
+      replaceChildren(...nodes) {
+        this.children = [...nodes];
+      },
+    });
+    const collectText = (node) =>
+      [node.textContent, ...(node.children || []).map(collectText)].filter(Boolean).join(" | ");
+    return { createElement: makeEl, collectText };
+  };
+
+  for (const [label, factor] of [["inches", 1 / 25.4], ["metres", 1 / 1000]]) {
+    const res = computeIosSuperimposition({
+      t1Mesh: scaleMesh(pair.t1Mesh, factor),
+      t2Mesh: scaleMesh(pair.t2Mesh, factor),
+    });
+    assert.equal(res.registration.reliable, false, `${label}: expected reliable=false`);
+    assert.equal(res.registration.unitRangeSuspicious, true, `${label}: expected unitRangeSuspicious=true`);
+    assert.equal(res.wear.quantificationValid, false, `${label}: expected quantificationValid=false`);
+    for (const key of [
+      "maxLossMm",
+      "maxLossUm",
+      "meanWornLossUm",
+      "wornAreaMm2",
+      "volumeLossMm3",
+      "maxGainMm",
+      "maxGainUm",
+      "gainAreaMm2",
+      "volumeGainMm3",
+      "rmsDeviationMm",
+    ]) {
+      assert.equal(res.wear[key], null, `${label}: expected wear.${key} to be null`);
+    }
+    assert.ok(
+      res.warnings.some((w) => /unit/i.test(w) && /mm/i.test(w) && /withheld/i.test(w)),
+      `${label}: expected warning naming units, measured size, and withholding`,
+    );
+
+    // CSV must have empty values for every wear/gain row
+    const csv = buildIosSuperimposeCsv(res);
+    for (const line of csv.split(/\r?\n/)) {
+      if (line.startsWith("wear,") || line.startsWith("gain,")) {
+        const cols = line.split(",");
+        assert.equal(cols[3], "", `${label}: expected empty CSV wear/gain cell in "${line}"`);
+      }
+    }
+
+    // JSON provenance report must carry null wear fields
+    const reportJson = buildIosSuperimposeReportJson(res, { baseline: { name: "t1.stl" }, followup: { name: "t2.stl" } });
+    assert.equal(reportJson.results.wear.quantificationValid, false);
+    assert.equal(reportJson.results.wear.maxLossMm, null);
+    assert.equal(reportJson.results.wear.volumeLossMm3, null);
+    assert.equal(reportJson.results.wear.rmsDeviationMm, null);
+
+    // HTML report must display Withheld and never a numeric wear loss
+    const doc = makeMockDoc();
+    const container = doc.createElement("div");
+    container.ownerDocument = doc;
+    renderIosSuperimposeReport(container, res, "t1.stl", "t2.stl");
+    const rendered = doc.collectText(container);
+    assert.match(rendered, /Withheld/);
+    assert.match(rendered, /unit/i);
+    assert.doesNotMatch(rendered, /Max loss \d/);
+
+    // Colour map and PLY must not display or encode loss scalars
+    assert.ok(Array.from(res.signedDistances).every((v) => Number.isNaN(v)), `${label}: expected NaN signedDistances`);
+    assert.ok(Array.from(res.validMask).every((v) => v === 0), `${label}: expected zeroed validMask`);
+    for (let i = 0; i < res.vertexColors.length; i += 3) {
+      assert.deepEqual(
+        [res.vertexColors[i], res.vertexColors[i + 1], res.vertexColors[i + 2]],
+        [160, 168, 178],
+      );
+    }
+    const plyText = new TextDecoder().decode(res.deviationPlyBytes);
+    assert.doesNotMatch(plyText, /property float deviation_mm/);
+  }
+
+  // Control: genuine single-tooth scan (~7.5 mm extent) remains valid and quantifies wear accurately
+  const toothT1 = buildFlatPatch(20, 20, 7.5, 7.5, (x, y) => 0.15 * Math.cos(x * 0.5) * Math.cos(y * 0.5));
+  const toothT2 = buildFlatPatch(20, 20, 7.5, 7.5, (x, y) => {
+    const base = 0.15 * Math.cos(x * 0.5) * Math.cos(y * 0.5);
+    const r = Math.hypot(x, y);
+    return r < 1.2 ? base - 0.5 * (1 - r / 1.2) : base;
+  });
+  const singleToothRes = computeIosSuperimposition({ t1Mesh: toothT1, t2Mesh: toothT2 });
+  assert.equal(singleToothRes.registration.reliable, true);
+  assert.equal(singleToothRes.registration.unitRangeSuspicious, false);
+  assert.equal(singleToothRes.wear.quantificationValid, true);
+  assert.ok(singleToothRes.wear.maxLossMm > 0.42 && singleToothRes.wear.maxLossMm < 0.58);
+  assert.ok(singleToothRes.wear.volumeLossMm3 > 0.5);
 });

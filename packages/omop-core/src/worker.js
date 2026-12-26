@@ -10,19 +10,15 @@ import { isKnownOmopTable } from './schema.js';
 export function serveOmopAnalysis({ allowedTables = null, loadBundle = null, preview, analyze }) {
   const loader = loadBundle ?? ((files, opts) => loadOmopFiles(files, opts));
   let cachedBundle = null;
-  let cachedFileNames = [];
 
   self.onmessage = async ({ data }) => {
     const { id, action, files, parameters } = data ?? {};
     if (action === 'clear') {
       cachedBundle = null;
-      cachedFileNames = [];
       return;
     }
 
     const sensitiveTokens = [
-      ...cachedFileNames,
-      ...(Array.isArray(files) ? files.map(f => f?.name).filter(Boolean) : []),
       ...(parameters?.personId ? [String(parameters.personId)] : []),
     ];
 
@@ -30,7 +26,6 @@ export function serveOmopAnalysis({ allowedTables = null, loadBundle = null, pre
       const isLoadOnly = action === 'load' || (!action && !parameters);
       if (isLoadOnly) {
         cachedBundle = null;
-        cachedFileNames = [];
         self.postMessage({ id, type: 'progress', fraction: 0.05, message: 'Loading OMOP files…' });
         const bundle = await loader(files, {
           allowedTables,
@@ -39,7 +34,6 @@ export function serveOmopAnalysis({ allowedTables = null, loadBundle = null, pre
           },
         });
         cachedBundle = bundle;
-        cachedFileNames = Array.isArray(files) ? files.map(f => f?.name).filter(Boolean) : [];
         const previewData = preview ? await preview(bundle) : defaultPreview(bundle);
         self.postMessage({ id, type: 'done', result: previewData });
         return;
@@ -56,7 +50,6 @@ export function serveOmopAnalysis({ allowedTables = null, loadBundle = null, pre
             self.postMessage({ id, type: 'progress', fraction, message });
           },
         });
-        cachedFileNames = files.map(f => f?.name).filter(Boolean);
       }
 
       self.postMessage({ id, type: 'progress', fraction: 0.75, message: 'Running OMOP analysis…' });
@@ -64,8 +57,14 @@ export function serveOmopAnalysis({ allowedTables = null, loadBundle = null, pre
       self.postMessage({ id, type: 'progress', fraction: 0.98, message: 'Preparing results…' });
       self.postMessage({ id, type: 'done', result });
     } catch (error) {
-      const safeMessage = redactText(error?.message ?? 'Analysis failed.', sensitiveTokens);
-      self.postMessage({ id, type: 'error', message: safeMessage });
+      let message = redactText(error?.message ?? 'Analysis failed.', sensitiveTokens);
+      if (action !== 'load' && Array.isArray(cachedBundle?.warnings)) {
+        const dateWarning = cachedBundle.warnings.find(w => /^(?:Unreadable|Ambiguous non-ISO) dates\b/.test(w));
+        if (dateWarning && !/date/i.test(message)) {
+          message = `${message} (${dateWarning})`;
+        }
+      }
+      self.postMessage({ id, type: 'error', message });
     }
   };
 }

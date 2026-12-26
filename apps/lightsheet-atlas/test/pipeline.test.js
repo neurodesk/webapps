@@ -106,3 +106,38 @@ test('oversized grids and runs are refused before any plane is read', async () =
   await assert.rejects(runPipeline({ stack: counting([10, 20000, 20000]), voxelSizeUm: [5, 2, 2], orientation: 'asr', register: false, detect: true }), /working memory/);
   assert.equal(reads, 0);
 });
+
+test('undersized registration stacks are refused below 10 voxels per axis and warn below 3 mm', async () => {
+  let reads = 0;
+  const counting = (shape) => syntheticStack(shape, {
+    async readPlane() {
+      reads++;
+      return new Uint16Array(shape[1] * shape[2]);
+    },
+  });
+  // Voxel size entered in mm (0.05) instead of µm (50): shrinks a mouse brain to 1 × 1 × 1.
+  await assert.rejects(
+    runPipeline({ stack: counting([264, 160, 228]), voxelSizeUm: [0.05, 0.05, 0.05], orientation: 'asr', register: true, detect: false }),
+    /too small to register.*check the voxel size, which is in µm/i,
+  );
+  assert.equal(reads, 0);
+
+  // Voxel size 10× too small (5 µm): grid is 26 × 16 × 23 (1.3 × 0.8 × 1.1 mm) -> warns before atlas load.
+  const logs = [];
+  const stop = new Error('stop before atlas');
+  await assert.rejects(
+    runPipeline({
+      stack: syntheticStack([264, 160, 228]),
+      voxelSizeUm: [5, 5, 5],
+      orientation: 'asr',
+      register: true,
+      detect: false,
+      loadAtlas: async () => {
+        throw stop;
+      },
+      onLog: (msg) => logs.push(msg),
+    }),
+    stop,
+  );
+  assert.ok(logs.some((m) => /warning:.*smaller than a mouse brain.*µm/i.test(m)), `expected small-extent warning in logs: ${logs.join(' | ')}`);
+});

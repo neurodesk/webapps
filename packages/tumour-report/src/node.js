@@ -14,7 +14,7 @@ import packageJson from '../package.json' with { type: 'json' };
 import { ASSETS, TUMOUR_TYPES, assetById, manifest } from './models.js';
 import { computeNativeMorphometry } from './morphometry.js';
 import { extractBrainMask, segmentTumour } from './pipeline.js';
-import { gridsMatch, validateVolume } from './preprocess.js';
+import { buildSuppliedTumourMask, gridsMatch, validateVolume } from './preprocess.js';
 import { computeMniRads, normalizeToMniWithGreedy, parseBcbTractsPack } from './rads.js';
 import { buildReport, caseName } from './results.js';
 
@@ -49,6 +49,7 @@ const VALID_ANALYZE_KEYS = new Set([
   'input',
   'output',
   'mask',
+  'maskLabels',
   'parameters',
   'threads',
   'cacheDir',
@@ -286,6 +287,7 @@ export async function analyze(options = {}) {
     input,
     output,
     mask,
+    maskLabels,
     parameters = {},
     threads = Math.min(4, availableParallelism()),
     cacheDir,
@@ -299,6 +301,13 @@ export async function analyze(options = {}) {
   requireNonEmptyString(output, 'output');
   if (mask !== undefined && mask !== null) {
     requireNonEmptyString(mask, 'mask');
+  }
+  if (maskLabels !== undefined && maskLabels !== null) {
+    const validAll = maskLabels === 'all';
+    const validArr = Array.isArray(maskLabels) && maskLabels.length > 0 && maskLabels.every((v) => Number.isInteger(v) && v > 0);
+    if (!validAll && !validArr) {
+      throw new Error('maskLabels must be "all" or a non-empty array of positive integers');
+    }
   }
   const resolvedCacheDir = cacheDir === undefined
     ? defaultCacheDir()
@@ -345,7 +354,9 @@ export async function analyze(options = {}) {
           `Supplied tumour mask (${maskVol.dims.join(' × ')}) is not aligned to the T1c voxel-to-RAS grid (${volume.dims.join(' × ')}).`,
         );
       }
-      tumourMask = nonZeroMask(maskVol.data);
+      const supplied = buildSuppliedTumourMask(maskVol.data, { maskLabels });
+      tumourMask = supplied.mask;
+      warnings.push(...supplied.warnings);
       onLog(`Using supplied tumour mask ${basename(mask)}`);
       if (params.skullStripped) {
         brainMask = nonZeroMask(volume.data);

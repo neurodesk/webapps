@@ -13,6 +13,7 @@
   },
   "exports": {
     ".": "./src/index.js",
+    "./nifti": "./src/nifti.js",
     "./node": "./src/node.js",
     "./pin": "./src/pin.js",
     "./slabs": "./src/slabs.js",

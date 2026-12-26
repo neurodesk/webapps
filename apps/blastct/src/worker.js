@@ -5,7 +5,7 @@ import wasmURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import wasmModuleURL from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { decodeNiftiBuffer, parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
 import { fetchModel } from "@neurodesk/webapp-components/worker";
-import { CPU_OUTPUT_PATCH, WEBGPU_OUTPUT_PATCH, segmentHeadCt } from "@neurodesk/blastct";
+import { CPU_OUTPUT_PATCH, WEBGPU_OUTPUT_PATCH, checkHounsfieldUnits, segmentHeadCt } from "@neurodesk/blastct";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/blastct/models";
 
 ort.env.wasm.wasmPaths = { wasm: wasmURL, mjs: wasmModuleURL };
@@ -67,6 +67,13 @@ self.onmessage = async ({ data: job }) => {
     const parsed = parseNiftiVolume(await decodeNiftiBuffer(await job.file.arrayBuffer()));
     if (parsed.dims.length < 3 || (parsed.dims[3] ?? 1) > 1) {
       throw new Error("Expected a single 3D head CT volume (4D time series are not supported).");
+    }
+    const huCheck = checkHounsfieldUnits(parsed.imageData);
+    if (!huCheck.ok) {
+      throw new Error(huCheck.reason);
+    }
+    if (huCheck.warning) {
+      log(`Warning: ${huCheck.warning}`);
     }
     progress(0, "Downloading the BLAST-CT model…");
     const bytes = await fetchModel({ url: model.url, integrity: { bytes: model.bytes, sha256: model.sha256 } }, {

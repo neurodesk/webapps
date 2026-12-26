@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
-import { assembleJob, defaultThickness, describeStack, formatDims, isNiftiName, matchMasks, stem } from "../src/stacks.js";
+import { assembleJob, defaultThickness, describeStack, formatDims, isMaskName, isNiftiName, matchMasks, partitionInputFiles, stem } from "../src/stacks.js";
 
 test("names and stems", () => {
   assert.equal(stem("stack-d2.nii.gz"), "stack-d2");
@@ -44,4 +44,54 @@ test("assembleJob names parts and rejects incomplete masks", () => {
   assert.deepEqual(complete.spec.stacks, [{ file: "stack-0", thickness: 2, mask: "mask-0" }]);
   assert.equal(complete.masksUsed, true);
   assert.throws(() => assembleJob([{ file: stack, thickness: 2, mask }, { file: stack, thickness: 2, mask: null }], {}), /Assign a mask to every stack/);
+});
+
+test("masked stack names stay stacks while mask filenames classify as masks", () => {
+  for (const stackName of [
+    "stack1_masked.nii.gz",
+    "stack2_masked.nii.gz",
+    "maskedStack1.nii.gz",
+    "stack1_brainmasked.nii.gz",
+    "sub-01_unmasked_T2w.nii.gz",
+    "stack1_masked_brain.nii.gz",
+    "stack1-masked-n4.nii.gz",
+    "stack1_brain.nii.gz",
+  ]) {
+    assert.equal(isMaskName(stackName), false, `${stackName} must be treated as a stack`);
+  }
+  for (const maskName of [
+    "stack1_mask.nii.gz",
+    "stack1-mask.nii.gz",
+    "stack1mask.nii.gz",
+    "T2mask.nii.gz",
+    "stack1_mask (1).nii.gz",
+    "mask 1.nii.gz",
+    "masks_1.nii.gz",
+    "stack1_masks.nii.gz",
+    "maskA.nii.gz",
+    "stack1BrainMask.nii.gz",
+    "stack3_mask3d.nii.gz",
+    "sub-01_brainmask.nii.gz",
+    "sub-01_desc-brain_mask.nii.gz",
+    "mask_01.nii.gz",
+    "mask1.nii.gz",
+    "stack1_masked_mask.nii.gz",
+    "stack1_mask_masked.nii.gz",
+  ]) {
+    assert.equal(isMaskName(maskName), true, `${maskName} must be treated as a mask`);
+  }
+
+  const files = [
+    new File([new Uint8Array(1)], "stack1_masked.nii.gz"),
+    new File([new Uint8Array(1)], "stack2_masked.nii.gz"),
+    new File([new Uint8Array(1)], "stack1mask.nii.gz"),
+    new File([new Uint8Array(1)], "T2mask.nii.gz"),
+  ];
+  const split = partitionInputFiles(files);
+  assert.deepEqual(split.stacks.map((f) => f.name), ["stack1_masked.nii.gz", "stack2_masked.nii.gz"]);
+  assert.deepEqual(split.maskFiles.map((f) => f.name), ["stack1mask.nii.gz", "T2mask.nii.gz"]);
+
+  const explicitMasks = partitionInputFiles(files, { asMasks: true });
+  assert.equal(explicitMasks.stacks.length, 0);
+  assert.equal(explicitMasks.maskFiles.length, 4);
 });

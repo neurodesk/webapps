@@ -345,3 +345,89 @@ test('bin/tumour-report.js enforces strict CLI validation per subcommand', async
     await rm(work, { recursive: true, force: true });
   }
 });
+
+test('analyze and CLI refuse multi-label BraTS masks without --mask-labels and measure core 1,3 when chosen', async () => {
+  const work = await mkdtemp(join(tmpdir(), 'tumour-report-multilabel-'));
+  try {
+    const synth = makeSyntheticVolume([12, 12, 12]);
+    const [nx, ny, nz] = synth.dims;
+    const multi = new Uint8Array(nx * ny * nz);
+    // Label 1 (necrosis): 8 voxels, Label 2 (oedema): 64 voxels, Label 3 (enhancing): 8 voxels.
+    for (let z = 3; z <= 6; z += 1) {
+      for (let y = 3; y <= 6; y += 1) {
+        for (let x = 3; x <= 6; x += 1) {
+          multi[x + nx * (y + ny * z)] = 2;
+        }
+      }
+    }
+    for (let z = 4; z <= 5; z += 1) {
+      for (let y = 4; y <= 5; y += 1) {
+        for (let x = 4; x <= 5; x += 1) {
+          multi[x + nx * (y + ny * z)] = 1;
+        }
+      }
+    }
+    for (let z = 6; z <= 7; z += 1) {
+      for (let y = 6; y <= 7; y += 1) {
+        for (let x = 6; x <= 7; x += 1) {
+          multi[x + nx * (y + ny * z)] = 3;
+        }
+      }
+    }
+    const multiBuf = Buffer.from(writeNiftiVolume({ data: multi, dims: synth.dims, affine: synth.affine }, 'multilabel'));
+    const t1cPath = join(work, 't1c.nii');
+    const maskPath = join(work, 'brats_seg.nii');
+    await writeFile(t1cPath, synth.t1c);
+    await writeFile(maskPath, multiBuf);
+
+    await assert.rejects(
+      () => analyze({
+        input: t1cPath,
+        mask: maskPath,
+        output: join(work, 'out-refused'),
+        offline: true,
+        parameters: { computeMniReport: false, skullStripped: true },
+      }),
+      /multiple labels \(1, 2, 3\)/,
+    );
+
+    const coreRes = await analyze({
+      input: t1cPath,
+      mask: maskPath,
+      maskLabels: [1, 3],
+      output: join(work, 'out-core'),
+      offline: true,
+      parameters: { computeMniReport: false, skullStripped: true },
+    });
+    // 8 voxels of label 1 + 8 voxels of label 3 = 16 voxels = 0.016 mL at 1 mm isotropic (oedema excluded).
+    assert.ok(Math.abs(coreRes.totalVolumeMl - 0.016) < 1e-6, `expected 0.016 mL, got ${coreRes.totalVolumeMl}`);
+    assert.ok(coreRes.warnings.some((w) => /1, 3/.test(w)));
+
+    const cliOut = runBin([
+      t1cPath,
+      join(work, 'out-cli'),
+      '--mask', maskPath,
+      '--mask-labels', '1,3',
+      '--skull-stripped',
+      '--no-mni',
+      '--offline',
+    ]);
+    assert.equal(cliOut.status, 0, cliOut.stderr);
+    const parsed = JSON.parse(cliOut.stdout.trim());
+    assert.ok(Math.abs(parsed.totalVolumeMl - 0.016) < 1e-6);
+
+    const badCliOut = runBin([
+      t1cPath,
+      join(work, 'out-cli-bad-labels'),
+      '--mask', maskPath,
+      '--mask-labels', '1,3a',
+      '--skull-stripped',
+      '--no-mni',
+      '--offline',
+    ]);
+    assert.notEqual(badCliOut.status, 0);
+    assert.match(badCliOut.stderr, /3a/);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});

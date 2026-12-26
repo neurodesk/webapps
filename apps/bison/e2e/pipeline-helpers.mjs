@@ -54,7 +54,44 @@ export async function runExample(page, example, status) {
   await page.goto("./");
   await selectExample(page, example.id);
   await expect(page.locator("#runButton")).toBeEnabled();
-  await page.locator("#runButton").click();
-  await expect(page.locator("#cancelButton")).toBeVisible();
-  await expect(page.locator("#statusText")).toHaveText(status, { timeout: RUN_TIMEOUT - 600000 });
+  await page.evaluate(() => { window.__bisonSawRunning = false; });
+
+  let uncaughtError = null;
+  let rejectPageError;
+  const pageErrorPromise = new Promise((_, reject) => {
+    rejectPageError = reject;
+  });
+  const onPageError = (error) => {
+    uncaughtError = error;
+    rejectPageError(new Error(`BISON page threw an uncaught error before reaching "${status}": ${error.message}`));
+  };
+  page.on("pageerror", onPageError);
+
+  try {
+    await page.locator("#runButton").click();
+    const waitHandle = page.waitForFunction(
+      ({ expected }) => {
+        const el = document.getElementById("statusText");
+        const cancel = document.getElementById("cancelButton");
+        const run = document.getElementById("runButton");
+        if (!el) return null;
+        const text = (el.textContent || "").trim();
+        if (cancel && !cancel.hidden) window.__bisonSawRunning = true;
+        if (text === expected) return { ok: true, text };
+        if (el.classList.contains("error")) return { ok: false, text };
+        if (window.__bisonSawRunning && cancel?.hidden && run && !run.disabled) return { ok: false, text };
+        return null;
+      },
+      { expected: status },
+      { timeout: RUN_TIMEOUT - 600000, polling: 500 },
+    );
+    const handle = await Promise.race([waitHandle, pageErrorPromise]);
+    if (uncaughtError) throw uncaughtError;
+    const outcome = await handle.jsonValue();
+    if (!outcome.ok) {
+      throw new Error(`BISON run failed before reaching "${status}": ${outcome.text || "(empty status)"}`);
+    }
+  } finally {
+    page.off("pageerror", onPageError);
+  }
 }

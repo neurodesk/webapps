@@ -40,9 +40,14 @@ export function analyzeCardiacCine(input) {
 
   const geom = parseGeometry(affine);
   const labels = resolveLabels(input);
-  validateMaskData(maskData, nx, ny, nz, nt);
+  const maskValidation = validateMaskData(maskData, nx, ny, nz, nt, labels);
 
   const warnings = [];
+  if (maskValidation.unexpectedLabels.length > 0) {
+    warnings.push(
+      `Segmentation mask contains label value(s) [${maskValidation.unexpectedLabels.join(", ")}] outside the selected "${labels.convention}" convention; verify label convention.`
+    );
+  }
   if (geom.inPlaneCosine > 0.05) {
     warnings.push(
       `In-plane axes are non-orthogonal (|cos| = ${geom.inPlaneCosine.toFixed(3)}); radial measurements use the exact 2D affine metric tensor.`

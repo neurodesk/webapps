@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strToU8 } from 'fflate';
 import { loadOmopFiles } from '../src/loader.js';
-import { extractSafeNoteYear, runNoteDeidAudit, scrubClinicalNoteText } from '../src/note-deid.js';
+import {
+  CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE,
+  COMMON_GIVEN_NAMES,
+  COMMON_SURNAMES,
+  extractSafeNoteYear,
+  runNoteDeidAudit,
+  scrubClinicalNoteText,
+} from '../src/note-deid.js';
 import { scanSourceSchema } from '../src/source-scan.js';
 import {
   applyComplementarySuppression,
@@ -996,4 +1003,293 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   scrubClinicalNoteText(advZip);
   scrubClinicalNoteText(advSsn);
   assert.ok(performance.now() - t0 < 500, 'Adversarial age, particle, phone, ZIP and SSN strings must scrub in linear time');
+});
+
+test('note-deid redacts labeled national phones and untitled clinician/signature names while preserving harmless clinical text', () => {
+  const labeledPhoneCases = [
+    ['Phone: 07 5550 1234', 'Phone: [REDACTED_PHONE]', '5550'],
+    ['Tel 030 5550123', 'Tel [REDACTED_PHONE]', '5550123'],
+    ['Mobile 0491 570 156', 'Mobile [REDACTED_PHONE]', '570'],
+    ['Tel. 08121 5550144 for clinic.', 'Tel. [REDACTED_PHONE] for clinic.', '5550144'],
+    ['Fax: 02 5550 9876 sent.', 'Fax: [REDACTED_PHONE] sent.', '9876'],
+    ['Cell 07700 900123 (home).', 'Cell [REDACTED_PHONE] (home).', '900123'],
+    ['Pager: 07 5550 4321.', 'Pager: [REDACTED_PHONE].', '4321'],
+    ['Phone: 01 99 00 12 34.', 'Phone: [REDACTED_PHONE].', '99 00'],
+    ['Tel: (030) 5550123.', 'Tel: [REDACTED_PHONE].', '5550123'],
+    ['Phone: 030/5550123.', 'Phone: [REDACTED_PHONE].', '5550123'],
+    ['Call 020 7946 0192 today.', 'Call [REDACTED_PHONE] today.', '7946'],
+    ['cell/0491 570 159/office', 'cell/[REDACTED_PHONE]/office', '570'],
+    ['Phone:\n07 5550 1234', 'Phone:\n[REDACTED_PHONE]', '5550'],
+    ['Phone: 07 5550 1234 98 bpm.', 'Phone: [REDACTED_PHONE] 98 bpm.', '5550'],
+    ['Phone: 07 5550 1234 2024-05-05.', 'Phone: [REDACTED_PHONE] [REDACTED_DATE].', '5550'],
+    ['Phone: 07 5550 1234 120/80 mmHg.', 'Phone: [REDACTED_PHONE] 120/80 mmHg.', '5550'],
+    ['Mobile 0491 570-1567.', 'Mobile [REDACTED_PHONE].', '0491'],
+    ['Phone: 0755501234.', 'Phone: [REDACTED_PHONE].', '0755501234'],
+    ['Phone (home): 07 5550 1234', 'Phone (home): [REDACTED_PHONE]', '5550'],
+    ['Phone (mobile) 0491 570 156', 'Phone (mobile) [REDACTED_PHONE]', '570'],
+    ['Tel: 07 5550 1234 / 0491 570 156', 'Tel: [REDACTED_PHONE] / [REDACTED_PHONE]', '570'],
+    ['Tel: 07 5550 1234, 0491 570 156', 'Tel: [REDACTED_PHONE], [REDACTED_PHONE]', '570'],
+    ['Phone: 07 5550 1234 or 02 5550 9876', 'Phone: [REDACTED_PHONE] or [REDACTED_PHONE]', '9876'],
+    ['Tel: 089 / 4400 0123', 'Tel: [REDACTED_PHONE]', '4400'],
+    ['Telefon: 030 5550123', 'Telefon: [REDACTED_PHONE]', '5550123'],
+  ];
+  const untitledNameCases = [
+    ['Attending: Smith', 'Attending: [REDACTED_NAME]', 'Smith'],
+    ['Attending: Smith reviewed the chart.', 'Attending: [REDACTED_NAME] reviewed the chart.', 'Smith'],
+    ['Attending: Smith/Jones', 'Attending: [REDACTED_NAME]', 'Jones'],
+    ["Attending: O'Brien\nPlan: rest", 'Attending: [REDACTED_NAME]\nPlan: rest', "O'Brien"],
+    ['Attending: van Dijk', 'Attending: [REDACTED_NAME]', 'Dijk'],
+    ['Attending: Kowalski', 'Attending: [REDACTED_NAME]', 'Kowalski'],
+    ['Attending: Zqxjkl, MD', 'Attending: [REDACTED_NAME], MD', 'Zqxjkl'],
+    ['Attending: Müller, MD', 'Attending: [REDACTED_NAME], MD', 'Müller'],
+    ['Surgeon: Garcia-Lopez', 'Surgeon: [REDACTED_NAME]', 'Garcia-Lopez'],
+    ['Physician: Nguyen', 'Physician: [REDACTED_NAME]', 'Nguyen'],
+    ['PCP: Patel', 'PCP: [REDACTED_NAME]', 'Patel'],
+    ['Signed by Olga White', 'Signed by [REDACTED_NAME]', 'Olga'],
+    ['Electronically signed by Priya Sharma', 'Electronically signed by [REDACTED_NAME]', 'Sharma'],
+    ['Dictated by Wei Chen', 'Dictated by [REDACTED_NAME]', 'Chen'],
+    ['Verified by Mateo del Río', 'Verified by [REDACTED_NAME]', 'Río'],
+    ['Co-signed by J. Müller', 'Co-signed by [REDACTED_NAME]', 'Müller'],
+    ['Reviewed by Anika Park', 'Reviewed by [REDACTED_NAME]', 'Park'],
+    ['Signed by Smith', 'Signed by [REDACTED_NAME]', 'Smith'],
+    ['Wei Nguyen, MD', '[REDACTED_NAME], MD', 'Nguyen'],
+    ['Wei Nguyen, MD reviewed the films.', '[REDACTED_NAME], MD reviewed the films.', 'Nguyen'],
+    ['Wei Nguyen, MD - Cardiology', '[REDACTED_NAME], MD - Cardiology', 'Nguyen'],
+    ['Priya Sharma, DO', '[REDACTED_NAME], DO', 'Sharma'],
+    ['Olga White, RN', '[REDACTED_NAME], RN', 'White'],
+    ['J. Müller, PhD', '[REDACTED_NAME], PhD', 'Müller'],
+    ['Rhonda Ackerman, Ph.D., a psychologist.', '[REDACTED_NAME], Ph.D., a psychologist.', 'Ackerman'],
+    ['Lucía del Río, MBBS', '[REDACTED_NAME], MBBS', 'Río'],
+    ['K. Patel, NP', '[REDACTED_NAME], NP', 'Patel'],
+    ['A. Chen, PA-C', '[REDACTED_NAME], PA-C', 'Chen'],
+    ['Anne-Marie Garcia-Lopez, FRACP', '[REDACTED_NAME], FRACP', 'Garcia-Lopez'],
+    ['Attending Wei Nguyen, MD', 'Attending [REDACTED_NAME], MD', 'Nguyen'],
+    ['Plan: 5 mg Wei Nguyen, MD.', 'Plan: 5 mg [REDACTED_NAME], MD.', 'Nguyen'],
+  ];
+
+  for (const [input, expected, leaked] of [...labeledPhoneCases, ...untitledNameCases]) {
+    const res = scrubClinicalNoteText(input);
+    assert.equal(res.scrubbed, expected, `Expected "${expected}" for "${input}", got "${res.scrubbed}"`);
+    assert.ok(!res.scrubbed.includes(leaked), `Leaked "${leaked}" in "${res.scrubbed}"`);
+  }
+
+  // Harmless clinical sentences that must remain completely untouched
+  const harmlessClinical = [
+    'Attending: no acute distress',
+    'Signed by both parties',
+    'Tel: see above',
+    'Phone consult 15 min',
+    'Mobile C-arm',
+    'Attending physician notified',
+    'Attending: Aware',
+    'Attending: Notified',
+    'Attending: Present',
+    'Attending: Agreed',
+    'Attending: Cardiology',
+    'Attending: Will follow',
+    'Attending: Hospitalist',
+    'Attending: Zqxjkl',
+    'Attending:\nHospitalist',
+    'Attending: Dr',
+    'Provider: Emergency Department',
+    'Provider: Medicaid',
+    'Physician: Pending',
+    'Surgeon: Consulted',
+    'Surgeon: Appendectomy',
+    'Nurse: Assessed',
+    'Nurse: Heparin stopped',
+    'Nurse:\nMorphine 2 mg',
+    'Resident: PGY-2',
+    'Resident: Fell',
+    'Verified: Identity',
+    'Signed: Draft',
+    'PCP: Detected',
+    'BLOOD - PCP-ETS - INC',
+    'Dear Doctor:\nThank you for referring',
+    'Dear Doctor:\nWe had the pleasure',
+    'dictated by Dr. X.',
+    'signed by Dr. M, authorizing',
+    'Patient: Stable',
+    'Signed by patient',
+    'Signed by Patient',
+    'Signed by family',
+    'Signed by Legal Guardian',
+    'Signed by Attending Physician',
+    'Signed by Nursing Staff',
+    'Signed by Power of Attorney',
+    'Signed by Next of Kin',
+    'Signed by Two physicians',
+    'Verified by Biopsy',
+    'Verified by Western Blot',
+    'Verified by Gram Stain',
+    'Verified by Flow Cytometry',
+    'Verified by Frozen Section',
+    'Verified by Transesophageal Echo',
+    'Reviewed by Tumor Board',
+    'Reviewed by Infection Control',
+    'Reviewed by Ultrasound',
+    'Prepared by Sterile Technique',
+    'Ordered by Protocol',
+    'Tel: N/A',
+    'Phone: on file',
+    'Phone call 10 min',
+    'Mobile chest x-ray',
+    'Mobile unit 2',
+    'Fax 2 pages',
+    'Call 911 if chest pain',
+    'Cell count 12000',
+    'Direct bilirubin 1.2 mg/dL',
+    'Lab 0491 570 006',
+    'Accession 0755501234',
+    'Dose 500 mg daily',
+    'Contact 0900-1700',
+    'Phone: 0900-1700',
+    'Pager 0800-1700',
+    'Call 0800 1700',
+    'Phone: 0900 1000 1100 hours',
+    'Contact 10 12 2023',
+    'Contact: 12 05 2023',
+    'Phone 2023 05 06',
+    'Fax 2024 2025',
+    'CD4 Cell 350 400 250',
+    'Cell 12 34 56 78',
+    'Tel 10 11 12 13',
+    'Call 10 14 21 28',
+    'Mobile 10 20 30 40 m',
+    'Cardiac Arrest, DO not resuscitate',
+    'Chest Pain, PA view',
+    'Blood Pressure, MD notified',
+    'Acute MI, NP aware',
+    'Normal Exam, MD aware',
+    'Right Arm, RN notified',
+    'Left Knee, PT ordered',
+    'Full Code, MD aware',
+    'Room Air, RN noted',
+    'Atrial Fibrillation, MD aware',
+    'Diabetes Mellitus, MD aware',
+    'Myocardial Infarction, MD notified',
+    'Return Precautions, MD notified',
+    'As Needed, MD informed',
+    'Three Times, RN updated',
+    'Metoprolol Tartrate, RN gave',
+    'Lactated Ringers, RN started',
+    'Foley Catheter, RN placed',
+    'Tricuspid Valve, PA 25 mmHg',
+    'Aspirin Clopidogrel, DO give with food',
+    'Mild Cognitive Impairment, MD to review',
+    'Hodgkin Lymphoma, MD to discuss',
+    'Cystic Fibrosis, NP',
+    'Bipolar Disorder, MD',
+    'Morphine Sulfate, MD reviewed',
+    'Cesarean Section, MD.',
+    'Tobacco Cessation, RN.',
+    'Truncus Arteriosus, PA.',
+    'Advanced Directive, MD.',
+    'Heparin Drip, RN.',
+    'Dictated by Dragon Software',
+    'Electronically signed by Automated Process',
+    'Electronically signed by Interface Engine',
+    'Signed by Adult Child',
+    'Signed by Substitute Decision Maker',
+    'Mobile: 100 200 300 steps',
+    'Mobile: 100 200 300 metres',
+    'Mobile: 100 200 300 feet',
+    'Mobile: 100 200 300 yards',
+    'Mobile: 100 200 300 laps',
+    'Ordered by Standing Order',
+    'Baltimore, MD',
+    'pH 7.35 on ABG',
+  ];
+  for (const sentence of harmlessClinical) {
+    const res = scrubClinicalNoteText(sentence);
+    assert.equal(res.phiCount, 0, `False positive on harmless sentence "${sentence}" -> "${res.scrubbed}"`);
+    assert.equal(res.scrubbed, sentence);
+  }
+
+  // ISO date followed by a 2-group clock time after a phone label stays a calendar date, never a phone
+  assert.equal(scrubClinicalNoteText('Fax: 2023-05-06 09 30').scrubbed, 'Fax: [REDACTED_DATE] 09 30');
+
+  // Real surnames whose endings overlap with CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE stay redacted in both forms
+  for (const surname of ['Ingram', 'Harkness', 'Garrity', 'Moriarity', 'Holness', 'Furness', 'Dority']) {
+    assert.equal(scrubClinicalNoteText(`Tamsin ${surname}, MD`).scrubbed, '[REDACTED_NAME], MD');
+    assert.equal(scrubClinicalNoteText(`Signed by Tamsin ${surname}`).scrubbed, 'Signed by [REDACTED_NAME]');
+  }
+
+  // Clinical/abstract noun suffix guard must never block any bundled given name or surname
+  const givenCollisions = [...COMMON_GIVEN_NAMES].filter(n => CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(n));
+  assert.deepEqual(givenCollisions, [], `Clinical suffix regex must not block listed given names: ${givenCollisions.join(', ')}`);
+  for (const surname of COMMON_SURNAMES) {
+    if (!CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(surname)) continue;
+    const cap = surname[0].toUpperCase() + surname.slice(1);
+    assert.equal(scrubClinicalNoteText(`Tamsin ${cap}, MD`).scrubbed, '[REDACTED_NAME], MD', `Listed surname "${cap}" must not be blocked before ", MD"`);
+    assert.equal(scrubClinicalNoteText(`Signed by Tamsin ${cap}`).scrubbed, 'Signed by [REDACTED_NAME]', `Listed surname "${cap}" must not be blocked after "Signed by"`);
+  }
+
+  // Adjacent phones, phone+date/time/extension boundaries, 4-token names, comma-honorific, disease-stem vs -oma surnames, Next Of Kin, clinic hours, Dragon
+  const round2RedactCases = [
+    ['Phone: 212 555 0100 646 555 0199', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Phone: 212 555 0100 646 555 0199 312 555 0144', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Phone: 07 5550 1234 0491 570 156', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Phone: 07 5550 1234 0491 570 156 02 5550 9876', 'Phone: [REDACTED_PHONE] [REDACTED_PHONE] [REDACTED_PHONE]'],
+    ['Tel: 07 5550 1234, 0491 570 156, 02 5550 9876', 'Tel: [REDACTED_PHONE], [REDACTED_PHONE], [REDACTED_PHONE]'],
+    ['Tel: 07 5550 1234 / 0491 570 156 / 02 5550 9876', 'Tel: [REDACTED_PHONE] / [REDACTED_PHONE] / [REDACTED_PHONE]'],
+    ['Phone: 212-555-0100 12-5-23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 12-5-23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 5/12/23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 12.05.23 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 07 5550 1234 2023-05-12 follow-up', 'Phone: [REDACTED_PHONE] [REDACTED_DATE] follow-up'],
+    ['Phone: 212-555-0100 09:30 - spoke with patient', 'Phone: [REDACTED_PHONE] 09:30 - spoke with patient'],
+    ['Phone: 07 5550 1234 09:30 - spoke with patient', 'Phone: [REDACTED_PHONE] 09:30 - spoke with patient'],
+    ['Phone: 07 5550 1234 9:30 am callback', 'Phone: [REDACTED_PHONE] 9:30 am callback'],
+    ['Phone: 07 5550 1234 x204', 'Phone: [REDACTED_PHONE] x204'],
+    ['Phone: 07 5550 1234 ext 12', 'Phone: [REDACTED_PHONE] ext 12'],
+    ['Phone: 0810-1640', 'Phone: [REDACTED_PHONE]'],
+    ['Signed by Mary Ann Garcia Lopez, RN', 'Signed by [REDACTED_NAME], RN'],
+    ['Signed by Mary Ann Garcia Lopez reviewed plan', 'Signed by [REDACTED_NAME] reviewed plan'],
+    ['Signed by Mary Ann Garcia Discharge Summary', 'Signed by [REDACTED_NAME] Discharge Summary'],
+    ['John A. Smith Jones, MD', '[REDACTED_NAME], MD'],
+    ['Sarah J. van der Berg, RN', '[REDACTED_NAME], RN'],
+    ['Maria L. del Rio, RN', '[REDACTED_NAME], RN'],
+    ['Jan P. de Vries, MD', '[REDACTED_NAME], MD'],
+    ['Ludwig M. von Stein, MD', '[REDACTED_NAME], MD'],
+    ['Ana M. de la Cruz, NP', '[REDACTED_NAME], NP'],
+    ['Ana Maria de la Cruz, NP', '[REDACTED_NAME], NP'],
+    ['J. P. van Dyk, MD', '[REDACTED_NAME], MD'],
+    ['Sarah J. van der Berg Jones, RN', '[REDACTED_NAME], RN'],
+    ['Peter van der Berg, RN', '[REDACTED_NAME], RN'],
+    ['Signed by Sarah J. van der Berg, RN', 'Signed by [REDACTED_NAME], RN'],
+    ['Patient: Jones, Mr J', 'Patient: [REDACTED_NAME]'],
+    ['Dr. Koroma reviewed imaging.', '[REDACTED_NAME] reviewed imaging.'],
+    ['Signed by Aminata Koroma, RN', 'Signed by [REDACTED_NAME], RN'],
+    ['Name: Thoma, Hans', 'Name: [REDACTED_NAME]'],
+    ['Dictated by Carlos DeSouza', 'Dictated by [REDACTED_NAME]'],
+  ];
+  for (const [input, expected] of round2RedactCases) {
+    assert.equal(scrubClinicalNoteText(input).scrubbed, expected, `Failed on "${input}"`);
+  }
+
+  const round2KeepCases = [
+    'Positive Rapid Strep, MD reviewed results.',
+    'Diagnosis: Hodgkin Lymphoma, MD reviewed.',
+    'Basal Carcinoma, MD.',
+    'Consent signed by Next Of Kin (NOK).',
+    'Phone: 0810-1640 Mon-Fri',
+    'Dictated by Dragon NaturallySpeaking.',
+    'Dictated by Dragon Medical One.',
+  ];
+  for (const sentence of round2KeepCases) {
+    const res = scrubClinicalNoteText(sentence);
+    assert.equal(res.phiCount, 0, `False positive on "${sentence}" -> "${res.scrubbed}"`);
+    assert.equal(res.scrubbed, sentence);
+  }
+
+  // Linear-time adversarial input guards for labeled phones, bracketed tags, colon-less signatures and credentials
+  const t0 = performance.now();
+  scrubClinicalNoteText(`Phone${' '.repeat(32000)}x`);
+  scrubClinicalNoteText(`Phone (home)${' '.repeat(32000)}x`);
+  scrubClinicalNoteText(`Tel: 07 5550 1234 /${' '.repeat(32000)}0491 570 156`);
+  scrubClinicalNoteText(`Signed by${' '.repeat(32000)}x`);
+  scrubClinicalNoteText(`Attending:${' '.repeat(32000)}x`);
+  scrubClinicalNoteText(`${', '.repeat(16000)}MD`);
+  assert.ok(performance.now() - t0 < 500, 'Adversarial labeled-phone, signature and credential inputs must scrub in linear time');
 });

@@ -67,7 +67,7 @@ export function clampFlickerInterval(value) {
   return Math.round(Math.min(LIMITS.maxFlickerMs, Math.max(LIMITS.minFlickerMs, parsed)));
 }
 
-export function buildProvenance({ baseline, followup, settings, preprocessing = null, registration, metrics, elapsedSeconds }) {
+export function buildProvenance({ baseline, followup, settings, preprocessing = null, registration, metrics, warnings = [], elapsedSeconds }) {
   const scaleFitted = Boolean(settings?.allowScale);
   return {
     app: APP.id,
@@ -111,6 +111,7 @@ export function buildProvenance({ baseline, followup, settings, preprocessing = 
       overlapPct: registration.overlapPct,
     },
     metrics: metrics ? { ...metrics } : null,
+    warnings: Array.isArray(warnings) ? [...warnings] : [],
     growthInterpretationNote: scaleFitted
       ? "Similarity scaling was enabled; fitted magnification can absorb true lesion growth, so physical growth is indeterminate and area/Dice metrics reflect post-alignment shape agreement only."
       : (metrics?.clippedByFov
