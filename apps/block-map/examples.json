@@ -2,8 +2,8 @@
   {
     "id": "yeast-scer-spar-synteny",
     "label": "S. cerevisiae S288C vs S. paradoxus UFRJ50816 · 16-chr synteny",
-    "description": "Whole-genome minimap2 base-level alignment (-c -x asm20 --secondary=yes) of South American S. paradoxus UFRJ50816 against reference S. cerevisiae S288C across all 16 nuclear chromosomes, retaining full MAPQ (0-60) and tp:A:P/S alignment tags (NCBI GenBank/RefSeq, Public Domain).",
-    "expectedResult": "Displays 993 primary synteny blocks >= 1 kb (86.8% weighted identity, 4.9% inverted, 243 inter-chromosomal translocation blocks) with 32 filterable secondary alignments and full MAPQ 0-60 filtering.",
+    "description": "Whole-genome minimap2 base-level alignment (-c -x asm20 --secondary=yes) of South American S. paradoxus UFRJ50816 against reference S. cerevisiae S288C across all 16 nuclear chromosomes, retaining full MAPQ (0-60) and tp:A:P/I/S alignment tags (NCBI GenBank/RefSeq, Public Domain).",
+    "expectedResult": "Displays 994 primary synteny blocks >= 1 kb (including primary inversions; 86.8% weighted identity, 5.0% inverted, 243 inter-chromosomal translocation blocks) with 32 filterable secondary alignments and full MAPQ 0-60 filtering.",
     "license": "Public-Domain",
     "automation": {
       "parameters": {

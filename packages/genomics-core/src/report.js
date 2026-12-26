@@ -47,6 +47,13 @@ export function renderDataTable(headers, rows, { numericColumns = new Set(), row
   return `<div class="nd-table-scroll"><table class="${tableClass}"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
 }
 
+export function formatStatusWithNotice(baseMessage, warnings) {
+  if (Array.isArray(warnings) && warnings.length > 0 && warnings[0]) {
+    return `${baseMessage} · Notice: ${warnings[0]}`;
+  }
+  return baseMessage;
+}
+
 export function buildProvenanceReport({ app, version, inputName, parameters = {}, summary = {}, note = 'For research use only; not validated for clinical diagnosis.' }) {
   return {
     schemaVersion: 1,
