@@ -6,6 +6,11 @@ on:
     paths:
       - '.github/workflows/aurora-native.yml'
       - 'packages/aurora/**'
+      - 'packages/brats-preprocess/**'
+      - 'packages/brain-extraction/**'
+      - 'packages/greedy/**'
+      - 'packages/synthstrip/**'
+      - 'packages/synthsr/**'
       - 'apps/aurora/automation.json'
       - 'apps/aurora/package.json'
   push:
@@ -15,6 +20,11 @@ on:
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
       - 'packages/aurora/**'
+      - 'packages/brats-preprocess/**'
+      - 'packages/brain-extraction/**'
+      - 'packages/greedy/**'
+      - 'packages/synthstrip/**'
+      - 'packages/synthsr/**'
       - 'apps/aurora/automation.json'
       - 'apps/aurora/package.json'
   workflow_call:
@@ -46,6 +56,8 @@ jobs:
         packages/components/package.json
         packages/components/src/file-io/**
         packages/node-drivers/package.json
+        packages/node-drivers/src/mindgrab-worker.js
+        packages/node-drivers/src/mindgrab.js
         packages/node-drivers/src/output-dir.js
       portable_app_paths: |
         apps/aurora/automation.json

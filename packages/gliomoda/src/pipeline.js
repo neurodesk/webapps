@@ -6,8 +6,42 @@
 // 240 x 240 x 155 atlas grid nnU-Net neither reorients nor resamples, so neither do we.
 
 export const MODALITIES = Object.freeze(['t1c', 't2f', 't1n', 't2w']);
+export const SEQUENCE_PRESETS = Object.freeze([
+  'auto',
+  't1c',
+  't1c-t2f',
+  't1c-t1n',
+  't1c-t2w',
+  't1c-t1n-t2w',
+  't1c-t2f-t1n-t2w',
+]);
 export const ATLAS_DIMS = Object.freeze([240, 240, 155]);
 export const STEP = 0.5;
+
+export function validateSequencesOption(sequences = 'auto') {
+  if (!SEQUENCE_PRESETS.includes(sequences)) {
+    throw new Error(`Invalid --sequences value "${sequences}". Expected one of: ${SEQUENCE_PRESETS.join(', ')}.`);
+  }
+  return sequences;
+}
+
+export function assertRequestedSequences(roles, sequences = 'auto') {
+  const mode = validateSequencesOption(sequences);
+  if (mode === 'auto') return mode;
+  const expected = mode.split('-');
+  const supplied = new Set(roles);
+  const missing = expected.filter((role) => !supplied.has(role));
+  const surplus = roles.filter((role) => !expected.includes(role));
+  if (missing.length || surplus.length) {
+    const details = [];
+    if (missing.length) details.push(`missing: ${missing.join(', ')}`);
+    if (surplus.length) details.push(`surplus: ${surplus.join(', ')}`);
+    throw new Error(
+      `--sequences ${mode} requires exactly [${expected.join(', ')}], got [${MODALITIES.filter((m) => supplied.has(m)).join(', ') || 'none'}] (${details.join('; ')}).`,
+    );
+  }
+  return mode;
+}
 
 const product = (shape) => shape[0] * shape[1] * shape[2];
 
@@ -354,9 +388,25 @@ export function regionLabels(logits, voxels, classOrder) {
   return labels;
 }
 
+// Threshold pre-computed (or back-projected) per-region probability maps in regions_class_order.
+export function thresholdRegionProbabilities(probChannels, classOrder) {
+  if (!Array.isArray(classOrder) || !classOrder.length) {
+    throw new Error('regions_class_order must be a non-empty array.');
+  }
+  const voxels = probChannels[0]?.length ?? 0;
+  const labels = new Uint8Array(voxels);
+  for (const [r, label] of classOrder.entries()) {
+    const channel = probChannels[r];
+    for (let i = 0; i < voxels; i++) {
+      if (channel[i] > 0.5) labels[i] = label;
+    }
+  }
+  return labels;
+}
+
 // Atlas-grid volumes keyed by role → BraTS labels on the same grid. `model` is a manifest entry:
 // its channels, patch, mirror axes and region order.
-export async function segmentGlioma({ volumes, model, runPatch, mirror = true, onPatch, signal }) {
+export async function segmentGlioma({ volumes, model, runPatch, mirror = true, onPatch, signal, returnProbabilities = false }) {
   const roles = model.channels;
   for (const role of roles) {
     if (!volumes[role]) throw new Error(`The ${model.id} model needs a ${role.toUpperCase()} image.`);
@@ -390,7 +440,8 @@ export async function segmentGlioma({ volumes, model, runPatch, mirror = true, o
     signal,
   });
   const cropped = regionLabels(logits, voxels, model.regions_class_order);
-  const labels = new Uint8Array(product(shape));
+  const fullVoxels = product(shape);
+  const labels = new Uint8Array(fullVoxels);
   let o = 0;
   for (let z = box.lo[0]; z < box.hi[0]; z++) {
     for (let y = box.lo[1]; y < box.hi[1]; y++) {
@@ -398,5 +449,88 @@ export async function segmentGlioma({ volumes, model, runPatch, mirror = true, o
       o += box.shape[2];
     }
   }
-  return { labels, dims, affine: volumes[roles[0]].affine, box, windows: count, passes };
+  let probabilities = null;
+  if (returnProbabilities) {
+    probabilities = Array.from({ length: regions }, () => new Float32Array(fullVoxels));
+    for (let r = 0; r < regions; r++) {
+      const dst = probabilities[r];
+      const base = r * voxels;
+      let k = 0;
+      for (let z = box.lo[0]; z < box.hi[0]; z++) {
+        for (let y = box.lo[1]; y < box.hi[1]; y++) {
+          const dstRow = (z * shape[1] + y) * shape[2] + box.lo[2];
+          for (let x = 0; x < box.shape[2]; x++, k++) {
+            dst[dstRow + x] = Math.fround(1 / (1 + Math.exp(-logits[base + k])));
+          }
+        }
+      }
+    }
+  }
+  return {
+    labels,
+    ...(probabilities ? { probabilities } : {}),
+    dims,
+    affine: volumes[roles[0]].affine,
+    box,
+    windows: count,
+    passes,
+  };
+}
+
+function preserveAtlasBypassAffine(affine, headerBytes) {
+  if (!headerBytes || headerBytes.byteLength < 352) return affine;
+  const dv = new DataView(headerBytes);
+  const qformCode = dv.getInt16(252, true);
+  const sformCode = dv.getInt16(254, true);
+  if (sformCode > 0 || qformCode <= 0) return affine;
+  const out = affine.map((row) => Array.from(row));
+  for (let r = 0; r < 3; r++) {
+    const raw = dv.getFloat32(268 + r * 4, true);
+    if (out[r][3] === 0 && Object.is(raw, -0)) out[r][3] = -0;
+  }
+  return out;
+}
+
+/**
+ * Shared post-inference step used by both Node CLI and browser worker so back-projection,
+ * probability thresholding (`model.regions_class_order`), brain mask attachment and output
+ * grid geometry cannot drift apart.
+ */
+export async function finalizeGlioModaSegmentation({
+  seg,
+  prep,
+  model,
+  backprojectProbabilities,
+  signal,
+}) {
+  if (!prep.preprocessed) {
+    return {
+      labels: seg.labels,
+      brainMask: null,
+      dims: seg.dims,
+      affine: preserveAtlasBypassAffine(seg.affine, prep.nativeCentre?.headerBytes ?? null),
+      headerBytes: null,
+      grid: null,
+    };
+  }
+  if (!seg.probabilities || !seg.probabilities.length) {
+    throw new Error('GlioMODA native back-projection requires atlas region probability channels.');
+  }
+  const nativeProbs = await backprojectProbabilities({
+    channels: seg.probabilities,
+    atlasDims: prep.atlasDims,
+    atlasAffine: prep.atlasAffine,
+    nativeCentreNii: prep.nativeCentreNii,
+    centerToAtlasMatrix: prep.centerToAtlasMatrix,
+    signal,
+  });
+  const labels = thresholdRegionProbabilities(nativeProbs, model.regions_class_order);
+  return {
+    labels,
+    brainMask: prep.nativeBrainMask,
+    dims: prep.nativeCentre.dims,
+    affine: prep.nativeCentre.affine,
+    headerBytes: prep.nativeCentre.headerBytes ?? null,
+    grid: 'native',
+  };
 }

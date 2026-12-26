@@ -1,3 +1,4 @@
+import { createUint8Nifti } from '@neurodesk/webapp-components/file-io/nifti';
 import { writeVolume } from '@neurodesk/synthsr';
 
 // BraTS 2023 labels and the three evaluation regions built from them.
@@ -36,14 +37,23 @@ export function volumeRows(labels, affine) {
   return rows.map((row) => ({ ...row, ml: row.voxels * ml }));
 }
 
-export function volumeTable(rows) {
-  const lines = ['label\tstructure\tvoxels\tvolume_ml'];
-  for (const row of rows) lines.push([row.id, row.name, row.voxels, row.ml.toFixed(3)].join('\t'));
+export function volumeTable(rows, { grid = null } = {}) {
+  const header = grid ? 'label\tstructure\tvoxels\tvolume_ml\tgrid' : 'label\tstructure\tvoxels\tvolume_ml';
+  const lines = [header];
+  for (const row of rows) {
+    const cols = [row.id, row.name, row.voxels, row.ml.toFixed(3)];
+    if (grid) cols.push(grid);
+    lines.push(cols.join('\t'));
+  }
   return `${lines.join('\n')}\n`;
 }
 
 export function outputNames(caseName) {
-  return { segmentation: `${caseName}_gliomoda_seg.nii`, table: `${caseName}_gliomoda_volumes.tsv` };
+  return {
+    segmentation: `${caseName}_gliomoda_seg.nii`,
+    brainMask: `${caseName}_gliomoda_brain_mask.nii`,
+    table: `${caseName}_gliomoda_volumes.tsv`,
+  };
 }
 
 // The case name shared by the inputs: the longest common prefix of their stems, trimmed of
@@ -66,12 +76,28 @@ export function caseName(fileNames) {
   return prefix || 'gliomoda';
 }
 
-export function segmentationResults({ labels, dims, affine }, caseLabel) {
+function writeUint8Output(data, dims, affine, headerBytes, description) {
+  if (headerBytes && headerBytes.byteLength >= 352) {
+    return new Uint8Array(createUint8Nifti(data, headerBytes, dims));
+  }
+  return writeVolume({ data, dims, affine }, description);
+}
+
+export function segmentationResults(
+  { labels, brainMask = null, dims, affine, headerBytes = null, grid = null },
+  caseLabel,
+) {
   const rows = volumeRows(labels, affine);
   const names = outputNames(caseLabel);
   return {
-    segmentation: { name: names.segmentation, bytes: writeVolume({ data: labels, dims, affine }, 'GlioMODA BraTS labels 1 NCR 2 ED 3 ET') },
-    table: { name: names.table, text: volumeTable(rows) },
+    segmentation: {
+      name: names.segmentation,
+      bytes: writeUint8Output(labels, dims, affine, headerBytes, 'GlioMODA BraTS labels 1 NCR 2 ED 3 ET'),
+    },
+    brainMask: brainMask
+      ? { name: names.brainMask, bytes: writeUint8Output(brainMask, dims, affine, headerBytes, 'GlioMODA brain mask') }
+      : null,
+    table: { name: names.table, text: volumeTable(rows, { grid }) },
     rows,
   };
 }

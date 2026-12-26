@@ -1,9 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import {
+  MODALITIES,
+  SEQUENCE_PRESETS,
+  assertRequestedSequences,
   boundingBox,
   checkAtlasGrid,
   f16round,
+  finalizeGlioModaSegmentation,
   flip,
   gaussianWeights,
   mirrorCombinations,
@@ -13,9 +24,11 @@ import {
   predictLogits,
   regionLabels,
   segmentGlioma,
+  thresholdRegionProbabilities,
+  validateSequencesOption,
   windowStarts,
 } from '../src/pipeline.js';
-import { caseName, compareLabels, volumeRows, volumeTable } from '../src/results.js';
+import { caseName, compareLabels, segmentationResults, volumeRows, volumeTable } from '../src/results.js';
 
 const atlasAffine = [[-1, 0, 0, 0], [0, -1, 0, 239], [0, 0, 1, 0], [0, 0, 0, 1]];
 
@@ -185,4 +198,215 @@ test('atlas grids reject non-finite and degenerate spatial transforms', () => {
     [[NaN, 0, 0, 0], ...atlasAffine.slice(1)],
     [[1, 1, 0, 0], [0, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
   ]) assert.throws(() => checkAtlasGrid('t2f', { dims: [240, 240, 155], affine }), /spatial transform/);
+});
+
+test('returnProbabilities reproduces regionLabels and segmentationResults emits native grid column and brainMask', async () => {
+  const dims = [240, 240, 155];
+  const data = new Float32Array(240 * 240 * 155);
+  for (let z = 60; z < 100; z++) for (let y = 80; y < 140; y++) for (let x = 80; x < 140; x++) data[(z * 240 + y) * 240 + x] = 200 + (x % 5);
+  const model = { id: 't1c', channels: ['t1c'], patch: [128, 160, 112], mirror_axes: [0, 1, 2], regions_class_order: [2, 1, 3] };
+  const voxels = 128 * 160 * 112;
+  const runPatch = async () => Float32Array.from({ length: 3 * voxels }, (_, i) => (i < 2 * voxels ? 1.5 : -1.5) + (i % 5) * 1e-3);
+  const result = await segmentGlioma({
+    volumes: { t1c: { data, dims, affine: atlasAffine } },
+    model,
+    runPatch,
+    mirror: false,
+    returnProbabilities: true,
+  });
+  assert.equal(result.probabilities.length, 3);
+  const fromProbs = thresholdRegionProbabilities(result.probabilities, model.regions_class_order);
+  assert.deepEqual(fromProbs, result.labels);
+  const pack = segmentationResults(
+    { labels: Uint8Array.of(0, 1, 2, 3), brainMask: Uint8Array.of(0, 1, 1, 1), dims: [2, 2, 1], affine: atlasAffine, grid: 'native' },
+    'case1',
+  );
+  assert.equal(pack.brainMask.name, 'case1_gliomoda_brain_mask.nii');
+  assert.match(pack.table.text, /^label\tstructure\tvoxels\tvolume_ml\tgrid\n/);
+  assert.match(pack.table.text, /\tnative\n/);
+});
+
+test('explicit --sequences presets accept exact sets and refuse missing or surplus sequences before processing', async (t) => {
+  assert.equal(validateSequencesOption('auto'), 'auto');
+  assert.throws(() => validateSequencesOption('bogus'), /Invalid --sequences/);
+  assert.equal(assertRequestedSequences(['t1c', 't2f'], 'auto'), 'auto');
+
+  const explicit = SEQUENCE_PRESETS.filter((p) => p !== 'auto');
+  assert.deepEqual(explicit, ['t1c', 't1c-t2f', 't1c-t1n', 't1c-t2w', 't1c-t1n-t2w', 't1c-t2f-t1n-t2w']);
+  for (const preset of explicit) {
+    const exact = preset.split('-');
+    assert.equal(assertRequestedSequences(exact, preset), preset);
+    assert.equal(assertRequestedSequences([...exact].reverse(), preset), preset);
+
+    // Missing one required sequence
+    const dropped = exact[exact.length - 1];
+    assert.throws(
+      () => assertRequestedSequences(exact.slice(0, -1), preset),
+      new RegExp(`missing:.*${dropped}`),
+      `${preset} must refuse missing ${dropped}`,
+    );
+
+    // Surplus sequence (where another modality exists)
+    const extra = MODALITIES.find((m) => !exact.includes(m));
+    if (extra) {
+      assert.throws(
+        () => assertRequestedSequences([...exact, extra], preset),
+        new RegExp(`surplus:.*${extra}`),
+        `${preset} must refuse surplus ${extra}`,
+      );
+    }
+  }
+
+  // CLI must refuse mismatched --sequences before reading nonexistent files or creating output_dir.
+  const scratch = await mkdtemp(join(tmpdir(), 'gliomoda-seq-cli-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const binPath = fileURLToPath(new URL('../bin/gliomoda.js', import.meta.url));
+  const outDir = join(scratch, 'should-not-be-created');
+  const execFileAsync = promisify(execFile);
+
+  await assert.rejects(
+    execFileAsync(process.execPath, [
+      binPath,
+      join(scratch, 'missing-t1c.nii.gz'),
+      outDir,
+      '--sequences',
+      't1c-t2f',
+      '--offline',
+    ]),
+    (err) => {
+      assert.match(err.stderr, /missing: t2f/);
+      return true;
+    },
+  );
+  assert.equal(existsSync(outDir), false, 'output dir must not be created when --sequences check fails');
+
+  await assert.rejects(
+    execFileAsync(process.execPath, [
+      binPath,
+      join(scratch, 'missing-t1c.nii.gz'),
+      outDir,
+      '--t2f',
+      join(scratch, 'missing-t2f.nii.gz'),
+      '--sequences',
+      't1c',
+      '--offline',
+    ]),
+    (err) => {
+      assert.match(err.stderr, /surplus: t2f/);
+      return true;
+    },
+  );
+  assert.equal(existsSync(outDir), false, 'output dir must not be created on surplus sequence');
+});
+
+test('finalizeGlioModaSegmentation uses model.regions_class_order and shared back-projection for preprocessed runs', async () => {
+  const model = { id: 't1c', channels: ['t1c'], regions_class_order: [2, 1, 3] };
+  const nativeDims = [4, 4, 2];
+  const nativeAffine = [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]];
+  const nvox = 32;
+  const pWT = new Float32Array(nvox);
+  const pTC = new Float32Array(nvox);
+  const pET = new Float32Array(nvox);
+  pWT[1] = 0.9;
+  pWT[2] = 0.9; pTC[2] = 0.9;
+  pWT[3] = 0.9; pTC[3] = 0.9; pET[3] = 0.9;
+  const nativeBrainMask = new Uint8Array(nvox).fill(1);
+
+  const finalized = await finalizeGlioModaSegmentation({
+    seg: { labels: new Uint8Array(nvox), probabilities: [pWT, pTC, pET], dims: [4, 4, 2], affine: atlasAffine },
+    prep: {
+      preprocessed: true,
+      atlasDims: [4, 4, 2],
+      atlasAffine,
+      nativeCentre: { dims: nativeDims, affine: nativeAffine, headerBytes: null },
+      nativeCentreNii: new Uint8Array(0),
+      centerToAtlasMatrix: '',
+      nativeBrainMask,
+    },
+    model,
+    backprojectProbabilities: async ({ channels }) => channels,
+  });
+  assert.equal(finalized.grid, 'native');
+  assert.deepEqual(finalized.dims, nativeDims);
+  assert.equal(finalized.labels[0], 0);
+  assert.equal(finalized.labels[1], 2);
+  assert.equal(finalized.labels[2], 1);
+  assert.equal(finalized.labels[3], 3);
+  assert.equal(finalized.brainMask, nativeBrainMask);
+});
+
+test('GlioMODA CLI omits identifying input filenames from errors, stderr and stdout', async (t) => {
+  const { writeFile } = await import('node:fs/promises');
+  const { gzipSync } = await import('node:zlib');
+  const execFileAsync = promisify(execFile);
+  const binPath = fileURLToPath(new URL('../bin/gliomoda.js', import.meta.url));
+  const scratch = await mkdtemp(join(tmpdir(), 'gliomoda-privacy-cli-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+
+  const token = 'PATIENT_SECRET_654321';
+  const makeNifti = ({ pixdim0 = 1 } = {}) => {
+    const buf = new ArrayBuffer(352 + 8 * 8 * 8 * 4);
+    const dv = new DataView(buf);
+    dv.setInt32(0, 348, true);
+    dv.setInt16(40, 3, true);
+    dv.setInt16(42, 8, true);
+    dv.setInt16(44, 8, true);
+    dv.setInt16(46, 8, true);
+    dv.setInt16(48, 1, true);
+    dv.setInt16(70, 16, true);
+    dv.setInt16(72, 32, true);
+    dv.setFloat32(76, pixdim0, true);
+    dv.setFloat32(80, 1, true);
+    dv.setFloat32(84, 1, true);
+    dv.setFloat32(88, 1, true);
+    dv.setFloat32(108, 352, true);
+    dv.setFloat32(112, 1, true);
+    dv.setUint8(123, 2);
+    dv.setInt16(252, 1, true);
+    dv.setInt16(254, 1, true);
+    dv.setFloat32(280, 1, true);
+    dv.setFloat32(300, 1, true);
+    dv.setFloat32(320, 1, true);
+    new Uint8Array(buf).set([0x6e, 0x2b, 0x31, 0x00], 344);
+    return gzipSync(new Uint8Array(buf));
+  };
+
+  // 1. Conflicting sform/qform handedness on FLAIR
+  const okT1c = join(scratch, `${token}_t1c.nii.gz`);
+  const badFlair = join(scratch, `${token}_conflict_flair.nii.gz`);
+  await writeFile(okT1c, makeNifti({ pixdim0: 1 }));
+  await writeFile(badFlair, makeNifti({ pixdim0: -1 }));
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, okT1c, join(scratch, 'out1'), '--t2f', badFlair, '--offline']),
+    (err) => {
+      assert.match(err.stderr, /opposite handedness/i);
+      assert.match(err.stderr, /FLAIR/);
+      assert.ok(!err.stderr.includes(token), `filename leaked to stderr: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
+
+  // 2. Corrupt gzip on T1c
+  const corruptT1c = join(scratch, `${token}_corrupt_t1c.nii.gz`);
+  await writeFile(corruptT1c, Uint8Array.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef]));
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, corruptT1c, join(scratch, 'out2'), '--offline']),
+    (err) => {
+      assert.ok(!err.stderr.includes(token), `filename leaked on corrupt gzip: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
+
+  // 3. Missing file
+  const missingT1c = join(scratch, `${token}_missing_t1c.nii.gz`);
+  await assert.rejects(
+    execFileAsync(process.execPath, [binPath, missingT1c, join(scratch, 'out3'), '--offline']),
+    (err) => {
+      assert.ok(!err.stderr.includes(token), `filename leaked on missing file: ${err.stderr}`);
+      assert.ok(!(err.stdout || '').includes(token));
+      return true;
+    },
+  );
 });

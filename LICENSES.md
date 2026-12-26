@@ -95,8 +95,9 @@ canonical source commit and declared licence for each app are recorded in
   attribution in `packages/dwidenoise/NOTICE`. It holds the dwidenoise WebAssembly module and command line
 - `packages/laynii`: BSD-3-Clause (`packages/laynii/LICENSE`), compiled from pinned upstream LayNii v2.10.0 (`LN2_LAYERS` and `LN2_PROFILE`) in single-threaded WebAssembly; attribution in `packages/laynii/NOTICE`
 - `apps/laynii`: BSD-3-Clause (`packages/laynii/LICENSE`), browser interface for `@neurodesk/laynii`
-- `packages/aurora`: Apache-2.0 (`packages/aurora/LICENSE`, `packages/aurora/NOTICE`), browser inference pipeline for `BrainLesion/AURORA` v0.2.7 (`t1c-o_best`); pretrained model weights from Zenodo 10557069 are CC-BY-4.0 (`models/aurora.manifest.json`)
+- `packages/aurora`: Apache-2.0 (`packages/aurora/LICENSE`, `packages/aurora/NOTICE`), browser and CLI inference pipeline for `BrainLesion/AURORA` v0.2.7 (`t1c-o_best`); pretrained model weights from Zenodo 10557069 are CC-BY-4.0 (`models/aurora.manifest.json`)
 - `apps/aurora`: Apache-2.0 (`packages/aurora/LICENSE`), browser interface for `@neurodesk/aurora`
+- `packages/brats-preprocess`: Apache-2.0 (`packages/brats-preprocess/LICENSE`, `packages/brats-preprocess/NOTICE`), shared BraTS/SRI24 rigid alignment (`@neurodesk/greedy`, Apache-2.0), brain extraction (SynthStrip package code Apache-2.0, SynthStrip weights `synthstrip-browser.onnx` from Hoopes et al. 2022 at `https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/` under **CC BY 4.0** `https://creativecommons.org/licenses/by/4.0/` converted from PyTorch to ONNX with split decoder operations by Neurodesk; MindGrab MIT; BET MIT) and native-grid back-projection; the pinned SRI24 T1 template (`atlastImage.nii.gz` from `CBICA/CaPTk`, Rohlfing et al. 2010) is redistributed separately and unmodified under **CC BY-SA 3.0** (`registry/templates.json`)
 - `packages/instanseg`: Apache-2.0 (`packages/instanseg/LICENSE`, `packages/instanseg/NOTICE`), browser inference pipeline and post-processing port for `instanseg/instanseg` v0.1.2 (`brightfield_nuclei` from `instanseg_models_v0.1.1`, Apache-2.0; `models/instanseg.manifest.json`)
 - `apps/instanseg`: Apache-2.0 (`packages/instanseg/LICENSE`), browser interface for `@neurodesk/instanseg`
 - `packages/blastct`: Apache-2.0 (`packages/blastct/LICENSE`, `packages/blastct/NOTICE`), browser geometry resampling, normalization, and DeepMedic tiling pipeline for `biomedia-mira/blast-ct` v2.1.0 (v2 multi-centre model, checkpoint 1, Apache-2.0; `models/blastct.manifest.json`)
@@ -282,6 +283,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/blastct` | `Apache-2.0` | `packages/blastct/LICENSE`, `packages/blastct/NOTICE` |
 | `packages/brain-extraction` | `Apache-2.0` | `packages/brain-extraction/LICENSE`, `packages/brain-extraction/NOTICE` |
 | `packages/brainqcnet` | `Apache-2.0` | `packages/brainqcnet/LICENSE`, `packages/brainqcnet/NOTICE` |
+| `packages/brats-preprocess` | `Apache-2.0` | `packages/brats-preprocess/LICENSE`, `packages/brats-preprocess/NOTICE` |
 | `packages/brkraw` | `GPL-3.0-only` | `packages/brkraw/LICENSE`, `packages/brkraw/NOTICE` |
 | `packages/browserqc` | `BSD-2-Clause` | `packages/browserqc/LICENSE`, `packages/browserqc/NOTICE` |
 | `packages/cellpose` | `BSD-3-Clause` | `packages/cellpose/LICENSE`, `packages/cellpose/NOTICE` |

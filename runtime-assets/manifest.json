@@ -370,9 +370,11 @@
           "source": "mindgrab/brainchop-mindgrab.wasm",
           "sha256": "09ec789785349e2fa73264d5ec6c35f25cd729bbef2ddbea6b515500408b7c64",
           "consumers": [
+            "aurora",
             "brain-extraction",
             "dwicorrect",
             "fastprep",
+            "gliomoda",
             "me-ica",
             "noddi"
           ]
@@ -384,10 +386,12 @@
           "sha256": "0242eea0cb0d0fe9f73983d88fc8e500c41e079724a3f5d137c273fc0670ed2a",
           "consumers": [
             "ants",
+            "aurora",
             "brain-extraction",
             "dwicorrect",
             "fastprep",
             "fireants",
+            "gliomoda",
             "greedy",
             "me-ica",
             "noddi",

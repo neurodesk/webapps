@@ -6,12 +6,29 @@ import { availableParallelism, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import { claimOutputDir } from '@neurodesk/node-drivers/output-dir';
-import { readVolume } from '@neurodesk/synthsr';
+import { validatePreprocessMode, validateSkullStripMethod } from '@neurodesk/brats-preprocess';
+import {
+  PREPROCESS_ASSETS,
+  backprojectProbabilitiesNode,
+  checkPreprocessAssets,
+  checkPreprocessRuntimes,
+  downloadPreprocessAssets,
+  preprocessForBratsNode,
+  readNativeNiftiNode,
+} from '@neurodesk/brats-preprocess/node';
 import packageJson from '../package.json' with { type: 'json' };
 import { MODELS, manifest, modelById } from './models.js';
-import { MODALITIES, modeFor, segmentGlioma } from './pipeline.js';
+import {
+  MODALITIES,
+  SEQUENCE_PRESETS,
+  assertRequestedSequences,
+  finalizeGlioModaSegmentation,
+  modeFor,
+  segmentGlioma,
+  validateSequencesOption,
+} from './pipeline.js';
 import { caseName, segmentationResults } from './results.js';
 
 process.env.ORT_DISABLE_TELEMETRY = '1';
@@ -32,6 +49,7 @@ export const BUNDLED_MODEL_IDS = Object.freeze([
   't1c-t2f-t1n-t2w',
 ]);
 export const BUNDLED_MODELS = Object.freeze(BUNDLED_MODEL_IDS.map((id) => modelById(id)));
+export { SEQUENCE_PRESETS, assertRequestedSequences, validateSequencesOption };
 
 const offlineDefault = () => process.env.NEURODESK_OFFLINE === '1';
 
@@ -51,7 +69,7 @@ export function defaultCacheDir() {
     process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
     'neurodesk',
     'gliomoda',
-    installedDigest(BUNDLED_MODELS).slice(0, 16),
+    installedDigest([...BUNDLED_MODELS, ...PREPROCESS_ASSETS]).slice(0, 16),
   );
 }
 
@@ -124,7 +142,8 @@ export async function downloadModels({ cacheDir = defaultCacheDir(), all = false
   for (const asset of list) {
     paths.push(await ensureAsset(asset, { cacheDir, offline: false, onProgress, signal }));
   }
-  return { cacheDir: resolve(cacheDir), assets: paths };
+  const preprocessPaths = await downloadPreprocessAssets({ cacheDir, onProgress, signal });
+  return { cacheDir: resolve(cacheDir), assets: [...paths, ...preprocessPaths] };
 }
 
 export async function checkInstallation({ cacheDir = defaultCacheDir(), threads } = {}) {
@@ -145,14 +164,22 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
   const models = [];
   for (const asset of BUNDLED_MODELS) {
     let ok = false;
+    let errorMessage = null;
     try {
       ok = await verifiedFile(join(dir, asset.filename), asset);
-    } catch {
+    } catch (error) {
       ok = false;
+      errorMessage = error instanceof Error ? error.message : String(error);
     }
-    models.push({ id: asset.id, filename: asset.filename, present: ok });
+    models.push({ id: asset.id, filename: asset.filename, present: ok, ...(errorMessage ? { error: errorMessage } : {}) });
   }
+  const preprocessAssets = await checkPreprocessAssets({ cacheDir: dir });
+  const preprocessRuntimes = await checkPreprocessRuntimes();
+  const ok = models.every((m) => m.present)
+    && preprocessAssets.every((a) => a.present)
+    && preprocessRuntimes.every((r) => r.present);
   return {
+    ok,
     app: 'gliomoda',
     version: packageJson.version,
     executable: process.execPath,
@@ -163,13 +190,28 @@ export async function checkInstallation({ cacheDir = defaultCacheDir(), threads 
     threads: intraOpNumThreads,
     cacheDir: dir,
     models,
+    preprocessAssets,
+    preprocessRuntimes,
   };
 }
 
-async function loadNifti(filePath) {
-  const raw = await readFile(resolve(filePath));
-  const bytes = raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
-  return readVolume(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+const ROLE_LABELS = Object.freeze({
+  t1c: 'T1c',
+  t2f: 'FLAIR',
+  t1n: 'T1',
+  t2w: 'T2',
+});
+
+async function loadNifti(filePath, role) {
+  const label = ROLE_LABELS[role] ?? String(role || 'input').toUpperCase();
+  let raw;
+  try {
+    raw = await readFile(resolve(filePath));
+  } catch (error) {
+    const code = error && typeof error === 'object' && typeof error.code === 'string' ? error.code : 'read error';
+    throw new Error(`${label}: could not read input file (${code}).`);
+  }
+  return readNativeNiftiNode(raw, label);
 }
 
 export async function runGlioModa({
@@ -177,6 +219,9 @@ export async function runGlioModa({
   outputDir,
   mirror = true,
   resEncL = false,
+  preprocess = 'auto',
+  skullStrip = 'synthstrip',
+  sequences = 'auto',
   threads,
   cacheDir = defaultCacheDir(),
   offline = offlineDefault(),
@@ -185,24 +230,43 @@ export async function runGlioModa({
   signal,
 }) {
   if (!outputDir) throw new Error('An output directory is required.');
+  validatePreprocessMode(preprocess);
+  validateSkullStripMethod(skullStrip);
+  const requestedSequences = validateSequencesOption(sequences);
   const supplied = Object.entries(inputs || {}).filter(([, p]) => Boolean(p));
   if (!supplied.length) throw new Error('At least one input sequence (t1c, t2f, t1n, or t2w) is required.');
+  const roles = supplied.map(([role]) => role);
+  assertRequestedSequences(roles, requestedSequences);
+  const model = selectModelForRoles(roles, { resEncL });
   const destDir = resolve(outputDir);
   const outputClaim = await claimOutputDir(destDir, { overwrite: true, tool: 'gliomoda' });
 
   try {
-    const roles = supplied.map(([role]) => role);
-    const model = selectModelForRoles(roles, { resEncL });
-
     const volumes = {};
     for (const [role, filePath] of supplied) {
       if (!model.channels.includes(role)) continue;
-      volumes[role] = await loadNifti(filePath);
+      volumes[role] = await loadNifti(filePath, role);
     }
 
     const modelPath = await ensureAsset(model, { cacheDir, offline, onProgress, signal });
     const numThreads = threads || Math.max(1, availableParallelism());
     const started = performance.now();
+
+    const prep = await preprocessForBratsNode({
+      volumes,
+      roles: model.channels,
+      mode: preprocess,
+      skullStrip,
+      threads: numThreads,
+      cacheDir,
+      offline,
+      onProgress: (_frac, message) => {
+        if (message) onProgress(message);
+      },
+      onLog: (message) => onProgress(message),
+      signal,
+    });
+
     const session = await ort.InferenceSession.create(modelPath, {
       executionProviders: ['cpu'],
       graphOptimizationLevel: 'all',
@@ -215,9 +279,10 @@ export async function runGlioModa({
       const inputName = session.inputNames[0];
       const outputName = session.outputNames[0];
       seg = await segmentGlioma({
-        volumes,
+        volumes: prep.volumes,
         model,
         mirror,
+        returnProbabilities: prep.preprocessed,
         signal,
         runPatch: async (patchData) => {
           const tensor = new ort.Tensor('float32', patchData, [1, model.channels.length, ...model.patch]);
@@ -234,14 +299,39 @@ export async function runGlioModa({
       await session.release();
     }
 
+    if (prep.preprocessed) onProgress('Mapping segmentation probabilities to native grid…');
+    const finalized = await finalizeGlioModaSegmentation({
+      seg,
+      prep,
+      model,
+      backprojectProbabilities: backprojectProbabilitiesNode,
+      signal,
+    });
+
     const label = caseName(supplied.map(([, p]) => basename(p)));
-    const results = segmentationResults(seg, label);
+    const results = segmentationResults(finalized, label);
 
     const elapsedSeconds = Number(((performance.now() - started) / 1000).toFixed(2));
     const summary = {
       model: model.id,
+      sequences: model.channels,
+      requested_sequences: requestedSequences,
       channels: model.channels,
       mirror,
+      preprocessed: prep.preprocessed,
+      centre_sequence: prep.centreRole,
+      skull_strip_method: prep.qc.skull_strip_method,
+      output_grid: prep.qc.output_grid,
+      ...(prep.preprocessed
+        ? {
+          brain_volume_ml: prep.qc.brain_volume_ml,
+          registration: prep.qc.registration,
+        }
+        : prep.qc.registration
+          ? { registration: prep.qc.registration }
+          : {}),
+      warnings: prep.qc.warnings,
+      notices: prep.qc.notices,
       whole_tumour_ml: Number((results.rows.find((r) => r.id === 'WT')?.ml ?? 0).toFixed(3)),
       tumour_core_ml: Number((results.rows.find((r) => r.id === 'TC')?.ml ?? 0).toFixed(3)),
       enhancing_tumour_ml: Number((results.rows.find((r) => r.id === 'ET')?.ml ?? 0).toFixed(3)),
@@ -249,17 +339,27 @@ export async function runGlioModa({
     };
 
     const segName = `${results.segmentation.name}.gz`;
+    const brainName = results.brainMask ? `${results.brainMask.name}.gz` : null;
     const tableName = results.table.name;
     const qcName = 'qc-report.json';
     await outputClaim.publish([
       { name: segName, data: gzipSync(results.segmentation.bytes) },
+      ...(brainName ? [{ name: brainName, data: gzipSync(results.brainMask.bytes) }] : []),
       { name: tableName, data: Buffer.from(results.table.text, 'utf8') },
       { name: qcName, data: Buffer.from(`${JSON.stringify(summary, null, 2)}\n`, 'utf8') },
     ]);
 
     const segPath = join(destDir, segName);
+    const brainPath = brainName ? join(destDir, brainName) : null;
     const tablePath = join(destDir, tableName);
     const qcPath = join(destDir, qcName);
+
+    const artifacts = [
+      { role: 'segmentation', path: segPath, mediaType: 'application/gzip' },
+      ...(brainPath ? [{ role: 'brain_mask', path: brainPath, mediaType: 'application/gzip' }] : []),
+      { role: 'volumes', path: tablePath, mediaType: 'text/tab-separated-values' },
+      { role: 'qc-report', path: qcPath, mediaType: 'application/json' },
+    ];
 
     if (reportPath) {
       const resolvedReport = resolve(reportPath);
@@ -268,18 +368,15 @@ export async function runGlioModa({
         schemaVersion: 1,
         app: 'gliomoda',
         operation: 'segment',
-        parameters: { mirror, resEncL, threads: numThreads },
+        parameters: { mirror, resEncL, preprocess, skullStrip, sequences: requestedSequences, threads: numThreads },
         summary,
-        artifacts: [
-          { role: 'segmentation', path: segPath, mediaType: 'application/gzip' },
-          { role: 'volumes', path: tablePath, mediaType: 'text/tab-separated-values' },
-          { role: 'qc-report', path: qcPath, mediaType: 'application/json' },
-        ],
+        artifacts,
       };
       await writeFile(resolvedReport, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
     }
 
-    return { outputDir: destDir, files: [segPath, tablePath, qcPath], summary };
+    const files = [segPath, ...(brainPath ? [brainPath] : []), tablePath, qcPath];
+    return { outputDir: destDir, files, summary };
   } finally {
     await outputClaim.release();
   }

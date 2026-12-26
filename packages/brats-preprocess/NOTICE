@@ -1,0 +1,46 @@
+@neurodesk/brats-preprocess
+Copyright 2026 Neurodesk contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This package implements BraTS/SRI24 native-space preprocessing and native-grid
+back-projection following BrainLesion/preprocessing (Apache-2.0,
+https://github.com/BrainLesion/preprocessing) using Neurodesk's existing tools:
+
+- Rigid registration and resampling: @neurodesk/greedy (Greedy, Apache-2.0,
+  Paul Yushkevich / PICSL, https://github.com/pyushkevich/greedy; see
+  packages/greedy/NOTICE)
+- Brain extraction:
+  - SynthStrip package code (@neurodesk/synthstrip): Apache-2.0 (JavaScript port
+    and runtime injection by Neurodesk).
+  - SynthStrip model weights (synthstrip-browser.onnx): Hoopes A, Mora JS, Dalca
+    AV, Fischl B, Hoffmann M, "SynthStrip: skull-stripping for any brain image,"
+    NeuroImage 260 (2022) 119474, https://doi.org/10.1016/j.neuroimage.2022.119474.
+    Original weights (synthstrip.1.pt) obtained from
+    https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/ (image
+    freesurfer/synthstrip@sha256:ebbc177221194371f16362513ace68312a22922bb581bdfa618ac7ff9c1d2c06),
+    offered upstream under MIT or CC BY 4.0 and redistributed here under CC BY 4.0
+    (https://creativecommons.org/licenses/by/4.0/).
+    Changes made: exported from PyTorch to ONNX by Neurodesk
+    (neurodesk/vesselboost-webapp scripts/convert_synthstrip.py) and algebraically
+    rewritten by Neurodesk (packages/synthstrip/scripts/prepare-browser-model.py)
+    to split decoder concatenation/convolution operations so browser intermediate
+    tensors stay below 2 GB without changing trained weights.
+  - MindGrab (@brainchop/core, MIT, Masoud et al., JOSS 2023)
+  - BET (@neurodesk/brain-extraction, QSM.rs Rust/WASM port by Ashley Stewart,
+    MIT, Smith 2002)
+- SRI24 atlas template (atlastImage.nii.gz from CBICA/CaPTk at commit
+  cce88180d3159546a057b32ca9b4172d3ee2624d):
+  Included unmodified as an independent asset alongside this software.
+  Verbatim header of CBICA/CaPTk/data/sri24/LICENSE at that commit:
+    "The SRI24 atlas is licensed under the terms of the
+      Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+    license (https://creativecommons.org/licenses/by-sa/3.0/; see full text
+    below).
+    In publications using the SRI24 atlas, please cite the following paper:
+      T. Rohlfing, N.M. Zahr, E.V. Sullivan, A. Pfefferbaum, "The SRI24
+      Multichannel Atlas of Normal Adult Human Brain Structure," Human
+      Brain Mapping, vol. 31, no. 5, pp. 798-819, 2010.
+      http://dx.doi.org/10.1002/hbm.20906"
+  Section 1 of CC BY-SA 3.0 states that "a work that constitutes a Collection
+  will not be considered an Adaptation for the purpose of this License."

@@ -1,7 +1,7 @@
 [
   {
     "id": "brats-met-00110",
-    "label": "Brain metastasis, T1c (BraTS-MET)",
+    "label": "Brain metastasis, atlas T1c (BraTS-MET)",
     "description": "Contrast-enhanced T1 (T1c) brain metastasis MRI, skull-stripped on the 240 × 240 × 155 1 mm SRI24 atlas grid (BraTS-MET-00110-000, redistributed in BrainLesion/AURORA under Apache-2.0 / BraTS-METS CC BY 4.0).",
     "expectedResult": "Two-region segmentation (label 1 peritumoral oedema, label 2 metastasis enhancing + necrosis), binary channel masks, lesion count and volume table.",
     "files": [
@@ -11,6 +11,21 @@
         "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/9ea32f6bb6fc9d4c9e4259e3125b9bec432073f1/aurora/examples/BraTS-MET-00110-000-t1c.nii.gz",
         "sha256": "60dea0229037efb7f51e8c61697013094375ad02e24c1924de54035d41d777fe",
         "bytes": 2137224
+      }
+    ]
+  },
+  {
+    "id": "beamster-a-038",
+    "label": "Brain metastases, native full-head T1c (BEAMSTER)",
+    "description": "Defaced skull-intact 3D post-contrast T1 MRI (BEAMSTER Dataset_A_038, Nohel et al., Scientific Data 2026, CC BY 4.0; cropped by Neurodesk from 512 × 512 × 250 radiotherapy FOV to 157 × 218 × 169 head bounding box preserving the RAS affine) with left frontoparietal lung metastases.",
+    "expectedResult": "Automatic rigid SRI24 alignment, SynthStrip skull stripping, native-grid brain mask, two-region metastasis segmentation, lesion count and native-grid volume table.",
+    "files": [
+      {
+        "role": "t1c",
+        "name": "BEAMSTER_A_038_T1c.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0aa9c90cc668a9367dc8c3d4721825543f7fb582/tumour-report/examples/BEAMSTER_A_038/BEAMSTER_A_038_T1c.nii.gz",
+        "sha256": "d381a15574371be0d3b93f40dc1e27f2d09b13ccae0a6c01c3a37858149ccce3",
+        "bytes": 4422271
       }
     ]
   }
