@@ -304,6 +304,18 @@ importers:
       '@neurodesk/aurora':
         specifier: workspace:*
         version: link:../../packages/aurora
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../../packages/brain-extraction
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../../packages/brats-preprocess
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -2253,9 +2265,21 @@ importers:
 
   apps/gliomoda:
     dependencies:
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../../packages/brain-extraction
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../../packages/brats-preprocess
       '@neurodesk/gliomoda':
         specifier: workspace:*
         version: link:../../packages/gliomoda
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../../packages/synthsr
@@ -5807,6 +5831,9 @@ importers:
 
   packages/aurora:
     dependencies:
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../brats-preprocess
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
@@ -5929,6 +5956,33 @@ importers:
 
   packages/brainqcnet:
     dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
+
+  packages/brats-preprocess:
+    dependencies:
+      '@brainchop/core':
+        specifier: 1.0.0
+        version: 1.0.0
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../brain-extraction
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../greedy
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
+      '@neurodesk/synthsr':
+        specifier: workspace:*
+        version: link:../synthsr
+      '@neurodesk/synthstrip':
+        specifier: workspace:*
+        version: link:../synthstrip
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6359,12 +6413,18 @@ importers:
 
   packages/gliomoda:
     dependencies:
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../brats-preprocess
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0

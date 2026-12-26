@@ -5,17 +5,17 @@ import { selectExample } from './load-example.mjs';
 export const genomicsStudies = {
   'block-map': {
     id: 'yeast-scer-spar-synteny',
-    status: 'Synteny ready · 993 blocks',
+    status: 'Synteny ready · 994 blocks',
     views: ['Synteny Ribbons', 'Blocks'],
     report: 'Spar_chr1',
     summary: {
-      validLines: 1138, keptBlocks: 993, queryContigs: 16, targetContigs: 16,
-      weightedIdentity: 86.839, inversionPct: 4.95, totalBlockBp: 10265889,
+      validLines: 1138, keptBlocks: 994, queryContigs: 16, targetContigs: 16,
+      weightedIdentity: 86.839, inversionPct: 4.97, totalBlockBp: 10267724,
     },
     exports: { blocksTsv: ['Spar_chr1\t220177\t6444\t8174\t+\tScer_chr1\t230218\t7290\t'] },
     checkRows(rows) {
-      assert.equal(rows.length, 993);
-      assert.equal(rows.filter(row => row.split('\t')[4] === '-').length, 67);
+      assert.equal(rows.length, 994);
+      assert.equal(rows.filter(row => row.split('\t')[4] === '-').length, 68);
     },
   },
   'cell-atlas': {

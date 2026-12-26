@@ -2575,6 +2575,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "deface",
+          "label": "Deface"
+        },
         "pride": {
           "packageId": "deface",
           "label": "Deface",
@@ -4304,6 +4308,10 @@
       ],
       "containers": [],
       "scanners": {
+        "openrecon": {
+          "recipe": "sdc",
+          "label": "EPIDistortionCorrection"
+        },
         "pride": {
           "packageId": "sdc",
           "label": "SDC (PyHySCO)",

@@ -233,6 +233,7 @@ export function buildQaReportJson({
   diffSnr = null,
   rawDiffSnr = null,
   vendorComparisons = [],
+  templateSimilarity = null,
   warnings = [],
 }) {
   return JSON.stringify(
@@ -257,6 +258,7 @@ export function buildQaReportJson({
         referenceTemperatureC,
         detectedAdcUnit: analytics?.temperature?.detectedUnit || null,
         dwiPreprocessing,
+        templateSimilarity,
       },
       phantom,
       warnings,

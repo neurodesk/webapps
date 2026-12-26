@@ -2,6 +2,8 @@ import { readBoundedText } from '@neurodesk/genomics-core/io';
 import {
   complementIntervals,
   computeJaccard,
+  harmonizeChromBounds,
+  harmonizeTrackChroms,
   intersectIntervals,
   mergeIntervals,
   parseGenomeBounds,
@@ -75,21 +77,33 @@ self.onmessage = async (event) => {
     const mergeDistance = Number(options?.mergeDistance) || 0;
     const minOverlapBp = Number(options?.minOverlapBp) || 1;
 
+    let trackBIntervals = parsedB ? parsedB.intervals : [];
+    if (needsB && parsedA.intervals.length > 0 && trackBIntervals.length > 0) {
+      const harmonized = harmonizeTrackChroms(parsedA.intervals, trackBIntervals);
+      trackBIntervals = harmonized.trackB;
+      warnings.push(...harmonized.warnings);
+    }
+
     let intervals = [];
     let jaccard = null;
     let truncatedOutput = false;
     if (op === 'merge') {
       intervals = mergeIntervals(parsedA.intervals, { mergeDistance, strandSpecific });
     } else if (op === 'complement') {
+      let effectiveBounds = parsedA.chromBounds;
       if (!genomeBounds) {
         warnings.push('Complement computed over observed spans (0 to each contig\'s maximum feature end). Supply a 2-column .genome/.fai file in the secondary input for full chromosome lengths.');
+      } else {
+        const harmonizedBounds = harmonizeChromBounds(parsedA.intervals, genomeBounds);
+        effectiveBounds = harmonizedBounds.chromBounds;
+        warnings.push(...harmonizedBounds.warnings);
       }
-      intervals = complementIntervals(parsedA.intervals, { chromBounds: genomeBounds || parsedA.chromBounds });
+      intervals = complementIntervals(parsedA.intervals, { chromBounds: effectiveBounds, matchChrPrefix: false });
     } else if (op === 'subtract') {
-      intervals = subtractIntervals(parsedA.intervals, parsedB.intervals, { strandSpecific });
-      jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, { strandSpecific, maxOutput: 0 });
+      intervals = subtractIntervals(parsedA.intervals, trackBIntervals, { strandSpecific });
+      jaccard = computeJaccard(parsedA.intervals, trackBIntervals, { strandSpecific, maxOutput: 0 });
     } else if (op === 'jaccard') {
-      jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, {
+      jaccard = computeJaccard(parsedA.intervals, trackBIntervals, {
         strandSpecific,
         maxOutput: 250_000,
         onTruncate: (cap) => {
@@ -99,7 +113,7 @@ self.onmessage = async (event) => {
       });
       intervals = jaccard.intersections;
     } else {
-      intervals = intersectIntervals(parsedA.intervals, parsedB.intervals, {
+      intervals = intersectIntervals(parsedA.intervals, trackBIntervals, {
         strandSpecific,
         minOverlapBp,
         onTruncate: (cap) => {
@@ -107,12 +121,12 @@ self.onmessage = async (event) => {
           warnings.push(`Intersection exceeded ${cap.toLocaleString()} intervals; output capped to protect browser memory.`);
         },
       });
-      jaccard = computeJaccard(parsedA.intervals, parsedB.intervals, { strandSpecific });
+      jaccard = computeJaccard(parsedA.intervals, trackBIntervals, { strandSpecific });
     }
 
     const byChrom = summarizeIntervalsByChrom(
       parsedA.intervals,
-      parsedB ? parsedB.intervals : [],
+      parsedB ? trackBIntervals : [],
       intervals,
       { strandSpecific },
     );

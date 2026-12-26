@@ -113,7 +113,7 @@ export function assignSequences(names) {
       unnamed.push(name);
       continue;
     }
-    if (assigned[role]) throw new Error(`${assigned[role]} and ${name} are both ${SEQUENCES.find((s) => s.role === role).label} images.`);
+    if (assigned[role]) throw new Error(`Multiple selected files are both ${SEQUENCES.find((s) => s.role === role).label} images.`);
     assigned[role] = name;
   }
   for (const { role } of SEQUENCES) {

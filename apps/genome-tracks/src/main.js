@@ -17,7 +17,7 @@ import { parseBamHeader, parseBigWigHeader, parseVcfContigLengths, sameChromName
 import { bindCanvasHoverInspector, canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";
 import { drawGenomeTracks } from "@neurodesk/genomics-core/plots-wave2";
 import { MAX_VIEWER_PREVIEW_BYTES, createInputPreviewController, renderTracksPreviewResult } from "@neurodesk/genomics-core/preview";
-import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
+import { buildProvenanceReport, escapeHtml, formatStatusWithNotice, renderDataTable, renderStatCards } from "@neurodesk/genomics-core/report";
 import { createGenomicsRunController, createHandoffActions } from "@neurodesk/genomics-core/runner";
 import workerUrl from "./worker.js?worker&url";
 import examples from "../examples.json";
@@ -200,13 +200,19 @@ function renderActiveView() {
 
   const span = activeRegion.end - activeRegion.start;
   $("viewerPrimary").textContent = `${activeRegion.chrom}:${(activeRegion.start + 1).toLocaleString()}-${activeRegion.end.toLocaleString()} (${span.toLocaleString()} bp)`;
-  $("viewerSecondary").textContent = `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+  $("viewerSecondary").textContent = formatStatusWithNotice(
+    `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`,
+    result.warnings,
+  );
 }
 
 function currentIdleSecondary() {
   if (currentRun?.result) {
     const { result } = currentRun;
-    return `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`;
+    return formatStatusWithNotice(
+      `${result.tracks.length} tracks · ${result.tracks.map((t) => t.format.toUpperCase()).join(" + ")}`,
+      result.warnings,
+    );
   }
   if (preview.hasPreview()) {
     const pv = preview.getState();
@@ -497,7 +503,10 @@ async function runAnalysis(externalSignal, overrideParams) {
     handoffActions.render();
     $("outputSection").open = true;
 
-    const doneMsg = `Tracks ready · ${result.tracks.length} tracks · ${feats.length} features in view`;
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
+    const doneMsg = formatStatusWithNotice(`Tracks ready · ${result.tracks.length} tracks · ${feats.length} features in view`, result.warnings);
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

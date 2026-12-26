@@ -29,7 +29,7 @@ import { homedir } from 'node:os';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { SHELL_COMPONENTS } from './lib/standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS } from './lib/standalone.mjs';
 
 const args = process.argv.slice(2);
 function flagValue(name, fallback) {
@@ -281,7 +281,7 @@ const SHELL_FILES = new Map([
   ['/fonts/inter.woff2', 'site/fonts/inter.woff2'],
   // The Standalone action's data and modules, as stageStandaloneAssets copies them.
   ['/standalone.json', 'registry/standalone.json'],
-  ...SHELL_COMPONENTS.map(name => [`/shell-adapters/components/${name}`, `packages/components/src/${name}`]),
+  ...[...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS].map(name => [`/shell-adapters/components/${name}`, `packages/components/src/${name}`]),
 ]);
 
 function sendText(req, res, body, type) {
