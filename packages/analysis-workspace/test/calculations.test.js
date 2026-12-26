@@ -249,3 +249,35 @@ test("volume and series assume mm when xyzt_units=0, opt into single-slice and N
   assert.ok(!(await outImplicit.results.provenance.file.text()).includes("implicit_u0.nii"));
   assert.deepEqual(outImplicit.provenance.warnings, ["Spatial units unspecified (xyzt_units=0); assumed millimetres."]);
 });
+
+test("processFiles defines non-enumerable inputs.userOrderedRoles before calling analyze", async () => {
+  const contract = {
+    operations: {
+      analyze: {
+        description: "Ordered visits",
+        inputs: { tables: { description: "Tables", minimum: 1, maximum: 4 } },
+        parameters: {},
+        artifacts: {
+          metrics: { mediaType: "text/csv", minimum: 1 },
+          provenance: { mediaType: "application/json", minimum: 1 },
+        },
+      },
+    },
+  };
+  let seenOrderedRoles = null;
+  let seenEnumerableKeys = null;
+  await processFiles(
+    { id: "order-test", version: "0.1.0" },
+    contract,
+    async (inputs) => {
+      seenOrderedRoles = inputs.userOrderedRoles;
+      seenEnumerableKeys = Object.keys(inputs);
+      return { tables: { metrics: { title: "Metrics", columns: ["v"], rows: [[1]] } } };
+    },
+    { tables: [new File(["a\n1\n"], "v2.csv"), new File(["a\n2\n"], "v1.csv")] },
+    {},
+    { userOrderedRoles: ["tables"] }
+  );
+  assert.deepEqual(seenOrderedRoles, ["tables"]);
+  assert.deepEqual(seenEnumerableKeys, ["tables"]);
+});
