@@ -310,3 +310,59 @@ test('deface warns on missing orientation, already-defaced scans, excessive eras
   const obliqueHeadCheck = await defacePipeline.inspectDefaceResult(obliqueHeadIn, obliqueHeadOut, 'allineate');
   assert.deepEqual(obliqueHeadCheck.warnings, []);
 });
+
+test('deface Otsu sampling uses a stride coprime to power-of-two dimensions (256x256xn, 512x512xn, and small volumes)', async () => {
+  const makeUint8Nifti = (dims, fill) => {
+    const n = dims[0] * dims[1] * dims[2];
+    const bytes = new Uint8Array(352 + n);
+    const view = new DataView(bytes.buffer);
+    view.setInt32(0, 348, true);
+    view.setInt16(40, 3, true);
+    view.setInt16(42, dims[0], true);
+    view.setInt16(44, dims[1], true);
+    view.setInt16(46, dims[2], true);
+    view.setInt16(70, 2, true);
+    view.setInt16(72, 8, true);
+    view.setFloat32(76, 1, true);
+    view.setFloat32(80, 1, true);
+    view.setFloat32(84, 1, true);
+    view.setFloat32(88, 1, true);
+    view.setFloat32(108, 352, true);
+    view.setFloat32(112, 1, true);
+    view.setInt16(254, 1, true);
+    view.setFloat32(280, 1, true);
+    view.setFloat32(300, 1, true);
+    view.setFloat32(320, 1, true);
+    bytes.set([0x6e, 0x2b, 0x31, 0], 344);
+    fill(bytes.subarray(352), dims);
+    return bytes;
+  };
+
+  for (const dims of [[256, 256, 256], [512, 512, 64], [12, 12, 12]]) {
+    const [nx, ny, nz] = dims;
+    const total = nx * ny * nz;
+    const tissueTarget = Math.floor(total * 0.18);
+    const eraseTarget = Math.floor(tissueTarget * 0.8);
+    const noiseTarget = Math.floor(total * 0.30);
+    const src = makeUint8Nifti(dims, (vox) => {
+      let t = 0;
+      let b = 0;
+      for (let i = 0; i < total; i++) {
+        if (i % nx === 0) { vox[i] = 0; continue; }
+        if (t < tissueTarget) { vox[i] = 200; t++; }
+        else if (b < noiseTarget) { vox[i] = 5; b++; }
+      }
+    });
+    const dst = new Uint8Array(src);
+    const outVox = dst.subarray(352);
+    let erased = 0;
+    for (let i = 0; i < total && erased < eraseTarget; i++) {
+      if (outVox[i] === 200) { outVox[i] = 0; erased++; }
+    }
+    const res = await defacePipeline.inspectDefaceResult(src, dst, 'allineate');
+    assert.ok(
+      res.warnings.some((w) => /foreground tissue.*removed/i.test(w)),
+      `expected excessive removal warning for ${dims.join('x')}, got ${JSON.stringify(res)}`,
+    );
+  }
+});

@@ -320,8 +320,8 @@ export async function sanitizeNiftiNonFinite(bytes, options = {}) {
     return { bytes, nonFiniteCount: 0 };
   }
 
-  // `raw` is already a fresh buffer when decompressed; copy only when input was uncompressed.
-  const out = gzipped ? raw : raw.slice();
+  // `raw` is already a fresh buffer when decompressed; copy via new Uint8Array so Node Buffer inputs are never mutated in place.
+  const out = gzipped ? raw : new Uint8Array(raw);
   const outAligned = parsed.littleEndian === NATIVE_LITTLE_ENDIAN && (out.byteOffset + voxOffset) % elemBytes === 0;
   if (outAligned) {
     const outTyped = elemBytes === 8

@@ -446,7 +446,8 @@ async function extractBrain(parameters, { signal, progress: reportProgress = () 
   const cancelled = resetOutputs();
   const backend = parameters?.backend ?? 'auto';
   const opening = Number.isInteger(parameters?.opening) ? parameters.opening : DEFAULT_OPENING_RADIUS;
-  const job = start('running', { inputs: { image: source }, parameters: { backend, opening } }, 'Starting Brainchomp…');
+  const effectiveAllowLargeFov = Boolean(parameters?.allowLargeFov ?? allowLargeFov);
+  const job = start('running', { inputs: { image: source }, parameters: { backend, opening, allowLargeFov: effectiveAllowLargeFov } }, 'Starting Brainchomp…');
   const names = outputNames(source.name);
   const abort = () => cancel();
   signal?.addEventListener('abort', abort, { once: true });
@@ -516,7 +517,7 @@ async function extractBrain(parameters, { signal, progress: reportProgress = () 
         };
         job.worker.onerror = event => fail(new Error(event.message || 'The Brainchomp worker failed. Reload and try again.'));
         const assetPath = new URL('brainchomp/', new URL(import.meta.env.BASE_URL, location.href)).href;
-        job.worker.postMessage({ file: source, backend, opening, allowLargeFov, assetPath });
+        job.worker.postMessage({ file: source, backend, opening, allowLargeFov: effectiveAllowLargeFov, assetPath });
       } catch (error) { fail(error); }
     });
   } finally {
