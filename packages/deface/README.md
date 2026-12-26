@@ -51,7 +51,8 @@ The limits come from 22 T1w, T2w and PD heads of adults (IXI), whole, cut off, t
 one eye moved. The check is an estimate. Movement, or a head that is tilted far back, can still
 leave a part of an eye or, in rare cases, all of it. Look at every image before you share it. `--skip-face-check` writes the result without the check.
 GE SIGNA Works and Philips PRIDE run this command and always check. The web apps
-do not: they show the result for review.
+never refuse a result: they show it for review, and warn when the amount of removed tissue is
+implausible or the header has no orientation. The command line prints these warnings too.
 
 ### Runtimes
 
