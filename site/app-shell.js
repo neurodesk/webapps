@@ -249,12 +249,16 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     return '<h3>Local folders</h3><p>Mounting a folder keeps files on your device and never uploads them. Folders open read-only unless you explicitly save results to them. Remembering a folder across reloads is opt-in and stores a browser handle on this catalogue origin for its apps; use Forget to remove it. Apps that use a compute server still follow their own execution policy for files you open.</p>';
   }
 
-  // What a browser AI agent can read through the app's WebMCP tools: shared, so it closes every
-  // Privacy dialog, the app's own included.
-  function agentPrivacyHtml() {
+  // What a browser AI agent can read through the app's WebMCP tools, plus the
+  // shared hosting analytics disclosure for apps whose own Privacy dialog omits
+  // it: shared, so it closes every Privacy dialog, the app's own included.
+  function agentPrivacyHtml({ includeAnalytics = false } = {}) {
+    const analyticsPrivacy = includeAnalytics && !document.documentElement.hasAttribute('data-neurodesk-offline')
+      ? `<h3>Analytics</h3><p>The ${escapeHtml(metadata.brandName)} hosting layer records page views only with Google Analytics and sends no custom events. Google Analytics sets cookies to recognise your browser on later visits. It is not loaded when Do Not Track or Global Privacy Control is enabled, and never receives your files or results.</p>`
+      : '';
     const localMountsPrivacy = localMountsPrivacyHtml();
     const agents = information?.shared?.agents;
-    if (!agents && !localMountsPrivacy) return '';
+    if (!agents && !localMountsPrivacy && !analyticsPrivacy) return '';
     const resultPrivacy = information?.resultTargets?.length
       ? '<h3>Opening a result in another webapp</h3><p>Only the file you choose passes to the other app on this site. Your browser stores it locally during the transfer. The receiving app removes the stored copy after reading it. An unclaimed transfer expires after two minutes and is cleared on a later visit.</p>'
       : '';
@@ -263,6 +267,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
       : '';
     const agentBlock = agents ? `<h3>AI agents in your browser</h3><p>${escapeHtml(agents)}</p>` : '';
     return `<section class="nd-app-info" data-neurodesk-app-info="privacy">`
+      + analyticsPrivacy
       + recentPrivacy
       + resultPrivacy
       + localMountsPrivacy
@@ -314,7 +319,10 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
         || `<p>Please cite the scientific software, methods, and models used in your analysis. App-specific citation details are available in the documentation and source repository.</p>`;
     }
     const appPrivacy = information?.privacy ? `<p>${escapeHtml(information.privacy)}</p>` : '';
-    return `<p>Imaging files are processed in your browser unless the app clearly states otherwise. The ${escapeHtml(metadata.brandName)} hosting layer records page views only and sends no custom events. It makes no analytics request when Do Not Track or Global Privacy Control is enabled, and never sends your loaded imaging data to Google Analytics.</p>${appPrivacy}${agentPrivacyHtml()}`;
+    const hostingAnalytics = document.documentElement.hasAttribute('data-neurodesk-offline')
+      ? ''
+      : ` The ${escapeHtml(metadata.brandName)} hosting layer records page views only and sends no custom events. It makes no analytics request when Do Not Track or Global Privacy Control is enabled, and never sends your loaded imaging data to Google Analytics. Google Analytics sets cookies to recognise your browser on later visits.`;
+    return `<p>Imaging files are processed in your browser unless the app clearly states otherwise.${hostingAnalytics}</p>${appPrivacy}${agentPrivacyHtml()}`;
   }
 
   function openFallbackDialog(kind) {
@@ -349,7 +357,12 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
 
   const openDialogSelector = 'dialog[open], .modal-overlay.active .modal, .nd-modal-overlay.active .nd-modal, [role="dialog"]:not([hidden])';
 
-  const sharedBlocks = { about: aboutInformationHtml, privacy: agentPrivacyHtml };
+  const sharedBlocks = {
+    about: aboutInformationHtml,
+    privacy: (bodyText = '') => agentPrivacyHtml({
+      includeAnalytics: !/\b(?:google analytics|page[- ]?views?|site analytics)\b/i.test(bodyText),
+    }),
+  };
 
   // After an app opens its own About or Privacy dialog, append the shared block so the
   // packages, builder, ecosystem and agent statements appear in every app.
@@ -362,7 +375,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     if (dialog.querySelector(`[data-neurodesk-app-info="${kind}"]`)) return;
     const body = dialog.querySelector('.modal-body, .nd-dialog-body, .nd-modal-body, .dialog-body, [data-dialog-body], .nd-app-dialog__panel') || dialog;
     const section = document.createElement('div');
-    section.innerHTML = sharedBlocks[kind]();
+    section.innerHTML = sharedBlocks[kind](body.textContent || '');
     if (section.firstElementChild) body.append(section.firstElementChild);
   }
 

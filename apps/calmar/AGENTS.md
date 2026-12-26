@@ -26,7 +26,7 @@ other filesystem errors must remain visible rather than trigger a download.
 
 - Pin dependency versions through pnpm workspace manifests and `pnpm-lock.yaml`. Do not use npm/latest or add a package-lock.
 - `web/index.html` loads no script from another host. NiiVue is `wasm/niivue.umd.js`, fetched and checksummed by `prebuild` and `web/setup.sh` through the `niivue-umd` pin in `runtime-assets/manifest.json`; a failed CDN script is skipped and the app then starts without `niivue`. Move that pin to change the NiiVue version; `test:html` and `e2e/startup.spec.js` hold this.
-- Google Analytics is injected by the monorepo's shared hosting shell, never by `web/index.html`. The shared bootstrap uses measurement ID `G-4Z9774J59Y`, sends automatic page views only, and makes no Google request when Do Not Track or Global Privacy Control is enabled. Do not add app-local analytics or custom events carrying filenames, patient image metadata, voxel values, masks, screenshots, generated outputs, free text, or analysis results. Keep `scripts/test_index_html.mjs` and the privacy modal aligned if analytics changes.
+- Google Analytics is injected by the monorepo's shared hosting shell, never by `web/index.html`. The shared bootstrap uses measurement ID `G-4Z9774J59Y`, sends automatic page views only, sets cookies to recognise returning browsers, and makes no Google request when Do Not Track or Global Privacy Control is enabled. Do not add app-local analytics or custom events carrying filenames, patient image metadata, voxel values, masks, screenshots, generated outputs, free text, or analysis results. Keep `scripts/test_index_html.mjs` and the privacy modal aligned if analytics changes.
 
 ## Architecture
 

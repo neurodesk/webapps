@@ -16,7 +16,7 @@ import { createPacsPanel } from "../vendor/webapp-components/src/elements/pacs-p
 // Parses NIfTI in JS (nifti.js), runs the WASM core in a Web Worker, previews
 // with a self-contained canvas viewer, and offers client-side downloads. Your
 // images/results never leave the tab (the hosted page loads GA4, which sees
-// anonymous page views only).
+// page views only and sets cookies).
 import { readNifti, voxelGrid, writeNiftiF32, writeNiftiGz } from "../vendor/easy-mp2rage/src/nifti.js";
 import { sameVoxelGrid } from "../vendor/webapp-components/src/file-io/NiftiUtils.js";
 import {

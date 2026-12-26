@@ -947,13 +947,74 @@ test('the shell Privacy dialog adds the app\'s own network statement from the re
   assert.match(privacy, /32 MiB of image slices from public DANDI and NextBrain/);
 });
 
-test('upstream privacy texts name the analytics this site loads, and its cookies', async () => {
-  // The upstream sites use Cloudflare Web Analytics; a sync must not bring that statement back.
-  for (const file of ['apps/qsmbly/index.html', 'apps/qsmbly/README.md', 'apps/dicompare/src/components/common/PrivacyModal.tsx']) {
+function extractTaggedBlocks(html, tag, idPattern) {
+  const openRe = new RegExp(`<${tag}\\b[^>]*\\bid=["'](?:${idPattern})["'][^>]*>`, 'gi');
+  const results = [];
+  for (const match of html.matchAll(openRe)) {
+    const tokenRe = new RegExp(`<(\\/?)${tag}\\b`, 'gi');
+    tokenRe.lastIndex = match.index + match[0].length;
+    let depth = 1;
+    let token;
+    while ((token = tokenRe.exec(html)) && depth > 0) {
+      depth += token[1] ? -1 : 1;
+      if (depth === 0) {
+        const end = html.indexOf('>', token.index) + 1;
+        results.push(html.slice(match.index, end));
+      }
+    }
+  }
+  return results;
+}
+
+const ANALYTICS_MENTION = /\b(?:page[- ]?views?|google analytics|site analytics)\b/i;
+
+test('every Privacy text naming page views or Google Analytics also discloses cookies', async () => {
+  // Upstream sites used Cloudflare Web Analytics; a sync must not bring that statement back.
+  for (const file of [
+    'apps/qsmbly/index.html',
+    'apps/qsmbly/README.md',
+    'apps/dicompare/src/components/common/PrivacyModal.tsx',
+    'apps/seedseg/web/index.html',
+  ]) {
     const text = await readFile(join(repoRoot, file), 'utf8');
     assert.match(text, /Google Analytics[\s\S]{1,500}\bsets\s+cookies/, file);
     assert.doesNotMatch(text, /Cloudflare Web Analytics|cloudflareinsights|sets no cookies|not use cookies/i, file);
   }
+
+  // Catalogue-wide check across every registered app's own Privacy dialog markup and registry text.
+  const checked = [];
+  for (const app of registry.apps) {
+    const sources = [];
+    const registryPrivacy = information.apps[app.id]?.privacy;
+    if (registryPrivacy) sources.push({ label: `registry/app-information.yml:${app.id}.privacy`, text: registryPrivacy });
+    for (const rel of ['index.html', 'web/index.html', 'src/components/common/PrivacyModal.tsx']) {
+      let raw;
+      try { raw = await readFile(join(repoRoot, 'apps', app.id, rel), 'utf8'); } catch { continue; }
+      const blocks = rel.endsWith('.tsx')
+        ? [raw]
+        : [
+            ...extractTaggedBlocks(raw, 'template', 'privacyContent|privacyTemplate'),
+            ...extractTaggedBlocks(raw, 'div', 'privacyModal'),
+            ...extractTaggedBlocks(raw, 'dialog', 'privacyDialog'),
+          ];
+      for (const block of blocks) {
+        const text = block.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        sources.push({ label: `apps/${app.id}/${rel}`, text });
+      }
+    }
+    for (const { label, text } of sources) {
+      if (!ANALYTICS_MENTION.test(text)) continue;
+      checked.push(label);
+      assert.match(text, /Google Analytics/, `${label} must name Google Analytics`);
+      assert.match(text, /\bsets\s+cookies\b/i, `${label} must state that Google Analytics sets cookies`);
+      assert.doesNotMatch(
+        text,
+        /\banonymous\s+page[- ]?views?\b|Cloudflare Web Analytics|sets no cookies|not use cookies/i,
+        `${label} must not claim anonymous page views, no cookies, or Cloudflare Web Analytics`,
+      );
+    }
+  }
+  assert.ok(checked.length >= 12, `expected at least 12 privacy texts naming analytics, found ${checked.length}`);
 });
 
 test('every Privacy dialog, the app\'s own included, ends with what a browser AI agent can read', async () => {
@@ -1078,7 +1139,9 @@ test('a hosted site offers handoffs only to the apps it serves', () => {
 test('the shell names the hosting catalogue in its Privacy text and More Apps link', async () => {
   const neurodesk = await mountShell('syncro');
   neurodesk.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
-  assert.match(neurodesk.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent, /The Neurodesk hosting layer records page views only/);
+  const neuroPrivacy = neurodesk.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent;
+  assert.match(neuroPrivacy, /The Neurodesk hosting layer records page views only/);
+  assert.match(neuroPrivacy, /Google Analytics sets cookies to recognise your browser on later visits/);
   assert.ok(neurodesk.document.querySelector('.nd-app-bar a[title="More Neurodesk web apps"]'));
 
   const sciget = await mountAppShell({
@@ -1093,12 +1156,50 @@ test('the shell names the hosting catalogue in its Privacy text and More Apps li
   sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const privacy = sciget.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent;
   assert.match(privacy, /The SciGet hosting layer records page views only/);
+  assert.match(privacy, /Google Analytics sets cookies to recognise your browser on later visits/);
   assert.match(privacy, /Only the file you choose passes to the other app on this site/);
   assert.match(privacy, /unclaimed transfer expires after two minutes/);
   assert.doesNotMatch(privacy, /Neurodesk hosting/);
   assert.ok(sciget.document.querySelector('.nd-app-bar a[title="More MSK web apps"]'));
   const cite = (sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="cite"]').click(), sciget.document.querySelector('.nd-app-dialog[data-dialog="cite"]').textContent);
   assert.match(cite, /Neurodesk \(\d{4}\)\. /, 'the citation keeps its factual Neurodesk attribution');
+});
+
+test('the shell appends the analytics and cookie notice to app Privacy dialogs that omit analytics, unless offline', async () => {
+  const plain = await mountShell('brain-extraction', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>Images are processed locally.</p></div></div></div>`);
+  plain.document.getElementById('openPrivacy').addEventListener('click', () => {
+    plain.document.getElementById('privacyModal').classList.add('active');
+  });
+  plain.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const plainBlock = plain.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.match(plainBlock, /The Neurodesk hosting layer records page views only with Google Analytics/);
+  assert.match(plainBlock, /Google Analytics sets cookies to recognise your browser on later visits/);
+
+  const alreadyDisclosed = await mountShell('qsmbly', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>The website counts page views with Google Analytics. It sets cookies to recognise your browser on later visits.</p></div></div></div>`);
+  alreadyDisclosed.document.getElementById('openPrivacy').addEventListener('click', () => {
+    alreadyDisclosed.document.getElementById('privacyModal').classList.add('active');
+  });
+  alreadyDisclosed.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const disclosedBlock = alreadyDisclosed.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.doesNotMatch(disclosedBlock, /Google Analytics/, 'does not duplicate analytics notice when app already states it');
+
+  const offline = await mountShell('brain-extraction', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>Images are processed locally.</p></div></div></div>`);
+  offline.document.documentElement.setAttribute('data-neurodesk-offline', '');
+  offline.document.getElementById('openPrivacy').addEventListener('click', () => {
+    offline.document.getElementById('privacyModal').classList.add('active');
+  });
+  offline.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const offlineBlock = offline.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.doesNotMatch(offlineBlock, /Google Analytics/, 'offline desktop suite omits hosted analytics notice');
 });
 
 test('PET Kinetics cites SRTM, Gunn BFM, SRTM2, Logan, Patlak, dcm2niix, and Cimbi', () => {
