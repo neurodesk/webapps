@@ -475,6 +475,94 @@ test('float UNI (-0.5..0.5 and 0..1 with overshoot) and resampled 0..4095 UNI ma
       }
     }
   }
+
+  // Exact cubic B-spline (order 3) separable 0.5-voxel shift on a masked 3D sphere reproduces
+  // SPM / scipy / ANTs cubic B-spline negative rim voxels (~6-10% of non-zero foreground).
+  const bsplinePrefilter1d = (line) => {
+    const n = line.length;
+    const z1 = Math.sqrt(3) - 2;
+    const c = Float64Array.from(line, (v) => v * 6);
+    let sum = c[0];
+    let zk = z1;
+    for (let k = 1; k < n && Math.abs(zk) > 1e-12; k += 1) {
+      sum += zk * c[k];
+      zk *= z1;
+    }
+    c[0] = sum;
+    for (let k = 1; k < n; k += 1) c[k] += z1 * c[k - 1];
+    c[n - 1] = (z1 / (z1 * z1 - 1)) * (c[n - 1] + z1 * c[n - 2]);
+    for (let k = n - 2; k >= 0; k -= 1) c[k] = z1 * (c[k + 1] - c[k]);
+    return c;
+  };
+  const shiftBsplineHalf1d = (line) => {
+    const n = line.length;
+    const c = bsplinePrefilter1d(line);
+    const out = new Float64Array(n);
+    const at = (idx) => c[Math.max(0, Math.min(n - 1, idx))];
+    // Cubic B-spline basis at t = 0.5: [1/48, 23/48, 23/48, 1/48].
+    for (let i = 0; i < n; i += 1) {
+      out[i] = (at(i - 1) + 23 * at(i) + 23 * at(i + 1) + at(i + 2)) / 48;
+    }
+    return out;
+  };
+  const N = 48;
+  const sphere = new Float64Array(N * N * N);
+  for (let z = 0; z < N; z += 1) {
+    for (let y = 0; y < N; y += 1) {
+      for (let x = 0; x < N; x += 1) {
+        const d2 = (x - 24) ** 2 + (y - 24) ** 2 + (z - 24) ** 2;
+        if (d2 <= 14 * 14) {
+          sphere[x + y * N + z * N * N] = 1800 + ((x * 37 + y * 17 + z * 13) % 1900);
+        }
+      }
+    }
+  }
+  const tmp1 = new Float64Array(sphere.length);
+  const tmp2 = new Float64Array(sphere.length);
+  const shifted = new Float64Array(sphere.length);
+  const row = new Float64Array(N);
+  for (let z = 0; z < N; z += 1) {
+    for (let y = 0; y < N; y += 1) {
+      for (let x = 0; x < N; x += 1) row[x] = sphere[x + y * N + z * N * N];
+      const s = shiftBsplineHalf1d(row);
+      for (let x = 0; x < N; x += 1) tmp1[x + y * N + z * N * N] = s[x];
+    }
+  }
+  for (let z = 0; z < N; z += 1) {
+    for (let x = 0; x < N; x += 1) {
+      for (let y = 0; y < N; y += 1) row[y] = tmp1[x + y * N + z * N * N];
+      const s = shiftBsplineHalf1d(row);
+      for (let y = 0; y < N; y += 1) tmp2[x + y * N + z * N * N] = s[y];
+    }
+  }
+  for (let y = 0; y < N; y += 1) {
+    for (let x = 0; x < N; x += 1) {
+      for (let z = 0; z < N; z += 1) row[z] = tmp2[x + y * N + z * N * N];
+      const s = shiftBsplineHalf1d(row);
+      for (let z = 0; z < N; z += 1) shifted[x + y * N + z * N * N] = s[z];
+    }
+  }
+  const shiftedInt4095 = new Float32Array(shifted.length);
+  const shiftedCleanUnit = new Float32Array(shifted.length);
+  for (let i = 0; i < shifted.length; i += 1) {
+    shiftedInt4095[i] = Math.round(shifted[i]);
+    const u = shifted[i] / 4095;
+    shiftedCleanUnit[i] = Math.abs(u) < 0.005 ? 0 : u;
+  }
+  const normInt4095 = normalizeUniForT1(shiftedInt4095);
+  assert.equal(normInt4095.rangeKind, '0..4095');
+  assert.ok(normInt4095.clampedCount > 0, 'expected negative cubic B-spline rim voxels to be counted as clamped');
+  const normCleanUnit = normalizeUniForT1(shiftedCleanUnit);
+  assert.equal(normCleanUnit.rangeKind, '0..1');
+  assert.equal(normCleanUnit.scaledFromUnit, true);
+  assert.ok(normCleanUnit.clampedCount > 0);
+
+  // A +-300 Hz field map must still be refused even though P0.5 >= -650 and P99.5 >= 50.
+  const fieldMap = new Float32Array(4000);
+  for (let i = 0; i < fieldMap.length; i += 1) {
+    fieldMap[i] = -300 + (i / (fieldMap.length - 1)) * 600;
+  }
+  assert.throws(() => normalizeUniForT1(fieldMap), /outside supported MP2RAGE UNI ranges/);
 });
 
 test('filterMatchingSidecars isolates acq/run groups and never mixes parameters across acquisitions', () => {

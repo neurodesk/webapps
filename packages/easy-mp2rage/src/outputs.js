@@ -434,11 +434,11 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   let maxVal = -Infinity;
   let finiteCount = 0;
   let nonZeroCount = 0;
-  let outHalf = 0;
+  let clampHalf = 0;
   let outHalfFg = 0;
-  let outUnit = 0;
+  let clampUnit = 0;
   let outUnitFg = 0;
-  let out4095 = 0;
+  let clamp4095 = 0;
   let out4095Fg = 0;
   for (let i = 0; i < data.length; i += 1) {
     const v = data[i];
@@ -446,17 +446,14 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
     finiteCount += 1;
     if (v < minVal) minVal = v;
     if (v > maxVal) maxVal = v;
-    const isHalfOut = v < -0.505 || v > 0.505;
-    const isUnitOut = v < -0.005 || v > 1.005;
-    const is4095Out = v < -1.0 || v > 4096.5;
-    if (isHalfOut) outHalf += 1;
-    if (isUnitOut) outUnit += 1;
-    if (is4095Out) out4095 += 1;
+    if (v < -0.5 || v > 0.5) clampHalf += 1;
+    if (v < 0 || v > 1.0) clampUnit += 1;
+    if (v < 0 || v > 4095.0) clamp4095 += 1;
     if (v !== 0) {
       nonZeroCount += 1;
-      if (isHalfOut) outHalfFg += 1;
-      if (isUnitOut) outUnitFg += 1;
-      if (is4095Out) out4095Fg += 1;
+      if (v < -0.66 || v > 0.6) outHalfFg += 1;
+      if (v < -0.16 || v > 1.10) outUnitFg += 1;
+      if (v < -650 || v > 4505) out4095Fg += 1;
     }
   }
   if (finiteCount === 0) {
@@ -469,13 +466,14 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   const { p005, p995 } = foregroundPercentiles(data, nonZeroCount);
 
   if (
-    p005 >= -410
+    p005 >= -650
     && p995 >= 50
     && p995 <= 4505
     && p995 > p005
+    && (p005 >= -1 || p995 >= -5 * p005)
     && out4095Fg / nonZeroCount <= maxOutlierFraction
   ) {
-    if (out4095 === 0) {
+    if (clamp4095 === 0) {
       return {
         data,
         rangeKind: '0..4095',
@@ -496,14 +494,14 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
       rangeKind: '0..4095',
       scaledFromHalf: false,
       scaledFromUnit: false,
-      clampedCount: out4095,
+      clampedCount: clamp4095,
       min: minVal,
       max: maxVal,
     };
   }
 
   if (
-    p005 >= -0.6
+    p005 >= -0.66
     && p005 <= -0.10
     && p995 <= 0.6
     && p995 > p005
@@ -519,14 +517,14 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
       rangeKind: '-0.5..0.5',
       scaledFromHalf: true,
       scaledFromUnit: false,
-      clampedCount: outHalf,
+      clampedCount: clampHalf,
       min: minVal,
       max: maxVal,
     };
   }
 
   if (
-    p005 >= -0.10
+    p005 >= -0.16
     && p995 > 0.1
     && p995 <= 1.10
     && p995 > p005
@@ -543,7 +541,7 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
       rangeKind: '0..1',
       scaledFromHalf: false,
       scaledFromUnit: true,
-      clampedCount: outUnit,
+      clampedCount: clampUnit,
       min: minVal,
       max: maxVal,
     };
