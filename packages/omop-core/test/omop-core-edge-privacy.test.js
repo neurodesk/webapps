@@ -997,3 +997,132 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   scrubClinicalNoteText(advSsn);
   assert.ok(performance.now() - t0 < 500, 'Adversarial age, particle, phone, ZIP and SSN strings must scrub in linear time');
 });
+
+test('note-deid redacts labeled national phones and untitled clinician/signature names while preserving harmless clinical text', () => {
+  const labeledPhoneCases = [
+    ['Phone: 07 5550 1234', 'Phone: [REDACTED_PHONE]', '5550'],
+    ['Tel 030 5550123', 'Tel [REDACTED_PHONE]', '5550123'],
+    ['Mobile 0491 570 156', 'Mobile [REDACTED_PHONE]', '570'],
+    ['Tel. 08121 5550144 for clinic.', 'Tel. [REDACTED_PHONE] for clinic.', '5550144'],
+    ['Fax: 02 5550 9876 sent.', 'Fax: [REDACTED_PHONE] sent.', '9876'],
+    ['Cell 07700 900123 (home).', 'Cell [REDACTED_PHONE] (home).', '900123'],
+    ['Pager: 07 5550 4321.', 'Pager: [REDACTED_PHONE].', '4321'],
+    ['Phone: 01 99 00 12 34.', 'Phone: [REDACTED_PHONE].', '99 00'],
+    ['Tel: (030) 5550123.', 'Tel: [REDACTED_PHONE].', '5550123'],
+    ['Phone: 030/5550123.', 'Phone: [REDACTED_PHONE].', '5550123'],
+    ['Call 020 7946 0192 today.', 'Call [REDACTED_PHONE] today.', '7946'],
+    ['cell/0491 570 159/office', 'cell/[REDACTED_PHONE]/office', '570'],
+    ['Phone:\n07 5550 1234', 'Phone:\n[REDACTED_PHONE]', '5550'],
+    ['Phone: 07 5550 1234 98 bpm.', 'Phone: [REDACTED_PHONE] 98 bpm.', '5550'],
+    ['Phone: 07 5550 1234 2024-05-05.', 'Phone: [REDACTED_PHONE] [REDACTED_DATE].', '5550'],
+    ['Phone: 07 5550 1234 120/80 mmHg.', 'Phone: [REDACTED_PHONE] 120/80 mmHg.', '5550'],
+    ['Mobile 0491 570-1567.', 'Mobile [REDACTED_PHONE].', '0491'],
+    ['Phone: 0755501234.', 'Phone: [REDACTED_PHONE].', '0755501234'],
+  ];
+  const untitledNameCases = [
+    ['Attending: Smith', 'Attending: [REDACTED_NAME]', 'Smith'],
+    ['Attending: Smith reviewed the chart.', 'Attending: [REDACTED_NAME] reviewed the chart.', 'Smith'],
+    ["Attending: O'Brien\nPlan: rest", 'Attending: [REDACTED_NAME]\nPlan: rest', "O'Brien"],
+    ['Attending: van Dijk', 'Attending: [REDACTED_NAME]', 'Dijk'],
+    ['Attending: Müller, MD', 'Attending: [REDACTED_NAME], MD', 'Müller'],
+    ['Surgeon: Garcia-Lopez', 'Surgeon: [REDACTED_NAME]', 'Garcia-Lopez'],
+    ['Physician: Nguyen', 'Physician: [REDACTED_NAME]', 'Nguyen'],
+    ['PCP: Patel', 'PCP: [REDACTED_NAME]', 'Patel'],
+    ['Signed by Olga White', 'Signed by [REDACTED_NAME]', 'Olga'],
+    ['Electronically signed by Priya Sharma', 'Electronically signed by [REDACTED_NAME]', 'Sharma'],
+    ['Dictated by Wei Chen', 'Dictated by [REDACTED_NAME]', 'Chen'],
+    ['Verified by Mateo del Río', 'Verified by [REDACTED_NAME]', 'Río'],
+    ['Co-signed by J. Müller', 'Co-signed by [REDACTED_NAME]', 'Müller'],
+    ['Reviewed by Anika Park', 'Reviewed by [REDACTED_NAME]', 'Park'],
+    ['Signed by Smith', 'Signed by [REDACTED_NAME]', 'Smith'],
+    ['Wei Nguyen, MD', '[REDACTED_NAME], MD', 'Nguyen'],
+    ['Priya Sharma, DO', '[REDACTED_NAME], DO', 'Sharma'],
+    ['Olga White, RN', '[REDACTED_NAME], RN', 'White'],
+    ['J. Müller, PhD', '[REDACTED_NAME], PhD', 'Müller'],
+    ['Lucía del Río, MBBS', '[REDACTED_NAME], MBBS', 'Río'],
+    ['K. Patel, NP', '[REDACTED_NAME], NP', 'Patel'],
+    ['A. Chen, PA-C', '[REDACTED_NAME], PA-C', 'Chen'],
+    ['Anne-Marie Garcia-Lopez, FRACP', '[REDACTED_NAME], FRACP', 'Garcia-Lopez'],
+    ['Attending Wei Nguyen, MD', 'Attending [REDACTED_NAME], MD', 'Nguyen'],
+    ['Plan: 5 mg Wei Nguyen, MD.', 'Plan: 5 mg [REDACTED_NAME], MD.', 'Nguyen'],
+  ];
+
+  for (const [input, expected, leaked] of [...labeledPhoneCases, ...untitledNameCases]) {
+    const res = scrubClinicalNoteText(input);
+    assert.equal(res.scrubbed, expected, `Expected "${expected}" for "${input}", got "${res.scrubbed}"`);
+    assert.ok(!res.scrubbed.includes(leaked), `Leaked "${leaked}" in "${res.scrubbed}"`);
+  }
+
+  // Harmless clinical sentences that must remain completely untouched
+  const harmlessClinical = [
+    'Attending: no acute distress',
+    'Signed by both parties',
+    'Tel: see above',
+    'Phone consult 15 min',
+    'Mobile C-arm',
+    'Attending physician notified',
+    'Attending: Aware',
+    'Attending: Notified',
+    'Attending: Present',
+    'Attending: Agreed',
+    'Attending: Cardiology',
+    'Provider: Emergency Department',
+    'Physician: Pending',
+    'Surgeon: Consulted',
+    'Nurse: Assessed',
+    'Resident: PGY-2',
+    'Patient: Stable',
+    'Signed by patient',
+    'Signed by Patient',
+    'Signed by family',
+    'Signed by Legal Guardian',
+    'Signed by Attending Physician',
+    'Signed by Nursing Staff',
+    'Reviewed by Tumor Board',
+    'Reviewed by Ultrasound',
+    'Ordered by Protocol',
+    'Tel: N/A',
+    'Phone: on file',
+    'Phone call 10 min',
+    'Mobile chest x-ray',
+    'Mobile unit 2',
+    'Fax 2 pages',
+    'Call 911 if chest pain',
+    'Cell count 12000',
+    'Direct bilirubin 1.2 mg/dL',
+    'Lab 0491 570 006',
+    'Accession 0755501234',
+    'Dose 500 mg daily',
+    'Cardiac Arrest, DO not resuscitate',
+    'Chest Pain, PA view',
+    'Blood Pressure, MD notified',
+    'Acute MI, NP aware',
+    'Normal Exam, MD aware',
+    'Right Arm, RN notified',
+    'Left Knee, PT ordered',
+    'Full Code, MD aware',
+    'Room Air, RN noted',
+    'Atrial Fibrillation, MD aware',
+    'Diabetes Mellitus, MD aware',
+    'Myocardial Infarction, MD notified',
+    'Return Precautions, MD notified',
+    'As Needed, MD informed',
+    'Three Times, RN updated',
+    'Ordered by Standing Order',
+    'Baltimore, MD',
+    'pH 7.35 on ABG',
+  ];
+  for (const sentence of harmlessClinical) {
+    const res = scrubClinicalNoteText(sentence);
+    assert.equal(res.phiCount, 0, `False positive on harmless sentence "${sentence}" -> "${res.scrubbed}"`);
+    assert.equal(res.scrubbed, sentence);
+  }
+
+  // Linear-time adversarial input guards for labeled phones, colon-less signatures and credentials
+  const t0 = performance.now();
+  scrubClinicalNoteText(`Phone${' '.repeat(32000)}x`);
+  scrubClinicalNoteText(`Signed by${' '.repeat(32000)}x`);
+  scrubClinicalNoteText(`Attending:${' '.repeat(32000)}x`);
+  scrubClinicalNoteText(`${', '.repeat(16000)}MD`);
+  assert.ok(performance.now() - t0 < 500, 'Adversarial labeled-phone, signature and credential inputs must scrub in linear time');
+});
