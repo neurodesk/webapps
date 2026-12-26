@@ -8,7 +8,7 @@ import {
 
 // Compact census-derived given-name lexicon for catching untitled person names (e.g. "John Smith", "Jane Q. Doe")
 // without corrupting standard clinical terminology.
-const COMMON_GIVEN_NAMES = new Set([
+export const COMMON_GIVEN_NAMES = new Set([
   'aaron', 'abigail', 'adam', 'alan', 'albert', 'alexander', 'alexis', 'alice', 'amanda', 'amber', 'amy', 'andrea',
   'andrew', 'angela', 'ann', 'anna', 'anthony', 'arthur', 'ashley', 'austin', 'barbara', 'benjamin', 'betty',
   'beverly', 'billy', 'bobby', 'brandon', 'brenda', 'brian', 'brittany', 'bruce', 'bryan', 'carl', 'carol',
@@ -208,8 +208,11 @@ const SURNAME_HYPHEN_SHAPE_RE = /^(\p{Lu}\p{Ll}{2,18})-(\p{Lu}\p{Ll}{2,18})$/u;
 const SURNAME_SUFFIX_SHAPE_RE = /^\p{Lu}\p{Ll}{2,}(?:mann|berg|stein|baum|witz|wicz|wski|wsky|ski|sky|sson|sen|ez|opoulos|akis|idis|enko|chuk|vich|vych|ashvili|idze|escu)$/u;
 const NON_SURNAME_SEN_WORDS = new Set(['arisen', 'chosen', 'essen', 'lessen', 'loosen', 'risen', 'worsen']);
 
+// Clinical and abstract noun endings that surnames virtually never have
+export const CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE = /(?:tion|sion|osis|itis|emia|aemia|ectomy|otomy|ostomy|plasty|graphy|scopy|gram|pathy|uria|pnea|order|ulfate|loride|iosus|ective|ity|ness)$/i;
+
 // Bundled international common surnames (diacritic-stripped lowercase), vetted to exclude clinical/anatomical words
-const COMMON_SURNAMES = new Set([
+export const COMMON_SURNAMES = new Set([
   'ackerman', 'adams', 'adeyemi', 'agarwal', 'aguilar', 'ahmed', 'albrecht', 'alexander', 'ali',
   'allen', 'almeida', 'alvarez', 'alves', 'amato', 'andersen', 'anderson', 'andersson', 'andrews',
   'aoki', 'armstrong', 'arnaud', 'arnold', 'arora', 'asplund', 'aubert', 'bailey', 'bains',
@@ -296,28 +299,29 @@ const COMMON_SURNAMES = new Set([
 
 // Clinical roles, specialties, and institutional nouns that must not be redacted after signatures/labels
 const CLINICAL_ROLE_OR_INSTITUTION_WORDS = new Set([
-  'agency', 'ambulance', 'anaesthesia', 'anesthesia', 'anesthesiology', 'aprn', 'assistant',
-  'attending', 'attorney', 'audiology', 'board', 'brother', 'cardiology', 'care', 'center',
-  'centre', 'chart', 'clinic', 'clinician', 'cm', 'cna', 'committee', 'consent', 'consultant',
-  'control', 'coordinator', 'court', 'crna', 'daughter', 'dental', 'dentistry', 'department',
-  'dept', 'dermatology', 'dictation', 'dietary', 'dietetics', 'director', 'do', 'doctor',
-  'document', 'employer', 'ems', 'emt', 'endocrinology', 'ent', 'facility', 'family', 'father',
-  'fellow', 'file', 'floor', 'form', 'gastroenterology', 'geriatrics', 'group', 'guardian',
-  'guideline', 'guidelines', 'gynaecology', 'gynecology', 'hematology', 'hospice', 'hospital',
-  'husband', 'imaging', 'infection', 'insurance', 'insurer', 'intern', 'interpreter', 'kin', 'lab',
-  'laboratory', 'letter', 'lpn', 'lvn', 'ma', 'manager', 'md', 'medicine', 'member', 'midwife',
-  'mother', 'neonatology', 'nephrology', 'neurology', 'neurosurgery', 'np', 'nurse', 'nursing',
-  'nutrition', 'observation', 'obstetrics', 'office', 'oncology', 'ophthalmology', 'optometry',
-  'order', 'orders', 'orthopaedics', 'orthopedics', 'ot', 'otolaryngology', 'pa', 'pacu',
-  'paediatrics', 'palliative', 'parent', 'parents', 'parties', 'partner', 'party', 'pathology',
-  'payer', 'pcp', 'pediatrics', 'pgy', 'pharmacist', 'pharmacy', 'physician', 'physicians',
-  'podiatry', 'police', 'policy', 'portal', 'practitioner', 'protocol', 'provider', 'proxy',
-  'psychiatry', 'pt', 'pulmonology', 'radiology', 'recognition', 'record', 'rehab',
-  'rehabilitation', 'relative', 'representative', 'resident', 'rheumatology', 'rn', 'rt', 'school',
-  'scribe', 'service', 'sister', 'son', 'specialist', 'spouse', 'staff', 'standing', 'stepdown',
-  'sterile', 'student', 'surgeon', 'surgery', 'sw', 'system', 'team', 'technician', 'technique',
-  'telemetry', 'therapist', 'therapy', 'transcription', 'transport', 'ultrasound', 'unit',
-  'urology', 'vendor', 'voice', 'ward', 'wife', 'witness', 'worker',
+  'adult', 'agency', 'ambulance', 'anaesthesia', 'anesthesia', 'anesthesiology', 'application',
+  'aprn', 'assistant', 'attending', 'attorney', 'audiology', 'board', 'brother', 'cardiology',
+  'care', 'center', 'centre', 'chart', 'child', 'clinic', 'clinician', 'cm', 'cna', 'committee',
+  'consent', 'consultant', 'control', 'coordinator', 'court', 'crna', 'daughter', 'decision',
+  'dental', 'dentistry', 'department', 'dept', 'dermatology', 'dictation', 'dietary', 'dietetics',
+  'director', 'do', 'doctor', 'document', 'employer', 'ems', 'emt', 'endocrinology', 'engine',
+  'ent', 'facility', 'family', 'father', 'fellow', 'file', 'floor', 'form', 'gastroenterology',
+  'geriatrics', 'group', 'guardian', 'guideline', 'guidelines', 'gynaecology', 'gynecology',
+  'hematology', 'hospice', 'hospital', 'husband', 'imaging', 'infection', 'insurance', 'insurer',
+  'interface', 'intern', 'interpreter', 'kin', 'lab', 'laboratory', 'letter', 'lpn', 'lvn', 'ma',
+  'maker', 'manager', 'md', 'medicine', 'member', 'midwife', 'module', 'mother', 'neonatology',
+  'nephrology', 'neurology', 'neurosurgery', 'np', 'nurse', 'nursing', 'nutrition', 'observation',
+  'obstetrics', 'office', 'oncology', 'ophthalmology', 'optometry', 'order', 'orders',
+  'orthopaedics', 'orthopedics', 'ot', 'otolaryngology', 'pa', 'pacu', 'paediatrics', 'palliative',
+  'parent', 'parents', 'parties', 'partner', 'party', 'pathology', 'payer', 'pcp', 'pediatrics',
+  'pgy', 'pharmacist', 'pharmacy', 'physician', 'physicians', 'podiatry', 'police', 'policy',
+  'portal', 'practitioner', 'process', 'program', 'protocol', 'provider', 'proxy', 'psychiatry',
+  'pt', 'pulmonology', 'radiology', 'recognition', 'record', 'rehab', 'rehabilitation', 'relative',
+  'representative', 'resident', 'rheumatology', 'rn', 'rt', 'school', 'scribe', 'script',
+  'service', 'sister', 'software', 'son', 'specialist', 'spouse', 'staff', 'standing', 'stepdown',
+  'sterile', 'student', 'substitute', 'surgeon', 'surgery', 'sw', 'system', 'team', 'technician',
+  'technique', 'telemetry', 'template', 'therapist', 'therapy', 'transcription', 'transport',
+  'ultrasound', 'unit', 'urology', 'vendor', 'voice', 'ward', 'wife', 'witness', 'worker',
 ]);
 
 // Words that must never be redacted as a single-token surname after a clinician/signature label
@@ -405,6 +409,14 @@ function isClockTimeDateOrYearSequence(cand) {
   };
   if (groups.length === 3 && isDateTriple(groups[0], groups[1], groups[2])) return true;
   if (groups.length === 4 && (isDateTriple(groups[0], groups[1], groups[2]) || isDateTriple(groups[1], groups[2], groups[3]))) {
+    return true;
+  }
+  // Date followed by 2-group or 3-group clock time (e.g. "2023-05-06 09 30", "2023-05-06 09 30 00")
+  if ((groups.length === 5 || groups.length === 6)
+    && isDateTriple(groups[0], groups[1], groups[2])
+    && groups[3].length === 2 && Number(groups[3]) <= 23
+    && groups[4].length === 2 && Number(groups[4]) <= 59
+    && (groups.length === 5 || (groups[5].length === 2 && Number(groups[5]) <= 59))) {
     return true;
   }
   return false;
@@ -518,10 +530,10 @@ const CREDENTIAL_CLINICAL_STOP_WORDS = new Set([
   'cancel', 'code', 'coma', 'comfort', 'complete', 'consult', 'continue', 'cough', 'creatinine',
   'crisis', 'culture', 'cyanosis', 'death', 'decrease', 'deficit', 'delirium', 'dementia',
   'diabetes', 'dialysis', 'diarrhea', 'diet', 'discomfort', 'discontinue', 'distress', 'dizziness',
-  'drain', 'drainage', 'dressing', 'dyspnea', 'edema', 'effusion', 'embolism', 'emesis', 'erythema',
+  'drain', 'drainage', 'dressing', 'drip', 'dyspnea', 'edema', 'effusion', 'embolism', 'emesis', 'erythema',
   'event', 'every', 'failure', 'fall', 'fatigue', 'fecal', 'feeding', 'fibrillation', 'fluid',
   'fracture', 'full', 'gait', 'glucose', 'good', 'guarding', 'headache', 'healing', 'hematoma',
-  'hemoptysis', 'hemorrhage', 'hemoglobin', 'hernia', 'hold', 'hypertension', 'hypotension',
+  'hemoptysis', 'hemorrhage', 'hemoglobin', 'heparin', 'hernia', 'hold', 'hypertension', 'hypotension',
   'hypoxia', 'if', 'ileus', 'incision', 'increase', 'infarction', 'infection', 'infusion', 'injury',
   'insulin', 'intact', 'intramuscular', 'intravenous', 'ischemia', 'jaundice', 'lactate', 'lesion',
   'lethargy', 'light', 'line', 'lines', 'loss', 'malaise', 'mass', 'melena', 'mellitus', 'mental',
@@ -765,7 +777,7 @@ const PHI_TEXT_RULES = [
         'i',
       );
       const CALENDAR_DATE_ONLY_RE = /^(?:(?:19|20|21|22)\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])[-/.](?:(?:19|20|21|22)\d{2}|\d{2})|(?:1[3-9]|2\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:(?:19|20|21|22)\d{2}|\d{2}))$/;
-      const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:cells?|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*\/[a-zA-Z]*[lL]\b/i;
+      const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:cells?|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|steps?|metres?|meters?|feet|ft|yards?|yds?|laps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*\/[a-zA-Z]*[lL]\b/i;
       const SECOND_PHONE_SEP_RE = /^(?:[/,][ \t]*|[ \t]+(?:[/,][ \t]*|(?:or|and)[ \t]+))/i;
 
       const matchLabeledNationalAt = (startPos, isStrongColon) => {
@@ -1293,11 +1305,14 @@ const PHI_TEXT_RULES = [
               CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok1Low)
               || CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok2Low)
             );
-            const hasWeakByPersonEvidence = !isWeakColonlessBy
-              || tok1.endsWith('.')
+            const hasByPersonEvidence = tok1.endsWith('.')
               || Boolean(mid)
               || COMMON_GIVEN_NAMES.has(tok1Low)
               || hasSurnameEvidence(tok2, Boolean(particle), afterBase);
+            const isColonlessClinicalNoun = colonless
+              && !hasByPersonEvidence
+              && (CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok1Low) || CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok2Low));
+            const hasWeakByPersonEvidence = !isWeakColonlessBy || hasByPersonEvidence;
             if (
               !isHonorificTok
               && isValidSurnameAfterContext(tok1, '')
@@ -1305,6 +1320,7 @@ const PHI_TEXT_RULES = [
               && !isClinicalEponymPair
               && !isQualifiedNumericMetric
               && !isRoleBlock
+              && !isColonlessClinicalNoun
               && hasWeakByPersonEvidence
             ) {
               if (isValidSurnameAfterContext(tok2, nextAfterBase, afterBasePos)) {
@@ -1441,7 +1457,7 @@ const PHI_TEXT_RULES = [
       if (out.includes(',')) {
         const credAnchorRe = new RegExp(`,[ \\t]{0,4}(${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`, 'g');
         const credNameTailRe = new RegExp(
-          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(?:${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})$`,
+          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})$`,
           'u',
         );
         const credChunks = [];
@@ -1466,7 +1482,7 @@ const PHI_TEXT_RULES = [
           const segment = out.slice(segStart, cm.index);
           const nm = credNameTailRe.exec(segment);
           if (!nm) continue;
-          const [, tok1, tok2, tok3] = nm;
+          const [, tok1, tok2, particle, tok3] = nm;
           const tok2IsInit = tok2.endsWith('.');
           const tok2Low = stripDiacritics(tok2).toLowerCase();
           const tok3Low = stripDiacritics(tok3).toLowerCase();
@@ -1474,6 +1490,12 @@ const PHI_TEXT_RULES = [
           if (!tok2IsInit) {
             if (HONORIFIC_TITLES.has(tok2Low) || isClinicalAcronym(tok2) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok2Low)) continue;
             if (CLINICAL_HEADING_PHRASES.has(`${tok2Low} ${tok3Low}`)) continue;
+          }
+          const hasCredPersonEvidence = tok2IsInit
+            || COMMON_GIVEN_NAMES.has(tok2Low)
+            || hasSurnameEvidence(tok3, Boolean(particle), '');
+          if (!hasCredPersonEvidence && (CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok2Low) || CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok3Low))) {
+            continue;
           }
           let nameStartInSeg = nm.index + (nm[0].startsWith(tok1 || tok2) ? 0 : 1);
           if (tok1) {

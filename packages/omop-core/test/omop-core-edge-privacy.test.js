@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strToU8 } from 'fflate';
 import { loadOmopFiles } from '../src/loader.js';
-import { extractSafeNoteYear, runNoteDeidAudit, scrubClinicalNoteText } from '../src/note-deid.js';
+import {
+  CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE,
+  COMMON_GIVEN_NAMES,
+  COMMON_SURNAMES,
+  extractSafeNoteYear,
+  runNoteDeidAudit,
+  scrubClinicalNoteText,
+} from '../src/note-deid.js';
 import { scanSourceSchema } from '../src/source-scan.js';
 import {
   applyComplementarySuppression,
@@ -1171,6 +1178,24 @@ test('note-deid redacts labeled national phones and untitled clinician/signature
     'Aspirin Clopidogrel, DO give with food',
     'Mild Cognitive Impairment, MD to review',
     'Hodgkin Lymphoma, MD to discuss',
+    'Cystic Fibrosis, NP',
+    'Bipolar Disorder, MD',
+    'Morphine Sulfate, MD reviewed',
+    'Cesarean Section, MD.',
+    'Tobacco Cessation, RN.',
+    'Truncus Arteriosus, PA.',
+    'Advanced Directive, MD.',
+    'Heparin Drip, RN.',
+    'Dictated by Dragon Software',
+    'Electronically signed by Automated Process',
+    'Electronically signed by Interface Engine',
+    'Signed by Adult Child',
+    'Signed by Substitute Decision Maker',
+    'Mobile: 100 200 300 steps',
+    'Mobile: 100 200 300 metres',
+    'Mobile: 100 200 300 feet',
+    'Mobile: 100 200 300 yards',
+    'Mobile: 100 200 300 laps',
     'Ordered by Standing Order',
     'Baltimore, MD',
     'pH 7.35 on ABG',
@@ -1180,6 +1205,15 @@ test('note-deid redacts labeled national phones and untitled clinician/signature
     assert.equal(res.phiCount, 0, `False positive on harmless sentence "${sentence}" -> "${res.scrubbed}"`);
     assert.equal(res.scrubbed, sentence);
   }
+
+  // ISO date followed by a 2-group clock time after a phone label stays a calendar date, never a phone
+  assert.equal(scrubClinicalNoteText('Fax: 2023-05-06 09 30').scrubbed, 'Fax: [REDACTED_DATE] 09 30');
+
+  // Clinical/abstract noun suffix guard must never collide with any bundled given name or surname
+  const givenCollisions = [...COMMON_GIVEN_NAMES].filter(n => CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(n));
+  const surnameCollisions = [...COMMON_SURNAMES].filter(n => CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(n));
+  assert.deepEqual(givenCollisions, [], `Clinical suffix regex must not block listed given names: ${givenCollisions.join(', ')}`);
+  assert.deepEqual(surnameCollisions, [], `Clinical suffix regex must not block listed surnames: ${surnameCollisions.join(', ')}`);
 
   // Linear-time adversarial input guards for labeled phones, bracketed tags, colon-less signatures and credentials
   const t0 = performance.now();
