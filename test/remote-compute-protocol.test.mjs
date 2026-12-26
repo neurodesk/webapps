@@ -55,11 +55,13 @@ test('info answers without a token and adds tools with one', async () => {
   assert.equal(anonymous.protocol, 1);
   assert.equal(anonymous.auth, 'pairing');
   assert.equal(anonymous.tools, undefined);
+  assert.equal(anonymous.cpu, undefined);
   const full = await createComputeClient({ baseUrl, token }).info();
   assert.equal(full.tools[0].id, 'nesvor');
   assert.equal(full.tools[0].version, '0.5.0');
   assert.ok(full.tools[0].commands.includes('reconstruct'));
   assert.equal(typeof full.simulated, 'boolean');
+  assert.equal(full.cpu, externalCpu);
   assert.equal(typeof full.gpu.available, 'boolean');
   assert.ok(full.limits.maxUploadBytes > 0);
 });
@@ -304,7 +306,9 @@ test('a server started with --cpu runs nesvor on the CPU', { skip: external && !
   try {
     const client = createComputeClient({ baseUrl: cpuServer?.origin ?? baseUrl });
     await client.pair(pairingCode);
-    assert.equal((await client.info()).gpu.available, false);
+    const info = await client.info();
+    assert.equal(info.cpu, true);
+    assert.equal(info.gpu.available, false);
     const submitted = await client.submit(spec(), { 'stack-0': stackA(), 'stack-1': stackB() });
     const done = await client.watch(submitted.id);
     assert.deepEqual(done.outputs.map(output => output.name), ['volume.nii.gz', 'log.txt']);
@@ -331,6 +335,10 @@ test('invalid specs and non-NIfTI uploads are refused as invalid-spec', async ()
   const client = createComputeClient({ baseUrl, token });
   await assert.rejects(client.submit(spec({ options: { bogus: 1 } }), { 'stack-0': stackA(), 'stack-1': stackB() }), error => error.status === 400 && error.code === 'invalid-spec');
   await assert.rejects(client.submit(spec({ stacks: [{ file: 'stack-9', thickness: 3 }] }), { 'stack-0': stackA() }), error => error.code === 'invalid-spec');
+  await assert.rejects(
+    client.submit(spec({ stacks: [{ file: 'stack-0', thickness: 3, mask: 'mask-0' }, { file: 'stack-1', thickness: 3 }] }), { 'stack-0': stackA(), 'stack-1': stackB(), 'mask-0': stackA() }),
+    error => error.status === 400 && error.code === 'invalid-spec' && /every stack or none/i.test(error.message),
+  );
   await assert.rejects(client.submit(spec({ options: { outputResolution: 9 } }), { 'stack-0': stackA(), 'stack-1': stackB() }), error => error.code === 'invalid-spec');
   await assert.rejects(client.submit(spec(), { 'stack-0': new Blob(['not a nifti']), 'stack-1': stackB() }), error => error.code === 'invalid-spec');
 });

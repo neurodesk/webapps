@@ -1050,6 +1050,7 @@ export function startReferenceServer({
         Object.assign(info, {
           simulated: true,
           runner: 'simulate',
+          cpu: Boolean(cpu),
           gpu: { available: false, name: null },
           tools: [
             { id: 'nesvor', version: '0.5.0', image: NESVOR_IMAGE, commands: ['reconstruct'], gpuRequired: true, gpuOptional: false, gpu: { available: false, name: null } },
@@ -1179,7 +1180,16 @@ export function startReferenceServer({
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   const argument = (name, fallback) => {
     const index = process.argv.indexOf(name);
     return index < 0 ? fallback : process.argv[index + 1];

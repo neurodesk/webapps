@@ -84,8 +84,9 @@ for the rest.
 
 ## Using it from a browser
 
-**A. Bundled page.** Open `https://<server>:8765/` (or `http://` with
-`--insecure-http`). The release archive can carry a `www/` directory beside the
+**A. Bundled page.** Open `https://<server>:8765/` (or `http://localhost:8765/`
+on the same computer or through an SSH tunnel with `--insecure-http`). The
+release archive can carry a `www/` directory beside the
 executable with the built nesvor app, which the server serves at `/` with
 cross-origin-isolation headers; `--www DIR` points at another build. The page is
 same-origin with the API, so no certificate warning has to be accepted twice.
@@ -119,19 +120,25 @@ connection. A reverse proxy can terminate trusted TLS.
 always allowed unless the server runs with `--strict-origins`; other origins, such as
 `https://microscopyapps.sciget.org`, need `--allow-origin`.
 
-Without HTTPS (`--insecure-http`), the server checks the host name of every request
+Without HTTPS (`--insecure-http`), the server listens on loopback only (`127.0.0.1:8765`
+by default; only `127.0.0.0/8`, `[::1]` and `localhost` are accepted). Reach it from
+another computer through an SSH tunnel (`ssh -N -L 8765:127.0.0.1:8765 <user>@<server>`)
+or a reverse proxy on the same computer that provides HTTPS, or use HTTPS directly. A
+server inside a container cannot be reached through a published port without HTTPS; use
+HTTPS instead.
+
+Without HTTPS (`--insecure-http`), the server also checks the host name of every request
 (including static pages at `/` and API routes, with or without `--strict-origins`) and
 answers only for IP addresses (IPv4 and IPv6, any port), `localhost` and `.localhost`
 names, this computer's configured host name (plus its first label and `.local`), the
 host in `--listen`, and extra bare host names passed with `--allow-host`. Requests for
-other host names are refused with HTTP 421. Pass `--allow-host <name>` when reaching a
-plain-HTTP server by another DNS name — such as a full domain name not set as the OS
-host name, a VPN alias (for example Tailscale), or a container service name. A reverse
-proxy in front of a plain-HTTP server must either rewrite `Host` to `127.0.0.1:<port>`
-(while enforcing its own host allowlist) or forward its public host name with
-`--allow-host <name>` on `neurodesk-compute` (and `--allow-origin https://<name>` when
-serving the bundled page behind HTTPS). Over HTTPS, the certificate governs host names,
-so this host list is not applied.
+other host names are refused with HTTP 421. Pass `--allow-host <name>` when a reverse
+proxy or similar service on the same computer forwards another DNS name in `Host`. A
+reverse proxy on the same computer in front of a plain-HTTP server must either rewrite
+`Host` to `127.0.0.1:<port>` (while enforcing its own host allowlist) or forward its
+public host name with `--allow-host <name>` on `neurodesk-compute` (and
+`--allow-origin https://<name>` when serving the bundled page behind HTTPS). Over HTTPS,
+the certificate governs host names, so this host list is not applied.
 
 ## GPU requirements
 
@@ -241,7 +248,7 @@ analytics. Model acquisition must be completed separately before offline operati
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--listen ADDR` | `0.0.0.0:8765` | Socket address to bind. |
+| `--listen ADDR` | `0.0.0.0:8765` (`127.0.0.1:8765` with `--insecure-http`) | Socket address to bind. With `--insecure-http` or `--runner slurm`, only loopback addresses (`127.0.0.0/8`, `[::1]`, `localhost`) are accepted. |
 | `--token T` / `NEURODESK_COMPUTE_TOKEN` | generated | Installation pairing code. |
 | `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image, CUDA cache. |
 | `--runner R` | auto (docker, apptainer, native) | `docker`, `apptainer`, `native`, `simulate` or `slurm`. |
@@ -250,10 +257,10 @@ analytics. Model acquisition must be completed separately before offline operati
 | `--parallel N` | 1 | Must be 1 for production runners; larger values are simulator-only. |
 | `--retain DUR` | `1h` | Delete finished jobs after this, except project jobs. |
 | `--allow-origin O` | — | Extra CORS origin (repeatable). |
-| `--allow-host NAME` | — | Extra bare host name accepted without HTTPS (repeatable; no scheme, port or path). |
+| `--allow-host NAME` | — | Extra bare host name accepted without HTTPS, e.g. from a reverse proxy on the same computer (repeatable; no scheme, port or path). |
 | `--strict-origins` | off | Admit only explicit `--allow-origin` entries and the server's own origin. |
 | `--tls-cert PEM --tls-key PEM` | self-signed | Site certificate. |
-| `--insecure-http` | off | Plain HTTP; checks request host names against IP addresses, `localhost`, configured host name, `--listen`, and `--allow-host`. |
+| `--insecure-http` | off | Plain HTTP on loopback only (defaults `--listen` to `127.0.0.1:8765`); checks request host names against IP addresses, `localhost`, configured host name, `--listen`, and `--allow-host`. |
 | `--www DIR` | `www` beside the executable | Static files served at `/`. |
 | `--max-upload-bytes N` | 4 GiB | Request body limit. |
 | `--max-files N` | 40 | File parts per job. |

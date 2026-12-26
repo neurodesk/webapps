@@ -33,9 +33,10 @@ async function readCtOrMaskNifti(file, roleLabel, { requireAllFinite = false, re
     throw new Error(`${roleLabel} has an invalid single-file vox_offset (< ${minOffset}).`);
   }
   const unitCode = header.xyztUnits & 7;
-  if (unitCode < 1 || unitCode > 3 || header.affineSource === "fallback") {
+  if (unitCode > 3 || header.affineSource === "fallback") {
     throw new Error(`${roleLabel} requires a coded NIfTI affine and spatial units (mm, m, or µm).`);
   }
+  const assumedMillimetres = unitCode === 0;
   const affineMm = header.affine;
   if (affineMm.flat().some((v) => !Number.isFinite(v)) || Math.abs(affineDeterminant3(affineMm)) < 1e-12) {
     throw new Error(`Invalid or singular spatial affine in ${roleLabel}.`);
@@ -105,6 +106,7 @@ async function readCtOrMaskNifti(file, roleLabel, { requireAllFinite = false, re
     ...header,
     dims: [nx, ny, nz],
     affine: affineMm,
+    assumedMillimetres,
     data,
   };
   if (reference) requireGrid(reference, vol);
@@ -288,6 +290,15 @@ export async function analyze(inputs, params, reportProgress) {
     ),
   };
 
+  const ioWarnings = [];
+  if (ct.assumedMillimetres) {
+    ioWarnings.push("Lung CT volume header did not declare spatial units (xyzt_units=0); assumed millimetres.");
+  }
+  if (maskVol?.assumedMillimetres) {
+    ioWarnings.push("Lung label mask header did not declare spatial units (xyzt_units=0); assumed millimetres.");
+  }
+  const allWarnings = [...ioWarnings, ...result.warnings];
+
   const noteParts = [
     result.thresholds.label,
     maskModeLabel,
@@ -298,8 +309,8 @@ export async function analyze(inputs, params, reportProgress) {
     `LAA-950 = ${w0.laa950Pct.toFixed(2)}%`,
     `Gas = ${w0.gasFractionPct.toFixed(1)}%`,
   ];
-  if (result.warnings.length) {
-    noteParts.push(result.warnings.join(" "));
+  if (allWarnings.length) {
+    noteParts.push(allWarnings.join(" "));
   }
 
   return {
@@ -312,9 +323,12 @@ export async function analyze(inputs, params, reportProgress) {
         ...(!maskVol ? { autoUpperHu, autoLowerHu, fillHoles2d, minSecondComponentRatio } : {}),
       },
       thresholds: result.thresholds,
-      diagnostics: result.diagnostics,
+      diagnostics: {
+        ...result.diagnostics,
+        assumedMillimetres: Boolean(ct.assumedMillimetres || maskVol?.assumedMillimetres),
+      },
       roiSummary: result.roiSummary,
-      warnings: result.warnings,
+      warnings: allWarnings,
     },
     note: noteParts.join(" · "),
   };

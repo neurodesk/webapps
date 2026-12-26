@@ -29,14 +29,27 @@ export interface ImageLabelMetadata {
 }
 
 export interface ColorDetectionAttributes {
-  multiscales?: Array<{ axes?: NgffAxisMetadata[] }>
+  multiscales?: Array<{
+    axes?: Array<NgffAxisMetadata | string>
+    coordinateSystems?: Array<{ name?: string; axes?: Array<NgffAxisMetadata | string> }>
+  }>
   omero?: OmeroMetadata
   'image-label'?: ImageLabelMetadata
   ome?: {
-    multiscales?: Array<{ axes?: NgffAxisMetadata[] }>
+    multiscales?: Array<{
+      axes?: Array<NgffAxisMetadata | string>
+      coordinateSystems?: Array<{ name?: string; axes?: Array<NgffAxisMetadata | string> }>
+    }>
     omero?: OmeroMetadata
     'image-label'?: ImageLabelMetadata
   }
+}
+
+export interface ColorDetectionAxisLayout {
+  xAxis: number
+  yAxis: number
+  zAxis: number
+  channelAxis: number | null
 }
 
 export interface LabelColorTable {
@@ -172,11 +185,14 @@ export function detectOmezarrColorModel(
   attrs: ColorDetectionAttributes | undefined,
   levelShapes: readonly (readonly number[])[],
   dtype: string,
+  resolvedLayouts?: readonly ColorDetectionAxisLayout[],
 ): ColorModel {
   if (levelShapes.length === 0) return 'gray'
   const multiscale =
     attrs?.ome?.multiscales?.[0] ?? attrs?.multiscales?.[0]
-  const axes = multiscale?.axes
+  const axes =
+    multiscale?.axes ??
+    multiscale?.coordinateSystems?.find((system) => system.axes && system.axes.length > 0)?.axes
 
   if (
     (dtype === 'uint8' || dtype === 'uint16') &&
@@ -188,30 +204,62 @@ export function detectOmezarrColorModel(
 
   if (dtype !== 'uint8') return 'gray'
 
-  const is4dRgb = levelShapes.every(
-    (shape) => shape.length === 4 && shape[0] === 3,
-  )
-  const is5dRgb = levelShapes.every(
-    (shape) => shape.length === 5 && shape[0] === 1 && shape[1] === 3,
-  )
-  if (!is4dRgb && !is5dRgb) {
-    return 'gray'
+  const axisName = (axis: NgffAxisMetadata | string | undefined): string | undefined =>
+    typeof axis === 'string' ? axis.trim().toLowerCase() : axis?.name?.trim().toLowerCase()
+  const axisType = (axis: NgffAxisMetadata | string | undefined): string | undefined =>
+    typeof axis === 'string' ? undefined : axis?.type?.trim().toLowerCase()
+  const isChannelAxisMeta = (axis: NgffAxisMetadata | string | undefined): boolean => {
+    if (!axis) return true
+    const type = axisType(axis)
+    const name = axisName(axis)
+    return type === 'channel' || name === 'c' || name === 'channel' || name === 'ch'
+  }
+  const isTimeAxisMeta = (axis: NgffAxisMetadata | string | undefined): boolean => {
+    if (!axis) return true
+    const type = axisType(axis)
+    const name = axisName(axis)
+    return type === 'time' || name === 't' || name === 'time'
   }
 
-  if (axes) {
-    if (is4dRgb) {
-      const cAxis = axes[0]
-      if (cAxis && cAxis.type !== 'channel' && cAxis.name !== 'c') {
-        return 'gray'
+  if (resolvedLayouts && resolvedLayouts.length === levelShapes.length) {
+    const layoutsValid = levelShapes.every((shape, levelIndex) => {
+      const layout = resolvedLayouts[levelIndex]
+      if (!layout || layout.channelAxis === null) return false
+      if (shape.length !== 4 && shape.length !== 5) return false
+      if (shape[layout.channelAxis] !== 3) return false
+      const known = new Set([layout.xAxis, layout.yAxis, layout.zAxis, layout.channelAxis])
+      for (let dim = 0; dim < shape.length; dim++) {
+        if (!known.has(dim) && shape[dim] !== 1) return false
       }
-    } else if (is5dRgb) {
-      const tAxis = axes[0]
-      const cAxis = axes[1]
-      if (tAxis && tAxis.type !== 'time' && tAxis.name !== 't') {
-        return 'gray'
+      if (axes && axes.length === shape.length) {
+        if (!isChannelAxisMeta(axes[layout.channelAxis])) return false
+        for (let dim = 0; dim < shape.length; dim++) {
+          if (!known.has(dim) && !isTimeAxisMeta(axes[dim])) return false
+        }
       }
-      if (cAxis && cAxis.type !== 'channel' && cAxis.name !== 'c') {
-        return 'gray'
+      return true
+    })
+    if (!layoutsValid) return 'gray'
+  } else {
+    const is4dRgb = levelShapes.every(
+      (shape) => shape.length === 4 && shape[0] === 3,
+    )
+    const is5dRgb = levelShapes.every(
+      (shape) => shape.length === 5 && shape[0] === 1 && shape[1] === 3,
+    )
+    if (!is4dRgb && !is5dRgb) {
+      return 'gray'
+    }
+
+    if (axes) {
+      if (is4dRgb) {
+        if (!isChannelAxisMeta(axes[0])) {
+          return 'gray'
+        }
+      } else if (is5dRgb) {
+        if (!isTimeAxisMeta(axes[0]) || !isChannelAxisMeta(axes[1])) {
+          return 'gray'
+        }
       }
     }
   }

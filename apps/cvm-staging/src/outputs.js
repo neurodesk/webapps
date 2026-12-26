@@ -29,7 +29,7 @@ function serializeLandmarks(landmarks, calibration) {
   return out;
 }
 
-export function buildMetricsCsv(analysis) {
+export function buildMetricsCsv(analysis, landmarkReview = null) {
   const headers = ["id", "label", "group", "value", "unit", "value_px", "status", "citation"];
   const rows = analysis.measures.map((m) => [
     m.id,
@@ -41,6 +41,18 @@ export function buildMetricsCsv(analysis) {
     m.status || "",
     m.citation || "",
   ]);
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "landmark_review",
+      "Landmark review status",
+      "Provenance",
+      "",
+      "",
+      "",
+      landmarkReview.status,
+      landmarkReview.warning,
+    ]);
+  }
   return buildCsv(headers, rows);
 }
 
@@ -52,12 +64,13 @@ export function buildOutputFiles(
     height,
     format = "png",
     landmarks,
+    landmarkReview = null,
     settings,
     tracingPngBytes,
   },
 ) {
   const serializedLandmarks = serializeLandmarks(landmarks, analysis.calibration);
-  const csvText = buildMetricsCsv(analysis);
+  const csvText = buildMetricsCsv(analysis, landmarkReview);
 
   const record = buildProvenanceReport({
     app: APP.id,
@@ -84,6 +97,16 @@ export function buildOutputFiles(
       facing: analysis.facing,
       landmarkCount: analysis.landmarkCount,
       totalLandmarks: analysis.totalLandmarks,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       thresholds: analysis.thresholds,
       staging: analysis.staging,
       vertebrae: analysis.vertebrae,

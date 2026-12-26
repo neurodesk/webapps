@@ -53,6 +53,7 @@ async function start(kind, { onLog, module, wasm } = {}) {
   let runs = 0;
   let stopped = null;
   let disposed = null;
+  let terminating = null;
 
   const fail = (reason) => {
     for (const { reject } of pending.values()) reject(reason);
@@ -107,11 +108,17 @@ async function start(kind, { onLog, module, wasm } = {}) {
     if (disposed) return Promise.reject(Object.assign(new Error(`The ${LABELS[kind]} worker was disposed.`), { log: [], aborted: true }));
     if (stopped) return Promise.reject(refusal(kind, stopped));
     const id = next++;
-    runs++;
     worker.ref();
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
-      worker.postMessage({ id, method, args }, transfer);
+      try {
+        worker.postMessage({ id, method, args }, transfer);
+        runs++;
+      } catch (error) {
+        pending.delete(id);
+        if (!pending.size) worker.unref();
+        reject(error);
+      }
     });
   }
 
@@ -124,8 +131,9 @@ async function start(kind, { onLog, module, wasm } = {}) {
       if (!disposed) {
         disposed = { heapBytes, runs };
         fail(Object.assign(new Error(`The ${LABELS[kind]} worker was disposed.`), { log: [], aborted: true }));
-        await worker.terminate();
+        terminating = worker.terminate();
       }
+      await terminating;
       return disposed;
     },
   };

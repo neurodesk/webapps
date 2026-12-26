@@ -6,7 +6,12 @@ import {
   isCalibrated,
   sha256Hex,
 } from '@neurodesk/dental-core';
-import { isVerifiedRootResorptionPair, validateT1MmPerPx, VERIFIED_PHANTOM } from '../src/config.js';
+import {
+  createResorptionSession,
+  isVerifiedRootResorptionPair,
+  validateT1MmPerPx,
+  VERIFIED_PHANTOM,
+} from '../src/config.js';
 import {
   buildRootResorptionCsv,
   buildRootResorptionReportJson,
@@ -109,4 +114,71 @@ test('Uncalibrated mode withholds mm and Grade 3 while preserving exact % and Gr
 
   assert.throws(() => validateT1MmPerPx(-0.1), /t1MmPerPx/);
   assert.throws(() => validateT1MmPerPx(10), /t1MmPerPx/);
+});
+
+test('Root Resorption session clears stale results on landmark edit, clear, scale edit, and invalid mm/px errors', () => {
+  let clearedCount = 0;
+  const reportedErrors = [];
+  const session = createResorptionSession({
+    onClearResults: () => {
+      clearedCount++;
+    },
+  });
+
+  const phantom = generateRootResorptionPhantom();
+  session.t1Landmarks = structuredClone(phantom.t1Landmarks);
+  session.t2Landmarks = structuredClone(phantom.t2Landmarks);
+
+  // Valid run succeeds and populates lastRun
+  const validRes = session.executeValidatedRun({
+    hasInputs: true,
+    rawScale: '0.1',
+    beginProgress: () => {},
+    onError: (e) => reportedErrors.push(e.message),
+    run: (scale) => {
+      const result = computeRootResorption(session.t1Landmarks, session.t2Landmarks, { t1MmPerPx: scale });
+      session.lastRun = { result };
+      return result;
+    },
+  });
+  assert.equal(validRes.measuredCount, 2);
+  assert.ok(session.lastRun);
+  assert.equal(reportedErrors.length, 0);
+
+  // Moving a landmark immediately clears stale results
+  const beforePlaceClear = clearedCount;
+  session.placePoint('t2', '11', 'apex', { x: 100, y: 200 });
+  assert.equal(session.lastRun, null);
+  assert.equal(clearedCount, beforePlaceClear + 1);
+
+  // Clearing landmarks clears stale results
+  session.lastRun = { result: validRes };
+  session.clearLandmarks();
+  assert.equal(session.lastRun, null);
+  assert.deepEqual(session.t1Landmarks, {});
+  assert.deepEqual(session.t2Landmarks, {});
+
+  // Editing scale clears stale results
+  session.lastRun = { result: validRes };
+  session.handleScaleChange();
+  assert.equal(session.lastRun, null);
+
+  // Invalid mm/px clears stale results AND delivers validation error to onError
+  session.lastRun = { result: validRes };
+  assert.throws(
+    () =>
+      session.executeValidatedRun({
+        hasInputs: true,
+        rawScale: '10',
+        beginProgress: () => {},
+        onError: (e) => reportedErrors.push(e.message),
+        run: () => {
+          throw new Error('should not execute compute');
+        },
+      }),
+    /t1MmPerPx must be between/,
+  );
+  assert.equal(session.lastRun, null);
+  assert.equal(reportedErrors.length, 1);
+  assert.match(reportedErrors[0], /t1MmPerPx must be between 0\.005 and 2 mm\/px/);
 });

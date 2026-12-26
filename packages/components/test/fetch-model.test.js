@@ -231,6 +231,32 @@ test('transferRetries recovers from header stalls, mid-body stalls, and interrup
   }
 });
 
+test('a stall is retried, and the next mirror tried, in a browser that hides the abort reason', async () => {
+  // Safari rejects an aborted request with its own AbortError instead of signal.reason.
+  const silent = signal => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Fetch is aborted', 'AbortError')), { once: true });
+  });
+  const tried = [];
+  const reasons = [];
+  const bytes = await fetchModel(
+    { url: '/primary', urls: ['/primary', '/mirror'], cacheKey: 'hidden-reason', integrity: { bytes: 3, sha256: ABC_SHA256 } },
+    {
+      cache: null,
+      stallTimeout: 50,
+      transferRetries: 1,
+      baseDelay: 0,
+      onRetry: ({ reason }) => reasons.push(reason),
+      fetch: (url, { signal }) => {
+        tried.push(url);
+        return url === '/primary' ? silent(signal) : Promise.resolve(respond(ABC));
+      },
+    },
+  );
+  assert.equal(text(bytes), 'abc');
+  assert.deepEqual(tried, ['/primary', '/primary', '/mirror']);
+  assert.deepEqual(reasons, ['stalled']);
+});
+
 test('transferRetries stops at the limit, never retries 503/pre-header/SHA failures, and honors caller aborts', async t => {
   const server = await stallingServer();
   t.after(() => server.close());

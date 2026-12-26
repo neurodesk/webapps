@@ -110,6 +110,10 @@ test('JS, TypeScript and worker correctness canaries report real errors', async 
     ['apps/deface/e2e/canary.spec.js', 'export const run = (test) => test["only"]("focused", () => {});', 'no-restricted-syntax'],
     ['apps/deface/e2e/canary.spec.js', 'export const run = (expect, state) => expect(state).toHaveAttribute("data-example-state", "ready");', 'no-restricted-syntax'],
     ['apps/deface/scripts/canary.mjs', 'export const run = (expect, state) => expect(state).toHaveAttribute("data-example-state", "ready");', 'no-restricted-syntax'],
+    ['apps/deface/test/offline.mjs', 'export const run = (page) => page.locator("[data-neurodesk-example]").selectOption("one");', 'no-restricted-syntax'],
+    ['apps/deface/test/offline.mjs', 'export const run = (page) => page.getByLabel("Input", { exact: true }).selectOption("one");', 'no-restricted-syntax'],
+    ['scripts/desktop/canary.mjs', 'export const run = (page) => page.getByRole("combobox", { name: "Input", exact: true }).selectOption("one");', 'no-restricted-syntax'],
+    ['apps/deface/test/offline.mjs', 'export const run = (page) => { const picker = page.getByLabel("Input", { exact: true }); return picker.selectOption("one"); };', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (test: any) => test.concurrent.only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.sequential.only("focused", () => {});', 'no-restricted-syntax'],
     ['apps/simcortex/src/compute/canary.test.ts', 'export const run = (describe: any) => describe.shuffle.only("focused", () => {});', 'no-restricted-syntax'],
@@ -132,6 +136,8 @@ test('JS, TypeScript and worker correctness canaries report real errors', async 
     ['apps/deface/e2e/canary.spec.js', 'export const ok = (test) => test.describe.configure({ mode: "parallel" });'],
     ['apps/deface/e2e/canary.spec.js', 'export const ok = (expect, state) => expect(state).toHaveAttribute("data-example-state", "error");'],
     ['apps/deface/e2e/canary.spec.js', 'export const ok = (expect, state) => expect(state).not.toHaveAttribute("data-example-state", "ready");'],
+    ['apps/deface/test/offline.mjs', 'export const ok = (page) => page.getByLabel("Method", { exact: true }).selectOption("one");'],
+    ['apps/deface/test/offline.mjs', 'export const ok = (expect, page) => expect(page.getByLabel("Input", { exact: true })).toBeVisible();'],
   ]) {
     const [result] = await eslint.lintText(code, { filePath: join(root, filePath) });
     assert.deepEqual(result.messages, [], filePath);

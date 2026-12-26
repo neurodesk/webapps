@@ -112,8 +112,20 @@ pub async fn gpu_for(
     min_cuda: Option<&str>,
     limit: Duration,
 ) -> GpuInfo {
+    gpu_for_named(runner, image, min_cuda, limit, test_container()).await
+}
+
+/// [`gpu_for`] with an explicit test-container name so checks of distinct
+/// images can run concurrently without contending on one container name.
+pub async fn gpu_for_named(
+    runner: RunnerKind,
+    image: &str,
+    min_cuda: Option<&str>,
+    limit: Duration,
+    container: &str,
+) -> GpuInfo {
     match runner {
-        RunnerKind::Docker => docker_gpu(image, min_cuda, limit).await,
+        RunnerKind::Docker => docker_gpu(image, min_cuda, limit, container).await,
         RunnerKind::Apptainer | RunnerKind::Native => host_gpu().await,
         RunnerKind::Simulate | RunnerKind::Slurm => GpuInfo::default(),
     }
@@ -130,7 +142,7 @@ pub fn test_container() -> &'static str {
 /// Lists the GPUs in a container started like a job's. What Docker reports
 /// about itself is not enough: a listed NVIDIA runtime or device can fail, and
 /// a GPU can work without a listing.
-async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration) -> GpuInfo {
+async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration, name: &str) -> GpuInfo {
     let start = Instant::now();
     let left = || limit.saturating_sub(start.elapsed());
     let (host, info) = tokio::join!(host_gpu(), probe("docker", &["info"], left()));
@@ -152,7 +164,6 @@ async fn docker_gpu(image: &str, min_cuda: Option<&str>, limit: Duration) -> Gpu
             None => said(&present.output),
         });
     }
-    let name = test_container();
     let mut args = vec!["run", "--rm", "--name", name, "--pull=never"];
     args.extend(["--network", "none"]);
     let gpus = gpu_args(min_cuda);

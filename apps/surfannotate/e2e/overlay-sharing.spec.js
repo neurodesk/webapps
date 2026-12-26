@@ -44,10 +44,14 @@ test('enabling sharing after loading an overlay includes matching surfaces loade
   await loadSurface(page, 'lh.flat.inflated.surf.gii', 2);
   await expect(overlays(page)).toHaveCount(1);
   await expect(overlays(page)).toContainText('lh.thickness');
-  expect(await page.evaluate(() => {
+  // Values are the file's own (0 .. 1680/1681), without curv inversion or rescaling.
+  const [length, first, last] = await page.evaluate(() => {
     const values = window.__surfannotateUi.activeSurface().overlays[0].baseValues;
     return [values.length, values[0], values[values.length - 1]];
-  })).toEqual([1681, 1, 0]);
+  });
+  expect(length).toBe(1681);
+  expect(first).toBeCloseTo(0, 5);
+  expect(last).toBeCloseTo(1680 / 1681, 5);
 });
 
 test('shared display settings survive a detour through a different topology', async ({ page }) => {
@@ -98,16 +102,22 @@ test('same-named overlays with different values remain separate when sharing is 
   await loadOverlay(page, true);
   await page.check('#overlayShare');
   await expect(overlays(page)).toHaveCount(2);
-  expect(await page.evaluate(() => window.__surfannotateUi.activeSurface().overlays
-    .map((overlay) => overlay.baseValues[0]).sort((a, b) => a - b))).toEqual([0, 1]);
+  // Values are the file's own: the ascending overlay starts at 0 and the reversed one at 1680/1681.
+  const onSecond = await page.evaluate(() => window.__surfannotateUi.activeSurface().overlays
+    .map((overlay) => overlay.baseValues[0]).sort((a, b) => a - b));
+  expect(onSecond[0]).toBeCloseTo(0, 5);
+  expect(onSecond[1]).toBeCloseTo(1680 / 1681, 5);
   await surfaces(page).first().locator('input[type=radio]').check();
   await expect(overlays(page)).toHaveCount(2);
-  expect(await page.evaluate(() => window.__surfannotateUi.activeSurface().overlays
-    .map((overlay) => overlay.baseValues[0]).sort((a, b) => a - b))).toEqual([0, 1]);
+  const onFirst = await page.evaluate(() => window.__surfannotateUi.activeSurface().overlays
+    .map((overlay) => overlay.baseValues[0]).sort((a, b) => a - b));
+  expect(onFirst[0]).toBeCloseTo(0, 5);
+  expect(onFirst[1]).toBeCloseTo(1680 / 1681, 5);
+  // First row on surface 1 is the ascending overlay (baseValues[0] = 0), so removing it leaves the reversed one.
   await overlays(page).first().locator('.layer-remove').click();
   await expect(overlays(page)).toHaveCount(1);
   await surfaces(page).nth(1).locator('input[type=radio]').check();
   await expect(overlays(page)).toHaveCount(1);
   expect(await page.evaluate(() => window.__surfannotateUi.activeSurface()
-    .overlays[0].baseValues[0])).toBe(0);
+    .overlays[0].baseValues[0])).toBeCloseTo(1680 / 1681, 5);
 });

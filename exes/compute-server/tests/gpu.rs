@@ -158,6 +158,10 @@ esac
 /// inside another container, and `hangs` does not end; the others run anything
 /// but `true` as a job.
 const APPTAINER: &str = r#"#!/bin/sh
+if [ "$1" = pull ]; then
+  : > "$2"
+  exit
+fi
 [ "$1 $2" = 'exec --containall' ] || exit 9
 all_args="$*"
 while [ "$1" = "${1%.simg}" ]; do
@@ -725,6 +729,63 @@ fn run(arguments: &[&str], environment: &[(&str, &str)]) -> (Option<i32>, String
     (output.status.code(), String::from_utf8(text).unwrap())
 }
 
+/// Runs the binary with explicit arguments (without adding `--data-dir`) and a
+/// bounded wait + kill guard so a broken refusal that keeps serving cannot hang.
+fn run_bounded(
+    arguments: &[&str],
+    environment: &[(&str, &str)],
+    remove_env: &[&str],
+) -> (Option<i32>, String) {
+    use std::io::Read;
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"));
+    cmd.args(arguments)
+        .env("PATH", format!("{}:{path}", stand_ins().display()))
+        .envs(environment.iter().copied())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for var in remove_env {
+        cmd.env_remove(var);
+    }
+    let mut child = ChildGuard(cmd.spawn().unwrap());
+    let mut stdout = child.0.stdout.take().unwrap();
+    let mut stderr = child.0.stderr.take().unwrap();
+    let out = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stdout.read_to_string(&mut buf);
+        buf
+    });
+    let err = std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stderr.read_to_string(&mut buf);
+        buf
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{arguments:?} did not exit within 15s"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let text = format!(
+        "{}{}",
+        out.join().unwrap_or_default(),
+        err.join().unwrap_or_default()
+    );
+    (status.code(), text)
+}
+
 #[test]
 fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     let package = stand_ins().join("python").display().to_string();
@@ -732,6 +793,10 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         let arguments = [&["doctor", "--runner"], arguments].concat();
         let (status, text) = run(&arguments, &[("PYTHONPATH", python)]);
         assert_eq!(status, Some(code), "{arguments:?}\n{text}");
+        assert!(
+            !text.contains("pair code:"),
+            "{arguments:?} leaked pair code\n{text}"
+        );
         for part in parts {
             assert!(text.contains(part), "{arguments:?} lacks {part}\n{text}");
         }
@@ -764,6 +829,21 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
     );
     let named = ["simulate", "--listen", "localhost:9123"];
     doctor(&named, "", 0, &["simulated", ":9123"]);
+    let (status, text) = run(
+        &[
+            "doctor",
+            "--runner",
+            "simulate",
+            "--token",
+            "secret-pair-code",
+        ],
+        &[],
+    );
+    assert_eq!(status, Some(0), "{text}");
+    assert!(
+        !text.contains("secret-pair-code") && !text.contains("pair code:"),
+        "doctor output must not print the pairing code:\n{text}"
+    );
 
     // What serve refuses.
     let refuses = "serve refuses these flags";
@@ -803,6 +883,190 @@ fn doctor_exits_with_0_only_when_serve_would_start_with_a_tool_that_is_ready() {
         "/none.pem",
     ];
     doctor(&certificate, "", 1, &["cannot use certificate", refuses]);
+    doctor(
+        &["simulate", "--retain", "bogus"],
+        "",
+        1,
+        &["invalid --retain", "[--] start-up settings:", refuses],
+    );
+    doctor(
+        &["unknown"],
+        "",
+        1,
+        &["unknown runner", "[--] start-up settings:", refuses],
+    );
+
+    // --insecure-http defaults to 127.0.0.1:8765 (no LAN addresses) and refuses non-loopback.
+    let lan_ips: Vec<String> = compute_server::detect::local_ipv4_addresses()
+        .into_iter()
+        .filter(|ip| !ip.is_loopback())
+        .map(|ip| ip.to_string())
+        .collect();
+    for (args, expected_part) in [
+        (
+            &["doctor", "--runner", "simulate", "--insecure-http"][..],
+            "http://127.0.0.1:8765",
+        ),
+        (
+            &[
+                "doctor",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                "localhost:9123",
+            ][..],
+            ":9123",
+        ),
+        (
+            &[
+                "doctor",
+                "--runner",
+                "simulate",
+                "--listen",
+                "localhost:9123",
+            ][..],
+            "https://",
+        ),
+    ] {
+        let (status, text) = run(args, &[]);
+        assert_eq!(status, Some(0), "{args:?}\n{text}");
+        assert!(text.contains(expected_part), "{args:?}\n{text}");
+        let urls: Vec<&str> = text
+            .lines()
+            .skip_while(|line| *line != "urls:")
+            .skip(1)
+            .take_while(|line| line.starts_with("  "))
+            .collect();
+        assert_eq!(
+            urls.len(),
+            1,
+            "{args:?}: expected one loopback URL:\n{text}"
+        );
+        for lan in &lan_ips {
+            assert!(
+                !urls[0].contains(lan),
+                "{args:?}: printed LAN IP {lan}:\n{text}"
+            );
+        }
+    }
+    for bad in [
+        "0.0.0.0:8765",
+        "[::]:8765",
+        "192.168.1.20:8765",
+        "other.example:8765",
+    ] {
+        let parent = tempfile::tempdir().unwrap();
+        let fresh = parent.path().join("doctor-refused");
+        let path = std::env::var("PATH").unwrap_or_default();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                "doctor",
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                bad,
+                "--data-dir",
+                fresh.to_str().unwrap(),
+            ])
+            .env("PATH", format!("{}:{path}", stand_ins().display()))
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{bad}\n{text}");
+        for part in [
+            "[--] start-up settings:",
+            "--insecure-http",
+            "SSH tunnel",
+            "HTTPS",
+            refuses,
+        ] {
+            assert!(text.contains(part), "{bad} lacks {part}\n{text}");
+        }
+        assert!(
+            !fresh.exists(),
+            "doctor with refused --listen {bad} created {}",
+            fresh.display()
+        );
+    }
+
+    // An unusable data directory (below a regular file, so this also fails as root)
+    // is refused by both doctor and serve.
+    let blocker_parent = tempfile::tempdir().unwrap();
+    let blocker = blocker_parent.path().join("not-a-dir");
+    std::fs::write(&blocker, b"file").unwrap();
+    let unusable = blocker.join("data");
+    let unusable_str = unusable.to_str().unwrap();
+    for (subcommand, expected) in [
+        (
+            "doctor",
+            &[
+                "[--] start-up settings:",
+                "cannot create",
+                unusable_str,
+                refuses,
+            ][..],
+        ),
+        ("serve", &["cannot create", unusable_str][..]),
+    ] {
+        let (code, text) = run_bounded(
+            &[
+                subcommand,
+                "--runner",
+                "simulate",
+                "--insecure-http",
+                "--listen",
+                "127.0.0.1:0",
+                "--data-dir",
+                unusable_str,
+            ],
+            &[],
+            &[],
+        );
+        assert_eq!(code, Some(1), "{subcommand}\n{text}");
+        for part in expected {
+            assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
+        }
+    }
+
+    // With --single-owner, an existing token file readable by others is refused by doctor and serve.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shared_dir = tempfile::tempdir().unwrap();
+        let token_file = shared_dir.path().join("token");
+        std::fs::write(&token_file, "secret-token").unwrap();
+        std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let shared_str = shared_dir.path().to_str().unwrap();
+        for (subcommand, expected) in [
+            (
+                "doctor",
+                &["[--] start-up settings:", "chmod 600", refuses][..],
+            ),
+            ("serve", &["chmod 600"][..]),
+        ] {
+            let (code, text) = run_bounded(
+                &[
+                    subcommand,
+                    "--runner",
+                    "simulate",
+                    "--single-owner",
+                    "--insecure-http",
+                    "--listen",
+                    "127.0.0.1:0",
+                    "--data-dir",
+                    shared_str,
+                ],
+                &[],
+                &["NEURODESK_COMPUTE_TOKEN"],
+            );
+            assert_eq!(code, Some(1), "{subcommand}\n{text}");
+            for part in expected {
+                assert!(text.contains(part), "{subcommand} lacks {part}\n{text}");
+            }
+        }
+    }
 
     // Apptainer can be installed where it may not start a container.
     let images = tempfile::tempdir().unwrap();
@@ -842,16 +1106,94 @@ fn serve_refuses_its_flags_before_it_tries_apptainer() {
     assert_eq!(status, Some(1), "{text}");
     assert!(text.contains("require --parallel 1"), "{text}");
     assert!(start.elapsed() < Duration::from_secs(30));
+
+    let cert_args = [
+        "serve",
+        "--runner",
+        "apptainer",
+        "--image",
+        image.to_str().unwrap(),
+        "--tls-cert",
+        "/none.pem",
+        "--tls-key",
+        "/none.pem",
+    ];
+    let start = std::time::Instant::now();
+    let (status, text) = run(&cert_args, &[]);
+    assert_eq!(status, Some(1), "{text}");
+    assert!(text.contains("cannot use certificate"), "{text}");
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "bad --tls-cert waited for Apptainer check: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn help_hides_pairing_code_from_environment() {
+    let secret = "secret-env-token-marker";
+    for subcommand in ["doctor", "serve"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([subcommand, "--help"])
+            .env("NEURODESK_COMPUTE_TOKEN", secret)
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{subcommand} --help\n{text}");
+        assert!(
+            !text.contains(secret),
+            "{subcommand} --help leaked NEURODESK_COMPUTE_TOKEN:\n{text}"
+        );
+    }
 }
 
 #[test]
 fn pull_only_pulls() {
     let directory = tempfile::tempdir().unwrap();
     let calls = directory.path().join("calls");
-    let arguments = ["pull", "--runner", "docker", "--image", "works"];
-    let (status, text) = run(&arguments, &[("DOCKER_CALLS", calls.to_str().unwrap())]);
+    let docker_data = directory.path().join("docker-data");
+    let (status, text) = run_bounded(
+        &[
+            "pull",
+            "--runner",
+            "docker",
+            "--data-dir",
+            docker_data.to_str().unwrap(),
+            "--image",
+            "works",
+        ],
+        &[("DOCKER_CALLS", calls.to_str().unwrap())],
+        &[],
+    );
     assert_eq!(status, Some(0), "{text}");
     assert_eq!(std::fs::read_to_string(calls).unwrap(), "pull works\n");
+    assert!(
+        !docker_data.exists(),
+        "docker pull should not create unused data dir"
+    );
+
+    // Apptainer pull always creates --data-dir, also with an explicit --image inside it.
+    let apptainer_data = directory.path().join("new-apptainer-data");
+    let custom_image = apptainer_data.join("custom.simg");
+    let (status, text) = run_bounded(
+        &[
+            "pull",
+            "--runner",
+            "apptainer",
+            "--data-dir",
+            apptainer_data.to_str().unwrap(),
+            "--image",
+            custom_image.to_str().unwrap(),
+        ],
+        &[],
+        &[],
+    );
+    assert_eq!(status, Some(0), "{text}");
+    assert!(
+        custom_image.is_file(),
+        "expected apptainer pull to create {}:\n{text}",
+        custom_image.display()
+    );
 }
 
 fn job_dir(data: &Path, job: &Value) -> std::path::PathBuf {

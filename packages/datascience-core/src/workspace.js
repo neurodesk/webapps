@@ -117,6 +117,7 @@ export function mountTableWorkspace({
   selectors = {},
   syncControls,
   validate: customValidate,
+  outputStem,
 }) {
   const { app, title, operations: { analyze: { parameters: schema } } } = contract;
   const dataset = contract.operations.analyze.inputs.dataset;
@@ -364,7 +365,7 @@ export function mountTableWorkspace({
         note: result.note,
       });
       const provisional = result.details?.converged === false;
-      const stem = file.name.replace(/\.[^.]+$/, '').replace(/[\\/]/g, '_') + '_' + app +
+      const stem = (outputStem ?? file.name.replace(/\.[^.]+$/, '').replace(/[\\/]/g, '_')) + '_' + app +
         (provisional ? '_provisional' : '');
       const table = new File([result.csv], stem + '.csv', { type: 'text/csv' });
       const summary = new File([JSON.stringify(provenance, null, 2)], stem + '.json', { type: 'application/json' });

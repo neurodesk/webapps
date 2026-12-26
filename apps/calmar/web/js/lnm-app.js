@@ -46,7 +46,7 @@ import { applyThresholdDetailed } from './modules/threshold.js';
 import { affineFromHeader, computeAtlasFovCoverage, resampleAffine } from './modules/resample.js';
 import { centroidOfMask, applyAffineToVoxel } from './modules/prealign.js';
 import { writeNifti1 } from './modules/nifti-writer.js';
-import { resampleBinaryMask, writeBinaryMaskNifti } from './modules/mask-transform.js';
+import { countMaskVoxels, inspectAndBinarizeMask, resampleBinaryMask, writeBinaryMaskNifti } from './modules/mask-transform.js';
 import {
   VOLUME_SPACES,
   atlasOptionSpace,
@@ -588,9 +588,11 @@ export class LesionNetworkMappingApp {
         const imported = this.importInput('mask', event.target.files, (file, assertCurrent) => this.startUploadedLesionMaskReview(file, { assertCurrent }));
         imported
           .catch(this.unlessSuperseded(this.owner('mask'), (err) => {
-            this.updateOutput(
-              `Manual mask input failed for ${name}: ${err.message}. Choose a NIfTI mask file (.nii or .nii.gz) or a DICOM mask series.`
-            );
+            const msg = err?.code === 'EMPTY_MASK'
+              ? `Manual mask input failed for ${name}: ${err.message}`
+              : `Manual mask input failed for ${name}: ${err.message}. Choose a NIfTI mask file (.nii or .nii.gz) or a DICOM mask series.`;
+            this.updateOutput(msg, { level: 'error' });
+            this.failStatus(err?.code === 'EMPTY_MASK' ? err.message : msg);
           }))
           .finally(() => { event.target.value = ''; });
       });
@@ -1036,7 +1038,15 @@ export class LesionNetworkMappingApp {
     );
     if (toolbar) toolbar.classList.toggle('hidden', !available);
     const banner = document.getElementById('maskApprovalBanner');
-    if (banner) banner.classList.toggle('hidden', !available);
+    if (banner) {
+      banner.classList.toggle('hidden', !available);
+      const copy = banner.querySelector?.('.mask-approval-copy span');
+      if (copy) {
+        copy.textContent = (available && this.lesionMaskWarning)
+          ? this.lesionMaskWarning
+          : 'Review the lesion mask before analysis continues.';
+      }
+    }
     const confirm = document.getElementById('confirmLesionMaskButton');
     if (confirm) confirm.disabled = !available;
     const uploadReview = document.getElementById('uploadReviewMaskButton');
@@ -2460,7 +2470,12 @@ export class LesionNetworkMappingApp {
       sourceStage: this.lesionFile === this.userLesionFile ? 'input' : 'atlas-overlap'
     });
 
-    const lesionBin = binarise(lesion.data);
+    const inspected = inspectAndBinarizeMask(lesion.data);
+    this.recordLesionMaskInspection(inspected, this.lesionFile?.name);
+    if (inspected.keptCount === 0) {
+      throw new Error(`The lesion mask "${this.lesionFile.name}" has no voxels >= ${inspected.appliedThreshold}. Load a non-empty mask before running analysis.`);
+    }
+    const lesionBin = inspected.mask;
     const { parcelResult, summary, networkSizes } = atlasOverlap(lesionBin, atlas, atlasOption);
     this.overlapResult = { parcelResult, summary, atlas, networkSizes, atlasOption };
     document.getElementById('resultsSection').classList.remove('collapsed');
@@ -2603,7 +2618,12 @@ export class LesionNetworkMappingApp {
     if (signal.aborted) return { stopPipeline: true };
     if (this.kbEvidence !== requestedEvidence) return;
     if (generation !== this._resultsGeneration) return this.discardStaleResult('Knowledge-base report');
-    const lesion = { data: binarise(decoded.data), dims: decoded.dims, affine: affineFromHeader(decoded.header) };
+    const inspectedKb = inspectAndBinarizeMask(decoded.data);
+    this.recordLesionMaskInspection(inspectedKb, sourceFile?.name);
+    if (inspectedKb.keptCount === 0) {
+      throw new Error(`The lesion mask "${sourceFile.name}" has no voxels >= ${inspectedKb.appliedThreshold}; knowledge-base report cannot run on an empty mask.`);
+    }
+    const lesion = { data: inspectedKb.mask, dims: decoded.dims, affine: affineFromHeader(decoded.header) };
     // Lesion size first (Huygelier et al. 2025): the volume of the MNI-space mask, as the Python report measures it.
     const volumeMl = lesionVolumeMl(lesion.data, lesion.affine);
     this.updateOutput(`Lesion volume on the MNI grid: ${volumeMl.toFixed(1)} mL.`);
@@ -3044,7 +3064,10 @@ export class LesionNetworkMappingApp {
     this._statusOwner = null;
     this._atlasQcStatusShown = false;
     this.setStatusError(false);
-    this.progress.end(text);
+    const suffix = this.lesionMaskThresholdNote && !String(text || '').includes(this.lesionMaskThresholdNote)
+      ? ` (${this.lesionMaskThresholdNote})`
+      : '';
+    this.progress.end(`${text}${suffix}`);
     this.refreshPrimaryAction();
   }
 
@@ -3697,13 +3720,25 @@ export class LesionNetworkMappingApp {
       } else if (!seedSpace && this.prealignSamplingAffine && this.fixedMni160Info && dimsEqual(seed.dims, this.fixedMni160Info.dims)) {
         seedAffine = this.prealignSamplingAffine;
       }
+      const inspected = inspectAndBinarizeMask(seed.data);
+      this.recordLesionMaskInspection(inspected, seedFile?.name);
+      if (inspected.keptCount === 0) {
+        const err = new Error(`The mask "${seedFile.name}" has no voxels on this image (0 voxels >= ${inspected.appliedThreshold}).`);
+        err.code = 'EMPTY_MASK';
+        throw err;
+      }
       const nativeMask = resampleBinaryMask({
-        data: seed.data,
+        data: inspected.mask,
         srcDims: seed.dims,
         srcAffine: seedAffine,
         dstDims: native.dims,
         dstAffine: native.affine
       });
+      if (countMaskVoxels(nativeMask) === 0) {
+        const err = new Error(`The mask "${seedFile.name}" has no voxels on this image (does not overlap the structural T1).`);
+        err.code = 'EMPTY_MASK';
+        throw err;
+      }
       const nativeNifti = writeBinaryMaskNifti(nativeMask, {
         dims: native.dims,
         affine: native.affine,
@@ -3820,6 +3855,7 @@ export class LesionNetworkMappingApp {
           this.maskOrigin = 'blank';
           this.autoLesionSeedFile = null;
           this.deepIslesSeedFile = null;
+          this.showLesionMaskWarning(null);
         }
         const seed = blank ? null : yield this.resampleSeedMaskToNative(seedFile || this.autoLesionSeedFile, assertCurrent);
         if (seed) this.nativeLesionSeedFile = seed;
@@ -3865,11 +3901,15 @@ export class LesionNetworkMappingApp {
       const nativeFile = this.exportActiveNativeDrawingFile('lnm-lesion-edited-native.nii');
       if (!nativeFile) throw new Error('No editable lesion drawing is available.');
 
+      const native = yield decodeNiftiBuffer(yield nativeFile.arrayBuffer());
+      if (countMaskVoxels(native.data) === 0) {
+        throw new Error('The lesion mask has no voxels on this image (0 drawn voxels). Paint or upload a non-empty lesion mask before confirming.');
+      }
+
       if (!this.prealignSamplingAffine || !this.fixedMni160Info) {
         yield this.prealignToMni160({ skipIfAligned: true, confirming: true, assertCurrent: assertRun });
       }
       const fixed = yield this.ensureFixedMni160Info(assertRun);
-      const native = yield decodeNiftiBuffer(yield nativeFile.arrayBuffer());
       this.confirmedNativeLesionFile = this.tagDecodedFileSpace(nativeFile, native, {
         space: VOLUME_SPACES.NATIVE_T1,
         role: 'lesion',
@@ -3883,6 +3923,9 @@ export class LesionNetworkMappingApp {
         dstDims: fixed.dims,
         dstAffine: this.prealignSamplingAffine || fixed.affine
       });
+      if (countMaskVoxels(mniMask) === 0) {
+        throw new Error('The confirmed lesion mask has no voxels after projection onto the MNI160 grid.');
+      }
       const mniNifti = writeBinaryMaskNifti(mniMask, {
         dims: fixed.dims,
         affine: fixed.affine,
@@ -3900,7 +3943,7 @@ export class LesionNetworkMappingApp {
       this.lesionMaskConfirmed = true;
       this.maskReviewActive = false;
       this.setMaskReview3DRenderEnabled(true);
-      this.clearDerivedResults();
+      this.clearDerivedResults({ preserveMaskWarning: true });
       this.maskDrawingController.close({ clearDrawing: true });
       yield this.renderConfirmedNativeLesionOverlay(assertRun);
       const btn = document.getElementById('downloadLesionMaskButton');
@@ -5639,7 +5682,7 @@ export class LesionNetworkMappingApp {
   }
 
   /** Forget the overlap, network map and threshold derived from the current lesion. */
-  clearDerivedResults() {
+  clearDerivedResults({ preserveMaskWarning = false } = {}) {
     this.cancelKbReport();
     this._resultsGeneration += 1;
     this.overlapResult = null;
@@ -5665,6 +5708,7 @@ export class LesionNetworkMappingApp {
     const summaryEl = document.getElementById('networkThresholdSummary');
     if (summaryEl) summaryEl.textContent = 'Run analysis first to enable thresholding.';
     this.clearAffectedNetworkTable();
+    if (!preserveMaskWarning) this.showLesionMaskWarning(null);
     this.showAtlasCoverageNote(0, 0);
     this.kbReport = null;
     clearKbReport(document);
@@ -5802,6 +5846,32 @@ export class LesionNetworkMappingApp {
       : (isArterial ? 'territories' : 'regions');
     const suffix = regionCount > 0 ? ` (${regionCount} ${unit})` : '';
     return `Atlas QC displayed: ${count} labeled voxels clipped outside MNI160 FOV${suffix}.`;
+  }
+
+  recordLesionMaskInspection(inspected, fileName = null) {
+    if (!inspected?.warning) return;
+    const message = fileName ? `${fileName}: ${inspected.warning}` : inspected.warning;
+    this.updateOutput(message, { level: 'warning' });
+    const note = inspected.probScale
+      ? `thresholded >= ${inspected.appliedThreshold} (${inspected.probScale} map)`
+      : !inspected.isBinary
+        ? `thresholded >= ${inspected.appliedThreshold}`
+        : null;
+    this.showLesionMaskWarning(message, note);
+  }
+
+  showLesionMaskWarning(warning, thresholdNote = null) {
+    this.lesionMaskWarning = warning || null;
+    this.lesionMaskThresholdNote = thresholdNote || null;
+    const el = document.getElementById('lesionMaskWarning');
+    if (!el) return;
+    if (warning) {
+      el.textContent = warning;
+      el.classList.remove('hidden');
+    } else {
+      el.textContent = '';
+      el.classList.add('hidden');
+    }
   }
 
   showAtlasCoverageNote(outside, total) {

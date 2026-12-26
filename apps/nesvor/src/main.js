@@ -21,7 +21,7 @@ import { readImageFiles } from '@neurodesk/runtime-support/dcm2niix-client';
 import { runBrowserReference, runBrowserReconstruction } from '@neurodesk/nesvor/browser';
 import { APP } from './config.js';
 import { PRESETS, DEFAULT_OPTIONS, presetOptions, validateNesvorSpec } from './spec.js';
-import { assembleJob, describeStack, formatDims, isNiftiName, matchMasks } from './stacks.js';
+import { assembleJob, describeStack, formatDims, matchMasks, partitionInputFiles } from './stacks.js';
 import examples from '../examples.json';
 import { sha256File } from '@neurodesk/webapp-components/file-io/hash';
 import { createProgressReporter } from './progress.js';
@@ -131,11 +131,22 @@ function show(file, label) {
 // 5. Compute server connection.
 const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'nesvor.compute', autodetect: false, tool: 'nesvor' });
 $('computeControl').append(connection);
-connection.addEventListener('nd-compute-change', ({ detail }) => {
+function syncComputeBadge() {
   const badge = $('computeBadge');
+  if (isBrowser()) {
+    badge.textContent = '';
+    badge.hidden = true;
+    return;
+  }
   const labels = { connected: 'connected', simulated: 'simulated', connecting: 'connecting', error: 'not connected' };
-  badge.textContent = connection.missingGpu ? 'no GPU' : labels[detail.state] || '';
+  badge.textContent = connection.state === 'connected'
+    ? (connection.missingGpu ? 'no GPU' : connection.cpuOnly ? 'CPU' : labels.connected)
+    : labels[connection.state] || '';
   badge.hidden = !badge.textContent;
+}
+
+connection.addEventListener('nd-compute-change', ({ detail }) => {
+  syncComputeBadge();
   if (detail.state === 'connected' || detail.state === 'simulated') {
     const warning = detail.state === 'simulated' || connection.missingGpu;
     log.log(`Compute server: ${connection.message.textContent}`, warning ? 'warning' : 'success');
@@ -337,8 +348,7 @@ async function loadFiles(filesPromise, signal, { replace = false, asMasks = fals
   try {
     const files = await readImageFiles(await filesPromise, { signal: controller.signal });
     controller.signal.throwIfAborted();
-    const stacks = asMasks ? [] : files.filter(file => isNiftiName(file.name) && !/mask/i.test(file.name));
-    const maskFiles = asMasks ? files : files.filter(file => isNiftiName(file.name) && /mask/i.test(file.name));
+    const { stacks, maskFiles } = partitionInputFiles(files, { asMasks });
     if (!stacks.length && !maskFiles.length) throw new Error('Choose NIfTI stacks (.nii or .nii.gz).');
     const prepared = [];
     for (const file of stacks) {
@@ -579,6 +589,7 @@ function syncExecutionMode() {
     $(id).step = String(browser && !reference || id === 'log2HashmapSize' ? 1 : remoteMinimum);
   }
   $('runButton').textContent = reference ? 'Run browser reference' : browser ? 'Reconstruct in browser' : 'Reconstruct volume';
+  syncComputeBadge();
   syncRun();
 }
 $('executionMode').addEventListener('change', syncExecutionMode);

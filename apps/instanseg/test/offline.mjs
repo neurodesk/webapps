@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 // The installed desktop app refuses a non-microscopy fixture, then segments the bundled
 // 512 x 512 H&E brightfield OME-TIFF example on CPU and verifies upstream nucleus count parity.
@@ -7,7 +8,7 @@ export async function verifyOffline(page, { fixture, download }) {
   await page.locator("#imageInput").setInputFiles(fixture);
   await expect(page.locator("#statusText")).toContainText("not a TIFF, OME-TIFF, or PNG image", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeDisabled();
-  await page.getByLabel("Input", { exact: true }).selectOption("he-brightfield-512");
+  await selectExample(page, "he-brightfield-512");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings").evaluate((section) => { section.open = true; });
   await page.locator("#backend").selectOption("wasm");

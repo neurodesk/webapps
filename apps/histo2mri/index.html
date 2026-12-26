@@ -55,7 +55,7 @@
           </div>
           <div class="nd-field" id="histologyGroup">
             <label>Histology section <small>TIFF, PNG or JPEG</small>
-              <span class="nd-info-icon" tabindex="0" aria-label="About the histology section">i<span class="nd-info-tooltip">The section histo2mri registers: the cleaned greyscale TIFF, or the raw slide when cleanslide is on. histo2mri and cleanslide get the original file.</span></span>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the histology section">i<span class="nd-info-tooltip">The section histo2mri registers: the cleaned, inverted greyscale TIFF (bright tissue on dark background), or the raw bright-field slide when cleanslide is on. histo2mri and cleanslide get the original file.</span></span>
             </label>
             <div id="histologyField"></div>
             <p id="histologyInfo" class="nd-file-info" aria-live="polite" hidden></p>
@@ -75,6 +75,8 @@
             <p id="tissueMaskInfo" class="nd-file-info" aria-live="polite" hidden></p>
             <button id="clearTissueMask" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove tissue mask</button>
             <p id="cleanslideHint" class="nd-hint" aria-live="polite" hidden>cleanslide will make the tissue mask if none is loaded.</p>
+            <p id="contrastWarning" class="nd-message warning" role="status" aria-live="polite" hidden></p>
+            <button id="enableCleanslideForContrast" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Turn on cleanslide</button>
           </div>
           <button id="clearAll" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" disabled>Clear all</button>
         </div>

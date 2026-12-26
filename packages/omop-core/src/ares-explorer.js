@@ -1,4 +1,5 @@
 import { unzipSync } from 'fflate';
+import { isDqdCheckFailed } from './dqd.js';
 import { parseDelimited } from './loader.js';
 import {
   isSuppressedCount,
@@ -7,7 +8,9 @@ import {
 } from './privacy.js';
 
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
-const MAX_ZIP_ENTRIES = 1024;
+const MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 50000;
+const MAX_PARSED_ENTRIES = 2048;
 
 function stripDirPrefix(pathStr) {
   return String(pathStr ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -34,9 +37,95 @@ function formatReleaseDate(val) {
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s.slice(0, 32);
 }
 
-const ARES_INTERNAL_SUBDIR_RE = /^(?:achilles|2_achilles_json|3_data_quality_dashboard_files|dqd|data_quality|conditions|condition_occurrences|conditioneras|condition_eras|drugs|drug_exposures|drugeras|drug_eras|measurements|observations|procedures|procedure_occurrences|visits|visit_occurrences|devices|device_exposures|specimens|person|death|observationperiod|observation_period|datadensity|data_density|reports|drilldowns|concepts|metadata)$/i;
-const ARES_DRILLDOWN_SUBDIR_RE = /^(?:conditions|condition_occurrences|conditioneras|condition_eras|drugs|drug_exposures|drugeras|drug_eras|measurements|observations|procedures|procedure_occurrences|visits|visit_occurrences|devices|device_exposures|specimens|drilldowns|concepts)$/i;
+function toRowObjects(block) {
+  if (!block) return [];
+  if (Array.isArray(block)) {
+    return block.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+  }
+  if (typeof block === 'object') {
+    const keys = Object.keys(block);
+    if (!keys.length) return [];
+    const maxLen = Math.max(...keys.map(k => (Array.isArray(block[k]) ? block[k].length : 1)));
+    const rows = [];
+    for (let i = 0; i < maxLen; i += 1) {
+      const row = {};
+      for (const k of keys) {
+        row[k] = Array.isArray(block[k]) ? block[k][i] : block[k];
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+  return [];
+}
+
+function parseNonNegativeCount(raw) {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim().replace(/,/g, '');
+  if (!text) return null;
+  const v = Number(text);
+  return Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+function getField(obj, ...names) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  for (const name of names) {
+    if (obj[name] !== undefined) return obj[name];
+  }
+  const lowerMap = new Map(Object.keys(obj).map(k => [k.toLowerCase(), obj[k]]));
+  for (const name of names) {
+    const hit = lowerMap.get(name.toLowerCase());
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+function normalizeAresDomainLabel(raw) {
+  const key = String(raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const map = {
+    condition: 'Condition',
+    conditions: 'Condition',
+    condition_occurrence: 'Condition',
+    condition_occurrences: 'Condition',
+    condition_era: 'Condition Era',
+    condition_eras: 'Condition Era',
+    drug: 'Drug',
+    drugs: 'Drug',
+    drug_exposure: 'Drug',
+    drug_exposures: 'Drug',
+    drug_era: 'Drug Era',
+    drug_eras: 'Drug Era',
+    procedure: 'Procedure',
+    procedures: 'Procedure',
+    procedure_occurrence: 'Procedure',
+    procedure_occurrences: 'Procedure',
+    measurement: 'Measurement',
+    measurements: 'Measurement',
+    observation: 'Observation',
+    observations: 'Observation',
+    visit: 'Visit',
+    visits: 'Visit',
+    visit_occurrence: 'Visit',
+    visit_occurrences: 'Visit',
+    device: 'Device',
+    devices: 'Device',
+    device_exposure: 'Device',
+    device_exposures: 'Device',
+    specimen: 'Specimen',
+    specimens: 'Specimen',
+  };
+  return map[key] ?? String(raw ?? '').trim();
+}
+
+const ARES_INTERNAL_SUBDIR_RE = /^(?:achilles|2_achilles_json|3_data_quality_dashboard_files|dqd|data_quality|conditions?|condition_occurrences?|conditioneras?|condition_eras?|drugs?|drug_exposures?|drugeras?|drug_eras?|measurements?|observations?|procedures?|procedure_occurrences?|visits?|visit_occurrences?|devices?|device_exposures?|specimens?|person|death|observationperiod|observation_period|datadensity|data_density|reports|drilldowns|concepts|metadata)$/i;
+const ARES_DRILLDOWN_SUBDIR_RE = /^(?:conditions?|condition_occurrences?|conditioneras?|condition_eras?|drugs?|drug_exposures?|drugeras?|drug_eras?|measurements?|observations?|procedures?|procedure_occurrences?|visits?|visit_occurrences?|devices?|device_exposures?|specimens?|drilldowns|concepts)$/i;
 const ARES_INDEX_FILE_RE = /^(?:index\.json|.*[-_]index\.json|network[-_].*\.(?:json|csv|tsv))$/i;
+
+function isDrilldownPath(cleanPath) {
+  const parts = cleanPath.split('/');
+  if (parts.length < 2) return false;
+  return parts.slice(0, -1).some(seg => ARES_DRILLDOWN_SUBDIR_RE.test(seg));
+}
 
 /**
  * Custom loader for omop-ares-explorer: preserves per-database/per-release folder hierarchy
@@ -90,15 +179,47 @@ export async function loadAresBundle(files, { onProgress } = {}) {
     onProgress?.({ fraction: 0.1 + (0.5 * (i + 1)) / files.length, message: `Reading ${name}…` });
 
     if (name.toLowerCase().endsWith('.zip')) {
-      const entries = unzipSync(new Uint8Array(ab));
-      const names = Object.keys(entries).filter(k => {
-        if (k.endsWith('/') || isJunkEntry(k)) return false;
-        const base = stripDirPrefix(k).split('/').pop().toLowerCase();
-        // Skip OHDSI Ares root/network index metadata files (e.g. data/index.json, network-*.csv) so they never spawn phantom releases
-        return !ARES_INDEX_FILE_RE.test(base);
+      let seenEntries = 0;
+      let keptEntries = 0;
+      let plannedBytes = 0;
+      let limitError = null;
+      const entries = unzipSync(new Uint8Array(ab), {
+        filter(zFile) {
+          if (limitError) return false;
+          const k = zFile.name;
+          if (k.endsWith('/') || isJunkEntry(k)) return false;
+          seenEntries += 1;
+          if (seenEntries > MAX_ZIP_ENTRIES) {
+            limitError = new Error(`Archive contains too many entries (>${MAX_ZIP_ENTRIES}).`);
+            return false;
+          }
+          const clean = stripDirPrefix(k);
+          const base = clean.split('/').pop().toLowerCase();
+          // Skip OHDSI Ares root/network index metadata files and per-concept drilldown files before decompression
+          if (!base || ARES_INDEX_FILE_RE.test(base)) return false;
+          if (!base.endsWith('.json') && !base.endsWith('.csv') && !base.endsWith('.tsv')) return false;
+          if (isDrilldownPath(clean)) return false;
+          keptEntries += 1;
+          if (keptEntries > MAX_PARSED_ENTRIES) {
+            limitError = new Error(`Archive contains too many summary entries (>${MAX_PARSED_ENTRIES}).`);
+            return false;
+          }
+          plannedBytes += Number(zFile.originalSize ?? 0);
+          if (plannedBytes > MAX_DECOMPRESSED_BYTES) {
+            limitError = new Error('Archive exceeds the 256 MB decompressed browser memory limit.');
+            return false;
+          }
+          return true;
+        },
       });
-      if (names.length > MAX_ZIP_ENTRIES) {
-        throw new Error(`Archive contains too many entries (${names.length}; max ${MAX_ZIP_ENTRIES}).`);
+      if (limitError) throw limitError;
+      let actualBytes = 0;
+      const names = Object.keys(entries);
+      for (const entryName of names) {
+        actualBytes += entries[entryName].byteLength;
+        if (actualBytes > MAX_DECOMPRESSED_BYTES) {
+          throw new Error('Archive exceeds the 256 MB decompressed browser memory limit.');
+        }
       }
       const rawZipBase = name.replace(/\.zip$/i, '').trim() || `archive_${i + 1}`;
       const dupCount = (seenZipPrefixes.get(rawZipBase) ?? 0) + 1;
@@ -106,7 +227,7 @@ export async function loadAresBundle(files, { onProgress } = {}) {
       const zipPrefix = dupCount === 1 ? rawZipBase : `${rawZipBase}_${dupCount}`;
 
       // M7: Derive releaseId from parent folder of achilles/dqd/domain subfolders so data/<source>/<release>/ stays distinct,
-      // AchillesWeb domain subfolders (conditions/, drugs/, ...) stay inside their release, and separate ZIP uploads never collide.
+      // AchillesWeb domain subfolders stay inside their release, and separate ZIP uploads never collide.
       const cleanedNames = names.map(stripDirPrefix);
       const topSegments = new Set(cleanedNames.map(n => n.split('/')[0]));
       const singleTop = topSegments.size === 1 ? [...topSegments][0] : null;
@@ -118,7 +239,6 @@ export async function loadAresBundle(files, { onProgress } = {}) {
         const parts = clean.split('/');
         const relParts = hasSingleWrapper ? parts.slice(1) : parts;
         const internalIdx = relParts.findIndex((seg, idx) => idx < relParts.length - 1 && ARES_INTERNAL_SUBDIR_RE.test(seg));
-        const isDrilldown = internalIdx >= 0 && ARES_DRILLDOWN_SUBDIR_RE.test(relParts[internalIdx]);
         let localReleaseId = '';
         if (internalIdx > 0) {
           localReleaseId = relParts.slice(0, internalIdx).join('/');
@@ -135,7 +255,7 @@ export async function loadAresBundle(files, { onProgress } = {}) {
         }
         const bytes = entries[entryName];
         if (!bytes?.length) continue;
-        addEntry(releaseId, clean, decoder.decode(bytes), { isDrilldown });
+        addEntry(releaseId, clean, decoder.decode(bytes), { isDrilldown: false });
       }
     } else {
       const releaseId = name.replace(/\.(json|csv|tsv)$/i, '');
@@ -201,46 +321,100 @@ function extractReleaseMetrics(rel) {
   const domainRecords = new Map(); // domain -> total records
   const conceptPrevalence = new Map(); // conceptId -> { name, persons, pct }
 
-  // 1. Parse AchillesWeb JSONs (cdm_source.json, person.json, datadensity.json, observationperiod.json, *_treemap.json)
-  const cdmSrcJson = rel.jsons.get('cdm_source.json');
+  // 1. Parse AchillesWeb & AresIndexer JSONs and CSVs
+  const cdmSrcJson = rel.jsons.get('cdm_source.json') ?? rel.jsons.get('cdmsource.json');
   if (cdmSrcJson) {
-    const m = cdmSrcJson.MESSAGES ?? cdmSrcJson;
-    if (m.CDM_SOURCE_NAME) cdmName = String(m.CDM_SOURCE_NAME);
-    if (m.CDM_VERSION) cdmVersion = String(m.CDM_VERSION).replace(/^v?/i, 'v');
-    if (m.CDM_RELEASE_DATE !== undefined) releaseDate = formatReleaseDate(m.CDM_RELEASE_DATE);
-    if (m.VOCABULARY_VERSION) vocabVersion = String(m.VOCABULARY_VERSION);
+    const rawM = cdmSrcJson.MESSAGES ?? cdmSrcJson;
+    const m = Array.isArray(rawM) ? rawM[0] : rawM;
+    if (m && typeof m === 'object') {
+      const srcName = getField(m, 'CDM_SOURCE_NAME', 'cdm_source_name', 'CDM_SOURCE_ABBREVIATION', 'cdm_source_abbreviation');
+      const ver = getField(m, 'CDM_VERSION', 'cdm_version');
+      const relDt = getField(m, 'CDM_RELEASE_DATE', 'cdm_release_date');
+      const vocab = getField(m, 'VOCABULARY_VERSION', 'vocabulary_version');
+      if (srcName) cdmName = String(srcName);
+      if (ver) cdmVersion = String(ver).replace(/^v?/i, 'v');
+      if (relDt !== undefined && relDt !== null && relDt !== '') releaseDate = formatReleaseDate(relDt);
+      if (vocab) vocabVersion = String(vocab);
+    }
+  }
+
+  const cdmSrcCsv = rel.tables.get('cdmsource') ?? rel.tables.get('cdm_source');
+  if (cdmSrcCsv?.rows?.length) {
+    const cols = cdmSrcCsv.columns.map(c => c.toLowerCase());
+    const row0 = cdmSrcCsv.rows[0];
+    const readCol = (...names) => {
+      for (const n of names) {
+        const idx = cols.indexOf(n);
+        if (idx >= 0 && row0[idx] !== null && row0[idx] !== undefined && String(row0[idx]).trim() !== '') {
+          return String(row0[idx]).trim();
+        }
+      }
+      return null;
+    };
+    const srcName = readCol('cdm_source_name', 'cdm_source_abbreviation');
+    const ver = readCol('cdm_version');
+    const relDt = readCol('cdm_release_date');
+    const vocab = readCol('vocabulary_version');
+    if (srcName && cdmName === rel.id) cdmName = srcName;
+    if (ver && cdmVersion === '—') cdmVersion = ver.replace(/^v?/i, 'v');
+    if (relDt && releaseDate === '—') releaseDate = formatReleaseDate(relDt);
+    if (vocab && vocabVersion === '—') vocabVersion = vocab;
   }
 
   const personJson = rel.jsons.get('person.json');
   if (personJson) {
-    const attrNames = asArray(personJson.SUMMARY?.ATTRIBUTE_NAME);
-    const attrVals = asArray(personJson.SUMMARY?.ATTRIBUTE_VALUE);
-    for (let i = 0; i < attrNames.length; i += 1) {
-      if (/number of persons/i.test(String(attrNames[i]))) {
-        const n = Number(String(attrVals[i]).replace(/,/g, ''));
-        if (Number.isFinite(n)) persons = n;
+    for (const row of toRowObjects(personJson.SUMMARY)) {
+      const attrName = String(getField(row, 'ATTRIBUTE_NAME', 'attribute_name') ?? '');
+      const attrVal = getField(row, 'ATTRIBUTE_VALUE', 'attribute_value');
+      if (/number of persons/i.test(attrName)) {
+        const n = parseNonNegativeCount(attrVal);
+        if (n !== null) persons = n;
+      } else if (/source name/i.test(attrName) && attrVal && cdmName === rel.id) {
+        cdmName = String(attrVal).trim();
       }
     }
-    const gIds = asArray(personJson.GENDER_DATA?.CONCEPT_ID);
-    const gCounts = asArray(personJson.GENDER_DATA?.COUNT_VALUE);
-    for (let i = 0; i < gIds.length; i += 1) {
-      if (Number(gIds[i]) === 8532) femaleCount = Number(gCounts[i]);
-      if (Number(gIds[i]) === 8507) maleCount = Number(gCounts[i]);
+    for (const row of toRowObjects(personJson.GENDER_DATA)) {
+      const gid = Number(getField(row, 'CONCEPT_ID', 'concept_id'));
+      const gname = String(getField(row, 'CONCEPT_NAME', 'concept_name') ?? '').trim();
+      const cnt = parseNonNegativeCount(getField(row, 'COUNT_VALUE', 'count_value'));
+      if (cnt === null) continue;
+      if (gid === 8532 || /^female$/i.test(gname)) femaleCount = cnt;
+      if (gid === 8507 || /^male$/i.test(gname)) maleCount = cnt;
     }
   }
 
-  const obsJson = rel.jsons.get('observationperiod.json');
+  const obsJson = rel.jsons.get('observationperiod.json')
+    ?? rel.jsons.get('observation_period.json')
+    ?? rel.jsons.get('observation-period.json');
   if (obsJson) {
-    const stats = obsJson.OBSERVATION_LENGTH_STATS;
-    if (stats?.MEDIAN_VALUE !== undefined) {
-      const m = Number(asArray(stats.MEDIAN_VALUE)[0]);
-      if (Number.isFinite(m)) medianObsDays = m;
-    } else if (obsJson.OBSERVATION_LENGTH_HISTOGRAM?.DATA) {
-      const idxs = asArray(obsJson.OBSERVATION_LENGTH_HISTOGRAM.DATA.INTERVAL_INDEX).map(Number);
-      const cnts = asArray(obsJson.OBSERVATION_LENGTH_HISTOGRAM.DATA.COUNT_VALUE).map(Number);
-      const step = Number(obsJson.OBSERVATION_LENGTH_HISTOGRAM.INTERVAL_SIZE ?? 30);
-      const pairs = idxs
-        .map((ix, i) => ({ val: (ix + 0.5) * step, c: cnts[i] || 0 }))
+    const statRows = toRowObjects(obsJson.OBSERVATION_LENGTH_STATS);
+    for (const row of statRows) {
+      const rawMed = getField(row, 'MEDIAN_VALUE', 'median_value', 'P50_VALUE', 'p50_value');
+      if (rawMed !== undefined && rawMed !== null) {
+        const m = Number(rawMed);
+        if (Number.isFinite(m)) {
+          medianObsDays = m;
+          break;
+        }
+      }
+    }
+    const histData = obsJson.OBSERVATION_LENGTH_HISTOGRAM?.DATA ?? obsJson.OBSERVATION_LENGTH_DATA;
+    if (medianObsDays === null && histData) {
+      const histRows = toRowObjects(histData);
+      const stat0 = statRows[0] ?? {};
+      const stepRaw = asArray(obsJson.OBSERVATION_LENGTH_HISTOGRAM?.INTERVAL_SIZE)[0]
+        ?? getField(stat0, 'INTERVAL_SIZE', 'interval_size')
+        ?? 30;
+      const minRaw = asArray(obsJson.OBSERVATION_LENGTH_HISTOGRAM?.MIN)[0]
+        ?? getField(stat0, 'MIN_VALUE', 'min_value')
+        ?? 0;
+      const step = Number(stepRaw) || 30;
+      const minVal = Number.isFinite(Number(minRaw)) ? Number(minRaw) : 0;
+      const pairs = histRows
+        .map(row => ({
+          val: minVal + (Number(getField(row, 'INTERVAL_INDEX', 'interval_index')) + 0.5) * step,
+          c: Number(getField(row, 'COUNT_VALUE', 'count_value')) || 0,
+        }))
         .filter(p => Number.isFinite(p.val) && p.c > 0);
       pairs.sort((a, b) => a.val - b.val);
       const tot = pairs.reduce((a, p) => a + p.c, 0);
@@ -255,17 +429,53 @@ function extractReleaseMetrics(rel) {
         }
       }
     }
+    if (medianObsDays === null && obsJson.CUMULATIVE_DURATION) {
+      const cumRows = toRowObjects(obsJson.CUMULATIVE_DURATION)
+        .map(row => ({
+          days: Number(getField(row, 'X_LENGTH_OF_OBSERVATION', 'x_length_of_observation')),
+          pct: Number(getField(row, 'Y_PERCENT_PERSONS', 'y_percent_persons')),
+        }))
+        .filter(r => Number.isFinite(r.days) && Number.isFinite(r.pct))
+        .sort((a, b) => a.days - b.days);
+      if (cumRows.length) {
+        const maxPct = Math.max(...cumRows.map(r => r.pct));
+        const half = maxPct > 1.5 ? 50 : 0.5;
+        const hit = cumRows.find(r => r.pct <= half);
+        if (hit) medianObsDays = hit.days;
+      }
+    }
   }
 
-  const ddJson = rel.jsons.get('datadensity.json');
+  const ddJson = rel.jsons.get('datadensity.json') ?? rel.jsons.get('data_density.json');
   if (ddJson?.TOTAL_RECORDS) {
-    const names = asArray(ddJson.TOTAL_RECORDS.SERIES_NAME);
-    const vals = asArray(ddJson.TOTAL_RECORDS.Y_RECORD_COUNT);
-    for (let i = 0; i < names.length; i += 1) {
-      const dom = String(names[i]).trim();
-      const v = Number(vals[i]);
-      if (!dom || !Number.isFinite(v)) continue;
+    for (const row of toRowObjects(ddJson.TOTAL_RECORDS)) {
+      const dom = normalizeAresDomainLabel(getField(row, 'SERIES_NAME', 'series_name'));
+      const v = parseNonNegativeCount(getField(row, 'Y_RECORD_COUNT', 'y_record_count'));
+      if (!dom || v === null) continue;
       domainRecords.set(dom, (domainRecords.get(dom) ?? 0) + v);
+    }
+  }
+
+  // AresIndexer records-by-domain.csv / datadensity-total.csv (fills domains not supplied by datadensity.json)
+  const rbd = rel.tables.get('records-by-domain')
+    ?? rel.tables.get('records_by_domain')
+    ?? rel.tables.get('datadensity-total')
+    ?? rel.tables.get('datadensity_total');
+  if (rbd?.rows?.length) {
+    const cols = rbd.columns.map(c => c.toLowerCase());
+    const idxDom = ['domain', 'domain_id', 'cdm_table_name', 'series_name'].map(n => cols.indexOf(n)).find(i => i >= 0) ?? -1;
+    const idxCnt = ['count_records', 'records', 'record_count', 'y_record_count', 'count_value', 'count'].map(n => cols.indexOf(n)).find(i => i >= 0) ?? -1;
+    if (idxDom >= 0 && idxCnt >= 0) {
+      const rbdRecords = new Map();
+      for (const row of rbd.rows) {
+        const dom = normalizeAresDomainLabel(row[idxDom]);
+        const v = parseNonNegativeCount(row[idxCnt]);
+        if (!dom || v === null) continue;
+        rbdRecords.set(dom, (rbdRecords.get(dom) ?? 0) + v);
+      }
+      for (const [dom, v] of rbdRecords.entries()) {
+        if (!domainRecords.has(dom)) domainRecords.set(dom, v);
+      }
     }
   }
 
@@ -277,23 +487,54 @@ function extractReleaseMetrics(rel) {
   ]) {
     const tm = rel.jsons.get(jsonName);
     if (!tm) continue;
-    const cids = asArray(tm.CONCEPT_ID);
-    const paths = asArray(tm.CONCEPT_PATH);
-    const numP = asArray(tm.NUM_PERSONS);
-    const pctP = asArray(tm.PERCENT_PERSONS);
-    for (let i = 0; i < cids.length; i += 1) {
-      const cid = String(cids[i]);
-      const pCount = Number(numP[i]);
-      const pct = Number(pctP[i]);
-      const pathStr = String(paths[i] ?? '');
+    for (const row of toRowObjects(tm)) {
+      const cid = String(getField(row, 'CONCEPT_ID', 'concept_id') ?? '').trim();
+      const pCount = Number(getField(row, 'NUM_PERSONS', 'num_persons'));
+      const pct = Number(getField(row, 'PERCENT_PERSONS', 'percent_persons'));
+      const pathStr = String(getField(row, 'CONCEPT_PATH', 'concept_path', 'CONCEPT_NAME', 'concept_name') ?? '');
       const label = pathStr.split('||').pop() || `Concept ${cid}`;
-      if (Number.isFinite(pCount) && pCount > 0) {
+      if (cid && Number.isFinite(pCount) && pCount > 0) {
         conceptPrevalence.set(`${domKey}:${cid}`, {
           domain: domKey,
           conceptId: cid,
           name: label,
           persons: pCount,
-          pct: Number.isFinite(pct) ? pct * 100 : (persons > 0 ? (pCount / persons) * 100 : null),
+          pct: persons > 0
+            ? (pCount / persons) * 100
+            : (Number.isFinite(pct) ? (pct <= 1 ? pct * 100 : pct) : null),
+        });
+      }
+    }
+  }
+
+  // AresIndexer domain-summary-*.csv tables
+  for (const [tblKey, tbl] of rel.tables.entries()) {
+    const match = tblKey.match(/^domain[-_]summary[-_](.+)$/i);
+    if (!match || !tbl?.rows?.length) continue;
+    const domKey = normalizeAresDomainLabel(match[1]);
+    const cols = tbl.columns.map(c => c.toLowerCase());
+    const idxCid = cols.indexOf('concept_id');
+    const idxName = ['concept_name', 'concept_path'].map(n => cols.indexOf(n)).find(i => i >= 0) ?? -1;
+    const idxPersons = ['num_persons', 'person_count', 'persons', 'count_value'].map(n => cols.indexOf(n)).find(i => i >= 0) ?? -1;
+    const idxPct = ['percent_persons', 'prevalence', 'pct_persons'].map(n => cols.indexOf(n)).find(i => i >= 0) ?? -1;
+    if (idxCid < 0 || idxPersons < 0) continue;
+    for (const row of tbl.rows) {
+      const cid = String(row[idxCid] ?? '').trim();
+      const pCount = Number(String(row[idxPersons] ?? '').replace(/,/g, ''));
+      if (!cid || !Number.isFinite(pCount) || pCount <= 0) continue;
+      const rawLabel = idxName >= 0 ? String(row[idxName] ?? '').trim() : '';
+      const label = rawLabel ? rawLabel.split('||').pop() : `Concept ${cid}`;
+      const rawPct = idxPct >= 0 ? Number(String(row[idxPct] ?? '').replace(/,/g, '')) : Number.NaN;
+      const pct = persons > 0
+        ? (pCount / persons) * 100
+        : (Number.isFinite(rawPct) ? (rawPct <= 1 ? rawPct * 100 : rawPct) : null);
+      if (!conceptPrevalence.has(`${domKey}:${cid}`)) {
+        conceptPrevalence.set(`${domKey}:${cid}`, {
+          domain: domKey,
+          conceptId: cid,
+          name: label,
+          persons: pCount,
+          pct,
         });
       }
     }
@@ -311,21 +552,22 @@ function extractReleaseMetrics(rel) {
     const idxMetric = cols.indexOf('metric');
     const idxDomain = cols.indexOf('domain');
 
+    const achDomainRecords = new Map();
     if (idxAid >= 0 && idxCnt >= 0) {
       for (const row of achRes.rows) {
         const aid = Number(row[idxAid]);
         const s1 = String(row[idxS1] ?? '').trim();
         const sName = idxSName >= 0 ? String(row[idxSName] ?? '').trim() : '';
-        const cnt = Number(row[idxCnt]);
-        if (!Number.isFinite(aid) || !Number.isFinite(cnt)) continue;
+        const cnt = parseNonNegativeCount(row[idxCnt]);
+        if (!Number.isFinite(aid) || cnt === null) continue;
         if (aid === 1) persons = cnt;
         else if (aid === 2 && s1 === '8532') femaleCount = cnt;
         else if (aid === 2 && s1 === '8507') maleCount = cnt;
-        else if (aid === 201) domainRecords.set('Visit occurrence', (domainRecords.get('Visit occurrence') ?? 0) + cnt);
-        else if (aid === 401) domainRecords.set('Condition occurrence', (domainRecords.get('Condition occurrence') ?? 0) + cnt);
-        else if (aid === 601) domainRecords.set('Procedure occurrence', (domainRecords.get('Procedure occurrence') ?? 0) + cnt);
-        else if (aid === 701) domainRecords.set('Drug exposure', (domainRecords.get('Drug exposure') ?? 0) + cnt);
-        else if (aid === 1801) domainRecords.set('Measurement', (domainRecords.get('Measurement') ?? 0) + cnt);
+        else if (aid === 201) achDomainRecords.set('Visit', (achDomainRecords.get('Visit') ?? 0) + cnt);
+        else if (aid === 401) achDomainRecords.set('Condition', (achDomainRecords.get('Condition') ?? 0) + cnt);
+        else if (aid === 601) achDomainRecords.set('Procedure', (achDomainRecords.get('Procedure') ?? 0) + cnt);
+        else if (aid === 701) achDomainRecords.set('Drug', (achDomainRecords.get('Drug') ?? 0) + cnt);
+        else if (aid === 1801) achDomainRecords.set('Measurement', (achDomainRecords.get('Measurement') ?? 0) + cnt);
         else if (aid === 400 || aid === 700 || aid === 600 || aid === 1800) {
           const dom = aid === 400 ? 'Condition' : (aid === 700 ? 'Drug' : (aid === 600 ? 'Procedure' : 'Measurement'));
           conceptPrevalence.set(`${dom}:${s1}`, {
@@ -343,10 +585,10 @@ function extractReleaseMetrics(rel) {
       for (const row of achRes.rows) {
         const aid = Number(row[idxAid]);
         const metric = String(row[idxMetric] ?? '').toLowerCase();
-        const dom = idxDomain >= 0 ? String(row[idxDomain] ?? '') : '';
+        const dom = idxDomain >= 0 ? normalizeAresDomainLabel(row[idxDomain]) : '';
         const stratum = idxStratum >= 0 ? String(row[idxStratum] ?? '') : '';
-        const val = Number(String(row[idxVal] ?? '').replace(/,/g, ''));
-        if (!Number.isFinite(val)) continue;
+        const val = parseNonNegativeCount(row[idxVal]);
+        if (val === null) continue;
         if (aid === 1 || metric.includes('total persons')) persons = val;
         else if (aid === 2 && /female|8532/i.test(stratum)) femaleCount = val;
         else if (aid === 2 && /male|8507/i.test(stratum)) maleCount = val;
@@ -363,9 +605,12 @@ function extractReleaseMetrics(rel) {
             pct: null,
           });
         } else if (dom && /record/i.test(metric)) {
-          domainRecords.set(dom, (domainRecords.get(dom) ?? 0) + val);
+          achDomainRecords.set(dom, (achDomainRecords.get(dom) ?? 0) + val);
         }
       }
+    }
+    for (const [dom, v] of achDomainRecords.entries()) {
+      if (!domainRecords.has(dom)) domainRecords.set(dom, v);
     }
   }
 
@@ -384,17 +629,20 @@ function extractReleaseMetrics(rel) {
     }
   }
 
-  // Recompute missing concept pct once persons is known
+  // Recompute concept pct from final known persons count so percent-vs-proportion heuristics
+  // are never used when any source (person.json or Achilles analysis 1) supplies the denominator.
   if (persons > 0) {
     for (const c of conceptPrevalence.values()) {
-      if (c.pct === null) c.pct = (c.persons / persons) * 100;
+      if (Number.isFinite(c.persons) && c.persons > 0) {
+        c.pct = (c.persons / persons) * 100;
+      }
     }
   }
 
   // 3. Parse OHDSI DQD JSON (any *.json with CheckResults or array of checks)
   let dqd = null;
   for (const [jName, jData] of rel.jsons.entries()) {
-    if (!/dqd|quality|results_/i.test(jName) && !Array.isArray(jData?.CheckResults)) continue;
+    if (!/dqd|dq[-_]?result|quality|results_/i.test(jName) && !Array.isArray(jData?.CheckResults)) continue;
     const list = Array.isArray(jData?.CheckResults) ? jData.CheckResults : (Array.isArray(jData) ? jData : null);
     if (!list?.length) continue;
     const meta0 = Array.isArray(jData?.Metadata) ? jData.Metadata[0] : null;
@@ -412,9 +660,7 @@ function extractReleaseMetrics(rel) {
     for (const item of list) {
       const isErr = Number(item.IS_ERROR ?? item.isError ?? 0) === 1;
       const isNa = Number(item.NOT_APPLICABLE ?? item.notApplicable ?? 0) === 1;
-      const isFail = Number(item.FAILED ?? item.failed ?? 0) === 1
-        || item.PASSED === 0
-        || item.passed === 0;
+      const isFail = isDqdCheckFailed(item);
       const cat = String(item.CATEGORY ?? item.category ?? '');
       if (isErr) errors += 1;
       else if (isNa) na += 1;
@@ -448,7 +694,16 @@ function extractReleaseMetrics(rel) {
   }
 
   const totalDomainRecs = [...domainRecords.values()].reduce((a, b) => a + b, 0);
-  const recordsPerPerson = (persons > 0 && totalDomainRecs > 0) ? totalDomainRecs / persons : null;
+  const recordsPerPerson = (persons > 0 && domainRecords.size > 0) ? totalDomainRecs / persons : null;
+  const hasAresMetrics = Boolean(
+    persons !== null
+    || femaleCount !== null
+    || maleCount !== null
+    || medianObsDays !== null
+    || domainRecords.size > 0
+    || conceptPrevalence.size > 0
+    || dqd !== null,
+  );
 
   return {
     releaseId: rel.id,
@@ -465,6 +720,7 @@ function extractReleaseMetrics(rel) {
     domainRecords,
     conceptPrevalence,
     dqd,
+    hasAresMetrics,
   };
 }
 
@@ -484,9 +740,19 @@ export function runAresExplorer(bundle, params = {}) {
   }
 
   const summaries = rawReleases.map(extractReleaseMetrics);
+  const emptyReleases = summaries.filter(s => !s.hasAresMetrics).map(s => s.releaseId);
+  const warnings = [];
+  if (emptyReleases.length) {
+    warnings.push(
+      `No recognized Ares, Achilles, or DQD files found in ${emptyReleases.slice(0, 5).join(', ')}${emptyReleases.length > 5 ? ` (+${emptyReleases.length - 5} more)` : ''}. Expected AresIndexer exports (person.json, records-by-domain.csv, domain-summary-*.csv, dqd_results.json) or achilles_results.csv.`,
+    );
+  }
   const anyPersonsSuppressed = summaries.some(s => s.persons !== null && isSuppressedCount(s.persons, minCellCount));
   const knownPersonCounts = summaries.map(s => s.persons).filter(n => n !== null);
   const networkTotalPersons = knownPersonCounts.reduce((a, b) => a + b, 0);
+  const networkPersonsDisplay = knownPersonCounts.length === 0
+    ? '—'
+    : (anyPersonsSuppressed ? '[suppressed]' : suppressSmallCell(networkTotalPersons, minCellCount));
 
   // Build release comparison table
   const releaseRows = [];
@@ -618,12 +884,13 @@ export function runAresExplorer(bundle, params = {}) {
 
   const aresReport = {
     releasesAnalyzed: summaries.length,
-    networkTotalPersons: anyPersonsSuppressed ? '[suppressed]' : suppressSmallCell(networkTotalPersons, minCellCount),
+    networkTotalPersons: networkPersonsDisplay,
     meanDqdPassRate: meanPassRate,
     sharedConceptsTracked: driftRows.length,
     topPrevalenceDrift: driftRows.slice(0, 25),
     topDqdHotspots,
     minCellCount,
+    warnings,
   };
 
   const chartTitle = metricFocus === 'records_per_person'
@@ -638,6 +905,7 @@ export function runAresExplorer(bundle, params = {}) {
   const suppressionNote = minCellCount > 0
     ? ` Small-cell suppression (<${minCellCount}) enforced on person counts, gender shares, data density, and concept prevalences.`
     : ' Small-cell suppression disabled (minCellCount = 0).';
+  const warningNote = warnings.length ? ` Warning: ${warnings.join(' ')}` : '';
 
   return {
     headers,
@@ -649,7 +917,7 @@ export function runAresExplorer(bundle, params = {}) {
     aresJson: `${JSON.stringify(aresReport, null, 2)}\n`,
     stats: {
       'Releases / Databases': summaries.length,
-      'Network Persons': anyPersonsSuppressed ? '[suppressed]' : suppressSmallCell(networkTotalPersons, minCellCount),
+      'Network Persons': networkPersonsDisplay,
       'Mean DQD Pass Rate': meanPassRate,
       'Shared Concepts Tracked': driftRows.length,
       'Recurring DQD Hotspots': topDqdHotspots.filter(h => h.releasesFailed >= 2).length,
@@ -664,6 +932,6 @@ export function runAresExplorer(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Compared ${summaries.length} OMOP release/database bundle(s) in OHDSI Ares mode (mean DQD pass rate ${meanPassRate}; ${driftRows.length} shared concept(s) audited for cross-release prevalence drift).${suppressionNote}${summaries.length < 2 ? ' Load a ZIP with 2+ release folders to enable longitudinal/cross-site drift comparisons.' : ''}`,
+    note: `Compared ${summaries.length} OMOP release/database bundle(s) in OHDSI Ares mode (mean DQD pass rate ${meanPassRate}; ${driftRows.length} shared concept(s) audited for cross-release prevalence drift).${suppressionNote}${warningNote}${summaries.length < 2 ? ' Load a ZIP with 2+ release folders to enable longitudinal/cross-site drift comparisons.' : ''}`,
   };
 }

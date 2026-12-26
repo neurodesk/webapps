@@ -40,3 +40,68 @@ export function validateT1MmPerPx(raw) {
   }
   return val;
 }
+
+export function createResorptionSession({ onClearResults = () => {} } = {}) {
+  let t1Landmarks = {};
+  let t2Landmarks = {};
+  let lastRun = null;
+
+  function clearResults() {
+    lastRun = null;
+    onClearResults();
+  }
+
+  return {
+    get t1Landmarks() {
+      return t1Landmarks;
+    },
+    set t1Landmarks(next) {
+      t1Landmarks = next;
+    },
+    get t2Landmarks() {
+      return t2Landmarks;
+    },
+    set t2Landmarks(next) {
+      t2Landmarks = next;
+    },
+    get lastRun() {
+      return lastRun;
+    },
+    set lastRun(next) {
+      lastRun = next;
+    },
+    clearResults,
+    placePoint(slot, toothId, role, point) {
+      clearResults();
+      const target = slot === 't1' ? t1Landmarks : t2Landmarks;
+      if (!target[toothId]) target[toothId] = {};
+      target[toothId][role] = {
+        x: Number(point.x.toFixed(2)),
+        y: Number(point.y.toFixed(2)),
+      };
+    },
+    clearLandmarks() {
+      t1Landmarks = {};
+      t2Landmarks = {};
+      clearResults();
+    },
+    handleScaleChange() {
+      clearResults();
+    },
+    executeValidatedRun({ hasInputs, rawScale, beginProgress, run, onError }) {
+      clearResults();
+      beginProgress?.();
+      try {
+        if (!hasInputs) {
+          throw new Error('Load both baseline T1 and follow-up T2 radiographs first.');
+        }
+        const t1MmPerPx = validateT1MmPerPx(rawScale);
+        return run(t1MmPerPx);
+      } catch (err) {
+        clearResults();
+        onError?.(err);
+        throw err;
+      }
+    },
+  };
+}

@@ -37,36 +37,64 @@ function parseIdList(text) {
   )];
 }
 
-function expandConceptIds(tables, seedIds, { includeDescendants = true, includeMapped = false } = {}) {
-  const result = new Set(seedIds);
-  if (!seedIds.length) return result;
-  if (includeDescendants) {
-    const anc = tableAccessor(tables.concept_ancestor);
-    const concept = tableAccessor(tables.concept);
-    const invalidIds = new Set();
-    if (concept) {
-      const idIdx = concept.index('concept_id');
-      const invIdx = concept.index('invalid_reason');
-      if (idIdx >= 0 && invIdx >= 0) {
-        for (const r of concept.rows) {
-          if (r[invIdx]) invalidIds.add(Number(r[idIdx]));
+export function getConceptAncestorStatus(tables) {
+  const anc = tableAccessor(tables?.concept_ancestor);
+  if (!anc) return { available: false, reason: 'missing' };
+  if (!anc.rows.length) return { available: false, reason: 'empty' };
+  if (anc.index('ancestor_concept_id') < 0 || anc.index('descendant_concept_id') < 0) {
+    return { available: false, reason: 'missing_columns' };
+  }
+  return { available: true, reason: null };
+}
+
+export function formatMissingConceptAncestorWarning(
+  status,
+  context = 'descendant concepts could not be expanded (exact seed concept_ids only)',
+) {
+  if (!status || status.available) return null;
+  const detail = status.reason === 'empty'
+    ? 'concept_ancestor table is empty'
+    : (status.reason === 'missing_columns'
+        ? 'concept_ancestor table is missing ancestor_concept_id/descendant_concept_id columns'
+        : 'concept_ancestor table is missing');
+  return `Warning: ${detail}; ${context}.`;
+}
+
+export function expandConceptSetWithStatus(tables, seedIds, { includeDescendants = true, includeMapped = false } = {}) {
+  const seeds = [...(seedIds ?? [])].map(Number).filter(n => Number.isFinite(n) && n >= 0);
+  const result = new Set(seeds);
+  const ancStatus = getConceptAncestorStatus(tables);
+  let warning = null;
+  if (!seeds.length) return { ids: result, warning, ancestorAvailable: ancStatus.available };
+  const positiveSeeds = seeds.filter(n => n > 0);
+  if (includeDescendants && positiveSeeds.length) {
+    if (!ancStatus.available) {
+      warning = formatMissingConceptAncestorWarning(ancStatus);
+    } else {
+      const anc = tableAccessor(tables.concept_ancestor);
+      const concept = tableAccessor(tables.concept);
+      const invalidIds = new Set();
+      if (concept) {
+        const idIdx = concept.index('concept_id');
+        const invIdx = concept.index('invalid_reason');
+        if (idIdx >= 0 && invIdx >= 0) {
+          for (const r of concept.rows) {
+            if (r[invIdx]) invalidIds.add(Number(r[idIdx]));
+          }
         }
       }
-    }
-    if (anc) {
       const aIdx = anc.index('ancestor_concept_id');
       const dIdx = anc.index('descendant_concept_id');
-      if (aIdx >= 0 && dIdx >= 0) {
-        for (const r of anc.rows) {
-          if (result.has(Number(r[aIdx]))) {
-            const d = Number(r[dIdx]);
-            if (Number.isFinite(d) && !invalidIds.has(d)) result.add(d);
-          }
+      for (const r of anc.rows) {
+        const ancId = Number(r[aIdx]);
+        if (ancId > 0 && result.has(ancId)) {
+          const d = Number(r[dIdx]);
+          if (Number.isFinite(d) && !invalidIds.has(d)) result.add(d);
         }
       }
     }
   }
-  if (includeMapped) {
+  if (includeMapped && positiveSeeds.length) {
     const rel = tableAccessor(tables.concept_relationship);
     if (rel) {
       const c1 = rel.index('concept_id_1');
@@ -74,7 +102,7 @@ function expandConceptIds(tables, seedIds, { includeDescendants = true, includeM
       const rIdx = rel.index('relationship_id');
       const invIdx = rel.index('invalid_reason');
       if (c1 >= 0 && c2 >= 0 && rIdx >= 0) {
-        const snapshot = new Set(result);
+        const snapshot = new Set([...result].filter(n => n > 0));
         for (const r of rel.rows) {
           if (r[rIdx] !== 'Maps to') continue;
           if (invIdx >= 0 && r[invIdx]) continue;
@@ -86,37 +114,61 @@ function expandConceptIds(tables, seedIds, { includeDescendants = true, includeM
       }
     }
   }
-  return result;
+  return { ids: result, warning, ancestorAvailable: ancStatus.available };
+}
+
+function unwrapCirceDefinition(data) {
+  if (!data || typeof data !== 'object') return null;
+  if (data.PrimaryCriteria && Array.isArray(data.PrimaryCriteria.CriteriaList)) {
+    return data;
+  }
+  let expr = data.expression;
+  if (typeof expr === 'string') {
+    try {
+      expr = JSON.parse(expr);
+    } catch {
+      return null;
+    }
+  }
+  if (expr && typeof expr === 'object' && expr.PrimaryCriteria && Array.isArray(expr.PrimaryCriteria.CriteriaList)) {
+    return expr;
+  }
+  return null;
 }
 
 function extractCirceArtifact(jsonArtifacts) {
   for (const artifact of jsonArtifacts ?? []) {
-    const d = artifact.data;
-    if (d && typeof d === 'object' && d.PrimaryCriteria && Array.isArray(d.PrimaryCriteria.CriteriaList)) {
-      return { name: artifact.name, definition: d };
+    const definition = unwrapCirceDefinition(artifact.data);
+    if (definition) {
+      return { name: artifact.name, definition };
     }
   }
   return null;
 }
 
-function resolveCirceConceptSet(tables, conceptSets, codesetId) {
+function resolveCirceConceptSet(tables, conceptSets, codesetId, warnings = null) {
   const cs = (conceptSets ?? []).find(item => item.id === codesetId);
   if (!cs?.expression?.items) return new Set();
   const includedEntries = [];
   const included = new Set();
   const excludedBase = new Set();
   const excludedMapped = new Set();
+  const pushWarning = msg => {
+    if (msg && warnings && !warnings.includes(msg)) warnings.push(msg);
+  };
   for (const item of cs.expression.items) {
     const id = Number(item.concept?.CONCEPT_ID ?? item.concept?.concept_id);
-    if (!Number.isInteger(id)) continue;
-    const base = expandConceptIds(tables, [id], {
+    if (!Number.isInteger(id) || id < 0) continue;
+    const baseExp = expandConceptSetWithStatus(tables, [id], {
       includeDescendants: Boolean(item.includeDescendants),
       includeMapped: false,
     });
+    pushWarning(baseExp.warning);
+    const base = baseExp.ids;
     if (item.isExcluded) {
       for (const cid of base) excludedBase.add(cid);
       if (item.includeMapped) {
-        for (const cid of expandConceptIds(tables, [...base], { includeDescendants: false, includeMapped: true })) {
+        for (const cid of expandConceptSetWithStatus(tables, [...base], { includeDescendants: false, includeMapped: true }).ids) {
           if (!base.has(cid)) excludedMapped.add(cid);
         }
       }
@@ -130,7 +182,7 @@ function resolveCirceConceptSet(tables, conceptSets, codesetId) {
     if (!item.includeMapped) continue;
     const surviving = [...base].filter(cid => included.has(cid));
     if (!surviving.length) continue;
-    for (const cid of expandConceptIds(tables, surviving, { includeDescendants: false, includeMapped: true })) {
+    for (const cid of expandConceptSetWithStatus(tables, surviving, { includeDescendants: false, includeMapped: true }).ids) {
       if (!excludedBase.has(cid) && !excludedMapped.has(cid)) included.add(cid);
     }
   }
@@ -195,16 +247,40 @@ function parseCirceDefinition(tables, circe) {
   const entryBody = criterion[circeKey] ?? {};
   warnUnsupportedCriterionKeys(entryBody, `PrimaryCriteria.${circeKey}`, warnings);
 
-  const entryConceptSet = entryBody.CodesetId !== undefined
-    ? resolveCirceConceptSet(tables, circe.ConceptSets, entryBody.CodesetId)
+  const entryHasCodeset = entryBody.CodesetId !== undefined && entryBody.CodesetId !== null;
+  const entryAnyConcept = !entryHasCodeset;
+  const entryCodesetId = entryHasCodeset ? entryBody.CodesetId : null;
+  const entryConceptSet = entryHasCodeset
+    ? resolveCirceConceptSet(tables, circe.ConceptSets, entryBody.CodesetId, warnings)
     : new Set();
   const priorObsDays = Math.max(0, Number(primary.ObservationWindow?.PriorDays ?? 0));
   const postObsDays = Math.max(0, Number(primary.ObservationWindow?.PostDays ?? 0));
   const entryFirstInHistory = Boolean(entryBody.First);
+  const addCrit = circe.AdditionalCriteria;
+  const hasAdditionalCriteria = addCrit !== null && addCrit !== undefined;
   const primaryLimitType = normalizeLimitType(primary.PrimaryCriteriaLimit?.Type, 'First');
-  const qualifiedLimitType = normalizeLimitType(circe.QualifiedLimit?.Type, 'First');
+  // In OHDSI Circe (CohortExpressionQueryBuilder.java), QualifiedLimit applies whenever AdditionalCriteria is non-null, even if its lists are empty.
+  const qualifiedLimitType = hasAdditionalCriteria
+    ? normalizeLimitType(circe.QualifiedLimit?.Type, 'First')
+    : 'All';
   const expressionLimitType = normalizeLimitType(circe.ExpressionLimit?.Type, 'All');
   const eraPadDays = Math.max(0, Number(circe.CollapseSettings?.EraPad ?? 0));
+
+  let censorWindowStartMs = null;
+  let censorWindowEndMs = null;
+  const cw = circe.CensorWindow;
+  if (cw && typeof cw === 'object') {
+    if (cw.StartDate !== undefined && cw.StartDate !== null && String(cw.StartDate).trim() !== '') {
+      const parsedStart = parseIsoDate(cw.StartDate);
+      if (parsedStart !== null) censorWindowStartMs = parsedStart;
+      else warnings.push(`Circe CensorWindow.StartDate ("${cw.StartDate}") could not be parsed as an ISO date.`);
+    }
+    if (cw.EndDate !== undefined && cw.EndDate !== null && String(cw.EndDate).trim() !== '') {
+      const parsedEnd = parseIsoDate(cw.EndDate);
+      if (parsedEnd !== null) censorWindowEndMs = parsedEnd;
+      else warnings.push(`Circe CensorWindow.EndDate ("${cw.EndDate}") could not be parsed as an ISO date.`);
+    }
+  }
 
   let circeMinAge = null;
   let circeMaxAge = null;
@@ -219,7 +295,6 @@ function parseCirceDefinition(tables, circe) {
     }
     return null;
   };
-  const addCrit = circe.AdditionalCriteria;
   let hasUnsupportedAdditional = false;
   if (addCrit) {
     if (addCrit.CriteriaList?.length || addCrit.Groups?.length) hasUnsupportedAdditional = true;
@@ -269,6 +344,7 @@ function parseCirceDefinition(tables, circe) {
 
   let inclusionDomain = null;
   let inclusionConceptSet = new Set();
+  let inclusionAnyConcept = false;
   let inclusionWindowStart = -Infinity;
   let inclusionWindowEnd = Infinity;
   let inclusionOccurrenceType = 2; // 0 = exact, 1 = at most, 2 = at least
@@ -320,8 +396,10 @@ function parseCirceDefinition(tables, circe) {
           warnings.push('Circe InclusionRule.Occurrence.IsDistinct is not evaluated in browser mode.');
         }
         inclusionIgnoreObsPeriod = Boolean(corr.IgnoreObservationPeriod);
-        inclusionConceptSet = body.CodesetId !== undefined
-          ? resolveCirceConceptSet(tables, circe.ConceptSets, body.CodesetId)
+        const inclusionHasCodeset = body.CodesetId !== undefined && body.CodesetId !== null;
+        inclusionAnyConcept = !inclusionHasCodeset;
+        inclusionConceptSet = inclusionHasCodeset
+          ? resolveCirceConceptSet(tables, circe.ConceptSets, body.CodesetId, warnings)
           : new Set();
         const sw = corr.StartWindow;
         inclusionWindowStart = (sw?.Start?.Days !== undefined && sw?.Start?.Days !== null)
@@ -365,6 +443,8 @@ function parseCirceDefinition(tables, circe) {
     entryDomain,
     entryConcepts: [...entryConceptSet],
     entryConceptSet,
+    entryAnyConcept,
+    entryCodesetId,
     circePreResolved: true,
     entryFirstInHistory,
     minAge: circeMinAge,
@@ -376,10 +456,13 @@ function parseCirceDefinition(tables, circe) {
     qualifiedLimitType,
     expressionLimitType,
     eraPadDays,
+    censorWindowStartMs,
+    censorWindowEndMs,
     inclusionActive,
     inclusionDomain,
     inclusionConcepts: [...inclusionConceptSet],
     inclusionConceptSet,
+    inclusionAnyConcept,
     inclusionWindowStart,
     inclusionWindowEnd,
     inclusionOccurrenceType,
@@ -450,15 +533,20 @@ function buildReproducibleSql({
   cohortDefinitionId,
   entryDomain,
   entryConceptSet,
+  entryAnyConcept = false,
   entryFirstInHistory,
+  hasEntryEndCol = true,
+  hasDaysSupplyCol = false,
   priorObsDays,
   postObsDays,
   primaryLimitType,
   qualifiedLimitType,
   expressionLimitType,
   inclusionActive,
+  skippedInclusionDomain = null,
   inclusionDomain,
   inclusionConceptSet,
+  inclusionAnyConcept = false,
   inclusionWindowStart,
   inclusionWindowEnd,
   inclusionOccurrenceType,
@@ -473,13 +561,15 @@ function buildReproducibleSql({
   fixedExitDays,
   hasObsPeriod,
   eraPadDays,
+  censorWindowStart = null,
+  censorWindowEnd = null,
 }) {
   const eCfg = DOMAIN_CONFIG[entryDomain];
   const entryIds = [...entryConceptSet].sort((a, b) => a - b).join(', ');
   const endExpr = exitStrategy === 'fixed_days'
-    ? `CAST(LEAST(f.observation_period_end_date, f.index_date + INTERVAL '${fixedExitDays} days') AS DATE)`
+    ? `CAST(LEAST(f.observation_period_end_date, CAST(f.index_date + INTERVAL '${fixedExitDays} days' AS DATE)) AS DATE)`
     : (exitStrategy === 'event_end'
-        ? `CAST(LEAST(f.observation_period_end_date, COALESCE(f.event_end_date, f.index_date)) AS DATE)`
+        ? `CAST(LEAST(f.observation_period_end_date, GREATEST(f.index_date, COALESCE(f.event_end_date, CAST(f.index_date + INTERVAL '1 day' AS DATE)))) AS DATE)`
         : 'CAST(f.observation_period_end_date AS DATE)');
 
   const obsJoin = hasObsPeriod
@@ -490,13 +580,16 @@ function buildReproducibleSql({
       ]
     : ['  -- Note: observation_period table absent; using event_end_date as fallback bound'];
 
-  const entryEndExpr = eCfg.endCol
-    ? `CAST(COALESCE(t.${eCfg.endCol}, t.${eCfg.startCol}) AS DATE)`
+  const fallbackEndExpr = eCfg.table === 'drug_exposure' && hasDaysSupplyCol
+    ? `CASE WHEN t.days_supply > 0 THEN CAST(t.${eCfg.startCol} AS DATE) + CAST(t.days_supply AS INTEGER) * INTERVAL '1 day' ELSE CAST(t.${eCfg.startCol} AS DATE) + INTERVAL '1 day' END`
     : `CAST(t.${eCfg.startCol} AS DATE) + INTERVAL '1 day'`;
+  const entryEndExpr = hasEntryEndCol && eCfg.endCol
+    ? `CAST(COALESCE(CAST(t.${eCfg.endCol} AS DATE), CAST(${fallbackEndExpr} AS DATE)) AS DATE)`
+    : `CAST(${fallbackEndExpr} AS DATE)`;
 
-  // Effective pre-inclusion per-person limit: apply primaryLimitType then qualifiedLimitType
-  const preLimit = primaryLimitType !== 'All' ? primaryLimitType : qualifiedLimitType;
-  const preOrder = preLimit === 'Last' ? 'DESC' : 'ASC';
+  const primOrder = primaryLimitType === 'Last' ? 'DESC' : 'ASC';
+  const qualOrder = qualifiedLimitType === 'Last' ? 'DESC' : 'ASC';
+  const entryWhereLines = entryAnyConcept ? [] : [`  WHERE t.${eCfg.conceptCol} IN (${entryIds || '0'})`];
 
   const lines = [
     '-- Generated by OMOP Cohort Builder (DuckDB / PostgreSQL compatible)',
@@ -510,7 +603,7 @@ function buildReproducibleSql({
       `    ${entryEndExpr} AS event_end_date,`,
       `    ROW_NUMBER() OVER (PARTITION BY t.person_id ORDER BY CAST(t.${eCfg.startCol} AS DATE) ASC) AS hist_rn`,
       `  FROM ${eCfg.table} t`,
-      `  WHERE t.${eCfg.conceptCol} IN (${entryIds || '0'})`,
+      ...entryWhereLines,
       '),',
       'entry_events AS (',
       '  SELECT subject_id, index_date, event_end_date FROM raw_entry WHERE hist_rn = 1',
@@ -524,45 +617,59 @@ function buildReproducibleSql({
       `    CAST(t.${eCfg.startCol} AS DATE) AS index_date,`,
       `    ${entryEndExpr} AS event_end_date`,
       `  FROM ${eCfg.table} t`,
-      `  WHERE t.${eCfg.conceptCol} IN (${entryIds || '0'})`,
+      ...entryWhereLines,
       '),',
     );
   }
 
-  const agePredicates = [];
+  lines.push(
+    'primary_events AS (',
+    '  SELECT e.subject_id, e.index_date, e.event_end_date,',
+    `         ${hasObsPeriod ? 'CAST(op.observation_period_start_date AS DATE)' : 'e.index_date'} AS observation_period_start_date,`,
+    `         ${hasObsPeriod ? 'CAST(op.observation_period_end_date AS DATE)' : 'e.event_end_date'} AS observation_period_end_date,`,
+    `         ROW_NUMBER() OVER (PARTITION BY e.subject_id ORDER BY e.index_date ${primOrder}) AS prim_rn`,
+    '  FROM entry_events e',
+    ...obsJoin,
+    '),',
+  );
+
+  const qualPredicates = [];
+  if (primaryLimitType !== 'All') {
+    qualPredicates.push('e.prim_rn = 1');
+  }
   if (minAge !== null && maxAge !== null) {
-    agePredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) BETWEEN ${minAge} AND ${maxAge}`);
+    qualPredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) BETWEEN ${minAge} AND ${maxAge}`);
   } else if (minAge !== null) {
-    agePredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) >= ${minAge}`);
+    qualPredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) >= ${minAge}`);
   } else if (maxAge !== null) {
-    agePredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) <= ${maxAge}`);
+    qualPredicates.push(`(EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) <= ${maxAge}`);
   }
   for (const { lo, hi } of excludedAgeRanges ?? []) {
-    agePredicates.push(`NOT ((EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) BETWEEN ${lo} AND ${hi})`);
+    qualPredicates.push(`NOT ((EXTRACT(YEAR FROM e.index_date) - p.year_of_birth) BETWEEN ${lo} AND ${hi})`);
   }
-  const ageWhereLines = agePredicates.length
-    ? [`  WHERE ${agePredicates.join('\n    AND ')}`]
+  const qualWhereLines = qualPredicates.length
+    ? [`  WHERE ${qualPredicates.join('\n    AND ')}`]
     : [];
 
   lines.push(
     'qualified_events AS (',
-    `  SELECT e.subject_id, e.index_date, e.event_end_date,`,
-    `         ${hasObsPeriod ? 'CAST(op.observation_period_start_date AS DATE)' : 'e.index_date'} AS observation_period_start_date,`,
-    `         ${hasObsPeriod ? 'CAST(op.observation_period_end_date AS DATE)' : 'e.event_end_date'} AS observation_period_end_date,`,
-    `         ROW_NUMBER() OVER (PARTITION BY e.subject_id ORDER BY e.index_date ${preOrder}) AS pre_rn`,
-    '  FROM entry_events e',
-    ...obsJoin,
+    '  SELECT e.subject_id, e.index_date, e.event_end_date,',
+    '         e.observation_period_start_date, e.observation_period_end_date,',
+    `         ROW_NUMBER() OVER (PARTITION BY e.subject_id ORDER BY e.index_date ${qualOrder}) AS qual_rn`,
+    '  FROM primary_events e',
     '  JOIN person p ON p.person_id = e.subject_id',
-    ...ageWhereLines,
+    ...qualWhereLines,
     '),',
     'included_events AS (',
     '  SELECT q.*,',
     `         ROW_NUMBER() OVER (PARTITION BY q.subject_id ORDER BY q.index_date ${expressionLimitType === 'Last' ? 'DESC' : 'ASC'}) AS expr_rn`,
     '  FROM qualified_events q',
-    preLimit === 'All' ? '  WHERE 1 = 1' : '  WHERE q.pre_rn = 1',
+    qualifiedLimitType === 'All' ? '  WHERE 1 = 1' : '  WHERE q.qual_rn = 1',
   );
 
-  if (inclusionActive && inclusionDomain && inclusionConceptSet.size) {
+  if (skippedInclusionDomain) {
+    lines.push(`    -- Note: inclusion rule on ${skippedInclusionDomain} was skipped because the table was not loaded; add it before running on the full database.`);
+  } else if (inclusionActive && inclusionDomain && (inclusionAnyConcept || inclusionConceptSet.size)) {
     if (isGroupImpossible(inclusionGroupType, inclusionGroupCount)) {
       lines.push('    AND 1 = 0');
     } else if (!isGroupTautology(inclusionGroupType, inclusionGroupCount)) {
@@ -582,25 +689,125 @@ function buildReproducibleSql({
         neg ? '    AND NOT ((' : '    AND (',
         `      SELECT COUNT(*) FROM ${iCfg.table} inc`,
         '      WHERE inc.person_id = q.subject_id',
-        `        AND inc.${iCfg.conceptCol} IN (${incIds})`,
+        ...(inclusionAnyConcept ? [] : [`        AND inc.${iCfg.conceptCol} IN (${incIds})`]),
         ...dateConds.map(c => `        AND ${c}`),
         neg ? `    ) ${cmp} ${inclusionOccurrenceCount})` : `    ) ${cmp} ${inclusionOccurrenceCount}`,
       );
     }
   }
-  lines.push(')');
-  if (preLimit === 'All' && expressionLimitType === 'All') {
-    lines.push(`-- Note: browser output collapses overlapping cohort periods per subject (EraPad = ${eraPadDays}d); this query returns uncollapsed periods.`);
+  const needsEraCollapse = primaryLimitType === 'All' && qualifiedLimitType === 'All' && expressionLimitType === 'All';
+  const hasCensorWindow = Boolean(censorWindowStart || censorWindowEnd);
+  const padDays = Math.max(0, Number(eraPadDays ?? 0));
+  lines.push(needsEraCollapse || hasCensorWindow ? '),' : ')');
+
+  if (needsEraCollapse || hasCensorWindow) {
+    lines.push(
+      'raw_cohort AS (',
+      '  SELECT',
+      '    f.subject_id,',
+      '    f.index_date AS cohort_start_date,',
+      `    ${endExpr} AS cohort_end_date${needsEraCollapse ? ',' : ''}`,
+      ...(needsEraCollapse
+        ? [`    ROW_NUMBER() OVER (PARTITION BY f.subject_id ORDER BY f.index_date, ${endExpr}) AS row_ord`]
+        : []),
+      '  FROM included_events f',
+      ...(expressionLimitType === 'All' ? [] : ['  WHERE f.expr_rn = 1']),
+      '),',
+    );
   }
-  lines.push(
-    'SELECT',
-    `  ${cohortDefinitionId} AS cohort_definition_id,`,
-    '  f.subject_id,',
-    '  f.index_date AS cohort_start_date,',
-    `  ${endExpr} AS cohort_end_date`,
-    'FROM included_events f',
-    expressionLimitType === 'All' ? 'ORDER BY f.subject_id, cohort_start_date;' : 'WHERE f.expr_rn = 1\nORDER BY f.subject_id, cohort_start_date;',
-  );
+
+  let periodSource = 'raw_cohort';
+  if (needsEraCollapse) {
+    lines.push(
+      'era_bounds AS (',
+      '  SELECT',
+      '    subject_id,',
+      '    cohort_start_date,',
+      '    cohort_end_date,',
+      '    row_ord,',
+      '    MAX(cohort_end_date) OVER (',
+      '      PARTITION BY subject_id',
+      '      ORDER BY row_ord',
+      '      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING',
+      '    ) AS prev_max_end',
+      '  FROM raw_cohort',
+      '),',
+      'era_groups AS (',
+      '  SELECT',
+      '    subject_id,',
+      '    cohort_start_date,',
+      '    cohort_end_date,',
+      '    SUM(',
+      '      CASE',
+      '        WHEN prev_max_end IS NULL',
+      `          OR cohort_start_date > CAST(prev_max_end + INTERVAL '${padDays} days' AS DATE)`,
+      '        THEN 1',
+      '        ELSE 0',
+      '      END',
+      '    ) OVER (',
+      '      PARTITION BY subject_id',
+      '      ORDER BY row_ord',
+      '      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW',
+      '    ) AS era_id',
+      '  FROM era_bounds',
+      '),',
+      'collapsed_cohort AS (',
+      '  SELECT',
+      '    subject_id,',
+      '    MIN(cohort_start_date) AS cohort_start_date,',
+      '    MAX(cohort_end_date) AS cohort_end_date',
+      '  FROM era_groups',
+      '  GROUP BY subject_id, era_id',
+      hasCensorWindow ? '),' : ')',
+    );
+    periodSource = 'collapsed_cohort';
+  }
+
+  if (hasCensorWindow) {
+    const startClip = censorWindowStart
+      ? `GREATEST(cohort_start_date, DATE '${censorWindowStart}')`
+      : 'cohort_start_date';
+    const endClip = censorWindowEnd
+      ? `LEAST(cohort_end_date, DATE '${censorWindowEnd}')`
+      : 'cohort_end_date';
+    lines.push(
+      'censored_cohort AS (',
+      '  SELECT',
+      '    subject_id,',
+      `    ${startClip} AS cohort_start_date,`,
+      `    ${endClip} AS cohort_end_date`,
+      `  FROM ${periodSource}`,
+      ')',
+      'SELECT',
+      `  ${cohortDefinitionId} AS cohort_definition_id,`,
+      '  subject_id,',
+      '  cohort_start_date,',
+      '  cohort_end_date',
+      'FROM censored_cohort',
+      'WHERE cohort_start_date <= cohort_end_date',
+      'ORDER BY subject_id, cohort_start_date;',
+    );
+  } else if (needsEraCollapse) {
+    lines.push(
+      'SELECT',
+      `  ${cohortDefinitionId} AS cohort_definition_id,`,
+      '  subject_id,',
+      '  cohort_start_date,',
+      '  cohort_end_date',
+      `FROM ${periodSource}`,
+      'ORDER BY subject_id, cohort_start_date;',
+    );
+  } else {
+    lines.push(
+      'SELECT',
+      `  ${cohortDefinitionId} AS cohort_definition_id,`,
+      '  f.subject_id,',
+      '  f.index_date AS cohort_start_date,',
+      `  ${endExpr} AS cohort_end_date`,
+      'FROM included_events f',
+      expressionLimitType === 'All' ? 'ORDER BY f.subject_id, cohort_start_date;' : 'WHERE f.expr_rn = 1\nORDER BY f.subject_id, cohort_start_date;',
+    );
+  }
   return `${lines.join('\n')}\n`;
 }
 
@@ -722,27 +929,35 @@ export function buildOmopCohort(bundle, params = {}) {
     }
     const inclusionMode = params.inclusionMode || 'none';
     const manualIncIds = parseIdList(params.inclusionConceptIds);
+    const manualMinAge = Number(params.minAge ?? 0);
+    const manualMaxAge = Number(params.maxAge ?? 120);
+    const hasManualAge = manualMinAge > 0 || manualMaxAge < 120;
     const limit = params.firstEventOnly !== false ? 'First' : 'All';
     cfg = {
       source: 'manual',
       entryDomain: params.entryDomain || 'drug_era',
       entryConcepts: manualEntryIds,
       entryConceptSet: null,
+      entryAnyConcept: false,
+      entryCodesetId: null,
       circePreResolved: false,
       entryFirstInHistory: false,
-      minAge: Number(params.minAge ?? 0),
-      maxAge: Number(params.maxAge ?? 120),
+      minAge: manualMinAge,
+      maxAge: manualMaxAge,
       excludedAgeRanges: [],
       priorObsDays: Math.max(0, Number(params.priorObsDays ?? 0)),
       postObsDays: 0,
-      primaryLimitType: limit,
+      primaryLimitType: hasManualAge ? 'All' : limit,
       qualifiedLimitType: limit,
       expressionLimitType: 'All',
       eraPadDays: 0,
+      censorWindowStartMs: null,
+      censorWindowEndMs: null,
       inclusionActive: inclusionMode !== 'none' && manualIncIds.length > 0,
       inclusionDomain: params.inclusionDomain || 'condition_occurrence',
       inclusionConcepts: manualIncIds,
       inclusionConceptSet: null,
+      inclusionAnyConcept: false,
       inclusionWindowStart: Number(params.inclusionWindowStart ?? -365),
       inclusionWindowEnd: Number(params.inclusionWindowEnd ?? 0),
       inclusionOccurrenceType: inclusionMode === 'exclude' ? 0 : 2,
@@ -754,6 +969,10 @@ export function buildOmopCohort(bundle, params = {}) {
       fixedExitDays: Math.max(1, Number(params.fixedExitDays ?? 365)),
     };
   }
+
+  const pushWarning = msg => {
+    if (msg && !warnings.includes(msg)) warnings.push(msg);
+  };
 
   const cohortDefinitionId = Math.max(1, Number(params.cohortDefinitionId ?? 1));
   const includeDescendants = params.includeDescendants !== false;
@@ -768,12 +987,22 @@ export function buildOmopCohort(bundle, params = {}) {
   const entryTable = tableAccessor(tables[entryCfg.table]);
   if (!entryTable) throw new Error(`Table ${entryCfg.table} is not present in the loaded OMOP dataset.`);
 
-  // Preserve pre-resolved Circe sets (including exclusions) without re-expanding descendants.
-  const entryConceptSet = cfg.circePreResolved
-    ? cfg.entryConceptSet
-    : expandConceptIds(tables, cfg.entryConcepts, { includeDescendants });
+  const entryAnyConcept = Boolean(cfg.entryAnyConcept);
+  let entryConceptSet = new Set();
+  if (!entryAnyConcept) {
+    if (cfg.circePreResolved) {
+      entryConceptSet = cfg.entryConceptSet;
+    } else {
+      const exp = expandConceptSetWithStatus(tables, cfg.entryConcepts, { includeDescendants });
+      pushWarning(exp.warning);
+      entryConceptSet = exp.ids;
+    }
+  }
 
-  if (!entryConceptSet.size) {
+  if (!entryAnyConcept && !entryConceptSet.size) {
+    if (cfg.source === 'circe') {
+      throw new Error(`Circe entry concept set (CodesetId ${cfg.entryCodesetId}) resolved to zero concepts.`);
+    }
     throw new Error('Specify at least one entry concept_id (or load a Circe Cohort Definition JSON with empty Entry concept IDs).');
   }
 
@@ -814,17 +1043,26 @@ export function buildOmopCohort(bundle, params = {}) {
   const eCIdx = entryTable.index(entryCfg.conceptCol);
   const eSIdx = entryTable.index(entryCfg.startCol);
   const eEIdx = entryCfg.endCol ? entryTable.index(entryCfg.endCol) : -1;
+  const eDsIdx = entryCfg.table === 'drug_exposure' ? entryTable.index('days_supply') : -1;
 
   let matchedEvents = [];
   const entryPersonSet = new Set();
   for (const r of entryTable.rows) {
-    const cid = Number(r[eCIdx]);
-    if (!entryConceptSet.has(cid)) continue;
+    if (!entryAnyConcept) {
+      const cid = Number(r[eCIdx]);
+      if (!entryConceptSet.has(cid)) continue;
+    }
     const pid = r[ePIdx];
     const startMs = parseIsoDate(r[eSIdx]);
     if (pid === null || startMs === null) continue;
-    // Match Circe default: point-in-time domains (e.g. measurement) end at start + 1 day.
-    const defaultEndMs = entryCfg.endCol ? startMs : startMs + DAY_MS;
+    // Match Circe default: null/absent end date defaults to start + 1 day (or start + days_supply for drug_exposure).
+    let defaultEndMs = startMs + DAY_MS;
+    if (eDsIdx >= 0 && r[eDsIdx] !== null && r[eDsIdx] !== '') {
+      const ds = Number(r[eDsIdx]);
+      if (Number.isFinite(ds) && ds > 0) {
+        defaultEndMs = startMs + Math.round(ds) * DAY_MS;
+      }
+    }
     const endMs = eEIdx >= 0 ? (parseIsoDate(r[eEIdx]) ?? defaultEndMs) : defaultEndMs;
     entryPersonSet.add(pid);
     matchedEvents.push({ pid, startMs, endMs });
@@ -869,9 +1107,12 @@ export function buildOmopCohort(bundle, params = {}) {
     count: afterObsPersons.size,
   });
 
+  // Apply PrimaryCriteriaLimit AFTER ObservationWindow and BEFORE AdditionalCriteria (age/demographics).
+  const afterPrimaryLimit = applyPersonLimit(afterObs, cfg.primaryLimitType);
+
   const afterAge = [];
   const afterAgePersons = new Set();
-  for (const ev of afterObs) {
+  for (const ev of afterPrimaryLimit) {
     // Always enforce person table membership (matching SQL JOIN person), even when Circe omits age rules.
     if (!personYob.has(ev.pid)) continue;
     if (hasAgeFilter) {
@@ -890,25 +1131,36 @@ export function buildOmopCohort(bundle, params = {}) {
     : '4. Age at index (unrestricted by Circe)';
   attrition.push({ step: ageStepLabel, count: afterAgePersons.size });
 
-  // Apply PrimaryCriteriaLimit then QualifiedLimit
-  let candidates = applyPersonLimit(applyPersonLimit(afterAge, cfg.primaryLimitType), cfg.qualifiedLimitType);
+  // Apply QualifiedLimit AFTER AdditionalCriteria
+  let candidates = applyPersonLimit(afterAge, cfg.qualifiedLimitType);
 
   let inclusionConceptSet = new Set();
+  const inclusionAnyConcept = Boolean(cfg.inclusionAnyConcept);
+  let inclusionEvaluated = false;
+  let skippedInclusionDomain = null;
   if (cfg.inclusionActive) {
     const incCfg = DOMAIN_CONFIG[cfg.inclusionDomain];
     const incTable = incCfg ? tableAccessor(tables[incCfg.table]) : null;
     if (!incTable) {
-      warnings.push(`Inclusion table ${cfg.inclusionDomain} not found; inclusion rule skipped.`);
+      skippedInclusionDomain = incCfg ? incCfg.table : cfg.inclusionDomain;
+      pushWarning(`Inclusion table ${skippedInclusionDomain} not found; inclusion rule skipped.`);
     } else {
-      inclusionConceptSet = cfg.circePreResolved
-        ? cfg.inclusionConceptSet
-        : expandConceptIds(tables, cfg.inclusionConcepts, { includeDescendants });
+      inclusionEvaluated = true;
+      if (!inclusionAnyConcept) {
+        if (cfg.circePreResolved) {
+          inclusionConceptSet = cfg.inclusionConceptSet;
+        } else {
+          const incExp = expandConceptSetWithStatus(tables, cfg.inclusionConcepts, { includeDescendants });
+          pushWarning(incExp.warning);
+          inclusionConceptSet = incExp.ids;
+        }
+      }
       const incByPerson = new Map();
       const iPIdx = incTable.index('person_id');
       const iCIdx = incTable.index(incCfg.conceptCol);
       const iSIdx = incTable.index(incCfg.startCol);
       for (const r of incTable.rows) {
-        if (!inclusionConceptSet.has(Number(r[iCIdx]))) continue;
+        if (!inclusionAnyConcept && !inclusionConceptSet.has(Number(r[iCIdx]))) continue;
         const pid = r[iPIdx];
         const ms = parseIsoDate(r[iSIdx]);
         if (pid === null || ms === null) continue;
@@ -956,7 +1208,23 @@ export function buildOmopCohort(bundle, params = {}) {
   });
 
   // Circe always collapses overlapping cohort eras per subject (with EraPad days).
-  const periods = collapseCohortPeriods(rawPeriods, cfg.eraPadDays);
+  let periods = collapseCohortPeriods(rawPeriods, cfg.eraPadDays);
+
+  if (cfg.censorWindowStartMs !== null || cfg.censorWindowEndMs !== null) {
+    periods = periods
+      .map(p => ({
+        pid: p.pid,
+        startMs: cfg.censorWindowStartMs !== null ? Math.max(p.startMs, cfg.censorWindowStartMs) : p.startMs,
+        endMs: cfg.censorWindowEndMs !== null ? Math.min(p.endMs, cfg.censorWindowEndMs) : p.endMs,
+      }))
+      .filter(p => p.startMs <= p.endMs);
+    const cwStartLabel = cfg.censorWindowStartMs !== null ? formatIsoDate(cfg.censorWindowStartMs) : '-∞';
+    const cwEndLabel = cfg.censorWindowEndMs !== null ? formatIsoDate(cfg.censorWindowEndMs) : '+∞';
+    attrition.push({
+      step: `${attrition.length + 1}. CensorWindow [${cwStartLabel}..${cwEndLabel}]`,
+      count: new Set(periods.map(p => p.pid)).size,
+    });
+  }
 
   const cohortRows = periods.map(p => [
     cohortDefinitionId,
@@ -977,15 +1245,20 @@ export function buildOmopCohort(bundle, params = {}) {
     cohortDefinitionId,
     entryDomain: cfg.entryDomain,
     entryConceptSet,
+    entryAnyConcept,
     entryFirstInHistory: cfg.entryFirstInHistory,
+    hasEntryEndCol: eEIdx >= 0,
+    hasDaysSupplyCol: eDsIdx >= 0,
     priorObsDays: cfg.priorObsDays,
     postObsDays: cfg.postObsDays,
     primaryLimitType: cfg.primaryLimitType,
     qualifiedLimitType: cfg.qualifiedLimitType,
     expressionLimitType: cfg.expressionLimitType,
-    inclusionActive: cfg.inclusionActive && inclusionConceptSet.size > 0,
+    inclusionActive: inclusionEvaluated && (inclusionAnyConcept || inclusionConceptSet.size > 0),
+    skippedInclusionDomain,
     inclusionDomain: cfg.inclusionDomain,
     inclusionConceptSet,
+    inclusionAnyConcept,
     inclusionWindowStart: cfg.inclusionWindowStart,
     inclusionWindowEnd: cfg.inclusionWindowEnd,
     inclusionOccurrenceType: cfg.inclusionOccurrenceType,
@@ -1000,6 +1273,8 @@ export function buildOmopCohort(bundle, params = {}) {
     fixedExitDays: cfg.fixedExitDays,
     hasObsPeriod,
     eraPadDays: cfg.eraPadDays,
+    censorWindowStart: cfg.censorWindowStartMs !== null ? formatIsoDate(cfg.censorWindowStartMs) : null,
+    censorWindowEnd: cfg.censorWindowEndMs !== null ? formatIsoDate(cfg.censorWindowEndMs) : null,
   });
 
   const circeJson = cfg.source === 'circe'
@@ -1010,7 +1285,7 @@ export function buildOmopCohort(bundle, params = {}) {
         includeDescendants,
         priorObsDays: cfg.priorObsDays,
         postObsDays: cfg.postObsDays,
-        primaryLimitType: cfg.primaryLimitType,
+        primaryLimitType: cfg.qualifiedLimitType,
         minAge,
         maxAge,
         inclusionActive: cfg.inclusionActive,
@@ -1054,7 +1329,7 @@ export function buildOmopCohort(bundle, params = {}) {
       'Unique Subjects': suppressedSubjects,
       'CDM Share': formatSuppressedPercent(uniqueSubjects, personYob.size, minCellCount),
       'Median Follow-up': isSuppressedCount(uniqueSubjects, minCellCount) ? '—' : `${medianFollowUpDays} d`,
-      'Expanded Entry Concepts': entryConceptSet.size,
+      'Expanded Entry Concepts': entryAnyConcept ? 'Any' : entryConceptSet.size,
     },
     details: {
       source: cfg.source,

@@ -1,6 +1,6 @@
 # Orthodontic Progress
 
-Track cephalometric measurements across visits. Load at least two exports for the same subject and method. Prefix filenames with visit numbers or ISO dates. Measures match by ID and unit. Review missing or uncalibrated values before interpreting change. Research use only.
+Track cephalometric measurements across visits. Load at least two exports for the same subject and method. Visits order by filename date, sequence number, or clinical stage (before/after, pre/post), and can be reordered before running. Measures match by ID and unit. Review missing or uncalibrated values before interpreting change. Research use only.
 
 ## Try it
 

@@ -107,17 +107,43 @@ export function resolveShape(method, visuPars) {
 
   const shape = [...coreShape];
   const shapeDesc = [...dimDesc];
+  const isSpectroscopic = dimDesc.some(
+    (d) => stripJcampString(d).trim().toLowerCase() === 'spectroscopic',
+  );
   const fgDesc = fgInfo
     ? fgInfo.id.map((id) => stripJcampString(id).replace(/^FG_/i, '').trim().toLowerCase())
     : [];
 
-  if (dim === 2 && (!fgInfo || !fgDesc.includes('slice'))) {
-    shape.push(1);
-    shapeDesc.push('without_slice');
-  }
-  if (fgInfo && fgInfo.type !== null && fgInfo.type !== undefined) {
+  if (fgInfo && fgInfo.shape.length > 0) {
+    if (dim === 2 && !fgDesc.includes('slice')) {
+      shape.push(1);
+      shapeDesc.push('without_slice');
+    }
     shape.push(...fgInfo.shape);
     shapeDesc.push(...fgDesc);
+  } else {
+    const frameCount = Math.trunc(Number(visuPars.get('VisuCoreFrameCount') || 1));
+    if (dim === 2) {
+      if (frameCount > 1) {
+        const spackSlices = toNumberArray(method?.get('PVM_SPackArrNSlices'), 0).reduce((a, b) => a + b, 0);
+        if (spackSlices === frameCount) {
+          shape.push(frameCount);
+          shapeDesc.push('slice');
+        } else if (spackSlices > 1 && frameCount % spackSlices === 0) {
+          shape.push(spackSlices, frameCount / spackSlices);
+          shapeDesc.push('slice', 'frame');
+        } else {
+          shape.push(1, frameCount);
+          shapeDesc.push('without_slice', 'frame');
+        }
+      } else {
+        shape.push(1);
+        shapeDesc.push('without_slice');
+      }
+    } else if (frameCount > 1) {
+      shape.push(frameCount);
+      shapeDesc.push('frame');
+    }
   }
 
   return {
@@ -127,6 +153,7 @@ export function resolveShape(method, visuPars) {
     resol,
     shape,
     shapeDesc,
+    isSpectroscopic,
     numCycles,
     timePerCycle,
     sliceorderScheme: method.get('PVM_ObjOrderScheme') || null,
@@ -338,10 +365,15 @@ export function decode2dseq(rawBytes, {
     }
   }
 
-  // Split along axis 2 by slice pack
+  // Split along axis 2 by slice pack; if a derived reconstruction has a different
+  // slice count than method's PVM_SPackArrNSlices (e.g. a single-slice map), keep it whole.
+  const expectedSlices = numSlices.reduce((a, b) => a + b, 0);
+  const effectiveNumSlices = shape.length >= 3 && expectedSlices !== shape[2]
+    ? [shape[2]]
+    : numSlices;
   const packs = [];
   let offset = 0;
-  for (const count of numSlices) {
+  for (const count of effectiveNumSlices) {
     const sliced = sliceAxis2Fortran(data, shape, offset, count);
     packs.push({
       data: sliced.data,

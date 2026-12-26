@@ -242,6 +242,7 @@ export async function inspectFrapInput({ primaryName, primaryBuffer, params = {}
     rowCount: parsed.rowCount,
     durationSec: parsed.timeSec[parsed.rowCount - 1] - parsed.timeSec[0],
     timeUnit: parsed.timeUnit,
+    timeUnitExplicit: parsed.timeUnitExplicit,
     columns: parsed.columns,
     headers: parsed.headers,
     warnings: parsed.warnings,

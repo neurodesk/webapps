@@ -12,6 +12,8 @@
 import {
   calibrationFromPixelsPerMm,
   calibrationFromRuler,
+  calibrationWithAnisotropicRatio,
+  isAnisotropicCalibration,
   isCalibrated,
   pxToMm,
   uncalibrated,
@@ -77,19 +79,33 @@ export function resolveCalibration({
   dicomCalibration = null,
 } = {}) {
   if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
-    return calibrationFromRuler(rulerP1, rulerP2, knownMm, {
+    const base = calibrationFromRuler(rulerP1, rulerP2, knownMm, {
       kind: "ruler",
       plane: "calibration bar plane",
       label: "2-point calibration ruler",
     });
+    return calibrationWithAnisotropicRatio({
+      calibration: base,
+      dicomCalibration,
+      rulerP1,
+      rulerP2,
+      knownMm,
+    });
   }
   if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
+    const base = calibrationFromPixelsPerMm(pixelsPerMm, {
       plane: "image plane",
       note: `Manual scale (${pixelsPerMm} px/mm)`,
     });
+    return calibrationWithAnisotropicRatio({
+      calibration: base,
+      dicomCalibration,
+    });
   }
   if (dicomCalibration && isCalibrated(dicomCalibration)) {
+    return dicomCalibration;
+  }
+  if (isAnisotropicCalibration(dicomCalibration)) {
     return dicomCalibration;
   }
   return uncalibrated("Uncalibrated radiograph; linear measures remain in pixels (px).");
@@ -549,9 +565,32 @@ export function classifySkeletalAnb(anbDeg) {
 export function computeCephalometricAnalysis(landmarks, calibration, { preset = "all" } = {}) {
   const safePreset = PRESET_IDS.includes(preset) ? preset : "all";
   const cal = calibration ?? uncalibrated();
-  const calibrated = isCalibrated(cal);
+  const isAnisotropic = isAnisotropicCalibration(cal);
+  const calibrated = isCalibrated(cal) || isAnisotropic;
 
-  const allMeasures = evaluateMeasureSet(CEPH_MEASURE_SPECS, landmarks, cal);
+  let evalLandmarks = landmarks;
+  let evalCal = cal;
+  if (isAnisotropic) {
+    evalLandmarks = {};
+    for (const id of LANDMARK_IDS) {
+      const pt = validPoint(landmarks, id);
+      if (pt) {
+        evalLandmarks[id] = {
+          x: pt.x * cal.colMmPerPx,
+          y: pt.y * cal.rowMmPerPx,
+        };
+      }
+    }
+    evalCal = calibrationFromPixelsPerMm(1, {
+      plane: cal.plane || "DICOM anisotropic pixel spacing",
+      note: cal.note,
+    });
+  }
+
+  const rawAllMeasures = evaluateMeasureSet(CEPH_MEASURE_SPECS, evalLandmarks, evalCal);
+  const allMeasures = isAnisotropic
+    ? rawAllMeasures.map((m) => (m.valuePx !== null ? { ...m, valuePx: null } : m))
+    : rawAllMeasures;
   const byId = Object.fromEntries(allMeasures.map((m) => [m.id, m]));
   const presetIds = new Set(
     CEPH_MEASURE_SPECS.filter((s) => s.presets.includes(safePreset)).map((s) => s.id),
@@ -562,7 +601,11 @@ export function computeCephalometricAnalysis(landmarks, calibration, { preset = 
   const skeletalNote = classifySkeletalAnb(byId.anb?.value);
 
   const warnings = [];
-  if (!calibrated) {
+  if (isAnisotropic) {
+    warnings.push(
+      `DICOM pixel spacing is anisotropic (${cal.rowMmPerPx.toFixed(4)} mm/row × ${cal.colMmPerPx.toFixed(4)} mm/col); angular and linear measurements are corrected using row and column spacing.`,
+    );
+  } else if (!calibrated) {
     warnings.push("Uncalibrated image: linear measures (mm norms) remain in pixels (px) and their Z-scores are omitted.");
   }
   if (missingLandmarks.length > 0) {
@@ -572,6 +615,7 @@ export function computeCephalometricAnalysis(landmarks, calibration, { preset = 
   return {
     preset: safePreset,
     calibrated,
+    anisotropic: isAnisotropic,
     calibration: cal,
     facing: detectFacingSign(landmarks) >= 0 ? "right" : "left",
     landmarkCount: LANDMARK_IDS.length - missingLandmarks.length,

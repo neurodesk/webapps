@@ -366,3 +366,124 @@ test("Regression guards: exclusive 1/2/3 masks, square-mask D suppression, blank
   // 7. Unknown mode strings are rejected
   assert.throws(() => normalizeFrapTrace({ timeSec: t, bleach: Float64Array.from(t, () => 100), bleachFrame: 3, normalization: "bogus" }), /unknown normalization/i);
 });
+
+test("CSV parser detects unbracketed time units, warns when time unit is absent, and reads semicolon decimal-comma tables", () => {
+  const trueHalfSec = 8.0;
+  const kTrue = Math.LN2 / trueHalfSec;
+  const makeRows = (header, scaleFromSec, sep = ",", decimalComma = false) => {
+    const fmt = (v) => {
+      const s = v.toFixed(6);
+      return decimalComma ? s.replace(".", ",") : s;
+    };
+    const lines = [header];
+    for (let i = 0; i < 60; i++) {
+      const tSec = i * 0.5;
+      const frac = i < 5 ? 1.0 : 0.2 + 0.7 * (1 - Math.exp(-kTrue * (tSec - 2.5)));
+      const bg = 50;
+      const ref = 2000 + bg;
+      const bl = 1800 * frac + bg;
+      lines.push([fmt(tSec * scaleFromSec), fmt(bl), fmt(ref), fmt(bg)].join(sep));
+    }
+    return lines.join("\n");
+  };
+
+  for (const [header, scaleFromSec, expectedUnit] of [
+    ["Time ms,Bleach,Reference,Background", 1000, "ms"],
+    ['"Time, ms",Bleach,Reference,Background', 1000, "ms"],
+    ["t/ms,Bleach,Reference,Background", 1000, "ms"],
+    ["Zeit/min,Bleach,Reference,Background", 1 / 60, "min"],
+    ["Time in minutes,Bleach,Reference,Background", 1 / 60, "min"],
+    ["min,Bleach,Reference,Background", 1 / 60, "min"],
+    ["Time s,Bleach,Reference,Background", 1, "s"],
+    ["Time..s.,Bleach,Reference,Background", 1, "s"],
+    ["Time..ms.,Bleach,Reference,Background", 1000, "ms"],
+    ["Time min [s],Bleach,Reference,Background", 1, "s"],
+    ["Time_min [s],Bleach,Reference,Background", 1, "s"],
+    ["Time_s (ms),Bleach,Reference,Background", 1000, "ms"],
+    ["Time_ms (relative),Bleach,Reference,Background", 1000, "ms"],
+    ["Time_ms [relative],Bleach,Reference,Background", 1000, "ms"],
+    ['"Time after bleach (s), 5 min",Bleach,Reference,Background', 1, "s"],
+    ["TIME US [s],Bleach,Reference,Background", 1, "s"],
+  ]) {
+    const tableText = makeRows(header, scaleFromSec);
+    const parsed = parseFrapTable(tableText);
+    assert.equal(parsed.timeUnit, expectedUnit, `header ${header}`);
+    assert.equal(parsed.timeUnitExplicit, true, `header ${header}`);
+    assert.equal(parsed.warnings.length, 0, `no unit warning for ${header}`);
+    assert.ok(Math.abs(parsed.timeSec[10] - 5.0) < 1e-4, `scaled time for ${header}`);
+    const res = analyzeFrapTable(tableText, { normalization: "double" });
+    assert.ok(Math.abs(res.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3, `half-time for ${header}`);
+  }
+
+  // Missing, non-unit-position, compound, or conflicting bare units assume seconds with an explicit warning
+  for (const header of [
+    "Time",
+    "Time since min intensity",
+    "Time_min_intensity",
+    "Time_ms_s",
+    "Time s-1",
+    "Time (min:s)",
+    "Time (h:min:s)",
+    "Time (hh:mm:ss)",
+    "Time min s",
+    "Time ms / s",
+  ]) {
+    const parsed = parseFrapTable(makeRows(`${header}\tBleach\tReference\tBackground`, 1, "\t"));
+    assert.equal(parsed.timeUnit, "s", `assumed unit for ${header}`);
+    assert.equal(parsed.timeUnitExplicit, false, `assumed flag for ${header}`);
+    assert.ok(Math.abs(parsed.timeSec[10] - 5.0) < 1e-9, `unscaled seconds for ${header}`);
+    assert.ok(
+      parsed.warnings.some((w) => /assuming seconds/i.test(w)),
+      `expected assuming-seconds warning for ${header}`,
+    );
+  }
+
+  // Semicolon- and tab-delimited tables with unambiguous decimal commas parse accurately
+  for (const sep of [";", "\t"]) {
+    const euroTable = makeRows(["Time [s]", "Bleach", "Reference", "Background"].join(sep), 1, sep, true);
+    const euroRes = analyzeFrapTable(euroTable, { normalization: "double" });
+    assert.equal(euroRes.selectedModel, "single_exp");
+    assert.ok(Math.abs(euroRes.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3);
+  }
+
+  // Headerless 2-column semicolon table with decimal commas splits on ';' (not ',') and keeps full intensities
+  const euro2ColNoHeader = Array.from({ length: 60 }, (_, i) => {
+    const tSec = i * 0.5;
+    const frac = i < 5 ? 1.0 : 0.2 + 0.7 * (1 - Math.exp(-kTrue * (tSec - 2.5)));
+    const bl = 1000 * frac;
+    return `${tSec.toFixed(3).replace(".", ",")};${bl.toFixed(3).replace(".", ",")}`;
+  }).join("\n");
+  const euroNoHeaderParsed = parseFrapTable(euro2ColNoHeader);
+  assert.equal(euroNoHeaderParsed.rowCount, 60);
+  assert.equal(euroNoHeaderParsed.columns.time.name, "col_0");
+  assert.equal(euroNoHeaderParsed.columns.bleach.name, "col_1");
+  assert.ok(Math.abs(euroNoHeaderParsed.timeSec[10] - 5.0) < 1e-9);
+  assert.ok(Math.abs(euroNoHeaderParsed.bleach[0] - 1000) < 1e-9);
+  const euroNoHeaderRes = analyzeFrapTable(euro2ColNoHeader, { normalization: "single" });
+  assert.ok(Math.abs(euroNoHeaderRes.models.single_exp.halfTimeSec - trueHalfSec) < 1e-3);
+
+  // Thousands separators in tab and semicolon tables are refused and name both readings
+  const tabThousands = [
+    "Time [s]\tROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${i}\t${i < 5 ? "1,020" : String(980 - i * 5)}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(tabThousands), /1,020.*1020.*1\.02/i);
+
+  const semiThousands = [
+    "Time [s];ROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${i.toFixed(1)};${i < 5 ? "1,020" : String(980 - i * 5)}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(semiThousands), /1,020.*1020.*1\.02/i);
+
+  const tabAllThousands = [
+    "Time [s]\tROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${i.toFixed(2)}\t${(10000 - i * 100).toLocaleString("en-US")}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(tabAllThousands), /10,000.*10000.*10/i);
+
+  const mixedDecimalSeps = [
+    "Time [s];ROI1",
+    ...Array.from({ length: 20 }, (_, i) => `${(i * 0.5).toFixed(1)};${(0.25 + i * 0.01).toFixed(2).replace(".", ",")}`),
+  ].join("\n");
+  assert.throws(() => parseFrapTable(mixedDecimalSeps), /mixes decimal points and decimal commas/i);
+});

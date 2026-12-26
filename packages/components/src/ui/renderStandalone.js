@@ -124,18 +124,18 @@ const CLOUD_ADDRESS = 'https://203.0.113.10:8765';
 const DOCKER_SERVER = {
   required: {
     heading: 'Compute server · Linux with NVIDIA GPU',
-    needs: 'The machine needs Docker, an NVIDIA GPU with its driver, and the NVIDIA Container Toolkit. It does not need Python or Node.js.',
-    check: 'Fix any Docker or NVIDIA problem it reports. The container image is missing until you run the next command; ignore lines about other tools.',
+    needs: 'The machine needs Docker, an NVIDIA GPU with its driver, and the NVIDIA Container Toolkit (without a GPU, see step 2). It does not need Python or Node.js.',
+    check: 'Fix any Docker or NVIDIA problem it reports; ignore lines about other tools. Without an NVIDIA GPU, add --cpu to doctor and to the start command in step 3; a job then takes an estimated day or longer.',
   },
   optional: {
     heading: 'Compute server · Linux with Docker (optional NVIDIA GPU)',
     needs: 'The machine needs Docker. Jobs use an NVIDIA GPU if the machine has one with driver 580 or newer and the NVIDIA Container Toolkit. Otherwise they run on the CPU, much more slowly.',
-    check: 'Fix any Docker problem it reports. NVIDIA lines matter only if the machine has an NVIDIA GPU; ignore missing images and lines about other tools.',
+    check: 'Fix any Docker problem it reports. NVIDIA lines matter only if the machine has an NVIDIA GPU; ignore lines about other tools.',
   },
   none: {
     heading: 'Compute server · Linux with Docker',
     needs: 'The machine needs Docker. It does not need a GPU.',
-    check: 'Fix any Docker problem it reports. This app needs no GPU, so ignore NVIDIA lines, missing images and lines about other tools.',
+    check: 'Fix any Docker problem it reports. This app needs no GPU, so ignore NVIDIA lines and lines about other tools.',
   },
 };
 
@@ -207,12 +207,12 @@ function renderDockerServer({ title, app, installed, section, element, command }
       root.append(element('p', 'After extracting a server archive, open a terminal inside its extracted folder.'));
     }
 
-    stepHeading('Check the machine and get the container image');
-    command(root, 'compute-doctor', './neurodesk-compute doctor');
-    root.append(element('p', check));
+    stepHeading('Get the container image and check the machine');
     // The server's own pull command fetches the NeSVoR image only.
     command(root, 'compute-pull', server.tool === 'nesvor' ? './neurodesk-compute pull --runner docker' : `docker pull ${container.dockerImage}`);
     root.append(element('p', 'You need this image once. The download needs internet access and up to 15 GB of free disk space, and can take a while.'));
+    command(root, 'compute-doctor', './neurodesk-compute doctor');
+    root.append(element('p', `Check that ${title} is reported as ready. ${check}`));
 
     // The certificate is chosen before the first start: a second server cannot use the same data folder and port.
     stepHeading('Start the server');
@@ -261,7 +261,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
       : installed ? 'Enter the address from step 4 in **Server address**, including https:// and :8765.'
         : `In **Server address**, enter the name in your trusted certificate, such as ${NAMED_ADDRESS}. With the server’s own certificate, enter the address that you opened in step 4; localhost works only on the compute machine itself.`,
     'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
-    server.gpu === 'required' && 'Check that the message names your GPU. If it says “no GPU visible”, stop the server, fix what doctor reports and start it again.',
+    server.gpu === 'required' && 'If you started the server with --cpu, skip this check. Otherwise, check that the message names your GPU. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again.',
   ].filter(Boolean));
 
   stepHeading('Run and save your results');
@@ -309,6 +309,15 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     const { download, documentation } = app.computeServer;
     const root = section('standalone-compute', 'Compute server · Slurm cluster',
       'Use your own account on a Linux x86-64 host with Slurm accounting (sacct) and Apptainer.');
+    if (installed) {
+      root.append(element('p', 'This installed application does not open links. Copy the addresses below into a browser.', { className: 'nd-message' }));
+    }
+    const externalLink = (label, href, attrs = {}) => {
+      if (!installed) return element('a', label, { href, ...attrs });
+      const span = element('span');
+      span.append(doc.createTextNode(`${label} (`), element('code', href), doc.createTextNode(')'));
+      return span;
+    };
     const disclosure = title => {
       const details = element('details');
       details.append(element('summary', title));
@@ -318,7 +327,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     root.append(element('p', 'Movies stay on the cluster. RELION runs in separate CPU and NVIDIA GPU jobs.'));
     root.append(element('h4', '1. Open a cluster terminal'));
     const desktop = element('p', 'For UQ Bunya, launch a CPU desktop in ');
-    desktop.append(element('a', 'onBunya', { href: 'https://onbunya.rcc.uq.edu.au/', target: '_blank', rel: 'noopener' }),
+    desktop.append(externalLink('onBunya', 'https://onbunya.rcc.uq.edu.au/', { target: '_blank', rel: 'noopener' }),
       doc.createTextNode(' and open MATE Terminal.'));
     root.append(desktop);
     const ssh = disclosure('Bunya over SSH · get a compute shell for installation');
@@ -330,7 +339,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     command(ssh, 'compute-shell', 'srun --export=PATH,TERM,HOME,LANG --pty /bin/bash -l');
     ssh.append(element('p', 'After step 2, type exit twice to leave the compute shell and release the allocation.'));
     ssh.append(element('p', 'For steps 3 and 4, use the same onBunya desktop for the server and Firefox.'));
-    ssh.append(element('a', 'Bunya user guide', { href: 'https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md' }));
+    ssh.append(externalLink('Bunya user guide', 'https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md', { target: '_blank', rel: 'noopener' }));
     const other = disclosure('Other clusters · choose a submit host');
     other.append(element('p', 'Use a host that permits running the server and submitting Slurm jobs.'));
     other.append(element('p', 'If you use tmux, start it separately and wait for its prompt before continuing.'));
@@ -345,25 +354,33 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     const folder = download?.filename.replace(/\.tar\.gz$/, '');
     if (download) {
       if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
-      const links = element('p');
-      const archive = element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename });
-      links.append(archive);
-      if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
+      const archiveHref = element('a', '', { href: download.url }).href;
       root.append(element('p', 'Download and extract on the cluster. Adjust the scratch path for your site.'));
       command(root, 'compute-extract', [
         `mkdir -p "${scratch}" &&`,
         `cd "${scratch}" &&`,
-        `wget -O ${download.filename} '${archive.href.replaceAll("'", "'\\''")}' &&`,
+        `wget -O ${download.filename} '${archiveHref.replaceAll("'", "'\\''")}' &&`,
         `tar -xzf ${download.filename} &&`,
         `cd ${folder}`,
       ].join('\n'));
-      root.append(links);
+      if (installed) {
+        if (download.checksumUrl) {
+          const checksum = element('p');
+          checksum.append(externalLink('Checksum file', download.checksumUrl));
+          root.append(checksum);
+        }
+      } else {
+        const links = element('p');
+        links.append(element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename }));
+        if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
+        root.append(links);
+      }
       const manual = disclosure('Install a manually downloaded archive');
       manual.append(element('p', 'Transfer the archive to your cryo-em scratch folder and extract it there.'));
       command(manual, 'compute-unpack', `tar -xzf ${download.filename} &&\ncd ${folder}`);
     } else {
       root.append(element('p', 'Open the extracted server folder on shared scratch.'));
-      root.append(element('a', 'Source and build instructions', { href: documentation }));
+      root.append(externalLink('Source and build instructions', documentation, { target: '_blank', rel: 'noopener' }));
     }
     root.append(element('p', 'All compute nodes need read and write access. Save important results off scratch.'));
 
@@ -403,7 +420,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     details.append(element('p', 'The status bar × cancels a job. Its folder holds job.sbatch, run.out and run.err.'));
     details.append(element('p', 'After a crash, confirm the old server has stopped before removing a stale lock.'));
     command(details, 'compute-unlock', './neurodesk-compute unlock --data-dir ../data');
-    details.append(element('a', 'Compute server documentation', { href: documentation }));
+    details.append(externalLink('Compute server documentation', documentation, { target: '_blank', rel: 'noopener' }));
   } else if (app.computeServer) {
     renderDockerServer({ title, app, installed, section, element, command }, doc);
   }

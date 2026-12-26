@@ -216,12 +216,14 @@ async fn info_and_auth() {
     assert_eq!(anonymous["protocol"], 1);
     assert_eq!(anonymous["auth"], "pairing");
     assert!(anonymous.get("tools").is_none());
+    assert!(anonymous.get("cpu").is_none());
 
     let response = server.get("/api/v1/info").send().await.unwrap();
     assert_eq!(response.headers()["cache-control"], "no-store");
     let info: Value = response.json().await.unwrap();
     assert_eq!(info["simulated"], true);
     assert_eq!(info["runner"], "simulate");
+    assert_eq!(info["cpu"], false);
     assert_eq!(info["tools"][0]["id"], "nesvor");
     assert_eq!(info["tools"][0]["commands"][0], "reconstruct");
     assert_eq!(info["limits"]["maxFiles"], 40);
@@ -264,6 +266,35 @@ async fn info_and_auth() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["error"]["code"], "not-found");
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn info_reports_cpu_mode_only_when_authenticated() {
+    let server = TestServer::start_with(|config| config.cpu = true).await;
+
+    let anonymous: Value = server
+        .client
+        .get(server.url("/api/v1/info"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(anonymous.get("cpu").is_none());
+
+    let info: Value = server
+        .get("/api/v1/info")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info["cpu"], true);
+    assert_eq!(info["gpu"]["available"], false);
 
     server.stop().await;
 }
@@ -1525,4 +1556,273 @@ async fn https_with_self_signed_certificate_still_serves_alias_names_on_all_rout
     assert_eq!(info.status(), StatusCode::OK);
     assert_eq!(info.headers()["access-control-allow-origin"], base);
     running.shutdown().await;
+}
+
+#[tokio::test]
+async fn insecure_http_refuses_non_loopback_and_leaves_no_data_dir() {
+    for listen in [
+        "0.0.0.0:8765",
+        "[::]:8765",
+        "192.168.1.20:8765",
+        "10.0.0.5:8765",
+        "[fd00::1]:8765",
+        "compute.example:8765",
+        "foo.localhost:8765",
+        "[::ffff:127.0.0.1]:8765",
+    ] {
+        let parent = tempfile::tempdir().unwrap();
+        let data_dir = parent.path().join("fresh-data");
+        let mut config = ServeConfig::simulated(data_dir.clone(), TOKEN);
+        config.listen = listen.to_string();
+        let error = server::start(config)
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("expected {listen} to be refused"))
+            .to_string();
+        assert!(
+            error.contains("--insecure-http")
+                && error.contains("127.0.0.1:<port>")
+                && error.contains("SSH tunnel")
+                && error.contains("HTTPS"),
+            "{listen}: {error}"
+        );
+        assert!(
+            !data_dir.exists(),
+            "{listen}: refused start created {}",
+            data_dir.display()
+        );
+    }
+
+    // CLI binary must also refuse before creating --data-dir.
+    // Use port 0 with a bounded wait and ChildGuard so a broken refusal cannot hang.
+    for listen in ["0.0.0.0:0", "[::]:0", "192.168.1.20:0", "compute.example:0"] {
+        let parent = tempfile::tempdir().unwrap();
+        let data_dir = parent.path().join("cli-fresh-data");
+        let mut child = ChildGuard(
+            std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+                .args([
+                    "serve",
+                    "--runner",
+                    "simulate",
+                    "--insecure-http",
+                    "--listen",
+                    listen,
+                    "--data-dir",
+                    data_dir.to_str().unwrap(),
+                ])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("spawn neurodesk-compute"),
+        );
+        let mut stdout = child.0.stdout.take().expect("piped stdout");
+        let mut stderr = child.0.stderr.take().expect("piped stderr");
+        let out_thread = std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = stdout.read_to_string(&mut buf);
+            buf
+        });
+        let err_thread = std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = stderr.read_to_string(&mut buf);
+            buf
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let status = loop {
+            if let Some(status) = child.0.try_wait().expect("poll child") {
+                break status;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{listen}: refused serve did not exit within 15s"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let text = format!(
+            "{}{}",
+            out_thread.join().unwrap_or_default(),
+            err_thread.join().unwrap_or_default()
+        );
+        assert_eq!(status.code(), Some(1), "{listen}\n{text}");
+        assert!(
+            text.contains("--insecure-http")
+                && text.contains("SSH tunnel")
+                && text.contains("HTTPS"),
+            "{listen}\n{text}"
+        );
+        assert!(
+            !data_dir.exists(),
+            "{listen}: CLI start left data dir behind at {}",
+            data_dir.display()
+        );
+    }
+}
+
+#[tokio::test]
+async fn insecure_http_allows_loopback_and_https_allows_any_address() {
+    for listen in ["127.0.0.1:0", "localhost:0"] {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
+        config.listen = listen.to_string();
+        let running = server::start(config)
+            .await
+            .unwrap_or_else(|error| panic!("{listen} should be allowed: {error}"));
+        assert!(
+            running.addr.ip().is_loopback(),
+            "{listen} bound {}",
+            running.addr
+        );
+        running.shutdown().await;
+    }
+
+    // 127.0.0.0/8 and [::1] always pass validation, and bind where the OS configures them
+    // (macOS does not alias 127.0.1.1 on lo0 by default, and some hosts lack IPv6).
+    for listen in ["127.0.1.1:0", "[::1]:0"] {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut config = ServeConfig::simulated(data_dir.path().to_path_buf(), TOKEN);
+        config.listen = listen.to_string();
+        server::validate(&config, &[])
+            .unwrap_or_else(|error| panic!("{listen} must pass validation: {error}"));
+        if std::net::TcpListener::bind(listen).is_ok() {
+            let running = server::start(config)
+                .await
+                .unwrap_or_else(|error| panic!("{listen} starts: {error}"));
+            assert!(
+                running.addr.ip().is_loopback(),
+                "{listen} bound {}",
+                running.addr
+            );
+            running.shutdown().await;
+        }
+    }
+
+    // HTTPS on 0.0.0.0 remains allowed and unchanged.
+    let tls_dir = tempfile::tempdir().unwrap();
+    let files =
+        tls::load_or_create_self_signed(tls_dir.path(), &["localhost".into()], &[]).unwrap();
+    let mut https = ServeConfig::simulated(tls_dir.path().to_path_buf(), TOKEN);
+    https.listen = "0.0.0.0:0".to_string();
+    https.tls = TlsMode::Site {
+        cert: files.cert,
+        key: files.key,
+    };
+    let running = server::start(https)
+        .await
+        .expect("HTTPS on 0.0.0.0:0 must still start");
+    assert!(running.addr.ip().is_unspecified(), "bound {}", running.addr);
+    running.shutdown().await;
+}
+
+struct ChildGuard(std::process::Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn insecure_http_prints_only_loopback_urls_and_tunnel_command() {
+    let lan_ips: Vec<String> = compute_server::detect::local_ipv4_addresses()
+        .into_iter()
+        .filter(|ip| !ip.is_loopback())
+        .map(|ip| ip.to_string())
+        .collect();
+
+    for listen in ["127.0.0.1:0", "localhost:0"] {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut child = ChildGuard(
+            std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+                .args([
+                    "serve",
+                    "--runner",
+                    "simulate",
+                    "--insecure-http",
+                    "--listen",
+                    listen,
+                    "--data-dir",
+                    data_dir.path().to_str().unwrap(),
+                    "--token",
+                    TOKEN,
+                ])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("spawn neurodesk-compute"),
+        );
+        let stdout = child.0.stdout.take().expect("piped stdout");
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        let drain = std::thread::spawn(move || {
+            use std::io::BufRead;
+            let mut lines = Vec::new();
+            let mut done_tx = Some(done_tx);
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                let finished = line.starts_with("press Ctrl+C");
+                lines.push(line);
+                if finished {
+                    if let Some(tx) = done_tx.take() {
+                        let _ = tx.send(lines);
+                    }
+                    break;
+                }
+            }
+        });
+        let lines = tokio::time::timeout(Duration::from_secs(15), done_rx)
+            .await
+            .expect("timed out waiting for startup summary")
+            .expect("server exited before printing startup summary");
+        drop(child);
+        let _ = drain.join();
+
+        let text = lines.join("\n");
+        let urls: Vec<&str> = lines
+            .iter()
+            .skip_while(|line| line.as_str() != "listening on:")
+            .skip(1)
+            .take_while(|line| line.starts_with("  "))
+            .map(|line| line.trim())
+            .collect();
+        assert_eq!(
+            urls.len(),
+            1,
+            "{listen}: expected one loopback URL:\n{text}"
+        );
+        let rest = urls[0]
+            .strip_prefix("http://")
+            .unwrap_or_else(|| panic!("{listen}: expected http:// URL: {}", urls[0]));
+        let bound: std::net::SocketAddr = rest
+            .parse()
+            .unwrap_or_else(|error| panic!("{listen}: invalid URL socket {}: {error}", urls[0]));
+        assert!(
+            bound.ip().is_loopback(),
+            "{listen}: non-loopback URL {bound}"
+        );
+        for lan in &lan_ips {
+            assert!(
+                !urls[0].contains(lan),
+                "{listen}: printed LAN IP {lan}:\n{text}"
+            );
+        }
+        let expected_tunnel = if bound.is_ipv6() {
+            format!("ssh -N -L '{}:{bound}' <user>@<this server>", bound.port())
+        } else {
+            format!("ssh -N -L {}:{bound} <user>@<this server>", bound.port())
+        };
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| line.contains("ssh -N -L"))
+                .count(),
+            1,
+            "{listen}: expected one tunnel line:\n{text}"
+        );
+        assert!(
+            text.contains(&expected_tunnel),
+            "{listen}: missing '{expected_tunnel}':\n{text}"
+        );
+    }
 }

@@ -561,8 +561,8 @@ export function runPropensityBalance(bundle, params = {}) {
   const balanceHeaders = ['Covariate', 'Before SMD', 'After SMD', 'Before |SMD| > 0.1', 'After |SMD| > 0.1'];
   const balanceRows = [];
   const loveItems = [];
-  let maxBefore = 0;
-  let maxAfter = 0;
+  let maxBefore = null;
+  let maxAfter = null;
   let imbalancedBefore = 0;
   let imbalancedAfter = 0;
 
@@ -573,12 +573,12 @@ export function runPropensityBalance(bundle, params = {}) {
     const aSmd = weightedSmd(tVals, wT, cVals, wC, cov.isBinary);
     if (bSmd !== null) {
       const absB = Math.abs(bSmd);
-      if (absB > maxBefore) maxBefore = absB;
+      if (maxBefore === null || absB > maxBefore) maxBefore = absB;
       if (absB > 0.1) imbalancedBefore += 1;
     }
     if (aSmd !== null) {
       const absA = Math.abs(aSmd);
-      if (absA > maxAfter) maxAfter = absA;
+      if (maxAfter === null || absA > maxAfter) maxAfter = absA;
       if (absA > 0.1) imbalancedAfter += 1;
     }
     if (!armsSuppressed && bSmd !== null && aSmd !== null) {
@@ -588,10 +588,19 @@ export function runPropensityBalance(bundle, params = {}) {
       cov.label,
       armsSuppressed ? '—' : fmtSmd(bSmd),
       armsSuppressed ? '—' : fmtSmd(aSmd),
-      armsSuppressed ? '—' : (bSmd !== null && Math.abs(bSmd) > 0.1 ? 'Yes' : 'No'),
-      armsSuppressed ? '—' : (aSmd !== null && Math.abs(aSmd) > 0.1 ? 'Yes' : 'No'),
+      armsSuppressed || bSmd === null ? '—' : (Math.abs(bSmd) > 0.1 ? 'Yes' : 'No'),
+      armsSuppressed || aSmd === null ? '—' : (Math.abs(aSmd) > 0.1 ? 'Yes' : 'No'),
     ]);
   }
+
+  const isMatching = method === 'match_1_to_1' || method === 'match_1_to_k';
+  const noMatchedPairs = isMatching && (retainedT === 0 || retainedC === 0);
+  const hasAfterBalance = maxAfter !== null;
+  const balanceWarning = noMatchedPairs
+    ? `Warning: No matched pairs were found within the ${caliperSd} SD caliper (0 target / 0 comparator retained); post-matching balance is unavailable (—). Widen the caliper, increase regularization, or use IPTW.`
+    : (!hasAfterBalance
+      ? 'Warning: Post-adjustment covariate balance could not be computed for any covariate (—).'
+      : null);
 
   // Build weighted/matched patient CSV ready for Survival Analysis / Logistic Regression
   const outHeaders = [
@@ -650,6 +659,7 @@ export function runPropensityBalance(bundle, params = {}) {
       'Retained (T / C)': `${suppressSmallCell(retainedT, minCellCount)} / ${suppressSmallCell(retainedC, minCellCount)}`,
       'Effective N (T / C)': armsSuppressed ? '—' : `${Math.round(essT)} / ${Math.round(essC)}`,
       'Max |SMD| (Pre → Post)': armsSuppressed ? '—' : `${fmtSmd(maxBefore)} → ${fmtSmd(maxAfter)}`,
+      ...(balanceWarning ? { Warning: noMatchedPairs ? 'No matched pairs found (balance unavailable)' : 'Post-adjustment balance unavailable' } : {}),
     },
     details: {
       method,
@@ -663,11 +673,13 @@ export function runPropensityBalance(bundle, params = {}) {
       retainedComparator: suppressSmallCell(retainedC, minCellCount),
       essTarget: armsSuppressed ? null : Number(essT.toFixed(1)),
       essComparator: armsSuppressed ? null : Number(essC.toFixed(1)),
-      imbalancedBefore: armsSuppressed ? null : imbalancedBefore,
-      imbalancedAfter: armsSuppressed ? null : imbalancedAfter,
+      imbalancedBefore: armsSuppressed || maxBefore === null ? null : imbalancedBefore,
+      imbalancedAfter: armsSuppressed || !hasAfterBalance ? null : imbalancedAfter,
       minCellCount,
+      warnings: balanceWarning ? [balanceWarning] : [],
       table: { headers: balanceHeaders, rows: balanceRows, count: balanceRows.length },
     },
+    warnings: balanceWarning ? [balanceWarning] : [],
     plot: loveItems.length
       ? {
           kind: 'love',
@@ -676,6 +688,6 @@ export function runPropensityBalance(bundle, params = {}) {
           items: loveItems,
         }
       : null,
-    note: `Fitted L2 logistic PS model across ${activeCovs.length} covariates (${converged ? 'converged' : 'max iterations reached'}; AUC ${armsSuppressed ? '—' : auc}, equipoise ${armsSuppressed ? '—' : `${equipoisePct}%`}).${reverseMatched ? ` Because the comparator arm is smaller than the target arm, ${methodLabel} anchored on the smaller comparator arm (CohortMethod allowReverseMatch style; common-support ATC estimand).` : ''} Send the adjusted CSV to Survival Analysis or Logistic Regression via Open in another webapp.`,
+    note: `${balanceWarning ? `${balanceWarning} ` : ''}Fitted L2 logistic PS model across ${activeCovs.length} covariates (${converged ? 'converged' : 'max iterations reached'}; AUC ${armsSuppressed ? '—' : auc}, equipoise ${armsSuppressed ? '—' : `${equipoisePct}%`}).${reverseMatched ? ` Because the comparator arm is smaller than the target arm, ${methodLabel} anchored on the smaller comparator arm (CohortMethod allowReverseMatch style; common-support ATC estimand).` : ''} Send the adjusted CSV to Survival Analysis or Logistic Regression via Open in another webapp.`,
   };
 }

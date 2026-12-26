@@ -13,9 +13,11 @@ import {
   angle3PointsDeg,
   calibrationFromDicomMeta,
   calibrationFromPixelsPerMm,
+  calibrationWithAnisotropicRatio,
   DENTAL_DISCLAIMER,
   dist2d,
   dot2d,
+  isAnisotropicCalibration,
   isCalibrated,
   sub2d,
   uncalibrated,
@@ -53,49 +55,106 @@ export function resolveTimepointCalibration({
   dicomMeta = null,
   label = "radiograph",
 } = {}) {
+  const effectiveDicomCal =
+    dicomCalibration ?? (dicomMeta ? calibrationFromDicomMeta(dicomMeta) : null);
   if (Number.isFinite(pxPerMm) && pxPerMm > 0) {
-    return calibrationFromPixelsPerMm(pxPerMm, {
+    const base = calibrationFromPixelsPerMm(pxPerMm, {
       plane: "image plane",
       note: `Manual ${label} scale (${pxPerMm} px/mm)`,
     });
+    return calibrationWithAnisotropicRatio({
+      calibration: base,
+      dicomCalibration: effectiveDicomCal,
+    });
   }
-  if (dicomCalibration && isCalibrated(dicomCalibration)) {
-    return dicomCalibration;
-  }
-  if (dicomMeta) {
-    const cal = calibrationFromDicomMeta(dicomMeta);
-    if (isCalibrated(cal)) return cal;
+  if (effectiveDicomCal && (isCalibrated(effectiveDicomCal) || isAnisotropicCalibration(effectiveDicomCal))) {
+    return effectiveDicomCal;
   }
   return uncalibrated(`Uncalibrated ${label}; linear outputs stay in pixels (px).`);
+}
+
+function axisSpacing(cal) {
+  if (isAnisotropicCalibration(cal)) {
+    return {
+      rowMmPerPx: cal.rowMmPerPx,
+      colMmPerPx: cal.colMmPerPx,
+      calibrated: true,
+      anisotropic: true,
+    };
+  }
+  if (isCalibrated(cal)) {
+    const mm = 1 / cal.pixelsPerMm;
+    return {
+      rowMmPerPx: mm,
+      colMmPerPx: mm,
+      calibrated: true,
+      anisotropic: false,
+    };
+  }
+  return {
+    rowMmPerPx: null,
+    colMmPerPx: null,
+    calibrated: false,
+    anisotropic: false,
+  };
 }
 
 /**
  * Resolve paired calibration state for T1 and T2.
  * Both T1 and T2 must be calibrated to emit physical millimetres; otherwise linear
  * results stay in uncalibrated pixels without fabricating mm.
+ * Preserves DICOM row/column aspect ratio when either timepoint has anisotropic pixel spacing.
  */
 export function resolvePairCalibration(calibrationT1, calibrationT2) {
   const cal1 = calibrationT1 ?? uncalibrated("Uncalibrated T1 radiograph.");
   const cal2 = calibrationT2 ?? uncalibrated("Uncalibrated T2 radiograph.");
-  const ok1 = isCalibrated(cal1);
-  const ok2 = isCalibrated(cal2);
+  const sp1 = axisSpacing(cal1);
+  const sp2 = axisSpacing(cal2);
+  const ok1 = sp1.calibrated;
+  const ok2 = sp2.calibrated;
+  const anisotropic = sp1.anisotropic || sp2.anisotropic;
+  const t1AspectY = sp1.anisotropic ? sp1.rowMmPerPx / sp1.colMmPerPx : 1;
+  const t2AspectY = sp2.anisotropic ? sp2.rowMmPerPx / sp2.colMmPerPx : 1;
+
+  let anisotropicWarning = null;
+  if (anisotropic) {
+    const parts = [];
+    if (sp1.anisotropic) {
+      parts.push(`T1 ${sp1.rowMmPerPx.toFixed(4)}×${sp1.colMmPerPx.toFixed(4)} mm/px`);
+    }
+    if (sp2.anisotropic) {
+      parts.push(`T2 ${sp2.rowMmPerPx.toFixed(4)}×${sp2.colMmPerPx.toFixed(4)} mm/px`);
+    }
+    anisotropicWarning = `DICOM pixel spacing is anisotropic (${parts.join("; ")}); coordinates are aspect-corrected using DICOM row and column spacing before rigid registration.`;
+  }
 
   if (ok1 && ok2) {
-    const scaleRatio = cal1.pixelsPerMm / cal2.pixelsPerMm;
+    const pxPerMmT1 = 1 / sp1.colMmPerPx;
+    const pxPerMmT2 = 1 / sp2.colMmPerPx;
+    const scaleX = sp2.colMmPerPx / sp1.colMmPerPx;
+    const scaleY = sp2.rowMmPerPx / sp1.colMmPerPx;
+    const scaleRatio = scaleX;
     return {
       t1: cal1,
       t2: cal2,
       calibrated: true,
-      pxPerMmT1: cal1.pixelsPerMm,
-      pxPerMmT2: cal2.pixelsPerMm,
+      anisotropic,
+      pxPerMmT1,
+      pxPerMmT2,
       scaleRatio,
+      scaleX,
+      scaleY,
+      t1AspectY,
+      t2AspectY,
       unit: "mm",
       status: "calibrated-mm",
       warning: null,
-      note:
-        Math.abs(scaleRatio - 1) > 1e-4
-          ? `Calibrated (T1 ${cal1.pixelsPerMm.toFixed(2)} px/mm, T2 ${cal2.pixelsPerMm.toFixed(2)} px/mm; isotropic T2→T1 scale ${scaleRatio.toFixed(4)}×)`
-          : `Calibrated (${cal1.pixelsPerMm.toFixed(2)} px/mm on T1 & T2)`,
+      anisotropicWarning,
+      note: anisotropic
+        ? `Calibrated with anisotropic aspect correction (T1 ${sp1.rowMmPerPx.toFixed(4)}×${sp1.colMmPerPx.toFixed(4)}, T2 ${sp2.rowMmPerPx.toFixed(4)}×${sp2.colMmPerPx.toFixed(4)} mm/px)`
+        : Math.abs(scaleRatio - 1) > 1e-4
+          ? `Calibrated (T1 ${pxPerMmT1.toFixed(2)} px/mm, T2 ${pxPerMmT2.toFixed(2)} px/mm; isotropic T2→T1 scale ${scaleRatio.toFixed(4)}×)`
+          : `Calibrated (${pxPerMmT1.toFixed(2)} px/mm on T1 & T2)`,
     };
   }
 
@@ -110,21 +169,115 @@ export function resolvePairCalibration(calibrationT1, calibrationT2) {
     t1: cal1,
     t2: cal2,
     calibrated: false,
+    anisotropic,
     pxPerMmT1: null,
     pxPerMmT2: null,
     scaleRatio: 1,
+    scaleX: 1,
+    scaleY: t2AspectY,
+    t1AspectY,
+    t2AspectY,
     unit: "px",
     status: "uncalibrated-px",
     warning,
+    anisotropicWarning,
     note: "Uncalibrated pair; linear measures remain in pixels (px).",
   };
+}
+
+const HANDEDNESS_BASE_AXES = [
+  { axis: ["S", "N"], refs: ["Me", "Pg", "B", "Go", "A", "ANS", "L1", "U1", "L6", "U6", "PNS", "Or", "Po"] },
+  { axis: ["Po", "Or"], refs: ["Me", "Pg", "B", "Go", "A", "ANS", "L1", "U1", "L6", "U6", "PNS", "N", "S"] },
+  { axis: ["PNS", "ANS"], refs: ["Me", "Pg", "B", "Go", "A", "L1", "U1", "Se", "AW"] },
+  { axis: ["Go", "Me"], refs: ["ANS", "PNS", "A", "U1", "U6", "Se", "AW"] },
+  { axis: ["Se", "AW"], refs: ["Me", "Pg", "B", "Go", "A", "ANS", "L1", "U1"] },
+  { axis: ["U6", "U1"], refs: ["Me", "Pg", "Go", "PNS", "ANS", "Se", "AW"] },
+];
+
+function tripleTurningSense(landmarks, aId, bId, cId, minSin = 0.05) {
+  const a = validPoint(landmarks, aId);
+  const b = validPoint(landmarks, bId);
+  const c = validPoint(landmarks, cId);
+  if (!a || !b || !c) return null;
+  const ux = b.x - a.x;
+  const uy = b.y - a.y;
+  const vx = c.x - a.x;
+  const vy = c.y - a.y;
+  const lu = Math.hypot(ux, uy);
+  const lv = Math.hypot(vx, vy);
+  if (lu <= 1e-3 || lv <= 1e-3) return null;
+  const sinVal = (ux * vy - uy * vx) / (lu * lv);
+  if (Math.abs(sinVal) < minSin) return null;
+  return sinVal > 0 ? 1 : -1;
+}
+
+/**
+ * Rotation-invariant 2D handedness comparison using the signed cross product
+ * (turning sense) of a shared non-collinear anatomical triple (preferring S→N→Me).
+ * Proper rotations keep the sign; horizontal mirrors reverse it.
+ */
+export function checkPairHandedness(landmarksT1, landmarksT2, { placedT1 = null, placedT2 = null } = {}) {
+  const set1 = placedT1 ? (placedT1 instanceof Set ? placedT1 : new Set(placedT1)) : null;
+  const set2 = placedT2 ? (placedT2 instanceof Set ? placedT2 : new Set(placedT2)) : null;
+  const isAllowed = (id) => (!set1 || set1.has(id)) && (!set2 || set2.has(id));
+
+  for (const { axis: [aId, bId], refs } of HANDEDNESS_BASE_AXES) {
+    if (!isAllowed(aId) || !isAllowed(bId)) continue;
+    if (!validPoint(landmarksT1, aId) || !validPoint(landmarksT1, bId)) continue;
+    if (!validPoint(landmarksT2, aId) || !validPoint(landmarksT2, bId)) continue;
+    for (const cId of refs) {
+      if (!isAllowed(cId)) continue;
+      const s1 = tripleTurningSense(landmarksT1, aId, bId, cId);
+      const s2 = tripleTurningSense(landmarksT2, aId, bId, cId);
+      if (s1 !== null && s2 !== null) {
+        return {
+          status: s1 === s2 ? "same" : "opposite",
+          triple: [aId, bId, cId],
+          senseT1: s1,
+          senseT2: s2,
+        };
+      }
+    }
+  }
+  return {
+    status: "indeterminate",
+    triple: null,
+    senseT1: null,
+    senseT2: null,
+  };
+}
+
+function buildOppositeHandednessError(handedness, landmarksT1, landmarksT2) {
+  const facingT1 = detectFacingSignStrict(landmarksT1);
+  const facingT2 = detectFacingSignStrict(landmarksT2);
+  const tripleStr = handedness.triple ? handedness.triple.join("→") : "reference landmarks";
+  if (facingT1 !== null && facingT2 !== null && facingT1 !== facingT2) {
+    const dir1 = facingT1 > 0 ? "right" : "left";
+    const dir2 = facingT2 > 0 ? "right" : "left";
+    return new Error(
+      `Baseline T1 faces ${dir1} while Follow-up T2 faces ${dir2} (reversed turning sense on ${tripleStr}). Flip Follow-up T2 horizontally so both radiographs face the same direction, or verify landmark placement.`,
+    );
+  }
+  return new Error(
+    `Baseline T1 and Follow-up T2 have opposite facing handedness (reversed turning sense on ${tripleStr}). Flip Follow-up T2 horizontally so both radiographs face the same direction, or verify landmark placement.`,
+  );
+}
+
+function scaleLandmarksY(landmarks, aspectY) {
+  if (!Number.isFinite(aspectY) || Math.abs(aspectY - 1) <= 1e-12) return landmarks;
+  const out = {};
+  for (const def of LANDMARK_DEFS) {
+    const pt = validPoint(landmarks, def.id);
+    if (pt) out[def.id] = { x: pt.x, y: pt.y * aspectY };
+  }
+  return out;
 }
 
 /**
  * Auto-detect lateral cephalogram facing direction from S->N (+1 = right, -1 = left).
  * Fallback to Po->Or if S or N are missing or vertically aligned.
  */
-export function detectFacingSign(landmarks) {
+export function detectFacingSignStrict(landmarks) {
   const s = validPoint(landmarks, "S");
   const n = validPoint(landmarks, "N");
   if (s && n && Math.abs(n.x - s.x) > 1e-6) {
@@ -135,7 +288,11 @@ export function detectFacingSign(landmarks) {
   if (po && or && Math.abs(or.x - po.x) > 1e-6) {
     return or.x >= po.x ? 1 : -1;
   }
-  return 1;
+  return null;
+}
+
+export function detectFacingSign(landmarks) {
+  return detectFacingSignStrict(landmarks) ?? 1;
 }
 
 /**
@@ -266,20 +423,42 @@ export function fitSnAtSella(scaledT2, landmarksT1) {
 export function computeRegistration(
   landmarksT1,
   landmarksT2,
-  { method = "cranial-base-kabsch", scaleRatio = 1, calibrated = false, pxPerMmT1 = null } = {},
+  {
+    method = "cranial-base-kabsch",
+    scaleRatio = 1,
+    scaleX = null,
+    scaleY = null,
+    t1AspectY = 1,
+    calibrated = false,
+    pxPerMmT1 = null,
+    placedT1 = null,
+    placedT2 = null,
+  } = {},
 ) {
   const methodDef = METHOD_MAP[method];
   if (!methodDef) {
     throw new Error(`Unsupported registration method: ${method}`);
   }
+  const handedness = checkPairHandedness(landmarksT1, landmarksT2, { placedT1, placedT2 });
+  if (handedness.status === "opposite") {
+    throw buildOppositeHandednessError(handedness, landmarksT1, landmarksT2);
+  }
   const safeScale = Number.isFinite(scaleRatio) && scaleRatio > 0 ? scaleRatio : 1;
+  const effScaleX = Number.isFinite(scaleX) && scaleX > 0 ? scaleX : safeScale;
+  const effScaleY = Number.isFinite(scaleY) && scaleY > 0 ? scaleY : safeScale;
+  const effT1AspectY = Number.isFinite(t1AspectY) && t1AspectY > 0 ? t1AspectY : 1;
 
-  // Isotropically scale all T2 landmarks into T1's physical scale before rigid fit.
+  // Map T1 and T2 landmarks into isotropic T1 column-equivalent physical pixel space before rigid fit.
+  const scaledT1 = {};
   const scaledT2 = {};
   for (const def of LANDMARK_DEFS) {
-    const pt = validPoint(landmarksT2, def.id);
-    if (pt) {
-      scaledT2[def.id] = { x: pt.x * safeScale, y: pt.y * safeScale };
+    const p1 = validPoint(landmarksT1, def.id);
+    if (p1) {
+      scaledT1[def.id] = { x: p1.x, y: p1.y * effT1AspectY };
+    }
+    const p2 = validPoint(landmarksT2, def.id);
+    if (p2) {
+      scaledT2[def.id] = { x: p2.x * effScaleX, y: p2.y * effScaleY };
     }
   }
 
@@ -287,13 +466,13 @@ export function computeRegistration(
   let landmarksUsed;
   if (method === "sn-at-sella") {
     landmarksUsed = ["S", "N"];
-    fit = fitSnAtSella(scaledT2, landmarksT1);
+    fit = fitSnAtSella(scaledT2, scaledT1);
   } else {
     landmarksUsed = [];
     const srcPts = [];
     const dstPts = [];
     for (const id of methodDef.landmarks) {
-      const p1 = validPoint(landmarksT1, id);
+      const p1 = scaledT1[id];
       const p2 = scaledT2[id];
       if (p1 && p2) {
         landmarksUsed.push(id);
@@ -310,22 +489,22 @@ export function computeRegistration(
   }
 
   const applyToT2Point = (pt) => {
-    const sx = pt.x * safeScale;
-    const sy = pt.y * safeScale;
+    const sx = pt.x * effScaleX;
+    const sy = pt.y * effScaleY;
     return {
       x: fit.cos * sx - fit.sin * sy + fit.txPx,
-      y: fit.sin * sx + fit.cos * sy + fit.tyPx,
+      y: (fit.sin * sx + fit.cos * sy + fit.tyPx) / effT1AspectY,
     };
   };
 
   const inverseFromT1Point = (pt) => {
     const dx = pt.x - fit.txPx;
-    const dy = pt.y - fit.tyPx;
+    const dy = pt.y * effT1AspectY - fit.tyPx;
     const ux = fit.cos * dx + fit.sin * dy;
     const uy = -fit.sin * dx + fit.cos * dy;
     return {
-      x: ux / safeScale,
-      y: uy / safeScale,
+      x: ux / effScaleX,
+      y: uy / effScaleY,
     };
   };
 
@@ -355,7 +534,9 @@ export function computeRegistration(
     label: methodDef.label,
     citation: methodDef.citation,
     landmarksUsed,
-    scaleRatio: safeScale,
+    scaleRatio: effScaleX,
+    scaleX: effScaleX,
+    scaleY: effScaleY,
     thetaRad: fit.thetaRad,
     rotationDeg: fit.thetaDeg,
     cos: fit.cos,
@@ -372,12 +553,12 @@ export function computeRegistration(
     perLandmarkResiduals,
     registeredT2Landmarks,
     canvasMatrix: {
-      a: safeScale * fit.cos,
-      b: safeScale * fit.sin,
-      c: -safeScale * fit.sin,
-      d: safeScale * fit.cos,
+      a: effScaleX * fit.cos,
+      b: (effScaleX * fit.sin) / effT1AspectY,
+      c: -effScaleY * fit.sin,
+      d: (effScaleY * fit.cos) / effT1AspectY,
       e: fit.txPx,
-      f: fit.tyPx,
+      f: fit.tyPx / effT1AspectY,
     },
     applyToT2Point,
     inverseFromT1Point,
@@ -663,11 +844,12 @@ export function computeAngularDeltas(landmarksT1, landmarksT2) {
 export function computeLandmarkDisplacements(
   landmarksT1,
   landmarksT2Registered,
-  { calibrated = false, pxPerMm = null, facingSign = 1 } = {},
+  { calibrated = false, pxPerMm = null, facingSign = 1, t1AspectY = 1 } = {},
 ) {
   const unit = calibrated && Number.isFinite(pxPerMm) && pxPerMm > 0 ? "mm" : "px";
   const status = unit === "mm" ? "calibrated-mm" : "uncalibrated-px";
   const div = unit === "mm" ? pxPerMm : 1;
+  const effAspectY = Number.isFinite(t1AspectY) && t1AspectY > 0 ? t1AspectY : 1;
 
   return LANDMARK_DEFS.map((def) => {
     const p1 = validPoint(landmarksT1, def.id);
@@ -692,6 +874,9 @@ export function computeLandmarkDisplacements(
     const deltaAnteriorPx = facingSign * (p2.x - p1.x);
     const deltaInferiorPx = p2.y - p1.y;
     const magnitudePx = Math.hypot(deltaAnteriorPx, deltaInferiorPx);
+    const physAnterior = deltaAnteriorPx;
+    const physInferior = deltaInferiorPx * effAspectY;
+    const physMagnitude = Math.hypot(physAnterior, physInferior);
     return {
       id: def.id,
       name: def.name,
@@ -701,9 +886,9 @@ export function computeLandmarkDisplacements(
       deltaAnteriorPx,
       deltaInferiorPx,
       magnitudePx,
-      deltaAnterior: deltaAnteriorPx / div,
-      deltaInferior: deltaInferiorPx / div,
-      magnitude: magnitudePx / div,
+      deltaAnterior: physAnterior / div,
+      deltaInferior: physInferior / div,
+      magnitude: physMagnitude / div,
       unit,
       status,
     };
@@ -719,20 +904,92 @@ export function computeSuperimposition({
   method = "cranial-base-kabsch",
   calibrationT1 = null,
   calibrationT2 = null,
+  imageSizeT1 = null,
+  imageSizeT2 = null,
+  placedT1 = null,
+  placedT2 = null,
 }) {
+  const handedness = checkPairHandedness(landmarksT1, landmarksT2, { placedT1, placedT2 });
+  if (handedness.status === "opposite") {
+    throw buildOppositeHandednessError(handedness, landmarksT1, landmarksT2);
+  }
+
+  const facingT1 = detectFacingSignStrict(landmarksT1);
+  const facingT2 = detectFacingSignStrict(landmarksT2);
   const pairCal = resolvePairCalibration(calibrationT1, calibrationT2);
   const warnings = [];
+  if (pairCal.anisotropicWarning) warnings.push(pairCal.anisotropicWarning);
   if (pairCal.warning) warnings.push(pairCal.warning);
 
-  const facingSign = detectFacingSign(landmarksT1);
+  // When neither side is calibrated, prefer S-N pixel length once S and N are present
+  // (so cropping T2 at the same physical scale does not trigger a false alarm), falling back
+  // to image dimensions only when S or N is missing.
+  const SN_SCALE_WARN_THRESHOLD = 0.07;
+  const DIM_SCALE_WARN_THRESHOLD = 0.1;
+  if (!pairCal.calibrated && !pairCal.warning) {
+    const set1 = placedT1 ? (placedT1 instanceof Set ? placedT1 : new Set(placedT1)) : null;
+    const set2 = placedT2 ? (placedT2 instanceof Set ? placedT2 : new Set(placedT2)) : null;
+    const snPlacedBoth =
+      (!set1 || (set1.has("S") && set1.has("N")))
+      && (!set2 || (set2.has("S") && set2.has("N")));
+    const s1 = validPoint(landmarksT1, "S");
+    const n1 = validPoint(landmarksT1, "N");
+    const s2 = validPoint(landmarksT2, "S");
+    const n2 = validPoint(landmarksT2, "N");
+    const sn1 = s1 && n1 ? dist2d(s1, n1) : null;
+    const sn2 = s2 && n2 ? dist2d(s2, n2) : null;
+    const hasSn = Boolean(snPlacedBoth && sn1 && sn2 && sn1 > 1e-3 && sn2 > 1e-3);
+    if (hasSn) {
+      const snDiff = Math.abs(sn1 - sn2) / Math.max(sn1, sn2);
+      if (snDiff > SN_SCALE_WARN_THRESHOLD) {
+        warnings.push(
+          `Uncalibrated T1 and T2 may differ in scale (S–N lengths ${sn1.toFixed(1)} vs ${sn2.toFixed(1)} px, ${(sn2 / sn1).toFixed(2)}×); this can reflect magnification/resolution differences or cranial-base growth. Enter px/mm for both T1 and T2 to calibrate physical scale.`,
+        );
+      }
+    } else {
+      const hasSizes =
+        Number.isFinite(imageSizeT1?.width) && imageSizeT1.width > 0
+        && Number.isFinite(imageSizeT1?.height) && imageSizeT1.height > 0
+        && Number.isFinite(imageSizeT2?.width) && imageSizeT2.width > 0
+        && Number.isFinite(imageSizeT2?.height) && imageSizeT2.height > 0;
+      const dimDiff = hasSizes
+        ? Math.max(
+            Math.abs(imageSizeT1.width - imageSizeT2.width) / Math.max(imageSizeT1.width, imageSizeT2.width),
+            Math.abs(imageSizeT1.height - imageSizeT2.height) / Math.max(imageSizeT1.height, imageSizeT2.height),
+          )
+        : 0;
+      if (hasSizes && dimDiff > DIM_SCALE_WARN_THRESHOLD) {
+        warnings.push(
+          `Uncalibrated T1 and T2 may differ in scale (image sizes ${imageSizeT1.width}×${imageSizeT1.height} vs ${imageSizeT2.width}×${imageSizeT2.height} px); enter px/mm for both T1 and T2 to calibrate physical scale.`,
+        );
+      }
+    }
+  }
+
+  const facingSign = facingT1 ?? 1;
   const facing = facingSign >= 0 ? "right" : "left";
 
-  const registration = computeRegistration(landmarksT1, landmarksT2, {
+  const regOpts = {
     method,
     scaleRatio: pairCal.scaleRatio,
+    scaleX: pairCal.scaleX,
+    scaleY: pairCal.scaleY,
+    t1AspectY: pairCal.t1AspectY,
     calibrated: pairCal.calibrated,
     pxPerMmT1: pairCal.pxPerMmT1,
-  });
+    placedT1,
+    placedT2,
+  };
+  const registration = computeRegistration(landmarksT1, landmarksT2, regOpts);
+
+  if (handedness.status === "indeterminate") {
+    const oppositeX = facingT1 !== null && facingT2 !== null && facingT1 !== facingT2;
+    if (oppositeX || Math.abs(registration.rotationDeg) > 90) {
+      warnings.push(
+        `Could not verify radiograph facing handedness (no third non-collinear landmark off the reference axis; rotation ${registration.rotationDeg.toFixed(1)}°). Verify that Follow-up T2 is not horizontally mirrored before interpreting results.`,
+      );
+    }
+  }
 
   // Pancherz (1982) OL/OLp reference grid is always transferred via cranial-base registration.
   let cranialBaseRegistration;
@@ -741,10 +998,8 @@ export function computeSuperimposition({
   } else {
     try {
       cranialBaseRegistration = computeRegistration(landmarksT1, landmarksT2, {
+        ...regOpts,
         method: "cranial-base-kabsch",
-        scaleRatio: pairCal.scaleRatio,
-        calibrated: pairCal.calibrated,
-        pxPerMmT1: pairCal.pxPerMmT1,
       });
     } catch {
       cranialBaseRegistration = registration;
@@ -754,7 +1009,14 @@ export function computeSuperimposition({
     }
   }
 
-  const pancherz = computePancherzAnalysis(landmarksT1, cranialBaseRegistration.registeredT2Landmarks, {
+  const evalT1 = scaleLandmarksY(landmarksT1, pairCal.t1AspectY);
+  const evalT2 = scaleLandmarksY(landmarksT2, pairCal.t2AspectY);
+  const evalT2CranialReg = scaleLandmarksY(
+    cranialBaseRegistration.registeredT2Landmarks,
+    pairCal.t1AspectY,
+  );
+
+  const pancherz = computePancherzAnalysis(evalT1, evalT2CranialReg, {
     calibrated: pairCal.calibrated,
     pxPerMm: pairCal.pxPerMmT1,
     transferMethod: cranialBaseRegistration.method,
@@ -763,7 +1025,7 @@ export function computeSuperimposition({
     warnings.push(pancherz.reason);
   }
 
-  const angularDeltas = computeAngularDeltas(landmarksT1, landmarksT2);
+  const angularDeltas = computeAngularDeltas(evalT1, evalT2);
   const landmarkDisplacements = computeLandmarkDisplacements(
     landmarksT1,
     registration.registeredT2Landmarks,
@@ -771,6 +1033,7 @@ export function computeSuperimposition({
       calibrated: pairCal.calibrated,
       pxPerMm: pairCal.pxPerMmT1,
       facingSign,
+      t1AspectY: pairCal.t1AspectY,
     },
   );
 

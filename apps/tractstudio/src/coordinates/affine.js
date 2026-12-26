@@ -454,3 +454,25 @@ export function assessSpatialAlignment(tractBounds, volumeBounds) {
     volumeBounds,
   };
 }
+
+/** True when affine is a finite non-singular 4x4 grid matrix and dims are three positive numbers. */
+export function isValidReferenceGrid(affine, dims) {
+  if (!Array.isArray(dims) || dims.length < 3) return false;
+  if (!dims.slice(0, 3).every((d) => Number.isFinite(d) && d > 0)) return false;
+  if (
+    !Array.isArray(affine) ||
+    affine.length !== 4 ||
+    !affine.every((row) => Array.isArray(row) && row.length === 4 && row.every(Number.isFinite))
+  ) {
+    return false;
+  }
+  for (let c = 0; c < 3; c += 1) {
+    if (Math.hypot(affine[0][c], affine[1][c], affine[2][c]) <= 1e-8) return false;
+  }
+  const det =
+    affine[0][0] * (affine[1][1] * affine[2][2] - affine[1][2] * affine[2][1]) -
+    affine[0][1] * (affine[1][0] * affine[2][2] - affine[1][2] * affine[2][0]) +
+    affine[0][2] * (affine[1][0] * affine[2][1] - affine[1][1] * affine[2][0]);
+  if (!Number.isFinite(det) || Math.abs(det) <= 1e-10) return false;
+  return true;
+}

@@ -5,8 +5,9 @@
 // magnificationFactor < 1.0 rejection, extra polyline segments, overlays, and artifacts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generateFilmRulerPhantom, pxToMm } from "@neurodesk/dental-core";
+import { generateFilmRulerPhantom, pxToMm, summarizeLandmarkReview } from "@neurodesk/dental-core";
 import {
+  activeReviewPointIds,
   buildAngleArcPoints,
   buildOutputArtifacts,
   buildOverlays,
@@ -295,4 +296,26 @@ test("extra polyline points, angle arc, overlays, and output artifacts serialize
   assert.equal(artifacts.record.app, "dental-film-ruler");
   assert.equal(artifacts.record.results.anglesDeg.p1p2p3, 90);
   assert.equal(artifacts.record.parameters.referencePlane, "object");
+});
+
+test("auto-generated extra polyline points are included in review tracking and flagged until placed", () => {
+  const activeIds = activeReviewPointIds({
+    calibrationMode: "none",
+    extraPoints: [{ id: "P4", x: 320, y: 210 }],
+  });
+  assert.deepEqual(activeIds, ["P1", "P2", "P3", "P4"]);
+
+  const beforePlace = summarizeLandmarkReview(activeIds, new Set(["P1", "P2", "P3"]), {
+    itemLabel: "point",
+    itemPlural: "points",
+  });
+  assert.equal(beforePlace.hasUntouched, true);
+  assert.deepEqual(beforePlace.untouchedLandmarks, ["P4"]);
+
+  const afterPlace = summarizeLandmarkReview(activeIds, new Set(["P1", "P2", "P3", "P4"]), {
+    itemLabel: "point",
+    itemPlural: "points",
+  });
+  assert.equal(afterPlace.hasUntouched, false);
+  assert.equal(afterPlace.warning, null);
 });

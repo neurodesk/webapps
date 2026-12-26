@@ -20,8 +20,9 @@ self.onmessage = async ({ data }) => {
     const result = ants.register({ fixed, moving });
     const transforms = Object.fromEntries(Object.entries(result.transforms).map(([name, bytes]) => [name, bytes.slice().buffer]));
     const image = result.warped.slice().buffer;
+    const notices = result.notices ?? [];
     ants.release(result);
-    self.postMessage({ image, transforms }, [image, ...Object.values(transforms)]);
+    self.postMessage({ image, transforms, notices }, [image, ...Object.values(transforms)]);
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) });
   }

@@ -15,6 +15,13 @@ import { sliceLabel } from '../vendor/mri2vid/src/raster.js';
 import { volumeToNifti } from './nifti_write.js';
 import { encodeVideo, probeEncoders } from './encode.js';
 import { drawFrame, drawAnnotation } from './annotate.js';
+import {
+  bindMosaicReduceChange,
+  failedLoadStatus,
+  loadedVolumeStatus,
+  resetSliceRange,
+  shouldResetSliceRange,
+} from './range_state.js';
 import { Niivue } from './vendor/niivue.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +37,8 @@ const round4 = (x) => Math.round(x * 10000) / 10000;
 const S = {
   sources: [],
   selectedId: null,
+  selectedSource: null,
+  loadedSource: null,
   volume: null,
   dataNorm: null,
   colorNorm: null,
@@ -182,10 +191,14 @@ function markSelected(id) {
 }
 
 // ---- load a source into a Volume ----
-async function selectSource(id, { signal, throwOnError = false, mosaicReduce = $('mosaicReduce').value } = {}) {
+async function selectSource(
+  id,
+  { signal, throwOnError = false, mosaicReduce = $('mosaicReduce').value, keepRange = false } = {},
+) {
   signal?.throwIfAborted();
   const src = S.sources.find((s) => s.id === id);
   if (!src) return;
+  const resetRange = shouldResetSliceRange(S.loadedSource, src, { keepRange });
   S.selectedId = id;
   S.selectedSource = src;
   markSelected(id);
@@ -199,13 +212,30 @@ async function selectSource(id, { signal, throwOnError = false, mosaicReduce = $
     if (gen !== loadGen) return;
     signal?.throwIfAborted();
     S.volume = volume;
+    S.loadedSource = src;
     S.volumeBase = outputBaseName(src.label);
-    onVolumeLoaded(gen);
-    const [x, y, z] = volume.dims;
-    setStatus(`Loaded ${src.label} · ${x}×${y}×${z}${volume.channels === 3 ? ' RGB' : ''}`);
+    onVolumeLoaded(gen, { resetRange });
+    const loadedMessage = loadedVolumeStatus({
+      label: src.label,
+      dims: volume.dims,
+      channels: volume.channels,
+      rangeError: S.rangeError,
+    });
+    if (loadedMessage) setStatus(loadedMessage);
     return volume;
   } catch (e) {
-    if (gen === loadGen) setStatus(`Could not load: ${e.message}`, true);
+    if (gen === loadGen) {
+      // Load failed or was cancelled: keep selection, loadedSource and typed
+      // slice range aligned with the volume still shown.
+      S.selectedId = S.loadedSource?.id ?? null;
+      S.selectedSource = S.loadedSource;
+      if (S.loadedSource) {
+        markSelected(S.loadedSource.id);
+        syncMosaicControls(S.loadedSource);
+      }
+      const nextStatus = failedLoadStatus({ aborted: Boolean(signal?.aborted), message: e.message });
+      setStatus(nextStatus.text, nextStatus.isError);
+    }
     if (throwOnError) throw e;
   }
 }
@@ -222,13 +252,16 @@ function syncMosaicControls(src) {
   }
 }
 
-function onVolumeLoaded(gen = loadGen) {
+function onVolumeLoaded(gen = loadGen, { resetRange = true } = {}) {
   const vol = S.volume;
   S.dataNorm = vol.channels === 1 ? normalizeParams(vol) : null;
   S.colorNorm = null;
   S.rotate = 0;
   $('rotateBtn').textContent = 'Rotate 90°';
   resetStretch();
+  if (resetRange) {
+    resetSliceRange($('startSlice'), $('endSlice'), S.preview);
+  }
 
   const sel = $('orientation');
   if (!sel.options.length) {
@@ -687,10 +720,8 @@ function init() {
   for (const id of ['upscale', 'interpolation']) {
     $(id).addEventListener('change', () => { drawScrub(); updateOutputSize(); });
   }
-  // Changing the 4D reduction changes the volume itself, so re-read the series.
-  $('mosaicReduce').addEventListener('change', () => {
-    if (S.selectedId) selectSource(S.selectedId);
-  });
+  // Changing the 4D reduction re-reads the same series, so keep the typed slice range.
+  bindMosaicReduceChange($('mosaicReduce'), () => S.selectedId, (id, opts) => selectSource(id, opts));
 
   // Histogram windowing.
   $('hist').addEventListener('pointerdown', histPointerDown);

@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Convert table",
-      "description": "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON requires an array of flat objects. DuckDB and Arrow read Parquet and larger delimited files.",
+      "description": "Convert one flat table. Excel uses the first worksheet. Text fields stay text and JSON accepts an array of flat objects or JSON Lines. DuckDB and Arrow read Parquet and larger delimited files.",
       "mode": "batch",
       "inputs": {
         "dataset": {

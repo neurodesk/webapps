@@ -21,6 +21,7 @@ import examples from "../examples.json";
 import {
   APP,
   defaultRecoOf,
+  isZipArchiveFile,
   normalizeSpace,
   normalizeSubjectPose,
   normalizeSubjectType,
@@ -93,6 +94,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 let worker = null;
 let workerStudyLoaded = false;
 let loadedSourcePayload = null;
+let loadedChosenFiles = null;
 let requestSeq = 0;
 let studySummary = null;
 let outputs = {};
@@ -183,6 +185,40 @@ function syncSlicePackControl() {
   }
 }
 
+function syncStudySelect(summary) {
+  const field = $("studySelectField");
+  const select = $("studySelect");
+  select.innerHTML = "";
+  const studies = summary?.studies ?? [];
+  if (studies.length <= 1) {
+    field.hidden = true;
+    select.disabled = true;
+    return;
+  }
+  for (const s of studies) {
+    const opt = document.createElement("option");
+    opt.value = String(s.index);
+    opt.textContent = `Study ${s.index + 1} of ${studies.length} (${s.scanCount} ${s.scanCount === 1 ? "scan" : "scans"})`;
+    select.append(opt);
+  }
+  select.value = String(summary.studyIndex ?? 0);
+  field.hidden = false;
+  select.disabled = job !== null;
+}
+
+function syncStudyWarning(summary) {
+  const el = $("studyWarning");
+  const recoWarnings = selectedReco()?.warnings ?? [];
+  const warnings = [...(summary?.warnings ?? []), ...recoWarnings];
+  if (!warnings.length) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  el.textContent = warnings.join(" ");
+}
+
 function refreshControls() {
   const busy = job !== null;
   const reco = selectedReco();
@@ -190,6 +226,7 @@ function refreshControls() {
   $("studyInput").disabled = busy;
   $("folderInput").disabled = busy;
   $("folderButton").disabled = busy;
+  if (!$("studySelectField").hidden) $("studySelect").disabled = busy;
   $("scanSelect").disabled = busy || !studySummary || allConvertibleRecos().length === 0;
   $("space").disabled = busy;
   syncOrientationControls();
@@ -487,19 +524,19 @@ function requestSelectionPreview() {
   return previewController.request(currentSelectionOptions());
 }
 
-function buildInspectPayload(chosen) {
-  if (!chosen.length) throw new Error("Choose a Bruker ParaVision .zip archive or study folder.");
-  if (chosen.length === 1 && /\.zip$/i.test(chosen[0].name)) {
-    return { type: "inspect", zipFile: chosen[0] };
+async function buildInspectPayload(chosen, studyIndex = 0) {
+  if (!chosen.length) throw new Error("Choose a Bruker ParaVision .zip, .PvDatasets archive, or study folder.");
+  if (chosen.length === 1 && await isZipArchiveFile(chosen[0])) {
+    return { type: "inspect", zipFile: chosen[0], studyIndex };
   }
   const entries = chosen.map((file) => ({
     path: file._webkitRelativePath || file.webkitRelativePath || file.name,
     file,
   }));
-  return { type: "inspect", entries };
+  return { type: "inspect", entries, studyIndex };
 }
 
-async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
+async function loadStudy(chosen, signal, { autoPreview = true, studyIndex = 0 } = {}) {
   if (job) throw new Error("Wait for the current operation to finish or cancel it, then retry.");
   previewController.cancelPending();
   const current = begin("loading", "Inspecting Bruker study…");
@@ -508,7 +545,7 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
   signal?.addEventListener("abort", abort, { once: true });
   try {
     signal?.throwIfAborted();
-    const payload = buildInspectPayload(chosen);
+    const payload = await buildInspectPayload(chosen, studyIndex);
     resetWorker();
     const response = await runWorkerRequest(payload, {
       signal: current.controller.signal,
@@ -517,6 +554,7 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
     current.controller.signal.throwIfAborted();
     studySummary = response.summary;
     loadedSourcePayload = payload;
+    loadedChosenFiles = chosen;
     workerStudyLoaded = true;
 
     const total = allRecos();
@@ -528,8 +566,18 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
     for (const reco of skipped) {
       log.log(`Scan ${reco.scanId} reco ${reco.recoId} unavailable: ${reco.error || "unsupported"}`, "warn");
     }
+    const pv = studySummary.softwareVersion ? `ParaVision ${studySummary.softwareVersion}` : "ParaVision";
+    const studyNote = studySummary.studyCount > 1
+      ? ` · Study ${(studySummary.studyIndex ?? 0) + 1} of ${studySummary.studyCount}`
+      : "";
+    const skippedNote = skipped.length ? ` · ${skipped.length} unavailable` : "";
     if (!convertible.length) {
+      $("fileInfo").hidden = false;
+      $("fileInfo").textContent = `${pv}${studyNote} · 0 scans${skippedNote}`;
       clearResults();
+      syncStudySelect(studySummary);
+      populateScanSelect(studySummary);
+      syncStudyWarning(studySummary);
       await previewController.invalidate("No convertible Bruker 2dseq reconstructions found.");
       throw new Error(
         skipped[0]?.error || "No convertible Bruker 2dseq reconstructions were found in this study.",
@@ -538,13 +586,13 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
 
     $("studyInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: chosen } }));
     $("dropZone").classList.add("has-files");
-    const pv = studySummary.softwareVersion ? `ParaVision ${studySummary.softwareVersion}` : "ParaVision";
-    const skippedNote = skipped.length ? ` · ${skipped.length} unavailable` : "";
     $("fileInfo").hidden = false;
-    $("fileInfo").textContent = `${pv} · ${convertible.length} ${convertible.length === 1 ? "scan" : "scans"}${skippedNote}`;
+    $("fileInfo").textContent = `${pv}${studyNote} · ${convertible.length} ${convertible.length === 1 ? "scan" : "scans"}${skippedNote}`;
+    syncStudySelect(studySummary);
     populateScanSelect(studySummary);
+    syncStudyWarning(studySummary);
     clearResults();
-    log.log(`Loaded Bruker study (${pv}, ${convertible.length} convertible reconstructions; subject ${studySummary.subjectType || "unspecified"}, ${studySummary.subjectPosition || "Head_Supine"})`);
+    log.log(`Loaded Bruker study (${pv}${studyNote}, ${convertible.length} convertible reconstructions; subject ${studySummary.subjectType || "unspecified"}, ${studySummary.subjectPosition || "Head_Supine"})`);
 
     if (autoPreview) {
       const selection = currentSelectionOptions();
@@ -565,9 +613,17 @@ async function loadStudy(chosen, signal, { autoPreview = true } = {}) {
       current.previewGeneration = previewController.generation;
     }
 
-    end(current, `Bruker study loaded (${convertible.length} ${convertible.length === 1 ? "scan" : "scans"})`);
+    const scanLabel = `${convertible.length} ${convertible.length === 1 ? "scan" : "scans"}`;
+    const loadMessage = studySummary.studyCount > 1
+      ? `Bruker study loaded (study ${(studySummary.studyIndex ?? 0) + 1} of ${studySummary.studyCount}, ${scanLabel})`
+      : (studySummary.warnings?.length
+        ? `Bruker study loaded (${scanLabel}; see warning)`
+        : `Bruker study loaded (${scanLabel})`);
+    end(current, loadMessage);
   } catch (error) {
     const cancelled = error.name === "AbortError";
+    syncStudySelect(studySummary);
+    syncStudyWarning(studySummary);
     resetStalePreviewText(current.previewGeneration);
     end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
     if (signal) throw error;
@@ -600,8 +656,14 @@ $("folderInput").addEventListener("change", (event) => {
 });
 bindFileDrop($("dropZone"), importFiles);
 
+$("studySelect").addEventListener("change", () => {
+  if (!loadedChosenFiles || job) return;
+  const idx = Number.parseInt($("studySelect").value, 10) || 0;
+  void loadStudy(loadedChosenFiles, undefined, { studyIndex: idx });
+});
 $("scanSelect").addEventListener("change", () => {
   syncSlicePackControl();
+  syncStudyWarning(studySummary);
   clearResults();
   refreshControls();
   void requestSelectionPreview();

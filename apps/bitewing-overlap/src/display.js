@@ -84,6 +84,7 @@ export function buildViewerOverlays(
     activeContactId = null,
     showRuler = false,
     ruler = null,
+    rulerPlaced = true,
     calibration = null,
     axisMode = "local",
     notation = "fdi",
@@ -177,7 +178,9 @@ export function buildViewerOverlays(
       color: RULER_COLOR,
       width: 2.2,
       dash: [6, 3],
-      label: `${ruler.knownMm} mm (${pxLen.toFixed(1)} px)`,
+      label: rulerPlaced
+        ? `${ruler.knownMm} mm (${pxLen.toFixed(1)} px)`
+        : `Calibration bar (${pxLen.toFixed(1)} px, not placed)`,
     });
   }
 
@@ -319,6 +322,13 @@ export function renderOverlapReport(container, run, inputName) {
     "Horizontal X-ray beam angulation error projects adjacent proximal enamel surfaces over each other (Sewerin, 1981). " +
     "App-defined heuristic QC bands (not published clinical guidelines): open (0), minimal (<5% or <0.5 mm), moderate (5–15%), severe (>15%); collapsed crown spans (<2 px) are marked invalid.";
 
-  stack.append(warning, lead, contactsTable, provenanceTable, notes);
+  stack.append(warning);
+  for (const msg of run.warnings ?? []) {
+    const warnEl = doc.createElement("p");
+    warnEl.className = "nd-message warning";
+    warnEl.textContent = msg;
+    stack.append(warnEl);
+  }
+  stack.append(lead, contactsTable, provenanceTable, notes);
   container.replaceChildren(stack);
 }

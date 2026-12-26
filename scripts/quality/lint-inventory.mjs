@@ -58,6 +58,13 @@ export const exampleLoadSelector = {
   message: 'Load examples with selectExample from test-utils/load-example.mjs, which retries when the host cannot be reached.',
 };
 
+// The desktop checks load the example only to run the app on it, so any pick by hand is a single attempt.
+const examplePicker = ':matches(Literal[value=/\\[data-neurodesk-example\\]/], CallExpression[callee.property.name="getByLabel"] > Literal[value="Input"], CallExpression[callee.property.name="getByRole"] Property[key.name="name"][value.value="Input"])';
+export const examplePickSelector = {
+  selector: `:matches(CallExpression[callee.property.name="selectOption"], VariableDeclarator > CallExpression.init) ${examplePicker}`,
+  message: exampleLoadSelector.message,
+};
+
 export const jestFocusGlobals = ['fit', 'fdescribe'];
 export const jestFocusGlobalObjects = ['globalThis', 'window', 'global'];
 

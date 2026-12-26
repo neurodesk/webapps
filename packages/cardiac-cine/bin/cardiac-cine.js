@@ -226,9 +226,16 @@ try {
   if (cineVol.frames < 2) {
     throw new Error(`Expected a 4D cardiac cine volume with at least 2 frames (got ${cineVol.frames}).`);
   }
-  const maskVol = readNifti4d(await readFile(maskPath), { asFloat64: true, allowUnitless: true });
+  const maskVol = readNifti4d(await readFile(maskPath), { asFloat64: true });
   assertAlignedCompanion(cineVol, maskVol, 'Segmentation mask', { allowFrames: 'match' });
   const maskData = validateIntegerLabels(maskVol.data, 'Segmentation mask');
+  const ioWarnings = [];
+  if (cineVol.assumedMillimetres) {
+    ioWarnings.push('Cine header did not declare spatial units (xyzt_units=0); assumed millimetres.');
+  }
+  if (maskVol.assumedMillimetres) {
+    ioWarnings.push('Mask header did not declare spatial units (xyzt_units=0); assumed millimetres.');
+  }
 
   const stem = stripNiftiExt(basename(cinePath));
   const planned = [
@@ -405,12 +412,15 @@ try {
       cine: basename(cinePath),
       mask: basename(maskPath),
     },
-    geometry: res.provenance,
+    geometry: {
+      ...res.provenance,
+      assumedMillimetres: ioWarnings.length > 0,
+    },
     global: res.global,
     rv: res.rv,
     dynamics: res.dynamics,
     mechanics: res.mechanics,
-    warnings: res.warnings,
+    warnings: [...ioWarnings, ...res.warnings],
   };
   const provPath = join(outputDir, `${stem}_provenance.json`);
   await writeFile(provPath, `${JSON.stringify(provenance, null, 2)}\n`, 'utf8');
