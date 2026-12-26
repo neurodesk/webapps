@@ -1505,7 +1505,7 @@ const PHI_TEXT_RULES = [
       if (out.includes(',')) {
         const credAnchorRe = new RegExp(`,[ \\t]{0,4}(${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`, 'g');
         const credNameTailRe = new RegExp(
-          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})$`,
+          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(?:(${SURNAME_PARTICLE_SRC})(${NAME_TOK_SRC})(?:[ \\t]+(${NAME_TOK_SRC}))?|(${NAME_TOK_SRC}))$`,
           'u',
         );
         const credChunks = [];
@@ -1536,11 +1536,19 @@ const PHI_TEXT_RULES = [
           const segment = out.slice(segStart, cm.index);
           const nm = credNameTailRe.exec(segment);
           if (!nm) continue;
-          const [, tok0, tok1, tok2, particle, tok3] = nm;
+          const [, rawTok0, rawTok1, tok2, particle, pTok3, pTok4, bareTok3] = nm;
+          const tok0 = rawTok1 ? rawTok0 : undefined;
+          const tok1 = rawTok1 || rawTok0;
+          const tok3 = pTok3 || bareTok3;
+          const tok4 = pTok4;
           const tok2IsInit = tok2.endsWith('.');
           const tok2Low = stripDiacritics(tok2).toLowerCase();
           const tok3Low = stripDiacritics(tok3).toLowerCase();
           if (HONORIFIC_TITLES.has(tok3Low) || isClinicalAcronym(tok3) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok3Low)) continue;
+          if (tok4) {
+            const tok4Low = stripDiacritics(tok4).toLowerCase();
+            if (HONORIFIC_TITLES.has(tok4Low) || isClinicalAcronym(tok4) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok4Low)) continue;
+          }
           if (!tok2IsInit) {
             if (HONORIFIC_TITLES.has(tok2Low) || isClinicalAcronym(tok2) || CREDENTIAL_CLINICAL_STOP_WORDS.has(tok2Low)) continue;
             const pairLow = `${tok2Low} ${tok3Low}`;
