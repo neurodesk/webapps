@@ -96,7 +96,7 @@ export function isPhysicsValue(key, value) {
 
 export const finite = value => typeof value === 'number' && Number.isFinite(value);
 export const token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,63}$/.test(value);
-const manufacturer = value => typeof value === 'string' && /^(?:Siemens(?:\s+Healthineers)?|GE\s+(?:MEDICAL\s+SYSTEMS|Healthcare)|Philips(?:\s+(?:Medical\s+Systems|Healthcare))?|Toshiba(?:\s+MEC)?|Canon(?:\s+Medical\s+Systems)?|Bruker(?:\s+BioSpin)?|Hitachi(?:\s+Medical\s+Corporation)?|Fujifilm(?:\s+Healthcare)?|United\s+Imaging(?:\s+Healthcare)?|Esaote|Varian|Agilent|Neusoft|Aspect(?:\s+Imaging)?|Hyperfine|FONAR|Time\s+Medical|Neurodesk)$/i.test(value.trim());
+const manufacturer = value => typeof value === 'string' && /^(?:Siemens(?:\s+Healthineers)?|GE\s+(?:MEDICAL\s+SYSTEMS|Healthcare)|Philips(?:\s+(?:Medical\s+Systems|Healthcare))?|Toshiba(?:\s+MEC)?|Canon(?:\s+Medical\s+Systems)?|Bruker(?:\s+BioSpin)?|Hitachi(?:\s+Medical\s+Corporation)?|Fujifilm(?:\s+Healthcare)?|United\s+Imaging(?:\s+Healthcare)?|UIH|Esaote|Varian|Agilent|Neusoft|Aspect(?:\s+Imaging)?|Hyperfine|FONAR|Time\s+Medical|Neurodesk)$/i.test(value.trim());
 const KNOWN_MODELS = new Set([
   'PRISMA', 'PRISMA_FIT', 'PRISMA FIT', 'MAGNETOM PRISMA', 'MAGNETOM PRISMA_FIT', 'MAGNETOM PRISMA FIT',
   'SKYRA', 'SKYRA_FIT', 'MAGNETOM SKYRA', 'TRIO', 'TRIOTIM', 'MAGNETOM TRIO', 'MAGNETOM TRIOTIM',
@@ -115,7 +115,7 @@ const KNOWN_MODELS = new Set([
   'INGENIA CX', 'ACHIEVA', 'ACHIEVA DSTREAM', 'INTERA', 'INTERA ACHIEVA', 'PANORAMA HFO', 'PRODIVA 1.5T',
   'MR 5300', 'MR 7700', 'GYROSCAN INTERA', 'GYROSCAN NT',
   'VANTAGE GALAN 3T', 'VANTAGE ORIAN', 'VANTAGE TITAN', 'VANTAGE ELAN', 'VANTAGE FORTIAN', 'VANTAGE', 'EXCELART VANTAGE',
-  'UMR 790', 'UMR 890', 'UMR 880', 'UMR 780', 'UMR 680', 'UMR 580', 'UMR 570', 'UMR OMEGA',
+  'UMR 790', 'UMR 890', 'UMR 880', 'UMR 780', 'UMR 770', 'UMR 680', 'UMR 580', 'UMR 570', 'UMR OMEGA',
   'BIOSPEC', 'PHARMASCAN', 'CLINSCAN', 'SWOOP', 'ECHELON', 'OASIS', 'APERTO', 'AIRIS', 'G-SCAN', 'O-SCAN',
   'SOMATOM', 'SOMATOM DEFINITION', 'SOMATOM DEFINITION AS', 'SOMATOM DEFINITION AS+', 'SOMATOM DEFINITION FLASH',
   'SOMATOM DEFINITION EDGE', 'SOMATOM FORCE', 'SOMATOM DRIVE', 'SOMATOM PERSPECTIVE', 'SOMATOM EMOTION',

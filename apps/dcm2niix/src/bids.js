@@ -6,6 +6,10 @@ import {
   decodeNiftiBuffer,
   parseNiftiHeader,
 } from '@neurodesk/webapp-components/file-io/nifti';
+import {
+  isEquidistantResampleName,
+  parseSidecarJsonText,
+} from '@neurodesk/runtime-support/dcm2niix-client';
 
 export const BIDS_VERSION = '1.11.2';
 export const SCAN_TYPES = ['exclude', 'T1w', 'T2w', 'FLAIR', 'dwi', 'epi'];
@@ -27,18 +31,24 @@ function nonMagnitude(metadata) {
 }
 
 /** Pair by exact output stem, including echo/split suffixes emitted by dcm2niix. */
-export async function seriesFromOutputs(files, { signal } = {}) {
+export async function seriesFromOutputs(files, { signal, warnings = [] } = {}) {
   const byName = new Map();
   for (const file of files) {
     if (byName.has(file.name)) throw new Error('Conversion produced duplicate output names.');
     byName.set(file.name, file);
   }
+  const imageFiles = files.filter((file) => /\.nii(\.gz)?$/i.test(file.name));
+  const eqOriginals = new Set(
+    imageFiles
+      .filter((file) => isEquidistantResampleName(file.name))
+      .map((file) => stem(file.name).replace(/_Eq(?:_\d+)?$/i, '')),
+  );
   const series = [];
-  for (const image of files.filter((file) => /\.nii(\.gz)?$/i.test(file.name))) {
+  for (const image of imageFiles) {
     signal?.throwIfAborted();
     const base = stem(image.name);
     const json = byName.get(`${base}.json`);
-    const metadata = json ? JSON.parse(await json.text()) : {};
+    const metadata = json ? parseSidecarJsonText(await json.text()) : {};
     if (!metadata || Array.isArray(metadata) || typeof metadata !== 'object') {
       throw new Error('Conversion produced an invalid JSON sidecar.');
     }
@@ -48,11 +58,22 @@ export async function seriesFromOutputs(files, { signal } = {}) {
     }
     const bval = byName.get(`${base}.bval`);
     const bvec = byName.get(`${base}.bvec`);
+    const resampled = isEquidistantResampleName(image.name);
+    const itemWarnings = [];
+    if (resampled) {
+      itemWarnings.push('Resampled companion created by dcm2niix because slices are missing or not equidistant.');
+    } else if (eqOriginals.has(base)) {
+      itemWarnings.push('Missing or unequal slices detected (dcm2niix wrote an _Eq resampled companion); slice geometry may be shifted.');
+      for (const warning of warnings) {
+        if (/equidistant|interslice|missing/i.test(warning) && !itemWarnings.includes(warning)) itemWarnings.push(warning);
+      }
+    }
+    const labelBase = metadata.SeriesDescription || metadata.ProtocolName || base;
     const item = {
       id: `series${series.length + 1}`,
       image,
       metadata,
-      description: `Series ${metadata.SeriesNumber ?? series.length + 1} · ${metadata.SeriesDescription || metadata.ProtocolName || base}`,
+      description: `Series ${metadata.SeriesNumber ?? series.length + 1} · ${labelBase}${resampled ? ' (equidistant resample)' : ''}`,
       volumes: header.dims[0] === 4 ? header.dims[4] : 1,
       bval: bval ? await bval.text() : '',
       bvec: bvec ? await bvec.text() : '',
@@ -60,6 +81,8 @@ export async function seriesFromOutputs(files, { signal } = {}) {
       direction: '',
       targets: [],
       reviewed: false,
+      resampled,
+      warnings: itemWarnings,
     };
     item.type = suggestType(item);
     item.direction = directionLabel(item);
@@ -67,6 +90,17 @@ export async function seriesFromOutputs(files, { signal } = {}) {
   }
   signal?.throwIfAborted();
   if (!series.length) throw new Error('No images produced. Choose a complete MRI DICOM series.');
+  // Attach any remaining warnings (e.g. unreadable input files or truncated slice warnings) to non-resampled series.
+  if (warnings.length) {
+    const targets = series.length === 1 ? series : series.filter((item) => !item.resampled);
+    const attached = new Set(series.flatMap((item) => item.warnings));
+    const unattached = warnings.filter((warning) => !attached.has(warning));
+    for (const item of targets) {
+      for (const warning of unattached) {
+        if (!item.warnings.includes(warning)) item.warnings.push(warning);
+      }
+    }
+  }
   // Identifiers remain in memory for review, even when the user later omits them.
   for (const key of ['StudyInstanceUID', 'PatientID']) {
     const values = new Set(series.map((item) => item.metadata[key]).filter(Boolean));
@@ -75,7 +109,11 @@ export async function seriesFromOutputs(files, { signal } = {}) {
   return series;
 }
 
+// Words that end in "t1"/"t2" by accident (such as REST1 or TEST1) rather than T1w/T2w contrast labels.
+const NON_CONTRAST_T12 = /(?:^|[^a-z])(?:rest|test|contrast|fast|first|last|list|best|visit|part|start|short|shift|drift|event|point|count|front|pilot|chest|wrist|breast|heart|ghost|set)[12](?=$|[^a-z])/g;
+
 export function suggestType(item) {
+  if (item.resampled) return 'exclude';
   const text = `${item.metadata.SeriesDescription || ''} ${item.metadata.ProtocolName || ''}`.toLowerCase();
   const imageType = [].concat(item.metadata.ImageType || []).join(' ').toUpperCase();
   if (nonMagnitude(item.metadata) || /DERIVED|ADC|TRACE|FA\b/.test(imageType) || /locali[sz]er|scout|\badc\b|\btrace\b/.test(text)) return 'exclude';
@@ -87,9 +125,10 @@ export function suggestType(item) {
     return 'dwi';
   }
   if (/reverse|topup|se[_ -]?epi|\bb0\b|bzero/.test(text)) return 'epi';
-  if (/flair/.test(text)) return 'FLAIR';
-  if (/t1|mprage|spgr|bravo/.test(text)) return 'T1w';
-  if (/t2|space|cube/.test(text)) return 'T2w';
+  const contrastText = text.replace(NON_CONTRAST_T12, ' ');
+  if (/flair/.test(text)) return item.volumes > 1 ? 'exclude' : 'FLAIR';
+  if (/t1|mprage|spgr|bravo/.test(contrastText)) return item.volumes > 1 ? 'exclude' : 'T1w';
+  if (/t2|space|cube/.test(contrastText)) return item.volumes > 1 ? 'exclude' : 'T2w';
   if (/dwi|dti|diffusion/.test(text)) return 'dwi';
   return 'exclude';
 }
@@ -142,6 +181,9 @@ export function validateDataset(series, options) {
       add(item.id, 'EchoTime', 'Enter echo time in seconds for this multi-echo acquisition.');
     }
     if (meta.Modality && meta.Modality !== 'MR') add(item.id, 'type', 'Only MR acquisitions are supported.');
+    if (['T1w', 'T2w', 'FLAIR'].includes(item.type) && item.volumes > 1) {
+      add(item.id, 'type', 'Anatomical scans (T1w, T2w, FLAIR) must be 3D (1 volume); exclude 4D time series.');
+    }
     if (nonMagnitude(meta)) {
       add(item.id, 'type', 'Only magnitude images are supported; exclude phase, real and imaginary components.');
     }
@@ -336,12 +378,15 @@ export async function buildDataset(series, options, { signal, onProgress = () =>
   const entries = {};
   const json = (path, value) => { entries[path] = strToU8(`${JSON.stringify(value, null, 2)}\n`); };
   json('dataset_description.json', { Name: options.name.trim(), BIDSVersion: BIDS_VERSION, DatasetType: 'raw' });
+  const included = series.filter((item) => paths.has(item.id));
+  const warningLines = included.flatMap((item) => (item.warnings || []).map((warning) => `- ${paths.get(item.id)}: ${warning}`));
+  const warningsBlock = warningLines.length ? `\nConversion warnings:\n${warningLines.join('\n')}\n` : '';
   entries.README = strToU8('MRI DICOM conversion curated with Neurodesk dcm2niix.\n'
     + 'Series types, subject/session labels and fieldmap associations were confirmed by the user.\n'
     + `Identifying metadata: ${options.privacy === 'omit' ? 'omitted using the app technical-field allowlist' : 'retained at user request'}.\n`
-    + 'Images have not been defaced. No preprocessing, distortion correction or acquisition merging was applied.\n');
+    + 'Images have not been defaced. No preprocessing, distortion correction or acquisition merging was applied.\n'
+    + warningsBlock);
   entries['participants.tsv'] = strToU8(`participant_id\nsub-${options.subject}\n`);
-  const included = series.filter((item) => paths.has(item.id));
   const fields = new Map(included.filter((item) => item.type === 'epi').map((item, index) => [item.id, `pepolar${index + 1}`]));
   for (let index = 0; index < included.length; index++) {
     signal?.throwIfAborted();

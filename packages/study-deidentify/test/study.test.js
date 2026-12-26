@@ -15,10 +15,39 @@ test('VR lookup, text decoding and calendar validation', () => {
   assert.equal(utf.text, 'Müller^René');
   assert.notEqual(utf.text, utf.rawLatin1);
   assert.equal(decodeDicomText({ str: 'Müller ' }, 'ISO_IR 100').text, 'Müller');
-  for (const charset of [101, 109, 110, 126, 127, 144, 148]) {
+  for (const charset of [101, 109, 110, 126, 127, 144, 148, 166]) {
     assert.equal(decodeDicomText({ str: 'ABC' }, 'ISO_IR ' + charset).unsupportedCharset, false);
   }
-  assert.equal(decodeDicomText({ str: 'ABC' }, 'ISO 2022 IR 87').unsupportedCharset, true);
+  assert.equal(decodeDicomText({ str: 'ABC' }, 'ISO 2022 IR 87').unsupportedCharset, false);
+  assert.equal(decodeDicomText({ str: 'ABC' }, 'ISO 2022 IR 999').unsupportedCharset, true);
+  // Japanese ISO 2022 IR 87 (ESC $ B ... ESC ( B) decodes to Unicode and flags no charset warning.
+  const jpBytes = new Uint8Array([
+    0x59, 0x61, 0x6d, 0x61, 0x64, 0x61, 0x5e, 0x54, 0x61, 0x72, 0x6f, 0x75, 0x3d,
+    0x1b, 0x24, 0x42, 0x3b, 0x33, 0x45, 0x44, 0x1b, 0x28, 0x42, 0x5e,
+    0x1b, 0x24, 0x42, 0x42, 0x40, 0x4f, 0x3a, 0x1b, 0x28, 0x42,
+  ]);
+  const jpDecoded = decodeDicomText({ bytes: jpBytes }, '\\ISO 2022 IR 87');
+  assert.equal(jpDecoded.unsupportedCharset, false);
+  assert.equal(jpDecoded.text, 'Yamada^Tarou=山田^太郎');
+  assert.equal(decodeDicomText({ bytes: jpBytes }, 'ISO 2022 IR 6\\ISO 2022 IR 87').text, 'Yamada^Tarou=山田^太郎');
+  // Korean ISO 2022 IR 149 (ESC $ ) C + EUC-KR GR bytes) decodes cleanly too.
+  const krBytes = new Uint8Array([0x48, 0x6f, 0x6e, 0x67, 0x3d, 0x1b, 0x24, 0x29, 0x43, 0xc8, 0xab, 0x1b, 0x28, 0x42]);
+  const krDecoded = decodeDicomText({ bytes: krBytes }, '\\ISO 2022 IR 149');
+  assert.equal(krDecoded.unsupportedCharset, false);
+  assert.equal(krDecoded.text, 'Hong=홍');
+  // Chinese ISO 2022 IR 58 (ESC $ ) A + GB2312 GR bytes) decodes cleanly with no stray ESC sequence.
+  const cnBytes = new Uint8Array([
+    0x5a, 0x68, 0x61, 0x6e, 0x67, 0x3d,
+    0x1b, 0x24, 0x29, 0x41, 0xd5, 0xc5, 0x5e,
+    0x1b, 0x24, 0x29, 0x41, 0xd0, 0xa1, 0xb6, 0xab,
+  ]);
+  const cnDecoded = decodeDicomText({ bytes: cnBytes }, '\\ISO 2022 IR 58');
+  assert.equal(cnDecoded.unsupportedCharset, false);
+  assert.equal(cnDecoded.text, 'Zhang=张^小东');
+  assert.equal(cnDecoded.text.includes('\u001b'), false);
+  // Unknown ISO 2022 escape sequence keeps the manual-review charset warning.
+  const badEsc = new Uint8Array([0x41, 0x1b, 0x24, 0x29, 0x5a, 0xd5, 0xc5]);
+  assert.equal(decodeDicomText({ bytes: badEsc }, '\\ISO 2022 IR 58').unsupportedCharset, true);
   assert.equal(normalizeDicomDate('2024.02.29'), '2024-02-29');
   assert.equal(normalizeDicomDate('20230229'), null);
 });

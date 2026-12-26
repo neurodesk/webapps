@@ -90,6 +90,11 @@ export function createSeriesReview({ rows, editor, onChange, onSelect }) {
     const body = element('div', 'nd-section-content');
     section.append(body);
     editor.append(section);
+    if (item.warnings?.length) {
+      for (const warning of item.warnings) {
+        body.append(element('p', 'nd-message warning', warning));
+      }
+    }
     field(body, item, 'acquisition', 'Acquisition label (optional)', {
       value: item.acquisition,
       update: (value) => { item.acquisition = value.trim(); },
@@ -249,11 +254,18 @@ export function createSeriesReview({ rows, editor, onChange, onSelect }) {
     for (const item of series) {
       const row = element('tr');
       row.dataset.series = item.id;
+      if (item.warnings?.length) row.dataset.flag = 'warning';
       row.addEventListener('click', (event) => {
         if (isLocked() || event.target.closest('select, input, label, button')) return;
         show(item);
       });
-      row.append(element('td', '', item.description), element('td', '', String(item.volumes)));
+      const labelCell = element('td', '', item.description);
+      if (item.warnings?.length) {
+        const clean = item.warnings[0].replace(/^warning:\s*/i, '');
+        const summary = clean.length > 81 ? `${clean.slice(0, 80)}…` : clean;
+        labelCell.append(element('p', 'nd-message warning', `Warning: ${summary}`));
+      }
+      row.append(labelCell, element('td', '', String(item.volumes)));
       const typeCell = element('td');
       const select = field(typeCell, item, 'type', 'Scan type', {
         options: SCAN_TYPES.map((type) => [type, TYPE_LABELS[type]]),

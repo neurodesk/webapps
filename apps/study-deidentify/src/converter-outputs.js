@@ -28,7 +28,7 @@ export async function collectConvertedVolumes(outputs, signal) {
     volumes.push({
       suffix: volume.suffix,
       nifti: new Uint8Array(await volume.image.arrayBuffer()),
-      json: volume.json ? await volume.json.text() : {},
+      json: volume.json ? await volume.json.text() : null,
       ...(volume.bval && { bval: await volume.bval.text() }),
       ...(volume.bvec && { bvec: await volume.bvec.text() }),
     });

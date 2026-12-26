@@ -280,9 +280,22 @@ function normIdentityTag(keyword, value) {
   return trimmed;
 }
 
+const INSTITUTION_MANUFACTURER_KEYS = new Set([
+  'InstitutionName', 'InstitutionAddress', 'StationName', 'InstitutionalDepartmentName',
+]);
+function isManufacturerInstitutionValue(keyword, value, manufacturer) {
+  if (!INSTITUTION_MANUFACTURER_KEYS.has(keyword)) return false;
+  const lowered = String(value ?? '').trim().toLowerCase();
+  return lowered === 'none' || Boolean(manufacturer && lowered === manufacturer);
+}
+
 function harvest(map, seed, warnings, inherited = '', nested = false) {
   const fields = {};
   const charset = decodeDicomText(map.get(0x00080005)).text || inherited;
+  const rawManufacturer = map.has(0x00080070) ? decodeDicomText(map.get(0x00080070), charset).text.trim() : '';
+  const validatedManufacturer = rawManufacturer && TECHNICAL_FIELDS.Manufacturer(rawManufacturer)
+    ? rawManufacturer.toLowerCase()
+    : '';
   for (const [tag, rawElement] of map) {
     const occurrences = rawElement.duplicates ? [...rawElement.duplicates, rawElement] : [rawElement];
     const seenIdentity = !nested ? new Set() : null;
@@ -326,8 +339,10 @@ function harvest(map, seed, warnings, inherited = '', nested = false) {
       // Nested PatientID (e.g. inside OtherPatientIDsSequence) is an alternate ID, never the primary code.
       const seedKey = spec ? (nested && spec.keyword === 'PatientID' ? 'OtherPatientIDs' : spec.keyword) : 'Private';
       for (const value of new Set([text, rawLatin1])) {
-        if (spec) seed(seedKey, value);
-        else for (const run of value.matchAll(/[^\p{C}]{5,}/gu)) {
+        if (spec) {
+          if (isManufacturerInstitutionValue(seedKey, value, validatedManufacturer)) continue;
+          seed(seedKey, value);
+        } else for (const run of value.matchAll(/[^\p{C}]{5,}/gu)) {
           if (run[0].trim().length >= 5) seed('Private', run[0]);
         }
       }
@@ -397,7 +412,11 @@ async function readDicom(entry, parse, seed, warnings, signal) {
 const tagByName = new Map([...DICOM_TAGS.values()].map(spec => [spec.keyword, spec]));
 const isValidBidsGuess = value => Array.isArray(value) && value.length <= 8
   && value.every(entry => typeof entry === 'string' && /^[_A-Za-z0-9-]{1,64}$/.test(entry));
-function harvestJson(json, seed, nested = false, parentKey = null) {
+function harvestJson(json, seed, nested = false, parentKey = null, validatedManufacturer = '') {
+  if (!nested && !validatedManufacturer && json && typeof json === 'object' && !Array.isArray(json)
+      && typeof json.Manufacturer === 'string' && TECHNICAL_FIELDS.Manufacturer(json.Manufacturer)) {
+    validatedManufacturer = json.Manufacturer.trim().toLowerCase();
+  }
   const entries = Array.isArray(json)
     ? json.map(value => [parentKey ?? 'Identifier', value])
     : Object.entries(json);
@@ -406,7 +425,7 @@ function harvestJson(json, seed, nested = false, parentKey = null) {
     if (!nested && Object.hasOwn(TECHNICAL_FIELDS, key) && TECHNICAL_FIELDS[key](value)) continue;
     if (!nested && key === 'ImageType' && Array.isArray(value)) {
       for (const entry of value) {
-        if (entry && typeof entry === 'object') harvestJson(entry, seed, true, 'ImageType');
+        if (entry && typeof entry === 'object') harvestJson(entry, seed, true, 'ImageType', validatedManufacturer);
         else if (!TECHNICAL_FIELDS.ImageType([entry])) seed('ImageType', entry);
       }
       continue;
@@ -417,7 +436,7 @@ function harvestJson(json, seed, nested = false, parentKey = null) {
       const nextParent = spec && spec.category !== 'technical' ? resolvedKey
         : isDangerousKey(resolvedKey) ? resolvedKey
           : parentKey;
-      harvestJson(value, seed, !Array.isArray(value) || nested, nextParent);
+      harvestJson(value, seed, !Array.isArray(value) || nested, nextParent, validatedManufacturer);
     } else if (spec?.category !== 'technical') {
       if (parentKey && isWrapperMetaKey(key, value)) continue;
       const effectiveKey = spec ? resolvedKey : (parentKey ?? resolvedKey);
@@ -427,6 +446,7 @@ function harvestJson(json, seed, nested = false, parentKey = null) {
         || (!NON_IDENTIFIER_TECHNICAL_FIELDS.has(effectiveKey) && String(Math.trunc(Math.abs(value))).length >= 4));
       if (effectiveSpec || typeof value === 'string' || idNumeric) {
         const seedKey = nested && effectiveKey === 'PatientID' ? 'OtherPatientIDs' : effectiveKey;
+        if (isManufacturerInstitutionValue(seedKey, value, validatedManufacturer)) continue;
         seed(seedKey, value);
       }
     }
@@ -536,14 +556,18 @@ function harvestParsedSidecar(info, seed) {
   let burnedIn = false;
   let secondaryCapture = false;
   const sopClasses = new Set();
+  const validatedManufacturer = info.value && typeof info.value === 'object' && !Array.isArray(info.value)
+      && typeof info.value.Manufacturer === 'string' && TECHNICAL_FIELDS.Manufacturer(info.value.Manufacturer)
+    ? info.value.Manufacturer.trim().toLowerCase()
+    : '';
   for (const entry of info.entries) {
     const wrapped = wrapSidecarEntry(entry);
-    harvestJson(wrapped, seed, false, null);
+    harvestJson(wrapped, seed, false, null, validatedManufacturer);
     if (hasBurnedInAnnotation(wrapped)) burnedIn = true;
     collectSopClasses(wrapped, sopClasses);
   }
   if (info.value && typeof info.value === 'object' && !info.entries.length) {
-    harvestJson(info.value, seed);
+    harvestJson(info.value, seed, false, null, validatedManufacturer);
     if (hasBurnedInAnnotation(info.value)) burnedIn = true;
     collectSopClasses(info.value, sopClasses);
   }
