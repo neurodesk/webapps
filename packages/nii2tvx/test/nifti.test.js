@@ -184,3 +184,34 @@ test('prepareLesionNifti accepts >16 discrete integer labels and toTsv prefixes 
   });
   assert.equal(notedTsv, '# Non-binary lesion map; thresholded at > 0.5.\nid\tAF_L\ncase1\t0.5\n');
 });
+
+test('prepareLesionNifti keeps background zero under nibabel int16 scl_slope/scl_inter scaling residuals', () => {
+  const nvox = 6 * 5 * 4;
+  // Float mask with tiny scl_inter = 1e-6 offset: only voxel 0 is foreground.
+  const fVals = new Float32Array(nvox);
+  fVals[0] = 1;
+  const withTinyInter = prepareLesionNifti(
+    buildNifti1({ datatype: 16, values: fVals, sclSlope: 1, sclInter: 1e-6 }),
+    LAS_GRID,
+  );
+  assert.equal(withTinyInter.info.kind, 'binary');
+  const outInter = parseNifti1(withTinyInter.nii);
+  let fgInter = 0;
+  for (const v of outInter.data) if (v > 0) fgInter += 1;
+  assert.equal(fgInter, 1);
+
+  // Nibabel-style int16 binary mask with scl_slope = 1/65535, scl_inter = 0.5:
+  // raw -32767 maps to +7.63e-6 (~0), raw 32767 maps to +0.999992 (~1).
+  const i16Vals = new Int16Array(nvox).fill(-32767);
+  i16Vals[5] = 32767;
+  i16Vals[12] = 32767;
+  const nibabelScaled = prepareLesionNifti(
+    buildNifti1({ datatype: 4, values: i16Vals, sclSlope: 1 / 65535, sclInter: 0.5 }),
+    LAS_GRID,
+  );
+  assert.equal(nibabelScaled.info.kind, 'binary');
+  const outNib = parseNifti1(nibabelScaled.nii);
+  let fgNib = 0;
+  for (const v of outNib.data) if (v > 0) fgNib += 1;
+  assert.equal(fgNib, 2);
+});

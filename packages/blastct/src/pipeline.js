@@ -41,15 +41,23 @@ export function checkHounsfieldUnits(data) {
   let min = Infinity;
   let max = -Infinity;
   let finiteCount = 0;
+  let nonFiniteCount = 0;
+  let allInt0to255 = true;
   let inBrainWindow = 0;
   let inShiftedBrainBand = 0;
 
   for (let i = 0; i < data.length; i++) {
     const v = data[i];
-    if (!Number.isFinite(v)) continue;
+    if (!Number.isFinite(v)) {
+      nonFiniteCount += 1;
+      continue;
+    }
     finiteCount += 1;
     if (v < min) min = v;
     if (v > max) max = v;
+    if (allInt0to255 && (v < 0 || v > 255 || !Number.isInteger(v))) {
+      allInt0to255 = false;
+    }
     if (i % stride === 0) {
       sample.push(v);
       if (v >= HU_LOWER && v <= HU_UPPER) inBrainWindow += 1;
@@ -88,6 +96,13 @@ export function checkHounsfieldUnits(data) {
     windowFraction,
     interiorMedian,
     interiorWindowFraction,
+    nonFiniteCount,
+  };
+
+  const withNonFiniteNote = (baseWarning) => {
+    if (nonFiniteCount <= 0) return baseWarning;
+    const note = `Replaced ${nonFiniteCount.toLocaleString()} non-finite (NaN/Inf) voxels with air (-1000 HU) before normalisation.`;
+    return baseWarning ? `${baseWarning} ${note}` : note;
   };
 
   if (min <= -200) {
@@ -98,7 +113,7 @@ export function checkHounsfieldUnits(data) {
         stats,
       };
     }
-    return { ok: true, warning: null, stats };
+    return { ok: true, warning: withNonFiniteNote(null), stats };
   }
 
   // Check for HU + 1024 (lost rescale intercept) before the no-air acceptance so noisy shifted
@@ -107,6 +122,16 @@ export function checkHounsfieldUnits(data) {
     return {
       ok: false,
       reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) lacks negative Hounsfield units (air near -1000 HU) and may be a CT stored at HU + 1024 (rescale intercept lost) or an MRI. Convert to Hounsfield units before running BLAST-CT.`,
+      stats,
+    };
+  }
+
+  // Refuse 8-bit integer images saturated at 255 before the no-air fallback so
+  // display-windowed exports with dark background cannot slip through as soft-tissue HU.
+  if (allInt0to255 && max === 255) {
+    return {
+      ok: false,
+      reason: `Intensity range (${Math.round(min)} to ${Math.round(max)}) looks like an 8-bit or windowed image rather than Hounsfield units (air near -1000 HU). Load the original CT in Hounsfield units.`,
       stats,
     };
   }
@@ -121,7 +146,9 @@ export function checkHounsfieldUnits(data) {
   ) {
     return {
       ok: true,
-      warning: `No air background detected (min ${Math.round(min)} HU, interior median ${Math.round(interiorMedian)} HU); proceeding assuming a skull-stripped or clipped CT in Hounsfield units.`,
+      warning: withNonFiniteNote(
+        `No air background detected (min ${Math.round(min)} HU, interior median ${Math.round(interiorMedian)} HU); proceeding assuming a skull-stripped or clipped CT in Hounsfield units.`,
+      ),
       stats,
     };
   }
@@ -150,7 +177,7 @@ export function intensityWindowNormalize(data, lower = HU_LOWER, upper = HU_UPPE
   const sum = lower + upper;
   for (let i = 0; i < data.length; i++) {
     let v = data[i];
-    if (v <= lower) v = lower;
+    if (!Number.isFinite(v) || v <= lower) v = lower;
     else if (v >= upper) v = upper;
     out[i] = (2 * v - sum) * invSpan;
   }
@@ -293,8 +320,23 @@ export async function segmentHeadCt({
   }
 
   signal?.throwIfAborted();
+  let nonFiniteCount = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (!Number.isFinite(data[i])) nonFiniteCount += 1;
+  }
+  if (nonFiniteCount === data.length) {
+    throw new Error('Volume contains no finite voxel values.');
+  }
+  let cleanData = data;
+  if (nonFiniteCount > 0) {
+    cleanData = new Float32Array(data.length);
+    for (let i = 0; i < data.length; i++) {
+      cleanData[i] = Number.isFinite(data[i]) ? data[i] : -1000;
+    }
+  }
+
   const nativeGeom = niftiRasToSitkLps(dimsXYZ, rasAffine);
-  const { data: isoData, isoGeom } = prepareVolume1mm(data, nativeGeom);
+  const { data: isoData, isoGeom } = prepareVolume1mm(cleanData, nativeGeom);
   signal?.throwIfAborted();
 
   const norm = intensityWindowNormalize(isoData, HU_LOWER, HU_UPPER);
@@ -319,5 +361,6 @@ export async function segmentHeadCt({
     nativeGeom,
     isoGeom,
     patches: patches.length,
+    nonFiniteReplaced: nonFiniteCount,
   };
 }

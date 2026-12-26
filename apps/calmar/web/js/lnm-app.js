@@ -1038,7 +1038,15 @@ export class LesionNetworkMappingApp {
     );
     if (toolbar) toolbar.classList.toggle('hidden', !available);
     const banner = document.getElementById('maskApprovalBanner');
-    if (banner) banner.classList.toggle('hidden', !available);
+    if (banner) {
+      banner.classList.toggle('hidden', !available);
+      const copy = banner.querySelector?.('.mask-approval-copy span');
+      if (copy) {
+        copy.textContent = (available && this.lesionMaskWarning)
+          ? this.lesionMaskWarning
+          : 'Review the lesion mask before analysis continues.';
+      }
+    }
     const confirm = document.getElementById('confirmLesionMaskButton');
     if (confirm) confirm.disabled = !available;
     const uploadReview = document.getElementById('uploadReviewMaskButton');
@@ -2463,7 +2471,7 @@ export class LesionNetworkMappingApp {
     });
 
     const inspected = inspectAndBinarizeMask(lesion.data);
-    this.recordLesionMaskInspection(inspected);
+    this.recordLesionMaskInspection(inspected, this.lesionFile?.name);
     if (inspected.keptCount === 0) {
       throw new Error(`The lesion mask "${this.lesionFile.name}" has no voxels >= ${inspected.appliedThreshold}. Load a non-empty mask before running analysis.`);
     }
@@ -2611,7 +2619,7 @@ export class LesionNetworkMappingApp {
     if (this.kbEvidence !== requestedEvidence) return;
     if (generation !== this._resultsGeneration) return this.discardStaleResult('Knowledge-base report');
     const inspectedKb = inspectAndBinarizeMask(decoded.data);
-    this.recordLesionMaskInspection(inspectedKb);
+    this.recordLesionMaskInspection(inspectedKb, sourceFile?.name);
     if (inspectedKb.keptCount === 0) {
       throw new Error(`The lesion mask "${sourceFile.name}" has no voxels >= ${inspectedKb.appliedThreshold}; knowledge-base report cannot run on an empty mask.`);
     }
@@ -3713,7 +3721,7 @@ export class LesionNetworkMappingApp {
         seedAffine = this.prealignSamplingAffine;
       }
       const inspected = inspectAndBinarizeMask(seed.data);
-      this.recordLesionMaskInspection(inspected);
+      this.recordLesionMaskInspection(inspected, seedFile?.name);
       if (inspected.keptCount === 0) {
         const err = new Error(`The mask "${seedFile.name}" has no voxels on this image (0 voxels >= ${inspected.appliedThreshold}).`);
         err.code = 'EMPTY_MASK';
@@ -3847,6 +3855,7 @@ export class LesionNetworkMappingApp {
           this.maskOrigin = 'blank';
           this.autoLesionSeedFile = null;
           this.deepIslesSeedFile = null;
+          this.showLesionMaskWarning(null);
         }
         const seed = blank ? null : yield this.resampleSeedMaskToNative(seedFile || this.autoLesionSeedFile, assertCurrent);
         if (seed) this.nativeLesionSeedFile = seed;
@@ -3934,7 +3943,7 @@ export class LesionNetworkMappingApp {
       this.lesionMaskConfirmed = true;
       this.maskReviewActive = false;
       this.setMaskReview3DRenderEnabled(true);
-      this.clearDerivedResults();
+      this.clearDerivedResults({ preserveMaskWarning: true });
       this.maskDrawingController.close({ clearDrawing: true });
       yield this.renderConfirmedNativeLesionOverlay(assertRun);
       const btn = document.getElementById('downloadLesionMaskButton');
@@ -5673,7 +5682,7 @@ export class LesionNetworkMappingApp {
   }
 
   /** Forget the overlap, network map and threshold derived from the current lesion. */
-  clearDerivedResults() {
+  clearDerivedResults({ preserveMaskWarning = false } = {}) {
     this.cancelKbReport();
     this._resultsGeneration += 1;
     this.overlapResult = null;
@@ -5699,7 +5708,7 @@ export class LesionNetworkMappingApp {
     const summaryEl = document.getElementById('networkThresholdSummary');
     if (summaryEl) summaryEl.textContent = 'Run analysis first to enable thresholding.';
     this.clearAffectedNetworkTable();
-    this.showLesionMaskWarning(null);
+    if (!preserveMaskWarning) this.showLesionMaskWarning(null);
     this.showAtlasCoverageNote(0, 0);
     this.kbReport = null;
     clearKbReport(document);
@@ -5839,15 +5848,16 @@ export class LesionNetworkMappingApp {
     return `Atlas QC displayed: ${count} labeled voxels clipped outside MNI160 FOV${suffix}.`;
   }
 
-  recordLesionMaskInspection(inspected) {
+  recordLesionMaskInspection(inspected, fileName = null) {
     if (!inspected?.warning) return;
-    this.updateOutput(inspected.warning, { level: 'warning' });
+    const message = fileName ? `${fileName}: ${inspected.warning}` : inspected.warning;
+    this.updateOutput(message, { level: 'warning' });
     const note = inspected.probScale
       ? `thresholded >= ${inspected.appliedThreshold} (${inspected.probScale} map)`
       : !inspected.isBinary
         ? `thresholded >= ${inspected.appliedThreshold}`
         : null;
-    this.showLesionMaskWarning(inspected.warning, note);
+    this.showLesionMaskWarning(message, note);
   }
 
   showLesionMaskWarning(warning, thresholdNote = null) {

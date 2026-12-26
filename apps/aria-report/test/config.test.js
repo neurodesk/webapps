@@ -155,4 +155,29 @@ test('assignRoles handles dates vs post-contrast, dcm2niix timestamps, ambiguous
   const singleSidecarAssigned = assignRoles(singleSidecar);
   assert.equal(singleSidecarAssigned['baseline-flair'], 1);
   assert.equal(singleSidecarAssigned.flair, 0);
+
+  // Multiple dated follow-ups: select the latest date and warn naming the unused file.
+  const multiDatedFu = [
+    { name: 'baseline_FLAIR_20250101.nii.gz' },
+    { name: 'followup_FLAIR_20250201.nii.gz' },
+    { name: 'followup_FLAIR_20250601.nii.gz' },
+  ];
+  const multiDatedAssigned = assignRoles(multiDatedFu);
+  assert.equal(multiDatedAssigned['baseline-flair'], 0);
+  assert.equal(multiDatedAssigned.flair, 2);
+  const multiDatedNotice = describeRoleOrderNotice(multiDatedFu, multiDatedAssigned);
+  assert.equal(multiDatedNotice?.level, 'warning');
+  assert.match(multiDatedNotice?.message || '', /followup_FLAIR_20250201\.nii\.gz/);
+
+  // Multiple undated follow-ups: warn and leave unassigned for user selection.
+  const multiUndatedFu = [
+    { name: 'baseline_FLAIR.nii.gz' },
+    { name: 'followup_a_FLAIR.nii.gz' },
+    { name: 'followup_b_FLAIR.nii.gz' },
+  ];
+  const multiUndatedAssigned = assignRoles(multiUndatedFu);
+  assert.equal(multiUndatedAssigned.flair, null);
+  const multiUndatedNotice = describeRoleOrderNotice(multiUndatedFu, multiUndatedAssigned);
+  assert.equal(multiUndatedNotice?.level, 'warning');
+  assert.match(multiUndatedNotice?.message || '', /followup_a_FLAIR\.nii\.gz/);
 });

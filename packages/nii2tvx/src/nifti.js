@@ -233,7 +233,7 @@ export function inspectLesionData(data) {
       continue;
     }
     if (v < minFinite) minFinite = v;
-    if (v === 0) continue;
+    if (Math.abs(v) <= 1e-4) continue;
     if (v < 0) {
       negativeCount += 1;
       continue;
@@ -485,7 +485,7 @@ export function prepareLesionNifti(bytes, targetGrid = null) {
   } else if (info.kind === 'binary' || info.kind === 'discrete') {
     for (let i = 0; i < parsed.data.length; i += 1) {
       const v = parsed.data[i];
-      if (Number.isFinite(v) && v > 0) binary[i] = 1;
+      if (Number.isFinite(v) && Math.round(v) > 0) binary[i] = 1;
     }
     if (info.kind === 'discrete') {
       const labelText = info.labels.length <= 16

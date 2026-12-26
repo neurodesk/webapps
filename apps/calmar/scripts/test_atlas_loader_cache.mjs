@@ -381,3 +381,31 @@ console.log('atlas-loader cache OK: URL fragment fix + streaming progress + lazy
     restoreFetch();
   }
 }
+
+// decodeNiftiBuffer applies NIfTI-1 scl_slope / scl_inter scaling when scl_slope is non-zero.
+{
+  const niftiMod = await import('nifti-reader-js');
+  const savedNifti = globalThis.nifti;
+  globalThis.nifti = niftiMod.default || niftiMod;
+  try {
+    const buf = new ArrayBuffer(352 + 8);
+    const dv = new DataView(buf);
+    dv.setInt32(0, 348, true);
+    dv.setInt16(40, 3, true);
+    dv.setInt16(42, 2, true);
+    dv.setInt16(44, 2, true);
+    dv.setInt16(46, 2, true);
+    dv.setInt16(70, 2, true); // uint8
+    dv.setInt16(72, 8, true);
+    dv.setFloat32(108, 352, true);
+    dv.setFloat32(112, 0.125, true); // scl_slope
+    dv.setFloat32(116, 0, true);     // scl_inter
+    new Uint8Array(buf, 344, 4).set([0x6e, 0x2b, 0x31, 0x00]);
+    new Uint8Array(buf, 352, 8).set([0, 1, 2, 3, 4, 5, 6, 7]);
+    const decoded = await decodeNiftiBuffer(buf);
+    assert.ok(decoded.data instanceof Float32Array, 'scaled NIfTI returns Float32Array');
+    assert.deepEqual(Array.from(decoded.data), [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]);
+  } finally {
+    globalThis.nifti = savedNifti;
+  }
+}

@@ -690,7 +690,7 @@ export function inspectSuppliedMask(data) {
       nonFiniteCount += 1;
       continue;
     }
-    if (v === 0) continue;
+    if (Math.abs(v) <= 1e-4) continue;
     if (v < 0) {
       negativeCount += 1;
       continue;
@@ -835,9 +835,11 @@ export function buildSuppliedTumourMask(data, { maskLabels = null } = {}) {
   const mask = new Uint8Array(data.length);
   for (let i = 0; i < data.length; i += 1) {
     const v = data[i];
-    if (!Number.isFinite(v) || v <= 0) continue;
+    if (!Number.isFinite(v)) continue;
+    const lbl = Math.round(v);
+    if (lbl <= 0) continue;
     if (selectedSet) {
-      if (selectedSet.has(Math.round(v))) mask[i] = 1;
+      if (selectedSet.has(lbl)) mask[i] = 1;
     } else {
       mask[i] = 1;
     }

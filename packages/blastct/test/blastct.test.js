@@ -358,4 +358,62 @@ test('checkHounsfieldUnits accepts head CTs in HU and refuses HU+1024, 8-bit win
   const normalCtRes = checkHounsfieldUnits(normalCt);
   assert.equal(normalCtRes.ok, true);
   assert.equal(normalCtRes.warning, null);
+
+  // Saturated 8-bit windowed image (50% zero, 40% 40..59, 10% at 255) must be refused before no-air fallback.
+  const win8DarkBg = new Float32Array(10000);
+  for (let i = 0; i < win8DarkBg.length; i++) {
+    if (i < 5000) win8DarkBg[i] = 0;
+    else if (i < 9000) win8DarkBg[i] = 40 + (i % 20);
+    else win8DarkBg[i] = 255;
+  }
+  const win8DarkBgRes = checkHounsfieldUnits(win8DarkBg);
+  assert.equal(win8DarkBgRes.ok, false);
+  assert.match(win8DarkBgRes.reason, /8-bit|windowed/i);
+
+  // All-NaN volume must be refused.
+  const allNan = new Float32Array(1000).fill(NaN);
+  assert.equal(checkHounsfieldUnits(allNan).ok, false);
+
+  // Skull-stripped CT with NaN background reports the non-finite count in its warning.
+  assert.match(ssNanRes.warning, /400.*non-finite|non-finite.*400/i);
+});
+
+test('segmentHeadCt replaces non-finite background voxels with -1000 HU before normalisation and refuses all-NaN volumes', async () => {
+  const dims = [16, 16, 10];
+  const n = dims[0] * dims[1] * dims[2];
+  const rasAffine = [
+    [-1, 0, 0, 0],
+    [0, -1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+  const nanBg = new Float32Array(n);
+  for (let i = 0; i < n; i++) nanBg[i] = i < 1000 ? NaN : 35;
+
+  let nonFiniteInPatches = 0;
+  const res = await segmentHeadCt({
+    data: nanBg,
+    dimsXYZ: dims,
+    rasAffine,
+    maxOutputPatch: 15,
+    runModel: async (patch, [, , iz, iy, ix]) => {
+      for (let i = 0; i < patch.length; i++) {
+        if (!Number.isFinite(patch[i])) nonFiniteInPatches += 1;
+      }
+      return new Float32Array(5 * (iz - 80) * (iy - 80) * (ix - 80));
+    },
+  });
+  assert.equal(nonFiniteInPatches, 0);
+  assert.equal(res.nonFiniteReplaced, 1000);
+
+  await assert.rejects(
+    () => segmentHeadCt({
+      data: new Float32Array(n).fill(NaN),
+      dimsXYZ: dims,
+      rasAffine,
+      maxOutputPatch: 15,
+      runModel: async () => new Float32Array(0),
+    }),
+    /no finite voxel/i,
+  );
 });

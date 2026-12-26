@@ -49,7 +49,7 @@ export function inspectAndBinarizeMask(data, { threshold = null } = {}) {
       continue;
     }
     if (v < minFinite) minFinite = v;
-    if (v > 0) {
+    if (v > 1e-4) {
       positiveAboveZero += 1;
       if (v < minPositive) minPositive = v;
       if (v > maxPositive) maxPositive = v;
@@ -69,7 +69,7 @@ export function inspectAndBinarizeMask(data, { threshold = null } = {}) {
   }
 
   const explicitThreshold = typeof threshold === 'number' && Number.isFinite(threshold);
-  const isBinary = positiveAboveZero === 0 || (allIntegers && distinctPositive.size === 1 && minFinite >= 0);
+  const isBinary = positiveAboveZero === 0 || (allIntegers && distinctPositive.size === 1 && minFinite >= -1e-4);
   const labels = allIntegers ? [...distinctPositive].sort((a, b) => a - b) : [];
 
   let appliedThreshold = explicitThreshold ? threshold : DEFAULT_MASK_THRESHOLD;
@@ -78,16 +78,18 @@ export function inspectAndBinarizeMask(data, { threshold = null } = {}) {
     // Contiguous 1..N integer instance masks with N < 100 whose labels form compact regions
     // (>= 90% equal adjacent positive voxels, or isolated single-voxel labels) are combined
     // as discrete labels rather than misclassified as a 0-100 probability map.
+    const equalNeighborRatio = positivePairs > 0 ? samePositivePairs / positivePairs : 1;
+    const isCompactRegions = equalNeighborRatio >= 0.9;
     const isContiguousInstances = allIntegers
       && maxPositive < 100
       && Math.round(minPositive) === 1
       && distinctPositive.size === Math.round(maxPositive)
-      && (positivePairs === 0 || samePositivePairs / positivePairs >= 0.9);
-    const looksScaledProb = !isContiguousInstances && (!allIntegers || distinctPositive.size >= 8);
-    if (looksScaledProb && maxPositive > 1.5 && maxPositive <= 100.5 && (maxPositive >= 50 || !allIntegers)) {
+      && isCompactRegions;
+    const looksSmoothScaledProb = !isContiguousInstances && (!allIntegers || (distinctPositive.size >= 8 && !isCompactRegions));
+    if (looksSmoothScaledProb && maxPositive > 1.5 && maxPositive <= 100.5) {
       appliedThreshold = 50;
       probScale = '0–100';
-    } else if (looksScaledProb && maxPositive > 100.5 && maxPositive <= 255.5) {
+    } else if (looksSmoothScaledProb && maxPositive > 100.5 && maxPositive <= 255.5) {
       appliedThreshold = 127.5;
       probScale = '0–255';
     } else if (!allIntegers && maxPositive > 255.5) {
@@ -118,12 +120,15 @@ export function inspectAndBinarizeMask(data, { threshold = null } = {}) {
       );
     } else if (labels.length > 1) {
       const labelSummary = labels.length <= 16
-        ? labels.join(', ')
+        ? `${labels.length} labels (${labels.join(', ')})`
         : `${labels.length} labels (${labels[0]}..${labels[labels.length - 1]})`;
+      const pctHint = maxPositive <= 100.5
+        ? '; threshold the map first if these are percentages'
+        : '';
       warnings.push(
-        `Lesion mask holds multiple labels (${labelSummary}); all labels >= ${appliedThreshold} were combined into one binary mask.`
+        `Lesion mask holds ${labelSummary}, all counted as lesion${pctHint}.`
       );
-    } else if (minFinite < 0) {
+    } else if (minFinite < -1e-4) {
       warnings.push(
         `Lesion mask contains negative values (min ${minFinite.toFixed(2)}); thresholded at >= ${appliedThreshold}.`
       );

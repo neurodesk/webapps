@@ -122,10 +122,23 @@ export function maskLabelOptions(labels) {
 }
 
 export function parseMaskLabelsChoice(value) {
-  if (!value) return null;
-  if (value === "all") return "all";
-  return String(value)
-    .split(",")
-    .map((part) => Number(part.trim()))
-    .filter((n) => Number.isInteger(n) && n > 0);
+  if (value === undefined || value === null || value === "") return null;
+  const raw = Array.isArray(value) ? value.map((item) => String(item)).join(",") : String(value);
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.toLowerCase() === "all") return "all";
+  const parts = trimmed.split(",");
+  const labels = [];
+  for (const part of parts) {
+    const token = part.trim();
+    if (!/^\d+$/.test(token)) {
+      throw new Error(`Invalid mask label "${token || part}": expected "all" or comma-separated positive integers.`);
+    }
+    const n = Number(token);
+    if (!Number.isSafeInteger(n) || n <= 0) {
+      throw new Error(`Invalid mask label "${token}": expected a positive integer.`);
+    }
+    labels.push(n);
+  }
+  return [...new Set(labels)];
 }

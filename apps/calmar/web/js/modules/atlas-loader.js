@@ -68,7 +68,17 @@ export async function decodeNiftiBuffer(arrayBuffer) {
 
   const header = niftiApi.readHeader(buffer);
   const imageBuffer = niftiApi.readImage(header, buffer);
-  const data = typedArrayForImage(header, imageBuffer);
+  const rawData = typedArrayForImage(header, imageBuffer);
+  const slope = Number(header.scl_slope);
+  const inter = Number.isFinite(Number(header.scl_inter)) ? Number(header.scl_inter) : 0;
+  let data = rawData;
+  if (Number.isFinite(slope) && slope !== 0 && (slope !== 1 || inter !== 0)) {
+    const scaled = new Float32Array(rawData.length);
+    for (let i = 0; i < rawData.length; i++) {
+      scaled[i] = rawData[i] * slope + inter;
+    }
+    data = scaled;
+  }
   const dims = extractDims(header);
   const dtype = header.getDatatypeCodeString
     ? header.getDatatypeCodeString(header.datatypeCode)

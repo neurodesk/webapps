@@ -268,4 +268,20 @@ test('inspectSuppliedMask and buildSuppliedTumourMask handle binary, multi-label
     () => buildSuppliedTumourMask(brats, { maskLabels: [1, 9] }),
     /9.*not present.*1, 2, 3/i,
   );
+
+  // Masks with tiny scl_inter (1e-6) or nibabel int16 scaling (slope 1/65535, inter 0.5) keep background at 0.
+  const tinyInter = new Float32Array(1000).fill(1e-6);
+  tinyInter[0] = 1 + 1e-6;
+  const tinyOut = buildSuppliedTumourMask(tinyInter, { maskLabels: 'all' });
+  assert.equal(tinyOut.info.kind, 'binary');
+  assert.equal(tinyOut.mask.reduce((a, b) => a + b, 0), 1);
+
+  const slope = 1 / 65535;
+  const inter = 0.5;
+  const nibScaled = new Float32Array(1000).fill(-32767 * slope + inter);
+  nibScaled[3] = 32767 * slope + inter;
+  nibScaled[7] = 32767 * slope + inter;
+  const nibOut = buildSuppliedTumourMask(nibScaled, { maskLabels: 'all' });
+  assert.equal(nibOut.info.kind, 'binary');
+  assert.equal(nibOut.mask.reduce((a, b) => a + b, 0), 2);
 });

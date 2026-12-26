@@ -40,29 +40,54 @@ const TOKEN_PATTERNS = TOKENS.map(([role, tokens]) => [
   }),
 ]);
 
-const HAS_T1_TOKEN = /(^|[-_.\s])(t1|t1w|mprage|t1mprage|spgr|bravo)($|[-_.\s])/;
-const HAS_CONTRAST_TOKEN = /(^|[-_.\s])(gd|gad|gadolinium|ce|post|postcontrast|contrast|km|\+c|c\+|plusc|enh|enhancing)($|[-_.\s])/;
-const HAS_PRE_TOKEN = /(^|[-_.\s])(pre|precontrast|noncontrast|native|unenhanced)($|[-_.\s])/;
-const HAS_NEGATED_CONTRAST = /(^|[-_.\s])(no|non|without|wo|w[-_]?o|ohne)[-_.\s]?(contrast|gd|gad|gadolinium|ce|km|c|enh|enhancing)($|[-_.\s])/;
+const HAS_T1_TOKEN = /(^|[-_.\s/])(t1|t1w|mprage|t1mprage|spgr|bravo)($|[-_.\s/])/;
+const HAS_CONTRAST_TOKEN = /(^|[-_.\s/])(gd|gad|gadolinium|ce|post|postcontrast|contrast|km|\+c|c\+|plusc|enh|enhancing)($|[-_.\s/])/;
+
+const NATIVE_ALONE_WORDS = new Set([
+  "pre", "precontrast", "noncontrast", "native", "plain", "unenhanced",
+  "nocontrast", "withoutcontrast", "wocontrast", "ohnekm", "ohnecontrast",
+]);
+const NEGATOR_WORDS = new Set(["no", "non", "without", "wo", "ohne", "none"]);
+const CONTRAST_BRIDGE_WORDS = new Set(["iv", "gad", "gd", "gadolinium", "contrast", "ce"]);
+const CONTRAST_TARGET_WORDS = new Set(["contrast", "gd", "gad", "gadolinium", "ce", "km", "c", "enh", "enhancing", "iv"]);
 
 const stem = (name) => name.toLowerCase().replace(/\.nii(\.gz)?$/, "");
 
 function stripNonContrastEntities(text) {
   return text
-    .replace(/(^|[-_.\s])ses-[a-z0-9]+(?=$|[-_.\s])/g, "$1")
-    .replace(/(^|[-_.\s])(?:post|pre)[-_.]?op(?:erative)?(?=$|[-_.\s])/g, "$1");
+    .replace(/(^|[-_.\s/])ses-[a-z0-9]+(?=$|[-_.\s/])/g, "$1")
+    .replace(/(^|[-_.\s/])(?:post|pre)[-_.]?op(?:erative)?(?=$|[-_.\s/])/g, "$1");
+}
+
+function hasNativeOrNegatedContrast(cleaned) {
+  const words = cleaned.split(/[-_.\s/]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (NATIVE_ALONE_WORDS.has(word)) return true;
+    if (word === "ce" && (words[i + 1] === "none" || words[i + 1] === "no")) return true;
+    let start = -1;
+    if (NEGATOR_WORDS.has(word)) start = i + 1;
+    else if (word === "w" && words[i + 1] === "o") start = i + 2;
+    if (start !== -1) {
+      for (let j = start; j < Math.min(words.length, start + 3); j += 1) {
+        if (CONTRAST_TARGET_WORDS.has(words[j])) return true;
+        if (!CONTRAST_BRIDGE_WORDS.has(words[j])) break;
+      }
+    }
+  }
+  return false;
 }
 
 /** The sequence a file name states, or null when it states none. */
 export function sequenceFromName(name) {
   const text = stem(name);
-  // A BIDS T1w with a contrast-agent entity (ce-gadolinium) is the contrast-enhanced T1.
-  if (/(^|_)ce-(?!none_|no_)[a-z0-9]+_/.test(text) && /_t1w$/.test(text)) return "t1c";
   const cleaned = stripNonContrastEntities(text);
-  // Explicit native / negated-contrast T1 wording (e.g. T1_no_contrast, T1_wo_contrast, T1_ohne_KM).
-  if (HAS_T1_TOKEN.test(cleaned) && (HAS_PRE_TOKEN.test(cleaned) || HAS_NEGATED_CONTRAST.test(cleaned))) {
+  // Explicit native / negated-contrast T1 wording (e.g. T1_no_IV_contrast, T1_w/o_contrast, ce-none_T1w, T1_plain).
+  if (HAS_T1_TOKEN.test(cleaned) && hasNativeOrNegatedContrast(cleaned)) {
     return "t1n";
   }
+  // A BIDS T1w with a contrast-agent entity (ce-gadolinium) is the contrast-enhanced T1.
+  if (/(^|_)ce-(?!none_|no_)[a-z0-9]+_/.test(cleaned) && /_t1w$/.test(cleaned)) return "t1c";
   // Any T1 scan carrying a contrast/post-contrast token (e.g. T1_GD, T1w_post, T1_CE) is T1c.
   if (HAS_T1_TOKEN.test(cleaned) && HAS_CONTRAST_TOKEN.test(cleaned)) return "t1c";
   for (const [role, patterns] of TOKEN_PATTERNS) {

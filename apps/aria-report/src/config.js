@@ -221,20 +221,67 @@ export function classifyFileName(filename) {
 
 const KEY_KIND_PRIORITY = ['sidecar-date', 'datetime', 'date', 'session', 'visit', 'week', 'month', 'day', 't'];
 
+function pickChronologicalExtreme(files, indices, mode = 'latest') {
+  if (!indices || indices.length < 2) return null;
+  const keysByIndex = indices.map((idx) => ({ idx, keys: extractTimepointKeys(files[idx]) }));
+  for (const kind of KEY_KIND_PRIORITY) {
+    const groups = new Map();
+    for (const item of keysByIndex) {
+      for (const key of item.keys) {
+        if (key.kind !== kind) continue;
+        const groupId = `${key.kind}:${key.unit}`;
+        if (!groups.has(groupId)) groups.set(groupId, []);
+        groups.get(groupId).push({ idx: item.idx, key });
+      }
+    }
+    // Prefer a group covering every candidate so an undated file is never silently skipped.
+    const candidates = [...groups.values()].sort((a, b) => b.length - a.length);
+    for (const group of candidates) {
+      if (group.length < indices.length) continue;
+      const sorted = [...group].sort((a, b) => a.key.value - b.key.value);
+      if (sorted[0].key.value < sorted[sorted.length - 1].key.value) {
+        const source = kind === 'sidecar-date'
+          ? 'sidecar-date'
+          : (kind === 'datetime' || kind === 'date')
+            ? 'filename-date'
+            : 'session-token';
+        return {
+          idx: mode === 'earliest' ? sorted[0].idx : sorted[sorted.length - 1].idx,
+          earliest: sorted[0].idx,
+          latest: sorted[sorted.length - 1].idx,
+          source,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 function chooseOrderedPair(files, indices) {
   // 1. Unambiguous baseline / follow-up wording wins first.
   const strongBl = indices.filter((idx) => strongExplicitWordTimepoint(files[idx].name) === 'baseline');
   const strongFu = indices.filter((idx) => strongExplicitWordTimepoint(files[idx].name) === 'followup');
-  if (strongBl.length === 1 && strongFu.length >= 1) {
+  if (strongBl.length === 1 && strongFu.length === 1) {
     return { baseline: strongBl[0], followup: strongFu[0], source: 'explicit-word' };
   }
+  if (strongBl.length === 1 && strongFu.length > 1) {
+    const latest = pickChronologicalExtreme(files, strongFu, 'latest');
+    if (latest) return { baseline: strongBl[0], followup: latest.idx, source: latest.source };
+    return null;
+  }
   if (strongBl.length === 1 && strongFu.length === 0) {
-    const other = indices.find((idx) => idx !== strongBl[0]);
-    return { baseline: strongBl[0], followup: other, source: 'explicit-word' };
+    const others = indices.filter((idx) => idx !== strongBl[0]);
+    if (others.length === 1) return { baseline: strongBl[0], followup: others[0], source: 'explicit-word' };
+    const latest = pickChronologicalExtreme(files, others, 'latest');
+    if (latest) return { baseline: strongBl[0], followup: latest.idx, source: latest.source };
+    return null;
   }
   if (strongFu.length === 1 && strongBl.length === 0) {
-    const other = indices.find((idx) => idx !== strongFu[0]);
-    return { baseline: other, followup: strongFu[0], source: 'explicit-word' };
+    const others = indices.filter((idx) => idx !== strongFu[0]);
+    if (others.length === 1) return { baseline: others[0], followup: strongFu[0], source: 'explicit-word' };
+    const earliest = pickChronologicalExtreme(files, others, 'earliest');
+    if (earliest) return { baseline: earliest.idx, followup: strongFu[0], source: earliest.source };
+    return null;
   }
 
   // 2. Chronological ordering from sidecar timestamps, dates/datetimes, sessions, or visits.
@@ -272,16 +319,27 @@ function chooseOrderedPair(files, indices) {
   // 3. Fall back to weak pre/post wording only when no date or session/visit number ordered them.
   const weakBl = indices.filter((idx) => weakExplicitWordTimepoint(files[idx].name) === 'baseline');
   const weakFu = indices.filter((idx) => weakExplicitWordTimepoint(files[idx].name) === 'followup');
-  if (weakBl.length === 1 && weakFu.length >= 1) {
+  if (weakBl.length === 1 && weakFu.length === 1) {
     return { baseline: weakBl[0], followup: weakFu[0], source: 'weak-word' };
   }
+  if (weakBl.length === 1 && weakFu.length > 1) {
+    const latest = pickChronologicalExtreme(files, weakFu, 'latest');
+    if (latest) return { baseline: weakBl[0], followup: latest.idx, source: latest.source };
+    return null;
+  }
   if (weakBl.length === 1 && weakFu.length === 0) {
-    const other = indices.find((idx) => idx !== weakBl[0]);
-    return { baseline: weakBl[0], followup: other, source: 'weak-word' };
+    const others = indices.filter((idx) => idx !== weakBl[0]);
+    if (others.length === 1) return { baseline: weakBl[0], followup: others[0], source: 'weak-word' };
+    const latest = pickChronologicalExtreme(files, others, 'latest');
+    if (latest) return { baseline: weakBl[0], followup: latest.idx, source: latest.source };
+    return null;
   }
   if (weakFu.length === 1 && weakBl.length === 0) {
-    const other = indices.find((idx) => idx !== weakFu[0]);
-    return { baseline: other, followup: weakFu[0], source: 'weak-word' };
+    const others = indices.filter((idx) => idx !== weakFu[0]);
+    if (others.length === 1) return { baseline: others[0], followup: weakFu[0], source: 'weak-word' };
+    const earliest = pickChronologicalExtreme(files, others, 'earliest');
+    if (earliest) return { baseline: earliest.idx, followup: weakFu[0], source: earliest.source };
+    return null;
   }
 
   // 4. Cannot determine chronological order reliably; leave both unassigned so the user chooses.
@@ -403,19 +461,29 @@ export function describeRoleOrderNotice(files, assigned, explicitRoles = {}) {
     && (explicitRoles[role] === idx || (files[idx]?.explicitRole && files[idx].explicitRole === role))
   );
 
-  // Check if any modality has >= 2 unassigned scans because order could not be determined.
+  // Check if any modality has >= 2 unassigned scans because order could not be determined,
+  // or extra unused scans left out after picking the latest follow-up.
   const assignedSet = new Set(Object.values(assigned).filter((idx) => idx !== null));
-  for (const { kind, label } of [
-    { kind: 'flair', label: 'FLAIR' },
-    { kind: 'hemo', label: 'T2*/SWI' },
+  for (const { kind, label, fuRole } of [
+    { kind: 'flair', label: 'FLAIR', fuRole: 'flair' },
+    { kind: 'hemo', label: 'T2*/SWI', fuRole: 'hemo' },
   ]) {
     const unassignedSameModality = files.filter(
       (entry, idx) => !assignedSet.has(idx) && entry?.explicitRole !== 'unused' && detectModalityFromName(entry.name, entry.sidecar) === kind,
     );
-    if (unassignedSameModality.length >= 2) {
+    if (unassignedSameModality.length >= 2 && assigned[fuRole] === null) {
+      const names = unassignedSameModality.map((entry) => entry.name).join(', ');
       return {
         level: 'warning',
-        message: `Multiple ${label} scans have no date or visit number — select Baseline and Follow-up roles above.`,
+        message: `Multiple ${label} scans have no date or visit number (${names}) — select Baseline and Follow-up roles above.`,
+      };
+    }
+    if (unassignedSameModality.length >= 1 && assigned[fuRole] !== null) {
+      const unusedNames = unassignedSameModality.map((entry) => entry.name).join(', ');
+      const chosenName = files[assigned[fuRole]]?.name || 'selected follow-up';
+      return {
+        level: 'warning',
+        message: `Multiple ${label} scans found; using ${chosenName} as follow-up and leaving unused: ${unusedNames}. Verify roles above.`,
       };
     }
   }

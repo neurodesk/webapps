@@ -34,12 +34,17 @@ export const DEFAULT_ARIA_E_OPTIONS = Object.freeze({
   wmhDilateIterations: 1,
 });
 
-function throughPlaneAxisIndex(spacing) {
-  let axis = 0;
-  for (let i = 1; i < 3; i++) {
-    if (spacing[i] > spacing[axis]) axis = i;
+function throughPlaneAxisIndex(spacing, affine = null) {
+  const minSp = Math.min(spacing[0], spacing[1], spacing[2]);
+  const maxSp = Math.max(spacing[0], spacing[1], spacing[2]);
+  if (maxSp > minSp * 1.05) {
+    let axis = 0;
+    for (let i = 1; i < 3; i++) {
+      if (spacing[i] > spacing[axis]) axis = i;
+    }
+    return axis;
   }
-  return axis;
+  return affine ? axialAxisIndex(affine) : 2;
 }
 
 /**
@@ -49,8 +54,8 @@ function throughPlaneAxisIndex(spacing) {
 export function computeSlicePlaneAngleDeg(fixedAffine, movingAffine, fixedToMovingMatrix = null) {
   const fixedSpacing = voxelSpacingMm(fixedAffine);
   const movingSpacing = voxelSpacingMm(movingAffine);
-  const fAxis = throughPlaneAxisIndex(fixedSpacing);
-  const mAxis = throughPlaneAxisIndex(movingSpacing);
+  const fAxis = throughPlaneAxisIndex(fixedSpacing, fixedAffine);
+  const mAxis = throughPlaneAxisIndex(movingSpacing, movingAffine);
 
   const normalize = (v) => {
     const len = Math.hypot(v[0], v[1], v[2]);
@@ -291,8 +296,14 @@ export function detectLongitudinalAriaE({
 
   const [nx, ny, nz] = dims;
   const slice = nx * ny;
-  const sliceAxis = throughPlaneAxisIndex(spacing);
-  const sliceStride = sliceAxis === 0 ? 1 : sliceAxis === 1 ? nx : slice;
+  const sliceAxis = throughPlaneAxisIndex(spacing, affine);
+  const strides = [1, nx, slice];
+  const [uAxis, vAxis] = [0, 1, 2].filter((a) => a !== sliceAxis);
+  const uStride = strides[uAxis];
+  const vStride = strides[vAxis];
+  const sliceStride = strides[sliceAxis];
+  const uDim = dims[uAxis];
+  const vDim = dims[vAxis];
   const sliceDim = dims[sliceAxis];
   const oblique = slicePlaneAngleDeg >= 2;
   // Baseline-only local gradient attenuation models sub-voxel rigid registration / oblique reslicing
@@ -316,33 +327,36 @@ export function detectLongitudinalAriaE({
           continue;
         }
 
-        // In-plane 3x3 baseline half-range captures steep cortical/sulcal/ventricular edges.
-        let blMaxXY = blMatched[i];
-        let blMinXY = blMatched[i];
-        const y0 = y > 0 ? y - 1 : 0;
-        const y1 = y < ny - 1 ? y + 1 : ny - 1;
-        const x0 = x > 0 ? x - 1 : 0;
-        const x1 = x < nx - 1 ? x + 1 : nx - 1;
-        for (let nyI = y0; nyI <= y1; nyI++) {
-          const nyOff = zBase + nyI * nx;
-          for (let nxI = x0; nxI <= x1; nxI++) {
-            const nb = nyOff + nxI;
+        // In-plane 3x3 baseline half-range follows the image slice plane (the two axes other than
+        // through-plane), never hardcoded array X/Y, so storage orientation does not alter detection.
+        const uCoord = uAxis === 0 ? x : uAxis === 1 ? y : z;
+        const vCoord = vAxis === 0 ? x : vAxis === 1 ? y : z;
+        const sCoord = sliceAxis === 0 ? x : sliceAxis === 1 ? y : z;
+        let blMaxPlane = blMatched[i];
+        let blMinPlane = blMatched[i];
+        const du0 = uCoord > 0 ? -1 : 0;
+        const du1 = uCoord < uDim - 1 ? 1 : 0;
+        const dv0 = vCoord > 0 ? -1 : 0;
+        const dv1 = vCoord < vDim - 1 ? 1 : 0;
+        for (let dv = dv0; dv <= dv1; dv++) {
+          const vOff = i + dv * vStride;
+          for (let du = du0; du <= du1; du++) {
+            const nb = vOff + du * uStride;
             if (!jointMask[nb]) continue;
             const bv = blMatched[nb];
-            if (bv > blMaxXY) blMaxXY = bv;
-            if (bv < blMinXY) blMinXY = bv;
+            if (bv > blMaxPlane) blMaxPlane = bv;
+            if (bv < blMinPlane) blMinPlane = bv;
           }
         }
-        const blRangeXY = 0.5 * (blMaxXY - blMinXY);
+        const blRangePlane = 0.5 * (blMaxPlane - blMinPlane);
 
         // Through-plane baseline half-range captures oblique thick-slice partial-volume mismatch
         // strictly from baseline anatomy so thin-slice follow-up lesions never attenuate themselves.
-        const coord = sliceAxis === 0 ? x : sliceAxis === 1 ? y : z;
-        const bPrev = coord > 0 && jointMask[i - sliceStride] ? blMatched[i - sliceStride] : blMatched[i];
-        const bNext = coord < sliceDim - 1 && jointMask[i + sliceStride] ? blMatched[i + sliceStride] : blMatched[i];
-        const blRangeZ = 0.5 * (Math.max(blMatched[i], bPrev, bNext) - Math.min(blMatched[i], bPrev, bNext));
+        const bPrev = sCoord > 0 && jointMask[i - sliceStride] ? blMatched[i - sliceStride] : blMatched[i];
+        const bNext = sCoord < sliceDim - 1 && jointMask[i + sliceStride] ? blMatched[i + sliceStride] : blMatched[i];
+        const blRangeThrough = 0.5 * (Math.max(blMatched[i], bPrev, bNext) - Math.min(blMatched[i], bPrev, bNext));
 
-        const localNoise = Math.hypot(diffSd, edgeScale * blRangeXY, edgeScale * blRangeZ);
+        const localNoise = Math.hypot(diffSd, edgeScale * blRangePlane, edgeScale * blRangeThrough);
         const zScore = d / localNoise;
         changeZMap[i] = zScore;
         if (zScore > cfg.zThreshold && fuSmooth[i] > fuMinIntensity) {

@@ -4759,4 +4759,21 @@ console.log('lnm-app behavior OK: dispatch + precondition + explicit-start + spl
     /has no voxels on this image/i
   );
   assert.equal(prealignCalled, false, 'confirming an empty drawing must not start prealign/registration');
+
+  // 4. Threshold warning from an uploaded probability mask keeps the original filename and survives clearDerivedResults({ preserveMaskWarning: true }).
+  const probData = new Float32Array(64);
+  probData[10] = 0.25;
+  probData[11] = 0.85;
+  const probFile = makeNiftiFile('prob_seed.nii', writeNifti1(probData, {
+    dims,
+    spacing: [1, 1, 1],
+    affine: flatAffine(t1Affine),
+    description: 'prob mask'
+  }));
+  await app.resampleSeedMaskToNative(probFile);
+  assert.match(app.lesionMaskWarning || '', /prob_seed\.nii:.*thresholded at >= 0\.5/i);
+  app.clearDerivedResults({ preserveMaskWarning: true });
+  assert.match(app.lesionMaskWarning || '', /prob_seed\.nii:.*thresholded at >= 0\.5/i);
+  app.clearDerivedResults();
+  assert.equal(app.lesionMaskWarning, null);
 }

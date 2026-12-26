@@ -113,7 +113,7 @@ const { pathToFileURL } = require('node:url');
   const inst60Res = inspectAndBinarizeMask(inst60);
   assert.equal(inst60Res.appliedThreshold, 0.5);
   assert.equal(inst60Res.keptCount, 600);
-  assert.match(inst60Res.warning, /multiple labels.*60 labels/i);
+  assert.match(inst60Res.warning, /60 labels \(1\.\.60\), all counted as lesion/i);
 
   // Smooth integer percent map holding every value 1..80 (low equal-neighbour ratio) must still cut at 50.
   const smooth80 = new Uint8Array(240);
@@ -123,6 +123,25 @@ const { pathToFileURL } = require('node:url');
   assert.equal(smooth80Res.appliedThreshold, 50);
   assert.equal(smooth80Res.keptCount, 62);
   assert.match(smooth80Res.warning, /0–100 probability map.*thresholded at >= 50/i);
+
+  // Smooth integer percent map peaking below 50 (0..49) still cuts at 50 and reports 0 kept voxels.
+  const smooth49 = new Uint8Array(100);
+  for (let i = 0; i < 49; i += 1) smooth49[i] = i + 1;
+  const smooth49Res = inspectAndBinarizeMask(smooth49);
+  assert.equal(smooth49Res.appliedThreshold, 50);
+  assert.equal(smooth49Res.keptCount, 0);
+  assert.match(smooth49Res.warning, /0–100 probability map.*thresholded at >= 50/i);
+
+  // Compact quantized integer blocks (0, 25, 50, 75, 100) stay discrete labels with an explicit warning.
+  const compactBlocks = new Uint8Array(400);
+  for (let i = 0; i < 80; i += 1) compactBlocks[i] = 25;
+  for (let i = 80; i < 160; i += 1) compactBlocks[i] = 50;
+  for (let i = 160; i < 240; i += 1) compactBlocks[i] = 75;
+  for (let i = 240; i < 320; i += 1) compactBlocks[i] = 100;
+  const blocksRes = inspectAndBinarizeMask(compactBlocks);
+  assert.equal(blocksRes.appliedThreshold, 0.5);
+  assert.equal(blocksRes.keptCount, 320);
+  assert.match(blocksRes.warning, /4 labels \(25, 50, 75, 100\), all counted as lesion; threshold the map first if these are percentages/i);
 
   // Clean binary mask (0/1 or 0/255) produces no warning and preserves exact voxels.
   const cleanBinary = inspectAndBinarizeMask(new Uint8Array([0, 1, 0, 1]));

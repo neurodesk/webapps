@@ -716,6 +716,7 @@ const gzip = (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new 
 
 async function analyze(onProgress = () => {}) {
   if (!t1cInput || job) throw new Error("Load a T1c scan and wait for the current step to finish.");
+  const maskLabels = parseMaskLabelsChoice($("maskLabels").value);
   clearResults();
   const current = begin("running", maskInput ? "Characterizing tumour mask…" : "Starting tumour segmentation…");
   current.completion = Promise.withResolvers();
@@ -750,7 +751,7 @@ async function analyze(onProgress = () => {}) {
     caseLabel: label,
     t1cFile: t1cInput.file,
     maskFile: maskInput?.file ?? null,
-    maskLabels: parseMaskLabelsChoice($("maskLabels").value),
+    maskLabels,
     tumourType,
     computeMniReport,
     deformableMni,
@@ -849,9 +850,8 @@ const automation = registerAppAutomation({
       if (typeof parameters.deformableMni === "boolean") $("deformableMni").checked = parameters.deformableMni;
       if (typeof parameters.skullStripped === "boolean") $("skullStripped").checked = parameters.skullStripped;
       if (parameters.maskLabels !== undefined && parameters.maskLabels !== null && parameters.maskLabels !== "") {
-        const choice = Array.isArray(parameters.maskLabels)
-          ? parameters.maskLabels.join(",")
-          : String(parameters.maskLabels).trim();
+        const parsedLabels = parseMaskLabelsChoice(parameters.maskLabels);
+        const choice = parsedLabels === "all" ? "all" : parsedLabels.join(",");
         const select = $("maskLabels");
         if (!Array.from(select.options).some((opt) => opt.value === choice)) {
           select.add(new Option(choice === "all" ? "All non-zero labels" : `Labels ${choice}`, choice));

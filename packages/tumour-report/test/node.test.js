@@ -415,6 +415,18 @@ test('analyze and CLI refuse multi-label BraTS masks without --mask-labels and m
     assert.equal(cliOut.status, 0, cliOut.stderr);
     const parsed = JSON.parse(cliOut.stdout.trim());
     assert.ok(Math.abs(parsed.totalVolumeMl - 0.016) < 1e-6);
+
+    const badCliOut = runBin([
+      t1cPath,
+      join(work, 'out-cli-bad-labels'),
+      '--mask', maskPath,
+      '--mask-labels', '1,3a',
+      '--skull-stripped',
+      '--no-mni',
+      '--offline',
+    ]);
+    assert.notEqual(badCliOut.status, 0);
+    assert.match(badCliOut.stderr, /3a/);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
