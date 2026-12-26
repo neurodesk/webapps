@@ -97,6 +97,77 @@ test('noddiModel refuses a single shell', () => {
   assert.throws(() => noddi.noddiModel(g.bvals, g.bvecs), /two or more non-zero b-value shells/);
 });
 
+test('single-shell b-values jittered around a multiple of 50 (745/750/755) form one shell and disable NODDI', () => {
+  const jit = scheme([745, 750, 755]);
+  const summary = noddi.describe(jit.bvals, jit.bvecs);
+  assert.deepEqual(summary.shells, [750]);
+  assert.deepEqual(summary.shellCounts, [30]);
+  assert.equal(summary.dtiError, null);
+  assert.equal(summary.dtiVolumes.length, 32);
+  assert.match(summary.noddiError, /two or more non-zero b-value shells/);
+  assert.throws(() => noddi.noddiModel(jit.bvals, jit.bvecs), /two or more non-zero b-value shells/);
+
+  // Ordinary multi-shell with jitter around 750 and 1500 remains two shells and enables NODDI.
+  const multiJit = scheme([745, 755, 1495, 1505]);
+  const two = noddi.describe(multiJit.bvals, multiJit.bvecs);
+  assert.deepEqual(two.shells, [750, 1500]);
+  assert.equal(two.noddiError, null);
+});
+
+test('describe agrees with dtiFit and noddiModel on kernel shell-rounding edge cases', () => {
+  const dirs = (n) => {
+    const x = [];
+    const y = [];
+    const z = [];
+    for (let i = 0; i < n; i++) {
+      const t = Math.PI * (1 + Math.sqrt(5)) * (i + 0.5);
+      const c = 1 - (((i * 7) % n) + 0.5) / n;
+      const s = Math.sqrt(1 - c * c);
+      x.push(s * Math.cos(t));
+      y.push(s * Math.sin(t));
+      z.push(c);
+    }
+    return [x, y, z];
+  };
+  const makeTable = (bvals) => ({ bvals, bvecs: dirs(bvals.length) });
+  const synth = (table) => Float32Array.from(
+    table.bvals,
+    (b, i) => 1000 * Math.exp(-b * (0.3e-3 + 1.4e-3 * table.bvecs[0][i] ** 2)) + 20,
+  );
+
+  // 1. 6 b0 + 5x1445 + 6x1450 + 5x1455: clustered as 16x b1450, but kernel rounds 1445->1400 (only 5 dirs) and refuses DTI.
+  const split1450 = makeTable([...Array(6).fill(0), ...Array(5).fill(1445), ...Array(6).fill(1450), ...Array(5).fill(1455)]);
+  const d1 = noddi.describe(split1450.bvals, split1450.bvecs);
+  assert.deepEqual(d1.shells, [1450]);
+  assert.deepEqual(d1.shellCounts, [16]);
+  assert.match(d1.dtiError, /This data has 5/);
+  assert.deepEqual(d1.dtiVolumes, []);
+  assert.throws(() => noddi.dtiFit(synth(split1450), 1, split1450.bvals, split1450.bvecs), /This data has 5/);
+
+  // 2. 5 b0 + 15x1000 + 15x1225 + 30x2500: kernel fits 35 volumes (rounding 1225->1200 <= 1200); describe().dtiVolumes matches.
+  const mid1225 = makeTable([...Array(5).fill(0), ...Array(15).fill(1000), ...Array(15).fill(1225), ...Array(30).fill(2500)]);
+  const d2 = noddi.describe(mid1225.bvals, mid1225.bvecs);
+  assert.equal(d2.dtiError, null);
+  assert.equal(d2.dtiVolumes.length, 35);
+  const baseSignal = synth(mid1225);
+  const sigKey = (m) => [m.FA[0], m.MD[0], m.S0[0]].map((v) => v.toPrecision(7)).join(',');
+  const ref = sigKey(noddi.dtiFit(baseSignal, 1, mid1225.bvals, mid1225.bvecs));
+  const actuallyUsed = [];
+  for (let v = 0; v < mid1225.bvals.length; v++) {
+    const perturbed = baseSignal.slice();
+    perturbed[v] *= 1.3;
+    if (sigKey(noddi.dtiFit(perturbed, 1, mid1225.bvals, mid1225.bvecs)) !== ref) actuallyUsed.push(v);
+  }
+  assert.deepEqual(d2.dtiVolumes, actuallyUsed);
+
+  // 3. 5 b0 + 15x955 + 15x1045: JS clusters two groups (gap 90 > 50) but kernel rounds both to 1000 and refuses NODDI.
+  const wide1000 = makeTable([...Array(5).fill(0), ...Array(15).fill(955), ...Array(15).fill(1045)]);
+  const d3 = noddi.describe(wide1000.bvals, wide1000.bvecs);
+  assert.deepEqual(d3.shells, [950, 1050]);
+  assert.equal(d3.noddiError, 'b950 and b1050 are closer than the kernel can separate and count as one shell; NODDI needs two.');
+  assert.throws(() => noddi.noddiModel(wide1000.bvals, wide1000.bvecs), /b950 and b1050 are closer than the kernel can separate/);
+});
+
 test('noddiModel fits a multi-shell voxel and skips masked voxels', () => {
   const g = scheme([700, 2800]);
   const values = signal(g, 1000, [1.7e-3, 0.3e-3, 0.3e-3]);

@@ -5,6 +5,48 @@
 /** Maps that `dtiFit` returns, in the order the module writes them. */
 export const DTI_MAPS = ['FA', 'MD', 'AD', 'RD', 'S0', 'V1x', 'V1y', 'V1z'];
 
+const B0_THRESHOLD = 50;
+const SHELL_TOLERANCE = 50;
+
+/**
+ * Clusters sorted non-zero b-values within `SHELL_TOLERANCE` (50 s/mm²) so jittered shells
+ * centred on multiples of 50 (such as 745/750/755) form one shell instead of splitting at a
+ * fixed 100 s/mm² rounding boundary.
+ */
+export function describeShells(bvals) {
+  const b0 = [];
+  const weighted = [];
+  for (let i = 0; i < bvals.length; i++) {
+    if (bvals[i] < B0_THRESHOLD) b0.push(i);
+    else weighted.push({ index: i, b: bvals[i] });
+  }
+  weighted.sort((a, b) => a.b - b.b);
+  const clusters = [];
+  for (const item of weighted) {
+    const last = clusters.at(-1);
+    if (last && item.b - last.meanB <= SHELL_TOLERANCE) {
+      last.indices.push(item.index);
+      last.sumB += item.b;
+      last.meanB = last.sumB / last.indices.length;
+    } else {
+      clusters.push({ indices: [item.index], sumB: item.b, meanB: item.b });
+    }
+  }
+  const shells = clusters.map((c) => Math.round(c.meanB / 50) * 50);
+  const shellCounts = clusters.map((c) => c.indices.length);
+
+  let noddiError = null;
+  if (!b0.length) {
+    noddiError = `NODDI needs a b0 volume (b < ${B0_THRESHOLD} s/mm²). This data has none.`;
+  } else if (shells.length === 0) {
+    noddiError = 'NODDI needs two or more non-zero b-value shells. This data has none.';
+  } else if (shells.length < 2) {
+    noddiError = `NODDI needs two or more non-zero b-value shells. This data has one (${shells[0]} s/mm²).`;
+  }
+
+  return { shells, shellCounts, noddiError };
+}
+
 /** @param source a Response, a Promise of one, an ArrayBuffer/TypedArray or a WebAssembly.Module */
 export async function loadNoddi(source) {
   const wasm = await instantiate(await source);
@@ -45,7 +87,22 @@ export async function loadNoddi(source) {
     const v = copyIn(g.bvecs);
     try {
       if (wasm.describe(b.ptr, v.ptr, g.n) !== 0) throw new Error(text());
-      return JSON.parse(text());
+      const kernel = JSON.parse(text());
+      const js = describeShells(Array.from(g.bvals));
+      let noddiError = js.noddiError;
+      if (!noddiError && kernel.noddiError) {
+        const names = js.shells.map((bVal) => `b${bVal}`);
+        const list = names.length > 2
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : names.join(' and ');
+        noddiError = `${list} are closer than the kernel can separate and count as one shell; NODDI needs two.`;
+      }
+      return {
+        ...kernel,
+        shells: js.shells,
+        shellCounts: js.shellCounts,
+        noddiError,
+      };
     } finally {
       b.free();
       v.free();
@@ -92,6 +149,8 @@ export async function loadNoddi(source) {
   function noddiModel(bvals, bvecs, { method = 'amico', directionFit = 'wls' } = {}) {
     if (!NODDI_METHODS.includes(method)) throw new Error('NODDI method is amico, dmipy or toolbox.');
     if (!AMICO_DIRECTION_FITS.includes(directionFit)) throw new Error('directionFit must be wls or ols.');
+    const table = describe(bvals, bvecs);
+    if (table.noddiError) throw new Error(table.noddiError);
     const prefix = method === 'amico' ? 'noddi' : method;
     const create = wasm[`${prefix}_new`];
     const fitModel = wasm[`${prefix}_fit`];

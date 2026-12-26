@@ -25,6 +25,7 @@ import {
   meanB0Data,
   SESSION,
   acqpRow,
+  assessCorrectionAlignment,
   classifyInputs,
   confoundsTsv,
   defaultSettings,
@@ -38,6 +39,7 @@ import {
   outputNames,
   preprocSidecar,
   readGradients,
+  runOptionalCheck,
   shorelineArgs,
 } from "./pipeline.js";
 import { renderMotionReport } from "./report.js";
@@ -174,7 +176,7 @@ function motionTab(visible) {
 
 function showReport() {
   if (!outputs) return;
-  renderMotionReport($("motionReport"), outputs.summary);
+  renderMotionReport($("motionReport"), outputs.summary, { warnings: outputs.warnings });
   hidePreview();
   $("motionReport").hidden = false;
   toolbar.contrast?.setAvailable(false);
@@ -260,7 +262,7 @@ async function loadFiles(filesPromise, signal) {
       const header = parseNiftiHeader(buffer);
       let frames = 1;
       for (let d = 4; d <= header.dims[0]; d++) frames *= Math.max(1, header.dims[d]);
-      read.push({ ...entry, buffer, frames, intent: header.intentCode });
+      read.push({ ...entry, buffer, frames, dims: [header.dims[1], header.dims[2], header.dims[3]], affine: header.affine, intent: header.intentCode });
     }
     // Every check before anything is committed: a refused selection leaves the loaded series as it was.
     const found = classifyInputs(read, { sameGrid: (entry, dwi) => entry !== dwi && sameNiftiGrid(entry.buffer, dwi.buffer, 0.01) });
@@ -329,6 +331,7 @@ async function loadFiles(filesPromise, signal) {
       meanB0,
       reverse,
       field,
+      ignoredDetails: found.ignoredDetails,
     };
     input = loaded;
     clearOutputs();
@@ -340,7 +343,13 @@ async function loadFiles(filesPromise, signal) {
     $("dropZone").classList.add("has-files");
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files } }));
     progress.setProgress(0);
-    status(`${input.name} loaded: ${series.volumes} volumes`);
+    for (const item of found.ignoredDetails) {
+      log.log(`Warning: ${item.name} not used (${item.reason})`, "warn");
+    }
+    const ignoredNote = found.ignoredDetails.length
+      ? ` · not used: ${found.ignoredDetails.map((item) => `${item.name} (${item.reason})`).join("; ")}`
+      : "";
+    status(`${input.name} loaded: ${series.volumes} volumes${ignoredNote}`);
   } catch (error) {
     if (!input) $("emptyState").hidden = false;
     progress.reset();
@@ -397,7 +406,7 @@ function applyOutlierDefault() {
 
 function renderInput() {
   const entered = { pe: $("phaseEncoding").value, readout: Number($("readoutTime").value), multiband: Number($("multiband").value) };
-  const lines = inputSummary({ name: input.name, series: input.series, reverse: input.reverse?.name, field: input.field?.name, entered });
+  const lines = inputSummary({ name: input.name, series: input.series, reverse: input.reverse?.name, field: input.field?.name, entered, ignoredDetails: input.ignoredDetails });
   $("inputInfo").hidden = false;
   ["fileInfo", "seriesInfo", "acquisitionInfo", "fieldInfo"].forEach((id, k) => {
     $(id).hidden = !lines[k];
@@ -528,12 +537,13 @@ async function correct(signal) {
     const movementRms = text("movement_rms");
     const outlierMap = text("outlier_map");
     const fieldUnits = field === "hz" && input.field.units !== "Hz" ? `${input.field.units}, divided by 2π to Hz` : null;
-    const sidecar = preprocSidecar({ input: { ...input.sidecar, PhaseEncodingDirection: pe, TotalReadoutTime: readout, MultibandAccelerationFactor: series.multiband }, settings, args, field, fieldUnits, threads, seconds, mask: maskSource, version: APP.version });
+    const dwiFile = new File([run.outputs[`${SESSION.out}.nii.gz`]], names.dwi, { type: "application/gzip" });
+    const sidecarInput = { ...input.sidecar, PhaseEncodingDirection: pe, TotalReadoutTime: readout, MultibandAccelerationFactor: series.multiband };
     const rows = {
-      dwi: { description: "Corrected series", file: new File([run.outputs[`${SESSION.out}.nii.gz`]], names.dwi, { type: "application/gzip" }) },
+      dwi: { description: "Corrected series", file: dwiFile },
       bval: { description: "b-values", file: textFile(text("bvals"), names.bval), viewable: false },
       bvec: { description: "Rotated b-vectors", file: textFile(text("rotated_bvecs"), names.bvec), viewable: false },
-      sidecar: { description: "Sidecar", file: textFile(`${JSON.stringify(sidecar, null, 2)}\n`, names.sidecar, "application/json"), viewable: false },
+      sidecar: { description: "Sidecar", file: null, viewable: false },
       confounds: { description: "Movement per volume", file: textFile(confoundsTsv({ parameters, movementRms, outlierMap }), names.confounds, "text/tab-separated-values"), viewable: false },
       ...(outlierMap ? { outliers: { description: "Outlier slices", file: textFile(outliersTsv(outlierMap, input.dims[2]), names.outliers, "text/tab-separated-values"), viewable: false } } : {}),
       mask: { description: "Brain mask (MindGrab)", file: new File([await gzipBytes(maskNifti)], names.mask, { type: "application/gzip" }) },
@@ -541,7 +551,7 @@ async function correct(signal) {
       ...(fieldSidecarFile ? { fieldSidecar: { description: "Field map JSON", file: fieldSidecarFile, viewable: false } } : {}),
       log: { description: "Log", file: textFile(text("log") ?? "", names.log), viewable: false },
     };
-    const corrected = readNiftiFrames(await decodeNiftiBuffer(await rows.dwi.file.arrayBuffer()));
+    const corrected = readNiftiFrames(await decodeNiftiBuffer(await dwiFile.arrayBuffer()));
     const correctedB0 = meanB0Data(corrected.data, voxels, corrected.frames, input.bvals);
     rows["mean-b0"] = {
       description: "Corrected mean b0",
@@ -549,7 +559,28 @@ async function correct(signal) {
     };
     controller.signal.throwIfAborted();
     const summary = motionSummary({ parameters, movementRms, outlierMap });
-    outputs = { rows, summary, names };
+    const alignmentWarnings = await runOptionalCheck(
+      controller.signal,
+      async () => {
+        const beforeData = readNiftiFrames(await decodeNiftiBuffer(await input.file.arrayBuffer())).data;
+        controller.signal.throwIfAborted();
+        const alignment = assessCorrectionAlignment({
+          before: beforeData,
+          after: corrected.data,
+          voxels,
+          frames: corrected.frames,
+          bvals: input.bvals,
+          mask: maskData,
+          summary,
+        });
+        for (const warning of alignment.warnings) log.log(`Warning: ${warning}`, "warn");
+        return alignment.warnings;
+      },
+      (checkError) => log.log(`Warning: alignment check could not run (${checkError?.message ?? checkError}).`, "warn"),
+    );
+    const sidecar = preprocSidecar({ input: sidecarInput, settings, args, field, fieldUnits, threads, seconds, mask: maskSource, version: APP.version, warnings: alignmentWarnings });
+    rows.sidecar.file = textFile(`${JSON.stringify(sidecar, null, 2)}\n`, names.sidecar, "application/json");
+    outputs = { rows, summary, warnings: alignmentWarnings, names };
     results.render(rows);
     // Not cancellable: the run is done, and the preview takes a moment.
     progress.begin("Making the before/after preview…", { cancellable: false });
@@ -566,7 +597,8 @@ async function correct(signal) {
     motionTab(true);
     const replaced = summary.reduce((sum, row) => sum + row.outlierSlices.length, 0);
     progress.end("Series corrected");
-    status(`Corrected in ${Math.round(seconds)} s on ${threads} thread${threads === 1 ? "" : "s"}; ${replaced} outlier slice${replaced === 1 ? "" : "s"} replaced`);
+    const warnSuffix = alignmentWarnings.length ? ` · warning: ${alignmentWarnings[0]}` : "";
+    status(`Corrected in ${Math.round(seconds)} s on ${threads} thread${threads === 1 ? "" : "s"}; ${replaced} outlier slice${replaced === 1 ? "" : "s"} replaced${warnSuffix}`);
     return {
       artifacts: Object.entries(rows).map(([role, row]) => ({ role, file: row.file })),
       provenance: sidecar.DwicorrectSettings,

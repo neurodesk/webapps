@@ -33,7 +33,7 @@ import priorManifest from "../../../models/sdc.manifest.json";
 import synb0Manifest from "../../../models/sdc-synb0.manifest.json";
 import { APP } from "./config.js";
 import { fieldSummaryText, missingAcquisition, selectBidsSyn, selectSynSeries, stageProgress, synb0Progress } from "./syn.js";
-import { b0Frames, chosenReadout, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, pairReadout, selectBidsPair, selectPair, seriesReadout, voxelSizes } from "./pipeline.js";
+import { b0Frames, chosenReadout, describeGridMismatch, fieldExecution, fieldProvenance, fieldSidecar, meanFrames, outputNames, pairReadout, selectBidsPair, selectPair, seriesReadout, voxelSizes } from "./pipeline.js";
 import { estimateField } from "./estimate.js";
 import { parsePepolarProgress, pepolarInput, pepolarOutputNames, pepolarProvenance, pepolarSidecar } from "./pepolar.js";
 import examples from "../examples.json";
@@ -186,7 +186,7 @@ async function loadFiles(filesPromise, signal, { ordered = false } = {}) {
     const [first, second] = inputs;
     // 0.01 mm: two series of one session can differ by float32 rounding of their affines.
     if (first.dims.join() !== second.dims.join() || !sameNiftiGrid(first.buffer, second.buffer, 0.01)) {
-      throw new Error(`The images are on different grids (${first.dims.join("×")} and ${second.dims.join("×")}); both must be in one space.`);
+      throw new Error(describeGridMismatch(first, second));
     }
     const timing = pairReadout(inputs.map((input) => input.sidecar), first.dims);
     if (timing.unequal && !isPepolar()) {
