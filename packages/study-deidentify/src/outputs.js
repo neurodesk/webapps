@@ -13,6 +13,17 @@ const ROI_SUFFIX = /_ROI(?:\d+|_\d+)?$/i;
 const TILT_SUFFIX = /_Tilt(?:_\d+)?$/i;
 const EQ_SUFFIX = /(?:_Tilt)?_Eq(?:_\d+)?$/i;
 
+function hasSidecarValue(value) {
+  if (value == null) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length > 0;
+  return true;
+}
+
+function hasSidecar(volume) {
+  return hasSidecarValue(volume?.json) || hasSidecarValue(volume?.sidecar);
+}
+
 /**
  * Filter dcm2niix companion outputs after all sidecars have been harvested:
  * - drop `_ROI` overlay masks when main image(s) exist (overlays may carry burned-in text)
@@ -40,20 +51,20 @@ export function selectExportVolumes(volumes, modality = 'MR') {
       const baseBySuffix = new Map();
       for (const v of active) {
         const suffix = v.suffix ?? '';
-        if (unambiguous.has(suffix) && (v.json != null || v.sidecar != null)) baseBySuffix.set(suffix, v);
+        if (unambiguous.has(suffix) && hasSidecar(v)) baseBySuffix.set(suffix, v);
       }
       active = active.flatMap(v => {
         const suffix = v.suffix ?? '';
         if (TILT_SUFFIX.test(suffix)) {
           const base = suffix.replace(TILT_SUFFIX, '');
           if (!unambiguous.has(base)) return [v];
-          const fallback = v.json == null && v.sidecar == null ? baseBySuffix.get(base) : null;
-          return [{
-            ...v,
-            suffix: base,
-            ...(fallback?.json != null ? { json: fallback.json } : {}),
-            ...(fallback?.sidecar != null ? { sidecar: fallback.sidecar } : {}),
-          }];
+          const fallback = !hasSidecar(v) ? baseBySuffix.get(base) : null;
+          const next = { ...v, suffix: base };
+          if (fallback) {
+            if (hasSidecarValue(fallback.json)) next.json = fallback.json;
+            if (hasSidecarValue(fallback.sidecar)) next.sidecar = fallback.sidecar;
+          }
+          return [next];
         }
         if (unambiguous.has(suffix)) return [];
         return [v];

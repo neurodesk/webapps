@@ -20,9 +20,9 @@ import {
   DATASET,
   anonymizeBidsTree,
   conversionOptions,
+  createAnonymizedLogRedactor,
   formatConversionError,
   hasBidsSubject,
-  redactLogUids,
   resultRows,
   selectInitialPreviewRow,
 } from "./config.js";
@@ -232,6 +232,8 @@ async function convertSession(files, options, signal) {
   progress.begin("Converting DICOM…");
   log.log(`dcm2niix ${files.length} files: ${JSON.stringify(options)}`);
   const bufferedDcm2niixLogs = [];
+  const inputNames = files.map((file) => file.name);
+  const fallbackRedactLog = createAnonymizedLogRedactor({ inputNames });
   try {
     // Run dcm2niix with -ba o (anonymize: false) so -f %H and the reproin-rs post-pass keep
     // the BIDS sub-/ses- hierarchy, then anonymize paths, sidecars, TSVs and logs afterwards.
@@ -247,22 +249,32 @@ async function convertSession(files, options, signal) {
     });
     let outputFiles = out.files;
     let unreadableSidecars = [];
+    let shortIdWarnings = [];
     let redactLine = (line) => line;
     if (options.anonymize) {
       const anonymized = await anonymizeBidsTree(out.files, {
         subject: options.subject,
         session: options.session,
+        inputNames,
       });
       outputFiles = anonymized.files;
       unreadableSidecars = anonymized.unreadableSidecars;
+      shortIdWarnings = anonymized.shortIdWarnings;
       redactLine = anonymized.redactLogLine;
       for (const line of bufferedDcm2niixLogs) log.log(redactLine(line));
+      bufferedDcm2niixLogs.length = 0;
     }
     for (const line of out.log ?? []) log.log(redactLine(line));
     for (const failure of out.failures ?? []) log.log(redactLine(JSON.stringify(failure)), "warning");
     if (out.fatal) throw new Error(`Post-pass failed: ${redactLine(typeof out.fatal === "string" ? out.fatal : JSON.stringify(out.fatal))}`);
     if (options.anonymize) {
       log.log("Anonymized BIDS labels, sidecars, NIfTI headers, tables and logs. Study folder names come from Study Description and are kept; check them before sharing.");
+    }
+    if (shortIdWarnings.length) {
+      log.log(
+        `Warning: short patient ID (< 4 characters) was not auto-stripped from free-text BIDS entities; check these files before sharing: ${shortIdWarnings.join(", ")}`,
+        "warning",
+      );
     }
     for (const badPath of unreadableSidecars) {
       log.log(`Warning: sidecar ${badPath} could not be parsed and was cleared.`, "warning");
@@ -278,6 +290,9 @@ async function convertSession(files, options, signal) {
     if (unreadableSidecars.length) {
       warnParts.push(`${unreadableSidecars.length} unreadable sidecar${unreadableSidecars.length === 1 ? "" : "s"} cleared`);
     }
+    if (shortIdWarnings.length) {
+      warnParts.push(`${shortIdWarnings.length} file${shortIdWarnings.length === 1 ? "" : "s"} need short-ID check`);
+    }
     const warn = warnParts.length ? ` · ${warnParts.join(" · ")}` : "";
     const hasSubject = hasBidsSubject(outputFiles);
     if (!hasSubject) {
@@ -287,7 +302,7 @@ async function convertSession(files, options, signal) {
       ? `BIDS dataset ready: ${outputFiles.size} files${warn}`
       : `Converted ${outputFiles.size} files · warning: no BIDS sub-* folder created${warn}`;
     progress.end(doneMessage);
-    log.log(`${doneMessage}, ${out.ops.length} operations`, hasSubject && !unreadableSidecars.length ? "info" : "warning");
+    log.log(`${doneMessage}, ${out.ops.length} operations`, hasSubject && !unreadableSidecars.length && !shortIdWarnings.length ? "info" : "warning");
     const firstStage = selectInitialPreviewRow(rows);
     if (firstStage && !controller.signal.aborted) {
       try {
@@ -299,14 +314,15 @@ async function convertSession(files, options, signal) {
     return { dataset, files: outputFiles };
   } catch (error) {
     if (options.anonymize && bufferedDcm2niixLogs.length) {
-      for (const line of bufferedDcm2niixLogs) log.log(redactLogUids(line));
+      for (const line of bufferedDcm2niixLogs) log.log(fallbackRedactLog(line));
+      bufferedDcm2niixLogs.length = 0;
     }
     const cancelled = controller.signal.aborted;
     const message = cancelled ? "Conversion cancelled" : formatConversionError(error);
     progress.end(message, { success: false });
     if (!cancelled) {
       $("statusText").classList.add("error");
-      log.log(options.anonymize ? redactLogUids(message) : message, "error");
+      log.log(options.anonymize ? fallbackRedactLog(message) : message, "error");
     }
     throw error;
   } finally {

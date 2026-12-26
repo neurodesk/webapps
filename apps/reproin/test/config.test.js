@@ -7,6 +7,7 @@ import { parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
 import {
   anonymizeBidsTree,
   conversionOptions,
+  createAnonymizedLogRedactor,
   formatConversionError,
   hasBidsSubject,
   resultRows,
@@ -225,4 +226,119 @@ test("formatConversionError maps WebAssembly traps to a readable message and kee
   assert.match(mapped, /could not decode this DICOM file/i);
   assert.doesNotMatch(mapped, /function signature mismatch/);
   assert.equal(formatConversionError(new Error("No DICOM files found")), "No DICOM files found");
+});
+
+test("anonymizeBidsTree strips provenance IDs and dates from free-text entities with collision disambiguation, preserves short IDs with warnings, rewrites Unknown stems first, and redacts input filenames in logs", async () => {
+  const niftiA = makeNiftiGz({ descrip: "TE=3;Time=134527.250" });
+  const niftiB = makeNiftiGz({ descrip: "TE=4;Time=134527.250" });
+  const niftiDwi = makeNiftiGz({ descrip: "TE=70;Time=134527.250" });
+  const niftiUnk = makeNiftiGz({ descrip: "TE=2;Time=134527.250" });
+
+  // Case 1: PatientID=PAT1234 and StudyDate=20220805 inside acq- entities, causing a collision
+  // between acq-PAT1234 and acq-20220805, plus companion bval/bvec, scans.tsv, IntendedFor,
+  // and an Unknown/ file containing both sub-pat1234 and the study date 20220805.
+  const tree = new Map([
+    [".reproin_provenance.tsv", new Blob([
+      "StudyInstanceUID\tPatientID\tStudyDate\tStudyTime\tProtocolName\tOutputStem\n"
+      + "1.2.840.9999.100\tPAT1234\t20220805\t134527\tanat-T1w_acq-PAT1234\tsub-PAT1234_acq-PAT1234_T1w\n"
+      + "1.2.840.9999.100\tPAT1234\t20220805\t134527\tanat-T1w_acq-20220805\tsub-PAT1234_acq-20220805_T1w\n",
+    ])],
+    ["sub-PAT1234/anat/sub-PAT1234_acq-PAT1234_run-01_T1w.nii.gz", new Blob([niftiA.gz])],
+    ["sub-PAT1234/anat/sub-PAT1234_acq-PAT1234_run-01_T1w.json", new Blob([JSON.stringify({ Modality: "MR", RepetitionTime: 2.3 })])],
+    ["sub-PAT1234/anat/sub-PAT1234_acq-20220805_run-01_T1w.nii.gz", new Blob([niftiB.gz])],
+    ["sub-PAT1234/anat/sub-PAT1234_acq-20220805_run-01_T1w.json", new Blob([JSON.stringify({ Modality: "MR", RepetitionTime: 2.5 })])],
+    ["sub-PAT1234/dwi/sub-PAT1234_acq-dir20220805_dwi.nii.gz", new Blob([niftiDwi.gz])],
+    ["sub-PAT1234/dwi/sub-PAT1234_acq-dir20220805_dwi.json", new Blob([JSON.stringify({ Modality: "MR" })])],
+    ["sub-PAT1234/dwi/sub-PAT1234_acq-dir20220805_dwi.bval", new Blob(["0 1000\n"])],
+    ["sub-PAT1234/dwi/sub-PAT1234_acq-dir20220805_dwi.bvec", new Blob(["0 1\n0 0\n0 0\n"])],
+    ["sub-PAT1234/fmap/sub-PAT1234_epi.json", new Blob([JSON.stringify({
+      Modality: "MR",
+      IntendedFor: [
+        "anat/sub-PAT1234_acq-PAT1234_run-01_T1w.nii.gz",
+        "anat/sub-PAT1234_acq-20220805_run-01_T1w.nii.gz",
+        "dwi/sub-PAT1234_acq-dir20220805_dwi.nii.gz",
+      ],
+    })])],
+    ["sub-PAT1234/sub-PAT1234_scans.tsv", new Blob([
+      "filename\tacq_time\n"
+      + "anat/sub-PAT1234_acq-PAT1234_run-01_T1w.nii.gz\t2022-08-05T13:45:27\n"
+      + "anat/sub-PAT1234_acq-20220805_run-01_T1w.nii.gz\t2022-08-05T13:46:27\n"
+      + "dwi/sub-PAT1234_acq-dir20220805_dwi.nii.gz\t2022-08-05T13:47:27\n",
+    ])],
+    ["Unknown/1_localizer_sub-PAT1234_20220805.nii.gz", new Blob([niftiUnk.gz])],
+    ["Unknown/1_localizer_sub-PAT1234_20220805.json", new Blob([JSON.stringify({ Modality: "MR" })])],
+    [".bidsignore", new Blob(["Unknown/1_localizer_sub-PAT1234_20220805.nii.gz\nUnknown/1_localizer_sub-PAT1234_20220805.json\n"])],
+  ]);
+
+  const res = await anonymizeBidsTree(tree, { inputNames: ["Smith_Alice2.dcm"] });
+  assert.deepEqual(res.shortIdWarnings, []);
+  // Both colliding T1w scans survive under distinct BIDS names with paired JSONs, and run-01 / T1w stay intact.
+  assert.equal(res.files.has("sub-01/anat/sub-01_acq-anon_run-01_T1w.nii.gz"), true);
+  assert.equal(res.files.has("sub-01/anat/sub-01_acq-anon_run-01_T1w.json"), true);
+  assert.equal(res.files.has("sub-01/anat/sub-01_acq-anon2_run-01_T1w.nii.gz"), true);
+  assert.equal(res.files.has("sub-01/anat/sub-01_acq-anon2_run-01_T1w.json"), true);
+  // All 4 DWI companions share the exact same rewritten stem.
+  for (const ext of [".nii.gz", ".json", ".bval", ".bvec"]) {
+    assert.equal(res.files.has(`sub-01/dwi/sub-01_acq-dir_dwi${ext}`), true, `missing dwi${ext}`);
+  }
+  // Unknown/ stem was rewritten BEFORE sub- rewriting so the date is gone from paths and .bidsignore.
+  assert.equal(res.files.has("Unknown/series-01.nii.gz"), true);
+  assert.equal(res.files.has("Unknown/series-01.json"), true);
+  assert.equal(await res.files.get(".bidsignore").text(), "Unknown/series-01.nii.gz\nUnknown/series-01.json\n");
+
+  const scansText = await res.files.get("sub-01/sub-01_scans.tsv").text();
+  assert.match(scansText, /anat\/sub-01_acq-anon_run-01_T1w\.nii\.gz\tn\/a/);
+  assert.match(scansText, /anat\/sub-01_acq-anon2_run-01_T1w\.nii\.gz\tn\/a/);
+  assert.match(scansText, /dwi\/sub-01_acq-dir_dwi\.nii\.gz\tn\/a/);
+
+  const fmapJson = JSON.parse(await res.files.get("sub-01/fmap/sub-01_epi.json").text());
+  assert.deepEqual(fmapJson.IntendedFor, [
+    "anat/sub-01_acq-anon2_run-01_T1w.nii.gz",
+    "anat/sub-01_acq-anon_run-01_T1w.nii.gz",
+    "dwi/sub-01_acq-dir_dwi.nii.gz",
+  ]);
+
+  // Verify neither PAT1234 nor 20220805 survives anywhere in paths or decompressed bytes.
+  for (const [path, blob] of res.files) {
+    const rawBytes = Buffer.from(await blob.arrayBuffer());
+    const body = (path.endsWith(".gz") ? gunzipSync(rawBytes) : rawBytes).toString("latin1").toLowerCase();
+    for (const needle of ["pat1234", "20220805"]) {
+      assert.equal(path.toLowerCase().includes(needle), false, `path ${path} leaked ${needle}`);
+      assert.equal(body.includes(needle), false, `file ${path} leaked ${needle}`);
+    }
+  }
+
+  // Case 2: Short PatientID "01" does not alter run-01 or sub-01, and flags only free-text matches.
+  const short01Tree = new Map([
+    [".reproin_provenance.tsv", new Blob(["StudyInstanceUID\tPatientID\n1.2.3.4\t01\n"])],
+    ["sub-01/anat/sub-01_run-01_T1w.json", new Blob([JSON.stringify({ Modality: "MR" })])],
+    ["sub-01/anat/sub-01_acq-scan01_T1w.json", new Blob([JSON.stringify({ Modality: "MR" })])],
+  ]);
+  const short01 = await anonymizeBidsTree(short01Tree);
+  assert.equal(short01.files.has("sub-01/anat/sub-01_run-01_T1w.json"), true);
+  assert.equal(short01.files.has("sub-01/anat/sub-01_acq-scan01_T1w.json"), true);
+  assert.deepEqual(short01.shortIdWarnings, ["sub-01/anat/sub-01_acq-scan01_T1w.json"]);
+
+  // Case 3: Short PatientID "T1" never alters T1w suffix or acq-T1mprage, and warns only on the free-text entity.
+  const shortT1Tree = new Map([
+    [".reproin_provenance.tsv", new Blob(["StudyInstanceUID\tPatientID\n1.2.3.5\tT1\n"])],
+    ["sub-T1/anat/sub-T1_T1w.json", new Blob([JSON.stringify({ Modality: "MR" })])],
+    ["sub-T1/anat/sub-T1_acq-T1mprage_T1w.json", new Blob([JSON.stringify({ Modality: "MR" })])],
+  ]);
+  const shortT1 = await anonymizeBidsTree(shortT1Tree);
+  assert.equal(shortT1.files.has("sub-01/anat/sub-01_T1w.json"), true);
+  assert.equal(shortT1.files.has("sub-01/anat/sub-01_acq-T1mprage_T1w.json"), true);
+  assert.deepEqual(shortT1.shortIdWarnings, ["sub-01/anat/sub-01_acq-T1mprage_T1w.json"]);
+
+  // Case 4: Both normal and failure-path log redactors scrub /input/<filename> and raw filenames.
+  const warnLine = "Warning: File not large enough to store image data: /input/Smith_Alice2.dcm (Smith_Alice2.dcm)";
+  const redactedNormal = res.redactLogLine(warnLine);
+  assert.equal(redactedNormal.includes("Smith_Alice2"), false, redactedNormal);
+  assert.match(redactedNormal, /\/input\/\(anonymized\)/);
+
+  const fallbackRedactor = createAnonymizedLogRedactor({ inputNames: ["Smith_Alice2.dcm"] });
+  const redactedFail = fallbackRedactor(`${warnLine} 1.2.840.9999.7719.5`);
+  assert.equal(redactedFail.includes("Smith_Alice2"), false, redactedFail);
+  assert.equal(redactedFail.includes("1.2.840.9999.7719.5"), false, redactedFail);
+  assert.match(redactedFail, /\/input\/\(anonymized\)/);
 });

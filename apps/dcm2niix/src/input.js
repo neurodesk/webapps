@@ -110,8 +110,9 @@ export async function examinationFiles(files, { signal } = {}) {
     }
     let map;
     let complete;
+    let truncated;
     try {
-      ({ map, complete } = await parseDicomHeader(prefix));
+      ({ map, complete, truncated } = await parseDicomHeader(prefix));
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw error;
       skipped++;
@@ -122,7 +123,15 @@ export async function examinationFiles(files, { signal } = {}) {
     if (!map.has(0x00280010) || !map.has(0x00280011)) {
       if (!complete && file.size > HEADER_BYTES) throw new Error('A DICOM header exceeds the supported 8 MiB prefix.');
       skipped++;
-      skippedDetails.push({ path: displayPath(file), reason: 'no image pixel rows or columns', kind: 'non-dicom' });
+      // Incomplete/truncated headers or MR image headers cut before Rows/Columns are unreadable;
+      // complete non-image DICOM objects (DICOMDIR, SR, Presentation State) stay non-dicom.
+      const modality = text(map, 0x00080060);
+      if (truncated || map.size === 0 || modality === 'MR') {
+        unreadableCount++;
+        skippedDetails.push({ path: displayPath(file), reason: 'truncated or unreadable DICOM header', kind: 'unreadable' });
+      } else {
+        skippedDetails.push({ path: displayPath(file), reason: 'no image pixel rows or columns', kind: 'non-dicom' });
+      }
       continue;
     }
     const modality = text(map, 0x00080060);

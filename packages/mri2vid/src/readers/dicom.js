@@ -311,7 +311,7 @@ export function parseDicom(arrayBuffer, { headerOnly = false } = {}) {
 // VR values starting with an item tag as sequences. complete is false when the buffer ended
 // before the pixel data; headerBytes is the file offset of the pixel data, null when unknown.
 export async function parseDicomHeader(arrayBuffer, { vrOf, probeSequences = false } = {}) {
-  const { meta, dataStart, transferSyntax } = parseFileMeta(arrayBuffer);
+  const { meta, dataStart, transferSyntax, truncated: metaTruncated } = parseFileMeta(arrayBuffer);
   const deflated = transferSyntax === TS_DEFLATED_LE;
   const bytes = deflated ? await inflateDataset(meta.bytes, dataStart) : meta.bytes;
   const view = deflated ? new DataView(bytes.buffer) : meta.view;
@@ -320,7 +320,8 @@ export async function parseDicomHeader(arrayBuffer, { vrOf, probeSequences = fal
   const ctx = { view, bytes, implicitVR, littleEndian, vrOf, probeSequences, header: true };
   const { map, stop, next } = parseDataset(ctx, dataStart, bytes.length, { topLevel: true });
   const complete = stop === 'pixels';
-  return { meta: meta.map, map, transferSyntax, implicitVR, littleEndian, complete, headerBytes: complete && !deflated ? next : null };
+  const truncated = Boolean(metaTruncated || stop === 'truncated');
+  return { meta: meta.map, map, transferSyntax, implicitVR, littleEndian, complete, truncated, headerBytes: complete && !deflated ? next : null };
 }
 
 // Inflating stops here: a prefix of highly compressed pixels could expand without bound.
@@ -370,9 +371,9 @@ function parseFileMeta(arrayBuffer) {
     return { meta: { map: new Map(), view, bytes }, dataStart: 0, transferSyntax: explicitVR ? TS_EXPLICIT_LE : TS_IMPLICIT_LE };
   }
   const ctx = { view, bytes, implicitVR: false, littleEndian: true };
-  const { map, next } = parseDataset(ctx, hasPreamble ? 132 : 0, bytes.length, { stopGroupAbove: 0x0002 });
+  const { map, next, stop } = parseDataset(ctx, hasPreamble ? 132 : 0, bytes.length, { stopGroupAbove: 0x0002 });
   const transferSyntax = map.get(T.TransferSyntaxUID)?.str ?? TS_EXPLICIT_LE;
-  return { meta: { map, view, bytes }, dataStart: next, transferSyntax };
+  return { meta: { map, view, bytes }, dataStart: next, transferSyntax, truncated: stop === 'truncated' };
 }
 
 // ---- accessors ----
