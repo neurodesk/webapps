@@ -1,12 +1,12 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-const ANALYTICS_HOST = /(?:cloudflareinsights|googletagmanager|google-analytics|analytics\.google)/i;
-const SCRIPT_SRC_ATTR = /\bsrc=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
-const APP_SHELL_ATTR = /\bdata-neurodesk-app-shell(?=[\s=>])/i;
-const GA4_META_NAME_ATTR = /\bname=(?:"neurodesk-ga4-measurement-id"|'neurodesk-ga4-measurement-id')/i;
-const GA4_MEASUREMENT_ID_ATTR = /\s+data-ga4-measurement-id=(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-const ANALYTICS_HREF_ATTR = /\bdata-analytics-href=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const ANALYTICS_HOSTS = [
+  'googletagmanager.com',
+  'google-analytics.com',
+  'analytics.google.com',
+  'cloudflareinsights.com',
+];
 const TAG_NAME_BOUNDARY = /[\s/>]/;
 
 export function disabledAnalyticsModule(reason = 'offline') {
@@ -25,6 +25,26 @@ export function disabledAnalyticsModule(reason = 'offline') {
   ].join('\n');
 }
 
+function decodeHtmlEntities(value) {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (full, entity) => {
+    const lower = entity.toLowerCase();
+    if (lower === 'amp') return '&';
+    if (lower === 'lt') return '<';
+    if (lower === 'gt') return '>';
+    if (lower === 'quot') return '"';
+    if (lower === 'apos') return "'";
+    if (lower.startsWith('#x')) {
+      const code = Number.parseInt(lower.slice(2), 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    if (lower.startsWith('#')) {
+      const code = Number.parseInt(lower.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    return full;
+  });
+}
+
 function findTagEnd(html, from) {
   let quote = '';
   for (let i = from; i < html.length; i += 1) {
@@ -38,6 +58,83 @@ function findTagEnd(html, from) {
     }
   }
   return -1;
+}
+
+function parseOpenTagAttributes(openTag) {
+  const attrs = [];
+  let i = 1;
+  while (i < openTag.length && !TAG_NAME_BOUNDARY.test(openTag[i])) i += 1;
+  while (i < openTag.length) {
+    const rawStart = i;
+    while (i < openTag.length && /[\s/]/.test(openTag[i])) i += 1;
+    if (i >= openTag.length || openTag[i] === '>') break;
+    const nameStart = i;
+    while (i < openTag.length && !/[\s=/>]/.test(openTag[i])) i += 1;
+    const name = openTag.slice(nameStart, i).toLowerCase();
+    while (i < openTag.length && /\s/.test(openTag[i])) i += 1;
+    let value = '';
+    if (openTag[i] === '=') {
+      i += 1;
+      while (i < openTag.length && /\s/.test(openTag[i])) i += 1;
+      if (openTag[i] === '"' || openTag[i] === "'") {
+        const quote = openTag[i];
+        i += 1;
+        const valStart = i;
+        while (i < openTag.length && openTag[i] !== quote) i += 1;
+        value = openTag.slice(valStart, i);
+        if (openTag[i] === quote) i += 1;
+      } else {
+        const valStart = i;
+        while (i < openTag.length && !/[\s>]/.test(openTag[i])) i += 1;
+        value = openTag.slice(valStart, i);
+      }
+    }
+    attrs.push({ name, value, rawStart, end: i });
+  }
+  return attrs;
+}
+
+function stripOpenTagAttribute(openTag, attrName) {
+  const attrs = parseOpenTagAttributes(openTag).filter((attr) => attr.name === attrName);
+  if (attrs.length === 0) return openTag;
+  let next = '';
+  let cursor = 0;
+  for (const attr of attrs) {
+    next += openTag.slice(cursor, attr.rawStart);
+    cursor = attr.end;
+  }
+  return next + openTag.slice(cursor);
+}
+
+function isAnalyticsHostname(hostname) {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  return ANALYTICS_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
+function isExternalAnalyticsUrl(rawSrc, baseHref = null) {
+  const src = decodeHtmlEntities(rawSrc).trim();
+  if (!src) return false;
+  let candidate = null;
+  if (src.startsWith('//')) {
+    candidate = `https:${src}`;
+  } else if (/^https?:/i.test(src)) {
+    candidate = src;
+  } else if (baseHref) {
+    const cleanBase = decodeHtmlEntities(baseHref).trim();
+    if (cleanBase.startsWith('//') || /^https?:/i.test(cleanBase)) {
+      try {
+        candidate = new URL(src, cleanBase.startsWith('//') ? `https:${cleanBase}` : cleanBase).href;
+      } catch {
+        return false;
+      }
+    }
+  }
+  if (!candidate) return false;
+  try {
+    return isAnalyticsHostname(new URL(candidate).hostname);
+  } catch {
+    return false;
+  }
 }
 
 function findScriptElements(html) {
@@ -83,8 +180,9 @@ function findScriptElements(html) {
   return elements;
 }
 
-function findMetaElements(html) {
+function findVoidElements(html, tagName) {
   const lower = html.toLowerCase();
+  const prefix = `<${tagName}`;
   const elements = [];
   let i = 0;
   while (i < html.length) {
@@ -96,11 +194,11 @@ function findMetaElements(html) {
       i = commentEnd + 3;
       continue;
     }
-    if (!lower.startsWith('<meta', lt) || (html[lt + 5] && !TAG_NAME_BOUNDARY.test(html[lt + 5]))) {
+    if (!lower.startsWith(prefix, lt) || (html[lt + prefix.length] && !TAG_NAME_BOUNDARY.test(html[lt + prefix.length]))) {
       i = lt + 1;
       continue;
     }
-    const tagEnd = findTagEnd(html, lt + 5);
+    const tagEnd = findTagEnd(html, lt + prefix.length);
     if (tagEnd < 0) break;
     let lineStart = lt;
     while (lineStart > 0 && (html[lineStart - 1] === ' ' || html[lineStart - 1] === '\t')) {
@@ -115,24 +213,31 @@ function findMetaElements(html) {
   return elements;
 }
 
-function isExternalAnalyticsOpenTag(openTag) {
-  const srcMatch = openTag.match(SCRIPT_SRC_ATTR);
-  const src = srcMatch ? (srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? '') : '';
-  return ANALYTICS_HOST.test(src);
+function firstDocumentBaseHref(html) {
+  for (const base of findVoidElements(html, 'base')) {
+    const tag = html.slice(base.start, base.end);
+    const hrefAttr = parseOpenTagAttributes(tag).find((attr) => attr.name === 'href');
+    if (hrefAttr) return hrefAttr.value;
+  }
+  return null;
 }
 
 function stripAnalyticsPass(html) {
+  const baseHref = firstDocumentBaseHref(html);
   let next = '';
   let cursor = 0;
   for (const element of findScriptElements(html)) {
     const openTag = html.slice(element.start, element.openEnd);
-    if (!element.openOnly && isExternalAnalyticsOpenTag(openTag)) {
+    const attrs = parseOpenTagAttributes(openTag);
+    const isExternalAnalytics = !element.openOnly
+      && attrs.some((attr) => attr.name === 'src' && isExternalAnalyticsUrl(attr.value, baseHref));
+    if (isExternalAnalytics) {
       next += html.slice(cursor, element.start);
       cursor = element.end;
       continue;
     }
-    if (APP_SHELL_ATTR.test(openTag)) {
-      const stripped = openTag.replace(GA4_MEASUREMENT_ID_ATTR, '');
+    if (attrs.some((attr) => attr.name === 'data-neurodesk-app-shell')) {
+      const stripped = stripOpenTagAttribute(openTag, 'data-ga4-measurement-id');
       if (stripped !== openTag) {
         next += html.slice(cursor, element.start) + stripped;
         cursor = element.openEnd;
@@ -143,9 +248,12 @@ function stripAnalyticsPass(html) {
 
   next = '';
   cursor = 0;
-  for (const meta of findMetaElements(afterScripts)) {
+  for (const meta of findVoidElements(afterScripts, 'meta')) {
     const tag = afterScripts.slice(meta.start, meta.end);
-    if (!GA4_META_NAME_ATTR.test(tag)) continue;
+    const nameAttr = parseOpenTagAttributes(tag).find((attr) => attr.name === 'name');
+    if (!nameAttr || decodeHtmlEntities(nameAttr.value).trim().toLowerCase() !== 'neurodesk-ga4-measurement-id') {
+      continue;
+    }
     next += afterScripts.slice(cursor, meta.lineStart);
     cursor = meta.afterEnd;
   }
@@ -161,11 +269,107 @@ export function stripAnalyticsFromHtml(html) {
   }
 }
 
+function isWithinRoot(root, candidate) {
+  const rel = relative(root, candidate);
+  return Boolean(rel) && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+function resolveShellAnalyticsTarget({ root, htmlPath, href, baseHref }) {
+  const label = relative(root, htmlPath);
+  const decodedHref = decodeHtmlEntities(href).trim();
+  const cleanHref = decodedHref.split(/[?#]/)[0];
+  if (
+    !cleanHref
+    || /^[a-z][a-z0-9+.-]*:/i.test(decodedHref)
+    || decodedHref.startsWith('//')
+    || decodedHref.startsWith('/')
+    || cleanHref.includes('\\')
+  ) {
+    throw new Error(`${label}: unsupported data-analytics-href "${href}"`);
+  }
+
+  if (baseHref === null) {
+    const target = resolve(dirname(htmlPath), cleanHref);
+    if (!isWithinRoot(root, target)) {
+      throw new Error(`${label}: data-analytics-href "${href}" escapes ${root}`);
+    }
+    return target;
+  }
+
+  const decodedBase = decodeHtmlEntities(baseHref).trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(decodedBase) || decodedBase.startsWith('//') || decodedBase.includes('\\')) {
+    throw new Error(`${label}: unsupported <base href="${baseHref}"> for data-analytics-href "${href}"`);
+  }
+
+  const cleanBase = decodedBase.split(/[?#]/)[0];
+  if (!cleanBase) {
+    const target = resolve(dirname(htmlPath), cleanHref);
+    if (!isWithinRoot(root, target)) {
+      throw new Error(`${label}: data-analytics-href "${href}" escapes ${root}`);
+    }
+    return target;
+  }
+
+  if (!cleanBase.startsWith('/')) {
+    const resolvedBase = resolve(dirname(htmlPath), cleanBase);
+    const baseDir = cleanBase.endsWith('/') ? resolvedBase : dirname(resolvedBase);
+    if (baseDir !== root && !isWithinRoot(root, baseDir)) {
+      throw new Error(`${label}: <base href="${baseHref}"> escapes ${root}`);
+    }
+    const target = resolve(baseDir, cleanHref);
+    if (!isWithinRoot(root, target)) {
+      throw new Error(`${label}: data-analytics-href "${href}" with <base href="${baseHref}"> escapes ${root}`);
+    }
+    return target;
+  }
+
+  // Root-relative <base href="/..."> (e.g. DICOMpare's <base href="/dicompare/">).
+  let decodedBasePath;
+  try {
+    decodedBasePath = decodeURIComponent(cleanBase);
+  } catch {
+    throw new Error(`${label}: malformed <base href="${baseHref}">`);
+  }
+  if (cleanBase.split('/').includes('..') || decodedBasePath.split('/').includes('..')) {
+    throw new Error(`${label}: unsupported <base href="${baseHref}"> containing parent traversal`);
+  }
+  const baseUrl = new URL(decodedBase, 'https://bundle.invalid/');
+  const resolvedUrl = new URL(decodedHref, baseUrl);
+  const baseDirPath = baseUrl.pathname.endsWith('/')
+    ? baseUrl.pathname
+    : baseUrl.pathname.slice(0, baseUrl.pathname.lastIndexOf('/') + 1);
+  const htmlRelDir = relative(root, dirname(htmlPath)).split(sep).filter(Boolean).join('/');
+  const htmlDirPath = htmlRelDir ? `/${htmlRelDir}/` : '/';
+
+  // Multi-app site (e.g. desktop suite site/dicompare/index.html with base "/dicompare/")
+  // or root-mounted bundle (base "/"): resolve relative to bundle root.
+  if (baseDirPath === htmlDirPath) {
+    const target = resolve(root, decodeURIComponent(resolvedUrl.pathname.slice(1)));
+    if (!isWithinRoot(root, target)) {
+      throw new Error(`${label}: data-analytics-href "${href}" with <base href="${baseHref}"> escapes ${root}`);
+    }
+    return target;
+  }
+
+  // Standalone single-app bundle mounted at a subpath (e.g. apps/dicompare/dist/index.html
+  // with <base href="/dicompare/">): the resolved analytics URL must stay inside that mount.
+  if (!htmlRelDir && resolvedUrl.pathname.startsWith(baseDirPath)) {
+    const relWithinMount = decodeURIComponent(resolvedUrl.pathname.slice(baseDirPath.length));
+    const target = resolve(root, relWithinMount);
+    if (!isWithinRoot(root, target)) {
+      throw new Error(`${label}: data-analytics-href "${href}" with <base href="${baseHref}"> escapes ${root}`);
+    }
+    return target;
+  }
+
+  throw new Error(`${label}: data-analytics-href "${href}" with <base href="${baseHref}"> resolves outside the bundle`);
+}
+
 /**
  * Replaces every `analytics.js` under `directory` with a no-op module and strips
  * external analytics script tags and GA4 measurement ids from HTML files.
- * Verifies that every app shell `data-analytics-href` resolves to a stubbed
- * `analytics.js` inside `directory`.
+ * Verifies that every app shell `data-analytics-href` resolves (respecting any
+ * document `<base href>`) to a stubbed `analytics.js` inside `directory`.
  */
 export async function disableAnalytics(directory, { reason = 'offline', requireAnalyticsFile = false } = {}) {
   const root = resolve(directory);
@@ -190,14 +394,16 @@ export async function disableAnalytics(directory, { reason = 'offline', requireA
         htmlFiles += 1;
         const html = await readFile(path, 'utf8');
         const updated = stripAnalyticsFromHtml(html);
+        const baseHref = firstDocumentBaseHref(updated);
         for (const element of findScriptElements(updated)) {
           const openTag = updated.slice(element.start, element.openEnd);
-          if (!APP_SHELL_ATTR.test(openTag)) continue;
-          const match = openTag.match(ANALYTICS_HREF_ATTR);
-          if (!match) {
+          const attrs = parseOpenTagAttributes(openTag);
+          if (!attrs.some((attr) => attr.name === 'data-neurodesk-app-shell')) continue;
+          const hrefAttr = attrs.find((attr) => attr.name === 'data-analytics-href');
+          if (!hrefAttr) {
             throw new Error(`${relative(root, path)}: app shell script tag is missing data-analytics-href`);
           }
-          shellAnalyticsRefs.push({ htmlPath: path, href: match[1] ?? match[2] ?? match[3] ?? '' });
+          shellAnalyticsRefs.push({ htmlPath: path, href: hrefAttr.value, baseHref });
         }
         if (updated !== html) {
           await writeFile(path, updated);
@@ -216,15 +422,12 @@ export async function disableAnalytics(directory, { reason = 'offline', requireA
     throw new Error(`No analytics.js found under ${root}`);
   }
 
-  for (const { htmlPath, href } of shellAnalyticsRefs) {
-    const cleanHref = href.split(/[?#]/)[0];
-    if (!cleanHref || /^[a-z][a-z0-9+.-]*:/i.test(cleanHref) || cleanHref.startsWith('//') || cleanHref.startsWith('/')) {
-      throw new Error(`${relative(root, htmlPath)}: unsupported data-analytics-href "${href}"`);
-    }
-    const resolvedTarget = resolve(dirname(htmlPath), cleanHref);
-    const rel = relative(root, resolvedTarget);
-    if (!rel || rel.startsWith('..') || isAbsolute(rel) || !stubbedAnalytics.has(resolvedTarget)) {
-      throw new Error(`${relative(root, htmlPath)}: data-analytics-href "${href}" does not resolve to a disabled analytics.js inside ${root}`);
+  for (const ref of shellAnalyticsRefs) {
+    const resolvedTarget = resolveShellAnalyticsTarget({ root, ...ref });
+    if (!stubbedAnalytics.has(resolvedTarget)) {
+      throw new Error(
+        `${relative(root, ref.htmlPath)}: data-analytics-href "${ref.href}" does not resolve to a disabled analytics.js inside ${root}`,
+      );
     }
   }
 

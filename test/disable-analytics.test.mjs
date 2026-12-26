@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { JSDOM } from 'jsdom';
 import { appInformationPayload, loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { applyAppTheme } from '../scripts/lib/app-theme-dist.mjs';
 import { findApp, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
@@ -182,17 +183,21 @@ test('disableAnalytics strips external analytics tags and rejects unstubbed or e
   await put(bundle, 'analytics.js', 'export function initAnalytics() { throw new Error("should be replaced"); }');
   await put(bundle, 'index.html', [
     '<!doctype html><html><head>',
-    '  <meta name="neurodesk-ga4-measurement-id" content="G-4Z9774J59Y">',
+    '  <meta name = "neurodesk-ga4-measurement-id" content="G-4Z9774J59Y">',
     '  <script async src="https://www.googletagmanager.com/gtag/js?id=G-4Z9774J59Y"></script>',
+    '  <script src = "https://www.googletagmanager.com/gtag/js"></script>',
+    '  <script data-src="local" src="https://static.cloudflareinsights.com/beacon.min.js"></script>',
     '  <script src="https://www.googletagmanager.com/gtag/js?id=G-4Z9774J59Y"></script\t\n bar>',
     '  <scr<script src="https://www.googletagmanager.com/gtag/js?id=G-4Z9774J59Y"></script>ipt src="https://www.googletagmanager.com/gtag/js?id=G-4Z9774J59Y"></script>',
     '  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=\'{"token":"x"}\'></script>',
-    '  <script type="module" src="./app.js"></script>',
+    '  <script type="module" src="./app.js?ref=google-analytics"></script>',
+    '  <script data-src="https://www.googletagmanager.com/gtag/js" src="./local.js"></script>',
     '</head><body></body></html>',
   ].join('\n'));
   await put(bundle, 'nested/page.html', [
     '<!doctype html><html><head>',
-    '  <script type="module" src="../app-shell.js" data-neurodesk-app-shell data-ga4-measurement-id="G-4Z9774J59Y" data-analytics-href="../analytics.js"></script>',
+    '  <base href="/nested/" />',
+    '  <script type="module" src="../app-shell.js" data-neurodesk-app-shell data-ga4-measurement-id = "G-4Z9774J59Y" data-analytics-href="../analytics.js"></script>',
     '</head><body></body></html>',
   ].join('\n'));
 
@@ -200,12 +205,28 @@ test('disableAnalytics strips external analytics tags and rejects unstubbed or e
   assert.deepEqual(summary, { analyticsFiles: 1, htmlFiles: 2, strippedHtmlFiles: 2 });
 
   const rootHtml = await readFile(join(bundle, 'index.html'), 'utf8');
-  assert.doesNotMatch(rootHtml, /googletagmanager|cloudflareinsights|neurodesk-ga4-measurement-id|G-4Z9774J59Y/i);
-  assert.match(rootHtml, /<script type="module" src="\.\/app\.js"><\/script>/);
+  assert.doesNotMatch(rootHtml, /neurodesk-ga4-measurement-id|G-4Z9774J59Y|cloudflareinsights/i);
+  const rootScripts = [...new JSDOM(rootHtml).window.document.querySelectorAll('script')].map((el) => el.getAttribute('src'));
+  assert.deepEqual(rootScripts, ['./app.js?ref=google-analytics', './local.js']);
+  assert.match(rootHtml, /<script data-src="https:\/\/www\.googletagmanager\.com\/gtag\/js" src="\.\/local\.js"><\/script>/);
 
   const nestedHtml = await readFile(join(bundle, 'nested/page.html'), 'utf8');
   assert.doesNotMatch(nestedHtml, /data-ga4-measurement-id|G-4Z9774J59Y/i);
   assert.match(nestedHtml, /data-analytics-href="\.\.\/analytics\.js"/);
+
+  // Standalone single-app bundle mounted at a subpath (like dicompare's <base href="/dicompare/">)
+  // accepts ./analytics.js with query/fragment and rejects ../analytics.js escaping the mount.
+  const dicompareStandalone = join(root, 'dicompare-standalone');
+  await put(dicompareStandalone, 'analytics.js', 'export function initAnalytics() {}');
+  await put(dicompareStandalone, 'index.html', [
+    '<!doctype html><html><head>',
+    '  <base href="/dicompare/" />',
+    '  <script type="module" src="./app-shell.js" data-neurodesk-app-shell data-ga4-measurement-id="G-4Z9774J59Y" data-analytics-href="./analytics.js?v=2#frag"></script>',
+    '</head><body></body></html>',
+  ].join('\n'));
+  await disableAnalytics(dicompareStandalone, { reason: 'standalone', requireAnalyticsFile: true });
+  const dicompareHtml = await readFile(join(dicompareStandalone, 'index.html'), 'utf8');
+  assert.doesNotMatch(dicompareHtml, /data-ga4-measurement-id|G-4Z9774J59Y/i);
 
   const stub = await importFresh(join(bundle, 'analytics.js'));
   assert.deepEqual(stub.initAnalytics('G-4Z9774J59Y'), { enabled: false, reason: 'offline' });
@@ -215,19 +236,24 @@ test('disableAnalytics strips external analytics tags and rejects unstubbed or e
   await put(emptyDir, 'index.html', '<!doctype html><html><head></head><body></body></html>');
   await assert.rejects(disableAnalytics(emptyDir, { requireAnalyticsFile: true }), /No analytics\.js found/);
 
-  // External, root-relative, escaping, non-stubbed, or missing data-analytics-href fails closed.
-  for (const [label, tag] of [
+  // External, root-relative, escaping, non-stubbed, missing data-analytics-href, or bad <base href> fails closed.
+  for (const [label, head] of [
     ['external url', '<script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="https://example.test/analytics.js"></script>'],
     ['root-relative', '<script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="/analytics.js"></script>'],
     ['escaping', '<script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="../outside/analytics.js"></script>'],
     ['non-stubbed target', '<script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="./other.js"></script>'],
     ['missing attr', '<script type="module" src="./app-shell.js" data-neurodesk-app-shell></script>'],
+    ['external base', '<base href="https://evil.example/"><script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="./analytics.js?v=2#fragment"></script>'],
+    ['protocol-relative base', '<base href="//evil.example/"><script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="./analytics.js"></script>'],
+    ['escaping relative base', '<base href="../outside/"><script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="./analytics.js"></script>'],
+    ['escaping mount base', '<base href="/dicompare/"><script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="../analytics.js"></script>'],
+    ['traversal root base', '<base href="/dicompare/../../"><script type="module" src="./app-shell.js" data-neurodesk-app-shell data-analytics-href="./analytics.js"></script>'],
   ]) {
     const bad = join(root, label.replaceAll(' ', '-'));
     await put(bad, 'analytics.js', 'export function initAnalytics() {}');
     await put(bad, 'other.js', 'export function initAnalytics() {}');
-    await put(bad, 'index.html', `<!doctype html><html><head>${tag}</head><body></body></html>`);
-    await assert.rejects(disableAnalytics(bad, { requireAnalyticsFile: true }), /data-analytics-href/, label);
+    await put(bad, 'index.html', `<!doctype html><html><head>${head}</head><body></body></html>`);
+    await assert.rejects(disableAnalytics(bad, { requireAnalyticsFile: true }), /data-analytics-href|<base href/, label);
   }
 
   // Symlinked analytics.js fails closed on platforms that permit unprivileged symlinks.

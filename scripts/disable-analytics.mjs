@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { join, resolve } from 'node:path';
-import { findApp, loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
 import { disableAnalytics } from './lib/disable-analytics.mjs';
 
 const USAGE = 'Usage: node scripts/disable-analytics.mjs (--app <app-id> [--out <dir>] | --dir <dir>) [--reason <reason>]';
@@ -31,6 +30,7 @@ let distDir;
 if (dirArg) {
   distDir = resolve(dirArg);
 } else {
+  const { findApp, loadAppsRegistry, repoRoot } = await import('./lib/apps-registry.mjs');
   const registry = await loadAppsRegistry();
   const app = findApp(registry, appId);
   distDir = outDir ? resolve(outDir) : join(repoRoot, 'apps', app.id, 'dist');

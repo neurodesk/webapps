@@ -160,7 +160,26 @@ jobs:
       - name: Stage app license and notice files
         run: node scripts/stage-app-licenses.mjs --app ${{ matrix.app }}
       - name: Disable analytics in standalone bundle
-        run: node scripts/disable-analytics.mjs --app ${{ matrix.app }}
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$WORKFLOW_SHA" ]; then
+            node scripts/disable-analytics.mjs --app "$APP"
+          else
+            if ! git cat-file -e "${WORKFLOW_SHA}^{commit}" 2>/dev/null; then
+              AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+              git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$WORKFLOW_SHA"
+            fi
+            TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/disable-analytics.XXXXXX")"
+            trap 'rm -rf "$TOOL_DIR"' EXIT
+            mkdir -p "$TOOL_DIR/lib"
+            git show "${WORKFLOW_SHA}:scripts/disable-analytics.mjs" > "$TOOL_DIR/disable-analytics.mjs"
+            git show "${WORKFLOW_SHA}:scripts/lib/disable-analytics.mjs" > "$TOOL_DIR/lib/disable-analytics.mjs"
+            node "$TOOL_DIR/disable-analytics.mjs" --dir "apps/${APP}/dist"
+          fi
       - name: Enforce standalone artifact budgets
         run: node scripts/audit-artifacts.mjs --app ${{ matrix.app }}
       - name: Package standalone app bundle
