@@ -1209,11 +1209,21 @@ test('note-deid redacts labeled national phones and untitled clinician/signature
   // ISO date followed by a 2-group clock time after a phone label stays a calendar date, never a phone
   assert.equal(scrubClinicalNoteText('Fax: 2023-05-06 09 30').scrubbed, 'Fax: [REDACTED_DATE] 09 30');
 
-  // Clinical/abstract noun suffix guard must never collide with any bundled given name or surname
+  // Real surnames whose endings overlap with CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE stay redacted in both forms
+  for (const surname of ['Ingram', 'Harkness', 'Garrity', 'Moriarity', 'Holness', 'Furness', 'Dority']) {
+    assert.equal(scrubClinicalNoteText(`Tamsin ${surname}, MD`).scrubbed, '[REDACTED_NAME], MD');
+    assert.equal(scrubClinicalNoteText(`Signed by Tamsin ${surname}`).scrubbed, 'Signed by [REDACTED_NAME]');
+  }
+
+  // Clinical/abstract noun suffix guard must never block any bundled given name or surname
   const givenCollisions = [...COMMON_GIVEN_NAMES].filter(n => CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(n));
-  const surnameCollisions = [...COMMON_SURNAMES].filter(n => CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(n));
   assert.deepEqual(givenCollisions, [], `Clinical suffix regex must not block listed given names: ${givenCollisions.join(', ')}`);
-  assert.deepEqual(surnameCollisions, [], `Clinical suffix regex must not block listed surnames: ${surnameCollisions.join(', ')}`);
+  for (const surname of COMMON_SURNAMES) {
+    if (!CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(surname)) continue;
+    const cap = surname[0].toUpperCase() + surname.slice(1);
+    assert.equal(scrubClinicalNoteText(`Tamsin ${cap}, MD`).scrubbed, '[REDACTED_NAME], MD', `Listed surname "${cap}" must not be blocked before ", MD"`);
+    assert.equal(scrubClinicalNoteText(`Signed by Tamsin ${cap}`).scrubbed, 'Signed by [REDACTED_NAME]', `Listed surname "${cap}" must not be blocked after "Signed by"`);
+  }
 
   // Linear-time adversarial input guards for labeled phones, bracketed tags, colon-less signatures and credentials
   const t0 = performance.now();
