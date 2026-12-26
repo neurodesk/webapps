@@ -2,7 +2,7 @@ import { getPackages } from '@manypkg/get-packages';
 import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHELL_COMPONENTS } from './scripts/lib/standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS } from './scripts/lib/standalone.mjs';
 import { htmlEntries, projectExclusions, publishedSourceEntries, validateLiteralEntries, validateProjectExclusions } from './scripts/lib/unused-code-config.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -41,7 +41,7 @@ workspaces['packages/components'].entry.push('web/js/showcase.js', 'templates/*/
 workspaces['packages/desktop'].entry.push('src/main.js', 'neuroflow/runtime/neurodesk.mjs');
 workspaces['apps/dicompare'].entry.push('electron/main.ts');
 // The app shell imports these shared modules from their staged copies by URL.
-workspaces['packages/components'].entry.push(...SHELL_COMPONENTS.filter((name) => name.endsWith('.js')).map((name) => `src/${name}`));
+workspaces['packages/components'].entry.push(...[...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS].filter((name) => name.endsWith('.js')).map((name) => `src/${name}`));
 // fastprep's Rust report inlines this script with include_str!.
 workspaces['.'].entry.push('exes/fastprep/core/src/assets/sdc.js');
 // Spawned in an isolated temporary repository by test/lint-coverage.test.mjs.

@@ -422,13 +422,20 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
         const response = await fetch(metadata.standaloneHref);
         if (!response.ok) throw new Error(`Standalone catalog: HTTP ${response.status}`);
         const catalog = await response.json();
-        const { openStandalone } = await import(/* @vite-ignore */ new URL('ui/renderStandalone.js', metadata.componentsHref).href);
-        await ensureWorkspaceStyles();
+        const app = catalog.apps[metadata.id];
+        const [{ openStandalone }, computeModule] = await Promise.all([
+          import(/* @vite-ignore */ new URL('ui/renderStandalone.js', metadata.componentsHref).href),
+          app?.computeServer
+            ? import(/* @vite-ignore */ new URL('ui/renderComputeServer.js', metadata.componentsHref).href)
+            : Promise.resolve(null),
+          ensureWorkspaceStyles(),
+        ]);
         openStandalone({
           title: metadata.title,
-          app: catalog.apps[metadata.id],
+          app,
           scanners: catalog.scanners,
           installed: document.documentElement.hasAttribute('data-neurodesk-offline'),
+          renderComputeServer: computeModule?.renderComputeServer,
         });
       } catch (error) {
         console.error('Standalone information could not be loaded', error);
