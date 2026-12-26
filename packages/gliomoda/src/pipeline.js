@@ -477,6 +477,20 @@ export async function segmentGlioma({ volumes, model, runPatch, mirror = true, o
   };
 }
 
+function preserveAtlasBypassAffine(affine, headerBytes) {
+  if (!headerBytes || headerBytes.byteLength < 352) return affine;
+  const dv = new DataView(headerBytes);
+  const qformCode = dv.getInt16(252, true);
+  const sformCode = dv.getInt16(254, true);
+  if (sformCode > 0 || qformCode <= 0) return affine;
+  const out = affine.map((row) => Array.from(row));
+  for (let r = 0; r < 3; r++) {
+    const raw = dv.getFloat32(268 + r * 4, true);
+    if (out[r][3] === 0 && Object.is(raw, -0)) out[r][3] = -0;
+  }
+  return out;
+}
+
 /**
  * Shared post-inference step used by both Node CLI and browser worker so back-projection,
  * probability thresholding (`model.regions_class_order`), brain mask attachment and output
@@ -494,7 +508,7 @@ export async function finalizeGlioModaSegmentation({
       labels: seg.labels,
       brainMask: null,
       dims: seg.dims,
-      affine: seg.affine,
+      affine: preserveAtlasBypassAffine(seg.affine, prep.nativeCentre?.headerBytes ?? null),
       headerBytes: null,
       grid: null,
     };
