@@ -18,6 +18,10 @@ export async function verifyOffline(page, { fixture, download }) {
   await page.locator("#backend").selectOption("wasm");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 1800000 });
+  await expect(page.locator("#resultLimitationNotice")).toBeVisible();
+  await expect(page.locator("#resultLimitationNotice")).toHaveText(
+    "Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis.",
+  );
   const segmentation = await download('#resultList .nd-volume-toggle:has-text("Metastasis labels") .nd-download-btn');
   assert.equal(segmentation.filename, "BraTS-MET-00110-000-t1c_aurora_seg.nii.gz");
   const nifti = gunzipSync(segmentation.bytes);

@@ -64,11 +64,8 @@ export const QC_THRESHOLDS = Object.freeze({
 export const BRAIN_EXTRACTION_NOTICE =
   'Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis.';
 
-export const NO_SKULL_STRIP_NOTICE =
-  'Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. An empty result does not exclude disease. Research use only, not for diagnosis.';
-
-export function noticesForRun({ skullStripped }) {
-  return [skullStripped ? BRAIN_EXTRACTION_NOTICE : NO_SKULL_STRIP_NOTICE];
+export function noticesForRun() {
+  return [BRAIN_EXTRACTION_NOTICE];
 }
 
 export class PreprocessingAlignmentError extends Error {
@@ -497,7 +494,7 @@ export function evaluateBypassSecondaryQc({ centreSequence, centreVol, secondary
       output_grid: 'atlas',
       registration: { coregistration: coregMetrics },
       warnings,
-      notices: noticesForRun({ skullStripped: false }),
+      notices: noticesForRun(),
     });
   }
   return { coregMetrics, warnings };
@@ -688,7 +685,7 @@ export function evaluatePreprocessingQc({
       ...(Object.keys(coregMetrics).length ? { coregistration: coregMetrics } : {}),
     },
     warnings,
-    notices: noticesForRun({ skullStripped: skullStripMethod !== 'none' }),
+    notices: noticesForRun(),
   };
 
   if (errors.length) {

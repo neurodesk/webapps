@@ -8,7 +8,7 @@ import { readVolume } from "@neurodesk/synthsr";
 import { compareLabels } from "@neurodesk/gliomoda/results";
 import { MODELS } from "@neurodesk/gliomoda/models";
 import { runGlioModa } from "@neurodesk/gliomoda/node";
-import { readNativeNifti } from "@neurodesk/brats-preprocess";
+import { BRAIN_EXTRACTION_NOTICE, readNativeNifti } from "@neurodesk/brats-preprocess";
 import reference from "../../../packages/gliomoda/validation/container-reference.json" with { type: "json" };
 
 import { readContainerReference } from "../../../packages/gliomoda/validation/reference.mjs";
@@ -97,8 +97,11 @@ test("automation segments the example without mirroring like the container", asy
   await page.evaluate(() => window.neurodeskAutomation.dispatch("start", { operation: "segment", parameters: { mirror: false } }));
   await expect(page.locator("#cancelButton")).toBeVisible();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · whole tumour [\d.]+ ml$/, { timeout: 28 * 60 * 1000 });
+  await expect(page.locator("#resultLimitationNotice")).toBeVisible();
+  await expect(page.locator("#resultLimitationNotice")).toHaveText(BRAIN_EXTRACTION_NOTICE);
   await expect.poll(() => page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((value) => value.state))).toBe("succeeded");
   const report = await page.evaluate(() => window.neurodeskAutomation.dispatch("snapshot").then((value) => value.report));
+  expect(report.measurements.qc.notices).toEqual([BRAIN_EXTRACTION_NOTICE]);
   expect(Object.keys(report.artifacts).sort()).toEqual(["segmentation", "volumes"]);
   expect(report.provenance.backend).toBe("wasm");
   expect(report.provenance.mirroring).toBe(false);
@@ -368,8 +371,7 @@ test("segments native full-head ds007045 multi-sequence example end to end and m
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · whole tumour [\d.]+ ml$/, { timeout: 30 * 60 * 1000 });
   await expect(page.locator("#resultLimitationNotice")).toBeVisible();
-  await expect(page.locator("#resultLimitationNotice")).toContainText("Check the brain mask.");
-  await expect(page.locator("#resultLimitationNotice")).toContainText("Research use only, not for diagnosis.");
+  await expect(page.locator("#resultLimitationNotice")).toHaveText(BRAIN_EXTRACTION_NOTICE);
   await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" })).toBeVisible();
 
   const seg = await download(page, "Tumour labels");

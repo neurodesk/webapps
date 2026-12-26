@@ -5,7 +5,6 @@ import { loadGreedySingleThread } from '@neurodesk/greedy/single';
 import { registerMultichannelAffineGreedy, resliceAffineGreedy } from '@neurodesk/greedy';
 import {
   BRAIN_EXTRACTION_NOTICE,
-  NO_SKULL_STRIP_NOTICE,
   PreprocessingAlignmentError,
   QC_THRESHOLDS,
   SRI24_AFFINE,
@@ -743,7 +742,7 @@ test('atlas bypass refuses constant secondary sequences by name and warns on lef
   const constFlair = { data: constFlairData, dims, affine };
   const reflectedFlair = { data: mirrorVolumeX(flairData, dims, prior), dims, affine };
 
-  // 1. Valid multi-sequence atlas bypass: clean, zero warnings, untouched buffers, fixed notice without brain-mask line.
+  // 1. Valid multi-sequence atlas bypass: clean, zero warnings, untouched buffers, full fixed notice.
   const cleanBypass = await preprocessForBrats({
     volumes: { t1c, t2f: flair },
     roles: ['t1c', 't2f'],
@@ -754,8 +753,8 @@ test('atlas bypass refuses constant secondary sequences by name and warns on lef
   assert.equal(cleanBypass.volumes.t1c, t1c);
   assert.equal(cleanBypass.volumes.t2f, flair);
   assert.deepEqual(cleanBypass.qc.warnings, []);
-  assert.deepEqual(cleanBypass.qc.notices, [NO_SKULL_STRIP_NOTICE]);
-  assert.ok(!cleanBypass.qc.notices[0].includes('Check the brain mask.'));
+  assert.deepEqual(cleanBypass.qc.notices, [BRAIN_EXTRACTION_NOTICE]);
+  assert.ok(cleanBypass.qc.notices[0].includes('Check the brain mask.'));
 
   // 2. Constant FLAIR inside brain mask on atlas bypass -> REFUSED naming T2F (in both auto and never modes).
   for (const mode of ['auto', 'never']) {
@@ -800,7 +799,19 @@ test('atlas bypass refuses constant secondary sequences by name and warns on lef
   assert.ok(nativeQc.warnings.some((w) => /T2F/.test(w) && /mirrored/i.test(w)));
   assert.deepEqual(nativeQc.notices, [BRAIN_EXTRACTION_NOTICE]);
   assert.ok(nativeQc.notices[0].includes('Check the brain mask.'));
-  assert.deepEqual(noticesForRun({ skullStripped: false }), [NO_SKULL_STRIP_NOTICE]);
+  const nativeNoStripQc = evaluatePreprocessingQc({
+    centreSequence: 't1c',
+    skullStripMethod: 'none',
+    warpedCenterUnmasked: t1c,
+    templateVol: t1c,
+    atlasBrainMask: prior,
+    nativeBrainMask: prior,
+    nativeAffine: affine,
+    atlasToCenterMatrix: '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n',
+    coregMetrics: { t2f: secMir },
+  });
+  assert.deepEqual(nativeNoStripQc.notices, [BRAIN_EXTRACTION_NOTICE]);
+  assert.deepEqual(noticesForRun(), [BRAIN_EXTRACTION_NOTICE]);
   assert.deepEqual(evaluateBypassSecondaryQc({ centreSequence: 't1c', centreVol: t1c, secondaryVolumes: { t2f: flair } }).warnings, []);
 });
 
