@@ -216,7 +216,7 @@ test('dispose() returns the worker heap to the system', async (t) => {
         rejectedAfterDispose,
         heaps: disposed.map((item) => item.heapBytes),
         runs: disposed.map((item) => item.runs),
-      });
+      }, () => process.disconnect());
     })().catch((error) => {
       console.error(error);
       process.exitCode = 1;
@@ -232,14 +232,23 @@ test('dispose() returns the worker heap to the system', async (t) => {
   });
 
   const result = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['-e', probe], { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('Disposal probe timed out after 60000 ms')), 60_000);
+    const child = spawn(process.execPath, ['-e', probe], {
+      stdio: ['pipe', 'ignore', 'pipe', 'ipc'],
+      signal: AbortSignal.any([t.signal, controller.signal]),
+    });
     let message;
     const err = [];
     child.on('message', (data) => { message = data; });
     child.stderr.on('data', (chunk) => err.push(chunk));
     child.stdin.on('error', () => {});
-    child.on('error', reject);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
     child.on('close', (code, signal) => {
+      clearTimeout(timer);
       if (code === 0 && message) resolve(message);
       else reject(new Error(`Disposal probe exited with code ${code ?? signal}: ${Buffer.concat(err).toString('utf8')}`));
     });
@@ -256,4 +265,23 @@ test('dispose() returns the worker heap to the system', async (t) => {
   assert.ok(result.heaps.every((bytes) => bytes >= 256 * 2 ** 20), 'each worker should report its 256 MiB wasm heap');
   assert.ok(result.loaded > result.start, 'three live instances should raise RSS');
   assert.ok(result.after < result.loaded, 'disposing should lower RSS');
+});
+
+test('a synchronous postMessage error unrefs the worker and concurrent dispose() waits for exit', async () => {
+  const activeWorkers = () => process.getActiveResourcesInfo().filter((name) => name === 'Worker').length;
+  const baseline = activeWorkers();
+  const worker = await createRegistration();
+  assert.equal(activeWorkers(), baseline, 'an idle worker should stay unrefed');
+  await assert.rejects(worker.run([() => {}], {}), { name: 'DataCloneError' });
+  assert.equal(activeWorkers(), baseline, 'a failed postMessage must not leave the worker refed');
+  let firstDone = false;
+  const first = worker.dispose().then((summary) => {
+    firstDone = true;
+    return summary;
+  });
+  const second = worker.dispose().then((summary) => ({ summary, firstDone }));
+  const [firstSummary, secondResult] = await Promise.all([first, second]);
+  assert.equal(secondResult.firstDone, true, 'concurrent dispose() must wait for termination');
+  assert.equal(firstSummary.runs, 0, 'a failed postMessage should not increment runs');
+  assert.deepEqual(secondResult.summary, firstSummary);
 });
