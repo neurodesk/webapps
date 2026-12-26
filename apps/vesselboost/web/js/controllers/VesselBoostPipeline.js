@@ -38,6 +38,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
     });
     this.currentStepParams = {};
     this.sourceSpatial = null;
+    this.sourceFile = null;
     this.brainMaskOverlayFile = null;
     this.executionProvider = 'wasm';
     this.stepExecutionProviders = {};
@@ -174,6 +175,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
     this.graph.reset();
     this.currentStepParams = {};
     this.sourceSpatial = null;
+    this.sourceFile = null;
     this.brainMaskOverlayFile = null;
   }
 
@@ -204,9 +206,22 @@ export class VesselBoostPipeline extends PipelineExecutor {
     return invalidated;
   }
 
+  outputFileName(suffix) {
+    const raw = this.sourceFile?.name;
+    let stem = raw
+      ? raw.replace(/\.(?:nii\.gz|nii|mgz|mgh|nrrd|nhdr|mhd|mha)$/i, '').replace(/[^\p{L}\p{N}._-]+/gu, '_')
+      : '';
+    let start = 0;
+    let end = stem.length;
+    while (start < end && stem[start] === '_') start++;
+    while (end > start && stem[end - 1] === '_') end--;
+    stem = stem.slice(start, end);
+    return stem ? `${stem}_${suffix}` : suffix;
+  }
+
   handleStageData(data) {
     if (!this.stageOrder.includes(data.stage)) this.stageOrder.push(data.stage);
-    const file = new File([data.niftiData], `${data.stage}.nii`, { type: 'application/octet-stream' });
+    const file = new File([data.niftiData], this.outputFileName(`${data.stage}.nii`), { type: 'application/octet-stream' });
     const spatial = this.tagStageFile(file, data.stage, data.niftiData);
     this.results[data.stage] = { file, description: data.description, kind: 'nifti', spatial, raw: data, editable: data.stage === 'segmentation' };
     const nodeId = this.graph.getNodeForStage(data.stage);
@@ -249,7 +264,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
   }
 
   handleBrainMaskOverlay(data) {
-    const file = new File([data.niftiData], 'brain-mask.nii', { type: 'application/octet-stream' });
+    const file = new File([data.niftiData], this.outputFileName('brain-mask.nii'), { type: 'application/octet-stream' });
     this.brainMaskOverlayFile = file;
     const spatial = this.tagStageFile(file, 'brainmask', data.niftiData);
     if (!this.stageOrder.includes('brainmask')) this.stageOrder.push('brainmask');
@@ -259,6 +274,7 @@ export class VesselBoostPipeline extends PipelineExecutor {
   }
 
   setSourceFile(file, inputData) {
+    this.sourceFile = file || null;
     const spatial = readNiftiSpatialMetadata(inputData);
     this.sourceSpatial = spatial;
     tagSpatialFile(file, {

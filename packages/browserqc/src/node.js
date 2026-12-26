@@ -7,7 +7,21 @@ import createNiimath from '@niivue/niimath/niimath.js';
 import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
 import packageJson from '../package.json' with { type: 'json' };
-import { AIR_TEMPLATE, DEFAULT_MODEL, MODELS, checkAirTemplate, finishReport, parseModel, qcTissues, segmentForQc, sha256Hex } from './pipeline.js';
+import {
+  AIR_TEMPLATE,
+  DEFAULT_MODEL,
+  MODELS,
+  checkAirTemplate,
+  finishReport,
+  formatNonFiniteWarning,
+  parseModel,
+  qcTissues,
+  readScalar3dNiftiHeader,
+  sanitizeNiftiNonFinite,
+  segmentForQc,
+  sha256Hex,
+  validateScalar3dNiftiHeader,
+} from './pipeline.js';
 
 const MINDGRAB_PACKAGE = import.meta.resolve('@brainchop/core/package.json');
 // The package does not export its package.json; niimath.js sits in its dist/.
@@ -102,14 +116,6 @@ async function assertNewOutput(directory) {
 
 const isGzip = (bytes) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
-// NIfTI-1 and NIfTI-2 begin with their header size, 348 or 540, in the file's byte order.
-function assertNifti(bytes, path) {
-  const raw = isGzip(bytes) ? gunzipSync(bytes) : bytes;
-  const view = raw.length >= 348 ? new DataView(raw.buffer, raw.byteOffset, 4) : null;
-  const nifti = view && [348, 540].some((size) => view.getInt32(0, true) === size || view.getInt32(0, false) === size);
-  if (!nifti) throw new Error(`${path} is not a NIfTI image. Convert DICOM with dcm2niix first.`);
-}
-
 async function readSidecar(path) {
   let sidecar;
   try {
@@ -170,8 +176,14 @@ export async function runQc({
   const chosen = parseModel(model);
   const destination = resolve(output);
   await assertNewOutput(destination);
-  const t1 = new Uint8Array(await readFile(input));
-  assertNifti(t1, input);
+  const rawInput = new Uint8Array(await readFile(input));
+  const header = await readScalar3dNiftiHeader(rawInput, { gunzip: gunzipSync });
+  if (!header) throw new Error(`${input} is not a NIfTI image. Convert DICOM with dcm2niix first.`);
+  const refusal = validateScalar3dNiftiHeader(header);
+  if (refusal) throw new Error(refusal);
+  const sanitized = await sanitizeNiftiNonFinite(rawInput, { gunzip: gunzipSync });
+  const t1 = sanitized.bytes;
+  if (sanitized.nonFiniteCount > 0) onProgress(`Warning: ${formatNonFiniteWarning(sanitized.nonFiniteCount)}`);
   const sidecar = bids === undefined ? null : await readSidecar(bids);
   const air = await loadAirTemplate({ cacheDir, offline, onProgress });
   const mindgrab = await loadMindgrabCpu(MINDGRAB_PACKAGE);
@@ -192,5 +204,5 @@ export async function runQc({
   const files = artifactFiles(segmentation, report);
   await mkdir(destination, { recursive: true });
   for (const file of files) await writeFile(join(destination, file.name), file.bytes, { flag: 'wx' });
-  return { output: destination, files: files.map((file) => file.name), seconds, inputSha256: await sha256Hex(t1) };
+  return { output: destination, files: files.map((file) => file.name), seconds, inputSha256: await sha256Hex(rawInput) };
 }

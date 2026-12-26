@@ -39,6 +39,11 @@
           "minimum": 0,
           "maximum": 10,
           "default": 4
+        },
+        "allowLargeFov": {
+          "type": "boolean",
+          "description": "Proceed without dividing voxel sizes by 10 when the true physical field of view exceeds 80 mm.",
+          "default": false
         }
       },
       "artifacts": {
@@ -81,7 +86,12 @@
             "opening": [
               "--opening",
               "{opt:opening}"
-            ]
+            ],
+            "allowLargeFov": {
+              "true": [
+                "--allow-large-fov"
+              ]
+            }
           },
           "timeoutSecs": 900,
           "capabilities": [
