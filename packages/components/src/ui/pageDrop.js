@@ -218,12 +218,15 @@ export function observeInputUnavailable(doc, input, isUnavailable, onUnavailable
   if (!Observer || !input) return () => {};
   const observer = new Observer(records => {
     const becameUnavailable = isUnavailable() || records.some(record => {
+      if (record.type === 'childList') {
+        return [...record.removedNodes].some(node => node === input || node.contains?.(input));
+      }
       if (record.type !== 'attributes') return false;
       if (record.attributeName === 'disabled') {
         return record.oldValue === null && (record.target === input || record.target.tagName === 'FIELDSET');
       }
       if (record.attributeName === 'inert') return record.oldValue === null;
-      if (record.attributeName === 'open') return record.oldValue !== null && record.target.tagName === 'DIALOG';
+      if (record.attributeName === 'open') return record.oldValue === null && record.target.tagName === 'DIALOG';
       return false;
     });
     if (becameUnavailable) {
@@ -231,10 +234,17 @@ export function observeInputUnavailable(doc, input, isUnavailable, onUnavailable
       onUnavailable();
     }
   });
+  const attrOptions = { attributes: true, attributeOldValue: true, attributeFilter: ['disabled', 'inert', 'open'] };
+  let observedBody = false;
   for (let node = input; node && node.nodeType === 1; node = node.parentElement) {
-    observer.observe(node, { attributes: true, attributeOldValue: true, attributeFilter: ['disabled', 'inert', 'open'] });
+    if (node === doc.body) {
+      observedBody = true;
+      observer.observe(node, { ...attrOptions, childList: true, subtree: true });
+    } else {
+      observer.observe(node, attrOptions);
+    }
   }
-  if (doc.body) observer.observe(doc.body, { childList: true, subtree: true });
+  if (doc.body && !observedBody) observer.observe(doc.body, { childList: true, subtree: true });
   return () => observer.disconnect();
 }
 
@@ -423,9 +433,8 @@ export function bindPageDrop(doc = globalThis.document) {
     }
     event.stopPropagation();
     overlay.hidden = true;
-    const current = ++generation;
-    replacementGeneration = current;
-    withdrawUndo();
+    supersede();
+    const current = generation;
     const inputs = classifiedInputs(doc);
     const pending = { generation: current, names, cancelReason: null, cancelAtReplacement: 0, stopObserving: null };
     pendingDrop = pending;

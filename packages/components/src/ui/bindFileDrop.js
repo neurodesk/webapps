@@ -53,8 +53,8 @@ export function bindFileInputDrop(input, onError) {
     if (event.detail?.state === 'loading' && (event.target.uploadScope ?? doc).contains(input)) invalidate();
   };
   const binding = bindFileDrop(input.closest('.nd-file'), async (pending, names = []) => {
-    const current = ++revision;
-    replacementRevision = current;
+    invalidate();
+    const current = revision;
     const dropState = { names, cancelReason: null, cancelAtReplacement: 0, stopObserving: null };
     pendingDrop = dropState;
     dropState.stopObserving = observeInputUnavailable(

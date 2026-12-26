@@ -865,23 +865,110 @@ test('untargeted openFiles clears pendingDrop so a later Clear does not emit a s
 });
 
 test('nd-file-field rejects drops when disabled by an ancestor fieldset or inert container', async t => {
-  const { window } = dropSession('<fieldset disabled></fieldset>', t);
+  const { window } = dropSession('<fieldset disabled></fieldset><div inert></div>', t);
   const { statusText, consoleEl } = withStatusAndLog(window);
   const field = createFileField({ id: 'fieldsetSlide', kind: 'image' }, window.document);
   window.document.querySelector('fieldset').append(field);
   let called = 0;
   field.onFiles(() => { called += 1; });
 
-  const event = new window.Event('drop', { bubbles: true, cancelable: true });
-  event.dataTransfer = {
-    types: ['Files'],
-    items: [{ kind: 'file', getAsFile: () => new window.File([], 'oops.png') }],
-    files: [new window.File([], 'oops.png')],
+  const makeDrop = name => {
+    const event = new window.Event('drop', { bubbles: true, cancelable: true });
+    event.dataTransfer = {
+      types: ['Files'],
+      items: [{ kind: 'file', getAsFile: () => new window.File([], name) }],
+      files: [new window.File([], name)],
+    };
+    return event;
   };
-  field.querySelector('label').dispatchEvent(event);
+
+  field.querySelector('label').dispatchEvent(makeDrop('oops.png'));
   await new Promise(resolve => setTimeout(resolve));
 
   assert.equal(called, 0);
   assert.equal(statusText.textContent, 'oops.png was not loaded: this input is currently unavailable');
   assert.match(consoleEl.getText(), /oops\.png was not loaded: this input is currently unavailable/);
+
+  const inertField = createFileField({ id: 'inertSlide', kind: 'image' }, window.document);
+  window.document.querySelector('div[inert]').append(inertField);
+  inertField.onFiles(() => { called += 1; });
+  inertField.querySelector('label').dispatchEvent(makeDrop('inert.png'));
+  await new Promise(resolve => setTimeout(resolve));
+
+  assert.equal(called, 0);
+  assert.equal(statusText.textContent, 'inert.png was not loaded: this input is currently unavailable');
+  assert.match(consoleEl.getText(), /inert\.png was not loaded: this input is currently unavailable/);
+});
+
+test('synchronous removal/reinsertion or transient body inert rejects stale drops, while reassigning dialog open keeps valid drops', async t => {
+  const { window, input, deferredDrop } = dropSession('<dialog open><input type="file" data-neurodesk-input="image"></dialog>', t);
+  const { statusText } = withStatusAndLog(window);
+  const dialog = window.document.querySelector('dialog');
+
+  // Reassigning open on an already-open dialog does not cancel a valid drop.
+  const finishValid = deferredDrop('valid.nii');
+  dialog.setAttribute('open', '');
+  await finishValid();
+  assert.deepEqual([...input.files].map(f => f.name), ['valid.nii']);
+
+  // Closing and reopening a dialog mid-traversal rejects the stale drop.
+  input.files = [];
+  const finishClosed = deferredDrop('closed-dialog.nii');
+  dialog.removeAttribute('open');
+  dialog.setAttribute('open', '');
+  await finishClosed();
+  assert.deepEqual([...input.files], []);
+  assert.equal(statusText.textContent, 'closed-dialog.nii was not loaded: inputs are currently unavailable');
+
+  // Transient body inert mid-traversal rejects the stale drop.
+  statusText.textContent = 'Ready';
+  const finishInert = deferredDrop('body-inert.nii');
+  window.document.body.setAttribute('inert', '');
+  window.document.body.removeAttribute('inert');
+  await finishInert();
+  assert.deepEqual([...input.files], []);
+  assert.equal(statusText.textContent, 'body-inert.nii was not loaded: inputs are currently unavailable');
+
+  // Synchronous removal and reinsertion mid-traversal rejects the stale drop.
+  statusText.textContent = 'Ready';
+  const finishRemoved = deferredDrop('removed.nii');
+  input.remove();
+  dialog.append(input);
+  await finishRemoved();
+  assert.deepEqual([...input.files], []);
+  assert.equal(statusText.textContent, 'removed.nii was not loaded: inputs are currently unavailable');
+});
+
+test('overlapping bindFileInputDrop drops disconnect the earlier MutationObserver immediately', async t => {
+  const { window, input, deferredDrop } = dropSession(
+    '<label class="nd-file" data-test-drop><input type="file" data-neurodesk-input="image" /></label>', t,
+  );
+  let activeObservers = 0;
+  const OrigObserver = window.MutationObserver;
+  window.MutationObserver = class extends OrigObserver {
+    #active = false;
+    observe(...args) {
+      if (!this.#active) {
+        this.#active = true;
+        activeObservers += 1;
+      }
+      return super.observe(...args);
+    }
+    disconnect() {
+      if (this.#active) {
+        this.#active = false;
+        activeObservers -= 1;
+      }
+      return super.disconnect();
+    }
+  };
+  const binding = bindFileInputDrop(input, assert.fail);
+  const finishFirst = deferredDrop('first.dcm');
+  assert.equal(activeObservers, 1);
+  const finishSecond = deferredDrop('second.dcm');
+  assert.equal(activeObservers, 1, 'earlier observer disconnected when superseded');
+  binding.destroy();
+  assert.equal(activeObservers, 0, 'all observers disconnected on destroy');
+  await finishFirst();
+  await finishSecond();
 });
