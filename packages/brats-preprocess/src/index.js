@@ -41,7 +41,6 @@ export {
 } from './matrix.js';
 export {
   BRAIN_EXTRACTION_NOTICE,
-  NO_SKULL_STRIP_NOTICE,
   PreprocessingAlignmentError,
   QC_THRESHOLDS,
   computeNmi,

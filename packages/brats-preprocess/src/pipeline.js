@@ -399,7 +399,7 @@ export async function preprocessForBrats({
           ? { registration: { coregistration: bypassSec.coregMetrics } }
           : {}),
         warnings,
-        notices: noticesForRun({ skullStripped: false }),
+        notices: noticesForRun(),
       },
     };
   }
