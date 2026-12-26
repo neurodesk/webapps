@@ -1,0 +1,189 @@
+// Checks that a defaced image has no face left. `niimath -deface` also ends without an error when
+// the template lands on the wrong part of the head, and then the eyes stay in the image.
+//
+// `-allineate` finds the registration that `-deface` uses and can save it. The scan and the result
+// are brought to the grid of the template with it, so a cropped result needs no extra step.
+
+import { createFaceMask } from './face-mask.js';
+import { TEMPLATE_NAME, inputName } from './pipeline.js';
+
+const [NX, NY, NZ] = [193, 229, 193];
+const ORIGIN = [-96, -132, -78];
+
+// Template millimetres: x to the right, y to the front, z up.
+const EYES = [[-33, 60, -38], [33, 60, -38]];
+const EYE_RADIUS = 12;
+// Columns under the centre of each eye, from 18 mm below it to the end of the template.
+const BELOW_EYES = 18;
+const COLUMN_RADIUS = 5;
+
+export const LIMITS = Object.freeze({
+  // Mutual information (nats) between the scan and the four intensity classes of the template.
+  headAlignment: 0.115,
+  // How much better the template fits than one that faces backwards.
+  turnedRatio: 1.5,
+  faceAlignment: 0.25,
+  // Largest part of each eye, and of the tissue in front of the face mask, that may be left.
+  eyeLeft: 0.25,
+  faceLeft: 0.1,
+});
+
+const FACE_BACK = 25;
+const isFace = (x, z) => Math.abs(x) < 62 && z > -58 && z < 5;
+const isEye = ([ex, ey, ez], x, y, z) => (x - ex) ** 2 + (y - ey) ** 2 + (z - ez) ** 2 < EYE_RADIUS ** 2;
+const isBelow = ([ex, ey, ez], x, y, z) => Math.abs(x - ex) < COLUMN_RADIUS && Math.abs(y - ey) < COLUMN_RADIUS && z < ez - BELOW_EYES;
+
+function voxels(bytes) {
+  const offset = new DataView(bytes.buffer, bytes.byteOffset).getFloat32(108, true);
+  const values = new Float32Array(bytes.slice(offset).buffer);
+  if (values.length !== NX * NY * NZ) throw new Error('The face check expected an image on the template grid.');
+  return values;
+}
+
+function percentiles(values, fractions) {
+  const sorted = values.slice().sort();
+  return fractions.map((fraction) => sorted[Math.round(fraction * (sorted.length - 1))]);
+}
+
+/** The values of the voxels that `at` picks, or all their indices. */
+function pick(count, at, values) {
+  const picked = values ? new Float32Array(count) : new Uint32Array(count);
+  let n = 0;
+  for (let i = 0; i < count; i++) if (at(i)) picked[n++] = values ? values[i] : i;
+  return picked.subarray(0, n);
+}
+
+/** The intensity class (0 to 3) of each template voxel, and of the template turned front to back. */
+function templateClasses(template) {
+  const count = template.length;
+  let highest = 0;
+  for (let i = 0; i < count; i++) highest = Math.max(highest, template[i]);
+  const tissue = pick(count, (i) => template[i] > 0.1 * highest);
+  const [low, middle, high] = percentiles(Float32Array.from(tissue, (i) => template[i]), [0.25, 0.5, 0.75]);
+  const classes = new Uint8Array(count);
+  for (let i = 0; i < count; i++) classes[i] = (template[i] >= low) + (template[i] >= middle) + (template[i] >= high);
+  // Turn the head around the middle of its tissue.
+  const rowOf = (i) => Math.floor(i / NX) % NY;
+  const rows = tissue.reduce((sum, i) => sum + rowOf(i), 0);
+  const twiceMiddle = Math.round((2 * rows) / tissue.length);
+  const turned = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const from = twiceMiddle - rowOf(i);
+    if (from >= 0 && from < NY) turned[i] = classes[i + NX * (from - rowOf(i))];
+  }
+  return { classes, turned };
+}
+
+/** Mutual information in nats between the scan and each set of classes at the given voxels. */
+function alignments(scan, indices, classSets) {
+  const count = indices.length;
+  if (count < 1000) return classSets.map(() => 0);
+  const values = Float32Array.from(indices, (i) => scan[i]);
+  const [low, high] = percentiles(values, [0.01, 0.99]);
+  const scale = 32 / Math.max(high - low, 1e-6);
+  return classSets.map((classes) => {
+    const joint = new Float64Array(32 * 4);
+    const rows = new Float64Array(32);
+    const columns = new Float64Array(4);
+    for (let n = 0; n < count; n++) {
+      const bin = Math.min(31, Math.max(0, Math.floor((values[n] - low) * scale)));
+      const column = classes[indices[n]];
+      joint[4 * bin + column]++;
+      rows[bin]++;
+      columns[column]++;
+    }
+    return joint.reduce((sum, seen, j) => (seen
+      ? sum + (seen / count) * Math.log((seen * count) / (rows[j >> 2] * columns[j & 3]))
+      : sum), 0);
+  });
+}
+
+/**
+ * Measure how well the template fits the scan and what is left of the face.
+ * All arguments are voxels on the template grid; `inScan` is 1 inside the scan's field of view.
+ */
+export function measureFace({ scan, result, inScan, template, kept }) {
+  const count = scan.length;
+  const values = pick(count, (i) => inScan[i] === 1, scan);
+  if (!values.length) return { headAlignment: 0, turnedRatio: 0, faceAlignment: 0, eyesLeft: [0, 0], faceLeft: 0, reachesBelowEyes: false };
+  const [lowest, bright] = percentiles(values, [0, 0.99]);
+  const tissue = lowest + 0.1 * (bright - lowest);
+  const eyes = EYES.map(() => ({ all: 0, left: 0, below: false }));
+  const front = { all: 0, left: 0 };
+  const inFace = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const y = ORIGIN[1] + (Math.floor(i / NX) % NY);
+    // The face, the eyes and the columns below them all lie in front of this.
+    if (y <= FACE_BACK || inScan[i] !== 1) continue;
+    const x = ORIGIN[0] + (i % NX);
+    const z = ORIGIN[2] + Math.floor(i / (NX * NY));
+    // Removed voxels get the lowest value of the scan or 0, so these say nothing.
+    const known = scan[i] > lowest && scan[i] !== 0;
+    const left = known && result[i] === scan[i];
+    for (let n = 0; n < 2; n++) {
+      if (known && isEye(EYES[n], x, y, z)) {
+        eyes[n].all++;
+        if (left) eyes[n].left++;
+      }
+      if (scan[i] > tissue && isBelow(EYES[n], x, y, z)) eyes[n].below = true;
+    }
+    if (!isFace(x, z)) continue;
+    inFace[i] = 1;
+    if (!kept[i] && scan[i] > tissue) {
+      front.all++;
+      if (left) front.left++;
+    }
+  }
+  const { classes, turned } = templateClasses(template);
+  const [headAlignment, turnedAlignment] = alignments(scan, pick(count, (i) => inScan[i] === 1 && kept[i]), [classes, turned]);
+  const [faceAlignment] = alignments(scan, pick(count, (i) => inFace[i]), [classes]);
+  const part = ({ all, left }) => left / Math.max(all, 1);
+  return {
+    headAlignment,
+    turnedRatio: headAlignment / Math.max(turnedAlignment, 1e-6),
+    faceAlignment,
+    eyesLeft: eyes.map(part),
+    faceLeft: part(front),
+    reachesBelowEyes: eyes.every(({ below }) => below),
+  };
+}
+
+/** Why the measured result cannot be trusted, or null. */
+export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyesLeft, faceLeft, reachesBelowEyes }) {
+  if (headAlignment < LIMITS.headAlignment || turnedRatio < LIMITS.turnedRatio) return 'the template does not fit this scan';
+  if (!reachesBelowEyes) return 'the scan has to reach at least 2 cm below both eyes, otherwise the face cannot be found reliably';
+  if (faceAlignment < LIMITS.faceAlignment) return 'the template does not fit the face';
+  if (Math.max(...eyesLeft) > LIMITS.eyeLeft || faceLeft > LIMITS.faceLeft) return 'a part of the face is left';
+  return null;
+}
+
+/**
+ * Throws unless the face is gone from `result`, the defaced `input`. Returns the measurements.
+ *
+ * @param {object} options
+ * @param {Uint8Array} options.input
+ * @param {Uint8Array} options.result
+ * @param {Uint8Array} options.template
+ * @param {{ run(args: string[], files: { inputs: Record<string, Uint8Array>, output: string }): Promise<Uint8Array> }} options.niimath
+ */
+export async function checkFace({ input, result, template, niimath }) {
+  const image = inputName(input);
+  const matrix = await niimath.run(
+    [image, '-gz', '0', '-allineate', TEMPLATE_NAME, '-savemat', 'matrix.json', 'aligned.nii'],
+    { inputs: { [image]: input, [TEMPLATE_NAME]: template }, output: 'matrix.json' },
+  );
+  const onTemplate = async (name, bytes, operations = []) => voxels(await niimath.run(
+    [name, '-gz', '0', ...operations, '-allineate', TEMPLATE_NAME, '-applymat', 'matrix.json', '-final', 'NN', 'aligned.nii', '-odt', 'float'],
+    { inputs: { [name]: bytes, [TEMPLATE_NAME]: template, 'matrix.json': matrix }, output: 'aligned.nii' },
+  ));
+  const measured = measureFace({
+    scan: await onTemplate(image, input),
+    result: await onTemplate('defaced.nii', result),
+    inScan: await onTemplate(image, input, ['-mul', '0', '-add', '1']),
+    template: voxels(await niimath.run([TEMPLATE_NAME, '-gz', '0', 'template.nii', '-odt', 'float'], { inputs: { [TEMPLATE_NAME]: template }, output: 'template.nii' })),
+    kept: createFaceMask().subarray(-NX * NY * NZ),
+  });
+  const problem = faceProblem(measured);
+  if (problem) throw new Error(`Not defaced: ${problem}. Nothing was written. Face check: ${JSON.stringify(measured)}`);
+  return measured;
+}

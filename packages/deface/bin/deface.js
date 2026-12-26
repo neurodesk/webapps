@@ -26,10 +26,17 @@ Options:
   --cache-dir DIR    Template directory (default NEURODESK_DEFACE_MODEL_DIR or
                      ~/.cache/neurodesk/deface/<template set>)
   --offline          Never download; fail if the template is missing
+  --skip-face-check  Write the result without the check below
   -h, --help         Show this help
 
-OUTPUT_DIR must be new or empty. The allineate methods need the MNI template,
-which downloads once and is SHA-256 checked on every load.
+Every result is checked with a second registration. The command fails and writes
+nothing if the template does not fit the head, the scan ends less than 2 cm
+below the eyes, or a part of the face is left. The check was tested on T1w, T2w
+and PD heads of adults and can miss a part of the face: look at every image
+before you share it.
+
+OUTPUT_DIR must be new or empty. The check and the allineate methods need the
+MNI template, which downloads once and is SHA-256 checked on every load.
 MindGrab's weights are part of its WebAssembly module; it runs the web app's
 CPU backend on all logical cores and needs about 2.6 GB of memory. Prints a
 JSON report with the provenance. NIfTI input only: convert DICOM with dcm2niix
@@ -43,6 +50,7 @@ try {
       method: { type: 'string' },
       'cache-dir': { type: 'string' },
       offline: { type: 'boolean' },
+      'skip-face-check': { type: 'boolean' },
       report: { type: 'string' },
     },
   });
@@ -76,6 +84,7 @@ try {
       method,
       cacheDir: values['cache-dir'],
       offline: values.offline,
+      faceCheck: !values['skip-face-check'],
       onProgress: (message) => process.stderr.write(`${message}\n`),
     });
     if (values.report) {

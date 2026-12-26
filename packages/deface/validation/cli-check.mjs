@@ -5,15 +5,16 @@
 // command line runs the same builds through the Node drivers. niimath's output must be the
 // browser's byte for byte. A MindGrab mask must reach Dice 0.99 with the browser's
 // (downloaded from the pinned dataset), and when it is the browser's exactly, so must the defaced image.
+// The example cut off near the eyes (case refused-cut) must fail and leave no file.
 //
 //   node validation/cli-check.mjs [--executable PATH] [--only CASE,...]
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { REFERENCE_URL, dice, exampleInput, measureOutputs, readNifti, referenceMask, unpackMask } from './cases.mjs';
+import { REFERENCE_URL, dice, exampleCutBelowEyes, exampleInput, measureOutputs, readNifti, referenceMask, unpackMask } from './cases.mjs';
 
 const MINIMUM_DICE = 0.99;
 const { values } = parseArgs({ options: { executable: { type: 'string' }, only: { type: 'string' } } });
@@ -81,6 +82,15 @@ try {
     if (measured.sha256['brain-mask.nii'] === expected.sha256['brain-mask.nii']) {
       check(measured.sha256['defaced.nii'] === expected.sha256['defaced.nii'], `${id}: with the browser's mask, defaced.nii is identical to the browser's (${measured.sha256['defaced.nii'].slice(0, 16)})`);
     }
+  }
+  if (!only || only.has('refused-cut')) {
+    const input = join(work, 'cut.nii');
+    const output = join(work, 'refused-cut');
+    await writeFile(input, exampleCutBelowEyes(example));
+    const run = spawnSync(command[0], [...command.slice(1), input, output], { encoding: 'utf8', env });
+    if (run.error) throw run.error;
+    check(run.status === 1 && /Not defaced: /.test(run.stderr), `refused-cut: a scan that ends near the eyes is refused (exit ${run.status}: ${run.stderr.trim().split('\n').at(-1)})`);
+    check(!(await readdir(work)).includes('refused-cut'), 'refused-cut: nothing is written');
   }
 } finally {
   await rm(work, { recursive: true, force: true });

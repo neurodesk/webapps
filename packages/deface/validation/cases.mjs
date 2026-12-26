@@ -63,6 +63,23 @@ export async function exampleInput() {
   return { name: file.name, path, bytes };
 }
 
+/**
+ * The example without its lowest slices, so that it ends 1 cm below the eyes (slice 55 of its
+ * third axis, which points up). The face check has to refuse it.
+ */
+export function exampleCutBelowEyes({ bytes }, slices = 45) {
+  const whole = gunzipSync(bytes);
+  const view = new DataView(whole.buffer, whole.byteOffset, whole.byteLength);
+  const [nx, ny, nz] = [42, 44, 46].map((offset) => view.getInt16(offset, true));
+  const start = view.getFloat32(108, true);
+  view.setInt16(46, nz - slices, true);
+  [280, 296, 312].forEach((row, axis) => {
+    const shift = slices * view.getFloat32(row + 8, true);
+    for (const offset of [row + 12, 268 + 4 * axis]) view.setFloat32(offset, view.getFloat32(offset, true) + shift, true);
+  });
+  return Buffer.concat([whole.subarray(0, start), whole.subarray(start + (slices * nx * ny * view.getInt16(72, true)) / 8)]);
+}
+
 const VOXEL_READERS = {
   2: (view, offset) => view.getUint8(offset),
   4: (view, offset) => view.getInt16(offset, true),

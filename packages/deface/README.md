@@ -32,12 +32,34 @@ multiplied by. A robustfov method writes the cropped grid. `--cache-dir DIR` and
 directory must be new or empty. The command prints a JSON report with the
 provenance, including the template checksums or the MindGrab version and backend.
 
+### Face check
+
+niimath also reports success when the template lands on the wrong part of the head, and then
+the eyes stay in the image. So the command line checks each result, of every method, before it
+writes it (`src/face-check.js`), and otherwise fails with the reason and the measurements.
+It registers the template once more, which takes about as long as `allineate`, and refuses a
+result when
+
+- the template does not fit the head, or fits hardly better than one that faces backwards,
+- the scan does not show tissue 2 cm below both eyes: the registration of shorter scans can be
+  wrong by some centimetres,
+- the template does not fit the block around the eyes, or
+- more than a quarter of an eye or a tenth of the tissue of the face is left.
+
+The limits come from 22 T1w, T2w and PD heads of adults (IXI), whole, cut off and turned.
+Strong movement or a head that is tilted far back can still leave a part of an eye. Look at
+every image before you share it. `--skip-face-check` writes the result without the check.
+GE SIGNA Works and Philips PRIDE run this command and always check. The web apps
+do not: they show the result for review.
+
+### Runtimes
+
 niimath runs the frozen BSD-2 WebAssembly build the app uses
 (`@neurodesk/runtime-support/niimath`), one fresh module per command through
 `@neurodesk/node-drivers/niimath`. MindGrab runs `@brainchop/mindgrab`'s threaded
 CPU module through `@neurodesk/node-drivers/mindgrab`: about 50 s and 2.6 GB on the
 1 mm example with 16 cores. Its weights are compiled into the module, so only the
-MNI template (13 MB) is downloaded, pinned by
+MNI template (13 MB) is downloaded, also for the face check, pinned by
 `model.manifest.json` and checked by SHA-256 on every load. DICOM input needs the
 web app.
 
@@ -85,7 +107,8 @@ sizes in `browser-reference.json`. Keep only the JSON and recording code in Git.
 niimath's `defaced.nii` must be the browser's byte for byte; a MindGrab mask must
 reach Dice 0.99 with the browser's, and when it is identical, so must the defaced
 image. On linux-x64 every file was identical. Hellinger is not a release case: it
-differs from the fast engine only by `-cost hel` and takes minutes.
+differs from the fast engine only by `-cost hel` and takes minutes. The example cut off near
+the eyes must be refused.
 
 The portable archives are built by `exes/node-cli` for Linux x64, Windows x64 and
 macOS arm64, and each must pass the check.

@@ -38,7 +38,7 @@ export function resolveMethod(name = DEFAULT_METHOD) {
 const isGzip = (bytes) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
 // niimath picks gzip from the name, so the staged name follows the bytes, not the user's file name.
-const inputName = (bytes) => (isGzip(bytes) ? 'input.nii.gz' : 'input.nii');
+export const inputName = (bytes) => (isGzip(bytes) ? 'input.nii.gz' : 'input.nii');
 
 // Every niimath call writes uncompressed NIfTI in the input's datatype.
 const command = (input, operations, output) => [input, '-gz', '0', ...operations, output, '-odt', 'input'];
