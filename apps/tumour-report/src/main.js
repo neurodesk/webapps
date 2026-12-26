@@ -22,6 +22,7 @@ import { readNiftiVolumeAsync } from "@neurodesk/webapp-components/file-io/nifti
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { createNiivueAdapter, registerAppAutomation, runAbortable } from "@neurodesk/webapp-components/automation";
 import { caseName } from "@neurodesk/tumour-report/results";
+import { inspectSuppliedMask } from "@neurodesk/tumour-report/preprocess";
 import {
   APP,
   TUMOUR_TYPE_LABELS,
@@ -29,8 +30,11 @@ import {
   formatRegionName,
   formatTractName,
   geometryMatches,
+  maskLabelOptions,
   modeHint,
+  parseMaskLabelsChoice,
   runButtonLabel,
+  shouldClearMaskOnT1cLoad,
   statusSummary,
   tumourColormap,
 } from "./config.js";
@@ -153,9 +157,12 @@ function status(message, error = false) {
 
 function refreshControls() {
   const busy = job !== null;
+  const isMultiLabel = maskInput?.maskInfo?.kind === "multilabel";
+  const needsMaskLabels = Boolean(isMultiLabel && !$("maskLabels").value);
   exampleControl.setDisabled(busy);
   $("imageInput").disabled = busy;
   maskField.disabled = busy;
+  $("maskLabels").disabled = busy;
   $("clearMaskButton").disabled = busy;
   $("clearMaskButton").hidden = !maskInput;
   $("tumourType").disabled = busy;
@@ -164,11 +171,12 @@ function refreshControls() {
   $("deformableMni").disabled = busy || !$("computeMniReport").checked;
   $("backend").disabled = busy;
   results.inert = job?.kind === "running";
-  $("runButton").disabled = busy || !t1cInput;
+  $("runButton").disabled = busy || !t1cInput || needsMaskLabels;
   $("runButton").textContent = runButtonLabel({ hasMask: Boolean(maskInput) });
   $("modeHint").textContent = modeHint({
     hasT1c: Boolean(t1cInput),
     hasMask: Boolean(maskInput),
+    needsMaskLabels,
     computeMniReport: $("computeMniReport").checked,
     skullStripped: $("skullStripped").checked,
   });
@@ -212,6 +220,11 @@ function renderInputs() {
   $("dropZone").classList.toggle("has-files", Boolean(t1cInput));
   $("maskInfo").hidden = !maskInput;
   $("maskInfo").textContent = maskInput ? maskInput.summary : "";
+  const isMultiLabel = maskInput?.maskInfo?.kind === "multilabel";
+  $("maskLabelsField").hidden = !isMultiLabel;
+  if (!isMultiLabel) {
+    $("maskLabels").replaceChildren();
+  }
   maskField.setHasFiles(Boolean(maskInput));
   $("emptyState").hidden = Boolean(t1cInput);
   refreshControls();
@@ -523,7 +536,7 @@ function renderReportView(report) {
   $("resultsReport").replaceChildren(stack);
 }
 
-async function readSingle3dImage(files, label, signal) {
+async function readSingle3dImage(files, label, signal, { inspectMask = false } = {}) {
   const images = await readImageFiles(files, { signal });
   signal?.throwIfAborted();
   if (images.length !== 1) {
@@ -548,7 +561,8 @@ async function readSingle3dImage(files, label, signal) {
   ));
   const fullDescription = { dims: volume.dims, affine: volume.affine, spacingMm };
   const summary = `${file.name} · ${volume.dims.join(" × ")} · ${spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm`;
-  return { file, description: fullDescription, summary };
+  const maskInfo = inspectMask ? inspectSuppliedMask(volume.data) : null;
+  return { file, description: fullDescription, summary, maskInfo };
 }
 
 async function loadT1c(chosen, signal, { clearMask = false, beforeCommit = null, afterCommit = null } = {}) {
@@ -562,16 +576,26 @@ async function loadT1c(chosen, signal, { clearMask = false, beforeCommit = null,
     const parsed = await readSingle3dImage(chosen, "T1c", current.controller.signal);
     current.controller.signal.throwIfAborted();
     beforeCommit?.();
+    const hadT1c = Boolean(t1cInput);
+    const hadMask = Boolean(maskInput);
     t1cInput = parsed;
-    if (maskInput && (clearMask || !geometryMatches(t1cInput.description, maskInput.description))) {
+    let maskCleared = false;
+    if (shouldClearMaskOnT1cLoad({
+      hadT1c,
+      hasMask: hadMask,
+      clearMask,
+      t1cDescription: t1cInput.description,
+      maskDescription: maskInput?.description,
+    })) {
       maskInput = null;
+      maskCleared = true;
       maskField.input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [] } }));
     }
     afterCommit?.();
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [t1cInput.file] } }));
     renderInputs();
     clearResults();
-    end(current, `Loaded ${t1cInput.summary}`);
+    end(current, `Loaded ${t1cInput.summary}${maskCleared ? " · previous mask cleared" : ""}`);
     await show();
   } catch (error) {
     const cancelled = error.name === "AbortError";
@@ -601,16 +625,30 @@ async function loadMask(chosen, signal) {
     if (!/\.nii(\.gz)?$/i.test(raw.name)) {
       throw new Error(`${raw.name} is not a NIfTI mask (.nii or .nii.gz).`);
     }
-    const parsed = await readSingle3dImage([raw], "tumour mask", current.controller.signal);
+    const parsed = await readSingle3dImage([raw], "tumour mask", current.controller.signal, { inspectMask: true });
     current.controller.signal.throwIfAborted();
     if (t1cInput && !geometryMatches(t1cInput.description, parsed.description)) {
       throw new Error(`Mask (${parsed.description.dims.join(" × ")}) is not aligned to the T1c voxel-to-RAS grid (${t1cInput.description.dims.join(" × ")}).`);
     }
+    if (parsed.maskInfo.kind === "continuous") {
+      throw new Error(`Mask ${raw.name} contains continuous values (${parsed.maskInfo.minPositive.toFixed(3)} to ${parsed.maskInfo.maxPositive.toFixed(3)}). Supply a binary or discrete label mask.`);
+    }
     maskInput = parsed;
+    if (parsed.maskInfo.kind === "multilabel") {
+      const select = $("maskLabels");
+      select.replaceChildren(
+        ...maskLabelOptions(parsed.maskInfo.labels).map((opt) => new Option(opt.label, opt.value)),
+      );
+      select.value = "";
+    }
     maskField.input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [maskInput.file] } }));
     renderInputs();
     clearResults();
-    end(current, `Mask loaded · ${maskInput.summary}`);
+    if (parsed.maskInfo.kind === "multilabel") {
+      end(current, `Mask has multiple labels (${parsed.maskInfo.labels.join(", ")}) · choose labels to include`);
+    } else {
+      end(current, `Mask loaded · ${maskInput.summary}`);
+    }
   } catch (error) {
     const cancelled = error.name === "AbortError";
     end(current, cancelled ? "Loading cancelled" : error.message, { success: false, error: !cancelled });
@@ -649,7 +687,7 @@ $("clearMaskButton").addEventListener("click", () => {
   status("Optional tumour mask removed");
 });
 
-for (const id of ["tumourType", "computeMniReport", "skullStripped", "deformableMni"]) {
+for (const id of ["tumourType", "computeMniReport", "skullStripped", "deformableMni", "maskLabels"]) {
   $(id).addEventListener("change", () => refreshControls());
 }
 
@@ -678,6 +716,7 @@ const gzip = (bytes) => new Response(new Blob([bytes]).stream().pipeThrough(new 
 
 async function analyze(onProgress = () => {}) {
   if (!t1cInput || job) throw new Error("Load a T1c scan and wait for the current step to finish.");
+  const maskLabels = parseMaskLabelsChoice($("maskLabels").value);
   clearResults();
   const current = begin("running", maskInput ? "Characterizing tumour mask…" : "Starting tumour segmentation…");
   current.completion = Promise.withResolvers();
@@ -712,6 +751,7 @@ async function analyze(onProgress = () => {}) {
     caseLabel: label,
     t1cFile: t1cInput.file,
     maskFile: maskInput?.file ?? null,
+    maskLabels,
     tumourType,
     computeMniReport,
     deformableMni,
@@ -809,6 +849,17 @@ const automation = registerAppAutomation({
       if (typeof parameters.computeMniReport === "boolean") $("computeMniReport").checked = parameters.computeMniReport;
       if (typeof parameters.deformableMni === "boolean") $("deformableMni").checked = parameters.deformableMni;
       if (typeof parameters.skullStripped === "boolean") $("skullStripped").checked = parameters.skullStripped;
+      if (parameters.maskLabels !== undefined && parameters.maskLabels !== null && parameters.maskLabels !== "") {
+        const parsedLabels = parseMaskLabelsChoice(parameters.maskLabels);
+        if (parsedLabels !== null) {
+          const choice = parsedLabels === "all" ? "all" : parsedLabels.join(",");
+          const select = $("maskLabels");
+          if (!Array.from(select.options).some((opt) => opt.value === choice)) {
+            select.add(new Option(choice === "all" ? "All non-zero labels" : `Labels ${choice}`, choice));
+          }
+          select.value = choice;
+        }
+      }
       if (parameters.backend) $("backend").value = parameters.backend;
       refreshControls();
       return runAbortable(signal, () => analyze(reportProgress), cancel);

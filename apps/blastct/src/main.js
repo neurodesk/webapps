@@ -16,9 +16,10 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
-import { describeNiftiFile } from "@neurodesk/webapp-components/file-io/nifti";
+import { decodeNiftiBuffer, describeNiftiFile, parseNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti";
 import { registerAppAutomation, runAbortable } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
+import { checkHounsfieldUnits } from "@neurodesk/blastct";
 import { MAX_NATIVE_VOXELS, MAX_WORKING_VOXELS } from "@neurodesk/blastct/geometry";
 import { DEFAULT_MODEL_ID } from "@neurodesk/blastct/models";
 import { lesionsCsv, measureLesions, writeLabelNifti } from "@neurodesk/blastct/results";
@@ -243,7 +244,12 @@ async function checkImage(file) {
       `${file.name} spans ~${approxIsoVoxels.toLocaleString()} voxels at 1 mm, exceeding the browser limit of ${MAX_WORKING_VOXELS.toLocaleString()} voxels.`,
     );
   }
-  return description;
+  const parsed = parseNiftiVolume(await decodeNiftiBuffer(await file.arrayBuffer()));
+  const huCheck = checkHounsfieldUnits(parsed.imageData);
+  if (!huCheck.ok) {
+    throw new Error(`${file.name}: ${huCheck.reason}`);
+  }
+  return { description, huWarning: huCheck.warning || null };
 }
 
 async function load(chosen, signal) {
@@ -260,16 +266,22 @@ async function load(chosen, signal) {
       throw new Error("Choose one 3D head CT NIfTI image or one DICOM series at a time.");
     }
     const [file] = images;
-    const description = await checkImage(file);
+    const { description, huWarning } = await checkImage(file);
     current.controller.signal.throwIfAborted();
     ctFile = file;
     $("imageInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
     $("dropZone").classList.add("has-files");
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${file.name} · ${description.dims.join(" × ")} · ${description.spacingMm.map((mm) => mm.toFixed(2)).join(" × ")} mm`;
+    const warnEl = $("huWarning");
+    if (warnEl) {
+      warnEl.hidden = !huWarning;
+      warnEl.textContent = huWarning || "";
+    }
+    if (huWarning) log.log(huWarning, "warn");
     $("emptyState").hidden = true;
     clearResults();
-    end(current, `${file.name} loaded`);
+    end(current, huWarning ? `${file.name} loaded (no air background; check HU scale)` : `${file.name} loaded`);
     await show();
   } catch (error) {
     const cancelled = error.name === "AbortError";
