@@ -78,13 +78,13 @@ test('non-MR secondary capture and empty or tiny .dcm files are skipped when MR 
   await assert.rejects(examinationFiles([empty, small]), /No MRI DICOM images found \(empty\.dcm: File too small/);
 });
 
-test('truncated DICOM headers count as unreadable while complete non-image DICOM objects stay non-dicom', async () => {
+test('truncated DICOM headers and pixel-less MR image SOPs count as unreadable while complete non-image DICOMs stay non-dicom', async () => {
   const source = dicomSeries({ series: 1, slices: 5 });
   const mrFiles = source.slice(0, 4).map(({ name, buffer }) => new File([buffer], name));
   // 256-byte truncated 5th slice keeps the DICM preamble but cuts before Rows/Columns.
   const truncatedSlice = new File([source[4].buffer.subarray(0, 256)], source[4].name);
 
-  // Build a complete non-image DICOM Structured Report (valid DICM + complete dataset, no Rows/Columns).
+  // Build complete DICOM objects without Rows/Columns for each SOP class case.
   const el = (group, elem, vr, text) => {
     const raw = Buffer.from(text, 'latin1');
     const pad = raw.length % 2 === 1 ? Buffer.concat([raw, Buffer.from([vr === 'UI' ? 0 : 0x20])]) : raw;
@@ -95,37 +95,60 @@ test('truncated DICOM headers count as unreadable while complete non-image DICOM
     hdr.writeUInt16LE(pad.length, 6);
     return Buffer.concat([hdr, pad]);
   };
-  const preamble = Buffer.alloc(132);
-  preamble.write('DICM', 128, 4, 'ascii');
-  const metaBody = Buffer.concat([
-    el(0x0002, 0x0002, 'UI', '1.2.840.10008.5.1.4.1.1.88.11'),
-    el(0x0002, 0x0010, 'UI', '1.2.840.10008.1.2.1'),
-  ]);
-  const metaLen = Buffer.alloc(4);
-  metaLen.writeUInt32LE(metaBody.length, 0);
-  const metaLenHdr = Buffer.alloc(8);
-  metaLenHdr.writeUInt16LE(0x0002, 0);
-  metaLenHdr.writeUInt16LE(0x0000, 2);
-  metaLenHdr.write('UL', 4, 2, 'ascii');
-  metaLenHdr.writeUInt16LE(4, 6);
-  const completeSr = new File([Buffer.concat([
-    preamble,
-    metaLenHdr,
-    metaLen,
-    metaBody,
-    el(0x0008, 0x0016, 'UI', '1.2.840.10008.5.1.4.1.1.88.11'),
-    el(0x0008, 0x0060, 'CS', 'SR'),
-  ])], 'report_sr.dcm');
+  const makeCompleteHeaderlessPixels = (name, sopClassUid, modality) => {
+    const preamble = Buffer.alloc(132);
+    preamble.write('DICM', 128, 4, 'ascii');
+    const metaBody = Buffer.concat([
+      el(0x0002, 0x0002, 'UI', sopClassUid),
+      el(0x0002, 0x0010, 'UI', '1.2.840.10008.1.2.1'),
+    ]);
+    const metaLen = Buffer.alloc(4);
+    metaLen.writeUInt32LE(metaBody.length, 0);
+    const metaLenHdr = Buffer.alloc(8);
+    metaLenHdr.writeUInt16LE(0x0002, 0);
+    metaLenHdr.writeUInt16LE(0x0000, 2);
+    metaLenHdr.write('UL', 4, 2, 'ascii');
+    metaLenHdr.writeUInt16LE(4, 6);
+    return new File([Buffer.concat([
+      preamble,
+      metaLenHdr,
+      metaLen,
+      metaBody,
+      el(0x0008, 0x0016, 'UI', sopClassUid),
+      el(0x0008, 0x0060, 'CS', modality),
+    ])], name);
+  };
 
-  const res = await examinationFiles([...mrFiles, truncatedSlice, completeSr]);
+  const csaNonImage = makeCompleteHeaderlessPixels('phoenix_csa.dcm', '1.3.12.2.1107.5.9.1', 'MR');
+  const rawPhysio = makeCompleteHeaderlessPixels('cmrr_physio.dcm', '1.2.840.10008.5.1.4.1.1.66', 'MR');
+  const completeSr = makeCompleteHeaderlessPixels('report_sr.dcm', '1.2.840.10008.5.1.4.1.1.88.11', 'SR');
+  const mrImageMissingDims = makeCompleteHeaderlessPixels('mr_no_dims.dcm', '1.2.840.10008.5.1.4.1.1.4', 'MR');
+  const enhancedMrMissingDims = makeCompleteHeaderlessPixels('enh_mr_no_dims.dcm', '1.2.840.10008.5.1.4.1.1.4.1', 'MR');
+  const enhancedColorMissingDims = makeCompleteHeaderlessPixels('enh_color_no_dims.dcm', '1.2.840.10008.5.1.4.1.1.4.3', 'MR');
+
+  const res = await examinationFiles([
+    ...mrFiles,
+    truncatedSlice,
+    csaNonImage,
+    rawPhysio,
+    completeSr,
+    mrImageMissingDims,
+    enhancedMrMissingDims,
+    enhancedColorMissingDims,
+  ]);
   assert.equal(res.files.length, 4);
-  assert.equal(res.skipped, 2);
-  assert.equal(res.unreadableCount, 1);
+  assert.equal(res.skipped, 7);
+  assert.equal(res.unreadableCount, 4);
   assert.deepEqual(
     res.skippedDetails.map(({ path, kind }) => [path, kind]),
     [
       [source[4].name, 'unreadable'],
+      ['phoenix_csa.dcm', 'non-dicom'],
+      ['cmrr_physio.dcm', 'non-dicom'],
       ['report_sr.dcm', 'non-dicom'],
+      ['mr_no_dims.dcm', 'unreadable'],
+      ['enh_mr_no_dims.dcm', 'unreadable'],
+      ['enh_color_no_dims.dcm', 'unreadable'],
     ],
   );
 });

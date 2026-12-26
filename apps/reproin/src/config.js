@@ -296,47 +296,59 @@ function buildLabelMaps(tree, { subject = "", session = "" } = {}) {
   return { subjectMap, sessionMapBySubject, globalSessionMap, unknownStemMap };
 }
 
-function rewriteTextEntities(text, maps, rawSubjectHint = null) {
-  let out = String(text ?? "");
-  // Rewrite Unknown/ stems BEFORE sub-/ses- so an Unknown file containing `sub-<id>`
-  // still matches its original stem key and loses any trailing study date or description.
-  if (maps.unknownStemMap.size) {
-    const entries = [...maps.unknownStemMap.entries()].sort((a, b) => b[0].length - a[0].length);
-    for (const [oldStem, newStem] of entries) {
-      if (out.includes(oldStem)) out = out.replaceAll(oldStem, newStem);
-      const oldBase = oldStem.split("/").pop();
-      const newBase = newStem.split("/").pop();
-      if (oldBase && oldBase !== newBase && out.includes(`Unknown/${oldBase}`)) {
-        out = out.replaceAll(`Unknown/${oldBase}`, `Unknown/${newBase}`);
-      }
+function createSinglePassRewriter(maps, refMap = new Map()) {
+  const allRefs = new Map();
+  for (const [oldStem, newStem] of maps.unknownStemMap) {
+    if (oldStem && oldStem !== newStem) allRefs.set(oldStem, newStem);
+    const oldBase = oldStem.split("/").pop();
+    const newBase = newStem.split("/").pop();
+    if (oldBase && oldBase !== newBase) allRefs.set(`Unknown/${oldBase}`, `Unknown/${newBase}`);
+  }
+  for (const [from, to] of refMap) {
+    if (from && from !== to) allRefs.set(from, to);
+  }
+  const refKeys = [...allRefs.keys()].sort((a, b) => b.length - a.length);
+  const parts = [];
+  if (refKeys.length) {
+    parts.push(`(?<ref>${refKeys.map((key) => escapeRegex(key)).join("|")})(?![A-Za-z0-9_/-])`);
+  }
+  if (maps.subjectMap.size) parts.push("sub-(?<sub>[A-Za-z0-9]+)(?![A-Za-z0-9])");
+  if (maps.globalSessionMap.size || maps.sessionMapBySubject.size) {
+    parts.push("ses-(?<ses>[A-Za-z0-9]+)(?![A-Za-z0-9])");
+  }
+  if (!parts.length) return (text) => String(text ?? "");
+
+  const combinedRe = new RegExp(`(?<![A-Za-z0-9])(?:${parts.join("|")})`, "g");
+  return (text, rawSubjectHint = null) => {
+    const src = String(text ?? "");
+    let currentSub = rawSubjectHint;
+    if (!currentSub) {
+      const found = /(?<![A-Za-z0-9])sub-([A-Za-z0-9]+)(?![A-Za-z0-9])/.exec(src);
+      if (found && maps.subjectMap.has(found[1])) currentSub = found[1];
     }
-  }
-  let currentSub = rawSubjectHint;
-  if (!currentSub) {
-    const found = /(?:^|[^A-Za-z0-9])sub-([A-Za-z0-9]+)(?![A-Za-z0-9])/.exec(out);
-    if (found && maps.subjectMap.has(found[1])) currentSub = found[1];
-  }
-  const sesMap = (currentSub && maps.sessionMapBySubject.get(currentSub)) || maps.globalSessionMap;
-  if (maps.subjectMap.size) {
-    out = out.replace(/(^|[^A-Za-z0-9])sub-([A-Za-z0-9]+)(?![A-Za-z0-9])/g, (match, lead, raw) => (
-      maps.subjectMap.has(raw) ? `${lead}sub-${maps.subjectMap.get(raw)}` : match
-    ));
-  }
-  if (sesMap.size || maps.globalSessionMap.size) {
-    out = out.replace(/(^|[^A-Za-z0-9])ses-([A-Za-z0-9]+)(?![A-Za-z0-9])/g, (match, lead, raw) => {
-      const mapped = sesMap.get(raw) ?? maps.globalSessionMap.get(raw);
-      return mapped !== undefined ? `${lead}ses-${mapped}` : match;
+    const sesMap = (currentSub && maps.sessionMapBySubject.get(currentSub)) || maps.globalSessionMap;
+    return src.replace(combinedRe, (match, ...args) => {
+      const groups = args[args.length - 1];
+      if (groups?.ref !== undefined && allRefs.has(groups.ref)) return allRefs.get(groups.ref);
+      if (groups?.sub !== undefined) {
+        return maps.subjectMap.has(groups.sub) ? `sub-${maps.subjectMap.get(groups.sub)}` : match;
+      }
+      if (groups?.ses !== undefined) {
+        const mapped = sesMap.get(groups.ses) ?? maps.globalSessionMap.get(groups.ses);
+        return mapped !== undefined ? `ses-${mapped}` : match;
+      }
+      return match;
     });
-  }
-  return out;
+  };
 }
 
 function extractProvenanceInfo(text) {
   const logSecrets = new Set();
+  const shortLogSecrets = new Set();
   const pathSecrets = new Set();
   const shortPatientIds = new Set();
   const lines = String(text ?? "").split(/\r?\n/).filter(Boolean);
-  if (lines.length < 2) return { logSecrets, pathSecrets, shortPatientIds };
+  if (lines.length < 2) return { logSecrets, shortLogSecrets, pathSecrets, shortPatientIds };
   const headers = lines[0].split("\t").map((col) => col.trim());
   const logCols = new Set([
     "StudyInstanceUID", "StudyDescription", "SeriesDescription", "ProtocolName",
@@ -357,6 +369,7 @@ function extractProvenanceInfo(text) {
       if (!val) return;
       if (logCols.has(col)) {
         if (val.length >= 4) logSecrets.add(val);
+        else if (col === "PatientID" && val.length >= 2) shortLogSecrets.add(val);
         if (col === "StudyTime") {
           const hhmmss = val.split(".")[0];
           if (hhmmss.length >= 6) logSecrets.add(hhmmss);
@@ -381,7 +394,7 @@ function extractProvenanceInfo(text) {
       }
     });
   }
-  return { logSecrets, pathSecrets, shortPatientIds };
+  return { logSecrets, shortLogSecrets, pathSecrets, shortPatientIds };
 }
 
 function scrubFreeTextEntitiesInStem(stem, pathSecretPatterns, shortPatientIds) {
@@ -472,6 +485,7 @@ function disambiguateCollidingStem(candidate, modifiedEntityIdx, usedLower) {
 }
 
 function buildStemRewrites(tree, maps, pathSecrets, shortPatientIds) {
+  const rewriteBaseStem = createSinglePassRewriter(maps);
   const pathSecretPatterns = [...pathSecrets]
     .sort((a, b) => b.length - a.length)
     .map((secret) => new RegExp(escapeRegex(secret), "gi"));
@@ -482,7 +496,7 @@ function buildStemRewrites(tree, maps, pathSecrets, shortPatientIds) {
     if (!uniqueStems.has(stem)) {
       const rawSubMatch = /(?:^|\/)sub-([A-Za-z0-9]+)(?=[/_]|$)/.exec(origPath);
       const rawSub = rawSubMatch?.[1] ?? null;
-      const rewritten = rewriteTextEntities(stem, maps, rawSub);
+      const rewritten = rewriteBaseStem(stem, rawSub);
       const scrubbed = scrubFreeTextEntitiesInStem(rewritten, pathSecretPatterns, shortPatientIds);
       uniqueStems.set(stem, { origStem: stem, rawSub, ...scrubbed });
     }
@@ -508,11 +522,11 @@ function buildStemRewrites(tree, maps, pathSecrets, shortPatientIds) {
     if (entry.hasShortId) shortIdStems.add(entry.origStem);
   }
 
-  // Build exact stem-reference pairs (full stems + subject-relative stems for scans.tsv and IntendedFor).
-  const refPairs = new Map();
+  // Build exact stem-reference pairs (full stems + subject/session-relative stems for scans.tsv and IntendedFor).
+  const refMap = new Map();
   const addRef = (from, to) => {
     if (!from || from === to) return;
-    if (!refPairs.has(from)) refPairs.set(from, to);
+    if (!refMap.has(from)) refMap.set(from, to);
   };
   for (const [origStem, finalStem] of stemMap) {
     addRef(origStem, finalStem);
@@ -530,16 +544,8 @@ function buildStemRewrites(tree, maps, pathSecrets, shortPatientIds) {
       addRef(origAfterSes, finalAfterSes);
     }
   }
-  const sortedRefs = [...refPairs.entries()].sort((a, b) => b[0].length - a[0].length);
-  return { stemMap, shortIdStems, sortedRefs };
-}
-
-function rewriteReferences(text, sortedRefs, maps, rawSubjectHint = null) {
-  let out = String(text ?? "");
-  for (const [from, to] of sortedRefs) {
-    if (out.includes(from)) out = out.replaceAll(from, to);
-  }
-  return rewriteTextEntities(out, maps, rawSubjectHint);
+  const rewrite = createSinglePassRewriter(maps, refMap);
+  return { stemMap, shortIdStems, rewrite };
 }
 
 /** Redact DICOM UIDs and UUIDs from a conversion log line when anonymization is enabled. */
@@ -549,13 +555,14 @@ export function redactLogUids(line) {
 
 /**
  * Create a log redactor for anonymized runs that removes DICOM UIDs/UUIDs, `/input/...` paths,
- * raw input filenames, and (when available) rewritten BIDS paths and provenance secrets.
+ * raw input filenames, rewritten BIDS paths (in one pass), and provenance secrets (with
+ * whole-word matching for 2–3 character patient IDs).
  */
 export function createAnonymizedLogRedactor({
   inputNames = [],
-  maps = null,
-  sortedRefs = [],
+  rewrite = null,
   secrets = [],
+  shortSecrets = [],
 } = {}) {
   const patterns = new Set();
   for (const name of inputNames) {
@@ -574,10 +581,15 @@ export function createAnonymizedLogRedactor({
     .sort((a, b) => b.length - a.length)
     .map((token) => new RegExp(escapeRegex(token), "gi"));
 
+  const shortRegexes = [...new Set([...shortSecrets].map((s) => String(s ?? "").trim()).filter((s) => s.length >= 2 && s.length < 4))]
+    .sort((a, b) => b.length - a.length)
+    .map((token) => new RegExp(`(?<!(?:sub|ses|run|echo)-)(?<![A-Za-z0-9])${escapeRegex(token)}(?![A-Za-z0-9])`, "gi"));
+
   return (line) => {
     let text = redactLogUids(line).replace(INPUT_PATH_RE, "/input/(anonymized)");
-    if (maps) text = rewriteReferences(text, sortedRefs, maps);
+    if (rewrite) text = rewrite(text);
     for (const pattern of regexes) text = text.replace(pattern, "(anonymized)");
+    for (const pattern of shortRegexes) text = text.replace(pattern, "(anonymized)");
     return text;
   };
 }
@@ -585,7 +597,7 @@ export function createAnonymizedLogRedactor({
 /**
  * Anonymize a BIDS tree after the reproin-rs post-pass:
  * - strip `.reproin_provenance.tsv`
- * - rewrite `Unknown/` stems and `sub-*` / `ses-*` labels to typed or neutral labels
+ * - rewrite `Unknown/` stems and `sub-*` / `ses-*` labels to typed or neutral labels in a single pass
  *   across paths, `participants.tsv`, `*_scans.tsv`, `IntendedFor`, and `.bidsignore`/`README`
  * - strip provenance identifiers (>= 4 chars) from free-text BIDS entity values while
  *   keeping keys, index entities, suffixes and extensions intact and disambiguating collisions
@@ -596,19 +608,21 @@ export function createAnonymizedLogRedactor({
  */
 export async function anonymizeBidsTree(tree, { subject = "", session = "", inputNames = [] } = {}) {
   const logSecrets = new Set();
+  const shortLogSecrets = new Set();
   const pathSecrets = new Set();
   const shortPatientIds = new Set();
   for (const [path, blob] of tree) {
     if (/(?:^|\/)\.reproin_provenance\.tsv$/i.test(path)) {
       const info = extractProvenanceInfo(await blob.text());
       for (const s of info.logSecrets) logSecrets.add(s);
+      for (const s of info.shortLogSecrets) shortLogSecrets.add(s);
       for (const s of info.pathSecrets) pathSecrets.add(s);
       for (const s of info.shortPatientIds) shortPatientIds.add(s);
     }
   }
 
   const maps = buildLabelMaps(tree, { subject, session });
-  const { stemMap, shortIdStems, sortedRefs } = buildStemRewrites(tree, maps, pathSecrets, shortPatientIds);
+  const { stemMap, shortIdStems, rewrite } = buildStemRewrites(tree, maps, pathSecrets, shortPatientIds);
   const out = new Map();
   const unreadableSidecars = [];
   const shortIdWarningsSet = new Set();
@@ -618,7 +632,7 @@ export async function anonymizeBidsTree(tree, { subject = "", session = "", inpu
     const rawSubMatch = /(?:^|\/)sub-([A-Za-z0-9]+)(?=[/_]|$)/.exec(origPath);
     const rawSub = rawSubMatch?.[1] ?? null;
     const { stem: origStem, ext } = splitPathExtension(origPath);
-    const newStem = stemMap.get(origStem) ?? rewriteTextEntities(origStem, maps, rawSub);
+    const newStem = stemMap.get(origStem) ?? rewrite(origStem, rawSub);
     const newPath = `${newStem}${ext}`;
     if (shortIdStems.has(origStem)) shortIdWarningsSet.add(newPath);
 
@@ -631,9 +645,9 @@ export async function anonymizeBidsTree(tree, { subject = "", session = "", inpu
           for (const [key, value] of Object.entries(parsed)) {
             if (!ALLOWED_SIDECAR_KEYS.has(key)) continue;
             if (key === "IntendedFor") {
-              if (typeof value === "string") clean[key] = rewriteReferences(value, sortedRefs, maps, rawSub);
+              if (typeof value === "string") clean[key] = rewrite(value, rawSub);
               else if (Array.isArray(value)) {
-                clean[key] = value.map((entry) => (typeof entry === "string" ? rewriteReferences(entry, sortedRefs, maps, rawSub) : entry));
+                clean[key] = value.map((entry) => (typeof entry === "string" ? rewrite(entry, rawSub) : entry));
               }
             } else {
               clean[key] = value;
@@ -654,7 +668,7 @@ export async function anonymizeBidsTree(tree, { subject = "", session = "", inpu
       const cleaned = scrubTsvColumns(
         await blob.text(),
         /^(?:age|sex)$/i,
-        (cell, col) => (col === "participant_id" ? rewriteTextEntities(cell, maps) : cell),
+        (cell, col) => (col === "participant_id" ? rewrite(cell) : cell),
       );
       out.set(newPath, new Blob([cleaned], { type: "text/tab-separated-values" }));
       continue;
@@ -663,12 +677,12 @@ export async function anonymizeBidsTree(tree, { subject = "", session = "", inpu
       const cleaned = scrubTsvColumns(
         await blob.text(),
         /^(?:acq_time|operator|randstr)$/i,
-        (cell, col) => (col === "filename" ? rewriteReferences(cell, sortedRefs, maps, rawSub) : cell),
+        (cell, col) => (col === "filename" ? rewrite(cell, rawSub) : cell),
       );
       out.set(newPath, new Blob([cleaned], { type: "text/tab-separated-values" }));
       continue;
     } else if (TEXT_REWRITE_RE.test(origPath)) {
-      const rewritten = rewriteReferences(await blob.text(), sortedRefs, maps, rawSub);
+      const rewritten = rewrite(await blob.text(), rawSub);
       out.set(newPath, new Blob([rewritten], { type: blob.type || "text/plain" }));
       continue;
     } else if (isNifti(origPath)) {
@@ -680,9 +694,9 @@ export async function anonymizeBidsTree(tree, { subject = "", session = "", inpu
 
   const redactLogLine = createAnonymizedLogRedactor({
     inputNames,
-    maps,
-    sortedRefs,
+    rewrite,
     secrets: [...logSecrets, ...pathSecrets],
+    shortSecrets: [...shortLogSecrets],
   });
 
   return {

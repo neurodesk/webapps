@@ -86,6 +86,12 @@ function displayPath(file) {
   return raw.replace(/^input\d+\//, '');
 }
 
+const MR_IMAGE_SOP_CLASSES = new Set([
+  '1.2.840.10008.5.1.4.1.1.4',
+  '1.2.840.10008.5.1.4.1.1.4.1',
+  '1.2.840.10008.5.1.4.1.1.4.3',
+]);
+
 /** Reject mixed examinations before feeding their image files to dcm2niix. */
 export async function examinationFiles(files, { signal } = {}) {
   const studies = new Set();
@@ -108,11 +114,12 @@ export async function examinationFiles(files, { signal } = {}) {
       skippedDetails.push({ path: displayPath(file), reason: 'not a DICOM file', kind: 'non-dicom' });
       continue;
     }
+    let meta;
     let map;
     let complete;
     let truncated;
     try {
-      ({ map, complete, truncated } = await parseDicomHeader(prefix));
+      ({ meta, map, complete, truncated } = await parseDicomHeader(prefix));
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw error;
       skipped++;
@@ -123,10 +130,11 @@ export async function examinationFiles(files, { signal } = {}) {
     if (!map.has(0x00280010) || !map.has(0x00280011)) {
       if (!complete && file.size > HEADER_BYTES) throw new Error('A DICOM header exceeds the supported 8 MiB prefix.');
       skipped++;
-      // Incomplete/truncated headers or MR image headers cut before Rows/Columns are unreadable;
-      // complete non-image DICOM objects (DICOMDIR, SR, Presentation State) stay non-dicom.
-      const modality = text(map, 0x00080060);
-      if (truncated || map.size === 0 || modality === 'MR') {
+      // Count as unreadable only when truncated, header is empty, or an MR image SOP class
+      // is missing Rows/Columns. Complete non-image MR objects (Siemens CSA Non-Image Storage,
+      // Raw Data Storage / CMRR physio logs, DICOMDIR, SR, PR) stay non-dicom.
+      const sopClass = text(map, 0x00080016) || text(meta, 0x00020002);
+      if (truncated || map.size === 0 || MR_IMAGE_SOP_CLASSES.has(sopClass)) {
         unreadableCount++;
         skippedDetails.push({ path: displayPath(file), reason: 'truncated or unreadable DICOM header', kind: 'unreadable' });
       } else {

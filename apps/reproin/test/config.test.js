@@ -341,4 +341,121 @@ test("anonymizeBidsTree strips provenance IDs and dates from free-text entities 
   assert.equal(redactedFail.includes("Smith_Alice2"), false, redactedFail);
   assert.equal(redactedFail.includes("1.2.840.9999.7719.5"), false, redactedFail);
   assert.match(redactedFail, /\/input\/\(anonymized\)/);
+
+  // Case 5: 2–3 character PatientIDs are redacted in logs as whole words only without cutting other words.
+  const shortLogTree = new Map([
+    [".reproin_provenance.tsv", new Blob(["StudyInstanceUID\tPatientID\n1.2.3.9\tAB1\n"])],
+    ["sub-AB1/anat/sub-AB1_T1w.json", new Blob([JSON.stringify({ Modality: "MR" })])],
+  ]);
+  const shortLogRes = await anonymizeBidsTree(shortLogTree);
+  assert.equal(shortLogRes.redactLogLine("Patient AB1 study converted"), "Patient (anonymized) study converted");
+  assert.equal(shortLogRes.redactLogLine("Series KAB10 and AB1X kept, AB1 removed"), "Series KAB10 and AB1X kept, (anonymized) removed");
+  assert.equal(shortLogRes.redactLogLine("Convert sub-AB1/anat/sub-AB1_T1w"), "Convert sub-01/anat/sub-01_T1w");
+});
+
+test("anonymizeBidsTree rewrites multi-subject, multi-session, typed and overlapping labels in a single pass so every reference points to an existing file", async () => {
+  const nifti = makeNiftiGz({ descrip: "TE=3;Time=134527.250" });
+
+  // Helper: verify every IntendedFor, scans.tsv, participants.tsv and .bidsignore target exists in files.
+  const assertAllReferencesResolve = async (files) => {
+    const participants = new Set();
+    if (files.has("participants.tsv")) {
+      const lines = (await files.get("participants.tsv").text()).trim().split(/\r?\n/).slice(1);
+      for (const line of lines) participants.add(line.split("\t")[0]);
+    }
+    for (const [path, blob] of files) {
+      const subMatch = /^sub-[^/]+/.exec(path);
+      const sesMatch = /^sub-[^/]+\/ses-[^/]+/.exec(path);
+      if (path.endsWith("_scans.tsv")) {
+        const prefix = sesMatch ? sesMatch[0] : subMatch[0];
+        const rows = (await blob.text()).trim().split(/\r?\n/).slice(1);
+        for (const row of rows) {
+          const target = `${prefix}/${row.split("\t")[0]}`;
+          assert.equal(files.has(target), true, `${path} references missing file ${target}`);
+        }
+      } else if (path.endsWith(".json") && path.includes("/fmap/")) {
+        const parsed = JSON.parse(await blob.text());
+        const refs = Array.isArray(parsed.IntendedFor)
+          ? parsed.IntendedFor
+          : parsed.IntendedFor ? [parsed.IntendedFor] : [];
+        for (const ref of refs) {
+          const target = ref.startsWith("bids::") ? ref.slice("bids::".length) : `${subMatch[0]}/${ref}`;
+          assert.equal(files.has(target), true, `${path} IntendedFor references missing file ${target}`);
+        }
+      } else if (path === ".bidsignore") {
+        for (const line of (await blob.text()).trim().split(/\r?\n/).filter(Boolean)) {
+          assert.equal(files.has(line), true, `.bidsignore references missing file ${line}`);
+        }
+      }
+      if (subMatch && participants.size) {
+        assert.equal(participants.has(subMatch[0]), true, `${subMatch[0]} missing from participants.tsv`);
+      }
+    }
+  };
+
+  // Multi-subject 02, 03, 10 -> 01, 02, 03 (no double-renaming of 03 -> 02 -> 01).
+  const multiSubTree = new Map([
+    ["participants.tsv", new Blob(["participant_id\tage\tsex\nsub-02\t30\tM\nsub-03\t31\tF\nsub-10\t32\tM\n"])],
+    ["README", new Blob(["Subjects sub-02, sub-03, sub-10\n"])],
+  ]);
+  for (const id of ["02", "03", "10"]) {
+    multiSubTree.set(`sub-${id}/anat/sub-${id}_T1w.nii.gz`, new Blob([nifti.gz]));
+    multiSubTree.set(`sub-${id}/anat/sub-${id}_T1w.json`, new Blob([JSON.stringify({ Modality: "MR" })]));
+    multiSubTree.set(`sub-${id}/fmap/sub-${id}_epi.json`, new Blob([JSON.stringify({
+      Modality: "MR",
+      IntendedFor: [`anat/sub-${id}_T1w.nii.gz`, `bids::sub-${id}/anat/sub-${id}_T1w.nii.gz`],
+    })]));
+    multiSubTree.set(`sub-${id}/sub-${id}_scans.tsv`, new Blob([`filename\tacq_time\nanat/sub-${id}_T1w.nii.gz\t2022-08-05T10:00:00\n`]));
+  }
+  const multiSub = await anonymizeBidsTree(multiSubTree);
+  await assertAllReferencesResolve(multiSub.files);
+  assert.deepEqual(
+    JSON.parse(await multiSub.files.get("sub-02/fmap/sub-02_epi.json").text()).IntendedFor,
+    ["anat/sub-02_T1w.nii.gz", "bids::sub-02/anat/sub-02_T1w.nii.gz"],
+  );
+  assert.match(await multiSub.files.get("sub-03/sub-03_scans.tsv").text(), /^filename\tacq_time\nanat\/sub-03_T1w\.nii\.gz\tn\/a\n$/);
+  assert.equal(await multiSub.files.get("README").text(), "Subjects sub-01, sub-02, sub-03\n");
+
+  // Multi-session ses-02, ses-03 -> ses-01, ses-02 (no double-renaming of ses-03 -> ses-02 -> ses-01).
+  const multiSesTree = new Map([
+    ["participants.tsv", new Blob(["participant_id\tage\nsub-02\t30\n"])],
+  ]);
+  for (const ses of ["02", "03"]) {
+    multiSesTree.set(`sub-02/ses-${ses}/anat/sub-02_ses-${ses}_T1w.nii.gz`, new Blob([nifti.gz]));
+    multiSesTree.set(`sub-02/ses-${ses}/fmap/sub-02_ses-${ses}_epi.json`, new Blob([JSON.stringify({
+      Modality: "MR",
+      IntendedFor: `ses-${ses}/anat/sub-02_ses-${ses}_T1w.nii.gz`,
+    })]));
+    multiSesTree.set(`sub-02/ses-${ses}/sub-02_ses-${ses}_scans.tsv`, new Blob([`filename\tacq_time\nanat/sub-02_ses-${ses}_T1w.nii.gz\t2022-08-05T10:00:00\n`]));
+  }
+  const multiSes = await anonymizeBidsTree(multiSesTree);
+  await assertAllReferencesResolve(multiSes.files);
+  assert.equal(
+    JSON.parse(await multiSes.files.get("sub-01/ses-02/fmap/sub-01_ses-02_epi.json").text()).IntendedFor,
+    "ses-02/anat/sub-01_ses-02_T1w.nii.gz",
+  );
+  assert.match(await multiSes.files.get("sub-01/ses-02/sub-01_ses-02_scans.tsv").text(), /anat\/sub-01_ses-02_T1w\.nii\.gz\tn\/a/);
+
+  // Typed subject label and swapping/overlapping labels (raw 02 -> 01, raw A -> 02).
+  const swapTree = new Map([
+    ["participants.tsv", new Blob(["participant_id\tage\nsub-02\t30\nsub-A\t31\n"])],
+    ["sub-02/anat/sub-02_T1w.nii.gz", new Blob([nifti.gz])],
+    ["sub-02/fmap/sub-02_epi.json", new Blob([JSON.stringify({ Modality: "MR", IntendedFor: ["anat/sub-02_T1w.nii.gz"] })])],
+    ["sub-02/sub-02_scans.tsv", new Blob(["filename\tacq_time\nanat/sub-02_T1w.nii.gz\t2022-08-05T10:00:00\n"])],
+    ["sub-A/anat/sub-A_T1w.nii.gz", new Blob([nifti.gz])],
+    ["sub-A/fmap/sub-A_epi.json", new Blob([JSON.stringify({ Modality: "MR", IntendedFor: ["anat/sub-A_T1w.nii.gz", "bids::sub-A/anat/sub-A_T1w.nii.gz"] })])],
+    ["sub-A/sub-A_scans.tsv", new Blob(["filename\tacq_time\nanat/sub-A_T1w.nii.gz\t2022-08-05T11:00:00\n"])],
+  ]);
+  const swapDefault = await anonymizeBidsTree(swapTree);
+  await assertAllReferencesResolve(swapDefault.files);
+  assert.deepEqual(
+    JSON.parse(await swapDefault.files.get("sub-02/fmap/sub-02_epi.json").text()).IntendedFor,
+    ["anat/sub-02_T1w.nii.gz", "bids::sub-02/anat/sub-02_T1w.nii.gz"],
+  );
+  const swapTyped = await anonymizeBidsTree(swapTree, { subject: "study" });
+  await assertAllReferencesResolve(swapTyped.files);
+  assert.deepEqual(
+    JSON.parse(await swapTyped.files.get("sub-study02/fmap/sub-study02_epi.json").text()).IntendedFor,
+    ["anat/sub-study02_T1w.nii.gz", "bids::sub-study02/anat/sub-study02_T1w.nii.gz"],
+  );
 });

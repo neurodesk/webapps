@@ -7,7 +7,7 @@
  * and the empty-output error.
  */
 
-import { convert, runDcm2niix as convertFiles, type ConvertOptions } from '@niivue/dcm2niix'
+import { convert, runDcm2niix as convertFiles, type ConvertOptions, type InputFiles } from '@niivue/dcm2niix'
 
 export { traverseDataTransferItems } from '@niivue/dcm2niix'
 
@@ -157,7 +157,7 @@ function readMetaTransferSyntax(bytes: Uint8Array): { transferSyntax: string; da
  * pixel payloads without swapping 16-bit word byte order, swapping every adjacent pixel pair.
  * Normalize only that exact combination to `OB` with byte-swapped pairs on a cloned buffer.
  */
-export function normalizeBigEndian8BitOwBytes(bytes: Uint8Array): Uint8Array | null {
+export function normalizeBigEndian8BitOwBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> | null {
   const meta = readMetaTransferSyntax(bytes)
   if (!meta || meta.transferSyntax !== TS_EXPLICIT_BIG_ENDIAN) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -221,7 +221,8 @@ export function normalizeBigEndian8BitOwBytes(bytes: Uint8Array): Uint8Array | n
         bitsAllocated = view.getUint16(valStart, false)
       } else if (group === 0x7fe0 && elem === 0x0010) {
         if (vr !== 'OW' || bitsAllocated !== 8 || len === 0) return null
-        const out = new Uint8Array(bytes)
+        const out = new Uint8Array(bytes.byteLength)
+        out.set(bytes)
         out[pos + 4] = 0x4f // 'O'
         out[pos + 5] = 0x42 // 'B'
         for (let i = valStart; i + 1 < valStart + len; i += 2) {
@@ -257,7 +258,7 @@ async function normalizeBigEndian8BitOwFile(file: File, signal?: AbortSignal): P
   return copy
 }
 
-export async function normalizeBigEndian8BitOwFiles(files: FileList | File[], signal?: AbortSignal): Promise<File[]> {
+export async function normalizeBigEndian8BitOwFiles(files: InputFiles, signal?: AbortSignal): Promise<File[]> {
   const list = Array.from(files)
   signal?.throwIfAborted()
   return Promise.all(list.map((file) => normalizeBigEndian8BitOwFile(file, signal)))
@@ -266,6 +267,7 @@ export async function normalizeBigEndian8BitOwFiles(files: FileList | File[], si
 /** `runDcm2niix` from @niivue/dcm2niix, naming outputs without the input folder, with a deadline. */
 export const runDcm2niix: typeof convertFiles = async (files, options = {}) => {
   try {
+    if (!files) return await convertFiles(files, withDefaults(options))
     const list = Array.from(files)
     const normalized = list.some((file) => file.size >= 140)
       ? await normalizeBigEndian8BitOwFiles(list, options.signal)
