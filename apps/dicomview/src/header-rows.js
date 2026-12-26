@@ -7,12 +7,12 @@ const VALUE_CHARS = 1024;
 const LIST_VALUES = 64;
 const STRING_VRS = new Set(['AE', 'AS', 'CS', 'DA', 'DS', 'DT', 'IS', 'LO', 'LT', 'PN', 'SH', 'ST', 'TM', 'UC', 'UI', 'UR', 'UT']);
 const NUMBER_READERS = {
-  US: [2, (view, at) => view.getUint16(at, true)],
-  SS: [2, (view, at) => view.getInt16(at, true)],
-  UL: [4, (view, at) => view.getUint32(at, true)],
-  SL: [4, (view, at) => view.getInt32(at, true)],
-  FL: [4, (view, at) => view.getFloat32(at, true)],
-  FD: [8, (view, at) => view.getFloat64(at, true)],
+  US: [2, (view, at, le) => view.getUint16(at, le)],
+  SS: [2, (view, at, le) => view.getInt16(at, le)],
+  UL: [4, (view, at, le) => view.getUint32(at, le)],
+  SL: [4, (view, at, le) => view.getInt32(at, le)],
+  FL: [4, (view, at, le) => view.getFloat32(at, le)],
+  FD: [8, (view, at, le) => view.getFloat64(at, le)],
 };
 
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
@@ -67,26 +67,26 @@ function latin1(bytes) {
 }
 
 // Bytes are read as the dictionary's VR when the file did not say (Implicit VR, UN).
-function bytesText(bytes, vr) {
+function bytesText(bytes, vr, littleEndian = true) {
   if (STRING_VRS.has(vr)) return clip(latin1(bytes));
   const reader = NUMBER_READERS[vr];
   if (reader) {
     const [size, read] = reader;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const values = [];
-    for (let at = 0; at + size <= bytes.length; at += size) values.push(read(view, at));
+    for (let at = 0; at + size <= bytes.length; at += size) values.push(read(view, at, littleEndian));
     return list(values);
   }
   const preview = [...bytes.subarray(0, 16)].map(byte => hex(byte, 2)).join(' ');
   return `${bytes.length} bytes${bytes.length ? `: ${preview}${bytes.length > 16 ? ' …' : ''}` : ''}`;
 }
 
-function valueText(element, vr) {
+function valueText(element, vr, littleEndian = true) {
   if (element.items) return `${element.items.length} item${element.items.length === 1 ? '' : 's'}`;
   if (element.encapsulated) return 'Encapsulated pixel data';
   if (element.str !== undefined) return clip(element.str);
   if (element.numbers) return list(element.numbers, vr === 'AT' ? formatTag : String);
-  return bytesText(element.bytes, vr);
+  return bytesText(element.bytes, vr, littleEndian);
 }
 
 function keyword(tag, map, dictionary) {
@@ -102,15 +102,15 @@ function keyword(tag, map, dictionary) {
   return { name: `${name} (${creator})`, vr: entry?.vr };
 }
 
-function datasetRows(map, dictionary, depth, varies, rows) {
+function datasetRows(map, dictionary, depth, varies, rows, littleEndian = true) {
   for (const [tag, element] of map) {
     const entry = keyword(tag, map, dictionary);
     const vr = element.vr === 'UN' ? firstVr(entry.vr) ?? 'UN' : element.vr;
     const flag = typeof varies === 'boolean' ? varies : varies.has(tag);
-    rows.push({ tag: formatTag(tag), keyword: entry.name, vr, value: valueText(element, vr), depth, varies: flag });
+    rows.push({ tag: formatTag(tag), keyword: entry.name, vr, value: valueText(element, vr, littleEndian), depth, varies: flag });
     element.items?.forEach((item, index) => {
       rows.push({ tag: '(FFFE,E000)', keyword: `Item ${index + 1}`, vr: '', value: '', depth: depth + 1, varies: flag });
-      datasetRows(item, dictionary, depth + 2, flag, rows);
+      datasetRows(item, dictionary, depth + 2, flag, rows, littleEndian);
     });
   }
   return rows;
@@ -119,8 +119,8 @@ function datasetRows(map, dictionary, depth, varies, rows) {
 // header: parseDicomHeader's result; varyingTags: the series' Set of top-level tags whose
 // value differs between its instances. Nested rows share their sequence's flag.
 export function headerRows(header, dictionary, varyingTags = new Set()) {
-  const rows = datasetRows(header.meta, dictionary, 0, varyingTags, []);
-  return datasetRows(header.map, dictionary, 0, varyingTags, rows);
+  const rows = datasetRows(header.meta, dictionary, 0, varyingTags, [], true);
+  return datasetRows(header.map, dictionary, 0, varyingTags, rows, header.littleEndian ?? true);
 }
 
 export function sidecarRows(sidecar) {

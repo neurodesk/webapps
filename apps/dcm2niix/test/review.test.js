@@ -251,3 +251,28 @@ test('editing scan type on the already-active series does not re-trigger onSelec
   rows.children[1].children[0].dispatch('click');
   assert.deepEqual(selected, ['series1', 'series2']);
 });
+
+test('series warnings are flagged on the table row and shown in the metadata editor', (t) => {
+  const previous = globalThis.document;
+  const doc = createFakeDom();
+  globalThis.document = doc;
+  t.after(() => { globalThis.document = previous; });
+
+  const rows = doc.createElement('tbody');
+  const editor = doc.createElement('div');
+  const review = createSeriesReview({ rows, editor, onChange: () => {}, onSelect: () => {} });
+
+  const warned = {
+    ...makeItem('series1', 'Series 5 · T1 MPRAGE', 'T1w'),
+    warnings: ['Missing or unequal slices detected (dcm2niix wrote an _Eq resampled companion).'],
+  };
+  review.render([warned]);
+
+  assert.equal(rows.children[0].dataset.flag, 'warning');
+  const rowMsg = rows.children[0].querySelector('p');
+  assert.ok(rowMsg);
+  assert.match(rowMsg.textContent, /Warning: Missing or unequal slices/);
+  const editorMsg = editor.querySelector('p');
+  assert.ok(editorMsg);
+  assert.match(editorMsg.textContent, /Missing or unequal slices/);
+});

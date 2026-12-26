@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import manifest from '../python.manifest.json' with { type: 'json' };
 import {
   analyzeFilesCode, analyzeFilesMethod, installCode, installMethod,
+  sharedFunctionalGroupsPatchCode, sharedFunctionalGroupsPatchMethod,
   validateAcquisitionCode, validateAcquisitionMethod, versionCode, versionMethod,
 } from './python.js';
 
@@ -107,6 +108,16 @@ async function withoutNetwork(callback) {
   }
 }
 
+export async function installDicompareRuntime(pyodide, wheels) {
+  pyodide.FS.mkdirTree('/neurodesk/wheels');
+  for (const [name, bytes] of wheels) pyodide.FS.writeFile(`/neurodesk/wheels/${name}`, bytes);
+  await pyodide[installMethod](installCode(WHEEL_BASE, [...wheels.keys()]));
+  await pyodide[sharedFunctionalGroupsPatchMethod](sharedFunctionalGroupsPatchCode);
+  const versions = JSON.parse(await pyodide[versionMethod](versionCode(DICOMPARE_VERSION)));
+  if (versions.dicompare !== DICOMPARE_VERSION) throw new Error(`Installed dicompare ${versions.dicompare}, expected ${DICOMPARE_VERSION}`);
+  return { pyodide, versions: { pyodide: PYODIDE_VERSION, python: versions.pyodide, dicompare: versions.dicompare } };
+}
+
 // The web worker's offline start-up: core packages, every staged Pyodide package, then the
 // bundled wheels in order through the worker's own install code.
 export async function loadDicompare({ cacheDir = defaultCacheDir(), offline = offlineByDefault(), onProgress = () => {} } = {}) {
@@ -124,12 +135,7 @@ export async function loadDicompare({ cacheDir = defaultCacheDir(), offline = of
     onProgress('Loading offline packages...');
     await pyodide.loadPackage(manifest.packages, { messageCallback: () => {} });
     onProgress('Loading DICOM analysis tools...');
-    pyodide.FS.mkdirTree('/neurodesk/wheels');
-    for (const [name, bytes] of wheels) pyodide.FS.writeFile(`/neurodesk/wheels/${name}`, bytes);
-    await pyodide[installMethod](installCode(WHEEL_BASE, [...wheels.keys()]));
-    const versions = JSON.parse(await pyodide[versionMethod](versionCode(DICOMPARE_VERSION)));
-    if (versions.dicompare !== DICOMPARE_VERSION) throw new Error(`Installed dicompare ${versions.dicompare}, expected ${DICOMPARE_VERSION}`);
-    return { pyodide, versions: { pyodide: PYODIDE_VERSION, python: versions.pyodide, dicompare: versions.dicompare } };
+    return installDicompareRuntime(pyodide, wheels);
   });
 }
 

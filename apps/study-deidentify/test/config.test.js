@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { METHODS } from "@neurodesk/deface";
-import { REASON_CODES, buildReport, defaultPolicy } from "@neurodesk/study-deidentify";
+import { REASON_CODES, buildReport, defaultPolicy, selectExportVolumes } from "@neurodesk/study-deidentify";
+import { collectConvertedVolumes } from "../src/converter-outputs.js";
 import {
   ACTION_CONTROLS,
   APP,
@@ -443,4 +444,50 @@ test("CT, PET and NM default to included without defacing while XA is locked out
 
   const xaOnlyPlan = { errors: [], items: [mixedPlan.items[1]] };
   assert.match(runBlockers(xaOnlyPlan, { method: "allineate" })[0], /No supported NIfTI imaging series found/);
+});
+
+test("failureReason names colliding standard residual fields without exposing source values", () => {
+  assert.equal(
+    failureReason({ status: "blocked", reasonCode: "residual-identifier", residualFields: ["Manufacturer"] }),
+    "an original identifier remained in the output (Manufacturer)",
+  );
+  assert.equal(
+    failureReason({ status: "failed", reasonCode: "defacing-datatype" }),
+    "defacing changed the image data type unexpectedly",
+  );
+  assert.equal(
+    failureReason({ status: "failed", reasonCode: "unequal-slice-spacing" }),
+    "missing or unequal slices in source series",
+  );
+  const notedRows = planRows(plan, {
+    results: new Map([
+      ["s1", { id: "s1", status: "completed", defaced: true, removedCount: 4, outputs: ["sub-01/anat/sub-01_T1w.nii.gz"], notes: ["dropped-roi-overlay", "used-tilt-corrected-image"] }],
+    ]),
+  });
+  assert.match(notedRows[0].scrubbed, /ROI overlay omitted/);
+  assert.match(notedRows[0].scrubbed, /tilt-corrected image used/);
+});
+
+test("collectConvertedVolumes preserves base CT sidecar metadata when dcm2niix omits a _Tilt JSON", async () => {
+  const baseSidecar = JSON.stringify({ Modality: "CT", Manufacturer: "GE", SliceThickness: 2.5 });
+  const outputs = [
+    new File([new Uint8Array(352)], "series.nii"),
+    new File([baseSidecar], "series.json"),
+    new File([new Uint8Array(352)], "series_Tilt_1.nii"),
+  ];
+  const collected = await collectConvertedVolumes(outputs);
+  assert.equal(collected.find((v) => v.suffix === "_Tilt_1").json, null);
+
+  const selected = selectExportVolumes(collected, "CT");
+  assert.deepEqual(selected.notes, ["used-tilt-corrected-image"]);
+  assert.equal(selected.volumes.length, 1);
+  assert.equal(selected.volumes[0].suffix, "");
+  assert.deepEqual(JSON.parse(selected.volumes[0].json), { Modality: "CT", Manufacturer: "GE", SliceThickness: 2.5 });
+
+  // Direct package callers passing an empty {} object on _Tilt also inherit the base sidecar.
+  const fromEmptyObject = selectExportVolumes([
+    { suffix: "", nifti: new Uint8Array(352), json: baseSidecar },
+    { suffix: "_Tilt_1", nifti: new Uint8Array(352), json: {} },
+  ], "CT");
+  assert.deepEqual(JSON.parse(fromEmptyObject.volumes[0].json), { Modality: "CT", Manufacturer: "GE", SliceThickness: 2.5 });
 });

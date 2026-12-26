@@ -6,6 +6,10 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { pythonCalls } from '../scripts/sync-python-calls.mjs';
 import { pythonManifest } from '../scripts/sync-python-manifest.mjs';
+import { installDicompareRuntime } from '../src/node.js';
+import {
+  installMethod, sharedFunctionalGroupsPatchCode, sharedFunctionalGroupsPatchMethod, versionMethod,
+} from '../src/python.js';
 import { CASES } from '../validation/cases.mjs';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
@@ -14,6 +18,39 @@ const manifest = JSON.parse(await read('../python.manifest.json'));
 test('src/python.js is the web worker\'s Python code', async () => {
   const committed = (await read('../src/python.js')).replace(/\r\n/g, '\n');
   assert.equal(committed, await pythonCalls(), 'run node packages/dicompare/scripts/sync-python-calls.mjs');
+});
+
+test('the command line runs the shared functional groups patch immediately after installing dicompare', async () => {
+  const wheel = manifest.wheels.at(-1).name;
+  const expectedVersion = /^dicompare-([^-]+)-/.exec(wheel)[1];
+  const calls = [];
+  const written = [];
+  const fakePyodide = {
+    FS: {
+      mkdirTree(dir) { calls.push(['mkdirTree', dir]); },
+      writeFile(path, bytes) { written.push([path, bytes.length]); },
+    },
+    async runPythonAsync(code) {
+      calls.push(['runPythonAsync', code]);
+    },
+    runPython(code) {
+      calls.push(['runPython', code]);
+      return JSON.stringify({ pyodide: '3.12.7', dicompare: expectedVersion });
+    },
+  };
+  const runtime = await installDicompareRuntime(fakePyodide, new Map([[wheel, new Uint8Array([1, 2, 3])]]));
+  assert.equal(runtime.versions.dicompare, expectedVersion);
+  assert.deepEqual(written, [[`/neurodesk/wheels/${wheel}`, 3]]);
+  const pythonExecs = calls.filter(([name]) => name === 'runPythonAsync' || name === 'runPython');
+  assert.equal(pythonExecs.length, 3);
+  assert.equal(pythonExecs[0][0], installMethod);
+  assert.match(pythonExecs[0][1], /micropip\.install/);
+  assert.equal(pythonExecs[1][0], sharedFunctionalGroupsPatchMethod);
+  assert.equal(pythonExecs[1][1], sharedFunctionalGroupsPatchCode);
+  assert.match(pythonExecs[1][1], /_neurodesk_shared_fg_patched/);
+  assert.equal(pythonExecs[2][0], versionMethod);
+  const nodeSource = await read('../src/node.js');
+  assert.match(nodeSource, /return installDicompareRuntime\(pyodide, wheels\);/);
 });
 
 test('python.manifest.json is the offline inventory\'s dicompare Python set', async () => {

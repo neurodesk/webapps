@@ -2,7 +2,7 @@ import { gzip } from 'fflate';
 import { parseNiftiHeader, clearNiftiText } from '@neurodesk/webapp-components/file-io/nifti';
 import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import { createSha256 } from '@neurodesk/webapp-components/file-io/hash';
-import { DICOM_TAGS, normalizeDicomDate, resolveDicomTag } from './dicom-tags.js';
+import { DICOM_TAGS, decodeDicomText, normalizeDicomDate, resolveDicomTag } from './dicom-tags.js';
 import { TECHNICAL_FIELDS, finite, isPhysicsValue, isSequenceToken, token } from './metadata.js';
 import { createLedger, matchesPaddedId, ResidualIdentifierError, scanResidual } from './ledger.js';
 
@@ -143,7 +143,17 @@ const uidFields = {
 const isValidBidsGuess = value => Array.isArray(value) && value.length <= 8
   && value.every(entry => typeof entry === 'string' && /^[_A-Za-z0-9-]{1,64}$/.test(entry));
 
-export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false, identifiers = null } = {}) {
+const INSTITUTION_MANUFACTURER_KEYS = new Set([
+  'InstitutionName', 'InstitutionAddress', 'StationName', 'InstitutionalDepartmentName',
+]);
+
+export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false, identifiers = null, manufacturer = '' } = {}) {
+  const validatedManufacturer = manufacturer || (
+    json && typeof json === 'object' && !Array.isArray(json)
+      && typeof json.Manufacturer === 'string' && TECHNICAL_FIELDS.Manufacturer(json.Manufacturer)
+      ? json.Manufacturer.trim().toLowerCase()
+      : ''
+  );
   function collect(object, nested = false, parentKey = null) {
     if (!object || typeof object !== 'object') return;
     const entries = Array.isArray(object)
@@ -183,19 +193,34 @@ export function harvestSidecar(json = {}, ledger, { allowPatientIdAsCode = false
         const baseKey = spec ? resolvedKey : (parentKey ?? resolvedKey);
         if (baseKey === 'StudyID' && /^\d{1,3}$/.test(text)) continue;
         const effectiveKey = nested && baseKey === 'PatientID' ? 'OtherPatientIDs' : baseKey;
+        const lowerText = text.toLowerCase();
+        if (INSTITUTION_MANUFACTURER_KEYS.has(effectiveKey)
+            && (lowerText === 'none' || (validatedManufacturer && lowerText === validatedManufacturer))) continue;
         const category = categoryOf.get(effectiveKey);
         const finiteNum = typeof value === 'number' && Number.isFinite(value);
         const fourDigitNum = finiteNum && String(Math.trunc(Math.abs(value))).length >= 4;
+        const addDecodedIso2022 = target => {
+          if (typeof value !== 'string' || !value.includes('\u001b')) return;
+          const bytes = Uint8Array.from(value, c => c.charCodeAt(0));
+          for (const charset of ['\\ISO 2022 IR 87', '\\ISO 2022 IR 149', '\\ISO 2022 IR 58']) {
+            const { text: decoded, unsupportedCharset } = decodeDicomText({ bytes }, charset);
+            if (!unsupportedCharset && decoded && decoded !== value) target?.add(effectiveKey, decoded);
+          }
+        };
         if (DIRECT_IDENTIFIERS.has(effectiveKey) || ['patientId', 'accession', 'uids'].includes(category)
             || (!category && isDangerousKey(effectiveKey) && (typeof value === 'string' || finiteNum))
             || (!category && !NON_IDENTIFIER_TECHNICAL_FIELDS.has(effectiveKey) && fourDigitNum)) {
           identifiers?.add(effectiveKey, value);
           ledger?.add(effectiveKey, value);
+          addDecodedIso2022(identifiers);
+          addDecodedIso2022(ledger);
         } else if (['dates', 'times', 'institution', 'freeText'].includes(category)) {
           ledger?.add(effectiveKey, value);
+          addDecodedIso2022(ledger);
         } else if (!category && !NON_IDENTIFIER_TECHNICAL_FIELDS.has(effectiveKey)
             && typeof value === 'string' && text.length >= 4 && !isSequenceToken(text)) {
           ledger?.add(effectiveKey, value);
+          addDecodedIso2022(ledger);
         }
       }
     }
@@ -231,20 +256,20 @@ export function scrubSidecar(json = {}, policy = defaultPolicy(), context = {}) 
           for (const num of nums) {
             const isSmallFraction = typeof num === 'number' && !Number.isInteger(num) && Math.abs(num) < 10;
             if (identifiers.contains(num, { physicsValue: true, isSmallFraction, denyCodeWaiver: true })) {
-              throw new ResidualIdentifierError();
+              throw new ResidualIdentifierError([key]);
             }
           }
         } else {
           const allowOpts = key === 'ConversionSoftwareVersion'
             ? { technicalVersion: true, denyCodeWaiver: true }
             : { denyCodeWaiver: true };
-          if (identifiers.contains(value, allowOpts)) throw new ResidualIdentifierError();
+          if (identifiers.contains(value, allowOpts)) throw new ResidualIdentifierError([key]);
         }
         if (key === 'ImageType' && value.some(v => ledger.contains(v, { denyCodeWaiver: true }))) continue;
         sidecar[key] = Array.isArray(value) ? [...value] : value;
       } else if (!isPhysicsValue(key, value) && typeof value === 'string'
           && (identifiers.contains(value, { denyCodeWaiver: true }) || ledger.contains(value, { denyCodeWaiver: true }))) {
-        throw new ResidualIdentifierError();
+        throw new ResidualIdentifierError([key]);
       }
     } else if (keepExtra.includes(key)
       && !identifiers.contains(value, { denyCodeWaiver: true })
