@@ -87,7 +87,7 @@ export async function analyzePafSynteny(pafSource, {
     // PAF reserves 255 for unavailable mapping quality. Preserve the raw
     // sentinel in the export but never count it as evidence of high quality.
     if (mapq < minMapq || (mapq === 255 && minMapq > 0) || blockLen < minBlockLen) continue;
-    if (primaryOnly && tp && tp !== 'P') continue;
+    if (primaryOnly && tp && tp !== 'P' && tp !== 'I') continue;
 
     if (blocks.length >= maxBlocks) {
       truncated = true;

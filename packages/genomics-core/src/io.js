@@ -77,6 +77,24 @@ function assertPositiveSafeInteger(name, value) {
   }
 }
 
+function formatByteLimit(bytes) {
+  if (bytes >= 1024 * 1024) {
+    const mb = bytes / (1024 * 1024);
+    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    const kb = bytes / 1024;
+    return `${Number.isInteger(kb) ? kb : kb.toFixed(1)} KB`;
+  }
+  return `${bytes} bytes`;
+}
+
+export function makeBudgetExceededError(maxDecompressedBytes) {
+  return new GenomicsLimitError(
+    `File is larger than ${formatByteLimit(maxDecompressedBytes)} unpacked; filter or subset the input before loading.`,
+  );
+}
+
 export class GenomicsLimitError extends Error {
   constructor(message, code = 'LIMIT_EXCEEDED') {
     super(message);
@@ -219,7 +237,7 @@ function parseGzipHeader(bytes, isFinal) {
 }
 
 /** Inflate one validated BGZF block with strict output byte, CRC32, and 64 KiB ISIZE checks. */
-function decodeBgzfBlock(blockBytes, headerLen, remainingBudget, onInflated = null) {
+function decodeBgzfBlock(blockBytes, headerLen, remainingBudget, onInflated = null, totalBudget = remainingBudget) {
   const blockLen = blockBytes.byteLength;
   const expectedCrc = readUint32LE(blockBytes, blockLen - 8);
   const expectedIsize = readUint32LE(blockBytes, blockLen - 4);
@@ -230,7 +248,7 @@ function decodeBgzfBlock(blockBytes, headerLen, remainingBudget, onInflated = nu
     );
   }
   if (expectedIsize > remainingBudget) {
-    throw new GenomicsLimitError('Decompressed BGZF stream exceeds byte budget');
+    throw makeBudgetExceededError(totalBudget);
   }
   const deflateLimit = Math.min(BGZF_MAX_BLOCK_BYTES, remainingBudget);
   const deflated = blockBytes.subarray(headerLen, blockLen - 8);
@@ -245,7 +263,7 @@ function decodeBgzfBlock(blockBytes, headerLen, remainingBudget, onInflated = nu
     if (produced > deflateLimit) {
       limitErr = produced > BGZF_MAX_BLOCK_BYTES
         ? new GenomicsFormatError(`BGZF block expanded past 65536 bytes (${produced})`, 'INVALID_BGZF')
-        : new GenomicsLimitError('Decompressed BGZF stream exceeds byte budget');
+        : makeBudgetExceededError(totalBudget);
       throw limitErr;
     }
     crc = crc32Update(crc, chunk);
@@ -332,6 +350,7 @@ export function inflateBgzfBytes(bytes, { maxBytes = DEFAULT_MAX_DECOMPRESSED_BY
       header.headerLen,
       maxBytes - totalOut,
       onInflated,
+      maxBytes,
     );
     totalOut += inflated.byteLength;
     if (inflated.byteLength > 0) chunks.push(inflated);
@@ -411,6 +430,7 @@ export async function* streamSourceChunks(source, { chunkBytes = DEFAULT_CHUNK_B
       });
       abortPromise.catch(() => {});
     }
+    let streamDone = false;
     try {
       while (true) {
         signal?.throwIfAborted();
@@ -419,7 +439,10 @@ export async function* streamSourceChunks(source, { chunkBytes = DEFAULT_CHUNK_B
           ? await Promise.race([readPromise, abortPromise])
           : await readPromise;
         signal?.throwIfAborted();
-        if (done) break;
+        if (done) {
+          streamDone = true;
+          break;
+        }
         if (value?.byteLength) {
           for (let offset = 0; offset < value.byteLength; offset += chunkBytes) {
             signal?.throwIfAborted();
@@ -429,7 +452,7 @@ export async function* streamSourceChunks(source, { chunkBytes = DEFAULT_CHUNK_B
       }
     } finally {
       if (signal && onAbort) signal.removeEventListener('abort', onAbort);
-      if (signal?.aborted) await reader.cancel().catch(() => {});
+      if (!streamDone) await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
     return;
@@ -563,6 +586,7 @@ export async function* streamDecodedChunks(
             blockInflated += n;
             onDecompressedBytes?.(totalDecompressed + blockInflated);
           },
+          maxDecompressedBytes,
         );
         totalDecompressed += inflated.byteLength;
         onDecompressedBytes?.(totalDecompressed);
@@ -592,9 +616,7 @@ export async function* streamDecodedChunks(
           totalDecompressed += chunk.byteLength;
           onDecompressedBytes?.(totalDecompressed);
           if (totalDecompressed > maxDecompressedBytes) {
-            limitError = new GenomicsLimitError(
-              `Decompressed stream exceeds ${maxDecompressedBytes} byte budget`,
-            );
+            limitError = makeBudgetExceededError(maxDecompressedBytes);
             throw limitError;
           }
           memberOut = (memberOut + chunk.byteLength) >>> 0;
@@ -713,7 +735,7 @@ export async function* streamDecodedChunks(
       totalDecompressed += chunk.byteLength;
       onDecompressedBytes?.(totalDecompressed);
       if (totalDecompressed > maxDecompressedBytes) {
-        throw new GenomicsLimitError(`Input stream exceeds ${maxDecompressedBytes} byte budget`);
+        throw makeBudgetExceededError(maxDecompressedBytes);
       }
       yield chunk;
       continue;
@@ -746,7 +768,7 @@ export async function* streamDecodedChunks(
     totalDecompressed += headerCarry.byteLength;
     onDecompressedBytes?.(totalDecompressed);
     if (totalDecompressed > maxDecompressedBytes) {
-      throw new GenomicsLimitError(`Input stream exceeds ${maxDecompressedBytes} byte budget`);
+      throw makeBudgetExceededError(maxDecompressedBytes);
     }
     yield headerCarry;
     return;
