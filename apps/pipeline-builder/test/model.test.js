@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  addStep, autoBind, bindInput, bindNewWorkflowInput, candidateSources, compatibleSources, elementType, emptyWorkflow,
+  addStep, autoBind, bindInput, bindNewWorkflowInput, candidateSources, compatibleSources, conditionError, elementType, emptyWorkflow,
   issuesByStep, parameterText, parseParameter, parseWorkflow, preferredSource, removeStep, serializeWorkflow, setParameter, setWorkflowOutput,
   toolCatalog, toolLabel, workflowIssues,
 } from "../src/model.js";
@@ -362,4 +362,120 @@ test("scoped catalog validation matches full-catalog NeuroFlow core on edge case
       );
     }
   }
+});
+
+test("workflowIssues flags cycles, self-references and undeclared condition inputs as errors, warns on unknown inputs/syntax, and allows dotted NeuroFlow references", () => {
+  const validDoc = {
+    ...emptyWorkflow(),
+    inputs: {
+      image: { type: "neuro:volume", formats: ["nifti"] },
+      runBet: { type: "core:boolean" },
+      opts: { type: "core:object" },
+    },
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "inputs.image" }, param_iterations: { constant: 25 } } },
+      bet: {
+        tool: bet.id,
+        condition: "inputs.runBet && inputs.opts.enabled && context.qc.passed && steps.n4.outputs.output_image.path != null",
+        inputs: { input_image: { ref: "steps.n4.outputs.output_image" } },
+      },
+    },
+    outputs: { brain: { type: "neuro:volume", ref: "steps.bet.outputs.output_brain" } },
+  };
+  assert.deepEqual(workflowIssues(validDoc, tools), []);
+
+  // Reversed key order is still a valid DAG (no cycle).
+  const reversedDag = { ...validDoc, steps: { bet: validDoc.steps.bet, n4: validDoc.steps.n4 } };
+  assert.deepEqual(workflowIssues(reversedDag, tools), []);
+
+  // Circular dependency: n4 reads bet, bet reads n4.
+  const cyclic = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "steps.bet.outputs.output_brain" } } },
+      bet: { tool: bet.id, inputs: { input_image: { ref: "steps.n4.outputs.output_image" } } },
+    },
+  };
+  const cycleIssues = workflowIssues(cyclic, tools);
+  assert.ok(cycleIssues.some(i => i.severity === "error" && i.code === "workflow-cycle" && i.path === "steps.n4"));
+  assert.ok(cycleIssues.some(i => i.severity === "error" && i.code === "workflow-cycle" && i.path === "steps.bet"));
+
+  // Self-reference: n4 reads its own output.
+  const selfRef = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "steps.n4.outputs.output_image" } } },
+    },
+  };
+  const selfIssues = workflowIssues(selfRef, tools);
+  assert.ok(selfIssues.some(i => i.severity === "error" && i.code === "step-self-reference" && i.path === "steps.n4.inputs.input_image"));
+
+  // Condition on n4: bare steps.n4.outputs.* is a self-reference, whereas context.steps.n4.outputs.* is not.
+  const condSelfRef = {
+    ...validDoc,
+    steps: {
+      n4: {
+        tool: n4.id,
+        condition: "steps.n4.outputs.output_image.path != null",
+        inputs: { input_image: { ref: "inputs.image" } },
+      },
+    },
+    outputs: { brain: { type: "neuro:volume", ref: "steps.n4.outputs.output_image" } },
+  };
+  assert.ok(
+    workflowIssues(condSelfRef, tools).some(
+      i => i.severity === "error" && i.code === "step-self-reference" && i.path === "steps.n4.condition",
+    ),
+  );
+  const condContextSteps = {
+    ...validDoc,
+    steps: {
+      n4: {
+        tool: n4.id,
+        condition: "context.steps.n4.outputs.output_image.path != null",
+        inputs: { input_image: { ref: "inputs.image" } },
+      },
+    },
+    outputs: { brain: { type: "neuro:volume", ref: "steps.n4.outputs.output_image" } },
+  };
+  assert.deepEqual(workflowIssues(condContextSteps, tools), []);
+
+  // Unknown input / misspelled parameter warns without blocking export.
+  const unknownParam = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, inputs: { input_image: { ref: "inputs.image" }, param_nope: { constant: 3 } } },
+    },
+  };
+  const unknownIssues = workflowIssues(unknownParam, tools);
+  assert.ok(unknownIssues.some(i => i.severity === "warning" && i.code === "input-unknown" && i.path === "steps.n4.inputs.param_nope"));
+  assert.equal(unknownIssues.some(i => i.severity === "error"), false);
+
+  // Undeclared workflow input in a condition is an error.
+  const undeclaredCond = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, condition: "inputs.nope", inputs: { input_image: { ref: "inputs.image" } } },
+    },
+  };
+  const undeclaredIssues = workflowIssues(undeclaredCond, tools);
+  assert.ok(undeclaredIssues.some(i => i.severity === "error" && i.code === "condition-input-unknown" && i.path === "steps.n4.condition"));
+
+  // Unknown/malformed condition syntax warns without blocking export.
+  const badCond = {
+    ...validDoc,
+    steps: {
+      n4: { tool: n4.id, condition: "garbage (", inputs: { input_image: { ref: "inputs.image" } } },
+    },
+  };
+  const condIssues = workflowIssues(badCond, tools);
+  assert.ok(condIssues.some(i => i.severity === "warning" && i.code === "condition-invalid" && i.path === "steps.n4.condition"));
+  assert.equal(condIssues.some(i => i.severity === "error"), false);
+
+  assert.equal(conditionError('inputs.mode == "fast" && (inputs.flag || !inputs.skip)'), null);
+  assert.equal(conditionError("context.qc.passed && context.org.neurodesk/qc@0.1.0/passed"), null);
+  assert.equal(conditionError("inputs.a.b && steps.n4.outputs.output_image.path"), null);
+  assert.ok(conditionError("garbage ("));
+  assert.ok(conditionError("inputs.a &&"));
+  assert.ok(conditionError(""));
 });

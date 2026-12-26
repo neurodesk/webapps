@@ -345,19 +345,219 @@ export function moveStep(doc, stepId, direction) {
   return { ...doc, steps: Object.fromEntries(entries) };
 }
 
+function referencedStepId(ref, sortedStepIds) {
+  if (typeof ref !== "string" || !ref.startsWith("steps.")) return null;
+  return sortedStepIds.find(id => ref.startsWith(`steps.${id}.outputs.`)) ?? null;
+}
+
+/**
+ * Validate the syntax of a NeuroFlow step `condition` expression:
+ * references (`inputs.<name>`, `steps.<id>.outputs.<name>`, `context.<name>`),
+ * literals (booleans, null, numbers, strings), unary `!`/`not`, binary comparisons
+ * and logical `&&`/`||`/`and`/`or`, with balanced parentheses.
+ * Returns an error string when malformed, or null when valid.
+ */
+export function conditionError(condition) {
+  if (typeof condition !== "string") return "Condition must be a string expression.";
+  const src = condition.trim();
+  if (!src) return "Condition must not be empty.";
+
+  const tokens = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === "(" || ch === ")") {
+      tokens.push({ kind: ch, value: ch });
+      i += 1;
+      continue;
+    }
+    const two = src.slice(i, i + 2);
+    if (two === "&&" || two === "||" || two === "==" || two === "!=" || two === "<=" || two === ">=") {
+      tokens.push({ kind: "op", value: two });
+      i += 2;
+      continue;
+    }
+    if (ch === "!" || ch === "<" || ch === ">") {
+      tokens.push({ kind: ch === "!" ? "unary" : "op", value: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let j = i + 1;
+      while (j < src.length && src[j] !== quote) {
+        if (src[j] === "\\") j += 2;
+        else j += 1;
+      }
+      if (j >= src.length) return "Invalid condition syntax: unterminated string literal.";
+      tokens.push({ kind: "value", value: src.slice(i, j + 1) });
+      i = j + 1;
+      continue;
+    }
+    const numMatch = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));
+    if (numMatch && (ch !== "-" || tokens.length === 0 || ["(", "op", "unary"].includes(tokens[tokens.length - 1].kind))) {
+      tokens.push({ kind: "value", value: numMatch[0] });
+      i += numMatch[0].length;
+      continue;
+    }
+    const contextMatch = /^context\.[A-Za-z0-9_/@:.-]+/.exec(src.slice(i));
+    if (contextMatch && !contextMatch[0].endsWith(".")) {
+      tokens.push({ kind: "ref", value: contextMatch[0] });
+      i += contextMatch[0].length;
+      continue;
+    }
+    const identMatch = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(src.slice(i));
+    if (identMatch) {
+      const word = identMatch[0];
+      const low = word.toLowerCase();
+      if (low === "and" || low === "or") tokens.push({ kind: "op", value: low });
+      else if (low === "not") tokens.push({ kind: "unary", value: low });
+      else if (low === "true" || low === "false" || low === "null") tokens.push({ kind: "value", value: low });
+      else if (
+        /^inputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(word)
+        || /^steps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(word)
+      ) {
+        tokens.push({ kind: "ref", value: word });
+      } else {
+        return `Invalid condition syntax: unexpected identifier "${word}".`;
+      }
+      i += word.length;
+      continue;
+    }
+    return `Invalid condition syntax: unexpected character "${ch}".`;
+  }
+
+  let pos = 0;
+  const parseExpr = () => {
+    const err = parsePrimary();
+    if (err) return err;
+    while (pos < tokens.length && tokens[pos].kind === "op") {
+      pos += 1;
+      const rhsErr = parsePrimary();
+      if (rhsErr) return rhsErr;
+    }
+    return null;
+  };
+  const parsePrimary = () => {
+    while (pos < tokens.length && tokens[pos].kind === "unary") pos += 1;
+    if (pos >= tokens.length) return "Invalid condition syntax: unexpected end of expression.";
+    const tok = tokens[pos];
+    if (tok.kind === "(") {
+      pos += 1;
+      const inner = parseExpr();
+      if (inner) return inner;
+      if (pos >= tokens.length || tokens[pos].kind !== ")") {
+        return 'Invalid condition syntax: missing closing ")".';
+      }
+      pos += 1;
+      return null;
+    }
+    if (tok.kind === "value" || tok.kind === "ref") {
+      pos += 1;
+      return null;
+    }
+    return `Invalid condition syntax: unexpected "${tok.value}".`;
+  };
+
+  const err = parseExpr();
+  if (err) return err;
+  if (pos < tokens.length) return `Invalid condition syntax: unexpected "${tokens[pos].value}".`;
+  return null;
+}
+
+function stripQuotedStrings(src) {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out += " ";
+      i += 1;
+      while (i < src.length && src[i] !== quote) {
+        i += src[i] === "\\" ? 2 : 1;
+      }
+      if (i < src.length) i += 1;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
 /** Checks the app contract constraints not yet enforced by NeuroFlow's validator. */
 export function workflowIssues(doc, tools) {
   const byId = new Map(tools.map(tool => [tool.id, tool]));
   const issues = [];
   const warn = (code, path, message) => issues.push({ severity: "warning", code, path, message });
+  const stepIds = Object.keys(doc.steps ?? {});
+  const sortedStepIds = [...stepIds].sort((a, b) => b.length - a.length);
+  const deps = new Map(stepIds.map(id => [id, new Set()]));
   const declaration = ref => {
     const input = /^inputs\.([^.]+)$/.exec(ref ?? "");
     if (input) return Object.hasOwn(doc.inputs ?? {}, input[1]) ? doc.inputs[input[1]] : undefined;
     const output = /^steps\.([^.]+)\.outputs\.([^.]+)$/.exec(ref ?? "");
     return output && byId.get(doc.steps[output[1]]?.tool)?.outputs?.[output[2]];
   };
-  for (const [id, step] of Object.entries(doc.steps)) {
+  for (const [id, step] of Object.entries(doc.steps ?? {})) {
     const tool = byId.get(step.tool);
+    if (step.condition !== undefined) {
+      const condErr = conditionError(step.condition);
+      if (condErr) {
+        warn("condition-invalid", `steps.${id}.condition`, condErr);
+      }
+      if (typeof step.condition === "string") {
+        const stripped = stripQuotedStrings(step.condition);
+        const reportedInputs = new Set();
+        for (const match of stripped.matchAll(/(?<![A-Za-z0-9_.-])inputs\.([A-Za-z0-9_-]+)/g)) {
+          const inputName = match[1];
+          if (!Object.hasOwn(doc.inputs ?? {}, inputName) && !reportedInputs.has(inputName)) {
+            reportedInputs.add(inputName);
+            issues.push({
+              severity: "error",
+              code: "condition-input-unknown",
+              path: `steps.${id}.condition`,
+              message: `Condition references undeclared workflow input "inputs.${inputName}".`,
+            });
+          }
+        }
+        for (const match of stripped.matchAll(/(?<![A-Za-z0-9_.-])steps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g)) {
+          const dep = referencedStepId(match[0], sortedStepIds);
+          if (dep === id) {
+            issues.push({
+              severity: "error",
+              code: "step-self-reference",
+              path: `steps.${id}.condition`,
+              message: `Step "${id}" condition cannot reference its own output (${match[0]}).`,
+            });
+          } else if (dep) {
+            deps.get(id).add(dep);
+          }
+        }
+      }
+    }
+    for (const [name, binding] of Object.entries(step.inputs ?? {})) {
+      const path = `steps.${id}.inputs.${name}`;
+      if (tool && !Object.hasOwn(tool.inputs ?? {}, name)) {
+        warn("input-unknown", path, `Unknown input "${name}" is not declared by tool ${step.tool}.`);
+      }
+      const dep = referencedStepId(binding?.ref, sortedStepIds);
+      if (dep === id) {
+        issues.push({
+          severity: "error",
+          code: "step-self-reference",
+          path,
+          message: `Step "${id}" cannot read its own output (${binding.ref}).`,
+        });
+      } else if (dep) {
+        deps.get(id).add(dep);
+      }
+    }
     for (const [name, input] of Object.entries(tool?.inputs ?? {})) {
       const path = `steps.${id}.inputs.${name}`;
       const binding = step.inputs?.[name];
@@ -395,6 +595,35 @@ export function workflowIssues(doc, tools) {
         }
       }
     }
+  }
+  // Detect circular dependencies across steps (excluding self-loops already reported above).
+  const state = new Map();
+  const stack = [];
+  const reportedCycleSteps = new Set();
+  const visit = id => {
+    state.set(id, 1);
+    stack.push(id);
+    for (const dep of deps.get(id) ?? []) {
+      const depState = state.get(dep) ?? 0;
+      if (depState === 1) {
+        const start = stack.indexOf(dep);
+        const cycle = [...stack.slice(start), dep];
+        const description = `Circular step dependency: ${cycle.join(" → ")}.`;
+        for (const member of stack.slice(start)) {
+          if (!reportedCycleSteps.has(member)) {
+            reportedCycleSteps.add(member);
+            issues.push({ severity: "error", code: "workflow-cycle", path: `steps.${member}`, message: description });
+          }
+        }
+      } else if (depState === 0) {
+        visit(dep);
+      }
+    }
+    stack.pop();
+    state.set(id, 2);
+  };
+  for (const id of stepIds) {
+    if ((state.get(id) ?? 0) === 0) visit(id);
   }
   return issues;
 }

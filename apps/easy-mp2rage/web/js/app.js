@@ -19,7 +19,19 @@ import { createPacsPanel } from "../vendor/webapp-components/src/elements/pacs-p
 // anonymous page views only).
 import { readNifti, voxelGrid, writeNiftiF32, writeNiftiGz } from "../vendor/easy-mp2rage/src/nifti.js";
 import { sameVoxelGrid } from "../vendor/webapp-components/src/file-io/NiftiUtils.js";
-import { B1_MAP_KINDS, outputFiles, parametersRecord } from "../vendor/easy-mp2rage/src/outputs.js";
+import {
+  B1_MAP_KINDS,
+  MP2RAGE_PARAM_LABELS,
+  assertNonEmptyT1Map,
+  extractSidecarParams,
+  filterMatchingSidecars,
+  formatSidecarSourceNote,
+  normalizeUniForT1,
+  outputFiles,
+  parametersRecord,
+  validateMp2rageParams,
+  validateSa2rageParams,
+} from "../vendor/easy-mp2rage/src/outputs.js";
 import { zipStore } from "./zip.js";
 import { indexBids } from "./bids.js";
 import initWasm, {
@@ -126,8 +138,10 @@ function buildForm(grid, spec, prefix) {
     grid.appendChild(f);
   }
 }
-function applyPreset(which) {
+function applyPreset(which, { preserveUser = false } = {}) {
+  if (!preserveUser) state.userParams.clear();
   for (const [id, , , d3] of MP_SPEC) {
+    if (preserveUser && state.userParams.has(id)) continue;
     const e = $(`#mp_${id}`);
     if (e) e.value = which === "3T" ? d3 : MP_SPEC.find((s) => s[0] === id)[2];
   }
@@ -135,8 +149,12 @@ function applyPreset(which) {
     const e = $(`#sa_${id}`);
     if (e) e.value = which === "3T" ? d3 : SA_SPEC.find((s) => s[0] === id)[2];
   }
+  state.presetParams.clear();
+  state.assumedParams.clear();
+  state.sidecarParamCount = 0;
   $("#paramSrcNote").textContent = which + " preset";
   $("#paramSource").value = "manual";
+  if (typeof renderWarnings === "function") renderWarnings();
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
 }
 buildForm($("#mpGrid"), MP_SPEC, "mp");
@@ -172,7 +190,7 @@ const saParams = () => [
 
 // ---- file ingest -----------------------------------------------------------
 const ROLES = ["(ignore)", "UNI", "INV1", "INV2", "SA2RAGE", "B1 map"];
-const state = { files: [], jsons: [] };
+const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), userParams: new Set(), sidecarParamCount: 0 };
 let appMode = "single"; // 'single' (drag/drop, DICOM) or 'bids' (whole directory)
 
 function guessRole(name) {
@@ -221,7 +239,7 @@ async function addFiles(fileList) {
       try {
         const js = JSON.parse(new TextDecoder().decode(buf));
         state.jsons.push({ name: file.name, json: js });
-        if ($("#paramSource").value === "json") applySidecar(file.name, js);
+        if ($("#paramSource").value === "json") applySidecars(state.jsons);
         log(`sidecar: ${file.name}`);
       } catch (e) {
         log(`could not parse ${file.name}: ${e}`);
@@ -241,28 +259,47 @@ async function addFiles(fileList) {
       log(`failed to read ${file.name}: ${e}`);
     }
   }
+  if (added.length && state.jsons.length && $("#paramSource").value === "json") {
+    resetAndApplySidecars(state.jsons);
+  }
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
   autoPreviewAddedInputs(added);
 }
 
-function applySidecar(name, js) {
-  const n = name.toLowerCase();
-  const set = (id, v) => {
-    if (v != null && $(id)) $(id).value = v;
-  };
-  if (/inv-?1|inv1/.test(n)) {
-    set("#mp_ti1", js.InversionTime);
-    set("#mp_fa1", js.FlipAngle);
+function activeMp2rageNames() {
+  return ["UNI", "INV1", "INV2"]
+    .map((role) => state.files.find((f) => f.role === role)?.name)
+    .filter(Boolean);
+}
+
+function resetAndApplySidecars(jsons, { preserveUser = true } = {}) {
+  const scoped = filterMatchingSidecars(activeMp2rageNames(), jsons);
+  const b0 = scoped
+    .map((j) => parseFloat(j.json?.MagneticFieldStrength))
+    .find((v) => Number.isFinite(v));
+  applyPreset(b0 && b0 >= 6.5 ? "7T" : "3T", { preserveUser });
+  applySidecars(jsons, { preserveUser });
+  $("#paramSource").value = "json";
+}
+
+function applySidecars(jsons, { preserveUser = true } = {}) {
+  if (!preserveUser) state.userParams.clear();
+  const scoped = filterMatchingSidecars(activeMp2rageNames(), jsons);
+  const { values, fromSidecar, presetKeys, assumedKeys } = extractSidecarParams(scoped);
+  for (const [key, value] of Object.entries(values)) {
+    if (preserveUser && state.userParams.has(key)) continue;
+    const el = $(`#mp_${key}`);
+    if (el) el.value = value;
   }
-  if (/inv-?2|inv2/.test(n)) {
-    set("#mp_ti2", js.InversionTime);
-    set("#mp_fa2", js.FlipAngle);
-  }
-  if (/mp2rage|uni|inv/.test(n) && js.RepetitionTime)
-    set("#mp_tr", js.RepetitionTime);
-  $("#paramSrcNote").textContent = "from sidecars";
+  const keptPreset = preserveUser ? presetKeys.filter((k) => !state.userParams.has(k)) : presetKeys;
+  const keptAssumed = preserveUser ? assumedKeys.filter((k) => !state.userParams.has(k)) : assumedKeys;
+  state.presetParams = new Set(keptPreset);
+  state.assumedParams = new Set(keptAssumed);
+  state.sidecarParamCount = fromSidecar.length;
+  $("#paramSrcNote").textContent = formatSidecarSourceNote(keptPreset, fromSidecar.length, keptAssumed);
+  if (typeof renderWarnings === "function") renderWarnings();
 }
 
 function reloadFromJsons() {
@@ -270,7 +307,7 @@ function reloadFromJsons() {
     log("no JSON sidecars loaded, drop the .json files too");
     return;
   }
-  for (const j of state.jsons) applySidecar(j.name, j.json);
+  resetAndApplySidecars(state.jsons, { preserveUser: false });
   $("#paramSource").value = "json";
   log(`reloaded MP2RAGE parameters from ${state.jsons.length} sidecar(s)`);
 }
@@ -278,10 +315,38 @@ $("#reloadJson").onclick = reloadFromJsons;
 $("#paramSource").onchange = () => {
   const v = $("#paramSource").value;
   if (v === "json") reloadFromJsons();
-  else
+  else {
+    state.userParams.clear();
+    state.presetParams.clear();
+    state.assumedParams.clear();
+    state.sidecarParamCount = 0;
     $("#paramSrcNote").textContent =
       v === "dicom" ? "from DICOM headers" : "manual";
+    renderWarnings();
+  }
 };
+for (const [key] of MP_SPEC) {
+  const el = $(`#mp_${key}`);
+  if (el) {
+    el.addEventListener("change", () => {
+      state.userParams.add(key);
+      const removedPreset = state.presetParams.delete(key);
+      const removedAssumed = state.assumedParams.delete(key);
+      if ((removedPreset || removedAssumed) && $("#paramSource").value === "json") {
+        $("#paramSrcNote").textContent = formatSidecarSourceNote(
+          [...state.presetParams],
+          state.sidecarParamCount,
+          [...state.assumedParams],
+        );
+      }
+      renderWarnings();
+    });
+  }
+}
+for (const [key] of SA_SPEC) {
+  const el = $(`#sa_${key}`);
+  if (el) el.addEventListener("change", () => renderWarnings());
+}
 
 function renderTable() {
   const tb = $("#filetable tbody");
@@ -314,6 +379,9 @@ function renderTable() {
     }
     sel.onchange = () => {
       f.role = sel.value;
+      if (state.jsons.length && $("#paramSource").value === "json") {
+        resetAndApplySidecars(state.jsons);
+      }
       invalidatePacsResult();
       refreshRunState();
     };
@@ -437,6 +505,28 @@ function renderWarnings() {
       msgs.push(
         `<b>${esc(f.name)}</b> is the B1 anatomical reference; use the FLIP ANGLE MAP.`
       );
+  }
+  // 4) sequence parameters missing from loaded sidecars (left at preset) or assumed
+  const task = $("#taskSel")?.value || "t1";
+  if (task !== "denoise" && $("#paramSource")?.value === "json" && state.jsons.length) {
+    const missingSeq = [...state.presetParams].filter((k) => k !== "inveff");
+    if (missingSeq.length) {
+      const names = missingSeq.map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(", ");
+      msgs.push(`Sidecars did not provide ${esc(names)}; preset values are in use.`);
+    }
+    if (state.assumedParams.size) {
+      const names = [...state.assumedParams].map((k) => MP2RAGE_PARAM_LABELS[k] || k).join(", ");
+      msgs.push(`Scalar NumberShots assumed symmetric (${esc(names)}); confirm slice partial Fourier.`);
+    }
+  }
+  // 5) invalid timing units or ordering in the parameter panel
+  if (task !== "denoise") {
+    const mpErr = validateMp2rageParams(mpParams());
+    if (mpErr) msgs.push(esc(mpErr));
+    if (byRole("SA2RAGE")) {
+      const saErr = validateSa2rageParams(saParams());
+      if (saErr) msgs.push(esc(saErr));
+    }
   }
   box.innerHTML = msgs.map((m) => `<div>⚠ ${m}</div>`).join("");
   box.hidden = !msgs.length;
@@ -816,6 +906,19 @@ function validateBeforeRun(sel) {
     return `These parameter fields are empty or not a number: ${bad.join(
       ", "
     )}. Fill them in (or use a preset).`;
+  if (task !== "denoise") {
+    const mpErr = validateMp2rageParams(mpParams());
+    if (mpErr) return mpErr;
+    try {
+      normalizeUniForT1(uni.data);
+    } catch (e) {
+      return e.message;
+    }
+  }
+  if (mode === "sa2rage") {
+    const saErr = validateSa2rageParams(saParams());
+    if (saErr) return saErr;
+  }
   return null;
 }
 
@@ -895,13 +998,30 @@ async function runSelectedTask() {
   // Copy every array we post. postMessage transfers *detach* the source buffer,
   // which would empty state.files and crash the next run. Copies keep the loaded
   // inputs pristine and re-runnable.
-  const uniCopy = uni.data.slice();
+  let uniCopy;
+  let uniRange = [0, 4095];
+  if (task === "denoise") {
+    uniCopy = uni.data.slice();
+  } else {
+    const normalized = normalizeUniForT1(uni.data);
+    uniCopy = normalized.data === uni.data ? uni.data.slice() : normalized.data;
+    if (normalized.scaledFromHalf) {
+      uniRange = [-0.5, 0.5];
+      log("  normalised float UNI (-0.5..0.5) to 0..4095 for B1-corrected T1 mapping");
+    } else if (normalized.scaledFromUnit) {
+      uniRange = [0, 1];
+      log("  normalised float UNI (0..1) to 0..4095 for B1-corrected T1 mapping");
+    }
+    if (normalized.clampedCount > 0) {
+      log(`  clamped ${normalized.clampedCount} UNI overshoot voxel(s) to supported range`);
+    }
+  }
   outputs.uni = {
     data: uni.data.slice(),
     dims,
     affine: uni.affine,
     label: "UNI (input)",
-    range: [0, 4095],
+    range: uniRange,
     cmap: "gray",
   };
 
@@ -1016,6 +1136,25 @@ async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) 
     return;
   }
   if (res.type !== "result") return;
+  if (task === "t1") {
+    try {
+      assertNonEmptyT1Map(res.t1);
+    } catch (emptyErr) {
+      const msg = emptyErr?.message || "Computed T1 map contains no positive voxels.";
+      log("✖ processing failed: " + msg);
+      if (bidsMode && bidsCurrent) {
+        bidsCurrent._state = "error";
+        updateBidsStatus(bidsCurrent);
+        updateBidsActions(bidsCurrent);
+      }
+      $("#progress").hidden = true;
+      setProgress(0);
+      finishRun("Processing failed: " + msg, { success: false });
+      technicalLog.open();
+      settleRun(emptyErr);
+      return;
+    }
+  }
   setProgress(80);
   const dims = uni.dims.slice(0, 3),
     aff = uni.affine;
@@ -1784,7 +1923,7 @@ let bidsIndex = null,
   bidsCurrent = null,
   bidsLoading = false;
 const baseName = (p) => (p || "").split("/").pop();
-const entryLabel = (s) => s._sub + (s.id ? " · " + s.id : "");
+const entryLabel = (s) => [s._sub, s.id, s.group].filter(Boolean).join(" · ");
 
 // ---- input-mode toggle (single vs BIDS are mutually exclusive) ------------
 function syncModeButtons() {
@@ -2504,9 +2643,8 @@ async function loadBidsEntry(ses, opts = {}) {
       .find((v) => Number.isFinite(v));
     applyPreset(b0 && b0 >= 6.5 ? "7T" : "3T");
     if (state.jsons.length) {
-      for (const j of state.jsons) applySidecar(j.name, j.json);
+      applySidecars(state.jsons);
       $("#paramSource").value = "json";
-      $("#paramSrcNote").textContent = "from sidecars";
     } else
       $("#paramSrcNote").textContent =
         (b0 && b0 >= 6.5 ? "7T" : "3T") + " preset (no sidecars)";
@@ -2974,8 +3112,13 @@ async function runAutomated(task, { inputs, parameters, signal, progress }) {
   if (task === 't1') {
     if (Boolean(inputs.b1.length) === Boolean(inputs.sa2rage.length)) throw new Error('Supply exactly one B1 source: a measured B1 map or SA2RAGE.');
     if (parameters.mp2rage?.length !== MP_SPEC.length) throw new Error('Supply all nine MP2RAGE acquisition parameters in the declared order.');
-    if (parameters.mp2rage[8] > 1) throw new Error('Inversion efficiency must not exceed 1.');
-    if (inputs.sa2rage.length && parameters.sa2rage?.length !== SA_SPEC.length) throw new Error('Supply all nine SA2RAGE acquisition parameters.');
+    const mpErr = validateMp2rageParams(parameters.mp2rage);
+    if (mpErr) throw new Error(mpErr);
+    if (inputs.sa2rage.length) {
+      if (parameters.sa2rage?.length !== SA_SPEC.length) throw new Error('Supply all nine SA2RAGE acquisition parameters.');
+      const saErr = validateSa2rageParams(parameters.sa2rage);
+      if (saErr) throw new Error(saErr);
+    }
     if (inputs.b1.length && !parameters.b1Type) throw new Error('Declare the measured B1 map units.');
   }
   const cancel = () => stopProcessing();

@@ -540,6 +540,7 @@ function refreshReportDerivedArtifacts(output) {
     diffSnr: output.diffSnr,
     rawDiffSnr: output.rawDiffSnr,
     vendorComparisons: output.vendorComparisons,
+    templateSimilarity: output.templateSimilarity || null,
     warnings: output.warnings,
   });
   output.artifacts.qa_report = new File([reportJson], `${stem}_${output.phantom}_qa_report.json`, {
@@ -1206,6 +1207,7 @@ async function runPhantomQa() {
       cnrVial1: null,
       cnrVial2: null,
       diffPairKey: null,
+      templateSimilarity: imagingResult.templateSimilarity || null,
       warnings: runWarnings,
       normalizedSession: null,
       artifacts: {
@@ -1241,8 +1243,15 @@ async function runPhantomQa() {
     await displayVolumesInViewer(refEntrySnapshot.file, vialOverlayFile, spec.id, 'overlay');
     if (runToken !== activeRunToken) return null;
 
-    progress.end(`${spec.id} QA complete`);
-    setStatus(`${spec.id} QA complete — inspect vial overlay or open Report tab`);
+    const sim = imagingResult.templateSimilarity;
+    if (sim?.lowFit) {
+      const msg = `${spec.id} QA complete — warning: low template match (Dice ${sim.foregroundDice.toFixed(2)}, r ${sim.pearsonR.toFixed(2)}); inspect vial overlay`;
+      progress.end(msg);
+      setStatus(msg);
+    } else {
+      progress.end(`${spec.id} QA complete`);
+      setStatus(`${spec.id} QA complete — inspect vial overlay or open Report tab`);
+    }
     return output;
   } catch (error) {
     if (error?.name === 'AbortError' || runToken !== activeRunToken) {

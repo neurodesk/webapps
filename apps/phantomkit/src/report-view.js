@@ -402,6 +402,7 @@ export function renderPhantomReport(container, state, callbacks = {}) {
     cnrVial1 = null,
     cnrVial2 = null,
     diffPairKey = null,
+    templateSimilarity = null,
     warnings = [],
   } = state;
 
@@ -509,6 +510,12 @@ export function renderPhantomReport(container, state, callbacks = {}) {
     makeCard('Vials measured', `${measuredVials.length} / ${activeStats.rows.filter((r) => r.vial.toLowerCase() !== 'noise').length}`),
     makeCard('Analytics engine', analytics?.engine || 'js'),
   ];
+  if (templateSimilarity) {
+    const label = templateSimilarity.lowFit ? 'Template fit (low)' : 'Template fit';
+    summaryCards.push(
+      makeCard(label, `Dice ${fmt(templateSimilarity.foregroundDice, 2)} · r ${fmt(templateSimilarity.pearsonR, 2)}`),
+    );
+  }
   if (dwiSummary) {
     summaryCards.push(makeCard('DWI model', `${dwiSummary.method} (${dwiSummary.shell})`));
   }
