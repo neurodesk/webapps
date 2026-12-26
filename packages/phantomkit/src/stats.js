@@ -18,6 +18,28 @@ export const TEMPLATE_FIT_THRESHOLDS = Object.freeze({
   minAbsR: 0.45,
 });
 
+function gcd(a, b) {
+  let x = Math.abs(Math.trunc(a));
+  let y = Math.abs(Math.trunc(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+function chooseCoprimeStep(n, targetSamples, width) {
+  if (n <= targetSamples) return 1;
+  let step = Math.max(1, Math.floor(n / targetSamples));
+  const avoid = [2, 3, 5, 7];
+  if (Number.isInteger(width) && width > 1) avoid.push(width);
+  while (avoid.some((d) => gcd(step, d) !== 1)) {
+    step += 1;
+  }
+  return step;
+}
+
 function positivePercentile(data, step, p) {
   const pos = [];
   for (let i = 0; i < data.length; i += step) {
@@ -32,11 +54,11 @@ function positivePercentile(data, step, p) {
 /**
  * Compute alignment similarity between a reference 3D scan and the aligned
  * phantom template on the same voxel grid:
- * - foregroundDice: geometric overlap between object silhouettes (> 10% of P99),
- *   contrast-invariant across MRI weightings and PET;
- * - pearsonR: linear intensity correlation over the union foreground;
+ * - foregroundDice & overlapVoxels: exact full-voxel geometric overlap between
+ *   object silhouettes (> 10% of P99), contrast-invariant across MRI weightings and PET;
+ * - pearsonR: linear intensity correlation over the union foreground (coprime-stepped);
  * - nmi: normalized mutual information (H(R) + H(T)) / H(R, T) over the union
- *   foreground (32 histogram bins, range [1, 2], contrast-invariant).
+ *   foreground (32 histogram bins, range [1, 2], contrast-invariant, coprime-stepped).
  * Flags `lowFit` when geometric overlap is poor or both NMI and |r| are low.
  */
 export function computeTemplateSimilarity(referenceData, templateData, options = {}) {
@@ -45,6 +67,7 @@ export function computeTemplateSimilarity(referenceData, templateData, options =
     minNmi = TEMPLATE_FIT_THRESHOLDS.minNmi,
     minAbsR = TEMPLATE_FIT_THRESHOLDS.minAbsR,
     bins = 32,
+    width = null,
   } = options;
   const n = Math.min(referenceData?.length ?? 0, templateData?.length ?? 0);
   if (n === 0) {
@@ -57,15 +80,30 @@ export function computeTemplateSimilarity(referenceData, templateData, options =
       thresholds: { minForegroundDice, minNmi, minAbsR },
     };
   }
-  const step = Math.max(1, Math.floor(n / 200000));
-  const refP99 = positivePercentile(referenceData, step, 99);
-  const tplP99 = positivePercentile(templateData, step, 99);
+  const sampleStep = chooseCoprimeStep(n, 200000, width);
+  const refP99 = positivePercentile(referenceData, sampleStep, 99);
+  const tplP99 = positivePercentile(templateData, sampleStep, 99);
   const refThr = 0.1 * refP99;
   const tplThr = 0.1 * tplP99;
 
+  // Exact full-voxel foreground silhouette Dice and overlap count so no column
+  // aliasing can ever mask a displaced phantom or corrupt overlapVoxels.
   let refFgCount = 0;
   let tplFgCount = 0;
   let bothFgCount = 0;
+  const hasRef = refP99 > 0;
+  const hasTpl = tplP99 > 0;
+  for (let i = 0; i < n; i += 1) {
+    const r = referenceData[i];
+    const t = templateData[i];
+    if (!Number.isFinite(r) || !Number.isFinite(t)) continue;
+    const rFg = hasRef && r > refThr;
+    const tFg = hasTpl && t > tplThr;
+    if (rFg) refFgCount += 1;
+    if (tFg) tplFgCount += 1;
+    if (rFg && tFg) bothFgCount += 1;
+  }
+
   let unionCount = 0;
   let sumR = 0;
   let sumT = 0;
@@ -75,15 +113,12 @@ export function computeTemplateSimilarity(referenceData, templateData, options =
   const rScale = refP99 > 0 ? (bins - 1) / refP99 : 0;
   const tScale = tplP99 > 0 ? (bins - 1) / tplP99 : 0;
 
-  for (let i = 0; i < n; i += step) {
+  for (let i = 0; i < n; i += sampleStep) {
     const r = referenceData[i];
     const t = templateData[i];
     if (!Number.isFinite(r) || !Number.isFinite(t)) continue;
-    const rFg = refP99 > 0 && r > refThr;
-    const tFg = tplP99 > 0 && t > tplThr;
-    if (rFg) refFgCount += 1;
-    if (tFg) tplFgCount += 1;
-    if (rFg && tFg) bothFgCount += 1;
+    const rFg = hasRef && r > refThr;
+    const tFg = hasTpl && t > tplThr;
     if (rFg || tFg) {
       unionCount += 1;
       sumR += r;
@@ -105,12 +140,12 @@ export function computeTemplateSimilarity(referenceData, templateData, options =
     let cov = 0;
     let varR = 0;
     let varT = 0;
-    for (let i = 0; i < n; i += step) {
+    for (let i = 0; i < n; i += sampleStep) {
       const r = referenceData[i];
       const t = templateData[i];
       if (!Number.isFinite(r) || !Number.isFinite(t)) continue;
-      const rFg = refP99 > 0 && r > refThr;
-      const tFg = tplP99 > 0 && t > tplThr;
+      const rFg = hasRef && r > refThr;
+      const tFg = hasTpl && t > tplThr;
       if (rFg || tFg) {
         const dr = r - meanR;
         const dt = t - meanT;
@@ -152,7 +187,7 @@ export function computeTemplateSimilarity(referenceData, templateData, options =
     foregroundDice,
     pearsonR,
     nmi,
-    overlapVoxels: bothFgCount * step,
+    overlapVoxels: bothFgCount,
     lowFit,
     thresholds: { minForegroundDice, minNmi, minAbsR },
   };

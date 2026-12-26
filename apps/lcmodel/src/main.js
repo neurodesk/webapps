@@ -28,7 +28,7 @@ import { APP } from "./config.js";
 import { basisLibrary } from "@neurodesk/lcmodel/library";
 import { rankBases, assessBasis, hasBasisMacromolecules } from "@neurodesk/lcmodel/basis-select";
 import { expandArchives } from "@neurodesk/lcmodel/archives";
-import { inferInfixWaterOptions, noReadableSpectroscopyError, sortInputs, textHead, parseControl } from "@neurodesk/lcmodel/inputs";
+import { noReadableSpectroscopyError, planWaterPairing, sortInputs, textHead, parseControl } from "@neurodesk/lcmodel/inputs";
 import { RATIO_FLAG_NOTES } from "@neurodesk/lcmodel/lcmodel-io";
 import { spectrumSvg, fitSeries, metaboliteSeries } from "@neurodesk/lcmodel/spectrum-plot";
 import { STATUS, fileStem, groupCsvLong, groupCsvWide, metaboliteNames } from "@neurodesk/lcmodel/group";
@@ -1257,7 +1257,9 @@ async function loadFiles(request, signal) {
         inputs = sorted.other;
       }
       fileHeaders = new Map(inputs.map((f) => [f.name, { byteLength: f.bytes.byteLength, headBytes: new Uint8Array(f.bytes.subarray(0, 10240)) }]));
-      const autoWaterOptions = !assignment && !restoredWaterOptions ? inferInfixWaterOptions(inputs) : null;
+      const autoWaterPlan = !assignment && !restoredWaterOptions ? planWaterPairing(inputs) : null;
+      for (const note of autoWaterPlan?.notes ?? []) log(note, "warning");
+      const autoWaterOptions = autoWaterPlan?.options ?? null;
       const stageOptions = assignment?.options ?? restoredWaterOptions ?? autoWaterOptions ?? undefined;
       candidate = await stageFida(inputs, importSignal, stageOptions, fileHeaders);
       if (!automation && !water && !candidate.loaded.datasets.length && candidate.loaded.unpairedWater?.length && input?.kind === "fida") {

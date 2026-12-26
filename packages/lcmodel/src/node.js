@@ -15,7 +15,7 @@ import PARAMETERS from "./parameters.json" with { type: "json" };
 import { STATUS, fileStem, groupCsvLong, groupCsvWide } from "./group.js";
 import { parseEventsText } from "./fmrs.js";
 import { expandArchives } from "./archives.js";
-import { inferInfixWaterOptions, noReadableSpectroscopyError, parseControl, sortInputs, textHead } from "./inputs.js";
+import { inferInfixWaterOptions, noReadableSpectroscopyError, parseControl, planWaterPairing, sortInputs, textHead } from "./inputs.js";
 import { lcmodelError } from "./lcmodel-io.js";
 import { basisLibrary } from "./library.js";
 import {
@@ -408,7 +408,9 @@ export async function fit({
     engine = await createEngine([], engineOptions);
   } else if (sorted.other.length) {
     report(undefined, "Reading the data with FID-A…");
-    const autoWaterOptions = inferInfixWaterOptions(sorted.other);
+    const autoWaterPlan = planWaterPairing(sorted.other);
+    for (const note of autoWaterPlan.notes) log(note, "warning");
+    const autoWaterOptions = autoWaterPlan.options;
     const fileHeaders = new Map(sorted.other.map((f) => [f.name, { byteLength: f.bytes.byteLength, headBytes: f.bytes.subarray(0, 10240) }]));
     engine = await createEngine(sorted.other, { ...engineOptions, loadOptions: autoWaterOptions ?? undefined });
     const { loaded } = engine;

@@ -8,13 +8,15 @@ import { fileURLToPath } from 'node:url';
 import automation from '../../../apps/easy-mp2rage/automation.json' with { type: 'json' };
 import { readNifti, writeNiftiF32 } from '../src/nifti.js';
 import {
+  assertNonEmptyT1Map,
   extractSidecarParams,
+  filterMatchingSidecars,
   formatSidecarSourceNote,
   normalizeUniForT1,
+  outputFiles,
   validateMp2rageParams,
   validateSa2rageParams,
 } from '../src/outputs.js';
-import { outputFiles } from '../src/outputs.js';
 
 const cli = fileURLToPath(new URL('../bin/easy-mp2rage.js', import.meta.url));
 const phantom = fileURLToPath(new URL('../../../apps/easy-mp2rage/tools/phantom/', import.meta.url));
@@ -95,8 +97,15 @@ test('parameters.json records every setting that changes the result', async (t) 
   assert.equal(defaults.extend_fov, false);
   assert.equal(defaults.fallback_uncorrected, false);
   assert.equal(defaults.mask_source, 'UNI');
-  const relative = await parameters(['correct', '--uni', UNI, '--b1', B1, '--b1-type', 'relative', '--mp2rage', MP2RAGE]);
+  const b1Tfl = await readNifti(await readFile(B1));
+  const b1RelData = Float32Array.from(b1Tfl.data, (v) => v / 800);
+  const b1RelPath = join(root, 'phantom_B1map_relative.nii');
+  await writeFile(b1RelPath, Buffer.from(writeNiftiF32(b1RelData, b1Tfl.dims.slice(0, 3), b1Tfl.affine)));
+  const relative = await parameters(['correct', '--uni', UNI, '--b1', b1RelPath, '--b1-type', 'relative', '--mp2rage', MP2RAGE]);
   assert.equal(Object.hasOwn(relative, 'b1_reference_angle_deg'), false, 'a relative map ignores the reference angle');
+  const wrongB1Units = run(['correct', '--uni', UNI, '--b1', B1, '--b1-type', 'relative', '--mp2rage', MP2RAGE, join(root, 'run-wrong-b1-units')]);
+  assert.equal(wrongB1Units.status, 1, 'TFL map mislabelled as relative produces an empty T1 map and must fail');
+  assert.match(wrongB1Units.stderr, /no positive voxels/i);
   const sa2rage = await parameters(['correct', '--uni', UNI, '--inv2', INV2, '--sa2rage', SA, '--sa2rage-params', SA2RAGE, '--mp2rage', MP2RAGE, '--fallback-uncorrected']);
   assert.equal(sa2rage.fallback_uncorrected, true);
   assert.equal(Object.hasOwn(sa2rage, 'extend_fov'), false, 'SA2RAGE has no FOV extension');
@@ -341,43 +350,71 @@ test('extractSidecarParams reads standard BIDS MP2RAGE fields and marks remainin
   );
 });
 
-test('float UNI (-0.5..0.5) and lightly overshooting resampled UNI map cleanly while bulk out-of-range UNI is refused', async (t) => {
+test('float UNI (-0.5..0.5 and 0..1 with overshoot) and resampled 0..4095 UNI map cleanly while unclear ranges and empty T1 are refused', async (t) => {
   const root = await workspace(t);
   const orig = await readNifti(await readFile(UNI));
   const halfData = new Float32Array(orig.data.length);
+  const unitSingleOvershoot = new Float32Array(orig.data.length);
+  const unitPointOneOvershoot = new Float32Array(orig.data.length);
   const resampledData = Float32Array.from(orig.data);
   for (let i = 0; i < orig.data.length; i += 1) {
-    halfData[i] = orig.data[i] / 4095 - 0.5;
+    const unitVal = orig.data[i] / 4095;
+    halfData[i] = unitVal - 0.5;
+    unitSingleOvershoot[i] = unitVal;
+    unitPointOneOvershoot[i] = unitVal;
+  }
+  // Single overshoot voxel (1.02) and 0.1% overshoot voxels on 0..1 UNI must match the original T1 map.
+  unitSingleOvershoot[0] = 1.02;
+  const overshootCount = Math.max(2, Math.round(orig.data.length * 0.001));
+  for (let i = 0; i < overshootCount; i += 1) {
+    unitPointOneOvershoot[i] = i % 2 === 0 ? 1.08 : -0.08;
   }
   // Simulate cubic-resampling ringing (~0.25% of voxels outside 0..4095).
   resampledData[0] = -248;
   resampledData[1] = 4361;
   const halfUni = join(root, 'half_UNIT1.nii');
+  const unitOneUni = join(root, 'unit_one_UNIT1.nii');
+  const unitPctUni = join(root, 'unit_pct_UNIT1.nii');
   const resampledUni = join(root, 'resampled_UNIT1.nii');
   await writeFile(halfUni, Buffer.from(writeNiftiF32(halfData, orig.dims.slice(0, 3), orig.affine)));
+  await writeFile(unitOneUni, Buffer.from(writeNiftiF32(unitSingleOvershoot, orig.dims.slice(0, 3), orig.affine)));
+  await writeFile(unitPctUni, Buffer.from(writeNiftiF32(unitPointOneOvershoot, orig.dims.slice(0, 3), orig.affine)));
   await writeFile(resampledUni, Buffer.from(writeNiftiF32(resampledData, orig.dims.slice(0, 3), orig.affine)));
 
   const outOrig = join(root, 'out-orig');
   const outHalf = join(root, 'out-half');
+  const outUnitOne = join(root, 'out-unit-one');
+  const outUnitPct = join(root, 'out-unit-pct');
   const outResampled = join(root, 'out-resampled');
   const rOrig = run(['correct', '--uni', UNI, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outOrig]);
   const rHalf = run(['correct', '--uni', halfUni, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outHalf]);
+  const rUnitOne = run(['correct', '--uni', unitOneUni, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outUnitOne]);
+  const rUnitPct = run(['correct', '--uni', unitPctUni, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outUnitPct]);
   const rResampled = run(['correct', '--uni', resampledUni, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', MP2RAGE, outResampled]);
   assert.equal(rOrig.status, 0, rOrig.stderr);
   assert.equal(rHalf.status, 0, rHalf.stderr);
+  assert.equal(rUnitOne.status, 0, rUnitOne.stderr);
+  assert.equal(rUnitPct.status, 0, rUnitPct.stderr);
   assert.equal(rResampled.status, 0, rResampled.stderr);
 
   const t1Orig = await readNifti(await readFile(join(outOrig, 'T1map.nii.gz')));
   const t1Half = await readNifti(await readFile(join(outHalf, 'T1map.nii.gz')));
+  const t1UnitOne = await readNifti(await readFile(join(outUnitOne, 'T1map.nii.gz')));
+  const t1UnitPct = await readNifti(await readFile(join(outUnitPct, 'T1map.nii.gz')));
   let nonzero = 0;
-  let maxDiff = 0;
+  let maxDiffHalf = 0;
+  let maxDiffUnitOne = 0;
+  let maxDiffUnitPct = 0;
   for (let i = 0; i < t1Orig.data.length; i += 1) {
     if (t1Orig.data[i] > 0) nonzero += 1;
-    const diff = Math.abs(t1Orig.data[i] - t1Half.data[i]);
-    if (diff > maxDiff) maxDiff = diff;
+    maxDiffHalf = Math.max(maxDiffHalf, Math.abs(t1Orig.data[i] - t1Half.data[i]));
+    maxDiffUnitOne = Math.max(maxDiffUnitOne, Math.abs(t1Orig.data[i] - t1UnitOne.data[i]));
+    maxDiffUnitPct = Math.max(maxDiffUnitPct, Math.abs(t1Orig.data[i] - t1UnitPct.data[i]));
   }
   assert.ok(nonzero > 100, 'expected nonzero brain voxels in T1map');
-  assert.ok(maxDiff < 1e-2, `expected -0.5..0.5 UNI to match 0..4095 UNI T1map (maxDiff=${maxDiff})`);
+  assert.ok(maxDiffHalf < 1e-2, `expected -0.5..0.5 UNI to match 0..4095 UNI T1map (maxDiff=${maxDiffHalf})`);
+  assert.ok(maxDiffUnitOne < 1e-2, `expected 0..1 UNI with single 1.02 voxel to match original T1map (maxDiff=${maxDiffUnitOne})`);
+  assert.ok(maxDiffUnitPct < 1e-2, `expected 0..1 UNI with 0.1% overshoot to match original T1map (maxDiff=${maxDiffUnitPct})`);
 
   // Single-voxel overshoot in half-scale is clamped and converted instead of refused.
   const halfOvershoot = new Float32Array(200);
@@ -388,13 +425,56 @@ test('float UNI (-0.5..0.5) and lightly overshooting resampled UNI map cleanly w
   assert.equal(normHalf.clampedCount, 1);
   assert.equal(normHalf.data[0], 4095);
 
-  // Bulk out-of-range volumes (0..1, 0..10000, >5% outliers) are refused.
-  assert.throws(() => normalizeUniForT1(new Float32Array([0.05, 0.3, 0.72, 0.85])), /outside supported MP2RAGE UNI ranges/);
+  // Unclear/out-of-range volumes (0.5..3.5 T1-in-seconds, -5..5, 0..10000, >5% outliers, all-zero) are refused.
+  assert.throws(() => normalizeUniForT1(new Float32Array([0.5, 1.5, 2.5, 3.5])), /outside supported MP2RAGE UNI ranges/);
   assert.throws(() => normalizeUniForT1(new Float32Array([-5, 0, 5])), /outside supported MP2RAGE UNI ranges/);
   assert.throws(() => normalizeUniForT1(new Float32Array([0, 10000])), /outside supported MP2RAGE UNI ranges/);
+  assert.throws(() => normalizeUniForT1(new Float32Array(16)), /no non-zero foreground/i);
   const tooManyOutliers = new Float32Array(100).fill(2000);
   for (let i = 0; i < 10; i += 1) tooManyOutliers[i] = 6000;
   assert.throws(() => normalizeUniForT1(tooManyOutliers), /outside supported MP2RAGE UNI ranges/);
+
+  // Empty T1 map guard refuses all-zero outputs instead of reporting success.
+  assert.throws(() => assertNonEmptyT1Map(new Float32Array(64)), /no positive voxels/i);
+  assert.doesNotThrow(() => assertNonEmptyT1Map(new Float32Array([0, 1200, 0])));
+});
+
+test('filterMatchingSidecars isolates acq/run groups and never mixes parameters across acquisitions', () => {
+  const jsons = [
+    { name: 'sub-01_ses-01_acq-A_inv-1_MP2RAGE.json', json: { RepetitionTimePreparation: 5, RepetitionTimeExcitation: 0.0069, NumberShots: [44, 88], InversionTime: 0.7, FlipAngle: 4 } },
+    { name: 'sub-01_ses-01_acq-A_inv-2_MP2RAGE.json', json: { RepetitionTimePreparation: 5, RepetitionTimeExcitation: 0.0069, NumberShots: [44, 88], InversionTime: 2.5, FlipAngle: 5 } },
+    { name: 'sub-01_ses-01_acq-B_inv-1_MP2RAGE.json', json: { RepetitionTimePreparation: 4.3, RepetitionTimeExcitation: 0.007, NumberShots: [64, 128], InversionTime: 0.84, FlipAngle: 5 } },
+    { name: 'sub-01_ses-01_acq-B_inv-2_MP2RAGE.json', json: { RepetitionTimePreparation: 4.3, RepetitionTimeExcitation: 0.007, NumberShots: [64, 128], InversionTime: 2.37, FlipAngle: 6 } },
+  ];
+  const scopedA = filterMatchingSidecars(['sub-01_ses-01_acq-A_UNIT1.nii.gz'], jsons);
+  const paramsA = extractSidecarParams(scopedA);
+  assert.equal(paramsA.values.tr, 5);
+  assert.equal(paramsA.values.trflash, 0.0069);
+  assert.equal(paramsA.values.nz1, 44);
+  assert.equal(paramsA.values.nz2, 88);
+
+  // Missing parameter in acq-A must remain missing (preset), never filled from acq-B.
+  const sparseA = [
+    { name: 'sub-01_ses-01_acq-A_inv-1_MP2RAGE.json', json: { RepetitionTimePreparation: 5, InversionTime: 0.7, FlipAngle: 4 } },
+    jsons[2],
+    jsons[3],
+  ];
+  const paramsSparseA = extractSidecarParams(filterMatchingSidecars(['sub-01_ses-01_acq-A_UNIT1.nii.gz'], sparseA));
+  assert.equal(paramsSparseA.values.trflash, undefined);
+  assert.equal(paramsSparseA.values.nz1, undefined);
+  assert.ok(paramsSparseA.presetKeys.includes('trflash'));
+  assert.ok(paramsSparseA.presetKeys.includes('nz1'));
+
+  // Ungrouped active image with multiple distinct acquisition sidecars must not mix them.
+  const mixedUngrouped = filterMatchingSidecars(['sub-01_ses-01_UNIT1.nii.gz'], jsons);
+  assert.deepEqual(mixedUngrouped, []);
+
+  // Inherited session-level sidecar applies even when multiple acquisition sidecars exist.
+  const inherited = { name: 'sub-01_ses-01_MP2RAGE.json', json: { RepetitionTimePreparation: 5 } };
+  assert.deepEqual(
+    filterMatchingSidecars(['sub-01_ses-01_UNIT1.nii.gz'], [inherited, ...jsons]),
+    [inherited],
+  );
 });
 
 test('refuses millisecond MP2RAGE/SA2RAGE parameters and swapped inversion times before WASM runs', async (t) => {

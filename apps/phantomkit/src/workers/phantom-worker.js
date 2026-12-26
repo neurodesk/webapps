@@ -515,7 +515,7 @@ self.onmessage = async (event) => {
     }
 
     const templateSimilarity = templateInRefData
-      ? computeTemplateSimilarity(ref3dDecoded.data, templateInRefData)
+      ? computeTemplateSimilarity(ref3dDecoded.data, templateInRefData, { width: ref3dDecoded.dims[0] })
       : null;
     if (templateSimilarity) {
       const summary = `Template similarity (${spec.id}): foreground Dice=${templateSimilarity.foregroundDice.toFixed(3)}, r=${templateSimilarity.pearsonR.toFixed(3)}, NMI=${templateSimilarity.nmi.toFixed(3)}.`;

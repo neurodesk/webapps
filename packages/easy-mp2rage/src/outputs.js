@@ -40,6 +40,83 @@ export const MP2RAGE_PARAM_LABELS = Object.freeze({
   inveff: 'invEff',
 });
 
+const UNI_ACQ_SUFFIXES = ['uniden', 'unit1', 'uni', 'den'];
+
+export function normalizeAcqGroup(acq) {
+  if (acq == null) return '';
+  const raw = String(acq).trim();
+  if (!raw) return '';
+  const lower = raw.toLowerCase();
+  for (const suffix of UNI_ACQ_SUFFIXES) {
+    if (lower.endsWith(suffix) && raw.length > suffix.length) {
+      return raw.slice(0, raw.length - suffix.length);
+    }
+  }
+  return raw;
+}
+
+export function parseBidsAcqRun(name) {
+  const raw = String(name ?? '');
+  const slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+  let base = slash >= 0 ? raw.slice(slash + 1) : raw;
+  const lower = base.toLowerCase();
+  if (lower.endsWith('.nii.gz')) base = base.slice(0, -7);
+  else if (lower.endsWith('.nii')) base = base.slice(0, -4);
+  else if (lower.endsWith('.json')) base = base.slice(0, -5);
+  let acq = '';
+  let run = '';
+  for (const tok of base.split('_')) {
+    const dash = tok.indexOf('-');
+    if (dash <= 0) continue;
+    const key = tok.slice(0, dash).toLowerCase();
+    const val = tok.slice(dash + 1);
+    if (key === 'acq') acq = normalizeAcqGroup(val);
+    else if (key === 'run') run = val;
+  }
+  return { acq: acq.toLowerCase(), run: run.toLowerCase(), acqRaw: acq, runRaw: run };
+}
+
+/**
+ * Filter JSON sidecars to the same BIDS `acq`/`run` group as the selected MP2RAGE
+ * image files, preserving ungrouped session-level sidecars (BIDS inheritance) first
+ * so group-specific sidecars take precedence and other acquisitions never bleed in.
+ */
+export function filterMatchingSidecars(selectedImageNames, jsons) {
+  if (!Array.isArray(jsons) || !jsons.length) return [];
+  const names = (selectedImageNames || []).filter(Boolean);
+  if (!names.length) return jsons;
+  let target = null;
+  for (const name of names) {
+    const g = parseBidsAcqRun(name);
+    if (g.acq || g.run) {
+      target = g;
+      break;
+    }
+  }
+  const inherited = [];
+  const matched = [];
+  for (const item of jsons) {
+    const g = parseBidsAcqRun(item?.name);
+    if (!g.acq && !g.run) {
+      inherited.push(item);
+    } else if (target && g.acq === target.acq && g.run === target.run) {
+      matched.push(item);
+    }
+  }
+  if (target) return [...inherited, ...matched];
+  // Active images carry neither acq nor run: fall back to all sidecars only when
+  // all MP2RAGE sidecars belong to at most one (acq, run) group or are inherited;
+  // otherwise return only inherited sidecars so mixed acquisitions stay missing.
+  const distinctGroups = new Set();
+  for (const item of jsons) {
+    if (isNonMp2rageSidecar(item?.name, item?.json)) continue;
+    const g = parseBidsAcqRun(item?.name);
+    if (g.acq || g.run) distinctGroups.add(`${g.acq}\0${g.run}`);
+  }
+  if (distinctGroups.size <= 1) return jsons;
+  return inherited;
+}
+
 function positiveFinite(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -273,97 +350,204 @@ export function validateSa2rageParams(params) {
   return null;
 }
 
-function sampledPercentiles(data, finiteCount, maxSamples = 65536) {
-  const step = Math.max(1, Math.floor(data.length / maxSamples));
+function gcd(a, b) {
+  let x = Math.abs(Math.trunc(a));
+  let y = Math.abs(Math.trunc(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+function foregroundPercentiles(data, nonZeroCount, maxSamples = 65536) {
+  let step = Math.max(1, Math.floor(data.length / maxSamples));
+  if (step > 1) {
+    while (gcd(step, 2) !== 1 || gcd(step, 3) !== 1 || gcd(step, 5) !== 1 || gcd(step, 7) !== 1) {
+      step += 1;
+    }
+  }
   const sample = [];
   for (let i = 0; i < data.length; i += step) {
     const v = data[i];
-    if (Number.isFinite(v)) sample.push(v);
+    if (Number.isFinite(v) && v !== 0) sample.push(v);
   }
-  if (!sample.length && finiteCount > 0) {
+  if (sample.length < Math.min(nonZeroCount, 256)) {
+    sample.length = 0;
+    const fgStep = Math.max(1, Math.floor(nonZeroCount / maxSamples));
+    let seen = 0;
     for (let i = 0; i < data.length && sample.length < maxSamples; i += 1) {
       const v = data[i];
-      if (Number.isFinite(v)) sample.push(v);
+      if (!Number.isFinite(v) || v === 0) continue;
+      if (seen % fgStep === 0) sample.push(v);
+      seen += 1;
     }
   }
   sample.sort((a, b) => a - b);
-  const at = (q) => sample[Math.min(sample.length - 1, Math.max(0, Math.floor(q * (sample.length - 1))))];
-  let p01 = at(0.01);
-  let p99 = at(0.99);
-  if (p01 === p99) {
-    // Handle sparse masked volumes where >99% of finite voxels share a constant background value.
+  const at = (arr, q) => arr[Math.min(arr.length - 1, Math.max(0, Math.floor(q * (arr.length - 1))))];
+  let p005 = at(sample, 0.005);
+  let p995 = at(sample, 0.995);
+  if (p005 === p995) {
+    // Handle masked float volumes where >99.5% of non-zero voxels share a constant background (e.g. -0.5).
+    const bg = p005;
     const nonBg = [];
     for (let i = 0; i < data.length && nonBg.length < maxSamples; i += 1) {
       const v = data[i];
-      if (Number.isFinite(v) && v !== p01) nonBg.push(v);
+      if (Number.isFinite(v) && v !== 0 && v !== bg) nonBg.push(v);
     }
     if (nonBg.length) {
       nonBg.sort((a, b) => a - b);
-      p01 = nonBg[Math.floor(0.01 * (nonBg.length - 1))];
-      p99 = nonBg[Math.floor(0.99 * (nonBg.length - 1))];
+      p005 = at(nonBg, 0.005);
+      p995 = at(nonBg, 0.995);
     }
   }
-  return { p01, p99 };
+  return { p005, p995 };
 }
 
 /**
  * Normalize a UNI volume before B1-corrected T1 mapping.
- * Accepts standard Siemens/integer scaling (0..4095) unchanged and converts
- * float-scaled UNI images (-0.5..0.5) onto 0..4095 so both the uncorrected and
- * B1-corrected paths in the WASM core see the same intensity scale.
- * Chooses the scale from robust percentiles so small cubic-resampling overshoots
- * (<= 5% of finite voxels) are clamped rather than refused, and refuses only when
- * the bulk distribution or > 5% of finite voxels lie outside both supported ranges.
+ * Selects among the three supported MP2RAGE UNI scales (0..4095, 0..1, and -0.5..0.5)
+ * using robust foreground percentiles (0.5% and 99.5%) rather than raw min/max, so
+ * isolated resampling overshoots are clamped instead of misclassifying or refusing
+ * the volume. Refuses unclear ranges or > 5% foreground outliers with an actionable error.
  */
 export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   let minVal = Infinity;
   let maxVal = -Infinity;
   let finiteCount = 0;
+  let nonZeroCount = 0;
   let outHalf = 0;
+  let outHalfFg = 0;
+  let outUnit = 0;
+  let outUnitFg = 0;
   let out4095 = 0;
+  let out4095Fg = 0;
   for (let i = 0; i < data.length; i += 1) {
     const v = data[i];
     if (!Number.isFinite(v)) continue;
     finiteCount += 1;
     if (v < minVal) minVal = v;
     if (v > maxVal) maxVal = v;
-    if (v < -0.55 || v > 0.55) outHalf += 1;
-    if (v < -1.0 || v > 4096.5) out4095 += 1;
+    const isHalfOut = v < -0.505 || v > 0.505;
+    const isUnitOut = v < -0.005 || v > 1.005;
+    const is4095Out = v < -1.0 || v > 4096.5;
+    if (isHalfOut) outHalf += 1;
+    if (isUnitOut) outUnit += 1;
+    if (is4095Out) out4095 += 1;
+    if (v !== 0) {
+      nonZeroCount += 1;
+      if (isHalfOut) outHalfFg += 1;
+      if (isUnitOut) outUnitFg += 1;
+      if (is4095Out) out4095Fg += 1;
+    }
   }
   if (finiteCount === 0) {
     throw new Error('UNI image contains no finite values.');
   }
-  if (outHalf === 0 && maxVal > minVal) {
-    const scaled = new Float32Array(data.length);
-    for (let i = 0; i < data.length; i += 1) {
-      const v = data[i];
-      scaled[i] = Number.isFinite(v) ? (Math.max(-0.5, Math.min(0.5, v)) + 0.5) * 4095.0 : Number.NaN;
-    }
-    return { data: scaled, scaledFromHalf: true, clampedCount: 0, min: minVal, max: maxVal };
-  }
-  if (out4095 === 0 && maxVal > 1.0) {
-    return { data, scaledFromHalf: false, clampedCount: 0, min: minVal, max: maxVal };
+  if (nonZeroCount === 0) {
+    throw new Error('UNI image contains no non-zero foreground values.');
   }
 
-  const { p01, p99 } = sampledPercentiles(data, finiteCount);
-  if (p01 >= -0.55 && p99 <= 0.55 && p99 > p01 && outHalf / finiteCount <= maxOutlierFraction) {
-    const scaled = new Float32Array(data.length);
-    for (let i = 0; i < data.length; i += 1) {
-      const v = data[i];
-      scaled[i] = Number.isFinite(v) ? (Math.max(-0.5, Math.min(0.5, v)) + 0.5) * 4095.0 : Number.NaN;
+  const { p005, p995 } = foregroundPercentiles(data, nonZeroCount);
+
+  if (
+    p005 >= -1.0
+    && p995 >= 50
+    && p995 <= 4096.5
+    && p995 > p005
+    && out4095Fg / nonZeroCount <= maxOutlierFraction
+  ) {
+    if (out4095 === 0) {
+      return {
+        data,
+        rangeKind: '0..4095',
+        scaledFromHalf: false,
+        scaledFromUnit: false,
+        clampedCount: 0,
+        min: minVal,
+        max: maxVal,
+      };
     }
-    return { data: scaled, scaledFromHalf: true, clampedCount: outHalf, min: minVal, max: maxVal };
-  }
-  if (p01 >= -1.0 && p99 > 1.0 && p99 <= 4096.5 && out4095 / finiteCount <= maxOutlierFraction) {
     const clamped = new Float32Array(data.length);
     for (let i = 0; i < data.length; i += 1) {
       const v = data[i];
       clamped[i] = Number.isFinite(v) ? Math.max(0, Math.min(4095.0, v)) : Number.NaN;
     }
-    return { data: clamped, scaledFromHalf: false, clampedCount: out4095, min: minVal, max: maxVal };
+    return {
+      data: clamped,
+      rangeKind: '0..4095',
+      scaledFromHalf: false,
+      scaledFromUnit: false,
+      clampedCount: out4095,
+      min: minVal,
+      max: maxVal,
+    };
+  }
+
+  if (
+    p005 >= -0.55
+    && p005 < -0.02
+    && p995 <= 0.55
+    && p995 > p005
+    && outHalfFg / nonZeroCount <= maxOutlierFraction
+  ) {
+    const scaled = new Float32Array(data.length);
+    for (let i = 0; i < data.length; i += 1) {
+      const v = data[i];
+      scaled[i] = Number.isFinite(v) ? (Math.max(-0.5, Math.min(0.5, v)) + 0.5) * 4095.0 : Number.NaN;
+    }
+    return {
+      data: scaled,
+      rangeKind: '-0.5..0.5',
+      scaledFromHalf: true,
+      scaledFromUnit: false,
+      clampedCount: outHalf,
+      min: minVal,
+      max: maxVal,
+    };
+  }
+
+  if (
+    p005 >= -0.02
+    && p995 > 0.1
+    && p995 <= 1.05
+    && p995 > p005
+    && outUnitFg / nonZeroCount <= maxOutlierFraction
+  ) {
+    const scaled = new Float32Array(data.length);
+    for (let i = 0; i < data.length; i += 1) {
+      const v = data[i];
+      scaled[i] = Number.isFinite(v) ? Math.max(0, Math.min(1.0, v)) * 4095.0 : Number.NaN;
+    }
+    return {
+      data: scaled,
+      rangeKind: '0..1',
+      scaledFromHalf: false,
+      scaledFromUnit: true,
+      clampedCount: outUnit,
+      min: minVal,
+      max: maxVal,
+    };
+  }
+
+  throw new Error(
+    `UNI intensity range [${minVal.toPrecision(4)}, ${maxVal.toPrecision(4)}] (foreground P0.5..P99.5 [${p005.toPrecision(4)}, ${p995.toPrecision(4)}]) is outside supported MP2RAGE UNI ranges (0..4095, 0..1, or -0.5..0.5). Rescale UNI to 0..4095, 0..1, or -0.5..0.5.`,
+  );
+}
+
+/**
+ * Guard against silently returning an all-zero / empty T1 map as a successful run.
+ */
+export function assertNonEmptyT1Map(t1Data) {
+  if (t1Data) {
+    for (let i = 0; i < t1Data.length; i += 1) {
+      const v = t1Data[i];
+      if (Number.isFinite(v) && v > 0) return;
+    }
   }
   throw new Error(
-    `UNI intensity range [${minVal.toPrecision(4)}, ${maxVal.toPrecision(4)}] (P1..P99 [${p01.toPrecision(4)}, ${p99.toPrecision(4)}]) is outside supported MP2RAGE UNI ranges (0..4095 or -0.5..0.5). Rescale UNI to 0..4095 or -0.5..0.5.`,
+    'Computed T1 map contains no positive voxels. Check that the UNI intensity scale, B1 map, and MP2RAGE parameters match this acquisition.',
   );
 }
 

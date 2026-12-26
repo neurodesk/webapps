@@ -160,6 +160,56 @@ const sess = (id, ses) => subj(id).sessions.find((s) => s.id === ses);
   ok(s.warnings.some((w) => /INV2 candidates/.test(w)), 'sub-003 warns ambiguous INV2');
 }
 
+// ---- Multi-acquisition / multi-run sessions split into isolated groups -----
+{
+  const multiAcq = indexBids([
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-A_UNIT1.nii.gz'),
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-A_inv-1_MP2RAGE.nii.gz'),
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-A_inv-2_MP2RAGE.nii.gz'),
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-A_inv-1_MP2RAGE.json'),
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-A_inv-2_MP2RAGE.json'),
+    entry('sub-01/ses-01/fmap/sub-01_ses-01_acq-A_TB1map.nii.gz'),
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-B_UNIT1.nii.gz'),
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-B_inv-2_MP2RAGE.nii.gz'),
+    entry('sub-01/ses-01/anat/sub-01_ses-01_acq-B_inv-2_MP2RAGE.json'),
+  ]);
+  eq(multiAcq.nSessions, 2, 'multi-acq session splits into 2 entries');
+  const [gA, gB] = multiAcq.subjects[0].sessions;
+  eq(gA.group, 'acq-A', 'first group label acq-A');
+  eq(gB.group, 'acq-B', 'second group label acq-B');
+  ok(gA.roles.UNI && /acq-A_UNIT1/.test(gA.roles.UNI.path), 'acq-A UNI isolated');
+  ok(gA.roles.B1SOURCE && /acq-A_TB1map/.test(gA.roles.B1SOURCE.path), 'acq-A B1 isolated');
+  ok(gA.sidecars.every((j) => !/acq-B/.test(j.path)), 'acq-A sidecars exclude acq-B');
+  eq(gA.sidecars.length, 2, 'acq-A has only its 2 sidecars');
+
+  ok(gB.roles.UNI && /acq-B_UNIT1/.test(gB.roles.UNI.path), 'acq-B UNI isolated');
+  eq(gB.roles.INV1, null, 'acq-B missing INV1 not borrowed from acq-A');
+  eq(gB.status.INV1.state, 'missing', 'acq-B INV1 state missing');
+  eq(gB.roles.B1SOURCE, null, 'acq-B missing B1 not borrowed from acq-A');
+  eq(gB.status.B1SOURCE.state, 'missing', 'acq-B B1 state missing');
+  ok(gB.sidecars.every((j) => !/acq-A/.test(j.path)), 'acq-B sidecars exclude acq-A');
+  eq(gB.sidecars.length, 1, 'acq-B has only its 1 sidecar');
+
+  // Two runs sharing one ungrouped session B1 vs run-scoped B1.
+  const multiRun = indexBids([
+    entry('sub-02/ses-01/anat/sub-02_ses-01_run-01_UNIT1.nii.gz'),
+    entry('sub-02/ses-01/anat/sub-02_ses-01_run-01_inv-2_MP2RAGE.nii.gz'),
+    entry('sub-02/ses-01/anat/sub-02_ses-01_run-01_inv-2_MP2RAGE.json'),
+    entry('sub-02/ses-01/fmap/sub-02_ses-01_acq-famp_run-01_TB1TFL.nii.gz'),
+    entry('sub-02/ses-01/anat/sub-02_ses-01_run-02_UNIT1.nii.gz'),
+    entry('sub-02/ses-01/anat/sub-02_ses-01_run-02_inv-2_MP2RAGE.nii.gz'),
+    entry('sub-02/ses-01/anat/sub-02_ses-01_run-02_inv-2_MP2RAGE.json'),
+  ]);
+  eq(multiRun.nSessions, 2, 'multi-run session splits into 2 entries');
+  const [r1, r2] = multiRun.subjects[0].sessions;
+  eq(r1.group, 'run-01', 'run-01 label');
+  eq(r2.group, 'run-02', 'run-02 label');
+  ok(r1.roles.B1SOURCE && /run-01_TB1TFL/.test(r1.roles.B1SOURCE.path), 'run-01 gets run-01 B1');
+  eq(r2.roles.B1SOURCE, null, 'run-02 does not borrow run-01 B1');
+  ok(r1.sidecars.every((j) => !/run-02/.test(j.path)), 'run-01 sidecars exclude run-02');
+  ok(r2.sidecars.every((j) => !/run-01/.test(j.path)), 'run-02 sidecars exclude run-01');
+}
+
 console.log(`bids.js: ${checks} assertions`);
 console.log('PASS ✅');
 process.exit(0);

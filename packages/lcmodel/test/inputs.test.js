@@ -11,6 +11,7 @@ import {
   noReadableSpectroscopyError,
   parseControl,
   parseRaw,
+  planWaterPairing,
   sortInputs,
   textHead,
 } from "../src/inputs.js";
@@ -42,12 +43,14 @@ test("sorts dropped files and pairs water by name", () => {
     { name: "met.raw", head: nmid },
     { name: "met_w.raw", head: nmid },
     { name: "met.h2o", head: nmid },
+    { name: "sub-01_ses-ref_svs.raw", head: nmid },
+    { name: "sub-01_acq-water_svs.raw", head: nmid },
     { name: "b.basis", head: " $BASIS1\n" },
     { name: "c.control", head: " $LCMODL\n" },
     { name: "meas.dat", head: "" },
   ]);
-  assert.deepEqual(sorted.raw.map((f) => f.name), ["met.raw"]);
-  assert.deepEqual(sorted.water.map((f) => f.name), ["met_w.raw", "met.h2o"]);
+  assert.deepEqual(sorted.raw.map((f) => f.name), ["met.raw", "sub-01_ses-ref_svs.raw"]);
+  assert.deepEqual(sorted.water.map((f) => f.name), ["met_w.raw", "met.h2o", "sub-01_acq-water_svs.raw"]);
   assert.equal(sorted.basis.length, 1);
   assert.equal(sorted.control.length, 1);
   assert.equal(sorted.other.length, 1);
@@ -162,6 +165,176 @@ test("pairs infix and hyphen/dot water suffixes while leaving underscore suffixe
     { name: "scan2.spar" },
   ]);
   assert.equal(neutral, null);
+});
+
+test("water pairing name table restricts roles to BIDS acq/desc/suffix or non-BIDS terminal tokens and notes ambiguities", () => {
+  const cases = [
+    // Allowed BIDS acq-, desc-, and _mrsref suffix pairs (remaining tokens identical).
+    {
+      label: "BIDS acq-ref pairs with acq-act",
+      files: ["sub-01_ses-01_acq-act_svs.nii.gz", "sub-01_ses-01_acq-ref_svs.nii.gz"],
+      pair: ["sub-01_ses-01_acq-act_svs.nii.gz", ["sub-01_ses-01_acq-ref_svs.nii.gz"]],
+    },
+    {
+      label: "BIDS acq-water pairs with omitted acq",
+      files: ["sub-01_ses-01_svs.nii.gz", "sub-01_ses-01_acq-water_svs.nii.gz"],
+      pair: ["sub-01_ses-01_svs.nii.gz", ["sub-01_ses-01_acq-water_svs.nii.gz"]],
+    },
+    {
+      label: "BIDS desc-ref pairs with desc-metab",
+      files: ["sub-01_ses-01_desc-metab_svs.nii.gz", "sub-01_ses-01_desc-ref_svs.nii.gz"],
+      pair: ["sub-01_ses-01_desc-metab_svs.nii.gz", ["sub-01_ses-01_desc-ref_svs.nii.gz"]],
+    },
+    {
+      label: "BIDS desc-water pairs with omitted desc",
+      files: ["sub-01_ses-01_svs.nii.gz", "sub-01_ses-01_desc-water_svs.nii.gz"],
+      pair: ["sub-01_ses-01_svs.nii.gz", ["sub-01_ses-01_desc-water_svs.nii.gz"]],
+    },
+    {
+      label: "BIDS _mrsref suffix pairs with _svs",
+      files: ["sub-01_ses-01_acq-press_svs.nii.gz", "sub-01_ses-01_acq-press_mrsref.nii.gz"],
+      pair: ["sub-01_ses-01_acq-press_svs.nii.gz", ["sub-01_ses-01_acq-press_mrsref.nii.gz"]],
+    },
+    {
+      label: "BIDS _mrsref suffix pairs with _mrsi",
+      files: ["sub-01_mrsi.nii.gz", "sub-01_mrsref.nii.gz"],
+      pair: ["sub-01_mrsi.nii.gz", ["sub-01_mrsref.nii.gz"]],
+    },
+    {
+      label: "BIDS acq-ref across different sessions does not pair",
+      files: ["sub-01_ses-01_acq-act_svs.nii.gz", "sub-01_ses-02_acq-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "BIDS _mrsref across different subjects does not pair",
+      files: ["sub-01_ses-01_svs.nii.gz", "sub-02_ses-01_mrsref.nii.gz"],
+      pair: null,
+    },
+    // Disallowed BIDS entities must NEVER be treated as water/metabolite roles.
+    {
+      label: "ses-act and ses-ref are separate sessions, not water pair",
+      files: ["sub-01_ses-act_svs.nii.gz", "sub-01_ses-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "sub-act and sub-ref are separate subjects, not water pair",
+      files: ["sub-act_svs.nii.gz", "sub-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "task-act and task-ref are separate tasks, not water pair",
+      files: ["sub-01_task-act_svs.nii.gz", "sub-01_task-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "run-act and run-ref are separate runs, not water pair",
+      files: ["sub-01_run-act_svs.nii.gz", "sub-01_run-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "rec-act and rec-ref do not pair",
+      files: ["sub-01_rec-act_svs.nii.gz", "sub-01_rec-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "dir-act and dir-ref do not pair",
+      files: ["sub-01_dir-act_svs.nii.gz", "sub-01_dir-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "space-act and space-ref do not pair",
+      files: ["sub-01_space-act_svs.nii.gz", "sub-01_space-ref_svs.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "voi-act and voi-water do not pair",
+      files: ["sub-01_voi-act_svs.nii.gz", "sub-01_voi-water_svs.nii.gz"],
+      pair: null,
+    },
+    // Non-BIDS terminal whole tokens vs non-terminal / substring words.
+    {
+      label: "non-BIDS hyphen suffix SVS-ref pairs with SVS",
+      files: ["SVS.nii.gz", "SVS-ref.nii.gz"],
+      pair: ["SVS.nii.gz", ["SVS-ref.nii.gz"]],
+    },
+    {
+      label: "non-BIDS dot suffix scan.water pairs with scan",
+      files: ["scan.nii.gz", "scan.water.nii.gz"],
+      pair: ["scan.nii.gz", ["scan.water.nii.gz"]],
+    },
+    {
+      label: "non-BIDS terminal token before _noID pairs",
+      files: ["scan_act_noID.nii.gz", "scan_ref_noID.nii.gz"],
+      pair: ["scan_act_noID.nii.gz", ["scan_ref_noID.nii.gz"]],
+    },
+    {
+      label: "leading ref- token is not a terminal token",
+      files: ["act-scan.nii.gz", "ref-scan.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "mid-name _ref_01 is not a terminal token",
+      files: ["scan_act_01.nii.gz", "scan_ref_01.nii.gz"],
+      pair: null,
+    },
+    {
+      label: "substring ref inside myref is not a whole token",
+      files: ["myact.nii.gz", "myref.nii.gz"],
+      pair: null,
+    },
+    // Real example underscore suffixes remain owned by FID-A native pairing.
+    {
+      label: "real example specialDLPFC_w stays owned by FID-A",
+      files: ["specialDLPFC.dat", "specialDLPFC_w.dat"],
+      pair: null,
+    },
+    {
+      label: "real example steam7t_w stays owned by FID-A",
+      files: ["steam7t.dat", "steam7t_w.dat"],
+      pair: null,
+    },
+  ];
+
+  for (const c of cases) {
+    const plan = planWaterPairing(c.files.map((name) => ({ name })));
+    if (c.pair) {
+      assert.deepEqual(
+        plan.options,
+        { water: [{ targetPath: c.pair[0], files: c.pair[1] }] },
+        c.label,
+      );
+    } else {
+      assert.equal(plan.options, null, c.label);
+    }
+    assert.deepEqual(plan.notes, [], `${c.label}: unexpected ambiguity note`);
+  }
+
+  // Ambiguous pairings load as separate datasets and emit an explanatory note.
+  const multiTargets = planWaterPairing([
+    { name: "sub-01_ses-01_svs.nii.gz" },
+    { name: "sub-01_ses-01_acq-act_svs.nii.gz" },
+    { name: "sub-01_ses-01_acq-water_svs.nii.gz" },
+  ]);
+  assert.equal(multiTargets.options, null);
+  assert.equal(multiTargets.notes.length, 1);
+  assert.match(multiTargets.notes[0], /multiple spectra/i);
+
+  const multiWaters = planWaterPairing([
+    { name: "sub-01_ses-01_svs.nii.gz" },
+    { name: "sub-01_ses-01_acq-water_svs.nii.gz" },
+    { name: "sub-01_ses-01_acq-ref_svs.nii.gz" },
+  ]);
+  assert.equal(multiWaters.options, null);
+  assert.equal(multiWaters.notes.length, 1);
+  assert.match(multiWaters.notes[0], /multiple water references/i);
+
+  const conflictingRoles = planWaterPairing([
+    { name: "sub-01_acq-ref_desc-act_svs.nii.gz" },
+    { name: "sub-01_acq-act_desc-ref_svs.nii.gz" },
+  ]);
+  assert.equal(conflictingRoles.options, null);
+  assert.equal(conflictingRoles.notes.length, 1);
+  assert.match(conflictingRoles.notes[0], /ambiguous water\/metabolite/i);
 });
 
 function buildSyntheticRaw(peaks, { n = 512, deltat = 0.0005, hzpppm = 123.25, phaseRad = 0, shiftPpm = 0 } = {}) {

@@ -61,10 +61,40 @@ export function parseRaw(text) {
   };
 }
 
+const RAW_WATER_TOKENS = new Set(["w", "water", "h2o", "ref", "wref", "unsup", "mrsref"]);
+const ALLOWED_WATER_BIDS_KEYS = new Set(["acq", "desc"]);
+const DISALLOWED_WATER_BIDS_KEYS = new Set([
+  "sub", "ses", "task", "run", "rec", "echo", "dir", "space", "voi",
+  "nuc", "inv", "flip", "part", "ce", "trc", "mod", "chunk", "split",
+  "hemi", "proc", "label", "res", "den",
+]);
+
 /** True when `name` looks like the water half of a .RAW/.H2O pair. */
 function isWaterName(name) {
   const base = name.split(/[\\/]/).pop() ?? name;
-  return /\.h2o$/i.test(base) || /(^|[_.-])(w|water|h2o|ref|unsup)([_.-]|$)/i.test(base.replace(/\.raw$/i, ""));
+  if (/\.h2o$/i.test(base)) return true;
+  const stem = base.replace(/\.raw$/i, "");
+  const segs = stem.split("_").filter(Boolean);
+  if (!segs.length) return false;
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i];
+    const dash = seg.indexOf("-");
+    if (dash > 0) {
+      const key = seg.slice(0, dash).toLowerCase();
+      const val = seg.slice(dash + 1).toLowerCase();
+      if (ALLOWED_WATER_BIDS_KEYS.has(key) && RAW_WATER_TOKENS.has(val)) return true;
+      if (DISALLOWED_WATER_BIDS_KEYS.has(key)) continue;
+    }
+    if (i === segs.length - 1) {
+      const lower = seg.toLowerCase();
+      if (RAW_WATER_TOKENS.has(lower)) return true;
+      const parts = seg.split(/[.-]/);
+      if (parts.length >= 2 && RAW_WATER_TOKENS.has(parts[parts.length - 1].toLowerCase())) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -95,6 +125,8 @@ export function textHead(bytes) {
 
 const INFIX_WATER_TOKENS = new Set(["ref", "wref", "water", "h2o", "nows", "rfoff", "onlyrfoff", "unsup"]);
 const INFIX_METAB_TOKENS = new Set(["act", "ws", "metab", "sup"]);
+const BIDS_METAB_SUFFIXES = new Set(["svs", "mrsi", "mrs"]);
+const TRAILING_ANON_TAGS = new Set(["noid", "anon", "deid"]);
 
 function splitDirAndFile(path) {
   const clean = String(path ?? "").replace(/^\.\//, "");
@@ -114,22 +146,148 @@ function fileStemName(file) {
   return ext ? file.slice(0, -(ext.length + 1)) : file;
 }
 
+function extractRoleMarkers(segs) {
+  const water = [];
+  const metab = [];
+  const n = segs.length;
+  if (!n) return { water, metab };
+
+  // 1. BIDS acq- / desc- entities (never sub-, ses-, task-, run-, rec-, dir-, space-, voi-, etc.).
+  for (let i = 0; i < n; i += 1) {
+    const seg = segs[i];
+    const dash = seg.indexOf("-");
+    if (dash <= 0) continue;
+    const key = seg.slice(0, dash).toLowerCase();
+    const val = seg.slice(dash + 1).toLowerCase();
+    if (!ALLOWED_WATER_BIDS_KEYS.has(key)) continue;
+    if (INFIX_WATER_TOKENS.has(val)) {
+      water.push({ kind: "bids-entity", segIndex: i, key, val });
+    } else if (INFIX_METAB_TOKENS.has(val)) {
+      metab.push({ kind: "bids-entity", segIndex: i, key, val });
+    }
+  }
+
+  // 2. BIDS MRS suffix (_mrsref vs _svs / _mrsi).
+  const lastLower = segs[n - 1].toLowerCase();
+  if (lastLower === "mrsref") {
+    water.push({ kind: "bids-suffix", segIndex: n - 1, val: "mrsref" });
+  }
+
+  // 3. Non-BIDS terminal whole token (hyphen/dot ending, or right before a trailing _noID/_anon/_deid tag).
+  // Bare underscore suffixes (_ref, _wref, _w, etc.) at the very end are left to FID-A's native pairing.
+  const effIdx = n >= 2 && TRAILING_ANON_TAGS.has(lastLower) ? n - 2 : n - 1;
+  const effSeg = segs[effIdx];
+  const effDash = effSeg.indexOf("-");
+  const effKey = effDash > 0 ? effSeg.slice(0, effDash).toLowerCase() : "";
+  const isBidsEntity = effDash > 0 && (ALLOWED_WATER_BIDS_KEYS.has(effKey) || DISALLOWED_WATER_BIDS_KEYS.has(effKey));
+  if (!isBidsEntity) {
+    const parts = effSeg.split(/([.-])/);
+    if (parts.length >= 3) {
+      const tail = parts[parts.length - 1].toLowerCase();
+      const sep = parts[parts.length - 2];
+      const prefix = parts.slice(0, -2).join("");
+      if (INFIX_WATER_TOKENS.has(tail) || tail === "mrsref") {
+        water.push({ kind: "terminal-sep", segIndex: effIdx, sep, prefix, val: tail });
+      } else if (INFIX_METAB_TOKENS.has(tail)) {
+        metab.push({ kind: "terminal-sep", segIndex: effIdx, sep, prefix, val: tail });
+      }
+    } else if (effIdx < n - 1) {
+      const segLower = effSeg.toLowerCase();
+      if (INFIX_WATER_TOKENS.has(segLower)) {
+        water.push({ kind: "terminal-anon", segIndex: effIdx, val: segLower });
+      } else if (INFIX_METAB_TOKENS.has(segLower)) {
+        metab.push({ kind: "terminal-anon", segIndex: effIdx, val: segLower });
+      }
+    }
+  }
+
+  return { water, metab };
+}
+
+function sameSegsExcept(a, b, skipIdx) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (i === skipIdx) continue;
+    if (a[i].toLowerCase() !== b[i].toLowerCase()) return false;
+  }
+  return true;
+}
+
+function sameSegsWithout(a, b, omitIdx) {
+  if (a.length - 1 !== b.length) return false;
+  for (let i = 0, j = 0; i < a.length; i += 1) {
+    if (i === omitIdx) continue;
+    if (a[i].toLowerCase() !== b[j].toLowerCase()) return false;
+    j += 1;
+  }
+  return true;
+}
+
+function markerMatchesTarget(wSegs, wm, mSegs) {
+  if (wm.kind === "bids-entity") {
+    if (sameSegsWithout(wSegs, mSegs, wm.segIndex)) return true;
+    if (sameSegsExcept(wSegs, mSegs, wm.segIndex)) {
+      const mSeg = mSegs[wm.segIndex];
+      const dash = mSeg.indexOf("-");
+      if (dash > 0) {
+        const mKey = mSeg.slice(0, dash).toLowerCase();
+        const mVal = mSeg.slice(dash + 1).toLowerCase();
+        if (mKey === wm.key && INFIX_METAB_TOKENS.has(mVal)) return true;
+      }
+    }
+    return false;
+  }
+  if (wm.kind === "bids-suffix") {
+    if (sameSegsWithout(wSegs, mSegs, wm.segIndex)) return true;
+    if (sameSegsExcept(wSegs, mSegs, wm.segIndex)) {
+      const mSuffix = mSegs[wm.segIndex].toLowerCase();
+      if (BIDS_METAB_SUFFIXES.has(mSuffix)) return true;
+    }
+    return false;
+  }
+  if (wm.kind === "terminal-sep") {
+    if (!sameSegsExcept(wSegs, mSegs, wm.segIndex)) return false;
+    const mSegLower = mSegs[wm.segIndex].toLowerCase();
+    const prefixLower = wm.prefix.toLowerCase();
+    if (mSegLower === prefixLower) return true;
+    const withSep = `${prefixLower}${wm.sep}`;
+    if (mSegLower.startsWith(withSep)) {
+      const mTail = mSegLower.slice(withSep.length);
+      if (INFIX_METAB_TOKENS.has(mTail)) return true;
+    }
+    return false;
+  }
+  if (wm.kind === "terminal-anon") {
+    if (sameSegsWithout(wSegs, mSegs, wm.segIndex)) return true;
+    if (sameSegsExcept(wSegs, mSegs, wm.segIndex)) {
+      return INFIX_METAB_TOKENS.has(mSegs[wm.segIndex].toLowerCase());
+    }
+    return false;
+  }
+  return false;
+}
+
 /**
- * Group files into single-file or Philips SDAT/SPAR dataset candidates and pair
- * any dataset whose name carries an infix water token (e.g. `*_raw-ref_noID` +
- * `*_raw-act_noID`, where text follows the token so suffix-only pairing misses
- * it). Returns `{ water: [{ targetPath, files }] }` for FID-A `load(options)`,
- * or `null` when no infix water pairs are found.
+ * Group files into single-file or Philips SDAT/SPAR dataset candidates and plan
+ * explicit water-reference pairings that FID-A's bare-underscore suffix rule does
+ * not cover:
+ * - BIDS `acq-` / `desc-` entities (only when the remaining filename is identical),
+ * - BIDS `_mrsref` suffix paired with `_svs` / `_mrsi`,
+ * - non-BIDS terminal whole tokens separated by `-` or `.` (including before `_noID`),
+ * while never interpreting `sub-`, `ses-`, `task-`, `run-`, `rec-`, `dir-`, `space-`,
+ * `voi-` or mid-name words as water roles. Ambiguous pairings are left unpaired as
+ * separate datasets with explanatory `notes`.
  */
-export function inferInfixWaterOptions(files) {
-  if (!Array.isArray(files) || files.length < 2) return null;
-  // Group companion files per (dir, lowercase stem) for Philips SDAT+SPAR and standalone formats.
+export function planWaterPairing(files) {
+  if (!Array.isArray(files) || files.length < 2) return { options: null, notes: [] };
   const sdatGroups = new Map();
   const singleGroups = [];
   for (const f of files) {
+    if (!f?.name) continue;
     const [dir, base] = splitDirAndFile(f.name);
     const ext = fileExtensionLower(base);
     const stem = fileStemName(base);
+    if (!stem) continue;
     if (ext === "sdat" || ext === "spar") {
       const key = `${dir}\0${stem.toLowerCase()}`;
       let g = sdatGroups.get(key);
@@ -150,9 +308,8 @@ export function inferInfixWaterOptions(files) {
     }
   }
   candidates.push(...singleGroups);
-  if (candidates.length < 2) return null;
+  if (candidates.length < 2) return { options: null, notes: [] };
 
-  const tokenize = (stem) => stem.split(/([_.-]+)/);
   const byDirKind = new Map();
   for (const c of candidates) {
     const key = `${c.dir}\0${c.kind}`;
@@ -161,65 +318,92 @@ export function inferInfixWaterOptions(files) {
       list = [];
       byDirKind.set(key, list);
     }
-    list.push({ ...c, tokens: tokenize(c.stem) });
+    const segs = c.stem.split("_");
+    list.push({ ...c, segs, markers: extractRoleMarkers(segs) });
   }
 
   const assignments = [];
-  const usedTargets = new Set();
-  const usedWaters = new Set();
+  const notes = [];
 
   for (const list of byDirKind.values()) {
     if (list.length < 2) continue;
-    for (const w of list) {
-      if (usedWaters.has(w.primary)) continue;
-      // Skip only native underscore suffixes (`_ref`, `_wref`, etc.) that FID-A's
-      // detect::water_base already pairs; pair hyphen/dot suffixes (`-ref`, `.ref`,
-      // Osprey `SVS-ref.nii.gz`) and all infix tokens (`-ref_noID`, `_ref_1`).
-      const wTokens = w.tokens;
-      const matches = [];
-      for (let i = 0; i < wTokens.length; i += 2) {
-        const tok = wTokens[i].toLowerCase();
-        if (!INFIX_WATER_TOKENS.has(tok)) continue;
-        const hasTrailing = wTokens.slice(i + 1).some((part, offset) => offset % 2 === 1 && part.length > 0);
-        if (!hasTrailing && i >= 2 && wTokens[i - 1] === "_") continue;
-        for (const m of list) {
-          if (m === w || usedTargets.has(m.primary) || usedWaters.has(m.primary)) continue;
-          const mTokens = m.tokens;
-          // Pattern A: token-for-token replacement (e.g. raw-ref_noID <-> raw-act_noID).
-          if (mTokens.length === wTokens.length) {
-            const mTok = mTokens[i].toLowerCase();
-            if (INFIX_METAB_TOKENS.has(mTok)) {
-              let same = true;
-              for (let j = 0; j < wTokens.length; j += 1) {
-                if (j === i) continue;
-                if (wTokens[j].toLowerCase() !== mTokens[j].toLowerCase()) {
-                  same = false;
-                  break;
-                }
-              }
-              if (same) matches.push(m);
-            }
-          }
-          // Pattern B: water stem inserts `<sep><waterToken>` (or `<waterToken><sep>`) into metabolite stem.
-          if (mTokens.length === wTokens.length - 2) {
-            const stripped = i === 0
-              ? wTokens.slice(2)
-              : [...wTokens.slice(0, i - 1), ...wTokens.slice(i + 1)];
-            if (stripped.length === mTokens.length && stripped.every((p, idx) => p.toLowerCase() === mTokens[idx].toLowerCase())) {
-              matches.push(m);
-            }
-          }
-        }
-      }
-      if (matches.length === 1) {
-        const target = matches[0];
-        usedTargets.add(target.primary);
-        usedWaters.add(w.primary);
-        assignments.push({ targetPath: target.primary, files: w.files });
+
+    // Flag candidates carrying both a water marker and a metabolite marker (role is ambiguous).
+    const conflicting = new Set();
+    for (const c of list) {
+      if (c.markers.water.length && c.markers.metab.length) {
+        conflicting.add(c.primary);
       }
     }
+    if (conflicting.size) {
+      const names = [...conflicting].join(", ");
+      notes.push(
+        `Ambiguous water/metabolite naming (${names}); loaded as separate datasets. Assign a water reference manually if needed.`,
+      );
+    }
+
+    const targetsByWater = new Map(); // water -> Set<target>
+    const watersByTarget = new Map(); // target -> Set<water>
+
+    for (const w of list) {
+      if (!w.markers.water.length || conflicting.has(w.primary)) continue;
+      for (const m of list) {
+        if (m === w || conflicting.has(m.primary)) continue;
+        if (m.markers.water.length) continue;
+        const matched = w.markers.water.some((wm) => markerMatchesTarget(w.segs, wm, m.segs));
+        if (!matched) continue;
+        let tSet = targetsByWater.get(w);
+        if (!tSet) {
+          tSet = new Set();
+          targetsByWater.set(w, tSet);
+        }
+        tSet.add(m);
+        let wSet = watersByTarget.get(m);
+        if (!wSet) {
+          wSet = new Set();
+          watersByTarget.set(m, wSet);
+        }
+        wSet.add(w);
+      }
+    }
+
+    const ambiguousWaters = new Set();
+    const ambiguousTargets = new Set();
+    for (const [w, tSet] of targetsByWater) {
+      if (tSet.size > 1) {
+        ambiguousWaters.add(w);
+        const targets = [...tSet].map((t) => t.primary).join(", ");
+        notes.push(
+          `Water reference "${w.primary}" matched multiple spectra (${targets}); loaded as separate datasets. Assign a water reference manually if needed.`,
+        );
+      }
+    }
+    for (const [m, wSet] of watersByTarget) {
+      if (wSet.size > 1) {
+        ambiguousTargets.add(m);
+        const waters = [...wSet].map((w) => w.primary).join(", ");
+        notes.push(
+          `Multiple water references (${waters}) matched "${m.primary}"; loaded as separate datasets. Assign a water reference manually if needed.`,
+        );
+      }
+    }
+
+    for (const [w, tSet] of targetsByWater) {
+      if (ambiguousWaters.has(w) || tSet.size !== 1) continue;
+      const [target] = tSet;
+      if (ambiguousTargets.has(target)) continue;
+      assignments.push({ targetPath: target.primary, files: w.files });
+    }
   }
-  return assignments.length ? { water: assignments } : null;
+
+  return {
+    options: assignments.length ? { water: assignments } : null,
+    notes,
+  };
+}
+
+export function inferInfixWaterOptions(files) {
+  return planWaterPairing(files).options;
 }
 
 /**

@@ -526,7 +526,7 @@ export function workflowIssues(doc, tools) {
             });
           }
         }
-        for (const match of stripped.matchAll(/\bsteps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g)) {
+        for (const match of stripped.matchAll(/(?<![A-Za-z0-9_.-])steps\.[A-Za-z0-9_.-]+\.outputs\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g)) {
           const dep = referencedStepId(match[0], sortedStepIds);
           if (dep === id) {
             issues.push({

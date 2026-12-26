@@ -869,3 +869,59 @@ test('computeTemplateSimilarity accepts aligned matching phantoms (including inv
   assert.equal(report.execution.templateSimilarity.lowFit, true);
   assert.deepEqual(report.warnings, ['Low template alignment']);
 });
+
+test('computeTemplateSimilarity counts all voxels for Dice/overlap and avoids width aliasing on 512x512x196 grids', () => {
+  const nx = 512;
+  const ny = 512;
+  const nz = 196;
+  const sliceSize = nx * ny;
+  const total = sliceSize * nz;
+  const ref = new Float32Array(total);
+  const tpl = new Float32Array(total);
+  const r2 = 105 * 105;
+  // Build one axial slice of two laterally displaced cylinders (x=192 and x=320, y=256, r=105)
+  // and replicate it across all 196 slices so exact overlap is known analytically.
+  const refSlice = new Float32Array(sliceSize);
+  const tplSlice = new Float32Array(sliceSize);
+  let sliceRefCount = 0;
+  let sliceTplCount = 0;
+  let sliceBothCount = 0;
+  for (let y = 0; y < ny; y += 1) {
+    const dy2 = (y - 256) ** 2;
+    if (dy2 > r2) continue;
+    const rowOff = y * nx;
+    for (let x = 0; x < nx; x += 1) {
+      const inRef = (x - 192) ** 2 + dy2 <= r2;
+      const inTpl = (x - 320) ** 2 + dy2 <= r2;
+      if (inRef) {
+        refSlice[rowOff + x] = 500;
+        sliceRefCount += 1;
+      }
+      if (inTpl) {
+        tplSlice[rowOff + x] = 500;
+        sliceTplCount += 1;
+      }
+      if (inRef && inTpl) sliceBothCount += 1;
+    }
+  }
+  for (let z = 0; z < nz; z += 1) {
+    ref.set(refSlice, z * sliceSize);
+    tpl.set(tplSlice, z * sliceSize);
+  }
+
+  const expectedOverlap = sliceBothCount * nz;
+  const expectedDice = (2 * sliceBothCount) / (sliceRefCount + sliceTplCount);
+  const simWithWidth = computeTemplateSimilarity(ref, tpl, { width: nx });
+  assert.ok(Math.abs(simWithWidth.foregroundDice - 0.275) <= 0.005, `expected Dice ~0.275, got ${simWithWidth.foregroundDice}`);
+  assert.ok(Math.abs(simWithWidth.foregroundDice - expectedDice) < 1e-12);
+  assert.equal(simWithWidth.overlapVoxels, expectedOverlap);
+  assert.equal(simWithWidth.lowFit, true);
+  assert.ok(simWithWidth.pearsonR < 0, `expected negative r for displaced cylinders, got ${simWithWidth.pearsonR}`);
+  assert.ok(simWithWidth.nmi < 1.5, `expected NMI well below aliased 2.0 for displaced cylinders, got ${simWithWidth.nmi}`);
+
+  // Even without an explicit width hint, coprime stepping avoids factor-of-2 column aliasing.
+  const simDefault = computeTemplateSimilarity(ref, tpl);
+  assert.equal(simDefault.overlapVoxels, expectedOverlap);
+  assert.ok(Math.abs(simDefault.foregroundDice - 0.275) <= 0.005);
+  assert.equal(simDefault.lowFit, true);
+});

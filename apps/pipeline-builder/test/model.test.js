@@ -410,6 +410,36 @@ test("workflowIssues flags cycles, self-references and undeclared condition inpu
   const selfIssues = workflowIssues(selfRef, tools);
   assert.ok(selfIssues.some(i => i.severity === "error" && i.code === "step-self-reference" && i.path === "steps.n4.inputs.input_image"));
 
+  // Condition on n4: bare steps.n4.outputs.* is a self-reference, whereas context.steps.n4.outputs.* is not.
+  const condSelfRef = {
+    ...validDoc,
+    steps: {
+      n4: {
+        tool: n4.id,
+        condition: "steps.n4.outputs.output_image.path != null",
+        inputs: { input_image: { ref: "inputs.image" } },
+      },
+    },
+    outputs: { brain: { type: "neuro:volume", ref: "steps.n4.outputs.output_image" } },
+  };
+  assert.ok(
+    workflowIssues(condSelfRef, tools).some(
+      i => i.severity === "error" && i.code === "step-self-reference" && i.path === "steps.n4.condition",
+    ),
+  );
+  const condContextSteps = {
+    ...validDoc,
+    steps: {
+      n4: {
+        tool: n4.id,
+        condition: "context.steps.n4.outputs.output_image.path != null",
+        inputs: { input_image: { ref: "inputs.image" } },
+      },
+    },
+    outputs: { brain: { type: "neuro:volume", ref: "steps.n4.outputs.output_image" } },
+  };
+  assert.deepEqual(workflowIssues(condContextSteps, tools), []);
+
   // Unknown input / misspelled parameter warns without blocking export.
   const unknownParam = {
     ...validDoc,

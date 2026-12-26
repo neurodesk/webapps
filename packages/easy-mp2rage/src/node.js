@@ -7,6 +7,7 @@ import { initSync, denoise_uni, t1map_b1, t1map_sa2rage, version } from '../wasm
 import { readNifti, voxelGrid, writeNiftiGz } from './nifti.js';
 import {
   B1_MAP_KINDS,
+  assertNonEmptyT1Map,
   normalizeUniForT1,
   outputFiles,
   parametersRecord,
@@ -166,6 +167,7 @@ export async function correct({
       fallbackUncorrected,
     );
   }
+  assertNonEmptyT1Map(result.t1);
   const volumes = { t1: result.t1, b1: result.b1, t1u: result.t1_uncorr, unic: result.uni_corr };
   const parameters = {
     mp2rage: [...mp2rage],

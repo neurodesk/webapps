@@ -22,7 +22,9 @@ import { sameVoxelGrid } from "../vendor/webapp-components/src/file-io/NiftiUtil
 import {
   B1_MAP_KINDS,
   MP2RAGE_PARAM_LABELS,
+  assertNonEmptyT1Map,
   extractSidecarParams,
+  filterMatchingSidecars,
   formatSidecarSourceNote,
   normalizeUniForT1,
   outputFiles,
@@ -255,14 +257,33 @@ async function addFiles(fileList) {
       log(`failed to read ${file.name}: ${e}`);
     }
   }
+  if (added.length && state.jsons.length && $("#paramSource").value === "json") {
+    resetAndApplySidecars(state.jsons);
+  }
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
   autoPreviewAddedInputs(added);
 }
 
+function activeMp2rageNames() {
+  return ["UNI", "INV1", "INV2"]
+    .map((role) => state.files.find((f) => f.role === role)?.name)
+    .filter(Boolean);
+}
+
+function resetAndApplySidecars(jsons) {
+  const scoped = filterMatchingSidecars(activeMp2rageNames(), jsons);
+  const b0 = scoped
+    .map((j) => parseFloat(j.json?.MagneticFieldStrength))
+    .find((v) => Number.isFinite(v));
+  applyPreset(b0 && b0 >= 6.5 ? "7T" : "3T");
+  applySidecars(jsons);
+}
+
 function applySidecars(jsons) {
-  const { values, fromSidecar, presetKeys, assumedKeys } = extractSidecarParams(jsons);
+  const scoped = filterMatchingSidecars(activeMp2rageNames(), jsons);
+  const { values, fromSidecar, presetKeys, assumedKeys } = extractSidecarParams(scoped);
   for (const [key, value] of Object.entries(values)) {
     const el = $(`#mp_${key}`);
     if (el) el.value = value;
@@ -279,7 +300,7 @@ function reloadFromJsons() {
     log("no JSON sidecars loaded, drop the .json files too");
     return;
   }
-  applySidecars(state.jsons);
+  resetAndApplySidecars(state.jsons);
   $("#paramSource").value = "json";
   log(`reloaded MP2RAGE parameters from ${state.jsons.length} sidecar(s)`);
 }
@@ -349,6 +370,9 @@ function renderTable() {
     }
     sel.onchange = () => {
       f.role = sel.value;
+      if (state.jsons.length && $("#paramSource").value === "json") {
+        resetAndApplySidecars(state.jsons);
+      }
       invalidatePacsResult();
       refreshRunState();
     };
@@ -975,6 +999,9 @@ async function runSelectedTask() {
     if (normalized.scaledFromHalf) {
       uniRange = [-0.5, 0.5];
       log("  normalised float UNI (-0.5..0.5) to 0..4095 for B1-corrected T1 mapping");
+    } else if (normalized.scaledFromUnit) {
+      uniRange = [0, 1];
+      log("  normalised float UNI (0..1) to 0..4095 for B1-corrected T1 mapping");
     }
     if (normalized.clampedCount > 0) {
       log(`  clamped ${normalized.clampedCount} UNI overshoot voxel(s) to supported range`);
@@ -1100,6 +1127,25 @@ async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) 
     return;
   }
   if (res.type !== "result") return;
+  if (task === "t1") {
+    try {
+      assertNonEmptyT1Map(res.t1);
+    } catch (emptyErr) {
+      const msg = emptyErr?.message || "Computed T1 map contains no positive voxels.";
+      log("✖ processing failed: " + msg);
+      if (bidsMode && bidsCurrent) {
+        bidsCurrent._state = "error";
+        updateBidsStatus(bidsCurrent);
+        updateBidsActions(bidsCurrent);
+      }
+      $("#progress").hidden = true;
+      setProgress(0);
+      finishRun("Processing failed: " + msg, { success: false });
+      technicalLog.open();
+      settleRun(emptyErr);
+      return;
+    }
+  }
   setProgress(80);
   const dims = uni.dims.slice(0, 3),
     aff = uni.affine;
@@ -1868,7 +1914,7 @@ let bidsIndex = null,
   bidsCurrent = null,
   bidsLoading = false;
 const baseName = (p) => (p || "").split("/").pop();
-const entryLabel = (s) => s._sub + (s.id ? " · " + s.id : "");
+const entryLabel = (s) => [s._sub, s.id, s.group].filter(Boolean).join(" · ");
 
 // ---- input-mode toggle (single vs BIDS are mutually exclusive) ------------
 function syncModeButtons() {
