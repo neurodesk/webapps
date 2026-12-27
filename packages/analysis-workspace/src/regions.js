@@ -22,12 +22,14 @@ export function regionsOf(grid, mask) {
   return ids.map((id) => {
     const indices = byId.get(id);
     const stats = moments(samples(grid, indices));
-    return { id, indices, ...stats, mm3: size * indices.length };
+    return { id, indices, ...stats, nanCount: indices.length - stats.n, mm3: size * indices.length };
   });
 }
 
 function* samples({ data }, indices) {
-  for (const i of indices) yield data[i];
+  for (const i of indices) {
+    if (!Number.isNaN(data[i])) yield data[i];
+  }
 }
 
 // Magnitudes of cross-products of the two in-plane voxel axes, including shear.
