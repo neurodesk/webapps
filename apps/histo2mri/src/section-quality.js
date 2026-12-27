@@ -167,7 +167,7 @@ export function assessRegistrationQuality({ record, grid = null, contrastWarning
     sheetCorrelation !== null &&
     sheetCorrelation < INVERTED_INPUT_CORRELATION
   ) {
-    reasons.push(`Only ${inliers} RANSAC inlier match${inliers === 1 ? "" : "es"} survived.`);
+    reasons.push(`Only ${inliers} matching point${inliers === 1 ? "" : "s"} found. Check the section orientation, rotation and flip before using this result.`);
   }
 
   const lowConfidence = reasons.length > 0;
@@ -187,12 +187,12 @@ export function assessRegistrationQuality({ record, grid = null, contrastWarning
   }
 
   const parts = [];
-  if (inliers !== null) parts.push(`${inliers} inlier${inliers === 1 ? "" : "s"}`);
+  if (inliers !== null) parts.push(`${inliers} match${inliers === 1 ? "" : "es"}`);
   if (sheetCorrelation !== null) parts.push(`r=${sheetCorrelation.toFixed(2)}`);
   const metrics = parts.length ? ` (${parts.join(", ")})` : "";
   const advice = inputContrastInverted
     ? "invert contrast or turn on cleanslide"
-    : "check contrast, mounting or cleanslide";
+    : "check contrast, rotation and flip";
   const statusMessage = `Low-confidence match${metrics} — ${advice}`;
   const resultMessage = `Low-confidence registration${metrics}: ${advice}.`;
   const logMessage = `Low-confidence registration${metrics}${tiltDeg !== null ? `, plane tilt ${tiltDeg.toFixed(1)}°` : ""}: ${reasons.join(" ")}`;

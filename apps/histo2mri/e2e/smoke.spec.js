@@ -287,6 +287,21 @@ test("cleanslide keeps the tissue mask loadable, refuses anisotropic pixels and 
   expect(command.text).toContain("--flip '' \\\n  --cleanslide \\\n  --cleanslide-background-threshold auto");
 });
 
+test("cancelling a tissue mask in the preview worker leaves the previous mask in place", async ({ page }) => {
+  await holdMri(page, "tissue");
+  await open(page);
+  await page.locator("#tissueMaskInput").setInputFiles(slide("previous.tif"));
+  await expect(page.locator("#tissueMaskInfo")).toContainText("previous.tif");
+  await page.locator("#tissueMaskInput").setInputFiles(tissueMask);
+  await page.waitForFunction(() => window.mriHeld);
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Loading cancelled");
+  await expect(page.locator("#tissueMaskInfo")).toContainText("previous.tif");
+  await page.evaluate(() => window.releaseMri());
+  await page.locator("#tissueMaskInput").setInputFiles(tissueMask);
+  await expect(page.locator("#tissueMaskInfo")).toContainText(tissueMask.name);
+});
+
 test("a tissue mask loaded with --cleanslide on turns it off; removing it leaves both routes open", async ({ page }) => {
   await open(page);
   await page.locator("#mriInput").setInputFiles(mri);

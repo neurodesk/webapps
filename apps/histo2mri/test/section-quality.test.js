@@ -141,8 +141,9 @@ test("assessRegistrationQuality warns on poor inverted matches and stays silent 
   assert.equal(wrongQuality.lowConfidence, true);
   assert.equal(wrongQuality.inliers, 8);
   assert.ok(wrongQuality.sheetCorrelation < 0);
-  assert.match(wrongQuality.statusMessage, /8 inliers/);
+  assert.match(wrongQuality.statusMessage, /8 matches/);
   assert.match(wrongQuality.statusMessage, /cleanslide/i);
+  assert.match(wrongQuality.logMessage, /Only 8 .*Check .*orientation.*flip/);
   assert.ok(wrongQuality.statusMessage.length <= 90, `status message fits 90 chars (${wrongQuality.statusMessage.length})`);
   assert.ok(wrongQuality.resultMessage.length <= 90, `result message fits 90 chars (${wrongQuality.resultMessage.length})`);
 

@@ -3,6 +3,7 @@
  * while the app reads the file ("read", which window.failMri() fails instead), before the viewer's
  * worker gets it to draw ("drawn"), or before the result is laid over it ("overlaid").
  * Stage "mask" holds the next mask file (*mask*) while it is read.
+ * Stage "tissue" holds a mask sent to the slide preview worker.
  * window.mriHeld says that the load got there; window.holdMriAgain() holds the next one as well.
  */
 export function holdMri(page, stage = "read") {
@@ -47,7 +48,8 @@ export function holdMri(page, stage = "read") {
     Worker.prototype.postMessage = function held(message, ...rest) {
       const drawn = isMri(message?.url);
       drawing ||= drawn;
-      if ((drawn && holds("drawn")) || (drawing && message?.type === "overlay" && holds("overlaid"))) {
+      if ((drawn && holds("drawn")) || (drawing && message?.type === "overlay" && holds("overlaid"))
+        || (isMask(message?.file) && holds("tissue"))) {
         void released.then(() => postMessage.call(this, message, ...rest));
       } else postMessage.call(this, message, ...rest);
     };
