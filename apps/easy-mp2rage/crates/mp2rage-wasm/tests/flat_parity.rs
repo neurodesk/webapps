@@ -83,7 +83,7 @@ fn wasm_api_sa2rage_matches_golden() {
         &MP,
         &SA,
         false, // fallback_uncorrected off → golden parity
-    );
+    ).unwrap();
     assert_ifast("SA t1", &res.t1(), &g3("v_corr_T1_ms"), 1e-6, 1e-4);
     assert_ifast("SA uni_corr", &res.uni_corr(), &g3("v_corr_UNI"), 0.0, 0.0);
 }
@@ -108,6 +108,6 @@ fn wasm_api_b1map_matches_golden() {
         &MP,
         false, // extend_fov off → golden parity
         false, // fallback_uncorrected off → golden parity
-    );
+    ).unwrap();
     assert_ifast("B1 t1", &res.t1(), &g3("v_b1map_corr_T1_ms"), 1e-6, 1e-4);
 }

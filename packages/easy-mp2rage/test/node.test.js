@@ -62,6 +62,31 @@ test('every automation operation writes exactly its declared artifacts', () => {
   assert.deepEqual(outputFiles('denoise').map(([key]) => key).sort(), declared('denoise'));
 });
 
+test('direct WASM correction rejects ambiguous UNI and invalid timing without trapping the next scan', async () => {
+  const wasm = await import('../wasm/mp2rage_wasm.js');
+  wasm.initSync({ module: await readFile(new URL('../wasm/mp2rage_wasm_bg.wasm', import.meta.url)) });
+  const uni = await readNifti(await readFile(UNI));
+  const inv2 = await readNifti(await readFile(INV2));
+  const sa = await readNifti(await readFile(SA));
+  const mp = Float64Array.from(MP2RAGE.split(','), Number);
+  const params = Float64Array.from(SA2RAGE.split(','), Number);
+  const correct = (data, sequence) => wasm.t1map_sa2rage(
+    data, inv2.data, sa.data,
+    Uint32Array.from(uni.dims.slice(0, 3)), uni.affine,
+    Uint32Array.from(sa.dims.slice(0, 3)), sa.affine,
+    mp, sequence, false,
+  );
+  assert.throws(() => correct(uni.data.map((v) => 0.5 + v / 1365), params), /Rescale UNI/);
+  assert.throws(() => correct(uni.data, params.with(1, params[2])), /TD1 < TD2 < TR/);
+  assert.throws(() => correct(uni.data, params.slice(0, 8)), /nine SA2RAGE/);
+  const result = correct(uni.data.map((v) => v / 4095 - 0.5), params);
+  const t1 = result.t1;
+  result.free();
+  const expected = await goldenT1();
+  const worst = expected.reduce((max, value, i) => Math.max(max, Math.abs(t1[i] - value)), 0);
+  assert.ok(worst < 0.1, 'signed UNI matches Python within 0.1 ms after rejected inputs');
+});
+
 test('SA2RAGE correction writes the web download files and matches the Python golden T1', async (t) => {
   const output = join(await workspace(t), 'results');
   const result = run(['correct', '--uni', UNI, '--inv2', INV2, '--sa2rage', SA, '--sa2rage-params', SA2RAGE, '--mp2rage', MP2RAGE, output]);

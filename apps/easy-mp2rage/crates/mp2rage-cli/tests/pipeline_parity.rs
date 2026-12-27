@@ -60,7 +60,7 @@ fn sa2rage_pipeline_matches_golden() {
         &mp(),
         &sa(),
         false, // fallback_uncorrected off → golden parity
-    );
+    ).unwrap();
     assert_close("SA T1_corr(ms)", &out.t1_corr, &golden("v_corr_T1_ms"), 1e-6, 1e-4);
     assert_close("SA UNI_corr", &out.uni_corr, &golden("v_corr_UNI"), 0.0, 0.0);
     // (uncorrected T1 = t1_from_uni is validated unmasked in the core parity test;
@@ -83,7 +83,7 @@ fn b1map_pipeline_matches_golden() {
         &mp(),
         false, // extend_fov off → bit-parity with the Python golden
         false, // fallback_uncorrected off → golden parity
-    );
+    ).unwrap();
     assert_close("B1map T1_corr(ms)", &out.t1_corr, &golden("v_b1map_corr_T1_ms"), 1e-6, 1e-4);
     assert_close("B1map UNI_corr", &out.uni_corr, &golden("v_b1map_corr_UNI"), 0.0, 0.0);
 }
@@ -141,7 +141,7 @@ fn optional_inv2_and_clamp_match_python_files() {
         } else {
             run_b1map(&uni.to_array3(), mask_input, &b1.to_array3(), &uni.affine, &b1.affine,
                       "tfl", angle, &mp(), clamp, fallback)
-        };
+        }.unwrap();
         let b1_name = if is_sa { "B1map_from_SA2RAGE.nii.gz" } else { "B1map.nii.gz" };
         for (file, got, tol) in [
             ("T1map.nii.gz", &out.t1_corr, 0.1),
@@ -171,4 +171,69 @@ fn sparse_and_rank_deficient_extension_match_numpy() {
         assert_eq!(actual[[0, 0, 0]], 0.2);
         assert_eq!(actual[[0, 0, 1]], 1.9);
     }
+}
+
+fn cli(uni: &str, out: &std::path::Path, sa: bool) -> std::process::Command {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mp2rage-t1map"));
+    cmd.args(["--uni", uni, "--inv2", &phantom("phantom_INV2.nii.gz"), "--out"]).arg(out);
+    if sa {
+        cmd.args(["--sa2rage", &phantom("phantom_SA2RAGE.nii.gz")]);
+    } else {
+        cmd.args(["--b1-map", &phantom("phantom_B1map_tfl.nii.gz")]);
+    }
+    cmd
+}
+
+#[test]
+fn cli_float_uni_matches_scanner_maps() {
+    let input = phantom("phantom_UNI.nii.gz");
+    let scanner = read_nifti(&input).unwrap();
+    let tmp = std::env::temp_dir().join(format!("mp2rage-scales-{}", std::process::id()));
+    std::fs::create_dir(&tmp).unwrap();
+    let float_path = tmp.join("float.nii.gz");
+    let float = float_path.to_str().unwrap();
+    for sa in [false, true] {
+        let reference = tmp.join(format!("scanner-{sa}"));
+        assert!(cli(&input, &reference, sa).status().unwrap().success());
+        for offset in [0.0, -0.5] {
+            let data = scanner.to_array3().mapv(|v| (v / 4095.0 + offset) as f32);
+            write_nifti_f32(float, &data, &scanner.affine).unwrap();
+            let result = tmp.join(format!("float-{sa}-{offset}"));
+            assert!(cli(float, &result, sa).status().unwrap().success());
+            for name in ["T1map.nii.gz", "T1map_uncorrected.nii.gz"] {
+                let want = read_nifti(reference.join(name).to_str().unwrap()).unwrap().to_array3();
+                let got = read_nifti(result.join(name).to_str().unwrap()).unwrap().to_array3();
+                assert!(want.iter().any(|&v| v > 0.0));
+                assert_close(name, &got, &want, 0.0, 0.01);
+            }
+        }
+    }
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn cli_rejects_unclear_uni_and_invalid_timing_before_writing() {
+    let input = phantom("phantom_UNI.nii.gz");
+    let scanner = read_nifti(&input).unwrap();
+    let tmp = std::env::temp_dir().join(format!("mp2rage-invalid-{}", std::process::id()));
+    std::fs::create_dir(&tmp).unwrap();
+    let unclear = tmp.join("unclear.nii.gz");
+    let unclear = unclear.to_str().unwrap();
+    let data = scanner.to_array3().mapv(|v| (0.5 + v / 1365.0) as f32);
+    write_nifti_f32(unclear, &data, &scanner.affine).unwrap();
+    let out = tmp.join("maps");
+    for (file, sa, args, message) in [
+        (unclear, false, &[][..], "Rescale UNI"),
+        (&input, false, &["--mp-ti", "2.37", "0.84"], "TI1 < TI2 < TR"),
+        (&input, true, &["--sa-ti", "1.5", "0.15"], "TD1 < TD2 < TR"),
+        (&input, false, &["--mp-tr", "4300"], "seconds"),
+        (&input, true, &["--sa-trflash", "NaN"], "finite"),
+        (&input, false, &["--mp-ti", "0.8"], "--mp-ti"),
+    ] {
+        let result = cli(file, &out, sa).args(args).output().unwrap();
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && error.contains(message), "expected {message}, got {error}");
+        assert!(!out.exists());
+    }
+    std::fs::remove_dir_all(tmp).unwrap();
 }

@@ -6,6 +6,7 @@ use ndarray::Array3;
 
 use crate::correct::{t1b1_correct, t1b1_correct_with_b1map};
 use crate::filt::gaussian_filter3;
+use crate::input::normalize_uni;
 use crate::interp::np_interp_vec;
 use crate::mask::{brain_mask, percentile};
 use crate::model::{sa2rage_lookuptable, t1_from_uni, Mp2rageParams, Sa2rageParams};
@@ -87,7 +88,11 @@ pub fn run_sa2rage(
     mp: &Mp2rageParams,
     sa: &Sa2rageParams,
     fallback_uncorrected: bool,
-) -> Outputs {
+) -> Result<Outputs, String> {
+    mp.validate()?;
+    sa.validate()?;
+    let normalized = normalize_uni(uni)?;
+    let uni = normalized.as_ref();
     let dim = uni.dim();
     let mask = input_mask(uni, inv2);
     let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask);
@@ -169,7 +174,7 @@ pub fn run_sa2rage(
     }
     let b1 = b1_out.mapv(|v| if v.is_nan() { 0.0 } else { v });
 
-    Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask }
+    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask })
 }
 
 /// Direct B1-map source (port of the `b1_mode == 'b1map'` branch).
@@ -186,7 +191,10 @@ pub fn run_b1map(
     mp: &Mp2rageParams,
     extend_fov: bool,
     fallback_uncorrected: bool,
-) -> Outputs {
+) -> Result<Outputs, String> {
+    mp.validate()?;
+    let normalized = normalize_uni(uni)?;
+    let uni = normalized.as_ref();
     let dim = uni.dim();
     let mask = input_mask(uni, inv2);
     let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask);
@@ -232,5 +240,5 @@ pub fn run_b1map(
             b1[idx] = 0.0;
         }
     }
-    Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask }
+    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask })
 }

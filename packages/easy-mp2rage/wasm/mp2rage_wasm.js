@@ -301,7 +301,10 @@ export function t1map_b1(uni, inv2, b1_map, dims, uni_aff, b1_dims, b1_aff, kind
     const ptr7 = passArrayF64ToWasm0(mp, wasm.__wbindgen_malloc);
     const len7 = WASM_VECTOR_LEN;
     const ret = wasm.t1map_b1(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, kind, ref_angle, ptr7, len7, extend_fov, fallback_uncorrected);
-    return T1Result.__wrap(ret);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return T1Result.__wrap(ret[0]);
 }
 
 /**
@@ -343,7 +346,10 @@ export function t1map_sa2rage(uni, inv2, sa, dims, uni_aff, sa_dims, sa_aff, mp,
     const ptr8 = passArrayF64ToWasm0(sa_p, wasm.__wbindgen_malloc);
     const len8 = WASM_VECTOR_LEN;
     const ret = wasm.t1map_sa2rage(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, fallback_uncorrected);
-    return T1Result.__wrap(ret);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return T1Result.__wrap(ret[0]);
 }
 
 /**
@@ -399,6 +405,10 @@ export function write_dicom_t1(concat, offsets, t1, dims, salt, deidentify) {
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
+        __wbg_Error_92b29b0548f8b746: function(arg0, arg1) {
+            const ret = Error(getStringFromWasm0(arg0, arg1));
+            return ret;
+        },
         __wbg___wbindgen_throw_344f42d3211c4765: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
