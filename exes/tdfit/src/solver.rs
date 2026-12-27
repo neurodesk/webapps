@@ -446,7 +446,9 @@ fn optimize_global(
                 1 => st_p.phi1 += h,
                 2 => st_p.df_c += h,
                 3 => st_p.d_c += h,
-                4 => st_p.g_c += h,
+                // Gaussian damping depends on width squared. Differentiate in
+                // Hz² so the column remains identifiable at zero width.
+                4 => st_p.g_c = (state.g_c.powi(2) + h).sqrt(),
                 _ => unreachable!(),
             }
             let r_p = eval_residual_fixed(basis_fids, t, y_win, n0, window, &st_p, &amps);
@@ -472,6 +474,34 @@ fn optimize_global(
             }
         }
 
+        let at_lo = [
+            false,
+            state.phi1 <= -max_phi1 + 1e-12,
+            state.df_c <= -max_shift_hz + 1e-12,
+            state.d_c <= 1e-12,
+            state.g_c <= 1e-12,
+        ];
+        let at_hi = [
+            false,
+            state.phi1 >= max_phi1 - 1e-12,
+            state.df_c >= max_shift_hz - 1e-12,
+            state.d_c >= max_d_hz - 1e-12,
+            state.g_c >= max_g_hz - 1e-12,
+        ];
+        // Solve on the free variables. Clipping an outward step after the
+        // solve leaves correlated parameters compensating for a move that
+        // never happens (especially Lorentzian vs Gaussian broadening).
+        for i in 0..NP {
+            if (at_lo[i] && jtr[i] <= 0.0) || (at_hi[i] && jtr[i] >= 0.0) {
+                for j in 0..NP {
+                    jtj[i * NP + j] = 0.0;
+                    jtj[j * NP + i] = 0.0;
+                }
+                jtj[i * NP + i] = 1.0;
+                jtr[i] = 0.0;
+            }
+        }
+
         let mut accepted = false;
         for _ in 0..10 {
             let mut lhs = jtj;
@@ -488,7 +518,8 @@ fn optimize_global(
             cand.phi1 += step[1].clamp(-0.15, 0.15);
             cand.df_c += step[2].clamp(-0.08 * hzpppm, 0.08 * hzpppm);
             cand.d_c += step[3].clamp(-10.0, 10.0);
-            cand.g_c += step[4].clamp(-10.0, 10.0);
+            cand.g_c = (state.g_c.powi(2) + step[4]).max(0.0).sqrt()
+                .clamp(state.g_c - 10.0, state.g_c + 10.0);
             clamp_global(&mut cand);
 
             let cand_step_norm = (cand.phi0 - state.phi0).hypot(cand.phi1 - state.phi1)
@@ -519,20 +550,6 @@ fn optimize_global(
         if !accepted {
             // Only declare convergence on a rejected step if the projected gradient
             // (ignoring components pointing outward against an active box bound) is tiny.
-            let at_lo = [
-                false,
-                state.phi1 <= -max_phi1 + 1e-12,
-                state.df_c <= -max_shift_hz + 1e-12,
-                state.d_c <= 1e-12,
-                state.g_c <= 1e-12,
-            ];
-            let at_hi = [
-                false,
-                state.phi1 >= max_phi1 - 1e-12,
-                state.df_c >= max_shift_hz - 1e-12,
-                state.d_c >= max_d_hz - 1e-12,
-                state.g_c >= max_g_hz - 1e-12,
-            ];
             let mut max_diag = 0.0_f64;
             let mut max_pgrad = 0.0_f64;
             for i in 0..NP {

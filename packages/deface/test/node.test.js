@@ -185,13 +185,15 @@ test('a corrupted cached template fails verification instead of loading', async 
   await assert.rejects(downloadModels({ cacheDir: cache }), /Cached .*res-01_T1w\.nii\.gz failed checksum verification/);
 });
 
-test('the launcher environment alone keeps the allineate methods offline and writes nothing', async (t) => {
+test('the launcher environment alone keeps the methods offline and writes nothing', async (t) => {
   const { root, cache } = await workspace(t);
   const input = join(root, 'head.nii.gz');
   await copyFile(fixture, input);
   const result = run([input, join(root, 'out')], { NEURODESK_DEFACE_MODEL_DIR: cache });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /res-01_T1w\.nii\.gz is missing from the offline model directory/);
+  // The face check of the MindGrab methods needs it too.
+  assert.match(run([input, join(root, 'out'), '--method', 'mindgrab'], { NEURODESK_DEFACE_MODEL_DIR: cache }).stderr, /res-01_T1w\.nii\.gz is missing/);
   assert.deepEqual(await readdir(root), ['head.nii.gz']);
 });
 

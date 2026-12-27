@@ -38,7 +38,7 @@ export function resolveMethod(name = DEFAULT_METHOD) {
 const isGzip = (bytes) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
 // niimath picks gzip from the name, so the staged name follows the bytes, not the user's file name.
-const inputName = (bytes) => (isGzip(bytes) ? 'input.nii.gz' : 'input.nii');
+export const inputName = (bytes) => (isGzip(bytes) ? 'input.nii.gz' : 'input.nii');
 
 // Every niimath call writes uncompressed NIfTI in the input's datatype.
 const command = (input, operations, output) => [input, '-gz', '0', ...operations, output, '-odt', 'input'];
@@ -261,7 +261,8 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
 /**
  * Deface one NIfTI image (gzipped or not) with a method from METHODS.
  * `template` holds the bytes of TEMPLATE_NAME, needed by the allineate methods.
- * Returns the defaced image, the brain mask for the MindGrab methods, and provenance.
+ * Returns the defaced image, provenance and, for the MindGrab methods, the mask the image was
+ * multiplied by and the brain without a border.
  *
  * @param {object} options
  * @param {Uint8Array} options.input
@@ -271,7 +272,7 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
  * @param {{ version: string, segment(input: Uint8Array, options: object): Promise<{ mask?: ArrayBuffer, backend: string, elapsedMs: number }> }} [options.mindgrab]
  * @param {object} [options.mindgrabOptions]
  * @param {(message: string) => void} [options.onProgress]
- * @returns {Promise<{ image: { name: string, bytes: Uint8Array }, mask?: { name: string, bytes: Uint8Array }, warnings: string[], provenance: object }>}
+ * @returns {Promise<{ image: { name: string, bytes: Uint8Array }, mask?: { name: string, bytes: Uint8Array }, brain?: Uint8Array, warnings: string[], provenance: object }>}
  */
 export async function deface({ input, method: methodName = DEFAULT_METHOD, template, niimath, mindgrab, mindgrabOptions = {}, onProgress = () => {} }) {
   const method = resolveMethod(methodName);
@@ -329,6 +330,7 @@ export async function deface({ input, method: methodName = DEFAULT_METHOD, templ
   return {
     image,
     mask,
+    brain: new Uint8Array(result.mask),
     warnings: check.warnings,
     provenance: {
       method: methodName,

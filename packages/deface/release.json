@@ -7,10 +7,12 @@
   "readme": {
     "run": "Remove the face with niimath's affine registration",
     "notes": [
-      "Writes defaced.nii, the web app's download, on the input's grid and datatype.",
+      "Writes defaced.nii, the web app's download, on the input's grid (a robustfov or",
+      "robust method crops the neck). Every result is checked first: the",
+      "command fails and writes nothing if the face may still be there. The check runs",
+      "MindGrab on the CPU, which takes one to two minutes and 3 to 4 GB of memory.",
       "Add --method mindgrab (or mindgrab8, mindgrab_robust, mindgrab_robust8) to keep only",
-      "the brain with MindGrab on the CPU, about a minute and 2.6 GB of memory; it also",
-      "writes brain-mask.nii. Add --help for the allineate variants.",
+      "the brain; it also writes brain-mask.nii. Add --help for the allineate variants.",
       "The MNI template is included and checked locally; MindGrab's",
       "weights are part of its WebAssembly. No network connection is required.",
       "Input is NIfTI only: convert DICOM with dcm2niix first, or use the web app.",

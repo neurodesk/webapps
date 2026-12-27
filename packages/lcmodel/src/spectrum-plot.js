@@ -62,7 +62,7 @@ export function splitAtGaps(ppm, idx, values = null) {
   let run = [];
   idx.forEach((k, i) => {
     const p = ppm[k];
-    const v = values ? (values[k] ?? 0) : 0;
+    const v = values?.length ? values[k] : 0;
     if (!Number.isFinite(p) || (values && !Number.isFinite(v))) {
       if (run.length) {
         runs.push(run);
@@ -109,7 +109,7 @@ export function spectrumSvg({ ppm, series, range, gaps = [], height = 420, ariaL
   const axes = series.map((s) => s.ppm ?? ppm);
   const idx = series.map((s, j) => visibleIndices(axes[j], s.values, lo, hi));
   const shifted = series.map((s, j) => idx[j].map((k) => {
-    const v = s.values[k] ?? 0;
+    const v = s.values.length ? s.values[k] : 0;
     return Number.isFinite(v) ? v + (s.offset ?? 0) : NaN;
   }));
   const all = shifted.flat().filter(Number.isFinite);
