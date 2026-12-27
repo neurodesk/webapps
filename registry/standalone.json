@@ -6085,42 +6085,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261223",
-          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.2.20261223/openads-0.2.20261223-linux-x64.tar.gz",
-          "sha256": "d15cbfe409f3c01b3c8c99b58204c1af9bff80814963b8e1446e889211aa4943",
-          "bytes": 166375101,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.2.20261223/openads-0.2.20261223-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261227",
+          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.3.20261227/openads-0.3.20261227-linux-x64.tar.gz",
+          "sha256": "6f1e5bfb494d18eb746d8cad772967ce9a4098c59859507297fae3f4c172abd5",
+          "bytes": 166381297,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.3.20261227/openads-0.3.20261227-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf openads-0.2.20261223-linux-x64.tar.gz\n./openads-0.2.20261223-linux-x64/openads dwi.nii.gz results --b0 b0.nii.gz --offline",
+          "command": "tar -xzf openads-0.3.20261227-linux-x64.tar.gz\n./openads-0.3.20261227-linux-x64/openads dwi.nii.gz results --b0 b0.nii.gz --b-value 1000 --offline",
           "scanner": {
             "displayName": "OpenADS Stroke",
-            "descriptorSha256": "51594104d8e5fdae6aaa200692151a754e59855741689cc1e6989de08df99b60"
+            "descriptorSha256": "93ac8c6213a83470241457cad03977052b6b93a4c085d1948e85822018a008c2"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261223",
-          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.2.20261223/openads-0.2.20261223-macos-arm64.pkg",
-          "sha256": "9af24a2ba17afea80e82f4cde9e16096246df0876026c20dd4ca04178c746d45",
-          "bytes": 167950661,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.2.20261223/openads-0.2.20261223-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261227",
+          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.3.20261227/openads-0.3.20261227-macos-arm64.pkg",
+          "sha256": "916d2f6b85e28b4f5041b57fdd150002bbc5ab22b05543310470f907e31c02b5",
+          "bytes": 167974525,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.3.20261227/openads-0.3.20261227-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg openads-0.2.20261223-macos-arm64.pkg -target /\nopenads self-check\nopenads dwi.nii.gz results --b0 b0.nii.gz --offline"
+          "command": "sudo installer -pkg openads-0.3.20261227-macos-arm64.pkg -target /\nopenads self-check\nopenads dwi.nii.gz results --b0 b0.nii.gz --b-value 1000 --offline"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261223",
-          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.2.20261223/openads-0.2.20261223-windows-x64.zip",
-          "sha256": "2c7007c6f1caf4cef925ae2e199a7ed80530ec2d09118fe46ff1d2756ae8e9fe",
-          "bytes": 167784929,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.2.20261223/openads-0.2.20261223-windows-x64.zip.validation.txt",
+          "version": "0.3.20261227",
+          "url": "https://github.com/neurodesk/webapps/releases/download/openads-v0.3.20261227/openads-0.3.20261227-windows-x64.zip",
+          "sha256": "7bbe8781e733aa910a8016073bee1c3f28021b306c52d69f6de50d8a6c20701e",
+          "bytes": 167795820,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/openads-v0.3.20261227/openads-0.3.20261227-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\openads-0.2.20261223-windows-x64.zip -DestinationPath .\n.\\openads-0.2.20261223-windows-x64\\openads.exe dwi.nii.gz results --b0 b0.nii.gz --offline",
+          "command": "Expand-Archive -Path .\\openads-0.3.20261227-windows-x64.zip -DestinationPath .\n.\\openads-0.3.20261227-windows-x64\\openads.exe dwi.nii.gz results --b0 b0.nii.gz --b-value 1000 --offline",
           "scanner": {
             "displayName": "OpenADS Stroke",
-            "descriptorSha256": "52c9571ebd454df808724c7dc6fe7491e0bec51b66e007c6348d8aa4d961014f"
+            "descriptorSha256": "df4282826f86f903b286125c59e2d7040d7a5a055ace7c4476ca86e3f260f57f"
           }
         }
       ],
