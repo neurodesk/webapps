@@ -1,8 +1,10 @@
 //! The batch script template (ADR-0004, "Data roots" and "Launching RELION
-//! on one node"). `apptainer` starts through `env -i` with an allowlist, so
-//! no `APPTAINER_*` or `SINGULARITY_*` variable of the submitting environment
-//! can add a mount; the container sees `/project`, `/data/<root>`, the image
-//! and, with `--nv`, the GPU driver.
+//! on one node"). `apptainer` starts through `env -i` with an allowlist plus
+//! an explicit `APPTAINER_TMPDIR` pointing at the job's private scratch
+//! directory, so no `APPTAINER_*` or `SINGULARITY_*` variable of the
+//! submitting environment can add a mount or redirect extraction; the
+//! container sees `/project`, `/data/<root>`, the image and, with `--nv`,
+//! the GPU driver.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -41,7 +43,7 @@ pub struct Script<'a> {
     pub apptainer: &'a Path,
     /// The SIF image.
     pub image: &'a Path,
-    /// Node-local scratch for `--workdir`.
+    /// Node-local scratch for `--workdir` and `APPTAINER_TMPDIR`.
     pub scratch: &'a Scratch,
     /// Commands in order; the script stops at the first failure.
     pub steps: &'a [Step],
@@ -93,16 +95,28 @@ pub fn render(script: &Script<'_>) -> String {
         directive(format!("--time={time}"));
     }
     text.push_str("set -euo pipefail\n");
-    let scratch = match script.scratch {
-        Scratch::Path(base) => quote(&format!("{}/{}", path(base), script.name)),
-        Scratch::Variable(name) => format!(
-            "\"${{{name}:?node scratch \\${name} is unset}}\"/{}",
-            quote(script.name)
-        ),
+    let scratch_base = match script.scratch {
+        Scratch::Path(base) => quote(&path(base)),
+        Scratch::Variable(name) => format!("\"${{{name}:?node scratch \\${name} is unset}}\""),
     };
-    let _ = writeln!(text, "scratch={scratch}");
-    text.push_str("mkdir -p \"$scratch\"\n");
-    text.push_str("trap 'rm -rf \"$scratch\"' EXIT\n");
+    let _ = writeln!(text, "scratch_base={scratch_base}");
+    text.push_str("mkdir -p -- \"$scratch_base\"\n");
+    let template = quote(&format!("{}.XXXXXX", script.name));
+    let _ = writeln!(
+        text,
+        "scratch=$(umask 077 && mktemp -d \"$scratch_base\"/{template})"
+    );
+    // A killed Apptainer may have left read-only directories in the unpacked image.
+    text.push_str(
+        r#"cleanup() {
+  rm -rf -- "$scratch" 2>/dev/null || {
+    find "$scratch" -type d -exec chmod u+rwx {} + 2>/dev/null || true
+    rm -rf -- "$scratch"
+  }
+}
+trap cleanup EXIT
+"#,
+    );
     text.push_str("keep=()\n");
     let _ = writeln!(text, "for name in {}; do", ENV_ALLOWLIST.join(" "));
     text.push_str("  if [ -n \"${!name+set}\" ]; then keep+=(\"$name=${!name}\"); fi\n");
@@ -112,7 +126,7 @@ pub fn render(script: &Script<'_>) -> String {
     text.push_str("run() {\n");
     let _ = write!(
         text,
-        "  env -i \"${{keep[@]}}\" {} exec --containall --no-mount hostfs,bind-paths --workdir \"$scratch\"",
+        "  env -i \"${{keep[@]}}\" APPTAINER_TMPDIR=\"$scratch\" {} exec --containall --no-mount hostfs,bind-paths --workdir \"$scratch\"",
         quote(&path(script.apptainer))
     );
     if script.gpu {
@@ -187,9 +201,16 @@ mod tests {
 #SBATCH --mem=128G
 #SBATCH --time=24:00:00
 set -euo pipefail
-scratch="${TMPDIR:?node scratch \$TMPDIR is unset}"/'nd-0123'
-mkdir -p "$scratch"
-trap 'rm -rf "$scratch"' EXIT
+scratch_base="${TMPDIR:?node scratch \$TMPDIR is unset}"
+mkdir -p -- "$scratch_base"
+scratch=$(umask 077 && mktemp -d "$scratch_base"/'nd-0123.XXXXXX')
+cleanup() {
+  rm -rf -- "$scratch" 2>/dev/null || {
+    find "$scratch" -type d -exec chmod u+rwx {} + 2>/dev/null || true
+    rm -rf -- "$scratch"
+  }
+}
+trap cleanup EXIT
 keep=()
 for name in PATH HOME USER LANG CUDA_VISIBLE_DEVICES; do
   if [ -n "${!name+set}" ]; then keep+=("$name=${!name}"); fi
@@ -197,7 +218,7 @@ done
 gpu_env=()
 if [ -n "${CUDA_VISIBLE_DEVICES+set}" ]; then gpu_env=(--env "CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"); fi
 run() {
-  env -i "${keep[@]}" '/usr/bin/apptainer' exec --containall --no-mount hostfs,bind-paths --workdir "$scratch" --nv --bind '/home/u/nd/projects/p1:/project:rw' --bind '/scratch/cryoem:/data/facility:ro' --pwd /project ${gpu_env[@]+"${gpu_env[@]}"} '/shared/relion_5.1.1.sif' "$@"
+  env -i "${keep[@]}" APPTAINER_TMPDIR="$scratch" '/usr/bin/apptainer' exec --containall --no-mount hostfs,bind-paths --workdir "$scratch" --nv --bind '/home/u/nd/projects/p1:/project:rw' --bind '/scratch/cryoem:/data/facility:ro' --pwd /project ${gpu_env[@]+"${gpu_env[@]}"} '/shared/relion_5.1.1.sif' "$@"
 }
 run mpirun --bind-to none -np 5 'relion_refine_mpi' '--o' 'Refine3D/job007/run' '--sym' 'C1' '--title' 'it'\''s a "map"; $(rm -rf /)'
 run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
@@ -275,7 +296,7 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
         assert!(!text.contains("--partition"));
         assert!(!text.contains(" --nv"));
         assert!(!text.contains("mpirun"));
-        assert!(text.contains("scratch='/local/nd-1'\n"));
+        assert!(text.contains("scratch_base='/local'\n"));
         assert!(text.contains("\nrun 'relion_import'\n"));
         let mut gres = profile.clone();
         gres.gres = Some("gpu:a100:2".into());
@@ -313,7 +334,15 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
         let fake = dir.path().join("apptainer");
         std::fs::write(
             &fake,
-            "#!/bin/sh\nenv | sort > \"$OUT/env\"\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\n",
+            r#"#!/bin/sh
+set -eu
+case $(ls -ld "$APPTAINER_TMPDIR") in drwx------*) ;; *) exit 1 ;; esac
+mkdir "$APPTAINER_TMPDIR/rootfs"
+touch "$APPTAINER_TMPDIR/rootfs/file"
+chmod 500 "$APPTAINER_TMPDIR/rootfs"
+env | sort > "$OUT/env"
+printf '%s\n' "$@" > "$OUT/args"
+"#,
         )
         .unwrap();
         use std::os::unix::fs::PermissionsExt;
@@ -344,6 +373,9 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
                 quote(&dir.path().display().to_string())
             ),
         );
+        // A pre-existing directory must never be reused or deleted.
+        let existing = dir.path().join("nd-env");
+        std::fs::create_dir(&existing).unwrap();
         let script = dir.path().join("job.sbatch");
         std::fs::write(&script, &text).unwrap();
         for cuda in [None, Some("1,3")] {
@@ -351,6 +383,8 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
             command
                 .arg(&script)
                 .env("TMPDIR", dir.path())
+                .env("APPTAINER_TMPDIR", "/secret")
+                .env("APPTAINER_USERNS", "1")
                 .env("APPTAINER_BIND", "/secret")
                 .env("SINGULARITY_BIND", "/secret")
                 .env("APPTAINER_MOUNT", "/secret")
@@ -367,7 +401,10 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
                 .filter(|name| *name != "OUT" && *name != "PWD" && *name != "SHLVL" && *name != "_")
                 .collect();
             for name in &names {
-                assert!(ENV_ALLOWLIST.contains(name), "{name} leaked into {env}");
+                assert!(
+                    *name == "APPTAINER_TMPDIR" || ENV_ALLOWLIST.contains(name),
+                    "{name} leaked into {env}"
+                );
             }
             assert!(!env.contains("/secret"));
             let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
@@ -388,7 +425,12 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
                 }
             }
             assert_eq!(args.last(), Some(&"true"));
-            assert!(!dir.path().join("nd-env").exists(), "scratch is removed");
+            assert_eq!(args[4], "--workdir");
+            let scratch = Path::new(args[5]);
+            assert_eq!(scratch.parent(), Some(dir.path()));
+            assert!(env.contains(&format!("APPTAINER_TMPDIR={}\n", scratch.display())));
+            assert!(!scratch.exists(), "scratch is removed");
+            assert!(existing.is_dir());
         }
     }
 }

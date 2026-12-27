@@ -47,9 +47,9 @@
     "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/me-ica/motor-3echo-moco/reference/desc-ICAAccepted_stat-z_components.nii.gz",
     "sha256": "ed930d6eba73cc20bae8991cd6bf3c07c0fff89db660f2572d55b3f458e4b01e"
   },
-  "brainchomp_camriMouse_sub-012_ses-1_t2w_image.nii.gz": {
-    "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/brainchomp/camriMouse_sub-012_ses-1_t2w_image.nii.gz",
-    "sha256": "0c8c75d64f66c30838fdfe098f66eefc15d394df7ed079dcabdf485950fce79a"
+  "sub-012_ses-1_acq-RARE_T2w.nii.gz": {
+    "source": "https://s3.amazonaws.com/openneuro.org/ds002868/sub-012/ses-1/anat/sub-012_ses-1_acq-RARE_T2w.nii.gz?versionId=HLWQMA0lnfp_ZW71SaK3uEHFv66XrT3X",
+    "sha256": "001177969d266c102c9c70f827329eceb7ca6ced5b1b67b5024a7a5bed8397f6"
   },
   "lightsheet-atlas_atlas_allen_mouse_50um_annotation.nii.gz": {
     "source": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d6eb9b754f4afb79723797eeb88d39f61cbe504/lightsheet-atlas/atlas/allen_mouse_50um_annotation.nii.gz",

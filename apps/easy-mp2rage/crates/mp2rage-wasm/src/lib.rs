@@ -109,7 +109,13 @@ pub fn t1map_sa2rage(
     mp: &[f64],
     sa_p: &[f64],
     fallback_uncorrected: bool,
-) -> T1Result {
+) -> Result<T1Result, JsError> {
+    if mp.len() != 9 {
+        return Err(JsError::new("Supply all nine MP2RAGE acquisition parameters."));
+    }
+    if sa_p.len() != 9 {
+        return Err(JsError::new("Supply all nine SA2RAGE acquisition parameters."));
+    }
     let (nx, ny, nz) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
     let (sx, sy, sz) = (sa_dims[0] as usize, sa_dims[1] as usize, sa_dims[2] as usize);
     let inv2 = (!inv2.is_empty()).then(|| arr3(inv2, nx, ny, nz));
@@ -123,14 +129,14 @@ pub fn t1map_sa2rage(
         &mp_params(mp),
         &sa_params(sa_p),
         fallback_uncorrected,
-    );
-    T1Result {
+    ).map_err(|message| JsError::new(&message))?;
+    Ok(T1Result {
         t1: flat_ifast(&out.t1_corr),
         b1: flat_ifast(&out.b1),
         uni_corr: flat_ifast(&out.uni_corr),
         t1_uncorr: flat_ifast(&out.t1_uncorr),
         dims: vec![nx as u32, ny as u32, nz as u32],
-    }
+    })
 }
 
 /// B1-corrected T1 from MP2RAGE UNI + INV2 + a generic B1 map.
@@ -151,7 +157,10 @@ pub fn t1map_b1(
     mp: &[f64],
     extend_fov: bool,
     fallback_uncorrected: bool,
-) -> T1Result {
+) -> Result<T1Result, JsError> {
+    if mp.len() != 9 {
+        return Err(JsError::new("Supply all nine MP2RAGE acquisition parameters."));
+    }
     let (nx, ny, nz) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);
     let (bx, by, bz) = (b1_dims[0] as usize, b1_dims[1] as usize, b1_dims[2] as usize);
     let kind_s = match kind {
@@ -171,14 +180,14 @@ pub fn t1map_b1(
         &mp_params(mp),
         extend_fov,
         fallback_uncorrected,
-    );
-    T1Result {
+    ).map_err(|message| JsError::new(&message))?;
+    Ok(T1Result {
         t1: flat_ifast(&out.t1_corr),
         b1: flat_ifast(&out.b1),
         uni_corr: flat_ifast(&out.uni_corr),
         t1_uncorr: flat_ifast(&out.t1_uncorr),
         dims: vec![nx as u32, ny as u32, nz as u32],
-    }
+    })
 }
 
 /// A DICOM series parsed into a volume + geometry + detected role + params.

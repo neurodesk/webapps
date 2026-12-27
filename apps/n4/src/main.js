@@ -17,7 +17,6 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import {
   createNiftiFromData,
-  decodeNiftiBuffer,
   downloadFile,
   readNiftiFrames,
   readNiftiImageData,
@@ -28,7 +27,7 @@ import { bidsDiffusionSeries, chooseBidsRun, chosenBidsRun } from "@neurodesk/we
 import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { brainMask, mindgrab } from "@neurodesk/runtime-support/mindgrab";
-import { divideVolumes, rescaleBias } from "@neurodesk/n4";
+import { divideVolumes, inflateNifti, rescaleBias } from "@neurodesk/n4";
 import { APP } from "./config.js";
 import { firstFrame, robustWindow } from "./display-window.js";
 import { METHOD, b0Volumes, n4Sidecar, outputNames, parseBval } from "@neurodesk/n4/pipeline";
@@ -166,7 +165,7 @@ async function loadFiles(filesPromise, signal, runIndex = null) {
     controller.signal.throwIfAborted();
     if (series.length !== 1) throw new Error(`Choose one image; this selection has ${series.length}.`);
     const [{ image, bval, bvec, sidecar }] = series;
-    const buffer = await decodeNiftiBuffer(await image.arrayBuffer());
+    const buffer = (await inflateNifti(await image.arrayBuffer())).buffer;
     controller.signal.throwIfAborted();
     const frames = readNiftiFrames(buffer);
     const bvals = bval ? parseBval(await bval.text(), frames.frames) : null;
@@ -219,7 +218,8 @@ async function loadMask(file, signal) {
   progress.setCancellable(true);
   status("Reading mask…");
   try {
-    mask = await readBrainMask(await file.arrayBuffer(), input.buffer, { name: file.name, grid: "image", signal: controller.signal });
+    const buffer = (await inflateNifti(await file.arrayBuffer())).buffer;
+    mask = await readBrainMask(buffer, input.buffer, { name: file.name, grid: "image", signal: controller.signal });
     $("maskInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
     clearOutputs();
     $("maskInfo").hidden = false;

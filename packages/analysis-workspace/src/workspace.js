@@ -16,6 +16,12 @@ import { describeSplitVolumes, niftiStem, stackMultiContrastVolumes } from "./di
 const $ = (id) => document.getElementById(id);
 const INPUT_PREVIEW_ROLE = "__input__";
 
+export function repetitionTimeMs(metadata) {
+  const seconds = metadata.RepetitionTimeExcitation ?? metadata.RepetitionTime;
+  if (seconds == null) return metadata.RepetitionTimeMs;
+  return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+}
+
 function compute(makeWorker, inputs, parameters, signal, meta) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -85,6 +91,11 @@ export function createAnalysis({
   readImageFiles,
   makeWorker,
   inputRequirements,
+  defaultWhenBlank = [],
+  companionRoles = [],
+  scanParameters = {},
+  sidecarParameters,
+  pairedParameters,
   orderFiles,
   toolbar,
   info,
@@ -98,7 +109,7 @@ export function createAnalysis({
 
   function setParameters(parameters = {}) {
     for (const [key, spec] of Object.entries(operation.parameters))
-      $(key).value = parameters[key] ?? spec.default;
+      $(key).value = parameters[key] ?? spec.default ?? "";
   }
   let output;
   let stopView;
@@ -111,6 +122,27 @@ export function createAnalysis({
   const userOrdered = new Set();
   const orderWarnings = new Map();
   const previewCache = new WeakMap();
+  // Associate metadata with the actual file so replacement or cancellation cannot
+  // pair a new echo with a stale sidecar from the same input slot.
+  const scanMetadata = new WeakMap();
+  let beforePairDrop;
+  function pairedPrefills(role, scan) {
+    if (!pairedParameters || !scanParameters[role]) return [];
+    if (scan) scanMetadata.set(scan.files[0], scan.metadata);
+    const metadata = Object.fromEntries(Object.entries(inputs).map(([key, files]) => [key, scanMetadata.get(files[0])]));
+    return validPrefills(pairedParameters(metadata)).filter(({ param }) => scanParameters[role].includes(param));
+  }
+  function validPrefills(settings) {
+    const prefills = [];
+    for (const [param, value] of Object.entries(settings)) {
+      const field = operation.parameters[param];
+      if (field.type === "string" ? typeof value === "string" :
+          Number.isFinite(value) && value >= field.minimum && value <= field.maximum) {
+        prefills.push({ param, value });
+      }
+    }
+    return prefills;
+  }
   const imports = new Map();
   function cancelImports() {
     for (const pending of imports.values()) pending.abort();
@@ -118,18 +150,35 @@ export function createAnalysis({
   }
   async function readScan(role, spec, files, signal) {
     const outputs = await readImageFiles(files, { signal, niftiOnly: false });
+    // The converter returns generated JSON but leaves direct NIfTI sidecars out.
+    const direct = files.filter((file) => /\.json$/i.test(file.name));
+    const images = files.filter((file) => /\.nii(\.gz)?$/i.test(file.name));
+    const matching = direct.filter((file) => images.some((image) => niftiStem(image.name) === niftiStem(file.name)));
+    return prepareScan(role, spec, [...outputs, ...matching.filter((file) => !outputs.includes(file))]);
+  }
+  async function prepareScan(role, spec, outputs) {
     const sidecars = new Map();
     const niftis = [];
     const allowTiff = Array.isArray(spec.formats) && spec.formats.includes("tiff");
     for (const file of outputs) {
       const name = file?.name || "";
       if (/\.json$/i.test(name)) {
-        sidecars.set(niftiStem(name), file);
+        const stem = niftiStem(name);
+        sidecars.set(stem, sidecars.has(stem) ? null : file);
       } else if (/\.nii(\.gz)?$/i.test(name) || (allowTiff && /\.tiff?$/i.test(name))) {
         niftis.push(file);
       }
     }
     if (niftis.length === 1) {
+      const sidecar = sidecars.get(niftiStem(niftis[0].name));
+      if (sidecar && (sidecarParameters || pairedParameters) && scanParameters[role]) {
+        const metadata = await sidecar.text().then(JSON.parse).catch(() => null);
+        if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+          throw new Error("Invalid " + sidecar.name + ". Correct its JSON or load the scan without it.");
+        }
+        const settings = await sidecarParameters?.(role, metadata, niftis[0]) ?? {};
+        return { files: niftis, metadata, prefills: validPrefills(settings), note: null };
+      }
       return { files: niftis, prefills: [], note: null };
     }
     if (!niftis.length) {
@@ -265,7 +314,8 @@ export function createAnalysis({
     return Object.fromEntries(
       Object.entries(operation.parameters).map(([key, spec]) => [
         key,
-        spec.type === "string" ? $(key).value : $(key).valueAsNumber,
+        spec.type === "string" ? $(key).value :
+          defaultWhenBlank.includes(key) && !$(key).value ? spec.default : $(key).valueAsNumber,
       ])
     );
   }
@@ -293,7 +343,12 @@ export function createAnalysis({
     let preview;
     try {
       preview = await buildInputPreview(operation.inputs, snapshot, previewCache);
-    } catch {
+    } catch (error) {
+      // Scalar analyses can read NIfTI-2 even though the preview frame reader cannot.
+      if (token === previewToken && !controller && !imports.size && !output && !loadError &&
+          error.message === "Input must be a NIfTI-1 image.") {
+        progress.reset("NIfTI-2 loaded. Preview requires NIfTI-1.");
+      }
       return false;
     }
     if (token !== previewToken || (output && !allowWithOutput) || !preview) return false;
@@ -509,7 +564,22 @@ export function createAnalysis({
     });
     fields[role] = field;
     let revision = 0;
+    let undo = false;
+    let previousSettings;
+    const keys = scanParameters[role] ?? [];
+    if (keys.length) {
+      field.addEventListener("nd-replace", (event) => {
+        undo = Boolean(event.detail?.undo);
+      });
+    }
     async function setFiles(pending) {
+      // A guard can clear a companion after the new primary has already
+      // changed their shared settings. Snapshot the pair before either read.
+      const restore = undo ? (beforePairDrop?.filter(({ param }) => keys.includes(param)) ?? previousSettings) : null;
+      const pair = pairedParameters && keys.length && !undo
+        ? Array.from(new Set(Object.values(scanParameters).flat()), (param) => ({ param, value: $(param).value }))
+        : null;
+      undo = false;
       const own = ++revision;
       const current = generation;
       imports.get(role)?.abort();
@@ -518,15 +588,25 @@ export function createAnalysis({
       try {
         let files = await pending;
         if (own !== revision || current !== generation || controller) return;
+        if (pair && files.length) beforePairDrop = pair;
         invalidate();
         // A personal upload or clearing a required input must never inherit a sample's files or acquisition timings.
-        // Only clearing an optional companion input preserves the example's primary inputs and settings.
+        // Apps can also allow replacing a companion while keeping the example scan.
         const { requiredRoles } = activeInputRules();
         const isClearingOptional = files.length === 0 && spec.minimum === 0 && !requiredRoles?.has(role);
-        if (beforeExample && !isClearingOptional) {
+        const replacing = Boolean(inputs[role]?.length);
+        if (replacing && keys.length) {
+          previousSettings = keys.map((param) => ({ param, value: $(param).value }));
+        }
+        if (beforeExample && !isClearingOptional && !companionRoles.includes(role)) {
           setParameters(beforeExample);
           beforeExample = undefined;
           inputs = {};
+          for (const keys of Object.values(scanParameters)) {
+            for (const key of keys) $(key).value = operation.parameters[key].default ?? "";
+          }
+        } else if (replacing || !files.length) {
+          for (const key of keys) $(key).value = operation.parameters[key].default ?? "";
         }
         delete inputs[role];
         let scanInfo = null;
@@ -547,12 +627,9 @@ export function createAnalysis({
           userOrdered.delete(role);
           orderWarnings.delete(role);
         }
-        if (scanInfo?.prefills?.length) {
-          for (const { param, value } of scanInfo.prefills) {
-            const control = $(param);
-            if (control) control.value = value;
-          }
-        }
+        const paired = pairedPrefills(role, scanInfo);
+        const updates = restore ?? [...(scanInfo?.prefills ?? []), ...paired];
+        for (const { param, value } of updates) $(param).value = value;
         if (scanInfo?.note) {
           log.log(scanInfo.note);
         }
@@ -640,9 +717,7 @@ export function createAnalysis({
     exampleControl.cancel();
     const wasResult = activeViewKind === "result";
     if (request.inputs) {
-      inputs = Object.fromEntries(
-        Object.entries(request.inputs).map(([role, group]) => [role, applyInitialOrder(role, group)])
-      );
+      inputs = {};
       beforeExample = undefined;
       setParameters(request.parameters);
     }
@@ -655,6 +730,30 @@ export function createAnalysis({
     if (wasResult && !request.inputs && Object.keys(inputs).length) void showInputPreview();
     progress.begin("Analysing…");
     try {
+      if (request.inputs) {
+        // Automation already converted DICOM. Reuse the picker's stacking and metadata
+        // handling before handing a single 4D scan to the worker.
+        for (const [role, group] of Object.entries(request.inputs)) {
+          if (!group.length) continue;
+          const spec = operation.inputs[role];
+          const split = group.length > 1 && spec.formats?.includes("dicom") && /\b4D\b/i.test(spec.description);
+          if (spec.type === "neuro:volume" && (split || sidecarParameters || pairedParameters)) {
+            const sidecars = request.inputDetails?.[role]?.sidecars ?? [];
+            const scan = await prepareScan(role, spec, [...group, ...sidecars]);
+            signal.throwIfAborted();
+            inputs[role] = scan.files;
+            for (const { param, value } of [...scan.prefills, ...pairedPrefills(role, scan)]) {
+              if (!$(param).value || request.parameters[param] === operation.parameters[param].default) {
+                $(param).value = value;
+              }
+            }
+            if (scan.note) log.log(scan.note);
+          } else {
+            inputs[role] = applyInitialOrder(role, group);
+          }
+        }
+        sync();
+      }
       const rawParameters = currentParameters();
       const { activeRoles, requiredRoles, activeParameters } = activeInputRules(rawParameters);
       const runInputs = filterActiveInputs(inputs, activeRoles);

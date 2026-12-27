@@ -356,6 +356,11 @@ function fmtSigned(val, digits = 1, suffix = "") {
   return `${sign}${Number(val).toFixed(digits)}${suffix}`;
 }
 
+function optionalNumber(value, fallback) {
+  if (typeof value === "string" && value.trim()) value = Number(value);
+  return Number.isFinite(value) ? value : fallback;
+}
+
 export async function analyze(inputs, params = {}, reportProgress) {
   const maskFiles = Array.isArray(inputs?.masks) ? inputs.masks : inputs?.masks ? [inputs.masks] : [];
   if (maskFiles.length === 0) {
@@ -431,12 +436,8 @@ export async function analyze(inputs, params = {}, reportProgress) {
   const timepointsRaw = String(params.timepoints ?? "").trim();
   const timeUnit = String(params.timeUnit ?? "days").trim().toLowerCase() || "days";
   const targetLabels = String(params.targetLabels ?? "all").trim() || "all";
-  const minMeasurableMm =
-    params.minMeasurableMm !== undefined && params.minMeasurableMm !== ""
-      ? Number(params.minMeasurableMm)
-      : 10;
-  const maxTargets =
-    params.maxTargets !== undefined && params.maxTargets !== "" ? Number(params.maxTargets) : 5;
+  const minMeasurableMm = optionalNumber(params.minMeasurableMm, 10);
+  const maxTargets = optionalNumber(params.maxTargets, 5);
 
   if (!Number.isFinite(minMeasurableMm) || minMeasurableMm < 0) {
     throw new Error("Minimum measurable diameter must be a non-negative number.");

@@ -9,7 +9,8 @@
 //! (`src/nifreeze/data/dmri/utils.py:285-317`, `src/nifreeze/data/dmri/io.py:183-234`),
 //! Copyright The NiPreps Developers, Apache-2.0. NiFreeze stores each motion as nitransforms'
 //! RAS matrix M of the ANTs transform ([`ItkAffine::ras`]) and rotates the FSL b-vector b with
-//! the 3×3 block of inv(A)·inv(M)·A, A being the image affine. The result is not renormalised.
+//! inv(A)·inv(M)·A. We use FSL direction cosines for A and normalise the result.
+//! The upstream reference mode uses the full image affine and preserves the output length.
 //! It reads the bvec and bval files as `float32` (`np.loadtxt(..., dtype="float32")`) and
 //! formats the table as [`B0Rule::NiFreeze`] does, so the inputs are rounded to `f32` first.
 //! Written with `%.6f` (b-vectors) and `%.2f` (b-values).
@@ -48,6 +49,8 @@ use dwi_gradients::B0Rule;
 pub enum BvecRule {
     /// NiFreeze 3bcfb00, with the NIfTI affine of the series (voxel to RAS, as nibabel reads it).
     NiFreeze { image_affine: Matrix4 },
+    /// Reproduce upstream files for comparison, including voxel-size scaling.
+    NiFreezeUpstream { image_affine: Matrix4 },
     /// SHORELine as QSIPrep 26.1.1 runs it. The b-vectors are taken as LPS directions, as
     /// QSIPrep's `GradientRotation` receives them.
     ShoreLine,
@@ -57,7 +60,7 @@ impl BvecRule {
     /// The b0 rule of the method, from the gradients crate.
     pub fn b0_rule(&self) -> B0Rule {
         match self {
-            BvecRule::NiFreeze { .. } => B0Rule::NiFreeze,
+            BvecRule::NiFreeze { .. } | BvecRule::NiFreezeUpstream { .. } => B0Rule::NiFreeze,
             BvecRule::ShoreLine => B0Rule::QsiPrep,
         }
     }
@@ -65,7 +68,7 @@ impl BvecRule {
     /// Decimal places of the written b-vectors: 6 for NiFreeze, 8 for QSIPrep.
     pub fn bvec_decimals(&self) -> usize {
         match self {
-            BvecRule::NiFreeze { .. } => 6,
+            BvecRule::NiFreeze { .. } | BvecRule::NiFreezeUpstream { .. } => 6,
             BvecRule::ShoreLine => 8,
         }
     }
@@ -135,7 +138,7 @@ pub fn rotate_gradients(
     }
     let (ruled, shoreline) = match rule {
         // NiFreeze reads both files as float32 before it formats the table.
-        BvecRule::NiFreeze { .. } => (
+        BvecRule::NiFreeze { .. } | BvecRule::NiFreezeUpstream { .. } => (
             B0Rule::NiFreeze.read(
                 bvals.iter().map(|&b| b as f32 as f64).collect(),
                 bvecs.iter().map(|g| g.map(|c| c as f32 as f64)).collect(),
@@ -164,6 +167,10 @@ pub fn rotate_gradients(
                 out.bvals.push(ruled.bvals[i]);
                 nifreeze_rotate(ruled.bvecs[i], &transform.ras(), image_affine)
             }
+            BvecRule::NiFreezeUpstream { image_affine } => {
+                out.bvals.push(ruled.bvals[i]);
+                rotate_in_frame(ruled.bvecs[i], &transform.ras(), block(image_affine))
+            }
             BvecRule::ShoreLine => {
                 out.bvals.push(bvals[i]);
                 shoreline_rotate(bvecs[i], transform)
@@ -175,14 +182,37 @@ pub fn rotate_gradients(
     Ok(out)
 }
 
-/// NiFreeze's `transform_fsl_bvec(b, M, A, invert=True)`: the 3×3 block of inv(A)·inv(M)·A
-/// times b, with M the RAS motion matrix and A the image affine. `None` if either is singular.
+/// Rotate in FSL's frame. Its axes are unit image directions with x
+/// reversed for positive determinants, independent of voxel size.
 pub fn nifreeze_rotate(
     b: [f64; 3],
     motion_ras: &Matrix4,
     image_affine: &Matrix4,
 ) -> Option<[f64; 3]> {
-    let a = block(image_affine);
+    let mut a = block(image_affine);
+    for col in 0..3 {
+        let length = norm([a[0][col], a[1][col], a[2][col]])?;
+        for row in &mut a {
+            row[col] /= length;
+        }
+    }
+    if crate::motion::det3(&a) > 0.0 {
+        for row in &mut a {
+            row[0] = -row[0];
+        }
+    }
+    let rotated = rotate_in_frame(b, motion_ras, a)?;
+    let length = norm(rotated)?;
+    Some(rotated.map(|v| v / length))
+}
+
+fn norm([x, y, z]: [f64; 3]) -> Option<f64> {
+    let length = (x * x + y * y + z * z).sqrt();
+    (length.is_finite() && length > 0.0).then_some(length)
+}
+
+/// NiFreeze's transform_fsl_bvec with invert=True, inv(A)·inv(M)·A.
+fn rotate_in_frame(b: [f64; 3], motion_ras: &Matrix4, a: Matrix3) -> Option<[f64; 3]> {
     let a_inv = inverse3(&a)?;
     let m_inv = inverse3(&block(motion_ras))?;
     // Only the 3×3 blocks reach the result: both matrices have the bottom row (0, 0, 0, 1).
@@ -377,6 +407,24 @@ mod tests {
             }
         }
         assert!(vnl_svd::inverse(&[[1.0, 2.0, 0.0], [2.0, 4.0, 0.0], [0.0, 0.0, 1.0]]).is_none());
+    }
+
+    #[test]
+    fn nifreeze_rotates_unit_fsl_directions_independent_of_voxel_sizes() {
+        // A positive RAS quarter turn, inverted for motion correction. Both
+        // storage orders represent FSL +x as RAS -x, so it rotates to +y.
+        let mut motion = IDENTITY;
+        motion[0] = [0.0, -1.0, 0.0, 0.0];
+        motion[1] = [1.0, 0.0, 0.0, 0.0];
+        for sx in [-2.0, 2.0] {
+            let mut affine = IDENTITY;
+            affine[0][0] = sx;
+            affine[1][1] = 3.0;
+            assert_eq!(
+                nifreeze_rotate([1.005, 0.0, 0.0], &motion, &affine),
+                Some([0.0, 1.0, 0.0])
+            );
+        }
     }
 
     #[test]

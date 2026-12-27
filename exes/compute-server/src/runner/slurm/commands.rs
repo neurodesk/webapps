@@ -59,8 +59,13 @@ pub struct JobState {
 impl JobState {
     /// Whether Slurm considers the job finished.
     pub fn is_terminal(&self) -> bool {
+        Self::terminal_state(&self.state)
+    }
+
+    /// Also used to recognize stale scheduler states in older job records.
+    pub(crate) fn terminal_state(state: &str) -> bool {
         !matches!(
-            self.state.as_str(),
+            state,
             "PENDING"
                 | "RUNNING"
                 | "REQUEUED"

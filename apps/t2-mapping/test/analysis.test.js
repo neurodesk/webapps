@@ -95,6 +95,8 @@ test("excludes unbounded T2 fits above 10x last echo, reports median/IQR, and wa
   const row = res.tables.metrics.rows[0];
   const byCol = Object.fromEntries(cols.map((c, idx) => [c, row[idx]]));
   assert.equal(byCol.valid_voxels, 2);
+  assert.equal(byCol.sd_definition, "population");
+  assert.ok(Math.abs(byCol.sd_ms - 10) < 1e-4);
   assert.ok(byCol.mean_ms > 65 && byCol.mean_ms < 75, `expected ~70 ms mean without outlier, got ${byCol.mean_ms}`);
   assert.ok(byCol.median_ms > 65 && byCol.median_ms < 75, `expected median_ms ~70, got ${byCol.median_ms}`);
   assert.ok(Number.isFinite(byCol.iqr_ms));

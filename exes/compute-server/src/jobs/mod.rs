@@ -35,6 +35,8 @@ pub const MAX_LOG_LINES: usize = 20_000;
 /// The newest log lines in which a failed job's error is looked for.
 const LAST_LINES: usize = 10;
 
+const QUEUE_MESSAGE: &str = "Waiting in the cluster queue";
+
 /// Settings of a store.
 #[derive(Debug, Clone)]
 pub struct StoreOptions {
@@ -77,6 +79,10 @@ struct Job {
     state: State,
     placement: Option<Placement>,
     scheduler: Option<SchedulerView>,
+    /// Staged until finish, so readers never see a terminal state with a queued job.
+    scheduler_end: Option<String>,
+    /// Displayed only while pending, independent of the latest log message.
+    queue_message: Option<String>,
     submitted_at: Option<DateTime<Utc>>,
     cancel_requested: bool,
     progress: Option<f64>,
@@ -108,7 +114,11 @@ impl Job {
             position,
             progress: self.progress,
             stage: self.stage.clone(),
-            message: self.message.clone(),
+            message: if self.state == State::Pending {
+                self.queue_message.clone()
+            } else {
+                self.message.clone()
+            },
             simulated: self.runner == RunnerKind::Simulate,
             created_at: rfc3339(self.created_at),
             started_at: self.started_at.map(rfc3339),
@@ -145,6 +155,7 @@ impl Job {
 
     fn persist_or_fail(&mut self) {
         if let Err(error) = self.persist() {
+            tracing::error!(job = %self.id, %error, "could not persist job status");
             self.state = State::Failed;
             self.error = Some(JobError::new("storage-failed", error.to_string()));
         }
@@ -176,6 +187,14 @@ impl Job {
         self.persist_or_fail();
         self.emit_status();
         self.emit(Event::Done(Box::new(self.view(0))));
+    }
+
+    fn is_termination_unconfirmed(&self) -> bool {
+        !self.state.is_finished()
+            && self
+                .error
+                .as_ref()
+                .is_some_and(|error| error.code == "termination-unconfirmed")
     }
 }
 
@@ -298,6 +317,10 @@ pub struct JobStore {
     options: StoreOptions,
     dirs: ProjectDirs,
     stopping: CancellationToken,
+    /// Cancelled when a job's termination could not be confirmed; stops the
+    /// dispatcher and sweeper without cancelling `stopping`, so background
+    /// container cleanup keeps running until actual shutdown.
+    fail_closed: CancellationToken,
 }
 
 impl JobStore {
@@ -321,6 +344,7 @@ impl JobStore {
             dirs: ProjectDirs::new(&options.data_dir),
             options,
             stopping: CancellationToken::new(),
+            fail_closed: CancellationToken::new(),
         })
     }
 
@@ -331,6 +355,11 @@ impl JobStore {
 
     /// An error while the runner cannot accept new work.
     pub fn runner_health(&self) -> Result<(), String> {
+        if self.fail_closed.is_cancelled() {
+            return Err(
+                "previous job termination is unconfirmed; restart the server to recover".into(),
+            );
+        }
         if self.stopping.is_cancelled() {
             return Err("server is stopping".into());
         }
@@ -339,6 +368,7 @@ impl JobStore {
 
     /// Starts the dispatcher, the retention sweeper and re-attached jobs.
     pub fn start(self: &Arc<JobStore>, sweep_interval: Duration) {
+        self.runner.start_pending_cleanup(self.stopping.clone());
         let store = Arc::clone(self);
         tokio::spawn(async move { store.dispatch().await });
         let store = Arc::clone(self);
@@ -349,6 +379,7 @@ impl JobStore {
                 tokio::select! {
                     _ = ticker.tick() => {},
                     _ = store.stopping.cancelled() => return,
+                    _ = store.fail_closed.cancelled() => return,
                 }
                 store.sweep().await;
             }
@@ -390,10 +421,21 @@ impl JobStore {
         dir: PathBuf,
     ) -> Result<usize, SubmitError> {
         let stopping = || SubmitError::Unavailable(std::io::Error::other("server is stopping"));
+        let unconfirmed = || {
+            SubmitError::Unavailable(std::io::Error::other(
+                "previous job termination is unconfirmed; restart the server to recover",
+            ))
+        };
+        if self.fail_closed.is_cancelled() {
+            return Err(unconfirmed());
+        }
         if self.stopping.is_cancelled() {
             return Err(stopping());
         }
         let mut inner = self.lock();
+        if self.fail_closed.is_cancelled() {
+            return Err(unconfirmed());
+        }
         if self.stopping.is_cancelled() {
             return Err(stopping());
         }
@@ -414,6 +456,8 @@ impl JobStore {
             state: State::Waiting,
             placement,
             scheduler: None,
+            scheduler_end: None,
+            queue_message: None,
             submitted_at: None,
             cancel_requested: false,
             progress: None,
@@ -639,6 +683,10 @@ impl JobStore {
     /// Cancels a waiting job at once; a job handed to the runner persists the
     /// request and stays `cancelling` until the runner confirms termination.
     pub fn cancel(&self, id: &str) -> std::io::Result<()> {
+        self.request_cancel(id, true)
+    }
+
+    fn request_cancel(&self, id: &str, explicit: bool) -> std::io::Result<()> {
         let mut inner = self.lock();
         let Some(state) = inner.jobs.get(id).map(|job| job.state) else {
             return Ok(());
@@ -653,11 +701,17 @@ impl JobStore {
             }
             State::Submitting | State::Pending | State::Running => {
                 if let Some(job) = inner.jobs.get_mut(id) {
+                    if !explicit && job.is_termination_unconfirmed() {
+                        return Ok(());
+                    }
                     job.state = State::Cancelling;
-                    job.cancel_requested = true;
-                    job.persist()?;
+                    // Shutdown can race Docker's removal check after a disconnect.
+                    // Only an explicit request should recover as user-cancelled.
+                    job.cancel_requested = explicit || job.runner != RunnerKind::Docker;
+                    let saved = job.persist();
                     job.cancel.cancel();
                     job.emit_status();
+                    saved?;
                 }
             }
             _ => {}
@@ -714,7 +768,9 @@ impl JobStore {
         if !detaches {
             let ids: Vec<String> = self.lock().jobs.keys().cloned().collect();
             for id in ids {
-                let _ = self.cancel(&id);
+                if let Err(error) = self.request_cancel(&id, false) {
+                    tracing::error!(job = %id, %error, "could not save shutdown request");
+                }
             }
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -723,15 +779,26 @@ impl JobStore {
                 tracing::error!("shutdown cleanup unconfirmed; recovery required before new jobs");
                 break;
             }
-            let settled = {
+            let (settled, unconfirmed) = {
                 let inner = self.lock();
                 if detaches {
-                    inner.executing == 0
+                    (inner.executing == 0, false)
                 } else {
-                    inner.jobs.values().all(|job| job.state.is_finished())
+                    let unconfirmed = inner.jobs.values().any(Job::is_termination_unconfirmed);
+                    let settled = inner.executing == 0
+                        && inner
+                            .jobs
+                            .values()
+                            .all(|job| job.state.is_finished() || job.is_termination_unconfirmed());
+                    (settled, unconfirmed)
                 }
             };
             if settled {
+                if unconfirmed {
+                    tracing::error!(
+                        "shutdown cleanup unconfirmed; recovery required before new jobs"
+                    );
+                }
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -767,6 +834,7 @@ impl JobStore {
             tokio::select! {
                 _ = self.wake.notified() => {},
                 _ = self.stopping.cancelled() => return,
+                _ = self.fail_closed.cancelled() => return,
             }
         }
     }
@@ -775,7 +843,10 @@ impl JobStore {
     fn next(&self) -> Option<Started> {
         let mut inner = self.lock();
         loop {
-            if self.stopping.is_cancelled() || inner.executing >= self.options.parallel.max(1) {
+            if self.fail_closed.is_cancelled()
+                || self.stopping.is_cancelled()
+                || inner.executing >= self.options.parallel.max(1)
+            {
                 return None;
             }
             let id = inner.queue.pop_front()?;
@@ -944,7 +1015,12 @@ impl JobStore {
         }
         preamble.extend(note);
         for line in preamble {
-            let _ = line_tx.send(line);
+            if log_path.is_none() {
+                // Record the project preamble before the runner can report submission.
+                self.record_line(&id, &line);
+            } else {
+                let _ = line_tx.send(line);
+            }
         }
         let consumer = {
             let id = id.clone();
@@ -983,7 +1059,7 @@ impl JobStore {
             return;
         }
         let files = match project {
-            Some(files) => {
+            Some(files) if !matches!(outcome, Ok(RunOutcome::TerminationUnconfirmed(_))) => {
                 let max = self.options.max_download_bytes;
                 let collected = tokio::task::spawn_blocking(move || collect(&files, max)).await;
                 Some(collected.unwrap_or_else(|error| Collected {
@@ -991,7 +1067,7 @@ impl JobStore {
                     missing: None,
                 }))
             }
-            None => None,
+            _ => None,
         };
         let remove = {
             let mut inner = self.lock();
@@ -1017,19 +1093,34 @@ impl JobStore {
         files: Option<Collected>,
     ) {
         let tool_name = job.tool.id();
-        if job.state == State::Cancelling && outcome.is_err() {
-            job.error = Some(JobError::new(
-                "termination-unconfirmed",
-                "Could not confirm process termination; server rejects new work until restart and recovery.",
-            ));
+        let unconfirmed = match &outcome {
+            Ok(RunOutcome::TerminationUnconfirmed(detail)) => Some(detail.as_str()),
+            Err(_) if job.state == State::Cancelling => Some(""),
+            _ => None,
+        };
+        if let Some(detail) = unconfirmed {
+            let message = if detail.is_empty() {
+                "Could not confirm process termination; server rejects new work until restart and recovery.".to_string()
+            } else {
+                format!(
+                    "Could not confirm process termination ({detail}); server rejects new work until restart and recovery."
+                )
+            };
+            job.error = Some(JobError::new("termination-unconfirmed", message));
             if let Err(error) = job.persist() {
                 tracing::error!(%error, "could not persist unconfirmed termination");
             }
             job.emit_status();
-            self.stopping.cancel();
+            self.fail_closed.cancel();
             return;
         }
-        let outcome = if job.state == State::Cancelling && outcome.is_ok() {
+        if let Some(scheduler) = job.scheduler.as_mut() {
+            scheduler.state = job.scheduler_end.take().unwrap_or_else(|| "UNKNOWN".into());
+        }
+        // A shutdown request can race a completed Docker failure. Preserve
+        // that result unless the user requested cancellation. A process
+        // actually stopped by the runner already returns Cancelled.
+        let outcome = if job.state == State::Cancelling && job.cancel_requested && outcome.is_ok() {
             Ok(RunOutcome::Cancelled)
         } else {
             outcome
@@ -1079,6 +1170,11 @@ impl JobStore {
                 if let Some(error) = last_error(job) {
                     message = format!("{message}: {error}");
                 }
+                if code == 137 && job.runner == RunnerKind::Docker {
+                    message = format!(
+                        "{message} (possible SIGKILL, check whether the container hit a memory limit or was stopped externally)"
+                    );
+                }
                 job.state = State::Failed;
                 job.error = Some(JobError::new("tool-failed", message));
             }
@@ -1095,6 +1191,7 @@ impl JobStore {
                 job.state = State::Failed;
                 job.error = Some(JobError::new(code, message));
             }
+            Ok(RunOutcome::TerminationUnconfirmed(_)) => unreachable!("handled above"),
             Ok(RunOutcome::Detached) => {
                 job.state = State::Failed;
                 job.error = Some(JobError::new("interrupted", "the runner detached"));
@@ -1128,6 +1225,8 @@ impl JobStore {
                 }
             }
             RunnerEvent::Submitted { scheduler_id } => {
+                // The submission preamble belongs in the log, not the node's last message.
+                job.message = None;
                 job.scheduler = Some(SchedulerView {
                     id: scheduler_id,
                     state: "PENDING".into(),
@@ -1138,11 +1237,14 @@ impl JobStore {
                 job.persist()?;
             }
             RunnerEvent::Pending { state, reason } => {
+                if job.started_at.is_some() && matches!(state.as_str(), "PENDING" | "CONFIGURING") {
+                    return Ok(());
+                }
                 let message = match reason {
-                    Some(reason) => format!("Waiting in the cluster queue ({reason})"),
-                    None => "Waiting in the cluster queue".to_string(),
+                    Some(reason) => format!("{QUEUE_MESSAGE} ({reason})"),
+                    None => QUEUE_MESSAGE.to_string(),
                 };
-                job.message = Some(message);
+                job.queue_message = Some(message);
                 let changed = job
                     .scheduler
                     .as_ref()
@@ -1157,6 +1259,7 @@ impl JobStore {
                     job.persist()?;
                 }
             }
+            RunnerEvent::SchedulerEnded { state } => job.scheduler_end = Some(state),
             RunnerEvent::Running { state } => {
                 if let (Some(state), Some(scheduler)) = (state, job.scheduler.as_mut()) {
                     scheduler.state = state;
@@ -1186,9 +1289,7 @@ impl JobStore {
         }
         job.last_lines.truncate(LAST_LINES - 1);
         job.last_lines.push_front((line.to_string(), update.level));
-        if job.state != State::Pending {
-            job.message = Some(line.to_string());
-        }
+        job.message = Some(line.to_string());
         job.emit(Event::Log {
             line: line.to_string(),
             level: update.level,

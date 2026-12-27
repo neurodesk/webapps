@@ -9,9 +9,8 @@ const exampleUrls = new Set(examples.flatMap((example) => example.files.map((fil
 const fixture = await readFile(new URL("../../../exes/synthseg/test/fixtures/small.nii.gz", import.meta.url));
 
 // Replaces only the registration worker and records what the page posts to it.
-// The reply exists so the page can finish; nothing asserted comes from it.
-async function recordRegistrationRequests(page) {
-  await page.addInitScript(() => {
+async function recordRegistrationRequests(page, log = "") {
+  await page.addInitScript((log) => {
     // This forwarding test stubs the registration worker to inspect posted options
     // without executing WebGPU shaders, so ensure #useGpu is selectable even on
     // headless runners that lack a compatible WebGPU adapter.
@@ -35,6 +34,7 @@ async function recordRegistrationRequests(page) {
 
       postMessage({ fixed, moving, options }) {
         window.registrationRequests.push({
+          args: options.args,
           backend: options.backend,
           transform: options.transform,
           gzip: options.gzip,
@@ -43,13 +43,13 @@ async function recordRegistrationRequests(page) {
         });
         queueMicrotask(() => {
           const image = moving.buffer.slice(moving.byteOffset, moving.byteOffset + moving.byteLength);
-          this.onmessage?.({ data: { type: "done", result: { image, elapsedMs: 25, variant: "mt", threads: 1, log: "" } } });
+          this.onmessage?.({ data: { type: "done", result: { image, elapsedMs: 25, variant: "mt", threads: 1, log } } });
         });
       }
 
       terminate() {}
     };
-  });
+  }, log);
 }
 
 async function configureExampleFixtures(page, files) {
@@ -121,10 +121,22 @@ test("CPU and Greedy are the defaults posted to the worker, and GPU and SyN choi
   await expect(page.locator("#runButton")).toBeEnabled();
   await page.locator("#runButton").click();
   await expect(page.locator("#technicalLog")).toContainText("GPU-attributed memory: 128.0 MiB", { timeout: 60_000 });
-  const sizes = { fixedBytes: fixture.length, movingBytes: fixture.length };
+  const defaults = { args: ["--try-identity"], fixedBytes: fixture.length, movingBytes: fixture.length };
   expect(await page.evaluate(() => window.registrationRequests)).toEqual([
-    { backend: "cpu", transform: "greedy", gzip: true, ...sizes },
-    { backend: "webgpu", transform: "syn", gzip: true, ...sizes },
+    { backend: "cpu", transform: "greedy", gzip: true, ...defaults },
+    { backend: "webgpu", transform: "syn", gzip: true, ...defaults },
+  ]);
+});
+
+test("a mirrored affine triggers a retry and a visible warning if it persists", async ({ page }) => {
+  await recordRegistrationRequests(page, "Affine (physical space):\n-1 0 0 0\n0 1 0 0\n0 0 1 0");
+  await loadExample(page);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#outputWarning")).toContainText(/mirrored/i, { timeout: 60_000 });
+  await expect(page.locator("#outputWarning")).toBeVisible();
+  expect(await page.evaluate(() => window.registrationRequests.map((request) => request.args))).toEqual([
+    ["--try-identity"],
+    ["--no-moments"],
   ]);
 });
 

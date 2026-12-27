@@ -409,7 +409,7 @@ test("Undo of a drop that replaced an example slide restores the example pixel s
 });
 
 test("Undo stays visible past 8 seconds while a slow tissue mask is loading", async ({ page }) => {
-  await open(page, "mask");
+  await open(page, "tissue");
   await page.locator("#tissueMaskInput").setInputFiles(tissueMask);
   await page.waitForFunction(() => window.mriHeld);
 

@@ -1,5 +1,18 @@
 # @neurodesk/study-deidentify
 
+## 0.3.20261227
+
+### Patch Changes
+
+- Improve de-identification across challenging scanner exports:
+
+  - Decode Japanese, Korean, Chinese (including ISO 2022 IR 58) and Thai DICOM character sets, and map WebAssembly decoder traps to a clear user-facing error message.
+  - Accept rescaled int16-to-float32 defacing output (such as Philips MRI), export plain gantry-tilted CT `_Tilt` volumes while preserving base sidecar metadata when dcm2niix omits a `_Tilt` JSON and refusing interpolated `_Tilt_Eq`/`_Eq` volumes as unequal slice spacing, drop `_ROI` overlays, record omitted overlays and tilt-corrected volumes in the report, avoid false residual collisions when an institution field repeats the manufacturer or dcm2niix's `"None"` placeholder, and name the colliding standard field when a residual identifier blocks export.
+
+- Updated dependencies [a9e5c0f]
+- Updated dependencies
+  - @neurodesk/deface@1.8.20261227
+
 ## 0.3.20261224
 
 ### Patch Changes

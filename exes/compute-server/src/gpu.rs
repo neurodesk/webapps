@@ -10,6 +10,8 @@ use std::future::Future;
 #[cfg(test)]
 use std::pin::Pin;
 
+use tokio_util::sync::CancellationToken;
+
 use crate::config::RunnerKind;
 use crate::detect;
 
@@ -74,6 +76,12 @@ impl GpuInfo {
                 fix: "Update the NVIDIA driver and submit the job again, or restart the server \
                       with --cpu to run much more slowly on the CPU",
             }),
+            GpuState::Refused(error) if torch_cuda_unavailable(error) => Some(Problem {
+                reason: format!("PyTorch cannot use the GPU in this image ({error})"),
+                fix: "Check that the NVIDIA driver meets the image's CUDA requirement and that \
+                      the NVIDIA Container Toolkit is working, or restart the server with --cpu \
+                      to run much more slowly on the CPU",
+            }),
             GpuState::Refused(error) => Some(Problem {
                 reason: format!("Docker cannot pass the GPU to containers ({error})"),
                 fix: "Check the NVIDIA driver, install the NVIDIA Container Toolkit, restart \
@@ -85,10 +93,28 @@ impl GpuInfo {
     }
 }
 
-/// Whether Docker refused the GPU, with this `error`, because an image needs a
-/// newer driver.
+/// Whether the GPU cannot be used in this image because the host NVIDIA driver
+/// is too old for the image's CUDA runtime (reported by either the NVIDIA
+/// Container Toolkit or PyTorch inside the container).
 pub fn old_driver(error: &str) -> bool {
-    error.contains("unsatisfied condition: cuda")
+    let lower = error.to_ascii_lowercase();
+    lower.contains("unsatisfied condition: cuda")
+        || lower.contains("driver on your system is too old")
+        || lower.contains("driver version is insufficient")
+}
+
+fn torch_cuda_unavailable(error: &str) -> bool {
+    error.starts_with("torch.cuda.is_available() is False")
+}
+
+fn probe_for(image: Pinned) -> detect::DockerGpuProbe<'static> {
+    if image == Some(crate::tools::histo2mri::IMAGE) {
+        detect::DockerGpuProbe::TorchCuda {
+            python: crate::tools::histo2mri::PYTHON,
+        }
+    } else {
+        detect::DockerGpuProbe::NvidiaSmi
+    }
 }
 
 /// Which image a finding is about: the one that a tool pins, or `None` for the
@@ -101,19 +127,57 @@ pub type PinnedImage = (&'static str, Option<&'static str>);
 #[cfg(test)]
 type ProbeFn = Arc<dyn Fn(Pinned) -> Pin<Box<dyn Future<Output = GpuInfo> + Send>> + Send + Sync>;
 
+/// Tracks an in-flight probe so [`Gpu::shutdown`] can wait for bounded cleanup.
+struct ActiveProbe {
+    tx: tokio::sync::watch::Sender<usize>,
+}
+
+impl ActiveProbe {
+    fn enter(tx: &tokio::sync::watch::Sender<usize>) -> Self {
+        tx.send_modify(|n| *n += 1);
+        Self { tx: tx.clone() }
+    }
+}
+
+impl Drop for ActiveProbe {
+    fn drop(&mut self) {
+        self.tx.send_modify(|n| *n = n.saturating_sub(1));
+    }
+}
+
 /// The server's view of the GPU, shared by submissions and running jobs.
-#[derive(Default)]
 pub struct Gpu {
     /// The runner, its own image and the pinned images of the tools that use
     /// the GPU; `None` when there is nothing to check.
     source: Option<(RunnerKind, String, Vec<PinnedImage>)>,
     /// What holds for an image that was not tried.
     untried: GpuInfo,
-    found: Mutex<HashMap<Pinned, (GpuInfo, Instant)>>,
+    found: Arc<Mutex<HashMap<Pinned, (GpuInfo, Instant)>>>,
     checking: Mutex<HashMap<Pinned, Arc<tokio::sync::Mutex<()>>>>,
     recheck_after: Duration,
+    cancel: CancellationToken,
+    probe_name: String,
+    active_probes: tokio::sync::watch::Sender<usize>,
     #[cfg(test)]
     probe: Option<ProbeFn>,
+}
+
+impl Default for Gpu {
+    fn default() -> Self {
+        let (active_probes, _) = tokio::sync::watch::channel(0usize);
+        Self {
+            source: None,
+            untried: GpuInfo::default(),
+            found: Arc::new(Mutex::new(HashMap::new())),
+            checking: Mutex::new(HashMap::new()),
+            recheck_after: Duration::ZERO,
+            cancel: CancellationToken::new(),
+            probe_name: format!("neurodesk-compute-gpu-{}", crate::api::new_job_id()),
+            active_probes,
+            #[cfg(test)]
+            probe: None,
+        }
+    }
 }
 
 impl std::fmt::Debug for Gpu {
@@ -181,10 +245,51 @@ impl Gpu {
             .clone()
     }
 
+    /// A configuration may be reused after shutdown. Give each server its own
+    /// token, cache, locks and container names. The CLI can still interrupt
+    /// startup and wait for cleanup via the parent token and probe counter.
+    pub(crate) fn for_server(&self) -> Self {
+        Self {
+            source: self.source.clone(),
+            untried: self.untried.clone(),
+            recheck_after: self.recheck_after,
+            cancel: self.cancel.child_token(),
+            active_probes: self.active_probes.clone(),
+            #[cfg(test)]
+            probe: self.probe.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// Whether GPU probing has been cancelled for shutdown.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    /// Cancels any in-flight GPU probe and waits boundedly for its cleanup to
+    /// finish.
+    pub async fn shutdown(&self) {
+        self.cancel.cancel();
+        let mut rx = self.active_probes.subscribe();
+        let _ = tokio::time::timeout(
+            detect::REMOVAL + Duration::from_secs(3),
+            rx.wait_for(|&n| n == 0),
+        )
+        .await;
+    }
+
     /// Looks for the GPU in every image, at startup and in `doctor`.
     pub async fn check(&self) {
         for image in self.images() {
-            self.look(image, PATIENT).await;
+            if self.cancel.is_cancelled() {
+                break;
+            }
+            let lock = self.lock_for(image);
+            let guard = lock.lock_owned().await;
+            if self.cancel.is_cancelled() {
+                break;
+            }
+            self.look_locked(image, PATIENT, guard).await;
         }
     }
 
@@ -205,7 +310,7 @@ impl Gpu {
     }
 
     fn container_name(&self, image: Pinned) -> String {
-        let base = detect::test_container();
+        let base = &self.probe_name;
         let Some((_, _, pinned)) = &self.source else {
             return base.to_string();
         };
@@ -223,12 +328,18 @@ impl Gpu {
         if let Some(info) = self.cached_settled(image) {
             return info;
         }
+        if self.cancel.is_cancelled() {
+            return self.info(image);
+        }
         let lock = self.lock_for(image);
-        let _one_at_a_time = lock.lock().await;
+        let guard = lock.lock_owned().await;
         if let Some(info) = self.cached_settled(image) {
             return info;
         }
-        self.look(image, BRIEF).await;
+        if self.cancel.is_cancelled() {
+            return self.info(image);
+        }
+        self.look_locked(image, BRIEF, guard).await;
         self.info(image)
     }
 
@@ -241,22 +352,61 @@ impl Gpu {
         self.found().insert(image, (info, Instant::now()));
     }
 
-    async fn look(&self, image: Pinned, limit: Duration) {
-        #[cfg(test)]
-        if let Some(probe) = &self.probe {
-            let info = probe(image).await;
-            self.found().insert(image, (info, Instant::now()));
+    async fn look_locked(
+        &self,
+        image: Pinned,
+        limit: Duration,
+        guard: tokio::sync::OwnedMutexGuard<()>,
+    ) {
+        if self.cancel.is_cancelled() {
             return;
         }
-        if let Some((runner, own, pinned)) = &self.source {
-            let tool = pinned.iter().find(|(pinned, _)| Some(*pinned) == image);
-            let min_cuda = tool.and_then(|(_, min_cuda)| *min_cuda);
-            let container = self.container_name(image);
-            let info =
-                detect::gpu_for_named(*runner, image.unwrap_or(own), min_cuda, limit, &container)
-                    .await;
-            self.found().insert(image, (info, Instant::now()));
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            let _active = ActiveProbe::enter(&self.active_probes);
+            let _guard = guard;
+            let info = probe(image).await;
+            if !self.cancel.is_cancelled() {
+                self.found().insert(image, (info, Instant::now()));
+            }
+            return;
         }
+        let Some((runner, own, pinned)) = &self.source else {
+            return;
+        };
+        let runner = *runner;
+        let target_image = image.unwrap_or(own).to_string();
+        let tool = pinned.iter().find(|(pinned, _)| Some(*pinned) == image);
+        let min_cuda = tool.and_then(|(_, min_cuda)| *min_cuda);
+        let container = self.container_name(image);
+        let docker_probe = probe_for(image);
+        let cancel = self.cancel.clone();
+        let found = Arc::clone(&self.found);
+        let active = ActiveProbe::enter(&self.active_probes);
+        // Spawn the probe holding its per-image lock and active guard so that
+        // dropping the caller (e.g. a cancelled HTTP request) cannot drop the
+        // probe before its bounded `docker rm --force` cleanup completes.
+        let task = tokio::spawn(async move {
+            let _active = active;
+            let _guard = guard;
+            let info = detect::gpu_for_probe(
+                runner,
+                &target_image,
+                min_cuda,
+                limit,
+                &container,
+                docker_probe,
+                &cancel,
+            )
+            .await;
+            if !cancel.is_cancelled() {
+                found
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(image, (info, Instant::now()));
+            }
+        });
+        let _ = task.await;
     }
 }
 
@@ -347,6 +497,59 @@ mod tests {
             calls_none.load(Ordering::SeqCst),
             1,
             "same-image concurrent checks should coalesce"
+        );
+    }
+
+    #[test]
+    fn old_driver_and_torch_problems_produce_clear_diagnostics() {
+        let toolkit_old = GpuInfo {
+            state: GpuState::Refused("requirement error: unsatisfied condition: cuda>=13.0".into()),
+            name: Some("RTX".into()),
+        };
+        assert!(toolkit_old
+            .problem()
+            .unwrap()
+            .reason
+            .starts_with("The NVIDIA driver is too old"));
+
+        let torch_old = GpuInfo {
+            state: GpuState::Refused(
+                "torch.cuda.is_available() is False (PyTorch CUDA 13.2, requires cuda>=13.0): \
+                 The NVIDIA driver on your system is too old (found version 12080)"
+                    .into(),
+            ),
+            name: Some("RTX".into()),
+        };
+        assert!(torch_old
+            .problem()
+            .unwrap()
+            .reason
+            .starts_with("The NVIDIA driver is too old"));
+
+        let torch_generic = GpuInfo {
+            state: GpuState::Refused(
+                "torch.cuda.is_available() is False (requires cuda>=13.0)".into(),
+            ),
+            name: Some("RTX".into()),
+        };
+        let problem = torch_generic.problem().unwrap();
+        assert!(
+            problem
+                .reason
+                .starts_with("PyTorch cannot use the GPU in this image"),
+            "{problem:?}"
+        );
+
+        assert_eq!(
+            probe_for(Some(crate::tools::histo2mri::IMAGE)),
+            detect::DockerGpuProbe::TorchCuda {
+                python: crate::tools::histo2mri::PYTHON
+            }
+        );
+        assert_eq!(probe_for(None), detect::DockerGpuProbe::NvidiaSmi);
+        assert_eq!(
+            probe_for(Some(crate::tools::sct::IMAGE)),
+            detect::DockerGpuProbe::NvidiaSmi
         );
     }
 }

@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { writeNiftiVolume } from "../../../packages/components/src/file-io/nifti-volume.js";
+import { nii } from "../../../test-utils/analysis-volume.mjs";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
@@ -172,4 +174,91 @@ test.describe("example failure, cancel, retry, and primary replacement", () => {
     await page.locator("#mode").selectOption("b0_dual_echo");
     await expect(page.locator("#unwrapMethod")).toHaveValue("laplacian");
   });
+});
+
+test("field mapping requires acquisition settings and updates the paired echo interval", async ({ page }) => {
+  await page.goto("./");
+  const upload = async (role, name, value, metadata) => {
+    const [scan] = nii([value, value]);
+    const files = [{ name: name + ".nii", mimeType: "application/octet-stream", buffer: Buffer.from(await scan.arrayBuffer()) }];
+    if (metadata) files.push({ name: name + ".json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(metadata)) });
+    await page.locator("#" + role + "Input").setInputFiles(files);
+    await expect(page.locator("#" + role + "Files")).toHaveText(name + ".nii");
+  };
+  await upload("primary", "first", 1000);
+  await upload("secondary", "second", 650);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Nominal excitation flip angle");
+  await upload("primary", "short", 990, { FlipAngle: 55, RepetitionTimeExcitation: 0.018, RepetitionTimeMs: 120 });
+  await expect(page.locator("#secondaryFiles")).toBeHidden();
+  await upload("secondary", "long", 630, { RepetitionTimeExcitation: [0.018, 0.09], RepetitionTime: 0.12 });
+  await expect(page.locator("#tr1Ms")).toHaveValue("18");
+  await expect(page.locator("#tr2Ms")).toHaveValue("90");
+  await expect(page.locator("#nominalFlipDeg")).toHaveValue("55");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Analysis complete");
+  await page.locator("#mode").selectOption("b0_dual_echo");
+  await upload("primary", "echo1", 0.1, { EchoTime: 0.003, MagneticFieldStrength: 1.5 });
+  await expect(page.locator("#secondaryFiles")).toBeHidden();
+  await upload("secondary", "echo2", 0.3, { EchoTime: 0.005 });
+  await expect(page.locator("#deltaTeMs")).toHaveValue("2");
+  await expect(page.locator("#fieldStrengthT")).toHaveValue("1.5");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Analysis complete");
+  const [other] = nii([0.2, 0.2]);
+  await page.evaluate((bytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(bytes)], "echo1.nii"));
+    dataTransfer.items.add(new File([JSON.stringify({ EchoTime: 0.002, MagneticFieldStrength: 1.5 })], "echo1.json"));
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  }, [...new Uint8Array(await other.arrayBuffer())]);
+  await expect(page.locator("#primaryFiles")).toHaveText("echo1.nii");
+  await expect(page.locator("#secondaryFiles")).toBeHidden();
+  await page.locator(".nd-status-undo").click();
+  await expect(page.locator("#secondaryFiles")).toHaveText("echo2.nii");
+  await expect(page.locator("#deltaTeMs")).toHaveValue("2");
+  await expect(page.locator("#fieldStrengthT")).toHaveValue("1.5");
+  await upload("secondary", "later", 0.4, { EchoTime: 0.007 });
+  await expect(page.locator("#deltaTeMs")).toHaveValue("4");
+  await upload("secondary", "unknown", 0.5);
+  await expect(page.locator("#deltaTeMs")).toHaveValue("");
+  await upload("primary", "phasediff", 0.6, { EchoTime1: 0.002, EchoTime2: 0.005, MagneticFieldStrength: 3 });
+  await expect(page.locator("#secondaryFiles")).toBeHidden();
+  await expect(page.locator("#deltaTeMs")).toHaveValue("3");
+  await upload("secondary", "extra", 0.7);
+  await page.locator("#secondaryClear").click();
+  await expect(page.locator("#deltaTeMs")).toHaveValue("3");
+});
+
+test("automation computes a signed B0 map from matched echo sidecars", async ({ page }) => {
+  await page.goto("./");
+  const images = [];
+  for (const [role, echo, phase] of [["primary", 0.003, 0.1], ["secondary", 0.007, 0.1 + 2 * Math.PI * 25 * 0.004]]) {
+    // The whole grid contributes to the unmasked median, including zero voxels.
+    const bytes = writeNiftiVolume({
+      data: new Float32Array(8).fill(phase),
+      dims: [2, 2, 2],
+      affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    });
+    images.push({ role, echo, bytes: [...new Uint8Array(bytes)] });
+  }
+  const runId = await page.evaluate(async (scans) => {
+    const api = window.neurodeskAutomation;
+    for (const { role, echo, bytes } of scans) {
+      await api.adopt(role, [
+        new File([new Uint8Array(bytes)], role + ".nii"),
+        new File([JSON.stringify({ EchoTime: echo, MagneticFieldStrength: 1.5 })], role + ".json"),
+      ]);
+    }
+    return (await api.dispatch("start", {
+      operation: "analyze",
+      parameters: { mode: "b0_dual_echo", phaseUnits: "radians", unwrapMethod: "none", smoothingFwhmMm: 0 },
+    })).runId;
+  }, images);
+  await page.waitForFunction(() => !window.neurodeskAutomation.running());
+  const result = await page.evaluate((id) => window.neurodeskAutomation.dispatch("snapshot", { runId: id }), runId);
+  expect(result.state, result.error?.message).toBe("succeeded");
+  expect(result.report.provenance.parameters.deltaTeMs).toBe(4);
+  expect(result.report.provenance.parameters.fieldStrengthT).toBe(1.5);
+  expect(result.report.provenance.summary.primaryMedian).toBeCloseTo(25, 3);
 });

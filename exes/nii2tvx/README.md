@@ -16,7 +16,16 @@ By identifying which fiber bundles are intersected by lesions, it highlights lik
 Upstream is [neurolabusc/nii2tvx](https://github.com/neurolabusc/nii2tvx); this is the copy
 the Neurodesk catalog builds from. The browser app `apps/disconnectome` runs the same query
 core compiled to WebAssembly, so a lesion analysed in the browser and one analysed here
-produce the same numbers.
+produce the same numbers for binary masks.
+
+The native tool reads little- and big-endian NIfTI-1 masks with signed or unsigned
+8-, 16- or 32-bit integers and 32- or 64-bit floats. After NIfTI scaling, values
+above 0.5 count as lesions, matching Disconnectome's probability-map threshold.
+It warns when thresholding fractional values or ignoring non-finite background.
+Use a binary mask or a probability map on the atlas grid.
+
+Use Emscripten 4.0.15 on Linux with `make -C packages/nii2tvx wasm` from the
+repository root to reproduce the committed module and loader.
 
 ```bash
 cd exes/nii2tvx

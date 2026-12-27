@@ -233,7 +233,7 @@ test("multi-echo stacking prefills echoSpacingMs for uniform echoes and switches
       },
     };
     const f1 = new File([makeNiftiBytes([3, 3, 2], 80)], "fa3.nii");
-    const j1 = new File([JSON.stringify({ SeriesNumber: 1, FlipAngle: 3, RepetitionTime: 0.008 })], "fa3.json");
+    const j1 = new File([JSON.stringify({ SeriesNumber: 1, FlipAngle: 3, RepetitionTimeExcitation: 0.008, RepetitionTime: 0.12 })], "fa3.json");
     const f2 = new File([makeNiftiBytes([3, 3, 2], 40)], "fa15.nii");
     const j2 = new File([JSON.stringify({ SeriesNumber: 1, FlipAngle: 15, RepetitionTime: 0.008 })], "fa15.json");
     const toolbar = window.document.createElement("div");

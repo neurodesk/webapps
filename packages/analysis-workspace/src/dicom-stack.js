@@ -290,7 +290,7 @@ export async function stackMultiContrastVolumes(niftis, sidecars, { role = "imag
   const file = new File([buffer], outName, { type: "application/octet-stream" });
   const values = orderedEntries.map((entry) => Number((entry.sidecar[spec.key] * spec.scale).toPrecision(6)));
   const trValues = orderedEntries
-    .map((entry) => entry.sidecar?.RepetitionTime)
+    .map((entry) => entry.sidecar?.RepetitionTimeExcitation ?? entry.sidecar?.RepetitionTime)
     .filter((v) => typeof v === "number" && Number.isFinite(v) && v > 0);
   const trMs =
     trValues.length === orderedEntries.length && Math.max(...trValues) - Math.min(...trValues) <= 1e-4

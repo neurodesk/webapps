@@ -174,6 +174,14 @@ test('missing or empty concept_ancestor warns across cohort, table1, diagnostics
   assert.match(cbNoAnc.note, /concept_ancestor table is missing/i);
   const cbEmptyAnc = buildOmopCohort(emptyAncBundle, { entryDomain: 'condition_occurrence', entryConceptIds: '316139', includeDescendants: true });
   assert.ok(cbEmptyAnc.details.warnings.some(w => /concept_ancestor table is empty/i.test(w)));
+  const malformed = await loadOmopFiles([
+    ...makeBaseTables({ includeConceptAncestor: false }),
+    makeFile('CONDITION_OCCURRENCE.csv', condCsv),
+    makeFile('CONCEPT_ANCESTOR.csv', 'ancestor_id,descendant_id\n316139,4229440'),
+  ]);
+  const cbMalformed = buildOmopCohort(malformed, { entryDomain: 'condition_occurrence', entryConceptIds: '316139', includeDescendants: true });
+  assert.equal(cbMalformed.count, 1);
+  assert.match(cbMalformed.note, /missing ancestor_concept_id or descendant_concept_id columns/);
   const cbFull = buildOmopCohort(fullAncBundle, { entryDomain: 'condition_occurrence', entryConceptIds: '316139', includeDescendants: true });
   assert.equal(cbFull.count, 2, 'Normal control expands descendant 4229440');
   assert.equal(cbFull.details.warnings.length, 0);

@@ -71,7 +71,7 @@ export function renderSuperimposeReport(container, run) {
   lead.textContent =
     `${registration.label} · θ ${fmtNum(registration.rotationDeg, 2, true)}° · ` +
     `RMS ${fmtNum(registration.rms, 3)} ${registration.unit} · ` +
-    `Scale T2→T1 ${registration.scaleRatio.toFixed(3)}× · ` +
+    (calibration.anisotropic ? "" : `Scale T2→T1 ${registration.scaleRatio.toFixed(3)}× · `) +
     `Facing ${analysis.facing} · ${calibration.note}`;
   stack.append(lead);
 
@@ -87,12 +87,14 @@ export function renderSuperimposeReport(container, run) {
       { cells: ["Translation (tx, ty)", `${fmtNum(registration.tx, 2, true)}, ${fmtNum(registration.ty, 2, true)} ${registration.unit}`, `${fmtNum(registration.txPx, 2, true)}, ${fmtNum(registration.tyPx, 2, true)} px`] },
       {
         cells: [
-          calibration.anisotropic ? "Axis scale ratios (X / Y)" : "Isotropic scale ratio",
+          calibration.anisotropic ? "Axis scale ratios (X / Y) before rotation" : "Isotropic scale ratio",
           calibration.anisotropic && Number.isFinite(registration.scaleX) && Number.isFinite(registration.scaleY)
             ? `${registration.scaleX.toFixed(4)}× / ${registration.scaleY.toFixed(4)}×`
             : `${registration.scaleRatio.toFixed(4)}×`,
           calibration.anisotropic
-            ? calibration.note
+            ? calibration.calibrated
+              ? "T2 column and row spacing divided by T1 column spacing"
+              : "T2 pixel aspect correction only (uncalibrated)"
             : calibration.calibrated
               ? `T1 ${calibration.pxPerMmT1.toFixed(2)} / T2 ${calibration.pxPerMmT2.toFixed(2)} px/mm`
               : "Uncalibrated (1:1 px)",

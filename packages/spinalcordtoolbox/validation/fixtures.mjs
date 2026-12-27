@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fetchBytesWithRetry } from '@neurodesk/webapp-components/fetch';
 
 const HF = 'https://huggingface.co/datasets/sbollmann/sct-webapp-data/resolve/9ed55d734edbd3b4dcd2da298ab49ce277c1bc4e';
 const SCT_TESTING_DATA = 'https://raw.githubusercontent.com/spinalcordtoolbox/sct_testing_data/af4c7e8783c9dcf8bcfc6c53b190af46260bb875';
@@ -50,9 +51,7 @@ export async function pinnedFile({ url, sha256: expected }) {
   const path = join(directory, url.split('/').pop());
   const cached = await readFile(path).catch(() => null);
   if (cached && sha256(cached) === expected) return path;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const bytes = await fetchBytesWithRetry(url, {}, { retryTransient: true });
   if (sha256(bytes) !== expected) throw new Error(`${url} failed SHA-256 verification`);
   await mkdir(directory, { recursive: true });
   const partial = `${path}.${process.pid}.partial`;

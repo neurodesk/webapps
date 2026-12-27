@@ -16,7 +16,7 @@ export async function analyze(inputs, { reference }) {
   const regions = regionsOf(grid, effectiveMask);
   const denominator = regions.find((r) => r.id === reference)?.mean;
   if (!(denominator > 0)) throw new Error("Select a reference label with positive mean uptake.");
-  const rows = regions.map((r) => [r.id, r.n, r.mm3, r.mean, r.mean / denominator, r.sd / denominator]);
+  const rows = regions.map((r) => [r.id, r.n, r.mm3, r.mean, r.mean / denominator, r.sd / denominator, "population"]);
   const warnings = volumeWarnings([grid, mask]);
   const suvr = new Float32Array(grid.data.length);
   for (let i = 0; i < suvr.length; i++) {
@@ -27,7 +27,7 @@ export async function analyze(inputs, { reference }) {
     tables: {
       metrics: table(
         "Regional uptake",
-        ["label", "voxels", "mm3", "mean_uptake", "mean_suvr", "sd_suvr"],
+        ["label", "voxels", "mm3", "mean_uptake", "mean_suvr", "sd_suvr", "sd_definition"],
         rows
       ),
     },

@@ -14,7 +14,8 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
           "description": "Primary scan (AFI TR1/4D, DAM alpha/4D, Bloch-Siegert +omega/diff, or B0 phase/phasediff)",
           "minimum": 1,
@@ -24,7 +25,8 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
           "description": "Second volume (AFI TR2, DAM 2*alpha, Bloch-Siegert -omega, or B0 echo-2 phase)",
           "minimum": 0,
@@ -65,21 +67,18 @@
         },
         "nominalFlipDeg": {
           "type": "number",
-          "default": 60,
           "minimum": 5,
           "maximum": 175,
           "description": "Nominal excitation flip angle in degrees (AFI / DAM)"
         },
         "tr1Ms": {
           "type": "number",
-          "default": 20,
           "minimum": 0.5,
           "maximum": 5000,
           "description": "AFI short repetition time TR1 (ms)"
         },
         "tr2Ms": {
           "type": "number",
-          "default": 100,
           "minimum": 1,
           "maximum": 10000,
           "description": "AFI long repetition time TR2 (ms, must exceed TR1)"
@@ -118,14 +117,12 @@
         },
         "deltaTeMs": {
           "type": "number",
-          "default": 2.46,
           "minimum": 0.05,
           "maximum": 100,
           "description": "Dual-echo time difference deltaTE = TE2 - TE1 (ms)"
         },
         "fieldStrengthT": {
           "type": "number",
-          "default": 3,
           "minimum": 0.05,
           "maximum": 21,
           "description": "Static field strength B0 in Tesla for Hz-to-ppm conversion"

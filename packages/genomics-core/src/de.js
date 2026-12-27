@@ -407,37 +407,22 @@ function parseCountMatrix(text, designSampleSet = null) {
 
   // Vote across up to 50 valid data rows (continuing past leading sparse/NA rows) to distinguish
   // standard (N+1 headers) vs R-style (N sample headers) and disambiguate using design sample IDs.
-  let stdVotes = 0;
-  let rStyleVotes = 0;
-  let trailingDelimVotes = 0;
-
-  for (let r = 1; r < lines.length && (stdVotes + rStyleVotes) < 50; r++) {
+  const widthRows = [];
+  let hadTrailingDelimiter = false;
+  for (let r = 1; r < lines.length && widthRows.length < 50; r++) {
     const cols = splitDelimited(lines[r], sep);
-    if (cols.length < 2 || !cols[0] || SUMMARY_ROW_RE.test(cols[0])) continue;
-    if (cols.length === trimmedHeaders.length + 1 && cols[cols.length - 1] === '') {
-      // Single trailing empty cell on a standard-width row (e.g. Excel trailing tab)
-      const withoutTail = cols.slice(0, -1);
-      if (trimmedHeaders.length >= 3 && hasAtLeastTwoCountCells(withoutTail.slice(1), decimalComma)) {
-        stdVotes += 1;
-        trailingDelimVotes += 1;
-        continue;
-      }
-    }
-    if (cols.length === trimmedHeaders.length + 2 && cols[cols.length - 1] === '') {
-      const withoutTail = cols.slice(0, -1);
-      if (trimmedHeaders.length >= 2 && hasAtLeastTwoCountCells(withoutTail.slice(1), decimalComma)) {
-        rStyleVotes += 1;
-        trailingDelimVotes += 1;
-        continue;
-      }
-    }
-    if (cols.length === trimmedHeaders.length + 1 && trimmedHeaders.length >= 2 && hasAtLeastTwoCountCells(cols.slice(1), decimalComma)) {
-      rStyleVotes += 1;
-    } else if (cols.length === trimmedHeaders.length && trimmedHeaders.length >= 3 && hasAtLeastTwoCountCells(cols.slice(1), decimalComma)) {
-      stdVotes += 1;
-    }
+    if (!cols[0] || SUMMARY_ROW_RE.test(cols[0])) continue;
+    const trailing = cols.length > trimmedHeaders.length && cols.at(-1) === '';
+    if (trailing) cols.pop();
+    if (cols.length < trimmedHeaders.length || cols.length > trimmedHeaders.length + 1) continue;
+    if (!hasAtLeastTwoCountCells(cols.slice(1), decimalComma)) continue;
+    widthRows.push({ count: cols.length, lastNonEmpty: cols.at(-1) !== '' });
+    if (trailing) hadTrailingDelimiter = true;
   }
-
+  // A design sample can disambiguate mixed widths when some count rows are short.
+  const { counts: widths } = detectRStyleHeader(trimmedHeaders, widthRows);
+  const stdVotes = widths.exact;
+  const rStyleVotes = widths.extraNonEmpty + widths.extraTrailingEmpty;
   let candidateNames = null;
   const firstHeaderIsDesignSample = Boolean(designSampleSet && trimmedHeaders.length >= 2 && designSampleSet.has(trimmedHeaders[0]));
   if (firstHeaderIsDesignSample && rStyleVotes > 0) {
@@ -562,7 +547,8 @@ function parseCountMatrix(text, designSampleSet = null) {
     skippedMalformed,
     skippedSummary,
     droppedColumns,
-    hadTrailingDelimiter: trailingDelimVotes > 0,
+    hadTrailingDelimiter,
+    rStyleShifted: candidateNames === trimmedHeaders,
   };
 }
 
@@ -595,6 +581,9 @@ export async function analyzeDifferentialExpression(countsSource, designSource, 
   const designSampleSet = new Set(design.rows.map((r) => r.sample));
   const mat = parseCountMatrix(countsText, designSampleSet);
   const warnings = [...(design.warnings ?? [])];
+  if (mat.rStyleShifted) {
+    warnings.push('Detected R-style header in count matrix; used column 1 for gene names.');
+  }
   if (mat.droppedColumns?.length > 0) {
     warnings.push(`Excluded non-numeric or annotation column(s) from count matrix: ${mat.droppedColumns.join(', ')}.`);
   }

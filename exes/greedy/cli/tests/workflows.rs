@@ -54,6 +54,45 @@ fn help_and_version_are_available() {
 }
 
 #[test]
+fn reslice_warns_when_itk_discards_the_sform() {
+    let dir = env::temp_dir().join(format!("greedy-rs-forms-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut bytes = encode_image(&image(), false).unwrap();
+    // Identity qform, with a competing aligned-space sform in the second run.
+    bytes[252..254].copy_from_slice(&1i16.to_le_bytes());
+    bytes[254..256].copy_from_slice(&2i16.to_le_bytes());
+    fs::write(dir.join("id.mat"), "1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n").unwrap();
+    for (offset, warn) in [(0.0f32, false), (12.0, true)] {
+        bytes[280..284].copy_from_slice(&1.0f32.to_le_bytes());
+        bytes[300..304].copy_from_slice(&1.0f32.to_le_bytes());
+        bytes[292..296].copy_from_slice(&offset.to_le_bytes());
+        fs::write(dir.join("input.nii"), &bytes).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_greedy-rs"))
+            .current_dir(&dir)
+            .args([
+                "-d",
+                "3",
+                "-rf",
+                "input.nii",
+                "-rm",
+                "input.nii",
+                "out.nii",
+                "-r",
+                "id.mat",
+            ])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(result.status.success(), "{stderr}");
+        assert_eq!(stderr.contains("using qform"), warn, "{stderr}");
+        let out = decode_image(&fs::read(dir.join("out.nii")).unwrap()).unwrap();
+        assert_eq!(out.grid.lps_from_voxel.0[0][3], 0.0);
+        assert_eq!(out.data, image().data);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn affine_svf_and_reslice_workflow() {
     let directory = env::temp_dir().join(format!("greedy-rs-cli-test-{}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);

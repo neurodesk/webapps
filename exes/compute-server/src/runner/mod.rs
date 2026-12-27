@@ -52,6 +52,9 @@ pub enum RunOutcome {
         /// Human-readable message.
         message: String,
     },
+    /// Process or container termination could not be confirmed; the workload
+    /// may still be running.
+    TerminationUnconfirmed(String),
     /// The server is stopping and left the job to its scheduler.
     Detached,
 }
@@ -76,6 +79,12 @@ pub enum RunnerEvent {
         state: String,
         /// Why it waits (`Priority`).
         reason: Option<String>,
+    },
+    /// The scheduler finished tracking the job. Commit this state together
+    /// with the tool outcome after draining the log and collecting outputs.
+    SchedulerEnded {
+        /// Terminal state reported by the scheduler.
+        state: String,
     },
     /// The tool started executing.
     Running {
@@ -234,6 +243,19 @@ pub trait Runner: Send + Sync {
         process::reconcile(self.kind(), job_id)?;
         Ok(Recovery::Interrupted)
     }
+    /// Confirms that an explicitly cancelled local job has stopped. Docker
+    /// also watches for a create request that has not reached the daemon yet.
+    fn recover_cancelled(&self, job_id: &str) -> io::Result<()> {
+        self.recover(job_id, false).map(|_| ())
+    }
+    /// Cleans up bounded runner-scoped leftovers recorded in this server's
+    /// data directory (for example, late-created Docker containers after a
+    /// not-found cancellation).
+    fn recover_pending(&self) -> io::Result<()> {
+        Ok(())
+    }
+    /// Starts any background cleanup tasks scheduled by [`Runner::recover_pending`].
+    fn start_pending_cleanup(&self, _stop: CancellationToken) {}
     /// Whether jobs outlive the server: shutdown detaches instead of cancelling.
     fn detaches(&self) -> bool {
         false
@@ -247,10 +269,10 @@ pub trait Runner: Send + Sync {
 /// Builds the runner selected by the configuration.
 pub fn build(config: &ServeConfig) -> io::Result<Arc<dyn Runner>> {
     Ok(match config.runner {
-        RunnerKind::Docker => Arc::new(docker::DockerRunner {
-            image: config.image.clone(),
-            data_dir: config.data_dir.clone(),
-        }),
+        RunnerKind::Docker => Arc::new(docker::DockerRunner::new(
+            config.image.clone(),
+            config.data_dir.clone(),
+        )),
         RunnerKind::Apptainer => Arc::new(apptainer::ApptainerRunner {
             image: PathBuf::from(&config.image),
             data_dir: config.data_dir.clone(),

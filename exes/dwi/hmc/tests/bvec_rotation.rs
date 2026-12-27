@@ -117,7 +117,7 @@ fn check_b0_columns(case: &Case, g: &HmcGradients, decimals: usize) {
 #[test]
 fn nifreeze_matches_upstream() {
     for case in cases() {
-        let rule = BvecRule::NiFreeze {
+        let rule = BvecRule::NiFreezeUpstream {
             image_affine: case.image_affine,
         };
         let g = rotate_gradients(&rule, &case.bvals, &case.bvecs, &case.transforms).unwrap();
@@ -192,7 +192,7 @@ fn shoreline_matches_upstream() {
 #[test]
 fn rules_split_the_edge_table_differently() {
     let case = cases().into_iter().find(|c| c.name == "edges").unwrap();
-    let rule = BvecRule::NiFreeze {
+    let rule = BvecRule::NiFreezeUpstream {
         image_affine: case.image_affine,
     };
     let nf = rotate_gradients(&rule, &case.bvals, &case.bvecs, &case.transforms).unwrap();

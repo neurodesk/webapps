@@ -47,14 +47,14 @@ fn rgi2(gx: &[f64], gy: &[f64], mat: &Array2<f64>, qx: f64, qy: f64, fill: f64) 
 
 /// T1(B1, UNI) lookup — returns `(B1_vector, MP2RAGE_vector, T1matrix)`.
 /// Port of `_build_mp2rage_t1_lookup`.
-pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> (Vec<f64>, Vec<f64>, Array2<f64>) {
+pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> Result<(Vec<f64>, Vec<f64>, Array2<f64>), String> {
     let b1_vector = arange(0.005, 1.9 + 1e-9, 0.05);
     let t1_vector = arange(0.5, 5.2 + 1e-9, 0.05);
     let mp2rage_vector = linspace(-0.5, 0.5, 100);
     let mut t1matrix = Array2::<f64>::zeros((b1_vector.len(), mp2rage_vector.len()));
     for (k, &b1) in b1_vector.iter().enumerate() {
         let flip = (p.flip.0 * b1, p.flip.1 * b1);
-        let (i, t) = mp2rage_lookuptable(p.tr, p.tis, flip, p.nz, p.flash_tr, p.inv_eff);
+        let (i, t) = mp2rage_lookuptable(p.tr, p.tis, flip, p.nz, p.flash_tr, p.inv_eff)?;
         let row_i = np_interp_vec(&t1_vector, &t, &i, f64::NAN, f64::NAN);
         let mut t1row = pchip_safe(&row_i, &t1_vector, &mp2rage_vector);
         for v in t1row.iter_mut() {
@@ -66,7 +66,7 @@ pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> (Vec<f64>, Vec<f64>, Array2
             t1matrix[[k, c]] = val;
         }
     }
-    (b1_vector, mp2rage_vector, t1matrix)
+    Ok((b1_vector, mp2rage_vector, t1matrix))
 }
 
 /// SA2RAGE ratio -> B1 lookup — returns `(T1_vector, Sa2RAGE_vector, B1matrix)`.
@@ -108,13 +108,13 @@ pub struct CorrResult {
 }
 
 /// Forward map T1[s] -> corrected UNI (0..4095), shared by both correctors.
-fn corrected_uni(t1temp: &Array3<f64>, p: &Mp2rageParams) -> Array3<f64> {
-    let (i, t) = mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff);
-    t1temp.mapv(|t1| {
+fn corrected_uni(t1temp: &Array3<f64>, p: &Mp2rageParams) -> Result<Array3<f64>, String> {
+    let (i, t) = mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff)?;
+    Ok(t1temp.mapv(|t1| {
         let v = np_interp(t1, &t, &i, f64::NAN, f64::NAN);
         let v = if v.is_nan() { -0.5 } else { v };
         round_half_even(4095.0 * (v + 0.5))
-    })
+    }))
 }
 
 /// Iterative B1-corrected T1 (port of `t1b1_correct`).
@@ -125,12 +125,12 @@ pub fn t1b1_correct(
     sa: &Sa2rageParams,
     brain: &Array3<bool>,
     n_iter: usize,
-) -> CorrResult {
+) -> Result<CorrResult, String> {
     let dim = uni.dim();
     let mp2rage_img = uni.mapv(|v| v / 4095.0 - 0.5);
     let mp_min = mp2rage_img.iter().copied().fold(f64::INFINITY, f64::min);
 
-    let (b1_vector, mp2rage_vector, t1matrix) = build_mp2rage_t1_lookup(mp);
+    let (b1_vector, mp2rage_vector, t1matrix) = build_mp2rage_t1_lookup(mp)?;
     let (t1_vector, sa_vector, b1matrix) = build_sa2rage_b1_lookup(sa, &b1_vector);
 
     // active voxels: brain & ratio!=0 & not at the UNI floor
@@ -170,12 +170,12 @@ pub fn t1b1_correct(
         }
     }
 
-    let uni_corr = corrected_uni(&t1temp, mp);
-    CorrResult {
+    let uni_corr = corrected_uni(&t1temp, mp)?;
+    Ok(CorrResult {
         t1_ms: t1temp.mapv(|v| v * 1000.0),
         b1: b1temp,
         uni_corr,
-    }
+    })
 }
 
 /// Direct B1-corrected T1 from a known relative B1 map (port of
@@ -185,11 +185,11 @@ pub fn t1b1_correct_with_b1map(
     b1_rel: &Array3<f64>,
     mp: &Mp2rageParams,
     brain: &Array3<bool>,
-) -> CorrResult {
+) -> Result<CorrResult, String> {
     let dim = uni.dim();
     let mp2rage_img = uni.mapv(|v| v / 4095.0 - 0.5);
     let mp_min = mp2rage_img.iter().copied().fold(f64::INFINITY, f64::min);
-    let (b1_vector, mp2rage_vector, t1matrix) = build_mp2rage_t1_lookup(mp);
+    let (b1_vector, mp2rage_vector, t1matrix) = build_mp2rage_t1_lookup(mp)?;
 
     let mut t1temp = Array3::<f64>::zeros(dim);
     for (idx, &b1) in b1_rel.indexed_iter() {
@@ -203,10 +203,10 @@ pub fn t1b1_correct_with_b1map(
         }
         t1temp[idx] = t;
     }
-    let uni_corr = corrected_uni(&t1temp, mp);
-    CorrResult {
+    let uni_corr = corrected_uni(&t1temp, mp)?;
+    Ok(CorrResult {
         t1_ms: t1temp.mapv(|v| v * 1000.0),
         b1: b1_rel.mapv(|v| if v.is_nan() { 0.0 } else { v }),
         uni_corr,
-    }
+    })
 }

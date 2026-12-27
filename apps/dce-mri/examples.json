@@ -36,8 +36,6 @@
         "skipFrames": 1,
         "baselineFrames": 6,
         "baselineFloor": 10,
-        "trMs": 4,
-        "flipAngleDeg": 14,
         "t10Ms": 1500,
         "relaxivity": 3.7,
         "aifSource": "parker",

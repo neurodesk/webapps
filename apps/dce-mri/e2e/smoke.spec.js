@@ -2,6 +2,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { nii } from "../../../test-utils/analysis-volume.mjs";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
@@ -51,7 +52,10 @@ test("switches models, hides irrelevant settings, and runs with optional mask cl
 
   // Switch to SPGR with illustrative 3 ms RF spacing and verify Patlak & ExtendedTofts produce calibrated maps
   await page.locator("#signalMode").selectOption("spgr");
+  await expect(page.locator("#trMs")).toHaveValue("");
+  await expect(page.locator("#flipAngleDeg")).toHaveValue("");
   await page.locator("#trMs").fill("3");
+  await page.locator("#flipAngleDeg").fill("14");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Analysis complete", { timeout: 120000 });
   await expect(page.locator('#resultList [data-stage="ktrans"]')).toHaveCount(1);
@@ -75,4 +79,28 @@ test("switches models, hides irrelevant settings, and runs with optional mask cl
   await expect(page.locator("#dceFiles")).toBeVisible();
   await expect(page.locator("#timingFiles")).toBeVisible();
   await expect(page.locator("#runButton")).toBeEnabled();
+});
+
+test("SPGR accepts excitation spacing but never substitutes the partition period", async ({ page }) => {
+  await page.goto("./");
+  const [scan] = nii([120, 150]);
+  const buffer = Buffer.from(await scan.arrayBuffer());
+  const upload = (name, metadata) => page.locator("#dceInput").setInputFiles([
+    { name: name + ".nii", mimeType: "application/octet-stream", buffer },
+    { name: name + ".json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(metadata)) },
+  ]);
+  await upload("series", { RepetitionTimeExcitation: 0.005, RepetitionTime: 0.15, FlipAngle: 12 });
+  await expect(page.locator("#trMs")).toHaveValue("5");
+  await expect(page.locator("#flipAngleDeg")).toHaveValue("12");
+  await upload("replacement", { RepetitionTime: 0.15 });
+  await expect(page.locator("#trMs")).toHaveValue("");
+  await expect(page.locator("#flipAngleDeg")).toHaveValue("");
+  await page.locator("#timingInput").setInputFiles({
+    name: "timing.csv", mimeType: "text/csv", buffer: Buffer.from("time_s\n0\n5\n"),
+  });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("RF excitation spacing");
+  await page.locator("#trMs").fill("5");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Flip angle");
 });

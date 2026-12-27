@@ -97,7 +97,7 @@ pub fn mp2rage_lookuptable(
     nz: (f64, f64),
     flash_tr: f64,
     inv_eff: f64,
-) -> (Vec<f64>, Vec<f64>) {
+) -> Result<(Vec<f64>, Vec<f64>), String> {
     let t1vec = arange(0.05, 5.0 + 1e-9, 0.05);
     let (s1, s2) = mprage_signal(tr, tis, nz, flash_tr, flip, &t1vec, inv_eff);
     let intensity: Vec<f64> = (0..t1vec.len())
@@ -105,12 +105,15 @@ pub fn mp2rage_lookuptable(
         .collect();
     let minindex = argmax(&intensity);
     let maxindex = argmin(&intensity);
+    if minindex >= maxindex || intensity.iter().any(|v| !v.is_finite()) {
+        return Err("The MP2RAGE T1 lookup table has no usable falling branch. Check the flip angles, inversion efficiency and timing.".into());
+    }
     let mut i_branch = intensity[minindex..=maxindex].to_vec();
     let t_branch = t1vec[minindex..=maxindex].to_vec();
     let n = i_branch.len();
     i_branch[0] = 0.5;
     i_branch[n - 1] = -0.5;
-    (i_branch, t_branch)
+    Ok((i_branch, t_branch))
 }
 
 /// SA2RAGE ratio lookup — returns `(B1vector, intensity=S1/S2)`.
@@ -135,8 +138,8 @@ pub fn sa2rage_lookuptable(
 
 /// Uncorrected T1 [s] from a UNI image (port of `t1_from_uni`).
 /// `uni` is flattened; the caller reshapes. NaNs (out of range) become 0.
-pub fn t1_from_uni(uni: &[f64], p: &Mp2rageParams) -> Vec<f64> {
-    let (i_branch, t_branch) = mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff);
+pub fn t1_from_uni(uni: &[f64], p: &Mp2rageParams) -> Result<Vec<f64>, String> {
+    let (i_branch, t_branch) = mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff)?;
     let maxabs = uni.iter().fold(0.0f64, |m, &v| m.max(v.abs()));
     let scaled: Vec<f64> = if maxabs > 1.0 {
         uni.iter().map(|&v| -0.5 + v / 4095.0).collect()
@@ -149,7 +152,7 @@ pub fn t1_from_uni(uni: &[f64], p: &Mp2rageParams) -> Vec<f64> {
             *v = 0.0;
         }
     }
-    t1
+    Ok(t1)
 }
 
 /// `np.interp(query, xp, fp)` re-exported for callers that need the ascending form.

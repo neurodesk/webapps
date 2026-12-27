@@ -615,3 +615,18 @@ test('parseDelimited handles semicolon and pipe delimiters directly while keepin
   assert.deepEqual(pipe.columns, ['person_id', 'gender_concept_id', 'year_of_birth']);
   assert.deepEqual(pipe.rows[0], ['1', '8532', '1970']);
 });
+
+test('mixed slash orders stay local and ambiguous columns warn when borrowing the bundle order', async () => {
+  const visits = makeFile('visit_occurrence.csv', 'visit_occurrence_id,visit_start_date\n1,25/03/2022');
+  const notes = makeFile('note.csv', 'note_id,note_date\n1,03/04/2022');
+  const mixed = await loadOmopFiles([visits, notes, makeFile('death.csv', 'person_id,death_date\n1,12/31/2022')]);
+  assert.equal(mixed.tables.visit_occurrence.rows[0][1], '2022-03-25');
+  assert.equal(mixed.tables.death.rows[0][1], '2022-12-31');
+  assert.equal(mixed.tables.note.rows[0][1], '03/04/2022');
+  assert.match(mixed.warnings.join('\n'), /Ambiguous non-ISO dates .*note\.note_date/);
+
+  const inferred = await loadOmopFiles([visits, notes]);
+  assert.equal(inferred.tables.note.rows[0][1], '2022-04-03');
+  assert.match(inferred.warnings.join('\n'), /assumed D\/M\/YYYY .*note\.note_date.*other columns/i);
+  assert.doesNotMatch(inferred.warnings.join('\n'), /03\/04\/2022/);
+});

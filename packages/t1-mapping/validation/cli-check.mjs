@@ -68,6 +68,25 @@ try {
 
   const outVfa = join(work, 'out-vfa');
   const repVfa = join(work, 'rep-vfa.json');
+  const fromMetadata = () => spawnSync(
+    command[0],
+    [...command.slice(1), vfaPath, outVfa, '--mode', 'vfa', '--tr', '0', '--flip-angles', 'auto', '--report', repVfa],
+    { encoding: 'utf8' },
+  );
+  const sidecar = join(work, 'vfa_phantom.json');
+  for (const timing of [{}, { RepetitionTimeExcitation: 28, RepetitionTime: 0.015 }]) {
+    await writeFile(sidecar, JSON.stringify({ FlipAngles: fas, ...timing }));
+    const missing = fromMetadata();
+    check(missing.status !== 0 && /--tr/.test(missing.stderr), 'VFA rejects missing or out-of-range TR');
+  }
+  await writeFile(sidecar, JSON.stringify({ FlipAngle: fas, RepetitionTimeExcitation: 0.015 }));
+  const auto = fromMetadata();
+  check(auto.status === 0, 'VFA reads per-frame flip angles and excitation TR from JSON');
+  if (auto.status === 0) {
+    const rep = JSON.parse(await readFile(repVfa, 'utf8'));
+    const map = rep.artifacts.find((a) => a.role === 't1_ms');
+    check(Math.abs(readNifti4d(await readFile(map.path)).data[0] - trueT1) < 2, 'sidecar TR recovers 1200 ms');
+  }
   const run = spawnSync(
     command[0],
     [...command.slice(1), vfaPath, outVfa, '--mode', 'vfa', '--tr', '15', '--flip-angles', '4,10,20,30', '--report', repVfa],

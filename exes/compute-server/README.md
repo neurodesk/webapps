@@ -76,11 +76,10 @@ tools:
 | 1 | No tool is ready, no runner is usable, or `serve` would refuse the flags. |
 
 A host set up for one tool therefore passes. Read the tool's own line to find out
-about a particular one. `doctor` does not look inside images and starts no job. With
-Docker it may start a container that runs `nvidia-smi` and exits, once for each image
-that uses the GPU. With Apptainer it runs `true` in the image. For a Slurm cluster it
-checks only the flags, the Slurm commands and that the image exists; use `check-slurm`
-for the rest.
+about a particular one. `doctor` starts no scientific job. With Docker it may run a
+short GPU check in each image that uses the GPU. With Apptainer it runs `true`
+in the image. For a Slurm cluster it checks only the flags, the Slurm commands
+and that the image exists. Use `check-slurm` for the rest.
 
 ## Using it from a browser
 
@@ -144,12 +143,14 @@ the certificate governs host names, so this host list is not applied.
 
 NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/).
-`docker run --gpus all` must work. When the server starts, it tries that with
-`nvidia-smi` in the image of each tool that uses the GPU, because one image can need a
-newer driver than another. The result for each tool is one of three:
+`docker run --gpus all` must work. At startup the server checks each image
+separately because their driver requirements can differ. It runs `nvidia-smi`
+for NeSVoR and checks CUDA with PyTorch for Histology to MRI. Each check has
+three possible outcomes.
 
 - **The GPU works.** Jobs run on it.
-- **Jobs cannot use one**: this host has none, or Docker refused to pass it on. NeSVoR
+- **Jobs cannot use one.** The host has no GPU, Docker refused access, or the
+  image cannot use the GPU. NeSVoR
   jobs are refused at submission with a message that quotes the error; Spinal Cord
   Toolbox and Histology to MRI jobs run on the CPU. The next submission after ten
   seconds checks again, so you need not restart the server after a repair.
@@ -158,11 +159,12 @@ newer driver than another. The result for each tool is one of three:
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
 
-Histology to MRI needs NVIDIA driver 580 or newer (CUDA 13), because of the PyTorch
-version in its image. With an older driver its jobs run on the CPU, and `doctor`, the
-app and the job log say so. When the Container Toolkit passes the GPU in a CDI mode instead of its hook
-for `--gpus`, nothing checks this: the jobs still run on the CPU, but `doctor` names the
-GPU. Check there that `nvidia-smi` on the host shows driver 580 or newer.
+Histology to MRI needs NVIDIA driver 580 or newer for CUDA 13. In CDI mode the
+NVIDIA Container Toolkit can expose a GPU to `nvidia-smi` even when PyTorch
+cannot use it. The server checks `torch.cuda.is_available()` in the pinned image.
+If it returns false, Histology to MRI runs on the CPU. Check the driver version
+with `nvidia-smi` on the host and run `neurodesk-compute doctor --runner docker`
+after updating the driver.
 
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete
@@ -229,10 +231,26 @@ Unfinished upload directories are removed after an interrupted request or at sta
 
 `POST /jobs/{id}/cancel` requests cancellation. A running job remains `cancelling`
 until its process exits; `DELETE /jobs/{id}` accepts only terminal jobs. A job can
-also be cancelled while Docker is still downloading its image. When Docker does not
-confirm within 20 seconds that the container is gone, restart the server: it removes the
-container before it accepts work again. Failed
-container termination leaves the job nonterminal and stops admission of new work.
+also be cancelled while Docker is still downloading its image. After a cancellation
+or a lost Docker connection, the server waits up to 20 seconds for Docker to
+confirm the container is gone. Without confirmation the job stays unfinished. The server stops
+accepting and starting jobs. Restore Docker and restart the server with the same
+data directory. It checks for the surviving container and removes it before
+accepting work again. If a cancellation races container creation, the server
+keeps a short list of exact job container names and checks again after restart.
+
+To inspect a job, set `id` to the job ID and run
+`docker inspect --format '{{.Id}} {{.State.Status}} {{json .Mounts}}' "neurodesk-compute-$id"`.
+Check that the source mounted at `/job` matches the job directory under this
+server's data directory. Other servers can use the same Docker daemon and name
+prefix.
+
+If an image download runs out of space, check the filesystem that holds
+Docker's images. If the server reports `storage-failed`, check the filesystem
+that holds its data directory. A full disk can prevent the final job record
+from being saved. Free space before restarting. Recovery may report that job
+as interrupted.
+
 A finished job's directory, with its inputs and results, is removed on DELETE or one
 hour after the job ends. Change that time with `--retain`, for example
 `--retain 24h` (`30m` and `7d` also work). Download results before then. Projects and
@@ -309,8 +327,10 @@ the result files the browser asks for leave it.
   `sbatch` as `nd-<job id>` with `--no-requeue`. The batch script
   (`<Type>/jobNNN/job.sbatch`) starts the configured `apptainer` through
   `env -i`, keeping only `PATH`, `HOME`, `USER`, `LANG` and
-  `CUDA_VISIBLE_DEVICES`, with `exec --containall --no-mount hostfs,bind-paths`
-  and node-local scratch as `--workdir`. The container sees the project, the
+  `CUDA_VISIBLE_DEVICES`. It sets `APPTAINER_TMPDIR` to the same private directory
+  as `--workdir` and runs `exec --containall --no-mount hostfs,bind-paths`.
+  It ignores inherited `APPTAINER_*` and `SINGULARITY_*` settings, including
+  bind overrides and `APPTAINER_USERNS`. The container sees the project, the
   data roots, the image and, for GPU profiles, the GPU driver (`--nv`).
   `run.out` and `run.err` in the job directory are the job's log. Jobs outlive
   the server: stopping it leaves them to Slurm, and the next start re-attaches
@@ -337,8 +357,18 @@ the result files the browser asks for leave it.
 
 Every `relion` command needs a default profile when there is more than one
 profile; the server refuses to start otherwise, because the app's "Server
-default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the compute node; each
-job uses and removes `<scratch>/nd-<job id>`. A profile may set `gres` (for
+default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the
+compute node. Each job creates a private `<scratch>/nd-<job id>.XXXXXX`
+directory (mode 0700) and attempts to remove it on exit. Prefer scratch
+that Slurm cleans up after each job. A hard kill of the batch shell bypasses
+its cleanup trap.
+
+When Apptainer cannot mount the SIF directly, it may unpack the whole image
+on each launch. Budget roughly four times the SIF size in scratch per
+concurrent job for extraction, in addition to the tool's working files.
+Actual requirements depend on the image and site configuration.
+
+A profile may set `gres` (for
 example `"gpu:a100:4"`) in place of the default `gpu:<gpus>`. The data
 directory, data roots, image and `apptainer` paths may contain only letters,
 digits and `/ . _ + - @ ~ =`, because they are written into `#SBATCH` lines and
@@ -497,7 +527,11 @@ This uses the server's loopback address directly. Skip the SSH tunnel.
    node runs the image, reads every data root, writes the projects directory
    and `/tmp`, sees the allocated GPUs, and keeps out a canary directory named
    by `APPTAINER_BIND`, `APPTAINER_MOUNT` and `SINGULARITY_BIND` as well as the
-   server's data directory. A failed probe keeps its files and prints where.
+   server's data directory. Both `check-slurm` and the `cryo-em` quick start warn
+   when Apptainer logs that it has started unpacking a temporary sandbox.
+   This warning does not fail the probe or guarantee space for concurrent
+   jobs. A failed probe keeps its logs, prints their location and suggests
+   where to check space if the node reports a full disk.
 3. Start the server on loopback with the built app:
 
    ```sh
