@@ -10,6 +10,17 @@ Built in collaboration with Andreia V. Faria and the Faria Lab (Johns Hopkins Un
 2. **Full native-space DWI pipeline:** Drop raw DWI + b0 (or DWI + ADC, NIfTI or DICOM). Computes ADC if needed, strips the skull with `@neurodesk/synthstrip`, registers to MNI152 with `@neurodesk/registration` (ANTs WASM affine, optional SyN), segments acute core with DAGMNet DWI ONNX, restores the mask to native space, and generates the full radiological report and cohort placement.
 3. **Full DWI + 4D PWI pipeline:** Add a 4D PWI series (and optional BIDS JSON sidecar) to compute slice-time-corrected TTP maps, coregister to DWI/MNI152, segment hypoperfusion with DAGMNet PWI ONNX, and measure core–penumbra mismatch.
 
+## Diffusion b-values and ADC calculation
+
+When no ADC image is supplied, OpenADS computes `ADC = ln(S_low / S_high) / (b_high - b_low)` and never silently assumes `b = 1000`.
+
+- **Where b-values come from:** Exact-stem, same-folder, case-sensitive `.bval` or BIDS `.json` sidecars (`DiffusionBValue` / `DiffusionBValues`, including sidecars emitted by `dcm2niix` on DICOM import), or the two visible **DWI b-value** and **Low b-value** fields in the sidebar. A sidecar passed explicitly in an automation role (`bval`, `dwi-json`) is used as supplied regardless of its filename.
+- **Which source wins:**
+  - **Supplied ADC:** Skips ADC computation; for 3D DWI no sidecars are read. For 4D DWI with per-volume `.bval`/`.json` values, those values still select the high-b shell (and refuse if no diffusion-weighted shell exists).
+  - **3D DWI + b0:** Values entered in the fields override missing, ambiguous, or invalid sidecars. Typing in a field always wins over pending sidecar reads. If an explicitly supplied `b0` image has no matching low-b sidecar, low-b defaults to `0` and is recorded as `assumed 0` in the UI, text report, and automation output.
+  - **4D DWI:** Per-volume `.bval` and `.json` values are treated identically and always govern frame selection; entered values select matching shells (refusing with the list of available shells if no shell matches). Without per-volume sidecars, ADC computation requires entering the high b-value and uses volume 1 as low-b and volumes 2–N as high-b (stated in the output).
+- **When the app asks or refuses:** Missing DWI b-value without ADC; ambiguous or duplicate matching sidecars (including duplicate low-b sidecars, which never become `assumed 0`); conflicting `.bval` and `.json`; multiple b-values for a 3D image; negative, non-numeric, empty JSON, or `b_high <= b_low`; or an entered 4D value that does not match any shell.
+
 ## Upstream Parity & Validation Benchmark (`sub-02e8eb42`)
 
 To stay lightweight for client-side browser execution, OpenADS Web adopts ADSWeb's browser DWI variant (zero-filled `Prob_IS` channel 3 and 1st–99th percentile + z-score normalization, avoiding ~48 MB of extra normal-population templates) and defaults to fast ANTs MNI152 affine registration (with optional ANTs SyN deformable warp for upstream `MNI152 affsyn` reporting).

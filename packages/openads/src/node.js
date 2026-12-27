@@ -3,7 +3,7 @@
 // core segmentation, native-space back-projection, JHU-ICBM atlas quantification,
 // 29 Random Forest ONNX classifiers, exact TreeSHAP, and StrokeView cohort projection.
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
@@ -23,6 +23,7 @@ import {
   MANIFEST,
   OPENADS_LIMITATION_NOTICE,
   VENTRICLES_SPEC,
+  applyDwiAdcPlan,
   assetByPath,
   assertMatchingGeometry,
   buildLesionLoadCsv,
@@ -37,16 +38,13 @@ import {
   computeVentricleFeatures,
   decodeForestBinary,
   evaluateAtlasShap,
-  extractDwiB0From4D,
   extractFrame3D,
   loadNifti4DBytes,
   loadNifti4DRawBytes,
   loadNiftiBytes,
   maskVolume,
-  parseBvals,
-  prepareDwiAdc,
+  planDwiAdcSelection,
   projectSubjectOntoCohort,
-  resolveAdcBValue,
   runDagmnetDwi,
   summarizeNeighborPhenotypes,
   writeNiftiFloat32,
@@ -256,30 +254,29 @@ function niftiStemPath(filePath) {
   return resolve(filePath).replace(/\.nii(\.gz)?$/i, '');
 }
 
+function existsExactCase(filePath) {
+  if (!existsSync(filePath)) return false;
+  try {
+    return readdirSync(dirname(filePath)).includes(basename(filePath));
+  } catch {
+    return false;
+  }
+}
+
 async function readSidecarTexts(imagePath, { explicitBval = null, explicitJson = null } = {}) {
   const stem = niftiStemPath(imagePath);
   const bvalPath = explicitBval ? resolve(explicitBval) : `${stem}.bval`;
   const jsonPath = explicitJson ? resolve(explicitJson) : `${stem}.json`;
-  const bvalText = (explicitBval || existsSync(bvalPath)) ? await readFile(bvalPath, 'utf8') : null;
-  const jsonText = (explicitJson || existsSync(jsonPath)) ? await readFile(jsonPath, 'utf8') : null;
+  const hasBval = explicitBval ? true : existsExactCase(bvalPath);
+  const hasJson = explicitJson ? true : existsExactCase(jsonPath);
+  const bvalText = hasBval ? await readFile(bvalPath, 'utf8') : null;
+  const jsonText = hasJson ? await readFile(jsonPath, 'utf8') : null;
   return {
     bvalText,
     bvalName: bvalText != null ? basename(bvalPath) : null,
     jsonText,
     jsonName: jsonText != null ? basename(jsonPath) : null,
   };
-}
-
-async function tryRead4DBvals(dwi, bval, nt) {
-  if (nt <= 1) return null;
-  const bvalPath = bval ? resolve(bval) : `${niftiStemPath(dwi)}.bval`;
-  if (!bval && !existsSync(bvalPath)) return null;
-  try {
-    const parsed = parseBvals(await readFile(bvalPath, 'utf8'));
-    return parsed.length === nt ? parsed : null;
-  } catch {
-    return null;
-  }
 }
 
 export async function resolveCliDwiAdc({
@@ -298,62 +295,30 @@ export async function resolveCliDwiAdc({
   const nt = vol4d.dims[3];
   const adcInput = adc ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(adc)))) : null;
   const b0Input = b0 ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(b0)))) : null;
-
-  if (adcInput) {
-    const extracted = extractDwiB0From4D(vol4d, await tryRead4DBvals(dwi, bval, nt));
-    const prep = prepareDwiAdc({ dwi: extracted.dwi, adc: adcInput });
-    return { rawFixedBytes, prep, adcInfo: { source: 'supplied' }, adcMeta: { adc_source: 'supplied' } };
-  }
-
   const hasSeparateB0 = Boolean(b0Input);
-  if (!hasSeparateB0 && nt === 1) {
-    throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
-  }
-  const dwiSidecars = bValue == null || (nt > 1 && !hasSeparateB0 && b0Value == null)
+  const hasSuppliedAdc = Boolean(adcInput);
+
+  // Read only the sidecars needed by the shared planner:
+  // 4D always reads DWI sidecars (per-volume values govern frame selection even with ADC or explicit b-values);
+  // 3D skips DWI sidecars when ADC is supplied or bValue is explicit, and skips b0 sidecars when b0Value is explicit.
+  const dwiSidecars = nt > 1 || (!hasSuppliedAdc && bValue == null)
     ? await readSidecarTexts(dwi, { explicitBval: bval, explicitJson: dwiJson })
     : null;
-  const b0Sidecars = hasSeparateB0 && b0Value == null
+  const b0Sidecars = !hasSuppliedAdc && hasSeparateB0 && b0Value == null
     ? await readSidecarTexts(b0, { explicitJson: b0Json })
     : null;
 
-  const resolvedB = resolveAdcBValue({
-    explicitBHigh: bValue,
-    explicitBLow: b0Value,
+  const plan = planDwiAdcSelection({
     nt,
     hasSeparateB0,
+    hasSuppliedAdc,
     dwiSidecars,
     b0Sidecars,
+    enteredBHigh: bValue,
+    enteredBLow: b0Value,
     context: 'cli',
   });
-  const extracted = extractDwiB0From4D(vol4d, resolvedB.bvals4d ?? await tryRead4DBvals(dwi, bval, nt));
-  const prep = prepareDwiAdc({
-    dwi: extracted.dwi,
-    b0: b0Input || extracted.b0,
-    adc: null,
-    bvalue: resolvedB.bHigh,
-    bLow: resolvedB.bLow,
-    checkSwap: Boolean(extracted.checkSwap && !b0Input),
-  });
-  const shells = resolvedB.shells ?? extracted.shells ?? null;
-  const adcInfo = {
-    source: 'computed',
-    bHigh: resolvedB.bHigh,
-    highSource: resolvedB.highSource,
-    bLow: resolvedB.bLow,
-    lowSource: resolvedB.lowSource,
-    deltaB: resolvedB.deltaB,
-    ...(shells ? { shells } : {}),
-  };
-  const adcMeta = {
-    adc_source: 'computed',
-    b_value_high: resolvedB.bHigh,
-    b_value_high_source: resolvedB.highSource,
-    b_value_low: resolvedB.bLow,
-    b_value_low_source: resolvedB.lowSource,
-    b_value_delta: resolvedB.deltaB,
-    ...(shells ? { b_value_shells: shells } : {}),
-  };
-  return { rawFixedBytes, prep, adcInfo, adcMeta };
+  return { rawFixedBytes, ...applyDwiAdcPlan(vol4d, plan, { b0Input, adcInput }) };
 }
 
 export async function runOpenAds({

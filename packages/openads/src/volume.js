@@ -880,7 +880,9 @@ export function parseBvalFromJson(metaOrText, sourceLabel = 'BIDS JSON sidecar')
   let obj = metaOrText;
   if (typeof metaOrText === 'string') {
     const trimmed = metaOrText.trim();
-    if (!trimmed) return null;
+    if (!trimmed) {
+      throw new Error(`Invalid ${sourceLabel}: empty JSON file.`);
+    }
     try {
       obj = JSON.parse(trimmed);
     } catch (err) {
@@ -968,49 +970,55 @@ export function readSidecarBValues({
   return null;
 }
 
+function shellTolerance(b) {
+  return Math.max(25, b * 0.05);
+}
+
+export function clusterBvalShells(bvals) {
+  const order = bvals.map((b, i) => ({ b, i })).sort((a, c) => a.b - c.b);
+  const groups = [];
+  for (const item of order) {
+    const cur = groups[groups.length - 1];
+    if (!cur || item.b - cur.minB > shellTolerance(cur.minB)) {
+      groups.push({ minB: item.b, sum: item.b, frames: [item.i] });
+    } else {
+      cur.sum += item.b;
+      cur.frames.push(item.i);
+    }
+  }
+  return groups.map((g) => {
+    const rawMean = g.sum / g.frames.length;
+    g.frames.sort((a, c) => a - c);
+    return { b: Math.round(rawMean * 100) / 100, rawMean, frames: g.frames };
+  });
+}
+
+function matchBvalShell(shells, target) {
+  let best = null;
+  let bestDiff = Infinity;
+  for (const shell of shells) {
+    const diff = Math.abs(shell.rawMean - target);
+    if (diff <= shellTolerance(shell.rawMean) && diff < bestDiff) {
+      best = shell;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
 export function summarize4DBvalShells(bvals) {
-  const nt = bvals.length;
-  const maxB = Math.max(...bvals);
-  const minB = Math.min(...bvals);
-  if (maxB <= 50) {
-    throw new Error(`DWI .bval contains no diffusion-weighted shell (max b = ${maxB}).`);
+  const shells = clusterBvalShells(bvals);
+  const highShell = shells[shells.length - 1];
+  if (highShell.rawMean <= 50) {
+    throw new Error(`DWI .bval contains no diffusion-weighted shell (max b = ${highShell.b}).`);
   }
-  const highTol = Math.max(50, maxB * 0.1);
-  if (maxB - minB <= highTol) {
-    const allIndices = Array.from({ length: nt }, (_, i) => i);
-    const meanHighB = bvals.reduce((s, v) => s + v, 0) / nt;
-    const roundedHigh = Math.round(meanHighB * 100) / 100;
-    return {
-      highIndices: allIndices,
-      lowIndices: [],
-      highB: meanHighB,
-      lowB: null,
-      shells: [roundedHigh],
-    };
-  }
-  const lowTol = Math.max(50, minB * 0.1);
-  const lowIndices = [];
-  const highIndices = [];
-  for (let i = 0; i < nt; i++) {
-    if (maxB - bvals[i] <= highTol) highIndices.push(i);
-    else if (bvals[i] - minB <= lowTol) lowIndices.push(i);
-  }
-  if (!highIndices.length) {
-    throw new Error(`Could not identify high-b DWI volumes in .bval (max b = ${maxB}).`);
-  }
-  const meanHighB = highIndices.reduce((s, idx) => s + bvals[idx], 0) / highIndices.length;
-  const meanLowB = lowIndices.length ? lowIndices.reduce((s, idx) => s + bvals[idx], 0) / lowIndices.length : null;
-  if (meanLowB != null && !(meanHighB > meanLowB)) {
-    throw new Error(`Invalid b-value shells in .bval: high b (${meanHighB}) must exceed low b (${meanLowB}).`);
-  }
-  const roundedHigh = Math.round(meanHighB * 100) / 100;
-  const roundedLow = meanLowB != null ? Math.round(meanLowB * 100) / 100 : null;
+  const lowShell = shells.length >= 2 ? shells[0] : null;
   return {
-    highIndices,
-    lowIndices,
-    highB: meanHighB,
-    lowB: meanLowB,
-    shells: roundedLow != null ? [roundedLow, roundedHigh] : [roundedHigh],
+    highIndices: highShell.frames,
+    lowIndices: lowShell ? lowShell.frames : [],
+    highB: highShell.rawMean,
+    lowB: lowShell ? lowShell.rawMean : null,
+    shells: lowShell ? [lowShell.b, highShell.b] : [highShell.b],
   };
 }
 
@@ -1150,11 +1158,327 @@ export function extractDwiB0From4D(vol4d, bvals = null) {
   };
 }
 
+function parseEnteredB(raw, label, allowZero, hint) {
+  const v = Number(raw);
+  if (!Number.isFinite(v) || (allowZero ? v < 0 : v <= 0)) {
+    throw new Error(`Invalid ${label} (${raw}); expected a ${allowZero ? 'non-negative' : 'positive'} number in s/mm². ${hint}`);
+  }
+  return v;
+}
+
+function resolveSeparateB0Low({ enteredBLow, enteredBLowSource, b0Sidecars, context, hint }) {
+  if (enteredBLow != null && enteredBLow !== '') {
+    return { bLow: parseEnteredB(enteredBLow, 'low b-value', true, hint), lowSource: enteredBLowSource };
+  }
+  if (b0Sidecars?.ambiguousMessage) throw new Error(b0Sidecars.ambiguousMessage);
+  const b0Res = b0Sidecars ? readSidecarBValues({ nt: 1, ...b0Sidecars, roleLabel: 'b0', context }) : null;
+  return b0Res ? { bLow: b0Res.values[0], lowSource: b0Res.source } : { bLow: 0, lowSource: 'assumed 0' };
+}
+
 /**
- * Resolve high-b and low-b values required to compute ADC = ln(S_low / S_high) / (b_high - b_low).
- * Explicit values win over missing or broken sidecars. Never silently assumes b = 1000.
- * When a separate b0 volume is supplied without low-b metadata, uses 0 and records "assumed 0".
+ * Single shared pure planner for DWI/b0 frame selection and ADC b-value resolution.
+ * Used by both CLI and browser worker so frame choice and ADC arithmetic never diverge.
  */
+export function planDwiAdcSelection({
+  nt = 1,
+  hasSeparateB0 = false,
+  hasSuppliedAdc = false,
+  dwiSidecars = null,
+  b0Sidecars = null,
+  enteredBHigh = null,
+  enteredBHighSource = 'entered',
+  enteredBLow = null,
+  enteredBLowSource = 'entered',
+  context = 'cli',
+} = {}) {
+  const hint = supplyBValueHint(context);
+  const hasEnteredHigh = enteredBHigh != null && enteredBHigh !== '';
+  const hasEnteredLow = enteredBLow != null && enteredBLow !== '';
+
+  if (nt === 1) {
+    if (hasSuppliedAdc) {
+      return {
+        dwiFrames: [0],
+        b0Frames: null,
+        b0Source: null,
+        adcSource: 'supplied',
+        bHigh: null,
+        highSource: null,
+        bLow: null,
+        lowSource: null,
+        deltaB: null,
+        shells: null,
+        availableShells: null,
+        frameSelection: 'single-volume',
+        frameNote: null,
+      };
+    }
+    if (!hasSeparateB0) {
+      throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
+    }
+    let bHigh = null;
+    let highSource = null;
+    if (hasEnteredHigh) {
+      bHigh = parseEnteredB(enteredBHigh, 'DWI b-value', false, hint);
+      highSource = enteredBHighSource;
+    } else {
+      if (dwiSidecars?.ambiguousMessage) throw new Error(dwiSidecars.ambiguousMessage);
+      const res = dwiSidecars ? readSidecarBValues({ nt: 1, ...dwiSidecars, roleLabel: 'DWI', context }) : null;
+      if (res) {
+        bHigh = parseEnteredB(res.values[0], `DWI b-value in ${res.source}`, false, hint);
+        highSource = res.source;
+      }
+    }
+    if (bHigh == null) {
+      throw new Error(`Cannot compute ADC from DWI and b0 without a known diffusion b-value. ${hint}`);
+    }
+    const { bLow, lowSource } = resolveSeparateB0Low({ enteredBLow, enteredBLowSource, b0Sidecars, context, hint });
+    const deltaB = bHigh - bLow;
+    if (!Number.isFinite(deltaB) || deltaB <= 0) {
+      throw new Error(`Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`);
+    }
+    return {
+      dwiFrames: [0],
+      b0Frames: null,
+      b0Source: 'separate',
+      adcSource: 'computed',
+      bHigh,
+      highSource,
+      bLow,
+      lowSource,
+      deltaB,
+      shells: null,
+      availableShells: null,
+      frameSelection: 'single-volume',
+      frameNote: null,
+    };
+  }
+
+  // 4D DWI: per-volume .bval and/or JSON sidecars always govern frame selection when present.
+  if (dwiSidecars?.ambiguousMessage) throw new Error(dwiSidecars.ambiguousMessage);
+  const perVol = dwiSidecars ? readSidecarBValues({ nt, ...dwiSidecars, roleLabel: 'DWI', context }) : null;
+
+  if (perVol) {
+    const clustered = clusterBvalShells(perVol.values);
+    const availableShells = clustered.map((s) => s.b);
+    const maxShell = clustered[clustered.length - 1];
+    if (maxShell.rawMean <= 50) {
+      throw new Error(`DWI sidecar ${perVol.source} contains no diffusion-weighted shell (max b = ${maxShell.b} s/mm²).`);
+    }
+    let highShell = maxShell;
+    let bHigh = maxShell.b;
+    let highSource = perVol.source;
+    if (hasEnteredHigh) {
+      const v = parseEnteredB(enteredBHigh, 'DWI b-value', false, hint);
+      highShell = matchBvalShell(clustered, v);
+      if (!highShell) {
+        throw new Error(
+          `Entered DWI b-value (${v} s/mm²) does not match any shell in ${perVol.source} (available shells: ${availableShells.join(', ')} s/mm²).`,
+        );
+      }
+      if (highShell.rawMean <= 50) {
+        throw new Error(
+          `Entered DWI b-value (${v} s/mm²) selects a non-diffusion-weighted shell in ${perVol.source} (available shells: ${availableShells.join(', ')} s/mm²).`,
+        );
+      }
+      bHigh = v;
+      highSource = enteredBHighSource;
+    }
+
+    if (hasSuppliedAdc) {
+      return {
+        dwiFrames: highShell.frames,
+        b0Frames: null,
+        b0Source: null,
+        adcSource: 'supplied',
+        bHigh: null,
+        highSource: null,
+        bLow: null,
+        lowSource: null,
+        deltaB: null,
+        shells: [highShell.b],
+        availableShells,
+        frameSelection: 'bval-shells',
+        frameNote: null,
+      };
+    }
+
+    if (hasSeparateB0) {
+      const { bLow, lowSource } = resolveSeparateB0Low({ enteredBLow, enteredBLowSource, b0Sidecars, context, hint });
+      const deltaB = bHigh - bLow;
+      if (!Number.isFinite(deltaB) || deltaB <= 0) {
+        throw new Error(`Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`);
+      }
+      return {
+        dwiFrames: highShell.frames,
+        b0Frames: null,
+        b0Source: 'separate',
+        adcSource: 'computed',
+        bHigh,
+        highSource,
+        bLow,
+        lowSource,
+        deltaB,
+        shells: [highShell.b],
+        availableShells,
+        frameSelection: 'bval-shells',
+        frameNote: null,
+      };
+    }
+
+    if (clustered.length < 2) {
+      throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
+    }
+    let lowShell = clustered[0];
+    let bLow = lowShell.b;
+    let lowSource = perVol.source;
+    if (hasEnteredLow) {
+      const v = parseEnteredB(enteredBLow, 'low b-value', true, hint);
+      lowShell = matchBvalShell(clustered, v);
+      if (!lowShell) {
+        throw new Error(
+          `Entered low b-value (${v} s/mm²) does not match any shell in ${perVol.source} (available shells: ${availableShells.join(', ')} s/mm²).`,
+        );
+      }
+      bLow = v;
+      lowSource = enteredBLowSource;
+    }
+    const deltaB = bHigh - bLow;
+    if (!Number.isFinite(deltaB) || deltaB <= 0 || lowShell === highShell) {
+      throw new Error(`Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`);
+    }
+    return {
+      dwiFrames: highShell.frames,
+      b0Frames: lowShell.frames,
+      b0Source: '4d',
+      adcSource: 'computed',
+      bHigh,
+      highSource,
+      bLow,
+      lowSource,
+      deltaB,
+      shells: [lowShell.b, highShell.b],
+      availableShells,
+      frameSelection: 'bval-shells',
+      frameNote: null,
+    };
+  }
+
+  // 4D DWI without per-volume values: supplied ADC keeps origin/main frame choice;
+  // computed ADC requires an entered high b-value and uses volume 1 as low-b and volumes 2..N as high-b.
+  if (hasSuppliedAdc) {
+    return {
+      dwiFrames: null,
+      b0Frames: null,
+      b0Source: null,
+      adcSource: 'supplied',
+      bHigh: null,
+      highSource: null,
+      bLow: null,
+      lowSource: null,
+      deltaB: null,
+      shells: null,
+      availableShells: null,
+      frameSelection: 'origin-main',
+      frameNote: null,
+    };
+  }
+  if (!hasEnteredHigh) {
+    throw new Error(
+      `Cannot compute ADC for ${nt}-volume 4D DWI without per-volume b-values. Include a matching .bval or BIDS .json sidecar, supply separate DWI and b0/ADC files, or ${context === 'browser' ? 'enter the DWI b-value in the input panel' : 'supply --b-value <s/mm2>'}.`,
+    );
+  }
+  const bHigh = parseEnteredB(enteredBHigh, 'DWI b-value', false, hint);
+  const highSource = enteredBHighSource;
+  if (hasSeparateB0) {
+    const { bLow, lowSource } = resolveSeparateB0Low({ enteredBLow, enteredBLowSource, b0Sidecars, context, hint });
+    const deltaB = bHigh - bLow;
+    if (!Number.isFinite(deltaB) || deltaB <= 0) {
+      throw new Error(`Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`);
+    }
+    return {
+      dwiFrames: Array.from({ length: nt }, (_, i) => i),
+      b0Frames: null,
+      b0Source: 'separate',
+      adcSource: 'computed',
+      bHigh,
+      highSource,
+      bLow,
+      lowSource,
+      deltaB,
+      shells: null,
+      availableShells: null,
+      frameSelection: 'all-high-separate-b0',
+      frameNote: `4D DWI (${nt} volumes) without per-volume b-values: averaged all ${nt} volumes as high-b (b=${bHigh}) with separate b0.`,
+    };
+  }
+  const bLow = hasEnteredLow ? parseEnteredB(enteredBLow, 'low b-value', true, hint) : 0;
+  const lowSource = hasEnteredLow ? enteredBLowSource : 'assumed 0';
+  const deltaB = bHigh - bLow;
+  if (!Number.isFinite(deltaB) || deltaB <= 0) {
+    throw new Error(`Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`);
+  }
+  return {
+    dwiFrames: Array.from({ length: nt - 1 }, (_, i) => i + 1),
+    b0Frames: [0],
+    b0Source: '4d',
+    adcSource: 'computed',
+    bHigh,
+    highSource,
+    bLow,
+    lowSource,
+    deltaB,
+    shells: null,
+    availableShells: null,
+    frameSelection: 'first-low-rest-high',
+    frameNote: `4D DWI (${nt} volumes) without per-volume b-values: used volume 1 as low-b (b=${bLow}) and ${nt === 2 ? 'volume 2' : `volumes 2–${nt}`} as high-b (b=${bHigh}).`,
+  };
+}
+
+export function applyDwiAdcPlan(vol4d, plan, { b0Input = null, adcInput = null } = {}) {
+  const dwiVol = plan.dwiFrames
+    ? geometricMeanFrames(vol4d, plan.dwiFrames)
+    : extractDwiB0From4D(vol4d, null).dwi;
+  const b0Vol = plan.b0Source === 'separate'
+    ? b0Input
+    : plan.b0Source === '4d'
+      ? arithmeticMeanFrames(vol4d, plan.b0Frames)
+      : null;
+  const prep = prepareDwiAdc({
+    dwi: dwiVol,
+    b0: b0Vol,
+    adc: adcInput,
+    bvalue: plan.bHigh,
+    bLow: plan.bLow ?? 0,
+    checkSwap: false,
+  });
+  const adcInfo = plan.adcSource === 'supplied'
+    ? { source: 'supplied', ...(plan.shells ? { shells: plan.shells } : {}) }
+    : {
+        source: 'computed',
+        bHigh: plan.bHigh,
+        highSource: plan.highSource,
+        bLow: plan.bLow,
+        lowSource: plan.lowSource,
+        deltaB: plan.deltaB,
+        ...(plan.shells ? { shells: plan.shells } : {}),
+        ...(plan.frameNote ? { frameNote: plan.frameNote } : {}),
+      };
+  const adcMeta = plan.adcSource === 'supplied'
+    ? { adc_source: 'supplied', ...(plan.shells ? { b_value_shells: plan.shells } : {}) }
+    : {
+        adc_source: 'computed',
+        b_value_high: plan.bHigh,
+        b_value_high_source: plan.highSource,
+        b_value_low: plan.bLow,
+        b_value_low_source: plan.lowSource,
+        b_value_delta: plan.deltaB,
+        ...(plan.shells ? { b_value_shells: plan.shells } : {}),
+        ...(plan.frameNote ? { b_value_frame_note: plan.frameNote } : {}),
+      };
+  return { prep, adcInfo, adcMeta };
+}
+
 export function resolveAdcBValue({
   explicitBHigh = null,
   explicitBHighSource = 'entered',
@@ -1166,87 +1490,18 @@ export function resolveAdcBValue({
   b0Sidecars = null,
   context = 'cli',
 } = {}) {
-  const hint = supplyBValueHint(context);
-  let bHigh = null;
-  let highSource = null;
-  let shells = null;
-  let extractedLowB = null;
-  let extractedLowSource = null;
-  let resolved4DBvals = null;
-
-  if (explicitBHigh != null && explicitBHigh !== '') {
-    const v = Number(explicitBHigh);
-    if (!Number.isFinite(v) || v <= 0) {
-      throw new Error(`Invalid DWI b-value (${explicitBHigh}); expected a positive number in s/mm². ${hint}`);
-    }
-    bHigh = v;
-    highSource = explicitBHighSource;
-  } else if (dwiSidecars) {
-    const res = readSidecarBValues({ nt, ...dwiSidecars, roleLabel: 'DWI', context });
-    if (res) {
-      if (nt > 1) {
-        resolved4DBvals = res.values;
-        const info = summarize4DBvalShells(res.values);
-        bHigh = info.highB;
-        highSource = res.source;
-        shells = info.shells;
-        extractedLowB = info.lowB;
-        extractedLowSource = res.source;
-      } else {
-        if (!(res.values[0] > 0)) {
-          throw new Error(`Invalid DWI b-value (${res.values[0]}) in ${res.source}; expected a positive number in s/mm². ${hint}`);
-        }
-        bHigh = res.values[0];
-        highSource = res.source;
-      }
-    }
-  }
-
-  if (bHigh == null) {
-    throw new Error(`Cannot compute ADC from DWI and b0 without a known diffusion b-value. ${hint}`);
-  }
-
-  let bLow = null;
-  let lowSource = null;
-  if (explicitBLow != null && explicitBLow !== '') {
-    const v = Number(explicitBLow);
-    if (!Number.isFinite(v) || v < 0) {
-      throw new Error(`Invalid low b-value (${explicitBLow}); expected a non-negative number in s/mm². ${hint}`);
-    }
-    bLow = v;
-    lowSource = explicitBLowSource;
-  } else if (hasSeparateB0) {
-    const b0Res = b0Sidecars ? readSidecarBValues({ nt: 1, ...b0Sidecars, roleLabel: 'b0', context }) : null;
-    bLow = b0Res ? b0Res.values[0] : 0;
-    lowSource = b0Res ? b0Res.source : 'assumed 0';
-  } else if (extractedLowB != null) {
-    bLow = extractedLowB;
-    lowSource = extractedLowSource;
-  } else if (nt > 1 && dwiSidecars && !resolved4DBvals) {
-    const res = readSidecarBValues({ nt, ...dwiSidecars, roleLabel: 'DWI', context });
-    if (res) {
-      resolved4DBvals = res.values;
-      const info = summarize4DBvalShells(res.values);
-      shells = info.shells;
-      if (info.lowB != null) {
-        bLow = info.lowB;
-        lowSource = res.source;
-      }
-    }
-  }
-  if (bLow == null) {
-    bLow = 0;
-    lowSource = 'assumed 0';
-  }
-
-  const deltaB = bHigh - bLow;
-  if (!Number.isFinite(deltaB) || deltaB <= 0) {
-    throw new Error(
-      `Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`,
-    );
-  }
-
-  return { bHigh, highSource, bLow, lowSource, deltaB, shells, bvals4d: resolved4DBvals };
+  return planDwiAdcSelection({
+    nt,
+    hasSeparateB0: hasSeparateB0 || nt === 1,
+    hasSuppliedAdc: false,
+    dwiSidecars,
+    b0Sidecars,
+    enteredBHigh: explicitBHigh,
+    enteredBHighSource: explicitBHighSource,
+    enteredBLow: explicitBLow,
+    enteredBLowSource: explicitBLowSource,
+    context,
+  });
 }
 
 // Compute ADC from DWI and b0 using OpenADS ADCCalculator formula: -ln((DWI+eps)/(b0+eps))/(b_high - b_low).

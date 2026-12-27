@@ -16,9 +16,18 @@ export const ROLES = [
 ];
 
 export function stripExtension(name) {
-  return String(name || '')
-    .toLowerCase()
-    .replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$|\.bvec$/i, '');
+  return String(name || '').replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$|\.bvec$/i, '');
+}
+
+export function fileDirAndStem(file) {
+  const raw = (file?.webkitRelativePath && String(file.webkitRelativePath).trim())
+    ? String(file.webkitRelativePath)
+    : String(file?.name || '');
+  const norm = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+  const slash = norm.lastIndexOf('/');
+  const dir = slash >= 0 ? norm.slice(0, slash) : '';
+  const base = slash >= 0 ? norm.slice(slash + 1) : norm;
+  return { dir, stem: stripExtension(base) };
 }
 
 export function isNiftiFileName(name) {
@@ -86,19 +95,46 @@ export function classifyFileName(name) {
   return null;
 }
 
-export function matchSidecarIndex(files, imageIndex, extension, used = null) {
-  if (imageIndex === null || imageIndex === undefined || !files[imageIndex]) return null;
-  const targetStem = stripExtension(files[imageIndex].name);
+export function matchSidecar(files, imageIndex, extension, used = null) {
+  if (imageIndex === null || imageIndex === undefined || !files[imageIndex]) {
+    return { index: null, file: null, ambiguous: false, reason: null };
+  }
+  const target = fileDirAndStem(files[imageIndex]);
   const extLower = extension.toLowerCase();
   const matches = [];
+  let sameStemImages = 0;
   files.forEach((file, index) => {
-    if (used?.has(index)) return;
+    const key = fileDirAndStem(file);
+    if (key.dir !== target.dir || key.stem !== target.stem) return;
     const lower = String(file?.name || '').toLowerCase();
-    if (lower.endsWith(extLower) && stripExtension(file.name) === targetStem) {
-      matches.push(index);
-    }
+    if (isNiftiFileName(lower)) sameStemImages += 1;
+    if (!used?.has(index) && lower.endsWith(extLower)) matches.push(index);
   });
-  return matches.length === 1 ? matches[0] : null;
+  if (!matches.length) {
+    return { index: null, file: null, ambiguous: false, reason: null };
+  }
+  const label = target.dir ? `${target.dir}/${target.stem}` : target.stem;
+  if (sameStemImages > 1) {
+    return {
+      index: null,
+      file: null,
+      ambiguous: true,
+      reason: `Multiple images share "${label}"; cannot match ${extension} sidecar unambiguously. Enter the b-value in the input panel.`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      index: null,
+      file: null,
+      ambiguous: true,
+      reason: `Multiple ${extension} sidecars match "${label}". Enter the b-value in the input panel.`,
+    };
+  }
+  return { index: matches[0], file: files[matches[0]], ambiguous: false, reason: null };
+}
+
+export function matchSidecarIndex(files, imageIndex, extension, used = null) {
+  return matchSidecar(files, imageIndex, extension, used).index;
 }
 
 export function assignRoles(files, explicitRoles = {}) {
@@ -134,9 +170,12 @@ export function assignRoles(files, explicitRoles = {}) {
   return assigned;
 }
 
+export function findSidecarMatchForRole(files, assigned, role, extension) {
+  return matchSidecar(files, assigned?.[role], extension);
+}
+
 export function findSidecarForRole(files, assigned, role, extension) {
-  const idx = matchSidecarIndex(files, assigned?.[role], extension);
-  return idx !== null ? files[idx] : null;
+  return findSidecarMatchForRole(files, assigned, role, extension).file;
 }
 
 export function detectMode(assigned) {
@@ -181,13 +220,21 @@ export function detectMode(assigned) {
   };
 }
 
-export function inferSubjectId(files) {
-  for (const file of files) {
+export function inferSubjectId(files, assigned = null) {
+  const prioritized = [];
+  if (assigned) {
+    for (const role of ['dwi', 'mask', 'adc', 'b0', 'pwi']) {
+      const idx = assigned[role];
+      if (idx !== null && idx !== undefined && files[idx]) prioritized.push(files[idx]);
+    }
+  }
+  const ordered = prioritized.length ? prioritized : files;
+  for (const file of ordered) {
     const subMatch = file.name.match(/sub-[a-zA-Z0-9]+/);
     if (subMatch) return subMatch[0];
     const hexMatch = file.name.match(/^([0-9a-f]{6,12})_/i);
     if (hexMatch) return `sub-${hexMatch[1]}`;
   }
-  const first = files[0]?.name || 'subject';
+  const first = ordered[0]?.name || 'subject';
   return first.replace(/\.nii(\.gz)?$/i, '').replace(/\.json$/i, '') || 'subject';
 }

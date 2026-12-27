@@ -500,14 +500,20 @@ function formatTableSection(title, rows) {
 
 function formatAdcInfoLine(adcInfo) {
   if (!adcInfo) return '';
-  if (adcInfo.source === 'supplied') return 'ADC source: supplied ADC image.';
+  if (adcInfo.source === 'supplied') {
+    const shellsPart = Array.isArray(adcInfo.shells) && adcInfo.shells.length
+      ? ` (4D DWI shell: b=${adcInfo.shells.join(', b=')})`
+      : '';
+    return `ADC source: supplied ADC image${shellsPart}.`;
+  }
   if (adcInfo.source === 'computed') {
     const highSrc = adcInfo.highSource || 'entered';
     const lowSrc = adcInfo.lowSource || 'assumed 0';
     const shellsPart = Array.isArray(adcInfo.shells) && adcInfo.shells.length
       ? ` (4D shells: ${adcInfo.shells.join(', ')})`
       : '';
-    return `ADC computed from DWI and low-b: b_high = ${adcInfo.bHigh} s/mm² (${highSrc}), b_low = ${adcInfo.bLow} s/mm² (${lowSrc}), Δb = ${adcInfo.deltaB} s/mm²${shellsPart}.`;
+    const notePart = adcInfo.frameNote ? ` ${adcInfo.frameNote}` : '';
+    return `ADC computed from DWI and low-b: b_high = ${adcInfo.bHigh} s/mm² (${highSrc}), b_low = ${adcInfo.bLow} s/mm² (${lowSrc}), Δb = ${adcInfo.deltaB} s/mm²${shellsPart}.${notePart}`;
   }
   return '';
 }

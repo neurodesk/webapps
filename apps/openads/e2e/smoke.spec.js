@@ -40,6 +40,7 @@ test('example selector loads StrokeFAIR MNI case, runs reporting + TreeSHAP + St
   const select = page.locator('select[data-neurodesk-example]');
   await expect(select).toBeVisible();
   await selectExample(page, 'strokefair-sub-02e8eb42-mni');
+  expect(await page.locator('#imageInput').evaluate((el) => el.value)).toBe('');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
 
   await page.locator('#runButton').click();
@@ -173,6 +174,7 @@ test('cancelling an active analysis stops the worker and restores controls', asy
   test.setTimeout(120_000);
   await page.goto('./');
   await selectExample(page, 'strokefair-sub-02e8eb42-mni');
+  expect(await page.locator('#imageInput').evaluate((el) => el.value)).toBe('');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
 
   await page.locator('#runButton').click();
@@ -298,7 +300,8 @@ test('b-value UI requires known b-value, uses visible fields as single source of
   ]);
   await expect(page.locator('#bValueFields')).toBeHidden();
 
-  // 7. 4D DWI with 100 / 800 / 1800 .bval resolves 1800 and 100 (delta 1700), shows shells, and automation preserves them.
+  // 7. 4D DWI with 100 / 800 / 1800 .bval resolves 1800 and 100 (delta 1700), updates shell hint when edited,
+  //    and automation passes explicit sidecars (even with different names) without overwriting fields.
   const dwi4d = makeMiniNii('raw_dwi.nii', [800, 450, 240]);
   const bval4d = { name: 'raw_dwi.bval', mimeType: 'text/plain', buffer: Buffer.from('100 800 1800\n') };
   await page.locator('#imageInput').setInputFiles([dwi4d, bval4d]);
@@ -308,8 +311,12 @@ test('b-value UI requires known b-value, uses visible fields as single source of
   await expect(page.locator('#b0ValueSource')).toContainText('raw_dwi.bval');
   await expect(page.locator('#bValueHint')).toContainText('b=100, b=1800');
   await expect(page.locator('#bValueHint')).toContainText('1700');
+  // Live shell hint reflects the shells really used when the user selects another shell (800).
+  await page.locator('#bValue').fill('800');
+  await expect(page.locator('#bValueHint')).toContainText('b=100, b=800');
+  await expect(page.locator('#bValueHint')).toContainText('700');
 
-  // Verify automation passes exact field values (1800 / 100 / delta 1700) to the worker when bValue & b0Value are omitted.
+  // Verify automation honors explicit sidecar role regardless of filename and leaves omitted bValue/b0Value null so worker resolves 1800/100.
   const workerPayload = await page.evaluate(async ({ dwiBytes, bvalText }) => {
     let captured = null;
     let done;
@@ -325,23 +332,172 @@ test('b-value UI requires known b-value, uses visible fields as single source of
     };
     try {
       const fDwi = new File([new Uint8Array(dwiBytes)], 'raw_dwi.nii', { type: 'application/octet-stream' });
-      const fBval = new File([bvalText], 'raw_dwi.bval', { type: 'text/plain' });
+      const fBval = new File([bvalText], 'custom_shells.bval', { type: 'text/plain' });
       await window.neurodeskAutomation.adopt('dwi', [fDwi]);
       await window.neurodeskAutomation.adopt('bval', [fBval]);
       await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
       await Promise.race([waitCaptured, new Promise((_, rej) => setTimeout(() => rej(new Error('worker not invoked')), 5000))]);
-      return captured?.adcBInfo ?? null;
+      return {
+        subjectId: captured?.subjectId,
+        bvalName: captured?.files?.bval?.name ?? null,
+        adcPlanArgs: captured?.adcPlanArgs ?? null,
+        highVal: document.getElementById('bValue').value,
+        lowVal: document.getElementById('b0Value').value,
+      };
     } finally {
       window.Worker = OrigWorker;
     }
   }, { dwiBytes: Array.from(dwi4d.buffer), bvalText: '100 800 1800\n' });
   expect(workerPayload).toMatchObject({
-    bHigh: 1800,
-    highSource: 'raw_dwi.bval',
-    bLow: 100,
-    lowSource: 'raw_dwi.bval',
-    deltaB: 1700,
-    shells: [100, 1800],
+    subjectId: 'raw_dwi',
+    bvalName: 'custom_shells.bval',
+    highVal: '1800',
+    lowVal: '100',
+    adcPlanArgs: { enteredBHigh: null, enteredBLow: null },
+  });
+
+  // 8. Finding 3 in browser: cross-folder sidecar, case-only stem mismatch, and duplicate b0.json (never assumed 0).
+  const makeDrop = async (specs) => {
+    await page.evaluate((items) => {
+      const dt = new DataTransfer();
+      for (const item of items) {
+        const f = new File([new Uint8Array(item.bytes)], item.name, { type: item.type || 'application/octet-stream' });
+        if (item.relPath) Object.defineProperty(f, 'webkitRelativePath', { value: item.relPath });
+        dt.items.add(f);
+      }
+      const input = document.getElementById('imageInput');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, specs);
+  };
+  const dwiMini = makeMiniNii('scan_dwi.nii', 200);
+  const b0Mini = makeMiniNii('scan_b0.nii', 800);
+  await makeDrop([
+    { name: 'scan_dwi.bval', relPath: 'A/scan_dwi.bval', bytes: Array.from(Buffer.from('1500\n')), type: 'text/plain' },
+    { name: 'scan_dwi.nii', relPath: 'B/scan_dwi.nii', bytes: Array.from(dwiMini.buffer) },
+    { name: 'scan_b0.nii', relPath: 'B/scan_b0.nii', bytes: Array.from(b0Mini.buffer) },
+  ]);
+  await expect(page.locator('#bValue')).toHaveValue('');
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText(/without a known diffusion b-value/i);
+
+  await makeDrop([
+    { name: 'B_dwi.bval', bytes: Array.from(Buffer.from('1600\n')), type: 'text/plain' },
+    { name: 'b_dwi.nii', bytes: Array.from(dwiMini.buffer) },
+    { name: 'low_b0.nii', bytes: Array.from(b0Mini.buffer) },
+  ]);
+  await expect(page.locator('#bValue')).toHaveValue('');
+
+  await makeDrop([
+    { name: 'dup_dwi.nii', bytes: Array.from(dwiMini.buffer) },
+    { name: 'dup_dwi.json', bytes: Array.from(Buffer.from('{"DiffusionBValue":800}')), type: 'application/json' },
+    { name: 'dup_b0.nii', bytes: Array.from(b0Mini.buffer) },
+    { name: 'dup_b0.json', bytes: Array.from(Buffer.from('{"DiffusionBValue":50}')), type: 'application/json' },
+    { name: 'dup_b0.json', bytes: Array.from(Buffer.from('{"DiffusionBValue":100}')), type: 'application/json' },
+  ]);
+  await expect(page.locator('#bValue')).toHaveValue('800');
+  await expect(page.locator('#b0Value')).toHaveValue('');
+  await expect(page.locator('#b0ValueSource')).toBeHidden();
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText(/Multiple \.json sidecars/i);
+
+  // 9. Changing PWI role does NOT reset b-values; subjectId comes from selected DWI.
+  const pwiMini = makeMiniNii('extra_pwi.nii', [100, 100]);
+  await page.locator('#imageInput').setInputFiles([
+    makeMiniNii('sub-first_b0.nii', 800),
+    makeMiniNii('sub-chosen_dwi.nii', 200),
+    pwiMini,
+  ]);
+  await page.locator('#bValue').fill('1100');
+  await page.locator('#b0Value').fill('50');
+  await page.locator('#pwiSelect').selectOption('');
+  await expect(page.locator('#bValue')).toHaveValue('1100');
+  await expect(page.locator('#b0Value')).toHaveValue('50');
+
+  // 10. Finding 4: delayed sidecar read never overwrites typed values, either before Run or after Run is clicked.
+  const raceResult = await page.evaluate(async ({ dwiBytes, b0Bytes }) => {
+    let releaseRead = null;
+    const origText = Blob.prototype.text;
+    Blob.prototype.text = function patchedText() {
+      if (this instanceof File && this.name === 'slow_dwi.json') {
+        return new Promise((res) => { releaseRead = () => res('{"DiffusionBValue":800}'); });
+      }
+      return origText.call(this);
+    };
+    const OrigWorker = window.Worker;
+    let capturedAfterRun = null;
+    let workerDone = null;
+    window.Worker = class MockWorker {
+      postMessage(msg) {
+        capturedAfterRun = msg;
+        workerDone?.(msg);
+        setTimeout(() => this.onmessage?.({ data: { type: 'error', message: 'mock-stop' } }), 0);
+      }
+      terminate() {}
+    };
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(dwiBytes)], 'plain_dwi.nii'));
+      dt.items.add(new File([new Uint8Array(dwiBytes)], 'slow_dwi.nii'));
+      dt.items.add(new File(['{"DiffusionBValue":800}'], 'slow_dwi.json', { type: 'application/json' }));
+      dt.items.add(new File([new Uint8Array(b0Bytes)], 'slow_b0.nii'));
+      const input = document.getElementById('imageInput');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 80));
+
+      // Case A: delayed read finishes after user types before Run.
+      const dwiSel = document.getElementById('dwiSelect');
+      const slowOpt = Array.from(dwiSel.options).find((o) => o.text === 'slow_dwi.nii');
+      const plainOpt = Array.from(dwiSel.options).find((o) => o.text === 'plain_dwi.nii');
+      dwiSel.value = slowOpt.value;
+      dwiSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 40));
+      const bIn = document.getElementById('bValue');
+      const b0In = document.getElementById('b0Value');
+      bIn.value = '1800';
+      bIn.dispatchEvent(new Event('input', { bubbles: true }));
+      b0In.value = '100';
+      b0In.dispatchEvent(new Event('input', { bubbles: true }));
+      releaseRead();
+      await new Promise((r) => setTimeout(r, 40));
+      const beforeRunVals = [bIn.value, b0In.value];
+
+      // Case B: delayed read finishes AFTER Run is clicked while user already typed 1800/100.
+      dwiSel.value = plainOpt.value;
+      dwiSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 30));
+      releaseRead = null;
+      dwiSel.value = slowOpt.value;
+      dwiSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 40));
+      bIn.value = '1800';
+      bIn.dispatchEvent(new Event('input', { bubbles: true }));
+      b0In.value = '100';
+      b0In.dispatchEvent(new Event('input', { bubbles: true }));
+      const waitWorker = new Promise((res) => { workerDone = res; });
+      document.getElementById('runButton').click();
+      await new Promise((r) => setTimeout(r, 30));
+      releaseRead();
+      await Promise.race([waitWorker, new Promise((_, rej) => setTimeout(() => rej(new Error('worker timeout')), 4000))]);
+      return {
+        beforeRunVals,
+        afterRunVals: [bIn.value, b0In.value],
+        sentHigh: capturedAfterRun?.adcPlanArgs?.enteredBHigh,
+        sentLow: capturedAfterRun?.adcPlanArgs?.enteredBLow,
+        subjectId: capturedAfterRun?.subjectId,
+      };
+    } finally {
+      Blob.prototype.text = origText;
+      window.Worker = OrigWorker;
+    }
+  }, { dwiBytes: Array.from(dwiMini.buffer), b0Bytes: Array.from(b0Mini.buffer) });
+  expect(raceResult).toEqual({
+    beforeRunVals: ['1800', '100'],
+    afterRunVals: ['1800', '100'],
+    sentHigh: '1800',
+    sentLow: '100',
+    subjectId: 'slow_dwi',
   });
 });
 

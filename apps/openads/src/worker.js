@@ -22,9 +22,8 @@ import {
   writeNiftiFloat32,
   writeNiftiGz,
   maskVolume,
-  parseBvals,
-  extractDwiB0From4D,
-  prepareDwiAdc,
+  planDwiAdcSelection,
+  applyDwiAdcPlan,
   runDagmnetDwi,
   runDagmnetPwi,
   sliceTimeCorrection,
@@ -411,7 +410,7 @@ async function runJob(job) {
     mode,
     subjectId,
     files,
-    adcBInfo = null,
+    adcPlanArgs = null,
     runSyn,
     runShap,
     threshold = 0.5,
@@ -473,52 +472,47 @@ async function runJob(job) {
   const nt = vol4d.dims[3];
   const adcInput = files.adc ? await loadNiftiBytes(await files.adc.arrayBuffer()) : null;
   const b0Input = files.b0 ? await loadNiftiBytes(await files.b0.arrayBuffer()) : null;
+  const hasSeparateB0 = Boolean(b0Input);
+  const hasSuppliedAdc = Boolean(adcInput);
+  const enteredBHigh = adcPlanArgs?.enteredBHigh ?? null;
+  const enteredBLow = adcPlanArgs?.enteredBLow ?? null;
 
-  let bvalsFor4d = Array.isArray(adcBInfo?.bvals4d) && adcBInfo.bvals4d.length === nt ? adcBInfo.bvals4d : null;
-  if (nt > 1 && !bvalsFor4d && files.bval) {
-    try {
-      const parsed = parseBvals(await files.bval.text());
-      if (parsed.length === nt) bvalsFor4d = parsed;
-    } catch {
-      // Explicit values or supplied ADC win over a broken sidecar; fall back to intensity separation.
-    }
-  }
-  const extracted = extractDwiB0From4D(vol4d, bvalsFor4d);
-  if (extracted.note) log(extracted.note);
+  const dwiSidecars = nt > 1 || (!hasSuppliedAdc && enteredBHigh == null)
+    ? {
+        bvalText: files.bval ? await files.bval.text() : null,
+        bvalName: files.bval?.name ?? null,
+        jsonText: files['dwi-json'] ? await files['dwi-json'].text() : null,
+        jsonName: files['dwi-json']?.name ?? null,
+        ambiguousMessage: adcPlanArgs?.dwiAmbiguousMessage ?? null,
+      }
+    : null;
+  const b0Sidecars = !hasSuppliedAdc && hasSeparateB0 && enteredBLow == null
+    ? {
+        bvalText: files['b0-bval'] ? await files['b0-bval'].text() : null,
+        bvalName: files['b0-bval']?.name ?? null,
+        jsonText: files['b0-json'] ? await files['b0-json'].text() : null,
+        jsonName: files['b0-json']?.name ?? null,
+        ambiguousMessage: adcPlanArgs?.b0AmbiguousMessage ?? null,
+      }
+    : null;
 
-  let bHigh = null;
-  let bLow = 0;
-  let adcInfo = { source: 'supplied' };
-  if (!adcInput) {
-    if (!(b0Input || extracted.b0)) {
-      throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
-    }
-    if (!adcBInfo || !(adcBInfo.deltaB > 0)) {
-      throw new Error('Cannot compute ADC from DWI and b0 without a known diffusion b-value. Enter the DWI b-value (and low b-value if non-zero) in the input panel, or supply an ADC image.');
-    }
-    bHigh = adcBInfo.bHigh;
-    bLow = adcBInfo.bLow;
-    adcInfo = {
-      source: 'computed',
-      bHigh: adcBInfo.bHigh,
-      highSource: adcBInfo.highSource,
-      bLow: adcBInfo.bLow,
-      lowSource: adcBInfo.lowSource,
-      deltaB: adcBInfo.deltaB,
-      ...(adcBInfo.shells ? { shells: adcBInfo.shells } : {}),
-    };
-  }
-  const prep = prepareDwiAdc({
-    dwi: extracted.dwi,
-    b0: b0Input || extracted.b0,
-    adc: adcInput,
-    bvalue: bHigh,
-    bLow,
-    checkSwap: Boolean(extracted.checkSwap && !b0Input),
+  const selectionPlan = planDwiAdcSelection({
+    nt,
+    hasSeparateB0,
+    hasSuppliedAdc,
+    dwiSidecars,
+    b0Sidecars,
+    enteredBHigh,
+    enteredBHighSource: adcPlanArgs?.enteredBHighSource ?? 'entered',
+    enteredBLow,
+    enteredBLowSource: adcPlanArgs?.enteredBLowSource ?? 'entered',
+    context: 'browser',
   });
+  const { prep, adcInfo } = applyDwiAdcPlan(vol4d, selectionPlan, { b0Input, adcInput });
+  if (adcInfo.frameNote) log(adcInfo.frameNote);
   log(
     prep.adcWasComputed
-      ? `Computed ADC from DWI + b0 using b_high=${prep.bHigh} (${adcInfo.highSource}), b_low=${prep.bLow} (${adcInfo.lowSource}), Δb=${prep.effectiveB} s/mm²${prep.orderWasSwapped ? ' (swapped 4D order corrected)' : ''}`
+      ? `Computed ADC from DWI + b0 using b_high=${prep.bHigh} (${adcInfo.highSource}), b_low=${prep.bLow} (${adcInfo.lowSource}), Δb=${prep.effectiveB} s/mm²`
       : 'Using supplied ADC volume',
   );
 

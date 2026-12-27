@@ -6,13 +6,24 @@ Developed in collaboration with Andreia V. Faria and the Faria Lab (Johns Hopkin
 
 ## Modules
 
-- `@neurodesk/openads/volume` — NIfTI-1 3D/4D I/O, RAS canonical reorientation, DWI + b0 ADC calculation with 4D order swap detection, masking, padding, percentile-clip/z-score normalization, and binary morphology.
+- `@neurodesk/openads/volume` — NIfTI-1 3D/4D I/O, RAS canonical reorientation, unified DWI/b0 frame and b-value planning (`planDwiAdcSelection`, `applyDwiAdcPlan`), ADC calculation, masking, padding, percentile-clip/z-score normalization, and binary morphology.
 - `@neurodesk/openads/dagmnet` — 16-pass strided sliding-window inference drivers for DAGMNet DWI (ch3) and DAGMNet PWI (ch4).
 - `@neurodesk/openads/ttp` — 4D PWI slice-time correction, 4D separable Gaussian filtering, baseline/Gd concentration mapping, peak detection, neighbor NaN fill, and TTP denoising.
 - `@neurodesk/openads/atlases` — JHU-ICBM MNI152 1 mm (`182×218×182`) arterial, lobar, MCA-ASPECTS, pcASPECTS, BPM Type-I and ventricle LVOR/LVIR overlap, QFV vectors, core–penumbra mismatch, CSV exports, and Automatic Radiological Report formatting.
 - `@neurodesk/openads/treeshap` — Exact Lundberg TreeSHAP binary forest decoder and evaluator (`models/aa-shap/*.bin`).
 - `@neurodesk/openads/cohort` — StrokeView 1,861-patient UMAP projection via inverse-distance-weighted k-NN in scaled QFV space and nearest-neighbor clinical phenotype summaries.
 - `@neurodesk/openads/assets` — Commit-pinned Hugging Face URLs and SHA-256 checksums (`model.manifest.json`).
+
+## Diffusion b-values and ADC calculation (CLI & library)
+
+Both the CLI (`openads`) and the browser worker call `planDwiAdcSelection` + `applyDwiAdcPlan` so frame choice and `ADC = ln(S_low / S_high) / (b_high - b_low)` are identical across runtimes.
+
+- **Where b-values come from:** Same-directory, exact-stem, case-sensitive `.bval` or BIDS `.json` sidecars (`DiffusionBValue` / `DiffusionBValues`), explicit sidecar flags (`--bval`, `--dwi-json`, `--b0-json`), or explicit numeric flags (`--b-value`, `--b0-value`).
+- **Which source wins:**
+  - **Supplied `--adc`:** Skips ADC computation; for 3D DWI no sidecars are read. For 4D DWI with per-volume `.bval`/`.json` values, those values still select the high-b shell (and refuse if no diffusion-weighted shell exists).
+  - **3D DWI + `--b0`:** `--b-value` and `--b0-value` override missing or invalid sidecars. When `--b0` has no low-b sidecar and `--b0-value` is omitted, `0` is used and recorded as `assumed 0` in `qc-report.json`, `--report`, and the radiological text report.
+  - **4D DWI:** Per-volume `.bval` and `.json` values are treated identically and always govern frame selection; `--b-value` / `--b0-value` select matching shells (refusing with the available shells if unmatched). Without per-volume values, `--b-value` is required and selects volume 1 as low-b and volumes 2–N as high-b (stated in the report and JSON).
+- **When the CLI refuses:** Missing b-value without `--adc`; conflicting `.bval` and `.json`; multiple b-values for a 3D image; empty/malformed JSON; negative, non-numeric, or `b_high <= b_low`; 4D with no diffusion-weighted shell; or an explicit 4D value not matching any shell.
 
 ## Attribution & License
 

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { APP, classifyFileName, assignRoles, detectMode, findSidecarForRole, inferSubjectId } from '../src/config.js';
+import {
+  APP,
+  classifyFileName,
+  assignRoles,
+  detectMode,
+  findSidecarForRole,
+  findSidecarMatchForRole,
+  inferSubjectId,
+  matchSidecar,
+} from '../src/config.js';
 
 test('APP metadata and filename role classification cover DWI, ADC, b0, PWI, JSON and MNI masks', () => {
   assert.equal(APP.id, 'openads');
@@ -56,6 +65,42 @@ test('assignRoles matches PWI JSON sidecar to the selected PWI scan and skips un
   assert.equal(bvecFirst.dwi, 1, 'must select .nii.gz as DWI, not .bvec');
   assert.equal(bvecFirst.b0, 2);
   assert.equal(bvecFirst.bval, 3);
+
+  // Finding 3: same-folder and case-sensitive stem matching, plus duplicate sidecar / duplicate image ambiguity detection.
+  const crossFolder = [
+    { name: 'scan_dwi.bval', webkitRelativePath: 'A/scan_dwi.bval' },
+    { name: 'scan_dwi.nii', webkitRelativePath: 'B/scan_dwi.nii' },
+  ];
+  assert.equal(assignRoles(crossFolder).bval, null, 'must not match sidecar from folder A to image in folder B');
+  const sameFolder = [
+    { name: 'scan_dwi.bval', webkitRelativePath: 'A/scan_dwi.bval' },
+    { name: 'scan_dwi.nii', webkitRelativePath: 'A/scan_dwi.nii' },
+  ];
+  assert.equal(assignRoles(sameFolder).bval, 0, 'must match sidecar in same folder');
+
+  const caseMismatch = mkFiles(['B_dwi.bval', 'b_dwi.nii']);
+  assert.equal(assignRoles(caseMismatch).bval, null, 'sidecar stem matching must be case-sensitive');
+
+  const dupLowJson = mkFiles(['scan_dwi.nii', 'scan_b0.nii', 'scan_b0.json', 'scan_b0.json']);
+  const dupAssigned = assignRoles(dupLowJson);
+  const lowMatch = findSidecarMatchForRole(dupLowJson, dupAssigned, 'b0', '.json');
+  assert.equal(lowMatch.file, null);
+  assert.equal(lowMatch.ambiguous, true);
+  assert.match(lowMatch.reason, /Multiple \.json sidecars/);
+
+  const dupImages = mkFiles(['scan_dwi.nii', 'scan_dwi.nii.gz', 'scan_dwi.bval']);
+  const dupImgMatch = matchSidecar(dupImages, 0, '.bval');
+  assert.equal(dupImgMatch.file, null);
+  assert.equal(dupImgMatch.ambiguous, true);
+  assert.match(dupImgMatch.reason, /Multiple images share/);
+
+  // Explicit automation sidecar role is honored regardless of filename.
+  const explicitAuto = assignRoles(mkFiles(['sub-01_dwi.nii.gz', 'custom_shells.bval']), { dwi: 0, bval: 1 });
+  assert.equal(explicitAuto.bval, 1);
+
+  // inferSubjectId uses the selected DWI rather than files[0].
+  const multi = mkFiles(['sub-first_b0.nii.gz', 'sub-selected_dwi.nii.gz']);
+  assert.equal(inferSubjectId(multi, { dwi: 1, b0: 0 }), 'sub-selected');
 });
 
 test('detectMode chooses dwi-pwi, dwi, or mni-report accurately', () => {
