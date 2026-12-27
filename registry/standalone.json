@@ -2534,42 +2534,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.7.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-linux-x64.tar.gz",
-          "sha256": "22883be33e47066dd569649d10feb31f177addbffdae40ef30bd0bbeefa24f81",
-          "bytes": 103663621,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-linux-x64.tar.gz.validation.txt",
+          "version": "1.8.20261227",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.8.20261227/deface-1.8.20261227-linux-x64.tar.gz",
+          "sha256": "da8ceef6153d1f7ff5a28f783de71395e789418f5cc0c3af59acd823ce1e88d7",
+          "bytes": 103708134,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.8.20261227/deface-1.8.20261227-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf deface-1.7.20261224-linux-x64.tar.gz\n./deface-1.7.20261224-linux-x64/deface head.nii.gz results",
+          "command": "tar -xzf deface-1.8.20261227-linux-x64.tar.gz\n./deface-1.8.20261227-linux-x64/deface head.nii.gz results",
           "scanner": {
             "displayName": "Deface",
-            "descriptorSha256": "39bdffe206beef72e0e97ffa2f6050f70cb153f2f2fce4e3ed2932e113b673a0"
+            "descriptorSha256": "9a0fd0142ad1cc5f668591216ddbe2209a6eaf67fe35537e67841a93e862a792"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.7.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-macos-arm64.pkg",
-          "sha256": "a3c1ed7fa880f49231a22dafd134e9a9c985e13af9f8b625cbf1959acc2c1274",
-          "bytes": 97502230,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-macos-arm64.pkg.validation.txt",
+          "version": "1.8.20261227",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.8.20261227/deface-1.8.20261227-macos-arm64.pkg",
+          "sha256": "d3579131f9a05f990c08265c45919b37f1107d0ceb46c79388721fd77effa339",
+          "bytes": 97534407,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.8.20261227/deface-1.8.20261227-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg deface-1.7.20261224-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
+          "command": "sudo installer -pkg deface-1.8.20261227-macos-arm64.pkg -target /\ndeface self-check\ndeface head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.7.20261224",
-          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-windows-x64.zip",
-          "sha256": "4a5803bd38e0c2678e6f15686db14e24d7e5aa912b9938465cc8dbc6840087f8",
-          "bytes": 95776058,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.7.20261224/deface-1.7.20261224-windows-x64.zip.validation.txt",
+          "version": "1.8.20261227",
+          "url": "https://github.com/neurodesk/webapps/releases/download/deface-v1.8.20261227/deface-1.8.20261227-windows-x64.zip",
+          "sha256": "03a9a90e72d39193e4835705098a7044f63f162832fab7c854d526abbb7a731d",
+          "bytes": 95811930,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/deface-v1.8.20261227/deface-1.8.20261227-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\deface-1.7.20261224-windows-x64.zip -DestinationPath .\n.\\deface-1.7.20261224-windows-x64\\deface.exe head.nii.gz results",
+          "command": "Expand-Archive -Path .\\deface-1.8.20261227-windows-x64.zip -DestinationPath .\n.\\deface-1.8.20261227-windows-x64\\deface.exe head.nii.gz results",
           "scanner": {
             "displayName": "Deface",
-            "descriptorSha256": "723fba57d6ef66a76b7eec8d66b3262932406106723ef623973ee11c7b6f7b98"
+            "descriptorSha256": "3201cac2280efb6810480230513facbe80a17d93639bc5bb59c58a454d2af556"
           }
         }
       ],
