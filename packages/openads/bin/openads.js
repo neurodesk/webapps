@@ -13,7 +13,7 @@ Usage:
 
 Options:
   --b0 <file>         Native low-b/b0 volume (used to compute ADC if --adc is omitted)
-  --adc <file>        Native or MNI152 ADC volume (no b-value required)
+  --adc <file>        Native or MNI152 ADC volume (no b-value required for 3D DWI; 4D DWI without per-volume b-values still requires --b-value)
   --bval <file>       FSL .bval sidecar for 3D or 4D DWI (auto-discovered next to DWI if present)
   --dwi-json <file>   BIDS JSON sidecar for DWI (auto-discovered next to DWI if present)
   --b0-json <file>    BIDS JSON sidecar for low-b/b0 volume (auto-discovered next to b0 if present)
