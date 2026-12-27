@@ -876,3 +876,51 @@ export async function readBoundedText(source, { maxDecompressedBytes = 32 * 1024
   text += decoder.decode();
   return text.startsWith('\uFEFF') ? text.slice(1) : text;
 }
+
+/**
+ * Inspect data row widths relative to `headers` to detect R `write.table(..., row.names=TRUE)`
+ * layouts where the header omits the row-name column.
+ *
+ * Rows can be cell arrays or bounded summaries with count and lastNonEmpty.
+ * Returns `{ isRStyle, counts }`. If `validateShift` is provided, `isRStyle` is true only
+ * when `validateShift(headers, sampleRows)` also confirms the shifted alignment is valid.
+ */
+export function detectRStyleHeader(headers, sampleRows, { probeLimit = 50, validateShift = null } = {}) {
+  const counts = {
+    probed: 0,
+    exact: 0,
+    extraNonEmpty: 0,
+    extraTrailingEmpty: 0,
+    short: 0,
+    wideOther: 0,
+  };
+  if (!headers || headers.length < 1 || !sampleRows || sampleRows.length === 0) {
+    return { isRStyle: false, counts };
+  }
+  const limit = Math.min(sampleRows.length, probeLimit);
+  for (let r = 0; r < limit; r++) {
+    const row = sampleRows[r];
+    const width = row?.count ?? row?.length;
+    if (!width) continue;
+    counts.probed += 1;
+    if (width === headers.length) {
+      counts.exact += 1;
+    } else if (width === headers.length + 1) {
+      if (row.lastNonEmpty ?? (String(row[width - 1] ?? '').trim() !== '')) counts.extraNonEmpty += 1;
+      else counts.extraTrailingEmpty += 1;
+    } else if (width < headers.length) {
+      counts.short += 1;
+    } else {
+      counts.wideOther += 1;
+    }
+  }
+  let isRStyle = counts.probed > 0
+    && counts.extraNonEmpty > 0
+    && counts.exact === 0
+    && counts.short === 0
+    && counts.wideOther === 0;
+  if (isRStyle && typeof validateShift === 'function') {
+    isRStyle = Boolean(validateShift(headers, sampleRows.slice(0, limit)));
+  }
+  return { isRStyle, counts };
+}

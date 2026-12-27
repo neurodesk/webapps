@@ -96,6 +96,19 @@ test('headerless Space Ranger 1.x tissue_positions_list.csv uses pixel coordinat
   );
 });
 
+test('Spatial Map uses one R header for coordinates and genes even with an explicit spot ID', async () => {
+  const rows = ['A,0,0,5', 'B,1,0,6', 'C,0,1,9', 'D,1,1,2'];
+  const header = 'id,x,y,G';
+  const standard = await analyzeSpatialDataset({ coordsFile: [header, ...rows].join('\n') });
+  const shifted = await analyzeSpatialDataset({
+    coordsFile: [header, ...rows.map((row, i) => [i + 1, row].join(','))].join('\n'),
+  });
+  assert.deepEqual(shifted.genes, ['G']);
+  assert.deepEqual(shifted.spots, standard.spots);
+  assert.equal(shifted.warnings.filter((w) => /R-style/.test(w)).length, 1);
+  assert.deepEqual(standard.warnings, []);
+});
+
 test('spatial gene-by-spot matrix in R write.table() layout aligns every spot without shifting', async () => {
   const coords = [
     'barcode,x,y',
@@ -383,6 +396,10 @@ test('R write.table() sample metadata without row-name header aligns group colum
   const deRes = await analyzeDifferentialExpression(counts, rDesign, { groupColumn: 'dex' });
   assert.equal(deRes.contrastLabel, 'trt vs untrt');
   assert.ok(deRes.warnings.some((w) => /R-style/i.test(w)));
+
+  const rCounts = await analyzeDifferentialExpression(counts.slice('gene,'.length), rDesign, { groupColumn: 'dex' });
+  assert.deepEqual(rCounts.samples, deRes.samples);
+  assert.ok(rCounts.warnings.some((w) => /R-style.*count matrix/i.test(w)));
 
   const mapRes = await analyzeExpressionMap(counts, { metadataFile: rDesign, topGenes: 5 });
   assert.equal(mapRes.metadata.matchedCount, 4);
@@ -705,6 +722,59 @@ test('mostly-NA DESeq2 R write.table() results match regardless of NA row order 
   // All rows one cell wider and neither alignment yields valid numbers -> refused
   const allBad = [hdr, ...Array.from({ length: 5 }, (_, i) => `G${i}\tbad\tbad\tbad\tbad\tbad\tbad`)].join('\n');
   await assert.rejects(() => parseDelimitedTable(allBad), (err) => err instanceof GenomicsFormatError);
+});
+
+test('Volcano keeps Scanpy log2 effects and distinguishes adjusted and raw p-values', async () => {
+  const table = await parseDelimitedTable([
+    ',group,names,scores,logfoldchanges,pvals,pvals_adj',
+    '0,A,G1,4,1.25,0.001,0.08',
+    '1,A,G2,-3,-2.5,0.002,0.03',
+  ].join('\n'));
+  const result = analyzeVolcanoTable(table);
+  assert.equal(result.pvalueType, 'adjusted');
+  assert.equal(result.columns.pvalue, 'pvals_adj');
+  assert.deepEqual(result.points.map((p) => [p.gene, p.log2fc, p.direction]), [
+    ['G1', 1.25, 'ns'], ['G2', -2.5, 'down'],
+  ]);
+  assert.ok(result.warnings.some((w) => /Scanpy.*log2/.test(w)));
+  assert.equal(analyzeVolcanoTable(table, { pvalueCol: 6 }).pvalueType, 'adjusted');
+  const raw = analyzeVolcanoTable(await parseDelimitedTable('names,logfoldchanges,pvals\nG1,1.25,0.001'));
+  assert.equal(raw.pvalueType, 'raw');
+  assert.equal(raw.upCount, 1);
+});
+
+test('Volcano warns first when Scanpy groups share genes, keeping all plotted rows', async () => {
+  const header = 'group,names,logfoldchanges,pvals_adj';
+  const result = analyzeVolcanoTable(await parseDelimitedTable([
+    header, 'A,G1,2,0.01', 'B,G1,-2,0.02', 'C,G2,1,0.04', 'C,G3,0,0.2',
+  ].join('\n')));
+  assert.match(result.warnings[0], /3 comparisons.*filter to one group.*A, B, C/i);
+  assert.ok(result.warnings.some((w) => /Scanpy.*log2/.test(w)));
+  assert.deepEqual([result.upCount, result.downCount, result.nsCount], [2, 1, 1]);
+
+  const oneGroup = [header, 'A,G1,2,0.01', 'A,G1,-2,0.02'].join('\n');
+  const single = analyzeVolcanoTable(await parseDelimitedTable(oneGroup));
+  assert.ok(!single.warnings.some((w) => /comparisons/i.test(w)));
+  const skipped = analyzeVolcanoTable(await parseDelimitedTable(oneGroup + '\nB,G1,NA,0.04'));
+  assert.deepEqual(skipped.warnings, single.warnings);
+  const annotated = analyzeVolcanoTable(await parseDelimitedTable(
+    'gene,log2FoldChange,padj,cluster\nG1,2,0.01,A\nG2,-2,0.02,B',
+  ));
+  assert.deepEqual(annotated.warnings, []);
+});
+
+test('Volcano limits the displayed Seurat cluster names to five', async () => {
+  const rows = ['zero', 'one', 'two', 'three', 'four', 'five'].map((name) => 'G,2,0.01,' + name);
+  const result = analyzeVolcanoTable(await parseDelimitedTable([
+    'gene,avg_log2FC,p_val_adj,CLUSTER', ...rows,
+  ].join('\n')));
+  assert.match(result.warnings[0], /6 comparisons.*cluster.*zero, one, two, three, four/i);
+  assert.doesNotMatch(result.warnings[0], /five/);
+  const long = analyzeVolcanoTable(await parseDelimitedTable(
+    'gene,avg_log2FC,p_val_adj,cluster\nG,2,0.01,0\nG,2,0.01,' + 'x'.repeat(100),
+  ));
+  assert.match(long.warnings[0], /2 comparisons.*0, x+…/);
+  assert.ok(long.warnings[0].length <= 90);
 });
 
 test('Volcano detects Seurat FindAllMarkers columns and prefers explicit gene column over integer R row names', async () => {

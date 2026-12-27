@@ -399,6 +399,17 @@ test('parseNewick reports exact tree count when multiple trees appear in one fil
   assert.equal(parsedHash.warnings.length, 0);
 });
 
+test('NEXUS mixed TAXLABELS distinguish literal tips from positional indices', () => {
+  const tree = (labels, tips) => parseNewick(
+    '#NEXUS\nbegin taxa; taxlabels ' + labels + '; end;\nbegin trees; tree t = (' + tips + '); end;',
+  ).tips;
+  assert.deepEqual(tree('Oak 1 Elm', '1,2,3'), ['Oak', '1', 'Elm']);
+  assert.deepEqual(tree('Oak 1 Elm', 'Oak,1,Elm'), ['Oak', '1', 'Elm']);
+  assert.deepEqual(tree('Oak 1 Elm', 'Oak,1,3'), ['Oak', '1', 'Elm']);
+  assert.throws(() => tree('Oak Ash Elm', 'Oak,1,Elm'), /ambiguous.*TRANSLATE/i);
+  assert.deepEqual(tree('Oak Ash Elm', 'Oak,2,3'), ['Oak', 'Ash', 'Elm']);
+});
+
 test('parseNewick reads NEXUS TREES with TRANSLATE, TREES-first, TAXLABELS, missing semicolon, and rejects tree-less NEXUS', () => {
   const nexus = [
     '#NEXUS',

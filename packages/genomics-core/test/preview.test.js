@@ -223,6 +223,16 @@ test('buildInputPreview handles VCF VEP annotations, >4000 header lines, long 30
   assertHintsWithinLimit(tablePreview.html);
 });
 
+test('preview requires consistent R widths even beyond the displayed columns', async () => {
+  const preview = (text) => previewDelimitedFile(makeFile(text, 'matrix.csv'), { maxCols: 2 });
+  const mixed = await preview('gene,A,B\nG,1,2,extra\nH,3,4\n');
+  assert.deepEqual(mixed.displayHeaders, ['gene', 'A']);
+  assert.equal(mixed.totalCols, 3);
+  const shifted = await preview('A,B,C\nG,1,2,3\nH,4,5,6\n');
+  assert.deepEqual(shifted.displayHeaders, ['Feature', 'A']);
+  assert.equal(shifted.totalCols, 4);
+});
+
 test('previewDelimitedFile skips featureCounts # comments, aligns R-style shifted headers, and handles 512 KiB budget', async () => {
   const fcText = [
     '# Program:featureCounts v2.0.3; Command:"featureCounts -a genes.gtf -o counts.txt s1.bam s2.bam"',

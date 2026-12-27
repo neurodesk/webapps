@@ -1,4 +1,4 @@
-import { GenomicsLimitError, readBoundedText } from './io.js';
+import { detectRStyleHeader, GenomicsLimitError, readBoundedText } from './io.js';
 
 const MAX_NEWICK_NODES = 20_000;
 
@@ -545,16 +545,22 @@ export function parseNewick(text, { maxNodes = MAX_NEWICK_NODES } = {}) {
   }
   if ((!translateMap || translateMap.size === 0) && taxLabels.length > 0) {
     const taxLabelSet = new Set(taxLabels);
-    const anyTipIsTaxLabel = tips.some((t) => taxLabelSet.has(t.name));
-    if (!anyTipIsTaxLabel) {
-      for (const t of tips) {
-        if (/^[1-9]\d*$/.test(t.name)) {
-          const idx = Number(t.name) - 1;
-          if (idx >= 0 && idx < taxLabels.length) {
-            t.name = taxLabels[idx];
-          }
-        }
+    const isIndex = (name) => /^[1-9]\d*$/.test(name) && Number(name) <= taxLabels.length;
+    // A complete numbered tree can overlap a numeric label at a different position.
+    // Keep literal labels when they explain every tip (including all-numeric taxa).
+    const indexedTree = tips.length === taxLabels.length
+      && tips.every((tip) => isIndex(tip.name))
+      && tips.some((tip) => !taxLabelSet.has(tip.name));
+    const resolved = new Map();
+    for (const tip of tips) {
+      const original = tip.name;
+      if (isIndex(tip.name) && (indexedTree || !taxLabelSet.has(tip.name))) {
+        tip.name = taxLabels[Number(tip.name) - 1];
       }
+      if (resolved.has(tip.name) && resolved.get(tip.name) !== original) {
+        throw new Error('Ambiguous NEXUS TAXLABELS: multiple tips resolve to "' + tip.name + '". Add a TRANSLATE block.');
+      }
+      resolved.set(tip.name, original);
     }
   }
   if (tips.length < 2) {
@@ -1042,25 +1048,6 @@ function detectMetaDelimiter(lines) {
   return '\t';
 }
 
-/**
- * Detect R `write.table()` metadata headers where the row-name column has no
- * header cell: every probed row has exactly one more cell than the header,
- * none has the header's width, and rows carry non-empty row IDs and extra
- * column data (ignoring trailing empty cells).
- */
-function detectRRowNameHeader(headers, probeRows) {
-  const headerLen = headers.length;
-  if (headerLen < 1 || !probeRows.length) return false;
-  let hasNonEmptyExtra = false;
-  for (const row of probeRows) {
-    if (row.length === headerLen) return false;
-    if (row.length !== headerLen + 1) return false;
-    if (!row[0]) return false;
-    if (row[headerLen]) hasNonEmptyExtra = true;
-  }
-  return hasNonEmptyExtra;
-}
-
 function matchTipName(rawId, tipSet) {
   if (!rawId) return null;
   if (tipSet.has(rawId)) return rawId;
@@ -1088,7 +1075,6 @@ export function parseTipMetadata(text, tipNames) {
   const sep = detectMetaDelimiter(lines);
   const rawHeaders = splitMetaRow(lines[0], sep);
   const allRows = lines.slice(1).map((l) => splitMetaRow(l, sep));
-  const probeRows = allRows.slice(0, 20);
   const tipSet = new Set(safeTipNames);
   const warnings = [];
 
@@ -1096,7 +1082,11 @@ export function parseTipMetadata(text, tipNames) {
   let headers = rawHeaders;
   let idIdx = namedIdx >= 0 ? namedIdx : 0;
 
-  if (detectRRowNameHeader(rawHeaders, probeRows)) {
+  const { isRStyle } = detectRStyleHeader(rawHeaders, allRows, {
+    probeLimit: 20,
+    validateShift: (_, rows) => rows.every((row) => row[0]),
+  });
+  if (isRStyle) {
     const noShiftMatches = countTipMatches(allRows, idIdx, tipSet);
     const shiftCol0Matches = countTipMatches(allRows, 0, tipSet);
     const shiftNamedMatches = namedIdx >= 0 ? countTipMatches(allRows, namedIdx + 1, tipSet) : -1;
