@@ -1,7 +1,8 @@
 // Node runner for reverse phase-encoding PyHySCO susceptibility distortion correction.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { companions } from '@neurodesk/n4/node';
 import {
   parseNiftiVolumeHeader,
@@ -48,8 +49,8 @@ function voxelSizesFromAffine(affine) {
   return [0, 1, 2].map((col) => Math.hypot(affine[0][col], affine[1][col], affine[2][col]));
 }
 
-function read3dOrSingleVolume(rawBytes, label, { singleVolume = false } = {}) {
-  const bytes = rawBytes[0] === 0x1f && rawBytes[1] === 0x8b ? gunzipSync(rawBytes) : rawBytes;
+async function read3dOrSingleVolume(rawBytes, label, { singleVolume = false } = {}) {
+  const bytes = await inflateGzip(rawBytes);
   const hdr = parseNiftiVolumeHeader(bytes);
   const nt = hdr.dims[0] >= 4 ? hdr.dims[4] : 1;
   if (singleVolume && nt > 1) {
@@ -191,8 +192,8 @@ export async function runPyhyscoFiles({
     readOptionalJson(comp2.json),
   ]);
 
-  const vol1 = read3dOrSingleVolume(raw1, 'image1', { singleVolume });
-  const vol2 = read3dOrSingleVolume(raw2, 'image2', { singleVolume });
+  const vol1 = await read3dOrSingleVolume(raw1, 'image1', { singleVolume });
+  const vol2 = await read3dOrSingleVolume(raw2, 'image2', { singleVolume });
   assertMatchingGrids(vol1, vol2);
 
   const pe = resolvePhaseEncoding({ peDir, sidecar1, sidecar2 });

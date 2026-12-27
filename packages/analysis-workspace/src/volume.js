@@ -93,11 +93,9 @@ export function stripUnitlessWarningFileNames(text) {
       break;
     }
     const end = text.indexOf(UNITLESS_SUFFIX, start + UNITLESS_PREFIX.length);
-    if (end === -1) {
-      out += text.slice(pos);
-      break;
-    }
     out += text.slice(pos, start) + UNITLESS_WARNING;
+    // Without a terminator the rest of the message may still be a filename.
+    if (end === -1) break;
     pos = end + UNITLESS_SUFFIX.length;
   }
   return out;

@@ -3,6 +3,8 @@
 // qform+sform preservation, post-Float32Array finiteness checking, and bounded
 // gzip decompression support. Pure JavaScript (no DOM, no Node-only imports).
 
+import { inflateGzip } from './NiftiUtils.js';
+
 const SPATIAL_UNIT_MM = { 1: 1000, 2: 1, 3: 0.001 };
 
 const SCALAR_TYPES = Object.freeze({
@@ -507,43 +509,8 @@ export async function readNiftiVolumeAsync(
   if (isGzipBytes(bytes)) {
     if (typeof decompress === 'function') {
       bytes = toUint8(await decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
-    } else if (typeof DecompressionStream === 'function') {
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const reader = stream.getReader();
-      const chunks = [];
-      let total = 0;
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if (total > maxDecompressedBytes) {
-            await reader.cancel().catch(() => {});
-            throw new Error(`Decompressed NIfTI exceeds maximum allowed size (${maxDecompressedBytes} bytes).`);
-          }
-          chunks.push(value);
-        }
-      } catch (error) {
-        await reader.cancel().catch(() => {});
-        if (error?.name === 'AbortError' || /maximum allowed size/.test(String(error?.message ?? ''))) throw error;
-        const msg = String(error?.message ?? error ?? '');
-        if (/trailing|junk found after/i.test(msg) || error?.code === 'ERR_TRAILING_JUNK_AFTER_STREAM_END') {
-          throw new Error('This gzip file has multiple compressed members (such as bgzip) or trailing padding, which the browser gzip decoder does not support; re-compress it as a single standard .gz file.');
-        }
-        if (/truncat|unexpected end|eof|buf_error/i.test(msg) || error?.code === 'Z_BUF_ERROR') {
-          throw new Error('Compressed input was truncated.');
-        }
-        throw new Error('This compressed file is damaged or incomplete.');
-      }
-      const merged = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      bytes = merged;
     } else {
-      throw new Error('Compressed NIfTI input requires DecompressionStream or a decompress function.');
+      bytes = await inflateGzip(bytes, { maxOutputBytes: maxDecompressedBytes });
     }
   }
   return readNiftiVolume(bytes, { maxVoxels, maxDecompressedBytes, allowSingleSlice, allowNaN });

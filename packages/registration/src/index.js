@@ -1,3 +1,4 @@
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { formatKernelError, prepareNiftiForItk } from './nifti.js';
 
 // ANTsPy 0.6.1 type_of_transform='SyN', with explicit seed and float precision.
@@ -17,10 +18,7 @@ export function synArguments(fixed, moving, prefix, seed=42) {
 // register() writes its inputs as .nii because ANTs picks the reader by file name, so gzipped
 // NIfTI is inflated first. Works wherever DecompressionStream exists: browsers, workers, Node 18+.
 export async function inflateNifti(bytes) {
-  const input = new Uint8Array(bytes);
-  if (input.length < 2 || input[0] !== 0x1f || input[1] !== 0x8b) return input;
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return inflateGzip(new Uint8Array(bytes));
 }
 
 const MAX_THREADS = 128;

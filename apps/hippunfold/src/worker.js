@@ -1,3 +1,4 @@
+import { inflateGzip } from "@neurodesk/webapp-components/file-io/nifti";
 import * as ort from "onnxruntime-web/webgpu";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
@@ -175,11 +176,7 @@ function createWorkerAssets() {
     return p;
   }
   async function loadText(key, opts) {
-    let bytes = await loadAsset(key, opts);
-    if (bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    }
+    const bytes = await inflateGzip(await loadAsset(key, opts));
     return new TextDecoder().decode(bytes);
   }
   function clearModelCache() {

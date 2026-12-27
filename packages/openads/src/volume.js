@@ -1,5 +1,6 @@
 // Pure NIfTI-1 3D/4D volume I/O, RAS canonical reorientation, DWI/b0 ADC calculation,
 // normalization, padding, and binary mask morphology for OpenADS.
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 
 const HEADER_SIZE = 348;
 const VOX_OFFSET = 352;
@@ -12,13 +13,8 @@ const DT_UINT16 = 512;
 
 export const voxelCount = (dims) => dims[0] * dims[1] * dims[2];
 
-export async function gunzipIfNeeded(bytes) {
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
-    const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-  return u8;
+export function gunzipIfNeeded(bytes) {
+  return inflateGzip(bytes);
 }
 
 export async function gzipBytes(bytes) {

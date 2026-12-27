@@ -7,6 +7,7 @@ on:
       - '.github/workflows/disconnectome-native.yml'
       - 'exes/nii2tvx/**'
       - 'packages/nii2tvx/**'
+      - 'packages/components/src/file-io/NiftiUtils.js'
       - 'models/disconnectome.manifest.json'
       - 'apps/disconnectome/automation.json'
       - 'apps/disconnectome/examples.json'
@@ -19,10 +20,12 @@ on:
       - 'exes/node-cli/**'
       - 'exes/nii2tvx/**'
       - 'packages/nii2tvx/**'
+      - 'packages/components/src/file-io/NiftiUtils.js'
       - 'models/disconnectome.manifest.json'
       - 'apps/disconnectome/automation.json'
       - 'apps/disconnectome/examples.json'
       - 'apps/disconnectome/package.json'
+  workflow_call:
   workflow_dispatch:
     inputs:
       sign_release:
@@ -49,6 +52,8 @@ jobs:
       pull-requests: read
     with:
       workflow: disconnectome-native
+      shared_paths: |
+        packages/components/package.json
 
   portable:
     needs: gate

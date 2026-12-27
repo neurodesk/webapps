@@ -1,3 +1,4 @@
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { decodeCppException, inspectAndHarmonizeNifti, SHEARED_SFORM_MESSAGE } from './nifti.js';
 
 // ANTs DenoiseImage (adaptive non-local means, Manjón et al. 2010) in its own WebAssembly module.
@@ -5,12 +6,7 @@ import { decodeCppException, inspectAndHarmonizeNifti, SHEARED_SFORM_MESSAGE } f
 
 // ANTs reads by file name, so gzipped NIfTI is inflated first.
 export async function inflateNifti(bytes) {
-  const input = new Uint8Array(bytes);
-  if (input.length < 2 || input[0] !== 0x1f || input[1] !== 0x8b) {
-    return input;
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return inflateGzip(new Uint8Array(bytes));
 }
 
 const NOISE_MODELS = ['Gaussian', 'Rician'];

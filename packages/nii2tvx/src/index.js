@@ -7,6 +7,7 @@
 //     its buffer, so that one is freed immediately.
 //   - The only channel for a failure reason is stderr, so printErr is captured and attached to
 //     the thrown error.
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import createModule from '../wasm/nii2tvx.mjs';
 import {
   inspectLesionData,
@@ -26,13 +27,8 @@ export {
   writeUint8Nifti1,
 };
 
-const GZIP = [0x1f, 0x8b];
-
-export async function gunzip(bytes) {
-  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (input[0] !== GZIP[0] || input[1] !== GZIP[1]) return input;
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+export function gunzip(bytes) {
+  return inflateGzip(bytes);
 }
 
 /** C's printf("%g") for a float, default precision 6, so a browser TSV matches the CLI's byte

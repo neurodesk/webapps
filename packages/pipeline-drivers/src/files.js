@@ -1,5 +1,6 @@
 // In-memory files for one pipeline session (fastprep, SYNcro): path -> Blob (user inputs, read lazily) or Uint8Array.
 // `mtime` is a write counter, enough for the core's resume records within a session.
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 
 export class Files {
   #entries = new Map();
@@ -69,11 +70,12 @@ export const parent = (path) => path.slice(0, path.lastIndexOf('/')) || '/';
 
 export const isGzip = (b) => b.length > 1 && b[0] === 0x1f && b[1] === 0x8b;
 
-async function pipe(bytes, Stream) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new Stream('gzip'))).arrayBuffer());
+export const gunzip = (b) => (isGzip(b) ? inflateGzip(b) : b);
+
+export async function gzip(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-export const gunzip = (b) => (isGzip(b) ? pipe(b, DecompressionStream) : b);
-export const gzip = (b) => pipe(b, CompressionStream);
 /** Bytes as a file of this name expects: gzip for `.gz`. */
 export const encodeFor = (path, b) => (path.endsWith('.gz') && !isGzip(b) ? gzip(b) : b);

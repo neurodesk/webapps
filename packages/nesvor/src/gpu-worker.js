@@ -1,3 +1,4 @@
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { reconstructBrowser } from './workflow.js';
 import { browserConfig } from './config.js';
 import { createOnnxLearnedStep } from './registration/onnx.js';
@@ -22,9 +23,7 @@ self.onmessage = async ({ data }) => {
       if (!response.ok) throw new Error(`ONNX runtime download failed (${response.status}).`);
       const bytes = new Uint8Array(await response.arrayBuffer());
       // Hosts may set Content-Encoding: gzip, which fetch decodes automatically.
-      runtime.env.wasm.wasmBinary = bytes[0] === 0x1f && bytes[1] === 0x8b
-        ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-        : bytes.buffer;
+      runtime.env.wasm.wasmBinary = (await inflateGzip(bytes)).buffer;
     }
     return runtime;
   };

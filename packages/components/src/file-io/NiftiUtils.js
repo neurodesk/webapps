@@ -123,12 +123,9 @@ export function isValidNifti1(data) {
     && view.getUint8(346) === 0x31;
 }
 
-/**
- * Uncompressed NIfTI bytes; uncompressed input is returned unchanged.
- * With `maxBytes` (e.g. 352 for a header), decompression stops once at least that many bytes
- * are decoded, so the result may be longer than `maxBytes` but is usually far shorter than the
- * whole image.
- */
+/** Browser/WASM address-space ceiling for a single input, including after inflation. */
+export const MAX_INPUT_BYTES = 2_000_000_000;
+
 function gzipReadError(error) {
   if (error?.name === 'AbortError') return error;
   const msg = String(error?.message ?? error ?? '');
@@ -136,17 +133,22 @@ function gzipReadError(error) {
     return new Error('This gzip file has multiple compressed members (such as bgzip) or trailing padding, which the browser gzip decoder does not support; re-compress it as a single standard .gz file.');
   }
   if (/truncat|unexpected end|eof|buf_error/i.test(msg) || error?.code === 'Z_BUF_ERROR') {
-    return new Error('Compressed input was truncated.');
+    return new Error('Compressed input was truncated. Get a complete copy and try again.');
   }
-  return new Error('This compressed file is damaged or incomplete.');
+  return new Error('This compressed file is damaged or incomplete. Get a fresh copy and try again.');
 }
 
-export async function decodeNiftiBuffer(bufferLike, { maxBytes = Infinity } = {}) {
+/**
+ * Uncompressed NIfTI bytes; uncompressed input is returned unchanged.
+ * With `maxBytes` (e.g. 352 for a header), decompression stops once at least that many bytes
+ * are decoded, so the result may be longer than `maxBytes` but is usually far shorter than the
+ * whole image. Set maxOutputBytes to enforce a hard limit instead of reading a prefix.
+ */
+export async function decodeNiftiBuffer(bufferLike, { maxBytes = Infinity, maxOutputBytes = Infinity } = {}) {
   const buffer = toArrayBuffer(bufferLike);
   if (!isGzipped(buffer)) return buffer;
   if (typeof DecompressionStream === 'function') {
-    const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return readStreamPrefix(stream, maxBytes);
+    return (await readGzipStream(new Blob([buffer]).stream(), { maxBytes, maxOutputBytes })).buffer;
   }
   let gunzipSync;
   try {
@@ -155,35 +157,100 @@ export async function decodeNiftiBuffer(bufferLike, { maxBytes = Infinity } = {}
     throw new Error(`Compressed NIfTI decoding requires DecompressionStream or node:zlib: ${error.message}`);
   }
   try {
-    return toArrayBuffer(gunzipSync(new Uint8Array(buffer)));
+    const options = Number.isFinite(maxOutputBytes) ? { maxOutputLength: maxOutputBytes } : {};
+    return toArrayBuffer(gunzipSync(new Uint8Array(buffer), options));
   } catch (error) {
+    if (error?.code === 'ERR_BUFFER_TOO_LARGE') throw sizeError(maxOutputBytes);
     throw gzipReadError(error);
   }
 }
 
-async function readStreamPrefix(stream, maxBytes) {
-  const reader = stream.getReader();
+function sizeError(limit) {
+  return new Error(`Decompressed input exceeds the maximum allowed size (${limit} bytes). Use a smaller file.`);
+}
+
+/** Decode gzip by signature, preserving plain bytes (including already decoded HTTP responses). */
+export async function inflateGzip(input, options) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (!isGzipped(bytes)) return bytes;
+  return readGzipStream(new Blob([bytes]).stream(), options);
+}
+
+// Both single-file NIfTI versions store all size fields in the first 352 bytes.
+// Use stored bits per voxel and every declared dimension, including time and vector axes.
+function declaredNiftiBytes(header) {
+  const view = new DataView(header.buffer);
+  const v2 = view.getUint32(4) === 0x6e2b3200; // n+2
+  if (!v2 && view.getUint32(344) !== 0x6e2b3100) return null; // n+1
+  const size = v2 ? 540 : 348;
+  const little = view.getInt32(0, true) === size;
+  if (view.getInt32(0, little) !== size) return null;
+  const dim = i => v2 ? Number(view.getBigInt64(16 + i * 8, little)) : view.getInt16(40 + i * 2, little);
+  const rank = dim(0);
+  const bits = view.getInt16(v2 ? 14 : 72, little);
+  const offset = v2 ? Number(view.getBigInt64(168, little)) : view.getFloat32(108, little);
+  if (rank < 1 || rank > 7 || ![1, 8, 16, 24, 32, 64, 128, 256].includes(bits)
+    || !Number.isSafeInteger(offset) || offset < size + 4) return null;
+  let voxels = 1;
+  for (let i = 1; i <= rank; i++) {
+    const n = dim(i);
+    if (n < 1) return null;
+    voxels *= n;
+  }
+  const bytes = offset + Math.ceil(voxels * bits / 8);
+  return Number.isSafeInteger(voxels) && Number.isSafeInteger(bytes) ? bytes : null;
+}
+
+// Allow a final 64 KiB block of padding beyond the declared image, never an unlimited tail.
+const NIFTI_PADDING_BYTES = 64 * 1024;
+
+/** maxBytes stops a header read early. maxOutputBytes rejects oversized data, never truncates it. */
+export async function readGzipStream(source, { maxBytes = Infinity, maxOutputBytes, fallbackMaxBytes = MAX_INPUT_BYTES } = {}) {
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('Gzip decoding requires DecompressionStream. Use a newer browser or decompress the file first.');
+  }
+  const reader = source.pipeThrough(new DecompressionStream('gzip')).getReader();
   const chunks = [];
+  // Inspect the prefix in the same stream, even when split between output chunks.
+  // An explicit caller limit always wins, including a tighter browser memory budget.
+  const header = maxOutputBytes === undefined ? new Uint8Array(352) : null;
+  let declared = null;
+  let limit = maxOutputBytes ?? fallbackMaxBytes;
   let length = 0;
   try {
     while (length < maxBytes) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (header && length < header.length) {
+        header.set(value.subarray(0, header.length - length), length);
+        if (length + value.byteLength >= header.length) {
+          declared = declaredNiftiBytes(header);
+          if (declared !== null) limit = declared + NIFTI_PADDING_BYTES;
+        }
+      }
+      length += value.byteLength;
+      if (length > limit) break;
       chunks.push(value);
-      length += value.length;
     }
   } catch (error) {
-    await reader.cancel().catch(() => {});
     throw gzipReadError(error);
+  } finally {
+    if (length >= maxBytes || length > limit) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  if (length >= maxBytes) await reader.cancel().catch(() => {});
+  if (length > limit) {
+    if (declared !== null) {
+      throw new Error(`Decompressed NIfTI data exceeds the declared image size (${declared} bytes) plus padding. Check the header or get a fresh copy.`);
+    }
+    throw sizeError(limit);
+  }
   const result = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) {
     result.set(chunk, offset);
     offset += chunk.length;
   }
-  return result.buffer;
+  return result;
 }
 
 export async function readNifti(bufferLike, OutputCtor = Float32Array) {
@@ -261,7 +328,7 @@ export async function readNiftiHeader(file) {
   let decoded = head;
   if (isGzipped(head)) {
     decoded = typeof DecompressionStream === 'function' && typeof file.stream === 'function'
-      ? await readStreamPrefix(file.stream().pipeThrough(new DecompressionStream('gzip')), 352)
+      ? await readGzipStream(file.stream(), { maxBytes: 352 })
       : await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 352 });
   }
   return parseNiftiHeader(decoded);

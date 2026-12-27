@@ -133,6 +133,19 @@ function dropSession(markup, t) {
   return { window, input, inputs, pick, drop, dispatchDrop, deferredDrop, undo, binding };
 }
 
+test('a page drop replaces the moving scan under a locked template without filling optional fields', async t => {
+  const { inputs, drop, undo } = dropSession(`
+    <nd-image-pair><input type="file" data-neurodesk-input="image" id="movingInput"></nd-image-pair>
+    <input type="file" data-neurodesk-input="image" id="lesion">
+    <input type="file" data-neurodesk-input="image" id="pathological">`, t);
+  const names = () => inputs.map(input => input.files[0]?.name);
+  await drop('first.nii');
+  await drop('second.nii');
+  assert.deepEqual(names(), ['second.nii', undefined, undefined]);
+  undo().click();
+  assert.deepEqual(names(), ['first.nii', undefined, undefined]);
+});
+
 for (const owned of [false, true]) {
   test(`unreadable files reach the status bar on a ${owned ? 'field' : 'page'} drop`, async t => {
     const { window, input, dispatchDrop } = dropSession('<input type="file" data-test-drop data-neurodesk-input="image">', t);
