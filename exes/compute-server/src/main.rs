@@ -838,7 +838,11 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
     for url in listening_urls(&config, running.addr) {
         println!("  {url}");
     }
-    println!("pair code: {}", config.token);
+    if config.pacs.is_some() && !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        println!("PACS pairing code hidden on redirected output. Use the configured code or the private token file.");
+    } else {
+        println!("pair code: {}", config.token);
+    }
     println!("runner:    {}", config.runner.id());
     match &config.slurm {
         Some(slurm) => println!("image:     {}", slurm.config.image.display()),

@@ -300,7 +300,7 @@ where `filters` is an object containing a subset of `patientId`, `patientName`,
 and not solely `*`, `?` or whitespace). Responses return `201` with
 `{ searchId, nodeId, profileRevision, expiresAt, studies }`, where each study
 exposes `{ studyHandle, studyInstanceUid, reviewMetadata, series }` and each
-series exposes `{ seriesId, seriesInstanceUid, modality, seriesDescription, seriesNumber, instanceCount }`.
+series exposes `{ seriesId, seriesInstanceUid, modality, seriesDescription, seriesNumber, instanceCount }`. A missing archive count is `null`, distinct from zero.
 
 ### Retrieval and source manifest
 
@@ -334,7 +334,15 @@ and returns `202` with `{ transferId, exportId, direction: "delivery", state, se
 `{ transferId, direction, resourceId, nodeId, profileRevision, state, sequence, expiresAt, cancellationRequested, counts, objects, aggregateReceipt, verification, warnings, error }`.
 `GET /api/v1/dicom/transfers/{id}/events` streams SSE frames (`state`, `progress`,
 `done` and `: keepalive`) carrying `{ transferId, sequence, ... }` with no patient
-identifiers or credentials.
+identifiers or credentials. Events include only the opaque transfer ID, direction,
+state, sequence, cancellation flag and aggregate counts. After `done`, read
+`GET /api/v1/dicom/transfers/{id}` for authorized details and verification. A pause during
+an outstanding request settles only after accounting for its receipt. Never
+announce success when the final state could not be saved. On a worker write
+failure, the current process reports `storage-error` in the transfer snapshot.
+A retrieval fails and a delivery pauses with any observed receipts retained in
+memory. Restore storage first. A restart can recover only durable receipts.
+Reconcile unknown dispatches before authorizing the delivery again.
 
 ### Pinned integration test Orthanc image
 

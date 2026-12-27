@@ -183,6 +183,13 @@ async function runFullOrthancWorkflow({ baseUrl, grantOwner, resultTag }) {
   assert.equal(retDetail.manifest.inputs[0].objects.length, INSTANCE_COUNT);
   assert.equal(await orthanc.gwInstanceCount(), INSTANCE_COUNT);
 
+  // Orthanc deduplicates copies by SOP. Deleting a second retrieval must
+  // keep the receiver copies owned by the first until its own deletion.
+  const second = await client.dicomRetrieve({ searchId: search.searchId, inputs: [{ role: 'uni', seriesId: series.seriesId }] });
+  assert.notEqual(second.retrievalId, ret.retrievalId);
+  assert.equal((await client.dicomWatchTransfer(second.transferId)).state, 'ready');
+  await client.dicomDeleteRetrieval(second.retrievalId);
+
   // Cross-owner isolation: other paired client gets 404.
   await assert.rejects(other.dicomRetrieval(ret.retrievalId), err => err.status === 404);
 
@@ -250,6 +257,8 @@ async function runFullOrthancWorkflow({ baseUrl, grantOwner, resultTag }) {
   const origBytesAfter = await orthanc.pacsDownloadInstance(foundOrig[0]);
   assert.deepEqual(origBytesAfter, sourceBytesBySop.get(sourceSops[0]));
 
+  assert.equal(await orthanc.gwInstanceCount(), 2 * INSTANCE_COUNT, 'original and staged export still own their copies');
+
   // Delete export & retrieval and confirm GW_ORTHANC is completely purged while TEST_PACS keeps both!
   await client.dicomDeleteExport(exp.exportId);
   await client.dicomDeleteRetrieval(ret.retrievalId);
@@ -258,6 +267,8 @@ async function runFullOrthancWorkflow({ baseUrl, grantOwner, resultTag }) {
     await new Promise(r => setTimeout(r, 100));
   }
   assert.equal(await orthanc.gwInstanceCount(), 0, 'gateway Orthanc copies must be purged after deletion');
+  const history = await fetch(`${orthanc.gwUrl}/jobs`, { headers: { Authorization: orthanc.gwAuth } });
+  assert.deepEqual(await history.json(), [], 'private receiver retained completed jobs');
   assert.equal((await orthanc.pacsFindSop(sampleDerivedSop)).length, 1, 'remote TESTPACS derived object must remain');
   assert.equal((await orthanc.pacsFindSop(sourceSops[0])).length, 1, 'remote TESTPACS original object must remain');
 }
