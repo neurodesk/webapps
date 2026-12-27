@@ -156,14 +156,20 @@ export function looksLikeCt(voxels) {
     else aboveBone++;
   }
 
+  // Masked-out zeros must not dilute the signed-range checks. A single mid-negative
+  // floor with otherwise nonnegative data can be MR padding, so require additional
+  // negative tissue values before enabling the destructive CT clamp automatically.
+  const nonZeroValid = valid - zeroExact;
+  const negativeTissue = midNeg + clippedFloor + fatNeg + nearZeroNeg;
   if (
-    valid === 0
+    nonZeroValid === 0
+    || (minAll > -850 && minAll <= -200 && negativeTissue === minCount)
     || minValid >= 0
     || maxValid < 20
     || maxValid > 32768
-    || belowAir / valid >= 0.05
+    || belowAir / nonZeroValid >= 0.05
     || aboveBone / valid >= 0.05
-    || midNeg / valid >= 0.15
+    || midNeg / nonZeroValid >= 0.15
   ) {
     return false;
   }
@@ -171,8 +177,7 @@ export function looksLikeCt(voxels) {
   const symmetricZeroBg = nearZeroNeg >= 0.35 * brainHu;
   if (symmetricZeroBg) return false;
 
-  const nonZeroValid = valid - zeroExact;
-  const hasAirAndSoft = airHu / valid >= 0.01 && nonZeroValid > 0 && brainHu / nonZeroValid >= 0.01;
+  const hasAirAndSoft = airHu / valid >= 0.01 && brainHu / nonZeroValid >= 0.01;
   const hasCroppedOrClippedCt = (
     zeroExact / valid < 0.25
     && minValid <= -50
@@ -183,7 +188,6 @@ export function looksLikeCt(voxels) {
   );
   const hasClippedFloorZeroPadCt = (
     clippedMidNegFloor
-    && nonZeroValid > 0
     && clippedFloor / nonZeroValid >= 0.05
     && brainHu / nonZeroValid >= 0.05
     && brainHu > midPos

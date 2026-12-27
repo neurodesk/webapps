@@ -260,6 +260,20 @@ test(`example ${example.id} is converted, defaced, scrubbed and downloaded as on
   await expect(page.locator("#keyButton")).toBeHidden();
 });
 
+test("Hellinger explains the wait and shows activity during registration", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#imageInput").setInputFiles(phantomSeries(PATIENTS.first));
+  await expect(page.locator("#fileInfo")).toContainText("64 files");
+  await page.locator("#method").selectOption("allineate_hel");
+  await expect(page.locator("#methodDescription")).toContainText(/20 min.*allineate \(fast\)/);
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText(/Hellinger.*20 min/, { timeout: 20000 });
+  await expect(page.locator("#progress:indeterminate")).toBeVisible();
+  await expect(page.locator("#elapsed")).toHaveText(/\d+:\d\d/);
+  await page.locator("#cancelButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Cancelled");
+});
+
 test("cancelling a run saves nothing and the run can start again", async ({ page }) => {
   test.setTimeout(300000);
   await routeStudyExample(page);

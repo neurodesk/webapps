@@ -44,6 +44,15 @@ test('looksLikeCt detects Hounsfield CTs (including padded, cropped, clipped) an
   // Signed phase MRI spanning [-4096, 4096] and [-1000, 1000]
   assert.equal(looksLikeCt(Float32Array.from({ length: 100 }, (_, i) => -4096 + i * 82)), false);
   assert.equal(looksLikeCt(Float32Array.from({ length: 201 }, (_, i) => -1000 + i * 10)), false);
+  // A phase ramp in milliradians must give the same answer after masking the background.
+  const maskedPhase = new Float32Array(500);
+  maskedPhase.set(Float32Array.from({ length: 201 }, (_, i) => -1000 + i * 10));
+  assert.equal(looksLikeCt(maskedPhase), false);
+  // A constant padding value alone is ambiguous, unlike a clipped CT that also contains fat.
+  assert.equal(looksLikeCt(fill([[-200, 40], [35, 35], [150, 5], [800, 20]])), false);
+  assert.equal(looksLikeCt(fill([[-200, 2], [35, 50], [150, 5], [800, 43]])), false);
+  assert.equal(looksLikeCt(fill([[-850, 40], [35, 35], [150, 5], [800, 20]])), true);
+  assert.equal(looksLikeCt(fill([[-200, 40], [-80, 5], [35, 30], [150, 5], [800, 20]])), true);
   // Z-scored MR (bg -900, brain ~1300) and PSIR (symmetric zero-centered background)
   assert.equal(looksLikeCt(fill([[-900, 70], [1300, 30]])), false);
   assert.equal(looksLikeCt(fill([[-1000, 5], [-15, 25], [15, 25], [700, 45]])), false);

@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { readVolume } from '../../../packages/synthsr/src/volume.js';
 
-const fixture = new URL('../../calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url).pathname;
+const fixture = fileURLToPath(new URL('../../calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url));
 const dispatch = (page, command, request = {}) => page.evaluate(({ command, request }) => globalThis.neurodeskAutomation.dispatch(command, request), { command, request });
 const source = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 
@@ -42,10 +43,14 @@ test('cancel terminates the worker and retry returns the actual native-grid defa
   await expect(page.locator('#neurodesk-input-transfer')).toHaveCount(1);
   await page.locator('#neurodesk-input-transfer').setInputFiles(fixture);
   await dispatch(page, 'adopt', { role: 'image' });
+  await page.locator('#methodSelect').selectOption('allineate_hel');
+  await expect(page.locator('#methodDescription')).toContainText(/20 min.*allineate \(fast\)/);
   const workerCreated = page.waitForEvent('worker', { predicate: worker => /\/worker-[^/]+\.js$/.test(worker.url()) });
   await dispatch(page, 'start', { operation: 'deface', parameters: { method: 'allineate_hel' } });
   const worker = await workerCreated;
   const closed = new Promise(resolve => worker.once('close', resolve));
+  await expect(page.locator('#statusMsg')).toContainText(/Hellinger.*20 min/);
+  await expect(page.locator('#loadingCircle:indeterminate')).toBeVisible();
   await dispatch(page, 'cancel');
   await closed;
   const cancelled = await dispatch(page, 'snapshot');
