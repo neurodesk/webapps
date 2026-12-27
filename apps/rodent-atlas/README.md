@@ -4,7 +4,7 @@ Align atlas labels to rodent MRI and measure regions. Supply a matching species 
 
 ## Try it
 
-Select **CAMRI mouse MRI · Allen atlas**, then **Register atlas**. Brainchomp-extracted T2w MRI of CAMRI mouse 012 and Allen CCFv3 template with 12 major brain divisions at 0.2 mm. Review the registered template and transferred labels before interpreting region volumes. Download the results and settings from Output. See [dataset sources and preparation](../../docs/quality/analysis-examples.md).
+Select **CAMRI mouse MRI (not to scale) · Allen atlas**, then **Register atlas**. The example pairs a Brainchomp-extracted T2w MRI of CAMRI mouse 012 with 12 Allen CCFv3 divisions on a 0.2 mm grid. The enlarged MRI overstates region volumes. Use your own MRI for measurements. Download the results and settings from Output. See [dataset sources and preparation](../../docs/quality/analysis-examples.md).
 
 ## Inputs
 

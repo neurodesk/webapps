@@ -1,9 +1,9 @@
 [
   {
     "id": "camri-ccf",
-    "label": "CAMRI mouse MRI · Allen atlas",
-    "description": "Brainchomp-extracted T2w MRI of CAMRI mouse 012 and Allen CCFv3 template with 12 major brain divisions at 0.2 mm.",
-    "expectedResult": "12 labels at 0.008 mm³ per voxel. Parent regions can overlap, so do not sum across levels.",
+    "label": "CAMRI mouse MRI (not to scale) · Allen atlas",
+    "description": "The CAMRI mouse MRI is enlarged. Use your own MRI for volume measurements.",
+    "expectedResult": "12 labels at 0.008 mm³ per voxel. Volumes are inflated. Do not sum overlapping regions.",
     "files": [
       {
         "role": "image",
