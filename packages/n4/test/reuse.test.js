@@ -65,6 +65,19 @@ test("N4 decodes numeric kernel failures and restores the stack", async () => {
   assert.equal(restored, 128);
 });
 
+test("N4 bounds a compressed series by its header while allowing more than one kernel volume", async () => {
+  const volume = syntheticNifti({ dims: [8, 8, 8], gzip: false });
+  const series = Buffer.concat([volume, volume.subarray(352)]);
+  series.writeInt16LE(4, 40);
+  series.writeInt16LE(2, 48);
+  assert.deepEqual(await inflateNifti(gzipSync(series), volume.length), new Uint8Array(series));
+  await assert.rejects(inflateNifti(gzipSync(series.subarray(0, -1))), /truncated/i);
+  const padded = Buffer.concat([series, Buffer.alloc(16)]);
+  assert.deepEqual(await inflateNifti(gzipSync(padded), volume.length), new Uint8Array(padded));
+  const oversized = Buffer.concat([series, Buffer.alloc(8192)]);
+  await assert.rejects(inflateNifti(gzipSync(oversized)), /exceeds.*bytes/i);
+});
+
 test("N4 checks gzip integrity and accepts a volume exactly at the decoded limit", async () => {
   const raw = syntheticNifti({ gzip: false });
   const gzip = gzipSync(raw);

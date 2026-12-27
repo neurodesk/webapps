@@ -20,6 +20,15 @@ test("Elastix shows the same qform fallback as ITK and explains numeric image re
   await assert.rejects(readNiftiForElastix(input, () => { throw 4096; }), /ITK.*header.*re-export/);
 });
 
+test("Elastix requests a single volume before reading a 4D NIfTI", async () => {
+  const volume = syntheticNifti({ gzip: false });
+  const series = Buffer.concat([volume, volume.subarray(352)]);
+  series.writeInt16LE(4, 40);
+  series.writeInt16LE(2, 48);
+  const input = new File([series], "series.nii");
+  await assert.rejects(readNiftiForElastix(input, () => assert.fail("Unexpected ITK read")), /2 volumes.*single 3D volume/);
+});
+
 test("local files are routed to the reader their format needs", () => {
   assert.equal(classifySource([file("t1.nii.gz")]), "nifti");
   assert.equal(classifySource([file("t1.nii")]), "nifti");

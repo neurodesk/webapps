@@ -2,7 +2,7 @@
 // `dwibiascorrect ants` (lib/mrtrix3/dwibiascorrect/ants.py, MPL-2.0) around it.
 
 import { formatKernelError, prepareNiftiForItk } from "@neurodesk/registration/nifti";
-import { decodeNiftiBuffer, isGzipped } from "@neurodesk/webapp-components/file-io/nifti";
+import { decodeNiftiBuffer, isGzipped, isValidNifti1, parseNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
 
 export { epiReferenceArguments } from "./epi-reference.js";
 
@@ -17,14 +17,38 @@ export function n4Arguments({ input, weight, corrected, bias, shrink, bspline, c
   return args;
 }
 
-// Allow whole 4D diffusion series up to the signed 32-bit byte limit, not just a 3D reference.
-export async function inflateNifti(bytes, maxBytes = 2 ** 31 - 1) {
+const MAX_KERNEL_BYTES = 2 ** 31 - 1;
+const TRAILING_PADDING_BYTES = 4096;
+
+export async function inflateNifti(bytes, maxVolumeBytes = MAX_KERNEL_BYTES) {
   if (!isGzipped(bytes)) return new Uint8Array(bytes);
+  // Only the 3D reference and weight enter the kernel. Bound a diffusion series
+  // by its declared payload, allowing one 4 KiB page of trailing file padding.
+  const header = await decodeNiftiBuffer(bytes, { maxBytes: 348 });
+  if (!isValidNifti1(header)) throw new Error("Expected a NIfTI-1 image. Check the file or convert it first.");
+  const { dims, nx, ny, nz, bitpix, voxOffset } = parseNiftiHeader(header);
+  const offset = Math.ceil(voxOffset);
+  if (dims[0] < 1 || dims[0] > 7 || nx < 1 || ny < 1 || nz < 1 || ![8, 16, 32, 64].includes(bitpix)) {
+    throw new Error("Invalid NIfTI dimensions or voxel size. Check the image header.");
+  }
+  let frames = 1;
+  for (let d = 4; d <= dims[0]; d++) frames *= Math.max(1, dims[d]);
+  const volumeBytes = nx * ny * nz * (bitpix / 8);
+  const declaredBytes = offset + volumeBytes * frames;
+  const paddedBytes = declaredBytes + TRAILING_PADDING_BYTES;
+  if (offset < 348 || !Number.isSafeInteger(paddedBytes)) {
+    throw new Error("Invalid NIfTI image size. Check the image header.");
+  }
+  if (offset + volumeBytes > maxVolumeBytes) {
+    throw new Error(`A single NIfTI volume exceeds ${maxVolumeBytes} bytes. Crop the image first.`);
+  }
+  const maxBytes = frames === 1 ? Math.min(paddedBytes, maxVolumeBytes) : paddedBytes;
   // Read one extra byte to distinguish overflow from an exact fit with a valid gzip trailer.
   const decoded = await decodeNiftiBuffer(bytes, { maxBytes: maxBytes + 1 });
   if (decoded.byteLength > maxBytes) {
-    throw new Error(`Decompressed NIfTI exceeds ${maxBytes} bytes. Split the series or crop the image first.`);
+    throw new Error(`Decompressed NIfTI exceeds ${maxBytes} bytes. Check the image header and re-export the file.`);
   }
+  if (decoded.byteLength < declaredBytes) throw new Error("NIfTI image data is truncated. Check the file.");
   return new Uint8Array(decoded);
 }
 
@@ -54,7 +78,9 @@ export async function createN4({ createModule, wasmBinary, onLog = () => {}, bui
     throw new Error("The N4 kernel does not export stackSave and stackRestore.");
   }
   async function kernelInput(bytes, label) {
-    const result = prepareNiftiForItk(await inflateNifti(bytes), { label, sanitizeNonFinite: false });
+    const decoded = await inflateNifti(bytes);
+    if (decoded.byteLength > MAX_KERNEL_BYTES) throw new Error(`${label} exceeds the N4 kernel limit. Use a smaller 3D image.`);
+    const result = prepareNiftiForItk(decoded, { label, sanitizeNonFinite: false });
     if (result.harmonized) onLog(`${label} qform was aligned to its sform for N4.`);
     if (result.shearedWithQform) onLog(result.notices[0]);
     return result.bytes;
