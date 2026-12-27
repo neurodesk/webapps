@@ -1,5 +1,14 @@
 # deface
 
+## 1.8.20261227
+
+### Patch Changes
+
+- Warn in the output panel, log, and status bar when the input header lacks anatomical orientation or when an implausible fraction of voxels or tissue is removed.
+- Updated dependencies [a9e5c0f]
+- Updated dependencies
+  - @neurodesk/deface@1.8.20261227
+
 ## 1.7.20261224
 
 ### Minor Changes
