@@ -16,8 +16,8 @@
   },
   {
     "id": "camri-mouse-t2w",
-    "label": "CAMRI mouse T2w MRI",
-    "description": "T2-weighted mouse head MRI (CAMRI sub-012 ses-1) at 256 × 256 × 256 from Brainchomp.",
+    "label": "CAMRI mouse T2w MRI (not to scale)",
+    "description": "The enlarged mouse MRI overstates brain volume. Use your own MRI for measurements.",
     "expectedResult": "A skull-stripped mouse brain image and binary brain mask on the input grid, downloadable as NIfTI.",
     "files": [
       {
