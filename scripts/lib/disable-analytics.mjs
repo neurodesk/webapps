@@ -9,13 +9,16 @@ const ANALYTICS_HOSTS = [
 ];
 const TAG_NAME_BOUNDARY = /[\s/>]/;
 const BUNDLE_ORIGIN = 'https://bundle.invalid';
-// Case-sensitive HTML references for URL punctuation and ASCII whitespace.
+// Case-sensitive HTML references for URL punctuation, whitespace and characters
+// ignored by hostname normalization.
 // Catch-up releases run this file without installing the workspace.
 const URL_ENTITIES = {
   amp: '&', AMP: '&', lt: '<', LT: '<', gt: '>', GT: '>', quot: '"', QUOT: '"', apos: "'",
   colon: ':', sol: '/', bsol: '\\', period: '.', quest: '?', num: '#', percnt: '%',
   commat: '@', equals: '=', semi: ';', plus: '+', lowbar: '_', UnderBar: '_',
-  Tab: '\t', NewLine: '\n',
+  Tab: '\t', NewLine: '\n', shy: '\u00ad', ZeroWidthSpace: '\u200b',
+  NegativeMediumSpace: '\u200b', NegativeThickSpace: '\u200b',
+  NegativeThinSpace: '\u200b', NegativeVeryThinSpace: '\u200b',
 };
 
 export function disabledAnalyticsModule(reason = 'offline') {
@@ -113,11 +116,13 @@ function isAnalyticsHostname(hostname) {
   return ANALYTICS_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
-function isExternalAnalyticsUrl(rawSrc, baseUrl) {
+function isExternalAnalyticsUrl(rawSrc, baseUrls) {
   const src = decodeHtmlEntities(rawSrc);
   if (!src) return false;
-  const url = URL.parse(src, baseUrl);
-  return url !== null && isAnalyticsHostname(url.hostname);
+  return baseUrls.some((baseUrl) => {
+    const url = URL.parse(src, baseUrl);
+    return url !== null && isAnalyticsHostname(url.hostname);
+  });
 }
 
 function findScriptElements(html) {
@@ -206,15 +211,20 @@ function firstDocumentBaseHref(html) {
 }
 
 function stripAnalyticsPass(html) {
-  const base = URL.parse(decodeHtmlEntities(firstDocumentBaseHref(html) ?? ''), BUNDLE_ORIGIN);
-  const baseUrl = base?.protocol === 'http:' || base?.protocol === 'https:' ? base : BUNDLE_ORIGIN;
+  // A URL like "https:host/path" is relative on HTTPS but absolute on HTTP.
+  // A standalone bundle may be served over either scheme.
+  const baseHref = decodeHtmlEntities(firstDocumentBaseHref(html) ?? '');
+  const baseUrls = [BUNDLE_ORIGIN, 'http://bundle.invalid'].map((origin) => {
+    const base = URL.parse(baseHref, origin);
+    return base?.protocol === 'http:' || base?.protocol === 'https:' ? base : origin;
+  });
   let next = '';
   let cursor = 0;
   for (const element of findScriptElements(html)) {
     const openTag = html.slice(element.start, element.openEnd);
     const attrs = parseOpenTagAttributes(openTag);
     const isExternalAnalytics = !element.openOnly
-      && attrs.some((attr) => attr.name === 'src' && isExternalAnalyticsUrl(attr.value, baseUrl));
+      && attrs.some((attr) => attr.name === 'src' && isExternalAnalyticsUrl(attr.value, baseUrls));
     if (isExternalAnalytics) {
       next += html.slice(cursor, element.start);
       cursor = element.end;
@@ -301,7 +311,8 @@ function resolveShellAnalyticsTarget({ root, htmlPath, href, baseHref }) {
     }
     const target = resolve(baseDir, cleanHref);
     if (!isWithinRoot(root, target)) {
-      throw new Error(`${label}: data-analytics-href "${href}" with <base href="${baseHref}"> escapes ${root}`);
+      const context = baseHref === null ? '' : ` with <base href="${baseHref}">`;
+      throw new Error(`${label}: data-analytics-href "${href}"${context} escapes ${root}`);
     }
     return target;
   }
@@ -320,7 +331,7 @@ function resolveShellAnalyticsTarget({ root, htmlPath, href, baseHref }) {
 
   // Multi-app site (e.g. desktop suite site/dicompare/index.html with base "/dicompare/")
   // or root-mounted bundle (base "/"): resolve relative to bundle root.
-  if (baseDirPath === htmlDirPath) {
+  if (decodeURIComponent(baseDirPath) === decodeURIComponent(htmlDirPath)) {
     const target = resolve(root, decodeURIComponent(resolvedUrl.pathname.slice(1)));
     if (!isWithinRoot(root, target)) {
       throw new Error(`${label}: data-analytics-href "${href}" with <base href="${baseHref}"> escapes ${root}`);

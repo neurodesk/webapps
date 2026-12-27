@@ -179,6 +179,7 @@ test('tracker stripping follows HTML character references in script URLs', () =>
   const html = [
     '<script src="https&colon;//www.googletagmanager.com/gtag/js"></script>',
     '<script src="ht&Tab;tps&colon;&sol;&sol;www&period;google-analytics&period;com/analytics.js"></script>',
+    '<script src="//www.google&shy;tag&ZeroWidthSpace;manager.com/gtag/js"></script>',
     '<script src="https&amp;colon;//www.googletagmanager.com/local.js"></script>',
   ].join('');
   const url = 'https://bundle.invalid/';
@@ -187,9 +188,26 @@ test('tracker stripping follows HTML character references in script URLs', () =>
   assert.deepEqual(sources(html), [
     'https://www.googletagmanager.com/gtag/js',
     'https://www.google-analytics.com/analytics.js',
+    'https://www.googletagmanager.com/gtag/js',
     local,
   ]);
   assert.deepEqual(sources(stripAnalyticsFromHtml(html)), [local]);
+});
+
+test('tracker stripping accounts for HTTP and HTTPS hosting when a scheme lacks //', () => {
+  for (const [documentScheme, trackerScheme] of [['http', 'https'], ['https', 'http']]) {
+    const url = `${documentScheme}://bundle.invalid/`;
+    const tracker = `${trackerScheme}://www.googletagmanager.com/gtag/js`;
+    for (const separator of ['', '/', '\\']) {
+      const prefix = `${trackerScheme}:${separator}www.googletagmanager.com/`;
+      for (const [base, src] of [['', `${prefix}gtag/js`], [`<base href="${prefix}">`, 'gtag/js']]) {
+        const html = `${base}<script src="${src}"></script>`;
+        const { document } = new JSDOM(html, { url }).window;
+        assert.equal(document.scripts[0].src, tracker, html);
+        assert.equal(stripAnalyticsFromHtml(html), base, html);
+      }
+    }
+  }
 });
 
 test('Unicode before mixed-case base, meta and script tags preserves their source offsets', () => {
@@ -205,17 +223,18 @@ test('Unicode before mixed-case base, meta and script tags preserves their sourc
   assert.equal(stripAnalyticsFromHtml(html), prefix + suffix);
 });
 
-test('a dot base resolves the shell module beside the document', async (t) => {
+test('dot and root-relative bases resolve the shell module beside the document', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'neurodesk-dot-base-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const html = '<base href="."><script data-neurodesk-app-shell data-analytics-href="./analytics.js"></script>';
-  const { document } = new JSDOM(html, { url: 'https://bundle.invalid/nested/index.html' }).window;
-  const target = new URL(document.scripts[0].dataset.analyticsHref, document.baseURI);
-  assert.equal(target.href, 'https://bundle.invalid/nested/analytics.js');
-  await put(root, 'nested/index.html', html);
-  await put(root, 'nested/analytics.js', '');
-  await disableAnalytics(root, { requireAnalyticsFile: true });
-  assert.equal((await importFresh(join(root, 'nested/analytics.js'))).isTrackingAllowed(), false);
+  for (const [dir, base] of [['nested', '.'], ['a+b@c', '/a+b@c/']]) {
+    const html = `<base href="${base}"><script data-neurodesk-app-shell data-analytics-href="./analytics.js"></script>`;
+    const { document } = new JSDOM(html, { url: `https://bundle.invalid/${dir}/index.html` }).window;
+    const target = new URL(document.scripts[0].dataset.analyticsHref, document.baseURI);
+    assert.equal(target.href, `https://bundle.invalid/${dir}/analytics.js`);
+    await put(root, `${dir}/index.html`, html);
+    await put(root, `${dir}/analytics.js`, '');
+  }
+  assert.equal((await disableAnalytics(root, { requireAnalyticsFile: true })).analyticsFiles, 2);
 });
 
 test('shell validation rejects URL controls before trimming and checks both resolved origins', async (t) => {
