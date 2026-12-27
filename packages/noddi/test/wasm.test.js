@@ -135,14 +135,15 @@ test('describe agrees with dtiFit and noddiModel on kernel shell-rounding edge c
     (b, i) => 1000 * Math.exp(-b * (0.3e-3 + 1.4e-3 * table.bvecs[0][i] ** 2)) + 20,
   );
 
-  // 1. 6 b0 + 5x1445 + 6x1450 + 5x1455: clustered as 16x b1450, but kernel rounds 1445->1400 (only 5 dirs) and refuses DTI.
+  // Use the entire lowest shell even when it straddles b1450.
   const split1450 = makeTable([...Array(6).fill(0), ...Array(5).fill(1445), ...Array(6).fill(1450), ...Array(5).fill(1455)]);
   const d1 = noddi.describe(split1450.bvals, split1450.bvecs);
   assert.deepEqual(d1.shells, [1450]);
   assert.deepEqual(d1.shellCounts, [16]);
-  assert.match(d1.dtiError, /This data has 5/);
-  assert.deepEqual(d1.dtiVolumes, []);
-  assert.throws(() => noddi.dtiFit(synth(split1450), 1, split1450.bvals, split1450.bvecs), /This data has 5/);
+  assert.equal(d1.dtiError, null);
+  assert.deepEqual(d1.dtiVolumes, split1450.bvals.map((_, i) => i));
+  const maps = noddi.dtiFit(synth(split1450), 1, split1450.bvals, split1450.bvecs);
+  assert.ok(maps.FA[0] > 0.5 && maps.FA[0] < 1);
 
   // 2. 5 b0 + 15x1000 + 15x1225 + 30x2500: kernel fits 35 volumes (rounding 1225->1200 <= 1200); describe().dtiVolumes matches.
   const mid1225 = makeTable([...Array(5).fill(0), ...Array(15).fill(1000), ...Array(15).fill(1225), ...Array(30).fill(2500)]);
@@ -160,12 +161,18 @@ test('describe agrees with dtiFit and noddiModel on kernel shell-rounding edge c
   }
   assert.deepEqual(d2.dtiVolumes, actuallyUsed);
 
-  // 3. 5 b0 + 15x955 + 15x1045: JS clusters two groups (gap 90 > 50) but kernel rounds both to 1000 and refuses NODDI.
+  // A gap of 90 exceeds the shell tolerance even within one old rounding bin.
   const wide1000 = makeTable([...Array(5).fill(0), ...Array(15).fill(955), ...Array(15).fill(1045)]);
   const d3 = noddi.describe(wide1000.bvals, wide1000.bvecs);
   assert.deepEqual(d3.shells, [950, 1050]);
-  assert.equal(d3.noddiError, 'b950 and b1050 are closer than the kernel can separate and count as one shell; NODDI needs two.');
-  assert.throws(() => noddi.noddiModel(wide1000.bvals, wide1000.bvecs), /b950 and b1050 are closer than the kernel can separate/);
+  assert.equal(d3.noddiError, null);
+  const model = noddi.noddiModel(wide1000.bvals, wide1000.bvecs);
+  try {
+    const fit = model.fit(synth(wide1000), 1);
+    assert.ok(Number.isFinite(fit.ICVF[0]));
+  } finally {
+    model.free();
+  }
 });
 
 test('noddiModel fits a multi-shell voxel and skips masked voxels', () => {
