@@ -8,6 +8,15 @@ const ANALYTICS_HOSTS = [
   'cloudflareinsights.com',
 ];
 const TAG_NAME_BOUNDARY = /[\s/>]/;
+const BUNDLE_ORIGIN = 'https://bundle.invalid';
+// Case-sensitive HTML references for URL punctuation and ASCII whitespace.
+// Catch-up releases run this file without installing the workspace.
+const URL_ENTITIES = {
+  amp: '&', AMP: '&', lt: '<', LT: '<', gt: '>', GT: '>', quot: '"', QUOT: '"', apos: "'",
+  colon: ':', sol: '/', bsol: '\\', period: '.', quest: '?', num: '#', percnt: '%',
+  commat: '@', equals: '=', semi: ';', plus: '+', lowbar: '_', UnderBar: '_',
+  Tab: '\t', NewLine: '\n',
+};
 
 export function disabledAnalyticsModule(reason = 'offline') {
   if (typeof reason !== 'string' || !reason.trim()) {
@@ -26,23 +35,16 @@ export function disabledAnalyticsModule(reason = 'offline') {
 }
 
 function decodeHtmlEntities(value) {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (full, entity) => {
-    const lower = entity.toLowerCase();
-    if (lower === 'amp') return '&';
-    if (lower === 'lt') return '<';
-    if (lower === 'gt') return '>';
-    if (lower === 'quot') return '"';
-    if (lower === 'apos') return "'";
-    if (lower.startsWith('#x')) {
-      const code = Number.parseInt(lower.slice(2), 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
-    }
-    if (lower.startsWith('#')) {
-      const code = Number.parseInt(lower.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
-    }
-    return full;
+  return value.replace(/&(?:#x([0-9a-f]+);?|#(\d+);?|([a-z]+);)/gi, (full, hex, decimal, name) => {
+    if (name) return Object.hasOwn(URL_ENTITIES, name) ? URL_ENTITIES[name] : full;
+    const code = hex ? Number.parseInt(hex, 16) : Number.parseInt(decimal, 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\uFFFD';
   });
+}
+
+function asciiLowerCase(value) {
+  // The scanners slice the original HTML at these offsets. Unicode lowercasing can expand İ.
+  return value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 }
 
 function findTagEnd(html, from) {
@@ -111,34 +113,15 @@ function isAnalyticsHostname(hostname) {
   return ANALYTICS_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
-function isExternalAnalyticsUrl(rawSrc, baseHref = null) {
-  const src = decodeHtmlEntities(rawSrc).trim();
+function isExternalAnalyticsUrl(rawSrc, baseUrl) {
+  const src = decodeHtmlEntities(rawSrc);
   if (!src) return false;
-  let candidate = null;
-  if (src.startsWith('//')) {
-    candidate = `https:${src}`;
-  } else if (/^https?:/i.test(src)) {
-    candidate = src;
-  } else if (baseHref) {
-    const cleanBase = decodeHtmlEntities(baseHref).trim();
-    if (cleanBase.startsWith('//') || /^https?:/i.test(cleanBase)) {
-      try {
-        candidate = new URL(src, cleanBase.startsWith('//') ? `https:${cleanBase}` : cleanBase).href;
-      } catch {
-        return false;
-      }
-    }
-  }
-  if (!candidate) return false;
-  try {
-    return isAnalyticsHostname(new URL(candidate).hostname);
-  } catch {
-    return false;
-  }
+  const url = URL.parse(src, baseUrl);
+  return url !== null && isAnalyticsHostname(url.hostname);
 }
 
 function findScriptElements(html) {
-  const lower = html.toLowerCase();
+  const lower = asciiLowerCase(html);
   const elements = [];
   let i = 0;
   while (i < html.length) {
@@ -181,7 +164,7 @@ function findScriptElements(html) {
 }
 
 function findVoidElements(html, tagName) {
-  const lower = html.toLowerCase();
+  const lower = asciiLowerCase(html);
   const prefix = `<${tagName}`;
   const elements = [];
   let i = 0;
@@ -223,14 +206,15 @@ function firstDocumentBaseHref(html) {
 }
 
 function stripAnalyticsPass(html) {
-  const baseHref = firstDocumentBaseHref(html);
+  const base = URL.parse(decodeHtmlEntities(firstDocumentBaseHref(html) ?? ''), BUNDLE_ORIGIN);
+  const baseUrl = base?.protocol === 'http:' || base?.protocol === 'https:' ? base : BUNDLE_ORIGIN;
   let next = '';
   let cursor = 0;
   for (const element of findScriptElements(html)) {
     const openTag = html.slice(element.start, element.openEnd);
     const attrs = parseOpenTagAttributes(openTag);
     const isExternalAnalytics = !element.openOnly
-      && attrs.some((attr) => attr.name === 'src' && isExternalAnalyticsUrl(attr.value, baseHref));
+      && attrs.some((attr) => attr.name === 'src' && isExternalAnalyticsUrl(attr.value, baseUrl));
     if (isExternalAnalytics) {
       next += html.slice(cursor, element.start);
       cursor = element.end;
@@ -276,43 +260,42 @@ function isWithinRoot(root, candidate) {
 
 function resolveShellAnalyticsTarget({ root, htmlPath, href, baseHref }) {
   const label = relative(root, htmlPath);
-  const decodedHref = decodeHtmlEntities(href).trim();
-  const cleanHref = decodedHref.split(/[?#]/)[0];
+  const htmlRelDir = relative(root, dirname(htmlPath)).split(sep).filter(Boolean).map(encodeURIComponent).join('/');
+  const htmlDirPath = htmlRelDir ? `/${htmlRelDir}/` : '/';
+  const decodedBase = decodeHtmlEntities(baseHref ?? '');
+  const decodedHref = decodeHtmlEntities(href);
+
+  // WHATWG parsing strips tabs and newlines, potentially turning a path into a
+  // network reference. Reject them even at the edges and check both origins.
+  const baseUrl = URL.parse(decodedBase, BUNDLE_ORIGIN + htmlDirPath);
+  const cleanBase = decodedBase.trim().split(/[?#]/)[0];
   if (
-    !cleanHref
-    || /^[a-z][a-z0-9+.-]*:/i.test(decodedHref)
-    || decodedHref.startsWith('//')
-    || decodedHref.startsWith('/')
+    /[\t\n\r]/.test(decodedBase)
+    || baseUrl?.origin !== BUNDLE_ORIGIN
+    || /^[a-z][a-z0-9+.-]*:/i.test(cleanBase)
+    || cleanBase.startsWith('//')
+    || decodedBase.includes('\\')
+  ) {
+    throw new Error(`${label}: unsupported <base href="${baseHref}"> for data-analytics-href "${href}"`);
+  }
+
+  const resolvedUrl = URL.parse(decodedHref, baseUrl);
+  const cleanHref = decodedHref.trim().split(/[?#]/)[0];
+  if (
+    /[\t\n\r]/.test(decodedHref)
+    || resolvedUrl?.origin !== BUNDLE_ORIGIN
+    || !cleanHref
+    || /^[a-z][a-z0-9+.-]*:/i.test(cleanHref)
+    || cleanHref.startsWith('/')
     || cleanHref.includes('\\')
   ) {
     throw new Error(`${label}: unsupported data-analytics-href "${href}"`);
   }
 
-  if (baseHref === null) {
-    const target = resolve(dirname(htmlPath), cleanHref);
-    if (!isWithinRoot(root, target)) {
-      throw new Error(`${label}: data-analytics-href "${href}" escapes ${root}`);
-    }
-    return target;
-  }
-
-  const decodedBase = decodeHtmlEntities(baseHref).trim();
-  if (/^[a-z][a-z0-9+.-]*:/i.test(decodedBase) || decodedBase.startsWith('//') || decodedBase.includes('\\')) {
-    throw new Error(`${label}: unsupported <base href="${baseHref}"> for data-analytics-href "${href}"`);
-  }
-
-  const cleanBase = decodedBase.split(/[?#]/)[0];
-  if (!cleanBase) {
-    const target = resolve(dirname(htmlPath), cleanHref);
-    if (!isWithinRoot(root, target)) {
-      throw new Error(`${label}: data-analytics-href "${href}" escapes ${root}`);
-    }
-    return target;
-  }
-
   if (!cleanBase.startsWith('/')) {
+    // Keep the filesystem escape check because URL parsing clamps excess ".." at /.
     const resolvedBase = resolve(dirname(htmlPath), cleanBase);
-    const baseDir = cleanBase.endsWith('/') ? resolvedBase : dirname(resolvedBase);
+    const baseDir = baseUrl.pathname.endsWith('/') ? resolvedBase : dirname(resolvedBase);
     if (baseDir !== root && !isWithinRoot(root, baseDir)) {
       throw new Error(`${label}: <base href="${baseHref}"> escapes ${root}`);
     }
@@ -333,13 +316,7 @@ function resolveShellAnalyticsTarget({ root, htmlPath, href, baseHref }) {
   if (cleanBase.split('/').includes('..') || decodedBasePath.split('/').includes('..')) {
     throw new Error(`${label}: unsupported <base href="${baseHref}"> containing parent traversal`);
   }
-  const baseUrl = new URL(decodedBase, 'https://bundle.invalid/');
-  const resolvedUrl = new URL(decodedHref, baseUrl);
-  const baseDirPath = baseUrl.pathname.endsWith('/')
-    ? baseUrl.pathname
-    : baseUrl.pathname.slice(0, baseUrl.pathname.lastIndexOf('/') + 1);
-  const htmlRelDir = relative(root, dirname(htmlPath)).split(sep).filter(Boolean).join('/');
-  const htmlDirPath = htmlRelDir ? `/${htmlRelDir}/` : '/';
+  const baseDirPath = new URL('.', baseUrl).pathname;
 
   // Multi-app site (e.g. desktop suite site/dicompare/index.html with base "/dicompare/")
   // or root-mounted bundle (base "/"): resolve relative to bundle root.

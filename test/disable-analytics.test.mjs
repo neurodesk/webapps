@@ -19,7 +19,7 @@ import {
   useSharedSiteAssets,
 } from '../scripts/lib/catalog-sites.mjs';
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
-import { disableAnalytics } from '../scripts/lib/disable-analytics.mjs';
+import { disableAnalytics, stripAnalyticsFromHtml } from '../scripts/lib/disable-analytics.mjs';
 import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
@@ -172,6 +172,72 @@ test('standalone release disables analytics while hosted projection keeps GA4 in
     assert.equal(bytes.length, asset.bytes);
     assert.equal((await stat(filePath)).size, asset.bytes);
     assert.equal(createHash('sha256').update(bytes).digest('hex'), asset.sha256);
+  }
+});
+
+test('tracker stripping follows HTML character references in script URLs', () => {
+  const html = [
+    '<script src="https&colon;//www.googletagmanager.com/gtag/js"></script>',
+    '<script src="ht&Tab;tps&colon;&sol;&sol;www&period;google-analytics&period;com/analytics.js"></script>',
+    '<script src="https&amp;colon;//www.googletagmanager.com/local.js"></script>',
+  ].join('');
+  const url = 'https://bundle.invalid/';
+  const sources = (markup) => [...new JSDOM(markup, { url }).window.document.scripts].map((el) => el.src);
+  const local = 'https://bundle.invalid/https&colon;//www.googletagmanager.com/local.js';
+  assert.deepEqual(sources(html), [
+    'https://www.googletagmanager.com/gtag/js',
+    'https://www.google-analytics.com/analytics.js',
+    local,
+  ]);
+  assert.deepEqual(sources(stripAnalyticsFromHtml(html)), [local]);
+});
+
+test('Unicode before mixed-case base, meta and script tags preserves their source offsets', () => {
+  const prefix = '<title>İstanbul</title><BaSe href="https://www.googletagmanager.com/">';
+  const suffix = '<p>İ</p>';
+  const html = prefix
+    + '<MeTa name="neurodesk-ga4-measurement-id" content="G-TEST">'
+    + '<ScRiPt src="gtag/js">/* İ */</sCrIpT>'
+    + suffix;
+  const { document } = new JSDOM(html, { url: 'https://bundle.invalid/' }).window;
+  assert.equal(document.scripts[0].src, 'https://www.googletagmanager.com/gtag/js');
+  assert.equal(document.querySelector('meta').content, 'G-TEST');
+  assert.equal(stripAnalyticsFromHtml(html), prefix + suffix);
+});
+
+test('a dot base resolves the shell module beside the document', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'neurodesk-dot-base-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const html = '<base href="."><script data-neurodesk-app-shell data-analytics-href="./analytics.js"></script>';
+  const { document } = new JSDOM(html, { url: 'https://bundle.invalid/nested/index.html' }).window;
+  const target = new URL(document.scripts[0].dataset.analyticsHref, document.baseURI);
+  assert.equal(target.href, 'https://bundle.invalid/nested/analytics.js');
+  await put(root, 'nested/index.html', html);
+  await put(root, 'nested/analytics.js', '');
+  await disableAnalytics(root, { requireAnalyticsFile: true });
+  assert.equal((await importFresh(join(root, 'nested/analytics.js'))).isTrackingAllowed(), false);
+});
+
+test('shell validation rejects URL controls before trimming and checks both resolved origins', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'neurodesk-unsafe-url-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await put(root, 'analytics.js', '');
+  for (const [base, href, expected] of [
+    ['/&#9;/evil.example/', './analytics.js', 'https://evil.example/analytics.js'],
+    ['/&Tab;/evil.example/', './analytics.js', 'https://evil.example/analytics.js'],
+    ['&#1;//evil.example/', './analytics.js', 'https://evil.example/analytics.js'],
+    [null, '&#1;//evil.example/analytics.js', 'https://evil.example/analytics.js'],
+    ['&NewLine;./', './analytics.js', 'https://bundle.invalid/analytics.js'],
+    ['./', './analytics.js&#13;', 'https://bundle.invalid/analytics.js'],
+    [null, '\t./analytics.js', 'https://bundle.invalid/analytics.js'],
+    ['/', './analytics.js?v=&#10', 'https://bundle.invalid/analytics.js?v='],
+  ]) {
+    const html = (base === null ? '' : `<base href="${base}">`)
+      + `<script data-neurodesk-app-shell data-analytics-href="${href}"></script>`;
+    const { document } = new JSDOM(html, { url: 'https://bundle.invalid/index.html' }).window;
+    assert.equal(new URL(document.scripts[0].dataset.analyticsHref, document.baseURI).href, expected, html);
+    await put(root, 'index.html', html);
+    await assert.rejects(disableAnalytics(root), /unsupported (?:<base href|data-analytics-href)/, html);
   }
 });
 
