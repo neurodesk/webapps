@@ -14,6 +14,7 @@ on:
       - 'exes/samsrf/**'
       - 'exes/nifti/**'
       - 'packages/samsrf/**'
+      - 'packages/components/src/file-io/NiftiUtils.js'
       - 'apps/samsrf/examples.json'
   push:
     branches: [main]
@@ -25,7 +26,9 @@ on:
       - 'exes/samsrf/**'
       - 'exes/nifti/**'
       - 'packages/samsrf/**'
+      - 'packages/components/src/file-io/NiftiUtils.js'
       - 'apps/samsrf/examples.json'
+  workflow_call:
   workflow_dispatch:
     inputs:
       sign_release:
@@ -151,6 +154,8 @@ jobs:
       pull-requests: read
     with:
       workflow: samsrf-native
+      shared_paths: |
+        packages/components/package.json
 
   test:
     needs: gate
