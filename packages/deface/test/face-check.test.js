@@ -32,7 +32,7 @@ function drawBrain({ dy = 0, dz = 0, front = 0 } = {}) {
   const brain = new Float32Array(size);
   FRONT.forEach((row, j) => row.forEach((last, i) => {
     for (let y = BACK[j][i]; last >= 0 && y <= last - front; y++) {
-      for (let z = 0; z < STEP; z++) brain[FIRST.x + STEP * i + NX * (y + dy + NY * (FIRST.z + STEP * j + z + dz))] = 1;
+      for (let z = -STEP / 2; z < STEP / 2; z++) brain[FIRST.x + STEP * i + NX * (y + dy + NY * (FIRST.z + STEP * j + z + dz))] = 1;
     }
   }));
   return brain;
@@ -83,7 +83,11 @@ test('a brain that does not lie where the template has it is refused', () => {
   const verdict = (brain, inScan = everywhere) => faceProblem({ ...good, ...brainFit(brain, inScan) });
   assert.equal(verdict(drawBrain()), null);
   assert.equal(verdict(drawBrain({ dy: -3 })), null);
-  for (const moved of [{ dy: -14 }, { dz: 16 }, { dz: -16 }, { front: 10 }]) assert.match(verdict(drawBrain(moved)), /the brain is not where the template expects it/);
+  assert.equal(verdict(drawBrain({ dz: 2 })), null);
+  // Movement can also enlarge the brain in the image: it still overlaps well, but lies too low.
+  const low = { ...good, brainOverlap: 0.93, brainShiftGain: 1, brainShift: 0 };
+  assert.match(faceProblem(low), /the brain is not where the template expects it/);
+  for (const moved of [{ dy: -14 }, { dz: 8 }, { dz: -8 }, { front: 10 }]) assert.match(verdict(drawBrain(moved)), /the brain is not where the template expects it/);
   assert.match(verdict(new Float32Array(size)), /the brain is not where the template expects it/);
   assert.match(verdict(drawBrain(), new Float32Array(size)), /the brain is not where the template expects it/);
   // The part of the brain above the scan does not count.

@@ -39,9 +39,11 @@ export const LIMITS = Object.freeze({
   // How much better the template may fit the block around an eye when it is shifted.
   eyeShiftGain: 1.9,
   // The same for the front of the head in one slice.
-  sliceShiftGain: 1.5,
+  sliceShiftGain: 1.4,
   // How much of the brain in the scan and in the template has to overlap (Dice).
   brainOverlap: 0.91,
+  // It has to get at least 1 % smaller when the template is moved up or down by 8 mm.
+  brainShiftGain: 0.99,
   // Distance in mm between the front of both.
   brainShift: 8,
   // Part of one slice of the column below each eye that has to be tissue.
@@ -233,43 +235,64 @@ export function measureFace({ scan, result, inScan, template, kept }) {
 
 /**
  * Compare a brain mask with the brain of the template, in columns from back to front.
- * `brainOverlap` is their Dice coefficient inside the scan. `brainShift` is how far (in mm) the
- * front of the brain lies before (+) or behind (-) that of the template: the median over the
- * forehead columns that the scan covers. Both arguments are on the template grid.
+ * - `brainOverlap` is their Dice coefficient inside the scan.
+ * - `brainShiftGain` is how much larger it gets when the template is moved up or down by 8 mm. It gets
+ *   smaller (below 1) for a brain that lies within 4 mm of the right height.
+ * - `brainShift` is how far (in mm) the front of the brain lies before (+) or behind (-) that of the
+ *   template: the median over the forehead columns that the scan covers.
+ * Both arguments are on the template grid.
  */
 export function brainFit(brain, inScan) {
+  const overlap = (up) => {
+    let both = 0;
+    let sum = 0;
+    // Over the whole grid: a brain that lies too high or too low also ends outside that of the template.
+    for (let z = FIRST.z % STEP; z < NZ; z += STEP) {
+      const j = (z - up - FIRST.z) / STEP;
+      for (let x = FIRST.x % STEP; x < NX; x += STEP) {
+        const i = (x - FIRST.x) / STEP;
+        const front = FRONT[j]?.[i] ?? -1;
+        const column = x + NX * NY * z;
+        for (let y = 0; y < NY; y++) {
+          if (inScan[column + NX * y] !== 1) continue;
+          const found = brain[column + NX * y] > 0;
+          const expected = front >= 0 && y >= BACK[j][i] && y <= front;
+          both += found && expected;
+          sum += found + expected;
+        }
+      }
+    }
+    return (2 * both) / Math.max(sum, 1);
+  };
   const shifts = [];
-  let both = 0;
-  let sum = 0;
   FRONT.forEach((row, j) => row.forEach((front, i) => {
     const x = FIRST.x + STEP * i;
     const z = FIRST.z + STEP * j;
+    if (front < 0 || Math.abs(ORIGIN[0] + x) > 32 || Math.abs(ORIGIN[2] + z) > 36) return;
     const column = x + NX * NY * z;
-    let last = -1;
-    for (let y = 0; y < NY; y++) {
-      if (inScan[column + NX * y] !== 1) continue;
-      const found = brain[column + NX * y] > 0;
-      const expected = front >= 0 && y >= BACK[j][i] && y <= front;
-      both += found && expected;
-      sum += found + expected;
-      if (found) last = y;
-    }
-    if (Math.abs(ORIGIN[0] + x) <= 32 && Math.abs(ORIGIN[2] + z) <= 36 && inScan[column + NX * front] === 1) shifts.push(last - front);
+    if (inScan[column + NX * front] !== 1) return;
+    let last = NY - 1;
+    while (last >= 0 && !(brain[column + NX * last] > 0)) last--;
+    shifts.push(last - front);
   }));
+  const brainOverlap = overlap(0);
   return {
-    brainOverlap: (2 * both) / Math.max(sum, 1),
+    brainOverlap,
+    brainShiftGain: Math.max(overlap(-8), overlap(8)) / Math.max(brainOverlap, 1e-6),
     brainShift: shifts.length < 30 ? -100 : shifts.sort((a, b) => a - b)[shifts.length >> 1],
   };
 }
 
 /** Why the measured result cannot be trusted, or null. */
-export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyeShiftGains, sliceShiftGain: sliceGain, eyesLeft, faceLeft, reachesBelowEyes, brainOverlap = 1, brainShift = 0 }) {
+export function faceProblem({ headAlignment, turnedRatio, faceAlignment, eyeShiftGains, sliceShiftGain: sliceGain, eyesLeft, faceLeft, reachesBelowEyes, brainOverlap = 1, brainShiftGain = 0, brainShift = 0 }) {
   if (headAlignment < LIMITS.headAlignment || turnedRatio < LIMITS.turnedRatio) return 'the template does not fit this scan';
   if (!reachesBelowEyes) return 'the scan has to reach at least 2 cm below both eyes, otherwise the face cannot be found reliably';
   if (faceAlignment < LIMITS.faceAlignment) return 'the template does not fit the face';
   if (Math.max(...eyeShiftGains) > LIMITS.eyeShiftGain) return 'an eye is not where the template expects it, for example after movement';
   if (sliceGain > LIMITS.sliceShiftGain) return 'a slice through the eyes is not where the template expects it, for example after movement';
-  if (brainOverlap < LIMITS.brainOverlap || Math.abs(brainShift) > LIMITS.brainShift) return 'the brain is not where the template expects it, for example after movement';
+  if (brainOverlap < LIMITS.brainOverlap || brainShiftGain > LIMITS.brainShiftGain || Math.abs(brainShift) > LIMITS.brainShift) {
+    return 'the brain is not where the template expects it, for example after movement';
+  }
   if (Math.max(...eyesLeft) > LIMITS.eyeLeft || faceLeft > LIMITS.faceLeft) return 'a part of the face is left';
   return null;
 }

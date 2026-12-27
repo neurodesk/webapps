@@ -7,8 +7,8 @@
   "readme": {
     "run": "Remove the face with niimath's affine registration",
     "notes": [
-      "Writes defaced.nii, the web app's download, with the input's datatype and grid (a",
-      "robustfov or robust method crops the neck). Every result is checked first: the",
+      "Writes defaced.nii, the web app's download, on the input's grid (a robustfov or",
+      "robust method crops the neck). Every result is checked first: the",
       "command fails and writes nothing if the face may still be there. The check runs",
       "MindGrab on the CPU, which takes one to two minutes and 3 to 4 GB of memory.",
       "Add --method mindgrab (or mindgrab8, mindgrab_robust, mindgrab_robust8) to keep only",

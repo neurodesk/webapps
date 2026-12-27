@@ -46,17 +46,18 @@ This adds one to two minutes and needs 3 to 4 GB of memory. It refuses a result 
   wrong by some centimetres,
 - the template does not fit the face, or fits an eye or the front of the head in a single slice
   much better when it is shifted, as after movement,
-- the brain does not lie where the template has it, or its front is more than 8 mm away: the ghosts
+- the brain does not lie at the height and place where the template has it, or its front is more than 8 mm away: the ghosts
   of a head that moved can pull the template away by centimetres, and it still seems to fit, or
 - more than a quarter of an eye or a tenth of the tissue of the face is left.
 
 The limits come from 22 T1w, T2w and PD scans of adult heads (IXI): whole, cut off, turned, with
 one eye or a few slices moved, and with simulated movement. The check is an estimate. An eye or
-slices that moved by about 1 cm, or a head that is tilted far back, can still leave a part of an eye.
+slices that moved by about 1 cm, every second slice that moved further, or a head that is tilted far
+back, can still leave a part of an eye.
 It does not look for a nose that is folded over to the back of the image. It also refuses some good
 results, even of the MindGrab methods: a head tilted back by 40 degrees, a very dark face, a
-saturation band below the eyes, or a brain that ends more than 8 mm further back than usual, as with
-strong frontal atrophy or fluid in front of it. Look at every image before you share it.
+saturation band below the eyes, or a brain that ends more than 8 mm further back or several
+millimetres lower than usual, as with strong atrophy or fluid around it. Look at every image before you share it.
 `--skip-face-check` writes the result without the check.
 GE SIGNA Works and Philips PRIDE run this command and always check. The web apps
 never refuse a result: they show it for review, and warn when the amount of removed tissue is

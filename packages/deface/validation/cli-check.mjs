@@ -126,7 +126,11 @@ try {
     check(status === 1 && message.startsWith('Not defaced: '), `refused-cut: a scan that ends near the eyes is refused (exit ${status}: ${message})`);
     check(!(await readdir(work)).includes('refused-cut'), 'refused-cut: nothing is written');
     const skipped = await runOn('refused-cut', -45, ['--skip-face-check']);
-    check(skipped.status === 0 && !('faceCheck' in JSON.parse(skipped.stdout).provenance), `refused-cut: --skip-face-check writes it (exit ${skipped.status}: ${skipped.message})`);
+    check(skipped.status === 0 && !('faceCheck' in JSON.parse(skipped.stdout).provenance), `refused-cut: --skip-face-check ends without an error (exit ${skipped.status}: ${skipped.message})`);
+    if (skipped.status === 0) {
+      const written = readNifti(await readFile(join(work, 'refused-cut', 'defaced.nii')));
+      check(same(written.dims, skipped.before.dims) && same(written.affine, skipped.before.affine), `refused-cut: --skip-face-check writes defaced.nii (${written.dims.join(' x ')})`);
+    }
   }
 } finally {
   await rm(work, { recursive: true, force: true });
