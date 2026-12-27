@@ -303,6 +303,57 @@ function solveLinear3x3(A, b) {
   return x.every(Number.isFinite) ? x : null;
 }
 
+// A turned arch can still fit an upright parabola well. Test each front gap
+// as the origin of a symmetry axis. Pair teeth from the front outwards so a
+// missing posterior segment on one side does not itself imply a turn.
+const FRONT_TOLERANCE_MM = 3;
+
+function hasTurnedArch(selected, front, estX, ySpan) {
+  if (selected.length > 16) return false;
+  let best = null;
+  for (let i = 1; i < front.length; i++) {
+    const x = (front[i - 1].x + front[i].x) / 2;
+    const y = (front[i - 1].y + front[i].y) / 2;
+    const distance = (p) => Math.hypot(p.x - x, p.y - y);
+    const ordered = [...selected].sort((a, b) => distance(a) - distance(b));
+    const left = ordered.filter((p) => p.x < x);
+    const right = ordered.filter((p) => p.x >= x);
+    const n = Math.min(left.length, right.length);
+    if (n < 2) continue;
+
+    // Opposite teeth should form parallel chords perpendicular to the midline.
+    let dx = 0;
+    let dy = 0;
+    for (let j = 0; j < n; j++) {
+      dx += right[j].x - left[j].x;
+      dy += right[j].y - left[j].y;
+    }
+    const length = Math.hypot(dx, dy);
+    const cos = dx / length;
+    const sin = dy / length;
+    let matches = 0;
+    let error = 0;
+    for (let j = 0; j < n; j++) {
+      const a = left[j];
+      const b = right[j];
+      const gap = Math.hypot(
+        (a.x + b.x - 2 * x) * cos + (a.y + b.y - 2 * y) * sin,
+        (b.y - a.y) * cos - (b.x - a.x) * sin,
+      );
+      if (gap <= FRONT_TOLERANCE_MM) matches++;
+      error += gap;
+    }
+    if (!best || matches > best.matches || (matches === best.matches && error / n < best.mean)) {
+      best = { matches, mean: error / n, sin, x };
+    }
+  }
+  if (!best || best.matches < 2) return false;
+  // Apply the existing front-pair tolerance to both the proposed incisor gap
+  // and the perpendicular drift from a fixed X halfway along the arch.
+  return Math.abs(best.x - estX) > FRONT_TOLERANCE_MM
+    || Math.abs(best.sin) * ySpan / 2 > FRONT_TOLERANCE_MM;
+}
+
 /**
  * Estimate the bilateral arch midline RAS X from the anterior curvature / symmetry axis
  * of the detected tooth candidates rather than from min/max X extents.
@@ -419,13 +470,13 @@ function estimateArchMidlineX(selected) {
     if (pR.x - pL.x > 14 || Math.abs(pR.y - pL.y) > 5) continue;
     const midX = 0.5 * (pL.x + pR.x);
     const straddles = pL.x <= xParab && pR.x >= xParab;
-    const nearEst = Math.min(Math.abs(pL.x - xParab), Math.abs(pR.x - xParab)) <= 3.0;
+    const nearEst = Math.min(Math.abs(pL.x - xParab), Math.abs(pR.x - xParab)) <= FRONT_TOLERANCE_MM;
     if (!straddles && !nearEst) continue;
     const split = countSplit(midX);
     if (split.right < 2 || split.left < 2 || split.right > 8 || split.left > 8) continue;
     const midOffset = Math.abs(midX - xParab);
     // When xParab already gives <= 8 per side, avoid shifting > 3 mm for an asymmetric missing-incisor gap.
-    if (!parabOver8 && midOffset > 3.0) continue;
+    if (!parabOver8 && midOffset > FRONT_TOLERANCE_MM) continue;
     if (parabOver8 && midOffset > 6.0) continue;
     const pairFrontY = Math.min(pL.y, pR.y);
     if (
@@ -439,6 +490,13 @@ function estimateArchMidlineX(selected) {
 
   const estX = bestPair ? bestPair.midX : xParab;
   const finalSplit = countSplit(estX);
+  if (hasTurnedArch(selected, frontCandidates, estX, ySpan)) {
+    const largerSide = Math.max(finalSplit.left, finalSplit.right);
+    const reason = largerSide > 8
+      ? `${largerSide} candidates on one side; check the midline for a turned or asymmetric arch`
+      : "arch appears turned or asymmetric";
+    return { reliable: false, x: null, reason };
+  }
   if (finalSplit.right < 2 || finalSplit.left < 2) {
     return { reliable: false, x: null, reason: "fewer than 2 candidates on one side" };
   }

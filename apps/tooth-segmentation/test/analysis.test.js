@@ -246,6 +246,49 @@ test("Auto midline prefers a front pair near the parabola vertex for a 4/8 split
   assert.match(overRes.note, /\b(9|10) candidates on one side; check the midline/i);
 });
 
+test("Auto midline follows the incisor gap or withholds FDI through 20 degrees of jaw turn", async () => {
+  // Rotate the physical grid about a point 20 mm behind the central incisors.
+  const dims = [81, 61, 5];
+  const side = [[3, 36], [10, 34], [16, 30], [20, 24], [24, 17], [27, 9], [30, 0], [32, -9]];
+  const params = { arch: "lower", threshold: 1500, minimum: 15, separation: 4, midline: "" };
+  for (const count of [6, 7, 8]) {
+    const data = new Float32Array(dims[0] * dims[1] * dims[2]);
+    for (const [x, y] of side.slice(0, count)) {
+      for (const sign of [-1, 1]) {
+        for (let k = 1; k <= 3; k++) {
+          for (let j = y + 14; j <= y + 16; j++) {
+            const i = 40 + sign * x + dims[0] * (j + dims[1] * k);
+            data.fill(2000, i - 1, i + 2);
+          }
+        }
+      }
+    }
+    for (let deg = -20; deg <= 20; deg++) {
+      const c = Math.cos(deg * Math.PI / 180);
+      const s = Math.sin(deg * Math.PI / 180);
+      const affine = [c, s, 0, -40 * c - 31 * s, -s, c, 0, 40 * s - 31 * c, 0, 0, 1, -2, 0, 0, 0, 1];
+      const image = makeNiiFile(dims, affine, data);
+      const { details, tables, note } = await analyze({ image }, params);
+      const expected = 20 * s;
+      const label = `${count} pairs at ${deg} degrees`;
+      if (details.midlineReliable) {
+        assert.ok(Math.abs(details.effectiveMidlineMm - expected) < 0.01, label);
+        for (const [, fdi, , , x, y] of tables.metrics.rows) {
+          const [lateral, anterior] = side[fdi % 10 - 1];
+          const signed = fdi >= 40 ? lateral : -lateral;
+          assert.ok(Math.abs(x * c - y * s - signed) < 0.01, label);
+          assert.ok(Math.abs(x * s + y * c - (anterior - 16)) < 0.01, label);
+        }
+      } else {
+        assert.ok(Math.abs(deg) > 4, label);
+        assert.equal(details.effectiveMidlineMm, null, label);
+        assert.ok(tables.metrics.rows.every((r) => r[1] === null), label);
+        assert.match(note, /manual Midline/i, label);
+      }
+    }
+  }
+});
+
 test("Auto midline withholds FDI on strongly asymmetric 8+1 arches, preserves manual override, resists head turn, and avoids underlay stride aliasing", async () => {
   const paintCoords = (coords, { dims = [120, 90, 20], origin = [-60, -45, -10], padCol0 = false } = {}) => {
     const data = new Float32Array(dims[0] * dims[1] * dims[2]).fill(-1000);
