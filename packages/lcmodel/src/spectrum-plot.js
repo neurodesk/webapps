@@ -83,11 +83,14 @@ export function splitAtGaps(ppm, idx, values = null) {
   return runs;
 }
 
-// Only an absent LCModel baseline denotes zero. Other empty traces
-// carry no samples and must not contribute to the scale or legend.
+// Only an absent LCModel baseline denotes zero. A missing fit also leaves
+// an all-NaN residual, which must not contribute to the scale or legend.
 export function drawableSeries(series, ppm) {
-  return series.filter((s) => s.values.length || s.kind === "background").map((s) =>
-    s.values.length ? s : { ...s, values: new Float64Array((s.ppm ?? ppm).length) });
+  return series
+    .map((s) => s.kind === "background" && !s.values.length
+      ? { ...s, values: new Float64Array((s.ppm ?? ppm).length) }
+      : s)
+    .filter((s) => s.values.some(Number.isFinite));
 }
 
 /**
