@@ -241,6 +241,9 @@ Keep `ort-web` in Calmar's `app_scoped_runtime_families`. Its WASM thread worker
 `packages/calmar/src` owns the scientific helpers and headless prepare/map
 workflow. Browser module paths reexport the generated `web/vendor/calmar/src`
 copy; `scripts/stage-pipeline.mjs` stages it after components for dev/build/test.
+The disconnectome module worker cannot use the page import map. Keep its staged
+nii2tvx imports relative with the literal `vendor/webapp-components/src/` segment so site assembly
+can redirect them to the shared runtime. Test the real worker in `e2e/startup.spec.js`.
 Change the shared source and retain existing independent Python, Node and browser
 parity gates. NIfTI-1 header/affine/voxel decoding belongs to shared
 `@neurodesk/webapp-components/file-io/nifti`; keep only CALMAR shape, finite-value
