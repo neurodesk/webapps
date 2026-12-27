@@ -496,6 +496,20 @@ async function reconstruct() {
   return null;
 }
 
+async function volumeDescription(volume, simulated, resolution) {
+  if (simulated) return 'Simulated placeholder (mean of the stacks), not a reconstruction';
+  // Reopened jobs have no local spec. Use the saved result, not the current form.
+  if (resolution == null) {
+    const header = await describeStack(volume).catch(() => null);
+    const spacing = header?.spacing.map(value => Number(value.toPrecision(6)));
+    if (!spacing?.every(value => Number.isFinite(value) && value > 0 && value === spacing[0])) {
+      return 'Reconstructed volume';
+    }
+    resolution = spacing[0];
+  }
+  return `Reconstructed volume, ${resolution} mm isotropic`;
+}
+
 async function collectJob(client, id, controller, stamp, spec) {
     const done = await client.watch(id, {
       onStatus: event => {
@@ -512,7 +526,7 @@ async function collectJob(client, id, controller, stamp, spec) {
     const volume = new File([await client.output(done.id, 'volume.nii.gz', { signal: controller.signal })], `${stamp}_nesvor.nii.gz`, { type: 'application/gzip' });
     const logFile = new File([await client.output(done.id, 'log.txt', { signal: controller.signal })], `${stamp}_nesvor.log`, { type: 'text/plain' });
     results.render({
-      volume: { description: done.simulated ? 'Simulated placeholder (mean of the stacks), not a reconstruction' : `Reconstructed volume, ${spec?.options.outputResolution ?? "recorded"} mm isotropic`, file: volume },
+      volume: { description: await volumeDescription(volume, done.simulated, spec?.options.outputResolution), file: volume },
       log: { description: 'Command line and complete output of the compute server', file: logFile, viewable: false },
     }, ['volume', 'log']);
     $('outputSection').open = true;

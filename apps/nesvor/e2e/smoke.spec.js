@@ -354,7 +354,7 @@ test('a server started with --cpu explains processor execution without a GPU rep
 test('remote run locks patient inputs and a reload can recover the owned job', async ({ page }) => {
   const { syntheticNifti } = await import('../../../test-utils/nifti-fixture.mjs');
   await page.goto('/');
-  await page.locator('#imageInput').setInputFiles({ name: 'patient-a.nii.gz', mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [5, 5, 5] }) });
+  await page.locator('#imageInput').setInputFiles({ name: 'patient-a.nii.gz', mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [5, 5, 5], spacing: [1.2, 1.2, 1.2] }) });
   await expect(page.locator('#fileInfo')).toContainText('1 stack loaded');
   await connect(page);
   await page.locator('#runButton').click();
@@ -375,6 +375,16 @@ test('remote run locks patient inputs and a reload can recover the owned job', a
   // The simulated job runs its remaining stages in real time; slow runners need more than 5 s.
   await expect(page.locator('#statusText')).toContainText('Simulated result ready', { timeout: 30000 });
   expect((await download(page, 0)).filename).toMatch(/^job-[a-f0-9]+_nesvor\.nii\.gz$/);
+
+  // Exercise the non-simulated label with the same saved NIfTI, whose spacing
+  // differs from the form's default and is stored as float32.
+  await page.route('**/api/v1/jobs/*/events', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll('"simulated":true', '"simulated":false');
+    await route.fulfill({ response, body });
+  });
+  await page.locator('#resumeJob').click();
+  await expect(page.locator('#resultList')).toContainText('Reconstructed volume, 1.2 mm isotropic');
 });
 
 test('failed imports leave the current examination unchanged', async ({ page }) => {
