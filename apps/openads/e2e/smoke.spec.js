@@ -426,6 +426,14 @@ test('b-value UI requires known b-value, uses visible fields as single source of
   // 10. Finding 4: delayed sidecar read never overwrites typed values, either before Run or after Run is clicked.
   const raceResult = await page.evaluate(async ({ dwiBytes, b0Bytes }) => {
     let releaseRead = null;
+    // Wait for the app itself, not for a fixed time: slow runners start the read late.
+    const until = async (ready, what) => {
+      const end = performance.now() + 5000;
+      while (!ready()) {
+        if (performance.now() > end) throw new Error(`timed out waiting for ${what}`);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    };
     const origText = Blob.prototype.text;
     Blob.prototype.text = function patchedText() {
       if (this instanceof File && this.name === 'slow_dwi.json') {
@@ -453,15 +461,15 @@ test('b-value UI requires known b-value, uses visible fields as single source of
       const input = document.getElementById('imageInput');
       input.files = dt.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 80));
+      const dwiSel = document.getElementById('dwiSelect');
+      await until(() => Array.from(dwiSel.options).some((o) => o.text === 'slow_dwi.nii'), 'the image list');
 
       // Case A: delayed read finishes after user types before Run.
-      const dwiSel = document.getElementById('dwiSelect');
       const slowOpt = Array.from(dwiSel.options).find((o) => o.text === 'slow_dwi.nii');
       const plainOpt = Array.from(dwiSel.options).find((o) => o.text === 'plain_dwi.nii');
       dwiSel.value = slowOpt.value;
       dwiSel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 40));
+      await until(() => releaseRead, 'the first sidecar read');
       const bIn = document.getElementById('bValue');
       const b0In = document.getElementById('b0Value');
       bIn.value = '1800';
@@ -479,7 +487,7 @@ test('b-value UI requires known b-value, uses visible fields as single source of
       releaseRead = null;
       dwiSel.value = slowOpt.value;
       dwiSel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 40));
+      await until(() => releaseRead, 'the second sidecar read');
       bIn.value = '1800';
       bIn.dispatchEvent(new Event('input', { bubbles: true }));
       b0In.value = '100';
