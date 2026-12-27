@@ -1483,12 +1483,15 @@ test('note-deid preserves generic drug names in standalone Name fields without e
     'Ramipril', 'Valsartan', 'Metoprolol', 'Atorvastatin', 'Fluconazole', 'Doxycycline',
     'Azithromycin', 'Ciprofloxacin', 'Rivaroxaban', 'Carboplatin', 'Adalimumab', 'Imatinib',
     'Sitagliptin', 'Semaglutide', 'Metformin', 'Furosemide', 'Hydrochlorothiazide',
-    'Enoxaparin', 'Sumatriptan', 'Ritonavir',
+    'Enoxaparin', 'Sumatriptan', 'Ritonavir', 'Aciclovir', 'Dolutegravir', 'Sofosbuvir',
   ]) {
     const field = 'Name: ' + drug;
     assert.equal(scrubClinicalNoteText(field).scrubbed, field);
   }
-  for (const name of ['Zopril', 'Tavir', 'Naban', 'Vandreni', 'Velkaro']) {
+  for (const name of [
+    'Zopril', 'Tavir', 'Naban', 'Vandreni', 'Velkaro',
+    'Karanvir', 'Paramvir', 'Dharamvir', 'Harshvir', 'Amritvir', 'Jagatvir', 'Tejasvir',
+  ]) {
     assert.equal(scrubClinicalNoteText('Name: ' + name).scrubbed, 'Name: [REDACTED_NAME]', name);
   }
   assert.equal(scrubClinicalNoteText('Patient Name: Vandrapril').scrubbed, 'Patient Name: [REDACTED_NAME]');

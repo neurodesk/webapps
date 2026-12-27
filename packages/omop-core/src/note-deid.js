@@ -366,9 +366,10 @@ const FOLLOWING_CREDENTIAL_RE = new RegExp(
 // Inspect only adjacent lines, with bounded lookaround even on long notes.
 const PRODUCT_FIELD_RE = /^(?:(?:medications?|meds|drugs?|allerg(?:y|ies)|tests?|labs?|devices?)\s*:?$|(?:dose|dosage|route|frequency|strength|reaction|result|model|manufacturer|serial number|units?)\s*:)/i;
 // Selected endings from WHO's 2024 INN Stem Book, parts II and IV
-// (https://www.who.int/publications/i/item/9789240099388). Require at least
-// three letters before a stem, and five before the short, ambiguous -vir.
-export const GENERIC_DRUG_NAME_RE = /^[a-z]{3,}(?:pril|sartan|olol|vastatin|prazole|conazole|nidazole|bendazole|cillin|cycline|mycin|oxacin|xaban|platin|mab|tinib|gliptin|glutide|formin|semide|thiazide|tizide|parin|triptan|[a-z]{2}vir)$/i;
+// (https://www.who.int/publications/i/item/9789240099388). Avoid -vir and
+// -asvir because they also end given names. Require three letters before
+// each stem except -ciclovir, which can have just one (aciclovir).
+export const GENERIC_DRUG_NAME_RE = /^(?:[a-z]{3,}(?:pril|sartan|olol|vastatin|prazole|conazole|nidazole|bendazole|cillin|cycline|mycin|oxacin|xaban|platin|mab|tinib|gliptin|glutide|formin|semide|thiazide|tizide|parin|triptan|navir|tegravir|buvir|previr|amivir)|[a-z]+ciclovir)$/i;
 
 // Preserve previously supported standalone fields for two older drugs and
 // four drug/device brands. Their endings would be unsafe as general rules.
