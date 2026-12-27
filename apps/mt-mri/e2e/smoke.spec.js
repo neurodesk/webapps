@@ -1,4 +1,5 @@
 // Real browser smoke test for Magnetization Transfer MRI.
+import { nii } from "../../../test-utils/analysis-volume.mjs";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -154,4 +155,87 @@ test("B1+-corrected MPM example, MTR mode switch, input role isolation, and Undo
   await expect(page.locator("#t1wFiles")).toBeHidden();
   await expect(page.locator("#b1mapFiles")).toBeHidden();
   await expect(page.locator("#maskFiles")).toBeHidden();
+});
+
+test("replacing a companion keeps the primary and uses only the new file and units", async ({ page }) => {
+  await page.goto("./");
+  const upload = (role, name) => page.locator("#" + role + "Input").setInputFiles({
+    name,
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from([1, 2, 3]),
+  });
+  await upload("mtw", "scan.nii");
+  await upload("b1map", "percent.nii");
+  await page.locator("#b1Units").selectOption("percent", { force: true });
+  await upload("b1map", "relative.nii");
+  await expect(page.locator("#b1mapFiles")).toHaveText("relative.nii");
+  await expect(page.locator("#b1Units")).toHaveValue("relative");
+  await upload("mask", "old.nii");
+  await upload("mask", "new.nii");
+  await expect(page.locator("#maskFiles")).toHaveText("new.nii");
+  await expect(page.locator("#mtwFiles")).toHaveText("scan.nii");
+  await expect(page.locator("#b1mapFiles")).toHaveText("relative.nii");
+});
+
+test("MTsat requires scan-specific settings and reads only matching sidecars", async ({ page }) => {
+  await page.goto("./");
+  for (const id of ["mtFlipDeg", "mtTrMs", "pdFlipDeg", "pdTrMs", "t1FlipDeg", "t1TrMs"]) {
+    await expect(page.locator("#" + id)).toHaveValue("");
+  }
+  const scan = (name) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from([1]) });
+  const json = (name, angle) => ({
+    name, mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ FlipAngle: angle, RepetitionTime: 0.031 })),
+  });
+  await page.locator("#mtwInput").setInputFiles([scan("a.nii.gz"), json("a.json", 9), json("other.json", 14)]);
+  await expect(page.locator("#mtFlipDeg")).toHaveValue("9");
+  await expect(page.locator("#mtTrMs")).toHaveValue("31");
+  await page.locator("#mtTrMs").fill("32");
+  await page.evaluate(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["new"], "other.nii"));
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await expect(page.locator("#mtwFiles")).toHaveText("other.nii");
+  await expect(page.locator("#mtTrMs")).toHaveValue("");
+  await page.locator(".nd-status-undo").click();
+  await expect(page.locator("#mtwFiles")).toHaveText("a.nii.gz");
+  await expect(page.locator("#mtTrMs")).toHaveValue("32");
+  await page.locator("#pdwInput").setInputFiles([scan("pd.nii"), json("pd.json", 7)]);
+  await expect(page.locator("#pdFlipDeg")).toHaveValue("7");
+  await page.locator("#pdwInput").setInputFiles(scan("replacement.nii"));
+  await expect(page.locator("#pdwFiles")).toHaveText("replacement.nii");
+  await expect(page.locator("#mtwFiles")).toBeHidden();
+  for (const id of ["mtFlipDeg", "mtTrMs", "pdFlipDeg", "pdTrMs"]) {
+    await expect(page.locator("#" + id)).toHaveValue("");
+  }
+});
+
+test("MTR runs without timings and MTsat requires them on the same scans", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#mode").selectOption("mtr");
+  for (const [role, value] of [["mtw", 60], ["pdw", 100]]) {
+    const [file] = nii([value, value]);
+    await page.locator("#" + role + "Input").setInputFiles({
+      name: role + ".nii",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(await file.arrayBuffer()),
+    });
+  }
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Analysis complete");
+  await expect(page.locator("#report")).toContainText("40");
+  await page.locator("#mode").selectOption("mtsat");
+  const [t1w] = nii([56, 56]);
+  await page.locator("#t1wInput").setInputFiles({
+    name: "t1w.nii", mimeType: "application/octet-stream", buffer: Buffer.from(await t1w.arrayBuffer()),
+  });
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("MTw nominal excitation flip angle");
+  for (const [id, value] of Object.entries(examples[0].automation.parameters)) {
+    if (typeof value === "number") await page.locator("#" + id).fill(String(value));
+  }
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toHaveText("Analysis complete");
+  await expect(page.locator('#resultList [data-stage="mtsat"]')).toHaveCount(1);
 });

@@ -95,6 +95,11 @@ createAnalysis({
   readImageFiles,
   contract,
   examples,
+  companionRoles: ["b1map", "mask"],
+  scanParameters: {
+    image: ["flipAnglesDeg", "inversionTimesMs", "trMs"],
+    b1map: ["b1Units"],
+  },
   makeWorker: makeModeAwareWorker,
   toolbar: createViewerToolbar({
     views: [],

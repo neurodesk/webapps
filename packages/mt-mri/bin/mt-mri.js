@@ -22,12 +22,12 @@ Options:
   --b1map FILE               Optional 3D transmit B1+ map NIfTI
   --mask FILE                Optional 3D integer ROI mask NIfTI
   --mode NAME                auto (mtsat if --t1w else mtr), mtsat, or mtr
-  --mt-flip-deg N            MTw flip angle deg (default 6; 0 = sidecar/6)
-  --mt-tr-ms N               MTw TR in ms (default 28; 0 = sidecar/28)
-  --pd-flip-deg N            PDw flip angle deg (default 6; 0 = sidecar/6)
-  --pd-tr-ms N               PDw TR in ms (default 28; 0 = sidecar/28)
-  --t1-flip-deg N            T1w flip angle deg (default 20; 0 = sidecar/20)
-  --t1-tr-ms N               T1w TR in ms (default 18; 0 = sidecar/18)
+  --mt-flip-deg N            MTw flip angle deg (0 or omitted = read sidecar)
+  --mt-tr-ms N               MTw TR in ms (0 or omitted = read sidecar)
+  --pd-flip-deg N            PDw flip angle deg (0 or omitted = read sidecar)
+  --pd-tr-ms N               PDw TR in ms (0 or omitted = read sidecar)
+  --t1-flip-deg N            T1w flip angle deg (0 or omitted = read sidecar)
+  --t1-tr-ms N               T1w TR in ms (0 or omitted = read sidecar)
   --angle-approx MODE        tangent (default) or small_angle
   --b1-units MODE            relative (default) or percent
   --b1-correction-model NAME helms (default) or lipp
@@ -145,15 +145,15 @@ try {
       reportPath = resolve(values.report);
     }
 
-    const rawMtFlip = values['mt-flip-deg'] !== undefined ? numOpt(values['mt-flip-deg'], 6, '--mt-flip-deg') : null;
-    const rawMtTr = values['mt-tr-ms'] !== undefined ? numOpt(values['mt-tr-ms'], 28, '--mt-tr-ms') : null;
-    const rawPdFlip = values['pd-flip-deg'] !== undefined ? numOpt(values['pd-flip-deg'], 6, '--pd-flip-deg') : null;
-    const rawPdTr = values['pd-tr-ms'] !== undefined ? numOpt(values['pd-tr-ms'], 28, '--pd-tr-ms') : null;
-    const rawT1Flip = values['t1-flip-deg'] !== undefined ? numOpt(values['t1-flip-deg'], 20, '--t1-flip-deg') : null;
-    const rawT1Tr = values['t1-tr-ms'] !== undefined ? numOpt(values['t1-tr-ms'], 18, '--t1-tr-ms') : null;
+    const rawMtFlip = numOpt(values['mt-flip-deg'], 0, '--mt-flip-deg');
+    const rawMtTr = numOpt(values['mt-tr-ms'], 0, '--mt-tr-ms');
+    const rawPdFlip = numOpt(values['pd-flip-deg'], 0, '--pd-flip-deg');
+    const rawPdTr = numOpt(values['pd-tr-ms'], 0, '--pd-tr-ms');
+    const rawT1Flip = numOpt(values['t1-flip-deg'], 0, '--t1-flip-deg');
+    const rawT1Tr = numOpt(values['t1-tr-ms'], 0, '--t1-tr-ms');
     const b1Factor = numOpt(values['b1-factor'], 0.4, '--b1-factor');
     for (const [k, v] of [['--mt-flip-deg', rawMtFlip], ['--mt-tr-ms', rawMtTr], ['--pd-flip-deg', rawPdFlip], ['--pd-tr-ms', rawPdTr], ['--t1-flip-deg', rawT1Flip], ['--t1-tr-ms', rawT1Tr]]) {
-      if (v !== null && v < 0) throw new Error(`${k} must be >= 0 (0 = auto; got ${v}).`);
+      if (v < 0) throw new Error(`${k} must be >= 0 (0 = auto; got ${v}).`);
     }
 
     const rawMode = values.mode ?? 'auto';
@@ -220,17 +220,26 @@ try {
 
     const params = {
       mode,
-      mtFlipDeg: (rawMtFlip && rawMtFlip > 0 ? rawMtFlip : null) ?? mtSidecar?.flipDeg ?? 6,
-      mtTrMs: (rawMtTr && rawMtTr > 0 ? rawMtTr : null) ?? mtSidecar?.trMs ?? 28,
-      pdFlipDeg: (rawPdFlip && rawPdFlip > 0 ? rawPdFlip : null) ?? pdSidecar?.flipDeg ?? 6,
-      pdTrMs: (rawPdTr && rawPdTr > 0 ? rawPdTr : null) ?? pdSidecar?.trMs ?? 28,
-      t1FlipDeg: (rawT1Flip && rawT1Flip > 0 ? rawT1Flip : null) ?? t1Sidecar?.flipDeg ?? 20,
-      t1TrMs: (rawT1Tr && rawT1Tr > 0 ? rawT1Tr : null) ?? t1Sidecar?.trMs ?? 18,
+      mtFlipDeg: rawMtFlip || mtSidecar?.flipDeg,
+      mtTrMs: rawMtTr || mtSidecar?.trMs,
+      pdFlipDeg: rawPdFlip || pdSidecar?.flipDeg,
+      pdTrMs: rawPdTr || pdSidecar?.trMs,
+      t1FlipDeg: rawT1Flip || t1Sidecar?.flipDeg,
+      t1TrMs: rawT1Tr || t1Sidecar?.trMs,
       angleApprox,
       b1Units,
       b1CorrectionModel,
       b1Factor,
     };
+
+    if (mode === 'mtsat') {
+      for (const [key, value] of Object.entries(params)) {
+        if (value === undefined) {
+          const flag = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+          throw new Error(`MTsat requires --${flag} or a matching JSON sidecar with FlipAngle and RepetitionTime.`);
+        }
+      }
+    }
 
     const res = analyzeMtVolumes({
       mtw: mtwVol.data,

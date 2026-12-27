@@ -75,6 +75,16 @@ try {
   assert.ok(Math.abs(mtrVol.data[0] - 35) < 1e-3);
   const csvRow = readFileSync(byRole.get('metrics'), 'utf8').trim().split('\n')[1].split(',');
   assert.ok(Math.abs(Number(csvRow[5]) - 35) < 1e-3);
+  const t1wPath = join(work, 't1w.nii.gz');
+  writeFileSync(t1wPath, make3dNiftiGz(560, dims));
+  const args = [mtwPath, pdwPath, outDir, '--t1w', t1wPath, '--report', reportPath];
+  assert.throws(() => runCli(args), /--mt-flip-deg.*sidecar/);
+  for (const [name, angle, tr] of [['mtw', 6, 0.028], ['pdw', 6, 0.028], ['t1w', 20, 0.018]]) {
+    writeFileSync(join(work, name + '.json'), JSON.stringify({ FlipAngle: angle, RepetitionTime: tr }));
+  }
+  runCli(args);
+  const mtsat = JSON.parse(readFileSync(reportPath, 'utf8')).artifacts.find((a) => a.role === 'mtsat');
+  assert.ok(readNifti4d(readFileSync(mtsat.path)).data[0] > 0);
   console.log('mt-mri CLI validation passed');
 } finally {
   rmSync(work, { recursive: true, force: true });

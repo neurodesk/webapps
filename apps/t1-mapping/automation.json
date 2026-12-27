@@ -14,19 +14,20 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
           "description": "4D T1-weighted MRI series (NIfTI / DICOM)",
-          "minimum": 1,
-          "maximum": 1
+          "minimum": 1
         },
         "b1map": {
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "description": "Optional 3D B1+ flip-angle map for VFA (NIfTI)",
+          "description": "Optional 3D B1+ flip-angle map for VFA (NIfTI / DICOM)",
           "minimum": 0,
           "maximum": 1
         },

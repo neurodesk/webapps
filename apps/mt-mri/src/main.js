@@ -88,7 +88,24 @@ createAnalysis({
   contract,
   examples,
   inputRequirements,
-  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+  companionRoles: ["b1map", "mask"],
+  scanParameters: {
+    mtw: ["mtFlipDeg", "mtTrMs"],
+    pdw: ["pdFlipDeg", "pdTrMs"],
+    t1w: ["t1FlipDeg", "t1TrMs"],
+    b1map: ["b1Units"],
+  },
+  sidecarParameters(role, metadata) {
+    const prefix = { mtw: "mt", pdw: "pd", t1w: "t1" }[role];
+    if (!prefix) return {};
+    const trMs = metadata.RepetitionTimeMs ??
+      (Number.isFinite(metadata.RepetitionTime) ? metadata.RepetitionTime * 1000 : undefined);
+    return { [prefix + "FlipDeg"]: metadata.FlipAngle, [prefix + "TrMs"]: trMs };
+  },
+  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), {
+    type: "module",
+    name: document.getElementById("mode").value,
+  }),
   toolbar: createViewerToolbar({
     views: [],
     contrast: false,

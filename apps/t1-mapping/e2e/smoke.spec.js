@@ -154,3 +154,23 @@ test("VFA + B1+ 3D brain example, hidden-mode parameter isolation, IR switch, pa
   await expect(page.locator("#b1mapFiles")).toBeHidden();
   await expect(page.locator("#maskFiles")).toBeHidden();
 });
+
+test("replacing a companion keeps the primary and uses only the new file and units", async ({ page }) => {
+  await page.goto("./");
+  const upload = (role, name) => page.locator("#" + role + "Input").setInputFiles({
+    name,
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from([1, 2, 3]),
+  });
+  await upload("image", "scan.nii");
+  await upload("b1map", "percent.nii");
+  await page.locator("#b1Units").selectOption("percent", { force: true });
+  await upload("b1map", "relative.nii");
+  await expect(page.locator("#b1mapFiles")).toHaveText("relative.nii");
+  await expect(page.locator("#b1Units")).toHaveValue("relative");
+  await upload("mask", "old.nii");
+  await upload("mask", "new.nii");
+  await expect(page.locator("#maskFiles")).toHaveText("new.nii");
+  await expect(page.locator("#imageFiles")).toHaveText("scan.nii");
+  await expect(page.locator("#b1mapFiles")).toHaveText("relative.nii");
+});

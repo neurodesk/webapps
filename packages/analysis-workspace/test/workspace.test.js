@@ -121,6 +121,14 @@ function setupWorkspaceHarness(options = {}) {
     },
   };
 
+  if (options.echoInput) {
+    const operation = contract.operations.analyze;
+    operation.inputs.image = options.echoInput;
+    operation.inputs.mask.source = "files";
+    operation.parameters.echoTimesMs = { type: "string", default: "" };
+    window.document.querySelector("#taskSection").insertAdjacentHTML("afterbegin", '<input id="echoTimesMs">');
+  }
+
   const examples = [
     {
       id: "sample",
@@ -236,7 +244,8 @@ function setupWorkspaceHarness(options = {}) {
     app: { id: "test-app", title: "Test App" },
     contract,
     examples,
-    readImageFiles: async (files) => files,
+    companionRoles: options.companionRoles,
+    readImageFiles: options.readImageFiles ?? (async (files) => files),
     makeWorker,
     toolbar,
     info,
@@ -466,5 +475,63 @@ test("resultSelector reverts when Input preview fails to decode and run falls ba
     } finally {
       cleanup();
     }
+  }
+});
+
+test("browser automation converts split DICOM echoes to one ordered 4D scan with echo times", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const contract = JSON.parse(await readFile(new URL("../../../apps/r2star-iron/automation.json", import.meta.url)));
+  const { pendingWorkers, cleanup } = setupWorkspaceHarness({
+    echoInput: contract.operations.analyze.inputs.image,
+    readImageFiles: async (files) => {
+      assert.equal(files.length, 3);
+      return [30, 10, 20].flatMap((ms) => [
+        new File([makeNiftiBytes([4, 4, 3], 40 - ms)], ms + ".nii"),
+        new File([JSON.stringify({ EchoTime: ms / 1000, SeriesNumber: 4 })], ms + ".json"),
+      ]);
+    },
+  });
+  try {
+    const api = globalThis.neurodeskAutomation;
+    await api.adopt("image", [1, 2, 3].map((i) => new File(["slice"], i + ".dcm")));
+    const { runId } = await api.dispatch("start", { operation: "analyze" });
+    await flush();
+    const state = await api.dispatch("snapshot", { runId });
+    assert.equal(pendingWorkers.length, 1, JSON.stringify(state.error));
+    const [worker] = pendingWorkers;
+    assert.equal(worker.payload.parameters.echoTimesMs, "10,20,30");
+    const images = worker.payload.inputs.image;
+    assert.equal(images.length, 1);
+    const view = new DataView(await images[0].arrayBuffer());
+    assert.equal(view.getInt16(48, true), 3);
+    assert.equal(view.getFloat32(view.getFloat32(108, true), true), 30);
+    worker.resolveMetrics();
+    await flush();
+    assert.equal((await api.dispatch("snapshot", { runId })).state, "succeeded");
+  } finally {
+    cleanup();
+  }
+});
+
+test("replacing an example companion sends only the latest mask with the original scan and settings", async () => {
+  const { window, scanBytes, loadExample, uploadFile, pendingWorkers, cleanup } =
+    setupWorkspaceHarness({ companionRoles: ["mask"] });
+  try {
+    await loadExample();
+    await uploadFile("mask", new File([scanBytes], "mask.nii"));
+    const replacement = new File([makeNiftiBytes([4, 4, 3], 2)], "mask.nii");
+    await uploadFile("mask", replacement);
+    window.document.getElementById("runButton").click();
+    await flush();
+    assert.equal(pendingWorkers.length, 1);
+    const { inputs, parameters } = pendingWorkers[0].payload;
+    assert.equal(inputs.image[0].name, "scan.nii");
+    assert.equal(inputs.mask.length, 1);
+    assert.equal(inputs.mask[0], replacement);
+    assert.equal(parameters.tr, 50);
+    pendingWorkers[0].resolveMetrics();
+    await flush();
+  } finally {
+    cleanup();
   }
 });
