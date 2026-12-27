@@ -92,8 +92,8 @@ export async function analyze({ echoes }, { times, floor, minR2 }) {
     tables: {
       metrics: table(
         "T2 summary (ms)",
-        ["valid_voxels", "excluded", "median_ms", "iqr_ms", "mean_ms", "sd_ms", "min_ms", "max_ms"],
-        [[n, t2.length - n, median, iqr, mean, sd, min, max]]
+        ["valid_voxels", "excluded", "median_ms", "iqr_ms", "mean_ms", "sd_ms", "min_ms", "max_ms", "sd_definition"],
+        [[n, t2.length - n, median, iqr, mean, sd, min, max, "population"]]
       ),
     },
     images: {
