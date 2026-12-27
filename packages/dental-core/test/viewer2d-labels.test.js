@@ -371,6 +371,41 @@ test('createRadiographViewer drags untouched template markers on drag and resist
     canvas.dispatch('pointerup', { clientX: 8 + 280, clientY: 8 + 250, pointerType: 'mouse' });
     assert.ok(Math.abs(pts.P.x - 280) < 1e-6);
 
+    // On empty space, commit taps at touch-down and only drag after 10 CSS pixels.
+    for (const pointerType of ['touch', 'pen']) {
+      activeId = 'S';
+      const start = { clientX: 58, clientY: 88, pointerType };
+      const slip = { ...start, clientX: 67 };
+      events.length = 0;
+      canvas.dispatch('pointerdown', start);
+      canvas.dispatch('pointermove', slip);
+      assert.deepEqual(events, []);
+      canvas.dispatch('pointercancel', slip);
+      assert.deepEqual(events, []);
+
+      canvas.dispatch('pointerdown', start);
+      canvas.dispatch('pointermove', slip);
+      canvas.dispatch('pointerup', slip);
+      assert.deepEqual(events, ['place:S']);
+      assert.equal(pts.S.x, 50);
+
+      const next = { ...start, clientX: 158 };
+      canvas.dispatch('pointerdown', next);
+      canvas.dispatch('pointermove', { ...next, clientX: 168 });
+      canvas.dispatch('pointerup', { ...next, clientX: 168 });
+      assert.deepEqual(events, ['place:S', 'place:S', 'move:S']);
+      assert.equal(pts.S.x, 160);
+
+      activeId = null;
+      canvas.dispatch('pointerdown', start);
+      canvas.dispatch('pointermove', slip);
+      canvas.dispatch('pointerup', slip);
+      activeId = 'S';
+      canvas.dispatch('pointerdown', { ...start, clientX: 208 });
+      canvas.dispatch('pointerup', { ...start, clientX: 208 });
+      assert.equal(pts.S.x, 200);
+    }
+
     viewer.destroy();
   } finally {
     globalThis.document = prevDoc;
