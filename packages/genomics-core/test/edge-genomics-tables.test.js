@@ -743,6 +743,40 @@ test('Volcano keeps Scanpy log2 effects and distinguishes adjusted and raw p-val
   assert.equal(raw.upCount, 1);
 });
 
+test('Volcano warns first when Scanpy groups share genes, keeping all plotted rows', async () => {
+  const header = 'group,names,logfoldchanges,pvals_adj';
+  const result = analyzeVolcanoTable(await parseDelimitedTable([
+    header, 'A,G1,2,0.01', 'B,G1,-2,0.02', 'C,G2,1,0.04', 'C,G3,0,0.2',
+  ].join('\n')));
+  assert.match(result.warnings[0], /3 comparisons.*filter to one group.*A, B, C/i);
+  assert.ok(result.warnings.some((w) => /Scanpy.*log2/.test(w)));
+  assert.deepEqual([result.upCount, result.downCount, result.nsCount], [2, 1, 1]);
+
+  const oneGroup = [header, 'A,G1,2,0.01', 'A,G1,-2,0.02'].join('\n');
+  const single = analyzeVolcanoTable(await parseDelimitedTable(oneGroup));
+  assert.ok(!single.warnings.some((w) => /comparisons/i.test(w)));
+  const skipped = analyzeVolcanoTable(await parseDelimitedTable(oneGroup + '\nB,G1,NA,0.04'));
+  assert.deepEqual(skipped.warnings, single.warnings);
+  const annotated = analyzeVolcanoTable(await parseDelimitedTable(
+    'gene,log2FoldChange,padj,cluster\nG1,2,0.01,A\nG2,-2,0.02,B',
+  ));
+  assert.deepEqual(annotated.warnings, []);
+});
+
+test('Volcano limits the displayed Seurat cluster names to five', async () => {
+  const rows = ['zero', 'one', 'two', 'three', 'four', 'five'].map((name) => 'G,2,0.01,' + name);
+  const result = analyzeVolcanoTable(await parseDelimitedTable([
+    'gene,avg_log2FC,p_val_adj,CLUSTER', ...rows,
+  ].join('\n')));
+  assert.match(result.warnings[0], /6 comparisons.*cluster.*zero, one, two, three, four/i);
+  assert.doesNotMatch(result.warnings[0], /five/);
+  const long = analyzeVolcanoTable(await parseDelimitedTable(
+    'gene,avg_log2FC,p_val_adj,cluster\nG,2,0.01,0\nG,2,0.01,' + 'x'.repeat(100),
+  ));
+  assert.match(long.warnings[0], /2 comparisons.*0, x+…/);
+  assert.ok(long.warnings[0].length <= 90);
+});
+
 test('Volcano detects Seurat FindAllMarkers columns and prefers explicit gene column over integer R row names', async () => {
   const seuratR = [
     '"p_val"\t"avg_log2FC"\t"pct.1"\t"pct.2"\t"p_val_adj"\t"cluster"\t"gene"',

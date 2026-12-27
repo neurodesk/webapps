@@ -636,6 +636,14 @@ export function analyzeVolcanoTable(
   const decimalComma = table.delimiter === ';';
   const numOpts = decimalComma ? { decimalComma: true } : undefined;
 
+  // Scanpy and Seurat can stack several comparisons in one results table.
+  const comparisonColumns = [/^group$/, /^cluster$/]
+    .map((pattern) => findColumn(table.headers, [pattern]))
+    .filter((index) => index >= 0 && index !== iGene)
+    .map((index) => ({ index, values: new Set() }));
+  const seenGenes = new Set();
+  let repeatedGene = false;
+
   // Pass 1: collect valid rows & discover smallest non-zero p-value so p=0 does not squash y-axis to 300.
   const validEntries = [];
   let skippedRows = 0;
@@ -658,8 +666,16 @@ export function analyzeVolcanoTable(
       : baseMeanScale === 'log'
         ? meanVal
         : meanVal > 0 ? Math.log10(meanVal) : null;
+    const gene = String(row[iGene] ?? `row_${r + 1}`).trim();
+    if (comparisonColumns.length && !repeatedGene && !isMissingCell(row[iGene])) {
+      repeatedGene = seenGenes.has(gene);
+      seenGenes.add(gene);
+    }
+    for (const { index, values } of comparisonColumns) {
+      if (!isMissingCell(row[index])) values.add(String(row[index]).trim());
+    }
     validEntries.push({
-      gene: iGene >= 0 ? String(row[iGene] ?? `row_${r + 1}`).trim() : `row_${r + 1}`,
+      gene,
       log2fc: fc,
       pvalue: p,
       baseMean: meanVal,
@@ -715,6 +731,21 @@ export function analyzeVolcanoTable(
   const topHits = significant.slice(0, topLabelCount);
 
   const warnings = [...(table.warnings ?? [])];
+  const combined = comparisonColumns.find(({ values }) => values.size > 1);
+  if (repeatedGene && combined) {
+    const column = table.headers[combined.index].trim().toLowerCase();
+    const message = `${combined.values.size} comparisons plotted together. Filter to one ${column}`;
+    const names = [];
+    for (const value of combined.values) {
+      names.push(value);
+      if (names.length === 5) break;
+    }
+    const preview = names.join(', ') + (combined.values.size > names.length ? ', …' : '');
+    // The plot shows just the first notice. Keep its text within the 90-character help limit.
+    const available = 90 - message.length - 4;
+    const list = preview.length > available ? preview.slice(0, available - 1) + '…' : preview;
+    warnings.unshift(`${message} (${list}).`);
+  }
   if (table.truncated) {
     warnings.push(`Partial table: stopped at ${(table.maxRowsLimit ?? table.rows.length).toLocaleString()} rows.`);
   }
