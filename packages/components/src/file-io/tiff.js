@@ -681,7 +681,7 @@ function splitRgb(data, count) {
 
 /**
  * The planes of a 2D image TIFF: every sample of every full-resolution page, whatever it holds
- * (RGB, palette, 8-bit YCbCr/CMYK/CIELab converted to RGB, several channel samples, one page per
+ * (RGB, palette, 8-bit YCbCr/CMYK converted to RGB, raw CIELab samples, one page per
  * channel). Reduced-resolution pages (NewSubfileType bit 0) are pyramid levels and are left out.
  * A palette page is read as its red, green and blue colours (`palette: 'rgb'`, the default) or as
  * its colour indices, one sample, as tifffile and Python StarDist read it (`palette: 'index'`).
@@ -726,7 +726,7 @@ export async function openTiffPlanes(buffer, { pageLimit = Infinity, palette = '
         const { width, height } = pages[index];
         // Decoded size, not stored size: geotiff widens some samples (float16 to Float32Array),
         // a palette page read as colour decodes to three 16-bit samples at most, and 8-bit
-        // YCbCr/CMYK/CIELab pages convert to three 8-bit RGB planes.
+        // YCbCr/CMYK pages convert to three 8-bit RGB planes. CIELab keeps its sample planes.
         if (colourModes[index] === 'palette') {
           bytes += width * height * 3 * 2;
         } else if (colourModes[index] === 'rgb8') {

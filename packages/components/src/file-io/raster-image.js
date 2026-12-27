@@ -55,14 +55,47 @@ export function probeRasterImage(bytes) {
 
 const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00];
 
+function tiffOrientation(view, start, end) {
+  if (start + 8 > end) return 1;
+  const order = view.getUint16(start);
+  const little = order === 0x4949;
+  if ((!little && order !== 0x4d4d) || view.getUint16(start + 2, little) !== 42) return 1;
+  const ifd = start + view.getUint32(start + 4, little);
+  if (ifd + 2 > end) return 1;
+  const entries = view.getUint16(ifd, little);
+  for (let i = 0; i < entries; i += 1) {
+    const entry = ifd + 2 + i * 12;
+    if (entry + 12 > end) break;
+    if (view.getUint16(entry, little) === 0x0112) {
+      const value = view.getUint16(entry + 8, little);
+      return value >= 1 && value <= 8 ? value : 1;
+    }
+  }
+  return 1;
+}
+
 /**
- * The EXIF Orientation tag (1-8) from a JPEG's APP1 Exif segment, or 1 when absent or unreadable.
+ * The EXIF Orientation tag (1-8) from JPEG APP1 or PNG eXIf, or 1 when absent or unreadable.
  * @param {Uint8Array} bytes
  * @returns {number}
  */
 export function readExifOrientation(bytes) {
-  if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
+  if (!bytes || bytes.length < 4) return 1;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (PNG_SIGNATURE.every((value, index) => bytes[index] === value)) {
+    // PNG eXIf starts directly with the TIFF header, without JPEG's Exif prefix.
+    let at = PNG_SIGNATURE.length;
+    while (at + 12 <= bytes.length) {
+      const end = at + 8 + view.getUint32(at);
+      if (end + 4 > bytes.length) break;
+      const type = view.getUint32(at + 4);
+      if (type === 0x65584966) return tiffOrientation(view, at + 8, end); // eXIf
+      if (type === 0x49454e44) break; // IEND
+      at = end + 4;
+    }
+    return 1;
+  }
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
   let at = 2;
   while (at + 4 <= bytes.length) {
     if (bytes[at] !== 0xff) return 1;
@@ -80,24 +113,7 @@ export function readExifOrientation(bytes) {
     if (length < 2) return 1;
     const segmentEnd = Math.min(bytes.length, at + 2 + length);
     if (marker === 0xe1 && segmentEnd >= at + 18 && EXIF_HEADER.every((v, i) => bytes[at + 4 + i] === v)) {
-      const tiff = at + 10;
-      const little = bytes[tiff] === 0x49 && bytes[tiff + 1] === 0x49;
-      const big = bytes[tiff] === 0x4d && bytes[tiff + 1] === 0x4d;
-      if ((little || big) && view.getUint16(tiff + 2, little) === 42) {
-        const ifdOffset = view.getUint32(tiff + 4, little);
-        const ifd = tiff + ifdOffset;
-        if (ifd + 2 <= segmentEnd) {
-          const entries = view.getUint16(ifd, little);
-          for (let i = 0; i < entries; i += 1) {
-            const entry = ifd + 2 + i * 12;
-            if (entry + 12 > segmentEnd) break;
-            if (view.getUint16(entry, little) === 0x0112) {
-              const value = view.getUint16(entry + 8, little);
-              return value >= 1 && value <= 8 ? value : 1;
-            }
-          }
-        }
-      }
+      return tiffOrientation(view, at + 10, segmentEnd);
     }
     at += 2 + length;
   }
@@ -105,13 +121,13 @@ export function readExifOrientation(bytes) {
 }
 
 /**
- * Display width and height after applying a JPEG's EXIF Orientation (orientations 5-8 swap axes).
+ * Display width and height after applying PNG or JPEG EXIF Orientation (orientations 5-8 swap axes).
  * @param {{ format: 'png' | 'jpeg', width: number, height: number }} header
  * @param {Uint8Array} bytes
  * @returns {{ width: number, height: number, orientation: number }}
  */
 export function orientedRasterDimensions(header, bytes) {
-  const orientation = header.format === 'jpeg' ? readExifOrientation(bytes) : 1;
+  const orientation = readExifOrientation(bytes);
   const swapped = orientation >= 5 && orientation <= 8;
   return {
     width: swapped ? header.height : header.width,
