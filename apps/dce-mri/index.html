@@ -61,6 +61,14 @@
             <label for="bolusArrivalS">Bolus arrival from t0 (s)</label>
             <input id="bolusArrivalS" type="number" min="0" max="3600" step="any" value="20" />
           </div>
+          <div class="nd-field">
+            <label for="trMs">Excitation spacing TR (ms)</label>
+            <input id="trMs" type="number" min="0.5" max="500" step="any" />
+          </div>
+          <div class="nd-field">
+            <label for="flipAngleDeg">Flip angle (deg)</label>
+            <input id="flipAngleDeg" type="number" min="1" max="89" step="any" />
+          </div>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">More settings</summary>
             <div class="nd-section-content">
@@ -75,14 +83,6 @@
               <div class="nd-field">
                 <label for="baselineFloor">Baseline signal floor</label>
                 <input id="baselineFloor" type="number" min="0" max="1000000000" step="any" value="10" />
-              </div>
-              <div class="nd-field">
-                <label for="trMs">Excitation spacing TR (ms)</label>
-                <input id="trMs" type="number" min="0.5" max="500" step="any" value="4" />
-              </div>
-              <div class="nd-field">
-                <label for="flipAngleDeg">Flip angle (deg)</label>
-                <input id="flipAngleDeg" type="number" min="1" max="89" step="any" value="14" />
               </div>
               <div class="nd-field">
                 <label for="t10Ms">Assumed T10 (ms)</label>

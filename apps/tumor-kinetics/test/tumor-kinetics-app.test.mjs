@@ -61,6 +61,23 @@ function drawBox(arr, shape, offset, x0, x1, y0, y1, z0, z1, val = 2) {
   }
 }
 
+test("missing optional thresholds use defaults while an explicit zero keeps small lesions", async () => {
+  const data = new Uint8Array(8 * 8 * 3 * 2).fill(2);
+  const masks = [makeNifti1([8, 8, 3, 2], data)];
+  const run = (minMeasurableMm, maxTargets) =>
+    analyze({ masks }, { timepoints: "0,30", minMeasurableMm, maxTargets });
+  const standard = await run(10, 5);
+  assert.equal(standard.details.baselineTargets.length, 0);
+  for (const missing of [null, "  ", NaN, "n/a", false]) {
+    const result = await run(missing, missing);
+    assert.deepEqual(result.details.baselineTargets, standard.details.baselineTargets);
+    assert.deepEqual(result.details.warnings, standard.details.warnings);
+  }
+  assert.equal((await run("0", "1")).details.baselineTargets.length, 1);
+  await assert.rejects(run(-1, 5), /non-negative/);
+  await assert.rejects(run(10, 6), /between 1 and 5/);
+});
+
 test("analyze accepts 4D NIfTI, multi-3D NIfTI list, and micron spatial units without double-scaling", async () => {
   const shape = [30, 30, 10];
   const nVol = shape[0] * shape[1] * shape[2];

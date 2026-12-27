@@ -3,6 +3,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createInfoDialog, createConsole, createViewerToolbar } from "@neurodesk/webapp-components/ui";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
+import { spgrSettings } from "@neurodesk/dce-mri";
 import { APP } from "./config.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
@@ -53,7 +54,7 @@ function syncVisibleParameters() {
     if (field) field.hidden = !visible;
     if (!visible) {
       const input = document.getElementById(id);
-      if (input && paramsSpec[id].type !== "string" && !Number.isFinite(input.valueAsNumber)) {
+      if (input && paramsSpec[id].default != null && paramsSpec[id].type !== "string" && !Number.isFinite(input.valueAsNumber)) {
         input.value = String(paramsSpec[id].default);
       }
     }
@@ -79,7 +80,12 @@ createAnalysis({
   readImageFiles,
   contract,
   examples,
-  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+  scanParameters: { dce: ["trMs", "flipAngleDeg"] },
+  sidecarParameters: (role, metadata) => spgrSettings(metadata),
+  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), {
+    type: "module",
+    name: document.getElementById("signalMode").value,
+  }),
   toolbar: createViewerToolbar({
     views: [],
     contrast: false,

@@ -105,14 +105,12 @@
         },
         "trMs": {
           "type": "number",
-          "default": 4,
           "minimum": 0.5,
           "maximum": 500,
           "description": "RF excitation spacing TR in ms (spgr only; not Siemens tfl partition period)"
         },
         "flipAngleDeg": {
           "type": "number",
-          "default": 14,
           "minimum": 1,
           "maximum": 89,
           "description": "Flip angle in degrees (spgr only)"
@@ -548,7 +546,17 @@
             "requireNonzeroVoxels": false,
             "required": false
           }
-        ]
+        ],
+        "optionOverrides": {
+          "trMs": {
+            "minimum": 0,
+            "default": 0
+          },
+          "flipAngleDeg": {
+            "minimum": 0,
+            "default": 0
+          }
+        }
       }
     }
   }

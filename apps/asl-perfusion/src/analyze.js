@@ -57,8 +57,8 @@ export async function analyze({ control, label, m0 }, parameters) {
     tables: {
       metrics: table(
         "CBF summary (mL/100 g/min)",
-        ["valid_voxels", "excluded", "negative", "volume_mm3", "mean", "sd", "min", "max"],
-        [[n, flow.length - n, negative, n * voxelSize(grid), mean, sd, min, max]]
+        ["valid_voxels", "excluded", "negative", "volume_mm3", "mean", "sd", "min", "max", "sd_definition"],
+        [[n, flow.length - n, negative, n * voxelSize(grid), mean, sd, min, max, "population"]]
       ),
     },
     images: {

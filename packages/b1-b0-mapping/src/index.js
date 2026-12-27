@@ -6,6 +6,8 @@ import { unwrapLaplacian3D, unwrapLaplacianCongruent3D, unwrapSunwrap, wrapPhase
 import { computeB1Afi, computeB1BlochSiegert, computeB1Dam } from "./b1.js";
 import { computeB0DualEcho, convertPhaseToRadians, detectPhaseUnits, GAMMA_PROTON_MHZ_PER_T } from "./b0.js";
 
+export { fieldMapSettings, fieldMapRequired } from "./acquisition.js";
+
 export {
   fft1d,
   fft3d,

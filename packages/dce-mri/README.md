@@ -5,7 +5,7 @@ Pure-JavaScript dynamic contrast-enhanced MRI pharmacokinetic modelling (Extende
 ## CLI usage
 
 ```bash
-dce-mri DCE_4D.nii.gz TIMING.csv OUTPUT_DIR --model ExtendedTofts --signal-mode spgr
+dce-mri DCE_4D.nii.gz TIMING.csv OUTPUT_DIR --model ExtendedTofts --signal-mode spgr --tr-ms <excitation-ms> --flip-angle-deg <degrees>
 dce-mri DCE_4D.nii.gz TIMING.csv OUTPUT_DIR --model Patlak --signal-mode concentration --aif-source csv
 dce-mri self-check
 ```
