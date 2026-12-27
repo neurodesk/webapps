@@ -7537,10 +7537,10 @@
         "bytes": 2327069
       },
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/0d854703518ea00290069555664208316e7f80aa/brainchomp/camriMouse_sub-012_ses-1_t2w_image.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3b02f94ef346266f2b3fb0d993263039f30f6a03/brainchomp/camriMouse_sub-012_ses-1_t2w_image.nii.gz",
         "kind": "example",
-        "sha256": "0c8c75d64f66c30838fdfe098f66eefc15d394df7ed079dcabdf485950fce79a",
-        "bytes": 1751857
+        "sha256": "a1794c9de1adc63276f8b9487c9ab3651c0fe521a4b4c135278ec2dd6d35ae03",
+        "bytes": 1618556
       }
     ],
     "dermoscope": [
@@ -11219,9 +11219,9 @@
     ],
     "rodent-atlas": [
       {
-        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/camri.nii.gz",
-        "sha256": "a8cf69d1aea24f6722cbd831ceafbd164814563bfb77456bb40595532f602128",
-        "bytes": 651851,
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/3b02f94ef346266f2b3fb0d993263039f30f6a03/analysis/real-v1/camri.nii.gz",
+        "sha256": "d3e5c33cc235186c93fa42fde72d24e1f5b0d1361e318dacfca213eb9cabb27b",
+        "bytes": 327835,
         "kind": "example"
       },
       {
