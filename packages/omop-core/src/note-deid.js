@@ -93,6 +93,7 @@ const CLINICAL_HEADING_WORDS = new Set([
 // Multi-word clinical phrases where the first word can also be a surname (e.g. "Blood Pressure",
 // "Heart Rate", "Pain Scale") so contextual detection preserves clinical headings without dropping "Priya Blood" or "Priya Pain".
 const CLINICAL_HEADING_PHRASES = new Set([
+  'call placed', 'heart failure', 'infectious diseases', 'lactated ringers', 'wound care',
   'blood count', 'blood culture', 'blood gas', 'blood glucose', 'blood loss', 'blood pressure',
   'blood sugar', 'blood type', 'body mass', 'chest x-ray', 'chief complaint', 'discharge summary',
   'emergency department', 'family history', 'heart rate', 'hospital course', 'lab results',
@@ -334,6 +335,7 @@ const SINGLE_SURNAME_CLINICAL_STOP_WORDS = new Set([
   ...CLINICAL_TRAILING_STOP_WORDS,
   ...CLINICAL_ROLE_OR_INSTITUTION_WORDS,
   'above', 'absent', 'administered', 'agreed', 'agrees', 'alert', 'all', 'approved', 'approves',
+  'asleep', 'confused', 'deceased', 'retired',
   'assessed', 'assigned', 'attached', 'authorized', 'auto', 'automated', 'available', 'awake',
   'aware', 'backup', 'below', 'benign', 'both', 'called', 'case', 'chief', 'clear', 'comfortable',
   'computer', 'concurs', 'consulted', 'consulting', 'contacted', 'counseled', 'counselled',
@@ -493,6 +495,15 @@ const NAME_TOK_SRC = "\\p{Lu}(?:\\p{Ll}[\\p{Ll}'\\u2019-]{0,20}(?:\\p{Lu}[\\p{Ll
 
 // Nobiliary and compound surname particles (e.g. "María del Río", "Jan van der Berg", "Dr. van de Berg")
 const SURNAME_PARTICLE_SRC = '(?:(?:de[ \\t]+(?:la|las|los)|van[ \\t]+(?:de|der|den)|von[ \\t]+der|de|del|da|di|du|dos|das|la|le|van|von|der|den|ter|ten|al|el|ben|bin|ibn|St\\.)[ \\t]+)';
+
+function streetAddressPattern(flags) {
+  const FULL_SUFFIX_SRC = 'Street|STREET|Avenue|AVENUE|Road|ROAD|Boulevard|BOULEVARD|Lane|LANE|Drive|DRIVE|Court|COURT|Parkway|PARKWAY|Terrace|TERRACE|Circle|CIRCLE|Trail|TRAIL|Highway|HIGHWAY|Crescent|CRESCENT|Parade|PARADE';
+  const INLINE_SUFFIX_SRC = 'St\\.?|ST\\.?|Ave\\.?|AVE\\.?|Rd\\.?|RD\\.?|Blvd\\.?|BLVD\\.?|Ln\\.?|LN\\.?|Dr\\.?|DR\\.?|Ct\\.?|Way|WAY|Pkwy\\.?|PKWY\\.?|Place|PLACE|Pl\\.?|PL\\.?|Ter\\.?|TER\\.?|Cir\\.?|CIR\\.?|Trl\\.?|TRL\\.?|Hwy\\.?|HWY\\.?|Cres\\.?|CRES\\.?|Close|CLOSE|Pde\\.?|PDE\\.?|Square|SQUARE|Sq\\.?|SQ\\.?';
+  return new RegExp(
+    `\\b\\d{1,5}[A-Za-z]?(?:-\\d{1,5}[A-Za-z]?)?[ \\t]+(?:(?:(?:N|S|E|W)\\.?|NE|NW|SE|SW|North|South|East|West|NORTH|SOUTH|EAST|WEST)[ \\t]+)?([A-Z][A-Za-z'-]{1,24}|\\d{1,3}(?:st|nd|rd|th|ST|ND|RD|TH))(?:[ \\t]+(?:[A-Z][A-Za-z'-]{1,24}|\\d{1,3}(?:st|nd|rd|th|ST|ND|RD|TH))){0,2}(?:(?:[ \\t]*\\r?\\n[ \\t]*|[ \\t]+)(${FULL_SUFFIX_SRC})|[ \\t]+(${INLINE_SUFFIX_SRC}))(?=\\s|$|[.,;)\\]])`,
+    flags,
+  );
+}
 
 const STREET_DOSAGE_UNITS = new Set([
   'MG', 'MCG', 'UG', 'ML', 'DL', 'CC', 'IU', 'MEQ', 'MMOL', 'UNITS', 'TABS', 'CAPS', 'BPM', 'MMHG',
@@ -832,8 +843,19 @@ const PHI_TEXT_RULES = [
         'i',
       );
       const CALENDAR_DATE_ONLY_RE = /^(?:(?:19|20|21|22)\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])[-/.](?:(?:19|20|21|22)\d{2}|\d{2})|(?:1[3-9]|2\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:(?:19|20|21|22)\d{2}|\d{2}))$/;
-      const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:cells?|n\u00b7?m|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|steps?|metres?|meters?|feet|ft|yards?|yds?|laps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*\/[a-zA-Z]*[lL]\b/i;
+      const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:degrees?|cells?|n\u00b7?m|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|steps?|metres?|meters?|feet|ft|yards?|yds?|laps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*(?:°|\/[a-zA-Z]*[lL]\b)/i;
       const SECOND_PHONE_SEP_RE = /^(?:[/,][ \t]*|[ \t]+(?:[/,][ \t]*|(?:or|and)[ \t]+)?)/i;
+
+      // Leave the house number for the street pass, even when an adjacent
+      // phone and house number look like one grouped phone number.
+      const streetAt = streetAddressPattern('y');
+      const beforeStreet = (start, length) => {
+        const house = /(?:^|[ \t]+)(\d{1,5}(?:-\d{1,5})?)$/.exec(out.slice(start, start + length));
+        if (!house) return length;
+        streetAt.lastIndex = start + length - house[1].length;
+        const street = streetAt.exec(out);
+        return street && !STREET_DOSAGE_UNITS.has(street[1].toUpperCase()) ? house.index : length;
+      };
 
       const matchLabeledNationalAt = (startPos, isStrongColon, { requireZeroNine = false } = {}) => {
         const firstCh = out[startPos];
@@ -864,7 +886,7 @@ const PHI_TEXT_RULES = [
           }
         }
         if (LABELED_PHONE_UNIT_AFTER_RE.test(afterCand)) return 0;
-        return end;
+        return beforeStreet(startPos, end);
       };
 
       {
@@ -918,7 +940,7 @@ const PHI_TEXT_RULES = [
               ? /^\d{3,7}(?!\w|[-/:.]?\d)(?![ \t]*[-/:\d])/.exec(out.slice(pos, pos + 44))
               : null;
             const firstLen = pager && !LABELED_PHONE_UNIT_AFTER_RE.test(out.slice(pos + pager[0].length, pos + 44))
-              ? pager[0].length
+              ? beforeStreet(pos, pager[0].length)
               : matchLabeledNationalAt(pos, isStrongColon);
             if (firstLen > 0) {
               chunks.push(out.slice(cursor, pos), '[REDACTED_PHONE]');
@@ -1134,12 +1156,7 @@ const PHI_TEXT_RULES = [
       // never matching ALL-CAPS radiology "CT". When a same-line address ends in "Dr"/"Dr."/"DR." immediately
       // followed by a capitalized person name, preserve the "Dr." title for the subsequent honorific_name pass so
       // both the address and doctor/person name are redacted ("[REDACTED_ADDRESS] [REDACTED_NAME]").
-      const FULL_SUFFIX_SRC = 'Street|STREET|Avenue|AVENUE|Road|ROAD|Boulevard|BOULEVARD|Lane|LANE|Drive|DRIVE|Court|COURT|Parkway|PARKWAY|Terrace|TERRACE|Circle|CIRCLE|Trail|TRAIL|Highway|HIGHWAY|Crescent|CRESCENT|Parade|PARADE';
-      const INLINE_SUFFIX_SRC = 'St\\.?|ST\\.?|Ave\\.?|AVE\\.?|Rd\\.?|RD\\.?|Blvd\\.?|BLVD\\.?|Ln\\.?|LN\\.?|Dr\\.?|DR\\.?|Ct\\.?|Way|WAY|Pkwy\\.?|PKWY\\.?|Place|PLACE|Pl\\.?|PL\\.?|Ter\\.?|TER\\.?|Cir\\.?|CIR\\.?|Trl\\.?|TRL\\.?|Hwy\\.?|HWY\\.?|Cres\\.?|CRES\\.?|Close|CLOSE|Pde\\.?|PDE\\.?|Square|SQUARE|Sq\\.?|SQ\\.?';
-      const streetRe = new RegExp(
-        `\\b\\d{1,5}[A-Za-z]?(?:-\\d{1,5}[A-Za-z]?)?[ \\t]+(?:(?:(?:N|S|E|W)\\.?|NE|NW|SE|SW|North|South|East|West|NORTH|SOUTH|EAST|WEST)[ \\t]+)?([A-Z][A-Za-z'-]{1,24}|\\d{1,3}(?:st|nd|rd|th|ST|ND|RD|TH))(?:[ \\t]+(?:[A-Z][A-Za-z'-]{1,24}|\\d{1,3}(?:st|nd|rd|th|ST|ND|RD|TH))){0,2}(?:(?:[ \\t]*\\r?\\n[ \\t]*|[ \\t]+)(${FULL_SUFFIX_SRC})|[ \\t]+(${INLINE_SUFFIX_SRC}))(?=\\s|$|[.,;)\\]])`,
-        'g',
-      );
+      const streetRe = streetAddressPattern('g');
       const nextNameAfterDrInlineRe = new RegExp(
         `^[ \\t]+(?:\\p{Lu}\\.?[ \\t]+){0,2}(?:${SURNAME_PARTICLE_SRC})?(${NAME_TOK_SRC})(?=[ \\t]|$|[,;.)\\]!?:\\r\\n])`,
         'u',
@@ -1557,13 +1574,11 @@ const PHI_TEXT_RULES = [
       //     Without a comma, require MD and a signature line, clinician cue or known name.
       if (out.includes(',') || out.includes('MD')) {
         const credAnchorRe = new RegExp(`(?:,[ \\t]{0,4}|(?<![, \\t])[ \\t]{1,4}(?=MD\\b))(${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`, 'g');
-        const placeEnding = /[ \t](?:City|Heights|Falls|Springs?|Beach)$/i;
-        const isLocation = (start, end) => {
-          const prefix = out.slice(Math.max(0, start - 40), start);
-          return /\b(?:lives? in|resides? in|located in|moved to)[ \t]+$/i.test(prefix)
-            || (/\b(?:from|in|near|to)[ \t]+$/i.test(prefix)
-              && placeEnding.test(out.slice(start, end)));
-        };
+        // A destination can be a clinician. Neither "moved to" nor a
+        // surname like Falls or Beach establishes that MD means Maryland.
+        const marylandPlace = /^(?:Baltimore|Bethesda|Silver[ \t]+Spring|Ocean[ \t]+City|Ellicott[ \t]+City)$/i;
+        const isLocation = (start, end) => marylandPlace.test(out.slice(start, end))
+          && /\b(?:from|in|near|to)[ \t]+$/i.test(out.slice(Math.max(0, start - 40), start));
         const singleCredNameRe = new RegExp(`(?:^|[ \\t])(${NAME_TOK_SRC})$`, 'u');
         const credNameTailRe = new RegExp(
           `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?(?:((?:\\p{Lu}\\p{Ll}?\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(?:(${SURNAME_PARTICLE_SRC})(${NAME_TOK_SRC})(?:[ \\t]+(${NAME_TOK_SRC}))?|(${NAME_TOK_SRC}))$`,
@@ -1609,7 +1624,7 @@ const PHI_TEXT_RULES = [
             const name = initials?.[1] || (single && hasSurnameEvidence(single[1], false) ? single[1] : null);
             if (!name || !(isMd || (comma && /^(?:R\.?N|D\.?O|Ph\.?D)\.?$/.test(cred)))) continue;
             const start = segStart + segment.length - name.length;
-            if (isLocation(start, cm.index)) continue;
+            if (isMd && isLocation(start, cm.index)) continue;
             credChunks.push(out.slice(credCursor, start), '[REDACTED_NAME]');
             credCursor = cm.index;
             count += 1;
@@ -1655,7 +1670,7 @@ const PHI_TEXT_RULES = [
             // interpreting a place followed by the state abbreviation as MD.
             const signature = !comma && !tok1 && !tok4 && /(?:^|\.)[ \t]*$/.test(segment.slice(0, nm.index))
               && /^(?:[ \t]*$|[ \t]*[\r\n,;.])/.test(afterCred);
-            if ((!signature && !seenBy) || placeEnding.test(segment)) continue;
+            if ((!signature && !seenBy) || marylandPlace.test(`${tok2} ${tok3}`)) continue;
           }
           if (!hasCredPersonEvidence && (CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok2Low) || CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok3Low))) {
             continue;

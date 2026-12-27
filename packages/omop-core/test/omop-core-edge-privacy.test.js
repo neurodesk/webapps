@@ -1496,3 +1496,47 @@ test('note-deid preserves generic drug names in standalone Name fields without e
   }
   assert.equal(scrubClinicalNoteText('Patient Name: Vandrapril').scrubbed, 'Patient Name: [REDACTED_NAME]');
 });
+
+test('note-deid distinguishes Maryland places from clinicians in referral and transfer text', () => {
+  for (const [text, name] of [
+    ['Care moved to Aroha Ngata, MD.', 'Aroha Ngata'],
+    ['Case moved to Priya Natarajan, MD, on Monday', 'Priya Natarajan'],
+    ['Appointment moved to Haruki Nakahara, MD.', 'Haruki Nakahara'],
+    ['Clinic located in Tendai Moyo, MD, office', 'Tendai Moyo'],
+    ['Referral from Wendy Falls, MD', 'Wendy Falls'],
+    ['In-basket sent to Aroha Beach, MD', 'Aroha Beach'],
+    ['Care moved to Dlamini, MD', 'Dlamini'],
+    ['Aroha Beach MD', 'Aroha Beach'],
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text.replace(name, '[REDACTED_NAME]'), text);
+  }
+  for (const text of [
+    'Moved to Baltimore, MD last year', 'Clinic located in Silver Spring, MD.',
+    'Lives in Ocean City MD.', 'Transferred from Ellicott City, MD.',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
+
+test('note-deid keeps house numbers available for street redaction after phone labels', () => {
+  for (const [input, expected] of [
+    ['Ext 1200 Oak Street', 'Ext [REDACTED_ADDRESS]'],
+    ['Office: 4000 1234 Elm Road', 'Office: [REDACTED_PHONE] [REDACTED_ADDRESS]'],
+    ['Pager 4471 Pine Ave.', 'Pager [REDACTED_ADDRESS]'],
+    ['Office: 4000 1234', 'Office: [REDACTED_PHONE]'],
+    ['Ext 1200', 'Ext [REDACTED_PHONE]'],
+  ]) {
+    assert.equal(scrubClinicalNoteText(input).scrubbed, expected, input);
+  }
+});
+
+test('note-deid preserves explicit units, staff status and clinical services', () => {
+  for (const text of [
+    'Knee extension 1200 degrees', 'Elbow extension 1200°',
+    'Nurse: Asleep', 'Resident: Confused', 'PCP: Retired', 'PCP: Deceased',
+    'Consultant: Heart Failure', 'Consultant: Infectious Diseases', 'Consultant: Wound Care',
+    'Lactated Ringers MD.', 'Call Placed MD.',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
