@@ -211,6 +211,9 @@ export function readNifti4d(rawBytes, options = {}) {
   }
   headerTemplate.write('n+1\u0000', 344, 'latin1');
 
+  if ((xyztUnits & 0x07) === 0) {
+    console.warn('NIfTI spatial units are unspecified (xyzt_units=' + xyztUnits + '); assumed millimetres.');
+  }
   return {
     dims: [nx, ny, nz],
     frames: nt,
