@@ -857,6 +857,10 @@ fn weak_multiplet_under_overlapping_mm_stays_regularized_with_default_refinement
     let gaba_row = row_of(&res, "GABA");
     let gaba = gaba_row["concentration"].as_f64().unwrap();
     let gaba_sd = gaba_row["sdPercent"].as_i64().unwrap();
+    // A clipped Gaussian step used to stall both full-record fits at zero
+    // width for this seeded realization, exhausting all 60 + 30 iterations.
+    assert_eq!(res["parameters"]["converged"], true);
+    assert!(res["parameters"]["iterations"].as_u64().unwrap() < 90);
     let gaba_ratio = gaba / cr;
     assert!((naa / cr - 1.5).abs() < 0.2, "NAA/Cr={:.3} expected ~1.5", naa / cr);
     // With physiological per-metabolite priors + Subtract-QUEST refit, GABA/Cr stays close to truth (0.15)
