@@ -17,7 +17,7 @@ Quantitative T1 and R1 relaxometry (VFA SPGR, IR Barral RD-NLS, MOLLI Look-Locke
 
 Options:
   --mode NAME             molli (default), vfa, or ir
-  --tr MS                 Repetition time in ms for VFA (default 20, or BIDS sidecar RepetitionTime)
+  --tr MS                 VFA TR in ms (0 or omitted = sidecar RepetitionTimeExcitation or RepetitionTime in seconds)
   --flip-angles LIST      Comma/space-separated flip angles in deg for VFA (or sidecar FlipAngles)
   --inversion-times LIST  Comma/space-separated TIs in ms for IR/MOLLI (or sidecar InversionTimes)
   --vfa-estimator NAME    nlls (default) or linear
@@ -64,8 +64,9 @@ async function readT1Sidecar(niftiPath) {
     throw new Error(`Invalid BIDS JSON sidecar ${cand}: ${err.message}`);
   }
   const out = {};
-  if (Array.isArray(meta.FlipAngles) && meta.FlipAngles.length >= 2) {
-    const nums = meta.FlipAngles.map(Number);
+  const angles = meta.FlipAngles ?? meta.FlipAngle;
+  if (Array.isArray(angles) && angles.length >= 2) {
+    const nums = angles.map(Number);
     if (nums.every((v) => Number.isFinite(v) && v > 0)) out.flipAnglesDeg = nums;
   }
   if (Array.isArray(meta.InversionTimes) && meta.InversionTimes.length >= 3) {
@@ -74,13 +75,9 @@ async function readT1Sidecar(niftiPath) {
       out.inversionTimesMs = Math.max(...nums) < 20 ? nums.map((v) => v * 1000) : nums;
     }
   }
-  if (meta.RepetitionTime !== undefined && meta.RepetitionTime !== null) {
-    const tr = Number(meta.RepetitionTime);
-    if (Number.isFinite(tr) && tr > 0) {
-      // BIDS RepetitionTime is in seconds; convert values <= 10 s to ms.
-      out.trMs = tr <= 10 ? tr * 1000 : tr;
-    }
-  }
+  const seconds = meta.RepetitionTimeExcitation ?? meta.RepetitionTime;
+  if (Number.isFinite(seconds)) out.trMs = seconds * 1000;
+  else if (seconds == null && Number.isFinite(meta.RepetitionTimeMs)) out.trMs = meta.RepetitionTimeMs;
   return out;
 }
 
@@ -162,11 +159,11 @@ try {
     const t1MinMs = numOpt(values['t1-min'], 50, '--t1-min');
     const t1MaxMs = numOpt(values['t1-max'], 6000, '--t1-max');
     const minR2 = numOpt(values['min-r2'], 0, '--min-r2');
-    const explicitTrMsRaw = values.tr !== undefined ? numOpt(values.tr, 20, '--tr') : null;
-    if (explicitTrMsRaw !== null && explicitTrMsRaw < 0) {
+    const explicitTrMsRaw = numOpt(values.tr, 0, '--tr');
+    if (explicitTrMsRaw < 0) {
       throw new Error(`--tr must be >= 0 (0 = auto from sidecar; got ${explicitTrMsRaw}).`);
     }
-    const explicitTrMs = explicitTrMsRaw !== null && explicitTrMsRaw > 0 ? explicitTrMsRaw : null;
+    const explicitTrMs = explicitTrMsRaw > 0 ? explicitTrMsRaw : null;
 
     const [imgPath, outputDir] = positionals;
     const stem = stripNiftiExt(basename(imgPath));
@@ -185,7 +182,10 @@ try {
     const inversionTimesMs = rawInversionTimes && rawInversionTimes.toLowerCase() !== 'auto'
       ? parseInversionTimes(rawInversionTimes)
       : (sidecar?.inversionTimesMs ?? null);
-    const trMs = explicitTrMs ?? sidecar?.trMs ?? 20;
+    const trMs = mode === 'vfa' ? explicitTrMs ?? sidecar?.trMs : undefined;
+    if (mode === 'vfa' && (!Number.isFinite(trMs) || trMs < 0.5 || trMs > 5000)) {
+      throw new Error('VFA requires --tr in ms (0.5 to 5000) or a matching sidecar with RepetitionTimeExcitation or RepetitionTime in seconds.');
+    }
 
     if (mode === 'vfa' && (!flipAnglesDeg || flipAnglesDeg.length !== vol.frames)) {
       throw new Error(`VFA mode requires --flip-angles with ${vol.frames} angles in degrees (or a BIDS sidecar with FlipAngles).`);

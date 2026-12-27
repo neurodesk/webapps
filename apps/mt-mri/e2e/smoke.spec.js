@@ -183,9 +183,9 @@ test("MTsat requires scan-specific settings and reads only matching sidecars", a
     await expect(page.locator("#" + id)).toHaveValue("");
   }
   const scan = (name) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from([1]) });
-  const json = (name, angle) => ({
+  const json = (name, angle, timing = { RepetitionTimeExcitation: 0.031 }) => ({
     name, mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify({ FlipAngle: angle, RepetitionTime: 0.031 })),
+    buffer: Buffer.from(JSON.stringify({ FlipAngle: angle, ...timing })),
   });
   await page.locator("#mtwInput").setInputFiles([scan("a.nii.gz"), json("a.json", 9), json("other.json", 14)]);
   await expect(page.locator("#mtFlipDeg")).toHaveValue("9");
@@ -201,8 +201,9 @@ test("MTsat requires scan-specific settings and reads only matching sidecars", a
   await page.locator(".nd-status-undo").click();
   await expect(page.locator("#mtwFiles")).toHaveText("a.nii.gz");
   await expect(page.locator("#mtTrMs")).toHaveValue("32");
-  await page.locator("#pdwInput").setInputFiles([scan("pd.nii"), json("pd.json", 7)]);
+  await page.locator("#pdwInput").setInputFiles([scan("pd.nii"), json("pd.json", 7, { RepetitionTimeExcitation: 28, RepetitionTime: 0.028 })]);
   await expect(page.locator("#pdFlipDeg")).toHaveValue("7");
+  await expect(page.locator("#pdTrMs")).toHaveValue("");
   await page.locator("#pdwInput").setInputFiles(scan("replacement.nii"));
   await expect(page.locator("#pdwFiles")).toHaveText("replacement.nii");
   await expect(page.locator("#mtwFiles")).toBeHidden();

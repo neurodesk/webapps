@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { nii } from "../../../test-utils/analysis-volume.mjs";
+import { createFloat32Nifti } from "../../../packages/components/src/file-io/NiftiUtils.js";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
@@ -55,6 +57,7 @@ test("VFA + B1+ 3D brain example, hidden-mode parameter isolation, IR switch, pa
   await expect(page.locator("#b1mapSlot")).toBeVisible();
   await expect(page.locator("#b1mapFiles")).toContainText("brain_vfa_b1_pct.nii.gz");
   await expect(page.locator("#flipAnglesDeg")).toBeVisible();
+  await expect(page.locator("#trMs")).toHaveValue("25");
   await expect(page.locator("#inversionTimesMs")).toBeHidden();
   // Input volume slice preview must appear immediately on example load before clicking Fit T1 map
   await expect(page.locator("#emptyState")).toBeHidden({ timeout: 15000 });
@@ -173,4 +176,63 @@ test("replacing a companion keeps the primary and uses only the new file and uni
   await expect(page.locator("#maskFiles")).toHaveText("new.nii");
   await expect(page.locator("#imageFiles")).toHaveText("scan.nii");
   await expect(page.locator("#b1mapFiles")).toHaveText("relative.nii");
+});
+
+async function seriesFile(values) {
+  const [scan] = nii([1, 1]);
+  const data = new Float32Array(values.length * 8);
+  values.forEach((value, index) => data.fill(value, index * 8, index * 8 + 8));
+  return Buffer.from(createFloat32Nifti(data, await scan.arrayBuffer(), [2, 2, 2, values.length]));
+}
+
+test("VFA uses matching timings and flip angles and requires a new TR on replacement", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#mode").selectOption("vfa");
+  const tr = page.locator("#trMs");
+  const angles = page.locator("#flipAnglesDeg");
+  await expect(tr).toHaveValue("");
+  const image = { name: "vfa.nii", mimeType: "application/octet-stream", buffer: await seriesFile([100, 60]) };
+  const upload = (metadata) => page.locator("#imageInput").setInputFiles([image, {
+    name: "vfa.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(metadata)),
+  }]);
+  await upload({ RepetitionTimeExcitation: 0.025, FlipAngle: [6, 21] });
+  await expect(tr).toHaveValue("25");
+  await expect(angles).toHaveValue("6,21");
+  await tr.fill("5");
+  await page.locator("#imageInput").setInputFiles({ ...image, name: "next.nii" });
+  await expect(tr).toHaveValue("");
+  await expect(angles).toHaveValue("");
+  await angles.fill("6,21");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("repetition time TR");
+  await upload({ RepetitionTimeExcitation: 28, RepetitionTime: 0.025, FlipAngles: [6, 10, 21] });
+  await expect(page.locator("#imageFiles")).toHaveText("vfa.nii");
+  await expect(tr).toHaveValue("");
+  await expect(angles).toHaveValue("");
+  await upload({ RepetitionTime: 0.015, FlipAngles: [6, 21] });
+  await expect(tr).toHaveValue("15");
+  await expect(angles).toHaveValue("6,21");
+});
+
+test("MOLLI and IR work without a VFA TR in the app and automation", async ({ page }) => {
+  await page.goto("./");
+  const times = [100, 200, 500, 1000, 2000, 3000];
+  const buffer = await seriesFile(times.map((t) => Math.abs(1000 - 2000 * Math.exp(-t / 900))));
+  await page.locator("#imageInput").setInputFiles({ name: "ir.nii", mimeType: "application/octet-stream", buffer });
+  await page.locator("#inversionTimesMs").fill(times.join(","));
+  for (const mode of ["molli", "ir"]) {
+    await page.locator("#mode").selectOption(mode);
+    await page.locator("#runButton").click();
+    await expect(page.locator("#statusText")).toHaveText("Analysis complete");
+    const runId = await page.evaluate(async ({ bytes, parameters }) => {
+      const api = window.neurodeskAutomation;
+      await api.adopt("image", [new File([new Uint8Array(bytes)], "ir.nii")]);
+      return (await api.dispatch("start", { operation: "analyze", parameters })).runId;
+    }, { bytes: [...buffer], parameters: { mode, inversionTimesMs: times.join(",") } });
+    await page.waitForFunction(() => !window.neurodeskAutomation.running());
+    const result = await page.evaluate((id) => window.neurodeskAutomation.dispatch("snapshot", { runId: id }), runId);
+    expect(result.state, result.error?.message).toBe("succeeded");
+    expect(result.report.provenance.parameters.mode).toBe(mode);
+    expect(result.report.provenance.parameters).not.toHaveProperty("trMs");
+  }
 });

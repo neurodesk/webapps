@@ -80,8 +80,11 @@ try {
   const args = [mtwPath, pdwPath, outDir, '--t1w', t1wPath, '--report', reportPath];
   assert.throws(() => runCli(args), /--mt-flip-deg.*sidecar/);
   for (const [name, angle, tr] of [['mtw', 6, 0.028], ['pdw', 6, 0.028], ['t1w', 20, 0.018]]) {
-    writeFileSync(join(work, name + '.json'), JSON.stringify({ FlipAngle: angle, RepetitionTime: tr }));
+    writeFileSync(join(work, name + '.json'), JSON.stringify({ FlipAngle: angle, RepetitionTimeExcitation: tr }));
   }
+  writeFileSync(join(work, 'mtw.json'), JSON.stringify({ FlipAngle: 6, RepetitionTimeExcitation: 28, RepetitionTime: 0.028 }));
+  assert.throws(() => runCli(args), /MTw TR/);
+  writeFileSync(join(work, 'mtw.json'), JSON.stringify({ FlipAngle: 6, RepetitionTime: 0.028 }));
   runCli(args);
   const mtsat = JSON.parse(readFileSync(reportPath, 'utf8')).artifacts.find((a) => a.role === 'mtsat');
   assert.ok(readNifti4d(readFileSync(mtsat.path)).data[0] > 0);

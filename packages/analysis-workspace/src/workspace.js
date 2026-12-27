@@ -16,6 +16,12 @@ import { describeSplitVolumes, niftiStem, stackMultiContrastVolumes } from "./di
 const $ = (id) => document.getElementById(id);
 const INPUT_PREVIEW_ROLE = "__input__";
 
+export function repetitionTimeMs(metadata) {
+  const seconds = metadata.RepetitionTimeExcitation ?? metadata.RepetitionTime;
+  if (seconds == null) return metadata.RepetitionTimeMs;
+  return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+}
+
 function compute(makeWorker, inputs, parameters, signal, meta) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -149,9 +155,11 @@ export function createAnalysis({
         if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
           throw new Error("Invalid " + sidecar.name + ". Correct its JSON or load the scan without it.");
         }
-        for (const [param, value] of Object.entries(sidecarParameters(role, metadata))) {
+        const settings = await sidecarParameters(role, metadata, niftis[0]);
+        for (const [param, value] of Object.entries(settings)) {
           const field = operation.parameters[param];
-          if (Number.isFinite(value) && value >= field.minimum && value <= field.maximum) {
+          if (field.type === "string" ? typeof value === "string" :
+              Number.isFinite(value) && value >= field.minimum && value <= field.maximum) {
             prefills.push({ param, value });
           }
         }

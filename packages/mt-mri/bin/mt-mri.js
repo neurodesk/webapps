@@ -79,8 +79,9 @@ async function readFlashSidecar(niftiPath) {
   }
   const out = {};
   if (posNum(meta.FlipAngle)) out.flipDeg = meta.FlipAngle;
-  if (posNum(meta.RepetitionTimeMs)) out.trMs = meta.RepetitionTimeMs;
-  else if (posNum(meta.RepetitionTime)) out.trMs = meta.RepetitionTime * 1000;
+  const seconds = meta.RepetitionTimeExcitation ?? meta.RepetitionTime;
+  if (posNum(seconds)) out.trMs = seconds * 1000;
+  else if (seconds == null && posNum(meta.RepetitionTimeMs)) out.trMs = meta.RepetitionTimeMs;
   return out;
 }
 
@@ -236,7 +237,7 @@ try {
       for (const [key, value] of Object.entries(params)) {
         if (value === undefined) {
           const flag = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
-          throw new Error(`MTsat requires --${flag} or a matching JSON sidecar with FlipAngle and RepetitionTime.`);
+          throw new Error(`MTsat requires --${flag} or a matching JSON sidecar with FlipAngle and RepetitionTimeExcitation or RepetitionTime in seconds.`);
         }
       }
     }
