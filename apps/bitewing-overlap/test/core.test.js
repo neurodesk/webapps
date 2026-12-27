@@ -19,6 +19,21 @@ import {
 import { buildViewerOverlays } from "../src/display.js";
 import { buildOverlapCsv, buildProvenanceRecord } from "../src/outputs.js";
 
+test("bitewing live and exported ruler labels require active ruler calibration", () => {
+  const ruler = { p1: { x: 10, y: 30 }, p2: { x: 70, y: 30 }, knownMm: 10 };
+  const options = { showRuler: true, ruler, rulerPlaced: true };
+  const active = resolveCalibration({ calibrationMode: "ruler", ruler, knownMm: 12 });
+  for (const result of [null, { contacts: [] }]) {
+    for (const calibration of [uncalibrated(), calibrationFromPixelsPerMm(4)]) {
+      const [bar] = buildViewerOverlays([], result, { ...options, calibration });
+      assert.match(bar.label, /60\.0 px/);
+      assert.doesNotMatch(bar.label, /mm/);
+    }
+    const [bar] = buildViewerOverlays([], result, { ...options, calibration: active });
+    assert.equal(bar.label, "12 mm (60.0 px)");
+  }
+});
+
 test("disjoint, touching, and overlapping intervals compute exact spans, overlap, gap, and normalized percentages", () => {
   const cal = calibrationFromPixelsPerMm(10); // 10 px/mm
 
@@ -263,7 +278,9 @@ test("calibration resolution handles manual px/mm, two-point ruler, DICOM metada
   assert.doesNotMatch(unplacedOverlay[0].label, /10 mm/);
   assert.match(unplacedOverlay[0].label, /not placed/i);
 
-  const placedOverlay = buildViewerOverlays([], null, { showRuler: true, ruler: rulerArg, rulerPlaced: true });
+  const placedOverlay = buildViewerOverlays([], null, {
+    showRuler: true, ruler: rulerArg, rulerPlaced: true, calibration: ruler,
+  });
   assert.match(placedOverlay[0].label, /10 mm/);
 
   const uncalCsv = buildOverlapCsv({
