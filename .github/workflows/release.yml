@@ -157,22 +157,41 @@ jobs:
         run: pnpm --filter ${{ matrix.app }} test:e2e
       - name: Apply Neurodesk app theme
         run: node scripts/theme-app-dist.mjs --app ${{ matrix.app }}
+      - name: Ensure the workflow commit is available for catch-up tools
+        if: matrix.commit && matrix.commit != github.sha
+        shell: bash
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git cat-file -e "${WORKFLOW_SHA}^{commit}" 2>/dev/null; then
+            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$WORKFLOW_SHA"
+          fi
       - name: Stage app license and notice files
-        run: node scripts/stage-app-licenses.mjs --app ${{ matrix.app }}
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          BUILD_SHA="$(git rev-parse HEAD)"
+          if [ "$BUILD_SHA" = "$WORKFLOW_SHA" ]; then
+            node scripts/stage-app-licenses.mjs --app "$APP"
+          else
+            TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-.}/stage-licenses.XXXXXX")"
+            trap 'rm -rf "$TOOL_DIR"' EXIT
+            git archive "$WORKFLOW_SHA" scripts/stage-catchup-licenses.mjs scripts/lib/license-staging.mjs | tar -x -C "$TOOL_DIR"
+            GITHUB_SHA="$BUILD_SHA" node "$TOOL_DIR/scripts/stage-catchup-licenses.mjs" "$APP"
+          fi
       - name: Disable analytics in standalone bundle
         shell: bash
         env:
           APP: ${{ matrix.app }}
           WORKFLOW_SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$(git rev-parse HEAD)" = "$WORKFLOW_SHA" ]; then
             node scripts/disable-analytics.mjs --app "$APP"
           else
-            if ! git cat-file -e "${WORKFLOW_SHA}^{commit}" 2>/dev/null; then
-              AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-              git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$WORKFLOW_SHA"
-            fi
             TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/disable-analytics.XXXXXX")"
             trap 'rm -rf "$TOOL_DIR"' EXIT
             mkdir -p "$TOOL_DIR/lib"
