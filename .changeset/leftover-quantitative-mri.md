@@ -1,4 +1,8 @@
 ---
+"b1-b0-mapping": patch
+"dce-mri": patch
+"@neurodesk/b1-b0-mapping": patch
+"@neurodesk/dce-mri": patch
 "asl-perfusion": patch
 "mt-mri": patch
 "pet-suvr": patch
@@ -24,6 +28,8 @@
 "@neurodesk/t2-mapping": patch
 "@neurodesk/analysis-workspace": patch
 ---
+
+B1 and B0 mapping require scan-specific flip angles, timing and field strength for the selected method. DCE requires verified RF excitation spacing and flip angle for SPGR conversion. Matching sidecars can supply these values.
 
 MTsat and variable flip angle T1 mapping now read flip angles and repetition times from matching JSON files or ask for them. Both recognize BIDS excitation repetition times. Replacing a B1+ map or mask keeps the scan and discards the old companion. Browser automation can load split DICOM echoes and their timings. The workspace explains when NIfTI-2 scans cannot be previewed.
 

@@ -95,6 +95,7 @@ export function createAnalysis({
   companionRoles = [],
   scanParameters = {},
   sidecarParameters,
+  pairedParameters,
   orderFiles,
   toolbar,
   info,
@@ -121,6 +122,26 @@ export function createAnalysis({
   const userOrdered = new Set();
   const orderWarnings = new Map();
   const previewCache = new WeakMap();
+  // Associate metadata with the actual file so replacement or cancellation cannot
+  // pair a new echo with a stale sidecar from the same input slot.
+  const scanMetadata = new WeakMap();
+  function pairedPrefills(role, scan) {
+    if (!pairedParameters || !scanParameters[role]) return [];
+    if (scan) scanMetadata.set(scan.files[0], scan.metadata);
+    const metadata = Object.fromEntries(Object.entries(inputs).map(([key, files]) => [key, scanMetadata.get(files[0])]));
+    return validPrefills(pairedParameters(metadata)).filter(({ param }) => scanParameters[role].includes(param));
+  }
+  function validPrefills(settings) {
+    const prefills = [];
+    for (const [param, value] of Object.entries(settings)) {
+      const field = operation.parameters[param];
+      if (field.type === "string" ? typeof value === "string" :
+          Number.isFinite(value) && value >= field.minimum && value <= field.maximum) {
+        prefills.push({ param, value });
+      }
+    }
+    return prefills;
+  }
   const imports = new Map();
   function cancelImports() {
     for (const pending of imports.values()) pending.abort();
@@ -148,23 +169,16 @@ export function createAnalysis({
       }
     }
     if (niftis.length === 1) {
-      const prefills = [];
       const sidecar = sidecars.get(niftiStem(niftis[0].name));
-      if (sidecar && sidecarParameters && scanParameters[role]) {
+      if (sidecar && (sidecarParameters || pairedParameters) && scanParameters[role]) {
         const metadata = await sidecar.text().then(JSON.parse).catch(() => null);
         if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
           throw new Error("Invalid " + sidecar.name + ". Correct its JSON or load the scan without it.");
         }
-        const settings = await sidecarParameters(role, metadata, niftis[0]);
-        for (const [param, value] of Object.entries(settings)) {
-          const field = operation.parameters[param];
-          if (field.type === "string" ? typeof value === "string" :
-              Number.isFinite(value) && value >= field.minimum && value <= field.maximum) {
-            prefills.push({ param, value });
-          }
-        }
+        const settings = await sidecarParameters?.(role, metadata, niftis[0]) ?? {};
+        return { files: niftis, metadata, prefills: validPrefills(settings), note: null };
       }
-      return { files: niftis, prefills, note: null };
+      return { files: niftis, prefills: [], note: null };
     }
     if (!niftis.length) {
       throw new Error("Choose one NIfTI or one DICOM series per scan field.");
@@ -606,7 +620,12 @@ export function createAnalysis({
           userOrdered.delete(role);
           orderWarnings.delete(role);
         }
-        const updates = restore ?? scanInfo?.prefills ?? [];
+        const paired = pairedPrefills(role, scanInfo);
+        // A companion cleared during primary replacement can have a blank snapshot.
+        // Do not let that erase the primary's values when both files are restored.
+        const updates = restore && pairedParameters
+          ? [...paired, ...restore.filter(({ value }) => value !== "")]
+          : restore ?? [...(scanInfo?.prefills ?? []), ...paired];
         for (const { param, value } of updates) $(param).value = value;
         if (scanInfo?.note) {
           log.log(scanInfo.note);
@@ -715,12 +734,12 @@ export function createAnalysis({
           if (!group.length) continue;
           const spec = operation.inputs[role];
           const split = group.length > 1 && spec.formats?.includes("dicom") && /\b4D\b/i.test(spec.description);
-          if (spec.type === "neuro:volume" && (split || sidecarParameters)) {
+          if (spec.type === "neuro:volume" && (split || sidecarParameters || pairedParameters)) {
             const sidecars = request.inputDetails?.[role]?.sidecars ?? [];
             const scan = await prepareScan(role, spec, [...group, ...sidecars]);
             signal.throwIfAborted();
             inputs[role] = scan.files;
-            for (const { param, value } of scan.prefills) {
+            for (const { param, value } of [...scan.prefills, ...pairedPrefills(role, scan)]) {
               if (!$(param).value || request.parameters[param] === operation.parameters[param].default) {
                 $(param).value = value;
               }

@@ -79,6 +79,21 @@ try {
   writeFileSync(dcePath, make4dNiftiGz(frameVals, dims));
   writeFileSync(timingPath, `${csvLines.join('\n')}\n`, 'utf8');
 
+  const spgr = [dcePath, timingPath, outDir, '--model', 'iAUC', '--signal-mode', 'spgr', '--baseline-frames', '3'];
+  writeFileSync(join(work, 'dce.json'), JSON.stringify({ RepetitionTime: 0.15, FlipAngle: 12 }));
+  assert.throws(() => runCli(spgr), /--tr-ms/);
+  writeFileSync(join(work, 'dce.json'), JSON.stringify({ RepetitionTimeExcitation: 0.004 }));
+  assert.throws(() => runCli(spgr), /--flip-angle-deg/);
+  const signal = frameVals.map((c) => 100 + 20 * c);
+  writeFileSync(dcePath, make4dNiftiGz(signal, dims));
+  writeFileSync(join(work, 'dce.json'), JSON.stringify({ RepetitionTimeExcitation: 0.004, FlipAngle: 12 }));
+  const auto = JSON.parse(runCli([...spgr, '--tr-ms', '0', '--flip-angle-deg', '0']));
+  const iauc = (report) => readNifti4d(readFileSync(report.artifacts.find((a) => a.role === 'iauc').path)).data[0];
+  const automatic = iauc(auto);
+  assert.ok(automatic > 0);
+  const explicit = JSON.parse(runCli([...spgr, '--tr-ms', '4', '--flip-angle-deg', '12']));
+  assert.equal(iauc(explicit), automatic);
+  writeFileSync(dcePath, make4dNiftiGz(frameVals, dims));
   runCli([
     dcePath,
     timingPath,
