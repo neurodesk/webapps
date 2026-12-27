@@ -63,6 +63,26 @@ export async function exampleInput() {
   return { name: file.name, path, bytes };
 }
 
+/**
+ * The example with `slices` empty slices added below it, or that many removed if negative. Its third
+ * axis points up and the eyes are in slice 55.
+ */
+export function exampleWithSlices({ bytes }, slices) {
+  const whole = gunzipSync(bytes);
+  const view = new DataView(whole.buffer, whole.byteOffset, whole.byteLength);
+  const [nx, ny, nz] = [42, 44, 46].map((offset) => view.getInt16(offset, true));
+  const start = view.getFloat32(108, true);
+  const added = (Math.abs(slices) * nx * ny * view.getInt16(72, true)) / 8;
+  view.setInt16(46, nz + slices, true);
+  [280, 296, 312].forEach((row, axis) => {
+    const shift = -slices * view.getFloat32(row + 8, true);
+    for (const offset of [row + 12, 268 + 4 * axis]) view.setFloat32(offset, view.getFloat32(offset, true) + shift, true);
+  });
+  return Buffer.concat(slices > 0
+    ? [whole.subarray(0, start), Buffer.alloc(added), whole.subarray(start)]
+    : [whole.subarray(0, start), whole.subarray(start + added)]);
+}
+
 const VOXEL_READERS = {
   2: (view, offset) => view.getUint8(offset),
   4: (view, offset) => view.getInt16(offset, true),
@@ -72,7 +92,7 @@ const VOXEL_READERS = {
   512: (view, offset) => view.getUint16(offset, true),
 };
 
-/** An uncompressed NIfTI-1 file's grid and voxels, read with this directory's own parser. */
+/** An uncompressed NIfTI-1 file's grid, position (sform) and voxels, read with this directory's own parser. */
 export function readNifti(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getInt32(0, true) !== 348) throw new Error('Not an uncompressed NIfTI-1 file.');
@@ -84,7 +104,8 @@ export function readNifti(bytes) {
   const start = Math.round(view.getFloat32(108, true));
   const values = new Float64Array(dims[0] * dims[1] * dims[2]);
   for (let i = 0; i < values.length; i++) values[i] = read(view, start + i * step);
-  return { dims, datatype, headerSha256: sha256(bytes.subarray(0, 352)), values };
+  const affine = [280, 296, 312].map((row) => [0, 4, 8, 12].map((column) => view.getFloat32(row + column, true)));
+  return { dims, datatype, affine, headerSha256: sha256(bytes.subarray(0, 352)), values };
 }
 
 /** A binary mask packed eight voxels to a byte and gzipped for the reference dataset. */

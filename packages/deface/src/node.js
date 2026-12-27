@@ -6,7 +6,8 @@ import { loadMindgrabCpu } from '@neurodesk/node-drivers/mindgrab';
 import { runNiimath } from '@neurodesk/node-drivers/niimath';
 import createNiimath from '@neurodesk/runtime-support/niimath/module';
 import packageJson from '../package.json' with { type: 'json' };
-import { DEFAULT_METHOD, METHODS, OUTPUT_NAMES, deface, resolveMethod } from './pipeline.js';
+import { checkFace } from './face-check.js';
+import { DEFAULT_METHOD, METHODS, OUTPUT_NAMES, deface, inputName, resolveMethod } from './pipeline.js';
 import { TEMPLATE_ASSETS } from './templates.js';
 
 export { DEFAULT_METHOD, METHODS };
@@ -166,7 +167,8 @@ async function publish(directory, files) {
 
 /**
  * Deface one NIfTI image with the web app's method and write its download, defaced.nii,
- * plus brain-mask.nii for the MindGrab methods, into a new or empty directory.
+ * plus brain-mask.nii for the MindGrab methods, into a new or empty directory. With `faceCheck`
+ * it writes nothing and throws unless the face is gone.
  */
 export async function defaceImage({
   input,
@@ -174,6 +176,7 @@ export async function defaceImage({
   method = DEFAULT_METHOD,
   cacheDir = defaultCacheDir(),
   offline = offlineByDefault(),
+  faceCheck = true,
   onProgress = () => {},
 } = {}) {
   if (!input || !output) throw new Error('An input image and an output directory are required.');
@@ -182,11 +185,24 @@ export async function defaceImage({
   const destination = resolve(output);
   await assertNewOutput(destination);
   const bytes = new Uint8Array(await readFile(input));
-  const template = engine === 'allineate' ? await loadTemplate({ cacheDir, offline, onProgress }) : undefined;
-  const mindgrab = engine === 'mindgrab' ? await loadMindgrab() : undefined;
+  const template = engine === 'allineate' || faceCheck ? await loadTemplate({ cacheDir, offline, onProgress }) : undefined;
+  const mindgrab = engine === 'mindgrab' || faceCheck ? await loadMindgrab() : undefined;
   const started = performance.now();
   const result = await deface({ input: bytes, method, template, niimath, mindgrab, onProgress });
   for (const warning of result.warnings ?? []) onProgress(`Warning: ${warning}`);
+  let measured;
+  if (faceCheck) {
+    onProgress('Checking that the face is gone…');
+    const findBrain = async () => {
+      if (result.brain) return result.brain;
+      onProgress('Comparing the brain with MindGrab…');
+      const name = inputName(bytes);
+      const cropped = await niimath.run([name, '-gz', '0', '-robustfov', 'cropped.nii'], { inputs: { [name]: bytes }, output: 'cropped.nii' });
+      const { mask } = await mindgrab.segment(cropped, { model: 'mindgrab', mask: true, gzipOutput: false });
+      return new Uint8Array(mask);
+    };
+    measured = await checkFace({ input: bytes, result: result.image.bytes, template, niimath, findBrain });
+  }
   const files = [result.image, ...(result.mask ? [result.mask] : [])];
   await publish(destination, files);
   return {
@@ -196,6 +212,7 @@ export async function defaceImage({
       app: `Deface command line ${packageJson.version}`,
       input: basename(input),
       ...result.provenance,
+      ...(measured ? { faceCheck: measured } : {}),
       ...(template ? { templates: Object.fromEntries(MODEL_ASSETS.map(({ filename, sha256: digest }) => [filename, digest])) } : {}),
       seconds: Math.round((performance.now() - started) / 100) / 10,
     },
