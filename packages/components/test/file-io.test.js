@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
+import { writeNiftiVolume } from '../src/file-io/nifti-volume.js';
 import {
   FileIOController,
   allocateNifti,
@@ -273,6 +274,39 @@ test('gzip size limits reject excess output without confusing a complete read wi
   damaged[damaged.length - 8] ^= 1;
   await assert.rejects(inflateGzip(damaged), /damaged/);
   await assert.rejects(inflateGzip(gzip.subarray(0, -1)), /truncated|damaged/);
+});
+
+test('gzip uses the declared series size across frames and still limits trailing data', async () => {
+  const offset = 2048;
+  const dims = [32, 32, 4, 6];
+  const size = offset + 32 * 32 * 4 * 6 * Float32Array.BYTES_PER_ELEMENT;
+  const options = { fallbackMaxBytes: 1024 };
+  for (const little of [true, false]) {
+    const raw = new Uint8Array(size + 16);
+    const view = new DataView(raw.buffer);
+    view.setInt32(0, 348, little);
+    [dims.length, ...dims].forEach((n, i) => view.setInt16(40 + 2 * i, n, little));
+    view.setInt16(70, 16, little);
+    view.setInt16(72, 32, little);
+    view.setFloat32(108, offset, little);
+    raw.set([110, 43, 49, 0], 344);
+    view.setFloat32(size - 4, 42, little);
+    const gzip = gzipSync(raw);
+    assert.deepEqual(await inflateGzip(gzip, options), raw);
+    await assert.rejects(inflateGzip(gzip, { maxOutputBytes: size - 1 }), /maximum allowed size/);
+    view.setInt16(48, 1, little);
+    await assert.rejects(inflateGzip(gzipSync(raw)), /NIfTI.*declared/);
+    view.setInt16(40, 8, little);
+    await assert.rejects(inflateGzip(gzipSync(raw), options), /maximum allowed size.*1024/);
+  }
+  const v2 = new Uint8Array(writeNiftiVolume({
+    version: 2,
+    dims: [8, 8, 8],
+    data: new Uint16Array(512).fill(1234),
+    affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+  }));
+  assert.deepEqual(await inflateGzip(gzipSync(v2), options), v2);
+  await assert.rejects(inflateGzip(gzipSync(new Uint8Array(1025)), options), /maximum allowed size.*1024/);
 });
 
 test('decodeNiftiBuffer decodes gzip whole or only the first maxBytes', async () => {

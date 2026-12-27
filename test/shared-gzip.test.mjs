@@ -10,6 +10,7 @@ import { gunzipBytes as phantom } from '../packages/phantomkit/src/nifti.js';
 import { gunzip as pipeline } from '../packages/pipeline-drivers/src/files.js';
 import { inflateNifti as register } from '../packages/registration/src/index.js';
 import { decompressNifti as surface } from '../packages/samsrf/src/nifti.js';
+import { readImage } from '../packages/sdc/src/syn/nifti.js';
 import { greedyBackend } from '../packages/sdc/src/syn/greedy.js';
 import { gunzipBytes as vessel } from '../packages/vesselcharter/src/volume.js';
 
@@ -31,5 +32,9 @@ test('scan readers preserve plain and compressed bytes and explain incomplete gz
       await assert.rejects(read(gzip.subarray(0, -4)), /truncated|damaged/i);
     });
   }
+  assert.deepEqual((await readImage(gzip)).bytes, plain);
+  const oversized = gzipSync(Buffer.concat([plain, Buffer.alloc(128 * 1024)]));
+  await assert.rejects(surface(oversized), /NIfTI.*declared/);
+  await assert.rejects(readImage(oversized), /NIfTI.*declared/);
   await assert.rejects(vessel(gzip, plain.length - 1), /maximum allowed size/);
 });

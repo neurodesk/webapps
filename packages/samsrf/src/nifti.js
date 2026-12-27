@@ -1,6 +1,5 @@
-// NIfTI-1 volumetric I/O, double-precision preprocessing,
+// Self-contained, zero-dependency NIfTI-1 volumetric I/O, double-precision preprocessing,
 // and 3D NIfTI map export for @neurodesk/samsrf (browser and Node).
-import { inflateGzip, readGzipStream } from '@neurodesk/webapp-components/file-io/nifti';
 import * as core from '../wasm/samsrf_wasm.js';
 import { niiMapFileName } from './provenance.js';
 
@@ -45,12 +44,60 @@ function toDataView(input) {
   return new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
 }
 
+// Validation imports this module before pnpm install. Keep the stream reader self-contained.
+async function readStreamPrefix(stream, maxBytes) {
+  const reader = stream.getReader();
+  const chunks = [];
+  const prefix = new Uint8Array(NIFTI1_VOX_OFFSET);
+  let limit = Infinity;
+  let length = 0;
+  try {
+    while (length < maxBytes) {
+      const { done, value } = await reader.read().catch(error => {
+        if (error?.name === 'AbortError') throw error;
+        throw new Error('Gzipped NIfTI is truncated or damaged. Get a fresh copy and try again.', { cause: error });
+      });
+      if (done) break;
+      if (length < prefix.length && maxBytes > prefix.length) {
+        prefix.set(value.subarray(0, prefix.length - length), length);
+        if (length + value.length >= prefix.length) {
+          const header = parseNiftiHeader(prefix);
+          const count = header.dims.slice(1, header.rank + 1).reduce((n, dim) => n * Math.max(1, dim), 1);
+          // As in the shared reader, allow one final 64 KiB block of padding.
+          limit = header.voxOffset + count * voxelStride(header) + 64 * 1024;
+          if (!Number.isSafeInteger(limit)) throw new Error('Invalid NIfTI size. Check the dimensions and voxel offset.');
+        }
+      }
+      if (length + value.length > limit) {
+        throw new Error('Decompressed NIfTI data exceeds the declared image size plus padding. Check the header or get a fresh copy.');
+      }
+      chunks.push(value);
+      length += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 /**
  * Decompresses a `.nii.gz` buffer asynchronously (or returns uncompressed bytes as-is).
  * With `maxBytes` (e.g. 352), stops streaming once at least that many header bytes are decoded.
  */
 export async function decompressNifti(input, { maxBytes = Infinity } = {}) {
-  return inflateGzip(toUint8(input), { maxBytes });
+  const bytes = toUint8(input);
+  if (!isGzipped(bytes)) return bytes;
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('Gzipped NIfTI decoding requires DecompressionStream.');
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return readStreamPrefix(stream, maxBytes);
 }
 
 /** Multiplier converting NIfTI spatial units (`xyzt_units & 7`) to millimetres. */
@@ -65,8 +112,11 @@ export function spatialUnitToMm(xyztUnits = 2) {
 export async function readNiftiHeaderFromFile(file) {
   const head = new Uint8Array(await file.slice(0, NIFTI1_VOX_OFFSET).arrayBuffer());
   if (!isGzipped(head)) return parseNiftiHeader(head);
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('Gzipped NIfTI decoding requires DecompressionStream.');
+  }
   const source = typeof file.stream === 'function' ? file.stream() : new Blob([await file.arrayBuffer()]).stream();
-  const decoded = await readGzipStream(source, { maxBytes: NIFTI1_VOX_OFFSET });
+  const decoded = await readStreamPrefix(source.pipeThrough(new DecompressionStream('gzip')), NIFTI1_VOX_OFFSET);
   return parseNiftiHeader(decoded);
 }
 
@@ -497,7 +547,7 @@ function readRawVoxel(view, offset, index, datatype, le) {
   }
 }
 
-function checkPayloadBounds(bytes, header, count) {
+function voxelStride(header) {
   const stride = DATATYPE_STRIDE[header.datatype];
   if (!stride) {
     throw new Error(`Unsupported NIfTI datatype (${header.datatype}); expected scalar integer or float data.`);
@@ -505,6 +555,11 @@ function checkPayloadBounds(bytes, header, count) {
   if (header.bitpix && header.bitpix !== stride * 8) {
     throw new Error(`NIfTI bitpix (${header.bitpix}) disagrees with datatype ${header.datatype}.`);
   }
+  return stride;
+}
+
+function checkPayloadBounds(bytes, header, count) {
+  const stride = voxelStride(header);
   const required = header.voxOffset + count * stride;
   if (!Number.isSafeInteger(required) || required > bytes.byteLength) {
     throw new Error(`Truncated NIfTI payload: expected at least ${required} bytes, got ${bytes.byteLength}.`);

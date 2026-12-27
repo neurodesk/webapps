@@ -106,6 +106,17 @@ function syntheticBarsMat(side = 4, volumes = 24) {
   return matFile({ ApFrm: { dims: [side, side, volumes], data: movie } });
 }
 
+test('gzip allows all frames in a run but refuses excess data beyond its declared extent', async () => {
+  const run = makeNifti({ dims: [16, 16, 16, 6], data: new Float32Array(16 * 16 * 16 * 6).fill(2.5) });
+  const gzip = gzipSync(run);
+  assert.deepEqual(await decompressNifti(gzip), run);
+  const prefix = await decompressNifti(gzip, { maxBytes: 352 });
+  assert.ok(prefix.length < run.length);
+  assert.equal(parseNiftiHeader(prefix).dims[4], 6);
+  new DataView(run.buffer).setInt16(48, 1, true);
+  await assert.rejects(decompressNifti(gzipSync(run)), /NIfTI.*declared/);
+});
+
 test('parseNiftiHeader handles endianness, scaling, qform/sform precedence, LAS affines, and rejections', async () => {
   // LAS oblique affine (flipped X axis!)
   const lasAffine = [

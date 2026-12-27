@@ -6862,10 +6862,6 @@ importers:
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.0)
 
   packages/samsrf:
-    dependencies:
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
     devDependencies:
       playwright:
         specifier: 1.64.0
