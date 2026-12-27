@@ -46,6 +46,8 @@ on:
       - 'packages/n4/package.json'
       - 'packages/n4/src/index.js'
       - 'packages/n4/src/epi-reference.js'
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - 'packages/n4/wasm/**'
       - 'packages/runtime-support/package.json'
       - 'packages/runtime-support/src/mindgrab/backend.js'

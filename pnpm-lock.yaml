@@ -6327,6 +6327,12 @@ importers:
       '@itk-wasm/transform-io':
         specifier: 1.1.0
         version: 1.1.0
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../registration
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
       '@xmldom/xmldom':
         specifier: 0.9.12
         version: 0.9.12
@@ -6342,10 +6348,6 @@ importers:
       zarrita:
         specifier: 0.7.5
         version: 0.7.5
-    devDependencies:
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
 
   packages/emg-explorer: {}
 
@@ -6391,6 +6393,12 @@ importers:
       '@fireants/fireants':
         specifier: 0.1.20260913
         version: 0.1.20260913
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      ml-matrix:
+        specifier: 6.15.1
+        version: 6.15.1
 
   packages/flim-phasor: {}
 
@@ -6634,6 +6642,9 @@ importers:
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../registration
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components

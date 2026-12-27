@@ -99,13 +99,13 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
+        fireants-native
         gliomoda-native
         hippunfold-native
         hmc-native
         hmc-registration
         interval-tools-native
         lcmodel-native
-        lightsheet-atlas-native
       sweeps: >-
         ants-native
         aria-report-native
@@ -140,13 +140,13 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
+        fireants-native
         gliomoda-native
         hippunfold-native
         hmc-native
         hmc-registration
         interval-tools-native
         lcmodel-native
-        lightsheet-atlas-native
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -488,6 +488,16 @@ jobs:
       id-token: write
       pull-requests: read
 
+  fireants-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"fireants-native"')) }}
+    uses: ./.github/workflows/fireants-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   gliomoda-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"gliomoda-native"')) }}
@@ -541,16 +551,6 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"lcmodel-native"')) }}
     uses: ./.github/workflows/lcmodel-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  lightsheet-atlas-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"lightsheet-atlas-native"')) }}
-    uses: ./.github/workflows/lightsheet-atlas-native.yml
     permissions:
       actions: read
       contents: write

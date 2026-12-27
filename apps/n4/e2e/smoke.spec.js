@@ -54,6 +54,16 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
   expect(await page.evaluate(() => self.crossOriginIsolated === true)).toBe(true);
 });
 
+test("a truncated gzip is explained and a replacement series and mask still load", async ({ page }) => {
+  await page.goto("/");
+  const { files } = biasedSeries();
+  const [image] = files;
+  await page.locator("#imageInput").setInputFiles({ ...image, buffer: image.buffer.subarray(0, -4) });
+  await expect(page.locator("#statusText")).toContainText(/truncated|damaged/i);
+  await loadWithMask(page, files);
+  await expect(page.locator("#runButton")).toBeEnabled();
+});
+
 test("a biased DWI is flattened, every volume by the same field", async ({ page }) => {
   test.setTimeout(120000);
   const series = biasedSeries();

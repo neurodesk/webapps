@@ -33,6 +33,7 @@
   "dependencies": {
     "@brainchop/core": "1.0.0",
     "@neurodesk/node-drivers": "workspace:*",
+    "@neurodesk/registration": "workspace:*",
     "@neurodesk/webapp-components": "workspace:*"
   },
   "devDependencies": {

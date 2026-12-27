@@ -17,7 +17,7 @@ import { hdf5Writable, omeTiffIssue, outputNames, withTypedParameterArrays } fro
 import { writeOmeTiff } from "./ome-tiff.js";
 import { buildParameterObject, presetSettings, sortParameterFiles, stageNames } from "./parameter-maps.js";
 import { registrationError, registrationImage, transformParameterFiles } from "./pipeline.js";
-import { createSourceReader } from "./source-reader.js";
+import { createSourceReader, readNiftiForElastix } from "./source-reader.js";
 import { assertCompatiblePair, classifySource } from "./sources.js";
 import { estimateTransform } from "./transform-export.js";
 
@@ -116,6 +116,19 @@ async function assertNewOutput(directory) {
   if (entries.length) throw new Error(`Output directory ${directory} is not empty. Choose a new or empty directory.`);
 }
 
+// The package's readImageNode takes only a filesystem path. Use the same NIfTI
+// pipeline with memory IO so it receives the checked bytes, as in the browser.
+async function readNiftiBytes(file) {
+  const pipeline = fileURLToPath(new URL("pipelines/nifti-read-image", import.meta.resolve("@itk-wasm/image-io")));
+  const inputs = [{ type: InterfaceTypes.BinaryFile, data: file }];
+  const outputs = [{ type: InterfaceTypes.JsonCompatible }, { type: InterfaceTypes.Image }];
+  const result = await runPipelineNode(pipeline, [file.path, "0", "1", "--memory-io"], outputs, inputs);
+  if (result.returnValue !== 0 || !result.outputs[0]?.data) {
+    throw new Error(result.stderr || "ITK could not read the NIfTI image. Check the header and re-export the image.");
+  }
+  return result.outputs[1].data;
+}
+
 /**
  * One input as the scalar float32 image elastix registers. NIfTI and the
  * other ITK formats are read with image-io; TIFF/OME-TIFF with fiff and
@@ -135,7 +148,10 @@ export async function readInput(path, role) {
     const { scalar, image: float } = registrationImage(image);
     return { image: float, name: sourceName, kind: sourceKind, note: `${Array.from(scalar.size).join("x")} ${scalar.imageType.componentType}${detail}` };
   };
-  if (kind === "nifti") return prepared(await readImageNode(path), name, kind);
+  if (kind === "nifti") {
+    const { image, detail } = await readNiftiForElastix(file, readNiftiBytes);
+    return prepared(image, name, kind, null, detail);
+  }
   const readSource = createSourceReader({
     fromOmeZarr,
     ngffImageToItkImage,

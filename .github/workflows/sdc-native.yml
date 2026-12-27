@@ -27,9 +27,13 @@ on:
       - 'packages/n4/package.json'
       - 'packages/n4/src/**'
       - 'packages/n4/wasm/**'
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
   push:
     branches: [main]
     paths:
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - '.github/workflows/sdc-native.yml'
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'
