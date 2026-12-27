@@ -4,7 +4,7 @@
 
 import { coordGaps } from "./lcmodel-io.js";
 import { peakMarkersFor } from "./mrsi-analysis.js";
-import { splitAtGaps, tickStep, visibleIndices } from "./spectrum-plot.js";
+import { drawableSeries, splitAtGaps, tickStep, visibleIndices } from "./spectrum-plot.js";
 
 const escapeXml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -226,6 +226,7 @@ export function renderSpectrumSvg({
     lo = midPpm - 0.5 * minPpmSpan;
   }
 
+  series = drawableSeries(series, ppm);
   const activeSeries = matchPeaks ? applyMatchPeaks(ppm, series, [hi, lo]).series : series;
   const [ymin, ymax] = computePlotYRange(ppm, activeSeries, [hi, lo], { yRange, stableYMax });
   const margin = plotMargins(fontSize, { hasTitle: Boolean(title), hasYAxis: standalone });
@@ -372,7 +373,7 @@ export function renderSpectrumSvg({
     const dashAttr = dash ? ` stroke-dasharray="${dash.map((v) => v.toFixed(1)).join(" ")}"` : "";
     for (const run of runs) {
       if (run.length < 2) continue;
-      const pts = run.map((i) => `${x(ax[idx[i]]).toFixed(1)},${y((s.values.length ? s.values[idx[i]] : 0) + off).toFixed(1)}`).join(" ");
+      const pts = run.map((i) => `${x(ax[idx[i]]).toFixed(1)},${y(s.values[idx[i]] + off).toFixed(1)}`).join(" ");
       if (standalone) {
         const stroke = strokeColorFor(s.kind, j, pal);
         parts.push(`<polyline fill="none" stroke="${stroke}" stroke-width="${lw}" stroke-linejoin="round"${dashAttr} points="${pts}"/>`);

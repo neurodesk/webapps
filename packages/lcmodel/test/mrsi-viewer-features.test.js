@@ -1427,3 +1427,19 @@ test("a truncated .coord fit ends at the last measured point in both SVGs", () =
     assert.equal(points.trim().split(/\s+/).length, 60);
   }
 });
+
+test("a .coord ending at the fit header draws only data and the zero baseline", () => {
+  const coord = parseCoord([
+    " 4 points on ppm-axis = NY",
+    " 4.0 3.0 2.0 1.0",
+    " NY phased data points follow",
+    " 2 4 3 1",
+    " NY points of the fit to the data follow",
+  ].join("\n"));
+  const plot = { ppm: coord.ppm, series: fitSeries(coord), range: [4, 1] };
+  for (const svg of [spectrumSvg(plot), renderSpectrumSvg(plot).svg]) {
+    const curves = [...svg.matchAll(/<polyline class="lcm-([^"]+)"/g)];
+    assert.deepEqual(curves.map((match) => match[1]), ["data", "background"]);
+    assert.doesNotMatch(svg, /NaN|Infinity/);
+  }
+});

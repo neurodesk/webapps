@@ -62,7 +62,7 @@ export function splitAtGaps(ppm, idx, values = null) {
   let run = [];
   idx.forEach((k, i) => {
     const p = ppm[k];
-    const v = values?.length ? values[k] : 0;
+    const v = values?.[k];
     if (!Number.isFinite(p) || (values && !Number.isFinite(v))) {
       if (run.length) {
         runs.push(run);
@@ -81,6 +81,13 @@ export function splitAtGaps(ppm, idx, values = null) {
   });
   if (run.length) runs.push(run);
   return runs;
+}
+
+// Only an absent LCModel baseline denotes zero. Other empty traces
+// carry no samples and must not contribute to the scale or legend.
+export function drawableSeries(series, ppm) {
+  return series.filter((s) => s.values.length || s.kind === "background").map((s) =>
+    s.values.length ? s : { ...s, values: new Float64Array((s.ppm ?? ppm).length) });
 }
 
 /**
@@ -106,10 +113,11 @@ export function spectrumSvg({ ppm, series, range, gaps = [], height = 420, ariaL
   }
   const plotWidth = WIDTH - MARGIN.left - MARGIN.right;
   const plotHeight = height - MARGIN.top - MARGIN.bottom;
+  series = drawableSeries(series, ppm);
   const axes = series.map((s) => s.ppm ?? ppm);
   const idx = series.map((s, j) => visibleIndices(axes[j], s.values, lo, hi));
   const shifted = series.map((s, j) => idx[j].map((k) => {
-    const v = s.values.length ? s.values[k] : 0;
+    const v = s.values[k];
     return Number.isFinite(v) ? v + (s.offset ?? 0) : NaN;
   }));
   const all = shifted.flat().filter(Number.isFinite);
