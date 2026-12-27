@@ -473,6 +473,26 @@ test("rotation-invariant turning sense allows 180-deg and sideways films, refuse
   );
 });
 
+test("parallel S–N axes need a third point to verify handedness, even at zero residual", () => {
+  const pair = { S: { x: 10, y: 20 }, N: { x: 60, y: 20 } };
+  const shifted = { S: { x: 20, y: 20 }, N: { x: 70, y: 20 } };
+  for (const method of ["sn-at-sella", "cranial-base-kabsch"]) {
+    for (const landmarksT2 of [pair, shifted]) {
+      const result = computeSuperimposition({ landmarksT1: pair, landmarksT2, method });
+      assert.equal(result.registration.rmsPx, 0);
+      assert.equal(result.registration.txPx, pair.S.x - landmarksT2.S.x);
+      assert.ok(result.warnings.some((w) => /handedness.*third.*landmark/i.test(w)));
+    }
+    const collapsed = { ...pair, N: pair.S };
+    for (const [landmarksT1, landmarksT2] of [[pair, collapsed], [collapsed, pair]]) {
+      assert.throws(() => computeSuperimposition({ landmarksT1, landmarksT2, method }), /distinct/i);
+    }
+    const triple = { ...pair, Me: { x: 50, y: 90 } };
+    const control = computeSuperimposition({ landmarksT1: triple, landmarksT2: triple, method });
+    assert.equal(control.warnings.some((w) => /handedness/i.test(w)), false);
+  }
+});
+
 test("anisotropic DICOM spacing on T2 recovers exact zero rotation in mm and records flip provenance in outputs", () => {
   const phantom = generateSerialCephPairPhantom();
   const c1 = calibrationFromDicomMeta({ pixelSpacing: [0.1, 0.1] });
@@ -606,7 +626,10 @@ test("anisotropic [0.2, 0.1] DICOM preserves raw image pixel coordinates in land
     t1Info: { name: "t1.dcm", flippedHorizontal: false },
     t2Info: { name: "t2.dcm", flippedHorizontal: false },
   });
-  assert.match(collectText(container), /Axis scale ratios \(X \/ Y\)/);
+  const report = collectText(container);
+  assert.match(report, /Axis scale ratios \(X \/ Y\).*1\.0000× \/ 2\.0000×/);
+  assert.match(report, /T2 column and row spacing divided by T1 column spacing/);
+  assert.doesNotMatch(report, /Scale T2→T1 1\.000×/);
 });
 
 test("resetting preset landmarks after Flip T2 mirrors preset coordinates and marks them unplaced", () => {
