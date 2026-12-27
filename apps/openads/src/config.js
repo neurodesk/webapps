@@ -19,38 +19,54 @@ export function stripExtension(name) {
   return String(name || '').replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$|\.bvec$/i, '');
 }
 
+export function filePath(file) {
+  return String(file?.webkitRelativePath || file?._webkitRelativePath || file?.name || '');
+}
+
 export function fileDirAndStem(file) {
-  const raw = (file?.webkitRelativePath && String(file.webkitRelativePath).trim())
-    ? String(file.webkitRelativePath)
-    : String(file?.name || '');
-  const norm = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+  const norm = filePath(file).replace(/\\/g, '/').replace(/^\/+/, '');
   const slash = norm.lastIndexOf('/');
   const dir = slash >= 0 ? norm.slice(0, slash) : '';
   const base = slash >= 0 ? norm.slice(slash + 1) : norm;
   return { dir, stem: stripExtension(base) };
 }
 
+function baseName(name) {
+  const norm = String(name || '').replace(/\\/g, '/');
+  const slash = norm.lastIndexOf('/');
+  return slash >= 0 ? norm.slice(slash + 1) : norm;
+}
+
 export function isNiftiFileName(name) {
-  return /\.nii(\.gz)?$/i.test(String(name || ''));
+  return /\.nii(\.gz)?$/i.test(baseName(name));
+}
+
+export function isBvalFileName(name) {
+  const base = baseName(name);
+  return /\.bval$/i.test(base) || /^bvals$/i.test(base);
+}
+
+export function isBvecFileName(name) {
+  const base = baseName(name);
+  return /\.bvec$/i.test(base) || /^bvecs$/i.test(base);
 }
 
 export function isMetadataFileName(name) {
-  return /\.(bval|bvec|json)$/i.test(String(name || ''));
+  return isBvalFileName(name) || isBvecFileName(name) || /\.json$/i.test(baseName(name));
 }
 
 export function isEligibleForRole(name, role) {
-  const lower = String(name || '').toLowerCase();
-  if (role === 'bval') return lower.endsWith('.bval');
-  if (role === 'dwi-json' || role === 'pwi-json') return lower.endsWith('.json');
-  return isNiftiFileName(lower);
+  if (role === 'bval') return isBvalFileName(name);
+  if (role === 'dwi-json' || role === 'pwi-json') return /\.json$/i.test(baseName(name));
+  return isNiftiFileName(name);
 }
 
 export function classifyFileName(name) {
-  const lower = String(name || '').toLowerCase();
-  if (lower.endsWith('.bvec')) {
+  const lower = baseName(name).toLowerCase();
+  if (isBvecFileName(lower)) {
     return null;
   }
-  if (lower.endsWith('.bval')) {
+  if (isBvalFileName(lower)) {
     return 'bval';
   }
   if (lower.endsWith('.json')) {
@@ -106,9 +122,10 @@ export function matchSidecar(files, imageIndex, extension, used = null) {
   files.forEach((file, index) => {
     const key = fileDirAndStem(file);
     if (key.dir !== target.dir || key.stem !== target.stem) return;
-    const lower = String(file?.name || '').toLowerCase();
+    const lower = baseName(file?.name || '').toLowerCase();
     if (isNiftiFileName(lower)) sameStemImages += 1;
-    if (!used?.has(index) && lower.endsWith(extLower)) matches.push(index);
+    const extMatch = extLower === '.bval' ? isBvalFileName(lower) : lower.endsWith(extLower);
+    if (!used?.has(index) && extMatch) matches.push(index);
   });
   if (!matches.length) {
     return { index: null, file: null, ambiguous: false, reason: null };

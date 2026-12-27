@@ -5,9 +5,14 @@ import {
   classifyFileName,
   assignRoles,
   detectMode,
+  fileDirAndStem,
+  filePath,
   findSidecarForRole,
   findSidecarMatchForRole,
   inferSubjectId,
+  isBvalFileName,
+  isBvecFileName,
+  isEligibleForRole,
   matchSidecar,
 } from '../src/config.js';
 
@@ -101,6 +106,31 @@ test('assignRoles matches PWI JSON sidecar to the selected PWI scan and skips un
   // inferSubjectId uses the selected DWI rather than files[0].
   const multi = mkFiles(['sub-first_b0.nii.gz', 'sub-selected_dwi.nii.gz']);
   assert.equal(inferSubjectId(multi, { dwi: 1, b0: 0 }), 'sub-selected');
+
+  // Shared drop handler sets _webkitRelativePath (not webkitRelativePath): must separate folders.
+  const droppedCrossFolder = [
+    { name: 'scan_dwi.nii', _webkitRelativePath: 'sessionA/scan_dwi.nii' },
+    { name: 'scan_dwi.bval', _webkitRelativePath: 'sessionB/scan_dwi.bval' },
+  ];
+  assert.equal(filePath(droppedCrossFolder[0]), 'sessionA/scan_dwi.nii');
+  assert.equal(fileDirAndStem(droppedCrossFolder[0]).dir, 'sessionA');
+  assert.equal(assignRoles(droppedCrossFolder).bval, null, 'must not match _webkitRelativePath across folders');
+  const droppedSameFolder = [
+    { name: 'scan_dwi.nii', _webkitRelativePath: 'sessionA/scan_dwi.nii' },
+    { name: 'scan_dwi.bval', _webkitRelativePath: 'sessionA/scan_dwi.bval' },
+  ];
+  assert.equal(assignRoles(droppedSameFolder).bval, 1);
+
+  // Plain FSL names bvals / bvecs are recognized by type; bvals still requires exact-stem match to auto-assign.
+  assert.equal(isBvalFileName('bvals'), true);
+  assert.equal(isBvecFileName('bvecs'), true);
+  assert.equal(classifyFileName('bvals'), 'bval');
+  assert.equal(classifyFileName('bvecs'), null);
+  assert.equal(isEligibleForRole('bvals', 'bval'), true);
+  assert.equal(isEligibleForRole('bvals', 'dwi'), false);
+  assert.equal(isEligibleForRole('bvecs', 'dwi'), false);
+  const plainBvalsDrop = assignRoles(mkFiles(['scan_dwi.nii.gz', 'scan_b0.nii.gz', 'bvals', 'bvecs']));
+  assert.equal(plainBvalsDrop.bval, null, 'plain bvals must not auto-match scan_dwi without exact stem');
 });
 
 test('detectMode chooses dwi-pwi, dwi, or mni-report accurately', () => {

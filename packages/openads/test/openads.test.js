@@ -898,6 +898,21 @@ test('ADC calculation honors b=800, 1000, 1800, non-zero low b, strict sidecar c
       /no diffusion-weighted shell/i,
     );
 
+    // 9b. Minor #4: scalar JSON b-value next to a 4D DWI is treated as "none given" (supplied ADC & entered bValue work).
+    const scalar4dPath = join(dir, 'scalar4d_dwi.nii');
+    await writeFile(scalar4dPath, make4dNii([800, 450, 240]));
+    await writeFile(join(dir, 'scalar4d_dwi.json'), '{"DiffusionBValue":1000}');
+    const scalar4dAdc = await resolveCliDwiAdc({ dwi: scalar4dPath, adc: pairAdcPath });
+    assert.equal(scalar4dAdc.adcMeta.adc_source, 'supplied');
+    const scalar4dEntered = await resolveCliDwiAdc({ dwi: scalar4dPath, bValue: 1000 });
+    assert.equal(scalar4dEntered.adcInfo.bHigh, 1000);
+    assert.equal(scalar4dEntered.adcInfo.bLow, 0);
+    assert.match(scalar4dEntered.adcInfo.frameNote, /volume 1 as low-b/);
+    await assert.rejects(
+      () => resolveCliDwiAdc({ dwi: scalar4dPath }),
+      /without per-volume b-values/i,
+    );
+
     // 10. CLI and worker path (planDwiAdcSelection + applyDwiAdcPlan) produce bit-for-bit identical DWI and ADC.
     const raw4dVol = readNifti4D(make4dNii([800, 450, 240]));
     const workerPlan = planDwiAdcSelection({

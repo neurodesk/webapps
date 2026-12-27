@@ -956,10 +956,11 @@ export function readSidecarBValues({
           throw new Error(`Conflicting b-values for ${roleLabel}: ${bvalName} vs ${jsonName}. ${hint}`);
         }
         jsonVals = parsed.values;
-      } else if (nt > 1 && parsed.values.length === 1 && bvalVals) {
-        if (Math.abs(parsed.values[0] - Math.max(...bvalVals)) > 1e-3) {
+      } else if (nt > 1 && parsed.values.length === 1) {
+        if (bvalVals && Math.abs(parsed.values[0] - Math.max(...bvalVals)) > 1e-3) {
           throw new Error(`Conflicting b-values for ${roleLabel}: ${bvalName} vs ${jsonName}. ${hint}`);
         }
+        // A scalar JSON b-value next to a 4D DWI is not per-volume information: treat as none given.
       } else {
         throw new Error(`${roleLabel} sidecar ${jsonName} contains ${parsed.values.length} b-values for ${countLabel} (${parsed.values.join(', ')}). ${hint}`);
       }

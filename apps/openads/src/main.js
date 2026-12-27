@@ -33,8 +33,11 @@ import {
   ROLES,
   assignRoles,
   detectMode,
+  filePath,
   findSidecarMatchForRole,
   inferSubjectId,
+  isBvalFileName,
+  isBvecFileName,
   isEligibleForRole,
   matchSidecar,
   matchSidecarIndex,
@@ -155,6 +158,7 @@ let bValueResolution = Promise.resolve();
 const view = { baseKey: null, overlayKey: null };
 const rememberedAssignments = new WeakMap();
 const BVALUE_ROLES = new Set(['dwi', 'adc', 'b0', 'bval', 'dwi-json']);
+const SIDECAR_ROLES = new Set(['bval', 'dwi-json', 'pwi-json']);
 
 function sameFileSet(a, b) {
   if (a.length !== b.length) return false;
@@ -652,8 +656,8 @@ function renderInputs() {
     const select = selects[role];
     const eligible = [];
     files.forEach((f, idx) => {
-      if (isEligibleForRole(f.name, role)) {
-        eligible.push(createElement('option', { value: String(idx), text: f.webkitRelativePath || f.name }));
+      if (isEligibleForRole(f.name, role) || assigned[role] === idx) {
+        eligible.push(createElement('option', { value: String(idx), text: filePath(f) }));
       }
     });
     select.replaceChildren(createElement('option', { value: '', text: 'None' }), ...eligible);
@@ -806,10 +810,22 @@ async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null
     }
   };
   try {
-    const isIgnoredMeta = (f) => /\.bvec$/i.test(f.name);
-    const isSidecar = (f) => /\.(json|bval)$/i.test(f.name);
-    const sidecarFiles = list.filter(isSidecar);
-    const imageCandidates = list.filter((f) => !isSidecar(f) && !isIgnoredMeta(f));
+    const explicitSidecars = [];
+    const sidecarFiles = [];
+    const imageCandidates = [];
+    for (const f of list) {
+      const explicitRole = explicitRoleByFile instanceof Map ? explicitRoleByFile.get(f) : null;
+      if (explicitRole) {
+        if (SIDECAR_ROLES.has(explicitRole)) explicitSidecars.push(f);
+        else imageCandidates.push(f);
+      } else if (isBvecFileName(f.name)) {
+        // Ignore .bvec / bvecs when dropped without an explicit role.
+      } else if (isBvalFileName(f.name) || /\.json$/i.test(f.name)) {
+        sidecarFiles.push(f);
+      } else {
+        imageCandidates.push(f);
+      }
+    }
     const converted = [];
     if (imageCandidates.length) {
       const niftiOnly = imageCandidates.every((f) => /\.nii(\.gz)?$/i.test(f.name));
@@ -822,7 +838,9 @@ async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null
       }
     }
     assertStillCurrent();
-    const all = [...converted, ...sidecarFiles].filter((f) => !isIgnoredMeta(f));
+    const all = [...converted, ...explicitSidecars, ...sidecarFiles].filter(
+      (f) => (explicitRoleByFile instanceof Map && explicitRoleByFile.has(f)) || !isBvecFileName(f.name),
+    );
     if (!all.length) throw new Error('No supported NIfTI, DICOM, JSON or bval files found.');
     const explicitRoles = {};
     if (explicitRoleByFile instanceof Map) {
@@ -830,6 +848,11 @@ async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null
         const role = explicitRoleByFile.get(file);
         if (role) explicitRoles[role] = idx;
       });
+      for (const [file, role] of explicitRoleByFile.entries()) {
+        if (SIDECAR_ROLES.has(role) && !(role in explicitRoles)) {
+          throw new Error(`Could not load file "${file.name}" for role "${role}".`);
+        }
+      }
     }
     files = all;
     if (restoredRoleByFile instanceof Map) {
@@ -968,9 +991,9 @@ async function runAnalysis(options = {}, signal = null, expectedGeneration = nul
         hasSuppliedAdc: hasAdc,
         dwiSidecars: bValueState.dwiSidecars,
         b0Sidecars: bValueState.b0Sidecars,
-        enteredBHigh: hasAdc ? null : entered.enteredBHigh,
+        enteredBHigh: entered.enteredBHigh,
         enteredBHighSource: entered.enteredBHighSource,
-        enteredBLow: hasAdc ? null : entered.enteredBLow,
+        enteredBLow: entered.enteredBLow,
         enteredBLowSource: entered.enteredBLowSource,
         context: 'browser',
       });
@@ -979,9 +1002,9 @@ async function runAnalysis(options = {}, signal = null, expectedGeneration = nul
       failField(targetField, err.message);
     }
     adcPlanArgs = {
-      enteredBHigh: hasAdc ? null : entered.enteredBHigh,
+      enteredBHigh: entered.enteredBHigh,
       enteredBHighSource: entered.enteredBHighSource,
-      enteredBLow: hasAdc ? null : entered.enteredBLow,
+      enteredBLow: entered.enteredBLow,
       enteredBLowSource: entered.enteredBLowSource,
       dwiAmbiguousMessage: sc.dwiAmbiguous,
       b0AmbiguousMessage: sc.b0Ambiguous,

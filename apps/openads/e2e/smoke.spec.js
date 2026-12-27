@@ -1,7 +1,16 @@
 import { test, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { OPENADS_LIMITATION_NOTICE } from '@neurodesk/openads';
+import {
+  OPENADS_LIMITATION_NOTICE,
+  applyDwiAdcPlan,
+  loadNifti4DBytes,
+  loadNiftiBytes,
+  planDwiAdcSelection,
+} from '@neurodesk/openads';
+import { resolveCliDwiAdc } from '../../../packages/openads/src/node.js';
 import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
@@ -499,6 +508,280 @@ test('b-value UI requires known b-value, uses visible fields as single source of
     sentLow: '100',
     subjectId: 'slow_dwi',
   });
+});
+
+test('folder drop via shared drop handler, automation with ADC+bValue and non-standard bval names, 4D+scalar JSON, and browser-to-worker vs CLI parity', async ({ page }) => {
+  await page.goto('./');
+  const makeMiniNii = (name, vals) => {
+    const frames = Array.isArray(vals) ? vals : [vals];
+    const nt = frames.length;
+    const buf = Buffer.alloc(352 + 8 * nt * 4);
+    buf.writeInt32LE(348, 0);
+    buf.writeInt16LE(nt > 1 ? 4 : 3, 40);
+    buf.writeInt16LE(2, 42);
+    buf.writeInt16LE(2, 44);
+    buf.writeInt16LE(2, 46);
+    buf.writeInt16LE(nt, 48);
+    buf.writeInt16LE(16, 70);
+    buf.writeInt16LE(32, 72);
+    for (const off of [76, 80, 84, 88, 92, 112, 280, 300, 320]) buf.writeFloatLE(1, off);
+    buf.writeFloatLE(352, 108);
+    buf.writeUInt8(2, 123);
+    buf.writeInt16LE(1, 254);
+    buf.write('n+1\0', 344, 'latin1');
+    for (let t = 0; t < nt; t++) {
+      for (let i = 0; i < 8; i++) buf.writeFloatLE(frames[t], 352 + (t * 8 + i) * 4);
+    }
+    return { name, mimeType: 'application/octet-stream', buffer: buf };
+  };
+
+  // 1. Real folder drop of two sessions through the shared drop handler (sets _webkitRelativePath):
+  //    sessionB/scan_dwi.bval must NOT be used for sessionA/scan_dwi.nii.
+  const dwi3d = makeMiniNii('scan_dwi.nii', 200);
+  const b03d = makeMiniNii('scan_b0.nii', 800);
+  await page.evaluate(({ dwiBytes, b0Bytes }) => {
+    const img = new File([new Uint8Array(dwiBytes)], 'scan_dwi.nii');
+    const low = new File([new Uint8Array(b0Bytes)], 'scan_b0.nii');
+    const meta = new File(['1700\n'], 'scan_dwi.bval', { type: 'text/plain' });
+    const child = (f) => ({ name: f.name, isFile: true, isDirectory: false, file: (done) => done(f) });
+    const dir = (name, list) => ({
+      name,
+      isFile: false,
+      isDirectory: true,
+      createReader: () => {
+        let first = true;
+        return {
+          readEntries: (done) => {
+            const out = first ? list.map(child) : [];
+            first = false;
+            done(out);
+          },
+        };
+      },
+    });
+    const items = [dir('sessionA', [img, low]), dir('sessionB', [meta])].map((entry) => ({
+      kind: 'file',
+      webkitGetAsEntry: () => entry,
+    }));
+    const ev = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { types: ['Files'], items, files: [] } });
+    window.dispatchEvent(ev);
+  }, { dwiBytes: Array.from(dwi3d.buffer), b0Bytes: Array.from(b03d.buffer) });
+  await expect(page.locator('#b0Value')).toHaveValue('0', { timeout: 10_000 });
+  await expect(page.locator('#bValue')).toHaveValue('');
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText(/without a known diffusion b-value/i);
+
+  // 2. Manual drop of plain FSL bvals/bvecs: accepted as sidecars (no dcm2niix error), bvals does not auto-match scan_dwi.nii.
+  await page.locator('#imageInput').setInputFiles([
+    dwi3d,
+    b03d,
+    { name: 'bvals', mimeType: 'text/plain', buffer: Buffer.from('800\n') },
+    { name: 'bvecs', mimeType: 'text/plain', buffer: Buffer.from('0 1 0\n') },
+  ]);
+  await expect(page.locator('#statusText')).toContainText(/Loaded 3 files/);
+  await expect(page.locator('#bValue')).toHaveValue('');
+  await expect(page.locator('#bvalSelect option')).toContainText(['None', 'bvals']);
+
+  // Helper to capture worker postMessage payload and run the exact same planner+applier used by worker.js.
+  const runCaptured = async (triggerFn) => {
+    const raw = await page.evaluate(async () => {
+      window.__capturedWorkerMsg = null;
+      window.__capturedWorkerPromise = new Promise((res) => { window.__resolveWorkerCapture = res; });
+      window.__OrigWorker = window.Worker;
+      window.Worker = class MockWorker {
+        async postMessage(msg) {
+          const serialize = async (f) => (f ? { name: f.name, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) } : null);
+          const serializedFiles = {};
+          for (const [k, v] of Object.entries(msg.files || {})) serializedFiles[k] = await serialize(v);
+          const out = { subjectId: msg.subjectId, adcPlanArgs: msg.adcPlanArgs, files: serializedFiles };
+          window.__capturedWorkerMsg = out;
+          window.__resolveWorkerCapture(out);
+          setTimeout(() => this.onmessage?.({ data: { type: 'error', message: 'mock-stop' } }), 0);
+        }
+        terminate() {}
+      };
+      return true;
+    });
+    expect(raw).toBe(true);
+    try {
+      await triggerFn();
+      const captured = await page.evaluate(() =>
+        Promise.race([
+          window.__capturedWorkerPromise,
+          new Promise((_, rej) => setTimeout(() => rej(new Error('worker not invoked')), 6000)),
+        ]),
+      );
+      const dwiVol = await loadNifti4DBytes(new Uint8Array(captured.files.dwi.bytes));
+      const adcVol = captured.files.adc ? await loadNiftiBytes(new Uint8Array(captured.files.adc.bytes)) : null;
+      const b0Vol = captured.files.b0 ? await loadNiftiBytes(new Uint8Array(captured.files.b0.bytes)) : null;
+      const nt = dwiVol.dims[3];
+      const hasAdc = Boolean(adcVol);
+      const hasB0 = Boolean(b0Vol);
+      const args = captured.adcPlanArgs || {};
+      const dec = (entry) => (entry ? Buffer.from(entry.bytes).toString('utf8') : null);
+      const dwiSidecars = nt > 1 || (!hasAdc && args.enteredBHigh == null)
+        ? {
+            bvalText: dec(captured.files.bval),
+            bvalName: captured.files.bval?.name ?? null,
+            jsonText: dec(captured.files['dwi-json']),
+            jsonName: captured.files['dwi-json']?.name ?? null,
+            ambiguousMessage: args.dwiAmbiguousMessage ?? null,
+          }
+        : null;
+      const b0Sidecars = !hasAdc && hasB0 && args.enteredBLow == null
+        ? {
+            bvalText: dec(captured.files['b0-bval']),
+            bvalName: captured.files['b0-bval']?.name ?? null,
+            jsonText: dec(captured.files['b0-json']),
+            jsonName: captured.files['b0-json']?.name ?? null,
+            ambiguousMessage: args.b0AmbiguousMessage ?? null,
+          }
+        : null;
+      const plan = planDwiAdcSelection({
+        nt,
+        hasSeparateB0: hasB0,
+        hasSuppliedAdc: hasAdc,
+        dwiSidecars,
+        b0Sidecars,
+        enteredBHigh: args.enteredBHigh ?? null,
+        enteredBHighSource: args.enteredBHighSource ?? 'entered',
+        enteredBLow: args.enteredBLow ?? null,
+        enteredBLowSource: args.enteredBLowSource ?? 'entered',
+        context: 'browser',
+      });
+      return { captured, applied: applyDwiAdcPlan(dwiVol, plan, { b0Input: b0Vol, adcInput: adcVol }) };
+    } finally {
+      await page.evaluate(() => {
+        if (window.__OrigWorker) window.Worker = window.__OrigWorker;
+      });
+    }
+  };
+
+  const multi4d = makeMiniNii('multi_dwi.nii', [800, 450, 240]);
+  const adc3d = makeMiniNii('adc.nii', 0.00076);
+  const multiJsonText = '{"DiffusionBValues":[100,800,1800]}';
+
+  // 3. Automation with supplied ADC + bValue 800 selects shell 800 (voxel 450), and bValue 1300 is refused with shell list.
+  const autoAdc800 = await runCaptured(async () => {
+    await page.evaluate(async ({ d, a, j }) => {
+      await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
+      await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
+      await window.neurodeskAutomation.adopt('dwi-json', [new File([j], 'custom.json', { type: 'application/json' })]);
+      await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 800 } });
+    }, { d: Array.from(multi4d.buffer), a: Array.from(adc3d.buffer), j: multiJsonText });
+  });
+  expect(autoAdc800.applied.prep.dwi.voxels[0]).toBe(450);
+  expect(autoAdc800.applied.adcInfo).toEqual({ source: 'supplied', shells: [800] });
+
+  await page.evaluate(async ({ d, a, j }) => {
+    await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
+    await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
+    await window.neurodeskAutomation.adopt('dwi-json', [new File([j], 'custom.json', { type: 'application/json' })]);
+    await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 1300 } });
+  }, { d: Array.from(multi4d.buffer), a: Array.from(adc3d.buffer), j: multiJsonText });
+  await expect(page.locator('#statusText')).toContainText(/available shells: 100, 800, 1800/i);
+
+  // 4. Automation with `bvals` and `custom.txt` in the `bval` role: never dropped or sent to dcm2niix.
+  for (const name of ['bvals', 'custom.txt']) {
+    const res = await runCaptured(async () => {
+      await page.evaluate(async ({ d, a, name }) => {
+        await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
+        await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
+        await window.neurodeskAutomation.adopt('bval', [new File(['100 800 1800\n'], name, { type: 'text/plain' })]);
+        await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
+      }, { d: Array.from(multi4d.buffer), a: Array.from(adc3d.buffer), name });
+    });
+    expect(res.captured.files.bval?.name).toBe(name);
+    expect(res.applied.prep.dwi.voxels[0]).toBe(240);
+    expect(res.applied.adcInfo).toEqual({ source: 'supplied', shells: [1800] });
+  }
+
+  // 5. 4D + scalar JSON + supplied ADC succeeds cleanly in browser.
+  const scalarAdcRes = await runCaptured(async () => {
+    await page.locator('#imageInput').setInputFiles([
+      multi4d,
+      { name: 'multi_dwi.json', mimeType: 'application/json', buffer: Buffer.from('{"DiffusionBValue":1000}') },
+      adc3d,
+    ]);
+    await expect(page.locator('#runButton')).toBeEnabled();
+    await page.locator('#runButton').click();
+  });
+  expect(scalarAdcRes.applied.adcInfo).toEqual({ source: 'supplied' });
+
+  // 6. Browser-to-worker vs CLI parity across {manual, folder drop, automation} x {without ADC, with ADC}.
+  const tmp = mkdtempSync(join(tmpdir(), 'openads-browser-cli-parity-'));
+  try {
+    const dwiFile = join(tmp, 'multi_dwi.nii');
+    const jsonFile = join(tmp, 'multi_dwi.json');
+    const adcFile = join(tmp, 'adc.nii');
+    writeFileSync(dwiFile, multi4d.buffer);
+    writeFileSync(jsonFile, multiJsonText);
+    writeFileSync(adcFile, adc3d.buffer);
+
+    const cliComputed = await resolveCliDwiAdc({ dwi: dwiFile });
+    const cliSupplied = await resolveCliDwiAdc({ dwi: dwiFile, adc: adcFile });
+
+    for (const withAdc of [false, true]) {
+      const cliRef = withAdc ? cliSupplied : cliComputed;
+
+      // (a) Manual selection
+      const man = await runCaptured(async () => {
+        const list = [
+          multi4d,
+          { name: 'multi_dwi.json', mimeType: 'application/json', buffer: Buffer.from(multiJsonText) },
+          ...(withAdc ? [adc3d] : []),
+        ];
+        await page.locator('#imageInput').setInputFiles(list);
+        await expect(page.locator('#runButton')).toBeEnabled();
+        await page.locator('#runButton').click();
+      });
+
+      // (b) Folder drop via shared drop handler
+      const drop = await runCaptured(async () => {
+        await page.evaluate(({ d, j, a }) => {
+          const list = [
+            new File([new Uint8Array(d)], 'multi_dwi.nii'),
+            new File([j], 'multi_dwi.json', { type: 'application/json' }),
+            ...(a ? [new File([new Uint8Array(a)], 'adc.nii')] : []),
+          ];
+          const child = (f) => ({ name: f.name, isFile: true, isDirectory: false, file: (done) => done(f) });
+          const dir = {
+            name: 'sessionA',
+            isFile: false,
+            isDirectory: true,
+            createReader: () => {
+              let first = true;
+              return { readEntries: (done) => { const out = first ? list.map(child) : []; first = false; done(out); } };
+            },
+          };
+          const ev = new Event('drop', { bubbles: true, cancelable: true });
+          Object.defineProperty(ev, 'dataTransfer', { value: { types: ['Files'], items: [{ kind: 'file', webkitGetAsEntry: () => dir }], files: [] } });
+          window.dispatchEvent(ev);
+        }, { d: Array.from(multi4d.buffer), j: multiJsonText, a: withAdc ? Array.from(adc3d.buffer) : null });
+        await expect(page.locator('#statusText')).toContainText(/Loaded \d+ files/);
+        await page.locator('#runButton').click();
+      });
+
+      // (c) Automation
+      const auto = await runCaptured(async () => {
+        await page.evaluate(async ({ d, j, a }) => {
+          await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
+          await window.neurodeskAutomation.adopt('dwi-json', [new File([j], 'multi_dwi.json', { type: 'application/json' })]);
+          if (a) await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
+          await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
+        }, { d: Array.from(multi4d.buffer), j: multiJsonText, a: withAdc ? Array.from(adc3d.buffer) : null });
+      });
+
+      for (const [label, res] of [['manual', man], ['folder-drop', drop], ['automation', auto]]) {
+        expect(Array.from(res.applied.prep.dwi.voxels), `${label} withAdc=${withAdc} dwi`).toEqual(Array.from(cliRef.prep.dwi.voxels));
+        expect(Array.from(res.applied.prep.adc.voxels), `${label} withAdc=${withAdc} adc`).toEqual(Array.from(cliRef.prep.adc.voxels));
+        expect(res.applied.adcInfo, `${label} withAdc=${withAdc} adcInfo`).toEqual(cliRef.adcInfo);
+      }
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('empty MNI mask report shows the shared false-detection notice without [object Object]', async ({ page }) => {
