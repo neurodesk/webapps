@@ -221,8 +221,9 @@ export class ComputeClient {
       if (signal?.aborted) throw error;
       if (error instanceof ComputeError && error.status) throw error;
     }
-    if (!done) done = await this.#pollTransfer(id, handlers, signal);
-    return done;
+    // Events omit identifiers and verification evidence. A retry may already
+    // have started by the time the authoritative snapshot arrives.
+    return this.#pollTransfer(id, handlers, signal, done?.sequence);
   }
 
   async #streamTransfer(id, handlers, signal) {
@@ -267,12 +268,21 @@ export class ComputeClient {
     return dispatch();
   }
 
-  async #pollTransfer(id, handlers, signal) {
-    let lastSequence = -1;
+  async #pollTransfer(id, handlers, signal, lastSequence = -1) {
+    let failures = 0;
     const terminal = new Set(['ready', 'paused', 'accepted', 'partial', 'cancelled', 'failed', 'unknown']);
     while (true) {
       signal?.throwIfAborted();
-      const snapshot = await this.dicomTransfer(id, { signal });
+      let snapshot;
+      try {
+        snapshot = await this.dicomTransfer(id, { signal });
+        failures = 0;
+      } catch (error) {
+        const transient = error instanceof TypeError || [408, 429, 500, 502, 503, 504].includes(error.status);
+        if (signal?.aborted || !transient || ++failures > 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 200 * failures));
+        continue;
+      }
       if (snapshot.sequence !== lastSequence) {
         lastSequence = snapshot.sequence;
         handlers.onState?.(snapshot);
