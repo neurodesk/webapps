@@ -275,14 +275,17 @@ function cropIndex(src, dst) {
 export async function inspectDefaceResult(inputBytes, outputBytes, methodName = DEFAULT_METHOD) {
   const warnings = [];
   const method = METHODS[methodName];
-  const unchecked = () => method?.engine === 'allineate' || method?.robustfov
+  // MindGrab masks everything outside the brain and optional border. The
+  // registration thresholds below apply only to allineate face removal.
+  const checkTissue = method?.engine === 'allineate';
+  const unchecked = () => checkTissue
     ? { warnings: [...warnings, 'The result could not be checked automatically. Look at the face area before you share this image.'] }
     : { warnings };
   let src;
   let dst;
   try {
     src = await readFirstVolume(inputBytes);
-    dst = await readFirstVolume(outputBytes);
+    if (checkTissue) dst = await readFirstVolume(outputBytes);
   } catch {
     return unchecked();
   }
@@ -292,14 +295,13 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
     warnings.push('Input header has no anatomical orientation (qform and sform are 0); verify that only facial features were removed and brain tissue is intact.');
   }
 
-  const sameShape = dst && src.dims.every((size, axis) => size === dst.dims[axis]);
-  if (method?.robustfov && sameShape && src.sformCode > 0 && dst.sformCode > 0) {
+  if (!checkTissue) return { warnings };
+  if (!src.canReadVoxels || !dst?.canReadVoxels) return unchecked();
+  const sameShape = src.dims.every((size, axis) => size === dst.dims[axis]);
+  if (method.robustfov && sameShape && src.sformCode > 0 && dst.sformCode > 0) {
     const unchanged = src.mm === dst.mm && src.sform.every((row, r) => row.every((v, c) => v === dst.sform[r][c]));
     if (!unchanged && !cropIndex(src, dst)) return unchecked();
   }
-  // MindGrab on the original grid keeps its orientation-only check.
-  if (method?.engine !== 'allineate' && (!method?.robustfov || sameShape)) return { warnings };
-  if (!src.canReadVoxels || !dst?.canReadVoxels) return unchecked();
   if (!sameShape && !method.robustfov) return unchecked();
   const sourceIndex = sameShape ? (i) => i : cropIndex(src, dst);
   if (!sourceIndex) return unchecked();
