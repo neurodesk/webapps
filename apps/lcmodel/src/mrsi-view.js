@@ -1224,17 +1224,14 @@ export function createMrsiViewer(host, {
   // -------------------------------------------------------------------------
 
   function handleSelectionChangeForSpectralMap() {
-    bandAbort?.abort();
-    bandAbort = null;
-    const activeSpectral = state.metabolite === "__spectral__";
     const req = state.spectralMapRequest;
-    state.spectralMap = null;
-    spectralActions.hidden = true;
-    if (activeSpectral && req) {
+    if (!req) return;
+    if (state.metabolite === "__spectral__") {
+      state.spectralMap = null;
+      spectralActions.hidden = true;
       void buildSpectralMap(req.kind, req, { selectOnFinish: false });
-    } else if (req) {
-      state.spectralMapRequest = null;
-      populateMapChoices();
+    } else {
+      clearSpectralMap();
     }
   }
 
@@ -1348,6 +1345,9 @@ export function createMrsiViewer(host, {
         drawMap();
         onStatus(`Spectral map failed: ${err.message}`, true);
       }
+    } finally {
+      // A superseded read can finish after its replacement has started.
+      if (bandAbort === ctrl) bandAbort = null;
     }
   }
 
@@ -1644,8 +1644,13 @@ export function createMrsiViewer(host, {
   }
 
   function clearSpectralMap() {
-    bandAbort?.abort();
-    bandAbort = null;
+    if (bandAbort) {
+      bandAbort.abort();
+      bandAbort = null;
+      onStatus("Spectral map cancelled");
+    } else if (state.spectralMap) {
+      onStatus("Spectral map cleared");
+    }
     state.spectralMap = null;
     state.spectralMapRequest = null;
     spectralActions.hidden = true;
@@ -1759,13 +1764,6 @@ export function createMrsiViewer(host, {
       referenceGeometry: state.referenceGeometry,
       indexBase: idxBase,
     });
-    bandAbort?.abort();
-    bandAbort = null;
-    state.spectralMap = null;
-    state.spectralMapRequest = null;
-    spectralActions.hidden = true;
-    inspector.setBand(null);
-    if (state.metabolite === "__spectral__") state.metabolite = "";
     state.result = rebuilt;
     if (state.grid) {
       state.grid.dims = rebuilt.dims;
@@ -1786,7 +1784,7 @@ export function createMrsiViewer(host, {
     reslicedAnatCache = null;
     nvLoadedKey = null;
     refreshGeometryCapabilities();
-    populateMapChoices();
+    clearSpectralMap();
     if (state.roiMask) void recomputeRoi();
     if (state.b0Map) {
       const cov = auditB0Coverage(state.b0Map);

@@ -82,6 +82,46 @@ function makeComplexNifti({ dims = [2, 2, 1], nt = 32, nCoils = 1, nucleus = "2H
   return Buffer.from(u8);
 }
 
+test("voxel plot controls follow drawable traces across incomplete and missing .coord voxels", async ({ page }) => {
+  await page.goto("/");
+  const full = makeCoordText({ naa: 12 });
+  const truncated = full.slice(0, full.indexOf(" NY points of the fit"));
+  const coord = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+  await page.locator("#dataInput").setInputFiles([
+    coord("x1_y1_z1.coord", full),
+    coord("x2_y1_z1.coord", truncated),
+    coord("x1_y2_z1.coord", full),
+  ]);
+  const viewer = page.locator("#mrsiView");
+  const canvas = viewer.locator("#mrsiCanvas");
+  await canvas.press("ArrowLeft");
+  await canvas.press("ArrowUp");
+  await viewer.getByText("Plot options & figure export").click();
+  const trace = (name) => viewer.getByRole("checkbox", { name, exact: true });
+  await trace("Fit").uncheck();
+  await expect(trace("Residual")).toBeChecked();
+
+  await canvas.press("ArrowRight");
+  await expect(trace("Fit")).toHaveCount(0);
+  await expect(trace("Residual")).toHaveCount(0);
+  await expect(trace("Data")).toBeChecked();
+  const baseline = viewer.locator("#mrsiVoxelPlot polyline.lcm-background");
+  // An absent baseline is a horizontal zero line with a zero-height SVG box.
+  const heights = await baseline.evaluate((line) => Array.from(line.points, (point) => point.y));
+  expect(heights).toHaveLength(6);
+  expect(new Set(heights).size).toBe(1);
+  await trace("Baseline").uncheck();
+  await expect(baseline).toHaveCount(0);
+
+  await canvas.press("ArrowDown");
+  await expect(trace("Data")).toHaveCount(0);
+  await expect(trace("Baseline")).toHaveCount(0);
+  await canvas.press("ArrowLeft");
+  await expect(trace("Fit")).toBeVisible();
+  await expect(trace("Fit")).not.toBeChecked();
+  await expect(trace("Residual")).toBeChecked();
+});
+
 test("MRSI .coord grid supports multi-criterion QC, ROI mask, profiles, compare, and figure exports", async ({ page }) => {
   await page.goto("/");
   const coordFiles = [
@@ -260,6 +300,7 @@ test("geometry changes discard pending and completed B0 spectral maps on lazy gr
   await expect(clear).toBeVisible();
   await page.getByRole("button", { name: "Clear B0" }).click();
   await expect(clear).toBeHidden();
+  await expect(page.locator("#statusText")).toHaveText("Spectral map cleared");
 
   // An uncorrected map is independent of both the field and the affine.
   await plot.press("ArrowRight");
@@ -304,6 +345,8 @@ for (const change of ["clear B0", "replace geometry"]) {
     await expect(shift).toBeHidden();
     await expect(plot.locator("svg").first()).toBeVisible();
     await startPendingPointMap(page, plot);
+    const status = page.locator("#statusText");
+    await expect(status).toHaveText("Computing spectral map…");
     if (change === "clear B0") {
       await page.getByRole("button", { name: "Clear B0" }).click();
     } else {
@@ -314,5 +357,6 @@ for (const change of ["clear B0", "replace geometry"]) {
     expect(await page.evaluate(() => window.mapSignal.aborted)).toBe(true);
     await page.evaluate(() => window.resumeVoxelRead());
     await expect(page.locator('option[value="__spectral__"]')).toHaveCount(0);
+    await expect(status).toHaveText(change === "clear B0" ? "Spectral map cancelled" : "Grid geometry loaded from new.nii");
   });
 }
