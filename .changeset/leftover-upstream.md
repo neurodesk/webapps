@@ -3,4 +3,4 @@
 "brainchomp": patch
 ---
 
-Warn that the CAMRI example overstates brain and region volumes and rebuild future mouse examples at the original physical scale.
+Correct the scale of the CAMRI mouse example in Brainchomp and Rodent Atlas. The previous example made the brain and its regions appear too large.

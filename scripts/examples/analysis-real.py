@@ -163,10 +163,6 @@ def camri_head(scan):
 
 
 def camri():
-    download(CAMRI, {
-        "source": f"https://s3.amazonaws.com/openneuro.org/ds002868/sub-012/ses-1/anat/{CAMRI}?versionId=HLWQMA0lnfp_ZW71SaK3uEHFv66XrT3X",
-        "sha256": "001177969d266c102c9c70f827329eceb7ca6ced5b1b67b5024a7a5bed8397f6",
-    })
     head = camri_head(nib.load(src / CAMRI))
     save(CAMRI_HEAD, np.asarray(head.dataobj), head)
     cli = Path(__file__).resolve().parents[2] / "packages/brainchomp/bin/brainchomp.js"
@@ -245,14 +241,13 @@ if __name__ == "__main__":
     src, out = work / "src", work / "assets"
     for folder in (src, out):
         folder.mkdir(parents=True, exist_ok=True)
+    sources = json.loads(Path(__file__).with_name("analysis-sources.json").read_text())
     if args.camri:
+        download(CAMRI, sources[CAMRI])
         camri()
     else:
-        sources = json.loads(Path(__file__).with_name("analysis-sources.json").read_text())
-        # The inventory still includes the oversized demo. Start with the acquisition instead.
         for name, info in sources.items():
-            if name != "brainchomp_" + CAMRI_HEAD:
-                download(name, info)
+            download(name, info)
         for step in [prostate, perfusion, echoes, functional, regional, camri, mouse, microscopy, measurements]:
             print(step.__name__, flush=True)
             step()

@@ -15,7 +15,7 @@ test('workspace opens with rodent examples, disabled run/reorient, and shared ba
   await expect(page.locator('#runButton')).toBeDisabled();
   await expect(page.locator('#reorientButton')).toBeDisabled();
   await expect(page.locator('select[data-neurodesk-example] option[value="rodent-mri"]')).toHaveCount(1);
-  await expect(page.locator('select[data-neurodesk-example] option[value="camri-mouse-t2w"]')).toHaveText(/CAMRI.*not to scale/i);
+  await expect(page.locator('select[data-neurodesk-example] option[value="camri-mouse-t2w"]')).toHaveCount(1);
 });
 
 test('example download failure permits retry', async ({ page }) => {

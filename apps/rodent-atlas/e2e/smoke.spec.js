@@ -8,12 +8,6 @@ import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
 
-test("the enlarged CAMRI example warns about scale before selection", async ({ page }) => {
-  await page.goto("./");
-  const option = page.locator('nd-example-selector option[value="camri-ccf"]');
-  await expect(option).toHaveText(/CAMRI.*not to scale/i);
-});
-
 test("app boots", async ({ page }) => {
   await page.goto("./");
   await expect(page.locator("#viewer")).toBeVisible();
