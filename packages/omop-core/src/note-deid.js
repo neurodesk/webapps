@@ -365,12 +365,19 @@ const FOLLOWING_CREDENTIAL_RE = new RegExp(
 // A bare Name field can belong to a medication, allergy, lab or device.
 // Inspect only adjacent lines, with bounded lookaround even on long notes.
 const PRODUCT_FIELD_RE = /^(?:(?:medications?|meds|drugs?|allerg(?:y|ies)|tests?|labs?|devices?)\s*:?$|(?:dose|dosage|route|frequency|strength|reaction|result|model|manufacturer|serial number|units?)\s*:)/i;
-const PRODUCT_NAMES = new Set([
-  'aspirin', 'lipitor', 'medtronic', 'metformin', 'penicillin', 'tylenol', 'ventolin', 'warfarin',
-]);
+// Selected endings from WHO's 2024 INN Stem Book, parts II and IV
+// (https://www.who.int/publications/i/item/9789240099388). Require at least
+// three letters before a stem, and five before the short, ambiguous -vir.
+export const GENERIC_DRUG_NAME_RE = /^[a-z]{3,}(?:pril|sartan|olol|vastatin|prazole|conazole|nidazole|bendazole|cillin|cycline|mycin|oxacin|xaban|platin|mab|tinib|gliptin|glutide|formin|semide|thiazide|tizide|parin|triptan|[a-z]{2}vir)$/i;
+
+// Preserve previously supported standalone fields for two older drugs and
+// four drug/device brands. Their endings would be unsafe as general rules.
+const NON_STEM_PRODUCTS = new Set(['aspirin', 'warfarin', 'lipitor', 'medtronic', 'tylenol', 'ventolin']);
 
 function isProductName(text, labelStart, nameEnd, token) {
-  if (PRODUCT_NAMES.has(token.toLowerCase())) return true;
+  const low = token.toLowerCase();
+  if (COMMON_GIVEN_NAMES.has(low)) return false;
+  if (GENERIC_DRUG_NAME_RE.test(token) || NON_STEM_PRODUCTS.has(low)) return true;
   const before = text.slice(Math.max(0, labelStart - 128), labelStart).trimEnd().split('\n').at(-1);
   const after = text.slice(nameEnd, nameEnd + 128).split('\n', 2)[1] ?? '';
   return PRODUCT_FIELD_RE.test(before.trim()) || PRODUCT_FIELD_RE.test(after.trim());
@@ -824,7 +831,7 @@ const PHI_TEXT_RULES = [
         'i',
       );
       const CALENDAR_DATE_ONLY_RE = /^(?:(?:19|20|21|22)\d{2}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])[-/.](?:(?:19|20|21|22)\d{2}|\d{2})|(?:1[3-9]|2\d|3[01])[-/.](?:0?[1-9]|1[0-2])[-/.](?:(?:19|20|21|22)\d{2}|\d{2}))$/;
-      const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:cells?|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|steps?|metres?|meters?|feet|ft|yards?|yds?|laps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*\/[a-zA-Z]*[lL]\b/i;
+      const LABELED_PHONE_UNIT_AFTER_RE = /^[ \t]*(?:cells?|n\u00b7?m|ml|ul|µl|mg|mcg|ug|g|l|m|cm|mm|kg|lb|bpm|mmhg|%|units?|iu|meq|mmol|cc|dl|pages?|reps?|steps?|metres?|meters?|feet|ft|yards?|yds?|laps?|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|wks?|weeks?|mos?|months?|yrs?|years?|weekdays?)\b|^[ \t]*\/[a-zA-Z]*[lL]\b/i;
       const SECOND_PHONE_SEP_RE = /^(?:[/,][ \t]*|[ \t]+(?:[/,][ \t]*|(?:or|and)[ \t]+)?)/i;
 
       const matchLabeledNationalAt = (startPos, isStrongColon, { requireZeroNine = false } = {}) => {
@@ -1645,7 +1652,7 @@ const PHI_TEXT_RULES = [
           if (needsPersonEvidence && !hasCredPersonEvidence) {
             // Allow an unlisted pair only in a signature position. Avoid
             // interpreting a place followed by the state abbreviation as MD.
-            const signature = !comma && !tok1 && !tok4 && !segment.slice(0, nm.index).trim()
+            const signature = !comma && !tok1 && !tok4 && /(?:^|\.)[ \t]*$/.test(segment.slice(0, nm.index))
               && /^(?:[ \t]*$|[ \t]*[\r\n,;.])/.test(afterCred);
             if ((!signature && !seenBy) || placeEnding.test(segment)) continue;
           }

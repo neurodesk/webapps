@@ -6,6 +6,7 @@ import {
   CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE,
   COMMON_GIVEN_NAMES,
   COMMON_SURNAMES,
+  GENERIC_DRUG_NAME_RE,
   extractSafeNoteYear,
   runNoteDeidAudit,
   scrubClinicalNoteText,
@@ -1406,6 +1407,7 @@ test('note-deid recognizes unlisted names before MD and surnames before clinicia
     ['Priya Natarajan MD', 'Priya Natarajan'],
     ['Seen by Priya Natarajan MD today', 'Priya Natarajan'],
     ['Tendai Moyo MD', 'Tendai Moyo'],
+    ['Reviewed. Aroha Ngata MD', 'Aroha Ngata'],
     ['P N MD', 'P N'],
     ['Smith, RN', 'Smith'],
     ['Smith, DO', 'Smith'],
@@ -1417,6 +1419,7 @@ test('note-deid recognizes unlisted names before MD and surnames before clinicia
   }
   for (const text of [
     'Chest Pain MD notified', 'Heart Failure MD clinic', 'Silver Spring MD',
+    'Reviewed. Silver Spring MD', 'Reviewed. Heart Failure MD',
     'Lasix MD notified', 'Blood Pressure MD', 'Morphine Sulfate MD',
     'Transferred from Silver Spring MD', 'Fever, RN', 'Aspirin, DO not give',
   ]) {
@@ -1463,7 +1466,30 @@ test('note-deid recognizes home and office phones and extensions while preservin
   for (const text of [
     'H: 175 cm', 'W: 70 kg', 'Home: 2 hours', 'Office: 0900-1700 weekdays',
     'Knee extension: 120 degrees', 'Extension: 0-120', 'Beeper 0800-1700',
+    'Knee extension 1300 Nm', 'Elbow extension 1234 N·m',
   ]) {
     assert.equal(scrubClinicalNoteText(text).scrubbed, text);
   }
+});
+
+test('note-deid drug stems do not match any bundled given name or surname', () => {
+  const names = [...COMMON_GIVEN_NAMES, ...COMMON_SURNAMES];
+  assert.deepEqual(names.filter(name => GENERIC_DRUG_NAME_RE.test(name)), []);
+});
+
+test('note-deid preserves generic drug names in standalone Name fields without exempting short name lookalikes', () => {
+  for (const drug of [
+    'Lisinopril', 'Omeprazole', 'Amoxicillin', 'Apixaban', 'Cisplatin', 'Pembrolizumab',
+    'Ramipril', 'Valsartan', 'Metoprolol', 'Atorvastatin', 'Fluconazole', 'Doxycycline',
+    'Azithromycin', 'Ciprofloxacin', 'Rivaroxaban', 'Carboplatin', 'Adalimumab', 'Imatinib',
+    'Sitagliptin', 'Semaglutide', 'Metformin', 'Furosemide', 'Hydrochlorothiazide',
+    'Enoxaparin', 'Sumatriptan', 'Ritonavir',
+  ]) {
+    const field = 'Name: ' + drug;
+    assert.equal(scrubClinicalNoteText(field).scrubbed, field);
+  }
+  for (const name of ['Zopril', 'Tavir', 'Naban', 'Vandreni', 'Velkaro']) {
+    assert.equal(scrubClinicalNoteText('Name: ' + name).scrubbed, 'Name: [REDACTED_NAME]', name);
+  }
+  assert.equal(scrubClinicalNoteText('Patient Name: Vandrapril').scrubbed, 'Patient Name: [REDACTED_NAME]');
 });
