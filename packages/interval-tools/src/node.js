@@ -78,9 +78,9 @@ export async function runIntervalTools({
   }
 
   // Empty BED/GFF3 tracks are valid interval sets (e.g., subtracting an empty Track B returns Track A).
-  const fileA = await readInputAsFile(trackA, { label: "Track A", allowEmpty: true, lazy: false });
+  const fileA = await readInputAsFile(trackA, { label: "Track A", allowEmpty: true, lazy: true });
   const fileB = trackB
-    ? await readInputAsFile(trackB, { label: "Track B / genome file", allowEmpty: needsB, lazy: false })
+    ? await readInputAsFile(trackB, { label: "Track B / genome file", allowEmpty: needsB, lazy: true })
     : null;
 
   const claim = await claimOutputDirectory(outputDir);

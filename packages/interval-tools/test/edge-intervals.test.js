@@ -1,9 +1,33 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import fs, { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { runIntervalTools } from "../src/node.js";
+
+test("interval CLI streams both tracks without a whole-file read", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "interval-stream-"));
+  const trackA = join(work, "first.bed");
+  const trackB = join(work, "second.bed");
+  try {
+    await writeFile(trackA, "chr1\t0\t50\n");
+    await writeFile(trackB, "chr1\t30\t60\n");
+    const readFile = fs.readFile;
+    t.mock.method(fs, "readFile", (path, ...args) => {
+      if (path === trackA || path === trackB) throw new Error("Buffered an entire interval track");
+      return readFile(path, ...args);
+    });
+    syncBuiltinESMExports();
+    const result = await runIntervalTools({ trackA, trackB, outputDir: join(work, "out") });
+    assert.equal(result.summary.totalResultBp, 20);
+    assert.equal(result.summary.unionBp, 60);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await rm(work, { recursive: true, force: true });
+  }
+});
 
 test("CLI runIntervalTools handles R scientific-notation BED and chr-prefix mismatches", async () => {
   const work = await mkdtemp(join(tmpdir(), "interval-tools-edge-"));
