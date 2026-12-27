@@ -256,14 +256,16 @@ export function assessAffine(log) {
     if (!/Affine \(physical space\)/.test(lines[i])) continue;
     const rows = [];
     for (let r = 1; r <= 3 && i + r < lines.length; r += 1) {
-      const nums = lines[i + r].match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi);
+      const nums = lines[i + r].match(/-?(?:\d+(?:\.\d+)?(?:e[+-]?\d+)?|\b(?:nan|inf(?:inity)?)\b)/gi);
       if (nums && nums.length >= 3) rows.push(nums.map(Number));
     }
     if (rows.length !== 3) continue;
+    if (!rows.every((row) => row.slice(0, 4).every(Number.isFinite))) {
+      return { rotationDeg: null, warning: 'Warning: the registration produced a non-finite affine. Check the input images and alignment.' };
+    }
     // The trace formula requires a rotation. For A = U S Vᵀ, the polar factor U Vᵀ
     // removes both stretch and shear. A reflection has no proper polar rotation.
     const linear = rows.map((row) => row.slice(0, 3));
-    if (!linear.flat().every(Number.isFinite)) continue;
     const affine = new Matrix(linear);
     const svd = new SingularValueDecomposition(affine);
     const det = determinant(affine);

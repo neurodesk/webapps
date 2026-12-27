@@ -78,6 +78,15 @@ test("N4 bounds a compressed series by its header while allowing more than one k
   await assert.rejects(inflateNifti(gzipSync(oversized)), /exceeds.*bytes/i);
 });
 
+test("N4 bounds float32 data by datatype even when bitpix disagrees", async () => {
+  const raw = syntheticNifti({ dims: [16, 16, 16], gzip: false });
+  for (const bitpix of [0, 8, 64]) {
+    raw.writeInt16LE(bitpix, 72);
+    assert.deepEqual(await inflateNifti(gzipSync(raw), raw.length), new Uint8Array(raw));
+    await assert.rejects(inflateNifti(gzipSync(raw.subarray(0, -1))), /truncated/i);
+  }
+});
+
 test("N4 checks gzip integrity and accepts a volume exactly at the decoded limit", async () => {
   const raw = syntheticNifti({ gzip: false });
   const gzip = gzipSync(raw);

@@ -26,14 +26,17 @@ export async function inflateNifti(bytes, maxVolumeBytes = MAX_KERNEL_BYTES) {
   // by its declared payload, allowing up to 64 KiB of trailing file padding.
   const header = await decodeNiftiBuffer(bytes, { maxBytes: 348 });
   if (!isValidNifti1(header)) throw new Error("Expected a NIfTI-1 image. Check the file or convert it first.");
-  const { dims, nx, ny, nz, bitpix, voxOffset } = parseNiftiHeader(header);
+  const { dims, nx, ny, nz, datatype, bitpix, voxOffset } = parseNiftiHeader(header);
+  // Use the same stride as readNiftiFrames even if the redundant bitpix field is stale.
+  // Keep the declared width for other types passed directly to ITK.
+  const stride = { 2: 1, 4: 2, 8: 4, 16: 4, 64: 8, 256: 1, 512: 2, 768: 4 }[datatype] ?? bitpix / 8;
   const offset = Math.ceil(voxOffset);
-  if (dims[0] < 1 || dims[0] > 7 || nx < 1 || ny < 1 || nz < 1 || ![8, 16, 32, 64].includes(bitpix)) {
+  if (dims[0] < 1 || dims[0] > 7 || nx < 1 || ny < 1 || nz < 1 || ![1, 2, 4, 8].includes(stride)) {
     throw new Error("Invalid NIfTI dimensions or voxel size. Check the image header.");
   }
   let frames = 1;
   for (let d = 4; d <= dims[0]; d++) frames *= Math.max(1, dims[d]);
-  const volumeBytes = nx * ny * nz * (bitpix / 8);
+  const volumeBytes = nx * ny * nz * stride;
   const declaredBytes = offset + volumeBytes * frames;
   const paddedBytes = declaredBytes + TRAILING_PADDING_BYTES;
   if (offset < 348 || !Number.isSafeInteger(paddedBytes)) {

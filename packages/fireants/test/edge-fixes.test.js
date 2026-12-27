@@ -135,7 +135,7 @@ test('FireANTs replaces finite-signal NaNs with 0 and a notice while refusing co
   );
 });
 
-test('FireANTs retries mirrored and collapsed final affines and warns if the retry fails too', () => {
+test('FireANTs retries mirrored, collapsed and non-finite final affines and warns if the retry fails too', () => {
   const identity = 'Affine (physical space):\n1 0 0 0\n0 1 0 0\n0 0 1 0';
   const good = assessAffine(identity);
   assert.equal(good.warning, null);
@@ -144,6 +144,8 @@ test('FireANTs retries mirrored and collapsed final affines and warns if the ret
     ['-1.05 0.1 0 0\n0.02 0.97 0.03 0\n0 0 1.02 0', /mirrored/i],
     ['-1 0 0 0\n0 -1 0 0\n0 0 -1 0', /mirrored/i],
     ['1 0 0 0\n0 1 0 0\n0 0 0 0', /collapsed/i],
+    ['nan nan nan nan\n0 1 0 0\n0 0 1 0', /non-finite/i],
+    ['1 0 0 -inf\n0 1 0 0\n0 0 1 0', /non-finite/i],
   ]) {
     const log = identity + '\nAffine (physical space):\n' + rows;
     const bad = assessAffine(log);
