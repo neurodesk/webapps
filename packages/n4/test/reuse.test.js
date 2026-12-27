@@ -72,9 +72,9 @@ test("N4 bounds a compressed series by its header while allowing more than one k
   series.writeInt16LE(2, 48);
   assert.deepEqual(await inflateNifti(gzipSync(series), volume.length), new Uint8Array(series));
   await assert.rejects(inflateNifti(gzipSync(series.subarray(0, -1))), /truncated/i);
-  const padded = Buffer.concat([series, Buffer.alloc(16)]);
+  const padded = Buffer.concat([series, Buffer.alloc(16 * 1024)]);
   assert.deepEqual(await inflateNifti(gzipSync(padded), volume.length), new Uint8Array(padded));
-  const oversized = Buffer.concat([series, Buffer.alloc(8192)]);
+  const oversized = Buffer.concat([series, Buffer.alloc(128 * 1024)]);
   await assert.rejects(inflateNifti(gzipSync(oversized)), /exceeds.*bytes/i);
 });
 

@@ -18,12 +18,12 @@ export function n4Arguments({ input, weight, corrected, bias, shrink, bspline, c
 }
 
 const MAX_KERNEL_BYTES = 2 ** 31 - 1;
-const TRAILING_PADDING_BYTES = 4096;
+const TRAILING_PADDING_BYTES = 64 * 1024;
 
 export async function inflateNifti(bytes, maxVolumeBytes = MAX_KERNEL_BYTES) {
   if (!isGzipped(bytes)) return new Uint8Array(bytes);
   // Only the 3D reference and weight enter the kernel. Bound a diffusion series
-  // by its declared payload, allowing one 4 KiB page of trailing file padding.
+  // by its declared payload, allowing up to 64 KiB of trailing file padding.
   const header = await decodeNiftiBuffer(bytes, { maxBytes: 348 });
   if (!isValidNifti1(header)) throw new Error("Expected a NIfTI-1 image. Check the file or convert it first.");
   const { dims, nx, ny, nz, bitpix, voxOffset } = parseNiftiHeader(header);
