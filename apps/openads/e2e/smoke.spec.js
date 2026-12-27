@@ -462,7 +462,7 @@ test('b-value UI requires known b-value, uses visible fields as single source of
       input.files = dt.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
       const dwiSel = document.getElementById('dwiSelect');
-      await until(() => Array.from(dwiSel.options).some((o) => o.text === 'slow_dwi.nii'), 'the image list');
+      await until(() => !dwiSel.disabled && Array.from(dwiSel.options).some((o) => o.text === 'slow_dwi.nii'), 'the image list');
 
       // Case A: delayed read finishes after user types before Run.
       const slowOpt = Array.from(dwiSel.options).find((o) => o.text === 'slow_dwi.nii');
