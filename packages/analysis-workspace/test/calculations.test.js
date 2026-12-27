@@ -74,7 +74,10 @@ test("region intensity statistics skip NaN without shrinking the label", () => {
   assert.deepEqual([first.mean, first.sd, first.min, first.max], [4, 2, 2, 6]);
   assert.deepEqual([first.n, first.nanCount, first.indices.length, first.mm3], [2, 1, 3, 3]);
   assert.deepEqual([second.mean, second.nanCount], [10, 0]);
-  assert.throws(() => regionsOf({ ...grid, data: [2, 4, 6, NaN] }, mask), /No eligible samples/);
+  const [valid, empty] = regionsOf({ ...grid, data: [2, 4, 6, NaN] }, mask);
+  assert.equal(valid.mean, 4);
+  assert.deepEqual([empty.n, empty.nanCount, empty.mm3], [0, 1, 1]);
+  assert.deepEqual([empty.mean, empty.sd, empty.sampleSd, empty.min, empty.max], [null, null, null, null, null]);
 });
 
 test("an unfinished units warning cannot leak a filename into the run record", () => {

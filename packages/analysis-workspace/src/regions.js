@@ -21,7 +21,9 @@ export function regionsOf(grid, mask) {
   const size = voxelSize(grid);
   return ids.map((id) => {
     const indices = byId.get(id);
-    const stats = moments(samples(grid, indices));
+    const stats = indices.some((i) => !Number.isNaN(grid.data[i]))
+      ? moments(samples(grid, indices))
+      : { n: 0, mean: null, sd: null, sampleSd: null, min: null, max: null };
     return { id, indices, ...stats, nanCount: indices.length - stats.n, mm3: size * indices.length };
   });
 }
