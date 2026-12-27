@@ -8,6 +8,7 @@ in the source tree).
 
 web/js/vendor/niivue.js is an esbuild bundle of @niivue/niivue 0.69.0,
 BSD-2-Clause, Copyright (c) 2021, Niivue (https://github.com/niivue/niivue).
+The local bundle includes a fix for the last signed 64-bit voxel.
 esbuild drops licence comments, so the notices are here. The bundle includes
 these NiiVue dependencies:
 - fflate, MIT, Copyright (c) 2023 Arjun Barrett
