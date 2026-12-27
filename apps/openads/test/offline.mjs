@@ -8,6 +8,11 @@ export async function verifyOffline(page, { download }) {
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60_000 });
   await page.locator('#runButton').click();
   await expect(page.locator('#reportView')).toContainText('Automatic Radiological Report', { timeout: 120_000 });
+  await expect(page.locator('#resultLimitationNotice')).toBeVisible();
+  await expect(page.locator('#resultLimitationNotice')).toHaveText(
+    'Healthy brains can show false stroke detections, and small, brainstem or skull-base lesions can be missed. Check the masks against the original images. An empty mask does not exclude acute stroke. Research use only, not for diagnosis.',
+  );
+  await expect(page.locator('#reportView')).not.toContainText('[object Object]');
   await expect(page.locator('#reportView')).toContainText('103.99 mL');
   const result = await download('#resultList .nd-volume-toggle[data-stage="stroke_mni"] .nd-download-btn');
   assert.equal(result.filename, 'sub-02e8eb42_stroke-mask_space-MNI152.nii.gz');

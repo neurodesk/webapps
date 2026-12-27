@@ -11,14 +11,37 @@ import {
   createExampleSelector,
   bindInfoTooltips,
   ProgressManager,
+  showFieldError,
+  clearFieldError,
 } from '@neurodesk/webapp-components/ui';
 import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
 import { createElement } from '@neurodesk/webapp-components/core';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
 import { readImageFiles } from '@neurodesk/runtime-support/dcm2niix-client';
 import { registerAppAutomation, createNiivueAdapter, runAbortable } from '@neurodesk/webapp-components/automation';
-import { projectSubjectOntoCohort, cohortSummaryCsv } from '@neurodesk/openads';
-import { APP, ROLES, assignRoles, detectMode, inferSubjectId } from './config.js';
+import {
+  OPENADS_LIMITATION_NOTICE,
+  loadNiftiNtBytes,
+  planDwiAdcSelection,
+  projectSubjectOntoCohort,
+  readSidecarBValues,
+  summarize4DBvalShells,
+  cohortSummaryCsv,
+} from '@neurodesk/openads';
+import {
+  APP,
+  ROLES,
+  assignRoles,
+  detectMode,
+  filePath,
+  findSidecarMatchForRole,
+  inferSubjectId,
+  isBvalFileName,
+  isBvecFileName,
+  isEligibleForRole,
+  matchSidecar,
+  matchSidecarIndex,
+} from './config.js';
 import { renderReportView } from './report.js';
 import examples from '../examples.json';
 
@@ -124,11 +147,18 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 let files = [];
 let assigned = Object.fromEntries(ROLES.map(({ role }) => [role, null]));
 let inputGeneration = 0;
+let bValueGeneration = 0;
+let highTouchedGen = -1;
+let lowTouchedGen = -1;
 let outputs = {};
 let lastResult = null;
 let job = null;
+let bValueState = { nt: 1, hasPerVolBvals: false, highSource: null, lowSource: null, dwiSidecars: null, b0Sidecars: null, highError: null, lowError: null };
+let bValueResolution = Promise.resolve();
 const view = { baseKey: null, overlayKey: null };
 const rememberedAssignments = new WeakMap();
+const BVALUE_ROLES = new Set(['dwi', 'adc', 'b0', 'bval', 'dwi-json']);
+const SIDECAR_ROLES = new Set(['bval', 'dwi-json', 'pwi-json']);
 
 function sameFileSet(a, b) {
   if (a.length !== b.length) return false;
@@ -170,14 +200,30 @@ for (const { role, label, name } of ROLES) {
   const select = createElement('select', { id: `${role}Select`, 'aria-label': name });
   select.addEventListener('change', () => {
     const idx = select.value === '' ? null : Number(select.value);
+    let affectsBValue = BVALUE_ROLES.has(role);
     for (const other of Object.keys(assigned)) {
-      if (other !== role && idx !== null && assigned[other] === idx) assigned[other] = null;
+      if (other !== role && idx !== null && assigned[other] === idx) {
+        assigned[other] = null;
+        if (BVALUE_ROLES.has(other)) affectsBValue = true;
+      }
     }
     assigned[role] = idx;
+    if (role === 'dwi') {
+      assigned.bval = matchSidecarIndex(files, idx, '.bval');
+      assigned['dwi-json'] = matchSidecarIndex(files, idx, '.json');
+    } else if (role === 'pwi') {
+      assigned['pwi-json'] = matchSidecarIndex(files, idx, '.json');
+    }
     inputGeneration += 1;
     rememberCurrentAssignment();
     renderInputs();
     clearResults();
+    if (affectsBValue) {
+      bValueGeneration += 1;
+      highTouchedGen = -1;
+      lowTouchedGen = -1;
+      bValueResolution = resolveBValueFields(bValueGeneration);
+    }
     void show();
   });
   selects[role] = select;
@@ -285,12 +331,23 @@ function status(message, error = false) {
   log.log(message, error ? 'error' : 'info');
 }
 
+function needsBValueFields() {
+  if (assigned.dwi === null) return false;
+  if (assigned.adc === null) return true;
+  return bValueState.nt > 1 && !bValueState.hasPerVolBvals;
+}
+
 function refreshControls() {
   const busy = job !== null;
   const plan = detectMode(assigned);
+  const needsBValue = needsBValueFields();
   exampleControl.setDisabled(busy);
   $('imageInput').disabled = busy;
   for (const select of Object.values(selects)) select.disabled = busy;
+  $('bValueFields').hidden = !needsBValue;
+  $('b0Value').closest('.nd-field').hidden = assigned.adc !== null;
+  $('bValue').disabled = busy;
+  $('b0Value').disabled = busy;
   $('runSyn').disabled = busy;
   $('runShap').disabled = busy;
   $('threshold').disabled = busy;
@@ -300,6 +357,294 @@ function refreshControls() {
   $('modeHint').textContent = plan.label;
   $('runButton').disabled = busy || !plan.ready;
 }
+
+function setHintText(el, text) {
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function buildCurrentEnteredArgs() {
+  const highEntered = highTouchedGen === bValueGeneration || bValueState.highSource === 'example';
+  const lowEntered = lowTouchedGen === bValueGeneration || bValueState.lowSource === 'example';
+  const rawHigh = $('bValue').value.trim();
+  const rawLow = $('b0Value').value.trim();
+  return {
+    highEntered,
+    lowEntered,
+    enteredBHigh: highEntered ? (rawHigh || null) : null,
+    enteredBHighSource: highEntered ? (bValueState.highSource || 'entered') : 'entered',
+    enteredBLow: lowEntered ? (rawLow !== '' ? rawLow : null) : null,
+    enteredBLowSource: lowEntered ? (bValueState.lowSource || 'entered') : 'entered',
+  };
+}
+
+function updateBValueDisplay() {
+  if (!needsBValueFields()) {
+    setHintText($('bValueSource'), '');
+    setHintText($('b0ValueSource'), '');
+    setHintText($('bValueHint'), '');
+    return;
+  }
+  const hasAdc = assigned.adc !== null;
+  setHintText($('bValueSource'), bValueState.highSource ? `Source: ${bValueState.highSource}` : '');
+  setHintText($('b0ValueSource'), !hasAdc && bValueState.lowSource ? `Source: ${bValueState.lowSource}` : '');
+
+  if (bValueState.nt > 1) {
+    try {
+      const entered = buildCurrentEnteredArgs();
+      const plan = planDwiAdcSelection({
+        nt: bValueState.nt,
+        hasSeparateB0: assigned.b0 !== null,
+        hasSuppliedAdc: hasAdc,
+        dwiSidecars: bValueState.dwiSidecars,
+        b0Sidecars: bValueState.b0Sidecars,
+        enteredBHigh: entered.enteredBHigh,
+        enteredBHighSource: entered.enteredBHighSource,
+        enteredBLow: entered.enteredBLow,
+        enteredBLowSource: entered.enteredBLowSource,
+        context: 'browser',
+      });
+      if (plan.shells?.length === 2) {
+        setHintText($('bValueHint'), `4D shells used: b=${plan.shells[0]}, b=${plan.shells[1]} (Δb=${plan.deltaB} s/mm²)`);
+        return;
+      }
+      if (plan.shells?.length === 1) {
+        setHintText($('bValueHint'), `4D shell used: b=${plan.shells[0]} (low-b from b0, Δb=${plan.deltaB} s/mm²)`);
+        return;
+      }
+      if (plan.frameSelection === 'first-low-rest-high') {
+        const suffix = plan.deltaB != null ? `Δb=${plan.deltaB} s/mm²` : 'supplied ADC';
+        setHintText($('bValueHint'), `4D without .bval: volume 1 = low-b, rest = high-b (${suffix})`);
+        return;
+      }
+      if (plan.frameSelection === 'all-high-separate-b0') {
+        const suffix = plan.deltaB != null ? `Δb=${plan.deltaB} s/mm²` : 'supplied ADC';
+        setHintText($('bValueHint'), `4D without .bval: all volumes = high-b (${suffix})`);
+        return;
+      }
+    } catch {
+      // Fall through to generic prompt when inputs are incomplete or invalid.
+    }
+  }
+  if (!bValueState.highError && $('bValue').value.trim() === '') {
+    setHintText(
+      $('bValueHint'),
+      hasAdc
+        ? '4D without .bval: enter DWI b-value, add .bval/.json, or load 3D DWI.'
+        : 'Enter DWI b-value (s/mm²) or add a matching .bval/.json.',
+    );
+    return;
+  }
+  setHintText($('bValueHint'), '');
+}
+
+function collectSidecarDescriptors() {
+  const b0File = assigned.b0 !== null ? files[assigned.b0] : null;
+  const dwiBvalFile = assigned.bval !== null ? files[assigned.bval] : null;
+  const dwiJsonFile = assigned['dwi-json'] !== null ? files[assigned['dwi-json']] : null;
+  const dwiBvalMatch = dwiBvalFile ? null : matchSidecar(files, assigned.dwi, '.bval');
+  const dwiJsonMatch = dwiJsonFile ? null : matchSidecar(files, assigned.dwi, '.json');
+  const dwiAmbiguous = dwiBvalMatch?.reason || dwiJsonMatch?.reason || null;
+  const b0BvalMatch = b0File ? findSidecarMatchForRole(files, assigned, 'b0', '.bval') : null;
+  const b0JsonMatch = b0File ? findSidecarMatchForRole(files, assigned, 'b0', '.json') : null;
+  const b0Ambiguous = b0BvalMatch?.reason || b0JsonMatch?.reason || null;
+  return {
+    dwiBvalFile,
+    dwiJsonFile,
+    dwiAmbiguous,
+    b0BvalFile: b0BvalMatch?.file ?? null,
+    b0JsonFile: b0JsonMatch?.file ?? null,
+    b0Ambiguous,
+  };
+}
+
+async function resolveBValueFields(expectedGen = bValueGeneration, preset = null) {
+  bValueState = { nt: 1, hasPerVolBvals: false, highSource: null, lowSource: null, dwiSidecars: null, b0Sidecars: null, highError: null, lowError: null };
+  $('bValue').value = '';
+  $('b0Value').value = '';
+  clearFieldError($('bValue'));
+  clearFieldError($('b0Value'));
+  refreshControls();
+  updateBValueDisplay();
+
+  if (assigned.dwi === null) return;
+
+  const dwiFile = files[assigned.dwi];
+  const b0File = assigned.b0 !== null ? files[assigned.b0] : null;
+  const hasAdc = assigned.adc !== null;
+  const sc = collectSidecarDescriptors();
+
+  let nt = 1;
+  try {
+    nt = await loadNiftiNtBytes(new Uint8Array(await dwiFile.arrayBuffer()));
+  } catch {
+    nt = 1;
+  }
+  if (expectedGen !== bValueGeneration) return;
+  if (hasAdc && nt === 1) {
+    refreshControls();
+    updateBValueDisplay();
+    return;
+  }
+
+  const [bvalText, dwiJsonText, b0BvalText, b0JsonText] = await Promise.all([
+    sc.dwiBvalFile ? sc.dwiBvalFile.text() : Promise.resolve(null),
+    sc.dwiJsonFile ? sc.dwiJsonFile.text() : Promise.resolve(null),
+    !hasAdc && sc.b0BvalFile ? sc.b0BvalFile.text() : Promise.resolve(null),
+    !hasAdc && sc.b0JsonFile ? sc.b0JsonFile.text() : Promise.resolve(null),
+  ]);
+  if (expectedGen !== bValueGeneration) return;
+
+  const dwiSidecars = {
+    bvalText,
+    bvalName: sc.dwiBvalFile?.name ?? null,
+    jsonText: dwiJsonText,
+    jsonName: sc.dwiJsonFile?.name ?? null,
+    ambiguousMessage: sc.dwiAmbiguous,
+  };
+  const b0Sidecars = b0File
+    ? {
+        bvalText: b0BvalText,
+        bvalName: sc.b0BvalFile?.name ?? null,
+        jsonText: b0JsonText,
+        jsonName: sc.b0JsonFile?.name ?? null,
+        ambiguousMessage: sc.b0Ambiguous,
+      }
+    : null;
+
+  bValueState.nt = nt;
+  bValueState.dwiSidecars = dwiSidecars;
+  bValueState.b0Sidecars = b0Sidecars;
+
+  if (hasAdc) {
+    let hasPerVolBvals = false;
+    try {
+      if (dwiSidecars.ambiguousMessage) throw new Error(dwiSidecars.ambiguousMessage);
+      const res = readSidecarBValues({
+        nt,
+        bvalText,
+        bvalName: dwiSidecars.bvalName,
+        jsonText: dwiJsonText,
+        jsonName: dwiSidecars.jsonName,
+        roleLabel: 'DWI',
+        context: 'browser',
+      });
+      hasPerVolBvals = Boolean(res);
+    } catch (err) {
+      if (highTouchedGen !== expectedGen) {
+        bValueState.highError = err.message;
+        showFieldError($('bValue'), err.message);
+      }
+    }
+    bValueState.hasPerVolBvals = hasPerVolBvals;
+    refreshControls();
+    updateBValueDisplay();
+    return;
+  }
+
+  let highVal = null;
+  let highSource = null;
+  let lowVal = null;
+  let lowSource = null;
+  let highError = null;
+  let lowError = null;
+
+  try {
+    if (dwiSidecars.ambiguousMessage) throw new Error(dwiSidecars.ambiguousMessage);
+    const res = readSidecarBValues({
+      nt,
+      bvalText,
+      bvalName: dwiSidecars.bvalName,
+      jsonText: dwiJsonText,
+      jsonName: dwiSidecars.jsonName,
+      roleLabel: 'DWI',
+      context: 'browser',
+    });
+    if (res) {
+      if (nt > 1) {
+        const info = summarize4DBvalShells(res.values);
+        highVal = Math.round(info.highB * 100) / 100;
+        highSource = res.source;
+        if (!b0File && info.lowB != null) {
+          lowVal = Math.round(info.lowB * 100) / 100;
+          lowSource = res.source;
+        }
+      } else {
+        if (!(res.values[0] > 0)) {
+          throw new Error(`Invalid DWI b-value (${res.values[0]}) in ${res.source}; expected a positive number in s/mm². Enter the DWI b-value in the input panel, or supply an ADC image.`);
+        }
+        highVal = res.values[0];
+        highSource = res.source;
+      }
+    }
+  } catch (err) {
+    highError = err.message;
+  }
+
+  if (b0File) {
+    try {
+      if (b0Sidecars.ambiguousMessage) throw new Error(b0Sidecars.ambiguousMessage);
+      const b0Res = readSidecarBValues({
+        nt: 1,
+        bvalText: b0BvalText,
+        bvalName: b0Sidecars.bvalName,
+        jsonText: b0JsonText,
+        jsonName: b0Sidecars.jsonName,
+        roleLabel: 'b0',
+        context: 'browser',
+      });
+      lowVal = b0Res ? b0Res.values[0] : 0;
+      lowSource = b0Res ? b0Res.source : 'assumed 0';
+    } catch (err) {
+      lowError = err.message;
+    }
+  } else if (nt > 1 && lowVal == null && !highError) {
+    lowVal = 0;
+    lowSource = 'assumed 0';
+  }
+
+  if (preset?.bValue != null && highVal == null && !highError) {
+    highVal = preset.bValue;
+    highSource = 'example';
+  }
+  if (preset?.b0Value != null && !lowError && (lowVal == null || lowSource === 'assumed 0')) {
+    lowVal = preset.b0Value;
+    lowSource = 'example';
+  }
+
+  // Typing wins: never overwrite a field the user (or automation) edited while this async read was in flight.
+  if (highTouchedGen !== expectedGen) {
+    bValueState.highSource = highSource;
+    bValueState.highError = highError;
+    $('bValue').value = highVal != null ? String(highVal) : '';
+    if (highError) showFieldError($('bValue'), highError);
+    else clearFieldError($('bValue'));
+  }
+  if (lowTouchedGen !== expectedGen) {
+    bValueState.lowSource = lowSource;
+    bValueState.lowError = lowError;
+    $('b0Value').value = lowVal != null ? String(lowVal) : '';
+    if (lowError) showFieldError($('b0Value'), lowError);
+    else clearFieldError($('b0Value'));
+  }
+  updateBValueDisplay();
+}
+
+$('bValue').addEventListener('input', () => {
+  highTouchedGen = bValueGeneration;
+  bValueState.highError = null;
+  bValueState.highSource = $('bValue').value.trim() !== '' ? 'entered' : null;
+  clearFieldError($('bValue'));
+  updateBValueDisplay();
+});
+
+$('b0Value').addEventListener('input', () => {
+  lowTouchedGen = bValueGeneration;
+  bValueState.lowError = null;
+  bValueState.lowSource = $('b0Value').value.trim() !== '' ? 'entered' : null;
+  clearFieldError($('b0Value'));
+  updateBValueDisplay();
+});
 
 function syncInputFiles(list) {
   $('imageInput').dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: list } }));
@@ -353,10 +698,13 @@ function end(current, message, { success = true, error = false, value } = {}) {
 function renderInputs() {
   for (const { role } of ROLES) {
     const select = selects[role];
-    select.replaceChildren(
-      createElement('option', { value: '', text: 'None' }),
-      ...files.map((f, idx) => createElement('option', { value: String(idx), text: f.name })),
-    );
+    const eligible = [];
+    files.forEach((f, idx) => {
+      if (isEligibleForRole(f.name, role) || assigned[role] === idx) {
+        eligible.push(createElement('option', { value: String(idx), text: filePath(f) }));
+      }
+    });
+    select.replaceChildren(createElement('option', { value: '', text: 'None' }), ...eligible);
     select.value = assigned[role] === null ? '' : String(assigned[role]);
   }
   $('sequenceFields').hidden = files.length === 0;
@@ -367,7 +715,7 @@ function renderInputs() {
 function buildInputOutputs() {
   const next = {};
   for (const { role, label } of ROLES) {
-    if (role === 'pwi-json' || role === 'bval') continue;
+    if (role === 'pwi-json' || role === 'dwi-json' || role === 'bval') continue;
     const idx = assigned[role];
     if (idx === null) continue;
     next[`input_${role}`] = {
@@ -392,6 +740,8 @@ function clearResults() {
   lastResult = null;
   $('summaryMetrics').hidden = true;
   $('summaryMetrics').replaceChildren();
+  $('resultLimitationNotice').hidden = true;
+  $('resultLimitationNotice').textContent = '';
   renderReportView($('reportView'), null);
   rebuildInputOutputs();
   if (activeViewTab === 'report') {
@@ -493,7 +843,7 @@ toolbar.control('overlayOpacity').addEventListener('input', (event) => {
   }
 });
 
-async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null, restoredRoleByFile = null) {
+async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null, restoredRoleByFile = null, presetBValues = null) {
   const list = Array.from((await incoming) || []);
   if (!list.length) return inputGeneration;
   const current = begin('loading', 'Reading input files…', signal);
@@ -504,9 +854,22 @@ async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null
     }
   };
   try {
-    const isSidecar = (f) => /\.(json|bval)$/i.test(f.name);
-    const sidecarFiles = list.filter(isSidecar);
-    const imageCandidates = list.filter((f) => !isSidecar(f));
+    const explicitSidecars = [];
+    const sidecarFiles = [];
+    const imageCandidates = [];
+    for (const f of list) {
+      const explicitRole = explicitRoleByFile instanceof Map ? explicitRoleByFile.get(f) : null;
+      if (explicitRole) {
+        if (SIDECAR_ROLES.has(explicitRole)) explicitSidecars.push(f);
+        else imageCandidates.push(f);
+      } else if (isBvecFileName(f.name)) {
+        // Ignore .bvec / bvecs when dropped without an explicit role.
+      } else if (isBvalFileName(f.name) || /\.json$/i.test(f.name)) {
+        sidecarFiles.push(f);
+      } else {
+        imageCandidates.push(f);
+      }
+    }
     const converted = [];
     if (imageCandidates.length) {
       const niftiOnly = imageCandidates.every((f) => /\.nii(\.gz)?$/i.test(f.name));
@@ -519,7 +882,9 @@ async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null
       }
     }
     assertStillCurrent();
-    const all = [...converted, ...sidecarFiles];
+    const all = [...converted, ...explicitSidecars, ...sidecarFiles].filter(
+      (f) => (explicitRoleByFile instanceof Map && explicitRoleByFile.has(f)) || !isBvecFileName(f.name),
+    );
     if (!all.length) throw new Error('No supported NIfTI, DICOM, JSON or bval files found.');
     const explicitRoles = {};
     if (explicitRoleByFile instanceof Map) {
@@ -527,6 +892,11 @@ async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null
         const role = explicitRoleByFile.get(file);
         if (role) explicitRoles[role] = idx;
       });
+      for (const [file, role] of explicitRoleByFile.entries()) {
+        if (SIDECAR_ROLES.has(role) && !(role in explicitRoles)) {
+          throw new Error(`Could not load file "${file.name}" for role "${role}".`);
+        }
+      }
     }
     files = all;
     if (restoredRoleByFile instanceof Map) {
@@ -542,6 +912,12 @@ async function loadInputFiles(incoming, explicitRoleByFile = null, signal = null
     syncInputFiles(files);
     renderInputs();
     clearResults();
+    bValueGeneration += 1;
+    highTouchedGen = -1;
+    lowTouchedGen = -1;
+    bValueResolution = resolveBValueFields(bValueGeneration, presetBValues);
+    await bValueResolution;
+    assertStillCurrent();
     end(current, `Loaded ${files.length} file${files.length === 1 ? '' : 's'}.`);
     try {
       await show();
@@ -564,13 +940,14 @@ const exampleControl = createExampleSelector({
   onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const fetched = await fetchFiles();
     assertCurrent();
+    $('imageInput').value = '';
     const roleByName = new Map(example.files.map(({ name, role }) => [name, role]));
     const explicitRoleByFile = new Map();
     for (const file of fetched) {
       const role = roleByName.get(file.name);
       if (role) explicitRoleByFile.set(file, role);
     }
-    await loadInputFiles(fetched, explicitRoleByFile, signal);
+    await loadInputFiles(fetched, explicitRoleByFile, signal, null, example.parameters || null);
     assertCurrent();
   },
 });
@@ -605,25 +982,79 @@ function parseThreshold(raw, fallback) {
   return Number.isFinite(value) && value >= 0 && value <= 1 ? value : fallback;
 }
 
-function runAnalysis(options = {}, signal = null, expectedGeneration = null) {
+async function runAnalysis(options = {}, signal = null, expectedGeneration = null) {
+  const startBValGen = bValueGeneration;
+  await bValueResolution;
   if (expectedGeneration !== null && inputGeneration !== expectedGeneration) {
-    return Promise.reject(new DOMException('Inputs were replaced before analysis started.', 'AbortError'));
+    throw new DOMException('Inputs were replaced before analysis started.', 'AbortError');
+  }
+  if (bValueGeneration !== startBValGen) {
+    throw new DOMException('Inputs were changed before analysis started.', 'AbortError');
   }
   const plan = detectMode(assigned);
   if (!plan.ready) {
     status('Load DWI + b0/ADC or an MNI152 lesion mask first.', true);
-    return Promise.reject(new Error('Inputs incomplete.'));
+    throw new Error('Inputs incomplete.');
   }
   const runSyn = options.runSyn ?? $('runSyn').checked;
   const runShap = options.runShap ?? $('runShap').checked;
   const threshold = parseThreshold(options.threshold ?? $('threshold').value, 0.5);
   const pwiThreshold = parseThreshold(options.pwiThreshold ?? $('pwiThreshold').value, 0.49);
   const cohortK = Math.max(10, Math.min(250, parseInt(options.cohortK ?? $('cohortK').value, 10) || 50));
-  const subjectId = inferSubjectId(files);
+  const subjectId = inferSubjectId(files, assigned);
 
   const selectedFiles = {};
   for (const { role } of ROLES) {
     if (assigned[role] !== null) selectedFiles[role] = files[assigned[role]];
+  }
+  const sc = collectSidecarDescriptors();
+  if (sc.b0BvalFile) selectedFiles['b0-bval'] = sc.b0BvalFile;
+  if (sc.b0JsonFile) selectedFiles['b0-json'] = sc.b0JsonFile;
+
+  let adcPlanArgs = null;
+  if (plan.mode !== 'mni-report') {
+    const failField = (el, msg) => {
+      if (el) showFieldError(el, msg);
+      status(msg, true);
+      throw new Error(msg);
+    };
+    const entered = buildCurrentEnteredArgs();
+    const hasAdc = assigned.adc !== null;
+    if (!hasAdc) {
+      if (entered.highEntered && $('bValue').value.trim() === '') {
+        failField($('bValue'), 'Cannot compute ADC from DWI and b0 without a known diffusion b-value. Enter the DWI b-value (and low b-value if non-zero) in the input panel, or supply an ADC image.');
+      }
+      if (entered.lowEntered && $('b0Value').value.trim() === '') {
+        failField($('b0Value'), 'Invalid low b-value (); expected a non-negative number in s/mm². Enter the low b-value (0 if b0) in the input panel, or supply an ADC image.');
+      }
+    }
+    try {
+      planDwiAdcSelection({
+        nt: bValueState.nt,
+        hasSeparateB0: Boolean(selectedFiles.b0),
+        hasSuppliedAdc: hasAdc,
+        dwiSidecars: bValueState.dwiSidecars,
+        b0Sidecars: bValueState.b0Sidecars,
+        enteredBHigh: entered.enteredBHigh,
+        enteredBHighSource: entered.enteredBHighSource,
+        enteredBLow: entered.enteredBLow,
+        enteredBLowSource: entered.enteredBLowSource,
+        context: 'browser',
+      });
+    } catch (err) {
+      const targetField = !hasAdc && bValueState.lowError && !entered.lowEntered
+        ? $('b0Value')
+        : (needsBValueFields() ? $('bValue') : null);
+      failField(targetField, err.message);
+    }
+    adcPlanArgs = {
+      enteredBHigh: entered.enteredBHigh,
+      enteredBHighSource: entered.enteredBHighSource,
+      enteredBLow: entered.enteredBLow,
+      enteredBLowSource: entered.enteredBLowSource,
+      dwiAmbiguousMessage: sc.dwiAmbiguous,
+      b0AmbiguousMessage: sc.b0Ambiguous,
+    };
   }
 
   let current;
@@ -704,8 +1135,15 @@ function runAnalysis(options = {}, signal = null, expectedGeneration = null) {
           }),
         );
 
+        const notices = reporting.notices?.length ? reporting.notices : [OPENADS_LIMITATION_NOTICE];
+        const limitation = $('resultLimitationNotice');
+        limitation.textContent = notices.join(' ');
+        limitation.hidden = false;
+        for (const notice of notices) log.log(`Notice: ${notice}`, 'info');
+
         renderReportView($('reportView'), {
           ...reporting,
+          notices,
           defaultK: cohortK,
           downloads,
         });
@@ -741,6 +1179,8 @@ function runAnalysis(options = {}, signal = null, expectedGeneration = null) {
               aspectsScore: reporting.report.aspectsScore,
               hydrocephalus: reporting.hydrocephalus?.predict ?? null,
               mismatchVolumeMl: reporting.mismatch?.mismatchVolumeMl ?? null,
+              ...(reporting.adcInfo ? { adc: reporting.adcInfo } : {}),
+              notices,
             },
           },
         });
@@ -759,6 +1199,7 @@ function runAnalysis(options = {}, signal = null, expectedGeneration = null) {
       mode: plan.mode,
       subjectId,
       files: selectedFiles,
+      adcPlanArgs,
       runSyn,
       runShap,
       threshold,
@@ -787,6 +1228,7 @@ automation = registerAppAutomation({
   operations: {
     analyze: async ({ inputs, parameters, signal }) => {
       exampleControl.cancel();
+      $('imageInput').value = '';
       const incoming = [];
       const explicitRoleByFile = new Map();
       for (const { role } of ROLES) {
@@ -802,6 +1244,21 @@ automation = registerAppAutomation({
       if (generation !== inputGeneration) {
         throw new DOMException('Inputs were replaced before analysis started.', 'AbortError');
       }
+      if (parameters?.bValue !== undefined) {
+        highTouchedGen = bValueGeneration;
+        $('bValue').value = String(parameters.bValue);
+        bValueState.highSource = 'entered';
+        bValueState.highError = null;
+        clearFieldError($('bValue'));
+      }
+      if (parameters?.b0Value !== undefined) {
+        lowTouchedGen = bValueGeneration;
+        $('b0Value').value = String(parameters.b0Value);
+        bValueState.lowSource = 'entered';
+        bValueState.lowError = null;
+        clearFieldError($('b0Value'));
+      }
+      updateBValueDisplay();
       if (parameters?.runSyn !== undefined) $('runSyn').checked = Boolean(parameters.runSyn);
       if (parameters?.runShap !== undefined) $('runShap').checked = Boolean(parameters.runShap);
       if (parameters?.threshold !== undefined) $('threshold').value = String(parameters.threshold);

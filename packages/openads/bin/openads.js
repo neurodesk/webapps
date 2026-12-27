@@ -6,15 +6,19 @@ import { checkInstallation, defaultCacheDir, downloadModels, runOpenAds } from '
 const USAGE = `OpenADS ${packageJson.version} — Acute stroke DWI segmentation, ASPECTS/JHU-ICBM reporting & StrokeView
 
 Usage:
-  openads <dwi.nii.gz> <output_dir> [--b0 FILE] [--adc FILE] [--bval FILE] [options]
+  openads <dwi.nii.gz> <output_dir> [--b0 FILE --b-value NUM] [--adc FILE] [--bval FILE] [options]
   openads <output_dir> --mask <mni_lesion.nii.gz> [--adc MNI_ADC] [--brainmask MNI_MASK] [options]
   openads download-models [--cache-dir DIR]
   openads self-check [--cache-dir DIR]
 
 Options:
-  --b0 <file>         Native b0 volume (used to compute ADC if --adc is omitted)
-  --adc <file>        Native or MNI152 ADC volume
-  --bval <file>       FSL .bval sidecar for 4D DWI
+  --b0 <file>         Native low-b/b0 volume (used to compute ADC if --adc is omitted)
+  --adc <file>        Native or MNI152 ADC volume (no b-value required)
+  --bval <file>       FSL .bval sidecar for 3D or 4D DWI (auto-discovered next to DWI if present)
+  --dwi-json <file>   BIDS JSON sidecar for DWI (auto-discovered next to DWI if present)
+  --b0-json <file>    BIDS JSON sidecar for low-b/b0 volume (auto-discovered next to b0 if present)
+  --b-value <num>     High-b DWI b-value in s/mm^2 when computing ADC without a sidecar
+  --b0-value <num>    Low-b image b-value in s/mm^2 when non-zero (assumed 0 for separate --b0 if omitted)
   --mask <file>       Pre-registered MNI152 (182x218x182) stroke lesion mask
   --brainmask <file>  Pre-registered MNI152 brain mask (paired with --mask)
   --syn               Run nonlinear ANTs SyN warp after affine MNI152 registration
@@ -56,6 +60,10 @@ async function main() {
       b0: { type: 'string' },
       adc: { type: 'string' },
       bval: { type: 'string' },
+      'dwi-json': { type: 'string' },
+      'b0-json': { type: 'string' },
+      'b-value': { type: 'string' },
+      'b0-value': { type: 'string' },
       mask: { type: 'string' },
       brainmask: { type: 'string' },
       syn: { type: 'boolean', default: false },
@@ -100,12 +108,30 @@ async function main() {
     throw new Error('--threshold must be between 0 and 1');
   }
   const cohortK = values['cohort-k'] !== undefined ? parsePositiveInt(values['cohort-k'], '--cohort-k') : 50;
+  let bValue = null;
+  if (values['b-value'] !== undefined) {
+    bValue = Number(values['b-value']);
+    if (!Number.isFinite(bValue) || bValue <= 0) {
+      throw new Error('--b-value must be a positive number in s/mm^2');
+    }
+  }
+  let b0Value = null;
+  if (values['b0-value'] !== undefined) {
+    b0Value = Number(values['b0-value']);
+    if (!Number.isFinite(b0Value) || b0Value < 0) {
+      throw new Error('--b0-value must be a non-negative number in s/mm^2');
+    }
+  }
 
   const res = await runOpenAds({
     dwi,
     b0: values.b0 ?? null,
     adc: values.adc ?? null,
     bval: values.bval ?? null,
+    dwiJson: values['dwi-json'] ?? null,
+    b0Json: values['b0-json'] ?? null,
+    bValue,
+    b0Value,
     mask: values.mask ?? null,
     brainmask: values.brainmask ?? null,
     outputDir,
@@ -120,6 +146,9 @@ async function main() {
     onProgress: (m) => process.stderr.write(`${m}\n`),
   });
   process.stdout.write(`${res.outputDir}\n`);
+  for (const notice of res.summary.notices ?? []) {
+    process.stdout.write(`Notice: ${notice}\n`);
+  }
 }
 
 main().catch((error) => {

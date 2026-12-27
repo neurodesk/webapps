@@ -8,21 +8,65 @@ export const ROLES = [
   { role: 'adc', label: 'ADC', name: 'Apparent Diffusion Coefficient (ADC)' },
   { role: 'b0', label: 'b0', name: 'b0 diffusion image' },
   { role: 'bval', label: 'DWI bval', name: 'DWI b-values (.bval)' },
+  { role: 'dwi-json', label: 'DWI JSON', name: 'DWI BIDS JSON sidecar' },
   { role: 'pwi', label: 'PWI (4D)', name: '4D Perfusion-weighted MRI (PWI)' },
   { role: 'pwi-json', label: 'PWI JSON', name: 'PWI BIDS JSON sidecar' },
   { role: 'mask', label: 'MNI lesion mask', name: 'Pre-registered MNI152 stroke mask' },
   { role: 'brainmask', label: 'MNI brain mask', name: 'Pre-registered MNI152 brain mask' },
 ];
 
-function stripExtension(name) {
-  return String(name || '')
-    .toLowerCase()
-    .replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$/i, '');
+export function stripExtension(name) {
+  return String(name || '').replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$|\.bvec$/i, '');
+}
+
+export function filePath(file) {
+  return String(file?.webkitRelativePath || file?._webkitRelativePath || file?.name || '');
+}
+
+export function fileDirAndStem(file) {
+  const norm = filePath(file).replace(/\\/g, '/').replace(/^\/+/, '');
+  const slash = norm.lastIndexOf('/');
+  const dir = slash >= 0 ? norm.slice(0, slash) : '';
+  const base = slash >= 0 ? norm.slice(slash + 1) : norm;
+  return { dir, stem: stripExtension(base) };
+}
+
+function baseName(name) {
+  const norm = String(name || '').replace(/\\/g, '/');
+  const slash = norm.lastIndexOf('/');
+  return slash >= 0 ? norm.slice(slash + 1) : norm;
+}
+
+export function isNiftiFileName(name) {
+  return /\.nii(\.gz)?$/i.test(baseName(name));
+}
+
+export function isBvalFileName(name) {
+  const base = baseName(name);
+  return /\.bval$/i.test(base) || /^bvals$/i.test(base);
+}
+
+export function isBvecFileName(name) {
+  const base = baseName(name);
+  return /\.bvec$/i.test(base) || /^bvecs$/i.test(base);
+}
+
+export function isMetadataFileName(name) {
+  return isBvalFileName(name) || isBvecFileName(name) || /\.json$/i.test(baseName(name));
+}
+
+export function isEligibleForRole(name, role) {
+  if (role === 'bval') return isBvalFileName(name);
+  if (role === 'dwi-json' || role === 'pwi-json') return /\.json$/i.test(baseName(name));
+  return isNiftiFileName(name);
 }
 
 export function classifyFileName(name) {
-  const lower = String(name || '').toLowerCase();
-  if (lower.endsWith('.bval')) {
+  const lower = baseName(name).toLowerCase();
+  if (isBvecFileName(lower)) {
+    return null;
+  }
+  if (isBvalFileName(lower)) {
     return 'bval';
   }
   if (lower.endsWith('.json')) {
@@ -32,6 +76,15 @@ export function classifyFileName(name) {
     ) {
       return 'pwi-json';
     }
+    if (
+      /(^|[_\-.])(dwi|trace)([_\-.]|$)/.test(lower)
+      && !/(^|[_\-.])(pwi|dsc|perf|perfusion|ttp|adc|b0|bzero|mask)([_\-.]|$)/.test(lower)
+    ) {
+      return 'dwi-json';
+    }
+    return null;
+  }
+  if (!isNiftiFileName(lower)) {
     return null;
   }
   if (/(^|[_\-.])(brain[-_]?mask|dwibrain[-_]?mask|pwibrain[-_]?mask)([_\-.]|$)/.test(lower)) {
@@ -58,6 +111,49 @@ export function classifyFileName(name) {
   return null;
 }
 
+export function matchSidecar(files, imageIndex, extension, used = null) {
+  if (imageIndex === null || imageIndex === undefined || !files[imageIndex]) {
+    return { index: null, file: null, ambiguous: false, reason: null };
+  }
+  const target = fileDirAndStem(files[imageIndex]);
+  const extLower = extension.toLowerCase();
+  const matches = [];
+  let sameStemImages = 0;
+  files.forEach((file, index) => {
+    const key = fileDirAndStem(file);
+    if (key.dir !== target.dir || key.stem !== target.stem) return;
+    const lower = baseName(file?.name || '').toLowerCase();
+    if (isNiftiFileName(lower)) sameStemImages += 1;
+    const extMatch = extLower === '.bval' ? isBvalFileName(lower) : lower.endsWith(extLower);
+    if (!used?.has(index) && extMatch) matches.push(index);
+  });
+  if (!matches.length) {
+    return { index: null, file: null, ambiguous: false, reason: null };
+  }
+  const label = target.dir ? `${target.dir}/${target.stem}` : target.stem;
+  if (sameStemImages > 1) {
+    return {
+      index: null,
+      file: null,
+      ambiguous: true,
+      reason: `Multiple images share "${label}"; cannot match ${extension} sidecar unambiguously. Enter the b-value in the input panel.`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      index: null,
+      file: null,
+      ambiguous: true,
+      reason: `Multiple ${extension} sidecars match "${label}". Enter the b-value in the input panel.`,
+    };
+  }
+  return { index: matches[0], file: files[matches[0]], ambiguous: false, reason: null };
+}
+
+export function matchSidecarIndex(files, imageIndex, extension, used = null) {
+  return matchSidecar(files, imageIndex, extension, used).index;
+}
+
 export function assignRoles(files, explicitRoles = {}) {
   const assigned = Object.fromEntries(ROLES.map(({ role }) => [role, null]));
   const used = new Set();
@@ -70,49 +166,33 @@ export function assignRoles(files, explicitRoles = {}) {
   files.forEach((file, index) => {
     if (used.has(index)) return;
     const role = classifyFileName(file.name);
-    if (role && role !== 'pwi-json' && role !== 'bval' && assigned[role] === null) {
+    if (role && role !== 'pwi-json' && role !== 'dwi-json' && role !== 'bval' && assigned[role] === null) {
       assigned[role] = index;
       used.add(index);
     }
   });
-  if (assigned.bval === null && assigned.dwi !== null) {
-    const dwiStem = stripExtension(files[assigned.dwi].name);
-    const bvalIndices = [];
-    files.forEach((file, index) => {
-      if (!used.has(index) && String(file.name || '').toLowerCase().endsWith('.bval')) {
-        bvalIndices.push(index);
-      }
-    });
-    const exactBvals = bvalIndices.filter((index) => stripExtension(files[index].name) === dwiStem);
-    if (exactBvals.length === 1) {
-      assigned.bval = exactBvals[0];
-      used.add(exactBvals[0]);
-    } else if (exactBvals.length === 0 && bvalIndices.length === 1) {
-      assigned.bval = bvalIndices[0];
-      used.add(bvalIndices[0]);
-    }
-  }
-  if (assigned['pwi-json'] === null && assigned.pwi !== null) {
-    const pwiStem = stripExtension(files[assigned.pwi].name);
-    const jsonIndices = [];
-    files.forEach((file, index) => {
-      if (!used.has(index) && String(file.name || '').toLowerCase().endsWith('.json')) {
-        jsonIndices.push(index);
-      }
-    });
-    const exactMatches = jsonIndices.filter((index) => stripExtension(files[index].name) === pwiStem);
-    if (exactMatches.length === 1) {
-      assigned['pwi-json'] = exactMatches[0];
-      used.add(exactMatches[0]);
-    } else if (exactMatches.length === 0) {
-      const pwiNamed = jsonIndices.filter((index) => classifyFileName(files[index].name) === 'pwi-json');
-      if (pwiNamed.length === 1) {
-        assigned['pwi-json'] = pwiNamed[0];
-        used.add(pwiNamed[0]);
+  for (const [sidecarRole, imageRole, ext] of [
+    ['bval', 'dwi', '.bval'],
+    ['dwi-json', 'dwi', '.json'],
+    ['pwi-json', 'pwi', '.json'],
+  ]) {
+    if (assigned[sidecarRole] === null && assigned[imageRole] !== null) {
+      const idx = matchSidecarIndex(files, assigned[imageRole], ext, used);
+      if (idx !== null) {
+        assigned[sidecarRole] = idx;
+        used.add(idx);
       }
     }
   }
   return assigned;
+}
+
+export function findSidecarMatchForRole(files, assigned, role, extension) {
+  return matchSidecar(files, assigned?.[role], extension);
+}
+
+export function findSidecarForRole(files, assigned, role, extension) {
+  return findSidecarMatchForRole(files, assigned, role, extension).file;
 }
 
 export function detectMode(assigned) {
@@ -157,13 +237,21 @@ export function detectMode(assigned) {
   };
 }
 
-export function inferSubjectId(files) {
-  for (const file of files) {
+export function inferSubjectId(files, assigned = null) {
+  const prioritized = [];
+  if (assigned) {
+    for (const role of ['dwi', 'mask', 'adc', 'b0', 'pwi']) {
+      const idx = assigned[role];
+      if (idx !== null && idx !== undefined && files[idx]) prioritized.push(files[idx]);
+    }
+  }
+  const ordered = prioritized.length ? prioritized : files;
+  for (const file of ordered) {
     const subMatch = file.name.match(/sub-[a-zA-Z0-9]+/);
     if (subMatch) return subMatch[0];
     const hexMatch = file.name.match(/^([0-9a-f]{6,12})_/i);
     if (hexMatch) return `sub-${hexMatch[1]}`;
   }
-  const first = files[0]?.name || 'subject';
+  const first = ordered[0]?.name || 'subject';
   return first.replace(/\.nii(\.gz)?$/i, '').replace(/\.json$/i, '') || 'subject';
 }
