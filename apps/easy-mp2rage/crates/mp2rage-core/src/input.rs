@@ -55,7 +55,28 @@ impl Mp2rageParams {
         if !(self.inv_eff > 0.0 && self.inv_eff <= 1.0) {
             return Err("Enter an inversion efficiency above 0 and at most 1.".into());
         }
-        Ok(())
+        // Match _timing_valid in mp2rage_t1/model.py, including exact fits.
+        let (ti1, ti2) = self.tis;
+        let (nz1, nz2) = self.nz;
+        let before = nz1 * self.flash_tr;
+        let between = (nz1 + nz2) * self.flash_tr;
+        let after = nz2 * self.flash_tr;
+        let conflict = if before > ti1 {
+            format!("NZ1 x TRFLASH = {before:.6} s exceeds TI1 = {ti1} s")
+        } else if between > ti2 - ti1 {
+            format!(
+                "(NZ1 + NZ2) x TRFLASH = {between:.6} s exceeds TI2 - TI1 = {:.6} s",
+                ti2 - ti1
+            )
+        } else if ti2 > self.tr - after {
+            format!(
+                "NZ2 x TRFLASH = {after:.6} s exceeds TR - TI2 = {:.6} s",
+                self.tr - ti2
+            )
+        } else {
+            return Ok(());
+        };
+        Err(format!("The MP2RAGE readouts do not fit the inversion times. {conflict}. Check NZ1, NZ2 and TRFLASH."))
     }
 }
 

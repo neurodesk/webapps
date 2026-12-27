@@ -70,15 +70,18 @@ test('direct WASM correction rejects ambiguous UNI and invalid timing without tr
   const sa = await readNifti(await readFile(SA));
   const mp = Float64Array.from(MP2RAGE.split(','), Number);
   const params = Float64Array.from(SA2RAGE.split(','), Number);
-  const correct = (data, sequence) => wasm.t1map_sa2rage(
+  const correct = (data, sequence, acquisition = mp) => wasm.t1map_sa2rage(
     data, inv2.data, sa.data,
     Uint32Array.from(uni.dims.slice(0, 3)), uni.affine,
     Uint32Array.from(sa.dims.slice(0, 3)), sa.affine,
-    mp, sequence, false,
+    acquisition, sequence, false,
   );
   assert.throws(() => correct(uni.data.map((v) => 0.5 + v / 1365), params), /Rescale UNI/);
   assert.throws(() => correct(uni.data, params.with(1, params[2])), /TD1 < TD2 < TR/);
   assert.throws(() => correct(uni.data, params.slice(0, 8)), /nine SA2RAGE/);
+  assert.throws(() => correct(uni.data, params, mp.with(5, 128)), /NZ1 x TRFLASH/);
+  assert.throws(() => correct(uni.data, params, mp.with(4, 60)), /no usable falling branch/);
+  assert.throws(() => correct(uni.data, params, mp.with(7, 0.0074).with(8, 0.002)), /no usable falling branch/);
   const result = correct(uni.data.map((v) => v / 4095 - 0.5), params);
   const t1 = result.t1;
   result.free();
@@ -682,4 +685,24 @@ test('refuses millisecond MP2RAGE/SA2RAGE parameters and swapped inversion times
   const swapped = run(['correct', '--uni', UNI, '--inv2', INV2, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', '5,2.5,0.7,4,5,88,88,0.0069,0.96', join(root, 'out-swap')]);
   assert.equal(swapped.status, 1);
   assert.match(swapped.stderr, /0 < TI1 < TI2 < TR/);
+});
+
+test('MP2RAGE readouts must fit before, between and after inversion times', async (t) => {
+  const root = await workspace(t);
+  for (const nz of [128, 240]) {
+    const params = [4.3, 0.84, 2.37, 5, 6, nz, nz, 0.0074, 0.96];
+    const message = validateMp2rageParams(params);
+    assert.match(message, /NZ1 x TRFLASH.*TI1 = 0\.84/);
+    assert.ok(message.includes((nz * 0.0074).toFixed(4)));
+    const result = run(['correct', '--uni', UNI, '--b1', B1, '--b1-type', 'tfl', '--mp2rage', params.join(','), join(root, String(nz))]);
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(message));
+  }
+  const mp = MP2RAGE.split(',').map(Number);
+  assert.match(validateMp2rageParams(mp.with(2, 2)), /TI2 - TI1/);
+  assert.match(validateMp2rageParams(mp.with(0, 3)), /NZ2 x TRFLASH/);
+  // Exact fits at all three boundaries and the pinned 7 T protocol.
+  assert.equal(validateMp2rageParams([3, 0.5, 2, 5, 6, 64, 128, 0.0078125, 0.96]), null);
+  assert.equal(validateMp2rageParams([6, 0.8, 2.7, 4, 5, 35, 72, 0.0067, 0.96]), null);
+  assert.equal(validateSa2rageParams([2.4, 0.15, 1.5, 6, 6, 32, 32, 0.005, 1.5]), null);
 });

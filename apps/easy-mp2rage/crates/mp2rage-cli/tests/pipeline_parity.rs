@@ -229,10 +229,16 @@ fn cli_rejects_unclear_uni_and_invalid_timing_before_writing() {
         (&input, false, &["--mp-tr", "4300"], "seconds"),
         (&input, true, &["--sa-trflash", "NaN"], "finite"),
         (&input, false, &["--mp-ti", "0.8"], "--mp-ti"),
+        (&input, false, &["--mp-nz", "128", "128", "--mp-trflash", "0.0074"], "NZ1 x TRFLASH"),
+        (&input, true, &["--mp-nz", "240", "240"], "NZ1 x TRFLASH"),
+        (&input, false, &["--mp-ti", "0.84", "2"], "TI2 - TI1"),
+        (&input, true, &["--mp-tr", "3"], "NZ2 x TRFLASH"),
+        (&input, false, &["--mp-fa", "5", "60"], "no usable falling branch"),
+        (&input, true, &["--inv-eff", "0.002", "--mp-trflash", "0.0074"], "no usable falling branch"),
     ] {
         let result = cli(file, &out, sa).args(args).output().unwrap();
         let error = String::from_utf8_lossy(&result.stderr);
-        assert!(!result.status.success() && error.contains(message), "expected {message}, got {error}");
+        assert!(matches!(result.status.code(), Some(1 | 2)) && error.contains(message), "expected {message}, got {error}");
         assert!(!out.exists());
     }
     std::fs::remove_dir_all(tmp).unwrap();

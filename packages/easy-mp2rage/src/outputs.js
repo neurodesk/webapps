@@ -295,7 +295,7 @@ export function formatSidecarSourceNote(presetKeys, fromSidecarCount, assumedKey
 /**
  * Validate the 9 MP2RAGE acquisition parameters `[TR, TI1, TI2, FA1, FA2, NZ1, NZ2, TRFLASH, invEff]`.
  * Catches millisecond unit mistakes (TR >= 20 s or TRFLASH >= 0.05 s) and swapped/non-increasing times
- * before the Rust/WASM lookup-table builder can trap or zero out the T1 map.
+ * and verifies the readouts fit the inversion times before building the T1 lookup table.
  */
 export function validateMp2rageParams(params) {
   if (!Array.isArray(params) && !(params instanceof Float64Array)) {
@@ -329,7 +329,21 @@ export function validateMp2rageParams(params) {
   if (inveff > 1) {
     return 'Inversion efficiency must not exceed 1.';
   }
-  return null;
+  // Match _timing_valid in mp2rage_t1/model.py and Mp2rageParams::validate in Rust.
+  const before = nz1 * trflash;
+  const between = (nz1 + nz2) * trflash;
+  const after = nz2 * trflash;
+  let conflict;
+  if (before > ti1) {
+    conflict = `NZ1 x TRFLASH = ${before.toFixed(6)} s exceeds TI1 = ${ti1} s`;
+  } else if (between > ti2 - ti1) {
+    conflict = `(NZ1 + NZ2) x TRFLASH = ${between.toFixed(6)} s exceeds TI2 - TI1 = ${(ti2 - ti1).toFixed(6)} s`;
+  } else if (ti2 > tr - after) {
+    conflict = `NZ2 x TRFLASH = ${after.toFixed(6)} s exceeds TR - TI2 = ${(tr - ti2).toFixed(6)} s`;
+  } else {
+    return null;
+  }
+  return `The MP2RAGE readouts do not fit the inversion times. ${conflict}. Check NZ1, NZ2 and TRFLASH.`;
 }
 
 /**
