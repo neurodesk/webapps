@@ -56,7 +56,7 @@
           "args": [
             "self-check"
           ],
-          "minFreeRamMiB": 3072
+          "minFreeRamMiB": 4096
         },
         "invocation": {
           "args": [

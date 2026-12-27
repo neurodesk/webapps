@@ -104,8 +104,8 @@ export function readNifti(bytes) {
   const start = Math.round(view.getFloat32(108, true));
   const values = new Float64Array(dims[0] * dims[1] * dims[2]);
   for (let i = 0; i < values.length; i++) values[i] = read(view, start + i * step);
-  const origin = [292, 308, 324].map((offset) => view.getFloat32(offset, true));
-  return { dims, datatype, origin, up: view.getFloat32(320, true), headerSha256: sha256(bytes.subarray(0, 352)), values };
+  const affine = [280, 296, 312].map((row) => [0, 4, 8, 12].map((column) => view.getFloat32(row + column, true)));
+  return { dims, datatype, affine, headerSha256: sha256(bytes.subarray(0, 352)), values };
 }
 
 /** A binary mask packed eight voxels to a byte and gzipped for the reference dataset. */

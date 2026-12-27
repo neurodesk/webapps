@@ -59,8 +59,8 @@ try {
     const report = JSON.parse(run.stdout);
     console.log(`INFO ${id}: ${((Date.now() - started) / 1000).toFixed(1)} s, browser ${expected.seconds} s, ${JSON.stringify(report.provenance)}`);
     check(report.provenance.method === expected.method, `${id}: provenance names method ${report.provenance.method}`);
-    const { brainShift } = report.provenance.faceCheck;
-    check(Math.abs(brainShift) <= 2, `${id}: the brain that MindGrab finds ends ${brainShift} mm from the template's`);
+    const { brainOverlap, brainShift } = report.provenance.faceCheck;
+    check(brainOverlap > 0.94 && Math.abs(brainShift) <= 3, `${id}: the brain that MindGrab finds has Dice ${brainOverlap.toFixed(3)} with the template's and ends ${brainShift} mm from it`);
     const written = await files(output);
     const measured = measureOutputs(written);
     check(same(measured.files, expected.files), `${id}: outputs ${measured.files.join(', ')}`);
@@ -95,21 +95,38 @@ try {
     return { ...run, before: readNifti(bytes), message: run.stderr.trim().split('\n').at(-1) };
   };
   if (!only || only.has('cropped')) {
-    const { status, before, message } = await runOn('cropped', 50, ['--method', 'allineate_robustfov']);
+    const { status, stdout, before, message } = await runOn('cropped', 50, ['--method', 'allineate_robustfov']);
     check(status === 0, `cropped: exit ${status}: ${message}`);
     if (status === 0) {
       const after = readNifti(await readFile(join(work, 'cropped', 'defaced.nii')));
       const [nx, ny, nz] = after.dims;
       check(nx === before.dims[0] && ny === before.dims[1] && nz < before.dims[2], `cropped: grid ${before.dims.join(' x ')} became ${after.dims.join(' x ')}`);
-      const first = nx * ny * Math.round((after.origin[2] - before.origin[2]) / before.up);
-      const moved = after.values.reduce((sum, value, n) => sum + (value !== 0 && value !== before.values[n + first]), 0);
+      const removed = (after.affine[2][3] - before.affine[2][3]) / before.affine[2][2];
+      const expectedAffine = before.affine.map((row) => [...row.slice(0, 3), row[3] + row[2] * removed]);
+      const largest = Math.max(...after.affine.flatMap((row, i) => row.map((value, j) => Math.abs(value - expectedAffine[i][j]))));
+      check(Math.abs(removed - Math.round(removed)) < 1e-3 && largest < 1e-3, `cropped: the image starts ${removed.toFixed(3)} slices higher and is not moved or turned otherwise (${largest} mm)`);
+      const first = nx * ny * Math.round(removed);
+      let moved = 0;
+      let all = 0;
+      let kept = 0;
+      after.values.forEach((value, n) => {
+        const original = before.values[n + first];
+        all += original !== 0;
+        kept += value !== 0;
+        moved += value !== 0 && value !== original;
+      });
       check(moved === 0, `cropped: ${moved} voxels differ from the input at the same place`);
+      check(kept > 0.4 * all && kept < 0.9 * all, `cropped: ${((100 * kept) / all).toFixed(1)} % of the voxels are kept, neither all nor hardly any`);
+      const { eyesLeft, faceLeft } = JSON.parse(stdout).provenance.faceCheck;
+      check(Math.max(...eyesLeft, faceLeft) < 0.05, `cropped: the eyes and the face are gone (${[...eyesLeft, faceLeft].map((left) => left.toFixed(3)).join(', ')} left)`);
     }
   }
   if (!only || only.has('refused-cut')) {
     const { status, message } = await runOn('refused-cut', -45, []);
     check(status === 1 && message.startsWith('Not defaced: '), `refused-cut: a scan that ends near the eyes is refused (exit ${status}: ${message})`);
     check(!(await readdir(work)).includes('refused-cut'), 'refused-cut: nothing is written');
+    const skipped = await runOn('refused-cut', -45, ['--skip-face-check']);
+    check(skipped.status === 0 && !('faceCheck' in JSON.parse(skipped.stdout).provenance), `refused-cut: --skip-face-check writes it (exit ${skipped.status}: ${skipped.message})`);
   }
 } finally {
   await rm(work, { recursive: true, force: true });

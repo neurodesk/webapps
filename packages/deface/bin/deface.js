@@ -10,8 +10,8 @@ const HELP = `Usage: deface IMAGE.nii[.gz] OUTPUT_DIR [options]
 
 Removes the face from one head NIfTI image on the CPU, with the Deface web
 app's methods, and writes defaced.nii, the file the web app downloads. It keeps
-the input's grid, unless a robustfov method crops the neck. The MindGrab methods also write brain-mask.nii,
-the mask the image was multiplied by.
+the input's grid, unless a robustfov method crops the neck. The MindGrab methods
+also write brain-mask.nii, the mask the image was multiplied by.
 
 Options:
   --method NAME      ${DEFAULT_METHOD} (default): niimath registers the MNI template
@@ -29,20 +29,19 @@ Options:
   --skip-face-check  Write the result without the check below
   -h, --help         Show this help
 
-Every result is checked with a second registration and with the brain that
-MindGrab finds. The command fails and writes nothing if the template does not
-fit the head, an eye or the brain, the scan ends less than 2 cm below the eyes,
-or a part of the face is left. This is an estimate, tested on T1w, T2w and PD
-heads of adults. It can miss a face, for example after movement: look at every
-image before you share it. The check adds one to two minutes.
+Every result is checked with a registration and with the brain that MindGrab
+finds. The command fails and writes nothing if the template does not fit the
+head, an eye, a slice or the brain, if the scan ends less than 2 cm below the
+eyes, or if a part of the face is left. This is an estimate, tested on T1w, T2w
+and PD heads of adults. It can miss a face, for example after movement: look at
+every image before you share it. The check adds one to two minutes.
 
 OUTPUT_DIR must be new or empty. The check and the allineate methods need the
 MNI template, which downloads once and is SHA-256 checked on every load.
 MindGrab's weights are part of its WebAssembly module; it runs the web app's
-CPU backend on all logical cores and needs about 2.6 GB of memory, also for the
-check. Prints a
-JSON report with the provenance. NIfTI input only: convert DICOM with dcm2niix
-first, or use the Deface web app.`;
+CPU backend on all logical cores and needs 3 to 4 GB of memory. The check runs
+it too. Prints a JSON report with the provenance. NIfTI input only: convert
+DICOM with dcm2niix first, or use the Deface web app.`;
 
 try {
   const { values, positionals } = parseArgs({

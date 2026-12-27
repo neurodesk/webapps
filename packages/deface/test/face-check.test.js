@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { brainShift, checkFace, faceProblem, measureFace } from '../src/face-check.js';
+import { BACK, FIRST, FRONT, STEP } from '../src/brain-outline.js';
+import { brainFit, checkFace, faceProblem, measureFace } from '../src/face-check.js';
 import { createFaceMask } from '../src/face-mask.js';
 import { TEMPLATE_NAME } from '../src/pipeline.js';
 
@@ -24,6 +25,17 @@ function drawHead(facing = 1) {
     }
   }
   return head;
+}
+
+// The brain of the template, or one that lies `dy` and `dz` mm away from it or lost `front` mm in front.
+function drawBrain({ dy = 0, dz = 0, front = 0 } = {}) {
+  const brain = new Float32Array(size);
+  FRONT.forEach((row, j) => row.forEach((last, i) => {
+    for (let y = BACK[j][i]; last >= 0 && y <= last - front; y++) {
+      for (let z = 0; z < STEP; z++) brain[FIRST.x + STEP * i + NX * (y + dy + NY * (FIRST.z + STEP * j + z + dz))] = 1;
+    }
+  }));
+  return brain;
 }
 
 const template = drawHead();
@@ -66,14 +78,17 @@ test('noise in empty slices is no tissue below the eyes', () => {
   assert.match(problem({ scan, result: remove(scan) }), /at least 2 cm below both eyes/);
 });
 
-test('a template that lies in front of the brain is refused', () => {
-  // The brain of a scan: everything behind a plane at y = 65 mm, and the same 12 mm further back.
-  const brain = (front) => Uint8Array.from({ length: size }, (_, i) => (Math.floor(i / NX) % NY <= front - ORIGIN[1] ? 1 : 0));
+test('a brain that does not lie where the template has it is refused', () => {
   const good = measureFace({ template, kept, inScan: everywhere, scan: template, result: remove(template) });
-  const verdict = (front, inScan = everywhere) => faceProblem({ ...good, brainShift: brainShift(brain(front), inScan) });
-  assert.equal(verdict(65), null);
-  assert.match(verdict(53), /the brain is not where the template expects it/);
-  assert.match(verdict(65, new Float32Array(size)), /the brain is not where the template expects it/);
+  const verdict = (brain, inScan = everywhere) => faceProblem({ ...good, ...brainFit(brain, inScan) });
+  assert.equal(verdict(drawBrain()), null);
+  assert.equal(verdict(drawBrain({ dy: -3 })), null);
+  for (const moved of [{ dy: -14 }, { dz: 16 }, { dz: -16 }, { front: 10 }]) assert.match(verdict(drawBrain(moved)), /the brain is not where the template expects it/);
+  assert.match(verdict(new Float32Array(size)), /the brain is not where the template expects it/);
+  assert.match(verdict(drawBrain(), new Float32Array(size)), /the brain is not where the template expects it/);
+  // The part of the brain above the scan does not count.
+  const inScan = everywhere.map((value, i) => (i < NX * NY * 120 ? value : 0));
+  assert.equal(verdict(drawBrain().map((value, i) => value * inScan[i]), inScan), null);
 });
 
 test('one very negative voxel does not turn empty slices into tissue', () => {
@@ -93,6 +108,17 @@ test('an eye that moved away from the rest of the head is refused', () => {
   assert.match(problem({ scan, result: remove(scan) }), /an eye is not where the template expects it/);
 });
 
+test('a few slices through the eyes that moved are refused', () => {
+  // They lie 20 mm further back, one after the other or every second one.
+  for (const moved of [(z) => z >= -42 && z <= -34, (z) => z >= -50 && z <= -26 && z % 2 === 0]) {
+    const scan = template.map((value, i) => {
+      if (!moved(ORIGIN[2] + Math.floor(i / (NX * NY)))) return value;
+      return Math.floor(i / NX) % NY + 20 < NY ? template[i + 20 * NX] : 0;
+    });
+    assert.match(problem({ scan, result: remove(scan) }), /a slice through the eyes is not where the template expects it/);
+  }
+});
+
 test('an image that is empty or does not overlap the template is refused', () => {
   assert.match(problem({ scan: template, result: template, inScan: new Float32Array(size) }), /does not fit this scan/);
   assert.match(problem({ scan: new Float32Array(size), result: new Float32Array(size) }), /does not fit this scan/);
@@ -106,7 +132,7 @@ test('the scan and the result reach the template grid with the registration of t
     return bytes;
   };
   const files = { 'input.nii': image(template), 'defaced.nii': image(template) };
-  const brain = image(Float32Array.from({ length: size }, (_, i) => (Math.floor(i / NX) % NY <= 65 - ORIGIN[1] ? 1 : 0)));
+  let brains = 0;
   const niimath = {
     async run(args, { inputs, output }) {
       if (output === 'matrix.json') {
@@ -119,9 +145,19 @@ test('the scan and the result reach the template grid with the registration of t
       return args.includes('-mul') ? image(everywhere) : inputs[args[0]];
     },
   };
-  const options = { input: files['input.nii'], template: Uint8Array.of(1), niimath, findBrain: async () => brain };
+  const options = { input: files['input.nii'], template: Uint8Array.of(1), niimath, findBrain: async () => { brains++; return image(drawBrain()); } };
   await assert.rejects(checkFace({ ...options, result: files['defaced.nii'] }), /^Error: Not defaced: a part of the face is left\. Nothing was written\./);
-  const measured = await checkFace({ ...options, result: image(remove(template)) });
+  assert.equal(brains, 0, 'MindGrab is not needed for a result that is refused without it');
+  const result = image(remove(template));
+  const measured = await checkFace({ ...options, result });
   assert.ok(Math.max(...measured.eyesLeft) < 0.02);
-  assert.ok(Math.abs(measured.brainShift) <= 5);
+  assert.ok(measured.brainOverlap > 0.99 && measured.brainShift === 0);
+  assert.equal(brains, 1);
+  await assert.rejects(checkFace({ ...options, result, findBrain: async () => image(drawBrain({ dz: 16 })) }), /^Error: Not defaced: the brain is not where the template expects it.*"brainOverlap":0\.[0-8]/);
+});
+
+test('an invalid voxel does not hide the eyes', () => {
+  const scan = template.slice();
+  scan[80 + NX * (125 + NY * 100)] = Number.NaN;
+  assert.match(problem({ scan, result: scan }), /part of the face is left/);
 });
