@@ -830,6 +830,242 @@ export function parseBvals(text) {
   return values;
 }
 
+const BVAL_JSON_KEYS = [
+  'DiffusionBValue',
+  'DiffusionBValues',
+  'BValue',
+  'bValue',
+  'b_value',
+  'bval',
+  'bvals',
+];
+
+function parseNonNegativeBNumber(raw, sourceLabel) {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw < 0) {
+      throw new Error(`Invalid b-value (${raw}) in ${sourceLabel}: expected a non-negative finite number.`);
+    }
+    return raw;
+  }
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    const parsed = Number(raw.trim());
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      throw new Error(`Invalid b-value (${raw}) in ${sourceLabel}: expected a non-negative finite number.`);
+    }
+    return parsed;
+  }
+  throw new Error(`Invalid b-value in ${sourceLabel}: expected a non-negative finite number.`);
+}
+
+export function parseBvalFromJson(metaOrText) {
+  if (metaOrText == null) return null;
+  let obj = metaOrText;
+  if (typeof metaOrText === 'string') {
+    const trimmed = metaOrText.trim();
+    if (!trimmed) return null;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch (err) {
+      throw new Error(`Invalid BIDS JSON sidecar: ${err.message}`);
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  for (const key of BVAL_JSON_KEYS) {
+    if (!Object.hasOwn(obj, key) || obj[key] == null) continue;
+    const raw = obj[key];
+    if (Array.isArray(raw)) {
+      if (!raw.length) continue;
+      const values = raw.map((v) => parseNonNegativeBNumber(v, `JSON field "${key}"`));
+      const allSame = values.every((v) => Math.abs(v - values[0]) <= 1e-6);
+      return { value: allSame ? values[0] : null, values, source: `JSON (${key})` };
+    }
+    const value = parseNonNegativeBNumber(raw, `JSON field "${key}"`);
+    return { value, values: [value], source: `JSON (${key})` };
+  }
+  return null;
+}
+
+const EXPLICIT_LONG_VRS = new Set(['OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'SQ', 'SV', 'UC', 'UN', 'UR', 'UT', 'UV']);
+const ASCII_DECODER = new TextDecoder('latin1');
+
+function readDicomAscii(u8, start, length) {
+  return ASCII_DECODER.decode(u8.subarray(start, start + length)).replace(/\0+$/, '').trim();
+}
+
+function scanDicomDatasetForBValues(u8, view, startOffset, endOffset, explicitVr, state, depth = 0) {
+  if (depth > 8) return;
+  let offset = startOffset;
+  const privateCreators = new Map();
+  while (offset + 8 <= endOffset) {
+    const group = view.getUint16(offset, true);
+    const element = view.getUint16(offset + 2, true);
+    offset += 4;
+
+    if (group === 0xfffe) {
+      const itemLen = view.getUint32(offset, true);
+      offset += 4;
+      if (element === 0xe0dd || element === 0xe00d) {
+        return offset;
+      }
+      if (element === 0xe000) {
+        if (itemLen === 0xffffffff) {
+          const next = scanDicomDatasetForBValues(u8, view, offset, endOffset, explicitVr, state, depth + 1);
+          if (next == null || next <= offset) return offset;
+          offset = next;
+        } else {
+          const itemEnd = Math.min(endOffset, offset + itemLen);
+          scanDicomDatasetForBValues(u8, view, offset, itemEnd, explicitVr, state, depth + 1);
+          offset = itemEnd;
+        }
+      }
+      continue;
+    }
+
+    // Stop at Pixel Data so we never scan megabytes of image payload.
+    if (group === 0x7fe0 && element === 0x0010) break;
+
+    let vr = '';
+    let length = 0;
+    const useExplicit = explicitVr || group === 0x0002;
+    if (useExplicit) {
+      if (offset + 4 > endOffset) break;
+      vr = String.fromCharCode(u8[offset], u8[offset + 1]);
+      if (EXPLICIT_LONG_VRS.has(vr)) {
+        if (offset + 8 > endOffset) break;
+        length = view.getUint32(offset + 4, true);
+        offset += 8;
+      } else {
+        length = view.getUint16(offset + 2, true);
+        offset += 4;
+      }
+    } else {
+      length = view.getUint32(offset, true);
+      offset += 4;
+    }
+
+    const isSequence = vr === 'SQ' || length === 0xffffffff ||
+      (!useExplicit && ((group === 0x5200 && (element === 0x9229 || element === 0x9230)) || (group === 0x0018 && element === 0x9117)));
+
+    if (isSequence) {
+      if (length === 0xffffffff) {
+        const next = scanDicomDatasetForBValues(u8, view, offset, endOffset, explicitVr, state, depth + 1);
+        if (next == null || next <= offset) break;
+        offset = next;
+      } else {
+        const seqEnd = Math.min(endOffset, offset + length);
+        scanDicomDatasetForBValues(u8, view, offset, seqEnd, explicitVr, state, depth + 1);
+        offset = seqEnd;
+      }
+      continue;
+    }
+
+    if (offset + length > endOffset) break;
+
+    // Transfer Syntax UID (0002,0010)
+    if (group === 0x0002 && element === 0x0010) {
+      const ts = readDicomAscii(u8, offset, length);
+      if (ts === '1.2.840.10008.1.2') explicitVr = false;
+      else if (ts === '1.2.840.10008.1.2.2') {
+        state.unsupported = true;
+        return;
+      }
+    } else if (group === 0x0020 && element === 0x0011 && state.seriesNumber == null) {
+      const parsed = Number.parseInt(readDicomAscii(u8, offset, length), 10);
+      if (Number.isFinite(parsed)) state.seriesNumber = parsed;
+    } else if (group === 0x0020 && element === 0x000e && state.seriesInstanceUid == null) {
+      const uid = readDicomAscii(u8, offset, length);
+      if (uid) state.seriesInstanceUid = uid;
+    } else if ((group & 1) === 1 && element >= 0x0010 && element <= 0x00ff) {
+      privateCreators.set(`${group}:${element}`, readDicomAscii(u8, offset, length).toUpperCase());
+    } else if (group === 0x0018 && element === 0x9087) {
+      // Standard DICOM Diffusion b-value (FD float64, or DS/IS string in some exports)
+      if (length === 8 && (vr === 'FD' || !useExplicit)) {
+        const val = view.getFloat64(offset, true);
+        if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
+      } else {
+        const val = Number(readDicomAscii(u8, offset, length));
+        if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
+      }
+    } else if (group === 0x0019 && (element & 0x00ff) === 0x000c) {
+      const creator = privateCreators.get(`25:${element >> 8}`) || '';
+      if (!creator || creator.includes('SIEMENS')) {
+        const val = Number(readDicomAscii(u8, offset, length));
+        if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
+      }
+    } else if (group === 0x2001 && (element & 0x00ff) === 0x0003) {
+      const creator = privateCreators.get(`8193:${element >> 8}`) || '';
+      if (!creator || creator.includes('PHILIPS')) {
+        if (length === 4 && (vr === 'FL' || !useExplicit)) {
+          const val = view.getFloat32(offset, true);
+          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
+        } else if (length === 8 && vr === 'FD') {
+          const val = view.getFloat64(offset, true);
+          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
+        } else {
+          const val = Number(readDicomAscii(u8, offset, length));
+          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
+        }
+      }
+    } else if (group === 0x0043 && (element & 0x00ff) === 0x0039) {
+      const creator = privateCreators.get(`67:${element >> 8}`) || '';
+      if (!creator || creator.includes('GEMS_PARM_01')) {
+        if (vr === 'SL' && length >= 4) {
+          const rawVal = view.getInt32(offset, true);
+          const val = rawVal >= 0 ? rawVal % 100000 : NaN;
+          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
+        } else {
+          const firstTok = readDicomAscii(u8, offset, length).split('\\')[0];
+          const rawVal = Number(firstTok);
+          if (Number.isFinite(rawVal) && rawVal >= 0) state.bValues.push(rawVal % 100000);
+        }
+      }
+    }
+
+    offset += length;
+  }
+  return offset;
+}
+
+/**
+ * Extract SeriesNumber, SeriesInstanceUID and diffusion b-values from a DICOM buffer
+ * (Part 10 Explicit/Implicit VR LE, Enhanced MR sequences, Siemens/Philips/GE private tags).
+ * Returns null if the buffer is not a readable DICOM or contains no diffusion b-value tags.
+ */
+export function extractDicomBValue(bytes) {
+  if (!bytes) return null;
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (u8.byteLength < 16) return null;
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let startOffset = 0;
+  let explicitVr = false;
+  if (
+    u8.byteLength >= 132 &&
+    u8[128] === 0x44 &&
+    u8[129] === 0x49 &&
+    u8[130] === 0x43 &&
+    u8[131] === 0x4d
+  ) {
+    startOffset = 132;
+    explicitVr = true;
+  } else {
+    const firstGroup = view.getUint16(0, true);
+    if (firstGroup !== 0x0002 && firstGroup !== 0x0008) return null;
+    explicitVr = firstGroup === 0x0002;
+  }
+  const state = { seriesNumber: null, seriesInstanceUid: null, bValues: [], unsupported: false };
+  try {
+    scanDicomDatasetForBValues(u8, view, startOffset, u8.byteLength, explicitVr, state, 0);
+  } catch {
+    return null;
+  }
+  if (state.unsupported || !state.bValues.length) return null;
+  return {
+    seriesNumber: state.seriesNumber,
+    seriesInstanceUid: state.seriesInstanceUid,
+    bValues: state.bValues,
+  };
+}
+
 function arithmeticMeanFrames(vol4d, indices) {
   const frame0 = extractFrame3D(vol4d, indices[0]);
   if (indices.length === 1) return frame0;
@@ -871,10 +1107,28 @@ function geometricMeanFrames(vol4d, indices) {
 export function extractDwiB0From4D(vol4d, bvals = null) {
   const nt = vol4d.dims[3];
   if (nt === 1) {
+    if (bvals != null) {
+      if (!Array.isArray(bvals) || bvals.length !== 1) {
+        throw new Error(`DWI .bval entry count (${bvals?.length ?? 0}) does not match 3D DWI volume count (1).`);
+      }
+      const b = bvals[0];
+      return {
+        dwi: extractFrame3D(vol4d, 0),
+        b0: null,
+        bvalue: b,
+        highBvalue: b,
+        lowBvalue: null,
+        usedBvals: true,
+        checkSwap: false,
+        note: `3D DWI b-value from .bval: b=${Math.round(b)} s/mm²`,
+      };
+    }
     return {
       dwi: extractFrame3D(vol4d, 0),
       b0: null,
-      bvalue: 1000,
+      bvalue: null,
+      highBvalue: null,
+      lowBvalue: null,
       usedBvals: false,
       checkSwap: false,
       note: null,
@@ -885,36 +1139,60 @@ export function extractDwiB0From4D(vol4d, bvals = null) {
       throw new Error(`DWI .bval entry count (${bvals?.length ?? 0}) does not match 4D DWI volume count (${nt}).`);
     }
     const maxB = Math.max(...bvals);
+    const minB = Math.min(...bvals);
     if (maxB <= 50) {
       throw new Error(`DWI .bval contains no diffusion-weighted shell (max b = ${maxB}).`);
     }
+    // Single high-b shell across all 4D frames (e.g. 3 directions paired with a separate b0 file).
+    if (maxB - minB <= Math.max(50, maxB * 0.1)) {
+      const allIndices = Array.from({ length: nt }, (_, i) => i);
+      const meanHighB = bvals.reduce((s, v) => s + v, 0) / nt;
+      return {
+        dwi: geometricMeanFrames(vol4d, allIndices),
+        b0: null,
+        bvalue: meanHighB,
+        highBvalue: meanHighB,
+        lowBvalue: null,
+        usedBvals: true,
+        checkSwap: false,
+        note: `4D DWI (${nt} volumes) single high-b shell from .bval: b≈${Math.round(meanHighB)} s/mm²`,
+      };
+    }
+    const highTol = Math.max(50, maxB * 0.1);
+    const lowTol = Math.max(50, minB * 0.1);
     const lowIndices = [];
     const highIndices = [];
-    const highTol = Math.max(50, maxB * 0.1);
     for (let i = 0; i < nt; i++) {
-      if (bvals[i] <= 50) lowIndices.push(i);
-      else if (maxB - bvals[i] <= highTol) highIndices.push(i);
+      if (maxB - bvals[i] <= highTol) highIndices.push(i);
+      else if (bvals[i] - minB <= lowTol) lowIndices.push(i);
     }
     if (!highIndices.length) {
       throw new Error(`Could not identify high-b DWI volumes in .bval (max b = ${maxB}).`);
     }
     const meanHighB = highIndices.reduce((s, idx) => s + bvals[idx], 0) / highIndices.length;
-    const meanLowB = lowIndices.length ? lowIndices.reduce((s, idx) => s + bvals[idx], 0) / lowIndices.length : 0;
-    const effectiveB = Math.max(1, meanHighB - meanLowB);
+    const meanLowB = lowIndices.length ? lowIndices.reduce((s, idx) => s + bvals[idx], 0) / lowIndices.length : null;
+    const effectiveB = meanLowB != null ? meanHighB - meanLowB : meanHighB;
+    if (!(effectiveB > 0)) {
+      throw new Error(`Invalid b-value shells in .bval: high b (${meanHighB}) must exceed low b (${meanLowB}).`);
+    }
     return {
       dwi: geometricMeanFrames(vol4d, highIndices),
       b0: lowIndices.length ? arithmeticMeanFrames(vol4d, lowIndices) : null,
       bvalue: effectiveB,
+      highBvalue: meanHighB,
+      lowBvalue: meanLowB,
       usedBvals: true,
       checkSwap: false,
-      note: `4D DWI (${nt} volumes) split via .bval: ${highIndices.length} high-b (b≈${Math.round(meanHighB)}) and ${lowIndices.length} b0 volume${lowIndices.length === 1 ? '' : 's'}`,
+      note: `4D DWI (${nt} volumes) split via .bval: ${highIndices.length} high-b (b≈${Math.round(meanHighB)}) and ${lowIndices.length} low-b (b≈${Math.round(meanLowB ?? 0)}) volume${lowIndices.length === 1 ? '' : 's'}`,
     };
   }
   if (nt === 2) {
     return {
       dwi: extractFrame3D(vol4d, 0),
       b0: extractFrame3D(vol4d, 1),
-      bvalue: 1000,
+      bvalue: null,
+      highBvalue: null,
+      lowBvalue: null,
       usedBvals: false,
       checkSwap: true,
       note: `2-volume 4D DWI (${vol4d.dims.join('×')}) without .bval — inferring DWI/b0 order from median intensity`,
@@ -947,14 +1225,100 @@ export function extractDwiB0From4D(vol4d, bvals = null) {
   return {
     dwi: geometricMeanFrames(vol4d, highIndices),
     b0: arithmeticMeanFrames(vol4d, lowIndices),
-    bvalue: 1000,
+    bvalue: null,
+    highBvalue: null,
+    lowBvalue: null,
     usedBvals: false,
     checkSwap: false,
-    note: `${nt}-volume 4D DWI without .bval — inferred ${lowIndices.length} b0 and ${highIndices.length} trace/high-b frames by median intensity (supply .bval for exact b-values)`,
+    note: `${nt}-volume 4D DWI without .bval — inferred ${lowIndices.length} low-b and ${highIndices.length} trace/high-b frames by median intensity`,
   };
 }
 
-// Compute ADC from DWI and b0 using OpenADS ADCCalculator formula: -ln((DWI+eps)/(b0+eps))/bvalue.
+/**
+ * Resolve high-b and low-b values required to compute ADC = ln(S_low / S_high) / (b_high - b_low).
+ * Never silently assumes b = 1000: if no known high b-value is available from explicit input,
+ * .bval sidecar, BIDS JSON sidecar, or DICOM header, throws an actionable error.
+ */
+export function resolveAdcBValue({
+  explicitBHigh = null,
+  explicitBLow = null,
+  extracted = null,
+  dwiMetaBval = null,
+  b0Bval = null,
+  hasSeparateB0 = false,
+  context = 'cli',
+} = {}) {
+  let bHigh = null;
+  let source = null;
+
+  if (explicitBHigh != null && explicitBHigh !== '') {
+    const v = Number(explicitBHigh);
+    if (!Number.isFinite(v) || v <= 0) {
+      throw new Error(`Invalid DWI b-value (${explicitBHigh}); expected a positive number in s/mm².`);
+    }
+    bHigh = v;
+    source = 'explicit';
+  } else if (extracted?.usedBvals && extracted.highBvalue != null) {
+    bHigh = extracted.highBvalue;
+    source = 'bval';
+  } else if (dwiMetaBval != null) {
+    const v = Number(dwiMetaBval);
+    if (!Number.isFinite(v) || v <= 0) {
+      throw new Error(`Invalid DWI b-value (${dwiMetaBval}) from sidecar/DICOM metadata; expected a positive number in s/mm².`);
+    }
+    bHigh = v;
+    source = 'metadata';
+  }
+
+  if (bHigh == null) {
+    if (context === 'browser') {
+      throw new Error(
+        'Cannot compute ADC from DWI and b0 without a known diffusion b-value. Enter the DWI b-value (s/mm²) in the input panel, include a .bval or BIDS .json sidecar (or DICOM files), or supply an ADC image.',
+      );
+    }
+    throw new Error(
+      'Cannot compute ADC from DWI and b0 without a known diffusion b-value. Supply --b-value <s/mm2> (and --b0-value <s/mm2> if the low-b image is not b=0), include a .bval or BIDS .json sidecar with DiffusionBValue, or supply an --adc image.',
+    );
+  }
+
+  let bLow = 0;
+  if (explicitBLow != null && explicitBLow !== '') {
+    const v = Number(explicitBLow);
+    if (!Number.isFinite(v) || v < 0) {
+      throw new Error(`Invalid low b-value (${explicitBLow}); expected a non-negative number in s/mm².`);
+    }
+    bLow = v;
+  } else if (hasSeparateB0) {
+    if (b0Bval != null) {
+      const v = Number(b0Bval);
+      if (!Number.isFinite(v) || v < 0) {
+        throw new Error(`Invalid low b-value (${b0Bval}) from b0 sidecar/DICOM metadata; expected a non-negative number in s/mm².`);
+      }
+      bLow = v;
+    } else {
+      bLow = 0;
+    }
+  } else if (extracted?.lowBvalue != null) {
+    bLow = extracted.lowBvalue;
+  } else if (b0Bval != null) {
+    const v = Number(b0Bval);
+    if (!Number.isFinite(v) || v < 0) {
+      throw new Error(`Invalid low b-value (${b0Bval}) from sidecar/DICOM metadata; expected a non-negative number in s/mm².`);
+    }
+    bLow = v;
+  }
+
+  const deltaB = bHigh - bLow;
+  if (!Number.isFinite(deltaB) || deltaB <= 0) {
+    throw new Error(
+      `Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²).`,
+    );
+  }
+
+  return { bHigh, bLow, deltaB, source };
+}
+
+// Compute ADC from DWI and b0 using OpenADS ADCCalculator formula: -ln((DWI+eps)/(b0+eps))/(b_high - b_low).
 // Automatically detects if the two volumes were supplied in swapped (b0, DWI) order when combined in 4D.
 function medianNonZero(arr) {
   const vals = [];
@@ -967,18 +1331,18 @@ function medianNonZero(arr) {
 }
 
 export function detectSwappedDwiB0(volA, volB) {
-  // b0 typically has substantially higher median signal intensity than b=1000 DWI.
+  // b0 typically has substantially higher median signal intensity than high-b DWI.
   const medA = medianNonZero(volA);
   const medB = medianNonZero(volB);
   return medA > medB * 1.1;
 }
 
-export function computeAdcVoxels(dwiVoxels, b0Voxels, bvalue = 1000, eps = 1e-10) {
+export function computeAdcVoxels(dwiVoxels, b0Voxels, bvalue, eps = 1e-10) {
   if (!dwiVoxels || !b0Voxels || dwiVoxels.length !== b0Voxels.length) {
     throw new Error(`DWI (${dwiVoxels?.length ?? 0}) and b0 (${b0Voxels?.length ?? 0}) voxel buffers must have identical length.`);
   }
-  if (!Number.isFinite(bvalue) || bvalue <= 0) {
-    throw new Error(`Invalid b-value (${bvalue}); expected a positive number.`);
+  if (bvalue == null || !Number.isFinite(bvalue) || bvalue <= 0) {
+    throw new Error(`A positive diffusion b-value (b_high - b_low in s/mm²) is required to compute ADC (got ${bvalue}).`);
   }
   const n = dwiVoxels.length;
   const out = new Float32Array(n);
@@ -992,13 +1356,23 @@ export function computeAdcVoxels(dwiVoxels, b0Voxels, bvalue = 1000, eps = 1e-10
   return out;
 }
 
-export function prepareDwiAdc({ dwi, b0 = null, adc = null, bvalue = 1000, checkSwap = false }) {
+export function prepareDwiAdc({ dwi, b0 = null, adc = null, bvalue = null, bLow = 0, checkSwap = false }) {
   if (adc) {
     assertMatchingGeometry(dwi, adc, 'DWI', 'ADC');
-    return { dwi, adc, b0, adcWasComputed: false, orderWasSwapped: false };
+    return { dwi, adc, b0, adcWasComputed: false, orderWasSwapped: false, bHigh: null, bLow: null, effectiveB: null };
   }
   if (!b0) {
     throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
+  }
+  if (bvalue == null || !Number.isFinite(bvalue) || bvalue <= 0) {
+    throw new Error(
+      'Cannot compute ADC from DWI and b0 without a known diffusion b-value. Supply the DWI b-value (s/mm²), a .bval/.json sidecar, or an ADC image.',
+    );
+  }
+  if (!Number.isFinite(bLow) || bLow < 0 || bvalue <= bLow) {
+    throw new Error(
+      `Invalid diffusion b-values: high b-value (${bvalue} s/mm²) must be greater than low b-value (${bLow} s/mm²).`,
+    );
   }
   assertMatchingGeometry(dwi, b0, 'DWI', 'b0');
   let dwiVol = dwi;
@@ -1009,12 +1383,16 @@ export function prepareDwiAdc({ dwi, b0 = null, adc = null, bvalue = 1000, check
     dwiVol = b0;
     b0Vol = dwi;
   }
-  const adcVoxels = computeAdcVoxels(dwiVol.voxels, b0Vol.voxels, bvalue);
+  const effectiveB = bvalue - bLow;
+  const adcVoxels = computeAdcVoxels(dwiVol.voxels, b0Vol.voxels, effectiveB);
   return {
     dwi: dwiVol,
     adc: { ...dwiVol, voxels: adcVoxels },
     b0: b0Vol,
     adcWasComputed: true,
     orderWasSwapped,
+    bHigh: bvalue,
+    bLow,
+    effectiveB,
   };
 }

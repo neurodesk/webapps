@@ -19,3 +19,5 @@ Developed in collaboration with Andreia V. Faria and the Faria Lab (Johns Hopkin
 © The Johns Hopkins University. Derived from [OpenADS (ADSWeb)](https://github.com/farialab/OpenADS) and [StrokeView / StrokeFAIR](https://strokefair.org) developed by **Andreia V. Faria, Chin-Fu Liu, and the Faria Lab** (Johns Hopkins University School of Medicine).
 
 Licensed under the **JHU Non-Profit Research Software License Agreement** — see [LICENSE](./LICENSE) and [NOTICE](./NOTICE) for full terms and required citations. Non-commercial academic and non-profit research use only.
+
+Healthy brains can show false stroke detections, and small, brainstem or skull-base lesions can be missed. Check the masks against the original images. An empty mask does not exclude acute stroke. Research use only, not for diagnosis.

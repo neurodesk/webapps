@@ -3,6 +3,7 @@
 // core segmentation, native-space back-projection, JHU-ICBM atlas quantification,
 // 29 Random Forest ONNX classifiers, exact TreeSHAP, and StrokeView cohort projection.
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
@@ -20,6 +21,7 @@ import {
   ASSETS,
   ATLAS_SPECS,
   MANIFEST,
+  OPENADS_LIMITATION_NOTICE,
   VENTRICLES_SPEC,
   assetByPath,
   assertMatchingGeometry,
@@ -41,9 +43,11 @@ import {
   loadNifti4DRawBytes,
   loadNiftiBytes,
   maskVolume,
+  parseBvalFromJson,
   parseBvals,
   prepareDwiAdc,
   projectSubjectOntoCohort,
+  resolveAdcBValue,
   runDagmnetDwi,
   summarizeNeighborPhenotypes,
   writeNiftiFloat32,
@@ -249,11 +253,37 @@ function toUint8MaskBytes(vol) {
   return writeNiftiGz({ ...vol, voxels: u8 });
 }
 
+function niftiStemPath(filePath) {
+  return resolve(filePath).replace(/\.nii(\.gz)?$/i, '');
+}
+
+async function readOptionalSiblingBval(imagePath, explicitBvalPath = null) {
+  if (explicitBvalPath) {
+    return parseBvals(await readFile(resolve(explicitBvalPath), 'utf8'));
+  }
+  const sibling = `${niftiStemPath(imagePath)}.bval`;
+  if (existsSync(sibling)) {
+    return parseBvals(await readFile(sibling, 'utf8'));
+  }
+  return null;
+}
+
+async function readOptionalSiblingJsonBval(imagePath, explicitJsonPath = null) {
+  const jsonPath = explicitJsonPath ? resolve(explicitJsonPath) : `${niftiStemPath(imagePath)}.json`;
+  if (!explicitJsonPath && !existsSync(jsonPath)) return null;
+  const text = await readFile(jsonPath, 'utf8');
+  return parseBvalFromJson(text);
+}
+
 export async function runOpenAds({
   dwi = null,
   b0 = null,
   adc = null,
   bval = null,
+  dwiJson = null,
+  b0Json = null,
+  bValue = null,
+  b0Value = null,
   mask = null,
   brainmask = null,
   outputDir,
@@ -293,6 +323,7 @@ export async function runOpenAds({
   let nativeStrokeGz = null;
   let nativeBrainMaskGz = null;
   let nativeVolumeMl = null;
+  let adcMeta = null;
   let spaceLabel = 'MNI152';
   let subjectId = 'subject';
 
@@ -317,15 +348,58 @@ export async function runOpenAds({
     const rawFixedBytes = writeNiftiFloat32(rawFrame0);
 
     const vol4d = await loadNifti4DBytes(dwiRawBuf);
-    const bvals = bval ? parseBvals(await readFile(resolve(bval), 'utf8')) : null;
-    const extracted = extractDwiB0From4D(vol4d, bvals);
+    const bvals = await readOptionalSiblingBval(dwi, bval);
+    const dwiJsonMeta = await readOptionalSiblingJsonBval(dwi, dwiJson);
+    const resolvedBvals = bvals ?? (dwiJsonMeta?.values?.length === vol4d.dims[3] ? dwiJsonMeta.values : null);
+    const extracted = extractDwiB0From4D(vol4d, resolvedBvals);
     const adcInput = adc ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(adc)))) : null;
     const b0Input = b0 ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(b0)))) : null;
+    let bHigh = null;
+    let bLow = 0;
+    if (!adcInput) {
+      if (!(b0Input || extracted.b0)) {
+        throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
+      }
+      let b0MetaVal = null;
+      if (b0) {
+        const b0Bvals = await readOptionalSiblingBval(b0, null);
+        if (b0Bvals?.length) {
+          if (!b0Bvals.every((v) => Math.abs(v - b0Bvals[0]) <= 1e-6)) {
+            throw new Error(`Low-b .bval sidecar for b0 image contains multiple distinct b-values (${b0Bvals.join(', ')}).`);
+          }
+          b0MetaVal = b0Bvals[0];
+        } else {
+          const b0JsonMeta = await readOptionalSiblingJsonBval(b0, b0Json);
+          if (b0JsonMeta?.value != null) b0MetaVal = b0JsonMeta.value;
+        }
+      }
+      const resolvedB = resolveAdcBValue({
+        explicitBHigh: bValue,
+        explicitBLow: b0Value,
+        extracted,
+        dwiMetaBval: dwiJsonMeta?.value ?? null,
+        b0Bval: b0MetaVal,
+        hasSeparateB0: Boolean(b0Input),
+        context: 'cli',
+      });
+      bHigh = resolvedB.bHigh;
+      bLow = resolvedB.bLow;
+      adcMeta = {
+        adc_source: 'computed',
+        b_value_high: resolvedB.bHigh,
+        b_value_low: resolvedB.bLow,
+        b_value_delta: resolvedB.deltaB,
+        b_value_source: resolvedB.source,
+      };
+    } else {
+      adcMeta = { adc_source: 'supplied' };
+    }
     const prep = prepareDwiAdc({
       dwi: extracted.dwi,
       b0: b0Input || extracted.b0,
       adc: adcInput,
-      bvalue: extracted.bvalue,
+      bvalue: bHigh,
+      bLow,
       checkSwap: Boolean(extracted.checkSwap && !b0Input),
     });
 
@@ -609,7 +683,7 @@ export async function runOpenAds({
   const cohortSummary = summarizeNeighborPhenotypes(projection.neighbors);
   const cohortCsv = cohortSummaryCsv(cohortSummary);
 
-  const reportText = buildRadiologicalReportText({
+  const reportResult = buildRadiologicalReportText({
     subjectId,
     modality: 'DWI',
     volumes,
@@ -624,12 +698,14 @@ export async function runOpenAds({
   const elapsedSeconds = Number(((performance.now() - started) / 1000).toFixed(2));
   const summary = {
     space: spaceLabel,
+    ...(adcMeta ?? {}),
     lesion_mni_ml: Number(volumes.totalMl.toFixed(3)),
     lesion_native_ml: nativeVolumeMl != null ? Number(nativeVolumeMl.toFixed(3)) : null,
     icv_ml: icvMl != null ? Number(icvMl.toFixed(1)) : null,
     affected_vascular: interpretation.vascular.filter((r) => r.predict === 'AFFECTED').map((r) => r.region),
     affected_aspects: interpretation.aspects.filter((r) => r.predict === 'AFFECTED').map((r) => r.region),
     shap_atlases: Object.keys(shap).length,
+    notices: [OPENADS_LIMITATION_NOTICE],
     elapsed_seconds: elapsedSeconds,
   };
 
@@ -641,7 +717,7 @@ export async function runOpenAds({
 
   const entries = [
     { name: mniMaskName, data: await toUint8MaskBytes(reportLesionVol) },
-    { name: reportTxtName, data: Buffer.from(`${reportText}\n`, 'utf8') },
+    { name: reportTxtName, data: Buffer.from(reportResult.text, 'utf8') },
     { name: qfvVasName, data: Buffer.from(buildQfvCsv(subjectId, qfv.vascular), 'utf8') },
     { name: `${subjectId}_LOBE_QFV.csv`, data: Buffer.from(buildQfvCsv(subjectId, qfv.lobe), 'utf8') },
     { name: `${subjectId}_ASPECTS_QFV.csv`, data: Buffer.from(buildQfvCsv(subjectId, qfv.aspects), 'utf8') },
@@ -678,7 +754,15 @@ export async function runOpenAds({
       schemaVersion: 1,
       app: 'openads',
       operation: 'analyze',
-      parameters: { runSyn, runShap, threshold, cohortK, threads: numThreads },
+      parameters: {
+        runSyn,
+        runShap,
+        threshold,
+        cohortK,
+        threads: numThreads,
+        ...(bValue != null ? { bValue } : {}),
+        ...(b0Value != null ? { b0Value } : {}),
+      },
       summary,
       artifacts,
     };

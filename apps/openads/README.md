@@ -29,6 +29,8 @@ Measured end-to-end on upstream Faria Lab example `sub-02e8eb42` against the ups
 
 Licensed under the **JHU Non-Profit Research Software License Agreement** — see [LICENSE](./LICENSE) and [NOTICE](./NOTICE) for full terms and required citations. Non-commercial academic and non-profit research use only; not a clinical diagnostic tool.
 
+Healthy brains can show false stroke detections, and small, brainstem or skull-base lesions can be missed. Check the masks against the original images. An empty mask does not exclude acute stroke. Research use only, not for diagnosis.
+
 ## Development
 
 ```bash

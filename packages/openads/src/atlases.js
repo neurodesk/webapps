@@ -4,6 +4,9 @@ import { voxelCount, assertMatchingGeometry } from './volume.js';
 
 export const MNI182_DIMS = [182, 218, 182];
 
+export const OPENADS_LIMITATION_NOTICE =
+  'Healthy brains can show false stroke detections, and small, brainstem or skull-base lesions can be missed. Check the masks against the original images. An empty mask does not exclude acute stroke. Research use only, not for diagnosis.';
+
 export const ATLAS_SPECS = {
   vascular: {
     name: 'Vascular territory',
@@ -486,9 +489,10 @@ function formatTableSection(title, rows) {
     'ROI'.padEnd(34) + 'Predict'.padStart(12) + 'Probability'.padStart(18) + 'Volume (mL)'.padStart(20),
   ];
   for (const r of rows) {
-    const prob = r.probability == null ? 'N.A.' : r.probability.toFixed(3);
-    const vol = r.volumeMl == null ? 'N.A.' : r.volumeMl.toFixed(2);
-    lines.push(formatRegionName(r.region).padEnd(34) + r.predict.padStart(12) + prob.padStart(18) + vol.padStart(20));
+    const prob = r.probability == null || !Number.isFinite(r.probability) ? 'N.A.' : r.probability.toFixed(3);
+    const vol = r.volumeMl == null || !Number.isFinite(r.volumeMl) ? 'N.A.' : r.volumeMl.toFixed(2);
+    const pred = String(r.predict ?? 'N.A.');
+    lines.push(formatRegionName(String(r.region ?? '')).padEnd(34) + pred.padStart(12) + prob.padStart(18) + vol.padStart(20));
   }
   lines.push('-'.repeat(92));
   return lines.join('\n');
@@ -552,7 +556,7 @@ export function buildRadiologicalReportText({
 
   const sections = [
     `${'-'.repeat(30)} Automatic Radiological Report ${'-'.repeat(31)}`,
-    'Research use only — not a clinical diagnostic report.',
+    OPENADS_LIMITATION_NOTICE,
     '',
     summary,
     '',

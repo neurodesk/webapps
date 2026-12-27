@@ -27,6 +27,17 @@
         <summary class="nd-section-title">Stroke analysis</summary>
         <div class="nd-section-content">
           <p id="modeHint" class="nd-hint">Load DWI + b0/ADC, or an MNI152 lesion mask.</p>
+          <div id="bValueFields" hidden>
+            <div class="nd-field">
+              <label for="bValue">DWI b-value (s/mm²)</label>
+              <input id="bValue" type="number" min="1" step="50" placeholder="Required" />
+            </div>
+            <div class="nd-field">
+              <label for="b0Value">Low b-value (s/mm²)</label>
+              <input id="b0Value" type="number" min="0" step="10" value="0" />
+            </div>
+            <p id="bValueHint" class="nd-hint"></p>
+          </div>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>
             <div class="nd-section-content">
@@ -60,6 +71,7 @@
         <summary class="nd-section-title">Output</summary>
         <div class="nd-section-content">
           <div id="summaryMetrics" hidden></div>
+          <div id="resultLimitationNotice" class="nd-message info" role="note" hidden></div>
           <div id="resultList"></div>
         </div>
       </details>

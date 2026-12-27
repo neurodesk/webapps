@@ -8,13 +8,14 @@ export const ROLES = [
   { role: 'adc', label: 'ADC', name: 'Apparent Diffusion Coefficient (ADC)' },
   { role: 'b0', label: 'b0', name: 'b0 diffusion image' },
   { role: 'bval', label: 'DWI bval', name: 'DWI b-values (.bval)' },
+  { role: 'dwi-json', label: 'DWI JSON', name: 'DWI BIDS JSON sidecar' },
   { role: 'pwi', label: 'PWI (4D)', name: '4D Perfusion-weighted MRI (PWI)' },
   { role: 'pwi-json', label: 'PWI JSON', name: 'PWI BIDS JSON sidecar' },
   { role: 'mask', label: 'MNI lesion mask', name: 'Pre-registered MNI152 stroke mask' },
   { role: 'brainmask', label: 'MNI brain mask', name: 'Pre-registered MNI152 brain mask' },
 ];
 
-function stripExtension(name) {
+export function stripExtension(name) {
   return String(name || '')
     .toLowerCase()
     .replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$/i, '');
@@ -31,6 +32,12 @@ export function classifyFileName(name) {
       && !/(^|[_\-.])(dwi|adc|b0|bzero|trace|t1w?|t2w?|flair|mask)([_\-.]|$)/.test(lower)
     ) {
       return 'pwi-json';
+    }
+    if (
+      /(^|[_\-.])(dwi|trace)([_\-.]|$)/.test(lower)
+      && !/(^|[_\-.])(pwi|dsc|perf|perfusion|ttp|adc|b0|bzero|mask)([_\-.]|$)/.test(lower)
+    ) {
+      return 'dwi-json';
     }
     return null;
   }
@@ -70,13 +77,14 @@ export function assignRoles(files, explicitRoles = {}) {
   files.forEach((file, index) => {
     if (used.has(index)) return;
     const role = classifyFileName(file.name);
-    if (role && role !== 'pwi-json' && role !== 'bval' && assigned[role] === null) {
+    if (role && role !== 'pwi-json' && role !== 'dwi-json' && role !== 'bval' && assigned[role] === null) {
       assigned[role] = index;
       used.add(index);
     }
   });
   if (assigned.bval === null && assigned.dwi !== null) {
     const dwiStem = stripExtension(files[assigned.dwi].name);
+    const b0Stem = assigned.b0 !== null ? stripExtension(files[assigned.b0].name) : null;
     const bvalIndices = [];
     files.forEach((file, index) => {
       if (!used.has(index) && String(file.name || '').toLowerCase().endsWith('.bval')) {
@@ -88,8 +96,31 @@ export function assignRoles(files, explicitRoles = {}) {
       assigned.bval = exactBvals[0];
       used.add(exactBvals[0]);
     } else if (exactBvals.length === 0 && bvalIndices.length === 1) {
-      assigned.bval = bvalIndices[0];
-      used.add(bvalIndices[0]);
+      const onlyStem = stripExtension(files[bvalIndices[0]].name);
+      if (!b0Stem || onlyStem !== b0Stem) {
+        assigned.bval = bvalIndices[0];
+        used.add(bvalIndices[0]);
+      }
+    }
+  }
+  if (assigned['dwi-json'] === null && assigned.dwi !== null) {
+    const dwiStem = stripExtension(files[assigned.dwi].name);
+    const jsonIndices = [];
+    files.forEach((file, index) => {
+      if (!used.has(index) && String(file.name || '').toLowerCase().endsWith('.json')) {
+        jsonIndices.push(index);
+      }
+    });
+    const exactMatches = jsonIndices.filter((index) => stripExtension(files[index].name) === dwiStem);
+    if (exactMatches.length === 1) {
+      assigned['dwi-json'] = exactMatches[0];
+      used.add(exactMatches[0]);
+    } else if (exactMatches.length === 0) {
+      const dwiNamed = jsonIndices.filter((index) => classifyFileName(files[index].name) === 'dwi-json');
+      if (dwiNamed.length === 1) {
+        assigned['dwi-json'] = dwiNamed[0];
+        used.add(dwiNamed[0]);
+      }
     }
   }
   if (assigned['pwi-json'] === null && assigned.pwi !== null) {
@@ -113,6 +144,18 @@ export function assignRoles(files, explicitRoles = {}) {
     }
   }
   return assigned;
+}
+
+export function findSidecarForRole(files, assigned, role, extension) {
+  const roleIdx = assigned?.[role];
+  if (roleIdx === null || roleIdx === undefined || !files[roleIdx]) return null;
+  const targetStem = stripExtension(files[roleIdx].name);
+  const extLower = extension.toLowerCase();
+  const matches = files.filter((file) => {
+    const lower = String(file?.name || '').toLowerCase();
+    return lower.endsWith(extLower) && stripExtension(file.name) === targetStem;
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function detectMode(assigned) {

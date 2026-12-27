@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   MANIFEST,
+  OPENADS_LIMITATION_NOTICE,
   assetByPath,
   writeNiftiFloat32,
   readNifti,
   readNifti4D,
   reorientVolumeToRAS,
   parseBvals,
+  parseBvalFromJson,
+  extractDicomBValue,
   extractDwiB0From4D,
+  resolveAdcBValue,
   prepareDwiAdc,
   computeAdcVoxels,
   dagmnetPostprocess,
@@ -64,13 +68,14 @@ test('NIfTI round-trip and RAS reorientation preserve coordinates and voxels', (
   assert.equal(ras.voxels[3 + 2 * 4], 1);
 });
 
-test('prepareDwiAdc computes ADC from DWI + b0 and detects swapped 4D order', () => {
+test('prepareDwiAdc computes ADC from DWI + b0 with explicit b-value and detects swapped 4D order', () => {
   const b0Vox = new Float32Array([500, 600, 700, 0]);
   const dwiVox = new Float32Array([200, 240, 280, 0]);
   const mk = (voxels) => ({ dims: [2, 2, 1], pixdim: [1, 1, 1], affine: new Float32Array(16), voxels });
-  const res = prepareDwiAdc({ dwi: mk(b0Vox), b0: mk(dwiVox), checkSwap: true });
+  const res = prepareDwiAdc({ dwi: mk(b0Vox), b0: mk(dwiVox), bvalue: 1000, checkSwap: true });
   assert.equal(res.adcWasComputed, true);
   assert.equal(res.orderWasSwapped, true);
+  assert.equal(res.effectiveB, 1000);
   const expected = -Math.log((200 + 1e-10) / (500 + 1e-10)) / 1000;
   assert.ok(Math.abs(res.adc.voxels[0] - expected) < 1e-6);
   assert.equal(res.adc.voxels[3], 0);
@@ -350,10 +355,11 @@ test('voxelwise pairings reject mismatched physical affines and short buffers', 
       prepareDwiAdc({
         dwi: { dims, pixdim: [1, 1, 1], affine: idAffine, voxels: new Float32Array(8).fill(100) },
         b0: { dims, pixdim: [1, 1, 1], affine: shiftedAffine, voxels: new Float32Array(8).fill(500) },
+        bvalue: 1000,
       }),
     /Physical affine mismatch/,
   );
-  assert.throws(() => computeAdcVoxels(new Float32Array(8), new Float32Array(4)), /identical length/);
+  assert.throws(() => computeAdcVoxels(new Float32Array(8), new Float32Array(4), 1000), /identical length/);
 });
 
 test('DAGMNet PWI feeds strokeMask into channel 4 and DWI feeds explicit probIs into channel 3', async () => {
@@ -571,6 +577,7 @@ test('Opus 5.5 parity fixes: multi-volume 4D DWI + bval, DWI small lacunes & bra
 
   const withoutBval = extractDwiB0From4D(vol4d, null);
   assert.equal(withoutBval.usedBvals, false);
+  assert.equal(withoutBval.bvalue, null);
   assert.ok(Math.abs(withoutBval.b0.voxels[0] - 1000) < 1e-4);
   assert.ok(Math.abs(withoutBval.dwi.voxels[0] - 400) < 1e-3);
 
@@ -668,4 +675,158 @@ test('Opus 5.5 parity fixes: multi-volume 4D DWI + bval, DWI small lacunes & bra
   const symPrior = computeSymClassicPrior(symTtp, symMask, symDims, { minSize: 4 });
   assert.equal(symPrior[8 + 3 * 12], 1);
   assert.equal(symPrior[2 + 3 * 12], 0);
+});
+
+test('ADC calculation honors b=800, 1000, 1800, non-zero low b, sidecars, DICOM headers, refuses missing b-value, and skips b-value when ADC is supplied', () => {
+  const idAffine = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const mk3 = (vals) => ({ dims: [2, 1, 1], pixdim: [1, 1, 1], affine: idAffine, voxels: Float32Array.from(vals) });
+
+  // Exact ln(S_low / S_high) / (b_high - b_low) across b = 800, 1000, 1800 and non-zero low b
+  const sLow = 800;
+  const sHigh = 240;
+  for (const [bLow, bHigh] of [[0, 800], [0, 1000], [0, 1800], [50, 800], [100, 1800]]) {
+    const expected = Math.log(sLow / sHigh) / (bHigh - bLow);
+    const prep = prepareDwiAdc({ dwi: mk3([sHigh, 0]), b0: mk3([sLow, 0]), bvalue: bHigh, bLow });
+    assert.equal(prep.adcWasComputed, true);
+    assert.equal(prep.bHigh, bHigh);
+    assert.equal(prep.bLow, bLow);
+    assert.equal(prep.effectiveB, bHigh - bLow);
+    assert.ok(Math.abs(prep.adc.voxels[0] - expected) < 1e-6, `b=[${bLow},${bHigh}]: got ${prep.adc.voxels[0]} vs ${expected}`);
+    assert.equal(prep.adc.voxels[1], 0);
+  }
+
+  // Missing b-value is NEVER assumed to be 1000
+  assert.throws(() => computeAdcVoxels(new Float32Array([200]), new Float32Array([800])), /positive diffusion b-value/i);
+  assert.throws(() => prepareDwiAdc({ dwi: mk3([200, 0]), b0: mk3([800, 0]) }), /without a known diffusion b-value/i);
+  assert.throws(
+    () => resolveAdcBValue({ context: 'cli' }),
+    /--b-value.*--adc/i,
+  );
+  assert.throws(
+    () => resolveAdcBValue({ context: 'browser' }),
+    /DWI b-value.*ADC image/i,
+  );
+  assert.throws(
+    () => resolveAdcBValue({ explicitBHigh: 800, explicitBLow: 800 }),
+    /must be greater than low b-value/i,
+  );
+
+  // Supplied ADC works without any b-value
+  const suppliedAdc = mk3([0.0009, 0]);
+  const withAdc = prepareDwiAdc({ dwi: mk3([200, 0]), adc: suppliedAdc });
+  assert.equal(withAdc.adcWasComputed, false);
+  assert.equal(withAdc.adc, suppliedAdc);
+  assert.equal(withAdc.bHigh, null);
+
+  // 3D DWI with single-value .bval and BIDS JSON sidecar, plus 4D DWI with non-zero low b
+  const vol3dAs4d = { dims: [2, 1, 1, 1], pixdim: [1, 1, 1, 1], affine: idAffine, voxels: new Float32Array([240, 0]) };
+  const ext3dNoBval = extractDwiB0From4D(vol3dAs4d, null);
+  assert.equal(ext3dNoBval.bvalue, null);
+  const ext3dB800 = extractDwiB0From4D(vol3dAs4d, parseBvals('800'));
+  assert.equal(ext3dB800.highBvalue, 800);
+  assert.equal(ext3dB800.usedBvals, true);
+  assert.equal(resolveAdcBValue({ extracted: ext3dB800, b0Bval: 50, hasSeparateB0: true }).deltaB, 750);
+
+  // BIDS JSON sidecar parsing
+  const json800 = parseBvalFromJson('{"DiffusionBValue": 800, "EchoTime": 0.08}');
+  assert.equal(json800.value, 800);
+  const json50 = parseBvalFromJson({ DiffusionBValue: 50 });
+  assert.equal(json50.value, 50);
+  assert.equal(parseBvalFromJson({ EchoTime: 0.08 }), null);
+  const resFromJson = resolveAdcBValue({ dwiMetaBval: json800.value, b0Bval: json50.value, hasSeparateB0: true });
+  assert.deepEqual({ bHigh: resFromJson.bHigh, bLow: resFromJson.bLow, deltaB: resFromJson.deltaB }, { bHigh: 800, bLow: 50, deltaB: 750 });
+
+  // 4D DWI with non-zero low b-value shell (b=100 + b=1800)
+  const vox4d = new Float32Array([800, 0, 240, 0, 240, 0]);
+  const vol4d = { dims: [2, 1, 1, 3], pixdim: [1, 1, 1, 1], affine: idAffine, voxels: vox4d };
+  const ext4dNonZeroLow = extractDwiB0From4D(vol4d, parseBvals('100 1800 1800'));
+  assert.equal(ext4dNonZeroLow.highBvalue, 1800);
+  assert.equal(ext4dNonZeroLow.lowBvalue, 100);
+  assert.equal(ext4dNonZeroLow.bvalue, 1700);
+  const prep4d = prepareDwiAdc({ dwi: ext4dNonZeroLow.dwi, b0: ext4dNonZeroLow.b0, bvalue: ext4dNonZeroLow.highBvalue, bLow: ext4dNonZeroLow.lowBvalue });
+  assert.ok(Math.abs(prep4d.adc.voxels[0] - Math.log(800 / 240) / 1700) < 1e-6);
+
+  // Synthetic Part 10 DICOM header b-value extraction: standard (0018,9087) FD, Siemens (0019,100c) IS, Philips (2001,1003) FL
+  const encTag = (group, elem, vr, payload) => {
+    const longVr = new Set(['OB', 'OD', 'OF', 'OL', 'OW', 'SQ', 'UN', 'UT']).has(vr);
+    const pad = payload.length % 2 ? 1 : 0;
+    const out = new Uint8Array((longVr ? 12 : 8) + payload.length + pad);
+    const dv = new DataView(out.buffer);
+    dv.setUint16(0, group, true);
+    dv.setUint16(2, elem, true);
+    out[4] = vr.charCodeAt(0);
+    out[5] = vr.charCodeAt(1);
+    if (longVr) {
+      dv.setUint32(8, payload.length + pad, true);
+      out.set(payload, 12);
+    } else {
+      dv.setUint16(6, payload.length + pad, true);
+      out.set(payload, 8);
+    }
+    return out;
+  };
+  const makeDicom = (tags) => {
+    const pre = new Uint8Array(132);
+    pre.set([0x44, 0x49, 0x43, 0x4d], 128);
+    const total = 132 + tags.reduce((s, t) => s + t.length, 0);
+    const out = new Uint8Array(total);
+    out.set(pre, 0);
+    let pos = 132;
+    for (const t of tags) {
+      out.set(t, pos);
+      pos += t.length;
+    }
+    return out;
+  };
+  const ascii = (s) => new TextEncoder().encode(s);
+  const fd8 = (v) => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); return b; };
+  const fl4 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setFloat32(0, v, true); return b; };
+
+  const stdDcm = makeDicom([
+    encTag(0x0020, 0x0011, 'IS', ascii('7')),
+    encTag(0x0018, 0x9087, 'FD', fd8(1800)),
+  ]);
+  assert.deepEqual(extractDicomBValue(stdDcm), { seriesNumber: 7, seriesInstanceUid: null, bValues: [1800] });
+
+  const siemensDcm = makeDicom([
+    encTag(0x0020, 0x0011, 'IS', ascii('3')),
+    encTag(0x0019, 0x0010, 'LO', ascii('SIEMENS MR HEADER')),
+    encTag(0x0019, 0x100c, 'IS', ascii('800')),
+  ]);
+  assert.deepEqual(extractDicomBValue(siemensDcm), { seriesNumber: 3, seriesInstanceUid: null, bValues: [800] });
+
+  const philipsDcm = makeDicom([
+    encTag(0x0020, 0x0011, 'IS', ascii('4')),
+    encTag(0x2001, 0x0010, 'LO', ascii('Philips Imaging DD 001')),
+    encTag(0x2001, 0x1003, 'FL', fl4(800)),
+  ]);
+  assert.deepEqual(extractDicomBValue(philipsDcm), { seriesNumber: 4, seriesInstanceUid: null, bValues: [800] });
+
+  assert.equal(extractDicomBValue(new Uint8Array([1, 2, 3, 4])), null);
+});
+
+test('radiological text report carries the shared limitation notice for empty and non-empty masks with no [object Object]', () => {
+  for (const vols of [
+    { totalMl: 0, leftMl: 0, rightMl: 0 },
+    { totalMl: 14.25, leftMl: 14.25, rightMl: 0 },
+  ]) {
+    const report = buildRadiologicalReportText({
+      subjectId: 'sub-notice',
+      modality: 'DWI',
+      volumes: vols,
+      icvMl: 1350,
+      interpretation: {
+        vascular: [{ region: 'MCA', predict: vols.totalMl > 0 ? 'AFFECTED' : 'NORMAL', probability: 0.5, volumeMl: vols.totalMl }],
+        lobe: [{ region: 'frontal', predict: 'NORMAL', probability: 0.1, volumeMl: 0 }],
+        aspects: [{ region: 'M1', predict: 'NORMAL', probability: 0.1, volumeMl: 0 }],
+      },
+      hydrocephalus: { predict: 'NORMAL', probability: 0.04 },
+      spaceLabel: 'MNI152 affine',
+      nativeVolumeMl: vols.totalMl,
+    });
+    assert.ok(report.text.includes(OPENADS_LIMITATION_NOTICE), 'text report must include shared false-detection notice');
+    assert.ok(!report.text.includes('[object Object]'), 'text report must never contain [object Object]');
+    assert.ok(!report.text.includes('undefined'), 'text report must never contain undefined');
+    assert.ok(!report.text.includes('NaN'), 'text report must never contain NaN');
+  }
 });

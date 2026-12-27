@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { APP, classifyFileName, assignRoles, detectMode, inferSubjectId } from '../src/config.js';
+import { APP, classifyFileName, assignRoles, detectMode, findSidecarForRole, inferSubjectId } from '../src/config.js';
 
 test('APP metadata and filename role classification cover DWI, ADC, b0, PWI, JSON and MNI masks', () => {
   assert.equal(APP.id, 'openads');
@@ -9,7 +9,7 @@ test('APP metadata and filename role classification cover DWI, ADC, b0, PWI, JSO
   assert.equal(classifyFileName('02e8eb42_b0.nii.gz'), 'b0');
   assert.equal(classifyFileName('02e8eb42_PWI.nii.gz'), 'pwi');
   assert.equal(classifyFileName('02e8eb42_PWI.json'), 'pwi-json');
-  assert.equal(classifyFileName('02e8eb42_DWI.json'), null);
+  assert.equal(classifyFileName('02e8eb42_DWI.json'), 'dwi-json');
   assert.equal(classifyFileName('sub-02e8eb42_stroke_space-MNI152.nii.gz'), 'mask');
   assert.equal(classifyFileName('sub-02e8eb42_brain-mask_space-MNI152.nii.gz'), 'brainmask');
 });
@@ -35,6 +35,13 @@ test('assignRoles matches PWI JSON sidecar to the selected PWI scan and skips un
   const dwiBval = assignRoles(mkFiles(['case_dwi.nii.gz', 'case_dwi.bval']));
   assert.equal(dwiBval.bval, 1);
   assert.equal(classifyFileName('case_dwi.bval'), 'bval');
+
+  const dwiAndB0Sidecars = mkFiles(['case_dwi.nii.gz', 'case_dwi.json', 'case_b0.nii.gz', 'case_b0.json', 'case_b0.bval']);
+  const assignedSidecars = assignRoles(dwiAndB0Sidecars);
+  assert.equal(assignedSidecars['dwi-json'], 1);
+  assert.equal(assignedSidecars.bval, null, 'must not steal b0.bval for DWI when DWI has no matching .bval');
+  assert.equal(findSidecarForRole(dwiAndB0Sidecars, assignedSidecars, 'b0', '.json')?.name, 'case_b0.json');
+  assert.equal(findSidecarForRole(dwiAndB0Sidecars, assignedSidecars, 'b0', '.bval')?.name, 'case_b0.bval');
 });
 
 test('detectMode chooses dwi-pwi, dwi, or mni-report accurately', () => {
