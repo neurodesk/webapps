@@ -24,6 +24,8 @@ function run(args, timeout = 180000) {
   return res;
 }
 
+const EXPECTED_NOTICE = 'Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis.';
+
 const SRI24_BRAIN_ELLIPSOIDS = [
   [118.7, 130, 82, 65, 86, 54],
   [118.7, 141, 59, 68, 76, 36],
@@ -247,9 +249,8 @@ try {
   assert.equal(report.summary.model, 't1c');
   assert.deepEqual(report.summary.sequences, ['t1c']);
   assert.deepEqual(report.summary.warnings, []);
-  assert.ok(Array.isArray(report.summary.notices) && report.summary.notices.length === 1);
-  assert.ok(!report.summary.notices[0].includes('Check the brain mask.'));
-  assert.match(okRes.stdout, /Notice: Only tissue inside the extracted brain is analysed\./);
+  assert.deepEqual(report.summary.notices, [EXPECTED_NOTICE]);
+  assert.ok(okRes.stdout.includes(`Notice: ${EXPECTED_NOTICE}`));
   assert.equal(report.artifacts.length, 3);
   for (const art of report.artifacts) {
     assert.equal(existsSync(art.path), true, `missing artifact ${art.path}`);
@@ -275,9 +276,8 @@ try {
   assert.equal(nativeReport.summary.model, 't1c');
   assert.deepEqual(nativeReport.summary.sequences, ['t1c']);
   assert.deepEqual(nativeReport.summary.warnings, []);
-  assert.ok(Array.isArray(nativeReport.summary.notices) && nativeReport.summary.notices.length === 1);
-  assert.ok(nativeReport.summary.notices[0].includes('Check the brain mask.'));
-  assert.match(nativeRes.stdout, /Notice: Only tissue inside the extracted brain is analysed\..*Check the brain mask\./);
+  assert.deepEqual(nativeReport.summary.notices, [EXPECTED_NOTICE]);
+  assert.ok(nativeRes.stdout.includes(`Notice: ${EXPECTED_NOTICE}`));
   assert.ok(nativeReport.summary.brain_volume_ml >= 900 && nativeReport.summary.brain_volume_ml <= 2200, `unexpected brain volume ${nativeReport.summary.brain_volume_ml}`);
   assert.ok(nativeReport.summary.registration.sri24_brain_dice >= 0.85, `low sri24_brain_dice ${nativeReport.summary.registration.sri24_brain_dice}`);
   assert.equal(nativeReport.artifacts.length, 4);

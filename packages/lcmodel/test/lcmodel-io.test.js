@@ -474,3 +474,39 @@ test("parses concentration rows marked with LCModel + or - prior outlier flags",
   assert.match(csv, /\n-CrCH2,0\.45,40,0\.12,\n/);
   assert.match(csv, /\n-CrCH2,0\.8,30,0\.2,ratio below LCModel soft-constraint prior \(-\)\n/);
 });
+
+test("parseCoord handles Fortran D exponents, glued negatives, and records parseWarnings without silently truncating", () => {
+  const txt = [
+    " 2 lines in following concentration table",
+    " Conc. %SD /Cr+PCr Metabolite",
+    " 10.0 5% 1.250 NAA",
+    " 4 points on ppm-axis = NY",
+    " 4.00D+00 3.00-2.00 1.00",
+    " NY phased data points follow",
+    " 1.00D-01 ****** 2.50-1.25",
+    " NY points of the fit to the data follow",
+    " 0.1 0.2 0.3 0.4",
+  ].join("\n");
+  const parsed = parseCoord(txt);
+  assert.deepEqual(parsed.ppm, [4, 3, -2, 1]);
+  assert.equal(parsed.data.length, 4);
+  assert.ok(Number.isNaN(parsed.data[1]), "unreadable token becomes NaN instead of truncating remaining values");
+  assert.equal(parsed.data[2], 2.5);
+  assert.equal(parsed.data[3], -1.25);
+  assert.deepEqual(parsed.fit, [0.1, 0.2, 0.3, 0.4]);
+  assert.ok(Array.isArray(parsed.parseWarnings) && parsed.parseWarnings.length > 0);
+  // Short block without unreadable tokens also emits a truncation warning.
+  const shortTxt = [
+    " 4 points on ppm-axis = NY",
+    " 4.0 3.0 2.0 1.0",
+    " NY phased data points follow",
+    " 0.1 0.2",
+    " NY points of the fit to the data follow",
+    " 0.1 0.2 0.3 0.4",
+  ].join("\n");
+  const shortParsed = parseCoord(shortTxt);
+  assert.equal(shortParsed.data.length, 2);
+  assert.ok(shortParsed.parseWarnings?.some((w) => /truncated/i.test(w)), JSON.stringify(shortParsed.parseWarnings));
+  // Clean .coord files omit parseWarnings.
+  assert.equal(parseCoord(coordText()).parseWarnings, undefined);
+});

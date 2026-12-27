@@ -10,7 +10,7 @@ import { gunzipSync } from "node:zlib";
 import { DEFAULT_MODEL_ID, modelById } from "@neurodesk/aurora/models";
 import { compareLabels } from "@neurodesk/aurora/results";
 import { runAurora } from "@neurodesk/aurora/node";
-import { readNativeNifti } from "@neurodesk/brats-preprocess";
+import { BRAIN_EXTRACTION_NOTICE, readNativeNifti } from "@neurodesk/brats-preprocess";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
@@ -310,6 +310,8 @@ test("segments hosted BraTS-MET T1c example matching upstream AuroraInferer(tta=
   await selectExample(page, primaryExample.id);
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 24 * 60 * 1000 });
+  await expect(page.locator("#resultLimitationNotice")).toBeVisible();
+  await expect(page.locator("#resultLimitationNotice")).toHaveText(BRAIN_EXTRACTION_NOTICE);
   await expect(page.locator("#labelLegend")).toBeVisible();
   await expect(page.locator("#labelLegend")).toContainText("Peritumoral oedema");
   await expect(page.locator("#labelLegend")).toContainText("Metastasis (enhancing + necrosis)");
@@ -353,8 +355,7 @@ test("segments native full-head BEAMSTER T1c example end to end and matches CLI 
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 24 * 60 * 1000 });
   await expect(page.locator("#resultLimitationNotice")).toBeVisible();
-  await expect(page.locator("#resultLimitationNotice")).toContainText("Check the brain mask.");
-  await expect(page.locator("#resultLimitationNotice")).toContainText("Research use only, not for diagnosis.");
+  await expect(page.locator("#resultLimitationNotice")).toHaveText(BRAIN_EXTRACTION_NOTICE);
   await expect(page.locator("#resultList .nd-volume-toggle").filter({ hasText: "Brain mask" })).toBeVisible();
 
   const brainEvent = page.waitForEvent("download");

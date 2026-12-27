@@ -373,12 +373,18 @@ export function createSpectrumInspector(host, {
     f.append(l, inp);
     return { f, inp };
   };
+  const MIN_PPM_SPAN = 0.02;
   const hiField = makeNumField("ppm hi", { step: "0.1", placeholder: "auto" });
   const loField = makeNumField("ppm lo", { step: "0.1", placeholder: "auto" });
   const applyManualRange = () => {
-    const hi = parseFloat(hiField.inp.value);
-    const lo = parseFloat(loField.inp.value);
+    let hi = parseFloat(hiField.inp.value);
+    let lo = parseFloat(loField.inp.value);
     if (Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
+      if (hi - lo < MIN_PPM_SPAN) {
+        const mid = 0.5 * (hi + lo);
+        hi = mid + 0.5 * MIN_PPM_SPAN;
+        lo = mid - 0.5 * MIN_PPM_SPAN;
+      }
       state.zoomPpm = [hi, lo];
     } else if (hiField.inp.value === "" && loField.inp.value === "") {
       state.zoomPpm = null;

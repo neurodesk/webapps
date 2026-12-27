@@ -19,6 +19,10 @@ export async function verifyOffline(page, { fixture, download }) {
   await page.locator('#backend').selectOption('wasm');
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toHaveText(/^Segmentation complete · whole tumour [\d.]+ ml$/, { timeout: 1800000 });
+  await expect(page.locator('#resultLimitationNotice')).toBeVisible();
+  await expect(page.locator('#resultLimitationNotice')).toHaveText(
+    'Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis.',
+  );
   const segmentation = await download('#resultList .nd-volume-toggle:has-text("Tumour labels") .nd-download-btn');
   assert.equal(segmentation.filename, 'UPENN-GBM-00002_11_gliomoda_seg.nii.gz');
   const nifti = gunzipSync(segmentation.bytes);

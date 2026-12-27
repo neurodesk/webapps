@@ -435,9 +435,17 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
         Complex64::new(read_val(off), read_val(off + w)).conj()
     };
 
+    let (xyz_scale, t_scale) = xyzt_scales(h.xyzt_units)?;
+    let dt = h.pixdim[4] * t_scale;
+    if !(dt > 0.0 && dt.is_finite()) {
+        return Err(format!("NIfTI-MRS has invalid dwell time pixdim[4] = {}.", h.pixdim[4]));
+    }
+    let early_len = nt.min(((0.100 / dt).round() as usize).max(1));
+
     // NIfTI stores Fortran order: x fastest, then y, z, t, dim5, dim6, dim7.
-    // Reorder into voxel-major [vox * nt + t], combining DIM_COIL BEFORE averaging
-    // DIM_DYN so phase-varying dynamics never cancel coil weights.
+    // Reorder into voxel-major [vox * nt + t], combining DIM_COIL BEFORE
+    // phase-aligned DIM_DYN averaging so phase-varying dynamics never cancel
+    // coil weights or destructively interfere when averaged.
     let stride_t = n_vox;
     let stride_e = [
         n_vox * nt,
@@ -457,7 +465,7 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
         let n_coils = extra_dims[c_ax];
         let n_dyn = dyn_axis.map(|a| extra_dims[a]).unwrap_or(1);
         warnings.push(if n_dyn > 1 {
-            format!("Combined {n_coils} receiver channels per voxel before averaging {n_dyn} dynamic transients.")
+            format!("Combined {n_coils} receiver channels per voxel before phase-aligned averaging of {n_dyn} dynamic transients.")
         } else {
             format!("Combined {n_coils} receiver channels per voxel using first-point phase/SNR weights.")
         });
@@ -465,8 +473,8 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
         let coil_stride = stride_e[c_ax];
         let scale_dyn = 1.0 / n_dyn as f64;
         for v in 0..n_vox {
-            // Select the highest-power dynamic for point-0 coil weights so phase drift
-            // across dynamics cannot suppress coil-combination weights.
+            // Select the highest-point-0-power dynamic (earliest on ties; fallback to
+            // early-FID energy if t=0 vanishes) so phase drift cannot suppress weights.
             let mut best_d = 0usize;
             let mut best_pow = -1.0_f64;
             for d in 0..n_dyn {
@@ -477,6 +485,22 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
                 if p > best_pow {
                     best_pow = p;
                     best_d = d;
+                }
+            }
+            if best_pow <= 1e-30 {
+                let mut best_e = -1.0_f64;
+                for d in 0..n_dyn {
+                    let mut e = 0.0;
+                    for c in 0..n_coils {
+                        let base = v + c * coil_stride + d * dyn_stride;
+                        for t in 0..early_len {
+                            e += rd_complex(base + t * stride_t).norm_sqr();
+                        }
+                    }
+                    if e > best_e {
+                        best_e = e;
+                        best_d = d;
+                    }
                 }
             }
             let mut weights = vec![Complex64::new(0.0, 0.0); n_coils];
@@ -491,13 +515,56 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
                 for w in &mut weights {
                     *w /= denom;
                 }
-                for d in 0..n_dyn {
-                    let d_base = v + d * dyn_stride;
+                if n_dyn == 1 {
                     for c in 0..n_coils {
-                        let wc = weights[c] * scale_dyn;
-                        let base = d_base + c * coil_stride;
+                        let wc = weights[c];
+                        let base = v + c * coil_stride;
                         for t in 0..nt {
                             fids[v * nt + t] += rd_complex(base + t * stride_t) * wc;
+                        }
+                    }
+                } else {
+                    // Build reference dynamic's early-FID combined trace.
+                    let mut ref_early = vec![Complex64::new(0.0, 0.0); early_len];
+                    for c in 0..n_coils {
+                        let wc = weights[c];
+                        let base = v + best_d * dyn_stride + c * coil_stride;
+                        for t in 0..early_len {
+                            ref_early[t] += rd_complex(base + t * stride_t) * wc;
+                        }
+                    }
+                    // Phase-align each dynamic to ref_early over 0..early_len and accumulate.
+                    let mut cur_early = vec![Complex64::new(0.0, 0.0); early_len];
+                    for d in 0..n_dyn {
+                        let u = if d == best_d {
+                            Complex64::new(1.0, 0.0)
+                        } else {
+                            cur_early.fill(Complex64::new(0.0, 0.0));
+                            for c in 0..n_coils {
+                                let wc = weights[c];
+                                let base = v + d * dyn_stride + c * coil_stride;
+                                for t in 0..early_len {
+                                    cur_early[t] += rd_complex(base + t * stride_t) * wc;
+                                }
+                            }
+                            let mut q = Complex64::new(0.0, 0.0);
+                            for t in 0..early_len {
+                                q += ref_early[t] * cur_early[t].conj();
+                            }
+                            let qn = q.norm();
+                            if qn > 1e-30 {
+                                q / qn
+                            } else {
+                                Complex64::new(1.0, 0.0)
+                            }
+                        };
+                        let d_base = v + d * dyn_stride;
+                        for c in 0..n_coils {
+                            let wc = weights[c] * u * scale_dyn;
+                            let base = d_base + c * coil_stride;
+                            for t in 0..nt {
+                                fids[v * nt + t] += rd_complex(base + t * stride_t) * wc;
+                            }
                         }
                     }
                 }
@@ -505,37 +572,91 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
         }
     } else {
         // Only DIM_DYN present (n_extra == n_dyn).
-        if let Some(d_ax) = dyn_axis {
-            warnings.push(format!("Averaged {} dynamic transients per voxel.", extra_dims[d_ax]));
-        }
-        let scale = 1.0 / n_extra as f64;
-        for e2 in 0..extra_dims[2] {
-            for e1 in 0..extra_dims[1] {
-                for e0 in 0..extra_dims[0] {
-                    let e_off = e0 * stride_e[0] + e1 * stride_e[1] + e2 * stride_e[2];
-                    for t in 0..nt {
-                        let off = e_off + t * stride_t;
-                        for v in 0..n_vox {
-                            fids[v * nt + t] += rd_complex(off + v) * scale;
-                        }
+        let d_ax = dyn_axis.unwrap_or(0);
+        let n_dyn = extra_dims[d_ax];
+        let dyn_stride = stride_e[d_ax];
+        warnings.push(format!("Phase-aligned and averaged {n_dyn} dynamic transients per voxel."));
+        let scale = 1.0 / n_dyn as f64;
+        for v in 0..n_vox {
+            let mut best_d = 0usize;
+            let mut best_pow = -1.0_f64;
+            for d in 0..n_dyn {
+                let p = rd_complex(v + d * dyn_stride).norm_sqr();
+                if p > best_pow {
+                    best_pow = p;
+                    best_d = d;
+                }
+            }
+            if best_pow <= 1e-30 {
+                let mut best_e = -1.0_f64;
+                for d in 0..n_dyn {
+                    let base = v + d * dyn_stride;
+                    let mut e = 0.0;
+                    for t in 0..early_len {
+                        e += rd_complex(base + t * stride_t).norm_sqr();
                     }
+                    if e > best_e {
+                        best_e = e;
+                        best_d = d;
+                    }
+                }
+            }
+            let ref_base = v + best_d * dyn_stride;
+            let mut ref_early = Vec::with_capacity(early_len);
+            for t in 0..early_len {
+                ref_early.push(rd_complex(ref_base + t * stride_t));
+            }
+            for d in 0..n_dyn {
+                let base = v + d * dyn_stride;
+                let u = if d == best_d {
+                    Complex64::new(1.0, 0.0)
+                } else {
+                    let mut q = Complex64::new(0.0, 0.0);
+                    for t in 0..early_len {
+                        q += ref_early[t] * rd_complex(base + t * stride_t).conj();
+                    }
+                    let qn = q.norm();
+                    if qn > 1e-30 {
+                        q / qn
+                    } else {
+                        Complex64::new(1.0, 0.0)
+                    }
+                };
+                let fac = u * scale;
+                for t in 0..nt {
+                    fids[v * nt + t] += rd_complex(base + t * stride_t) * fac;
                 }
             }
         }
     }
 
-    let (xyz_scale, t_scale) = xyzt_scales(h.xyzt_units)?;
     let f0 = js
         .get("SpectrometerFrequency")
         .and_then(json_f64)
         .ok_or("The NIfTI-MRS header has no SpectrometerFrequency.")?;
-    let dt = h.pixdim[4] * t_scale;
-    if !(dt > 0.0 && dt.is_finite()) {
-        return Err(format!("NIfTI-MRS has invalid dwell time pixdim[4] = {}.", h.pixdim[4]));
-    }
     let sw = 1.0 / dt;
     let txfrq = f0 * 1e6;
-    let bo = f0 / 42.577;
+    let nucleus = js
+        .get("ResonantNucleus")
+        .and_then(json_str)
+        .unwrap_or("1H")
+        .trim()
+        .to_string();
+    let gamma_mhz_per_t = match nucleus.to_ascii_uppercase().as_str() {
+        "1H" | "H" | "H1" | "" => Some(42.577_478_518),
+        "2H" | "H2" | "D" => Some(6.535_902),
+        "31P" | "P31" => Some(17.235),
+        "13C" | "C13" => Some(10.7084),
+        "19F" | "F19" => Some(40.078),
+        "23NA" | "NA23" => Some(11.262),
+        _ => None,
+    };
+    let bo = gamma_mhz_per_t.map(|g| f0 / g).unwrap_or(0.0);
+    let center_ppm = match nucleus.to_ascii_uppercase().as_str() {
+        "31P" | "P31" => 0.0,
+        "2H" | "H2" | "D" => 4.7,
+        _ => 4.65,
+    };
     // NIfTI-MRS stores EchoTime/RepetitionTime in seconds; convert to ms.
     let te = js.get("EchoTime").and_then(json_f64).unwrap_or(0.0) * 1000.0;
     let tr = js.get("RepetitionTime").and_then(json_f64).unwrap_or(0.0) * 1000.0;
@@ -557,11 +678,6 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
         .unwrap_or("")
         .to_string();
     let manufacturer = js.get("Manufacturer").and_then(json_str).map(String::from);
-    let nucleus = js
-        .get("ResonantNucleus")
-        .and_then(json_str)
-        .unwrap_or("1H")
-        .to_string();
     let raw_averages = dyn_axis.map(|a| extra_dims[a]).unwrap_or(1);
 
     let (affine, source) = if let Some(s) = h.sform {
@@ -607,7 +723,7 @@ pub fn load_mrsi(data: &[u8]) -> Res<MrGrid> {
         manufacturer,
         nucleus,
         raw_averages,
-        center_ppm: 4.65,
+        center_ppm,
         format_label: "NIfTI-MRS (MRSI)",
         hamming_applied: false,
         warnings,

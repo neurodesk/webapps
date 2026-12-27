@@ -35,7 +35,7 @@
 .lcm-mrsi-map-pane, .lcm-mrsi-inspector { min-width: 0; max-width: 100%; }
 .lcm-mrsi-layout .lcm-mrsi-map-pane canvas { position: static; display: block; width: auto !important; height: auto !important; max-width: 100%; cursor: pointer; border: 1px solid var(--nd-color-border); image-rendering: pixelated; }
 .lcm-mrsi-nv { width: 340px; height: 320px; max-width: 100%; position: relative; border: 1px solid var(--nd-color-border); }
-.lcm-mrsi-nv canvas { width: 100% !important; height: 100% !important; border: 0 !important; image-rendering: auto !important; }
+.lcm-mrsi-layout .lcm-mrsi-map-pane .lcm-mrsi-nv canvas, .lcm-mrsi-nv canvas { position: static; display: block; width: 100% !important; height: 100% !important; border: 0 !important; image-rendering: auto !important; }
 .lcm-phase-wrap { display: inline-flex; align-items: center; gap: var(--nd-space-xs); }
 .lcm-phase-dial { cursor: grab; touch-action: none; }
 .lcm-spec-stage { cursor: crosshair; }

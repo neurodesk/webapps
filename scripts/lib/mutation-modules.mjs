@@ -13,7 +13,7 @@ export const modules = [
     id: 'basis-select',
     file: 'packages/lcmodel/src/basis-select.js',
     mutate: 'packages/lcmodel/src/basis-select.js',
-    files: ['packages/lcmodel/package.json', 'packages/lcmodel/test/basis-select.test.js'],
+    files: ['packages/lcmodel/package.json', 'packages/lcmodel/src/nucleus.js', 'packages/lcmodel/test/basis-select.test.js'],
     command: 'node --test packages/lcmodel/test/basis-select.test.js',
   },
   {
@@ -83,7 +83,7 @@ export const modules = [
     // sums makes every run of the suite take seconds instead of 0.2 s.
     id: 'lcmodel-io',
     file: 'packages/lcmodel/src/lcmodel-io.js',
-    mutate: 'packages/lcmodel/src/lcmodel-io.js:1-403',
+    mutate: 'packages/lcmodel/src/lcmodel-io.js:1-439',
     files: [
       'packages/lcmodel/package.json',
       'packages/lcmodel/src/inputs.js',
