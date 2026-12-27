@@ -117,7 +117,9 @@ try {
       });
       check(moved === 0, `cropped: ${moved} voxels differ from the input at the same place`);
       check(kept > 0.4 * all && kept < 0.9 * all, `cropped: ${((100 * kept) / all).toFixed(1)} % of the voxels are kept, neither all nor hardly any`);
-      const { eyesLeft, faceLeft } = JSON.parse(stdout).provenance.faceCheck;
+      const { faceCheck, warnings } = JSON.parse(stdout).provenance;
+      check(!warnings?.length, `cropped: no unexpected tissue warning (${warnings?.join(' ') || 'none'})`);
+      const { eyesLeft, faceLeft } = faceCheck;
       check(Math.max(...eyesLeft, faceLeft) < 0.05, `cropped: the eyes and the face are gone (${[...eyesLeft, faceLeft].map((left) => left.toFixed(3)).join(', ')} left)`);
     }
   }
