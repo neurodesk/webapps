@@ -234,6 +234,12 @@ fn parse_header(b: &[u8]) -> Result<Header> {
             "NIfTI sform is not orthonormal (sheared) and there is no qform; resample it to an orthogonal grid".into(),
         ));
     } else {
+        #[cfg(not(target_arch = "wasm32"))]
+        if sform_code > 0 && qform_code > 0 {
+            eprintln!(
+                "Warning: NIfTI sform differs from qform or is sheared. Greedy is using qform per ITK. Check alignment and reconcile the transforms before registration."
+            );
+        }
         qform
     };
     if ras.0.iter().flatten().any(|value| !value.is_finite()) {

@@ -24,45 +24,6 @@ const DATATYPES = new Map([
   [Uint32Array, 768],
 ]);
 
-/**
- * FSL direction-cosine affine for b-vector rotation: unit columns of the image's voxel-to-RAS
- * affine (removing voxel-size scaling), with the x column negated when det(A) > 0 because FSL
- * bvecs flip x for positive-determinant affines. Returns `affine` unchanged if singular.
- */
-export function fslOrientationAffine(affine) {
-  const norms = [0, 1, 2].map((j) => Math.hypot(affine[0][j], affine[1][j], affine[2][j]));
-  if (norms.some((n) => !Number.isFinite(n) || n === 0)) return affine;
-  const det = affine[0][0] * (affine[1][1] * affine[2][2] - affine[1][2] * affine[2][1])
-    - affine[0][1] * (affine[1][0] * affine[2][2] - affine[1][2] * affine[2][0])
-    + affine[0][2] * (affine[1][0] * affine[2][1] - affine[1][1] * affine[2][0]);
-  const sign0 = det > 0 ? -1 : 1;
-  return [
-    [(affine[0][0] / norms[0]) * sign0, affine[0][1] / norms[1], affine[0][2] / norms[2], 0],
-    [(affine[1][0] / norms[0]) * sign0, affine[1][1] / norms[1], affine[1][2] / norms[2], 0],
-    [(affine[2][0] / norms[0]) * sign0, affine[2][1] / norms[1], affine[2][2] / norms[2], 0],
-    [0, 0, 0, 1],
-  ];
-}
-
-function normalizeRotatedBvecText(bvecText, b0Flags, decimals = 6) {
-  const rows = bvecText.trimEnd().split("\n").map((line) => line.split(" "));
-  if (rows.length !== 3) return bvecText;
-  const n = b0Flags.length;
-  for (let i = 0; i < n; i++) {
-    if (b0Flags[i]) continue;
-    const x = Number(rows[0][i]);
-    const y = Number(rows[1][i]);
-    const z = Number(rows[2][i]);
-    const norm = Math.hypot(x, y, z);
-    if (norm > 0 && Number.isFinite(norm)) {
-      rows[0][i] = (x / norm).toFixed(decimals);
-      rows[1][i] = (y / norm).toFixed(decimals);
-      rows[2][i] = (z / norm).toFixed(decimals);
-    }
-  }
-  return `${rows.map((row) => row.join(" ")).join("\n")}\n`;
-}
-
 /** @param source a Response, a Promise of one, an ArrayBuffer/TypedArray or a WebAssembly.Module */
 export async function loadHmc(source) {
   const wasm = await instantiate(await source);
@@ -189,14 +150,12 @@ export async function loadHmc(source) {
     const g = gradientArrays(bvals, bvecs);
     if (transforms.length !== g.n) throw new Error(`There are ${transforms.length} transforms for ${g.n} volumes.`);
     const flat = copyIn(flatTransforms(transforms));
-    const effectiveAffine = method === "nifreeze" ? fslOrientationAffine(imageAffine) : imageAffine;
-    const affine = copyIn(flatAffine(effectiveAffine));
+    const affine = copyIn(flatAffine(imageAffine));
     return withMemory([g.bvals, g.bvecs, flat, affine], () => {
       if (wasm.rotate_table(code, g.bvals.ptr, g.bvecs.ptr, g.n, flat.ptr, affine.ptr) !== 0) throw new Error(text());
       const result = JSON.parse(text());
       const b0 = result.b0.map((flag) => flag === 1);
-      const bvec = method === "nifreeze" ? normalizeRotatedBvecText(result.bvec, b0, 6) : result.bvec;
-      return { bvec, bval: result.bval, b0 };
+      return { bvec: result.bvec, bval: result.bval, b0 };
     });
   }
 

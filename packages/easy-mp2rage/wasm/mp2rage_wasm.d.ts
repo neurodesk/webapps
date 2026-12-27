@@ -127,8 +127,8 @@ export interface InitOutput {
     readonly dicomvolume_role: (a: number) => [number, number];
     readonly dicomvolume_series_desc: (a: number) => [number, number];
     readonly parse_dicom_series: (a: number, b: number, c: number, d: number) => [number, number, number];
-    readonly t1map_b1: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;
-    readonly t1map_sa2rage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => number;
+    readonly t1map_b1: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => [number, number, number];
+    readonly t1map_sa2rage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number, number];
     readonly t1result_b1: (a: number) => [number, number];
     readonly t1result_dims: (a: number) => [number, number];
     readonly t1result_t1: (a: number) => [number, number];

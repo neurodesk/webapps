@@ -7,6 +7,7 @@ pub mod correct;
 pub mod denoise;
 pub mod dicom;
 pub mod filt;
+mod input;
 pub mod interp;
 pub mod mask;
 pub mod model;

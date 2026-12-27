@@ -55,6 +55,43 @@ class ConversionTests(unittest.TestCase):
         )
         self.assertEqual(result.stdout, "id\tpacked\tpadded\nlesion\t1\t1\n")
 
+    def test_mask_endianness_and_lesion_threshold(self):
+        tract = self.tck("line")
+        result = self.convert(tract)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        template = gzip.decompress((FIXTURES / "template.nii.gz").read_bytes())
+        lesion = self.work / "mask.nii"
+        for endian in ("<", ">"):
+            for datatype, code in [(2, "B"), (256, "b"), (4, "h"), (512, "H"),
+                                   (8, "i"), (768, "I"), (16, "f"), (64, "d")]:
+                width = struct.calcsize(code)
+                header = bytearray(352)
+                for pos, fmt in [(0, "i"), (40, "8h"), (108, "f"), (254, "h"), (280, "12f")]:
+                    struct.pack_into(endian + fmt, header, pos, *struct.unpack_from("<" + fmt, template, pos))
+                struct.pack_into(endian + "hh", header, 70, datatype, 8 * width)
+                header[344:348] = b"n+1\0"
+                cases = [(1, 0, 0, 1), (0, 0, 0, 0)]
+                if code in ("f", "d"):
+                    cases.extend([(float("nan"), 0, 0, 0), (0.001, 0, 0, 0),
+                                  (0.5, 0, 0, 0), (0.51, 0, 0, 1)])
+                if code == "h":
+                    # A stored 2 scales to 0.5. A zero slope disables both fields.
+                    cases.extend([(2, 0.5, -0.5, 0), (2, 0, -2, 1)])
+                for value, slope, intercept, hit in cases:
+                    with self.subTest(endian=endian, code=code, value=value, slope=slope):
+                        struct.pack_into(endian + "ff", header, 112, slope, intercept)
+                        data = bytearray(8000 * width)
+                        struct.pack_into(endian + code, data, width * (5 + 10 * 20 + 10 * 400), value)
+                        lesion.write_bytes(header + data)
+                        result = subprocess.run(
+                            [str(ROOT / "nii2tvx"), str(lesion), str(tract.with_suffix(".tvx"))],
+                            capture_output=True, text=True,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, f"id\tline\nmask\t{hit}\n")
+                        if code in ("f", "d") and value not in (0, 1):
+                            self.assertIn("warning", result.stderr.lower())
+
     def test_tck_invalid_offsets_and_datatypes_are_refused(self):
         for offset, datatype in [(1, "Float32LE"), (1024, "Float32BE"), (1024, "Float64LE")]:
             with self.subTest(offset=offset, datatype=datatype):

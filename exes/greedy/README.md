@@ -260,5 +260,6 @@ interpolation ~25%.
   fixed and moving grids coincide, and the affine stays there.
 - The NIfTI reader follows ITK 5.3+: the sform is used when it equals the
   qform, or when it is orthonormal and either the qform is absent, the sform
-  is scanner-anatomical, or both agree within 1e-4; otherwise the qform.
+  is scanner-anatomical, or both agree within 1e-4. Otherwise the qform
+  wins. The native reader warns when it discards a coded sform.
   Direction cosines come from the chosen matrix, spacing from `pixdim`.

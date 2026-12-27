@@ -8,7 +8,6 @@ import { readNifti, voxelGrid, writeNiftiGz } from './nifti.js';
 import {
   B1_MAP_KINDS,
   assertNonEmptyT1Map,
-  normalizeUniForT1,
   outputFiles,
   parametersRecord,
   validateMp2rageParams,
@@ -124,7 +123,6 @@ export async function correct({
   await assertNewOutput(destination);
   loadCore();
   const uniVolume = await readVolume(uni, 'UNI');
-  const normalizedUni = normalizeUniForT1(uniVolume.data);
   const inv2Volume = inv2 ? await readVolume(inv2, 'INV2') : null;
   if (inv2Volume) assertSameGrid(uniVolume, inv2Volume, 'INV2');
   const dims = Uint32Array.from(grid(uniVolume));
@@ -138,7 +136,7 @@ export async function correct({
     const sa = await readVolume(sa2rage, 'SA2RAGE');
     if ((sa.dims[3] || 1) < 2) throw new Error(`SA2RAGE must be a 2-volume (S1,S2) image, this one is ${sa.dims.join('x')}.`);
     result = t1map_sa2rage(
-      normalizedUni.data,
+      uniVolume.data,
       mask,
       sa.data,
       dims,
@@ -153,7 +151,7 @@ export async function correct({
     mode = 'b1map';
     const map = await readVolume(b1, 'B1 map');
     result = t1map_b1(
-      normalizedUni.data,
+      uniVolume.data,
       mask,
       map.data,
       dims,
