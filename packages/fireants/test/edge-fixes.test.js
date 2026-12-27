@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import {
+  assessAffine,
   choosePlausibleRegistration,
   describeFireantsFailure,
   inflateNifti,
@@ -132,6 +133,27 @@ test('FireANTs replaces finite-signal NaNs with 0 and a notice while refusing co
     registerImages({ moving: emptyPath, fixed: fixedPath, output: join(root, 'out'), threads: 1 }),
     /no finite intensity variation/i,
   );
+});
+
+test('FireANTs retries mirrored and collapsed final affines and warns if the retry fails too', () => {
+  const identity = 'Affine (physical space):\n1 0 0 0\n0 1 0 0\n0 0 1 0';
+  const good = assessAffine(identity);
+  assert.equal(good.warning, null);
+  for (const [rows, issue] of [
+    ['-1 0 0 0\n0 1 0 0\n0 0 1 0', /mirrored/i],
+    ['-1.05 0.1 0 0\n0.02 0.97 0.03 0\n0 0 1.02 0', /mirrored/i],
+    ['-1 0 0 0\n0 -1 0 0\n0 0 -1 0', /mirrored/i],
+    ['1 0 0 0\n0 1 0 0\n0 0 0 0', /collapsed/i],
+  ]) {
+    const log = identity + '\nAffine (physical space):\n' + rows;
+    const bad = assessAffine(log);
+    assert.equal(bad.rotationDeg, null);
+    assert.match(bad.warning, issue);
+    assert.match(choosePlausibleRegistration(bad, bad).selected.warning, issue);
+    assert.equal(choosePlausibleRegistration(bad, good).winner, 'retry');
+    assert.equal(choosePlausibleRegistration(good, bad).winner, 'primary');
+    assert.equal(assessAffine(log + '\n' + identity).warning, null);
+  }
 });
 
 test('FireANTs separates rotation from shear before deciding whether to retry', () => {

@@ -400,6 +400,13 @@ test('EdgeReg warns when a better mask alignment falls inside the original-heade
   assert.ok(pick.centeredScore.nmi > pick.originalScore.nmi);
   assert.equal(pick.winner, 'original');
   assert.match(pick.warning, /mask.*centre-aligned.*check/i);
+  // Linear interpolation of a 0.1-voxel shift can change NMI even on the same grid.
+  const near = makePhantom({ value: (x, y, z) =>
+    0.9 * Number(radius(x, y, z) < 4) + 0.1 * Number(radius(x, y, z, 1) < 4) });
+  const close = await selectBetterRegistration(ct, aligned, near, aligned);
+  assert.ok(close.centeredScore.nmi > close.originalScore.nmi);
+  assert.equal(close.winner, 'original');
+  assert.equal(close.warning, null);
   const control = await selectBetterRegistration(ct, aligned, offset, aligned);
   assert.equal(control.winner, 'original');
   assert.equal(control.warning, null);

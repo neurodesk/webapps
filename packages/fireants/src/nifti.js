@@ -249,15 +249,10 @@ export function finalNcc(log) {
   return values.length ? values.at(-1) : null;
 }
 
-/**
- * Parse the 3x4 "Affine (physical space)" matrix logged by cfireants (verbose >= 2) and return
- * the rotation angle in degrees from scanner identity, or null if absent.
- */
-export function parseAffineRotationDeg(log) {
-  if (!log) return null;
-  const lines = String(log).split(/\r?\n/);
-  let lastAngle = null;
-  for (let i = 0; i < lines.length; i += 1) {
+/** Assess the last complete physical-space affine logged by cfireants (verbose >= 2). */
+export function assessAffine(log) {
+  const lines = String(log ?? '').split(/\r?\n/);
+  for (let i = lines.length - 4; i >= 0; i -= 1) {
     if (!/Affine \(physical space\)/.test(lines[i])) continue;
     const rows = [];
     for (let r = 1; r <= 3 && i + r < lines.length; r += 1) {
@@ -270,17 +265,27 @@ export function parseAffineRotationDeg(log) {
     const linear = rows.map((row) => row.slice(0, 3));
     if (!linear.flat().every(Number.isFinite)) continue;
     const affine = new Matrix(linear);
-    if (!(determinant(affine) > 0)) continue;
-    const { leftSingularVectors: u, rightSingularVectors: v } = new SingularValueDecomposition(affine);
+    const svd = new SingularValueDecomposition(affine);
+    const det = determinant(affine);
+    if (svd.rank < 3 || det <= 0) {
+      const issue = svd.rank < 3 || det === 0 ? 'collapsed' : 'mirrored';
+      return { rotationDeg: null, warning: `Warning: the registered image is ${issue}. Check the input orientations and alignment.` };
+    }
+    const { leftSingularVectors: u, rightSingularVectors: v } = svd;
     const trace = u.mmul(v.transpose()).trace();
     const cosTheta = Math.max(-1, Math.min(1, (trace - 1) / 2));
-    lastAngle = (Math.acos(cosTheta) * 180) / Math.PI;
+    const rotationDeg = (Math.acos(cosTheta) * 180) / Math.PI;
+    return { rotationDeg, warning: rotationWarningMessage(rotationDeg) };
   }
-  return lastAngle;
+  return { rotationDeg: null, warning: null };
+}
+
+export function parseAffineRotationDeg(log) {
+  return assessAffine(log).rotationDeg;
 }
 
 /**
- * Choose between a primary (--try-identity) run that exceeded the plausible rotation limit and a
+ * Choose between a primary (--try-identity) run with a suspect affine and a
  * retry (--no-moments) run started from scanner identity alone. Prefers the retry when it reduces
  * the rotation angle without materially degrading similarity (NCC, where lower is better).
  */
