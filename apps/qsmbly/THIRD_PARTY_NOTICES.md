@@ -8,7 +8,7 @@ which license it is redistributed. When you update one of these, update its entr
 
 | Path | Project | Version | License |
 |---|---|---|---|
-| `niivue/index.js` | [NiiVue](https://github.com/niivue/niivue) (`@niivue/niivue`), unminified ES module bundle | not recorded; the file matches no published `dist/index.js` from 0.51.0 to 0.57.0 | BSD-2-Clause |
+| `niivue/index.js` | [NiiVue](https://github.com/niivue/niivue) (`@niivue/niivue`), unminified ES module bundle with a local fix for the last signed 64-bit voxel | not recorded; the file matches no published `dist/index.js` from 0.51.0 to 0.57.0 | BSD-2-Clause |
 | `tagify/tagify.js`, `tagify/tagify.css` | [Tagify](https://github.com/yairEO/tagify) (`@yaireo/tagify`), unmodified `dist/` files of the npm package | 4.39.0 | MIT with a naming condition ([tagify/LICENSE](tagify/LICENSE)) |
 
 DICOM conversion (dcm2niix) and cross-origin isolation (coi-serviceworker) come from the
