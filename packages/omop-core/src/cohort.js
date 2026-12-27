@@ -55,7 +55,7 @@ export function formatMissingConceptAncestorWarning(
   const detail = status.reason === 'empty'
     ? 'concept_ancestor table is empty'
     : (status.reason === 'missing_columns'
-        ? 'concept_ancestor table is missing ancestor_concept_id/descendant_concept_id columns'
+        ? 'concept_ancestor table is missing ancestor_concept_id or descendant_concept_id columns'
         : 'concept_ancestor table is missing');
   return `Warning: ${detail}; ${context}.`;
 }

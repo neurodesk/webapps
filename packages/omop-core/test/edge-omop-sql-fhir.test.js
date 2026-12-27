@@ -1189,3 +1189,20 @@ test('meta-calibration and network-aggregator disambiguate names shared by multi
   assert.equal(irAmbigRes.rows[1][5], '90.00');
   assert.equal(irAmbigRes.rows[2][5], '30.00');
 });
+
+test('meta-calibration explains how to disambiguate controls with a shared analysis name', async () => {
+  const run = async id => runMetaCalibration(await loadOmopFiles([makeFile('estimates.csv', [
+    'site,analysis_id,analysis_name,outcome_name,estimate_type,log_rr,se_log_rr',
+    'A,1,Primary,Target,target,0,0.1',
+    'A,2,Primary,Target,target,0,0.1',
+    ...[1, 2, 3].map(i => `A,${id},Primary,NC${i},negative_control,0.${i},0.1`),
+  ].join('\n'))]));
+  const ambiguous = await run('');
+  assert.deepEqual(ambiguous.details.groups.map(g => g.matchingNegativeControls), [0, 0]);
+  assert.match(ambiguous.note, /not calibrated.*at least 3.*analysis_id/i);
+  const resolved = await run('1');
+  const target = resolved.details.groups.find(g => g.label.includes('Analysis 1'));
+  assert.equal(target.matchingNegativeControls, 3);
+  assert.ok(target.calibratedRandom);
+  assert.equal(resolved.details.groups.find(g => g.label.includes('Analysis 2')).calibratedRandom, null);
+});

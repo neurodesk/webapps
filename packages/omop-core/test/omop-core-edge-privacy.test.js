@@ -6,6 +6,7 @@ import {
   CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE,
   COMMON_GIVEN_NAMES,
   COMMON_SURNAMES,
+  GENERIC_DRUG_NAME_RE,
   extractSafeNoteYear,
   runNoteDeidAudit,
   scrubClinicalNoteText,
@@ -1005,6 +1006,89 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   assert.ok(performance.now() - t0 < 500, 'Adversarial age, particle, phone, ZIP and SSN strings must scrub in linear time');
 });
 
+test('note-deid redacts single surnames, signed names and complete credentialed names', () => {
+  const cases = [
+    ['Attending: Tavreni', 'Attending: [REDACTED_NAME]'],
+    ['Patient Name: Neravi', 'Patient Name: [REDACTED_NAME]'],
+    ['Attending Smith', 'Attending [REDACTED_NAME]'],
+    ['Ordered by Patel', 'Ordered by [REDACTED_NAME]'],
+    ['Dlamini, MD', '[REDACTED_NAME], MD'],
+    ['X Y MD', '[REDACTED_NAME] MD'],
+    ['Priya Sharma MD', '[REDACTED_NAME] MD'],
+    ['Referral from Priya Natarajan, MD.', 'Referral from [REDACTED_NAME], MD.'],
+    ['Signed by Grant May', 'Signed by [REDACTED_NAME]'],
+    ['Signed by May Wong', 'Signed by [REDACTED_NAME]'],
+    ['May Wong', '[REDACTED_NAME]'],
+    ['Dlamini MD', '[REDACTED_NAME] MD'],
+    ['Priya Natarajan, MD attending', '[REDACTED_NAME], MD attending'],
+    ['Thomas A. St. John, MD', '[REDACTED_NAME], MD'],
+    ['Wm. H. Taft Jr., MD', '[REDACTED_NAME], MD'],
+  ];
+  for (const [input, expected] of cases) {
+    const result = scrubClinicalNoteText(input);
+    assert.equal(result.scrubbed, expected, input);
+    assert.equal(result.hitsByRule.get('honorific_name'), 1);
+    assert.equal(scrubClinicalNoteText(input, { redactNames: false }).scrubbed, input);
+  }
+});
+
+test('note-deid recognizes short pagers, numbered phone fields and abbreviated contact labels', () => {
+  for (const [label, digits] of [
+    ['Pager: ', '4832'],
+    ['Pager #', '315'],
+    ['Pager ', '12345'],
+    ['Phone 1: ', '07 5550 1234'],
+    ['M: ', '0491 570 156'],
+    ['T: ', '07 5550 1234'],
+    ['Work: ', '5550 1234'],
+  ]) {
+    const result = scrubClinicalNoteText(label + digits);
+    assert.equal(result.scrubbed, label + '[REDACTED_PHONE]', label);
+    assert.equal(result.hitsByRule.get('phone_fax'), 1);
+  }
+});
+
+test('note-deid preserves clinical prose, geographic abbreviations, months, measurements and schedules', () => {
+  for (const sentence of [
+    'Attending physician reviewed the chart.',
+    'Attending: Neurology',
+    'Attending: Cardiologist',
+    'Attending: Unconfirmed',
+    'Attending: Afebrile',
+    'Patient Name: Unknown',
+    'Drug Name: Aspirin',
+    'Ordered by protocol.',
+    'Ordered by Nursing Staff',
+    'Signed by Patient',
+    'Signed by Legal Guardian',
+    'Follow up in May.',
+    'May return to work if afebrile.',
+    'May follow up with Cardiology.',
+    'Patient seen in May and June.',
+    'The patient lives in Baltimore, MD.',
+    'Referral from Silver Spring, MD.',
+    'Chest Pain MD notified.',
+    'Blood Pressure, MD attending',
+    'Morphine Sulfate, MD attending',
+    'T: 37.2 C, M: 42 years old.',
+    'T: 98.6 F, HR 72.',
+    'Work: 0900-1700 weekdays',
+    'Pager 0800-1700',
+    'Pager: 123 mg',
+    'Phone 1: 10 min',
+  ]) {
+    const result = scrubClinicalNoteText(sentence);
+    assert.equal(result.scrubbed, sentence);
+    assert.equal(result.phiCount, 0);
+  }
+});
+
+test('note audit requires manual review before sharing even when the scrubber reports no matches', () => {
+  const audit = runNoteDeidAudit({ tables: { note: { columns: ['note_text'], rows: [['Stable.']] } } });
+  assert.match(audit.note, /review .*before sharing/i);
+  assert.match(audit.scrubbedCsv, /Stable\./);
+});
+
 test('note-deid redacts labeled national phones and untitled clinician/signature names while preserving harmless clinical text', () => {
   const labeledPhoneCases = [
     ['Phone: 07 5550 1234', 'Phone: [REDACTED_PHONE]', '5550'],
@@ -1292,4 +1376,167 @@ test('note-deid redacts labeled national phones and untitled clinician/signature
   scrubClinicalNoteText(`Attending:${' '.repeat(32000)}x`);
   scrubClinicalNoteText(`${', '.repeat(16000)}MD`);
   assert.ok(performance.now() - t0 < 500, 'Adversarial labeled-phone, signature and credential inputs must scrub in linear time');
+});
+
+test('note-deid distinguishes patient names from medication, allergy, test and device fields', () => {
+  for (const field of [
+    'Name: Metformin\nDose: 500 mg',
+    'Medication\nName: Aspirin\nRoute: oral',
+    'Name: Tylenol', 'Name: Lipitor', 'Name: Warfarin', 'Name: Ventolin',
+    'Name: Aspirin', 'Name: Medtronic',
+    'Name: Penicillin\nReaction: rash',
+    'Name: Troponin\nResult: 0.04',
+    'Medication:\nName: Levetiracetam',
+    'Allergies\nName: Cefalexin',
+    'Name: Cefalexin\r\n  Frequency: twice daily',
+    'Name: Cefalexin\nStrength: 250 mg',
+    'Route: oral\nName: Cefalexin',
+    'Name: Analyte\nResult: 3',
+    'Name: Acmedevice\nModel: 2',
+  ]) {
+    assert.equal(scrubClinicalNoteText(field).scrubbed, field);
+  }
+  for (const suffix of ['', '\nDOB:', '\nMRN:', '\nAge: 45', '\nSex: F', '\nAddress:']) {
+    const result = scrubClinicalNoteText('Name: Vandersloot' + suffix);
+    assert.equal(result.scrubbed, 'Name: [REDACTED_NAME]' + suffix);
+  }
+});
+
+test('note-deid recognizes unlisted names before MD and surnames before clinician credentials', () => {
+  for (const [text, name] of [
+    ['Priya Natarajan MD', 'Priya Natarajan'],
+    ['Seen by Priya Natarajan MD today', 'Priya Natarajan'],
+    ['Tendai Moyo MD', 'Tendai Moyo'],
+    ['Reviewed. Aroha Ngata MD', 'Aroha Ngata'],
+    ['P N MD', 'P N'],
+    ['Smith, RN', 'Smith'],
+    ['Smith, DO', 'Smith'],
+    ['Smith, PhD', 'Smith'],
+    ['Kowalczyk, MD', 'Kowalczyk'],
+    ['Kowalczyk, RN', 'Kowalczyk'],
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text.replace(name, '[REDACTED_NAME]'));
+  }
+  for (const text of [
+    'Chest Pain MD notified', 'Heart Failure MD clinic', 'Silver Spring MD',
+    'Reviewed. Silver Spring MD', 'Reviewed. Heart Failure MD',
+    'Lasix MD notified', 'Blood Pressure MD', 'Morphine Sulfate MD',
+    'Transferred from Silver Spring MD', 'Fever, RN', 'Aspirin, DO not give',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
+
+test('note-deid keeps clinical context around surnames after orders and staff labels', () => {
+  for (const [label, name, rest] of [
+    ['Ordered by ', 'Patel', ' on ward 3'],
+    ['Ordered by ', 'Patel', ' today'],
+    ['Ordered by ', 'Patel', ' for sepsis'],
+    ['Attending ', 'Smith', ' at bedside'],
+    ['Attending ', 'Smith', ' in clinic'],
+    ['Attending ', 'Smith', ' will review'],
+    ['Attending ', 'Smith', ' on call'],
+    ['attending ', 'nguyen', ''],
+    ['Resident: ', 'Smith', ''],
+    ['Registrar: ', 'Patel', ''],
+    ['Consultant: ', 'Kowalczyk', ''],
+    ['Fellow: ', 'Okonkwo', ''],
+    ['Nurse: ', 'Smith', ''],
+  ]) {
+    assert.equal(scrubClinicalNoteText(label + name + rest).scrubbed, label + '[REDACTED_NAME]' + rest);
+  }
+  for (const text of [
+    'Attending: Weekend', 'Attending: Overnight', 'Provider: Locum',
+    'Provider: Bethesda', 'Authored by Epic', 'Attending: Neurosurgery',
+    'Surgeon: Orthopedics', 'Nurse: Notified', 'Ordered by phone today',
+    'Attending therapy in clinic', 'Resident: Fell', 'Fellow: On call',
+    'attending church', 'attending clinic today',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
+
+test('note-deid recognizes home and office phones and extensions while preserving measurements', () => {
+  for (const label of ['Home:', 'Office:', 'W:', 'H:']) {
+    assert.equal(scrubClinicalNoteText(label + ' 07 5550 1234').scrubbed, label + ' [REDACTED_PHONE]');
+  }
+  for (const label of ['Beeper', 'ext.', 'Extension:']) {
+    assert.equal(scrubClinicalNoteText(label + ' 4471').scrubbed, label + ' [REDACTED_PHONE]');
+  }
+  for (const text of [
+    'H: 175 cm', 'W: 70 kg', 'Home: 2 hours', 'Office: 0900-1700 weekdays',
+    'Knee extension: 120 degrees', 'Extension: 0-120', 'Beeper 0800-1700',
+    'Knee extension 1300 Nm', 'Elbow extension 1234 N·m',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
+
+test('note-deid drug stems do not match any bundled given name or surname', () => {
+  const names = [...COMMON_GIVEN_NAMES, ...COMMON_SURNAMES];
+  assert.deepEqual(names.filter(name => GENERIC_DRUG_NAME_RE.test(name)), []);
+});
+
+test('note-deid preserves generic drug names in standalone Name fields without exempting short name lookalikes', () => {
+  for (const drug of [
+    'Lisinopril', 'Omeprazole', 'Amoxicillin', 'Apixaban', 'Cisplatin', 'Pembrolizumab',
+    'Ramipril', 'Valsartan', 'Metoprolol', 'Atorvastatin', 'Fluconazole', 'Doxycycline',
+    'Azithromycin', 'Ciprofloxacin', 'Rivaroxaban', 'Carboplatin', 'Adalimumab', 'Imatinib',
+    'Sitagliptin', 'Semaglutide', 'Metformin', 'Furosemide', 'Hydrochlorothiazide',
+    'Enoxaparin', 'Sumatriptan', 'Ritonavir', 'Aciclovir', 'Dolutegravir', 'Sofosbuvir',
+  ]) {
+    const field = 'Name: ' + drug;
+    assert.equal(scrubClinicalNoteText(field).scrubbed, field);
+  }
+  for (const name of [
+    'Zopril', 'Tavir', 'Naban', 'Vandreni', 'Velkaro',
+    'Karanvir', 'Paramvir', 'Dharamvir', 'Harshvir', 'Amritvir', 'Jagatvir', 'Tejasvir',
+  ]) {
+    assert.equal(scrubClinicalNoteText('Name: ' + name).scrubbed, 'Name: [REDACTED_NAME]', name);
+  }
+  assert.equal(scrubClinicalNoteText('Patient Name: Vandrapril').scrubbed, 'Patient Name: [REDACTED_NAME]');
+});
+
+test('note-deid distinguishes Maryland places from clinicians in referral and transfer text', () => {
+  for (const [text, name] of [
+    ['Care moved to Aroha Ngata, MD.', 'Aroha Ngata'],
+    ['Case moved to Priya Natarajan, MD, on Monday', 'Priya Natarajan'],
+    ['Appointment moved to Haruki Nakahara, MD.', 'Haruki Nakahara'],
+    ['Clinic located in Tendai Moyo, MD, office', 'Tendai Moyo'],
+    ['Referral from Wendy Falls, MD', 'Wendy Falls'],
+    ['In-basket sent to Aroha Beach, MD', 'Aroha Beach'],
+    ['Care moved to Dlamini, MD', 'Dlamini'],
+    ['Aroha Beach MD', 'Aroha Beach'],
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text.replace(name, '[REDACTED_NAME]'), text);
+  }
+  for (const text of [
+    'Moved to Baltimore, MD last year', 'Clinic located in Silver Spring, MD.',
+    'Lives in Ocean City MD.', 'Transferred from Ellicott City, MD.',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
+
+test('note-deid keeps house numbers available for street redaction after phone labels', () => {
+  for (const [input, expected] of [
+    ['Ext 1200 Oak Street', 'Ext [REDACTED_ADDRESS]'],
+    ['Office: 4000 1234 Elm Road', 'Office: [REDACTED_PHONE] [REDACTED_ADDRESS]'],
+    ['Pager 4471 Pine Ave.', 'Pager [REDACTED_ADDRESS]'],
+    ['Office: 4000 1234', 'Office: [REDACTED_PHONE]'],
+    ['Ext 1200', 'Ext [REDACTED_PHONE]'],
+  ]) {
+    assert.equal(scrubClinicalNoteText(input).scrubbed, expected, input);
+  }
+});
+
+test('note-deid preserves explicit units, staff status and clinical services', () => {
+  for (const text of [
+    'Knee extension 1200 degrees', 'Elbow extension 1200°',
+    'Nurse: Asleep', 'Resident: Confused', 'PCP: Retired', 'PCP: Deceased',
+    'Consultant: Heart Failure', 'Consultant: Infectious Diseases', 'Consultant: Wound Care',
+    'Lactated Ringers MD.', 'Call Placed MD.',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
 });
