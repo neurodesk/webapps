@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeNiftiVolume } from "../../../packages/components/src/file-io/nifti-volume.js";
-import { analyze } from "../src/analyze.js";
+import { analyze, estimateArchMidlineX } from "../src/analyze.js";
 import { nii } from "../../../test-utils/analysis-volume.mjs";
 
 function makeNiiFile(dims, flatAffine, data, name = "arch.nii") {
@@ -244,6 +244,66 @@ test("Auto midline prefers a front pair near the parabola vertex for a 4/8 split
   assert.equal(overRes.tables.metrics.rows.length, 13);
   assert.ok(overRes.tables.metrics.rows.every((r) => r[1] === null));
   assert.match(overRes.note, /\b(9|10) candidates on one side; check the midline/i);
+});
+
+function syntheticArches() {
+  let seed = 8421;
+  const random = () => {
+    seed = (1664525 * seed + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+  // Independent Gaussian noise, 0.7 mm standard deviation on each axis.
+  const noise = () => 0.7 * Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+  const lower = [[3, 0], [9, -2], [15, -6], [19, -12], [22, -19], [25, -27], [27, -37]];
+  const upper = [[4, 0], [12, -2], [18, -7], [22, -14], [25, -21], [28, -30], [30, -40]];
+  const arches = [];
+  for (let i = 0; i < 60; i++) {
+    const side = i % 2 ? upper : lower;
+    const full = side.flatMap(([x, y]) =>
+      [-1, 1].map((sign) => ({ x: sign * x + noise(), y: y + noise() })));
+    const missing = full.slice();
+    for (let j = 0; j < (i < 30 ? 1 : 2); j++) {
+      missing.splice(Math.floor(random() * missing.length), 1);
+    }
+    // Keep four front teeth per side and remove the back three on alternating sides.
+    const partial = full.filter((_, j) => j < 8 || j % 2 === Math.floor(i / 2) % 2);
+    arches.push({ full, missing, partial });
+  }
+  return arches;
+}
+
+function rotateArch(points, degrees) {
+  const c = Math.cos(degrees * Math.PI / 180);
+  const s = Math.sin(degrees * Math.PI / 180);
+  return points.map(({ x, y }) => ({ x: x * c + y * s, y: y * c - x * s }));
+}
+
+test("automatic numbering distinguishes jaw turns from missing teeth on noisy upper and lower arches", () => {
+  const arches = syntheticArches();
+  for (const shape of ["full", "missing", "partial"]) {
+    for (const degrees of [0, 3, 6, 10, 15]) {
+      let withheld = 0;
+      let wrong = 0;
+      let unflagged = 0;
+      for (const [i, arch] of arches.entries()) {
+        const points = rotateArch(arch[shape], i % 8 < 4 ? degrees : -degrees);
+        const estimate = estimateArchMidlineX(points);
+        const right = points.filter((p) => p.x >= estimate.x).length;
+        if (!estimate.reliable || Math.max(right, points.length - right) > 8) withheld++;
+        else if (Math.abs(estimate.x) > 4) {
+          wrong++;
+          if (!estimate.reviewMidline) unflagged++;
+        }
+      }
+      const label = `${shape} at ${degrees}°: ${withheld} withheld, ${wrong} over 4 mm off`;
+      if (degrees <= 3) {
+        assert.ok(withheld <= 6, label);
+        assert.ok(wrong <= 3, label);
+      }
+      if (degrees >= 10 && shape !== "partial") assert.ok(withheld >= 54, label);
+      assert.equal(unflagged, 0, label);
+    }
+  }
 });
 
 test("Auto midline follows the incisor gap or withholds FDI through 20 degrees of jaw turn", async () => {

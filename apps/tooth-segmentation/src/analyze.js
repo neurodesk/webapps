@@ -303,63 +303,97 @@ function solveLinear3x3(A, b) {
   return x.every(Number.isFinite) ? x : null;
 }
 
-// A turned arch can still fit an upright parabola well. Test each front gap
-// as the origin of a symmetry axis. Pair teeth from the front outwards so a
-// missing posterior segment on one side does not itself imply a turn.
 const FRONT_TOLERANCE_MM = 3;
+const ARCH_SCALE_MM = 20; // Keep the polynomial terms near unit scale.
 
-function hasTurnedArch(selected, front, estX, ySpan) {
-  if (selected.length > 16) return false;
+// Fit a symmetric arch y = a + b*u² + c*u⁴. The fourth power allows the
+// posterior sides to steepen without needing corresponding teeth on both sides.
+function archFit(xs, ys, center) {
+  let s2 = 0;
+  let s4 = 0;
+  let s6 = 0;
+  let s8 = 0;
+  let t2 = 0;
+  let t4 = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const u2 = ((xs[i] - center) / ARCH_SCALE_MM) ** 2;
+    const u4 = u2 * u2;
+    s2 += u2;
+    s4 += u4;
+    s6 += u2 * u4;
+    s8 += u4 * u4;
+    t2 += ys[i] * u2;
+    t4 += ys[i] * u4;
+  }
+  // Coordinates are centered on the candidate mean before rotation, so sum(y) = 0.
+  const coeffs = solveLinear3x3(
+    [[xs.length, s2, s4], [s2, s4, s6], [s4, s6, s8]],
+    [0, t2, t4],
+  );
+  if (!coeffs) return null;
+  const [a, b, c] = coeffs;
+  let error = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const u = (xs[i] - center) / ARCH_SCALE_MM;
+    const dy = ys[i] - a - (b + c * u * u) * u * u;
+    const slope = (2 * b + 4 * c * u * u) * u / ARCH_SCALE_MM;
+    // Score distance to the tangent. Vertical error alone overweights steep
+    // posterior teeth and can favor a turn towards a missing back segment.
+    error += dy * dy / (1 + slope * slope);
+  }
+  return { error, height: a };
+}
+
+function assessArchTurn(points, meanX, meanY, estX) {
+  // Five fitted parameters need spare observations. More than 16 candidates
+  // already preclude numbering a permanent arch.
+  if (points.length < 8 || points.length > 16) return null;
+  const xs = new Float64Array(points.length);
+  const ys = new Float64Array(points.length);
+  let uprightError = Infinity;
   let best = null;
-  for (let i = 1; i < front.length; i++) {
-    const x = (front[i - 1].x + front[i].x) / 2;
-    const y = (front[i - 1].y + front[i].y) / 2;
-    const distance = (p) => Math.hypot(p.x - x, p.y - y);
-    const ordered = [...selected].sort((a, b) => distance(a) - distance(b));
-    const left = ordered.filter((p) => p.x < x);
-    const right = ordered.filter((p) => p.x >= x);
-    const n = Math.min(left.length, right.length);
-    if (n < 2) continue;
-
-    // Opposite teeth should form parallel chords perpendicular to the midline.
-    let dx = 0;
-    let dy = 0;
-    for (let j = 0; j < n; j++) {
-      dx += right[j].x - left[j].x;
-      dy += right[j].y - left[j].y;
+  // Cover the tested ±20° range with a 5° margin. Allow up to 12 mm of
+  // lateral offset from missing teeth, sampling at half the test grid spacing.
+  for (let degrees = -25; degrees <= 25; degrees++) {
+    const cos = Math.cos(degrees * Math.PI / 180);
+    const sin = Math.sin(degrees * Math.PI / 180);
+    for (let i = 0; i < points.length; i++) {
+      const x = points[i].x - meanX;
+      const y = points[i].y - meanY;
+      xs[i] = x * cos - y * sin;
+      ys[i] = x * sin + y * cos;
     }
-    const length = Math.hypot(dx, dy);
-    const cos = dx / length;
-    const sin = dy / length;
-    let matches = 0;
-    let error = 0;
-    for (let j = 0; j < n; j++) {
-      const a = left[j];
-      const b = right[j];
-      const gap = Math.hypot(
-        (a.x + b.x - 2 * x) * cos + (a.y + b.y - 2 * y) * sin,
-        (b.y - a.y) * cos - (b.x - a.x) * sin,
-      );
-      if (gap <= FRONT_TOLERANCE_MM) matches++;
-      error += gap;
-    }
-    if (!best || matches > best.matches || (matches === best.matches && error / n < best.mean)) {
-      best = { matches, mean: error / n, sin, x };
+    for (let center = -12; center <= 12; center += 0.5) {
+      const fit = archFit(xs, ys, center);
+      if (!fit) continue;
+      if (degrees === 0) uprightError = Math.min(uprightError, fit.error);
+      if (!best || fit.error < best.error) {
+        const apexX = meanX + center * cos + fit.height * sin;
+        best = { error: fit.error, turn: Math.abs(degrees), apexX };
+      }
     }
   }
-  if (!best || best.matches < 2) return false;
-  // Apply the existing front-pair tolerance to both the proposed incisor gap
-  // and the perpendicular drift from a fixed X halfway along the arch.
-  return Math.abs(best.x - estX) > FRONT_TOLERANCE_MM
-    || Math.abs(best.sin) * ySpan / 2 > FRONT_TOLERANCE_MM;
+  if (!best || !Number.isFinite(uprightError)) return null;
+  // A poor fit (RMS over half the incisor gap tolerance) cannot establish a turn.
+  const rms = Math.sqrt(best.error / points.length);
+  if (rms > FRONT_TOLERANCE_MM / 2) return null;
+
+  // In the synthetic sweep the upright fit first missed the incisor gap
+  // at 5–6°. At those angles also require disagreement about the gap.
+  const disagrees = Math.abs(best.apexX - estX) > FRONT_TOLERANCE_MM;
+  if (best.turn <= 6 && !disagrees) return null;
+  // On noisy incomplete arches, require a third less RMS error than upright
+  // to withhold numbers. Weaker evidence warrants review only.
+  const uprightRms = Math.sqrt(uprightError / points.length);
+  return best.turn >= 5 && rms < (2 / 3) * uprightRms ? "turned" : "review";
 }
 
 /**
  * Estimate the bilateral arch midline RAS X from the anterior curvature / symmetry axis
  * of the detected tooth candidates rather than from min/max X extents.
- * Returns { reliable: boolean, x: number | null, reason: string | null }.
+ * A retained estimate can still need review when the incisor gap is unclear.
  */
-function estimateArchMidlineX(selected) {
+export function estimateArchMidlineX(selected) {
   if (selected.length < 4) {
     return { reliable: false, x: null, reason: "fewer than 4 candidates" };
   }
@@ -490,7 +524,8 @@ function estimateArchMidlineX(selected) {
 
   const estX = bestPair ? bestPair.midX : xParab;
   const finalSplit = countSplit(estX);
-  if (hasTurnedArch(selected, frontCandidates, estX, ySpan)) {
+  const turn = assessArchTurn(selected, meanX, meanY, estX);
+  if (turn === "turned") {
     const largerSide = Math.max(finalSplit.left, finalSplit.right);
     const reason = largerSide > 8
       ? `${largerSide} candidates on one side; check the midline for a turned or asymmetric arch`
@@ -532,7 +567,10 @@ function estimateArchMidlineX(selected) {
     }
   }
 
-  return { reliable: true, x: estX, reason: null };
+  // An upright parabola alone can place the split on a tooth when the arch
+  // is turned. Keep the provisional result but flag the unconfirmed gap.
+  const reviewMidline = turn === "review" || !bestPair;
+  return { reliable: true, x: estX, reason: null, reviewMidline };
 }
 
 function resolveMidlineSetting(midline, midlineMode) {
@@ -664,6 +702,8 @@ export async function analyze({ image }, { threshold, minimum, separation, arch,
     note = `FDI numbers are omitted (${maxAutoSideCount} candidates on one side; check the midline in More settings).`;
   } else if (manualOffsetWarning) {
     note = `Warning: manual midline X = ${effectiveMidline.toFixed(1)} mm differs from the estimated arch midline (X = ${autoEstimate.x.toFixed(1)} mm); verify Midline RAS X in More settings. Provisional numbering assumes a complete, level arch that is not turned.`;
+  } else if (useAutoMidline && autoEstimate.reviewMidline) {
+    note = `Warning: possible jaw turn or unclear incisor gap. Check the provisional midline X = ${effectiveMidline.toFixed(1)} mm and every tooth number. Set Midline RAS X in More settings if needed.`;
   } else if (useAutoMidline) {
     note = `Provisional numbering uses detected arch midline X = ${effectiveMidline.toFixed(1)} mm (adjust in More settings) and assumes a complete, level arch that is not turned. Check every mask and number.`;
   } else {
