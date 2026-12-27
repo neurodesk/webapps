@@ -30,6 +30,8 @@ pub struct Running {
     pub host_summary: Option<String>,
     handle: JoinHandle<io::Result<()>>,
     shutdown: CancellationToken,
+    /// GPU checks and results for this server instance.
+    pub gpu: Arc<crate::gpu::Gpu>,
     _locks: crate::instance::Locks,
 }
 
@@ -39,14 +41,14 @@ impl Running {
         format!("{scheme}://{}", self.addr)
     }
 
-    /// Stops the listener and local runners' active jobs (a Slurm runner
-    /// detaches); retains finished results.
+    /// Stops the listener, any in-flight GPU probe, and local runners' active
+    /// jobs (a Slurm runner detaches); retains finished results.
     pub async fn shutdown(mut self) {
         self.shutdown.cancel();
         if let Some(pacs) = &self.pacs {
             pacs.shutdown();
         }
-        self.store.shutdown().await;
+        tokio::join!(self.gpu.shutdown(), self.store.shutdown());
         if tokio::time::timeout(std::time::Duration::from_secs(2), &mut self.handle)
             .await
             .is_err()
@@ -289,7 +291,7 @@ pub async fn start(config: ServeConfig) -> io::Result<Running> {
 
 /// [`start`] with an explicit tool list.
 pub async fn start_with_tools(
-    config: ServeConfig,
+    mut config: ServeConfig,
     tools: Vec<Arc<dyn Tool>>,
 ) -> io::Result<Running> {
     let addrs = validate(&config, &tools)?;
@@ -308,7 +310,11 @@ pub async fn start_with_tools(
             .await
             .map_err(io::Error::other)?;
     }
+    config.gpu = Arc::new(config.gpu.for_server());
     config.gpu.check().await;
+    if config.gpu.is_cancelled() {
+        return Err(io::Error::new(io::ErrorKind::Interrupted, "interrupted"));
+    }
     let config = Arc::new(config);
     let store = store(&config, tools.clone())?;
     let (app, pacs, sessions, pairing_token) =
@@ -374,6 +380,7 @@ pub async fn start_with_tools(
         host_summary,
         handle,
         shutdown,
+        gpu: config.gpu.clone(),
         _locks: locks,
     })
 }

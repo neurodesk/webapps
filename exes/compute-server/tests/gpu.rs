@@ -94,13 +94,14 @@ case "$1" in
   rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
   pull|container) exit ;;
 esac
-gpus= smi= image= name= last= record= cuda= job= cache=
+gpus= smi= py= image= name= last= record= cuda= job= cache=
 for word; do
   [ "$last" != --name ] || name=$word
   last=$word
   case "$word" in
     --gpus) gpus=yes ;;
     nvidia-smi) smi=yes ;;
+    /opt/histo2mri/venv/bin/python) py=yes ;;
     NVIDIA_REQUIRE_CUDA=*) cuda=${word#*=} ;;
     *:/job) job=${word%:/job}; out=$job/out ;;
     *:/cuda-cache) cache=${word%:/cuda-cache} ;;
@@ -134,6 +135,11 @@ END
   yesrepaired:*) [ -e "${image#repaired:}" ] || refuse ;;
   yeslater) [ -n "$smi" ] || refuse ;;
 esac
+if [ -n "$py" ]; then
+  echo 'NEURODESK_TORCH_CUDA=available'
+  echo 'NEURODESK_TORCH_DEVICE=Container GPU'
+  exit
+fi
 if [ -n "$smi" ]; then
   case "$image" in
     bare) echo 'docker: Error response from daemon: exec: "nvidia-smi": executable file not found in $PATH.' >&2; exit 127 ;;
