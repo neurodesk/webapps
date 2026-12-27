@@ -1638,14 +1638,19 @@ export function createMrsiViewer(host, {
     const slug = state.spectralMap.descrip.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
     downloadFile(new File([nii], `${slug || "spectral_map"}.nii`));
   });
-  clearSpectralBtn.addEventListener("click", () => {
+  function clearSpectralMap() {
     bandAbort?.abort();
     bandAbort = null;
     state.spectralMap = null;
     state.spectralMapRequest = null;
     spectralActions.hidden = true;
     inspector.setBand(null);
+    if (state.metabolite === "__spectral__") state.metabolite = "";
     populateMapChoices();
+  }
+
+  clearSpectralBtn.addEventListener("click", () => {
+    clearSpectralMap();
     drawMap();
   });
 
@@ -1830,16 +1835,7 @@ export function createMrsiViewer(host, {
         if (state.grid) state.grid.geometry = nextGeom;
         reslicedAnatCache = null;
         nvLoadedKey = null;
-        if (state.b0Map && state.spectralMap) {
-          bandAbort?.abort();
-          bandAbort = null;
-          state.spectralMap = null;
-          state.spectralMapRequest = null;
-          spectralActions.hidden = true;
-          inspector.setBand(null);
-          if (state.metabolite === "__spectral__") state.metabolite = "";
-          populateMapChoices();
-        }
+        if (state.b0Map) clearSpectralMap();
         refreshGeometryCapabilities();
         if (state.roiMask) void recomputeRoi();
         if (state.b0Map) {
@@ -1866,6 +1862,7 @@ export function createMrsiViewer(host, {
     state.roiMembers = [];
     state.roiMode = false;
     state.roiMeanSpectrum = null;
+    if (state.b0Map && !state.result?._coordEntries) clearSpectralMap();
     state.b0Map = null;
     tissueRoiField.sel.value = "";
     roiLblField.wrap.hidden = true;

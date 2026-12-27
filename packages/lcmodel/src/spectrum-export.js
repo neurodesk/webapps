@@ -372,7 +372,7 @@ export function renderSpectrumSvg({
     const dashAttr = dash ? ` stroke-dasharray="${dash.map((v) => v.toFixed(1)).join(" ")}"` : "";
     for (const run of runs) {
       if (run.length < 2) continue;
-      const pts = run.map((i) => `${x(ax[idx[i]]).toFixed(1)},${y(s.values[idx[i]] + off).toFixed(1)}`).join(" ");
+      const pts = run.map((i) => `${x(ax[idx[i]]).toFixed(1)},${y((s.values.length ? s.values[idx[i]] : 0) + off).toFixed(1)}`).join(" ");
       if (standalone) {
         const stroke = strokeColorFor(s.kind, j, pal);
         parts.push(`<polyline fill="none" stroke="${stroke}" stroke-width="${lw}" stroke-linejoin="round"${dashAttr} points="${pts}"/>`);

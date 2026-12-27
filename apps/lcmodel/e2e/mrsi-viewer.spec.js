@@ -201,3 +201,54 @@ test("31P lazy NIfTI-MRS with DIM_COIL and 2H DMI multi-repetition study load an
   await expect(page.locator("#mrsiView")).toBeVisible({ timeout: 30000 });
   await expect(page.locator("#fitMethodHint")).toContainText("QUEST");
 });
+
+test("geometry changes discard pending and completed B0 spectral maps on lazy grids", async ({ page }) => {
+  await page.goto("/");
+  const mimeType = "application/octet-stream";
+  const buffer = makeComplexNifti({ withMrsExt: true });
+  await page.locator("#dataInput").setInputFiles({ name: "cube.nii", mimeType, buffer });
+  await page.locator("#mrsiToolsSection > summary").click();
+  const geom = page.locator("#mrsiGeomInput");
+  await geom.setInputFiles({ name: "first.nii", mimeType, buffer });
+  await expect(page.locator("#mrsiGeomInfo")).toContainText("first.nii");
+  const affine = [[10, 0, 0, 0], [0, 10, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]];
+  const field = writeNifti1Float32(new Float32Array(4).fill(5), [2, 2, 1], { affine, sformCode: 1 });
+  await page.locator("#mrsiB0Input").setInputFiles({ name: "field.nii", mimeType, buffer: Buffer.from(field) });
+  await expect(page.locator("#mrsiB0Info")).toContainText("field.nii");
+  await page.getByRole("button", { name: "B0 shift" }).click();
+  await page.getByRole("button", { name: "Point map" }).click();
+  const plot = page.locator("#mrsiVoxelPlot");
+  const clear = page.getByRole("button", { name: "Clear spectral map" });
+
+  // Hold the first lazy voxel read while allowing the replacement File to load.
+  await page.evaluate(() => {
+    const Controller = window.AbortController;
+    window.AbortController = class extends Controller {
+      constructor() {
+        super();
+        window.mapSignal = this.signal;
+        window.AbortController = Controller;
+      }
+    };
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      if (!(this instanceof File)) {
+        Blob.prototype.arrayBuffer = read;
+        await new Promise((resolve) => { window.resumeVoxelRead = resolve; });
+      }
+      return read.call(this);
+    };
+  });
+  await plot.press("ArrowRight");
+  await page.waitForFunction(() => Boolean(window.resumeVoxelRead));
+  await geom.setInputFiles({ name: "second.nii", mimeType, buffer });
+  await expect(page.locator("#mrsiGeomInfo")).toContainText("second.nii");
+  expect(await page.evaluate(() => window.mapSignal.aborted)).toBe(true);
+  await page.evaluate(() => window.resumeVoxelRead());
+  await expect(clear).toBeHidden();
+  await plot.press("ArrowRight");
+  await expect(clear).toBeVisible();
+  await page.getByRole("button", { name: "Clear geometry" }).click();
+  await expect(clear).toBeHidden();
+  await expect(page.locator('option[value="__spectral__"]')).toHaveCount(0);
+});
