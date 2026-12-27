@@ -1376,3 +1376,94 @@ test('note-deid redacts labeled national phones and untitled clinician/signature
   scrubClinicalNoteText(`${', '.repeat(16000)}MD`);
   assert.ok(performance.now() - t0 < 500, 'Adversarial labeled-phone, signature and credential inputs must scrub in linear time');
 });
+
+test('note-deid distinguishes patient names from medication, allergy, test and device fields', () => {
+  for (const field of [
+    'Name: Metformin\nDose: 500 mg',
+    'Medication\nName: Aspirin\nRoute: oral',
+    'Name: Tylenol', 'Name: Lipitor', 'Name: Warfarin', 'Name: Ventolin',
+    'Name: Aspirin', 'Name: Medtronic',
+    'Name: Penicillin\nReaction: rash',
+    'Name: Troponin\nResult: 0.04',
+    'Medication:\nName: Levetiracetam',
+    'Allergies\nName: Cefalexin',
+    'Name: Cefalexin\r\n  Frequency: twice daily',
+    'Name: Cefalexin\nStrength: 250 mg',
+    'Route: oral\nName: Cefalexin',
+    'Name: Analyte\nResult: 3',
+    'Name: Acmedevice\nModel: 2',
+  ]) {
+    assert.equal(scrubClinicalNoteText(field).scrubbed, field);
+  }
+  for (const suffix of ['', '\nDOB:', '\nMRN:', '\nAge: 45', '\nSex: F', '\nAddress:']) {
+    const result = scrubClinicalNoteText('Name: Vandersloot' + suffix);
+    assert.equal(result.scrubbed, 'Name: [REDACTED_NAME]' + suffix);
+  }
+});
+
+test('note-deid recognizes unlisted names before MD and surnames before clinician credentials', () => {
+  for (const [text, name] of [
+    ['Priya Natarajan MD', 'Priya Natarajan'],
+    ['Seen by Priya Natarajan MD today', 'Priya Natarajan'],
+    ['Tendai Moyo MD', 'Tendai Moyo'],
+    ['P N MD', 'P N'],
+    ['Smith, RN', 'Smith'],
+    ['Smith, DO', 'Smith'],
+    ['Smith, PhD', 'Smith'],
+    ['Kowalczyk, MD', 'Kowalczyk'],
+    ['Kowalczyk, RN', 'Kowalczyk'],
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text.replace(name, '[REDACTED_NAME]'));
+  }
+  for (const text of [
+    'Chest Pain MD notified', 'Heart Failure MD clinic', 'Silver Spring MD',
+    'Lasix MD notified', 'Blood Pressure MD', 'Morphine Sulfate MD',
+    'Transferred from Silver Spring MD', 'Fever, RN', 'Aspirin, DO not give',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
+
+test('note-deid keeps clinical context around surnames after orders and staff labels', () => {
+  for (const [label, name, rest] of [
+    ['Ordered by ', 'Patel', ' on ward 3'],
+    ['Ordered by ', 'Patel', ' today'],
+    ['Ordered by ', 'Patel', ' for sepsis'],
+    ['Attending ', 'Smith', ' at bedside'],
+    ['Attending ', 'Smith', ' in clinic'],
+    ['Attending ', 'Smith', ' will review'],
+    ['Attending ', 'Smith', ' on call'],
+    ['attending ', 'nguyen', ''],
+    ['Resident: ', 'Smith', ''],
+    ['Registrar: ', 'Patel', ''],
+    ['Consultant: ', 'Kowalczyk', ''],
+    ['Fellow: ', 'Okonkwo', ''],
+    ['Nurse: ', 'Smith', ''],
+  ]) {
+    assert.equal(scrubClinicalNoteText(label + name + rest).scrubbed, label + '[REDACTED_NAME]' + rest);
+  }
+  for (const text of [
+    'Attending: Weekend', 'Attending: Overnight', 'Provider: Locum',
+    'Provider: Bethesda', 'Authored by Epic', 'Attending: Neurosurgery',
+    'Surgeon: Orthopedics', 'Nurse: Notified', 'Ordered by phone today',
+    'Attending therapy in clinic', 'Resident: Fell', 'Fellow: On call',
+    'attending church', 'attending clinic today',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
+
+test('note-deid recognizes home and office phones and extensions while preserving measurements', () => {
+  for (const label of ['Home:', 'Office:', 'W:', 'H:']) {
+    assert.equal(scrubClinicalNoteText(label + ' 07 5550 1234').scrubbed, label + ' [REDACTED_PHONE]');
+  }
+  for (const label of ['Beeper', 'ext.', 'Extension:']) {
+    assert.equal(scrubClinicalNoteText(label + ' 4471').scrubbed, label + ' [REDACTED_PHONE]');
+  }
+  for (const text of [
+    'H: 175 cm', 'W: 70 kg', 'Home: 2 hours', 'Office: 0900-1700 weekdays',
+    'Knee extension: 120 degrees', 'Extension: 0-120', 'Beeper 0800-1700',
+  ]) {
+    assert.equal(scrubClinicalNoteText(text).scrubbed, text);
+  }
+});
