@@ -219,6 +219,19 @@ assert.equal(served.headers.get('content-disposition'), 'attachment; filename="l
 assert.equal(served.headers.get('cross-origin-opener-policy'), 'same-origin');
 assert.deepEqual(networkRequests, [], 'a staged download never touches the network');
 
+// An explicit download attribute bypasses the worker in Chromium and WebKit.
+// Capture the link before jsdom tries to follow it and check the worker's name.
+let link;
+document.addEventListener('click', event => {
+  event.preventDefault();
+  link = event.target;
+}, { once: true });
+await app.triggerBrowserDownload(new Blob([maskBytes]), 'report "café".html');
+assert.equal(link.hasAttribute('download'), false);
+const report = await workerFetch(link.href);
+assert.equal(report.headers.get('content-disposition'), 'attachment; filename="report_caf_.html"');
+assert.deepEqual(new Uint8Array(await report.arrayBuffer()), maskBytes);
+
 // On localhost the same route belongs to the dev server: POSTs and GETs that
 // are not in the cache go to the network.
 await workerFetch('http://localhost:8080/__lnm_downloads/t/mask.nii', { method: 'POST', body: 'x' });

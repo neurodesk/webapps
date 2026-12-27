@@ -3590,12 +3590,12 @@ export class LesionNetworkMappingApp {
     this.updateOutput(`Prepared mask download: ${filename} (${bytes.byteLength} bytes).`);
     const serverDownload = await this.createServerDownload(bytes, filename);
     if (serverDownload?.saved) return;
-    const url = serverDownload?.url ||
-      await this.createCachedDownloadUrl(bytes, filename) ||
-      this.createDataDownloadUrl(bytes);
+    const cached = serverDownload?.url ? null : await this.createCachedDownloadUrl(bytes, filename);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
+    a.href = serverDownload?.url || cached || this.createDataDownloadUrl(bytes);
+    // The download attribute can bypass the service worker. Let its attachment
+    // response supply the filename instead of saving a static host's 404 page.
+    if (!cached) a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -3637,10 +3637,8 @@ export class LesionNetworkMappingApp {
   }
 
   async createCachedDownloadUrl(bytes, filename) {
-    if (typeof caches === 'undefined' || !globalThis.navigator?.serviceWorker?.controller) {
-      return null;
-    }
     try {
+      if (typeof caches === 'undefined' || !globalThis.navigator?.serviceWorker?.controller) return null;
       const safeName = downloadSafeFilename(filename);
       const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const url = new URL(`${MASK_DOWNLOAD_PATH}/${token}/${encodeURIComponent(safeName)}`, globalThis.location?.href || 'http://localhost/');
@@ -3656,6 +3654,7 @@ export class LesionNetworkMappingApp {
       if (typeof setTimeout === 'function') {
         setTimeout(() => { cache.delete(url.href).catch(() => {}); }, 10 * 60 * 1000);
       }
+      if (!await cache.match(url.href)) throw new Error('The staged attachment was evicted.');
       return url.href;
     } catch (err) {
       this.updateOutput(`Cached download unavailable: ${err.message || err}. Trying inline download.`);
