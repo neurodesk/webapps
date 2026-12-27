@@ -151,10 +151,14 @@ test('EXIF orientations 3, 6 and 8 are read from little- and big-endian APP1 seg
 test('decodeRasterImage accepts upright EXIF-rotated bitmaps and rejects mismatched sizes', async () => {
   const prevBitmap = globalThis.createImageBitmap;
   const prevCanvas = globalThis.OffscreenCanvas;
+  const prevDocument = globalThis.document;
   let seenOptions = null;
+  let transform;
+  let bitmapInput;
   let bitmapSize = { width: 3, height: 4 };
   globalThis.createImageBitmap = async (_blob, options) => {
     seenOptions = options;
+    bitmapInput = _blob;
     return { width: bitmapSize.width, height: bitmapSize.height, close() {} };
   };
   globalThis.OffscreenCanvas = class {
@@ -164,6 +168,7 @@ test('decodeRasterImage accepts upright EXIF-rotated bitmaps and rejects mismatc
     }
     getContext() {
       return {
+        setTransform(...args) { transform = args; },
         drawImage() {},
         getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
       };
@@ -175,13 +180,22 @@ test('decodeRasterImage accepts upright EXIF-rotated bitmaps and rejects mismatc
     assert.equal(seenOptions.imageOrientation, 'from-image');
     assert.deepEqual([decoded.width, decoded.height], [3, 4]);
 
+    bitmapSize = { width: 4, height: 3 };
     const rotatedPng = await decodeRasterImage(new Blob([png(4, 3, 2, 8, exifTiff(6, true))]));
     assert.deepEqual([rotatedPng.width, rotatedPng.height], [3, 4]);
-
-    bitmapSize = { width: 4, height: 3 };
+    assert.deepEqual(transform, [0, 1, -1, 0, 3, 0]);
+    assert.deepEqual(new Uint8Array(await bitmapInput.arrayBuffer()), png(4, 3));
+    const canvas = new OffscreenCanvas(0, 0);
+    globalThis.OffscreenCanvas = undefined;
+    globalThis.document = { createElement: () => canvas };
+    await decodeRasterImage(new Blob([png(4, 3, 2, 8, exifTiff(3, false))]));
+    assert.deepEqual([canvas.width, canvas.height], [4, 3]);
+    assert.deepEqual(transform, [-1, 0, 0, -1, 4, 3]);
     await assert.rejects(decodeRasterImage(portrait), /not 3 × 4/);
   } finally {
     globalThis.createImageBitmap = prevBitmap;
     globalThis.OffscreenCanvas = prevCanvas;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
   }
 });

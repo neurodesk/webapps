@@ -74,6 +74,20 @@ function tiffOrientation(view, start, end) {
   return 1;
 }
 
+function pngExif(view) {
+  // PNG eXIf starts directly with the TIFF header, without JPEG's Exif prefix.
+  let at = PNG_SIGNATURE.length;
+  while (at + 12 <= view.byteLength) {
+    const end = at + 8 + view.getUint32(at);
+    if (end + 4 > view.byteLength) break;
+    const type = view.getUint32(at + 4);
+    if (type === 0x65584966) return { orientation: tiffOrientation(view, at + 8, end), start: at, end: end + 4 }; // eXIf
+    if (type === 0x49454e44) break; // IEND
+    at = end + 4;
+  }
+  return null;
+}
+
 /**
  * The EXIF Orientation tag (1-8) from JPEG APP1 or PNG eXIf, or 1 when absent or unreadable.
  * @param {Uint8Array} bytes
@@ -83,17 +97,7 @@ export function readExifOrientation(bytes) {
   if (!bytes || bytes.length < 4) return 1;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (PNG_SIGNATURE.every((value, index) => bytes[index] === value)) {
-    // PNG eXIf starts directly with the TIFF header, without JPEG's Exif prefix.
-    let at = PNG_SIGNATURE.length;
-    while (at + 12 <= bytes.length) {
-      const end = at + 8 + view.getUint32(at);
-      if (end + 4 > bytes.length) break;
-      const type = view.getUint32(at + 4);
-      if (type === 0x65584966) return tiffOrientation(view, at + 8, end); // eXIf
-      if (type === 0x49454e44) break; // IEND
-      at = end + 4;
-    }
-    return 1;
+    return pngExif(view)?.orientation ?? 1;
   }
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
   let at = 2;
@@ -127,7 +131,10 @@ export function readExifOrientation(bytes) {
  * @returns {{ width: number, height: number, orientation: number }}
  */
 export function orientedRasterDimensions(header, bytes) {
-  const orientation = readExifOrientation(bytes);
+  return displaySize(header, readExifOrientation(bytes));
+}
+
+function displaySize(header, orientation) {
   const swapped = orientation >= 5 && orientation <= 8;
   return {
     width: swapped ? header.height : header.width,
@@ -136,12 +143,25 @@ export function orientedRasterDimensions(header, bytes) {
   };
 }
 
+// PNG eXIf support varies by engine. Decode without that chunk and orient once on
+// the canvas, including flips and square images where the dimensions cannot tell us.
+function orientPng(context, orientation, w, h) {
+  switch (orientation) {
+    case 2: context.setTransform(-1, 0, 0, 1, w, 0); break;
+    case 3: context.setTransform(-1, 0, 0, -1, w, h); break;
+    case 4: context.setTransform(1, 0, 0, -1, 0, h); break;
+    case 5: context.setTransform(0, 1, 1, 0, 0, 0); break;
+    case 6: context.setTransform(0, 1, -1, 0, h, 0); break;
+    case 7: context.setTransform(0, -1, -1, 0, h, w); break;
+    case 8: context.setTransform(0, -1, 1, 0, 0, w); break;
+  }
+}
+
 /**
  * Decodes a PNG or JPEG to RGBA (row, column, channel), refusing it from its header when the
- * decoded pixels would exceed `maxBytes`. EXIF orientation is applied (`imageOrientation:
- * 'from-image'`) without colour space conversion or alpha premultiplication, and the decoded
- * size must match the EXIF-oriented header dimensions.
- * Needs createImageBitmap and OffscreenCanvas (browsers and workers).
+ * decoded pixels would exceed `maxBytes`. EXIF orientation is applied by the browser for JPEG
+ * and on the canvas for PNG. The decoder must return the expected bitmap dimensions.
+ * Needs createImageBitmap and a 2D canvas (OffscreenCanvas in workers).
  * @param {Blob} file
  * @param {{ maxBytes?: number, signal?: AbortSignal }} [options]
  * @returns {Promise<{ width: number, height: number, format: 'png' | 'jpeg', data: Uint8ClampedArray }>}
@@ -154,18 +174,31 @@ export async function decodeRasterImage(file, { maxBytes = MAX_INPUT_BYTES, sign
   if (!header.width || !header.height) throw new Error(`${file.name ?? 'This image'} has no pixels.`);
   const decodedBytes = header.width * header.height * 4;
   if (decodedBytes > maxBytes) throw new InputTooLargeError(decodedBytes, maxBytes, { subject: 'Decoded image' });
-  const expected = orientedRasterDimensions(header, bytes);
+  const exif = header.format === 'png' ? pngExif(new DataView(bytes.buffer)) : null;
+  const source = exif ? [bytes.subarray(0, exif.start), bytes.subarray(exif.end)] : [bytes];
+  const expected = header.format === 'png' ? header : orientedRasterDimensions(header, bytes);
+  const { width, height } = exif ? displaySize(header, exif.orientation) : expected;
   signal?.throwIfAborted();
-  const bitmap = await createImageBitmap(new Blob([bytes]), { imageOrientation: 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const bitmap = await createImageBitmap(new Blob(source), { imageOrientation: 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   try {
     if (bitmap.width !== expected.width || bitmap.height !== expected.height) {
       throw new Error(`The decoded image is ${bitmap.width} × ${bitmap.height}, not ${expected.width} × ${expected.height} as its header says.`);
     }
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    let canvas;
+    if (typeof OffscreenCanvas === 'function') {
+      canvas = new OffscreenCanvas(width, height);
+    } else if (typeof document !== 'undefined') {
+      canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+    } else {
+      throw new Error('Image decoding in this worker requires OffscreenCanvas. Try a browser that supports it.');
+    }
     const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (exif) orientPng(context, exif.orientation, header.width, header.height);
     context.drawImage(bitmap, 0, 0);
-    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-    return { width: bitmap.width, height: bitmap.height, format: header.format, data };
+    const { data } = context.getImageData(0, 0, width, height);
+    return { width, height, format: header.format, data };
   } finally {
     bitmap.close();
   }
