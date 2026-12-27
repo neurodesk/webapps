@@ -1,8 +1,6 @@
 ---
 "b1-b0-mapping": patch
 "dce-mri": patch
-"@neurodesk/b1-b0-mapping": patch
-"@neurodesk/dce-mri": patch
 "asl-perfusion": patch
 "mt-mri": patch
 "pet-suvr": patch

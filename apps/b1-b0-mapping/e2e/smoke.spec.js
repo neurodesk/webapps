@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { analysisBrowserTests } from "../../../test-utils/analysis-workflows.mjs";
+import { writeNiftiVolume } from "../../../packages/components/src/file-io/nifti-volume.js";
 import { nii } from "../../../test-utils/analysis-volume.mjs";
 import { selectExample } from "../../../test-utils/load-example.mjs";
 
@@ -204,12 +205,14 @@ test("field mapping requires acquisition settings and updates the paired echo in
   await expect(page.locator("#fieldStrengthT")).toHaveValue("1.5");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText("Analysis complete");
-  await page.evaluate(() => {
+  const [other] = nii([0.2, 0.2]);
+  await page.evaluate((bytes) => {
     const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File(["other"], "other.nii"));
+    dataTransfer.items.add(new File([new Uint8Array(bytes)], "echo1.nii"));
+    dataTransfer.items.add(new File([JSON.stringify({ EchoTime: 0.002, MagneticFieldStrength: 1.5 })], "echo1.json"));
     document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
-  });
-  await expect(page.locator("#primaryFiles")).toHaveText("other.nii");
+  }, [...new Uint8Array(await other.arrayBuffer())]);
+  await expect(page.locator("#primaryFiles")).toHaveText("echo1.nii");
   await expect(page.locator("#secondaryFiles")).toBeHidden();
   await page.locator(".nd-status-undo").click();
   await expect(page.locator("#secondaryFiles")).toHaveText("echo2.nii");
@@ -231,8 +234,13 @@ test("automation computes a signed B0 map from matched echo sidecars", async ({ 
   await page.goto("./");
   const images = [];
   for (const [role, echo, phase] of [["primary", 0.003, 0.1], ["secondary", 0.007, 0.1 + 2 * Math.PI * 25 * 0.004]]) {
-    const [file] = nii([phase, phase]);
-    images.push({ role, echo, bytes: [...new Uint8Array(await file.arrayBuffer())] });
+    // The whole grid contributes to the unmasked median, including zero voxels.
+    const bytes = writeNiftiVolume({
+      data: new Float32Array(8).fill(phase),
+      dims: [2, 2, 2],
+      affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    });
+    images.push({ role, echo, bytes: [...new Uint8Array(bytes)] });
   }
   const runId = await page.evaluate(async (scans) => {
     const api = window.neurodeskAutomation;

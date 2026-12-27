@@ -125,6 +125,7 @@ export function createAnalysis({
   // Associate metadata with the actual file so replacement or cancellation cannot
   // pair a new echo with a stale sidecar from the same input slot.
   const scanMetadata = new WeakMap();
+  let beforePairDrop;
   function pairedPrefills(role, scan) {
     if (!pairedParameters || !scanParameters[role]) return [];
     if (scan) scanMetadata.set(scan.files[0], scan.metadata);
@@ -572,7 +573,12 @@ export function createAnalysis({
       });
     }
     async function setFiles(pending) {
-      const restore = undo ? previousSettings : null;
+      // A guard can clear a companion after the new primary has already
+      // changed their shared settings. Snapshot the pair before either read.
+      const restore = undo ? (beforePairDrop?.filter(({ param }) => keys.includes(param)) ?? previousSettings) : null;
+      const pair = pairedParameters && keys.length && !undo
+        ? Array.from(new Set(Object.values(scanParameters).flat()), (param) => ({ param, value: $(param).value }))
+        : null;
       undo = false;
       const own = ++revision;
       const current = generation;
@@ -582,6 +588,7 @@ export function createAnalysis({
       try {
         let files = await pending;
         if (own !== revision || current !== generation || controller) return;
+        if (pair && files.length) beforePairDrop = pair;
         invalidate();
         // A personal upload or clearing a required input must never inherit a sample's files or acquisition timings.
         // Apps can also allow replacing a companion while keeping the example scan.
@@ -621,11 +628,7 @@ export function createAnalysis({
           orderWarnings.delete(role);
         }
         const paired = pairedPrefills(role, scanInfo);
-        // A companion cleared during primary replacement can have a blank snapshot.
-        // Do not let that erase the primary's values when both files are restored.
-        const updates = restore && pairedParameters
-          ? [...paired, ...restore.filter(({ value }) => value !== "")]
-          : restore ?? [...(scanInfo?.prefills ?? []), ...paired];
+        const updates = restore ?? [...(scanInfo?.prefills ?? []), ...paired];
         for (const { param, value } of updates) $(param).value = value;
         if (scanInfo?.note) {
           log.log(scanInfo.note);
