@@ -194,7 +194,7 @@ const CLINICAL_TRAILING_STOP_WORDS = new Set([
 const HONORIFIC_TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'miss', 'prof']);
 
 // Explicit clinician / signature labels with a colon on the SAME line that may precede a single surname
-const SINGLE_SURNAME_COLON_LABEL_RE = /\b(?:Attending|PCP|Provider|Clinician|Physician|Surgeon|(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Authored)[ \t]+by)[ \t]*[*_]{0,2}:[*_]{0,2}[ \t]*$/i;
+const SINGLE_SURNAME_COLON_LABEL_RE = /\b(?:Name|Attending|PCP|Provider|Clinician|Physician|Surgeon|(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Authored)[ \t]+by)[ \t]*[*_]{0,2}:[*_]{0,2}[ \t]*$/i;
 
 // Colon-less signature phrases that may precede a single surname (or 2 capitalized words without extra evidence)
 const STRONG_SIGNATURE_BY_RE = /^(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Authored)[ \t]+by$/i;
@@ -292,7 +292,7 @@ export const COMMON_SURNAMES = new Set([
   'vogt', 'voigt', 'volkov', 'wada', 'wagner', 'walker', 'wallace', 'wallin', 'walsh', 'walter',
   'walton', 'wang', 'warren', 'watanabe', 'watkins', 'watson', 'watts', 'weaver', 'webb', 'weber',
   'weiss', 'werner', 'white', 'wikstrom', 'williams', 'williamson', 'willis', 'wilson', 'winkler',
-  'wolff', 'wolfram', 'wright', 'wu', 'xiao', 'xie', 'xiong', 'yadav', 'yamada', 'yamaguchi', 'yamamoto',
+  'wolff', 'wolfram', 'wong', 'wright', 'wu', 'xiao', 'xie', 'xiong', 'yadav', 'yamada', 'yamaguchi', 'yamamoto',
   'yamazaki', 'yang', 'yokoyama', 'yoon', 'yoshida', 'young', 'zhang', 'zhao', 'zheng', 'zhou',
   'zhu', 'ziegler', 'zimmermann',
 ]);
@@ -362,7 +362,7 @@ const FOLLOWING_CREDENTIAL_RE = new RegExp(
   `^(?:,[ \\t]{0,4}|[ \\t]+(?:,[ \\t]{0,4})?)(?:${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`,
 );
 
-function hasSurnameEvidence(tok, hasParticle, afterText = '') {
+function hasSurnameEvidence(tok, hasParticle, afterText = '', allowUnlisted = false) {
   const low = stripDiacritics(tok).toLowerCase();
   if (HONORIFIC_TITLES.has(low) || SINGLE_SURNAME_CLINICAL_STOP_WORDS.has(low)) return false;
   if (tok === tok.toUpperCase() && tok.length >= 2 && CLINICAL_ALLCAPS_WORDS.has(tok)) return false;
@@ -377,7 +377,13 @@ function hasSurnameEvidence(tok, hasParticle, afterText = '') {
     if (!SINGLE_SURNAME_CLINICAL_STOP_WORDS.has(p1) && !SINGLE_SURNAME_CLINICAL_STOP_WORDS.has(p2)) return true;
   }
   if (SURNAME_SUFFIX_SHAPE_RE.test(tok) && !NON_SURNAME_SEN_WORDS.has(low)) return true;
-  return false;
+  // Only explicit same-line name fields and signatures justify an unknown
+  // title-case word. Exclude clinical terms, placeholders and consonant codes.
+  return allowUnlisted && /^\p{Lu}\p{Ll}+$/u.test(tok) && /[aeiouy]/.test(low)
+    && !CREDENTIAL_CLINICAL_STOP_WORDS.has(low)
+    && !CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(low)
+    && !/(?:ist|ology|therapy)$/.test(low)
+    && !/^(?:afebrile|anonymous|awaiting|detected|medicaid|medicare|nightshift|redacted|unassigned|unclear|unconfirmed|unwell)$/.test(low);
 }
 
 function isClockTimeDateOrYearSequence(cand) {
@@ -463,8 +469,8 @@ function trimTrailingPhoneGroups(match) {
 // Title-Case, ALL-CAPS, McDonald/MacArthur, O'Connor/O\u2019Connor, O\u2019Neill-Jones, Jean-Luc without ReDoS).
 const NAME_TOK_SRC = "\\p{Lu}(?:\\p{Ll}[\\p{Ll}'\\u2019-]{0,20}(?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20}){0,2}|['\\u2019](?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20}(?:\\p{Lu}[\\p{Ll}'\\u2019-]{1,20})?|\\p{Lu}{2,20})|\\p{Lu}[\\p{Lu}'\\u2019-]{0,21})";
 
-// Lowercase nobiliary/compound surname particles (e.g. "María del Río", "Jan van der Berg", "Dr. van de Berg")
-const SURNAME_PARTICLE_SRC = '(?:(?:de[ \\t]+(?:la|las|los)|van[ \\t]+(?:de|der|den)|von[ \\t]+der|de|del|da|di|du|dos|das|la|le|van|von|der|den|ter|ten|al|el|ben|bin|ibn)[ \\t]+)';
+// Nobiliary and compound surname particles (e.g. "María del Río", "Jan van der Berg", "Dr. van de Berg")
+const SURNAME_PARTICLE_SRC = '(?:(?:de[ \\t]+(?:la|las|los)|van[ \\t]+(?:de|der|den)|von[ \\t]+der|de|del|da|di|du|dos|das|la|le|van|von|der|den|ter|ten|al|el|ben|bin|ibn|St\\.)[ \\t]+)';
 
 const STREET_DOSAGE_UNITS = new Set([
   'MG', 'MCG', 'UG', 'ML', 'DL', 'CC', 'IU', 'MEQ', 'MMOL', 'UNITS', 'TABS', 'CAPS', 'BPM', 'MMHG',
@@ -795,8 +801,8 @@ const PHI_TEXT_RULES = [
       // 3: Explicitly labeled national phone numbers without "+" (e.g. "Phone: 07 5550 1234", "Tel 030 5550123",
       // "Mobile 0491 570 156", "Phone (home): 07 5550 1234", "Tel: 089 / 4400 0123", "Tel: 07 5550 1234 / 0491 570 156").
       // Uses a bounded pointer scan after the label so whitespace runs stay strictly O(N).
-      const phoneLabelRe = /\b((?:Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Cell|Fax|Pager|Ph\.?|Callback|Direct[ \t]+(?:Line|Phone|Tel\.?)|Contact)(?:[ \t]+(?:Phone|Number|Num\.?|No\.?|#))?|Call)(?=[ \t:#/=(;-])/gi;
-      const STRONG_PHONE_LABEL_RE = /^(?:Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Fax|Pager)\b/i;
+      const phoneLabelRe = /\b(Phone[ \t]+\d+(?=[ \t]*:)|(?:M|T|Work)(?=[ \t]*:)|(?:Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Cell|Fax|Pager|Ph\.?|Callback|Direct[ \t]+(?:Line|Phone|Tel\.?)|Contact)(?:[ \t]+(?:Phone|Number|Num\.?|No\.?|#))?|Call)(?=[ \t:#/=(;-])/gi;
+      const STRONG_PHONE_LABEL_RE = /^(?:M|T|Work|Phone|Tel(?:ephone|efon)?\.?|Mobile|Mob\.?|Fax|Pager)\b/i;
       const BRACKET_TAG_RE = /^\([A-Za-z-]{1,16}\)/;
       const NEXT_NAT_PHONE_GUARD = '(?!0\\d{1,4}[ \\t]+(?:\\d{3,4}[ \\t]+\\d{3,4}|\\d{5,8})\\b|\\(0\\d{1,4}\\))';
       const labeledNationalRe = new RegExp(
@@ -882,7 +888,15 @@ const PHI_TEXT_RULES = [
             cursor = pos + '[REDACTED_PHONE]'.length;
             matchedAny = true;
           } else {
-            const firstLen = matchLabeledNationalAt(pos, isStrongColon);
+            // A pager extension can be shorter than a national number. Accept a
+            // single block from three digits up to the existing phone minimum,
+            // never the start of a schedule, a date, or a measured quantity.
+            const pager = /^Pager\b/i.test(labelWord)
+              ? /^\d{3,7}(?!\w|[-/:.]?\d)(?![ \t]*[-/:\d])/.exec(out.slice(pos, pos + 44))
+              : null;
+            const firstLen = pager && !LABELED_PHONE_UNIT_AFTER_RE.test(out.slice(pos + pager[0].length, pos + 44))
+              ? pager[0].length
+              : matchLabeledNationalAt(pos, isStrongColon);
             if (firstLen > 0) {
               chunks.push(out.slice(cursor, pos), '[REDACTED_PHONE]');
               cursor = pos + firstLen;
@@ -1346,11 +1360,16 @@ const PHI_TEXT_RULES = [
               && /^[ \t]+\d/.test(afterBase)
               && !hasDemographicAge;
             const isHonorificTok = HONORIFIC_TITLES.has(tok1Low) || HONORIFIC_TITLES.has(tok2Low);
+            // A month or modal alone is insufficient. Allow May as part of
+            // a two-word signature only at a person-name boundary.
+            const signedMay = isStrongColonlessBy && (tok1Low === 'may' || tok2Low === 'may')
+              && SINGLE_SURNAME_FOLLOWER_RE.test(afterBase)
+              && !CREDENTIAL_CLINICAL_STOP_WORDS.has(tok1Low === 'may' ? tok2Low : tok1Low);
             const isRoleBlock = colonless && (
               CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok1Low)
               || CLINICAL_ROLE_OR_INSTITUTION_WORDS.has(tok2Low)
-              || NON_SURNAME_WORDS.has(tok2Low)
-              || (NON_SURNAME_WORDS.has(tok1Low) && !COMMON_GIVEN_NAMES.has(tok1Low))
+              || (!signedMay && NON_SURNAME_WORDS.has(tok2Low))
+              || (!signedMay && NON_SURNAME_WORDS.has(tok1Low) && !COMMON_GIVEN_NAMES.has(tok1Low))
             );
             const hasByPersonEvidence = tok1.endsWith('.')
               || Boolean(mid)
@@ -1401,14 +1420,16 @@ const PHI_TEXT_RULES = [
             }
           }
         }
-        // Single-surname fallback strictly restricted to:
-        // (a) Attending/PCP/Provider/Clinician/Physician/Surgeon or Signed/Dictated/Authored by;
-        // (b) colon on the SAME line (not hyphen/dash, not newline) or colon-less strong signature phrase;
-        // (c) followed by end-of-line/text, punctuation, or a short list of person verbs;
-        // (d) explicit surname evidence (following credential, particle/prefix/hyphen/suffix shape, or common surname).
-        const allowSingle = colonless
+        // Weaker, colon-less labels still require independent surname evidence.
+        // A bare "Name:" starts a field. Embedded labels such as "Drug Name:"
+        // do not provide enough evidence for an unlisted surname.
+        const labelStart = prefixEnd - labelText.length;
+        const bareNameInProse = /^Name\b/i.test(labelText)
+          && /\S[ \t]*$/.test(out.slice(Math.max(0, labelStart - 32), labelStart));
+        const allowUnlisted = colonless
           ? isStrongColonlessBy
-          : SINGLE_SURNAME_COLON_LABEL_RE.test(labelText);
+          : !bareNameInProse && SINGLE_SURNAME_COLON_LABEL_RE.test(labelText);
+        const allowSingle = allowUnlisted || (colonless && /^(?:Attending|Ordered[ \t]+by)$/i.test(labelText));
         if (matchLen === 0 && allowSingle && !hadRejectedTwoToken) {
           const ssm = singleSurnameRe.exec(tail);
           if (ssm) {
@@ -1420,7 +1441,7 @@ const PHI_TEXT_RULES = [
             if (
               nextAfterSingle !== ':'
               && SINGLE_SURNAME_FOLLOWER_RE.test(afterSingle)
-              && hasSurnameEvidence(tok, hasParticle, afterSingle)
+              && hasSurnameEvidence(tok, hasParticle, afterSingle, allowUnlisted)
               && !startsClinicalHeadingOrMetric(tok, afterSinglePos, true)
             ) {
               matchLen = ssm[0].length;
@@ -1465,7 +1486,7 @@ const PHI_TEXT_RULES = [
       // 2b. Colon-less signature phrases ("Signed by Olga White", "Electronically signed by Priya Sharma",
       //     "Dictated by Wei Chen", "Co-signed by J. Müller", "Reviewed by Anika Park").
       //     Uses a linear pointer scan past horizontal whitespace to stay strictly O(N).
-      const signatureByRe = /\b(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Verified|Authored|Reviewed|Prepared|Referred|Ordered|Completed)[ \t]+by(?=[ \t])/gi;
+      const signatureByRe = /\b(?:Attending|(?:Electronically[ \t]+signed|Co-?signed|Signed|Dictated|Verified|Authored|Reviewed|Prepared|Referred|Ordered|Completed)[ \t]+by)(?=[ \t])/gi;
       {
         const chunks = [];
         let cursor = 0;
@@ -1500,12 +1521,18 @@ const PHI_TEXT_RULES = [
       //     "Priya Sharma, DO", "Olga White, RN", "J. Müller, PhD", "Lucía del Río, MBBS",
       //     "Anne-Marie Garcia-Lopez, FRACP"). Runs before Pass 3 so hyphenated given names like
       //     "Anne-Marie" are redacted in full rather than split on the second component ("Marie").
-      //     Anchored at the comma + bounded space + case-sensitive credential to stay strictly O(N) while
-      //     excluding clinical phrases ("Blood Pressure, MD notified", "Chest Pain, PA view", "Cardiac Arrest, DO not").
-      if (out.includes(',')) {
-        const credAnchorRe = new RegExp(`,[ \\t]{0,4}(${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`, 'g');
+      //     Without a comma, require MD and independent evidence for the name.
+      if (out.includes(',') || out.includes('MD')) {
+        const credAnchorRe = new RegExp(`(?:,[ \\t]{0,4}|(?<![, \\t])[ \\t]{1,4}(?=MD\\b))(${TRAILING_CREDENTIAL_SRC})(?=\\s|$|[,;.)\\]!?:\\/-])`, 'g');
+        const isLocation = (start, end) => {
+          const prefix = out.slice(Math.max(0, start - 40), start);
+          return /\b(?:lives? in|resides? in|located in|moved to)[ \t]+$/i.test(prefix)
+            || (/\b(?:from|in|near|to)[ \t]+$/i.test(prefix)
+              && /[ \t](?:City|Heights|Falls|Springs?|Beach)$/.test(out.slice(start, end)));
+        };
+        const singleCredNameRe = new RegExp(`(?:^|[ \\t])(${NAME_TOK_SRC})$`, 'u');
         const credNameTailRe = new RegExp(
-          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(?:(${SURNAME_PARTICLE_SRC})(${NAME_TOK_SRC})(?:[ \\t]+(${NAME_TOK_SRC}))?|(${NAME_TOK_SRC}))$`,
+          `(?:^|[^\\p{L}\\p{N}_'\\u2019-])(?:((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+)?(?:((?:\\p{Lu}\\p{Ll}?\\.|${NAME_TOK_SRC}))[ \\t]+)?((?:\\p{Lu}\\.|${NAME_TOK_SRC}))[ \\t]+(?:(${SURNAME_PARTICLE_SRC})(${NAME_TOK_SRC})(?:[ \\t]+(${NAME_TOK_SRC}))?|(${NAME_TOK_SRC}))$`,
           'u',
         );
         const credChunks = [];
@@ -1513,13 +1540,16 @@ const PHI_TEXT_RULES = [
         let cm;
         while ((cm = credAnchorRe.exec(out)) !== null) {
           const cred = cm[1];
+          const isMd = cred === 'MD' || cred === 'MD.';
           const afterCred = out.slice(cm.index + cm[0].length, cm.index + cm[0].length + 28);
-          let needsVerbPersonEvidence = false;
+          const comma = cm[0].startsWith(',');
+          let needsPersonEvidence = !comma;
           if (AMBIGUOUS_BARE_CREDS.has(cred)) {
             if (AMBIGUOUS_CRED_DELIM_FOLLOWER_RE.test(afterCred)) {
               if (cred === 'PA' && /^\/(?:lat|lateral|ap|oblique)\b/i.test(afterCred)) continue;
             } else if (AMBIGUOUS_CRED_VERB_FOLLOWER_RE.test(afterCred)) {
-              needsVerbPersonEvidence = true;
+              // "MD attending" supplies role evidence even for unlisted names.
+              needsPersonEvidence = !comma || !isMd || !/^[ \t]+attending\b/i.test(afterCred);
             } else {
               continue;
             }
@@ -1533,9 +1563,21 @@ const PHI_TEXT_RULES = [
               break;
             }
           }
-          const segment = out.slice(segStart, cm.index);
+          const segment = out.slice(segStart, cm.index).replace(/[ \t]+(?:Jr|Sr)\.?$/, '');
           const nm = credNameTailRe.exec(segment);
-          if (!nm) continue;
+          if (!nm) {
+            const initials = /(?:^|[ \t])(\p{Lu}\.?[ \t]+\p{Lu}\.?)$/u.exec(segment);
+            const single = singleCredNameRe.exec(segment);
+            // A lone city and state can look like a surname and credential.
+            const name = initials?.[1] || (single && hasSurnameEvidence(single[1], false) ? single[1] : null);
+            if (!isMd || !name) continue;
+            const start = segStart + segment.length - name.length;
+            if (isLocation(start, cm.index)) continue;
+            credChunks.push(out.slice(credCursor, start), '[REDACTED_NAME]');
+            credCursor = cm.index;
+            count += 1;
+            continue;
+          }
           const [, rawTok0, rawTok1, tok2, particle, pTok3, pTok4, bareTok3] = nm;
           const tok0 = rawTok1 ? rawTok0 : undefined;
           const tok1 = rawTok1 || rawTok0;
@@ -1571,7 +1613,7 @@ const PHI_TEXT_RULES = [
             || (keepTok1 && COMMON_GIVEN_NAMES.has(stripDiacritics(tok1).toLowerCase()))
             || (keepTok0 && COMMON_GIVEN_NAMES.has(stripDiacritics(tok0).toLowerCase()))
             || hasSurnameEvidence(tok3, Boolean(particle), '');
-          if (needsVerbPersonEvidence && !hasCredPersonEvidence) continue;
+          if (needsPersonEvidence && !hasCredPersonEvidence) continue;
           if (!hasCredPersonEvidence && (CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok2Low) || CLINICAL_OR_ABSTRACT_NOUN_SUFFIX_RE.test(tok3Low))) {
             continue;
           }
@@ -1589,6 +1631,7 @@ const PHI_TEXT_RULES = [
           }
           const absStart = segStart + nameStartInSeg;
           if (absStart < credCursor || absStart >= cm.index) continue;
+          if (isMd && !hasCredPersonEvidence && isLocation(absStart, cm.index)) continue;
           credChunks.push(out.slice(credCursor, absStart), '[REDACTED_NAME]');
           credCursor = cm.index;
           count += 1;
@@ -1635,7 +1678,11 @@ const PHI_TEXT_RULES = [
         );
         const afterFullPos = offset + full.length;
         const nextAfterFull = out[afterFullPos] ?? '';
-        const isGivenBase = COMMON_GIVEN_NAMES.has(firstLow)
+        // Outside signatures, require a known surname and a person-like
+        // boundary before interpreting the month or modal "May" as a name.
+        const mayName = first === 'May' && COMMON_SURNAMES.has(lastLow)
+          && SINGLE_SURNAME_FOLLOWER_RE.test(after);
+        const isGivenBase = (COMMON_GIVEN_NAMES.has(firstLow) || mayName)
           && !(isFirstAllCaps && CLINICAL_ALLCAPS_WORDS.has(first))
           && caseCompatible
           && !isClinicalEponym;
@@ -1741,7 +1788,7 @@ function suppressPartition(counts, minCellCount) {
 
 /**
  * Scan and scrub a single clinical note string against HIPAA Safe Harbor patterns.
- * Returns the scrubbed text and per-rule match counts (never returns raw PHI text!).
+ * Returns first-pass scrubbed text and per-rule counts. Identifiers may remain.
  */
 export function scrubClinicalNoteText(text, { redactDates = true, redactNames = true } = {}) {
   let scrubbed = String(text ?? '');
@@ -2031,6 +2078,6 @@ export function runNoteDeidAudit(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Audited ${suppressSmallCell(totalNotes, minCellCount)} clinical note(s) (${displayPhiMatches} Safe Harbor PHI matches redacted across titles and text; ${preDeidSup ? '[suppressed]' : notesWithPreDeid} notes containing pre-existing de-ID markers; ${nlpTotalSup ? '[suppressed]' : nlpRowsTotal} note_nlp records).${unparsedNoteDates > 0 ? ' Some note_date values lacked a 4-digit year and were cleared during date redaction.' : ''} Rule- and lexicon-based scrubbing is a first-pass Safe Harbor aid and does not replace human review or certified NLP de-identification. No raw PHI or note_nlp lexical_variant values appear in this aggregate report; the downloadable scrubbed notes CSV is row-level and excluded from cross-app handoff${scrubbedTruncated ? ` (capped at ${MAX_SCRUBBED_EXPORT_ROWS.toLocaleString('en-US')} notes)` : ''}.`,
+    note: `Review every scrubbed note and title for missed identifiers before sharing. Audited ${suppressSmallCell(totalNotes, minCellCount)} clinical note(s) (${displayPhiMatches} Safe Harbor PHI matches redacted across titles and text; ${preDeidSup ? '[suppressed]' : notesWithPreDeid} notes containing pre-existing de-ID markers; ${nlpTotalSup ? '[suppressed]' : nlpRowsTotal} note_nlp records).${unparsedNoteDates > 0 ? ' Some note_date values lacked a 4-digit year and were cleared during date redaction.' : ''} Automated scrubbing can miss identifiers and cannot replace human review. No raw PHI or note_nlp lexical_variant values appear in this aggregate report; the downloadable scrubbed notes CSV is row-level and excluded from cross-app handoff${scrubbedTruncated ? ` (capped at ${MAX_SCRUBBED_EXPORT_ROWS.toLocaleString('en-US')} notes)` : ''}.`,
   };
 }

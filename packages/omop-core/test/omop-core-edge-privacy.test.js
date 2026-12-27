@@ -1005,6 +1005,89 @@ test('note-deid covers attached/spaced MRNs, international phones, initials/part
   assert.ok(performance.now() - t0 < 500, 'Adversarial age, particle, phone, ZIP and SSN strings must scrub in linear time');
 });
 
+test('note-deid redacts single surnames, signed names and complete credentialed names', () => {
+  const cases = [
+    ['Attending: Tavreni', 'Attending: [REDACTED_NAME]'],
+    ['Patient Name: Neravi', 'Patient Name: [REDACTED_NAME]'],
+    ['Attending Smith', 'Attending [REDACTED_NAME]'],
+    ['Ordered by Patel', 'Ordered by [REDACTED_NAME]'],
+    ['Dlamini, MD', '[REDACTED_NAME], MD'],
+    ['X Y MD', '[REDACTED_NAME] MD'],
+    ['Priya Sharma MD', '[REDACTED_NAME] MD'],
+    ['Referral from Priya Natarajan, MD.', 'Referral from [REDACTED_NAME], MD.'],
+    ['Signed by Grant May', 'Signed by [REDACTED_NAME]'],
+    ['Signed by May Wong', 'Signed by [REDACTED_NAME]'],
+    ['May Wong', '[REDACTED_NAME]'],
+    ['Dlamini MD', '[REDACTED_NAME] MD'],
+    ['Priya Natarajan, MD attending', '[REDACTED_NAME], MD attending'],
+    ['Thomas A. St. John, MD', '[REDACTED_NAME], MD'],
+    ['Wm. H. Taft Jr., MD', '[REDACTED_NAME], MD'],
+  ];
+  for (const [input, expected] of cases) {
+    const result = scrubClinicalNoteText(input);
+    assert.equal(result.scrubbed, expected, input);
+    assert.equal(result.hitsByRule.get('honorific_name'), 1);
+    assert.equal(scrubClinicalNoteText(input, { redactNames: false }).scrubbed, input);
+  }
+});
+
+test('note-deid recognizes short pagers, numbered phone fields and abbreviated contact labels', () => {
+  for (const [label, digits] of [
+    ['Pager: ', '4832'],
+    ['Pager #', '315'],
+    ['Pager ', '12345'],
+    ['Phone 1: ', '07 5550 1234'],
+    ['M: ', '0491 570 156'],
+    ['T: ', '07 5550 1234'],
+    ['Work: ', '5550 1234'],
+  ]) {
+    const result = scrubClinicalNoteText(label + digits);
+    assert.equal(result.scrubbed, label + '[REDACTED_PHONE]', label);
+    assert.equal(result.hitsByRule.get('phone_fax'), 1);
+  }
+});
+
+test('note-deid preserves clinical prose, geographic abbreviations, months, measurements and schedules', () => {
+  for (const sentence of [
+    'Attending physician reviewed the chart.',
+    'Attending: Neurology',
+    'Attending: Cardiologist',
+    'Attending: Unconfirmed',
+    'Attending: Afebrile',
+    'Patient Name: Unknown',
+    'Drug Name: Aspirin',
+    'Ordered by protocol.',
+    'Ordered by Nursing Staff',
+    'Signed by Patient',
+    'Signed by Legal Guardian',
+    'Follow up in May.',
+    'May return to work if afebrile.',
+    'May follow up with Cardiology.',
+    'Patient seen in May and June.',
+    'The patient lives in Baltimore, MD.',
+    'Referral from Silver Spring, MD.',
+    'Chest Pain MD notified.',
+    'Blood Pressure, MD attending',
+    'Morphine Sulfate, MD attending',
+    'T: 37.2 C, M: 42 years old.',
+    'T: 98.6 F, HR 72.',
+    'Work: 0900-1700 weekdays',
+    'Pager 0800-1700',
+    'Pager: 123 mg',
+    'Phone 1: 10 min',
+  ]) {
+    const result = scrubClinicalNoteText(sentence);
+    assert.equal(result.scrubbed, sentence);
+    assert.equal(result.phiCount, 0);
+  }
+});
+
+test('note audit requires manual review before sharing even when the scrubber reports no matches', () => {
+  const audit = runNoteDeidAudit({ tables: { note: { columns: ['note_text'], rows: [['Stable.']] } } });
+  assert.match(audit.note, /review .*before sharing/i);
+  assert.match(audit.scrubbedCsv, /Stable\./);
+});
+
 test('note-deid redacts labeled national phones and untitled clinician/signature names while preserving harmless clinical text', () => {
   const labeledPhoneCases = [
     ['Phone: 07 5550 1234', 'Phone: [REDACTED_PHONE]', '5550'],
