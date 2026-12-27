@@ -21,6 +21,16 @@ Let running local jobs finish and save their results, then stop the old server; 
 
 ## Changes
 
+### 0.6.20261227
+
+PACS transfers now wait for outstanding archive receipts before reporting a pause. If saving progress fails, retrievals fail and deliveries pause for review. Restore storage and reconcile any uncertain receipts before resuming.
+
+Cancelling a DICOMweb retrieval stops further instance requests. Concurrent retrievals can share a private Orthanc receiver without deleting files still in use. The setup guide covers both DICOMweb and DIMSE.
+
+Update the browser app or desktop suite before the server. Transfer events now carry aggregate progress only. Clients fetch the authorized transfer record after completion for details and verification. Missing series counts are reported as unknown.
+
+Tested against local Orthanc with synthetic data. Clinical destinations still require local qualification.
+
 ### 0.5.20261227
 
 - **Docker recovery.** If Docker loses its connection and the server cannot confirm that a container stopped, it pauses new and queued jobs. Restore Docker and restart the server with the same data folder. It removes the surviving container before accepting more work.
