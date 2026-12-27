@@ -43,7 +43,6 @@ import {
   loadNifti4DRawBytes,
   loadNiftiBytes,
   maskVolume,
-  parseBvalFromJson,
   parseBvals,
   prepareDwiAdc,
   projectSubjectOntoCohort,
@@ -257,22 +256,104 @@ function niftiStemPath(filePath) {
   return resolve(filePath).replace(/\.nii(\.gz)?$/i, '');
 }
 
-async function readOptionalSiblingBval(imagePath, explicitBvalPath = null) {
-  if (explicitBvalPath) {
-    return parseBvals(await readFile(resolve(explicitBvalPath), 'utf8'));
-  }
-  const sibling = `${niftiStemPath(imagePath)}.bval`;
-  if (existsSync(sibling)) {
-    return parseBvals(await readFile(sibling, 'utf8'));
-  }
-  return null;
+async function readSidecarTexts(imagePath, { explicitBval = null, explicitJson = null } = {}) {
+  const stem = niftiStemPath(imagePath);
+  const bvalPath = explicitBval ? resolve(explicitBval) : `${stem}.bval`;
+  const jsonPath = explicitJson ? resolve(explicitJson) : `${stem}.json`;
+  const bvalText = (explicitBval || existsSync(bvalPath)) ? await readFile(bvalPath, 'utf8') : null;
+  const jsonText = (explicitJson || existsSync(jsonPath)) ? await readFile(jsonPath, 'utf8') : null;
+  return {
+    bvalText,
+    bvalName: bvalText != null ? basename(bvalPath) : null,
+    jsonText,
+    jsonName: jsonText != null ? basename(jsonPath) : null,
+  };
 }
 
-async function readOptionalSiblingJsonBval(imagePath, explicitJsonPath = null) {
-  const jsonPath = explicitJsonPath ? resolve(explicitJsonPath) : `${niftiStemPath(imagePath)}.json`;
-  if (!explicitJsonPath && !existsSync(jsonPath)) return null;
-  const text = await readFile(jsonPath, 'utf8');
-  return parseBvalFromJson(text);
+async function tryRead4DBvals(dwi, bval, nt) {
+  if (nt <= 1) return null;
+  const bvalPath = bval ? resolve(bval) : `${niftiStemPath(dwi)}.bval`;
+  if (!bval && !existsSync(bvalPath)) return null;
+  try {
+    const parsed = parseBvals(await readFile(bvalPath, 'utf8'));
+    return parsed.length === nt ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveCliDwiAdc({
+  dwi,
+  b0 = null,
+  adc = null,
+  bval = null,
+  dwiJson = null,
+  b0Json = null,
+  bValue = null,
+  b0Value = null,
+}) {
+  const dwiRawBuf = new Uint8Array(await readFile(resolve(dwi)));
+  const rawFixedBytes = writeNiftiFloat32(extractFrame3D(await loadNifti4DRawBytes(dwiRawBuf), 0));
+  const vol4d = await loadNifti4DBytes(dwiRawBuf);
+  const nt = vol4d.dims[3];
+  const adcInput = adc ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(adc)))) : null;
+  const b0Input = b0 ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(b0)))) : null;
+
+  if (adcInput) {
+    const extracted = extractDwiB0From4D(vol4d, await tryRead4DBvals(dwi, bval, nt));
+    const prep = prepareDwiAdc({ dwi: extracted.dwi, adc: adcInput });
+    return { rawFixedBytes, prep, adcInfo: { source: 'supplied' }, adcMeta: { adc_source: 'supplied' } };
+  }
+
+  const hasSeparateB0 = Boolean(b0Input);
+  if (!hasSeparateB0 && nt === 1) {
+    throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
+  }
+  const dwiSidecars = bValue == null || (nt > 1 && !hasSeparateB0 && b0Value == null)
+    ? await readSidecarTexts(dwi, { explicitBval: bval, explicitJson: dwiJson })
+    : null;
+  const b0Sidecars = hasSeparateB0 && b0Value == null
+    ? await readSidecarTexts(b0, { explicitJson: b0Json })
+    : null;
+
+  const resolvedB = resolveAdcBValue({
+    explicitBHigh: bValue,
+    explicitBLow: b0Value,
+    nt,
+    hasSeparateB0,
+    dwiSidecars,
+    b0Sidecars,
+    context: 'cli',
+  });
+  const extracted = extractDwiB0From4D(vol4d, resolvedB.bvals4d ?? await tryRead4DBvals(dwi, bval, nt));
+  const prep = prepareDwiAdc({
+    dwi: extracted.dwi,
+    b0: b0Input || extracted.b0,
+    adc: null,
+    bvalue: resolvedB.bHigh,
+    bLow: resolvedB.bLow,
+    checkSwap: Boolean(extracted.checkSwap && !b0Input),
+  });
+  const shells = resolvedB.shells ?? extracted.shells ?? null;
+  const adcInfo = {
+    source: 'computed',
+    bHigh: resolvedB.bHigh,
+    highSource: resolvedB.highSource,
+    bLow: resolvedB.bLow,
+    lowSource: resolvedB.lowSource,
+    deltaB: resolvedB.deltaB,
+    ...(shells ? { shells } : {}),
+  };
+  const adcMeta = {
+    adc_source: 'computed',
+    b_value_high: resolvedB.bHigh,
+    b_value_high_source: resolvedB.highSource,
+    b_value_low: resolvedB.bLow,
+    b_value_low_source: resolvedB.lowSource,
+    b_value_delta: resolvedB.deltaB,
+    ...(shells ? { b_value_shells: shells } : {}),
+  };
+  return { rawFixedBytes, prep, adcInfo, adcMeta };
 }
 
 export async function runOpenAds({
@@ -323,6 +404,7 @@ export async function runOpenAds({
   let nativeStrokeGz = null;
   let nativeBrainMaskGz = null;
   let nativeVolumeMl = null;
+  let adcInfo = null;
   let adcMeta = null;
   let spaceLabel = 'MNI152';
   let subjectId = 'subject';
@@ -342,66 +424,10 @@ export async function runOpenAds({
   } else {
     subjectId = basename(dwi).replace(/\.nii(\.gz)?$/i, '') || 'subject';
     onProgress('Reading native DWI/ADC volumes…');
-    const dwiRawBuf = new Uint8Array(await readFile(resolve(dwi)));
-    const raw4d = await loadNifti4DRawBytes(dwiRawBuf);
-    const rawFrame0 = extractFrame3D(raw4d, 0);
-    const rawFixedBytes = writeNiftiFloat32(rawFrame0);
-
-    const vol4d = await loadNifti4DBytes(dwiRawBuf);
-    const bvals = await readOptionalSiblingBval(dwi, bval);
-    const dwiJsonMeta = await readOptionalSiblingJsonBval(dwi, dwiJson);
-    const resolvedBvals = bvals ?? (dwiJsonMeta?.values?.length === vol4d.dims[3] ? dwiJsonMeta.values : null);
-    const extracted = extractDwiB0From4D(vol4d, resolvedBvals);
-    const adcInput = adc ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(adc)))) : null;
-    const b0Input = b0 ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(b0)))) : null;
-    let bHigh = null;
-    let bLow = 0;
-    if (!adcInput) {
-      if (!(b0Input || extracted.b0)) {
-        throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
-      }
-      let b0MetaVal = null;
-      if (b0) {
-        const b0Bvals = await readOptionalSiblingBval(b0, null);
-        if (b0Bvals?.length) {
-          if (!b0Bvals.every((v) => Math.abs(v - b0Bvals[0]) <= 1e-6)) {
-            throw new Error(`Low-b .bval sidecar for b0 image contains multiple distinct b-values (${b0Bvals.join(', ')}).`);
-          }
-          b0MetaVal = b0Bvals[0];
-        } else {
-          const b0JsonMeta = await readOptionalSiblingJsonBval(b0, b0Json);
-          if (b0JsonMeta?.value != null) b0MetaVal = b0JsonMeta.value;
-        }
-      }
-      const resolvedB = resolveAdcBValue({
-        explicitBHigh: bValue,
-        explicitBLow: b0Value,
-        extracted,
-        dwiMetaBval: dwiJsonMeta?.value ?? null,
-        b0Bval: b0MetaVal,
-        hasSeparateB0: Boolean(b0Input),
-        context: 'cli',
-      });
-      bHigh = resolvedB.bHigh;
-      bLow = resolvedB.bLow;
-      adcMeta = {
-        adc_source: 'computed',
-        b_value_high: resolvedB.bHigh,
-        b_value_low: resolvedB.bLow,
-        b_value_delta: resolvedB.deltaB,
-        b_value_source: resolvedB.source,
-      };
-    } else {
-      adcMeta = { adc_source: 'supplied' };
-    }
-    const prep = prepareDwiAdc({
-      dwi: extracted.dwi,
-      b0: b0Input || extracted.b0,
-      adc: adcInput,
-      bvalue: bHigh,
-      bLow,
-      checkSwap: Boolean(extracted.checkSwap && !b0Input),
-    });
+    const resolvedInput = await resolveCliDwiAdc({ dwi, b0, adc, bval, dwiJson, b0Json, bValue, b0Value });
+    const { rawFixedBytes, prep } = resolvedInput;
+    adcInfo = resolvedInput.adcInfo;
+    adcMeta = resolvedInput.adcMeta;
 
     onProgress('Running SynthStrip brain extraction…');
     const ssPath = await ensureAsset(SYNTHSTRIP_MODEL, { cacheDir, offline, onProgress, signal });
@@ -693,6 +719,7 @@ export async function runOpenAds({
     mismatch: null,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
   });
 
   const elapsedSeconds = Number(((performance.now() - started) / 1000).toFixed(2));

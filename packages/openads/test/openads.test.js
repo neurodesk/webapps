@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
   MANIFEST,
   OPENADS_LIMITATION_NOTICE,
   assetByPath,
   writeNiftiFloat32,
+  writeNiftiGz,
   readNifti,
   readNifti4D,
   reorientVolumeToRAS,
   parseBvals,
   parseBvalFromJson,
-  extractDicomBValue,
   extractDwiB0From4D,
   resolveAdcBValue,
   prepareDwiAdc,
@@ -677,7 +680,8 @@ test('Opus 5.5 parity fixes: multi-volume 4D DWI + bval, DWI small lacunes & bra
   assert.equal(symPrior[2 + 3 * 12], 0);
 });
 
-test('ADC calculation honors b=800, 1000, 1800, non-zero low b, sidecars, DICOM headers, refuses missing b-value, and skips b-value when ADC is supplied', () => {
+test('ADC calculation honors b=800, 1000, 1800, non-zero low b, strict sidecar checks, refuses ambiguous/missing b-values, and skips sidecars when ADC or explicit values are supplied', async () => {
+  const { resolveCliDwiAdc } = await import('../src/node.js');
   const idAffine = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const mk3 = (vals) => ({ dims: [2, 1, 1], pixdim: [1, 1, 1], affine: idAffine, voxels: Float32Array.from(vals) });
 
@@ -698,17 +702,17 @@ test('ADC calculation honors b=800, 1000, 1800, non-zero low b, sidecars, DICOM 
   // Missing b-value is NEVER assumed to be 1000
   assert.throws(() => computeAdcVoxels(new Float32Array([200]), new Float32Array([800])), /positive diffusion b-value/i);
   assert.throws(() => prepareDwiAdc({ dwi: mk3([200, 0]), b0: mk3([800, 0]) }), /without a known diffusion b-value/i);
-  assert.throws(
-    () => resolveAdcBValue({ context: 'cli' }),
-    /--b-value.*--adc/i,
-  );
-  assert.throws(
-    () => resolveAdcBValue({ context: 'browser' }),
-    /DWI b-value.*ADC image/i,
-  );
-  assert.throws(
-    () => resolveAdcBValue({ explicitBHigh: 800, explicitBLow: 800 }),
-    /must be greater than low b-value/i,
+  assert.throws(() => resolveAdcBValue({ context: 'cli' }), /--b-value.*--adc/i);
+  assert.throws(() => resolveAdcBValue({ context: 'browser' }), /DWI b-value.*ADC image/i);
+  assert.throws(() => resolveAdcBValue({ explicitBHigh: 800, explicitBLow: 800 }), /must be greater than low b-value/i);
+  assert.throws(() => resolveAdcBValue({ explicitBHigh: -800 }), /expected a positive number/i);
+  assert.throws(() => resolveAdcBValue({ explicitBHigh: 800, explicitBLow: -10 }), /expected a non-negative number/i);
+
+  // Explicit separate b0 without low-b metadata uses 0 and records "assumed 0"
+  const assumed = resolveAdcBValue({ explicitBHigh: 1000, hasSeparateB0: true, context: 'cli' });
+  assert.deepEqual(
+    { bHigh: assumed.bHigh, highSource: assumed.highSource, bLow: assumed.bLow, lowSource: assumed.lowSource, deltaB: assumed.deltaB },
+    { bHigh: 1000, highSource: 'entered', bLow: 0, lowSource: 'assumed 0', deltaB: 1000 },
   );
 
   // Supplied ADC works without any b-value
@@ -718,94 +722,114 @@ test('ADC calculation honors b=800, 1000, 1800, non-zero low b, sidecars, DICOM 
   assert.equal(withAdc.adc, suppliedAdc);
   assert.equal(withAdc.bHigh, null);
 
-  // 3D DWI with single-value .bval and BIDS JSON sidecar, plus 4D DWI with non-zero low b
-  const vol3dAs4d = { dims: [2, 1, 1, 1], pixdim: [1, 1, 1, 1], affine: idAffine, voxels: new Float32Array([240, 0]) };
-  const ext3dNoBval = extractDwiB0From4D(vol3dAs4d, null);
-  assert.equal(ext3dNoBval.bvalue, null);
-  const ext3dB800 = extractDwiB0From4D(vol3dAs4d, parseBvals('800'));
-  assert.equal(ext3dB800.highBvalue, 800);
-  assert.equal(ext3dB800.usedBvals, true);
-  assert.equal(resolveAdcBValue({ extracted: ext3dB800, b0Bval: 50, hasSeparateB0: true }).deltaB, 750);
-
-  // BIDS JSON sidecar parsing
-  const json800 = parseBvalFromJson('{"DiffusionBValue": 800, "EchoTime": 0.08}');
-  assert.equal(json800.value, 800);
-  const json50 = parseBvalFromJson({ DiffusionBValue: 50 });
-  assert.equal(json50.value, 50);
+  // Ambiguous or invalid metadata (low JSON [50, 100], conflicting .bval/.json, "unknown", multi-value 3D) is refused
+  assert.throws(
+    () => resolveAdcBValue({
+      nt: 1,
+      hasSeparateB0: true,
+      dwiSidecars: { jsonText: '{"DiffusionBValue":800}', jsonName: 'dwi.json' },
+      b0Sidecars: { jsonText: '{"DiffusionBValues":[50,100]}', jsonName: 'low.json' },
+      context: 'cli',
+    }),
+    /low\.json.*2 b-values for a 3D image.*--b-value/i,
+  );
+  assert.throws(
+    () => resolveAdcBValue({
+      nt: 1,
+      hasSeparateB0: true,
+      dwiSidecars: { bvalText: '1000', bvalName: 'dwi.bval', jsonText: '{"DiffusionBValue":800}', jsonName: 'dwi.json' },
+      context: 'cli',
+    }),
+    /Conflicting b-values/i,
+  );
+  assert.throws(
+    () => resolveAdcBValue({
+      nt: 1,
+      hasSeparateB0: true,
+      dwiSidecars: { bvalText: '1000', bvalName: 'dwi.bval', jsonText: '{"DiffusionBValue":"unknown"}', jsonName: 'dwi.json' },
+      context: 'cli',
+    }),
+    /Invalid b-value/i,
+  );
+  assert.throws(() => parseBvalFromJson('{"DiffusionBValues":[]}'), /empty/i);
   assert.equal(parseBvalFromJson({ EchoTime: 0.08 }), null);
-  const resFromJson = resolveAdcBValue({ dwiMetaBval: json800.value, b0Bval: json50.value, hasSeparateB0: true });
-  assert.deepEqual({ bHigh: resFromJson.bHigh, bLow: resFromJson.bLow, deltaB: resFromJson.deltaB }, { bHigh: 800, bLow: 50, deltaB: 750 });
 
-  // 4D DWI with non-zero low b-value shell (b=100 + b=1800)
-  const vox4d = new Float32Array([800, 0, 240, 0, 240, 0]);
+  // 4D DWI with non-zero low b-value shell (100 / 800 / 1800) -> high=1800, low=100, delta=1700
+  const vox4d = new Float32Array([800, 0, 450, 0, 240, 0]);
   const vol4d = { dims: [2, 1, 1, 3], pixdim: [1, 1, 1, 1], affine: idAffine, voxels: vox4d };
-  const ext4dNonZeroLow = extractDwiB0From4D(vol4d, parseBvals('100 1800 1800'));
-  assert.equal(ext4dNonZeroLow.highBvalue, 1800);
-  assert.equal(ext4dNonZeroLow.lowBvalue, 100);
-  assert.equal(ext4dNonZeroLow.bvalue, 1700);
-  const prep4d = prepareDwiAdc({ dwi: ext4dNonZeroLow.dwi, b0: ext4dNonZeroLow.b0, bvalue: ext4dNonZeroLow.highBvalue, bLow: ext4dNonZeroLow.lowBvalue });
+  const resolved4d = resolveAdcBValue({
+    nt: 3,
+    hasSeparateB0: false,
+    dwiSidecars: { bvalText: '100 800 1800', bvalName: 'raw.bval' },
+    context: 'cli',
+  });
+  assert.equal(resolved4d.bHigh, 1800);
+  assert.equal(resolved4d.highSource, 'raw.bval');
+  assert.equal(resolved4d.bLow, 100);
+  assert.equal(resolved4d.lowSource, 'raw.bval');
+  assert.equal(resolved4d.deltaB, 1700);
+  assert.deepEqual(resolved4d.shells, [100, 1800]);
+  const ext4dNonZeroLow = extractDwiB0From4D(vol4d, resolved4d.bvals4d);
+  const prep4d = prepareDwiAdc({
+    dwi: ext4dNonZeroLow.dwi,
+    b0: ext4dNonZeroLow.b0,
+    bvalue: resolved4d.bHigh,
+    bLow: resolved4d.bLow,
+  });
   assert.ok(Math.abs(prep4d.adc.voxels[0] - Math.log(800 / 240) / 1700) < 1e-6);
 
-  // Synthetic Part 10 DICOM header b-value extraction: standard (0018,9087) FD, Siemens (0019,100c) IS, Philips (2001,1003) FL
-  const encTag = (group, elem, vr, payload) => {
-    const longVr = new Set(['OB', 'OD', 'OF', 'OL', 'OW', 'SQ', 'UN', 'UT']).has(vr);
-    const pad = payload.length % 2 ? 1 : 0;
-    const out = new Uint8Array((longVr ? 12 : 8) + payload.length + pad);
-    const dv = new DataView(out.buffer);
-    dv.setUint16(0, group, true);
-    dv.setUint16(2, elem, true);
-    out[4] = vr.charCodeAt(0);
-    out[5] = vr.charCodeAt(1);
-    if (longVr) {
-      dv.setUint32(8, payload.length + pad, true);
-      out.set(payload, 12);
-    } else {
-      dv.setUint16(6, payload.length + pad, true);
-      out.set(payload, 8);
-    }
-    return out;
-  };
-  const makeDicom = (tags) => {
-    const pre = new Uint8Array(132);
-    pre.set([0x44, 0x49, 0x43, 0x4d], 128);
-    const total = 132 + tags.reduce((s, t) => s + t.length, 0);
-    const out = new Uint8Array(total);
-    out.set(pre, 0);
-    let pos = 132;
-    for (const t of tags) {
-      out.set(t, pos);
-      pos += t.length;
-    }
-    return out;
-  };
-  const ascii = (s) => new TextEncoder().encode(s);
-  const fd8 = (v) => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); return b; };
-  const fl4 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setFloat32(0, v, true); return b; };
+  // CLI end-to-end input resolution checks (order, exact stem, supplied ADC, low JSON [50, 100], explicit wins)
+  const dir = await mkdtemp(join(tmpdir(), 'openads-bval-cli-'));
+  try {
+    const dwiPath = join(dir, 'test_dwi.nii.gz');
+    const b0Path = join(dir, 'test_b0.nii.gz');
+    const adcPath = join(dir, 'test_adc.nii.gz');
+    await writeFile(dwiPath, await writeNiftiGz(mk3([240, 0])));
+    await writeFile(b0Path, await writeNiftiGz(mk3([800, 0])));
+    await writeFile(adcPath, await writeNiftiGz(mk3([0.0009, 0])));
 
-  const stdDcm = makeDicom([
-    encTag(0x0020, 0x0011, 'IS', ascii('7')),
-    encTag(0x0018, 0x9087, 'FD', fd8(1800)),
-  ]);
-  assert.deepEqual(extractDicomBValue(stdDcm), { seriesNumber: 7, seriesInstanceUid: null, bValues: [1800] });
+    // 1. 3D DWI + supplied ADC next to a 0 800 800 .bval and invalid JSON must succeed without reading sidecars.
+    await writeFile(join(dir, 'test_dwi.bval'), '0 800 800\n');
+    await writeFile(join(dir, 'test_dwi.json'), '{"DiffusionBValue":"unknown"}');
+    const supplied = await resolveCliDwiAdc({ dwi: dwiPath, adc: adcPath });
+    assert.equal(supplied.adcMeta.adc_source, 'supplied');
+    assert.equal(supplied.prep.adcWasComputed, false);
 
-  const siemensDcm = makeDicom([
-    encTag(0x0020, 0x0011, 'IS', ascii('3')),
-    encTag(0x0019, 0x0010, 'LO', ascii('SIEMENS MR HEADER')),
-    encTag(0x0019, 0x100c, 'IS', ascii('800')),
-  ]);
-  assert.deepEqual(extractDicomBValue(siemensDcm), { seriesNumber: 3, seriesInstanceUid: null, bValues: [800] });
+    // 2. Explicit --b-value and --b0-value win over broken sibling sidecars.
+    const explicit = await resolveCliDwiAdc({ dwi: dwiPath, b0: b0Path, bValue: 800, b0Value: 50 });
+    assert.equal(explicit.adcMeta.b_value_high, 800);
+    assert.equal(explicit.adcMeta.b_value_high_source, 'entered');
+    assert.equal(explicit.adcMeta.b_value_low, 50);
+    assert.equal(explicit.adcMeta.b_value_low_source, 'entered');
+    assert.equal(explicit.adcMeta.b_value_delta, 750);
 
-  const philipsDcm = makeDicom([
-    encTag(0x0020, 0x0011, 'IS', ascii('4')),
-    encTag(0x2001, 0x0010, 'LO', ascii('Philips Imaging DD 001')),
-    encTag(0x2001, 0x1003, 'FL', fl4(800)),
-  ]);
-  assert.deepEqual(extractDicomBValue(philipsDcm), { seriesNumber: 4, seriesInstanceUid: null, bValues: [800] });
+    // 3. Low JSON [50, 100] is refused cleanly (never silently becomes 0).
+    const lowJsonPath = join(dir, 'low.json');
+    await writeFile(lowJsonPath, '{"DiffusionBValues":[50,100]}');
+    await assert.rejects(
+      () => resolveCliDwiAdc({ dwi: dwiPath, b0: b0Path, bValue: 800, b0Json: lowJsonPath }),
+      /low\.json.*2 b-values/i,
+    );
 
-  assert.equal(extractDicomBValue(new Uint8Array([1, 2, 3, 4])), null);
+    // 4. Unrelated lone .bval in the same folder is ignored -> refused with missing b-value error.
+    const otherDwi = join(dir, 'other_dwi.nii.gz');
+    await writeFile(otherDwi, await writeNiftiGz(mk3([240, 0])));
+    await writeFile(join(dir, 'unrelated.bval'), '800\n');
+    await assert.rejects(
+      () => resolveCliDwiAdc({ dwi: otherDwi, b0: b0Path }),
+      /without a known diffusion b-value/i,
+    );
+
+    // 5. Missing low-b on explicit b0 records "assumed 0" in CLI JSON metadata and text report.
+    const assumedCli = await resolveCliDwiAdc({ dwi: otherDwi, b0: b0Path, bValue: 1000 });
+    assert.equal(assumedCli.adcMeta.b_value_low, 0);
+    assert.equal(assumedCli.adcMeta.b_value_low_source, 'assumed 0');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
-test('radiological text report carries the shared limitation notice for empty and non-empty masks with no [object Object]', () => {
+test('radiological text report carries the shared limitation notice and ADC b-value provenance with no [object Object]', () => {
   for (const vols of [
     { totalMl: 0, leftMl: 0, rightMl: 0 },
     { totalMl: 14.25, leftMl: 14.25, rightMl: 0 },
@@ -823,8 +847,17 @@ test('radiological text report carries the shared limitation notice for empty an
       hydrocephalus: { predict: 'NORMAL', probability: 0.04 },
       spaceLabel: 'MNI152 affine',
       nativeVolumeMl: vols.totalMl,
+      adcInfo: {
+        source: 'computed',
+        bHigh: 800,
+        highSource: 'sub-notice_dwi.json',
+        bLow: 0,
+        lowSource: 'assumed 0',
+        deltaB: 800,
+      },
     });
     assert.ok(report.text.includes(OPENADS_LIMITATION_NOTICE), 'text report must include shared false-detection notice');
+    assert.match(report.text, /b_high = 800 s\/mm² \(sub-notice_dwi\.json\), b_low = 0 s\/mm² \(assumed 0\), Δb = 800 s\/mm²/);
     assert.ok(!report.text.includes('[object Object]'), 'text report must never contain [object Object]');
     assert.ok(!report.text.includes('undefined'), 'text report must never contain undefined');
     assert.ok(!report.text.includes('NaN'), 'text report must never contain NaN');

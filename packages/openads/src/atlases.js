@@ -498,6 +498,20 @@ function formatTableSection(title, rows) {
   return lines.join('\n');
 }
 
+function formatAdcInfoLine(adcInfo) {
+  if (!adcInfo) return '';
+  if (adcInfo.source === 'supplied') return 'ADC source: supplied ADC image.';
+  if (adcInfo.source === 'computed') {
+    const highSrc = adcInfo.highSource || 'entered';
+    const lowSrc = adcInfo.lowSource || 'assumed 0';
+    const shellsPart = Array.isArray(adcInfo.shells) && adcInfo.shells.length
+      ? ` (4D shells: ${adcInfo.shells.join(', ')})`
+      : '';
+    return `ADC computed from DWI and low-b: b_high = ${adcInfo.bHigh} s/mm² (${highSrc}), b_low = ${adcInfo.bLow} s/mm² (${lowSrc}), Δb = ${adcInfo.deltaB} s/mm²${shellsPart}.`;
+  }
+  return '';
+}
+
 export function buildRadiologicalReportText({
   subjectId,
   modality = 'DWI',
@@ -508,6 +522,7 @@ export function buildRadiologicalReportText({
   mismatch = null,
   spaceLabel = 'MNI152',
   nativeVolumeMl = null,
+  adcInfo = null,
 }) {
   const sideLabel =
     volumes.leftMl > 0.01 && volumes.rightMl > 0.01
@@ -533,8 +548,10 @@ export function buildRadiologicalReportText({
   const hydroProbText = hydrocephalus && Number.isFinite(hydrocephalus.probability)
     ? `p = ${hydrocephalus.probability.toFixed(3)}`
     : 'p = N.A.';
+  const adcLine = formatAdcInfoLine(adcInfo);
   const summary = [
     `Area of ${finding} is ${sideLabel}, with ${volumes.totalMl.toFixed(2)} mL in ${spaceLabel} space (L ${volumes.leftMl.toFixed(2)} mL / R ${volumes.rightMl.toFixed(2)} mL; ${icvClause}${nativeClause}).`,
+    adcLine,
     vascAffected.length
       ? `Arterial territory: ${vascAffected.map((r) => formatRegionName(r.region)).join(', ')}.`
       : 'No significant arterial territory involvement predicted.',

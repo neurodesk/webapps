@@ -42,6 +42,20 @@ test('assignRoles matches PWI JSON sidecar to the selected PWI scan and skips un
   assert.equal(assignedSidecars.bval, null, 'must not steal b0.bval for DWI when DWI has no matching .bval');
   assert.equal(findSidecarForRole(dwiAndB0Sidecars, assignedSidecars, 'b0', '.json')?.name, 'case_b0.json');
   assert.equal(findSidecarForRole(dwiAndB0Sidecars, assignedSidecars, 'b0', '.bval')?.name, 'case_b0.bval');
+
+  // Unrelated lone .bval or .json must NEVER be adopted when its stem does not match the selected DWI.
+  const unrelatedBval = assignRoles(mkFiles(['case_dwi.nii.gz', 'case_b0.nii.gz', 'other_scan.bval']));
+  assert.equal(unrelatedBval.bval, null, 'must ignore unrelated lone .bval');
+
+  const unrelatedJson = assignRoles(mkFiles(['case_dwi.nii.gz', 'case_b0.nii.gz', 'other_dwi.json']));
+  assert.equal(unrelatedJson['dwi-json'], null, 'must ignore unrelated lone DWI .json');
+
+  // .bvec (and .bval/.json) must NEVER be classified or selected as an image, even when listed before .nii.gz.
+  assert.equal(classifyFileName('sub-01_dwi.bvec'), null);
+  const bvecFirst = assignRoles(mkFiles(['sub-01_dwi.bvec', 'sub-01_dwi.nii.gz', 'sub-01_b0.nii.gz', 'sub-01_dwi.bval']));
+  assert.equal(bvecFirst.dwi, 1, 'must select .nii.gz as DWI, not .bvec');
+  assert.equal(bvecFirst.b0, 2);
+  assert.equal(bvecFirst.bval, 3);
 });
 
 test('detectMode chooses dwi-pwi, dwi, or mni-report accurately', () => {

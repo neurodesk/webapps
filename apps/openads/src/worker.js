@@ -23,9 +23,7 @@ import {
   writeNiftiGz,
   maskVolume,
   parseBvals,
-  parseBvalFromJson,
   extractDwiB0From4D,
-  resolveAdcBValue,
   prepareDwiAdc,
   runDagmnetDwi,
   runDagmnetPwi,
@@ -212,6 +210,7 @@ async function runReportingPipeline({
   mismatch = null,
   spaceLabel = 'MNI152',
   nativeVolumeMl = null,
+  adcInfo = null,
   runShap = true,
   baseProgress = 0.65,
   span = 0.35,
@@ -340,6 +339,7 @@ async function runReportingPipeline({
     mismatch,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
   });
 
   const csvFiles = {
@@ -357,6 +357,7 @@ async function runReportingPipeline({
     modality,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
     volumes: { totalMl: volumes.totalMl, leftMl: volumes.leftMl, rightMl: volumes.rightMl, totalVoxels: volumes.totalVoxels },
     icvMl,
     atlasStats,
@@ -410,9 +411,7 @@ async function runJob(job) {
     mode,
     subjectId,
     files,
-    bValue = null,
-    b0Value = null,
-    dicomBValues = null,
+    adcBInfo = null,
     runSyn,
     runShap,
     threshold = 0.5,
@@ -471,43 +470,43 @@ async function runJob(job) {
   progress(0.02, 'Reading native DWI/ADC volumes…');
   const dwiRawBytes = new Uint8Array(await files.dwi.arrayBuffer());
   const vol4d = await loadNifti4DBytes(dwiRawBytes);
-  const bvals = files.bval ? parseBvals(await files.bval.text()) : null;
-  const dwiJsonMeta = files['dwi-json'] ? parseBvalFromJson(await files['dwi-json'].text()) : null;
-  const resolvedBvals = bvals ?? (dwiJsonMeta?.values?.length === vol4d.dims[3] ? dwiJsonMeta.values : null);
-  const extracted = extractDwiB0From4D(vol4d, resolvedBvals);
-  if (extracted.note) log(extracted.note);
+  const nt = vol4d.dims[3];
   const adcInput = files.adc ? await loadNiftiBytes(await files.adc.arrayBuffer()) : null;
   const b0Input = files.b0 ? await loadNiftiBytes(await files.b0.arrayBuffer()) : null;
+
+  let bvalsFor4d = Array.isArray(adcBInfo?.bvals4d) && adcBInfo.bvals4d.length === nt ? adcBInfo.bvals4d : null;
+  if (nt > 1 && !bvalsFor4d && files.bval) {
+    try {
+      const parsed = parseBvals(await files.bval.text());
+      if (parsed.length === nt) bvalsFor4d = parsed;
+    } catch {
+      // Explicit values or supplied ADC win over a broken sidecar; fall back to intensity separation.
+    }
+  }
+  const extracted = extractDwiB0From4D(vol4d, bvalsFor4d);
+  if (extracted.note) log(extracted.note);
+
   let bHigh = null;
   let bLow = 0;
-  let adcBInfo = null;
+  let adcInfo = { source: 'supplied' };
   if (!adcInput) {
     if (!(b0Input || extracted.b0)) {
       throw new Error('Provide an ADC image or a b0 volume alongside DWI so ADC can be computed.');
     }
-    let b0MetaVal = dicomBValues?.b0 ?? null;
-    if (files['b0-bval']) {
-      const b0Bvals = parseBvals(await files['b0-bval'].text());
-      if (!b0Bvals.every((v) => Math.abs(v - b0Bvals[0]) <= 1e-6)) {
-        throw new Error(`Low-b .bval sidecar for b0 image contains multiple distinct b-values (${b0Bvals.join(', ')}).`);
-      }
-      b0MetaVal = b0Bvals[0];
-    } else if (files['b0-json']) {
-      const b0JsonMeta = parseBvalFromJson(await files['b0-json'].text());
-      if (b0JsonMeta?.value != null) b0MetaVal = b0JsonMeta.value;
+    if (!adcBInfo || !(adcBInfo.deltaB > 0)) {
+      throw new Error('Cannot compute ADC from DWI and b0 without a known diffusion b-value. Enter the DWI b-value (and low b-value if non-zero) in the input panel, or supply an ADC image.');
     }
-    const dwiMetaBval = dwiJsonMeta?.value ?? dicomBValues?.dwi ?? null;
-    adcBInfo = resolveAdcBValue({
-      explicitBHigh: bValue,
-      explicitBLow: b0Value,
-      extracted,
-      dwiMetaBval,
-      b0Bval: b0MetaVal,
-      hasSeparateB0: Boolean(b0Input),
-      context: 'browser',
-    });
     bHigh = adcBInfo.bHigh;
     bLow = adcBInfo.bLow;
+    adcInfo = {
+      source: 'computed',
+      bHigh: adcBInfo.bHigh,
+      highSource: adcBInfo.highSource,
+      bLow: adcBInfo.bLow,
+      lowSource: adcBInfo.lowSource,
+      deltaB: adcBInfo.deltaB,
+      ...(adcBInfo.shells ? { shells: adcBInfo.shells } : {}),
+    };
   }
   const prep = prepareDwiAdc({
     dwi: extracted.dwi,
@@ -519,7 +518,7 @@ async function runJob(job) {
   });
   log(
     prep.adcWasComputed
-      ? `Computed ADC from DWI + b0 using b_high=${prep.bHigh}, b_low=${prep.bLow} (Δb=${prep.effectiveB} s/mm², ${adcBInfo.source})${prep.orderWasSwapped ? ' (swapped 4D order corrected)' : ''}`
+      ? `Computed ADC from DWI + b0 using b_high=${prep.bHigh} (${adcInfo.highSource}), b_low=${prep.bLow} (${adcInfo.lowSource}), Δb=${prep.effectiveB} s/mm²${prep.orderWasSwapped ? ' (swapped 4D order corrected)' : ''}`
       : 'Using supplied ADC volume',
   );
 
@@ -919,6 +918,7 @@ async function runJob(job) {
     mismatch,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
     runShap,
     baseProgress: mode === 'dwi-pwi' ? 0.86 : 0.72,
     span: mode === 'dwi-pwi' ? 0.13 : 0.27,

@@ -30,13 +30,15 @@
           <div id="bValueFields" hidden>
             <div class="nd-field">
               <label for="bValue">DWI b-value (s/mm²)</label>
-              <input id="bValue" type="number" min="1" step="50" placeholder="Required" />
+              <input id="bValue" type="number" min="1" step="any" placeholder="Required" />
+              <span id="bValueSource" class="nd-hint" hidden></span>
             </div>
             <div class="nd-field">
               <label for="b0Value">Low b-value (s/mm²)</label>
-              <input id="b0Value" type="number" min="0" step="10" value="0" />
+              <input id="b0Value" type="number" min="0" step="any" placeholder="0" />
+              <span id="b0ValueSource" class="nd-hint" hidden></span>
             </div>
-            <p id="bValueHint" class="nd-hint"></p>
+            <p id="bValueHint" class="nd-hint" hidden></p>
           </div>
           <details class="nd-sidebar-section" id="advancedSettings">
             <summary class="nd-section-title">Advanced settings</summary>

@@ -93,7 +93,6 @@
         },
         "b0Value": {
           "type": "number",
-          "default": 0,
           "minimum": 0,
           "description": "Low-b image b-value in s/mm^2 when non-zero"
         },
@@ -185,6 +184,8 @@
             "adc": ["--adc", "{input:adc}"]
           },
           "optionArgs": {
+            "bValue": ["--b-value", "{opt:bValue}"],
+            "b0Value": ["--b0-value", "{opt:b0Value}"],
             "runSyn": { "true": ["--syn"] },
             "runShap": { "false": ["--no-shap"] },
             "threshold": ["--threshold", "{opt:threshold}"]

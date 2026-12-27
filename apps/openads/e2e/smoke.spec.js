@@ -183,20 +183,24 @@ test('cancelling an active analysis stops the worker and restores controls', asy
   await expect(page.locator('#runButton')).toBeEnabled();
 });
 
-test('b-value UI requires known b-value for DWI+b0, reads BIDS JSON sidecars, and hides when ADC is supplied', async ({ page }) => {
+test('b-value UI requires known b-value, uses visible fields as single source of truth, ignores unrelated sidecars and .bvec, and handles 4D automation', async ({ page }) => {
   await page.goto('./');
-  const makeMiniNii = (name, val) => {
-    const buf = Buffer.alloc(352 + 8 * 4);
+  const makeMiniNii = (name, vals) => {
+    const frames = Array.isArray(vals) ? vals : [vals];
+    const nt = frames.length;
+    const buf = Buffer.alloc(352 + 8 * nt * 4);
     buf.writeInt32LE(348, 0);
-    buf.writeInt16LE(3, 40);
+    buf.writeInt16LE(nt > 1 ? 4 : 3, 40);
     buf.writeInt16LE(2, 42);
     buf.writeInt16LE(2, 44);
     buf.writeInt16LE(2, 46);
+    buf.writeInt16LE(nt, 48);
     buf.writeInt16LE(16, 70);
     buf.writeInt16LE(32, 72);
     buf.writeFloatLE(1, 80);
     buf.writeFloatLE(1, 84);
     buf.writeFloatLE(1, 88);
+    buf.writeFloatLE(1, 92);
     buf.writeFloatLE(352, 108);
     buf.writeFloatLE(1, 112);
     buf.writeUInt8(2, 123);
@@ -205,11 +209,13 @@ test('b-value UI requires known b-value for DWI+b0, reads BIDS JSON sidecars, an
     buf.writeFloatLE(1, 300);
     buf.writeFloatLE(1, 320);
     buf.write('n+1\0', 344, 'latin1');
-    for (let i = 0; i < 8; i++) buf.writeFloatLE(val, 352 + i * 4);
+    for (let t = 0; t < nt; t++) {
+      for (let i = 0; i < 8; i++) buf.writeFloatLE(frames[t], 352 + (t * 8 + i) * 4);
+    }
     return { name, mimeType: 'application/octet-stream', buffer: buf };
   };
 
-  // 1. Separate DWI + b0 without sidecar: b-value field is visible, blank (not 1000), and Run refuses clearly.
+  // 1. Separate DWI + b0 without sidecar: blank b-value, low b assumed 0, Run refuses, and step="any" validates 800/1000.
   await page.locator('#imageInput').setInputFiles([
     makeMiniNii('sub-btest_dwi.nii', 200),
     makeMiniNii('sub-btest_b0.nii', 800),
@@ -217,26 +223,126 @@ test('b-value UI requires known b-value for DWI+b0, reads BIDS JSON sidecars, an
   await expect(page.locator('#bValueFields')).toBeVisible();
   await expect(page.locator('#bValue')).toHaveValue('');
   await expect(page.locator('#b0Value')).toHaveValue('0');
+  await expect(page.locator('#b0ValueSource')).toContainText('assumed 0');
+  await expect(page.locator('#bValue')).toHaveAttribute('step', 'any');
+  await expect(page.locator('#b0Value')).toHaveAttribute('step', 'any');
+  await page.locator('#bValue').fill('800');
+  expect(await page.locator('#bValue').evaluate((el) => el.checkValidity())).toBe(true);
+  await page.locator('#bValue').fill('1000');
+  expect(await page.locator('#bValue').evaluate((el) => el.checkValidity())).toBe(true);
+  await page.locator('#bValue').fill('');
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toContainText(/without a known diffusion b-value/i);
 
-  // 2. Separate DWI + b0 with BIDS JSON sidecars (b_high = 800, b_low = 50): auto-populated.
+  // 2. A -> B selection change clears scan A's b-value and sidecar; never leaks A's value to B.
   await page.locator('#imageInput').setInputFiles([
-    makeMiniNii('sub-btest_dwi.nii', 200),
-    { name: 'sub-btest_dwi.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ DiffusionBValue: 800 })) },
-    makeMiniNii('sub-btest_b0.nii', 800),
-    { name: 'sub-btest_b0.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ DiffusionBValue: 50 })) },
+    makeMiniNii('scanA_dwi.nii', 200),
+    { name: 'scanA_dwi.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ DiffusionBValue: 800 })) },
+    makeMiniNii('scanB_dwi.nii', 200),
+    makeMiniNii('scanA_b0.nii', 800),
   ]);
-  await expect(page.locator('#bValueFields')).toBeVisible();
   await expect(page.locator('#bValue')).toHaveValue('800');
-  await expect(page.locator('#b0Value')).toHaveValue('50');
+  await expect(page.locator('#bValueSource')).toContainText('scanA_dwi.json');
+  await page.locator('#dwiSelect').selectOption({ label: 'scanB_dwi.nii' });
+  await expect(page.locator('#bValue')).toHaveValue('');
+  await expect(page.locator('#bValueSource')).toBeHidden();
+  await expect(page.locator('#b0Value')).toHaveValue('0');
+  await expect(page.locator('#b0ValueSource')).toContainText('assumed 0');
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText(/without a known diffusion b-value/i);
 
-  // 3. Supplied ADC hides b-value fields (no b-value required).
+  // 3. Unrelated lone sidecar is ignored (exact stem matching only).
   await page.locator('#imageInput').setInputFiles([
-    makeMiniNii('sub-btest_dwi.nii', 200),
-    makeMiniNii('sub-btest_adc.nii', 0.0008),
+    makeMiniNii('case_dwi.nii', 200),
+    makeMiniNii('case_b0.nii', 800),
+    { name: 'unrelated.bval', mimeType: 'text/plain', buffer: Buffer.from('800\n') },
+  ]);
+  await expect(page.locator('#bValue')).toHaveValue('');
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText(/without a known diffusion b-value/i);
+
+  // 4. .bvec listed before .nii is never offered in image dropdowns or selected as DWI; .bval/.json excluded from image selects.
+  await page.locator('#imageInput').setInputFiles([
+    { name: 'scan_dwi.bvec', mimeType: 'text/plain', buffer: Buffer.from('0 1 0\n') },
+    makeMiniNii('scan_dwi.nii', 200),
+    { name: 'scan_dwi.bval', mimeType: 'text/plain', buffer: Buffer.from('800\n') },
+    makeMiniNii('scan_b0.nii', 800),
+    { name: 'scan_b0.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ DiffusionBValue: 50 })) },
+  ]);
+  await expect(page.locator('#dwiSelect option:checked')).toHaveText('scan_dwi.nii');
+  const dwiOptions = await page.locator('#dwiSelect option').allTextContents();
+  expect(dwiOptions.some((t) => /\.(bval|bvec|json)$/i.test(t))).toBe(false);
+  await expect(page.locator('#bValue')).toHaveValue('800');
+  await expect(page.locator('#bValueSource')).toContainText('scan_dwi.bval');
+  await expect(page.locator('#b0Value')).toHaveValue('50');
+  await expect(page.locator('#b0ValueSource')).toContainText('scan_b0.json');
+
+  // 5. Multi-value low-b JSON [50, 100] is refused (never silently coerced to 0), and explicit entry overrides it.
+  await page.locator('#imageInput').setInputFiles([
+    makeMiniNii('sub-low_dwi.nii', 200),
+    { name: 'sub-low_dwi.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ DiffusionBValue: 800 })) },
+    makeMiniNii('sub-low_b0.nii', 800),
+    { name: 'sub-low_b0.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ DiffusionBValues: [50, 100] })) },
+  ]);
+  await expect(page.locator('#b0Value')).toHaveValue('');
+  await page.locator('#runButton').click();
+  await expect(page.locator('#statusText')).toContainText(/2 b-values for a 3D image/i);
+  await page.locator('#b0Value').fill('50');
+  await expect(page.locator('#b0ValueSource')).toContainText('entered');
+
+  // 6. 3D DWI + supplied ADC next to a 0 800 800 .bval hides b-value fields with no error.
+  await page.locator('#imageInput').setInputFiles([
+    makeMiniNii('sub-adc_dwi.nii', 200),
+    { name: 'sub-adc_dwi.bval', mimeType: 'text/plain', buffer: Buffer.from('0 800 800\n') },
+    makeMiniNii('sub-adc_adc.nii', 0.0008),
   ]);
   await expect(page.locator('#bValueFields')).toBeHidden();
+
+  // 7. 4D DWI with 100 / 800 / 1800 .bval resolves 1800 and 100 (delta 1700), shows shells, and automation preserves them.
+  const dwi4d = makeMiniNii('raw_dwi.nii', [800, 450, 240]);
+  const bval4d = { name: 'raw_dwi.bval', mimeType: 'text/plain', buffer: Buffer.from('100 800 1800\n') };
+  await page.locator('#imageInput').setInputFiles([dwi4d, bval4d]);
+  await expect(page.locator('#bValue')).toHaveValue('1800');
+  await expect(page.locator('#b0Value')).toHaveValue('100');
+  await expect(page.locator('#bValueSource')).toContainText('raw_dwi.bval');
+  await expect(page.locator('#b0ValueSource')).toContainText('raw_dwi.bval');
+  await expect(page.locator('#bValueHint')).toContainText('b=100, b=1800');
+  await expect(page.locator('#bValueHint')).toContainText('1700');
+
+  // Verify automation passes exact field values (1800 / 100 / delta 1700) to the worker when bValue & b0Value are omitted.
+  const workerPayload = await page.evaluate(async ({ dwiBytes, bvalText }) => {
+    let captured = null;
+    let done;
+    const waitCaptured = new Promise((res) => { done = res; });
+    const OrigWorker = window.Worker;
+    window.Worker = class MockWorker {
+      postMessage(msg) {
+        captured = msg;
+        done(msg);
+        setTimeout(() => this.onmessage?.({ data: { type: 'error', message: 'mock-stop' } }), 0);
+      }
+      terminate() {}
+    };
+    try {
+      const fDwi = new File([new Uint8Array(dwiBytes)], 'raw_dwi.nii', { type: 'application/octet-stream' });
+      const fBval = new File([bvalText], 'raw_dwi.bval', { type: 'text/plain' });
+      await window.neurodeskAutomation.adopt('dwi', [fDwi]);
+      await window.neurodeskAutomation.adopt('bval', [fBval]);
+      await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
+      await Promise.race([waitCaptured, new Promise((_, rej) => setTimeout(() => rej(new Error('worker not invoked')), 5000))]);
+      return captured?.adcBInfo ?? null;
+    } finally {
+      window.Worker = OrigWorker;
+    }
+  }, { dwiBytes: Array.from(dwi4d.buffer), bvalText: '100 800 1800\n' });
+  expect(workerPayload).toMatchObject({
+    bHigh: 1800,
+    highSource: 'raw_dwi.bval',
+    bLow: 100,
+    lowSource: 'raw_dwi.bval',
+    deltaB: 1700,
+    shells: [100, 1800],
+  });
 });
 
 test('empty MNI mask report shows the shared false-detection notice without [object Object]', async ({ page }) => {

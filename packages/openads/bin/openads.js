@@ -18,7 +18,7 @@ Options:
   --dwi-json <file>   BIDS JSON sidecar for DWI (auto-discovered next to DWI if present)
   --b0-json <file>    BIDS JSON sidecar for low-b/b0 volume (auto-discovered next to b0 if present)
   --b-value <num>     High-b DWI b-value in s/mm^2 when computing ADC without a sidecar
-  --b0-value <num>    Low-b image b-value in s/mm^2 when non-zero (default: 0)
+  --b0-value <num>    Low-b image b-value in s/mm^2 when non-zero (assumed 0 for separate --b0 if omitted)
   --mask <file>       Pre-registered MNI152 (182x218x182) stroke lesion mask
   --brainmask <file>  Pre-registered MNI152 brain mask (paired with --mask)
   --syn               Run nonlinear ANTs SyN warp after affine MNI152 registration

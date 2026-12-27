@@ -527,6 +527,17 @@ export async function loadNifti4DBytes(bytes) {
   return reorientVolume4DToRAS(readNifti4D(raw));
 }
 
+export async function loadNiftiNtBytes(bytes) {
+  const raw = await gunzipIfNeeded(bytes);
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const le = view.getInt32(0, true) === HEADER_SIZE;
+  if (!le && view.getInt32(0, false) !== HEADER_SIZE) {
+    throw new Error('Not a valid NIfTI-1 volume (invalid header size).');
+  }
+  const ndim = view.getInt16(40, le);
+  return ndim >= 4 ? Math.max(1, view.getInt16(48, le)) : 1;
+}
+
 export function maskVolume(vol, mask) {
   const voxels = new Float32Array(vol.voxels.length);
   for (let i = 0; i < voxels.length; i++) {
@@ -857,7 +868,14 @@ function parseNonNegativeBNumber(raw, sourceLabel) {
   throw new Error(`Invalid b-value in ${sourceLabel}: expected a non-negative finite number.`);
 }
 
-export function parseBvalFromJson(metaOrText) {
+function supplyBValueHint(context = 'cli') {
+  if (context === 'browser') {
+    return 'Enter the DWI b-value (and low b-value if non-zero) in the input panel, or supply an ADC image.';
+  }
+  return 'Supply --b-value <s/mm2> (and --b0-value <s/mm2> if the low-b image is not b=0), or supply an --adc image.';
+}
+
+export function parseBvalFromJson(metaOrText, sourceLabel = 'BIDS JSON sidecar') {
   if (metaOrText == null) return null;
   let obj = metaOrText;
   if (typeof metaOrText === 'string') {
@@ -866,205 +884,133 @@ export function parseBvalFromJson(metaOrText) {
     try {
       obj = JSON.parse(trimmed);
     } catch (err) {
-      throw new Error(`Invalid BIDS JSON sidecar: ${err.message}`);
+      throw new Error(`Invalid ${sourceLabel}: ${err.message}`);
     }
   }
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(`Invalid ${sourceLabel}: expected a JSON object.`);
+  }
+  let found = null;
   for (const key of BVAL_JSON_KEYS) {
-    if (!Object.hasOwn(obj, key) || obj[key] == null) continue;
+    if (!Object.hasOwn(obj, key) || obj[key] === undefined) continue;
     const raw = obj[key];
+    let values;
     if (Array.isArray(raw)) {
-      if (!raw.length) continue;
-      const values = raw.map((v) => parseNonNegativeBNumber(v, `JSON field "${key}"`));
-      const allSame = values.every((v) => Math.abs(v - values[0]) <= 1e-6);
-      return { value: allSame ? values[0] : null, values, source: `JSON (${key})` };
+      if (!raw.length) {
+        throw new Error(`Invalid b-value array in ${sourceLabel} ("${key}" is empty).`);
+      }
+      values = raw.map((v) => parseNonNegativeBNumber(v, `${sourceLabel} ("${key}")`));
+    } else {
+      values = [parseNonNegativeBNumber(raw, `${sourceLabel} ("${key}")`)];
     }
-    const value = parseNonNegativeBNumber(raw, `JSON field "${key}"`);
-    return { value, values: [value], source: `JSON (${key})` };
+    if (found) {
+      const sameLen = found.values.length === values.length;
+      const sameVals = sameLen && found.values.every((v, idx) => Math.abs(v - values[idx]) <= 1e-3);
+      if (!sameVals) {
+        throw new Error(
+          `Conflicting b-values in ${sourceLabel}: "${found.key}" (${found.values.join(', ')}) vs "${key}" (${values.join(', ')}).`,
+        );
+      }
+    } else {
+      found = { values, key };
+    }
   }
+  return found;
+}
+
+export function readSidecarBValues({
+  nt = 1,
+  bvalText = null,
+  bvalName = '.bval',
+  jsonText = null,
+  jsonName = '.json',
+  roleLabel = 'DWI',
+  context = 'cli',
+} = {}) {
+  const hint = supplyBValueHint(context);
+  const countLabel = nt === 1 ? 'a 3D image' : `a ${nt}-volume 4D ${roleLabel}`;
+  let bvalVals = null;
+  if (bvalText != null) {
+    try {
+      bvalVals = parseBvals(bvalText);
+    } catch (err) {
+      throw new Error(`${roleLabel} sidecar ${bvalName}: ${err.message} ${hint}`);
+    }
+    if (bvalVals.length !== nt) {
+      throw new Error(`${roleLabel} sidecar ${bvalName} contains ${bvalVals.length} b-values for ${countLabel} (${bvalVals.join(', ')}). ${hint}`);
+    }
+  }
+  let jsonVals = null;
+  if (jsonText != null) {
+    let parsed;
+    try {
+      parsed = parseBvalFromJson(jsonText, jsonName);
+    } catch (err) {
+      throw new Error(`${roleLabel} sidecar ${jsonName}: ${err.message} ${hint}`);
+    }
+    if (parsed) {
+      if (parsed.values.length === nt) {
+        if (bvalVals && !bvalVals.every((v, i) => Math.abs(v - parsed.values[i]) <= 1e-3)) {
+          throw new Error(`Conflicting b-values for ${roleLabel}: ${bvalName} vs ${jsonName}. ${hint}`);
+        }
+        jsonVals = parsed.values;
+      } else if (nt > 1 && parsed.values.length === 1 && bvalVals) {
+        if (Math.abs(parsed.values[0] - Math.max(...bvalVals)) > 1e-3) {
+          throw new Error(`Conflicting b-values for ${roleLabel}: ${bvalName} vs ${jsonName}. ${hint}`);
+        }
+      } else {
+        throw new Error(`${roleLabel} sidecar ${jsonName} contains ${parsed.values.length} b-values for ${countLabel} (${parsed.values.join(', ')}). ${hint}`);
+      }
+    }
+  }
+  if (bvalVals) return { values: bvalVals, source: bvalName };
+  if (jsonVals) return { values: jsonVals, source: jsonName };
   return null;
 }
 
-const EXPLICIT_LONG_VRS = new Set(['OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'SQ', 'SV', 'UC', 'UN', 'UR', 'UT', 'UV']);
-const ASCII_DECODER = new TextDecoder('latin1');
-
-function readDicomAscii(u8, start, length) {
-  let end = start + length;
-  while (end > start && u8[end - 1] === 0) end--;
-  return ASCII_DECODER.decode(u8.subarray(start, end)).trim();
-}
-
-function scanDicomDatasetForBValues(u8, view, startOffset, endOffset, explicitVr, state, depth = 0) {
-  if (depth > 8) return;
-  let offset = startOffset;
-  const privateCreators = new Map();
-  while (offset + 8 <= endOffset) {
-    const group = view.getUint16(offset, true);
-    const element = view.getUint16(offset + 2, true);
-    offset += 4;
-
-    if (group === 0xfffe) {
-      const itemLen = view.getUint32(offset, true);
-      offset += 4;
-      if (element === 0xe0dd || element === 0xe00d) {
-        return offset;
-      }
-      if (element === 0xe000) {
-        if (itemLen === 0xffffffff) {
-          const next = scanDicomDatasetForBValues(u8, view, offset, endOffset, explicitVr, state, depth + 1);
-          if (next == null || next <= offset) return offset;
-          offset = next;
-        } else {
-          const itemEnd = Math.min(endOffset, offset + itemLen);
-          scanDicomDatasetForBValues(u8, view, offset, itemEnd, explicitVr, state, depth + 1);
-          offset = itemEnd;
-        }
-      }
-      continue;
-    }
-
-    // Stop at Pixel Data so we never scan megabytes of image payload.
-    if (group === 0x7fe0 && element === 0x0010) break;
-
-    let vr = '';
-    let length = 0;
-    const useExplicit = explicitVr || group === 0x0002;
-    if (useExplicit) {
-      if (offset + 4 > endOffset) break;
-      vr = String.fromCharCode(u8[offset], u8[offset + 1]);
-      if (EXPLICIT_LONG_VRS.has(vr)) {
-        if (offset + 8 > endOffset) break;
-        length = view.getUint32(offset + 4, true);
-        offset += 8;
-      } else {
-        length = view.getUint16(offset + 2, true);
-        offset += 4;
-      }
-    } else {
-      length = view.getUint32(offset, true);
-      offset += 4;
-    }
-
-    const isSequence = vr === 'SQ' || length === 0xffffffff ||
-      (!useExplicit && ((group === 0x5200 && (element === 0x9229 || element === 0x9230)) || (group === 0x0018 && element === 0x9117)));
-
-    if (isSequence) {
-      if (length === 0xffffffff) {
-        const next = scanDicomDatasetForBValues(u8, view, offset, endOffset, explicitVr, state, depth + 1);
-        if (next == null || next <= offset) break;
-        offset = next;
-      } else {
-        const seqEnd = Math.min(endOffset, offset + length);
-        scanDicomDatasetForBValues(u8, view, offset, seqEnd, explicitVr, state, depth + 1);
-        offset = seqEnd;
-      }
-      continue;
-    }
-
-    if (offset + length > endOffset) break;
-
-    // Transfer Syntax UID (0002,0010)
-    if (group === 0x0002 && element === 0x0010) {
-      const ts = readDicomAscii(u8, offset, length);
-      if (ts === '1.2.840.10008.1.2') explicitVr = false;
-      else if (ts === '1.2.840.10008.1.2.2') {
-        state.unsupported = true;
-        return;
-      }
-    } else if (group === 0x0020 && element === 0x0011 && state.seriesNumber == null) {
-      const parsed = Number.parseInt(readDicomAscii(u8, offset, length), 10);
-      if (Number.isFinite(parsed)) state.seriesNumber = parsed;
-    } else if (group === 0x0020 && element === 0x000e && state.seriesInstanceUid == null) {
-      const uid = readDicomAscii(u8, offset, length);
-      if (uid) state.seriesInstanceUid = uid;
-    } else if ((group & 1) === 1 && element >= 0x0010 && element <= 0x00ff) {
-      privateCreators.set(`${group}:${element}`, readDicomAscii(u8, offset, length).toUpperCase());
-    } else if (group === 0x0018 && element === 0x9087) {
-      // Standard DICOM Diffusion b-value (FD float64, or DS/IS string in some exports)
-      if (length === 8 && (vr === 'FD' || !useExplicit)) {
-        const val = view.getFloat64(offset, true);
-        if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
-      } else {
-        const val = Number(readDicomAscii(u8, offset, length));
-        if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
-      }
-    } else if (group === 0x0019 && (element & 0x00ff) === 0x000c) {
-      const creator = privateCreators.get(`25:${element >> 8}`) || '';
-      if (!creator || creator.includes('SIEMENS')) {
-        const val = Number(readDicomAscii(u8, offset, length));
-        if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
-      }
-    } else if (group === 0x2001 && (element & 0x00ff) === 0x0003) {
-      const creator = privateCreators.get(`8193:${element >> 8}`) || '';
-      if (!creator || creator.includes('PHILIPS')) {
-        if (length === 4 && (vr === 'FL' || !useExplicit)) {
-          const val = view.getFloat32(offset, true);
-          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
-        } else if (length === 8 && vr === 'FD') {
-          const val = view.getFloat64(offset, true);
-          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
-        } else {
-          const val = Number(readDicomAscii(u8, offset, length));
-          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
-        }
-      }
-    } else if (group === 0x0043 && (element & 0x00ff) === 0x0039) {
-      const creator = privateCreators.get(`67:${element >> 8}`) || '';
-      if (!creator || creator.includes('GEMS_PARM_01')) {
-        if (vr === 'SL' && length >= 4) {
-          const rawVal = view.getInt32(offset, true);
-          const val = rawVal >= 0 ? rawVal % 100000 : NaN;
-          if (Number.isFinite(val) && val >= 0) state.bValues.push(val);
-        } else {
-          const firstTok = readDicomAscii(u8, offset, length).split('\\')[0];
-          const rawVal = Number(firstTok);
-          if (Number.isFinite(rawVal) && rawVal >= 0) state.bValues.push(rawVal % 100000);
-        }
-      }
-    }
-
-    offset += length;
+export function summarize4DBvalShells(bvals) {
+  const nt = bvals.length;
+  const maxB = Math.max(...bvals);
+  const minB = Math.min(...bvals);
+  if (maxB <= 50) {
+    throw new Error(`DWI .bval contains no diffusion-weighted shell (max b = ${maxB}).`);
   }
-  return offset;
-}
-
-/**
- * Extract SeriesNumber, SeriesInstanceUID and diffusion b-values from a DICOM buffer
- * (Part 10 Explicit/Implicit VR LE, Enhanced MR sequences, Siemens/Philips/GE private tags).
- * Returns null if the buffer is not a readable DICOM or contains no diffusion b-value tags.
- */
-export function extractDicomBValue(bytes) {
-  if (!bytes) return null;
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (u8.byteLength < 16) return null;
-  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-  let startOffset = 0;
-  let explicitVr = false;
-  if (
-    u8.byteLength >= 132 &&
-    u8[128] === 0x44 &&
-    u8[129] === 0x49 &&
-    u8[130] === 0x43 &&
-    u8[131] === 0x4d
-  ) {
-    startOffset = 132;
-    explicitVr = true;
-  } else {
-    const firstGroup = view.getUint16(0, true);
-    if (firstGroup !== 0x0002 && firstGroup !== 0x0008) return null;
-    explicitVr = firstGroup === 0x0002;
+  const highTol = Math.max(50, maxB * 0.1);
+  if (maxB - minB <= highTol) {
+    const allIndices = Array.from({ length: nt }, (_, i) => i);
+    const meanHighB = bvals.reduce((s, v) => s + v, 0) / nt;
+    const roundedHigh = Math.round(meanHighB * 100) / 100;
+    return {
+      highIndices: allIndices,
+      lowIndices: [],
+      highB: meanHighB,
+      lowB: null,
+      shells: [roundedHigh],
+    };
   }
-  const state = { seriesNumber: null, seriesInstanceUid: null, bValues: [], unsupported: false };
-  try {
-    scanDicomDatasetForBValues(u8, view, startOffset, u8.byteLength, explicitVr, state, 0);
-  } catch {
-    return null;
+  const lowTol = Math.max(50, minB * 0.1);
+  const lowIndices = [];
+  const highIndices = [];
+  for (let i = 0; i < nt; i++) {
+    if (maxB - bvals[i] <= highTol) highIndices.push(i);
+    else if (bvals[i] - minB <= lowTol) lowIndices.push(i);
   }
-  if (state.unsupported || !state.bValues.length) return null;
+  if (!highIndices.length) {
+    throw new Error(`Could not identify high-b DWI volumes in .bval (max b = ${maxB}).`);
+  }
+  const meanHighB = highIndices.reduce((s, idx) => s + bvals[idx], 0) / highIndices.length;
+  const meanLowB = lowIndices.length ? lowIndices.reduce((s, idx) => s + bvals[idx], 0) / lowIndices.length : null;
+  if (meanLowB != null && !(meanHighB > meanLowB)) {
+    throw new Error(`Invalid b-value shells in .bval: high b (${meanHighB}) must exceed low b (${meanLowB}).`);
+  }
+  const roundedHigh = Math.round(meanHighB * 100) / 100;
+  const roundedLow = meanLowB != null ? Math.round(meanLowB * 100) / 100 : null;
   return {
-    seriesNumber: state.seriesNumber,
-    seriesInstanceUid: state.seriesInstanceUid,
-    bValues: state.bValues,
+    highIndices,
+    lowIndices,
+    highB: meanHighB,
+    lowB: meanLowB,
+    shells: roundedLow != null ? [roundedLow, roundedHigh] : [roundedHigh],
   };
 }
 
@@ -1140,52 +1086,20 @@ export function extractDwiB0From4D(vol4d, bvals = null) {
     if (!Array.isArray(bvals) || bvals.length !== nt) {
       throw new Error(`DWI .bval entry count (${bvals?.length ?? 0}) does not match 4D DWI volume count (${nt}).`);
     }
-    const maxB = Math.max(...bvals);
-    const minB = Math.min(...bvals);
-    if (maxB <= 50) {
-      throw new Error(`DWI .bval contains no diffusion-weighted shell (max b = ${maxB}).`);
-    }
-    // Single high-b shell across all 4D frames (e.g. 3 directions paired with a separate b0 file).
-    if (maxB - minB <= Math.max(50, maxB * 0.1)) {
-      const allIndices = Array.from({ length: nt }, (_, i) => i);
-      const meanHighB = bvals.reduce((s, v) => s + v, 0) / nt;
-      return {
-        dwi: geometricMeanFrames(vol4d, allIndices),
-        b0: null,
-        bvalue: meanHighB,
-        highBvalue: meanHighB,
-        lowBvalue: null,
-        usedBvals: true,
-        checkSwap: false,
-        note: `4D DWI (${nt} volumes) single high-b shell from .bval: b≈${Math.round(meanHighB)} s/mm²`,
-      };
-    }
-    const highTol = Math.max(50, maxB * 0.1);
-    const lowTol = Math.max(50, minB * 0.1);
-    const lowIndices = [];
-    const highIndices = [];
-    for (let i = 0; i < nt; i++) {
-      if (maxB - bvals[i] <= highTol) highIndices.push(i);
-      else if (bvals[i] - minB <= lowTol) lowIndices.push(i);
-    }
-    if (!highIndices.length) {
-      throw new Error(`Could not identify high-b DWI volumes in .bval (max b = ${maxB}).`);
-    }
-    const meanHighB = highIndices.reduce((s, idx) => s + bvals[idx], 0) / highIndices.length;
-    const meanLowB = lowIndices.length ? lowIndices.reduce((s, idx) => s + bvals[idx], 0) / lowIndices.length : null;
-    const effectiveB = meanLowB != null ? meanHighB - meanLowB : meanHighB;
-    if (!(effectiveB > 0)) {
-      throw new Error(`Invalid b-value shells in .bval: high b (${meanHighB}) must exceed low b (${meanLowB}).`);
-    }
+    const { highIndices, lowIndices, highB, lowB, shells } = summarize4DBvalShells(bvals);
+    const effectiveB = lowB != null ? highB - lowB : highB;
     return {
       dwi: geometricMeanFrames(vol4d, highIndices),
       b0: lowIndices.length ? arithmeticMeanFrames(vol4d, lowIndices) : null,
       bvalue: effectiveB,
-      highBvalue: meanHighB,
-      lowBvalue: meanLowB,
+      highBvalue: highB,
+      lowBvalue: lowB,
+      shells,
       usedBvals: true,
       checkSwap: false,
-      note: `4D DWI (${nt} volumes) split via .bval: ${highIndices.length} high-b (b≈${Math.round(meanHighB)}) and ${lowIndices.length} low-b (b≈${Math.round(meanLowB ?? 0)}) volume${lowIndices.length === 1 ? '' : 's'}`,
+      note: lowIndices.length
+        ? `4D DWI (${nt} volumes) split via .bval: ${highIndices.length} high-b (b≈${Math.round(highB)}) and ${lowIndices.length} low-b (b≈${Math.round(lowB)}) volume${lowIndices.length === 1 ? '' : 's'}`
+        : `4D DWI (${nt} volumes) single high-b shell from .bval: b≈${Math.round(highB)} s/mm²`,
     };
   }
   if (nt === 2) {
@@ -1238,86 +1152,101 @@ export function extractDwiB0From4D(vol4d, bvals = null) {
 
 /**
  * Resolve high-b and low-b values required to compute ADC = ln(S_low / S_high) / (b_high - b_low).
- * Never silently assumes b = 1000: if no known high b-value is available from explicit input,
- * .bval sidecar, BIDS JSON sidecar, or DICOM header, throws an actionable error.
+ * Explicit values win over missing or broken sidecars. Never silently assumes b = 1000.
+ * When a separate b0 volume is supplied without low-b metadata, uses 0 and records "assumed 0".
  */
 export function resolveAdcBValue({
   explicitBHigh = null,
+  explicitBHighSource = 'entered',
   explicitBLow = null,
-  extracted = null,
-  dwiMetaBval = null,
-  b0Bval = null,
+  explicitBLowSource = 'entered',
+  nt = 1,
   hasSeparateB0 = false,
+  dwiSidecars = null,
+  b0Sidecars = null,
   context = 'cli',
 } = {}) {
+  const hint = supplyBValueHint(context);
   let bHigh = null;
-  let source = null;
+  let highSource = null;
+  let shells = null;
+  let extractedLowB = null;
+  let extractedLowSource = null;
+  let resolved4DBvals = null;
 
   if (explicitBHigh != null && explicitBHigh !== '') {
     const v = Number(explicitBHigh);
     if (!Number.isFinite(v) || v <= 0) {
-      throw new Error(`Invalid DWI b-value (${explicitBHigh}); expected a positive number in s/mm².`);
+      throw new Error(`Invalid DWI b-value (${explicitBHigh}); expected a positive number in s/mm². ${hint}`);
     }
     bHigh = v;
-    source = 'explicit';
-  } else if (extracted?.usedBvals && extracted.highBvalue != null) {
-    bHigh = extracted.highBvalue;
-    source = 'bval';
-  } else if (dwiMetaBval != null) {
-    const v = Number(dwiMetaBval);
-    if (!Number.isFinite(v) || v <= 0) {
-      throw new Error(`Invalid DWI b-value (${dwiMetaBval}) from sidecar/DICOM metadata; expected a positive number in s/mm².`);
+    highSource = explicitBHighSource;
+  } else if (dwiSidecars) {
+    const res = readSidecarBValues({ nt, ...dwiSidecars, roleLabel: 'DWI', context });
+    if (res) {
+      if (nt > 1) {
+        resolved4DBvals = res.values;
+        const info = summarize4DBvalShells(res.values);
+        bHigh = info.highB;
+        highSource = res.source;
+        shells = info.shells;
+        extractedLowB = info.lowB;
+        extractedLowSource = res.source;
+      } else {
+        if (!(res.values[0] > 0)) {
+          throw new Error(`Invalid DWI b-value (${res.values[0]}) in ${res.source}; expected a positive number in s/mm². ${hint}`);
+        }
+        bHigh = res.values[0];
+        highSource = res.source;
+      }
     }
-    bHigh = v;
-    source = 'metadata';
   }
 
   if (bHigh == null) {
-    if (context === 'browser') {
-      throw new Error(
-        'Cannot compute ADC from DWI and b0 without a known diffusion b-value. Enter the DWI b-value (s/mm²) in the input panel, include a .bval or BIDS .json sidecar (or DICOM files), or supply an ADC image.',
-      );
-    }
-    throw new Error(
-      'Cannot compute ADC from DWI and b0 without a known diffusion b-value. Supply --b-value <s/mm2> (and --b0-value <s/mm2> if the low-b image is not b=0), include a .bval or BIDS .json sidecar with DiffusionBValue, or supply an --adc image.',
-    );
+    throw new Error(`Cannot compute ADC from DWI and b0 without a known diffusion b-value. ${hint}`);
   }
 
-  let bLow = 0;
+  let bLow = null;
+  let lowSource = null;
   if (explicitBLow != null && explicitBLow !== '') {
     const v = Number(explicitBLow);
     if (!Number.isFinite(v) || v < 0) {
-      throw new Error(`Invalid low b-value (${explicitBLow}); expected a non-negative number in s/mm².`);
+      throw new Error(`Invalid low b-value (${explicitBLow}); expected a non-negative number in s/mm². ${hint}`);
     }
     bLow = v;
+    lowSource = explicitBLowSource;
   } else if (hasSeparateB0) {
-    if (b0Bval != null) {
-      const v = Number(b0Bval);
-      if (!Number.isFinite(v) || v < 0) {
-        throw new Error(`Invalid low b-value (${b0Bval}) from b0 sidecar/DICOM metadata; expected a non-negative number in s/mm².`);
+    const b0Res = b0Sidecars ? readSidecarBValues({ nt: 1, ...b0Sidecars, roleLabel: 'b0', context }) : null;
+    bLow = b0Res ? b0Res.values[0] : 0;
+    lowSource = b0Res ? b0Res.source : 'assumed 0';
+  } else if (extractedLowB != null) {
+    bLow = extractedLowB;
+    lowSource = extractedLowSource;
+  } else if (nt > 1 && dwiSidecars && !resolved4DBvals) {
+    const res = readSidecarBValues({ nt, ...dwiSidecars, roleLabel: 'DWI', context });
+    if (res) {
+      resolved4DBvals = res.values;
+      const info = summarize4DBvalShells(res.values);
+      shells = info.shells;
+      if (info.lowB != null) {
+        bLow = info.lowB;
+        lowSource = res.source;
       }
-      bLow = v;
-    } else {
-      bLow = 0;
     }
-  } else if (extracted?.lowBvalue != null) {
-    bLow = extracted.lowBvalue;
-  } else if (b0Bval != null) {
-    const v = Number(b0Bval);
-    if (!Number.isFinite(v) || v < 0) {
-      throw new Error(`Invalid low b-value (${b0Bval}) from sidecar/DICOM metadata; expected a non-negative number in s/mm².`);
-    }
-    bLow = v;
+  }
+  if (bLow == null) {
+    bLow = 0;
+    lowSource = 'assumed 0';
   }
 
   const deltaB = bHigh - bLow;
   if (!Number.isFinite(deltaB) || deltaB <= 0) {
     throw new Error(
-      `Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²).`,
+      `Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`,
     );
   }
 
-  return { bHigh, bLow, deltaB, source };
+  return { bHigh, highSource, bLow, lowSource, deltaB, shells, bvals4d: resolved4DBvals };
 }
 
 // Compute ADC from DWI and b0 using OpenADS ADCCalculator formula: -ln((DWI+eps)/(b0+eps))/(b_high - b_low).

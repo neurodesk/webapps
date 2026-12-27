@@ -116,6 +116,13 @@ try {
   assert.notEqual(missingBRes.status, 0);
   assert.match(missingBRes.stderr, /--b-value/);
 
+  // Multi-value low-b JSON sidecar for a 3D b0 must be refused cleanly rather than silently becoming 0.
+  const badLowJson = join(work, 'low.json');
+  await writeFile(badLowJson, '{"DiffusionBValues":[50,100]}');
+  const badLowRes = run([noBvalDwi, join(work, 'bad-low-out'), '--b0', noBvalB0, '--b-value', '800', '--b0-json', badLowJson, '--offline']);
+  assert.notEqual(badLowRes.status, 0);
+  assert.match(badLowRes.stderr, /2 b-values/i);
+
   const maskFile = join(work, 'synthetic_lesion_MNI152.nii.gz');
   const outDir = join(work, 'results');
   const reportFile = join(work, 'report.json');

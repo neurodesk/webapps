@@ -18,11 +18,29 @@ export const ROLES = [
 export function stripExtension(name) {
   return String(name || '')
     .toLowerCase()
-    .replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$/i, '');
+    .replace(/\.nii\.gz$|\.nii$|\.json$|\.bval$|\.bvec$/i, '');
+}
+
+export function isNiftiFileName(name) {
+  return /\.nii(\.gz)?$/i.test(String(name || ''));
+}
+
+export function isMetadataFileName(name) {
+  return /\.(bval|bvec|json)$/i.test(String(name || ''));
+}
+
+export function isEligibleForRole(name, role) {
+  const lower = String(name || '').toLowerCase();
+  if (role === 'bval') return lower.endsWith('.bval');
+  if (role === 'dwi-json' || role === 'pwi-json') return lower.endsWith('.json');
+  return isNiftiFileName(lower);
 }
 
 export function classifyFileName(name) {
   const lower = String(name || '').toLowerCase();
+  if (lower.endsWith('.bvec')) {
+    return null;
+  }
   if (lower.endsWith('.bval')) {
     return 'bval';
   }
@@ -39,6 +57,9 @@ export function classifyFileName(name) {
     ) {
       return 'dwi-json';
     }
+    return null;
+  }
+  if (!isNiftiFileName(lower)) {
     return null;
   }
   if (/(^|[_\-.])(brain[-_]?mask|dwibrain[-_]?mask|pwibrain[-_]?mask)([_\-.]|$)/.test(lower)) {
@@ -65,6 +86,21 @@ export function classifyFileName(name) {
   return null;
 }
 
+export function matchSidecarIndex(files, imageIndex, extension, used = null) {
+  if (imageIndex === null || imageIndex === undefined || !files[imageIndex]) return null;
+  const targetStem = stripExtension(files[imageIndex].name);
+  const extLower = extension.toLowerCase();
+  const matches = [];
+  files.forEach((file, index) => {
+    if (used?.has(index)) return;
+    const lower = String(file?.name || '').toLowerCase();
+    if (lower.endsWith(extLower) && stripExtension(file.name) === targetStem) {
+      matches.push(index);
+    }
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function assignRoles(files, explicitRoles = {}) {
   const assigned = Object.fromEntries(ROLES.map(({ role }) => [role, null]));
   const used = new Set();
@@ -82,64 +118,16 @@ export function assignRoles(files, explicitRoles = {}) {
       used.add(index);
     }
   });
-  if (assigned.bval === null && assigned.dwi !== null) {
-    const dwiStem = stripExtension(files[assigned.dwi].name);
-    const b0Stem = assigned.b0 !== null ? stripExtension(files[assigned.b0].name) : null;
-    const bvalIndices = [];
-    files.forEach((file, index) => {
-      if (!used.has(index) && String(file.name || '').toLowerCase().endsWith('.bval')) {
-        bvalIndices.push(index);
-      }
-    });
-    const exactBvals = bvalIndices.filter((index) => stripExtension(files[index].name) === dwiStem);
-    if (exactBvals.length === 1) {
-      assigned.bval = exactBvals[0];
-      used.add(exactBvals[0]);
-    } else if (exactBvals.length === 0 && bvalIndices.length === 1) {
-      const onlyStem = stripExtension(files[bvalIndices[0]].name);
-      if (!b0Stem || onlyStem !== b0Stem) {
-        assigned.bval = bvalIndices[0];
-        used.add(bvalIndices[0]);
-      }
-    }
-  }
-  if (assigned['dwi-json'] === null && assigned.dwi !== null) {
-    const dwiStem = stripExtension(files[assigned.dwi].name);
-    const jsonIndices = [];
-    files.forEach((file, index) => {
-      if (!used.has(index) && String(file.name || '').toLowerCase().endsWith('.json')) {
-        jsonIndices.push(index);
-      }
-    });
-    const exactMatches = jsonIndices.filter((index) => stripExtension(files[index].name) === dwiStem);
-    if (exactMatches.length === 1) {
-      assigned['dwi-json'] = exactMatches[0];
-      used.add(exactMatches[0]);
-    } else if (exactMatches.length === 0) {
-      const dwiNamed = jsonIndices.filter((index) => classifyFileName(files[index].name) === 'dwi-json');
-      if (dwiNamed.length === 1) {
-        assigned['dwi-json'] = dwiNamed[0];
-        used.add(dwiNamed[0]);
-      }
-    }
-  }
-  if (assigned['pwi-json'] === null && assigned.pwi !== null) {
-    const pwiStem = stripExtension(files[assigned.pwi].name);
-    const jsonIndices = [];
-    files.forEach((file, index) => {
-      if (!used.has(index) && String(file.name || '').toLowerCase().endsWith('.json')) {
-        jsonIndices.push(index);
-      }
-    });
-    const exactMatches = jsonIndices.filter((index) => stripExtension(files[index].name) === pwiStem);
-    if (exactMatches.length === 1) {
-      assigned['pwi-json'] = exactMatches[0];
-      used.add(exactMatches[0]);
-    } else if (exactMatches.length === 0) {
-      const pwiNamed = jsonIndices.filter((index) => classifyFileName(files[index].name) === 'pwi-json');
-      if (pwiNamed.length === 1) {
-        assigned['pwi-json'] = pwiNamed[0];
-        used.add(pwiNamed[0]);
+  for (const [sidecarRole, imageRole, ext] of [
+    ['bval', 'dwi', '.bval'],
+    ['dwi-json', 'dwi', '.json'],
+    ['pwi-json', 'pwi', '.json'],
+  ]) {
+    if (assigned[sidecarRole] === null && assigned[imageRole] !== null) {
+      const idx = matchSidecarIndex(files, assigned[imageRole], ext, used);
+      if (idx !== null) {
+        assigned[sidecarRole] = idx;
+        used.add(idx);
       }
     }
   }
@@ -147,15 +135,8 @@ export function assignRoles(files, explicitRoles = {}) {
 }
 
 export function findSidecarForRole(files, assigned, role, extension) {
-  const roleIdx = assigned?.[role];
-  if (roleIdx === null || roleIdx === undefined || !files[roleIdx]) return null;
-  const targetStem = stripExtension(files[roleIdx].name);
-  const extLower = extension.toLowerCase();
-  const matches = files.filter((file) => {
-    const lower = String(file?.name || '').toLowerCase();
-    return lower.endsWith(extLower) && stripExtension(file.name) === targetStem;
-  });
-  return matches.length === 1 ? matches[0] : null;
+  const idx = matchSidecarIndex(files, assigned?.[role], extension);
+  return idx !== null ? files[idx] : null;
 }
 
 export function detectMode(assigned) {
