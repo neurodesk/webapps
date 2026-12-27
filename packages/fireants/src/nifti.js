@@ -1,5 +1,6 @@
 // NIfTI input/output preparation and affine rotation checks for FireANTs (shared by app and CLI).
-// Pure JS with no workspace dependencies.
+import { decodeNiftiBuffer, isGzipped } from '@neurodesk/webapp-components/file-io/nifti';
+import { Matrix, SingularValueDecomposition, determinant } from 'ml-matrix';
 
 // Inter-session upright neuroimaging head tilt is rarely above 25–30°; 35° allows normal
 // positioning differences while flagging principal-axes flips and partial-FOV turns.
@@ -33,11 +34,15 @@ function toUint8(value) {
   throw new Error('Expected NIfTI bytes.');
 }
 
-export async function inflateNifti(bufferLike) {
+// Match the shared readNiftiVolumeAsync limit for a single 3D volume.
+export async function inflateNifti(bufferLike, maxBytes = 512 * 1024 * 1024) {
   const input = toUint8(bufferLike);
-  if (input.byteLength < 2 || input[0] !== 0x1f || input[1] !== 0x8b) return input;
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  if (!isGzipped(input)) return input;
+  const decoded = await decodeNiftiBuffer(input, { maxBytes: maxBytes + 1 });
+  if (decoded.byteLength > maxBytes) {
+    throw new Error(`Decompressed NIfTI exceeds ${maxBytes} bytes. Crop or downsample the image first.`);
+  }
+  return new Uint8Array(decoded);
 }
 
 function parseNiftiHeader(bytes, label) {
@@ -260,9 +265,14 @@ export function parseAffineRotationDeg(log) {
       if (nums && nums.length >= 3) rows.push(nums.map(Number));
     }
     if (rows.length !== 3) continue;
-    const colNorms = [0, 1, 2].map((k) => Math.hypot(rows[0][k], rows[1][k], rows[2][k]));
-    if (colNorms.some((u) => !Number.isFinite(u) || u === 0)) continue;
-    const trace = rows[0][0] / colNorms[0] + rows[1][1] / colNorms[1] + rows[2][2] / colNorms[2];
+    // The trace formula requires a rotation. For A = U S Vᵀ, the polar factor U Vᵀ
+    // removes both stretch and shear. A reflection has no proper polar rotation.
+    const linear = rows.map((row) => row.slice(0, 3));
+    if (!linear.flat().every(Number.isFinite)) continue;
+    const affine = new Matrix(linear);
+    if (!(determinant(affine) > 0)) continue;
+    const { leftSingularVectors: u, rightSingularVectors: v } = new SingularValueDecomposition(affine);
+    const trace = u.mmul(v.transpose()).trace();
     const cosTheta = Math.max(-1, Math.min(1, (trace - 1) / 2));
     lastAngle = (Math.acos(cosTheta) * 180) / Math.PI;
   }

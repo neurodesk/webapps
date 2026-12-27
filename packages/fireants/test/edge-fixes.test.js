@@ -3,9 +3,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 import {
   choosePlausibleRegistration,
   describeFireantsFailure,
+  inflateNifti,
   MAX_PLAUSIBLE_ROTATION_DEG,
   parseAffineRotationDeg,
   prepareFireantsInput,
@@ -61,6 +63,16 @@ function makeNifti({
   }
   return bytes;
 }
+
+test('FireANTs bounds gzip expansion and explains damaged input and output', async () => {
+  const raw = makeNifti();
+  const gzip = gzipSync(raw);
+  assert.deepEqual(await inflateNifti(gzip, raw.length), raw);
+  await assert.rejects(inflateNifti(gzip, 352), /exceeds.*bytes/i);
+  await assert.rejects(prepareFireantsInput(gzip.subarray(0, -4)), /truncated|damaged/i);
+  gzip[gzip.length - 8] ^= 1;
+  await assert.rejects(validateFireantsOutput(gzip), /damaged/i);
+});
 
 test('FireANTs refuses 4D images while accepting 3D controls', async () => {
   const ok = makeNifti();
@@ -120,6 +132,27 @@ test('FireANTs replaces finite-signal NaNs with 0 and a notice while refusing co
     registerImages({ moving: emptyPath, fixed: fixedPath, output: join(root, 'out'), threads: 1 }),
     /no finite intensity variation/i,
   );
+});
+
+test('FireANTs separates rotation from shear before deciding whether to retry', () => {
+  // R times a symmetric positive stretch has polar rotation R, even with off-axis stretch.
+  function angle(degrees) {
+    const radians = degrees * Math.PI / 180;
+    const c = Math.cos(radians);
+    const s = Math.sin(radians);
+    return parseAffineRotationDeg([
+      'Affine (physical space):',
+      `  ${c - 0.1 * s} ${0.1 * c - s} 0 10`,
+      `  ${s + 0.1 * c} ${0.1 * s + c} 0 20`,
+      '  0 0 1.25 -5',
+    ].join('\n'));
+  }
+  const upright = angle(34.8);
+  assert.ok(Math.abs(upright - 34.8) < 1e-6, `measured ${upright} degrees`);
+  assert.equal(rotationWarningMessage(upright), null);
+  assert.match(rotationWarningMessage(angle(35.2)), /35\.2°/);
+  const shear = parseAffineRotationDeg('Affine (physical space):\n1 0.2 0 0\n0 1 0 0\n0 0 1 0');
+  assert.ok(Math.abs(shear - Math.atan(0.1) * 180 / Math.PI) < 1e-6);
 });
 
 test('FireANTs parses affine rotation angle, selects plausible identity retries, and warns when turned', () => {

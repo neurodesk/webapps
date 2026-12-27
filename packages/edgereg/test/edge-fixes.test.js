@@ -387,6 +387,24 @@ function makeNifti2({
   return bytes;
 }
 
+test('EdgeReg warns when a better mask alignment falls inside the original-header margin', async () => {
+  const radius = (x, y, z, shift = 0) => Math.hypot(x - 12 - shift, y - 12, z - 12);
+  const ct = makePhantom({ value: (x, y, z) => {
+    const r = radius(x, y, z);
+    return r > 10 ? -1000 : r < 4 ? 800 : 40;
+  } });
+  const mask = (shift) => makePhantom({ value: (x, y, z) => Number(radius(x, y, z, shift) < 4) });
+  const aligned = mask(0);
+  const offset = mask(1);
+  const pick = await selectBetterRegistration(ct, offset, aligned, aligned);
+  assert.ok(pick.centeredScore.nmi > pick.originalScore.nmi);
+  assert.equal(pick.winner, 'original');
+  assert.match(pick.warning, /mask.*centre-aligned.*check/i);
+  const control = await selectBetterRegistration(ct, aligned, offset, aligned);
+  assert.equal(control.winner, 'original');
+  assert.equal(control.warning, null);
+});
+
 test('binary mask scoring handles empty vs perfect, half-shifted, 0/255 masks, multi-label atlases, and invalid ties', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'edgereg-mask-'));
   t.after(() => rm(root, { recursive: true, force: true }));

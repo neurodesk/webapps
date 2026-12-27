@@ -502,9 +502,15 @@ export async function selectBetterRegistration(fixedBuffer, originalResliced, ce
   }
   const bestScore = useCentered ? centeredScore : originalScore;
   const poorAlignment = !bestScore.valid || bestScore.nmi < MIN_PLAUSIBLE_NMI;
-  const warning = poorAlignment
-    ? `Warning: both original-header and centre-aligned starts produced weak image alignment (NMI ${Number.isFinite(bestScore.nmi) ? bestScore.nmi.toFixed(3) : 'n/a'} < ${MIN_PLAUSIBLE_NMI}); check the result.`
-    : null;
+  // A small mask contributes little to full-volume NMI, even when perfectly placed.
+  // Keep the conservative margin, but disclose when it overrules the better mask score.
+  const ambiguousMask = fullVolumeNmi && !useCentered && centeredScore.valid && centeredScore.nmi > originalScore.nmi;
+  let warning = null;
+  if (poorAlignment) {
+    warning = `Warning: both original-header and centre-aligned starts produced weak image alignment (NMI ${Number.isFinite(bestScore.nmi) ? bestScore.nmi.toFixed(3) : 'n/a'} < ${MIN_PLAUSIBLE_NMI}); check the result.`;
+  } else if (ambiguousMask) {
+    warning = 'Warning: kept the original mask alignment despite a slightly better centre-aligned score. Check the mask position.';
+  }
   return {
     winner: useCentered ? 'centered' : 'original',
     bytes: useCentered ? centeredResliced : originalResliced,
