@@ -44,21 +44,15 @@ export const inputName = (bytes) => (isGzip(bytes) ? 'input.nii.gz' : 'input.nii
 const command = (input, operations, output) => [input, '-gz', '0', ...operations, output, '-odt', 'input'];
 
 const NIFTI_READERS = {
-  2: (view, off) => view.getUint8(off),
-  4: (view, off, le) => view.getInt16(off, le),
-  8: (view, off, le) => view.getInt32(off, le),
-  16: (view, off, le) => view.getFloat32(off, le),
-  64: (view, off, le) => view.getFloat64(off, le),
-  256: (view, off) => view.getInt8(off),
-  512: (view, off, le) => view.getUint16(off, le),
-  768: (view, off, le) => view.getUint32(off, le),
+  2: [1, (view, off) => view.getUint8(off)],
+  4: [2, (view, off, le) => view.getInt16(off, le)],
+  8: [4, (view, off, le) => view.getInt32(off, le)],
+  16: [4, (view, off, le) => view.getFloat32(off, le)],
+  64: [8, (view, off, le) => view.getFloat64(off, le)],
+  256: [1, (view, off) => view.getInt8(off)],
+  512: [2, (view, off, le) => view.getUint16(off, le)],
+  768: [4, (view, off, le) => view.getUint32(off, le)],
 };
-
-async function maybeGunzip(bytes) {
-  if (!isGzip(bytes)) return bytes;
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 const INTEGER_DATATYPES = new Set([2, 4, 8, 256, 512, 768]);
 
@@ -121,10 +115,9 @@ function parseNifti1(bytes) {
   const dims = [view.getInt16(42, le), view.getInt16(44, le), view.getInt16(46, le)];
   if (dims.some((d) => d <= 0)) return null;
   const datatype = view.getInt16(70, le);
-  const read = NIFTI_READERS[datatype];
+  const [step, read] = NIFTI_READERS[datatype] ?? [];
   const bitpix = view.getInt16(72, le);
-  const step = bitpix / 8;
-  const voxOffset = Math.max(352, Math.round(view.getFloat32(108, le) || 352));
+  const voxOffset = Math.max(352, Math.round(view.getFloat32(108, le)));
   const rawSlope = view.getFloat32(112, le);
   const rawInter = view.getFloat32(116, le);
   const slope = Number.isFinite(rawSlope) && rawSlope !== 0 ? rawSlope : 1;
@@ -151,8 +144,85 @@ function parseNifti1(bytes) {
     }
   }
   const count = dims[0] * dims[1] * dims[2];
-  const canReadVoxels = Boolean(read && step > 0 && voxOffset + count * step <= bytes.byteLength);
-  return { view, le, dims, pixdim, datatype, qformCode, sformCode, maxObliquityDeg, read, step, voxOffset, slope, inter, count, canReadVoxels };
+  const end = voxOffset + count * step;
+  const volumeBytes = read && bitpix === step * 8 && Number.isSafeInteger(end) ? end : null;
+  const canReadVoxels = volumeBytes !== null && volumeBytes <= bytes.byteLength;
+  return { view, le, dims, pixdim, datatype, qformCode, sformCode, maxObliquityDeg, read, step, voxOffset, slope, inter, count, volumeBytes, canReadVoxels };
+}
+
+async function readFirstVolume(bytes) {
+  if (!bytes || !isGzip(bytes)) return parseNifti1(bytes);
+  try {
+    return await inflateFirstVolume(bytes, 'gzip');
+  } catch {
+    // Some decoders discard the final output on a missing gzip trailer. Retry
+    // the DEFLATE payload after the fixed header and optional RFC 1952 fields.
+    const flags = bytes[3];
+    if (bytes.length < 10 || bytes[2] !== 8 || (flags & 0xe0)) return null;
+    let start = 10;
+    if (flags & 4) {
+      if (bytes.length < 12) return null;
+      start += 2 + bytes[start] + 256 * bytes[start + 1];
+    }
+    for (const flag of [8, 16]) {
+      if (!(flags & flag)) continue;
+      const end = bytes.indexOf(0, start);
+      if (end < 0) return null;
+      start = end + 1;
+    }
+    if (flags & 2) start += 2;
+    if (start >= bytes.length) return null;
+    return inflateFirstVolume(bytes.subarray(start), 'deflate-raw');
+  }
+}
+
+// Feed the gzip trailer separately so a bad CRC cannot discard the last
+// voxel chunk in the same decompressor write.
+async function inflateFirstVolume(bytes, format) {
+  let offset = 0;
+  const trailer = format === 'gzip' ? bytes.length - 8 : bytes.length;
+  const compressed = new ReadableStream({
+    pull(controller) {
+      // Small writes bound how far the decoder can inflate past the volume in one go.
+      const end = Math.min(offset + 4096, offset < trailer ? trailer : bytes.length);
+      controller.enqueue(bytes.subarray(offset, end));
+      offset = end;
+      if (offset === bytes.length) controller.close();
+    },
+  });
+  const reader = compressed.pipeThrough(new DecompressionStream(format)).getReader();
+  const prefix = new Uint8Array(352);
+  const chunks = [];
+  let header;
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return header;
+      if (!header) {
+        prefix.set(value.subarray(0, prefix.length - size), size);
+        if (size + value.length >= prefix.length) {
+          header = parseNifti1(prefix);
+          if (!header?.volumeBytes) return header;
+        }
+      }
+      const chunk = header ? value.subarray(0, header.volumeBytes - size) : value;
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size === header?.volumeBytes) {
+        // Allocate only for bytes actually received, never for an untrusted header alone.
+        const volume = new Uint8Array(size);
+        let start = 0;
+        for (const part of chunks) {
+          volume.set(part, start);
+          start += part.length;
+        }
+        return parseNifti1(volume);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 
 /**
@@ -162,30 +232,27 @@ function parseNifti1(bytes) {
  */
 export async function inspectDefaceResult(inputBytes, outputBytes, methodName = DEFAULT_METHOD) {
   const warnings = [];
-  let rawIn;
-  let rawOut;
+  const method = METHODS[methodName];
+  // A neck crop can deliberately change the grid. MindGrab only checks orientation here.
+  const unchecked = () => method?.engine === 'allineate' && !method.robustfov
+    ? { warnings: ['The result could not be checked automatically. Look at the face area before you share this image.'] }
+    : { warnings };
+  let src;
+  let dst;
   try {
-    rawIn = await maybeGunzip(inputBytes);
-    rawOut = await maybeGunzip(outputBytes);
+    src = await readFirstVolume(inputBytes);
+    dst = await readFirstVolume(outputBytes);
   } catch {
-    return { warnings };
+    return unchecked();
   }
-  const src = parseNifti1(rawIn);
-  const dst = parseNifti1(rawOut);
-  if (!src) return { warnings };
+  if (!src) return unchecked();
 
   if (src.qformCode === 0 && src.sformCode === 0) {
     warnings.push('Input header has no anatomical orientation (qform and sform are 0); verify that only facial features were removed and brain tissue is intact.');
   }
 
-  const method = METHODS[methodName];
-  if (!dst || !src.canReadVoxels || !dst.canReadVoxels || method?.engine !== 'allineate') {
-    return { warnings };
-  }
-
-  if (src.count !== dst.count) {
-    return { warnings };
-  }
+  if (method?.engine !== 'allineate') return { warnings };
+  if (!src.canReadVoxels || !dst?.canReadVoxels || src.count !== dst.count) return unchecked();
 
   const n = src.count;
   const [nx, ny] = src.dims;
@@ -203,7 +270,7 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
     const ov = dst.read(dst.view, dst.voxOffset + i * dst.step, dst.le) * dst.slope + dst.inter;
     if (Number.isFinite(ov) && ov < outMin) outMin = ov;
   }
-  if (!samples.length) return { warnings };
+  if (!samples.length || !Number.isFinite(outMin)) return unchecked();
   samples.sort((a, b) => a - b);
   const p98 = samples[Math.min(samples.length - 1, Math.floor(0.98 * (samples.length - 1)))];
   const bgCutoff = otsuThreshold(samples, minVal, p98);
