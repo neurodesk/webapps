@@ -5,6 +5,7 @@
   "qsmCore": "046e2e3bd21b1f35ce2760c115145c52956645a2",
   "integration": [
     "Keep the monorepo shell, design system, shared dialogs and real-brain example manifest.",
+    "Keep the DT_INT64 conversion in niivue/index.js iterating through the last voxel (i < vx). Verify it with test/niivue-int64.test.mjs after updating NiiVue.",
     "Adapt PipelineExecutor to QsmPipelineController and the shared WorkerSession protocol.",
     "Fetch model weights through the shared downloader with upstream hashes and a pinned Hugging Face revision.",
     "Build both WASM bundles with the repository's pinned nightly toolchain and shared cross-origin isolation support.",
