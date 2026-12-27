@@ -3,13 +3,15 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import { writeNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { createAnalysis } from "../src/workspace.js";
+import { volume } from "../src/volume.js";
 
-function makeNiftiBytes(dims, fillValue) {
+function makeNiftiBytes(dims, fillValue, version) {
   const data = new Float32Array(dims[0] * dims[1] * dims[2]);
   data.fill(fillValue);
   return writeNiftiVolume(
     {
       dims,
+      version,
       affine: [
         [1, 0, 0, 0],
         [0, 1, 0, 0],
@@ -285,6 +287,24 @@ function setupWorkspaceHarness(options = {}) {
 
   return { window, toolbar, pendingWorkers, scanBytes, loadExample, uploadFile, cleanup };
 }
+
+test("a readable NIfTI-2 scan stays available with a preview note until replaced", async () => {
+  const { window, uploadFile, scanBytes, cleanup } = setupWorkspaceHarness();
+  try {
+    const $ = (id) => window.document.getElementById(id);
+    const file = new File([makeNiftiBytes([4, 4, 3], 12, 2)], "subject.nii");
+    assert.equal((await volume(file)).data[0], 12);
+    await uploadFile("image", file);
+    assert.match($("statusText").textContent, /preview.*NIfTI-1/i);
+    assert.equal($("runButton").disabled, false);
+    assert.equal($("gl1").hidden, true);
+    await uploadFile("image", new File([scanBytes], "replacement.nii"));
+    assert.equal($("gl1").hidden, false);
+    assert.equal($("statusText").textContent, "Loaded replacement.nii");
+  } finally {
+    cleanup();
+  }
+});
 
 test("clearing an optional companion keeps primary scan and example settings, while clearing primary resets them", async () => {
   const { window, loadExample, cleanup } = setupWorkspaceHarness();

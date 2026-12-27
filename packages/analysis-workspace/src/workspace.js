@@ -320,7 +320,12 @@ export function createAnalysis({
     let preview;
     try {
       preview = await buildInputPreview(operation.inputs, snapshot, previewCache);
-    } catch {
+    } catch (error) {
+      // Scalar analyses can read NIfTI-2 even though the preview frame reader cannot.
+      if (token === previewToken && !controller && !imports.size && !output && !loadError &&
+          error.message === "Input must be a NIfTI-1 image.") {
+        progress.reset("NIfTI-2 loaded. Preview requires NIfTI-1.");
+      }
       return false;
     }
     if (token !== previewToken || (output && !allowWithOutput) || !preview) return false;

@@ -25,6 +25,6 @@
 "@neurodesk/analysis-workspace": patch
 ---
 
-MTsat now reads flip angles and repetition times from matching JSON files or asks for them. Replacing a B1+ map or mask keeps the scan and discards the old companion. Browser automation can load split DICOM echoes and their timings.
+MTsat now reads flip angles and repetition times from matching JSON files or asks for them. Replacing a B1+ map or mask keeps the scan and discards the old companion. Browser automation can load split DICOM echoes and their timings. The workspace explains when NIfTI-2 scans cannot be previewed.
 
 Command-line readers warn when they assume millimetres for uncoded spatial units. ASL, T2 and PET SUVR tables and CSVs identify population standard deviations. Tumor Kinetics uses its usual thresholds for missing optional settings and respects an explicit zero diameter.
