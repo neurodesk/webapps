@@ -697,17 +697,115 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
     expect(res.applied.adcInfo).toEqual({ source: 'supplied', shells: [1800] });
   }
 
-  // 5. 4D + scalar JSON + supplied ADC succeeds cleanly in browser.
-  const scalarAdcRes = await runCaptured(async () => {
-    await page.locator('#imageInput').setInputFiles([
-      multi4d,
-      { name: 'multi_dwi.json', mimeType: 'application/json', buffer: Buffer.from('{"DiffusionBValue":1000}') },
-      adc3d,
-    ]);
-    await expect(page.locator('#runButton')).toBeEnabled();
-    await page.locator('#runButton').click();
-  });
-  expect(scalarAdcRes.applied.adcInfo).toEqual({ source: 'supplied' });
+  // 5. 4D DWI + supplied ADC without per-volume b-values (both no sidecar AND scalar JSON):
+  //    3D + ADC keeps #bValueFields hidden; 4D + ADC with no per-volume values shows #bValue,
+  //    refuses when bValue is omitted (manual & automation), and selects frames 2..N + logs frameNote in real worker when entered.
+  await page.locator('#imageInput').setInputFiles([dwi3d, adc3d]);
+  await expect(page.locator('#bValueFields')).toBeHidden();
+  await page.locator('#imageInput').setInputFiles([
+    multi4d,
+    { name: 'multi_dwi.json', mimeType: 'application/json', buffer: Buffer.from(multiJsonText) },
+    adc3d,
+  ]);
+  await expect(page.locator('#bValueFields')).toBeHidden();
+
+  const pair4d = makeMiniNii('pair4d_dwi.nii', [800, 240]);
+  const noSidecarCases = [
+    {
+      label: 'no-sidecar',
+      dwi: pair4d,
+      extraFiles: [],
+      expectedDwiVoxel: 240,
+      expectedNoteRe: /4D DWI \(2 volumes\) without per-volume b-values: used volume 1 as low-b \(b=0\) and volume 2 as high-b \(b=1000\)\./,
+    },
+    {
+      label: 'scalar-json',
+      dwi: multi4d,
+      extraFiles: [{ name: 'multi_dwi.json', mimeType: 'application/json', buffer: Buffer.from('{"DiffusionBValue":1000}') }],
+      expectedDwiVoxel: Math.sqrt(450 * 240),
+      expectedNoteRe: /4D DWI \(3 volumes\) without per-volume b-values: used volume 1 as low-b \(b=0\) and volumes 2–3 as high-b \(b=1000\)\./,
+    },
+  ];
+
+  // Abort external HuggingFace fetches so the REAL browser worker runs through planning + frameNote logging without downloading models.
+  await page.route('https://huggingface.co/**', (route) => route.abort());
+  try {
+    for (const tc of noSidecarCases) {
+      // (a) Manual: #bValueFields & #bValue visible, #b0Value hidden; Run without bValue refuses with actionable message.
+      await page.locator('#imageInput').setInputFiles([tc.dwi, ...tc.extraFiles, adc3d]);
+      await expect(page.locator('#bValueFields'), `${tc.label} manual #bValueFields`).toBeVisible();
+      await expect(page.locator('#bValue'), `${tc.label} manual #bValue`).toBeVisible();
+      await expect(page.locator('#b0Value'), `${tc.label} manual #b0Value`).toBeHidden();
+      await page.locator('#runButton').click();
+      await expect(page.locator('#statusText'), `${tc.label} manual refuse`).toContainText(/without per-volume b-values.*\.bval.*DWI b-value.*3D DWI/i);
+
+      // (b) Manual with entered bValue=1000: hint shown, captured worker payload selects frames 2..N, AND real worker logs frameNote.
+      await page.locator('#bValue').fill('1000');
+      await expect(page.locator('#bValueHint')).toContainText(/volume 1 = low-b, rest = high-b \(supplied ADC\)/i);
+      const manualCap = await runCaptured(async () => {
+        await page.locator('#runButton').click();
+      });
+      expect(manualCap.applied.prep.dwi.voxels[0], `${tc.label} manual voxel`).toBeCloseTo(tc.expectedDwiVoxel, 3);
+      expect(manualCap.applied.adcInfo.frameNote, `${tc.label} manual frameNote`).toMatch(tc.expectedNoteRe);
+
+      // Real unmocked worker run (manual): confirms apps/openads/src/worker.js itself runs planDwiAdcSelection + logs frameNote.
+      await page.locator('#runButton').click();
+      await expect(page.locator('#technicalLog'), `${tc.label} real worker manual log`).toContainText(tc.expectedNoteRe, { timeout: 15_000 });
+      await expect(page.locator('#technicalLog')).toContainText('Using supplied ADC volume');
+      await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
+
+      // (c) Automation without bValue: refused with actionable message.
+      await page.evaluate(async ({ d, dName, j, jName, a }) => {
+        await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], dName)]);
+        await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
+        if (j) await window.neurodeskAutomation.adopt('dwi-json', [new File([j], jName, { type: 'application/json' })]);
+        await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
+      }, {
+        d: Array.from(tc.dwi.buffer),
+        dName: tc.dwi.name,
+        j: tc.extraFiles[0] ? tc.extraFiles[0].buffer.toString('utf8') : null,
+        jName: tc.extraFiles[0]?.name ?? null,
+        a: Array.from(adc3d.buffer),
+      });
+      await expect(page.locator('#statusText'), `${tc.label} auto refuse`).toContainText(/without per-volume b-values.*\.bval.*DWI b-value.*3D DWI/i);
+
+      // (d) Automation with bValue=1000: selects frames 2..N + logs frameNote in real worker.
+      const autoCap = await runCaptured(async () => {
+        await page.evaluate(async ({ d, dName, j, jName, a }) => {
+          await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], dName)]);
+          await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
+          if (j) await window.neurodeskAutomation.adopt('dwi-json', [new File([j], jName, { type: 'application/json' })]);
+          await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 1000 } });
+        }, {
+          d: Array.from(tc.dwi.buffer),
+          dName: tc.dwi.name,
+          j: tc.extraFiles[0] ? tc.extraFiles[0].buffer.toString('utf8') : null,
+          jName: tc.extraFiles[0]?.name ?? null,
+          a: Array.from(adc3d.buffer),
+        });
+      });
+      expect(autoCap.applied.prep.dwi.voxels[0], `${tc.label} auto voxel`).toBeCloseTo(tc.expectedDwiVoxel, 3);
+      expect(autoCap.applied.adcInfo.frameNote, `${tc.label} auto frameNote`).toMatch(tc.expectedNoteRe);
+
+      // Real unmocked worker run (automation).
+      await page.evaluate(async ({ d, dName, j, jName, a }) => {
+        await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], dName)]);
+        await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
+        if (j) await window.neurodeskAutomation.adopt('dwi-json', [new File([j], jName, { type: 'application/json' })]);
+        await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 1000 } });
+      }, {
+        d: Array.from(tc.dwi.buffer),
+        dName: tc.dwi.name,
+        j: tc.extraFiles[0] ? tc.extraFiles[0].buffer.toString('utf8') : null,
+        jName: tc.extraFiles[0]?.name ?? null,
+        a: Array.from(adc3d.buffer),
+      });
+      await expect(page.locator('#technicalLog'), `${tc.label} real worker auto log`).toContainText(tc.expectedNoteRe, { timeout: 15_000 });
+      await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
+    }
+  } finally {
+    await page.unroute('https://huggingface.co/**');
+  }
 
   // 6. Browser-to-worker vs CLI parity across {manual, folder drop, automation} x {without ADC, with ADC}.
   const tmp = mkdtempSync(join(tmpdir(), 'openads-browser-cli-parity-'));

@@ -89,7 +89,7 @@
         "bValue": {
           "type": "number",
           "minimum": 1,
-          "description": "High-b DWI b-value in s/mm^2 when computing ADC from DWI and b0 without a sidecar"
+          "description": "High-b DWI b-value in s/mm^2 for ADC computation or selecting the shell/frames of a 4D DWI, also with supplied ADC"
         },
         "b0Value": {
           "type": "number",

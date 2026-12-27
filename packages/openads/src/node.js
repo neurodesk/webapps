@@ -393,6 +393,7 @@ export async function runOpenAds({
     const { rawFixedBytes, prep } = resolvedInput;
     adcInfo = resolvedInput.adcInfo;
     adcMeta = resolvedInput.adcMeta;
+    if (adcInfo?.frameNote) onProgress(adcInfo.frameNote);
 
     onProgress('Running SynthStrip brain extraction…');
     const ssPath = await ensureAsset(SYNTHSTRIP_MODEL, { cacheDir, offline, onProgress, signal });

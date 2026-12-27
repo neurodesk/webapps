@@ -153,7 +153,7 @@ let lowTouchedGen = -1;
 let outputs = {};
 let lastResult = null;
 let job = null;
-let bValueState = { nt: 1, highSource: null, lowSource: null, dwiSidecars: null, b0Sidecars: null, highError: null, lowError: null };
+let bValueState = { nt: 1, hasPerVolBvals: false, highSource: null, lowSource: null, dwiSidecars: null, b0Sidecars: null, highError: null, lowError: null };
 let bValueResolution = Promise.resolve();
 const view = { baseKey: null, overlayKey: null };
 const rememberedAssignments = new WeakMap();
@@ -331,14 +331,21 @@ function status(message, error = false) {
   log.log(message, error ? 'error' : 'info');
 }
 
+function needsBValueFields() {
+  if (assigned.dwi === null) return false;
+  if (assigned.adc === null) return true;
+  return bValueState.nt > 1 && !bValueState.hasPerVolBvals;
+}
+
 function refreshControls() {
   const busy = job !== null;
   const plan = detectMode(assigned);
-  const needsBValue = assigned.dwi !== null && assigned.adc === null;
+  const needsBValue = needsBValueFields();
   exampleControl.setDisabled(busy);
   $('imageInput').disabled = busy;
   for (const select of Object.values(selects)) select.disabled = busy;
   $('bValueFields').hidden = !needsBValue;
+  $('b0Value').closest('.nd-field').hidden = assigned.adc !== null;
   $('bValue').disabled = busy;
   $('b0Value').disabled = busy;
   $('runSyn').disabled = busy;
@@ -372,14 +379,15 @@ function buildCurrentEnteredArgs() {
 }
 
 function updateBValueDisplay() {
-  if (assigned.dwi === null || assigned.adc !== null) {
+  if (!needsBValueFields()) {
     setHintText($('bValueSource'), '');
     setHintText($('b0ValueSource'), '');
     setHintText($('bValueHint'), '');
     return;
   }
+  const hasAdc = assigned.adc !== null;
   setHintText($('bValueSource'), bValueState.highSource ? `Source: ${bValueState.highSource}` : '');
-  setHintText($('b0ValueSource'), bValueState.lowSource ? `Source: ${bValueState.lowSource}` : '');
+  setHintText($('b0ValueSource'), !hasAdc && bValueState.lowSource ? `Source: ${bValueState.lowSource}` : '');
 
   if (bValueState.nt > 1) {
     try {
@@ -387,7 +395,7 @@ function updateBValueDisplay() {
       const plan = planDwiAdcSelection({
         nt: bValueState.nt,
         hasSeparateB0: assigned.b0 !== null,
-        hasSuppliedAdc: false,
+        hasSuppliedAdc: hasAdc,
         dwiSidecars: bValueState.dwiSidecars,
         b0Sidecars: bValueState.b0Sidecars,
         enteredBHigh: entered.enteredBHigh,
@@ -405,11 +413,13 @@ function updateBValueDisplay() {
         return;
       }
       if (plan.frameSelection === 'first-low-rest-high') {
-        setHintText($('bValueHint'), `4D without .bval: volume 1 = low-b, rest = high-b (Δb=${plan.deltaB} s/mm²)`);
+        const suffix = plan.deltaB != null ? `Δb=${plan.deltaB} s/mm²` : 'supplied ADC';
+        setHintText($('bValueHint'), `4D without .bval: volume 1 = low-b, rest = high-b (${suffix})`);
         return;
       }
       if (plan.frameSelection === 'all-high-separate-b0') {
-        setHintText($('bValueHint'), `4D without .bval: all volumes = high-b + b0 (Δb=${plan.deltaB} s/mm²)`);
+        const suffix = plan.deltaB != null ? `Δb=${plan.deltaB} s/mm²` : 'supplied ADC';
+        setHintText($('bValueHint'), `4D without .bval: all volumes = high-b (${suffix})`);
         return;
       }
     } catch {
@@ -417,7 +427,12 @@ function updateBValueDisplay() {
     }
   }
   if (!bValueState.highError && $('bValue').value.trim() === '') {
-    setHintText($('bValueHint'), 'Enter DWI b-value (s/mm²) or add a matching .bval/.json.');
+    setHintText(
+      $('bValueHint'),
+      hasAdc
+        ? '4D without .bval: enter DWI b-value, add .bval/.json, or load 3D DWI.'
+        : 'Enter DWI b-value (s/mm²) or add a matching .bval/.json.',
+    );
     return;
   }
   setHintText($('bValueHint'), '');
@@ -444,11 +459,12 @@ function collectSidecarDescriptors() {
 }
 
 async function resolveBValueFields(expectedGen = bValueGeneration, preset = null) {
-  bValueState = { nt: 1, highSource: null, lowSource: null, dwiSidecars: null, b0Sidecars: null, highError: null, lowError: null };
+  bValueState = { nt: 1, hasPerVolBvals: false, highSource: null, lowSource: null, dwiSidecars: null, b0Sidecars: null, highError: null, lowError: null };
   $('bValue').value = '';
   $('b0Value').value = '';
   clearFieldError($('bValue'));
   clearFieldError($('b0Value'));
+  refreshControls();
   updateBValueDisplay();
 
   if (assigned.dwi === null) return;
@@ -465,7 +481,11 @@ async function resolveBValueFields(expectedGen = bValueGeneration, preset = null
     nt = 1;
   }
   if (expectedGen !== bValueGeneration) return;
-  if (hasAdc && nt === 1) return;
+  if (hasAdc && nt === 1) {
+    refreshControls();
+    updateBValueDisplay();
+    return;
+  }
 
   const [bvalText, dwiJsonText, b0BvalText, b0JsonText] = await Promise.all([
     sc.dwiBvalFile ? sc.dwiBvalFile.text() : Promise.resolve(null),
@@ -496,7 +516,31 @@ async function resolveBValueFields(expectedGen = bValueGeneration, preset = null
   bValueState.dwiSidecars = dwiSidecars;
   bValueState.b0Sidecars = b0Sidecars;
 
-  if (hasAdc) return;
+  if (hasAdc) {
+    let hasPerVolBvals = false;
+    try {
+      if (dwiSidecars.ambiguousMessage) throw new Error(dwiSidecars.ambiguousMessage);
+      const res = readSidecarBValues({
+        nt,
+        bvalText,
+        bvalName: dwiSidecars.bvalName,
+        jsonText: dwiJsonText,
+        jsonName: dwiSidecars.jsonName,
+        roleLabel: 'DWI',
+        context: 'browser',
+      });
+      hasPerVolBvals = Boolean(res);
+    } catch (err) {
+      if (highTouchedGen !== expectedGen) {
+        bValueState.highError = err.message;
+        showFieldError($('bValue'), err.message);
+      }
+    }
+    bValueState.hasPerVolBvals = hasPerVolBvals;
+    refreshControls();
+    updateBValueDisplay();
+    return;
+  }
 
   let highVal = null;
   let highSource = null;
@@ -998,7 +1042,9 @@ async function runAnalysis(options = {}, signal = null, expectedGeneration = nul
         context: 'browser',
       });
     } catch (err) {
-      const targetField = !hasAdc && bValueState.lowError && !entered.lowEntered ? $('b0Value') : (!hasAdc ? $('bValue') : null);
+      const targetField = !hasAdc && bValueState.lowError && !entered.lowEntered
+        ? $('b0Value')
+        : (needsBValueFields() ? $('bValue') : null);
       failField(targetField, err.message);
     }
     adcPlanArgs = {

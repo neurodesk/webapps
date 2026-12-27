@@ -504,7 +504,8 @@ function formatAdcInfoLine(adcInfo) {
     const shellsPart = Array.isArray(adcInfo.shells) && adcInfo.shells.length
       ? ` (4D DWI shell: b=${adcInfo.shells.join(', b=')})`
       : '';
-    return `ADC source: supplied ADC image${shellsPart}.`;
+    const notePart = adcInfo.frameNote ? ` ${adcInfo.frameNote}` : '';
+    return `ADC source: supplied ADC image${shellsPart}.${notePart}`;
   }
   if (adcInfo.source === 'computed') {
     const highSrc = adcInfo.highSource || 'entered';

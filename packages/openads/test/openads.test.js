@@ -898,12 +898,44 @@ test('ADC calculation honors b=800, 1000, 1800, non-zero low b, strict sidecar c
       /no diffusion-weighted shell/i,
     );
 
-    // 9b. Minor #4: scalar JSON b-value next to a 4D DWI is treated as "none given" (supplied ADC & entered bValue work).
+    // 9b. 4D DWI + ADC without per-volume b-values (no sidecar or scalar JSON):
+    //     supplied ADC does not change frame choice; high b not entered refuses, high b entered uses volume 1 = low-b, volumes 2..N = high-b (or all volumes with separate b0), with frameNote.
+    const noSidecar4dPath = join(dir, 'nosidecar4d_dwi.nii');
+    await writeFile(noSidecar4dPath, make4dNii([800, 240]));
+    await assert.rejects(
+      () => resolveCliDwiAdc({ dwi: noSidecar4dPath, adc: pairAdcPath }),
+      /without per-volume b-values.*\.bval.*--b-value.*3D DWI/i,
+    );
+    const noSidecar4dAdcEntered = await resolveCliDwiAdc({ dwi: noSidecar4dPath, adc: pairAdcPath, bValue: 1000 });
+    assert.equal(noSidecar4dAdcEntered.adcMeta.adc_source, 'supplied');
+    assert.equal(noSidecar4dAdcEntered.prep.dwi.voxels[0], 240);
+    assert.match(noSidecar4dAdcEntered.adcInfo.frameNote, /volume 1 as low-b.*volume 2 as high-b/);
+    assert.equal(noSidecar4dAdcEntered.adcMeta.b_value_frame_note, noSidecar4dAdcEntered.adcInfo.frameNote);
+    const noSidecar4dAdcSepB0 = await resolveCliDwiAdc({ dwi: noSidecar4dPath, b0: pairAdcPath, adc: pairAdcPath, bValue: 1000 });
+    assert.ok(Math.abs(noSidecar4dAdcSepB0.prep.dwi.voxels[0] - Math.sqrt(800 * 240)) < 1e-4);
+    assert.match(noSidecar4dAdcSepB0.adcInfo.frameNote, /averaged all 2 volumes as high-b.*separate b0/i);
+
     const scalar4dPath = join(dir, 'scalar4d_dwi.nii');
     await writeFile(scalar4dPath, make4dNii([800, 450, 240]));
     await writeFile(join(dir, 'scalar4d_dwi.json'), '{"DiffusionBValue":1000}');
-    const scalar4dAdc = await resolveCliDwiAdc({ dwi: scalar4dPath, adc: pairAdcPath });
+    await assert.rejects(
+      () => resolveCliDwiAdc({ dwi: scalar4dPath, adc: pairAdcPath }),
+      /without per-volume b-values.*\.bval.*--b-value.*3D DWI/i,
+    );
+    const scalar4dAdc = await resolveCliDwiAdc({ dwi: scalar4dPath, adc: pairAdcPath, bValue: 1000 });
     assert.equal(scalar4dAdc.adcMeta.adc_source, 'supplied');
+    assert.ok(Math.abs(scalar4dAdc.prep.dwi.voxels[0] - Math.sqrt(450 * 240)) < 1e-4);
+    assert.match(scalar4dAdc.adcInfo.frameNote, /volume 1 as low-b.*volumes 2–3 as high-b/);
+    assert.equal(scalar4dAdc.adcMeta.b_value_frame_note, scalar4dAdc.adcInfo.frameNote);
+    const scalar4dAdcReport = buildRadiologicalReportText({
+      subjectId: 'sub-scalar',
+      modality: 'DWI',
+      volumes: { totalMl: 0, leftMl: 0, rightMl: 0 },
+      icvMl: 1350,
+      interpretation: { vascular: [], lobe: [], aspects: [] },
+      adcInfo: scalar4dAdc.adcInfo,
+    });
+    assert.match(scalar4dAdcReport.text, /supplied ADC image\..*volume 1 as low-b.*volumes 2–3 as high-b/);
     const scalar4dEntered = await resolveCliDwiAdc({ dwi: scalar4dPath, bValue: 1000 });
     assert.equal(scalar4dEntered.adcInfo.bHigh, 1000);
     assert.equal(scalar4dEntered.adcInfo.bLow, 0);
@@ -998,9 +1030,9 @@ test('planDwiAdcSelection matrix covers {3D+b0, 4D} x {.bval, JSON, both equal, 
     { label: '4D/conflict/none/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.conflict, ...enteredSets4D.none }, throws: /Conflicting b-values/i },
     { label: '4D/conflict/high/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.conflict, ...enteredSets4D.high }, throws: /Conflicting b-values/i },
     { label: '4D/conflict/both/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.conflict, ...enteredSets4D.both }, throws: /Conflicting b-values/i },
-    { label: '4D/none/none/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.none, ...enteredSets4D.none }, expect: { dwiFrames: null, frameSelection: 'origin-main', adcSource: 'supplied' } },
-    { label: '4D/none/high/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.none, ...enteredSets4D.high }, expect: { dwiFrames: null, frameSelection: 'origin-main', adcSource: 'supplied' } },
-    { label: '4D/none/both/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.none, ...enteredSets4D.both }, expect: { dwiFrames: null, frameSelection: 'origin-main', adcSource: 'supplied' } },
+    { label: '4D/none/none/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.none, ...enteredSets4D.none }, throws: /without per-volume b-values/i },
+    { label: '4D/none/high/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.none, ...enteredSets4D.high }, expect: { dwiFrames: [1, 2], b0Frames: null, b0Source: null, adcSource: 'supplied', bHigh: null, bLow: null, frameSelection: 'first-low-rest-high' } },
+    { label: '4D/none/both/adc', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: true, dwiSidecars: sidecars4D.none, ...enteredSets4D.both }, expect: { dwiFrames: [1, 2], b0Frames: null, b0Source: null, adcSource: 'supplied', bHigh: null, bLow: null, frameSelection: 'first-low-rest-high' } },
 
     // --- 4D ([100, 800, 1800]), ADC computed ---
     { label: '4D/bval/none/comp', input: { nt: 3, hasSeparateB0: false, hasSuppliedAdc: false, dwiSidecars: sidecars4D.bval, ...enteredSets4D.none }, expect: { dwiFrames: [2], b0Frames: [0], bHigh: 1800, highSource: 'd.bval', bLow: 100, lowSource: 'd.bval', deltaB: 1700, shells: [100, 1800] } },

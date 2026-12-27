@@ -1365,11 +1365,30 @@ export function planDwiAdcSelection({
     };
   }
 
-  // 4D DWI without per-volume values: supplied ADC keeps origin/main frame choice;
-  // computed ADC requires an entered high b-value and uses volume 1 as low-b and volumes 2..N as high-b.
+  // 4D DWI without per-volume values (with or without supplied ADC):
+  // supplied ADC does not change how DWI frames are chosen.
+  if (!hasEnteredHigh) {
+    throw new Error(
+      `Cannot select DWI frames for ${nt}-volume 4D DWI without per-volume b-values. Include a matching .bval or BIDS .json sidecar, ${context === 'browser' ? 'enter the DWI b-value in the input panel' : 'supply --b-value <s/mm2>'}, or load a single 3D DWI volume.`,
+    );
+  }
+  const bHigh = parseEnteredB(enteredBHigh, 'DWI b-value', false, hint);
+  const highSource = enteredBHighSource;
+  const dwiFrames = hasSeparateB0
+    ? Array.from({ length: nt }, (_, i) => i)
+    : Array.from({ length: nt - 1 }, (_, i) => i + 1);
+  const frameSelection = hasSeparateB0 ? 'all-high-separate-b0' : 'first-low-rest-high';
+  const { bLow, lowSource } = hasSuppliedAdc
+    ? { bLow: hasEnteredLow ? parseEnteredB(enteredBLow, 'low b-value', true, hint) : 0, lowSource: null }
+    : hasSeparateB0
+      ? resolveSeparateB0Low({ enteredBLow, enteredBLowSource, b0Sidecars, context, hint })
+      : { bLow: hasEnteredLow ? parseEnteredB(enteredBLow, 'low b-value', true, hint) : 0, lowSource: hasEnteredLow ? enteredBLowSource : 'assumed 0' };
+  const frameNote = hasSeparateB0
+    ? `4D DWI (${nt} volumes) without per-volume b-values: averaged all ${nt} volumes as high-b (b=${bHigh}) with separate b0.`
+    : `4D DWI (${nt} volumes) without per-volume b-values: used volume 1 as low-b (b=${bLow}) and ${nt === 2 ? 'volume 2' : `volumes 2–${nt}`} as high-b (b=${bHigh}).`;
   if (hasSuppliedAdc) {
     return {
-      dwiFrames: null,
+      dwiFrames,
       b0Frames: null,
       b0Source: null,
       adcSource: 'supplied',
@@ -1380,49 +1399,18 @@ export function planDwiAdcSelection({
       deltaB: null,
       shells: null,
       availableShells: null,
-      frameSelection: 'origin-main',
-      frameNote: null,
+      frameSelection,
+      frameNote,
     };
   }
-  if (!hasEnteredHigh) {
-    throw new Error(
-      `Cannot compute ADC for ${nt}-volume 4D DWI without per-volume b-values. Include a matching .bval or BIDS .json sidecar, supply separate DWI and b0/ADC files, or ${context === 'browser' ? 'enter the DWI b-value in the input panel' : 'supply --b-value <s/mm2>'}.`,
-    );
-  }
-  const bHigh = parseEnteredB(enteredBHigh, 'DWI b-value', false, hint);
-  const highSource = enteredBHighSource;
-  if (hasSeparateB0) {
-    const { bLow, lowSource } = resolveSeparateB0Low({ enteredBLow, enteredBLowSource, b0Sidecars, context, hint });
-    const deltaB = bHigh - bLow;
-    if (!Number.isFinite(deltaB) || deltaB <= 0) {
-      throw new Error(`Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`);
-    }
-    return {
-      dwiFrames: Array.from({ length: nt }, (_, i) => i),
-      b0Frames: null,
-      b0Source: 'separate',
-      adcSource: 'computed',
-      bHigh,
-      highSource,
-      bLow,
-      lowSource,
-      deltaB,
-      shells: null,
-      availableShells: null,
-      frameSelection: 'all-high-separate-b0',
-      frameNote: `4D DWI (${nt} volumes) without per-volume b-values: averaged all ${nt} volumes as high-b (b=${bHigh}) with separate b0.`,
-    };
-  }
-  const bLow = hasEnteredLow ? parseEnteredB(enteredBLow, 'low b-value', true, hint) : 0;
-  const lowSource = hasEnteredLow ? enteredBLowSource : 'assumed 0';
   const deltaB = bHigh - bLow;
   if (!Number.isFinite(deltaB) || deltaB <= 0) {
     throw new Error(`Invalid diffusion b-values: high b-value (${bHigh} s/mm²) must be greater than low b-value (${bLow} s/mm²). ${hint}`);
   }
   return {
-    dwiFrames: Array.from({ length: nt - 1 }, (_, i) => i + 1),
-    b0Frames: [0],
-    b0Source: '4d',
+    dwiFrames,
+    b0Frames: hasSeparateB0 ? null : [0],
+    b0Source: hasSeparateB0 ? 'separate' : '4d',
     adcSource: 'computed',
     bHigh,
     highSource,
@@ -1431,15 +1419,13 @@ export function planDwiAdcSelection({
     deltaB,
     shells: null,
     availableShells: null,
-    frameSelection: 'first-low-rest-high',
-    frameNote: `4D DWI (${nt} volumes) without per-volume b-values: used volume 1 as low-b (b=${bLow}) and ${nt === 2 ? 'volume 2' : `volumes 2–${nt}`} as high-b (b=${bHigh}).`,
+    frameSelection,
+    frameNote,
   };
 }
 
 export function applyDwiAdcPlan(vol4d, plan, { b0Input = null, adcInput = null } = {}) {
-  const dwiVol = plan.dwiFrames
-    ? geometricMeanFrames(vol4d, plan.dwiFrames)
-    : extractDwiB0From4D(vol4d, null).dwi;
+  const dwiVol = geometricMeanFrames(vol4d, plan.dwiFrames);
   const b0Vol = plan.b0Source === 'separate'
     ? b0Input
     : plan.b0Source === '4d'
@@ -1454,7 +1440,11 @@ export function applyDwiAdcPlan(vol4d, plan, { b0Input = null, adcInput = null }
     checkSwap: false,
   });
   const adcInfo = plan.adcSource === 'supplied'
-    ? { source: 'supplied', ...(plan.shells ? { shells: plan.shells } : {}) }
+    ? {
+        source: 'supplied',
+        ...(plan.shells ? { shells: plan.shells } : {}),
+        ...(plan.frameNote ? { frameNote: plan.frameNote } : {}),
+      }
     : {
         source: 'computed',
         bHigh: plan.bHigh,
@@ -1466,7 +1456,11 @@ export function applyDwiAdcPlan(vol4d, plan, { b0Input = null, adcInput = null }
         ...(plan.frameNote ? { frameNote: plan.frameNote } : {}),
       };
   const adcMeta = plan.adcSource === 'supplied'
-    ? { adc_source: 'supplied', ...(plan.shells ? { b_value_shells: plan.shells } : {}) }
+    ? {
+        adc_source: 'supplied',
+        ...(plan.shells ? { b_value_shells: plan.shells } : {}),
+        ...(plan.frameNote ? { b_value_frame_note: plan.frameNote } : {}),
+      }
     : {
         adc_source: 'computed',
         b_value_high: plan.bHigh,
