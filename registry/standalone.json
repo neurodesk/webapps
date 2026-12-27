@@ -5022,6 +5022,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "gliomoda-webapp",
+          "label": "GlioMODA"
+        },
         "pride": {
           "packageId": "gliomoda",
           "label": "GlioMODA Glioma",
@@ -6055,6 +6059,10 @@
         }
       ],
       "scanners": {
+        "openrecon": {
+          "recipe": "aurora",
+          "label": "AURORA"
+        },
         "pride": {
           "packageId": "aurora",
           "label": "AURORA Metastases",

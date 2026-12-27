@@ -24,6 +24,10 @@
           "recipe": "asl-perfusion",
           "label": "ASLPerfusion"
         },
+        "aurora": {
+          "recipe": "aurora",
+          "label": "AURORA"
+        },
         "b1-b0-mapping": {
           "recipe": "b1-b0-mapping",
           "label": "B1+ & B0 Field Mapping"
@@ -111,6 +115,10 @@
         "elastix": {
           "recipe": "elastix-webapp",
           "label": "elastix"
+        },
+        "gliomoda": {
+          "recipe": "gliomoda-webapp",
+          "label": "GlioMODA"
         },
         "greedy": {
           "recipe": "greedy",
