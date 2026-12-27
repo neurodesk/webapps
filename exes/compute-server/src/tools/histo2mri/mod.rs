@@ -18,6 +18,8 @@ use super::{
 /// `apps/histo2mri/src/remote-spec.js`.
 pub const IMAGE: &str =
     "vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a";
+/// Python interpreter inside [`IMAGE`] used to verify `torch.cuda.is_available()`.
+pub const PYTHON: &str = "/opt/histo2mri/venv/bin/python";
 /// histo2mri release inside [`IMAGE`].
 pub const VERSION: &str = "0.2.0";
 /// Accepted commands.

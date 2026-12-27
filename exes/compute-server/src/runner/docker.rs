@@ -1,15 +1,271 @@
 //! `docker run` runner.
 
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::cuda_cache;
-use super::process::{run_process, KillStrategy};
-use super::{RunContext, RunFuture, RunOutcome, RunRequest, Runner};
+use super::process::{run_process, KillStrategy, LateContainerCleanup};
+use super::{Recovery, RunContext, RunFuture, RunOutcome, RunRequest, Runner};
 use crate::config::RunnerKind;
 use crate::detect;
 use crate::tools::ToolPaths;
+
+/// File in `<data-dir>` holding exact container names of not-found
+/// cancellations whose late-created container may still arrive across restarts.
+const LATE_CLEANUP_FILE: &str = "docker-late-cleanup.json";
+
+/// Hard upper bound on persisted pending late-container names per data dir.
+const MAX_PENDING_LATE_CONTAINERS: usize = 64;
+
+/// How long a not-found-cancelled container name remains eligible for
+/// background re-watching after a restart if Docker does not list it yet.
+const LATE_CLEANUP_TTL: Duration = Duration::from_secs(120);
+
+/// Maximum clean restart checks (container still absent) while within TTL.
+const MAX_RESTART_CHECKS: u32 = 3;
+
+/// Maximum consecutive failed Docker checks on restart before dropping an entry.
+const MAX_FAILED_RESTART_CHECKS: u32 = 5;
+
+/// Per-entry timeout when checking pending late containers during startup.
+const LATE_STARTUP_PER_ENTRY: Duration = Duration::from_secs(5);
+
+/// Total time budget for pending late-container checks during startup.
+const LATE_STARTUP_BUDGET: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct PendingContainer {
+    name: String,
+    recorded_at: String,
+    #[serde(default)]
+    checks: u32,
+    #[serde(default)]
+    failed_checks: u32,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct PendingCleanupFile {
+    #[serde(default)]
+    containers: Vec<PendingContainer>,
+}
+
+/// Whether `name` is an exact job container name produced by [`container_name`]
+/// with safe identifier characters (no wildcards or prefix patterns).
+fn is_valid_container_name(name: &str) -> bool {
+    let Some(id) = name.strip_prefix("neurodesk-compute-") else {
+        return false;
+    };
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn parse_rfc3339(value: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(|time| time.with_timezone(&Utc))
+}
+
+/// Durable, bounded set of exact container names tied to this server's locked
+/// `<data-dir>` for late-arrival cleanup after not-found cancellation.
+#[derive(Debug)]
+struct LateCleanup {
+    path: PathBuf,
+    lock: Mutex<()>,
+    ttl: Duration,
+}
+
+impl LateCleanup {
+    fn new(data_dir: &Path, ttl: Duration) -> Self {
+        Self {
+            path: data_dir.join(LATE_CLEANUP_FILE),
+            lock: Mutex::new(()),
+            ttl,
+        }
+    }
+
+    fn load_locked(&self) -> PendingCleanupFile {
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return PendingCleanupFile::default();
+            }
+            Err(error) => {
+                tracing::warn!(
+                    path = %self.path.display(),
+                    %error,
+                    "could not read late container cleanup state"
+                );
+                return PendingCleanupFile::default();
+            }
+        };
+        let parsed: PendingCleanupFile = match serde_json::from_slice(&bytes) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                tracing::warn!(
+                    path = %self.path.display(),
+                    %error,
+                    "could not parse late container cleanup state"
+                );
+                return PendingCleanupFile::default();
+            }
+        };
+        let mut containers: Vec<PendingContainer> = Vec::new();
+        for entry in parsed.containers {
+            if !is_valid_container_name(&entry.name) {
+                continue;
+            }
+            containers.retain(|existing| existing.name != entry.name);
+            containers.push(entry);
+        }
+        if containers.len() > MAX_PENDING_LATE_CONTAINERS {
+            let excess = containers.len() - MAX_PENDING_LATE_CONTAINERS;
+            containers.drain(0..excess);
+        }
+        PendingCleanupFile { containers }
+    }
+
+    fn save_locked(&self, file: &PendingCleanupFile) -> io::Result<()> {
+        if file.containers.is_empty() {
+            match std::fs::remove_file(&self.path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error),
+            }
+        } else {
+            crate::durable::write(&self.path, file)
+        }
+    }
+
+    fn recover_all(&self, program: &str, per_entry: Duration, budget: Duration) -> Vec<String> {
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.path.exists() {
+            return Vec::new();
+        }
+        let file = self.load_locked();
+        if file.containers.is_empty() {
+            let _ = self.save_locked(&file);
+            return Vec::new();
+        }
+        let now = Utc::now();
+        let deadline = Instant::now() + budget;
+        let mut remaining = Vec::new();
+        let mut to_watch = Vec::new();
+        let mut stop_checking = false;
+        for mut entry in file.containers {
+            if stop_checking {
+                to_watch.push(entry.name.clone());
+                remaining.push(entry);
+                continue;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                stop_checking = true;
+                to_watch.push(entry.name.clone());
+                remaining.push(entry);
+                continue;
+            }
+            let limit = per_entry.min(left);
+            match super::process::remove_container_blocking(program, &entry.name, limit) {
+                Ok(true) => {
+                    tracing::info!(
+                        container = %entry.name,
+                        "removed late Docker container during startup recovery"
+                    );
+                }
+                Ok(false) => {
+                    entry.checks = entry.checks.saturating_add(1);
+                    entry.failed_checks = 0;
+                    let fresh = parse_rfc3339(&entry.recorded_at).is_some_and(|at| {
+                        match (now - at).to_std() {
+                            Ok(age) => age < self.ttl,
+                            Err(_) => true,
+                        }
+                    });
+                    if fresh && entry.checks < MAX_RESTART_CHECKS {
+                        to_watch.push(entry.name.clone());
+                        remaining.push(entry);
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        container = %entry.name,
+                        %error,
+                        "could not check late Docker container during startup recovery"
+                    );
+                    stop_checking = true;
+                    entry.failed_checks = entry.failed_checks.saturating_add(1);
+                    if entry.failed_checks < MAX_FAILED_RESTART_CHECKS {
+                        if error.kind() != io::ErrorKind::NotFound {
+                            to_watch.push(entry.name.clone());
+                        }
+                        remaining.push(entry);
+                    }
+                }
+            }
+        }
+        if let Err(error) = self.save_locked(&PendingCleanupFile {
+            containers: remaining,
+        }) {
+            tracing::warn!(
+                path = %self.path.display(),
+                %error,
+                "could not persist updated late container cleanup state"
+            );
+        }
+        to_watch
+    }
+}
+
+impl LateContainerCleanup for LateCleanup {
+    fn record(&self, name: &str) -> io::Result<()> {
+        if !is_valid_container_name(name) {
+            return Ok(());
+        }
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut file = self.load_locked();
+        file.containers.retain(|entry| entry.name != name);
+        file.containers.push(PendingContainer {
+            name: name.to_string(),
+            recorded_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+            checks: 0,
+            failed_checks: 0,
+        });
+        if file.containers.len() > MAX_PENDING_LATE_CONTAINERS {
+            let excess = file.containers.len() - MAX_PENDING_LATE_CONTAINERS;
+            file.containers.drain(0..excess);
+        }
+        self.save_locked(&file)
+    }
+
+    fn clear(&self, name: &str) {
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.path.exists() {
+            return;
+        }
+        let mut file = self.load_locked();
+        let before = file.containers.len();
+        file.containers.retain(|entry| entry.name != name);
+        if file.containers.len() != before {
+            if let Err(error) = self.save_locked(&file) {
+                tracing::warn!(
+                    path = %self.path.display(),
+                    container = %name,
+                    %error,
+                    "could not clear late container cleanup entry"
+                );
+            }
+        }
+    }
+}
 
 /// Runs the tool inside the pinned docker image.
 #[derive(Debug, Clone)]
@@ -18,6 +274,37 @@ pub struct DockerRunner {
     pub image: String,
     /// Server data directory, holding the per-image CUDA JIT cache.
     pub data_dir: PathBuf,
+    program: String,
+    removal_limit: Duration,
+    late: Arc<LateCleanup>,
+    pending_watch: Arc<Mutex<Vec<String>>>,
+}
+
+impl DockerRunner {
+    /// Creates a Docker runner using `docker` on `PATH` and standard timings.
+    pub fn new(image: String, data_dir: PathBuf) -> Self {
+        let late = Arc::new(LateCleanup::new(&data_dir, LATE_CLEANUP_TTL));
+        Self {
+            image,
+            data_dir,
+            program: "docker".to_string(),
+            removal_limit: super::process::REMOVAL,
+            late,
+            pending_watch: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Overrides the `docker` executable path (for tests).
+    pub fn with_program(mut self, program: impl Into<String>) -> Self {
+        self.program = program.into();
+        self
+    }
+
+    /// Overrides the container-removal timeout (for tests).
+    pub fn with_removal_limit(mut self, limit: Duration) -> Self {
+        self.removal_limit = limit;
+        self
+    }
 }
 
 /// Name of the container for a job, so that cancellation can remove it.
@@ -115,9 +402,12 @@ impl Runner for DockerRunner {
     fn run(&self, request: RunRequest, mut context: RunContext) -> RunFuture {
         let image = self.image.clone();
         let data_dir = self.data_dir.clone();
+        let program = self.program.clone();
         let kill = KillStrategy::RemoveContainer {
             name: container_name(&request.job_id),
-            limit: super::process::REMOVAL,
+            limit: self.removal_limit,
+            stop: context.detach.clone(),
+            late: Some(Arc::clone(&self.late) as Arc<dyn LateContainerCleanup>),
         };
         Box::pin(async move {
             let effective_image = request.image.unwrap_or(&image).to_string();
@@ -137,9 +427,17 @@ impl Runner for DockerRunner {
                 }
                 errors
             });
-            let outcome = run_process("docker", &args, context, kill).await;
+            let outcome = run_process(&program, &args, context, kill).await;
             let errors = errors.await.unwrap_or_default();
             let result = match outcome {
+                Ok(RunOutcome::TerminationUnconfirmed(reason)) => {
+                    let message = if errors.is_empty() {
+                        reason
+                    } else {
+                        format!("{}; {reason}", detect::said(&errors))
+                    };
+                    Ok(RunOutcome::TerminationUnconfirmed(message))
+                }
                 Ok(outcome) => Ok(explain(outcome, request.gpu, &errors)),
                 Err(error) if errors.is_empty() => Err(error),
                 Err(error) => Err(std::io::Error::other(format!(
@@ -148,10 +446,65 @@ impl Runner for DockerRunner {
                 ))),
             };
             if let Some(cache) = cache {
-                cache.finish(&result).await;
+                if !matches!(result, Ok(RunOutcome::TerminationUnconfirmed(_))) {
+                    cache.finish(&result).await;
+                }
             }
             result
         })
+    }
+
+    fn recover(&self, job_id: &str, _submitted: bool) -> io::Result<Recovery> {
+        let name = container_name(job_id);
+        if super::process::remove_container_blocking(&self.program, &name, self.removal_limit)? {
+            self.late.clear(&name);
+        }
+        Ok(Recovery::Interrupted)
+    }
+
+    fn recover_cancelled(&self, job_id: &str) -> io::Result<()> {
+        let name = container_name(job_id);
+        if super::process::remove_container_blocking(&self.program, &name, self.removal_limit)? {
+            self.late.clear(&name);
+        } else {
+            // The previous process may have stopped before it could persist
+            // a watch. An empty listing does not rule out a pending create.
+            self.late.record(&name)?;
+        }
+        Ok(())
+    }
+
+    fn recover_pending(&self) -> io::Result<()> {
+        let per_entry = self.removal_limit.min(LATE_STARTUP_PER_ENTRY);
+        let budget = self.removal_limit.min(LATE_STARTUP_BUDGET);
+        let watch = self.late.recover_all(&self.program, per_entry, budget);
+        let mut pending = self
+            .pending_watch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *pending = watch;
+        Ok(())
+    }
+
+    fn start_pending_cleanup(&self, stop: CancellationToken) {
+        let names = {
+            let mut pending = self
+                .pending_watch
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            std::mem::take(&mut *pending)
+        };
+        for name in names {
+            let program = self.program.clone();
+            let late: Arc<dyn LateContainerCleanup> = self.late.clone();
+            let stop = stop.clone();
+            tokio::spawn(super::process::remove_late_container(
+                program,
+                name,
+                Some(late),
+                stop,
+            ));
+        }
     }
 }
 
@@ -247,5 +600,54 @@ mod tests {
             explain(RunOutcome::Exited(125), true, ""),
             RunOutcome::Exited(125)
         );
+    }
+
+    #[test]
+    fn validates_exact_job_container_names_and_rejects_prefixes_or_patterns() {
+        assert!(is_valid_container_name(
+            "neurodesk-compute-0123456789abcdef0123456789abcdef"
+        ));
+        assert!(!is_valid_container_name("neurodesk-compute-gpu-123"));
+        for invalid in [
+            "",
+            "neurodesk-compute-",
+            "neurodesk-compute-.*",
+            "neurodesk-compute-a|b",
+            "neurodesk-compute-a/b",
+            "neurodesk-compute-a b",
+            "other-1234",
+            &format!("neurodesk-compute-{}", "a".repeat(129)),
+        ] {
+            assert!(
+                !is_valid_container_name(invalid),
+                "expected invalid name: {invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn late_cleanup_store_bounds_entries_deduplicates_and_removes_file_when_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = LateCleanup::new(dir.path(), LATE_CLEANUP_TTL);
+        for index in 0..(MAX_PENDING_LATE_CONTAINERS + 6) {
+            store
+                .record(&container_name(&format!("{index:032x}")))
+                .unwrap();
+        }
+        // Recording an existing name deduplicates without growing the list.
+        let newest = container_name(&format!("{:032x}", MAX_PENDING_LATE_CONTAINERS + 5));
+        store.record(&newest).unwrap();
+        let loaded = store.load_locked();
+        assert_eq!(loaded.containers.len(), MAX_PENDING_LATE_CONTAINERS);
+        assert_eq!(
+            loaded.containers.first().unwrap().name,
+            container_name(&format!("{:032x}", 6))
+        );
+        assert_eq!(loaded.containers.last().unwrap().name, newest);
+
+        for entry in &loaded.containers {
+            store.clear(&entry.name);
+        }
+        assert!(!dir.path().join(LATE_CLEANUP_FILE).exists());
     }
 }
