@@ -327,8 +327,10 @@ the result files the browser asks for leave it.
   `sbatch` as `nd-<job id>` with `--no-requeue`. The batch script
   (`<Type>/jobNNN/job.sbatch`) starts the configured `apptainer` through
   `env -i`, keeping only `PATH`, `HOME`, `USER`, `LANG` and
-  `CUDA_VISIBLE_DEVICES`, with `exec --containall --no-mount hostfs,bind-paths`
-  and node-local scratch as `--workdir`. The container sees the project, the
+  `CUDA_VISIBLE_DEVICES`. It sets `APPTAINER_TMPDIR` to the same private directory
+  as `--workdir` and runs `exec --containall --no-mount hostfs,bind-paths`.
+  It ignores inherited `APPTAINER_*` and `SINGULARITY_*` settings, including
+  bind overrides and `APPTAINER_USERNS`. The container sees the project, the
   data roots, the image and, for GPU profiles, the GPU driver (`--nv`).
   `run.out` and `run.err` in the job directory are the job's log. Jobs outlive
   the server: stopping it leaves them to Slurm, and the next start re-attaches
@@ -355,8 +357,18 @@ the result files the browser asks for leave it.
 
 Every `relion` command needs a default profile when there is more than one
 profile; the server refuses to start otherwise, because the app's "Server
-default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the compute node; each
-job uses and removes `<scratch>/nd-<job id>`. A profile may set `gres` (for
+default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the
+compute node. Each job creates a private `<scratch>/nd-<job id>.XXXXXX`
+directory (mode 0700) and attempts to remove it on exit. Prefer scratch
+that Slurm cleans up after each job. A hard kill of the batch shell bypasses
+its cleanup trap.
+
+When Apptainer cannot mount the SIF directly, it may unpack the whole image
+on each launch. Budget roughly four times the SIF size in scratch per
+concurrent job for extraction, in addition to the tool's working files.
+Actual requirements depend on the image and site configuration.
+
+A profile may set `gres` (for
 example `"gpu:a100:4"`) in place of the default `gpu:<gpus>`. The data
 directory, data roots, image and `apptainer` paths may contain only letters,
 digits and `/ . _ + - @ ~ =`, because they are written into `#SBATCH` lines and
@@ -515,7 +527,11 @@ This uses the server's loopback address directly. Skip the SSH tunnel.
    node runs the image, reads every data root, writes the projects directory
    and `/tmp`, sees the allocated GPUs, and keeps out a canary directory named
    by `APPTAINER_BIND`, `APPTAINER_MOUNT` and `SINGULARITY_BIND` as well as the
-   server's data directory. A failed probe keeps its files and prints where.
+   server's data directory. Both `check-slurm` and the `cryo-em` quick start warn
+   when Apptainer logs that it has started unpacking a temporary sandbox.
+   This warning does not fail the probe or guarantee space for concurrent
+   jobs. A failed probe keeps its logs, prints their location and suggests
+   where to check space if the node reports a full disk.
 3. Start the server on loopback with the built app:
 
    ```sh

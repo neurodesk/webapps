@@ -80,6 +80,12 @@ pub enum RunnerEvent {
         /// Why it waits (`Priority`).
         reason: Option<String>,
     },
+    /// The scheduler finished tracking the job. Commit this state together
+    /// with the tool outcome after draining the log and collecting outputs.
+    SchedulerEnded {
+        /// Terminal state reported by the scheduler.
+        state: String,
+    },
     /// The tool started executing.
     Running {
         /// Scheduler state string, `None` for local runners.

@@ -189,7 +189,7 @@ impl Shared {
         };
         let mut tail = Tail::new(&project.project_dir, &project.directory);
         let tracked = self.track(&id, &mut tail, &context).await;
-        let outcome = match tracked {
+        let outcome = match &tracked {
             Tracked::Detached => RunOutcome::Detached,
             Tracked::Lost => RunOutcome::Failed {
                 code: "scheduler-lost",
@@ -198,9 +198,16 @@ impl Shared {
                     self.timings().retry_window.as_secs()
                 ),
             },
-            Tracked::Ended(state) => self.conclude(&id, &state, &job_dir, &context).await,
+            Tracked::Ended(state) => self.conclude(&id, state, &job_dir, &context).await,
         };
         tail.forward(&context.lines, true).await;
+        if let Tracked::Ended(ended) = tracked {
+            if !matches!(outcome, RunOutcome::Detached) {
+                context
+                    .status
+                    .report(RunnerEvent::SchedulerEnded { state: ended.state })?;
+            }
+        }
         Ok(outcome)
     }
 
