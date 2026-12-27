@@ -187,51 +187,7 @@ export function prependUniqueHeader(headers, preferred = 'row_id', fallback = '_
   return { name, headers: [name, ...headers] };
 }
 
-/**
- * Inspect data row widths relative to `headers` to detect R `write.table(..., row.names=TRUE)`
- * layouts where the header omits the row-name column.
- *
- * Returns `{ isRStyle, counts }`. If `validateShift` is provided, `isRStyle` is true only
- * when `validateShift(headers, sampleRows)` also confirms the shifted alignment is valid.
- */
-export function detectRStyleHeader(headers, sampleRows, { probeLimit = 50, validateShift = null } = {}) {
-  const counts = {
-    probed: 0,
-    exact: 0,
-    extraNonEmpty: 0,
-    extraTrailingEmpty: 0,
-    short: 0,
-    wideOther: 0,
-  };
-  if (!headers || headers.length < 1 || !sampleRows || sampleRows.length === 0) {
-    return { isRStyle: false, counts };
-  }
-  const limit = Math.min(sampleRows.length, probeLimit);
-  for (let r = 0; r < limit; r++) {
-    const row = sampleRows[r];
-    if (!row || row.length === 0) continue;
-    counts.probed += 1;
-    if (row.length === headers.length) {
-      counts.exact += 1;
-    } else if (row.length === headers.length + 1) {
-      if (String(row[row.length - 1] ?? '').trim() !== '') counts.extraNonEmpty += 1;
-      else counts.extraTrailingEmpty += 1;
-    } else if (row.length < headers.length) {
-      counts.short += 1;
-    } else {
-      counts.wideOther += 1;
-    }
-  }
-  let isRStyle = counts.probed > 0
-    && counts.extraNonEmpty > 0
-    && counts.exact === 0
-    && counts.short === 0
-    && counts.wideOther === 0;
-  if (isRStyle && typeof validateShift === 'function') {
-    isRStyle = Boolean(validateShift(headers, sampleRows.slice(0, limit)));
-  }
-  return { isRStyle, counts };
-}
+export { detectRStyleHeader } from './io.js';
 
 function valuesLookLikeGenomicCoordinates(probedRows, startColIdx, endColIdx, decimalComma) {
   let pairs = 0;

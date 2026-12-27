@@ -755,6 +755,7 @@ function parseEmbeddingsTable(text, {
   }
   return {
     headers,
+    rStyleShifted,
     idIdx,
     xIdx,
     yIdx,
@@ -1902,12 +1903,9 @@ export async function analyzeSpatialDataset({
     const lines = coordsText.split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
     const sep = detectSep(lines[0]);
     const decimalComma = sep === ';';
-    let headers = splitDelimited(lines[0], sep);
-    if (detectRStyleShift(lines, sep, headers)) {
-      const rowHeader = headers.some((h) => h.toLowerCase() === 'id') ? '_row_id' : 'id';
-      headers = [rowHeader, ...headers];
-    }
+    const { headers, rStyleShifted } = coordsParsed;
     const skipCols = new Set([
+      rStyleShifted ? 0 : -1,
       coordsParsed.idIdx,
       coordsParsed.xIdx,
       coordsParsed.yIdx,
