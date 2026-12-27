@@ -889,7 +889,9 @@ const EXPLICIT_LONG_VRS = new Set(['OB', 'OD', 'OF', 'OL', 'OV', 'OW', 'SQ', 'SV
 const ASCII_DECODER = new TextDecoder('latin1');
 
 function readDicomAscii(u8, start, length) {
-  return ASCII_DECODER.decode(u8.subarray(start, start + length)).replace(/\0+$/, '').trim();
+  let end = start + length;
+  while (end > start && u8[end - 1] === 0) end--;
+  return ASCII_DECODER.decode(u8.subarray(start, end)).trim();
 }
 
 function scanDicomDatasetForBValues(u8, view, startOffset, endOffset, explicitVr, state, depth = 0) {
