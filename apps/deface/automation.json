@@ -52,6 +52,16 @@
       "scanner": {
         "displayName": "Deface",
         "description": "Automated structural head MRI defacing",
+        "optionOverrides": {
+          "method": {
+            "enum": [
+              "allineate",
+              "allineate_hel",
+              "mindgrab",
+              "mindgrab8"
+            ]
+          }
+        },
         "selfCheck": {
           "args": [
             "self-check"

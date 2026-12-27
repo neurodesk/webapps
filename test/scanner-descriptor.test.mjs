@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { deflateRawSync, gzipSync } from 'node:zlib';
+import { METHODS } from '../packages/deface/src/pipeline.js';
 import { loadAppContract } from '../scripts/lib/app-automation.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import {
@@ -118,6 +119,27 @@ test('all 61 scanner apps parse through automation.json and produce valid scanne
       }
     }
   }
+});
+
+test('Deface scanner builders offer only methods that preserve the input grid', async () => {
+  const { version } = JSON.parse(await readFile(join(repoRoot, 'apps/deface/package.json'), 'utf8'));
+  const contract = await loadAppContract({ id: 'deface' }, version);
+  const methods = contract.operations.deface.parameters.method.enum;
+  assert.deepEqual(methods, Object.keys(METHODS));
+  const descriptor = buildScannerDescriptor({ contract, version, target: 'linux-x64', executable: 'deface' });
+  const method = descriptor.options.find((option) => option.name === 'method');
+  assert.deepEqual(method.enum, methods.filter((name) => !METHODS[name].robustfov));
+  assert.equal(method.default, 'allineate');
+  const run = { inputs: { image: '/in/head.nii' }, outputDir: '/out', reportPath: '/out/report.json' };
+  assert.ok(expandScannerCommand(descriptor, run).includes(method.default));
+  const python = execFileSync('python3', ['-c', `
+import json, pathlib, sys
+sys.path.insert(0, 'scripts/lib')
+from scanner_descriptor import build_scanner_descriptor_from_repo
+print(json.dumps(build_scanner_descriptor_from_repo(
+    pathlib.Path('.'), app_id='deface', version=sys.argv[1], target='linux-x64', executable='deface')))
+`, version], { cwd: repoRoot, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(python), descriptor);
 });
 
 test('scanner descriptor validator enforces closed placeholder grammar and safe paths', async () => {
