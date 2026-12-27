@@ -147,8 +147,8 @@ export function createMrsiViewer(host, {
     selectedRep: 0,
     previewSpectrum: null,
     // Spectral-point / ppm-band map ("From spectra")
-    spectralMap: null, // { kind, values, min, max, descrip, bandPpm?, pointPpm? }
-    spectralMapRequest: null, // { kind, bandPpm?, pointPpm? } retained across rapid coil/rep changes
+    spectralMap: null, // Completed map and the request that produced it.
+    spectralMapRequest: null, // Latest request, retained across rapid coil/rep changes.
     spectralBaseline: false,
     spectralLog: false,
     // ROI mask state
@@ -1224,17 +1224,14 @@ export function createMrsiViewer(host, {
   // -------------------------------------------------------------------------
 
   function handleSelectionChangeForSpectralMap() {
-    bandAbort?.abort();
-    bandAbort = null;
-    const activeSpectral = state.metabolite === "__spectral__";
     const req = state.spectralMapRequest;
-    state.spectralMap = null;
-    spectralActions.hidden = true;
-    if (activeSpectral && req) {
+    if (!req) return;
+    if (state.metabolite === "__spectral__") {
+      state.spectralMap = null;
+      spectralActions.hidden = true;
       void buildSpectralMap(req.kind, req, { selectOnFinish: false });
-    } else if (req) {
-      state.spectralMapRequest = null;
-      populateMapChoices();
+    } else {
+      clearSpectralMap();
     }
   }
 
@@ -1242,7 +1239,6 @@ export function createMrsiViewer(host, {
     bandAbort?.abort();
     const ctrl = new AbortController();
     bandAbort = ctrl;
-    state.spectralMapRequest = { kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null };
     const myStudy = studyToken;
     const activeCube = state.lazyCube;
     const activeResult = state.result;
@@ -1255,7 +1251,10 @@ export function createMrsiViewer(host, {
     let b0OffsetPpm = null;
     let b0Skipped = 0;
     let b0Matched = 0;
-    if (state.b0Map && cx.b0Enabled && geom?.affine && !geom.synthetic) {
+    const usesB0 = Boolean(state.b0Map && cx.b0Enabled && geom?.affine && !geom.synthetic);
+    const request = { kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null, usesB0 };
+    state.spectralMapRequest = request;
+    if (usesB0) {
       const [nx, ny, nz] = dims;
       b0OffsetPpm = new Float32Array(nx * ny * nz);
       for (let z = 0; z < nz; z += 1) {
@@ -1322,7 +1321,7 @@ export function createMrsiViewer(host, {
         signal: ctrl.signal,
       });
       if (ctrl.signal.aborted || myStudy !== studyToken) return;
-      state.spectralMap = { ...res, kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null };
+      state.spectralMap = { ...res, ...request };
       spectralActions.hidden = false;
       const keepActive = selectOnFinish || state.metabolite === "__spectral__";
       const prevSelection = state.metabolite;
@@ -1341,13 +1340,14 @@ export function createMrsiViewer(host, {
       const skipNote = b0OffsetPpm && b0Skipped > 0 ? ` (${b0Skipped}/${b0Matched + b0Skipped} voxels outside B0 map, uncorrected)` : "";
       onStatus(`Spectral map ready: ${res.descrip}${skipNote}`);
     } catch (err) {
-      if (err.name !== "AbortError" && myStudy === studyToken) {
-        if (bandAbort === ctrl) {
-          populateMapChoices();
-          drawMap();
-        }
+      if (err.name !== "AbortError" && myStudy === studyToken && bandAbort === ctrl) {
+        populateMapChoices();
+        drawMap();
         onStatus(`Spectral map failed: ${err.message}`, true);
       }
+    } finally {
+      // A superseded read can finish after its replacement has started.
+      if (bandAbort === ctrl) bandAbort = null;
     }
   }
 
@@ -1638,14 +1638,29 @@ export function createMrsiViewer(host, {
     const slug = state.spectralMap.descrip.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
     downloadFile(new File([nii], `${slug || "spectral_map"}.nii`));
   });
-  clearSpectralBtn.addEventListener("click", () => {
-    bandAbort?.abort();
-    bandAbort = null;
+  function spectralMapUsesB0() {
+    // A corrected map stays exportable while a new, uncorrected request loads.
+    return state.spectralMap?.usesB0 || state.spectralMapRequest?.usesB0;
+  }
+
+  function clearSpectralMap() {
+    if (bandAbort) {
+      bandAbort.abort();
+      bandAbort = null;
+      onStatus("Spectral map cancelled");
+    } else if (state.spectralMap) {
+      onStatus("Spectral map cleared");
+    }
     state.spectralMap = null;
     state.spectralMapRequest = null;
     spectralActions.hidden = true;
     inspector.setBand(null);
+    if (state.metabolite === "__spectral__") state.metabolite = "";
     populateMapChoices();
+  }
+
+  clearSpectralBtn.addEventListener("click", () => {
+    clearSpectralMap();
     drawMap();
   });
 
@@ -1749,13 +1764,6 @@ export function createMrsiViewer(host, {
       referenceGeometry: state.referenceGeometry,
       indexBase: idxBase,
     });
-    bandAbort?.abort();
-    bandAbort = null;
-    state.spectralMap = null;
-    state.spectralMapRequest = null;
-    spectralActions.hidden = true;
-    inspector.setBand(null);
-    if (state.metabolite === "__spectral__") state.metabolite = "";
     state.result = rebuilt;
     if (state.grid) {
       state.grid.dims = rebuilt.dims;
@@ -1776,7 +1784,7 @@ export function createMrsiViewer(host, {
     reslicedAnatCache = null;
     nvLoadedKey = null;
     refreshGeometryCapabilities();
-    populateMapChoices();
+    clearSpectralMap();
     if (state.roiMask) void recomputeRoi();
     if (state.b0Map) {
       const cov = auditB0Coverage(state.b0Map);
@@ -1830,16 +1838,7 @@ export function createMrsiViewer(host, {
         if (state.grid) state.grid.geometry = nextGeom;
         reslicedAnatCache = null;
         nvLoadedKey = null;
-        if (state.b0Map && state.spectralMap) {
-          bandAbort?.abort();
-          bandAbort = null;
-          state.spectralMap = null;
-          state.spectralMapRequest = null;
-          spectralActions.hidden = true;
-          inspector.setBand(null);
-          if (state.metabolite === "__spectral__") state.metabolite = "";
-          populateMapChoices();
-        }
+        if (spectralMapUsesB0()) clearSpectralMap();
         refreshGeometryCapabilities();
         if (state.roiMask) void recomputeRoi();
         if (state.b0Map) {
@@ -1866,6 +1865,7 @@ export function createMrsiViewer(host, {
     state.roiMembers = [];
     state.roiMode = false;
     state.roiMeanSpectrum = null;
+    if (spectralMapUsesB0() && !state.result?._coordEntries) clearSpectralMap();
     state.b0Map = null;
     tissueRoiField.sel.value = "";
     roiLblField.wrap.hidden = true;
@@ -1892,6 +1892,14 @@ export function createMrsiViewer(host, {
   });
 
   // B0 map & Lazy preload listeners
+  function replaceB0Map(map) {
+    state.b0Map = map;
+    if (spectralMapUsesB0()) {
+      clearSpectralMap();
+      drawMap();
+    }
+  }
+
   b0Input.addEventListener("change", async () => {
     const file = b0Input.files?.[0];
     b0Input.value = "";
@@ -1907,7 +1915,7 @@ export function createMrsiViewer(host, {
       if (myStudy !== studyToken || myLoad !== b0LoadGen) return;
       const vol = loadNiftiScalarVolume(bytes, file.name);
       vol._invAffine = invertAffine4(vol.affine);
-      state.b0Map = vol;
+      replaceB0Map(vol);
       clearB0Btn.hidden = false;
       const cov = auditB0Coverage(vol);
       const skipTxt = cov.skipped > 0 ? ` (${cov.skipped} skipped — uncorrected)` : "";
@@ -1925,7 +1933,7 @@ export function createMrsiViewer(host, {
   });
   clearB0Btn.addEventListener("click", async () => {
     b0LoadGen += 1;
-    state.b0Map = null;
+    replaceB0Map(null);
     clearB0Btn.hidden = true;
     b0Info.textContent = "";
     if (state.roiMembers.length > 0) {

@@ -6,6 +6,7 @@ use ndarray::Array3;
 
 use crate::correct::{t1b1_correct, t1b1_correct_with_b1map};
 use crate::filt::gaussian_filter3;
+use crate::input::normalize_uni;
 use crate::interp::np_interp_vec;
 use crate::mask::{brain_mask, percentile};
 use crate::model::{sa2rage_lookuptable, t1_from_uni, Mp2rageParams, Sa2rageParams};
@@ -63,9 +64,9 @@ fn isclose_4000(t: f64) -> bool {
     (t - 4000.0).abs() <= 2.0 + 1e-5 * 4000.0
 }
 
-fn uncorrected_t1_ms(uni: &Array3<f64>, mp: &Mp2rageParams, mask: &Array3<bool>) -> Array3<f64> {
+fn uncorrected_t1_ms(uni: &Array3<f64>, mp: &Mp2rageParams, mask: &Array3<bool>) -> Result<Array3<f64>, String> {
     let flat: Vec<f64> = uni.iter().copied().collect();
-    let t1 = t1_from_uni(&flat, mp);
+    let t1 = t1_from_uni(&flat, mp)?;
     let mut out = Array3::from_shape_vec(uni.dim(), t1).unwrap();
     out.mapv_inplace(|v| v * 1000.0);
     for (idx, &m) in mask.indexed_iter() {
@@ -73,7 +74,7 @@ fn uncorrected_t1_ms(uni: &Array3<f64>, mp: &Mp2rageParams, mask: &Array3<bool>)
             out[idx] = 0.0;
         }
     }
-    out
+    Ok(out)
 }
 
 /// SA2RAGE B1 source (port of the `b1_mode == 'sa2rage'` branch).
@@ -87,10 +88,14 @@ pub fn run_sa2rage(
     mp: &Mp2rageParams,
     sa: &Sa2rageParams,
     fallback_uncorrected: bool,
-) -> Outputs {
+) -> Result<Outputs, String> {
+    mp.validate()?;
+    sa.validate()?;
+    let normalized = normalize_uni(uni)?;
+    let uni = normalized.as_ref();
     let dim = uni.dim();
     let mask = input_mask(uni, inv2);
-    let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask);
+    let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask)?;
 
     // SA2RAGE ratio -> B1 lookup (sorted by intensity for np.interp)
     let (b1v, iv) = sa2rage_lookuptable(sa.tr, sa.tis, sa.flip, sa.nz, sa.flash_tr, sa.average_t1);
@@ -156,7 +161,7 @@ pub fn run_sa2rage(
         }
     }
 
-    let res = t1b1_correct(uni, &ratio_mp, mp, sa, &mask, 3);
+    let res = t1b1_correct(uni, &ratio_mp, mp, sa, &mask, 3)?;
     let mut t1_corr = res.t1_ms;
     let b1c = res.b1;
     for (idx, &m) in mask.indexed_iter() {
@@ -169,7 +174,7 @@ pub fn run_sa2rage(
     }
     let b1 = b1_out.mapv(|v| if v.is_nan() { 0.0 } else { v });
 
-    Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask }
+    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask })
 }
 
 /// Direct B1-map source (port of the `b1_mode == 'b1map'` branch).
@@ -186,10 +191,13 @@ pub fn run_b1map(
     mp: &Mp2rageParams,
     extend_fov: bool,
     fallback_uncorrected: bool,
-) -> Outputs {
+) -> Result<Outputs, String> {
+    mp.validate()?;
+    let normalized = normalize_uni(uni)?;
+    let uni = normalized.as_ref();
     let dim = uni.dim();
     let mask = input_mask(uni, inv2);
-    let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask);
+    let t1_uncorr = uncorrected_t1_ms(uni, mp, &mask)?;
 
     // to relative B1
     let rel = b1_map.mapv(|v| match kind {
@@ -213,7 +221,7 @@ pub fn run_b1map(
     }
 
     let b1_in = b1_grid.mapv(|v| if v.is_nan() { 0.0 } else { v });
-    let res = t1b1_correct_with_b1map(uni, &b1_in, mp, &mask);
+    let res = t1b1_correct_with_b1map(uni, &b1_in, mp, &mask)?;
     let mut t1_corr = res.t1_ms;
     for (idx, &m) in mask.indexed_iter() {
         if !m {
@@ -232,5 +240,5 @@ pub fn run_b1map(
             b1[idx] = 0.0;
         }
     }
-    Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask }
+    Ok(Outputs { t1_corr, b1, t1_uncorr, uni_corr: res.uni_corr, mask })
 }

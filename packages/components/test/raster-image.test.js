@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { decodeRasterImage, orientedRasterDimensions, probeRasterImage, readExifOrientation } from '../src/file-io/raster-image.js';
 import { InputTooLargeError } from '../src/file-io/input-limits.js';
 
-function png(width, height, colourType = 2, bitDepth = 8) {
+function png(width, height, colourType = 2, bitDepth = 8, exif = null) {
   const chunk = (type, data) => {
     const out = Buffer.alloc(12 + data.length);
     out.writeUInt32BE(data.length, 0);
@@ -18,7 +18,13 @@ function png(width, height, colourType = 2, bitDepth = 8) {
   ihdr[8] = bitDepth;
   ihdr[9] = colourType;
   const rows = Buffer.alloc(height * (1 + width * 3));
-  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]));
+  return new Uint8Array(Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    ...(exif ? [chunk('eXIf', exif)] : []),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]));
 }
 
 // SOI, an APP1 segment larger than 64 KB, a DQT segment, then SOF2 (progressive).
@@ -59,7 +65,7 @@ test('decoding refuses an image from its header before decoding it', async () =>
   await assert.rejects(decodeRasterImage(new Blob([new Uint8Array([1, 2, 3])])), /not a PNG or JPEG/);
 });
 
-function jpegWithExif(width, height, orientation, { littleEndian = true, leadingXmp = false } = {}) {
+function exifTiff(orientation, littleEndian) {
   const tiff = Buffer.alloc(8 + 2 + 12 + 4);
   tiff.write(littleEndian ? 'II' : 'MM', 0, 'latin1');
   if (littleEndian) {
@@ -79,6 +85,11 @@ function jpegWithExif(width, height, orientation, { littleEndian = true, leading
     tiff.writeUInt32BE(1, 14);
     tiff.writeUInt16BE(orientation, 18);
   }
+  return tiff;
+}
+
+function jpegWithExif(width, height, orientation, { littleEndian = true, leadingXmp = false } = {}) {
+  const tiff = exifTiff(orientation, littleEndian);
   const exifPayload = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
   const app1 = Buffer.alloc(4 + exifPayload.length);
   app1[0] = 0xff;
@@ -111,6 +122,15 @@ function jpegWithExif(width, height, orientation, { littleEndian = true, leading
   ]));
 }
 
+test('PNG eXIf uses the TIFF orientation within its chunk only', () => {
+  for (const [orientation, little, width, height] of [[6, true, 3, 4], [8, false, 3, 4], [3, true, 4, 3]]) {
+    const bytes = png(4, 3, 2, 8, exifTiff(orientation, little));
+    assert.deepEqual(orientedRasterDimensions(probeRasterImage(bytes), bytes), { width, height, orientation });
+  }
+  assert.equal(readExifOrientation(png(4, 3)), 1);
+  assert.equal(readExifOrientation(png(4, 3, 2, 8, exifTiff(6, true).subarray(0, 20))), 1);
+});
+
 test('EXIF orientations 3, 6 and 8 are read from little- and big-endian APP1 segments and swap dimensions for 90-degree rotations', () => {
   assert.equal(readExifOrientation(jpeg(100, 80, 0)), 1);
   assert.equal(readExifOrientation(jpegWithExif(100, 80, 3, { littleEndian: true })), 3);
@@ -131,10 +151,14 @@ test('EXIF orientations 3, 6 and 8 are read from little- and big-endian APP1 seg
 test('decodeRasterImage accepts upright EXIF-rotated bitmaps and rejects mismatched sizes', async () => {
   const prevBitmap = globalThis.createImageBitmap;
   const prevCanvas = globalThis.OffscreenCanvas;
+  const prevDocument = globalThis.document;
   let seenOptions = null;
+  let transform;
+  let bitmapInput;
   let bitmapSize = { width: 3, height: 4 };
   globalThis.createImageBitmap = async (_blob, options) => {
     seenOptions = options;
+    bitmapInput = _blob;
     return { width: bitmapSize.width, height: bitmapSize.height, close() {} };
   };
   globalThis.OffscreenCanvas = class {
@@ -144,6 +168,7 @@ test('decodeRasterImage accepts upright EXIF-rotated bitmaps and rejects mismatc
     }
     getContext() {
       return {
+        setTransform(...args) { transform = args; },
         drawImage() {},
         getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
       };
@@ -156,9 +181,21 @@ test('decodeRasterImage accepts upright EXIF-rotated bitmaps and rejects mismatc
     assert.deepEqual([decoded.width, decoded.height], [3, 4]);
 
     bitmapSize = { width: 4, height: 3 };
+    const rotatedPng = await decodeRasterImage(new Blob([png(4, 3, 2, 8, exifTiff(6, true))]));
+    assert.deepEqual([rotatedPng.width, rotatedPng.height], [3, 4]);
+    assert.deepEqual(transform, [0, 1, -1, 0, 3, 0]);
+    assert.deepEqual(new Uint8Array(await bitmapInput.arrayBuffer()), png(4, 3));
+    const canvas = new OffscreenCanvas(0, 0);
+    globalThis.OffscreenCanvas = undefined;
+    globalThis.document = { createElement: () => canvas };
+    await decodeRasterImage(new Blob([png(4, 3, 2, 8, exifTiff(3, false))]));
+    assert.deepEqual([canvas.width, canvas.height], [4, 3]);
+    assert.deepEqual(transform, [-1, 0, 0, -1, 4, 3]);
     await assert.rejects(decodeRasterImage(portrait), /not 3 × 4/);
   } finally {
     globalThis.createImageBitmap = prevBitmap;
     globalThis.OffscreenCanvas = prevCanvas;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
   }
 });

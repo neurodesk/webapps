@@ -3,6 +3,7 @@ import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createConsole, createInfoDialog, createViewerToolbar } from "@neurodesk/webapp-components/ui";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
+import { fieldMapSettings } from "@neurodesk/b1-b0-mapping";
 import { APP } from "./config.js";
 import { B1B0_ROLE_LABELS, wireB1B0Companions } from "./companion-wiring.js";
 import contract from "../automation.json";
@@ -163,7 +164,15 @@ createAnalysis({
   contract,
   examples,
   inputRequirements,
-  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+  scanParameters: {
+    primary: ["nominalFlipDeg", "tr1Ms", "tr2Ms", "deltaTeMs", "fieldStrengthT"],
+    secondary: ["tr2Ms", "deltaTeMs"],
+  },
+  pairedParameters: ({ primary, secondary }) => fieldMapSettings(primary, secondary),
+  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), {
+    type: "module",
+    name: document.getElementById("mode").value,
+  }),
   toolbar: createViewerToolbar({
     views: [],
     contrast: false,

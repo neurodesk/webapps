@@ -102,7 +102,7 @@ export function parseNullableNumber(value, { decimalComma = false } = {}) {
   return Number.isFinite(num) ? num : null;
 }
 
-const ROW_ID_HEADER_RE = /^(?:gene|symbol|gene_name|gene_id|id|feature|name|ensembl|probe|snp|rsid|chr|#chr|chrom|#chrom|chromosome|sample|sample_?id|barcode|spot|cell)$/i;
+const ROW_ID_HEADER_RE = /^(?:gene|symbol|gene_name|gene_id|id|feature|names?|ensembl|probe|snp|rsid|chr|#chr|chrom|#chrom|chromosome|sample|sample_?id|barcode|spot|cell)$/i;
 const MISSING_CELL_RE = /^(?:na|nan|null|\.?)$/i;
 const CHROM_PLAUSIBLE_RE = /^(?:chr)?(?:[1-9]\d?|x|y|xy|mt|m|0?[1-9])$/i;
 
@@ -112,11 +112,17 @@ function isMissingCell(value) {
   return !trimmed || MISSING_CELL_RE.test(trimmed);
 }
 
+const VOLCANO_RAW_P = [/^(pvalue|pval|p_val|p\.value|p)$/, /^pvals$/];
+const VOLCANO_ADJUSTED_P = [
+  /^(padj|fdr|adj\.?p\.?val|adj_p_val|p_val_adj|qvalue|q_val|p_adj|bh|bonferroni)$/,
+  /^pvals_adj$/,
+];
+
 function scoreVolcanoAlignment(headers, allRows, numOpts) {
   const volc = guessVolcanoColumns(headers);
   if (volc.log2fc < 0 || volc.pvalue < 0) return null;
-  const rawP = findColumn(headers, [/^(pvalue|pval|p_val|p\.value|p)$/], -1);
-  const padj = findColumn(headers, [/^(padj|fdr|adj\.?p\.?val|adj_p_val|p_val_adj|qvalue|q_val|p_adj|bh|bonferroni)$/], -1);
+  const rawP = findColumn(headers, VOLCANO_RAW_P);
+  const padj = findColumn(headers, VOLCANO_ADJUSTED_P);
   const lfcSE = findColumn(headers, [/^(lfcse|se|stderr|std_err|logfc_se)$/], -1);
   const stat = findColumn(headers, [/^(stat|t|tstat|z|zscore|wald|f|lr|b)$/], -1);
   const pct1 = findColumn(headers, [/^(pct\.1|pct_1|pct1)$/], -1);
@@ -567,15 +573,11 @@ const LOG_MEAN_HEADER_RE = /^(aveexpr|logcpm|log2mean|log10mean|log_expr|a_mean)
 export function guessVolcanoColumns(headers) {
   const log2fc = findColumn(
     headers,
-    [/^(log2foldchange|log2fc|avg_log2fc|avg_log2_fc|avg_logfc|logfc|lfc|beta|effect|log2_fc)$/],
+    [/^(log2foldchange|log2fc|avg_log2fc|avg_log2_fc|avg_logfc|logfc|lfc|beta|effect|log2_fc)$/, /^logfoldchanges$/],
     -1,
   );
-  const padj = findColumn(
-    headers,
-    [/^(padj|fdr|adj\.?p\.?val|adj_p_val|p_val_adj|qvalue|q_val|p_adj|bh|bonferroni)$/],
-    -1,
-  );
-  const rawP = findColumn(headers, [/^(pvalue|pval|p_val|p\.value|p)$/], -1);
+  const padj = findColumn(headers, VOLCANO_ADJUSTED_P);
+  const rawP = findColumn(headers, VOLCANO_RAW_P);
   const pvalue = padj !== -1 ? padj : rawP;
   const pvalueType = padj !== -1 ? 'adjusted' : rawP !== -1 ? 'raw' : null;
   const baseMean = findColumn(headers, [/^(basemean|aveexpr|logcpm|log2mean|log10mean|mean_expr|mean|a_mean)$/], -1);
@@ -585,6 +587,7 @@ export function guessVolcanoColumns(headers) {
     [
       /^(gene|symbol|gene_name|gene_symbol|gene_id|hgnc_symbol|mgi_symbol)$/,
       /^(feature|ensembl|probe|name)$/,
+      /^names$/,
       /^(id|row_id|_row_id)$/,
     ],
     -1,
@@ -627,11 +630,19 @@ export function analyzeVolcanoTable(
   }
   const baseMeanScale = iMean >= 0 && LOG_MEAN_HEADER_RE.test(table.headers[iMean].trim()) ? 'log' : 'linear';
   const pvalueType = pvalueCol !== undefined
-    ? (/^(padj|fdr|adj|p_val_adj|qval|q_val|p_adj|bh|bonf)/i.test(table.headers[iP]) ? 'adjusted' : 'raw')
+    ? (/^(padj|fdr|adj|p_val_adj|pvals_adj|qval|q_val|p_adj|bh|bonf)/i.test(table.headers[iP]) ? 'adjusted' : 'raw')
     : guessed.pvalueType ?? 'raw';
 
   const decimalComma = table.delimiter === ';';
   const numOpts = decimalComma ? { decimalComma: true } : undefined;
+
+  // Scanpy and Seurat can stack several comparisons in one results table.
+  const comparisonColumns = [/^group$/, /^cluster$/]
+    .map((pattern) => findColumn(table.headers, [pattern]))
+    .filter((index) => index >= 0 && index !== iGene)
+    .map((index) => ({ index, values: new Set() }));
+  const seenGenes = new Set();
+  let repeatedGene = false;
 
   // Pass 1: collect valid rows & discover smallest non-zero p-value so p=0 does not squash y-axis to 300.
   const validEntries = [];
@@ -655,8 +666,16 @@ export function analyzeVolcanoTable(
       : baseMeanScale === 'log'
         ? meanVal
         : meanVal > 0 ? Math.log10(meanVal) : null;
+    const gene = String(row[iGene] ?? `row_${r + 1}`).trim();
+    if (comparisonColumns.length && !repeatedGene && !isMissingCell(row[iGene])) {
+      repeatedGene = seenGenes.has(gene);
+      seenGenes.add(gene);
+    }
+    for (const { index, values } of comparisonColumns) {
+      if (!isMissingCell(row[index])) values.add(String(row[index]).trim());
+    }
     validEntries.push({
-      gene: iGene >= 0 ? String(row[iGene] ?? `row_${r + 1}`).trim() : `row_${r + 1}`,
+      gene,
       log2fc: fc,
       pvalue: p,
       baseMean: meanVal,
@@ -712,8 +731,26 @@ export function analyzeVolcanoTable(
   const topHits = significant.slice(0, topLabelCount);
 
   const warnings = [...(table.warnings ?? [])];
+  const combined = comparisonColumns.find(({ values }) => values.size > 1);
+  if (repeatedGene && combined) {
+    const column = table.headers[combined.index].trim().toLowerCase();
+    const message = `${combined.values.size} comparisons plotted together. Filter to one ${column}`;
+    const names = [];
+    for (const value of combined.values) {
+      names.push(value);
+      if (names.length === 5) break;
+    }
+    const preview = names.join(', ') + (combined.values.size > names.length ? ', …' : '');
+    // The plot shows just the first notice. Keep its text within the 90-character help limit.
+    const available = 90 - message.length - 4;
+    const list = preview.length > available ? preview.slice(0, available - 1) + '…' : preview;
+    warnings.unshift(`${message} (${list}).`);
+  }
   if (table.truncated) {
     warnings.push(`Partial table: stopped at ${(table.maxRowsLimit ?? table.rows.length).toLocaleString()} rows.`);
+  }
+  if (/^logfoldchanges$/i.test(table.headers[iFc].trim())) {
+    warnings.push('Scanpy logfoldchanges are approximate log2 fold changes, plotted as supplied.');
   }
   if (zeroPCount > 0) {
     warnings.push(`${zeroPCount.toLocaleString()} row(s) had p = 0 and were plotted at p = ${zeroPFloor.toExponential(1)}.`);

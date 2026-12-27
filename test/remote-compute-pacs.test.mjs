@@ -8,7 +8,7 @@
 //      is set (exercised by `exes/compute-server/scripts/conformance.sh`!).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -27,6 +27,23 @@ import { syntheticNifti } from '../test-utils/nifti-fixture.mjs';
 import { ComputeError, createComputeClient, hasDicomCapability } from '../packages/components/src/compute/index.js';
 
 const PAIRING_CODE = 'pacs-conformance-code';
+
+test('transfer watch retries a lost final snapshot but respects revoked access', async () => {
+  const replies = [new TypeError('offline'), new Response(null, { status: 503 }),
+    Response.json({ sequence: 7, state: 'accepted', objects: [{ slot: 1 }] }),
+    new Response(null, { status: 403 })];
+  const client = createComputeClient({
+    baseUrl: 'http://127.0.0.1',
+    fetch: async url => {
+      if (url.endsWith('/events')) return new Response('event: done\ndata: {"sequence":7,"state":"accepted"}\n\n');
+      const reply = replies.shift();
+      if (reply instanceof Error) throw reply;
+      return reply;
+    },
+  });
+  assert.deepEqual((await client.dicomWatchTransfer('example')).objects, [{ slot: 1 }]);
+  await assert.rejects(client.dicomWatchTransfer('example'), err => err.status === 403);
+});
 
 function freePort() {
   return new Promise((resolvePort, reject) => {
@@ -99,6 +116,7 @@ async function startMockDicomWebServer() {
   const instances = new Map(); // sopUid -> { bytes, parsed }
   const state = {
     stowMode: 'accept', // 'accept' | 'warn_second' | 'unknown_second' | 'reject_second'
+    wadoCount: 0,
     stowCount: 0,
     stowDelayMs: 0,
   };
@@ -119,7 +137,7 @@ async function startMockDicomWebServer() {
             '0020000D': { vr: 'UI', Value: [parsed.studyInstanceUid] },
             '00100020': { vr: 'LO', Value: [parsed.patientId] },
             '00100021': { vr: 'LO', Value: [parsed.issuerOfPatientId] },
-            '00100010': { vr: 'PN', Value: [{ Alphabetic: parsed.originalAttributes.patientName }] },
+            '00100010': { vr: 'PN', Value: [state.personName ?? { Alphabetic: parsed.originalAttributes.patientName }] },
             '00100030': { vr: 'DA', Value: [parsed.originalAttributes.patientBirthDate] },
             '00100040': { vr: 'CS', Value: [parsed.originalAttributes.patientSex] },
             '00080050': { vr: 'SH', Value: [parsed.originalAttributes.accessionNumber] },
@@ -152,6 +170,7 @@ async function startMockDicomWebServer() {
         map.get(parsed.seriesInstanceUid)['00201209'].Value[0] += 1;
       }
       res.writeHead(200, { 'Content-Type': 'application/dicom+json' });
+      if (state.omitCount) for (const entry of map.values()) delete entry['00201209'];
       res.end(JSON.stringify([...map.values()]));
       return;
     }
@@ -174,6 +193,8 @@ async function startMockDicomWebServer() {
 
     const wadoMatch = path.match(/^\/studies\/([^/]+)\/series\/([^/]+)\/instances\/([^/]+)$/);
     if (req.method === 'GET' && wadoMatch) {
+      state.wadoCount += 1;
+      await state.beforeWado?.();
       const sopUid = decodeURIComponent(wadoMatch[3]);
       const entry = instances.get(sopUid);
       if (!entry) {
@@ -430,6 +451,55 @@ function registerConformanceSuite(label, createHarness) {
         err => err instanceof ComputeError && err.status === 403 && err.code === 'forbidden',
       );
 
+      // An omitted count is unknown. Keep empty PN groups in their original positions.
+      dw.state.omitCount = true;
+      dw.state.personName = { Ideographic: '\u5c71\u7530', Phonetic: '\u30e4\u30de\u30c0' };
+      const sparse = await client.dicomSearch({ nodeId: 'lab', profileRevision: 'r1', filters: { patientId: 'PAT001' } });
+      assert.equal(sparse.studies[0].series[0].instanceCount, null);
+      assert.equal(sparse.studies[0].reviewMetadata.patientName, '=\u5c71\u7530=\u30e4\u30de\u30c0');
+      dw.state.omitCount = false;
+      dw.state.personName = null;
+
+      // Block the first WADO response until cancellation has been acknowledged.
+      const started = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      dw.state.beforeWado = () => {
+        started.resolve();
+        return release.promise;
+      };
+      const spec = { searchId: sparse.searchId, inputs: [{ role: 'uni', seriesId: sparse.studies[0].series[0].seriesId }] };
+      const options = { idempotencyKey: crypto.randomUUID() };
+      // A directory at the temporary write path causes a deterministic save
+      // error even as root. No queued transfer or idempotency binding may survive.
+      const pending = join(harness.dataDir, 'pacs', harness.pendingFile);
+      mkdirSync(pending);
+      try {
+        await assert.rejects(client.dicomRetrieve(spec, options), err => err.status >= 500);
+      } finally {
+        rmdirSync(pending);
+      }
+      const interrupted = await client.dicomRetrieve(spec, options);
+      const timeout = setTimeout(() => started.reject(new Error('WADO request never started')), 10000);
+      try {
+        await started.promise;
+        mkdirSync(pending);
+        try {
+          await assert.rejects(client.dicomCancelTransfer(interrupted.transferId), err => err.status >= 500);
+          assert.equal((await client.dicomTransfer(interrupted.transferId)).cancellationRequested, false);
+        } finally {
+          rmdirSync(pending);
+        }
+        await client.dicomCancelTransfer(interrupted.transferId);
+      } finally {
+        clearTimeout(timeout);
+        dw.state.beforeWado = null;
+        release.resolve();
+      }
+      assert.equal((await client.dicomWatchTransfer(interrupted.transferId)).state, 'cancelled');
+      assert.equal(dw.state.wadoCount, 1);
+      await client.dicomDeleteRetrieval(interrupted.retrievalId);
+      await client.dicomDeleteSearch(sparse.searchId);
+
       // 4. QIDO-RS search -> multipart WADO-RS retrieval of 120 instances (> maxFiles=40).
       const search = await client.dicomSearch({ nodeId: 'lab', profileRevision: 'r1', filters: { patientId: 'PAT001' } });
       assert.equal(search.studies.length, 1);
@@ -443,6 +513,14 @@ function registerConformanceSuite(label, createHarness) {
       const retDone = await client.dicomWatchTransfer(ret.transferId, { onState: s => retSeqs.push(s.sequence) });
       assert.equal(retDone.state, 'ready');
       assert.equal(retDone.counts.accepted, 120);
+      assert.equal(retDone.objects.length, 120, 'client must hydrate the authorized final snapshot');
+      const stream = await fetch(`${harness.baseUrl}/api/v1/dicom/transfers/${ret.transferId}/events`, {
+        headers: { Authorization: `Bearer ${sess.token}` },
+      });
+      const events = await stream.text();
+      assert.match(events, /event: done/);
+      assert.ok(!events.includes(retDone.objects[0].sopInstanceUid));
+      assert.doesNotMatch(events, /sopInstanceUid|patientId|aggregateReceipt|verification|warnings/);
       assert.ok(retSeqs.every((v, i) => i === 0 || v >= retSeqs[i - 1]));
 
       const retDetail = await client.dicomRetrieval(ret.retrievalId);
@@ -669,6 +747,7 @@ registerConformanceSuite('Node reference server (DICOMweb)', async (dwUrl, revis
   return {
     baseUrl: srv.origin,
     dataDir: srv.dataDir,
+    pendingFile: 'state.json.pending',
     async grantOwner({ owner, principal, patientIds }) {
       srv.pacs.grantOwner({
         owner,
@@ -729,6 +808,7 @@ if (RUST_BINARY) {
     return {
       baseUrl,
       dataDir,
+      pendingFile: 'state.pending',
       async grantOwner({ owner, principal, patientIds }) {
         const args = [
           'pacs', 'grant',

@@ -21259,7 +21259,7 @@ var NVImage = class _NVImage {
         const i64 = new BigInt64Array(imgRaw);
         const vx = i64.length;
         this.img = new Float64Array(vx);
-        for (let i = 0; i < vx - 1; i++) {
+        for (let i = 0; i < vx; i++) {
           this.img[i] = Number(i64[i]);
         }
         this.hdr.datatypeCode = 64 /* DT_FLOAT64 */;

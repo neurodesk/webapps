@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { gzipSync } from "fflate";
+import { parseCoord } from "../src/lcmodel-io.js";
 import { loadLcmodel } from "../src/wasm.js";
 import { writeNifti1Float32 } from "../src/mrsi-outputs.js";
 import {
@@ -1407,4 +1408,46 @@ test("issue #1410: DICOM ChemShiftRef, CSA private creator, multi-slice assembly
   assert.ok(!svgB.includes("NaN"), "renderSpectrumSvg must not emit NaN coordinates");
   assert.equal((svgA.match(/<polyline class="lcm-data"/g) || []).length, 2, "NaN splits data curve into two visible segments");
   assert.equal((svgB.match(/<polyline class="lcm-data"/g) || []).length, 2, "NaN splits renderSpectrumSvg data curve into two visible segments");
+});
+
+test("a truncated .coord fit ends at the last measured point in both SVGs", () => {
+  const coord = parseCoord([
+    " 100 points on ppm-axis = NY",
+    Array.from({ length: 100 }, (_, i) => (4 - i * 0.03).toFixed(2)).join(" "),
+    " NY phased data points follow",
+    Array(100).fill(2).join(" "),
+    " NY points of the fit to the data follow",
+    Array(60).fill(1).join(" "),
+  ].join("\n"));
+  assert.equal(coord.fit.length, 60);
+  const plot = { ppm: coord.ppm, series: fitSeries(coord), range: [4, 1] };
+  for (const svg of [spectrumSvg(plot), renderSpectrumSvg(plot).svg]) {
+    assert.doesNotMatch(svg, /NaN|Infinity/);
+    const points = svg.match(/<polyline class="lcm-fit"[^>]*points="([^"]+)"/)[1];
+    assert.equal(points.trim().split(/\s+/).length, 60);
+  }
+});
+
+test("a .coord ending at the fit header draws only data and the zero baseline", () => {
+  const coord = parseCoord([
+    " 4 points on ppm-axis = NY",
+    " 4.0 3.0 2.0 1.0",
+    " NY phased data points follow",
+    " 2 4 3 1",
+    " NY points of the fit to the data follow",
+  ].join("\n"));
+  const plot = { ppm: coord.ppm, series: fitSeries(coord), range: [4, 1] };
+  for (const svg of [spectrumSvg(plot), renderSpectrumSvg(plot).svg]) {
+    const curves = [...svg.matchAll(/<polyline class="lcm-([^"]+)"/g)];
+    assert.deepEqual(curves.map((match) => match[1]), ["data", "background"]);
+    assert.doesNotMatch(svg, /NaN|Infinity|>Fit<|>Residual</);
+  }
+});
+
+test("Python exports omit missing fit and residual traces and plot the absent baseline at zero", () => {
+  const coord = { ppm: [4, 3, 2, 1], data: [1, 3, 2, 1], fit: [], background: [] };
+  const python = renderSpectrumPython({ ppm: coord.ppm, series: fitSeries(coord), matchPeaks: true });
+  const labels = [...python.matchAll(/label="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(labels, ["Data", "Baseline"]);
+  assert.match(python, /label="Baseline",[\s\S]*?y=\[\s*0, 0, 0, 0,\s*\]/);
 });

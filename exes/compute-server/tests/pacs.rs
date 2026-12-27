@@ -2554,7 +2554,7 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
 
     // Repeat with a fresh export per round to catch any race between state
     // persistence, `done` emission, and guard release.
-    for round in 0..5 {
+    for round in 0..7 {
         let exp: Value = client
             .post(format!("{base}/api/v1/dicom/exports"))
             .bearer_auth(&tok)
@@ -2613,8 +2613,10 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
 
         let gate = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
         let gate_worker = gate.clone();
+        let (entered, mut waiting) = tokio::sync::mpsc::channel(1);
         mem.set_store_transform(Some(move |slot: usize, bytes: &[u8]| {
             if slot == 1 {
+                entered.try_send(()).unwrap();
                 let (lock, cvar) = &*gate_worker;
                 let released = lock.lock().unwrap();
                 let (_guard, wait) = cvar
@@ -2624,7 +2626,11 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
             }
             bytes.to_vec()
         }));
-        mem.set_store_behavior(MemoryStoreBehavior::RejectSlot(1));
+        mem.set_store_behavior(if round < 5 {
+            MemoryStoreBehavior::RejectSlot(1)
+        } else {
+            MemoryStoreBehavior::AcceptAll
+        });
         mem.set_delay_ms(0);
         let created: Value = client
             .post(format!("{base}/api/v1/dicom/transfers"))
@@ -2642,6 +2648,10 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
             .await
             .unwrap();
         let tid = created["transferId"].as_str().unwrap().to_string();
+        tokio::time::timeout(Duration::from_secs(8), waiting.recv())
+            .await
+            .unwrap()
+            .unwrap();
         // Subscribe BEFORE releasing the worker on slot 1 so `done` cannot already
         // be in the replay, then poll tightly to catch the instant `partial` becomes visible.
         let (replay, mut pre_rx) = pacs.subscribe_transfer(&owner, &tok, &tid).unwrap();
@@ -2649,10 +2659,45 @@ async fn r3_immediate_retry_and_sse_subscribe_after_partial_never_gets_stale_don
             !replay.iter().any(|ev| ev.name == "done"),
             "round {round}: worker settled before barrier was released"
         );
+        let pending = dir.path().join("pacs/state.pending");
+        if round == 5 {
+            std::fs::create_dir(&pending).unwrap();
+        } else if round == 6 {
+            pacs.update_node_profile_revision("lab", "r2").unwrap();
+            let (replay, _) = pacs.subscribe_transfer(&owner, &tok, &tid).unwrap();
+            assert!(replay.iter().all(|ev| ev.name != "done"));
+            assert!(pre_rx.try_recv().is_err());
+        }
         {
             let (lock, cvar) = &*gate;
             *lock.lock().unwrap() = true;
             cvar.notify_all();
+        }
+        if round >= 5 {
+            let done = tokio::time::timeout(Duration::from_secs(8), async {
+                loop {
+                    let ev = pre_rx.recv().await.unwrap();
+                    assert!(ev.data.get("objects").is_none());
+                    if ev.name == "done" {
+                        break ev.data;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(done["state"], "paused");
+            assert_eq!(done["counts"]["accepted"], 2);
+            let snapshot = pacs.get_transfer(&owner, &tok, &tid).unwrap();
+            if round == 5 {
+                assert_eq!(snapshot["error"]["code"], "storage-error");
+                std::fs::remove_dir(&pending).unwrap();
+            }
+            mem.set_store_transform(None::<fn(usize, &[u8]) -> Vec<u8>>);
+            pacs.authorize_revision(&tid, "op", "lab").unwrap();
+            let final_state = wait_transfer(&client, &base, &tok, &tid).await;
+            assert_eq!(final_state["state"], "accepted");
+            assert!(final_state["error"].is_null());
+            continue;
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {

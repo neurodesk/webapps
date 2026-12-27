@@ -38,7 +38,15 @@
           "source": "files",
           "type": "neuro:metadata",
           "formats": ["text"],
-          "description": "Optional FSL .bval sidecar specifying b-values for multi-volume 4D DWI",
+          "description": "Optional FSL .bval sidecar specifying b-values for 3D or 4D DWI",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dwi-json": {
+          "source": "files",
+          "type": "neuro:metadata",
+          "formats": ["json"],
+          "description": "Optional BIDS JSON sidecar with DiffusionBValue for DWI",
           "minimum": 0,
           "maximum": 1
         },
@@ -78,6 +86,16 @@
         }
       },
       "parameters": {
+        "bValue": {
+          "type": "number",
+          "minimum": 1,
+          "description": "High-b DWI b-value in s/mm^2 for ADC computation or selecting the shell/frames of a 4D DWI, also with supplied ADC"
+        },
+        "b0Value": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Low-b image b-value in s/mm^2 when non-zero"
+        },
         "runSyn": {
           "type": "boolean",
           "default": false,
@@ -166,6 +184,8 @@
             "adc": ["--adc", "{input:adc}"]
           },
           "optionArgs": {
+            "bValue": ["--b-value", "{opt:bValue}"],
+            "b0Value": ["--b0-value", "{opt:b0Value}"],
             "runSyn": { "true": ["--syn"] },
             "runShap": { "false": ["--no-shap"] },
             "threshold": ["--threshold", "{opt:threshold}"]

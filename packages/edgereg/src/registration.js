@@ -417,6 +417,9 @@ export async function scoreRegistrationCandidate(
   let minR = Infinity;
   let maxR = -Infinity;
   let fgOverlapVoxels = 0;
+  const [, nx, ny] = fixedHeader.dims;
+  const moments = [0, 0, 0];
+  let mass = 0;
   for (let i = 0; i < fixed.length; i += 1) {
     const fv = fixed[i];
     const rv = resliced[i];
@@ -428,6 +431,14 @@ export async function scoreRegistrationCandidate(
     if (rv < minR) minR = rv;
     if (rv > maxR) maxR = rv;
     if (rv !== 0 && fv > fixedFg.threshold) fgOverlapVoxels += 1;
+    if (useFullVolume && rv !== 0) {
+      // Interpolation gives boundary voxels fractional weight on the fixed grid.
+      const weight = Math.abs(rv);
+      mass += weight;
+      moments[0] += weight * (i % nx);
+      moments[1] += weight * (Math.floor(i / nx) % ny);
+      moments[2] += weight * Math.floor(i / (nx * ny));
+    }
   }
   const minSupport = Math.max(32, Math.floor((0.05 * minFgMm3) / fixedVoxVol));
   if (n < 32 || fgOverlapVoxels < minSupport || maxF <= minF || maxR <= minR) {
@@ -471,7 +482,9 @@ export async function scoreRegistrationCandidate(
     }
   }
   const nmi = hFR > 0 ? (hF + hR) / hFR : -Infinity;
-  return { nmi, overlapVoxels: fgOverlapVoxels, valid: Number.isFinite(nmi) };
+  const score = { nmi, overlapVoxels: fgOverlapVoxels, valid: Number.isFinite(nmi) };
+  if (mass > 0) score.maskCenter = moments.map((value) => value / mass);
+  return score;
 }
 
 /**
@@ -502,9 +515,18 @@ export async function selectBetterRegistration(fixedBuffer, originalResliced, ce
   }
   const bestScore = useCentered ? centeredScore : originalScore;
   const poorAlignment = !bestScore.valid || bestScore.nmi < MIN_PLAUSIBLE_NMI;
-  const warning = poorAlignment
-    ? `Warning: both original-header and centre-aligned starts produced weak image alignment (NMI ${Number.isFinite(bestScore.nmi) ? bestScore.nmi.toFixed(3) : 'n/a'} < ${MIN_PLAUSIBLE_NMI}); check the result.`
-    : null;
+  // A small mask contributes little to full-volume NMI, even when perfectly placed.
+  // Ignore differences smaller than one grid step, the smallest whole-voxel
+  // translation on the fixed grid. Subvoxel interpolation alone can shift NMI.
+  const ambiguousMask = fullVolumeNmi && !useCentered && originalScore.valid && centeredScore.valid
+    && centeredScore.nmi > originalScore.nmi
+    && Math.hypot(...originalScore.maskCenter.map((v, i) => v - centeredScore.maskCenter[i])) >= 1;
+  let warning = null;
+  if (poorAlignment) {
+    warning = `Warning: both original-header and centre-aligned starts produced weak image alignment (NMI ${Number.isFinite(bestScore.nmi) ? bestScore.nmi.toFixed(3) : 'n/a'} < ${MIN_PLAUSIBLE_NMI}); check the result.`;
+  } else if (ambiguousMask) {
+    warning = 'Warning: kept the original mask alignment despite a slightly better centre-aligned score. Check the mask position.';
+  }
   return {
     winner: useCentered ? 'centered' : 'original',
     bytes: useCentered ? centeredResliced : originalResliced,

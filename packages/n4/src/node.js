@@ -8,7 +8,6 @@ import { loadMindgrabCpu } from "@neurodesk/node-drivers/mindgrab";
 import {
   createNiftiFromData,
   createNiftiHeaderFromVolume,
-  decodeNiftiBuffer,
   isValidNifti1,
   readNiftiFrames,
   readNiftiImageData,
@@ -18,7 +17,7 @@ import { binaryMask, readBrainMask } from "@neurodesk/webapp-components/file-io/
 import { meanVolumes } from "@neurodesk/webapp-components/volume/mean";
 import packageJson from "../package.json" with { type: "json" };
 import createModule from "../wasm/n4-bias.mjs";
-import { DEFAULTS, createN4, divideVolumes, rescaleBias } from "./index.js";
+import { DEFAULTS, createN4, divideVolumes, inflateNifti, rescaleBias } from "./index.js";
 import { METHOD, b0Volumes, n4Sidecar, outputNames, parseBval } from "./pipeline.js";
 
 const MINDGRAB_PACKAGE = import.meta.resolve("@brainchop/core/package.json");
@@ -119,7 +118,7 @@ async function publish(path, bytes) {
 }
 
 async function readNifti(path, role) {
-  const buffer = await decodeNiftiBuffer(new Uint8Array(await readFile(path)));
+  const buffer = (await inflateNifti(await readFile(path))).buffer;
   if (!isValidNifti1(buffer)) throw new Error(`The ${role} ${path} is not NIfTI-1. Convert DICOM with dcm2niix first.`);
   return buffer;
 }

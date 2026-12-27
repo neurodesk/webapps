@@ -4,6 +4,9 @@ import { voxelCount, assertMatchingGeometry } from './volume.js';
 
 export const MNI182_DIMS = [182, 218, 182];
 
+export const OPENADS_LIMITATION_NOTICE =
+  'Healthy brains can show false stroke detections, and small, brainstem or skull-base lesions can be missed. Check the masks against the original images. An empty mask does not exclude acute stroke. Research use only, not for diagnosis.';
+
 export const ATLAS_SPECS = {
   vascular: {
     name: 'Vascular territory',
@@ -486,12 +489,34 @@ function formatTableSection(title, rows) {
     'ROI'.padEnd(34) + 'Predict'.padStart(12) + 'Probability'.padStart(18) + 'Volume (mL)'.padStart(20),
   ];
   for (const r of rows) {
-    const prob = r.probability == null ? 'N.A.' : r.probability.toFixed(3);
-    const vol = r.volumeMl == null ? 'N.A.' : r.volumeMl.toFixed(2);
-    lines.push(formatRegionName(r.region).padEnd(34) + r.predict.padStart(12) + prob.padStart(18) + vol.padStart(20));
+    const prob = r.probability == null || !Number.isFinite(r.probability) ? 'N.A.' : r.probability.toFixed(3);
+    const vol = r.volumeMl == null || !Number.isFinite(r.volumeMl) ? 'N.A.' : r.volumeMl.toFixed(2);
+    const pred = String(r.predict ?? 'N.A.');
+    lines.push(formatRegionName(String(r.region ?? '')).padEnd(34) + pred.padStart(12) + prob.padStart(18) + vol.padStart(20));
   }
   lines.push('-'.repeat(92));
   return lines.join('\n');
+}
+
+function formatAdcInfoLine(adcInfo) {
+  if (!adcInfo) return '';
+  if (adcInfo.source === 'supplied') {
+    const shellsPart = Array.isArray(adcInfo.shells) && adcInfo.shells.length
+      ? ` (4D DWI shell: b=${adcInfo.shells.join(', b=')})`
+      : '';
+    const notePart = adcInfo.frameNote ? ` ${adcInfo.frameNote}` : '';
+    return `ADC source: supplied ADC image${shellsPart}.${notePart}`;
+  }
+  if (adcInfo.source === 'computed') {
+    const highSrc = adcInfo.highSource || 'entered';
+    const lowSrc = adcInfo.lowSource || 'assumed 0';
+    const shellsPart = Array.isArray(adcInfo.shells) && adcInfo.shells.length
+      ? ` (4D shells: ${adcInfo.shells.join(', ')})`
+      : '';
+    const notePart = adcInfo.frameNote ? ` ${adcInfo.frameNote}` : '';
+    return `ADC computed from DWI and low-b: b_high = ${adcInfo.bHigh} s/mm² (${highSrc}), b_low = ${adcInfo.bLow} s/mm² (${lowSrc}), Δb = ${adcInfo.deltaB} s/mm²${shellsPart}.${notePart}`;
+  }
+  return '';
 }
 
 export function buildRadiologicalReportText({
@@ -504,6 +529,7 @@ export function buildRadiologicalReportText({
   mismatch = null,
   spaceLabel = 'MNI152',
   nativeVolumeMl = null,
+  adcInfo = null,
 }) {
   const sideLabel =
     volumes.leftMl > 0.01 && volumes.rightMl > 0.01
@@ -529,8 +555,10 @@ export function buildRadiologicalReportText({
   const hydroProbText = hydrocephalus && Number.isFinite(hydrocephalus.probability)
     ? `p = ${hydrocephalus.probability.toFixed(3)}`
     : 'p = N.A.';
+  const adcLine = formatAdcInfoLine(adcInfo);
   const summary = [
     `Area of ${finding} is ${sideLabel}, with ${volumes.totalMl.toFixed(2)} mL in ${spaceLabel} space (L ${volumes.leftMl.toFixed(2)} mL / R ${volumes.rightMl.toFixed(2)} mL; ${icvClause}${nativeClause}).`,
+    adcLine,
     vascAffected.length
       ? `Arterial territory: ${vascAffected.map((r) => formatRegionName(r.region)).join(', ')}.`
       : 'No significant arterial territory involvement predicted.',
@@ -552,7 +580,7 @@ export function buildRadiologicalReportText({
 
   const sections = [
     `${'-'.repeat(30)} Automatic Radiological Report ${'-'.repeat(31)}`,
-    'Research use only — not a clinical diagnostic report.',
+    OPENADS_LIMITATION_NOTICE,
     '',
     summary,
     '',

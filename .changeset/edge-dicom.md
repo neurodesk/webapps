@@ -1,10 +1,8 @@
 ---
 "@neurodesk/mri2vid": patch
 "@neurodesk/runtime-support": patch
-"@neurodesk/study-deidentify": patch
 "dcm2niix": patch
 "dicomview": patch
-"study-deidentify": patch
 "reproin": patch
 "dicompare": patch
 "@neurodesk/dicompare": patch

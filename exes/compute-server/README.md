@@ -76,11 +76,10 @@ tools:
 | 1 | No tool is ready, no runner is usable, or `serve` would refuse the flags. |
 
 A host set up for one tool therefore passes. Read the tool's own line to find out
-about a particular one. `doctor` does not look inside images and starts no job. With
-Docker it may start a container that runs `nvidia-smi` and exits, once for each image
-that uses the GPU. With Apptainer it runs `true` in the image. For a Slurm cluster it
-checks only the flags, the Slurm commands and that the image exists. Use `check-slurm`
-for the rest.
+about a particular one. `doctor` starts no scientific job. With Docker it may run a
+short GPU check in each image that uses the GPU. With Apptainer it runs `true`
+in the image. For a Slurm cluster it checks only the flags, the Slurm commands
+and that the image exists. Use `check-slurm` for the rest.
 
 If Apptainer takes over 60 seconds to start, `doctor` reports the check as
 unconfirmed and exits with status 1 when no tool is confirmed ready. A script
@@ -148,16 +147,120 @@ public host name with `--allow-host <name>` on `neurodesk-compute` (and
 `--allow-origin https://<name>` when serving the bundled page behind HTTPS). Over HTTPS,
 the certificate governs host names, so this host list is not applied.
 
+## Connect a PACS
+
+PACS access is opt-in. Start with synthetic data on loopback in per-pairing
+mode. Use a private data directory and keep the configuration readable only
+by the service account. The browser talks to the compute server. Only the
+compute server needs the archive credentials.
+
+1. Enable QIDO-RS, WADO-RS and STOW-RS on the archive. For Orthanc with the
+   DICOMweb plugin, the default service root ends in `/dicom-web`. Save this
+   example as `pacs.json`, substituting the actual URL and credentials.
+
+   ```json
+   {
+     "limits": {
+       "ownerBytes": 536870912, "installationBytes": 1073741824,
+       "maxInstances": 1024, "receiverSpoolBytes": 536870912,
+       "retentionSeconds": 3600, "searchSeconds": 300, "maxSearchResults": 10
+     },
+     "audit": { "enabled": true, "retentionDays": 30, "includeProtectedIdentifiers": false },
+     "cleanup": {
+       "enabled": true, "duplicatePreventionSeconds": 3600,
+       "allowProtectedDeliveryRecords": true
+     },
+     "nodes": [{
+       "id": "lab", "profileRevision": "r1", "destinationIdentity": "lab-archive-1",
+       "operations": ["search", "retrieve", "store"],
+       "outputFamilies": ["derivedMR"], "verification": ["query"],
+       "acceptedSopClasses": ["1.2.840.10008.5.1.4.1.1.4"],
+       "acceptedTransferSyntaxes": ["1.2.840.10008.1.2.1", "1.2.840.10008.1.2"],
+       "adapter": {
+         "type": "dicomweb",
+         "qidoUrl": "http://127.0.0.1:8042/dicom-web",
+         "wadoUrl": "http://127.0.0.1:8042/dicom-web",
+         "stowUrl": "http://127.0.0.1:8042/dicom-web",
+         "username": "REPLACE_ME", "password": "REPLACE_ME"
+       }
+     }]
+   }
+   ```
+
+   For DIMSE, instead run a **dedicated, disposable Orthanc receiver**.
+   The gateway purges unsolicited instances from it. Never point this adapter
+   at an archive containing other data. Configure the remote archive as a
+   modality named `hospital` in the receiver. For C-MOVE, configure the
+   receiver's AE title, reachable host and DICOM port on the archive too.
+   Allow the receiver to query and store. Keep `JobsHistorySize` large enough
+   for concurrent jobs so receipts are available for polling. Set `SaveJobs`
+   to false on the receiver. Replace just the adapter above with
+
+   ```json
+   {
+     "type": "orthanc", "baseUrl": "http://127.0.0.1:8043",
+     "username": "REPLACE_ME", "password": "REPLACE_ME",
+     "modality": "hospital", "retrieveMethod": "c-move"
+   }
+   ```
+
+   Use `c-get` only if both peers support it. The receiver needs authenticated
+   REST access including deletion of queries, jobs and instances. Keep its
+   REST port private. A timeout or crash can leave jobs on the receiver.
+
+2. Start the server in an interactive terminal. This loopback smoke test
+   uses a simulated compute runner. Archive operations still reach the PACS.
+
+   ```sh
+   chmod 600 pacs.json
+   neurodesk-compute serve --runner simulate --listen 127.0.0.1:18765 \
+     --insecure-http --data-dir ./lab-data --pacs-config ./pacs.json
+   ```
+
+   With PACS enabled, redirected output omits the pairing code. Pair once
+   from the PACS panel in the hosted Easy-MP2RAGE or Brain Extraction app.
+   Both apps are separate from the compute server archive. Enter
+   `http://127.0.0.1:18765` as the server address on the same machine.
+   In a fresh test directory with one pairing, the sole
+   key in `lab-data/owners.json` identifies that owner. On a shared service,
+   verify the paired client identity with the user before issuing a grant.
+
+3. In a second terminal, grant that owner access to one test patient. Replace
+   the owner, operator identity and synthetic patient ID as appropriate.
+
+   ```sh
+   neurodesk-compute pacs grant --data-dir ./lab-data --pacs-config ./pacs.json \
+     --owner OWNER_ID --principal lab-user --node lab --patient-id PAT001 \
+     --operations search,retrieve,store --output-families derivedMR
+   ```
+
+4. Click **Refresh permissions** in the PACS panel, search by the exact patient ID
+   and select a series. Easy-MP2RAGE can send derived MR. Brain Extraction
+   requires a separately qualified SEG/SR profile for those outputs.
+   The apps require classic single-frame MR with uncompressed little-endian
+   pixels. For compressed source images, qualify a decoder at the archive or
+   receiver and check that it actually returns uncompressed instances.
+   Enhanced multiframe input is unsupported.
+
+Use trusted HTTPS and explicit allowed origins for deployment. Protect the
+data directory and receiver as clinical storage. After a storage error,
+restore writable storage before retrying. Reconcile unknown receipts before
+resending. Review the [transfer protocol](../../docs/architecture/pacs-transfer-protocol.md)
+and [destination qualification](../../docs/architecture/pacs-destination-qualification.md)
+before enabling writes or changing a destination's identity or revision.
+
 ## GPU requirements
 
 NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/).
-`docker run --gpus all` must work. When the server starts, it tries that with
-`nvidia-smi` in the image of each tool that uses the GPU, because one image can need a
-newer driver than another. The result for each tool is one of three:
+`docker run --gpus all` must work. At startup the server checks each image
+separately because their driver requirements can differ. It runs `nvidia-smi`
+for NeSVoR and checks CUDA with PyTorch for Histology to MRI. Each check has
+three possible outcomes.
 
 - **The GPU works.** Jobs run on it.
-- **Jobs cannot use one**: this host has none, or Docker refused to pass it on. NeSVoR
+- **Jobs cannot use one.** The host has no GPU, Docker refused access, or the
+  image cannot use the GPU. NeSVoR
   jobs are refused at submission with a message that quotes the error; Spinal Cord
   Toolbox and Histology to MRI jobs run on the CPU. The next submission after ten
   seconds checks again, so you need not restart the server after a repair.
@@ -166,11 +269,12 @@ newer driver than another. The result for each tool is one of three:
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
 
-Histology to MRI needs NVIDIA driver 580 or newer (CUDA 13), because of the PyTorch
-version in its image. With an older driver its jobs run on the CPU, and `doctor`, the
-app and the job log say so. When the Container Toolkit passes the GPU in a CDI mode instead of its hook
-for `--gpus`, nothing checks this: the jobs still run on the CPU, but `doctor` names the
-GPU. Check there that `nvidia-smi` on the host shows driver 580 or newer.
+Histology to MRI needs NVIDIA driver 580 or newer for CUDA 13. In CDI mode the
+NVIDIA Container Toolkit can expose a GPU to `nvidia-smi` even when PyTorch
+cannot use it. The server checks `torch.cuda.is_available()` in the pinned image.
+If it returns false, Histology to MRI runs on the CPU. Check the driver version
+with `nvidia-smi` on the host and run `neurodesk-compute doctor --runner docker`
+after updating the driver.
 
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete
@@ -248,10 +352,26 @@ Unfinished upload directories are removed after an interrupted request or at sta
 
 `POST /jobs/{id}/cancel` requests cancellation. A running job remains `cancelling`
 until its process exits; `DELETE /jobs/{id}` accepts only terminal jobs. A job can
-also be cancelled while Docker is still downloading its image. When Docker does not
-confirm within 20 seconds that the container is gone, restart the server: it removes the
-container before it accepts work again. Failed
-container termination leaves the job nonterminal and stops admission of new work.
+also be cancelled while Docker is still downloading its image. After a cancellation
+or a lost Docker connection, the server waits up to 20 seconds for Docker to
+confirm the container is gone. Without confirmation the job stays unfinished. The server stops
+accepting and starting jobs. Restore Docker and restart the server with the same
+data directory. It checks for the surviving container and removes it before
+accepting work again. If a cancellation races container creation, the server
+keeps a short list of exact job container names and checks again after restart.
+
+To inspect a job, set `id` to the job ID and run
+`docker inspect --format '{{.Id}} {{.State.Status}} {{json .Mounts}}' "neurodesk-compute-$id"`.
+Check that the source mounted at `/job` matches the job directory under this
+server's data directory. Other servers can use the same Docker daemon and name
+prefix.
+
+If an image download runs out of space, check the filesystem that holds
+Docker's images. If the server reports `storage-failed`, check the filesystem
+that holds its data directory. A full disk can prevent the final job record
+from being saved. Free space before restarting. Recovery may report that job
+as interrupted.
+
 A finished job's directory, with its inputs and results, is removed on DELETE or one
 hour after the job ends. Change that time with `--retain`, for example
 `--retain 24h` (`30m` and `7d` also work). Download results before then. Projects and
@@ -328,8 +448,10 @@ the result files the browser asks for leave it.
   `sbatch` as `nd-<job id>` with `--no-requeue`. The batch script
   (`<Type>/jobNNN/job.sbatch`) starts the configured `apptainer` through
   `env -i`, keeping only `PATH`, `HOME`, `USER`, `LANG` and
-  `CUDA_VISIBLE_DEVICES`, with `exec --containall --no-mount hostfs,bind-paths`
-  and node-local scratch as `--workdir`. The container sees the project, the
+  `CUDA_VISIBLE_DEVICES`. It sets `APPTAINER_TMPDIR` to the same private directory
+  as `--workdir` and runs `exec --containall --no-mount hostfs,bind-paths`.
+  It ignores inherited `APPTAINER_*` and `SINGULARITY_*` settings, including
+  bind overrides and `APPTAINER_USERNS`. The container sees the project, the
   data roots, the image and, for GPU profiles, the GPU driver (`--nv`).
   `run.out` and `run.err` in the job directory are the job's log. Jobs outlive
   the server: stopping it leaves them to Slurm, and the next start re-attaches
@@ -356,8 +478,18 @@ the result files the browser asks for leave it.
 
 Every `relion` command needs a default profile when there is more than one
 profile; the server refuses to start otherwise, because the app's "Server
-default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the compute node; each
-job uses and removes `<scratch>/nd-<job id>`. A profile may set `gres` (for
+default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the
+compute node. Each job creates a private `<scratch>/nd-<job id>.XXXXXX`
+directory (mode 0700) and attempts to remove it on exit. Prefer scratch
+that Slurm cleans up after each job. A hard kill of the batch shell bypasses
+its cleanup trap.
+
+When Apptainer cannot mount the SIF directly, it may unpack the whole image
+on each launch. Budget roughly four times the SIF size in scratch per
+concurrent job for extraction, in addition to the tool's working files.
+Actual requirements depend on the image and site configuration.
+
+A profile may set `gres` (for
 example `"gpu:a100:4"`) in place of the default `gpu:<gpus>`. The data
 directory, data roots, image and `apptainer` paths may contain only letters,
 digits and `/ . _ + - @ ~ =`, because they are written into `#SBATCH` lines and
@@ -516,7 +648,11 @@ This uses the server's loopback address directly. Skip the SSH tunnel.
    node runs the image, reads every data root, writes the projects directory
    and `/tmp`, sees the allocated GPUs, and keeps out a canary directory named
    by `APPTAINER_BIND`, `APPTAINER_MOUNT` and `SINGULARITY_BIND` as well as the
-   server's data directory. A failed probe keeps its files and prints where.
+   server's data directory. Both `check-slurm` and the `cryo-em` quick start warn
+   when Apptainer logs that it has started unpacking a temporary sandbox.
+   This warning does not fail the probe or guarantee space for concurrent
+   jobs. A failed probe keeps its logs, prints their location and suggests
+   where to check space if the node reports a full disk.
 3. Start the server on loopback with the built app:
 
    ```sh

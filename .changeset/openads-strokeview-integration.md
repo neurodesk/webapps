@@ -1,6 +1,4 @@
 ---
-"@neurodesk/openads": minor
-"openads": minor
 "@neurodesk/registration": minor
 ---
 

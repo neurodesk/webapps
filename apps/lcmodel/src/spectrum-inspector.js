@@ -17,6 +17,7 @@ import {
   renderSpectrumPython,
   renderSpectrumSvg,
 } from "@neurodesk/lcmodel/spectrum-export";
+import { drawableSeries } from "@neurodesk/lcmodel/spectrum-plot";
 
 function el(doc, tag, attrs = {}, text = null) {
   const node = doc.createElement(tag);
@@ -648,10 +649,11 @@ export function createSpectrumInspector(host, {
       const nuc = parseNucleus(nucleus);
       const nucChanged = nuc !== state.nucleus;
       state.ppm = ppm;
-      state.series = (series ?? []).map((s, idx) => ({
+      const keyedSeries = (series ?? []).map((s, idx) => ({
         ...s,
         key: s.key ?? `${s.kind}_${s.label ?? idx}`,
       }));
+      state.series = drawableSeries(keyedSeries, ppm);
       state.gaps = gaps;
       state.nucleus = nuc;
       state.defaultRange = range ?? defaultPpmRange(nuc);
@@ -709,6 +711,7 @@ export function createSpectrumInspector(host, {
     clear() {
       state.ppm = null;
       state.series = [];
+      rebuildSeriesCheckboxes();
       plotHost.textContent = "";
     },
   };

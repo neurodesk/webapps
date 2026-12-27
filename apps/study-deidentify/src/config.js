@@ -29,8 +29,8 @@ export const METHOD_LABELS = Object.freeze({
 export const METHOD_DESCRIPTIONS = Object.freeze({
   allineate: "Fast affine fit that removes the face. Can clip the lowest brainstem on tight scans.",
   allineate_robustfov: "Crops the neck, then fast affine registration. Use when the fit includes too much neck.",
-  allineate_hel: "Slower, exhaustive Hellinger registration for scans where the fast fit is not accurate.",
-  allineate_hel_robustfov: "Neck crop plus exhaustive Hellinger registration. The slowest affine option.",
+  allineate_hel: "Allow 20 min or more per scan. For a quicker fit, choose allineate (fast).",
+  allineate_hel_robustfov: "With neck crop, allow 20 min or more. For speed, choose allineate (fast, robustfov).",
   mindgrab: "A neural network keeps the brain and removes everything outside it.",
   mindgrab_robust: "Crops neck and lower slices before neural-network brain extraction.",
   mindgrab8: "Neural-network brain extraction with an 8 mm border around the brain.",

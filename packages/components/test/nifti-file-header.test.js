@@ -4,7 +4,6 @@ import { openAsBlob } from 'node:fs';
 import { mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { describeNiftiFile, parseNiftiHeader, readNiftiHeader } from '../src/file-io/NiftiUtils.js';
 
@@ -43,7 +42,8 @@ test('reads only 352 bytes of a sparse 1 GiB NIfTI file', async (t) => {
 
 test('streams gzip past a long comment and cancels a paced source early', { timeout: 5000 }, async () => {
   const bytes = header();
-  const gzip = gzipSync(Buffer.concat([bytes, randomBytes(2 * 1024 ** 2)]));
+  // Stored blocks make the header available without the rest of the image.
+  const gzip = gzipSync(Buffer.concat([bytes, Buffer.alloc(128 * 1024)]), { level: 0 });
   // A valid gzip FCOMMENT can put the compressed header beyond a fixed 64 KiB prefix.
   gzip[3] |= 16;
   const compressed = Buffer.concat([gzip.subarray(0, 10), Buffer.alloc(70000, 65), Buffer.from([0]), gzip.subarray(10)]);
@@ -53,13 +53,13 @@ test('streams gzip past a long comment and cancels a paced source early', { time
   let onCancel;
   const cancelled = new Promise(resolve => { onCancel = resolve; });
   file.stream = () => new ReadableStream({
-    async pull(controller) {
-      // Model asynchronous I/O; Node 22 can buffer an entire synchronous source.
-      await new Promise(resolve => setImmediate(resolve));
-      const next = Math.min(readBytes + 4096, compressed.length);
+    pull(controller) {
+      // Node can queue even setImmediate-paced chunks faster than zlib runs.
+      // Hold back the tail until cancellation so EOF cannot win that race.
+      if (readBytes >= 96 * 1024) return cancelled;
+      const next = readBytes + 4096;
       controller.enqueue(compressed.subarray(readBytes, next));
       readBytes = next;
-      if (next === compressed.length) controller.close();
     },
     cancel() { onCancel(); },
   });

@@ -164,8 +164,11 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
     return routed;
   }
   const plan = new Map();
+  // Registration slots form one input group. Other image pickers (e.g. a lesion
+  // map) must never capture a replacement scan, even when the pair is full.
+  const pair = primary?.closest?.('nd-image-pair');
   const images = primary?.dataset.neurodeskInput === 'image'
-    ? inputs.filter(input => input.dataset.neurodeskInput === 'image')
+    ? inputs.filter(input => input.dataset.neurodeskInput === 'image' && (!pair || pair.contains(input)))
     : [];
   const empty = images.filter(input => !occupied.has(input) && !input.files?.length);
   const slots = [...empty, ...images.filter(input => !empty.includes(input))];

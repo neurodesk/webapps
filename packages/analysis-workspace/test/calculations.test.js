@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { table, csv, parseTable, ordered, withTableHandoff } from "../src/tables.js";
 import { moments, correlation, quantile } from "../src/statistics.js";
-import { requireGrid, checkLabels, voxelSize, volume, series, volumeWarnings } from "../src/volume.js";
+import { requireGrid, checkLabels, voxelSize, volume, series, volumeWarnings, stripUnitlessWarningFileNames } from "../src/volume.js";
 import { writeNiftiVolume } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { regionsOf, shape } from "../src/regions.js";
 import { processFiles } from "../src/worker.js";
@@ -62,6 +62,30 @@ test("zero variance, anticorrelation and interpolated quantiles are well defined
   assert.equal(quantile([2, 4, 6, 12], 0.75), 7.5);
   assert.equal(moments([2, 4]).sd, 1);
   assert.throws(() => moments([]));
+});
+
+test("region intensity statistics skip NaN without shrinking the label", () => {
+  const grid = {
+    affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    data: [2, NaN, 6, 10],
+  };
+  const mask = { data: [1, 1, 1, 2] };
+  const [first, second] = regionsOf(grid, mask);
+  assert.deepEqual([first.mean, first.sd, first.min, first.max], [4, 2, 2, 6]);
+  assert.deepEqual([first.n, first.nanCount, first.indices.length, first.mm3], [2, 1, 3, 3]);
+  assert.deepEqual([second.mean, second.nanCount], [10, 0]);
+  const [valid, empty] = regionsOf({ ...grid, data: [2, 4, 6, NaN] }, mask);
+  assert.equal(valid.mean, 4);
+  assert.deepEqual([empty.n, empty.nanCount, empty.mm3], [0, 1, 1]);
+  assert.deepEqual([empty.mean, empty.sd, empty.sampleSd, empty.min, empty.max], [null, null, null, null, null]);
+});
+
+test("an unfinished units warning cannot leak a filename into the run record", () => {
+  const [safe] = volumeWarnings({ assumedUnitsMm: true });
+  const [named] = volumeWarnings({ assumedUnitsMm: true, fileName: "private.nii" });
+  const message = "Start. " + named + " Next. " + named.slice(0, -1);
+  assert.equal(stripUnitlessWarningFileNames(message), "Start. " + safe + " Next. " + safe);
+  assert.equal(stripUnitlessWarningFileNames("Other warning"), "Other warning");
 });
 
 test("the affine supplies face area and volume, and shifted grids are rejected", () => {

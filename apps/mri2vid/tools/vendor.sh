@@ -30,7 +30,7 @@ JSON
 fi
 
 cat > entry-niivue.js <<'JS'
-export { Niivue, NVImage } from '@niivue/niivue';
+export { Niivue, NVImage } from './niivue-patched.js';
 JS
 cat > entry-mp4-muxer.js <<'JS'
 export * from 'mp4-muxer';
@@ -46,6 +46,13 @@ BUNDLE() {
     --target=es2020 --minify --legal-comments=inline --outfile="$2"
 }
 
+# This npm build bypasses pnpm's patch. Fix the INT64 loop before minifying.
+NIIVUE=node_modules/@niivue/niivue/build/niivue/index.js
+if [ "$(grep -Fc 'i < vx - 1;' "$NIIVUE")" != 1 ]; then
+  echo "Recheck the NiiVue INT64 fix with test/niivue-int64.test.mjs" >&2
+  exit 1
+fi
+sed 's/i < vx - 1;/i < vx;/' "$NIIVUE" > niivue-patched.js
 BUNDLE entry-niivue.js "$OUT/niivue.js"
 BUNDLE entry-mp4-muxer.js "$MUXERS/mp4-muxer.js"
 BUNDLE entry-webm-muxer.js "$MUXERS/webm-muxer.js"

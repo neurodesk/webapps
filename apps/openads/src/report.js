@@ -2,7 +2,12 @@
 // and StrokeView 1,861-patient UMAP cohort explorer inside .nd-viewer-report.
 import { createElement } from '@neurodesk/webapp-components/core';
 import { downloadFile } from '@neurodesk/webapp-components/file-io';
-import { formatRegionName, projectSubjectOntoCohort, cohortSummaryCsv } from '@neurodesk/openads';
+import {
+  OPENADS_LIMITATION_NOTICE,
+  formatRegionName,
+  projectSubjectOntoCohort,
+  cohortSummaryCsv,
+} from '@neurodesk/openads';
 
 function kpi(label, value) {
   return createElement('div', { className: 'openads-kpi' }, [
@@ -106,9 +111,16 @@ function renderSummaryTab(container, data) {
   }
   container.append(kpis);
   container.append(
+    createElement('div', {
+      className: 'nd-message info',
+      role: 'note',
+      text: OPENADS_LIMITATION_NOTICE,
+    }),
+  );
+  container.append(
     createElement('p', {
       className: 'nd-report-notes',
-      text: 'Powered by OpenADS (ADSWeb) & StrokeView from the Faria Lab, Johns Hopkins University (JHU Non-Profit Research Software License). Research use only — not a clinical diagnostic report.',
+      text: 'Powered by OpenADS (ADSWeb) & StrokeView from the Faria Lab, Johns Hopkins University (JHU Non-Profit Research Software License). Non-commercial academic and non-profit research use only.',
     }),
   );
 

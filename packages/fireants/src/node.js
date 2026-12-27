@@ -4,13 +4,11 @@ import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { checkSupport, register } from '@fireants/fireants';
 import {
+  assessAffine,
   choosePlausibleRegistration,
   describeFireantsFailure,
   finalNcc,
-  MAX_PLAUSIBLE_ROTATION_DEG,
-  parseAffineRotationDeg,
   prepareFireantsInput,
-  rotationWarningMessage,
   validateFireantsOutput,
 } from './nifti.js';
 import { registeredFileName } from './outputs.js';
@@ -92,7 +90,7 @@ export async function registerImages({ moving, fixed, output, transform = 'greed
       });
       return {
         result,
-        rotationDeg: parseAffineRotationDeg(result.log),
+        ...assessAffine(result.log),
         ncc: finalNcc(result.log),
         initMode: initArgs[0] === '--no-moments' ? 'no-moments' : 'try-identity',
       };
@@ -103,10 +101,8 @@ export async function registerImages({ moving, fixed, output, transform = 'greed
 
   let chosen = await runOnce(['--try-identity']);
   let totalElapsedMs = chosen.result.elapsedMs;
-  if (chosen.rotationDeg !== null && chosen.rotationDeg > MAX_PLAUSIBLE_ROTATION_DEG) {
-    onLog(
-      `Affine rotation from scanner position is ${chosen.rotationDeg.toFixed(1)}° (limit ${MAX_PLAUSIBLE_ROTATION_DEG}°); retrying from scanner identity alone (--no-moments).`,
-    );
+  if (chosen.warning) {
+    onLog(`${chosen.warning} Retrying from scanner identity alone (--no-moments).`);
     const retry = await runOnce(['--no-moments']);
     totalElapsedMs += retry.result.elapsedMs;
     const { winner, selected } = choosePlausibleRegistration(chosen, retry);
@@ -117,7 +113,7 @@ export async function registerImages({ moving, fixed, output, transform = 'greed
   }
 
   await validateFireantsOutput(chosen.result.image);
-  const warning = rotationWarningMessage(chosen.rotationDeg);
+  const { warning } = chosen;
   if (warning) onLog(warning);
   const name = registeredFileName(basename(moving));
   await mkdir(destination, { recursive: true });

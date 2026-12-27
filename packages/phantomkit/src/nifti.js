@@ -1,8 +1,9 @@
 /**
  * Pure-JS NIfTI-1 reader, writer, world-space affine inverter, nearest-neighbor
  * label regridder, 4D/single-slice helpers, and PET foreground mask builder.
- * Works identically in Node >= 22 and modern browsers/workers without dependencies.
+ * Works identically in Node >= 22 and modern browsers/workers.
  */
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 
 const NIFTI_HEADER_SIZE = 348;
 const NIFTI_VOX_OFFSET = 352;
@@ -20,13 +21,8 @@ export function isGzip(bytes) {
   return bytes && bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 }
 
-export async function gunzipBytes(bytes) {
-  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (!isGzip(input)) {
-    return input;
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+export function gunzipBytes(bytes) {
+  return inflateGzip(bytes);
 }
 
 export async function gzipBytes(bytes) {

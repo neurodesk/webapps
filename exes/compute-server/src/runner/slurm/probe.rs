@@ -5,15 +5,17 @@
 //! by `APPTAINER_BIND`, `APPTAINER_MOUNT` and `SINGULARITY_BIND` in the
 //! submitting environment, and the server's data directory, stay invisible.
 
+use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::checks::slurm;
 use super::commands::{JobState, SbatchError, Slurm};
-use super::config::script_safe_path;
+use super::config::{script_safe_path, Scratch};
 use super::script::{self, quote, Script, Step};
 use super::{check_dir, job_name, SlurmSettings};
 use crate::roots::DataRoot;
+use crate::runner::apptainer::{starts_unpacking, UNPACK_SPACE_FACTOR};
 
 /// Variables a site module could use to add mounts; the probe sets them.
 pub const BIND_VARIABLES: &[&str] = &["APPTAINER_BIND", "APPTAINER_MOUNT", "SINGULARITY_BIND"];
@@ -22,6 +24,7 @@ pub const BIND_VARIABLES: &[&str] = &["APPTAINER_BIND", "APPTAINER_MOUNT", "SING
 #[derive(Debug)]
 pub struct Report {
     lines: Vec<(bool, String)>,
+    notes: String,
     /// The probe's directory, kept when a check failed.
     kept: Option<std::path::PathBuf>,
 }
@@ -39,6 +42,7 @@ impl Report {
             .iter()
             .map(|(ok, line)| format!("[{}] {line}\n", if *ok { "pass" } else { "FAIL" }))
             .collect();
+        text.push_str(&self.notes);
         if let Some(kept) = &self.kept {
             text.push_str(&format!(
                 "probe output kept in {} (run.out, run.err, job.sbatch)\n",
@@ -63,7 +67,7 @@ fn expected(roots: &[DataRoot], gpus: u32) -> Vec<String> {
 /// The shell program the probe runs inside the container.
 pub fn program(roots: &[DataRoot], canary: &Path, data_dir: &Path, gpus: u32) -> String {
     let mut text = String::from(
-        "check() { label=$1; shift; if \"$@\" >/dev/null 2>&1; then echo \"PROBE $label pass\"; else echo \"PROBE $label fail\"; fi; }\n",
+        "check() { label=$1; shift; if \"$@\" >/dev/null; then echo \"PROBE $label pass\"; else echo \"PROBE $label fail\"; fi; }\n",
     );
     text.push_str("echo 'PROBE image pass'\n");
     for root in roots {
@@ -192,7 +196,32 @@ pub async fn check(
             None => (false, format!("{check}: no result")),
         });
     }
-    let mut report = Report { lines, kept: None };
+    let mut report = Report {
+        lines,
+        kept: None,
+        notes: String::new(),
+    };
+    // Keep the check bounded even when unsquashfs logs thousands of errors.
+    // Do not echo arbitrary node output to the terminal.
+    if let Ok(stderr) = std::fs::File::open(job_dir.join("run.err")) {
+        let mut bytes = Vec::new();
+        let _ = stderr.take(1024 * 1024).read_to_end(&mut bytes);
+        let log = String::from_utf8_lossy(&bytes);
+        if log.lines().any(starts_unpacking) {
+            let scratch = match &config.scratch {
+                Scratch::Path(path) => path.display().to_string(),
+                Scratch::Variable(name) => format!("${name}"),
+            };
+            report.notes.push_str(&format!(
+                "[warn] Apptainer started unpacking the SIF into a temporary sandbox in {scratch}. Each launch can be slow. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job or ask the site to enable direct SIF mounts.\n"
+            ));
+        }
+        if !report.passed() && log.to_ascii_lowercase().contains("no space left on device") {
+            report.notes.push_str(
+                "hint: The probe reported no space left on device. Check free space and quotas in node scratch and the data directory. You can change scratch in slurm.json.\n"
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(&canary);
     if report.passed() {
         let _ = std::fs::remove_dir_all(&project_dir);

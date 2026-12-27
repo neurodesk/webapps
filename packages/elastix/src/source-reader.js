@@ -1,5 +1,46 @@
+import { parseNifti1Header, prepareNiftiForItk } from "@neurodesk/registration/nifti";
+import { decodeNiftiBuffer, isGzipped } from "@neurodesk/webapp-components/file-io/nifti";
 import { chooseLevel, classifySource, urlName, zarrFolderEntries } from "./sources.js";
 import { normalizeSpatialUnits } from "./outputs.js";
+
+/** Keep the viewer and ITK on the same grid without modifying the source file. */
+export async function readNiftiForElastix(file, readImage, signal) {
+  const raw = await file.arrayBuffer();
+  signal?.throwIfAborted();
+  // Inspect only the header for ordinary images. Leave native 2D and other formats to ITK.
+  const prefix = await decodeNiftiBuffer(raw, { maxBytes: 348 });
+  const header = parseNifti1Header(new Uint8Array(prefix, 0, Math.min(348, prefix.byteLength)));
+  let data = new Uint8Array(raw);
+  let displayFile = file;
+  let detail = "";
+  if (header && header.dims[0] >= 3) {
+    const result = prepareNiftiForItk(header.bytes, { sanitizeNonFinite: false });
+    if (result.harmonized || result.shearedWithQform) {
+      // A replacement header needs an uncompressed copy. Stay within signed wasm32 byte offsets.
+      const decoded = await decodeNiftiBuffer(raw, { maxBytes: 2 ** 31 });
+      if (decoded.byteLength >= 2 ** 31) throw new Error("NIfTI exceeds the 2 GiB limit. Crop or downsample it first.");
+      data = new Uint8Array(decoded);
+      if (result.harmonized) {
+        data.set(result.bytes);
+        detail = " · qform aligned to sform";
+      } else {
+        // NiiVue would otherwise display the shear that ITK discards.
+        new DataView(decoded).setInt16(254, 0, header.littleEndian);
+        detail = " · sheared sform, using qform for display and registration";
+      }
+      displayFile = new File([data], file.name.replace(/\.gz$/i, ""));
+    }
+  }
+  signal?.throwIfAborted();
+  const path = isGzipped(data) ? "input.nii.gz" : "input.nii";
+  try {
+    const image = await readImage({ path, data });
+    return { image, displayFile, detail };
+  } catch (error) {
+    if (typeof error !== "number") throw error;
+    throw new Error("ITK could not read the NIfTI image. Check the header and re-export the image.");
+  }
+}
 
 // The readers without a signal option can finish decoding after cancellation.
 // Guard their store calls and every async stage before preparing the display copy.

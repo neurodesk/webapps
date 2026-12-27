@@ -129,6 +129,29 @@ test("the T1 comes before the FLAIR, and the kernels and runtime are served", as
   }
 });
 
+test("the staged denoise worker reads a gzipped T1 and returns its original grid", async ({ page }) => {
+  await page.goto("./");
+  const output = await page.evaluate(async (bytes) => {
+    const worker = new Worker("bison-runtime/ants-denoise/src/worker.js", { type: "module" });
+    try {
+      return await new Promise((resolve, reject) => {
+        worker.onerror = (event) => reject(new Error(event.message || "Denoise worker failed to load"));
+        worker.onmessage = ({ data }) => {
+          if (data.error) reject(new Error(data.error));
+          else resolve(Array.from(data.output));
+        };
+        worker.postMessage({ id: 1, image: new Uint8Array(bytes) });
+      });
+    } finally {
+      worker.terminate();
+    }
+  }, Array.from(T1.buffer));
+  const image = readNiftiFrames(new Uint8Array(output));
+  expect(image.dims).toEqual([8, 8, 8]);
+  expect(image.data.every(Number.isFinite)).toBe(true);
+  expect(Math.max(...image.data)).toBeGreaterThan(Math.min(...image.data));
+});
+
 for (const [index, mode, hint] of [[0, "t1", /^BISON: 8 tissue classes/], [1, "t1-flair", /^BISON-WMH: 9 classes/]]) {
   test(`example ${examples[index].id} loads its pinned images and enables Run (${mode})`, async ({ page }) => {
     test.setTimeout(180000);

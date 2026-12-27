@@ -23,6 +23,7 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { decodeNiftiBuffer, sameNiftiGrid } from "@neurodesk/webapp-components/file-io/nifti";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
+import { METHODS } from "@neurodesk/deface";
 import { parseDicomHeader } from "@neurodesk/mri2vid/readers/dicom.js";
 import {
   buildPlan,
@@ -386,7 +387,12 @@ function choose(id, choice) {
 function setStage(item, stage) {
   live.set(item.id, `${stage}…`);
   const number = runNumbers.get(item.id);
-  progress.setText(`${number ? `Series ${number}` : "Series"} · ${stage.toLowerCase()}`);
+  const series = number ? `Series ${number}` : "Series";
+  if (stage === "Defacing" && METHODS[item.deface]?.hellinger) {
+    progress.setIndeterminate(`${series} · Hellinger · allow 20 min or more per scan`);
+  } else {
+    progress.setText(`${series} · ${stage.toLowerCase()}`);
+  }
   render();
 }
 

@@ -798,6 +798,9 @@ export function runMetaCalibration(bundle, params = {}) {
   // carry incompatible label kinds (e.g. analysis_id vs analysis_name), matching cannot be
   // judged so controls are retained and the report notes the mismatch.
   const isUnjudgeablePair = (k1, k2) => (k1 === 'id' && k2 === 'name') || (k1 === 'name' && k2 === 'id');
+  const calibrationHelp = mode === 'imported-estimates'
+    ? ' Supply at least 3 matching negative controls per analysis. For ambiguous names, add matching IDs to target and control rows (analysis_id for analyses, target_comparator_id for comparisons).'
+    : ' Add at least 3 negative controls to enable OHDSI empirical calibration.';
   const selectGroupNegativeControls = (grp, allNegs) => {
     let unjudgeableLabelKind = false;
     const matched = [];
@@ -1042,7 +1045,7 @@ export function runMetaCalibration(bundle, params = {}) {
         xLabel: 'Rate / Risk Ratio (log scale, dashed line = 1.0)',
         items: forestItems,
       },
-      note: `Detected ${groupSummaries.length} distinct outcome/analysis groups across ${allDistinctSites.size} unique sites (${activeTargets.length} site estimates); pooled each group separately via DerSimonian–Laird random-effects meta-analysis rather than combining across outcomes. Primary group "${primary.label}" (k=${primary.k}): RR ${primary.random.rr.toFixed(2)} (95% CI ${primary.random.lower.toFixed(2)}–${primary.random.upper.toFixed(2)}, I² = ${primary.I2.toFixed(1)}%).${dupWarn}${uncalSummary}${labelKindWarn}${activeNegs.length < 3 ? ' Add >= 3 negative controls to enable OHDSI empirical calibration.' : ''}`,
+      note: `Detected ${groupSummaries.length} distinct outcome/analysis groups across ${allDistinctSites.size} unique sites (${activeTargets.length} site estimates); pooled each group separately via DerSimonian–Laird random-effects meta-analysis rather than combining across outcomes. Primary group "${primary.label}" (k=${primary.k}): RR ${primary.random.rr.toFixed(2)} (95% CI ${primary.random.lower.toFixed(2)}–${primary.random.upper.toFixed(2)}, I² = ${primary.I2.toFixed(1)}%).${dupWarn}${uncalSummary}${labelKindWarn}${uncalibratedGroupNotes.length || !activeNegs.length ? calibrationHelp : ''}`,
     };
   }
 
@@ -1157,6 +1160,6 @@ export function runMetaCalibration(bundle, params = {}) {
       xLabel: 'Rate / Risk Ratio (log scale, dashed line = 1.0)',
       items: forestItems,
     },
-    note: `Pooled ${meta.k} estimate(s) via inverse-variance fixed & DerSimonian–Laird random-effects meta-analysis (I² = ${meta.I2.toFixed(1)}%).${singleDupWarn}${calRandom ? ` Applied OHDSI empirical calibration (${calibrationScope}; ${singleMatchedNegs.length} negative controls${empNull ? `, μ = ${empNull.mu.toFixed(3)}, σ = ${empNull.sigma.toFixed(3)}` : ''}).` : (singleUncalNote || ' Add >= 3 negative controls to enable OHDSI empirical calibration.')}${singleLabelKindWarn}${mode === 'local-omop-cdm' ? ' Local CDM mode is an unadjusted single-database demonstration across calendar-era strata (disjoint ever-exposed arms without washout); upload per-database estimate CSVs for formal federated network synthesis.' : ''}`,
+    note: `Pooled ${meta.k} estimate(s) via inverse-variance fixed & DerSimonian–Laird random-effects meta-analysis (I² = ${meta.I2.toFixed(1)}%).${singleDupWarn}${calRandom ? ` Applied OHDSI empirical calibration (${calibrationScope}; ${singleMatchedNegs.length} negative controls${empNull ? `, μ = ${empNull.mu.toFixed(3)}, σ = ${empNull.sigma.toFixed(3)}` : ''}).` : singleUncalNote + calibrationHelp}${singleLabelKindWarn}${mode === 'local-omop-cdm' ? ' Local CDM mode is an unadjusted single-database demonstration across calendar-era strata (disjoint ever-exposed arms without washout); upload per-database estimate CSVs for formal federated network synthesis.' : ''}`,
   };
 }

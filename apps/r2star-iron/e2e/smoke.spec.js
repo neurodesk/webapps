@@ -1,4 +1,5 @@
 // Real browser E2E smoke test for R2* & Iron.
+import { dicomSeries } from "../../../test-utils/dicom-fixture.mjs";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -177,4 +178,34 @@ test.describe("example failure, cancel, retry, and primary replacement with Undo
     await page.locator("#runButton").click();
     await expect(page.locator(".nd-status-undo")).toHaveCount(0);
   });
+});
+
+test("automation fits split multi-echo DICOM in echo time order", async ({ page }) => {
+  await page.goto("./");
+  await page.waitForFunction(() => !!window.neurodeskAutomation);
+  const echoTimes = ["30", "10", "20", "40"];
+  const slices = 4;
+  const files = dicomSeries({ slices, echoTimes }).map(({ buffer, name }, index) => {
+    // The fixture ends with uncompressed 16 x 16 uint16 pixels. Simulate R2* = 50/s.
+    const te = Number(echoTimes[Math.floor(index / slices)]);
+    for (let offset = buffer.length - 512; offset < buffer.length; offset += 2) {
+      buffer.writeUInt16LE(Math.round(1000 * Math.exp(-te / 20)), offset);
+    }
+    return { bytes: [...buffer], name };
+  });
+  const runId = await page.evaluate(async (series) => {
+    const api = window.neurodeskAutomation;
+    await api.adopt("image", series.map(({ bytes, name }) => new File([new Uint8Array(bytes)], name)));
+    return (await api.dispatch("start", { operation: "analyze" })).runId;
+  }, files);
+  await page.waitForFunction(() => !window.neurodeskAutomation.running());
+  const { state, error, report } = await page.evaluate(
+    (id) => window.neurodeskAutomation.dispatch("snapshot", { runId: id }),
+    runId
+  );
+  expect(state, error?.message).toBe("succeeded");
+  expect(report.provenance.inputConversions.image.converter).toBe("dcm2niix");
+  await expect(page.locator("#echoTimesMs")).toHaveValue("10,20,30,40");
+  expect(report.provenance.echoTimesMs).toEqual([10, 20, 30, 40]);
+  expect(report.provenance.wholeSummary.r2starS1.median).toBeCloseTo(50, 0);
 });

@@ -1,12 +1,9 @@
 // Bounded 3D binary NIfTI mask I/O, spatial-affine validation, typed-array
 // 6-connected interior hole filling, and sparse 26-connected component filtering.
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import {
   parseNiftiVolumeHeader,
 } from '@neurodesk/webapp-components/file-io/nifti-volume';
-
-function isGzipBytes(bytes) {
-  return bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-}
 
 export const MAX_VOXELS = 64 * 1024 * 1024; // 2^26 voxels (512 x 512 x 256)
 export const MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
@@ -37,37 +34,7 @@ function toUint8(bufferLike) {
  * Works identically in modern browsers and Node >= 22 via DecompressionStream.
  */
 export async function gunzipBytes(bytes, maxOutputBytes = MAX_DECOMPRESSED_BYTES) {
-  const input = toUint8(bytes);
-  if (!isGzipBytes(input)) {
-    return input;
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const reader = stream.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      total += value.byteLength;
-      if (total > maxOutputBytes) {
-        await reader.cancel();
-        throw new Error(`Decompressed NIfTI exceeds the ${Math.round(maxOutputBytes / (1024 * 1024))} MiB limit.`);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+  return inflateGzip(toUint8(bytes), { maxOutputBytes });
 }
 
 /**

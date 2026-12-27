@@ -33,6 +33,9 @@
     "label": "Acute stroke raw DWI + b0 — full pipeline (sub-02e8eb42)",
     "description": "Native-space acute ischemic stroke DWI and b0 scans from StrokeFAIR (sub-02e8eb42). Computes ADC, strips the skull with SynthStrip, registers to MNI152 with ANTs, segments the core with DAGMNet and generates full radiological reports.",
     "expectedResult": "Native and MNI152 acute stroke core masks, computed ADC map, JHU-ICBM atlas overlaps, 29-model radiological report, TreeSHAP attributions and StrokeView cohort placement.",
+    "parameters": {
+      "bValue": 1000
+    },
     "files": [
       {
         "role": "dwi",

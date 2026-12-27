@@ -37,7 +37,7 @@ import { stageBidsCommand } from "./bids-command.js";
 import { createBidsInput } from "./bids-input.js";
 import { APP } from "./config.js";
 import { edgeLabels, extractSlice, isMirrored, mriViewGeometry, normalizeDegrees, rotatedExtent, sliceFromVoxel, voxelIndex } from "./section-geometry.js";
-import { previewFromSums, readHistology } from "./histology.js";
+import { previewFromSums } from "./histology.js";
 import {
   DEFAULT_BACKGROUND_THRESHOLD,
   DEFAULT_RANSAC_SAMPLE_SIZE,
@@ -496,8 +496,8 @@ function notLoaded(message, name = "") {
 // row stripes, one worker each, whose Gaussian sums add up to the preview. Aborting terminates
 // the workers. The File is only read.
 const PREVIEW_WORKERS = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
-function readHistologyOffThread(file, { signal, onProgress } = {}) {
-  const parts = /\.tiff?$/i.test(file.name) ? PREVIEW_WORKERS : 1;
+function readHistologyOffThread(file, { signal, onProgress, workers: count = PREVIEW_WORKERS } = {}) {
+  const parts = /\.tiff?$/i.test(file.name) ? count : 1;
   const workers = [];
   const shares = [];
   const done = new Array(parts).fill(0);
@@ -690,7 +690,7 @@ const exampleControl = createExampleSelector({
             assertCurrent();
             await openHistology(byRole.section, loadSignal);
             assertCurrent();
-            if (byRole["tissue-mask"]) await loadTissueMask(byRole["tissue-mask"]);
+            if (byRole["tissue-mask"]) await loadTissueMask(byRole["tissue-mask"], loadSignal);
             assertCurrent();
           } catch (error) {
             // A file that waits must not join half an example.
@@ -752,7 +752,7 @@ const bids = createBidsInput({
     if (raw ? section.hasRaw : section.hasCleaned) {
       await openHistology(variant.image, signal);
       if (!raw) {
-        await loadTissueMask(variant.mask);
+        await loadTissueMask(variant.mask, signal);
         if (variant.rgb) cleanRgb = { file: variant.rgb };
       }
     }
@@ -807,16 +807,19 @@ async function imageSize(file) {
 
 // A loaded tissue mask is the one histo2mri uses: loading one turns --cleanslide off, which
 // would otherwise make its own mask and ignore it.
-async function loadTissueMask(file) {
+async function loadTissueMask(file, signal) {
   let size;
   let preview = null;
   try {
-    const info = await readHistology(file);
+    // A single worker preserves the mask's summation order and finalizes the pixels off-thread.
+    const info = await readHistologyOffThread(file, { signal, workers: 1, onProgress: fraction => progress.setProgress(fraction) });
     size = [info.width, info.height];
     preview = info.preview;
   } catch {
+    signal?.throwIfAborted();
     size = await imageSize(file);
   }
+  signal?.throwIfAborted();
   state.tissueMask = { file, size, preview };
   showInfo("tissueMaskInfo", `${file.name} · ${size.join("×")}`);
   $("clearTissueMask").hidden = false;
@@ -854,12 +857,11 @@ async function loadSecondary(id, file) {
   const { load } = LOADERS[id];
   try {
     const cleanslide = $("cleanslide").checked;
-    await perform(`Loading ${file.name}…`, () => load(file), { loadsFiles: true, cancellable: false });
+    await perform(`Loading ${file.name}…`, signal => load(file, signal), { loadsFiles: true, cancellable: id === "tissueMaskInput" });
     progress.end(`${file.name} loaded`);
     loaded(cleanslide && !$("cleanslide").checked ? `${file.name} loaded · --cleanslide turned off, so this tissue mask is used` : `${file.name} loaded`);
   } catch (error) {
-    progress.end(null, { success: false });
-    notLoaded(error.message, file.name);
+    loadFailed(error, file.name);
   }
   changed();
 }
@@ -3133,7 +3135,7 @@ registerAppAutomation({
         await openMri(inputs.mri[0], signal);
         await openHistology(inputs.section[0], signal);
       });
-      if (inputs.tissueMask?.[0]) await loadTissueMask(inputs.tissueMask[0]);
+      if (inputs.tissueMask?.[0]) await loadTissueMask(inputs.tissueMask[0], signal);
       $("orientation").value = parameters.orientation;
       $("rotation").value = String(parameters.rotation);
       $("flip").value = parameters.flip === "" ? "none" : parameters.flip;

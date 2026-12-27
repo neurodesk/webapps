@@ -22,9 +22,8 @@ import {
   writeNiftiFloat32,
   writeNiftiGz,
   maskVolume,
-  parseBvals,
-  extractDwiB0From4D,
-  prepareDwiAdc,
+  planDwiAdcSelection,
+  applyDwiAdcPlan,
   runDagmnetDwi,
   runDagmnetPwi,
   sliceTimeCorrection,
@@ -32,6 +31,7 @@ import {
   computeSymClassicPrior,
   TTP_DEFAULTS,
   ATLAS_SPECS,
+  OPENADS_LIMITATION_NOTICE,
   VENTRICLES_SPEC,
   computeLesionVolumes,
   computeIcvMl,
@@ -209,6 +209,7 @@ async function runReportingPipeline({
   mismatch = null,
   spaceLabel = 'MNI152',
   nativeVolumeMl = null,
+  adcInfo = null,
   runShap = true,
   baseProgress = 0.65,
   span = 0.35,
@@ -337,6 +338,7 @@ async function runReportingPipeline({
     mismatch,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
   });
 
   const csvFiles = {
@@ -354,6 +356,7 @@ async function runReportingPipeline({
     modality,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
     volumes: { totalMl: volumes.totalMl, leftMl: volumes.leftMl, rightMl: volumes.rightMl, totalVoxels: volumes.totalVoxels },
     icvMl,
     atlasStats,
@@ -363,6 +366,7 @@ async function runReportingPipeline({
     mismatch,
     shap,
     report,
+    notices: [OPENADS_LIMITATION_NOTICE],
     csvFiles,
     cohortRefs: { lobe: cohortLobe, vas: cohortVas },
   };
@@ -406,6 +410,7 @@ async function runJob(job) {
     mode,
     subjectId,
     files,
+    adcPlanArgs = null,
     runSyn,
     runShap,
     threshold = 0.5,
@@ -464,21 +469,50 @@ async function runJob(job) {
   progress(0.02, 'Reading native DWI/ADC volumes…');
   const dwiRawBytes = new Uint8Array(await files.dwi.arrayBuffer());
   const vol4d = await loadNifti4DBytes(dwiRawBytes);
-  const bvals = files.bval ? parseBvals(await files.bval.text()) : null;
-  const extracted = extractDwiB0From4D(vol4d, bvals);
-  if (extracted.note) log(extracted.note);
+  const nt = vol4d.dims[3];
   const adcInput = files.adc ? await loadNiftiBytes(await files.adc.arrayBuffer()) : null;
   const b0Input = files.b0 ? await loadNiftiBytes(await files.b0.arrayBuffer()) : null;
-  const prep = prepareDwiAdc({
-    dwi: extracted.dwi,
-    b0: b0Input || extracted.b0,
-    adc: adcInput,
-    bvalue: extracted.bvalue,
-    checkSwap: Boolean(extracted.checkSwap && !b0Input),
+  const hasSeparateB0 = Boolean(b0Input);
+  const hasSuppliedAdc = Boolean(adcInput);
+  const enteredBHigh = adcPlanArgs?.enteredBHigh ?? null;
+  const enteredBLow = adcPlanArgs?.enteredBLow ?? null;
+
+  const dwiSidecars = nt > 1 || (!hasSuppliedAdc && enteredBHigh == null)
+    ? {
+        bvalText: files.bval ? await files.bval.text() : null,
+        bvalName: files.bval?.name ?? null,
+        jsonText: files['dwi-json'] ? await files['dwi-json'].text() : null,
+        jsonName: files['dwi-json']?.name ?? null,
+        ambiguousMessage: adcPlanArgs?.dwiAmbiguousMessage ?? null,
+      }
+    : null;
+  const b0Sidecars = !hasSuppliedAdc && hasSeparateB0 && enteredBLow == null
+    ? {
+        bvalText: files['b0-bval'] ? await files['b0-bval'].text() : null,
+        bvalName: files['b0-bval']?.name ?? null,
+        jsonText: files['b0-json'] ? await files['b0-json'].text() : null,
+        jsonName: files['b0-json']?.name ?? null,
+        ambiguousMessage: adcPlanArgs?.b0AmbiguousMessage ?? null,
+      }
+    : null;
+
+  const selectionPlan = planDwiAdcSelection({
+    nt,
+    hasSeparateB0,
+    hasSuppliedAdc,
+    dwiSidecars,
+    b0Sidecars,
+    enteredBHigh,
+    enteredBHighSource: adcPlanArgs?.enteredBHighSource ?? 'entered',
+    enteredBLow,
+    enteredBLowSource: adcPlanArgs?.enteredBLowSource ?? 'entered',
+    context: 'browser',
   });
+  const { prep, adcInfo } = applyDwiAdcPlan(vol4d, selectionPlan, { b0Input, adcInput });
+  if (adcInfo.frameNote) log(adcInfo.frameNote);
   log(
     prep.adcWasComputed
-      ? `Computed ADC from DWI + b0${prep.orderWasSwapped ? ' (swapped 4D order corrected)' : ''}`
+      ? `Computed ADC from DWI + b0 using b_high=${prep.bHigh} (${adcInfo.highSource}), b_low=${prep.bLow} (${adcInfo.lowSource}), Δb=${prep.effectiveB} s/mm²`
       : 'Using supplied ADC volume',
   );
 
@@ -878,6 +912,7 @@ async function runJob(job) {
     mismatch,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
     runShap,
     baseProgress: mode === 'dwi-pwi' ? 0.86 : 0.72,
     span: mode === 'dwi-pwi' ? 0.13 : 0.27,

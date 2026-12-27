@@ -57,7 +57,7 @@ fn exec_args(
 
 /// Peak space in `APPTAINER_TMPDIR` relative to the `.simg` file size (~1x
 /// staging copy `archive-*` plus ~2-3x unpacked rootfs).
-const UNPACK_SPACE_FACTOR: u64 = 4;
+pub(super) const UNPACK_SPACE_FACTOR: u64 = 4;
 
 /// Operator-supplied estimate for the selected image.
 pub const UNPACK_BYTES_ENV: &str = "NEURODESK_APPTAINER_UNPACK_BYTES";
@@ -83,6 +83,11 @@ fn is_apptainer_line(line: &str, level: &str, needle: &str) -> bool {
     line.strip_prefix(level)
         .and_then(|rest| rest.strip_prefix(':'))
         .is_some_and(|rest| rest.starts_with(char::is_whitespace) && rest.contains(needle))
+}
+
+/// Apptainer announces a SIF extraction before it attempts to unpack it.
+pub(super) fn starts_unpacking(line: &str) -> bool {
+    is_apptainer_line(line, "INFO", UNPACKING_MARKER)
 }
 
 /// Whether Apptainer starts containers with the flags of a job.
@@ -349,7 +354,7 @@ async fn run_apptainer(
     let cancel_cb = run_cancel.clone();
     let keep = move |line: String| {
         let mut obs = state_cb.lock().unwrap_or_else(PoisonError::into_inner);
-        if obs.unpacked.is_none() && is_apptainer_line(&line, "INFO", UNPACKING_MARKER) {
+        if obs.unpacked.is_none() && starts_unpacking(&line) {
             let estimate = UnpackSpace {
                 image: std::fs::metadata(&image_path).ok().map(|m| m.len()),
                 measured,

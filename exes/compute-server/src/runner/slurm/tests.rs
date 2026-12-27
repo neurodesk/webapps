@@ -131,6 +131,28 @@ fn succeed(fake: &FakeSlurm, slurm_id: &str, dir: &Path) {
     fake.finish(slurm_id, "COMPLETED", "0:0");
 }
 
+async fn listed_job(harness: &Harness, id: &str) -> Value {
+    let body = harness.json("/api/v1/jobs").await;
+    body["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|job| job["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("job {id} missing from GET /api/v1/jobs: {body}"))
+}
+
+fn persisted_record(harness: &Harness, id: &str) -> Value {
+    let path = harness.data().join("jobs").join(id).join("job.json");
+    serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+}
+
+fn is_queue_message(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|text| text.starts_with("Waiting in the cluster queue"))
+}
+
 #[tokio::test]
 async fn startup_checks_info_and_refusals() {
     let (mut harness, fake) = cluster(4).await;
@@ -240,6 +262,10 @@ async fn a_job_runs_through_pending_running_and_success() {
     fake.queue(&slurm_id, "RUNNING", None);
     let job = harness.wait_status(&id, "running").await;
     assert_eq!(job["scheduler"]["state"], "RUNNING");
+    assert!(
+        job["message"].is_null(),
+        "stale queue message while running: {job}"
+    );
     assert!(job["startedAt"].is_string());
     std::fs::write(dir.join("run.out"), "progress 0.25\nhello from the node\n").unwrap();
     std::fs::write(dir.join("run.err"), "ERROR not really\n").unwrap();
@@ -247,6 +273,17 @@ async fn a_job_runs_through_pending_running_and_success() {
     assert_eq!(job["stage"], "Fake");
     succeed(&fake, &slurm_id, &dir);
     let job = harness.wait_status(&id, "succeeded").await;
+    assert_eq!(job["scheduler"]["state"], "COMPLETED");
+    assert!(
+        !is_queue_message(&job["message"]) && job["message"].is_string(),
+        "expected preserved log message: {job}"
+    );
+    let listed = listed_job(&harness, &id).await;
+    assert_eq!(listed["scheduler"]["state"], "COMPLETED");
+    assert_eq!(listed["message"], job["message"]);
+    let record = persisted_record(&harness, &id);
+    assert_eq!(record["view"]["scheduler"]["state"], "COMPLETED");
+    assert_eq!(record["view"]["message"], job["message"]);
     let names: Vec<&str> = job["outputs"]
         .as_array()
         .unwrap()
@@ -436,6 +473,16 @@ async fn every_terminal_state_maps_as_the_adr_says() {
         .await;
         assert_eq!(job["status"], case.status, "{} {job}", case.slurm);
         assert_eq!(
+            job["scheduler"]["state"], case.slurm,
+            "{} {job}",
+            case.slurm
+        );
+        assert!(
+            !is_queue_message(&job["message"]),
+            "stale queue message for {} {job}",
+            case.slurm
+        );
+        assert_eq!(
             job["error"]["code"].as_str(),
             case.code,
             "{} {job}",
@@ -443,11 +490,88 @@ async fn every_terminal_state_maps_as_the_adr_says() {
         );
         let message = job["error"]["message"].as_str().unwrap_or("");
         assert!(message.contains(case.message), "{}: {message}", case.slurm);
+        let listed = listed_job(&harness, id).await;
+        assert_eq!(
+            listed["scheduler"]["state"], case.slurm,
+            "{} {listed}",
+            case.slurm
+        );
+        assert_eq!(
+            persisted_record(&harness, id)["view"]["scheduler"]["state"],
+            case.slurm,
+            "{}",
+            case.slurm
+        );
     }
-    harness.wait_status(&fallback.0, "succeeded").await;
+    let job = harness.wait_status(&fallback.0, "succeeded").await;
+    assert_eq!(job["scheduler"]["state"], "COMPLETED");
+    assert!(!is_queue_message(&job["message"]));
     let job = harness.wait_status(&lost.0, "failed").await;
     assert_eq!(job["error"]["code"], "scheduler-lost");
+    assert_eq!(job["scheduler"]["id"], lost.1.as_str());
+    assert_eq!(job["scheduler"]["state"], "UNKNOWN");
+    assert!(!is_queue_message(&job["message"]));
+    assert_eq!(
+        persisted_record(&harness, &lost.0)["view"]["scheduler"]["state"],
+        "UNKNOWN"
+    );
     assert!(fake.cancelled().is_empty());
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_pending_job_can_finish_during_restart_without_a_running_report() {
+    let (mut harness, fake) = cluster(1).await;
+    let project = harness.project("fast").await;
+    let (id, slurm_id, dir) = accepted(&harness, &fake, &project).await;
+    // A change of state persists the pending reason before shutdown.
+    fake.queue(&slurm_id, "CONFIGURING", Some("Resources"));
+    until(&harness, &id, |job| {
+        job["message"] == "Waiting in the cluster queue (Resources)"
+    })
+    .await;
+    harness.stop().await;
+    std::fs::write(dir.join("run.out"), "import complete\n").unwrap();
+    succeed(&fake, &slurm_id, &dir);
+    harness.boot().await.unwrap();
+    let job = harness.wait_status(&id, "succeeded").await;
+    assert_eq!(job["message"], "import complete");
+    assert_eq!(job["scheduler"]["state"], "COMPLETED");
+    harness.restart().await;
+    let listed = listed_job(&harness, &id).await;
+    assert_eq!(listed["scheduler"], job["scheduler"]);
+    assert_eq!(listed["message"], job["message"]);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn recovery_discards_stale_slurm_metadata_from_older_servers() {
+    let (mut harness, fake) = cluster(1).await;
+    let project = harness.project("upgrade").await;
+    let (id, slurm_id, dir) = accepted(&harness, &fake, &project).await;
+    fake.queue(&slurm_id, "RUNNING", None);
+    harness.wait_status(&id, "running").await;
+    harness.stop().await;
+    let path = harness.data().join("jobs").join(&id).join("job.json");
+    let mut record = persisted_record(&harness, &id);
+    record["view"]["message"] = json!("Waiting in the cluster queue (Priority)");
+    std::fs::write(&path, record.to_string()).unwrap();
+    succeed(&fake, &slurm_id, &dir);
+    harness.boot().await.unwrap();
+    let job = harness.wait_status(&id, "succeeded").await;
+    assert!(job["message"].is_null());
+    assert_eq!(job["scheduler"]["state"], "COMPLETED");
+    harness.stop().await;
+
+    let mut record = persisted_record(&harness, &id);
+    record["view"]["message"] = json!("Waiting in the cluster queue");
+    record["view"]["scheduler"]["state"] = json!("PENDING");
+    std::fs::write(&path, record.to_string()).unwrap();
+    harness.boot().await.unwrap();
+    let job = listed_job(&harness, &id).await;
+    assert!(job["message"].is_null());
+    assert_eq!(job["scheduler"]["state"], "UNKNOWN");
+    assert_eq!(job["status"], "succeeded");
     harness.stop().await;
 }
 
@@ -455,7 +579,11 @@ async fn every_terminal_state_maps_as_the_adr_says() {
 async fn cancelling_pending_jobs_waits_for_accounting() {
     let (mut harness, fake) = cluster(4).await;
     let project = harness.project("cancel").await;
-    let (id, slurm_id, _) = accepted(&harness, &fake, &project).await;
+    let (id, slurm_id, dir) = accepted(&harness, &fake, &project).await;
+    std::fs::write(dir.join("run.out"), "progress 0.25\n").unwrap();
+    until(&harness, &id, |job| is_queue_message(&job["message"])).await;
+    let pending = until(&harness, &id, |job| job["progress"] == 0.25).await;
+    assert!(is_queue_message(&pending["message"]));
     fake.mode("scancel_noop", Some(""));
     let response = harness.post(&format!("/api/v1/jobs/{id}/cancel")).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -469,8 +597,16 @@ async fn cancelling_pending_jobs_waits_for_accounting() {
         harness.delete(&format!("/api/v1/jobs/{id}")).await.status(),
         StatusCode::CONFLICT
     );
+    std::fs::write(dir.join("run.err"), "final log line\n").unwrap();
+    until(&harness, &id, |job| job["message"] == "final log line").await;
     fake.finish(&slurm_id, "CANCELLED", "0:15");
-    harness.wait_status(&id, "cancelled").await;
+    let job = harness.wait_status(&id, "cancelled").await;
+    assert_eq!(job["message"], "final log line");
+    assert_eq!(job["scheduler"]["state"], "CANCELLED");
+    assert_eq!(
+        persisted_record(&harness, &id)["view"]["scheduler"]["state"],
+        "CANCELLED"
+    );
     assert_eq!(
         harness.delete(&format!("/api/v1/jobs/{id}")).await.status(),
         StatusCode::NO_CONTENT
@@ -483,7 +619,9 @@ async fn cancelling_pending_jobs_waits_for_accounting() {
     harness
         .post(&format!("/api/v1/jobs/{running}/cancel"))
         .await;
-    harness.wait_status(&running, "cancelled").await;
+    let job = harness.wait_status(&running, "cancelled").await;
+    assert_eq!(job["scheduler"]["state"], "CANCELLED");
+    assert!(!is_queue_message(&job["message"]));
     harness.stop().await;
 }
 
@@ -783,7 +921,8 @@ async fn shutdown_detaches_and_restart_reattaches() {
         "parallel 1 holds the second job"
     );
     succeed(&fake, &slurm_id, &dir);
-    harness.wait_status(&id, "succeeded").await;
+    let job = harness.wait_status(&id, "succeeded").await;
+    assert_eq!(job["scheduler"]["state"], "COMPLETED");
     let text = tokio::time::timeout(Duration::from_secs(10), reader)
         .await
         .unwrap()
@@ -924,12 +1063,21 @@ async fn check_slurm_reports_every_node_check() {
     let settings = config.slurm.clone().unwrap();
     let data_dir = dir.path().join("data");
     std::fs::create_dir_all(&data_dir).unwrap();
-    for (verdict, passed) in [("pass", true), ("fail", false)] {
+    for (verdict, stderr, unpacking) in [
+        ("pass", "ordinary output", false),
+        (
+            "pass",
+            "INFO:    Converting SIF file to temporary sandbox...",
+            true,
+        ),
+        ("fail", "FATAL: No space left on device", false),
+    ] {
+        let passed = verdict == "pass";
         let hook = fake.mode_path("on_submit");
         std::fs::write(
             &hook,
             format!(
-                "#!/bin/bash\nout=$(sed -n 's/^#SBATCH --output=//p' \"$2\")\nprintf 'PROBE image pass\\nPROBE data-root:facility pass\\nPROBE projects pass\\nPROBE tmp pass\\nPROBE isolation {verdict}\\nPROBE gpus pass 2 visible\\n' > \"$out\"\n"
+                "#!/bin/bash\nout=$(sed -n 's/^#SBATCH --output=//p' \"$2\")\nprintf 'PROBE image pass\\nPROBE data-root:facility pass\\nPROBE projects pass\\nPROBE tmp pass\\nPROBE isolation {verdict}\\nPROBE gpus pass 2 visible\\n' > \"$out\"\nerr=$(sed -n 's/^#SBATCH --error=//p' \"$2\")\nprintf '%s\\n' 'private stderr' '{stderr}' > \"$err\"\n"
             ),
         )
         .unwrap();
@@ -948,6 +1096,9 @@ async fn check_slurm_reports_every_node_check() {
         .unwrap();
         let text = report.render();
         assert_eq!(report.passed(), passed, "{text}");
+        assert_eq!(text.contains("[warn]"), unpacking, "{text}");
+        assert_eq!(text.contains("no space left on device"), !passed, "{text}");
+        assert!(!text.contains("private stderr"));
         for check in [
             "image",
             "data-root:facility",

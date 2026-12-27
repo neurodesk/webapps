@@ -24,7 +24,7 @@ import {
 import { TiffSource as TiffStore } from "@neurodesk/elastix/tiff-source";
 import FetchStore from "@zarrita/storage/fetch";
 import ZipFileStore from "@zarrita/storage/zip";
-import { createSourceReader } from "@neurodesk/elastix/source-reader";
+import { createSourceReader, readNiftiForElastix } from "@neurodesk/elastix/source-reader";
 import { voxelCount, VOXEL_BUDGET } from "@neurodesk/elastix/sources";
 import { outputStem, plainBytes, withTypedParameterArrays } from "@neurodesk/elastix/outputs";
 import { writeOmeTiff } from "@neurodesk/elastix/ome-tiff";
@@ -79,9 +79,12 @@ async function prepared(image, name, kind, displayFile, detail = "", signal) {
 /** A NIfTI file (as is, or converted from DICOM by dcm2niix). */
 export async function readNiftiFile(file, { signal } = {}) {
   signal?.throwIfAborted();
-  const { image } = await onIoWorker((webWorker) => readImage(file, { webWorker }), { signal });
-  signal?.throwIfAborted();
-  return prepared(image, file.name, "nifti", file, "", signal);
+  const read = async (input) => {
+    const { image } = await onIoWorker((webWorker) => readImage(input, { webWorker }), { signal });
+    return image;
+  };
+  const { image, displayFile, detail } = await readNiftiForElastix(file, read, signal);
+  return prepared(image, file.name, "nifti", displayFile, detail, signal);
 }
 
 export const readSource = createSourceReader({

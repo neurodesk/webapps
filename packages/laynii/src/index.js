@@ -1,5 +1,6 @@
 // LayNii v2.10.0 (LN2_LAYERS and LN2_PROFILE) in a single-threaded WebAssembly module.
 // Runs without SharedArrayBuffer and enforces grid, affine, rim-label and memory checks before allocation.
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 
 // Measured worst-case peak memory (dense rim with equivol + thickness + curvature + equalCounts)
 // is ~202 bytes/voxel (~1.6 GiB at 8M voxels, leaving ~400 MiB headroom under wasm32's 2048 MiB limit).
@@ -10,13 +11,8 @@ export const MIN_ITER_SMOOTH = 1;
 export const MAX_ITER_SMOOTH = 2000;
 export const GRID_TOLERANCE_MM = 1e-3;
 
-export async function inflateNifti(bytes) {
-  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (input.length < 2 || input[0] !== 0x1f || input[1] !== 0x8b) {
-    return input;
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+export function inflateNifti(bytes) {
+  return inflateGzip(bytes);
 }
 
 function qformAffine(view, littleEndian, pixdim) {

@@ -94,13 +94,14 @@ case "$1" in
   rm) echo "$3" >> "$(dirname "$0")/removed"; exit ;;
   pull|container) exit ;;
 esac
-gpus= smi= image= name= last= record= cuda= job= cache=
+gpus= smi= py= image= name= last= record= cuda= job= cache=
 for word; do
   [ "$last" != --name ] || name=$word
   last=$word
   case "$word" in
     --gpus) gpus=yes ;;
     nvidia-smi) smi=yes ;;
+    /opt/histo2mri/venv/bin/python) py=yes ;;
     NVIDIA_REQUIRE_CUDA=*) cuda=${word#*=} ;;
     *:/job) job=${word%:/job}; out=$job/out ;;
     *:/cuda-cache) cache=${word%:/cuda-cache} ;;
@@ -134,6 +135,11 @@ END
   yesrepaired:*) [ -e "${image#repaired:}" ] || refuse ;;
   yeslater) [ -n "$smi" ] || refuse ;;
 esac
+if [ -n "$py" ]; then
+  echo 'NEURODESK_TORCH_CUDA=available'
+  echo 'NEURODESK_TORCH_DEVICE=Container GPU'
+  exit
+fi
 if [ -n "$smi" ]; then
   case "$image" in
     bare) echo 'docker: Error response from daemon: exec: "nvidia-smi": executable file not found in $PATH.' >&2; exit 127 ;;
@@ -1643,56 +1649,58 @@ fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
     std::fs::create_dir(&small_dir).unwrap();
     let small_img = small_dir.join("unpack-slow.simg");
     std::fs::write(&small_img, vec![0u8; 4096]).unwrap();
-    let int_pid = images.path().join("interrupt.pid");
-    let data = tempfile::tempdir().unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
-        .args([
-            "doctor",
-            "--runner",
-            "apptainer",
-            "--image",
-            small_img.to_str().unwrap(),
-            "--data-dir",
-            data.path().to_str().unwrap(),
-        ])
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                stand_ins().display(),
-                std::env::var("PATH").unwrap_or_default()
-            ),
-        )
-        .env("APPTAINER_TMPDIR", tmp.path())
-        .env("UNSQUASHFS_PID_FILE", &int_pid)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let child_pid: i32 = loop {
-        if let Ok(pid) = std::fs::read_to_string(&int_pid)
-            .unwrap_or_default()
-            .trim()
-            .parse()
-        {
-            break pid;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "stand-in never reported child PID"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let doc_pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
-    rustix::process::kill_process(doc_pid, rustix::process::Signal::TERM).unwrap();
-    assert!(!child.wait().unwrap().success());
-    assert_pid_gone(child_pid);
-    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
-    assert!(!std::fs::read_dir(data.path()).unwrap().flatten().any(|e| e
-        .file_name()
-        .to_string_lossy()
-        .starts_with("apptainer-check-")));
+    for command in ["doctor", "serve"] {
+        let int_pid = images.path().join(format!("{command}.pid"));
+        let data = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                command,
+                "--runner",
+                "apptainer",
+                "--image",
+                small_img.to_str().unwrap(),
+                "--data-dir",
+                data.path().to_str().unwrap(),
+            ])
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    stand_ins().display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .env("APPTAINER_TMPDIR", tmp.path())
+            .env("UNSQUASHFS_PID_FILE", &int_pid)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let child_pid: i32 = loop {
+            if let Ok(pid) = std::fs::read_to_string(&int_pid)
+                .unwrap_or_default()
+                .trim()
+                .parse()
+            {
+                break pid;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "stand-in never reported child PID"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let server_pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
+        rustix::process::kill_process(server_pid, rustix::process::Signal::TERM).unwrap();
+        assert!(!child.wait().unwrap().success());
+        assert_pid_gone(child_pid);
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+        assert!(!std::fs::read_dir(data.path()).unwrap().flatten().any(|e| e
+            .file_name()
+            .to_string_lossy()
+            .starts_with("apptainer-check-")));
+    }
 }
 
 #[tokio::test]

@@ -21,6 +21,24 @@ Let running local jobs finish and save their results, then stop the old server; 
 
 ## Changes
 
+### 0.6.20261227
+
+PACS transfers now wait for outstanding archive receipts before reporting a pause. If saving progress fails, retrievals fail and deliveries pause for review. Restore storage and reconcile any uncertain receipts before resuming.
+
+Cancelling a DICOMweb retrieval stops further instance requests. Concurrent retrievals can share a private Orthanc receiver without deleting files still in use. The setup guide covers both DICOMweb and DIMSE.
+
+Update the browser app or desktop suite before the server. Transfer events now carry aggregate progress only. Clients fetch the authorized transfer record after completion for details and verification. Missing series counts are reported as unknown.
+
+Tested against local Orthanc with synthetic data. Clinical destinations still require local qualification.
+
+### 0.5.20261227
+
+- **Docker recovery.** If Docker loses its connection and the server cannot confirm that a container stopped, it pauses new and queued jobs. Restore Docker and restart the server with the same data folder. It removes the surviving container before accepting more work.
+- **Cancellation during a download.** The server checks again after a restart for containers that Docker created after cancellation. It checks only the recorded job names.
+- **GPU checks.** Stopping the server or `doctor` during a Docker GPU check now triggers a bounded cleanup attempt. Histology to MRI checks CUDA with the PyTorch in its own image, so it can report CPU fallback even when the NVIDIA Container Toolkit exposes a GPU through CDI.
+- **Docker errors.** Long image extraction errors retain the disk-full message. For exit status 137, check whether the container reached a memory limit or was stopped externally.
+- **Testing.** The Linux regression tests used Docker and PyTorch stand-ins. The GPU changes have not been verified on NVIDIA hardware.
+
 ### 0.4.20261227
 
 - **Apptainer without `squashfuse`:** Apptainer then unpacks the whole image at every start. When it begins to do so, `doctor`, the server start and each job now check whether the temporary folder has about four times the size of the image free. If it does not, they stop the unpacking at once: `doctor` fails, the server starts with a warning, and jobs fail until there is enough space.

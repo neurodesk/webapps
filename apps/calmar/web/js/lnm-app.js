@@ -3590,11 +3590,22 @@ export class LesionNetworkMappingApp {
     this.updateOutput(`Prepared mask download: ${filename} (${bytes.byteLength} bytes).`);
     const serverDownload = await this.createServerDownload(bytes, filename);
     if (serverDownload?.saved) return;
-    const url = serverDownload?.url ||
-      await this.createCachedDownloadUrl(bytes, filename) ||
-      this.createDataDownloadUrl(bytes);
+    if (!serverDownload?.url) {
+      // An anchor with download can bypass the worker. Navigating the workspace
+      // itself can abort in-flight fetches or replace an unsaved drawing on a 404.
+      const frame = document.createElement('iframe');
+      const cached = await this.createCachedDownloadUrl(bytes, filename, () => frame.remove());
+      if (cached) {
+        frame.hidden = true;
+        frame.setAttribute('aria-hidden', 'true');
+        frame.tabIndex = -1;
+        frame.src = cached;
+        document.body.appendChild(frame);
+        return;
+      }
+    }
     const a = document.createElement('a');
-    a.href = url;
+    a.href = serverDownload?.url || this.createDataDownloadUrl(bytes);
     a.download = filename;
     document.body.appendChild(a);
     a.click();
@@ -3636,11 +3647,9 @@ export class LesionNetworkMappingApp {
     }
   }
 
-  async createCachedDownloadUrl(bytes, filename) {
-    if (typeof caches === 'undefined' || !globalThis.navigator?.serviceWorker?.controller) {
-      return null;
-    }
+  async createCachedDownloadUrl(bytes, filename, onExpire) {
     try {
+      if (typeof caches === 'undefined' || !globalThis.navigator?.serviceWorker?.controller) return null;
       const safeName = downloadSafeFilename(filename);
       const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const url = new URL(`${MASK_DOWNLOAD_PATH}/${token}/${encodeURIComponent(safeName)}`, globalThis.location?.href || 'http://localhost/');
@@ -3654,8 +3663,13 @@ export class LesionNetworkMappingApp {
         }
       }));
       if (typeof setTimeout === 'function') {
-        setTimeout(() => { cache.delete(url.href).catch(() => {}); }, 10 * 60 * 1000);
+        // Removing the frame too early can cancel a download that is starting.
+        setTimeout(() => {
+          cache.delete(url.href).catch(() => {});
+          onExpire?.();
+        }, 10 * 60 * 1000);
       }
+      if (!await cache.match(url.href)) throw new Error('The staged attachment was evicted.');
       return url.href;
     } catch (err) {
       this.updateOutput(`Cached download unavailable: ${err.message || err}. Trying inline download.`);

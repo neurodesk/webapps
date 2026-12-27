@@ -888,7 +888,11 @@ deleted.
 ```
 
 - `scheduler` is `null` until Slurm has accepted the job and for local runners.
-  `state` is Slurm's state string.
+  `state` is Slurm's state string. When a job finishes, `scheduler.state` records
+  the terminal Slurm state independently of the tool outcome. For example,
+  Slurm can report `COMPLETED` even when RELION writes `RELION_JOB_EXIT_FAILURE`
+  or omits a required output. The server reports `UNKNOWN` if Slurm loses the
+  job or an older server saved only an active state for a finished job.
 - Status values do not change. A job the server is still submitting, or that
   Slurm holds, is `queued` with `position: 0`; `message` carries Slurm's pending
   reason (`Waiting in the cluster queue (Priority)`).
@@ -905,9 +909,10 @@ a known definitive Slurm refusal, without reconciliation; other `sbatch` errors
 are reconciled by job name). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with
 no marker within the grace period, is `tool-failed`.
 
-While Slurm holds a job, `message` is its pending reason; log lines do not
-replace it. In Slurm mode a job not yet handed to Slurm stays queued across a
-restart; a job handed to Slurm is re-attached by its Slurm id or name, whatever
+While Slurm holds a job, `message` shows its pending reason. When the job
+leaves the queue, `message` shows the latest job log line or `null` if there is
+none. In Slurm mode a job not yet handed to Slurm stays queued across a
+restart. The server re-attaches submitted jobs by Slurm id or name, whatever
 the launch profiles are by then.
 
 ### Resource profiles

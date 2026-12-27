@@ -12,6 +12,8 @@ on:
       - 'packages/degibbs/**'
       - 'packages/dwidenoise/**'
       - 'packages/n4/**'
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - 'packages/hmc/**'
       - 'packages/hmc-registration/**'
       - 'packages/sdc/**'
@@ -37,6 +39,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - 'packages/dwi2trx/package.json'
       - '.github/workflows/dwi-native.yml'
       - '.github/actions/setup-wasm-opt/**'

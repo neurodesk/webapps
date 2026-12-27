@@ -1,3 +1,4 @@
+import { formatMissingConceptAncestorWarning, getConceptAncestorStatus } from './cohort.js';
 import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
   formatIsoDate,
@@ -37,27 +38,6 @@ export function unionCoveredDays(intervals) {
   }
   total += curE - curS + 1;
   return total;
-}
-
-function getConceptAncestorStatus(tables) {
-  const ancestor = tableAccessor(tables?.concept_ancestor);
-  if (!ancestor) return { usable: false, reason: 'missing' };
-  if (!ancestor.rows.length) return { usable: false, reason: 'empty' };
-  if (ancestor.index('ancestor_concept_id') < 0 || ancestor.index('descendant_concept_id') < 0) {
-    return { usable: false, reason: 'missing_columns' };
-  }
-  return { usable: true, reason: null };
-}
-
-function formatMissingConceptAncestorWarning(status, detail) {
-  if (!status || status.usable) return null;
-  if (status.reason === 'empty') {
-    return `Warning: concept_ancestor table is empty; ${detail}.`;
-  }
-  if (status.reason === 'missing_columns') {
-    return `Warning: concept_ancestor table is missing ancestor_concept_id or descendant_concept_id columns; ${detail}.`;
-  }
-  return `Warning: concept_ancestor table is missing; ${detail}.`;
 }
 
 export function collectActiveDrugIngredientIds(concept) {
@@ -160,12 +140,9 @@ export function buildOmopEras(bundle, params = {}) {
   const eIdx = acc.index(isDrug ? 'drug_exposure_end_date' : 'condition_end_date');
   const dsIdx = isDrug ? acc.index('days_supply') : -1;
 
-  const conceptAncestorStatus = isDrug && rollupToIngredient
-    ? getConceptAncestorStatus(tables)
-    : { usable: true, reason: null };
   const conceptAncestorWarning = isDrug && rollupToIngredient
     ? formatMissingConceptAncestorWarning(
-      conceptAncestorStatus,
+      getConceptAncestorStatus(tables),
       'drug exposures could not be rolled up to RxNorm ingredients and eras were built at the raw drug_concept_id level',
     )
     : null;

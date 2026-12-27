@@ -18,7 +18,7 @@
 // runtime.greedy(method, args, { signal }) runs one method of @neurodesk/greedy's worker
 // (src/worker.js: 'multichannelAffine', 'multichannelSvf', 'resliceAffine', 'resliceChain') on
 // its single-threaded build, so a browser and Node give the same bytes.
-import { gunzip, isGzip } from '@neurodesk/greedy';
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { readMatTransform } from '@neurodesk/hmc-registration/mat';
 import { voxelSizes } from './grid.js';
 import { readImage, writeLike } from './nifti.js';
@@ -81,7 +81,7 @@ export function alignHeaderToSform(bytes) {
 }
 
 /** greedy's WebAssembly reads uncompressed NIfTI only, in the sform frame readImage uses. */
-const plain = async (bytes) => alignHeaderToSform(bytes instanceof Uint8Array && isGzip(bytes) ? new Uint8Array(await gunzip(bytes)) : bytes);
+const plain = async (bytes) => alignHeaderToSform(bytes instanceof Uint8Array ? await inflateGzip(bytes) : bytes);
 
 /** `args` with every image (fixed, moving, masks, channels' images) uncompressed. */
 async function uncompressed(args) {

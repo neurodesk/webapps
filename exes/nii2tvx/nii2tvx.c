@@ -172,7 +172,61 @@ EXPORT void mask_close(mask_t *m) {
 	free(m);
 }
 
-// buf is an uncompressed NIfTI-1 image (header + voxels); any non-zero voxel is in the mask. buf is not kept.
+static void reverse_bytes(void *value, size_t width) {
+	uint8_t *bytes = value;
+	for (size_t i = 0; i < width / 2; i++) {
+		uint8_t tmp = bytes[i];
+		bytes[i] = bytes[width - 1 - i];
+		bytes[width - 1 - i] = tmp;
+	}
+}
+
+// Swap the NIfTI fields used for mask decoding and grid comparison.
+static void swap_mask_header(nifti_1_header *h) {
+	reverse_bytes(&h->sizeof_hdr, 4);
+	reverse_bytes(&h->datatype, 2);
+	reverse_bytes(&h->bitpix, 2);
+	reverse_bytes(&h->vox_offset, 4);
+	reverse_bytes(&h->scl_slope, 4);
+	reverse_bytes(&h->scl_inter, 4);
+	reverse_bytes(&h->sform_code, 2);
+	for (int i = 0; i < 8; i++)
+		reverse_bytes(&h->dim[i], 2);
+	for (int i = 0; i < 4; i++) {
+		reverse_bytes(&h->srow_x[i], 4);
+		reverse_bytes(&h->srow_y[i], 4);
+		reverse_bytes(&h->srow_z[i], 4);
+	}
+}
+
+// Copy into aligned storage. The caller owns the (possibly unaligned) input.
+static double mask_value(const uint8_t *raw, int datatype, int bpp, bool swap) {
+	union {
+		int8_t i8;
+		uint8_t u8;
+		int16_t i16;
+		uint16_t u16;
+		int32_t i32;
+		uint32_t u32;
+		float f32;
+		double f64;
+	} v;
+	memcpy(&v, raw, bpp);
+	if (swap)
+		reverse_bytes(&v, bpp);
+	switch (datatype) {
+	case DT_UINT8: return v.u8;
+	case DT_INT8: return v.i8;
+	case DT_INT16: return v.i16;
+	case DT_UINT16: return v.u16;
+	case DT_INT32: return v.i32;
+	case DT_UINT32: return v.u32;
+	case DT_FLOAT32: return v.f32;
+	default: return v.f64;
+	}
+}
+
+// buf is an uncompressed NIfTI-1 image (header + voxels). buf is not kept.
 EXPORT mask_t *mask_open(const uint8_t *buf, size_t len) {
 	nifti_1_header h;
 	if (len < sizeof(h)) {
@@ -180,15 +234,19 @@ EXPORT mask_t *mask_open(const uint8_t *buf, size_t len) {
 		return NULL;
 	}
 	memcpy(&h, buf, sizeof(h));
+	bool swap = h.sizeof_hdr != 348;
+	if (swap)
+		swap_mask_header(&h);
 	if (h.sizeof_hdr != 348) {
-		fprintf(stderr, "Not a native-endian NIfTI-1 image (solution: use niimath)\n");
+		fprintf(stderr, "Not a NIfTI-1 image (solution: use niimath)\n");
 		return NULL;
 	}
 	int bpp;
 	switch (h.datatype) {
-	case DT_UINT8: bpp = 1; break;
+	case DT_INT8: case DT_UINT8: bpp = 1; break;
 	case DT_INT16: case DT_UINT16: bpp = 2; break;
-	case DT_FLOAT32: bpp = 4; break;
+	case DT_INT32: case DT_UINT32: case DT_FLOAT32: bpp = 4; break;
+	case DT_FLOAT64: bpp = 8; break;
 	default:
 		fprintf(stderr, "Unsupported datatype %d (solution: use niimath)\n", h.datatype);
 		return NULL;
@@ -217,11 +275,27 @@ EXPORT mask_t *mask_open(const uint8_t *buf, size_t len) {
 		mask_close(m);
 		return NULL;
 	}
-	switch (bpp) { // int16 is read as uint16: sign is irrelevant to a != 0 test
-	case 1: for (size_t i = 0; i < n; i++) m->img[i] = raw[i] != 0; break;
-	case 2: for (size_t i = 0; i < n; i++) m->img[i] = ((const uint16_t *)raw)[i] != 0; break;
-	default: for (size_t i = 0; i < n; i++) m->img[i] = ((const float *)raw)[i] != 0; break;
+	// Use the Disconnectome probability-map midpoint. This also preserves
+	// binary masks and includes every positive integer label.
+	bool scaled = isfinite(h.scl_slope) && h.scl_slope != 0;
+	double slope = scaled ? h.scl_slope : 1;
+	double intercept = scaled && isfinite(h.scl_inter) ? h.scl_inter : 0;
+	bool fractional = false, nonfinite = false;
+	for (size_t i = 0; i < n; i++) {
+		double value = mask_value(raw + i * bpp, h.datatype, bpp, swap) * slope + intercept;
+		if (!isfinite(value)) {
+			nonfinite = true;
+			m->img[i] = 0;
+			continue;
+		}
+		if (value < 0 || value != floor(value))
+			fractional = true;
+		m->img[i] = value > 0.5;
 	}
+	if (fractional)
+		fprintf(stderr, "Warning: thresholded lesion mask at > 0.5. Check that the input is a binary or probability mask.\n");
+	if (nonfinite)
+		fprintf(stderr, "Warning: ignored non-finite lesion mask voxels as background.\n");
 	return m;
 }
 

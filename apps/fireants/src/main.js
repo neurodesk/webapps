@@ -4,13 +4,11 @@ import { bindInfoTooltips } from '@neurodesk/webapp-components/ui';
 import NiiVue, { MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue";
 import { register as registerFireants } from "@fireants/fireants";
 import {
+  assessAffine,
   choosePlausibleRegistration,
   describeFireantsFailure,
   finalNcc,
-  MAX_PLAUSIBLE_ROTATION_DEG,
-  parseAffineRotationDeg,
   prepareFireantsInput,
-  rotationWarningMessage,
   validateFireantsOutput,
 } from "@neurodesk/fireants/nifti";
 import { registeredFileName } from "@neurodesk/fireants/outputs";
@@ -361,17 +359,15 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
   );
   let chosen = {
     data: primaryData,
-    rotationDeg: parseAffineRotationDeg(primaryData.log),
+    ...assessAffine(primaryData.log),
     ncc: finalNcc(primaryData.log),
     initMode: "try-identity",
   };
   let totalEngineMs = primaryData.elapsedMs;
 
-  if (chosen.rotationDeg !== null && chosen.rotationDeg > MAX_PLAUSIBLE_ROTATION_DEG) {
-    log.log(
-      `Affine rotation from scanner position is ${chosen.rotationDeg.toFixed(1)}° (limit ${MAX_PLAUSIBLE_ROTATION_DEG}°); retrying from scanner identity alone (--no-moments).`,
-    );
-    onProgress("Large rotation detected; retrying from scanner identity…");
+  if (chosen.warning) {
+    log.log(`${chosen.warning} Retrying from scanner identity alone (--no-moments).`);
+    onProgress("Checking alignment from scanner identity…");
     const retryData = await runFireantsOnce(
       fixedPrep.bytes,
       movingPrep.bytes,
@@ -384,7 +380,7 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
     totalEngineMs += retryData.elapsedMs;
     const retry = {
       data: retryData,
-      rotationDeg: parseAffineRotationDeg(retryData.log),
+      ...assessAffine(retryData.log),
       ncc: finalNcc(retryData.log),
       initMode: "no-moments",
     };
@@ -398,6 +394,7 @@ async function runRegistration(fixed, moving, backend, transform, onProgress, si
   return {
     data: chosen.data,
     rotationDeg: chosen.rotationDeg,
+    warning: chosen.warning,
     initMode: chosen.initMode,
     totalEngineMs,
     notices,
@@ -448,7 +445,7 @@ async function register({
       status(next);
       progress({ message: next });
     }, signal);
-    const { data, rotationDeg, initMode, totalEngineMs, notices } = run;
+    const { data, rotationDeg, warning, initMode, totalEngineMs, notices } = run;
     signal?.throwIfAborted();
     await validateFireantsOutput(data.image);
     signal?.throwIfAborted();
@@ -462,7 +459,6 @@ async function register({
     const endToEnd = ((performance.now() - started) / 1000).toFixed(1);
     const engine = (totalEngineMs / 1000).toFixed(1);
     const execution = data.variant === "mt" ? `${data.threads} CPU threads` : data.variant === "gpu" ? "WebGPU" : "1 CPU thread";
-    const warning = rotationWarningMessage(rotationDeg);
     const allNotices = [...notices, ...(warning ? [warning] : [])];
     if (allNotices.length) {
       $("outputWarning").textContent = allNotices.join(" ");

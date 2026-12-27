@@ -21,6 +21,16 @@ pub(super) const READ_CHUNK_BYTES: usize = 8 * 1024;
 /// How long removing a container may take; shutdown waits 30 s for its jobs.
 pub const REMOVAL: Duration = Duration::from_secs(20);
 
+/// Persists and clears exact container names that were not yet present when
+/// cancellation checked Docker, so a restart can clean up a late arrival.
+pub trait LateContainerCleanup: std::fmt::Debug + Send + Sync {
+    /// Durably records `name` before the cancelled job becomes terminal.
+    fn record(&self, name: &str) -> io::Result<()>;
+    /// Removes `name` once background cleanup confirms it is gone or its
+    /// observation window has completed.
+    fn clear(&self, name: &str);
+}
+
 /// How a running process is stopped on cancellation.
 #[derive(Debug, Clone)]
 pub enum KillStrategy {
@@ -36,6 +46,10 @@ pub enum KillStrategy {
         name: String,
         /// How long that may take.
         limit: Duration,
+        /// Optional durable store for late-arrival cleanup across restarts.
+        late: Option<Arc<dyn LateContainerCleanup>>,
+        /// Stops retries when the server shuts down.
+        stop: CancellationToken,
     },
 }
 
@@ -138,18 +152,38 @@ pub async fn run_with(
     };
     // Only now: `docker run` could otherwise still start the container. It can
     // also end by itself and leave it running, when it loses touch with Docker.
-    let mut termination = Ok(());
-    if let KillStrategy::RemoveContainer { name, limit } = kill {
+    let mut unconfirmed: Option<String> = None;
+    if let KillStrategy::RemoveContainer {
+        name,
+        limit,
+        late,
+        stop,
+    } = kill
+    {
         if cancelled || !status.success() {
             let removed = remove_container(program, &name, limit).await;
-            let may_come_back = match removed {
-                Ok(found) => cancelled && !found,
-                Err(_) => true,
-            };
-            if may_come_back {
-                tokio::spawn(remove_late_container(program.to_string(), name));
+            // An unavailable daemon also leaves an in-flight create unresolved.
+            // Save the watch before a cancelled job can become terminal.
+            // Cancellation can arrive during removal after child.wait() won.
+            let watch = cancel.is_cancelled() && !matches!(removed, Ok(true));
+            if watch {
+                if let Some(late) = &late {
+                    if let Err(error) = late.record(&name) {
+                        unconfirmed = Some(format!("could not save cleanup for {name}: {error}"));
+                    }
+                }
             }
-            termination = removed.map(|_| ());
+            if watch || removed.is_err() {
+                tokio::spawn(remove_late_container(
+                    program.to_string(),
+                    name,
+                    if watch { late } else { None },
+                    stop,
+                ));
+            }
+            if let Err(error) = removed {
+                unconfirmed = Some(error.to_string());
+            }
         }
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -158,7 +192,9 @@ pub async fn run_with(
             task.abort();
         }
     }
-    termination?;
+    if let Some(reason) = unconfirmed {
+        return Ok(RunOutcome::TerminationUnconfirmed(reason));
+    }
     if cancelled {
         return Ok(RunOutcome::Cancelled);
     }
@@ -402,34 +438,73 @@ pub fn reconcile(kind: crate::config::RunnerKind, id: &str) -> io::Result<()> {
 /// first any more, so its job does not wait for it. On a busy host it appeared
 /// after up to 6 s. No job starts before Docker answers, and the second is gone
 /// a few seconds later. It stops asking once a minute has passed with answers.
-async fn remove_late_container(docker: String, name: String) {
+pub(super) async fn remove_late_container(
+    docker: String,
+    name: String,
+    late: Option<Arc<dyn LateContainerCleanup>>,
+    stop: CancellationToken,
+) {
     /// Docker can stay away for long, and many jobs can fail meanwhile.
     static ONE_AT_A_TIME: Semaphore = Semaphore::const_new(1);
     let mut found = false;
-    let mut pause = Duration::from_secs(1);
-    while pause.as_secs() <= 32 {
-        tokio::time::sleep(pause).await;
-        let _turn = ONE_AT_A_TIME.acquire().await;
-        let (docker, name) = (docker.clone(), name.clone());
+    let base_pause = Duration::from_secs(1);
+    let max_pause = Duration::from_secs(32);
+    let mut pause = base_pause;
+    let mut confirmations = 0u8;
+    while pause <= max_pause || (found && confirmations < 4) {
+        let wait = if pause <= max_pause {
+            pause
+        } else {
+            confirmations += 1;
+            Duration::from_millis(200)
+        };
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => {}
+            _ = stop.cancelled() => return,
+        }
+        let _turn = tokio::select! {
+            permit = ONE_AT_A_TIME.acquire() => permit,
+            _ = stop.cancelled() => return,
+        };
+        let (docker, name_arg, stop_check) = (docker.clone(), name.clone(), stop.clone());
         // Closed when the server ends and drops this task. It then ends the
         // command and does not wait for Docker.
         let (server, _running) = oneshot::channel::<()>();
         let asked = tokio::task::spawn_blocking(move || {
             let deadline = Instant::now() + Duration::from_secs(5);
-            remove_if_listed(&docker, &name, deadline, &|| server.is_closed())
+            remove_if_listed(&docker, &name_arg, deadline, &|| {
+                server.is_closed() || stop_check.is_cancelled()
+            })
         });
-        match asked.await {
-            Ok(Ok(false)) if found => return,
+        let outcome = tokio::select! {
+            res = asked => res,
+            _ = stop.cancelled() => return,
+        };
+        match outcome {
+            Ok(Ok(false)) if found => {
+                if let Some(late) = &late {
+                    late.clear(&name);
+                }
+                return;
+            }
             Ok(Ok(listed)) => {
                 found = listed;
-                pause *= 2;
+                pause = pause.saturating_mul(2);
             }
             Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => return,
             // The next one would get no answer either.
             _ => {
-                tokio::time::sleep(Duration::from_secs(3)).await;
-                pause = Duration::from_secs(1);
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(3)) => {}
+                    _ = stop.cancelled() => return,
+                }
+                pause = base_pause;
             }
+        }
+    }
+    if !found {
+        if let Some(late) = &late {
+            late.clear(&name);
         }
     }
 }
@@ -443,7 +518,11 @@ async fn remove_container(docker: &str, name: &str, limit: Duration) -> io::Resu
 
 /// Removes the container `name`, returns once `docker` no longer lists it, and
 /// says whether it was there. Asks again after an error, for `limit` at most.
-fn remove_container_blocking(docker: &str, name: &str, limit: Duration) -> io::Result<bool> {
+pub(super) fn remove_container_blocking(
+    docker: &str,
+    name: &str,
+    limit: Duration,
+) -> io::Result<bool> {
     let deadline = Instant::now() + limit;
     let mut found = false;
     loop {
@@ -736,7 +815,12 @@ esac
         let task = tokio::spawn(async move {
             let args = ["run".to_string(), name.to_string()];
             let name = name.to_string();
-            let kill = KillStrategy::RemoveContainer { name, limit };
+            let kill = KillStrategy::RemoveContainer {
+                name,
+                limit,
+                late: None,
+                stop: CancellationToken::new(),
+            };
             run_process(&docker, &args, context, kill).await
         });
         if name != "lost" {
@@ -787,8 +871,11 @@ esac
             let (container, down) = (dir.path().join(name), dir.path().join("down"));
             std::fs::write(&down, "").unwrap();
             let limit = Duration::from_millis(500);
-            let error = ended(docker(dir.path()), name, limit).await.unwrap_err();
-            assert!(error.to_string().contains("did not confirm"), "{error}");
+            let outcome = ended(docker(dir.path()), name, limit).await.unwrap();
+            let RunOutcome::TerminationUnconfirmed(error) = outcome else {
+                panic!("expected TerminationUnconfirmed for {name}, got {outcome:?}");
+            };
+            assert!(error.contains("did not confirm"), "{error}");
             assert!(container.exists());
             std::fs::remove_file(down).unwrap();
             let removed = async {
@@ -811,7 +898,12 @@ esac
         std::fs::write(dir.path().join("down"), "").unwrap();
         for name in &names {
             std::fs::write(dir.path().join(name), "").unwrap();
-            tokio::spawn(remove_late_container(docker.clone(), name.clone()));
+            tokio::spawn(remove_late_container(
+                docker.clone(),
+                name.clone(),
+                None,
+                CancellationToken::new(),
+            ));
         }
         let asked = || std::fs::read_to_string(dir.path().join("unanswered")).unwrap_or_default();
         // Then the first try got no answer, and its container has to wait.
@@ -842,7 +934,12 @@ esac
             std::fs::write(dir.path().join(state), "").unwrap();
             let docker = docker(dir.path());
             let server = tokio::runtime::Runtime::new().unwrap();
-            server.spawn(remove_late_container(docker, "running".to_string()));
+            server.spawn(remove_late_container(
+                docker,
+                "running".to_string(),
+                None,
+                CancellationToken::new(),
+            ));
             let start = Instant::now();
             let pid = loop {
                 if let Ok(pid) = std::fs::read_to_string(dir.path().join("asking")) {

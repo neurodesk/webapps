@@ -852,16 +852,34 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         }
     }
     let apptainer = apptainer_problem(&mut config).await?;
-    let running = server::start(config.clone())
-        .await
-        .map_err(|error| format!("cannot start server: {error}"))?;
+    // Keep one signal listener through startup and serving so a signal sent
+    // during the GPU check is not lost between the two phases.
+    let shutdown = wait_for_shutdown();
+    tokio::pin!(shutdown);
+    let start_fut = server::start(config.clone());
+    tokio::pin!(start_fut);
+    let running = tokio::select! {
+        biased;
+        _ = &mut shutdown => {
+            // Probes run in their own tasks and retain their per-image locks.
+            config.gpu.shutdown().await;
+            return Err("interrupted".to_string());
+        }
+        result = &mut start_fut => {
+            result.map_err(|error| format!("cannot start server: {error}"))?
+        }
+    };
 
     println!("neurodesk-compute {}", compute_server::VERSION);
     println!("listening on:");
     for url in listening_urls(&config, running.addr) {
         println!("  {url}");
     }
-    println!("pair code: {}", config.token);
+    if config.pacs.is_some() && !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        println!("PACS pairing code hidden on redirected output. Use the configured code or the private token file.");
+    } else {
+        println!("pair code: {}", config.token);
+    }
     println!("runner:    {}", config.runner.id());
     match &config.slurm {
         Some(slurm) => println!("image:     {}", slurm.config.image.display()),
@@ -875,7 +893,7 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         _ => {
             for tool in tools::available(&config, tools::registry()) {
                 if tool.uses_gpu() || tool.gpu_optional() {
-                    let gpu = config.gpu.info(tool.pinned_image());
+                    let gpu = running.gpu.info(tool.pinned_image());
                     println!("gpu:       {}", gpu_line(tool.as_ref(), &gpu));
                 }
             }
@@ -930,7 +948,7 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         print!("{next_steps}");
     }
 
-    wait_for_shutdown().await;
+    shutdown.await;
     println!("shutting down");
     running.shutdown().await;
     Ok(())
@@ -1309,7 +1327,16 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             .map_or(config.runner.id(), |(problem, _)| problem),
     );
     if runner_problem.is_none() {
-        config.gpu.check().await;
+        let check = config.gpu.check();
+        tokio::pin!(check);
+        tokio::select! {
+            biased;
+            _ = wait_for_shutdown() => {
+                config.gpu.shutdown().await;
+                return Err("interrupted".to_string());
+            }
+            () = &mut check => {}
+        }
     }
 
     println!("tools:");

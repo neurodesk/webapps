@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { inventoryFiles, verifyBundle } from '../../packages/desktop/src/bundle.js';
 import { openDesktop } from '../../packages/desktop/neuroflow/runtime/stdio.mjs';
 import { readVolume } from '../../packages/synthsr/src/volume.js';
+import { disableAnalytics } from '../lib/disable-analytics.mjs';
 
 if (process.argv.includes('--t1') || process.argv.includes('--dwi')) {
   await import('./neuroflow-template-smoke.mjs');
@@ -25,19 +26,7 @@ const fixture = join(root, 'apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz
 await mkdir(join(bundle, 'site'), { recursive: true });
 await cp(dist, join(bundle, 'site/brain-extraction'), { recursive: true });
 await writeFile(join(bundle, 'site/index.html'), '<!doctype html><title>NeuroFlow verification</title>');
-async function removeAnalytics(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) await removeAnalytics(path);
-    else if (entry.name.endsWith('.html')) {
-      const source = await readFile(path, 'utf8');
-      await writeFile(path, source.replace(/<script\b[^>]*src=["'][^"']*(?:cloudflareinsights|googletagmanager)[^"']*["'][^>]*>[\s\S]*?<\/script>/gi, ''));
-    } else if (entry.name === 'analytics.js') {
-      await writeFile(path, 'export function initAnalytics() { return { enabled: false }; }');
-    }
-  }
-}
-await removeAnalytics(join(bundle, 'site'));
+await disableAnalytics(join(bundle, 'site'), { reason: 'offline', requireAnalyticsFile: true });
 const desktopVersion = JSON.parse(await readFile(join(root, 'packages/desktop/package.json'))).version;
 await writeFile(join(bundle, 'manifest.json'), JSON.stringify({ schemaVersion: 1, version: desktopVersion,
   defaultApp: null, apps: [{ id: 'brain-extraction', path: 'brain-extraction', title: 'Brain extraction' }],

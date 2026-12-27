@@ -235,8 +235,9 @@ try {
     const centre = page.locator("#report tbody td");
     await expect(centre).toHaveCount(3);
     const [x, y, z] = (await centre.allTextContents()).map(Number);
-    // The centroid mapped as a point should be close to the transferred region.
-    expect(Math.hypot(x - 0.922, y + 1.991, z - 2.183)).toBeLessThan(0.6);
+    // Mean RAS position (mm) of the 1,771 voxel centres labelled 549 after Transform Studio
+    // applied the ANTs transforms to the atlas on the corrected CAMRI grid using nearest neighbours.
+    expect(Math.hypot(x - 0.709469, y + 1.633694, z - 1.499199)).toBeLessThan(0.6);
   });
   await check("limbstack", "tractstudio", async (page, send) => {
     // The diffusion example has a single phase-encoding direction.

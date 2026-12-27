@@ -70,6 +70,13 @@ try {
   const reportPath = join(work, 'report.json');
   writeFileSync(imgPath, make4dNiftiGz(data, [...dims, 2]));
 
+  assert.throws(() => runCli([imgPath, outDir]), /--nominal-flip-deg/);
+  assert.throws(() => runCli([imgPath, outDir, '--mode', 'b0_dual_echo']), /--delta-te-ms/);
+  writeFileSync(join(work, 'afi.json'), JSON.stringify({ FlipAngle: nom, RepetitionTimeExcitation: [0.02, 0.1] }));
+  runCli([imgPath, outDir, '--tr1-ms', '0', '--tr2-ms', '0', '--report', reportPath]);
+  const auto = JSON.parse(readFileSync(reportPath, 'utf8'));
+  const map = auto.artifacts.find((a) => a.role === 'b1_relative');
+  assert.ok(Math.abs(readNifti4d(readFileSync(map.path)).data[0] - trueScale) < 1e-3);
   runCli([imgPath, outDir, '--mode', 'b1_afi', '--nominal-flip-deg', '60', '--tr1-ms', '20', '--tr2-ms', '100', '--smoothing-fwhm-mm', '0', '--report', reportPath]);
 
   const rep = JSON.parse(readFileSync(reportPath, 'utf8'));

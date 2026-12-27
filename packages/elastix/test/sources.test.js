@@ -1,8 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
+import { readNiftiForElastix } from "../src/source-reader.js";
 import { assertCompatiblePair, chooseLevel, classifySource, squeezeSingletons, urlName, voxelCount, zarrFolderEntries } from "../src/sources.js";
 
 const file = (name, path = "") => ({ name, _webkitRelativePath: path });
+
+test("Elastix shows the same qform fallback as ITK and explains numeric image reader failures", async () => {
+  const bytes = syntheticNifti({ gzip: false });
+  bytes.writeFloatLE(0.2, 284);
+  bytes.writeFloatLE(40, 268);
+  const input = new File([bytes], "scan.nii");
+  const { image, displayFile } = await readNiftiForElastix(input, ({ data }) => data);
+  const display = Buffer.from(await displayFile.arrayBuffer());
+  assert.deepEqual(new Uint8Array(display), image);
+  assert.equal(display.readInt16LE(254), 0);
+  assert.equal(display.readFloatLE(268), 40);
+  assert.equal(Buffer.from(await input.arrayBuffer()).readInt16LE(254), 1);
+  await assert.rejects(readNiftiForElastix(input, () => { throw 4096; }), /ITK.*header.*re-export/);
+});
+
+test("Elastix requests a single volume before reading a 4D NIfTI", async () => {
+  const volume = syntheticNifti({ gzip: false });
+  const series = Buffer.concat([volume, volume.subarray(352)]);
+  series.writeInt16LE(4, 40);
+  series.writeInt16LE(2, 48);
+  const input = new File([series], "series.nii");
+  await assert.rejects(readNiftiForElastix(input, () => assert.fail("Unexpected ITK read")), /2 volumes.*single 3D volume/);
+});
 
 test("local files are routed to the reader their format needs", () => {
   assert.equal(classifySource([file("t1.nii.gz")]), "nifti");

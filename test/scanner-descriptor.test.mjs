@@ -775,3 +775,41 @@ test('Wave 11 MRI descriptors (greedy, aurora, gliomoda, openads, limbstack) exp
     );
   }
 });
+
+test('openads scanner descriptor expands optional bValue and b0Value flags cleanly without defaults', async () => {
+  const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', 'openads', 'package.json'), 'utf8'));
+  const contract = await loadAppContract({ id: 'openads' }, pkg.version);
+  const desc = buildScannerDescriptor({
+    contract,
+    version: pkg.version,
+    target: 'linux-x64',
+    executable: 'openads',
+  });
+  const bValOpt = desc.options.find((o) => o.name === 'bValue');
+  const b0ValOpt = desc.options.find((o) => o.name === 'b0Value');
+  assert.ok(bValOpt, 'openads descriptor must expose bValue option');
+  assert.ok(b0ValOpt, 'openads descriptor must expose b0Value option');
+  assert.equal('default' in bValOpt, false, 'bValue must not declare a default');
+  assert.equal('default' in b0ValOpt, false, 'b0Value must not declare a default');
+
+  const defaultArgv = expandScannerCommand(desc, {
+    inputs: { dwi: '/in/dwi.nii.gz', b0: '/in/b0.nii.gz' },
+    outputDir: '/out',
+    reportPath: '/out/report.json',
+    threads: 1,
+  });
+  assert.equal(defaultArgv.includes('--b-value'), false);
+  assert.equal(defaultArgv.includes('--b0-value'), false);
+
+  const withBArgv = expandScannerCommand(desc, {
+    inputs: { dwi: '/in/dwi.nii.gz', b0: '/in/b0.nii.gz' },
+    outputDir: '/out',
+    reportPath: '/out/report.json',
+    options: { bValue: 800, b0Value: 50 },
+    threads: 1,
+  });
+  const bIdx = withBArgv.indexOf('--b-value');
+  const b0Idx = withBArgv.indexOf('--b0-value');
+  assert.ok(bIdx >= 0 && withBArgv[bIdx + 1] === '800', `expected --b-value 800 in ${withBArgv.join(' ')}`);
+  assert.ok(b0Idx >= 0 && withBArgv[b0Idx + 1] === '50', `expected --b0-value 50 in ${withBArgv.join(' ')}`);
+});

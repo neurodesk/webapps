@@ -1,4 +1,13 @@
 // High-level pure-JS array engine for @neurodesk/dce-mri.
+
+// Generic RepetitionTime may describe a partition train rather than RF excitation spacing.
+export function spgrSettings(metadata) {
+  const seconds = metadata?.RepetitionTimeExcitation;
+  return {
+    trMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
+    flipAngleDeg: metadata?.FlipAngle,
+  };
+}
 import { AIF_SOURCES, PARKER_CONSTANTS, buildCsvAif, buildParkerAif, convolveAifAtFrames, integrateAifAtFrames, parkerBloodAif, phi1Phi2 } from './aif.js';
 import {
   DEFAULT_BASIS_COUNT,
