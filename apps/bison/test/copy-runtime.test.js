@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { KERNELS as BISON_KERNELS } from "../scripts/copy-runtime.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
+import { KERNELS as BISON_KERNELS, stageKernelSources } from "../scripts/copy-runtime.mjs";
 import { FILES as LST_AI_GREEDY_FILES } from "../../lst-ai/scripts/copy-runtime.mjs";
 
 const PACKAGES_DIR = fileURLToPath(new URL("../../../packages/", import.meta.url));
@@ -110,6 +112,17 @@ test("BISON copy-runtime stages every relative import reached from its staged ke
     brokenMissing.some((entry) => entry.includes("src/nifti.js")),
     `expected missing src/nifti.js report, got ${JSON.stringify(brokenMissing)}`,
   );
+});
+
+test("the staged BISON denoiser reads gzip outside the workspace", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "bison-denoise-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const src = pathToFileURL(dir + path.sep);
+  await stageKernelSources("ants-denoise", src);
+  const { inflateNifti } = await import(new URL("index.js", src));
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  assert.deepEqual(await inflateNifti(gzipSync(bytes)), bytes);
+  await assert.rejects(inflateNifti(gzipSync(bytes).subarray(0, 6)), /truncated|damaged/i);
 });
 
 test("LST-AI copy-runtime stages every relative import reached from Greedy's staged sources", async () => {
