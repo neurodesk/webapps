@@ -1,5 +1,6 @@
-// Self-contained, zero-dependency NIfTI-1 volumetric I/O, double-precision preprocessing,
+// NIfTI-1 volumetric I/O, double-precision preprocessing,
 // and 3D NIfTI map export for @neurodesk/samsrf (browser and Node).
+import { inflateGzip, readGzipStream } from '@neurodesk/webapp-components/file-io/nifti';
 import * as core from '../wasm/samsrf_wasm.js';
 import { niiMapFileName } from './provenance.js';
 
@@ -44,44 +45,12 @@ function toDataView(input) {
   return new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
 }
 
-async function readStreamPrefix(stream, maxBytes) {
-  const reader = stream.getReader();
-  const chunks = [];
-  let length = 0;
-  try {
-    while (length < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      length += value.byteLength;
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  const out = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
 /**
  * Decompresses a `.nii.gz` buffer asynchronously (or returns uncompressed bytes as-is).
  * With `maxBytes` (e.g. 352), stops streaming once at least that many header bytes are decoded.
  */
 export async function decompressNifti(input, { maxBytes = Infinity } = {}) {
-  const bytes = toUint8(input);
-  if (!isGzipped(bytes)) return bytes;
-  if (typeof DecompressionStream !== 'function') {
-    throw new Error('Gzipped NIfTI decoding requires DecompressionStream.');
-  }
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  if (maxBytes === Infinity) {
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-  return readStreamPrefix(stream, maxBytes);
+  return inflateGzip(toUint8(input), { maxBytes });
 }
 
 /** Multiplier converting NIfTI spatial units (`xyzt_units & 7`) to millimetres. */
@@ -96,11 +65,8 @@ export function spatialUnitToMm(xyztUnits = 2) {
 export async function readNiftiHeaderFromFile(file) {
   const head = new Uint8Array(await file.slice(0, NIFTI1_VOX_OFFSET).arrayBuffer());
   if (!isGzipped(head)) return parseNiftiHeader(head);
-  if (typeof DecompressionStream !== 'function') {
-    throw new Error('Gzipped NIfTI decoding requires DecompressionStream.');
-  }
   const source = typeof file.stream === 'function' ? file.stream() : new Blob([await file.arrayBuffer()]).stream();
-  const decoded = await readStreamPrefix(source.pipeThrough(new DecompressionStream('gzip')), NIFTI1_VOX_OFFSET);
+  const decoded = await readGzipStream(source, { maxBytes: NIFTI1_VOX_OFFSET });
   return parseNiftiHeader(decoded);
 }
 

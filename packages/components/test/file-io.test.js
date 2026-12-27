@@ -13,6 +13,7 @@ import {
   createNiftiFromVolume,
   decodeNiftiBuffer,
   filesFromDataTransferItems,
+  inflateGzip,
   isNiftiFile,
   parseNiftiHeader,
   readNiftiFrames,
@@ -260,6 +261,18 @@ test('sameNiftiGrid rejects different dimensions', () => {
   const b = gridHeader();
   new DataView(b).setInt16(46, 19, true);
   assert.equal(sameNiftiGrid(gridHeader(), b), false);
+});
+
+test('gzip size limits reject excess output without confusing a complete read with a header prefix', async () => {
+  const raw = new Uint8Array(65536).fill(42);
+  const gzip = gzipSync(raw);
+  assert.deepEqual(await inflateGzip(gzip, { maxOutputBytes: raw.length }), raw);
+  await assert.rejects(inflateGzip(gzip, { maxOutputBytes: raw.length - 1 }), /maximum allowed size.*65535/);
+  await assert.rejects(decodeNiftiBuffer(gzip, { maxOutputBytes: 1024 }), /maximum allowed size.*1024/);
+  const damaged = Uint8Array.from(gzip);
+  damaged[damaged.length - 8] ^= 1;
+  await assert.rejects(inflateGzip(damaged), /damaged/);
+  await assert.rejects(inflateGzip(gzip.subarray(0, -1)), /truncated|damaged/);
 });
 
 test('decodeNiftiBuffer decodes gzip whole or only the first maxBytes', async () => {

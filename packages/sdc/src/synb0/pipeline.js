@@ -25,7 +25,7 @@
 //   runtime.pepolar({ image, acqparams, options }, { signal, onLog })   @neurodesk/pepolar's runPepolar
 //   runtime.gzip(bytes)
 import { acqparamsText } from '@neurodesk/pepolar';
-import { gunzip, isGzip } from '@neurodesk/greedy';
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { parseBval } from '@neurodesk/webapp-components/file-io/gradients';
 import { meanVolumes } from '@neurodesk/webapp-components/volume/mean';
 import { derivativeSidecar, sidecarText } from '@neurodesk/webapp-components/file-io/bids-derivatives';
@@ -89,7 +89,7 @@ export function outputNames(fileName) {
 }
 
 /** greedy's WebAssembly reads uncompressed NIfTI only, in the sform frame readImage uses. */
-const plain = async (bytes) => alignHeaderToSform(isGzip(bytes) ? new Uint8Array(await gunzip(bytes)) : bytes);
+const plain = async (bytes) => alignHeaderToSform(await inflateGzip(bytes));
 
 const masked = (image, mask) => Float32Array.from(image.data, (value, i) => (mask[i] ? value : 0));
 

@@ -5801,7 +5801,11 @@ importers:
         specifier: workspace:*
         version: link:../components
 
-  packages/ants-denoise: {}
+  packages/ants-denoise:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/aria-report:
     dependencies:
@@ -6514,7 +6518,11 @@ importers:
 
   packages/ivim-dki: {}
 
-  packages/laynii: {}
+  packages/laynii:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/lcmodel:
     dependencies:
@@ -6665,7 +6673,11 @@ importers:
 
   packages/niftyreg: {}
 
-  packages/nii2tvx: {}
+  packages/nii2tvx:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/niimath:
     dependencies:
@@ -6757,6 +6769,9 @@ importers:
       '@neurodesk/synthstrip':
         specifier: workspace:*
         version: link:../synthstrip
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6773,9 +6788,17 @@ importers:
         specifier: workspace:*
         version: link:../components
 
-  packages/phantomkit: {}
+  packages/phantomkit:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/pipeline-drivers:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
     devDependencies:
       '@neurodesk/registration':
         specifier: workspace:*
@@ -6807,7 +6830,11 @@ importers:
         specifier: workspace:*
         version: link:../genomics-core
 
-  packages/registration: {}
+  packages/registration:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/runtime-support:
     dependencies:
@@ -6835,6 +6862,10 @@ importers:
         version: 6.4.3(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.14)(yaml@2.9.0)
 
   packages/samsrf:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
     devDependencies:
       playwright:
         specifier: 1.64.0

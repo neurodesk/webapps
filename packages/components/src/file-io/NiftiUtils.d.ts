@@ -77,7 +77,11 @@ export function readNiftiHeader(file: Blob): Promise<NiftiHeader>;
 export function extractAffine(view: NiftiBytes): NiftiAffine;
 export function isGzipped(data: NiftiBytes): boolean;
 export function isValidNifti1(data: NiftiBytes): boolean;
-export function decodeNiftiBuffer(bufferLike: NiftiBytes, options?: { maxBytes?: number }): Promise<ArrayBuffer>;
+export const MAX_INPUT_BYTES: number;
+export interface GzipOptions { maxBytes?: number; maxOutputBytes?: number }
+export function inflateGzip(input: ArrayBuffer | Uint8Array, options?: GzipOptions): Promise<Uint8Array>;
+export function readGzipStream(source: ReadableStream<Uint8Array>, options?: GzipOptions): Promise<Uint8Array>;
+export function decodeNiftiBuffer(bufferLike: NiftiBytes, options?: GzipOptions): Promise<ArrayBuffer>;
 export function readNiftiHeader(file: Blob): Promise<NiftiHeader>;
 export function readNifti(bufferLike: NiftiBytes): Promise<NiftiImage>;
 export function readNifti<T extends NiftiVoxelArray>(bufferLike: NiftiBytes, OutputCtor: NiftiOutputConstructor<T>): Promise<NiftiImage<T>>;

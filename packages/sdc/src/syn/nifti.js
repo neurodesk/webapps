@@ -2,11 +2,11 @@
 // NIfTI-1 plumbing of the SyN-SDC pipeline on the shared reader and writer: volumes in, typed
 // arrays out, and the header edits nipype makes (copy_header and niworkflows' FixHeader copy a
 // reference image's qform, sform and voxel sizes onto a tool's output).
-import { createNiftiFromData, decodeNiftiBuffer, extractNiftiHeader, readNiftiFrames } from '@neurodesk/webapp-components/file-io/nifti';
+import { createNiftiFromData, decodeNiftiBuffer, extractNiftiHeader, MAX_INPUT_BYTES, readNiftiFrames } from '@neurodesk/webapp-components/file-io/nifti';
 
 /** Reads NIfTI bytes (gzipped or not): voxels x-fastest, frame after frame. */
 export async function readImage(bytes, OutputCtor = Float32Array) {
-  const buffer = await decodeNiftiBuffer(bytes);
+  const buffer = await decodeNiftiBuffer(bytes, { maxOutputBytes: MAX_INPUT_BYTES });
   const { data, header, dims, frames } = readNiftiFrames(buffer, OutputCtor);
   return {
     data,
