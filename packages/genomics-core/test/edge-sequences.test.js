@@ -152,6 +152,8 @@ test('verifyPlasmidReads ignores circular dimer ends and untrimmed adapters whil
   assert.ok(!insRes.verdict.startsWith('PASS'), `expected non-PASS for 50% 400 bp insertion, got "${insRes.verdict}"`);
   assert.ok(insRes.structuralAlerts.some((a) => a.kind === 'ANCHOR_INS' && Math.abs(a.estimatedSize - 400) <= 40));
 
+  assert.ok(insRes.warnings.some((w) => /structural alert.*consensus/i.test(w)));
+
   // 4) 400 bp deletion at 50% allele frequency (> DP band) detected via anchor-diagonal splits
   const mutDel = `${refSeq.slice(0, 1000)}${refSeq.slice(1400)}`;
   const mixDelReads = [];
@@ -367,6 +369,7 @@ test('verifyPlasmidReads keeps distinct same-length insertions separate in mixed
   }
   const hpRes = await verifyPlasmidReads(refFa, toFastq(hpReads), { circular: true });
   const hpIns = hpRes.variants.filter((v) => v.type === 'INS' && Math.abs(v.pos - 1000) <= 15);
+  assert.ok(hpRes.warnings.some((w) => /homopolymer.*uncertain/i.test(w)));
   assert.equal(hpIns.length, 1, `expected 1 pooled homopolymer INS allele, got ${JSON.stringify(hpIns)}`);
   assert.ok(hpIns[0].altFraction >= 0.9, `expected pooled homopolymer fraction >= 0.9, got ${hpIns[0].altFraction}`);
   assert.ok(matchesMolecule(hpIns[0], molHpFull), 'pooled homopolymer allele must use most frequent exact sequence');

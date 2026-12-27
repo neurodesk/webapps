@@ -66,6 +66,7 @@ impl JobStore {
             }
             self.lock().jobs.insert(job.id.clone(), job);
         }
+        self.runner.recover_pending()?;
         requeue.sort();
         let mut inner = self.lock();
         for (_, id) in requeue {
@@ -160,7 +161,7 @@ impl JobStore {
         }
         if job.cancel_requested && job.submitted_at.is_none() {
             // It still runs when the earlier server could not stop it.
-            self.runner.recover(&job.id, false)?;
+            self.runner.recover_cancelled(&job.id)?;
             job.state = State::Cancelled;
             job.error = None;
             job.finished_at = Some(Utc::now());

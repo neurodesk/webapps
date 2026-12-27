@@ -333,7 +333,10 @@ export function fitRigid2dKabsch(sourcePts, targetPts) {
     sSum += px * qy - py * qx;
   }
 
-  const thetaRad = Math.hypot(cSum, sSum) <= EPS ? 0 : wrapAngleRad(Math.atan2(sSum, cSum));
+  if (Math.hypot(cSum, sSum) <= EPS) {
+    throw new Error("Cannot determine rotation. Place distinct reference landmarks on both T1 and T2.");
+  }
+  const thetaRad = wrapAngleRad(Math.atan2(sSum, cSum));
   const cos = Math.cos(thetaRad);
   const sin = Math.sin(thetaRad);
   const det = cos * cos + sin * sin; // Always +1 (no reflection).
@@ -915,7 +918,6 @@ export function computeSuperimposition({
   }
 
   const facingT1 = detectFacingSignStrict(landmarksT1);
-  const facingT2 = detectFacingSignStrict(landmarksT2);
   const pairCal = resolvePairCalibration(calibrationT1, calibrationT2);
   const warnings = [];
   if (pairCal.anisotropicWarning) warnings.push(pairCal.anisotropicWarning);
@@ -983,12 +985,9 @@ export function computeSuperimposition({
   const registration = computeRegistration(landmarksT1, landmarksT2, regOpts);
 
   if (handedness.status === "indeterminate") {
-    const oppositeX = facingT1 !== null && facingT2 !== null && facingT1 !== facingT2;
-    if (oppositeX || Math.abs(registration.rotationDeg) > 90) {
-      warnings.push(
-        `Could not verify radiograph facing handedness (no third non-collinear landmark off the reference axis; rotation ${registration.rotationDeg.toFixed(1)}°). Verify that Follow-up T2 is not horizontally mirrored before interpreting results.`,
-      );
-    }
+    warnings.push(
+      "Cannot verify handedness. Place a third landmark off the reference line on both images and check whether T2 is mirrored.",
+    );
   }
 
   // Pancherz (1982) OL/OLp reference grid is always transferred via cranial-base registration.

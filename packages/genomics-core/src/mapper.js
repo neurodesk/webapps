@@ -2910,6 +2910,12 @@ export async function verifyPlasmidReads(referenceSource, readSources, {
     }
   }
   structuralAlerts.sort((a, b) => a.pos - b.pos);
+  if (structuralAlerts.length) {
+    warnings.push('A structural alert alone gives no exact sequence and does not change the consensus or VCF.');
+  }
+  if (structuralAlerts.length || variants.some((v) => v.type === 'INS')) {
+    warnings.push('At a homopolymer, insertion boundaries and repeated-base counts may be uncertain.');
+  }
 
   if (mappedReads > 0 && unmappedReads > 0 && (unmappedReads / reads.length) >= 0.5) {
     warnings.push(

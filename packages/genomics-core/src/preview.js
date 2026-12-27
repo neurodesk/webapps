@@ -1,4 +1,4 @@
-import { GenomicsLimitError, readBoundedText, streamLines } from './io.js';
+import { detectRStyleHeader, GenomicsLimitError, readBoundedText, streamLines } from './io.js';
 import { escapeHtml, renderDataTable, renderStatCards, truncateAllele } from './report.js';
 
 export const MAX_VIEWER_PREVIEW_BYTES = 2 * 1024 * 1024;
@@ -356,12 +356,7 @@ export async function previewDelimitedFile(
   if (!headers) return null;
 
   // Detect R-style tables where data rows carry a leading row-name column not present in header.
-  if (
-    rows.length > 0
-    && !totalColsTruncated
-    && rows[0].count === headers.length + 1
-    && rows.some((r) => r.count === headers.length + 1 && r.lastNonEmpty)
-  ) {
+  if (!totalColsTruncated && detectRStyleHeader(headers, rows, { probeLimit: rows.length }).isRStyle) {
     headers = ['Feature', ...headers];
   }
 
