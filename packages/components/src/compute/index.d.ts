@@ -78,7 +78,7 @@ export interface ComputeInfo {
   runner?: string;
   cpu?: boolean;
   gpu?: { available: boolean; name: string | null };
-  tools?: { id: string; version: string; image: string; commands: string[]; gpuRequired?: boolean; gpuOptional?: boolean; gpu?: { available: boolean; name: string | null } }[];
+  tools?: { id: string; version: string; image: string; commands: string[]; startupWarning?: 'unconfirmed' | 'failed' | 'low-space' | 'missing-image'; gpuRequired?: boolean; gpuOptional?: boolean; gpu?: { available: boolean; name: string | null } }[];
   limits?: { maxUploadBytes: number; maxFiles: number; maxDownloadBytes?: number };
   ownership?: 'pairing' | 'single';
   features?: ('projects' | 'dataRoots' | 'scheduler')[];

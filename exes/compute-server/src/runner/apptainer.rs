@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -22,6 +23,8 @@ use crate::tools::ToolPaths;
 pub struct ApptainerRunner {
     /// Path to the image.
     pub image: PathBuf,
+    /// Optional measured peak including staging.
+    pub unpack_bytes: Option<NonZeroU64>,
     /// Server data directory, holding the per-image CUDA JIT cache.
     pub data_dir: PathBuf,
 }
@@ -55,6 +58,21 @@ fn exec_args(
 /// Peak space in `APPTAINER_TMPDIR` relative to the `.simg` file size (~1x
 /// staging copy `archive-*` plus ~2-3x unpacked rootfs).
 const UNPACK_SPACE_FACTOR: u64 = 4;
+
+/// Operator-supplied estimate for the selected image.
+pub const UNPACK_BYTES_ENV: &str = "NEURODESK_APPTAINER_UNPACK_BYTES";
+
+fn configure_child(command: &mut tokio::process::Command, scratch: Option<&Path>) {
+    // Quiet modes suppress the conversion notice. Debug levels change log prefixes.
+    for prefix in ["APPTAINER", "SINGULARITY"] {
+        for key in ["SILENT", "QUIET", "DEBUG", "VERBOSE", "MESSAGELEVEL"] {
+            command.env_remove(format!("{prefix}_{key}"));
+        }
+        if let Some(dir) = scratch {
+            command.env(format!("{prefix}_TMPDIR"), dir);
+        }
+    }
+}
 
 /// Line Apptainer logs (at default `INFO` level) right before unpacking a SIF.
 const UNPACKING_MARKER: &str = "Converting SIF file to temporary sandbox";
@@ -151,26 +169,43 @@ fn free_space(dir: &Path) -> Option<u64> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct UnpackSpace {
+    image: Option<u64>,
+    measured: Option<NonZeroU64>,
+    free: Option<u64>,
+}
+
+impl UnpackSpace {
+    fn required(self) -> Option<u64> {
+        self.measured.map(NonZeroU64::get).or_else(|| {
+            self.image
+                .filter(|&b| b > 0)
+                .map(|b| b.saturating_mul(UNPACK_SPACE_FACTOR))
+        })
+    }
+}
+
 fn unpack_message(
     tmpdir: &Path,
-    img: Option<u64>,
-    free: Option<u64>,
+    estimate: UnpackSpace,
     timed_out: Option<Duration>,
     remedy: bool,
 ) -> String {
     let dir = tmpdir.display();
-    let space = match (img.filter(|&b| b > 0), free) {
-        (Some(b), Some(f)) => format!(
-            "needs roughly {} (about {UNPACK_SPACE_FACTOR}x the {} image), while {dir} has {} free",
-            examples::size(b.saturating_mul(UNPACK_SPACE_FACTOR)),
-            examples::size(b),
-            examples::size(f)
-        ),
-        (Some(b), None) => format!(
-            "needs roughly {} (about {UNPACK_SPACE_FACTOR}x the {} image) in {dir}",
-            examples::size(b.saturating_mul(UNPACK_SPACE_FACTOR)),
-            examples::size(b)
-        ),
+    let space = match (estimate.required(), estimate.free) {
+        (Some(bytes), free) => {
+            let basis = if estimate.measured.is_some() {
+                format!("set by {UNPACK_BYTES_ENV}")
+            } else {
+                format!("about {UNPACK_SPACE_FACTOR}x the image size")
+            };
+            let size = examples::size(bytes);
+            let available = free.map_or_else(String::new, |f| {
+                format!(", while {dir} has {} free", examples::size(f))
+            });
+            format!("needs roughly {size} ({basis}){available}")
+        }
         (None, Some(f)) => format!("{dir} has {} free", examples::size(f)),
         (None, None) => format!("uses {dir}"),
     };
@@ -224,8 +259,41 @@ fn remove_tree(path: &Path) -> io::Result<()> {
 #[derive(Default)]
 struct Observe {
     last: VecDeque<String>,
-    unpacked: Option<(Option<u64>, Option<u64>)>,
+    unpacked: Option<UnpackSpace>,
     no_space: Option<String>,
+    extraction_fatal: bool,
+    extraction_full: Option<String>,
+}
+
+impl Observe {
+    // Apptainer may emit the fatal header and unsquashfs cause on separate
+    // lines. Keep the cause even if later progress output fills the log tail.
+    fn extraction_error(&mut self, line: &str) {
+        if is_apptainer_line(line, "FATAL", "") {
+            self.extraction_fatal = line.contains("while extracting")
+                || line.contains("root filesystem extraction failed")
+                || line.contains("extract command failed")
+                || (line.contains("write /") && line.contains("/archive-"));
+        }
+        if self.extraction_fatal
+            && self.extraction_full.is_none()
+            && line
+                .to_ascii_lowercase()
+                .contains("no space left on device")
+        {
+            let cause = detect::said(line);
+            self.extraction_full = Some(
+                if cause
+                    .to_ascii_lowercase()
+                    .contains("no space left on device")
+                {
+                    cause
+                } else {
+                    "Apptainer extraction failed: No space left on device".to_string()
+                },
+            );
+        }
+    }
 }
 
 struct ApptainerRun {
@@ -251,6 +319,7 @@ impl ApptainerRun {
 /// the temporary folder on a blocking thread.
 async fn run_apptainer(
     image: &Path,
+    measured: Option<NonZeroU64>,
     args: &[String],
     on_line: impl Fn(String) -> bool + Clone + Send + 'static,
     status: Arc<dyn StatusReporter>,
@@ -273,10 +342,6 @@ async fn run_apptainer(
     };
     #[cfg(not(unix))]
     let run_tmp = std::fs::create_dir(&candidate).ok().map(|()| candidate);
-    let extra_env: Vec<(&str, &std::ffi::OsStr)> = run_tmp
-        .as_ref()
-        .map(|p| vec![("APPTAINER_TMPDIR", p.as_os_str())])
-        .unwrap_or_default();
 
     let state = Arc::new(Mutex::new(Observe::default()));
     let (state_cb, image_path, tmp_cb) = (state.clone(), image.to_path_buf(), tmpdir.clone());
@@ -285,16 +350,19 @@ async fn run_apptainer(
     let keep = move |line: String| {
         let mut obs = state_cb.lock().unwrap_or_else(PoisonError::into_inner);
         if obs.unpacked.is_none() && is_apptainer_line(&line, "INFO", UNPACKING_MARKER) {
-            let img = std::fs::metadata(&image_path).ok().map(|m| m.len());
-            let free = free_space(&tmp_cb);
-            obs.unpacked = Some((img, free));
-            if let (Some(b), Some(f)) = (img, free) {
-                if b > 0 && f < b.saturating_mul(UNPACK_SPACE_FACTOR) {
-                    obs.no_space = Some(unpack_message(&tmp_cb, Some(b), Some(f), None, false));
-                    cancel_cb.cancel();
-                }
+            let estimate = UnpackSpace {
+                image: std::fs::metadata(&image_path).ok().map(|m| m.len()),
+                measured,
+                free: free_space(&tmp_cb),
+            };
+            obs.unpacked = Some(estimate);
+            if matches!((estimate.required(), estimate.free), (Some(need), Some(free)) if free < need)
+            {
+                obs.no_space = Some(unpack_message(&tmp_cb, estimate, None, false));
+                cancel_cb.cancel();
             }
         }
+        obs.extraction_error(&line);
         obs.last.truncate(LAST - 1);
         obs.last.push_front(line.clone());
         drop(obs);
@@ -304,7 +372,7 @@ async fn run_apptainer(
     let result = run_with(
         "apptainer",
         args,
-        &extra_env,
+        |cmd| configure_child(cmd, run_tmp.as_deref()),
         keep,
         status,
         run_cancel,
@@ -324,7 +392,10 @@ async fn run_apptainer(
         }
     }
     let outcome = result?;
-    let obs = std::mem::take(&mut *state.lock().unwrap_or_else(PoisonError::into_inner));
+    let mut obs = std::mem::take(&mut *state.lock().unwrap_or_else(PoisonError::into_inner));
+    if matches!(outcome, RunOutcome::Exited(code) if code != 0) && obs.no_space.is_none() {
+        obs.no_space = obs.extraction_full.take();
+    }
     Ok(ApptainerRun {
         outcome,
         tmpdir,
@@ -347,6 +418,7 @@ pub async fn start(config: &ServeConfig, limit: Duration, cancel: CancellationTo
     let mut timed_out = false;
     let run = run_apptainer(
         image,
+        config.apptainer_unpack_bytes,
         &args,
         |_| true,
         Arc::new(Unreported),
@@ -371,15 +443,15 @@ pub async fn start(config: &ServeConfig, limit: Duration, cancel: CancellationTo
     }
     match run.outcome {
         RunOutcome::Exited(0) => match run.obs.unpacked {
-            Some((img, free)) => Start::Unpacks {
-                warning: unpack_message(&run.tmpdir, img, free, None, true),
+            Some(estimate) => Start::Unpacks {
+                warning: unpack_message(&run.tmpdir, estimate, None, true),
                 confirmed: true,
             },
             None => Start::Works,
         },
         RunOutcome::Cancelled if timed_out => match run.obs.unpacked {
-            Some((img, free)) => Start::Unpacks {
-                warning: unpack_message(&run.tmpdir, img, free, Some(limit), true),
+            Some(estimate) => Start::Unpacks {
+                warning: unpack_message(&run.tmpdir, estimate, Some(limit), true),
                 confirmed: false,
             },
             None => Start::Unknown(limit),
@@ -409,6 +481,7 @@ impl Runner for ApptainerRunner {
 
     fn run(&self, request: RunRequest, context: RunContext) -> RunFuture {
         let (image, data_dir) = (self.image.clone(), self.data_dir.clone());
+        let measured = self.unpack_bytes;
         Box::pin(async move {
             let cache = cuda_cache::prepare(
                 data_dir,
@@ -421,6 +494,7 @@ impl Runner for ApptainerRunner {
             let lines = context.lines.clone();
             let result = run_apptainer(
                 &image,
+                measured,
                 &args,
                 move |line| lines.send(line).is_ok(),
                 context.status,

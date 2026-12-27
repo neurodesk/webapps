@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
-use compute_server::config::{RunnerKind, ServeConfig, TlsMode};
+use compute_server::config::{RunnerKind, ServeConfig, StartupWarning, TlsMode};
 use compute_server::gpu::{Gpu, GpuInfo, GpuState};
 use compute_server::profiles::Profiles;
 use compute_server::roots::DataRoot;
@@ -575,6 +575,20 @@ async fn resolve(args: &ServeArgs) -> Result<Resolved, ResolveError> {
             )
         })?,
     };
+    let apptainer_unpack_bytes = if runner == RunnerKind::Apptainer {
+        std::env::var_os(apptainer::UNPACK_BYTES_ENV)
+            .map(|value| {
+                value.to_string_lossy().parse().map_err(|_| {
+                    ResolveError::Settings(format!(
+                        "{} must be a positive whole number of bytes",
+                        apptainer::UNPACK_BYTES_ENV
+                    ))
+                })
+            })
+            .transpose()?
+    } else {
+        None
+    };
     let image = match (&args.image, runner) {
         (Some(image), _) => image.clone(),
         (None, RunnerKind::Apptainer) => data_dir.join(NESVOR_SIMG_NAME).display().to_string(),
@@ -648,6 +662,8 @@ async fn resolve(args: &ServeArgs) -> Result<Resolved, ResolveError> {
             token,
             data_dir,
             runner,
+            startup_warning: None,
+            apptainer_unpack_bytes,
             image,
             cpu: args.cpu,
             parallel: args.parallel.max(1),
@@ -722,7 +738,7 @@ const APPTAINER_LIMIT: Duration = Duration::from_secs(60);
 
 fn not_confirmed(limit: Duration) -> String {
     let seconds = limit.as_secs();
-    format!("no container started within {seconds}s, so jobs are tried without a confirmation")
+    format!("the check timed out after {seconds}s. The server will still try jobs")
 }
 
 /// Runs the Apptainer start-up check and cancels it cleanly on Ctrl+C / SIGTERM.
@@ -740,13 +756,19 @@ async fn check_apptainer(config: &ServeConfig) -> Result<Start, String> {
     }
 }
 
-/// What keeps the jobs of an Apptainer server from starting, for the start-up summary.
-async fn apptainer_problem(config: &ServeConfig) -> Result<Option<String>, String> {
+/// Record the paired-client advisory and return details for the server terminal.
+async fn apptainer_problem(config: &mut ServeConfig) -> Result<Option<String>, String> {
     let image = std::path::Path::new(&config.image);
-    if config.runner != RunnerKind::Apptainer || !detect::simg_present(image) {
+    if config.runner != RunnerKind::Apptainer {
         return Ok(None);
     }
-    Ok(match check_apptainer(config).await? {
+    if !detect::simg_present(image) {
+        config.startup_warning = Some(StartupWarning::MissingImage);
+        return Ok(Some(format!("image {} is missing", image.display())));
+    }
+    let start = check_apptainer(config).await?;
+    config.startup_warning = startup_warning(&start);
+    Ok(match start {
         Start::Works => None,
         Start::Unpacks { warning, .. } => Some(warning),
         Start::NoSpace(problem) => Some(format!(
@@ -754,11 +776,26 @@ async fn apptainer_problem(config: &ServeConfig) -> Result<Option<String>, Strin
             apptainer::UNPACK_FIX
         )),
         Start::Fails(error) => Some(format!(
-            "cannot start a container, so every job will fail ({error}); {}",
+            "the container check failed ({error}); {}",
             apptainer::start_fix(&error)
         )),
         Start::Unknown(limit) => Some(not_confirmed(limit)),
     })
+}
+
+fn startup_warning(start: &Start) -> Option<StartupWarning> {
+    match start {
+        Start::Works
+        | Start::Unpacks {
+            confirmed: true, ..
+        } => None,
+        Start::Unknown(_)
+        | Start::Unpacks {
+            confirmed: false, ..
+        } => Some(StartupWarning::Unconfirmed),
+        Start::NoSpace(_) => Some(StartupWarning::LowSpace),
+        Start::Fails(_) => Some(StartupWarning::Failed),
+    }
 }
 
 /// What the jobs of `tool` run on, for the start-up summary.
@@ -814,7 +851,7 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
                 .map_err(|error| format!("cannot start server: {error}"))?;
         }
     }
-    let apptainer = apptainer_problem(&config).await?;
+    let apptainer = apptainer_problem(&mut config).await?;
     let running = server::start(config.clone())
         .await
         .map_err(|error| format!("cannot start server: {error}"))?;
@@ -1204,7 +1241,9 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         )),
         RunnerKind::Apptainer if detect::simg_present(std::path::Path::new(&config.image)) => {
             const CHECK: &str = "container in Apptainer";
-            match check_apptainer(&config).await? {
+            let start = check_apptainer(&config).await?;
+            config.startup_warning = startup_warning(&start);
+            match start {
                 Start::Works => {
                     report(CHECK, true, "starts");
                     None
@@ -1264,7 +1303,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     };
     report(
         "runner",
-        runner_problem.is_none(),
+        runner_problem.is_none() && config.startup_warning.is_none(),
         runner_problem
             .as_ref()
             .map_or(config.runner.id(), |(problem, _)| problem),
@@ -1274,7 +1313,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     }
 
     println!("tools:");
-    let mut ready = 0;
+    let mut states = Vec::with_capacity(tools.len());
     for tool in &tools {
         let offered = tools::find(&available, tool.id()).is_some();
         let image_present = match doctor::image(&config, tool.as_ref()) {
@@ -1293,7 +1332,7 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             offered,
             image_present,
         );
-        ready += usize::from(line.ready);
+        states.push(line.state);
         println!("{line}");
     }
 
@@ -1302,9 +1341,17 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
         println!("  {url}");
     }
     println!("data dir: {}", config.data_dir.display());
-    println!("{ready} of {} tools ready", tools.len());
+    doctor_result(&states)
+}
+
+fn doctor_result(states: &[doctor::ReadinessState]) -> Result<(), String> {
+    use doctor::ReadinessState::{Ready, Unconfirmed};
+    let ready = states.iter().filter(|&&state| state == Ready).count();
+    println!("{ready} of {} tools ready", states.len());
     if ready > 0 {
         Ok(())
+    } else if states.contains(&Unconfirmed) {
+        Err("Apptainer startup was not confirmed.".into())
     } else {
         Err("no tool is ready; set up at least one".to_string())
     }
@@ -1809,6 +1856,68 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_apptainer_warns_about_a_missing_local_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = ServeConfig::simulated(dir.path().to_owned(), "test");
+        config.image = dir.path().join("absent.simg").display().to_string();
+        assert_eq!(apptainer_problem(&mut config).await.unwrap(), None);
+        assert_eq!(config.startup_warning, None);
+        config.runner = RunnerKind::Apptainer;
+        let detail = apptainer_problem(&mut config).await.unwrap().unwrap();
+        assert!(detail.contains("absent.simg"));
+        assert_eq!(config.startup_warning, Some(StartupWarning::MissingImage));
+    }
+
+    #[test]
+    fn apptainer_timeout_never_counts_as_ready_with_or_without_an_unpack_marker() {
+        let mut config = ServeConfig::simulated(PathBuf::new(), "test");
+        config.runner = RunnerKind::Apptainer;
+        config.cpu = true;
+        let tools = tools::registry();
+        let tool = tools::find(&tools, "nesvor").unwrap();
+        for check in [
+            Start::Unknown(APPTAINER_LIMIT),
+            Start::Unpacks {
+                confirmed: false,
+                warning: "unpacking timed out".into(),
+            },
+        ] {
+            config.startup_warning = startup_warning(&check);
+            let line = doctor::readiness(&config, None, tool.as_ref(), true, true);
+            assert_eq!(line.state, doctor::ReadinessState::Unconfirmed);
+            assert!(line.to_string().contains("unconfirmed"));
+            assert!(line.to_string().contains("squashfuse"));
+            let error = doctor_result(&[line.state, doctor::ReadinessState::NotReady]).unwrap_err();
+            assert!(error.contains("not confirmed"));
+            let missing = doctor::readiness(&config, None, tool.as_ref(), true, false);
+            assert!(missing.to_string().contains("not ready"));
+            assert!(doctor_result(&[missing.state])
+                .unwrap_err()
+                .contains("no tool is ready"));
+        }
+        config.startup_warning = startup_warning(&Start::Unpacks {
+            confirmed: true,
+            warning: "slow".into(),
+        });
+        let ready = doctor::readiness(&config, None, tool.as_ref(), true, true);
+        assert_eq!(ready.state, doctor::ReadinessState::Ready);
+        assert!(doctor_result(&[doctor::ReadinessState::NotReady, ready.state]).is_ok());
+    }
+
+    #[test]
+    fn apptainer_startup_warnings_distinguish_low_space_and_launch_failures() {
+        assert_eq!(
+            startup_warning(&Start::NoSpace("scratch full".into())),
+            Some(StartupWarning::LowSpace)
+        );
+        assert_eq!(
+            startup_warning(&Start::Fails("mount failed".into())),
+            Some(StartupWarning::Failed)
+        );
+        assert_eq!(startup_warning(&Start::Works), None);
+    }
 
     #[test]
     fn detects_a_token_on_the_command_line() {

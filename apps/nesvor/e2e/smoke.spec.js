@@ -259,6 +259,61 @@ test('browser reference fits a small masked stack locally and downloads provenan
   await page.screenshot({ path: testInfo.outputPath('browser-reference-phone.png'), fullPage: true });
 });
 
+test('a failed Apptainer check warns before upload and still allows retry', async ({ page }, testInfo) => {
+  test.slow();
+  await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    if (info.tools) {
+      info.simulated = false;
+      info.runner = 'apptainer';
+      info.cpu = true;
+      info.tools.find(tool => tool.id === 'nesvor').startupWarning = 'low-space';
+    }
+    await route.fulfill({ response, json: info });
+  });
+  await page.goto('/');
+  const panel = await connect(page);
+  await expect(panel).toHaveAttribute('data-state', 'connected');
+  await expect(page.locator('#computeBadge')).toHaveText('check server');
+  const warning = panel.locator('.nd-message.warning');
+  await expect(warning).toContainText('Check disk space before uploading');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(warning).toBeVisible();
+    await warning.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`apptainer-${width}.png`) });
+  }
+  const { syntheticNifti } = await import('../../../test-utils/nifti-fixture.mjs');
+  await page.locator('#imageInput').setInputFiles({
+    name: 'stack.nii.gz', mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [5, 5, 5] }),
+  });
+  await expect(page.locator('#fileInfo')).toContainText('1 stack loaded', { timeout: 20000 });
+  const submitted = page.waitForResponse(response =>
+    response.url() === `${COMPUTE_URL}/api/v1/jobs` && response.request().method() === 'POST');
+  await page.locator('#runButton').click();
+  expect((await submitted).ok()).toBe(true);
+});
+
+test('a missing GPU stays visible alongside an Apptainer warning', async ({ page }) => {
+  await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    if (info.tools) {
+      info.simulated = false;
+      info.runner = 'apptainer';
+      info.tools.find(tool => tool.id === 'nesvor').startupWarning = 'unconfirmed';
+    }
+    await route.fulfill({ response, json: info });
+  });
+  await page.goto('/');
+  const panel = await connect(page);
+  await expect(page.locator('#computeBadge')).toHaveText('no GPU');
+  const warning = panel.locator('.nd-message.warning');
+  await expect(warning).toContainText('no GPU visible');
+  await expect(warning).toContainText('Apptainer check timed out');
+});
+
 test('a server without a GPU says so before a job is submitted', async ({ page }) => {
   // The real server's answer on a machine where nvidia-smi finds no GPU.
   await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {

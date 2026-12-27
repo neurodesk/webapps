@@ -277,6 +277,21 @@ export function defineComputeConnection(view = globalThis.window) {
       return Boolean(tool?.gpuRequired) && !jobGpu(info, tool)?.available;
     }
 
+    get startupWarning() {
+      switch (this.#tool(this.#info)?.startupWarning) {
+        case 'unconfirmed':
+          return 'The Apptainer check timed out at startup. You can still try a job.';
+        case 'low-space':
+          return 'Apptainer reported low temporary space at startup. Check disk space before uploading.';
+        case 'missing-image':
+          return 'The Apptainer image was missing at startup. Check the server before uploading.';
+        case 'failed':
+          return 'Apptainer failed its startup check. Run neurodesk-compute doctor before uploading.';
+        default:
+          return '';
+      }
+    }
+
     #describe(info) {
       const selected = this.getAttribute('tool');
       const tool = this.#tool(info);
@@ -288,11 +303,12 @@ export function defineComputeConnection(view = globalThis.window) {
       }
       const text = parts.join(' · ');
       if (this.#jobs && info.simulated) return `${text}. Simulated mode: results are placeholders, not scientific results.`;
+      const warning = this.startupWarning ? ` ${this.startupWarning}` : '';
       if (this.#jobs && this.cpuOnly && (tool?.gpuRequired || tool?.gpuOptional)) {
-        return `${text}. Slower than a GPU.`;
+        return `${text}. Slower than a GPU.${warning}`;
       }
-      if (this.missingGpu) return `${text}. These jobs normally need an NVIDIA GPU. Run ./neurodesk-compute doctor on the server to check it.`;
-      return text;
+      if (this.missingGpu) return `${text}. These jobs normally need an NVIDIA GPU. Run ./neurodesk-compute doctor on the server to check it.${warning}`;
+      return warning ? `${text}.${warning}` : text;
     }
 
     #restore() {
@@ -353,7 +369,7 @@ export function defineComputeConnection(view = globalThis.window) {
     #set(state, message) {
       this.#state = state;
       this.dataset.state = state;
-      const tone = { connected: this.missingGpu ? 'warning' : 'success', simulated: 'warning', error: 'error', connecting: 'info', idle: '', info: 'info' }[state] ?? '';
+      const tone = { connected: this.missingGpu || this.startupWarning ? 'warning' : 'success', simulated: 'warning', error: 'error', connecting: 'info', idle: '', info: 'info' }[state] ?? '';
       this.#show(tone, message);
       this.#sync();
       this.dispatchEvent(new window.CustomEvent('nd-compute-change', {

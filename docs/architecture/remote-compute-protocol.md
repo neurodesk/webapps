@@ -103,6 +103,14 @@ and the server was not started with `--cpu`, and runs on the CPU otherwise).
 Absent means `false`. A tool with either of them also has its own `gpu`, in the form of
 the server's; servers up to 0.4.20261218 leave it out, and clients then use the server's.
 
+An authenticated tool entry can include `startupWarning` for the local Apptainer
+check. The value is `missing-image` if the image was absent, `low-space` if scratch
+space was insufficient, `failed` if the container could not start for another
+reason, or `unconfirmed` if the check timed out. This is a snapshot at server
+startup. Show the warning before upload and allow retries because conditions can
+change. Omit it on success or when no check applies. Clients ignore unknown
+values and accept older servers without this field. The warning contains no paths or diagnostic text.
+
 The server checks for each tool whether its jobs can use a GPU, because Docker can
 pass the GPU to one image and refuse it to another, for example when an image needs a
 newer driver. A check has one of three results: the GPU works; jobs cannot use one,

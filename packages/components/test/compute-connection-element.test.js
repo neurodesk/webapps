@@ -84,6 +84,39 @@ test('connect validates the address, stores it, and exposes the client on succes
   assert.equal(panel.addressInput.disabled, false);
 });
 
+test('a startup warning is visible before upload and clears on a healthy reconnect', async () => {
+  const window = setup();
+  const tool = { id: 'nesvor', version: '0.5.0', gpuRequired: true };
+  const { createClient } = fakeClient({
+    service: 'neurodesk-compute', runner: 'apptainer', cpu: true,
+    tools: [{ id: 'other', startupWarning: 'failed' }, tool],
+  });
+  const panel = createComputeConnection({ tool: 'nesvor', autodetect: false, createClient }, window.document);
+  window.document.body.append(panel);
+  panel.address = 'http://localhost:19273';
+  for (const [code, text] of [
+    ['failed', /doctor before uploading/],
+    ['unconfirmed', /timed out/],
+    ['low-space', /disk space/],
+    ['missing-image', /image was missing/],
+  ]) {
+    tool.startupWarning = code;
+    await panel.connect();
+    assert.equal(panel.state, 'connected');
+    assert.ok(panel.client);
+    assert.equal(panel.message.className, 'nd-message warning');
+    assert.match(panel.message.textContent, text);
+    assert.match(panel.message.textContent, /Slower than a GPU/);
+    await panel.disconnect();
+    assert.equal(panel.startupWarning, '');
+  }
+  delete tool.startupWarning;
+  await panel.connect();
+  assert.equal(panel.message.className, 'nd-message success');
+  assert.match(panel.message.textContent, /Slower than a GPU/);
+  window.close();
+});
+
 test('a simulated server is labelled and a rejected pairing code is explained', async () => {
   const window = setup();
   const simulated = fakeClient({ service: 'neurodesk-compute', simulated: true, tools: [{ id: 'nesvor', version: '0.5.0' }], runner: 'simulate', gpu: { available: false, name: null } });

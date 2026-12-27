@@ -64,6 +64,20 @@ pub enum TlsMode {
     SelfSigned,
 }
 
+/// Safe to share with paired clients. Diagnostic text stays in the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartupWarning {
+    /// The configured image was missing.
+    MissingImage,
+    /// The check found insufficient temporary space.
+    LowSpace,
+    /// The probe timed out.
+    Unconfirmed,
+    /// The container could not start.
+    Failed,
+}
+
 /// Everything the server needs to start.
 #[derive(Debug, Clone)]
 pub struct ServeConfig {
@@ -75,6 +89,10 @@ pub struct ServeConfig {
     pub data_dir: PathBuf,
     /// Selected runner.
     pub runner: RunnerKind,
+    /// The local Apptainer probe at startup, advisory only.
+    pub startup_warning: Option<StartupWarning>,
+    /// Measured peak space for local Apptainer extraction, including staging.
+    pub apptainer_unpack_bytes: Option<std::num::NonZeroU64>,
     /// Docker image reference or path to the `.simg` file.
     pub image: String,
     /// Run without GPU (NeSVoR's `--device -1`, no `--gpus all` / `--nv`).
@@ -128,6 +146,8 @@ impl ServeConfig {
             token: token.to_string(),
             data_dir,
             runner: RunnerKind::Simulate,
+            startup_warning: None,
+            apptainer_unpack_bytes: None,
             image: crate::NESVOR_DOCKER_IMAGE.to_string(),
             cpu: false,
             parallel: 1,

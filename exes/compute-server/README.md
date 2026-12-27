@@ -79,8 +79,16 @@ A host set up for one tool therefore passes. Read the tool's own line to find ou
 about a particular one. `doctor` does not look inside images and starts no job. With
 Docker it may start a container that runs `nvidia-smi` and exits, once for each image
 that uses the GPU. With Apptainer it runs `true` in the image. For a Slurm cluster it
-checks only the flags, the Slurm commands and that the image exists; use `check-slurm`
+checks only the flags, the Slurm commands and that the image exists. Use `check-slurm`
 for the rest.
+
+If Apptainer takes over 60 seconds to start, `doctor` reports the check as
+unconfirmed and exits with status 1 when no tool is confirmed ready. A script
+that chains `doctor && serve` will stop at that point. If the timeout is the
+only problem, you can start `serve` separately and try a job. Paired clients see
+a warning about a failed or inconclusive check before uploading. That warning
+describes startup only.
+After fixing the problem you can retry a job or restart the server to recheck.
 
 ## Using it from a browser
 
@@ -186,10 +194,21 @@ runners require `--parallel 1` until GPU allocation is implemented.
 `--runner` selects `docker` (default when `docker info` works), `apptainer`,
 `native` (a `nesvor` on `PATH`), `simulate`, or `slurm` for project tools on a
 cluster ([HPC](#hpc-single-owner-mode-and-slurm)). With `--runner apptainer`,
-install `squashfuse` so Apptainer mounts the `.simg` directly; without it,
-Apptainer unpacks the whole image into `APPTAINER_TMPDIR` (default `/tmp`,
-needing roughly four times the image size) on every start. On a setuid
-Apptainer installation where `squashfuse` is only on your `PATH`, set
+check for a bundled `squashfuse_ll` or install `squashfuse` system-wide so
+Apptainer mounts the `.simg` directly. Without a helper,
+Apptainer unpacks the whole image into `APPTAINER_TMPDIR` (default `/tmp`)
+on every start. The server estimates four times the image size for staging and
+extraction. If you have measured the peak space needed for this image, you can
+set `NEURODESK_APPTAINER_UNPACK_BYTES` to a positive whole number of bytes,
+including the staging copy and a safety margin. Recheck this value when changing
+images. It applies only when the image is unpacked. Each local server runs one
+job at a time. Allow space for all concurrent extractions if servers share a disk.
+
+For the space check, the server runs Apptainer with its normal log level even
+if the shell requests quiet or debug output. If the runtime omits its conversion
+notice, the early estimate cannot run. An extraction error that reports a full
+disk still gives advice about scratch space.
+On a setuid Apptainer installation where `squashfuse` is only on your `PATH`, set
 `APPTAINER_USERNS=1` before starting the server. The simulated runner replaces the
 tool by a placeholder that averages the uploaded stacks; every response and the
 UI mark such results as simulated. It is what the tests and

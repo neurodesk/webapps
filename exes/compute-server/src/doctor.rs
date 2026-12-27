@@ -4,10 +4,21 @@
 use std::fmt;
 use std::path::Path;
 
-use crate::config::{RunnerKind, ServeConfig};
+use crate::config::{RunnerKind, ServeConfig, StartupWarning};
 use crate::gpu::{old_driver, GpuState};
 use crate::tools::{Layout, Tool};
 use crate::NESVOR_SIMG_URL;
+
+/// Outcome used both for the printed status and for the exit code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadinessState {
+    /// No known blocker or incomplete container check.
+    Ready,
+    /// A specific blocker was found.
+    NotReady,
+    /// The container check timed out without a known blocker.
+    Unconfirmed,
+}
 
 /// One tool's line in the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +28,7 @@ pub struct Readiness {
     /// The tool's name.
     pub label: &'static str,
     /// Whether jobs of this tool can start.
-    pub ready: bool,
+    pub state: ReadinessState,
     /// How a ready tool runs, or what is missing.
     pub notes: Vec<String>,
     /// Commands or steps that fix what is missing.
@@ -26,10 +37,10 @@ pub struct Readiness {
 
 impl fmt::Display for Readiness {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (mark, state) = if self.ready {
-            ("ok", "ready")
-        } else {
-            ("--", "not ready")
+        let (mark, state) = match self.state {
+            ReadinessState::Ready => ("ok", "ready"),
+            ReadinessState::Unconfirmed => ("--", "unconfirmed"),
+            ReadinessState::NotReady => ("--", "not ready"),
         };
         write!(
             f,
@@ -90,9 +101,9 @@ pub fn readiness(
 ) -> Readiness {
     let mut notes = Vec::new();
     let mut fixes = Vec::new();
-    let mut ready = true;
+    let mut state = ReadinessState::Ready;
     let mut problem = |note: String, fix: String| {
-        ready = false;
+        state = ReadinessState::NotReady;
         notes.push(note);
         fixes.push(fix);
     };
@@ -122,13 +133,19 @@ pub fn readiness(
             problem(gpu.reason, gpu.fix.to_string());
         }
     }
-    if ready {
-        notes.push(how(config, tool));
+    if state == ReadinessState::Ready {
+        if config.startup_warning == Some(StartupWarning::Unconfirmed) {
+            state = ReadinessState::Unconfirmed;
+            notes.push("the Apptainer check timed out".into());
+            fixes.push("try a job with serve. If startup stays slow, check for squashfuse".into());
+        } else {
+            notes.push(how(config, tool));
+        }
     }
     Readiness {
         id: tool.id(),
         label: tool.label(),
-        ready,
+        state,
         notes,
         fixes,
     }
@@ -205,7 +222,7 @@ mod tests {
     fn ready(report: &[Readiness]) -> Vec<&str> {
         report
             .iter()
-            .filter(|tool| tool.ready)
+            .filter(|tool| tool.state == ReadinessState::Ready)
             .map(|tool| tool.id)
             .collect()
     }

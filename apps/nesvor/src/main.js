@@ -140,7 +140,7 @@ function syncComputeBadge() {
   }
   const labels = { connected: 'connected', simulated: 'simulated', connecting: 'connecting', error: 'not connected' };
   badge.textContent = connection.state === 'connected'
-    ? (connection.missingGpu ? 'no GPU' : connection.cpuOnly ? 'CPU' : labels.connected)
+    ? (connection.missingGpu ? 'no GPU' : connection.startupWarning ? 'check server' : connection.cpuOnly ? 'CPU' : labels.connected)
     : labels[connection.state] || '';
   badge.hidden = !badge.textContent;
 }
@@ -148,7 +148,8 @@ function syncComputeBadge() {
 connection.addEventListener('nd-compute-change', ({ detail }) => {
   syncComputeBadge();
   if (detail.state === 'connected' || detail.state === 'simulated') {
-    const warning = detail.state === 'simulated' || connection.missingGpu;
+    const warning = detail.state === 'simulated' || connection.missingGpu || connection.startupWarning;
+    if (connection.startupWarning) $('computeSection').open = true;
     log.log(`Compute server: ${connection.message.textContent}`, warning ? 'warning' : 'success');
   } else if (detail.state === 'idle') {
     $('computeSection').open = true;
