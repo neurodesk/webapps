@@ -239,7 +239,7 @@ function makeSyntheticNifti({ dims = [10, 10, 10], pixdim = [2, 2, 2], qform = 1
   view.setInt16(254, sform, true);
   if (srows) {
     for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) {
+      for (let c = 0; c < srows[r].length; c++) {
         view.setFloat32(280 + r * 16 + c * 4, srows[r][c], true);
       }
     }
@@ -321,14 +321,71 @@ test('allineate reports an unavailable check through the result and command-line
   }
 });
 
-test('a neck crop skips voxel comparisons only when the grid changes and MindGrab retains orientation checks', async () => {
-  const head = makeSyntheticNifti({ fill: (i) => i < 500 ? 100 : 0 });
+test('neck crops compare only retained voxels, including on a tilted grid', async () => {
+  // Removing four inferior slices moves the origin by (0, -4, 8) mm.
+  // The neck alone accounts for more than half the original foreground.
+  const srows = [[2, 0, 0, 10], [0, 2, -1, 20], [0, 1, 2, 30]];
+  const head = makeSyntheticNifti({ srows, fill: (i) => i < 400 || i % 10 < 5 ? 100 : 0 });
+  const crop = (removed) => makeSyntheticNifti({
+    dims: [10, 10, 6],
+    srows: [[2, 0, 0, 10], [0, 2, -1, 16], [0, 1, 2, 38]],
+    fill: (i) => i % 10 >= removed && i % 10 < 5 ? 100 : 0,
+  });
+  for (const [method, { robustfov }] of Object.entries(METHODS)) {
+    if (!robustfov) continue;
+    const good = await defacePipeline.inspectDefaceResult(gzipSync(head), crop(1), method);
+    assert.deepEqual(good.warnings, [], method);
+    assert.equal(good.metrics.removedForegroundPct, 20, method);
+    assert.equal(good.metrics.removedTotalPct, 10, method);
+    const missed = await defacePipeline.inspectDefaceResult(head, crop(0), method);
+    assert.match(missed.warnings[0], /registration missed the face/, method);
+    const excessive = await defacePipeline.inspectDefaceResult(head, crop(4), method);
+    assert.match(excessive.warnings[0], /80\.0% of foreground tissue/, method);
+  }
+
+  const result = await deface({ input: head, template, method: 'allineate_robustfov', niimath: { run: async () => crop(0) } });
+  assert.match(result.warnings[0], /registration missed the face/);
+  assert.deepEqual(result.provenance.warnings, result.warnings);
+});
+
+test('a reversed axis and non-contiguous crop retain the correct source rows', async () => {
+  const srows = [[2, 0, 0, 0], [0, 0, 2, 0], [0, -2, 0, 20]];
+  const head = makeSyntheticNifti({ srows, fill: (i) => i % 100 < 80 ? 100 : 0 });
+  const cropped = makeSyntheticNifti({
+    dims: [10, 6, 10],
+    // The output expresses the same distances in micrometres.
+    srows: [[2000, 0, 0, 0], [0, 0, 2000, 0], [0, -2000, 0, 12000]],
+    fill: (i) => i % 60 < 40 ? 100 : 0,
+  });
+  cropped[123] = 3;
+  const check = await defacePipeline.inspectDefaceResult(head, cropped, 'allineate_robustfov');
+  assert.equal(check.metrics.removedForegroundPct, 0);
+  assert.match(check.warnings[0], /registration missed the face/);
+});
+
+test('a neck crop reports an unchecked result if the grids cannot be matched reliably', async () => {
+  const srows = [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0]];
+  const head = makeSyntheticNifti({ srows, fill: (i) => i < 500 ? 100 : 0 });
   const cropped = makeSyntheticNifti({ dims: [10, 10, 5], fill: () => 100 });
   const unoriented = makeSyntheticNifti({ qform: 0, sform: 0, fill: () => 100 });
-  for (const method of ['allineate_robustfov', 'allineate_hel_robustfov']) {
-    assert.deepEqual(await defacePipeline.inspectDefaceResult(head, cropped, method), { warnings: [] });
+  for (const [method, { robustfov, engine }] of Object.entries(METHODS)) {
+    if (!robustfov) continue;
+    for (const output of [
+      cropped,
+      cropped.subarray(0, 180),
+      makeSyntheticNifti({ dims: [10, 10, 1], srows: [srows[0], srows[1], [0, 0, 0, 0]], fill: () => 100 }),
+      makeSyntheticNifti({ dims: [10, 10, 5], sform: 0, fill: () => 100 }),
+      makeSyntheticNifti({ srows: [srows[0], srows[1], [0, 0, 2, 2]], fill: () => 100 }),
+      ...[3, 50].map((z) => makeSyntheticNifti({
+        dims: [10, 10, 5], srows: [srows[0], srows[1], [0, 0, 2, z]], fill: () => 100,
+      })),
+    ]) {
+      const unchecked = await defacePipeline.inspectDefaceResult(head, output, method);
+      assert.match(unchecked.warnings[0], /could not be checked/);
+    }
     const sameGrid = await defacePipeline.inspectDefaceResult(head, head, method);
-    assert.match(sameGrid.warnings[0], /registration missed the face/);
+    if (engine === 'allineate') assert.match(sameGrid.warnings[0], /registration missed the face/);
+    else assert.deepEqual(sameGrid.warnings, []);
   }
   const mismatch = await defacePipeline.inspectDefaceResult(head, cropped);
   assert.match(mismatch.warnings[0], /could not be checked/);

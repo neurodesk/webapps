@@ -63,6 +63,11 @@ GE SIGNA Works and Philips PRIDE run this command and always check. The web apps
 never refuse a result: they show it for review, and warn when the amount of removed tissue is
 implausible or the header has no orientation. The command line prints these warnings too.
 
+After a neck crop, the tissue check compares the retained voxels with their original positions
+in millimetres. It uses the NIfTI sform and warns if the crop cannot be matched to the input,
+including when only a qform is available. The check cannot tell what was in the discarded
+slices. Inspect the crop boundary as well as the face before sharing the result.
+
 ### Runtimes
 
 niimath runs the frozen BSD-2 WebAssembly build the app uses
