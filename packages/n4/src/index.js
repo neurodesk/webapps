@@ -1,6 +1,9 @@
 // ANTs N4BiasFieldCorrection in WebAssembly, and the DWI procedure of MRtrix
 // `dwibiascorrect ants` (lib/mrtrix3/dwibiascorrect/ants.py, MPL-2.0) around it.
 
+import { formatKernelError, prepareNiftiForItk } from "@neurodesk/registration/nifti";
+import { decodeNiftiBuffer, isGzipped } from "@neurodesk/webapp-components/file-io/nifti";
+
 export { epiReferenceArguments } from "./epi-reference.js";
 
 /** MRtrix `dwibiascorrect ants` defaults: -s 4 -b [100,3] -c [1000,0.0]. */
@@ -14,12 +17,15 @@ export function n4Arguments({ input, weight, corrected, bias, shrink, bspline, c
   return args;
 }
 
-/** N4 reads by file name, so gzipped NIfTI is inflated first. */
-export async function inflateNifti(bytes) {
-  const input = new Uint8Array(bytes);
-  if (input.length < 2 || input[0] !== 0x1f || input[1] !== 0x8b) return input;
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+// Allow whole 4D diffusion series up to the signed 32-bit byte limit, not just a 3D reference.
+export async function inflateNifti(bytes, maxBytes = 2 ** 31 - 1) {
+  if (!isGzipped(bytes)) return new Uint8Array(bytes);
+  // Read one extra byte to distinguish overflow from an exact fit with a valid gzip trailer.
+  const decoded = await decodeNiftiBuffer(bytes, { maxBytes: maxBytes + 1 });
+  if (decoded.byteLength > maxBytes) {
+    throw new Error(`Decompressed NIfTI exceeds ${maxBytes} bytes. Split the series or crop the image first.`);
+  }
+  return new Uint8Array(decoded);
 }
 
 const MAX_THREADS = 128;
@@ -47,6 +53,12 @@ export async function createN4({ createModule, wasmBinary, onLog = () => {}, bui
   if (typeof module.stackSave !== "function" || typeof module.stackRestore !== "function") {
     throw new Error("The N4 kernel does not export stackSave and stackRestore.");
   }
+  async function kernelInput(bytes, label) {
+    const result = prepareNiftiForItk(await inflateNifti(bytes), { label, sanitizeNonFinite: false });
+    if (result.harmonized) onLog(`${label} qform was aligned to its sform for N4.`);
+    if (result.shearedWithQform) onLog(result.notices[0]);
+    return result.bytes;
+  }
   let next = 0;
   let terminated = false;
   function terminateThreads() {
@@ -64,8 +76,8 @@ export async function createN4({ createModule, wasmBinary, onLog = () => {}, bui
     async correct({ image, weight = null, ...options }) {
       if (terminated) throw new Error("The N4 kernel has been terminated; create a new instance.");
       const settings = { ...DEFAULTS, ...options };
-      const imageBytes = await inflateNifti(image);
-      const weightBytes = weight ? await inflateNifti(weight) : null;
+      const imageBytes = await kernelInput(image, "The image");
+      const weightBytes = weight ? await kernelInput(weight, "The weight image") : null;
       if (terminated) throw new Error("The N4 kernel has been terminated; create a new instance.");
       const dir = `/n4-${next++}`;
       module.FS.mkdir(dir);
@@ -81,7 +93,7 @@ export async function createN4({ createModule, wasmBinary, onLog = () => {}, bui
           code = module.callMain(buildArguments({ ...paths, ...settings }));
         } catch (error) {
           trapped = true;
-          failure = error;
+          failure = formatKernelError(error, module, "N4 failed inside ITK. Check the image and weight grid and see the technical log.");
           if (threadCount > 1) {
             terminated = true;
             terminateThreads();

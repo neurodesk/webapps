@@ -1,3 +1,5 @@
+import { gzipSync } from "node:zlib";
+import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
 import { mockExampleIntegrity } from "../../../test-utils/example-fixture-catalog.mjs";
 import { affineDifference, downsampledExamplePair, fetchPinnedExample, ncc, readVolume, resampleToGrid } from "../../../test-utils/registration-similarity.mjs";
 import { test, expect } from "@playwright/test";
@@ -33,6 +35,23 @@ test.beforeEach(async ({ page }) => {
   page.context().on("request", (request) => {
     if (request.url().includes("cdn.jsdelivr.net")) throw new Error(`Pipeline fetched from a CDN: ${request.url()}`);
   });
+});
+
+test("a sheared NIfTI can be replaced by one with a corrected qform", async ({ page }) => {
+  await page.goto("/");
+  const input = page.locator("#fixedInput");
+  await expect(input).toBeEnabled({ timeout: 60_000 });
+  const bytes = syntheticNifti({ dims: [16, 16, 16], gzip: false });
+  bytes.writeInt16LE(0, 252);
+  bytes.writeFloatLE(0.25, 284);
+  await input.setInputFiles({ name: "sheared.nii", mimeType: "application/octet-stream", buffer: bytes });
+  await expect(page.locator("#statusText")).toContainText(/sheared.*resample/i);
+  bytes.writeFloatLE(0, 284);
+  bytes.writeInt16LE(1, 252);
+  bytes.writeInt16LE(2, 254);
+  bytes.writeFloatLE(110, 268);
+  await input.setInputFiles({ name: "conflict.nii.gz", mimeType: "application/gzip", buffer: gzipSync(bytes) });
+  await expect(page.locator("#fixedInfo")).toContainText(/conflict.nii.gz.*qform aligned to sform/, { timeout: 30_000 });
 });
 
 async function loadImagePair(page, files) {
