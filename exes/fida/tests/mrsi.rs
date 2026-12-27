@@ -401,3 +401,162 @@ fn nifti_mrsi_decodes_xyzt_units_and_rejects_bad_offsets_and_untagged_dims() {
     let err = load_nii_mrsi(&untagged).unwrap_err();
     assert!(err.contains("dim_5"), "unexpected err: {err}");
 }
+
+#[test]
+fn ppm_axis_places_dc_at_fftshift_center_for_even_and_odd_lengths() {
+    for &nt in &[32usize, 33, 1024] {
+        let fids = vec![Complex64::new(1.0, 0.0); 2 * nt];
+        let bytes = build_nifti_mrsi(false, [2, 1, 1], nt, 0.0005, &fids, "");
+        let grid = load_nii_mrsi(&bytes).unwrap();
+        let ppm = grid.ppm_axis();
+        assert_eq!(ppm.len(), nt);
+        let center_idx = nt / 2;
+        assert!(
+            (ppm[center_idx] - grid.center_ppm).abs() < 1e-12,
+            "nt={nt}: ppm[{center_idx}]={} expected {}",
+            ppm[center_idx],
+            grid.center_ppm
+        );
+        // Step between adjacent bins must equal -(1/dt)/(nt * hzpppm)
+        let step = (1.0 / grid.dwelltime) / (nt as f64 * (grid.txfrq / 1e6));
+        assert!(((ppm[0] - ppm[1]) - step).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn dim_dyn_phase_alignment_recovers_full_amplitude_across_phase_offsets_and_axis_orders() {
+    let dims = [2usize, 1, 1];
+    let nt = 64usize;
+    let dt = 0.0005_f64;
+    let base_fid = synthetic_fid(nt, dt, 120.0, 10.0, 6.0);
+
+    let build_nd = |dim5: usize, dim6: usize, extra_json: &str, data: &[Complex64]| -> Vec<u8> {
+        let json = format!(
+            "{{\"SpectrometerFrequency\":[123.25],\"ResonantNucleus\":[\"1H\"],\"EchoTime\":0.04,\"RepetitionTime\":2.0{extra_json}}}"
+        );
+        let mut ext = json.into_bytes();
+        let esize = (8 + ext.len()).div_ceil(16) * 16;
+        ext.resize(esize - 8, 0);
+        let vox_offset = 352 + esize;
+        let mut buf = vec![0u8; vox_offset + data.len() * 8];
+        buf[0..4].copy_from_slice(&348i32.to_le_bytes());
+        let ndim: i16 = if dim6 > 1 { 6 } else { 5 };
+        buf[40..42].copy_from_slice(&ndim.to_le_bytes());
+        buf[42..44].copy_from_slice(&(dims[0] as i16).to_le_bytes());
+        buf[44..46].copy_from_slice(&(dims[1] as i16).to_le_bytes());
+        buf[46..48].copy_from_slice(&(dims[2] as i16).to_le_bytes());
+        buf[48..50].copy_from_slice(&(nt as i16).to_le_bytes());
+        buf[50..52].copy_from_slice(&(dim5 as i16).to_le_bytes());
+        buf[52..54].copy_from_slice(&(dim6 as i16).to_le_bytes());
+        buf[70..72].copy_from_slice(&32i16.to_le_bytes()); // COMPLEX64
+        buf[72..74].copy_from_slice(&64i16.to_le_bytes());
+        buf[76..80].copy_from_slice(&1.0f32.to_le_bytes());
+        buf[80..84].copy_from_slice(&10.0f32.to_le_bytes());
+        buf[84..88].copy_from_slice(&10.0f32.to_le_bytes());
+        buf[88..92].copy_from_slice(&10.0f32.to_le_bytes());
+        buf[92..96].copy_from_slice(&(dt as f32).to_le_bytes());
+        buf[108..112].copy_from_slice(&(vox_offset as f32).to_le_bytes());
+        buf[254..256].copy_from_slice(&1i16.to_le_bytes());
+        buf[280..284].copy_from_slice(&10.0f32.to_le_bytes());
+        buf[300..304].copy_from_slice(&10.0f32.to_le_bytes());
+        buf[320..324].copy_from_slice(&10.0f32.to_le_bytes());
+        buf[344..348].copy_from_slice(b"n+1\0");
+        buf[348] = 1;
+        buf[352..356].copy_from_slice(&(esize as i32).to_le_bytes());
+        buf[356..360].copy_from_slice(&44i32.to_le_bytes());
+        buf[360..360 + ext.len()].copy_from_slice(&ext);
+        for (i, z) in data.iter().enumerate() {
+            let off = vox_offset + i * 8;
+            buf[off..off + 4].copy_from_slice(&(z.re as f32).to_le_bytes());
+            buf[off + 4..off + 8].copy_from_slice(&(z.im as f32).to_le_bytes());
+        }
+        buf
+    };
+
+    let n_vox = dims[0] * dims[1] * dims[2];
+    // Case 1: 2 equal dynamics separated by 1.1 rad (voxel 0) and opposite phase pi (voxel 1).
+    let mut data_dyn = vec![Complex64::new(0.0, 0.0); n_vox * nt * 2];
+    for d in 0..2 {
+        for v in 0..n_vox {
+            let phase = if v == 0 { d as f64 * 1.1 } else { d as f64 * std::f64::consts::PI };
+            let rot = Complex64::from_polar(1.0, phase);
+            for t in 0..nt {
+                data_dyn[v + t * n_vox + d * n_vox * nt] = base_fid[t] * rot;
+            }
+        }
+    }
+    let g_dyn = load_nii_mrsi(&build_nd(2, 1, ",\"dim_5\":\"DIM_DYN\"", &data_dyn)).unwrap();
+    for v in 0..n_vox {
+        let got0 = g_dyn.fids[v * nt].norm();
+        assert!(
+            (got0 - 10.0).abs() < 1e-4,
+            "voxel {v}: phase-aligned DIM_DYN lost amplitude (got {got0}, expected 10.0)"
+        );
+    }
+
+    // Case 2: Unequal dynamics (amp 3 at phase 0.4 vs amp 9 at phase -1.2) -> mean amplitude = 6.0.
+    let mut data_uneq = vec![Complex64::new(0.0, 0.0); n_vox * nt * 2];
+    let amps_phases = [(0.3, 0.4_f64), (0.9, -1.2_f64)];
+    for (d, &(scale, phase)) in amps_phases.iter().enumerate() {
+        let rot = Complex64::from_polar(scale, phase);
+        for v in 0..n_vox {
+            for t in 0..nt {
+                data_uneq[v + t * n_vox + d * n_vox * nt] = base_fid[t] * rot;
+            }
+        }
+    }
+    let g_uneq = load_nii_mrsi(&build_nd(2, 1, ",\"dim_5\":\"DIM_DYN\"", &data_uneq)).unwrap();
+    let got_uneq = g_uneq.fids[0].norm();
+    assert!((got_uneq - 6.0).abs() < 1e-4, "unequal DIM_DYN amp={got_uneq}, expected 6.0");
+
+    // Case 3: Both axis orders (DIM_COIL x DIM_DYN vs DIM_DYN x DIM_COIL) must agree closely!
+    let n_coils = 2usize;
+    let n_dyn = 3usize;
+    let mut order_cd = vec![Complex64::new(0.0, 0.0); n_vox * nt * n_coils * n_dyn];
+    let mut order_dc = vec![Complex64::new(0.0, 0.0); n_vox * nt * n_dyn * n_coils];
+    for c in 0..n_coils {
+        for d in 0..n_dyn {
+            let coil_scale = if c == 0 { 0.6 } else { 0.8 };
+            let rot = Complex64::from_polar(coil_scale, c as f64 * 0.7 + d as f64 * 1.1);
+            for v in 0..n_vox {
+                for t in 0..nt {
+                    let val = base_fid[t] * rot;
+                    order_cd[v + t * n_vox + c * n_vox * nt + d * n_vox * nt * n_coils] = val;
+                    order_dc[v + t * n_vox + d * n_vox * nt + c * n_vox * nt * n_dyn] = val;
+                }
+            }
+        }
+    }
+    let g_cd = load_nii_mrsi(&build_nd(n_coils, n_dyn, ",\"dim_5\":\"DIM_COIL\",\"dim_6\":\"DIM_DYN\"", &order_cd)).unwrap();
+    let g_dc = load_nii_mrsi(&build_nd(n_dyn, n_coils, ",\"dim_5\":\"DIM_DYN\",\"dim_6\":\"DIM_COIL\"", &order_dc)).unwrap();
+    for i in 0..g_cd.fids.len() {
+        assert!(
+            (g_cd.fids[i] - g_dc.fids[i]).norm() < 1e-4,
+            "axis order mismatch at {i}: {:?} vs {:?}",
+            g_cd.fids[i],
+            g_dc.fids[i]
+        );
+    }
+    // Combined coil norm = sqrt(0.6^2 + 0.8^2) = 1.0 -> full amplitude 10.0 preserved across 3 dynamics!
+    assert!((g_cd.fids[0].norm() - 10.0).abs() < 1e-3, "got {}", g_cd.fids[0].norm());
+}
+
+#[test]
+fn non_proton_nifti_mrsi_uses_nucleus_gyromagnetic_ratio_and_center_ppm() {
+    let fids = vec![Complex64::new(1.0, 0.0); 2 * 32];
+    let mut bytes = build_nifti_mrsi(false, [2, 1, 1], 32, 0.001, &fids, "");
+    // Rewrite extension JSON to 2H at 45.76 MHz (7.0 T).
+    let raw_str = String::from_utf8_lossy(&bytes[360..]).into_owned();
+    let json_end = raw_str.find('\0').unwrap_or(raw_str.len());
+    let patched = raw_str[..json_end]
+        .replace("123.25", "45.76")
+        .replace("\"1H\"", "\"2H\"");
+    let pb = patched.as_bytes();
+    assert!(pb.len() <= json_end);
+    bytes[360..360 + json_end].fill(0);
+    bytes[360..360 + pb.len()].copy_from_slice(pb);
+    let g = load_nii_mrsi(&bytes).unwrap();
+    assert_eq!(g.nucleus, "2H");
+    assert!((g.bo - 7.0).abs() < 0.05, "2H at 45.76 MHz must be ~7.0 T, got {}", g.bo);
+    assert!((g.center_ppm - 4.7).abs() < 1e-9);
+}

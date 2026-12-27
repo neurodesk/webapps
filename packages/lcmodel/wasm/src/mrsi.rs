@@ -72,6 +72,7 @@ impl MrsGridEntry {
             "dwellTime": g.dwelltime,
             "hzpppm": g.txfrq / 1e6,
             "fieldT": g.bo,
+            "nucleus": g.nucleus,
             "teMs": g.te,
             "trMs": g.tr,
             "sequence": g.seq,

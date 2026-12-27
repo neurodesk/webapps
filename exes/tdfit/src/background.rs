@@ -278,73 +278,40 @@ pub fn remove_water_hlsvd(
     (cleaned, water_fid, kept_idx.len())
 }
 
-/// Subtract-QUEST background estimator (Ratiney et al. 2004, 2005):
-/// Runs HSVD on the early metabolite-subtracted residual (`0..min(N, 256)`) and
-/// retains only broad, rapidly decaying macromolecule/lipid poles (`FWHM >= min_fwhm_hz`),
-/// refitting their complex amplitudes with small ridge regularization on the full residual.
-/// Returns `(background_fid, pole_count)`.
-pub fn estimate_background_hsvd(
-    residual: &[C],
-    dt: f64,
-    hzpppm: f64,
-    ppm_end: f64,
-    ppm_start: f64,
-) -> (Vec<C>, usize) {
+/// Parametric HSVD broad-background model returned by Subtract-QUEST so the
+/// solver can perform a single linear amplitude refit and propagate nuisance
+/// covariance into the Fisher Information Matrix.
+#[derive(Clone, Debug)]
+pub struct BackgroundModel {
+    pub fid: Vec<C>,
+    /// Retained poles `(alpha_s_inv, omega_rad_s)` in `.RAW` convention (`rate = -alpha + i*w`).
+    pub poles: Vec<(f64, f64)>,
+    /// Fitted complex amplitudes `c_p` for each retained pole.
+    pub coeffs: Vec<C>,
+    /// Unit-amplitude complex exponential columns `exp((-alpha_p + i*w_p) * t)`.
+    pub cols: Vec<Vec<C>>,
+}
+
+impl BackgroundModel {
+    pub fn empty(n: usize) -> Self {
+        Self {
+            fid: vec![C::new(0.0, 0.0); n],
+            poles: Vec::new(),
+            coeffs: Vec::new(),
+            cols: Vec::new(),
+        }
+    }
+}
+
+/// Refit complex amplitudes of fixed broad exponential columns `cols` on `residual`
+/// with mild ridge stabilization. Returns `(bg_fid, coeffs)` or `None` if ill-conditioned.
+pub fn refit_background_amplitudes(residual: &[C], cols: &[Vec<C>]) -> Option<(Vec<C>, Vec<C>)> {
     let n = residual.len();
-    let m_len = n.min(256);
-    if m_len < 32 {
-        return (vec![C::new(0.0, 0.0); n], 0);
+    let k = cols.len();
+    if k == 0 || n == 0 {
+        return Some((vec![C::new(0.0, 0.0); n], Vec::new()));
     }
-    let lo = (ppm_end - 0.5).max(-1.0);
-    let hi = (ppm_start + 0.5).min(6.0);
-    let sp = to_fida_spectra(&residual[..m_len], dt, hzpppm);
-    let Ok(h) = op_hsvd_fit(&sp, [lo, hi], 20, None) else {
-        return (vec![C::new(0.0, 0.0); n], 0);
-    };
-
-    // Broad macromolecule linewidth threshold scales gently with B0:
-    // ~18 Hz at 3 T (~0.14 ppm), ~35 Hz at 7 T (~0.12 ppm).
-    let field_t = hzpppm / 42.577;
-    let min_fwhm_hz = (18.0_f64).max(5.0 * field_t);
-    let max_fwhm_hz = 600.0_f64;
-    let min_alpha = PI * min_fwhm_hz;
-    let max_alpha = PI * max_fwhm_hz;
-
-    // Collect broad decaying poles (in .RAW convention: rate = -alpha + i*w).
-    let mut poles: Vec<(f64, f64)> = Vec::new();
-    for c in 0..h.components.amp.len() {
-        let alpha = h.components.damp[c];
-        let w = h.components.freq[c];
-        let ppm = h.components.ppm[c];
-        if alpha >= min_alpha
-            && alpha <= max_alpha
-            && w.is_finite()
-            && ppm >= lo
-            && ppm <= hi
-        {
-            poles.push((alpha, w));
-        }
-    }
-    if poles.is_empty() {
-        return (vec![C::new(0.0, 0.0); n], 0);
-    }
-    // Cap at 12 broad poles so the background cannot overfit narrow metabolites.
-    poles.truncate(12);
-
-    // Refit complex amplitudes c_k = u_k + i v_k on the early-to-full residual with
-    // small ridge stabilization (real-stacked linear least squares, 2K unknowns).
-    let k = poles.len();
     let fit_len = n.min(512);
-    let mut cols: Vec<Vec<C>> = Vec::with_capacity(k);
-    for &(alpha, w) in &poles {
-        let rate = C::new(-alpha, w); // conjugate of FID-A's (-alpha - i*w)
-        let mut col = Vec::with_capacity(n);
-        for j in 0..n {
-            col.push((rate * (j as f64 * dt)).exp());
-        }
-        cols.push(col);
-    }
-
     let dim = 2 * k;
     let mut ata = vec![0.0; dim * dim];
     let mut atb = vec![0.0; dim];
@@ -352,8 +319,6 @@ pub fn estimate_background_hsvd(
         let y = residual[j];
         for p in 0..k {
             let ep = cols[p][j];
-            // Column 2p: Re(ep), Im(ep)  (multiplies u_p)
-            // Column 2p+1: -Im(ep), Re(ep) (multiplies v_p)
             atb[2 * p] += ep.re * y.re + ep.im * y.im;
             atb[2 * p + 1] += -ep.im * y.re + ep.re * y.im;
             for q in p..k {
@@ -377,26 +342,110 @@ pub fn estimate_background_hsvd(
     }
     let max_diag = (0..dim).map(|i| ata[i * dim + i]).fold(0.0_f64, f64::max);
     if max_diag <= 1e-30 {
-        return (vec![C::new(0.0, 0.0); n], 0);
+        return None;
     }
     let ridge = max_diag * 1e-3;
     for i in 0..dim {
         ata[i * dim + i] += ridge;
     }
-    let Some(sol) = solve_linear(&ata, &atb, dim) else {
-        return (vec![C::new(0.0, 0.0); n], 0);
-    };
-
+    let sol = solve_linear(&ata, &atb, dim)?;
+    let mut coeffs = Vec::with_capacity(k);
     let mut bg = vec![C::new(0.0, 0.0); n];
     for p in 0..k {
         let coeff = C::new(sol[2 * p], sol[2 * p + 1]);
         if !coeff.re.is_finite() || !coeff.im.is_finite() {
-            return (vec![C::new(0.0, 0.0); n], 0);
+            return None;
         }
+        coeffs.push(coeff);
         for j in 0..n {
             bg[j] += coeff * cols[p][j];
         }
     }
+    Some((bg, coeffs))
+}
+
+/// Subtract-QUEST background estimator (Ratiney et al. 2004, 2005):
+/// Runs HSVD on the early metabolite-subtracted residual (~60 ms window, clamped to 64..256 pts),
+/// retains only broad, rapidly decaying macromolecule/lipid poles (`FWHM >= min_fwhm_hz`),
+/// ranks candidates by fitted signal energy before applying the 12-pole cap, and refits their
+/// complex amplitudes with small ridge regularization on the full residual.
+pub fn estimate_background_hsvd(
+    residual: &[C],
+    usable_len: usize,
+    dt: f64,
+    hzpppm: f64,
+    ppm_end: f64,
+    ppm_start: f64,
+) -> BackgroundModel {
+    let n = residual.len();
+    let target_len = ((0.060 / dt).round() as usize).clamp(64, 256);
+    let m_len = n.min(usable_len).min(target_len);
+    if m_len < 32 {
+        return BackgroundModel::empty(n);
+    }
+    let lo = (ppm_end - 0.5).max(-1.0);
+    let hi = (ppm_start + 0.5).min(6.0);
+    let sp = to_fida_spectra(&residual[..m_len], dt, hzpppm);
+    let Ok(h) = op_hsvd_fit(&sp, [lo, hi], 20, None) else {
+        return BackgroundModel::empty(n);
+    };
+
+    // Broad macromolecule linewidth threshold scales gently with B0:
+    // ~18 Hz at 3 T (~0.14 ppm), ~35 Hz at 7 T (~0.12 ppm).
+    let field_t = hzpppm / 42.577;
+    let min_fwhm_hz = (18.0_f64).max(5.0 * field_t);
+    let max_fwhm_hz = 600.0_f64;
+    let min_alpha = PI * min_fwhm_hz;
+    let max_alpha = PI * max_fwhm_hz;
+
+    // Collect broad decaying poles (in .RAW convention: rate = -alpha + i*w),
+    // ranking by discrete early-FID signal energy before applying the 12-pole cap.
+    let fit_len = n.min(512);
+    let mut ranked: Vec<(f64, f64, f64)> = Vec::new();
+    for c in 0..h.components.amp.len() {
+        let alpha = h.components.damp[c];
+        let w = h.components.freq[c];
+        let amp = h.components.amp[c];
+        let ppm = h.components.ppm[c];
+        if alpha >= min_alpha
+            && alpha <= max_alpha
+            && w.is_finite()
+            && amp.is_finite()
+            && amp > 0.0
+            && ppm >= lo
+            && ppm <= hi
+        {
+            let decay_step = (-2.0 * alpha * dt).exp();
+            let geom = if (1.0 - decay_step).abs() > 1e-12 {
+                (1.0 - decay_step.powi(fit_len as i32)) / (1.0 - decay_step)
+            } else {
+                fit_len as f64
+            };
+            let energy = amp * amp * geom;
+            ranked.push((energy, alpha, w));
+        }
+    }
+    if ranked.is_empty() {
+        return BackgroundModel::empty(n);
+    }
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    ranked.truncate(12);
+
+    let poles: Vec<(f64, f64)> = ranked.into_iter().map(|(_, a, w)| (a, w)).collect();
+    let k = poles.len();
+    let mut cols: Vec<Vec<C>> = Vec::with_capacity(k);
+    for &(alpha, w) in &poles {
+        let rate = C::new(-alpha, w); // conjugate of FID-A's (-alpha - i*w)
+        let mut col = Vec::with_capacity(n);
+        for j in 0..n {
+            col.push((rate * (j as f64 * dt)).exp());
+        }
+        cols.push(col);
+    }
+
+    let Some((bg, coeffs)) = refit_background_amplitudes(residual, &cols) else {
+        return BackgroundModel::empty(n);
+    };
 
     // Verify background actually lowers early residual energy.
     let e_before: f64 = residual[..fit_len].iter().map(|z| z.norm_sqr()).sum();
@@ -406,7 +455,7 @@ pub fn estimate_background_hsvd(
         .map(|(r, b)| (*r - *b).norm_sqr())
         .sum();
     if !e_after.is_finite() || e_after >= e_before {
-        return (vec![C::new(0.0, 0.0); n], 0);
+        return BackgroundModel::empty(n);
     }
-    (bg, k)
+    BackgroundModel { fid: bg, poles, coeffs, cols }
 }

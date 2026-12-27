@@ -71,8 +71,7 @@ import {
 import { fitMrsiGrid } from "@neurodesk/lcmodel/mrsi";
 import { mrsiResultTexts } from "@neurodesk/lcmodel/mrsi-outputs";
 import {
-  areCompatibleDicomCoils,
-  combineDicomCoilCubes,
+  assembleDicomMrsiCubes,
   computeLazyMrsiMask,
   isComplex64Nifti,
   loadCoordGridStudy,
@@ -275,6 +274,23 @@ const mrsiViewer = createMrsiViewer($("mrsiView"), {
   },
   getAnatomy: () => tissue.getAnatomy(),
   getTissueMasks: () => tissue.getTissueMasks(),
+  onResultUpdated: (updated) => {
+    if (!updated) return;
+    mrsiResult = updated;
+    if (input?.kind === "mrsi") {
+      input.prefittedResult = updated;
+      const g = input.grids?.[input.index];
+      if (g) {
+        g.dims = updated.dims;
+        g.geometry = updated.geometry;
+        g.mask = updated.mask;
+      }
+    }
+    $("fitSummary").hidden = false;
+    $("fitSummary").textContent = `Pre-fitted MRSI ${updated.dims.join("×")} · ${updated.fittedCount} voxels`;
+    renderResultList();
+    showDataset();
+  },
   onStatus: (msg, err) => status(msg, err),
 });
 
@@ -318,6 +334,7 @@ let syncQueuedImport = null; // queuedImport created in the current synchronous 
 let fmrsResult = null; // completed fMRS run
 let fmrsWindowIndex = -1;
 let mrsiResult = null; // completed MRSI run
+let mrsiAutoQuest = false; // true when loading MRSI defaulted fitMethod to QUEST
 let mrsiPool = []; // parallel workers during an active MRSI run
 let maskRecalcGen = 0; // generation token for async MRSI mask recalculation
 let maskRecalcAbort = null;
@@ -535,6 +552,16 @@ function fmrsEligible(k = input?.index) {
 const isReadingEvents = () => activeEventsReadGen !== null && activeEventsReadGen === eventsGeneration;
 const isReadingBasis = () => activeBasisReadGen !== null && activeBasisReadGen === basisGeneration;
 
+function mrsiNucleus(g) {
+  return g?.lazyCube?.nucleus ?? g?.header?.nucleus ?? "1H";
+}
+
+function isMrsiViewOnly(g) {
+  if (!g) return false;
+  const nuc = mrsiNucleus(g);
+  return Boolean(g.prefitted || g.lazyCube?.dmi || (nuc && nuc !== "1H"));
+}
+
 function updateRunButton() {
   const acquisitionOk = input?.kind !== "raw" || (acquisitionFromFields().hzpppm > 0 && acquisitionFromFields().deltat > 0);
   const basisOk = $("basisSelect").value !== CUSTOM || Boolean(customBasis);
@@ -543,12 +570,12 @@ function updateRunButton() {
   const fmrsEventsOk = !fmrsOn || mode === "sliding" || Boolean(fmrsEvents?.events?.length);
   const fmrsInputOk = !fmrsOn || fmrsEligible();
   const mrsiGrid = input?.kind === "mrsi" ? input.grids[input.index] : null;
-  const mrsiViewOnly = Boolean(mrsiGrid?.prefitted || mrsiGrid?.lazyCube?.dmi || (mrsiGrid?.lazyCube && mrsiGrid.lazyCube.nucleus !== "1H"));
+  const mrsiViewOnly = isMrsiViewOnly(mrsiGrid);
   const disabled = busy || isReadingEvents() || isReadingBasis() || !input || !acquisitionOk || !basisOk || !fmrsEventsOk || !fmrsInputOk || mrsiViewOnly;
   const many = datasetCount() > 1;
   $("runButton").disabled = disabled;
   $("runButton").textContent = input?.kind === "mrsi"
-    ? (mrsiGrid?.prefitted ? "Pre-fitted MRSI loaded" : mrsiViewOnly ? `${mrsiGrid.lazyCube.nucleus} MRSI viewer` : "Fit MRSI grid")
+    ? (mrsiGrid?.prefitted ? "Pre-fitted MRSI loaded" : mrsiViewOnly ? `${mrsiNucleus(mrsiGrid)} MRSI viewer` : "Fit MRSI grid")
     : fmrsOn ? "Run fMRS analysis" : many ? `Fit all ${datasetCount()} datasets` : "Preprocess and fit";
   $("runSelectedButton").hidden = !many || fmrsOn || input?.kind === "mrsi";
   $("runSelectedButton").disabled = disabled;
@@ -1004,15 +1031,7 @@ async function tryLoadExtendedMrsi(files, signal) {
       if (cube) dicomCubes.push({ cube, source: f });
     }
     if (dicomCubes.length) {
-      let cube;
-      if (dicomCubes.length === 1) {
-        cube = dicomCubes[0].cube;
-      } else if (areCompatibleDicomCoils(dicomCubes.map((d) => d.cube))) {
-        dicomCubes.sort((a, b) => (a.cube.instanceNumber - b.cube.instanceNumber) || a.source.name.localeCompare(b.source.name));
-        cube = combineDicomCoilCubes(dicomCubes.map((d) => d.cube));
-      } else {
-        throw new Error(`Found ${dicomCubes.length} incompatible DICOM MRSI acquisitions; load one MRSI series (or matching receiver channels from one series) at a time.`);
-      }
+      const cube = assembleDicomMrsiCubes(dicomCubes.map((d) => d.cube));
       const used = dicomCubes.map((d) => d.source);
       return { kind: "lazy-cube", cube, sources: used, remaining: restOf(used) };
     }
@@ -1532,7 +1551,18 @@ async function loadFiles(request, signal) {
       $("emptyState").hidden = input.kind === "mrsi" || Boolean(currentRawPreview());
       if (input.kind === "mrsi") {
         const g = input.grids[input.index];
-        if (!automation && !g.prefitted) $("fitMethod").value = "quest";
+        const mrsiViewOnly = isMrsiViewOnly(g);
+        if (!automation && !mrsiViewOnly) {
+          const prevMethod = $("fitMethod").value;
+          $("fitMethod").value = "quest";
+          mrsiAutoQuest = true;
+          if (prevMethod !== "quest") {
+            log.log("Fit method switched to QUEST for MRSI speed (LCModel is also available).");
+          }
+        } else {
+          mrsiAutoQuest = false;
+        }
+        for (const w of input.prefittedResult?.warnings ?? []) log.log(w, "warning");
         mrsiViewer.setGrid(g, { lazyCube: g.lazyCube ?? null });
         if (input.prefittedResult) {
           mrsiViewer.setResult(input.prefittedResult);
@@ -1549,6 +1579,8 @@ async function loadFiles(request, signal) {
             .then((preview) => mrsiViewer.setPreviewSpectrum(preview))
             .catch(() => {});
         }
+      } else {
+        mrsiAutoQuest = false;
       }
       showDataset();
     }
@@ -1605,17 +1637,27 @@ async function loadFiles(request, signal) {
     } else if (anatomy.kind === "clear" && view === "voxel") {
       showView(input?.kind === "mrsi" ? "mrsi" : "fit");
     }
+    const keptPreviousT1 = !automation && replacedSpectra && anatomy.kind === "keep" && tissue.hasT1;
+    if (keptPreviousT1) {
+      log.log("Previously loaded T1 image was kept; verify it matches these spectra or load a new T1.", "warning");
+      $("tissueAdvice").hidden = false;
+      $("tissueAdvice").textContent = "Previous T1 kept — verify it matches the loaded spectra.";
+    } else if (nextT1 || anatomy.kind === "clear") {
+      $("tissueAdvice").hidden = true;
+      $("tissueAdvice").textContent = "";
+    }
     const waterMessage = wildcardWater
       ? wildcardWater.attached < wildcardWater.total
         ? `Water reference attached to ${wildcardWater.attached} of ${wildcardWater.total} datasets (incompatible or overridden datasets kept their existing references).`
         : `Water reference attached to all ${wildcardWater.total} datasets.`
       : "Water reference attached to the selected dataset.";
     const partialWater = Boolean(wildcardWater && wildcardWater.attached < wildcardWater.total);
+    const keptT1Suffix = keptPreviousT1 ? " (previous T1 kept — check subject match)" : "";
     const message = unchangedSpectrum
       ? (anatomy.kind === "clear" ? "Previous inputs restored; anatomy cleared." : nextT1 ? "Previous anatomy restored." : "Previous inputs restored.")
       : anatomy.kind === "clear" ? `${describeInput()} loaded; anatomy skipped.`
       : water ? waterMessage
-      : next ? `${describeInput()} loaded`
+      : next ? `${describeInput()} loaded${keptT1Suffix}`
       : nextT1 ? "T1 loaded."
       : "Basis set loaded; add spectroscopy data.";
     progress.end(message);
@@ -1727,7 +1769,7 @@ function headerFor(k = input?.index) {
   if (!input) return null;
   if (input.kind === "mrsi") {
     const h = input.grids[k ?? 0]?.header ?? {};
-    return { hzpppm: h.hzpppm, teMs: h.teMs, tmMs: h.tmMs ?? null, sequence: h.family || h.sequence };
+    return { hzpppm: h.hzpppm, teMs: h.teMs, tmMs: h.tmMs ?? null, sequence: h.family || h.sequence, nucleus: h.nucleus ?? "1H" };
   }
   return headerOf(input, k, acquisitionFromFields());
 }
@@ -1776,27 +1818,32 @@ function showDataset() {
   }
   $("acquisitionFields").hidden = input?.kind !== "raw";
   const summary = $("datasetSummary");
+  const mrsiGrid = input?.kind === "mrsi" ? input.grids[input.index] : null;
+  const mrsiViewOnly = isMrsiViewOnly(mrsiGrid);
+  $("basisSection").hidden = mrsiViewOnly;
   $("mrsiSection").hidden = input?.kind !== "mrsi";
   if (input?.kind === "mrsi") {
-    const g = input.grids[input.index];
+    const g = mrsiGrid;
     const disableHamming = Boolean(g.lazyCube || g.prefitted);
     $("mrsiHamming").disabled = disableHamming;
     if (disableHamming) $("mrsiHamming").checked = false;
-    $("mrsiExcludeLipids").disabled = Boolean(g.prefitted || g.lazyCube?.dmi || (g.lazyCube && g.lazyCube.nucleus !== "1H"));
-    $("mrsiSnrThreshold").disabled = Boolean(g.prefitted || g.lazyCube?.dmi || (g.lazyCube && g.lazyCube.nucleus !== "1H"));
+    $("mrsiExcludeLipids").disabled = mrsiViewOnly;
+    $("mrsiSnrThreshold").disabled = mrsiViewOnly;
   }
   if (!input) {
     summary.hidden = true;
   } else if (input.kind === "mrsi") {
     const g = input.grids[input.index];
     const h = g.header;
+    const nuc = mrsiNucleus(g);
     summary.hidden = false;
     summary.textContent = [
       `MRSI ${g.dims.join("×")}`,
+      ...(nuc && nuc !== "1H" ? [nuc] : []),
       h.family || h.sequence || "CSI",
       `${h.fieldT ? h.fieldT.toFixed(2) : "?"} T`,
       `TE ${h.teMs} ms`,
-      `${g.mask?.selectedCount ?? 0} of ${g.mask?.totalVoxels ?? 0} voxels in mask`,
+      ...(!mrsiViewOnly ? [`${g.mask?.selectedCount ?? 0} of ${g.mask?.totalVoxels ?? 0} voxels in mask`] : []),
       g.water ? "with water" : "no water reference",
     ].join(", ");
   } else if (input.kind === "raw") {
@@ -1849,7 +1896,13 @@ function showMacromoleculeModel() {
   const edited = Boolean(input && isEdited());
   const questOpt = $("fitMethod").querySelector('option[value="quest"]');
   if (questOpt) questOpt.disabled = edited;
-  $("fitMethodHint").hidden = !edited;
+  const showMrsiQuestNote = !edited && input?.kind === "mrsi" && mrsiAutoQuest && $("fitMethod").value === "quest";
+  $("fitMethodHint").hidden = !edited && !showMrsiQuestNote;
+  if (edited) {
+    $("fitMethodHint").textContent = "MEGA-PRESS fits use LCModel.";
+  } else if (showMrsiQuestNote) {
+    $("fitMethodHint").textContent = "Defaulted to QUEST for MRSI speed; LCModel is also available.";
+  }
   if (edited && $("fitMethod").value === "quest") $("fitMethod").value = "lcmodel";
   const isQuest = $("fitMethod").value === "quest";
   $("lcmodelOnlySettings").hidden = isQuest;
@@ -3153,7 +3206,10 @@ $("basisSelect").addEventListener("change", () => {
   showBasisAdvice();
   showMacromoleculeModel();
 });
-$("fitMethod").addEventListener("change", showMacromoleculeModel);
+$("fitMethod").addEventListener("change", () => {
+  mrsiAutoQuest = false;
+  showMacromoleculeModel();
+});
 $("preprocessingPipeline").addEventListener("change", showMacromoleculeModel);
 $("baselineSelection").addEventListener("change", showMacromoleculeModel);
 $("questBackground").addEventListener("change", showMacromoleculeModel);

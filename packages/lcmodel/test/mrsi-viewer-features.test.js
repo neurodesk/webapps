@@ -42,6 +42,8 @@ import {
 } from "../src/mrsi-analysis.js";
 import {
   areCompatibleDicomCoils,
+  assembleDicomMrsiCubes,
+  buildPpmAxis,
   combineDicomCoilCubes,
   computeLazyMrsiMask,
   fidToSpectrum,
@@ -52,7 +54,9 @@ import {
   openLazyDicomMrsi,
   openLazyNiftiMrs,
   parseCoordVoxelCoords,
+  readNiftiGridGeometry,
 } from "../src/mrsi-ingest.js";
+import { fitSeries, spectrumSvg } from "../src/spectrum-plot.js";
 import {
   applyMatchPeaks,
   renderDmiTimeCourseSvg,
@@ -168,6 +172,7 @@ function makeSyntheticDicomMrsi({
   nPts = 32,
   scale = 1,
   seriesUid = "1.2.3.4.5.1",
+  seriesDesc = "CSI_TEST",
   sopInstanceUid = null,
   coilId = "RX1",
   acquisitionNumber = 1,
@@ -179,7 +184,10 @@ function makeSyntheticDicomMrsi({
   signalDomain = null,
   classicVe = false,
   shortSpecLen = false,
+  ipp = "-20\\-10\\5",
   perFrameIpps = null,
+  chemShiftRef = null,
+  csaCreatorElem = null,
 } = {}) {
   const chunks = [];
   const pushU16 = (v, le = !bigEndian) => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v, le); chunks.push(b); };
@@ -216,19 +224,20 @@ function makeSyntheticDicomMrsi({
   addTag(0x0002, 0x0010, "UI", ts, true);
   addTag(0x0008, 0x0016, "UI", "1.2.840.10008.5.1.4.1.1.4.2"); // MR Spectroscopy Storage
   if (sopInstanceUid) addTag(0x0008, 0x0018, "UI", sopInstanceUid);
-  addTag(0x0008, 0x103e, "LO", "CSI_TEST");
+  addTag(0x0008, 0x103e, "LO", seriesDesc);
   if (acqType) addTag(0x0018, 0x9200, "CS", acqType);
   if (coilId) addTag(0x0018, 0x1250, "SH", coilId);
   addTag(0x0018, 0x0050, "DS", "15.0");
   addTag(0x0018, 0x0080, "DS", "2000");
   addTag(0x0018, 0x0081, "DS", "35");
   addTag(0x0018, 0x9052, "FD", f64Bytes(2000)); // SpectralWidth
+  if (chemShiftRef != null) addTag(0x0018, 0x9053, "FD", f64Bytes(chemShiftRef)); // ChemicalShiftReference
   addTag(0x0018, 0x9098, "FD", f64Bytes(123.25)); // TransmitterFrequency
   addTag(0x0018, 0x9100, "CS", "1H");
   addTag(0x0020, 0x000d, "UI", "1.2.3.4.5");
   addTag(0x0020, 0x000e, "UI", seriesUid);
   if (acquisitionNumber != null) addTag(0x0020, 0x0012, "IS", String(acquisitionNumber));
-  addTag(0x0020, 0x0032, "DS", "-20\\-10\\5"); // LPS IPP -> RAS [20, 10, 5]
+  addTag(0x0020, 0x0032, "DS", ipp); // LPS IPP -> RAS [20, 10, 5]
   addTag(0x0020, 0x0037, "DS", "1\\0\\0\\0\\1\\0");
   addTag(0x0028, 0x0008, "IS", String(frames));
   addTag(0x0028, 0x0010, "US", u16Bytes(rows));
@@ -237,6 +246,12 @@ function makeSyntheticDicomMrsi({
   addTag(0x0028, 0x9002, "UL", u32Bytes(nPts)); // DataPointColumns
   if (dataRep) addTag(0x0028, 0x9108, "CS", dataRep); // Data Representation (PS3.3 C.8.14.4)
   if (signalDomain) addTag(0x0028, 0x9003, "CS", signalDomain); // Signal Domain Columns
+  if (csaCreatorElem != null) {
+    const groupByte = csaCreatorElem & 0xff;
+    addTag(0x0029, csaCreatorElem, "LO", "SIEMENS CSA HEADER");
+    const csaText = "### ASCCONV BEGIN ###\nsSpecPara.lFinalMatrixSizePhase = 2\nsSpecPara.lFinalMatrixSizeRead = 2\n### ASCCONV END ###";
+    addTag(0x0029, (groupByte << 8) | 0x20, "OB", new TextEncoder().encode(csaText));
+  }
   if (Array.isArray(perFrameIpps) && perFrameIpps.length) {
     for (const ippStr of perFrameIpps) {
       addTag(0x0020, 0x0032, "DS", ippStr);
@@ -567,11 +582,11 @@ test("lazy NIfTI-MRS matches committed WASM .RAW, multi-coil+multi-dynamic combi
   };
   assert.ok(Math.abs(peakPpm(wasmSpec.spectrum.ppm, wasmSpec.spectrum.real) - peakPpm(jsSpec.ppm, jsSpec.real)) < 0.05);
 
-  // Verify slab streaming produces exact same FIDs as per-voxel reads & mask returns real SNR (never fake 10 on zero data)
+  // Verify direct read BEFORE streaming so it does not read from the stream cache!
+  const direct = await lazy.readVoxelFid(1, 0, 0);
   const streamed = [];
   await lazy.streamAllVoxels((idx, re, im) => streamed.push({ idx, re: Float32Array.from(re), im: Float32Array.from(im) }));
   assert.equal(streamed.length, 4);
-  const direct = await lazy.readVoxelFid(1, 0, 0);
   for (let t = 0; t < nt; t += 1) {
     assert.ok(Math.abs(streamed[1].re[t] - direct.real[t]) < 1e-5);
     assert.ok(Math.abs(streamed[1].im[t] - direct.imag[t]) < 1e-5);
@@ -765,10 +780,17 @@ test("publication SVG, standalone matplotlib Python export, and 1D profile SVG",
   const series = [
     { label: "Data", kind: "data", values: [0.1, 0.5, 2.0, 0.2] },
     { label: "Fit", kind: "fit", values: [0.05, 0.25, 1.0, 0.1] },
+    { label: "Baseline", kind: "background", values: [0.02, 0.1, 0.2, 0.05] },
+    { label: "Other voxel", kind: "reference", values: [0.05, 0.25, 1.0, 0.1] },
   ];
   const matched = applyMatchPeaks(ppm, series, [4.0, 1.0]);
-  assert.equal(matched.factors[1], 2);
-  assert.match(matched.series[1].label, /×2/);
+  // Fit and Baseline stay coupled to their parent Data trace (factor 1), while independent spectra rescale.
+  assert.equal(matched.factors[0], 1);
+  assert.equal(matched.factors[1], 1);
+  assert.equal(matched.factors[2], 1);
+  assert.equal(matched.factors[3], 2);
+  assert.equal(matched.series[1].label, "Fit");
+  assert.match(matched.series[3].label, /×2/);
 
   const pub = renderSpectrumSvg({
     ppm,
@@ -851,7 +873,7 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
   assert.ok(Math.abs(loadedScalar.affine[2][3] - 70) < 1e-2);
 
   // 5. DMI preserves valid sform geometry even when meta.fovMm is present.
-  const dmiBytes = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16 });
+  const dmiBytes = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16, nCoils: 1 });
   const ddv = new DataView(dmiBytes.buffer, dmiBytes.byteOffset, dmiBytes.byteLength);
   ddv.setInt16(254, 1, true); // sform_code = 1
   ddv.setFloat32(280, 10, true); ddv.setFloat32(292, 50, true);
@@ -960,4 +982,429 @@ test("review regression fixes: unknown nucleus, scale-invariant Pearson r, ROI p
   const firstLines = pyLong.split("\n").slice(0, 3);
   assert.ok(!firstLines[1].includes("\n"));
   assert.equal(firstLines[2], "import matplotlib.pyplot as plt");
+});
+
+test("issue #1410: .coord native naming, study-wide indexBase, reference geometry, duplicates, and out-of-range", () => {
+  // 1. Native LCModel sl<slice>_<row>-<col> and r<row>_c<col>_s<slice> map to [col, row, slice].
+  assert.deepEqual(parseCoordVoxelCoords("sl2_10-12.coord"), [12, 10, 2]);
+  assert.deepEqual(parseCoordVoxelCoords("r10_c12_s2.coord"), [12, 10, 2]);
+  assert.deepEqual(parseCoordVoxelCoords("r3_c7.coord"), [7, 3, 0]);
+
+  const makeSimpleCoord = (naa) => [
+    " 2 lines in following concentration table",
+    " Conc. %SD /Cr+PCr Metabolite",
+    ` ${naa} 5% 1.500 NAA+NAAG`,
+    " 1 lines in following misc. output table",
+    " FWHM = 0.040 ppm S/N = 25",
+    " 4 points on ppm-axis = NY",
+    " 4.0 3.0 2.0 1.0",
+    " NY phased data points follow",
+    " 0.1 0.5 1.0 0.2",
+    " NY points of the fit to the data follow",
+    " 0.1 0.5 1.0 0.2",
+  ].join("\n");
+
+  // Multi-slice native LCModel .coord files are 1-based without overwriting or losing slices.
+  const nativeStudy = loadCoordGridStudy([
+    { name: "sl1_3-7.coord", text: makeSimpleCoord(10) },
+    { name: "sl2_3-7.coord", text: makeSimpleCoord(14) },
+  ]);
+  assert.equal(nativeStudy.indexBase, 1);
+  assert.deepEqual(nativeStudy.dims, [7, 3, 2]);
+  assert.equal(nativeStudy.voxels.filter((v) => v.status === "fitted").length, 2);
+  const vSl1 = nativeStudy.voxels.find((v) => v.coords[0] === 6 && v.coords[1] === 2 && v.coords[2] === 0);
+  const vSl2 = nativeStudy.voxels.find((v) => v.coords[0] === 6 && v.coords[1] === 2 && v.coords[2] === 1);
+  assert.ok(vSl1 && vSl2, "sl1_3-7 -> [6,2,0] and sl2_3-7 -> [6,2,1]");
+
+  // 2. Partial grid x3_y4_z1..x5_y6_z2 shifts uniformly by 1 across ALL axes (never per-axis!).
+  const partialStudy = loadCoordGridStudy([
+    { name: "x3_y4_z1.coord", text: makeSimpleCoord(11) },
+    { name: "x5_y6_z2.coord", text: makeSimpleCoord(13) },
+  ]);
+  assert.equal(partialStudy.indexBase, 1);
+  assert.ok(partialStudy.voxels.some((v) => v.status === "fitted" && v.coords[0] === 2 && v.coords[1] === 3 && v.coords[2] === 0));
+  assert.ok(partialStudy.voxels.some((v) => v.status === "fitted" && v.coords[0] === 4 && v.coords[1] === 5 && v.coords[2] === 1));
+
+  // Omitted Z does not force 0-based when X/Y start at 1.
+  const noZStudy = loadCoordGridStudy([
+    { name: "x1_y1.coord", text: makeSimpleCoord(10) },
+    { name: "x2_y2.coord", text: makeSimpleCoord(12) },
+  ]);
+  assert.equal(noZStudy.indexBase, 1);
+  assert.deepEqual(noZStudy.dims, [2, 2, 1]);
+
+  // Ambiguous interior partial grid (min >= 2) emits warning and honors explicit indexBase override.
+  const ambigFiles = [
+    { name: "x3_y4_z2.coord", text: makeSimpleCoord(10) },
+    { name: "x4_y5_z3.coord", text: makeSimpleCoord(12) },
+  ];
+  const ambigAuto = loadCoordGridStudy(ambigFiles);
+  assert.equal(ambigAuto.indexBase, 0);
+  assert.ok(ambigAuto.indexBaseAmbiguous);
+  assert.ok(ambigAuto.warnings.some((w) => /assumed 0-based/i.test(w)));
+  const ambigOne = loadCoordGridStudy(ambigFiles, { indexBase: 1 });
+  assert.equal(ambigOne.indexBase, 1);
+  assert.ok(ambigOne.voxels.some((v) => v.status === "fitted" && v.coords[0] === 2 && v.coords[1] === 3 && v.coords[2] === 1));
+
+  // 3. Reference geometry clears synthetic flag, preserves oblique affine, and rejects out-of-range / duplicates.
+  const obliqueAffine = [
+    [8.66, -5.0, 0, -40],
+    [5.0, 8.66, 0, -30],
+    [0, 0, 15, 10],
+    [0, 0, 0, 1],
+  ];
+  const refStudy = loadCoordGridStudy(
+    [
+      { name: "x1_y1_z1.coord", text: makeSimpleCoord(10) },
+      { name: "x2_y2_z1.coord", text: makeSimpleCoord(12) },
+    ],
+    { referenceGeometry: { dims: [2, 2, 1], affine: obliqueAffine, voxelSizeMm: [10, 10, 15] } },
+  );
+  assert.equal(refStudy.geometry.synthetic, false);
+  assert.deepEqual(refStudy.geometry.affine, obliqueAffine);
+  assert.throws(
+    () => loadCoordGridStudy([
+      { name: "x1_y1_z1.coord", text: makeSimpleCoord(10) },
+      { name: "x01_y01_z01.coord", text: makeSimpleCoord(12) },
+    ]),
+    /duplicate/i,
+  );
+  assert.throws(
+    () => loadCoordGridStudy(
+      [{ name: "x5_y5_z1.coord", text: makeSimpleCoord(10) }],
+      { indexBase: 1, referenceGeometry: { dims: [2, 2, 1], affine: obliqueAffine } },
+    ),
+    /do not fit grid dimensions/i,
+  );
+});
+
+test("issue #1410: exact fftshift ppm axis, ROI alignment (B0/QUEST/LCModel/xcorr/PPMGAP), and DIM_DYN amplitude", async () => {
+  // 1. Exact fftshift DC at Math.floor(n / 2) for even and odd n (1H and 2H).
+  for (const [n, sw, hz, ref] of [[1024, 2000, 123.25, 4.65], [32, 1000, 46.0, 4.7], [33, 1000, 46.0, 4.7]]) {
+    const ppm = buildPpmAxis(n, sw, hz, ref);
+    assert.equal(ppm.length, n);
+    assert.ok(Math.abs(ppm[Math.floor(n / 2)] - ref) < 1e-6, `n=${n}: ppm[n/2]=${ppm[Math.floor(n / 2)]} != ${ref}`);
+  }
+
+  // 2. ROI mean alignment recovers full peak height across 0, +10, -10 Hz shifts (B0 and xcorr) and respects LCModel alreadyAligned & PPMGAP.
+  const n = 256;
+  const swHz = 2000;
+  const dwellS = 1 / swHz;
+  const hzpppm = 123.25;
+  const makePeakSpec = (shiftHz, extra = {}) => {
+    const re = new Float32Array(n);
+    const im = new Float32Array(n);
+    // In NIfTI-MRS convention, +shiftHz shifts the peak UP in ppm (2.01 + shiftHz/hzpppm).
+    const f0 = (2.01 - 4.65) * hzpppm + shiftHz;
+    for (let t = 0; t < n; t += 1) {
+      const env = 10 * Math.exp(-Math.PI * 4 * t * dwellS);
+      const ang = 2 * Math.PI * f0 * t * dwellS;
+      re[t] = env * Math.cos(ang);
+      im[t] = env * Math.sin(ang);
+    }
+    const spec = fidToSpectrum(re, im, { spectralWidthHz: swHz, frequencyMhz: hzpppm, refPpm: 4.65 });
+    return { ...spec, dwellS, hzpppm, ...extra };
+  };
+  const s0 = makePeakSpec(0);
+  const refPeak = Math.max(...s0.real);
+  const unaligned = computeRoiMeanSpectrum([makePeakSpec(0), makePeakSpec(10), makePeakSpec(-10)], { align: "none" });
+  const b0Aligned = computeRoiMeanSpectrum(
+    [makePeakSpec(0, { b0Hz: 0 }), makePeakSpec(10, { b0Hz: 10 }), makePeakSpec(-10, { b0Hz: -10 })],
+    { align: "metadata" },
+  );
+  const xcorrAligned = computeRoiMeanSpectrum(
+    [makePeakSpec(0), makePeakSpec(10), makePeakSpec(-10)],
+    { align: "xcorr", nucleus: "1H", maxShiftHz: 25 },
+  );
+  assert.ok(Math.max(...unaligned.real) < refPeak * 0.65, "unaligned mean should be broadened");
+  assert.ok(Math.max(...b0Aligned.real) > refPeak * 0.95, `B0-aligned peak ${Math.max(...b0Aligned.real)} vs ref ${refPeak}`);
+  assert.ok(Math.max(...xcorrAligned.real) > refPeak * 0.92, `xcorr-aligned peak ${Math.max(...xcorrAligned.real)} vs ref ${refPeak}`);
+
+  // LCModel alreadyAligned ignores shiftPpm/b0Hz; QUEST shiftPpm aligns; PPMGAP is not linearly bridged.
+  const lcSpec = { ppm: new Float32Array([4.0, 3.0, 2.0, 1.0]), real: new Float32Array([0, 10, 0, 0]), alreadyAligned: true, b0Hz: 100, shiftPpm: 1.0, hzpppm };
+  const lcMean = computeRoiMeanSpectrum([lcSpec, lcSpec], { align: "metadata" });
+  assert.ok(Math.abs(lcMean.real[1] - 10) < 1e-5, "LCModel alreadyAligned must not double-shift");
+
+  // QUEST shiftPpm aligns peaks shifted by ±0.05 ppm back onto the reference ppm grid.
+  const qPpm = Float32Array.from({ length: 61 }, (_, i) => 4.0 - i * 0.05);
+  const qGauss = (center) => Float32Array.from(qPpm, (p) => 10 * Math.exp(-(((p - center) / 0.06) ** 2)));
+  const q0 = { ppm: qPpm, real: qGauss(2.0), shiftPpm: 0 };
+  const qShift = { ppm: qPpm, real: qGauss(2.1), shiftPpm: -0.1 }; // correctedPpm = ppm + shiftPpm moves 2.1 -> 2.0
+  const qMean = computeRoiMeanSpectrum([q0, qShift], { align: "metadata" });
+  assert.equal(qMean.alignment.shiftAligned, 1);
+  assert.ok(Math.abs(qMean.real[40] - 10) < 0.2, `QUEST shiftPpm alignment failed: got ${qMean.real[40]}`);
+
+  // B0-aligned complex ROI with opposite-phase voxels (0 and pi) must align phase and recover full peak.
+  const pPos = makePeakSpec(10, { b0Hz: 10 });
+  const pOppRaw = makePeakSpec(-10, { b0Hz: -10 });
+  const pOpp = {
+    ...pOppRaw,
+    real: Float32Array.from(pOppRaw.real, (v) => -v),
+    imag: Float32Array.from(pOppRaw.imag, (v) => -v),
+  };
+  const b0PhaseMean = computeRoiMeanSpectrum([pPos, pOpp], { align: "metadata" });
+  const b0PhasePeak = Math.max(...b0PhaseMean.real.map((r, i) => Math.hypot(r, b0PhaseMean.imag[i])));
+  const refMagPeak = Math.max(...s0.real.map((r, i) => Math.hypot(r, s0.imag[i])));
+  assert.ok(b0PhasePeak > refMagPeak * 0.94, `B0 opposite-phase ROI canceled: got ${b0PhasePeak} vs ${refMagPeak}`);
+
+  // Xcorr rejects pure-noise voxels (never invents signal from noise) AND rejects shifts > maxShiftHz.
+  let seed = 0x12345678;
+  const randN = () => {
+    const u1 = ((seed = (seed * 1664525 + 1013904223) >>> 0) + 1) / 4294967297;
+    const u2 = ((seed = (seed * 1664525 + 1013904223) >>> 0) + 1) / 4294967297;
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  };
+  const noiseSpecs = Array.from({ length: 50 }, () => {
+    const re = Float32Array.from({ length: n }, () => 0.25 * randN());
+    const im = Float32Array.from({ length: n }, () => 0.25 * randN());
+    return { ppm: s0.ppm, real: re, imag: im, dwellS, frequencyMhz: hzpppm };
+  });
+  const plainNoiseMean = computeRoiMeanSpectrum([s0, ...noiseSpecs], { align: "none" });
+  const xcorrNoiseMean = computeRoiMeanSpectrum([s0, ...noiseSpecs], { align: "xcorr", nucleus: "1H", maxShiftHz: 20 });
+  assert.ok(xcorrNoiseMean.alignment.xcorrAligned <= 4, `xcorr falsely aligned ${xcorrNoiseMean.alignment.xcorrAligned} noise voxels`);
+  assert.ok(Math.max(...xcorrNoiseMean.real) < Math.max(...plainNoiseMean.real) * 1.6, "xcorr must not inflate noise ROI peak");
+
+  const farShiftMean = computeRoiMeanSpectrum([makePeakSpec(0), makePeakSpec(35)], { align: "xcorr", nucleus: "1H", maxShiftHz: 20 });
+  assert.equal(farShiftMean.alignment.unaligned, 1, "35 Hz shift > 20 Hz limit must be counted as unaligned");
+
+  // Broad 14 Hz metabolite lines with ±10 Hz shifts still pass the edge-noise SNR gate and align 3/3.
+  const makeBroadSpec = (shiftHz, extra = {}) => {
+    const re = new Float32Array(n);
+    const im = new Float32Array(n);
+    const f0 = (2.01 - 4.65) * hzpppm + shiftHz;
+    for (let t = 0; t < n; t += 1) {
+      const env = 10 * Math.exp(-Math.PI * 14 * t * dwellS);
+      const ang = 2 * Math.PI * f0 * t * dwellS;
+      re[t] = env * Math.cos(ang) + 0.05 * randN();
+      im[t] = env * Math.sin(ang) + 0.05 * randN();
+    }
+    const spec = fidToSpectrum(re, im, { spectralWidthHz: swHz, frequencyMhz: hzpppm, refPpm: 4.65 });
+    return { ...spec, dwellS, frequencyMhz: hzpppm, ...extra };
+  };
+  const broadRef = makeBroadSpec(0);
+  const broadMean = computeRoiMeanSpectrum([broadRef, makeBroadSpec(10), makeBroadSpec(-10)], { align: "xcorr", nucleus: "1H", maxShiftHz: 20 });
+  assert.equal(broadMean.alignment.xcorrAligned, 3, `broad 14 Hz lines should align 3/3, got ${broadMean.alignment.xcorrAligned}`);
+  assert.ok(Math.max(...broadMean.real) > Math.max(...broadRef.real) * 0.9, "broad 14 Hz ROI mean should preserve peak height");
+
+  // Matching-axis ROI mean skips NaN bins from unreadable .coord tokens instead of poisoning the whole bin.
+  const nanSpec1 = { ppm: new Float32Array([4.0, 3.0, 2.0, 1.0]), real: new Float32Array([1, NaN, 4, 2]), alreadyAligned: true };
+  const nanSpec2 = { ppm: new Float32Array([4.0, 3.0, 2.0, 1.0]), real: new Float32Array([3, 8, 6, 4]), alreadyAligned: true };
+  const nanMean = computeRoiMeanSpectrum([nanSpec1, nanSpec2], { align: "metadata" });
+  assert.ok(Math.abs(nanMean.real[1] - 8) < 1e-5, `NaN poisoned matching-axis ROI mean: got ${nanMean.real[1]}`);
+  assert.ok(Math.abs(nanMean.real[2] - 5) < 1e-5);
+
+  const gapSpec = {
+    ppm: new Float32Array([4.0, 3.5, 3.0, 1.0, 0.5]),
+    real: new Float32Array([1, 1, 10, 10, 1]),
+    gaps: [[3.0, 1.0]],
+  };
+  const gridRef = { ppm: new Float32Array([4.0, 3.0, 2.0, 1.0, 0.5]), real: new Float32Array([1, 10, 0, 10, 1]) };
+  const gapMean = computeRoiMeanSpectrum([gridRef, gapSpec], { align: "none" });
+  // At 2.0 ppm (inside gap), gapSpec must not contribute an interpolated 10!
+  assert.ok(Math.abs(gapMean.real[2] - 0) < 1e-5, `PPMGAP was bridged: got ${gapMean.real[2]}`);
+
+  // 3. DIM_DYN phase alignment in JS direct read + streaming recovers full amplitude (1.1 rad & opposite phase).
+  const dynNii = makeSyntheticNiftiMrs({ dims: [2, 1, 1], nt: 32, nCoils: 1, nDyn: 2, dim5Tag: "DIM_COIL", dim6Tag: "DIM_DYN", nucleus: "1H", freqMhz: 123.25, swHz: 2000 });
+  const dv = new DataView(dynNii.buffer, dynNii.byteOffset, dynNii.byteLength);
+  const voxOff = dv.getFloat32(108, true);
+  for (let d = 0; d < 2; d += 1) {
+    for (let v = 0; v < 2; v += 1) {
+      const ph = v === 0 ? d * 1.1 : d * Math.PI;
+      for (let t = 0; t < 32; t += 1) {
+        const amp = 10 * Math.exp(-t * 0.05);
+        const idx = v + t * 2 + d * 2 * 32;
+        dv.setFloat32(voxOff + idx * 8, amp * Math.cos(ph), true);
+        dv.setFloat32(voxOff + idx * 8 + 4, amp * Math.sin(ph), true);
+      }
+    }
+  }
+  const dynLazy = await openLazyNiftiMrs(makeSliceable(dynNii, "dyn.nii"), "dyn.nii");
+  const d0 = await dynLazy.readVoxelFid(0, 0, 0);
+  const d1 = await dynLazy.readVoxelFid(1, 0, 0);
+  assert.ok(Math.hypot(d0.real[0], d0.imag[0]) > 9.99, `1.1 rad DIM_DYN lost amplitude: ${Math.hypot(d0.real[0], d0.imag[0])}`);
+  assert.ok(Math.hypot(d1.real[0], d1.imag[0]) > 9.99, `pi-rad DIM_DYN canceled: ${Math.hypot(d1.real[0], d1.imag[0])}`);
+  const streamedDyn = [];
+  await dynLazy.streamAllVoxels((idx, re, im) => streamedDyn.push({ idx, re0: re[0], im0: im[0] }));
+  assert.ok(Math.abs(streamedDyn[0].re0 - d0.real[0]) < 1e-4);
+  assert.ok(Math.abs(streamedDyn[1].re0 - d1.real[0]) < 1e-4);
+});
+
+test("issue #1410: DICOM ChemShiftRef, CSA private creator, multi-slice assembly, 5D DMI rejection, slab streaming, and tiny ppm spans", async () => {
+  // 1. DICOM ChemicalShiftReference (0018,9053) overrides default 4.65 ppm.
+  const csrDcm = makeSyntheticDicomMrsi({ chemShiftRef: 4.72 });
+  const csrCube = await openLazyDicomMrsi(makeSliceable(csrDcm, "csr.dcm"), "csr.dcm");
+  assert.ok(Math.abs(csrCube.header.refPpm - 4.72) < 1e-6);
+
+  // 2. Classic Siemens VE CSA private creator at non-0010 slot (0029,0011) -> (0029,1110):
+  //    Build a real VE file whose ONLY 2x2 spatial dimensions live in SV10 CSA at (0029,1110).
+  const buildSv10 = (entries) => {
+    const parts = [];
+    const hdr = new Uint8Array(16);
+    hdr.set(new TextEncoder().encode("SV10"), 0);
+    new DataView(hdr.buffer).setUint32(8, entries.length, true);
+    parts.push(hdr);
+    for (const [name, vals] of entries) {
+      const th = new Uint8Array(84);
+      th.set(new TextEncoder().encode(name).subarray(0, 63), 0);
+      new DataView(th.buffer).setUint32(76, vals.length, true);
+      parts.push(th);
+      for (const v of vals) {
+        const vb = new TextEncoder().encode(String(v));
+        const padded = (vb.byteLength + 3) & ~3;
+        const item = new Uint8Array(16 + padded);
+        new DataView(item.buffer).setUint32(0, vb.byteLength, true);
+        item.set(vb, 16);
+        parts.push(item);
+      }
+    }
+    const out = new Uint8Array(parts.reduce((s, p) => s + p.byteLength, 0));
+    let pos = 0;
+    for (const p of parts) { out.set(p, pos); pos += p.byteLength; }
+    return out;
+  };
+  const buildVeCsaDicom = (withCreator) => {
+    const chunks = [];
+    const pushU16 = (v) => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v, true); chunks.push(b); };
+    const pushU32 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v, true); chunks.push(b); };
+    const pushStr = (s) => chunks.push(new TextEncoder().encode(s));
+    const addTag = (g, e, vr, payload) => {
+      pushU16(g); pushU16(e); pushStr(vr);
+      const bytes = typeof payload === "string" ? new TextEncoder().encode(payload.length % 2 === 1 ? `${payload} ` : payload) : payload;
+      if (["OB", "OD", "OF", "OW", "SQ", "UN"].includes(vr)) { pushU16(0); pushU32(bytes.byteLength); }
+      else { pushU16(bytes.byteLength); }
+      chunks.push(bytes);
+    };
+    const u32b = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v, true); return b; };
+    const f64b = (v) => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); return b; };
+    chunks.push(new Uint8Array(128));
+    pushStr("DICM");
+    addTag(0x0002, 0x0010, "UI", "1.2.840.10008.1.2.1");
+    addTag(0x0008, 0x0016, "UI", "1.3.12.2.1107.5.9.1");
+    addTag(0x0018, 0x9052, "FD", f64b(2000));
+    addTag(0x0018, 0x9098, "FD", f64b(123.25));
+    addTag(0x0020, 0x000e, "UI", "1.2.3.4.5.77");
+    addTag(0x0028, 0x9002, "UL", u32b(32));
+    if (withCreator) addTag(0x0029, 0x0011, "LO", "SIEMENS CSA HEADER");
+    const sv10 = buildSv10([
+      ["Columns", ["2"]],
+      ["Rows", ["2"]],
+      ["SpectroscopyAcquisitionPhaseColumns", ["2"]],
+      ["SpectroscopyAcquisitionPhaseRows", ["2"]],
+      ["PixelSpacing", ["10\\10"]],
+      ["SliceThickness", ["15"]],
+    ]);
+    addTag(0x0029, 0x1110, "OB", sv10);
+    const spec = new Uint8Array(4 * 32 * 8);
+    new DataView(spec.buffer).setFloat32(0, 5.0, true);
+    addTag(0x7fe1, 0x1010, "OB", spec);
+    const out = new Uint8Array(chunks.reduce((s, c) => s + c.byteLength, 0));
+    let pos = 0;
+    for (const c of chunks) { out.set(c, pos); pos += c.byteLength; }
+    return out;
+  };
+  assert.equal(await openLazyDicomMrsi(makeSliceable(buildVeCsaDicom(false), "ve_nocreator.dcm"), "ve_nocreator.dcm"), null);
+  const veCsaCube = await openLazyDicomMrsi(makeSliceable(buildVeCsaDicom(true), "ve_creator11.dcm"), "ve_creator11.dcm");
+  assert.ok(veCsaCube, "VE CSA at private creator slot (0029,0011) -> (0029,1110) must be decoded");
+  assert.deepEqual(veCsaCube.dims, [2, 2, 1]);
+
+  // 3. Multi-slice one-file-per-slice DICOM MRSI assembly + rejection of 2 distinct series.
+  const slice1 = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ ipp: "-20\\-10\\5", sopInstanceUid: "1.9.101", coilId: "RX1" }), "s1.dcm"), "s1.dcm");
+  const slice2 = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ ipp: "-20\\-10\\20", sopInstanceUid: "1.9.102", coilId: "RX1" }), "s2.dcm"), "s2.dcm");
+  const stacked = assembleDicomMrsiCubes([slice2, slice1]);
+  assert.deepEqual(stacked.dims, [2, 2, 2]);
+  assert.ok(Math.abs(stacked.geometry.affine[2][2] - 15) < 1e-5);
+  const voxZ0 = await stacked.readVoxelFid(0, 0, 0);
+  const voxZ1 = await stacked.readVoxelFid(0, 0, 1);
+  assert.ok(Math.abs(voxZ0.real[0] - 1) < 1e-4 && Math.abs(voxZ1.real[0] - 1) < 1e-4);
+
+  const otherSeries = await openLazyDicomMrsi(makeSliceable(makeSyntheticDicomMrsi({ seriesUid: "1.2.3.4.5.99", seriesDesc: "CSI_OTHER", sopInstanceUid: "1.9.201" }), "other.dcm"), "other.dcm");
+  assert.throws(() => assembleDicomMrsiCubes([slice1, otherSeries]), /2 separate DICOM MRSI series/i);
+
+  // 4. 5D DMI rejects untagged dim_5 > 1, accepts trailing singletons and explicit dim_5="DIM_COIL" (both TD and FD).
+  const dmi5d = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16, nCoils: 2, nucleus: "2H", freqMhz: 46, swHz: 1000 });
+  assert.throws(() => loadDmiStudy([{ name: "untagged5d.nii", bytes: dmi5d, meta: { spectralWidthHz: 1000, spectrometerFrequencyMhz: 46 } }]), /dim_5=2/);
+  const dmiCoil = loadDmiStudy([{ name: "coil5d.nii", bytes: dmi5d, meta: { spectralWidthHz: 1000, spectrometerFrequencyMhz: 46, dim_5: "DIM_COIL" } }]);
+  assert.deepEqual(dmiCoil.dims, [2, 2, 1]);
+  // Frequency-domain 4-coil DMI with zero edge bin 0 and peak at bin 8 must recover combined peak sqrt(sum c^2)=20.
+  const dmiFd4 = makeSyntheticNiftiMrs({ dims: [2, 1, 1], nt: 16, nCoils: 4, nucleus: "2H", freqMhz: 46, swHz: 1000 });
+  const dvFd = new DataView(dmiFd4.buffer, dmiFd4.byteOffset, dmiFd4.byteLength);
+  const fdOff = dvFd.getFloat32(108, true);
+  dmiFd4.fill(0, fdOff);
+  for (let c = 0; c < 4; c += 1) {
+    const ph = c * 0.9;
+    const off = fdOff + (0 + 8 * 2 + c * 2 * 16) * 8;
+    dvFd.setFloat32(off, 10 * Math.cos(ph), true);
+    dvFd.setFloat32(off + 4, 10 * Math.sin(ph), true);
+  }
+  const dmiFdStudy = loadDmiStudy([{
+    name: "fd_coil4.nii",
+    bytes: dmiFd4,
+    meta: { spectralWidthHz: 1000, spectrometerFrequencyMhz: 46, isTimeDomain: false, dim_5: "DIM_COIL" },
+  }]);
+  const fdSpec = await dmiFdStudy.readVoxelSpectrum(0, 0, 0);
+  const fdPeakMag = Math.hypot(fdSpec.real[8], fdSpec.imag[8]);
+  assert.ok(Math.abs(fdPeakMag - 20) < 1e-3, `FD DMI DIM_COIL peak=${fdPeakMag}, expected 20`);
+
+  // Header-only readNiftiGridGeometry works on COMPLEX64 NIfTI-MRS cubes (which loadNiftiScalarVolume rejects).
+  const geomFromMrs = readNiftiGridGeometry(dmi5d, "orig_mrsi.nii");
+  assert.deepEqual(geomFromMrs.dims, [2, 2, 1]);
+  assert.equal(geomFromMrs.synthetic, false);
+  const dmi5dSing = makeSyntheticNiftiMrs({ dims: [2, 2, 1], nt: 16, nCoils: 1, nucleus: "2H", freqMhz: 46, swHz: 1000 });
+  const dvSing = new DataView(dmi5dSing.buffer, dmi5dSing.byteOffset, dmi5dSing.byteLength);
+  dvSing.setInt16(40, 5, true); // ndim=5 with dim_5=1 trailing singleton
+  dvSing.setInt16(50, 1, true);
+  assert.deepEqual(loadDmiStudy([{ name: "sing5d.nii", bytes: dmi5dSing, meta: { spectralWidthHz: 1000, spectrometerFrequencyMhz: 46 } }]).dims, [2, 2, 1]);
+
+  // 5. Slab-streamed spectral map uses O(nt) slab slice() reads, not O(nVox * nt).
+  const bigNii = makeSyntheticNiftiMrs({ dims: [8, 8, 1], nt: 32, nCoils: 1, nucleus: "1H", freqMhz: 123.25, swHz: 2000 });
+  let sliceCalls = 0;
+  const counted = {
+    name: "big.nii",
+    size: bigNii.byteLength,
+    slice(start, end) {
+      sliceCalls += 1;
+      const sub = bigNii.slice(start, end);
+      return { arrayBuffer: async () => sub.buffer };
+    },
+    arrayBuffer: async () => bigNii.slice().buffer,
+  };
+  const bigCube = await openLazyNiftiMrs(counted, "big.nii");
+  sliceCalls = 0;
+  const smap = await computeSpectralMap(bigCube.dims, null, {
+    kind: "band",
+    ppmHi: 2.2,
+    ppmLo: 1.8,
+    streamVoxels: (cb) => bigCube.streamAllVoxels((idx, re, im) => {
+      const spec = fidToSpectrum(re, im, {
+        spectralWidthHz: bigCube.header.spectralWidthHz,
+        frequencyMhz: bigCube.header.hzpppm,
+        refPpm: bigCube.header.refPpm,
+      });
+      cb(idx, spec);
+    }),
+  });
+  assert.equal(smap.values.length, 64);
+  assert.ok(sliceCalls <= 40, `expected bounded slab reads, got ${sliceCalls} slice() calls for 64 voxels x 32 pts`);
+
+  // 6. Degenerate / near-zero ppm ranges never hang SVG tick loops, and NaN points split polylines cleanly.
+  const tinyPpm = [4.000000000000001, 4.0];
+  const tinySeries = [{ label: "Data", kind: "data", values: [1, 2] }];
+  assert.match(renderSpectrumSvg({ ppm: tinyPpm, series: tinySeries, range: [4.000000000000001, 4.0] }).svg, /^<svg /);
+  assert.match(renderSpectrumSvg({ ppm: [4, 4], series: tinySeries, range: [4, 4] }).svg, /^<svg /);
+  assert.match(spectrumSvg({ ppm: [4.000000000000001, 4.0], series: tinySeries, range: [4.000000000000001, 4.0] }), /^<svg /);
+
+  const nanCoord = {
+    ppm: [4.0, 3.5, 3.0, 2.5, 2.0, 1.5],
+    data: [1, 2, NaN, 4, 3, 2],
+    fit: [1, 2, 3, 4, 3, 2],
+    background: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1],
+    gaps: [],
+  };
+  const nanFitSeries = fitSeries(nanCoord);
+  const svgA = spectrumSvg({ ppm: nanCoord.ppm, series: nanFitSeries, range: [4.0, 1.5], ariaLabel: "Missing value test" });
+  const svgB = renderSpectrumSvg({ ppm: nanCoord.ppm, series: nanFitSeries, range: [4.0, 1.5], ariaLabel: "Missing value test" }).svg;
+  assert.ok(!svgA.includes("NaN"), "spectrumSvg must not emit NaN coordinates");
+  assert.ok(!svgB.includes("NaN"), "renderSpectrumSvg must not emit NaN coordinates");
+  assert.equal((svgA.match(/<polyline class="lcm-data"/g) || []).length, 2, "NaN splits data curve into two visible segments");
+  assert.equal((svgB.match(/<polyline class="lcm-data"/g) || []).length, 2, "NaN splits renderSpectrumSvg data curve into two visible segments");
 });

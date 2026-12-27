@@ -253,3 +253,13 @@ test("STEAM basis selection prefers matching mixing time and notes unverified or
   const noDataTm = assessBasis({ hzpppm: field3T, teMs: 20, sequence: "svs_st" }, tm32);
   assert.deepEqual([noDataTm.usable, noDataTm.level, notes(noDataTm)], [true, "match", [["info", "The mixing time could not be read from the data."]]]);
 });
+
+test("non-1H data report nucleus-aware field strength and explicit nucleus mismatch against 1H bases", () => {
+  // 2H at 45.76 MHz is 7.0 T (gamma_2H = 6.536 MHz/T), NOT 1.1 T (1H gamma).
+  const r2h = assessBasis({ hzpppm: 45.76, teMs: 10, nucleus: "2H" }, set("press-3t", "PRESS", { hzpppm: field3T }));
+  assert.equal(r2h.usable, false);
+  assert.equal(r2h.level, "error");
+  assert.ok(r2h.notes.some((n) => n.level === "error" && /2H/.test(n.text) && /1H/.test(n.text)), JSON.stringify(r2h.notes));
+  assert.ok(!r2h.notes.some((n) => /1\.1 T/.test(n.text)), `must not compute 1H field for 2H: ${JSON.stringify(r2h.notes)}`);
+  assert.ok(r2h.notes.some((n) => /7\.0 T/.test(n.text)), `expected 7.0 T for 45.76 MHz 2H: ${JSON.stringify(r2h.notes)}`);
+});

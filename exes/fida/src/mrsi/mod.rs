@@ -12,7 +12,7 @@ pub mod niimrs;
 pub mod rda;
 pub mod spatial;
 
-use crate::io::common::{fresh_flags, octave_range, time_axis, Res};
+use crate::io::common::{fresh_flags, time_axis, Res};
 use crate::io::detect::Format;
 use crate::io::geometry::Voxel;
 use crate::spectra::{Dims, Spectra};
@@ -143,11 +143,25 @@ impl MrGrid {
     }
 
     /// Frequency ppm axis shared by all voxels in this grid.
+    /// Matches `fftshift(ifft(fid))` where 0 Hz (DC) lands at index `n_pts / 2`
+    /// for both even and odd point counts.
     pub fn ppm_axis(&self) -> Vec<f64> {
-        let nf = self.n_pts as f64;
-        let sw = self.spectralwidth;
-        let f = octave_range((-sw / 2.0) + (sw / (2.0 * nf)), sw / nf, (sw / 2.0) - (sw / (2.0 * nf)));
-        f.iter().map(|&x| -x / (self.bo * 42.577) + self.center_ppm).collect()
+        let n = self.n_pts;
+        let nf = n.max(1) as f64;
+        let mid = (n / 2) as f64;
+        let f0_mhz = if self.txfrq > 0.0 {
+            self.txfrq / 1e6
+        } else {
+            self.bo * 42.577
+        };
+        let sw_ppm = if f0_mhz > 0.0 {
+            self.spectralwidth / f0_mhz
+        } else {
+            10.0
+        };
+        (0..n)
+            .map(|k| self.center_ppm - ((k as f64) - mid) * (sw_ppm / nf))
+            .collect()
     }
 
     /// Extract a single voxel `(x, y, z)` as a standard FID-A `Spectra` struct.

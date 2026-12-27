@@ -43,6 +43,90 @@ export function isComplex64Nifti(bytes) {
   }
 }
 
+/**
+ * Read spatial dimensions and mm-scaled world affine from ANY NIfTI-1 or NIfTI-2
+ * file header (including complex NIfTI-MRS cubes with datatype 32/1792) without
+ * decoding the voxel payload.
+ */
+export function readNiftiGridGeometry(bytes, name = "volume.nii") {
+  const raw = maybeGunzip(bytes);
+  if (raw.byteLength < 348) throw new Error(`${name}: file is too small to be a NIfTI volume.`);
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const sLE = dv.getInt32(0, true);
+  const sBE = dv.getInt32(0, false);
+  const isN2 = sLE === 540 || sBE === 540;
+  const isN1 = sLE === 348 || sBE === 348;
+  if (!isN1 && !isN2) throw new Error(`${name}: not a recognized NIfTI-1 or NIfTI-2 header.`);
+  const little = isN2 ? sLE === 540 : sLE === 348;
+  let dims;
+  let affine;
+  let sformCode = 0;
+  let qformCode = 0;
+  let xyzScale = 1;
+  if (isN2) {
+    if (raw.byteLength < 540) throw new Error(`${name}: truncated NIfTI-2 header.`);
+    dims = [
+      Number(dv.getBigInt64(24, little)),
+      Number(dv.getBigInt64(32, little)),
+      Number(dv.getBigInt64(40, little)),
+    ];
+    qformCode = dv.getInt32(344, little);
+    sformCode = dv.getInt32(348, little);
+    xyzScale = xyztScales(dv.getInt32(500, little) & 0x07).xyzScale;
+    const pix = [
+      Math.abs(dv.getFloat64(112, little)) || 1,
+      Math.abs(dv.getFloat64(120, little)) || 1,
+      Math.abs(dv.getFloat64(128, little)) || 1,
+    ];
+    if (sformCode > 0) {
+      affine = scaleAffineXyz([
+        [dv.getFloat64(400, little), dv.getFloat64(408, little), dv.getFloat64(416, little), dv.getFloat64(424, little)],
+        [dv.getFloat64(432, little), dv.getFloat64(440, little), dv.getFloat64(448, little), dv.getFloat64(456, little)],
+        [dv.getFloat64(464, little), dv.getFloat64(472, little), dv.getFloat64(480, little), dv.getFloat64(488, little)],
+        [0, 0, 0, 1],
+      ], xyzScale);
+    } else if (qformCode > 0) {
+      const qfac = dv.getFloat64(104, little) < 0 ? -1 : 1;
+      affine = scaleAffineXyz(qformAffine(
+        qfac, pix,
+        dv.getFloat64(352, little), dv.getFloat64(360, little), dv.getFloat64(368, little),
+        [dv.getFloat64(376, little), dv.getFloat64(384, little), dv.getFloat64(392, little)],
+      ), xyzScale);
+    } else {
+      affine = scaleAffineXyz([
+        [pix[0], 0, 0, 0],
+        [0, pix[1], 0, 0],
+        [0, 0, pix[2], 0],
+        [0, 0, 0, 1],
+      ], xyzScale);
+    }
+  } else {
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + Math.min(raw.byteLength, 512));
+    const header = parseNiftiHeader(ab);
+    dims = [header.nx, header.ny, header.nz];
+    qformCode = dv.getInt16(252, little);
+    sformCode = dv.getInt16(254, little);
+    xyzScale = xyztScales(raw.byteLength > 123 ? (raw[123] & 0x07) : 0).xyzScale;
+    affine = scaleAffineXyz(header.affine.map((row) => Array.from(row)), xyzScale);
+  }
+  if (!dims.every((d) => Number.isInteger(d) && d >= 1)) {
+    throw new Error(`${name}: invalid spatial dimensions (${dims.join("×")}).`);
+  }
+  return {
+    name,
+    dims,
+    affine,
+    sform: affine,
+    qform: affine,
+    sformCode: sformCode || 1,
+    qformCode: qformCode || 1,
+    voxelSizeMm: colNorms(affine),
+    sourceNiftiVersion: isN2 ? 2 : 1,
+    source: `Reference NIfTI (${name})`,
+    synthetic: false,
+  };
+}
+
 /** Decode a NIfTI-1 (.nii or .nii.gz) scalar volume using the shared file-io parser. */
 export function loadNiftiScalarVolume(bytes, name = "volume.nii") {
   const raw = maybeGunzip(bytes);
@@ -99,16 +183,18 @@ export function formatLcmodelRaw(fidRe, fidIm, {
 }
 
 /**
- * Build a FID-A-consistent MRS ppm axis (high -> low ppm matching `fftshift(ifft(fid))`):
- * matches `exes/fida/src/mrsi/mod.rs:ppm_axis` (`-f / f0 + refPpm`).
+ * Build an exact `fftshift(ifft(fid))` MRS ppm axis (high -> low ppm):
+ * matches `exes/fida/src/mrsi/mod.rs:ppm_axis`, placing 0 Hz (`refPpm`)
+ * exactly at index `Math.floor(nPts / 2)` for both even and odd point counts.
  */
 export function buildPpmAxis(nPts, spectralWidthHz, frequencyMhz, refPpm) {
-  const ppm = new Float32Array(nPts);
+  const n = Math.max(1, nPts);
+  const ppm = new Float32Array(n);
   const swPpm = frequencyMhz > 0 ? spectralWidthHz / frequencyMhz : 10;
-  const step = swPpm / Math.max(1, nPts);
-  for (let k = 0; k < nPts; k += 1) {
-    const fFrac = -0.5 + (k + 0.5) / Math.max(1, nPts);
-    ppm[k] = refPpm - fFrac * swPpm;
+  const mid = Math.floor(n / 2);
+  const step = swPpm / n;
+  for (let k = 0; k < n; k += 1) {
+    ppm[k] = refPpm - (k - mid) * step;
   }
   return ppm;
 }
@@ -597,7 +683,8 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
   // Only coalesce a single contiguous slice read when the span is <= 1 MiB.
   const MAX_COALESCED_SPAN = 1024 * 1024;
   const SLAB_READ_BYTES = 4 * 1024 * 1024;
-  const MAX_SLAB_COMBINED_BYTES = 64 * 1024 * 1024;
+  const SLAB_RAM_BUDGET = 32 * 1024 * 1024;
+  const earlyLen = Math.min(nt, Math.max(1, Math.round(0.100 / dwellS)));
 
   // Read one complex sample in FID-A internal convention (conjugated on read, matching niimrs.rs:435).
   function decodeSample(view, byteOff) {
@@ -607,8 +694,8 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
   }
 
   async function readSingleSeries(base) {
-    const outRe = new Float32Array(nt);
-    const outIm = new Float32Array(nt);
+    const outRe = new Float64Array(nt);
+    const outIm = new Float64Array(nt);
     if (residentBytes) {
       const rdv = new DataView(residentBytes.buffer, residentBytes.byteOffset, residentBytes.byteLength);
       for (let t = 0; t < nt; t += 1) {
@@ -649,11 +736,14 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
   }
 
   /**
-   * Stream all combined voxels using contiguous 4 MiB time-major slab reads so
-   * whole-grid masking and spectral maps avoid O(nVox * nt) tiny Blob.slice calls.
+   * Stream all voxels in bounded-memory contiguous voxel/time slabs so whole-grid
+   * masking and spectral maps never fall back to O(nVox * nt) per-sample slice calls,
+   * even for multi-GB 3D grids, while matching `niimrs.rs` coil-combine and
+   * phase-aligned `DIM_DYN` averaging bit-for-bit.
    */
-  async function streamAllVoxels(onVoxel, { signal = null } = {}) {
-    if (combinedSlabCache) {
+  async function streamAllVoxels(onVoxel, { coil = "combined", signal = null } = {}) {
+    const singleCoil = typeof coil === "number" && coil >= 0 && coil < nCoils ? coil : null;
+    if (singleCoil === null && combinedSlabCache) {
       for (let v = 0; v < nVox; v += 1) {
         if ((v & 63) === 0) signal?.throwIfAborted();
         const off = v * nt;
@@ -661,27 +751,10 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
       }
       return;
     }
-    const combinedBytes = nVox * nt * 8;
-    if (combinedBytes > MAX_SLAB_COMBINED_BYTES) {
-      for (let z = 0; z < nz; z += 1) {
-        signal?.throwIfAborted();
-        for (let y = 0; y < ny; y += 1) {
-          for (let x = 0; x < nx; x += 1) {
-            const idx = x + nx * (y + ny * z);
-            const { real, imag } = await readVoxelRawChannels(x, y, z).then((ch) => ({ real: ch.combRe, imag: ch.combIm }));
-            onVoxel(idx, real, imag);
-          }
-        }
-      }
-      return;
-    }
 
     const cStride = coilAxis >= 0 ? strides[coilAxis] : 0;
     const dStride = dynAxis >= 0 ? strides[dynAxis] : 0;
     const invD = 1 / nDyn;
-    const allRe = new Float32Array(nVox * nt);
-    const allIm = new Float32Array(nVox * nt);
-    const t0Bytes = nVox * bpe;
 
     async function readChunk(elemStart, elemCount) {
       const byteStart = voxOffset + elemStart * bpe;
@@ -690,114 +763,280 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
       return readSlice(source, byteStart, byteStart + byteLen);
     }
 
-    // Pass 1 (only when nCoils > 1): read t=0 slabs across (c, d) to compute per-voxel
-    // coil weights from the highest-power dynamic (exact parity with niimrs.rs:468-493).
-    let weightsRe = null;
-    let weightsIm = null;
-    if (nCoils > 1) {
-      const bestPow = new Float64Array(nVox).fill(-1);
-      const bestD = new Int32Array(nVox);
-      const t0Re = Array.from({ length: nCoils }, () => Array.from({ length: nDyn }, () => null));
-      const t0Im = Array.from({ length: nCoils }, () => Array.from({ length: nDyn }, () => null));
-      for (let d = 0; d < nDyn; d += 1) {
-        signal?.throwIfAborted();
-        const dynPow = new Float64Array(nVox);
-        for (let c = 0; c < nCoils; c += 1) {
-          const chunk = await readChunk(c * cStride + d * dStride, nVox);
-          const cdv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-          const rArr = new Float64Array(nVox);
-          const iArr = new Float64Array(nVox);
-          for (let v = 0; v < nVox; v += 1) {
-            const [re, im] = decodeSample(cdv, v * bpe);
-            rArr[v] = re;
-            iArr[v] = im;
-            dynPow[v] += re * re + im * im;
-          }
-          t0Re[c][d] = rArr;
-          t0Im[c][d] = iArr;
+    // Read contiguous `[vStart..vStart+vLen)` across `[t0..t0+tLen)` for one (c, d).
+    // When `vLen === nVox` this is one contiguous slice; otherwise one contiguous
+    // `vLen * bpe` slice per timepoint in parallel batches (e.g. 32 KiB per slice).
+    async function readBlockTimeRange(baseCD, vStart, vLen, t0, tLen, cb) {
+      if (vLen === nVox) {
+        const chunk = await readChunk(baseCD + t0 * nVox, tLen * nVox);
+        const cdv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+        for (let dt = 0; dt < tLen; dt += 1) {
+          cb(t0 + dt, cdv, dt * nVox * bpe);
         }
-        for (let v = 0; v < nVox; v += 1) {
-          if (dynPow[v] > bestPow[v]) {
-            bestPow[v] = dynPow[v];
-            bestD[v] = d;
-          }
-        }
+        return;
       }
-      weightsRe = new Float64Array(nVox * nCoils);
-      weightsIm = new Float64Array(nVox * nCoils);
-      for (let v = 0; v < nVox; v += 1) {
-        const bd = bestD[v];
-        let wNorm = 0;
-        for (let c = 0; c < nCoils; c += 1) {
-          const wr = t0Re[c][bd][v];
-          const wi = -t0Im[c][bd][v];
-          weightsRe[v * nCoils + c] = wr;
-          weightsIm[v * nCoils + c] = wi;
-          wNorm += wr * wr + wi * wi;
-        }
-        const denom = Math.sqrt(wNorm);
-        if (denom > 1e-30) {
-          const s = invD / denom;
-          for (let c = 0; c < nCoils; c += 1) {
-            weightsRe[v * nCoils + c] *= s;
-            weightsIm[v * nCoils + c] *= s;
-          }
-        } else {
-          for (let c = 0; c < nCoils; c += 1) {
-            weightsRe[v * nCoils + c] = 0;
-            weightsIm[v * nCoils + c] = 0;
-          }
+      const BATCH = 16;
+      for (let dt0 = 0; dt0 < tLen; dt0 += BATCH) {
+        signal?.throwIfAborted();
+        const blen = Math.min(BATCH, tLen - dt0);
+        const chunks = await Promise.all(Array.from({ length: blen }, (_, j) =>
+          readChunk(baseCD + (t0 + dt0 + j) * nVox + vStart, vLen)));
+        for (let j = 0; j < blen; j += 1) {
+          const cdv = new DataView(chunks[j].buffer, chunks[j].byteOffset, chunks[j].byteLength);
+          cb(t0 + dt0 + j, cdv, 0);
         }
       }
     }
 
-    // Pass 2: stream contiguous time-major slabs of tSlab timepoints across (c, d).
-    const tSlab = Math.max(1, Math.min(nt, Math.floor(SLAB_READ_BYTES / Math.max(1, t0Bytes))));
-    for (let c = 0; c < nCoils; c += 1) {
-      for (let d = 0; d < nDyn; d += 1) {
-        const baseCD = c * cStride + d * dStride;
-        for (let t0 = 0; t0 < nt; t0 += tSlab) {
+    // Choose voxel block size so float64 accumulator stays within SLAB_RAM_BUDGET.
+    const vBatch = Math.max(1, Math.min(nVox, Math.floor(SLAB_RAM_BUDGET / Math.max(1, nt * 16))));
+    const cacheWhole = singleCoil === null && vBatch === nVox && nVox * nt * 8 <= MAX_CACHE_BYTES;
+    const wholeRe = cacheWhole ? new Float32Array(nVox * nt) : null;
+    const wholeIm = cacheWhole ? new Float32Array(nVox * nt) : null;
+
+    for (let vStart = 0; vStart < nVox; vStart += vBatch) {
+      signal?.throwIfAborted();
+      const vLen = Math.min(vBatch, nVox - vStart);
+      const blockRe64 = new Float64Array(vLen * nt);
+      const blockIm64 = new Float64Array(vLen * nt);
+
+      // Step 1: pick reference dynamic `bestD` and normalized coil weights for this block.
+      const bestD = new Int32Array(vLen);
+      let weightsRe = null;
+      let weightsIm = null;
+      if (nCoils > 1 || nDyn > 1) {
+        const bestPow = new Float64Array(vLen).fill(-1);
+        for (let d = 0; d < nDyn; d += 1) {
           signal?.throwIfAborted();
-          const tLen = Math.min(tSlab, nt - t0);
-          const chunk = await readChunk(baseCD + t0 * nVox, tLen * nVox);
-          const cdv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-          if (nCoils === 1) {
-            for (let dt = 0; dt < tLen; dt += 1) {
-              const t = t0 + dt;
-              const rowByte = dt * nVox * bpe;
-              for (let v = 0; v < nVox; v += 1) {
-                const [re, im] = decodeSample(cdv, rowByte + v * bpe);
-                const outIdx = v * nt + t;
-                allRe[outIdx] += re * invD;
-                allIm[outIdx] += im * invD;
+          const dynPow = new Float64Array(vLen);
+          for (let c = 0; c < nCoils; c += 1) {
+            const chunk = await readChunk(c * cStride + d * dStride + vStart, vLen);
+            const cdv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+            for (let i = 0; i < vLen; i += 1) {
+              const [re, im] = decodeSample(cdv, i * bpe);
+              dynPow[i] += re * re + im * im;
+            }
+          }
+          for (let i = 0; i < vLen; i += 1) {
+            if (dynPow[i] > bestPow[i]) {
+              bestPow[i] = dynPow[i];
+              bestD[i] = d;
+            }
+          }
+        }
+        // Fallback to early-FID energy for voxels whose t=0 vanishes across all dynamics.
+        let anyZeroT0 = false;
+        for (let i = 0; i < vLen; i += 1) {
+          if (bestPow[i] <= 1e-30) { anyZeroT0 = true; break; }
+        }
+        if (anyZeroT0 && nDyn > 1) {
+          const bestE = new Float64Array(vLen).fill(-1);
+          for (let d = 0; d < nDyn; d += 1) {
+            const dynE = new Float64Array(vLen);
+            for (let c = 0; c < nCoils; c += 1) {
+              await readBlockTimeRange(c * cStride + d * dStride, vStart, vLen, 0, earlyLen, (_t, cdv, rowOff) => {
+                for (let i = 0; i < vLen; i += 1) {
+                  if (bestPow[i] > 1e-30) continue;
+                  const [re, im] = decodeSample(cdv, rowOff + i * bpe);
+                  dynE[i] += re * re + im * im;
+                }
+              });
+            }
+            for (let i = 0; i < vLen; i += 1) {
+              if (bestPow[i] <= 1e-30 && dynE[i] > bestE[i]) {
+                bestE[i] = dynE[i];
+                bestD[i] = d;
               }
+            }
+          }
+        }
+      }
+
+      if (nCoils > 1) {
+        weightsRe = new Float64Array(vLen * nCoils);
+        weightsIm = new Float64Array(vLen * nCoils);
+        // Only read dynamics that are actually referenced as `bestD` for at least one voxel in this block.
+        const neededDyn = new Set();
+        for (let i = 0; i < vLen; i += 1) neededDyn.add(bestD[i]);
+        for (const d of neededDyn) {
+          for (let c = 0; c < nCoils; c += 1) {
+            const chunk = await readChunk(c * cStride + d * dStride + vStart, vLen);
+            const cdv = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+            for (let i = 0; i < vLen; i += 1) {
+              if (bestD[i] !== d) continue;
+              const [re, im] = decodeSample(cdv, i * bpe);
+              weightsRe[i * nCoils + c] = re;
+              weightsIm[i * nCoils + c] = -im;
+            }
+          }
+        }
+        for (let i = 0; i < vLen; i += 1) {
+          let wNorm = 0;
+          for (let c = 0; c < nCoils; c += 1) {
+            const wr = weightsRe[i * nCoils + c];
+            const wi = weightsIm[i * nCoils + c];
+            wNorm += wr * wr + wi * wi;
+          }
+          const denom = Math.sqrt(wNorm);
+          if (denom > 1e-30) {
+            for (let c = 0; c < nCoils; c += 1) {
+              weightsRe[i * nCoils + c] /= denom;
+              weightsIm[i * nCoils + c] /= denom;
             }
           } else {
-            for (let dt = 0; dt < tLen; dt += 1) {
-              const t = t0 + dt;
-              const rowByte = dt * nVox * bpe;
-              for (let v = 0; v < nVox; v += 1) {
-                const wr = weightsRe[v * nCoils + c];
-                const wi = weightsIm[v * nCoils + c];
-                if (wr === 0 && wi === 0) continue;
-                const [re, im] = decodeSample(cdv, rowByte + v * bpe);
-                const outIdx = v * nt + t;
-                allRe[outIdx] += re * wr - im * wi;
-                allIm[outIdx] += re * wi + im * wr;
-              }
+            for (let c = 0; c < nCoils; c += 1) {
+              weightsRe[i * nCoils + c] = 0;
+              weightsIm[i * nCoils + c] = 0;
             }
           }
         }
       }
-    }
 
-    if (combinedBytes <= MAX_CACHE_BYTES) {
-      combinedSlabCache = { re: allRe, im: allIm };
-    }
-    for (let v = 0; v < nVox; v += 1) {
-      if ((v & 63) === 0) signal?.throwIfAborted();
-      const off = v * nt;
-      onVoxel(v, allRe.subarray(off, off + nt), allIm.subarray(off, off + nt));
+      // Step 2: when nDyn > 1, build refEarly [vLen * earlyLen] for each voxel's bestD.
+      let refEarlyRe = null;
+      let refEarlyIm = null;
+      let curEarlyRe = null;
+      let curEarlyIm = null;
+      if (nDyn > 1) {
+        refEarlyRe = new Float64Array(vLen * earlyLen);
+        refEarlyIm = new Float64Array(vLen * earlyLen);
+        curEarlyRe = new Float64Array(vLen * earlyLen);
+        curEarlyIm = new Float64Array(vLen * earlyLen);
+        const neededDyn = new Set();
+        for (let i = 0; i < vLen; i += 1) neededDyn.add(bestD[i]);
+        for (const d of neededDyn) {
+          for (let c = 0; c < nCoils; c += 1) {
+            await readBlockTimeRange(c * cStride + d * dStride, vStart, vLen, 0, earlyLen, (t, cdv, rowOff) => {
+              for (let i = 0; i < vLen; i += 1) {
+                if (bestD[i] !== d) continue;
+                const [re, im] = decodeSample(cdv, rowOff + i * bpe);
+                const eOff = i * earlyLen + t;
+                if (nCoils === 1) {
+                  refEarlyRe[eOff] += re;
+                  refEarlyIm[eOff] += im;
+                } else {
+                  const wr = weightsRe[i * nCoils + c];
+                  const wi = weightsIm[i * nCoils + c];
+                  refEarlyRe[eOff] += re * wr - im * wi;
+                  refEarlyIm[eOff] += re * wi + im * wr;
+                }
+              }
+            });
+          }
+        }
+      }
+
+      // Step 3: accumulate dynamics in d -> c -> t order matching niimrs.rs.
+      const tSlab = Math.max(1, Math.min(nt, Math.floor(SLAB_READ_BYTES / Math.max(1, nVox * bpe))));
+      const uRe = new Float64Array(vLen);
+      const uIm = new Float64Array(vLen);
+      for (let d = 0; d < nDyn; d += 1) {
+        signal?.throwIfAborted();
+        if (nDyn === 1) {
+          uRe.fill(1);
+          uIm.fill(0);
+        } else {
+          curEarlyRe.fill(0);
+          curEarlyIm.fill(0);
+          for (let c = 0; c < nCoils; c += 1) {
+            await readBlockTimeRange(c * cStride + d * dStride, vStart, vLen, 0, earlyLen, (t, cdv, rowOff) => {
+              for (let i = 0; i < vLen; i += 1) {
+                if (bestD[i] === d) continue;
+                const [re, im] = decodeSample(cdv, rowOff + i * bpe);
+                const eOff = i * earlyLen + t;
+                if (nCoils === 1) {
+                  curEarlyRe[eOff] += re;
+                  curEarlyIm[eOff] += im;
+                } else {
+                  const wr = weightsRe[i * nCoils + c];
+                  const wi = weightsIm[i * nCoils + c];
+                  curEarlyRe[eOff] += re * wr - im * wi;
+                  curEarlyIm[eOff] += re * wi + im * wr;
+                }
+              }
+            });
+          }
+          for (let i = 0; i < vLen; i += 1) {
+            if (bestD[i] === d) {
+              uRe[i] = 1;
+              uIm[i] = 0;
+              continue;
+            }
+            let qRe = 0;
+            let qIm = 0;
+            const eBase = i * earlyLen;
+            for (let t = 0; t < earlyLen; t += 1) {
+              const rr = refEarlyRe[eBase + t];
+              const ri = refEarlyIm[eBase + t];
+              const cr = curEarlyRe[eBase + t];
+              const ci = curEarlyIm[eBase + t];
+              // ref * conj(cur)
+              qRe += rr * cr + ri * ci;
+              qIm += ri * cr - rr * ci;
+            }
+            const qn = Math.sqrt(qRe * qRe + qIm * qIm);
+            if (qn > 1e-30) {
+              uRe[i] = qRe / qn;
+              uIm[i] = qIm / qn;
+            } else {
+              uRe[i] = 1;
+              uIm[i] = 0;
+            }
+          }
+        }
+
+        const cStart = singleCoil !== null ? singleCoil : 0;
+        const cEnd = singleCoil !== null ? singleCoil + 1 : nCoils;
+        for (let c = cStart; c < cEnd; c += 1) {
+          const baseCD = c * cStride + d * dStride;
+          for (let t0 = 0; t0 < nt; t0 += tSlab) {
+            signal?.throwIfAborted();
+            const tLen = Math.min(tSlab, nt - t0);
+            await readBlockTimeRange(baseCD, vStart, vLen, t0, tLen, (t, cdv, rowOff) => {
+              if (nCoils === 1 || singleCoil !== null) {
+                for (let i = 0; i < vLen; i += 1) {
+                  const [re, im] = decodeSample(cdv, rowOff + i * bpe);
+                  const fr = uRe[i] * invD;
+                  const fi = uIm[i] * invD;
+                  const outIdx = i * nt + t;
+                  blockRe64[outIdx] += re * fr - im * fi;
+                  blockIm64[outIdx] += re * fi + im * fr;
+                }
+              } else {
+                for (let i = 0; i < vLen; i += 1) {
+                  const wr = weightsRe[i * nCoils + c];
+                  const wi = weightsIm[i * nCoils + c];
+                  if (wr === 0 && wi === 0) continue;
+                  // wc = w[c] * u[d] * invD
+                  const ur = uRe[i];
+                  const ui = uIm[i];
+                  const fr = (wr * ur - wi * ui) * invD;
+                  const fi = (wr * ui + wi * ur) * invD;
+                  const [re, im] = decodeSample(cdv, rowOff + i * bpe);
+                  const outIdx = i * nt + t;
+                  blockRe64[outIdx] += re * fr - im * fi;
+                  blockIm64[outIdx] += re * fi + im * fr;
+                }
+              }
+            });
+          }
+        }
+      }
+
+      const outRe32 = cacheWhole ? wholeRe : new Float32Array(vLen * nt);
+      const outIm32 = cacheWhole ? wholeIm : new Float32Array(vLen * nt);
+      for (let k = 0; k < blockRe64.length; k += 1) {
+        outRe32[k] = blockRe64[k];
+        outIm32[k] = blockIm64[k];
+      }
+      if (cacheWhole) {
+        combinedSlabCache = { re: wholeRe, im: wholeIm };
+      }
+      for (let i = 0; i < vLen; i += 1) {
+        if ((i & 63) === 0) signal?.throwIfAborted();
+        const off = i * nt;
+        onVoxel(vStart + i, outRe32.subarray(off, off + nt), outIm32.subarray(off, off + nt));
+      }
     }
   }
 
@@ -810,7 +1049,7 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
     const dStride = dynAxis >= 0 ? strides[dynAxis] : 0;
     const invD = 1 / nDyn;
 
-    // Read all [c][d] traces so we combine coils BEFORE averaging dynamics (matching niimrs.rs:466-505).
+    // Read all [c][d] traces so we combine coils BEFORE phase-aligned dynamic averaging (matching niimrs.rs).
     const grid = Array.from({ length: nCoils }, () => new Array(nDyn));
     for (let c = 0; c < nCoils; c += 1) {
       for (let d = 0; d < nDyn; d += 1) {
@@ -818,59 +1057,144 @@ export async function openLazyNiftiMrs(source, name = source?.name ?? "mrsi.nii"
       }
     }
 
-    // Per-coil averaged trace (for optional single-channel inspection).
-    const coilRe = Array.from({ length: nCoils }, () => new Float32Array(nt));
-    const coilIm = Array.from({ length: nCoils }, () => new Float32Array(nt));
-    for (let c = 0; c < nCoils; c += 1) {
+    // Select reference dynamic `bestD` by highest t=0 power (earliest on ties; early-FID fallback).
+    let bestD = 0;
+    let bestPow = -1;
+    for (let d = 0; d < nDyn; d += 1) {
+      let p = 0;
+      for (let c = 0; c < nCoils; c += 1) {
+        const r0 = grid[c][d].re[0];
+        const i0 = grid[c][d].im[0];
+        p += r0 * r0 + i0 * i0;
+      }
+      if (p > bestPow) { bestPow = p; bestD = d; }
+    }
+    if (bestPow <= 1e-30 && nDyn > 1) {
+      let bestE = -1;
       for (let d = 0; d < nDyn; d += 1) {
-        const { re, im } = grid[c][d];
-        for (let t = 0; t < nt; t += 1) {
-          coilRe[c][t] += re[t] * invD;
-          coilIm[c][t] += im[t] * invD;
+        let e = 0;
+        for (let c = 0; c < nCoils; c += 1) {
+          const { re, im } = grid[c][d];
+          for (let t = 0; t < earlyLen; t += 1) e += re[t] * re[t] + im[t] * im[t];
         }
+        if (e > bestE) { bestE = e; bestD = d; }
       }
     }
 
-    // Combined trace: choose highest-power dynamic for t=0 coil weights, combine coils, then average dynamics.
-    const combRe = new Float32Array(nt);
-    const combIm = new Float32Array(nt);
+    // Coil weights from `bestD` at t=0.
+    const wRe = new Float64Array(nCoils);
+    const wIm = new Float64Array(nCoils);
+    let hasWeights = nCoils === 1;
     if (nCoils === 1) {
-      combRe.set(coilRe[0]);
-      combIm.set(coilIm[0]);
+      wRe[0] = 1;
+      wIm[0] = 0;
     } else {
-      let bestD = 0;
-      let bestPow = -1;
-      for (let d = 0; d < nDyn; d += 1) {
-        let p = 0;
-        for (let c = 0; c < nCoils; c += 1) {
-          const r0 = grid[c][d].re[0];
-          const i0 = grid[c][d].im[0];
-          p += r0 * r0 + i0 * i0;
-        }
-        if (p > bestPow) { bestPow = p; bestD = d; }
-      }
-      const wRe = new Float64Array(nCoils);
-      const wIm = new Float64Array(nCoils);
       let wNorm = 0;
       for (let c = 0; c < nCoils; c += 1) {
-        // w[c] = conj(fid[c, bestD, 0])
         wRe[c] = grid[c][bestD].re[0];
         wIm[c] = -grid[c][bestD].im[0];
         wNorm += wRe[c] * wRe[c] + wIm[c] * wIm[c];
       }
       const denom = Math.sqrt(wNorm);
       if (denom > 1e-30) {
+        hasWeights = true;
         for (let c = 0; c < nCoils; c += 1) {
-          const wr = (wRe[c] / denom) * invD;
-          const wi = (wIm[c] / denom) * invD;
-          for (let d = 0; d < nDyn; d += 1) {
-            const { re, im } = grid[c][d];
-            for (let t = 0; t < nt; t += 1) {
-              combRe[t] += re[t] * wr - im[t] * wi;
-              combIm[t] += re[t] * wi + im[t] * wr;
-            }
+          wRe[c] /= denom;
+          wIm[c] /= denom;
+        }
+      }
+    }
+
+    // Compute per-dynamic phase rotation `u[d]` from combined early-FID inner product.
+    const uRe = new Float64Array(nDyn).fill(1);
+    const uIm = new Float64Array(nDyn);
+    if (nDyn > 1 && hasWeights) {
+      const refEarlyRe = new Float64Array(earlyLen);
+      const refEarlyIm = new Float64Array(earlyLen);
+      for (let c = 0; c < nCoils; c += 1) {
+        const wr = wRe[c];
+        const wi = wIm[c];
+        const { re, im } = grid[c][bestD];
+        for (let t = 0; t < earlyLen; t += 1) {
+          refEarlyRe[t] += re[t] * wr - im[t] * wi;
+          refEarlyIm[t] += re[t] * wi + im[t] * wr;
+        }
+      }
+      const curEarlyRe = new Float64Array(earlyLen);
+      const curEarlyIm = new Float64Array(earlyLen);
+      for (let d = 0; d < nDyn; d += 1) {
+        if (d === bestD) continue;
+        curEarlyRe.fill(0);
+        curEarlyIm.fill(0);
+        for (let c = 0; c < nCoils; c += 1) {
+          const wr = wRe[c];
+          const wi = wIm[c];
+          const { re, im } = grid[c][d];
+          for (let t = 0; t < earlyLen; t += 1) {
+            curEarlyRe[t] += re[t] * wr - im[t] * wi;
+            curEarlyIm[t] += re[t] * wi + im[t] * wr;
           }
         }
+        let qRe = 0;
+        let qIm = 0;
+        for (let t = 0; t < earlyLen; t += 1) {
+          qRe += refEarlyRe[t] * curEarlyRe[t] + refEarlyIm[t] * curEarlyIm[t];
+          qIm += refEarlyIm[t] * curEarlyRe[t] - refEarlyRe[t] * curEarlyIm[t];
+        }
+        const qn = Math.sqrt(qRe * qRe + qIm * qIm);
+        if (qn > 1e-30) {
+          uRe[d] = qRe / qn;
+          uIm[d] = qIm / qn;
+        }
+      }
+    }
+
+    // Per-coil phase-aligned averaged trace (for optional single-channel inspection).
+    const coilRe = Array.from({ length: nCoils }, () => new Float32Array(nt));
+    const coilIm = Array.from({ length: nCoils }, () => new Float32Array(nt));
+    for (let c = 0; c < nCoils; c += 1) {
+      const accRe = new Float64Array(nt);
+      const accIm = new Float64Array(nt);
+      for (let d = 0; d < nDyn; d += 1) {
+        const fr = uRe[d] * invD;
+        const fi = uIm[d] * invD;
+        const { re, im } = grid[c][d];
+        for (let t = 0; t < nt; t += 1) {
+          accRe[t] += re[t] * fr - im[t] * fi;
+          accIm[t] += re[t] * fi + im[t] * fr;
+        }
+      }
+      for (let t = 0; t < nt; t += 1) {
+        coilRe[c][t] = accRe[t];
+        coilIm[c][t] = accIm[t];
+      }
+    }
+
+    // Combined trace in d -> c -> t float64 order matching niimrs.rs.
+    const combRe = new Float32Array(nt);
+    const combIm = new Float32Array(nt);
+    if (nCoils === 1) {
+      combRe.set(coilRe[0]);
+      combIm.set(coilIm[0]);
+    } else if (hasWeights) {
+      const accRe = new Float64Array(nt);
+      const accIm = new Float64Array(nt);
+      for (let d = 0; d < nDyn; d += 1) {
+        const ur = uRe[d];
+        const ui = uIm[d];
+        for (let c = 0; c < nCoils; c += 1) {
+          const fr = (wRe[c] * ur - wIm[c] * ui) * invD;
+          const fi = (wRe[c] * ui + wIm[c] * ur) * invD;
+          const { re, im } = grid[c][d];
+          for (let t = 0; t < nt; t += 1) {
+            accRe[t] += re[t] * fr - im[t] * fi;
+            accIm[t] += re[t] * fi + im[t] * fr;
+          }
+        }
+      }
+      for (let t = 0; t < nt; t += 1) {
+        combRe[t] = accRe[t];
+        combIm[t] = accIm[t];
       }
     }
 
@@ -990,6 +1314,7 @@ const IMPLICIT_VR_MAP = Object.freeze({
   "0018,1250": "SH",
   "0018,9042": "SQ",
   "0018,9052": "FD",
+  "0018,9053": "FD",
   "0018,9082": "FD",
   "0018,9098": "FD",
   "0018,9100": "CS",
@@ -1025,6 +1350,7 @@ function readDicomHeaderTags(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tags = new Map();
   const ippList = [];
+  let csaCreatorSlot = null;
   let off = 132;
   let explicit = true;
   let dataLittle = true;
@@ -1079,7 +1405,7 @@ function readDicomHeaderTags(bytes) {
           off += 4;
         }
       } else {
-        vr = IMPLICIT_VR_MAP[key] ?? "";
+        vr = IMPLICIT_VR_MAP[key] ?? (group === 0x0029 && elem >= 0x0010 && elem <= 0x00ff ? "LO" : group === 0x0029 && ((elem & 0x00ff) === 0x10 || (elem & 0x00ff) === 0x20) ? "OB" : "");
         len = dv.getUint32(off, le);
         off += 4;
       }
@@ -1110,12 +1436,20 @@ function readDicomHeaderTags(bytes) {
         const s = readString(off, len);
         if (s) ippList.push(s);
       }
+      if (group === 0x0029 && elem >= 0x0010 && elem <= 0x00ff) {
+        const creator = readString(off, len).toUpperCase();
+        if (creator === "SIEMENS CSA HEADER") {
+          csaCreatorSlot = elem;
+        }
+      }
       if (!tags.has(key)) {
         if (key === "0002,0010") {
           const ts = readString(off, len);
           tags.set(key, ts);
           if (ts === "1.2.840.10008.1.2") explicit = false;
           else if (ts === "1.2.840.10008.1.2.2") dataLittle = false;
+        } else if (group === 0x0029 && elem >= 0x1000 && ((elem & 0x00ff) === 0x10 || (elem & 0x00ff) === 0x20)) {
+          tags.set(key, bytes.subarray(off, off + len));
         } else if (ASCII_VRS.has(vr)) {
           tags.set(key, readString(off, len));
         } else if (vr === "US" && len >= 2) {
@@ -1130,8 +1464,6 @@ function readDicomHeaderTags(bytes) {
           tags.set(key, dv.getFloat32(off, le));
         } else if (vr === "FD" && len >= 8) {
           tags.set(key, dv.getFloat64(off, le));
-        } else if (key === "0029,1010" || key === "0029,1020") {
-          tags.set(key, bytes.subarray(off, off + len));
         }
       }
       off += len;
@@ -1139,7 +1471,7 @@ function readDicomHeaderTags(bytes) {
   }
 
   walk(bytes.byteLength, 0);
-  return { tags, ippList, specDataOffset, specDataLength, specDataExplicitLength, specTagKey, dataLittle };
+  return { tags, ippList, csaCreatorSlot, specDataOffset, specDataLength, specDataExplicitLength, specTagKey, dataLittle };
 }
 
 /** Extract Siemens Phoenix ASCCONV protocol block from CSA series header or raw header bytes. */
@@ -1225,8 +1557,9 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
   const acqType = String(tags.get("0018,9200") ?? "").toUpperCase();
   if (acqType === "SINGLE_VOXEL") return null;
 
-  const csaImg = parseSiemensCsa(tags.get("0029,1010"));
-  const csaSer = parseSiemensCsa(tags.get("0029,1020"));
+  const csaSlotHex = (parsed.csaCreatorSlot ?? 0x10).toString(16).padStart(2, "0");
+  const csaImg = parseSiemensCsa(tags.get(`0029,${csaSlotHex}10`) ?? tags.get("0029,1010"));
+  const csaSer = parseSiemensCsa(tags.get(`0029,${csaSlotHex}20`) ?? tags.get("0029,1020"));
   const csaVal = (k) => csaImg.get(k)?.[0] ?? csaSer.get(k)?.[0];
   const phoenix = extractPhoenixProtocol(csaSer, head);
   const isXa = specTagKey === "5600,0020";
@@ -1303,7 +1636,10 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
   const phoenixTrMs = parsePhoenixNumber(phoenix, "alTR[0]");
   const teMs = Number(tags.get("0018,0081") ?? tags.get("0018,9082") ?? csaVal("EchoTime") ?? (phoenixTeMs ? phoenixTeMs * 1e-3 : 30)) || 30;
   const trMs = Number(tags.get("0018,0080") ?? csaVal("RepetitionTime") ?? (phoenixTrMs ? phoenixTrMs * 1e-3 : 2000)) || 2000;
-  const refPpm = defaultRefPpm(nucleus);
+  const rawChemShiftRef = Number(tags.get("0018,9053"));
+  const refPpm = Number.isFinite(rawChemShiftRef) && rawChemShiftRef >= -100 && rawChemShiftRef <= 100
+    ? rawChemShiftRef
+    : defaultRefPpm(nucleus);
 
   // Build RAS+ affine from DICOM tags or Siemens CSA fallback (LPS -> RAS).
   const iop = parseNums(tags.get("0020,0037") ?? csaImg.get("ImageOrientationPatient"));
@@ -1419,6 +1755,13 @@ export async function openLazyDicomMrsi(source, name = source?.name ?? "mrsi.dcm
     instanceNumber: Number(tags.get("0020,0013") ?? 0) || 0,
     coilId,
     seriesDescription: tags.get("0008,103e") ?? name,
+    dicomMeta: {
+      iop: iop.length === 6 ? iop : null,
+      ipp: ipp.length === 3 ? ipp : null,
+      spacing: spacing.length >= 2 ? spacing : null,
+      sliceThickness: sliceThick,
+      isXa,
+    },
     header: {
       hzpppm: frequencyMhz,
       fieldT: fieldStrengthT(frequencyMhz, nucleus),
@@ -1667,6 +2010,223 @@ export function combineDicomCoilCubes(cubes) {
   };
 }
 
+/**
+ * Assemble one or more Siemens DICOM MRSI cubes from dropped files:
+ * - Single cube -> returned directly.
+ * - Multiple receiver channels of one acquisition -> coil-combined lazy cube.
+ * - One-file-per-slice series (optionally with multiple coils per slice) ->
+ *   3D slice-stacked lazy cube sorted along the slice normal.
+ * - Multiple distinct series or incompatible geometry -> throws a clear error
+ *   naming the specific reason.
+ */
+export function assembleDicomMrsiCubes(cubes) {
+  if (!cubes?.length) return null;
+  if (cubes.length === 1) return cubes[0];
+
+  // Check for multiple distinct series first so folders with 2+ spectroscopy series get a clear message.
+  const seriesUids = new Set(cubes.map((c) => c.seriesUid || c.seriesDescription || c.name));
+  if (seriesUids.size > 1) {
+    const labels = [...new Set(cubes.map((c) => c.seriesDescription || c.seriesUid || c.name))].slice(0, 4);
+    throw new Error(`Found ${seriesUids.size} separate DICOM MRSI series (${labels.join(", ")}); load one spectroscopy series at a time.`);
+  }
+
+  // Case 1: distinct receiver channels of one single acquisition.
+  if (areCompatibleDicomCoils(cubes)) {
+    const sorted = [...cubes].sort((a, b) => (a.instanceNumber - b.instanceNumber) || a.name.localeCompare(b.name));
+    return combineDicomCoilCubes(sorted);
+  }
+
+  // Case 2: one-file-per-slice 3D series (with 1 coil or matching coil sets per slice).
+  const a = cubes[0];
+  if (cubes.some((c) => c.dims[2] !== 1)) {
+    throw new Error(`Cannot combine ${cubes.length} multi-slice DICOM MRSI files that are neither matching receiver channels nor single-slice files of one series.`);
+  }
+  for (let i = 1; i < cubes.length; i += 1) {
+    const b = cubes[i];
+    if (b.studyUid !== a.studyUid) {
+      throw new Error("Cannot combine DICOM MRSI files from different studies.");
+    }
+    if (a.acquisitionNumber != null || b.acquisitionNumber != null) {
+      if (b.acquisitionNumber !== a.acquisitionNumber) {
+        throw new Error("Cannot combine DICOM MRSI files from different acquisition numbers.");
+      }
+    }
+    if (b.dims[0] !== a.dims[0] || b.dims[1] !== a.dims[1] || b.nPts !== a.nPts) {
+      throw new Error(`Cannot stack DICOM MRSI slices with differing matrix sizes (${a.dims.join("×")}×${a.nPts} vs ${b.dims.join("×")}×${b.nPts}).`);
+    }
+    if (b.nucleus !== a.nucleus || Boolean(b.isFrequencyDomain) !== Boolean(a.isFrequencyDomain)) {
+      throw new Error("Cannot stack DICOM MRSI slices with differing nucleus or signal domain.");
+    }
+    if (Math.abs((b.header.hzpppm ?? 0) - (a.header.hzpppm ?? 0)) > 1e-3 || Math.abs((b.header.spectralWidthHz ?? 0) - (a.header.spectralWidthHz ?? 0)) > 1e-2) {
+      throw new Error("Cannot stack DICOM MRSI slices with differing frequency or spectral width.");
+    }
+  }
+
+  // Verify shared orientation (IOP) and distinct slice positions along the slice normal.
+  const iop = a.dicomMeta?.iop;
+  if (!iop || cubes.some((c) => !c.dicomMeta?.iop || !c.dicomMeta?.ipp)) {
+    throw new Error(`Found ${cubes.length} DICOM MRSI files in the same series without distinct coil IDs or complete slice position metadata (IOP/IPP).`);
+  }
+  for (let i = 1; i < cubes.length; i += 1) {
+    const bIop = cubes[i].dicomMeta.iop;
+    if (bIop.some((v, k) => Math.abs(v - iop[k]) > 1e-3)) {
+      throw new Error("Cannot stack DICOM MRSI files with differing slice orientations (ImageOrientationPatient).");
+    }
+    const aAx = a.geometry?.affine;
+    const bAx = cubes[i].geometry?.affine;
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 2; c += 1) {
+        if (Math.abs((aAx?.[r]?.[c] ?? 0) - (bAx?.[r]?.[c] ?? 0)) > 1e-3) {
+          throw new Error("Cannot stack DICOM MRSI slices with differing in-plane pixel spacing.");
+        }
+      }
+    }
+  }
+
+  // Check duplicate SOPInstanceUIDs.
+  const seenSop = new Set();
+  for (const c of cubes) {
+    if (c.sopInstanceUid) {
+      if (seenSop.has(c.sopInstanceUid)) {
+        throw new Error(`Duplicate DICOM MRSI file detected (SOPInstanceUID ${c.sopInstanceUid}).`);
+      }
+      seenSop.add(c.sopInstanceUid);
+    }
+  }
+
+  // Compute RAS slice normal from IOP (LPS -> RAS).
+  const rx = [iop[0], iop[1], iop[2]];
+  const cy = [iop[3], iop[4], iop[5]];
+  const snLps = [
+    rx[1] * cy[2] - rx[2] * cy[1],
+    rx[2] * cy[0] - rx[0] * cy[2],
+    rx[0] * cy[1] - rx[1] * cy[0],
+  ];
+  const snRas = [-snLps[0], -snLps[1], snLps[2]];
+  const snNorm = Math.hypot(snRas[0], snRas[1], snRas[2]) || 1;
+  const snUnit = [snRas[0] / snNorm, snRas[1] / snNorm, snRas[2] / snNorm];
+
+  // Group files by slice origin (rounded to 0.05 mm).
+  const sliceGroups = new Map();
+  for (const c of cubes) {
+    const o = [c.geometry.affine[0][3], c.geometry.affine[1][3], c.geometry.affine[2][3]];
+    const proj = o[0] * snUnit[0] + o[1] * snUnit[1] + o[2] * snUnit[2];
+    const key = Math.round(proj * 20);
+    if (!sliceGroups.has(key)) sliceGroups.set(key, { proj, origin: o, cubes: [] });
+    sliceGroups.get(key).cubes.push(c);
+  }
+
+  const orderedGroups = [...sliceGroups.values()].sort((u, v) => u.proj - v.proj);
+  if (orderedGroups.length < 2) {
+    throw new Error(`Found ${cubes.length} DICOM MRSI files at the same slice position without distinct receiver coil IDs.`);
+  }
+  const coilsPerSlice = orderedGroups[0].cubes.length;
+  const sliceCubes = [];
+  for (const grp of orderedGroups) {
+    if (grp.cubes.length !== coilsPerSlice) {
+      throw new Error("Cannot stack DICOM MRSI slices: unequal number of coil files per slice.");
+    }
+    if (coilsPerSlice === 1) {
+      sliceCubes.push(grp.cubes[0]);
+    } else {
+      if (!areCompatibleDicomCoils(grp.cubes)) {
+        throw new Error("Cannot stack DICOM MRSI slices: duplicate slice files lack distinct compatible coil IDs.");
+      }
+      const sortedCoils = [...grp.cubes].sort((u, v) => (u.instanceNumber - v.instanceNumber) || u.name.localeCompare(v.name));
+      sliceCubes.push(combineDicomCoilCubes(sortedCoils));
+    }
+  }
+
+  // Verify slices are collinear along the slice normal and evenly spaced.
+  const nz = sliceCubes.length;
+  const firstOrigin = orderedGroups[0].origin;
+  const lastOrigin = orderedGroups[nz - 1].origin;
+  const zStep = [
+    (lastOrigin[0] - firstOrigin[0]) / (nz - 1),
+    (lastOrigin[1] - firstOrigin[1]) / (nz - 1),
+    (lastOrigin[2] - firstOrigin[2]) / (nz - 1),
+  ];
+  const stepLen = Math.hypot(zStep[0], zStep[1], zStep[2]);
+  if (!(stepLen > 1e-3)) {
+    throw new Error("Cannot stack DICOM MRSI slices with zero slice spacing.");
+  }
+  for (let s = 0; s < nz; s += 1) {
+    const o = orderedGroups[s].origin;
+    const expected = [firstOrigin[0] + s * zStep[0], firstOrigin[1] + s * zStep[1], firstOrigin[2] + s * zStep[2]];
+    const err = Math.hypot(o[0] - expected[0], o[1] - expected[1], o[2] - expected[2]);
+    if (err > Math.max(0.5, stepLen * 0.1)) {
+      throw new Error(`Cannot stack DICOM MRSI slices: slice ${s + 1} is off-grid by ${err.toFixed(1)} mm (non-uniform spacing or shifted FOV).`);
+    }
+  }
+
+  const base = sliceCubes[0];
+  const [nx, ny] = base.dims;
+  const affine = [
+    [base.geometry.affine[0][0], base.geometry.affine[0][1], zStep[0], firstOrigin[0]],
+    [base.geometry.affine[1][0], base.geometry.affine[1][1], zStep[1], firstOrigin[1]],
+    [base.geometry.affine[2][0], base.geometry.affine[2][1], zStep[2], firstOrigin[2]],
+    [0, 0, 0, 1],
+  ];
+  const geometry = {
+    ...base.geometry,
+    affine,
+    sform: affine,
+    qform: affine,
+    voxelSizeMm: colNorms(affine),
+    source: `${base.geometry.source} (${nz} slices stacked)`,
+    synthetic: false,
+  };
+  return {
+    ...base,
+    format: `Siemens ${base.dicomMeta?.isXa ? "XA" : "VE"} DICOM MRSI (${nz} slices${coilsPerSlice > 1 ? `, ${coilsPerSlice} coils` : ""}, lazy)`,
+    dims: [nx, ny, nz],
+    nCoils: coilsPerSlice,
+    totalBytes: cubes.reduce((sum, c) => sum + (c.totalBytes ?? 0), 0),
+    geometry,
+    get isPreloaded() { return sliceCubes.every((s) => s.isPreloaded); },
+    async preload(onProgress = null, signal = null) {
+      for (let z = 0; z < nz; z += 1) {
+        await sliceCubes[z].preload(null, signal);
+        onProgress?.((z + 1) / nz, `Loaded slice ${z + 1}/${nz}`);
+      }
+    },
+    async streamAllVoxels(onVoxel, { coil = "combined", signal = null } = {}) {
+      const sliceSize = nx * ny;
+      for (let z = 0; z < nz; z += 1) {
+        signal?.throwIfAborted();
+        const sc = sliceCubes[z];
+        if (typeof sc.streamAllVoxels === "function" && coil === "combined") {
+          await sc.streamAllVoxels((localIdx, re, im) => {
+            onVoxel(z * sliceSize + localIdx, re, im);
+          }, { signal });
+        } else {
+          for (let y = 0; y < ny; y += 1) {
+            for (let x = 0; x < nx; x += 1) {
+              const { real, imag } = await sc.readVoxelFid(x, y, 0, { coil });
+              onVoxel(x + nx * (y + ny * z), real, imag);
+            }
+          }
+        }
+      }
+    },
+    async readVoxelFid(x, y, z, opts = {}) {
+      return sliceCubes[z].readVoxelFid(x, y, 0, opts);
+    },
+    async readVoxelSpectrum(x, y, z, opts = {}) {
+      return sliceCubes[z].readVoxelSpectrum(x, y, 0, opts);
+    },
+    async packVoxelRaw(x, y, z) {
+      const packed = await sliceCubes[z].packVoxelRaw(x, y, 0);
+      const centerMm = [
+        affine[0][0] * x + affine[0][1] * y + affine[0][2] * z + affine[0][3],
+        affine[1][0] * x + affine[1][1] * y + affine[1][2] * z + affine[1][3],
+        affine[2][0] * x + affine[2][1] * y + affine[2][2] * z + affine[2][3],
+      ];
+      return { ...packed, coords: [x, y, z], centerMm };
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 3. Pre-fitted LCModel .coord grid study loader
 // ---------------------------------------------------------------------------
@@ -1674,83 +2234,196 @@ export function combineDicomCoilCubes(cubes) {
 const MAX_COORD_AXIS = 256;
 const MAX_COORD_VOXELS = 65536;
 
-/** Extract 3D voxel coordinates from common LCModel .coord file naming patterns. */
-export function parseCoordVoxelCoords(filename) {
+/**
+ * Extract 3D voxel coordinates and naming metadata from LCModel `.coord` filenames:
+ * - Native LCModel multi-voxel naming `sl<slice>_<row>-<col>` -> `[col, row, slice]` (1-based)
+ * - Explicit row/col/slice `r<row>_c<col>(_s<slice>)?` -> `[col, row, slice]`
+ * - Explicit x/y/z `x<x>_y<y>(_z<z>)?` -> `[x, y, z]`
+ * - Trailing 3 or 2 small grid integers `<a>_<b>(_<c>)?`
+ * Preserves omitted Z as `null` (`hasZ: false`) so 2D grids do not falsely imply 0-based indexing.
+ */
+export function parseCoordVoxelMeta(filename) {
   const base = filename.split(/[\\/]/).pop().replace(/\.coord$/i, "");
-  // Pattern 1: explicit x12_y14_z05 / x12-y14-z5 / r12_c14_s5
-  let m = base.match(/(?:^|[_.-])[xr](\d{1,3})[_-]?[yc](\d{1,3})(?:[_-]?[zs](\d{1,3}))?(?:$|[_.-])/i);
-  if (m) return [Number(m[1]), Number(m[2]), m[3] != null ? Number(m[3]) : 0];
+  // Pattern 0: LCModel default multi-voxel naming `sl<slice>_<row>-<col>` (exes/lcmodel/src/control.rs:4103-4120).
+  let m = base.match(/(?:^|[_.-])sl(\d{1,3})[_-]r?(\d{1,3})[_-]c?(\d{1,3})(?:$|[_.-])/i);
+  if (m) {
+    const slice = Number(m[1]);
+    const row = Number(m[2]);
+    const col = Number(m[3]);
+    if (col < MAX_COORD_AXIS && row < MAX_COORD_AXIS && slice < MAX_COORD_AXIS) {
+      return { coords: [col, row, slice], hasZ: true, nativeLcmodel: true };
+    }
+  }
+  // Pattern 1a: explicit x/y(/z)
+  m = base.match(/(?:^|[_.-])x(\d{1,3})[_-]?y(\d{1,3})(?:[_-]?z(\d{1,3}))?(?:$|[_.-])/i);
+  if (m) {
+    return { coords: [Number(m[1]), Number(m[2]), m[3] != null ? Number(m[3]) : null], hasZ: m[3] != null, nativeLcmodel: false };
+  }
+  // Pattern 1b: explicit r<row>_c<col>(_s<slice>)? -> col is x, row is y, slice is z.
+  m = base.match(/(?:^|[_.-])r(\d{1,3})[_-]?c(\d{1,3})(?:[_-]?s(\d{1,3}))?(?:$|[_.-])/i);
+  if (m) {
+    return { coords: [Number(m[2]), Number(m[1]), m[3] != null ? Number(m[3]) : null], hasZ: m[3] != null, nativeLcmodel: false };
+  }
   // Reject trailing ISO-like date stamps (e.g. scan_2024_06_01) so _06_01 is never read as (x, y).
   if (/(?:^|[_.-])(19|20)\d{2}[_.-]\d{1,2}[_.-]\d{1,2}$/.test(base)) return null;
   // Pattern 2: trailing 3 small grid integers preceded by a delimiter boundary (rejects te30_120_300).
   m = base.match(/(?:^|[_.-])(\d{1,3})[_.-](\d{1,3})[_.-](\d{1,3})$/);
   if (m && Number(m[1]) < MAX_COORD_AXIS && Number(m[2]) < MAX_COORD_AXIS && Number(m[3]) < MAX_COORD_AXIS) {
-    return [Number(m[1]), Number(m[2]), Number(m[3])];
+    return { coords: [Number(m[1]), Number(m[2]), Number(m[3])], hasZ: true, nativeLcmodel: false };
   }
   // Pattern 3: trailing 2 small grid integers preceded by a delimiter boundary.
   m = base.match(/(?:^|[_.-])(\d{1,3})[_.-](\d{1,3})$/);
   if (m && Number(m[1]) < MAX_COORD_AXIS && Number(m[2]) < MAX_COORD_AXIS) {
-    return [Number(m[1]), Number(m[2]), 0];
+    return { coords: [Number(m[1]), Number(m[2]), null], hasZ: false, nativeLcmodel: false };
   }
   return null;
+}
+
+/** Extract 3D voxel coordinates `[x, y, z]` (with omitted z as 0) from common LCModel .coord filenames. */
+export function parseCoordVoxelCoords(filename) {
+  const info = parseCoordVoxelMeta(filename);
+  if (!info) return null;
+  return [info.coords[0], info.coords[1], info.coords[2] ?? 0];
 }
 
 /**
  * Assemble a pre-fitted MRSI result directly from an array of `{ name, text }`
  * LCModel `.coord` files (preserving PPMGAP windows and per-voxel tables/curves).
+ * Supports one study-wide `indexBase` (`"auto" | 0 | 1`) and an optional
+ * `referenceGeometry` (`{ dims, affine, sform?, qform?, sformCode?, qformCode?, source? }`)
+ * from a user-supplied NIfTI defining the true world-space grid affine.
  */
-export function loadCoordGridStudy(entries, { name = "LCModel .coord study", voxelMm = null, dims: explicitDims = null } = {}) {
+export function loadCoordGridStudy(entries, {
+  name = "LCModel .coord study",
+  voxelMm = null,
+  dims: explicitDims = null,
+  referenceGeometry = null,
+  indexBase = "auto",
+} = {}) {
   const parsed = [];
+  const warnings = [];
   for (const e of entries ?? []) {
-    const coords = parseCoordVoxelCoords(e.name);
-    if (!coords) continue;
+    const meta = parseCoordVoxelMeta(e.name);
+    if (!meta) continue;
     const coord = parseCoord(e.text);
     if (!coord.ppm.length && !coord.rows.length) continue;
-    parsed.push({ name: e.name, coords, coord });
+    if (coord.ppm.some((p) => !Number.isFinite(p))) {
+      throw new Error(`${e.name}: unreadable value in .coord ppm axis.`);
+    }
+    if (coord.parseWarnings?.length) {
+      warnings.push(`${e.name}: ${coord.parseWarnings[0]}${coord.parseWarnings.length > 1 ? ` (+${coord.parseWarnings.length - 1} more)` : ""}`);
+    }
+    parsed.push({ name: e.name, coords: meta.coords, hasZ: meta.hasZ, nativeLcmodel: meta.nativeLcmodel, coord });
   }
   if (!parsed.length) throw new Error("No readable LCModel .coord files with voxel coordinates were found.");
 
-  const minC = [Infinity, Infinity, Infinity];
-  const maxC = [-Infinity, -Infinity, -Infinity];
+  // Compute global min/max across explicitly parsed coordinates only (omitted Z does NOT count as 0!).
+  const anyZ = parsed.some((p) => p.hasZ);
+  const anyNative = parsed.some((p) => p.nativeLcmodel);
+  let minExplicit = Infinity;
+  const maxRaw = [-Infinity, -Infinity, -Infinity];
   for (const p of parsed) {
-    for (let k = 0; k < 3; k += 1) {
-      if (p.coords[k] < minC[k]) minC[k] = p.coords[k];
-      if (p.coords[k] > maxC[k]) maxC[k] = p.coords[k];
-    }
+    if (p.coords[0] < minExplicit) minExplicit = p.coords[0];
+    if (p.coords[1] < minExplicit) minExplicit = p.coords[1];
+    if (p.hasZ && p.coords[2] < minExplicit) minExplicit = p.coords[2];
+    if (p.coords[0] > maxRaw[0]) maxRaw[0] = p.coords[0];
+    if (p.coords[1] > maxRaw[1]) maxRaw[1] = p.coords[1];
+    if (p.hasZ && p.coords[2] > maxRaw[2]) maxRaw[2] = p.coords[2];
   }
-  // Only shift 1-based -> 0-based when the axis starts exactly at 1 (never shifting
-  // a partial 0-based VOI starting at e.g. x = 3!).
-  const offset = explicitDims
-    ? [minC[0] === 1 && maxC[0] === explicitDims[0] ? 1 : 0, minC[1] === 1 && maxC[1] === explicitDims[1] ? 1 : 0, minC[2] === 1 && maxC[2] === explicitDims[2] ? 1 : 0]
-    : [minC[0] === 1 ? 1 : 0, minC[1] === 1 ? 1 : 0, minC[2] === 1 ? 1 : 0];
-  const dims = explicitDims
-    ? [...explicitDims]
-    : [maxC[0] - offset[0] + 1, maxC[1] - offset[1] + 1, maxC[2] - offset[2] + 1];
+
+  const targetDims = referenceGeometry?.dims ? [...referenceGeometry.dims] : (explicitDims ? [...explicitDims] : null);
+  const fitsDims = (base, d) => parsed.every((p) => {
+    const x = p.coords[0] - base;
+    const y = p.coords[1] - base;
+    const z = p.hasZ ? p.coords[2] - base : 0;
+    return x >= 0 && y >= 0 && z >= 0 && x < d[0] && y < d[1] && z < d[2];
+  });
+
+  // One study-wide index base decision (0-based or 1-based) applied to all explicit axes.
+  let resolvedBase;
+  let indexBaseAmbiguous = false;
+  if (indexBase === 0 || indexBase === 1) {
+    resolvedBase = indexBase;
+    if (minExplicit - resolvedBase < 0) {
+      throw new Error(`Cannot apply ${resolvedBase}-based indexing: filenames contain coordinate ${minExplicit}.`);
+    }
+    if (targetDims && !fitsDims(resolvedBase, targetDims)) {
+      throw new Error(`Parsed .coord coordinates (${resolvedBase}-based) do not fit grid dimensions ${targetDims.join("×")}.`);
+    }
+  } else if (targetDims) {
+    const ok0 = fitsDims(0, targetDims);
+    const ok1 = minExplicit >= 1 && fitsDims(1, targetDims);
+    if (!ok0 && !ok1) {
+      throw new Error(`Parsed .coord coordinates do not fit reference grid dimensions ${targetDims.join("×")} under either 0-based or 1-based indexing.`);
+    }
+    if (ok0 && !ok1) resolvedBase = 0;
+    else if (ok1 && !ok0) resolvedBase = 1;
+    else if (minExplicit === 0) resolvedBase = 0;
+    else if (anyNative || minExplicit === 1) resolvedBase = 1;
+    else {
+      resolvedBase = 0;
+      indexBaseAmbiguous = true;
+    }
+  } else if (minExplicit === 0) {
+    resolvedBase = 0;
+  } else if (anyNative || minExplicit === 1) {
+    resolvedBase = 1;
+  } else {
+    resolvedBase = 0;
+    indexBaseAmbiguous = true;
+  }
+
+  if (indexBaseAmbiguous) {
+    warnings.push(`Partial .coord indices start at ${minExplicit}; assumed 0-based indexing (switch to 1-based in the viewer if coordinates are 1-based).`);
+  }
+
+  const dims = targetDims ?? [
+    maxRaw[0] - resolvedBase + 1,
+    maxRaw[1] - resolvedBase + 1,
+    anyZ ? maxRaw[2] - resolvedBase + 1 : 1,
+  ];
   const [nx, ny, nz] = dims;
   const total = nx * ny * nz;
   if (nx > MAX_COORD_AXIS || ny > MAX_COORD_AXIS || nz > MAX_COORD_AXIS || total > MAX_COORD_VOXELS) {
     throw new Error(`Parsed .coord grid dimensions (${nx}×${ny}×${nz} = ${total} voxels) exceed the ${MAX_COORD_VOXELS}-voxel limit; check that filenames end in voxel grid indices.`);
   }
 
-  const synthetic = !voxelMm;
-  const vmm = voxelMm ?? [10, 10, 10];
-  const affine = [
-    [vmm[0], 0, 0, -((nx - 1) * vmm[0]) / 2],
-    [0, vmm[1], 0, -((ny - 1) * vmm[1]) / 2],
-    [0, 0, vmm[2], -((nz - 1) * vmm[2]) / 2],
-    [0, 0, 0, 1],
-  ];
-  const geometry = {
-    affine,
-    sform: affine,
-    qform: affine,
-    sformCode: 1,
-    qformCode: 1,
-    voxelSizeMm: [...vmm],
-    sourceNiftiVersion: null,
-    source: synthetic ? "LCModel .coord grid (index space — no world geometry)" : "LCModel .coord grid (voxel spacing)",
-    synthetic,
-  };
+  let geometry;
+  if (referenceGeometry?.affine) {
+    const refAff = referenceGeometry.affine.map((row) => Array.from(row));
+    geometry = {
+      affine: refAff,
+      sform: referenceGeometry.sform ? referenceGeometry.sform.map((row) => Array.from(row)) : refAff,
+      qform: referenceGeometry.qform ? referenceGeometry.qform.map((row) => Array.from(row)) : refAff,
+      sformCode: referenceGeometry.sformCode ?? 1,
+      qformCode: referenceGeometry.qformCode ?? 1,
+      voxelSizeMm: colNorms(refAff),
+      sourceNiftiVersion: referenceGeometry.sourceNiftiVersion ?? 1,
+      source: referenceGeometry.source ?? "Reference NIfTI geometry",
+      synthetic: false,
+    };
+  } else {
+    const synthetic = !voxelMm;
+    const vmm = voxelMm ?? [10, 10, 10];
+    const affine = [
+      [vmm[0], 0, 0, -((nx - 1) * vmm[0]) / 2],
+      [0, vmm[1], 0, -((ny - 1) * vmm[1]) / 2],
+      [0, 0, vmm[2], -((nz - 1) * vmm[2]) / 2],
+      [0, 0, 0, 1],
+    ];
+    geometry = {
+      affine,
+      sform: affine,
+      qform: affine,
+      sformCode: 1,
+      qformCode: 1,
+      voxelSizeMm: [...vmm],
+      sourceNiftiVersion: null,
+      source: synthetic ? "LCModel .coord grid (index space — no world geometry)" : "LCModel .coord grid (voxel spacing)",
+      synthetic,
+    };
+  }
+  const affine = geometry.affine;
 
   const mask = {
     dims,
@@ -1776,13 +2449,20 @@ export function loadCoordGridStudy(entries, { name = "LCModel .coord study", vox
     error: null,
   }));
 
+  const seenIndices = new Map();
   let ppmRange = [4.0, 0.2];
   for (const p of parsed) {
-    const x = p.coords[0] - offset[0];
-    const y = p.coords[1] - offset[1];
-    const z = p.coords[2] - offset[2];
-    if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue;
+    const x = p.coords[0] - resolvedBase;
+    const y = p.coords[1] - resolvedBase;
+    const z = p.hasZ ? p.coords[2] - resolvedBase : 0;
+    if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) {
+      throw new Error(`${p.name}: voxel coordinate (${x}, ${y}, ${z}) lies outside the ${nx}×${ny}×${nz} grid.`);
+    }
     const idx = x + nx * (y + ny * z);
+    if (seenIndices.has(idx)) {
+      throw new Error(`Duplicate .coord voxel (${x}, ${y}, ${z}) from "${seenIndices.get(idx)}" and "${p.name}".`);
+    }
+    seenIndices.set(idx, p.name);
     const rows = presentRows(p.coord.rows ?? []);
     if (p.coord.ppm.length >= 2) {
       ppmRange = [Math.max(p.coord.ppm[0], p.coord.ppm[p.coord.ppm.length - 1]), Math.min(p.coord.ppm[0], p.coord.ppm[p.coord.ppm.length - 1])];
@@ -1802,9 +2482,9 @@ export function loadCoordGridStudy(entries, { name = "LCModel .coord study", vox
       lipidRatio: 0,
       inVoi: true,
       centerMm: [
-        affine[0][0] * x + affine[0][3],
-        affine[1][1] * y + affine[1][3],
-        affine[2][2] * z + affine[2][3],
+        affine[0][0] * x + affine[0][1] * y + affine[0][2] * z + affine[0][3],
+        affine[1][0] * x + affine[1][1] * y + affine[1][2] * z + affine[1][3],
+        affine[2][0] * x + affine[2][1] * y + affine[2][2] * z + affine[2][3],
       ],
       fit: {
         method: "lcmodel",
@@ -1841,6 +2521,10 @@ export function loadCoordGridStudy(entries, { name = "LCModel .coord study", vox
     generated: new Date(),
     voxels,
     representativeIndex: representative?.index ?? null,
+    indexBase: resolvedBase,
+    indexBaseAmbiguous,
+    warnings,
+    _coordEntries: entries,
     ...agg,
   };
 }
@@ -1863,15 +2547,34 @@ export function loadDmiStudy(repetitions, { name = "2H DMI study" } = {}) {
     if (!little && dv.getInt32(0, false) !== 348) throw new Error(`${rep.name}: expected NIfTI-1 file.`);
     const datatype = dv.getInt16(70, little);
     if (datatype !== 32) throw new Error(`${rep.name}: expected COMPLEX64 (datatype 32), got ${datatype}.`);
+    const ndim = dv.getInt16(40, little);
+    if (ndim < 4 || ndim > 7) throw new Error(`${rep.name}: expected 4D DMI NIfTI (got ndim=${ndim}).`);
     const nx = dv.getInt16(42, little);
     const ny = dv.getInt16(44, little);
     const nz = Math.max(1, dv.getInt16(46, little));
-    const nt = Math.max(1, dv.getInt16(48, little));
-    const voxOffset = Math.max(352, Math.round(dv.getFloat32(108, little)) || 352);
-    const count = nx * ny * nz * nt;
-    if (voxOffset + count * 8 > raw.byteLength) throw new Error(`${rep.name}: truncated COMPLEX64 cube.`);
-
+    const nt = dv.getInt16(48, little);
+    if (!(nx > 0 && ny > 0 && nz > 0 && nt > 0)) {
+      throw new Error(`${rep.name}: DMI NIfTI has non-positive dimensions (${nx}×${ny}×${nz}×${nt}).`);
+    }
     const meta = rep.meta ?? {};
+    let nCoils = 1;
+    for (let k = 5; k <= ndim; k += 1) {
+      const sz = dv.getInt16(40 + k * 2, little);
+      if (sz <= 0) throw new Error(`${rep.name}: DMI NIfTI has non-positive dim_${k}=${sz}.`);
+      if (sz <= 1) continue;
+      const tag = typeof meta[`dim_${k}`] === "string" ? meta[`dim_${k}`].trim().toUpperCase() : "";
+      if (k === 5 && tag === "DIM_COIL" && nCoils === 1) {
+        nCoils = sz;
+      } else {
+        throw new Error(`${rep.name}: DMI file has dim_${k}=${sz}. This reader requires one coil-combined 4D spectrum cube per repetition (or an explicit dim_5="DIM_COIL" sidecar tag). Combine coils or split repetitions before loading.`);
+      }
+    }
+    const voxOffset = Math.max(352, Math.round(dv.getFloat32(108, little)) || 352);
+    const count = nx * ny * nz * nt * nCoils;
+    if (!Number.isSafeInteger(count * 8) || voxOffset + count * 8 > raw.byteLength) {
+      throw new Error(`${rep.name}: truncated COMPLEX64 cube.`);
+    }
+
     const nucleus = parseNucleus(meta.nucleus ?? "2H");
     const spectralWidthHz = Number(meta.spectralWidthHz) || 1000;
     const frequencyMhz = Number(meta.spectrometerFrequencyMhz) || 46.0;
@@ -1927,11 +2630,63 @@ export function loadDmiStudy(repetitions, { name = "2H DMI study" } = {}) {
     // Conjugate time-domain FIDs to match FID-A internal convention; keep already
     // frequency-domain spectra un-flipped unless the sidecar sets imagSign: -1.
     const tdConj = isTimeDomain ? -1 : 1;
+    const coilStride = nVox * nt;
     for (let v = 0; v < nVox; v += 1) {
-      for (let t = 0; t < nt; t += 1) {
-        const off = voxOffset + (v + t * nVox) * 8;
-        tmpRe[t] = dv.getFloat32(off, little);
-        tmpIm[t] = dv.getFloat32(off + 4, little) * tdConj * imagSign;
+      if (nCoils === 1) {
+        for (let t = 0; t < nt; t += 1) {
+          const off = voxOffset + (v + t * nVox) * 8;
+          tmpRe[t] = dv.getFloat32(off, little);
+          tmpIm[t] = dv.getFloat32(off + 4, little) * tdConj * imagSign;
+        }
+      } else {
+        // Explicitly tagged DIM_COIL: phase/SNR-weighted coil combination.
+        // Use t = 0 for time-domain FIDs; for frequency-domain spectra use the
+        // highest-power frequency bin so zero/noisy spectrum edges never collapse the signal.
+        let refT = 0;
+        if (!isTimeDomain) {
+          let bestPow = -1;
+          for (let t = 0; t < nt; t += 1) {
+            let p = 0;
+            for (let c = 0; c < nCoils; c += 1) {
+              const off = voxOffset + (v + t * nVox + c * coilStride) * 8;
+              const r = dv.getFloat32(off, little);
+              const im = dv.getFloat32(off + 4, little);
+              p += r * r + im * im;
+            }
+            if (p > bestPow) {
+              bestPow = p;
+              refT = t;
+            }
+          }
+        }
+        const wRe = new Float64Array(nCoils);
+        const wIm = new Float64Array(nCoils);
+        let wNorm = 0;
+        for (let c = 0; c < nCoils; c += 1) {
+          const off0 = voxOffset + (v + refT * nVox + c * coilStride) * 8;
+          const r0 = dv.getFloat32(off0, little);
+          const i0 = dv.getFloat32(off0 + 4, little) * tdConj * imagSign;
+          wRe[c] = r0;
+          wIm[c] = -i0;
+          wNorm += r0 * r0 + i0 * i0;
+        }
+        const denom = Math.sqrt(wNorm);
+        tmpRe.fill(0);
+        tmpIm.fill(0);
+        if (denom > 1e-30) {
+          for (let c = 0; c < nCoils; c += 1) {
+            const wr = wRe[c] / denom;
+            const wi = wIm[c] / denom;
+            const cBase = v + c * coilStride;
+            for (let t = 0; t < nt; t += 1) {
+              const off = voxOffset + (cBase + t * nVox) * 8;
+              const re = dv.getFloat32(off, little);
+              const im = dv.getFloat32(off + 4, little) * tdConj * imagSign;
+              tmpRe[t] += re * wr - im * wi;
+              tmpIm[t] += re * wi + im * wr;
+            }
+          }
+        }
       }
       let outRe;
       let outIm;
