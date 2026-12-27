@@ -202,25 +202,8 @@ test("31P lazy NIfTI-MRS with DIM_COIL and 2H DMI multi-repetition study load an
   await expect(page.locator("#fitMethodHint")).toContainText("QUEST");
 });
 
-test("geometry changes discard pending and completed B0 spectral maps on lazy grids", async ({ page }) => {
-  await page.goto("/");
-  const mimeType = "application/octet-stream";
-  const buffer = makeComplexNifti({ withMrsExt: true });
-  await page.locator("#dataInput").setInputFiles({ name: "cube.nii", mimeType, buffer });
-  await page.locator("#mrsiToolsSection > summary").click();
-  const geom = page.locator("#mrsiGeomInput");
-  await geom.setInputFiles({ name: "first.nii", mimeType, buffer });
-  await expect(page.locator("#mrsiGeomInfo")).toContainText("first.nii");
-  const affine = [[10, 0, 0, 0], [0, 10, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]];
-  const field = writeNifti1Float32(new Float32Array(4).fill(5), [2, 2, 1], { affine, sformCode: 1 });
-  await page.locator("#mrsiB0Input").setInputFiles({ name: "field.nii", mimeType, buffer: Buffer.from(field) });
-  await expect(page.locator("#mrsiB0Info")).toContainText("field.nii");
-  await page.getByRole("button", { name: "B0 shift" }).click();
-  await page.getByRole("button", { name: "Point map" }).click();
-  const plot = page.locator("#mrsiVoxelPlot");
-  const clear = page.getByRole("button", { name: "Clear spectral map" });
-
-  // Hold the first lazy voxel read while allowing the replacement File to load.
+// Pause a map build at its first lazy read without blocking geometry File reads.
+async function startPendingPointMap(page, plot) {
   await page.evaluate(() => {
     const Controller = window.AbortController;
     window.AbortController = class extends Controller {
@@ -241,6 +224,27 @@ test("geometry changes discard pending and completed B0 spectral maps on lazy gr
   });
   await plot.press("ArrowRight");
   await page.waitForFunction(() => Boolean(window.resumeVoxelRead));
+}
+
+test("geometry changes discard pending and completed B0 spectral maps on lazy grids", async ({ page }) => {
+  await page.goto("/");
+  const mimeType = "application/octet-stream";
+  const buffer = makeComplexNifti({ withMrsExt: true });
+  await page.locator("#dataInput").setInputFiles({ name: "cube.nii", mimeType, buffer });
+  await page.locator("#mrsiToolsSection > summary").click();
+  const geom = page.locator("#mrsiGeomInput");
+  await geom.setInputFiles({ name: "first.nii", mimeType, buffer });
+  await expect(page.locator("#mrsiGeomInfo")).toContainText("first.nii");
+  const affine = [[10, 0, 0, 0], [0, 10, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]];
+  const field = writeNifti1Float32(new Float32Array(4).fill(5), [2, 2, 1], { affine, sformCode: 1 });
+  await page.locator("#mrsiB0Input").setInputFiles({ name: "field.nii", mimeType, buffer: Buffer.from(field) });
+  await expect(page.locator("#mrsiB0Info")).toContainText("field.nii");
+  await page.getByRole("button", { name: "B0 shift" }).click();
+  await page.getByRole("button", { name: "Point map" }).click();
+  const plot = page.locator("#mrsiVoxelPlot");
+  const clear = page.getByRole("button", { name: "Clear spectral map" });
+
+  await startPendingPointMap(page, plot);
   await geom.setInputFiles({ name: "second.nii", mimeType, buffer });
   await expect(page.locator("#mrsiGeomInfo")).toContainText("second.nii");
   expect(await page.evaluate(() => window.mapSignal.aborted)).toBe(true);
@@ -271,3 +275,44 @@ test("geometry changes discard pending and completed B0 spectral maps on lazy gr
   await expect(clear).toBeHidden();
   await expect(page.locator('option[value="__spectral__"]')).toHaveCount(0);
 });
+
+for (const change of ["clear B0", "replace geometry"]) {
+  test(`partial B0 coverage: ${change} during an uncorrected rebuild removes the corrected export`, async ({ page }) => {
+    await page.goto("/");
+    const mimeType = "application/octet-stream";
+    const buffer = makeComplexNifti({ nCoils: 2, withMrsExt: true });
+    await page.locator("#dataInput").setInputFiles({ name: "cube.nii", mimeType, buffer });
+    await page.locator("#mrsiToolsSection > summary").click();
+    // A single channel bypasses the combined-slab cache on the second read.
+    await page.getByLabel("Receive coil channel").selectOption("0");
+    const canvas = page.locator("#mrsiCanvas");
+    await canvas.press("ArrowLeft");
+    const affine = [[10, 0, 0, 0], [0, 10, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]];
+    const field = writeNifti1Float32(new Float32Array([5, NaN, 5, NaN]), [2, 2, 1], { affine, sformCode: 1 });
+    await page.locator("#mrsiB0Input").setInputFiles({ name: "partial.nii", mimeType, buffer: Buffer.from(field) });
+    await expect(page.locator("#mrsiB0Info")).toContainText("2/4 matched");
+    const shift = page.getByRole("button", { name: "B0 shift" });
+    await shift.click();
+    await page.getByRole("button", { name: "Point map" }).click();
+    const plot = page.locator("#mrsiVoxelPlot");
+    await plot.press("ArrowRight");
+    const download = page.getByRole("button", { name: "Export map (.nii)" });
+    await expect(download).toBeVisible();
+
+    // Moving outside coverage switches B0 off, but the visible map still used it.
+    await canvas.press("ArrowRight");
+    await expect(shift).toBeHidden();
+    await expect(plot.locator("svg").first()).toBeVisible();
+    await startPendingPointMap(page, plot);
+    if (change === "clear B0") {
+      await page.getByRole("button", { name: "Clear B0" }).click();
+    } else {
+      await page.locator("#mrsiGeomInput").setInputFiles({ name: "new.nii", mimeType, buffer });
+      await expect(page.locator("#mrsiGeomInfo")).toContainText("new.nii");
+    }
+    await expect(download).toBeHidden();
+    expect(await page.evaluate(() => window.mapSignal.aborted)).toBe(true);
+    await page.evaluate(() => window.resumeVoxelRead());
+    await expect(page.locator('option[value="__spectral__"]')).toHaveCount(0);
+  });
+}

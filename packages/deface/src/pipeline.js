@@ -125,13 +125,15 @@ function parseNifti1(bytes) {
   const pixdim = [view.getFloat32(80, le), view.getFloat32(84, le), view.getFloat32(88, le)].map((v) => Math.abs(v) || 1);
   const qformCode = view.getInt16(252, le);
   const sformCode = view.getInt16(254, le);
-  const srowX = [view.getFloat32(280, le), view.getFloat32(284, le), view.getFloat32(288, le)];
-  const srowY = [view.getFloat32(296, le), view.getFloat32(300, le), view.getFloat32(304, le)];
-  const srowZ = [view.getFloat32(312, le), view.getFloat32(316, le), view.getFloat32(320, le)];
+  // NIfTI xyzt_units uses metres, millimetres or micrometres. As in
+  // sameNiftiGrid, interpret unspecified spatial units as millimetres.
+  const mm = [1, 1000, 1, 0.001][view.getUint8(123) & 7];
+  const sform = [280, 296, 312].map((offset) =>
+    [0, 4, 8, 12].map((col) => view.getFloat32(offset + col, le)));
   let maxObliquityDeg = 0;
   if (sformCode > 0) {
     const cols = [0, 1, 2].map((c) => {
-      const v = [srowX[c], srowY[c], srowZ[c]];
+      const v = sform.map((row) => row[c]);
       const len = Math.hypot(v[0], v[1], v[2]);
       return len > 0 ? [v[0] / len, v[1] / len, v[2] / len] : null;
     });
@@ -147,7 +149,7 @@ function parseNifti1(bytes) {
   const end = voxOffset + count * step;
   const volumeBytes = read && bitpix === step * 8 && Number.isSafeInteger(end) ? end : null;
   const canReadVoxels = volumeBytes !== null && volumeBytes <= bytes.byteLength;
-  return { view, le, dims, pixdim, datatype, qformCode, sformCode, maxObliquityDeg, read, step, voxOffset, slope, inter, count, volumeBytes, canReadVoxels };
+  return { view, le, dims, pixdim, datatype, qformCode, sformCode, sform, mm, maxObliquityDeg, read, step, voxOffset, slope, inter, count, volumeBytes, canReadVoxels };
 }
 
 async function readFirstVolume(bytes) {
@@ -225,6 +227,46 @@ async function inflateFirstVolume(bytes, format) {
   }
 }
 
+// -robustfov removes whole slices without resampling. Solve for the output
+// origin in input voxels, then verify that the entire output is an aligned
+// subvolume. This also handles oblique, flipped and non-axial acquisitions.
+function cropIndex(src, dst) {
+  if (src.sformCode <= 0 || dst.sformCode <= 0) return null;
+  const inMm = ({ sform, mm }) => sform.map((row) => row.map((v) => v * mm));
+  const a = inMm(src);
+  const b = inMm(dst);
+  const column = (c) => a.map((row) => row[c]);
+  const [x, y, z] = [0, 1, 2].map(column);
+  const shift = b.map((row, r) => row[3] - a[r][3]);
+  const det = (u, v, w) => u[0] * (v[1] * w[2] - v[2] * w[1])
+    - u[1] * (v[0] * w[2] - v[2] * w[0]) + u[2] * (v[0] * w[1] - v[1] * w[0]);
+  const volume = det(...a);
+  const outputVolume = det(...b);
+  if (![volume, outputVolume].every((v) => Number.isFinite(v) && v !== 0)) return null;
+  // Cramer's rule for the translation in the three input basis vectors.
+  const start = [det(shift, y, z), det(x, shift, z), det(x, y, shift)].map((v) => Math.round(v / volume));
+  if (start.some((v, i) => !Number.isSafeInteger(v) || v < 0 || v + dst.dims[i] > src.dims[i])) return null;
+
+  // As in validation/cli-check.mjs, allow 0.001 mm for float32 header rounding.
+  // Check corners so small changes in voxel spacing cannot accumulate unnoticed.
+  for (let corner = 0; corner < 8; corner++) {
+    for (let r = 0; r < 3; r++) {
+      let delta = -shift[r];
+      for (let c = 0; c < 3; c++) {
+        const end = corner & (1 << c) ? dst.dims[c] - 1 : 0;
+        delta += a[r][c] * start[c] + (a[r][c] - b[r][c]) * end;
+      }
+      if (!Number.isFinite(delta) || Math.abs(delta) > 0.001) return null;
+    }
+  }
+
+  const [sx, sy] = src.dims;
+  const [nx, ny] = dst.dims;
+  const first = start[0] + sx * (start[1] + sy * start[2]);
+  if (nx === sx && ny === sy) return (i) => first + i;
+  return (i) => first + i % nx + sx * (Math.floor(i / nx) % ny + sy * Math.floor(i / (nx * ny)));
+}
+
 /**
  * Check orientation metadata and removed-tissue plausibility after defacing.
  * Returns human-readable warnings when registration or orientation looks implausible,
@@ -233,15 +275,17 @@ async function inflateFirstVolume(bytes, format) {
 export async function inspectDefaceResult(inputBytes, outputBytes, methodName = DEFAULT_METHOD) {
   const warnings = [];
   const method = METHODS[methodName];
-  // A neck crop can deliberately change the grid. MindGrab only checks orientation here.
-  const unchecked = () => method?.engine === 'allineate' && !method.robustfov
-    ? { warnings: ['The result could not be checked automatically. Look at the face area before you share this image.'] }
+  // MindGrab masks everything outside the brain and optional border. The
+  // registration thresholds below apply only to allineate face removal.
+  const checkTissue = method?.engine === 'allineate';
+  const unchecked = () => checkTissue
+    ? { warnings: [...warnings, 'The result could not be checked automatically. Look at the face area before you share this image.'] }
     : { warnings };
   let src;
   let dst;
   try {
     src = await readFirstVolume(inputBytes);
-    dst = await readFirstVolume(outputBytes);
+    if (checkTissue) dst = await readFirstVolume(outputBytes);
   } catch {
     return unchecked();
   }
@@ -251,18 +295,28 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
     warnings.push('Input header has no anatomical orientation (qform and sform are 0); verify that only facial features were removed and brain tissue is intact.');
   }
 
-  if (method?.engine !== 'allineate') return { warnings };
-  if (!src.canReadVoxels || !dst?.canReadVoxels || src.count !== dst.count) return unchecked();
+  if (!checkTissue) return { warnings };
+  if (!src.canReadVoxels || !dst?.canReadVoxels) return unchecked();
+  const sameShape = src.dims.every((size, axis) => size === dst.dims[axis]);
+  if (method.robustfov && sameShape && src.sformCode > 0 && dst.sformCode > 0) {
+    const unchanged = src.mm === dst.mm && src.sform.every((row, r) => row.every((v, c) => v === dst.sform[r][c]));
+    if (!unchanged && !cropIndex(src, dst)) return unchecked();
+  }
+  if (!sameShape && !method.robustfov) return unchecked();
+  const sourceIndex = sameShape ? (i) => i : cropIndex(src, dst);
+  if (!sourceIndex) return unchecked();
 
-  const n = src.count;
-  const [nx, ny] = src.dims;
+  // Sample and count on the retained grid. The discarded neck affects neither
+  // the Otsu cutoff nor the fraction of tissue removed by defacing.
+  const n = dst.count;
+  const [nx, ny] = dst.dims;
   let stride = Math.max(1, Math.floor(n / 65536));
   while (stride > 1 && (gcd(stride, nx) > 1 || gcd(stride, ny) > 1)) stride++;
   const samples = [];
   let minVal = Infinity;
   let outMin = Infinity;
   for (let i = 0; i < n; i += stride) {
-    const v = src.read(src.view, src.voxOffset + i * src.step, src.le) * src.slope + src.inter;
+    const v = src.read(src.view, src.voxOffset + sourceIndex(i) * src.step, src.le) * src.slope + src.inter;
     if (Number.isFinite(v)) {
       if (v < minVal) minVal = v;
       samples.push(v);
@@ -280,7 +334,7 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
   let foreground = 0;
   let removedForeground = 0;
   for (let i = 0; i < n; i++) {
-    const inVal = src.read(src.view, src.voxOffset + i * src.step, src.le) * src.slope + src.inter;
+    const inVal = src.read(src.view, src.voxOffset + sourceIndex(i) * src.step, src.le) * src.slope + src.inter;
     const outVal = dst.read(dst.view, dst.voxOffset + i * dst.step, dst.le) * dst.slope + dst.inter;
     if (!Number.isFinite(inVal)) continue;
     const tol = Math.max(1e-4, storageStep, Math.abs(inVal) * 1e-5);
@@ -295,7 +349,7 @@ export async function inspectDefaceResult(inputBytes, outputBytes, methodName = 
 
   const removedTotalPct = (changed / n) * 100;
   const removedFgPct = foreground > 0 ? (removedForeground / foreground) * 100 : 0;
-  const voxelMm3 = src.pixdim[0] * src.pixdim[1] * src.pixdim[2];
+  const voxelMm3 = src.pixdim[0] * src.pixdim[1] * src.pixdim[2] * (sameShape ? 1 : src.mm ** 3);
   const foregroundLiters = (foreground * voxelMm3) / 1e6;
 
   // Thresholds derived from real head MRI/CT defacing benchmarks using an Otsu foreground

@@ -3,6 +3,7 @@
 // core segmentation, native-space back-projection, JHU-ICBM atlas quantification,
 // 29 Random Forest ONNX classifiers, exact TreeSHAP, and StrokeView cohort projection.
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
@@ -20,7 +21,9 @@ import {
   ASSETS,
   ATLAS_SPECS,
   MANIFEST,
+  OPENADS_LIMITATION_NOTICE,
   VENTRICLES_SPEC,
+  applyDwiAdcPlan,
   assetByPath,
   assertMatchingGeometry,
   buildLesionLoadCsv,
@@ -35,14 +38,12 @@ import {
   computeVentricleFeatures,
   decodeForestBinary,
   evaluateAtlasShap,
-  extractDwiB0From4D,
   extractFrame3D,
   loadNifti4DBytes,
   loadNifti4DRawBytes,
   loadNiftiBytes,
   maskVolume,
-  parseBvals,
-  prepareDwiAdc,
+  planDwiAdcSelection,
   projectSubjectOntoCohort,
   runDagmnetDwi,
   summarizeNeighborPhenotypes,
@@ -249,11 +250,86 @@ function toUint8MaskBytes(vol) {
   return writeNiftiGz({ ...vol, voxels: u8 });
 }
 
+function niftiStemPath(filePath) {
+  return resolve(filePath).replace(/\.nii(\.gz)?$/i, '');
+}
+
+function existsExactCase(filePath) {
+  if (!existsSync(filePath)) return false;
+  try {
+    return readdirSync(dirname(filePath)).includes(basename(filePath));
+  } catch {
+    return false;
+  }
+}
+
+async function readSidecarTexts(imagePath, { explicitBval = null, explicitJson = null } = {}) {
+  const stem = niftiStemPath(imagePath);
+  const bvalPath = explicitBval ? resolve(explicitBval) : `${stem}.bval`;
+  const jsonPath = explicitJson ? resolve(explicitJson) : `${stem}.json`;
+  const hasBval = explicitBval ? true : existsExactCase(bvalPath);
+  const hasJson = explicitJson ? true : existsExactCase(jsonPath);
+  const bvalText = hasBval ? await readFile(bvalPath, 'utf8') : null;
+  const jsonText = hasJson ? await readFile(jsonPath, 'utf8') : null;
+  return {
+    bvalText,
+    bvalName: bvalText != null ? basename(bvalPath) : null,
+    jsonText,
+    jsonName: jsonText != null ? basename(jsonPath) : null,
+  };
+}
+
+export async function resolveCliDwiAdc({
+  dwi,
+  b0 = null,
+  adc = null,
+  bval = null,
+  dwiJson = null,
+  b0Json = null,
+  bValue = null,
+  b0Value = null,
+}) {
+  const dwiRawBuf = new Uint8Array(await readFile(resolve(dwi)));
+  const rawFixedBytes = writeNiftiFloat32(extractFrame3D(await loadNifti4DRawBytes(dwiRawBuf), 0));
+  const vol4d = await loadNifti4DBytes(dwiRawBuf);
+  const nt = vol4d.dims[3];
+  const adcInput = adc ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(adc)))) : null;
+  const b0Input = b0 ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(b0)))) : null;
+  const hasSeparateB0 = Boolean(b0Input);
+  const hasSuppliedAdc = Boolean(adcInput);
+
+  // Read only the sidecars needed by the shared planner:
+  // 4D always reads DWI sidecars (per-volume values govern frame selection even with ADC or explicit b-values);
+  // 3D skips DWI sidecars when ADC is supplied or bValue is explicit, and skips b0 sidecars when b0Value is explicit.
+  const dwiSidecars = nt > 1 || (!hasSuppliedAdc && bValue == null)
+    ? await readSidecarTexts(dwi, { explicitBval: bval, explicitJson: dwiJson })
+    : null;
+  const b0Sidecars = !hasSuppliedAdc && hasSeparateB0 && b0Value == null
+    ? await readSidecarTexts(b0, { explicitJson: b0Json })
+    : null;
+
+  const plan = planDwiAdcSelection({
+    nt,
+    hasSeparateB0,
+    hasSuppliedAdc,
+    dwiSidecars,
+    b0Sidecars,
+    enteredBHigh: bValue,
+    enteredBLow: b0Value,
+    context: 'cli',
+  });
+  return { rawFixedBytes, ...applyDwiAdcPlan(vol4d, plan, { b0Input, adcInput }) };
+}
+
 export async function runOpenAds({
   dwi = null,
   b0 = null,
   adc = null,
   bval = null,
+  dwiJson = null,
+  b0Json = null,
+  bValue = null,
+  b0Value = null,
   mask = null,
   brainmask = null,
   outputDir,
@@ -293,6 +369,8 @@ export async function runOpenAds({
   let nativeStrokeGz = null;
   let nativeBrainMaskGz = null;
   let nativeVolumeMl = null;
+  let adcInfo = null;
+  let adcMeta = null;
   let spaceLabel = 'MNI152';
   let subjectId = 'subject';
 
@@ -311,23 +389,11 @@ export async function runOpenAds({
   } else {
     subjectId = basename(dwi).replace(/\.nii(\.gz)?$/i, '') || 'subject';
     onProgress('Reading native DWI/ADC volumes…');
-    const dwiRawBuf = new Uint8Array(await readFile(resolve(dwi)));
-    const raw4d = await loadNifti4DRawBytes(dwiRawBuf);
-    const rawFrame0 = extractFrame3D(raw4d, 0);
-    const rawFixedBytes = writeNiftiFloat32(rawFrame0);
-
-    const vol4d = await loadNifti4DBytes(dwiRawBuf);
-    const bvals = bval ? parseBvals(await readFile(resolve(bval), 'utf8')) : null;
-    const extracted = extractDwiB0From4D(vol4d, bvals);
-    const adcInput = adc ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(adc)))) : null;
-    const b0Input = b0 ? await loadNiftiBytes(new Uint8Array(await readFile(resolve(b0)))) : null;
-    const prep = prepareDwiAdc({
-      dwi: extracted.dwi,
-      b0: b0Input || extracted.b0,
-      adc: adcInput,
-      bvalue: extracted.bvalue,
-      checkSwap: Boolean(extracted.checkSwap && !b0Input),
-    });
+    const resolvedInput = await resolveCliDwiAdc({ dwi, b0, adc, bval, dwiJson, b0Json, bValue, b0Value });
+    const { rawFixedBytes, prep } = resolvedInput;
+    adcInfo = resolvedInput.adcInfo;
+    adcMeta = resolvedInput.adcMeta;
+    if (adcInfo?.frameNote) onProgress(adcInfo.frameNote);
 
     onProgress('Running SynthStrip brain extraction…');
     const ssPath = await ensureAsset(SYNTHSTRIP_MODEL, { cacheDir, offline, onProgress, signal });
@@ -609,7 +675,7 @@ export async function runOpenAds({
   const cohortSummary = summarizeNeighborPhenotypes(projection.neighbors);
   const cohortCsv = cohortSummaryCsv(cohortSummary);
 
-  const reportText = buildRadiologicalReportText({
+  const reportResult = buildRadiologicalReportText({
     subjectId,
     modality: 'DWI',
     volumes,
@@ -619,17 +685,20 @@ export async function runOpenAds({
     mismatch: null,
     spaceLabel,
     nativeVolumeMl,
+    adcInfo,
   });
 
   const elapsedSeconds = Number(((performance.now() - started) / 1000).toFixed(2));
   const summary = {
     space: spaceLabel,
+    ...(adcMeta ?? {}),
     lesion_mni_ml: Number(volumes.totalMl.toFixed(3)),
     lesion_native_ml: nativeVolumeMl != null ? Number(nativeVolumeMl.toFixed(3)) : null,
     icv_ml: icvMl != null ? Number(icvMl.toFixed(1)) : null,
     affected_vascular: interpretation.vascular.filter((r) => r.predict === 'AFFECTED').map((r) => r.region),
     affected_aspects: interpretation.aspects.filter((r) => r.predict === 'AFFECTED').map((r) => r.region),
     shap_atlases: Object.keys(shap).length,
+    notices: [OPENADS_LIMITATION_NOTICE],
     elapsed_seconds: elapsedSeconds,
   };
 
@@ -641,7 +710,7 @@ export async function runOpenAds({
 
   const entries = [
     { name: mniMaskName, data: await toUint8MaskBytes(reportLesionVol) },
-    { name: reportTxtName, data: Buffer.from(`${reportText}\n`, 'utf8') },
+    { name: reportTxtName, data: Buffer.from(reportResult.text, 'utf8') },
     { name: qfvVasName, data: Buffer.from(buildQfvCsv(subjectId, qfv.vascular), 'utf8') },
     { name: `${subjectId}_LOBE_QFV.csv`, data: Buffer.from(buildQfvCsv(subjectId, qfv.lobe), 'utf8') },
     { name: `${subjectId}_ASPECTS_QFV.csv`, data: Buffer.from(buildQfvCsv(subjectId, qfv.aspects), 'utf8') },
@@ -678,7 +747,15 @@ export async function runOpenAds({
       schemaVersion: 1,
       app: 'openads',
       operation: 'analyze',
-      parameters: { runSyn, runShap, threshold, cohortK, threads: numThreads },
+      parameters: {
+        runSyn,
+        runShap,
+        threshold,
+        cohortK,
+        threads: numThreads,
+        ...(bValue != null ? { bValue } : {}),
+        ...(b0Value != null ? { b0Value } : {}),
+      },
       summary,
       artifacts,
     };

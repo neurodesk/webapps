@@ -60,8 +60,15 @@ saturation band below the eyes, or a brain that ends more than 8 mm further back
 millimetres lower than usual, as with strong atrophy or fluid around it. Look at every image before you share it.
 `--skip-face-check` writes the result without the check.
 GE SIGNA Works and Philips PRIDE run this command and always check. The web apps
-never refuse a result: they show it for review, and warn when the amount of removed tissue is
-implausible or the header has no orientation. The command line prints these warnings too.
+show the result for review. Both the web apps and the command line warn if the input header
+has no orientation. The allineate methods also warn if too much or too little tissue was
+removed. MindGrab keeps only the brain and an optional border, so those limits do not apply.
+
+After a neck crop, the allineate tissue check compares retained voxels with their original
+positions in millimetres. It needs a NIfTI sform in both images. If the crop cannot be matched,
+including when the input has only a qform, a warning says the automatic check was unavailable.
+Inspect the crop boundary as well as the face before sharing the result. The check cannot
+assess tissue in discarded slices.
 
 ### Runtimes
 

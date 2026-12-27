@@ -464,6 +464,7 @@ export function renderSpectrumPython({
     hi = midPpm + 0.5 * minPpmSpan;
     lo = midPpm - 0.5 * minPpmSpan;
   }
+  series = drawableSeries(series, ppm);
   const activeSeries = matchPeaks ? applyMatchPeaks(ppm, series, [hi, lo]).series : series;
   const [ymin, ymax] = computePlotYRange(ppm, activeSeries, [hi, lo], { yRange, stableYMax });
   const pal = EXPORT_PALETTES[theme] ?? EXPORT_PALETTES.light;

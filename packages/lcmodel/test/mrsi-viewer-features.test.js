@@ -1440,6 +1440,14 @@ test("a .coord ending at the fit header draws only data and the zero baseline", 
   for (const svg of [spectrumSvg(plot), renderSpectrumSvg(plot).svg]) {
     const curves = [...svg.matchAll(/<polyline class="lcm-([^"]+)"/g)];
     assert.deepEqual(curves.map((match) => match[1]), ["data", "background"]);
-    assert.doesNotMatch(svg, /NaN|Infinity/);
+    assert.doesNotMatch(svg, /NaN|Infinity|>Fit<|>Residual</);
   }
+});
+
+test("Python exports omit missing fit and residual traces and plot the absent baseline at zero", () => {
+  const coord = { ppm: [4, 3, 2, 1], data: [1, 3, 2, 1], fit: [], background: [] };
+  const python = renderSpectrumPython({ ppm: coord.ppm, series: fitSeries(coord), matchPeaks: true });
+  const labels = [...python.matchAll(/label="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(labels, ["Data", "Baseline"]);
+  assert.match(python, /label="Baseline",[\s\S]*?y=\[\s*0, 0, 0, 0,\s*\]/);
 });
