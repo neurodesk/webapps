@@ -580,7 +580,8 @@ export class MuscleMapApp {
 
     const downloads = [];
     if (this._inputVisible) {
-      const baseFile = this.viewerController?.getCurrentFile?.() || this.inputFile;
+      // getCurrentFile can be the overlay. Keep the original behind an 8-bit preview.
+      const baseFile = this.viewerController?.currentBaseFile || this.inputFile;
       if (baseFile) {
         downloads.push({
           file: baseFile,
@@ -603,6 +604,10 @@ export class MuscleMapApp {
       downloads.push(this.createNiftiDownloadFromVolume(this.nv.volumes[1], 'segmentation'));
     }
 
+    if (downloads.includes(null)) {
+      this.updateOutput('Original file unavailable. Reload the 64-bit scan before downloading.');
+      return;
+    }
     if (downloads.length === 0) {
       this.updateOutput('No visible scene layers selected for download');
       return;
@@ -617,6 +622,8 @@ export class MuscleMapApp {
   }
 
   createNiftiDownloadFromVolume(vol, label = 'volume') {
+    // NiiVue 0.68 also stores lossy signed int64 conversions as doubles.
+    if (vol.img instanceof Float64Array) return null;
     const name = (vol.name || 'volume').replace(/\.(nii|nii\.gz)$/i, '');
     const niftiBuffer = createNiftiFromVolume(vol);
     return {
