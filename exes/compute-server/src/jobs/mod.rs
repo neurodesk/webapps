@@ -35,6 +35,8 @@ pub const MAX_LOG_LINES: usize = 20_000;
 /// The newest log lines in which a failed job's error is looked for.
 const LAST_LINES: usize = 10;
 
+const QUEUE_MESSAGE: &str = "Waiting in the cluster queue";
+
 /// Settings of a store.
 #[derive(Debug, Clone)]
 pub struct StoreOptions {
@@ -77,6 +79,10 @@ struct Job {
     state: State,
     placement: Option<Placement>,
     scheduler: Option<SchedulerView>,
+    /// Staged until finish, so readers never see a terminal state with a queued job.
+    scheduler_end: Option<String>,
+    /// Displayed only while pending, independent of the latest log message.
+    queue_message: Option<String>,
     submitted_at: Option<DateTime<Utc>>,
     cancel_requested: bool,
     progress: Option<f64>,
@@ -108,7 +114,11 @@ impl Job {
             position,
             progress: self.progress,
             stage: self.stage.clone(),
-            message: self.message.clone(),
+            message: if self.state == State::Pending {
+                self.queue_message.clone()
+            } else {
+                self.message.clone()
+            },
             simulated: self.runner == RunnerKind::Simulate,
             created_at: rfc3339(self.created_at),
             started_at: self.started_at.map(rfc3339),
@@ -414,6 +424,8 @@ impl JobStore {
             state: State::Waiting,
             placement,
             scheduler: None,
+            scheduler_end: None,
+            queue_message: None,
             submitted_at: None,
             cancel_requested: false,
             progress: None,
@@ -944,7 +956,12 @@ impl JobStore {
         }
         preamble.extend(note);
         for line in preamble {
-            let _ = line_tx.send(line);
+            if log_path.is_none() {
+                // Record the project preamble before the runner can report submission.
+                self.record_line(&id, &line);
+            } else {
+                let _ = line_tx.send(line);
+            }
         }
         let consumer = {
             let id = id.clone();
@@ -1028,6 +1045,9 @@ impl JobStore {
             job.emit_status();
             self.stopping.cancel();
             return;
+        }
+        if let Some(scheduler) = job.scheduler.as_mut() {
+            scheduler.state = job.scheduler_end.take().unwrap_or_else(|| "UNKNOWN".into());
         }
         let outcome = if job.state == State::Cancelling && outcome.is_ok() {
             Ok(RunOutcome::Cancelled)
@@ -1128,6 +1148,8 @@ impl JobStore {
                 }
             }
             RunnerEvent::Submitted { scheduler_id } => {
+                // The submission preamble belongs in the log, not the node's last message.
+                job.message = None;
                 job.scheduler = Some(SchedulerView {
                     id: scheduler_id,
                     state: "PENDING".into(),
@@ -1138,11 +1160,14 @@ impl JobStore {
                 job.persist()?;
             }
             RunnerEvent::Pending { state, reason } => {
+                if job.started_at.is_some() && matches!(state.as_str(), "PENDING" | "CONFIGURING") {
+                    return Ok(());
+                }
                 let message = match reason {
-                    Some(reason) => format!("Waiting in the cluster queue ({reason})"),
-                    None => "Waiting in the cluster queue".to_string(),
+                    Some(reason) => format!("{QUEUE_MESSAGE} ({reason})"),
+                    None => QUEUE_MESSAGE.to_string(),
                 };
-                job.message = Some(message);
+                job.queue_message = Some(message);
                 let changed = job
                     .scheduler
                     .as_ref()
@@ -1157,6 +1182,7 @@ impl JobStore {
                     job.persist()?;
                 }
             }
+            RunnerEvent::SchedulerEnded { state } => job.scheduler_end = Some(state),
             RunnerEvent::Running { state } => {
                 if let (Some(state), Some(scheduler)) = (state, job.scheduler.as_mut()) {
                     scheduler.state = state;
@@ -1186,9 +1212,7 @@ impl JobStore {
         }
         job.last_lines.truncate(LAST_LINES - 1);
         job.last_lines.push_front((line.to_string(), update.level));
-        if job.state != State::Pending {
-            job.message = Some(line.to_string());
-        }
+        job.message = Some(line.to_string());
         job.emit(Event::Log {
             line: line.to_string(),
             level: update.level,

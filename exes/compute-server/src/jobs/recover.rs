@@ -76,7 +76,7 @@ impl JobStore {
 
     fn restore(&self, record: Record, dir: std::path::PathBuf) -> std::io::Result<Job> {
         let state = record.state();
-        let view = record.view;
+        let mut view = record.view;
         if dir.file_name().and_then(|name| name.to_str()) != Some(&view.id) {
             return Err(std::io::Error::other("job record directory mismatch"));
         }
@@ -90,6 +90,33 @@ impl JobStore {
                 depends_on: view.depends_on,
             }),
             _ => None,
+        };
+        // Older servers persisted the last live Slurm state even on finished
+        // jobs. We cannot reconstruct the accounting result from tool status.
+        if let Some(scheduler) = &mut view.scheduler {
+            let stale = state.is_finished()
+                && !crate::runner::slurm::commands::JobState::terminal_state(&scheduler.state);
+            if stale {
+                scheduler.state = "UNKNOWN".into();
+            }
+            if (stale || matches!(state, State::Running | State::Cancelling))
+                && view.message.as_deref().is_some_and(|message| {
+                    message
+                        .strip_prefix(super::QUEUE_MESSAGE)
+                        .is_some_and(|suffix| {
+                            suffix.is_empty() || (suffix.starts_with(" (") && suffix.ends_with(')'))
+                        })
+                })
+            {
+                view.message = None;
+            }
+        }
+        // A pending view contains the generated queue reason. Reattachment
+        // replays the node logs to recover the actual message.
+        let (queue_message, message) = if state == State::Pending {
+            (view.message, None)
+        } else {
+            (None, view.message)
         };
         let (events, _) = broadcast::channel(4096);
         Ok(Job {
@@ -109,7 +136,9 @@ impl JobStore {
             cancel_requested: record.cancel_requested,
             progress: view.progress,
             stage: view.stage,
-            message: view.message,
+            message,
+            queue_message,
+            scheduler_end: None,
             created_at: time(&view.created_at)?,
             started_at: view.started_at.as_deref().map(time).transpose()?,
             finished_at: view.finished_at.as_deref().map(time).transpose()?,
@@ -154,6 +183,9 @@ impl JobStore {
 fn interrupt(job: &mut Job) -> std::io::Result<()> {
     job.state = State::Failed;
     job.finished_at = Some(Utc::now());
+    if let Some(scheduler) = job.scheduler.as_mut() {
+        scheduler.state = "UNKNOWN".into();
+    }
     job.error = Some(JobError::new(
         "interrupted",
         "Server stopped before execution completed; submit a new job to retry.",
