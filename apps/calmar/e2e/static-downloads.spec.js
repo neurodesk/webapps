@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
@@ -7,12 +9,17 @@ import { serveSite } from '../../../test-utils/serve-site.mjs';
 // where only the controlling service worker can supply an attachment.
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 let site;
+const assets = createServer();
 
 test.beforeAll(async () => {
   site = await serveSite(dist, { isolationHeaders: false });
+  assets.listen(0, '127.0.0.1');
+  await once(assets, 'listening');
 });
 
 test.afterAll(async () => {
+  assets.closeAllConnections();
+  assets.close();
   await site?.close();
 });
 
@@ -23,6 +30,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('static hosting saves the complete mask and HTML report without leaving the workspace', async ({ page }) => {
+  // Hold a real fetch open across both saves. A top-level attachment navigation
+  // can abort ongoing model or atlas downloads in Firefox even if the URL stays put.
+  const request = once(assets, 'request');
+  await page.evaluate(url => {
+    window.unloading = false;
+    window.addEventListener('beforeunload', () => { window.unloading = true; });
+    window.pendingAsset = fetch(url).then(response => response.text()).catch(error => error.message);
+  }, `http://127.0.0.1:${assets.address().port}/atlas`);
+  const [, response] = await request;
   const size = 9_000_000;
   const maskDownload = page.waitForEvent('download');
   await page.evaluate(async length => {
@@ -47,6 +63,9 @@ test('static hosting saves the complete mask and HTML report without leaving the
   expect(report.suggestedFilename()).toMatch(/^calmar-report-\d{4}-\d{2}-\d{2}\.html$/);
   expect(html).toContain('data-part="method"');
   expect(await readFile(await report.path(), 'utf8')).toBe(html);
+  response.writeHead(200, { 'Access-Control-Allow-Origin': '*' }).end('atlas bytes');
+  expect(await page.evaluate(() => window.pendingAsset)).toBe('atlas bytes');
+  expect(await page.evaluate(() => window.unloading)).toBe(false);
   expect(page.url()).toBe(`${site.origin}/`);
 });
 

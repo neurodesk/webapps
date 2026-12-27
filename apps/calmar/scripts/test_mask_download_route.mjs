@@ -219,18 +219,38 @@ assert.equal(served.headers.get('content-disposition'), 'attachment; filename="l
 assert.equal(served.headers.get('cross-origin-opener-policy'), 'same-origin');
 assert.deepEqual(networkRequests, [], 'a staged download never touches the network');
 
-// An explicit download attribute bypasses the worker in Chromium and WebKit.
-// Capture the link before jsdom tries to follow it and check the worker's name.
-let link;
-document.addEventListener('click', event => {
-  event.preventDefault();
-  link = event.target;
-}, { once: true });
-await app.triggerBrowserDownload(new Blob([maskBytes]), 'report "café".html');
-assert.equal(link.hasAttribute('download'), false);
-const report = await workerFetch(link.href);
+// Each save keeps its own hidden frame until its cache entry expires.
+const expirations = [];
+globalThis.setTimeout = (callback, delay) => {
+  if (delay === 600000) return expirations.push(callback);
+  return realSetTimeout(callback, delay);
+};
+try {
+  await app.triggerBrowserDownload(new Blob([maskBytes]), 'report "café".html');
+  await app.triggerBrowserDownload(new Blob([maskBytes]), 'mask.nii');
+} finally {
+  globalThis.setTimeout = realSetTimeout;
+}
+const frames = document.querySelectorAll('iframe[src*="/__lnm_downloads/"]');
+assert.equal(frames.length, 2);
+const [frame, second] = frames;
+assert.equal(frame.hidden, true);
+assert.equal(frame.getAttribute('aria-hidden'), 'true');
+assert.equal(frame.tabIndex, -1);
+const report = await workerFetch(frame.src);
 assert.equal(report.headers.get('content-disposition'), 'attachment; filename="report_caf_.html"');
 assert.deepEqual(new Uint8Array(await report.arrayBuffer()), maskBytes);
+assert.equal(expirations.length, 2);
+const cache = await cacheStorage.open('lnm-mask-downloads-v1');
+expirations[0]();
+assert.equal(frame.isConnected, false);
+assert.equal(await cache.match(frame.src), undefined);
+assert.equal(second.isConnected, true);
+const secondMask = await workerFetch(second.src);
+assert.deepEqual(new Uint8Array(await secondMask.arrayBuffer()), maskBytes);
+expirations[1]();
+assert.equal(second.isConnected, false);
+assert.equal(await cache.match(second.src), undefined);
 
 // On localhost the same route belongs to the dev server: POSTs and GETs that
 // are not in the cache go to the network.
