@@ -790,6 +790,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
     ? 'MDY'
     : (bundleFirstGt12 && !bundleSecondGt12 ? 'DMY' : null);
 
+  const inferredCols = [];
   const convertedCols = [];
   const convertedFormats = new Set();
   let totalConverted = 0;
@@ -806,6 +807,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
     let bad = 0;
     let badShape = null;
     let sawAmbiguousSlash = false;
+    let inferredOrder = false;
 
     for (const row of table.rows) {
       const val = row[colIdx];
@@ -816,6 +818,9 @@ function auditAndNormalizeOmopDates(tables, warnings) {
         row[colIdx] = conv.iso;
         converted += 1;
         convertedFormats.add(conv.format);
+        if (!firstGt12 && !secondGt12 && (conv.format === 'M/D/YYYY' || conv.format === 'D/M/YYYY')) {
+          inferredOrder = true;
+        }
       } else {
         bad += 1;
         if (badShape === null) badShape = describeUnparseableDateShape(val);
@@ -825,6 +830,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
       }
     }
 
+    if (inferredOrder) inferredCols.push(`${tableName}.${colName}`);
     if (converted > 0) {
       convertedCols.push(`${tableName}.${colName}`);
       totalConverted += converted;
@@ -847,6 +853,13 @@ function auditAndNormalizeOmopDates(tables, warnings) {
     const more = convertedCols.length > 4 ? ` (+${convertedCols.length - 4} more)` : '';
     warnings.push(
       `Non-ISO dates (${fmts}) in ${shown}${more} were normalized to ISO YYYY-MM-DD (${totalConverted.toLocaleString('en-US')} values); verify month/day order and prefer ISO YYYY-MM-DD exports.`,
+    );
+  }
+
+  if (inferredCols.length) {
+    const order = bundleSlashOrder === 'MDY' ? 'M/D/YYYY' : 'D/M/YYYY';
+    warnings.push(
+      `Assumed ${order} for ambiguous dates in ${inferredCols.join(', ')} based on other columns. If tables use different date orders, convert to ISO YYYY-MM-DD and reload.`,
     );
   }
 
