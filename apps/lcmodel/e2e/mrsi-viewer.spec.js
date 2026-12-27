@@ -248,6 +248,25 @@ test("geometry changes discard pending and completed B0 spectral maps on lazy gr
   await expect(clear).toBeHidden();
   await plot.press("ArrowRight");
   await expect(clear).toBeVisible();
+  const replacement = { name: "replacement.nii", mimeType, buffer: Buffer.from(field) };
+  await page.locator("#mrsiB0Input").setInputFiles(replacement);
+  await expect(page.locator("#mrsiB0Info")).toContainText(replacement.name);
+  await expect(clear).toBeHidden();
+  await plot.press("ArrowRight");
+  await expect(clear).toBeVisible();
+  await page.getByRole("button", { name: "Clear B0" }).click();
+  await expect(clear).toBeHidden();
+
+  // An uncorrected map is independent of both the field and the affine.
+  await plot.press("ArrowRight");
+  await expect(clear).toBeVisible();
+  await page.locator("#mrsiB0Input").setInputFiles(replacement);
+  await expect(page.locator("#mrsiB0Info")).toContainText(replacement.name);
+  await geom.setInputFiles({ name: "third.nii", mimeType, buffer });
+  await expect(page.locator("#mrsiGeomInfo")).toContainText("third.nii");
+  await expect(clear).toBeVisible();
+  await page.getByRole("button", { name: "B0 shift" }).click();
+  await expect(clear).toBeVisible();
   await page.getByRole("button", { name: "Clear geometry" }).click();
   await expect(clear).toBeHidden();
   await expect(page.locator('option[value="__spectral__"]')).toHaveCount(0);
