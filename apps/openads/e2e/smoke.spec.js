@@ -15,6 +15,21 @@ import { selectExample } from '../../../test-utils/load-example.mjs';
 
 const examples = JSON.parse(readFileSync(new URL('../examples.json', import.meta.url), 'utf8'));
 
+// These runs deliberately stop at validation, a mock error, or brain extraction on constant data.
+// Starting only queues the operation. The previous log and enabled Run button can still be visible.
+async function waitForFailedRun(page, runId) {
+  await expect.poll(() => page.evaluate(async (id) => {
+    const snapshot = await window.neurodeskAutomation.dispatch('snapshot', { runId: id });
+    return snapshot.state;
+  }, runId), { timeout: 15_000 }).toBe('failed');
+}
+
+async function analyzeUntilFailure(page, parameters = {}) {
+  const { runId } = await page.evaluate((params) =>
+    window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: params }), parameters);
+  await waitForFailedRun(page, runId);
+}
+
 test('app boots with shared bar, dialogs, theme switch and cross-origin isolation', async ({ page }) => {
   await page.goto('./');
   await expect(page.locator('#viewer')).toBeVisible();
@@ -344,9 +359,10 @@ test('b-value UI requires known b-value, uses visible fields as single source of
       const fBval = new File([bvalText], 'custom_shells.bval', { type: 'text/plain' });
       await window.neurodeskAutomation.adopt('dwi', [fDwi]);
       await window.neurodeskAutomation.adopt('bval', [fBval]);
-      await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
+      const { runId } = await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
       await Promise.race([waitCaptured, new Promise((_, rej) => setTimeout(() => rej(new Error('worker not invoked')), 5000))]);
       return {
+        runId,
         subjectId: captured?.subjectId,
         bvalName: captured?.files?.bval?.name ?? null,
         adcPlanArgs: captured?.adcPlanArgs ?? null,
@@ -357,6 +373,7 @@ test('b-value UI requires known b-value, uses visible fields as single source of
       window.Worker = OrigWorker;
     }
   }, { dwiBytes: Array.from(dwi4d.buffer), bvalText: '100 800 1800\n' });
+  await waitForFailedRun(page, workerPayload.runId);
   expect(workerPayload).toMatchObject({
     subjectId: 'raw_dwi',
     bvalName: 'custom_shells.bval',
@@ -604,8 +621,8 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
           for (const [k, v] of Object.entries(msg.files || {})) serializedFiles[k] = await serialize(v);
           const out = { subjectId: msg.subjectId, adcPlanArgs: msg.adcPlanArgs, files: serializedFiles };
           window.__capturedWorkerMsg = out;
+          this.onmessage?.({ data: { type: 'error', message: 'mock-stop' } });
           window.__resolveWorkerCapture(out);
-          setTimeout(() => this.onmessage?.({ data: { type: 'error', message: 'mock-stop' } }), 0);
         }
         terminate() {}
       };
@@ -676,8 +693,8 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
       await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
       await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
       await window.neurodeskAutomation.adopt('dwi-json', [new File([j], 'custom.json', { type: 'application/json' })]);
-      await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 800 } });
     }, { d: Array.from(multi4d.buffer), a: Array.from(adc3d.buffer), j: multiJsonText });
+    await analyzeUntilFailure(page, { bValue: 800 });
   });
   expect(autoAdc800.applied.prep.dwi.voxels[0]).toBe(450);
   expect(autoAdc800.applied.adcInfo).toEqual({ source: 'supplied', shells: [800] });
@@ -686,8 +703,8 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
     await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
     await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
     await window.neurodeskAutomation.adopt('dwi-json', [new File([j], 'custom.json', { type: 'application/json' })]);
-    await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 1300 } });
   }, { d: Array.from(multi4d.buffer), a: Array.from(adc3d.buffer), j: multiJsonText });
+  await analyzeUntilFailure(page, { bValue: 1300 });
   await expect(page.locator('#statusText')).toContainText(/available shells: 100, 800, 1800/i);
 
   // 4. Automation with `bvals` and `custom.txt` in the `bval` role: never dropped or sent to dcm2niix.
@@ -697,8 +714,8 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
         await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
         await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
         await window.neurodeskAutomation.adopt('bval', [new File(['100 800 1800\n'], name, { type: 'text/plain' })]);
-        await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
       }, { d: Array.from(multi4d.buffer), a: Array.from(adc3d.buffer), name });
+      await analyzeUntilFailure(page);
     });
     expect(res.captured.files.bval?.name).toBe(name);
     expect(res.applied.prep.dwi.voxels[0]).toBe(240);
@@ -757,6 +774,7 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
       expect(manualCap.applied.adcInfo.frameNote, `${tc.label} manual frameNote`).toMatch(tc.expectedNoteRe);
 
       // Real unmocked worker run (manual): confirms apps/openads/src/worker.js itself runs planDwiAdcSelection + logs frameNote.
+      await page.locator('#technicalLog').evaluate((log) => log.clear());
       await page.locator('#runButton').click();
       await expect(page.locator('#technicalLog'), `${tc.label} real worker manual log`).toContainText(tc.expectedNoteRe, { timeout: 15_000 });
       await expect(page.locator('#technicalLog')).toContainText('Using supplied ADC volume');
@@ -767,7 +785,6 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
         await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], dName)]);
         await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
         if (j) await window.neurodeskAutomation.adopt('dwi-json', [new File([j], jName, { type: 'application/json' })]);
-        await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
       }, {
         d: Array.from(tc.dwi.buffer),
         dName: tc.dwi.name,
@@ -775,6 +792,7 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
         jName: tc.extraFiles[0]?.name ?? null,
         a: Array.from(adc3d.buffer),
       });
+      await analyzeUntilFailure(page);
       await expect(page.locator('#statusText'), `${tc.label} auto refuse`).toContainText(/without per-volume b-values.*\.bval.*DWI b-value.*3D DWI/i);
 
       // (d) Automation with bValue=1000: selects frames 2..N + logs frameNote in real worker.
@@ -783,7 +801,6 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
           await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], dName)]);
           await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
           if (j) await window.neurodeskAutomation.adopt('dwi-json', [new File([j], jName, { type: 'application/json' })]);
-          await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 1000 } });
         }, {
           d: Array.from(tc.dwi.buffer),
           dName: tc.dwi.name,
@@ -791,16 +808,17 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
           jName: tc.extraFiles[0]?.name ?? null,
           a: Array.from(adc3d.buffer),
         });
+        await analyzeUntilFailure(page, { bValue: 1000 });
       });
       expect(autoCap.applied.prep.dwi.voxels[0], `${tc.label} auto voxel`).toBeCloseTo(tc.expectedDwiVoxel, 3);
       expect(autoCap.applied.adcInfo.frameNote, `${tc.label} auto frameNote`).toMatch(tc.expectedNoteRe);
 
       // Real unmocked worker run (automation).
+      await page.locator('#technicalLog').evaluate((log) => log.clear());
       await page.evaluate(async ({ d, dName, j, jName, a }) => {
         await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], dName)]);
         await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
         if (j) await window.neurodeskAutomation.adopt('dwi-json', [new File([j], jName, { type: 'application/json' })]);
-        await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: { bValue: 1000 } });
       }, {
         d: Array.from(tc.dwi.buffer),
         dName: tc.dwi.name,
@@ -808,6 +826,7 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
         jName: tc.extraFiles[0]?.name ?? null,
         a: Array.from(adc3d.buffer),
       });
+      await analyzeUntilFailure(page, { bValue: 1000 });
       await expect(page.locator('#technicalLog'), `${tc.label} real worker auto log`).toContainText(tc.expectedNoteRe, { timeout: 15_000 });
       await expect(page.locator('#runButton')).toBeEnabled({ timeout: 15_000 });
     }
@@ -875,8 +894,8 @@ test('folder drop via shared drop handler, automation with ADC+bValue and non-st
           await window.neurodeskAutomation.adopt('dwi', [new File([new Uint8Array(d)], 'multi_dwi.nii')]);
           await window.neurodeskAutomation.adopt('dwi-json', [new File([j], 'multi_dwi.json', { type: 'application/json' })]);
           if (a) await window.neurodeskAutomation.adopt('adc', [new File([new Uint8Array(a)], 'adc.nii')]);
-          await window.neurodeskAutomation.dispatch('start', { operation: 'analyze', parameters: {} });
         }, { d: Array.from(multi4d.buffer), j: multiJsonText, a: withAdc ? Array.from(adc3d.buffer) : null });
+        await analyzeUntilFailure(page);
       });
 
       for (const [label, res] of [['manual', man], ['folder-drop', drop], ['automation', auto]]) {
