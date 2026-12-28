@@ -633,8 +633,11 @@ async function openProject(id) {
 }
 
 function followActiveJob() {
-  const active = [...(state.project?.jobs ?? [])].reverse().find(job => ACTIVE.has(job.status));
-  if (active && !state.following && !state.submitting && !state.ended.has(active.id) && !state.unfollowed.has(active.id)) {
+  if (state.following || state.submitting) return;
+  const active = [...(state.project?.jobs ?? [])].reverse().find(
+    job => ACTIVE.has(job.status) && !state.ended.has(job.id) && !state.unfollowed.has(job.id),
+  );
+  if (active) {
     void follow(active.id, `${stepLabel(active.command)} (${active.directory})`);
   }
 }
@@ -642,7 +645,7 @@ function followActiveJob() {
 let latestRefresh = null;
 
 /** Re-read the project and the details (outputs) of jobs that changed. */
-function refreshProject() {
+function refreshProject({ beforeFollow } = {}) {
   const client = state.client;
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'], channel: 'project' });
   const run = (async () => {
@@ -670,6 +673,7 @@ function refreshProject() {
       updateState({ project, valuesProject: project.id, jobStateUnknown: false }, { preserveNotice: true });
       renderJobs();
       renderForm();
+      beforeFollow?.();
       followActiveJob();
       return true;
     } catch (error) {
@@ -1436,15 +1440,8 @@ async function follow(id, label, runSelection = {}) {
     syncControls();
   }
   if (!current() || !state.project || skipRefresh) return;
-  const refreshed = await refreshProject().catch(error => {
-    if (current()) {
-      if (permanentError) log.log(`Stopped following ${label}: ${permanentError.message}`, 'error');
-      status(`Project refresh failed: ${error.message}`, 'error');
-    }
-    return false;
-  });
-  if (!current() || !refreshed) return;
-  if (permanentError) {
+  const recordPermanentError = () => {
+    if (!permanentError) return;
     if (!state.jobs.has(id)) {
       updateState({ notice: { message: `${label} was removed on the server`, success: false, level: 'warning' } });
       log.log(`${label} is no longer on the server (${permanentError.message}).`, 'warning');
@@ -1452,8 +1449,15 @@ async function follow(id, label, runSelection = {}) {
       updateState({ notice: { message: `${label}: ${permanentError.message}`, success: false, level: 'error' } });
       log.log(`Stopped following ${label}: ${permanentError.message}`, 'error');
     }
-  }
-  if (!selected() || !state.jobs.has(id)) return;
+  };
+  const refreshed = await refreshProject({ beforeFollow: recordPermanentError }).catch(error => {
+    if (current()) {
+      if (permanentError) log.log(`Stopped following ${label}: ${permanentError.message}`, 'error');
+      status(`Project refresh failed: ${error.message}`, 'error');
+    }
+    return false;
+  });
+  if (!current() || !selected() || !refreshed || !state.jobs.has(id)) return;
   selectJob(id, { show: state.jobs.get(id)?.status === 'succeeded' });
 }
 

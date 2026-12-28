@@ -2709,14 +2709,19 @@ async function startStreamingMockServer(handlers) {
       return;
     }
     if (url.pathname === `/api/v1/projects/${projectId}` && req.method === "GET") {
-      const job = handlers.currentJob();
+      const jobs = handlers.currentJobs
+        ? handlers.currentJobs()
+        : (handlers.currentJob() ? [handlers.currentJob()] : []);
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ id: projectId, name: "Live stream test", createdAt: "2026-12-28T00:00:00Z", jobs: job ? [job] : [] }));
+      res.end(JSON.stringify({ id: projectId, name: "Live stream test", createdAt: "2026-12-28T00:00:00Z", jobs }));
       return;
     }
-    if (url.pathname === `/api/v1/jobs/${jobId}/events`) return handlers.onEvents(req, res);
-    if (url.pathname === `/api/v1/jobs/${jobId}/cancel` && req.method === "POST") return handlers.onCancel(req, res);
-    if (url.pathname === `/api/v1/jobs/${jobId}` && req.method === "GET") return handlers.onJob(req, res);
+    const eventsMatch = /^\/api\/v1\/jobs\/([^/]+)\/events$/.exec(url.pathname);
+    if (eventsMatch) return handlers.onEvents(req, res, eventsMatch[1]);
+    const cancelMatch = /^\/api\/v1\/jobs\/([^/]+)\/cancel$/.exec(url.pathname);
+    if (cancelMatch && req.method === "POST") return handlers.onCancel(req, res, cancelMatch[1]);
+    const jobMatch = /^\/api\/v1\/jobs\/([^/]+)$/.exec(url.pathname);
+    if (jobMatch && req.method === "GET") return handlers.onJob(req, res, jobMatch[1]);
     res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: { code: "not-found", message: "Not found" } }));
   });
@@ -3233,6 +3238,106 @@ test("a permanent 403 or 404 while a job is still running stops auto-following, 
     expect(eventsCalls).toBe(3);
     await expect(page.locator("#runButton")).toBeEnabled();
     await expect(page.locator("#runButton")).toHaveAttribute("title", "");
+  } finally {
+    await mock.close();
+  }
+});
+
+test("when a second active job takes over during refresh, the permanent watch error or removal of the first is still logged", async ({ page }) => {
+  const firstId = "0".repeat(30) + "91";
+  const secondId = "0".repeat(30) + "92";
+  const thirdId = "0".repeat(30) + "93";
+  let mode = "403";
+  let activeBgId = firstId;
+  let activeBgStatus = "running";
+  let secondPresent = true;
+  let bgSseRes = null;
+  const makeJob = (id, directory, status, stage) => ({
+    id,
+    tool: "relion",
+    command: "class2d",
+    directory,
+    status,
+    position: 0,
+    progress: status === "succeeded" ? 1 : 0.42,
+    stage: status === "succeeded" ? "Finished" : stage,
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: status === "succeeded" ? [{ name: `${directory}/run.out`, bytes: 4, contentType: "text/plain", download: true }] : [],
+    dependsOn: [],
+  });
+  const jobs = () => {
+    const bgDir = activeBgId === firstId ? "Class2D/job001" : "Class2D/job003";
+    const list = [makeJob(activeBgId, bgDir, activeBgStatus, "2D classification: iteration 42 of 200")];
+    if (secondPresent) list.push(makeJob(secondId, "Class2D/job002", "running", "2D classification: iteration 10 of 200"));
+    return list;
+  };
+  const mock = await startStreamingMockServer({
+    currentJobs: jobs,
+    onEvents(_req, res, id) {
+      if (id === secondId) {
+        if (mode === "403") {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "forbidden", message: "origin denied" } }));
+          return;
+        }
+        secondPresent = false;
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "not-found", message: "job removed" } }));
+        return;
+      }
+      bgSseRes = res;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
+      res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.42, stage: "2D classification: iteration 42 of 200" })}\n\n`);
+    },
+    onCancel(_req, res, id) {
+      const found = jobs().find(j => j.id === id);
+      res.writeHead(found ? 200 : 404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(found ?? { error: { code: "not-found", message: "Not found" } }));
+    },
+    onJob(_req, res, id) {
+      const found = jobs().find(j => j.id === id);
+      res.writeHead(found ? 200 : 404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(found ?? { error: { code: "not-found", message: "Not found" } }));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+
+    // 1. Newest active job (job002) hits 403 while job001 is also active:
+    //    job001 takes over the status bar, and job002's watch error is still logged.
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 42 of 200");
+    await expect(page.locator("#technicalLog")).toContainText("Stopped following 2D classification (Class2D/job002): origin denied");
+
+    // When job001 finishes, job002 is still active & unfollowed, so Run remains disabled.
+    activeBgStatus = "succeeded";
+    bgSseRes.write(`event: done\ndata: ${JSON.stringify(jobs()[0])}\n\n`);
+    bgSseRes.end();
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished");
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await expect(page.locator("#runButton")).toHaveAttribute("title", /still running.*reopen/i);
+
+    // 2. Same takeover when job002 returns 404 and is removed on the server while job003 runs:
+    //    job003 takes over the status bar, and job002's removal warning is still logged.
+    mode = "404";
+    activeBgId = thirdId;
+    activeBgStatus = "running";
+    secondPresent = true;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 42 of 200");
+    await expect(page.locator("#technicalLog")).toContainText("2D classification (Class2D/job002) is no longer on the server (job removed).");
   } finally {
     await mock.close();
   }
