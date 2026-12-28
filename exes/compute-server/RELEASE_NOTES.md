@@ -30,6 +30,7 @@ Let running local jobs finish and save their results, then stop the old server; 
 - **Running out of temporary space:** If Apptainer reports that the disk filled up while it unpacked the image, the job error now explains how to free or change the temporary storage, even when Apptainer did not announce the unpacking. The server now runs Apptainer with its normal messages, so quiet or debug settings of your shell no longer hide that announcement.
 - **Estimating temporary space:** When Apptainer announces that it unpacks the image, the server normally asks for free space of four times the image size. If you have measured the peak, you can set `NEURODESK_APPTAINER_UNPACK_BYTES` to a positive whole number of bytes. Include the temporary copy of the image, the unpacked files and a safety margin, and check the value again when you change the image.
 - **NeSVoR page:** Opening a finished reconstruction again, for example after reloading the page, now shows its saved resolution if the voxels have the same size in all three directions.
+- **Testing:** NeSVoR ran on an NVIDIA A100 with Apptainer and with Docker, including a full reconstruction of four public fetal MRI stacks with Apptainer. The startup warnings, cancelling a job and opening saved results again were checked in the page of this archive. Histology to MRI on a GPU and Cryo-EM were not tested on NVIDIA hardware for this release.
 
 ### 0.6.20261227
 
