@@ -32,7 +32,7 @@ Three routes run the same request:
 - **Run in browser** (default): everything on this computer; nothing is uploaded.
 - **Run on compute server**: sends the inputs to a `neurodesk-compute` server, which runs the
   pinned container
-  `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
+  `vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd`
   at full resolution, with its registration QC images and, when enabled, cleanslide outputs.
   It uses an NVIDIA GPU of the Turing generation (2018) or newer with driver 525.60.13 or
   newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer);

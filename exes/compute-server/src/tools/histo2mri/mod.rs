@@ -13,11 +13,11 @@ use super::{
     ReceivedPart, SpecError, Tool, ToolPaths, ValidatedJob,
 };
 
-/// The published Neurodesk container (tag `20261216`), pinned by digest. Keep it in sync with
+/// The published Neurodesk container (tag `20261228`), pinned by digest. Keep it in sync with
 /// `registry/neurocontainers.json`, `docs/architecture/remote-compute-protocol.md` and
 /// `apps/histo2mri/src/remote-spec.js`.
 pub const IMAGE: &str =
-    "vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a";
+    "vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd";
 /// Python interpreter inside [`IMAGE`] used to verify `torch.cuda.is_available()`.
 pub const PYTHON: &str = "/opt/histo2mri/venv/bin/python";
 /// histo2mri release inside [`IMAGE`].

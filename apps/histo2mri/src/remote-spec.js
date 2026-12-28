@@ -9,7 +9,7 @@
 
 /** The Neurodesk container the server runs. Update with registry/neurocontainers.json, the
  * protocol document and exes/compute-server/src/tools/histo2mri/mod.rs. */
-export const HISTO2MRI_IMAGE = 'vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a';
+export const HISTO2MRI_IMAGE = 'vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd';
 /** histo2mri release inside HISTO2MRI_IMAGE. */
 export const HISTO2MRI_VERSION = '0.2.0';
 export const HISTO2MRI_COMMANDS = Object.freeze(['register', 'preprocess-mri']);

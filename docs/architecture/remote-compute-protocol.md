@@ -419,8 +419,8 @@ but contain no scientific results. Never use simulated output for analysis.
 One histology section registered to its MRI by `histo2mri register`, or one
 raw T1w prepared for registration by `histo2mri preprocess-mri`, in the
 registry-pinned image
-`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
-(tag `20261216`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
+`vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd`
+(tag `20261228`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
 runs cleanslide 0.2.0 inside it). The tool entry reports version `0.2.0`, that
 image, the commands `register` and `preprocess-mri`, `gpuRequired: false` and
 `gpuOptional: true`. MRI preparation (`preprocessMri` and `preprocess-mri`)

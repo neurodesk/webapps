@@ -8,7 +8,7 @@ send processing to it. Set up only the tools you want:
 | --- | --- | --- | --- |
 | [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (an estimated day or longer per job with the default settings) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
 | [Spinal Cord Toolbox](https://webapps.neurodesk.org/sct/) | `sct` | Not needed | `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83` |
-| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise on the CPU, much more slowly | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
+| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise on the CPU, much more slowly | `vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd` |
 
 In single-owner mode it also runs Cryo-EM on a Slurm cluster (see
 [HPC](#hpc-single-owner-mode-and-slurm)). The supported deployment is Linux x86-64
@@ -764,8 +764,8 @@ Simulation returns explicit placeholders and proves transport only.
 
 With `--runner docker`, the server also advertises the `histo2mri` tool: one
 histology section registered to its MRI by `histo2mri register` in
-`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
-(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261216`). Pull that
+`vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd`
+(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261228`). Pull that
 exact image on the compute host first (`docker pull` with the reference above);
 the server starts it with `--pull=never`. An `--image` override never replaces
 it.

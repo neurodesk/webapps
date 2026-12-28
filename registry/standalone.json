@@ -5315,11 +5315,11 @@
       "containers": [
         {
           "id": "histo2mri",
-          "label": "histo2mri 0.2.0 (20261216)",
+          "label": "histo2mri 0.2.0 (20261228)",
           "url": "https://hub.docker.com/r/vnmd/histo2mri_0.2.0",
-          "dockerImage": "vnmd/histo2mri_0.2.0:20261216",
-          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/histo2mri_0.2.0_20261216.simg",
-          "apptainerName": "histo2mri_0.2.0_20261216"
+          "dockerImage": "vnmd/histo2mri_0.2.0:20261228",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/histo2mri_0.2.0_20261228.simg",
+          "apptainerName": "histo2mri_0.2.0_20261228"
         }
       ],
       "computeServer": {
