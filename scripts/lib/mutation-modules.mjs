@@ -99,6 +99,7 @@ export const modules = [
   {
     // Without the oblique-volume tests (64^3 and 40^3 grids) and the grid-orientation test, which dominate an instrumented run.
     id: 'lcmodel-voxel',
+    shard: 'voxel',
     file: 'packages/lcmodel/src/voxel.js',
     mutate: 'packages/lcmodel/src/voxel.js',
     files: ['packages/lcmodel/package.json', 'packages/lcmodel/test/voxel.test.js'],
@@ -117,6 +118,15 @@ export const modules = [
 export const smoke = { module: 'disconnectome', mutate: 'packages/nii2tvx/src/disconnectome.js:10-12' };
 
 export const output = 'quality-artifacts/mutations';
+
+export function selectMutationModules({ smoke: smokeOnly, shard } = {}) {
+  if (smokeOnly && shard !== undefined) throw new Error('Use either --smoke or --shard');
+  if (smokeOnly) return [moduleById(smoke.module)];
+  if (shard === undefined) return modules;
+  const selected = modules.filter((module) => (module.shard ?? 'general') === shard);
+  if (!selected.length) throw new Error(`Unknown mutation shard: ${shard}`);
+  return selected;
+}
 
 export function moduleById(id) {
   const module = modules.find((candidate) => candidate.id === id);

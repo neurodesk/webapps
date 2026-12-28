@@ -72,20 +72,27 @@ otherwise stay behind. The reporting adapter clears the inherited
 
 ## CI and failures
 
-The `mutation` job of the independent `quality` workflow runs every module
-weekly and on manual dispatch. Pull requests run `pnpm quality:mutations:smoke`, which mutates
+The `quality` workflow runs every module weekly and on manual dispatch.
+Its `mutation-full` jobs run in parallel. To reproduce one locally, run
+`pnpm quality:mutations --shard voxel` for LCModel voxel geometry or
+`pnpm quality:mutations --shard general` for all other modules. Without
+`--shard`, the command runs every module in sequence. Each invocation clears
+the same output directory, so run them one at a time in a single checkout.
+
+On ready pull requests the `mutation` job runs `pnpm quality:mutations:smoke`, which mutates
 only the `tableName` function (`smoke` in the configuration). Its requirement to
 kill at least one mutant proves that instrumentation reaches the Node tests. It
 is not a mutation-score threshold.
 
-Both modes write a GitHub summary with one row per module and upload
+Each job writes a GitHub summary with one row per module and uploads
 `quality-artifacts/mutations`: `<module>/mutation.json` and `<module>/index.html`
-for each run, `summary.md`, and `stryker.log` with every run's output. Surviving mutations and scores are report-only. The summary
+for each run, `summary.md`, and `stryker.log` with every run's output. The full
+jobs upload `mutation-quality-general` and `mutation-quality-voxel`. The smoke
+job uploads `mutation-quality`. Surviving mutations and scores are report-only. The summary
 lists survivors for review. Invalid configuration, failing baseline tests,
 scanner crashes, runner runtime errors, missing reports, a report whose modules
 differ from the configuration, and a module with no assessed mutants fail the
-job. The first failing module stops the run. The adapter removes previous reports before running so a failed scan cannot
-reuse an old score.
+job. A failing module stops its shard. The other shard continues and uploads its reports.
 
 The repository tests exercise real Stryker configuration and baseline failures,
 crash handling, report validation and the distinction between a surviving mutation
@@ -142,10 +149,11 @@ eleven modules took 523 s on 2026-10-22, with the workspace graph at 178 s; the
 whole job took 560 s, including setup. That left only 40 s under the old
 10-minute limit, less than the observed variation.
 
-The workflow now allows 20 minutes. New modules still need a hosted full-run
-measurement with room for setup and runner variation. If the full run approaches
-that limit, split it across jobs before adding more modules. Pull requests run
-only the mutation-detection canary; the full run remains scheduled or manual.
+On 2026-12-28 [run 52226313187](https://github.com/neurodesk/webapps/actions/runs/52226313187)
+hit the 20-minute limit during `lcmodel-voxel`. Setup and the first ten modules
+had used over 12 minutes. The voxel suite alone took 9 min 30 s on December 14
+and 9 min 23 s on December 21. Each shard now has 20 minutes, including setup.
+Measure new modules on the hosted runner and leave room for runner variation.
 
 ## Results and reviewed survivors
 
