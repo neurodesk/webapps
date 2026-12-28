@@ -21,6 +21,14 @@ Let running local jobs finish and save their results, then stop the old server; 
 
 ## Changes
 
+### 0.7.20261228
+
+- **Startup problems shown before the upload (Apptainer on this computer):** The server checks at its start whether Apptainer can run the NeSVoR image. If the image is missing, the check fails or takes longer than 60 seconds, or temporary space is low, the NeSVoR page now says so before you upload. The warning blocks nothing: each job checks again, so you can retry after fixing the problem without restarting the server. The warning itself stays until the next server start. Only paired browsers receive this warning, and it contains no paths.
+- **Scripts with `doctor && serve`:** If the Apptainer check takes longer than 60 seconds, `doctor` now reports the tool as `unconfirmed`. When no tool is confirmed ready, it exits with status 1, so such a script stops before `serve`. If the timeout is the only problem, start `serve` separately and try a job.
+- **Full disk while unpacking:** When Apptainer fills the temporary folder while it unpacks the image, the job error now names the full disk and how to fix it, even if Apptainer did not announce the unpacking. The announcement is no longer lost when your shell asks Apptainer for quiet or debug output.
+- **Space estimate:** The server still expects to need four times the size of the image. If you measured less for your image, set `NEURODESK_APPTAINER_UNPACK_BYTES` to that number of bytes plus a margin. See `README.md`.
+- **NeSVoR page:** Opening a finished reconstruction again, for example after reloading the page, now shows the resolution stored in the file.
+
 ### 0.6.20261227
 
 PACS transfers now wait for outstanding archive receipts before reporting a pause. If saving progress fails, retrievals fail and deliveries pause for review. Restore storage and reconcile any uncertain receipts before resuming.
