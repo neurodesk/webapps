@@ -1253,7 +1253,7 @@ async fn check_slurm_reports_every_node_check() {
 
 #[tokio::test]
 async fn probe_monitor_cancels_on_low_space_and_leaves_other_cases_unchanged() {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{symlink, PermissionsExt};
 
     // Floor formula: max(image / 4, 1 GiB) in KiB, with 1 GiB fallback when unreadable (0).
     assert_eq!(super::probe::unpack_floor_kib(0), 1024 * 1024);
@@ -1268,6 +1268,8 @@ async fn probe_monitor_cancels_on_low_space_and_leaves_other_cases_unchanged() {
     let mut config = crate::config::ServeConfig::simulated(dir.path().join("data"), "x");
     configure(&mut config, dir.path(), 1);
     let mut settings = config.slurm.clone().unwrap();
+    // Generous outer command timeout so sbatch/on_submit never races monitor teardown.
+    settings.timings.command_timeout = Duration::from_secs(30);
     // 8 GiB sparse stand-in image => 4x = 32 GiB (34.4 GB), floor = 2 GiB (2,097,152 KiB).
     let image = dir.path().join("relion.sif");
     let image_file = std::fs::File::create(&image).unwrap();
@@ -1280,15 +1282,39 @@ async fn probe_monitor_cancels_on_low_space_and_leaves_other_cases_unchanged() {
     let data_dir = dir.path().join("data");
     let standin_bin = dir.path().join("standin-bin");
     let scancel_bin = dir.path().join("scancel-bin");
+    let tools_bin = dir.path().join("tools-bin");
     for path in [
         &state_dir,
         &scratch_dir,
         &data_dir,
         &standin_bin,
         &scancel_bin,
+        &tools_bin,
     ] {
         std::fs::create_dir_all(path).unwrap();
     }
+
+    // Build an isolated PATH with links to only the needed tools (never any real Slurm command).
+    let host_path = std::env::var_os("PATH").unwrap_or_default();
+    let host_dirs: Vec<std::path::PathBuf> = std::env::split_paths(&host_path).collect();
+    let link_tool = |name: &str, required: bool| {
+        if let Some(found) = host_dirs
+            .iter()
+            .map(|dir| dir.join(name))
+            .find(|candidate| candidate.is_file())
+        {
+            symlink(found, tools_bin.join(name)).unwrap();
+        } else if required {
+            panic!("required host tool `{name}` not found on PATH");
+        }
+    };
+    for name in [
+        "bash", "env", "mkdir", "mktemp", "rm", "find", "chmod", "grep", "awk", "sleep", "cat",
+        "sed", "tail", "touch", "setsid", "kill",
+    ] {
+        link_tool(name, true);
+    }
+    link_tool("timeout", false);
 
     // Stand-in Apptainer controlled by state_dir/mode (baked paths because `env -i` clears extra vars).
     let fake_apptainer = standin_bin.join("apptainer");
@@ -1310,9 +1336,12 @@ wait_for_df() {{
 if [ "$mode" = "exit-42" ]; then
   exit 42
 fi
-if [ "$mode" = "unpack-unwritable-err" ]; then
+if [ "$mode" = "unpack-unwritable-err" ] || [ "$mode" = "unpack-unwritable-enospc" ]; then
   err_path=$(cat "{state}/err_path")
   printf 'INFO:    Converting SIF file to temporary sandbox...\n' > "$err_path"
+  if [ "$mode" = "unpack-unwritable-enospc" ]; then
+    printf 'FATAL:   write failed: no space left on device\n' >> "$err_path"
+  fi
   mkdir -p "$APPTAINER_TMPDIR/sandbox/ro"
   printf 'x' > "$APPTAINER_TMPDIR/sandbox/ro/file"
   chmod 555 "$APPTAINER_TMPDIR/sandbox/ro"
@@ -1325,11 +1354,11 @@ if [ "$mode" != "direct" ]; then
   printf 'x' > "$APPTAINER_TMPDIR/sandbox/ro/file"
   chmod 555 "$APPTAINER_TMPDIR/sandbox/ro"
 fi
-if [ "$mode" = "unpack-falls" ]; then
+if [ "$mode" = "unpack-falls" ] || [ "$mode" = "unpack-space-fs" ]; then
   sleep 60
   exit 0
 fi
-if [ "$mode" = "unpack-mid" ] || [ "$mode" = "unpack-bad-df" ] || [ "$mode" = "unpack-stalled-df" ] || [ "$mode" = "unpack-no-scancel" ]; then
+if [ "$mode" = "unpack-mid" ] || [ "$mode" = "unpack-bad-df" ] || [ "$mode" = "unpack-fail-num-df" ] || [ "$mode" = "unpack-stalled-df" ] || [ "$mode" = "unpack-no-scancel" ]; then
   wait_for_df
 fi
 printf 'PROBE image pass\nPROBE data-root:facility pass\nPROBE projects pass\nPROBE tmp pass\nPROBE isolation pass\n'
@@ -1342,6 +1371,8 @@ printf 'PROBE image pass\nPROBE data-root:facility pass\nPROBE projects pass\nPR
     settings.config.apptainer = fake_apptainer;
 
     // Stand-in df pops one line per call from df_seq (repeating the last line once exhausted).
+    // Supports GNU `df -k --output=avail` (and simulates a filesystem name with spaces under `-P`,
+    // which would break positional column parsing if `--output=avail` were not used).
     let fake_df = standin_bin.join("df");
     std::fs::write(
         &fake_df,
@@ -1359,16 +1390,29 @@ fi
 if [ "$val" = "stall" ]; then
   printf '%s\n' "$$" > "{state}/df.pid"
   touch "{state}/df_ran"
-  sleep 60
-  exit 0
+  exec sleep 60
 fi
 touch "{state}/df_ran"
 if [ "$val" = "invalid" ]; then
   echo "df: unavailable" >&2
   exit 1
 fi
-printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
-printf '/dev/sda1 100000000 0 %s 50%% /tmp\n' "$val"
+if [ "$val" = "fail-num" ]; then
+  printf '   Avail\n 100 \n'
+  exit 1
+fi
+avail_only=0
+for arg in "$@"; do
+  if [ "$arg" = "--output=avail" ]; then
+    avail_only=1
+  fi
+done
+if [ "$avail_only" -eq 1 ]; then
+  printf '     Avail\n  %s  \n' "$val"
+else
+  printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
+  printf '//my server/my share 100000000 0 %s 50%% /tmp\n' "$val"
+fi
 "#,
             state = state_dir.display(),
         ),
@@ -1393,8 +1437,6 @@ kill -TERM -- -"$pgid" 2>/dev/null || true
     .unwrap();
     std::fs::set_permissions(&fake_scancel, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Base system PATH without FakeSlurm's bin so "missing scancel" truly has no scancel.
-    let sys_path = std::env::var("PATH").unwrap_or_default();
     let hook = fake.mode_path("on_submit");
     std::fs::write(
         &hook,
@@ -1406,17 +1448,17 @@ printf '%s\n' "$err" > "{state}/err_path"
 rm -f "{state}/cancelled_job" "{state}/job.pgid"
 mode=$(cat "{state}/mode")
 if [ "$mode" = "unpack-no-scancel" ]; then
-  job_path="{bin}:{sys_path}"
+  job_path="{bin}:{tools}"
 else
-  job_path="{scancel_bin}:{bin}:{sys_path}"
+  job_path="{scancel_bin}:{bin}:{tools}"
 fi
 err_dest="$err"
-if [ "$mode" = "unpack-unwritable-err" ]; then
+if [ "$mode" = "unpack-unwritable-err" ] || [ "$mode" = "unpack-unwritable-enospc" ]; then
   err_dest="/dev/full"
 fi
 # Start the batch script in its own session/process group so scancel can never signal the test runner.
 PATH="$job_path" TMPDIR="{scratch}" SLURM_JOB_ID="$1" \
-  setsid bash -c 'printf "%s\n" "$$" > "{state}/job.pgid"; exec bash "$1"' _ "$2" \
+  "{tools}/setsid" "{tools}/bash" -c 'printf "%s\n" "$$" > "{state}/job.pgid"; exec "{tools}/bash" "$1"' _ "$2" \
   >"$out" 2>"$err_dest" &
 job_pid=$!
 code=0
@@ -1424,10 +1466,14 @@ wait "$job_pid" || code=$?
 if [ -f "{state}/cancelled_job" ]; then
   # Wait for the monitor to finish its best-effort stderr line and exit, as slurmd does.
   pgid=$(cat "{state}/job.pgid")
-  for ((i=0; i<100; i++)); do
+  for ((i=0; i<250; i++)); do
     kill -0 -- -"$pgid" 2>/dev/null || break
-    sleep 0.05
+    "{tools}/sleep" 0.02
   done
+  if kill -0 -- -"$pgid" 2>/dev/null; then
+    echo "monitor did not exit after scancel" >&2
+    exit 1
+  fi
   printf 'CANCELLED|0:15\n' > "{slurm_dir}/state/jobs/$1/sacct"
 elif [ "$code" -eq 0 ]; then
   printf 'COMPLETED|0:0\n' > "{slurm_dir}/state/jobs/$1/sacct"
@@ -1438,7 +1484,7 @@ fi
             state = state_dir.display(),
             bin = standin_bin.display(),
             scancel_bin = scancel_bin.display(),
-            sys_path = sys_path,
+            tools = tools_bin.display(),
             scratch = scratch_dir.display(),
             slurm_dir = dir.path().join("slurm").display(),
         ),
@@ -1499,7 +1545,27 @@ fi
         "expected >= 2 df checks as space fell, got {df_calls}"
     );
 
-    // 2. Free space below 4x (10,000,000 KiB < 34.4 GB) but above the 2 GiB floor:
+    // 2. Filesystem name with spaces: `--output=avail` still reads the available KiB accurately.
+    reset("unpack-space-fs", "1500000\n");
+    let space_fs = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(20),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    let space_fs_text = space_fs.render();
+    assert!(!space_fs.passed(), "{space_fs_text}");
+    assert!(
+        space_fs_text.contains("only 1.5 GB was left"),
+        "{space_fs_text}"
+    );
+    assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
+
+    // 3. Free space below 4x (10,000,000 KiB < 34.4 GB) but above the 2 GiB floor:
     //    passes with the existing [warn].
     reset("unpack-mid", "10000000\n");
     let mid = super::probe::check(
@@ -1518,7 +1584,7 @@ fi
     assert!(!mid_text.contains("Stopped the probe"), "{mid_text}");
     assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
 
-    // 3. Direct mount with almost no free space (16 KiB): passes, no [warn], df never called.
+    // 4. Direct mount with almost no free space (16 KiB): passes, no [warn], df never called.
     reset("direct", "16\n");
     let direct = super::probe::check(
         &settings,
@@ -1536,7 +1602,7 @@ fi
     assert!(!state_dir.join("df_ran").exists());
     assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
 
-    // 4. Unusable df output during unpack: passes with [warn].
+    // 5. Unusable df output during unpack: passes with [warn].
     reset("unpack-bad-df", "invalid\n");
     let bad_df = super::probe::check(
         &settings,
@@ -1552,7 +1618,23 @@ fi
     assert!(bad_df.passed(), "{bad_df_text}");
     assert!(bad_df_text.contains("[warn]"), "{bad_df_text}");
 
-    // 5. Stalled df during unpack: probe returns promptly without waiting for df, passes with [warn].
+    // 6. Failing df that still prints a low number: pipefail rejects it, probe passes with [warn].
+    reset("unpack-fail-num-df", "fail-num\n");
+    let fail_num_df = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(20),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    let fail_num_text = fail_num_df.render();
+    assert!(fail_num_df.passed(), "{fail_num_text}");
+    assert!(fail_num_text.contains("[warn]"), "{fail_num_text}");
+
+    // 7. Stalled df during unpack: probe returns promptly without waiting for df, passes with [warn].
     reset("unpack-stalled-df", "stall\n");
     let started = std::time::Instant::now();
     let stalled = super::probe::check(
@@ -1582,7 +1664,7 @@ fi
     assert!(stalled.passed(), "{stalled_text}");
     assert!(stalled_text.contains("[warn]"), "{stalled_text}");
 
-    // 6. Missing scancel: no new failure, probe passes with [warn].
+    // 8. Missing scancel (isolated PATH without scancel): no new failure, probe passes with [warn].
     reset("unpack-no-scancel", "100\n");
     let no_scancel = super::probe::check(
         &settings,
@@ -1598,7 +1680,7 @@ fi
     assert!(no_scancel.passed(), "{no_scancel_text}");
     assert!(no_scancel_text.contains("[warn]"), "{no_scancel_text}");
 
-    // 7. Stderr unwritable for the message (/dev/full): still cancelled, advice without numbers.
+    // 9. Stderr unwritable for the message (/dev/full): still cancelled, advice without numbers.
     reset("unpack-unwritable-err", "100\n");
     let unwritable = super::probe::check(
         &settings,
@@ -1621,11 +1703,9 @@ fi
         "scratch dir should be cleaned after scancel with unwritable stderr"
     );
     assert!(
-        unwritable_text.contains("cancelled while Apptainer was unpacking"),
-        "{unwritable_text}"
-    );
-    assert!(
-        unwritable_text.contains("Allow roughly 4x the image size per concurrent job."),
+        unwritable_text.contains(
+            "If you did not cancel the probe yourself, temporary storage may have run low."
+        ),
         "{unwritable_text}"
     );
     assert!(
@@ -1638,7 +1718,33 @@ fi
     assert!(!unwritable_text.contains("was left"), "{unwritable_text}");
     assert!(!unwritable_text.contains("[warn]"), "{unwritable_text}");
 
-    // 8. Container exit code is preserved.
+    // 10. Cancelled while unpacking without marker, with "no space left on device" in stderr:
+    //     keeps both the temporary-storage hint and the existing no-space-left advice.
+    reset("unpack-unwritable-enospc", "100\n");
+    let enospc = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(20),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    let enospc_text = enospc.render();
+    assert!(!enospc.passed(), "{enospc_text}");
+    assert!(
+        enospc_text.contains(
+            "If you did not cancel the probe yourself, temporary storage may have run low."
+        ),
+        "{enospc_text}"
+    );
+    assert!(
+        enospc_text.contains("reported no space left on device"),
+        "{enospc_text}"
+    );
+
+    // 11. Container exit code is preserved.
     reset("exit-42", "10000000\n");
     let exit42 = super::probe::check(
         &settings,

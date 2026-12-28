@@ -274,7 +274,7 @@ pub async fn check(
         let ways_out = format!(
             "Put squashfuse_ll or squashfuse on PATH before starting (Apptainer can mount the image directly when available), set \"scratch\" in {config_ref} to a folder with more space{tmpdir_way}."
         );
-        let low_space_handled = if let Some(low) = &low_space {
+        if let Some(low) = &low_space {
             let dir = if low.dir.is_empty() {
                 match &config.scratch {
                     Scratch::Path(path) => path.display().to_string(),
@@ -298,28 +298,19 @@ pub async fn check(
             report.notes.push_str(&format!(
                 "hint: Stopped the probe while unpacking the image because only {avail} was left in {dir}. {allow_space} {ways_out}\n"
             ));
-            true
         } else if !report.passed() && cancelled && unpacking {
+            report.notes.push_str(&format!(
+                "hint: If you did not cancel the probe yourself, temporary storage may have run low. {ways_out}\n"
+            ));
+        } else if unpacking {
             let scratch = match &config.scratch {
                 Scratch::Path(path) => path.display().to_string(),
                 Scratch::Variable(name) => format!("${name}"),
             };
             report.notes.push_str(&format!(
-                "hint: The probe was cancelled while Apptainer was unpacking the image into {scratch}, likely because node scratch ran low on free space. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job. {ways_out}\n"
+                "[warn] Apptainer started unpacking the SIF into a temporary sandbox in {scratch}. Each launch can be slow. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job or ask the site to enable direct SIF mounts.\n"
             ));
-            true
-        } else {
-            if unpacking {
-                let scratch = match &config.scratch {
-                    Scratch::Path(path) => path.display().to_string(),
-                    Scratch::Variable(name) => format!("${name}"),
-                };
-                report.notes.push_str(&format!(
-                    "[warn] Apptainer started unpacking the SIF into a temporary sandbox in {scratch}. Each launch can be slow. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job or ask the site to enable direct SIF mounts.\n"
-                ));
-            }
-            false
-        };
+        }
         if !report.passed() && log.contains(SETUID_MOUNT_ERROR) {
             let fix = match source {
                 Source::CryoEm => format!(
@@ -334,7 +325,7 @@ pub async fn check(
             ));
         }
         if !report.passed()
-            && !low_space_handled
+            && low_space.is_none()
             && log.to_ascii_lowercase().contains("no space left on device")
         {
             report.notes.push_str(&format!(

@@ -69,8 +69,9 @@ pub fn render(script: &Script<'_>) -> String {
 /// Renders the batch script for a `check-slurm` / `cryo-em` probe.
 /// Identical to [`render`] except for a background monitor that polls the
 /// job's stderr file for Apptainer's unpacking announcement and cancels the
-/// job via `scancel "$SLURM_JOB_ID"` if `df -Pk "$scratch"` drops below
-/// `unpack_floor_kib` KiB (plus a line in `cleanup` to stop the monitor).
+/// job via `scancel "$SLURM_JOB_ID"` if `df -k --output=avail "$scratch"`
+/// drops below `unpack_floor_kib` KiB (plus a line in `cleanup` to stop the
+/// monitor).
 pub fn render_probe(script: &Script<'_>, unpack_floor_kib: u64) -> String {
     render_inner(script, Some(unpack_floor_kib))
 }
@@ -194,13 +195,18 @@ trap cleanup EXIT
         text.push_str("      unpacking=1\n");
         text.push_str("    fi\n");
         text.push_str("    if [ \"$unpacking\" -eq 1 ]; then\n");
-        text.push_str("      avail_kib=$(exec 2>/dev/null; df -Pk \"$scratch\" | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print $4}')\n");
+        text.push_str("      if avail_kib=$(exec 2>/dev/null; df -k --output=avail \"$scratch\" | awk 'END { gsub(/^[ \\t]+|[ \\t]+$/, \"\"); print }'); then\n");
+        text.push_str("        case \"$avail_kib\" in ''|*[!0-9]*) avail_kib= ;; esac\n");
+        text.push_str("      else\n");
+        text.push_str("        avail_kib=\n");
+        text.push_str("      fi\n");
         let _ = writeln!(
             text,
             "      if [ -n \"$avail_kib\" ] && [ \"$avail_kib\" -lt {floor_kib} ]; then"
         );
         text.push_str("        trap '' TERM\n");
-        text.push_str("        if [ -n \"${SLURM_JOB_ID:-}\" ] && scancel \"$SLURM_JOB_ID\" >/dev/null 2>&1; then\n");
+        text.push_str("        cancel=(scancel); command -v timeout >/dev/null 2>&1 && cancel=(timeout 10 scancel)\n");
+        text.push_str("        if [ -n \"${SLURM_JOB_ID:-}\" ] && \"${cancel[@]}\" \"$SLURM_JOB_ID\" >/dev/null 2>&1; then\n");
         let _ = writeln!(
             text,
             "          printf 'NEURODESK_PROBE_LOW_SPACE avail_kib=%s floor_kib=%s dir=%s\\n' \"$avail_kib\" '{floor_kib}' \"$scratch_base\" >&2 || true"
