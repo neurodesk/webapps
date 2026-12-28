@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createComputeClient, ComputeError, describeConnectionError, normalizeBaseUrl } from '../src/compute/index.js';
 
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function flushMicrotasks() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
 function response(status, body, headers = {}) {
   const init = { status, headers: { 'content-type': 'application/json', ...headers } };
   return new Response(body === undefined ? null : JSON.stringify(body), init);
@@ -173,105 +184,343 @@ test('pairing replaces the installation code with a client credential and discon
   assert.equal(client.token, '');
 });
 
-test('watch checks the job endpoint when a stream stalls without closing and settles on final state', async () => {
+test('watch checks the job endpoint after 30 s without news and switches to polling after 45 s of silence', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const encoder = new TextEncoder();
-  let streamCancelled = false;
+  let streamAborted = false;
   let polls = 0;
-  const fetch = async (url, init) => {
-    if (url.endsWith('/events')) {
-      const body = new ReadableStream({
-        start(controller) {
-          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
-          controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.65,"stage":"2D classification: iteration 131 of 200"}\n\n'));
-          init.signal?.addEventListener('abort', () => {
-            streamCancelled = true;
-            controller.error(new DOMException('Aborted', 'AbortError'));
-          }, { once: true });
-        },
-        cancel() {
-          streamCancelled = true;
-        },
-      });
-      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }
-    if (url.endsWith('/jobs/abc')) {
-      polls += 1;
-      return response(200, { id: 'abc', status: 'succeeded', position: 0, progress: 1, stage: 'Finished', outputs: [{ name: 'out.star' }] });
-    }
-    return response(404, { error: { code: 'not-found', message: 'nope' } });
-  };
-  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
-  const stages = [];
-  const abort = new AbortController();
-  const guard = setTimeout(() => abort.abort(new Error('watch hung on stalled stream')), 1000);
-  try {
-    const done = await client.watch(
-      'abc',
-      { onProgress: event => stages.push(event.stage) },
-      { signal: abort.signal, streamIdleMs: 80, streamCheckMs: 50, pollIntervalMs: 20 },
-    );
-    assert.equal(done.status, 'succeeded');
-    assert.ok(polls >= 1);
-    assert.equal(streamCancelled, true);
-    assert.equal(stages[0], '2D classification: iteration 131 of 200');
-  } finally {
-    clearTimeout(guard);
-  }
-});
-
-test('watch checks the job endpoint when keepalives arrive without job news and final state wins over late progress', async () => {
-  const encoder = new TextEncoder();
-  let keepaliveTimer = null;
-  let apiCalls = 0;
+  let jobStatus = 'running';
   const fetch = async (url, init) => {
     if (url.endsWith('/events')) {
       const body = new ReadableStream({
         start(controller) {
           controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
           controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.65,"stage":"iteration 131"}\n\n'));
-          keepaliveTimer = setInterval(() => {
-            try { controller.enqueue(encoder.encode(': keepalive\n\n')); } catch { /* stream closed */ }
-          }, 15);
           init.signal?.addEventListener('abort', () => {
-            clearInterval(keepaliveTimer);
-            try { controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.66,"stage":"iteration 132"}\n\n')); } catch { /* stream closed */ }
+            streamAborted = true;
             try { controller.error(new DOMException('Aborted', 'AbortError')); } catch { /* stream closed */ }
           }, { once: true });
         },
         cancel() {
-          clearInterval(keepaliveTimer);
+          streamAborted = true;
         },
       });
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
     if (url.endsWith('/jobs/abc')) {
-      apiCalls += 1;
+      polls += 1;
+      return response(200, { id: 'abc', status: jobStatus, position: 0, progress: jobStatus === 'succeeded' ? 1 : 0.7, stage: jobStatus === 'succeeded' ? 'Finished' : 'iteration 140', outputs: [] });
+    }
+    return response(404, { error: { code: 'not-found', message: 'nope' } });
+  };
+  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
+  const stages = [];
+  const watching = client.watch('abc', { onProgress: event => stages.push(event.stage) });
+  await flushMicrotasks();
+  assert.deepEqual(stages, ['iteration 131']);
+  assert.equal(polls, 0);
+  assert.equal(streamAborted, false);
+
+  // At 30 s of silence, the independent check runs while the stream is still open.
+  t.mock.timers.tick(30000);
+  await flushMicrotasks();
+  assert.equal(polls, 1);
+  assert.equal(streamAborted, false);
+  assert.deepEqual(stages, ['iteration 131', 'iteration 140']);
+
+  // At 45 s of zero bytes, the silent stream is aborted and polling takes over immediately.
+  jobStatus = 'succeeded';
+  t.mock.timers.tick(15000);
+  await flushMicrotasks();
+  assert.equal(streamAborted, true);
+  const done = await watching;
+  assert.equal(done.status, 'succeeded');
+  assert.ok(polls >= 2);
+});
+
+test('watch checks the job endpoint on schedule even while keepalives or a backlog of logs arrive', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
+  let controllerRef = null;
+  let polls = 0;
+  const fetch = async (url, init) => {
+    if (url.endsWith('/events')) {
+      const body = new ReadableStream({
+        start(controller) {
+          controllerRef = controller;
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+          controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.65,"stage":"iteration 131"}\n\n'));
+          init.signal?.addEventListener('abort', () => {
+            try { controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.66,"stage":"iteration 132"}\n\n')); } catch { /* stream closed */ }
+            try { controller.error(new DOMException('Aborted', 'AbortError')); } catch { /* stream closed */ }
+          }, { once: true });
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (url.endsWith('/jobs/abc')) {
+      polls += 1;
       return response(200, { id: 'abc', status: 'succeeded', position: 0, progress: 1, stage: 'Finished', outputs: [] });
     }
     return response(404, { error: { code: 'not-found', message: 'nope' } });
   };
   const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
   const stages = [];
-  const abort = new AbortController();
-  const guard = setTimeout(() => abort.abort(new Error('watch hung despite keepalives')), 1000);
-  try {
-    const done = await client.watch(
-      'abc',
-      { onProgress: event => stages.push(event.stage) },
-      { signal: abort.signal, streamIdleMs: 400, streamCheckMs: 50, pollIntervalMs: 20 },
-    );
-    assert.equal(done.status, 'succeeded');
-    assert.ok(apiCalls >= 1);
-    assert.ok(!stages.includes('iteration 132'), 'late stale progress must not fire after terminal state');
-  } finally {
-    clearInterval(keepaliveTimer);
-    clearTimeout(guard);
+  const watching = client.watch('abc', { onProgress: event => stages.push(event.stage) });
+  await flushMicrotasks();
+
+  // Stream sends keepalives and log lines every 10 s; they must NEVER postpone the 30 s check.
+  for (let i = 0; i < 3; i += 1) {
+    t.mock.timers.tick(10000);
+    controllerRef.enqueue(encoder.encode(`: keepalive\n\nevent: log\ndata: {"line":"dot ${i}","level":"info"}\n\n`));
+    await flushMicrotasks();
   }
+  assert.equal(polls, 1);
+  const done = await watching;
+  assert.equal(done.status, 'succeeded');
+  assert.ok(!stages.includes('iteration 132'), 'late stale progress must not fire after terminal state');
 });
 
-test('cancel wakes a stalled watch so cancelled jobs do not stay stuck in cancelling', async () => {
+test('a stalled GET while polling times out and retries, and cancel interrupts a stalled GET or retry pause', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let pollCalls = 0;
+  let firstAborted = false;
+  let thirdAborted = false;
+  let cancelStatus = 'cancelled';
+  const thirdPoll = deferred();
+  const fetch = async (url, init) => {
+    if (url.endsWith('/events')) throw new TypeError('stream down');
+    if (url.endsWith('/cancel')) {
+      return response(200, { id: 'abc', status: cancelStatus, position: 0, progress: 0.4, stage: 'Running', outputs: [] });
+    }
+    if (url.endsWith('/jobs/abc')) {
+      pollCalls += 1;
+      if (pollCalls === 1) {
+        // Stalled GET that never resolves until aborted by per-request timeout.
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            firstAborted = true;
+            reject(init.signal.reason);
+          }, { once: true });
+        });
+      }
+      if (pollCalls === 2) {
+        return response(200, { id: 'abc', status: 'running', position: 0, progress: 0.5, stage: 'Running', outputs: [] });
+      }
+      if (pollCalls === 3) {
+        // Stalled GET that will be interrupted by cancel() returning cancelled, then tries to answer 404.
+        init.signal?.addEventListener('abort', () => { thirdAborted = true; }, { once: true });
+        return thirdPoll.promise;
+      }
+    }
+    return response(404, { error: { code: 'not-found', message: 'nope' } });
+  };
+  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
+  const watching = client.watch('abc', {});
+  await flushMicrotasks();
+  assert.equal(pollCalls, 1);
+
+  // After 15 s request timeout, stalled GET #1 aborts; after 500 ms retry backoff, GET #2 runs and succeeds.
+  t.mock.timers.tick(15000);
+  await flushMicrotasks();
+  assert.equal(firstAborted, true);
+  t.mock.timers.tick(500);
+  await flushMicrotasks();
+  assert.equal(pollCalls, 2);
+
+  // Next poll (GET #3) starts after 1500 ms and stalls; cancel() returns confirmed cancelled.
+  t.mock.timers.tick(1500);
+  await flushMicrotasks();
+  assert.equal(pollCalls, 3);
+  await client.cancel('abc');
+  // Even if GET #3 resolves with 404 right after cancel confirmed cancelled, cancelled wins.
+  thirdPoll.resolve(response(404, { error: { code: 'not-found', message: 'deleted' } }));
+  await assert.rejects(watching, error => error instanceof ComputeError && error.code === 'cancelled' && error.job?.status === 'cancelled');
+  assert.equal(thirdAborted, true);
+});
+
+test('in-flight check GETs do not emit callbacks or schedule more GETs after watch rejects with 401 or finishes with done', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const encoder = new TextEncoder();
+
+  // Case 1: check GET is in flight when SSE finishes with `done`.
+  let streamController = null;
+  let heldCheck = deferred();
+  let checkCount = 0;
+  const eventsAfterDone = [];
+  const clientDone = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async url => {
+      if (url.endsWith('/events')) {
+        const body = new ReadableStream({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+          },
+        });
+        return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      checkCount += 1;
+      return heldCheck.promise;
+    },
+  });
+  let doneSettled = false;
+  const watchDone = clientDone.watch('abc', {
+    onProgress: e => { if (doneSettled) eventsAfterDone.push(['progress', e]); },
+    onStatus: e => { if (doneSettled) eventsAfterDone.push(['status', e]); },
+  });
+  await flushMicrotasks();
+  t.mock.timers.tick(30000);
+  await flushMicrotasks();
+  assert.equal(checkCount, 1);
+  streamController.enqueue(encoder.encode('event: done\ndata: {"id":"abc","status":"succeeded","outputs":[]}\n\n'));
+  const result = await watchDone;
+  doneSettled = true;
+  assert.equal(result.status, 'succeeded');
+  heldCheck.resolve(response(200, { id: 'abc', status: 'running', position: 0, progress: 0.2, stage: 'stale', outputs: [] }));
+  await flushMicrotasks();
+  t.mock.timers.tick(60000);
+  await flushMicrotasks();
+  assert.deepEqual(eventsAfterDone, []);
+  assert.equal(checkCount, 1);
+
+  // Case 2: check GET is in flight when SSE rejects with 401.
+  const heldEvents = deferred();
+  heldCheck = deferred();
+  let authChecks = 0;
+  const eventsAfter401 = [];
+  const client401 = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async url => {
+      if (url.endsWith('/events')) return heldEvents.promise;
+      authChecks += 1;
+      return heldCheck.promise;
+    },
+  });
+  const watch401 = client401.watch('abc', {
+    onProgress: e => eventsAfter401.push(['progress', e]),
+    onStatus: e => eventsAfter401.push(['status', e]),
+  });
+  await flushMicrotasks();
+  t.mock.timers.tick(30000);
+  await flushMicrotasks();
+  assert.equal(authChecks, 1);
+  heldEvents.resolve(response(401, { error: { code: 'unauthorized', message: 'revoked' } }));
+  await assert.rejects(watch401, error => error instanceof ComputeError && error.status === 401);
+  heldCheck.resolve(response(200, { id: 'abc', status: 'running', position: 0, progress: 0.3, stage: 'late', outputs: [] }));
+  await flushMicrotasks();
+  t.mock.timers.tick(60000);
+  await flushMicrotasks();
+  assert.deepEqual(eventsAfter401, []);
+  assert.equal(authChecks, 1);
+});
+
+test('a late non-final snapshot does not move progress or status backwards', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
+  let streamController = null;
+  const heldCheck = deferred();
+  const fetch = async url => {
+    if (url.endsWith('/events')) {
+      const body = new ReadableStream({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+          controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.8,"stage":"iteration 160"}\n\n'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    return heldCheck.promise;
+  };
+  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
+  const statuses = [];
+  const fractions = [];
+  const watching = client.watch('abc', {
+    onStatus: e => statuses.push(e.status),
+    onProgress: e => fractions.push(e.fraction),
+  });
+  await flushMicrotasks();
+
+  // Trigger the 30 s check; while it is in flight, the stream advances to 0.85.
+  t.mock.timers.tick(30000);
+  await flushMicrotasks();
+  streamController.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.85,"stage":"iteration 170"}\n\n'));
+  await flushMicrotasks();
+
+  // The stale snapshot arrives saying queued / 0.3; it must be dropped completely.
+  heldCheck.resolve(response(200, { id: 'abc', status: 'queued', position: 1, progress: 0.3, stage: 'iteration 60', outputs: [] }));
+  await flushMicrotasks();
+  assert.deepEqual(statuses, ['running']);
+  assert.deepEqual(fractions, [0.8, 0.85]);
+
+  streamController.enqueue(encoder.encode('event: done\ndata: {"id":"abc","status":"succeeded","outputs":[]}\n\n'));
+  const done = await watching;
+  assert.equal(done.status, 'succeeded');
+});
+
+test('cancel runs a check immediately even during a backlog of log lines and suppresses late progress', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
+  let streamController = null;
   let status = 'running';
+  let polls = 0;
+  const fetch = async (url, init) => {
+    if (url.endsWith('/events')) {
+      const body = new ReadableStream({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+          init.signal?.addEventListener('abort', () => {
+            try { controller.error(new DOMException('Aborted', 'AbortError')); } catch { /* stream closed */ }
+          }, { once: true });
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (url.endsWith('/cancel')) {
+      status = 'cancelling';
+      return response(200, { id: 'abc', status: 'cancelling', position: 0, progress: 0.4, stage: 'Running', outputs: [] });
+    }
+    if (url.endsWith('/jobs/abc')) {
+      polls += 1;
+      return response(200, { id: 'abc', status, position: 0, progress: 0.4, stage: 'Running', outputs: [] });
+    }
+    return response(404, { error: { code: 'not-found', message: 'nope' } });
+  };
+  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
+  const statuses = [];
+  const progresses = [];
+  const watching = client.watch('abc', {
+    onStatus: event => statuses.push(event.status),
+    onProgress: event => progresses.push(event.stage),
+  });
+  await flushMicrotasks();
+
+  await client.cancel('abc');
+  await flushMicrotasks();
+  assert.ok(statuses.includes('cancelling'));
+  assert.equal(polls, 1, 'cancel must trigger an immediate check');
+
+  // Flood log lines and a late progress event; neither may postpone the next check or emit progress.
+  streamController.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.45,"stage":"stale after cancel"}\n\n'));
+  for (let i = 0; i < 5; i += 1) {
+    t.mock.timers.tick(300);
+    streamController.enqueue(encoder.encode(`event: log\ndata: {"line":"backlog ${i}","level":"info"}\n\n`));
+    await flushMicrotasks();
+  }
+  assert.deepEqual(progresses, [], 'progress events after confirmed cancelling are suppressed centrally');
+  status = 'cancelled';
+  t.mock.timers.tick(1500);
+  await assert.rejects(watching, error => error instanceof ComputeError && error.code === 'cancelled' && error.job?.status === 'cancelled');
+  assert.ok(polls >= 2);
+});
+
+test('a throwing onStatus callback fails only its own watch without rejecting cancel or blocking other watches', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
   const fetch = async (url, init) => {
     if (url.endsWith('/events')) {
       const body = new ReadableStream({
@@ -285,86 +534,82 @@ test('cancel wakes a stalled watch so cancelled jobs do not stay stuck in cancel
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }
     if (url.endsWith('/cancel')) {
-      status = 'cancelling';
-      setTimeout(() => { status = 'cancelled'; }, 30);
       return response(200, { id: 'abc', status: 'cancelling', position: 0, progress: 0.4, stage: 'Running', outputs: [] });
     }
-    if (url.endsWith('/jobs/abc')) {
-      return response(200, { id: 'abc', status, position: 0, progress: 0.4, stage: 'Running', outputs: [] });
-    }
-    return response(404, { error: { code: 'not-found', message: 'nope' } });
+    return response(200, { id: 'abc', status: 'cancelled', position: 0, progress: 0.4, stage: 'Running', outputs: [] });
   };
   const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
-  const statuses = [];
-  const abort = new AbortController();
-  const guard = setTimeout(() => abort.abort(new Error('watch hung after cancel')), 1500);
-  try {
-    const watching = client.watch(
-      'abc',
-      { onStatus: event => statuses.push(event.status) },
-      { signal: abort.signal, streamIdleMs: 10000, streamCheckMs: 10000, pollIntervalMs: 20 },
-    );
-    await new Promise(resolve => setTimeout(resolve, 20));
-    await client.cancel('abc');
-    await assert.rejects(watching, error => error instanceof ComputeError && error.code === 'cancelled' && error.job?.status === 'cancelled');
-    assert.ok(statuses.includes('cancelling'));
-  } finally {
-    clearTimeout(guard);
-  }
+  const otherStatuses = [];
+  const badWatch = client.watch('abc', {
+    onStatus: event => {
+      if (event.status === 'cancelling') throw new Error('callback boom');
+    },
+  });
+  const goodWatch = client.watch('abc', {
+    onStatus: event => otherStatuses.push(event.status),
+  });
+  await flushMicrotasks();
+
+  const cancelled = await client.cancel('abc');
+  assert.equal(cancelled.status, 'cancelling');
+  await assert.rejects(badWatch, /callback boom/);
+  assert.ok(otherStatuses.includes('cancelling'), 'second watch must still be notified');
+  await assert.rejects(goodWatch, error => error instanceof ComputeError && error.code === 'cancelled');
 });
 
-test('watch survives a brief server restart by retrying transient poll errors until the server returns', async () => {
-  const encoder = new TextEncoder();
+test('watch survives HTTP 503 on initial stream connect and brief server restarts, but fails immediately on 401/404 and after retry expiry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let polls = 0;
-  const fetch = async url => {
-    if (url.endsWith('/events')) {
-      // Server closes stream without done as it restarts.
-      const body = new ReadableStream({
-        start(controller) {
-          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
-          controller.close();
-        },
-      });
-      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }
-    if (url.endsWith('/jobs/abc')) {
+  const restarting = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async url => {
+      if (url.endsWith('/events')) {
+        return response(503, { error: { code: 'runner-unavailable', message: 'starting' } });
+      }
       polls += 1;
       if (polls <= 2) throw new TypeError('Failed to fetch');
       if (polls === 3) return response(503, { error: { code: 'runner-unavailable', message: 'restarting' } });
       if (polls === 4) return response(200, { id: 'abc', status: 'running', position: 0, progress: 0.8, stage: 'Iteration 160', outputs: [] });
       return response(200, { id: 'abc', status: 'succeeded', position: 0, progress: 1, stage: 'Finished', outputs: [] });
-    }
-    return response(404, { error: { code: 'not-found', message: 'nope' } });
-  };
-  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
+    },
+  });
   const logs = [];
-  const done = await client.watch(
-    'abc',
-    { onLog: event => logs.push(event.line) },
-    { pollIntervalMs: 15, pollRetryMs: 1000, pollBackoffMs: 15 },
-  );
+  const watching = restarting.watch('abc', { onLog: event => logs.push(event.line) });
+  await flushMicrotasks();
+  assert.equal(polls, 1);
+  t.mock.timers.tick(500);
+  await flushMicrotasks();
+  assert.equal(polls, 2);
+  t.mock.timers.tick(1000);
+  await flushMicrotasks();
+  assert.equal(polls, 3);
+  t.mock.timers.tick(2000);
+  await flushMicrotasks();
+  assert.equal(polls, 4);
+  t.mock.timers.tick(1500);
+  const done = await watching;
   assert.equal(done.status, 'succeeded');
   assert.equal(polls, 5);
   assert.ok(logs.some(line => /retrying/i.test(line)));
-});
 
-test('watch fails immediately on non-transient poll errors and after the restart retry window expires', async () => {
-  let unauthorizedPolls = 0;
-  const unauthorized = createComputeClient({
-    baseUrl: 'https://server:8765',
-    token: 't',
-    fetch: async url => {
-      if (url.endsWith('/events')) throw new TypeError('stream dropped');
-      unauthorizedPolls += 1;
-      return response(401, { error: { code: 'unauthorized', message: 'revoked' } });
-    },
-  });
-  await assert.rejects(
-    unauthorized.watch('abc', {}, { pollIntervalMs: 10, pollRetryMs: 500, pollBackoffMs: 10 }),
-    error => error instanceof ComputeError && error.status === 401,
-  );
-  assert.equal(unauthorizedPolls, 1);
+  // 401 and 404 on initial stream reject immediately with zero polls.
+  for (const status of [401, 404]) {
+    let extraPolls = 0;
+    const client = createComputeClient({
+      baseUrl: 'https://server:8765',
+      token: 't',
+      fetch: async url => {
+        if (url.endsWith('/events')) return response(status, { error: { code: status === 401 ? 'unauthorized' : 'not-found', message: 'nope' } });
+        extraPolls += 1;
+        return response(200, { id: 'abc', status: 'running', position: 0, progress: 0, stage: 'x', outputs: [] });
+      },
+    });
+    await assert.rejects(client.watch('abc'), error => error instanceof ComputeError && error.status === status);
+    assert.equal(extraPolls, 0);
+  }
 
+  // Persistent outage rejects after the 2-minute default retry window.
   let downPolls = 0;
   const down = createComputeClient({
     baseUrl: 'https://server:8765',
@@ -375,9 +620,14 @@ test('watch fails immediately on non-transient poll errors and after the restart
       throw new TypeError('Failed to fetch');
     },
   });
-  await assert.rejects(
-    down.watch('abc', {}, { pollIntervalMs: 10, pollRetryMs: 60, pollBackoffMs: 15 }),
-    error => error instanceof TypeError,
-  );
-  assert.ok(downPolls >= 2);
+  const failing = down.watch('abc');
+  // Prevent unhandled rejection while advancing timers.
+  const settled = failing.then(() => null, error => error);
+  for (let elapsed = 0; elapsed < 125000; elapsed += 3000) {
+    t.mock.timers.tick(3000);
+    await flushMicrotasks();
+  }
+  const err = await settled;
+  assert.ok(err instanceof TypeError);
+  assert.ok(downPolls >= 40);
 });

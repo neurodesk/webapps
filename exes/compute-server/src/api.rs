@@ -508,15 +508,39 @@ async fn job_events(
                     yield Ok(sse_event(&event));
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    let Some((catch_up, fresh)) = state.store.resync(&id) else {
-                        break;
-                    };
-                    receiver = fresh;
-                    for event in catch_up {
-                        if matches!(event, Event::Done(_)) {
-                            finished = true;
+                    if let Some((catch_up, fresh)) = state.store.resync(&id) {
+                        receiver = fresh;
+                        for event in catch_up {
+                            if matches!(event, Event::Done(_)) {
+                                finished = true;
+                            }
+                            yield Ok(sse_event(&event));
                         }
-                        yield Ok(sse_event(&event));
+                    } else {
+                        // The job finished and was deleted before resync; drain
+                        // the old receiver without replaying buffered logs until
+                        // `done` or the channel closes.
+                        loop {
+                            match receiver.recv().await {
+                                Ok(Event::Log { .. }) => continue,
+                                Ok(event) => {
+                                    if matches!(event, Event::Done(_)) {
+                                        finished = true;
+                                    }
+                                    yield Ok(sse_event(&event));
+                                    if finished {
+                                        break;
+                                    }
+                                }
+                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                    continue
+                                }
+                                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                                    finished = true;
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -796,10 +820,19 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn lagging_sse_subscriber_resyncs_to_current_status_and_done_without_stale_backlog() {
+    struct LagHarness {
+        _dir: tempfile::TempDir,
+        store: Arc<JobStore>,
+        flood: Arc<Notify>,
+        flooded: Arc<Notify>,
+        finish: Arc<Notify>,
+        body: axum::body::BodyDataStream,
+        buffer: String,
+    }
+
+    async fn start_lag_harness(job_id: &str) -> LagHarness {
         let dir = tempfile::tempdir().unwrap();
-        let job_dir = dir.path().join("jobs/job1");
+        let job_dir = dir.path().join("jobs").join(job_id);
         std::fs::create_dir_all(job_dir.join("out")).unwrap();
         let started = Arc::new(Notify::new());
         let flood = Arc::new(Notify::new());
@@ -848,10 +881,10 @@ mod tests {
             .submit(
                 SubmissionIdentity {
                     owner,
-                    key: "k1".into(),
-                    fingerprint: "fp".into(),
+                    key: format!("key-{job_id}"),
+                    fingerprint: format!("fp-{job_id}"),
                 },
-                "job1".into(),
+                job_id.to_string(),
                 tools[0].clone(),
                 ValidatedJob {
                     tool: "nesvor".into(),
@@ -867,7 +900,7 @@ mod tests {
 
         let req = Request::builder()
             .method("GET")
-            .uri("/api/v1/jobs/job1/events")
+            .uri(format!("/api/v1/jobs/{job_id}/events"))
             .header("host", "127.0.0.1:8765")
             .header(AUTHORIZATION, format!("Bearer {token}"))
             .body(Body::empty())
@@ -876,35 +909,48 @@ mod tests {
         assert_eq!(res.status(), StatusCode::OK);
         let mut body = res.into_body().into_data_stream();
         let mut buffer = String::new();
-
-        // Read the initial status event, then stop reading while cancel + 5,000 lines overflow broadcast(4096).
         let (first_name, first_data) = read_sse_event(&mut body, &mut buffer).await.unwrap();
         assert_eq!(first_name, "status");
         assert_eq!(first_data["status"], "running");
+        LagHarness {
+            _dir: dir,
+            store,
+            flood,
+            flooded,
+            finish,
+            body,
+            buffer,
+        }
+    }
 
-        store.cancel("job1").unwrap();
-        flood.notify_one();
-        flooded.notified().await;
-        // Wait for consume_lines to record the final progress line before polling SSE again.
+    async fn wait_until(mut condition: impl FnMut() -> bool) {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         while tokio::time::Instant::now() < deadline {
-            if store.view("job1").unwrap().stage.as_deref() == Some("Motion correction") {
-                break;
+            if condition() {
+                return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+    }
+
+    #[tokio::test]
+    async fn lagging_sse_subscriber_resyncs_to_current_status_and_done_without_stale_backlog() {
+        let mut h = start_lag_harness("job1").await;
+        h.store.cancel("job1").unwrap();
+        h.flood.notify_one();
+        h.flooded.notified().await;
+        wait_until(|| h.store.view("job1").unwrap().stage.as_deref() == Some("Motion correction"))
+            .await;
         assert_eq!(
-            store.view("job1").unwrap().stage.as_deref(),
+            h.store.view("job1").unwrap().stage.as_deref(),
             Some("Motion correction")
         );
 
-        // Next events after lag must immediately resync `cancelling` status and current progress,
-        // NOT drop `cancelling` or force draining 4,000+ stale log lines.
         let mut seen_cancelling = false;
         let mut seen_progress = false;
         let mut logs_after_lag = 0usize;
         for _ in 0..10 {
-            let Some((name, data)) = read_sse_event(&mut body, &mut buffer).await else {
+            let Some((name, data)) = read_sse_event(&mut h.body, &mut h.buffer).await else {
                 break;
             };
             if name == "status" && data["status"] == "cancelling" {
@@ -927,115 +973,29 @@ mod tests {
             "lagging SSE subscriber missed latest progress (saw {logs_after_lag} stale logs)"
         );
 
-        finish.notify_one();
+        h.finish.notify_one();
         let mut done_status = None;
-        while let Some((name, data)) = read_sse_event(&mut body, &mut buffer).await {
+        while let Some((name, data)) = read_sse_event(&mut h.body, &mut h.buffer).await {
             if name == "done" {
                 done_status = data["status"].as_str().map(str::to_string);
                 break;
             }
         }
         assert_eq!(done_status.as_deref(), Some("cancelled"));
-        store.shutdown().await;
+        h.store.shutdown().await;
     }
 
     #[tokio::test]
     async fn lagging_sse_subscriber_receives_done_immediately_when_job_already_finished() {
-        let dir = tempfile::tempdir().unwrap();
-        let job_dir = dir.path().join("jobs/job2");
-        std::fs::create_dir_all(job_dir.join("out")).unwrap();
-        let started = Arc::new(Notify::new());
-        let flood = Arc::new(Notify::new());
-        let flooded = Arc::new(Notify::new());
-        let finish = Arc::new(Notify::new());
-        let runner = Arc::new(BurstRunner {
-            started: Arc::clone(&started),
-            flood: Arc::clone(&flood),
-            flooded: Arc::clone(&flooded),
-            finish: Arc::clone(&finish),
-        });
-        let tools = crate::tools::registry();
-        let store = JobStore::new(
-            runner,
-            tools.clone(),
-            StoreOptions {
-                simulated: true,
-                cpu: false,
-                gpu: Arc::default(),
-                retain: Duration::from_secs(3600),
-                parallel: 1,
-                data_dir: dir.path().to_path_buf(),
-                max_download_bytes: 1024,
-                profiles: Profiles::local(),
-            },
-        );
-        store.start(Duration::from_secs(60));
-        let config = Arc::new(ServeConfig::simulated(dir.path().to_path_buf(), "tok"));
-        let app = crate::server::app(config, Arc::clone(&store), tools.clone()).unwrap();
-        let pair_req = Request::builder()
-            .method("POST")
-            .uri("/api/v1/pair")
-            .header(CONTENT_TYPE, "application/json")
-            .header("host", "127.0.0.1:8765")
-            .body(Body::from(r#"{"code":"tok"}"#))
-            .unwrap();
-        let pair_res = app.clone().oneshot(pair_req).await.unwrap();
-        let pair_bytes = axum::body::to_bytes(pair_res.into_body(), 1024 * 1024)
-            .await
-            .unwrap();
-        let pair_json: Value = serde_json::from_slice(&pair_bytes).unwrap();
-        let token = pair_json["token"].as_str().unwrap().to_string();
-        let owner = pair_json["clientId"].as_str().unwrap().to_string();
-
-        store
-            .submit(
-                SubmissionIdentity {
-                    owner,
-                    key: "k2".into(),
-                    fingerprint: "fp2".into(),
-                },
-                "job2".into(),
-                tools[0].clone(),
-                ValidatedJob {
-                    tool: "nesvor".into(),
-                    command: "reconstruct".into(),
-                    inputs: JobInputs::Nesvor { stacks: vec![] },
-                    options: serde_json::Map::new(),
-                    warnings: vec![],
-                },
-                job_dir,
-            )
-            .unwrap();
-        started.notified().await;
-
-        let req = Request::builder()
-            .method("GET")
-            .uri("/api/v1/jobs/job2/events")
-            .header("host", "127.0.0.1:8765")
-            .header(AUTHORIZATION, format!("Bearer {token}"))
-            .body(Body::empty())
-            .unwrap();
-        let res = app.oneshot(req).await.unwrap();
-        let mut body = res.into_body().into_data_stream();
-        let mut buffer = String::new();
-        let (first_name, _) = read_sse_event(&mut body, &mut buffer).await.unwrap();
-        assert_eq!(first_name, "status");
-
-        // Overflow broadcast(4096) and finish the job completely before reading again.
-        flood.notify_one();
-        flooded.notified().await;
-        finish.notify_one();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-        while tokio::time::Instant::now() < deadline {
-            if store.view("job2").unwrap().status.is_finished() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(store.view("job2").unwrap().status.is_finished());
+        let mut h = start_lag_harness("job2").await;
+        h.flood.notify_one();
+        h.flooded.notified().await;
+        h.finish.notify_one();
+        wait_until(|| h.store.view("job2").unwrap().status.is_finished()).await;
+        assert!(h.store.view("job2").unwrap().status.is_finished());
 
         let mut events = Vec::new();
-        while let Some(event) = read_sse_event(&mut body, &mut buffer).await {
+        while let Some(event) = read_sse_event(&mut h.body, &mut h.buffer).await {
             events.push(event);
             if events.len() > 20 {
                 break;
@@ -1047,6 +1007,35 @@ mod tests {
             events.len()
         );
         assert_eq!(events.last().map(|(n, _)| n.as_str()), Some("done"));
-        store.shutdown().await;
+        h.store.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn lagging_sse_subscriber_still_receives_done_without_old_logs_if_job_was_deleted() {
+        let mut h = start_lag_harness("job3").await;
+        h.flood.notify_one();
+        h.flooded.notified().await;
+        h.finish.notify_one();
+        wait_until(|| h.store.view("job3").unwrap().status.is_finished()).await;
+        h.store.delete("job3").await.unwrap();
+        assert!(h.store.view("job3").is_none());
+
+        let mut events = Vec::new();
+        while let Some(event) = read_sse_event(&mut h.body, &mut h.buffer).await {
+            events.push(event);
+            if events.len() > 20 {
+                break;
+            }
+        }
+        assert!(
+            !events.iter().any(|(name, _)| name == "log"),
+            "deleted-job lag drain must skip old logs"
+        );
+        assert_eq!(
+            events.last().map(|(name, _)| name.as_str()),
+            Some("done"),
+            "deleted-job lag drain must still deliver done (got {events:?})"
+        );
+        h.store.shutdown().await;
     }
 }

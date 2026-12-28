@@ -88,6 +88,8 @@ const state = {
   selectedJob: null,
   jobSelection: null,
   following: null,
+  // Set when contact with the server is lost mid-run so Run stays disabled until rechecked.
+  jobStateUnknown: false,
   // Jobs a follower saw end: a project read from before that end still lists them as active.
   ended: new Set(),
   submitting: null,
@@ -537,7 +539,7 @@ function serverFits(serverInfo) {
 
 function stopFollowing() {
   state.following?.controller.abort();
-  updateState({ following: null, submitting: null, runSelection: null });
+  updateState({ following: null, submitting: null, runSelection: null, jobStateUnknown: false });
 }
 
 connection.addEventListener('nd-compute-change', ({ detail }) => {
@@ -660,7 +662,7 @@ function refreshProject() {
       for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
       for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
       if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
-      updateState({ project, valuesProject: project.id }, { preserveNotice: true });
+      updateState({ project, valuesProject: project.id, jobStateUnknown: false }, { preserveNotice: true });
       renderJobs();
       renderForm();
       followActiveJob();
@@ -1218,14 +1220,17 @@ function renderForm() {
 
 function syncControls() {
   const connected = Boolean(state.client);
-  const busy = Boolean(state.following || state.submitting || state.projectLoading);
+  const busy = Boolean(state.following || state.submitting || state.projectLoading || state.jobStateUnknown);
   $('projectSelect').disabled = !connected;
   $('projectName').disabled = !connected;
   $('createProject').disabled = !connected;
   $('deleteProject').disabled = !connected || !state.project || busy;
   $('deleteJob').disabled = busy;
   $('runButton').disabled = !connected || !state.project || busy;
-  $('runButton').title = !connected ? 'Connect to a compute server first' : !state.project ? 'Choose or create a project first' : busy ? 'Wait for the running job to end' : '';
+  $('runButton').title = !connected ? 'Connect to a compute server first'
+    : !state.project ? 'Choose or create a project first'
+      : state.jobStateUnknown ? 'Reconnect or reopen the project to check the running job'
+        : busy ? 'Wait for the running job to end' : '';
   document.querySelector('nd-example-selector')?.setDisabled(busy);
   syncStack();
   renderFormMessage();
@@ -1261,7 +1266,7 @@ function buildSpec() {
 
 $('runButton').addEventListener('click', async () => {
   // A second click while the spec or an MRC part uploads would submit another cluster job.
-  if (state.submitting || state.following) return;
+  if (state.submitting || state.following || state.jobStateUnknown) return;
   let request;
   try {
     request = buildSpec();
@@ -1353,8 +1358,8 @@ function queuedText(label, event, job) {
 async function follow(id, label, runSelection = {}) {
   const client = state.client;
   const controller = new AbortController();
-  const following = { id, controller, message: `${label}: queued`, cancellable: true, cancelling: false };
-  updateState({ following, submitting: null, runSelection, exampleActivity: null });
+  const following = { id, controller, message: `${label}: queued`, cancellable: true };
+  updateState({ following, submitting: null, runSelection, exampleActivity: null, jobStateUnknown: false });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   const watching = () => current() && state.following === following && !controller.signal.aborted;
   const selected = currentContext({ keys: ['jobSelection'] });
@@ -1365,11 +1370,8 @@ async function follow(id, label, runSelection = {}) {
       onStatus: event => {
         if (!watching()) return;
         if (event.status === 'cancelling') {
-          following.cancelling = true;
           following.cancellable = false;
           following.message = `${label}: cancelling…`;
-        } else if (following.cancelling) {
-          return;
         } else if (event.status === 'queued') following.message = queuedText(label, event);
         else if (event.status === 'running') following.message = `${label}: running`;
         updateState({}, { preserveNotice: true });
@@ -1377,7 +1379,7 @@ async function follow(id, label, runSelection = {}) {
       onProgress: event => {
         if (!watching()) return;
         following.fraction = event.fraction;
-        if (!following.cancelling) following.message = `${label}: ${event.stage}`;
+        if (following.cancellable) following.message = `${label}: ${event.stage}`;
         updateState({}, { preserveNotice: true });
       },
       onLog: event => { if (watching()) log.log(event.line, event.level); },
@@ -1395,15 +1397,19 @@ async function follow(id, label, runSelection = {}) {
     if (error instanceof ComputeError && error.job) {
       state.jobs.set(id, error.job);
       state.ended.add(id);
+      const cancelled = error.code === 'cancelled';
+      updateState({ following: null, notice: { message: cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, success: false, level: cancelled ? 'warning' : 'error' } });
+      log.log(cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, cancelled ? 'warning' : 'error');
+    } else {
+      const lostMessage = 'Lost contact with server; job may still be running. Reconnect or reopen the project.';
+      updateState({ following: null, jobStateUnknown: true, notice: { message: lostMessage, success: false, level: 'error' } });
+      log.log(`Lost contact while following ${label} (${error.message}). The job may still be running; reconnect or reopen the project to check its status.`, 'error');
     }
-    const cancelled = error instanceof ComputeError && error.code === 'cancelled';
-    updateState({ following: null, notice: { message: cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, success: false, level: cancelled ? 'warning' : 'error' } });
-    log.log(cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, cancelled ? 'warning' : 'error');
   } finally {
     if (state.following === following) updateState({ following: null }, { preserveNotice: true });
     syncControls();
   }
-  if (!current() || !state.project) return;
+  if (!current() || !state.project || state.jobStateUnknown) return;
   const refreshed = await refreshProject().catch(error => {
     if (current()) status(`Project refresh failed: ${error.message}`, 'error');
     return false;
@@ -1416,7 +1422,6 @@ $('cancelButton').addEventListener('click', async () => {
   const running = state.following;
   if (!running) return;
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection', 'following'], channel: 'cancel' });
-  running.cancelling = true;
   running.cancellable = false;
   running.message = 'Cancelling…';
   updateState({}, { preserveNotice: true });
@@ -1424,7 +1429,6 @@ $('cancelButton').addEventListener('click', async () => {
     await state.client.cancel(running.id);
   } catch (error) {
     if (!current()) return;
-    running.cancelling = false;
     running.message = `Cancel failed: ${error.message}`;
     running.cancellable = true;
     updateState({}, { preserveNotice: true });

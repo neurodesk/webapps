@@ -2765,11 +2765,6 @@ test("cancelling a job over a stalled SSE stream settles to cancelled without st
     },
     onCancel(_req, res) {
       status = "cancelling";
-      // Inject a late progress event on the SSE stream while cancelling; it must not replace Cancelling.
-      if (sseRes && !sseRes.writableEnded) {
-        sseRes.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.66, stage: "2D classification: iteration 132 of 200" })}\n\n`);
-      }
-      setTimeout(() => { status = "cancelled"; }, 120);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(job()));
     },
@@ -2789,6 +2784,16 @@ test("cancelling a job over a stalled SSE stream settles to cancelled without st
     await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
     await expect(page.locator("#cancelButton")).toBeVisible();
     await page.locator("#cancelButton").click();
+    await expect(page.locator("#statusText")).toContainText(/cancelling/i);
+    // Hold the final cancelled state while injecting a late SSE progress event and a log marker;
+    // late progress must leave the cancelling text intact.
+    sseRes.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.66, stage: "2D classification: iteration 132 of 200" })}\n\n`);
+    sseRes.write(`event: log\ndata: ${JSON.stringify({ line: "late-progress-marker", level: "info" })}\n\n`);
+    await expect(page.locator("#technicalLog")).toContainText("late-progress-marker");
+    await expect(page.locator("#statusText")).toContainText(/cancelling/i);
+    await expect(page.locator("#statusText")).not.toContainText("iteration 132");
+    // Now release the terminal cancelled state and confirm the check settles the job.
+    status = "cancelled";
     await expect(page.locator("#statusText")).toContainText("cancelled", { timeout: 10000 });
     await expect(page.locator("#cancelButton")).toBeHidden();
     await expect(page.locator("#jobList")).toContainText("Class2D/job001 · cancelled");
@@ -2800,6 +2805,7 @@ test("cancelling a job over a stalled SSE stream settles to cancelled without st
 test("a brief server restart during an active job resumes tracking without manual reconnect or failed refresh", async ({ page }) => {
   let status = "running";
   let downPolls = 0;
+  let sseRes = null;
   const job = () => ({
     id: "0".repeat(30) + "99",
     tool: "relion",
@@ -2822,14 +2828,10 @@ test("a brief server restart during an active job resumes tracking without manua
   const mock = await startStreamingMockServer({
     currentJob: job,
     onEvents(_req, res) {
+      sseRes = res;
       res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
       res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
       res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.65, stage: "2D classification: iteration 131 of 200" })}\n\n`);
-      // Simulate server stopping mid-job: close stream abruptly without done.
-      setTimeout(() => {
-        streamEnded = true;
-        res.socket.destroy();
-      }, 150);
     },
     onCancel(_req, res) {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -2860,10 +2862,107 @@ test("a brief server restart during an active job resumes tracking without manua
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(panel).toHaveAttribute("data-state", "simulated");
     await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+    // Simulate server stopping mid-job: close stream abruptly without done.
+    streamEnded = true;
+    sseRes.socket.destroy();
     await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished", { timeout: 15000 });
     await expect(page.locator("#statusText")).not.toContainText("Project refresh failed");
     await expect(page.locator("#jobList")).toContainText("Class2D/job001 · succeeded");
     expect(downPolls).toBe(3);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("losing contact past the retry window reports unknown job state, disables Run, and resumes when reopened", async ({ page }) => {
+  await page.clock.install();
+  let status = "running";
+  let serverDown = false;
+  let sseRes = null;
+  let eventConnections = 0;
+  let downPolls = 0;
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: status === "succeeded" ? 1 : 0.65,
+    stage: status === "succeeded" ? "Finished" : "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: status === "succeeded" ? [{ name: "Class2D/job001/run.out", bytes: 4, contentType: "text/plain", download: true }] : [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: job,
+    onEvents(_req, res) {
+      eventConnections += 1;
+      sseRes = res;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
+      res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.65, stage: "2D classification: iteration 131 of 200" })}\n\n`);
+      if (eventConnections >= 2) {
+        status = "succeeded";
+        res.write(`event: done\ndata: ${JSON.stringify(job())}\n\n`);
+        res.end();
+      }
+    },
+    onCancel(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(_req, res) {
+      if (serverDown) {
+        downPolls += 1;
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "runner-unavailable", message: "restarting" } }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+
+    // Server goes away for longer than the 2-minute retry window.
+    serverDown = true;
+    sseRes.socket.destroy();
+    await expect(page.locator("#technicalLog")).toContainText("Lost contact with compute server");
+
+    // Still retrying at 60 s (must not give up at the old 30 s mark).
+    await page.clock.fastForward(60000);
+    await expect.poll(() => downPolls).toBeGreaterThanOrEqual(2);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+
+    // Exhaust the 2-minute window; page must say contact was lost, not that the job failed,
+    // and must keep Run disabled until state is known again.
+    await page.clock.fastForward(65000);
+    await expect(page.locator("#statusText")).toContainText("Lost contact with server; job may still be running. Reconnect or reopen the project.");
+    await expect(page.locator("#statusText")).not.toContainText("failed");
+    await expect(page.locator("#runButton")).toBeDisabled();
+
+    // Server returns; reopening the project picks the active job back up and settles it.
+    serverDown = false;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished", { timeout: 10000 });
+    await expect(page.locator("#jobList")).toContainText("Class2D/job001 · succeeded");
+    await expect(page.locator("#runButton")).toBeEnabled();
   } finally {
     await mock.close();
   }

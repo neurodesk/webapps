@@ -100,6 +100,7 @@ export interface WatchOptions {
   pollIntervalMs?: number;
   pollRetryMs?: number;
   pollBackoffMs?: number;
+  requestTimeoutMs?: number;
 }
 
 export interface ComputeClientOptions { baseUrl: string; token?: string; fetch?: typeof fetch }

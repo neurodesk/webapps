@@ -209,6 +209,8 @@ refuses to pass the GPU to the container of an accepted `gpuRequired` job, the c
 
 `level` is `info`, `warning` or `error`. A comment line (`: keepalive`) is sent
 every 15 s. The stream closes after `done`. Reconnecting replays the state again.
+A subscriber that fell behind may receive current `status` and `progress` again
+and miss log lines in between.
 
 ### `GET /api/v1/jobs/{id}/outputs/{name}`
 
