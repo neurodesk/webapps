@@ -198,7 +198,7 @@ async fn startup_checks_info_and_refusals() {
     let error = harness.boot().await.err().unwrap().to_string();
     assert!(error.contains("--test-only refuses profile"), "{error}");
     assert!(
-        error.contains("slurm.json") && error.contains("delete it and rerun cryo-em"),
+        error.contains("slurm.json") && error.contains("edit ") && !error.contains("delete"),
         "{error}"
     );
     fake.mode("test_only_fail", None);
@@ -1183,7 +1183,8 @@ async fn check_slurm_reports_every_node_check() {
         refused.contains("sbatch refused the probe")
             && refused.contains("Invalid partition name specified")
             && refused.contains("slurm.json")
-            && refused.contains("delete it and rerun cryo-em"),
+            && refused.contains("edit ")
+            && !refused.contains("delete"),
         "unexpected refusal message: {refused}"
     );
 

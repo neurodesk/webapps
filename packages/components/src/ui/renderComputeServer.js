@@ -313,7 +313,7 @@ function renderSlurmServer({ app, installed, section, element, command }, doc) {
   details.append(element('p', 'A weak GLIBC_2.39 warning is nonfatal if startup continues. Check the next error.'));
   details.append(element('p', 'If Apptainer is missing on bunya5, use srun or an onBunya desktop as in step 1.'));
   details.append(element('p', 'Ctrl+C stops the server. Restart with the same data directory to follow Slurm jobs.'));
-  details.append(element('p', 'Edit ../data/slurm.json to change the account, partitions, resources or "userns": true, or delete it to write a new one. Then restart.'));
+  details.append(element('p', 'Edit ../data/slurm.json to change the account, partitions, resources or "userns": true, or rename it as a backup to write a new one. Then restart.'));
   details.append(element('p', 'Add --data-root facility=/path/to/movies to use your own data.'));
   details.append(element('p', 'The status bar × cancels a job. Its folder holds job.sbatch, run.out and run.err.'));
   details.append(element('p', 'After a crash, confirm the old server has stopped before removing a stale lock.'));

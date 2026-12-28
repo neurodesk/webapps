@@ -107,7 +107,7 @@ async fn test_profiles(
         slurm.test_only(&path, &dir).await.map_err(|error| {
             let where_to_fix = match &settings.config_path {
                 Some(path) => format!(
-                    "edit {} to fix its partition, account or resources, or delete it and rerun cryo-em to write a new one",
+                    "edit {} to fix its partition, account or resources",
                     path.display()
                 ),
                 None => "edit slurm.json to fix its partition, account or resources".to_string(),

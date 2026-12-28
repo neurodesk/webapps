@@ -164,9 +164,9 @@ pub async fn check(
         .sbatch(&script_path, &name, &job_dir, &env)
         .await
         .map_err(|error| match error {
-            SbatchError::Rejected(message) => format!(
-                "sbatch refused the probe: {message}; edit {config_ref} to fix the profile, or delete it and rerun cryo-em to write a new one"
-            ),
+            SbatchError::Rejected(message) => {
+                format!("sbatch refused the probe: {message}; edit {config_ref} to fix the profile")
+            }
             SbatchError::Unknown(message) => {
                 format!("unclear whether Slurm accepted the probe ({name}): {message}")
             }

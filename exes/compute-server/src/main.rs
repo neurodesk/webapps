@@ -977,52 +977,51 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         args.gpu_partition.is_some() || args.cpu_partition.is_some() || args.account.is_some();
     if config_path.exists() && site_flags {
         return Err(format!(
-            "{} already exists, so --account and the partition flags would be ignored; edit it, or delete it and rerun to write a new one",
+            "{} already exists, so --account and the partition flags would be ignored; edit it, or rename it as a backup and rerun to write a new one",
             config_path.display()
         ));
     }
     if config_path.exists() {
         println!(
-            "Using {} (edit it to change partitions or resources, or delete it to write a new one).",
+            "Using {} (edit it to change partitions or resources, or rename it as a backup to write a new one).",
             config_path.display()
         );
     } else {
         let apptainer = detect::which("apptainer")
             .ok_or("apptainer is not on PATH; load it (e.g. module load apptainer) and rerun")?;
-        let sinfo = detect::probe(
-            "sinfo",
-            &["-h", "-o", "%P %G %c %m"],
-            Duration::from_secs(60),
-        )
-        .await;
+        let sinfo = detect::probe("sinfo", &["-h", "-o", "%P %G"], Duration::from_secs(60)).await;
         if !sinfo.ok {
             return Err(format!(
                 "sinfo failed; run this on a host that submits Slurm jobs: {}",
                 sinfo.output
             ));
         }
-        let scontrol = detect::probe(
-            "scontrol",
-            &["show", "partition", "-o"],
-            Duration::from_secs(60),
-        )
-        .await;
-        let limits = if scontrol.ok {
-            quickstart::partition_limits(&scontrol.output)
+        let (scontrol_nodes, scontrol_parts) = tokio::join!(
+            detect::probe("scontrol", &["show", "node", "-o"], Duration::from_secs(60)),
+            detect::probe(
+                "scontrol",
+                &["show", "partition", "-o"],
+                Duration::from_secs(60)
+            ),
+        );
+        let nodes = if scontrol_nodes.ok {
+            quickstart::nodes(&scontrol_nodes.output)
+        } else {
+            Vec::new()
+        };
+        let limits = if scontrol_parts.ok {
+            quickstart::partition_limits(&scontrol_parts.output)
         } else {
             std::collections::BTreeMap::new()
         };
         let found = quickstart::partitions(&sinfo.output);
-        let gpu_partition = match (&args.gpu_partition, found.gpu.first()) {
-            (Some(partition), _) => partition.clone(),
-            (None, Some(partition)) => partition.clone(),
-            (None, None) => {
-                return Err("sinfo lists no partition with GPUs; pass --gpu-partition NAME".into())
-            }
-        };
+        let gpu_partition =
+            quickstart::choose_gpu_partition(&found, &nodes, args.gpu_partition.as_deref())?
+                .to_string();
         let cpu_partition = args.cpu_partition.clone().or_else(|| found.cpu.clone());
-        let cpu = quickstart::size_profile(&found, &limits, cpu_partition.as_deref(), false)?;
-        let gpu = quickstart::size_profile(&found, &limits, Some(&gpu_partition), true)?;
+        let cpu =
+            quickstart::size_profile(&found, &nodes, &limits, cpu_partition.as_deref(), false);
+        let gpu = quickstart::size_profile(&found, &nodes, &limits, Some(&gpu_partition), true);
         let userns = quickstart::env_userns(std::env::var("APPTAINER_USERNS").ok().as_deref());
         let image = data_dir
             .join("images")
@@ -1117,7 +1116,7 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         }
         if !passed {
             return Err(format!(
-                "the compute-node check failed; edit {} (partition, account, resources, or \"userns\": true) and rerun, or delete it and rerun to write a new one",
+                "the compute-node check failed; edit {} (partition, account, resources, or \"userns\": true) and rerun, or rename it as a backup and rerun to write a new one",
                 config_path.display()
             ));
         }
@@ -1143,7 +1142,16 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
     let next_steps = format!(
         "Next, on your own computer:\n  1. ssh -N -L {port}:127.0.0.1:{port} {user}@{host}\n  2. Open http://localhost:{port}/cryo-em/ and pair with the code above.\nKeep this running (inside tmux, detach with Ctrl+B then D).\n"
     );
-    serve(serve_args, Some(next_steps)).await
+    serve(serve_args, Some(next_steps)).await.map_err(|error| {
+        if error.contains("--test-only refuses profile") {
+            format!(
+                "{error}, or rename {} as a backup and rerun cryo-em to write a new one",
+                config_path.display()
+            )
+        } else {
+            error
+        }
+    })
 }
 
 /// The `serve` flags `cryo-em` starts with: single-owner Slurm on loopback HTTP.

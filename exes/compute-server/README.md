@@ -605,8 +605,9 @@ before the first start. It supplies the GPU QoS and GPU type in `slurm.json`.
 On other clusters you can add `--account NAME`, `--cpu-partition NAME` or
 `--gpu-partition NAME` when creating `slurm.json`. Omit those flags once
 the file exists; if a profile is refused or you want different partitions or
-resources, edit `<data-dir>/slurm.json` and rerun without them, or delete
-`<data-dir>/slurm.json` and rerun (with the flags you want) to write a new one.
+resources, edit `<data-dir>/slurm.json` and rerun without them, or rename
+`<data-dir>/slurm.json` as a backup and rerun (with the flags you want) to
+write a new one.
 
 ```sh
 ./neurodesk-compute cryo-em --data-dir ../data
@@ -616,17 +617,19 @@ Keep the terminal open. Every compute node needs read and write access to
 `../data`. The server uses the platform data directory if you omit
 `--data-dir`. On first start the server
 
-1. writes `slurm.json` once, from `sinfo -h -o "%P %G %c %m"` (plus any
-   `MaxMemPerNode`, `MaxMemPerCPU` or `MaxCPUsPerNode` limits from
-   `scontrol show partition -o`) and `apptainer` on `PATH`: a `cpu` profile
-   (up to 8 CPUs, 32G, 12 h) on the default partition without GPUs (or the
-   default partition when every partition reports GPUs) and a `gpu` profile
-   (1 GPU, up to 8 CPUs, 64G, 24 h) on the first partition with a `gpu` GRES,
-   capped to what the chosen partition offers (refusing a GPU partition with
-   fewer than 3 CPUs), with `"userns": true` when started with
-   `APPTAINER_USERNS=1`, and every RELION command's default
+1. writes `slurm.json` once, from `sinfo -h -o "%P %G"`,
+   `scontrol show node -o` (allocatable CPUs and `RealMemory - MemSpecLimit`
+   of the largest usable node, ignoring down/drained/failing nodes and keeping
+   busy ones), `scontrol show partition -o` (`MaxMemPerNode`, `MaxMemPerCPU`,
+   `MaxCPUsPerNode`), and `apptainer` on `PATH`: a `cpu` profile (up to 8 CPUs,
+   32G, 12 h) on the default partition without GPUs (or the default partition
+   when every partition reports GPUs) and a `gpu` profile (1 GPU, up to 8 CPUs,
+   64G, 24 h) on a GPU partition (preferring a non-default partition with a
+   usable GPU node when every partition reports GPUs), lowering the defaults
+   only when Slurm clearly reports less, with `"userns": true` when started
+   with `APPTAINER_USERNS=1`, and every RELION command's default
    (`src/runner/slurm/quickstart.rs`). Later starts keep the file, so edit it to
-   change partitions or resources, or delete it to write a new one;
+   change partitions or resources, or rename it as a backup to write a new one;
 2. fetches the RELION image into `images/` when the file `slurm.json` names is
    missing, and the tutorial into `examples/` (about 17 GB combined);
 3. runs `check-slurm` on both profiles whenever `slurm.json` differs from the

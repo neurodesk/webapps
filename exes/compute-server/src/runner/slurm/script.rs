@@ -229,43 +229,6 @@ run mpirun --bind-to none -np 5 'relion_refine_mpi' '--o' 'Refine3D/job007/run' 
 run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
 "#;
 
-    const GOLDEN_USERNS: &str = r#"#!/bin/bash
-#SBATCH --job-name=nd-0123
-#SBATCH --output=/home/u/nd/projects/p1/Refine3D/job007/run.out
-#SBATCH --error=/home/u/nd/projects/p1/Refine3D/job007/run.err
-#SBATCH --no-requeue
-#SBATCH --nodes=1
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=24
-#SBATCH --partition=gpu
-#SBATCH --account=lab
-#SBATCH --gres=gpu:4
-#SBATCH --mem=128G
-#SBATCH --time=24:00:00
-set -euo pipefail
-scratch_base="${TMPDIR:?node scratch \$TMPDIR is unset}"
-mkdir -p -- "$scratch_base"
-scratch=$(umask 077 && mktemp -d "$scratch_base"/'nd-0123.XXXXXX')
-cleanup() {
-  rm -rf -- "$scratch" 2>/dev/null || {
-    find "$scratch" -type d -exec chmod u+rwx {} + 2>/dev/null || true
-    rm -rf -- "$scratch"
-  }
-}
-trap cleanup EXIT
-keep=()
-for name in PATH HOME USER LANG CUDA_VISIBLE_DEVICES; do
-  if [ -n "${!name+set}" ]; then keep+=("$name=${!name}"); fi
-done
-gpu_env=()
-if [ -n "${CUDA_VISIBLE_DEVICES+set}" ]; then gpu_env=(--env "CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"); fi
-run() {
-  env -i "${keep[@]}" APPTAINER_TMPDIR="$scratch" '/usr/bin/apptainer' exec --containall --no-mount hostfs,bind-paths --workdir "$scratch" --userns --nv --bind '/home/u/nd/projects/p1:/project:rw' --bind '/scratch/cryoem:/data/facility:ro' --pwd /project ${gpu_env[@]+"${gpu_env[@]}"} '/shared/relion_5.1.1.sif' "$@"
-}
-run mpirun --bind-to none -np 5 'relion_refine_mpi' '--o' 'Refine3D/job007/run' '--sym' 'C1' '--title' 'it'\''s a "map"; $(rm -rf /)'
-run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
-"#;
-
     #[test]
     fn renders_the_golden_script() {
         let roots = vec![DataRoot {
@@ -323,7 +286,13 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
             scratch: &Scratch::Variable("TMPDIR".into()),
             steps: &steps,
         });
-        assert_eq!(text_userns, GOLDEN_USERNS);
+        assert_eq!(
+            text_userns,
+            GOLDEN.replace(
+                "--workdir \"$scratch\" --nv",
+                "--workdir \"$scratch\" --userns --nv"
+            )
+        );
     }
 
     #[test]

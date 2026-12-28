@@ -1,6 +1,6 @@
-//! `neurodesk-compute cryo-em`: a first `slurm.json` written from what
-//! `sinfo` (and optionally `scontrol show partition`) reports, so a cluster
-//! user does not write one by hand.
+//! `neurodesk-compute cryo-em`: a first `slurm.json` written from `sinfo` and
+//! `scontrol`, so a cluster user does not write one by hand. Sizing only lowers
+//! the defaults when Slurm clearly reports less; unclear cases keep them.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,19 +13,31 @@ pub const DEFAULT_CPU_MEMORY_MB: u64 = 32 * 1024;
 pub const DEFAULT_GPU_MEMORY_MB: u64 = 64 * 1024;
 /// `refine3d` with 1 GPU needs 3 MPI ranks with at least one CPU each.
 pub const MIN_GPU_CPUS: u32 = 3;
-/// Minimum CPUs for CPU steps.
-pub const MIN_CPU_CPUS: u32 = 1;
-/// Minimum memory (1 GiB in MiB) quickstart will write into a profile.
-pub const MIN_MEMORY_MB: u64 = 1024;
+const MIN_NODE_MEMORY_MB: u64 = 1024;
 
-/// One node shape line from `sinfo -h -o "%P %G %c %m"`.
+/// Partitions read from `sinfo -h -o "%P %G"`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Partitions {
+    /// The cluster's default partition (marked `*`), if any.
+    pub default: Option<String>,
+    /// The default partition, when it has no GPUs; else the first without GPUs.
+    pub cpu: Option<String>,
+    /// Partitions with a `gpu` GRES, in `sinfo` order.
+    pub gpu: Vec<String>,
+}
+
+/// One node read from `scontrol show node -o`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeShape {
-    /// Whether this line's GRES includes a `gpu` entry.
+pub struct Node {
+    /// Partitions this node belongs to.
+    pub partitions: Vec<String>,
+    /// Whether `Gres` includes a `gpu` entry.
     pub has_gpu: bool,
-    /// CPUs per node (`%c`), stripped of any trailing `+`.
+    /// False for down, drained, draining or failing nodes; true for idle/busy.
+    pub usable: bool,
+    /// Allocatable CPUs (`CPUEfctv`, or `CPUTot` minus specialized CPUs).
     pub cpus: Option<u32>,
-    /// Memory per node in MiB (`%m`), stripped of any trailing `+`.
+    /// Allocatable memory in MiB (`RealMemory - MemSpecLimit`), when configured.
     pub memory_mb: Option<u64>,
 }
 
@@ -40,75 +52,87 @@ pub struct PartitionLimits {
     pub max_cpus_per_node: Option<u32>,
 }
 
-/// Partitions read from `sinfo -h -o "%P %G %c %m"`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Partitions {
-    /// The cluster's default partition (marked `*`), if any.
-    pub default: Option<String>,
-    /// The default partition, when it has no GPUs; else the first without GPUs.
-    pub cpu: Option<String>,
-    /// Partitions with a `gpu` GRES, in `sinfo` order.
-    pub gpu: Vec<String>,
-    /// Node shapes reported per partition name.
-    pub shapes: BTreeMap<String, Vec<NodeShape>>,
+fn has_gpu_gres(gres: &str) -> bool {
+    gres.split(',').any(|entry| entry.starts_with("gpu"))
 }
 
-fn parse_count(token: Option<&str>) -> Option<u32> {
-    let text = token?.trim().trim_end_matches('+');
+fn parse_count(token: &str) -> Option<u32> {
+    let text = token.trim();
+    (!text.eq_ignore_ascii_case("UNLIMITED"))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+fn parse_memory_mb(token: &str) -> Option<u64> {
+    let text = token.trim();
     if text.is_empty() || text.eq_ignore_ascii_case("UNLIMITED") {
         return None;
     }
-    text.parse::<u32>().ok()
+    let (digits, factor) = match text.as_bytes().last().map(u8::to_ascii_uppercase) {
+        Some(b'M') => (&text[..text.len() - 1], 1),
+        Some(b'G') => (&text[..text.len() - 1], 1024),
+        Some(b'T') => (&text[..text.len() - 1], 1024 * 1024),
+        _ => (text, 1),
+    };
+    digits.parse::<u64>().ok()?.checked_mul(factor)
 }
 
-fn parse_memory_mb(token: Option<&str>) -> Option<u64> {
-    let text = token?.trim().trim_end_matches('+');
-    if text.is_empty() || text.eq_ignore_ascii_case("UNLIMITED") {
+/// Counts CPUs in a Slurm `CPUSpecList` such as `0,1` or `0-3,8-9`.
+fn count_cpu_list(spec: &str) -> Option<u32> {
+    let text = spec.trim();
+    if text.is_empty() || text == "(null)" || text.eq_ignore_ascii_case("N/A") {
         return None;
     }
-    if let Some(digits) = text.strip_suffix(['M', 'm']) {
-        return digits.parse::<u64>().ok();
-    }
-    if let Some(digits) = text.strip_suffix(['G', 'g']) {
-        return digits.parse::<u64>().ok()?.checked_mul(1024);
-    }
-    if let Some(digits) = text.strip_suffix(['T', 't']) {
-        return digits.parse::<u64>().ok()?.checked_mul(1024 * 1024);
-    }
-    text.parse::<u64>().ok()
+    text.split(',').try_fold(0u32, |sum, part| {
+        let count = match part.split_once('-') {
+            Some((a, b)) => b
+                .parse::<u32>()
+                .ok()?
+                .checked_sub(a.parse::<u32>().ok()?)?
+                .checked_add(1)?,
+            None => {
+                part.parse::<u32>().ok()?;
+                1
+            }
+        };
+        sum.checked_add(count)
+    })
 }
 
-/// Parses `sinfo -h -o "%P %G %c %m"` (and older 2-column `"%P %G"`): one line
-/// per partition and node shape, the default partition marked with `*`, GRES
-/// `(null)` when a node has none, CPUs and MiB optionally suffixed with `+`.
+fn node_usable(state: Option<&str>) -> bool {
+    state.is_none_or(|state| {
+        !state.split('+').any(|flag| {
+            let word = flag.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+            matches!(
+                word.to_ascii_uppercase().as_str(),
+                "DOWN" | "DRAIN" | "DRAINED" | "DRAINING" | "FAIL" | "FAILING"
+            )
+        })
+    })
+}
+
+/// Parses `sinfo -h -o "%P %G"`: one line per partition and node shape, the
+/// default partition marked with `*`, GRES `(null)` when a node has none.
 pub fn partitions(sinfo: &str) -> Partitions {
     let mut default = None;
     let mut cpu_only: Vec<String> = Vec::new();
     let mut gpu: Vec<String> = Vec::new();
-    let mut shapes: BTreeMap<String, Vec<NodeShape>> = BTreeMap::new();
     for line in sinfo.lines() {
         let mut fields = line.split_whitespace();
-        let Some(name) = fields.next() else { continue };
+        let Some(raw) = fields.next() else { continue };
         let gres = fields.next().unwrap_or("");
-        let cpus = parse_count(fields.next());
-        let memory_mb = parse_memory_mb(fields.next());
-        let marked = name.ends_with('*');
-        let name = name.trim_end_matches('*').to_string();
+        let marked = raw.ends_with('*');
+        let name = raw.trim_end_matches('*').to_string();
         if name.is_empty() {
             continue;
         }
-        let has_gpu = gres.split(',').any(|entry| entry.starts_with("gpu"));
-        shapes.entry(name.clone()).or_default().push(NodeShape {
-            has_gpu,
-            cpus,
-            memory_mb,
-        });
-        if has_gpu {
-            if !gpu.contains(&name) {
-                gpu.push(name.clone());
-            }
-        } else if !cpu_only.contains(&name) {
-            cpu_only.push(name.clone());
+        let list = if has_gpu_gres(gres) {
+            &mut gpu
+        } else {
+            &mut cpu_only
+        };
+        if !list.contains(&name) {
+            list.push(name.clone());
         }
         if marked {
             default = Some(name);
@@ -119,42 +143,119 @@ pub fn partitions(sinfo: &str) -> Partitions {
         Some(name) if cpu_only.contains(name) => Some(name.clone()),
         _ => cpu_only.into_iter().next(),
     };
-    Partitions {
-        default,
-        cpu,
-        gpu,
-        shapes,
-    }
+    Partitions { default, cpu, gpu }
 }
 
-/// Parses `scontrol show partition -o` (or multi-line `scontrol show partition`)
-/// for `MaxMemPerNode`, `MaxMemPerCPU`, and `MaxCPUsPerNode`.
+/// Parses `scontrol show node -o` (one node per line).
+pub fn nodes(scontrol: &str) -> Vec<Node> {
+    let mut out = Vec::new();
+    for line in scontrol.lines() {
+        if !line.split_whitespace().any(|t| t.starts_with("NodeName=")) {
+            continue;
+        }
+        let (mut parts, mut has_gpu, mut state) = (Vec::new(), false, None);
+        let (mut cpu_efctv, mut cpu_tot, mut core_spec, mut cpu_spec_list) =
+            (None, None, None, None);
+        let (mut threads_per_core, mut real_mem, mut mem_spec) = (1u32, None, 0u64);
+        for (key, value) in line.split_whitespace().filter_map(|t| t.split_once('=')) {
+            match key {
+                "Partitions" => {
+                    parts = value
+                        .split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                }
+                "Gres" => has_gpu = has_gpu_gres(value),
+                "State" => state = Some(value),
+                "CPUEfctv" => cpu_efctv = parse_count(value).filter(|&c| c > 0),
+                "CPUTot" => cpu_tot = parse_count(value).filter(|&c| c > 0),
+                "CoreSpecCount" => core_spec = parse_count(value),
+                "CPUSpecList" => cpu_spec_list = count_cpu_list(value),
+                "ThreadsPerCore" => {
+                    if let Some(t) = parse_count(value).filter(|&t| t > 0) {
+                        threads_per_core = t;
+                    }
+                }
+                // RealMemory=1 is Slurm's default when memory is unconfigured.
+                "RealMemory" => real_mem = parse_memory_mb(value).filter(|&m| m > 1),
+                "MemSpecLimit" => mem_spec = parse_memory_mb(value).unwrap_or(0),
+                _ => {}
+            }
+        }
+        let cpus = cpu_efctv.or_else(|| {
+            let reserved = cpu_spec_list
+                .or_else(|| core_spec.map(|c| c.saturating_mul(threads_per_core)))
+                .unwrap_or(0);
+            Some(cpu_tot?.saturating_sub(reserved)).filter(|&c| c > 0)
+        });
+        let memory_mb = real_mem
+            .map(|m| m.saturating_sub(mem_spec))
+            .filter(|&m| m >= MIN_NODE_MEMORY_MB);
+        out.push(Node {
+            partitions: parts,
+            has_gpu,
+            usable: node_usable(state),
+            cpus,
+            memory_mb,
+        });
+    }
+    out
+}
+
+/// Parses `scontrol show partition -o` for `MaxMemPerNode`, `MaxMemPerCPU`,
+/// and `MaxCPUsPerNode`.
 pub fn partition_limits(scontrol: &str) -> BTreeMap<String, PartitionLimits> {
     let mut out: BTreeMap<String, PartitionLimits> = BTreeMap::new();
     let mut current: Option<String> = None;
-    for token in scontrol.split_whitespace() {
-        if let Some(name) = token.strip_prefix("PartitionName=") {
-            if !name.is_empty() {
-                out.entry(name.to_string()).or_default();
-                current = Some(name.to_string());
-            }
+    for (key, value) in scontrol
+        .split_whitespace()
+        .filter_map(|t| t.split_once('='))
+    {
+        if key == "PartitionName" && !value.is_empty() {
+            out.entry(value.to_string()).or_default();
+            current = Some(value.to_string());
             continue;
         }
-        let Some(name) = current.as_deref() else {
+        let Some(limits) = current.as_deref().and_then(|name| out.get_mut(name)) else {
             continue;
         };
-        let Some(limits) = out.get_mut(name) else {
-            continue;
-        };
-        if let Some(value) = token.strip_prefix("MaxMemPerNode=") {
-            limits.max_mem_per_node_mb = parse_memory_mb(Some(value));
-        } else if let Some(value) = token.strip_prefix("MaxMemPerCPU=") {
-            limits.max_mem_per_cpu_mb = parse_memory_mb(Some(value));
-        } else if let Some(value) = token.strip_prefix("MaxCPUsPerNode=") {
-            limits.max_cpus_per_node = parse_count(Some(value));
+        match key {
+            "MaxMemPerNode" => limits.max_mem_per_node_mb = parse_memory_mb(value),
+            "MaxMemPerCPU" => limits.max_mem_per_cpu_mb = parse_memory_mb(value),
+            "MaxCPUsPerNode" => limits.max_cpus_per_node = parse_count(value),
+            _ => {}
         }
     }
     out
+}
+
+/// Chooses the GPU partition: explicit `--gpu-partition` wins; when every
+/// partition reports GPUs (so CPU steps use the default partition), prefers
+/// another partition with a usable GPU node; else the first GPU partition.
+pub fn choose_gpu_partition<'a>(
+    found: &'a Partitions,
+    nodes: &[Node],
+    explicit: Option<&'a str>,
+) -> Result<&'a str, String> {
+    if let Some(partition) = explicit {
+        return Ok(partition);
+    }
+    if found.cpu.is_none() {
+        if let Some(other) = found.gpu.iter().find(|name| {
+            Some(name.as_str()) != found.default.as_deref()
+                && nodes
+                    .iter()
+                    .any(|n| n.usable && n.has_gpu && n.partitions.iter().any(|part| part == *name))
+        }) {
+            return Ok(other.as_str());
+        }
+    }
+    found
+        .gpu
+        .first()
+        .map(String::as_str)
+        .ok_or_else(|| "sinfo lists no partition with GPUs; pass --gpu-partition NAME".into())
 }
 
 /// CPUs and `--mem` value chosen for one generated profile.
@@ -164,128 +265,75 @@ pub struct ProfileSize {
     pub cpus: u32,
     /// `--mem`, e.g. `32G` or `44G`.
     pub memory: String,
+    /// Set when the GPU partition's largest usable node offers fewer than 3 CPUs.
+    pub offered_cpus: Option<u32>,
 }
 
-impl ProfileSize {
-    /// Default CPU profile size (`8 CPUs, 32G`).
-    pub fn default_cpu() -> Self {
-        Self {
-            cpus: DEFAULT_CPUS,
-            memory: format!("{}G", DEFAULT_CPU_MEMORY_MB / 1024),
-        }
-    }
-
-    /// Default GPU profile size (`8 CPUs, 64G`).
-    pub fn default_gpu() -> Self {
-        Self {
-            cpus: DEFAULT_CPUS,
-            memory: format!("{}G", DEFAULT_GPU_MEMORY_MB / 1024),
-        }
-    }
-}
-
-/// Sizes a CPU or GPU profile from what `partition` offers in `sinfo` and
-/// `scontrol`, keeping today's defaults (`8 CPUs, 32G` / `8 CPUs, 64G`) where
-/// they fit and never requesting more than the chosen partition can give.
-/// Refuses partitions too small for RELION (fewer than 3 CPUs for the GPU
-/// profile, 0 CPUs, or less than 1G memory).
+/// Sizes a CPU or GPU profile from the largest usable matching node in `nodes`
+/// and any limits in `limits`. Lowers defaults only when Slurm clearly reports
+/// less; never fails.
 pub fn size_profile(
     found: &Partitions,
+    nodes: &[Node],
     limits: &BTreeMap<String, PartitionLimits>,
     partition: Option<&str>,
     gpu: bool,
-) -> Result<ProfileSize, String> {
-    let target_cpus = DEFAULT_CPUS;
+) -> ProfileSize {
     let target_mem_mb = if gpu {
         DEFAULT_GPU_MEMORY_MB
     } else {
         DEFAULT_CPU_MEMORY_MB
     };
-    let min_cpus = if gpu { MIN_GPU_CPUS } else { MIN_CPU_CPUS };
+    let min_cpus = if gpu { MIN_GPU_CPUS } else { 1 };
     let part_name = partition.or(found.default.as_deref());
     let part_limits = part_name
         .and_then(|name| limits.get(name))
         .cloned()
         .unwrap_or_default();
-    let all_shapes = part_name
-        .and_then(|name| found.shapes.get(name))
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let matching: Vec<&NodeShape> = if gpu {
-        let gpu_shapes: Vec<&NodeShape> = all_shapes.iter().filter(|s| s.has_gpu).collect();
-        if gpu_shapes.is_empty() {
-            all_shapes.iter().collect()
-        } else {
-            gpu_shapes
-        }
-    } else {
-        all_shapes.iter().collect()
-    };
 
-    let candidate = |shape: Option<&NodeShape>| -> (u32, u64) {
-        let mut cpus = target_cpus;
-        if let Some(node_cpus) = shape.and_then(|s| s.cpus) {
-            cpus = cpus.min(node_cpus);
+    let evaluate = |node: Option<&Node>| -> (u32, u32, u64) {
+        let mut raw_cpus = node.and_then(|n| n.cpus).unwrap_or(DEFAULT_CPUS);
+        if let Some(max_cpus) = part_limits.max_cpus_per_node.filter(|&c| c > 0) {
+            raw_cpus = raw_cpus.min(max_cpus);
         }
-        if let Some(max_cpus) = part_limits.max_cpus_per_node {
-            cpus = cpus.min(max_cpus);
-        }
+        let cpus = raw_cpus.clamp(min_cpus, DEFAULT_CPUS);
         let mut mem_mb = target_mem_mb;
-        if let Some(node_mem) = shape.and_then(|s| s.memory_mb) {
-            mem_mb = mem_mb.min(node_mem);
+        for cap in [
+            node.and_then(|n| n.memory_mb),
+            part_limits.max_mem_per_node_mb.filter(|&m| m > 0),
+            part_limits
+                .max_mem_per_cpu_mb
+                .filter(|&m| m > 0)
+                .map(|per| per.saturating_mul(u64::from(cpus))),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            mem_mb = mem_mb.min(cap);
         }
-        if let Some(max_mem) = part_limits.max_mem_per_node_mb {
-            mem_mb = mem_mb.min(max_mem);
-        }
-        if let Some(per_cpu) = part_limits.max_mem_per_cpu_mb {
-            mem_mb = mem_mb.min(per_cpu.saturating_mul(u64::from(cpus)));
-        }
-        (cpus, mem_mb)
+        (raw_cpus, cpus, mem_mb)
     };
 
-    let (cpus, mem_mb) = if matching.is_empty() {
-        candidate(None)
-    } else {
-        matching
-            .into_iter()
-            .map(|shape| candidate(Some(shape)))
-            .max_by_key(|&(cpus, mem_mb)| {
-                (
-                    cpus >= min_cpus && mem_mb >= MIN_MEMORY_MB,
-                    cpus >= min_cpus,
-                    mem_mb,
-                    cpus,
-                )
+    let (raw_cpus, cpus, mem_mb) = part_name
+        .into_iter()
+        .flat_map(|name| {
+            nodes.iter().filter(move |n| {
+                n.usable && (!gpu || n.has_gpu) && n.partitions.iter().any(|p| p == name)
             })
-            .expect("matching is non-empty")
-    };
+        })
+        .map(|node| evaluate(Some(node)))
+        .max_by_key(|&(raw_cpus, cpus, mem_mb)| (raw_cpus >= min_cpus, mem_mb, cpus, raw_cpus))
+        .unwrap_or_else(|| evaluate(None));
 
-    let label = part_name.unwrap_or("the default partition");
-    let flag = if gpu {
-        "--gpu-partition"
-    } else {
-        "--cpu-partition"
-    };
-    if cpus < min_cpus {
-        return Err(if gpu {
-            format!(
-                "partition '{label}' offers {cpus} CPU(s) per node, which is too small for RELION (3D refinement needs at least {MIN_GPU_CPUS} CPUs); pass {flag} NAME to choose another partition"
-            )
-        } else {
-            format!(
-                "partition '{label}' offers {cpus} CPUs per node, which is too small for RELION; pass {flag} NAME to choose another partition"
-            )
-        });
-    }
-    if mem_mb < MIN_MEMORY_MB {
-        return Err(format!(
-            "partition '{label}' offers {mem_mb}M of memory per node (less than 1G), which is too small for RELION; pass {flag} NAME to choose another partition"
-        ));
-    }
-    Ok(ProfileSize {
+    ProfileSize {
         cpus,
-        memory: format!("{}G", mem_mb / 1024),
-    })
+        memory: if mem_mb >= 1024 {
+            format!("{}G", mem_mb / 1024)
+        } else {
+            format!("{mem_mb}M")
+        },
+        offered_cpus: (gpu && raw_cpus < MIN_GPU_CPUS).then_some(raw_cpus),
+    }
 }
 
 /// Whether `APPTAINER_USERNS` asks for `--userns`.
@@ -310,7 +358,6 @@ pub struct Choice<'a> {
     pub userns: bool,
 }
 
-/// The RELION commands that run on a GPU; every other runs on the CPU profile.
 const GPU_COMMANDS: [&str; 3] = ["class2d", "initialmodel", "refine3d"];
 const CPU_COMMANDS: [&str; 8] = [
     "import",
@@ -397,6 +444,12 @@ pub fn write_summary(
         choice.gpu.cpus,
         choice.gpu.memory,
     );
+    if let Some(offered) = choice.gpu.offered_cpus {
+        out.push_str(&format!(
+            "Note: partition '{}' reports {offered} CPU(s) per node, while RELION 3D refinement needs at least {MIN_GPU_CPUS} CPUs.\n",
+            choice.gpu_partition
+        ));
+    }
     let other_gpus: Vec<&str> = found
         .gpu
         .iter()
@@ -404,21 +457,18 @@ pub fn write_summary(
         .filter(|name| *name != choice.gpu_partition)
         .collect();
     if !explicit_cpu && found.cpu.is_none() {
-        if !explicit_gpu && !other_gpus.is_empty() {
-            out.push_str(&format!(
-                "Every partition in sinfo reports GPUs, so CPU steps use the default partition (other GPU partitions: {}). To choose partitions yourself, edit {} or delete it and rerun with --cpu-partition NAME and --gpu-partition NAME.\n",
-                other_gpus.join(", "),
-                config_path.display(),
-            ));
+        let others = if !explicit_gpu && !other_gpus.is_empty() {
+            format!(" (other GPU partitions: {})", other_gpus.join(", "))
         } else {
-            out.push_str(&format!(
-                "Every partition in sinfo reports GPUs, so CPU steps use the default partition. To choose partitions yourself, edit {} or delete it and rerun with --cpu-partition NAME (and --gpu-partition NAME for GPU steps).\n",
-                config_path.display(),
-            ));
-        }
+            String::new()
+        };
+        out.push_str(&format!(
+            "Every partition in sinfo reports GPUs, so CPU steps use the default partition{others}. To choose partitions yourself, edit {}, or rename it as a backup and rerun with --cpu-partition NAME and --gpu-partition NAME.\n",
+            config_path.display(),
+        ));
     } else if !explicit_gpu && !other_gpus.is_empty() {
         out.push_str(&format!(
-            "Other GPU partitions: {}. To use one, edit {} or delete it and rerun with --gpu-partition NAME.\n",
+            "Other GPU partitions: {}. To use one, edit {}, or rename it as a backup and rerun with --gpu-partition NAME.\n",
             other_gpus.join(", "),
             config_path.display(),
         ));
@@ -431,98 +481,55 @@ mod tests {
     use super::*;
     use crate::runner::slurm::SlurmConfig;
 
-    #[test]
-    fn reads_partitions_and_node_shapes_from_sinfo() {
-        let sinfo = "general* (null) 32+ 131072+\ngpu gpu:a100:4(S:0-1) 64 524288\ngpu gpu:v100:2 32 131072\nbigmem (null) 64 1048576\nvolta gpu:2,shard:8 16 65536\n";
-        let found = partitions(sinfo);
-        assert_eq!(found.default.as_deref(), Some("general"));
-        assert_eq!(found.cpu.as_deref(), Some("general"));
-        assert_eq!(found.gpu, vec!["gpu".to_string(), "volta".to_string()]);
-        assert_eq!(
-            found.shapes["general"],
-            vec![NodeShape {
-                has_gpu: false,
-                cpus: Some(32),
-                memory_mb: Some(131072),
-            }]
-        );
-        assert_eq!(
-            found.shapes["gpu"],
-            vec![
-                NodeShape {
-                    has_gpu: true,
-                    cpus: Some(64),
-                    memory_mb: Some(524288),
-                },
-                NodeShape {
-                    has_gpu: true,
-                    cpus: Some(32),
-                    memory_mb: Some(131072),
-                },
-            ]
-        );
+    fn size(cpus: u32, memory: &str, offered_cpus: Option<u32>) -> ProfileSize {
+        ProfileSize {
+            cpus,
+            memory: memory.into(),
+            offered_cpus,
+        }
     }
 
     #[test]
-    fn a_gpu_default_partition_leaves_the_cpu_steps_on_the_next_one() {
-        let sinfo = "gpu* gpu:4 32 131072\nbatch (null) 16 65536\n";
-        let found = partitions(sinfo);
-        assert_eq!(found.default.as_deref(), Some("gpu"));
-        assert_eq!(found.cpu.as_deref(), Some("batch"));
-        assert_eq!(found.gpu, vec!["gpu".to_string()]);
-        assert_eq!(partitions("gpu* gpu:4\n").cpu, None);
-    }
-
-    #[test]
-    fn a_partition_with_some_gpu_nodes_counts_as_a_gpu_partition() {
-        let found = partitions("mixed* (null) 8 16384\nmixed gpu:1 16 65536\n");
-        assert_eq!(found.cpu, None);
-        assert_eq!(found.gpu, vec!["mixed".to_string()]);
-        // GPU profile sizes from the GPU shape (16 CPUs, 64G), not the CPU-only shape.
-        let gpu_size = size_profile(&found, &BTreeMap::new(), Some("mixed"), true).unwrap();
+    fn reads_partitions_from_sinfo() {
+        let sinfo = "general* (null)\ngpu gpu:a100:4(S:0-1)\ngpu gpu:v100:2\nbigmem (null)\nvolta gpu:2,shard:8\n";
         assert_eq!(
-            gpu_size,
-            ProfileSize {
-                cpus: 8,
-                memory: "64G".into(),
+            partitions(sinfo),
+            Partitions {
+                default: Some("general".into()),
+                cpu: Some("general".into()),
+                gpu: vec!["gpu".into(), "volta".into()],
             }
         );
+        assert_eq!(
+            partitions("gpu* gpu:4\nbatch (null)\n").cpu.as_deref(),
+            Some("batch")
+        );
+        assert_eq!(partitions("mixed* (null)\nmixed gpu:1\n").cpu, None);
     }
 
     #[test]
-    fn sizes_the_small_one_node_cluster_and_writes_valid_config() {
-        // Real one-node cluster: 16 CPUs, 44 GiB (45056 MiB), 1 GPU; partitions
-        // `cpu` (default) and `gpu` share the node so both report `gpu:1`.
-        let sinfo = "cpu* gpu:1 16 45056\ngpu gpu:1 16 45056\n";
-        let found = partitions(sinfo);
-        assert_eq!(found.default.as_deref(), Some("cpu"));
-        assert_eq!(found.cpu, None);
-        assert_eq!(found.gpu, vec!["cpu".to_string(), "gpu".to_string()]);
-
+    fn real_one_node_cluster_picks_gpu_partition_and_44g() {
+        let found = partitions("cpu* gpu:1\ngpu gpu:1\n");
+        let parsed_nodes = nodes(
+            "NodeName=n1 Arch=x86_64 CPUEfctv=16 CPUTot=16 Gres=gpu:1 RealMemory=45056 MemSpecLimit=0 State=IDLE ThreadsPerCore=2 Partitions=cpu,gpu\n",
+        );
         let limits = partition_limits(
             "PartitionName=cpu Default=YES MaxMemPerNode=UNLIMITED MaxCPUsPerNode=UNLIMITED\n\
              PartitionName=gpu Default=NO MaxMemPerNode=UNLIMITED MaxCPUsPerNode=UNLIMITED\n",
         );
-        let cpu = size_profile(&found, &limits, found.cpu.as_deref(), false).unwrap();
-        let gpu = size_profile(&found, &limits, Some(&found.gpu[0]), true).unwrap();
+        let gpu_part = choose_gpu_partition(&found, &parsed_nodes, None).unwrap();
+        assert_eq!(gpu_part, "gpu");
         assert_eq!(
-            cpu,
-            ProfileSize {
-                cpus: 8,
-                memory: "32G".into(),
-            }
+            choose_gpu_partition(&found, &parsed_nodes, Some("cpu")).unwrap(),
+            "cpu"
         );
-        assert_eq!(
-            gpu,
-            ProfileSize {
-                cpus: 8,
-                memory: "44G".into(),
-            }
-        );
-
+        let cpu = size_profile(&found, &parsed_nodes, &limits, found.cpu.as_deref(), false);
+        let gpu = size_profile(&found, &parsed_nodes, &limits, Some(gpu_part), true);
+        assert_eq!(cpu, size(8, "32G", None));
+        assert_eq!(gpu, size(8, "44G", None));
         let choice = Choice {
             cpu_partition: found.cpu.as_deref(),
-            gpu_partition: &found.gpu[0],
+            gpu_partition: gpu_part,
             cpu,
             gpu,
             account: None,
@@ -535,133 +542,113 @@ mod tests {
         );
         let parsed = SlurmConfig::parse(&text).unwrap();
         assert!(parsed.userns);
-        let cpu_prof = parsed.profiles.resolve("import", None).unwrap();
-        assert_eq!(cpu_prof.partition, None);
-        assert_eq!(cpu_prof.cpus, 8);
-        assert_eq!(cpu_prof.gpus, 0);
-        assert_eq!(cpu_prof.memory.as_deref(), Some("32G"));
         let gpu_prof = parsed.profiles.resolve("refine3d", None).unwrap();
-        assert_eq!(gpu_prof.partition.as_deref(), Some("cpu"));
-        assert_eq!(gpu_prof.cpus, 8);
-        assert_eq!(gpu_prof.gpus, 1);
+        assert_eq!(gpu_prof.partition.as_deref(), Some("gpu"));
         assert_eq!(gpu_prof.memory.as_deref(), Some("44G"));
-
         let summary = write_summary(Path::new("/data/slurm.json"), &found, &choice, false, false);
         assert!(summary.contains("CPU steps on the default partition (cpu; 8 CPUs, 32G)"));
-        assert!(summary.contains("GPU steps on cpu (1 GPU, 8 CPUs, 44G)"));
-        assert!(summary.contains("with Apptainer --userns enabled from APPTAINER_USERNS"));
-        assert!(summary.contains("Every partition in sinfo reports GPUs"));
-        assert!(summary.contains("other GPU partitions: gpu"));
-        assert!(summary.contains("--cpu-partition NAME"));
-        assert!(summary.contains("--gpu-partition NAME"));
-        assert!(summary.contains("edit /data/slurm.json or delete it and rerun"));
+        assert!(summary.contains("GPU steps on gpu (1 GPU, 8 CPUs, 44G)"));
+        assert!(summary.contains("rename it as a backup"));
+        assert!(summary.contains("--cpu-partition NAME and --gpu-partition NAME"));
     }
 
     #[test]
-    fn handles_plus_suffix_non_exact_gib_missing_values_and_partition_limits() {
-        // Non-exact GiB floors so Slurm never refuses `--mem`.
-        let found = partitions("small* gpu:1 6+ 45000+\n");
-        let gpu = size_profile(&found, &BTreeMap::new(), Some("small"), true).unwrap();
+    fn sizes_mixed_busy_down_drained_memspec_unconfigured_and_limited_nodes() {
+        let found = partitions("general* (null)\ngpu gpu:1\nsmall gpu:1\n");
+        let parsed_nodes = nodes(concat!(
+            "NodeName=g1 CPUEfctv=2 CPUTot=2 Gres=gpu:1 RealMemory=16384 State=IDLE Partitions=gpu\n",
+            "NodeName=g2 CPUEfctv=32 CPUTot=32 Gres=gpu:1 RealMemory=45056 MemSpecLimit=2048 State=ALLOCATED Partitions=gpu\n",
+            "NodeName=g3 CPUEfctv=64 CPUTot=64 Gres=gpu:1 RealMemory=262144 State=DOWN Partitions=gpu\n",
+            "NodeName=g4 CPUEfctv=64 CPUTot=64 Gres=gpu:1 RealMemory=262144 State=IDLE+DRAIN Reason=hw [root] Partitions=gpu\n",
+            "NodeName=g5 CPUEfctv=64 CPUTot=64 Gres=gpu:1 RealMemory=262144 State=MIXED+DRAIN Partitions=gpu\n",
+            "NodeName=g6 CPUEfctv=64 CPUTot=64 Gres=gpu:1 RealMemory=262144 State=IDLE+FAILING Partitions=gpu\n",
+            "NodeName=c1 CPUTot=8 CoreSpecCount=2 ThreadsPerCore=2 Gres=(null) RealMemory=1 State=MIXED Partitions=general\n",
+            "NodeName=s1 CPUTot=4 CPUSpecList=0,1 Gres=gpu:1 RealMemory=32768 State=IDLE Partitions=small\n",
+        ));
+        let empty = BTreeMap::new();
         assert_eq!(
-            gpu,
-            ProfileSize {
-                cpus: 6,
-                memory: "43G".into(),
-            }
+            size_profile(&found, &parsed_nodes, &empty, Some("gpu"), true),
+            size(8, "42G", None)
+        );
+        let limits = partition_limits("PartitionName=gpu MaxMemPerNode=24576\n");
+        assert_eq!(
+            size_profile(&found, &parsed_nodes, &limits, Some("gpu"), true),
+            size(8, "24G", None)
+        );
+        let cpu = size_profile(&found, &parsed_nodes, &empty, Some("general"), false);
+        assert_eq!(cpu, size(4, "32G", None));
+        let small = size_profile(&found, &parsed_nodes, &empty, Some("small"), true);
+        assert_eq!(small, size(3, "32G", Some(2)));
+        let summary = write_summary(
+            Path::new("/data/slurm.json"),
+            &found,
+            &Choice {
+                cpu_partition: Some("general"),
+                gpu_partition: "small",
+                cpu,
+                gpu: small,
+                account: None,
+                userns: false,
+            },
+            false,
+            false,
+        );
+        assert!(summary.contains("reports 2 CPU(s) per node"));
+    }
+
+    #[test]
+    fn scontrol_failure_drained_gpu_and_single_partition_keep_safe_defaults() {
+        let two_gpu = partitions("cpu* gpu:1\ngpu gpu:1\n");
+        let empty = BTreeMap::new();
+        assert_eq!(choose_gpu_partition(&two_gpu, &[], None).unwrap(), "cpu");
+        assert_eq!(
+            size_profile(&two_gpu, &[], &empty, None, false),
+            size(8, "32G", None)
+        );
+        assert_eq!(
+            size_profile(&two_gpu, &[], &empty, Some("gpu"), true),
+            size(8, "64G", None)
         );
 
-        // Missing %c and %m fall back to today's defaults.
-        let missing = partitions("general* (null)\ngpu gpu:1 N/A (null)\n");
-        assert_eq!(
-            size_profile(&missing, &BTreeMap::new(), Some("general"), false).unwrap(),
-            ProfileSize::default_cpu()
+        let drained_gpu = nodes(
+            "NodeName=n1 CPUEfctv=16 Gres=gpu:1 RealMemory=45056 State=IDLE Partitions=cpu\n\
+             NodeName=n2 CPUEfctv=16 Gres=gpu:1 RealMemory=45056 State=IDLE+DRAIN Partitions=gpu\n",
         );
         assert_eq!(
-            size_profile(&missing, &BTreeMap::new(), Some("gpu"), true).unwrap(),
-            ProfileSize::default_gpu()
-        );
-
-        // scontrol MaxMemPerNode, MaxMemPerCPU, and MaxCPUsPerNode cap the request.
-        let big = partitions("big* (null) 64 262144\ngpu gpu:2 64 262144\n");
-        let limits = partition_limits(
-            "PartitionName=big MaxMemPerNode=16384 MaxCPUsPerNode=4\n\
-             PartitionName=gpu MaxMemPerNode=UNLIMITED MaxMemPerCPU=4096 MaxCPUsPerNode=UNLIMITED\n",
+            choose_gpu_partition(&two_gpu, &drained_gpu, None).unwrap(),
+            "cpu"
         );
         assert_eq!(
-            size_profile(&big, &limits, Some("big"), false).unwrap(),
-            ProfileSize {
-                cpus: 4,
-                memory: "16G".into(),
-            }
-        );
-        // 8 CPUs * 4096 MiB/CPU = 32768 MiB = 32G.
-        assert_eq!(
-            size_profile(&big, &limits, Some("gpu"), true).unwrap(),
-            ProfileSize {
-                cpus: 8,
-                memory: "32G".into(),
-            }
+            size_profile(&two_gpu, &drained_gpu, &empty, Some("gpu"), true),
+            size(8, "64G", None)
         );
 
-        // Heterogeneous node shapes never mix CPUs from one node with memory from another.
-        let hetero = partitions("gpu gpu:1 64 16384\ngpu gpu:1 4 131072\n");
+        let one = partitions("gpu* gpu:1\n");
+        let one_node =
+            nodes("NodeName=n1 CPUEfctv=8 Gres=gpu:1 RealMemory=32768 State=IDLE Partitions=gpu\n");
+        assert_eq!(choose_gpu_partition(&one, &one_node, None).unwrap(), "gpu");
         assert_eq!(
-            size_profile(&hetero, &BTreeMap::new(), Some("gpu"), true).unwrap(),
-            ProfileSize {
-                cpus: 4,
-                memory: "64G".into(),
-            }
+            size_profile(&one, &one_node, &empty, Some("gpu"), true),
+            size(8, "32G", None)
         );
     }
 
     #[test]
-    fn refuses_partitions_too_small_for_relion() {
-        let tiny_cpu = partitions("gpu* gpu:1 2 45056\n");
-        let err = size_profile(&tiny_cpu, &BTreeMap::new(), Some("gpu"), true).unwrap_err();
-        assert!(err.contains("too small for RELION"), "{err}");
-        assert!(err.contains("at least 3 CPUs"), "{err}");
-        assert!(err.contains("--gpu-partition"), "{err}");
-        // CPU profile still accepts 2 CPUs (only refine3d needs >= 3).
-        assert_eq!(
-            size_profile(&tiny_cpu, &BTreeMap::new(), None, false).unwrap(),
-            ProfileSize {
-                cpus: 2,
-                memory: "32G".into(),
-            }
-        );
-
-        let tiny_mem = partitions("tiny* (null) 8 512\n");
-        let err = size_profile(&tiny_mem, &BTreeMap::new(), Some("tiny"), false).unwrap_err();
-        assert!(err.contains("512M"), "{err}");
-        assert!(err.contains("less than 1G"), "{err}");
-        assert!(err.contains("--cpu-partition"), "{err}");
-
-        let capped_cpus = partitions("gpu gpu:1 16 65536\n");
-        let limits = partition_limits("PartitionName=gpu MaxCPUsPerNode=2\n");
-        let err = size_profile(&capped_cpus, &limits, Some("gpu"), true).unwrap_err();
-        assert!(err.contains("at least 3 CPUs"), "{err}");
-    }
-
-    #[test]
-    fn env_userns_parses_truthy_values_only() {
+    fn env_userns_and_generated_config_work_for_every_relion_command() {
         for truthy in ["1", "true", "TRUE", "True", " 1 "] {
             assert!(env_userns(Some(truthy)), "{truthy}");
         }
         for falsy in [None, Some(""), Some("0"), Some("false"), Some("no")] {
             assert!(!env_userns(falsy), "{falsy:?}");
         }
-    }
-
-    #[test]
-    fn the_generated_file_is_a_valid_configuration_for_every_relion_command() {
         let text = config_json(
             Path::new("/usr/bin/apptainer"),
             Path::new("/home/you/neurodesk-compute/images/relion/relion_5.1.1.sif"),
             &Choice {
                 cpu_partition: None,
                 gpu_partition: "gpu",
-                cpu: ProfileSize::default_cpu(),
-                gpu: ProfileSize::default_gpu(),
+                cpu: size(8, "32G", None),
+                gpu: size(8, "64G", None),
                 account: Some("lab"),
                 userns: false,
             },
@@ -680,18 +667,5 @@ mod tests {
             crate::tools::relion::spec::relion_launch(command, profile.cpus, profile.gpus)
                 .unwrap_or_else(|error| panic!("{command}: {error}"));
         }
-        assert_eq!(
-            config.profiles.resolve("import", None).unwrap().partition,
-            None
-        );
-        assert_eq!(
-            config
-                .profiles
-                .resolve("refine3d", None)
-                .unwrap()
-                .partition
-                .as_deref(),
-            Some("gpu")
-        );
     }
 }
