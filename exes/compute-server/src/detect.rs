@@ -497,7 +497,10 @@ pub fn said(output: &str) -> String {
             marked.then(|| (index, level, error.trim_start()))
         })
     {
-        if level == "FATAL" && error.contains("extract command failed") {
+        if level == "FATAL"
+            && (error.contains("extract command failed")
+                || (error.starts_with("while extracting ") && error.ends_with(':')))
+        {
             owned = extract_error(error, &all[index + 1..]);
             owned.as_str()
         } else {
@@ -552,8 +555,8 @@ fn shorten(line: &str, limit: usize) -> String {
     combined
 }
 
-/// Extracts the failure lines of Apptainer's `FATAL: ... extract command
-/// failed:` message (starting right after `extract command failed:` when not a
+/// Extracts the failure lines of Apptainer's extraction header (starting
+/// right after `extract command failed:` when present and not a
 /// warning, plus following lines), dropping inner container warnings and
 /// `unsquashfs` summary lines, and dropping the image path before any cause if
 /// the combined message would exceed 300 characters.
@@ -576,9 +579,11 @@ fn extract_error(header: &str, following: &[&str]) -> String {
                 .is_some_and(|first| first.bytes().all(|b| b.is_ascii_digit()))
                 && line.split_whitespace().nth(1) == Some("inodes")
     };
-    let (prefix_before, first_after) = header
-        .split_once("extract command failed:")
-        .unwrap_or((header, ""));
+    const MARKER: &str = "extract command failed:";
+    let end = header
+        .find(MARKER)
+        .map_or(header.len(), |i| i + MARKER.len());
+    let (prefix, first_after) = header.split_at(end);
     let first = first_after.trim();
     let mut causes: Vec<&str> = Vec::new();
     if !first.is_empty() && !is_noise(first) {
@@ -595,7 +600,7 @@ fn extract_error(header: &str, following: &[&str]) -> String {
         return header.to_string();
     }
     let cause = causes.join("; ");
-    let combined = format!("{prefix_before}extract command failed: {cause}");
+    let combined = format!("{prefix} {cause}");
     if combined.chars().count() <= 300 {
         return combined;
     }
@@ -824,6 +829,16 @@ mod tests {
             let gpu = state(code, output);
             assert!(matches!(gpu.state, GpuState::Unknown(_)), "{gpu:?}");
         }
+    }
+
+    #[test]
+    fn said_keeps_the_cause_after_a_separate_extraction_header() {
+        let output = "FATAL: while extracting /images/scan: final.simg:\n\
+                      extract command failed: permission denied\nINFO: Cleaning up image...";
+        assert_eq!(
+            said(output),
+            "while extracting /images/scan: final.simg: extract command failed: permission denied"
+        );
     }
 
     #[test]

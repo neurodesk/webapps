@@ -272,12 +272,19 @@ struct Observe {
     extraction_full: Option<String>,
 }
 
-// Apptainer can print a relative argument as an absolute path.
-fn diagnostic_path(reported: &str, expected: &Path) -> bool {
-    let path = Path::new(reported);
-    path == expected
-        || (expected.is_relative()
-            && std::path::absolute(expected).is_ok_and(|absolute| path == absolute))
+// A path can itself contain ": ". Match the entire argument (or the absolute
+// path Apptainer may print for a relative argument) before reading the suffix.
+fn after_path<'a>(reported: &'a str, expected: &Path, suffix: &str) -> Option<&'a str> {
+    let strip = |path: &Path| {
+        reported
+            .strip_prefix(path.to_string_lossy().trim_end_matches('/'))?
+            .strip_prefix(suffix)
+    };
+    let rest = strip(expected);
+    if rest.is_some() || expected.is_absolute() {
+        return rest;
+    }
+    strip(&std::path::absolute(expected).ok()?)
 }
 
 impl Observe {
@@ -290,21 +297,13 @@ impl Observe {
             // not evidence that Apptainer was unpacking the selected image.
             self.extraction_fatal = line
                 .split_once("while extracting ")
-                .and_then(|(_, rest)| {
-                    rest.split_once(": ")
-                        .map(|(path, _)| path)
-                        .or_else(|| rest.strip_suffix(':'))
-                })
-                .is_some_and(|path| diagnostic_path(path, image));
+                .and_then(|(_, rest)| after_path(rest, image, ":"))
+                .is_some();
             staging = line
                 .split_once("write ")
-                .and_then(|(_, rest)| rest.split_once(": "))
-                .and_then(|(path, _)| path.rsplit_once("/archive-"))
-                .is_some_and(|(dir, id)| {
-                    diagnostic_path(dir, scratch)
-                        && !id.is_empty()
-                        && id.bytes().all(|b| b.is_ascii_digit())
-                });
+                .and_then(|(_, rest)| after_path(rest, scratch, "/archive-"))
+                .and_then(|rest| rest.split_once(':'))
+                .is_some_and(|(id, _)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
         }
         self.extract_failed |= self.extraction_fatal
             && (line.contains("root filesystem extraction failed")
@@ -602,6 +601,23 @@ mod tests {
             obs.extraction_error(&line, image, scratch);
             assert_eq!(obs.extraction_full.is_some(), expected, "{detail}");
             assert!(!obs.extract_failed, "{detail}");
+        }
+    }
+
+    #[test]
+    fn extraction_matches_colons_inside_image_and_scratch_paths() {
+        let image = Path::new("/images/scan: final.simg");
+        let scratch = Path::new("/scratch/run: one");
+        for (detail, expected) in [
+            ("while extracting /images/scan: final.simg", true),
+            ("while extracting /images/scan: final.simg.bak", false),
+            ("write /scratch/run: one/archive-123", true),
+            ("write /scratch/run: one/archive-123.nii", false),
+        ] {
+            let mut obs = Observe::default();
+            let line = format!("FATAL: {detail}: no space left on device");
+            obs.extraction_error(&line, image, scratch);
+            assert_eq!(obs.extraction_full.is_some(), expected, "{detail}");
         }
     }
 
