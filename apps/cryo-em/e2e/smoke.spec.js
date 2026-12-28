@@ -3141,3 +3141,78 @@ test("401, 404 and other watch errors show their real cause instead of lost cont
     await mock.close();
   }
 });
+
+test("a permanent 403 while a job is still running stops auto-following without looping until reopened", async ({ page }) => {
+  let forbidEvents = true;
+  let status = "running";
+  let eventsCalls = 0;
+  let projectCalls = 0;
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: status === "succeeded" ? 1 : 0.65,
+    stage: status === "succeeded" ? "Finished" : "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: status === "succeeded" ? [{ name: "Class2D/job001/run.out", bytes: 4, contentType: "text/plain", download: true }] : [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: () => {
+      projectCalls += 1;
+      return job();
+    },
+    onEvents(_req, res) {
+      eventsCalls += 1;
+      if (forbidEvents) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "forbidden", message: "origin denied" } }));
+        return;
+      }
+      status = "succeeded";
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: done\ndata: ${JSON.stringify(job())}\n\n`);
+      res.end();
+    },
+    onCancel(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("origin denied");
+    await expect.poll(() => projectCalls).toBeGreaterThanOrEqual(2);
+    // Allow any would-be re-follow loop a moment to trigger; events must have been called only once.
+    await page.waitForTimeout(250);
+    expect(eventsCalls).toBe(1);
+
+    // Reopening the project clears the suppression and follows the active job again.
+    forbidEvents = false;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished");
+    expect(eventsCalls).toBe(2);
+  } finally {
+    await mock.close();
+  }
+});

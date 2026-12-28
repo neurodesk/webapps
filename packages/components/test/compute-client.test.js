@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createComputeClient, ComputeError, describeConnectionError, normalizeBaseUrl } from '../src/compute/index.js';
+import { createComputeClient, ComputeError, describeConnectionError, isTransientError, normalizeBaseUrl } from '../src/compute/index.js';
 
 function deferred() {
   let resolve;
@@ -814,4 +814,80 @@ test('dicomWatchTransfer does not retry TimeoutError', async () => {
 test('ComputeJobStatus in index.d.ts includes cancelling', () => {
   const dts = readFileSync(new URL('../src/compute/index.d.ts', import.meta.url), 'utf8');
   assert.match(dts, /export type ComputeJobStatus = [^;]*'cancelling'/);
+});
+
+test('stream progress at the same fraction as a check cannot overwrite the check stage until fraction rises or a later check updates it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
+  let streamController = null;
+  let checkStage = 'final iteration';
+  const fetch = async url => {
+    if (url.endsWith('/events')) {
+      const body = new ReadableStream({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    return response(200, { id: 'abc', status: 'running', position: 0, progress: 0.9, stage: checkStage, outputs: [] });
+  };
+  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
+  const stages = [];
+  const watching = client.watch('abc', { onProgress: e => stages.push(e.stage) });
+  await flushMicrotasks();
+
+  // First check reports 0.9 / "final iteration".
+  t.mock.timers.tick(30000);
+  await flushMicrotasks();
+  assert.deepEqual(stages, ['final iteration']);
+
+  // Delayed stream event at the same fraction 0.9 with old text "iteration 40" must be dropped.
+  streamController.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.9,"stage":"iteration 40"}\n\n'));
+  await flushMicrotasks();
+  assert.deepEqual(stages, ['final iteration']);
+
+  // A later check at the same fraction 0.9 with a newer stage updates the stage.
+  checkStage = 'post-step';
+  t.mock.timers.tick(30000);
+  await flushMicrotasks();
+  assert.deepEqual(stages, ['final iteration', 'post-step']);
+
+  // Once stream fraction rises above 0.9, stream updates flow again (including same-fraction stage changes).
+  streamController.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.95,"stage":"writing map"}\n\n'));
+  streamController.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.95,"stage":"map ready"}\n\n'));
+  streamController.enqueue(encoder.encode('event: done\ndata: {"id":"abc","status":"succeeded","outputs":[]}\n\n'));
+  const done = await watching;
+  assert.equal(done.status, 'succeeded');
+  assert.deepEqual(stages, ['final iteration', 'post-step', 'writing map', 'map ready']);
+});
+
+test('a TypeError thrown from a watch callback is wrapped as non-transient with cause and original message', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
+  const makeClient = () => createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async () => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    },
+  });
+
+  const syncCause = new TypeError('sync callback bug');
+  const syncErr = await makeClient().watch('abc', { onStatus: () => { throw syncCause; } }).then(() => null, err => err);
+  assert.equal(syncErr?.message, 'sync callback bug');
+  assert.equal(isTransientError(syncErr), false);
+  assert.equal(syncErr?.cause, syncCause);
+
+  const asyncCause = new TypeError('async callback bug');
+  const asyncErr = await makeClient().watch('abc', { onStatus: async () => { throw asyncCause; } }).then(() => null, err => err);
+  assert.equal(asyncErr?.message, 'async callback bug');
+  assert.equal(isTransientError(asyncErr), false);
+  assert.equal(asyncErr?.cause, asyncCause);
 });

@@ -92,6 +92,8 @@ const state = {
   jobStateUnknown: false,
   // Jobs a follower saw end: a project read from before that end still lists them as active.
   ended: new Set(),
+  // Active jobs whose event stream hit a permanent error; cleared on reconnect or project reopen.
+  unfollowed: new Set(),
   submitting: null,
   runSelection: null,
   settingsOpen: false,
@@ -545,6 +547,7 @@ function stopFollowing() {
 connection.addEventListener('nd-compute-change', ({ detail }) => {
   const ready = detail.state === 'connected' || detail.state === 'simulated';
   const fits = ready && serverFits(detail.info);
+  state.unfollowed.clear();
   stopFollowing();
 
   $('serverNeeds').hidden = !ready || fits;
@@ -600,6 +603,7 @@ async function loadProjects(preferred = state.project?.id) {
 }
 
 async function openProject(id) {
+  state.unfollowed.clear();
   stopFollowing();
   updateState({ projectSelection: {}, projectLoading: Boolean(id), project: id ? { id } : null, selectedJob: null, jobSelection: {} });
   const current = currentContext();
@@ -630,7 +634,7 @@ async function openProject(id) {
 
 function followActiveJob() {
   const active = [...(state.project?.jobs ?? [])].reverse().find(job => ACTIVE.has(job.status));
-  if (active && !state.following && !state.submitting && !state.ended.has(active.id)) {
+  if (active && !state.following && !state.submitting && !state.ended.has(active.id) && !state.unfollowed.has(active.id)) {
     void follow(active.id, `${stepLabel(active.command)} (${active.directory})`);
   }
 }
@@ -1416,6 +1420,7 @@ async function follow(id, label, runSelection = {}) {
       updateState({ following: null, jobStateUnknown: true, notice: { message: lostMessage, success: false, level: 'error' } });
       log.log(`Lost contact while following ${label} (${error.message}). The job may still be running; reconnect or reopen the project to check its status.`, 'error');
     } else {
+      state.unfollowed.add(id);
       updateState({ following: null, jobStateUnknown: false, notice: { message: `${label}: ${error.message}`, success: false, level: 'error' } });
       log.log(`Stopped following ${label}: ${error.message}`, 'error');
     }

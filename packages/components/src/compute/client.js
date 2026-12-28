@@ -401,13 +401,14 @@ export class ComputeClient {
       fatalError = error;
       watchAbort.abort();
     };
+    const callbackError = error => new Error(error instanceof Error ? error.message : String(error), { cause: error });
     const invoke = (fn, event) => {
       if (done() || !fn) return;
       try {
         const result = fn(event);
-        if (typeof result?.then === 'function') result.then(null, error => finish(null, error));
+        if (typeof result?.then === 'function') result.then(null, error => finish(null, callbackError(error)));
       } catch (error) {
-        finish(null, error);
+        finish(null, callbackError(error));
       }
     };
     const wake = (interrupt = false) => {
@@ -446,7 +447,10 @@ export class ComputeClient {
     };
     const deliverProgress = (event, fromStream = false) => {
       if (done() || !event || (STATUS_RANK[state.status] ?? -1) >= STATUS_RANK.cancelling) return;
-      if (fromStream && state.checkProgress !== null && event.fraction < state.checkProgress) return;
+      if (fromStream && state.checkProgress !== null) {
+        if (event.fraction <= state.checkProgress) return;
+        state.checkProgress = null;
+      }
       if (!fromStream && state.progress !== null && event.fraction < state.progress) return;
       if (event.fraction === state.progress && event.stage === state.stage) return;
       if (fromStream) streamVersion += 1;
