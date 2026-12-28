@@ -99,6 +99,27 @@ test('surviving mutations are reported per module without a score gate', () => {
   assert.match(markdown, /Scores are report-only/);
 });
 
+test('a mutation shard accepts only its own report and rejects invalid selections', (t) => {
+  const cwd = fixture(t);
+  const voxel = moduleById('lcmodel-voxel');
+  const run = (file) => runMutations({
+    cwd, shard: 'voxel', summary: null,
+    prefix: ['-e', `
+      const fs = require('node:fs');
+      const dir = 'quality-artifacts/mutations/' + process.env.MUTATION_MODULE;
+      fs.mkdirSync(dir);
+      fs.writeFileSync(dir + '/mutation.json', JSON.stringify(${JSON.stringify(report(['Killed'], [file]))}));
+    `, '--'],
+  });
+  run(voxel.file);
+  const summary = readFileSync(join(cwd, 'quality-artifacts/mutations/summary.md'), 'utf8');
+  assert.ok(summary.includes(voxel.file));
+  assert.match(summary, /mutation-quality-voxel/);
+  assert.throws(() => run(target), /exactly the configured modules/);
+  assert.throws(() => runMutations({ cwd, shard: 'missing' }), /Unknown mutation shard/);
+  assert.throws(() => runMutations({ cwd, shard: 'voxel', smoke: true }), /either --smoke or --shard/);
+});
+
 test('smoke requires actual detection and reports cannot silently contain no mutants', () => {
   assert.throws(() => summarizeMutations(report(['Survived'], [target]), { smoke: true }), /did not detect/);
   assert.match(summarizeMutations(report(['Killed'], [target]), { smoke: true }), /Mutation testing smoke/);
