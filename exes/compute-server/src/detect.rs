@@ -127,20 +127,42 @@ pub enum DockerGpuProbe<'a> {
 }
 
 /// Python snippet executed by [`DockerGpuProbe::TorchCuda`].
-/// Prints `NEURODESK_TORCH_CUDA=available` (and optional device name) only on
-/// affirmative `torch.cuda.is_available() == True`, or
-/// `NEURODESK_TORCH_CUDA=unavailable` with any CUDA initialization diagnostic.
+/// Runs a tiny GPU calculation after `torch.cuda.is_available()` so older GPUs
+/// without compiled kernels in the wheel fall back to CPU (`unavailable`)
+/// instead of failing mid-job. Prints `NEURODESK_TORCH_CUDA=available` (and
+/// optional device name) only after the calculation succeeds; prints
+/// `NEURODESK_TORCH_CUDA=unavailable` when CUDA is unavailable or has no kernel
+/// image for the device; re-raises any other error (such as temporary OOM) so
+/// the caller treats it as `Unknown`.
 pub const TORCH_CUDA_PROBE: &str = concat!(
     "import torch\n",
     "if torch.cuda.is_available():\n",
-    "    name = ''\n",
+    "    first = ''\n",
     "    try:\n",
     "        name = torch.cuda.get_device_name(0)\n",
+    "        if name:\n",
+    "            first = (str(name).splitlines() or [''])[0].strip()\n",
     "    except Exception:\n",
     "        pass\n",
-    "    print('NEURODESK_TORCH_CUDA=available')\n",
-    "    if name:\n",
-    "        first = (str(name).splitlines() or [''])[0].strip()\n",
+    "    try:\n",
+    "        (torch.ones(4, device='cuda') + 1).sum().item()\n",
+    "    except Exception as exc:\n",
+    "        msg = ' '.join(str(exc).splitlines()).strip()\n",
+    "        if 'no kernel image is available' in msg.lower():\n",
+    "            print('NEURODESK_TORCH_CUDA=unavailable')\n",
+    "            if first:\n",
+    "                print('NEURODESK_TORCH_DEVICE=' + first)\n",
+    "            cuda = getattr(getattr(torch, 'version', None), 'cuda', None)\n",
+    "            if cuda:\n",
+    "                cver = (str(cuda).splitlines() or [''])[0].strip()\n",
+    "                if cver:\n",
+    "                    print('NEURODESK_TORCH_VERSION_CUDA=' + cver)\n",
+    "            if msg:\n",
+    "                print('NEURODESK_TORCH_ERROR=' + msg)\n",
+    "        else:\n",
+    "            raise\n",
+    "    else:\n",
+    "        print('NEURODESK_TORCH_CUDA=available')\n",
     "        if first:\n",
     "            print('NEURODESK_TORCH_DEVICE=' + first)\n",
     "else:\n",
@@ -331,7 +353,9 @@ async fn docker_gpu(
         },
         None => match docker_probe {
             DockerGpuProbe::NvidiaSmi => listed(&container),
-            DockerGpuProbe::TorchCuda { .. } => parse_torch_cuda(&container, min_cuda),
+            DockerGpuProbe::TorchCuda { .. } => {
+                parse_torch_cuda(&container, min_cuda, host.name.as_deref())
+            }
         },
     };
     GpuInfo {
@@ -366,7 +390,11 @@ async fn host_gpu_cancellable(cancel: &CancellationToken) -> GpuInfo {
 /// to report [`GpuState::Works`]; confirmed `unavailable` maps to
 /// [`GpuState::Refused`]; every other failure or unexpected output maps to
 /// [`GpuState::Unknown`] so transient failures are not cached indefinitely.
-fn parse_torch_cuda(probe: &Probe, min_cuda: Option<&str>) -> GpuInfo {
+fn parse_torch_cuda(
+    probe: &Probe,
+    min_cuda: Option<&str>,
+    fallback_device: Option<&str>,
+) -> GpuInfo {
     if !probe.ok {
         return GpuInfo {
             state: GpuState::Unknown(said(&probe.output)),
@@ -406,10 +434,11 @@ fn parse_torch_cuda(probe: &Probe, min_cuda: Option<&str>) -> GpuInfo {
         Some("unavailable") => GpuInfo {
             state: GpuState::Refused(torch_unavailable_reason(
                 error.as_deref(),
+                device.as_deref().or(fallback_device),
                 torch_cuda.as_deref(),
                 min_cuda,
             )),
-            name: None,
+            name: device,
         },
         _ => {
             let reason = if probe.output.is_empty() {
@@ -430,6 +459,7 @@ fn parse_torch_cuda(probe: &Probe, min_cuda: Option<&str>) -> GpuInfo {
 
 fn torch_unavailable_reason(
     error: Option<&str>,
+    device: Option<&str>,
     torch_cuda: Option<&str>,
     min_cuda: Option<&str>,
 ) -> String {
@@ -437,8 +467,26 @@ fn torch_unavailable_reason(
         let err = err
             .split_once(". Please update your GPU driver")
             .map_or(err, |(head, _)| head);
+        let err = err
+            .split_once("CUDA kernel errors might be asynchronously reported")
+            .map_or(err, |(head, _)| head);
+        let err = err
+            .split_once("For debugging consider passing CUDA_LAUNCH_BLOCKING")
+            .map_or(err, |(head, _)| head);
         err.trim().trim_end_matches('.')
     });
+    if let Some(err) = concise_error.filter(|e| {
+        e.to_ascii_lowercase()
+            .contains("no kernel image is available")
+    }) {
+        let gpu = match device.filter(|d| !d.is_empty()) {
+            Some(name) => format!("this GPU ({name})"),
+            None => "this GPU".to_string(),
+        };
+        let raw = format!("{gpu} is too old for the PyTorch in the image ({err})");
+        let short: String = raw.chars().take(300).collect();
+        return short.trim_end_matches('.').to_string();
+    }
     let req = match (torch_cuda, min_cuda) {
         (Some(built), Some(min)) => format!("PyTorch CUDA {built}, requires cuda>={min}"),
         (Some(built), None) => format!("PyTorch CUDA {built}"),
@@ -952,6 +1000,7 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
                     output: output.to_string(),
                 },
                 Some("12.0"),
+                None,
             )
         };
 
@@ -986,6 +1035,45 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
         };
         assert!(crate::gpu::old_driver(insuf_msg), "{insuf_msg}");
 
+        // Pre-Turing GPU (e.g. V100): is_available() is True, kernel fails with no kernel image.
+        let no_kernel = ok(
+            "NEURODESK_TORCH_CUDA=unavailable\n\
+             NEURODESK_TORCH_DEVICE=Tesla V100-SXM2-32GB\n\
+             NEURODESK_TORCH_VERSION_CUDA=12.9\n\
+             NEURODESK_TORCH_ERROR=CUDA error: no kernel image is available for execution on the device \
+             CUDA kernel errors might be asynchronously reported at some other API call",
+        );
+        let GpuState::Refused(ref nk_msg) = no_kernel.state else {
+            panic!("expected Refused, got {no_kernel:?}");
+        };
+        assert!(!crate::gpu::old_driver(nk_msg), "{nk_msg}");
+        assert!(crate::gpu::unsupported_gpu(nk_msg), "{nk_msg}");
+        assert!(nk_msg.contains("Tesla V100-SXM2-32GB"), "{nk_msg}");
+        assert!(
+            nk_msg.contains("too old for the PyTorch in the image"),
+            "{nk_msg}"
+        );
+        assert!(!nk_msg.contains("is_available() is False"), "{nk_msg}");
+        assert!(!nk_msg.contains("asynchronously reported"), "{nk_msg}");
+        assert_eq!(no_kernel.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
+
+        // Fallback host device name is used when the container could not report one.
+        let no_kernel_fallback = parse_torch_cuda(
+            &Probe {
+                ok: true,
+                code: Some(0),
+                output: "NEURODESK_TORCH_CUDA=unavailable\n\
+                         NEURODESK_TORCH_ERROR=CUDA error: no kernel image is available for execution on the device"
+                    .to_string(),
+            },
+            Some("12.0"),
+            Some("Tesla P100"),
+        );
+        let GpuState::Refused(ref fb_msg) = no_kernel_fallback.state else {
+            panic!("expected Refused, got {no_kernel_fallback:?}");
+        };
+        assert!(fb_msg.contains("Tesla P100"), "{fb_msg}");
+
         // Confirmed False without a driver-too-old error still refuses GPU for this image.
         let generic_false = ok("NEURODESK_TORCH_CUDA=unavailable");
         let GpuState::Refused(ref gen_msg) = generic_false.state else {
@@ -1007,15 +1095,21 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
             );
         }
 
-        // Non-zero exit (missing python, ImportError, crash) is Unknown so it is retried.
-        let failed = parse_torch_cuda(
-            &Probe {
-                ok: false,
-                code: Some(1),
-                output: "ModuleNotFoundError: No module named 'torch'".to_string(),
-            },
-            Some("12.0"),
-        );
-        assert!(matches!(failed.state, GpuState::Unknown(_)), "{failed:?}");
+        // Non-zero exit (missing python, ImportError, OOM, crash) is Unknown so it is retried.
+        for err in [
+            "ModuleNotFoundError: No module named 'torch'",
+            "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 MiB.",
+        ] {
+            let failed = parse_torch_cuda(
+                &Probe {
+                    ok: false,
+                    code: Some(1),
+                    output: err.to_string(),
+                },
+                Some("12.0"),
+                None,
+            );
+            assert!(matches!(failed.state, GpuState::Unknown(_)), "{failed:?}");
+        }
     }
 }

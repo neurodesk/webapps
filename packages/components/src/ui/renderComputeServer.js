@@ -53,7 +53,7 @@ const DOCKER_SERVER = {
   },
   optional: {
     heading: 'Compute server · Linux with Docker (optional NVIDIA GPU)',
-    needs: 'The machine needs Docker. Jobs use an NVIDIA GPU if the machine has one with driver 525 or newer (tested with 535) and the NVIDIA Container Toolkit. Otherwise they run on the CPU, much more slowly.',
+    needs: 'The machine needs Docker. Jobs use an NVIDIA GPU of the Turing generation (2018) or newer with driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer) and the NVIDIA Container Toolkit. Otherwise they run on the CPU, much more slowly.',
     check: 'Fix any Docker problem it reports. NVIDIA lines matter only if the machine has an NVIDIA GPU; ignore lines about other tools.',
   },
   none: {

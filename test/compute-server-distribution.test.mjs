@@ -55,7 +55,7 @@ test('archive contains frontend at its production base and honest runtime manife
     for (const flag of ['--tls-cert', '--allow-origin']) assert.ok(setUp.includes(flag) && !connect.split('\n## ')[0].includes(flag), `${flag} belongs to the start step`);
     assert.match(setUp, /cloud machine, allow incoming TCP port 8765 .*only from the public address of the computer with your browser/);
     assert.match(connect, /cloud machine's public address is often not printed/);
-    assert.match(install, /Histology to MRI \| Optional, with driver 525 or newer \(tested with 535\)/);
+    assert.match(install, /Histology to MRI \| Optional: Turing generation \(2018\) or newer, driver 525\.60\.13 or newer \(tested with 535; Blackwell cards such as the RTX 50 series need 570\.26 or newer\)/);
     const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
     for (const id of ['nesvor', 'spinalcordtoolbox', 'histo2mri']) assert.ok(install.includes(`docker pull ${containers[id].image}\n`), `INSTALL.md pulls ${id}`);
     assert.match(install, /--retain 24h/);

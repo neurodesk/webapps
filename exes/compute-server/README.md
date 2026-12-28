@@ -8,7 +8,7 @@ send processing to it. Set up only the tools you want:
 | --- | --- | --- | --- |
 | [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (an estimated day or longer per job with the default settings) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
 | [Spinal Cord Toolbox](https://webapps.neurodesk.org/sct/) | `sct` | Not needed | `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83` |
-| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional, with driver 525 or newer (tested with 535); on the CPU it is much slower | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
+| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise on the CPU, much more slowly | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
 
 In single-owner mode it also runs Cryo-EM on a Slurm cluster (see
 [HPC](#hpc-single-owner-mode-and-slurm)). The supported deployment is Linux x86-64
@@ -270,13 +270,17 @@ three possible outcomes.
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
 
-Histology to MRI needs NVIDIA driver 525 or newer (tested with 535) for CUDA 12.
-The newest cards (Blackwell) need driver 570 or newer. In CDI mode the
-NVIDIA Container Toolkit can expose a GPU to `nvidia-smi` even when PyTorch
-cannot use it. The server checks `torch.cuda.is_available()` in the pinned image.
-If it returns false, Histology to MRI runs on the CPU. Check the driver version
-with `nvidia-smi` on the host and run `neurodesk-compute doctor --runner docker`
-after updating the driver.
+Histology to MRI uses an NVIDIA GPU of the Turing generation (2018) or newer
+with driver 525.60.13 or newer (tested with 535; Blackwell cards such as the
+RTX 50 series need 570.26 or newer); otherwise it runs on the CPU, much more
+slowly. In CDI mode the NVIDIA Container Toolkit can expose a GPU to
+`nvidia-smi` even when PyTorch cannot use it, and older GPUs (before Turing)
+also pass `nvidia-smi` and `torch.cuda.is_available()` without compiled CUDA
+kernels in the image. The server checks `torch.cuda.is_available()` and runs a
+tiny GPU calculation in the pinned image; if CUDA is unavailable or has no
+kernel image for the GPU, Histology to MRI runs on the CPU. Check the driver
+version with `nvidia-smi` on the host and run
+`neurodesk-compute doctor --runner docker` after updating the driver.
 
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete

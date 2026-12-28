@@ -315,9 +315,10 @@ impl Tool for Histo2mri {
     fn pinned_image(&self) -> Option<&'static str> {
         Some(IMAGE)
     }
-    /// PyTorch in the image is built for CUDA 12.9 (`torch 2.13.0+cu129`). A program
-    /// built for any 12.x needs a driver of at least 525 (tested with 535), the one
-    /// of CUDA 12.0, and finds no GPU with an older one:
+    /// PyTorch in the image is built for CUDA 12.9 (`torch 2.13.0+cu129`) with kernels
+    /// from compute capability 7.5 (Turing, 2018) onward. A CUDA 12 program needs
+    /// NVIDIA driver 525.60.13 or newer (tested with 535; Blackwell cards such as the
+    /// RTX 50 series need 570.26 or newer):
     /// https://docs.nvidia.com/deploy/cuda-compatibility/
     fn min_cuda(&self) -> Option<&'static str> {
         Some("12.0")
@@ -898,9 +899,12 @@ fn is_python_exception(line: &str) -> bool {
     }
     match last {
         Some(tail) => tail.starts_with(|c: char| c.is_ascii_uppercase()),
-        None => ["Error", "Exception", "Interrupt", "Exit"]
-            .iter()
-            .any(|suffix| first.len() > suffix.len() && first.ends_with(suffix)),
+        None => {
+            first == "Exception"
+                || ["Error", "Exception", "Interrupt", "Exit"]
+                    .iter()
+                    .any(|suffix| first.len() > suffix.len() && first.ends_with(suffix))
+        }
     }
 }
 

@@ -76,6 +76,13 @@ impl GpuInfo {
                 fix: "Update the NVIDIA driver and submit the job again, or restart the server \
                       with --cpu to run much more slowly on the CPU",
             }),
+            GpuState::Refused(error) if unsupported_gpu(error) => Some(Problem {
+                reason: error
+                    .strip_prefix("this ")
+                    .map_or_else(|| error.clone(), |rest| format!("This {rest}")),
+                fix: "Use an NVIDIA GPU of the Turing generation (2018) or newer, or restart the \
+                      server with --cpu to run much more slowly on the CPU",
+            }),
             GpuState::Refused(error) if torch_cuda_unavailable(error) => Some(Problem {
                 reason: format!("PyTorch cannot use the GPU in this image ({error})"),
                 fix: "Check that the NVIDIA driver meets the image's CUDA requirement and that \
@@ -101,6 +108,14 @@ pub fn old_driver(error: &str) -> bool {
     lower.contains("unsatisfied condition: cuda")
         || lower.contains("driver on your system is too old")
         || lower.contains("driver version is insufficient")
+}
+
+/// Whether the GPU cannot be used in this image because its compute capability
+/// is older than the kernels compiled into PyTorch.
+pub fn unsupported_gpu(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("no kernel image is available")
+        || lower.contains("too old for the pytorch in the image")
 }
 
 fn torch_cuda_unavailable(error: &str) -> bool {
@@ -525,6 +540,23 @@ mod tests {
             .unwrap()
             .reason
             .starts_with("The NVIDIA driver is too old"));
+
+        let torch_old_gpu = GpuInfo {
+            state: GpuState::Refused(
+                "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+                 (CUDA error: no kernel image is available for execution on the device)"
+                    .into(),
+            ),
+            name: Some("Tesla V100-SXM2-32GB".into()),
+        };
+        let gpu_problem = torch_old_gpu.problem().unwrap();
+        assert!(
+            gpu_problem.reason.starts_with(
+                "This GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image"
+            ),
+            "{gpu_problem:?}"
+        );
+        assert!(gpu_problem.fix.contains("Turing"), "{gpu_problem:?}");
 
         let torch_generic = GpuInfo {
             state: GpuState::Refused(

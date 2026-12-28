@@ -119,6 +119,8 @@ test("progress follows histo2mri's console lines and never needs state", () => {
     "onnxruntime.capi.onnxruntime_pybind11_state.Fail: bad graph",
     "onnxruntime.capi.onnxruntime_pybind11_state.EPFail: CUDA execution provider failure",
     "RuntimeError: CUDA error: no kernel image is available",
+    "Exception: something failed",
+    "Exception",
     "CustomException: bad state",
     "KeyboardInterrupt",
     "SystemExit: 1",
@@ -128,7 +130,6 @@ test("progress follows histo2mri's console lines and never needs state", () => {
   for (const info of [
     "Error: 0.34 mm",
     "Exit: 0",
-    "Exception: bare",
     "Interrupt",
     "pkg.lower: not a class",
     "    DEBUG histo2mri.matching: reprojection error 2",

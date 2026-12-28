@@ -270,7 +270,7 @@ function isPythonException(line) {
   const parts = name.split('.');
   if (!parts.every((part) => PY_IDENT.test(part))) return false;
   if (parts.length > 1) return /^[A-Z]/.test(parts.at(-1));
-  return PY_EXCEPTION_SUFFIX.test(name);
+  return name === 'Exception' || PY_EXCEPTION_SUFFIX.test(name);
 }
 
 function pythonLevel(name) {

@@ -432,9 +432,12 @@ the GPU and 325 s on the CPU; repeated runs on the same device were identical, w
 and CPU transforms differed by 0.34 mm on average (maximum 1.5 mm). The server
 passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU.
 It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=12.0`, in its check and in the job, because the
-image needs NVIDIA driver 525 or newer (tested with 535) for CUDA 12 and does not tell Docker
-so. The newest cards (Blackwell) need driver 570 or newer. NVIDIA's container toolkit then
-refuses an older driver, except in its CDI modes, which ignore the variable.
+image needs an NVIDIA GPU of the Turing generation (2018) or newer and driver 525.60.13 or
+newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer) for
+CUDA 12, and does not tell Docker so. NVIDIA's container toolkit then refuses an older
+driver, except in its CDI modes, which ignore the variable. The server's check also runs a
+tiny PyTorch CUDA calculation inside the pinned image so CDI hosts with an older driver and
+older GPUs without compiled kernels fall back to the CPU.
 When Docker refuses to pass the GPU to a job's container, the server starts the container
 again without it, unless the job was cancelled. The log of a job that does not get the
 GPU says why. Without a GPU the container gets
@@ -608,14 +611,14 @@ For `preprocess-mri`:
 
 Levels: a line whose message starts with `ERROR ` or `CRITICAL `, starts with
 `Traceback`, or contains ` ... FAILED (` is `error`; an unindented line
-without a timestamp whose first word (before `:` or the end of the line) is
-either a dotted identifier whose last segment starts with a capital letter
-(such as `torch.OutOfMemoryError` or
-`onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument`) or an undotted
-identifier ending in `Error`, `Exception`, `Interrupt` or `Exit` with at
-least one character before that suffix is also `error`; one starting with
-`WARNING ` is `warning` (after leading spaces); a timestamped line keeps its
-own level when that is higher. Everything else is `info`.
+without a timestamp whose first word (before `:` or the end of the line) is a
+dotted identifier whose last segment starts with a capital letter (such as
+`torch.OutOfMemoryError` or
+`onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument`), `Exception`,
+or an undotted identifier ending in `Error`, `Exception`, `Interrupt` or `Exit`
+with at least one character before that suffix is also `error`; one starting
+with `WARNING ` is `warning` (after leading spaces); a timestamped line keeps
+its own level when that is higher. Everything else is `info`.
 
 ## The simulated `histo2mri` tool
 

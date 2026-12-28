@@ -818,7 +818,7 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
   assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261216');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
-  assert.match(compute.textContent, /one with driver 525 or newer \(tested with 535\)/);
+  assert.match(compute.textContent, /Turing generation \(2018\) or newer with driver 525\.60\.13 or newer \(tested with 535; Blackwell cards such as the RTX 50 series need 570\.26 or newer\)/);
   assert.match(compute.textContent, /Run on compute server/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
   assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);
