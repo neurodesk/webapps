@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Real scientific smoke gate. Simulator protocol tests cannot satisfy this gate.
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, realpath, readdir } from 'node:fs/promises';
 import nodePath, { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { createComputeClient } from '../packages/components/src/compute/index.js';
 import examples from '../apps/nesvor/examples.json' with { type: 'json' };
 import { nesvorArgv, presetOptions, validateNesvorSpec } from '../apps/nesvor/src/spec.js';
@@ -163,7 +164,7 @@ export async function runScientificValidation({ baseUrl, credential, pairingCode
 
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     const temporary = process.env.TMPDIR;
     if (!temporary) throw new Error('Set TMPDIR to a storage-volume directory for the pinned example cache.');
