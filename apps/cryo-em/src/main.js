@@ -1353,7 +1353,7 @@ function queuedText(label, event, job) {
 async function follow(id, label, runSelection = {}) {
   const client = state.client;
   const controller = new AbortController();
-  const following = { id, controller, message: `${label}: queued`, cancellable: true };
+  const following = { id, controller, message: `${label}: queued`, cancellable: true, cancelling: false };
   updateState({ following, submitting: null, runSelection, exampleActivity: null });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   const watching = () => current() && state.following === following && !controller.signal.aborted;
@@ -1364,15 +1364,20 @@ async function follow(id, label, runSelection = {}) {
     const done = await client.watch(id, {
       onStatus: event => {
         if (!watching()) return;
-        if (event.status === 'queued') following.message = queuedText(label, event);
+        if (event.status === 'cancelling') {
+          following.cancelling = true;
+          following.cancellable = false;
+          following.message = `${label}: cancelling…`;
+        } else if (following.cancelling) {
+          return;
+        } else if (event.status === 'queued') following.message = queuedText(label, event);
         else if (event.status === 'running') following.message = `${label}: running`;
-        else if (event.status === 'cancelling') following.message = `${label}: cancelling…`;
         updateState({}, { preserveNotice: true });
       },
       onProgress: event => {
         if (!watching()) return;
         following.fraction = event.fraction;
-        following.message = `${label}: ${event.stage}`;
+        if (!following.cancelling) following.message = `${label}: ${event.stage}`;
         updateState({}, { preserveNotice: true });
       },
       onLog: event => { if (watching()) log.log(event.line, event.level); },
@@ -1411,6 +1416,7 @@ $('cancelButton').addEventListener('click', async () => {
   const running = state.following;
   if (!running) return;
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection', 'following'], channel: 'cancel' });
+  running.cancelling = true;
   running.cancellable = false;
   running.message = 'Cancelling…';
   updateState({}, { preserveNotice: true });
@@ -1418,6 +1424,7 @@ $('cancelButton').addEventListener('click', async () => {
     await state.client.cancel(running.id);
   } catch (error) {
     if (!current()) return;
+    running.cancelling = false;
     running.message = `Cancel failed: ${error.message}`;
     running.cancellable = true;
     updateState({}, { preserveNotice: true });

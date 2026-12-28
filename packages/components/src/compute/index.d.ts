@@ -93,6 +93,15 @@ export interface WatchHandlers {
   onLog?(event: { line: string; level: 'info' | 'warning' | 'error' }): void;
 }
 
+export interface WatchOptions {
+  signal?: AbortSignal;
+  streamIdleMs?: number;
+  streamCheckMs?: number;
+  pollIntervalMs?: number;
+  pollRetryMs?: number;
+  pollBackoffMs?: number;
+}
+
 export interface ComputeClientOptions { baseUrl: string; token?: string; fetch?: typeof fetch }
 
 export class ComputeError extends Error {
@@ -109,8 +118,8 @@ export class ComputeClient {
   info(options?: { signal?: AbortSignal }): Promise<ComputeInfo>;
   submit(spec: object, files: Record<string, Blob>, options?: { signal?: AbortSignal }): Promise<{ id: string; status: ComputeJobStatus; position: number }>;
   job(id: string, options?: { signal?: AbortSignal }): Promise<ComputeJob>;
-  watch(id: string, handlers?: WatchHandlers, options?: { signal?: AbortSignal }): Promise<ComputeJob>;
-  cancel(id: string, options?: { signal?: AbortSignal }): Promise<void>;
+  watch(id: string, handlers?: WatchHandlers, options?: WatchOptions): Promise<ComputeJob>;
+  cancel(id: string, options?: { signal?: AbortSignal }): Promise<ComputeJob>;
   output(id: string, name: string, options?: { signal?: AbortSignal }): Promise<Blob>;
   projects(options?: { signal?: AbortSignal }): Promise<{ projects: ComputeProjectSummary[] }>;
   createProject(name: string, options?: { signal?: AbortSignal }): Promise<ComputeProject>;

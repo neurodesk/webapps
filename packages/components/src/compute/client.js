@@ -4,10 +4,39 @@ import { ComputeError, describeConnectionError, normalizeBaseUrl } from './error
 
 const API = '/api/v1';
 const POLL_INTERVAL_MS = 1500;
+const POLL_RETRY_MS = 30000;
+const POLL_BACKOFF_MS = 500;
+const STREAM_IDLE_MS = 45000;
+const STREAM_CHECK_MS = 30000;
+const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
+const TRANSIENT_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
+function isTransientError(error) {
+  return error instanceof TypeError || TRANSIENT_STATUSES.has(error?.status);
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
 
 export class ComputeClient {
   #fetch;
   #token;
+  #watchers = new Map();
 
   constructor({ baseUrl, token = '', fetch = globalThis.fetch?.bind(globalThis) } = {}) {
     if (typeof fetch !== 'function') throw new Error('createComputeClient needs a fetch implementation');
@@ -67,7 +96,12 @@ export class ComputeClient {
   }
 
   async cancel(id, { signal } = {}) {
-    return this.#json('POST', `${API}/jobs/${encodeURIComponent(id)}/cancel`, { signal });
+    const job = await this.#json('POST', `${API}/jobs/${encodeURIComponent(id)}/cancel`, { signal });
+    const watchers = this.#watchers.get(id);
+    if (watchers && job && typeof job === 'object') {
+      for (const notify of watchers) notify(job);
+    }
+    return job;
   }
 
   async remove(id, { signal } = {}) {
@@ -298,91 +332,253 @@ export class ComputeClient {
 
   /**
    * Follow a job until it finishes. Streams Server-Sent Events over fetch so the
-   * bearer token stays in a header, and falls back to polling when the stream
-   * cannot be read. Resolves with the final job object.
+   * bearer token stays in a header, checks `GET /api/v1/jobs/{id}` when a stream
+   * stalls or goes silent without job news, and falls back to polling (with
+   * bounded retries across brief server restarts) when the stream cannot be read.
+   * Resolves with the final job object.
    */
-  async watch(id, handlers = {}, { signal } = {}) {
-    let done = null;
-    try {
-      done = await this.#stream(id, handlers, signal);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      if (error instanceof ComputeError && error.status) throw error;
-      handlers.onLog?.({ line: `Event stream unavailable (${error.message}); polling instead.`, level: 'warning' });
+  async watch(
+    id,
+    handlers = {},
+    {
+      signal,
+      streamIdleMs = STREAM_IDLE_MS,
+      streamCheckMs = STREAM_CHECK_MS,
+      pollIntervalMs = POLL_INTERVAL_MS,
+      pollRetryMs = POLL_RETRY_MS,
+      pollBackoffMs = POLL_BACKOFF_MS,
+    } = {},
+  ) {
+    const tracker = this.#createTracker(handlers);
+    let watchers = this.#watchers.get(id);
+    if (!watchers) {
+      watchers = new Set();
+      this.#watchers.set(id, watchers);
     }
-    if (!done) done = await this.#poll(id, handlers, signal);
-    if (done.status === 'failed') {
-      throw new ComputeError(done.error?.code || 'tool-failed', done.error?.message || 'The job failed', { job: done });
-    }
-    if (done.status === 'cancelled') throw new ComputeError('cancelled', 'The job was cancelled', { job: done });
-    return done;
-  }
-
-  async #stream(id, handlers, signal) {
-    const response = await this.#request('GET', `${API}/jobs/${encodeURIComponent(id)}/events`, { signal, headers: { Accept: 'text/event-stream' } });
-    if (!response.ok) throw await this.#error(response);
-    if (!response.body) throw new Error('streaming responses are not supported');
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    let event = null;
-    let data = [];
-    const dispatch = () => {
-      if (event === null && !data.length) return null;
-      const payload = data.length ? JSON.parse(data.join('\n')) : {};
-      const name = event || 'message';
-      event = null;
-      data = [];
-      return this.#deliver(name, payload, handlers);
+    const onCancel = job => {
+      tracker.applySnapshot(job);
+      tracker.onCancelUpdate?.(job);
     };
-    while (true) {
-      const { value, done: finished } = await reader.read();
-      if (finished) break;
-      buffer += value;
-      let index;
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, index).replace(/\r$/, '');
-        buffer = buffer.slice(index + 1);
-        if (line === '') {
-          const result = dispatch();
-          if (result) {
-            await reader.cancel().catch(() => {});
-            return result;
-          }
-        } else if (line.startsWith('event:')) event = line.slice(6).trim();
-        else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+    watchers.add(onCancel);
+    try {
+      let done = null;
+      try {
+        done = await this.#stream(id, tracker, signal, { streamIdleMs, streamCheckMs, pollIntervalMs });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        if (error instanceof ComputeError && error.status) throw error;
+        tracker.deliverLog({ line: `Event stream unavailable (${error.message}); polling instead.`, level: 'warning' });
       }
+      if (!done) done = tracker.terminal || await this.#poll(id, tracker, signal, { pollIntervalMs, pollRetryMs, pollBackoffMs });
+      if (done.status === 'failed') {
+        throw new ComputeError(done.error?.code || 'tool-failed', done.error?.message || 'The job failed', { job: done });
+      }
+      if (done.status === 'cancelled') throw new ComputeError('cancelled', 'The job was cancelled', { job: done });
+      return done;
+    } finally {
+      watchers.delete(onCancel);
+      if (watchers.size === 0) this.#watchers.delete(id);
     }
-    return dispatch();
   }
 
-  #deliver(name, payload, handlers) {
-    if (name === 'status') handlers.onStatus?.(payload);
-    else if (name === 'progress') handlers.onProgress?.(payload);
-    else if (name === 'log') handlers.onLog?.(payload);
-    else if (name === 'done') return payload;
+  #createTracker(handlers) {
+    const tracker = {
+      settled: false,
+      terminal: null,
+      lastStatus: null,
+      lastPosition: null,
+      lastProgress: null,
+      lastStage: null,
+      onCancelUpdate: null,
+      deliverStatus(event) {
+        if (tracker.settled || !event) return;
+        if (tracker.lastStatus === 'cancelling' && (event.status === 'queued' || event.status === 'running')) return;
+        tracker.lastStatus = event.status;
+        tracker.lastPosition = event.position;
+        handlers.onStatus?.(event);
+      },
+      deliverProgress(event) {
+        if (tracker.settled || !event) return;
+        tracker.lastProgress = event.fraction;
+        tracker.lastStage = event.stage;
+        handlers.onProgress?.(event);
+      },
+      deliverLog(event) {
+        if (tracker.settled || !event) return;
+        handlers.onLog?.(event);
+      },
+      finish(job) {
+        if (tracker.settled) return tracker.terminal;
+        tracker.settled = true;
+        tracker.terminal = job;
+        return job;
+      },
+      applySnapshot(job) {
+        if (!job || typeof job !== 'object') return null;
+        if (tracker.settled) return tracker.terminal;
+        if (TERMINAL_JOB_STATUSES.has(job.status)) return tracker.finish(job);
+        if (job.status && (job.status !== tracker.lastStatus || job.position !== tracker.lastPosition)) {
+          tracker.deliverStatus({ status: job.status, position: job.position ?? 0 });
+        }
+        if (job.progress !== null && job.progress !== undefined
+          && (job.progress !== tracker.lastProgress || job.stage !== tracker.lastStage)) {
+          tracker.deliverProgress({ fraction: job.progress, stage: job.stage });
+        }
+        return null;
+      },
+    };
+    return tracker;
+  }
+
+  async #stream(id, tracker, signal, { streamIdleMs, streamCheckMs, pollIntervalMs }) {
+    const streamAbort = new AbortController();
+    const onAbort = () => streamAbort.abort(signal.reason);
+    if (signal?.aborted) throw signal.reason;
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    let reader = null;
+    let idleTimer = null;
+    let checkTimer = null;
+    let stopReason = null;
+    let fatalError = null;
+    let checking = false;
+
+    const stopStream = reason => {
+      if (!stopReason) stopReason = reason;
+      if (!streamAbort.signal.aborted) streamAbort.abort();
+    };
+    const resetIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => stopStream('idle'), streamIdleMs);
+    };
+    const scheduleCheck = (delay = streamCheckMs) => {
+      clearTimeout(checkTimer);
+      if (tracker.settled || streamAbort.signal.aborted) return;
+      checkTimer = setTimeout(async () => {
+        if (checking || tracker.settled || streamAbort.signal.aborted) return;
+        checking = true;
+        try {
+          const job = await this.job(id, { signal: streamAbort.signal });
+          if (tracker.applySnapshot(job)) {
+            stopStream('terminal');
+            return;
+          }
+          scheduleCheck(tracker.lastStatus === 'cancelling' ? pollIntervalMs : streamCheckMs);
+        } catch (error) {
+          if (streamAbort.signal.aborted || signal?.aborted) return;
+          if (error instanceof ComputeError && error.status && !isTransientError(error)) {
+            fatalError = error;
+            stopStream('error');
+            return;
+          }
+          scheduleCheck(tracker.lastStatus === 'cancelling' ? pollIntervalMs : streamCheckMs);
+        } finally {
+          checking = false;
+        }
+      }, delay);
+    };
+    tracker.onCancelUpdate = job => {
+      if (tracker.terminal) stopStream('terminal');
+      else if (job.status === 'cancelling') scheduleCheck(pollIntervalMs);
+    };
+
+    try {
+      resetIdle();
+      const response = await this.#request('GET', `${API}/jobs/${encodeURIComponent(id)}/events`, {
+        signal: streamAbort.signal,
+        headers: { Accept: 'text/event-stream' },
+      });
+      if (!response.ok) throw await this.#error(response);
+      if (!response.body) throw new Error('streaming responses are not supported');
+      reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      scheduleCheck(streamCheckMs);
+      let buffer = '';
+      let event = null;
+      let data = [];
+      const dispatch = () => {
+        if (event === null && !data.length) return null;
+        const payload = data.length ? JSON.parse(data.join('\n')) : {};
+        const name = event || 'message';
+        event = null;
+        data = [];
+        if (tracker.settled) return tracker.terminal;
+        const result = this.#deliver(name, payload, tracker);
+        if (!result) scheduleCheck(tracker.lastStatus === 'cancelling' ? pollIntervalMs : streamCheckMs);
+        return result;
+      };
+      while (true) {
+        const { value, done: finished } = await reader.read();
+        if (finished) break;
+        if (tracker.settled) return tracker.terminal;
+        resetIdle();
+        buffer += value;
+        let index;
+        while ((index = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, index).replace(/\r$/, '');
+          buffer = buffer.slice(index + 1);
+          if (line === '') {
+            const result = dispatch();
+            if (result) return result;
+          } else if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+        }
+      }
+      return dispatch();
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason ?? error;
+      if (tracker.terminal) return tracker.terminal;
+      if (fatalError) throw fatalError;
+      if (stopReason === 'idle') {
+        tracker.deliverLog({ line: 'Event stream stalled; polling instead.', level: 'warning' });
+        return null;
+      }
+      throw error;
+    } finally {
+      clearTimeout(idleTimer);
+      clearTimeout(checkTimer);
+      signal?.removeEventListener('abort', onAbort);
+      tracker.onCancelUpdate = null;
+      await reader?.cancel().catch(() => {});
+    }
+  }
+
+  #deliver(name, payload, tracker) {
+    if (name === 'status') tracker.deliverStatus(payload);
+    else if (name === 'progress') tracker.deliverProgress(payload);
+    else if (name === 'log') tracker.deliverLog(payload);
+    else if (name === 'done') return tracker.finish(payload);
     return null;
   }
 
-  async #poll(id, handlers, signal) {
-    let lastStatus = null;
-    let lastProgress = null;
+  async #poll(id, tracker, signal, { pollIntervalMs, pollRetryMs, pollBackoffMs }) {
+    let downSince = null;
+    let backoff = pollBackoffMs;
     while (true) {
       signal?.throwIfAborted();
-      const job = await this.job(id, { signal });
-      if (job.status !== lastStatus) {
-        lastStatus = job.status;
-        handlers.onStatus?.({ status: job.status, position: job.position });
+      if (tracker.terminal) return tracker.terminal;
+      let job;
+      try {
+        job = await this.job(id, { signal });
+      } catch (error) {
+        if (signal?.aborted || !isTransientError(error)) throw error;
+        if (downSince === null) {
+          downSince = Date.now();
+          tracker.deliverLog({ line: `Lost contact with compute server (${error.message}); retrying…`, level: 'warning' });
+        }
+        const remaining = pollRetryMs - (Date.now() - downSince);
+        if (remaining <= 0) throw error;
+        await sleep(Math.min(backoff, remaining), signal);
+        backoff = Math.min(backoff * 2, 3000);
+        continue;
       }
-      if (job.progress !== lastProgress && job.progress !== null) {
-        lastProgress = job.progress;
-        handlers.onProgress?.({ fraction: job.progress, stage: job.stage });
+      if (downSince !== null) {
+        downSince = null;
+        backoff = pollBackoffMs;
+        tracker.deliverLog({ line: 'Reconnected to compute server.', level: 'info' });
       }
-      if (['succeeded', 'failed', 'cancelled'].includes(job.status)) return job;
-      await new Promise((resolve, reject) => {
-        const abort = () => { clearTimeout(timer); reject(signal.reason); };
-        const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, POLL_INTERVAL_MS);
-        signal?.addEventListener('abort', abort, { once: true });
-      });
+      const done = tracker.applySnapshot(job);
+      if (done) return done;
+      await sleep(pollIntervalMs, signal);
     }
   }
 
