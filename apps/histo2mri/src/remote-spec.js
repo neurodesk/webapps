@@ -261,6 +261,17 @@ export function histo2mriArgv(validated, fileNames, { inputDir = '/job/in', outp
 
 const PYTHON_LOG = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[([A-Z]+)\] (.*)$/;
 const RANK = { info: 0, warning: 1, error: 2 };
+const PY_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const PY_EXCEPTION_SUFFIX = /^.+?(?:Error|Exception|Interrupt|Exit)$/;
+
+function isPythonException(line) {
+  const colon = line.indexOf(':');
+  const name = colon === -1 ? line : line.slice(0, colon);
+  const parts = name.split('.');
+  if (!parts.every((part) => PY_IDENT.test(part))) return false;
+  if (parts.length > 1) return /^[A-Z]/.test(parts.at(-1));
+  return PY_EXCEPTION_SUFFIX.test(name);
+}
 
 function pythonLevel(name) {
   if (name === 'WARNING' || name === 'WARN') return 'warning';
@@ -283,7 +294,12 @@ export function parseHisto2mriLogLine(validated, line) {
   const message = match ? match[3] : trimmed;
   const text = message.replace(/^\s+/, '');
   let level = 'info';
-  if (/^(ERROR|CRITICAL) /.test(text) || text.startsWith('Traceback') || text.includes(' ... FAILED (')) level = 'error';
+  if (
+    /^(ERROR|CRITICAL) /.test(text)
+    || text.startsWith('Traceback')
+    || text.includes(' ... FAILED (')
+    || (!match && !/^\s/.test(message) && isPythonException(message))
+  ) level = 'error';
   else if (text.startsWith('WARNING ')) level = 'warning';
   if (match && RANK[pythonLevel(match[2])] > RANK[level]) level = pythonLevel(match[2]);
   const stage = PREPROCESS_STAGES.find(([name]) => {

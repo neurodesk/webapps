@@ -882,10 +882,26 @@ fn is_python_exception(line: &str) -> bool {
             .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
             && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
-    name.split('.').all(valid)
-        && ["Error", "Exception", "Interrupt", "Exit"]
+    let mut parts = name.split('.');
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    if !valid(first) {
+        return false;
+    }
+    let mut last = None;
+    for part in parts {
+        if !valid(part) {
+            return false;
+        }
+        last = Some(part);
+    }
+    match last {
+        Some(tail) => tail.starts_with(|c: char| c.is_ascii_uppercase()),
+        None => ["Error", "Exception", "Interrupt", "Exit"]
             .iter()
-            .any(|suffix| name.ends_with(suffix))
+            .any(|suffix| first.len() > suffix.len() && first.ends_with(suffix)),
+    }
 }
 
 #[cfg(test)]

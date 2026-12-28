@@ -607,7 +607,13 @@ For `preprocess-mri`:
 | contains ` ... DONE (` | Finished | 1.00 |
 
 Levels: a line whose message starts with `ERROR ` or `CRITICAL `, starts with
-`Traceback`, or contains ` ... FAILED (` is `error`; one starting with
+`Traceback`, or contains ` ... FAILED (` is `error`; an unindented line
+without a timestamp whose first word (before `:` or the end of the line) is
+either a dotted identifier whose last segment starts with a capital letter
+(such as `torch.OutOfMemoryError` or
+`onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument`) or an undotted
+identifier ending in `Error`, `Exception`, `Interrupt` or `Exit` with at
+least one character before that suffix is also `error`; one starting with
 `WARNING ` is `warning` (after leading spaces); a timestamped line keeps its
 own level when that is higher. Everything else is `info`.
 

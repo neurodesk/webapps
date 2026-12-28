@@ -15,7 +15,7 @@ Let running local jobs finish and save their results, then stop the old server; 
 ## Tool requirements and setup
 
 - **NeSVoR (`nesvor`):** Usually runs with Docker, an NVIDIA GPU, a compatible driver, and the NVIDIA Container Toolkit (Apptainer and a native installation are also supported). Without a GPU, start the server with `--cpu` to run on the processor instead (slowly: an estimated day or longer per job with the default settings). Pass `--cpu` to `doctor` as well when checking a CPU-only setup.
-- **Histology to MRI (`histo2mri`):** Requires Docker. Uses an NVIDIA GPU when driver 580 or newer (CUDA 13) and the NVIDIA Container Toolkit are available; otherwise runs on the CPU, much more slowly. Start with `--allow-origin https://microscopyapps.sciget.org` when connecting from Microscopy Webapps.
+- **Histology to MRI (`histo2mri`):** Requires Docker. Uses an NVIDIA GPU when driver 525 or newer (tested with 535; Blackwell cards need driver 570 or newer) for CUDA 12 and the NVIDIA Container Toolkit are available; otherwise runs on the CPU, much more slowly. Start with `--allow-origin https://microscopyapps.sciget.org` when connecting from Microscopy Webapps.
 - **Spinal Cord Toolbox (`sct`):** Requires Docker. Runs on the CPU; no GPU is needed.
 - **Cryo-EM (`relion`):** On a Slurm cluster with Apptainer, a GPU partition, and a data folder that all compute nodes can read and write, run `./neurodesk-compute cryo-em` on a named submit host (pass `--data-dir` to choose that folder). It writes `slurm.json` from `sinfo`, downloads the pinned RELION image and tutorial, checks the compute nodes, and prints the SSH tunnel command and pairing code. The webapp's Standalone dialog lists the steps.
 

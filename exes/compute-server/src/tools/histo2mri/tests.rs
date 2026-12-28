@@ -296,6 +296,9 @@ fn levels_follow_histo2mri_console_format() {
     );
     for exception in [
         "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.",
+        "onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument: invalid input",
+        "onnxruntime.capi.onnxruntime_pybind11_state.Fail: bad graph",
+        "onnxruntime.capi.onnxruntime_pybind11_state.EPFail: CUDA execution provider failure",
         "RuntimeError: CUDA error: no kernel image is available",
         "CustomException: bad state",
         "KeyboardInterrupt",
@@ -304,6 +307,11 @@ fn levels_follow_histo2mri_console_format() {
         assert_eq!(level(exception), LogLevel::Error, "{exception}");
     }
     for info in [
+        "Error: 0.34 mm",
+        "Exit: 0",
+        "Exception: bare",
+        "Interrupt",
+        "pkg.lower: not a class",
         "    DEBUG histo2mri.matching: median reprojection error 2.1",
         "mean registration error: 0.34 mm",
         "    raise RuntimeError(\"CUDA out of memory\")",
