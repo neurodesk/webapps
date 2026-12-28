@@ -315,11 +315,12 @@ impl Tool for Histo2mri {
     fn pinned_image(&self) -> Option<&'static str> {
         Some(IMAGE)
     }
-    /// PyTorch in the image is built for CUDA 13.2. A program built for any 13.x
-    /// needs a driver of at least 580, the one of CUDA 13.0, and finds no GPU with
-    /// an older one: https://docs.nvidia.com/deploy/cuda-compatibility/
+    /// PyTorch in the image is built for CUDA 12.9 (`torch 2.13.0+cu129`). A program
+    /// built for any 12.x needs a driver of at least 525 (tested with 535), the one
+    /// of CUDA 12.0, and finds no GPU with an older one:
+    /// https://docs.nvidia.com/deploy/cuda-compatibility/
     fn min_cuda(&self) -> Option<&'static str> {
-        Some("13.0")
+        Some("12.0")
     }
     fn uses_gpu(&self) -> bool {
         false

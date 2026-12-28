@@ -503,7 +503,7 @@ mod tests {
     #[test]
     fn old_driver_and_torch_problems_produce_clear_diagnostics() {
         let toolkit_old = GpuInfo {
-            state: GpuState::Refused("requirement error: unsatisfied condition: cuda>=13.0".into()),
+            state: GpuState::Refused("requirement error: unsatisfied condition: cuda>=12.0".into()),
             name: Some("RTX".into()),
         };
         assert!(toolkit_old
@@ -514,8 +514,8 @@ mod tests {
 
         let torch_old = GpuInfo {
             state: GpuState::Refused(
-                "torch.cuda.is_available() is False (PyTorch CUDA 13.2, requires cuda>=13.0): \
-                 The NVIDIA driver on your system is too old (found version 12080)"
+                "torch.cuda.is_available() is False (PyTorch CUDA 12.9, requires cuda>=12.0): \
+                 The NVIDIA driver on your system is too old (found version 11080)"
                     .into(),
             ),
             name: Some("RTX".into()),
@@ -528,7 +528,7 @@ mod tests {
 
         let torch_generic = GpuInfo {
             state: GpuState::Refused(
-                "torch.cuda.is_available() is False (requires cuda>=13.0)".into(),
+                "torch.cuda.is_available() is False (requires cuda>=12.0)".into(),
             ),
             name: Some("RTX".into()),
         };

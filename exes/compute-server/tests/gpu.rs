@@ -117,9 +117,9 @@ refuse() {
 case "$gpus$image" in
   yesrefused) refuse ;;
   yesvnmd/histo2mri*)
-    [ "$cuda" != 'cuda>=13.0' ] || { cat >&2 <<'END'
+    [ "$cuda" != 'cuda>=12.0' ] || { cat >&2 <<'END'
 docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running prestart hook #0: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'
-nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0, please update your driver to a newer version, or use an earlier cuda container
+nvidia-container-cli: requirement error: unsatisfied condition: cuda>=12.0, please update your driver to a newer version, or use an earlier cuda container
 
 Run 'docker run --help' for more information
 END
@@ -404,7 +404,7 @@ fn gpu(image: &str) -> Gpu {
 
 const REFUSAL: &str = "could not select device driver \"\" with capabilities: [[gpu]]";
 const HOOK: &str = "invoking the NVIDIA Container Runtime Hook directly (e.g. specifying the docker --gpus flag) is not supported. Please use the NVIDIA Container Runtime (e.g. specify the --runtime=nvidia flag) instead";
-const OLD_DRIVER: &str = "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0, please update your driver to a newer version, or use an earlier cuda container";
+const OLD_DRIVER: &str = "nvidia-container-cli: requirement error: unsatisfied condition: cuda>=12.0, please update your driver to a newer version, or use an earlier cuda container";
 
 fn assert_refused(status: StatusCode, body: &Value, parts: &[&str]) {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
@@ -594,7 +594,7 @@ async fn a_test_container_decides_whether_docker_can_use_the_gpu() {
     stand_ins();
     let find = |image: &'static str, seconds| async move {
         let limit = Duration::from_secs(seconds);
-        detect::gpu_for(RunnerKind::Docker, image, Some("13.0"), limit).await
+        detect::gpu_for(RunnerKind::Docker, image, Some("12.0"), limit).await
     };
     // The name is the one the container sees.
     let works = find("works", 30).await;

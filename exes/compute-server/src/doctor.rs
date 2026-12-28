@@ -194,7 +194,7 @@ mod tests {
     use std::path::PathBuf;
 
     const TOOLKIT_ERROR: &str = "could not select device driver";
-    const OLD_DRIVER: &str = "requirement error: unsatisfied condition: cuda>=13.0";
+    const OLD_DRIVER: &str = "requirement error: unsatisfied condition: cuda>=12.0";
 
     fn config(runner: RunnerKind, gpu: GpuState, cpu: bool) -> ServeConfig {
         let mut config = ServeConfig::simulated(PathBuf::from("/nonexistent"), "t");
@@ -242,7 +242,7 @@ mod tests {
             ),
             (
                 GpuState::Refused(OLD_DRIVER.into()),
-                "The NVIDIA driver is too old (requirement error: unsatisfied condition: cuda>=13.0)",
+                "The NVIDIA driver is too old (requirement error: unsatisfied condition: cuda>=12.0)",
                 "Update the NVIDIA driver",
             ),
         ] {

@@ -268,7 +268,7 @@ fn probe_stand_ins() -> Option<PathBuf> {
         &py.join("true"),
         concat!(
             "class _Version:\n",
-            "    cuda = '13.2'\n",
+            "    cuda = '12.9'\n",
             "version = _Version()\n",
             "class _Cuda:\n",
             "    def is_available(self):\n",
@@ -295,14 +295,14 @@ fn probe_stand_ins() -> Option<PathBuf> {
                 &py.join("false-old"),
                 concat!(
                     "class _Version:\n",
-                    "    cuda = '13.2'\n",
+                    "    cuda = '12.9'\n",
                     "version = _Version()\n",
                     "class _Cuda:\n",
                     "    def is_available(self):\n",
                     "        return False\n",
                     "    def init(self):\n",
                     "        raise RuntimeError(\n",
-                    "            'The NVIDIA driver on your system is too old (found version 12080). '\n",
+                    "            'The NVIDIA driver on your system is too old (found version 11080). '\n",
                     "            'Please update your GPU driver by downloading and installing a new version '\n",
                     "            'from the URL: http://www.nvidia.com/Download/index.aspx '\n",
                     "            'Alternatively, go to: https://pytorch.org'\n",
@@ -393,7 +393,7 @@ if [ -n "$py" ]; then
   case "$image" in
     torch-*) mode=${{image#torch-}} ;;
     vnmd/histo2mri*)
-      [ "$cuda" = 'cuda>=13.0' ] || {{ echo "missing NVIDIA_REQUIRE_CUDA=$cuda" >&2; exit 2; }}
+      [ "$cuda" = 'cuda>=12.0' ] || {{ echo "missing NVIDIA_REQUIRE_CUDA=$cuda" >&2; exit 2; }}
       if [ -f "$root/histo-mode" ]; then
         mode=$(cat "$root/histo-mode")
       else
@@ -688,7 +688,7 @@ async fn cdi_old_driver_nvidia_smi_succeeds_but_histo2mri_torch_probe_falls_back
         .unwrap();
     assert!(
         histo_log.contains("The NVIDIA driver is too old")
-            && histo_log.contains("12080")
+            && histo_log.contains("11080")
             && histo_log.contains("running on the CPU"),
         "{histo_log}"
     );
@@ -747,7 +747,7 @@ async fn cdi_old_driver_nvidia_smi_succeeds_but_histo2mri_torch_probe_falls_back
         ),
         "{text}"
     );
-    assert!(text.contains("12080"), "{text}");
+    assert!(text.contains("11080"), "{text}");
 }
 
 #[tokio::test]
@@ -764,7 +764,7 @@ async fn histo2mri_torch_probe_covers_true_false_unknown_and_transient_recovery(
             let info = detect::gpu_for_probe(
                 RunnerKind::Docker,
                 image,
-                Some("13.0"),
+                Some("12.0"),
                 limit,
                 &name,
                 probe,

@@ -951,7 +951,7 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
                     code: Some(0),
                     output: output.to_string(),
                 },
-                Some("13.0"),
+                Some("12.0"),
             )
         };
 
@@ -963,11 +963,11 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
         assert_eq!(works_unnamed.state, GpuState::Works);
         assert_eq!(works_unnamed.name, None);
 
-        // Driver 570 with CDI ignoring NVIDIA_REQUIRE_CUDA: PyTorch returns False + driver-too-old error.
+        // Driver 520 with CDI ignoring NVIDIA_REQUIRE_CUDA: PyTorch returns False + driver-too-old error.
         let old = ok(
             "NEURODESK_TORCH_CUDA=unavailable\n\
-             NEURODESK_TORCH_VERSION_CUDA=13.2\n\
-             NEURODESK_TORCH_ERROR=The NVIDIA driver on your system is too old (found version 12080). \
+             NEURODESK_TORCH_VERSION_CUDA=12.9\n\
+             NEURODESK_TORCH_ERROR=The NVIDIA driver on your system is too old (found version 11080). \
              Please update your GPU driver by downloading and installing a new version from the URL: \
              http://www.nvidia.com/Download/index.aspx Alternatively, go to: https://pytorch.org",
         );
@@ -975,8 +975,8 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
             panic!("expected Refused, got {old:?}");
         };
         assert!(crate::gpu::old_driver(old_msg), "{old_msg}");
-        assert!(old_msg.contains("12080"), "{old_msg}");
-        assert!(old_msg.contains("cuda>=13.0"), "{old_msg}");
+        assert!(old_msg.contains("11080"), "{old_msg}");
+        assert!(old_msg.contains("cuda>=12.0"), "{old_msg}");
 
         // CUDA error 35 wording also classifies as old_driver.
         let insufficient = ok("NEURODESK_TORCH_CUDA=unavailable\n\
@@ -996,7 +996,7 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
             gen_msg.contains("torch.cuda.is_available() is False"),
             "{gen_msg}"
         );
-        assert!(gen_msg.contains("cuda>=13.0"), "{gen_msg}");
+        assert!(gen_msg.contains("cuda>=12.0"), "{gen_msg}");
 
         // Exit 0 without affirmative marker is Unknown (not Works and not Refused).
         for unconfirmed in ["", "True", "ok"] {
@@ -1014,7 +1014,7 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
                 code: Some(1),
                 output: "ModuleNotFoundError: No module named 'torch'".to_string(),
             },
-            Some("13.0"),
+            Some("12.0"),
         );
         assert!(matches!(failed.state, GpuState::Unknown(_)), "{failed:?}");
     }
