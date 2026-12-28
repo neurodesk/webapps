@@ -727,6 +727,9 @@ test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prom
   assert.match(section.textContent, /Pairing code.*Connect/);
   assert.match(section.querySelector('#compute-tunnel').textContent, /^ssh -N -L 8765:127\.0\.0\.1:8765 /);
   assert.match(section.textContent, /localhost:8765\/cryo-em\//);
+  assert.match(section.textContent, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+  assert.match(section.textContent, /--cpu-partition NAME/);
+  assert.match(section.textContent, /"userns": true/);
   const download = catalog.apps['cryo-em'].computeServer.download;
   assert.equal(section.querySelector('a[download]').href, download.url);
   assert.ok(command('extract').includes(`wget -O ${download.filename} '${download.url}'`));

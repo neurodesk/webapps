@@ -15,7 +15,7 @@ use super::config::{script_safe_path, Scratch};
 use super::script::{self, quote, Script, Step};
 use super::{check_dir, job_name, SlurmSettings};
 use crate::roots::DataRoot;
-use crate::runner::apptainer::{starts_unpacking, UNPACK_SPACE_FACTOR};
+use crate::runner::apptainer::{starts_unpacking, SETUID_MOUNT_ERROR, UNPACK_SPACE_FACTOR};
 
 /// Variables a site module could use to add mounts; the probe sets them.
 pub const BIND_VARIABLES: &[&str] = &["APPTAINER_BIND", "APPTAINER_MOUNT", "SINGULARITY_BIND"];
@@ -140,6 +140,7 @@ pub async fn check(
         project_dir: &project_dir,
         roots,
         profile,
+        userns: config.userns,
         gpu: profile.gpus > 0,
         apptainer: &config.apptainer,
         image: &config.image,
@@ -154,11 +155,18 @@ pub async fn check(
         .iter()
         .map(|name| (*name, canary_text.as_str()))
         .collect();
+    let config_ref = settings
+        .config_path
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "slurm.json".to_string());
     let slurm_id = slurm
         .sbatch(&script_path, &name, &job_dir, &env)
         .await
         .map_err(|error| match error {
-            SbatchError::Rejected(message) => format!("sbatch refused the probe: {message}"),
+            SbatchError::Rejected(message) => {
+                format!("sbatch refused the probe: {message}; edit {config_ref} to fix the profile")
+            }
             SbatchError::Unknown(message) => {
                 format!("unclear whether Slurm accepted the probe ({name}): {message}")
             }
@@ -216,10 +224,15 @@ pub async fn check(
                 "[warn] Apptainer started unpacking the SIF into a temporary sandbox in {scratch}. Each launch can be slow. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job or ask the site to enable direct SIF mounts.\n"
             ));
         }
+        if !report.passed() && log.contains(SETUID_MOUNT_ERROR) {
+            report.notes.push_str(&format!(
+                "hint: Setuid Apptainer refused to mount the SIF image (\"{SETUID_MOUNT_ERROR}\"); the batch script clears APPTAINER_* variables with env -i so APPTAINER_USERNS=1 does not reach the job. Add \"userns\": true to {config_ref} (to pass --userns to apptainer exec). With --userns, Apptainer mounts the SIF directly when squashfuse_ll or squashfuse is in Apptainer's libexec directory, a system bin directory, or on the job's PATH (otherwise it falls back to unpacking the SIF into scratch); or ask the site to install squashfuse system-wide for Apptainer.\n"
+            ));
+        }
         if !report.passed() && log.to_ascii_lowercase().contains("no space left on device") {
-            report.notes.push_str(
-                "hint: The probe reported no space left on device. Check free space and quotas in node scratch and the data directory. You can change scratch in slurm.json.\n"
-            );
+            report.notes.push_str(&format!(
+                "hint: The probe reported no space left on device. Check free space and quotas in node scratch and the data directory. You can change scratch in {config_ref}.\n"
+            ));
         }
     }
     let _ = std::fs::remove_dir_all(&canary);

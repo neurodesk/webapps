@@ -95,6 +95,7 @@ async fn test_profiles(
             project_dir: &dir,
             roots,
             profile,
+            userns: config.userns,
             gpu: profile.gpus > 0,
             apptainer: &config.apptainer,
             image: &config.image,
@@ -104,8 +105,15 @@ async fn test_profiles(
         let path = dir.join(format!("test-only-{}.sbatch", profile.name));
         std::fs::write(&path, text).map_err(|error| error.to_string())?;
         slurm.test_only(&path, &dir).await.map_err(|error| {
+            let where_to_fix = match &settings.config_path {
+                Some(path) => format!(
+                    "edit {} to fix its partition, account or resources",
+                    path.display()
+                ),
+                None => "edit slurm.json to fix its partition, account or resources".to_string(),
+            };
             format!(
-                "sbatch --test-only refuses profile '{}': {error}",
+                "sbatch --test-only refuses profile '{}': {error}; {where_to_fix}",
                 profile.name
             )
         })?;

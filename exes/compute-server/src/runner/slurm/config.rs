@@ -16,6 +16,8 @@ struct File {
     apptainer: PathBuf,
     image: ImageFile,
     scratch: String,
+    #[serde(default)]
+    userns: bool,
     profiles: BTreeMap<String, Profile>,
     #[serde(default)]
     defaults: BTreeMap<String, String>,
@@ -50,6 +52,8 @@ pub struct SlurmConfig {
     pub image_sha256: String,
     /// Node-local scratch.
     pub scratch: Scratch,
+    /// Pass `--userns` to `apptainer exec` (default off).
+    pub userns: bool,
     /// Profiles and defaults.
     pub profiles: Profiles,
 }
@@ -89,6 +93,7 @@ impl SlurmConfig {
             image: file.image.path,
             image_sha256: sha256,
             scratch,
+            userns: file.userns,
             profiles: Profiles::new(file.profiles, file.defaults)?,
         })
     }
@@ -173,6 +178,8 @@ impl Default for SlurmTimings {
 pub struct SlurmSettings {
     /// The configuration file.
     pub config: SlurmConfig,
+    /// Path of the configuration file on disk, for error messages.
+    pub config_path: Option<PathBuf>,
     /// Timing constants.
     pub timings: SlurmTimings,
     /// `PATH` the Slurm commands are looked up and run with (`None`: inherited).
@@ -229,6 +236,7 @@ mod tests {
             SlurmConfig::parse(&config("$TMPDIR", "/shared/images/relion_5.1.1.sif")).unwrap();
         assert_eq!(parsed.scratch, Scratch::Variable("TMPDIR".into()));
         assert_eq!(parsed.image_sha256, "a".repeat(64));
+        assert!(!parsed.userns);
         assert_eq!(parsed.profiles.resolve("class2d", None).unwrap().gpus, 4);
         assert_eq!(
             SlurmConfig::parse(&config("${SCRATCH}", "/i.sif"))
@@ -242,6 +250,16 @@ mod tests {
                 .scratch,
             Scratch::Path("/local/scratch".into())
         );
+    }
+
+    #[test]
+    fn parses_optional_userns_flag() {
+        let mut value: serde_json::Value =
+            serde_json::from_str(&config("$TMPDIR", "/i.sif")).unwrap();
+        value["userns"] = true.into();
+        assert!(SlurmConfig::parse(&value.to_string()).unwrap().userns);
+        value["userns"] = false.into();
+        assert!(!SlurmConfig::parse(&value.to_string()).unwrap().userns);
     }
 
     #[test]

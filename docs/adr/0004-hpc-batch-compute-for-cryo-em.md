@@ -140,7 +140,9 @@ directory owned by the server: `<data-dir>/projects/<project id>/`.
   allowlist (`PATH`, `HOME`, `USER`, `LANG`, `CUDA_VISIBLE_DEVICES`), so no
   `APPTAINER_*` or `SINGULARITY_*` variable a site module exports can add a
   mount. It runs `apptainer exec --containall --no-mount hostfs,bind-paths
-  --workdir <node-local scratch>`. The container then sees `/project`,
+  --workdir <node-local scratch>` (plus `--userns` only when the operator sets
+  `"userns": true` in `slurm.json`, keeping `env -i` isolation intact). The
+  container then sees `/project`,
   `/data/<root>`, the image, and with `--nv` the host's GPU driver libraries and
   devices. A symlink created after submission, or a path inside a STAR file,
   cannot reach anything else. Data roots may change between submission and the
@@ -318,11 +320,14 @@ and the profile.
   users on one login node cannot share a port. Other local users can reach a
   loopback port, so the pairing code file is mode 0600 and every API call needs
   a bearer token.
-- **The only supported route for the first release:** an SSH tunnel to that
-  named host and port, with the server serving the built app itself (`--www`)
-  at `http://localhost:<port>`. The page and API share one origin, and
-  `localhost` is a secure context. The hosted microscopy page, Open OnDemand and
-  site gateways are deferred.
+- **Supported route:** an SSH tunnel to that named host and port, with the
+  server serving the built app itself (`--www`) at `http://localhost:<port>`.
+  The page and API share one origin, and `localhost` is a secure context.
+  Optionally, a user may open the hosted page
+  `https://microscopyapps.sciget.org/cryo-em/` through the same SSH tunnel by
+  starting `cryo-em` (or `serve`) with
+  `--allow-origin https://microscopyapps.sciget.org` and connecting to
+  `http://localhost:<port>`. Open OnDemand and site gateways are deferred.
 
 ### Repository contracts
 
@@ -375,8 +380,7 @@ and the profile.
 - RELION's GUI cannot open the app's projects in the first release.
 - Not decided here: multi-node MPI, CTF refinement and polishing, 3D
   classification, Topaz, live processing during collection, PBS and LSF, Open
-  OnDemand, the hosted page as a client, CVMFS images, and how the app displays
-  classes and maps.
+  OnDemand, CVMFS images, and how the app displays classes and maps.
 
 ## Order of work
 
