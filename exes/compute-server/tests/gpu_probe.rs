@@ -336,6 +336,22 @@ fn probe_stand_ins() -> Option<PathBuf> {
         ),
     );
     write_fake_torch(
+        &py.join("no-kernel-noname"),
+        concat!(
+            "class _Cuda:\n",
+            "    def is_available(self):\n",
+            "        return True\n",
+            "    def get_device_name(self, idx):\n",
+            "        raise RuntimeError('no name')\n",
+            "cuda = _Cuda()\n",
+            "def ones(n, device=None):\n",
+            "    raise RuntimeError(\n",
+            "        'CUDA error: no kernel image is available for execution on the device\\n'\n",
+            "        'For debugging consider passing CUDA_LAUNCH_BLOCKING=1'\n",
+            "    )\n",
+        ),
+    );
+    write_fake_torch(
         &py.join("cuda-oom"),
         concat!(
             "class OutOfMemoryError(RuntimeError):\n",
@@ -461,7 +477,7 @@ if [ -n "$py" ]; then
       ;;
   esac
   case "$mode" in
-    true|true-noname|no-kernel|cuda-oom|false-old|false-plain|import-error)
+    true|true-noname|no-kernel|no-kernel-noname|cuda-oom|false-old|false-plain|import-error)
       PYTHONPATH="$root/py/$mode" exec python3 -c "$script"
       ;;
     silent)
@@ -858,6 +874,19 @@ async fn histo2mri_torch_probe_covers_true_false_unknown_and_transient_recovery(
     );
     assert!(!no_kernel.offered(), "{no_kernel:?}");
     assert_eq!(no_kernel.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
+
+    // Unnamed unsupported GPU must not borrow the host's first GPU name.
+    let (no_kernel_noname, _) = check("torch-no-kernel-noname", Duration::from_secs(15)).await;
+    let GpuState::Refused(ref nkn_err) = no_kernel_noname.state else {
+        panic!("expected Refused, got {no_kernel_noname:?}");
+    };
+    assert_eq!(
+        nkn_err,
+        "this GPU is too old for the PyTorch in the image \
+         (CUDA error: no kernel image is available for execution on the device)"
+    );
+    assert!(!no_kernel_noname.offered(), "{no_kernel_noname:?}");
+    assert_eq!(no_kernel_noname.name, None);
 
     // Other CUDA runtime error (e.g. OOM from another process) -> Unknown, not Refused.
     let (oom, _) = check("torch-cuda-oom", Duration::from_secs(15)).await;

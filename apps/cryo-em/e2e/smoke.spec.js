@@ -3125,6 +3125,7 @@ test("401, 404 and other watch errors show their real cause instead of lost cont
     jobListed = true;
     await page.locator("#projectSelect").selectOption("");
     await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("was removed on the server");
     await expect(page.locator("#statusText")).not.toContainText(/lost contact/i);
     await expect(page.locator("#runButton")).toBeEnabled();
 
@@ -3142,8 +3143,8 @@ test("401, 404 and other watch errors show their real cause instead of lost cont
   }
 });
 
-test("a permanent 403 while a job is still running stops auto-following without looping until reopened", async ({ page }) => {
-  let forbidEvents = true;
+test("a permanent 403 or 404 while a job is still running stops auto-following, keeps Run disabled, and re-enables once finished", async ({ page }) => {
+  let errorMode = 403;
   let status = "running";
   let eventsCalls = 0;
   let projectCalls = 0;
@@ -3172,9 +3173,14 @@ test("a permanent 403 while a job is still running stops auto-following without 
     },
     onEvents(_req, res) {
       eventsCalls += 1;
-      if (forbidEvents) {
+      if (errorMode === 403) {
         res.writeHead(403, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: { code: "forbidden", message: "origin denied" } }));
+        return;
+      }
+      if (errorMode === 404) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "not-found", message: "events route missing" } }));
         return;
       }
       status = "succeeded";
@@ -3199,19 +3205,34 @@ test("a permanent 403 while a job is still running stops auto-following without 
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(panel).toHaveAttribute("data-state", "simulated");
 
+    // 1. Permanent 403 while job is still active: no re-follow loop, Run stays disabled with explanatory title.
     await page.locator("#projectSelect").selectOption(mock.projectId);
     await expect(page.locator("#statusText")).toContainText("origin denied");
     await expect.poll(() => projectCalls).toBeGreaterThanOrEqual(2);
-    // Allow any would-be re-follow loop a moment to trigger; events must have been called only once.
     await page.waitForTimeout(250);
     expect(eventsCalls).toBe(1);
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await expect(page.locator("#runButton")).toHaveAttribute("title", /still running.*reopen/i);
 
-    // Reopening the project clears the suppression and follows the active job again.
-    forbidEvents = false;
+    // 2. Lasting 404 on /events while project still lists the job as active: no loop, shows real error, Run stays disabled.
+    errorMode = 404;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("events route missing");
+    await expect(page.locator("#statusText")).not.toContainText("was removed on the server");
+    await page.waitForTimeout(250);
+    expect(eventsCalls).toBe(2);
+    await expect(page.locator("#runButton")).toBeDisabled();
+    await expect(page.locator("#runButton")).toHaveAttribute("title", /still running.*reopen/i);
+
+    // 3. Reopening the project clears suppression and follows the active job again; once finished, Run is enabled.
+    errorMode = 0;
     await page.locator("#projectSelect").selectOption("");
     await page.locator("#projectSelect").selectOption(mock.projectId);
     await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished");
-    expect(eventsCalls).toBe(2);
+    expect(eventsCalls).toBe(3);
+    await expect(page.locator("#runButton")).toBeEnabled();
+    await expect(page.locator("#runButton")).toHaveAttribute("title", "");
   } finally {
     await mock.close();
   }

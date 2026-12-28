@@ -357,8 +357,14 @@ async fn docker_gpu(
             DockerGpuProbe::TorchCuda { .. } => parse_torch_cuda(&container, min_cuda),
         },
     };
+    let keep_unnamed =
+        matches!(&found.state, GpuState::Refused(error) if crate::gpu::unsupported_gpu(error));
     GpuInfo {
-        name: found.name.or(host.name),
+        name: if keep_unnamed {
+            found.name
+        } else {
+            found.name.or(host.name)
+        },
         ..found
     }
 }

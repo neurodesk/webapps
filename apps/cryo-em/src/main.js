@@ -665,6 +665,7 @@ function refreshProject() {
       }
       for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
       for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
+      for (const id of state.unfollowed) if (!ACTIVE.has(state.jobs.get(id)?.status)) state.unfollowed.delete(id);
       if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
       updateState({ project, valuesProject: project.id, jobStateUnknown: false }, { preserveNotice: true });
       renderJobs();
@@ -1222,9 +1223,16 @@ function renderForm() {
   if (focusedSelect && $('stepForm').contains(focusedSelect)) focusedSelect.focus({ preventScroll: true });
 }
 
+function unfollowedActiveJob() {
+  return (state.project?.jobs ?? []).some(
+    job => ACTIVE.has(job.status) && state.unfollowed.has(job.id),
+  );
+}
+
 function syncControls() {
   const connected = Boolean(state.client);
-  const busy = Boolean(state.following || state.submitting || state.projectLoading || state.jobStateUnknown);
+  const unfollowedActive = unfollowedActiveJob();
+  const busy = Boolean(state.following || state.submitting || state.projectLoading || state.jobStateUnknown || unfollowedActive);
   $('projectSelect').disabled = !connected;
   $('projectName').disabled = !connected;
   $('createProject').disabled = !connected;
@@ -1234,7 +1242,8 @@ function syncControls() {
   $('runButton').title = !connected ? 'Connect to a compute server first'
     : !state.project ? 'Choose or create a project first'
       : state.jobStateUnknown ? 'Reconnect or reopen the project to check the running job'
-        : busy ? 'Wait for the running job to end' : '';
+        : unfollowedActive ? 'A job is still running; reopen the project to follow it again'
+          : busy ? 'Wait for the running job to end' : '';
   document.querySelector('nd-example-selector')?.setDisabled(busy);
   syncStack();
   renderFormMessage();
@@ -1270,7 +1279,7 @@ function buildSpec() {
 
 $('runButton').addEventListener('click', async () => {
   // A second click while the spec or an MRC part uploads would submit another cluster job.
-  if (state.submitting || state.following || state.jobStateUnknown) return;
+  if (state.submitting || state.following || state.jobStateUnknown || unfollowedActiveJob()) return;
   let request;
   try {
     request = buildSpec();
@@ -1370,6 +1379,7 @@ async function follow(id, label, runSelection = {}) {
   exampleControl.cancel();
   syncControls();
   let skipRefresh = false;
+  let permanentError = null;
   try {
     const done = await client.watch(id, {
       onStatus: event => {
@@ -1411,18 +1421,15 @@ async function follow(id, label, runSelection = {}) {
       const pairingMessage = 'Server pairing is no longer valid. Pair again to continue.';
       updateState({ following: null, jobStateUnknown: true, notice: { message: pairingMessage, success: false, level: 'error' } });
       log.log(`Pairing is no longer valid while following ${label} (${error.message}). Pair again to reconnect.`, 'error');
-    } else if (error instanceof ComputeError && error.status === 404) {
-      updateState({ following: null, jobStateUnknown: false, notice: { message: `${label} was removed on the server`, success: false, level: 'warning' } });
-      log.log(`${label} is no longer on the server (${error.message}).`, 'warning');
     } else if (isTransientError(error)) {
       skipRefresh = true;
       const lostMessage = 'Lost contact with server; job may still be running. Reconnect or reopen the project.';
       updateState({ following: null, jobStateUnknown: true, notice: { message: lostMessage, success: false, level: 'error' } });
       log.log(`Lost contact while following ${label} (${error.message}). The job may still be running; reconnect or reopen the project to check its status.`, 'error');
     } else {
+      permanentError = error;
       state.unfollowed.add(id);
-      updateState({ following: null, jobStateUnknown: false, notice: { message: `${label}: ${error.message}`, success: false, level: 'error' } });
-      log.log(`Stopped following ${label}: ${error.message}`, 'error');
+      updateState({ following: null, jobStateUnknown: true }, { preserveNotice: true });
     }
   } finally {
     if (state.following === following) updateState({ following: null }, { preserveNotice: true });
@@ -1430,10 +1437,23 @@ async function follow(id, label, runSelection = {}) {
   }
   if (!current() || !state.project || skipRefresh) return;
   const refreshed = await refreshProject().catch(error => {
-    if (current()) status(`Project refresh failed: ${error.message}`, 'error');
+    if (current()) {
+      if (permanentError) log.log(`Stopped following ${label}: ${permanentError.message}`, 'error');
+      status(`Project refresh failed: ${error.message}`, 'error');
+    }
     return false;
   });
-  if (!current() || !selected() || !refreshed || !state.jobs.has(id)) return;
+  if (!current() || !refreshed) return;
+  if (permanentError) {
+    if (!state.jobs.has(id)) {
+      updateState({ notice: { message: `${label} was removed on the server`, success: false, level: 'warning' } });
+      log.log(`${label} is no longer on the server (${permanentError.message}).`, 'warning');
+    } else {
+      updateState({ notice: { message: `${label}: ${permanentError.message}`, success: false, level: 'error' } });
+      log.log(`Stopped following ${label}: ${permanentError.message}`, 'error');
+    }
+  }
+  if (!selected() || !state.jobs.has(id)) return;
   selectJob(id, { show: state.jobs.get(id)?.status === 'succeeded' });
 }
 
