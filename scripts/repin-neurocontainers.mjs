@@ -7,7 +7,7 @@
 // build's .simg, Docker tag and digest, and the recipe at the release commit.
 // Copies the change into registry/standalone.json. The standalone-links
 // workflow runs this after its nightly check fails and opens a pull request.
-// NeSVoR, RELION and Spinal Cord Toolbox need coordinated compute-server pin updates.
+// NeSVoR, RELION, Spinal Cord Toolbox and Histology to MRI need coordinated compute-server pin updates.
 //
 //   node scripts/repin-neurocontainers.mjs [--write] [--body body.md]
 import { readFile, writeFile } from 'node:fs/promises';
@@ -101,7 +101,7 @@ async function main() {
     const parsed = parseApptainerName(entry.apptainerName);
     try {
       if (!parsed) throw new Error(`cannot read recipe and version from ${entry.apptainerName}`);
-      if (['nesvor', 'relion', 'spinalcordtoolbox'].includes(parsed.recipe)) {
+      if (['nesvor', 'relion', 'spinalcordtoolbox', 'histo2mri'].includes(parsed.recipe)) {
         throw new Error(`${parsed.recipe} needs a coordinated update of its catalog, compute server, reference server, and documentation pins`);
       }
       const repository = entry.dockerImage.slice(0, entry.dockerImage.lastIndexOf(':'));

@@ -433,8 +433,8 @@ and CPU transforms differed by 0.34 mm on average (maximum 1.5 mm). The server
 passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU.
 It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=12.0`, in its check and in the job, because the
 image needs NVIDIA driver 525 or newer (tested with 535) for CUDA 12 and does not tell Docker
-so. NVIDIA's container toolkit then refuses an older driver, except in its CDI modes, which
-ignore the variable.
+so. The newest cards (Blackwell) need driver 570 or newer. NVIDIA's container toolkit then
+refuses an older driver, except in its CDI modes, which ignore the variable.
 When Docker refuses to pass the GPU to a job's container, the server starts the container
 again without it, unless the job was cancelled. The log of a job that does not get the
 GPU says why. Without a GPU the container gets

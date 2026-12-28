@@ -772,6 +772,9 @@ pub fn parse_log_line(flow: Flow, line: &str) -> LogUpdate {
         || text.starts_with("CRITICAL ")
         || text.starts_with("Traceback")
         || text.contains(" ... FAILED (")
+        || (!timestamped
+            && !message.starts_with(char::is_whitespace)
+            && is_python_exception(message))
     {
         LogLevel::Error
     } else if text.starts_with("WARNING ") {
@@ -868,6 +871,21 @@ fn step(text: &str) -> Option<(u64, u64, &str)> {
     let (k, n): (u64, u64) = (k.parse().ok()?, n.parse().ok()?);
     let name = name.trim();
     (k >= 1 && k <= n && !name.is_empty()).then_some((k, n, name))
+}
+
+fn is_python_exception(line: &str) -> bool {
+    let name = line.split_once(':').map_or(line, |(head, _)| head);
+    let valid = |s: &str| {
+        let mut chars = s.chars();
+        chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    name.split('.').all(valid)
+        && ["Error", "Exception", "Interrupt", "Exit"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
 }
 
 #[cfg(test)]

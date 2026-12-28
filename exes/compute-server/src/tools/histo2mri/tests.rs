@@ -294,15 +294,29 @@ fn levels_follow_histo2mri_console_format() {
         level("section ... FAILED (ValueError: empty, elapsed=1.0s)"),
         LogLevel::Error
     );
-    assert_eq!(
-        level("    DEBUG histo2mri.matching: median reprojection error 2.1"),
-        LogLevel::Info
-    );
+    for exception in [
+        "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.",
+        "RuntimeError: CUDA error: no kernel image is available",
+        "CustomException: bad state",
+        "KeyboardInterrupt",
+        "SystemExit: 1",
+    ] {
+        assert_eq!(level(exception), LogLevel::Error, "{exception}");
+    }
+    for info in [
+        "    DEBUG histo2mri.matching: median reprojection error 2.1",
+        "mean registration error: 0.34 mm",
+        "    raise RuntimeError(\"CUDA out of memory\")",
+        "    torch.OutOfMemoryError: indented",
+        "2026-12-28 10:00:00 [INFO] RuntimeError: timestamped info",
+        "[7/19] Fine patch matching",
+    ] {
+        assert_eq!(level(info), LogLevel::Info, "{info}");
+    }
     assert_eq!(
         level("2026-12-14 10:00:00 [WARNING] SIMULATED histo2mri"),
         LogLevel::Warning
     );
-    assert_eq!(level("[7/19] Fine patch matching"), LogLevel::Info);
 }
 
 #[test]

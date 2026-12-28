@@ -270,7 +270,8 @@ three possible outcomes.
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
 
-Histology to MRI needs NVIDIA driver 525 or newer (tested with 535) for CUDA 12. In CDI mode the
+Histology to MRI needs NVIDIA driver 525 or newer (tested with 535) for CUDA 12.
+The newest cards (Blackwell) need driver 570 or newer. In CDI mode the
 NVIDIA Container Toolkit can expose a GPU to `nvidia-smi` even when PyTorch
 cannot use it. The server checks `torch.cuda.is_available()` in the pinned image.
 If it returns false, Histology to MRI runs on the CPU. Check the driver version
