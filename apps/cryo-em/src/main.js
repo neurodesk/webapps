@@ -21,7 +21,7 @@ import { ComputeError, isTransientError } from '@neurodesk/webapp-components/com
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
-import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
+import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, progressText, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
 import { displayRange, imagePixels, localMrcFeedback, mrcImage, pickMrcFile, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
@@ -1399,7 +1399,7 @@ async function follow(id, label, runSelection = {}) {
       onProgress: event => {
         if (!watching()) return;
         following.fraction = event.fraction;
-        if (following.cancellable) following.message = `${label}: ${event.stage}`;
+        if (following.cancellable) following.message = progressText(label, event.stage);
         updateState({}, { preserveNotice: true });
       },
       onLog: event => { if (watching()) log.log(event.line, event.level); },

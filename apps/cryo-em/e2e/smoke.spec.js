@@ -2786,7 +2786,7 @@ test("cancelling a job over a stalled SSE stream settles to cancelled without st
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(panel).toHaveAttribute("data-state", "simulated");
     await page.locator("#projectSelect").selectOption(mock.projectId);
-    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+    await expect(page.locator("#statusText")).toHaveText("2D classification (Class2D/job001): iteration 131 of 200");
     await expect(page.locator("#cancelButton")).toBeVisible();
     await page.locator("#cancelButton").click();
     await expect(page.locator("#statusText")).toContainText(/cancelling/i);
@@ -2867,7 +2867,7 @@ test("a brief server restart during an active job resumes tracking without manua
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(panel).toHaveAttribute("data-state", "simulated");
     await page.locator("#projectSelect").selectOption(mock.projectId);
-    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+    await expect(page.locator("#statusText")).toHaveText("2D classification (Class2D/job001): iteration 131 of 200");
     // Simulate server stopping mid-job: close stream abruptly without done.
     streamEnded = true;
     sseRes.socket.destroy();
@@ -2942,7 +2942,7 @@ test("losing contact past the retry window reports unknown job state, disables R
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(panel).toHaveAttribute("data-state", "simulated");
     await page.locator("#projectSelect").selectOption(mock.projectId);
-    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+    await expect(page.locator("#statusText")).toHaveText("2D classification (Class2D/job001): iteration 131 of 200");
 
     // Server goes away for longer than the 2-minute retry window.
     serverDown = true;
@@ -3027,7 +3027,7 @@ test("a hanging cancel times out and restores the button, and a late cancel fail
     await panel.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(panel).toHaveAttribute("data-state", "simulated");
     await page.locator("#projectSelect").selectOption(mock.projectId);
-    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+    await expect(page.locator("#statusText")).toHaveText("2D classification (Class2D/job001): iteration 131 of 200");
 
     // 1. First cancel hangs; after 15 s the footer says cancellation was not confirmed,
     // the Cancel button returns, and progress continues.

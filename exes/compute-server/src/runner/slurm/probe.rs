@@ -14,8 +14,40 @@ use super::commands::{JobState, SbatchError, Slurm};
 use super::config::{script_safe_path, Scratch};
 use super::script::{self, quote, Script, Step};
 use super::{check_dir, job_name, SlurmSettings};
+use crate::examples;
 use crate::roots::DataRoot;
 use crate::runner::apptainer::{starts_unpacking, SETUID_MOUNT_ERROR, UNPACK_SPACE_FACTOR};
+
+/// Which CLI command started the probe, used to tailor recovery hints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `neurodesk-compute check-slurm` against an existing `slurm.json`.
+    CheckSlurm,
+    /// `neurodesk-compute cryo-em` quick start, which creates `slurm.json`.
+    CryoEm,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LowSpace {
+    avail_kib: u64,
+    need_kib: u64,
+    dir: String,
+}
+
+fn parse_low_space(log: &str) -> Option<LowSpace> {
+    log.lines().find_map(|line| {
+        let rest = line.strip_prefix("NEURODESK_PROBE_LOW_SPACE ")?;
+        let (head, dir) = rest.split_once(" dir=")?;
+        let (avail, need) = head.split_once(' ')?;
+        let avail_kib = avail.strip_prefix("avail_kib=")?.parse().ok()?;
+        let need_kib = need.strip_prefix("need_kib=")?.parse().ok()?;
+        Some(LowSpace {
+            avail_kib,
+            need_kib,
+            dir: dir.trim().to_string(),
+        })
+    })
+}
 
 /// Variables a site module could use to add mounts; the probe sets them.
 pub const BIND_VARIABLES: &[&str] = &["APPTAINER_BIND", "APPTAINER_MOUNT", "SINGULARITY_BIND"];
@@ -108,6 +140,7 @@ pub async fn check(
     roots: &[DataRoot],
     profile: &str,
     timeout: Duration,
+    source: Source,
 ) -> Result<Report, String> {
     let config = &settings.config;
     let profile = config
@@ -134,19 +167,30 @@ pub async fn check(
         ],
         ranks: None,
     }];
-    let text = script::render(&Script {
-        name: &name,
-        job_dir: &job_dir,
-        project_dir: &project_dir,
-        roots,
-        profile,
-        userns: config.userns,
-        gpu: profile.gpus > 0,
-        apptainer: &config.apptainer,
-        image: &config.image,
-        scratch: &config.scratch,
-        steps: &steps,
-    });
+    let unpack_min_kib = std::fs::metadata(&config.image)
+        .ok()
+        .map(|meta| {
+            meta.len()
+                .saturating_mul(UNPACK_SPACE_FACTOR)
+                .div_ceil(1024)
+        })
+        .filter(|&kib| kib > 0);
+    let text = script::render_probe(
+        &Script {
+            name: &name,
+            job_dir: &job_dir,
+            project_dir: &project_dir,
+            roots,
+            profile,
+            userns: config.userns,
+            gpu: profile.gpus > 0,
+            apptainer: &config.apptainer,
+            image: &config.image,
+            scratch: &config.scratch,
+            steps: &steps,
+        },
+        unpack_min_kib,
+    );
     let script_path = job_dir.join("job.sbatch");
     std::fs::write(&script_path, text).map_err(io)?;
     let slurm = slurm(settings);
@@ -215,7 +259,25 @@ pub async fn check(
         let mut bytes = Vec::new();
         let _ = stderr.take(1024 * 1024).read_to_end(&mut bytes);
         let log = String::from_utf8_lossy(&bytes);
-        if log.lines().any(starts_unpacking) {
+        let low_space = (!report.passed()).then(|| parse_low_space(&log)).flatten();
+        if let Some(low) = &low_space {
+            let dir = if low.dir.is_empty() {
+                match &config.scratch {
+                    Scratch::Path(path) => path.display().to_string(),
+                    Scratch::Variable(name) => format!("${name}"),
+                }
+            } else {
+                low.dir.clone()
+            };
+            let avail = examples::size(low.avail_kib.saturating_mul(1024));
+            let need = examples::size(low.need_kib.saturating_mul(1024));
+            let tmpdir_way = matches!(&config.scratch, Scratch::Variable(name) if name == "TMPDIR")
+                .then_some(", or start with TMPDIR pointing to a folder with more space (when Slurm forwards TMPDIR to jobs)")
+                .unwrap_or("");
+            report.notes.push_str(&format!(
+                "hint: Stopped the probe because Apptainer started unpacking the image into {dir} with only {avail} free (roughly {need}, {UNPACK_SPACE_FACTOR}x the image size, is needed). Put squashfuse_ll or squashfuse on PATH before starting so Apptainer mounts the image directly, set \"scratch\" in {config_ref} to a folder with more space{tmpdir_way}.\n"
+            ));
+        } else if log.lines().any(starts_unpacking) {
             let scratch = match &config.scratch {
                 Scratch::Path(path) => path.display().to_string(),
                 Scratch::Variable(name) => format!("${name}"),
@@ -225,11 +287,22 @@ pub async fn check(
             ));
         }
         if !report.passed() && log.contains(SETUID_MOUNT_ERROR) {
+            let fix = match source {
+                Source::CryoEm => format!(
+                    "Add \"userns\": true to {config_ref} to pass --userns to jobs, or rename {config_ref} and restart cryo-em with APPTAINER_USERNS=1 (read only when writing a new file)."
+                ),
+                Source::CheckSlurm => format!(
+                    "Add \"userns\": true to {config_ref} so batch jobs pass --userns to Apptainer."
+                ),
+            };
             report.notes.push_str(&format!(
-                "hint: Setuid Apptainer refused to mount the SIF image (\"{SETUID_MOUNT_ERROR}\"); the batch script clears APPTAINER_* variables with env -i so APPTAINER_USERNS=1 does not reach the job. Add \"userns\": true to {config_ref} (to pass --userns to apptainer exec). With --userns, Apptainer mounts the SIF directly when squashfuse_ll or squashfuse is in Apptainer's libexec directory, a system bin directory, or on the job's PATH (otherwise it falls back to unpacking the SIF into scratch); or ask the site to install squashfuse system-wide for Apptainer.\n"
+                "hint: Setuid Apptainer refused to mount the SIF image (\"{SETUID_MOUNT_ERROR}\"). {fix} With --userns, Apptainer mounts the image directly when squashfuse_ll or squashfuse is on PATH or in Apptainer's libexec or system bin directory; otherwise it unpacks into scratch.\n"
             ));
         }
-        if !report.passed() && log.to_ascii_lowercase().contains("no space left on device") {
+        if !report.passed()
+            && low_space.is_none()
+            && log.to_ascii_lowercase().contains("no space left on device")
+        {
             report.notes.push_str(&format!(
                 "hint: The probe reported no space left on device. Check free space and quotas in node scratch and the data directory. You can change scratch in {config_ref}.\n"
             ));

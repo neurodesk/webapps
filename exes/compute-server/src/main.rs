@@ -1101,8 +1101,22 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         println!("Checking the compute nodes with one short job per profile (this waits in the queue)...");
         let timeout = Duration::from_secs(60 * 60);
         let (cpu, gpu) = tokio::join!(
-            probe::check(&settings, &data_dir, &parsed, "cpu", timeout),
-            probe::check(&settings, &data_dir, &parsed, "gpu", timeout)
+            probe::check(
+                &settings,
+                &data_dir,
+                &parsed,
+                "cpu",
+                timeout,
+                probe::Source::CryoEm
+            ),
+            probe::check(
+                &settings,
+                &data_dir,
+                &parsed,
+                "gpu",
+                timeout,
+                probe::Source::CryoEm
+            )
         );
         let mut passed = true;
         for (name, report) in [("cpu", cpu), ("gpu", gpu)] {
@@ -1497,7 +1511,15 @@ async fn check_slurm(args: CheckSlurmArgs) -> Result<(), String> {
         path: None,
         user: current_user().await?,
     };
-    let report = probe::check(&settings, &data_dir, &roots, &args.profile, timeout).await?;
+    let report = probe::check(
+        &settings,
+        &data_dir,
+        &roots,
+        &args.profile,
+        timeout,
+        probe::Source::CheckSlurm,
+    )
+    .await?;
     print!("{}", report.render());
     if report.passed() {
         Ok(())

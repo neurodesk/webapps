@@ -12,6 +12,7 @@ use std::path::Path;
 use super::config::Scratch;
 use crate::profiles::Profile;
 use crate::roots::DataRoot;
+use crate::runner::apptainer::UNPACKING_MARKER;
 
 /// Variables passed from the batch job into `env -i`, when set.
 pub const ENV_ALLOWLIST: &[&str] = &["PATH", "HOME", "USER", "LANG", "CUDA_VISIBLE_DEVICES"];
@@ -60,8 +61,20 @@ fn path(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// Renders the batch script.
+/// Renders the batch script for a real job.
 pub fn render(script: &Script<'_>) -> String {
+    render_inner(script, None)
+}
+
+/// Renders the batch script for a `check-slurm` / `cryo-em` probe. When
+/// `unpack_min_kib` is given, watches Apptainer's stderr for its unpacking
+/// announcement and stops the container if `df -Pk "$scratch"` reports less
+/// free space than `unpack_min_kib` KiB, so a probe cannot fill the node disk.
+pub fn render_probe(script: &Script<'_>, unpack_min_kib: Option<u64>) -> String {
+    render_inner(script, unpack_min_kib)
+}
+
+fn render_inner(script: &Script<'_>, unpack_min_kib: Option<u64>) -> String {
     let mut text = String::from("#!/bin/bash\n");
     let mut directive = |line: String| {
         text.push_str("#SBATCH ");
@@ -125,26 +138,24 @@ trap cleanup EXIT
     text.push_str("done\n");
     text.push_str("gpu_env=()\n");
     text.push_str("if [ -n \"${CUDA_VISIBLE_DEVICES+set}\" ]; then gpu_env=(--env \"CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES\"); fi\n");
-    text.push_str("run() {\n");
-    let _ = write!(
-        text,
-        "  env -i \"${{keep[@]}}\" APPTAINER_TMPDIR=\"$scratch\" {} exec --containall --no-mount hostfs,bind-paths --workdir \"$scratch\"",
+    let mut apptainer_cmd = format!(
+        "env -i \"${{keep[@]}}\" APPTAINER_TMPDIR=\"$scratch\" {} exec --containall --no-mount hostfs,bind-paths --workdir \"$scratch\"",
         quote(&path(script.apptainer))
     );
     if script.userns {
-        text.push_str(" --userns");
+        apptainer_cmd.push_str(" --userns");
     }
     if script.gpu {
-        text.push_str(" --nv");
+        apptainer_cmd.push_str(" --nv");
     }
     let _ = write!(
-        text,
+        apptainer_cmd,
         " --bind {}",
         quote(&format!("{}:/project:rw", path(script.project_dir)))
     );
     for root in script.roots {
         let _ = write!(
-            text,
+            apptainer_cmd,
             " --bind {}",
             quote(&format!(
                 "{}:{}:ro",
@@ -153,11 +164,61 @@ trap cleanup EXIT
             ))
         );
     }
-    let _ = writeln!(
-        text,
+    let _ = write!(
+        apptainer_cmd,
         " --pwd /project ${{gpu_env[@]+\"${{gpu_env[@]}}\"}} {} \"$@\"",
         quote(&path(script.image))
     );
+    text.push_str("run() {\n");
+    if let Some(min_kib) = unpack_min_kib.filter(|&kib| kib > 0) {
+        let unpack_re = quote(&format!("^INFO:[[:space:]].*{UNPACKING_MARKER}"));
+        let _ = writeln!(text, "  local err_fifo=\"$scratch/.probe-err.fifo\"");
+        text.push_str("  mkfifo \"$err_fifo\"\n");
+        text.push_str("  set -m\n");
+        let _ = writeln!(text, "  {apptainer_cmd} 2>\"$err_fifo\" &");
+        text.push_str("  local child=$!\n");
+        text.push_str("  set +m\n");
+        text.push_str("  local checked=0 killed=0 killer=\n");
+        let _ = writeln!(text, "  local unpack_re={unpack_re}");
+        text.push_str("  while IFS= read -r line || [ -n \"$line\" ]; do\n");
+        text.push_str("    printf '%s\\n' \"$line\" >&2\n");
+        text.push_str("    if [ \"$checked\" -eq 0 ] && [[ \"$line\" =~ $unpack_re ]]; then\n");
+        text.push_str("      checked=1\n");
+        text.push_str("      local avail_kib\n");
+        text.push_str(
+            "      avail_kib=$(df -Pk \"$scratch\" 2>/dev/null | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print $4}' || true)\n",
+        );
+        let _ = writeln!(
+            text,
+            "      if [ -n \"$avail_kib\" ] && [ \"$avail_kib\" -lt {min_kib} ]; then"
+        );
+        text.push_str("        killed=1\n");
+        let _ = writeln!(
+            text,
+            "        printf 'NEURODESK_PROBE_LOW_SPACE avail_kib=%s need_kib=%s dir=%s\\n' \"$avail_kib\" '{min_kib}' \"$scratch_base\" >&2"
+        );
+        text.push_str("        kill -TERM -- -\"$child\" 2>/dev/null || kill -TERM \"$child\" 2>/dev/null || true\n");
+        text.push_str("        set -m\n");
+        text.push_str("        (sleep 2; kill -KILL -- -\"$child\" 2>/dev/null || kill -KILL \"$child\" 2>/dev/null || true) </dev/null >/dev/null 2>&1 &\n");
+        text.push_str("        killer=$!\n");
+        text.push_str("        set +m\n");
+        text.push_str("      fi\n");
+        text.push_str("    fi\n");
+        text.push_str("  done <\"$err_fifo\"\n");
+        text.push_str("  local status=0\n");
+        text.push_str("  wait \"$child\" || status=$?\n");
+        text.push_str("  if [ -n \"$killer\" ]; then\n");
+        text.push_str(
+            "    kill -- -\"$killer\" 2>/dev/null || kill \"$killer\" 2>/dev/null || true\n",
+        );
+        text.push_str("    wait \"$killer\" 2>/dev/null || true\n");
+        text.push_str("  fi\n");
+        text.push_str("  rm -f -- \"$err_fifo\"\n");
+        text.push_str("  if [ \"$killed\" -eq 1 ]; then return 1; fi\n");
+        text.push_str("  return \"$status\"\n");
+    } else {
+        let _ = writeln!(text, "  {apptainer_cmd}");
+    }
     text.push_str("}\n");
     for step in script.steps {
         text.push_str("run");

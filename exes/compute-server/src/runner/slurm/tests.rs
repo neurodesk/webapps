@@ -1103,6 +1103,7 @@ async fn check_slurm_reports_every_node_check() {
             &config.data_roots,
             "gpu-2",
             Duration::from_secs(10),
+            super::probe::Source::CheckSlurm,
         )
         .await
         .unwrap();
@@ -1118,6 +1119,33 @@ async fn check_slurm_reports_every_node_check() {
         if setuid {
             assert!(text.contains("squashfuse_ll"), "{text}");
             assert!(text.contains("slurm.json"), "{text}");
+            assert!(
+                !text.contains("APPTAINER_USERNS=1"),
+                "check-slurm hint should not suggest cryo-em restart:\n{text}"
+            );
+            let cryo_report = super::probe::check(
+                &settings,
+                &data_dir,
+                &config.data_roots,
+                "gpu-2",
+                Duration::from_secs(10),
+                super::probe::Source::CryoEm,
+            )
+            .await
+            .unwrap();
+            let cryo_text = cryo_report.render();
+            assert!(cryo_text.contains("\"userns\": true"), "{cryo_text}");
+            assert!(cryo_text.contains("rename "), "{cryo_text}");
+            assert!(cryo_text.contains("APPTAINER_USERNS=1"), "{cryo_text}");
+            let hint_line = cryo_text
+                .lines()
+                .find(|line| line.starts_with("hint: Setuid Apptainer"))
+                .unwrap();
+            let sentences = hint_line.matches(". ").count() + 1;
+            assert!(
+                sentences <= 3,
+                "setuid hint must be at most 3 sentences ({sentences}): {hint_line}"
+            );
         }
         assert!(!text.contains("private stderr"));
         for check in [
@@ -1164,21 +1192,36 @@ async fn check_slurm_reports_every_node_check() {
         &config.data_roots,
         "gpu-2",
         Duration::from_secs(10),
+        super::probe::Source::CheckSlurm,
     )
     .await
     .unwrap();
     assert!(userns_report.passed());
     let userns_id = fake.ids().last().unwrap().clone();
     assert!(fake.kept(&userns_id, "script").contains(" --userns --nv "));
-    let error = super::probe::check(&settings, &data_dir, &[], "nope", Duration::from_secs(1))
-        .await
-        .unwrap_err();
+    let error = super::probe::check(
+        &settings,
+        &data_dir,
+        &[],
+        "nope",
+        Duration::from_secs(1),
+        super::probe::Source::CheckSlurm,
+    )
+    .await
+    .unwrap_err();
     assert!(error.contains("unknown profile"));
 
     fake.mode("sbatch", Some("reject"));
-    let refused = super::probe::check(&settings, &data_dir, &[], "gpu-2", Duration::from_secs(5))
-        .await
-        .unwrap_err();
+    let refused = super::probe::check(
+        &settings,
+        &data_dir,
+        &[],
+        "gpu-2",
+        Duration::from_secs(5),
+        super::probe::Source::CheckSlurm,
+    )
+    .await
+    .unwrap_err();
     assert!(
         refused.contains("sbatch refused the probe")
             && refused.contains("Invalid partition name specified")
@@ -1189,13 +1232,216 @@ async fn check_slurm_reports_every_node_check() {
     );
 
     fake.mode("sbatch", Some("lose_header"));
-    let unknown = super::probe::check(&settings, &data_dir, &[], "gpu-2", Duration::from_secs(5))
-        .await
-        .unwrap_err();
+    let unknown = super::probe::check(
+        &settings,
+        &data_dir,
+        &[],
+        "gpu-2",
+        Duration::from_secs(5),
+        super::probe::Source::CheckSlurm,
+    )
+    .await
+    .unwrap_err();
     assert!(
         unknown.contains("unclear whether Slurm accepted the probe")
             && unknown.contains("Header lengths are longer than data received")
             && !unknown.contains("refused"),
         "unexpected unknown-submit message: {unknown}"
     );
+}
+
+#[tokio::test]
+async fn probe_stops_unpacking_on_low_space_and_keeps_other_modes_unchanged() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeSlurm::new(&dir.path().join("slurm"));
+    let mut config = crate::config::ServeConfig::simulated(dir.path().join("data"), "x");
+    configure(&mut config, dir.path(), 1);
+    let mut settings = config.slurm.clone().unwrap();
+    // 1 MiB stand-in image => 4 MiB (4096 KiB) required when unpacking.
+    let image = dir.path().join("relion.sif");
+    std::fs::write(&image, vec![0u8; 1024 * 1024]).unwrap();
+    settings.config.image = image;
+
+    let state_dir = dir.path().join("fake-state");
+    let scratch_dir = dir.path().join("node-scratch");
+    let data_dir = dir.path().join("data");
+    std::fs::create_dir_all(&state_dir).unwrap();
+    std::fs::create_dir_all(&scratch_dir).unwrap();
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    // Stand-in Apptainer controlled by state_dir/mode + stand-in df controlled by state_dir/df_kib.
+    // Paths are baked into the scripts because `env -i` clears non-allowlisted variables before apptainer.
+    let standin_bin = dir.path().join("standin-bin");
+    std::fs::create_dir_all(&standin_bin).unwrap();
+    let fake_apptainer = standin_bin.join("apptainer");
+    std::fs::write(
+        &fake_apptainer,
+        format!(
+            r#"#!/bin/bash
+set -euo pipefail
+mode=$(cat "{state}/mode")
+if [ "$mode" = "unpack-low" ] || [ "$mode" = "unpack-ok" ] || [ "$mode" = "unpack-bad-df" ]; then
+  printf 'INFO:    Converting SIF file to temporary sandbox...\n' >&2
+  mkdir -p "$APPTAINER_TMPDIR/sandbox/ro"
+  printf 'x' > "$APPTAINER_TMPDIR/sandbox/ro/file"
+  chmod 555 "$APPTAINER_TMPDIR/sandbox/ro"
+fi
+if [ "$mode" = "unpack-low" ]; then
+  # Spawn a child that would keep filling scratch if not killed with the process group.
+  (sleep 60) &
+  wait
+  exit 0
+fi
+printf 'PROBE image pass\nPROBE data-root:facility pass\nPROBE projects pass\nPROBE tmp pass\nPROBE isolation pass\n'
+"#,
+            state = state_dir.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_apptainer, std::fs::Permissions::from_mode(0o755)).unwrap();
+    settings.config.apptainer = fake_apptainer;
+
+    let fake_df = standin_bin.join("df");
+    std::fs::write(
+        &fake_df,
+        format!(
+            r#"#!/bin/bash
+val=$(cat "{state}/df_kib")
+if [ "$val" = "invalid" ]; then
+  echo "df: unavailable" >&2
+  exit 1
+fi
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
+printf '/dev/sda1 1000000 0 %s 50%% /tmp\n' "$val"
+"#,
+            state = state_dir.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_df, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let hook = fake.mode_path("on_submit");
+    std::fs::write(
+        &hook,
+        format!(
+            r#"#!/bin/bash
+out=$(sed -n 's/^#SBATCH --output=//p' "$2")
+err=$(sed -n 's/^#SBATCH --error=//p' "$2")
+status_file="{state}/last_exit"
+PATH="{bin}:$PATH" TMPDIR="{scratch}" bash "$2" >"$out" 2>"$err"
+code=$?
+printf '%s\n' "$code" > "$status_file"
+if [ "$code" -eq 0 ]; then
+  printf 'COMPLETED|0:0\n' > "{slurm_dir}/state/jobs/$1/sacct"
+else
+  printf 'FAILED|%s:0\n' "$code" > "{slurm_dir}/state/jobs/$1/sacct"
+fi
+"#,
+            state = state_dir.display(),
+            bin = standin_bin.display(),
+            scratch = scratch_dir.display(),
+            slurm_dir = dir.path().join("slurm").display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fake.mode("initial_queue", Some("none"));
+
+    // 1. Unpacks with too little space (1024 KiB free < 4096 KiB needed):
+    //    stopped at once, scratch cleaned (including read-only dir), actionable message shown.
+    std::fs::write(state_dir.join("mode"), "unpack-low").unwrap();
+    std::fs::write(state_dir.join("df_kib"), "1024").unwrap();
+    let started = std::time::Instant::now();
+    let low = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(15),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "probe should stop immediately instead of waiting for sleep 60: {:?}",
+        started.elapsed()
+    );
+    let low_text = low.render();
+    assert!(!low.passed(), "{low_text}");
+    assert!(
+        std::fs::read_dir(&scratch_dir).unwrap().next().is_none(),
+        "scratch dir should be cleaned after stopping low-space unpack"
+    );
+    assert!(low_text.contains("1.0 MB free"), "{low_text}");
+    assert!(low_text.contains("4.2 MB"), "{low_text}");
+    assert!(
+        low_text.contains(&scratch_dir.display().to_string()),
+        "{low_text}"
+    );
+    assert!(low_text.contains("squashfuse_ll"), "{low_text}");
+    assert!(low_text.contains("\"scratch\""), "{low_text}");
+    assert!(low_text.contains("TMPDIR"), "{low_text}");
+    assert!(
+        !low_text.contains("[warn]"),
+        "low-space hint replaces generic warn:\n{low_text}"
+    );
+
+    // 2. Unpacks with enough space (50000 KiB free >= 4096 KiB): passes as today with [warn].
+    std::fs::write(state_dir.join("mode"), "unpack-ok").unwrap();
+    std::fs::write(state_dir.join("df_kib"), "50000").unwrap();
+    let ok_unpack = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(15),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    let ok_unpack_text = ok_unpack.render();
+    assert!(ok_unpack.passed(), "{ok_unpack_text}");
+    assert!(ok_unpack_text.contains("[warn]"), "{ok_unpack_text}");
+    assert!(
+        !ok_unpack_text.contains("Stopped the probe"),
+        "{ok_unpack_text}"
+    );
+    assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
+
+    // 3. Mounts directly with little space (1024 KiB free, no unpack marker): passes as today, no warn.
+    std::fs::write(state_dir.join("mode"), "direct").unwrap();
+    std::fs::write(state_dir.join("df_kib"), "1024").unwrap();
+    let direct = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(15),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    let direct_text = direct.render();
+    assert!(direct.passed(), "{direct_text}");
+    assert!(!direct_text.contains("[warn]"), "{direct_text}");
+    assert!(!direct_text.contains("Stopped the probe"), "{direct_text}");
+    assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
+
+    // 4. Unusable df output during unpack: watcher does nothing, probe finishes normally.
+    std::fs::write(state_dir.join("mode"), "unpack-bad-df").unwrap();
+    std::fs::write(state_dir.join("df_kib"), "invalid").unwrap();
+    let bad_df = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(15),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    assert!(bad_df.passed(), "{}", bad_df.render());
 }

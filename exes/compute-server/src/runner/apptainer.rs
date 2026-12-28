@@ -76,7 +76,7 @@ fn configure_child(command: &mut tokio::process::Command, scratch: Option<&Path>
 }
 
 /// Line Apptainer logs (at default `INFO` level) right before unpacking a SIF.
-const UNPACKING_MARKER: &str = "Converting SIF file to temporary sandbox";
+pub(super) const UNPACKING_MARKER: &str = "Converting SIF file to temporary sandbox";
 
 /// Whether `line` is one of Apptainer's own log lines at `level` (for example
 /// `INFO:    ...` or `FATAL:   ...`) containing `needle`.
