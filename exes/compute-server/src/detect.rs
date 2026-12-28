@@ -147,7 +147,8 @@ pub const TORCH_CUDA_PROBE: &str = concat!(
     "    try:\n",
     "        (torch.ones(4, device='cuda') + 1).sum().item()\n",
     "    except Exception as exc:\n",
-    "        msg = ' '.join(str(exc).splitlines()).strip()\n",
+    "        lines = [line.strip() for line in str(exc).splitlines() if line.strip()]\n",
+    "        msg = lines[0] if lines else ''\n",
     "        if 'no kernel image is available' in msg.lower():\n",
     "            print('NEURODESK_TORCH_CUDA=unavailable')\n",
     "            if first:\n",
@@ -353,9 +354,7 @@ async fn docker_gpu(
         },
         None => match docker_probe {
             DockerGpuProbe::NvidiaSmi => listed(&container),
-            DockerGpuProbe::TorchCuda { .. } => {
-                parse_torch_cuda(&container, min_cuda, host.name.as_deref())
-            }
+            DockerGpuProbe::TorchCuda { .. } => parse_torch_cuda(&container, min_cuda),
         },
     };
     GpuInfo {
@@ -390,11 +389,7 @@ async fn host_gpu_cancellable(cancel: &CancellationToken) -> GpuInfo {
 /// to report [`GpuState::Works`]; confirmed `unavailable` maps to
 /// [`GpuState::Refused`]; every other failure or unexpected output maps to
 /// [`GpuState::Unknown`] so transient failures are not cached indefinitely.
-fn parse_torch_cuda(
-    probe: &Probe,
-    min_cuda: Option<&str>,
-    fallback_device: Option<&str>,
-) -> GpuInfo {
+fn parse_torch_cuda(probe: &Probe, min_cuda: Option<&str>) -> GpuInfo {
     if !probe.ok {
         return GpuInfo {
             state: GpuState::Unknown(said(&probe.output)),
@@ -434,7 +429,7 @@ fn parse_torch_cuda(
         Some("unavailable") => GpuInfo {
             state: GpuState::Refused(torch_unavailable_reason(
                 error.as_deref(),
-                device.as_deref().or(fallback_device),
+                device.as_deref(),
                 torch_cuda.as_deref(),
                 min_cuda,
             )),
@@ -466,12 +461,6 @@ fn torch_unavailable_reason(
     let concise_error = error.map(|err| {
         let err = err
             .split_once(". Please update your GPU driver")
-            .map_or(err, |(head, _)| head);
-        let err = err
-            .split_once("CUDA kernel errors might be asynchronously reported")
-            .map_or(err, |(head, _)| head);
-        let err = err
-            .split_once("For debugging consider passing CUDA_LAUNCH_BLOCKING")
             .map_or(err, |(head, _)| head);
         err.trim().trim_end_matches('.')
     });
@@ -1000,7 +989,6 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
                     output: output.to_string(),
                 },
                 Some("12.0"),
-                None,
             )
         };
 
@@ -1040,39 +1028,34 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
             "NEURODESK_TORCH_CUDA=unavailable\n\
              NEURODESK_TORCH_DEVICE=Tesla V100-SXM2-32GB\n\
              NEURODESK_TORCH_VERSION_CUDA=12.9\n\
-             NEURODESK_TORCH_ERROR=CUDA error: no kernel image is available for execution on the device \
-             CUDA kernel errors might be asynchronously reported at some other API call",
+             NEURODESK_TORCH_ERROR=CUDA error: no kernel image is available for execution on the device",
         );
         let GpuState::Refused(ref nk_msg) = no_kernel.state else {
             panic!("expected Refused, got {no_kernel:?}");
         };
         assert!(!crate::gpu::old_driver(nk_msg), "{nk_msg}");
         assert!(crate::gpu::unsupported_gpu(nk_msg), "{nk_msg}");
-        assert!(nk_msg.contains("Tesla V100-SXM2-32GB"), "{nk_msg}");
-        assert!(
-            nk_msg.contains("too old for the PyTorch in the image"),
-            "{nk_msg}"
+        assert_eq!(
+            nk_msg,
+            "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+             (CUDA error: no kernel image is available for execution on the device)"
         );
-        assert!(!nk_msg.contains("is_available() is False"), "{nk_msg}");
-        assert!(!nk_msg.contains("asynchronously reported"), "{nk_msg}");
         assert_eq!(no_kernel.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
 
-        // Fallback host device name is used when the container could not report one.
-        let no_kernel_fallback = parse_torch_cuda(
-            &Probe {
-                ok: true,
-                code: Some(0),
-                output: "NEURODESK_TORCH_CUDA=unavailable\n\
-                         NEURODESK_TORCH_ERROR=CUDA error: no kernel image is available for execution on the device"
-                    .to_string(),
-            },
-            Some("12.0"),
-            Some("Tesla P100"),
+        // When PyTorch gives no device name, omit the name instead of guessing.
+        let no_kernel_unnamed = ok(
+            "NEURODESK_TORCH_CUDA=unavailable\n\
+             NEURODESK_TORCH_ERROR=CUDA error: no kernel image is available for execution on the device",
         );
-        let GpuState::Refused(ref fb_msg) = no_kernel_fallback.state else {
-            panic!("expected Refused, got {no_kernel_fallback:?}");
+        let GpuState::Refused(ref unnamed_msg) = no_kernel_unnamed.state else {
+            panic!("expected Refused, got {no_kernel_unnamed:?}");
         };
-        assert!(fb_msg.contains("Tesla P100"), "{fb_msg}");
+        assert_eq!(
+            unnamed_msg,
+            "this GPU is too old for the PyTorch in the image \
+             (CUDA error: no kernel image is available for execution on the device)"
+        );
+        assert_eq!(no_kernel_unnamed.name, None);
 
         // Confirmed False without a driver-too-old error still refuses GPU for this image.
         let generic_false = ok("NEURODESK_TORCH_CUDA=unavailable");
@@ -1107,7 +1090,6 @@ FATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\n: exi
                     output: err.to_string(),
                 },
                 Some("12.0"),
-                None,
             );
             assert!(matches!(failed.state, GpuState::Unknown(_)), "{failed:?}");
         }

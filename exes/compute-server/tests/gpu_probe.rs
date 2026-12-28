@@ -328,7 +328,10 @@ fn probe_stand_ins() -> Option<PathBuf> {
             "def ones(n, device=None):\n",
             "    raise RuntimeError(\n",
             "        'CUDA error: no kernel image is available for execution on the device\\n'\n",
-            "        'CUDA kernel errors might be asynchronously reported at some other API call'\n",
+            "        \"Search for `cudaErrorNoKernelImageForDevice' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.\\n\"\n",
+            "        'CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.\\n'\n",
+            "        'For debugging consider passing CUDA_LAUNCH_BLOCKING=1\\n'\n",
+            "        'Compile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.'\n",
             "    )\n",
         ),
     );
@@ -848,12 +851,11 @@ async fn histo2mri_torch_probe_covers_true_false_unknown_and_transient_recovery(
     };
     assert!(!old_driver(nk_err), "{nk_err}");
     assert!(unsupported_gpu(nk_err), "{nk_err}");
-    assert!(nk_err.contains("Tesla V100-SXM2-32GB"), "{nk_err}");
-    assert!(
-        nk_err.contains("too old for the PyTorch in the image"),
-        "{nk_err}"
+    assert_eq!(
+        nk_err,
+        "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+         (CUDA error: no kernel image is available for execution on the device)"
     );
-    assert!(!nk_err.contains("is_available() is False"), "{nk_err}");
     assert!(!no_kernel.offered(), "{no_kernel:?}");
     assert_eq!(no_kernel.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
 

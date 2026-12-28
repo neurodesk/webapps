@@ -382,7 +382,7 @@ impl Gpu {
             let _guard = guard;
             let info = probe(image).await;
             if !self.cancel.is_cancelled() {
-                self.found().insert(image, (info, Instant::now()));
+                record_probe(&self.found, image, info);
             }
             return;
         }
@@ -415,13 +415,30 @@ impl Gpu {
             )
             .await;
             if !cancel.is_cancelled() {
-                found
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(image, (info, Instant::now()));
+                record_probe(&found, image, info);
             }
         });
         let _ = task.await;
+    }
+}
+
+/// Stores a probe result. An inconclusive `Unknown` result from a repeated
+/// check does not overwrite a confirmed "GPU too old for the image" refusal,
+/// so a probe timeout cannot send a GPU job to an unsupported card; only
+/// `Works` or another confirmed result replaces it.
+fn record_probe(found: &Mutex<HashMap<Pinned, (GpuInfo, Instant)>>, image: Pinned, info: GpuInfo) {
+    let mut map = found.lock().unwrap_or_else(PoisonError::into_inner);
+    let keep_unsupported = matches!(info.state, GpuState::Unknown(_))
+        && map.get(&image).is_some_and(
+            |(prev, _)| matches!(&prev.state, GpuState::Refused(err) if unsupported_gpu(err)),
+        );
+    let now = Instant::now();
+    if keep_unsupported {
+        if let Some((_, at)) = map.get_mut(&image) {
+            *at = now;
+        }
+    } else {
+        map.insert(image, (info, now));
     }
 }
 
@@ -583,5 +600,65 @@ mod tests {
             probe_for(Some(crate::tools::sct::IMAGE)),
             detect::DockerGpuProbe::NvidiaSmi
         );
+    }
+
+    #[tokio::test]
+    async fn unknown_recheck_does_not_overwrite_unsupported_gpu_refusal_until_works() {
+        let step = Arc::new(AtomicUsize::new(0));
+        let refused_msg =
+            "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+                           (CUDA error: no kernel image is available for execution on the device)";
+        let probe: ProbeFn = {
+            let step = Arc::clone(&step);
+            Arc::new(move |_| {
+                let n = step.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move {
+                    match n {
+                        0 => GpuInfo {
+                            state: GpuState::Refused(refused_msg.to_string()),
+                            name: Some("Tesla V100-SXM2-32GB".into()),
+                        },
+                        1 => GpuInfo {
+                            state: GpuState::Unknown("docker timed out after 20s".into()),
+                            name: None,
+                        },
+                        _ => GpuInfo {
+                            state: GpuState::Works,
+                            name: Some("NVIDIA RTX 5090".into()),
+                        },
+                    }
+                })
+            })
+        };
+
+        let gpu = Gpu {
+            source: Some((
+                RunnerKind::Docker,
+                "img".into(),
+                vec![("histo-img", Some("12.0"))],
+            )),
+            recheck_after: Duration::from_millis(20),
+            probe: Some(probe),
+            ..Gpu::fixed(GpuState::Unknown("not checked yet".into()))
+        };
+
+        let first = gpu.settled(Some("histo-img")).await;
+        assert_eq!(first.state, GpuState::Refused(refused_msg.to_string()));
+        assert_eq!(first.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
+        assert!(!first.offered());
+
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let second = gpu.settled(Some("histo-img")).await;
+        assert_eq!(step.load(Ordering::SeqCst), 2);
+        assert_eq!(second.state, GpuState::Refused(refused_msg.to_string()));
+        assert_eq!(second.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
+        assert!(!second.offered());
+
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let third = gpu.settled(Some("histo-img")).await;
+        assert_eq!(step.load(Ordering::SeqCst), 3);
+        assert_eq!(third.state, GpuState::Works);
+        assert_eq!(third.name.as_deref(), Some("NVIDIA RTX 5090"));
+        assert!(third.offered());
     }
 }
