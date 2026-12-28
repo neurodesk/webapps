@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { moduleById, modules, output, smoke as smokeTarget } from './lib/mutation-modules.mjs';
+import { output, selectMutationModules, smoke as smokeTarget } from './lib/mutation-modules.mjs';
 
 function countStatuses(file, mutants) {
   if (!mutants.length) throw new Error(`No mutations were tested in ${file}`);
@@ -20,7 +20,8 @@ function countStatuses(file, mutants) {
   return { ...counts, assessed, score: (100 * (counts.Killed + counts.Timeout) / assessed).toFixed(2) };
 }
 
-export function summarizeMutations(report, { smoke = false, expected = smoke ? [moduleById(smokeTarget.module).file] : modules.map((module) => module.file) } = {}) {
+export function summarizeMutations(report, { smoke = false, shard } = {}) {
+  const expected = selectMutationModules({ smoke, shard }).map(({ file }) => file);
   if (!report || !report.files || typeof report.files !== 'object') {
     throw new Error('Stryker did not produce a mutation report');
   }
@@ -36,20 +37,20 @@ export function summarizeMutations(report, { smoke = false, expected = smoke ? [
   const survivors = results.flatMap(({ file, mutants }) => mutants
     .filter((mutant) => mutant.status === 'Survived' || mutant.status === 'NoCoverage')
     .map((mutant) => `| ${file} | ${mutant.location.start.line} | ${mutant.mutatorName} | ${escape(mutant.replacement)} |`));
-  return `## Mutation testing${smoke ? ' smoke' : ''}\n\n| Module | Score | Assessed | Killed | Survived | Uncovered | Timed out | Compile errors | Ignored |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${totals.join('\n')}\n\nScores are report-only. Configuration, baseline test and tool failures fail the job. The smoke canary must detect at least one mutation.\n\n${survivors.length ? `| Module | Line | Mutator | Surviving replacement |\n| --- | --- | --- | --- |\n${survivors.join('\n')}\n\n` : 'No surviving mutants in this run.\n\n'}docs/quality/mutation-testing.md explains the reviewed survivors. The mutation-quality artifact contains the JSON and HTML report of each module and the tool log.\n`;
+  return `## Mutation testing${smoke ? ' smoke' : shard ? ` (${shard})` : ''}\n\n| Module | Score | Assessed | Killed | Survived | Uncovered | Timed out | Compile errors | Ignored |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${totals.join('\n')}\n\nScores are report-only. Configuration, baseline test and tool failures fail the job. The smoke canary must detect at least one mutation.\n\n${survivors.length ? `| Module | Line | Mutator | Surviving replacement |\n| --- | --- | --- | --- |\n${survivors.join('\n')}\n\n` : 'No surviving mutants in this run.\n\n'}docs/quality/mutation-testing.md explains the reviewed survivors. The mutation-quality${shard ? `-${shard}` : ''} artifact contains the JSON and HTML report of each module and the tool log.\n`;
 }
 
-export function runMutations({ cwd = process.cwd(), smoke = false, config = 'stryker.config.mjs', executable = process.execPath, prefix = [fileURLToPath(new URL('../node_modules/@stryker-mutator/core/bin/stryker.js', import.meta.url))], summary = process.env.GITHUB_STEP_SUMMARY } = {}) {
+export function runMutations({ cwd = process.cwd(), smoke = false, shard, config = 'stryker.config.mjs', executable = process.execPath, prefix = [fileURLToPath(new URL('../node_modules/@stryker-mutator/core/bin/stryker.js', import.meta.url))], summary = process.env.GITHUB_STEP_SUMMARY } = {}) {
+  const selected = selectMutationModules({ smoke, shard });
   const artifacts = resolve(cwd, output);
   rmSync(artifacts, { recursive: true, force: true });
   mkdirSync(artifacts, { recursive: true });
-  // A small, stable naming function provides the PR mutation-detection canary.
-  const runs = smoke ? [{ id: smokeTarget.module, mutate: smokeTarget.mutate }] : modules.map(({ id }) => ({ id }));
   const merged = { files: {} };
   let log = '';
-  for (const { id, mutate } of runs) {
+  for (const { id } of selected) {
+    console.log(`Starting mutation testing for ${id}`);
     const args = [...prefix, 'run', config];
-    if (mutate) args.push('--mutate', mutate);
+    if (smoke) args.push('--mutate', smokeTarget.mutate);
     // Stryker kills a timed-out suite before its cleanup hooks run, so each run's
     // temporary files go to a directory removed here, whatever the suites left.
     const scratch = mkdtempSync(join(tmpdir(), `mutation-${id}-`));
@@ -75,14 +76,18 @@ export function runMutations({ cwd = process.cwd(), smoke = false, config = 'str
       merged.files[file] = data;
     }
   }
-  const markdown = summarizeMutations(merged, { smoke });
+  const markdown = summarizeMutations(merged, { smoke, shard });
   writeFileSync(resolve(artifacts, 'summary.md'), markdown);
   if (summary) appendFileSync(summary, markdown);
   console.log(markdown);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { smoke: { type: 'boolean', default: false }, config: { type: 'string', default: 'stryker.config.mjs' } } });
+  const { values } = parseArgs({ options: {
+    smoke: { type: 'boolean', default: false },
+    shard: { type: 'string' },
+    config: { type: 'string', default: 'stryker.config.mjs' },
+  } });
   try {
     runMutations(values);
   } catch (error) {

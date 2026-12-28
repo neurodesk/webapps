@@ -79,6 +79,7 @@ const QUALITY_JOBS = Object.freeze({
   'unused-code': TEST,
   dependencies: TEST,
   mutation: TEST,
+  'mutation-full': TEST,
   maintainability: 'report',
 });
 export const WORKFLOWS = Object.freeze({
