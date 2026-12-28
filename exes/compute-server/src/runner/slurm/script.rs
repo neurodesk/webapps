@@ -61,18 +61,18 @@ fn path(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// Renders the batch script for a real job.
+/// Renders the batch script.
 pub fn render(script: &Script<'_>) -> String {
     render_inner(script, None)
 }
 
 /// Renders the batch script for a `check-slurm` / `cryo-em` probe.
-/// Runs each container step in its own process group and cleans that group up
-/// synchronously on exit or signal. When `unpack_floor_kib` is given, polls
-/// the job's stderr file for Apptainer's unpacking announcement and stops the
-/// container group if `df -Pk "$scratch"` drops below `unpack_floor_kib` KiB.
-pub fn render_probe(script: &Script<'_>, unpack_floor_kib: Option<u64>) -> String {
-    render_inner(script, Some(unpack_floor_kib.unwrap_or(0)))
+/// Identical to [`render`] except for a background monitor that polls the
+/// job's stderr file for Apptainer's unpacking announcement and cancels the
+/// job via `scancel "$SLURM_JOB_ID"` if `df -Pk "$scratch"` drops below
+/// `unpack_floor_kib` KiB (plus a line in `cleanup` to stop the monitor).
+pub fn render_probe(script: &Script<'_>, unpack_floor_kib: u64) -> String {
+    render_inner(script, Some(unpack_floor_kib))
 }
 
 fn render_inner(script: &Script<'_>, probe_floor_kib: Option<u64>) -> String {
@@ -123,9 +123,12 @@ fn render_inner(script: &Script<'_>, probe_floor_kib: Option<u64>) -> String {
         "scratch=$(umask 077 && mktemp -d \"$scratch_base\"/{template})"
     );
     // A killed Apptainer may have left read-only directories in the unpacked image.
+    text.push_str("cleanup() {\n");
+    if probe_floor_kib.is_some() {
+        text.push_str("  [ -n \"${monitor:-}\" ] && kill \"$monitor\" 2>/dev/null || true\n");
+    }
     text.push_str(
-        r#"cleanup() {
-  rm -rf -- "$scratch" 2>/dev/null || {
+        r#"  rm -rf -- "$scratch" 2>/dev/null || {
     find "$scratch" -type d -exec chmod u+rwx {} + 2>/dev/null || true
     rm -rf -- "$scratch"
   }
@@ -133,62 +136,32 @@ fn render_inner(script: &Script<'_>, probe_floor_kib: Option<u64>) -> String {
 trap cleanup EXIT
 "#,
     );
-    if probe_floor_kib.is_some() {
-        text.push_str(
-            r#"active_child=
-stop_group() {
-  local pgid=$1
-  [ -n "$pgid" ] && [ "$pgid" -gt 1 ] || return 0
-  kill -TERM -- -"$pgid" 2>/dev/null || return 0
-  local i
-  for ((i=0; i<25; i++)); do
-    kill -0 -- -"$pgid" 2>/dev/null || return 0
-    sleep 0.2 || true
-  done
-  kill -KILL -- -"$pgid" 2>/dev/null || true
-  for ((i=0; i<10; i++)); do
-    kill -0 -- -"$pgid" 2>/dev/null || return 0
-    sleep 0.1 || true
-  done
-  return 0
-}
-on_signal() {
-  local code=$1
-  trap - TERM INT HUP
-  stop_group "$active_child"
-  active_child=
-  exit "$code"
-}
-trap 'on_signal 143' TERM
-trap 'on_signal 130' INT
-trap 'on_signal 129' HUP
-"#,
-        );
-    }
     text.push_str("keep=()\n");
     let _ = writeln!(text, "for name in {}; do", ENV_ALLOWLIST.join(" "));
     text.push_str("  if [ -n \"${!name+set}\" ]; then keep+=(\"$name=${!name}\"); fi\n");
     text.push_str("done\n");
     text.push_str("gpu_env=()\n");
     text.push_str("if [ -n \"${CUDA_VISIBLE_DEVICES+set}\" ]; then gpu_env=(--env \"CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES\"); fi\n");
-    let mut apptainer_cmd = format!(
-        "env -i \"${{keep[@]}}\" APPTAINER_TMPDIR=\"$scratch\" {} exec --containall --no-mount hostfs,bind-paths --workdir \"$scratch\"",
+    text.push_str("run() {\n");
+    let _ = write!(
+        text,
+        "  env -i \"${{keep[@]}}\" APPTAINER_TMPDIR=\"$scratch\" {} exec --containall --no-mount hostfs,bind-paths --workdir \"$scratch\"",
         quote(&path(script.apptainer))
     );
     if script.userns {
-        apptainer_cmd.push_str(" --userns");
+        text.push_str(" --userns");
     }
     if script.gpu {
-        apptainer_cmd.push_str(" --nv");
+        text.push_str(" --nv");
     }
     let _ = write!(
-        apptainer_cmd,
+        text,
         " --bind {}",
         quote(&format!("{}:/project:rw", path(script.project_dir)))
     );
     for root in script.roots {
         let _ = write!(
-            apptainer_cmd,
+            text,
             " --bind {}",
             quote(&format!(
                 "{}:{}:ro",
@@ -197,77 +170,50 @@ trap 'on_signal 129' HUP
             ))
         );
     }
-    let _ = write!(
-        apptainer_cmd,
+    let _ = writeln!(
+        text,
         " --pwd /project ${{gpu_env[@]+\"${{gpu_env[@]}}\"}} {} \"$@\"",
         quote(&path(script.image))
     );
-    text.push_str("run() {\n");
-    if let Some(floor_kib) = probe_floor_kib {
-        if floor_kib > 0 {
-            let err_log = quote(&format!("{}/run.err", path(script.job_dir)));
-            let unpack_re = quote(&format!("^INFO:[[:space:]].*{UNPACKING_MARKER}"));
-            let _ = writeln!(text, "  local err_log={err_log}");
-            text.push_str("  local err_start=0\n");
-            text.push_str("  if [ -f \"$err_log\" ]; then\n");
-            text.push_str("    err_start=$(wc -c < \"$err_log\" 2>/dev/null || echo 0)\n");
-            text.push_str("  fi\n");
-            text.push_str("  set -m\n");
-            let _ = writeln!(text, "  {apptainer_cmd} &");
-            text.push_str("  local child=$!\n");
-            text.push_str("  set +m\n");
-            text.push_str("  active_child=$child\n");
-            text.push_str("  local unpacking=0 killed=0\n");
-            let _ = writeln!(text, "  local unpack_re={unpack_re}");
-            text.push_str("  while kill -0 \"$child\" 2>/dev/null; do\n");
-            text.push_str("    if [ \"$unpacking\" -eq 0 ] && [ -f \"$err_log\" ] && tail -c +\"$((err_start + 1))\" \"$err_log\" 2>/dev/null | grep -E \"$unpack_re\" >/dev/null; then\n");
-            text.push_str("      unpacking=1\n");
-            text.push_str("    fi\n");
-            text.push_str("    if [ \"$unpacking\" -eq 1 ]; then\n");
-            text.push_str("      local avail_kib\n");
-            text.push_str(
-                "      avail_kib=$(df -Pk \"$scratch\" 2>/dev/null | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print $4}' || true)\n",
-            );
-            let _ = writeln!(
-                text,
-                "      if [ -n \"$avail_kib\" ] && [ \"$avail_kib\" -lt {floor_kib} ]; then"
-            );
-            text.push_str("        killed=1\n");
-            let _ = writeln!(
-                text,
-                "        printf 'NEURODESK_PROBE_LOW_SPACE avail_kib=%s floor_kib=%s dir=%s\\n' \"$avail_kib\" '{floor_kib}' \"$scratch_base\" >&2"
-            );
-            text.push_str("        stop_group \"$child\"\n");
-            text.push_str("        break\n");
-            text.push_str("      fi\n");
-            text.push_str("    fi\n");
-            text.push_str("    sleep 1 || true\n");
-            text.push_str("  done\n");
-            text.push_str("  local status=0\n");
-            text.push_str("  wait \"$child\" || status=$?\n");
-            text.push_str("  stop_group \"$child\"\n");
-            text.push_str("  active_child=\n");
-            text.push_str("  if [ \"$killed\" -eq 1 ]; then return 1; fi\n");
-            text.push_str("  return \"$status\"\n");
-        } else {
-            text.push_str("  set -m\n");
-            let _ = writeln!(text, "  {apptainer_cmd} &");
-            text.push_str("  local child=$!\n");
-            text.push_str("  set +m\n");
-            text.push_str("  active_child=$child\n");
-            text.push_str("  while kill -0 \"$child\" 2>/dev/null; do\n");
-            text.push_str("    sleep 1 || true\n");
-            text.push_str("  done\n");
-            text.push_str("  local status=0\n");
-            text.push_str("  wait \"$child\" || status=$?\n");
-            text.push_str("  stop_group \"$child\"\n");
-            text.push_str("  active_child=\n");
-            text.push_str("  return \"$status\"\n");
-        }
-    } else {
-        let _ = writeln!(text, "  {apptainer_cmd}");
-    }
     text.push_str("}\n");
+    if let Some(floor_kib) = probe_floor_kib {
+        let err_log = quote(&format!("{}/run.err", path(script.job_dir)));
+        let unpack_re = quote(&format!("^INFO:[[:space:]].*{UNPACKING_MARKER}"));
+        // Best-effort polling cannot guarantee a reserve against any write rate.
+        text.push_str(
+            "# Best-effort polling safeguard; cannot guarantee a reserve against any write rate.\n",
+        );
+        text.push_str("(\n");
+        text.push_str("  set +e\n");
+        text.push_str("  parent=$$\n");
+        let _ = writeln!(text, "  err_log={err_log}");
+        let _ = writeln!(text, "  unpack_re={unpack_re}");
+        text.push_str("  unpacking=0\n");
+        text.push_str("  while kill -0 \"$parent\" 2>/dev/null; do\n");
+        text.push_str("    if [ \"$unpacking\" -eq 0 ] && [ -f \"$err_log\" ] && grep -E \"$unpack_re\" \"$err_log\" >/dev/null 2>&1; then\n");
+        text.push_str("      unpacking=1\n");
+        text.push_str("    fi\n");
+        text.push_str("    if [ \"$unpacking\" -eq 1 ]; then\n");
+        text.push_str("      avail_kib=$(exec 2>/dev/null; df -Pk \"$scratch\" | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print $4}')\n");
+        let _ = writeln!(
+            text,
+            "      if [ -n \"$avail_kib\" ] && [ \"$avail_kib\" -lt {floor_kib} ]; then"
+        );
+        text.push_str("        trap '' TERM\n");
+        text.push_str("        if [ -n \"${SLURM_JOB_ID:-}\" ] && scancel \"$SLURM_JOB_ID\" >/dev/null 2>&1; then\n");
+        let _ = writeln!(
+            text,
+            "          printf 'NEURODESK_PROBE_LOW_SPACE avail_kib=%s floor_kib=%s dir=%s\\n' \"$avail_kib\" '{floor_kib}' \"$scratch_base\" >&2 || true"
+        );
+        text.push_str("        fi\n");
+        text.push_str("        exit 0\n");
+        text.push_str("      fi\n");
+        text.push_str("    fi\n");
+        text.push_str("    sleep 0.25 2>/dev/null\n");
+        text.push_str("  done\n");
+        text.push_str(") </dev/null >/dev/null &\n");
+        text.push_str("monitor=$!\n");
+    }
     for step in script.steps {
         text.push_str("run");
         if let Some(ranks) = step.ranks.filter(|ranks| *ranks > 1) {
@@ -581,5 +527,48 @@ printf '%s\n' "$@" > "$OUT/args"
                 assert!(existing.is_dir());
             }
         }
+    }
+
+    #[test]
+    fn probe_script_equals_real_script_apart_from_monitor_and_cleanup_line() {
+        let roots = vec![DataRoot {
+            id: "facility".into(),
+            path: PathBuf::from("/scratch/cryoem"),
+        }];
+        let steps = vec![Step {
+            argv: vec!["/bin/sh".into(), "-c".into(), "echo ok".into()],
+            ranks: None,
+        }];
+        let spec = Script {
+            name: "nd-check",
+            job_dir: Path::new("/home/u/nd/projects/.check/Check/job001"),
+            project_dir: Path::new("/home/u/nd/projects/.check"),
+            roots: &roots,
+            profile: &profile(1),
+            userns: true,
+            gpu: true,
+            apptainer: Path::new("/usr/bin/apptainer"),
+            image: Path::new("/shared/relion_5.1.1.sif"),
+            scratch: &Scratch::Variable("TMPDIR".into()),
+            steps: &steps,
+        };
+        let real = render(&spec);
+        let probe = render_probe(&spec, 1_048_576);
+        let cleanup_line = "  [ -n \"${monitor:-}\" ] && kill \"$monitor\" 2>/dev/null || true\n";
+        assert!(probe.contains(cleanup_line));
+        let without_cleanup = probe.replacen(cleanup_line, "", 1);
+        let monitor_start = without_cleanup
+            .find("# Best-effort polling safeguard;")
+            .expect("monitor block start");
+        let monitor_end = without_cleanup
+            .find("monitor=$!\n")
+            .expect("monitor block end")
+            + "monitor=$!\n".len();
+        let stripped = format!(
+            "{}{}",
+            &without_cleanup[..monitor_start],
+            &without_cleanup[monitor_end..]
+        );
+        assert_eq!(stripped, real);
     }
 }

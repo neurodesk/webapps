@@ -178,7 +178,7 @@ pub async fn check(
         .ok()
         .map(|meta| meta.len())
         .filter(|&len| len > 0);
-    let unpack_floor_kib = image_bytes.map(unpack_floor_kib);
+    let floor_kib = unpack_floor_kib(image_bytes.unwrap_or(0));
     let text = script::render_probe(
         &Script {
             name: &name,
@@ -193,7 +193,7 @@ pub async fn check(
             scratch: &config.scratch,
             steps: &steps,
         },
-        unpack_floor_kib,
+        floor_kib,
     );
     let script_path = job_dir.join("job.sbatch");
     std::fs::write(&script_path, text).map_err(io)?;
@@ -263,8 +263,18 @@ pub async fn check(
         let mut bytes = Vec::new();
         let _ = stderr.take(1024 * 1024).read_to_end(&mut bytes);
         let log = String::from_utf8_lossy(&bytes);
+        let cancelled = ended
+            .as_ref()
+            .is_some_and(|state| state.state == "CANCELLED");
         let low_space = (!report.passed()).then(|| parse_low_space(&log)).flatten();
-        if let Some(low) = &low_space {
+        let unpacking = log.lines().any(starts_unpacking);
+        let tmpdir_way = matches!(&config.scratch, Scratch::Variable(name) if name == "TMPDIR")
+            .then_some(", or start with TMPDIR pointing to a folder with more space (when Slurm forwards TMPDIR to jobs)")
+            .unwrap_or("");
+        let ways_out = format!(
+            "Put squashfuse_ll or squashfuse on PATH before starting (Apptainer can mount the image directly when available), set \"scratch\" in {config_ref} to a folder with more space{tmpdir_way}."
+        );
+        let low_space_handled = if let Some(low) = &low_space {
             let dir = if low.dir.is_empty() {
                 match &config.scratch {
                     Scratch::Path(path) => path.display().to_string(),
@@ -274,33 +284,42 @@ pub async fn check(
                 low.dir.clone()
             };
             let avail = examples::size(low.avail_kib.saturating_mul(1024));
-            let need_clause = image_bytes
-                .map(|bytes| {
+            let allow_space = match image_bytes {
+                Some(bytes) => {
                     let need = examples::size(bytes.saturating_mul(UNPACK_SPACE_FACTOR));
                     format!(
-                        "; unpacking can need up to about {UNPACK_SPACE_FACTOR}x the image size ({need})"
+                        "Allow roughly {UNPACK_SPACE_FACTOR}x the image size ({need}) per concurrent job."
                     )
-                })
-                .unwrap_or_else(|| {
-                    format!(
-                        "; unpacking can need up to about {UNPACK_SPACE_FACTOR}x the image size"
-                    )
-                });
-            let tmpdir_way = matches!(&config.scratch, Scratch::Variable(name) if name == "TMPDIR")
-                .then_some(", or start with TMPDIR pointing to a folder with more space (when Slurm forwards TMPDIR to jobs)")
-                .unwrap_or("");
+                }
+                None => format!(
+                    "Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job."
+                ),
+            };
             report.notes.push_str(&format!(
-                "hint: Stopped the probe while unpacking the image because only {avail} was left in {dir}{need_clause}. Put squashfuse_ll or squashfuse on PATH before starting (Apptainer can mount the image directly when available), set \"scratch\" in {config_ref} to a folder with more space{tmpdir_way}.\n"
+                "hint: Stopped the probe while unpacking the image because only {avail} was left in {dir}. {allow_space} {ways_out}\n"
             ));
-        } else if log.lines().any(starts_unpacking) {
+            true
+        } else if !report.passed() && cancelled && unpacking {
             let scratch = match &config.scratch {
                 Scratch::Path(path) => path.display().to_string(),
                 Scratch::Variable(name) => format!("${name}"),
             };
             report.notes.push_str(&format!(
-                "[warn] Apptainer started unpacking the SIF into a temporary sandbox in {scratch}. Each launch can be slow. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job or ask the site to enable direct SIF mounts.\n"
+                "hint: The probe was cancelled while Apptainer was unpacking the image into {scratch}, likely because node scratch ran low on free space. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job. {ways_out}\n"
             ));
-        }
+            true
+        } else {
+            if unpacking {
+                let scratch = match &config.scratch {
+                    Scratch::Path(path) => path.display().to_string(),
+                    Scratch::Variable(name) => format!("${name}"),
+                };
+                report.notes.push_str(&format!(
+                    "[warn] Apptainer started unpacking the SIF into a temporary sandbox in {scratch}. Each launch can be slow. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job or ask the site to enable direct SIF mounts.\n"
+                ));
+            }
+            false
+        };
         if !report.passed() && log.contains(SETUID_MOUNT_ERROR) {
             let fix = match source {
                 Source::CryoEm => format!(
@@ -315,7 +334,7 @@ pub async fn check(
             ));
         }
         if !report.passed()
-            && low_space.is_none()
+            && !low_space_handled
             && log.to_ascii_lowercase().contains("no space left on device")
         {
             report.notes.push_str(&format!(
