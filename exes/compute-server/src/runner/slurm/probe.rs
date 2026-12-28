@@ -27,10 +27,18 @@ pub enum Source {
     CryoEm,
 }
 
+/// Minimum free space in node scratch (1 GiB) kept while a probe unpacks a SIF.
+const MIN_UNPACK_FLOOR_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// Free-space floor in KiB below which a probe stops unpacking a SIF:
+/// one quarter of the image size, at least 1 GiB.
+pub(super) fn unpack_floor_kib(image_bytes: u64) -> u64 {
+    (image_bytes / 4).max(MIN_UNPACK_FLOOR_BYTES).div_ceil(1024)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct LowSpace {
     avail_kib: u64,
-    need_kib: u64,
     dir: String,
 }
 
@@ -38,12 +46,11 @@ fn parse_low_space(log: &str) -> Option<LowSpace> {
     log.lines().find_map(|line| {
         let rest = line.strip_prefix("NEURODESK_PROBE_LOW_SPACE ")?;
         let (head, dir) = rest.split_once(" dir=")?;
-        let (avail, need) = head.split_once(' ')?;
+        let (avail, floor) = head.split_once(' ')?;
         let avail_kib = avail.strip_prefix("avail_kib=")?.parse().ok()?;
-        let need_kib = need.strip_prefix("need_kib=")?.parse().ok()?;
+        let _floor_kib: u64 = floor.strip_prefix("floor_kib=")?.parse().ok()?;
         Some(LowSpace {
             avail_kib,
-            need_kib,
             dir: dir.trim().to_string(),
         })
     })
@@ -167,14 +174,11 @@ pub async fn check(
         ],
         ranks: None,
     }];
-    let unpack_min_kib = std::fs::metadata(&config.image)
+    let image_bytes = std::fs::metadata(&config.image)
         .ok()
-        .map(|meta| {
-            meta.len()
-                .saturating_mul(UNPACK_SPACE_FACTOR)
-                .div_ceil(1024)
-        })
-        .filter(|&kib| kib > 0);
+        .map(|meta| meta.len())
+        .filter(|&len| len > 0);
+    let unpack_floor_kib = image_bytes.map(unpack_floor_kib);
     let text = script::render_probe(
         &Script {
             name: &name,
@@ -189,7 +193,7 @@ pub async fn check(
             scratch: &config.scratch,
             steps: &steps,
         },
-        unpack_min_kib,
+        unpack_floor_kib,
     );
     let script_path = job_dir.join("job.sbatch");
     std::fs::write(&script_path, text).map_err(io)?;
@@ -270,12 +274,23 @@ pub async fn check(
                 low.dir.clone()
             };
             let avail = examples::size(low.avail_kib.saturating_mul(1024));
-            let need = examples::size(low.need_kib.saturating_mul(1024));
+            let need_clause = image_bytes
+                .map(|bytes| {
+                    let need = examples::size(bytes.saturating_mul(UNPACK_SPACE_FACTOR));
+                    format!(
+                        "; unpacking can need up to about {UNPACK_SPACE_FACTOR}x the image size ({need})"
+                    )
+                })
+                .unwrap_or_else(|| {
+                    format!(
+                        "; unpacking can need up to about {UNPACK_SPACE_FACTOR}x the image size"
+                    )
+                });
             let tmpdir_way = matches!(&config.scratch, Scratch::Variable(name) if name == "TMPDIR")
                 .then_some(", or start with TMPDIR pointing to a folder with more space (when Slurm forwards TMPDIR to jobs)")
                 .unwrap_or("");
             report.notes.push_str(&format!(
-                "hint: Stopped the probe because Apptainer started unpacking the image into {dir} with only {avail} free (roughly {need}, {UNPACK_SPACE_FACTOR}x the image size, is needed). Put squashfuse_ll or squashfuse on PATH before starting so Apptainer mounts the image directly, set \"scratch\" in {config_ref} to a folder with more space{tmpdir_way}.\n"
+                "hint: Stopped the probe while unpacking the image because only {avail} was left in {dir}{need_clause}. Put squashfuse_ll or squashfuse on PATH before starting (Apptainer can mount the image directly when available), set \"scratch\" in {config_ref} to a folder with more space{tmpdir_way}.\n"
             ));
         } else if log.lines().any(starts_unpacking) {
             let scratch = match &config.scratch {
@@ -296,7 +311,7 @@ pub async fn check(
                 ),
             };
             report.notes.push_str(&format!(
-                "hint: Setuid Apptainer refused to mount the SIF image (\"{SETUID_MOUNT_ERROR}\"). {fix} With --userns, Apptainer mounts the image directly when squashfuse_ll or squashfuse is on PATH or in Apptainer's libexec or system bin directory; otherwise it unpacks into scratch.\n"
+                "hint: Setuid Apptainer refused to mount the SIF image (\"{SETUID_MOUNT_ERROR}\"). {fix} With --userns, Apptainer can mount the image directly when squashfuse_ll or squashfuse is available (for example on PATH or in Apptainer's libexec or system bin directory); otherwise it unpacks into scratch.\n"
             ));
         }
         if !report.passed()

@@ -1118,6 +1118,7 @@ async fn check_slurm_reports_every_node_check() {
         assert_eq!(text.contains("\"userns\": true"), setuid, "{text}");
         if setuid {
             assert!(text.contains("squashfuse_ll"), "{text}");
+            assert!(text.contains("can mount"), "{text}");
             assert!(text.contains("slurm.json"), "{text}");
             assert!(
                 !text.contains("APPTAINER_USERNS=1"),
@@ -1254,14 +1255,23 @@ async fn check_slurm_reports_every_node_check() {
 async fn probe_stops_unpacking_on_low_space_and_keeps_other_modes_unchanged() {
     use std::os::unix::fs::PermissionsExt;
 
+    // Floor formula: max(image / 4, 1 GiB) in KiB.
+    assert_eq!(super::probe::unpack_floor_kib(1024 * 1024), 1024 * 1024);
+    assert_eq!(
+        super::probe::unpack_floor_kib(8 * 1024 * 1024 * 1024),
+        2 * 1024 * 1024
+    );
+
     let dir = tempfile::tempdir().unwrap();
     let fake = FakeSlurm::new(&dir.path().join("slurm"));
     let mut config = crate::config::ServeConfig::simulated(dir.path().join("data"), "x");
     configure(&mut config, dir.path(), 1);
     let mut settings = config.slurm.clone().unwrap();
-    // 1 MiB stand-in image => 4 MiB (4096 KiB) required when unpacking.
+    // 8 GiB sparse stand-in image => 4x = 32 GiB (34.4 GB), floor = 2 GiB (2,097,152 KiB).
     let image = dir.path().join("relion.sif");
-    std::fs::write(&image, vec![0u8; 1024 * 1024]).unwrap();
+    let image_file = std::fs::File::create(&image).unwrap();
+    image_file.set_len(8 * 1024 * 1024 * 1024).unwrap();
+    drop(image_file);
     settings.config.image = image;
 
     let state_dir = dir.path().join("fake-state");
@@ -1271,7 +1281,7 @@ async fn probe_stops_unpacking_on_low_space_and_keeps_other_modes_unchanged() {
     std::fs::create_dir_all(&scratch_dir).unwrap();
     std::fs::create_dir_all(&data_dir).unwrap();
 
-    // Stand-in Apptainer controlled by state_dir/mode + stand-in df controlled by state_dir/df_kib.
+    // Stand-in Apptainer controlled by state_dir/mode + stand-in df controlled by state_dir/df_seq.
     // Paths are baked into the scripts because `env -i` clears non-allowlisted variables before apptainer.
     let standin_bin = dir.path().join("standin-bin");
     std::fs::create_dir_all(&standin_bin).unwrap();
@@ -1282,17 +1292,26 @@ async fn probe_stops_unpacking_on_low_space_and_keeps_other_modes_unchanged() {
             r#"#!/bin/bash
 set -euo pipefail
 mode=$(cat "{state}/mode")
-if [ "$mode" = "unpack-low" ] || [ "$mode" = "unpack-ok" ] || [ "$mode" = "unpack-bad-df" ]; then
+if [ "$mode" = "unpack-falls" ] || [ "$mode" = "unpack-mid" ] || [ "$mode" = "unpack-bad-df" ]; then
   printf 'INFO:    Converting SIF file to temporary sandbox...\n' >&2
   mkdir -p "$APPTAINER_TMPDIR/sandbox/ro"
   printf 'x' > "$APPTAINER_TMPDIR/sandbox/ro/file"
   chmod 555 "$APPTAINER_TMPDIR/sandbox/ro"
 fi
-if [ "$mode" = "unpack-low" ]; then
-  # Spawn a child that would keep filling scratch if not killed with the process group.
+if [ "$mode" = "unpack-falls" ]; then
   (sleep 60) &
   wait
   exit 0
+fi
+if [ "$mode" = "helper-keeps-stderr" ]; then
+  # Background helper inherits stderr and stays alive after apptainer exits.
+  (echo "$BASHPID" > "{state}/helper.pid"; sleep 60) &
+  printf 'PROBE image pass\nPROBE data-root:facility pass\nPROBE projects pass\nPROBE tmp pass\nPROBE isolation pass\n'
+  exit 0
+fi
+if [ "$mode" = "unpack-mid" ]; then
+  # Stay alive long enough for at least one poll tick to check df.
+  sleep 1.2
 fi
 printf 'PROBE image pass\nPROBE data-root:facility pass\nPROBE projects pass\nPROBE tmp pass\nPROBE isolation pass\n'
 "#,
@@ -1303,18 +1322,27 @@ printf 'PROBE image pass\nPROBE data-root:facility pass\nPROBE projects pass\nPR
     std::fs::set_permissions(&fake_apptainer, std::fs::Permissions::from_mode(0o755)).unwrap();
     settings.config.apptainer = fake_apptainer;
 
+    // Stand-in df pops one line per call from df_seq (repeating the last line once exhausted).
     let fake_df = standin_bin.join("df");
     std::fs::write(
         &fake_df,
         format!(
             r#"#!/bin/bash
-val=$(cat "{state}/df_kib")
+idx_file="{state}/df_idx"
+seq_file="{state}/df_seq"
+idx=$(cat "$idx_file" 2>/dev/null || echo 0)
+idx=$((idx + 1))
+printf '%s\n' "$idx" > "$idx_file"
+val=$(sed -n "${{idx}}p" "$seq_file")
+if [ -z "$val" ]; then
+  val=$(tail -n 1 "$seq_file")
+fi
 if [ "$val" = "invalid" ]; then
   echo "df: unavailable" >&2
   exit 1
 fi
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
-printf '/dev/sda1 1000000 0 %s 50%% /tmp\n' "$val"
+printf '/dev/sda1 100000000 0 %s 50%% /tmp\n' "$val"
 "#,
             state = state_dir.display(),
         ),
@@ -1329,17 +1357,14 @@ printf '/dev/sda1 1000000 0 %s 50%% /tmp\n' "$val"
             r#"#!/bin/bash
 out=$(sed -n 's/^#SBATCH --output=//p' "$2")
 err=$(sed -n 's/^#SBATCH --error=//p' "$2")
-status_file="{state}/last_exit"
 PATH="{bin}:$PATH" TMPDIR="{scratch}" bash "$2" >"$out" 2>"$err"
 code=$?
-printf '%s\n' "$code" > "$status_file"
 if [ "$code" -eq 0 ]; then
   printf 'COMPLETED|0:0\n' > "{slurm_dir}/state/jobs/$1/sacct"
 else
   printf 'FAILED|%s:0\n' "$code" > "{slurm_dir}/state/jobs/$1/sacct"
 fi
 "#,
-            state = state_dir.display(),
             bin = standin_bin.display(),
             scratch = scratch_dir.display(),
             slurm_dir = dir.path().join("slurm").display(),
@@ -1349,10 +1374,11 @@ fi
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     fake.mode("initial_queue", Some("none"));
 
-    // 1. Unpacks with too little space (1024 KiB free < 4096 KiB needed):
-    //    stopped at once, scratch cleaned (including read-only dir), actionable message shown.
-    std::fs::write(state_dir.join("mode"), "unpack-low").unwrap();
-    std::fs::write(state_dir.join("df_kib"), "1024").unwrap();
+    // 1. Free space starts above the 2 GiB floor (3,000,000 KiB) and falls below (1,500,000 KiB)
+    //    during unpacking: stopped promptly, scratch cleaned (including read-only dir), hint shown.
+    std::fs::write(state_dir.join("mode"), "unpack-falls").unwrap();
+    std::fs::write(state_dir.join("df_idx"), "0").unwrap();
+    std::fs::write(state_dir.join("df_seq"), "3000000\n1500000\n").unwrap();
     let started = std::time::Instant::now();
     let low = super::probe::check(
         &settings,
@@ -1365,8 +1391,8 @@ fi
     .await
     .unwrap();
     assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "probe should stop immediately instead of waiting for sleep 60: {:?}",
+        started.elapsed() < Duration::from_secs(8),
+        "probe should stop promptly when space falls below the floor: {:?}",
         started.elapsed()
     );
     let low_text = low.render();
@@ -1375,24 +1401,38 @@ fi
         std::fs::read_dir(&scratch_dir).unwrap().next().is_none(),
         "scratch dir should be cleaned after stopping low-space unpack"
     );
-    assert!(low_text.contains("1.0 MB free"), "{low_text}");
-    assert!(low_text.contains("4.2 MB"), "{low_text}");
+    assert!(low_text.contains("only 1.5 GB was left"), "{low_text}");
+    assert!(low_text.contains("34.4 GB"), "{low_text}");
+    assert!(low_text.contains("4x the image size"), "{low_text}");
     assert!(
         low_text.contains(&scratch_dir.display().to_string()),
         "{low_text}"
     );
     assert!(low_text.contains("squashfuse_ll"), "{low_text}");
+    assert!(low_text.contains("can mount"), "{low_text}");
     assert!(low_text.contains("\"scratch\""), "{low_text}");
     assert!(low_text.contains("TMPDIR"), "{low_text}");
     assert!(
         !low_text.contains("[warn]"),
         "low-space hint replaces generic warn:\n{low_text}"
     );
+    // Confirm df was actually polled at least twice (started above floor, fell below).
+    let df_calls: u32 = std::fs::read_to_string(state_dir.join("df_idx"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(
+        df_calls >= 2,
+        "expected >= 2 df checks as space fell, got {df_calls}"
+    );
 
-    // 2. Unpacks with enough space (50000 KiB free >= 4096 KiB): passes as today with [warn].
-    std::fs::write(state_dir.join("mode"), "unpack-ok").unwrap();
-    std::fs::write(state_dir.join("df_kib"), "50000").unwrap();
-    let ok_unpack = super::probe::check(
+    // 2. Free space below 4x (10,000,000 KiB ≈ 10.2 GB < 34.4 GB) but always above the 2 GiB floor:
+    //    passes with the existing [warn].
+    std::fs::write(state_dir.join("mode"), "unpack-mid").unwrap();
+    std::fs::write(state_dir.join("df_idx"), "0").unwrap();
+    std::fs::write(state_dir.join("df_seq"), "10000000\n").unwrap();
+    let mid = super::probe::check(
         &settings,
         &data_dir,
         &config.data_roots,
@@ -1402,18 +1442,16 @@ fi
     )
     .await
     .unwrap();
-    let ok_unpack_text = ok_unpack.render();
-    assert!(ok_unpack.passed(), "{ok_unpack_text}");
-    assert!(ok_unpack_text.contains("[warn]"), "{ok_unpack_text}");
-    assert!(
-        !ok_unpack_text.contains("Stopped the probe"),
-        "{ok_unpack_text}"
-    );
+    let mid_text = mid.render();
+    assert!(mid.passed(), "{mid_text}");
+    assert!(mid_text.contains("[warn]"), "{mid_text}");
+    assert!(!mid_text.contains("Stopped the probe"), "{mid_text}");
     assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
 
-    // 3. Mounts directly with little space (1024 KiB free, no unpack marker): passes as today, no warn.
+    // 3. Direct mount with almost no free space (16 KiB, no unpack marker): passes, no [warn].
     std::fs::write(state_dir.join("mode"), "direct").unwrap();
-    std::fs::write(state_dir.join("df_kib"), "1024").unwrap();
+    std::fs::write(state_dir.join("df_idx"), "0").unwrap();
+    std::fs::write(state_dir.join("df_seq"), "16\n").unwrap();
     let direct = super::probe::check(
         &settings,
         &data_dir,
@@ -1430,9 +1468,10 @@ fi
     assert!(!direct_text.contains("Stopped the probe"), "{direct_text}");
     assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
 
-    // 4. Unusable df output during unpack: watcher does nothing, probe finishes normally.
+    // 4. Unusable df output during unpack: watcher does nothing, probe passes with [warn].
     std::fs::write(state_dir.join("mode"), "unpack-bad-df").unwrap();
-    std::fs::write(state_dir.join("df_kib"), "invalid").unwrap();
+    std::fs::write(state_dir.join("df_idx"), "0").unwrap();
+    std::fs::write(state_dir.join("df_seq"), "invalid\n").unwrap();
     let bad_df = super::probe::check(
         &settings,
         &data_dir,
@@ -1443,5 +1482,325 @@ fi
     )
     .await
     .unwrap();
-    assert!(bad_df.passed(), "{}", bad_df.render());
+    let bad_df_text = bad_df.render();
+    assert!(bad_df.passed(), "{bad_df_text}");
+    assert!(bad_df_text.contains("[warn]"), "{bad_df_text}");
+
+    // 5. Helper keeps stderr open after Apptainer exits: probe returns promptly and helper is gone.
+    std::fs::write(state_dir.join("mode"), "helper-keeps-stderr").unwrap();
+    std::fs::write(state_dir.join("df_idx"), "0").unwrap();
+    std::fs::write(state_dir.join("df_seq"), "10000000\n").unwrap();
+    let started = std::time::Instant::now();
+    let helper = super::probe::check(
+        &settings,
+        &data_dir,
+        &config.data_roots,
+        "cpu",
+        Duration::from_secs(15),
+        super::probe::Source::CryoEm,
+    )
+    .await
+    .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "probe should not wait for helper holding stderr: {:?}",
+        started.elapsed()
+    );
+    assert!(helper.passed(), "{}", helper.render());
+    let helper_pid: i32 = std::fs::read_to_string(state_dir.join("helper.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(helper_pid > 1);
+    let alive = std::process::Command::new("kill")
+        .args(["-0", &helper_pid.to_string()])
+        .status()
+        .unwrap()
+        .success();
+    assert!(
+        !alive,
+        "helper process {helper_pid} should be stopped after probe exits"
+    );
+}
+
+#[test]
+fn probe_script_stop_group_signals_exit_code_and_multistep() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let dir = tempfile::tempdir().unwrap();
+    let state_dir = dir.path().join("state");
+    let scratch_dir = dir.path().join("scratch");
+    let project_dir = dir.path().join("project");
+    let job_dir = dir.path().join("job");
+    let standin_bin = dir.path().join("bin");
+    for path in [
+        &state_dir,
+        &scratch_dir,
+        &project_dir,
+        &job_dir,
+        &standin_bin,
+    ] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let image = dir.path().join("relion.sif");
+    std::fs::write(&image, b"sif").unwrap();
+
+    let fake_apptainer = standin_bin.join("apptainer");
+    std::fs::write(
+        &fake_apptainer,
+        format!(
+            r#"#!/bin/bash
+set -euo pipefail
+mode=$(cat "{state}/mode")
+# Last argument is our step tag (from Step::argv).
+tag="${{@: -1}}"
+case "$mode" in
+  ignore-term)
+    printf 'INFO:    Converting SIF file to temporary sandbox...\n' >&2
+    mkdir -p "$APPTAINER_TMPDIR/sandbox/ro"
+    printf 'x' > "$APPTAINER_TMPDIR/sandbox/ro/file"
+    chmod 555 "$APPTAINER_TMPDIR/sandbox/ro"
+    # Descendant ignores TERM, closes stderr/stdout, and writes to scratch repeatedly.
+    (
+      trap '' TERM
+      exec >/dev/null 2>&1
+      echo "$BASHPID" > "{state}/desc.pid"
+      for ((i=0; i<300; i++)); do
+        printf 'x\n' >> "$APPTAINER_TMPDIR/leaked" 2>/dev/null || true
+        sleep 0.05
+      done
+    ) &
+    wait
+    ;;
+  term-shell)
+    echo "$$" > "{state}/app.pid"
+    mkdir -p "$APPTAINER_TMPDIR/sandbox"
+    printf 'x' > "$APPTAINER_TMPDIR/sandbox/file"
+    (sleep 60) &
+    wait
+    ;;
+  exit-42)
+    exit 42
+    ;;
+  multistep)
+    if [ "$tag" = "step1" ]; then
+      printf 'INFO:    Converting SIF file to temporary sandbox...\n' >&2
+      printf '100\n' > "{state}/df_kib"
+      exit 0
+    fi
+    # step2 mounts directly while df is below floor; must not react to step1's unpack line.
+    sleep 1.3
+    printf 'step2-ok\n'
+    exit 0
+    ;;
+esac
+"#,
+            state = state_dir.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_apptainer, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let fake_df = standin_bin.join("df");
+    std::fs::write(
+        &fake_df,
+        format!(
+            r#"#!/bin/bash
+val=$(cat "{state}/df_kib")
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
+printf '/dev/sda1 100000000 0 %s 50%% /tmp\n' "$val"
+"#,
+            state = state_dir.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_df, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let profile = crate::profiles::Profile {
+        name: "cpu".into(),
+        partition: None,
+        account: None,
+        qos: None,
+        cpus: 2,
+        gpus: 0,
+        memory: Some("4G".into()),
+        time: Some("00:10:00".into()),
+        gres: None,
+    };
+    let scratch_cfg = super::config::Scratch::Variable("TMPDIR".into());
+    let path_env = format!(
+        "{}:{}",
+        standin_bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let render_steps = |steps: &[super::script::Step]| {
+        super::script::render_probe(
+            &super::script::Script {
+                name: "nd-probe-test",
+                job_dir: &job_dir,
+                project_dir: &project_dir,
+                roots: &[],
+                profile: &profile,
+                userns: false,
+                gpu: false,
+                apptainer: &fake_apptainer,
+                image: &image,
+                scratch: &scratch_cfg,
+                steps,
+            },
+            Some(1024 * 1024),
+        )
+    };
+
+    // Real-job render stays free of probe watcher helpers.
+    let single_step = [super::script::Step {
+        argv: vec!["step1".into()],
+        ranks: None,
+    }];
+    let real_script = super::script::render(&super::script::Script {
+        name: "nd-real",
+        job_dir: &job_dir,
+        project_dir: &project_dir,
+        roots: &[],
+        profile: &profile,
+        userns: false,
+        gpu: false,
+        apptainer: &fake_apptainer,
+        image: &image,
+        scratch: &scratch_cfg,
+        steps: &single_step,
+    });
+    assert!(!real_script.contains("stop_group"));
+    assert!(!real_script.contains("NEURODESK_PROBE_LOW_SPACE"));
+    assert!(!real_script.contains("err_log"));
+
+    let script_path = job_dir.join("job.sbatch");
+    std::fs::write(&script_path, render_steps(&single_step)).unwrap();
+
+    let run_isolated = |script_file: &Path| {
+        let out = std::fs::File::create(job_dir.join("run.out")).unwrap();
+        let err = std::fs::File::create(job_dir.join("run.err")).unwrap();
+        let mut cmd = Command::new("bash");
+        cmd.arg(script_file)
+            .env("PATH", &path_env)
+            .env("TMPDIR", &scratch_dir)
+            .stdout(Stdio::from(out))
+            .stderr(Stdio::from(err))
+            .process_group(0);
+        cmd.spawn().unwrap()
+    };
+
+    // 1. Descendant ignores TERM and has closed stderr: killed via SIGKILL before scratch is cleaned.
+    std::fs::write(state_dir.join("mode"), "ignore-term").unwrap();
+    std::fs::write(state_dir.join("df_kib"), "100").unwrap();
+    let mut child = run_isolated(&script_path);
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(1));
+    let desc_pid: i32 = std::fs::read_to_string(state_dir.join("desc.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(desc_pid > 1);
+    let desc_alive = Command::new("kill")
+        .args(["-0", &desc_pid.to_string()])
+        .status()
+        .unwrap()
+        .success();
+    assert!(
+        !desc_alive,
+        "TERM-ignoring descendant {desc_pid} must be dead before probe exits"
+    );
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(
+        std::fs::read_dir(&scratch_dir).unwrap().next().is_none(),
+        "scratch must stay clean after descendant is killed"
+    );
+    let err_text = std::fs::read_to_string(job_dir.join("run.err")).unwrap();
+    assert!(err_text.contains("NEURODESK_PROBE_LOW_SPACE"), "{err_text}");
+
+    // 2. TERM to the batch shell only: container group gone, scratch cleaned, non-zero exit.
+    std::fs::write(state_dir.join("mode"), "term-shell").unwrap();
+    std::fs::write(state_dir.join("df_kib"), "5000000").unwrap();
+    let app_pid_file = state_dir.join("app.pid");
+    let _ = std::fs::remove_file(&app_pid_file);
+    let mut shell = run_isolated(&script_path);
+    let shell_pid = shell.id();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let app_pid: i32 = loop {
+        if let Ok(text) = std::fs::read_to_string(&app_pid_file) {
+            if let Ok(pid) = text.trim().parse::<i32>() {
+                if pid > 1 {
+                    break pid;
+                }
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stand-in apptainer did not record its PID"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    // Signal ONLY the batch shell PID (not a process group).
+    assert!(Command::new("kill")
+        .args(["-TERM", &shell_pid.to_string()])
+        .status()
+        .unwrap()
+        .success());
+    let term_status = shell.wait().unwrap();
+    assert!(
+        !term_status.success(),
+        "TERM to batch shell must exit non-zero: {term_status:?}"
+    );
+    let group_alive = Command::new("kill")
+        .args(["-0", "--", &format!("-{app_pid}")])
+        .status()
+        .unwrap()
+        .success();
+    assert!(
+        !group_alive,
+        "container process group -{app_pid} must be gone after TERM to batch shell"
+    );
+    assert!(
+        std::fs::read_dir(&scratch_dir).unwrap().next().is_none(),
+        "scratch must be cleaned after TERM to batch shell"
+    );
+
+    // 3. Container exit code is preserved.
+    std::fs::write(state_dir.join("mode"), "exit-42").unwrap();
+    let status42 = run_isolated(&script_path).wait().unwrap();
+    assert_eq!(status42.code(), Some(42));
+    assert!(std::fs::read_dir(&scratch_dir).unwrap().next().is_none());
+
+    // 4. Multiple `run` calls: step 2 does not react to step 1's unpack marker.
+    let two_steps = [
+        super::script::Step {
+            argv: vec!["step1".into()],
+            ranks: None,
+        },
+        super::script::Step {
+            argv: vec!["step2".into()],
+            ranks: None,
+        },
+    ];
+    let multi_path = job_dir.join("multi.sbatch");
+    std::fs::write(&multi_path, render_steps(&two_steps)).unwrap();
+    std::fs::write(state_dir.join("mode"), "multistep").unwrap();
+    std::fs::write(state_dir.join("df_kib"), "5000000").unwrap();
+    let multi_status = run_isolated(&multi_path).wait().unwrap();
+    assert!(
+        multi_status.success(),
+        "step 2 should not be stopped by step 1's unpack line: stderr={}",
+        std::fs::read_to_string(job_dir.join("run.err")).unwrap_or_default()
+    );
+    assert!(std::fs::read_to_string(job_dir.join("run.out"))
+        .unwrap()
+        .contains("step2-ok"));
+    assert!(!std::fs::read_to_string(job_dir.join("run.err"))
+        .unwrap()
+        .contains("NEURODESK_PROBE_LOW_SPACE"));
 }
