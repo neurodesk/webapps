@@ -162,10 +162,6 @@
               "--model",
               "{opt:model}"
             ],
-            "downsample": [
-              "--downsample",
-              "{opt:downsample}"
-            ],
             "biasCorrection": {
               "true": [
                 "--bias-correction"
