@@ -23,10 +23,10 @@
 //     identities to OUTPUT.json (which must not exist), and print the local image ID
 //     to pass to run_runtime_cli.py.
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, realpathSync } from 'node:fs';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -339,7 +339,7 @@ async function main(argv) {
   console.log(local.id);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main(process.argv.slice(2)).catch((error) => {
     console.error(error instanceof OciIdentityError ? `oci_identity: ${error.message}` : error);
     process.exit(1);

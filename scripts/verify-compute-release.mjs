@@ -2,9 +2,10 @@
 // Uses only Node built-ins so release jobs with a write token never install dependencies.
 // Usage: node scripts/verify-compute-release.mjs <directory> <version>
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { computeServerArchiveName, computeServerMetadataName } from './lib/standalone-import.mjs';
 
 export async function verifyComputeReleaseDir(directory, version) {
@@ -39,7 +40,7 @@ export async function verifyComputeReleaseDir(directory, version) {
   return { archiveName, checksumName, metadataName, bytes: archiveBytes.length, sha256 };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [directory, version] = process.argv.slice(2);
   if (!directory || !version) throw new Error('Usage: node scripts/verify-compute-release.mjs <directory> <version>');
   const verified = await verifyComputeReleaseDir(resolve(directory), version);
