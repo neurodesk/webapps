@@ -32,6 +32,10 @@ multiplied by. A robustfov method writes the cropped grid. `--cache-dir DIR` and
 directory must be new or empty. The command prints a JSON report with the
 provenance, including the template checksums or the MindGrab version and backend.
 
+The scanner descriptor offers only `allineate`, `allineate_hel`, `mindgrab` and
+`mindgrab8` because scanners require the original grid. All eight methods remain
+available through `--method`.
+
 ### Face check
 
 niimath also reports success when the template lands on the wrong part of the head, and then

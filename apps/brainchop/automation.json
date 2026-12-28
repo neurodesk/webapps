@@ -71,8 +71,7 @@
         "invocation": {
           "args": ["{input:image}", "{output_dir}", "--offline", "--report", "{report}"],
           "optionArgs": {
-            "model": ["--model", "{opt:model}"],
-            "saveConform": { "true": ["--save-conform"] }
+            "model": ["--model", "{opt:model}"]
           },
           "timeoutSecs": 1800,
           "capabilities": ["input.3d-nifti"],

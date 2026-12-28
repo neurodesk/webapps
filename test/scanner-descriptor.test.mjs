@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { deflateRawSync, gzipSync } from 'node:zlib';
+import { METHODS } from '../packages/deface/src/pipeline.js';
 import { loadAppContract } from '../scripts/lib/app-automation.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import {
@@ -119,6 +120,44 @@ test('all 61 scanner apps parse through automation.json and produce valid scanne
     }
   }
 });
+
+const gridChangingOptions = [
+  ['deface', 'method', Object.keys(METHODS).filter((name) => METHODS[name].robustfov)],
+  ['brainchop', 'saveConform', [true], '--save-conform'],
+  ['vesselboost', 'downsample', [2, 3, 4], '--downsample'],
+];
+
+for (const [app, name, excluded, omittedFlag] of gridChangingOptions) {
+  test(`${app} scanner builders exclude grid-changing ${name} values`, async () => {
+    const { version } = JSON.parse(await readFile(join(repoRoot, 'apps', app, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: app }, version);
+    const parameter = resolveScannerOperation(contract).op.parameters[name];
+    const descriptor = buildScannerDescriptor({ contract, version, target: 'linux-x64', executable: app });
+    const option = descriptor.options.find((entry) => entry.name === name);
+    const run = { inputs: { image: '/in/head.nii' }, outputDir: '/out', reportPath: '/out/report.json' };
+    const argv = expandScannerCommand(descriptor, run);
+    assert.equal(descriptor.outputs[0].gridCheck, 'exact-input');
+    if (app === 'deface') {
+      assert.deepEqual(parameter.enum, Object.keys(METHODS));
+      assert.deepEqual(option.enum, parameter.enum.filter((value) => !excluded.includes(value)));
+      assert.equal(option.default, 'allineate');
+      assert.ok(argv.includes(option.default));
+    } else {
+      const values = parameter.type === 'boolean' ? [false, true] : parameter.enum;
+      assert.deepEqual(values, [parameter.default, ...excluded]);
+      assert.equal(option, undefined);
+      assert.ok(!argv.includes(omittedFlag));
+    }
+    const python = execFileSync('python3', ['-c', `
+import json, pathlib, sys
+sys.path.insert(0, 'scripts/lib')
+from scanner_descriptor import build_scanner_descriptor_from_repo
+print(json.dumps(build_scanner_descriptor_from_repo(
+    pathlib.Path('.'), app_id=sys.argv[1], version=sys.argv[2], target='linux-x64', executable=sys.argv[1])))
+`, app, version], { cwd: repoRoot, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(python), descriptor);
+  });
+}
 
 test('scanner descriptor validator enforces closed placeholder grammar and safe paths', async () => {
   const pkg = JSON.parse(await readFile(join(repoRoot, 'apps/n4/package.json'), 'utf8'));
