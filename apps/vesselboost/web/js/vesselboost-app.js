@@ -18,7 +18,7 @@ import { ModalManager } from '@neurodesk/webapp-components/ui';
 import * as Config from './app/config.js';
 import { generateNiivueColormap, getLabelName } from './app/labels.js';
 import { computeAutoWindow } from '@neurodesk/webapp-components/volume';
-import { createNiftiFromVolume, downloadArrayBuffer } from '@neurodesk/webapp-components/file-io';
+import { createNiftiFromVolume, downloadArrayBuffer, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { sendHandoff } from '@neurodesk/webapp-components/handoff';
 import { registerVesselBoostAutomation } from './automation.js';
 import {
@@ -592,10 +592,21 @@ class VesselBoostApp {
       this.updateOutput('No volume loaded');
       return;
     }
+    // The current file can be an overlay. This action saves volume zero.
+    const file = this.viewerController?.currentBaseFile;
+    if (file) {
+      downloadFile(file);
+      this.updateOutput(`Downloaded: ${file.name}`);
+      return;
+    }
     const vol = this.nv.volumes[0];
-    const name = (vol.name || 'volume').replace(/\.(nii|nii\.gz)$/i, '');
-    const niftiBuffer = createNiftiFromVolume(vol);
-    downloadArrayBuffer(niftiBuffer, `${name}.nii`);
+    // NiiVue 0.68 also stores lossy signed int64 conversions as doubles.
+    if (vol.img instanceof Float64Array) {
+      this.updateOutput('Original file unavailable. Reload the 64-bit scan before downloading.');
+      return;
+    }
+    const name = (vol.name || 'volume').replace(/\.nii(?:\.gz)?$/i, '');
+    downloadArrayBuffer(createNiftiFromVolume(vol), `${name}.nii`);
     this.updateOutput(`Downloaded: ${name}.nii`);
   }
 
