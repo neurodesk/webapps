@@ -4,7 +4,7 @@ import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -18,10 +18,11 @@ const scripts = {
   'packages/samsrf/validation/matlab/oci_identity.mjs': /Usage: node oci_identity\.mjs/,
 };
 
-function run(script) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(NESVOR_|TMPDIR$)/.test(name)));
+function run(...args) {
+  // Windows reads environment names in any case.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(NESVOR_|TMPDIR$)/i.test(name)));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [script], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
     child.on('error', reject);
@@ -42,4 +43,13 @@ test('release and validation scripts run from a checkout reached through a link'
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('importing a script does not run it when the first argument is not a file', async (t) => {
+  await Promise.all(Object.keys(scripts).map(script => t.test(script, async () => {
+    const source = `await import(${JSON.stringify(pathToFileURL(join(root, script)).href)}); console.error('imported');`;
+    const { status, stderr } = await run('--input-type=module', '--eval', source, 'not-a-file');
+    assert.equal(status, 0, stderr);
+    assert.equal(stderr.trim(), 'imported');
+  })));
 });

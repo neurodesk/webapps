@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { chromium, expect } from '@playwright/test';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, mkdir, writeFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -95,7 +95,7 @@ export async function runBrowserValidation({ url, reportDirectory, thicknesses, 
   }
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     const report = await runBrowserValidation({ url: process.env.NESVOR_BROWSER_URL, reportDirectory: process.env.NESVOR_REPORT_DIR, thicknesses: (process.env.NESVOR_EXAMPLE_THICKNESSES_MM ?? '').split(',').map(Number) });
     console.log(JSON.stringify(report, null, 2));

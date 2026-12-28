@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Real scientific smoke gate. Simulator protocol tests cannot satisfy this gate.
 import { createHash, randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, realpath, readdir } from 'node:fs/promises';
 import nodePath, { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,7 +164,7 @@ export async function runScientificValidation({ baseUrl, credential, pairingCode
 
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     const temporary = process.env.TMPDIR;
     if (!temporary) throw new Error('Set TMPDIR to a storage-volume directory for the pinned example cache.');
