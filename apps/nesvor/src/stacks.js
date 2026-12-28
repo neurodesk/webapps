@@ -40,7 +40,8 @@ export async function volumeDescription(volume, simulated, resolution) {
     if (!header) return 'Reconstructed volume';
     const [, x, y, z] = header.pixDims;
     if (!Number.isFinite(x) || x <= 0 || x !== y || x !== z) return 'Reconstructed volume';
-    const mmPerUnit = { 1: 1000, 2: 1, 3: 0.001 }[header.xyztUnits & 7] ?? 1;
+    const mmPerUnit = { 0: 1, 1: 1000, 2: 1, 3: 0.001 }[header.xyztUnits & 7];
+    if (mmPerUnit === undefined) return 'Reconstructed volume';
     resolution = Number((x * mmPerUnit).toPrecision(6));
   }
   return `Reconstructed volume, ${resolution} mm isotropic`;

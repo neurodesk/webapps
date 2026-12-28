@@ -278,6 +278,7 @@ test('a failed Apptainer check warns before upload and still allows retry', asyn
   await expect(page.locator('#computeBadge')).toHaveText('check server');
   const warning = panel.locator('.nd-message.warning');
   await expect(warning).toContainText('Check disk space before uploading');
+  await expect(page.locator('#technicalLog')).toContainText('Check disk space before uploading');
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(warning).toBeVisible();

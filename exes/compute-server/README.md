@@ -57,11 +57,12 @@ owner-readable `sessions.json`; do not edit it while the service is running.
 will start the server with (`--runner`, `--cpu`, `--image`). It checks the host:
 Docker, `nvidia-smi`, Apptainer and a native `nesvor`, whether `serve` accepts the
 flags, whether Docker can pass the GPU to a container, and whether Apptainer starts a
-container with the flags of a job. It then reports each tool as ready or not. A tool is
-ready when the selected runner offers it, its image is present and, if it needs a GPU,
-nothing shows that its jobs cannot use one. When the check of the GPU does not settle
-it, `doctor` says so and why; jobs are then tried on the GPU. Under a tool that is not
-ready it prints the command or step that fixes it:
+container with the flags of a job. It reports each tool as **ready**, **not ready**
+or **unconfirmed**. A tool is ready when the selected runner offers it, its image
+is present and, if it needs a GPU, nothing shows that its jobs cannot use one.
+If the GPU check is inconclusive, `doctor` explains why and jobs still try the GPU.
+An Apptainer startup timeout leaves readiness unconfirmed. For a tool that is
+not ready, `doctor` prints the command or step that fixes it.
 
 ```
 tools:

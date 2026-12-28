@@ -268,32 +268,48 @@ struct Observe {
     unpacked: Option<UnpackSpace>,
     no_space: Option<String>,
     extraction_fatal: bool,
+    extract_failed: bool,
     extraction_full: Option<String>,
+}
+
+// Apptainer can print a relative argument as an absolute path.
+fn diagnostic_path(reported: &str, expected: &Path) -> bool {
+    let path = Path::new(reported);
+    path == expected
+        || (expected.is_relative()
+            && std::path::absolute(expected).is_ok_and(|absolute| path == absolute))
 }
 
 impl Observe {
     // Apptainer may emit the fatal header and unsquashfs cause on separate
     // lines. Keep the cause even if later progress output fills the log tail.
-    fn extraction_error(&mut self, line: &str, image: &Path) {
+    fn extraction_error(&mut self, line: &str, image: &Path, scratch: &Path) {
+        let mut staging = false;
         if is_apptainer_line(line, "FATAL", "") {
             // Tool stderr shares this stream. "while extracting features" is
             // not evidence that Apptainer was unpacking the selected image.
-            let extracting_image = line
+            self.extraction_fatal = line
                 .split_once("while extracting ")
-                .and_then(|(_, rest)| rest.strip_prefix(image.to_string_lossy().as_ref()))
-                .is_some_and(|rest| rest.starts_with(':'));
-            let staging = line
+                .and_then(|(_, rest)| {
+                    rest.split_once(": ")
+                        .map(|(path, _)| path)
+                        .or_else(|| rest.strip_suffix(':'))
+                })
+                .is_some_and(|path| diagnostic_path(path, image));
+            staging = line
                 .split_once("write ")
-                .filter(|(_, path)| path.starts_with('/'))
-                .and_then(|(_, path)| path.rsplit_once("/archive-"))
-                .and_then(|(_, suffix)| suffix.split_once(':'))
-                .is_some_and(|(id, _)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
-            self.extraction_fatal = extracting_image
-                || line.contains("root filesystem extraction failed")
-                || line.contains("extract command failed")
-                || staging;
+                .and_then(|(_, rest)| rest.split_once(": "))
+                .and_then(|(path, _)| path.rsplit_once("/archive-"))
+                .is_some_and(|(dir, id)| {
+                    diagnostic_path(dir, scratch)
+                        && !id.is_empty()
+                        && id.bytes().all(|b| b.is_ascii_digit())
+                });
         }
-        if self.extraction_fatal
+        self.extract_failed |= self.extraction_fatal
+            && (line.contains("root filesystem extraction failed")
+                || line.contains("extract command failed"));
+        if (self.extraction_fatal || staging)
             && self.extraction_full.is_none()
             && line
                 .to_ascii_lowercase()
@@ -363,6 +379,7 @@ async fn run_apptainer(
 
     let state = Arc::new(Mutex::new(Observe::default()));
     let (state_cb, image_path, tmp_cb) = (state.clone(), image.to_path_buf(), tmpdir.clone());
+    let scratch = run_tmp.as_deref().unwrap_or(&tmpdir).to_path_buf();
     let run_cancel = cancel.child_token();
     let cancel_cb = run_cancel.clone();
     let keep = move |line: String| {
@@ -380,7 +397,7 @@ async fn run_apptainer(
                 cancel_cb.cancel();
             }
         }
-        obs.extraction_error(&line, &image_path);
+        obs.extraction_error(&line, &image_path, &scratch);
         obs.last.truncate(LAST - 1);
         obs.last.push_front(line.clone());
         drop(obs);
@@ -534,12 +551,7 @@ impl Runner for ApptainerRunner {
                             run.obs.last.iter().any(|l| {
                                 is_apptainer_line(l, "FATAL", "in setuid mode, try --userns")
                             });
-                        let extract = run
-                            .obs
-                            .last
-                            .iter()
-                            .any(|l| is_apptainer_line(l, "FATAL", "extract command failed"));
-                        if setuid || extract {
+                        if setuid || run.obs.extract_failed {
                             let said = detect::said(&run.output());
                             let message = if setuid {
                                 format!(
@@ -571,18 +583,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extraction_requires_the_selected_image_or_an_apptainer_diagnostic() {
+    fn extraction_requires_the_selected_image_or_our_staging_file() {
         let image = Path::new("/images/my scan.simg");
+        let scratch = Path::new("/scratch/run one");
         for (detail, expected) in [
             ("while extracting /images/my scan.simg", true),
             ("while extracting /images/my scan.simg.bak", false),
-            ("write /scratch/archive-123", true),
-            ("write /scratch/archive-123.nii", false),
-            ("write /scratch/archive-results", false),
+            ("write /scratch/run one/archive-123", true),
+            ("write /scratch/run one/archive-123.nii", false),
+            ("write /scratch/run one/archive-results", false),
+            ("write /scratch/archive-123", false),
+            ("write /job/out/archive-123", false),
+            ("extract command failed", false),
+            ("root filesystem extraction failed", false),
         ] {
             let mut obs = Observe::default();
-            obs.extraction_error(&format!("FATAL: {detail}: no space left on device"), image);
+            let line = format!("FATAL: {detail}: no space left on device");
+            obs.extraction_error(&line, image, scratch);
             assert_eq!(obs.extraction_full.is_some(), expected, "{detail}");
+            assert!(!obs.extract_failed, "{detail}");
+        }
+    }
+
+    #[test]
+    fn extraction_matches_relative_image_and_separate_cause() {
+        let image = Path::new("images/my scan.simg");
+        let scratch = Path::new("/scratch");
+        for reported in [image.to_path_buf(), std::path::absolute(image).unwrap()] {
+            let mut obs = Observe::default();
+            let header = format!("FATAL: while extracting {}:", reported.display());
+            obs.extraction_error(&header, image, scratch);
+            let cause = "extract command failed: no space left on device";
+            obs.extraction_error(cause, image, scratch);
+            assert!(obs.extract_failed);
+            assert!(obs.extraction_full.is_some());
         }
     }
 

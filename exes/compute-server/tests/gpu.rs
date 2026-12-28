@@ -184,8 +184,14 @@ case "$(basename "$1")" in
     printf '\033[31mFATAL:  \033[0m %s\n' 'configuration disallows users from mounting SIF squashFS partition in setuid mode, try --userns' >&2
     exit 255 ;;
   staging-full.simg)
-    echo 'FATAL:   while extracting image: write /scratch/archive-42: no space left on device' >&2
+    echo "FATAL:   while extracting image: write $APPTAINER_TMPDIR/archive-42: no space left on device" >&2
     exit 255 ;;
+  tool-extract-full.simg)
+    echo 'FATAL: extract command failed: no space left on device' >&2
+    exit 1 ;;
+  tool-archive-full.simg)
+    echo 'FATAL: write /job/out/archive-123: no space left on device' >&2
+    exit 1 ;;
   output-full.simg)
     echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
     echo 'OSError: [Errno 28] No space left on device: /job/out/volume.nii.gz' >&2
@@ -1725,6 +1731,10 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
     std::fs::write(&output, b"sif").unwrap();
     let features = images.path().join("features-full.simg");
     std::fs::write(&features, b"sif").unwrap();
+    let extract = images.path().join("tool-extract-full.simg");
+    std::fs::write(&extract, b"sif").unwrap();
+    let archive = images.path().join("tool-archive-full.simg");
+    std::fs::write(&archive, b"sif").unwrap();
     for (img, expected, forbidden) in [
         (
             &staging,
@@ -1743,6 +1753,16 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
         (
             &features,
             &["while extracting features: no space left on device"][..],
+            Some("install squashfuse"),
+        ),
+        (
+            &extract,
+            &["extract command failed: no space left on device"][..],
+            Some("install squashfuse"),
+        ),
+        (
+            &archive,
+            &["write /job/out/archive-123: no space left on device"][..],
             Some("install squashfuse"),
         ),
         (
@@ -1781,7 +1801,7 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
         let job = server.run(&nesvor(), "stack-0").await;
         assert_eq!(job["status"], "failed", "{job}");
         if img != &setuid {
-            let code = if img == &output || img == &features {
+            let code = if [&output, &features, &extract, &archive].contains(&img) {
                 "tool-failed"
             } else {
                 "runner-unavailable"

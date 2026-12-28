@@ -150,7 +150,8 @@ connection.addEventListener('nd-compute-change', ({ detail }) => {
   if (detail.state === 'connected' || detail.state === 'simulated') {
     const warning = detail.state === 'simulated' || connection.missingGpu || connection.startupWarning;
     if (connection.startupWarning) $('computeSection').open = true;
-    log.log(`Compute server: ${connection.message.textContent}`, warning ? 'warning' : 'success');
+    const message = [connection.message.textContent, connection.startupWarning].filter(Boolean).join(' ');
+    log.log(`Compute server: ${message}`, warning ? 'warning' : 'success');
   } else if (detail.state === 'idle') {
     $('computeSection').open = true;
   }

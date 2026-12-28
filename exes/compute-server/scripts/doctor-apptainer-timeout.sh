@@ -30,5 +30,11 @@ for marker in no yes; do
   echo "Unpack notice $marker, doctor exit $code"
   [[ "$code" = 1 ]]
   grep -F 'NeSVoR (nesvor): unconfirmed' "$work/report"
+  if [[ "$marker" = yes ]]; then
+    grep -F 'unpacks the whole image' "$work/report"
+  elif grep -F 'unpacks the whole image' "$work/report"; then
+    echo 'Unexpected unpacking advice without a conversion notice' >&2
+    exit 1
+  fi
   [[ -z "$(ls -A "$work/scratch")" ]]
 done

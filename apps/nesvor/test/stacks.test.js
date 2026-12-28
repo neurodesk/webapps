@@ -38,8 +38,17 @@ test("reopened results convert spatial units to millimetres independently of tim
   }
 });
 
+test("reopened results omit resolution for undefined spatial unit codes", async () => {
+  for (const units of [4, 5, 6, 7]) {
+    const data = syntheticNifti({ spacing: [0.8, 0.8, 0.8], gzip: false });
+    data[123] = units;
+    const volume = new File([data], "result.nii");
+    assert.equal(await volumeDescription(volume, false), "Reconstructed volume");
+  }
+});
+
 test("reopened results omit invalid and anisotropic spacing", async () => {
-  for (const spacing of [[0, 1, 1], [1, NaN, 1], [1, 1, 0], [-1, -1, -1], [1, 1, 2]]) {
+  for (const spacing of [[0, 1, 1], [1, NaN, 1], [1, 1, 0], [-1, -1, -1], [1, 1, 2], [0.8, 0.8000001, 0.8]]) {
     const volume = new File([syntheticNifti({ spacing })], "result.nii.gz");
     assert.equal(await volumeDescription(volume, false), "Reconstructed volume");
   }
