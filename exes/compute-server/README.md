@@ -271,9 +271,9 @@ three possible outcomes.
   again on the CPU.
 
 Histology to MRI uses an NVIDIA GPU of the Turing generation (2018) or newer
-with driver 525.60.13 or newer (tested with 535; Blackwell cards such as the
-RTX 50 series need 570.26 or newer); otherwise it runs on the CPU, much more
-slowly. In CDI mode the NVIDIA Container Toolkit can expose a GPU to
+with Linux driver 525.60.13 or newer (tested with 535; Blackwell cards such as
+the RTX 50 series need 570.26 or newer, and individual models may need a newer
+driver); otherwise it runs on the CPU, much more slowly. In CDI mode the NVIDIA Container Toolkit can expose a GPU to
 `nvidia-smi` even when PyTorch cannot use it, and older GPUs (before Turing)
 also pass `nvidia-smi` and `torch.cuda.is_available()` without compiled CUDA
 kernels in the image. The server checks `torch.cuda.is_available()` and runs a

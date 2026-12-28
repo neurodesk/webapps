@@ -434,8 +434,9 @@ the GPU and 325 s on the CPU; repeated runs on the same device were identical, w
 and CPU transforms differed by 0.34 mm on average (maximum 1.5 mm). The server
 passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU.
 It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=12.0`, in its check and in the job, because the
-image needs an NVIDIA GPU of the Turing generation (2018) or newer and driver 525.60.13 or
-newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer) for
+image needs an NVIDIA GPU of the Turing generation (2018) or newer and Linux driver 525.60.13 or
+newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer, and
+individual models may need a newer driver) for
 CUDA 12, and does not tell Docker so. NVIDIA's container toolkit then refuses an older
 driver, except in its CDI modes, which ignore the variable. The server's check also runs a
 tiny PyTorch CUDA calculation inside the pinned image so CDI hosts with an older driver and
