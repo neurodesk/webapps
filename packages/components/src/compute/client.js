@@ -11,9 +11,9 @@ const STREAM_CHECK_MS = 30000;
 const REQUEST_TIMEOUT_MS = 15000;
 const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
 const TRANSIENT_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
-const STATUS_RANK = { queued: 0, running: 1, cancelling: 2 };
+const STATUS_RANK = { queued: 0, running: 1, cancelling: 2, succeeded: 3, failed: 3, cancelled: 3 };
 
-function isTransientError(error) {
+export function isTransientError(error) {
   return error instanceof TypeError || error?.name === 'TimeoutError' || TRANSIENT_STATUSES.has(error?.status);
 }
 
@@ -36,13 +36,13 @@ function abortable(promise, signal) {
 function childAbort(parent, timeoutMs = 0) {
   const controller = new AbortController();
   const onAbort = () => controller.abort(parent.reason);
-  parent.addEventListener('abort', onAbort, { once: true });
+  if (parent) parent.addEventListener('abort', onAbort, { once: true });
   const timer = timeoutMs > 0
     ? setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), timeoutMs)
     : null;
   return [controller, () => {
     clearTimeout(timer);
-    parent.removeEventListener('abort', onAbort);
+    if (parent) parent.removeEventListener('abort', onAbort);
   }];
 }
 
@@ -143,8 +143,18 @@ export class ComputeClient {
     return this.#json('GET', `${API}/jobs/${encodeURIComponent(id)}`, { signal });
   }
 
-  async cancel(id, { signal } = {}) {
-    const job = await this.#json('POST', `${API}/jobs/${encodeURIComponent(id)}/cancel`, { signal });
+  async cancel(id, { signal, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+    if (signal?.aborted) throw signal.reason;
+    const [reqAbort, cleanup] = childAbort(signal, timeoutMs);
+    let job;
+    try {
+      job = await abortable(
+        this.#json('POST', `${API}/jobs/${encodeURIComponent(id)}/cancel`, { signal: reqAbort.signal }),
+        reqAbort.signal,
+      );
+    } finally {
+      cleanup();
+    }
     const watchers = this.#watchers.get(id);
     if (watchers && job && typeof job === 'object') {
       for (const notify of watchers) notify(job);
@@ -337,7 +347,8 @@ export class ComputeClient {
         snapshot = await this.dicomTransfer(id, { signal });
         failures = 0;
       } catch (error) {
-        if (signal?.aborted || !isTransientError(error) || ++failures > 2) throw error;
+        const transient = error instanceof TypeError || TRANSIENT_STATUSES.has(error?.status);
+        if (signal?.aborted || !transient || ++failures > 2) throw error;
         await new Promise(resolve => setTimeout(resolve, 200 * failures));
         continue;
       }
@@ -372,7 +383,7 @@ export class ComputeClient {
   } = {}) {
     if (signal?.aborted) throw signal.reason;
     const watchAbort = new AbortController();
-    const state = { status: null, position: null, progress: null, stage: null };
+    const state = { status: null, position: null, progress: null, stage: null, checkProgress: null };
     let settled = false;
     let terminal = null;
     let fatalError = null;
@@ -393,7 +404,8 @@ export class ComputeClient {
     const invoke = (fn, event) => {
       if (done() || !fn) return;
       try {
-        fn(event);
+        const result = fn(event);
+        if (typeof result?.then === 'function') result.then(null, error => finish(null, error));
       } catch (error) {
         finish(null, error);
       }
@@ -422,20 +434,23 @@ export class ComputeClient {
     };
     const deliverStatus = (event, fromStream = false) => {
       if (done() || !event?.status) return;
-      if (state.status === 'cancelling' && (event.status === 'queued' || event.status === 'running')) return;
-      if (!fromStream && state.status !== null && (STATUS_RANK[event.status] ?? -1) < (STATUS_RANK[state.status] ?? -1)) return;
-      if (fromStream) streamVersion += 1;
+      const rank = STATUS_RANK[event.status] ?? -1;
+      const currentRank = state.status !== null ? (STATUS_RANK[state.status] ?? -1) : -1;
+      if (rank < currentRank) return;
       const position = event.position ?? 0;
-      if (!fromStream && event.status === state.status && position === state.position) return;
+      if (event.status === state.status && position === state.position) return;
+      if (fromStream) streamVersion += 1;
       state.status = event.status;
       state.position = position;
       invoke(handlers.onStatus, { status: event.status, position });
     };
     const deliverProgress = (event, fromStream = false) => {
-      if (done() || !event || state.status === 'cancelling') return;
+      if (done() || !event || (STATUS_RANK[state.status] ?? -1) >= STATUS_RANK.cancelling) return;
+      if (fromStream && state.checkProgress !== null && event.fraction < state.checkProgress) return;
       if (!fromStream && state.progress !== null && event.fraction < state.progress) return;
+      if (event.fraction === state.progress && event.stage === state.stage) return;
       if (fromStream) streamVersion += 1;
-      if (!fromStream && event.fraction === state.progress && event.stage === state.stage) return;
+      else state.checkProgress = event.fraction;
       state.progress = event.fraction;
       state.stage = event.stage;
       invoke(handlers.onProgress, event);
@@ -484,7 +499,7 @@ export class ComputeClient {
           streamAbort.signal,
         );
         if (done()) return;
-        if (!response.ok) throw await this.#error(response);
+        if (!response.ok) throw await this.#error(response, streamAbort.signal);
         if (!response.body) throw new Error('streaming responses are not supported');
         await readSse(response.body, streamAbort.signal, (name, payload) => {
           if (name === 'status') {
@@ -574,8 +589,8 @@ export class ComputeClient {
 
   async #json(method, path, options) {
     const response = await this.#request(method, path, options);
-    if (!response.ok) throw await this.#error(response);
-    return response.json();
+    if (!response.ok) throw await this.#error(response, options?.signal);
+    return abortable(response.json(), options?.signal);
   }
 
   async #request(method, path, { body, signal, headers = {} } = {}) {
@@ -585,11 +600,15 @@ export class ComputeClient {
     return this.#fetch(this.baseUrl + path, init);
   }
 
-  async #error(response) {
+  async #error(response, signal) {
     let payload = null;
     try {
-      payload = await response.json();
-    } catch {
+      payload = await abortable(response.json(), signal);
+    } catch (error) {
+      if (signal?.aborted) {
+        response.body?.cancel?.().catch(() => {});
+        throw error;
+      }
       payload = null;
     }
     const code = payload?.error?.code || (response.status === 401 ? 'unauthorized' : `http-${response.status}`);

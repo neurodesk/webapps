@@ -17,7 +17,7 @@ import {
 } from '@neurodesk/webapp-components/ui';
 import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
 import { createNiftiFromData, createNiftiHeaderFromVolume, downloadFile } from '@neurodesk/webapp-components/file-io';
-import { ComputeError } from '@neurodesk/webapp-components/compute';
+import { ComputeError, isTransientError } from '@neurodesk/webapp-components/compute';
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
@@ -1358,19 +1358,21 @@ function queuedText(label, event, job) {
 async function follow(id, label, runSelection = {}) {
   const client = state.client;
   const controller = new AbortController();
-  const following = { id, controller, message: `${label}: queued`, cancellable: true };
+  const following = { id, controller, message: `${label}: queued`, cancellable: true, confirmedCancelling: false };
   updateState({ following, submitting: null, runSelection, exampleActivity: null, jobStateUnknown: false });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   const watching = () => current() && state.following === following && !controller.signal.aborted;
   const selected = currentContext({ keys: ['jobSelection'] });
   exampleControl.cancel();
   syncControls();
+  let skipRefresh = false;
   try {
     const done = await client.watch(id, {
       onStatus: event => {
         if (!watching()) return;
         if (event.status === 'cancelling') {
           following.cancellable = false;
+          following.confirmedCancelling = true;
           following.message = `${label}: cancelling…`;
         } else if (event.status === 'queued') following.message = queuedText(label, event);
         else if (event.status === 'running') following.message = `${label}: running`;
@@ -1400,21 +1402,33 @@ async function follow(id, label, runSelection = {}) {
       const cancelled = error.code === 'cancelled';
       updateState({ following: null, notice: { message: cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, success: false, level: cancelled ? 'warning' : 'error' } });
       log.log(cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, cancelled ? 'warning' : 'error');
-    } else {
+    } else if (error instanceof ComputeError && error.status === 401) {
+      skipRefresh = true;
+      const pairingMessage = 'Server pairing is no longer valid. Pair again to continue.';
+      updateState({ following: null, jobStateUnknown: true, notice: { message: pairingMessage, success: false, level: 'error' } });
+      log.log(`Pairing is no longer valid while following ${label} (${error.message}). Pair again to reconnect.`, 'error');
+    } else if (error instanceof ComputeError && error.status === 404) {
+      updateState({ following: null, jobStateUnknown: false, notice: { message: `${label} was removed on the server`, success: false, level: 'warning' } });
+      log.log(`${label} is no longer on the server (${error.message}).`, 'warning');
+    } else if (isTransientError(error)) {
+      skipRefresh = true;
       const lostMessage = 'Lost contact with server; job may still be running. Reconnect or reopen the project.';
       updateState({ following: null, jobStateUnknown: true, notice: { message: lostMessage, success: false, level: 'error' } });
       log.log(`Lost contact while following ${label} (${error.message}). The job may still be running; reconnect or reopen the project to check its status.`, 'error');
+    } else {
+      updateState({ following: null, jobStateUnknown: false, notice: { message: `${label}: ${error.message}`, success: false, level: 'error' } });
+      log.log(`Stopped following ${label}: ${error.message}`, 'error');
     }
   } finally {
     if (state.following === following) updateState({ following: null }, { preserveNotice: true });
     syncControls();
   }
-  if (!current() || !state.project || state.jobStateUnknown) return;
+  if (!current() || !state.project || skipRefresh) return;
   const refreshed = await refreshProject().catch(error => {
     if (current()) status(`Project refresh failed: ${error.message}`, 'error');
     return false;
   });
-  if (!current() || !selected() || !refreshed) return;
+  if (!current() || !selected() || !refreshed || !state.jobs.has(id)) return;
   selectJob(id, { show: state.jobs.get(id)?.status === 'succeeded' });
 }
 
@@ -1426,12 +1440,17 @@ $('cancelButton').addEventListener('click', async () => {
   running.message = 'Cancelling…';
   updateState({}, { preserveNotice: true });
   try {
-    await state.client.cancel(running.id);
+    const job = await state.client.cancel(running.id);
+    if (current() && job?.status === 'cancelling') running.confirmedCancelling = true;
   } catch (error) {
-    if (!current()) return;
-    running.message = `Cancel failed: ${error.message}`;
+    if (!current() || running.confirmedCancelling) return;
+    const message = error?.name === 'TimeoutError'
+      ? 'Server did not confirm cancellation'
+      : `Cancel failed: ${error.message}`;
+    running.message = message;
     running.cancellable = true;
     updateState({}, { preserveNotice: true });
+    log.log(`${message} (${error.message})`, 'warning');
   }
 });
 

@@ -2711,7 +2711,7 @@ async function startStreamingMockServer(handlers) {
     if (url.pathname === `/api/v1/projects/${projectId}` && req.method === "GET") {
       const job = handlers.currentJob();
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ id: projectId, name: "Live stream test", createdAt: "2026-12-28T00:00:00Z", jobs: [job] }));
+      res.end(JSON.stringify({ id: projectId, name: "Live stream test", createdAt: "2026-12-28T00:00:00Z", jobs: job ? [job] : [] }));
       return;
     }
     if (url.pathname === `/api/v1/jobs/${jobId}/events`) return handlers.onEvents(req, res);
@@ -2962,6 +2962,180 @@ test("losing contact past the retry window reports unknown job state, disables R
     await page.locator("#projectSelect").selectOption(mock.projectId);
     await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished", { timeout: 10000 });
     await expect(page.locator("#jobList")).toContainText("Class2D/job001 · succeeded");
+    await expect(page.locator("#runButton")).toBeEnabled();
+  } finally {
+    await mock.close();
+  }
+});
+
+test("a hanging cancel times out and restores the button, and a late cancel failure cannot undo confirmed cancelling", async ({ page }) => {
+  await page.clock.install();
+  let status = "running";
+  let sseRes = null;
+  let cancelCount = 0;
+  let secondCancelRes = null;
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: 0.65,
+    stage: "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "cancelled" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: job,
+    onEvents(_req, res) {
+      sseRes = res;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
+      res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.65, stage: "2D classification: iteration 131 of 200" })}\n\n`);
+    },
+    onCancel(_req, res) {
+      cancelCount += 1;
+      if (cancelCount === 1) {
+        // Leave the first POST hanging so the 15 s timeout triggers.
+        return;
+      }
+      // Hold the second POST until after cancelling is confirmed via SSE, then fail it.
+      secondCancelRes = res;
+    },
+    onJob(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+
+    // 1. First cancel hangs; after 15 s the footer says cancellation was not confirmed,
+    // the Cancel button returns, and progress continues.
+    await page.locator("#cancelButton").click();
+    await expect(page.locator("#cancelButton")).toBeHidden();
+    await page.clock.fastForward(15000);
+    await expect(page.locator("#statusText")).toContainText(/did not confirm cancellation/i);
+    await expect(page.locator("#cancelButton")).toBeVisible();
+    sseRes.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.7, stage: "2D classification: iteration 140 of 200" })}\n\n`);
+    await expect(page.locator("#statusText")).toContainText("iteration 140 of 200");
+
+    // 2. Second cancel hangs, server confirms cancelling on the stream, then POST fails late;
+    // the late failure must not undo cancelling or re-show the Cancel button.
+    await page.locator("#cancelButton").click();
+    await expect.poll(() => secondCancelRes !== null).toBe(true);
+    status = "cancelling";
+    sseRes.write(`event: status\ndata: ${JSON.stringify({ status: "cancelling", position: 0 })}\n\n`);
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001): cancelling…");
+    secondCancelRes.writeHead(500, { "Content-Type": "application/json" });
+    secondCancelRes.end(JSON.stringify({ error: { code: "internal", message: "late boom" } }));
+    sseRes.write(`event: log\ndata: ${JSON.stringify({ line: "late-cancel-failure-checked", level: "info" })}\n\n`);
+    await expect(page.locator("#technicalLog")).toContainText("late-cancel-failure-checked");
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001): cancelling…");
+    await expect(page.locator("#cancelButton")).toBeHidden();
+
+    status = "cancelled";
+    sseRes.write(`event: done\ndata: ${JSON.stringify(job())}\n\n`);
+    await expect(page.locator("#statusText")).toContainText("cancelled");
+  } finally {
+    await mock.close();
+  }
+});
+
+test("401, 404 and other watch errors show their real cause instead of lost contact", async ({ page }) => {
+  let mode = "401";
+  let jobListed = true;
+  let status = "running";
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: 0.65,
+    stage: "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: () => (jobListed ? job() : null),
+    onEvents(_req, res) {
+      if (mode === "401") {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "unauthorized", message: "token revoked" } }));
+        return;
+      }
+      if (mode === "404") {
+        jobListed = false;
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "not-found", message: "no such job" } }));
+        return;
+      }
+      status = "succeeded";
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "forbidden", message: "origin denied" } }));
+    },
+    onCancel(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  // Allow project endpoint to return empty jobs list once the 404 job is gone.
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+
+    // 401: pairing is no longer valid (not lost contact), Run stays disabled.
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText(/pairing is no longer valid/i);
+    await expect(page.locator("#statusText")).not.toContainText(/lost contact/i);
+    await expect(page.locator("#runButton")).toBeDisabled();
+
+    // 404: job deleted on server -> refreshes project and Run becomes available.
+    mode = "404";
+    jobListed = true;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).not.toContainText(/lost contact/i);
+    await expect(page.locator("#runButton")).toBeEnabled();
+
+    // Other error (403): shows the real message, refreshes project, and Run becomes available.
+    mode = "403";
+    jobListed = true;
+    status = "running";
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("origin denied");
+    await expect(page.locator("#statusText")).not.toContainText(/lost contact/i);
     await expect(page.locator("#runButton")).toBeEnabled();
   } finally {
     await mock.close();

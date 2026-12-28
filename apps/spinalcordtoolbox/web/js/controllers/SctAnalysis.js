@@ -225,7 +225,7 @@ export class SctAnalysis {
             const request = previousId ? null : this.capture();
             this.invalidate();
             this.analyzed = request?.files ?? {};
-            const job = { backend, cancelled: false, revision: this.revision, ...(backend === 'browser'
+            const job = { backend, cancelled: false, confirmedCancelling: false, revision: this.revision, ...(backend === 'browser'
                 ? { runner: this.createBrowserRunner() }
                 : { client, id: previousId, key: crypto.randomUUID() }) };
             this.job = job;
@@ -260,7 +260,11 @@ export class SctAnalysis {
                         if (job.cancelled) await client.cancel(job.id);
                         done = await client.watch(job.id, {
                             ...callbacks,
-                            onStatus: event => { if (current()) this.progress.setIndeterminate(`SCT analysis ${event.status}`); },
+                            onStatus: event => {
+                                if (!current()) return;
+                                if (event.status === 'cancelling') job.confirmedCancelling = true;
+                                this.progress.setIndeterminate(`SCT analysis ${event.status}`);
+                            },
                         });
                         if (job.cancelled || !current()) return;
                         this.progress.setText('Downloading native SCT outputs…');
@@ -321,8 +325,16 @@ export class SctAnalysis {
         if (job.backend === 'browser') {
             job.runner.cancel();
         } else if (job.id) {
-            try { await job.client.cancel(job.id); }
-            catch (error) { this.log(`Cancellation not confirmed: ${error.message}`); }
+            try {
+                await job.client.cancel(job.id);
+                job.confirmedCancelling = true;
+            } catch (error) {
+                if (this.job === job && !job.confirmedCancelling) {
+                    job.cancelled = false;
+                    this.progress.setText('Cancellation not confirmed; analysis may still be running.');
+                }
+                this.log(`Cancellation not confirmed: ${error.message}`);
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createComputeClient, ComputeError, describeConnectionError, normalizeBaseUrl } from '../src/compute/index.js';
 
@@ -630,4 +631,187 @@ test('watch survives HTTP 503 on initial stream connect and brief server restart
   const err = await settled;
   assert.ok(err instanceof TypeError);
   assert.ok(downPolls >= 40);
+});
+
+test('delayed stream events cannot move status or progress behind a check, and finished-job replay suppresses progress', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
+  let streamController = null;
+  const fetch = async url => {
+    if (url.endsWith('/events')) {
+      const body = new ReadableStream({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    return response(200, { id: 'abc', status: 'running', position: 0, progress: 0.9, stage: 'iteration 180', outputs: [] });
+  };
+  const client = createComputeClient({ baseUrl: 'https://server:8765', token: 't', fetch });
+  const statuses = [];
+  const stages = [];
+  const watching = client.watch('abc', {
+    onStatus: e => statuses.push(e.status),
+    onProgress: e => stages.push(e.stage),
+  });
+  await flushMicrotasks();
+
+  // Check advances progress to iteration 180 (0.9).
+  t.mock.timers.tick(30000);
+  await flushMicrotasks();
+  assert.deepEqual(statuses, ['running']);
+  assert.deepEqual(stages, ['iteration 180']);
+
+  // Delayed stream events arrive in order: queued -> running -> iteration 131 (0.65).
+  streamController.enqueue(encoder.encode('event: status\ndata: {"status":"queued","position":1}\n\n'));
+  streamController.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+  streamController.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.65,"stage":"iteration 131"}\n\n'));
+  await flushMicrotasks();
+  assert.deepEqual(statuses, ['running']);
+  assert.deepEqual(stages, ['iteration 180']);
+
+  streamController.enqueue(encoder.encode('event: done\ndata: {"id":"abc","status":"succeeded","outputs":[]}\n\n'));
+  const done = await watching;
+  assert.equal(done.status, 'succeeded');
+
+  // Finished-job replay: status=succeeded followed by progress and done must not emit progress.
+  const replayProgress = [];
+  const replayClient = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async () => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"succeeded","position":0}\n\n'));
+          controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":1,"stage":"Finished"}\n\n'));
+          controller.enqueue(encoder.encode('event: done\ndata: {"id":"abc","status":"succeeded","outputs":[]}\n\n'));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    },
+  });
+  const replayDone = await replayClient.watch('abc', { onProgress: e => replayProgress.push(e) });
+  assert.equal(replayDone.status, 'succeeded');
+  assert.deepEqual(replayProgress, []);
+
+  // Stream-only progress without any check passes as it comes (including stage resets).
+  const streamStages = [];
+  const streamOnlyClient = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async () => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+          controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.8,"stage":"stage 1"}\n\n'));
+          controller.enqueue(encoder.encode('event: progress\ndata: {"fraction":0.2,"stage":"stage 2"}\n\n'));
+          controller.enqueue(encoder.encode('event: done\ndata: {"id":"abc","status":"succeeded","outputs":[]}\n\n'));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    },
+  });
+  await streamOnlyClient.watch('abc', { onProgress: e => streamStages.push([e.fraction, e.stage]) });
+  assert.deepEqual(streamStages, [[0.8, 'stage 1'], [0.2, 'stage 2']]);
+});
+
+test('cancel times out after 15 s when the POST hangs', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let aborted = false;
+  const client = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async (_url, init) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        aborted = true;
+        reject(init.signal.reason);
+      }, { once: true });
+    }),
+  });
+  const pending = client.cancel('abc').then(() => null, error => error);
+  t.mock.timers.tick(15000);
+  const error = await pending;
+  assert.equal(aborted, true);
+  assert.equal(error?.name, 'TimeoutError');
+});
+
+test('a stalled error response body on the event stream aborts instead of hanging watch', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const stalledBody = deferred();
+  let polls = 0;
+  const client = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async url => {
+      if (url.endsWith('/events')) {
+        return { ok: false, status: 503, statusText: 'Service Unavailable', json: () => stalledBody.promise };
+      }
+      polls += 1;
+      return response(200, { id: 'abc', status: 'succeeded', position: 0, progress: 1, stage: 'Done', outputs: [] });
+    },
+  });
+  const watching = client.watch('abc');
+  await flushMicrotasks();
+  // Stream idle (45 s) aborts the stalled error body read so watch does not hang; check settles the job.
+  t.mock.timers.tick(45000);
+  const done = await watching;
+  assert.equal(done.status, 'succeeded');
+  assert.ok(polls >= 1);
+});
+
+test('an async watch callback that rejects settles the watch without an unhandled rejection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const encoder = new TextEncoder();
+  const unhandled = [];
+  const onUnhandled = reason => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const client = createComputeClient({
+      baseUrl: 'https://server:8765',
+      token: 't',
+      fetch: async url => {
+        if (url.endsWith('/events')) {
+          const body = new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode('event: status\ndata: {"status":"running","position":0}\n\n'));
+            },
+          });
+          return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+        }
+        return response(200, { id: 'abc', status: 'running', position: 0, progress: 0.1, stage: 'x', outputs: [] });
+      },
+    });
+    await assert.rejects(
+      client.watch('abc', { onStatus: async () => { throw new Error('async boom'); } }),
+      /async boom/,
+    );
+    await flushMicrotasks();
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('dicomWatchTransfer does not retry TimeoutError', async () => {
+  let polls = 0;
+  const client = createComputeClient({
+    baseUrl: 'https://server:8765',
+    token: 't',
+    fetch: async url => {
+      if (url.endsWith('/events')) throw new TypeError('stream unavailable');
+      polls += 1;
+      throw new DOMException('Request timed out', 'TimeoutError');
+    },
+  });
+  await assert.rejects(client.dicomWatchTransfer('t1'), error => error?.name === 'TimeoutError');
+  assert.equal(polls, 1);
+});
+
+test('ComputeJobStatus in index.d.ts includes cancelling', () => {
+  const dts = readFileSync(new URL('../src/compute/index.d.ts', import.meta.url), 'utf8');
+  assert.match(dts, /export type ComputeJobStatus = [^;]*'cancelling'/);
 });

@@ -1,4 +1,4 @@
-export type ComputeJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+export type ComputeJobStatus = 'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface ComputeOutput {
   name: string;
@@ -120,7 +120,7 @@ export class ComputeClient {
   submit(spec: object, files: Record<string, Blob>, options?: { signal?: AbortSignal }): Promise<{ id: string; status: ComputeJobStatus; position: number }>;
   job(id: string, options?: { signal?: AbortSignal }): Promise<ComputeJob>;
   watch(id: string, handlers?: WatchHandlers, options?: WatchOptions): Promise<ComputeJob>;
-  cancel(id: string, options?: { signal?: AbortSignal }): Promise<ComputeJob>;
+  cancel(id: string, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<ComputeJob>;
   output(id: string, name: string, options?: { signal?: AbortSignal }): Promise<Blob>;
   projects(options?: { signal?: AbortSignal }): Promise<{ projects: ComputeProjectSummary[] }>;
   createProject(name: string, options?: { signal?: AbortSignal }): Promise<ComputeProject>;
@@ -146,6 +146,7 @@ export class ComputeClient {
 }
 
 export function hasDicomCapability(info: ComputeInfo | null | undefined): boolean;
+export function isTransientError(error: unknown): boolean;
 export function createComputeClient(options: ComputeClientOptions): ComputeClient;
 export function normalizeBaseUrl(input: string): string;
 export function isLoopback(baseUrl: string): boolean;

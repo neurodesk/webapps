@@ -167,6 +167,24 @@ test('a server-confirmed cancellation reports one cancelled status', async () =>
     assert.deepEqual(ends, [['end', 'Analysis cancelled', { success: false }]]);
 });
 
+test('an unconfirmed server cancel keeps the job active instead of reporting it cancelled', async () => {
+    const watched = deferred();
+    const { analysis, messages } = await setup({
+        watch: () => watched.promise,
+        cancel: async () => { throw new DOMException('Request timed out', 'TimeoutError'); },
+    });
+    analysis.uploaded.cord = new File(['mask'], 'cord.nii');
+    const running = analysis.run();
+    await turn();
+    await analysis.cancel();
+    assert.ok(messages.some(([method, text]) => method === 'setText' && /not confirmed/i.test(text)));
+    watched.resolve({ id: 'job1', outputs: [{ name: 'morphometry.csv', contentType: 'text/csv' }] });
+    await running;
+    const ends = messages.filter(([method]) => method === 'end');
+    assert.ok(ends.some(([, text]) => /results ready/i.test(text)));
+    assert.ok(!ends.some(([, text]) => /cancelled/i.test(text)));
+});
+
 test('previous jobs are labelled by analysis name', () => {
     assert.match(jobLabel({ command: 'process_segmentation', status: 'succeeded', createdAt: '2026-10-04T03:00:00Z' }), /^Cord morphometry · succeeded · (?!2026-10-04T)/);
     assert.equal(jobLabel({ command: 'analyze_lesion', status: 'running', createdAt: 'unknown' }), 'Lesion analysis · running · unknown');
