@@ -619,13 +619,13 @@ Keep the terminal open. Every compute node needs read and write access to
 
 1. writes `slurm.json` once, from `sinfo -h -o "%P %G"`,
    `scontrol show node -o` (allocatable CPUs and `RealMemory - MemSpecLimit`
-   of the largest usable node, ignoring down/drained/failing nodes and keeping
-   busy ones), `scontrol show partition -o` (`MaxMemPerNode`, `MaxMemPerCPU`,
+   of the largest usable node, ignoring down, drained, failing, unresponsive,
+   maintenance and rebooting nodes and keeping busy, cloud, powered-down and
+   planned ones), `scontrol show partition -o` (`MaxMemPerNode`,
    `MaxCPUsPerNode`), and `apptainer` on `PATH`: a `cpu` profile (up to 8 CPUs,
    32G, 12 h) on the default partition without GPUs (or the default partition
    when every partition reports GPUs) and a `gpu` profile (1 GPU, up to 8 CPUs,
-   64G, 24 h) on a GPU partition (preferring a non-default partition with a
-   usable GPU node when every partition reports GPUs), lowering the defaults
+   64G, 24 h) on the first partition with a `gpu` GRES, lowering the defaults
    only when Slurm clearly reports less, with `"userns": true` when started
    with `APPTAINER_USERNS=1`, and every RELION command's default
    (`src/runner/slurm/quickstart.rs`). Later starts keep the file, so edit it to

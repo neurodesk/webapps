@@ -1015,9 +1015,13 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
             std::collections::BTreeMap::new()
         };
         let found = quickstart::partitions(&sinfo.output);
-        let gpu_partition =
-            quickstart::choose_gpu_partition(&found, &nodes, args.gpu_partition.as_deref())?
-                .to_string();
+        let gpu_partition = match (&args.gpu_partition, found.gpu.first()) {
+            (Some(partition), _) => partition.clone(),
+            (None, Some(partition)) => partition.clone(),
+            (None, None) => {
+                return Err("sinfo lists no partition with GPUs; pass --gpu-partition NAME".into())
+            }
+        };
         let cpu_partition = args.cpu_partition.clone().or_else(|| found.cpu.clone());
         let cpu =
             quickstart::size_profile(&found, &nodes, &limits, cpu_partition.as_deref(), false);
