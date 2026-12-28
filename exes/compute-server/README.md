@@ -694,6 +694,8 @@ make build            # release build
 make test             # cargo test (unit + integration; simulate runner, fake Slurm commands)
 make lint fmt         # clippy -D warnings, fmt --check
 make conformance      # the Node protocol suites against this server (needs node and curl)
+# On Linux after cargo build, check doctor timeouts with an accelerated clock
+bash scripts/doctor-apptainer-timeout.sh /path/to/libfaketime.so.1
 make run-simulated    # serve --runner simulate --insecure-http --listen 127.0.0.1:8765 --token dev
 ```
 

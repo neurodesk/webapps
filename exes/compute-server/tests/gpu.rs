@@ -190,16 +190,23 @@ case "$(basename "$1")" in
     echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
     echo 'OSError: [Errno 28] No space left on device: /job/out/volume.nii.gz' >&2
     exit 1 ;;
+  features-full.simg)
+    echo 'FATAL: while extracting features: no space left on device' >&2
+    exit 1 ;;
   env-check.simg)
     [ "$APPTAINER_TMPDIR" = "$SINGULARITY_TMPDIR" ] || exit 8
     case "$APPTAINER_TMPDIR" in "$EXPECTED_DIR"/neurodesk-compute-apptainer-*) ;; *) exit 9 ;; esac
     [ "$APPTAINER_USERNS" = 1 ] || exit 10
+    [ -z "${NEURODESK_APPTAINER_UNPACK_BYTES+x}" ] || exit 12
     [ -z "$APPTAINER_SILENT$APPTAINER_DEBUG$SINGULARITY_QUIET$APPTAINER_MESSAGELEVEL" ] || exit 11
     echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
     exit 0 ;;
   extract-full.simg)
     echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
     printf 'FATAL:   while extracting %s: root filesystem extraction failed: extract command failed: WARNING: passwd file doesn'\''t exist in container, not updating\nWrite on output file failed because No space left on device\nFATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\nParallel unsquashfs: Using 16 processors\n446 inodes (154 blocks) to write\n: exit status 1\n' "$1" >&2
+    # The cause must survive eviction from the last 100 lines.
+    i=0
+    while [ "$i" -lt 120 ]; do echo "progress $i" >&2; i=$((i+1)); done
     exit 255 ;;
   unpack-ok.simg)
     echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
@@ -1716,6 +1723,8 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
     std::fs::write(&staging, b"sif").unwrap();
     let output = images.path().join("output-full.simg");
     std::fs::write(&output, b"sif").unwrap();
+    let features = images.path().join("features-full.simg");
+    std::fs::write(&features, b"sif").unwrap();
     for (img, expected, forbidden) in [
         (
             &staging,
@@ -1729,6 +1738,11 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
         (
             &output,
             &["No space left on device"][..],
+            Some("install squashfuse"),
+        ),
+        (
+            &features,
+            &["while extracting features: no space left on device"][..],
             Some("install squashfuse"),
         ),
         (
@@ -1767,7 +1781,7 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
         let job = server.run(&nesvor(), "stack-0").await;
         assert_eq!(job["status"], "failed", "{job}");
         if img != &setuid {
-            let code = if img == &output {
+            let code = if img == &output || img == &features {
                 "tool-failed"
             } else {
                 "runner-unavailable"

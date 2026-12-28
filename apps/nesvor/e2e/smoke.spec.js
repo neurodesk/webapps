@@ -281,6 +281,11 @@ test('a failed Apptainer check warns before upload and still allows retry', asyn
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(warning).toBeVisible();
+    const messages = panel.locator('[role="status"] p:visible');
+    await expect(messages).toHaveCount(2);
+    for (const message of await messages.allTextContents()) {
+      expect(message.length).toBeLessThanOrEqual(90);
+    }
     await warning.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`apptainer-${width}.png`) });
   }
@@ -309,9 +314,9 @@ test('a missing GPU stays visible alongside an Apptainer warning', async ({ page
   await page.goto('/');
   const panel = await connect(page);
   await expect(page.locator('#computeBadge')).toHaveText('no GPU');
-  const warning = panel.locator('.nd-message.warning');
-  await expect(warning).toContainText('no GPU visible');
-  await expect(warning).toContainText('Apptainer check timed out');
+  const warnings = panel.locator('[role="status"] .nd-message.warning');
+  await expect(warnings).toHaveCount(2);
+  await expect(warnings).toContainText(['no GPU visible', 'Apptainer check timed out']);
 });
 
 test('a server without a GPU says so before a job is submitted', async ({ page }) => {

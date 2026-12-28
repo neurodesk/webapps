@@ -63,6 +63,7 @@ pub(super) const UNPACK_SPACE_FACTOR: u64 = 4;
 pub const UNPACK_BYTES_ENV: &str = "NEURODESK_APPTAINER_UNPACK_BYTES";
 
 fn configure_child(command: &mut tokio::process::Command, scratch: Option<&Path>) {
+    command.env_remove(UNPACK_BYTES_ENV);
     // Quiet modes suppress the conversion notice. Debug levels change log prefixes.
     for prefix in ["APPTAINER", "SINGULARITY"] {
         for key in ["SILENT", "QUIET", "DEBUG", "VERBOSE", "MESSAGELEVEL"] {
@@ -273,12 +274,24 @@ struct Observe {
 impl Observe {
     // Apptainer may emit the fatal header and unsquashfs cause on separate
     // lines. Keep the cause even if later progress output fills the log tail.
-    fn extraction_error(&mut self, line: &str) {
+    fn extraction_error(&mut self, line: &str, image: &Path) {
         if is_apptainer_line(line, "FATAL", "") {
-            self.extraction_fatal = line.contains("while extracting")
+            // Tool stderr shares this stream. "while extracting features" is
+            // not evidence that Apptainer was unpacking the selected image.
+            let extracting_image = line
+                .split_once("while extracting ")
+                .and_then(|(_, rest)| rest.strip_prefix(image.to_string_lossy().as_ref()))
+                .is_some_and(|rest| rest.starts_with(':'));
+            let staging = line
+                .split_once("write ")
+                .filter(|(_, path)| path.starts_with('/'))
+                .and_then(|(_, path)| path.rsplit_once("/archive-"))
+                .and_then(|(_, suffix)| suffix.split_once(':'))
+                .is_some_and(|(id, _)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+            self.extraction_fatal = extracting_image
                 || line.contains("root filesystem extraction failed")
                 || line.contains("extract command failed")
-                || (line.contains("write /") && line.contains("/archive-"));
+                || staging;
         }
         if self.extraction_fatal
             && self.extraction_full.is_none()
@@ -367,7 +380,7 @@ async fn run_apptainer(
                 cancel_cb.cancel();
             }
         }
-        obs.extraction_error(&line);
+        obs.extraction_error(&line, &image_path);
         obs.last.truncate(LAST - 1);
         obs.last.push_front(line.clone());
         drop(obs);
@@ -556,6 +569,22 @@ impl Runner for ApptainerRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extraction_requires_the_selected_image_or_an_apptainer_diagnostic() {
+        let image = Path::new("/images/my scan.simg");
+        for (detail, expected) in [
+            ("while extracting /images/my scan.simg", true),
+            ("while extracting /images/my scan.simg.bak", false),
+            ("write /scratch/archive-123", true),
+            ("write /scratch/archive-123.nii", false),
+            ("write /scratch/archive-results", false),
+        ] {
+            let mut obs = Observe::default();
+            obs.extraction_error(&format!("FATAL: {detail}: no space left on device"), image);
+            assert_eq!(obs.extraction_full.is_some(), expected, "{detail}");
+        }
+    }
 
     #[test]
     fn builds_gpu_cpu_and_cache_arguments() {

@@ -21,7 +21,7 @@ import { readImageFiles } from '@neurodesk/runtime-support/dcm2niix-client';
 import { runBrowserReference, runBrowserReconstruction } from '@neurodesk/nesvor/browser';
 import { APP } from './config.js';
 import { PRESETS, DEFAULT_OPTIONS, presetOptions, validateNesvorSpec } from './spec.js';
-import { assembleJob, describeStack, formatDims, matchMasks, partitionInputFiles } from './stacks.js';
+import { assembleJob, describeStack, formatDims, matchMasks, partitionInputFiles, volumeDescription } from './stacks.js';
 import examples from '../examples.json';
 import { sha256File } from '@neurodesk/webapp-components/file-io/hash';
 import { createProgressReporter } from './progress.js';
@@ -494,20 +494,6 @@ async function reconstruct() {
     finishJob();
   }
   return null;
-}
-
-async function volumeDescription(volume, simulated, resolution) {
-  if (simulated) return 'Simulated placeholder (mean of the stacks), not a reconstruction';
-  // Reopened jobs have no local spec. Use the saved result, not the current form.
-  if (resolution == null) {
-    const header = await describeStack(volume).catch(() => null);
-    const spacing = header?.spacing.map(value => Number(value.toPrecision(6)));
-    if (!spacing?.every(value => Number.isFinite(value) && value > 0 && value === spacing[0])) {
-      return 'Reconstructed volume';
-    }
-    resolution = spacing[0];
-  }
-  return `Reconstructed volume, ${resolution} mm isotropic`;
 }
 
 async function collectJob(client, id, controller, stamp, spec) {

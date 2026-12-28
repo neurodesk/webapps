@@ -44,7 +44,7 @@ test('the panel is built from the shared field, row, button and message vocabula
   assert.equal(panel.tokenInput.type, 'password');
   assert.equal(panel.querySelector('.nd-row .nd-btn.nd-btn-secondary').textContent, 'Connect');
   assert.equal(panel.message.className, 'nd-message');
-  assert.equal(panel.message.getAttribute('role'), 'status');
+  assert.ok(panel.message.closest('[role="status"]'));
   assert.equal(panel.dataset.state, 'idle');
   assert.equal(panel.querySelectorAll('.nd-hint').length >= 1, true);
   for (const hint of panel.querySelectorAll('.nd-field .nd-hint')) assert.ok(hint.textContent.trim().length <= 90, `visible help keeps to 90 characters: ${hint.textContent}`);
@@ -104,11 +104,16 @@ test('a startup warning is visible before upload and clears on a healthy reconne
     await panel.connect();
     assert.equal(panel.state, 'connected');
     assert.ok(panel.client);
-    assert.equal(panel.message.className, 'nd-message warning');
-    assert.match(panel.message.textContent, text);
+    const status = panel.message.closest('[role="status"]');
+    const warning = status.querySelector('p.nd-message.warning');
+    assert.notEqual(warning, panel.message);
+    assert.match(warning.textContent, text);
+    assert.ok(warning.textContent.length <= 90, warning.textContent);
+    assert.ok(panel.message.textContent.length <= 90, panel.message.textContent);
     assert.match(panel.message.textContent, /Slower than a GPU/);
     await panel.disconnect();
     assert.equal(panel.startupWarning, '');
+    assert.equal(status.querySelector('.warning'), null);
   }
   delete tool.startupWarning;
   await panel.connect();
