@@ -6,9 +6,11 @@ The archive does not bundle Docker, NVIDIA drivers, the NVIDIA Container Toolkit
 
 > **If you use `--insecure-http` and update from `0.4.20261225` or older:** without HTTPS, the server now works only on its own computer. Before updating, remove a `--listen` setting that names a network address, or change it to `127.0.0.1:8765`; otherwise the server does not start. To connect from another computer, remove `--insecure-http` to use HTTPS (the server makes its own certificate), or run `ssh -N -L 8765:127.0.0.1:8765 <user>@<server>` on your computer and connect to `http://localhost:8765`. A published container port needs HTTPS. If the server itself already uses HTTPS, or you use the Cryo-EM tunnel, nothing changes. For a reverse proxy on the same computer, see `--allow-host` and `--allow-origin` in `README.md`.
 
+> **If you use PACS and update from a version before `0.6.20261227`:** update the app or the installed desktop suite before the server. Older apps may not show all details of a transfer or whether its delivery was verified. The hosted websites are already up to date; the installed desktop suite needs `0.49.20261228` or newer. Use the hosted website until you have it.
+
 ## Updating
 
-Let running local jobs finish and save their results, then stop the old server; Slurm jobs keep running on the cluster and should re-attach when the new server starts with the same data folder. Unpack the new archive with its web pages and use your existing data folder. For Docker, Apptainer or native installations, run `./neurodesk-compute doctor` with your usual server settings, then start the server. For Cryo-EM, start it again with your usual `cryo-em` command. Going back to `0.4.20261226` should work with the same data folder and settings. Older releases do not know `--allow-host`, and with `--insecure-http` they listen on all addresses unless `--listen 127.0.0.1:8765` is given.
+Let running local jobs finish and save their results, then stop the old server; Slurm jobs keep running on the cluster and should re-attach when the new server starts with the same data folder. Unpack the new archive with its web pages and use your existing data folder. For Docker, Apptainer or native installations, run `./neurodesk-compute doctor` with your usual server settings, then start the server. For Cryo-EM, run `cryo-em` again with the same data folder, but without `--account`, `--cpu-partition` and `--gpu-partition`: they are already saved in `slurm.json`, and the command refuses them once that file exists. If you need to go back, `0.6.20261227` should work with the same data folder and settings.
 
 ## Tool requirements and setup
 
@@ -20,6 +22,15 @@ Let running local jobs finish and save their results, then stop the old server; 
 **Pull the container images first.** With Docker, pull the image of each tool you want (commands in `INSTALL.md`), then run `./neurodesk-compute doctor` (add `--cpu` if you will run without a GPU). The built-in `pull` command fetches NeSVoR only; if an image is missing, `doctor` reports that tool as not ready with its `docker pull` command.
 
 ## Changes
+
+### 0.7.20261228
+
+- **NeSVoR with Apptainer on the computer that runs the server:** Before you upload, the NeSVoR page now warns you if the image was missing, the startup check failed or took longer than 60 seconds, or there was too little temporary space. You can still submit a job, and you can try again as soon as you have freed space or restored the image. The warning describes the last start of the server. To repeat the check or apply changed settings, restart the server, reload the same browser tab, select **Remote compute server** and click **Connect**. Only paired browsers receive the warning, and it contains no file paths.
+- **Scripts with `doctor && serve`:** If the Apptainer check takes longer than 60 seconds and nothing else is wrong, `doctor` now reports NeSVoR as `unconfirmed`. It exits with status 1 if no tool is ready, so such a script stops before `serve`. If the timeout is the only problem, start `serve` separately and try a job.
+- **Running out of temporary space:** If Apptainer reports that the disk filled up while it unpacked the image, the job error now explains how to free or change the temporary storage, even when Apptainer did not announce the unpacking. The server now runs Apptainer with its normal messages, so quiet or debug settings of your shell no longer hide that announcement.
+- **Estimating temporary space:** When Apptainer announces that it unpacks the image, the server normally asks for free space of four times the image size. If you have measured the peak, you can set `NEURODESK_APPTAINER_UNPACK_BYTES` to a positive whole number of bytes. Include the temporary copy of the image, the unpacked files and a safety margin, and check the value again when you change the image.
+- **NeSVoR page:** Opening a finished reconstruction again, for example after reloading the page, now shows its saved resolution if the voxels have the same size in all three directions.
+- **Testing:** NeSVoR ran on an NVIDIA A100X with Apptainer and Docker. With Apptainer, testing included cancelling a job and completing a 6,000-iteration reconstruction of four public fetal MRI stacks. Docker was tested with a short job. The bundled NeSVoR page was checked for startup warnings and reopening saved results. Histology to MRI fell back to the CPU with NVIDIA driver 535. Cryo-EM was not tested for this release.
 
 ### 0.6.20261227
 
