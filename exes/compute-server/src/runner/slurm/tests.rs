@@ -70,6 +70,7 @@ fn configure(config: &mut crate::config::ServeConfig, base: &Path, parallel: usi
     config.data_roots = vec![DataRoot::parse(&format!("facility={}", root.display())).unwrap()];
     config.slurm = Some(SlurmSettings {
         config: slurm,
+        config_path: Some(base.join("slurm.json")),
         timings: timings(),
         path: Some(fake.path()),
         user: "tester".into(),
@@ -196,6 +197,10 @@ async fn startup_checks_info_and_refusals() {
     fake.mode("test_only_fail", Some(""));
     let error = harness.boot().await.err().unwrap().to_string();
     assert!(error.contains("--test-only refuses profile"), "{error}");
+    assert!(
+        error.contains("slurm.json") && error.contains("delete it and rerun cryo-em"),
+        "{error}"
+    );
     fake.mode("test_only_fail", None);
 
     let mut wrong = harness.config.clone();
@@ -1063,14 +1068,21 @@ async fn check_slurm_reports_every_node_check() {
     let settings = config.slurm.clone().unwrap();
     let data_dir = dir.path().join("data");
     std::fs::create_dir_all(&data_dir).unwrap();
-    for (verdict, stderr, unpacking) in [
-        ("pass", "ordinary output", false),
+    for (verdict, stderr, unpacking, setuid) in [
+        ("pass", "ordinary output", false, false),
         (
             "pass",
             "INFO:    Converting SIF file to temporary sandbox...",
             true,
+            false,
         ),
-        ("fail", "FATAL: No space left on device", false),
+        ("fail", "FATAL: No space left on device", false, false),
+        (
+            "fail",
+            "FATAL:   container creation failed: configuration disallows users from mounting SIF squashFS partition in setuid mode, try --userns",
+            false,
+            true,
+        ),
     ] {
         let passed = verdict == "pass";
         let hook = fake.mode_path("on_submit");
@@ -1097,7 +1109,16 @@ async fn check_slurm_reports_every_node_check() {
         let text = report.render();
         assert_eq!(report.passed(), passed, "{text}");
         assert_eq!(text.contains("[warn]"), unpacking, "{text}");
-        assert_eq!(text.contains("no space left on device"), !passed, "{text}");
+        assert_eq!(
+            text.contains("no space left on device"),
+            !passed && !setuid,
+            "{text}"
+        );
+        assert_eq!(text.contains("\"userns\": true"), setuid, "{text}");
+        if setuid {
+            assert!(text.contains("squashfuse_ll"), "{text}");
+            assert!(text.contains("slurm.json"), "{text}");
+        }
         assert!(!text.contains("private stderr"));
         for check in [
             "image",
@@ -1124,10 +1145,31 @@ async fn check_slurm_reports_every_node_check() {
     }
     let script = fake.kept(&slurm_id, "script");
     assert!(script.contains("env -i"));
+    assert!(!script.contains(" --userns "));
     assert!(script.contains(" --nv "));
     assert!(script.contains("#SBATCH --gres=gpu:2"));
     assert!(script.contains("check isolation"));
     assert!(script.contains("/token"));
+    let mut userns_settings = settings.clone();
+    userns_settings.config.userns = true;
+    let hook = fake.mode_path("on_submit");
+    std::fs::write(
+        &hook,
+        "#!/bin/bash\nout=$(sed -n 's/^#SBATCH --output=//p' \"$2\")\nprintf 'PROBE image pass\\nPROBE data-root:facility pass\\nPROBE projects pass\\nPROBE tmp pass\\nPROBE isolation pass\\nPROBE gpus pass 2 visible\\n' > \"$out\"\n",
+    )
+    .unwrap();
+    let userns_report = super::probe::check(
+        &userns_settings,
+        &data_dir,
+        &config.data_roots,
+        "gpu-2",
+        Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
+    assert!(userns_report.passed());
+    let userns_id = fake.ids().last().unwrap().clone();
+    assert!(fake.kept(&userns_id, "script").contains(" --userns --nv "));
     let error = super::probe::check(&settings, &data_dir, &[], "nope", Duration::from_secs(1))
         .await
         .unwrap_err();
@@ -1139,7 +1181,9 @@ async fn check_slurm_reports_every_node_check() {
         .unwrap_err();
     assert!(
         refused.contains("sbatch refused the probe")
-            && refused.contains("Invalid partition name specified"),
+            && refused.contains("Invalid partition name specified")
+            && refused.contains("slurm.json")
+            && refused.contains("delete it and rerun cryo-em"),
         "unexpected refusal message: {refused}"
     );
 

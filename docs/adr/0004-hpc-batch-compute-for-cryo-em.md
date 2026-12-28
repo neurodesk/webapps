@@ -140,7 +140,9 @@ directory owned by the server: `<data-dir>/projects/<project id>/`.
   allowlist (`PATH`, `HOME`, `USER`, `LANG`, `CUDA_VISIBLE_DEVICES`), so no
   `APPTAINER_*` or `SINGULARITY_*` variable a site module exports can add a
   mount. It runs `apptainer exec --containall --no-mount hostfs,bind-paths
-  --workdir <node-local scratch>`. The container then sees `/project`,
+  --workdir <node-local scratch>` (plus `--userns` only when the operator sets
+  `"userns": true` in `slurm.json`, keeping `env -i` isolation intact). The
+  container then sees `/project`,
   `/data/<root>`, the image, and with `--nv` the host's GPU driver libraries and
   devices. A symlink created after submission, or a path inside a STAR file,
   cannot reach anything else. Data roots may change between submission and the

@@ -99,7 +99,9 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.match(await readFile(join(bundle, 'www/index.html'), 'utf8'), /href="\/cryo-em\/"/);
     const catalog = JSON.parse(await readFile(join(bundle, 'www/cryo-em/standalone.json'), 'utf8'));
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
-    assert.match(await readFile(join(bundle, 'INSTALL.md'), 'utf8'), /neurodesk-compute cryo-em/);
+    const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
+    assert.match(install, /neurodesk-compute cryo-em/);
+    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 

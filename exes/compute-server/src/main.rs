@@ -211,6 +211,9 @@ struct CryoEmArgs {
     /// Read-only data root for your own movies, id=/path (repeatable).
     #[arg(long = "data-root")]
     data_root: Vec<String>,
+    /// Additional origin allowed by CORS (repeatable), e.g. https://microscopyapps.sciget.org.
+    #[arg(long = "allow-origin")]
+    allow_origin: Vec<String>,
     /// Start without the compute-node check that runs after slurm.json changes.
     #[arg(long)]
     skip_check: bool,
@@ -628,6 +631,7 @@ async fn resolve(args: &ServeArgs) -> Result<Resolved, ResolveError> {
     let slurm = match (runner, slurm_config) {
         (RunnerKind::Slurm, Some(config)) => Some(SlurmSettings {
             config,
+            config_path: args.slurm_config.clone(),
             timings: SlurmTimings::default(),
             path: None,
             user: current_user().await.map_err(ResolveError::Settings)?,
@@ -973,25 +977,41 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         args.gpu_partition.is_some() || args.cpu_partition.is_some() || args.account.is_some();
     if config_path.exists() && site_flags {
         return Err(format!(
-            "{} already exists, so --account and the partition flags would be ignored; edit it, or delete it to write a new one",
+            "{} already exists, so --account and the partition flags would be ignored; edit it, or delete it and rerun to write a new one",
             config_path.display()
         ));
     }
     if config_path.exists() {
         println!(
-            "Using {} (edit it to change partitions or resources).",
+            "Using {} (edit it to change partitions or resources, or delete it to write a new one).",
             config_path.display()
         );
     } else {
         let apptainer = detect::which("apptainer")
             .ok_or("apptainer is not on PATH; load it (e.g. module load apptainer) and rerun")?;
-        let sinfo = detect::probe("sinfo", &["-h", "-o", "%P %G"], Duration::from_secs(60)).await;
+        let sinfo = detect::probe(
+            "sinfo",
+            &["-h", "-o", "%P %G %c %m"],
+            Duration::from_secs(60),
+        )
+        .await;
         if !sinfo.ok {
             return Err(format!(
                 "sinfo failed; run this on a host that submits Slurm jobs: {}",
                 sinfo.output
             ));
         }
+        let scontrol = detect::probe(
+            "scontrol",
+            &["show", "partition", "-o"],
+            Duration::from_secs(60),
+        )
+        .await;
+        let limits = if scontrol.ok {
+            quickstart::partition_limits(&scontrol.output)
+        } else {
+            std::collections::BTreeMap::new()
+        };
         let found = quickstart::partitions(&sinfo.output);
         let gpu_partition = match (&args.gpu_partition, found.gpu.first()) {
             (Some(partition), _) => partition.clone(),
@@ -1000,35 +1020,36 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
                 return Err("sinfo lists no partition with GPUs; pass --gpu-partition NAME".into())
             }
         };
-        let cpu_partition = args.cpu_partition.clone().or(found.cpu);
+        let cpu_partition = args.cpu_partition.clone().or_else(|| found.cpu.clone());
+        let cpu = quickstart::size_profile(&found, &limits, cpu_partition.as_deref(), false)?;
+        let gpu = quickstart::size_profile(&found, &limits, Some(&gpu_partition), true)?;
+        let userns = quickstart::env_userns(std::env::var("APPTAINER_USERNS").ok().as_deref());
         let image = data_dir
             .join("images")
             .join("relion")
             .join(compute_server::examples::RELION_IMAGE_FILE);
-        let text = quickstart::config_json(
-            &apptainer,
-            &image,
-            &Choice {
-                cpu_partition: cpu_partition.as_deref(),
-                gpu_partition: &gpu_partition,
-                account: args.account.as_deref(),
-            },
-        );
+        let choice = Choice {
+            cpu_partition: cpu_partition.as_deref(),
+            gpu_partition: &gpu_partition,
+            cpu,
+            gpu,
+            account: args.account.as_deref(),
+            userns,
+        };
+        let text = quickstart::config_json(&apptainer, &image, &choice);
         SlurmConfig::parse(&text)?;
         std::fs::write(&config_path, &text)
             .map_err(|error| format!("cannot write {}: {error}", config_path.display()))?;
-        println!(
-            "Wrote {}: CPU steps on {}, GPU steps on {} with 1 GPU.",
-            config_path.display(),
-            cpu_partition.as_deref().unwrap_or("the default partition"),
-            gpu_partition
+        print!(
+            "{}",
+            quickstart::write_summary(
+                &config_path,
+                &found,
+                &choice,
+                args.cpu_partition.is_some(),
+                args.gpu_partition.is_some(),
+            )
         );
-        if found.gpu.len() > 1 && args.gpu_partition.is_none() {
-            println!(
-                "Other GPU partitions: {}. Pass --gpu-partition or edit slurm.json to use one.",
-                found.gpu[1..].join(", ")
-            );
-        }
     }
     let config = SlurmConfig::load(&config_path)?;
 
@@ -1065,6 +1086,7 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
     } else {
         let settings = SlurmSettings {
             config: config.clone(),
+            config_path: Some(config_path.clone()),
             timings: SlurmTimings::default(),
             path: None,
             user: current_user().await?,
@@ -1095,7 +1117,7 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         }
         if !passed {
             return Err(format!(
-                "the compute-node check failed; fix {} (partition, account, resources) and rerun",
+                "the compute-node check failed; edit {} (partition, account, resources, or \"userns\": true) and rerun, or delete it and rerun to write a new one",
                 config_path.display()
             ));
         }
@@ -1103,7 +1125,13 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
             .map_err(|error| format!("cannot write {}: {error}", marker.display()))?;
     }
 
-    let serve_args = cryo_em_serve_args(&config_path, &data_dir, args.port, &roots)?;
+    let serve_args = cryo_em_serve_args(
+        &config_path,
+        &data_dir,
+        args.port,
+        &roots,
+        &args.allow_origin,
+    )?;
     let user = current_user().await?;
     let fqdn = detect::probe("hostname", &["-f"], Duration::from_secs(10)).await;
     let host = if fqdn.ok && !fqdn.output.is_empty() {
@@ -1124,6 +1152,7 @@ fn cryo_em_serve_args(
     data_dir: &std::path::Path,
     port: u16,
     roots: &[String],
+    allow_origins: &[String],
 ) -> Result<ServeArgs, String> {
     let mut words: Vec<String> = vec![
         "neurodesk-compute".into(),
@@ -1140,6 +1169,9 @@ fn cryo_em_serve_args(
     ];
     for root in roots {
         words.extend(["--data-root".into(), root.clone()]);
+    }
+    for origin in allow_origins {
+        words.extend(["--allow-origin".into(), origin.clone()]);
     }
     ServeOnly::try_parse_from(words)
         .map(|parsed| parsed.serve)
@@ -1448,6 +1480,7 @@ async fn check_slurm(args: CheckSlurmArgs) -> Result<(), String> {
         .map_err(|error| format!("invalid --timeout '{}': {error}", args.timeout))?;
     let settings = SlurmSettings {
         config: SlurmConfig::load(&args.slurm_config)?,
+        config_path: Some(args.slurm_config.clone()),
         timings: SlurmTimings::default(),
         path: None,
         user: current_user().await?,
@@ -1982,6 +2015,7 @@ mod tests {
             std::path::Path::new("/d"),
             8790,
             &["examples=/d/examples".into(), "facility=/scratch/in".into()],
+            &["https://microscopyapps.sciget.org".into()],
         )
         .unwrap();
         assert!(args.single_owner && args.insecure_http);
@@ -1993,12 +2027,21 @@ mod tests {
             args.data_root,
             ["examples=/d/examples", "facility=/scratch/in"]
         );
+        assert_eq!(args.allow_origin, ["https://microscopyapps.sciget.org"]);
         assert_eq!(args.www, None);
-        let cli = Cli::parse_from(["neurodesk-compute", "cryo-em", "--gpu-partition", "volta"]);
+        let cli = Cli::parse_from([
+            "neurodesk-compute",
+            "cryo-em",
+            "--gpu-partition",
+            "volta",
+            "--allow-origin",
+            "https://microscopyapps.sciget.org",
+        ]);
         let Some(Command::CryoEm(args)) = cli.command else {
             panic!("cryo-em");
         };
         assert_eq!(args.gpu_partition.as_deref(), Some("volta"));
+        assert_eq!(args.allow_origin, ["https://microscopyapps.sciget.org"]);
         assert_eq!(args.port, 8765);
         assert!(Cli::try_parse_from(["neurodesk-compute", "cryo-em", "--port", "0"]).is_err());
         let min_port = Cli::parse_from(["neurodesk-compute", "cryo-em", "--port", "1"]);

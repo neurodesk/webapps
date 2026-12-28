@@ -322,6 +322,7 @@ impl Shared {
             project_dir: &project.project_dir,
             roots: &self.roots,
             profile: &launch.profile,
+            userns: config.userns,
             gpu: launch.plan.gpus > 0,
             apptainer: &config.apptainer,
             image: &config.image,

@@ -37,6 +37,8 @@ pub struct Script<'a> {
     pub roots: &'a [DataRoot],
     /// Resources.
     pub profile: &'a Profile,
+    /// Pass `--userns` to `apptainer exec`.
+    pub userns: bool,
     /// Pass the host's GPUs (`--nv`).
     pub gpu: bool,
     /// Absolute path of `apptainer`.
@@ -129,6 +131,9 @@ trap cleanup EXIT
         "  env -i \"${{keep[@]}}\" APPTAINER_TMPDIR=\"$scratch\" {} exec --containall --no-mount hostfs,bind-paths --workdir \"$scratch\"",
         quote(&path(script.apptainer))
     );
+    if script.userns {
+        text.push_str(" --userns");
+    }
     if script.gpu {
         text.push_str(" --nv");
     }
@@ -224,6 +229,43 @@ run mpirun --bind-to none -np 5 'relion_refine_mpi' '--o' 'Refine3D/job007/run' 
 run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
 "#;
 
+    const GOLDEN_USERNS: &str = r#"#!/bin/bash
+#SBATCH --job-name=nd-0123
+#SBATCH --output=/home/u/nd/projects/p1/Refine3D/job007/run.out
+#SBATCH --error=/home/u/nd/projects/p1/Refine3D/job007/run.err
+#SBATCH --no-requeue
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=24
+#SBATCH --partition=gpu
+#SBATCH --account=lab
+#SBATCH --gres=gpu:4
+#SBATCH --mem=128G
+#SBATCH --time=24:00:00
+set -euo pipefail
+scratch_base="${TMPDIR:?node scratch \$TMPDIR is unset}"
+mkdir -p -- "$scratch_base"
+scratch=$(umask 077 && mktemp -d "$scratch_base"/'nd-0123.XXXXXX')
+cleanup() {
+  rm -rf -- "$scratch" 2>/dev/null || {
+    find "$scratch" -type d -exec chmod u+rwx {} + 2>/dev/null || true
+    rm -rf -- "$scratch"
+  }
+}
+trap cleanup EXIT
+keep=()
+for name in PATH HOME USER LANG CUDA_VISIBLE_DEVICES; do
+  if [ -n "${!name+set}" ]; then keep+=("$name=${!name}"); fi
+done
+gpu_env=()
+if [ -n "${CUDA_VISIBLE_DEVICES+set}" ]; then gpu_env=(--env "CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"); fi
+run() {
+  env -i "${keep[@]}" APPTAINER_TMPDIR="$scratch" '/usr/bin/apptainer' exec --containall --no-mount hostfs,bind-paths --workdir "$scratch" --userns --nv --bind '/home/u/nd/projects/p1:/project:rw' --bind '/scratch/cryoem:/data/facility:ro' --pwd /project ${gpu_env[@]+"${gpu_env[@]}"} '/shared/relion_5.1.1.sif' "$@"
+}
+run mpirun --bind-to none -np 5 'relion_refine_mpi' '--o' 'Refine3D/job007/run' '--sym' 'C1' '--title' 'it'\''s a "map"; $(rm -rf /)'
+run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
+"#;
+
     #[test]
     fn renders_the_golden_script() {
         let roots = vec![DataRoot {
@@ -260,6 +302,7 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
             project_dir: Path::new("/home/u/nd/projects/p1"),
             roots: &roots,
             profile: &profile,
+            userns: false,
             gpu: true,
             apptainer: Path::new("/usr/bin/apptainer"),
             image: Path::new("/shared/relion_5.1.1.sif"),
@@ -267,6 +310,20 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
             steps: &steps,
         });
         assert_eq!(text, GOLDEN);
+        let text_userns = render(&Script {
+            name: "nd-0123",
+            job_dir: Path::new("/home/u/nd/projects/p1/Refine3D/job007"),
+            project_dir: Path::new("/home/u/nd/projects/p1"),
+            roots: &roots,
+            profile: &profile,
+            userns: true,
+            gpu: true,
+            apptainer: Path::new("/usr/bin/apptainer"),
+            image: Path::new("/shared/relion_5.1.1.sif"),
+            scratch: &Scratch::Variable("TMPDIR".into()),
+            steps: &steps,
+        });
+        assert_eq!(text_userns, GOLDEN_USERNS);
     }
 
     #[test]
@@ -285,6 +342,7 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
             project_dir: Path::new("/p"),
             roots: &[],
             profile: &profile,
+            userns: false,
             gpu: false,
             apptainer: Path::new("/opt/apptainer/bin/apptainer"),
             image: Path::new("/i.sif"),
@@ -294,6 +352,7 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
         assert!(text.contains("#SBATCH --qos=normal\n"));
         assert!(!text.contains("--gres"));
         assert!(!text.contains("--partition"));
+        assert!(!text.contains(" --userns"));
         assert!(!text.contains(" --nv"));
         assert!(!text.contains("mpirun"));
         assert!(text.contains("scratch_base='/local'\n"));
@@ -307,6 +366,7 @@ run 'touch' 'Refine3D/job007/RELION_JOB_EXIT_SUCCESS'
             project_dir: Path::new("/p"),
             roots: &[],
             profile: &gres,
+            userns: false,
             gpu: true,
             apptainer: Path::new("/a"),
             image: Path::new("/i.sif"),
@@ -352,85 +412,96 @@ printf '%s\n' "$@" > "$OUT/args"
             argv: vec!["true".into()],
             ranks: None,
         }];
-        let text = render(&Script {
-            name: "nd-env",
-            job_dir: dir.path(),
-            project_dir: dir.path(),
-            roots: &[],
-            profile: &profile,
-            gpu: false,
-            apptainer: &fake,
-            image: Path::new("/i.sif"),
-            scratch: &Scratch::Variable("TMPDIR".into()),
-            steps: &steps,
-        });
-        // The fake apptainer writes into $OUT, which env -i removes, so run
-        // it with OUT baked into the script instead.
-        let text = text.replace(
-            "env -i \"${keep[@]}\"",
-            &format!(
-                "env -i \"${{keep[@]}}\" OUT={}",
-                quote(&dir.path().display().to_string())
-            ),
-        );
         // A pre-existing directory must never be reused or deleted.
         let existing = dir.path().join("nd-env");
         std::fs::create_dir(&existing).unwrap();
-        let script = dir.path().join("job.sbatch");
-        std::fs::write(&script, &text).unwrap();
-        for cuda in [None, Some("1,3")] {
-            let mut command = std::process::Command::new("bash");
-            command
-                .arg(&script)
-                .env("TMPDIR", dir.path())
-                .env("APPTAINER_TMPDIR", "/secret")
-                .env("APPTAINER_USERNS", "1")
-                .env("APPTAINER_BIND", "/secret")
-                .env("SINGULARITY_BIND", "/secret")
-                .env("APPTAINER_MOUNT", "/secret")
-                .env("SITE_SECRET", "must not leak")
-                .env_remove("CUDA_VISIBLE_DEVICES");
-            if let Some(cuda) = cuda {
-                command.env("CUDA_VISIBLE_DEVICES", cuda);
-            }
-            assert!(command.status().unwrap().success());
-            let env = std::fs::read_to_string(dir.path().join("env")).unwrap();
-            let names: Vec<&str> = env
-                .lines()
-                .filter_map(|line| line.split_once('=').map(|(name, _)| name))
-                .filter(|name| *name != "OUT" && *name != "PWD" && *name != "SHLVL" && *name != "_")
-                .collect();
-            for name in &names {
-                assert!(
-                    *name == "APPTAINER_TMPDIR" || ENV_ALLOWLIST.contains(name),
-                    "{name} leaked into {env}"
-                );
-            }
-            assert!(!env.contains("/secret"));
-            let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
-            let args: Vec<&str> = args.lines().collect();
-            assert_eq!(
-                &args[..4],
-                ["exec", "--containall", "--no-mount", "hostfs,bind-paths"]
+        for userns in [false, true] {
+            let text = render(&Script {
+                name: "nd-env",
+                job_dir: dir.path(),
+                project_dir: dir.path(),
+                roots: &[],
+                profile: &profile,
+                userns,
+                gpu: false,
+                apptainer: &fake,
+                image: Path::new("/i.sif"),
+                scratch: &Scratch::Variable("TMPDIR".into()),
+                steps: &steps,
+            });
+            // The fake apptainer writes into $OUT, which env -i removes, so run
+            // it with OUT baked into the script instead.
+            let text = text.replace(
+                "env -i \"${keep[@]}\"",
+                &format!(
+                    "env -i \"${{keep[@]}}\" OUT={}",
+                    quote(&dir.path().display().to_string())
+                ),
             );
-            match cuda {
-                Some(cuda) => {
-                    assert!(env.contains(&format!("CUDA_VISIBLE_DEVICES={cuda}\n")));
-                    assert!(args.contains(&"--env"));
-                    assert!(args.contains(&format!("CUDA_VISIBLE_DEVICES={cuda}").as_str()));
+            let script = dir.path().join("job.sbatch");
+            std::fs::write(&script, &text).unwrap();
+            for cuda in [None, Some("1,3")] {
+                let mut command = std::process::Command::new("bash");
+                command
+                    .arg(&script)
+                    .env("TMPDIR", dir.path())
+                    .env("APPTAINER_TMPDIR", "/secret")
+                    .env("APPTAINER_USERNS", "1")
+                    .env("SINGULARITY_USERNS", "1")
+                    .env("APPTAINER_BIND", "/secret")
+                    .env("SINGULARITY_BIND", "/secret")
+                    .env("APPTAINER_MOUNT", "/secret")
+                    .env("APPTAINER_CACHEDIR", "/secret")
+                    .env("APPTAINERENV_LEAK", "must not leak")
+                    .env("SITE_SECRET", "must not leak")
+                    .env_remove("CUDA_VISIBLE_DEVICES");
+                if let Some(cuda) = cuda {
+                    command.env("CUDA_VISIBLE_DEVICES", cuda);
                 }
-                None => {
-                    assert!(!env.contains("CUDA_VISIBLE_DEVICES"));
-                    assert!(!args.contains(&"--env"));
+                assert!(command.status().unwrap().success());
+                let env = std::fs::read_to_string(dir.path().join("env")).unwrap();
+                let names: Vec<&str> = env
+                    .lines()
+                    .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+                    .filter(|name| {
+                        *name != "OUT" && *name != "PWD" && *name != "SHLVL" && *name != "_"
+                    })
+                    .collect();
+                for name in &names {
+                    assert!(
+                        *name == "APPTAINER_TMPDIR" || ENV_ALLOWLIST.contains(name),
+                        "{name} leaked into {env}"
+                    );
                 }
+                assert!(!env.contains("/secret"));
+                assert!(!env.contains("APPTAINER_USERNS"));
+                assert!(!env.contains("SINGULARITY_"));
+                let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
+                let args: Vec<&str> = args.lines().collect();
+                assert_eq!(
+                    &args[..4],
+                    ["exec", "--containall", "--no-mount", "hostfs,bind-paths"]
+                );
+                assert_eq!(args.contains(&"--userns"), userns);
+                match cuda {
+                    Some(cuda) => {
+                        assert!(env.contains(&format!("CUDA_VISIBLE_DEVICES={cuda}\n")));
+                        assert!(args.contains(&"--env"));
+                        assert!(args.contains(&format!("CUDA_VISIBLE_DEVICES={cuda}").as_str()));
+                    }
+                    None => {
+                        assert!(!env.contains("CUDA_VISIBLE_DEVICES"));
+                        assert!(!args.contains(&"--env"));
+                    }
+                }
+                assert_eq!(args.last(), Some(&"true"));
+                assert_eq!(args[4], "--workdir");
+                let scratch = Path::new(args[5]);
+                assert_eq!(scratch.parent(), Some(dir.path()));
+                assert!(env.contains(&format!("APPTAINER_TMPDIR={}\n", scratch.display())));
+                assert!(!scratch.exists(), "scratch is removed");
+                assert!(existing.is_dir());
             }
-            assert_eq!(args.last(), Some(&"true"));
-            assert_eq!(args[4], "--workdir");
-            let scratch = Path::new(args[5]);
-            assert_eq!(scratch.parent(), Some(dir.path()));
-            assert!(env.contains(&format!("APPTAINER_TMPDIR={}\n", scratch.display())));
-            assert!(!scratch.exists(), "scratch is removed");
-            assert!(existing.is_dir());
         }
     }
 }
