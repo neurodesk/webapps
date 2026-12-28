@@ -2656,3 +2656,563 @@ test("wildcard patterns with many stars or failed folder listings do not throw o
   await expect(page.locator("#stepForm .nd-file-info")).toContainText("Folder unavailable");
   expect(errors).toEqual([]);
 });
+
+/** Minimal real-HTTP single-owner mock server for streaming SSE edge cases (stalled stream, server restart). */
+async function startStreamingMockServer(handlers) {
+  const { createServer } = await import("node:http");
+  const sockets = new Set();
+  const projectId = "0".repeat(31) + "9";
+  const jobId = "0".repeat(30) + "99";
+  const info = {
+    service: "neurodesk-compute",
+    version: "0.1.20260921",
+    protocol: 1,
+    auth: "pairing",
+    simulated: true,
+    runner: "simulate",
+    cpu: false,
+    gpu: { available: false, name: null },
+    tools: [{ id: "relion", version: "5.1.1", image: "vnmd/relion_5.1.1", commands: ["import", "class2d"], gpuRequired: false, gpuOptional: false }],
+    limits: { maxUploadBytes: 1024 * 1024, maxFiles: 40, maxDownloadBytes: 1024 * 1024 },
+    ownership: "single",
+    features: ["projects", "dataRoots"],
+    dataRoots: [{ id: "examples", label: "examples" }],
+    profiles: [{ name: "local", summary: "0 GPUs, 4 CPUs" }],
+  };
+  const server = createServer((req, res) => {
+    if (!sockets.has(req.socket)) {
+      sockets.add(req.socket);
+      req.socket.once("close", () => sockets.delete(req.socket));
+    }
+    res.setHeader("Cache-Control", "no-store");
+    if (req.headers.origin) {
+      res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
+      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Private-Network", "true");
+    }
+    if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/api/v1/pair" && req.method === "POST") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ token: "mock-session", clientId: "single-owner" }));
+      return;
+    }
+    if (url.pathname === "/api/v1/info") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(req.headers.authorization ? info : { service: info.service, version: info.version, protocol: 1, auth: "pairing" }));
+      return;
+    }
+    if (url.pathname === "/api/v1/projects" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ projects: [{ id: projectId, name: "Live stream test", createdAt: "2026-12-28T00:00:00Z", jobCount: 1 }] }));
+      return;
+    }
+    if (url.pathname === `/api/v1/projects/${projectId}` && req.method === "GET") {
+      const job = handlers.currentJob();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ id: projectId, name: "Live stream test", createdAt: "2026-12-28T00:00:00Z", jobs: job ? [job] : [] }));
+      return;
+    }
+    if (url.pathname === `/api/v1/jobs/${jobId}/events`) return handlers.onEvents(req, res);
+    if (url.pathname === `/api/v1/jobs/${jobId}/cancel` && req.method === "POST") return handlers.onCancel(req, res);
+    if (url.pathname === `/api/v1/jobs/${jobId}` && req.method === "GET") return handlers.onJob(req, res);
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: { code: "not-found", message: "Not found" } }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  return {
+    origin,
+    projectId,
+    jobId,
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise(resolve => server.close(resolve));
+    },
+  };
+}
+
+test("cancelling a job over a stalled SSE stream settles to cancelled without staying on Cancelling", async ({ page }) => {
+  let status = "running";
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: 0.65,
+    stage: "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "cancelled" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: [],
+    dependsOn: [],
+  });
+  let sseRes = null;
+  const mock = await startStreamingMockServer({
+    currentJob: job,
+    onEvents(_req, res) {
+      sseRes = res;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
+      res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.65, stage: "2D classification: iteration 131 of 200" })}\n\n`);
+      // Leave the SSE stream open without ever sending cancelling or done.
+    },
+    onCancel(_req, res) {
+      status = "cancelling";
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+    await expect(page.locator("#cancelButton")).toBeVisible();
+    await page.locator("#cancelButton").click();
+    await expect(page.locator("#statusText")).toContainText(/cancelling/i);
+    // Hold the final cancelled state while injecting a late SSE progress event and a log marker;
+    // late progress must leave the cancelling text intact.
+    sseRes.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.66, stage: "2D classification: iteration 132 of 200" })}\n\n`);
+    sseRes.write(`event: log\ndata: ${JSON.stringify({ line: "late-progress-marker", level: "info" })}\n\n`);
+    await expect(page.locator("#technicalLog")).toContainText("late-progress-marker");
+    await expect(page.locator("#statusText")).toContainText(/cancelling/i);
+    await expect(page.locator("#statusText")).not.toContainText("iteration 132");
+    // Now release the terminal cancelled state and confirm the check settles the job.
+    status = "cancelled";
+    await expect(page.locator("#statusText")).toContainText("cancelled", { timeout: 10000 });
+    await expect(page.locator("#cancelButton")).toBeHidden();
+    await expect(page.locator("#jobList")).toContainText("Class2D/job001 · cancelled");
+  } finally {
+    await mock.close();
+  }
+});
+
+test("a brief server restart during an active job resumes tracking without manual reconnect or failed refresh", async ({ page }) => {
+  let status = "running";
+  let downPolls = 0;
+  let sseRes = null;
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: status === "succeeded" ? 1 : 0.7,
+    stage: status === "succeeded" ? "Finished" : "2D classification: iteration 140 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: status === "succeeded" ? [{ name: "Class2D/job001/run.out", bytes: 4, contentType: "text/plain", download: true }] : [],
+    dependsOn: [],
+  });
+  let streamEnded = false;
+  const mock = await startStreamingMockServer({
+    currentJob: job,
+    onEvents(_req, res) {
+      sseRes = res;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
+      res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.65, stage: "2D classification: iteration 131 of 200" })}\n\n`);
+    },
+    onCancel(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(req, res) {
+      if (streamEnded && downPolls < 2) {
+        downPolls += 1;
+        req.socket.destroy();
+        return;
+      }
+      if (streamEnded && downPolls === 2) {
+        downPolls += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(job()));
+        status = "succeeded";
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+    // Simulate server stopping mid-job: close stream abruptly without done.
+    streamEnded = true;
+    sseRes.socket.destroy();
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished", { timeout: 15000 });
+    await expect(page.locator("#statusText")).not.toContainText("Project refresh failed");
+    await expect(page.locator("#jobList")).toContainText("Class2D/job001 · succeeded");
+    expect(downPolls).toBe(3);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("losing contact past the retry window reports unknown job state, disables Run, and resumes when reopened", async ({ page }) => {
+  await page.clock.install();
+  let status = "running";
+  let serverDown = false;
+  let sseRes = null;
+  let eventConnections = 0;
+  let downPolls = 0;
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: status === "succeeded" ? 1 : 0.65,
+    stage: status === "succeeded" ? "Finished" : "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: status === "succeeded" ? [{ name: "Class2D/job001/run.out", bytes: 4, contentType: "text/plain", download: true }] : [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: job,
+    onEvents(_req, res) {
+      eventConnections += 1;
+      sseRes = res;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
+      res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.65, stage: "2D classification: iteration 131 of 200" })}\n\n`);
+      if (eventConnections >= 2) {
+        status = "succeeded";
+        res.write(`event: done\ndata: ${JSON.stringify(job())}\n\n`);
+        res.end();
+      }
+    },
+    onCancel(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(_req, res) {
+      if (serverDown) {
+        downPolls += 1;
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "runner-unavailable", message: "restarting" } }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+
+    // Server goes away for longer than the 2-minute retry window.
+    serverDown = true;
+    sseRes.socket.destroy();
+    await expect(page.locator("#technicalLog")).toContainText("Lost contact with compute server");
+
+    // Still retrying at 60 s (must not give up at the old 30 s mark).
+    await page.clock.fastForward(60000);
+    await expect.poll(() => downPolls).toBeGreaterThanOrEqual(2);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+
+    // Exhaust the 2-minute window; page must say contact was lost, not that the job failed,
+    // and must keep Run disabled until state is known again.
+    await page.clock.fastForward(65000);
+    await expect(page.locator("#statusText")).toContainText("Lost contact with server; job may still be running. Reconnect or reopen the project.");
+    await expect(page.locator("#statusText")).not.toContainText("failed");
+    await expect(page.locator("#runButton")).toBeDisabled();
+
+    // Server returns; reopening the project picks the active job back up and settles it.
+    serverDown = false;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished", { timeout: 10000 });
+    await expect(page.locator("#jobList")).toContainText("Class2D/job001 · succeeded");
+    await expect(page.locator("#runButton")).toBeEnabled();
+  } finally {
+    await mock.close();
+  }
+});
+
+test("a hanging cancel times out and restores the button, and a late cancel failure cannot undo confirmed cancelling", async ({ page }) => {
+  await page.clock.install();
+  let status = "running";
+  let sseRes = null;
+  let cancelCount = 0;
+  let secondCancelRes = null;
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: 0.65,
+    stage: "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "cancelled" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: job,
+    onEvents(_req, res) {
+      sseRes = res;
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: status\ndata: ${JSON.stringify({ status: "running", position: 0 })}\n\n`);
+      res.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.65, stage: "2D classification: iteration 131 of 200" })}\n\n`);
+    },
+    onCancel(_req, res) {
+      cancelCount += 1;
+      if (cancelCount === 1) {
+        // Leave the first POST hanging so the 15 s timeout triggers.
+        return;
+      }
+      // Hold the second POST until after cancelling is confirmed via SSE, then fail it.
+      secondCancelRes = res;
+    },
+    onJob(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("iteration 131 of 200");
+
+    // 1. First cancel hangs; after 15 s the footer says cancellation was not confirmed,
+    // the Cancel button returns, and progress continues.
+    await page.locator("#cancelButton").click();
+    await expect(page.locator("#cancelButton")).toBeHidden();
+    await page.clock.fastForward(15000);
+    await expect(page.locator("#statusText")).toContainText(/did not confirm cancellation/i);
+    await expect(page.locator("#cancelButton")).toBeVisible();
+    sseRes.write(`event: progress\ndata: ${JSON.stringify({ fraction: 0.7, stage: "2D classification: iteration 140 of 200" })}\n\n`);
+    await expect(page.locator("#statusText")).toContainText("iteration 140 of 200");
+
+    // 2. Second cancel hangs, server confirms cancelling on the stream, then POST fails late;
+    // the late failure must not undo cancelling or re-show the Cancel button.
+    await page.locator("#cancelButton").click();
+    await expect.poll(() => secondCancelRes !== null).toBe(true);
+    status = "cancelling";
+    sseRes.write(`event: status\ndata: ${JSON.stringify({ status: "cancelling", position: 0 })}\n\n`);
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001): cancelling…");
+    secondCancelRes.writeHead(500, { "Content-Type": "application/json" });
+    secondCancelRes.end(JSON.stringify({ error: { code: "internal", message: "late boom" } }));
+    sseRes.write(`event: log\ndata: ${JSON.stringify({ line: "late-cancel-failure-checked", level: "info" })}\n\n`);
+    await expect(page.locator("#technicalLog")).toContainText("late-cancel-failure-checked");
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001): cancelling…");
+    await expect(page.locator("#cancelButton")).toBeHidden();
+
+    status = "cancelled";
+    sseRes.write(`event: done\ndata: ${JSON.stringify(job())}\n\n`);
+    await expect(page.locator("#statusText")).toContainText("cancelled");
+  } finally {
+    await mock.close();
+  }
+});
+
+test("401, 404 and other watch errors show their real cause instead of lost contact", async ({ page }) => {
+  let mode = "401";
+  let jobListed = true;
+  let status = "running";
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: 0.65,
+    stage: "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: () => (jobListed ? job() : null),
+    onEvents(_req, res) {
+      if (mode === "401") {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "unauthorized", message: "token revoked" } }));
+        return;
+      }
+      if (mode === "404") {
+        jobListed = false;
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "not-found", message: "no such job" } }));
+        return;
+      }
+      status = "succeeded";
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "forbidden", message: "origin denied" } }));
+    },
+    onCancel(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  // Allow project endpoint to return empty jobs list once the 404 job is gone.
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+
+    // 401: pairing is no longer valid (not lost contact), Run stays disabled.
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText(/pairing is no longer valid/i);
+    await expect(page.locator("#statusText")).not.toContainText(/lost contact/i);
+    await expect(page.locator("#runButton")).toBeDisabled();
+
+    // 404: job deleted on server -> refreshes project and Run becomes available.
+    mode = "404";
+    jobListed = true;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).not.toContainText(/lost contact/i);
+    await expect(page.locator("#runButton")).toBeEnabled();
+
+    // Other error (403): shows the real message, refreshes project, and Run becomes available.
+    mode = "403";
+    jobListed = true;
+    status = "running";
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("origin denied");
+    await expect(page.locator("#statusText")).not.toContainText(/lost contact/i);
+    await expect(page.locator("#runButton")).toBeEnabled();
+  } finally {
+    await mock.close();
+  }
+});
+
+test("a permanent 403 while a job is still running stops auto-following without looping until reopened", async ({ page }) => {
+  let forbidEvents = true;
+  let status = "running";
+  let eventsCalls = 0;
+  let projectCalls = 0;
+  const job = () => ({
+    id: "0".repeat(30) + "99",
+    tool: "relion",
+    command: "class2d",
+    directory: "Class2D/job001",
+    status,
+    position: 0,
+    progress: status === "succeeded" ? 1 : 0.65,
+    stage: status === "succeeded" ? "Finished" : "2D classification: iteration 131 of 200",
+    message: null,
+    simulated: true,
+    createdAt: "2026-12-28T00:00:00Z",
+    startedAt: "2026-12-28T00:00:01Z",
+    finishedAt: status === "succeeded" ? "2026-12-28T00:00:10Z" : null,
+    error: null,
+    outputs: status === "succeeded" ? [{ name: "Class2D/job001/run.out", bytes: 4, contentType: "text/plain", download: true }] : [],
+    dependsOn: [],
+  });
+  const mock = await startStreamingMockServer({
+    currentJob: () => {
+      projectCalls += 1;
+      return job();
+    },
+    onEvents(_req, res) {
+      eventsCalls += 1;
+      if (forbidEvents) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "forbidden", message: "origin denied" } }));
+        return;
+      }
+      status = "succeeded";
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      res.write(`event: done\ndata: ${JSON.stringify(job())}\n\n`);
+      res.end();
+    },
+    onCancel(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+    onJob(_req, res) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job()));
+    },
+  });
+  try {
+    await page.goto("/");
+    const panel = page.locator("#computeConnection");
+    await panel.locator('input[type="text"]').fill(mock.origin);
+    await panel.locator('input[type="password"]').fill(COMPUTE_TOKEN);
+    await panel.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-state", "simulated");
+
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("origin denied");
+    await expect.poll(() => projectCalls).toBeGreaterThanOrEqual(2);
+    // Allow any would-be re-follow loop a moment to trigger; events must have been called only once.
+    await page.waitForTimeout(250);
+    expect(eventsCalls).toBe(1);
+
+    // Reopening the project clears the suppression and follows the active job again.
+    forbidEvents = false;
+    await page.locator("#projectSelect").selectOption("");
+    await page.locator("#projectSelect").selectOption(mock.projectId);
+    await expect(page.locator("#statusText")).toContainText("2D classification (Class2D/job001) finished");
+    expect(eventsCalls).toBe(2);
+  } finally {
+    await mock.close();
+  }
+});

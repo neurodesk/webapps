@@ -575,30 +575,47 @@ impl JobStore {
     /// (status, progress, log lines, and `done` when finished) and the live
     /// receiver.
     pub fn subscribe(&self, id: &str) -> Option<(Vec<Event>, broadcast::Receiver<Event>)> {
+        self.snapshot_subscription(id, true)
+    }
+
+    /// Resynchronises a lagging SSE subscriber: moves it to the live tip of
+    /// the broadcast channel and returns the current status, progress and, when
+    /// finished, `done` without replaying old log lines.
+    pub fn resync(&self, id: &str) -> Option<(Vec<Event>, broadcast::Receiver<Event>)> {
+        self.snapshot_subscription(id, false)
+    }
+
+    fn snapshot_subscription(
+        &self,
+        id: &str,
+        include_log: bool,
+    ) -> Option<(Vec<Event>, broadcast::Receiver<Event>)> {
         let inner = self.lock();
         let job = inner.jobs.get(id)?;
         let receiver = job.events.subscribe();
         let position = inner.position(id);
-        let mut replay = vec![Event::Status {
+        let mut events = vec![Event::Status {
             status: job.state.status(),
             position,
         }];
         if let (Some(fraction), Some(stage)) = (job.progress, &job.stage) {
-            replay.push(Event::Progress {
+            events.push(Event::Progress {
                 fraction,
                 stage: stage.clone(),
             });
         }
-        for (line, level) in &job.log {
-            replay.push(Event::Log {
-                line: line.clone(),
-                level: *level,
-            });
+        if include_log {
+            for (line, level) in &job.log {
+                events.push(Event::Log {
+                    line: line.clone(),
+                    level: *level,
+                });
+            }
         }
         if job.state.is_finished() {
-            replay.push(Event::Done(Box::new(job.view(position))));
+            events.push(Event::Done(Box::new(job.view(position))));
         }
-        Some((replay, receiver))
+        Some((events, receiver))
     }
 
     /// A job's output: after success for file tools; after any ending for

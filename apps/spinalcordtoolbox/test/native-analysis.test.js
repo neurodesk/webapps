@@ -92,7 +92,7 @@ test('cancel during upload waits for the job receipt then cancels server work', 
     await turn();
     assert.deepEqual(calls, [{ cancel: 'upload-race' }]);
     assert.equal(analysis.busy, true);
-    watched.resolve({ id: 'upload-race', outputs: [] });
+    watched.resolve(Promise.reject(Object.assign(new Error('Job was cancelled'), { code: 'cancelled' })));
     await running;
     assert.equal(analysis.busy, false);
     assert.ok(messages.some(([method, text]) => method === 'end' && text === 'Analysis cancelled'));
@@ -165,6 +165,82 @@ test('a server-confirmed cancellation reports one cancelled status', async () =>
     await running;
     const ends = messages.filter(([method]) => method === 'end');
     assert.deepEqual(ends, [['end', 'Analysis cancelled', { success: false }]]);
+});
+
+test('an unconfirmed server cancel keeps the job active instead of reporting it cancelled', async () => {
+    const watched = deferred();
+    const { analysis, messages } = await setup({
+        watch: () => watched.promise,
+        cancel: async () => { throw new DOMException('Request timed out', 'TimeoutError'); },
+    });
+    analysis.uploaded.cord = new File(['mask'], 'cord.nii');
+    const running = analysis.run();
+    await turn();
+    await analysis.cancel();
+    assert.ok(messages.some(([method, text]) => method === 'setText' && /not confirmed/i.test(text)));
+    watched.resolve({ id: 'job1', status: 'succeeded', outputs: [{ name: 'morphometry.csv', contentType: 'text/csv' }] });
+    await running;
+    const ends = messages.filter(([method]) => method === 'end');
+    assert.ok(ends.some(([, text]) => /results ready/i.test(text)));
+    assert.ok(!ends.some(([, text]) => /cancelled/i.test(text)));
+});
+
+test('cancel during upload that times out continues watching instead of reporting cancelled', async () => {
+    const submitted = deferred();
+    const watched = deferred();
+    let watchCalls = 0;
+    const { analysis, messages } = await setup({
+        submit: () => submitted.promise,
+        cancel: async () => { throw new DOMException('Request timed out', 'TimeoutError'); },
+        watch: () => { watchCalls += 1; return watched.promise; },
+    });
+    analysis.uploaded.cord = new File(['mask'], 'cord.nii');
+    const running = analysis.run();
+    await analysis.cancel();
+    submitted.resolve({ id: 'upload-timeout' });
+    await turn();
+    await turn();
+    assert.equal(watchCalls, 1, 'watch must still run after upload-time cancel times out');
+    assert.ok(messages.some(([method, text]) => method === 'setText' && /not confirmed/i.test(text)));
+    watched.resolve({ id: 'upload-timeout', status: 'succeeded', outputs: [{ name: 'morphometry.csv', contentType: 'text/csv' }] });
+    await running;
+    assert.ok(analysis.outputs['morphometry.csv']);
+    assert.ok(!messages.some(([method, text]) => method === 'end' && text === 'Analysis cancelled'));
+});
+
+test('a server job that succeeds despite a cancel request still delivers its outputs', async () => {
+    // Case A: cancel response itself reports the job already succeeded.
+    const watchedA = deferred();
+    const { analysis: analysisA, messages: messagesA } = await setup({
+        watch: () => watchedA.promise,
+        cancel: async () => ({ id: 'job1', status: 'succeeded' }),
+    });
+    analysisA.uploaded.cord = new File(['mask'], 'cord.nii');
+    const runA = analysisA.run();
+    await turn();
+    await analysisA.cancel();
+    watchedA.resolve({ id: 'job1', status: 'succeeded', outputs: [{ name: 'morphometry.csv', contentType: 'text/csv' }] });
+    await runA;
+    assert.ok(analysisA.outputs['morphometry.csv']);
+    assert.ok(!messagesA.some(([method, text]) => method === 'end' && text === 'Analysis cancelled'));
+
+    // Case B: watch resolves with succeeded before a pending cancel fails.
+    const watchedB = deferred();
+    const cancelB = deferred();
+    const { analysis: analysisB, messages: messagesB } = await setup({
+        watch: () => watchedB.promise,
+        cancel: () => cancelB.promise,
+    });
+    analysisB.uploaded.cord = new File(['mask'], 'cord.nii');
+    const runB = analysisB.run();
+    await turn();
+    const cancellingB = analysisB.cancel();
+    watchedB.resolve({ id: 'job1', status: 'succeeded', outputs: [{ name: 'morphometry.csv', contentType: 'text/csv' }] });
+    await runB;
+    cancelB.resolve(Promise.reject(new DOMException('Request timed out', 'TimeoutError')));
+    await cancellingB;
+    assert.ok(analysisB.outputs['morphometry.csv']);
+    assert.ok(!messagesB.some(([method, text]) => method === 'end' && text === 'Analysis cancelled'));
 });
 
 test('previous jobs are labelled by analysis name', () => {
