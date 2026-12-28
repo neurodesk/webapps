@@ -12,7 +12,8 @@
 //   4. Verifies Orthanc archive acceptance (3 series under 1 study: MR + SEG + SR),
 //      `query` + `readBack` (0 pixel delta, 0 geometry delta, 0 coercions/escalations),
 //      independent `pydicom` IOD check on Orthanc's stored SEG & SR files, duplicate-UID
-//      `AlreadyStored` idempotency, and zero leaked instances on `GWORTHANC`.
+//      `AlreadyStored` idempotency, and retention of only the active MR retrieval on
+//      `GWORTHANC` until discard, which clears the gateway and preserves the archive.
 //   5. Opens Orthanc Stone Web Viewer in Chromium and records real observed viewer behavior
 //      for MR + SEG + SR under the delivered study.
 import test from 'node:test';
@@ -468,8 +469,10 @@ test('Stage 4 two-Orthanc + Brain Extraction browser workflow + Stone Web Viewer
     let segFileBytes = null;
     let srFileBytes = null;
     const modalities = new Set();
+    const archivedInstances = new Map();
     for (const serId of remoteStudy.Series) {
       const ser = await fetch(`${pair.pacsUrl}/series/${serId}`).then(r => r.json());
+      archivedInstances.set(serId, ser.Instances.slice().sort());
       const mod = ser.MainDicomTags.Modality;
       modalities.add(mod);
       if (mod === 'SEG' || mod === 'SR') {
@@ -493,8 +496,31 @@ test('Stage 4 two-Orthanc + Brain Extraction browser workflow + Stone Web Viewer
     const studiesAfterDup = await fetch(`${pair.pacsUrl}/studies?expand`).then(r => r.json());
     assert.equal(studiesAfterDup[0].Series.length, 3, 'duplicate SEG/SR upload must not create duplicate series');
 
-    // Zero leaked copies in private gateway Orthanc (`GWORTHANC`)!
-    assert.equal(await pair.gwInstanceCount(), 0, 'gateway Orthanc must have 0 leaked temporary instances after readBack');
+    // Both retrievals share the source SOPs. The active retrieval still owns
+    // those copies after the first is superseded and SEG/SR read-back finishes.
+    const staged = await fetch(`${pair.gwUrl}/instances?expand`, {
+      headers: { Authorization: pair.gwAuth },
+    }).then(r => r.json());
+    assert.equal(staged.length, mrSlices.length, 'only the active MR retrieval should remain in GWORTHANC');
+    assert.deepEqual(
+      staged.map(instance => instance.MainDicomTags.SOPInstanceUID).sort(),
+      mrSlices.map(slice => slice.sopUid).sort(),
+      'GWORTHANC should hold exactly the source MR instances',
+    );
+
+    await page.locator('nd-pacs-panel').getByRole('button', { name: 'Discard staged copy', exact: true }).click();
+    for (let i = 0; i < 60; i += 1) {
+      if (await pair.gwInstanceCount() === 0) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(await pair.gwInstanceCount(), 0, 'GWORTHANC must be empty after discard');
+
+    const afterDiscard = await fetch(`${pair.pacsUrl}/series?expand`).then(r => r.json());
+    assert.deepEqual(
+      new Map(afterDiscard.map(series => [series.ID, series.Instances.slice().sort()])),
+      archivedInstances,
+      'discard must preserve every instance in the MR, SEG and SR series on TESTPACS',
+    );
 
     // Independent pydicom validation of Orthanc's stored SEG & SR files!
     const segTmp = join(dataDir, 'orthanc_seg.dcm');

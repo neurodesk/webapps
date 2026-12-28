@@ -1,6 +1,5 @@
 //! Shared child-process handling for the docker, apptainer and native runners.
 
-use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -79,7 +78,7 @@ pub async fn run_process(
         ..
     } = context;
     let send = move |line| lines.send(line).is_ok();
-    run_with(program, args, &[], send, status, cancel, kill).await
+    run_with(program, args, |_| {}, send, status, cancel, kill).await
 }
 
 /// [`run_process`] that calls `line` for every line, until it returns `false`.
@@ -87,7 +86,7 @@ pub async fn run_process(
 pub async fn run_with(
     program: &str,
     args: &[String],
-    env: &[(&str, &OsStr)],
+    configure: impl FnOnce(&mut Command),
     line: impl Fn(String) -> bool + Clone + Send + 'static,
     status: Arc<dyn StatusReporter>,
     cancel: CancellationToken,
@@ -98,9 +97,7 @@ pub async fn run_with(
     }
     let mut command = Command::new(program);
     command.args(args);
-    for (key, value) in env {
-        command.env(key, value);
-    }
+    configure(&mut command);
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
@@ -976,7 +973,7 @@ esac
         let outcome = run_with(
             "sh",
             &args,
-            &[],
+            |_| {},
             |_| true,
             Arc::new(RejectRunning),
             cancel,

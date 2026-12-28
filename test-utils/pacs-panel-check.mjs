@@ -25,7 +25,7 @@ export async function verifyPacsPanelStates(page, { origin, token, path = '/' })
   await connection.locator('input[type="password"]').fill(token);
   await connection.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(connection).toHaveAttribute('data-state', 'connected');
-  await expect(status).toHaveClass(/nd-message success/);
+  await expect(status.locator('.nd-message')).toHaveClass(/nd-message success/);
   await expect(status).toHaveText(`Connected to ${new URL(origin).host}`);
   await expect(status).not.toContainText(/Simulated|placeholder|GPU|nesvor|tool/i);
 

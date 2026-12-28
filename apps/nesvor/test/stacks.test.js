@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { syntheticNifti } from "../../../test-utils/nifti-fixture.mjs";
-import { assembleJob, defaultThickness, describeStack, formatDims, isMaskName, isNiftiName, matchMasks, partitionInputFiles, stem } from "../src/stacks.js";
+import { assembleJob, defaultThickness, describeStack, formatDims, isMaskName, isNiftiName, matchMasks, partitionInputFiles, stem, volumeDescription } from "../src/stacks.js";
 
 test("names and stems", () => {
   assert.equal(stem("stack-d2.nii.gz"), "stack-d2");
@@ -27,6 +27,31 @@ test("describeStack reads dimensions and spacing from gzipped and plain NIfTI", 
     assert.equal(description.thickness, 2.5);
   }
   await assert.rejects(describeStack(new File([new Uint8Array(400)], "x.nii")), /not a NIfTI-1/);
+});
+
+test("reopened results convert spatial units to millimetres independently of time units", async () => {
+  for (const [units, size] of [[1, 0.0008], [2, 0.8], [3, 800], [0, 0.8]]) {
+    const data = syntheticNifti({ spacing: [size, size, size], gzip: false });
+    data[123] = units | 8;
+    const volume = new File([data], "result.nii");
+    assert.equal(await volumeDescription(volume, false), "Reconstructed volume, 0.8 mm isotropic");
+  }
+});
+
+test("reopened results omit resolution for undefined spatial unit codes", async () => {
+  for (const units of [4, 5, 6, 7]) {
+    const data = syntheticNifti({ spacing: [0.8, 0.8, 0.8], gzip: false });
+    data[123] = units;
+    const volume = new File([data], "result.nii");
+    assert.equal(await volumeDescription(volume, false), "Reconstructed volume");
+  }
+});
+
+test("reopened results omit invalid and anisotropic spacing", async () => {
+  for (const spacing of [[0, 1, 1], [1, NaN, 1], [1, 1, 0], [-1, -1, -1], [1, 1, 2], [0.8, 0.8000001, 0.8]]) {
+    const volume = new File([syntheticNifti({ spacing })], "result.nii.gz");
+    assert.equal(await volumeDescription(volume, false), "Reconstructed volume");
+  }
 });
 
 test("masks pair by name and never silently by file order", () => {

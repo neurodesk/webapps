@@ -259,6 +259,67 @@ test('browser reference fits a small masked stack locally and downloads provenan
   await page.screenshot({ path: testInfo.outputPath('browser-reference-phone.png'), fullPage: true });
 });
 
+test('a failed Apptainer check warns before upload and still allows retry', async ({ page }, testInfo) => {
+  test.slow();
+  await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    if (info.tools) {
+      info.simulated = false;
+      info.runner = 'apptainer';
+      info.cpu = true;
+      info.tools.find(tool => tool.id === 'nesvor').startupWarning = 'low-space';
+    }
+    await route.fulfill({ response, json: info });
+  });
+  await page.goto('/');
+  const panel = await connect(page);
+  await expect(panel).toHaveAttribute('data-state', 'connected');
+  await expect(page.locator('#computeBadge')).toHaveText('check server');
+  const warning = panel.locator('.nd-message.warning');
+  await expect(warning).toContainText('Check disk space before uploading');
+  await expect(page.locator('#technicalLog')).toContainText('Check disk space before uploading');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(warning).toBeVisible();
+    const messages = panel.locator('[role="status"] p:visible');
+    await expect(messages).toHaveCount(2);
+    for (const message of await messages.allTextContents()) {
+      expect(message.length).toBeLessThanOrEqual(90);
+    }
+    await warning.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`apptainer-${width}.png`) });
+  }
+  const { syntheticNifti } = await import('../../../test-utils/nifti-fixture.mjs');
+  await page.locator('#imageInput').setInputFiles({
+    name: 'stack.nii.gz', mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [5, 5, 5] }),
+  });
+  await expect(page.locator('#fileInfo')).toContainText('1 stack loaded', { timeout: 20000 });
+  const submitted = page.waitForResponse(response =>
+    response.url() === `${COMPUTE_URL}/api/v1/jobs` && response.request().method() === 'POST');
+  await page.locator('#runButton').click();
+  expect((await submitted).ok()).toBe(true);
+});
+
+test('a missing GPU stays visible alongside an Apptainer warning', async ({ page }) => {
+  await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {
+    const response = await route.fetch();
+    const info = await response.json();
+    if (info.tools) {
+      info.simulated = false;
+      info.runner = 'apptainer';
+      info.tools.find(tool => tool.id === 'nesvor').startupWarning = 'unconfirmed';
+    }
+    await route.fulfill({ response, json: info });
+  });
+  await page.goto('/');
+  const panel = await connect(page);
+  await expect(page.locator('#computeBadge')).toHaveText('no GPU');
+  const warnings = panel.locator('[role="status"] .nd-message.warning');
+  await expect(warnings).toHaveCount(2);
+  await expect(warnings).toContainText(['no GPU visible', 'Apptainer check timed out']);
+});
+
 test('a server without a GPU says so before a job is submitted', async ({ page }) => {
   // The real server's answer on a machine where nvidia-smi finds no GPU.
   await page.context().route(`${COMPUTE_URL}/api/v1/info`, async route => {
@@ -299,7 +360,7 @@ test('a server started with --cpu explains processor execution without a GPU rep
 test('remote run locks patient inputs and a reload can recover the owned job', async ({ page }) => {
   const { syntheticNifti } = await import('../../../test-utils/nifti-fixture.mjs');
   await page.goto('/');
-  await page.locator('#imageInput').setInputFiles({ name: 'patient-a.nii.gz', mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [5, 5, 5] }) });
+  await page.locator('#imageInput').setInputFiles({ name: 'patient-a.nii.gz', mimeType: 'application/gzip', buffer: syntheticNifti({ dims: [5, 5, 5], spacing: [1.2, 1.2, 1.2] }) });
   await expect(page.locator('#fileInfo')).toContainText('1 stack loaded');
   await connect(page);
   await page.locator('#runButton').click();
@@ -320,6 +381,16 @@ test('remote run locks patient inputs and a reload can recover the owned job', a
   // The simulated job runs its remaining stages in real time; slow runners need more than 5 s.
   await expect(page.locator('#statusText')).toContainText('Simulated result ready', { timeout: 30000 });
   expect((await download(page, 0)).filename).toMatch(/^job-[a-f0-9]+_nesvor\.nii\.gz$/);
+
+  // Exercise the non-simulated label with the same saved NIfTI, whose spacing
+  // differs from the form's default and is stored as float32.
+  await page.route('**/api/v1/jobs/*/events', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll('"simulated":true', '"simulated":false');
+    await route.fulfill({ response, body });
+  });
+  await page.locator('#resumeJob').click();
+  await expect(page.locator('#resultList')).toContainText('Reconstructed volume, 1.2 mm isotropic');
 });
 
 test('failed imports leave the current examination unchanged', async ({ page }) => {

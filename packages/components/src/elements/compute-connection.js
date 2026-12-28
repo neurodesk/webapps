@@ -48,6 +48,7 @@ export function defineComputeConnection(view = globalThis.window) {
     #connect;
     #disconnect;
     #message;
+    #startupMessage;
     #jobsHint;
     #setup;
     #jobs = true;
@@ -277,6 +278,21 @@ export function defineComputeConnection(view = globalThis.window) {
       return Boolean(tool?.gpuRequired) && !jobGpu(info, tool)?.available;
     }
 
+    get startupWarning() {
+      switch (this.#tool(this.#info)?.startupWarning) {
+        case 'unconfirmed':
+          return 'The Apptainer check timed out at startup. You can still try a job.';
+        case 'low-space':
+          return 'Apptainer reported low temporary space at startup. Check disk space before uploading.';
+        case 'missing-image':
+          return 'The Apptainer image was missing at startup. Check the server before uploading.';
+        case 'failed':
+          return 'Apptainer failed its startup check. Run neurodesk-compute doctor before uploading.';
+        default:
+          return '';
+      }
+    }
+
     #describe(info) {
       const selected = this.getAttribute('tool');
       const tool = this.#tool(info);
@@ -355,6 +371,12 @@ export function defineComputeConnection(view = globalThis.window) {
       this.dataset.state = state;
       const tone = { connected: this.missingGpu ? 'warning' : 'success', simulated: 'warning', error: 'error', connecting: 'info', idle: '', info: 'info' }[state] ?? '';
       this.#show(tone, message);
+      if (state === 'connected' && this.startupWarning) {
+        this.#startupMessage.textContent = this.startupWarning;
+        this.#message.after(this.#startupMessage);
+      } else {
+        this.#startupMessage.remove();
+      }
       this.#sync();
       this.dispatchEvent(new window.CustomEvent('nd-compute-change', {
         bubbles: true,
@@ -435,10 +457,14 @@ export function defineComputeConnection(view = globalThis.window) {
       const row = doc.createElement('div');
       row.className = 'nd-row';
       row.append(this.#connect, this.#disconnect);
+      const status = doc.createElement('div');
+      status.setAttribute('role', 'status');
       this.#message = doc.createElement('p');
       this.#message.className = 'nd-message';
-      this.#message.setAttribute('role', 'status');
       this.#message.textContent = this.#idleMessage();
+      status.append(this.#message);
+      this.#startupMessage = doc.createElement('p');
+      this.#startupMessage.className = 'nd-message warning';
       this.#jobsHint = doc.createElement('p');
       this.#jobsHint.className = 'nd-hint';
       this.#jobsHint.append(JOBS_HINT, renderInfoIcon(JOBS_HELP, { label: 'About keeping results', button: true }, doc));
@@ -450,7 +476,7 @@ export function defineComputeConnection(view = globalThis.window) {
         field('Server address', this.#address, 'Printed when the server starts, or a cloud machine’s public address: https://…:8765.'),
         field('Pairing code', this.#token, 'The server prints it after “pair code:” when it starts.'),
         row,
-        this.#message,
+        status,
         this.#jobsHint,
         this.#setup,
       );

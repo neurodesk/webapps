@@ -257,6 +257,9 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
                 "gpuOptional": tool.gpu_optional(),
                 "commands": tool.commands(),
             });
+            if let Some(warning) = state.config.startup_warning {
+                entry["startupWarning"] = json!(warning);
+            }
             if tool.uses_gpu() || tool.gpu_optional() {
                 entry["gpu"] = shown(state.config.gpu.info(tool.pinned_image()));
             }

@@ -57,11 +57,12 @@ owner-readable `sessions.json`; do not edit it while the service is running.
 will start the server with (`--runner`, `--cpu`, `--image`). It checks the host:
 Docker, `nvidia-smi`, Apptainer and a native `nesvor`, whether `serve` accepts the
 flags, whether Docker can pass the GPU to a container, and whether Apptainer starts a
-container with the flags of a job. It then reports each tool as ready or not. A tool is
-ready when the selected runner offers it, its image is present and, if it needs a GPU,
-nothing shows that its jobs cannot use one. When the check of the GPU does not settle
-it, `doctor` says so and why; jobs are then tried on the GPU. Under a tool that is not
-ready it prints the command or step that fixes it:
+container with the flags of a job. It reports each tool as **ready**, **not ready**
+or **unconfirmed**. A tool is ready when the selected runner offers it, its image
+is present and, if it needs a GPU, nothing shows that its jobs cannot use one.
+If the GPU check is inconclusive, `doctor` explains why and jobs still try the GPU.
+An Apptainer startup timeout leaves readiness unconfirmed. For a tool that is
+not ready, `doctor` prints the command or step that fixes it.
 
 ```
 tools:
@@ -80,6 +81,14 @@ about a particular one. `doctor` starts no scientific job. With Docker it may ru
 short GPU check in each image that uses the GPU. With Apptainer it runs `true`
 in the image. For a Slurm cluster it checks only the flags, the Slurm commands
 and that the image exists. Use `check-slurm` for the rest.
+
+If Apptainer takes over 60 seconds to start, `doctor` reports the check as
+unconfirmed and exits with status 1 when no tool is confirmed ready. A script
+that chains `doctor && serve` will stop at that point. If the timeout is the
+only problem, you can start `serve` separately and try a job. Paired clients see
+a warning about a failed or inconclusive check before uploading. That warning
+describes startup only.
+After fixing the problem you can retry a job or restart the server to recheck.
 
 ## Using it from a browser
 
@@ -290,10 +299,21 @@ runners require `--parallel 1` until GPU allocation is implemented.
 `--runner` selects `docker` (default when `docker info` works), `apptainer`,
 `native` (a `nesvor` on `PATH`), `simulate`, or `slurm` for project tools on a
 cluster ([HPC](#hpc-single-owner-mode-and-slurm)). With `--runner apptainer`,
-install `squashfuse` so Apptainer mounts the `.simg` directly; without it,
-Apptainer unpacks the whole image into `APPTAINER_TMPDIR` (default `/tmp`,
-needing roughly four times the image size) on every start. On a setuid
-Apptainer installation where `squashfuse` is only on your `PATH`, set
+check for a bundled `squashfuse_ll` or install `squashfuse` system-wide so
+Apptainer mounts the `.simg` directly. Without a helper,
+Apptainer unpacks the whole image into `APPTAINER_TMPDIR` (default `/tmp`)
+on every start. The server estimates four times the image size for staging and
+extraction. If you have measured the peak space needed for this image, you can
+set `NEURODESK_APPTAINER_UNPACK_BYTES` to a positive whole number of bytes,
+including the staging copy and a safety margin. Recheck this value when changing
+images. It applies only when the image is unpacked. Each local server runs one
+job at a time. Allow space for all concurrent extractions if servers share a disk.
+
+For the space check, the server runs Apptainer with its normal log level even
+if the shell requests quiet or debug output. If the runtime omits its conversion
+notice, the early estimate cannot run. An extraction error that reports a full
+disk still gives advice about scratch space.
+On a setuid Apptainer installation where `squashfuse` is only on your `PATH`, set
 `APPTAINER_USERNS=1` before starting the server. The simulated runner replaces the
 tool by a placeholder that averages the uploaded stacks; every response and the
 UI mark such results as simulated. It is what the tests and
@@ -675,6 +695,8 @@ make build            # release build
 make test             # cargo test (unit + integration; simulate runner, fake Slurm commands)
 make lint fmt         # clippy -D warnings, fmt --check
 make conformance      # the Node protocol suites against this server (needs node and curl)
+# On Linux after cargo build, check doctor timeouts with an accelerated clock
+bash scripts/doctor-apptainer-timeout.sh /path/to/libfaketime.so.1
 make run-simulated    # serve --runner simulate --insecure-http --listen 127.0.0.1:8765 --token dev
 ```
 

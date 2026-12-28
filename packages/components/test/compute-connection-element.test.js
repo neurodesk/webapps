@@ -44,7 +44,7 @@ test('the panel is built from the shared field, row, button and message vocabula
   assert.equal(panel.tokenInput.type, 'password');
   assert.equal(panel.querySelector('.nd-row .nd-btn.nd-btn-secondary').textContent, 'Connect');
   assert.equal(panel.message.className, 'nd-message');
-  assert.equal(panel.message.getAttribute('role'), 'status');
+  assert.ok(panel.message.closest('[role="status"]'));
   assert.equal(panel.dataset.state, 'idle');
   assert.equal(panel.querySelectorAll('.nd-hint').length >= 1, true);
   for (const hint of panel.querySelectorAll('.nd-field .nd-hint')) assert.ok(hint.textContent.trim().length <= 90, `visible help keeps to 90 characters: ${hint.textContent}`);
@@ -82,6 +82,44 @@ test('connect validates the address, stores it, and exposes the client on succes
   assert.equal(panel.state, 'idle');
   assert.equal(panel.client, null);
   assert.equal(panel.addressInput.disabled, false);
+});
+
+test('a startup warning is visible before upload and clears on a healthy reconnect', async () => {
+  const window = setup();
+  const tool = { id: 'nesvor', version: '0.5.0', gpuRequired: true };
+  const { createClient } = fakeClient({
+    service: 'neurodesk-compute', runner: 'apptainer', cpu: true,
+    tools: [{ id: 'other', startupWarning: 'failed' }, tool],
+  });
+  const panel = createComputeConnection({ tool: 'nesvor', autodetect: false, createClient }, window.document);
+  window.document.body.append(panel);
+  panel.address = 'http://localhost:19273';
+  for (const [code, text] of [
+    ['failed', /doctor before uploading/],
+    ['unconfirmed', /timed out/],
+    ['low-space', /disk space/],
+    ['missing-image', /image was missing/],
+  ]) {
+    tool.startupWarning = code;
+    await panel.connect();
+    assert.equal(panel.state, 'connected');
+    assert.ok(panel.client);
+    const status = panel.message.closest('[role="status"]');
+    const warning = status.querySelector('p.nd-message.warning');
+    assert.notEqual(warning, panel.message);
+    assert.match(warning.textContent, text);
+    assert.ok(warning.textContent.length <= 90, warning.textContent);
+    assert.ok(panel.message.textContent.length <= 90, panel.message.textContent);
+    assert.match(panel.message.textContent, /Slower than a GPU/);
+    await panel.disconnect();
+    assert.equal(panel.startupWarning, '');
+    assert.equal(status.querySelector('.warning'), null);
+  }
+  delete tool.startupWarning;
+  await panel.connect();
+  assert.equal(panel.message.className, 'nd-message success');
+  assert.match(panel.message.textContent, /Slower than a GPU/);
+  window.close();
 });
 
 test('a simulated server is labelled and a rejected pairing code is explained', async () => {

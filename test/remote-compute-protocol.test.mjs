@@ -58,12 +58,28 @@ test('info answers without a token and adds tools with one', async () => {
   assert.equal(anonymous.cpu, undefined);
   const full = await createComputeClient({ baseUrl, token }).info();
   assert.equal(full.tools[0].id, 'nesvor');
+  assert.equal(full.tools[0].startupWarning, undefined);
   assert.equal(full.tools[0].version, '0.5.0');
   assert.ok(full.tools[0].commands.includes('reconstruct'));
   assert.equal(typeof full.simulated, 'boolean');
   assert.equal(full.cpu, externalCpu);
   assert.equal(typeof full.gpu.available, 'boolean');
   assert.ok(full.limits.maxUploadBytes > 0);
+});
+
+test('startup warnings are confined to the affected tool on a paired connection', async () => {
+  const instance = await startReferenceServer({ nesvorStartupWarning: 'low-space' });
+  try {
+    const client = createComputeClient({ baseUrl: instance.origin });
+    const anonymous = await client.info();
+    assert.equal(anonymous.tools, undefined);
+    await client.pair('test-token');
+    const { tools } = await client.info();
+    assert.equal(tools.find(tool => tool.id === 'nesvor').startupWarning, 'low-space');
+    assert.equal(tools.find(tool => tool.id === 'sct').startupWarning, undefined);
+  } finally {
+    await instance.close();
+  }
 });
 
 test('a wrong token is rejected with the protocol error shape', async () => {

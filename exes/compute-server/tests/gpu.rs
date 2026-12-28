@@ -183,9 +183,36 @@ case "$(basename "$1")" in
   setuid-refused.simg)
     printf '\033[31mFATAL:  \033[0m %s\n' 'configuration disallows users from mounting SIF squashFS partition in setuid mode, try --userns' >&2
     exit 255 ;;
+  staging-full.simg)
+    echo "FATAL:   while extracting image: write $APPTAINER_TMPDIR/archive-42: no space left on device" >&2
+    exit 255 ;;
+  tool-extract-full.simg)
+    echo 'FATAL: extract command failed: no space left on device' >&2
+    exit 1 ;;
+  tool-archive-full.simg)
+    echo 'FATAL: write /job/out/archive-123: no space left on device' >&2
+    exit 1 ;;
+  output-full.simg)
+    echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
+    echo 'OSError: [Errno 28] No space left on device: /job/out/volume.nii.gz' >&2
+    exit 1 ;;
+  features-full.simg)
+    echo 'FATAL: while extracting features: no space left on device' >&2
+    exit 1 ;;
+  env-check.simg)
+    [ "$APPTAINER_TMPDIR" = "$SINGULARITY_TMPDIR" ] || exit 8
+    case "$APPTAINER_TMPDIR" in "$EXPECTED_DIR"/neurodesk-compute-apptainer-*) ;; *) exit 9 ;; esac
+    [ "$APPTAINER_USERNS" = 1 ] || exit 10
+    [ -z "${NEURODESK_APPTAINER_UNPACK_BYTES+x}" ] || exit 12
+    [ -z "$APPTAINER_SILENT$APPTAINER_DEBUG$SINGULARITY_QUIET$APPTAINER_MESSAGELEVEL" ] || exit 11
+    echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
+    exit 0 ;;
   extract-full.simg)
     echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
     printf 'FATAL:   while extracting %s: root filesystem extraction failed: extract command failed: WARNING: passwd file doesn'\''t exist in container, not updating\nWrite on output file failed because No space left on device\nFATAL ERROR: writer: failed to write file /image/root/usr/lib/libtorch.so\nParallel unsquashfs: Using 16 processors\n446 inodes (154 blocks) to write\n: exit status 1\n' "$1" >&2
+    # The cause must survive eviction from the last 100 lines.
+    i=0
+    while [ "$i" -lt 120 ]; do echo "progress $i" >&2; i=$((i+1)); done
     exit 255 ;;
   unpack-ok.simg)
     echo 'INFO:    Converting SIF file to temporary sandbox...' >&2
@@ -454,6 +481,35 @@ async fn a_failed_job_says_why_its_tool_or_apptainer_stopped() {
         assert_eq!(job["error"]["message"], error, "{job}");
         server.running.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn apptainer_startup_warning_is_private_and_does_not_prevent_a_retry() {
+    use compute_server::config::StartupWarning;
+    let data = tempfile::tempdir().unwrap();
+    let server = Server::start(data.path(), |config| {
+        config.runner = RunnerKind::Apptainer;
+        config.image = "works.simg".into();
+        config.cpu = true;
+        config.startup_warning = Some(StartupWarning::LowSpace);
+    })
+    .await;
+    let anonymous: Value = server
+        .client
+        .get(server.url("/info"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(anonymous.get("tools").is_none());
+    assert!(anonymous.get("startupWarning").is_none());
+    let paired = server.get("/info").await;
+    assert_eq!(paired["tools"][0]["startupWarning"], "low-space");
+    let job = server.run(&nesvor(), "stack-0").await;
+    assert_eq!(job["status"], "succeeded", "{job}");
+    server.running.shutdown().await;
 }
 
 #[tokio::test]
@@ -1446,6 +1502,61 @@ fn assert_has(text: &str, parts: &[&str]) {
 }
 
 #[test]
+fn doctor_checks_space_with_quiet_or_debug_settings_and_a_measured_peak() {
+    let images = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().to_str().unwrap();
+    let image = images.path().join("env-check.simg");
+    sparse_over_free(&image, scratch.path());
+    let check = |bytes: &str| {
+        run(
+            &[
+                "doctor",
+                "--runner",
+                "apptainer",
+                "--cpu",
+                "--image",
+                image.to_str().unwrap(),
+            ],
+            &[
+                ("SINGULARITY_TMPDIR", root),
+                ("APPTAINER_TMPDIR", ""),
+                ("EXPECTED_DIR", root),
+                ("APPTAINER_USERNS", "1"),
+                ("APPTAINER_SILENT", "1"),
+                ("SINGULARITY_QUIET", "1"),
+                ("APPTAINER_DEBUG", "1"),
+                ("APPTAINER_MESSAGELEVEL", "5"),
+                (apptainer::UNPACK_BYTES_ENV, bytes),
+            ],
+        )
+    };
+    let (code, text) = check("12345678");
+    assert_eq!(code, Some(0), "{text}");
+    assert_has(
+        &text,
+        &[
+            "12.3 MB",
+            apptainer::UNPACK_BYTES_ENV,
+            "unpacks the whole image",
+        ],
+    );
+    assert!(!text.contains("4x"), "{text}");
+    let (code, text) = check("18446744073709551615");
+    assert_eq!(code, Some(1), "{text}");
+    assert_has(&text, &["cannot unpack", apptainer::UNPACK_BYTES_ENV]);
+    for invalid in ["0", "-1", "1GB", "18446744073709551616"] {
+        let (code, text) = check(invalid);
+        assert_ne!(code, Some(0), "{text}");
+        assert_has(
+            &text,
+            &[apptainer::UNPACK_BYTES_ENV, "positive whole number"],
+        );
+    }
+    assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
     let images = tempfile::tempdir().unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -1551,56 +1662,58 @@ fn doctor_handles_apptainer_without_squashfuse_setuid_and_interrupt() {
     std::fs::create_dir(&small_dir).unwrap();
     let small_img = small_dir.join("unpack-slow.simg");
     std::fs::write(&small_img, vec![0u8; 4096]).unwrap();
-    let int_pid = images.path().join("interrupt.pid");
-    let data = tempfile::tempdir().unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
-        .args([
-            "doctor",
-            "--runner",
-            "apptainer",
-            "--image",
-            small_img.to_str().unwrap(),
-            "--data-dir",
-            data.path().to_str().unwrap(),
-        ])
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                stand_ins().display(),
-                std::env::var("PATH").unwrap_or_default()
-            ),
-        )
-        .env("APPTAINER_TMPDIR", tmp.path())
-        .env("UNSQUASHFS_PID_FILE", &int_pid)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let child_pid: i32 = loop {
-        if let Ok(pid) = std::fs::read_to_string(&int_pid)
-            .unwrap_or_default()
-            .trim()
-            .parse()
-        {
-            break pid;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "stand-in never reported child PID"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let doc_pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
-    rustix::process::kill_process(doc_pid, rustix::process::Signal::TERM).unwrap();
-    assert!(!child.wait().unwrap().success());
-    assert_pid_gone(child_pid);
-    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
-    assert!(!std::fs::read_dir(data.path()).unwrap().flatten().any(|e| e
-        .file_name()
-        .to_string_lossy()
-        .starts_with("apptainer-check-")));
+    for command in ["doctor", "serve"] {
+        let int_pid = images.path().join(format!("{command}.pid"));
+        let data = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+            .args([
+                command,
+                "--runner",
+                "apptainer",
+                "--image",
+                small_img.to_str().unwrap(),
+                "--data-dir",
+                data.path().to_str().unwrap(),
+            ])
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    stand_ins().display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .env("APPTAINER_TMPDIR", tmp.path())
+            .env("UNSQUASHFS_PID_FILE", &int_pid)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let child_pid: i32 = loop {
+            if let Ok(pid) = std::fs::read_to_string(&int_pid)
+                .unwrap_or_default()
+                .trim()
+                .parse()
+            {
+                break pid;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "stand-in never reported child PID"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let server_pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
+        rustix::process::kill_process(server_pid, rustix::process::Signal::TERM).unwrap();
+        assert!(!child.wait().unwrap().success());
+        assert_pid_gone(child_pid);
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+        assert!(!std::fs::read_dir(data.path()).unwrap().flatten().any(|e| e
+            .file_name()
+            .to_string_lossy()
+            .starts_with("apptainer-check-")));
+    }
 }
 
 #[tokio::test]
@@ -1612,7 +1725,46 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
     std::fs::write(&full, b"").unwrap();
     let setuid = images.path().join("setuid-refused.simg");
     std::fs::write(&setuid, b"sif").unwrap();
+    let staging = images.path().join("staging-full.simg");
+    std::fs::write(&staging, b"sif").unwrap();
+    let output = images.path().join("output-full.simg");
+    std::fs::write(&output, b"sif").unwrap();
+    let features = images.path().join("features-full.simg");
+    std::fs::write(&features, b"sif").unwrap();
+    let extract = images.path().join("tool-extract-full.simg");
+    std::fs::write(&extract, b"sif").unwrap();
+    let archive = images.path().join("tool-archive-full.simg");
+    std::fs::write(&archive, b"sif").unwrap();
     for (img, expected, forbidden) in [
+        (
+            &staging,
+            &[
+                "no space left on device",
+                "install squashfuse",
+                "APPTAINER_TMPDIR",
+            ][..],
+            None,
+        ),
+        (
+            &output,
+            &["No space left on device"][..],
+            Some("install squashfuse"),
+        ),
+        (
+            &features,
+            &["while extracting features: no space left on device"][..],
+            Some("install squashfuse"),
+        ),
+        (
+            &extract,
+            &["extract command failed: no space left on device"][..],
+            Some("install squashfuse"),
+        ),
+        (
+            &archive,
+            &["write /job/out/archive-123: no space left on device"][..],
+            Some("install squashfuse"),
+        ),
         (
             &low,
             &[
@@ -1625,7 +1777,10 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
         ),
         (
             &full,
-            &["Write on output file failed because No space left on device"][..],
+            &[
+                "Write on output file failed because No space left on device",
+                "APPTAINER_TMPDIR",
+            ][..],
             Some("passwd file doesn't exist"),
         ),
         (
@@ -1645,6 +1800,14 @@ async fn apptainer_job_refuses_low_space_and_surfaces_apptainer_errors() {
         .await;
         let job = server.run(&nesvor(), "stack-0").await;
         assert_eq!(job["status"], "failed", "{job}");
+        if img != &setuid {
+            let code = if [&output, &features, &extract, &archive].contains(&img) {
+                "tool-failed"
+            } else {
+                "runner-unavailable"
+            };
+            assert_eq!(job["error"]["code"], code, "{job}");
+        }
         let msg = job["error"]["message"].as_str().unwrap();
         assert_has(msg, expected);
         if let Some(bad) = forbidden {

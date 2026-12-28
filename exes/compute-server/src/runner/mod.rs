@@ -275,6 +275,7 @@ pub fn build(config: &ServeConfig) -> io::Result<Arc<dyn Runner>> {
         )),
         RunnerKind::Apptainer => Arc::new(apptainer::ApptainerRunner {
             image: PathBuf::from(&config.image),
+            unpack_bytes: config.apptainer_unpack_bytes,
             data_dir: config.data_dir.clone(),
         }),
         RunnerKind::Native => Arc::new(native::NativeRunner),

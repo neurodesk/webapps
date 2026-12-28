@@ -159,8 +159,10 @@ Verified end-to-end in `test/pacs-stage4-orthanc-seg-sr.smoke.mjs` (included in
 - **Archive & `pydicom` checks:** Remote Orthanc (`TESTPACS`) stores 1 study
   with 3 series (`MR`, `SEG`, `SR`), leaves source MR bytes untouched, returns
   `Status: "AlreadyStored"` on duplicate SEG/SR re-submission without creating
-  a fourth series, leaves 0 leaked temporary instances in `GWORTHANC`, and passes
-  independent `pydicom` validation on the archived SEG and SR objects.
+  a fourth series, and passes independent `pydicom` validation on the archived
+  SEG and SR objects. After read-back, `GWORTHANC` holds only the 95 source MR
+  instances for the active retrieval. Discarding the staged copy empties
+  `GWORTHANC` and preserves all three series on `TESTPACS`.
 - **Observed Orthanc Stone Web Viewer behavior:** Opening the qualified study in
   Orthanc Stone Web Viewer (`libStoneWebViewer.so`) renders without JavaScript
   errors, shows patient identity (`ORTH-STG4` / `ORTHANC^STAGE4`), and lists
