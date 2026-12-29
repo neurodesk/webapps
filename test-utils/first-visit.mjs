@@ -13,7 +13,7 @@ export async function firstVisit(page, url) {
     await page.goto(url, { waitUntil: 'commit', timeout: COMMIT_MS });
   } catch (error) {
     if (error.name !== 'TimeoutError' || page.url() !== 'about:blank') throw error;
-    console.warn(`WebKit left a new tab blank (WebKit bug 325840); loading ${url} again.`);
+    console.warn(`WebKit left a new tab blank, probably WebKit bug 325840; loading ${url} again.`);
     await page.goto(url, { waitUntil: 'commit' });
   }
   return page.waitForLoadState('load');
