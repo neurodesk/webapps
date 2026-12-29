@@ -4,6 +4,7 @@ import test from 'node:test';
 import YAML from 'yaml';
 
 const workflowsDirectory = new URL('../.github/workflows/', import.meta.url);
+const actionsDirectory = new URL('../.github/actions/', import.meta.url);
 const actionsLockPath = new URL('../.github/aw/actions-lock.json', import.meta.url);
 const FULL_SHA = /^[0-9a-f]{40}$/i;
 
@@ -53,24 +54,67 @@ function collectExecutableUses(workflowName, workflowText) {
   const doc = YAML.parseDocument(workflowText);
   const flow = doc.toJS();
   const usesEntries = [];
-  const jobsNode = doc.get('jobs', true);
-  if (!jobsNode || typeof flow?.jobs !== 'object') return usesEntries;
 
-  for (const [jobId, job] of Object.entries(flow.jobs ?? {})) {
-    if (typeof job?.uses === 'string') {
-      const node = doc.getIn(['jobs', jobId, 'uses'], true);
-      usesEntries.push({ uses: job.uses, comment: node?.comment ?? '' });
-    }
-    const steps = Array.isArray(job?.steps) ? job.steps : [];
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
-      if (typeof step?.uses === 'string') {
-        const node = doc.getIn(['jobs', jobId, 'steps', i, 'uses'], true);
-        usesEntries.push({ uses: step.uses, comment: node?.comment ?? '' });
+  if (doc.get('jobs', true) && typeof flow?.jobs === 'object') {
+    for (const [jobId, job] of Object.entries(flow.jobs ?? {})) {
+      if (typeof job?.uses === 'string') {
+        const node = doc.getIn(['jobs', jobId, 'uses'], true);
+        usesEntries.push({ uses: job.uses, comment: node?.comment ?? '' });
+      }
+      const steps = Array.isArray(job?.steps) ? job.steps : [];
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        if (typeof step?.uses === 'string') {
+          const node = doc.getIn(['jobs', jobId, 'steps', i, 'uses'], true);
+          usesEntries.push({ uses: step.uses, comment: node?.comment ?? '' });
+        }
       }
     }
   }
+
+  const runSteps = Array.isArray(flow?.runs?.steps) ? flow.runs.steps : [];
+  for (let i = 0; i < runSteps.length; i++) {
+    const step = runSteps[i];
+    if (typeof step?.uses === 'string') {
+      const node = doc.getIn(['runs', 'steps', i, 'uses'], true);
+      usesEntries.push({ uses: step.uses, comment: node?.comment ?? '' });
+    }
+  }
+
   return usesEntries;
+}
+
+function findUnpinnedActionReferences(entries) {
+  const unpinned = [];
+  for (const { workflowName, workflowText } of entries) {
+    for (const { uses } of collectExecutableUses(workflowName, workflowText)) {
+      // Local in-repo composite actions and reusable workflows are resolved from the same commit.
+      if (uses.startsWith('./')) continue;
+      const atIndex = uses.lastIndexOf('@');
+      const ref = atIndex > 0 ? uses.slice(atIndex + 1) : '';
+      if (!FULL_SHA.test(ref)) {
+        unpinned.push(`${workflowName}: ${uses}`);
+      }
+    }
+  }
+  return unpinned;
+}
+
+async function loadCompositeActionEntries(dir = actionsDirectory, prefix = '.github/actions/') {
+  const dirents = await readdir(dir, { withFileTypes: true });
+  const entries = [];
+  for (const dirent of dirents.sort((a, b) => a.name.localeCompare(b.name))) {
+    const childUrl = new URL(dirent.isDirectory() ? `${dirent.name}/` : dirent.name, dir);
+    if (dirent.isDirectory()) {
+      entries.push(...await loadCompositeActionEntries(childUrl, `${prefix}${dirent.name}/`));
+    } else if (dirent.name.endsWith('.yml') || dirent.name.endsWith('.yaml')) {
+      entries.push({
+        workflowName: `${prefix}${dirent.name}`,
+        workflowText: await readFile(childUrl, 'utf8'),
+      });
+    }
+  }
+  return entries;
 }
 
 function validateWorkflowRuntimes(workflowEntries, reviewedShaVersions) {
@@ -82,16 +126,19 @@ function validateWorkflowRuntimes(workflowEntries, reviewedShaVersions) {
       if (atIndex <= 0) continue;
       const action = uses.slice(0, atIndex);
       const ref = uses.slice(atIndex + 1);
-      const expectedVersion = node24Actions.get(action);
-      if (!expectedVersion) continue;
-      seen.add(action);
+      const actionRepo = action.split('/').slice(0, 2).join('/');
+      const matchedAction = node24Actions.has(action) ? action : (node24Actions.has(actionRepo) ? actionRepo : null);
+      if (!matchedAction) continue;
+      const expectedVersion = node24Actions.get(matchedAction);
+      seen.add(matchedAction);
 
       const inlineMajor = comment.trim().match(/^(v\d+)(?:\.\d+)*\b/)?.[1];
       let resolvedVersion;
 
       if (FULL_SHA.test(ref)) {
-        const key = `${action}@${ref.toLowerCase()}`;
-        const reviewedMajor = reviewedShaVersions.get(key);
+        const refLower = ref.toLowerCase();
+        const key = `${action}@${refLower}`;
+        const reviewedMajor = reviewedShaVersions.get(key) ?? reviewedShaVersions.get(`${actionRepo}@${refLower}`);
         if (isGhAwLock) {
           assert.ok(
             reviewedMajor,
@@ -113,6 +160,7 @@ function validateWorkflowRuntimes(workflowEntries, reviewedShaVersions) {
               `${workflowName} inline comment # ${inlineMajor} disagrees with reviewed metadata ${reviewedMajor} for ${key}`,
             );
           }
+          // Non-lock workflows rely on the inline version comment, which Renovate updates together with the SHA.
           resolvedVersion = reviewedMajor || inlineMajor || ref;
         }
       } else {
@@ -129,23 +177,24 @@ function validateWorkflowRuntimes(workflowEntries, reviewedShaVersions) {
   return seen;
 }
 
-test('active workflows use Node 24 action runtimes', async () => {
+test('active workflows and composite actions use Node 24 action runtimes', async () => {
   const workflowNames = (await readdir(workflowsDirectory))
     .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
     .sort();
   const reviewedShaVersions = await loadReviewedActionShaVersions();
-  const entries = await Promise.all(
+  const workflowEntries = await Promise.all(
     workflowNames.map(async (workflowName) => ({
       workflowName,
       workflowText: await readFile(new URL(workflowName, workflowsDirectory), 'utf8'),
     })),
   );
+  const compositeEntries = await loadCompositeActionEntries();
 
-  const seen = validateWorkflowRuntimes(entries, reviewedShaVersions);
+  const seen = validateWorkflowRuntimes([...workflowEntries, ...compositeEntries], reviewedShaVersions);
   assert.deepEqual(seen, new Set(node24Actions.keys()));
 });
 
-test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs, and conflicting comments', () => {
+test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs, conflicting comments, and outdated or uncommented cache sub-actions in workflows and composite actions', () => {
   const reviewed = new Map([
     ['pnpm/action-setup@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'v5'],
     ['pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115', 'v6'],
@@ -158,6 +207,36 @@ test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs,
       workflowText: 'jobs:\n  build:\n    steps:\n      - "uses": actions/checkout@v4\n',
     }], reviewed),
     /quoted\.yml must use actions\/checkout@v7/,
+  );
+
+  // Real v5 actions/cache sub-action commit with `# v5` fails in a workflow and in a composite action.
+  assert.throws(
+    () => validateWorkflowRuntimes([{
+      workflowName: 'cache-v5.yml',
+      workflowText: 'jobs:\n  build:\n    steps:\n      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5\n',
+    }], reviewed),
+    /cache-v5\.yml must use actions\/cache\/restore@v6/,
+  );
+  assert.throws(
+    () => validateWorkflowRuntimes([{
+      workflowName: '.github/actions/demo/action.yml',
+      workflowText: [
+        'runs:',
+        '  using: composite',
+        '  steps:',
+        '    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5',
+      ].join('\n'),
+    }], reviewed),
+    /\.github\/actions\/demo\/action\.yml must use actions\/cache\/save@v6/,
+  );
+
+  // A pinned actions/cache sub-action without a version comment fails.
+  assert.throws(
+    () => validateWorkflowRuntimes([{
+      workflowName: 'cache-no-comment.yml',
+      workflowText: 'jobs:\n  build:\n    steps:\n      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9\n',
+    }], reviewed),
+    /cache-no-comment\.yml must use actions\/cache\/restore@v6/,
   );
 
   // Same-file comment cannot certify an unreviewed bare SHA in a .lock.yml.
@@ -190,4 +269,62 @@ test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs,
     }], reviewed),
     /disagrees with reviewed metadata v5/,
   );
+});
+
+test('every workflow and composite action pins external action references to full commit SHAs', async () => {
+  const workflowNames = (await readdir(workflowsDirectory))
+    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    .sort();
+  const workflowEntries = await Promise.all(
+    workflowNames.map(async (workflowName) => ({
+      workflowName: `.github/workflows/${workflowName}`,
+      workflowText: await readFile(new URL(workflowName, workflowsDirectory), 'utf8'),
+    })),
+  );
+  const compositeEntries = await loadCompositeActionEntries();
+  assert.ok(compositeEntries.length > 0, 'expected composite actions under .github/actions/');
+  assert.deepEqual(
+    findUnpinnedActionReferences([...workflowEntries, ...compositeEntries]),
+    [],
+  );
+});
+
+test('unpinned action detector catches tags, branches, short SHAs, and unpinned composite steps while allowing full SHAs and local paths', () => {
+  const violations = findUnpinnedActionReferences([
+    {
+      workflowName: '.github/workflows/sample.yml',
+      workflowText: [
+        'jobs:',
+        '  call:',
+        '    uses: ./.github/workflows/pr-gate.yml',
+        '  remote-call:',
+        '    uses: org/repo/.github/workflows/reusable.yml@v2',
+        '  build:',
+        '    steps:',
+        '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7',
+        '      - uses: ./.github/actions/setup-apt',
+        '      - uses: actions/setup-node@v7',
+        '      - uses: dtolnay/rust-toolchain@stable',
+        '      - uses: actions/cache@55cc8345863c',
+      ].join('\n'),
+    },
+    {
+      workflowName: '.github/actions/demo/action.yml',
+      workflowText: [
+        'runs:',
+        '  using: composite',
+        '  steps:',
+        '    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6',
+        '    - uses: actions/upload-artifact@v7',
+      ].join('\n'),
+    },
+  ]);
+
+  assert.deepEqual(violations, [
+    '.github/workflows/sample.yml: org/repo/.github/workflows/reusable.yml@v2',
+    '.github/workflows/sample.yml: actions/setup-node@v7',
+    '.github/workflows/sample.yml: dtolnay/rust-toolchain@stable',
+    '.github/workflows/sample.yml: actions/cache@55cc8345863c',
+    '.github/actions/demo/action.yml: actions/upload-artifact@v7',
+  ]);
 });
