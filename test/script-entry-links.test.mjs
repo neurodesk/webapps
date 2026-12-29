@@ -58,7 +58,7 @@ test('every script that checks whether it was started directly compares real pat
   const pattern = String.raw`process\.argv\[1\].*import\.meta\.url|import\.meta\.url.*process\.argv\[1\]`;
   // Generated Emscripten loaders match too, with everything on one very long line.
   const options = { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 };
-  const checks = execFileSync('git', ['grep', '-nE', pattern, '--', '*.js', '*.mjs', '*.ts'], options)
+  const checks = execFileSync('git', ['grep', '--no-color', '-nE', pattern, '--', '*.js', '*.mjs', '*.ts'], options)
     .split('\n')
     .filter(line => line && line.length < 500);
   assert.ok(checks.some(line => line.startsWith('scripts/lint.mjs:')), 'the search finds the known checks');
