@@ -30,6 +30,22 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22.22.0
+      - id: yesterday
+        run: echo "date=$(date -u -d yesterday +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ci-usage
+          key: ci-usage-v1-${{ steps.yesterday.outputs.date }}-report
+          restore-keys: ci-usage-v1-${{ steps.yesterday.outputs.date }}-
       - run: node scripts/ci-usage-report.mjs
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_USAGE_DIRECTORY: ${{ runner.temp }}/ci-usage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: ci-usage-${{ steps.yesterday.outputs.date }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-usage
+          retention-days: 30

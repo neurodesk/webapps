@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       releases:
-        description: Space-separated app@VERSION or (pride|signaworks)@vX.Y.Z releases whose verified archives are attached (webapps@VERSION for the desktop suite)
+        description: Space-separated app@VERSION or (pride|signaworks)@vX.Y.Z releases (webapps@VERSION for the desktop suite), or check-only to test validation without publishing
         type: string
         required: true
 
@@ -27,7 +27,31 @@ env:
   ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
+  # Exercise the real dispatch, actor and temporary ref before activating
+  # required checks. This job has no path to the main push or refresh.
+  validate-publisher:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.releases == 'check-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate a formatting-only catalogue commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          sed -i '2s/^/ /' registry/standalone.json
+          git commit --quiet -m "Test standalone catalogue checks" registry/standalone.json
+          source scripts/validate-catalog-commit.sh
+
   compute:
+    if: github.event_name != 'workflow_dispatch' || inputs.releases != 'check-only'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -87,9 +111,10 @@ jobs:
     needs: compute
     if: needs.compute.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 75
     permissions:
       contents: write
+      actions: write
     outputs:
       pushed: ${{ steps.commit.outputs.pushed }}
     steps:
@@ -104,7 +129,7 @@ jobs:
         with:
           name: catalog-update
           path: ${{ runner.temp }}/catalog
-      # No dependencies run in this job; the token is used only for the push itself.
+      # Dependencies run only in the read-only compute and validation jobs.
       - name: Commit the catalog to main
         id: commit
         env:
@@ -140,6 +165,10 @@ jobs:
             fi
             releases=$(node -p "require(process.env.UPDATE).map((entry) => entry.id + ' ' + entry.version).join(', ')")
             git commit --quiet -m "chore(standalone): publish ${releases} downloads" registry/standalone.json registry/scanner-releases.json
+            source scripts/validate-catalog-commit.sh
+            # Assets may have changed during validation. Never edit the candidate.
+            PARTIAL_OK=0 node scripts/verify-catalog-update.mjs "$UPDATE"
+            git diff --exit-code HEAD
             if GIT_CONFIG_COUNT=1 \
               GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL%/}/.extraheader" \
               GIT_CONFIG_VALUE_0="${AUTH_HEADER}" \
@@ -147,6 +176,7 @@ jobs:
               echo "pushed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            cleanup_catalog_ref
             sleep $((attempt * 5))
           done
           echo "could not push the catalog after 5 attempts" >&2

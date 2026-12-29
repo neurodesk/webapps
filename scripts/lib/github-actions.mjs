@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { catalogueSelected, LARGE_RUN_JOBS } from './ci-usage.mjs';
+import { catalogueSelected, LARGE_RUN_JOBS, PLAN_JOBS } from './ci-usage.mjs';
 
 // Read-only GitHub Actions queries through the authenticated `gh` CLI.
 
@@ -16,7 +16,7 @@ async function execGh(args, { signal } = {}) {
 // GitHub answers large job listings with an occasional 502 or drops the
 // connection, which `gh` words in several ways; retry those.
 // Each attempt is one call of `send`.
-const RETRYABLE = /HTTP 5\d\d|timed out|timeout|ECONNRESET|connection reset|stream error|unexpected EOF/;
+const RETRYABLE = /HTTP 5\d\d|timed out|timeout|ECONNRESET|connection reset|stream error|\bEOF\b|broken pipe|TLS handshake/i;
 async function retried(send, args, attempts = 4) {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -63,15 +63,25 @@ export async function listCiRuns(options) {
 // query, so the range is read in two-hour windows.
 // A run as the usage report reads it: pull requests as numbers, the head
 // repository as its full name (scripts/lib/ci-usage.mjs, pullRequestOf).
-const RUN_FIELDS = '{id, name, event, status, conclusion, head_branch, head_sha, created_at, run_started_at, updated_at, pull_requests: [.pull_requests[].number], head_repository: .head_repository.full_name}';
+const RUN_FIELDS = '{id, name, path, event, status, conclusion, run_attempt, head_branch, head_sha, created_at, run_started_at, updated_at, pull_requests: [.pull_requests[].number], head_repository: .head_repository.full_name}';
 
 export async function listAllRuns({ since, until, windowHours = 2 }) {
   const fields = RUN_FIELDS;
   const runs = new Map();
-  for (let from = since.getTime(); from < until.getTime(); from += windowHours * 3600e3) {
-    const to = Math.min(from + windowHours * 3600e3, until.getTime()) - 1000;
+  async function readWindow(from, to) {
     const query = new URLSearchParams({ per_page: '100', created: `${stamp(from)}..${stamp(to)}` });
-    for (const run of await paginated(`repos/${REPOSITORY}/actions/runs?${query}`, `.workflow_runs[] | ${fields} | @json`)) runs.set(run.id, run);
+    const listed = await paginated(`repos/${REPOSITORY}/actions/runs?${query}`, `.workflow_runs[] | ${fields} | @json`);
+    if (listed.length >= 1000) {
+      if (to - from < 1000) throw new Error(`Workflow search saturated at ${stamp(from)}`);
+      const mid = from + Math.floor((to - from) / 2000) * 1000;
+      await readWindow(from, mid);
+      await readWindow(mid + 1000, to);
+      return;
+    }
+    for (const run of listed) runs.set(run.id, run);
+  }
+  for (let from = since.getTime(); from < until.getTime(); from += windowHours * 3600e3) {
+    await readWindow(from, Math.min(from + windowHours * 3600e3, until.getTime()) - 1000);
   }
   return [...runs.values()];
 }
@@ -94,11 +104,16 @@ export async function pullRequestLabels(number) {
 
 // Usually one request. The planner may be on a later page of a partial rerun.
 export async function jobScope(runId) {
+  let metadata = 0;
   for (let page = 1; ; page++) {
     const path = `${jobsPath(runId)}&page=${page}`;
-    const { count, plans } = JSON.parse(await gh(['api', path, '--jq', '{count: .total_count, plans: [.jobs[] | select(.name == "app-plan")]}']));
+    const { count, plans, names } = JSON.parse(await gh(['api', path, '--jq', '{count: .total_count, plans: [.jobs[] | select(.name == "app-plan")], names: [.jobs[].name]}']));
     if (!Number.isSafeInteger(count)) throw new Error('Missing job count');
-    if (plans.length || count >= LARGE_RUN_JOBS || page * 30 >= count) return { count, whole: catalogueSelected(plans), pages: page };
+    metadata += names.filter((name) => PLAN_JOBS.includes(name)).length;
+    const whole = catalogueSelected(plans);
+    if (whole !== undefined || page * 30 >= count) {
+      return { count, whole: whole ?? count - metadata >= LARGE_RUN_JOBS, pages: page };
+    }
   }
 }
 
@@ -118,7 +133,41 @@ export async function jobOutcomes(runId, enough) {
 // The jobs of a run's latest attempt. Pages of 100 jobs can fail with a steady
 // HTTP 502 for some full-catalog runs; pages of 30 do not.
 const jobsPath = (runId, perPage = 30, filter = 'latest') => `repos/${REPOSITORY}/actions/runs/${runId}/jobs?per_page=${perPage}&filter=${filter}`;
-const MEASURE_JOB_FIELDS = '{name, status, conclusion, run_attempt, started_at, completed_at, runner_name, steps: (if .name == "app-plan" then .steps else null end)}';
+const MEASURE_JOB_FIELDS = '{id, name, status, conclusion, run_attempt, created_at, started_at, completed_at, runner_name, steps: (if .name == "app-plan" or .name == "checks / app-plan" then .steps else null end)}';
+
+// Unlike filtered workflow searches, a run's jobs are not limited to 1,000.
+// The same ID can straddle pages. Never certify a partial or changing snapshot.
+class UnstableListing extends Error {}
+
+export async function readJobPages(size, fetchPage, attempts = 1) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await jobSnapshot(size, fetchPage);
+    } catch (error) {
+      if (!(error instanceof UnstableListing) || attempt >= attempts) throw error;
+    }
+  }
+}
+
+async function jobSnapshot(size, fetchPage) {
+  const jobs = new Map();
+  let expected;
+  for (let page = 1; ; page++) {
+    const { total, items } = await fetchPage(page);
+    if (!Number.isSafeInteger(total) || total < 0 || !Array.isArray(items)) throw new Error('Invalid jobs listing');
+    expected ??= total;
+    if (expected !== total) throw new UnstableListing(`Job count changed from ${expected} to ${total}`);
+    const before = jobs.size;
+    for (const job of items) {
+      if (!Number.isSafeInteger(job?.id)) throw new Error('Missing job id');
+      jobs.set(job.id, job);
+    }
+    if (jobs.size === total) return [...jobs.values()];
+    if (items.length < size || jobs.size <= before || jobs.size > total) {
+      throw new UnstableListing(`Received ${jobs.size} distinct jobs of ${total} on page ${page}`);
+    }
+  }
+}
 // Keep matrix names stable across the two workflows for both history reports.
 export async function listCiJobs(runId) {
   const jobs = await paginated(jobsPath(runId), '.jobs[] | @json');
@@ -172,7 +221,7 @@ const MERGED_PULL_REQUESTS = `query($q: String!, $after: String) {
 // failed, every further read rejects without sending, with the reason. The
 // deadline also kills the `gh` processes still running. `requests()` counts
 // the requests sent.
-export function limitedReads({ cap, deadline, timeLimitMinutes }) {
+export function limitedReads({ cap, deadline, timeLimitMinutes, reserve = 0 }) {
   let sent = 0;
   let stop = null;
   const controller = new AbortController();
@@ -181,7 +230,7 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
     controller.abort();
   }, Math.max(0, deadline - Date.now())).unref();
 
-  async function send(args) {
+  async function charge(args) {
     if (!stop && Date.now() >= deadline) stop = `the time limit of ${timeLimitMinutes} minutes was reached`;
     if (!stop && sent >= cap) stop = `the request cap of ${cap} was reached`;
     if (stop) throw new Error(stop);
@@ -191,6 +240,28 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
     } catch (error) {
       throw controller.signal.aborted ? new Error(stop) : error;
     }
+  }
+  // Background collection shares the repository token with production and
+  // PRs. Check the live allowance every 50 calls, once across all readers.
+  let allowance = 0;
+  let checking;
+  async function refreshAllowance() {
+    const left = Number(await charge(['api', 'rate_limit', '--jq', '.resources.core.remaining']));
+    if (!Number.isSafeInteger(left) || left <= reserve) {
+      stop = `preserving ${reserve} API requests for other workflows`;
+      throw new Error(stop);
+    }
+    allowance = Math.min(left - reserve, 50);
+  }
+  async function send(args) {
+    if (reserve) {
+      while (!allowance) {
+        checking ??= refreshAllowance().finally(() => { checking = null; });
+        await checking;
+      }
+      allowance--;
+    }
+    return charge(args);
   }
   // A refused request is likely to be followed by more: after the first, send none.
   async function request(args) {
@@ -205,13 +276,15 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
   // Every item of a listing, `map` applied, one page per request.
   async function pages(path, key, map, sendPage = request) {
     const size = Number(new URLSearchParams(path.split('?')[1]).get('per_page'));
+    const getPage = async (page) => JSON.parse(await sendPage(['api', `${path}&page=${page}`, '--jq', `{total: .total_count, items: [.${key}[] | ${map}]} | @json`]));
+    if (key === 'jobs') return readJobPages(size, getPage, 3);
     const items = [];
     for (let page = 1; ; page += 1) {
-      const { total, items: more } = JSON.parse(await sendPage(['api', `${path}&page=${page}`, '--jq', `{total: .total_count, items: [.${key}[] | ${map}]} | @json`]));
+      const { total, items: more } = await getPage(page);
       if (!Number.isSafeInteger(total) || !Array.isArray(more)) throw new Error(`the API answered ${path} without a listing`);
       items.push(...more);
-      // The API lists at most 1,000 results of one query.
-      if (more.length < size || items.length >= Math.min(total, 1000)) return items;
+      if (items.length >= total) return items;
+      if (more.length < size || items.length >= 1000) throw new Error(`Incomplete workflow search: ${items.length} of ${total} runs`);
     }
   }
 
@@ -235,6 +308,9 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
       try {
         return await pages(jobsPath(runId, 100, 'all'), 'jobs', MEASURE_JOB_FIELDS, send);
       } catch (error) {
+        // An in-flight release can add jobs between pages. Don't suppress
+        // independent listings when that one snapshot remains unstable.
+        if (error instanceof UnstableListing) throw error;
         if (stop || !RETRYABLE.test(error.stderr ?? '')) {
           stop ??= (error.stderr || error.message || String(error)).trim().split('\n')[0];
           throw error;
@@ -255,7 +331,8 @@ export function limitedReads({ cap, deadline, timeLimitMinutes }) {
         if (hasNextPage && (typeof next !== 'string' || !next)) throw new Error('the API announced another page of the pull request search without a cursor');
         found.push(...items);
         // The search finds at most 1,000 results.
-        if (!hasNextPage || found.length >= 1000) break;
+        if (!hasNextPage) break;
+        if (found.length >= 1000) throw new Error('Incomplete merged pull request search at 1,000 results');
         after = next;
       }
       return found.map((pullRequest) => ({

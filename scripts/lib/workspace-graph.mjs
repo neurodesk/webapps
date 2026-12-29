@@ -71,7 +71,8 @@ export function siteJobNames(ci) {
   for (let added = true; added;) {
     added = false;
     for (const [name, job] of Object.entries(jobs)) {
-      if (names.includes(name) || ![job?.needs ?? []].flat().some((need) => names.includes(need))) continue;
+      // The ready check reads results, never the composite build.
+      if (name === 'ready-ci' || names.includes(name) || ![job?.needs ?? []].flat().some((need) => names.includes(need))) continue;
       names.push(name);
       added = true;
     }

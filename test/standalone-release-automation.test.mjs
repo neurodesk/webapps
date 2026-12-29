@@ -590,7 +590,7 @@ test('the catalog workflow computes without write access and publishes without r
   assert.equal(compute.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(compute.steps.some((step) => step.run?.includes('node --test test/standalone.test.mjs')));
   const publish = flow.jobs.publish;
-  assert.deepEqual(publish.permissions, { contents: 'write' });
+  assert.deepEqual(publish.permissions, { contents: 'write', actions: 'write' });
   assert.equal(publish.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(!publish.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'no dependency code runs with the write token');
   assert.ok(publish.steps.some((step) => step.run?.includes('git push --quiet "$remote" HEAD:main')));
@@ -598,6 +598,12 @@ test('the catalog workflow computes without write access and publishes without r
   const verify = commit.indexOf('node scripts/verify-catalog-update.mjs "$UPDATE"');
   assert.ok(verify >= 0 && verify < commit.findIndex((line) => line.startsWith('git commit')), 'every commit attempt first re-reads the releases');
   assert.ok(commit.indexOf('node scripts/apply-catalog-update.mjs "$UPDATE"') < verify);
+  assert.equal(publish.steps.find((step) => step.id === 'commit').env.GH_TOKEN, '${{ github.token }}');
+  const validation = commit.indexOf('source scripts/validate-catalog-commit.sh');
+  assert.ok(validation > commit.findIndex((line) => line.startsWith('git commit')));
+  assert.ok(validation < commit.indexOf('PARTIAL_OK=0 node scripts/verify-catalog-update.mjs "$UPDATE"'));
+  assert.ok(commit.indexOf('git diff --exit-code HEAD') < commit.findIndex((line) => line.includes('HEAD:main')));
+  assert.ok(commit.indexOf('cleanup_catalog_ref') > commit.findIndex((line) => line.includes('HEAD:main')));
   assert.ok(commit.some((line) => line.includes('cp registry/scanner-releases.json "$BASE_SCANNER_PINS"')), 'publish saves base scanner pins for partial-ok rollback');
   assert.ok(commit.some((line) => line.includes('registry/standalone.json registry/scanner-releases.json')), 'publish commits both standalone.json and scanner-releases.json atomically');
   assert.equal(publish.concurrency, undefined);
@@ -1165,6 +1171,7 @@ test('automatic scanner platform discovery, zero-trust publish verification, rec
   assert.equal(dropped[0].entry.id, 'signaworks');
   assert.equal(verified.length, 1);
   assert.equal(verified[0].id, 'n4');
+  await checkUpdateAssets(verified, fetchCliRelease, { pins, catalog, fetchExternalRelease });
   // Re-applying only surviving entries from original pins keeps signaworks at v0.3.3 (no half-updated pins).
   const rollbackCatalog = structuredClone(catalog);
   const rollbackPins = structuredClone(basePins);

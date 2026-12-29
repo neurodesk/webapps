@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { readyPlan, verifyReadyCi } from '../scripts/lib/ready-ci.mjs';
 
 // The ci.yml jobs the CI policy in AGENTS.md needs: the plan, the contract and
 // package tests, the per-app jobs, the composite site build, the five checks of
@@ -194,6 +195,7 @@ function read(path, { run, ran, values, id }) {
   }
   const known = {
     'github.event_name': run.event_name,
+    'github.base_ref': run.base_ref ?? null,
     'github.ref': run.ref,
     'github.event.action': run.event.action ?? null,
     'github.event.pull_request.draft': run.event.pull_request?.draft ?? null,
@@ -446,7 +448,7 @@ const planOutputs = (overrides = {}) => ({
   'composite-site.agent_site_ready': '',
   ...Object.fromEntries(Object.entries(overrides).map(([key, value]) => [key.includes('.') ? key : `app-plan.${key}`, value])),
 });
-const pullRequest = (action, draft) => ({ event_name: 'pull_request', ref: 'refs/pull/1/merge', event: { action, pull_request: { draft } }, inputs: {} });
+const pullRequest = (action, draft) => ({ event_name: 'pull_request', base_ref: 'main', ref: 'refs/pull/1/merge', event: { action, pull_request: { draft } }, inputs: {} });
 const onMain = (event_name) => ({ event_name, ref: 'refs/heads/main', event: {}, inputs: {} });
 const dispatch = (scope, agentic_mode = 'none', ref = 'refs/heads/feature') => ({ event_name: 'workflow_dispatch', ref, event: {}, inputs: { scope, agentic_mode } });
 const noApps = { has_apps: 'false', has_browser_apps: 'false', has_gpu_apps: 'false', has_site: 'false' };
@@ -483,11 +485,11 @@ const EXPECTED_JOB_GRAPH = {
   // A draft runs unit and build tests; its browser tests run on a dispatch, and package-tests skips doc/changeset/easter-egg-only drafts.
   'draft pull request, one GPU app': [...PLAN_RUN, 'app-tests', 'homepage-easter-egg'],
   'draft pull request opened, docs only': [...DRAFT_PLAN_RUN, 'homepage-easter-egg'],
-  'ready pull request, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
-  'ready pull request, whole catalogue': [...PLAN_RUN, 'full-plan', 'app-tests', ...SITE_RUN, 'browser-e2e', 'homepage-easter-egg'],
-  'ready pull request over its budget': ['app-plan', 'full-plan-withheld', 'workspace-contracts', 'package-tests', 'app-tests', 'homepage-easter-egg'],
-  'ready pull request, docs only': [...PLAN_RUN, 'homepage-easter-egg'],
-  'pull request reopened, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg'],
+  'ready pull request, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg', 'ready-ci'],
+  'ready pull request, whole catalogue': [...PLAN_RUN, 'full-plan', 'app-tests', ...SITE_RUN, 'browser-e2e', 'homepage-easter-egg', 'ready-ci'],
+  'ready pull request over its budget': ['app-plan', 'full-plan-withheld', 'workspace-contracts', 'package-tests', 'app-tests', 'homepage-easter-egg', 'ready-ci'],
+  'ready pull request, docs only': [...PLAN_RUN, 'homepage-easter-egg', 'ready-ci'],
+  'pull request reopened, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, 'homepage-easter-egg', 'ready-ci'],
   'pull request converted to draft': [],
   'push, one GPU app': [...PLAN_RUN, ...APP_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
   'push, docs only': [...PLAN_RUN, ...SITE_RUN, ...MAIN_RETENTION, 'homepage-easter-egg'],
@@ -513,4 +515,100 @@ test('every event starts the jobs the job-graph table says, read off ci.yml', as
   }
   for (const [name, expected] of Object.entries(EXPECTED_JOB_GRAPH)) assert.deepEqual(graph[name], sorted(expected), name);
   assert.deepEqual(Object.keys(graph), Object.keys(EXPECTED_JOB_GRAPH));
+});
+
+test('the full planner and actual workflow matrix sizes agree with the ready verifier', async () => {
+  const ci = await loadCi();
+  const outputs = JSON.parse(execFileSync(process.execPath, ['scripts/app-plan.mjs', '--all', '--batch'], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    env: { ...process.env, GITHUB_EVENT_NAME: 'pull_request', CI_DRAFT: 'false', GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
+    stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
+  }));
+  const env = {};
+  const check = ci.jobs['ready-ci'].steps.find((step) => step.run === 'node scripts/verify-ready-ci.mjs');
+  for (const [name, expression] of Object.entries(check.env)) {
+    if (!name.startsWith('PLAN_')) continue;
+    const key = name.slice(5).toLowerCase();
+    assert.equal(expression, '${{ needs.app-plan.outputs.' + key + ' }}');
+    assert.equal(ci.jobs['app-plan'].outputs[key], '${{ steps.plan.outputs.' + key + ' }}');
+    assert.equal(typeof outputs[key], 'string');
+    assert.ok(Buffer.byteLength(name + '=' + outputs[key]) < 128 * 1024, name);
+    env[name] = outputs[key];
+  }
+  const plan = readyPlan(env);
+  assert.equal(plan.all_apps, 'true');
+  const active = startedJobs(ci, pullRequest('ready_for_review', false), planOutputs(outputs));
+  const shards = { include: [{ shard: 1 }, { shard: 2 }] };
+  const jobs = [];
+  for (const [id, job] of Object.entries(ci.jobs)) {
+    if (id === 'ready-ci') continue;
+    if (!active.includes(id)) {
+      jobs.push({ name: id, conclusion: 'skipped' });
+      continue;
+    }
+    const matrix = job.strategy?.matrix;
+    if (!matrix) jobs.push({ name: id, conclusion: 'success' });
+    else {
+      const rows = matrix.shard ?? (id === 'site-webmcp-interaction' ? shards : JSON.parse(outputs[/outputs\.(\w+)/.exec(matrix)[1]])).include;
+      for (const row of rows) jobs.push({ name: `${id} (${row.app ?? row.batch ?? row.shard ?? row})`, conclusion: 'success' });
+    }
+  }
+  verifyReadyCi(plan, JSON.stringify(shards), jobs);
+  assert.throws(() => verifyReadyCi(plan, JSON.stringify(shards), jobs.filter(({ name }) => !name.startsWith('browser-e2e ('))), /browser-e2e/);
+});
+
+test('the ready gates publish required names only for ready PRs and wait for each possible check', async () => {
+  const ci = await loadCi();
+  const quality = parse(await readFile(new URL('../.github/workflows/quality.yml', import.meta.url), 'utf8'));
+  const policy = JSON.parse(await readFile(new URL('../docs/quality/ready-checks.ruleset.json', import.meta.url), 'utf8'));
+  assert.deepEqual(policy.conditions.ref_name, { include: ['refs/heads/main'], exclude: [] });
+  assert.deepEqual(policy.bypass_actors, []);
+  assert.equal(policy.rules[0].type, 'required_status_checks');
+  assert.deepEqual(policy.rules[0].parameters.required_status_checks,
+    ['webapps-ci', 'webapps-quality'].map((context) => ({ context, integration_id: 15368 })));
+  const ready = "github.event_name == 'pull_request' && github.base_ref == 'main' && !github.event.pull_request.draft && github.event.action != 'converted_to_draft'";
+  for (const [name, workflow, excluded] of [
+    ['ci', ci, ['turbo-cache-retention', 'example-cache-retention', 'processing-workflows', 'agent-interactions']],
+    ['quality', quality, ['maintainability', 'mutation-full']],
+  ]) {
+    const id = `ready-${name}`;
+    const gate = workflow.jobs[id];
+    assert.equal(workflow.on.pull_request.paths, undefined);
+    assert.equal(workflow.on.pull_request['paths-ignore'], undefined);
+    assert.equal(gate.name, `\${{ ${ready} && 'webapps-${name}' || '${name}-inactive' }}`);
+    assert.equal(gate.if, `always() && ${ready}`);
+    assert.deepEqual([...gate.needs].sort(), Object.keys(workflow.jobs).filter((job) => job !== id && !excluded.includes(job)).sort());
+    assert.equal(gate['continue-on-error'], undefined);
+    assert.ok(gate.steps.every((step) => !step['continue-on-error']));
+    assert.equal(gate.steps.at(-1).if, 'cancelled()');
+    assert.equal(gate.steps.at(-1).run, 'exit 1');
+    assert.ok(Object.values(workflow.jobs).every((job) => !needsOf(job).includes(id)));
+  }
+  const check = ci.jobs['ready-ci'].steps.find((step) => step.run === 'node scripts/verify-ready-ci.mjs');
+  assert.equal(check.if, undefined);
+  const main = parse(await readFile(new URL('../.github/workflows/main-ci.yml', import.meta.url), 'utf8'));
+  assert.equal(main.jobs.checks.uses, './.github/workflows/ci.yml');
+  for (const permission of ['actions', 'contents']) {
+    assert.equal(ci.jobs['ready-ci'].permissions[permission], 'read');
+    assert.ok(['read', 'write'].includes(main.jobs.checks.permissions[permission]));
+  }
+  assert.ok(!startedJobs(ci, { ...pullRequest('synchronize', false), base_ref: 'stack' }, planOutputs()).includes('ready-ci'));
+  assert.equal(check.env.WEBMCP_SHARDS, '${{ needs.composite-site.outputs.webmcp_shards }}');
+  const qualityGate = quality.jobs['ready-quality'];
+  for (const name of qualityGate.needs) {
+    assert.equal(quality.jobs[name].strategy, undefined);
+    assert.ok(!quality.jobs[name]['continue-on-error']);
+  }
+  assert.deepEqual(qualityGate.permissions, {});
+  const step = qualityGate.steps[0];
+  const run = (results) => execFileSync('bash', ['-eo', 'pipefail', '-c', step.run], {
+    env: { RESULTS: JSON.stringify(results) }, stdio: 'pipe',
+  });
+  const passed = Object.fromEntries(qualityGate.needs.map((job) => [job, { result: 'success' }]));
+  assert.equal(run(passed).toString().trim(), 'true');
+  for (const name of qualityGate.needs) {
+    for (const result of ['failure', 'skipped', 'cancelled', undefined]) {
+      assert.throws(() => run({ ...passed, [name]: result && { result } }));
+    }
+  }
 });

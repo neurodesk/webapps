@@ -27,6 +27,7 @@ const functions = {
   startsWith: (search, item) => text(search).startsWith(text(item)),
   endsWith: (search, item) => text(search).endsWith(text(item)),
   cancelled: () => false,
+  always: () => true,
   fromJSON: JSON.parse,
 };
 const evaluate = (expression, github, inputs = {}, needs = gate(github)) => runInNewContext(expression.replace(/^\$\{\{\s*|\s*\}\}$/g, ''), { github, inputs, needs, ...functions });
@@ -92,7 +93,9 @@ test('ready and updated PRs run deferred native jobs; pushes and dispatches keep
       if (file === 'quality.yml') {
         for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft']) assert.ok(flow.on.pull_request.types.includes(action), `${file} ${action}`);
         for (const draft of [true, false]) {
-          assert.equal(evaluate(job.if, { event_name: 'pull_request', event: { pull_request: { draft } } }), !draft, `${file}: ${id}`);
+          const github = { event_name: 'pull_request', base_ref: 'main', event: { pull_request: { draft } } };
+          assert.equal(evaluate(job.if, github), !draft, `${file}: ${id}`);
+          assert.equal(evaluate(job.if, { ...github, base_ref: 'stack' }), !draft && id !== 'ready-quality', `${file}: ${id} on a stacked PR`);
         }
         continue;
       }
