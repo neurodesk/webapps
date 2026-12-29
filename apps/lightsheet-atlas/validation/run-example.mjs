@@ -4,9 +4,11 @@
 //
 //   node validation/run-example.mjs brainreg-test-brain OUT_DIR   writes the outputs and prints hashes
 import { createHash } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { loadGreedySingleThread } from '@neurodesk/greedy/single';
 import { createNiftiFromData, readNiftiImageData } from '@neurodesk/webapp-components/file-io/nifti';
@@ -75,7 +77,7 @@ export function registeredAtlasVoxels(result) {
   return nifti.subarray(nifti.readFloatLE(108));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [id, out] = process.argv.slice(2);
   const started = Date.now();
   const result = await runExample(id, { onLog: console.log });

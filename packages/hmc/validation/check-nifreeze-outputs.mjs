@@ -2,8 +2,9 @@
 //   node packages/hmc/validation/check-nifreeze-outputs.mjs ROOT OUT trivial|gp
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadHmcNode } from "../src/node.js";
 import { outputNames } from "../src/outputs.js";
@@ -77,7 +78,7 @@ export async function checkNifreezeOutputs(root, out, model) {
   return report.referenceChecks;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [root, out, model] = process.argv.slice(2);
   if (!root || !out || !["trivial", "gp"].includes(model)) throw new Error("Usage: check-nifreeze-outputs.mjs ROOT OUT trivial|gp");
   await checkNifreezeOutputs(root, out, model);

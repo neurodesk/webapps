@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { repoRoot } from './lib/apps-registry.mjs';
 import { readChangedPaths } from './lib/workflow-gate.mjs';
@@ -16,7 +15,7 @@ function argValue(flag) {
   return index >= 0 ? process.argv[index + 1] : '';
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const eventName = process.env.EVENT_NAME || argValue('--event');
   const base = process.env.BASE_SHA || argValue('--base');
   const head = process.env.HEAD_SHA || argValue('--head') || 'HEAD';

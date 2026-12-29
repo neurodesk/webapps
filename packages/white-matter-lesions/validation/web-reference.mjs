@@ -3,6 +3,7 @@
 // SynthStrip graph, folds, pipeline and output writer, with the worker's session options.
 //
 //   node validation/web-reference.mjs INPUT.nii[.gz] OUTPUT_DIR [--folds 1|5] [--cache-dir DIR]
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, join } from 'node:path';
@@ -55,7 +56,7 @@ export async function webReference({ input, output, folds = 1, cacheDir, threads
   return { output, files, ...results.summary, threads: ort.env.wasm.numThreads };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: { folds: { type: 'string' }, 'cache-dir': { type: 'string' } },

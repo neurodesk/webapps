@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { MODEL_ASSETS, downloadModels } from '../src/node.js';
 import { pinnedExample } from './example.mjs';
 
@@ -188,7 +189,7 @@ export async function browserReference({
     await new Promise((resolve) => server.close(resolve));
   }
 }
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const output = process.argv[2] || join(tmpdir(), 'vesselboost-browser-reference');
   await browserReference({ output, cacheDir: process.env.NEURODESK_VESSELBOOST_MODEL_DIR });
 }

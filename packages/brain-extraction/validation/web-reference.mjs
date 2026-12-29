@@ -3,6 +3,7 @@
 // the same graph, pipeline, session options and output writer as apps/brain-extraction/src/synthstrip.js.
 //
 //   node validation/web-reference.mjs INPUT.nii[.gz] OUTPUT_DIR [--no-csf] [--cache-dir DIR]
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, join } from 'node:path';
@@ -37,7 +38,7 @@ export async function webReference({ input, output, cacheDir, noCsf = false }) {
   return { output, files: [names.brain, names.mask], threads: ort.env.wasm.numThreads };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'cache-dir': { type: 'string' }, 'no-csf': { type: 'boolean' } } });
   if (positionals.length !== 2) throw new Error('Usage: web-reference.mjs INPUT OUTPUT_DIR [--no-csf] [--cache-dir DIR]');
   const [input, output] = positionals;

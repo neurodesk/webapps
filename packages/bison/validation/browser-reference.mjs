@@ -9,6 +9,7 @@
 //
 // --check fails unless every file in DIR has the recorded bytes: the web app still writes what the
 // command line is held to. Rerecord after a change to the pipeline, its WebAssembly tools, ONNX Runtime or the model files.
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -35,7 +36,7 @@ export async function measureOutputs(directory) {
   return result;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { values } = parseArgs({ options: { from: { type: 'string' }, out: { type: 'string' }, check: { type: 'boolean' } } });
   if (!values.from) throw new Error('Give --from, the BISON_BROWSER_OUTPUT folder.');
   const reference = {};

@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs';
 import { cp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,6 @@ export async function withoutModels(source, destination) {
   return { removedFiles: removed.size, models: modelAssets.length };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   console.log(await withoutModels(resolve(process.argv[2] || 'packages/desktop/resources'), resolve(process.argv[3] || 'packages/desktop/resources-light')));
 }

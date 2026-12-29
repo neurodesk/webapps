@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { combinedWasmCacheKey, isWasmFresh, STAMP_DIR } from './lib/wasm-build-stamp.mjs';
 
@@ -31,7 +30,7 @@ function parseOnlyArg(argv) {
   return value;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const builds = selectWasmBuilds(parseOnlyArg(process.argv));
   if (process.argv.includes('--check-complete')) {
     const missing = [];
