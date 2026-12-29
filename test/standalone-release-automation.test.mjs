@@ -590,7 +590,7 @@ test('the catalog workflow computes without write access and publishes without r
   assert.equal(compute.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(compute.steps.some((step) => step.run?.includes('node --test test/standalone.test.mjs')));
   const publish = flow.jobs.publish;
-  assert.deepEqual(publish.permissions, { contents: 'write', actions: 'write' });
+  assert.deepEqual(publish.permissions, { contents: 'write', actions: 'read' });
   assert.equal(publish.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(!publish.steps.some((step) => step.uses?.startsWith('pnpm/') || /\b(pnpm|npm) (install|ci)\b/.test(step.run || '')), 'no dependency code runs with the write token');
   assert.ok(publish.steps.some((step) => step.run?.includes('git push --quiet "$remote" HEAD:main')));

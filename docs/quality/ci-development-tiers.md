@@ -537,21 +537,36 @@ the check. `webapps-quality` requires all three fast checks and the mutation
 suite. Retry an infrastructure failure on the same head with the failed
 jobs. A source fix goes through draft again. The merge queue remains off.
 
-The automated standalone publisher stages its verified JSON update under
-`automation/catalog-<sha>`. It dispatches read-only checks on that exact
-commit. Only the bot on that ref can supply the required names. The checks
-restrict the diff to the two catalogue files, verify the parent on main and
-run the standalone tests. The publisher checks the run ID and head,
-rechecks release assets, advances main by fast-forward and removes its
-temporary ref. A race starts validation again on the updated base.
-After a failed dispatch or a timeout, rerun the failed publisher job.
+The standalone publisher uses the [upstream sync App](../architecture/upstream-sync.md#github-app)
+with only repository contents access to create `automation/catalog-<sha>`.
+This push triggers read-only checks on that commit. GitHub
+[excludes manual workflow dispatches from required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+Only the App creating the SHA-named branch can supply these check names in
+`catalog-validation.yml`. The checks restrict the diff to the two catalogue
+files, verify the parent on main and run the standalone tests.
+
+The publisher checks the push event, actor, branch, commit and run ID, then
+rechecks release assets. It uses the workflow token to fast-forward main and
+remove the temporary ref without starting more workflows. A race starts
+validation again on the updated base.
+After a failed validation or a timeout, rerun the failed publisher job.
 It verifies the assets again and builds a fresh candidate from main.
+This also renews the App token if a push race outlasts its one-hour lifetime.
 
 Activate the ruleset after the checks have passed on a ready PR and the
-publisher workflow is on main. First dispatch `standalone-catalog.yml` on
-main with `releases=check-only`. Confirm both check names pass on the
-temporary commit and that the branch disappears. This manual check never
-publishes or refreshes a site. Keep the ruleset separate from others, with
+publisher workflow is on main. Rehearse the rule first.
+
+1. Create a disposable `ci/verify-catalog-<main SHA>` branch at the current
+   full main SHA. Apply a temporary copy of the ruleset only to that branch.
+2. Dispatch `standalone-catalog.yml` on main with `releases=check-only` and
+   `verify_rules=true`. The workflow token must fail to push an unchecked
+   formatting change to the test branch. After both checks pass on the App
+   push, the workflow removes the staging ref and fast-forwards the test
+   branch to the same commit. Neither action publishes a release.
+3. Confirm the result, then remove the temporary rule and test branch.
+   With `verify_rules` off, `check-only` exercises just the staging path.
+
+Keep the main ruleset separate from others, with
 no bypass actors. If rollback is needed, disable just this ruleset before
 reverting the workflow changes.
 

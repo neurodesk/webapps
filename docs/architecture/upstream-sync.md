@@ -57,6 +57,11 @@ The `standalone-links` workflow uses the same App to open its
 `bot/repin-neurocontainers` pull request when Neurocontainers deletes a pinned
 `.simg` (`scripts/repin-neurocontainers.mjs`).
 
+The [standalone publisher](../quality/ci-development-tiers.md#required-checks-on-main)
+uses a contents-only installation token to push a temporary catalogue branch.
+The App has no bypass on main. After rotating its credentials, run the
+publisher's `check-only` verification as well as the upstream sync check.
+
 To rotate the key, generate a new one on the App's page, run the `gh secret set`
 command again, and delete the old key there.
 

@@ -1,22 +1,17 @@
 name: catalog-validation
 
-# The release publisher stages a generated catalogue commit before advancing
-# main. These are real checks on that SHA. A manual dispatch on a PR branch
-# must never supply either required check, even as a skipped job.
+# Only a push by the publisher's App to a new, SHA-named branch can
+# provide the required checks. workflow_dispatch checks don't satisfy rulesets.
 on:
-  workflow_dispatch:
-    inputs:
-      candidate:
-        description: Exact verified catalogue commit
-        required: true
-        type: string
+  push:
+    branches: ['automation/catalog-*']
 
 permissions:
   contents: read
 
 jobs:
   scope:
-    name: ${{ github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/automation/catalog-') && 'webapps-quality' || 'catalog-scope' }}
+    name: ${{ github.actor == 'neurodesk-webapps-upstream-sync[bot]' && github.event.created && github.ref_name == format('automation/catalog-{0}', github.sha) && 'webapps-quality' || 'catalog-scope' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,9 +22,11 @@ jobs:
       - name: Require a catalogue-only child of main
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE: ${{ inputs.candidate }}
+          CANDIDATE: ${{ github.event.after }}
+          CREATED: ${{ github.event.created }}
         run: |
-          test "$GITHUB_ACTOR" = 'github-actions[bot]'
+          test "$GITHUB_ACTOR" = 'neurodesk-webapps-upstream-sync[bot]'
+          test "$CREATED" = true
           test "$GITHUB_SHA" = "$CANDIDATE"
           test "$GITHUB_REF_NAME" = "automation/catalog-$GITHUB_SHA"
           parent=$(git rev-parse HEAD^)
@@ -43,7 +40,7 @@ jobs:
           test -z "$(git diff --summary HEAD^ HEAD)"
 
   catalog:
-    name: ${{ github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/automation/catalog-') && 'webapps-ci' || 'catalog-tests' }}
+    name: ${{ github.actor == 'neurodesk-webapps-upstream-sync[bot]' && github.event.created && github.ref_name == format('automation/catalog-{0}', github.sha) && 'webapps-ci' || 'catalog-tests' }}
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 10

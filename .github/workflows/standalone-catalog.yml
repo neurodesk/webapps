@@ -19,6 +19,10 @@ on:
         description: Space-separated app@VERSION or (pride|signaworks)@vX.Y.Z releases (webapps@VERSION for the desktop suite), or check-only to test validation without publishing
         type: string
         required: true
+      verify_rules:
+        description: With check-only, test the rules on a prepared ci/verify-catalog-<main SHA> branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +31,7 @@ env:
   ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
-  # Exercise the real dispatch, actor and temporary ref before activating
+  # Exercise the real push, actor and temporary ref before activating
   # required checks. This job has no path to the main push or refresh.
   validate-publisher:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.releases == 'check-only'
@@ -35,15 +39,24 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: write
-      actions: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - id: stage
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.UPSTREAM_SYNC_CLIENT_ID }}
+          private-key: ${{ secrets.UPSTREAM_SYNC_PRIVATE_KEY }}
+          permission-contents: write
       - name: Validate a formatting-only catalogue commit
         env:
           GH_TOKEN: ${{ github.token }}
+          CATALOG_STAGE_TOKEN: ${{ steps.stage.outputs.token }}
+          VERIFY_RULES: ${{ inputs.verify_rules }}
         run: |
+          export -n CATALOG_STAGE_TOKEN
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           sed -i '2s/^/ /' registry/standalone.json
@@ -114,7 +127,7 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: write
-      actions: write
+      actions: read
     outputs:
       pushed: ${{ steps.commit.outputs.pushed }}
     steps:
@@ -129,17 +142,29 @@ jobs:
         with:
           name: catalog-update
           path: ${{ runner.temp }}/catalog
+      # Only the temporary ref needs to trigger another workflow. The main
+      # push and branch cleanup keep using GITHUB_TOKEN to avoid recursion.
+      - id: stage
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.UPSTREAM_SYNC_CLIENT_ID }}
+          private-key: ${{ secrets.UPSTREAM_SYNC_PRIVATE_KEY }}
+          permission-contents: write
       # Dependencies run only in the read-only compute and validation jobs.
       - name: Commit the catalog to main
         id: commit
         env:
           GH_TOKEN: ${{ github.token }}
+          CATALOG_STAGE_TOKEN: ${{ steps.stage.outputs.token }}
           UPDATE: ${{ runner.temp }}/catalog/update.json
           BASE_CATALOG: ${{ runner.temp }}/base-standalone.json
           BASE_SCANNER_PINS: ${{ runner.temp }}/base-scanner-releases.json
           SCANNER_VERIFY_CACHE: ${{ runner.temp }}/scanner-verify-cache.json
           PARTIAL_OK: ${{ (github.event_name == 'repository_dispatch' || github.event_name == 'schedule') && '1' || '0' }}
         run: |
+          # Keep the App credential out of helper processes. Only the temporary
+          # branch push in validate-catalog-commit.sh receives it as GH_TOKEN.
+          export -n CATALOG_STAGE_TOKEN
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           remote="${GITHUB_SERVER_URL%/}/${GITHUB_REPOSITORY}.git"
