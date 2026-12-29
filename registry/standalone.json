@@ -4788,42 +4788,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-linux-x64.tar.gz",
-          "sha256": "d1f0cc8103e9eb29db0fa1f35ce0ba87a1f37343609abac929c2f054e9fb144e",
-          "bytes": 58927564,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261229",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-linux-x64.tar.gz",
+          "sha256": "d6ac0c34834773ea93623e6e4e5f299204f9c9524f90efdb1d1066e6b82f2831",
+          "bytes": 58952135,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainchop-0.2.20261219-linux-x64.tar.gz\n./brainchop-0.2.20261219-linux-x64/brainchop t1.nii.gz results",
+          "command": "tar -xzf brainchop-0.2.20261229-linux-x64.tar.gz\n./brainchop-0.2.20261229-linux-x64/brainchop t1.nii.gz results",
           "scanner": {
             "displayName": "Brainchop",
-            "descriptorSha256": "230071b261484c8d5acfc87c89c4fa3976a2aa45d71ce55dc19aff8c0d7df4ca"
+            "descriptorSha256": "4be1f6c642b5ca97077d9b5ec04701bd3a36ef101f096bf39c64d39ad5f72d09"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-macos-arm64.pkg",
-          "sha256": "3a08125805a8538022ab05d91270e2c8b0b50ba4e5b894fd130434371f5f560a",
-          "bytes": 52688857,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261229",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-macos-arm64.pkg",
+          "sha256": "434097affc64f91dbd0aa18e57d77a4f2e6d5fd80b2828e6bb4bd87dfa34dcf0",
+          "bytes": 52708001,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brainchop-0.2.20261219-macos-arm64.pkg -target /\nbrainchop self-check\nbrainchop t1.nii.gz results"
+          "command": "sudo installer -pkg brainchop-0.2.20261229-macos-arm64.pkg -target /\nbrainchop self-check\nbrainchop t1.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-windows-x64.zip",
-          "sha256": "fdb5e8269ef8534e593bc0281050ec102267a99d07c22f2077d2f089868dfd83",
-          "bytes": 49784835,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261219/brainchop-0.2.20261219-windows-x64.zip.validation.txt",
+          "version": "0.2.20261229",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-windows-x64.zip",
+          "sha256": "193060eb0adcce4973be41bc3a3762f4b7913da8c161bb4a845e2b83fa3bb170",
+          "bytes": 49809621,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainchop-0.2.20261219-windows-x64.zip -DestinationPath .\n.\\brainchop-0.2.20261219-windows-x64\\brainchop.exe t1.nii.gz results",
+          "command": "Expand-Archive -Path .\\brainchop-0.2.20261229-windows-x64.zip -DestinationPath .\n.\\brainchop-0.2.20261229-windows-x64\\brainchop.exe t1.nii.gz results",
           "scanner": {
             "displayName": "Brainchop",
-            "descriptorSha256": "3821d8a8031ab7b0e16eb824d60902b60dfe6205000289a7fcaf6fdb9873507e"
+            "descriptorSha256": "d04e7a1870e080c893820840f0b78457ace1a8978a35f132f6a10c5353594c18"
           }
         }
       ],
