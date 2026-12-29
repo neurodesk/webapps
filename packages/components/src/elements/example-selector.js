@@ -26,14 +26,16 @@ export function defineExampleSelector(view = globalThis.window) {
     #active = null;
     #picks = 0;
     #fileActions = true;
+    #showLoaded = false;
     #rotationIndex = new Map();
+    #loadedLabel = null;
 
     static get observedAttributes() {
       return ['disabled'];
     }
 
     connectedCallback() {
-      upgradeProperties(this, ['examples', 'onLoad', 'onStatus', 'scope', 'fileActions', 'disabled']);
+      upgradeProperties(this, ['examples', 'onLoad', 'onStatus', 'scope', 'fileActions', 'showLoaded', 'disabled']);
       this.#initialize();
       this.#bindScope();
       bindPageDrop(this.ownerDocument);
@@ -41,8 +43,9 @@ export function defineExampleSelector(view = globalThis.window) {
 
     disconnectedCallback() {
       this.#unbindScope();
+      if (this.#showLoaded) this.#picks += 1;
       queueMicrotask(() => {
-        if (!this.isConnected) this.cancel();
+        if (!this.isConnected && (!this.#showLoaded || this.#active)) this.cancel();
       });
     }
 
@@ -54,6 +57,7 @@ export function defineExampleSelector(view = globalThis.window) {
     get examples() { return this.#examples; }
     set examples(value) {
       this.cancel();
+      this.#loadedLabel = null;
       this.#examples = exampleMenuOrder(value);
       this.#rotationIndex.clear();
       if (this.#select) {
@@ -80,6 +84,17 @@ export function defineExampleSelector(view = globalThis.window) {
       this.#fileActions = value !== false;
       if (!this.#select) return;
       this.#renderOptions();
+    }
+
+    // Opt-in: show the loaded example's label in the closed menu until cleared
+    // or replaced. Apps that opt in must reset or cancel on every clear/replace.
+    get showLoaded() { return this.#showLoaded; }
+    set showLoaded(value) {
+      const next = Boolean(value);
+      if (next === this.#showLoaded) return;
+      this.#showLoaded = next;
+      if (!this.#showLoaded) this.#loadedLabel = null;
+      if (this.#select) this.#syncPrompt();
     }
 
     get disabled() { return this.hasAttribute('disabled'); }
@@ -158,14 +173,30 @@ export function defineExampleSelector(view = globalThis.window) {
       return node;
     }
 
+    #promptText() {
+      if (this.#examples.length === 0) return 'Load data…';
+      return this.#fileActions ? 'Load data or example…' : 'Choose an example…';
+    }
+
+    #syncPrompt() {
+      const first = this.#select?.options[0];
+      if (!first) return;
+      const label = this.#showLoaded ? this.#loadedLabel : null;
+      first.textContent = label ?? this.#promptText();
+      // Hide the placeholder row from the open menu while it mirrors the loaded
+      // example so the menu does not list that example twice.
+      first.hidden = Boolean(label);
+    }
+
     #renderOptions() {
       this.#releaseInput();
       const uploadOnly = this.#examples.length === 0;
       this.toggleAttribute('data-upload-only', uploadOnly);
       this.hidden = uploadOnly && !this.#fileActions;
-      const prompt = this.#fileActions ? 'Load data or example…' : 'Choose an example…';
-      this.#select.replaceChildren(this.#option(uploadOnly ? 'Load data…' : prompt));
+      const label = this.#showLoaded ? this.#loadedLabel : null;
+      this.#select.replaceChildren(this.#option(label ?? this.#promptText()));
       for (const example of this.#examples) this.#select.append(this.#option(example.label, example.id));
+      if (this.#showLoaded) this.#syncPrompt();
       this.#renderActions();
     }
 
@@ -277,6 +308,12 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #inputReport = event => {
       if (event.target === this.#actionsFor && event.detail?.cancelPending === true) this.#picks += 1;
+      if (!this.#showLoaded || this.#active) return;
+      const files = event.detail?.files;
+      const empty = Array.isArray(files)
+        ? files.length === 0
+        : typeof files === 'object' && files !== null && typeof files[Symbol.iterator] === 'function' && [...files].length === 0;
+      if (empty) this.#forgetLoaded();
     };
 
     #replaced = event => {
@@ -311,6 +348,12 @@ export function defineExampleSelector(view = globalThis.window) {
       this.setAttribute('aria-busy', String(this.#active !== null));
     }
 
+    #forgetLoaded() {
+      if (this.#loadedLabel === null) return;
+      this.#loadedLabel = null;
+      this.#syncPrompt();
+    }
+
     /** Forget the loaded example because the user replaced its images another way. */
     reset() {
       this.#picks += 1;
@@ -319,6 +362,11 @@ export function defineExampleSelector(view = globalThis.window) {
         return;
       }
       if (!this.#select) return;
+      if (this.#showLoaded) {
+        this.#loadedLabel = null;
+        this.#select.value = '';
+        this.#syncPrompt();
+      }
       delete this.dataset.exampleId;
       this.dataset.exampleState = 'idle';
       this.#message.textContent = '';
@@ -327,10 +375,14 @@ export function defineExampleSelector(view = globalThis.window) {
 
     cancel() {
       this.#picks += 1;
-      if (!this.#active) return;
+      if (!this.#active) {
+        if (this.#showLoaded) this.#forgetLoaded();
+        return;
+      }
       const job = this.#active;
       this.#active = null;
       job.abort();
+      if (this.#showLoaded) this.#forgetLoaded();
       this.#select.value = '';
       delete this.dataset.exampleId;
       this.#refresh();
@@ -346,6 +398,7 @@ export function defineExampleSelector(view = globalThis.window) {
         : selection;
       if (!example || example.rotation) {
         this.cancel();
+        if (this.#showLoaded) this.#forgetLoaded();
         this.#select.value = '';
         delete this.dataset.exampleId;
         this.#describe(null);
@@ -355,6 +408,7 @@ export function defineExampleSelector(view = globalThis.window) {
       this.cancel();
       const controller = new AbortController();
       this.#active = controller;
+      if (this.#showLoaded) this.#forgetLoaded();
       delete this.dataset.exampleId;
       this.#describe(null);
       const assertCurrent = () => {
@@ -417,6 +471,10 @@ export function defineExampleSelector(view = globalThis.window) {
         });
         assertCurrent();
         if (selection.rotation) this.#rotationIndex.set(selection.id, index + 1);
+        if (this.#showLoaded) {
+          this.#loadedLabel = example.label;
+          this.#syncPrompt();
+        }
         this.dataset.exampleId = example.id;
         this.#describe(example);
         this.#status('ready', message, false, { exampleId: example.id, description: example.description, expectedResult: example.expectedResult }, inlineMessage);
@@ -436,7 +494,7 @@ export function defineExampleSelector(view = globalThis.window) {
   }, view);
 }
 
-export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true, footerStatus = false }, doc = globalThis.document) {
+export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true, footerStatus = false, showLoaded = false }, doc = globalThis.document) {
   defineExampleSelector(doc.defaultView);
   const element = doc.createElement('nd-example-selector');
   element.toggleAttribute('footer-status', footerStatus);
@@ -445,5 +503,6 @@ export function createExampleSelector({ examples, onLoad, onStatus = () => {}, s
   element.onStatus = onStatus;
   element.scope = scope;
   element.fileActions = fileActions;
+  element.showLoaded = showLoaded;
   return element;
 }

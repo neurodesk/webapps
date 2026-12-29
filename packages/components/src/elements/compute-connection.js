@@ -56,6 +56,11 @@ export function defineComputeConnection(view = globalThis.window) {
     #info = null;
     #state = 'idle';
     #controller = null;
+    #detectController = null;
+    #detectGeneration = 0;
+    #userTouched = false;
+    #connectionStarted = false;
+    #restoredAddress = false;
     #createClient = createComputeClient;
     #autodetect = true;
     #fetch = null;
@@ -64,6 +69,10 @@ export function defineComputeConnection(view = globalThis.window) {
     connectedCallback() {
       upgradeProperties(this, ['disabled']);
       this.#initialize();
+      this.#address.addEventListener('input', this.#onUserInput);
+      this.#address.addEventListener('change', this.#onUserInput);
+      this.#token.addEventListener('input', this.#onUserInput);
+      this.#token.addEventListener('change', this.#onUserInput);
       this.#connect.addEventListener('click', this.#onConnect);
       this.#disconnect.addEventListener('click', this.#onDisconnect);
       this.#setup.addEventListener('click', this.#onSetup);
@@ -72,9 +81,14 @@ export function defineComputeConnection(view = globalThis.window) {
     }
 
     disconnectedCallback() {
+      this.#address?.removeEventListener('input', this.#onUserInput);
+      this.#address?.removeEventListener('change', this.#onUserInput);
+      this.#token?.removeEventListener('input', this.#onUserInput);
+      this.#token?.removeEventListener('change', this.#onUserInput);
       this.#connect?.removeEventListener('click', this.#onConnect);
       this.#disconnect?.removeEventListener('click', this.#onDisconnect);
       this.#setup?.removeEventListener('click', this.#onSetup);
+      this.#cancelDetect();
       this.#controller?.abort();
     }
 
@@ -126,6 +140,8 @@ export function defineComputeConnection(view = globalThis.window) {
 
     set address(value) {
       this.#initialize();
+      this.#userTouched = true;
+      this.#cancelDetect();
       this.#address.value = value ?? '';
     }
 
@@ -136,6 +152,8 @@ export function defineComputeConnection(view = globalThis.window) {
 
     set token(value) {
       this.#initialize();
+      this.#userTouched = true;
+      this.#cancelDetect();
       this.#token.value = value ?? '';
     }
 
@@ -154,14 +172,37 @@ export function defineComputeConnection(view = globalThis.window) {
       return this.#message;
     }
 
+    #cancelDetect() {
+      this.#detectGeneration += 1;
+      this.#detectController?.abort();
+      this.#detectController = null;
+    }
+
+    #canAdoptDetected() {
+      return this.#autodetect
+        && this.isConnected
+        && this.#state === 'idle'
+        && !this.#userTouched
+        && !this.#connectionStarted
+        && !this.#restoredAddress
+        && !this.#address?.value
+        && !this.#token?.value;
+    }
+
     /** Probe the page's own origin; adopt it when a compute server answers. */
     async detect() {
-      if (!this.#autodetect) return false;
+      this.#initialize();
+      if (!this.#canAdoptDetected()) return false;
       const origin = this.ownerDocument.defaultView?.location?.origin;
-      if (!origin || !/^https?:/.test(origin) || this.#address.value) return false;
+      if (!origin || !/^https?:/.test(origin)) return false;
+      this.#cancelDetect();
+      const generation = this.#detectGeneration;
+      const controller = new AbortController();
+      this.#detectController = controller;
       try {
         const client = this.#createClient({ baseUrl: origin, fetch: this.#fetch || undefined });
-        const info = await client.info();
+        const info = await client.info({ signal: controller.signal });
+        if (controller.signal.aborted || generation !== this.#detectGeneration || !this.#canAdoptDetected()) return false;
         if (info?.service !== 'neurodesk-compute') return false;
         this.#address.value = origin;
         this.#persist();
@@ -170,11 +211,15 @@ export function defineComputeConnection(view = globalThis.window) {
         return true;
       } catch {
         return false;
+      } finally {
+        if (this.#detectController === controller) this.#detectController = null;
       }
     }
 
     async connect() {
       this.#initialize();
+      this.#connectionStarted = true;
+      this.#cancelDetect();
       this.#controller?.abort();
       const controller = new AbortController();
       this.#controller = controller;
@@ -230,6 +275,7 @@ export function defineComputeConnection(view = globalThis.window) {
         const allow = await this.#beforeDisconnect();
         if (allow === false) return false;
       }
+      this.#cancelDetect();
       this.#controller?.abort();
       const client = this.#client;
       if (client) this.#session(client.baseUrl, '');
@@ -317,7 +363,11 @@ export function defineComputeConnection(view = globalThis.window) {
       const key = this.getAttribute('storage-key') || 'nd-compute-connection';
       try {
         const saved = storage ? JSON.parse(storage.getItem(key) || 'null') : null;
-        if (saved?.address) this.#address.value = saved.address;
+        if (saved?.address) {
+          this.#restoredAddress = true;
+          this.#cancelDetect();
+          this.#address.value = saved.address;
+        }
         this.#persist();
       } catch {
         storage?.removeItem(key);
@@ -496,6 +546,11 @@ export function defineComputeConnection(view = globalThis.window) {
       });
     }
 
+    #onUserInput = () => {
+      this.#userTouched = true;
+      this.#cancelDetect();
+    };
+
     #onConnect = () => {
       void this.connect();
     };
@@ -511,6 +566,20 @@ export function defineComputeConnection(view = globalThis.window) {
       this.ownerDocument.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
     };
   }, view);
+}
+
+/** Whether this page is served by a neurodesk-compute server (marked by the packager, or at the origin root via `--www`). */
+export function isServedByComputeServer(doc = globalThis.document) {
+  if (!doc) return false;
+  if (doc.querySelector?.('meta[name="neurodesk-compute"]')) return true;
+  const href = doc.defaultView?.location?.href;
+  if (!href) return false;
+  try {
+    const url = new URL('.', href);
+    return /^https?:$/.test(url.protocol) && url.pathname === '/';
+  } catch {
+    return false;
+  }
 }
 
 export function createComputeConnection(config = {}, doc = globalThis.document) {

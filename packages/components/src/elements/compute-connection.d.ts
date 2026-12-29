@@ -38,5 +38,6 @@ export interface ComputeConnectionElement extends HTMLElement {
   setDisabled(value: boolean): void;
 }
 
+export function isServedByComputeServer(doc?: Document): boolean;
 export function defineComputeConnection(view?: Window): CustomElementConstructor;
 export function createComputeConnection(config?: ComputeConnectionConfig, doc?: Document): ComputeConnectionElement;
