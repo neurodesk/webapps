@@ -1,0 +1,160 @@
+{
+  "recordedUtc": "2026-12-29T21:30:05.272Z",
+  "relion": "RELION version: 5.1.1",
+  "engine": "relion_pipeliner --addJobFromStar / --RunJobs (PipeLine::runJob)",
+  "slurmJob": 119,
+  "gpu": "GRID A100X-20C",
+  "profile": {
+    "cpus": 9,
+    "gpus": 1
+  },
+  "sifSha256": "998e9e1113bf6bf9aa0e62f2a514203a8036cf747a5eec0dc4142d082cadc7a4",
+  "tutorialCommit": "607388b20e8c7e0000ec8498d19ac7e3c35d6472",
+  "tutorialManifestSha256": "123d411889e6259ec176942ada14c49b0bd43fddd371b944a76e5aed888367da",
+  "frontEnd": [
+    {
+      "movies": 24,
+      "micrographs": 24,
+      "ctfMicrographs": 24,
+      "extracted": 5740
+    },
+    {
+      "movies": 24,
+      "micrographs": 24,
+      "ctfMicrographs": 24,
+      "extracted": 5741
+    }
+  ],
+  "tolerances": {
+    "movies": 0,
+    "micrographs": 0,
+    "ctfMicrographs": 0,
+    "extracted": 29,
+    "resolutionAngstrom": 0.23
+  },
+  "reconstruction": {
+    "rankerThreshold": 0.25,
+    "rankerParticles": 3249,
+    "initialSpreadRatio": 0.48363651321610807,
+    "refinedSpreadRatio": 0.4728300301463701,
+    "finalResolution": 7.08,
+    "samplingLimited": true,
+    "randomised": 0.013884,
+    "lastShellFsc": 0.633622
+  },
+  "jobs": [
+    {
+      "command": "import",
+      "directory": "Import/job001",
+      "mpiRanks": 1,
+      "threads": 1,
+      "gpus": 0,
+      "lines": [
+        "relion_import  --do_movies  --optics_group_name \"opticsGroup1\" --angpix 0.885 --kV 200 --Cs 1.4 --Q0 0.1 --beamtilt_x 0 --beamtilt_y 0 --i \"Import/job001/data/*.tiff\" --odir Import/job001/ --ofile movies.star  --pipeline_control Import/job001/"
+      ]
+    },
+    {
+      "command": "motioncorr",
+      "directory": "MotionCorr/job002",
+      "mpiRanks": 2,
+      "threads": 4,
+      "gpus": 0,
+      "lines": [
+        "`which relion_run_motioncorr_mpi` --i Import/job001/movies.star --o MotionCorr/job002/ --first_frame_sum 1 --last_frame_sum -1 --use_own  --j 4 --float16 --bin_factor 1 --bfactor 150 --dose_per_frame 1.277 --preexposure 0 --patch_x 5 --patch_y 5 --eer_grouping 32 --gainref /data/examples/relion-tutorial/Movies/gain.mrc --gain_rot 0 --gain_flip 0 --dose_weighting  --grouping_for_ps 3   --pipeline_control MotionCorr/job002/"
+      ]
+    },
+    {
+      "command": "ctffind",
+      "directory": "CtfFind/job003",
+      "mpiRanks": 9,
+      "threads": 1,
+      "gpus": 0,
+      "lines": [
+        "`which relion_run_ctffind_mpi` --i MotionCorr/job002/corrected_micrographs.star --o CtfFind/job003/ --Box 512 --ResMin 30 --ResMax 5 --dFMin 5000 --dFMax 50000 --FStep 500 --dAst 100 --ctffind_exe /opt/ctffind-4.1.14/bin/ctffind --ctfWin -1 --is_ctffind4  --fast_search  --use_given_ps   --pipeline_control CtfFind/job003/"
+      ]
+    },
+    {
+      "command": "autopick",
+      "directory": "AutoPick/job004",
+      "mpiRanks": 9,
+      "threads": 1,
+      "gpus": 0,
+      "lines": [
+        "`which relion_autopick_mpi` --fn_topaz_exe relion_python_topaz --i CtfFind/job003/micrographs_ctf.star --odir AutoPick/job004/ --pickname autopick --LoG  --LoG_diam_min 150 --LoG_diam_max 180 --shrink 0 --lowpass 20 --LoG_adjust_threshold 0 --LoG_upper_threshold 5  --pipeline_control AutoPick/job004/"
+      ]
+    },
+    {
+      "command": "extract",
+      "directory": "Extract/job005",
+      "mpiRanks": 9,
+      "threads": 1,
+      "gpus": 0,
+      "lines": [
+        "`which relion_preprocess_mpi` --i CtfFind/job003/micrographs_ctf.star --coord_list AutoPick/job004/autopick.star --part_star Extract/job005/particles.star --part_dir Extract/job005/ --extract --extract_size 256 --float16  --scale 64 --norm --bg_radius 24 --white_dust -1 --black_dust -1 --invert_contrast   --pipeline_control Extract/job005/"
+      ]
+    },
+    {
+      "command": "class2d",
+      "directory": "Class2D/job006",
+      "mpiRanks": 1,
+      "threads": 9,
+      "gpus": 1,
+      "lines": [
+        "`which relion_refine` --o Class2D/job006/run --grad --class_inactivity_threshold 0.1 --grad_write_iter 10 --iter 200 --i Extract/job005/particles.star --dont_combine_weights_via_disc --pool 3 --pad 2  --ctf  --tau2_fudge 2 --particle_diameter 200 --K 50 --flatten_solvent  --zero_mask  --center_classes  --oversampling 1 --psi_step 12 --offset_range 5 --offset_step 2 --norm --scale  --j 9 --gpu \"\"  --pipeline_control Class2D/job006/"
+      ]
+    },
+    {
+      "command": "select",
+      "directory": "Select/job007",
+      "mpiRanks": 1,
+      "threads": 1,
+      "gpus": 0,
+      "lines": [
+        "`which relion_class_ranker` --opt Class2D/job006/run_it200_optimiser.star --o Select/job007/ --fn_sel_parts particles.star --fn_sel_classavgs class_averages.star --fn_root rank --do_granularity_features  --auto_select  --min_score 0.25  --pipeline_control Select/job007/"
+      ]
+    },
+    {
+      "command": "initialmodel",
+      "directory": "InitialModel/job008",
+      "mpiRanks": 1,
+      "threads": 9,
+      "gpus": 1,
+      "lines": [
+        "`which relion_refine` --o InitialModel/job008/run --iter 50 --grad --denovo_3dref  --i Select/job007/particles.star --ctf --K 1 --sym C1  --flatten_solvent  --zero_mask  --dont_combine_weights_via_disc --pool 3 --pad 1  --particle_diameter 200 --oversampling 1  --healpix_order 1  --offset_range 6  --offset_step 2 --auto_sampling  --tau2_fudge 4 --j 9 --gpu \"\"  --pipeline_control InitialModel/job008/",
+        "rm -f InitialModel/job008/RELION_JOB_EXIT_SUCCESS",
+        "`which relion_align_symmetry` --i InitialModel/job008/run_it050_model.star --o InitialModel/job008/initial_model.mrc --sym D2 --apply_sym --select_largest_class  --pipeline_control InitialModel/job008/",
+        "touch InitialModel/job008/RELION_JOB_EXIT_SUCCESS"
+      ]
+    },
+    {
+      "command": "refine3d",
+      "directory": "Refine3D/job009",
+      "mpiRanks": 3,
+      "threads": 3,
+      "gpus": 1,
+      "lines": [
+        "`which relion_refine_mpi` --o Refine3D/job009/run --auto_refine --split_random_halves --i Select/job007/particles.star --ref InitialModel/job008/initial_model.mrc --firstiter_cc --trust_ref_size --ini_high 60 --dont_combine_weights_via_disc --pool 3 --pad 2  --ctf --particle_diameter 200 --flatten_solvent --zero_mask --oversampling 1 --healpix_order 2 --auto_local_healpix_order 4 --offset_range 5 --offset_step 2 --sym D2 --low_resol_join_halves 40 --norm --scale  --j 3 --gpu \"\"  --pipeline_control Refine3D/job009/"
+      ]
+    },
+    {
+      "command": "maskcreate",
+      "directory": "MaskCreate/job010",
+      "mpiRanks": 1,
+      "threads": 9,
+      "gpus": 0,
+      "lines": [
+        "`which relion_mask_create` --i Refine3D/job009/run_class001.mrc --o MaskCreate/job010/mask.mrc --lowpass 25 --ini_threshold 0.01 --extend_inimask 2 --width_soft_edge 8 --j 9  --pipeline_control MaskCreate/job010/"
+      ]
+    },
+    {
+      "command": "postprocess",
+      "directory": "PostProcess/job011",
+      "mpiRanks": 1,
+      "threads": 1,
+      "gpus": 0,
+      "lines": [
+        "`which relion_postprocess` --mask MaskCreate/job010/mask.mrc --i Refine3D/job009/run_half1_class001_unfil.mrc --o PostProcess/job011/postprocess  --angpix -1  --pipeline_control PostProcess/job011/"
+      ]
+    }
+  ]
+}
