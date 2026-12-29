@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const read = (root) => JSON.parse(fs.readFileSync(path.join(root, 'kernels.json'), 'utf8'));
 
@@ -96,7 +97,7 @@ export function compareKernelRecordings(first, second) {
   return arrays;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const [root, repeat] = process.argv.slice(2).filter((arg) => arg !== '--smoke');
   assert.ok(root, 'Usage: validate-kernel-recording.mjs RECORDING [REPEAT] [--smoke]');
   validateKernelRecording(root, { smoke: process.argv.includes('--smoke') });

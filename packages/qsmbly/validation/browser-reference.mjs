@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -122,7 +122,7 @@ export async function recordBrowserReference({ dist = resolve('apps/qsmbly/dist'
 // Number arrays on one line: the block grid has thousands of entries.
 export const formatReference = (reference) => `${JSON.stringify(reference, null, 2).replace(/\[\s+((?:-?[\d.]+|null)(?:,\s+(?:-?[\d.]+|null))*)\s+\]/g, (_, items) => `[${items.split(/,\s+/).join(',')}]`)}\n`;
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { values } = parseArgs({ options: { output: { type: 'string' }, dist: { type: 'string' } } });
   const previous = JSON.parse(await readFile(REFERENCE, 'utf8').catch(() => '{}'));
   const reference = await recordBrowserReference({ dist: values.dist && resolve(values.dist), output: values.output });

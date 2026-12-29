@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { validateKernelRecording } from './validate-kernel-recording.mjs';
 
 const read = (root) => JSON.parse(fs.readFileSync(path.join(root, 'kernels.json'), 'utf8'));
@@ -293,7 +294,7 @@ export function checkSingleKernels(evidence) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const [a, b] = process.argv.slice(2).filter((arg) => arg !== '--check');
   assert.ok(a && b, 'Usage: analyse-single-kernels.mjs HOST_A HOST_B [--check]');
   const evidence = analyseSingleKernels(a, b);

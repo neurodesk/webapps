@@ -19,9 +19,10 @@
 // BUILD_DIR/wasm of another scripts/build.sh build), replays that build instead of the committed kernel, as in
 // sdc-gate/ants-cli.mjs; OUT/timing.json then records its SHA-256.
 import { createHash } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { createHmcRegistration } from "../src/index.js";
 import { loadHmcRegistration } from "../src/node.js";
@@ -153,7 +154,7 @@ async function main(reference, outDir) {
   console.log(`${all.length} registrations, median ${all[all.length >> 1].toFixed(2)} s, max ${all.at(-1).toFixed(2)} s per volume`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   if (process.argv.length !== 4) throw new Error("usage: node validation/nifreeze-replay.mjs <HMC_REFERENCE> <OUT>");
   await main(process.argv[2], process.argv[3]);
 }

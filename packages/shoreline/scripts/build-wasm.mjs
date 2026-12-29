@@ -2,8 +2,7 @@
 // wasm/threads (atomics and wasm-bindgen-rayon, for cross-origin isolated pages) and
 // wasm/single (one thread, for any page). Both use greedy's pinned nightly and wasm-pack.
 import { execFileSync } from "node:child_process";
-import { globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, globSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isWasmFresh, writeWasmStamp } from "../../../scripts/lib/wasm-build-stamp.mjs";
 
@@ -96,6 +95,6 @@ function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main();
 }

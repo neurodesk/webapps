@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export function validateRecording(directory, { smoke = false } = {}) {
   const read = name => JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8'));
@@ -149,7 +149,7 @@ export function validateRecording(directory, { smoke = false } = {}) {
     execution, smoke, portParityVerified: false, compiledRuntimeVerified: false };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const [directory, flag] = process.argv.slice(2);
   assert.ok(directory && (flag === undefined || flag === '--smoke'), 'Usage: validate-revcor-recording.mjs RECORDING [--smoke]');
   const report = validateRecording(directory, { smoke: flag === '--smoke' });

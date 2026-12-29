@@ -2,6 +2,7 @@
 // Writes python.manifest.json from the offline inventory: the Pyodide packages and wheels the
 // installed suite stages for dicompare, with the checksums registry/offline-assets.lock.json pins.
 // With --check it fails instead of writing when the committed manifest differs.
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +36,7 @@ export async function pythonManifest() {
   return { pyodide: version, core, packages, packageFiles, wheels: wheels.map(pinned) };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const text = `${JSON.stringify(await pythonManifest(), null, 2)}\n`;
   if (process.argv.includes('--check')) {
     if (text !== await readFile(manifestPath, 'utf8')) {

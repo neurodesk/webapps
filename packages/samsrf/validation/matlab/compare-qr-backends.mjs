@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const REQUIRED = ['compatible', 'compatible-repeat', 'auto', 'sse4_2', 'avx2', 'avx512', 'enable-sse4_2'];
 const COMPARED = ['beta', 'c', 'r', 'pivot', 'rWithoutRhs', 'pivotWithoutRhs'];
@@ -108,7 +108,7 @@ export function compareBackends(root, { smoke = false } = {}) {
   return report;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2);
   const smoke = args.includes('--smoke');
   const [root, reportFile] = args.filter(arg => arg !== '--smoke');

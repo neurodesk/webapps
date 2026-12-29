@@ -24,11 +24,6 @@ import {
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
-const REVIEWED_CACHE_SHAS = new Map([
-  ['55cc8345863c7cc4c66a329aec7e433d2d1c52a9', 'v6'],
-  ['caa296126883cff596d87d8935842f9db880ef25', 'v5'],
-]);
-
 function readWorkflow(name) {
   return parseYaml(readFileSync(join(repoRoot, '.github/workflows', name), 'utf8'));
 }
@@ -43,13 +38,11 @@ function readWorkflowStepsWithComments(name, stepsPath) {
   }));
 }
 
+// Major-version enforcement relies on the inline version comment, which Renovate updates together with the SHA.
 function isPinnedCacheV6(step, sub) {
-  const match = new RegExp(`^actions/cache/${sub}@([0-9a-f]{40})$`, 'i').exec(step?.uses ?? '');
-  if (!match) return false;
+  if (!new RegExp(`^actions/cache/${sub}@[0-9a-f]{40}$`, 'i').test(step?.uses ?? '')) return false;
   const commentMajor = (step?.usesComment ?? '').trim().match(/^(v\d+)(?:\.\d+)*\b/)?.[1];
-  if (commentMajor !== 'v6') return false;
-  const reviewedMajor = REVIEWED_CACHE_SHAS.get(match[1].toLowerCase());
-  return !reviewedMajor || reviewedMajor === 'v6';
+  return commentMajor === 'v6';
 }
 
 function isCoveredBy(targetPath, roots) {

@@ -1,8 +1,9 @@
 // Stage the licence notices of the code this app bundles into public/licenses/, so dev,
 // preview and the deployed site serve them beside the WebAssembly module they cover.
+import { existsSync, realpathSync } from "node:fs";
 import { copyFile, mkdir, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const app = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -27,7 +28,7 @@ export async function stageNotices(out = join(app, "public", "licenses")) {
   return files.map(([, name]) => name);
 }
 
-if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const names = await stageNotices();
   console.log(`staged ${names.length} licence files in public/licenses/`);
 }
