@@ -28,6 +28,10 @@ function readWorkflow(name) {
   return parseYaml(readFileSync(join(repoRoot, '.github/workflows', name), 'utf8'));
 }
 
+function isPinnedCache(uses, sub) {
+  return new RegExp(`^actions/cache/${sub}@[0-9a-f]{40}$`).test(uses ?? '');
+}
+
 function isCoveredBy(targetPath, roots) {
   const rel = relative(repoRoot, targetPath).split('\\').join('/');
   return roots.some(root => rel === root || rel.startsWith(`${root}/`));
@@ -385,8 +389,6 @@ test('deploy-pages.yml and ci.yml enforce unified turbo-ci- cache, best-effort p
   assert.ok(ci.jobs['composite-site'].steps.some(step => step.uses === './.github/actions/build-composite'));
   const ciComposite = readWorkflow('../actions/build-composite/action.yml').runs.steps;
 
-  const isPinnedCache = (uses, sub) => new RegExp(`^actions/cache/${sub}@[0-9a-f]{40}$`).test(uses ?? '');
-
   for (const [label, steps] of [['deploy-pages.yml', pagesBuild], ['ci.yml', ciComposite]]) {
     const restore = steps.find(step => step.id === 'turbo-cache');
     assert.ok(restore, `${label}: missing turbo-cache restore step`);
@@ -470,7 +472,6 @@ test('selectWasmBuilds subsets WASM_BUILDS for targeted caches such as neuroflow
 test('app-tests and browser-e2e restore built WASM outputs after toolchain setup without poisoning Cargo caches', () => {
   const ci = readWorkflow('ci.yml');
   const expectedRustSaveIf = "matrix.rust_wasm && steps.rust-cache.outputs.cache-hit != 'true' && hashFiles(format('apps/{0}/**/target/**/.rustc_info.json', matrix.app), 'exes/greedy/target/**/.rustc_info.json', 'exes/dwi/target/**/.rustc_info.json') != ''";
-  const isPinnedCache = (uses, sub) => new RegExp(`^actions/cache/${sub}@[0-9a-f]{40}$`).test(uses ?? '');
   for (const jobId of ['app-tests', 'browser-e2e']) {
     const steps = ci.jobs[jobId].steps;
     const bindgenAt = steps.findIndex(step => step.uses === './.github/actions/setup-wasm-bindgen');

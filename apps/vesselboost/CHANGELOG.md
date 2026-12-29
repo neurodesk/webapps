@@ -1,5 +1,16 @@
 # vesselboost
 
+## 0.7.20261229
+
+### Patch Changes
+
+- Disclose in the Privacy dialog that Google Analytics sets cookies to recognise returning browsers.
+- Prefix downloaded vessel and brain masks with the input file stem.
+- Download the original base image even when a segmentation is overlaid. This preserves all signed 64-bit voxel values, including the last voxel.
+- VesselBoost now keeps scanner masks at the original resolution by disabling downsampling on scanners. All options remain available in the web app, browser tools and command line.
+- Updated dependencies
+  - @neurodesk/vesselboost@0.7.20261229
+
 ## 0.7.20261224
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @neurodesk/vesselboost
 
+## 0.7.20261229
+
+### Patch Changes
+
+- VesselBoost now keeps scanner masks at the original resolution by disabling downsampling on scanners. All options remain available in the web app, browser tools and command line.
+
 ## 0.7.20261224
 
 ### Patch Changes

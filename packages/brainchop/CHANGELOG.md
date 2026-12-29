@@ -1,5 +1,11 @@
 # @neurodesk/brainchop
 
+## 0.2.20261229
+
+### Patch Changes
+
+- Brainchop now returns scanner segmentations on the original image grid without offering conformed output. All options remain available in the web app, browser tools and command line.
+
 ## 0.2.20261219
 
 ### Minor Changes
