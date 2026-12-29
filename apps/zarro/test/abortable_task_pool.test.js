@@ -271,3 +271,28 @@ test('continued panning leaves room for other panes and releasing flushes immedi
   await last
   assert.equal(started.at(-1), 'release')
 })
+
+test('deferred gesture resume syncs pending view changes before dispatching queued work', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pool = new AbortableTaskPool(1)
+  const stale = new AbortController()
+  const live = new AbortController()
+  let centre = 'old'
+  const started = []
+  const enqueue = (name, signal = live.signal) =>
+    pool.run(signal, async () => started.push(name), () =>
+      name === centre ? 'centre' : 'active',
+    )
+
+  pool.deferStarts(110, 500, () => {
+    stale.abort()
+    centre = 'new-centre'
+    void enqueue('new-centre')
+  })
+  const abandoned = enqueue('old', stale.signal)
+  const other = enqueue('other')
+  t.mock.timers.tick(110)
+  await assert.rejects(abandoned, { name: 'AbortError' })
+  await other
+  assert.deepEqual(started, ['new-centre', 'other'])
+})

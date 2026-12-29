@@ -64,8 +64,8 @@ reputation.
 
 ## Signing and verification
 
-The local composite action pins official `Azure/login` v3 to
-`935127ca5bb3c4b02c9c2c10060028383878f33f` and authenticates through OIDC.
+The local composite action pins official `Azure/login` v3.1.0 to
+`a641126d1b8aa4d1fa005f4f92df94a3a4c4c906` and authenticates through OIDC.
 The signing helper calls the official `ArtifactSigning` PowerShell module at
 `0.1.8`, the version used by official `Azure/artifact-signing-action` v2 at
 `c0ae2c1d0c1847ab81ac0ab8521bee597cfedd30`. The module pins Windows SDK BuildTools

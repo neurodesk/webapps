@@ -12,7 +12,7 @@ import { loadAppsRegistry, primaryCatalog } from '../scripts/lib/apps-registry.m
 const root = new URL('../', import.meta.url);
 const read = path => readFile(new URL(path, root), 'utf8');
 const workflow = async name => YAML.parse(await read(`.github/workflows/${name}.yml`));
-const login = 'Azure/login@935127ca5bb3c4b02c9c2c10060028383878f33f';
+const login = 'Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906';
 
 test('Azure signing requires complete opt-in configuration before OIDC and uses pinned official tooling', async () => {
   const action = YAML.parse(await read('.github/actions/windows-signing/action.yml'));

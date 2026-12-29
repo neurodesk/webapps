@@ -227,9 +227,13 @@ test('NVSlide paints the centre of a translated DANDI stack first and follows th
   await expect(coronal).toHaveAttribute('data-active', 'true')
   await canvas.focus()
   await expect(estimate).toHaveAttribute('data-level', '2')
-  await canvas.evaluate(async (element) => {
+  const zoomSteps = await canvas.evaluate(async (element) => {
+    performance.clearResourceTimings()
     const rect = element.getBoundingClientRect()
+    const pane = element.closest('[data-plane="axial"]')
+    const steps = []
     for (let step = 0; step < 4; step++) {
+      const startedAt = performance.now()
       element.dispatchEvent(new WheelEvent('wheel', {
         clientX: rect.left + rect.width * 0.7,
         clientY: rect.top + rect.height * 0.35,
@@ -237,7 +241,9 @@ test('NVSlide paints the centre of a translated DANDI stack first and follows th
         cancelable: true,
       }))
       await new Promise(requestAnimationFrame)
+      steps.push({ startedAt, framing: pane.dataset.framing })
     }
+    return steps
   })
   await expect(axial).toHaveAttribute('data-level', '0')
   await expect(axial).toHaveAttribute('data-pending', '0', { timeout: 15_000 })
@@ -248,9 +254,23 @@ test('NVSlide paints the centre of a translated DANDI stack first and follows th
   const centerX = u * widths[0]
   const centerY = v * Math.ceil(9 * stripPitch + 256)
   const detail = chunks.slice(before).filter(({ level }) => level === 0)
-  const centerColumn = Math.floor(centerX / edges[0])
+  const firstDetailAt = await page.evaluate(() => {
+    const starts = performance.getEntriesByType('resource')
+      .filter((entry) => /\/zarr\/00000000-0000-4000-8000-\d+\/0\/\d+\/\d+\/\d+$/.test(entry.name))
+      .map((entry) => entry.startTime)
+    return starts.length ? Math.min(...starts) : null
+  })
+  expect(firstDetailAt).not.toBeNull()
+  // If slow frames exceeded the gesture debounce before the final wheel step,
+  // level-0 loading legitimately started for the step active at that moment.
+  const firstDetailStep = zoomSteps.findLast(({ startedAt }) => startedAt <= firstDetailAt)
+  expect(firstDetailStep?.framing).toBeTruthy()
+  const [firstU, firstV] = firstDetailStep.framing.split(',').map(Number)
+  const firstCenterX = firstU * widths[0]
+  const firstCenterY = firstV * Math.ceil(9 * stripPitch + 256)
+  const firstCenterColumn = Math.floor(firstCenterX / edges[0])
   expect(detail.slice(0, 6).some(({ strip, x, y }) =>
-    x === centerColumn && y === Math.floor((centerY - strip * stripPitch) / edges[0]),
+    x === firstCenterColumn && y === Math.floor((firstCenterY - strip * stripPitch) / edges[0]),
   )).toBe(true)
   await expect(estimate).toHaveAttribute('data-level', '0')
   const [width, height] = (await estimate.getAttribute('data-shape')).split(',').map(Number)

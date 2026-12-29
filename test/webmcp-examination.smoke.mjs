@@ -122,7 +122,11 @@ async function remoteHost(handler) {
     return handler(request, response);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { origin: `http://127.0.0.1:${server.address().port}`, requests, close: () => new Promise(resolve => server.close(resolve)) };
+  const close = () => new Promise(resolve => {
+    server.closeAllConnections();
+    server.close(resolve);
+  });
+  return { origin: `http://127.0.0.1:${server.address().port}`, requests, close };
 }
 
 const NO_CURRENT = entries => entries.every(entry => !Object.hasOwn(entry, 'current'));
