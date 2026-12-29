@@ -300,7 +300,7 @@ test("files dropped on the viewer or a disabled field during a run are reported 
     await page.locator("#flip").selectOption("x");
     await page.locator("#pixelSize").fill("4");
 
-    await page.locator("#computeSection summary").click();
+    await expect(page.locator("#computeSection")).toHaveAttribute("open", "");
     const panel = page.locator("#computeConnection");
     await panel.locator('input[type="text"]').fill(server.origin);
     await panel.locator('input[type="password"]').fill("drop-token");

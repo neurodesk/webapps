@@ -32,7 +32,7 @@ import { assertNiftiDecodedSize } from "@neurodesk/webapp-components/file-io/inp
 import { openTiffPages } from "@neurodesk/webapp-components/file-io/tiff";
 import { probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
-import { createComputeConnection } from "@neurodesk/webapp-components/elements/compute-connection";
+import { createComputeConnection, isServedByComputeServer } from "@neurodesk/webapp-components/elements/compute-connection";
 import { ComputeError, isTransientError } from "@neurodesk/webapp-components/compute";
 import { stageBidsCommand } from "./bids-command.js";
 import { createBidsInput } from "./bids-input.js";
@@ -153,7 +153,7 @@ bindInfoTooltips(document);
 
 // The compute server connection (shared nd-compute-connection): Run on compute server sends the
 // case there. What the server offers is logged once per connection.
-const connection = createComputeConnection({ id: "computeConnection", storageKey: "histo2mri.compute", autodetect: false, tool: "histo2mri" });
+const connection = createComputeConnection({ id: "computeConnection", storageKey: "histo2mri.compute", autodetect: isServedByComputeServer(document), tool: "histo2mri" });
 $("computeControl").append(connection);
 function serverMode(info) {
   if (connection.cpuOnly) return "CPU (--cpu)";
@@ -724,7 +724,10 @@ $("exampleControl").append(exampleControl);
 
 let cleanRgb = null;
 const bids = createBidsInput({
-  reset: resetCase,
+  reset: (options) => {
+    exampleControl.reset();
+    return resetCase(options);
+  },
   maskFor: mri => state.mri?.file === mri ? state.brainMask?.file : null,
   run: (message, task) => enqueue(async () => {
     try {

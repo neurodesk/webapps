@@ -434,6 +434,8 @@ try {
       assert.equal(await page.evaluate(() => window.fixture.jobs[0].signal.aborted), false);
       await page.evaluate(() => window.fixture.jobs[0].release());
       await expect(page.locator('#example')).toHaveAttribute('data-example-state', 'ready');
+      await expect(page.locator('#example select')).toHaveValue('');
+      await expect(page.locator('#example select option:checked')).toHaveText('Small fixture');
       await expect(page.locator('#example select')).toHaveCount(1);
       await page.locator('#example select').selectOption('small');
       await page.waitForFunction(() => typeof window.fixture.jobs[1]?.release === 'function');
@@ -445,6 +447,7 @@ try {
       });
       await expect(page.locator('#example')).toHaveAttribute('data-example-state', 'cancelled');
       await expect(page.locator('#example select')).toBeEnabled();
+      await expect(page.locator('#example select option:checked')).toHaveText('Load data or example…');
       await expect(page.locator('#example select')).toHaveCount(1);
 
       assert.deepEqual(errors, [], 'browser must not report uncaught errors');

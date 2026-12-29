@@ -1,8 +1,8 @@
 // Run on compute server against the built app and the protocol's Node reference server
 // (simulated histo2mri, test-utils/compute-reference-server.mjs) started on a free loopback port:
-// the closed section, readiness, connecting, a run whose grid loads in the 3D panel and the MRI on
-// histology view, the downloads, cancellation with a retry, and a failed job. No network beyond
-// loopback and no data downloads.
+// the open section, same-origin marker detection, readiness, connecting, a run whose grid loads in
+// the 3D panel and the MRI on histology view, the downloads, cancellation with a retry, and a
+// failed job. No network beyond loopback and no data downloads.
 import { test, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -90,7 +90,8 @@ async function download(page, stage) {
 
 test("the compute server section leads to its setup steps", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#computeSection summary").click();
+  await expect(page.locator("#computeSection")).toHaveAttribute("open", "");
+  await expect(page.locator("#remoteRunButton")).toBeVisible();
   await expect(page.locator("#remoteRunButton")).toHaveText("Run on compute server");
   await page.locator("#computeConnection").getByRole("button", { name: "Download and set up compute server" }).click();
   const dialog = page.locator("#neurodeskStandaloneDialog");
@@ -101,6 +102,60 @@ test("the compute server section leads to its setup steps", async ({ page }) => 
   ))).toBe(true);
   await expect(dialog).toContainText("Check that Histology to MRI is reported as ready.");
   await expect(dialog.locator("#compute-start")).toContainText(`--allow-origin '${new URL(page.url()).origin}'`);
+});
+
+test("a page marked as served by a compute server offers its origin without probing normal hosts", async ({ page, browser, baseURL }) => {
+  const infoRequests = [];
+  const errors = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/info") infoRequests.push(request.url());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+
+  await page.goto("/");
+  await expect(page.locator("#computeSection")).toHaveAttribute("open", "");
+  const panel = page.locator("#computeConnection");
+  await expect(panel.locator('input[type="text"]')).toHaveValue("");
+  await expect(panel.locator('input[type="password"]')).toHaveValue("");
+  await expect(panel).toHaveAttribute("data-state", "idle");
+  expect(infoRequests).toEqual([]);
+  expect(errors).toEqual([]);
+
+  const appUrl = new URL(page.url());
+  const markedContext = await browser.newContext({ baseURL });
+  try {
+    const markedPage = await markedContext.newPage();
+    const markedInfoRequests = [];
+    const markedErrors = [];
+    markedPage.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/v1/info") markedInfoRequests.push(request.url());
+    });
+    markedPage.on("pageerror", (error) => markedErrors.push(error.message));
+    markedPage.on("console", (message) => { if (message.type() === "error") markedErrors.push(message.text()); });
+
+    await markedContext.route((url) => url.origin === appUrl.origin && url.pathname === appUrl.pathname, async (route) => {
+      const response = await route.fetch();
+      const html = (await response.text()).replace("<head>", '<head>\n    <meta name="neurodesk-compute" content="same-origin" />');
+      await route.fulfill({ response, body: html });
+    });
+    await markedContext.route(`${appUrl.origin}/api/v1/info`, (route) => route.fulfill({
+      status: 200,
+      json: { service: "neurodesk-compute", version: "0.8.20261229", protocol: 1, auth: "pairing" },
+    }));
+
+    await markedPage.goto(appUrl.href);
+    await expect(markedPage.locator("#computeSection")).toHaveAttribute("open", "");
+    const markedPanel = markedPage.locator("#computeConnection");
+    await expect(markedPanel.locator('input[type="text"]')).toHaveValue(appUrl.origin);
+    await expect(markedPanel.locator('input[type="password"]')).toHaveValue("");
+    await expect(markedPanel.locator(".nd-message")).toContainText("served by a compute server");
+    await expect(markedPanel.getByRole("button", { name: "Download and set up compute server" })).toBeHidden();
+    expect(markedInfoRequests).toEqual([`${appUrl.origin}/api/v1/info`]);
+    expect(markedErrors).toEqual([]);
+  } finally {
+    await markedContext.close();
+  }
 });
 
 test("a server started with --cpu reports processor execution without saying no GPU visible", async ({ page }) => {
@@ -116,24 +171,38 @@ test("a server started with --cpu reports processor execution without saying no 
   await expect(page.locator("#technicalLog")).toContainText("CPU (--cpu)");
 });
 
-test("the compute server section is closed, secondary, and says what blocks it", async ({ page }) => {
+test("the compute server section starts open, stays user-controlled, is secondary until paired, and says what blocks it", async ({ page }) => {
+  const probes = [];
+  const errors = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.url().startsWith(server.origin) || url.pathname === "/api/v1/info") probes.push(request.url());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+
   await page.goto("/");
-  await expect(page.locator("#computeSection")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#computeSection")).toHaveAttribute("open", "");
   await expect(page.locator("#computeSection summary")).toHaveText("Compute server");
+  await expect(page.locator("#remoteRunButton")).toBeVisible();
   await expectPrimary(page, "#browserRunButton");
   await expect(page.locator("#remoteRunButton")).toBeDisabled();
   await expect(page.locator("#remoteRunMessage")).toBeHidden();
   await expect(page.locator("#computeConnection")).toHaveAttribute("data-state", "idle");
-  // Nothing is probed until the user connects.
-  const probes = [];
-  page.on("request", (request) => {
-    if (request.url().startsWith(server.origin)) probes.push(request.url());
-  });
-  await loadCase(page);
+
+  // If the user closes Compute server, loading files does not reopen it behind their back.
   await page.locator("#computeSection summary").click();
+  await expect(page.locator("#computeSection")).not.toHaveAttribute("open", "");
+  await page.locator("#mriInput").setInputFiles(mri);
+  await expect(page.locator("#mriInfo")).toContainText(mri.name, { timeout: 60000 });
+  await expect(page.locator("#computeSection")).not.toHaveAttribute("open", "");
+
+  await loadCase(page);
+  await expect(page.locator("#computeSection")).toHaveAttribute("open", "");
   await expect(page.locator("#remoteRunMessage")).toHaveText("Connect to a compute server first.");
   await expect(page.locator("#browserRunButton")).toBeEnabled();
   expect(probes).toEqual([]);
+  expect(errors).toEqual([]);
   // Not connected: Run in browser is the one primary action.
   await expectPrimary(page, "#browserRunButton");
   const panel = await connect(page, "wrong");
@@ -163,6 +232,7 @@ test("the compute server section is closed, secondary, and says what blocks it",
   // Disconnected, the compute route is secondary again and Run in browser the one primary.
   await panel.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(panel).toHaveAttribute("data-state", "idle");
+  await expect(page.locator("#computeSection")).toHaveAttribute("open", "");
   await expectPrimary(page, "#browserRunButton");
 });
 

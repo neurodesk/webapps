@@ -646,7 +646,11 @@ test.describe("examples", () => {
       const served = await serveExampleFixtures(page);
       await open(page);
       expect(served.patched()).toBe(examples.flatMap((item) => item.files).length);
+      const examplePicker = page.locator("select[data-neurodesk-example]");
+      await expect(examplePicker.locator("option:checked")).toHaveText("Choose an example…");
       await pickExample(page, example.id);
+      await expect(examplePicker.locator("option:checked")).toHaveText(example.label);
+      await expect(examplePicker).toHaveValue("");
       const name = (role) => example.files.find((file) => file.role === role).name;
       const threshold = example.automation.parameters.backgroundThreshold;
       await expect(page.locator("#mriInfo")).toContainText(`${name("mri")} · ${FIXTURE_DIMS.join("×")}`);
@@ -757,6 +761,15 @@ test.describe("examples", () => {
     await check(second);
     await pickExample(page, first.id);
     await check(first);
+    const examplePicker = page.locator("select[data-neurodesk-example]");
+    await expect(examplePicker.locator("option:checked")).toHaveText(first.label);
+    // Choosing the same example again still reloads it, and replacing files restores the prompt.
+    await page.locator("#rotation").fill("15");
+    await pickExample(page, first.id);
+    await expect(page.locator("#rotation")).toHaveValue("0");
+    await expect(examplePicker.locator("option:checked")).toHaveText(first.label);
+    await page.locator("#clearMri").click();
+    await expect(examplePicker.locator("option:checked")).toHaveText("Choose an example…");
   });
 
   test("a failed example download can be retried", async ({ page }) => {

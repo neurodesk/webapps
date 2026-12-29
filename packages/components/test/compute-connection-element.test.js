@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { createComputeConnection, defineComputeConnection } from '../src/elements/compute-connection.js';
+import { createComputeConnection, defineComputeConnection, isServedByComputeServer } from '../src/elements/compute-connection.js';
 
 function setup(url = 'https://webapps.neurodesk.org/nesvor/') {
   const { window } = new JSDOM('<!doctype html><body></body>', { url, pretendToBeVisual: true });
@@ -561,4 +561,54 @@ test('the tool option describes the requested tool in a multi-tool server', asyn
   await panel.connect();
   assert.match(panel.message.textContent, /sct 7\.3/);
   assert.doesNotMatch(panel.message.textContent, /nesvor/);
+});
+
+test('isServedByComputeServer detects the packager marker and root-served pages without probing catalogue subpaths', async () => {
+  assert.equal(isServedByComputeServer(null), false);
+
+  const hosted = setup('https://microscopyapps.sciget.org/histo2mri/');
+  assert.equal(isServedByComputeServer(hosted.document), false);
+  const hostedProbe = fakeClient({ service: 'neurodesk-compute' });
+  const hostedPanel = createComputeConnection({
+    storageKey: 'hosted-histo',
+    autodetect: isServedByComputeServer(hosted.document),
+    createClient: hostedProbe.createClient,
+  }, hosted.document);
+  hosted.document.body.append(hostedPanel);
+  await tick();
+  assert.equal(hostedProbe.calls.length, 0);
+  assert.equal(hostedPanel.address, '');
+  hosted.close();
+
+  const marked = new JSDOM(
+    '<!doctype html><head><meta name="neurodesk-compute" content="same-origin"></head><body></body>',
+    { url: 'https://compute.example:8765/histo2mri/', pretendToBeVisual: true },
+  ).window;
+  defineComputeConnection(marked);
+  assert.equal(isServedByComputeServer(marked.document), true);
+  const markedProbe = fakeClient({ service: 'neurodesk-compute' });
+  const markedPanel = createComputeConnection({
+    storageKey: 'marked-histo',
+    autodetect: isServedByComputeServer(marked.document),
+    createClient: markedProbe.createClient,
+  }, marked.document);
+  marked.document.body.append(markedPanel);
+  await tick();
+  assert.equal(markedProbe.calls.length, 1);
+  assert.equal(markedPanel.address, 'https://compute.example:8765');
+  assert.equal(markedPanel.token, '');
+  assert.match(markedPanel.message.textContent, /served by a compute server/);
+  marked.close();
+
+  const rootServed = setup('https://compute.example:8765/');
+  assert.equal(isServedByComputeServer(rootServed.document), true);
+  rootServed.close();
+
+  const rootIndex = setup('http://127.0.0.1:8765/index.html');
+  assert.equal(isServedByComputeServer(rootIndex.document), true);
+  rootIndex.close();
+
+  const filePage = setup('file:///index.html');
+  assert.equal(isServedByComputeServer(filePage.document), false);
+  filePage.close();
 });

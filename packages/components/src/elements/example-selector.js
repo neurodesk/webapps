@@ -27,6 +27,7 @@ export function defineExampleSelector(view = globalThis.window) {
     #picks = 0;
     #fileActions = true;
     #rotationIndex = new Map();
+    #loadedLabel = null;
 
     static get observedAttributes() {
       return ['disabled'];
@@ -54,6 +55,7 @@ export function defineExampleSelector(view = globalThis.window) {
     get examples() { return this.#examples; }
     set examples(value) {
       this.cancel();
+      this.#loadedLabel = null;
       this.#examples = exampleMenuOrder(value);
       this.#rotationIndex.clear();
       if (this.#select) {
@@ -158,14 +160,28 @@ export function defineExampleSelector(view = globalThis.window) {
       return node;
     }
 
+    #promptText() {
+      if (this.#examples.length === 0) return 'Load data…';
+      return this.#fileActions ? 'Load data or example…' : 'Choose an example…';
+    }
+
+    #syncPrompt() {
+      const first = this.#select?.options[0];
+      if (!first) return;
+      first.textContent = this.#loadedLabel ?? this.#promptText();
+      // Hide the placeholder row from the open menu while it mirrors the loaded
+      // example so the menu does not list that example twice.
+      first.hidden = Boolean(this.#loadedLabel);
+    }
+
     #renderOptions() {
       this.#releaseInput();
       const uploadOnly = this.#examples.length === 0;
       this.toggleAttribute('data-upload-only', uploadOnly);
       this.hidden = uploadOnly && !this.#fileActions;
-      const prompt = this.#fileActions ? 'Load data or example…' : 'Choose an example…';
-      this.#select.replaceChildren(this.#option(uploadOnly ? 'Load data…' : prompt));
+      this.#select.replaceChildren(this.#option(this.#loadedLabel ?? this.#promptText()));
       for (const example of this.#examples) this.#select.append(this.#option(example.label, example.id));
+      this.#syncPrompt();
       this.#renderActions();
     }
 
@@ -318,7 +334,10 @@ export function defineExampleSelector(view = globalThis.window) {
         this.cancel();
         return;
       }
+      this.#loadedLabel = null;
       if (!this.#select) return;
+      this.#select.value = '';
+      this.#syncPrompt();
       delete this.dataset.exampleId;
       this.dataset.exampleState = 'idle';
       this.#message.textContent = '';
@@ -331,6 +350,8 @@ export function defineExampleSelector(view = globalThis.window) {
       const job = this.#active;
       this.#active = null;
       job.abort();
+      this.#loadedLabel = null;
+      this.#syncPrompt();
       this.#select.value = '';
       delete this.dataset.exampleId;
       this.#refresh();
@@ -346,6 +367,8 @@ export function defineExampleSelector(view = globalThis.window) {
         : selection;
       if (!example || example.rotation) {
         this.cancel();
+        this.#loadedLabel = null;
+        this.#syncPrompt();
         this.#select.value = '';
         delete this.dataset.exampleId;
         this.#describe(null);
@@ -355,6 +378,8 @@ export function defineExampleSelector(view = globalThis.window) {
       this.cancel();
       const controller = new AbortController();
       this.#active = controller;
+      this.#loadedLabel = null;
+      this.#syncPrompt();
       delete this.dataset.exampleId;
       this.#describe(null);
       const assertCurrent = () => {
@@ -417,6 +442,8 @@ export function defineExampleSelector(view = globalThis.window) {
         });
         assertCurrent();
         if (selection.rotation) this.#rotationIndex.set(selection.id, index + 1);
+        this.#loadedLabel = example.label;
+        this.#syncPrompt();
         this.dataset.exampleId = example.id;
         this.#describe(example);
         this.#status('ready', message, false, { exampleId: example.id, description: example.description, expectedResult: example.expectedResult }, inlineMessage);

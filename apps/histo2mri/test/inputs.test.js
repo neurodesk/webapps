@@ -120,3 +120,9 @@ test("the MRI preprocessing tooltip stays short", () => {
   const tip = html.match(/aria-label="About MRI preprocessing">i<span class="nd-info-tooltip">([^<]*)</)[1];
   assert.ok(tip.length <= 200, `${tip.length} characters`);
 });
+
+test("the compute server section starts open, stays user-controlled, and uses shared same-origin detection", () => {
+  assert.match(html, /<details class="nd-sidebar-section" id="computeSection" open>/);
+  assert.doesNotMatch(main, /computeSection/);
+  assert.match(main, /createComputeConnection\(\{[^}]*autodetect:\s*isServedByComputeServer\(document\)/);
+});

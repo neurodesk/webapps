@@ -15,7 +15,7 @@ import {
   ProgressManager,
   renderInfoIcon,
 } from '@neurodesk/webapp-components/ui';
-import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
+import { createComputeConnection, isServedByComputeServer } from '@neurodesk/webapp-components/elements/compute-connection';
 import { createNiftiFromData, createNiftiHeaderFromVolume, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { ComputeError, isTransientError } from '@neurodesk/webapp-components/compute';
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
@@ -526,9 +526,7 @@ function showFsc(fsc, label) {
 // The server archive marks its copy of the page (scripts/package-compute-server.mjs),
 // and the browser tests serve a build at the origin root; on a catalogue host
 // probing /api/v1/info would only 404.
-const servedByComputeServer = document.querySelector('meta[name="neurodesk-compute"]') !== null
-  || new URL('.', location.href).pathname === '/';
-const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'cryo-em.compute', tool: 'relion', autodetect: servedByComputeServer });
+const connection = createComputeConnection({ id: 'computeConnection', storageKey: 'cryo-em.compute', tool: 'relion', autodetect: isServedByComputeServer(document) });
 $('computeControl').append(connection);
 
 function serverFits(serverInfo) {

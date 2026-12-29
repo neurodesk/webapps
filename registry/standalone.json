@@ -5327,7 +5327,7 @@
         "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
         "tool": "histo2mri",
         "gpu": "optional",
-        "connect": "Open the **Compute server** section.",
+        "connect": "Under **histo2mri run**, find **Compute server**.",
         "run": "For a first run, choose an example under **Input**, then select **Run on compute server**. For your own images, load the MRI, a TIFF slide, a brain mask and a tissue mask, and fill in **Section mounting**. Without a brain mask, turn on **Preprocess raw MRI**; without a tissue mask, turn on cleaning of the raw slide. Do not reload the page during a job.",
         "download": {
           "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",

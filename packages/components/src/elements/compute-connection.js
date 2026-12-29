@@ -513,6 +513,20 @@ export function defineComputeConnection(view = globalThis.window) {
   }, view);
 }
 
+/** Whether this page is served by a neurodesk-compute server (marked by the packager, or at the origin root via `--www`). */
+export function isServedByComputeServer(doc = globalThis.document) {
+  if (!doc) return false;
+  if (doc.querySelector?.('meta[name="neurodesk-compute"]')) return true;
+  const href = doc.defaultView?.location?.href;
+  if (!href) return false;
+  try {
+    const url = new URL('.', href);
+    return /^https?:$/.test(url.protocol) && url.pathname === '/';
+  } catch {
+    return false;
+  }
+}
+
 export function createComputeConnection(config = {}, doc = globalThis.document) {
   defineComputeConnection(doc.defaultView);
   const element = doc.createElement('nd-compute-connection');
