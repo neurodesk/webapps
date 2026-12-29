@@ -598,6 +598,80 @@ test("the browser-agent operation exports the command and resets any loaded exam
   await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "idle");
 });
 
+test("an example chosen while export-command reads its tissue mask waits for automation and does not mix cases", async ({ page }) => {
+  await holdMri(page, "tissue");
+  await serveExampleFixtures(page, examples.slice(0, 1));
+  await open(page);
+  const example = examples[0];
+  const exampleName = (role) => example.files.find((file) => file.role === role).name;
+  const picker = page.locator("select[data-neurodesk-example]");
+  const selectedText = () => picker.evaluate((select) => select.selectedOptions[0]?.textContent ?? "");
+
+  // Start export-command without awaiting completion; it pauses while histology-worker reads tissueMask.
+  await page.evaluate(({ files, parameters }) => {
+    const toFile = ({ name, bytes }) => new File([new Uint8Array(bytes)], name);
+    const automation = globalThis.neurodeskAutomation;
+    const transfer = document.querySelector("#neurodesk-input-transfer");
+    window.__automationDone = (async () => {
+      for (const [role, record] of Object.entries(files)) {
+        const data = new DataTransfer();
+        data.items.add(toFile(record));
+        transfer.files = data.files;
+        await automation.dispatch("adopt", { role });
+      }
+      await automation.dispatch("start", { parameters });
+      for (let i = 0; i < 600; i++) {
+        const snapshot = await automation.dispatch("snapshot");
+        if (snapshot.state === "succeeded" || snapshot.state === "failed") return snapshot;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return null;
+    })();
+  }, {
+    files: Object.fromEntries(Object.entries({ mri, section, brainMask, tissueMask }).map(([role, file]) => [role, { name: file.name, bytes: [...file.buffer] }])),
+    parameters: { orientation: "axial", rotation: -90, flip: "xy", pixelSizeUm: [0.5], cleanslide: false },
+  });
+
+  await page.waitForFunction(() => window.mriHeld === true);
+
+  // Pick an example while automation's tissue mask is still held. On an unqueued export-command,
+  // the example finishes loading here before the mask is released and gets overwritten afterwards.
+  await picker.selectOption(example.id);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "loading");
+  await page.waitForFunction(
+    () => document.querySelector("[data-neurodesk-examples]")?.dataset.exampleState === "ready",
+    null,
+    { timeout: 2500 },
+  ).catch(() => {});
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "loading");
+  await page.evaluate(() => window.releaseMri());
+
+  const report = await page.evaluate(() => window.__automationDone);
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-id", example.id, { timeout: 30000 });
+
+  // Automation returned the command for its own files and settings.
+  expect(report?.state).toBe("succeeded");
+  const argv = report.report.provenance.argv;
+  expect(argv).toContain(mri.name);
+  expect(argv).toContain(section.name);
+  expect(argv).toContain(brainMask.name);
+  expect(argv).toContain(tissueMask.name);
+  expect(argv.slice(argv.indexOf("--rotation"), argv.indexOf("--rotation") + 2)).toEqual(["--rotation", "-90"]);
+  expect(argv).not.toContain("--cleanslide");
+
+  // The example loaded completely afterwards, with its own menu label, files, rotation and cleanslide.
+  expect(await selectedText()).toBe(example.label);
+  await expect(picker).toHaveValue("");
+  await expect(page.locator("#mriInfo")).toContainText(exampleName("mri"));
+  await expect(page.locator("#brainMaskInfo")).toContainText(exampleName("brain-mask"));
+  await expect(page.locator("#histologyInfo")).toContainText(exampleName("section"));
+  await expect(page.locator("#tissueMaskInfo")).toBeHidden();
+  await expect(page.locator("#orientation")).toHaveValue("coronal");
+  await expect(page.locator("#rotation")).toHaveValue("0");
+  await expect(page.locator("#flip")).toHaveValue("x");
+  await expect(page.locator("#cleanslide")).toBeChecked();
+});
+
 // Small stand-ins for one example's files, at its URLs: an MRI and a brain mask on one grid, and
 // a slide. The page verifies every download against the SHA-256 and
 // size examples.json pins, which the built bundle carries, so the bundle is served with the

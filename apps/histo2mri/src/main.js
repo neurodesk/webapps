@@ -3136,8 +3136,9 @@ registerAppAutomation({
   app: APP.id,
   operations: {
     "export-command": async ({ inputs, parameters, signal }) => {
-      // The operation's inputs are the whole case: nothing loaded before carries over.
-      await enqueue(async () => {
+      // The operation's inputs are the whole case: nothing loaded before carries over, and nothing
+      // queued behind it (such as picking an example) can interleave before exportRun() finishes.
+      return enqueue(async () => {
         $("inputMode").value = "files";
         bids.clear();
         bids.showMode();
@@ -3146,21 +3147,21 @@ registerAppAutomation({
         await readBrainMask(inputs.brainMask[0]);
         await openMri(inputs.mri[0], signal);
         await openHistology(inputs.section[0], signal);
+        if (inputs.tissueMask?.[0]) await loadTissueMask(inputs.tissueMask[0], signal);
+        $("orientation").value = parameters.orientation;
+        $("rotation").value = String(parameters.rotation);
+        $("flip").value = parameters.flip === "" ? "none" : parameters.flip;
+        $("pixelSize").value = parameters.pixelSizeUm.join(" ");
+        pixelOrigin = "manual";
+        $("cleanslide").checked = Boolean(parameters.cleanslide);
+        $("threshold").value = parameters.backgroundThreshold ?? DEFAULT_BACKGROUND_THRESHOLD;
+        $("profile").value = parameters.profile ?? "default";
+        $("ransacSampleSize").value = String(parameters.ransacSampleSize ?? DEFAULT_RANSAC_SAMPLE_SIZE);
+        updateGeometry({ recentre: true });
+        changed();
+        signal?.throwIfAborted();
+        return exportRun();
       });
-      if (inputs.tissueMask?.[0]) await loadTissueMask(inputs.tissueMask[0], signal);
-      $("orientation").value = parameters.orientation;
-      $("rotation").value = String(parameters.rotation);
-      $("flip").value = parameters.flip === "" ? "none" : parameters.flip;
-      $("pixelSize").value = parameters.pixelSizeUm.join(" ");
-      pixelOrigin = "manual";
-      $("cleanslide").checked = Boolean(parameters.cleanslide);
-      $("threshold").value = parameters.backgroundThreshold ?? DEFAULT_BACKGROUND_THRESHOLD;
-      $("profile").value = parameters.profile ?? "default";
-      $("ransacSampleSize").value = String(parameters.ransacSampleSize ?? DEFAULT_RANSAC_SAMPLE_SIZE);
-      updateGeometry({ recentre: true });
-      changed();
-      signal?.throwIfAborted();
-      return exportRun();
     },
   },
 });

@@ -90,7 +90,9 @@ export function defineExampleSelector(view = globalThis.window) {
     // or replaced. Apps that opt in must reset or cancel on every clear/replace.
     get showLoaded() { return this.#showLoaded; }
     set showLoaded(value) {
-      this.#showLoaded = Boolean(value);
+      const next = Boolean(value);
+      if (next === this.#showLoaded) return;
+      this.#showLoaded = next;
       if (!this.#showLoaded) this.#loadedLabel = null;
       if (this.#select) this.#syncPrompt();
     }
@@ -194,7 +196,7 @@ export function defineExampleSelector(view = globalThis.window) {
       const label = this.#showLoaded ? this.#loadedLabel : null;
       this.#select.replaceChildren(this.#option(label ?? this.#promptText()));
       for (const example of this.#examples) this.#select.append(this.#option(example.label, example.id));
-      this.#syncPrompt();
+      if (this.#showLoaded) this.#syncPrompt();
       this.#renderActions();
     }
 
@@ -359,10 +361,12 @@ export function defineExampleSelector(view = globalThis.window) {
         this.cancel();
         return;
       }
-      this.#loadedLabel = null;
       if (!this.#select) return;
-      this.#select.value = '';
-      this.#syncPrompt();
+      if (this.#showLoaded) {
+        this.#loadedLabel = null;
+        this.#select.value = '';
+        this.#syncPrompt();
+      }
       delete this.dataset.exampleId;
       this.dataset.exampleState = 'idle';
       this.#message.textContent = '';
@@ -378,8 +382,7 @@ export function defineExampleSelector(view = globalThis.window) {
       const job = this.#active;
       this.#active = null;
       job.abort();
-      this.#loadedLabel = null;
-      this.#syncPrompt();
+      if (this.#showLoaded) this.#forgetLoaded();
       this.#select.value = '';
       delete this.dataset.exampleId;
       this.#refresh();
@@ -395,8 +398,7 @@ export function defineExampleSelector(view = globalThis.window) {
         : selection;
       if (!example || example.rotation) {
         this.cancel();
-        this.#loadedLabel = null;
-        this.#syncPrompt();
+        if (this.#showLoaded) this.#forgetLoaded();
         this.#select.value = '';
         delete this.dataset.exampleId;
         this.#describe(null);
@@ -406,8 +408,7 @@ export function defineExampleSelector(view = globalThis.window) {
       this.cancel();
       const controller = new AbortController();
       this.#active = controller;
-      this.#loadedLabel = null;
-      this.#syncPrompt();
+      if (this.#showLoaded) this.#forgetLoaded();
       delete this.dataset.exampleId;
       this.#describe(null);
       const assertCurrent = () => {

@@ -987,6 +987,16 @@ test('by default (showLoaded off) the menu keeps the prompt visible with empty v
   assert.equal(control.dataset.exampleState, 'ready');
   assert.equal(control.dataset.exampleId, 'brain');
 
+  // Idle reset() leaves select.value untouched when showLoaded is off, matching the original behaviour.
+  control.select.value = 'brain';
+  control.reset();
+  assert.equal(control.select.value, 'brain');
+  assert.equal(control.dataset.exampleState, 'idle');
+  assert.equal(control.dataset.exampleId, undefined);
+  assert.equal(control.select.options[0].textContent, 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+  control.select.value = '';
+
   // With fileActions: false, the default prompt remains "Choose an example…" after a load.
   control.fileActions = false;
   choose();
