@@ -11,6 +11,7 @@ import { chromium, expect as baseExpect, firefox, webkit } from '@playwright/tes
 import { biasedSeries, tissueMask } from '../apps/n4/e2e/fixtures.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { dicomSeries } from '../test-utils/dicom-fixture.mjs';
+import { firstVisit } from '../test-utils/first-visit.mjs';
 import { serveSite } from '../test-utils/serve-site.mjs';
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit'];
@@ -52,7 +53,7 @@ async function handoff(engine, isolationHeaders) {
       };
     });
     page.setDefaultTimeout(60000);
-    await page.goto(`${site.origin}/dicomview/`);
+    await firstVisit(page, `${site.origin}/dicomview/`);
     await waitForApp(page);
     await page.locator('#dicomInput').setInputFiles(dicomSeries({ series: 7, slices: 12 }).map(({ name, mimeType, buffer }) => ({ name, mimeType, buffer })));
     const menu = page.getByRole('combobox', { name: 'Open in another webapp', exact: true });
@@ -126,7 +127,7 @@ async function shellHandoff(engine) {
     });
     const page = context.pages()[0] ?? await context.newPage();
     page.setDefaultTimeout(60000);
-    await page.goto(`${site.origin}/dicomview/`);
+    await firstVisit(page, `${site.origin}/dicomview/`);
     await page.waitForFunction(() => window.crossOriginIsolated && document.getElementById('dicomInput'));
     const series = dicomSeries({ series: 7, slices: 12 });
     await page.locator('#dicomInput').setInputFiles(series.map(({ name, mimeType, buffer }) => ({ name, mimeType, buffer })));
@@ -159,7 +160,7 @@ async function resultHandoff(engine) {
     const summary = panel.locator('summary');
     const app = panel.getByRole('combobox', { name: 'App', exact: true });
     const open = panel.getByRole('button', { name: 'Open in this tab' });
-    await page.goto(`${site.origin}/table-cleaner/`);
+    await firstVisit(page, `${site.origin}/table-cleaner/`);
     await waitForApp(page);
     await page.locator('#datasetInput').setInputFiles({
       name: 'sample.csv', mimeType: 'text/csv', buffer: Buffer.from('id,value\nA,1\nA,1\n+/-,2\n'),
