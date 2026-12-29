@@ -8,7 +8,7 @@ send processing to it. Set up only the tools you want:
 | --- | --- | --- | --- |
 | [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (an estimated day or longer per job with the default settings) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
 | [Spinal Cord Toolbox](https://webapps.neurodesk.org/sct/) | `sct` | Not needed | `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83` |
-| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional, with driver 580 or newer; on the CPU it is much slower | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
+| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise on the CPU, much more slowly | `vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd` |
 
 In single-owner mode it also runs Cryo-EM on a Slurm cluster (see
 [HPC](#hpc-single-owner-mode-and-slurm)). The supported deployment is Linux x86-64
@@ -270,12 +270,17 @@ three possible outcomes.
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
 
-Histology to MRI needs NVIDIA driver 580 or newer for CUDA 13. In CDI mode the
-NVIDIA Container Toolkit can expose a GPU to `nvidia-smi` even when PyTorch
-cannot use it. The server checks `torch.cuda.is_available()` in the pinned image.
-If it returns false, Histology to MRI runs on the CPU. Check the driver version
-with `nvidia-smi` on the host and run `neurodesk-compute doctor --runner docker`
-after updating the driver.
+Histology to MRI uses an NVIDIA GPU of the Turing generation (2018) or newer
+with Linux driver 525.60.13 or newer (tested with 535; Blackwell cards such as
+the RTX 50 series need 570.26 or newer, and individual models may need a newer
+driver); otherwise it runs on the CPU, much more slowly. In CDI mode the NVIDIA Container Toolkit can expose a GPU to
+`nvidia-smi` even when PyTorch cannot use it, and older GPUs (before Turing)
+also pass `nvidia-smi` and `torch.cuda.is_available()` without compiled CUDA
+kernels in the image. The server checks `torch.cuda.is_available()` and runs a
+tiny GPU calculation in the pinned image; if CUDA is unavailable or has no
+kernel image for the GPU, Histology to MRI runs on the CPU. Check the driver
+version with `nvidia-smi` on the host and run
+`neurodesk-compute doctor --runner docker` after updating the driver.
 
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete
@@ -452,7 +457,13 @@ the result files the browser asks for leave it.
   `CUDA_VISIBLE_DEVICES`. It sets `APPTAINER_TMPDIR` to the same private directory
   as `--workdir` and runs `exec --containall --no-mount hostfs,bind-paths`.
   It ignores inherited `APPTAINER_*` and `SINGULARITY_*` settings, including
-  bind overrides and `APPTAINER_USERNS`. The container sees the project, the
+  bind overrides and `APPTAINER_USERNS`. On setuid Apptainer installations that
+  refuse kernel SquashFS mounts (`in setuid mode, try --userns`), set
+  `"userns": true` at the top level of `slurm.json` to pass `--userns` to
+  `apptainer exec` while keeping `env -i` isolation; Apptainer then mounts the
+  SIF directly when `squashfuse_ll` or `squashfuse` is in its `libexec`
+  directory, a system bin directory, or on the job's `PATH` (otherwise it
+  unpacks the SIF into scratch). The container sees the project, the
   data roots, the image and, for GPU profiles, the GPU driver (`--nv`).
   `run.out` and `run.err` in the job directory are the job's log. Jobs outlive
   the server: stopping it leaves them to Slurm, and the next start re-attaches
@@ -598,7 +609,10 @@ before the first start. It supplies the GPU QoS and GPU type in `slurm.json`.
 
 On other clusters you can add `--account NAME`, `--cpu-partition NAME` or
 `--gpu-partition NAME` when creating `slurm.json`. Omit those flags once
-the file exists.
+the file exists; if a profile is refused or you want different partitions or
+resources, edit `<data-dir>/slurm.json` and rerun without them, or rename
+`<data-dir>/slurm.json` as a backup and rerun (with the flags you want) to
+write a new one.
 
 ```sh
 ./neurodesk-compute cryo-em --data-dir ../data
@@ -608,12 +622,19 @@ Keep the terminal open. Every compute node needs read and write access to
 `../data`. The server uses the platform data directory if you omit
 `--data-dir`. On first start the server
 
-1. writes `slurm.json` once, from `sinfo -h -o "%P %G"` and `apptainer` on
-   `PATH`: a `cpu` profile (8 CPUs, 32G, 12 h) on the default partition without
-   GPUs and a `gpu` profile (1 GPU, 8 CPUs, 64G, 24 h) on the first partition
-   with a `gpu` GRES, with every RELION command's default
+1. writes `slurm.json` once, from `sinfo -h -o "%P %G"`,
+   `scontrol show node -o` (allocatable CPUs and `RealMemory - MemSpecLimit`
+   of the largest usable node, ignoring down, drained, failing, unresponsive,
+   maintenance and rebooting nodes and keeping busy, cloud, powered-down and
+   planned ones), `scontrol show partition -o` (`MaxMemPerNode`,
+   `MaxCPUsPerNode`), and `apptainer` on `PATH`: a `cpu` profile (up to 8 CPUs,
+   32G, 12 h) on the default partition without GPUs (or the default partition
+   when every partition reports GPUs) and a `gpu` profile (1 GPU, up to 8 CPUs,
+   64G, 24 h) on the first partition with a `gpu` GRES, lowering the defaults
+   only when Slurm clearly reports less, with `"userns": true` when started
+   with `APPTAINER_USERNS=1`, and every RELION command's default
    (`src/runner/slurm/quickstart.rs`). Later starts keep the file, so edit it to
-   change partitions or resources;
+   change partitions or resources, or rename it as a backup to write a new one;
 2. fetches the RELION image into `images/` when the file `slurm.json` names is
    missing, and the tutorial into `examples/` (about 17 GB combined);
 3. runs `check-slurm` on both profiles whenever `slurm.json` differs from the
@@ -621,7 +642,11 @@ Keep the terminal open. Every compute node needs read and write access to
    `--skip-check`;
 4. serves single-owner Slurm on `127.0.0.1:<--port, default 8765>` over HTTP
    with the built app, data root `examples` and any `--data-root`, and prints
-   the SSH tunnel command for its host and the pairing code.
+   the SSH tunnel command for its host and the pairing code. To open the hosted
+   page `https://microscopyapps.sciget.org/cryo-em/` through the SSH tunnel
+   instead of `http://localhost:8765/cryo-em/`, add
+   `--allow-origin https://microscopyapps.sciget.org` to `cryo-em` (or `serve`)
+   and connect to `http://localhost:8765`.
 
 On [Bunya](https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md#using-software-containers-on-bunya),
 `salloc` alone leaves your shell on a login node where Apptainer is absent.
@@ -652,8 +677,10 @@ This uses the server's loopback address directly. Skip the SSH tunnel.
    server's data directory. Both `check-slurm` and the `cryo-em` quick start warn
    when Apptainer logs that it has started unpacking a temporary sandbox.
    This warning does not fail the probe or guarantee space for concurrent
-   jobs. A failed probe keeps its logs, prints their location and suggests
-   where to check space if the node reports a full disk.
+   jobs. A failed probe keeps its logs, prints their location, suggests
+   setting `"userns": true` in `slurm.json` if setuid Apptainer refused to
+   mount the SIF, and suggests where to check space if the node reports a full
+   disk.
 3. Start the server on loopback with the built app:
 
    ```sh
@@ -675,8 +702,11 @@ This uses the server's loopback address directly. Skip the SSH tunnel.
 
    The page and the API share one origin, and `localhost` is a secure context.
    Use a tunnel only where permitted. A browser running on the server host
-   can open the loopback URL directly. The hosted catalogue page and web
-   gateway proxies do not provide this connection.
+   can open the loopback URL directly. To use the hosted page
+   `https://microscopyapps.sciget.org/cryo-em/` through the tunnel instead,
+   start the server with `--allow-origin https://microscopyapps.sciget.org`
+   and enter `http://localhost:8765` in the compute server panel. Web gateway
+   proxies do not provide this connection.
 
 ### One server per data directory
 
@@ -734,8 +764,8 @@ Simulation returns explicit placeholders and proves transport only.
 
 With `--runner docker`, the server also advertises the `histo2mri` tool: one
 histology section registered to its MRI by `histo2mri register` in
-`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
-(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261216`). Pull that
+`vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd`
+(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261228`). Pull that
 exact image on the compute host first (`docker pull` with the reference above);
 the server starts it with `--pull=never`. An `--image` override never replaces
 it.

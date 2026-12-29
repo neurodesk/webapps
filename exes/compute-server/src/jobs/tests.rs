@@ -683,3 +683,112 @@ async fn ordinary_runner_error_and_docker_only_137_hint_keep_server_healthy() {
     assert_eq!(native_err.message, "nesvor exited with status 137");
     native.shutdown().await;
 }
+
+#[tokio::test]
+async fn histo2mri_reports_uncaught_python_traceback_in_job_error() {
+    struct LogRunner(Vec<String>);
+    impl Runner for LogRunner {
+        fn kind(&self) -> RunnerKind {
+            RunnerKind::Simulate
+        }
+        fn paths(&self, _dir: &Path) -> crate::tools::ToolPaths {
+            crate::tools::ToolPaths::container()
+        }
+        fn run(&self, _request: RunRequest, context: RunContext) -> RunFuture {
+            let lines = self.0.clone();
+            Box::pin(async move {
+                context
+                    .status
+                    .report(RunnerEvent::Running { state: None })?;
+                for line in lines {
+                    let _ = context.lines.send(line);
+                }
+                Ok(RunOutcome::Exited(1))
+            })
+        }
+    }
+
+    async fn run_histo2mri(lines: &[&str]) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let job_dir = dir.path().join("jobs/h1");
+        std::fs::create_dir_all(job_dir.join("out")).unwrap();
+        let tools = crate::tools::registry();
+        let histo2mri = crate::tools::find(&tools, "histo2mri").unwrap();
+        let store = JobStore::new(
+            Arc::new(LogRunner(lines.iter().map(|s| (*s).to_string()).collect())),
+            tools,
+            options(dir.path()),
+        );
+        store.start(Duration::from_secs(60));
+        let mut header = vec![0u8; 352];
+        header[0..4].copy_from_slice(&348i32.to_le_bytes());
+        header[344..348].copy_from_slice(b"n+1\0");
+        let mri = crate::tools::ReceivedPart {
+            name: "mri".into(),
+            path: "/unused".into(),
+            file_name: "mri.nii.gz".into(),
+            gzipped: true,
+            header,
+            bytes: 1000,
+        };
+        let spec = serde_json::json!({
+            "tool": "histo2mri", "command": "preprocess-mri", "options": {}
+        });
+        let job = histo2mri.validate(&spec, &[mri]).unwrap();
+        store
+            .submit(
+                SubmissionIdentity {
+                    owner: "owner".into(),
+                    key: "key".into(),
+                    fingerprint: "test".into(),
+                },
+                "h1".into(),
+                histo2mri,
+                job,
+                job_dir,
+            )
+            .unwrap();
+        while store.view("h1").unwrap().finished_at.is_none() {
+            tokio::task::yield_now().await;
+        }
+        let view = store.view("h1").unwrap();
+        assert_eq!(view.status, Status::Failed);
+        let error = view.error.unwrap();
+        assert_eq!(error.code, "tool-failed");
+        store.shutdown().await;
+        error.message
+    }
+
+    let oom = run_histo2mri(&[
+        "[16/19] Curved-sheet refinement",
+        "Traceback (most recent call last):",
+        "  File \"/opt/histo2mri/venv/bin/histo2mri\", line 8, in <module>",
+        "    sys.exit(main())",
+        "  File \"/opt/histo2mri/venv/lib/python3.11/site-packages/histo2mri/cli.py\", line 91, in main",
+        "    run_register(args)",
+        "  File \"/opt/histo2mri/venv/lib/python3.11/site-packages/histo2mri/pipeline.py\", line 310, in run_register",
+        "    refine_sheet(ctx)",
+        "  File \"/opt/histo2mri/venv/lib/python3.11/site-packages/histo2mri/refine.py\", line 142, in refine_sheet",
+        "    loss = compute_loss(grid, mri)",
+        "           ^^^^^^^^^^^^^^^^^^^^^^^",
+        "  File \"/opt/histo2mri/venv/lib/python3.11/site-packages/torch/nn/functional.py\", line 4296, in grid_sample",
+        "    return torch.grid_sampler(input, grid, mode_enum, padding_mode_enum, align_corners)",
+        "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.",
+    ])
+    .await;
+    assert_eq!(
+        oom,
+        "histo2mri exited with status 1: torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB"
+    );
+
+    let ort = run_histo2mri(&[
+        "ValueError: optional preprocessing failed",
+        "Recovered using fallback",
+        "onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument: invalid input",
+    ])
+    .await;
+    assert_eq!(
+        ort,
+        "histo2mri exited with status 1: onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument: invalid input"
+    );
+}

@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::config::{RunnerKind, ServeConfig, StartupWarning};
-use crate::gpu::{old_driver, GpuState};
+use crate::gpu::{old_driver, unsupported_gpu, GpuState};
 use crate::tools::{Layout, Tool};
 use crate::NESVOR_SIMG_URL;
 
@@ -174,6 +174,9 @@ fn how(config: &ServeConfig, tool: &dyn Tool) -> String {
                 "runs on the CPU, because the NVIDIA driver is too old ({error}); update it to \
                  use the GPU"
             ),
+            (GpuState::Refused(error), _) if unsupported_gpu(&error) => {
+                format!("runs on the CPU, because {error}")
+            }
             (GpuState::Refused(error), _) => format!(
                 "runs on the CPU, because Docker cannot pass the GPU to containers ({error}); \
                  check the NVIDIA driver and Container Toolkit to use it"
@@ -194,7 +197,7 @@ mod tests {
     use std::path::PathBuf;
 
     const TOOLKIT_ERROR: &str = "could not select device driver";
-    const OLD_DRIVER: &str = "requirement error: unsatisfied condition: cuda>=13.0";
+    const OLD_DRIVER: &str = "requirement error: unsatisfied condition: cuda>=12.0";
 
     fn config(runner: RunnerKind, gpu: GpuState, cpu: bool) -> ServeConfig {
         let mut config = ServeConfig::simulated(PathBuf::from("/nonexistent"), "t");
@@ -242,8 +245,18 @@ mod tests {
             ),
             (
                 GpuState::Refused(OLD_DRIVER.into()),
-                "The NVIDIA driver is too old (requirement error: unsatisfied condition: cuda>=13.0)",
+                "The NVIDIA driver is too old (requirement error: unsatisfied condition: cuda>=12.0)",
                 "Update the NVIDIA driver",
+            ),
+            (
+                GpuState::Refused(
+                    "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+                     (CUDA error: no kernel image is available for execution on the device)"
+                        .into(),
+                ),
+                "This GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+                 (CUDA error: no kernel image is available for execution on the device)",
+                "Turing",
             ),
         ] {
             let report = report(&config(RunnerKind::Docker, state, false), None, true);
@@ -251,6 +264,12 @@ mod tests {
             assert_eq!(report[0].notes, [reason]);
             assert!(report[0].fixes[0].contains(fix), "{}", report[0]);
             assert!(report[2].notes[0].starts_with("runs on the CPU"));
+            assert!(
+                !report[2].notes[0].contains("Docker cannot pass")
+                    || reason.starts_with("Docker cannot pass"),
+                "{}",
+                report[2]
+            );
         }
     }
 

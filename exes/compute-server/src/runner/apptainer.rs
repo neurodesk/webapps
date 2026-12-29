@@ -76,7 +76,7 @@ fn configure_child(command: &mut tokio::process::Command, scratch: Option<&Path>
 }
 
 /// Line Apptainer logs (at default `INFO` level) right before unpacking a SIF.
-const UNPACKING_MARKER: &str = "Converting SIF file to temporary sandbox";
+pub(super) const UNPACKING_MARKER: &str = "Converting SIF file to temporary sandbox";
 
 /// Whether `line` is one of Apptainer's own log lines at `level` (for example
 /// `INFO:    ...` or `FATAL:   ...`) containing `needle`.
@@ -121,6 +121,9 @@ pub const START_FIX: &str = "run the server where Apptainer may create isolated 
 pub const UNPACK_FIX: &str = "install squashfuse (with a setuid Apptainer installation also set \
      APPTAINER_USERNS=1), or point APPTAINER_TMPDIR to a folder with enough free space";
 
+/// Error text setuid Apptainer prints when it refuses a kernel SquashFS mount.
+pub(super) const SETUID_MOUNT_ERROR: &str = "in setuid mode, try --userns";
+
 /// What to do when a setuid Apptainer installation refuses to mount a SIF.
 pub const SETUID_MOUNT_FIX: &str = "set APPTAINER_USERNS=1 so Apptainer mounts the image in a \
      user namespace with squashfuse instead of setuid mode, or install squashfuse system-wide for \
@@ -128,7 +131,7 @@ pub const SETUID_MOUNT_FIX: &str = "set APPTAINER_USERNS=1 so Apptainer mounts t
 
 /// Picks the most specific remedy for an Apptainer [`Start::Fails`] message.
 pub fn start_fix(error: &str) -> &'static str {
-    if error.contains("in setuid mode, try --userns") {
+    if error.contains(SETUID_MOUNT_ERROR) {
         SETUID_MOUNT_FIX
     } else if error
         .to_ascii_lowercase()
@@ -546,10 +549,11 @@ impl Runner for ApptainerRunner {
                 }
                 if let RunOutcome::Exited(code) = run.outcome {
                     if code != 0 {
-                        let setuid =
-                            run.obs.last.iter().any(|l| {
-                                is_apptainer_line(l, "FATAL", "in setuid mode, try --userns")
-                            });
+                        let setuid = run
+                            .obs
+                            .last
+                            .iter()
+                            .any(|l| is_apptainer_line(l, "FATAL", SETUID_MOUNT_ERROR));
                         if setuid || run.obs.extract_failed {
                             let said = detect::said(&run.output());
                             let message = if setuid {

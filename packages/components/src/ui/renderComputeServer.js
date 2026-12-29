@@ -53,7 +53,7 @@ const DOCKER_SERVER = {
   },
   optional: {
     heading: 'Compute server · Linux with Docker (optional NVIDIA GPU)',
-    needs: 'The machine needs Docker. Jobs use an NVIDIA GPU if the machine has one with driver 580 or newer and the NVIDIA Container Toolkit. Otherwise they run on the CPU, much more slowly.',
+    needs: 'The machine needs Docker. Jobs use an NVIDIA GPU of the Turing generation (2018) or newer with driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer) and the NVIDIA Container Toolkit. Otherwise they run on the CPU, much more slowly.',
     check: 'Fix any Docker problem it reports. NVIDIA lines matter only if the machine has an NVIDIA GPU; ignore lines about other tools.',
   },
   none: {
@@ -293,7 +293,7 @@ function renderSlurmServer({ app, installed, section, element, command }, doc) {
   command(bunya, 'compute-bunya', bunyaSetup);
   bunya.append(element('p', 'Check that ../data/slurm.json is listed. Existing settings are preserved.'));
   root.append(element('p', 'On Bunya, run the setup above first. Other clusters can let the server write slurm.json.'));
-  root.append(element('p', 'Use --account NAME or --gpu-partition NAME only when creating slurm.json.'));
+  root.append(element('p', 'Use --account NAME, --cpu-partition NAME or --gpu-partition NAME only when creating slurm.json.'));
   command(root, 'compute-start', './neurodesk-compute cryo-em --data-dir ../data');
   root.append(element('p', 'The server downloads RELION and the tutorial (17 GB), then checks CPU and GPU jobs.'));
   root.append(element('p', 'Wait for the line “pair code:” and leave the server running. The checks may queue.'));
@@ -304,6 +304,7 @@ function renderSlurmServer({ app, installed, section, element, command }, doc) {
   tunnel.append(element('p', 'Where permitted, run the printed command in a second local terminal and leave it open.'));
   tunnel.append(element('p', 'Use the exact server host and port. This example assumes direct SSH access.'));
   command(tunnel, 'compute-tunnel', 'ssh -N -L 8765:127.0.0.1:8765 you@login2.cluster.example');
+  tunnel.append(element('p', 'To use the hosted page https://microscopyapps.sciget.org/cryo-em/ through the tunnel instead, start the server with --allow-origin https://microscopyapps.sciget.org and connect to http://localhost:8765.'));
   root.append(element('p', 'Open http://localhost:8765/cryo-em/ in the browser. Use the printed port if different.'));
   root.append(element('p', 'Enter the code printed after “pair code:” in Pairing code, then select Connect.'));
   root.append(element('p', 'Create a project, choose RELION tutorial movies, then run Import movies.'));
@@ -312,7 +313,7 @@ function renderSlurmServer({ app, installed, section, element, command }, doc) {
   details.append(element('p', 'A weak GLIBC_2.39 warning is nonfatal if startup continues. Check the next error.'));
   details.append(element('p', 'If Apptainer is missing on bunya5, use srun or an onBunya desktop as in step 1.'));
   details.append(element('p', 'Ctrl+C stops the server. Restart with the same data directory to follow Slurm jobs.'));
-  details.append(element('p', 'Edit ../data/slurm.json to change the account, partitions or resources. Then restart.'));
+  details.append(element('p', 'Edit ../data/slurm.json to change the account, partitions, resources or "userns": true, or rename it as a backup to write a new one. Then restart.'));
   details.append(element('p', 'Add --data-root facility=/path/to/movies to use your own data.'));
   details.append(element('p', 'The status bar × cancels a job. Its folder holds job.sbatch, run.out and run.err.'));
   details.append(element('p', 'After a crash, confirm the old server has stopped before removing a stale lock.'));

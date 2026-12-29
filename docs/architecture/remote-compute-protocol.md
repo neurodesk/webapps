@@ -209,6 +209,8 @@ refuses to pass the GPU to the container of an accepted `gpuRequired` job, the c
 
 `level` is `info`, `warning` or `error`. A comment line (`: keepalive`) is sent
 every 15 s. The stream closes after `done`. Reconnecting replays the state again.
+A subscriber that fell behind may receive current `status` and `progress` again
+and miss log lines in between.
 
 ### `GET /api/v1/jobs/{id}/outputs/{name}`
 
@@ -417,8 +419,8 @@ but contain no scientific results. Never use simulated output for analysis.
 One histology section registered to its MRI by `histo2mri register`, or one
 raw T1w prepared for registration by `histo2mri preprocess-mri`, in the
 registry-pinned image
-`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
-(tag `20261216`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
+`vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd`
+(tag `20261228`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
 runs cleanslide 0.2.0 inside it). The tool entry reports version `0.2.0`, that
 image, the commands `register` and `preprocess-mri`, `gpuRequired: false` and
 `gpuOptional: true`. MRI preparation (`preprocessMri` and `preprocess-mri`)
@@ -427,11 +429,18 @@ Like SCT, the tool is advertised and accepted only with Docker (`--pull=never`;
 the operator pulls the image first) or the explicit simulator.
 
 GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU otherwise
-(much more slowly); results agree up to floating-point order. The server
+(much more slowly). On one real registration with 0.4 mm voxels, the run took about 95 s on
+the GPU and 325 s on the CPU; repeated runs on the same device were identical, while the GPU
+and CPU transforms differed by 0.34 mm on average (maximum 1.5 mm). The server
 passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU.
-It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=13.0`, in its check and in the job, because the
-image needs NVIDIA driver 580 or newer and does not tell Docker so. NVIDIA's container
-toolkit then refuses an older driver, except in its CDI modes, which ignore the variable.
+It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=12.0`, in its check and in the job, because the
+image needs an NVIDIA GPU of the Turing generation (2018) or newer and Linux driver 525.60.13 or
+newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer, and
+individual models may need a newer driver) for
+CUDA 12, and does not tell Docker so. NVIDIA's container toolkit then refuses an older
+driver, except in its CDI modes, which ignore the variable. The server's check also runs a
+tiny PyTorch CUDA calculation inside the pinned image so CDI hosts with an older driver and
+older GPUs without compiled kernels fall back to the CPU.
 When Docker refuses to pass the GPU to a job's container, the server starts the container
 again without it, unless the job was cancelled. The log of a job that does not get the
 GPU says why. Without a GPU the container gets
@@ -604,9 +613,15 @@ For `preprocess-mri`:
 | contains ` ... DONE (` | Finished | 1.00 |
 
 Levels: a line whose message starts with `ERROR ` or `CRITICAL `, starts with
-`Traceback`, or contains ` ... FAILED (` is `error`; one starting with
-`WARNING ` is `warning` (after leading spaces); a timestamped line keeps its
-own level when that is higher. Everything else is `info`.
+`Traceback`, or contains ` ... FAILED (` is `error`; an unindented line
+without a timestamp whose first word (before `:` or the end of the line) is a
+dotted identifier whose last segment starts with a capital letter (such as
+`torch.OutOfMemoryError` or
+`onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument`), `Exception`,
+or an undotted identifier ending in `Error`, `Exception`, `Interrupt` or `Exit`
+with at least one character before that suffix is also `error`; one starting
+with `WARNING ` is `warning` (after leading spaces); a timestamped line keeps
+its own level when that is higher. Everything else is `info`.
 
 ## The simulated `histo2mri` tool
 

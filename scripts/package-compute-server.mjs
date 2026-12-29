@@ -77,8 +77,8 @@ This archive contains the compute server and the web page${cryoEm ? 's of NeSVoR
 | --- | --- | --- |
 | NeSVoR | Required, or start the server with \`--cpu\`, which takes an estimated day or longer per job with the default settings | \`${images.nesvor}\` |
 | Spinal Cord Toolbox | Not needed | \`${images.spinalcordtoolbox}\` |
-| Histology to MRI | Optional, with driver 580 or newer; otherwise it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
-${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
+| Histology to MRI | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
+${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster (add `--allow-origin https://microscopyapps.sciget.org` to connect from the hosted page through an SSH tunnel) and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
 ## Set up
 
 1. Install Docker using your site's supported procedure. To use a GPU, also install the NVIDIA driver and the NVIDIA Container Toolkit.

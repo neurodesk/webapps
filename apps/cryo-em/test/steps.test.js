@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELION_COMMANDS, RELION_DEFINITION, validateRelionSpec } from '@neurodesk/cryo-em';
-import { INPUT_TEXT, OPTION_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, defaultInput, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, shownInput, stepForm, typeLabel } from '../src/steps.js';
+import { INPUT_TEXT, OPTION_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, defaultInput, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, progressText, shownInput, stepForm, typeLabel } from '../src/steps.js';
 import { EXAMPLE_SETTINGS, exampleMovies } from '../src/example.js';
 
 const PROJECT = '0123456789abcdef0123456789abcdef';
@@ -247,6 +247,17 @@ test('the tutorial settings pass the servers\' validation', () => {
     const inputs = Object.fromEntries(stepForm(command).inputs.filter(input => !input.optional).map(input => [input.name, defaultInput(input, tutorialJobs())]));
     assert.doesNotThrow(() => validateRelionSpec({ ...spec(command), inputs }), command);
   }
+});
+
+test('progressText shows the step name once when the stage already begins with it', () => {
+  assert.equal(progressText('Motion correction', 'Motion correction'), 'Motion correction');
+  assert.equal(progressText('Motion correction (MotionCorr/job002)', 'Motion correction'), 'Motion correction (MotionCorr/job002)');
+  assert.equal(progressText('2D classification', '2D classification: iteration 20 of 40'), '2D classification: iteration 20 of 40');
+  assert.equal(progressText('2D classification (Class2D/job001)', '2D classification: iteration 20 of 40'), '2D classification (Class2D/job001): iteration 20 of 40');
+  assert.equal(progressText('3D refinement', '3D refinement: final iteration'), '3D refinement: final iteration');
+  assert.equal(progressText('2D classification', 'iteration 20 of 40'), '2D classification: iteration 20 of 40');
+  assert.equal(progressText('Import movies', 'Simulating'), 'Import movies: Simulating');
+  assert.equal(progressText('Motion correction', ''), 'Motion correction');
 });
 
 test('globMatches follows the server wildcard rules without regular expressions', () => {

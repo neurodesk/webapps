@@ -113,7 +113,33 @@ test("progress follows histo2mri's console lines and never needs state", () => {
   assert.equal(parseHisto2mriLogLine(plain, "    WARNING histo2mri.pipeline: tilt").level, "warning");
   assert.equal(parseHisto2mriLogLine(plain, "Traceback (most recent call last):").level, "error");
   assert.equal(parseHisto2mriLogLine(plain, "section ... FAILED (ValueError: x)").level, "error");
-  assert.equal(parseHisto2mriLogLine(plain, "    DEBUG histo2mri.matching: reprojection error 2").level, "info");
+  for (const exception of [
+    "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.",
+    "onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument: invalid input",
+    "onnxruntime.capi.onnxruntime_pybind11_state.Fail: bad graph",
+    "onnxruntime.capi.onnxruntime_pybind11_state.EPFail: CUDA execution provider failure",
+    "RuntimeError: CUDA error: no kernel image is available",
+    "Exception: something failed",
+    "Exception",
+    "CustomException: bad state",
+    "KeyboardInterrupt",
+    "SystemExit: 1",
+  ]) {
+    assert.equal(parseHisto2mriLogLine(plain, exception).level, "error", exception);
+  }
+  for (const info of [
+    "Error: 0.34 mm",
+    "Exit: 0",
+    "Interrupt",
+    "pkg.lower: not a class",
+    "    DEBUG histo2mri.matching: reprojection error 2",
+    "mean registration error: 0.34 mm",
+    "    raise RuntimeError('CUDA out of memory')",
+    "    torch.OutOfMemoryError: indented",
+    "2026-12-28 10:00:00 [INFO] RuntimeError: timestamped info",
+  ]) {
+    assert.equal(parseHisto2mriLogLine(plain, info).level, "info", info);
+  }
   assert.equal(parseHisto2mriLogLine(plain, "2026-12-14 10:00:00 [WARNING] SIMULATED").level, "warning");
 });
 

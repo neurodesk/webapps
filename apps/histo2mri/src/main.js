@@ -33,6 +33,7 @@ import { openTiffPages } from "@neurodesk/webapp-components/file-io/tiff";
 import { probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { createComputeConnection } from "@neurodesk/webapp-components/elements/compute-connection";
+import { ComputeError, isTransientError } from "@neurodesk/webapp-components/compute";
 import { stageBidsCommand } from "./bids-command.js";
 import { createBidsInput } from "./bids-input.js";
 import { APP } from "./config.js";
@@ -176,6 +177,12 @@ connection.addEventListener("nd-compute-change", ({ detail }) => {
 const info = createInfoDialog();
 $("aboutBtn").onclick = () => info.open(`About ${APP.title}`, $("aboutContent"));
 $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
+
+function remoteErrorText(action, error) {
+  if (error instanceof ComputeError && error.status === 401) return `${action}: server pairing is no longer valid. Pair again.`;
+  if (isTransientError(error)) return `${action}: lost contact with server; job may still be running.`;
+  return `${action} failed: ${error?.message || error}`;
+}
 
 function status(message, error = false) {
   if (error) progress.setError(message);
@@ -1934,7 +1941,7 @@ async function runPreprocess() {
     progress.end(null, { success: false });
     if (error?.name === "AbortError") status("MRI preprocessing cancelled");
     else {
-      status(`MRI preprocessing failed: ${error?.message || error}`, true);
+      status(remoteErrorText("MRI preprocessing", error), true);
       if (error?.job?.error) log.log(JSON.stringify(error.job.error), "error");
     }
   }
@@ -2083,7 +2090,7 @@ async function runOnServer() {
     progress.end(null, { success: false });
     if (error?.name === "AbortError") status("Compute server run cancelled");
     else {
-      status(`Compute server run failed: ${error?.message || error}`, true);
+      status(remoteErrorText("Compute server run", error), true);
       if (error?.job?.error) log.log(JSON.stringify(error.job.error), "error");
     }
   }

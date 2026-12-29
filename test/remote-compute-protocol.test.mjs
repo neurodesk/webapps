@@ -547,7 +547,7 @@ test('histo2mri advertises a pinned tool whose GPU use is optional', async () =>
   const tool = info.tools.find(entry => entry.id === 'histo2mri');
   assert.ok(tool, 'histo2mri is advertised');
   assert.equal(tool.version, '0.2.0');
-  assert.match(tool.image, /^vnmd\/histo2mri_0\.2\.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a$/);
+  assert.match(tool.image, /^vnmd\/histo2mri_0\.2\.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd$/);
   assert.deepEqual(tool.commands, ['register', 'preprocess-mri']);
   assert.equal(tool.gpuRequired, false);
   assert.equal(tool.gpuOptional, true);

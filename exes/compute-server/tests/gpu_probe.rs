@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use compute_server::api::new_job_id;
 use compute_server::config::{RunnerKind, ServeConfig};
 use compute_server::detect::{self, DockerGpuProbe};
-use compute_server::gpu::{old_driver, Gpu, GpuState};
+use compute_server::gpu::{old_driver, unsupported_gpu, Gpu, GpuState};
 use compute_server::server::{self, Running};
 use compute_server::tools;
 use reqwest::multipart::{Form, Part};
@@ -264,24 +264,79 @@ fn probe_stand_ins() -> Option<PathBuf> {
     let py = root.join("py");
     std::fs::create_dir_all(&bin).unwrap();
 
+    let fake_tensor = concat!(
+        "class _Tensor:\n",
+        "    def __init__(self, vals):\n",
+        "        self._vals = list(vals)\n",
+        "    def __add__(self, other):\n",
+        "        return _Tensor([v + other for v in self._vals])\n",
+        "    def sum(self):\n",
+        "        return _Tensor([sum(self._vals)])\n",
+        "    def item(self):\n",
+        "        return self._vals[0]\n",
+        "def ones(n, device=None):\n",
+        "    assert device == 'cuda', f'expected cuda, got {device}'\n",
+        "    return _Tensor([1.0] * n)\n",
+    );
     write_fake_torch(
         &py.join("true"),
+        &format!(
+            concat!(
+                "{fake_tensor}",
+                "class _Version:\n",
+                "    cuda = '12.9'\n",
+                "version = _Version()\n",
+                "class _Cuda:\n",
+                "    def is_available(self):\n",
+                "        return True\n",
+                "    def get_device_name(self, idx):\n",
+                "        return 'Container RTX 5090'\n",
+                "    def init(self):\n",
+                "        pass\n",
+                "cuda = _Cuda()\n",
+            ),
+            fake_tensor = fake_tensor
+        ),
+    );
+    write_fake_torch(
+        &py.join("true-noname"),
+        &format!(
+            concat!(
+                "{fake_tensor}",
+                "class _Cuda:\n",
+                "    def is_available(self):\n",
+                "        return True\n",
+                "    def get_device_name(self, idx):\n",
+                "        raise RuntimeError('no name')\n",
+                "cuda = _Cuda()\n",
+            ),
+            fake_tensor = fake_tensor
+        ),
+    );
+    write_fake_torch(
+        &py.join("no-kernel"),
         concat!(
             "class _Version:\n",
-            "    cuda = '13.2'\n",
+            "    cuda = '12.9'\n",
             "version = _Version()\n",
             "class _Cuda:\n",
             "    def is_available(self):\n",
             "        return True\n",
             "    def get_device_name(self, idx):\n",
-            "        return 'Container RTX 5090'\n",
-            "    def init(self):\n",
-            "        pass\n",
+            "        return 'Tesla V100-SXM2-32GB'\n",
             "cuda = _Cuda()\n",
+            "def ones(n, device=None):\n",
+            "    raise RuntimeError(\n",
+            "        'CUDA error: no kernel image is available for execution on the device\\n'\n",
+            "        \"Search for `cudaErrorNoKernelImageForDevice' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.\\n\"\n",
+            "        'CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.\\n'\n",
+            "        'For debugging consider passing CUDA_LAUNCH_BLOCKING=1\\n'\n",
+            "        'Compile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.'\n",
+            "    )\n",
         ),
     );
     write_fake_torch(
-        &py.join("true-noname"),
+        &py.join("no-kernel-noname"),
         concat!(
             "class _Cuda:\n",
             "    def is_available(self):\n",
@@ -289,20 +344,40 @@ fn probe_stand_ins() -> Option<PathBuf> {
             "    def get_device_name(self, idx):\n",
             "        raise RuntimeError('no name')\n",
             "cuda = _Cuda()\n",
+            "def ones(n, device=None):\n",
+            "    raise RuntimeError(\n",
+            "        'CUDA error: no kernel image is available for execution on the device\\n'\n",
+            "        'For debugging consider passing CUDA_LAUNCH_BLOCKING=1'\n",
+            "    )\n",
+        ),
+    );
+    write_fake_torch(
+        &py.join("cuda-oom"),
+        concat!(
+            "class OutOfMemoryError(RuntimeError):\n",
+            "    pass\n",
+            "class _Cuda:\n",
+            "    def is_available(self):\n",
+            "        return True\n",
+            "    def get_device_name(self, idx):\n",
+            "        return 'NVIDIA A100'\n",
+            "cuda = _Cuda()\n",
+            "def ones(n, device=None):\n",
+            "    raise OutOfMemoryError('CUDA out of memory. Tried to allocate 2.00 MiB.')\n",
         ),
     );
     write_fake_torch(
                 &py.join("false-old"),
                 concat!(
                     "class _Version:\n",
-                    "    cuda = '13.2'\n",
+                    "    cuda = '12.9'\n",
                     "version = _Version()\n",
                     "class _Cuda:\n",
                     "    def is_available(self):\n",
                     "        return False\n",
                     "    def init(self):\n",
                     "        raise RuntimeError(\n",
-                    "            'The NVIDIA driver on your system is too old (found version 12080). '\n",
+                    "            'The NVIDIA driver on your system is too old (found version 11080). '\n",
                     "            'Please update your GPU driver by downloading and installing a new version '\n",
                     "            'from the URL: http://www.nvidia.com/Download/index.aspx '\n",
                     "            'Alternatively, go to: https://pytorch.org'\n",
@@ -393,7 +468,7 @@ if [ -n "$py" ]; then
   case "$image" in
     torch-*) mode=${{image#torch-}} ;;
     vnmd/histo2mri*)
-      [ "$cuda" = 'cuda>=13.0' ] || {{ echo "missing NVIDIA_REQUIRE_CUDA=$cuda" >&2; exit 2; }}
+      [ "$cuda" = 'cuda>=12.0' ] || {{ echo "missing NVIDIA_REQUIRE_CUDA=$cuda" >&2; exit 2; }}
       if [ -f "$root/histo-mode" ]; then
         mode=$(cat "$root/histo-mode")
       else
@@ -402,7 +477,7 @@ if [ -n "$py" ]; then
       ;;
   esac
   case "$mode" in
-    true|true-noname|false-old|false-plain|import-error)
+    true|true-noname|no-kernel|no-kernel-noname|cuda-oom|false-old|false-plain|import-error)
       PYTHONPATH="$root/py/$mode" exec python3 -c "$script"
       ;;
     silent)
@@ -688,7 +763,7 @@ async fn cdi_old_driver_nvidia_smi_succeeds_but_histo2mri_torch_probe_falls_back
         .unwrap();
     assert!(
         histo_log.contains("The NVIDIA driver is too old")
-            && histo_log.contains("12080")
+            && histo_log.contains("11080")
             && histo_log.contains("running on the CPU"),
         "{histo_log}"
     );
@@ -747,7 +822,7 @@ async fn cdi_old_driver_nvidia_smi_succeeds_but_histo2mri_torch_probe_falls_back
         ),
         "{text}"
     );
-    assert!(text.contains("12080"), "{text}");
+    assert!(text.contains("11080"), "{text}");
 }
 
 #[tokio::test]
@@ -764,7 +839,7 @@ async fn histo2mri_torch_probe_covers_true_false_unknown_and_transient_recovery(
             let info = detect::gpu_for_probe(
                 RunnerKind::Docker,
                 image,
-                Some("13.0"),
+                Some("12.0"),
                 limit,
                 &name,
                 probe,
@@ -784,6 +859,43 @@ async fn histo2mri_torch_probe_covers_true_false_unknown_and_transient_recovery(
     let (works_host, _) = check("torch-true-noname", Duration::from_secs(15)).await;
     assert_eq!(works_host.state, GpuState::Works);
     assert_eq!(works_host.name.as_deref(), Some("Test GPU"));
+
+    // Pre-Turing GPU (V100): is_available() is True, kernel fails with no kernel image -> Refused.
+    let (no_kernel, _) = check("torch-no-kernel", Duration::from_secs(15)).await;
+    let GpuState::Refused(ref nk_err) = no_kernel.state else {
+        panic!("expected Refused, got {no_kernel:?}");
+    };
+    assert!(!old_driver(nk_err), "{nk_err}");
+    assert!(unsupported_gpu(nk_err), "{nk_err}");
+    assert_eq!(
+        nk_err,
+        "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+         (CUDA error: no kernel image is available for execution on the device)"
+    );
+    assert!(!no_kernel.offered(), "{no_kernel:?}");
+    assert_eq!(no_kernel.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
+
+    // Unnamed unsupported GPU must not borrow the host's first GPU name.
+    let (no_kernel_noname, _) = check("torch-no-kernel-noname", Duration::from_secs(15)).await;
+    let GpuState::Refused(ref nkn_err) = no_kernel_noname.state else {
+        panic!("expected Refused, got {no_kernel_noname:?}");
+    };
+    assert_eq!(
+        nkn_err,
+        "this GPU is too old for the PyTorch in the image \
+         (CUDA error: no kernel image is available for execution on the device)"
+    );
+    assert!(!no_kernel_noname.offered(), "{no_kernel_noname:?}");
+    assert_eq!(no_kernel_noname.name, None);
+
+    // Other CUDA runtime error (e.g. OOM from another process) -> Unknown, not Refused.
+    let (oom, _) = check("torch-cuda-oom", Duration::from_secs(15)).await;
+    let GpuState::Unknown(ref oom_err) = oom.state else {
+        panic!("expected Unknown, got {oom:?}");
+    };
+    assert!(oom_err.contains("CUDA out of memory"), "{oom_err}");
+    assert!(oom.offered(), "{oom:?}");
+    assert_eq!(oom.name.as_deref(), Some("Test GPU"));
 
     // Confirmed False on old driver -> Refused (old_driver), host name kept.
     let (old, _) = check("torch-false-old", Duration::from_secs(15)).await;
@@ -901,5 +1013,135 @@ esac
     assert!(
         !logged.lines().any(|line| line.starts_with("run ")),
         "expected no docker run probes under --cpu:\n{logged}"
+    );
+}
+
+#[tokio::test]
+async fn pre_turing_gpu_no_kernel_image_falls_back_to_cpu_without_gpus() {
+    let Some(standin_root) = probe_stand_ins() else {
+        return;
+    };
+    std::fs::write(standin_root.join("histo-mode"), "no-kernel").unwrap();
+
+    let histo = tools::find(&tools::registry(), "histo2mri").unwrap();
+    let pinned = histo.pinned_image().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let (running, client, token) = start_paired_server(data.path(), |config| {
+        config.runner = RunnerKind::Docker;
+        config.image = "cdi-works".into();
+        config.gpu = Gpu::new(
+            RunnerKind::Docker,
+            "cdi-works".into(),
+            vec![(pinned, histo.min_cuda())],
+        )
+        .into();
+    })
+    .await;
+
+    let info: Value = client
+        .get(format!("{}/api/v1/info", running.base_url("http")))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let histo_gpu = info["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["id"] == "histo2mri")
+        .unwrap()["gpu"]
+        .clone();
+    assert_eq!(
+        histo_gpu,
+        json!({ "available": false, "name": "Tesla V100-SXM2-32GB" })
+    );
+
+    let spec = json!({ "tool": "histo2mri", "command": "preprocess-mri", "options": {} });
+    let form = Form::new()
+        .part("spec", Part::text(spec.to_string()))
+        .part("mri", Part::bytes(minimal_nifti()).file_name("in.nii"));
+    let resp = client
+        .post(format!("{}/api/v1/jobs", running.base_url("http")))
+        .bearer_auth(&token)
+        .header("Idempotency-Key", new_job_id())
+        .multipart(form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let accepted: Value = resp.json().await.unwrap();
+    let id = accepted["id"].as_str().unwrap().to_owned();
+    let mut finished = None;
+    for _ in 0..300 {
+        let job: Value = client
+            .get(format!("{}/api/v1/jobs/{id}", running.base_url("http")))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if !job["finishedAt"].is_null() {
+            finished = Some(job);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let job = finished.expect("job did not finish");
+    assert_eq!(job["status"], "succeeded", "{job}");
+
+    let docker_args =
+        std::fs::read_to_string(data.path().join("jobs").join(&id).join("docker-args")).unwrap();
+    assert!(
+        !docker_args.contains("--gpus"),
+        "histo2mri should run without --gpus on pre-Turing GPU:\n{docker_args}"
+    );
+
+    let log = client
+        .get(format!(
+            "{}/api/v1/jobs/{id}/outputs/log.txt",
+            running.base_url("http")
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        log.contains("Tesla V100-SXM2-32GB")
+            && log.contains("too old for the PyTorch in the image")
+            && log.contains("running on the CPU"),
+        "{log}"
+    );
+    running.shutdown().await;
+
+    let doc_data = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_neurodesk-compute"))
+        .args([
+            "doctor",
+            "--runner",
+            "docker",
+            "--image",
+            "cdi-works",
+            "--data-dir",
+            doc_data.path().to_str().unwrap(),
+        ])
+        .env("PATH", prepended_path(&standin_root.join("bin")))
+        .output()
+        .unwrap();
+    let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains(
+            "[ok] Histology to MRI (histo2mri): ready; runs on the CPU, because this GPU \
+             (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image"
+        ),
+        "{text}"
     );
 }

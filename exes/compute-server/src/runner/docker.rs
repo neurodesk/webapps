@@ -556,11 +556,11 @@ mod tests {
 
         let pinned = RunRequest {
             image: Some("pinned@sha256:abc"),
-            min_cuda: Some("13.0"),
+            min_cuda: Some("12.0"),
             ..request
         };
         let args = docker_args("img", &pinned, None).join(" ");
-        assert!(args.contains("--gpus all --env NVIDIA_REQUIRE_CUDA=cuda>=13.0 -v"));
+        assert!(args.contains("--gpus all --env NVIDIA_REQUIRE_CUDA=cuda>=12.0 -v"));
         assert!(args.ends_with("--pull=never pinned@sha256:abc nesvor reconstruct"));
     }
 

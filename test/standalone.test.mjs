@@ -727,6 +727,9 @@ test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prom
   assert.match(section.textContent, /Pairing code.*Connect/);
   assert.match(section.querySelector('#compute-tunnel').textContent, /^ssh -N -L 8765:127\.0\.0\.1:8765 /);
   assert.match(section.textContent, /localhost:8765\/cryo-em\//);
+  assert.match(section.textContent, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+  assert.match(section.textContent, /--cpu-partition NAME/);
+  assert.match(section.textContent, /"userns": true/);
   const download = catalog.apps['cryo-em'].computeServer.download;
   assert.equal(section.querySelector('a[download]').href, download.url);
   assert.ok(command('extract').includes(`wget -O ${download.filename} '${download.url}'`));
@@ -816,13 +819,13 @@ test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2
   assert.doesNotMatch(compute.textContent, /NeSVoR/i);
   assert.doesNotMatch(dialog.root.textContent, DIALOG_FORBIDDEN);
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
-  assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261216');
+  assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261228');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
-  assert.match(compute.textContent, /one with driver 580 or newer/);
+  assert.match(compute.textContent, /Turing generation \(2018\) or newer with driver 525\.60\.13 or newer \(tested with 535; Blackwell cards such as the RTX 50 series need 570\.26 or newer\)/);
   assert.match(compute.textContent, /Run on compute server/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
-  assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);
-  assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261216\.simg/);
+  assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261228/);
+  assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261228\.simg/);
   dom.window.close();
 });
 

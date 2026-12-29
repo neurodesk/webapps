@@ -55,7 +55,7 @@ test('archive contains frontend at its production base and honest runtime manife
     for (const flag of ['--tls-cert', '--allow-origin']) assert.ok(setUp.includes(flag) && !connect.split('\n## ')[0].includes(flag), `${flag} belongs to the start step`);
     assert.match(setUp, /cloud machine, allow incoming TCP port 8765 .*only from the public address of the computer with your browser/);
     assert.match(connect, /cloud machine's public address is often not printed/);
-    assert.match(install, /Histology to MRI \| Optional, with driver 580 or newer/);
+    assert.match(install, /Histology to MRI \| Optional: Turing generation \(2018\) or newer, driver 525\.60\.13 or newer \(tested with 535; Blackwell cards such as the RTX 50 series need 570\.26 or newer\)/);
     const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
     for (const id of ['nesvor', 'spinalcordtoolbox', 'histo2mri']) assert.ok(install.includes(`docker pull ${containers[id].image}\n`), `INSTALL.md pulls ${id}`);
     assert.match(install, /--retain 24h/);
@@ -99,7 +99,9 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.match(await readFile(join(bundle, 'www/index.html'), 'utf8'), /href="\/cryo-em\/"/);
     const catalog = JSON.parse(await readFile(join(bundle, 'www/cryo-em/standalone.json'), 'utf8'));
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
-    assert.match(await readFile(join(bundle, 'INSTALL.md'), 'utf8'), /neurodesk-compute cryo-em/);
+    const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
+    assert.match(install, /neurodesk-compute cryo-em/);
+    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
 });
 

@@ -39,7 +39,13 @@ test("the engine's reference version, the remote container and the D1 parity fix
   const parity = JSON.parse(readText("packages/histo2mri/scripts/parity-manifest.json"));
   assert.equal(parity.histo2mriVersion, REFERENCE_VERSION, "packages/histo2mri/scripts/parity-manifest.json histo2mriVersion");
   assert.equal(parity.cleanslideVersion, CLEANSLIDE_VERSION, "packages/histo2mri/scripts/parity-manifest.json cleanslideVersion");
-  assert.equal(parity.containerImage, HISTO2MRI_IMAGE, "packages/histo2mri/scripts/parity-manifest.json containerImage");
+  // Parity fixtures record the digest that generated them (checked by fetch-parity-fixtures.mjs
+  // against the HF manifest), so a container rebuild of the same release keeps the fixture pin.
+  assert.match(
+    parity.containerImage,
+    new RegExp(`^vnmd/histo2mri_${REFERENCE_VERSION.replaceAll(".", "\\.")}@sha256:[0-9a-f]{64}$`),
+    "packages/histo2mri/scripts/parity-manifest.json containerImage",
+  );
   assert.match(parity.manifest.path, new RegExp(`^parity/v${REFERENCE_VERSION.replaceAll(".", "\\.")}/manifest\\.json$`), "parity-manifest.json fixture manifest is not the pinned release's");
 });
 

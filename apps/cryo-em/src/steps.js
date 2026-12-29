@@ -408,3 +408,13 @@ export function globMatches(pattern, name) {
   return p === pat.length;
 }
 
+/** Formats the live progress line without repeating the step name that RELION stages include. */
+export function progressText(label, stage) {
+  const text = (stage ?? '').trim();
+  if (!text) return label;
+  const base = label.replace(/ \([^)]+\)$/, '');
+  if (text === base) return label;
+  if (text.startsWith(`${base}: `)) return `${label}: ${text.slice(base.length + 2)}`;
+  return `${label}: ${text}`;
+}
+

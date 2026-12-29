@@ -76,6 +76,13 @@ impl GpuInfo {
                 fix: "Update the NVIDIA driver and submit the job again, or restart the server \
                       with --cpu to run much more slowly on the CPU",
             }),
+            GpuState::Refused(error) if unsupported_gpu(error) => Some(Problem {
+                reason: error
+                    .strip_prefix("this ")
+                    .map_or_else(|| error.clone(), |rest| format!("This {rest}")),
+                fix: "Use an NVIDIA GPU of the Turing generation (2018) or newer, or restart the \
+                      server with --cpu to run much more slowly on the CPU",
+            }),
             GpuState::Refused(error) if torch_cuda_unavailable(error) => Some(Problem {
                 reason: format!("PyTorch cannot use the GPU in this image ({error})"),
                 fix: "Check that the NVIDIA driver meets the image's CUDA requirement and that \
@@ -101,6 +108,14 @@ pub fn old_driver(error: &str) -> bool {
     lower.contains("unsatisfied condition: cuda")
         || lower.contains("driver on your system is too old")
         || lower.contains("driver version is insufficient")
+}
+
+/// Whether the GPU cannot be used in this image because its compute capability
+/// is older than the kernels compiled into PyTorch.
+pub fn unsupported_gpu(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("no kernel image is available")
+        || lower.contains("too old for the pytorch in the image")
 }
 
 fn torch_cuda_unavailable(error: &str) -> bool {
@@ -367,7 +382,7 @@ impl Gpu {
             let _guard = guard;
             let info = probe(image).await;
             if !self.cancel.is_cancelled() {
-                self.found().insert(image, (info, Instant::now()));
+                record_probe(&self.found, image, info);
             }
             return;
         }
@@ -400,13 +415,30 @@ impl Gpu {
             )
             .await;
             if !cancel.is_cancelled() {
-                found
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(image, (info, Instant::now()));
+                record_probe(&found, image, info);
             }
         });
         let _ = task.await;
+    }
+}
+
+/// Stores a probe result. An inconclusive `Unknown` result from a repeated
+/// check does not overwrite a confirmed "GPU too old for the image" refusal,
+/// so a probe timeout cannot send a GPU job to an unsupported card; only
+/// `Works` or another confirmed result replaces it.
+fn record_probe(found: &Mutex<HashMap<Pinned, (GpuInfo, Instant)>>, image: Pinned, info: GpuInfo) {
+    let mut map = found.lock().unwrap_or_else(PoisonError::into_inner);
+    let keep_unsupported = matches!(info.state, GpuState::Unknown(_))
+        && map.get(&image).is_some_and(
+            |(prev, _)| matches!(&prev.state, GpuState::Refused(err) if unsupported_gpu(err)),
+        );
+    let now = Instant::now();
+    if keep_unsupported {
+        if let Some((_, at)) = map.get_mut(&image) {
+            *at = now;
+        }
+    } else {
+        map.insert(image, (info, now));
     }
 }
 
@@ -503,7 +535,7 @@ mod tests {
     #[test]
     fn old_driver_and_torch_problems_produce_clear_diagnostics() {
         let toolkit_old = GpuInfo {
-            state: GpuState::Refused("requirement error: unsatisfied condition: cuda>=13.0".into()),
+            state: GpuState::Refused("requirement error: unsatisfied condition: cuda>=12.0".into()),
             name: Some("RTX".into()),
         };
         assert!(toolkit_old
@@ -514,8 +546,8 @@ mod tests {
 
         let torch_old = GpuInfo {
             state: GpuState::Refused(
-                "torch.cuda.is_available() is False (PyTorch CUDA 13.2, requires cuda>=13.0): \
-                 The NVIDIA driver on your system is too old (found version 12080)"
+                "torch.cuda.is_available() is False (PyTorch CUDA 12.9, requires cuda>=12.0): \
+                 The NVIDIA driver on your system is too old (found version 11080)"
                     .into(),
             ),
             name: Some("RTX".into()),
@@ -526,9 +558,26 @@ mod tests {
             .reason
             .starts_with("The NVIDIA driver is too old"));
 
+        let torch_old_gpu = GpuInfo {
+            state: GpuState::Refused(
+                "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+                 (CUDA error: no kernel image is available for execution on the device)"
+                    .into(),
+            ),
+            name: Some("Tesla V100-SXM2-32GB".into()),
+        };
+        let gpu_problem = torch_old_gpu.problem().unwrap();
+        assert!(
+            gpu_problem.reason.starts_with(
+                "This GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image"
+            ),
+            "{gpu_problem:?}"
+        );
+        assert!(gpu_problem.fix.contains("Turing"), "{gpu_problem:?}");
+
         let torch_generic = GpuInfo {
             state: GpuState::Refused(
-                "torch.cuda.is_available() is False (requires cuda>=13.0)".into(),
+                "torch.cuda.is_available() is False (requires cuda>=12.0)".into(),
             ),
             name: Some("RTX".into()),
         };
@@ -551,5 +600,65 @@ mod tests {
             probe_for(Some(crate::tools::sct::IMAGE)),
             detect::DockerGpuProbe::NvidiaSmi
         );
+    }
+
+    #[tokio::test]
+    async fn unknown_recheck_does_not_overwrite_unsupported_gpu_refusal_until_works() {
+        let step = Arc::new(AtomicUsize::new(0));
+        let refused_msg =
+            "this GPU (Tesla V100-SXM2-32GB) is too old for the PyTorch in the image \
+                           (CUDA error: no kernel image is available for execution on the device)";
+        let probe: ProbeFn = {
+            let step = Arc::clone(&step);
+            Arc::new(move |_| {
+                let n = step.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move {
+                    match n {
+                        0 => GpuInfo {
+                            state: GpuState::Refused(refused_msg.to_string()),
+                            name: Some("Tesla V100-SXM2-32GB".into()),
+                        },
+                        1 => GpuInfo {
+                            state: GpuState::Unknown("docker timed out after 20s".into()),
+                            name: None,
+                        },
+                        _ => GpuInfo {
+                            state: GpuState::Works,
+                            name: Some("NVIDIA RTX 5090".into()),
+                        },
+                    }
+                })
+            })
+        };
+
+        let gpu = Gpu {
+            source: Some((
+                RunnerKind::Docker,
+                "img".into(),
+                vec![("histo-img", Some("12.0"))],
+            )),
+            recheck_after: Duration::from_millis(20),
+            probe: Some(probe),
+            ..Gpu::fixed(GpuState::Unknown("not checked yet".into()))
+        };
+
+        let first = gpu.settled(Some("histo-img")).await;
+        assert_eq!(first.state, GpuState::Refused(refused_msg.to_string()));
+        assert_eq!(first.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
+        assert!(!first.offered());
+
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let second = gpu.settled(Some("histo-img")).await;
+        assert_eq!(step.load(Ordering::SeqCst), 2);
+        assert_eq!(second.state, GpuState::Refused(refused_msg.to_string()));
+        assert_eq!(second.name.as_deref(), Some("Tesla V100-SXM2-32GB"));
+        assert!(!second.offered());
+
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let third = gpu.settled(Some("histo-img")).await;
+        assert_eq!(step.load(Ordering::SeqCst), 3);
+        assert_eq!(third.state, GpuState::Works);
+        assert_eq!(third.name.as_deref(), Some("NVIDIA RTX 5090"));
+        assert!(third.offered());
     }
 }

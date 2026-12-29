@@ -13,6 +13,7 @@ export class ConsoleOutput {
     this.element = resolveTarget(options.element || options.outputElementId || 'consoleOutput');
     this.isFallback = Boolean(options.fallback);
     this._entries = [];
+    this._scrollPending = false;
     this.mirrorToConsole = options.mirrorToConsole ?? true;
     this.maxLines = options.maxLines || 1000;
 
@@ -59,7 +60,7 @@ export class ConsoleOutput {
     if (this.showTime) {
       const time = doc.createElement('span');
       time.className = this.timeClass;
-      time.textContent = `[${timestamp.toLocaleTimeString('en-US', { hour12: false })}]`;
+      time.textContent = `[${formatTime(timestamp)}]`;
       parts.push(time);
       if (this.separator) parts.push(this.separator);
     }
@@ -74,8 +75,22 @@ export class ConsoleOutput {
     this._entries.push({ text, level: lvl, timestamp, node: line });
     while (this.element.children.length > this.maxLines) this.element.firstElementChild.remove();
     while (this._entries.length > this.maxLines) this._entries.shift();
-    this.element.scrollTop = this.element.scrollHeight;
+    this._scheduleScroll();
     return line;
+  }
+
+  _scheduleScroll() {
+    if (this._scrollPending || !this.element) return;
+    const raf = this.element.ownerDocument?.defaultView?.requestAnimationFrame;
+    if (typeof raf !== 'function') {
+      this.element.scrollTop = this.element.scrollHeight;
+      return;
+    }
+    this._scrollPending = true;
+    raf(() => {
+      this._scrollPending = false;
+      if (this.element) this.element.scrollTop = this.element.scrollHeight;
+    });
   }
 
   log(message, level) {
@@ -107,6 +122,10 @@ export class ConsoleOutput {
     await navigator.clipboard.writeText(text);
     return true;
   }
+}
+
+function formatTime(date) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(date.getSeconds()).padStart(2, '0')}`;
 }
 
 function defaultMirror(text, level) {

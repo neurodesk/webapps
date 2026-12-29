@@ -225,7 +225,7 @@ export class SctAnalysis {
             const request = previousId ? null : this.capture();
             this.invalidate();
             this.analyzed = request?.files ?? {};
-            const job = { backend, cancelled: false, revision: this.revision, ...(backend === 'browser'
+            const job = { backend, phase: 'prepare', cancelled: false, cancelRequested: false, cancelling: false, revision: this.revision, ...(backend === 'browser'
                 ? { runner: this.createBrowserRunner() }
                 : { client, id: previousId, key: crypto.randomUUID() }) };
             this.job = job;
@@ -254,15 +254,23 @@ export class SctAnalysis {
                         outputs = await job.runner.run({ ...request, ...callbacks });
                     } else {
                         if (!job.id) {
+                            job.phase = 'upload';
                             const receipt = await client.submit(request.spec, request.files, { idempotencyKey: job.key });
                             job.id = receipt.id;
                         }
-                        if (job.cancelled) await client.cancel(job.id);
+                        job.phase = 'watch';
+                        if (job.cancelRequested) await this.requestServerCancel(job);
+                        if (!current()) return;
                         done = await client.watch(job.id, {
                             ...callbacks,
-                            onStatus: event => { if (current()) this.progress.setIndeterminate(`SCT analysis ${event.status}`); },
+                            onStatus: event => {
+                                if (!current()) return;
+                                if (event.status === 'cancelling') job.cancelling = true;
+                                this.progress.setIndeterminate(`SCT analysis ${event.status}`);
+                            },
                         });
-                        if (job.cancelled || !current()) return;
+                        job.phase = 'download';
+                        if (!current()) return;
                         this.progress.setText('Downloading native SCT outputs…');
                         outputs = await Promise.all(done.outputs.map(async output => ({ ...output, bytes: await client.output(done.id, output.name) })));
                     }
@@ -313,17 +321,33 @@ export class SctAnalysis {
         }
     }
 
+    async requestServerCancel(job) {
+        try {
+            const result = await job.client.cancel(job.id);
+            if (this.job === job && result?.status === 'cancelling') job.cancelling = true;
+        } catch (error) {
+            if (this.job === job && !job.cancelling && job.phase === 'watch') {
+                this.progress.setText('Cancellation not confirmed; analysis may still be running.');
+            }
+            this.log(`Cancellation not confirmed: ${error.message}`);
+        }
+    }
+
     async cancel() {
         const job = this.job;
         if (!job) return;
-        job.cancelled = true;
         this.progress.setText('Cancelling analysis…');
         if (job.backend === 'browser') {
+            job.cancelled = true;
             job.runner.cancel();
-        } else if (job.id) {
-            try { await job.client.cancel(job.id); }
-            catch (error) { this.log(`Cancellation not confirmed: ${error.message}`); }
+            return;
         }
+        if (job.phase === 'prepare' || job.phase === 'download') {
+            job.cancelled = true;
+            return;
+        }
+        job.cancelRequested = true;
+        if (job.id) await this.requestServerCancel(job);
     }
 
     async refreshJobs() {
