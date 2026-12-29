@@ -22,7 +22,9 @@
 // summary that cannot be written), they show `unavailable:` with the reason
 // and the report exits with the budgets' code.
 import { constants } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { jobEvidence } from './lib/ci-snapshot.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { checkRecords, DEPLOY_WORKFLOW, isCi, measuresMarkdown, summarizeMeasures } from './lib/ci-measures.mjs';
 import { budgetFindings, largeRunCandidates, ofPullRequest, summarizeUsage, usageMarkdown } from './lib/ci-usage.mjs';
@@ -82,7 +84,8 @@ process.stdout.on('error', () => {});
 const shown = (chunk) => flushed(chunk).catch(() => {});
 
 async function measures() {
-  const reads = limitedReads({ cap, deadline, timeLimitMinutes: timeLimit });
+  const directory = process.env.CI_USAGE_DIRECTORY;
+  const reads = limitedReads({ cap, deadline, timeLimitMinutes: timeLimit, reserve: directory ? 500 : 0 });
   const unavailable = {};
   async function collect(source, task) {
     try {
@@ -94,16 +97,7 @@ async function measures() {
 
   await collect('runs', async () => checkRecords('run', runs));
 
-  const jobs = new Map();
-  async function readJobs(list) {
-    // Runs skipped or awaiting fork approval (`action_required`) never take a runner.
-    const started = list.filter((run) => run.conclusion !== 'skipped' && run.conclusion !== 'action_required' && !jobs.has(run.id));
-    // Every listing settles before the first failure is thrown, so no request outlives the report.
-    const listed = await mapLimited(started, 6, (run) => reads.listJobs(run.id).then((each) => checkRecords('job', each)).catch((error) => ({ error })));
-    const failed = listed.find((each) => each.error);
-    if (failed) throw failed.error;
-    started.forEach((run, index) => jobs.set(run.id, listed[index]));
-  }
+  const { jobs, readJobs, coverage, save } = await jobEvidence(runs, reads, directory);
 
   // A push late in the window can go live after it ends.
   let deploys = [];
@@ -135,10 +129,10 @@ async function measures() {
   if (!unavailable.runs) await collect('ciJobs', () => readJobs(runs.filter((run) => isCi(run.name))));
   if (!unavailable.lateRuns) await collect('lateRuns', () => readJobs(lateRuns));
   // A standalone refresh can succeed after skipping a superseded deployment.
-  // Read its deployment status for all successful standalone deploys on main
+  // Read deployment status and probe failures for standalone deploys on main
   // (both in-window and post-window) before other workflows and PR history.
   if (!unavailable.deploys) await collect('deploys', () => readJobs(deploys.filter((run) =>
-    run.event !== 'push' && run.head_branch === 'main' && run.conclusion === 'success')));
+    run.event !== 'push' && run.head_branch === 'main')));
   if (!unavailable.runs) await collect('cancelledJobs', () => readJobs(runs.filter((run) => run.conclusion === 'cancelled')));
   if (!unavailable.runs) await collect('otherJobs', () => readJobs(runs));
   if (!unavailable.pullRequests) {
@@ -152,13 +146,24 @@ async function measures() {
     });
   }
 
-  const measured = `\n${measuresMarkdown(summarizeMeasures({ runs, earlierRuns, lateRuns, jobs, pullRequests, deploys, now: nowIso, unavailable }))}\nAbout ${budgetRequests} API requests for the budgets and ${reads.requests()} for the measures (cap ${cap}).\n`;
+  const report = summarizeMeasures({ runs, earlierRuns, lateRuns, jobs, pullRequests, deploys, now: nowIso, unavailable });
+  const { expected, missing, restored, copied } = coverage();
+  const scope = unavailable.runs ? 'Job coverage unavailable because the run listing is invalid.'
+    : `${missing.length ? 'Partial' : 'Complete'} job listings for ${expected - missing.length} of ${expected} eligible runs. Restored ${restored} completed runs. Removed ${copied} copied retry results.`;
+  const measured = `\n${measuresMarkdown(report)}\n${scope}\nAbout ${budgetRequests} API requests for the budgets and ${reads.requests()} for the measures (cap ${cap}).\n`;
+  if (report.timings.failed?.length) await shown(`::warning::Publication checks failed or were cancelled in runs ${report.timings.failed.join(', ')}.\n`);
+  if (report.mergeToLive.pending?.length) await shown(`::warning::No verified release yet for ${report.mergeToLive.pending.length} main pushes.\n`);
   const delivered = shown(measured);
   printed = true;
   await delivered;
   // Non-blocking: a summary path no one reads (a FIFO) fails at once, where a
   // blocking open would hold a libuv thread that even process.exit waits for.
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, measured, { flag: constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NONBLOCK });
+  if (directory) {
+    await save();
+    await writeFile(join(directory, 'report.json'), JSON.stringify({ since, until, usage, findings, coverage: coverage(), unavailable, report, runs }));
+    await writeFile(join(directory, 'report.md'), text + measured);
+  }
 }
 
 // The measures settle, or the time limit passes and the report leaves them.

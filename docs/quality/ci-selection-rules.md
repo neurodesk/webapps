@@ -79,6 +79,10 @@ final head and reads that line. It leaves out a test when both of these hold:
   that the newer merges do not reach. A change to the planner itself
   (`PLANNER_FILES`) counts as reaching every app.
 
+Pairing happens after credit. When a push still owes a heavier browser
+test but the PR covered its unit test, the browser batch leaves the unit
+test out. A unit whose browser test was credited runs on the unit lane.
+
 Everything else runs as before:
 
 - The macOS GPU tests of a whole-catalogue pull request, which that run leaves

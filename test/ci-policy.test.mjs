@@ -25,8 +25,9 @@ function evaluate(expression, event, overrides = {}) {
   // GitHub permits hyphens in property names; JavaScript requires brackets.
   const source = expression.replace(/^\$\{\{\s*|\s*\}\}$/g, '').replaceAll('needs.app-plan.', "needs['app-plan'].").replaceAll('needs.composite-site.', "needs['composite-site'].");
   return runInNewContext(source, {
-    github: { event_name: event, workflow: 'ci', ref: 'refs/heads/main', event: { pull_request: { draft: false } } },
+    github: { event_name: event, base_ref: event === 'pull_request' ? 'main' : '', workflow: 'ci', ref: 'refs/heads/main', event: { pull_request: { draft: false } } },
     cancelled: () => false,
+    always: () => true,
     inputs: { agentic_mode: 'interactions' },
     needs: { 'app-plan': { outputs: { has_gpu_apps: 'true', all_apps: 'false' } }, 'composite-site': { result: 'success' } },
     ...overrides,
@@ -296,6 +297,7 @@ test('each quality job runs on exactly the events its former workflow ran on', a
     'unused-code': ['pull_request', 'push', 'workflow_dispatch'],
     dependencies: ['pull_request', 'push', 'workflow_dispatch'],
     mutation: ['pull_request'],
+    'ready-quality': ['pull_request'],
     'mutation-full': ['schedule', 'workflow_dispatch'],
     maintainability: ['schedule', 'workflow_dispatch'],
   };
@@ -309,13 +311,13 @@ test('each quality job runs on exactly the events its former workflow ran on', a
     const runs = triggers.filter(event => evaluate(job.if ?? 'true', event));
     assert.deepEqual(runs, expected[name], name);
   }
-  const draft = { github: { event_name: 'pull_request', workflow: 'quality', ref: 'refs/pull/1/merge', event: { action: 'synchronize', pull_request: { draft: true } } } };
-  const converted = { github: { event_name: 'pull_request', workflow: 'quality', ref: 'refs/pull/1/merge', event: { action: 'converted_to_draft', pull_request: { draft: true } } } };
+  const draft = { github: { event_name: 'pull_request', base_ref: 'main', workflow: 'quality', ref: 'refs/pull/1/merge', event: { action: 'synchronize', pull_request: { draft: true } } } };
+  const converted = { github: { event_name: 'pull_request', base_ref: 'main', workflow: 'quality', ref: 'refs/pull/1/merge', event: { action: 'converted_to_draft', pull_request: { draft: true } } } };
   for (const name of ['correctness', 'unused-code', 'dependencies']) {
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', draft), true, `${name} still checks drafts`);
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', converted), false, `${name} skips converted_to_draft`);
   }
-  for (const name of ['mutation']) {
+  for (const name of ['mutation', 'ready-quality']) {
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', draft), false, `${name} defers drafts until ready`);
     assert.equal(evaluate(quality.jobs[name].if, 'pull_request', converted), false, `${name} skips converted_to_draft`);
   }

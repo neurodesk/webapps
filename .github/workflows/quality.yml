@@ -199,3 +199,20 @@ jobs:
           path: quality-artifacts/maintainability/
           if-no-files-found: warn
           retention-days: 14
+
+  ready-quality:
+    name: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !github.event.pull_request.draft && github.event.action != 'converted_to_draft' && 'webapps-quality' || 'quality-inactive' }}
+    if: always() && github.event_name == 'pull_request' && github.base_ref == 'main' && !github.event.pull_request.draft && github.event.action != 'converted_to_draft'
+    needs: [correctness, unused-code, dependencies, mutation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify all four ready quality checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'keys == ["correctness","dependencies","mutation","unused-code"] and all(.[]; .result == "success")' <<< "$RESULTS"
+      - name: Fail a cancelled ready run
+        if: cancelled()
+        run: exit 1

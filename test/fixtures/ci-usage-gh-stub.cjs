@@ -34,7 +34,7 @@ const fail = (message) => {
 const hang = () => setInterval(() => {}, 1000);
 
 const run = (fields) => ({ name: 'ci', event: 'pull_request', status: 'completed', conclusion: 'success', head_branch: 'feature', head_sha: 'a'.repeat(40), created_at: '2026-11-18T09:00:00Z', run_started_at: '2026-11-18T09:00:00Z', updated_at: '2026-11-18T09:40:00Z', pull_requests: [864], head_repository: 'neurodesk/webapps', ...fields });
-const job = (index) => ({ name: `app-tests (${index})`, status: 'completed', conclusion: 'success', started_at: modes.has('bad-job') ? 'yesterday' : '2026-11-18T09:00:00Z', completed_at: '2026-11-18T09:10:00Z', runner_name: 'r' });
+const job = (index) => ({ id: index + 1, run_attempt: 1, name: `app-tests (${index})`, status: 'completed', conclusion: 'success', started_at: modes.has('bad-job') ? 'yesterday' : '2026-11-18T09:00:00Z', completed_at: '2026-11-18T09:10:00Z', runner_name: 'r' });
 const MERGE_COMMIT = 'm'.repeat(40);
 
 function breakSummary() {
@@ -45,14 +45,18 @@ function breakSummary() {
   else execFileSync('mkfifo', [summary]);
 }
 
-if (args[0] === 'api' && args[1] === 'graphql') {
+if (args[0] === 'api' && args[1] === 'rate_limit') {
+  print(modes.has('low-quota') ? 500 : 1000);
+} else if (args[0] === 'api' && args[1] === 'graphql') {
   // The merged pull request search, two pages: #864 opened before the window, #865 in it.
   if (modes.has('empty-pr')) print({ hasNextPage: false, next: null, items: [{}] });
   else if (!args.some((arg) => arg.startsWith('after='))) print({ hasNextPage: true, next: modes.has('null-cursor') ? null : 'c1', items: [{ number: 864, createdAt: '2026-11-17T09:00:00Z', mergedAt: '2026-11-18T10:50:00Z', mergeCommit: { oid: MERGE_COMMIT }, headRefName: 'feature', headRepository: { nameWithOwner: 'neurodesk/webapps' } }] });
   else print({ hasNextPage: false, next: null, items: [{ number: 865, createdAt: '2026-11-18T09:30:00Z', mergedAt: '2026-11-18T10:30:00Z', mergeCommit: { oid: 'n'.repeat(40) }, headRefName: 'other', headRepository: { nameWithOwner: 'neurodesk/webapps' } }] });
 } else if (/\/runs\/\d+\/jobs\?per_page=30&filter=latest/.test(path)) {
   // A budget's job count: every ci pull request run selected the whole catalogue.
-  print({ count: 45, plans: [{ name: 'app-plan', steps: [{ name: 'Whole catalogue selected', conclusion: 'success' }] }] });
+  if (modes.has('late-planner')) {
+    print({ count: 200, names: page === 1 ? [] : ['app-plan'], plans: page === 1 ? [] : [{ name: 'app-plan', conclusion: 'success', steps: [{ name: 'Whole catalogue selected', conclusion: 'skipped' }] }] });
+  } else print({ count: 45, names: ['app-plan'], plans: [{ name: 'app-plan', steps: [{ name: 'Whole catalogue selected', conclusion: 'success' }] }] });
 } else if (/\/runs\/\d+\/jobs\?/.test(path)) {
   const id = Number(/\/runs\/(\d+)\//.exec(path)[1]);
   if (modes.has('action-req') && id === 9) fail('unexpected job listing for action_required run 9');
@@ -67,7 +71,14 @@ if (args[0] === 'api' && args[1] === 'graphql') {
       fail(modes.has('dropped') ? 'stream error: stream ID 1; CANCEL; received from peer' : 'gh: Server Error (HTTP 502)');
     }
     if (modes.has('skipped-deploy') && id === 1000) {
-      print({ total: 1, items: [{ name: 'release / deploy', status: 'completed', conclusion: 'skipped', run_attempt: 1, started_at: null, completed_at: null, runner_name: null, steps: null }] });
+      print({ total: 1, items: [{ id: 1, name: 'release / deploy', status: 'completed', conclusion: 'skipped', run_attempt: 1, started_at: null, completed_at: null, runner_name: null, steps: null }] });
+      process.exit(0);
+    }
+    if (modes.has('long-retry') && id === 1) {
+      // 1,333 initial jobs, a new job ID for a carried result and a genuine retry.
+      listing(1335, perPage, (index) => index < 1333 ? job(index) : ({
+        ...job(0), id: index + 1, run_attempt: 2, ...(index === 1334 ? { runner_name: 'other' } : {}),
+      }));
       process.exit(0);
     }
     // Run 1 lists 105 jobs (two pages of 100, or four pages of 30 on fallback); every other run one job.

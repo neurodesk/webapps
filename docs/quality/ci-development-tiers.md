@@ -92,7 +92,7 @@ composite checks, and path-selected native/reference suites. Reopening also
 refreshes the checks. Converting a PR back to draft cancels the previous PR
 run without starting CI test jobs on the unchanged head. GitHub prevents merging
 a draft PR. Before merging a ready PR, verify the full checks on its current
-head; this change does not configure repository branch protection. A ready PR
+head, including the [two ready checks](#required-checks-on-main). A ready PR
 that lacks draft evidence for a broad change or has exhausted its budget gets
 the draft plan and a failing `full-plan-withheld` job ([enforcement](#enforcement-in-ci)).
 
@@ -345,7 +345,8 @@ because ready pull requests took several pushes.
 The planner records `Whole catalogue selected` when all registered apps
 are selected. This marker survives changes to the number of matrix jobs.
 A run still in progress counts. For earlier or incomplete evidence the
-report also counts runs with at least 100 jobs. Runs are grouped by pull request number, and a
+report also counts runs with at least 100 jobs excluding plan markers and
+the final check. Runs are grouped by pull request number, and a
 fork's by repository and branch. The report also lists the workflows each push
 to main ran. That list has no budget, because a release rightly runs most of
 them. Run the report for
@@ -360,6 +361,33 @@ each job held a runner, from the jobs of every run that was not skipped. They
 include earlier attempts and cancelled work. Jobs cancelled before runner
 assignment contribute zero even when GitHub supplies both timestamps.
 
+Each listing must reach the API's total of distinct job IDs, even past
+1,000 rows. On a partial retry GitHub can copy an earlier job under a new
+ID. The report charges only the first attempt with the same name, runner,
+start, end and conclusion. It retains distinct jobs within that attempt.
+Managed CodeQL scans are identified by workflow path and shown separately
+within test minutes. Scheduled and dynamic runs are outside the per-PR cost.
+
+At 09:41, 14:41, 19:41 and 22:41 UTC `ci-usage-snapshot.yml` saves completed job listings
+for the current day, using up to 550 requests for jobs and quota checks.
+The snapshots and daily measures check the remaining API allowance every
+50 requests and reserve 500 for other workflows. The morning
+report lists runs again. It can reuse a listing only for the same run, head,
+attempt, update timestamp and conclusion. A cache miss costs a fresh read.
+Budgets and ready checks always use live data. Each report retains its
+Markdown, JSON, job evidence and any missing run IDs as a 30-day artifact.
+Partial reads keep successful listings and mark affected measures unavailable.
+
+For main pushes the report separates the delay between release preparation
+and creation of `check-main` (including lock scheduling) from that job's
+queue time. For first attempts with over 40 Linux app jobs it shows the
+peak, gaps between active job intervals, and median and p90 waits by matrix
+and for site checks. Incomplete matrices are counted separately. Warnings
+name failed or cancelled publication checks and pushes still awaiting a
+verified release. Probes from conflicting attempts cannot jointly prove a
+release. Matching commits alone cannot prove identical catalogue inputs
+because each projection fetches fresh analytics.
+
 | Measure | Definition | Target |
 | --- | --- | --- |
 | Job minutes per merged pull request | For each pull request merged in the window: its runs of every workflow on its head branch from its opening to its merge (earlier days included), its merge queue runs, and the push runs of its merge commit, also those created after the window up to the report. Median and the three largest. | - |
@@ -372,13 +400,15 @@ assignment contribute zero even when GitHub supplies both timestamps.
 | Failures per job | Failed and timed-out attempts divided by completed successes, failures and timeouts for each CI job. | - |
 
 A pull request `ci` run is whole-catalogue when the planner records that scope or, without usable evidence, an attempt ran at least 100 jobs. It is ready
-when a job only a ready pull request starts (`full-plan`, `full-plan-withheld`,
+when a job only a ready pull request starts (`webapps-ci`, `full-plan`, `full-plan-withheld`,
 `composite-site` or one of the six site checks, which a re-run of one failed
-check runs alone) took a runner, and draft otherwise. A ready run that selects
-neither the site nor more than its draft plan counts as draft. A cancelled run
+check runs alone) took a runner, and draft otherwise. Older runs without the
+final check may appear as drafts when they select neither the site nor a
+broader plan. A cancelled run
 that lists such a job, neither skipped nor given a runner, is of unknown tier:
 a run cancelled while planning cancels those jobs whatever its plan. The
-report shows these runs in their own row.
+report shows these runs in their own row. The new final check also identifies
+ready runs with only fixed checks.
 
 `WORKFLOWS` in `scripts/lib/ci-measures.mjs` gives each workflow, by name, and
 each `ci` job, by the name the API lists it under (its `name:`, else its id), a role: `plan` (planner, gate, plan marker), `fixed` (the baseline
@@ -490,22 +520,40 @@ someone removes it, and every later push then gets the full plan again, so
 remove it once the head you will merge has passed. A failure to read the runs
 or labels keeps the full plan.
 
-## Parked: merge queue support and a required check
+## Required checks on main
 
-Both were built, measured or reviewed in November 2026 and parked on the
-branch `ci/merge-queue-support`, for the maintainer to decide:
+The [main ruleset](ready-checks.ruleset.json) requires `webapps-ci` and
+`webapps-quality` from GitHub Actions. Only ready PRs targeting main use
+these names in CI and quality. Draft, dispatch, nightly and push
+runs of these workflows use different names even for skipped jobs.
+Existing PRs without the new checks need a fresh draft push with current
+workflows, followed by promotion once that head passes. Check any other
+affected workflows before merging too.
 
-- Merge queue support (a `merge_group` trigger, and a push to `main` that skips
-  what a green queue run of each of its commits tested). With one entry per
-  queue run it adds about 12% runner minutes over the 12 pushes of 16 to 18
-  November 2026: the pushes repeat 1,294 fewer minutes and the queue runs add
-  about 1,508.
-- `ci-required`, one aggregate job a ruleset could require. A review found
-  that it does not yet mean "the ready run of this head was green": a matrix
-  leg can be cancelled while `needs` reads success, a draft run publishes the
-  same check on the same commit, unexpected skips pass, it pushed a 99-job
-  plan over the 100-job budget threshold, and the standalone publisher has
-  no supported bypass. The branch lists each with its fix.
+`webapps-ci` checks every page of the current attempt against the plan,
+including all matrix legs, the two package shards and the site checks.
+Withheld coverage, unexpected skips, missing evidence and cancellations fail
+the check. `webapps-quality` requires all three fast checks and the mutation
+suite. Retry an infrastructure failure on the same head with the failed
+jobs. A source fix goes through draft again. The merge queue remains off.
+
+The automated standalone publisher stages its verified JSON update under
+`automation/catalog-<sha>`. It dispatches read-only checks on that exact
+commit. Only the bot on that ref can supply the required names. The checks
+restrict the diff to the two catalogue files, verify the parent on main and
+run the standalone tests. The publisher checks the run ID and head,
+rechecks release assets, advances main by fast-forward and removes its
+temporary ref. A race starts validation again on the updated base.
+After a failed dispatch or a timeout, rerun the failed publisher job.
+It verifies the assets again and builds a fresh candidate from main.
+
+Activate the ruleset after the checks have passed on a ready PR and the
+publisher workflow is on main. First dispatch `standalone-catalog.yml` on
+main with `releases=check-only`. Confirm both check names pass on the
+temporary commit and that the branch disappears. This manual check never
+publishes or refreshes a site. Keep the ruleset separate from others, with
+no bypass actors. If rollback is needed, disable just this ruleset before
+reverting the workflow changes.
 
 ## Heavy browser tests
 

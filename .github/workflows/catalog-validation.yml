@@ -1,0 +1,60 @@
+name: catalog-validation
+
+# The release publisher stages a generated catalogue commit before advancing
+# main. These are real checks on that SHA. A manual dispatch on a PR branch
+# must never supply either required check, even as a skipped job.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Exact verified catalogue commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: ${{ github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/automation/catalog-') && 'webapps-quality' || 'catalog-scope' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require a catalogue-only child of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          test "$GITHUB_ACTOR" = 'github-actions[bot]'
+          test "$GITHUB_SHA" = "$CANDIDATE"
+          test "$GITHUB_REF_NAME" = "automation/catalog-$GITHUB_SHA"
+          parent=$(git rev-parse HEAD^)
+          test "$(git show -s --format=%P HEAD)" = "$parent"
+          # Main can advance while we validate. The publisher only fast-forwards.
+          gh api "repos/$GITHUB_REPOSITORY/compare/$parent...main" --jq .status | grep -Ex 'identical|ahead'
+          git diff --exit-code HEAD^ HEAD -- . ':!registry/standalone.json' ':!registry/scanner-releases.json'
+          git diff --exit-code --diff-filter=ACDRTUXB HEAD^ HEAD
+          git diff --check HEAD^ HEAD
+          test -n "$(git diff --name-only HEAD^ HEAD)"
+          test -z "$(git diff --summary HEAD^ HEAD)"
+
+  catalog:
+    name: ${{ github.actor == 'github-actions[bot]' && startsWith(github.ref, 'refs/heads/automation/catalog-') && 'webapps-ci' || 'catalog-tests' }}
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node --test test/standalone.test.mjs

@@ -392,7 +392,10 @@ export function ciImpact({ before, after }) {
     for (const id of jobs) {
       for (const [side, workflow] of [['base', old], ['head', now]]) {
         for (const direction of ['dependants', 'dependencies']) {
-          const other = relatedJobs(workflow.jobs, id, direction).find((job) => job !== 'app-plan' && CI_JOB_SCOPES[job] !== CI_JOB_SCOPES[id]);
+          // The final ready check observes results and has no consumers.
+          // Its own changes and any dependency on it still select every app.
+          const other = relatedJobs(workflow.jobs, id, direction).find((job) => job !== 'app-plan'
+            && !(direction === 'dependants' && job === 'ready-ci') && CI_JOB_SCOPES[job] !== CI_JOB_SCOPES[id]);
           if (other) return { shared: `its ${id} job changed, and at the ${side} ${direction === 'dependants' ? `${other} needs it` : `it needs ${other}`}, which tests more than the ${CI_JOB_SCOPES[id]} scope` };
         }
       }
@@ -1327,7 +1330,10 @@ function lightBrowserApps(plan, excludedApps) {
 }
 
 export function pairLinuxTests(plan, { excludedApps = new Set() } = {}) {
-  const paired = lightBrowserApps(plan, excludedApps);
+  // withoutPassed can credit the unit test but leave a heavier browser run.
+  // Only move units the push still owes into the browser job.
+  const pendingUnits = new Set(plan.apps.include.map((row) => row.app));
+  const paired = lightBrowserApps(plan, excludedApps).intersection(pendingUnits);
   return {
     selected: plan.selected,
     apps: { include: plan.apps.include.filter((row) => !paired.has(row.app)) },

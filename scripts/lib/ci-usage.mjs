@@ -34,6 +34,7 @@ export function catalogueSelected(jobs) {
   return undefined;
 }
 export const LARGE_RUN_JOBS = 100;
+export const PLAN_JOBS = Object.freeze(['app-plan', 'full-plan', 'full-plan-withheld', 'webapps-ci', 'ci-inactive']);
 // A run shorter than this did no work beyond its plan or gate job.
 export const WORKED_SECONDS = 180;
 const PER_PUSH_EXEMPT = new Set(['ci', 'main-ci', 'deploy-github-pages']);
@@ -165,7 +166,7 @@ export function fullPlanRun(jobs = []) {
   // A draft can run unit tests for every app without spending a ready slot.
   if (marker?.conclusion === 'skipped') return false;
   const ran = jobs.filter((job) => job.conclusion !== 'skipped');
-  return catalogueSelected(ran) ?? ran.length >= LARGE_RUN_JOBS;
+  return catalogueSelected(ran) ?? ran.filter((job) => !PLAN_JOBS.includes(job.name)).length >= LARGE_RUN_JOBS;
 }
 
 // A cancelled run can start its full matrix in under three minutes.

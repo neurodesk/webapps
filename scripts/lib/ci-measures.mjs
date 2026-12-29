@@ -7,8 +7,9 @@
 // table does not name is `unclassified`, and the report lists it, so a rename
 // shows up instead of counting as zero. test/ci-measures.test.mjs requires an
 // entry for every workflow file and every job of ci.yml.
+import { deploymentTimings, verifiedAt } from './ci-deployments.mjs';
 import { percentile } from './ci-minutes.mjs';
-import { catalogueSelected, LARGE_RUN_JOBS, ofPullRequest } from './ci-usage.mjs';
+import { catalogueSelected, LARGE_RUN_JOBS, ofPullRequest, PLAN_JOBS } from './ci-usage.mjs';
 import { isDispatcher } from './native-dispatcher.mjs';
 
 // What a job spends its runner on.
@@ -30,9 +31,7 @@ const TESTED_NOTHING = new Set(['plan', 'report']);
 // unclassified. The two `-extra` jobs, replaced by the batches, stay while the
 // daily report can still list their runs.
 const CI_JOBS = Object.freeze({
-  'app-plan': 'plan',
-  'full-plan': 'plan',
-  'full-plan-withheld': 'plan',
+  ...Object.fromEntries(PLAN_JOBS.map((name) => [name, 'plan'])),
   'workspace-contracts': 'fixed',
   'package-tests': 'fixed',
   'homepage-easter-egg': 'fixed',
@@ -58,12 +57,9 @@ const CI_JOBS = Object.freeze({
 });
 
 // The ci jobs a pull request run starts only once the pull request is ready
-// for review. A run that started none of them is a draft run; a ready run that
-// selected neither the site nor more than its draft plan also counts as one.
-// The six site checks are listed too: re-running one that failed reuses the
-// earlier build, so that attempt, which the report reads alone, holds no
-// composite-site job.
-export const READY_ONLY_CI_JOBS = Object.freeze(['full-plan', 'full-plan-withheld', 'composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog']);
+// for review. Historical ready runs that selected neither the site nor more
+// than their draft plan have no marker. The final check covers these now.
+export const READY_ONLY_CI_JOBS = Object.freeze(['webapps-ci', 'full-plan', 'full-plan-withheld', 'composite-site', 'site-runtime', 'site-audit', 'site-e2e', 'site-mobile', 'site-webmcp-interaction', 'site-catalog']);
 
 // The workflow that puts the catalogue sites live, by name and file.
 export const DEPLOY_WORKFLOW = Object.freeze({ name: 'deploy-github-pages', file: 'deploy-pages.yml' });
@@ -75,6 +71,8 @@ export const DEPLOY_WORKFLOW = Object.freeze({ name: 'deploy-github-pages', file
 // and the two workflow_run reporters (now workflow failure reports).
 const TEST = 'test';
 const QUALITY_JOBS = Object.freeze({
+  'webapps-quality': 'plan',
+  'quality-inactive': 'plan',
   correctness: TEST,
   'unused-code': TEST,
   dependencies: TEST,
@@ -100,6 +98,7 @@ export const WORKFLOWS = Object.freeze({
   'browserqc-native': TEST,
   'calcium-imaging-native': TEST,
   'calmar-native': TEST,
+  'catalog-validation': TEST,
   'cardiac-cine-native': TEST,
   'carotid-flow-native': TEST,
   'cartilage-t1rho-native': TEST,
@@ -227,6 +226,7 @@ export const WORKFLOWS = Object.freeze({
   'Apple notarization alert': 'report',
   'CI approval report': 'report',
   'ci-usage': 'report',
+  'ci-usage-snapshot': 'report',
   'scheduled workflow failure reports': 'report',
   'unused-code-triage': 'report',
   'workflow failure reports': 'report',
@@ -256,9 +256,25 @@ export function jobRole(workflow, jobName) {
 }
 
 const ran = (jobs = []) => jobs.filter((job) => tookRunner(job) && job.started_at);
+const codeQL = (run) => run.path === 'dynamic/github-code-scanning/codeql';
 // GitHub gives a job it cancelled before a runner took it a start time too;
 // only a runner shows that the job ran.
 const tookRunner = (job) => job.conclusion !== 'skipped' && Boolean(job.runner_name);
+
+// GitHub can give a carried result a new job ID on a partial re-run. Count
+// its original execution, even if the later attempt was returned first.
+// Never collapse similar matrix legs from one attempt or unfinished work.
+export function uniqueJobExecutions(jobs) {
+  const first = new Map();
+  const keys = jobs.map((job) => {
+    if (!Number.isSafeInteger(job.run_attempt) || job.run_attempt < 1 || !tookRunner(job)
+      || !job.started_at || !job.completed_at || !job.conclusion) return null;
+    const key = JSON.stringify([job.name, job.runner_name, job.started_at, job.completed_at, job.conclusion]);
+    first.set(key, Math.min(first.get(key) ?? Infinity, job.run_attempt));
+    return key;
+  });
+  return jobs.filter((job, index) => keys[index] === null || job.run_attempt === first.get(keys[index]));
+}
 
 // A job's runner minutes; one still running counts up to `now`.
 function jobMinutes(job, now) {
@@ -280,7 +296,9 @@ const stats = (values) => ({ count: values.length, median: round(percentile(valu
 export function ciPullRequestTier(jobs = [], conclusion = 'success') {
   const listed = jobs.filter((job) => job.conclusion !== 'skipped');
   const counts = new Map();
-  for (const job of listed) counts.set(job.run_attempt, (counts.get(job.run_attempt) ?? 0) + 1);
+  for (const job of listed) {
+    if (!PLAN_JOBS.includes(job.name)) counts.set(job.run_attempt, (counts.get(job.run_attempt) ?? 0) + 1);
+  }
   if (catalogueSelected(listed) ?? [...counts.values()].some((count) => count >= LARGE_RUN_JOBS)) return 'whole';
   const markers = listed.filter((job) => READY_ONLY_CI_JOBS.includes(jobKind(job.name)));
   if (markers.some(tookRunner)) return 'ready';
@@ -349,22 +367,23 @@ export function mergeToLive(runs, deploys, jobs = new Map(), lateRuns = []) {
   const index = new Map(order.map(([sha], position) => [sha, position]));
   // A refresh can skip the entire release before upload or skip just its
   // publishing jobs after waiting for the lock. Older runs deployed directly.
-  const live = deploys.filter((run) => run.name === DEPLOY_WORKFLOW.name && run.head_branch === 'main'
-    && run.conclusion === 'success' && (!jobs.has(run.id) || jobs.get(run.id).some((job) =>
-      (job.name === 'deploy' || job.name === 'release / deploy') && job.conclusion === 'success')));
-  // A failed GPU job can finish after a successful publication. Use the
-  // completion of the actual Pages and Workers probes, not the parent run.
+  const live = [];
+  for (const run of deploys) {
+    if (run.name !== DEPLOY_WORKFLOW.name || run.head_branch !== 'main' || run.conclusion !== 'success') continue;
+    const list = jobs.get(run.id);
+    // A historical summary may only have the workflow conclusion.
+    if (!run.run_attempt && (!list || list.some((job) => /^(release \/ )?deploy$/.test(job.name) && job.conclusion === 'success'))) {
+      live.push(run);
+      continue;
+    }
+    const verified = verifiedAt(list ?? [], false);
+    if (verified) live.push({ ...run, updated_at: verified });
+  }
+  // A failed GPU job can finish after a successful publication.
   for (const run of [...runs, ...lateRuns]) {
     if (!isCi(run.name) || run.event !== 'push' || run.head_branch !== 'main') continue;
-    const checks = (jobs.get(run.id) ?? []).filter((job) => /^publish \/ (?:release \/ )?(?:deploy$|verify-workers \()/.test(job.name));
-    const completed = new Map();
-    for (const job of checks) {
-      if (job.conclusion !== 'success' || !job.completed_at) continue;
-      if (!completed.has(job.name) || job.completed_at < completed.get(job.name)) completed.set(job.name, job.completed_at);
-    }
-    const pages = completed.has('publish / deploy') || completed.has('publish / release / deploy');
-    if (!pages || completed.size < 2 || checks.some((job) => !completed.has(job.name))) continue;
-    live.push({ ...run, updated_at: [...completed.values()].sort().at(-1) });
+    const verified = verifiedAt(jobs.get(run.id) ?? [], true);
+    if (verified) live.push({ ...run, updated_at: verified });
   }
   const covers = (deploy, position, pushedAt) => (index.has(deploy.head_sha) ? index.get(deploy.head_sha) >= position : deploy.created_at > pushedAt);
   const minutes = [];
@@ -381,6 +400,8 @@ export function mergeToLive(runs, deploys, jobs = new Map(), lateRuns = []) {
 // from its opening to its merge, its merge queue runs and the push runs of its
 // merge commit.
 function ofMergedPullRequest(run, pullRequest) {
+  // Managed scans run on the same branches, outside the repository workflows.
+  if (run.event === 'dynamic' || run.event === 'schedule') return false;
   if (run.event === 'push' && run.head_branch === 'main') return run.head_sha === pullRequest.mergeCommit;
   if (run.event === 'merge_group') return run.head_branch?.startsWith(`gh-readonly-queue/main/pr-${pullRequest.number}-`) ?? false;
   return run.created_at >= pullRequest.createdAt && run.created_at <= pullRequest.mergedAt && ofPullRequest(run, pullRequest);
@@ -425,13 +446,15 @@ export function cancelledMinutes(runs, jobs, now) {
 // Job minutes by role, and every unclassified workflow or ci job with its minutes.
 export function minutesByRole(runs, jobs, now) {
   const roles = Object.fromEntries(ROLES.map((role) => [role, 0]));
+  let scanMinutes = 0;
   const unclassified = new Map();
   for (const run of runs) {
     // A workflow the table does not name shows even when it started no job.
-    const known = workflowRole(run.name) !== undefined;
+    const known = codeQL(run) || workflowRole(run.name) !== undefined;
     if (!known) unclassified.set(run.name, unclassified.get(run.name) ?? 0);
     for (const job of ran(jobs.get(run.id))) {
-      const role = jobRole(run.name, job.name);
+      const role = codeQL(run) ? 'test' : jobRole(run.name, job.name);
+      if (codeQL(run)) scanMinutes += jobMinutes(job, now);
       roles[role] += jobMinutes(job, now);
       if (role !== 'unclassified') continue;
       const key = known ? `${run.name}: ${jobKind(job.name)}` : run.name;
@@ -440,6 +463,7 @@ export function minutesByRole(runs, jobs, now) {
   }
   return {
     total: Math.round(Object.values(roles).reduce((sum, minutes) => sum + minutes, 0)),
+    codeql: Math.round(scanMinutes),
     roles: Object.fromEntries(Object.entries(roles).map(([role, minutes]) => [role, Math.round(minutes)])),
     unclassified: [...unclassified].map(([name, minutes]) => ({ name, minutes: Math.round(minutes) })).sort((a, b) => b.minutes - a.minutes),
   };
@@ -518,6 +542,7 @@ const SOURCES = Object.freeze({
   includingRetries: ['ciJobs'],
   failures: ['ciJobs'],
   mergeToLive: ['deploys', 'ciJobs', 'lateRuns'],
+  timings: ['ciJobs', 'deploys'],
   idle: ['ciJobs', 'cancelledJobs', 'otherJobs'],
   cancelled: ['ciJobs', 'cancelledJobs'],
 });
@@ -527,7 +552,8 @@ const SOURCES = Object.freeze({
 // of those merge commits, and `deploys` the deploy runs from the window's start to
 // the report. `unavailable` maps a source the report could not read to why: a
 // measure that reads it is `{ unavailable: reason }`, never a zero.
-export function summarizeMeasures({ runs, earlierRuns = [], lateRuns = [], jobs, pullRequests, deploys, now, unavailable = {} }) {
+export function summarizeMeasures({ runs, earlierRuns = [], lateRuns = [], jobs: attempts, pullRequests, deploys, now, unavailable = {} }) {
+  const jobs = new Map([...attempts].map(([id, list]) => [id, uniqueJobExecutions(list)]));
   const compute = {
     minutes: () => minutesByRole(runs, jobs, now),
     perMergedPullRequest: () => minutesPerMergedPullRequest(pullRequests, [...earlierRuns, ...runs, ...lateRuns], jobs, now),
@@ -535,7 +561,8 @@ export function summarizeMeasures({ runs, earlierRuns = [], lateRuns = [], jobs,
     readyToGreen: () => readyToGreen(runs, jobs),
     includingRetries: () => readyToGreen(runs, jobs, { includeRetries: true }),
     failures: () => ciFailures(runs, jobs),
-    mergeToLive: () => mergeToLive(runs, deploys, jobs, lateRuns),
+    mergeToLive: () => mergeToLive(runs, deploys, attempts, lateRuns),
+    timings: () => deploymentTimings(runs, attempts),
     idle: () => idleRuns(runs, jobs),
     cancelled: () => cancelledMinutes(runs, jobs, now),
   };
@@ -574,6 +601,15 @@ export function measuresMarkdown(measures, targets = TARGETS) {
   }
   row('CI job failures / completed attempts, top ten', failures, () => [failures.slice(0, 10).map(({ name, failures, attempts }) => `${name} ${failures}/${attempts}`).join(', ') || 'None', '-']);
   row('Merge to live, median and maximum', live, () => [`${value(live.median)} and ${value(live.max)} min over ${live.count} of ${live.pushes} pushes`, live.pending.length ? `not live yet: ${live.pending.join(', ')}` : '-']);
+  const { timings } = measures;
+  row('Large main plans, peak active Linux jobs and idle seconds inside matrices', timings, () => [
+    `${value(timings.peak)} peak, ${value(timings.idle.median)} / ${value(timings.idle.p90)} s idle (median / p90)`,
+    `${timings.idle.count} complete, ${timings.incomplete} incomplete`,
+  ]);
+  for (const [name, times] of Object.entries(timings.waits ?? {})) {
+    row(name, times, () => [`${times.median} / ${times.p90} s (median / p90)`, `${times.count} observations`]);
+  }
+  row('Latest attempts with failed or cancelled publication checks', timings, () => [timings.failed.join(', ') || 'None', '-']);
   row('Runs that tested nothing', idle, () => [`${idle.idle} of ${idle.runs} (${percent(idle.share)}): ${Object.entries(idle.reasons).map(([reason, count]) => `${count} ${reason}`).join(', ')}`, '-']);
   row('Job minutes of cancelled runs', cancelled, () => [`${cancelled.minutes} in ${cancelled.runs} runs, ${cancelled.pullRequestCiMinutes} of them in pull request ci runs`, '-']);
   if (minutes.unavailable) {
@@ -581,6 +617,7 @@ export function measuresMarkdown(measures, targets = TARGETS) {
     return `${lines.join('\n')}\n`;
   }
   lines.push('', `${minutes.total} job minutes: ${ROLES.map((role) => `${role} ${minutes.roles[role]}`).join(', ')}.`, '');
+  lines.push(`Test minutes include ${minutes.codeql} from managed CodeQL scans. Per-PR figures exclude dynamic and scheduled runs.`, '');
   if (minutes.unclassified.length) {
     lines.push('Unclassified jobs: no measure counts them as fixed, test or idle. Name their workflow or ci job in WORKFLOWS (scripts/lib/ci-measures.mjs).', '', ...minutes.unclassified.map((each) => `- ${each.name}: ${each.minutes} min`), '');
   }

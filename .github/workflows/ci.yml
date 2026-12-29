@@ -1120,3 +1120,66 @@ jobs:
       - run: pnpm --filter @neurodesk/vessel-surfer-easter-egg test
       - run: pnpm --filter @neurodesk/vessel-surfer-leaderboard test
       - run: pnpm --filter @neurodesk/vessel-surfer-easter-egg test:e2e
+
+  # A skipped job can satisfy branch protection. Give it a different name
+  # outside ready PRs, including on the draft run of the same commit.
+  ready-ci:
+    name: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !github.event.pull_request.draft && github.event.action != 'converted_to_draft' && 'webapps-ci' || 'ci-inactive' }}
+    if: always() && github.event_name == 'pull_request' && github.base_ref == 'main' && !github.event.pull_request.draft && github.event.action != 'converted_to_draft'
+    needs:
+      - app-plan
+      - full-plan
+      - full-plan-withheld
+      - workspace-contracts
+      - package-tests
+      - app-tests
+      - app-tests-batch
+      - browser-e2e
+      - browser-e2e-batch
+      - browser-e2e-gpu
+      - homepage-easter-egg
+      - composite-site
+      - site-runtime
+      - site-audit
+      - site-e2e
+      - site-mobile
+      - site-webmcp-interaction
+      - site-catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify every planned job on this attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Keep each matrix below the Linux limit for a single env string.
+          PLAN_WITHHELD: ${{ needs.app-plan.outputs.withheld }}
+          PLAN_FULL_PLAN: ${{ needs.app-plan.outputs.full_plan }}
+          PLAN_HAS_SITE: ${{ needs.app-plan.outputs.has_site }}
+          PLAN_ALL_APPS: ${{ needs.app-plan.outputs.all_apps }}
+          PLAN_EASTER_EGG: ${{ needs.app-plan.outputs.easter_egg }}
+          PLAN_APPS: ${{ needs.app-plan.outputs.apps }}
+          PLAN_HAS_APPS: ${{ needs.app-plan.outputs.has_apps }}
+          PLAN_APP_BATCHES: ${{ needs.app-plan.outputs.app_batches }}
+          PLAN_HAS_APP_BATCHES: ${{ needs.app-plan.outputs.has_app_batches }}
+          PLAN_BROWSER_APPS: ${{ needs.app-plan.outputs.browser_apps }}
+          PLAN_HAS_BROWSER_APPS: ${{ needs.app-plan.outputs.has_browser_apps }}
+          PLAN_BROWSER_BATCHES: ${{ needs.app-plan.outputs.browser_batches }}
+          PLAN_HAS_BROWSER_BATCHES: ${{ needs.app-plan.outputs.has_browser_batches }}
+          PLAN_GPU_APPS: ${{ needs.app-plan.outputs.gpu_apps }}
+          PLAN_HAS_GPU_APPS: ${{ needs.app-plan.outputs.has_gpu_apps }}
+          WEBMCP_SHARDS: ${{ needs.composite-site.outputs.webmcp_shards }}
+        run: node scripts/verify-ready-ci.mjs
+      - name: Fail a cancelled ready run
+        if: cancelled()
+        run: exit 1
