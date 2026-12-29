@@ -29,8 +29,13 @@ const REVIEWED_GH_AW_BUILTIN_SHAS = new Map([
   ['actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333', 'v8'],
 ]);
 
+// Known pre-Node-24 action commits so even a misleading `# v6` comment cannot slip one past the check.
+const KNOWN_LEGACY_ACTION_SHAS = new Map([
+  ['actions/cache@caa296126883cff596d87d8935842f9db880ef25', 'v5'],
+]);
+
 async function loadReviewedActionShaVersions() {
-  const versions = new Map(REVIEWED_GH_AW_BUILTIN_SHAS);
+  const versions = new Map([...REVIEWED_GH_AW_BUILTIN_SHAS, ...KNOWN_LEGACY_ACTION_SHAS]);
   let lock;
   try {
     lock = JSON.parse(await readFile(actionsLockPath, 'utf8'));
@@ -126,16 +131,19 @@ function validateWorkflowRuntimes(workflowEntries, reviewedShaVersions) {
       if (atIndex <= 0) continue;
       const action = uses.slice(0, atIndex);
       const ref = uses.slice(atIndex + 1);
-      const expectedVersion = node24Actions.get(action);
-      if (!expectedVersion) continue;
-      seen.add(action);
+      const actionRepo = action.split('/').slice(0, 2).join('/');
+      const matchedAction = node24Actions.has(action) ? action : (node24Actions.has(actionRepo) ? actionRepo : null);
+      if (!matchedAction) continue;
+      const expectedVersion = node24Actions.get(matchedAction);
+      seen.add(matchedAction);
 
       const inlineMajor = comment.trim().match(/^(v\d+)(?:\.\d+)*\b/)?.[1];
       let resolvedVersion;
 
       if (FULL_SHA.test(ref)) {
-        const key = `${action}@${ref.toLowerCase()}`;
-        const reviewedMajor = reviewedShaVersions.get(key);
+        const refLower = ref.toLowerCase();
+        const key = `${action}@${refLower}`;
+        const reviewedMajor = reviewedShaVersions.get(key) ?? reviewedShaVersions.get(`${actionRepo}@${refLower}`);
         if (isGhAwLock) {
           assert.ok(
             reviewedMajor,
@@ -173,26 +181,28 @@ function validateWorkflowRuntimes(workflowEntries, reviewedShaVersions) {
   return seen;
 }
 
-test('active workflows use Node 24 action runtimes', async () => {
+test('active workflows and composite actions use Node 24 action runtimes', async () => {
   const workflowNames = (await readdir(workflowsDirectory))
     .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
     .sort();
   const reviewedShaVersions = await loadReviewedActionShaVersions();
-  const entries = await Promise.all(
+  const workflowEntries = await Promise.all(
     workflowNames.map(async (workflowName) => ({
       workflowName,
       workflowText: await readFile(new URL(workflowName, workflowsDirectory), 'utf8'),
     })),
   );
+  const compositeEntries = await loadCompositeActionEntries();
 
-  const seen = validateWorkflowRuntimes(entries, reviewedShaVersions);
+  const seen = validateWorkflowRuntimes([...workflowEntries, ...compositeEntries], reviewedShaVersions);
   assert.deepEqual(seen, new Set(node24Actions.keys()));
 });
 
-test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs, and conflicting comments', () => {
+test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs, conflicting comments, and legacy cache sub-actions in workflows and composite actions', () => {
   const reviewed = new Map([
     ['pnpm/action-setup@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'v5'],
     ['pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115', 'v6'],
+    ['actions/cache@caa296126883cff596d87d8935842f9db880ef25', 'v5'],
   ]);
 
   // Quoted YAML `uses` key with outdated runtime is caught.
@@ -202,6 +212,36 @@ test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs,
       workflowText: 'jobs:\n  build:\n    steps:\n      - "uses": actions/checkout@v4\n',
     }], reviewed),
     /quoted\.yml must use actions\/checkout@v7/,
+  );
+
+  // Real v5 actions/cache sub-action commit fails in a workflow (both with # v5 and with a misleading # v6 comment).
+  assert.throws(
+    () => validateWorkflowRuntimes([{
+      workflowName: 'cache-v5.yml',
+      workflowText: 'jobs:\n  build:\n    steps:\n      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5\n',
+    }], reviewed),
+    /cache-v5\.yml must use actions\/cache\/restore@v6/,
+  );
+  assert.throws(
+    () => validateWorkflowRuntimes([{
+      workflowName: 'cache-v5-mislabelled.yml',
+      workflowText: 'jobs:\n  build:\n    steps:\n      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v6\n',
+    }], reviewed),
+    /disagrees with reviewed metadata v5/,
+  );
+
+  // Real v5 actions/cache sub-action commit also fails inside a composite action.
+  assert.throws(
+    () => validateWorkflowRuntimes([{
+      workflowName: '.github/actions/demo/action.yml',
+      workflowText: [
+        'runs:',
+        '  using: composite',
+        '  steps:',
+        '    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5',
+      ].join('\n'),
+    }], reviewed),
+    /\.github\/actions\/demo\/action\.yml must use actions\/cache\/save@v6/,
   );
 
   // Same-file comment cannot certify an unreviewed bare SHA in a .lock.yml.
