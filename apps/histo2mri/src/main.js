@@ -3140,6 +3140,7 @@ registerAppAutomation({
         $("inputMode").value = "files";
         bids.clear();
         bids.showMode();
+        exampleControl.reset();
         await resetCase();
         await readBrainMask(inputs.brainMask[0]);
         await openMri(inputs.mri[0], signal);

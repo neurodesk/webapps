@@ -559,8 +559,14 @@ test("the Slice slider and the 3D crosshair follow each other on an MRI stored L
   expect(picked[1]).not.toBe(2);
 });
 
-test("the browser-agent operation exports the command", async ({ page }) => {
+test("the browser-agent operation exports the command and resets any loaded example", async ({ page }) => {
+  await serveExampleFixtures(page, examples.slice(0, 1));
   await open(page);
+  await selectExample(page, examples[0].id);
+  const picker = page.locator("select[data-neurodesk-example]");
+  const selectedText = () => picker.evaluate((select) => select.selectedOptions[0]?.textContent ?? "");
+  expect(await selectedText()).toBe(examples[0].label);
+
   const report = await page.evaluate(async ({ files, parameters }) => {
     const toFile = ({ name, bytes }) => new File([new Uint8Array(bytes)], name);
     const automation = globalThis.neurodeskAutomation;
@@ -588,6 +594,8 @@ test("the browser-agent operation exports the command", async ({ page }) => {
   expect(report.report.provenance.argv).toContain("--orientation");
   expect(report.report.provenance.argv.slice(report.report.provenance.argv.indexOf("--flip"), report.report.provenance.argv.indexOf("--flip") + 2)).toEqual(["--flip", "xy"]);
   expect(Object.hasOwn(report.report.provenance, "sidecar")).toBe(false);
+  expect(await selectedText()).toBe("Choose an example…");
+  await expect(page.locator("[data-neurodesk-examples]")).toHaveAttribute("data-example-state", "idle");
 });
 
 // Small stand-ins for one example's files, at its URLs: an MRI and a brain mask on one grid, and

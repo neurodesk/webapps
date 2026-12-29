@@ -42,8 +42,9 @@ export function defineExampleSelector(view = globalThis.window) {
 
     disconnectedCallback() {
       this.#unbindScope();
+      this.#picks += 1;
       queueMicrotask(() => {
-        if (!this.isConnected) this.cancel();
+        if (!this.isConnected && this.#active) this.cancel();
       });
     }
 
@@ -293,6 +294,11 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #inputReport = event => {
       if (event.target === this.#actionsFor && event.detail?.cancelPending === true) this.#picks += 1;
+      const files = event.detail?.files;
+      const empty = Array.isArray(files)
+        ? files.length === 0
+        : typeof files === 'object' && files !== null && typeof files[Symbol.iterator] === 'function' && [...files].length === 0;
+      if (!this.#active && empty) this.#forgetLoaded();
     };
 
     #replaced = event => {
@@ -327,6 +333,12 @@ export function defineExampleSelector(view = globalThis.window) {
       this.setAttribute('aria-busy', String(this.#active !== null));
     }
 
+    #forgetLoaded() {
+      if (this.#loadedLabel === null) return;
+      this.#loadedLabel = null;
+      this.#syncPrompt();
+    }
+
     /** Forget the loaded example because the user replaced its images another way. */
     reset() {
       this.#picks += 1;
@@ -346,7 +358,10 @@ export function defineExampleSelector(view = globalThis.window) {
 
     cancel() {
       this.#picks += 1;
-      if (!this.#active) return;
+      if (!this.#active) {
+        this.#forgetLoaded();
+        return;
+      }
       const job = this.#active;
       this.#active = null;
       job.abort();

@@ -612,3 +612,165 @@ test('isServedByComputeServer detects the packager marker and root-served pages 
   assert.equal(isServedByComputeServer(filePage.document), false);
   filePage.close();
 });
+
+test('slow same-origin autodetection does not overwrite user input, pairing code, active or finished connections, saved addresses, or disconnected panels', async () => {
+  const origin = 'https://same-origin.example:8765';
+  const other = 'https://other-server.example:8765';
+  const readyInfo = { service: 'neurodesk-compute', tools: [{ id: 'histo2mri', version: '0.2.0' }], runner: 'docker', gpu: { available: true, name: 'L4' } };
+
+  function startSlowDetect(storageKey, { savedAddress = '', onOther } = {}) {
+    const window = setup(`${origin}/`);
+    if (savedAddress) window.localStorage.setItem(storageKey, JSON.stringify({ address: savedAddress }));
+    let resolveDetect;
+    let detectSignal = null;
+    const detectCalls = [];
+    const createClient = options => {
+      if (options.baseUrl === origin) {
+        detectCalls.push(options);
+        return {
+          baseUrl: options.baseUrl,
+          async info({ signal } = {}) {
+            detectSignal = signal ?? null;
+            return await new Promise(resolve => { resolveDetect = resolve; });
+          },
+        };
+      }
+      return onOther ? onOther(options) : {
+        baseUrl: options.baseUrl,
+        token: options.token || '',
+        async pair(code) { this.token = `tok-${code}`; },
+        async disconnect() {},
+        async info() { return readyInfo; },
+      };
+    };
+    const panel = createComputeConnection({ storageKey, createClient }, window.document);
+    window.document.body.append(panel);
+    return {
+      window,
+      panel,
+      detectCalls,
+      detectSignal: () => detectSignal,
+      finishDetect: () => resolveDetect?.({ service: 'neurodesk-compute' }),
+    };
+  }
+
+  // 1. User types another address and pairing code before the slow probe resolves.
+  {
+    const { window, panel, detectSignal, finishDetect } = startSlowDetect('slow-typed');
+    assert.ok(detectSignal());
+    panel.addressInput.value = other;
+    panel.addressInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    panel.tokenInput.value = 'other-pair-code';
+    panel.tokenInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(detectSignal().aborted, true);
+    finishDetect();
+    await tick();
+    assert.equal(panel.address, other);
+    assert.equal(panel.token, 'other-pair-code');
+    assert.equal(JSON.parse(window.localStorage.getItem('slow-typed')).address, '');
+    assert.doesNotMatch(panel.message.textContent, /served by a compute server/);
+    window.close();
+  }
+
+  // 2. User types only a pairing code (address still empty) before the slow probe resolves.
+  {
+    const { window, panel, detectSignal, finishDetect } = startSlowDetect('slow-token-only');
+    panel.tokenInput.value = 'my-secret-code';
+    panel.tokenInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(detectSignal().aborted, true);
+    finishDetect();
+    await tick();
+    assert.equal(panel.address, '');
+    assert.equal(panel.token, 'my-secret-code');
+    assert.equal(JSON.parse(window.localStorage.getItem('slow-token-only')).address, '');
+    assert.doesNotMatch(panel.message.textContent, /served by a compute server/);
+    window.close();
+  }
+
+  // 3. User starts connecting to another server while the slow probe is in flight.
+  {
+    let releaseConnect;
+    const { window, panel, finishDetect } = startSlowDetect('slow-connecting', {
+      onOther: options => ({
+        baseUrl: options.baseUrl,
+        token: options.token || '',
+        async pair(code) { this.token = `tok-${code}`; },
+        async disconnect() {},
+        async info() { return await new Promise(resolve => { releaseConnect = () => resolve(readyInfo); }); },
+      }),
+    });
+    panel.address = other;
+    panel.token = 'code-1';
+    const pendingConnect = panel.connect();
+    assert.equal(panel.state, 'connecting');
+    finishDetect();
+    await tick();
+    assert.equal(panel.address, other);
+    assert.equal(panel.state, 'connecting');
+    releaseConnect();
+    await pendingConnect;
+    assert.equal(panel.state, 'connected');
+    assert.equal(panel.address, other);
+    assert.equal(panel.client?.baseUrl, other);
+    assert.equal(JSON.parse(window.localStorage.getItem('slow-connecting')).address, other);
+    window.close();
+  }
+
+  // 4. User finishes connecting to another server before the slow probe resolves.
+  {
+    const { window, panel, finishDetect } = startSlowDetect('slow-connected');
+    panel.address = other;
+    panel.token = 'code-2';
+    await panel.connect();
+    assert.equal(panel.state, 'connected');
+    finishDetect();
+    await tick();
+    assert.equal(panel.state, 'connected');
+    assert.equal(panel.address, other);
+    assert.equal(panel.client?.baseUrl, other);
+    assert.equal(JSON.parse(window.localStorage.getItem('slow-connected')).address, other);
+    assert.match(panel.message.textContent, /Connected to other-server\.example:8765/);
+    window.close();
+  }
+
+  // 5. User connects to another server and disconnects before the slow probe resolves.
+  {
+    const { window, panel, finishDetect } = startSlowDetect('slow-disconnected');
+    panel.address = other;
+    panel.token = 'code-3';
+    await panel.connect();
+    await panel.disconnect();
+    panel.addressInput.value = '';
+    finishDetect();
+    await tick();
+    assert.equal(panel.state, 'idle');
+    assert.equal(panel.address, '');
+    assert.doesNotMatch(panel.message.textContent, /served by a compute server/);
+    window.close();
+  }
+
+  // 6. Element is disconnected from the page before the slow probe resolves.
+  {
+    const { window, panel, detectSignal, finishDetect } = startSlowDetect('slow-removed');
+    panel.remove();
+    assert.equal(detectSignal().aborted, true);
+    finishDetect();
+    await tick();
+    assert.equal(panel.address, '');
+    assert.equal(JSON.parse(window.localStorage.getItem('slow-removed')).address, '');
+    window.close();
+  }
+
+  // 7. Restored saved address blocks autodetection even if detect() is called after clearing.
+  {
+    const { window, panel, detectCalls } = startSlowDetect('slow-saved', { savedAddress: other });
+    assert.equal(panel.address, other);
+    assert.equal(detectCalls.length, 0);
+    panel.addressInput.value = '';
+    const adopted = await panel.detect();
+    assert.equal(adopted, false);
+    assert.equal(panel.address, '');
+    assert.equal(detectCalls.length, 0);
+    window.close();
+  }
+});

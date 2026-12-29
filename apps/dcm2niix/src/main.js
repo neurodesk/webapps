@@ -450,6 +450,7 @@ for (const input of document.querySelectorAll('#taskSection input, #taskSection 
 }
 function clear() {
   automation.reset();
+  exampleControl.reset();
   generation++;
   active?.abort();
   sourceFiles = [];
@@ -491,6 +492,7 @@ const automation = registerAppAutomation({
         !item || Array.isArray(item) || typeof item !== 'object' || !SCAN_TYPES.includes(item.type))) {
         throw new Error(assignmentError);
       }
+      exampleControl.reset();
       await loadFiles(inputs.dicom, signal);
       if (assignments.length !== series.length) {
         throw new Error(assignmentError);

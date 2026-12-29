@@ -1139,3 +1139,73 @@ test('dismissing a file action picker keeps the loaded example name until files 
   assert.equal(session.control.select.selectedOptions[0]?.textContent, 'Load data or example…');
   session.control.destroy();
 });
+
+test('idle cancel() and empty nd-files forget the loaded name without emitting status events, while in-flight nd-files do not cancel loading', async () => {
+  let onLoadHook = null;
+  const { control, window, choose } = setup(async (_example, { assertCurrent }) => {
+    await onLoadHook?.();
+    assertCurrent();
+  });
+  const selectedText = () => control.select.selectedOptions[0]?.textContent;
+  const input = window.document.querySelector('input[type="file"]');
+
+  // 1. Completed load followed by cancel() forgets the loaded name quietly.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+  const events = [];
+  control.addEventListener('nd-example-status', event => events.push(event.detail));
+  const statusBefore = control.querySelector('[role="status"]').textContent;
+  control.cancel();
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+  assert.equal(control.select.value, '');
+  assert.deepEqual(events, []);
+  assert.equal(control.querySelector('[role="status"]').textContent, statusBefore);
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+
+  // Same example can be chosen again after idle cancel().
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+
+  // 2. Empty nd-files with cancelPending forgets the loaded name quietly.
+  events.length = 0;
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.deepEqual(events, []);
+
+  // 3. Empty nd-files without cancelPending also forgets the loaded name, even when fileActions is false.
+  control.fileActions = false;
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  events.length = 0;
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
+  assert.equal(selectedText(), 'Choose an example…');
+  assert.deepEqual(events, []);
+
+  // Non-empty nd-files and promise-valued nd-files (from nd-file-field) keep the loaded name.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [new window.File([], 'a.nii')] } }));
+  assert.equal(selectedText(), 'Brain MRI');
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: Promise.resolve([]) } }));
+  assert.equal(selectedText(), 'Brain MRI');
+
+  // 4. Empty nd-files emitted by an app while its own example is still loading does not cancel or clear the name.
+  onLoadHook = async () => {
+    input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
+    input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+  };
+  choose();
+  await tick();
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+  assert.equal(selectedText(), 'Brain MRI');
+  control.destroy();
+});
