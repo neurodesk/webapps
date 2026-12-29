@@ -1,5 +1,13 @@
 # @neurodesk/deface
 
+## 1.8.20261229
+
+### Patch Changes
+
+- f8d5bab: After a neck crop, the allineate methods now warn in the app and on the command line if too much or too little tissue was removed, or if the cropped image could not be matched to the input.
+- Deface now checks the first image even if the gzip footer is damaged and warns when it cannot check an uncropped registration.
+- e710a36: Deface now offers only methods that preserve the input grid on scanners. All options remain available in the web app, browser tools and command line.
+
 ## 1.8.20261227
 
 ### Minor Changes

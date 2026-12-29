@@ -8,7 +8,6 @@
 "nesvor": patch
 "seedseg": patch
 "spinalcordtoolbox": patch
-"vesselboost": patch
 ---
 
 Disclose in the Privacy dialog that Google Analytics sets cookies to recognise returning browsers, and drop inaccurate "anonymous page views" wording.
