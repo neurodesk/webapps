@@ -2660,7 +2660,6 @@ test("wildcard patterns with many stars or failed folder listings do not throw o
 /** Minimal real-HTTP single-owner mock server for streaming SSE edge cases (stalled stream, server restart). */
 async function startStreamingMockServer(handlers) {
   const { createServer } = await import("node:http");
-  const sockets = new Set();
   const projectId = "0".repeat(31) + "9";
   const jobId = "0".repeat(30) + "99";
   const info = {
@@ -2680,10 +2679,6 @@ async function startStreamingMockServer(handlers) {
     profiles: [{ name: "local", summary: "0 GPUs, 4 CPUs" }],
   };
   const server = createServer((req, res) => {
-    if (!sockets.has(req.socket)) {
-      sockets.add(req.socket);
-      req.socket.once("close", () => sockets.delete(req.socket));
-    }
     res.setHeader("Cache-Control", "no-store");
     if (req.headers.origin) {
       res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
@@ -2731,10 +2726,10 @@ async function startStreamingMockServer(handlers) {
     origin,
     projectId,
     jobId,
-    close: async () => {
-      for (const socket of sockets) socket.destroy();
-      await new Promise(resolve => server.close(resolve));
-    },
+    close: () => new Promise(resolve => {
+      server.closeAllConnections();
+      server.close(resolve);
+    }),
   };
 }
 
