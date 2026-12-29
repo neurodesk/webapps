@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/wound-planimetry",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "Calibrated wound and ulcer digital planimetry and color-based Red-Yellow-Black (RYB) tissue estimation core and portable command line",
   "type": "module",
   "license": "MIT",

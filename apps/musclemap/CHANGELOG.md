@@ -1,5 +1,97 @@
 # musclemap
 
+## 1.5.20261230
+
+### Minor Changes
+
+- 7212d77: Add the Abdominal Dixon MRI (iBEAt fat quantification, Zenodo 15535700, CC BY 4.0) example for MuscleMap, warn in the technical log when source-axis chunking splits non-axial volumes while preserving upstream parity, default multi-contrast Dixon uploads to segmenting the structural/in-phase or water contrast without duplicate fat-only inference, and cancel active runs while clearing stale results (without reloading the viewer twice) when switching examples or replacing inputs.
+
+### Patch Changes
+
+- e91d7b8: Disclose in the Privacy dialog that Google Analytics sets cookies to recognise returning browsers, and drop inaccurate "anonymous page views" wording.
+- dad41e6: Fix edge-case handling across segmentation and image quality-control apps:
+
+  - **SynthSeg**: require Hounsfield air and soft-tissue bands (including zero-padded full and clipped CTs) before auto-enabling CT mode so MRI scans with negative interpolation undershoot are not clipped to 0–80 HU, and report in the status bar when CT mode is enabled automatically.
+  - **Spinal Cord Toolbox**: validate morphometry slice indices against the cord mask's superior-inferior slice count before running (locking controls during header validation so superseded runs cannot publish), fail clearly when a morphometry CSV has no numeric metrics, and prefix downloaded masks with the input file stem.
+  - **BrainQCNet**: replace non-finite (NaN/Inf) voxels with zero during foreground cropping with an analysis-log warning instead of turning affected slices black, and validate areas-per-axis limits immediately after cropping before model download or slice classification.
+  - **BrowserQC**: reject 4D multi-volume and non-scalar images at load with a clear message, replace non-finite (NaN/Inf) float voxels with 0 in calculation data with a status and log warning (refusing all-non-finite or zero-contrast images immediately), forward the last line of MindGrab's error log on worker failure, and explain that tissue-composition CSF is the brain-mask remainder outside GM and WM while `csf.nii` exports ventricles only.
+  - **Brain2Print**: reject 4D multi-volume and RGB/complex NIfTI-1 and NIfTI-2 images at load and before segmentation with a clear message.
+  - **LimbStack**: warn in the status bar, analysis log, seam notes, and metrics table when stitched stations leave a slice gap, and refuse 4D series missing `.bval`/`.bvec` files instead of finishing with zero outputs.
+  - **MuscleMap**: catch per-scan segmentation errors so completed segmentations stay listed and downloadable, name the failing file, and continue processing remaining scans.
+  - **SeedSeg**: reorient nnU-Net v2 inputs to canonical axial LAS order from the NIfTI affine before inference and map probabilities back to the input voxel grid so marker detection does not depend on stored axis order.
+  - **Brainchomp**: detect rodent scans whose physical field of view looks ×10 human-scaled, warn with a one-click option to divide voxel sizes by 10 (preserving and scaling qform/sform transforms), and allow explicit large-FOV overrides in the UI, CLI, and automation contract.
+
+- d37c324: Fix shared file reading, page-drop routing, and progress-bar edge cases across webapps:
+
+  - Decode big-endian 16/32-bit horizontal-predictor (predictor 2) and float floating-point-predictor (predictor 3) TIFFs accurately instead of corrupting pixels.
+  - Convert 8-bit YCbCr and 4-ink CMYK (`InkSet` 1) TIFF pages (including JPEG-compressed H&E slides) to RGB planes in `openTiffPlanes`, keep CIELab and custom/multi-ink separated TIFFs as raw sample planes, and refuse non-JPEG chroma-subsampled YCbCr cleanly.
+  - Scale `writeTiffStack` X/YResolution denominators by powers of ten so sub-nanometre electron microscopy pixel sizes round-trip without uint32 overflow while keeping normal TIFF output byte-identical.
+  - Report unsupported 1-bit bilevel TIFF masks as 1-bit rather than 0-bit.
+  - Read JPEG EXIF orientation so portrait/rotated phone photos load upright instead of failing with a header dimension mismatch.
+  - Treat unspecified NIfTI spatial units (`xyzt_units = 0`, nibabel/MATLAB default) as millimetres with a report warning, accept single-slice 3D/2D NIfTI volumes and NaN background voxels in quantitative apps, and report truncated `.nii.gz` files clearly instead of "Failed to fetch" or "Invalid image size".
+  - Show truncated NIfTI load errors in MuscleMap and SeedSeg and keep Run disabled until a valid image loads.
+  - Route multi-contrast page drops by BIDS/clinical contrast filename (`data-contrast`) in BISON and LST-AI, and accept two dropped files together in Interval Tools and Expression Map.
+  - Stop indeterminate footer progress animations when a load fails or ends without `end()`.
+  - Accept transposed `N × 3` bvec tables, comma-separated gradient files, and `NaN` directions on `b0` volumes in the shared diffusion gradient parsers and DWI2TRX.
+
+- 8f21232: Publish Example Data Wave 2 bundles to Hugging Face (`neurodeskorg/webapps@6f80d6d7790bc000afe0b6e59d165cd7d8b60730`), wire 69 real-measured example bundles across 65 webapps with 207 offline attribution files (`README.md`, verbatim `LICENSE`, `NOTICE.txt`), clear `plasmid-verify` from `registry/upload-only.json`, mirror 12 formerly online-only dental publisher examples into the offline asset lock, and update example hydration, concurrency guards, and disclosures across 15 apps (`cbct-qa`, `ceph-3d`, `cbct-ceph`, `pa-ceph`, `smile-design`, `canal-tracer`, `dental-film-ruler`, `cbct-panorama`, `implant-planner`, `canal-curvature`, `bone-level`, `mandible-indices`, `surfannotate`, `cryo-em`, and `study-deidentify`).
+- 18c0a35: Fix MSK webapp audit defects: pass the full discrete 28-ROI muscle colormap into NiiVue's drawing layer during `limbstack` mask editing, display the segmented muscle overlay with active result highlighting after processing, and add full MuscleMap thigh/pelvis label names and automatic anatomy detection; drive `footer#status` via `ProgressManager` on example loads and keep the example info icon inline in `musclemap`; clamp `maxOffResonanceHz` cleanly to the uniform-TE Nyquist half-period with periodic ICM wrapping and an informational note/hint in `dixon-fat`; and prevent `carotid-flow` sidebar metrics (`PI`) from wrapping mid-number.
+- 55faf20: Download the original base image even when a segmentation is overlaid. This preserves all signed 64-bit voxel values, including the last voxel.
+- Updated dependencies [4308431]
+- Updated dependencies [1edb503]
+- Updated dependencies [3b74b63]
+- Updated dependencies [79cad65]
+- Updated dependencies [813b07e]
+- Updated dependencies [4980af0]
+- Updated dependencies [2a773a7]
+- Updated dependencies [7889509]
+- Updated dependencies [7889509]
+- Updated dependencies [a72c04c]
+- Updated dependencies [d37c324]
+- Updated dependencies [143efd0]
+- Updated dependencies [3771a99]
+- Updated dependencies [7889509]
+- Updated dependencies [e5bb8a1]
+- Updated dependencies [57d7cd4]
+- Updated dependencies [20602fb]
+- Updated dependencies [6aa9c25]
+- Updated dependencies [c35b57d]
+- Updated dependencies [7bb26bb]
+- Updated dependencies [85025fb]
+- Updated dependencies [7212d77]
+- Updated dependencies [b1a3f1f]
+- Updated dependencies [781ac80]
+- Updated dependencies [1ba1091]
+- Updated dependencies [0f1fb3e]
+- Updated dependencies [781ac80]
+- Updated dependencies [db5a0bc]
+- Updated dependencies [7ab0d1f]
+- Updated dependencies [866b000]
+- Updated dependencies [462553f]
+- Updated dependencies [c1ece03]
+- Updated dependencies [711a8f8]
+- Updated dependencies [360d6a6]
+- Updated dependencies [915a7cf]
+- Updated dependencies [3f35cec]
+- Updated dependencies [cf29a26]
+- Updated dependencies [ec1f1fb]
+- Updated dependencies [7e6a226]
+- Updated dependencies [2561cf8]
+- Updated dependencies [12a05b1]
+- Updated dependencies [26af0f2]
+- Updated dependencies [3f5657b]
+- Updated dependencies [6c35f9c]
+- Updated dependencies [4b8670f]
+- Updated dependencies [83597e6]
+- Updated dependencies [0252eb4]
+- Updated dependencies [f65d3fe]
+- Updated dependencies [2911aaa]
+- Updated dependencies [340dd99]
+- Updated dependencies [c3f08e0]
+- Updated dependencies [33d2ee0]
+  - @neurodesk/webapp-components@0.30.0
+  - @neurodesk/musclemap@1.5.20261230
+
 ## 1.5.20261222
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @neurodesk/deface
 
+## 1.8.20261230
+
+### Patch Changes
+
+- Updated dependencies [769d02d]
+- Updated dependencies [0bc3260]
+- Updated dependencies [a48f3eb]
+- Updated dependencies [b08a944]
+- Updated dependencies [dd6faf3]
+- Updated dependencies [f65d3fe]
+- Updated dependencies [2911aaa]
+  - @neurodesk/runtime-support@0.11.0
+
 ## 1.8.20261229
 
 ### Patch Changes

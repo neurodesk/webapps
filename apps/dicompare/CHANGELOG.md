@@ -1,5 +1,96 @@
 # dicompare
 
+## 0.15.20261230
+
+### Patch Changes
+
+- 68b14e0: Correct the Privacy text: the website counts page views with Google Analytics, which sets cookies, not with Cloudflare Web Analytics. It is not loaded when the browser sends a Do Not Track or Global Privacy Control signal.
+- 0bc3260: Improve DICOM conversion, inspection, comparison and de-identification across challenging scanner exports:
+
+  - Support Explicit VR Big Endian (`1.2.840.10008.1.2.2`) DICOM headers, numeric VRs and pixel decoding (including normalizing uncompressed 8-bit `OW` payloads before dcm2niix WASM conversion without mutating input files) in the shared DICOM reader, runtime client, DICOM View and dcm2niix.
+  - Skip stray non-DICOM or non-MR secondary capture files in dcm2niix when valid MRI series are present, flag truncated DICOM headers as unreadable while keeping complete non-image DICOM objects (such as DICOMDIR/SR) as non-DICOM, warn on both the status bar and series row when input files cannot be read (reporting how many files converted), and surface missing or unequal slice spacing warnings and resampled `_Eq` companions in dcm2niix and DICOM View.
+  - Escape unescaped control characters (such as ISO 2022 escape sequences) in dcm2niix JSON sidecars, decode Japanese, Korean, Chinese (including ISO 2022 IR 58) and Thai DICOM character sets in Study De-identify, and map WebAssembly decoder traps to a clear user-facing error message.
+  - Keep standard anatomical scan-type suggestions in dcm2niix while avoiding accidental `t1`/`t2` matches on words like `REST1`/`TEST1` and excluding 4D runs from anatomical `T1w`/`T2w`/`FLAIR` export.
+  - Accept rescaled int16-to-float32 defacing output (such as Philips MRI) in Study De-identify, export plain gantry-tilted CT `_Tilt` volumes while preserving base sidecar metadata when dcm2niix omits a `_Tilt` JSON and refusing interpolated `_Tilt_Eq`/`_Eq` volumes as unequal slice spacing, drop `_ROI` overlays, record omitted overlays and tilt-corrected volumes in the report, avoid false residual collisions when an institution field repeats the manufacturer or dcm2niix's `"None"` placeholder, and name the colliding standard field when a residual identifier blocks export.
+  - Keep the BIDS `sub-`/`ses-` layout when "Anonymize" is enabled in ReproIn while rewriting `Unknown/` stems before `sub-`/`ses-` labels, replacing subject/session labels with typed or neutral labels across paths, tables, `IntendedFor`, text files and logs, stripping provenance identifiers (>= 4 chars) from free-text BIDS entity values with collision disambiguation and companion consistency (warning on shorter patient IDs instead of corrupting valid labels), clearing NIfTI header text fields and extensions, filtering scan sidecars through a strict technical allowlist, scrubbing `participants.tsv`, `scans.tsv` and internal provenance, redacting UIDs and input filenames from both normal and failure logs, noting that Study Description folder names are kept, reporting unreadable sidecars, and warning when no `sub-*` folder is produced.
+  - Extract shared functional group metadata from Enhanced MR DICOMs in dicompare (both web worker and `@neurodesk/dicompare` CLI) so Siemens XA, Canon and Philips Enhanced acquisitions evaluate acquisition parameters instead of reporting them as missing.
+
+- 8f21232: Publish Example Data Wave 2 bundles to Hugging Face (`neurodeskorg/webapps@6f80d6d7790bc000afe0b6e59d165cd7d8b60730`), wire 69 real-measured example bundles across 65 webapps with 207 offline attribution files (`README.md`, verbatim `LICENSE`, `NOTICE.txt`), clear `plasmid-verify` from `registry/upload-only.json`, mirror 12 formerly online-only dental publisher examples into the offline asset lock, and update example hydration, concurrency guards, and disclosures across 15 apps (`cbct-qa`, `ceph-3d`, `cbct-ceph`, `pa-ceph`, `smile-design`, `canal-tracer`, `dental-film-ruler`, `cbct-panorama`, `implant-planner`, `canal-curvature`, `bone-level`, `mandible-indices`, `surfannotate`, `cryo-em`, and `study-deidentify`).
+- 1638b6c: Fix immediate post-load visibility, workspace entry, and UX bugs across 20 neuro webapps from the catalog-wide audit:
+
+  - **DICOM & BIDS:** open `dicompare` directly into `/workspace` (preserving handoff hashes and showing idle status notes); display discovered DICOM series immediately on load and auto-render the first converted NIfTI after conversion in `reproin`; render an immediate BIDS inventory and 3-plane slice preview on dataset load in `fastprep`; await first-series conversion and display before resolving example `onLoad` in `dicomview`; gate `Download BIDS ZIP` with a clear readiness hint and show an interactive 3-plane MRI preview alongside `Series review` in `dcm2niix`.
+  - **Registration, preprocessing & DWI:** disable `#robustFov` until both images load and stop toggling it from auto-launching registration in `edgereg`; probe `navigator.gpu?.requestAdapter()` asynchronously before enabling `#useGpu` in `fireants`; compute robust percentile display windows after processing in `n4` and `degibbs`; use a transparent `clipPlaneColor` for the 3D brain cutaway in `disconnectome`; clarify the non-WebGPU MindGrab masking notice and match the `"Mask + fit tensor"` prompt in `dwi2trx`.
+  - **Lesion & segmentation:** disable `#runLesionPreparationButton` and `#runFullPipelineButton` while a pipeline run is active and update `footer#status` on example/input load in `calmar`; switch back from the `Report` tab to the MRI viewer on new scan loads and hide the overlay opacity slider while viewing `Report` in `openads`; clear stale `#location` coordinates on series/slice/axis switches in `medsam2`; await `show()` before marking imports ready in `brain-extraction`; start `Advanced settings` collapsed in `white-matter-lesions`.
+  - **QC, qMRI & privacy:** clear stale `#location` text, remove numbered sidebar headings/subtitle, and wire `ProgressManager` elapsed timer and cancel control in `deface`; clear stale `#location` text and add a live 10 s review countdown hint that requires both 10 s inspection and user interaction before unlocking `#rateSave` in `browserqc`; update `footer#status` on example load, make `Start QSM` the sole primary sidebar action, and surface single-echo `Start T2* & R2*` errors visibly in `#statusText` in `qsmbly`; tighten sidebar field grouping so `Fit pRF model` fits above the fold at 1440×900 in `samsrf`.
+
+- 3b0c6a7: Accept upstream deletions of unused files retained during sync (#557): `apps/dicompare/src/types/fieldValues.ts` (removed upstream in `astewartau/dicompare-web#37`) and `apps/qsmbly/js/modules/file-io/index.js` and `apps/qsmbly/js/modules/mask/index.js` (removed upstream in `astewartau/qsmbly#217`).
+- fba4131: Merge upstream astewartau/dicompare-web v0.15.8 (a112527..2ce9020):
+
+  - Set a Linux maintainer so the .deb builds without an author email (#40)
+  - Embed follow-ups: public analyze/validate API, dicompare 0.12.0, README URLs, print fixes (#41)
+  - chore: bump version to 0.15.8
+
+- f25e35e: Merge upstream astewartau/dicompare-web v0.15.7 (753039d..a112527):
+
+  - Remove six unused types
+  - Merge pull request #37 from stebo85/remove-unused-types
+  - Remove the author email address; contact is through GitHub issues (#38)
+  - Fix links to the renamed dicompare repository (#39)
+  - chore: bump version to 0.15.7
+
+- Updated dependencies [4308431]
+- Updated dependencies [1edb503]
+- Updated dependencies [3b74b63]
+- Updated dependencies [79cad65]
+- Updated dependencies [813b07e]
+- Updated dependencies [4980af0]
+- Updated dependencies [2a773a7]
+- Updated dependencies [7889509]
+- Updated dependencies [7889509]
+- Updated dependencies [a72c04c]
+- Updated dependencies [d37c324]
+- Updated dependencies [143efd0]
+- Updated dependencies [3771a99]
+- Updated dependencies [7889509]
+- Updated dependencies [e5bb8a1]
+- Updated dependencies [57d7cd4]
+- Updated dependencies [20602fb]
+- Updated dependencies [6aa9c25]
+- Updated dependencies [c35b57d]
+- Updated dependencies [7bb26bb]
+- Updated dependencies [85025fb]
+- Updated dependencies [b1a3f1f]
+- Updated dependencies [781ac80]
+- Updated dependencies [1ba1091]
+- Updated dependencies [0f1fb3e]
+- Updated dependencies [781ac80]
+- Updated dependencies [db5a0bc]
+- Updated dependencies [7ab0d1f]
+- Updated dependencies [866b000]
+- Updated dependencies [462553f]
+- Updated dependencies [c1ece03]
+- Updated dependencies [711a8f8]
+- Updated dependencies [360d6a6]
+- Updated dependencies [915a7cf]
+- Updated dependencies [3f35cec]
+- Updated dependencies [cf29a26]
+- Updated dependencies [ec1f1fb]
+- Updated dependencies [7e6a226]
+- Updated dependencies [2561cf8]
+- Updated dependencies [12a05b1]
+- Updated dependencies [26af0f2]
+- Updated dependencies [3f5657b]
+- Updated dependencies [6c35f9c]
+- Updated dependencies [4b8670f]
+- Updated dependencies [83597e6]
+- Updated dependencies [0252eb4]
+- Updated dependencies [f65d3fe]
+- Updated dependencies [2911aaa]
+- Updated dependencies [340dd99]
+- Updated dependencies [c3f08e0]
+- Updated dependencies [33d2ee0]
+  - @neurodesk/webapp-components@0.30.0
+
 ## 0.15.20261216
 
 ### Patch Changes

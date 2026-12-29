@@ -1,5 +1,7 @@
 # @neurodesk/niimath
 
+## 1.4.20261230
+
 ## 1.4.20261219
 
 ### Minor Changes

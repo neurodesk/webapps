@@ -1,5 +1,15 @@
 # @neurodesk/hmc-registration
 
+## 0.6.0
+
+### Minor Changes
+
+- 17a5895: Rebuild the N4, HMC registration, and SYNcro/ANTs registration WebAssembly kernels against a threaded ITK-Wasm toolchain (`scripts/itkwasm-emscripten-threaded`, `ITK_USE_PTHREADS` + `ITK_USE_POOL_MULTI_THREADER` enabled). Default execution stays 1 ITK thread (`Platform` threader, `pthreadPoolSize: 0`), preserving byte-for-byte native-reference parity on every host; callers can now opt into `threads > 1` (ITK `Pool` multi-threader with a pre-sized Emscripten pthread pool and `terminate()` cleanup — note that multi-threaded results depend slightly on the thread count due to floating-point reduction order).
+
+### Patch Changes
+
+- b665dca: Add a greedy registration option to SyN-SDC: `registration: 'greedy'` in `correctSusceptibility`, `--registration greedy` on the command line and a Registration selector in the web app. greedy-rs runs the affines, the SyN step (deformation restricted to the phase-encoding axis as in ANTs) and the resampling, and a JavaScript Laplacian replaces ImageMath. It is roughly 10-15 times faster than ANTs; its metrics differ and it does not use the prior. ANTs stays the default and unchanged. `@neurodesk/hmc-registration` exports its `.mat` reader as `./mat`, and `@neurodesk/greedy` its module worker as `./worker`.
+
 ## 0.5.0
 
 ### Minor Changes

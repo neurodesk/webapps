@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "synthsr"
-version = "0.7.20261219"
+version = "0.7.20261230"
 dependencies = [
  "flate2",
  "metal",

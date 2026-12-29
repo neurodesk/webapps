@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/datascience-core",
-  "version": "0.1.20261214",
+  "version": "0.2.0",
   "private": true,
   "description": "Local table analysis, charts and workflow for the Data Science catalogue",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "omop-sccs",
-  "version": "0.1.20261218",
+  "version": "0.2.20261230",
   "private": true,
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/niftyreg",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "NiftyReg (reg_aladin, reg_resample, reg_f3d) in WebAssembly",
   "type": "module",
   "private": true,

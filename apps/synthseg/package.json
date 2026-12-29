@@ -1,6 +1,6 @@
 {
   "name": "synthseg",
-  "version": "0.12.20261219",
+  "version": "0.12.20261230",
   "private": true,
   "type": "module",
   "scripts": {

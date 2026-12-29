@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/derm-compare",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "Sequential digital dermoscopy alignment and CIEDE2000 change quantification core and portable command line",
   "type": "module",
   "license": "MIT",

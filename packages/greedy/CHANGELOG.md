@@ -1,5 +1,43 @@
 # @neurodesk/greedy
 
+## 0.11.20261230
+
+### Minor Changes
+
+- ba3de9b: Add C++ Greedy's default deformable update (no `-sv`) to greedy-rs as an option of the browser API: `RegistrationChannels.register_compositive` composes each smoothed, normalized update into the displacement field (`u ← g + u∘(id + g)`) and solves the inverse warp per voxel, as Greedy's `-iw` does. `register_svf` and the CLI are unchanged: they still run the stationary-velocity registration.
+
+  With the NCC metric, the moving mask (`-mm`) now follows C++ Greedy 1.3: a sample is outside the mask only when all 8 trilinear mask corners are zero, coarse mask levels are thresholded at 0.5, and under an initial transform the mask is resliced with nearest neighbour. NMI and SSD runs are unchanged.
+
+- 72f6ae1: Add inverse warp output (`-iw`/`-oinv`, `-wp`, standalone `-iw IN OUT`, and `-r transform,-1`), multichannel weighted registration (`-w`/`-i` pairs and moving-image mask `-mm`), affine and rigid NCC (`-m NCC RxRxR` with `-gm`, including `register_affine_masked_wasm` and `register_rigid_masked_wasm`), and ITK-compatible B-spline (`-ri BSPLINE [ORDER]`) and Gaussian (`-ri GAUSSIAN SIGMA [ALPHA]`) reslicing to `greedy-rs`, `greedy-rs-wasm`, and `@neurodesk/greedy`.
+
+### Patch Changes
+
+- 95a7309: Harden registration, denoising, transform resampling, and LST-AI lesion segmentation against common NIfTI edge cases:
+
+  - Refuse 4D multi-volume inputs in ANTs and FireANTs with an actionable message instead of silently losing orientation or failing mid-run, accept scalar int64/uint64 (`1024`/`1280`) NIfTI volumes in ANTs and Greedy, and promote int64/uint64 (and uint32 in EdgeReg) to float32 before running EdgeReg and FireANTs.
+  - Preserve the NIfTI-preferred sform geometry when an input has disagreeing sform and qform headers in ANTs, ANTs Denoise, and Greedy without mutating caller `Buffer` inputs, expose `harmonizeSform: false` on Greedy reslice APIs and worker messages for transforms computed in qform space by older versions or native Greedy, and report a notice whenever a header was rewritten (including that qform must be set to sform before applying exported ANTs transforms with native ANTs) or when a sheared sform falls back to an orthogonal qform.
+  - Honor image-centre rigid initialization (`initMode: "centers"`) in Greedy so LST-AI registers off-origin scans accurately in both the browser and CLI.
+  - Decode ITK C++ exception pointers into readable messages across ANTs and ANTs Denoise, detect plain-text (such as FSL FLIRT) `.mat` files and invalid non-warp NIfTI files in Transform Studio, and reject sheared sforms with accurate qform wording.
+  - Replace non-finite voxels (NaN/Infinity) with the finite minimum when below -500 (CT air) or `0` otherwise and emit a notice naming the fill value across ANTs, Greedy, EdgeReg, and FireANTs, refusing only images with no remaining finite intensity variation; measure Greedy and EdgeReg registration overlap using a fixed `-500 HU` foreground threshold for CT volumes (`min < -500`) and a 5% range threshold otherwise over the smaller foreground volume so CT padding, air noise, metal artifacts, and small slabs behave accurately while empty or air-only outputs warn visibly.
+  - When initial physical box overlap in EdgeReg is below 50%, run both the original header and centre-aligned start and compare them with contrast-invariant Normalized Mutual Information (NMI) (using full-volume NMI when the moving image has binary/constant foreground so binary masks score cleanly, and nonzero-overlap NMI otherwise, breaking invalid ties by larger overlap), keeping the original header unless the centred start improves NMI by at least 0.05 (preserving partial-overlap and opposite-contrast true-header pairs while fixing corner-origin headers), warn if both starts produce weak alignment (NMI < 1.05), support NIfTI-2 inputs via the shared volume header parser, and offload NIfTI validation and overlap checks to a worker so each input is validated once off the main thread.
+  - In FireANTs, initialize with `--try-identity`, inspect the logged physical-space affine rotation against a 35° plausibility limit, retry once from scanner identity alone (`--no-moments`) when exceeded, keep the better plausible result, and warn visibly in status and output when the final affine remains turned beyond 35°.
+  - Append 26-connected lesion counts (`Num_Lesions_26`) as the last column in LST-AI CSV exports so existing positional columns remain unchanged, derive regional 26-connected counts from the per-lesion table (excluding unclassified lesions) so edited multi-class lesions stay consistent across the TSV, CSV, and sidebar, and label connectivity on each output row.
+
+- f086c1c: The threaded browser build of Greedy may grow to 2 GiB instead of 1 GiB. Reslicing a full-resolution CT (512 × 507 × 356 voxels after de-shearing, about 370 MB) aborted at 1 GiB and completes at 2 GiB. Results are unchanged.
+
+  Greedy now lets its line search reject an NMI trial with a single occupied joint histogram bin instead of
+  aborting the registration.
+
+- ee5d6b6: Add ANTs-style per-axis deformation restriction to stationary-velocity registration: `-restrict-deformation WxWxW` on the CLI, `RegistrationChannels.set_restrict_deformation` in WebAssembly and `restrictDeformation` in `registerMultichannelSvfGreedy`. The default leaves registrations unchanged.
+- da995a7: Fix standalone warp inversion convergence and residual verification, preserve f64 precision in NCC box sums, reject empty masks and zero NCC radii, and skip inverse warp exponentiation on forward-only CLI runs.
+- 149b107: NODDI and tensor fitting now keep small variations in a diffusion shell together. Head motion correction rotates FSL directions independently of voxel size and keeps them at unit length.
+
+  Easy MP2RAGE now recognizes floating-point UNI scans in the native tool and rejects unclear intensity ranges or invalid acquisition times before writing T1 maps.
+
+  Greedy warns when it uses the qform instead of a conflicting sform. The native Disconnectome mask reader accepts more NIfTI types and both byte orders, ignores non-finite background and thresholds probability maps above 0.5.
+
+- b665dca: Add a greedy registration option to SyN-SDC: `registration: 'greedy'` in `correctSusceptibility`, `--registration greedy` on the command line and a Registration selector in the web app. greedy-rs runs the affines, the SyN step (deformation restricted to the phase-encoding axis as in ANTs) and the resampling, and a JavaScript Laplacian replaces ImageMath. It is roughly 10-15 times faster than ANTs; its metrics differ and it does not use the prior. ANTs stays the default and unchanged. `@neurodesk/hmc-registration` exports its `.mat` reader as `./mat`, and `@neurodesk/greedy` its module worker as `./worker`.
+
 ## 0.10.20261124
 
 ### Patch Changes

@@ -13,7 +13,7 @@ export {
 export const APP = Object.freeze({
   id: "calcium-imaging",
   title: automation.title,
-  version: "0.1.20261124",
+  version: "0.2.20261230",
 });
 
 export function provenance(args) {
