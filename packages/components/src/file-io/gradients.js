@@ -1,10 +1,10 @@
 // FSL b-value files: one row of V b-values, one per volume. Shared by the DWI apps and their command lines.
 
-/** Whitespace-separated numbers from one line or a whole file. */
+/** Whitespace-, comma-, or semicolon-separated numbers from one line or a whole file. */
 export function parseNumbers(text) {
   return text
     .trim()
-    .split(/\s+/)
+    .split(/[\s,;]+/)
     .filter((s) => s.length > 0)
     .map(Number);
 }

@@ -346,21 +346,31 @@ export function runDoseProfiler(dataset, params = {}) {
       let dailyDose = NaN;
       let cumDose = NaN;
 
-      if (ds && Number.isFinite(rawQty) && rawQty > 0 && Number.isFinite(days) && days > 0) {
+      if (ds && ds.unit !== '%' && Number.isFinite(rawQty) && rawQty > 0 && Number.isFinite(days) && days > 0) {
         doseSource = 'drug_strength';
         unit = ds.unit;
         cumDose = ds.value * rawQty;
         dailyDose = cumDose / days;
+      } else if (ds && ds.unit === '%' && Number.isFinite(rawQty) && rawQty > 0 && Number.isFinite(days) && days > 0) {
+        doseSource = 'quantity_rate';
+        unit = 'units/day';
+        dailyDose = rawQty / days;
+        cumDose = rawQty;
       } else if (ds) {
         doseSource = 'drug_strength_unit';
         unit = ds.unit;
         dailyDose = ds.value;
-        if (Number.isFinite(rawQty) && rawQty > 0) cumDose = ds.value * rawQty;
-      } else if (rxParsed && Number.isFinite(rawQty) && rawQty > 0 && Number.isFinite(days) && days > 0) {
+        if (ds.unit !== '%' && Number.isFinite(rawQty) && rawQty > 0) cumDose = ds.value * rawQty;
+      } else if (rxParsed && rxParsed.unit !== '%' && Number.isFinite(rawQty) && rawQty > 0 && Number.isFinite(days) && days > 0) {
         doseSource = 'rxnorm_daily';
         unit = rxParsed.unit;
         cumDose = rxParsed.value * rawQty;
         dailyDose = cumDose / days;
+      } else if (rxParsed && rxParsed.unit === '%' && Number.isFinite(rawQty) && rawQty > 0 && Number.isFinite(days) && days > 0) {
+        doseSource = 'quantity_rate';
+        unit = 'units/day';
+        dailyDose = rawQty / days;
+        cumDose = rawQty;
       } else if (rxParsed) {
         doseSource = 'rxnorm_unit_strength';
         unit = rxParsed.unit;
@@ -645,7 +655,7 @@ export function runDoseProfiler(dataset, params = {}) {
     };
   });
 
-  const drugsWithDose = drugs.filter(d => d.doses.length > 0).length;
+  const drugsWithDose = drugs.filter(d => d.doses.length > 0 && d.doseSource !== 'quantity_rate').length;
   const totalEras = drugs.reduce((s, d) => s + d.eraCount, 0);
   const hideSummaryTotals = hideTotal
     || isSuppressedCount(allPersons.size, minCellCount)

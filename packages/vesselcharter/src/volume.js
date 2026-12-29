@@ -1,16 +1,20 @@
 // Bounded 3D binary NIfTI mask I/O, spatial-affine validation, typed-array
 // 6-connected interior hole filling, and sparse 26-connected component filtering.
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import {
   parseNiftiVolumeHeader,
 } from '@neurodesk/webapp-components/file-io/nifti-volume';
 
-function isGzipBytes(bytes) {
-  return bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-}
-
 export const MAX_VOXELS = 64 * 1024 * 1024; // 2^26 voxels (512 x 512 x 256)
 export const MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
 const MAX_AFFINE_SHEAR_COS = 0.05;
+// Multi-label vessel atlases (e.g. 2-class artery/vein, 13-class TopCoW Circle
+// of Willis) use small sets of whole-number class IDs, whereas anatomical scans
+// (e.g. TOF angiogram crops with ~693 distinct positive values) and continuous
+// probability/resampled images exceed this cap or contain non-integer values.
+const MAX_INTEGER_LABEL_VALUES = 32;
+const GREYSCALE_INPUT_ERROR =
+  'Input appears to be a greyscale image rather than a binary vessel mask (too many or non-integer positive intensities found). Pass a binary or integer-label vessel mask or set a mask threshold explicitly (--mask-threshold in the CLI).';
 
 function toUint8(bufferLike) {
   if (bufferLike instanceof Uint8Array) {
@@ -30,37 +34,7 @@ function toUint8(bufferLike) {
  * Works identically in modern browsers and Node >= 22 via DecompressionStream.
  */
 export async function gunzipBytes(bytes, maxOutputBytes = MAX_DECOMPRESSED_BYTES) {
-  const input = toUint8(bytes);
-  if (!isGzipBytes(input)) {
-    return input;
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const reader = stream.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      total += value.byteLength;
-      if (total > maxOutputBytes) {
-        await reader.cancel();
-        throw new Error(`Decompressed NIfTI exceeds the ${Math.round(maxOutputBytes / (1024 * 1024))} MiB limit.`);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+  return inflateGzip(toUint8(bytes), { maxOutputBytes });
 }
 
 /**
@@ -182,19 +156,18 @@ function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
     : 0;
   const mask = new Uint8Array(total);
   let foregroundCount = 0;
-  let firstPositive = null;
 
   if (header.datatype === 2 && slope === 1 && inter === 0) {
     const raw = bytes.subarray(offset, offset + total);
+    const seen = requireBinary ? new Uint8Array(256) : null;
+    let distinctLabelCount = 0;
     for (let i = 0; i < total; i += 1) {
       const val = raw[i];
-      if (requireBinary && val > 0) {
-        if (firstPositive === null) {
-          firstPositive = val;
-        } else if (val !== firstPositive) {
-          throw new Error(
-            'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or supply --mask-threshold explicitly.',
-          );
+      if (requireBinary && val > 0 && seen[val] === 0) {
+        seen[val] = 1;
+        distinctLabelCount += 1;
+        if (distinctLabelCount > MAX_INTEGER_LABEL_VALUES) {
+          throw new Error(GREYSCALE_INPUT_ERROR);
         }
       }
       if (val > threshold) {
@@ -202,7 +175,7 @@ function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
         foregroundCount += 1;
       }
     }
-    return { mask, foregroundCount };
+    return { mask, foregroundCount, distinctLabelCount };
   }
 
   let readValue;
@@ -236,6 +209,8 @@ function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
   }
 
   const checkFinite = header.datatype === 16 || header.datatype === 64;
+  const distinctPositive = requireBinary ? new Set() : null;
+  let hasNonIntegerPositive = false;
   for (let i = 0; i < total; i += 1) {
     const rawVal = readValue(i);
     if (checkFinite && !Number.isFinite(rawVal)) {
@@ -243,12 +218,17 @@ function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
     }
     const scaled = rawVal * slope + inter;
     if (requireBinary && scaled > 0) {
-      if (firstPositive === null) {
-        firstPositive = scaled;
-      } else if (scaled !== firstPositive) {
-        throw new Error(
-          'Input appears to be a greyscale image rather than a binary vessel mask (multiple distinct positive intensities found). Pass a binary vessel mask or supply --mask-threshold explicitly.',
-        );
+      if (!distinctPositive.has(scaled)) {
+        if (!Number.isInteger(scaled)) {
+          hasNonIntegerPositive = true;
+        }
+        distinctPositive.add(scaled);
+        if (
+          distinctPositive.size > MAX_INTEGER_LABEL_VALUES ||
+          (distinctPositive.size > 1 && hasNonIntegerPositive)
+        ) {
+          throw new Error(GREYSCALE_INPUT_ERROR);
+        }
       }
     }
     if (scaled > threshold) {
@@ -256,7 +236,11 @@ function decodeMaskVoxels(bytes, header, threshold, requireBinary = false) {
       foregroundCount += 1;
     }
   }
-  return { mask, foregroundCount };
+  return {
+    mask,
+    foregroundCount,
+    distinctLabelCount: distinctPositive ? distinctPositive.size : 0,
+  };
 }
 
 /**
@@ -293,11 +277,17 @@ export async function readBinaryMaskNifti(
   }
   // parseNiftiVolumeHeader has already scaled header.affine to mm using xyztUnits.
   const spatial = inspectAffine(header.affine, header.xyztUnits, { alreadyInMm: true });
-  const { mask, foregroundCount } = decodeMaskVoxels(bytes, header, threshold, requireBinary);
+  const { mask, foregroundCount, distinctLabelCount } = decodeMaskVoxels(
+    bytes,
+    header,
+    threshold,
+    requireBinary,
+  );
   return {
     mask,
     dims,
     foregroundCount,
+    distinctLabelCount,
     header,
     spatial,
   };

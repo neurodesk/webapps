@@ -16,7 +16,7 @@ import {
 } from '@neurodesk/webapp-components/file-io/input-limits'
 import type { DwiInput } from './state.ts'
 import { isValidNifti1, parseNiftiHeader } from '@neurodesk/webapp-components/file-io/nifti'
-import { countDirections } from '@neurodesk/dwi2trx/gradients'
+import { parseBvalBvec } from '@neurodesk/dwi2trx/gradients'
 import {
   baseName,
   chooseBestSeries,
@@ -25,6 +25,18 @@ import {
   isJson,
   isNifti,
 } from './validate.ts'
+
+/** Normalise accepted bval/bvec variants (Nx3, commas, NaN on b0) to canonical 3xN FSL files. */
+function canonicalGradientFiles(bval: File, bvec: File, bvalText: string, bvecText: string) {
+  const { bvals, bvecs } = parseBvalBvec(bvalText, bvecText)
+  const canonicalBval = `${bvals.join(' ')}\n`
+  const canonicalBvec = `${bvecs.map((row) => row.join(' ')).join('\n')}\n`
+  return {
+    bval: new File([canonicalBval], bval.name, { type: bval.type || 'text/plain' }),
+    bvec: new File([canonicalBvec], bvec.name, { type: bvec.type || 'text/plain' }),
+    directions: bvals.length,
+  }
+}
 
 // Sanity cap so a stray huge folder can't be walked into memory before we refuse.
 // Generous — real DWI studies are well under it. The companion BYTE cap now lives
@@ -150,17 +162,19 @@ async function resolveTriple(
 
   // Count directions (bval/bvec) and NIfTI volumes for every candidate; skip any
   // that fail to parse, remembering the error in case none survive.
-  const counted: { g: CompleteSeries; directions: number; volumes: number }[] =
+  const counted: { g: CompleteSeries; bval: File; bvec: File; directions: number; volumes: number }[] =
     []
   let lastError: Error | null = null
   for (const g of triples) {
     try {
-      const directions = countDirections(
+      const normalized = canonicalGradientFiles(
+        g.bval,
+        g.bvec,
         await g.bval.text(),
         await g.bvec.text(),
       )
       const volumes = await niftiVolumeCount(g.nii)
-      counted.push({ g, directions, volumes })
+      counted.push({ g, bval: normalized.bval, bvec: normalized.bvec, directions: normalized.directions, volumes })
     } catch (err) {
       lastError = err as Error
     }
@@ -183,8 +197,8 @@ async function resolveTriple(
   const best = counted[idx]
   return {
     nifti: best.g.nii,
-    bval: best.g.bval,
-    bvec: best.g.bvec,
+    bval: best.bval,
+    bvec: best.bvec,
     json: best.g.json,
     directions: best.directions,
     source,
@@ -259,9 +273,9 @@ export async function resolveExplicitInput(
 ): Promise<ResolvedInput> {
   assertInputSize([files.nifti, files.bval, files.bvec, ...(files.json ? [files.json] : [])])
   signal?.throwIfAborted()
-  const directions = countDirections(await files.bval.text(), await files.bvec.text())
+  const normalized = canonicalGradientFiles(files.bval, files.bvec, await files.bval.text(), await files.bvec.text())
   const volumes = await niftiVolumeCount(files.nifti)
-  if (directions !== volumes) throw new Error(`Volume mismatch: ${files.nifti.name} has ${volumes} volumes but its bval/bvec list ${directions} directions.`)
+  if (normalized.directions !== volumes) throw new Error(`Volume mismatch: ${files.nifti.name} has ${volumes} volumes but its bval/bvec list ${normalized.directions} directions.`)
   signal?.throwIfAborted()
-  return { ...files, directions, source: 'nifti' }
+  return { ...files, bval: normalized.bval, bvec: normalized.bvec, directions: normalized.directions, source: 'nifti' }
 }

@@ -29,7 +29,6 @@ on:
       - 'packages/components/src/volume/**'
       - 'packages/genomics-core/**'
       - 'packages/node-drivers/package.json'
-      - 'packages/node-drivers/src/dcm2niix.js'
       - 'packages/node-drivers/src/mindgrab-worker.js'
       - 'packages/node-drivers/src/mindgrab.js'
       - 'packages/node-drivers/src/niimath.js'
@@ -66,6 +65,7 @@ jobs:
       workflow: native
       # The workflows the gate may name in `skips`: all of them for a draft.
       calls: >-
+        ants-denoise-native
         ants-native
         aria-report-native
         aurora-native
@@ -90,6 +90,7 @@ jobs:
         dermoscope-native
         dermvit-native
         dicompare-native
+        disconnectome-native
         dwi-native
         dwi2trx-native
         dwicorrect-native
@@ -99,14 +100,13 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
+        fireants-native
         gliomoda-native
         hippunfold-native
         hmc-native
         hmc-registration
-        interval-tools-native
-        lcmodel-native
-        lightsheet-atlas-native
       sweeps: >-
+        ants-denoise-native
         ants-native
         aria-report-native
         aurora-native
@@ -131,6 +131,7 @@ jobs:
         dermoscope-native
         dermvit-native
         dicompare-native
+        disconnectome-native
         dwi-native
         dwi2trx-native
         dwicorrect-native
@@ -140,13 +141,11 @@ jobs:
         elastix-native
         expression-de-native
         fastq-qc-native
+        fireants-native
         gliomoda-native
         hippunfold-native
         hmc-native
         hmc-registration
-        interval-tools-native
-        lcmodel-native
-        lightsheet-atlas-native
 
   # Fails where ci withholds the full plan too: every call was skipped.
   full-plan-withheld:
@@ -159,6 +158,16 @@ jobs:
         run: |
           echo "::error title=Full plan withheld::This ready pull request already used its full-plan ci runs, so native.yml ran none of the workflows it calls. Add the full-ci label, then re-run all jobs of ci and of native."
           exit 1
+
+  ants-denoise-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"ants-denoise-native"')) }}
+    uses: ./.github/workflows/ants-denoise-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
 
   ants-native:
     needs: gate
@@ -399,6 +408,16 @@ jobs:
       id-token: write
       pull-requests: read
 
+  disconnectome-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"disconnectome-native"')) }}
+    uses: ./.github/workflows/disconnectome-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   dwi-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"dwi-native"')) }}
@@ -488,6 +507,16 @@ jobs:
       id-token: write
       pull-requests: read
 
+  fireants-native:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"fireants-native"')) }}
+    uses: ./.github/workflows/fireants-native.yml
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      pull-requests: read
+
   gliomoda-native:
     needs: gate
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"gliomoda-native"')) }}
@@ -525,34 +554,4 @@ jobs:
     permissions:
       actions: read
       contents: read
-      pull-requests: read
-
-  interval-tools-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"interval-tools-native"')) }}
-    uses: ./.github/workflows/interval-tools-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  lcmodel-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"lcmodel-native"')) }}
-    uses: ./.github/workflows/lcmodel-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
-      pull-requests: read
-
-  lightsheet-atlas-native:
-    needs: gate
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'converted_to_draft')) && needs.gate.outputs.withheld != 'true' && !(needs.gate.result == 'success' && startsWith(needs.gate.outputs.skips, '[') && endsWith(needs.gate.outputs.skips, ']') && contains(needs.gate.outputs.skips, '"lightsheet-atlas-native"')) }}
-    uses: ./.github/workflows/lightsheet-atlas-native.yml
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
       pull-requests: read

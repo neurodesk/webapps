@@ -27,13 +27,13 @@ export function isCurvFormat(buffer) {
 }
 
 /**
- * The file's own values, in the file's own units.
+ * All maps stored in a FreeSurfer curv-format file, in the file's own units.
  *
  * @param {ArrayBuffer} buffer
  * @param {number} vertexCount the surface's vertex count, checked against the file
- * @returns {Float32Array} one value per vertex — the first frame of a multi-frame file
+ * @returns {{values: Float32Array, frameCount: number}}
  */
-export function readCurvValues(buffer, vertexCount) {
+export function readCurvFrames(buffer, vertexCount) {
   if (!isCurvFormat(buffer)) throw new Error('not a FreeSurfer curv-format file');
 
   const view = new DataView(buffer);
@@ -45,14 +45,27 @@ export function readCurvValues(buffer, vertexCount) {
     );
   }
 
-  const frames = Math.max(1, view.getUint32(11, false));
-  if (buffer.byteLength < HEADER_BYTES + 4 * fileVertices * frames) {
+  const frameCount = Math.max(1, view.getUint32(11, false));
+  const totalValues = fileVertices * frameCount;
+  if (buffer.byteLength < HEADER_BYTES + 4 * totalValues) {
     throw new Error('the file is shorter than its header says');
   }
 
-  const values = new Float32Array(vertexCount);
-  for (let v = 0; v < vertexCount; v++) {
-    values[v] = view.getFloat32(HEADER_BYTES + v * 4, false);
+  const values = new Float32Array(totalValues);
+  for (let i = 0; i < totalValues; i++) {
+    values[i] = view.getFloat32(HEADER_BYTES + i * 4, false);
   }
-  return values;
+  return { values, frameCount };
+}
+
+/**
+ * The file's own values, in the file's own units.
+ *
+ * @param {ArrayBuffer} buffer
+ * @param {number} vertexCount the surface's vertex count, checked against the file
+ * @returns {Float32Array} one value per vertex — the first frame of a multi-frame file
+ */
+export function readCurvValues(buffer, vertexCount) {
+  const { values, frameCount } = readCurvFrames(buffer, vertexCount);
+  return frameCount > 1 ? Float32Array.from(values.subarray(0, vertexCount)) : values;
 }

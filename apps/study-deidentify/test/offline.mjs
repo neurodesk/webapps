@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // The pinned example (one T1 DICOM series) through conversion, defacing, scrubbing and the ZIP:
 // dcm2niix, niimath, and the MNI template must all come from the offline bundle.
 export async function verifyOffline(page, { download }) {
   const examples = JSON.parse(await readFile(new URL('../examples.json', import.meta.url), 'utf8'));
-  const picker = page.getByRole('combobox', { name: 'Input', exact: true });
-  await expect(picker).toBeEnabled({ timeout: 120000 });
-  await picker.selectOption(examples[0].id);
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+  await selectExample(page, examples[0].id);
   await expect(page.locator('#fileInfo')).toContainText('1 participant · 1 series');
   await expect(page.locator('#runButton')).toBeEnabled();
   await page.locator('#runButton').click();

@@ -380,3 +380,41 @@ export function parseOption(option, raw) {
   return text;
 }
 
+/** Matches `*` (any run of characters) and `?` (one character); every other character matches itself. */
+export function globMatches(pattern, name) {
+  const pat = Array.from(pattern);
+  const str = Array.from(name);
+  let p = 0;
+  let n = 0;
+  let starP = -1;
+  let starN = 0;
+  while (n < str.length) {
+    if (p < pat.length && (pat[p] === '?' || pat[p] === str[n])) {
+      p += 1;
+      n += 1;
+    } else if (p < pat.length && pat[p] === '*') {
+      starP = p;
+      starN = n;
+      p += 1;
+    } else if (starP >= 0) {
+      p = starP + 1;
+      starN += 1;
+      n = starN;
+    } else {
+      return false;
+    }
+  }
+  while (p < pat.length && pat[p] === '*') p += 1;
+  return p === pat.length;
+}
+
+/** Formats the live progress line without repeating the step name that RELION stages include. */
+export function progressText(label, stage) {
+  const text = (stage ?? '').trim();
+  if (!text) return label;
+  const base = label.replace(/ \([^)]+\)$/, '');
+  if (text === base) return label;
+  if (text.startsWith(`${base}: `)) return `${label}: ${text.slice(base.length + 2)}`;
+  return `${label}: ${text}`;
+}
+

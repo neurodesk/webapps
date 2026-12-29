@@ -165,3 +165,19 @@ test("a caller's abort reaches the stalled attempt as its own reason", async () 
   controller.abort(new DOMException('stop', 'AbortError'));
   await assert.rejects(pending, { name: 'AbortError', message: 'stop' });
 });
+
+test('a browser that hides the abort reason still reports a stall as a TimeoutError and a cancel as the caller\'s reason', async () => {
+  // Safari rejects an aborted request with its own AbortError instead of signal.reason.
+  const fetch = (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Fetch is aborted', 'AbortError')), { once: true });
+  });
+  await assert.rejects(fetchWithRetry('https://host/a', {}, { fetch, stallTimeout: 50 }), { name: 'TimeoutError' });
+  const controller = new AbortController();
+  const pending = fetchWithRetry('https://host/a', { signal: controller.signal }, { fetch, stallTimeout: 5000 });
+  controller.abort(new DOMException('stop', 'AbortError'));
+  await assert.rejects(pending, { name: 'AbortError', message: 'stop' });
+  const withoutReason = new AbortController();
+  const cancelled = fetchWithRetry('https://host/a', { signal: withoutReason.signal }, { fetch, stallTimeout: 5000 });
+  withoutReason.abort(null);
+  await assert.rejects(cancelled, (reason) => reason === null);
+});

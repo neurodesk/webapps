@@ -1,6 +1,6 @@
 [package]
 name = "compute-server"
-version = "0.4.20261218"
+version = "0.8.20261229"
 edition = "2021"
 license = "MIT"
 description = "neurodesk-compute: paired HTTP + SSE server for pinned NeSVoR, SCT, and histo2mri tools and, in single-owner mode, Slurm project jobs"
@@ -40,6 +40,9 @@ tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "fs", "set-header", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["fs", "process", "std"] }
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["http2", "json", "multipart", "stream"] }

@@ -20,7 +20,7 @@ self.onmessage = async ({ data: msg }) => {
       } else {
         throw new Error("Drop a Bruker ParaVision .zip archive or study folder.");
       }
-      activeStudy = await loadBrukerStudy(source);
+      activeStudy = await loadBrukerStudy(source, { studyIndex: msg.studyIndex ?? 0 });
       const summary = activeStudy.summary();
       self.postMessage({ type: "inspected", id: msg.id, summary });
       return;

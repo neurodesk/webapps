@@ -4,7 +4,7 @@ import {
   parseNiftiVolumeHeader,
 } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io";
-import { checkLabels, imageResult, requireGrid, voxelSize } from "@neurodesk/analysis-workspace/volume";
+import { checkLabels, imageResult, requireGrid, voxelSize, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { table } from "@neurodesk/analysis-workspace/tables";
 
 const MAX_VOXELS = 32 * 1024 * 1024;
@@ -22,12 +22,14 @@ const SCALAR_TYPES = Object.freeze({
   1280: { method: "getBigUint64", bytes: 8, bigint: true },
 });
 
-function checkGeometry(hdr, byteLength) {
-  if (!(hdr.xyztUnits & 7) || (hdr.xyztUnits & 7) > 3 || hdr.affineSource === "fallback") {
-    throw new Error("Physical measurements need a coded NIfTI affine and spatial units.");
+function checkGeometry(hdr, byteLength, name = "") {
+  const prefix = name ? `${name}: ` : "";
+  const unit = hdr.xyztUnits & 7;
+  if (unit > 3 || hdr.affineSource === "fallback") {
+    throw new Error(`${prefix}Physical measurements need a coded NIfTI affine (sform or qform) and valid spatial units (mm, m, or µm).`);
   }
   if (hdr.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(hdr.affine)) < 1e-12) {
-    throw new Error("Invalid spatial transform.");
+    throw new Error(`${prefix}Invalid spatial transform.`);
   }
   const minDataOffset = hdr.version === 2 ? 544 : 352;
   const dataOffset = Math.trunc(hdr.voxOffset);
@@ -45,7 +47,7 @@ function checkGeometry(hdr, byteLength) {
 async function readNiftiFlex(file, reference = null) {
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
   const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const { hdr, dataOffset } = checkGeometry(parseNiftiVolumeHeader(raw), raw.byteLength);
+  const { hdr, dataOffset } = checkGeometry(parseNiftiVolumeHeader(raw), raw.byteLength, file?.name);
   const ndim = hdr.dims[0];
   if (!Number.isInteger(ndim) || ndim < 2 || ndim > 7) {
     throw new Error(`Unsupported NIfTI dimensionality dim[0]=${ndim}; expected a 2D, 3D, or 4D volume.`);
@@ -69,7 +71,9 @@ async function readNiftiFlex(file, reference = null) {
   const volSize = nx * ny * nz;
   const totalVoxels = volSize * frames;
   if (volSize < 1 || totalVoxels > MAX_VOXELS) {
-    throw new Error(`Image volume (${dims.join("x")}x${frames}) exceeds supported voxel limit.`);
+    throw new Error(
+      `Image volume (${dims.join("x")}x${frames}, ${(totalVoxels / 1e6).toFixed(1)}M samples) exceeds the ${(MAX_VOXELS / (1024 * 1024)).toFixed(0)}M-sample limit (${MAX_VOXELS.toLocaleString()}). Crop the volume or drop unused slices/frames before loading.`
+    );
   }
 
   const type = SCALAR_TYPES[hdr.datatype];
@@ -102,6 +106,8 @@ async function readNiftiFlex(file, reference = null) {
     version: hdr.version,
     xyztUnits: hdr.xyztUnits,
     affineSource: hdr.affineSource,
+    fileName: file?.name || "",
+    assumedUnitsMm: (hdr.xyztUnits & 7) === 0,
   };
   if (reference) requireGrid(reference, grid);
 
@@ -149,9 +155,10 @@ export async function analyze(inputs, params) {
     magnitude = await readNiftiFlex(inputs.magnitude[0], primary);
   }
 
+  let maskVol = null;
   let labelMask = null;
   if (inputs.mask?.length) {
-    const maskVol = await readNiftiFlex(inputs.mask[0], primary);
+    maskVol = await readNiftiFlex(inputs.mask[0], primary);
     if (maskVol.frameCount !== 1) {
       throw new Error("ROI mask must be a single 3D volume.");
     }
@@ -168,15 +175,15 @@ export async function analyze(inputs, params) {
     affine: primary.affine,
     options: {
       mode,
-      nominalFlipDeg: Number(params.nominalFlipDeg ?? 60),
-      tr1Ms: Number(params.tr1Ms ?? 20),
-      tr2Ms: Number(params.tr2Ms ?? 100),
+      nominalFlipDeg: Number(params.nominalFlipDeg),
+      tr1Ms: Number(params.tr1Ms),
+      tr2Ms: Number(params.tr2Ms),
       bsPhaseInput: params.bsPhaseInput ?? "pair",
       bsPolarity: params.bsPolarity ?? "positive",
       bsConstantRadPerUt2: Number(params.bsConstantRadPerUt2 ?? 0.007401),
       nominalB1Ut: Number(params.nominalB1Ut ?? 0),
-      deltaTeMs: Number(params.deltaTeMs ?? 2.46),
-      fieldStrengthT: Number(params.fieldStrengthT ?? 3),
+      deltaTeMs: Number(params.deltaTeMs),
+      fieldStrengthT: Number(params.fieldStrengthT),
       phaseUnits: params.phaseUnits ?? "auto",
       unwrapMethod: params.unwrapMethod ?? "laplacian_congruent",
       maskThresholdFraction: Number(params.maskThresholdFraction ?? 0.1),
@@ -262,7 +269,8 @@ export async function analyze(inputs, params) {
   if (isB0 && w.secondary?.median != null) {
     noteParts.push(`median ppm = ${w.secondary.median.toFixed(4)} ppm`);
   }
-  if (res.warnings.length) noteParts.push(res.warnings.join(" "));
+  const allWarnings = [...volumeWarnings([primary, secondary, magnitude, maskVol]), ...res.warnings];
+  if (allWarnings.length) noteParts.push(allWarnings.join(" "));
 
   return {
     tables: { metrics: metricsTable },
@@ -273,7 +281,7 @@ export async function analyze(inputs, params) {
       summary: res.summary,
       maskSource: res.maskSource,
       resolvedPhaseUnits: res.resolvedPhaseUnits,
-      warnings: res.warnings,
+      warnings: allWarnings,
       roiRows: res.roiRows,
     },
     note: noteParts.join(" · "),

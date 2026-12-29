@@ -1,5 +1,4 @@
 ---
-"aurora": minor
 "blastct": minor
 "brainqcnet": minor
 "brkraw": minor
@@ -17,7 +16,6 @@
 "microscope-qc": minor
 "neuromorph": minor
 "omezarr-convert": minor
-"openads": minor
 "reproin": minor
 "spot-detection": minor
 "stitching": minor

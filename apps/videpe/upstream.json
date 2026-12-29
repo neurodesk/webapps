@@ -24,6 +24,7 @@
     "Keep #root responsive down to 320px width (no min-width: 400px) and touch form inputs at >= 16px so mobile layout checks pass.",
     "Keep inert and invisible/visible on collapsed ImagingControls layer settings and PatientView banner containers so collapsed controls are non-interactive.",
     "Keep src/utils/electrodeContactName.js extracted from intracranialDetection.js/eegTopographyUtils.js (cycle-free) and strict !== comparison in src/utils/arrayAndMatrixMathUtils.js.",
-    "Keep @playwright/test pinned as an exact devDependency and test set to vitest run in package.json."
+    "Keep @playwright/test pinned as an exact devDependency and test set to vitest run in package.json.",
+    "Keep BrainVision [Common Infos] DataFile matching (case-insensitive, expanding the $b base-name placeholder) in src/loaders/loadEegBrainVision.js, src/loaders/eegFormatRegistry.js (parseVhdrDataFile, resolveEegFileCheck, detectAndLoadEEG), and src/hooks/useEegFileIntake.js so .vhdr/.eeg pairs with differing base names load when DataFile names the .eeg file."
   ]
 }

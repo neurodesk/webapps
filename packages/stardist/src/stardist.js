@@ -21,11 +21,32 @@ function sortedPercentile(sorted, p) {
   return t >= 0.5 ? b - diff * (1 - t) : a + diff * t;
 }
 
+/** Refuse non-finite pixels before normalization or StarDist inference. */
+export function assertFinitePixels(values, label = "The image") {
+  if (
+    values instanceof Uint8Array ||
+    values instanceof Uint8ClampedArray ||
+    values instanceof Uint16Array ||
+    values instanceof Uint32Array ||
+    values instanceof Int8Array ||
+    values instanceof Int16Array ||
+    values instanceof Int32Array
+  ) {
+    return;
+  }
+  for (let i = 0; i < values.length; i++) {
+    if (!Number.isFinite(values[i])) {
+      throw new Error(`${label} contains non-finite values (NaN or Infinity); clean or replace invalid pixels before running StarDist.`);
+    }
+  }
+}
+
 /**
  * csbdeep.utils.normalize(x, pmin, pmax): float32 (x - lo) / (hi - lo + 1e-20), with the
  * percentiles of the whole image (jointly across channels for RGB, as `axis=None` does).
  */
 export function normalize(values, pmin, pmax) {
+  assertFinitePixels(values);
   const sorted = Float64Array.from(values).sort();
   const low = f32(sortedPercentile(sorted, pmin));
   const high = f32(sortedPercentile(sorted, pmax));

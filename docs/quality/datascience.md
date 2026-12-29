@@ -114,6 +114,7 @@ network access once those packages are installed.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 packages/datascience-core/test/reference.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 packages/datascience-core/test/edge_models_test.py
 pnpm --filter @neurodesk/datascience-core test
 pnpm --filter format-converter test:e2e
 ```
@@ -138,8 +139,8 @@ and the exported predictions.
   at most 500,000 records and three million cells. Its Excel reader uses
   the first worksheet and cached formula results. Its outputs represent
   cell values as text and map nulls to empty fields.
-- Blank fields, NA, N/A, NaN and null count as missing measurements.
-  Table Join can match the last four as literal codes. Direct transfers pass
+- Blank fields, NA, N/A, NaN, null and ? count as missing measurements.
+  Table Join, Pivot Tables and Distribution Plots can keep those codes as literal labels. Direct transfers pass
   unmodified labels to another app on the same site. Downloadable CSV and TSV
   files prefix possible formulas with an apostrophe. Browser automation and
   NeuroFlow return that same spreadsheet-safe CSV artifact, including when a

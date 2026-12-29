@@ -11,7 +11,7 @@ export const CALIBRATION_KINDS = [
   'none',
 ];
 
-export function uncalibrated(note = 'Uncalibrated image; measurements are in pixels.') {
+export function uncalibrated(note = 'Uncalibrated image; measurements are in pixels.', extra = null) {
   return Object.freeze({
     kind: 'none',
     pixelsPerMm: null,
@@ -19,6 +19,7 @@ export function uncalibrated(note = 'Uncalibrated image; measurements are in pix
     magnificationFactor: 1,
     plane: null,
     note,
+    ...(extra || {}),
   });
 }
 
@@ -93,6 +94,12 @@ export function calibrationFromDicomMeta(meta = {}) {
     if (relDiff > 0.01) {
       return uncalibrated(
         `DICOM PixelSpacing is anisotropic (${pixelSpacing[0].toFixed(4)}×${pixelSpacing[1].toFixed(4)} mm/px); isotropic 2D calibration withheld.`,
+        {
+          anisotropic: true,
+          rowMmPerPx: pixelSpacing[0],
+          colMmPerPx: pixelSpacing[1],
+          plane: meta.calibrationType ? `DICOM PixelSpacing (${meta.calibrationType})` : 'DICOM PixelSpacing (unverified plane)',
+        },
       );
     }
     const meanMmPerPx = 0.5 * (pixelSpacing[0] + pixelSpacing[1]);
@@ -110,6 +117,13 @@ export function calibrationFromDicomMeta(meta = {}) {
     if (relDiff > 0.01) {
       return uncalibrated(
         `DICOM ImagerPixelSpacing is anisotropic (${imagerSpacing[0].toFixed(4)}×${imagerSpacing[1].toFixed(4)} mm/px); isotropic 2D calibration withheld.`,
+        {
+          anisotropic: true,
+          rowMmPerPx: imagerSpacing[0] / mag,
+          colMmPerPx: imagerSpacing[1] / mag,
+          magnificationFactor: mag,
+          plane: mag !== 1 ? 'object plane (magnification-corrected)' : 'detector plane (uncorrected)',
+        },
       );
     }
     const meanMmPerPx = 0.5 * (imagerSpacing[0] + imagerSpacing[1]);
@@ -127,6 +141,59 @@ export function calibrationFromDicomMeta(meta = {}) {
 
 export function isCalibrated(cal) {
   return Boolean(cal && cal.kind !== 'none' && Number.isFinite(cal.pixelsPerMm) && cal.pixelsPerMm > 0);
+}
+
+export function isAnisotropicCalibration(cal) {
+  return Boolean(
+    cal?.anisotropic
+      && Number.isFinite(cal.rowMmPerPx) && cal.rowMmPerPx > 0
+      && Number.isFinite(cal.colMmPerPx) && cal.colMmPerPx > 0,
+  );
+}
+
+export function calibrationWithAnisotropicRatio({
+  calibration,
+  dicomCalibration = null,
+  rulerP1 = null,
+  rulerP2 = null,
+  knownMm = null,
+} = {}) {
+  if (!isAnisotropicCalibration(dicomCalibration)) return calibration;
+  const aspect = dicomCalibration.rowMmPerPx / dicomCalibration.colMmPerPx;
+  if (rulerP1 && rulerP2 && Number.isFinite(knownMm) && knownMm > 0) {
+    const dx = Number(rulerP2.x) - Number(rulerP1.x);
+    const dy = Number(rulerP2.y) - Number(rulerP1.y);
+    const colEquivLen = Math.hypot(dx, dy * aspect);
+    if (!Number.isFinite(colEquivLen) || colEquivLen <= 1e-6) {
+      throw new RangeError('Calibration reference endpoints must be distinct (non-zero pixel length)');
+    }
+    const colMmPerPx = knownMm / colEquivLen;
+    const rowMmPerPx = colMmPerPx * aspect;
+    return Object.freeze({
+      ...calibration,
+      pixelsPerMm: 1 / colMmPerPx,
+      rawPixelsPerMm: 1 / colMmPerPx,
+      mmPerPixel: colMmPerPx,
+      anisotropic: true,
+      rowMmPerPx,
+      colMmPerPx,
+      aspectRatio: aspect,
+      note: `${calibration.note}; preserving DICOM row/col ratio (${rowMmPerPx.toFixed(4)}×${colMmPerPx.toFixed(4)} mm/px)`,
+    });
+  }
+  if (isCalibrated(calibration)) {
+    const colMmPerPx = 1 / calibration.pixelsPerMm;
+    const rowMmPerPx = colMmPerPx * aspect;
+    return Object.freeze({
+      ...calibration,
+      anisotropic: true,
+      rowMmPerPx,
+      colMmPerPx,
+      aspectRatio: aspect,
+      note: `${calibration.note}; preserving DICOM row/col ratio (${rowMmPerPx.toFixed(4)}×${colMmPerPx.toFixed(4)} mm/px)`,
+    });
+  }
+  return dicomCalibration;
 }
 
 export function pxToMm(px, cal) {

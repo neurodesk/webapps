@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { analyzeDceMri, buildParkerAif, convolveAifAtFrames } from '../src/index.js';
+import { spgrSettings, analyzeDceMri, buildParkerAif, convolveAifAtFrames } from '../src/index.js';
 import {
   assertAlignedCompanion,
   assertSafeReportPath,
@@ -31,8 +31,8 @@ Options:
   --skip-frames N            Initial frames skipped before baseline (default 1)
   --baseline-frames N        Pre-contrast baseline frame count (default 5)
   --baseline-floor N         Minimum baseline signal floor (default 10)
-  --tr-ms N                  RF excitation spacing TR in ms (default 4.0)
-  --flip-angle-deg N         Flip angle in degrees (default 14)
+  --tr-ms N                  RF excitation spacing TR in ms (SPGR, 0 or omitted = sidecar RepetitionTimeExcitation)
+  --flip-angle-deg N         Flip angle in degrees (SPGR, 0 or omitted = sidecar FlipAngle)
   --t10-ms N                 Scalar native T10 in ms when --t10-map omitted (default 1500)
   --relaxivity N             Contrast r1 relaxivity in 1/(mM s) (default 3.7)
   --hct N                    Arterial hematocrit for Parker AIF (default 0.42)
@@ -352,8 +352,18 @@ try {
   const skipFrames = intOpt(values['skip-frames'], 1, '--skip-frames');
   const baselineFrames = intOpt(values['baseline-frames'], 5, '--baseline-frames');
   const baselineFloor = numOpt(values['baseline-floor'], 10, '--baseline-floor');
-  const trMs = numOpt(values['tr-ms'], 4.0, '--tr-ms');
-  const flipAngleDeg = numOpt(values['flip-angle-deg'], 14, '--flip-angle-deg');
+  let trMs = numOpt(values['tr-ms'], 0, '--tr-ms');
+  let flipAngleDeg = numOpt(values['flip-angle-deg'], 0, '--flip-angle-deg');
+  if (signalMode === 'spgr' && (!trMs || !flipAngleDeg)) {
+    const path = join(dirname(dcePath), stripNiftiExt(basename(dcePath)) + '.json');
+    try {
+      const scan = spgrSettings(JSON.parse(await readFile(path, 'utf8')));
+      trMs ||= scan.trMs;
+      flipAngleDeg ||= scan.flipAngleDeg;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw new Error('Cannot read SPGR sidecar ' + path + ': ' + error.message);
+    }
+  }
   const t10Ms = numOpt(values['t10-ms'], 1500, '--t10-ms');
   const relaxivity = numOpt(values.relaxivity, 3.7, '--relaxivity');
   const hct = numOpt(values.hct, 0.42, '--hct');
@@ -368,8 +378,14 @@ try {
   if (skipFrames < 0) throw new Error(`--skip-frames must be >= 0 (got ${skipFrames}).`);
   if (baselineFrames < 1) throw new Error(`--baseline-frames must be >= 1 (got ${baselineFrames}).`);
   if (baselineFloor < 0) throw new Error(`--baseline-floor must be >= 0 (got ${baselineFloor}).`);
-  if (trMs <= 0) throw new Error(`--tr-ms must be > 0 (got ${trMs}).`);
-  if (!(flipAngleDeg > 0.5 && flipAngleDeg < 90)) throw new Error(`--flip-angle-deg must lie in (0.5, 90) (got ${flipAngleDeg}).`);
+  if (signalMode === 'spgr') {
+    if (!Number.isFinite(trMs) || trMs < 0.5 || trMs > 500) {
+      throw new Error('Provide --tr-ms (0.5 to 500 ms) or RepetitionTimeExcitation in seconds in the matching JSON sidecar.');
+    }
+    if (!Number.isFinite(flipAngleDeg) || flipAngleDeg < 1 || flipAngleDeg > 89) {
+      throw new Error('Provide --flip-angle-deg (1 to 89 degrees) or FlipAngle in the matching JSON sidecar.');
+    }
+  }
   if (t10Ms <= 0) throw new Error(`--t10-ms must be > 0 (got ${t10Ms}).`);
   if (relaxivity <= 0) throw new Error(`--relaxivity must be > 0 (got ${relaxivity}).`);
   if (bolusArrivalS < 0) throw new Error(`--bolus-arrival-s must be >= 0 (got ${bolusArrivalS}).`);
@@ -548,6 +564,7 @@ try {
     },
     voxelSummary: res.voxelSummary,
     roiResults: res.roiResults,
+    ...(res.warnings?.length ? { warnings: res.warnings } : {}),
   };
   const provPath = join(outputDir, `${stem}_provenance.json`);
   await writeFile(provPath, `${JSON.stringify(provenance, null, 2)}\n`, 'utf8');

@@ -133,6 +133,8 @@ jobs:
         shard: ${{ fromJSON(needs.assemble.outputs.desktop_tests) }}
         os: [ubuntu-22.04, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
+    # One OIDC subject for every release tag: docs/architecture/windows-signing.md.
+    environment: ${{ matrix.os == 'windows-latest' && matrix.shard.suffix == '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.WINDOWS_SIGNING_ENABLED == 'true' && 'windows-signing' || '' }}
     # The primary suite has hit 100 minutes on macOS, Linux and Windows before finishing
     # offline computations; Linux also builds and tests the Docker and Apptainer distributions.
     timeout-minutes: >-

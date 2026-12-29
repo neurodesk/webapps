@@ -20,7 +20,7 @@ import {
   positionsFromConfiguration,
   positionsFromStage,
 } from "./core/tile-layout.js";
-import { fusedTiff, linksCsv, outputStem, provenance, registeredConfiguration, summarise } from "./outputs.js";
+import { fusedTiff, linksCsv, outputStem, provenance, registeredConfiguration, summarise, unlinkedWarning } from "./outputs.js";
 
 export const OUTPUT_LOCK_FILE = ".neurodesk-cli.lock";
 const LINK_FALLBACK_CODES = new Set(["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EXDEV"]);
@@ -607,6 +607,8 @@ export async function runStitching({
     const registrationSeconds = Number(((performance.now() - regStart) / 1000).toFixed(2));
     const summary = summarise(result);
     onLog(`Pairs: ${summary.used}/${summary.links} used; mean residual ${summary.meanResidual.toFixed(3)} px, max ${summary.maxResidual.toFixed(3)} px`);
+    const warning = unlinkedWarning(summary);
+    if (warning) onLog(warning);
 
     checkFusedBounds(result.positions);
     onLog("Fusing mosaic with linear blending…");

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 // The installed desktop app loads the bundled ParaVision 6.0.1 Bruker study,
 // converts scan 6 (CAMRI_T2_RARE_2D_ax) to NIfTI-1 + scrubbed JSON sidecar, and
@@ -9,7 +10,7 @@ import { expect } from "@playwright/test";
 const ORACLE_SCAN6_SHA256 = "81748cdb9779ba4453dc3424bd5248474b10dd14e3cd77e87796c920a7dd39ff";
 
 export async function verifyOffline(page, { download }) {
-  await page.getByLabel("Input", { exact: true }).selectOption("unc-pv6-phantom");
+  await selectExample(page, "unc-pv6-phantom");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 60000 });
   await expect(page.locator("#scanSelect")).toHaveValue("6:1");
   await page.locator("#runButton").click();

@@ -1209,6 +1209,12 @@ export function analyzeTmjSpace(volume, settings, { onProgress = null } = {}) {
   onProgress?.(0.9, "Computing Pullinger-Hollender concentricity and bilateral asymmetry…");
   const asymmetry = right && left ? computeBilateralAsymmetry(right, left) : null;
 
+  if (right && left && right.centerMm[0] < left.centerMm[0]) {
+    warnings.unshift(
+      `Laterality warning: the right condyle center (RAS X = ${right.centerMm[0].toFixed(1)} mm) lies to the patient's left of the left condyle center (RAS X = ${left.centerMm[0].toFixed(1)} mm). Verify right/left placement against the axial L/R markers.`,
+    );
+  }
+
   return {
     sideMode,
     boneThreshold,

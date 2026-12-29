@@ -6,7 +6,7 @@ import { downloadBlob } from '@neurodesk/webapp-components/file-io';
 import { fetchModel } from '@neurodesk/webapp-components/worker';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from '@neurodesk/webapp-components/automation';
-import { toTsv } from '@neurodesk/nii2tvx';
+import { inspectNiftiBuffer, toTsv } from '@neurodesk/nii2tvx';
 import { gridAdvice, isGridMismatch, lesionId, tableName } from '@neurodesk/nii2tvx/disconnectome';
 import { APP, ATLASES, CLIP_PLANES, CLIP_PLANE_COLOR, DEFAULT_ATLAS, GRID, TEMPLATE, assignInputs, damagedBundles } from './config.js';
 import examples from '../examples.json';
@@ -111,7 +111,8 @@ function paintColorbar() {
 // The status line keeps one short sentence; the full message goes to the technical log.
 function statusLine(message) {
   if (message.length <= 90) return message;
-  const first = message.match(/^.*?[.;](?=\s)/)?.[0];
+  const dot = message.indexOf('. ');
+  const first = dot >= 0 ? message.slice(0, dot + 1) : null;
   return first && first.length <= 90 ? first : `${message.slice(0, 88).trimEnd()}…`;
 }
 
@@ -125,6 +126,7 @@ function status(message, error = false) {
 function refreshActions() {
   $('runButton').disabled = busy || !lesion || !ready;
   $('saveButton').disabled = busy || !result;
+  $('swapButton').disabled = busy || !lesion || !anatomical;
 }
 
 function setBusy(value) {
@@ -165,7 +167,14 @@ async function showImages(inputs = { anatomical, lesion }) {
 async function loadInputs(files, describe, { signal, assertCurrent = () => {} } = {}) {
   const images = await readImageFiles(files, { signal });
   assertCurrent();
-  const chosen = assignInputs(images);
+  const niftis = images.filter((file) => /\.nii(\.gz)?$/i.test(file.name));
+  let inspections = null;
+  if (niftis.length === 2) {
+    inspections = await Promise.all(niftis.map(async (file) => inspectNiftiBuffer(await file.arrayBuffer())));
+    assertCurrent();
+    signal?.throwIfAborted();
+  }
+  const chosen = assignInputs(images, inspections);
   if (chosen.error) throw new Error(chosen.error);
   return loadChosenInputs(chosen, describe, { signal, assertCurrent });
 }
@@ -189,11 +198,13 @@ async function loadChosenInputs(chosen, describe, { signal, assertCurrent = () =
   result = null;
   $('outputSection').open = false;
   $('colorbar').hidden = true;
+  $('lesionNotice').hidden = true;
   $('damageSummary').hidden = true;
   $('lesionInfo').hidden = false;
   $('lesionInfo').textContent = `Lesion: ${lesion.name}`;
   $('anatomicalInfo').hidden = !anatomical;
   if (anatomical) $('anatomicalInfo').textContent = `Anatomical: ${anatomical.name}`;
+  $('swapButton').hidden = !anatomical;
   refreshActions();
   status(describe ?? `${lesion.name} loaded · generate the disconnectome when ready`);
 }
@@ -217,6 +228,14 @@ $('imageInput').onchange = () => {
   if (files.length) void runTask('Reading images…', () => loadInputs(files));
 };
 bindFileDrop($('dropZone'), (files) => void runTask('Reading images…', async () => loadInputs(await files)));
+
+$('swapButton').onclick = () => {
+  if (!lesion || !anatomical) return;
+  void runTask('Swapping lesion and anatomical…', () => loadChosenInputs(
+    { lesion: anatomical, anatomical: lesion },
+    `Swapped · lesion: ${anatomical.name}`,
+  ));
+};
 
 /** Colour every bundle at or above the slider, hide the rest. groupColors does both in one
  *  call, so the slider never reloads geometry. */
@@ -253,6 +272,7 @@ $('atlasSelect').onchange = () => {
   describeAtlas();
   result = null;
   $('colorbar').hidden = true;
+  $('lesionNotice').hidden = true;
   $('damageSummary').hidden = true;
   // The bundles on screen belong to the old parcellation, so clear them rather than leaving
   // them coloured by a result that no longer applies.
@@ -339,6 +359,14 @@ async function analyze({ scored = lesion, runAtlas = atlas, signal, progress } =
     throw new Error(gridAdvice(GRID));
   }
   result = { ...data, id: lesionId(scored.name), atlas: runAtlas.id };
+  const notices = [...(data.warnings ?? []), ...(data.notices ?? [])];
+  for (const msg of data.warnings ?? []) log.log(msg, 'warning');
+  for (const msg of data.notices ?? []) log.log(msg, 'info');
+  $('lesionNotice').hidden = notices.length === 0;
+  if (notices.length) {
+    $('lesionNotice').className = data.warnings?.length ? 'nd-message warning' : 'nd-message info';
+    $('lesionNotice').textContent = notices.join(' ');
+  }
 
   if (drawnAtlas !== runAtlas.id) {
     status('Loading the tract geometry…');
@@ -359,8 +387,10 @@ async function analyze({ scored = lesion, runAtlas = atlas, signal, progress } =
   $('progress').value = 1;
   const damaged = damagedBundles(result.tracts, result.fractions, Number.EPSILON);
   signal?.throwIfAborted();
-  status(`${damaged.length} of ${result.tracts.length} bundles disconnected · ${((performance.now() - started) / 1000).toFixed(1)} s`);
-  const tsv = toTsv(result.tracts, [{ id: result.id, fractions: result.fractions }]);
+  const noteSuffix = data.thresholded ? ' (thresholded > 0.5)' : '';
+  status(`${damaged.length} of ${result.tracts.length} bundles disconnected${noteSuffix} · ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  const tsvNotes = data.thresholded ? (data.warnings ?? []).filter((msg) => msg.includes('> 0.5')) : [];
+  const tsv = toTsv(result.tracts, [{ id: result.id, fractions: result.fractions }], { notes: tsvNotes });
   return {
     artifacts: [{ role: 'table', file: new File([tsv], tableName(result.id, runAtlas.id), { type: 'text/tab-separated-values' }) }],
     provenance: { algorithm: 'nii2tvx', atlas: { id: runAtlas.id, label: runAtlas.label, sha256: runAtlas.tvx.sha256 }, grid: GRID, elapsedMs: performance.now() - started },
@@ -372,7 +402,8 @@ $('runButton').onclick = () => void runTask('Starting…', () => analyze());
 
 $('saveButton').onclick = () => {
   if (!result) return;
-  const tsv = toTsv(result.tracts, [{ id: result.id, fractions: result.fractions }]);
+  const tsvNotes = result.thresholded ? (result.warnings ?? []).filter((msg) => msg.includes('> 0.5')) : [];
+  const tsv = toTsv(result.tracts, [{ id: result.id, fractions: result.fractions }], { notes: tsvNotes });
   downloadBlob(new Blob([tsv], { type: 'text/tab-separated-values' }), tableName(result.id, result.atlas));
 };
 

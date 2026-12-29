@@ -32,11 +32,42 @@ function isZipSource(source) {
   );
 }
 
+function isAsciiDigits(str) {
+  if (!str) return false;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+  }
+  return true;
+}
+
+function splitTrailingDigits(str) {
+  let i = str.length;
+  while (i > 0) {
+    const c = str.charCodeAt(i - 1);
+    if (c < 48 || c > 57) break;
+    i--;
+  }
+  if (i === str.length) return null;
+  return { head: str.slice(0, i), digits: str.slice(i) };
+}
+
+function deriveStudyName(studyPrefix) {
+  const raw = studyPrefix.split('/').filter(Boolean).pop() || '';
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1];
+    if (ch !== '_' && ch !== '-' && ch !== '.' && ch !== ' ') break;
+    end--;
+  }
+  return raw.slice(0, end) || 'bruker_study';
+}
+
 /**
  * Discover the study prefix inside a list of relative file paths (handles studies at root,
  * wrapped in one or more parent directories, and ignores macOS `__MACOSX` artifacts).
  */
-function findStudyEntries(paths) {
+function findStudyEntries(paths, studyIndex = 0) {
   const clean = [];
   for (const raw of paths) {
     const p = normalizeRelPath(raw);
@@ -44,21 +75,40 @@ function findStudyEntries(paths) {
     clean.push({ raw, norm: p });
   }
 
-  // Match `<prefix?><scanId>/pdata/<recoId>/2dseq` or `<prefix?><scanId>/pdata/<recoId>/visu_pars`
-  const prefixCounts = new Map();
-  const scanRe = /^(.*?)(\d+)\/pdata\/(\d+)\/(2dseq|visu_pars)$/;
+  // Match `<prefix?><scanId>/pdata/<recoId>/2dseq` or `<prefix?><scanId>/pdata/<recoId>/visu_pars`,
+  // including renamed scan folders with a text prefix before the scan number (e.g. `T2w_5`, `<study>/E5`).
+  const prefixScans = new Map();
   for (const entry of clean) {
-    const m = scanRe.exec(entry.norm);
-    if (m) {
-      const prefix = m[1];
-      prefixCounts.set(prefix, (prefixCounts.get(prefix) || 0) + 1);
-    }
+    const parts = entry.norm.split('/');
+    if (parts.length < 4) continue;
+    const file = parts[parts.length - 1];
+    if (file !== '2dseq' && file !== 'visu_pars') continue;
+    if (parts[parts.length - 3] !== 'pdata') continue;
+    const recoSeg = parts[parts.length - 2];
+    if (!isAsciiDigits(recoSeg)) continue;
+    const scanSplit = splitTrailingDigits(parts[parts.length - 4]);
+    if (!scanSplit) continue;
+    const parentPrefix = parts.length > 4 ? `${parts.slice(0, -4).join('/')}/` : '';
+    const prefix = parentPrefix + scanSplit.head;
+    const scanId = Number.parseInt(scanSplit.digits, 10);
+    if (!prefixScans.has(prefix)) prefixScans.set(prefix, new Set());
+    prefixScans.get(prefix).add(scanId);
   }
-  if (prefixCounts.size === 0) {
+  if (prefixScans.size === 0) {
     throw new Error('No Bruker ParaVision scans found (expected <scan>/pdata/<reco>/visu_pars and 2dseq).');
   }
-  // Pick the prefix with the most scan entries (shortest on tie)
-  const [studyPrefix] = [...prefixCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0];
+  // Order studies by distinct scan count descending (shortest prefix on tie)
+  const ordered = [...prefixScans.entries()].sort(
+    (a, b) => b[1].size - a[1].size || a[0].length - b[0].length,
+  );
+  const resolvedIndex = Number.isInteger(studyIndex) && studyIndex >= 0 && studyIndex < ordered.length
+    ? studyIndex
+    : 0;
+  const [studyPrefix] = ordered[resolvedIndex];
+  const studies = ordered.map(([, scanIds], index) => ({
+    index,
+    scanCount: scanIds.size,
+  }));
 
   const byRelPath = new Map();
   for (const entry of clean) {
@@ -66,7 +116,13 @@ function findStudyEntries(paths) {
     const rel = entry.norm.slice(studyPrefix.length);
     if (rel) byRelPath.set(rel, entry.raw);
   }
-  return { studyPrefix, byRelPath, studyCount: prefixCounts.size };
+  return {
+    studyPrefix,
+    byRelPath,
+    studyCount: studies.length,
+    studyIndex: resolvedIndex,
+    studies,
+  };
 }
 
 function parseSoftwareVersion(subject, firstVisuPars) {
@@ -113,7 +169,7 @@ function isJcampPath(relPath) {
  * Create a lazy Bruker study handle from a `.zip` (`File`, `Blob`, `Uint8Array`, `ArrayBuffer`)
  * or an array of `{ path, getBytes: () => Promise<Uint8Array> | Uint8Array }` entries.
  */
-export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } = {}) {
+export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES, studyIndex = 0 } = {}) {
   const entryReaders = new Map(); // rawPath -> (limitBytes) => Promise<Uint8Array>
   let rawPaths = [];
 
@@ -155,7 +211,13 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
     throw new Error('Unsupported Bruker study input.');
   }
 
-  const { studyPrefix, byRelPath, studyCount } = findStudyEntries(rawPaths);
+  const {
+    studyPrefix,
+    byRelPath,
+    studyCount,
+    studyIndex: resolvedStudyIndex,
+    studies,
+  } = findStudyEntries(rawPaths, studyIndex);
 
   const readRelBytes = async (rel, limitBytes) => {
     const raw = byRelPath.get(rel);
@@ -171,16 +233,47 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
 
   const subject = await readJcamp('subject');
 
-  // Discover all scans and recos
-  const scanMap = new Map();
-  const recoRe = /^(\d+)\/pdata\/(\d+)\/(2dseq|visu_pars)$/;
+  // Discover all scans and recos, preserving original numeric folder text (e.g. `005`, `01`)
+  // for every path lookup while keeping numeric scanId/recoId for sorting and output naming.
+  const scanMap = new Map(); // scanId -> { folder, recos: Map<recoId, recoFolder> }
+  const duplicateFolderWarnings = [];
+  const seenDuplicateWarnings = new Set();
   for (const rel of byRelPath.keys()) {
-    const m = recoRe.exec(rel);
-    if (!m) continue;
-    const scanId = Number.parseInt(m[1], 10);
-    const recoId = Number.parseInt(m[2], 10);
-    if (!scanMap.has(scanId)) scanMap.set(scanId, new Set());
-    scanMap.get(scanId).add(recoId);
+    const parts = rel.split('/');
+    if (parts.length !== 4) continue;
+    if (parts[1] !== 'pdata') continue;
+    if (parts[3] !== '2dseq' && parts[3] !== 'visu_pars') continue;
+    const scanFolder = parts[0];
+    const recoFolder = parts[2];
+    if (!isAsciiDigits(scanFolder) || !isAsciiDigits(recoFolder)) continue;
+    const scanId = Number.parseInt(scanFolder, 10);
+    const recoId = Number.parseInt(recoFolder, 10);
+    if (!scanMap.has(scanId)) {
+      scanMap.set(scanId, { folder: scanFolder, recos: new Map() });
+    }
+    const scanEntry = scanMap.get(scanId);
+    if (scanEntry.folder !== scanFolder) {
+      const warnKey = `scan:${scanId}:${scanFolder}`;
+      if (!seenDuplicateWarnings.has(warnKey)) {
+        seenDuplicateWarnings.add(warnKey);
+        duplicateFolderWarnings.push(
+          `Duplicate scan ID ${scanId} folders ("${scanEntry.folder}" and "${scanFolder}"); kept "${scanEntry.folder}" and skipped "${scanFolder}".`,
+        );
+      }
+      continue;
+    }
+    if (!scanEntry.recos.has(recoId)) {
+      scanEntry.recos.set(recoId, recoFolder);
+    } else if (scanEntry.recos.get(recoId) !== recoFolder) {
+      const keptReco = scanEntry.recos.get(recoId);
+      const warnKey = `reco:${scanId}:${recoId}:${recoFolder}`;
+      if (!seenDuplicateWarnings.has(warnKey)) {
+        seenDuplicateWarnings.add(warnKey);
+        duplicateFolderWarnings.push(
+          `Duplicate reconstruction ID ${recoId} folders in scan ${scanEntry.folder} ("${keptReco}" and "${recoFolder}"); kept "${keptReco}" and skipped "${recoFolder}".`,
+        );
+      }
+    }
   }
 
   const scans = [];
@@ -188,15 +281,18 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
   const sortedScanIds = [...scanMap.keys()].sort((a, b) => a - b);
 
   for (const scanId of sortedScanIds) {
-    const acqp = await readJcamp(`${scanId}/acqp`);
-    const method = await readJcamp(`${scanId}/method`);
+    const scanEntry = scanMap.get(scanId);
+    const scanFolder = scanEntry.folder;
+    const acqp = await readJcamp(`${scanFolder}/acqp`);
+    const method = await readJcamp(`${scanFolder}/method`);
     if (!acqp || !method) continue;
 
-    const recoIds = [...scanMap.get(scanId)].sort((a, b) => a - b);
+    const recoIds = [...scanEntry.recos.keys()].sort((a, b) => a - b);
     const recos = [];
     for (const recoId of recoIds) {
-      const visuPars = await readJcamp(`${scanId}/pdata/${recoId}/visu_pars`);
-      const has2dseq = byRelPath.has(`${scanId}/pdata/${recoId}/2dseq`);
+      const recoFolder = scanEntry.recos.get(recoId);
+      const visuPars = await readJcamp(`${scanFolder}/pdata/${recoFolder}/visu_pars`);
+      const has2dseq = byRelPath.has(`${scanFolder}/pdata/${recoFolder}/2dseq`);
       if (!visuPars || !has2dseq) continue;
       if (!firstVisuPars) firstVisuPars = visuPars;
 
@@ -205,15 +301,21 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
       let affineInfo = null;
       let error = null;
       let exceedsLimit = false;
+      let isSpectroscopic = false;
       let estimatedBytes = 0;
       try {
         dtypeInfo = resolveDatatype(visuPars);
         shapeInfo = resolveShape(method, visuPars);
-        affineInfo = resolveAffines({ acqp, method, visuPars, space: 'subject_ras' });
-        estimatedBytes = estimateDecodedBytes(shapeInfo, dtypeInfo);
-        if (estimatedBytes > maxBytes) {
-          exceedsLimit = true;
-          error = `Volume [${shapeInfo.shape.join(' × ')}] requires ${(estimatedBytes / (1024 * 1024)).toFixed(0)} MiB, exceeding the ${(maxBytes / (1024 * 1024)).toFixed(0)} MiB browser limit. Use the Standalone BrkRaw container.`;
+        isSpectroscopic = Boolean(shapeInfo.isSpectroscopic);
+        if (isSpectroscopic) {
+          error = "Spectroscopic scan (VisuCoreDimDesc includes 'spectroscopic') cannot be converted to a spatial NIfTI image.";
+        } else {
+          affineInfo = resolveAffines({ acqp, method, visuPars, space: 'subject_ras' });
+          estimatedBytes = estimateDecodedBytes(shapeInfo, dtypeInfo);
+          if (estimatedBytes > maxBytes) {
+            exceedsLimit = true;
+            error = `Volume [${shapeInfo.shape.join(' × ')}] requires ${(estimatedBytes / (1024 * 1024)).toFixed(0)} MiB, exceeding the ${(maxBytes / (1024 * 1024)).toFixed(0)} MiB browser limit. Use the Standalone BrkRaw container.`;
+          }
         }
       } catch (err) {
         error = err.message;
@@ -238,6 +340,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         totalVoxels,
         estimatedBytes,
         exceedsLimit,
+        isSpectroscopic,
         zooms: zooms.map((z) => Number(z.toFixed(4))),
         numSlicePacks: affineInfo?.numSlicePacks ?? 1,
         numSlices: affineInfo?.numSlices ?? [],
@@ -251,18 +354,21 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         trMs: Array.isArray(tr) ? tr[0] : tr ?? null,
         convertible: Boolean(dtypeInfo && shapeInfo && affineInfo && !error),
         error,
+        warnings: affineInfo?.warnings ?? [],
         // Internal parsed parameter handles kept for fast conversion
         _acqp: acqp,
         _method: method,
         _visuPars: visuPars,
         _dtypeInfo: dtypeInfo,
         _shapeInfo: shapeInfo,
+        _recoFolder: recoFolder,
       });
     }
 
     if (recos.length) {
       scans.push({
         scanId,
+        _scanFolder: scanFolder,
         protocol: recos[0].protocol,
         methodName: recos[0].methodName,
         recos,
@@ -272,20 +378,24 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
 
   const softwareVersion = parseSoftwareVersion(subject, firstVisuPars);
   const firstReco = scans[0]?.recos[0] ?? null;
-  const warnings = [];
+  const warnings = [...duplicateFolderWarnings];
   if (studyCount > 1) {
-    warnings.push(`Input contains ${studyCount} Bruker studies; loaded the study with the most scans.`);
+    warnings.push(
+      `Input contains ${studyCount} Bruker studies; loaded study ${resolvedStudyIndex + 1} of ${studyCount} (${studies[resolvedStudyIndex].scanCount} scans).`,
+    );
   }
   if (isUnverifiedParaVision(softwareVersion)) {
     warnings.push(`ParaVision ${softwareVersion} detected — orientation parity has been verified against ParaVision 5.1 and 6.0.1; verify output orientation carefully.`);
   }
 
   return {
-    studyName: studyPrefix.replace(/\/+$/, '').split('/').pop() || 'bruker_study',
+    studyName: deriveStudyName(studyPrefix),
     softwareVersion,
     subjectType: firstReco?.subjectType ?? null,
     subjectPosition: firstReco?.subjectPosition ?? null,
     studyCount,
+    studyIndex: resolvedStudyIndex,
+    studies,
     warnings,
     scans,
 
@@ -297,6 +407,8 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         subjectType: this.subjectType,
         subjectPosition: this.subjectPosition,
         studyCount: this.studyCount,
+        studyIndex: this.studyIndex,
+        studies: this.studies.map((s) => ({ ...s })),
         warnings: [...this.warnings],
         scans: this.scans.map((s) => ({
           scanId: s.scanId,
@@ -313,6 +425,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
             totalVoxels: r.totalVoxels,
             estimatedBytes: r.estimatedBytes,
             exceedsLimit: r.exceedsLimit,
+            isSpectroscopic: r.isSpectroscopic,
             zooms: r.zooms,
             numSlicePacks: r.numSlicePacks,
             numSlices: r.numSlices,
@@ -326,6 +439,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
             trMs: r.trMs,
             convertible: r.convertible,
             error: r.error,
+            warnings: r.warnings ?? [],
           })),
         })),
       };
@@ -379,7 +493,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         throw new RangeError(`Slice pack ${slicePackIndex} out of range (available: 0..${affineInfo.numSlicePacks - 1}).`);
       }
 
-      const raw2dseq = await readRelBytes(`${scan.scanId}/pdata/${reco.recoId}/2dseq`, convertMaxBytes);
+      const raw2dseq = await readRelBytes(`${scan._scanFolder}/pdata/${reco._recoFolder}/2dseq`, convertMaxBytes);
       if (!raw2dseq) {
         throw new Error(`Missing 2dseq binary for scan ${scan.scanId} reco ${reco.recoId}.`);
       }
@@ -390,7 +504,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         numSlices: affineInfo.numSlices,
         maxBytes: convertMaxBytes,
       });
-      const pack = decoded.packs[packIdx];
+      const pack = decoded.packs[packIdx] ?? decoded.packs[0];
       const affine = affineInfo.affines[packIdx];
       const sliceCode = sliceCodeFromScheme(reco._shapeInfo.sliceorderScheme);
       const timeStep = reco._shapeInfo.numCycles > 1 && reco._shapeInfo.timePerCycle
@@ -445,6 +559,7 @@ export async function loadBrukerStudy(source, { maxBytes = MAX_CONVERT_BYTES } =
         niftiBytes,
         sidecar,
         sidecarJson: `${JSON.stringify(sidecar, null, 2)}\n`,
+        warnings: affineInfo.warnings ?? [],
       };
     },
   };

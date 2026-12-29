@@ -20,7 +20,7 @@ export function outputStem(filename) {
   return baseStem(filename || "panoramic-opg");
 }
 
-export function buildMandibleMetricsCsv(result) {
+export function buildMandibleMetricsCsv(result, landmarkReview = null) {
   const headers = [
     "id",
     "label",
@@ -75,6 +75,20 @@ export function buildMandibleMetricsCsv(result) {
     "Klemetti et al. 1994",
   ]);
 
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "landmark_review",
+      "Landmark review status",
+      "Bilateral",
+      "Provenance",
+      "",
+      "",
+      "",
+      landmarkReview.status,
+      landmarkReview.warning,
+    ]);
+  }
+
   return buildCsv(headers, rows);
 }
 
@@ -125,6 +139,16 @@ export function buildMandibleProvenance(result, inputMeta = {}) {
         L: result.mci.L.id,
       },
       refinement: result.refinement,
+      ...(inputMeta?.landmarkReview
+        ? {
+            landmarkReview: {
+              status: inputMeta.landmarkReview.status,
+              placedCount: inputMeta.landmarkReview.placedCount,
+              totalCount: inputMeta.landmarkReview.totalCount,
+              untouchedLandmarks: [...inputMeta.landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
     },
     warnings: result.warnings,
   });
@@ -152,7 +176,7 @@ export function buildMandibleProvenance(result, inputMeta = {}) {
 
 export function buildOutputFiles(result, inputMeta = {}, annotatedPngBytes = null) {
   const stem = outputStem(inputMeta.name);
-  const csvText = buildMandibleMetricsCsv(result);
+  const csvText = buildMandibleMetricsCsv(result, inputMeta.landmarkReview ?? null);
   const profilesPayload = buildCorticalProfilesPayload(result, inputMeta);
   const record = buildMandibleProvenance(result, inputMeta);
 

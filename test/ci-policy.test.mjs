@@ -1,4 +1,5 @@
 import { packageSuites } from '../scripts/test-packages.mjs';
+import { modules, selectMutationModules } from '../scripts/lib/mutation-modules.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -294,7 +295,8 @@ test('each quality job runs on exactly the events its former workflow ran on', a
     correctness: ['pull_request', 'push', 'workflow_dispatch'],
     'unused-code': ['pull_request', 'push', 'workflow_dispatch'],
     dependencies: ['pull_request', 'push', 'workflow_dispatch'],
-    mutation: ['pull_request', 'schedule', 'workflow_dispatch'],
+    mutation: ['pull_request'],
+    'mutation-full': ['schedule', 'workflow_dispatch'],
     maintainability: ['schedule', 'workflow_dispatch'],
   };
   const triggers = Object.keys(quality.on).sort();
@@ -325,6 +327,7 @@ test('each quality job runs on exactly the events its former workflow ran on', a
     'unused-code': { group: 'unused-code-${{ github.ref }}', 'cancel-in-progress': true },
     dependencies: { group: 'dependency-quality-${{ github.ref }}', 'cancel-in-progress': true },
     mutation: { group: 'mutation-quality-${{ github.event_name }}-${{ github.ref }}', 'cancel-in-progress': "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}" },
+    'mutation-full': { group: 'mutation-quality-${{ github.event_name }}-${{ github.ref }}-${{ matrix.shard }}', 'cancel-in-progress': false },
     maintainability: { group: 'maintainability-${{ github.event_name }}-${{ github.ref }}', 'cancel-in-progress': false },
   };
   for (const [name, concurrency] of Object.entries(formerConcurrency)) assert.deepEqual(quality.jobs[name].concurrency, concurrency, name);
@@ -333,15 +336,23 @@ test('each quality job runs on exactly the events its former workflow ran on', a
       assert.equal(group(quality.jobs[name].concurrency.group, event), group(quality.jobs[name].concurrency.group, 'push'), `${name}: ${event} shares the ref's group`);
     }
   }
-  const mutation = quality.jobs.mutation.steps;
-  const step = (command) => mutation.find(each => each.run === command);
-  for (const event of expected.mutation) {
-    assert.equal(evaluate(step('pnpm quality:mutations:smoke').if, event), event === 'pull_request', `smoke on ${event}`);
-    assert.equal(evaluate(step('pnpm quality:mutations').if, event), event !== 'pull_request', `every module on ${event}`);
-  }
+  assert.ok(quality.jobs.mutation.steps.some(step => step.run === 'pnpm quality:mutations:smoke' && !step.if));
   for (const name of ['code-quality', 'unused-code', 'dependency-quality', 'mutation-quality']) {
     await assert.rejects(readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url)), { code: 'ENOENT' }, `${name}.yml is folded into quality.yml`);
   }
+});
+
+test('full mutation jobs cover each module once and isolate the long voxel suite', async () => {
+  const job = (await workflow('quality')).jobs['mutation-full'];
+  const shards = job.strategy.matrix.shard;
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.ok(job.steps.some(step => step.run === 'pnpm quality:mutations --shard ${{ matrix.shard }}' && !step.if));
+  const upload = job.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.equal(upload.if, 'always()');
+  assert.equal(upload.with.name, 'mutation-quality-${{ matrix.shard }}');
+  const ids = (list) => list.map(module => module.id).sort();
+  assert.deepEqual(ids(shards.flatMap(shard => selectMutationModules({ shard }))), ids(modules));
+  assert.deepEqual(ids(selectMutationModules({ shard: 'voxel' })), ['lcmodel-voxel']);
 });
 
 test('contract and correctness owners replace duplicate invocations without losing native parity', async () => {

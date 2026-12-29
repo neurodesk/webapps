@@ -1,5 +1,5 @@
 import { analyzeDscVolume } from "@neurodesk/dsc-mri";
-import { series, requireGrid, checkLabels, voxelSize, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { series, requireGrid, checkLabels, voxelSize, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { table } from "@neurodesk/analysis-workspace/tables";
 import { decodeNiftiBuffer, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolumeHeader, affineDeterminant3 } from "@neurodesk/webapp-components/file-io/nifti-volume";
@@ -47,8 +47,8 @@ async function readCompanionVolume(file, reference, roleLabel) {
   ) {
     throw new Error(`${roleLabel} has an invalid single-file vox_offset (< 352) or truncated payload.`);
   }
-  if (!(header.xyztUnits & 7) || (header.xyztUnits & 7) > 3 || header.affineSource === "fallback") {
-    throw new Error(`${roleLabel} requires a coded NIfTI affine and spatial units.`);
+  if ((header.xyztUnits & 7) > 3 || header.affineSource === "fallback") {
+    throw new Error(`${roleLabel} requires a coded NIfTI affine (sform or qform) and valid spatial units (mm, m, or µm).`);
   }
   if (header.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(header.affine)) < 1e-12) {
     throw new Error(`Invalid spatial transform in ${roleLabel}.`);
@@ -61,7 +61,7 @@ async function readCompanionVolume(file, reference, roleLabel) {
   if (!data.every(Number.isFinite)) {
     throw new Error(`${roleLabel} contains non-finite values.`);
   }
-  const vol = { ...header, dims, data };
+  const vol = { ...header, dims, data, fileName: file?.name || "", assumedUnitsMm: (header.xyztUnits & 7) === 0 };
   if (reference) requireGrid(reference, vol);
   return vol;
 }
@@ -314,7 +314,7 @@ export async function analyze(inputs, params) {
     valid_mask: imageResult("Valid Perfused Voxels", ser, result.maps.validMask, true),
   };
 
-  const warnings = [];
+  const warnings = [...volumeWarnings([ser, maskVol, aifMaskVol])];
   if (headerTrSec !== null && Math.abs(trSec - headerTrSec) / headerTrSec > 0.05) {
     warnings.push(
       `Entered TR (${trSec.toFixed(3)} s) differs from NIfTI header pixdim[4] (${headerTrSec.toFixed(3)} s).`,

@@ -1,7 +1,8 @@
 // Node runner for reverse phase-encoding PyHySCO susceptibility distortion correction.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 import { companions } from '@neurodesk/n4/node';
 import {
   parseNiftiVolumeHeader,
@@ -48,8 +49,8 @@ function voxelSizesFromAffine(affine) {
   return [0, 1, 2].map((col) => Math.hypot(affine[0][col], affine[1][col], affine[2][col]));
 }
 
-function read3dOrSingleVolume(rawBytes, label, { singleVolume = false } = {}) {
-  const bytes = rawBytes[0] === 0x1f && rawBytes[1] === 0x8b ? gunzipSync(rawBytes) : rawBytes;
+async function read3dOrSingleVolume(rawBytes, label, { singleVolume = false } = {}) {
+  const bytes = await inflateGzip(rawBytes);
   const hdr = parseNiftiVolumeHeader(bytes);
   const nt = hdr.dims[0] >= 4 ? hdr.dims[4] : 1;
   if (singleVolume && nt > 1) {
@@ -64,16 +65,51 @@ function read3dOrSingleVolume(rawBytes, label, { singleVolume = false } = {}) {
 function assertMatchingGrids(vol1, vol2) {
   for (let a = 0; a < 3; a++) {
     if (vol1.dims[a] !== vol2.dims[a]) {
-      throw new Error(`Input grid mismatch: image1 is ${vol1.dims.join('x')}, image2 is ${vol2.dims.join('x')}.`);
+      throw new Error(`Input grid mismatch: image1 is ${vol1.dims.join('x')}, image2 is ${vol2.dims.join('x')}; resample one onto the other's grid first.`);
     }
   }
+  let differs = false;
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 4; c++) {
-      if (Math.abs(vol1.affine[r][c] - vol2.affine[r][c]) > 1e-2) {
-        throw new Error('Input affine matrices differ by more than 0.01 mm; images must be on the same grid.');
+      if (Math.abs(vol1.affine[r][c] - vol2.affine[r][c]) > 1e-2) differs = true;
+    }
+  }
+  if (!differs) return;
+  const world = (a, [i, j, k]) => [
+    a[0][0] * i + a[0][1] * j + a[0][2] * k + a[0][3],
+    a[1][0] * i + a[1][1] * j + a[1][2] * k + a[1][3],
+    a[2][0] * i + a[2][1] * j + a[2][2] * k + a[2][3],
+  ];
+  let maxCornerMm = 0;
+  for (const i of [0, Math.max(0, vol1.dims[0] - 1)]) {
+    for (const j of [0, Math.max(0, vol1.dims[1] - 1)]) {
+      for (const k of [0, Math.max(0, vol1.dims[2] - 1)]) {
+        const p = world(vol1.affine, [i, j, k]);
+        const q = world(vol2.affine, [i, j, k]);
+        maxCornerMm = Math.max(maxCornerMm, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
       }
     }
   }
+  let maxAngleDeg = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const n1 = Math.hypot(vol1.affine[0][axis], vol1.affine[1][axis], vol1.affine[2][axis]);
+    const n2 = Math.hypot(vol2.affine[0][axis], vol2.affine[1][axis], vol2.affine[2][axis]);
+    if (n1 > 0 && n2 > 0) {
+      const dot = (vol1.affine[0][axis] * vol2.affine[0][axis] + vol1.affine[1][axis] * vol2.affine[1][axis] + vol1.affine[2][axis] * vol2.affine[2][axis]) / (n1 * n2);
+      maxAngleDeg = Math.max(maxAngleDeg, (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI);
+    }
+  }
+  const parts = [];
+  if (maxAngleDeg >= 0.05) parts.push(`${maxAngleDeg.toFixed(1)}° orientation offset`);
+  const cornerText = maxCornerMm >= 0.1
+    ? maxCornerMm.toFixed(1)
+    : maxCornerMm >= 0.01
+      ? maxCornerMm.toFixed(2)
+      : maxCornerMm > 0
+        ? maxCornerMm.toFixed(3)
+        : '0';
+  parts.push(`up to ${cornerText} mm at the grid corners`);
+  throw new Error(`Input images share matrix size (${vol1.dims.join('x')}) but their affines differ (${parts.join(', ')}); resample one onto the other's grid first.`);
 }
 
 export function resolvePhaseEncoding({ peDir = 'auto', sidecar1 = null, sidecar2 = null } = {}) {
@@ -156,8 +192,8 @@ export async function runPyhyscoFiles({
     readOptionalJson(comp2.json),
   ]);
 
-  const vol1 = read3dOrSingleVolume(raw1, 'image1', { singleVolume });
-  const vol2 = read3dOrSingleVolume(raw2, 'image2', { singleVolume });
+  const vol1 = await read3dOrSingleVolume(raw1, 'image1', { singleVolume });
+  const vol2 = await read3dOrSingleVolume(raw2, 'image2', { singleVolume });
   assertMatchingGrids(vol1, vol2);
 
   const pe = resolvePhaseEncoding({ peDir, sidecar1, sidecar2 });

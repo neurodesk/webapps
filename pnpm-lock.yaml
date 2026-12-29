@@ -18,7 +18,7 @@ packageExtensionsChecksum: sha256-EPy7zbuidI8Srb4UkOibNKc5G1oSjCWxwkDFUICvDbE=
 
 patchedDependencies:
   '@itk-wasm/dam@1.1.1': 8d4f40ff1519a52d5c13283b01f81cf6fb51cbe45b6ded5b33423b836a7f0b7d
-  '@niivue/niivue@0.69.0': 44f20283f4b1450370c2c61aec8f6c3762b0d49665316e91e387b91b72e53c6c
+  '@niivue/niivue@0.69.0': 3fa23d26fdbcb677809e363797fbbf4da73c7f00f85f4a53251aea1bdfa74bff
   incremental-convex-hull@1.0.1: 86f79687cbb264c964d697c5c57e6ce88421692943f215c7d114aea28f9640fe
 
 importers:
@@ -304,6 +304,18 @@ importers:
       '@neurodesk/aurora':
         specifier: workspace:*
         version: link:../../packages/aurora
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../../packages/brain-extraction
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../../packages/brats-preprocess
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -2253,9 +2265,21 @@ importers:
 
   apps/gliomoda:
     dependencies:
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../../packages/brain-extraction
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../../packages/brats-preprocess
       '@neurodesk/gliomoda':
         specifier: workspace:*
         version: link:../../packages/gliomoda
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../../packages/greedy
+      '@neurodesk/runtime-support':
+        specifier: workspace:*
+        version: link:../../packages/runtime-support
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../../packages/synthsr
@@ -3284,7 +3308,7 @@ importers:
         version: 1.3.2
       '@niivue/niivue':
         specifier: 0.69.0
-        version: 0.69.0(patch_hash=44f20283f4b1450370c2c61aec8f6c3762b0d49665316e91e387b91b72e53c6c)
+        version: 0.69.0(patch_hash=3fa23d26fdbcb677809e363797fbbf4da73c7f00f85f4a53251aea1bdfa74bff)
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -4632,7 +4656,7 @@ importers:
         version: link:../../packages/components
       '@niivue/niivue':
         specifier: 0.69.0
-        version: 0.69.0(patch_hash=44f20283f4b1450370c2c61aec8f6c3762b0d49665316e91e387b91b72e53c6c)
+        version: 0.69.0(patch_hash=3fa23d26fdbcb677809e363797fbbf4da73c7f00f85f4a53251aea1bdfa74bff)
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -4899,7 +4923,7 @@ importers:
         version: link:../../packages/components
       '@niivue/niivue':
         specifier: 0.69.0
-        version: 0.69.0(patch_hash=44f20283f4b1450370c2c61aec8f6c3762b0d49665316e91e387b91b72e53c6c)
+        version: 0.69.0(patch_hash=3fa23d26fdbcb677809e363797fbbf4da73c7f00f85f4a53251aea1bdfa74bff)
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -5522,7 +5546,7 @@ importers:
         version: 1.0.0
       '@niivue/niivue':
         specifier: 0.69.0
-        version: 0.69.0(patch_hash=44f20283f4b1450370c2c61aec8f6c3762b0d49665316e91e387b91b72e53c6c)
+        version: 0.69.0(patch_hash=3fa23d26fdbcb677809e363797fbbf4da73c7f00f85f4a53251aea1bdfa74bff)
       '@radix-ui/react-slider':
         specifier: ^1.6.1
         version: 1.7.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -5777,7 +5801,11 @@ importers:
         specifier: workspace:*
         version: link:../components
 
-  packages/ants-denoise: {}
+  packages/ants-denoise:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/aria-report:
     dependencies:
@@ -5807,6 +5835,9 @@ importers:
 
   packages/aurora:
     dependencies:
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../brats-preprocess
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
@@ -5929,6 +5960,33 @@ importers:
 
   packages/brainqcnet:
     dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      onnxruntime-node:
+        specifier: 1.29.0
+        version: 1.29.0
+
+  packages/brats-preprocess:
+    dependencies:
+      '@brainchop/core':
+        specifier: 1.0.0
+        version: 1.0.0
+      '@neurodesk/brain-extraction':
+        specifier: workspace:*
+        version: link:../brain-extraction
+      '@neurodesk/greedy':
+        specifier: workspace:*
+        version: link:../greedy
+      '@neurodesk/node-drivers':
+        specifier: workspace:*
+        version: link:../node-drivers
+      '@neurodesk/synthsr':
+        specifier: workspace:*
+        version: link:../synthsr
+      '@neurodesk/synthstrip':
+        specifier: workspace:*
+        version: link:../synthstrip
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6273,6 +6331,12 @@ importers:
       '@itk-wasm/transform-io':
         specifier: 1.1.0
         version: 1.1.0
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../registration
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
       '@xmldom/xmldom':
         specifier: 0.9.12
         version: 0.9.12
@@ -6288,10 +6352,6 @@ importers:
       zarrita:
         specifier: 0.7.5
         version: 0.7.5
-    devDependencies:
-      '@neurodesk/webapp-components':
-        specifier: workspace:*
-        version: link:../components
 
   packages/emg-explorer: {}
 
@@ -6337,6 +6397,12 @@ importers:
       '@fireants/fireants':
         specifier: 0.1.20260913
         version: 0.1.20260913
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
+      ml-matrix:
+        specifier: 6.15.1
+        version: 6.15.1
 
   packages/flim-phasor: {}
 
@@ -6359,12 +6425,18 @@ importers:
 
   packages/gliomoda:
     dependencies:
+      '@neurodesk/brats-preprocess':
+        specifier: workspace:*
+        version: link:../brats-preprocess
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
       '@neurodesk/synthsr':
         specifier: workspace:*
         version: link:../synthsr
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6454,7 +6526,11 @@ importers:
 
   packages/ivim-dki: {}
 
-  packages/laynii: {}
+  packages/laynii:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/lcmodel:
     dependencies:
@@ -6574,6 +6650,9 @@ importers:
       '@neurodesk/node-drivers':
         specifier: workspace:*
         version: link:../node-drivers
+      '@neurodesk/registration':
+        specifier: workspace:*
+        version: link:../registration
       '@neurodesk/webapp-components':
         specifier: workspace:*
         version: link:../components
@@ -6605,7 +6684,11 @@ importers:
 
   packages/niftyreg: {}
 
-  packages/nii2tvx: {}
+  packages/nii2tvx:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/niimath:
     dependencies:
@@ -6697,6 +6780,9 @@ importers:
       '@neurodesk/synthstrip':
         specifier: workspace:*
         version: link:../synthstrip
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
       onnxruntime-node:
         specifier: 1.29.0
         version: 1.29.0
@@ -6713,9 +6799,17 @@ importers:
         specifier: workspace:*
         version: link:../components
 
-  packages/phantomkit: {}
+  packages/phantomkit:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/pipeline-drivers:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
     devDependencies:
       '@neurodesk/registration':
         specifier: workspace:*
@@ -6747,7 +6841,11 @@ importers:
         specifier: workspace:*
         version: link:../genomics-core
 
-  packages/registration: {}
+  packages/registration:
+    dependencies:
+      '@neurodesk/webapp-components':
+        specifier: workspace:*
+        version: link:../components
 
   packages/runtime-support:
     dependencies:
@@ -18480,7 +18578,7 @@ snapshots:
     optionalDependencies:
       '@rollup/rollup-linux-x64-gnu': 4.62.2
 
-  '@niivue/niivue@0.69.0(patch_hash=44f20283f4b1450370c2c61aec8f6c3762b0d49665316e91e387b91b72e53c6c)':
+  '@niivue/niivue@0.69.0(patch_hash=3fa23d26fdbcb677809e363797fbbf4da73c7f00f85f4a53251aea1bdfa74bff)':
     dependencies:
       '@lukeed/uuid': 2.0.1
       '@ungap/structured-clone': 1.3.3

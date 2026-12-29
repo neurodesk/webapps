@@ -1,7 +1,16 @@
 diff --git a/build/niivue/index.js b/build/niivue/index.js
-index e9f867a..5e0f779 100644
+index e9f867a..1cb5876 100644
 --- a/build/niivue/index.js
 +++ b/build/niivue/index.js
+@@ -21775,7 +21775,7 @@ function convertDataType(imgRaw, hdr) {
+       const i64 = new BigInt64Array(imgRaw);
+       const vx = i64.length;
+       const img = new Float64Array(vx);
+-      for (let i = 0; i < vx - 1; i++) {
++      for (let i = 0; i < vx; i++) {
+         img[i] = Number(i64[i]);
+       }
+       return {
 @@ -30396,7 +30396,9 @@ var NVConnectome = class _NVConnectome extends NVMesh2 {
      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint32Array.from(tris32), gl.STATIC_DRAW);

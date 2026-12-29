@@ -22,7 +22,7 @@ function printUsage() {
 
 Options:
   -o, --out-dir <dir>            Output directory (required)
-  --input-unit <uV|mV|V|au>      Input amplitude unit (default: uV)
+  --input-unit <auto|uV|mV|V|au> Input amplitude unit (default: auto from headers, else uV)
   --sample-rate <auto|Hz>        Sampling rate in Hz or "auto" (default: auto)
   --filter-order <2|4>           Single-pass Butterworth order (default: 4; 2x effective zero-phase)
   --low-cut <Hz>                 High-pass cutoff frequency in Hz (default: 20)
@@ -158,7 +158,7 @@ function parseCliArgs(argv) {
   const opts = {
     outDir: null,
     report: null,
-    inputUnit: DEFAULT_OPTIONS.inputUnit,
+    inputUnit: 'auto',
     sampleRateHz: DEFAULT_OPTIONS.sampleRateHz,
     filterOrder: DEFAULT_OPTIONS.filterOrder,
     lowCutHz: DEFAULT_OPTIONS.lowCutHz,
@@ -335,8 +335,8 @@ function parseCliArgs(argv) {
 }
 
 function validateCliOptions(opts) {
-  if (!['uV', 'mV', 'V', 'au'].includes(opts.inputUnit)) {
-    throw new Error(`Unsupported --input-unit "${opts.inputUnit}" (expected uV, mV, V, or au)`);
+  if (!['auto', 'uV', 'mV', 'V', 'au'].includes(opts.inputUnit)) {
+    throw new Error(`Unsupported --input-unit "${opts.inputUnit}" (expected auto, uV, mV, V, or au)`);
   }
   if (opts.sampleRateHz !== 'auto' && (!Number.isFinite(opts.sampleRateHz) || opts.sampleRateHz <= 0)) {
     throw new Error(`--sample-rate must be "auto" or a positive number (got ${opts.sampleRateHz})`);

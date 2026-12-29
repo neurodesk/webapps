@@ -4,6 +4,7 @@ import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-i
 import { createInfoDialog, createConsole, createViewerToolbar } from "@neurodesk/webapp-components/ui";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
 import { APP } from "./config.js";
+import { MYELIN_ROLE_LABELS, wireMyelinCompanions } from "./companion-wiring.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
 
@@ -100,6 +101,8 @@ new MutationObserver(syncVisibleControls).observe(document.getElementById("statu
   subtree: true,
 });
 
+const log = createConsole({ id: "technicalLog", resizable: true });
+
 createAnalysis({
   app: APP,
   readImageFiles,
@@ -117,7 +120,7 @@ createAnalysis({
     screenshot: false,
   }),
   info: createInfoDialog(),
-  log: createConsole({ id: "technicalLog", resizable: true }),
+  log,
 });
 
 // Mark auxiliary B1+ and mask inputs as kind="mask" so whole-page drops only route to the 4D series.
@@ -126,12 +129,13 @@ for (const inputId of ["b1mapInput", "maskInput"]) {
   if (host) host.setAttribute("kind", "mask");
 }
 
-// Clear stale B1+ and mask companions whenever an already-loaded 4D series is replaced manually,
-// while preserving companions loaded in the same drop, example, or Undo replay.
+// Keep B1+ and mask companions only when the re-picked 4D series is byte-identical;
+// clear stale companions for a different file with Undo support and a status/log notice.
 const ALL_ROLES = ["image", "b1map", "mask"].map((role) => {
   const input = document.getElementById(`${role}Input`);
   return {
     role,
+    label: MYELIN_ROLE_LABELS[role] ?? role,
     isPrimary: role === "image",
     input,
     field: input?.closest("nd-file-field"),
@@ -140,74 +144,17 @@ const ALL_ROLES = ["image", "b1map", "mask"].map((role) => {
   };
 });
 
-let batchPending = false;
-let touchedFields = new Set();
-let loadedBeforeBatch = new Set();
-let autoClearing = false;
-
-function reportInputFiles(input, files, extra = {}) {
-  if (!input) return;
-  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files, ...extra } }));
-}
-
-for (const { input, clearBtn } of ALL_ROLES) {
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      if (!autoClearing) reportInputFiles(input, [], { cancelPending: true });
-    });
-  }
-}
-
-document.getElementById("inputSection").addEventListener("nd-files", (event) => {
-  if (event.target instanceof HTMLInputElement) return;
-  const field = event.target?.closest?.("nd-file-field");
-  if (!field) return;
-
-  // Report field-drop and picker files for ALL roles (including the primary 4D series)
-  // so pageDrop's Undo snapshot always restores the full scan + B1+ + mask pairing.
-  const entry = ALL_ROLES.find((r) => r.field === field);
-  if (entry && event.detail?.files && typeof event.detail.files.then === "function") {
-    event.detail.files
-      .then((files) => {
-        if (Array.isArray(files) && files.length) reportInputFiles(entry.input, files);
-      })
-      .catch(() => {});
-  }
-
-  if (!batchPending) {
-    batchPending = true;
-    loadedBeforeBatch = new Set(
-      ALL_ROLES.filter((r) => r.filesInfo && !r.filesInfo.hidden).map((r) => r.field)
-    );
-    queueMicrotask(() => {
-      const touched = touchedFields;
-      const hadBefore = loadedBeforeBatch;
-      touchedFields = new Set();
-      loadedBeforeBatch = new Set();
-      batchPending = false;
-      const exampleState = document
-        .querySelector("[data-neurodesk-examples]")
-        ?.getAttribute("data-example-state");
-      const replacedPrimary = ALL_ROLES.some(
-        (r) => r.isPrimary && hadBefore.has(r.field) && touched.has(r.field)
-      );
-      if (exampleState !== "loading" && replacedPrimary) {
-        autoClearing = true;
-        try {
-          for (const { field: otherField, input: otherInput, clearBtn } of ALL_ROLES) {
-            if (!touched.has(otherField) && hadBefore.has(otherField) && clearBtn) {
-              clearBtn.click();
-              reportInputFiles(otherInput, [], { restoreWithUndo: true });
-            }
-          }
-        } finally {
-          autoClearing = false;
-        }
-      }
-      syncVisibleControls();
-    });
-  }
-  touchedFields.add(field);
+wireMyelinCompanions({
+  roles: ALL_ROLES,
+  inputSection: document.getElementById("inputSection"),
+  exampleSelector: document.querySelector("#exampleControl nd-example-selector"),
+  isExampleLoading: () =>
+    document.querySelector("[data-neurodesk-examples]")?.getAttribute("data-example-state") === "loading",
+  log,
+  getStatusEl: () => document.getElementById("statusText"),
+  onAfterUpdate: () => {
+    syncVisibleControls();
+  },
 });
 
 syncVisibleControls();

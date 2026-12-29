@@ -417,3 +417,212 @@ test("frozen container oracle reference fixture records all 4 passing gates", ()
   assert.equal(fixture.gates.gate3_phantoms.incompletePeriodicWrapped, false);
   assert.equal(fixture.gates.gate4_contracts.passed, true);
 });
+
+test("automatic ED/ES skips partially contoured mid-slice and stray-blob frames instead of yielding bogus ~95% EF", () => {
+  const nx = 32;
+  const ny = 32;
+  const nz = 8;
+  const nt = 10;
+  const nSlice = nx * ny;
+  const nVol = nSlice * nz;
+  const msk = new Uint8Array(nVol * nt);
+  const cx = (nx - 1) / 2;
+  const cy = (ny - 1) / 2;
+
+  const paintSlice = (t, z, rLv, rMyo) => {
+    const off = t * nVol + z * nSlice;
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const r = Math.hypot(x - cx, y - cy);
+        if (r <= rLv) msk[off + x + y * nx] = 2;
+        else if (r <= rMyo) msk[off + x + y * nx] = 1;
+      }
+    }
+  };
+
+  // Frame 0 (ED): all 8 slices contoured; Frame 4 (ES): 7 of 8 slices contoured (normal basal descent).
+  for (let z = 0; z < nz; z++) paintSlice(0, z, 8, 11);
+  for (let z = 0; z < nz - 1; z++) paintSlice(4, z, 5, 9);
+  // Other frames: only mid-slice z=4 contoured (or stray blob on frame 5) -> must be skipped!
+  for (let t = 1; t < nt; t++) {
+    if (t === 4) continue;
+    paintSlice(t, 4, t === 5 ? 2 : 6, 10);
+  }
+
+  const affine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 8, 0], [0, 0, 0, 1]];
+  const res = analyzeCardiacCine({ maskData: msk, dims: [nx, ny, nz, nt], affine, dtSeconds: 0.05 });
+
+  assert.equal(res.global.edFrame, 0);
+  assert.equal(res.global.esFrame, 4, "must pick fully contoured ES frame 4, not mid-slice frame 5");
+  assert.ok(res.global.efPct > 55 && res.global.efPct < 75, `expected physiological EF ~65%, got ${res.global.efPct}`);
+  assert.equal(res.dynamics.available, false, "PER/PFR must not run when intermediate frames are partially contoured");
+  assert.ok(res.warnings.some((w) => /partially contoured frame/i.test(w)));
+
+  // 3-slice stack where true ES has 1 of 3 slices due to basal descent must NOT skip the true ES frame
+  const nz3 = 3;
+  const msk3 = new Uint8Array(nSlice * nz3 * 4);
+  const paint3 = (t, z, rLv) => {
+    const off = t * nSlice * nz3 + z * nSlice;
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        if (Math.hypot(x - cx, y - cy) <= rLv) msk3[off + x + y * nx] = 2;
+      }
+    }
+  };
+  for (let z = 0; z < 3; z++) paint3(0, z, 8); // ED: 3 slices
+  for (let z = 0; z < 2; z++) paint3(1, z, 6); // mid: 2 slices
+  paint3(2, 1, 5); // true ES: 1 of 3 slices
+  for (let z = 0; z < 2; z++) paint3(3, z, 7);
+  const res3 = analyzeCardiacCine({ maskData: msk3, dims: [nx, ny, nz3, 4], affine });
+  assert.equal(res3.global.esFrame, 2, "3-slice stack must retain true 1-of-3 ES frame");
+
+  // 9-slice stack where ES has only 5 of 9 slices must emit an explicit coverage warning
+  const nz9 = 9;
+  const msk9 = new Uint8Array(nSlice * nz9 * 2);
+  const paint9 = (t, z, rLv) => {
+    const off = t * nSlice * nz9 + z * nSlice;
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        if (Math.hypot(x - cx, y - cy) <= rLv) msk9[off + x + y * nx] = 2;
+      }
+    }
+  };
+  for (let z = 0; z < 9; z++) paint9(0, z, 8);
+  for (let z = 2; z <= 6; z++) paint9(1, z, 6); // 5 of 9 slices
+  const res9 = analyzeCardiacCine({ maskData: msk9, dims: [nx, ny, nz9, 2], affine });
+  assert.ok(res9.warnings.some((w) => /only 5 of 9 slices/i.test(w)));
+});
+
+test("default pixdim[4]=1.0 s header is ignored for PER/PFR with warning while explicit frameDurationMs wins", () => {
+  const nx = 32;
+  const ny = 32;
+  const nt = 20;
+  const msk = new Uint8Array(nx * ny * nt);
+  for (let t = 0; t < nt; t++) {
+    const vox = Math.round(400 + 150 * Math.cos((2 * Math.PI * t) / nt));
+    const tOff = t * nx * ny;
+    for (let i = 0; i < vox; i++) msk[tOff + i] = 2;
+  }
+  const affine = [[10, 0, 0, 0], [0, 10, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+
+  // Default 1.0 s pixdim[4] on a 20-frame cine (20 s span) must omit PER/PFR and warn
+  const res1s = analyzeCardiacCine({ maskData: msk, dims: [nx, ny, 1, nt], affine, dtSeconds: 1.0 });
+  assert.equal(res1s.dynamics.available, false);
+  assert.equal(res1s.dynamics.perMlS, null);
+  assert.equal(res1s.dynamics.pfrMlS, null);
+  assert.ok(res1s.warnings.some((w) => /implausible for a single cardiac cycle/i.test(w)));
+
+  // True 0.045 s header computes PER/PFR normally without timing warning
+  const resTrue = analyzeCardiacCine({ maskData: msk, dims: [nx, ny, 1, nt], affine, dtSeconds: 0.045 });
+  assert.equal(resTrue.dynamics.available, true);
+  assert.ok(resTrue.dynamics.perMlS > 50);
+  assert.equal(resTrue.warnings.some((w) => /implausible/i.test(w)), false);
+
+  // Unverified NIfTI pixdim[4] exceeding 1.5x RR omits PER/PFR
+  const resBadHeaderHr = analyzeCardiacCine({
+    maskData: msk,
+    dims: [nx, ny, 1, nt],
+    affine,
+    dtSeconds: 0.09, // 1.8 s span vs 0.6 s RR at 100 bpm
+    heartRateBpm: 100,
+  });
+  assert.equal(resBadHeaderHr.dynamics.available, false);
+  assert.ok(resBadHeaderHr.warnings.some((w) => /exceeds 1\.5× the RR interval/i.test(w)));
+
+  // Explicit user-supplied frameDurationMs wins on multi-beat cines (warns on RR difference, keeps PER/PFR)
+  const resMultiBeatExplicit = analyzeCardiacCine({
+    maskData: msk,
+    dims: [nx, ny, 1, nt],
+    affine,
+    frameDurationMs: 45,
+    heartRateBpm: 134, // 2 beats in 20 frames
+  });
+  assert.equal(resMultiBeatExplicit.dynamics.available, true);
+  assert.ok(resMultiBeatExplicit.dynamics.perMlS > 50);
+  assert.ok(resMultiBeatExplicit.warnings.some((w) => /differs from RR interval/i.test(w)));
+
+  // Genuine 2-beat cine (20 frames, 80 ms explicit duration, 75 bpm -> 1.6 s > 1.25 * 0.8 s) where
+  // global max ED is at frame 5 and global min ES is at the last frame (19): PER and PFR must both
+  // be evaluated over interior frames [1..nt-2], never collapsing PFR to 0 mL/s.
+  const nx2 = 24;
+  const ny2 = 24;
+  const nz2 = 4;
+  const nt2 = 20;
+  const radii2Beat = [6.0, 6.8, 7.5, 8.2, 8.8, 9.5, 8.5, 7.2, 6.0, 5.2, 4.6, 5.8, 7.0, 8.0, 8.8, 9.1, 8.2, 6.8, 5.4, 4.0];
+  const mask2Beat = new Uint8Array(nx2 * ny2 * nz2 * nt2);
+  for (let t = 0; t < nt2; t++) {
+    const r = radii2Beat[t];
+    for (let z = 0; z < nz2; z++) {
+      for (let y = 0; y < ny2; y++) {
+        for (let x = 0; x < nx2; x++) {
+          if (Math.hypot(x - 11.5, y - 11.5) <= r) {
+            mask2Beat[x + nx2 * (y + ny2 * (z + nz2 * t))] = 2;
+          }
+        }
+      }
+    }
+  }
+  const res2Beat = analyzeCardiacCine({
+    maskData: mask2Beat,
+    dims: [nx2, ny2, nz2, nt2],
+    affine: [[5, 0, 0, 0], [0, 5, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]],
+    frameDurationMs: 80,
+    heartRateBpm: 75,
+  });
+  assert.equal(res2Beat.global.edFrame, 5);
+  assert.equal(res2Beat.global.esFrame, 19);
+  assert.equal(res2Beat.dynamics.available, true);
+  assert.ok(res2Beat.dynamics.perMlS > 500, `expected real PER, got ${res2Beat.dynamics.perMlS}`);
+  assert.ok(res2Beat.dynamics.pfrMlS > 500, `expected real PFR on 2-beat cine, got ${res2Beat.dynamics.pfrMlS}`);
+  assert.equal(res2Beat.dynamics.pfrFrame, 12);
+
+  // Non-periodic single-beat cine (no HR given) ending at ES (frame 9 of 10): filling after ES is not
+  // captured, so PFR must be null (never 0) with an explicit reason while PER remains positive.
+  const nt10 = 10;
+  const maskEndsAtEs = new Uint8Array(nx2 * ny2 * nz2 * nt10);
+  const radiiEndEs = [9.5, 9.2, 8.8, 8.2, 7.5, 6.8, 6.0, 5.2, 4.6, 4.0];
+  for (let t = 0; t < nt10; t++) {
+    const r = radiiEndEs[t];
+    for (let z = 0; z < nz2; z++) {
+      for (let y = 0; y < ny2; y++) {
+        for (let x = 0; x < nx2; x++) {
+          if (Math.hypot(x - 11.5, y - 11.5) <= r) {
+            maskEndsAtEs[x + nx2 * (y + ny2 * (z + nz2 * t))] = 2;
+          }
+        }
+      }
+    }
+  }
+  const resEndEs = analyzeCardiacCine({
+    maskData: maskEndsAtEs,
+    dims: [nx2, ny2, nz2, nt10],
+    affine: [[5, 0, 0, 0], [0, 5, 0, 0], [0, 0, 10, 0], [0, 0, 0, 1]],
+    frameDurationMs: 40,
+  });
+  assert.equal(resEndEs.global.edFrame, 0);
+  assert.equal(resEndEs.global.esFrame, 9);
+  assert.equal(resEndEs.dynamics.available, true);
+  assert.ok(resEndEs.dynamics.perMlS > 0);
+  assert.equal(resEndEs.dynamics.pfrMlS, null);
+  assert.equal(resEndEs.dynamics.pfrEdvS, null);
+  assert.equal(resEndEs.dynamics.pfrFrame, null);
+  assert.match(resEndEs.dynamics.pfrReason, /filling after end-systole was not captured/i);
+});
+
+test("validateMaskData rejects swapped continuous intensity image (>128 labels) and allows multi-organ masks with warning", () => {
+  const eye = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
+  // Simulated swapped cine MRI with 200 distinct integer intensity levels
+  const cineAsMask = new Uint16Array(16 * 16 * 2 * 2);
+  for (let i = 0; i < cineAsMask.length; i++) cineAsMask[i] = i % 200;
+  assert.throws(
+    () => analyzeCardiacCine({ maskData: cineAsMask, dims: [16, 16, 2, 2], affine: eye }),
+    /distinct non-zero integer values.*swapped/i
+  );
+
+  // Multi-organ integer mask (e.g. 29 labels including labels 4..29) is accepted with an unexpected-label warning
+  const withOrgans = buildAnnulusMask({ nx: 48, ny: 48, nz: 2, edRi: 10, edW: 4, esRi: 7, esW: 6 });
+  for (let k = 4; k < 30; k++) withOrgans[k] = k;
+  const resOrgans = analyzeCardiacCine({ maskData: withOrgans, dims: [48, 48, 2, 2], affine: eye });
+  assert.ok(resOrgans.global.efPct > 0);
+  assert.ok(resOrgans.warnings.some((w) => /outside the selected "standard_lv" convention/i.test(w)));
+});

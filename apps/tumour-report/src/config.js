@@ -12,9 +12,12 @@ export const TUMOUR_TYPE_LABELS = Object.freeze(
   Object.fromEntries(TUMOUR_TYPES.map(({ id, label }) => [id, label])),
 );
 
-export function modeHint({ hasT1c, hasMask, computeMniReport, skullStripped }) {
+export function modeHint({ hasT1c, hasMask, needsMaskLabels = false, computeMniReport, skullStripped }) {
   if (!hasT1c) return "Load a native-space post-contrast T1 scan.";
   if (hasMask) {
+    if (needsMaskLabels) {
+      return "Choose which mask labels to include before running.";
+    }
     return computeMniReport
       ? "Supplied mask mode · native morphometry + MNI report."
       : "Supplied mask mode · native morphometry only.";
@@ -81,4 +84,61 @@ export function statusSummary(report) {
 
 export function geometryMatches(a, b, tolerances) {
   return gridsMatch(a, b, tolerances);
+}
+
+// Clear a previously loaded mask whenever a new T1c replaces an existing T1c
+// (even if the voxel grids match, as on atlas-aligned datasets), or whenever
+// geometry does not match.
+export function shouldClearMaskOnT1cLoad({
+  hadT1c,
+  hasMask,
+  clearMask = false,
+  t1cDescription,
+  maskDescription,
+}) {
+  if (!hasMask) return false;
+  if (clearMask || hadT1c) return true;
+  return !geometryMatches(t1cDescription, maskDescription);
+}
+
+export function maskLabelOptions(labels) {
+  if (!Array.isArray(labels) || labels.length < 2) return [];
+  const options = [{ value: "", label: "Choose labels to include…" }];
+  if (labels.includes(1) && labels.includes(3)) {
+    options.push({ value: "1,3", label: "BraTS tumour core (labels 1 + 3)" });
+  } else if (labels.includes(1) && labels.includes(4)) {
+    options.push({ value: "1,4", label: "BraTS tumour core (labels 1 + 4)" });
+  }
+  const summary = labels.length <= 12
+    ? labels.join(", ")
+    : `${labels.length} labels: ${labels[0]}..${labels[labels.length - 1]}`;
+  options.push({ value: "all", label: `All non-zero labels (${summary})` });
+  if (labels.length <= 32) {
+    for (const label of labels) {
+      options.push({ value: String(label), label: `Label ${label} only` });
+    }
+  }
+  return options;
+}
+
+export function parseMaskLabelsChoice(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const raw = Array.isArray(value) ? value.map((item) => String(item)).join(",") : String(value);
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.toLowerCase() === "all") return "all";
+  const parts = trimmed.split(",");
+  const labels = [];
+  for (const part of parts) {
+    const token = part.trim();
+    if (!/^\d+$/.test(token)) {
+      throw new Error(`Invalid mask label "${token || part}": expected "all" or comma-separated positive integers.`);
+    }
+    const n = Number(token);
+    if (!Number.isSafeInteger(n) || n <= 0) {
+      throw new Error(`Invalid mask label "${token}": expected a positive integer.`);
+    }
+    labels.push(n);
+  }
+  return [...new Set(labels)];
 }

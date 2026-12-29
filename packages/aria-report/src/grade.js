@@ -6,6 +6,9 @@
 export const RESEARCH_NOTICE =
   'Research use only. Not a medical device. Automated candidates require expert radiologist review; do not use for clinical diagnosis or treatment decisions.';
 
+export const ARIA_E_DETECTION_LIMIT_NOTE =
+  'Automated longitudinal FLAIR change detection can miss subtle (<35% intensity increase), small (<12 mm), or thin cortical/sulcal lesions, especially on thick-slice or high-noise scans; confirm absence visually.';
+
 export const GRADE_RANK = Object.freeze({
   not_assessed: -1,
   none: 0,
@@ -192,6 +195,7 @@ export function gradeAriaE({
   }
 
   if (count === 0) {
+    notes.push(ARIA_E_DETECTION_LIMIT_NOTE);
     return {
       grade: 'none',
       label: GRADE_LABELS.none,

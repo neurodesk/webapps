@@ -12,7 +12,7 @@
         <div class="nd-section-content">
           <div id="exampleControl"></div>
           <div class="nd-field">
-            <label for="framesInput">TIFF label frames in filename order</label>
+            <label for="framesInput">TIFF label stack or 2+ label frames</label>
             <div id="framesSlot"></div>
             <p class="nd-file-info" id="framesFiles" hidden></p>
           </div>
@@ -85,7 +85,7 @@
       <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
     </footer>
 
-    <template id="aboutContent"><p>Use one 2D integer label TIFF per time point. Frames sort numerically by name. Links use nearest centroids and a maximum step. Splits are candidate divisions for review, not verified lineage. Research use only.</p></template>
+    <template id="aboutContent"><p>Use one multi-page integer label TIFF stack or 2+ single-frame 2D label TIFFs. Multi-file frames sort numerically by name and adjust speeds across missing frame numbers. Links use nearest centroids and a maximum step. Splits are candidate divisions for review, not verified lineage. Research use only.</p></template>
     <template id="privacyContent"><p>Files stay in this browser. Examples download public research data.</p></template>
 
     <script type="module" src="/src/main.js"></script>

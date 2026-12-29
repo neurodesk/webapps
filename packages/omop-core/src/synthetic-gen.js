@@ -656,6 +656,17 @@ export function runSyntheticGen(bundle, params = {}) {
     }
   };
 
+  const maxDomEvents = Math.max(40, Math.min(250, Math.floor(60000 / Math.max(1, targetN))));
+  const maxAuxEvents = Math.max(30, Math.min(200, Math.floor(45000 / Math.max(1, targetN))));
+  const capStats = {
+    visit_occurrence: { cap: maxDomEvents, cappedPatients: 0, droppedEvents: 0 },
+    condition_occurrence: { cap: maxDomEvents, cappedPatients: 0, droppedEvents: 0 },
+    drug_exposure: { cap: maxDomEvents, cappedPatients: 0, droppedEvents: 0 },
+    procedure_occurrence: { cap: maxAuxEvents, cappedPatients: 0, droppedEvents: 0 },
+    measurement: { cap: maxAuxEvents, cappedPatients: 0, droppedEvents: 0 },
+  };
+  let anyCappedPatients = 0;
+
   for (let s = 1; s <= targetN; s += 1) {
     // Draw correlated Gaussian vector + independent privacy perturbation
     const g = new Float64Array(featDim);
@@ -713,23 +724,33 @@ export function runSyntheticGen(bundle, params = {}) {
     }
 
     const stratum = ageStratumKey(effectiveStartAge);
-    const maxDomEvents = Math.max(40, Math.min(250, Math.floor(60000 / Math.max(1, targetN))));
-    const maxAuxEvents = Math.max(30, Math.min(200, Math.floor(45000 / Math.max(1, targetN))));
+    let patientCapped = false;
+    const applyDomainCap = (tableKey, rawCount) => {
+      const info = capStats[tableKey];
+      if (rawCount > info.cap) {
+        info.cappedPatients += 1;
+        info.droppedEvents += rawCount - info.cap;
+        patientCapped = true;
+        return info.cap;
+      }
+      return rawCount;
+    };
     const nVisits = domainModels.visits.globalWeighted.length
-      ? Math.min(maxDomEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(visitsTable, u[3])))))
+      ? applyDomainCap('visit_occurrence', Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(visitsTable, u[3])))))
       : 0;
     const nConds = domainModels.conds.globalWeighted.length
-      ? Math.min(maxDomEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(condsTable, u[4])))))
+      ? applyDomainCap('condition_occurrence', Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(condsTable, u[4])))))
       : 0;
     const nDrugs = domainModels.drugs.globalWeighted.length
-      ? Math.min(maxDomEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(drugsTable, u[5])))))
+      ? applyDomainCap('drug_exposure', Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(drugsTable, u[5])))))
       : 0;
     const nProcs = domainModels.procs.globalWeighted.length
-      ? Math.min(maxAuxEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(procsTable, u[6])))))
+      ? applyDomainCap('procedure_occurrence', Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(procsTable, u[6])))))
       : 0;
     const nMeas = domainModels.meas.globalWeighted.length
-      ? Math.min(maxAuxEvents, Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(measTable, rng())))))
+      ? applyDomainCap('measurement', Math.max(0, Math.round(Math.expm1(sampleFromQuantileTable(measTable, rng())))))
       : 0;
+    if (patientCapped) anyCappedPatients += 1;
 
     // Sample condition concepts solely from the k-filtered stratum distribution (never querying individual reference rows)
     const condWeights = domainModels.conds.strataWeighted[stratum];
@@ -1065,6 +1086,19 @@ export function runSyntheticGen(bundle, params = {}) {
     ]);
   }
 
+  const cappedEntries = Object.entries(capStats).filter(([, info]) => info.cappedPatients > 0);
+  const capSummaryParts = cappedEntries.map(
+    ([tbl, info]) => `${tbl} <=${info.cap}/person (${info.cappedPatients}/${targetN} persons, ${info.droppedEvents.toLocaleString('en-US')} events truncated)`,
+  );
+  const capWarning = cappedEntries.length
+    ? `Warning: Browser row-budget caps (${maxDomEvents} visits/conditions/drugs and ${maxAuxEvents} procedures/measurements per person at Target persons = ${targetN}) truncated events for ${anyCappedPatients} of ${targetN} synthetic persons (${capSummaryParts.join('; ')}). Lower "Target persons" to raise per-person limits.`
+    : null;
+  const formatCapNote = (tbl, baseNote) => {
+    const info = capStats[tbl];
+    if (!info || info.cappedPatients === 0) return baseNote;
+    return `${baseNote}; Warning: capped at ${info.cap}/person (${info.cappedPatients}/${targetN} persons, ${info.droppedEvents.toLocaleString('en-US')} events truncated)`;
+  };
+
   // Build synthetic OMOP CDM v5.4 / v5.5 ZIP archive
   const todayIso = new Date().toISOString().slice(0, 10);
   const cdmSrcCols = [
@@ -1084,7 +1118,7 @@ export function runSyntheticGen(bundle, params = {}) {
     `Synthetic OMOP CDM v${targetCdmVersion} (Copula, noise=${privacyNoiseKey})`,
     'SYN_OMOP',
     'SciGet Browser Synthetic Generator',
-    `Browser-synthesized cohort (N=${targetN}, seed=${seed}, minCellCount=${minCellCount})`,
+    `Browser-synthesized cohort (N=${targetN}, seed=${seed}, minCellCount=${minCellCount})${cappedEntries.length ? `; Warning: per-person event caps applied (${capSummaryParts.join('; ')})` : ''}`,
     '',
     'https://omopapps.sciget.org/omop-synthetic-gen/',
     todayIso,
@@ -1181,11 +1215,11 @@ export function runSyntheticGen(bundle, params = {}) {
   const tableSummaries = [
     ['person', targetN, String(refN), 'Safe Harbor age ≤ 89 through obs end; Gaussian copula joint marginals'],
     ['observation_period', obsRows.length, obsRefDisplay, 'Unioned duration quantiles; safe boundary years'],
-    ['visit_occurrence', visitRows.length, suppressSmallCell(tables.visit_occurrence?.rows?.length ?? 0, minCellCount), `Retained ${retainedDistinctConcepts.visit_occurrence} safe concept(s) (>= ${minCellCount} ref persons)`],
-    ['condition_occurrence', condRows.length, suppressSmallCell(tables.condition_occurrence?.rows?.length ?? 0, minCellCount), `Retained ${retainedDistinctConcepts.condition_occurrence} safe concept(s); k≥${minCellCount} filtered`],
-    ['drug_exposure', drugRows.length, suppressSmallCell(tables.drug_exposure?.rows?.length ?? 0, minCellCount), `Retained ${retainedDistinctConcepts.drug_exposure} safe concept(s)`],
-    ['procedure_occurrence', procRows.length, suppressSmallCell(tables.procedure_occurrence?.rows?.length ?? 0, minCellCount), `Retained ${retainedDistinctConcepts.procedure_occurrence} safe concept(s)`],
-    ['measurement', measRows.length, suppressSmallCell(tables.measurement?.rows?.length ?? 0, minCellCount), `Retained ${retainedDistinctConcepts.measurement} safe concept(s); IQR-bounded numeric values`],
+    ['visit_occurrence', visitRows.length, suppressSmallCell(tables.visit_occurrence?.rows?.length ?? 0, minCellCount), formatCapNote('visit_occurrence', `Retained ${retainedDistinctConcepts.visit_occurrence} safe concept(s) (>= ${minCellCount} ref persons)`)],
+    ['condition_occurrence', condRows.length, suppressSmallCell(tables.condition_occurrence?.rows?.length ?? 0, minCellCount), formatCapNote('condition_occurrence', `Retained ${retainedDistinctConcepts.condition_occurrence} safe concept(s); k≥${minCellCount} filtered`)],
+    ['drug_exposure', drugRows.length, suppressSmallCell(tables.drug_exposure?.rows?.length ?? 0, minCellCount), formatCapNote('drug_exposure', `Retained ${retainedDistinctConcepts.drug_exposure} safe concept(s)`)],
+    ['procedure_occurrence', procRows.length, suppressSmallCell(tables.procedure_occurrence?.rows?.length ?? 0, minCellCount), formatCapNote('procedure_occurrence', `Retained ${retainedDistinctConcepts.procedure_occurrence} safe concept(s)`)],
+    ['measurement', measRows.length, suppressSmallCell(tables.measurement?.rows?.length ?? 0, minCellCount), formatCapNote('measurement', `Retained ${retainedDistinctConcepts.measurement} safe concept(s); IQR-bounded numeric values`)],
     ['death', deathRows.length, canSynthesizeDeaths ? String(refDeathCount) : (refDeathCount === 0 ? '0' : '[suppressed]'), canSynthesizeDeaths ? 'Synthesized at obs_end_date (0 post-death events)' : 'Omitted (0 or < minCellCount reference deaths)'],
     ['concept', conceptRows.length, suppressSmallCell(tables.concept?.rows?.length ?? 0, minCellCount), 'Strictly limited to retained safe synthetic concepts'],
   ];
@@ -1220,6 +1254,7 @@ export function runSyntheticGen(bundle, params = {}) {
     privacyNoise: privacyNoiseKey,
     minCellCount,
     seed,
+    ...(capWarning ? { eventCaps: { maxDomEvents, maxAuxEvents, anyCappedPatients, byTable: capStats }, warnings: [capWarning] } : {}),
     tokens: vocabEntries,
   };
 
@@ -1234,6 +1269,7 @@ export function runSyntheticGen(bundle, params = {}) {
     tokenVocabJson: `${JSON.stringify(vocabPayload, null, 2)}\n`,
     stats: {
       'Synthetic Persons': `${targetN} (v${targetCdmVersion})`,
+      ...(capWarning ? { 'Event Cap Warning': `${cappedEntries.length} table(s) capped (${anyCappedPatients}/${targetN} persons; max ${maxDomEvents}/${maxAuxEvents}/person)` } : {}),
       'Synthetic Clinical Rows': totalSynRows.toLocaleString('en-US'),
       'Privacy Noise / Floor': `${privacyNoiseKey} (σ=${noiseSigma}) · k≥${minCellCount}`,
       'MEDS Token Vocab': vocabEntries.length,
@@ -1255,6 +1291,8 @@ export function runSyntheticGen(bundle, params = {}) {
       p90TokensPerPatient: Number(p90SeqLen.toFixed(1)),
       retainedConcepts: retainedDistinctConcepts,
       omopArchiveFiles: Object.keys(zipEntries).length,
+      eventCaps: { maxDomEvents, maxAuxEvents, anyCappedPatients, byTable: capStats },
+      warnings: capWarning ? [capWarning] : [],
     },
     plot: chartItems.length
       ? {
@@ -1264,6 +1302,6 @@ export function runSyntheticGen(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Synthesized ${targetN} OMOP CDM v${targetCdmVersion} patients (${totalSynRows.toLocaleString('en-US')} total rows) via 7D regularized Gaussian copula (noise=${privacyNoiseKey}, σ=${noiseSigma}, seed=${seed}) and tokenized into ${totalTokensEmitted.toLocaleString('en-US')} MEDS/ETHOS clinical event tokens (${vocabEntries.length} unique tokens, median ${Math.round(medianSeqLen)} tokens/patient). Rare reference concepts (<${minCellCount} patients) and raw identifiers were strictly excluded; open the exported ZIP in Synthetic OMOP Evaluator to verify fidelity and privacy.`,
+    note: `${capWarning ? `${capWarning} ` : ''}Synthesized ${targetN} OMOP CDM v${targetCdmVersion} patients (${totalSynRows.toLocaleString('en-US')} total rows) via 7D regularized Gaussian copula (noise=${privacyNoiseKey}, σ=${noiseSigma}, seed=${seed}) and tokenized into ${totalTokensEmitted.toLocaleString('en-US')} MEDS/ETHOS clinical event tokens (${vocabEntries.length} unique tokens, median ${Math.round(medianSeqLen)} tokens/patient). Rare reference concepts (<${minCellCount} patients) and raw identifiers were strictly excluded; open the exported ZIP in Synthetic OMOP Evaluator to verify fidelity and privacy.`,
   };
 }

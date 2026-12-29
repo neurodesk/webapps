@@ -176,3 +176,39 @@ export function readSettings(raw = {}) {
     landmarksT2Overrides,
   };
 }
+
+export function mirrorLandmarksHorizontal(map, width) {
+  const out = {};
+  for (const id of LANDMARK_IDS) {
+    const pt = map?.[id];
+    if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+      out[id] = { x: width - 1 - pt.x, y: pt.y };
+    }
+  }
+  return out;
+}
+
+/**
+ * Compute landmarks and placed-landmark set when initializing or resetting a slot.
+ * If resetting after a horizontal flip, preset coordinates are mirrored to match
+ * the flipped raster and marked NOT placed so the user reviews them.
+ */
+export function resolveSlotLandmarksState({
+  presetLandmarks = null,
+  width,
+  height,
+  flippedHorizontal = false,
+  fromReset = false,
+}) {
+  if (presetLandmarks) {
+    const base = cloneLandmarks(presetLandmarks);
+    return {
+      landmarks: flippedHorizontal ? mirrorLandmarksHorizontal(base, width) : base,
+      placedIds: fromReset && flippedHorizontal ? new Set() : new Set(LANDMARK_IDS),
+    };
+  }
+  return {
+    landmarks: defaultLandmarksForSize(width, height),
+    placedIds: new Set(),
+  };
+}

@@ -47,7 +47,11 @@ fn parse() -> HashMap<String, Vec<String>> {
 }
 
 fn f(m: &HashMap<String, Vec<String>>, k: &str, i: usize, d: f64) -> f64 {
-    m.get(k).and_then(|v| v.get(i)).map(|s| s.parse().unwrap()).unwrap_or(d)
+    let Some(values) = m.get(k) else { return d };
+    values.get(i).and_then(|s| s.parse().ok()).unwrap_or_else(|| {
+        eprintln!("Supply a numeric value for --{k} (argument {}).", i + 1);
+        exit(2);
+    })
 }
 fn path<'a>(m: &'a HashMap<String, Vec<String>>, k: &str) -> Option<&'a String> {
     m.get(k).and_then(|v| v.first())
@@ -150,7 +154,10 @@ fn main() {
     } else {
         eprintln!("need --sa2rage or --b1-map");
         usage();
-    };
+    }.unwrap_or_else(|message| {
+        eprintln!("{message}");
+        exit(1);
+    });
 
     save(out, "T1map.nii.gz", &out_data.t1_corr, &uni_v.affine);
     save(out, "B1map.nii.gz", &out_data.b1, &uni_v.affine);

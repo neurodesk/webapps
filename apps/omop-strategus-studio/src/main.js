@@ -27,7 +27,7 @@ mountOmopWorkspace({
   extraArtifacts: ({ result, stem }) => ({
     strategusJson: {
       description: 'Governed OHDSI Strategus AnalysisSpecification (JSON)',
-      file: new File([result.strategusJson], `${stem}_governed_strategus.json`, { type: 'application/json' }),
+      file: new File([result.strategusJson], result.specFilename ?? `${stem}_governed_strategus.json`, { type: 'application/json' }),
       handoffFile: null,
       viewable: false,
     },

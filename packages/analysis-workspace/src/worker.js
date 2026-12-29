@@ -1,7 +1,12 @@
 import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 import { csv } from "./tables.js";
+import {
+  hasUnspecifiedSpatialUnits,
+  stripUnitlessWarningFileNames,
+  volumeWarnings,
+} from "./volume.js";
 
-export async function processFiles(app, contract, analyze, inputs, settings) {
+export async function processFiles(app, contract, analyze, inputs, settings, meta = {}) {
   const operation = contract.operations.analyze;
   for (const [role, spec] of Object.entries(operation.inputs)) {
     const files = inputs[role] ?? [];
@@ -32,28 +37,55 @@ export async function processFiles(app, contract, analyze, inputs, settings) {
   }
   // Preserve input identity and ordering without writing filenames into the run record.
   const sources = {};
+  const unitlessFiles = [];
   for (const [role, group] of Object.entries(inputs)) {
     sources[role] = [];
     for (const file of group) {
-      sources[role].push({ bytes: file.size, sha256: await sha256(await file.arrayBuffer()) });
+      const buffer = await file.arrayBuffer();
+      sources[role].push({ bytes: file.size, sha256: await sha256(buffer) });
+      if (await hasUnspecifiedSpatialUnits(buffer)) {
+        unitlessFiles.push({ assumedUnitsMm: true, fileName: file.name || "" });
+      }
     }
   }
+  if (meta?.userOrderedRoles?.length) {
+    Object.defineProperty(inputs, "userOrderedRoles", {
+      value: meta.userOrderedRoles,
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  const analysis = await analyze(inputs, parameters);
   const {
     tables,
     images = {},
     files = {},
-    note = "",
+    note: rawNote = "",
     plot,
     details = {},
-  } = await analyze(inputs, parameters);
+  } = analysis;
+  const pageUnitWarnings = volumeWarnings(unitlessFiles, { includeFileNames: true });
+  const recordUnitWarnings = volumeWarnings(unitlessFiles, { includeFileNames: false });
+  const extraPageWarnings = pageUnitWarnings.filter((w) => !rawNote.includes("xyzt_units=0"));
+  const note = extraPageWarnings.length ? [rawNote, ...extraPageWarnings].filter(Boolean).join(" ") : rawNote;
+  const existingWarnings = Array.isArray(details.warnings) ? details.warnings : [];
+  const sanitizedExistingWarnings = existingWarnings.map(stripUnitlessWarningFileNames);
+  const addedRecordWarnings = recordUnitWarnings.filter(
+    (w) => !sanitizedExistingWarnings.some((e) => String(e).includes("xyzt_units=0"))
+  );
+  const provenanceWarnings =
+    addedRecordWarnings.length || existingWarnings.length
+      ? [...sanitizedExistingWarnings, ...addedRecordWarnings]
+      : null;
+  const provenanceDetails = provenanceWarnings ? { ...details, warnings: provenanceWarnings } : details;
   const provenance = {
     app: app.id,
     version: app.version,
     method: operation.description,
     sources,
     parameters,
-    note,
-    ...details,
+    note: stripUnitlessWarningFileNames(note),
+    ...provenanceDetails,
   };
   const results = {};
   function add(role, title, payload, ext, extra = {}) {
@@ -75,7 +107,7 @@ export async function processFiles(app, contract, analyze, inputs, settings) {
 export function analysisWorker(app, contract, analyze) {
   self.onmessage = async ({ data }) => {
     try {
-      const result = await processFiles(app, contract, analyze, data.inputs, data.parameters);
+      const result = await processFiles(app, contract, analyze, data.inputs, data.parameters, data.meta);
       const buffers = new Set(
         Object.values(result.results)
           .flatMap((r) => [r.preview?.data.buffer, r.preview?.background?.buffer])

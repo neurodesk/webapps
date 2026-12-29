@@ -146,6 +146,24 @@ export const WHOLEBODY_BONE_NAMES = new Map([
 
 export const WHOLEBODY_BONE_VALUES = new Set(WHOLEBODY_BONE_NAMES.keys());
 
+const V0_BONE_NAMES = {
+  "musclemap-leg-v0.0": new Map([
+    [11, "Tibia (L)"],
+    [12, "Tibia (R)"],
+    [13, "Fibula (L)"],
+    [14, "Fibula (R)"],
+  ]),
+  "musclemap-forearm-v0.0": new Map([
+    [2, "Radius"],
+    [3, "Ulna"],
+  ]),
+};
+
+/** Bone names by label value. Uploaded maps that mix known and custom labels may hold whole-body bones. */
+export function boneNames(labelSpaceId) {
+  return V0_BONE_NAMES[labelSpaceId] ?? WHOLEBODY_BONE_NAMES;
+}
+
 export const LEG_V0_MUSCLES = [
   { code: "ANT", name: "Anterior Compartment", defaultTracks: 1000, color: [0, 187, 249], values: [1, 2] },
   { code: "DP", name: "Deep Posterior Compartment", defaultTracks: 1000, color: [69, 123, 157], values: [3, 4] },
@@ -254,7 +272,7 @@ function pushBilateralRois(rois, def, values, counts, minVoxels, source) {
   }
 }
 
-function detectLabelSpace(counts) {
+function detectLabelSpaceFromCounts(counts) {
   let knownMuscle = 0;
   let knownBone = 0;
   let total = 0;
@@ -274,6 +292,17 @@ function detectLabelSpace(counts) {
     return "musclemap-wholebody-v1.4";
   }
   return "custom";
+}
+
+export function detectLabelSpace(labelMapVolume, labelScheme = "auto") {
+  if (!labelMapVolume?.data || labelScheme !== "auto") return "custom";
+  const counts = new Map();
+  const data = labelMapVolume.data;
+  for (let i = 0; i < data.length; i++) {
+    const v = Math.round(data[i]);
+    if (v > 0) counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  return detectLabelSpaceFromCounts(counts);
 }
 
 /**
@@ -299,7 +328,7 @@ export function inferAnatomicalRegion({
       if (region === "thigh" || region === "pelvis") thighPelvis++;
       else if (region === "leg") leg++;
     }
-    if (detectLabelSpace(sampledCounts) === "musclemap-wholebody-v1.4") {
+    if (detectLabelSpaceFromCounts(sampledCounts) === "musclemap-wholebody-v1.4") {
       if (thighPelvis > 0 && thighPelvis >= leg) return "thigh";
       if (leg > 0 && leg > thighPelvis) return "leg";
     }
@@ -363,7 +392,7 @@ export function extractMuscleRois({
   }
   if (counts.size === 0) return [];
 
-  const detectedSpace = labelSpaceId ?? (labelScheme === "auto" ? detectLabelSpace(counts) : "custom");
+  const detectedSpace = labelSpaceId ?? (labelScheme === "auto" ? detectLabelSpaceFromCounts(counts) : "custom");
 
   if (detectedSpace === "musclemap-wholebody-v1.4") {
     const rois = [];
@@ -477,8 +506,10 @@ export function buildRoiDisplayColormap(rois = []) {
  * Build a NiiVue 1.0 drawing/overlay label colormap covering every remapped uint8
  * edit label 1..K (up to 254) so indices >= 7 are vivid and opaque during MaskEditor
  * sessions instead of transparent under NiiVue's default 7-color drawing palette.
+ * Labels of an earlier edit (`keptLabels`: original value -> { color }) keep their colour, because
+ * custom ROIs are coloured by position and move up when one before them is erased.
  */
-export function buildEditableLabelColormap(editToOrig, rois = [], editLabelNames = {}) {
+export function buildEditableLabelColormap(editToOrig, rois = [], editLabelNames = {}, keptLabels = new Map()) {
   const roiByOrig = new Map();
   for (const roi of rois ?? []) {
     for (const lv of roi.labelValues ?? []) roiByOrig.set(lv, roi);
@@ -498,9 +529,8 @@ export function buildEditableLabelColormap(editToOrig, rois = [], editLabelNames
   for (let editId = 1; editId <= maxEditId; editId++) {
     const orig = editToOrig.get(editId);
     const roi = orig !== undefined ? roiByOrig.get(orig) : null;
-    const rgb = Array.isArray(roi?.color) && roi.color.length >= 3
-      ? roi.color
-      : distinctColor(editId - 1);
+    const color = keptLabels.get(orig)?.color ?? roi?.color;
+    const rgb = Array.isArray(color) && color.length >= 3 ? color : distinctColor(editId - 1);
     R.push(rgb[0]);
     G.push(rgb[1]);
     B.push(rgb[2]);

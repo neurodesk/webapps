@@ -6,10 +6,11 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
-use compute_server::config::{RunnerKind, ServeConfig, TlsMode};
+use compute_server::config::{RunnerKind, ServeConfig, StartupWarning, TlsMode};
 use compute_server::gpu::{Gpu, GpuInfo, GpuState};
 use compute_server::profiles::Profiles;
 use compute_server::roots::DataRoot;
+use compute_server::runner::apptainer::{self, Start};
 use compute_server::runner::slurm::{probe, SlurmConfig, SlurmSettings, SlurmTimings};
 use compute_server::{
     detect, doctor, instance, server, tls, tools, www, NESVOR_DOCKER_IMAGE, NESVOR_SIMG_NAME,
@@ -30,7 +31,7 @@ struct Cli {
 enum Command {
     /// Start the server (the default when no subcommand is given).
     Serve(ServeArgs),
-    /// Check the host and report which tools can run here; print the URLs and token.
+    /// Check the host and report which tools can run here; print the URLs.
     ///
     /// Exits with 0 when at least one tool is ready and with 1 when none is,
     /// when no runner is usable, or when serve would refuse these flags.
@@ -196,7 +197,7 @@ struct CryoEmArgs {
     #[arg(long)]
     data_dir: Option<PathBuf>,
     /// Loopback port the server listens on (another user of this host needs another).
-    #[arg(long, default_value_t = 8765)]
+    #[arg(long, default_value_t = 8765, value_parser = clap::value_parser!(u16).range(1..))]
     port: u16,
     /// Partition of the GPU steps (default: the first partition with GPUs).
     #[arg(long)]
@@ -210,6 +211,9 @@ struct CryoEmArgs {
     /// Read-only data root for your own movies, id=/path (repeatable).
     #[arg(long = "data-root")]
     data_root: Vec<String>,
+    /// Additional origin allowed by CORS (repeatable), e.g. https://microscopyapps.sciget.org.
+    #[arg(long = "allow-origin")]
+    allow_origin: Vec<String>,
     /// Start without the compute-node check that runs after slurm.json changes.
     #[arg(long)]
     skip_check: bool,
@@ -260,14 +264,17 @@ struct CheckSlurmArgs {
     timeout: String,
 }
 
+const DEFAULT_LISTEN_HTTPS: &str = "0.0.0.0:8765";
+const DEFAULT_LISTEN_INSECURE: &str = "127.0.0.1:8765";
+
 /// Flags of `serve` (also accepted by `doctor` and `pull`).
 #[derive(Debug, Clone, Args)]
 struct ServeArgs {
-    /// Socket address to listen on.
-    #[arg(long, default_value = "0.0.0.0:8765")]
-    listen: String,
+    /// Socket address to listen on (default: 0.0.0.0:8765 with HTTPS, 127.0.0.1:8765 with --insecure-http).
+    #[arg(long)]
+    listen: Option<String>,
     /// Pairing code (default: read or generate <data-dir>/token).
-    #[arg(long, env = "NEURODESK_COMPUTE_TOKEN")]
+    #[arg(long, env = "NEURODESK_COMPUTE_TOKEN", hide_env_values = true)]
     token: Option<String>,
     /// Directory for jobs, token and TLS material (default: platform data dir).
     #[arg(long)]
@@ -290,6 +297,9 @@ struct ServeArgs {
     /// Additional origin allowed by CORS (repeatable).
     #[arg(long = "allow-origin")]
     allow_origin: Vec<String>,
+    /// Additional host name accepted without HTTPS (repeatable, bare host name only).
+    #[arg(long = "allow-host", value_parser = compute_server::cors::parse_allow_host)]
+    allow_host: Vec<String>,
     /// Admit only explicit `--allow-origin` entries and the server's own origin (blocks built-in public/loopback origins).
     #[arg(long)]
     strict_origins: bool,
@@ -299,7 +309,7 @@ struct ServeArgs {
     /// Site private key (PEM); requires --tls-cert.
     #[arg(long, requires = "tls_cert")]
     tls_key: Option<PathBuf>,
-    /// Serve plain HTTP instead of TLS.
+    /// Serve plain HTTP instead of TLS (loopback only; defaults --listen to 127.0.0.1:8765).
     #[arg(long, conflicts_with = "tls_cert")]
     insecure_http: bool,
     /// Directory of static files served at / (default: www beside the executable).
@@ -326,6 +336,16 @@ struct ServeArgs {
     /// Opt-in PACS gateway configuration (JSON): private nodes, limits, audit and cleanup policies.
     #[arg(long)]
     pacs_config: Option<PathBuf>,
+}
+
+impl ServeArgs {
+    fn listen(&self) -> &str {
+        match self.listen.as_deref() {
+            Some(addr) => addr,
+            None if self.insecure_http => DEFAULT_LISTEN_INSECURE,
+            None => DEFAULT_LISTEN_HTTPS,
+        }
+    }
 }
 
 #[tokio::main]
@@ -494,48 +514,92 @@ fn load_or_create_token(data_dir: &std::path::Path) -> Result<String, String> {
     Ok(token)
 }
 
+/// Prepares `<data-dir>` and its pairing code after settings are validated.
+/// Shared by `serve` and `doctor` so both catch an unusable data folder or a
+/// readable-by-others token file in the same way.
+fn prepare_data_dir(config: &mut ServeConfig) -> Result<(), String> {
+    std::fs::create_dir_all(&config.data_dir)
+        .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
+    if config.token.is_empty() {
+        config.token = load_or_create_token(&config.data_dir)?;
+        if config.single_owner {
+            require_private(&config.data_dir.join("token"))?;
+        }
+    }
+    Ok(())
+}
+
 /// Runner selection and image defaults shared by all subcommands.
 struct Resolved {
     config: ServeConfig,
     self_signed: bool,
 }
 
-async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, String> {
+/// Why resolving command-line arguments failed.
+enum ResolveError {
+    /// Auto-detection found no runner on this host.
+    NoRunner(String),
+    /// A flag, path or configuration value is invalid or unusable.
+    Settings(String),
+}
+
+impl ResolveError {
+    fn into_message(self) -> String {
+        match self {
+            ResolveError::NoRunner(message) | ResolveError::Settings(message) => message,
+        }
+    }
+}
+
+async fn resolve(args: &ServeArgs) -> Result<Resolved, ResolveError> {
     let data_dir = args.data_dir.clone().unwrap_or_else(default_data_dir);
-    std::fs::create_dir_all(&data_dir)
-        .map_err(|error| format!("cannot create {}: {error}", data_dir.display()))?;
     if args.single_owner && token_on_command_line(std::env::args_os()) {
-        return Err(
+        return Err(ResolveError::Settings(
             "--single-owner refuses --token on the command line, where other users can read it; use <data-dir>/token (mode 0600) or NEURODESK_COMPUTE_TOKEN"
                 .to_string(),
-        );
+        ));
     }
-    let token = match &args.token {
-        Some(token) if !token.is_empty() => token.clone(),
-        _ => {
-            let token = load_or_create_token(&data_dir)?;
-            if args.single_owner {
-                require_private(&data_dir.join("token"))?;
-            }
-            token
-        }
-    };
+    let token = args
+        .token
+        .as_deref()
+        .filter(|token| !token.is_empty())
+        .unwrap_or_default()
+        .to_string();
     let runner = match &args.runner {
         Some(value) => RunnerKind::parse(value).ok_or_else(|| {
-            format!("unknown runner '{value}' (docker, apptainer, native, simulate, slurm)")
+            ResolveError::Settings(format!(
+                "unknown runner '{value}' (docker, apptainer, native, simulate, slurm)"
+            ))
         })?,
         None => detect::auto_detect().await.ok_or_else(|| {
-            "no runner found: install docker, apptainer or nesvor, or pass --runner simulate"
-                .to_string()
+            ResolveError::NoRunner(
+                "no runner found: install docker, apptainer or nesvor, or pass --runner simulate"
+                    .to_string(),
+            )
         })?,
+    };
+    let apptainer_unpack_bytes = if runner == RunnerKind::Apptainer {
+        std::env::var_os(apptainer::UNPACK_BYTES_ENV)
+            .map(|value| {
+                value.to_string_lossy().parse().map_err(|_| {
+                    ResolveError::Settings(format!(
+                        "{} must be a positive whole number of bytes",
+                        apptainer::UNPACK_BYTES_ENV
+                    ))
+                })
+            })
+            .transpose()?
+    } else {
+        None
     };
     let image = match (&args.image, runner) {
         (Some(image), _) => image.clone(),
         (None, RunnerKind::Apptainer) => data_dir.join(NESVOR_SIMG_NAME).display().to_string(),
         (None, _) => NESVOR_DOCKER_IMAGE.to_string(),
     };
-    let retain = humantime::parse_duration(&args.retain)
-        .map_err(|error| format!("invalid --retain '{}': {error}", args.retain))?;
+    let retain = humantime::parse_duration(&args.retain).map_err(|error| {
+        ResolveError::Settings(format!("invalid --retain '{}': {error}", args.retain))
+    })?;
     let gpu = if matches!(runner, RunnerKind::Simulate | RunnerKind::Slurm) || args.cpu {
         Gpu::default()
     } else {
@@ -552,12 +616,14 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
         .data_root
         .iter()
         .map(|argument| DataRoot::parse(argument))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ResolveError::Settings)?;
     let slurm_config = args
         .slurm_config
         .as_deref()
         .map(SlurmConfig::load)
-        .transpose()?;
+        .transpose()
+        .map_err(ResolveError::Settings)?;
     let profiles = slurm_config
         .as_ref()
         .map(|config| config.profiles.clone())
@@ -565,9 +631,10 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
     let slurm = match (runner, slurm_config) {
         (RunnerKind::Slurm, Some(config)) => Some(SlurmSettings {
             config,
+            config_path: args.slurm_config.clone(),
             timings: SlurmTimings::default(),
             path: None,
-            user: current_user().await?,
+            user: current_user().await.map_err(ResolveError::Settings)?,
         }),
         _ => None,
     };
@@ -580,22 +647,6 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
             cert: cert.clone(),
             key: key.clone(),
         }
-    } else if need_listener {
-        self_signed = true;
-        let mut dns_names = vec!["localhost".to_string()];
-        if let Some(hostname) = detect::hostname() {
-            dns_names.push(hostname);
-        }
-        let ips: Vec<IpAddr> = detect::local_ipv4_addresses()
-            .into_iter()
-            .map(IpAddr::V4)
-            .collect();
-        let files = tls::load_or_create_self_signed(&data_dir, &dns_names, &ips)
-            .map_err(|error| format!("cannot create self-signed certificate: {error}"))?;
-        TlsMode::Site {
-            cert: files.cert,
-            key: files.key,
-        }
     } else {
         self_signed = true;
         TlsMode::SelfSigned
@@ -604,22 +655,25 @@ async fn resolve(args: &ServeArgs, need_listener: bool) -> Result<Resolved, Stri
     let pacs = match &args.pacs_config {
         Some(path) => Some(
             compute_server::pacs::config::PacsConfig::load(path)
-                .map_err(|error| format!("{}: {error}", path.display()))?,
+                .map_err(|error| ResolveError::Settings(format!("{}: {error}", path.display())))?,
         ),
         None => None,
     };
 
     Ok(Resolved {
         config: ServeConfig {
-            listen: args.listen.clone(),
+            listen: args.listen().to_string(),
             token,
             data_dir,
             runner,
+            startup_warning: None,
+            apptainer_unpack_bytes,
             image,
             cpu: args.cpu,
             parallel: args.parallel.max(1),
             retain,
             allow_origins: args.allow_origin.clone(),
+            allow_hosts: args.allow_host.clone(),
             strict_origins: args.strict_origins,
             tls: tls_mode,
             www,
@@ -655,17 +709,96 @@ async fn current_user() -> Result<String, String> {
     }
 }
 
-fn listening_urls(config: &ServeConfig, port: u16) -> Vec<String> {
+fn listening_urls(config: &ServeConfig, bound: std::net::SocketAddr) -> Vec<String> {
     let scheme = config.scheme();
-    let bound: Option<std::net::SocketAddr> = config.listen.parse().ok();
-    match bound {
-        Some(addr) if !addr.ip().is_unspecified() => {
-            vec![format!("{scheme}://{}:{port}", addr.ip())]
-        }
-        _ => detect::local_ipv4_addresses()
+    let port = bound.port();
+    if !bound.ip().is_unspecified() {
+        vec![format!("{scheme}://{bound}")]
+    } else if config.tls == TlsMode::Insecure {
+        vec![format!("{scheme}://127.0.0.1:{port}")]
+    } else {
+        detect::local_ipv4_addresses()
             .into_iter()
             .map(|ip| format!("{scheme}://{ip}:{port}"))
-            .collect(),
+            .collect()
+    }
+}
+
+fn tunnel_command(addr: std::net::SocketAddr) -> String {
+    let port = addr.port();
+    if addr.is_ipv6() {
+        format!("ssh -N -L '{port}:{addr}' <user>@<this server>")
+    } else {
+        format!("ssh -N -L {port}:{addr} <user>@<this server>")
+    }
+}
+
+fn insecure_tunnel_line(addr: std::net::SocketAddr, has_next_steps: bool) -> Option<String> {
+    (!has_next_steps).then(|| format!("tunnel:    {}", tunnel_command(addr)))
+}
+
+/// How long Apptainer may take to run `true`; it can have to unpack the image.
+const APPTAINER_LIMIT: Duration = Duration::from_secs(60);
+
+fn not_confirmed(limit: Duration) -> String {
+    let seconds = limit.as_secs();
+    format!("the check timed out after {seconds}s. The server will still try jobs")
+}
+
+/// Runs the Apptainer start-up check and cancels it cleanly on Ctrl+C / SIGTERM.
+async fn check_apptainer(config: &ServeConfig) -> Result<Start, String> {
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let check = apptainer::start(config, APPTAINER_LIMIT, cancel.clone());
+    tokio::pin!(check);
+    tokio::select! {
+        result = &mut check => Ok(result),
+        _ = wait_for_shutdown() => {
+            cancel.cancel();
+            let _ = check.await;
+            Err("interrupted".to_string())
+        }
+    }
+}
+
+/// Record the paired-client advisory and return details for the server terminal.
+async fn apptainer_problem(config: &mut ServeConfig) -> Result<Option<String>, String> {
+    let image = std::path::Path::new(&config.image);
+    if config.runner != RunnerKind::Apptainer {
+        return Ok(None);
+    }
+    if !detect::simg_present(image) {
+        config.startup_warning = Some(StartupWarning::MissingImage);
+        return Ok(Some(format!("image {} is missing", image.display())));
+    }
+    let start = check_apptainer(config).await?;
+    config.startup_warning = startup_warning(&start);
+    Ok(match start {
+        Start::Works => None,
+        Start::Unpacks { warning, .. } => Some(warning),
+        Start::NoSpace(problem) => Some(format!(
+            "jobs are refused while temporary space is too low ({problem}); {}",
+            apptainer::UNPACK_FIX
+        )),
+        Start::Fails(error) => Some(format!(
+            "the container check failed ({error}); {}",
+            apptainer::start_fix(&error)
+        )),
+        Start::Unknown(limit) => Some(not_confirmed(limit)),
+    })
+}
+
+fn startup_warning(start: &Start) -> Option<StartupWarning> {
+    match start {
+        Start::Works
+        | Start::Unpacks {
+            confirmed: true, ..
+        } => None,
+        Start::Unknown(_)
+        | Start::Unpacks {
+            confirmed: false, ..
+        } => Some(StartupWarning::Unconfirmed),
+        Start::NoSpace(_) => Some(StartupWarning::LowSpace),
+        Start::Fails(_) => Some(StartupWarning::Failed),
     }
 }
 
@@ -691,19 +824,66 @@ fn gpu_line(tool: &dyn tools::Tool, gpu: &GpuInfo) -> String {
 }
 
 async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String> {
-    let resolved = resolve(&args, true).await?;
-    let config = resolved.config;
-    let running = server::start(config.clone())
-        .await
+    let resolved = resolve(&args).await.map_err(ResolveError::into_message)?;
+    let mut config = resolved.config;
+    server::validate(&config, &tools::available(&config, tools::registry()))
         .map_err(|error| format!("cannot start server: {error}"))?;
-    let port = running.addr.port();
+    if let TlsMode::Site { cert, key } = &config.tls {
+        server::certificate(cert, key)
+            .await
+            .map_err(|error| format!("cannot start server: {error}"))?;
+    }
+    prepare_data_dir(&mut config)?;
+    if resolved.self_signed {
+        let mut dns_names = vec!["localhost".to_string()];
+        if let Some(hostname) = detect::hostname() {
+            dns_names.push(hostname);
+        }
+        let ips: Vec<IpAddr> = detect::local_ipv4_addresses()
+            .into_iter()
+            .map(IpAddr::V4)
+            .collect();
+        let files = tls::load_or_create_self_signed(&config.data_dir, &dns_names, &ips)
+            .map_err(|error| format!("cannot create self-signed certificate: {error}"))?;
+        config.tls = TlsMode::Site {
+            cert: files.cert,
+            key: files.key,
+        };
+        if let TlsMode::Site { cert, key } = &config.tls {
+            server::certificate(cert, key)
+                .await
+                .map_err(|error| format!("cannot start server: {error}"))?;
+        }
+    }
+    let apptainer = apptainer_problem(&mut config).await?;
+    // Keep one signal listener through startup and serving so a signal sent
+    // during the GPU check is not lost between the two phases.
+    let shutdown = wait_for_shutdown();
+    tokio::pin!(shutdown);
+    let start_fut = server::start(config.clone());
+    tokio::pin!(start_fut);
+    let running = tokio::select! {
+        biased;
+        _ = &mut shutdown => {
+            // Probes run in their own tasks and retain their per-image locks.
+            config.gpu.shutdown().await;
+            return Err("interrupted".to_string());
+        }
+        result = &mut start_fut => {
+            result.map_err(|error| format!("cannot start server: {error}"))?
+        }
+    };
 
     println!("neurodesk-compute {}", compute_server::VERSION);
     println!("listening on:");
-    for url in listening_urls(&config, port) {
+    for url in listening_urls(&config, running.addr) {
         println!("  {url}");
     }
-    println!("pair code: {}", config.token);
+    if config.pacs.is_some() && !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        println!("PACS pairing code hidden on redirected output. Use the configured code or the private token file.");
+    } else {
+        println!("pair code: {}", config.token);
+    }
     println!("runner:    {}", config.runner.id());
     match &config.slurm {
         Some(slurm) => println!("image:     {}", slurm.config.image.display()),
@@ -717,11 +897,14 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         _ => {
             for tool in tools::available(&config, tools::registry()) {
                 if tool.uses_gpu() || tool.gpu_optional() {
-                    let gpu = config.gpu.info(tool.pinned_image());
+                    let gpu = running.gpu.info(tool.pinned_image());
                     println!("gpu:       {}", gpu_line(tool.as_ref(), &gpu));
                 }
             }
         }
+    }
+    if let Some(problem) = apptainer {
+        println!("apptainer: {problem}");
     }
     if config.runner == RunnerKind::Simulate {
         println!("mode:      SIMULATED - results are placeholders, not reconstructions");
@@ -733,9 +916,20 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         }
     }
     match &config.tls {
-        TlsMode::Insecure => println!("tls:       off (--insecure-http); use site-trusted HTTPS for supported clinical connections"),
+        TlsMode::Insecure => {
+            println!("tls:       off (--insecure-http); loopback only, use site-trusted HTTPS for supported clinical connections");
+            if let Some(line) = insecure_tunnel_line(running.addr, next_steps.is_some()) {
+                println!("{line}");
+            }
+            if let Some(hosts) = &running.host_summary {
+                println!("hosts:     {hosts} (pass --allow-host for other names)");
+            }
+        }
         TlsMode::Site { .. } if resolved.self_signed => {
-            println!("tls:       self-signed certificate ({})", config.data_dir.join("cert.pem").display());
+            println!(
+                "tls:       self-signed certificate ({})",
+                config.data_dir.join("cert.pem").display()
+            );
             println!("           Open this URL once in the browser and accept the certificate before connecting from webapps.neurodesk.org");
         }
         TlsMode::Site { cert, .. } => println!("tls:       site certificate {}", cert.display()),
@@ -758,7 +952,7 @@ async fn serve(args: ServeArgs, next_steps: Option<String>) -> Result<(), String
         print!("{next_steps}");
     }
 
-    wait_for_shutdown().await;
+    shutdown.await;
     println!("shutting down");
     running.shutdown().await;
     Ok(())
@@ -783,13 +977,13 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         args.gpu_partition.is_some() || args.cpu_partition.is_some() || args.account.is_some();
     if config_path.exists() && site_flags {
         return Err(format!(
-            "{} already exists, so --account and the partition flags would be ignored; edit it, or delete it to write a new one",
+            "{} already exists, so --account and the partition flags would be ignored; edit it, or rename it as a backup and rerun to write a new one",
             config_path.display()
         ));
     }
     if config_path.exists() {
         println!(
-            "Using {} (edit it to change partitions or resources).",
+            "Using {} (edit it to change partitions or resources, or rename it as a backup to write a new one).",
             config_path.display()
         );
     } else {
@@ -802,6 +996,24 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
                 sinfo.output
             ));
         }
+        let (scontrol_nodes, scontrol_parts) = tokio::join!(
+            detect::probe("scontrol", &["show", "node", "-o"], Duration::from_secs(60)),
+            detect::probe(
+                "scontrol",
+                &["show", "partition", "-o"],
+                Duration::from_secs(60)
+            ),
+        );
+        let nodes = if scontrol_nodes.ok {
+            quickstart::nodes(&scontrol_nodes.output)
+        } else {
+            Vec::new()
+        };
+        let limits = if scontrol_parts.ok {
+            quickstart::partition_limits(&scontrol_parts.output)
+        } else {
+            std::collections::BTreeMap::new()
+        };
         let found = quickstart::partitions(&sinfo.output);
         let gpu_partition = match (&args.gpu_partition, found.gpu.first()) {
             (Some(partition), _) => partition.clone(),
@@ -810,35 +1022,37 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
                 return Err("sinfo lists no partition with GPUs; pass --gpu-partition NAME".into())
             }
         };
-        let cpu_partition = args.cpu_partition.clone().or(found.cpu);
+        let cpu_partition = args.cpu_partition.clone().or_else(|| found.cpu.clone());
+        let cpu =
+            quickstart::size_profile(&found, &nodes, &limits, cpu_partition.as_deref(), false);
+        let gpu = quickstart::size_profile(&found, &nodes, &limits, Some(&gpu_partition), true);
+        let userns = quickstart::env_userns(std::env::var("APPTAINER_USERNS").ok().as_deref());
         let image = data_dir
             .join("images")
             .join("relion")
             .join(compute_server::examples::RELION_IMAGE_FILE);
-        let text = quickstart::config_json(
-            &apptainer,
-            &image,
-            &Choice {
-                cpu_partition: cpu_partition.as_deref(),
-                gpu_partition: &gpu_partition,
-                account: args.account.as_deref(),
-            },
-        );
+        let choice = Choice {
+            cpu_partition: cpu_partition.as_deref(),
+            gpu_partition: &gpu_partition,
+            cpu,
+            gpu,
+            account: args.account.as_deref(),
+            userns,
+        };
+        let text = quickstart::config_json(&apptainer, &image, &choice);
         SlurmConfig::parse(&text)?;
         std::fs::write(&config_path, &text)
             .map_err(|error| format!("cannot write {}: {error}", config_path.display()))?;
-        println!(
-            "Wrote {}: CPU steps on {}, GPU steps on {} with 1 GPU.",
-            config_path.display(),
-            cpu_partition.as_deref().unwrap_or("the default partition"),
-            gpu_partition
+        print!(
+            "{}",
+            quickstart::write_summary(
+                &config_path,
+                &found,
+                &choice,
+                args.cpu_partition.is_some(),
+                args.gpu_partition.is_some(),
+            )
         );
-        if found.gpu.len() > 1 && args.gpu_partition.is_none() {
-            println!(
-                "Other GPU partitions: {}. Pass --gpu-partition or edit slurm.json to use one.",
-                found.gpu[1..].join(", ")
-            );
-        }
     }
     let config = SlurmConfig::load(&config_path)?;
 
@@ -875,6 +1089,7 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
     } else {
         let settings = SlurmSettings {
             config: config.clone(),
+            config_path: Some(config_path.clone()),
             timings: SlurmTimings::default(),
             path: None,
             user: current_user().await?,
@@ -886,8 +1101,22 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         println!("Checking the compute nodes with one short job per profile (this waits in the queue)...");
         let timeout = Duration::from_secs(60 * 60);
         let (cpu, gpu) = tokio::join!(
-            probe::check(&settings, &data_dir, &parsed, "cpu", timeout),
-            probe::check(&settings, &data_dir, &parsed, "gpu", timeout)
+            probe::check(
+                &settings,
+                &data_dir,
+                &parsed,
+                "cpu",
+                timeout,
+                probe::Source::CryoEm
+            ),
+            probe::check(
+                &settings,
+                &data_dir,
+                &parsed,
+                "gpu",
+                timeout,
+                probe::Source::CryoEm
+            )
         );
         let mut passed = true;
         for (name, report) in [("cpu", cpu), ("gpu", gpu)] {
@@ -905,7 +1134,7 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
         }
         if !passed {
             return Err(format!(
-                "the compute-node check failed; fix {} (partition, account, resources) and rerun",
+                "the compute-node check failed; edit {} (partition, account, resources, or \"userns\": true) and rerun, or rename it as a backup and rerun to write a new one",
                 config_path.display()
             ));
         }
@@ -913,7 +1142,13 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
             .map_err(|error| format!("cannot write {}: {error}", marker.display()))?;
     }
 
-    let serve_args = cryo_em_serve_args(&config_path, &data_dir, args.port, &roots)?;
+    let serve_args = cryo_em_serve_args(
+        &config_path,
+        &data_dir,
+        args.port,
+        &roots,
+        &args.allow_origin,
+    )?;
     let user = current_user().await?;
     let fqdn = detect::probe("hostname", &["-f"], Duration::from_secs(10)).await;
     let host = if fqdn.ok && !fqdn.output.is_empty() {
@@ -925,7 +1160,16 @@ async fn cryo_em(args: CryoEmArgs) -> Result<(), String> {
     let next_steps = format!(
         "Next, on your own computer:\n  1. ssh -N -L {port}:127.0.0.1:{port} {user}@{host}\n  2. Open http://localhost:{port}/cryo-em/ and pair with the code above.\nKeep this running (inside tmux, detach with Ctrl+B then D).\n"
     );
-    serve(serve_args, Some(next_steps)).await
+    serve(serve_args, Some(next_steps)).await.map_err(|error| {
+        if error.contains("--test-only refuses profile") {
+            format!(
+                "{error}, or rename {} as a backup and rerun cryo-em to write a new one",
+                config_path.display()
+            )
+        } else {
+            error
+        }
+    })
 }
 
 /// The `serve` flags `cryo-em` starts with: single-owner Slurm on loopback HTTP.
@@ -934,6 +1178,7 @@ fn cryo_em_serve_args(
     data_dir: &std::path::Path,
     port: u16,
     roots: &[String],
+    allow_origins: &[String],
 ) -> Result<ServeArgs, String> {
     let mut words: Vec<String> = vec![
         "neurodesk-compute".into(),
@@ -950,6 +1195,9 @@ fn cryo_em_serve_args(
     ];
     for root in roots {
         words.extend(["--data-root".into(), root.clone()]);
+    }
+    for origin in allow_origins {
+        words.extend(["--allow-origin".into(), origin.clone()]);
     }
     ServeOnly::try_parse_from(words)
         .map(|parsed| parsed.serve)
@@ -1022,27 +1270,42 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     let nesvor = detect::which("nesvor");
     report("nesvor on PATH", nesvor.is_some(), yes_no(nesvor.is_some()));
 
-    let resolved = match resolve(&args, false).await {
+    let resolved = match resolve(&args).await {
         Ok(resolved) => resolved,
-        Err(message) => {
+        Err(ResolveError::NoRunner(message)) => {
             report("runner", false, &message);
             return Err("no usable runner".to_string());
         }
+        Err(ResolveError::Settings(message)) => {
+            report("start-up settings", false, &message);
+            return Err("neurodesk-compute serve refuses these flags".to_string());
+        }
     };
-    let config = resolved.config;
+    let mut config = resolved.config;
     let tools = tools::registry();
     let available = tools::available(&config, tools.clone());
-    let refused = match server::validate(&config, &available) {
-        Err(error) => Err(error),
-        Ok(()) => match &config.tls {
-            TlsMode::Site { cert, key } => server::certificate(cert, key).await.map(|_| ()),
-            TlsMode::Insecure | TlsMode::SelfSigned => Ok(()),
-        },
+    let validated: Result<Vec<std::net::SocketAddr>, String> =
+        match server::validate(&config, &available) {
+            Err(error) => Err(error.to_string()),
+            Ok(addrs) => match &config.tls {
+                TlsMode::Site { cert, key } => server::certificate(cert, key)
+                    .await
+                    .map(|_| addrs)
+                    .map_err(|error| error.to_string()),
+                TlsMode::Insecure | TlsMode::SelfSigned => Ok(addrs),
+            },
+        }
+        .and_then(|addrs| {
+            prepare_data_dir(&mut config)?;
+            Ok(addrs)
+        });
+    let addrs = match validated {
+        Ok(addrs) => addrs,
+        Err(error) => {
+            report("start-up settings", false, &error);
+            return Err("neurodesk-compute serve refuses these flags".to_string());
+        }
     };
-    if let Err(error) = refused {
-        report("start-up settings", false, &error.to_string());
-        return Err("neurodesk-compute serve refuses these flags".to_string());
-    }
     let runner_problem: Option<(String, String)> = match config.runner {
         RunnerKind::Docker if !docker_ok => Some((
             "Docker is not reachable".into(),
@@ -1052,6 +1315,45 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             "apptainer is not on PATH".into(),
             "install Apptainer, or load its module".into(),
         )),
+        RunnerKind::Apptainer if detect::simg_present(std::path::Path::new(&config.image)) => {
+            const CHECK: &str = "container in Apptainer";
+            let start = check_apptainer(&config).await?;
+            config.startup_warning = startup_warning(&start);
+            match start {
+                Start::Works => {
+                    report(CHECK, true, "starts");
+                    None
+                }
+                Start::Unpacks {
+                    warning,
+                    confirmed: true,
+                } => {
+                    report(CHECK, true, &format!("starts (warning: {warning})"));
+                    None
+                }
+                Start::Unpacks {
+                    warning,
+                    confirmed: false,
+                } => {
+                    report(CHECK, false, &warning);
+                    None
+                }
+                Start::NoSpace(problem) => {
+                    report(CHECK, false, &problem);
+                    let note = format!("Apptainer cannot unpack the image ({problem})");
+                    Some((note, apptainer::UNPACK_FIX.to_string()))
+                }
+                Start::Unknown(limit) => {
+                    report(CHECK, false, &not_confirmed(limit));
+                    None
+                }
+                Start::Fails(error) => {
+                    report(CHECK, false, &error);
+                    let problem = format!("Apptainer cannot start a container ({error})");
+                    Some((problem, apptainer::start_fix(&error).to_string()))
+                }
+            }
+        }
         RunnerKind::Native if config.cpu => {
             // The interpreter a CPU job starts, which need not be nesvor's own.
             let imports = ["-c", tools::nesvor::CPU_IMPORTS];
@@ -1077,17 +1379,26 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
     };
     report(
         "runner",
-        runner_problem.is_none(),
+        runner_problem.is_none() && config.startup_warning.is_none(),
         runner_problem
             .as_ref()
             .map_or(config.runner.id(), |(problem, _)| problem),
     );
     if runner_problem.is_none() {
-        config.gpu.check().await;
+        let check = config.gpu.check();
+        tokio::pin!(check);
+        tokio::select! {
+            biased;
+            _ = wait_for_shutdown() => {
+                config.gpu.shutdown().await;
+                return Err("interrupted".to_string());
+            }
+            () = &mut check => {}
+        }
     }
 
     println!("tools:");
-    let mut ready = 0;
+    let mut states = Vec::with_capacity(tools.len());
     for tool in &tools {
         let offered = tools::find(&available, tool.id()).is_some();
         let image_present = match doctor::image(&config, tool.as_ref()) {
@@ -1106,20 +1417,26 @@ async fn doctor(args: ServeArgs) -> Result<(), String> {
             offered,
             image_present,
         );
-        ready += usize::from(line.ready);
+        states.push(line.state);
         println!("{line}");
     }
 
-    let port = server::address(&config.listen).map_or(8765, |address| address.port());
     println!("urls:");
-    for url in listening_urls(&config, port) {
+    for url in listening_urls(&config, addrs[0]) {
         println!("  {url}");
     }
-    println!("pair code: {}", config.token);
     println!("data dir: {}", config.data_dir.display());
-    println!("{ready} of {} tools ready", tools.len());
+    doctor_result(&states)
+}
+
+fn doctor_result(states: &[doctor::ReadinessState]) -> Result<(), String> {
+    use doctor::ReadinessState::{Ready, Unconfirmed};
+    let ready = states.iter().filter(|&&state| state == Ready).count();
+    println!("{ready} of {} tools ready", states.len());
     if ready > 0 {
         Ok(())
+    } else if states.contains(&Unconfirmed) {
+        Err("Apptainer startup was not confirmed.".into())
     } else {
         Err("no tool is ready; set up at least one".to_string())
     }
@@ -1145,7 +1462,14 @@ fn slurm_problem(config: &ServeConfig) -> Option<(String, String)> {
 }
 
 async fn pull(args: ServeArgs) -> Result<(), String> {
-    let config = resolve(&args, false).await?.config;
+    let config = resolve(&args)
+        .await
+        .map_err(ResolveError::into_message)?
+        .config;
+    if config.runner == RunnerKind::Apptainer {
+        std::fs::create_dir_all(&config.data_dir)
+            .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
+    }
     let Some(command) = doctor::pull_command(&config, &config.image) else {
         println!("nothing to pull for runner '{}'", config.runner.id());
         return Ok(());
@@ -1182,11 +1506,20 @@ async fn check_slurm(args: CheckSlurmArgs) -> Result<(), String> {
         .map_err(|error| format!("invalid --timeout '{}': {error}", args.timeout))?;
     let settings = SlurmSettings {
         config: SlurmConfig::load(&args.slurm_config)?,
+        config_path: Some(args.slurm_config.clone()),
         timings: SlurmTimings::default(),
         path: None,
         user: current_user().await?,
     };
-    let report = probe::check(&settings, &data_dir, &roots, &args.profile, timeout).await?;
+    let report = probe::check(
+        &settings,
+        &data_dir,
+        &roots,
+        &args.profile,
+        timeout,
+        probe::Source::CheckSlurm,
+    )
+    .await?;
     print!("{}", report.render());
     if report.passed() {
         Ok(())
@@ -1618,6 +1951,68 @@ async fn pacs_command(args: PacsArgs) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn only_apptainer_warns_about_a_missing_local_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = ServeConfig::simulated(dir.path().to_owned(), "test");
+        config.image = dir.path().join("absent.simg").display().to_string();
+        assert_eq!(apptainer_problem(&mut config).await.unwrap(), None);
+        assert_eq!(config.startup_warning, None);
+        config.runner = RunnerKind::Apptainer;
+        let detail = apptainer_problem(&mut config).await.unwrap().unwrap();
+        assert!(detail.contains("absent.simg"));
+        assert_eq!(config.startup_warning, Some(StartupWarning::MissingImage));
+    }
+
+    #[test]
+    fn apptainer_timeout_never_counts_as_ready_with_or_without_an_unpack_marker() {
+        let mut config = ServeConfig::simulated(PathBuf::new(), "test");
+        config.runner = RunnerKind::Apptainer;
+        config.cpu = true;
+        let tools = tools::registry();
+        let tool = tools::find(&tools, "nesvor").unwrap();
+        for check in [
+            Start::Unknown(APPTAINER_LIMIT),
+            Start::Unpacks {
+                confirmed: false,
+                warning: "unpacking timed out".into(),
+            },
+        ] {
+            config.startup_warning = startup_warning(&check);
+            let line = doctor::readiness(&config, None, tool.as_ref(), true, true);
+            assert_eq!(line.state, doctor::ReadinessState::Unconfirmed);
+            assert!(line.to_string().contains("unconfirmed"));
+            assert!(line.to_string().contains("squashfuse"));
+            let error = doctor_result(&[line.state, doctor::ReadinessState::NotReady]).unwrap_err();
+            assert!(error.contains("not confirmed"));
+            let missing = doctor::readiness(&config, None, tool.as_ref(), true, false);
+            assert!(missing.to_string().contains("not ready"));
+            assert!(doctor_result(&[missing.state])
+                .unwrap_err()
+                .contains("no tool is ready"));
+        }
+        config.startup_warning = startup_warning(&Start::Unpacks {
+            confirmed: true,
+            warning: "slow".into(),
+        });
+        let ready = doctor::readiness(&config, None, tool.as_ref(), true, true);
+        assert_eq!(ready.state, doctor::ReadinessState::Ready);
+        assert!(doctor_result(&[doctor::ReadinessState::NotReady, ready.state]).is_ok());
+    }
+
+    #[test]
+    fn apptainer_startup_warnings_distinguish_low_space_and_launch_failures() {
+        assert_eq!(
+            startup_warning(&Start::NoSpace("scratch full".into())),
+            Some(StartupWarning::LowSpace)
+        );
+        assert_eq!(
+            startup_warning(&Start::Fails("mount failed".into())),
+            Some(StartupWarning::Failed)
+        );
+        assert_eq!(startup_warning(&Start::Works), None);
+    }
+
     #[test]
     fn detects_a_token_on_the_command_line() {
         let arguments = |words: &[&str]| -> Vec<std::ffi::OsString> {
@@ -1654,24 +2049,40 @@ mod tests {
             std::path::Path::new("/d"),
             8790,
             &["examples=/d/examples".into(), "facility=/scratch/in".into()],
+            &["https://microscopyapps.sciget.org".into()],
         )
         .unwrap();
         assert!(args.single_owner && args.insecure_http);
         assert_eq!(args.runner.as_deref(), Some("slurm"));
-        assert_eq!(args.listen, "127.0.0.1:8790");
+        assert_eq!(args.listen(), "127.0.0.1:8790");
         assert_eq!(args.slurm_config, Some(PathBuf::from("/d/slurm.json")));
         assert_eq!(args.data_dir, Some(PathBuf::from("/d")));
         assert_eq!(
             args.data_root,
             ["examples=/d/examples", "facility=/scratch/in"]
         );
+        assert_eq!(args.allow_origin, ["https://microscopyapps.sciget.org"]);
         assert_eq!(args.www, None);
-        let cli = Cli::parse_from(["neurodesk-compute", "cryo-em", "--gpu-partition", "volta"]);
+        let cli = Cli::parse_from([
+            "neurodesk-compute",
+            "cryo-em",
+            "--gpu-partition",
+            "volta",
+            "--allow-origin",
+            "https://microscopyapps.sciget.org",
+        ]);
         let Some(Command::CryoEm(args)) = cli.command else {
             panic!("cryo-em");
         };
         assert_eq!(args.gpu_partition.as_deref(), Some("volta"));
+        assert_eq!(args.allow_origin, ["https://microscopyapps.sciget.org"]);
         assert_eq!(args.port, 8765);
+        assert!(Cli::try_parse_from(["neurodesk-compute", "cryo-em", "--port", "0"]).is_err());
+        let min_port = Cli::parse_from(["neurodesk-compute", "cryo-em", "--port", "1"]);
+        let Some(Command::CryoEm(min_args)) = min_port.command else {
+            panic!("cryo-em");
+        };
+        assert_eq!(min_args.port, 1);
     }
 
     #[test]
@@ -1690,6 +2101,10 @@ mod tests {
             "/etc/nd/slurm.json",
             "--runner",
             "slurm",
+            "--allow-host",
+            "compute.example",
+            "--allow-host",
+            "alias.example",
         ]);
         let Some(Command::Serve(args)) = cli.command else {
             panic!("serve");
@@ -1697,6 +2112,17 @@ mod tests {
         assert!(args.single_owner);
         assert_eq!(args.data_root.len(), 2);
         assert_eq!(args.max_download_bytes, 1024);
+        assert_eq!(args.allow_host, ["compute.example", "alias.example"]);
+        for bad in [
+            "https://compute.example",
+            "compute.example:8765",
+            "compute.example/api",
+        ] {
+            assert!(
+                Cli::try_parse_from(["neurodesk-compute", "serve", "--allow-host", bad]).is_err(),
+                "{bad}"
+            );
+        }
         let cli = Cli::parse_from(["neurodesk-compute", "unlock", "--data-dir", "/d"]);
         assert!(matches!(cli.command, Some(Command::Unlock(_))));
         let cli = Cli::parse_from([
@@ -1732,5 +2158,71 @@ mod tests {
         };
         assert_eq!(args.name, "relion");
         assert_eq!(args.dest, PathBuf::from("/shared/images"));
+    }
+
+    #[test]
+    fn default_listen_depends_on_tls_mode_and_help_explains_it() {
+        use clap::CommandFactory;
+
+        let https = Cli::parse_from(["neurodesk-compute", "serve"]);
+        let Some(Command::Serve(https_args)) = https.command else {
+            panic!("serve");
+        };
+        assert_eq!(https_args.listen(), "0.0.0.0:8765");
+
+        let insecure = Cli::parse_from(["neurodesk-compute", "serve", "--insecure-http"]);
+        let Some(Command::Serve(insecure_args)) = insecure.command else {
+            panic!("serve");
+        };
+        assert_eq!(insecure_args.listen(), "127.0.0.1:8765");
+
+        let explicit = Cli::parse_from([
+            "neurodesk-compute",
+            "serve",
+            "--insecure-http",
+            "--listen",
+            "[::1]:9123",
+        ]);
+        let Some(Command::Serve(explicit_args)) = explicit.command else {
+            panic!("serve");
+        };
+        assert_eq!(explicit_args.listen(), "[::1]:9123");
+
+        let help = Cli::command().render_help().to_string();
+        assert!(help.contains("0.0.0.0:8765"), "{help}");
+        assert!(help.contains("127.0.0.1:8765"), "{help}");
+        assert!(help.contains("--insecure-http"), "{help}");
+    }
+
+    #[test]
+    fn listening_urls_and_tunnel_line_match_loopback_and_cryo_em_rules() {
+        let mut config = ServeConfig::simulated(PathBuf::from("/nonexistent"), "token");
+        config.listen = "localhost:9123".to_string();
+        let v4: std::net::SocketAddr = "127.0.0.1:9123".parse().unwrap();
+        let v6: std::net::SocketAddr = "[::1]:9123".parse().unwrap();
+        assert_eq!(listening_urls(&config, v4), vec!["http://127.0.0.1:9123"]);
+        assert_eq!(listening_urls(&config, v6), vec!["http://[::1]:9123"]);
+        assert_eq!(
+            insecure_tunnel_line(v4, false).as_deref(),
+            Some("tunnel:    ssh -N -L 9123:127.0.0.1:9123 <user>@<this server>")
+        );
+        assert_eq!(
+            insecure_tunnel_line(v6, false).as_deref(),
+            Some("tunnel:    ssh -N -L '9123:[::1]:9123' <user>@<this server>")
+        );
+        // cryo-em prints its own tunnel command in next_steps and must not duplicate it.
+        assert_eq!(insecure_tunnel_line(v4, true), None);
+
+        config.tls = TlsMode::SelfSigned;
+        config.listen = "localhost:9123".to_string();
+        assert_eq!(listening_urls(&config, v4), vec!["https://127.0.0.1:9123"]);
+        assert_eq!(listening_urls(&config, v6), vec!["https://[::1]:9123"]);
+
+        config.listen = "0.0.0.0:8765".to_string();
+        let https_urls = listening_urls(&config, "0.0.0.0:8765".parse().unwrap());
+        assert!(
+            https_urls.contains(&"https://127.0.0.1:8765".to_string()),
+            "{https_urls:?}"
+        );
     }
 }

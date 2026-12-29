@@ -1,6 +1,7 @@
 import { decodeNiftiBuffer, readNiftiFrames } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolumeHeader } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { bestNonEmptySlice, robustDisplayWindow } from "./slice-stats.js";
+import { detectSeparator } from "./tables.js";
 
 let tiffModulePromise;
 function loadTiffModule() {
@@ -293,22 +294,72 @@ export async function decodeTiffPreview(files, { labels = false } = {}) {
   };
 }
 
-function parseTablePreview(text, filename) {
-  const lines = text
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .filter((line) => line.trim().length > 0);
-  if (!lines.length) return null;
-  const delim = lines[0].includes("\t") ? "\t" : ",";
-  const split = (line) => line.split(delim).map((cell) => cell.trim().replace(/^"|"$/g, ""));
-  const columns = split(lines[0]);
+function parseTablePreview(rawText, filename, truncated = false) {
+  let text = rawText.replace(/^\uFEFF/, "");
+  let explicitDelim = null;
+  const sepMatch = text.match(/^sep=([;,\t])\r?\n/i);
+  if (sepMatch) {
+    explicitDelim = sepMatch[1];
+    text = text.slice(sepMatch[0].length);
+  }
+  let quoted = false;
+  let start = 0;
+  while (start < text.length && (text[start] === "\n" || text[start] === "\r")) start++;
+  let headerEnd = text.length;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      if (quoted && text[i + 1] === '"') i++;
+      else quoted = !quoted;
+    } else if (!quoted && (c === "\n" || c === "\r")) {
+      headerEnd = i;
+      break;
+    }
+  }
+  const delim = explicitDelim ?? detectSeparator(text.slice(start, headerEnd));
+  const parsedRows = [];
+  let totalRows = 0;
+  quoted = false;
+  let field = "";
+  let row = [];
+  const limit = truncated ? text.length : text.length + 1;
+  for (let i = start; i < limit; i++) {
+    const c = text[i] ?? "\n";
+    if (quoted) {
+      if (c !== '"') {
+        field += c;
+      } else if (text[i + 1] === '"') {
+        i++;
+        field += '"';
+      } else {
+        quoted = false;
+      }
+    } else if (c === delim || c === "\n" || c === "\r") {
+      row.push(field.trim());
+      field = "";
+      if (c !== delim) {
+        if (row.some(Boolean)) {
+          if (parsedRows.length <= MAX_PREVIEW_TABLE_ROWS) parsedRows.push(row);
+          totalRows++;
+        }
+        row = [];
+      }
+    } else if (c === '"' && !field) {
+      quoted = true;
+    } else {
+      field += c;
+    }
+  }
+  if (!parsedRows.length) return null;
+  const columns = parsedRows[0];
   if (!columns.length) return null;
-  const totalRows = Math.max(0, lines.length - 1);
-  const rows = lines.slice(1, 1 + MAX_PREVIEW_TABLE_ROWS).map(split);
-  const note =
-    totalRows > rows.length
-      ? `Showing first ${rows.length} of ${totalRows} rows from ${filename}.`
-      : `${totalRows} row${totalRows === 1 ? "" : "s"} loaded from ${filename}.`;
+  const dataRowCount = Math.max(0, totalRows - 1);
+  const rows = parsedRows.slice(1, 1 + MAX_PREVIEW_TABLE_ROWS);
+  const note = truncated
+    ? `Showing the first ${rows.length} rows; the table is larger than the preview limit.`
+    : dataRowCount > rows.length
+    ? `Showing first ${rows.length} of ${dataRowCount} rows from ${filename}.`
+    : `${dataRowCount} row${dataRowCount === 1 ? "" : "s"} loaded from ${filename}.`;
   return {
     kind: "table",
     title: `Input preview · ${filename}`,
@@ -512,7 +563,7 @@ export async function buildInputPreview(operationInputs, loadedInputs, cache = n
     let parsed = getCached(cache, file, "table");
     if (!parsed) {
       const slice = file.slice(0, MAX_PREVIEW_TABLE_BYTES);
-      parsed = parseTablePreview(await slice.text(), file.name);
+      parsed = parseTablePreview(await slice.text(), file.name, file.size > MAX_PREVIEW_TABLE_BYTES);
       if (parsed) setCached(cache, file, "table", parsed);
     }
     return parsed;

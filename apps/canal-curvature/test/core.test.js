@@ -4,8 +4,14 @@ import assert from "node:assert/strict";
 import { calibrationFromDicomMeta } from "@neurodesk/dental-core/calibration";
 import { generateCurvedCanalPhantom } from "@neurodesk/dental-core/phantoms";
 import { analyzeCanalCurvature, classifySchneider } from "../src/core/curvature.js";
+import { formatCanalLength, renderCurvatureReport } from "../src/display.js";
 import { buildMetricsCsvText, buildProvenanceObject } from "../src/outputs.js";
-import { CLINICAL_PERIAPICAL_101, DEFAULTS, isVerifiedPeriapical101 } from "../src/config.js";
+import {
+  CLINICAL_PERIAPICAL_101,
+  DEFAULTS,
+  isVerifiedPeriapical101,
+  settingsForLoadedImage,
+} from "../src/config.js";
 
 test("straight vertical canal yields 0° Schneider, 0° Weine, infinite Pruett radius, and tortuosity 1.0", () => {
   const result = analyzeCanalCurvature({
@@ -272,4 +278,151 @@ test("clinical periapical-101 starter landmarks follow maxillary incisor orienta
   });
   assert.equal(res.schneider.category.id, "straight");
   assert.ok(res.schneider.angleDeg <= 5.0);
+});
+
+test("loading a new radiograph resets manual px/mm and toothId so DICOM PixelSpacing is honored", () => {
+  // User entered 12.5 px/mm and tooth 11 on film A, then loads a new DICOM film B (50 px/mm)
+  const resetSettings = settingsForLoadedImage({ currentNotation: "universal" });
+  assert.equal(resetSettings.pixelsPerMm, 0);
+  assert.equal(resetSettings.toothId, "");
+  assert.equal(resetSettings.knownFileLengthMm, DEFAULTS.knownFileLengthMm);
+  assert.equal(resetSettings.notation, "universal");
+
+  const dicomCal = calibrationFromDicomMeta({ pixelSpacing: [0.02, 0.02] });
+  const phantom = generateCurvedCanalPhantom();
+  const { points } = phantom.truth;
+  const res = analyzeCanalCurvature({
+    landmarks: {
+      orifice: points.orifice,
+      curveStart: points.curveStart,
+      midCurve: points.midCurve,
+      apex: points.apex,
+    },
+    settings: resetSettings,
+    imageCalibration: dicomCal,
+  });
+  assert.equal(res.calibration.kind, "dicom-pixel-spacing");
+  assert.equal(res.calibration.pixelsPerMm, 50);
+
+  const csvWithReview = buildMetricsCsvText(res, {
+    status: "template-unreviewed",
+    hasUntouched: true,
+    warning: "Template positions, not reviewed: orifice, curveStart, midCurve, apex",
+  });
+  assert.match(csvWithReview, /landmark_review.*template-unreviewed/);
+});
+
+test("anisotropic DICOM spacing recovers exact isotropic Schneider angle and working length with warning", () => {
+  const phantom = generateCurvedCanalPhantom();
+  const { points } = phantom.truth;
+  const isoLandmarks = {
+    orifice: points.orifice,
+    curveStart: points.curveStart,
+    midCurve: points.midCurve,
+    apex: points.apex,
+  };
+  const isoRes = analyzeCanalCurvature({
+    landmarks: isoLandmarks,
+    settings: { notation: "fdi", toothId: "", pixelsPerMm: 0, knownFileLengthMm: 0 },
+    imageCalibration: calibrationFromDicomMeta({ pixelSpacing: [0.1, 0.1] }),
+  });
+
+  // Compress y by 2x with 0.2 mm/row x 0.1 mm/col DICOM spacing
+  const squashed = Object.fromEntries(
+    Object.entries(isoLandmarks).map(([k, p]) => [k, { x: p.x, y: p.y / 2 }]),
+  );
+  const anisoRes = analyzeCanalCurvature({
+    landmarks: squashed,
+    settings: { notation: "fdi", toothId: "", pixelsPerMm: 0, knownFileLengthMm: 0 },
+    imageCalibration: calibrationFromDicomMeta({ pixelSpacing: [0.2, 0.1] }),
+  });
+
+  assert.ok(Math.abs(anisoRes.schneider.angleDeg - isoRes.schneider.angleDeg) < 1e-6);
+  assert.ok(Math.abs(anisoRes.weine.angleDeg - isoRes.weine.angleDeg) < 1e-6);
+  assert.ok(Math.abs(anisoRes.lengths.workingLengthMm - isoRes.lengths.workingLengthMm) < 1e-4);
+  assert.equal(anisoRes.calibration.anisotropic, true);
+  assert.ok(anisoRes.warnings.some((w) => /anisotropic/i.test(w)));
+  assert.equal(isoRes.warnings.some((w) => /anisotropic/i.test(w)), false);
+});
+
+test("anisotropic [0.2, 0.1] DICOM renders report without crashing and keeps preview, status, report, JSON, and CSV working length identical", () => {
+  const phantom = generateCurvedCanalPhantom();
+  const { points } = phantom.truth;
+  const isoLandmarks = {
+    orifice: points.orifice,
+    curveStart: points.curveStart,
+    midCurve: points.midCurve,
+    apex: points.apex,
+  };
+  const squashed = Object.fromEntries(
+    Object.entries(isoLandmarks).map(([k, p]) => [k, { x: p.x, y: p.y / 2 }]),
+  );
+  const anisoCal = calibrationFromDicomMeta({ pixelSpacing: [0.2, 0.1] });
+
+  function makeFakeDoc() {
+    const createElement = (tag) => ({
+      tag,
+      className: "",
+      textContent: "",
+      dataset: {},
+      children: [],
+      append(...items) {
+        this.children.push(...items);
+      },
+      replaceChildren(...items) {
+        this.children = [...items];
+      },
+    });
+    const collectText = (node) =>
+      [node.textContent || "", ...(node.children || []).map(collectText)].join(" ");
+    const container = createElement("div");
+    container.ownerDocument = { createElement };
+    return { container, collectText };
+  }
+
+  // Test both DICOM-only [0.2, 0.1] and manual 10 px/mm + [0.2, 0.1]
+  for (const pixelsPerMm of [0, 10]) {
+    const res = analyzeCanalCurvature({
+      landmarks: squashed,
+      settings: { notation: "fdi", toothId: "", pixelsPerMm, knownFileLengthMm: 0 },
+      imageCalibration: anisoCal,
+      imageWidth: 512,
+      imageHeight: 512,
+    });
+    assert.equal(res.pruett.radiusPx, null);
+    assert.ok(Number.isFinite(res.pruett.radiusMm) && res.pruett.radiusMm > 0);
+
+    const wlMmStr2 = `${res.lengths.workingLengthMm.toFixed(2)} mm`;
+    const wlMmStr1 = `${res.lengths.workingLengthMm.toFixed(1)} mm`;
+    const rMmStr2 = `${res.pruett.radiusMm.toFixed(2)} mm`;
+    const rMmStr1 = `${res.pruett.radiusMm.toFixed(1)} mm`;
+
+    // Preview & status formatter matches core mm values (not raw px / 10)
+    assert.equal(
+      formatCanalLength(res.lengths.workingLengthMm, res.lengths.workingLengthPx, res.calibration, 1),
+      wlMmStr1,
+    );
+    assert.equal(
+      formatCanalLength(res.pruett.radiusMm, res.pruett.radiusPx, res.calibration, 1),
+      rMmStr1,
+    );
+
+    // Report renders cleanly without null.toFixed crash and shows identical mm values
+    const doc = makeFakeDoc();
+    renderCurvatureReport(doc.container, { analysis: res, settings: { notation: "fdi", toothFdi: null } }, "aniso.dcm");
+    const reportText = doc.collectText(doc.container);
+    assert.ok(reportText.includes(wlMmStr2), `report should show ${wlMmStr2}`);
+    assert.ok(reportText.includes(rMmStr2), `report should show ${rMmStr2}`);
+    assert.match(reportText, /0\.2000×0\.1000 mm\/px/);
+
+    // CSV and JSON provenance agree on working length and radius
+    const csv = buildMetricsCsvText(res);
+    const prov = buildProvenanceObject(res, {
+      inputName: "aniso.dcm",
+      settings: { notation: "fdi", toothId: "", toothFdi: null, pixelsPerMm, knownFileLengthMm: 0 },
+    });
+    assert.ok(csv.includes(res.lengths.workingLengthMm.toFixed(3)));
+    assert.ok(Math.abs(prov.results.lengths.workingLengthMm - res.lengths.workingLengthMm) < 1e-9);
+    assert.ok(Math.abs(prov.results.pruett.radiusMm - res.pruett.radiusMm) < 1e-9);
+  }
 });

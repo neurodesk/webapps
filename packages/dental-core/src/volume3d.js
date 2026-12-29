@@ -72,6 +72,176 @@ export function assertTotalInputSize(files, maxBytes = MAX_NIFTI_FILE_BYTES) {
   return total;
 }
 
+function parseNiftiHeaderDims(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < NIFTI_HEADER_SIZE) {
+    return null;
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, NIFTI_HEADER_SIZE);
+  let littleEndian;
+  if (dv.getInt32(0, true) === NIFTI_HEADER_SIZE) {
+    littleEndian = true;
+  } else if (dv.getInt32(0, false) === NIFTI_HEADER_SIZE) {
+    littleEndian = false;
+  } else {
+    return null;
+  }
+  const ndim = dv.getInt16(40, littleEndian);
+  if (ndim < 2 || ndim > 7) {
+    return null;
+  }
+  const nx = dv.getInt16(42, littleEndian);
+  const ny = dv.getInt16(44, littleEndian);
+  const nz = ndim >= 3 ? dv.getInt16(46, littleEndian) : 1;
+  if (nx <= 0 || ny <= 0 || nz <= 0) {
+    return null;
+  }
+  return [nx, ny, nz];
+}
+
+async function gunzipHeaderPrefix(bytes, minBytes = NIFTI_HEADER_SIZE) {
+  if (typeof DecompressionStream !== 'function') {
+    return null;
+  }
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  const reader = ds.readable.getReader();
+  let stopped = false;
+
+  const writePromise = (async () => {
+    try {
+      const chunkSize = 4096;
+      for (let off = 0; off < bytes.byteLength; off += chunkSize) {
+        if (stopped) break;
+        await writer.write(bytes.subarray(off, Math.min(off + chunkSize, bytes.byteLength)));
+      }
+      if (!stopped) {
+        await writer.close();
+      }
+    } catch {
+      // Expected when the reader cancels early once the header prefix is collected.
+    }
+  })();
+
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < minBytes) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } catch {
+    // Truncated compressed tail is fine once minBytes uncompressed header bytes were read.
+  } finally {
+    stopped = true;
+    await Promise.allSettled([
+      reader.cancel().catch(() => {}),
+      writer.abort().catch(() => {}),
+    ]);
+    reader.releaseLock();
+    await writePromise.catch(() => {});
+  }
+
+  if (total < minBytes) {
+    return null;
+  }
+  const out = new Uint8Array(minBytes);
+  let cursor = 0;
+  for (const c of chunks) {
+    const take = Math.min(c.byteLength, minBytes - cursor);
+    out.set(c.subarray(0, take), cursor);
+    cursor += take;
+    if (cursor >= minBytes) break;
+  }
+  return out;
+}
+
+/**
+ * Inspect only the 348-byte NIfTI-1 header of a File, Blob, Uint8Array, or descriptor object
+ * to obtain its [nx, ny, nz] dimensions without decoding the full voxel payload.
+ */
+export async function peekNiftiHeaderDims(entry) {
+  if (!entry) {
+    return null;
+  }
+  if (
+    Array.isArray(entry.dims)
+    && entry.dims.length >= 3
+    && entry.dims.slice(0, 3).every((v) => Number.isFinite(v) && v > 0)
+  ) {
+    return [entry.dims[0], entry.dims[1], entry.dims[2]];
+  }
+  let head = null;
+  if (entry instanceof Uint8Array) {
+    head = entry.subarray(0, Math.min(entry.byteLength, 32768));
+  } else if (typeof entry.slice === 'function') {
+    const ab = await entry.slice(0, 32768).arrayBuffer();
+    head = new Uint8Array(ab);
+  } else if (typeof entry.arrayBuffer === 'function') {
+    const ab = await entry.arrayBuffer();
+    head = new Uint8Array(ab, 0, Math.min(ab.byteLength, 32768));
+  }
+  if (!head || head.byteLength < 2) {
+    return null;
+  }
+  if (isGzipBytes(head)) {
+    const inflated = await gunzipHeaderPrefix(head, NIFTI_HEADER_SIZE);
+    return inflated ? parseNiftiHeaderDims(inflated) : null;
+  }
+  return parseNiftiHeaderDims(head);
+}
+
+/**
+ * Require exactly one real 3D NIfTI volume from a file/DICOM conversion list.
+ * When extra converted items are single- or few-slice localizer/scout images (min dim < minSlices)
+ * and exactly one real 3D volume remains, returns that volume with a warning naming the ignored scout(s).
+ * Refuses empty results or two or more real 3D volumes instead of silently dropping extra series.
+ */
+export async function selectSingleConvertedVolume(volumes, { minSlices = 8 } = {}) {
+  const list = Array.from(volumes || []);
+  if (list.length === 0) {
+    throw new Error('dcm2niix did not produce a NIfTI volume.');
+  }
+  if (list.length === 1) {
+    return { file: list[0], ignored: [], warning: null };
+  }
+
+  const inspected = await Promise.all(
+    list.map(async (entry) => ({ entry, dims: await peekNiftiHeaderDims(entry) })),
+  );
+  const real = [];
+  const scouts = [];
+  for (const item of inspected) {
+    const isScout = item.dims !== null && Math.min(item.dims[0], item.dims[1], item.dims[2]) < minSlices;
+    if (isScout) {
+      scouts.push(item);
+    } else {
+      real.push(item);
+    }
+  }
+
+  if (real.length === 1 && scouts.length > 0) {
+    const chosen = real[0];
+    const ignoredDesc = scouts
+      .map((s) => `${s.entry?.name || 'unnamed'} (${s.dims.join('×')})`)
+      .join(', ');
+    const chosenName = chosen.entry?.name || 'unnamed';
+    const chosenDims = chosen.dims ? ` (${chosen.dims.join('×')})` : '';
+    const warning = `Ignored ${scouts.length === 1 ? 'scout/localizer image' : `${scouts.length} scout/localizer images`} (${ignoredDesc}); loaded 3D volume "${chosenName}"${chosenDims}.`;
+    return {
+      file: chosen.entry,
+      ignored: scouts.map((s) => s.entry),
+      warning,
+    };
+  }
+
+  const names = list.map((f) => f?.name || 'unnamed').join(', ');
+  throw new Error(
+    `Selection produced ${list.length} volumes (${names}); choose one NIfTI file or one DICOM series.`,
+  );
+}
+
 /**
  * Bounded streaming gzip inflation using DecompressionStream('gzip').
  * Fails closed if DecompressionStream is unavailable or output exceeds maxBytes.
@@ -490,11 +660,17 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
   const data = new Float32Array(voxelCount);
   let minVal = Infinity;
   let maxVal = -Infinity;
+  let nanCount = 0;
   const stride = dtInfo.bytes;
   const readFn = dtInfo.read;
   for (let idx = 0; idx < voxelCount; idx++) {
     if ((idx & 0x3ffff) === 0) checkAbort(signal);
     const rawVal = readFn(dv, voxOffset + idx * stride, littleEndian);
+    if (Number.isNaN(rawVal)) {
+      data[idx] = Number.NaN;
+      nanCount++;
+      continue;
+    }
     const scaled = rawVal * sclSlope + sclInter;
     const f32 = Math.fround(scaled);
     if (!Number.isFinite(f32)) {
@@ -503,6 +679,19 @@ export async function decodeNiftiVolume(inputBytes, options = {}) {
     data[idx] = f32;
     if (f32 < minVal) minVal = f32;
     if (f32 > maxVal) maxVal = f32;
+  }
+  if (nanCount > 0) {
+    if (!Number.isFinite(minVal)) {
+      throw new Error('NIfTI volume contains only NaN voxels.');
+    }
+    for (let idx = 0; idx < voxelCount; idx++) {
+      if (Number.isNaN(data[idx])) {
+        data[idx] = minVal;
+      }
+    }
+    warnings.push(
+      `Replaced ${nanCount.toLocaleString()} NaN voxel(s) with volume minimum (${minVal.toFixed(0)}).`,
+    );
   }
 
   const spacing = spacingFromAffine(affine);
@@ -670,6 +859,259 @@ export function sampleVolumeTrilinear(vol, fi, fj, fk, fillValue = -1000) {
 export function sampleVolumeWorld(vol, x, y, z, fillValue = -1000) {
   const [fi, fj, fk] = worldToVoxel(vol.invAffine, x, y, z);
   return sampleVolumeTrilinear(vol, fi, fj, fk, fillValue);
+}
+
+/**
+ * Derive dominant anatomical orientation letters ({ neg, pos }) for a 3D RAS+ direction vector.
+ * RAS+ convention: +X = Right (R), +Y = Anterior (A), +Z = Superior (S).
+ */
+export function axisOrientationLabels(vec) {
+  const ax = Math.abs(vec[0]);
+  const ay = Math.abs(vec[1]);
+  const az = Math.abs(vec[2]);
+  if (ax >= ay && ax >= az) {
+    return vec[0] >= 0 ? { neg: 'L', pos: 'R' } : { neg: 'R', pos: 'L' };
+  }
+  if (ay >= az) {
+    return vec[1] >= 0 ? { neg: 'P', pos: 'A' } : { neg: 'A', pos: 'P' };
+  }
+  return vec[2] >= 0 ? { neg: 'I', pos: 'S' } : { neg: 'S', pos: 'I' };
+}
+
+function isAffineLike(affine) {
+  return (Array.isArray(affine) || ArrayBuffer.isView(affine)) && affine.length >= 12;
+}
+
+/**
+ * Derive screen-edge anatomical orientation letters ({ left, right, top, bottom }) for a raw
+ * orthogonal slice returned by `extractOrthoSlice(vol, plane, index)`.
+ */
+export function deriveOrthoOrientationLabels(affine, plane = 'axial') {
+  if (!isAffineLike(affine)) {
+    if (plane === 'coronal') return { left: 'L', right: 'R', top: 'S', bottom: 'I' };
+    if (plane === 'sagittal') return { left: 'P', right: 'A', top: 'S', bottom: 'I' };
+    return { left: 'L', right: 'R', top: 'A', bottom: 'P' };
+  }
+  const col0 = [affine[0], affine[4], affine[8]];
+  const col1 = [affine[1], affine[5], affine[9]];
+  const col2 = [affine[2], affine[6], affine[10]];
+  let horiz;
+  let vertUp;
+  if (plane === 'coronal') {
+    horiz = axisOrientationLabels(col0);
+    vertUp = axisOrientationLabels(col2);
+  } else if (plane === 'sagittal') {
+    horiz = axisOrientationLabels(col1);
+    vertUp = axisOrientationLabels(col2);
+  } else {
+    horiz = axisOrientationLabels(col0);
+    vertUp = axisOrientationLabels(col1);
+  }
+  return {
+    left: horiz.neg,
+    right: horiz.pos,
+    top: vertUp.pos,
+    bottom: vertUp.neg,
+  };
+}
+
+const AXIS_PERMUTATIONS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+];
+
+/**
+ * Map world RAS+ axes (R=0, A=1, S=2) bijectively to the closest array axes (0, 1, 2) and signs (+1/-1).
+ */
+export function resolveAnatomicalAxes(affine) {
+  if (!isAffineLike(affine)) {
+    return {
+      r: { axis: 0, sign: 1 },
+      a: { axis: 1, sign: 1 },
+      s: { axis: 2, sign: 1 },
+    };
+  }
+  const cols = [0, 1, 2].map((c) => {
+    const v = [affine[c], affine[4 + c], affine[8 + c]];
+    const len = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / len, v[1] / len, v[2] / len];
+  });
+  let bestPerm = AXIS_PERMUTATIONS[0];
+  let bestScore = -1;
+  for (const perm of AXIS_PERMUTATIONS) {
+    const score = Math.abs(cols[perm[0]][0]) + Math.abs(cols[perm[1]][1]) + Math.abs(cols[perm[2]][2]);
+    if (score > bestScore) {
+      bestScore = score;
+      bestPerm = perm;
+    }
+  }
+  return {
+    r: { axis: bestPerm[0], sign: cols[bestPerm[0]][0] >= 0 ? 1 : -1 },
+    a: { axis: bestPerm[1], sign: cols[bestPerm[1]][1] >= 0 ? 1 : -1 },
+    s: { axis: bestPerm[2], sign: cols[bestPerm[2]][2] >= 0 ? 1 : -1 },
+  };
+}
+
+/**
+ * Reorder a 3D volume's voxels via pure axis permutations and flips (no resampling)
+ * so array axes (i, j, k) align with nearest world RAS+ (+X Right, +Y Anterior, +Z Superior),
+ * updating dims, affine, invAffine, spacing, and handedness accordingly.
+ */
+export function canonicalizeVolumeToRas(vol) {
+  if (!vol || !Array.isArray(vol.dims) || vol.dims.length < 3 || !isAffineLike(vol.affine)) {
+    return vol;
+  }
+  const anat = resolveAnatomicalAxes(vol.affine);
+  const perm = [anat.r.axis, anat.a.axis, anat.s.axis];
+  const flip = [anat.r.sign < 0, anat.a.sign < 0, anat.s.sign < 0];
+  if (perm[0] === 0 && perm[1] === 1 && perm[2] === 2 && !flip[0] && !flip[1] && !flip[2]) {
+    return vol;
+  }
+
+  const [nx, ny, nz] = vol.dims;
+  const origStrides = [1, nx, nx * ny];
+  const newDims = [vol.dims[perm[0]], vol.dims[perm[1]], vol.dims[perm[2]]];
+  const [cx, cy, cz] = newDims;
+  const cPlane = cx * cy;
+
+  const aff = vol.affine;
+  const newAffine = [
+    0, 0, 0, aff[3],
+    0, 0, 0, aff[7],
+    0, 0, 0, aff[11],
+    0, 0, 0, 1,
+  ];
+  for (let c = 0; c < 3; c++) {
+    const src = perm[c];
+    const sign = flip[c] ? -1 : 1;
+    const maxIdx = vol.dims[src] - 1;
+    for (let r = 0; r < 3; r++) {
+      const colVal = aff[r * 4 + src];
+      newAffine[r * 4 + c] = sign * colVal;
+      if (flip[c]) {
+        newAffine[r * 4 + 3] += maxIdx * colVal;
+      }
+    }
+  }
+
+  const invAffine = invertAffine4x4(newAffine);
+  if (!invAffine) {
+    return vol;
+  }
+  const spacing = spacingFromAffine(newAffine);
+  const det =
+    newAffine[0] * (newAffine[5] * newAffine[10] - newAffine[6] * newAffine[9])
+    - newAffine[1] * (newAffine[4] * newAffine[10] - newAffine[6] * newAffine[8])
+    + newAffine[2] * (newAffine[4] * newAffine[9] - newAffine[5] * newAffine[8]);
+
+  const srcData = vol.data;
+  const Ctor = srcData?.constructor || Float32Array;
+  const newData = new Ctor(srcData.length);
+  const s0 = origStrides[perm[0]];
+  const s1 = origStrides[perm[1]];
+  const s2 = origStrides[perm[2]];
+  const m0 = vol.dims[perm[0]] - 1;
+  const m1 = vol.dims[perm[1]] - 1;
+  const m2 = vol.dims[perm[2]] - 1;
+
+  for (let k = 0; k < cz; k++) {
+    const ok = (flip[2] ? m2 - k : k) * s2;
+    const kBase = k * cPlane;
+    for (let j = 0; j < cy; j++) {
+      const oj = ok + (flip[1] ? m1 - j : j) * s1;
+      const rowBase = kBase + j * cx;
+      for (let i = 0; i < cx; i++) {
+        const oi = oj + (flip[0] ? m0 - i : i) * s0;
+        newData[rowBase + i] = srcData[oi];
+      }
+    }
+  }
+
+  return {
+    ...vol,
+    dims: newDims,
+    spacing,
+    handedness: Math.sign(det),
+    affine: newAffine,
+    invAffine,
+    data: newData,
+  };
+}
+
+/**
+ * Extract an anatomical orthogonal slice aligned to world RAS+ planes regardless of voxel storage order.
+ * - axial: slices along +S; left=L, right=R, top=A, bottom=P
+ * - coronal: slices along +A; left=L, right=R, top=S, bottom=I
+ * - sagittal: slices along +R; left=P, right=A, top=S, bottom=I
+ */
+export function extractAnatomicalSlice(vol, plane, index) {
+  const anat = resolveAnatomicalAxes(vol.affine);
+  let horiz;
+  let vertUp;
+  let depthSpec;
+  let labels;
+  if (plane === 'coronal') {
+    horiz = anat.r;
+    vertUp = anat.s;
+    depthSpec = anat.a;
+    labels = { left: 'L', right: 'R', top: 'S', bottom: 'I' };
+  } else if (plane === 'sagittal') {
+    horiz = anat.a;
+    vertUp = anat.s;
+    depthSpec = anat.r;
+    labels = { left: 'P', right: 'A', top: 'S', bottom: 'I' };
+  } else {
+    horiz = anat.r;
+    vertUp = anat.a;
+    depthSpec = anat.s;
+    labels = { left: 'L', right: 'R', top: 'A', bottom: 'P' };
+  }
+
+  const [nx, ny, nz] = vol.dims;
+  const strides = [1, nx, nx * ny];
+  const width = vol.dims[horiz.axis];
+  const height = vol.dims[vertUp.axis];
+  const depth = vol.dims[depthSpec.axis];
+  const clampedIdx = Math.max(0, Math.min(depth - 1, Math.round(index)));
+  const srcDepthCoord = depthSpec.sign > 0 ? clampedIdx : (depth - 1 - clampedIdx);
+  const depthOffset = srcDepthCoord * strides[depthSpec.axis];
+  const hStride = strides[horiz.axis];
+  const vStride = strides[vertUp.axis];
+  const d = vol.data;
+  const out = new Float32Array(width * height);
+
+  for (let row = 0; row < height; row++) {
+    // row=0 is top of display (+vertUp in world space)
+    const srcV = vertUp.sign > 0 ? (height - 1 - row) : row;
+    const rowBase = depthOffset + srcV * vStride;
+    const dstRow = row * width;
+    if (horiz.sign > 0) {
+      for (let col = 0; col < width; col++) {
+        out[dstRow + col] = d[rowBase + col * hStride];
+      }
+    } else {
+      for (let col = 0; col < width; col++) {
+        out[dstRow + col] = d[rowBase + (width - 1 - col) * hStride];
+      }
+    }
+  }
+
+  return {
+    width,
+    height,
+    depth,
+    index: clampedIdx,
+    spacingX: vol.spacing[horiz.axis],
+    spacingY: vol.spacing[vertUp.axis],
+    sliceAxis: depthSpec.axis,
+    sliceSign: depthSpec.sign,
+    labels,
+    data: out,
+  };
 }
 
 /** Extract an axis-aligned orthogonal slice (axial=z, coronal=y, sagittal=x). */
@@ -1025,7 +1467,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   intensitySigma = 350,
   marginMm = null,
   marginVoxels = null,
-  maxExpanded = 400_000,
+  maxExpanded = null,
   signal = null,
 } = {}) {
   checkAbort(signal);
@@ -1084,6 +1526,108 @@ export function traceTubularCenterline(vol, startVox, endVox, {
     );
   }
 
+  // Scale default expansion budget with voxel density (0.125 mm^3 = 0.5 mm isotropic reference)
+  // so high-resolution 0.2-0.25 mm CBCT scans do not exhaust a fixed 400k-voxel budget.
+  const voxelVolMm3 = Math.max(1e-4, sx * sy * sz);
+  const densityScale = Math.max(1, 0.125 / voxelVolMm3);
+  const effectiveMaxExpanded = Number.isFinite(maxExpanded)
+    ? Math.max(0, Math.floor(maxExpanded))
+    : Math.min(bSize, Math.min(4_000_000, Math.round(400_000 * densityScale)));
+
+  const xy = nx * ny;
+  const vData = vol.data;
+
+  // Coarse (~1 mm) min-pooled reachability pre-check on large ROIs when using the default budget:
+  // if every path between start and end must tunnel through more than 6 mm of solid cortical bone
+  // (voxels > targetIntensity + 650), abort early instead of spending millions of A* expansions.
+  if (!Number.isFinite(maxExpanded) && bSize > 400_000 && !(s[0] === e[0] && s[1] === e[1] && s[2] === e[2])) {
+    const strideX = Math.max(1, Math.round(1.0 / Math.max(0.05, sx)));
+    const strideY = Math.max(1, Math.round(1.0 / Math.max(0.05, sy)));
+    const strideZ = Math.max(1, Math.round(1.0 / Math.max(0.05, sz)));
+    const gx = Math.ceil(bx / strideX);
+    const gy = Math.ceil(by / strideY);
+    const gz = Math.ceil(bz / strideZ);
+    const gSize = gx * gy * gz;
+    const boneCutoff = targetIntensity + 650;
+    const blockFree = new Uint8Array(gSize);
+
+    for (let kz = 0; kz < bz; kz++) {
+      if ((kz & 15) === 0) checkAbort(signal);
+      const gk = Math.floor(kz / strideZ) * gx * gy;
+      const vzOff = (z0 + kz) * xy;
+      for (let ky = 0; ky < by; ky++) {
+        const gj = gk + Math.floor(ky / strideY) * gx;
+        const vyOff = vzOff + (y0 + ky) * nx + x0;
+        for (let kx = 0; kx < bx; kx++) {
+          if (vData[vyOff + kx] <= boneCutoff) {
+            blockFree[gj + Math.floor(kx / strideX)] = 1;
+          }
+        }
+      }
+    }
+
+    const gStart = Math.floor((s[0] - x0) / strideX)
+      + Math.floor((s[1] - y0) / strideY) * gx
+      + Math.floor((s[2] - z0) / strideZ) * gx * gy;
+    const gEnd = Math.floor((e[0] - x0) / strideX)
+      + Math.floor((e[1] - y0) / strideY) * gx
+      + Math.floor((e[2] - z0) / strideZ) * gx * gy;
+
+    const MAX_CORTICAL_BLOCKS = 6;
+    const gDist = new Uint8Array(gSize);
+    gDist.fill(255);
+    const buckets = Array.from({ length: MAX_CORTICAL_BLOCKS + 1 }, () => []);
+    const startCost = blockFree[gStart] ? 0 : 1;
+    if (startCost <= MAX_CORTICAL_BLOCKS) {
+      gDist[gStart] = startCost;
+      buckets[startCost].push(gStart);
+    }
+    let coarseReachable = gStart === gEnd;
+    for (let cost = 0; cost <= MAX_CORTICAL_BLOCKS && !coarseReachable; cost++) {
+      const q = buckets[cost];
+      for (let qi = 0; qi < q.length; qi++) {
+        const cur = q[qi];
+        if (gDist[cur] < cost) continue;
+        if (cur === gEnd) {
+          coarseReachable = true;
+          break;
+        }
+        const czG = Math.floor(cur / (gx * gy));
+        const remG = cur - czG * gx * gy;
+        const cyG = Math.floor(remG / gx);
+        const cxG = remG - cyG * gx;
+        for (let dz = -1; dz <= 1; dz++) {
+          const uz = czG + dz;
+          if (uz < 0 || uz >= gz) continue;
+          for (let dy = -1; dy <= 1; dy++) {
+            const uy = cyG + dy;
+            if (uy < 0 || uy >= gy) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0 && dz === 0) continue;
+              const ux = cxG + dx;
+              if (ux < 0 || ux >= gx) continue;
+              const nid = ux + uy * gx + uz * gx * gy;
+              const nc = cost + (blockFree[nid] ? 0 : 1);
+              if (nc <= MAX_CORTICAL_BLOCKS && nc < gDist[nid]) {
+                gDist[nid] = nc;
+                buckets[nc].push(nid);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!coarseReachable) {
+      return {
+        pointsMm: [voxelToWorld(vol.affine, s[0], s[1], s[2]), voxelToWorld(vol.affine, e[0], e[1], e[2])],
+        expandedVoxels: 0,
+        maxExpanded: effectiveMaxExpanded,
+        reachedTarget: false,
+      };
+    }
+  }
+
   const bIdx = (x, y, z) => (x - x0) + (y - y0) * bx + (z - z0) * bx * by;
   const distArr = new Float32Array(bSize);
   distArr.fill(Infinity);
@@ -1096,7 +1640,8 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   distArr[startId] = 0;
 
   const heap = new MinHeap();
-  heap.push(0, startId);
+  const startH = Math.hypot((s[0] - e[0]) * sx, (s[1] - e[1]) * sy, (s[2] - e[2]) * sz);
+  heap.push(startH, startId);
 
   const neighbors = [];
   for (let dz = -1; dz <= 1; dz++) {
@@ -1109,15 +1654,16 @@ export function traceTubularCenterline(vol, startVox, endVox, {
   }
 
   const invSigma = 1 / Math.max(25, intensitySigma);
-  const xy = nx * ny;
-  const vData = vol.data;
+  const ex = e[0];
+  const ey = e[1];
+  const ez = e[2];
   let expanded = 0;
   let reachedTarget = startId === endId;
 
   while (heap.size > 0) {
     if ((expanded & 4095) === 0) checkAbort(signal);
-    if (expanded >= maxExpanded) break;
-    const { key: curDist, val: cur } = heap.pop();
+    if (expanded >= effectiveMaxExpanded) break;
+    const { val: cur } = heap.pop();
     if (visited[cur]) continue;
     visited[cur] = 1;
     expanded++;
@@ -1125,6 +1671,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       reachedTarget = true;
       break;
     }
+    const curDist = distArr[cur];
 
     const czLocal = Math.floor(cur / (bx * by));
     const rem = cur - czLocal * bx * by;
@@ -1144,13 +1691,15 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       if (visited[nid]) continue;
       const intensity = vData[ux + uy * nx + uz * xy];
       const delta = (intensity - targetIntensity) * invSigma;
-      // Dark lumen (near targetIntensity) has cost ~1.0; bright cortical bone has high penalty
+      // Dark lumen (near targetIntensity) has cost ~1.0; bright cortical bone has high penalty.
+      // Because penalty >= 1 everywhere, Euclidean distance to target is an admissible, consistent A* heuristic.
       const penalty = 1 + 12 * delta * delta + (intensity > targetIntensity + 650 ? 40 : 0);
       const cand = curDist + stepMm * penalty;
       if (cand < distArr[nid]) {
         distArr[nid] = cand;
         prevArr[nid] = cur;
-        heap.push(cand, nid);
+        const h = Math.hypot((ux - ex) * sx, (uy - ey) * sy, (uz - ez) * sz);
+        heap.push(cand + h, nid);
       }
     }
   }
@@ -1185,7 +1734,7 @@ export function traceTubularCenterline(vol, startVox, endVox, {
       ptsMm[i] = [...smoothed[i]];
     }
   }
-  return { pointsMm: smoothed, expandedVoxels: expanded, reachedTarget };
+  return { pointsMm: smoothed, expandedVoxels: expanded, maxExpanded: effectiveMaxExpanded, reachedTarget };
 }
 
 /**

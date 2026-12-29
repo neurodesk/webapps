@@ -39,7 +39,11 @@ function serializeRegistration(reg) {
   };
 }
 
-export function buildPancherzCsv(analysis) {
+export function buildPancherzCsv(
+  analysis,
+  landmarkReview = null,
+  { t2FlippedHorizontal = false } = {},
+) {
   const headers = [
     "section",
     "id",
@@ -164,6 +168,42 @@ export function buildPancherzCsv(analysis) {
     ]);
   }
 
+  if (t2FlippedHorizontal) {
+    rows.push([
+      "provenance",
+      "t2_orientation",
+      "Follow-up T2 horizontal orientation",
+      "Provenance",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "flipped-horizontal",
+      "Follow-up T2 was flipped horizontally before registration; exported T2 coordinates are in flipped image space (x_flipped = width - 1 - x_file).",
+    ]);
+  }
+
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "provenance",
+      "landmark_review",
+      "Landmark review status",
+      "Provenance",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      landmarkReview.status,
+      landmarkReview.warning,
+    ]);
+  }
+
   return buildCsv(headers, rows);
 }
 
@@ -174,11 +214,13 @@ export function buildOutputFiles(
     t2Info,
     landmarksT1,
     landmarksT2,
+    landmarkReview = null,
     settings,
     overlayPngBytes,
   },
 ) {
-  const csvText = buildPancherzCsv(analysis);
+  const t2FlippedHorizontal = Boolean(t2Info?.flippedHorizontal);
+  const csvText = buildPancherzCsv(analysis, landmarkReview, { t2FlippedHorizontal });
 
   const record = buildProvenanceReport({
     app: APP.id,
@@ -200,11 +242,17 @@ export function buildOutputFiles(
       method: settings.method,
       pxPerMmT1: settings.pxPerMmT1,
       pxPerMmT2: settings.pxPerMmT2,
+      t2FlippedHorizontal,
     },
     landmarks: {
       t1: landmarksT1,
       t2: landmarksT2,
       t2Registered: analysis.registration.registeredT2Landmarks,
+      ...(t2FlippedHorizontal
+        ? {
+            t2CoordinateSpace: "horizontally-flipped (x_flipped = width - 1 - x_file)",
+          }
+        : {}),
     },
     results: {
       baseline: {
@@ -213,6 +261,7 @@ export function buildOutputFiles(
         width: t1Info.width,
         height: t1Info.height,
         format: t1Info.format,
+        flippedHorizontal: Boolean(t1Info.flippedHorizontal),
       },
       followup: {
         name: t2Info.name,
@@ -220,11 +269,25 @@ export function buildOutputFiles(
         width: t2Info.width,
         height: t2Info.height,
         format: t2Info.format,
+        flippedHorizontal: t2FlippedHorizontal,
+        coordinateSpace: t2FlippedHorizontal
+          ? "horizontally-flipped (x_flipped = width - 1 - x_file)"
+          : "original file coordinates",
       },
       facing: analysis.facing,
       calibrated: analysis.calibrated,
       unit: analysis.unit,
       status: analysis.status,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       registration: serializeRegistration(analysis.registration),
       cranialBaseRegistration: serializeRegistration(analysis.cranialBaseRegistration),
       pancherz: {

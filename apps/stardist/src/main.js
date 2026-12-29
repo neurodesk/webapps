@@ -20,7 +20,7 @@ import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import workerUrl from "./worker.js?worker&url";
 import { APP, MODEL_IDS, MODELS, resolveModel } from "./config.js";
 import { interleaveRgb, nucleiCsv, nucleiCsv3D, readImage, writeLabelsTiff } from "./image-io.js";
-import { automaticTiles } from "./stardist.js";
+import { assertFinitePixels, automaticTiles } from "./stardist.js";
 import { automaticTiles3D } from "./stardist3d.js";
 import { labelColormap, outputName, segmentationSettings } from "./settings.js";
 import examples from "../examples.json";
@@ -492,6 +492,7 @@ function prepareInputForModel(image, model, settings) {
     if (!source) {
       throw new Error(`${image.file.name} has ${image.stack.channels.length} channels; channel ${settings.channel} does not exist.`);
     }
+    assertFinitePixels(source.data, image.file.name);
     const nTiles = settings.tiles ? [settings.tiles, settings.tiles, settings.tiles] : automaticTiles3D(image.stack.depth, image.height, image.width, model);
     return {
       image: source.data,
@@ -506,6 +507,7 @@ function prepareInputForModel(image, model, settings) {
       throw new Error(`${model.name} requires a 3-channel RGB image; ${image.file.name} is not an RGB image.`);
     }
     const rgb = interleaveRgb(image.planes.slice(0, 3));
+    assertFinitePixels(rgb, image.file.name);
     const nTiles = settings.tiles ? [settings.tiles, settings.tiles] : automaticTiles(image.height, image.width);
     return {
       image: rgb,
@@ -519,6 +521,7 @@ function prepareInputForModel(image, model, settings) {
   if (!source) {
     throw new Error(`${image.file.name} has ${image.planes.length} channels; channel ${settings.channel} does not exist.`);
   }
+  assertFinitePixels(source.data, image.file.name);
   const nTiles = settings.tiles ? [settings.tiles, settings.tiles] : automaticTiles(image.height, image.width);
   return {
     image: source.data,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { parseTck } from "../src/io/tck.js";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 /**
  * Offline desktop suite verification: loads the locked ENIGMA white matter atlas + MNI152 T1
@@ -8,8 +9,7 @@ import { parseTck } from "../src/io/tck.js";
  * rejection, prepares refined TCK and JSON provenance exports, and validates both downloads.
  */
 export async function verifyOffline(page, { download }) {
-  const select = page.locator("select[data-neurodesk-example]");
-  await select.selectOption("enigma-mni");
+  await selectExample(page, "enigma-mni");
   await expect(page.locator("#tractInfo")).toContainText("enigma_display.trx", { timeout: 60_000 });
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 30_000 });
 

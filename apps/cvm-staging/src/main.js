@@ -24,6 +24,7 @@ import {
   isCalibrated,
   readImageFileChecked,
   sha256Hex,
+  summarizeLandmarkReview,
 } from "@neurodesk/dental-core";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -140,6 +141,7 @@ function cloneLandmarks(map) {
 // Application state
 let input = null;
 let landmarks = {};
+let placedLandmarks = new Set();
 let activeLandmarkId = "C2p";
 let rulerP1 = null;
 let rulerP2 = null;
@@ -215,6 +217,7 @@ function handlePointUpdate(id, pt) {
   }
   if (LANDMARK_IDS.includes(id)) {
     landmarks[id] = { x: pt.x, y: pt.y };
+    placedLandmarks.add(id);
     activeLandmarkId = id;
     activeLandmarkSelect.value = id;
     clearStaleRun();
@@ -230,7 +233,10 @@ const viewer = createRadiographViewer(canvas, {
       rulerP1,
       rulerP2,
       showRuler: Boolean(rulerPlacementStep),
-    });
+    }).map((item) => ({
+      ...item,
+      template: LANDMARK_IDS.includes(item.id) && !placedLandmarks.has(item.id),
+    }));
   },
   getOverlays: () => {
     if (!input) return [];
@@ -369,6 +375,7 @@ function applyFormSettings(settings) {
   if (settings.landmarkOverrides) {
     for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
       landmarks[id] = { x: pt.x, y: pt.y };
+      placedLandmarks.add(id);
     }
   }
 }
@@ -439,13 +446,16 @@ function initializeLandmarksForInput(isPhantom, isAarizClinical = false) {
   if (isPhantom) {
     const ref = getPhantomReference();
     landmarks = cloneLandmarks(ref.landmarks);
+    placedLandmarks = new Set(LANDMARK_IDS);
     $("pixelsPerMm").value = String(PINNED_EXAMPLE.pixelsPerMm);
     $("knownMm").value = String(PINNED_EXAMPLE.knownMm);
   } else if (isAarizClinical) {
     landmarks = cloneLandmarks(CLINICAL_AARIZ_LANDMARKS);
+    placedLandmarks = new Set(LANDMARK_IDS);
     $("pixelsPerMm").value = String(CLINICAL_AARIZ_PX_PER_MM);
   } else {
     landmarks = defaultLandmarksForSize(input.width, input.height);
+    placedLandmarks = new Set();
     $("pixelsPerMm").value = "0";
   }
   activeLandmarkId = "C2p";
@@ -645,6 +655,7 @@ async function computeStaging(signal, rawSettings = formValues()) {
   if (settings.landmarkOverrides) {
     for (const [id, pt] of Object.entries(settings.landmarkOverrides)) {
       landmarks[id] = { x: pt.x, y: pt.y };
+      placedLandmarks.add(id);
     }
     viewer.render();
   }
@@ -696,6 +707,11 @@ async function computeStaging(signal, rawSettings = formValues()) {
     );
     current.throwIfAborted();
 
+    const landmarkReview = summarizeLandmarkReview(LANDMARK_IDS, placedLandmarks);
+    if (landmarkReview.hasUntouched) {
+      analysis.warnings.unshift(landmarkReview.warning);
+    }
+
     const snapshotOverlays = buildCvmOverlays(landmarksSnapshot, {
       analysis,
       rulerP1: rulerP1Snapshot,
@@ -710,11 +726,12 @@ async function computeStaging(signal, rawSettings = formValues()) {
       height: input.height,
       format: input.format,
       landmarks: landmarksSnapshot,
+      landmarkReview,
       settings,
       tracingPngBytes,
     });
 
-    run = { analysis, landmarks: landmarksSnapshot, record, files, csvText };
+    run = { analysis, landmarks: landmarksSnapshot, landmarkReview, record, files, csvText };
 
     renderCvmReport($("report"), run, input.file.name);
     results.render(run.files);
@@ -734,9 +751,12 @@ async function computeStaging(signal, rawSettings = formValues()) {
       : staging.ambiguous
         ? " (provisional · ambiguous)"
         : "";
-    const done = `CVM staging complete · ${staging.finalStage}${stageQualifier} · Mito CVBA ${cvbaStr} (${calLabel})`;
+    const done = `${landmarkReview.statusPrefix}CVM staging complete · ${staging.finalStage}${stageQualifier} · Mito CVBA ${cvbaStr} (${calLabel})`;
 
     log.log(`${done} · ${staging.growthTiming}`, "info", "analysis");
+    for (const warningMsg of analysis.warnings ?? []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(
       `Computed CVM staging in ${seconds.toFixed(2)} s (${analysis.calibration.note})`,
       "info",

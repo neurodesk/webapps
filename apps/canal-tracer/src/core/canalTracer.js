@@ -479,8 +479,9 @@ export async function traceMandibularCanal(
   checkAbort(signal);
 
   if (!traced.reachedTarget) {
+    const spacingLabel = vol.spacing.map((s) => s.toFixed(2)).join("×");
     throw new Error(
-      "Could not trace a continuous canal path between the placed seeds within the search budget; verify both foramen seeds and target CBCT grey value.",
+      `Could not trace a continuous canal path between the placed seeds within the search budget (${traced.expandedVoxels.toLocaleString()} / ${(traced.maxExpanded ?? traced.expandedVoxels).toLocaleString()} voxels at ${spacingLabel} mm spacing); verify both foramen seeds and target CBCT grey value.`,
     );
   }
 

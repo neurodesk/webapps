@@ -6,7 +6,7 @@ import manifest from '../disconnectome.manifest.json' with { type: 'json' };
 import packageJson from '../package.json' with { type: 'json' };
 import createModule from '../wasm/nii2tvx.mjs';
 import { gridAdvice, isGridMismatch, lesionId, tableName } from './disconnectome.js';
-import { openAtlas, toTsv } from './index.js';
+import { gunzip, openAtlas, prepareLesionNifti, toTsv } from './index.js';
 
 /** The query atlases, each with its pinned TVX asset, in the order the web app offers them. */
 export const ATLASES = manifest.atlases.map((entry) => ({
@@ -97,9 +97,25 @@ export async function checkInstallation() {
 export async function scoreLesion(atlasBytes, lesion, onProgress = () => {}) {
   onProgress('Opening the tract atlas…');
   const atlas = await openAtlas(atlasBytes);
+  const warnings = [];
+  const notices = [];
+  let thresholded = false;
   try {
     onProgress(`Scoring ${atlas.tracts.length} bundles…`);
-    return { tracts: atlas.tracts, fractions: await atlas.query(lesion) };
+    const fractions = await atlas.query(lesion, {
+      onNotice: (info) => {
+        if (info.thresholded) thresholded = true;
+        for (const msg of info.warnings) {
+          warnings.push(msg);
+          onProgress(`Warning: ${msg}`);
+        }
+        for (const msg of info.notices) {
+          notices.push(msg);
+          onProgress(msg);
+        }
+      },
+    });
+    return { tracts: atlas.tracts, fractions, warnings, notices, thresholded };
   } catch (error) {
     if (!isGridMismatch(error)) throw error;
     throw new Error(`${gridAdvice(manifest.grid)}\n${error.message}`);
@@ -136,13 +152,16 @@ export async function analyze({
   const destination = resolve(output);
   await assertNewOutput(destination);
   const lesion = await readFile(input);
+  // Validate NIfTI header, dimensionality, and intensity type before downloading any atlas.
+  prepareLesionNifti(await gunzip(lesion));
   const atlasBytes = await loadAtlasBytes(atlas, { cacheDir, offline, onProgress });
-  const { tracts, fractions } = await scoreLesion(atlasBytes, lesion, onProgress);
+  const { tracts, fractions, warnings, thresholded } = await scoreLesion(atlasBytes, lesion, onProgress);
   const id = lesionId(basename(input));
   const name = tableName(id, atlas.id);
+  const tsvNotes = thresholded ? warnings.filter((msg) => msg.includes('> 0.5')) : [];
   await mkdir(destination, { recursive: true });
-  await writeAtomically(join(destination, name), toTsv(tracts, [{ id, fractions }]));
+  await writeAtomically(join(destination, name), toTsv(tracts, [{ id, fractions }], { notes: tsvNotes }));
   // As the app counts them: NaN is a bundle with no streamlines in the volume, not damage.
   const damaged = Array.from(fractions).filter((fraction) => fraction >= Number.EPSILON).length;
-  return { output: destination, file: name, atlas: atlas.id, bundles: tracts.length, damaged };
+  return { output: destination, file: name, atlas: atlas.id, bundles: tracts.length, damaged, ...(warnings.length ? { warnings } : {}) };
 }

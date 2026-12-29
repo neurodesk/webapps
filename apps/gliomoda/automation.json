@@ -2,22 +2,23 @@
   "schemaVersion": 2,
   "app": "gliomoda",
   "title": "GlioMODA",
-  "description": "Segment gliomas on atlas-registered brain MRI with GlioMODA (BraTS labels).",
+  "description": "Segment gliomas on native or atlas-registered brain MRI with GlioMODA (BraTS labels).",
   "defaultOperation": "segment",
   "operations": {
     "segment": {
       "title": "Segment tumour",
-      "description": "Return the BraTS label map (1 necrotic core, 2 oedema, 3 enhancing tumour) and a volume table, using the GlioMODA model for the supplied sequences.",
+      "description": "Co-register, align to SRI24 and skull-strip native brain MRI when needed, run the GlioMODA model for the supplied sequences, and return BraTS labels (1 necrotic core, 2 oedema, 3 enhancing tumour), optional native brain mask and a volume table on the centre input grid.",
       "mode": "batch",
       "inputs": {
         "t1c": {
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "space": "atlas",
-          "description": "Optional T1 contrast-enhanced image, skull-stripped on the 240 x 240 x 155 BraTS/SRI24 grid",
+          "space": "native",
+          "description": "Optional T1 contrast-enhanced MRI (native full-head scan or skull-stripped BraTS/SRI24 volume)",
           "minimum": 0,
           "maximum": 1
         },
@@ -25,10 +26,11 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "space": "atlas",
-          "description": "Optional T2 FLAIR image, skull-stripped on the 240 x 240 x 155 BraTS/SRI24 grid",
+          "space": "native",
+          "description": "Optional T2 FLAIR MRI (native full-head scan or skull-stripped BraTS/SRI24 volume)",
           "minimum": 0,
           "maximum": 1
         },
@@ -36,10 +38,11 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "space": "atlas",
-          "description": "Optional T1 native image, skull-stripped on the 240 x 240 x 155 BraTS/SRI24 grid",
+          "space": "native",
+          "description": "Optional T1 native MRI (native full-head scan or skull-stripped BraTS/SRI24 volume)",
           "minimum": 0,
           "maximum": 1
         },
@@ -47,15 +50,37 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
-          "space": "atlas",
-          "description": "Optional T2-weighted image, skull-stripped on the 240 x 240 x 155 BraTS/SRI24 grid",
+          "space": "native",
+          "description": "Optional T2-weighted MRI (native full-head scan or skull-stripped BraTS/SRI24 volume)",
           "minimum": 0,
           "maximum": 1
         }
       },
       "parameters": {
+        "preprocess": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "default": "auto",
+          "description": "SRI24 alignment and skull stripping mode: auto detects skull-stripped SRI24 inputs and preprocesses anything else."
+        },
+        "skullStrip": {
+          "type": "string",
+          "enum": [
+            "synthstrip",
+            "bet",
+            "mindgrab",
+            "none"
+          ],
+          "default": "synthstrip",
+          "description": "Brain extraction method used during preprocessing (none for off-grid inputs that are already skull-stripped)."
+        },
         "mirror": {
           "type": "boolean",
           "default": true,
@@ -82,7 +107,14 @@
           "mediaType": "application/gzip",
           "minimum": 1,
           "maximum": 1,
-          "space": "atlas"
+          "space": "input"
+        },
+        "brain_mask": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "minimum": 0,
+          "maximum": 1,
+          "space": "input"
         },
         "volumes": {
           "type": "neuro:table",
@@ -96,14 +128,30 @@
       ],
       "scanner": {
         "displayName": "GlioMODA Glioma",
-        "description": "Multi-sequence BraTS glioma segmentation (NCR, oedema, enhancing tumour) on 1 mm SRI24 MRI",
+        "description": "Multi-sequence BraTS glioma segmentation (NCR, oedema, enhancing tumour) on native or SRI24 MRI",
         "selfCheck": {
           "args": ["self-check"],
-          "minFreeRamMiB": 4096
+          "minFreeRamMiB": 7168
         },
         "optionOverrides": {
           "mirror": {
             "default": false
+          }
+        },
+        "extraOptions": {
+          "sequences": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "t1c",
+              "t1c-t2f",
+              "t1c-t1n",
+              "t1c-t2w",
+              "t1c-t1n-t2w",
+              "t1c-t2f-t1n-t2w"
+            ],
+            "default": "auto",
+            "description": "Required input sequence set: auto chooses the model from supplied images; an explicit set refuses missing or surplus sequences before processing."
           }
         },
         "invocation": {
@@ -114,9 +162,12 @@
             "t2w": ["--t2w", "{input:t2w}"]
           },
           "optionArgs": {
+            "preprocess": ["--preprocess", "{opt:preprocess}"],
+            "skullStrip": ["--skull-strip", "{opt:skullStrip}"],
+            "sequences": ["--sequences", "{opt:sequences}"],
             "mirror": { "false": ["--no-mirror"] }
           },
-          "timeoutSecs": 2400,
+          "timeoutSecs": 3000,
           "capabilities": ["input.3d-nifti", "output.qc-report"],
           "reportFlag": "--report"
         },
@@ -132,7 +183,7 @@
             "encoding": "label-map",
             "seriesDescription": "GlioMODA BraTS seg",
             "imageType": "DERIVED\\PRIMARY\\OTHER\\GLIOMODA_SEG",
-            "derivationDescription": "Derived from GlioMODA nnU-Net BraTS glioma segmentation (mirror={opt:mirror})",
+            "derivationDescription": "Derived from GlioMODA nnU-Net BraTS glioma segmentation (mirror={opt:mirror}, preprocess={opt:preprocess}, skullStrip={opt:skullStrip})",
             "gridMode": "source-slices",
             "gridCheck": "exact-input",
             "minInBoundsPercent": 50,
@@ -140,10 +191,22 @@
             "allowEmptyMask": true
           },
           {
+            "role": "brain_mask",
+            "encoding": "label-map",
+            "seriesDescription": "GlioMODA brain mask",
+            "imageType": "DERIVED\\PRIMARY\\OTHER\\GLIOMODA_BRAIN",
+            "derivationDescription": "Derived native-space binary brain extraction mask from SRI24 preprocessing (skullStrip={opt:skullStrip})",
+            "gridMode": "source-slices",
+            "gridCheck": "exact-input",
+            "minInBoundsPercent": 50,
+            "requireNonzeroVoxels": true,
+            "required": false
+          },
+          {
             "role": "qc-report",
             "encoding": "qc-report",
             "seriesDescription": "GlioMODA QC report",
-            "derivationDescription": "Derived GlioMODA BraTS tumour subregion volume QC report",
+            "derivationDescription": "Derived GlioMODA BraTS tumour subregion volume and preprocessing QC report",
             "gridMode": "none",
             "gridCheck": "none",
             "minInBoundsPercent": 0,

@@ -9,6 +9,20 @@
  * 4. Optional slice-wise 4-connected 2D hole filling to include internal vessels and bronchial walls.
  */
 
+// Clear exterior room-air thresholds measured across 5 LIDC/LCTSC chest CTs + severe emphysema variants
+// (-90 / -120 HU shift): room air reached through padding has 0.78–0.93 <= -950 HU and 0.037–0.057 > -700 HU,
+// whereas even the darkest emphysematous lungs (-120 HU shift) have <= 0.68 <= -950 HU and >= 0.084 > -700 HU.
+const ROOM_AIR_LOW_HU = -950;
+const ROOM_AIR_MIN_LOW_FRAC = 0.75;
+const ROOM_AIR_TISSUE_HU = -700;
+const ROOM_AIR_MAX_TISSUE_FRAC = 0.07;
+// Fill-touching CT table/residual-exterior cavities (>= 65% <= -900 HU, measured 0.71–0.88 on LIDC scans)
+// are dropped only when a strictly LARGER enclosed (!touchesFill) lung component exists, never a small airway.
+const EXTERIOR_TABLE_AIR_HU = -900;
+const EXTERIOR_TABLE_AIR_FRAC = 0.65;
+// Reject degenerate auto-segmentation outputs (e.g. a few isolated speckle voxels when no lung is enclosed).
+const MIN_AUTO_LUNG_VOXELS = 64;
+
 /**
  * Determine which array axis (0, 1, or 2) is most closely aligned with the world
  * superior-inferior (Z) axis using normalized direction cosines from the 3x3 affine.
@@ -141,18 +155,84 @@ export function segmentLungAuto(huData, dims, opts = {}) {
   const { nSlices, nu, nv, strideS, strideU, strideV } = sliceGeometry(dims, axialAxis);
   const sliceSize = nu * nv;
 
-  // Step 1: Slice-wise 4-connected exterior-air removal -> internal air mask in Uint8Array (0 or 1).
-  // Reuses a single 2D slice flag buffer + Int32Array BFS queue across all slices (~2 MB on 512x512).
+  // Step 1: Slice-wise 4-connected exterior-air & exterior-padding removal -> internal air mask.
+  // Treats non-finite border voxels (NaN/Inf) and border-connected constant padding (e.g. 0 HU
+  // from resampling/registration onto a larger grid, or circular FOV padding set to 0/NaN) as
+  // exterior so room air inside the padding is properly flooded and never counted as lung.
   const internal = new Uint8Array(nVoxels);
   const sliceAir = new Uint8Array(sliceSize);
+  const sliceFill = new Uint8Array(sliceSize);
   const sliceExt = new Uint8Array(sliceSize);
   const q2d = new Int32Array(sliceSize);
   let internalCount = 0;
+  let exteriorFillVoxels = 0;
+
+  const hasBorderRun = (baseS, targetVal) => {
+    const minRun = Math.min(6, Math.max(3, Math.min(nu, nv)));
+    // Top and bottom rows
+    for (const v of [0, nv - 1]) {
+      const baseSV = baseS + v * strideV;
+      let run = 0;
+      for (let u = 0; u < nu; u++) {
+        if (huData[baseSV + u * strideU] === targetVal) {
+          run++;
+          if (run >= minRun) return true;
+        } else {
+          run = 0;
+        }
+      }
+    }
+    // Left and right columns
+    for (const u of [0, nu - 1]) {
+      const baseSU = baseS + u * strideU;
+      let run = 0;
+      for (let v = 0; v < nv; v++) {
+        if (huData[baseSU + v * strideV] === targetVal) {
+          run++;
+          if (run >= minRun) return true;
+        } else {
+          run = 0;
+        }
+      }
+    }
+    return false;
+  };
 
   for (let s = 0; s < nSlices; s++) {
     const baseS = s * strideS;
     let qTail = 0;
+    sliceFill.fill(0);
     sliceExt.fill(0);
+
+    // Detect border-connected constant non-air padding values on this slice:
+    // - exact 0 HU with a contiguous border run (universal resampling/padding fill), or
+    // - any constant non-air value shared by all 4 corners with a contiguous border run.
+    const fillValues = [];
+    if (autoUpperHu < 0 && hasBorderRun(baseS, 0)) {
+      fillValues.push(0);
+    }
+    const c00 = huData[baseS];
+    const c10 = huData[baseS + (nu - 1) * strideU];
+    const c01 = huData[baseS + (nv - 1) * strideV];
+    const c11 = huData[baseS + (nu - 1) * strideU + (nv - 1) * strideV];
+    if (
+      Number.isFinite(c00)
+      && c00 > autoUpperHu
+      && c00 === c10
+      && c00 === c01
+      && c00 === c11
+      && !fillValues.includes(c00)
+      && hasBorderRun(baseS, c00)
+    ) {
+      fillValues.push(c00);
+    }
+
+    // Phase A: Flood-fill border-connected non-finite voxels and exact constant fill regions.
+    let fillTail = 0;
+    const hasFill0 = fillValues.length > 0;
+    const fill0 = hasFill0 ? fillValues[0] : Number.NaN;
+    const hasFill1 = fillValues.length > 1;
+    const fill1 = hasFill1 ? fillValues[1] : Number.NaN;
 
     for (let v = 0; v < nv; v++) {
       const rowOff = v * nu;
@@ -164,14 +244,122 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         const isAir = Number.isFinite(h) && h <= autoUpperHu ? 1 : 0;
         const p = rowOff + u;
         sliceAir[p] = isAir;
-        if (isAir && (isBorderV || u === 0 || u === nu - 1)) {
+        if (isBorderV || u === 0 || u === nu - 1) {
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[p] = 1;
+            q2d[fillTail++] = p;
+          }
+        }
+      }
+    }
+
+    let fillHead = 0;
+    while (fillHead < fillTail) {
+      const p = q2d[fillHead++];
+      const u = p % nu;
+      const v = (p - u) / nu;
+      const baseUV = baseS + v * strideV + u * strideU;
+      if (u > 0) {
+        const np = p - 1;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV - strideU];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+      if (u + 1 < nu) {
+        const np = p + 1;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV + strideU];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+      if (v > 0) {
+        const np = p - nu;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV - strideV];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+      if (v + 1 < nv) {
+        const np = p + nu;
+        if (!sliceFill[np]) {
+          const h = huData[baseUV + strideV];
+          if (!Number.isFinite(h) || (hasFill0 && h === fill0) || (hasFill1 && h === fill1)) {
+            sliceFill[np] = 1;
+            q2d[fillTail++] = np;
+          }
+        }
+      }
+    }
+    exteriorFillVoxels += fillTail;
+
+    // Propagate fill adjacency through below-cutoff slice air (e.g. -2048 HU circular scanner borders
+    // surrounded by 0/NaN resampling padding) using marker value 2 so exterior room air behind the
+    // scanner ring stays tagged touchesFill=true without modifying exteriorFillVoxels or bypassing
+    // the 3D lung-preservation rules.
+    let belowHead = 0;
+    let belowTail = fillTail;
+    while (belowHead < belowTail) {
+      const p = q2d[belowHead++];
+      const u = p % nu;
+      const v = (p - u) / nu;
+      const baseUV = baseS + v * strideV + u * strideU;
+      if (u > 0) {
+        const np = p - 1;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV - strideU] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+      if (u + 1 < nu) {
+        const np = p + 1;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV + strideU] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+      if (v > 0) {
+        const np = p - nu;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV - strideV] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+      if (v + 1 < nv) {
+        const np = p + nu;
+        if (!sliceFill[np] && sliceAir[np] && huData[baseUV + strideV] < autoLowerHu) {
+          sliceFill[np] = 2;
+          q2d[belowTail++] = np;
+        }
+      }
+    }
+
+    // Phase B: Seed exterior BFS ONLY from direct slice-border air pixels (identical to unpadded CTs),
+    // then flood 4-connectedly through exterior air. Air regions reached ONLY through border padding
+    // (`sliceFill`) are tagged instead of blindly flooded away, and discarded in 3D only when they match
+    // clear room air (>= 75% <= -950 HU and < 7% > -700 HU) or a smaller table-like cavity next to a larger
+    // strictly enclosed lung component.
+    for (let v = 0; v < nv; v++) {
+      const rowOff = v * nu;
+      const isBorderV = v === 0 || v === nv - 1;
+      for (let u = 0; u < nu; u++) {
+        const p = rowOff + u;
+        if (sliceAir[p] && (isBorderV || u === 0 || u === nu - 1)) {
           sliceExt[p] = 1;
           q2d[qTail++] = p;
         }
       }
     }
 
-    // 4-connected BFS on exterior air
     let qHead = 0;
     while (qHead < qTail) {
       const p = q2d[qHead++];
@@ -207,7 +395,8 @@ export function segmentLungAuto(huData, dims, opts = {}) {
       }
     }
 
-    // Retain internal air strictly within [autoLowerHu, autoUpperHu]
+    // Retain internal air strictly within [autoLowerHu, autoUpperHu].
+    // State 1 = internal air not adjacent to border fill; state 3 = internal air 4-adjacent to sliceFill.
     for (let v = 0; v < nv; v++) {
       const rowOff = v * nu;
       const baseSV = baseS + v * strideV;
@@ -216,7 +405,14 @@ export function segmentLungAuto(huData, dims, opts = {}) {
         if (sliceAir[p] && !sliceExt[p]) {
           const idx3 = baseSV + u * strideU;
           if (huData[idx3] >= autoLowerHu) {
-            internal[idx3] = 1;
+            const adjFill =
+              belowTail > 0 && (
+                (u > 0 && sliceFill[p - 1] > 0)
+                || (u + 1 < nu && sliceFill[p + 1] > 0)
+                || (v > 0 && sliceFill[p - nu] > 0)
+                || (v + 1 < nv && sliceFill[p + nu] > 0)
+              );
+            internal[idx3] = adjFill ? 3 : 1;
             internalCount++;
           }
         }
@@ -234,16 +430,22 @@ export function segmentLungAuto(huData, dims, opts = {}) {
   }
 
   // Step 2: 3D 6-connected component labeling with compact BFS queue sized only to internalCount!
-  // Mark visited voxels in-place: internal[i] = 1 (unvisited), 2 (visited).
+  // Mark visited voxels in-place: internal[i] = 1 or 3 (unvisited; 3 = touches exterior fill), 2 (visited).
   // Track top-2 component seed indices and sizes so we never need a 200 MB Int32Array label volume!
   const q3d = new Int32Array(internalCount);
   const compRecords = [];
   const nxy = nx * ny;
 
   for (let i = 0; i < nVoxels; i++) {
-    if (internal[i] !== 1) continue;
+    const initState = internal[i];
+    if (initState !== 1 && initState !== 3) continue;
     let qHead = 0;
     let qTail = 0;
+    let touchesFill = initState === 3;
+    const h0 = huData[i];
+    let roomAirLowCount = h0 <= ROOM_AIR_LOW_HU ? 1 : 0;
+    let roomAirTissueCount = h0 > ROOM_AIR_TISSUE_HU ? 1 : 0;
+    let veryLowHuCount = h0 <= EXTERIOR_TABLE_AIR_HU ? 1 : 0;
     internal[i] = 2;
     q3d[qTail++] = i;
 
@@ -254,46 +456,147 @@ export function segmentLungAuto(huData, dims, opts = {}) {
       const y = yz % ny;
       const z = (yz - y) / ny;
 
-      if (x > 0 && internal[idx - 1] === 1) {
-        internal[idx - 1] = 2;
-        q3d[qTail++] = idx - 1;
+      if (x > 0) {
+        const nIdx = idx - 1;
+        const st = internal[nIdx];
+        if (st === 1 || st === 3) {
+          if (st === 3) touchesFill = true;
+          const nh = huData[nIdx];
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
+          if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
+          internal[nIdx] = 2;
+          q3d[qTail++] = nIdx;
+        }
       }
-      if (x + 1 < nx && internal[idx + 1] === 1) {
-        internal[idx + 1] = 2;
-        q3d[qTail++] = idx + 1;
+      if (x + 1 < nx) {
+        const nIdx = idx + 1;
+        const st = internal[nIdx];
+        if (st === 1 || st === 3) {
+          if (st === 3) touchesFill = true;
+          const nh = huData[nIdx];
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
+          if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
+          internal[nIdx] = 2;
+          q3d[qTail++] = nIdx;
+        }
       }
-      if (y > 0 && internal[idx - nx] === 1) {
-        internal[idx - nx] = 2;
-        q3d[qTail++] = idx - nx;
+      if (y > 0) {
+        const nIdx = idx - nx;
+        const st = internal[nIdx];
+        if (st === 1 || st === 3) {
+          if (st === 3) touchesFill = true;
+          const nh = huData[nIdx];
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
+          if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
+          internal[nIdx] = 2;
+          q3d[qTail++] = nIdx;
+        }
       }
-      if (y + 1 < ny && internal[idx + nx] === 1) {
-        internal[idx + nx] = 2;
-        q3d[qTail++] = idx + nx;
+      if (y + 1 < ny) {
+        const nIdx = idx + nx;
+        const st = internal[nIdx];
+        if (st === 1 || st === 3) {
+          if (st === 3) touchesFill = true;
+          const nh = huData[nIdx];
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
+          if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
+          internal[nIdx] = 2;
+          q3d[qTail++] = nIdx;
+        }
       }
-      if (z > 0 && internal[idx - nxy] === 1) {
-        internal[idx - nxy] = 2;
-        q3d[qTail++] = idx - nxy;
+      if (z > 0) {
+        const nIdx = idx - nxy;
+        const st = internal[nIdx];
+        if (st === 1 || st === 3) {
+          if (st === 3) touchesFill = true;
+          const nh = huData[nIdx];
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
+          if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
+          internal[nIdx] = 2;
+          q3d[qTail++] = nIdx;
+        }
       }
-      if (z + 1 < nz && internal[idx + nxy] === 1) {
-        internal[idx + nxy] = 2;
-        q3d[qTail++] = idx + nxy;
+      if (z + 1 < nz) {
+        const nIdx = idx + nxy;
+        const st = internal[nIdx];
+        if (st === 1 || st === 3) {
+          if (st === 3) touchesFill = true;
+          const nh = huData[nIdx];
+          if (nh <= ROOM_AIR_LOW_HU) roomAirLowCount++;
+          if (nh > ROOM_AIR_TISSUE_HU) roomAirTissueCount++;
+          if (nh <= EXTERIOR_TABLE_AIR_HU) veryLowHuCount++;
+          internal[nIdx] = 2;
+          q3d[qTail++] = nIdx;
+        }
       }
     }
 
-    compRecords.push({ seed: i, size: qTail });
+    const lowAirFrac = roomAirLowCount / qTail;
+    const tissueFrac = roomAirTissueCount / qTail;
+    // Rule 1: Discard clear exterior room air (>= 75% <= -950 HU and < 7% > -700 HU) reached through padding.
+    if (touchesFill && lowAirFrac >= ROOM_AIR_MIN_LOW_FRAC && tissueFrac < ROOM_AIR_MAX_TISSUE_FRAC) {
+      continue;
+    }
+
+    compRecords.push({
+      seed: i,
+      size: qTail,
+      touchesFill,
+      lowAirFrac,
+      veryLowHuFrac: veryLowHuCount / qTail,
+      tissueFrac,
+    });
   }
 
   if (onProgress) onProgress(0.65);
 
-  compRecords.sort((a, b) => b.size - a.size || a.seed - b.seed);
-  const maxSize = compRecords[0].size;
-  const keptSeeds = [compRecords[0].seed];
-  const keptComponents = [maxSize];
-  if (compRecords.length > 1 && compRecords[1].size >= maxSize * minSecondComponentRatio) {
-    keptSeeds.push(compRecords[1].seed);
-    keptComponents.push(compRecords[1].size);
+  // Rule 2: Drop a table-like fill-touching component (>= 65% <= -900 HU) ONLY when a strictly larger
+  // enclosed (!touchesFill) component exists (a true lung, never a small enclosed airway or bowel pocket).
+  let maxEnclosedSize = 0;
+  for (const r of compRecords) {
+    if (!r.touchesFill && r.size > maxEnclosedSize) maxEnclosedSize = r.size;
   }
-  const topComponents = compRecords.slice(0, 5).map((r) => r.size);
+  const filteredRecords = [];
+  const droppedFillComponents = [];
+  for (const r of compRecords) {
+    if (r.touchesFill && r.veryLowHuFrac >= EXTERIOR_TABLE_AIR_FRAC && maxEnclosedSize > r.size) {
+      droppedFillComponents.push({
+        voxels: r.size,
+        lowAirFrac: r.lowAirFrac,
+        veryLowHuFrac: r.veryLowHuFrac,
+        tissueFrac: r.tissueFrac,
+      });
+    } else {
+      filteredRecords.push(r);
+    }
+  }
+
+  if (filteredRecords.length === 0) {
+    throw new Error(
+      "Automatic lung segmentation found no enclosed lung-tissue air voxels after excluding border-padded room air. " +
+        "Check that the volume is HU-calibrated, or supply an anatomical lung mask."
+    );
+  }
+
+  filteredRecords.sort((a, b) => b.size - a.size || a.seed - b.seed);
+  const maxSize = filteredRecords[0].size;
+  if (maxSize < MIN_AUTO_LUNG_VOXELS) {
+    throw new Error(
+      `Automatic lung segmentation found only ${maxSize} connected air voxel(s) (minimum ${MIN_AUTO_LUNG_VOXELS}), which is too small to represent a lung volume. Supply an anatomical lung mask.`
+    );
+  }
+  const keptSeeds = [filteredRecords[0].seed];
+  const keptComponents = [maxSize];
+  if (filteredRecords.length > 1 && filteredRecords[1].size >= maxSize * minSecondComponentRatio) {
+    keptSeeds.push(filteredRecords[1].seed);
+    keptComponents.push(filteredRecords[1].size);
+  }
+  const topComponents = filteredRecords.slice(0, 5).map((r) => r.size);
 
   // Re-flood only the 1 or 2 kept components from internal===2 -> mask===1 (zero extra label array!)
   const mask = new Uint8Array(nVoxels);
@@ -428,9 +731,11 @@ export function segmentLungAuto(huData, dims, opts = {}) {
     axialAxis,
     maxAbsCosZ,
     isStronglyOblique,
-    componentCount: compRecords.length,
+    componentCount: filteredRecords.length,
     keptComponents,
     topComponents,
     segmentedVoxels,
+    exteriorFillVoxels,
+    droppedFillComponents,
   };
 }

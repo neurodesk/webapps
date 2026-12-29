@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // Verifies Ceph AI offline in the packaged desktop bundle: selects the bundled CC-BY-4.0 Aariz
 // clinical lateral cephalogram, runs real HRNet-W32 ONNX inference on WASM, and validates the
 // 29-landmark JSON report and calibrated CSV downloads.
 export async function verifyOffline(page, { download }) {
-  await page.getByLabel('Input', { exact: true }).selectOption('aariz-clinical-ceph');
+  await selectExample(page, 'aariz-clinical-ceph');
   await expect(page.locator('#runBtn')).toBeEnabled({ timeout: 30000 });
   await page.locator('#settingsSection').evaluate((el) => { el.open = true; });
   await page.locator('#backend').selectOption('wasm');

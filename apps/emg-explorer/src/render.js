@@ -168,6 +168,7 @@ export function renderPreviewPlot(canvas, preview, channelIndex = 0) {
     if (ch.trace.max[i] > hi) hi = ch.trace.max[i];
   }
   const pad = Math.max(1e-3, (hi - lo) * 0.1);
+  const t0 = preview.timeOriginSec ?? 0;
   const box = { x: 74, y: 34, w: width - 94, h: height - 76 };
   drawAxesBox(
     ctx,
@@ -176,8 +177,8 @@ export function renderPreviewPlot(canvas, preview, channelIndex = 0) {
     `Raw preview — ${ch.name} (${preview.sampleRateHz} Hz, ${preview.durationSec.toFixed(2)} s)`,
     "Time (s)",
     preview.outputUnit,
-    0,
-    preview.durationSec,
+    t0,
+    t0 + preview.durationSec,
     lo - pad,
     hi + pad,
   );
@@ -194,6 +195,7 @@ export function renderSignalAndBursts(canvas, analysis, channelIndex = 0) {
   const chPlot = analysis.plotChannels[channelIndex] ?? analysis.plotChannels[0];
   if (!chMeta || !chPlot) return;
 
+  const t0 = analysis.summary.metadata.timeOriginSec ?? 0;
   const dur = analysis.summary.metadata.durationSec;
   const unit = analysis.summary.metadata.outputUnit;
   const topH = Math.round((height - 118) * 0.6);
@@ -216,16 +218,16 @@ export function renderSignalAndBursts(canvas, analysis, channelIndex = 0) {
     `${chMeta.name} — Conditioned sEMG & ${analysis.summary.parameters.envelopeMode.toUpperCase()} envelope (${chMeta.bursts.length} bursts)`,
     "",
     unit,
-    0,
-    dur,
+    t0,
+    t0 + dur,
     -yLim,
     yLim,
   );
 
   // Baseline span shading
   if (chMeta.baseline.status === "ok" && dur > 0) {
-    const bx1 = topBox.x + (chMeta.baseline.startSec / dur) * topBox.w;
-    const bx2 = topBox.x + (chMeta.baseline.endSec / dur) * topBox.w;
+    const bx1 = topBox.x + ((chMeta.baseline.startSec - t0) / dur) * topBox.w;
+    const bx2 = topBox.x + ((chMeta.baseline.endSec - t0) / dur) * topBox.w;
     ctx.fillStyle = pal.baseFill;
     ctx.fillRect(bx1, topBox.y, Math.max(2, bx2 - bx1), topBox.h);
   }
@@ -233,8 +235,8 @@ export function renderSignalAndBursts(canvas, analysis, channelIndex = 0) {
   // Burst span shading
   ctx.fillStyle = pal.burstFill;
   for (const b of chMeta.bursts) {
-    const x1 = topBox.x + (b.onsetSec / dur) * topBox.w;
-    const x2 = topBox.x + (b.offsetSec / dur) * topBox.w;
+    const x1 = topBox.x + ((b.onsetSec - t0) / dur) * topBox.w;
+    const x2 = topBox.x + ((b.offsetSec - t0) / dur) * topBox.w;
     ctx.fillRect(x1, topBox.y, Math.max(1.5, x2 - x1), topBox.h);
   }
 
@@ -271,16 +273,16 @@ export function renderSignalAndBursts(canvas, analysis, channelIndex = 0) {
     `TKEO smoothed energy (${analysis.summary.parameters.tkeoSmoothHz} Hz LP) & threshold k = ${analysis.summary.parameters.tkeoK}`,
     "Time (s)",
     `${unit}²`,
-    0,
-    dur,
+    t0,
+    t0 + dur,
     0,
     tLim,
   );
 
   ctx.fillStyle = pal.burstFill;
   for (const b of chMeta.bursts) {
-    const x1 = botBox.x + (b.onsetSec / dur) * botBox.w;
-    const x2 = botBox.x + (b.offsetSec / dur) * botBox.w;
+    const x1 = botBox.x + ((b.onsetSec - t0) / dur) * botBox.w;
+    const x2 = botBox.x + ((b.offsetSec - t0) / dur) * botBox.w;
     ctx.fillRect(x1, botBox.y, Math.max(1.5, x2 - x1), botBox.h);
   }
 
@@ -389,6 +391,7 @@ export function renderSpectrumAndFatigue(canvas, analysis, channelIndex = 0) {
 
   // Bottom: Contiguous sliding-window fatigue trajectory
   const fat = chMeta.fatigue;
+  const t0 = analysis.summary.metadata.timeOriginSec ?? 0;
   if (fat.status !== "ok" || !fat.windows.length) {
     drawAxesBox(
       ctx,
@@ -397,8 +400,8 @@ export function renderSpectrumAndFatigue(canvas, analysis, channelIndex = 0) {
       `Spectral fatigue trajectory (${fat.status.replace(/_/g, " ")})`,
       "Time (s)",
       "Hz",
-      0,
-      analysis.summary.metadata.durationSec,
+      t0,
+      t0 + analysis.summary.metadata.durationSec,
       lowCutHz,
       Math.min(highCutHz, 200),
     );
@@ -484,6 +487,7 @@ export function renderAllChannelsOverview(canvas, analysis, focusedIndex = 0) {
   const nCh = channels.length;
   if (!nCh) return;
 
+  const t0 = analysis.summary.metadata.timeOriginSec ?? 0;
   const dur = analysis.summary.metadata.durationSec;
   const left = 165;
   const right = 20;
@@ -517,8 +521,8 @@ export function renderAllChannelsOverview(canvas, analysis, focusedIndex = 0) {
 
     ctx.fillStyle = pal.burstFill;
     for (const b of ch.bursts) {
-      const x1 = box.x + (b.onsetSec / dur) * box.w;
-      const x2 = box.x + (b.offsetSec / dur) * box.w;
+      const x1 = box.x + ((b.onsetSec - t0) / dur) * box.w;
+      const x2 = box.x + ((b.offsetSec - t0) / dur) * box.w;
       ctx.fillRect(x1, box.y, Math.max(1.5, x2 - x1), box.h);
     }
 
@@ -543,7 +547,7 @@ export function renderAllChannelsOverview(canvas, analysis, focusedIndex = 0) {
   ctx.textBaseline = "top";
   for (let i = 0; i <= 5; i += 1) {
     const px = left + (i / 5) * w;
-    ctx.fillText(`${((i / 5) * dur).toFixed(1)} s`, px, height - bottom + 8);
+    ctx.fillText(`${(t0 + (i / 5) * dur).toFixed(1)} s`, px, height - bottom + 8);
   }
 }
 

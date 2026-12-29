@@ -6,6 +6,7 @@ import { decodeNiftiBuffer } from "@neurodesk/webapp-components/file-io";
 import { parseNiftiVolumeHeader } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
 import { APP } from "./config.js";
+import { DSC_ROLE_LABELS, wireDscCompanions } from "./companion-wiring.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
 
@@ -48,6 +49,7 @@ function inputRequirements(params) {
 
 let svdThresholdUserEdited = false;
 const svdThresholdEl = document.getElementById("svdThreshold");
+const trSecEl = document.getElementById("trSec");
 const methodEl = document.getElementById("deconvolutionMethod");
 svdThresholdEl.addEventListener("input", () => {
   svdThresholdUserEdited = true;
@@ -96,6 +98,8 @@ new MutationObserver(syncVisibleControls).observe(document.getElementById("statu
   subtree: true,
 });
 
+const log = createConsole({ id: "technicalLog", resizable: true });
+
 createAnalysis({
   app: APP,
   readImageFiles,
@@ -113,7 +117,7 @@ createAnalysis({
     screenshot: false,
   }),
   info: createInfoDialog(),
-  log: createConsole({ id: "technicalLog", resizable: true }),
+  log,
 });
 
 // Mark auxiliary ROI and AIF mask inputs as kind="mask" so whole-page drops only route to the 4D DSC series.
@@ -122,12 +126,13 @@ for (const inputId of ["maskInput", "aifMaskInput"]) {
   if (host) host.setAttribute("kind", "mask");
 }
 
-// Clear stale ROI and AIF masks whenever an already-loaded 4D series is replaced manually,
-// while preserving companions loaded in the same drop, example, or Undo replay.
+// Keep ROI and AIF masks only when the re-picked primary 4D series is byte-identical;
+// clear stale companions for a different file with Undo support and a status/log notice.
 const ALL_ROLES = ["image", "mask", "aifMask"].map((role) => {
   const input = document.getElementById(`${role}Input`);
   return {
     role,
+    label: DSC_ROLE_LABELS[role] ?? role,
     isPrimary: role === "image",
     input,
     field: input?.closest("nd-file-field"),
@@ -136,123 +141,57 @@ const ALL_ROLES = ["image", "mask", "aifMask"].map((role) => {
   };
 });
 
-let batchPending = false;
-let touchedFields = new Set();
-let loadedBeforeBatch = new Set();
-let autoClearing = false;
+const ALL_PARAMS = Object.keys(contract.operations.analyze.parameters);
 
-function reportInputFiles(input, files, extra = {}) {
-  if (!input) return;
-  input.dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files, ...extra } }));
+function captureParams() {
+  const out = {};
+  for (const id of ALL_PARAMS) {
+    const el = document.getElementById(id);
+    if (el) out[id] = el.value;
+  }
+  return out;
 }
 
-async function tryPopulateTrFromHeader(file) {
-  const exampleState = document
-    .querySelector("[data-neurodesk-examples]")
-    ?.getAttribute("data-example-state");
-  if (exampleState === "loading") return;
-  if (!file || !/\.nii(\.gz)?$/i.test(file.name)) return;
-  try {
-    const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
-    const header = parseNiftiVolumeHeader(bytes);
-    const rawTr = header.pixDims?.[4];
-    if (!Number.isFinite(rawTr) || rawTr <= 0) return;
-    const timeCode = (header.xyztUnits ?? 0) & 0x38;
-    let trSec = null;
-    if (timeCode === 8) trSec = rawTr;
-    else if (timeCode === 16) trSec = rawTr / 1000;
-    else if (timeCode === 24) trSec = rawTr / 1e6;
-    else if (timeCode === 0 && rawTr <= 30) trSec = rawTr;
-    if (trSec !== null && trSec >= 0.05 && trSec <= 30) {
-      const trEl = document.getElementById("trSec");
-      if (trEl) trEl.value = String(Number(trSec.toFixed(4)));
-    }
-  } catch {
-    // Non-NIfTI or placeholder test files simply keep the current TR field value.
+function restoreParams(snapshot) {
+  if (!snapshot) return;
+  for (const [id, value] of Object.entries(snapshot)) {
+    const el = document.getElementById(id);
+    if (el && el.value !== value) el.value = value;
   }
+  syncVisibleControls();
 }
 
-for (const { input, field, filesInfo, clearBtn } of ALL_ROLES) {
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      if (!autoClearing) reportInputFiles(input, [], { cancelPending: true });
-    });
-  }
-  // When pageDrop Undo restores an empty slot (applyFiles(input, [])), nd-file-field ignores
-  // change events with files.length === 0. Catch that synthetic empty change in capture phase
-  // before nd-file-field clears input.value so Undo cleanly empties the restored slot.
-  if (field && input && clearBtn) {
-    field.addEventListener(
-      "change",
-      (event) => {
-        if (event.target !== input || event.isTrusted) return;
-        if ((input.files?.length ?? 0) === 0 && filesInfo && !filesInfo.hidden) {
-          autoClearing = true;
-          try {
-            clearBtn.click();
-          } finally {
-            autoClearing = false;
-          }
-        }
-      },
-      true,
-    );
-  }
+async function readHeaderTrSec(file) {
+  if (!file || !/\.nii(\.gz)?$/i.test(file.name)) return null;
+  const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
+  const header = parseNiftiVolumeHeader(bytes);
+  const rawTr = header.pixDims?.[4];
+  if (!Number.isFinite(rawTr) || rawTr <= 0) return null;
+  const timeCode = (header.xyztUnits ?? 0) & 0x38;
+  if (timeCode === 8) return rawTr;
+  if (timeCode === 16) return rawTr / 1000;
+  if (timeCode === 24) return rawTr / 1e6;
+  if (timeCode === 0 && rawTr <= 30) return rawTr;
+  return null;
 }
 
-document.getElementById("inputSection").addEventListener("nd-files", (event) => {
-  if (event.target instanceof HTMLInputElement) return;
-  const field = event.target?.closest?.("nd-file-field");
-  if (!field) return;
-
-  // Report field-drop and picker files for ALL roles (including primary image)
-  // so pageDrop's Undo snapshot always restores the full scan + mask + AIF pairing.
-  const entry = ALL_ROLES.find((r) => r.field === field);
-  if (entry && event.detail?.files && typeof event.detail.files.then === "function") {
-    event.detail.files
-      .then((files) => {
-        if (Array.isArray(files) && files.length) {
-          reportInputFiles(entry.input, files);
-          if (entry.isPrimary) void tryPopulateTrFromHeader(files[0]);
-        }
-      })
-      .catch(() => {});
-  }
-
-  if (!batchPending) {
-    batchPending = true;
-    loadedBeforeBatch = new Set(
-      ALL_ROLES.filter((r) => r.filesInfo && !r.filesInfo.hidden).map((r) => r.field)
-    );
-    queueMicrotask(() => {
-      const touched = touchedFields;
-      const hadBefore = loadedBeforeBatch;
-      touchedFields = new Set();
-      loadedBeforeBatch = new Set();
-      batchPending = false;
-      const exampleState = document
-        .querySelector("[data-neurodesk-examples]")
-        ?.getAttribute("data-example-state");
-      const replacedPrimary = ALL_ROLES.some(
-        (r) => r.isPrimary && hadBefore.has(r.field) && touched.has(r.field)
-      );
-      if (exampleState !== "loading" && replacedPrimary) {
-        autoClearing = true;
-        try {
-          for (const { field: otherField, input: otherInput, clearBtn } of ALL_ROLES) {
-            if (!touched.has(otherField) && hadBefore.has(otherField) && clearBtn) {
-              clearBtn.click();
-              reportInputFiles(otherInput, [], { restoreWithUndo: true });
-            }
-          }
-        } finally {
-          autoClearing = false;
-        }
-      }
-      syncVisibleControls();
-    });
-  }
-  touchedFields.add(field);
+wireDscCompanions({
+  roles: ALL_ROLES,
+  inputSection: document.getElementById("inputSection"),
+  exampleSelector: document.querySelector("#exampleControl nd-example-selector"),
+  isExampleLoading: () =>
+    document.querySelector("[data-neurodesk-examples]")?.getAttribute("data-example-state") === "loading",
+  log,
+  getStatusEl: () => document.getElementById("statusText"),
+  trSecEl,
+  readHeaderTrSec,
+  taskSection: document.getElementById("taskSection"),
+  statusContainer: document.getElementById("status"),
+  captureParams,
+  restoreParams,
+  onAfterUpdate: () => {
+    syncVisibleControls();
+  },
 });
 
 syncVisibleControls();

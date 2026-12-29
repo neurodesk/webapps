@@ -501,6 +501,7 @@ test('portable Node command lines build on target runners and publish through on
   assert.ok(!JSON.stringify(unsigned).includes('secrets.'),'signing secrets reach only the signing step');
   const upload=shared.jobs.portable.steps.find(step=>step.uses?.startsWith('actions/upload-artifact@'));
   // native.yml runs several callers in one workflow run, where an artifact name must be unique.
+  assert.equal(upload.if,"inputs.publish_release || runner.os == 'macOS'");
   assert.equal(upload.with.name,"${{ runner.os == 'macOS' && 'test-installer' || 'portable' }}-${{ needs.runners.outputs.package }}-${{ matrix.platform }}");
   assert.equal(shared.jobs.runners.outputs.package,'${{ steps.select.outputs.package }}');
   const download=shared.jobs.release.steps.find(step=>step.uses?.startsWith('actions/download-artifact@'));
@@ -874,10 +875,10 @@ ${pullStep.run}
   }
 });
 
-test('pull requests build the portable packager on linux-x64, except the packager gate', async () => {
+test('pull requests and main pushes build the portable packager on linux-x64, except the packager gate', async () => {
   const shared=await workflow('node-cli-portable');
   const select=shared.jobs.runners.steps.find(step=>step.id==='select');
-  assert.equal(select.env.LINUX_ONLY,"${{ github.event_name == 'pull_request' && !inputs.all_platforms_on_pull_request }}");
+  assert.equal(select.env.LINUX_ONLY,"${{ (github.event_name == 'pull_request' || github.event_name == 'push') && !inputs.all_platforms_on_pull_request }}");
   assert.match(select.run,/select\(\.platform == "linux-x64"\)/);
   assert.deepEqual(shared.jobs.portable.needs,['runners']);
   assert.equal(shared.jobs.portable.strategy.matrix.include,'${{ fromJSON(needs.runners.outputs.targets) }}');

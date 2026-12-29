@@ -16,6 +16,10 @@ Options:
       Morphological opening radius in 0.1 mm grid voxels (0..${MAX_OPENING_RADIUS}, default: ${DEFAULT_OPENING_RADIUS})
   --no-fill-holes
       Keep enclosed cavities in the mask instead of filling them as brain
+  --divide-voxel-size-by-10
+      Divide header voxel sizes by 10 for ×10 human-scaled rodent headers
+  --allow-large-fov
+      Proceed without scaling when the real field of view exceeds 80 mm
   --threads N
       CPU WebAssembly thread count (1..64)
   --overwrite
@@ -62,6 +66,8 @@ try {
       help: { type: 'boolean', short: 'h' },
       opening: { type: 'string' },
       'no-fill-holes': { type: 'boolean' },
+      'divide-voxel-size-by-10': { type: 'boolean' },
+      'allow-large-fov': { type: 'boolean' },
       threads: { type: 'string' },
       overwrite: { type: 'boolean' },
       'cache-dir': { type: 'string' },
@@ -107,7 +113,7 @@ try {
     }
     assertAllowedOptions(
       values,
-      ['opening', 'no-fill-holes', 'threads', 'overwrite', 'offline', 'report'],
+      ['opening', 'no-fill-holes', 'divide-voxel-size-by-10', 'allow-large-fov', 'threads', 'overwrite', 'offline', 'report'],
       'brainchomp',
     );
     const input = requireNonEmptyOption(positionals[0], 'input');
@@ -124,6 +130,8 @@ try {
       output,
       ...(opening !== undefined ? { opening } : {}),
       ...(values['no-fill-holes'] ? { fillHoles: false } : {}),
+      ...(values['divide-voxel-size-by-10'] ? { divideVoxelSizeBy10: true } : {}),
+      ...(values['allow-large-fov'] ? { allowLargeFov: true } : {}),
       ...(threads !== undefined ? { threads } : {}),
       ...(values.overwrite ? { overwrite: true } : {}),
       onProgress: (text) => console.error(text),

@@ -3,6 +3,8 @@
 // qform+sform preservation, post-Float32Array finiteness checking, and bounded
 // gzip decompression support. Pure JavaScript (no DOM, no Node-only imports).
 
+import { inflateGzip } from './NiftiUtils.js';
+
 const SPATIAL_UNIT_MM = { 1: 1000, 2: 1, 3: 0.001 };
 
 const SCALAR_TYPES = Object.freeze({
@@ -400,6 +402,8 @@ export function readNiftiVolume(
     decompress = null,
     maxVoxels = 128 * 1024 * 1024,
     maxDecompressedBytes = 512 * 1024 * 1024,
+    allowSingleSlice = false,
+    allowNaN = false,
   } = {},
 ) {
   let bytes = toUint8(bufferLike);
@@ -412,14 +416,16 @@ export function readNiftiVolume(
 
   const header = parseNiftiVolumeHeader(bytes);
   const ndim = header.dims[0];
-  if (!Number.isInteger(ndim) || ndim < 3 || ndim > 7) {
+  const minNdim = allowSingleSlice ? 2 : 3;
+  if (!Number.isInteger(ndim) || ndim < minNdim || ndim > 7) {
     throw new Error(`Unsupported NIfTI dimensionality dim[0]=${ndim}; expected a 3D volume.`);
   }
-  if (header.dims.slice(4, ndim + 1).some((d) => d > 1)) {
+  if (ndim >= 4 && header.dims.slice(4, ndim + 1).some((d) => d > 1)) {
     throw new Error('This operation needs a single 3D image. Extract a volume from this 4D image first.');
   }
-  const dims = [header.dims[1], header.dims[2], header.dims[3]];
-  if (dims.some((d) => !Number.isInteger(d) || d < 2)) {
+  const dims = [header.dims[1], header.dims[2], ndim === 2 ? 1 : header.dims[3]];
+  const minDim = allowSingleSlice ? 1 : 2;
+  if (dims.some((d) => !Number.isInteger(d) || d < minDim)) {
     throw new Error(`Unsupported image dimensions: ${dims.join('x')}.`);
   }
   const totalVoxels = dims[0] * dims[1] * dims[2];
@@ -455,10 +461,18 @@ export function readNiftiVolume(
   const inter = useScale && Number.isFinite(header.sclInter) ? header.sclInter : 0;
 
   const data = new Float32Array(totalVoxels);
+  let nanCount = 0;
   for (let i = 0; i < totalVoxels; i += 1) {
     const raw = view[type.method](dataOffset + i * type.bytes, header.littleEndian);
     const val = (type.bigint ? Number(raw) : raw) * slope + inter;
     data[i] = val;
+    if (Number.isNaN(data[i])) {
+      if (allowNaN) {
+        nanCount += 1;
+        continue;
+      }
+      throw new Error('The image contains non-finite or float32-overflowing intensities.');
+    }
     // Check finiteness AFTER Float32Array narrowing so FLOAT64 overflow (e.g. 1e100 -> Infinity) is caught.
     if (!Number.isFinite(data[i])) {
       throw new Error('The image contains non-finite or float32-overflowing intensities.');
@@ -473,6 +487,7 @@ export function readNiftiVolume(
     affineSource: header.affineSource,
     xyztUnits: header.xyztUnits,
     transforms: header.transforms,
+    ...(allowNaN ? { nanCount } : {}),
   };
 }
 
@@ -486,39 +501,19 @@ export async function readNiftiVolumeAsync(
     decompress = null,
     maxVoxels = 128 * 1024 * 1024,
     maxDecompressedBytes = 512 * 1024 * 1024,
+    allowSingleSlice = false,
+    allowNaN = false,
   } = {},
 ) {
   let bytes = toUint8(bufferLike);
   if (isGzipBytes(bytes)) {
     if (typeof decompress === 'function') {
       bytes = toUint8(await decompress(bytes, { maxOutputLength: maxDecompressedBytes }));
-    } else if (typeof DecompressionStream === 'function') {
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const reader = stream.getReader();
-      const chunks = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > maxDecompressedBytes) {
-          await reader.cancel().catch(() => {});
-          throw new Error(`Decompressed NIfTI exceeds maximum allowed size (${maxDecompressedBytes} bytes).`);
-        }
-        chunks.push(value);
-      }
-      const merged = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      bytes = merged;
     } else {
-      throw new Error('Compressed NIfTI input requires DecompressionStream or a decompress function.');
+      bytes = await inflateGzip(bytes, { maxOutputBytes: maxDecompressedBytes });
     }
   }
-  return readNiftiVolume(bytes, { maxVoxels, maxDecompressedBytes });
+  return readNiftiVolume(bytes, { maxVoxels, maxDecompressedBytes, allowSingleSlice, allowNaN });
 }
 
 function isFloat32Finite(value) {

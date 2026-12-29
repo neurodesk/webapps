@@ -348,6 +348,9 @@ test('AST budget parser multiplies static loops and rejects spreads, dynamic ite
   );
 });
 
+// selectExample's default timeoutMs in test-utils/load-example.mjs.
+const SELECT_EXAMPLE_BUDGET_MS = 5 * 60 * 1000;
+
 test('download budget is derived from workflows.mjs rather than hardcoded', async () => {
   const workflowsSource = await readFile(join(repoRoot, 'scripts/desktop/workflows.mjs'), 'utf8');
   const mutatedSource = workflowsSource.replace(
@@ -355,9 +358,9 @@ test('download budget is derived from workflows.mjs rather than hardcoded', asyn
     "globalThis.neurodeskOffline.downloads[count]?.state, count), { timeout: 300000 }",
   );
   assert.notEqual(mutatedSource, workflowsSource, 'expected download helper wait to be mutated');
-  const { perApp, downloadBudgetMs } = extractInlineWorkflowBudgets(mutatedSource);
+  const { perApp, downloadBudgetMs } = extractInlineWorkflowBudgets(mutatedSource, new Map([['selectExample', SELECT_EXAMPLE_BUDGET_MS]]));
   assert.equal(downloadBudgetMs, 300_000);
-  assert.equal(perApp.get('fastprep'), 41 * 60 * 1000);
+  assert.equal(perApp.get('fastprep'), 42 * 60 * 1000);
 });
 
 test('every offline workflow sequential budget fits inside resolveAppTimeoutMs with startup headroom', async () => {
@@ -375,22 +378,22 @@ test('every offline workflow sequential budget fits inside resolveAppTimeoutMs w
 
   const { perApp: budgets, downloadBudgetMs } = extractInlineWorkflowBudgets(
     workflowsSource,
-    new Map([['verifyMuscleMapFullPipeline', musclemapBudgetMs]]),
+    new Map([['verifyMuscleMapFullPipeline', musclemapBudgetMs], ['selectExample', SELECT_EXAMPLE_BUDGET_MS]]),
   );
   assert.equal(downloadBudgetMs, 60_000);
-  assert.equal(budgets.get('fastprep'), 37 * 60 * 1000, 'fastprep must include shared example, runButton, run, and download budgets');
-  assert.equal(budgets.get('white-matter-lesions'), 27 * 60 * 1000);
+  assert.equal(budgets.get('fastprep'), 38 * 60 * 1000, 'fastprep must include shared example, runButton, run, and download budgets');
+  assert.equal(budgets.get('white-matter-lesions'), 28 * 60 * 1000);
   assert.equal(budgets.get('syncro'), 32 * 60 * 1000);
-  assert.equal(budgets.get('dicomview'), 20 * 60 * 1000 + 1_500, 'dicomview must include verifyLesionHandoff waits and waitForTimeout(1500)');
+  assert.equal(budgets.get('dicomview'), 21 * 60 * 1000 + 1_500, 'dicomview must include verifyLesionHandoff waits and waitForTimeout(1500)');
   assert.equal(budgets.get('dicompare'), 120_000, 'dicompare must include setTimeout worker deadline');
-  assert.equal(budgets.get('me-ica'), 14 * 60 * 1000, 'me-ica must multiply its 4 loop downloads plus archive download');
+  assert.equal(budgets.get('me-ica'), 15 * 60 * 1000, 'me-ica must multiply its 4 loop downloads plus archive download');
   assert.equal(budgets.get('vesselboost'), 14 * 60 * 1000, 'vesselboost must multiply its 3 skip-button readiness waits');
   assert.equal(budgets.get('musclemap'), 7 * 60 * 1000, 'musclemap must include imported verifyMuscleMapFullPipeline budget');
 
   const offlineHelpers = new Map([
     ['download', downloadBudgetMs],
     ['downloadMember', downloadBudgetMs],
-    ['selectExample', 5 * 60 * 1000],
+    ['selectExample', SELECT_EXAMPLE_BUDGET_MS],
   ]);
   for (const [name, path] of [
     ['dentalReportWorkflow', 'test-utils/dental-offline.mjs'],
@@ -464,7 +467,7 @@ test('every offline workflow sequential budget fits inside resolveAppTimeoutMs w
   }
   assert.ok(checkedOfflineModules >= 20, `expected to inspect app offline.mjs modules, found ${checkedOfflineModules}`);
   assert.equal(budgets.get('samsrf'), 36 * 60 * 1000, 'samsrf must include example load, run, and download budgets');
-  assert.equal(budgets.get('arch-analysis'), 5 * 60 * 1000, 'dental workflows must include example load, Run readiness, analysis, and report download');
+  assert.equal(budgets.get('arch-analysis'), 8 * 60 * 1000, 'dental workflows must include example load, Run readiness, analysis, and report download');
   assert.equal(budgets.get('limbstack'), 10 * 60 * 1000, 'LimbStack must include example load, reconstruction, and desktop download');
   // One minute more than the 16 downloads take: the body of downloadMember counts as well.
   assert.equal(budgets.get('simcortex'), 62 * 60 * 1000, 'SimCortex must include example load, reconstruction, and every download');

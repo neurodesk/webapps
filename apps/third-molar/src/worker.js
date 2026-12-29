@@ -41,6 +41,7 @@ self.onmessage = async (event) => {
         toothFdi: msg.toothFdi,
         canalRadiusMm: msg.canalRadiusMm,
         roodSignIds: msg.roodSignIds,
+        volumeWarnings: msg.volume?.warnings || [],
       });
 
       self.postMessage({

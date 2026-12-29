@@ -20,7 +20,7 @@ export function moments(values) {
     max = Math.max(x, max);
   }
   if (!n) throw new Error("No eligible samples. Check inputs and thresholds.");
-  return { n, mean, sd: Math.sqrt(m2 / n), min, max };
+  return { n, mean, sd: Math.sqrt(m2 / n), sampleSd: n > 1 ? Math.sqrt(m2 / (n - 1)) : null, min, max };
 }
 
 export function correlation(x, y) {

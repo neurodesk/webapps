@@ -23,7 +23,7 @@ import { planPairs } from "./core/pipeline.js";
 import { optimisePositions } from "./core/global.js";
 import { fusedGeometry } from "./core/fusion.js";
 import { checkFusionMemory, checkSolverMemory, registrationWorkers } from "./core/memory.js";
-import { linksCsv, outputStem, provenance, registeredConfiguration, summarise } from "./outputs.js";
+import { linksCsv, outputStem, provenance, registeredConfiguration, summarise, unlinkedWarning } from "./outputs.js";
 import { readTileFiles } from "./input.js";
 import { displayNifti, displaySpacing, displayWindow } from "./display.js";
 import { displayFrame, largestMove, placeInFrame, tileOutlinePolygons } from "./frame.js";
@@ -117,10 +117,10 @@ let wanted = null;
 let rendering = null;
 let busy = null;
 
-function status(message, error = false) {
+function status(message, error = false, { warning = false } = {}) {
   $("statusText").textContent = message;
   $("statusText").classList.toggle("error", error);
-  log.log(message, error ? "error" : "info", "analysis");
+  log.log(message, error ? "error" : warning ? "warning" : "info", "analysis");
 }
 
 function technical(message) {
@@ -206,6 +206,8 @@ function clearRun() {
   run = null;
   scene = null;
   results.render();
+  $("runWarning").textContent = "";
+  $("runWarning").hidden = true;
   $("outputSection").open = false;
   $("linkReport").replaceChildren();
   setView(shown?.image ?? "layout");
@@ -489,6 +491,8 @@ function renderReport() {
   const lead = document.createElement("p");
   lead.className = "nd-report-lead";
   lead.textContent = `${summary.used} of ${summary.links} pairs used · mean residual ${summary.meanResidual.toFixed(2)} px · largest ${summary.maxResidual.toFixed(2)} px`;
+  const warningText = unlinkedWarning(summary);
+  const warningNode = warningText ? createElement("p", { className: "nd-message warning", text: warningText }) : null;
   const scroll = document.createElement("div");
   scroll.className = "nd-table-scroll";
   const table = document.createElement("table");
@@ -511,7 +515,8 @@ function renderReport() {
   const notes = document.createElement("p");
   notes.className = "nd-report-notes";
   notes.textContent = "Offsets are tile B's position minus tile A's. The residual is the distance between the measured offset and the one the final positions imply.";
-  $("linkReport").replaceChildren(lead, scroll, notes);
+  const nodes = warningNode ? [lead, warningNode, scroll, notes] : [lead, scroll, notes];
+  $("linkReport").replaceChildren(...nodes);
 }
 
 function textFile(text, name, type) {
@@ -594,15 +599,27 @@ async function stitchTiles(signal, settings) {
         provenance: { description: "Provenance (JSON)", file: textFile(`${JSON.stringify(record, null, 2)}\n`, `${stem}_provenance.json`, "application/json"), viewable: false },
       },
     };
+    const warning = unlinkedWarning(summary);
+    if (warning) {
+      $("runWarning").textContent = warning;
+      $("runWarning").hidden = false;
+    }
     results.render(run.files);
     renderReport();
     $("outputSection").open = true;
     scene = null;
     await show("stitched");
     current.throwIfAborted();
-    progress.end("Stitching complete");
+    progress.end(warning ? "Stitching complete with warning" : "Stitching complete");
     const moved = largestMove(approximate, result.positions);
-    status(`Stitched ${tiles.length} tiles · ${fused.shape.join(" × ")} · moved up to ${moved.toFixed(1)} px · largest residual ${summary.maxResidual.toFixed(2)} px · ${seconds.toFixed(1)} s`);
+    const details = `${fused.shape.join(" × ")} · moved up to ${moved.toFixed(1)} px · largest residual ${summary.maxResidual.toFixed(2)} px · ${seconds.toFixed(1)} s`;
+    status(
+      warning
+        ? `Stitched ${tiles.length} tiles · ${warning} · ${details}`
+        : `Stitched ${tiles.length} tiles · ${details}`,
+      false,
+      { warning: Boolean(warning) },
+    );
     return { artifacts: Object.entries(run.files).map(([role, { file }]) => ({ role, file })), provenance: record };
   });
 }

@@ -9,6 +9,8 @@ on:
       - 'packages/hmc-registration/**'
       - 'packages/laynii/**'
       - 'packages/n4/**'
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - 'packages/niftyreg/**'
       - 'models/hippunfold.manifest.json'
       - 'apps/hippunfold/automation.json'
@@ -16,6 +18,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - '.github/workflows/hippunfold-native.yml'
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'

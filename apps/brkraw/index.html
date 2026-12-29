@@ -14,20 +14,25 @@
           <label class="nd-file" id="dropZone">
             <input id="studyInput" type="file" multiple data-neurodesk-input="image" aria-label="Choose a Bruker ParaVision ZIP archive or study files" />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Drop a Bruker ZIP archive or study folder</span>
+            <span>Drop a Bruker ZIP, .PvDatasets, or study folder</span>
           </label>
           <button id="folderButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Choose folder</button>
           <label class="nd-file" hidden><input id="folderInput" type="file" data-neurodesk-input="image" multiple webkitdirectory hidden aria-label="Choose Bruker study folder" /></label>
-          <p class="nd-hint">ParaVision 5.1 and 6.0.1 studies with reconstructed 2dseq scans.
-            <span class="nd-info-icon" tabindex="0" aria-label="About Bruker ParaVision inputs">i<span class="nd-info-tooltip">Drop a Bruker study folder or ZIP archive containing scan parameter files (acqp, method, visu_pars) and reconstructed 2dseq binaries. Exported JSON sidecars omit subject, operator, date, and UID identifiers.</span></span>
+          <p class="nd-hint">ParaVision 5.1, 6.0.1, or .PvDatasets studies with 2dseq scans.
+            <span class="nd-info-icon" tabindex="0" aria-label="About Bruker ParaVision inputs">i<span class="nd-info-tooltip">Drop a Bruker study folder, ZIP, or .PvDatasets archive containing scan parameter files (acqp, method, visu_pars) and reconstructed 2dseq binaries. Exported JSON sidecars omit subject, operator, date, and UID identifiers.</span></span>
           </p>
           <p id="fileInfo" class="nd-file-info" hidden></p>
+          <p id="studyWarning" class="nd-message warning" hidden></p>
         </div>
       </details>
 
       <details class="nd-sidebar-section" id="taskSection" open>
         <summary class="nd-section-title">NIfTI conversion</summary>
         <div class="nd-section-content">
+          <div class="nd-field" id="studySelectField" hidden>
+            <label for="studySelect">Study</label>
+            <select id="studySelect" disabled></select>
+          </div>
           <div class="nd-field">
             <label for="scanSelect">Scan &amp; reconstruction</label>
             <select id="scanSelect" disabled>

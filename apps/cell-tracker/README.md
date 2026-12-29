@@ -1,6 +1,6 @@
 # Cell Tracker
 
-Track labelled cells, divisions and spatial neighbours. Use one 2D integer label TIFF per time point. Frames sort numerically by name. Links use nearest centroids and a maximum step. Splits are candidate divisions for review, not verified lineage. Research use only.
+Track labelled cells, divisions and spatial neighbours. Use one multi-page integer label TIFF stack or 2+ single-frame 2D label TIFFs. Multi-file frames sort numerically by name and adjust speeds across missing frame numbers. Links use nearest centroids and a maximum step. Splits are candidate divisions for review, not verified lineage. Research use only.
 
 ## Try it
 
@@ -8,7 +8,7 @@ Select **Cell migration · six frames**, then **Track cells**. Six consecutive c
 
 ## Inputs
 
-- TIFF label frames in filename order (tiff)
+- TIFF label stack or 2+ label frames (tiff)
 
 ## Development
 

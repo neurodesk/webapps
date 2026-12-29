@@ -789,3 +789,96 @@ fn collinear_templates_unidentifiable_individually_but_sum_identifiable_and_zero
     let f_neg = tdfit::linalg::bin_freq_hz(51, 101, 0.0005);
     assert!(f_pos > 0.0 && (f_pos + f_neg).abs() < 1e-9, "odd FFT bins: f_pos={f_pos}, f_neg={f_neg}");
 }
+
+#[test]
+fn weak_multiplet_under_overlapping_mm_stays_regularized_with_default_refinement() {
+    let hzpppm = 123.25;
+    let base_lw = 1.5;
+    let mets: &[(&str, &[(f64, f64, f64)])] = &[
+        ("Cr", &[(3.027, 3.0, 0.0), (3.913, 2.0, 0.0)]),
+        ("NAA", &[(2.008, 3.0, 0.0)]),
+        ("Glu", &[(2.35, 1.5, 0.0), (2.09, 1.2, 0.0), (3.75, 0.8, 0.0)]),
+        ("GABA", &[(1.89, 0.8, 0.0), (2.28, 0.9, 0.0), (3.01, 1.0, 0.0)]),
+    ];
+    let basis = make_synthetic_basis(2048, 4000.0, hzpppm, base_lw, mets, None);
+    let n = 1024;
+    let dt = 0.0005;
+    let mut rng = Rng(0x2026_1410_CAFE_BABE);
+    let mut fid = vec![C::new(0.0, 0.0); n];
+    for j in 0..n {
+        let t = j as f64 * dt;
+        let lb = (-PI * 3.5 * t).exp();
+        let mut s = C::new(0.0, 0.0);
+        // True concentrations: Cr=8.0, NAA=12.0, Glu=9.0, GABA=1.2 (GABA/Cr = 0.15)
+        for &(amp, peaks) in &[
+            (8.0, &[(3.027, 3.0), (3.913, 2.0)][..]),
+            (12.0, &[(2.008, 3.0)][..]),
+            (9.0, &[(2.35, 1.5), (2.09, 1.2), (3.75, 0.8)][..]),
+            (1.2, &[(1.89, 0.8), (2.28, 0.9), (3.01, 1.0)][..]),
+        ] {
+            for &(ppm, protons) in peaks {
+                s += C::from_polar(
+                    amp * protons * (-PI * base_lw * t).exp() * lb,
+                    2.0 * PI * (4.65 - ppm) * hzpppm * t,
+                );
+            }
+        }
+        // Overlapping broad MM resonances at 2.05 ppm and 3.00 ppm (FWHM 45-60 Hz)
+        for &(amp, ppm, fwhm) in &[(16.0, 2.05, 55.0), (14.0, 3.00, 48.0), (18.0, 1.35, 50.0)] {
+            s += C::from_polar(
+                amp * (-PI * fwhm * t).exp(),
+                2.0 * PI * (4.65 - ppm) * hzpppm * t,
+            );
+        }
+        let (nr, ni) = rng.normal();
+        fid[j] = s + C::new(0.6 * nr, 0.6 * ni);
+    }
+
+    let res = run_quest(&QuestOptions {
+        raw: format_raw(&fid, hzpppm, dt, 1.0, 1.0),
+        h2o: None,
+        basis,
+        hzpppm: Some(hzpppm),
+        deltat: Some(dt),
+        ppm_start: 4.0,
+        ppm_end: 0.2,
+        scale_water: false,
+        ecc: false,
+        background: BackgroundMode::Subtract,
+        truncation_ms: 25.0,
+        remove_water: false,
+        max_shift_ppm: 0.05,
+        max_damp_hz: 5.0,
+    })
+    .expect("QUEST weak multiplet under MM");
+
+    let cr = row_of(&res, "Cr")["concentration"].as_f64().unwrap();
+    let naa = row_of(&res, "NAA")["concentration"].as_f64().unwrap();
+    let gaba_row = row_of(&res, "GABA");
+    let gaba = gaba_row["concentration"].as_f64().unwrap();
+    let gaba_sd = gaba_row["sdPercent"].as_i64().unwrap();
+    // A clipped Gaussian step used to stall both full-record fits at zero
+    // width for this seeded realization, exhausting all 60 + 30 iterations.
+    assert_eq!(res["parameters"]["converged"], true);
+    assert!(res["parameters"]["iterations"].as_u64().unwrap() < 90);
+    let gaba_ratio = gaba / cr;
+    assert!((naa / cr - 1.5).abs() < 0.2, "NAA/Cr={:.3} expected ~1.5", naa / cr);
+    // With physiological per-metabolite priors + Subtract-QUEST refit, GABA/Cr stays close to truth (0.15)
+    // without blowing up under overlapping MM, and its CRLB %SD stays honest (not artificially < 8%).
+    assert!(
+        gaba_ratio > 0.05 && gaba_ratio < 0.25,
+        "GABA/Cr={gaba_ratio:.3} drifted under overlapping MM (true 0.15)"
+    );
+    assert!(
+        gaba_sd >= 8,
+        "GABA %SD={gaba_sd}% implausibly overconfident under overlapping MM"
+    );
+    assert!(
+        res["parameters"]["backgroundPoles"].as_u64().unwrap() >= 2,
+        "expected >=2 broad background poles"
+    );
+    // Residual-aware crlbSigma must be >= noiseSigma.
+    let noise_s = res["parameters"]["noiseSigma"].as_f64().unwrap();
+    let crlb_s = res["parameters"]["crlbSigma"].as_f64().unwrap();
+    assert!(crlb_s >= noise_s * 0.99, "crlbSigma={crlb_s} < noiseSigma={noise_s}");
+}

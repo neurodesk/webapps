@@ -63,14 +63,12 @@
         },
         "teMs": {
           "type": "number",
-          "default": 45,
           "minimum": 1,
           "maximum": 500,
           "description": "Echo time TE (ms) used to convert signal intensity to Delta R2*(t)"
         },
         "trSec": {
           "type": "number",
-          "default": 2,
           "minimum": 0.05,
           "maximum": 30,
           "description": "Repetition time TR (s) between dynamic volumes"

@@ -10,7 +10,8 @@ import {
   parseThreshold,
   readinessHint,
 } from "../src/config.js";
-import { lesionStatistics, lesionSummary } from "../src/outputs.js";
+import { buildOutputEntries, lesionStatistics, lesionSummary, recomputeFromEditedMask } from "../src/outputs.js";
+import { writeHarmonizedNifti } from "@neurodesk/lst-ai/nifti";
 
 test("McDonald colormap and legend expose all four anatomical classes", () => {
   assert.equal(APP.id, "lst-ai");
@@ -64,4 +65,58 @@ test("overlayLayerOptions uses NiiVue v1 camelCase calMin/calMax and hides sub-t
   const ann = overlayLayerOptions("annotated", file, 0.7);
   assert.equal(ann.calMin, 0);
   assert.equal(ann.calMax, 4);
+});
+
+test("lesionStatistics uses 26-connected region counts and result rows label connectivity", () => {
+  const rows = lesionStatistics(
+    [{ ml: 2.0 }],
+    [{ region: "Subcortical", numLesions: 2, numLesions26: 1, volumeMl: 2.0 }],
+  );
+  assert.deepEqual(rows[0], ["Lesions", "1"]);
+  assert.deepEqual(rows.at(-1), ["Subcortical", "1 · 2.00 mL"]);
+
+  const flair = new File([new Uint8Array(8)], "sub-01_FLAIR.nii.gz");
+  const t1 = new File([new Uint8Array(8)], "sub-01_T1w.nii.gz");
+  const entries = buildOutputEntries(flair, t1, {
+    mask: new ArrayBuffer(8),
+    annotated: new ArrayBuffer(8),
+    probability: new ArrayBuffer(8),
+    statsCsv: "Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26\n2,2,2.0000,1\n",
+    annotatedStatsCsv: "Region,Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26\n",
+    tsv: "lesion\tregion\tvoxels\tvolume_ml\tx_mm\ty_mm\tz_mm\n",
+    summary: { count: 1, count6: 2, totalMl: 2.0, regions: [] },
+    lesions: [{ ml: 2.0 }],
+    provenance: {},
+  });
+  assert.match(entries.stats.description, /6- & 26-connected/);
+  assert.match(entries.annotatedStats.description, /6- & 26-connected/);
+  assert.match(entries.table.description, /26-connected/);
+});
+
+test("recomputeFromEditedMask keeps regional 26-connected counts consistent with edited multi-class lesions", async () => {
+  const dims = [6, 6, 6];
+  const idx = (x, y, z) => x + 6 * (y + 6 * z);
+  const affine = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  // Existing annotation has 2 periventricular voxels; user paints a diagonally touching 3rd voxel
+  // (which recomputeFromEditedMask labels subcortical = 3).
+  const existingAnn = new Uint8Array(6 ** 3);
+  existingAnn[idx(1, 1, 1)] = 1;
+  existingAnn[idx(2, 1, 1)] = 1;
+  const editedMask = new Uint8Array(6 ** 3);
+  editedMask[idx(1, 1, 1)] = 1;
+  editedMask[idx(2, 1, 1)] = 1;
+  editedMask[idx(3, 2, 2)] = 1;
+
+  const editedFile = new File([writeHarmonizedNifti({ dims, affine, data: editedMask }, "mask")], "edited.nii");
+  const annFile = new File([writeHarmonizedNifti({ dims, affine, data: existingAnn }, "ann")], "ann.nii");
+  const res = await recomputeFromEditedMask(editedFile, annFile, {
+    stats: "stats.csv",
+    table: "lesions.tsv",
+    annotatedStats: "ann.csv",
+  });
+  assert.equal(res.summary.count, 1);
+  assert.equal(res.lesions.length, 1);
+  assert.equal(res.lesions[0].region, "Periventricular");
+  assert.equal(res.summary.regions.find((r) => r.key === "periventricular").numLesions26, 1);
+  assert.equal(res.summary.regions.find((r) => r.key === "subcortical").numLesions26, 0);
 });

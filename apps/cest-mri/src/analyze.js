@@ -27,8 +27,9 @@ function validateNiftiHeaderCommon(bytes, header, roleLabel) {
   if (!Number.isFinite(voxOffset) || !Number.isInteger(voxOffset) || voxOffset < 352) {
     throw new Error(`${roleLabel} has an invalid single-file vox_offset (< 352).`);
   }
-  if (!(header.xyztUnits & 7) || (header.xyztUnits & 7) > 3 || header.affineSource === "fallback") {
-    throw new Error(`${roleLabel} requires a coded NIfTI affine and spatial units.`);
+  const unit = header.xyztUnits & 7;
+  if (unit > 3 || header.affineSource === "fallback") {
+    throw new Error(`${roleLabel} requires a coded NIfTI affine (sform or qform) and valid spatial units (mm, m, or µm).`);
   }
   if (
     header.affine.flat().some((x) => !Number.isFinite(x)) ||
@@ -79,7 +80,14 @@ async function readPrimary4dVolume(file) {
       `CEST Z-spectrum payload length (${data.length}) does not match dimensions (${nx}x${ny}x${nz}x${nt}).`
     );
   }
-  return { ...header, dims: [nx, ny, nz], frames: nt, data };
+  return {
+    ...header,
+    dims: [nx, ny, nz],
+    frames: nt,
+    data,
+    fileName: file?.name || "",
+    assumedUnitsMm: (header.xyztUnits & 7) === 0,
+  };
 }
 
 async function readCompanion3dVolume(file, reference, roleLabel, { requireAllFinite = false } = {}) {
@@ -110,7 +118,13 @@ async function readCompanion3dVolume(file, reference, roleLabel, { requireAllFin
   if (requireAllFinite && !data.every(Number.isFinite)) {
     throw new Error(`${roleLabel} contains non-finite values.`);
   }
-  const vol = { ...header, dims: [nx, ny, nz], data };
+  const vol = {
+    ...header,
+    dims: [nx, ny, nz],
+    data,
+    fileName: file?.name || "",
+    assumedUnitsMm: (header.xyztUnits & 7) === 0,
+  };
   if (reference) requireGrid(reference, vol);
   return vol;
 }
@@ -362,8 +376,19 @@ export async function analyze(inputs, params, reportProgress) {
         `RMSE = ${w0.fitRmseMedian.toFixed(4)}`,
       ].filter(Boolean);
 
-  if (result.warnings.length) {
-    noteParts.push(result.warnings.join(" "));
+  const ioWarnings = [];
+  const unitlessVols = [ser, b0Vol, maskVol].filter((v) => v?.assumedUnitsMm);
+  if (unitlessVols.length) {
+    const names = unitlessVols.map((v) => v.fileName).filter(Boolean);
+    ioWarnings.push(
+      names.length
+        ? `Spatial units unspecified (xyzt_units=0) in ${names.join(", ")}; assumed millimetres.`
+        : "Spatial units unspecified (xyzt_units=0); assumed millimetres."
+    );
+  }
+  const allWarnings = [...ioWarnings, ...result.warnings];
+  if (allWarnings.length) {
+    noteParts.push(allWarnings.join(" "));
   }
 
   return {
@@ -387,7 +412,7 @@ export async function analyze(inputs, params, reportProgress) {
       },
       diagnostics: result.diagnostics,
       roiSummary: result.roiSummary,
-      warnings: result.warnings,
+      warnings: allWarnings,
     },
     note: noteParts.join(" · "),
   };

@@ -1,19 +1,27 @@
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
-// The installed desktop app refuses an off-grid generic fixture, then segments the bundled
-// BraTS-MET T1c example on CPU and verifies upstream AuroraInferer(tta=False) label counts.
+// The installed desktop app refuses an off-grid generic fixture when preprocessing is Never,
+// then segments the bundled BraTS-MET T1c example in Auto mode on CPU and verifies upstream
+// AuroraInferer(tta=False) label counts.
 export async function verifyOffline(page, { fixture, download }) {
+  await page.locator("#preprocess").selectOption("never");
   await page.locator("#imageInput").setInputFiles(fixture);
   await expect(page.locator("#statusText")).toContainText("AURORA needs the 240 × 240 × 155, 1 mm BraTS/SRI24 grid", { timeout: 60000 });
   await expect(page.locator("#runButton")).toBeDisabled();
-  await page.getByLabel("Input", { exact: true }).selectOption("brats-met-00110");
+  await page.locator("#preprocess").selectOption("auto");
+  await selectExample(page, "brats-met-00110");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings").evaluate((section) => { section.open = true; });
   await page.locator("#backend").selectOption("wasm");
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toHaveText(/^Segmentation complete · /, { timeout: 1800000 });
+  await expect(page.locator("#resultLimitationNotice")).toBeVisible();
+  await expect(page.locator("#resultLimitationNotice")).toHaveText(
+    "Only tissue inside the extracted brain is analysed. Tumours at the skull base or outside the brain, and very small tumours, can be missed. Check the brain mask. An empty result does not exclude disease. Research use only, not for diagnosis.",
+  );
   const segmentation = await download('#resultList .nd-volume-toggle:has-text("Metastasis labels") .nd-download-btn');
   assert.equal(segmentation.filename, "BraTS-MET-00110-000-t1c_aurora_seg.nii.gz");
   const nifti = gunzipSync(segmentation.bytes);

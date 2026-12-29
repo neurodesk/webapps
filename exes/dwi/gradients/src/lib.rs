@@ -5,9 +5,23 @@
 /// A volume with b below this value (s/mm²) is a b0, as FSL dtifit and dwi2trx count them.
 pub const B0_THRESHOLD: f64 = 50.0;
 
-/// Non-zero b-values are rounded to this step (s/mm²) to find shells, so 995, 1000 and 1005 are
-/// one shell.
-pub const SHELL_STEP: f64 = 100.0;
+/// NODDI's shell tolerance and label spacing, in s/mm².
+pub const SHELL_STEP: f64 = 50.0;
+
+struct Shell {
+    sum: f64,
+    volumes: Vec<usize>,
+}
+
+impl Shell {
+    fn mean(&self) -> f64 {
+        self.sum / self.volumes.len() as f64
+    }
+
+    fn label(&self) -> f64 {
+        (self.mean() / SHELL_STEP).round() * SHELL_STEP
+    }
+}
 
 /// The tensor fit uses every shell up to this b-value (s/mm²), where the signal is close to
 /// Gaussian; data with no shell this low uses its lowest shell instead.
@@ -75,32 +89,47 @@ impl Gradients {
         (0..self.len()).filter(|&i| self.is_b0(i)).collect()
     }
 
-    /// The shell of each volume: 0 for a b0, else the b-value rounded to `SHELL_STEP`.
+    /// Group sorted b-values within 50 s/mm² of the running shell mean,
+    /// matching the NODDI input rule. Rounding only labels a finished shell.
+    fn clusters(&self) -> Vec<Shell> {
+        let mut indices: Vec<_> = (0..self.len()).filter(|&i| !self.is_b0(i)).collect();
+        indices.sort_by(|&i, &j| self.bvals[i].total_cmp(&self.bvals[j]));
+        let mut shells: Vec<Shell> = Vec::new();
+        for i in indices {
+            let b = self.bvals[i];
+            if let Some(shell) = shells.last_mut().filter(|s| b - s.mean() <= SHELL_STEP) {
+                shell.sum += b;
+                shell.volumes.push(i);
+            } else {
+                shells.push(Shell {
+                    sum: b,
+                    volumes: vec![i],
+                });
+            }
+        }
+        shells
+    }
+
+    /// The nominal b-value of the volume's shell, or zero for a b0.
     pub fn shell_of(&self, volume: usize) -> f64 {
         if self.is_b0(volume) {
-            0.0
-        } else {
-            (self.bvals[volume] / SHELL_STEP).round() * SHELL_STEP
+            return 0.0;
         }
+        self.clusters()
+            .iter()
+            .find(|s| s.volumes.contains(&volume))
+            .unwrap()
+            .label()
     }
 
     /// The distinct non-zero shells, lowest first.
     pub fn shells(&self) -> Vec<f64> {
-        let mut shells: Vec<f64> = (0..self.len())
-            .map(|i| self.shell_of(i))
-            .filter(|&s| s > 0.0)
-            .collect();
-        shells.sort_by(f64::total_cmp);
-        shells.dedup();
-        shells
+        self.clusters().iter().map(Shell::label).collect()
     }
 
     /// The number of volumes in each shell from `shells`, in the same order.
     pub fn shell_counts(&self) -> Vec<usize> {
-        self.shells()
-            .iter()
-            .map(|&s| (0..self.len()).filter(|&i| self.shell_of(i) == s).count())
-            .collect()
+        self.clusters().iter().map(|s| s.volumes.len()).collect()
     }
 
     /// NODDI needs at least one b0 and two or more non-zero shells.
@@ -111,12 +140,13 @@ impl Gradients {
             ));
         }
         let shells = self.shells();
-        if shells.len() < 2 {
-            let found = shells
-                .iter()
-                .map(|s| format!("{s}"))
-                .collect::<Vec<_>>()
-                .join(", ");
+        if shells.is_empty() {
+            return Err(
+                "NODDI needs two or more non-zero b-value shells. This data has none.".into(),
+            );
+        }
+        if shells.len() == 1 {
+            let found = shells[0];
             return Err(format!(
                 "NODDI needs two or more non-zero b-value shells. This data has one ({found} s/mm²)."
             ));
@@ -134,24 +164,24 @@ impl Gradients {
                 "The tensor fit needs a b0 volume (b < {B0_THRESHOLD} s/mm²). This data has none."
             ));
         }
-        let shells = self.shells();
-        let lowest = *shells
+        let shells = self.clusters();
+        let lowest = shells
             .first()
             .ok_or("The tensor fit needs diffusion-weighted volumes. This data has only b0.")?;
-        let max_b = if lowest <= DTI_MAX_B {
-            DTI_MAX_B
-        } else {
-            lowest
-        };
-        let volumes: Vec<usize> = (0..self.len())
-            .filter(|&i| self.is_b0(i) || self.shell_of(i) <= max_b)
-            .collect();
+        // Preserve the tensor fit's original nearest-100 cutoff (e.g. b1225
+        // qualifies), applying it to whole shells so jitter cannot split one.
+        let mut volumes = b0.clone();
+        let mut used = Vec::new();
+        for shell in &shells {
+            if !used.is_empty() && (shell.mean() / 100.0).round() * 100.0 > DTI_MAX_B {
+                break;
+            }
+            used.push(shell.label().to_string());
+            volumes.extend_from_slice(&shell.volumes);
+        }
+        volumes.sort_unstable();
         if volumes.len() - b0.len() < 6 {
-            let used: Vec<String> = shells
-                .iter()
-                .filter(|&&s| s <= max_b)
-                .map(|s| s.to_string())
-                .collect();
+            let max_b = DTI_MAX_B.max(lowest.label());
             return Err(format!(
                 "The tensor fit needs six or more directions with b ≤ {max_b} s/mm² (shells {}). This data has {}.",
                 used.join(", "),
@@ -194,6 +224,33 @@ mod tests {
     }
 
     #[test]
+    fn shell_membership_follows_the_running_mean_in_sorted_order() {
+        let g = table(&[755.0, 0.0, 745.0, 750.0]);
+        assert_eq!(g.shells(), vec![750.0]);
+        assert_eq!(g.shell_counts(), vec![3]);
+        assert_eq!(g.shell_of(2), 750.0);
+        assert!(g.check_noddi().unwrap_err().contains("one (750"));
+        assert!(
+            table(&[0.0, 0.0])
+                .check_noddi()
+                .unwrap_err()
+                .contains("none")
+        );
+
+        // Include exactly 50 from the mean, but don't chain adjacent gaps.
+        let two = table(&[0.0, 1080.0, 1050.0, 1000.0]);
+        assert_eq!(two.shell_counts(), vec![2, 1]);
+        assert_eq!(two.shell_of(1), 1100.0);
+        assert!(two.check_noddi().is_ok());
+    }
+
+    #[test]
+    fn dti_keeps_the_whole_jittered_lowest_shell() {
+        let g = table(&[0.0, 1445.0, 1450.0, 1455.0, 1455.0, 1450.0, 1445.0, 2800.0]);
+        assert_eq!(g.dti_volumes().unwrap(), vec![0, 1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
     fn nearby_bvalues_are_one_shell() {
         let g = table(&[0.0, 995.0, 1000.0, 1005.0, 1990.0, 2010.0]);
         assert_eq!(g.shells(), vec![1000.0, 2000.0]);
@@ -201,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn noddi_needs_two_shells_after_rounding() {
+    fn noddi_needs_two_shells_after_clustering() {
         let single = table(&[0.0, 995.0, 1000.0, 1005.0]);
         let err = single.check_noddi().unwrap_err();
         assert!(err.contains("two or more"), "{err}");

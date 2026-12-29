@@ -51,7 +51,7 @@
             <div class="nd-section-content">
               <div class="nd-field">
                 <label for="pixelsPerMm">Manual scale <small>px/mm</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About manual scale">i<span class="nd-info-tooltip">Optional manual spatial scale in pixels per millimetre. Leave at 0 to calibrate from the F1–F2 endodontic file or DICOM pixel spacing.</span></span>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About manual scale">i<span class="nd-info-tooltip">Optional manual spatial scale in pixels per millimetre. Leave at 0 to calibrate from the F1–F2 endodontic file or DICOM pixel spacing. When DICOM row and column spacing are unequal, a manual px/mm value applies horizontally (columns) and the vertical scale follows from the DICOM ratio.</span></span>
                 </label>
                 <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>

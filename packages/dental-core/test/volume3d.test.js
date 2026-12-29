@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import {
   assertNiftiFileSize,
   buildCurvedMpr,
+  canonicalizeVolumeToRas,
   decodeNiftiVolume,
+  deriveOrthoOrientationLabels,
   encodeNiftiGz,
   encodeNiftiVolume,
+  extractAnatomicalSlice,
   extractObliqueSlice,
   extractOrthoSlice,
   gunzipBounded,
@@ -14,7 +17,9 @@ import {
   maskToBinaryStl,
   regionGrow3d,
   resampleArchSpline3d,
+  resolveAnatomicalAxes,
   sampleVolumeWorld,
+  selectSingleConvertedVolume,
   spacingFromAffine,
   traceTubularCenterline,
   tubeToBinaryStl,
@@ -363,4 +368,292 @@ test('gunzipBounded rejects cleanly without hanging on mid-stream abort', async 
   const ac = new AbortController();
   ac.abort();
   await assert.rejects(() => gunzipBounded(gz, 1024 * 1024, ac.signal), /cancelled/i);
+});
+
+test('decodeNiftiVolume replaces NaN background voxels with volume minimum and warns while still rejecting Infinity and all-NaN volumes', async () => {
+  const affine = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const withNan = new Float32Array([Number.NaN, -1000, 400, Number.NaN, 1200, -500, Number.NaN, 0]);
+  const rawNan = encodeNiftiVolume({ dims: [2, 2, 2], affine, data: withNan, datatype: 'FLOAT32' });
+  const vol = await decodeNiftiVolume(rawNan);
+  assert.equal(vol.data[0], -1000);
+  assert.equal(vol.data[3], -1000);
+  assert.equal(vol.data[6], -1000);
+  assert.equal(vol.data[2], 400);
+  assert.equal(vol.data[4], 1200);
+  assert.equal(vol.minVal, -1000);
+  assert.equal(vol.maxVal, 1200);
+  assert.ok(vol.warnings.some((w) => /3 NaN voxel/i.test(w) && /-1000/.test(w)));
+
+  const withInf = new Float32Array([0, Number.POSITIVE_INFINITY, 1, 2, 3, 4, 5, 6]);
+  const rawInf = encodeNiftiVolume({ dims: [2, 2, 2], affine, data: withInf, datatype: 'FLOAT32' });
+  await assert.rejects(() => decodeNiftiVolume(rawInf), /Float32/);
+
+  const allNan = new Float32Array(8).fill(Number.NaN);
+  const rawAllNan = encodeNiftiVolume({ dims: [2, 2, 2], affine, data: allNan, datatype: 'FLOAT32' });
+  await assert.rejects(() => decodeNiftiVolume(rawAllNan), /only NaN/i);
+});
+
+test('deriveOrthoOrientationLabels and extractAnatomicalSlice stay consistent across RAS, LAS, LPS, and ASR storages', () => {
+  // RAS, LAS, LPS axial edge labels
+  assert.deepEqual(
+    deriveOrthoOrientationLabels([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'axial'),
+    { left: 'L', right: 'R', top: 'A', bottom: 'P' },
+  );
+  assert.deepEqual(
+    deriveOrthoOrientationLabels([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'axial'),
+    { left: 'R', right: 'L', top: 'A', bottom: 'P' },
+  );
+  assert.deepEqual(
+    deriveOrthoOrientationLabels([-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 'axial'),
+    { left: 'R', right: 'L', top: 'P', bottom: 'A' },
+  );
+
+  // Build one asymmetric 3D phantom in RAS (dims 4x5x6) and store it as RAS, LAS, LPS, and ASR
+  const [nx, ny, nz] = [4, 5, 6];
+  const rasData = new Float32Array(nx * ny * nz);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        rasData[i + j * nx + k * nx * ny] = 100 * i + 10 * j + k;
+      }
+    }
+  }
+  const makeVol = (dims, affine, data) => ({
+    dims,
+    spacing: spacingFromAffine(affine),
+    affine,
+    invAffine: invertAffine4x4(affine),
+    data,
+  });
+  const rasVol = makeVol([nx, ny, nz], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], rasData);
+
+  const lasData = new Float32Array(nx * ny * nz);
+  const lpsData = new Float32Array(nx * ny * nz);
+  const asrData = new Float32Array(ny * nz * nx);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const val = rasData[i + j * nx + k * nx * ny];
+        lasData[(nx - 1 - i) + j * nx + k * nx * ny] = val;
+        lpsData[(nx - 1 - i) + (ny - 1 - j) * nx + k * nx * ny] = val;
+        // ASR: axis 0 = +A (j), axis 1 = +S (k), axis 2 = +R (i)
+        asrData[j + k * ny + i * ny * nz] = val;
+      }
+    }
+  }
+  const lasVol = makeVol([nx, ny, nz], [-1, 0, 0, nx - 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], lasData);
+  const lpsVol = makeVol([nx, ny, nz], [-1, 0, 0, nx - 1, 0, -1, 0, ny - 1, 0, 0, 1, 0, 0, 0, 0, 1], lpsData);
+  const asrVol = makeVol([ny, nz, nx], [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1], asrData);
+
+  assert.deepEqual(resolveAnatomicalAxes(asrVol.affine), {
+    r: { axis: 2, sign: 1 },
+    a: { axis: 0, sign: 1 },
+    s: { axis: 1, sign: 1 },
+  });
+
+  for (const [plane, idx] of [['axial', 3], ['coronal', 2], ['sagittal', 1]]) {
+    const ref = extractAnatomicalSlice(rasVol, plane, idx);
+    for (const altVol of [lasVol, lpsVol, asrVol]) {
+      const got = extractAnatomicalSlice(altVol, plane, idx);
+      assert.equal(got.width, ref.width);
+      assert.equal(got.height, ref.height);
+      assert.equal(got.depth, ref.depth);
+      assert.deepEqual(got.labels, ref.labels);
+      assert.deepEqual(Array.from(got.data), Array.from(ref.data));
+    }
+  }
+});
+
+test('traceTubularCenterline traces a 42 mm canal at 0.25 mm spacing with default scaled budget and A* heuristic', () => {
+  const [nx, ny, nz] = [200, 64, 64];
+  const sp = 0.25;
+  const affine = [sp, 0, 0, 0, 0, sp, 0, 0, 0, 0, sp, 0, 0, 0, 0, 1];
+  const data = new Float32Array(nx * ny * nz).fill(450);
+  const xy = nx * ny;
+  // Carve a 42 mm dark canal lumen (radius 1.4 mm, -200 HU) along X from x=4 to x=46 mm
+  for (let k = 0; k < nz; k++) {
+    const z = k * sp;
+    if (Math.abs(z - 8.0) > 2.0) continue;
+    for (let j = 0; j < ny; j++) {
+      const y = j * sp;
+      if (Math.abs(y - 8.0) > 2.0) continue;
+      for (let i = 16; i <= 184; i++) {
+        if (Math.hypot(y - 8.0, z - 8.0) <= 1.4) {
+          data[i + j * nx + k * xy] = -200;
+        }
+      }
+    }
+  }
+  const vol = {
+    dims: [nx, ny, nz],
+    spacing: [sp, sp, sp],
+    voxelVolumeMm3: sp ** 3,
+    affine,
+    invAffine: invertAffine4x4(affine),
+    data,
+  };
+  const res = traceTubularCenterline(vol, [16, 32, 32], [184, 32, 32], { targetIntensity: -200 });
+  assert.equal(res.reachedTarget, true);
+  assert.ok(res.maxExpanded > 400_000, `expected scaled default budget > 400k at 0.25 mm, got ${res.maxExpanded}`);
+  assert.ok(res.pointsMm.length > 100);
+  const mid = res.pointsMm[Math.floor(res.pointsMm.length / 2)];
+  assert.ok(sampleVolumeWorld(vol, mid[0], mid[1], mid[2]) < 0);
+});
+
+test('deriveOrthoOrientationLabels and resolveAnatomicalAxes accept Float32Array and Float64Array affines', () => {
+  const las = [-0.5, 0, 0, 10, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1];
+  const asr = [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+  assert.deepEqual(
+    deriveOrthoOrientationLabels(Float64Array.from(las), 'axial'),
+    deriveOrthoOrientationLabels(las, 'axial'),
+  );
+  assert.deepEqual(
+    deriveOrthoOrientationLabels(Float32Array.from(las), 'coronal'),
+    deriveOrthoOrientationLabels(las, 'coronal'),
+  );
+  assert.deepEqual(
+    resolveAnatomicalAxes(Float64Array.from(asr)),
+    resolveAnatomicalAxes(asr),
+  );
+});
+
+test('traceTubularCenterline stops early when target region is separated by solid cortical bone', () => {
+  const [nx, ny, nz] = [140, 70, 70];
+  const sp = 0.2;
+  const affine = [sp, 0, 0, 0, 0, sp, 0, 0, 0, 0, sp, 0, 0, 0, 0, 1];
+  const data = new Float32Array(nx * ny * nz).fill(1500);
+  const vol = {
+    dims: [nx, ny, nz],
+    spacing: [sp, sp, sp],
+    voxelVolumeMm3: sp ** 3,
+    affine,
+    invAffine: invertAffine4x4(affine),
+    data,
+  };
+  const t0 = performance.now();
+  const res = traceTubularCenterline(vol, [10, 35, 35], [130, 35, 35], { targetIntensity: -50 });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(res.reachedTarget, false);
+  assert.equal(res.expandedVoxels, 0);
+  assert.ok(elapsedMs < 2000, `expected early abort in < 2 s, took ${elapsedMs.toFixed(0)} ms`);
+});
+
+test('selectSingleConvertedVolume ignores scout/localizer slices with notice while still refusing two 3D volumes', async () => {
+  const one = { name: 'series_1.nii.gz' };
+  const single = await selectSingleConvertedVolume([one]);
+  assert.equal(single.file, one);
+  assert.equal(single.warning, null);
+  assert.deepEqual(single.ignored, []);
+
+  await assert.rejects(() => selectSingleConvertedVolume([]), /did not produce/i);
+
+  const makeNiiFile = async (dims, name, gz = false) => {
+    const data = new Float32Array(dims[0] * dims[1] * dims[2]).fill(-1000);
+    const affine = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const bytes = gz
+      ? await encodeNiftiGz({ dims, affine, data, datatype: 'INT16' })
+      : encodeNiftiVolume({ dims, affine, data, datatype: 'INT16' });
+    return new File([bytes], name);
+  };
+
+  const cbct = await makeNiiFile([16, 16, 20], 'jaw_cbct.nii');
+  const cbctB = await makeNiiFile([16, 16, 18], 'sharp_cbct.nii');
+  const scout1 = await makeNiiFile([16, 16, 1], 'Scout_localizer.nii');
+  const scoutGz = await makeNiiFile([16, 16, 3], 'localizer_3slice.nii.gz', true);
+
+  // Scout before or after a single 3D CBCT loads the 3D CBCT and names the ignored scout
+  for (const pair of [[scout1, cbct], [cbct, scout1], [scoutGz, cbct]]) {
+    const picked = await selectSingleConvertedVolume(pair);
+    assert.equal(picked.file, cbct);
+    assert.equal(picked.ignored.length, 1);
+    assert.match(picked.warning, new RegExp(picked.ignored[0].name.replace('.', '\\.')));
+    assert.match(picked.warning, /jaw_cbct\.nii/);
+  }
+
+  // Control: two real 3D volumes (or unreadable mock entries) must still be refused
+  await assert.rejects(
+    () => selectSingleConvertedVolume([cbct, cbctB]),
+    /2 volumes.*jaw_cbct\.nii.*sharp_cbct\.nii/i,
+  );
+  await assert.rejects(
+    () => selectSingleConvertedVolume([{ name: 'right_half.nii' }, { name: 'left_half.nii' }]),
+    /2 volumes.*right_half\.nii.*left_half\.nii/i,
+  );
+});
+
+test('canonicalizeVolumeToRas reorders all 48 axis orders to RAS+ without resampling and preserves world coordinates', () => {
+  const [nx, ny, nz] = [4, 5, 6];
+  const baseAff = [0.7, 0, 0, -10, 0, 0.8, 0, -15, 0, 0, 1.1, -20, 0, 0, 0, 1];
+  const baseData = new Float32Array(nx * ny * nz);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        baseData[i + j * nx + k * nx * ny] = i * 100 + j * 10 + k;
+      }
+    }
+  }
+  const rasVol = {
+    dims: [nx, ny, nz],
+    affine: baseAff,
+    invAffine: invertAffine4x4(baseAff),
+    spacing: spacingFromAffine(baseAff),
+    data: baseData,
+  };
+  // Already RAS+ returns the same volume reference with zero allocation
+  assert.equal(canonicalizeVolumeToRas(rasVol), rasVol);
+
+  const perms = [
+    [0, 1, 2], [0, 2, 1], [1, 0, 2],
+    [1, 2, 0], [2, 0, 1], [2, 1, 0],
+  ];
+  const baseDims = [nx, ny, nz];
+  const baseStrides = [1, nx, nx * ny];
+  for (const perm of perms) {
+    for (let mask = 0; mask < 8; mask++) {
+      const flips = [(mask & 1) !== 0, (mask & 2) !== 0, (mask & 4) !== 0];
+      const pDims = [baseDims[perm[0]], baseDims[perm[1]], baseDims[perm[2]]];
+      const pAff = [0, 0, 0, baseAff[3], 0, 0, 0, baseAff[7], 0, 0, 0, baseAff[11], 0, 0, 0, 1];
+      for (let c = 0; c < 3; c++) {
+        const src = perm[c];
+        const sign = flips[c] ? -1 : 1;
+        for (let r = 0; r < 3; r++) {
+          pAff[r * 4 + c] = sign * baseAff[r * 4 + src];
+          if (flips[c]) pAff[r * 4 + 3] += (baseDims[src] - 1) * baseAff[r * 4 + src];
+        }
+      }
+      const pData = new Float32Array(baseData.length);
+      const [px, py, pz] = pDims;
+      for (let k = 0; k < pz; k++) {
+        const srcK = flips[2] ? pz - 1 - k : k;
+        for (let j = 0; j < py; j++) {
+          const srcJ = flips[1] ? py - 1 - j : j;
+          for (let i = 0; i < px; i++) {
+            const srcI = flips[0] ? px - 1 - i : i;
+            pData[i + j * px + k * px * py] = baseData[
+              srcI * baseStrides[perm[0]] + srcJ * baseStrides[perm[1]] + srcK * baseStrides[perm[2]]
+            ];
+          }
+        }
+      }
+      const canon = canonicalizeVolumeToRas({
+        dims: pDims,
+        affine: pAff,
+        invAffine: invertAffine4x4(pAff),
+        spacing: spacingFromAffine(pAff),
+        data: pData,
+      });
+      assert.deepEqual(canon.dims, [nx, ny, nz]);
+      assert.deepEqual(resolveAnatomicalAxes(canon.affine), {
+        r: { axis: 0, sign: 1 },
+        a: { axis: 1, sign: 1 },
+        s: { axis: 2, sign: 1 },
+      });
+      for (let idx = 0; idx < baseData.length; idx++) {
+        assert.equal(canon.data[idx], baseData[idx]);
+      }
+      for (let m = 0; m < 16; m++) {
+        assert.ok(Math.abs(canon.affine[m] - baseAff[m]) < 1e-6);
+      }
+    }
+  }
 });

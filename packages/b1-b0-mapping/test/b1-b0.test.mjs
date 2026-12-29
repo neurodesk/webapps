@@ -276,6 +276,32 @@ test("phase unit conversion, deterministic pi ties, 3D congruent/sunwrap unwrapp
   assert.ok(Math.abs(unsigned.radians[1]) < 1e-15);
   assert.throws(() => convertPhaseToRadians(Float64Array.from([-32768, 0, 32767]), "auto"), /Ambiguous phase range/i);
 
+  // Explicit phaseUnits also validate data range so signed [-4096..4092] cannot be misread as Siemens unsigned
+  assert.throws(
+    () => convertPhaseToRadians(Float64Array.from([-4096, 0, 4092]), "siemens_unsigned"),
+    /outside Siemens unsigned 12-bit/i
+  );
+  assert.throws(
+    () => convertPhaseToRadians(Float64Array.from([-5000, 0, 5000]), "siemens_signed"),
+    /outside Siemens signed 12-bit/i
+  );
+  assert.throws(
+    () => convertPhaseToRadians(Float64Array.from([-4096, 0, 4092]), "radians"),
+    /outside radians/i
+  );
+  // Siemens modes reject radian-range data (±2pi) and tell the user it looks like radians
+  assert.throws(
+    () => convertPhaseToRadians(Float64Array.from([-3.14, 0, 3.14]), "siemens_unsigned"),
+    /looks like radians/i
+  );
+  assert.throws(
+    () => convertPhaseToRadians(Float64Array.from([-3.14, 0, 3.14]), "siemens_signed"),
+    /looks like radians/i
+  );
+  // Valid explicit choices still succeed
+  assert.equal(convertPhaseToRadians(Float64Array.from([0, 2048, 4095]), "siemens_unsigned").resolvedPhaseUnits, "siemens_unsigned");
+  assert.equal(convertPhaseToRadians(Float64Array.from([-4096, 0, 4092]), "siemens_signed").resolvedPhaseUnits, "siemens_signed");
+
   // 3D smooth localized B0 bump spanning > 2*pi + global +1.2 rad offset + zero-magnitude background
   const dims = [16, 16, 8];
   const [nx, ny, nz] = dims;

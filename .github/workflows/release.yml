@@ -38,8 +38,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: pnpm
@@ -98,12 +98,12 @@ jobs:
           ref: ${{ matrix.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         if: matrix.rust_wasm
         with:
           targets: wasm32-unknown-unknown
@@ -116,7 +116,7 @@ jobs:
       - name: Set up wasm-opt
         if: matrix.rust_wasm
         uses: ./.github/actions/setup-wasm-opt
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         if: matrix.python_reference
         with:
           python-version: '3.13'
@@ -157,8 +157,48 @@ jobs:
         run: pnpm --filter ${{ matrix.app }} test:e2e
       - name: Apply Neurodesk app theme
         run: node scripts/theme-app-dist.mjs --app ${{ matrix.app }}
+      - name: Ensure the workflow commit is available for catch-up tools
+        if: matrix.commit && matrix.commit != github.sha
+        shell: bash
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git cat-file -e "${WORKFLOW_SHA}^{commit}" 2>/dev/null; then
+            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git -c "http.${GITHUB_SERVER_URL%/}/.extraheader=${AUTH_HEADER}" fetch --no-tags --depth=1 origin "$WORKFLOW_SHA"
+          fi
       - name: Stage app license and notice files
-        run: node scripts/stage-app-licenses.mjs --app ${{ matrix.app }}
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          BUILD_SHA="$(git rev-parse HEAD)"
+          if [ "$BUILD_SHA" = "$WORKFLOW_SHA" ]; then
+            node scripts/stage-app-licenses.mjs --app "$APP"
+          else
+            TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-.}/stage-licenses.XXXXXX")"
+            trap 'rm -rf "$TOOL_DIR"' EXIT
+            git archive "$WORKFLOW_SHA" scripts/stage-catchup-licenses.mjs scripts/lib/license-staging.mjs | tar -x -C "$TOOL_DIR"
+            GITHUB_SHA="$BUILD_SHA" node "$TOOL_DIR/scripts/stage-catchup-licenses.mjs" "$APP"
+          fi
+      - name: Disable analytics in standalone bundle
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" = "$WORKFLOW_SHA" ]; then
+            node scripts/disable-analytics.mjs --app "$APP"
+          else
+            TOOL_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/disable-analytics.XXXXXX")"
+            trap 'rm -rf "$TOOL_DIR"' EXIT
+            mkdir -p "$TOOL_DIR/lib"
+            git show "${WORKFLOW_SHA}:scripts/disable-analytics.mjs" > "$TOOL_DIR/disable-analytics.mjs"
+            git show "${WORKFLOW_SHA}:scripts/lib/disable-analytics.mjs" > "$TOOL_DIR/lib/disable-analytics.mjs"
+            node "$TOOL_DIR/disable-analytics.mjs" --dir "apps/${APP}/dist"
+          fi
       - name: Enforce standalone artifact budgets
         run: node scripts/audit-artifacts.mjs --app ${{ matrix.app }}
       - name: Package standalone app bundle
@@ -171,7 +211,7 @@ jobs:
             exit 1
           fi
           (cd "apps/${APP}/dist" && zip -qr "${GITHUB_WORKSPACE}/${APP}-${VERSION}-web.zip" .)
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: release-${{ matrix.app }}
           path: ${{ matrix.app }}-*-web.zip
@@ -196,13 +236,13 @@ jobs:
           ref: ${{ matrix.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: release-${{ matrix.app }}
           path: release-bundle
       # dispatch-native-release.mjs reads the app registry, which imports the yaml package.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: pnpm
@@ -251,8 +291,8 @@ jobs:
           ref: ${{ matrix.tag }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
           cache: pnpm

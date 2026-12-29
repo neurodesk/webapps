@@ -1237,6 +1237,22 @@ nd-compute-connection {
   gap: var(--nd-space-sm);
 }
 
+/* Fixed-height scrolling list of buttons (e.g. remote folder entries): keeps controls below it in place while items load. */
+.nd-scroll-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--nd-space-xs);
+  box-sizing: border-box;
+  height: 7.5rem;
+  padding: var(--nd-space-xs);
+  overflow-y: auto;
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-color-bg);
+}
+.nd-scroll-list[hidden] { display: none; }
+
 /* Raster viewers preserve voxel-plane aspect ratio inside the shared panels. */
 .nd-viewer-panel canvas.nd-raster-slice {
   object-fit: contain;

@@ -44,6 +44,30 @@ async function workspace(t) {
   return { directory, moving, fixed };
 }
 
+test('Elastix reads conflicting NIfTI forms on the viewer grid and explains unsupported shear', async (t) => {
+  const { moving, fixed } = await workspace(t);
+  const control = await readInput(fixed, 'fixed');
+  const bytes = blob(0);
+  bytes.writeInt16LE(1, 252);
+  bytes.writeInt16LE(2, 254);
+  bytes.writeFloatLE(90, 268);
+  await writeFile(moving, gzipSync(bytes));
+  const conflict = await readInput(moving, 'moving');
+  assert.deepEqual(conflict.image.origin, control.image.origin);
+  assert.deepEqual(conflict.image.direction, control.image.direction);
+  assert.deepEqual(conflict.image.data, control.image.data);
+  assert.match(conflict.note, /qform.*sform/);
+
+  bytes.writeFloatLE(0.5, 284);
+  await writeFile(fixed, bytes);
+  const fallback = await readInput(fixed, 'fixed');
+  assert.equal(fallback.image.origin[0], -90);
+  assert.match(fallback.note, /sheared.*qform/);
+  bytes.writeInt16LE(0, 252);
+  await writeFile(fixed, bytes);
+  await assert.rejects(readInput(fixed, 'fixed'), /sheared.*resample/i);
+});
+
 const toml = (text, key) => JSON.parse(new RegExp(`^${key} = (.+)$`, 'm').exec(text)[1]);
 
 test('registrationImage keeps the scalar image and gives elastix a float32 copy', () => {

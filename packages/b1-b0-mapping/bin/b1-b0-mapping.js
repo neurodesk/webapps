@@ -2,7 +2,7 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { analyzeFieldMap, buildMetricsCsv } from '../src/index.js';
+import { analyzeFieldMap, buildMetricsCsv, fieldMapSettings, fieldMapRequired } from '../src/index.js';
 import {
   assertAlignedCompanion,
   assertSafeReportPath,
@@ -22,15 +22,15 @@ Options:
   --magnitude FILE           Optional 3D/4D magnitude volume for masking / phase weighting
   --mask FILE                Optional 3D integer ROI mask NIfTI
   --mode NAME                b1_afi (default), b1_dam, b1_bloch_siegert, or b0_dual_echo
-  --nominal-flip-deg N       Nominal flip angle in deg (default 60; 0 = sidecar/60)
-  --tr1-ms N                 AFI TR1 in ms (default 20; 0 = sidecar/20)
-  --tr2-ms N                 AFI TR2 in ms (default 100; 0 = sidecar/100)
+  --nominal-flip-deg N       Nominal flip angle in deg (0 or omitted = read sidecar)
+  --tr1-ms N                 AFI TR1 in ms (0 or omitted = read sidecar)
+  --tr2-ms N                 AFI TR2 in ms (0 or omitted = read sidecar)
   --bs-phase-input MODE      pair (default) or difference
   --bs-polarity MODE         positive (default) or negative
   --bs-constant N            Bloch-Siegert K_BS in rad/uT^2 (default 0.007401)
   --nominal-b1-ut N          Optional nominal peak B1 in uT (default 0 = none)
-  --delta-te-ms N            Dual-echo Delta TE in ms (default 2.46; 0 = sidecar/2.46)
-  --field-strength-t N       B0 field strength in Tesla (default 3; 0 = sidecar/3)
+  --delta-te-ms N            Dual-echo Delta TE in ms (0 or omitted = read sidecar)
+  --field-strength-t N       B0 field strength in Tesla (0 or omitted = read sidecar)
   --phase-units MODE         auto (default), radians, siemens_signed, siemens_unsigned
   --unwrap-method MODE       laplacian_congruent (default), sunwrap, laplacian, none
   --mask-threshold-frac N    Auto mask fraction of P99 (default 0.1)
@@ -67,10 +67,6 @@ function optPath(raw, name) {
   return resolve(trimmed);
 }
 
-function posNum(v) {
-  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
-}
-
 async function readFieldMapSidecar(niftiPath) {
   const cand = join(dirname(resolve(niftiPath)), `${stripNiftiExt(basename(niftiPath))}.json`);
   if (!(await exists(cand))) return null;
@@ -80,31 +76,7 @@ async function readFieldMapSidecar(niftiPath) {
   } catch (err) {
     throw new Error(`Invalid BIDS JSON sidecar ${cand}: ${err.message}`);
   }
-  const out = {};
-  if (posNum(meta.FlipAngle)) out.nominalFlipDeg = meta.FlipAngle;
-  if (posNum(meta.MagneticFieldStrength)) out.fieldStrengthT = meta.MagneticFieldStrength;
-  if (posNum(meta.RepetitionTimeMs)) out.trMs = meta.RepetitionTimeMs;
-  else if (posNum(meta.RepetitionTime)) out.trMs = meta.RepetitionTime * 1000;
-  if (posNum(meta.RepetitionTime1Ms)) out.tr1Ms = meta.RepetitionTime1Ms;
-  else if (posNum(meta.RepetitionTime1)) out.tr1Ms = meta.RepetitionTime1 * 1000;
-  if (posNum(meta.RepetitionTime2Ms)) out.tr2Ms = meta.RepetitionTime2Ms;
-  else if (posNum(meta.RepetitionTime2)) out.tr2Ms = meta.RepetitionTime2 * 1000;
-  if (Array.isArray(meta.RepetitionTimeExcitation) && meta.RepetitionTimeExcitation.length >= 2) {
-    const r1 = posNum(meta.RepetitionTimeExcitation[0]);
-    const r2 = posNum(meta.RepetitionTimeExcitation[1]);
-    if (r1 && r2) {
-      out.tr1Ms = r1 * 1000;
-      out.tr2Ms = r2 * 1000;
-    }
-  }
-  if (posNum(meta.EchoTimeMs)) out.teMs = meta.EchoTimeMs;
-  else if (posNum(meta.EchoTime)) out.teMs = meta.EchoTime * 1000;
-  if (posNum(meta.DeltaTeMs)) out.deltaTeMs = meta.DeltaTeMs;
-  else if (posNum(meta.EchoTime1) && posNum(meta.EchoTime2)) {
-    const dt = Math.abs(meta.EchoTime2 - meta.EchoTime1);
-    if (dt > 0) out.deltaTeMs = dt * 1000;
-  }
-  return out;
+  return meta;
 }
 
 function splitFrames(vol) {
@@ -190,17 +162,17 @@ try {
       reportPath = resolve(values.report);
     }
 
-    const rawNomFlip = values['nominal-flip-deg'] !== undefined ? numOpt(values['nominal-flip-deg'], 60, '--nominal-flip-deg') : null;
-    const rawTr1 = values['tr1-ms'] !== undefined ? numOpt(values['tr1-ms'], 20, '--tr1-ms') : null;
-    const rawTr2 = values['tr2-ms'] !== undefined ? numOpt(values['tr2-ms'], 100, '--tr2-ms') : null;
-    const rawDeltaTe = values['delta-te-ms'] !== undefined ? numOpt(values['delta-te-ms'], 2.46, '--delta-te-ms') : null;
-    const rawFieldT = values['field-strength-t'] !== undefined ? numOpt(values['field-strength-t'], 3.0, '--field-strength-t') : null;
+    const rawNomFlip = numOpt(values['nominal-flip-deg'], 0, '--nominal-flip-deg');
+    const rawTr1 = numOpt(values['tr1-ms'], 0, '--tr1-ms');
+    const rawTr2 = numOpt(values['tr2-ms'], 0, '--tr2-ms');
+    const rawDeltaTe = numOpt(values['delta-te-ms'], 0, '--delta-te-ms');
+    const rawFieldT = numOpt(values['field-strength-t'], 0, '--field-strength-t');
     const bsConstantRadPerUt2 = numOpt(values['bs-constant'], 0.007401, '--bs-constant');
     const nominalB1Ut = numOpt(values['nominal-b1-ut'], 0, '--nominal-b1-ut');
     const maskThresholdFraction = numOpt(values['mask-threshold-frac'], 0.1, '--mask-threshold-frac');
     const smoothingFwhmMm = numOpt(values['smoothing-fwhm-mm'], 6, '--smoothing-fwhm-mm');
     for (const [k, v] of [['--nominal-flip-deg', rawNomFlip], ['--tr1-ms', rawTr1], ['--tr2-ms', rawTr2], ['--delta-te-ms', rawDeltaTe], ['--field-strength-t', rawFieldT]]) {
-      if (v !== null && v < 0) throw new Error(`${k} must be >= 0 (0 = auto; got ${v}).`);
+      if (v < 0) throw new Error(`${k} must be >= 0 (0 = auto; got ${v}).`);
     }
 
     const mode = values.mode ?? 'b1_afi';
@@ -265,28 +237,30 @@ try {
       labelMask = validateIntegerLabels(mVol.data, 'ROI mask');
     }
 
-    const pairedDeltaTe =
-      sidecar?.teMs && secSidecar?.teMs && Math.abs(secSidecar.teMs - sidecar.teMs) > 0
-        ? Math.abs(secSidecar.teMs - sidecar.teMs)
-        : null;
+    const scan = fieldMapSettings(sidecar, secSidecar);
     const options = {
       mode,
-      nominalFlipDeg: (rawNomFlip && rawNomFlip > 0 ? rawNomFlip : null) ?? sidecar?.nominalFlipDeg ?? 60,
-      tr1Ms: (rawTr1 && rawTr1 > 0 ? rawTr1 : null) ?? sidecar?.tr1Ms ?? sidecar?.trMs ?? 20,
-      tr2Ms: (rawTr2 && rawTr2 > 0 ? rawTr2 : null) ?? sidecar?.tr2Ms ?? secSidecar?.trMs ?? 100,
+      nominalFlipDeg: rawNomFlip || scan.nominalFlipDeg,
+      tr1Ms: rawTr1 || scan.tr1Ms,
+      tr2Ms: rawTr2 || scan.tr2Ms,
       bsPhaseInput,
       bsPolarity,
       bsConstantRadPerUt2,
       nominalB1Ut,
-      deltaTeMs: (rawDeltaTe && rawDeltaTe > 0 ? rawDeltaTe : null) ?? sidecar?.deltaTeMs ?? pairedDeltaTe ?? 2.46,
-      fieldStrengthT:
-        (rawFieldT && rawFieldT > 0 ? rawFieldT : null) ?? sidecar?.fieldStrengthT ?? secSidecar?.fieldStrengthT ?? 3.0,
+      deltaTeMs: rawDeltaTe || scan.deltaTeMs,
+      fieldStrengthT: rawFieldT || scan.fieldStrengthT,
       phaseUnits,
       unwrapMethod,
       maskThresholdFraction,
       smoothingFwhmMm,
     };
 
+    for (const key of fieldMapRequired[mode]) {
+      if (!(options[key] > 0)) {
+        const flag = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+        throw new Error(`Provide --${flag} or matching JSON sidecars for ${mode}.`);
+      }
+    }
     const res = analyzeFieldMap({
       primaryFrames: splitFrames(primVol),
       secondaryFrames,

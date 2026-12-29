@@ -13,7 +13,7 @@ import { openTiffStackPages, writeTiffStack } from "../packages/components/src/f
 import { smokeApps } from "../scripts/lib/smoke-apps.mjs";
 import { selectExample } from "../test-utils/load-example.mjs";
 import { serveSite } from "../test-utils/serve-site.mjs";
-import { imageResult, series } from "../packages/analysis-workspace/src/volume.js";
+import { imageResult, physical, series, volume } from "../packages/analysis-workspace/src/volume.js";
 
 const expect = baseExpect.configure({ timeout: 120000 });
 const { apps, siteDir, catalog } = await siteUnderTest();
@@ -115,6 +115,22 @@ async function readCsv(page, stage) {
   return readFile(await file.path(), "utf8");
 }
 
+function labelCentre({ data, dims: [width, height], affine }, label) {
+  let count = 0;
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] !== label) continue;
+    count++;
+    x += i % width;
+    y += Math.floor(i / width) % height;
+    z += Math.floor(i / (width * height));
+  }
+  expect(count, `Voxels with label ${label}`).toBeGreaterThan(0);
+  return physical(affine, x / count, y / count, z / count);
+}
+
 try {
   await check("roi-statistics", "radiomics", async (page, send) => {
     const example = await firstExample("roi-statistics");
@@ -210,11 +226,11 @@ try {
   await check("ants", "transform-studio", async (page, send) => {
     const example = await firstExample("rodent-atlas");
     const input = (role) => loadInput(example.files.find((file) => file.role === role));
-    for (const [slot, role] of [
-      ["fixed", "image"],
-      ["moving", "template"],
+    const fixed = await input("image");
+    for (const [slot, file] of [
+      ["fixed", fixed],
+      ["moving", await input("template")],
     ]) {
-      const file = await input(role);
       const picker = page.locator(`#${slot}Input`);
       // setInputFiles can dispatch a change while ANTs is still initializing its viewers.
       await expect(picker).toBeEnabled();
@@ -224,19 +240,29 @@ try {
     await send("#reuseTransforms");
     await expect(page.locator("#inverseWarpFiles")).toContainText("InverseWarp");
     await expect(page.locator("#runButton")).toBeDisabled();
-    await page.locator("#movingInput").setInputFiles(await input("labels"));
-    // Centroid of Allen thalamus (549) in the example atlas, in RAS mm.
+    const labels = await input("labels");
+    await page.locator("#movingInput").setInputFiles(labels);
+    await page.locator("#interpolation").selectOption("nearest");
+    const thalamus = 549;
+    const point = labelCentre(await volume(new File([labels.buffer], labels.name)), thalamus);
     await page
       .locator("#pointsInput")
-      .setInputFiles({ name: "centre.csv", mimeType: "text/csv", buffer: Buffer.from("x,y,z\n-5.685,-7.007,-4.019") });
+      .setInputFiles({ name: "centre.csv", mimeType: "text/csv", buffer: Buffer.from("x,y,z\n" + point.join(",")) });
     await page.locator("#runButton").click();
     await expect(page.locator("#statusText")).toHaveText("Analysis complete");
     await page.locator('[data-stage="landmarks"] .nd-view-btn').click();
     const centre = page.locator("#report tbody td");
     await expect(centre).toHaveCount(3);
     const [x, y, z] = (await centre.allTextContents()).map(Number);
-    // The centroid mapped as a point should be close to the transferred region.
-    expect(Math.hypot(x - 0.922, y + 1.991, z - 2.183)).toBeLessThan(0.6);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator('[data-stage="resampled"] .nd-download-btn').click(),
+    ]);
+    const reference = await volume(new File([fixed.buffer], fixed.name));
+    const exported = new File([await readFile(await download.path())], download.suggestedFilename());
+    const [cx, cy, cz] = labelCentre(await volume(exported, reference), thalamus);
+    // A nonlinear warp need not map the centroid exactly onto the warped region's centroid.
+    expect(Math.hypot(x - cx, y - cy, z - cz), "Thalamus centroid distance in RAS mm").toBeLessThan(0.6);
   });
   await check("limbstack", "tractstudio", async (page, send) => {
     // The diffusion example has a single phase-encoding direction.

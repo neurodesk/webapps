@@ -68,6 +68,8 @@ ONNX models, and all MNI ICBM152 2009a atlases so they run completely offline:
 tumour-report self-check
 tumour-report t1c.nii.gz results --tumour-type glioblastoma
 tumour-report t1c.nii.gz results --mask tumour_mask.nii.gz --no-mni
+tumour-report t1c.nii.gz results --mask brats_seg.nii.gz --mask-labels 1,3 --no-mni
+tumour-report t1c.nii.gz results --mask lesions.nii.gz --mask-labels all --no-mni
 tumour-report download-models --cache-dir ./models
 ```
 

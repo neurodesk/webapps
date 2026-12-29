@@ -4,6 +4,7 @@ import test from 'node:test';
 import YAML from 'yaml';
 
 const workflowsDirectory = new URL('../.github/workflows/', import.meta.url);
+const actionsDirectory = new URL('../.github/actions/', import.meta.url);
 const actionsLockPath = new URL('../.github/aw/actions-lock.json', import.meta.url);
 const FULL_SHA = /^[0-9a-f]{40}$/i;
 
@@ -53,24 +54,67 @@ function collectExecutableUses(workflowName, workflowText) {
   const doc = YAML.parseDocument(workflowText);
   const flow = doc.toJS();
   const usesEntries = [];
-  const jobsNode = doc.get('jobs', true);
-  if (!jobsNode || typeof flow?.jobs !== 'object') return usesEntries;
 
-  for (const [jobId, job] of Object.entries(flow.jobs ?? {})) {
-    if (typeof job?.uses === 'string') {
-      const node = doc.getIn(['jobs', jobId, 'uses'], true);
-      usesEntries.push({ uses: job.uses, comment: node?.comment ?? '' });
-    }
-    const steps = Array.isArray(job?.steps) ? job.steps : [];
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
-      if (typeof step?.uses === 'string') {
-        const node = doc.getIn(['jobs', jobId, 'steps', i, 'uses'], true);
-        usesEntries.push({ uses: step.uses, comment: node?.comment ?? '' });
+  if (doc.get('jobs', true) && typeof flow?.jobs === 'object') {
+    for (const [jobId, job] of Object.entries(flow.jobs ?? {})) {
+      if (typeof job?.uses === 'string') {
+        const node = doc.getIn(['jobs', jobId, 'uses'], true);
+        usesEntries.push({ uses: job.uses, comment: node?.comment ?? '' });
+      }
+      const steps = Array.isArray(job?.steps) ? job.steps : [];
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        if (typeof step?.uses === 'string') {
+          const node = doc.getIn(['jobs', jobId, 'steps', i, 'uses'], true);
+          usesEntries.push({ uses: step.uses, comment: node?.comment ?? '' });
+        }
       }
     }
   }
+
+  const runSteps = Array.isArray(flow?.runs?.steps) ? flow.runs.steps : [];
+  for (let i = 0; i < runSteps.length; i++) {
+    const step = runSteps[i];
+    if (typeof step?.uses === 'string') {
+      const node = doc.getIn(['runs', 'steps', i, 'uses'], true);
+      usesEntries.push({ uses: step.uses, comment: node?.comment ?? '' });
+    }
+  }
+
   return usesEntries;
+}
+
+function findUnpinnedActionReferences(entries) {
+  const unpinned = [];
+  for (const { workflowName, workflowText } of entries) {
+    for (const { uses } of collectExecutableUses(workflowName, workflowText)) {
+      // Local in-repo composite actions and reusable workflows are resolved from the same commit.
+      if (uses.startsWith('./')) continue;
+      const atIndex = uses.lastIndexOf('@');
+      const ref = atIndex > 0 ? uses.slice(atIndex + 1) : '';
+      if (!FULL_SHA.test(ref)) {
+        unpinned.push(`${workflowName}: ${uses}`);
+      }
+    }
+  }
+  return unpinned;
+}
+
+async function loadCompositeActionEntries(dir = actionsDirectory, prefix = '.github/actions/') {
+  const dirents = await readdir(dir, { withFileTypes: true });
+  const entries = [];
+  for (const dirent of dirents.sort((a, b) => a.name.localeCompare(b.name))) {
+    const childUrl = new URL(dirent.isDirectory() ? `${dirent.name}/` : dirent.name, dir);
+    if (dirent.isDirectory()) {
+      entries.push(...await loadCompositeActionEntries(childUrl, `${prefix}${dirent.name}/`));
+    } else if (dirent.name.endsWith('.yml') || dirent.name.endsWith('.yaml')) {
+      entries.push({
+        workflowName: `${prefix}${dirent.name}`,
+        workflowText: await readFile(childUrl, 'utf8'),
+      });
+    }
+  }
+  return entries;
 }
 
 function validateWorkflowRuntimes(workflowEntries, reviewedShaVersions) {
@@ -190,4 +234,62 @@ test('runtime validator catches quoted YAML uses keys, unreviewed lockfile SHAs,
     }], reviewed),
     /disagrees with reviewed metadata v5/,
   );
+});
+
+test('every workflow and composite action pins external action references to full commit SHAs', async () => {
+  const workflowNames = (await readdir(workflowsDirectory))
+    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    .sort();
+  const workflowEntries = await Promise.all(
+    workflowNames.map(async (workflowName) => ({
+      workflowName: `.github/workflows/${workflowName}`,
+      workflowText: await readFile(new URL(workflowName, workflowsDirectory), 'utf8'),
+    })),
+  );
+  const compositeEntries = await loadCompositeActionEntries();
+  assert.ok(compositeEntries.length > 0, 'expected composite actions under .github/actions/');
+  assert.deepEqual(
+    findUnpinnedActionReferences([...workflowEntries, ...compositeEntries]),
+    [],
+  );
+});
+
+test('unpinned action detector catches tags, branches, short SHAs, and unpinned composite steps while allowing full SHAs and local paths', () => {
+  const violations = findUnpinnedActionReferences([
+    {
+      workflowName: '.github/workflows/sample.yml',
+      workflowText: [
+        'jobs:',
+        '  call:',
+        '    uses: ./.github/workflows/pr-gate.yml',
+        '  remote-call:',
+        '    uses: org/repo/.github/workflows/reusable.yml@v2',
+        '  build:',
+        '    steps:',
+        '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7',
+        '      - uses: ./.github/actions/setup-apt',
+        '      - uses: actions/setup-node@v7',
+        '      - uses: dtolnay/rust-toolchain@stable',
+        '      - uses: actions/cache@55cc8345863c',
+      ].join('\n'),
+    },
+    {
+      workflowName: '.github/actions/demo/action.yml',
+      workflowText: [
+        'runs:',
+        '  using: composite',
+        '  steps:',
+        '    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6',
+        '    - uses: actions/upload-artifact@v7',
+      ].join('\n'),
+    },
+  ]);
+
+  assert.deepEqual(violations, [
+    '.github/workflows/sample.yml: org/repo/.github/workflows/reusable.yml@v2',
+    '.github/workflows/sample.yml: actions/setup-node@v7',
+    '.github/workflows/sample.yml: dtolnay/rust-toolchain@stable',
+    '.github/workflows/sample.yml: actions/cache@55cc8345863c',
+    '.github/actions/demo/action.yml: actions/upload-artifact@v7',
+  ]);
 });

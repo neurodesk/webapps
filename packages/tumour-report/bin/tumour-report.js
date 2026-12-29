@@ -19,6 +19,8 @@ Options:
       Tumour type context (default: glioblastoma; adds resectability index)
   --mask PATH
       Optional binary tumour mask aligned to the T1c image (skips segmentation)
+  --mask-labels LIST|all
+      Comma-separated integer labels (e.g. 1,3 for BraTS core) or 'all' for a multi-label mask
   --skull-stripped
       Input T1c is already skull-stripped (skips MRI_Brain extraction)
   --no-mni
@@ -75,6 +77,7 @@ try {
       threads: { type: 'string' },
       'tumour-type': { type: 'string' },
       mask: { type: 'string' },
+      'mask-labels': { type: 'string' },
       'skull-stripped': { type: 'boolean' },
       'no-mni': { type: 'boolean' },
       'deformable-mni': { type: 'boolean' },
@@ -123,6 +126,7 @@ try {
       [
         'tumour-type',
         'mask',
+        'mask-labels',
         'skull-stripped',
         'no-mni',
         'deformable-mni',
@@ -137,6 +141,15 @@ try {
     const input = requireNonEmptyOption(positionals[0], 'input');
     const output = requireNonEmptyOption(positionals[1], 'output');
     const mask = values.mask !== undefined ? requireNonEmptyOption(values.mask, 'mask') : undefined;
+    let maskLabels;
+    if (values['mask-labels'] !== undefined) {
+      const rawLabels = requireNonEmptyOption(values['mask-labels'], 'mask-labels').trim();
+      if (rawLabels.toLowerCase() === 'all') {
+        maskLabels = 'all';
+      } else {
+        maskLabels = rawLabels.split(',').map((part) => parseStrictInt(part, 'mask-labels', 1, 65535));
+      }
+    }
     const cacheDir = values['cache-dir'] !== undefined
       ? requireNonEmptyOption(values['cache-dir'], 'cache-dir')
       : undefined;
@@ -152,6 +165,7 @@ try {
       input,
       output,
       ...(mask !== undefined ? { mask } : {}),
+      ...(maskLabels !== undefined ? { maskLabels } : {}),
       ...(cacheDir !== undefined ? { cacheDir } : {}),
       ...(values.offline ? { offline: true } : {}),
       ...(values.overwrite ? { overwrite: true } : {}),

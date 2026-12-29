@@ -18,6 +18,7 @@
           </label>
           <p id="lesionInfo" class="nd-file-info" hidden></p>
           <p id="anatomicalInfo" class="nd-file-info" hidden></p>
+          <button id="swapButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Swap lesion and anatomical</button>
           <p class="nd-hint">The lesion must be on the MNI152NLin6Asym 1 mm grid (182 × 218 × 182).</p>
         </div>
       </details>
@@ -44,6 +45,7 @@
             <div class="dc-colorbar-scale"><span id="colorbarMin">0%</span><span id="colorbarMax">100%</span></div>
             <p class="nd-hint" id="colorbarNote"></p>
           </div>
+          <p id="lesionNotice" class="nd-message warning" hidden></p>
           <p id="damageSummary" class="nd-file-info" hidden></p>
           <button id="saveButton" class="nd-btn nd-btn-secondary" type="button" disabled>Download disconnectome (.tsv)</button>
         </div>

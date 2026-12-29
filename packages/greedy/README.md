@@ -42,7 +42,11 @@ The runtime directory must be served intact: its JavaScript, WebAssembly, and
 `wasm-bindgen-rayon` worker helper use relative URLs and must remain adjacent.
 The Greedy app stages that directory at build time and initializes it inside a
 dedicated worker. Registration accepts uncompressed NIfTI bytes; callers use
-`gunzip` before registration and `gzip` for downloadable output.
+`gunzip` before registration and `gzip` for downloadable output. Registration
+and reslicing harmonize disagreeing `qform` headers to `sform` by default; pass
+`harmonizeSform: false` to `resliceAffineGreedy`, `resliceChainGreedy`,
+`resliceGreedy`, or the corresponding worker message when applying transforms
+computed in `qform` space by older versions or native Greedy.
 
 ## Single-threaded build
 

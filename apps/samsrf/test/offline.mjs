@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // The installed desktop app loads the bundled example (six GIfTI runs, apertures, labels and
 // surfaces), runs a reverse-correlation pRF analysis and writes SamSrf's polar angle GIfTI with
 // one value per vertex of the example's surface. The single-image fixture does not fit SamSrf.
 export async function verifyOffline(page, { download }) {
-  await page.getByRole('combobox', { name: 'Input', exact: true }).selectOption('bars-fsaverage5');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 300000 });
+  await selectExample(page, 'bars-fsaverage5');
   await page.locator('#analysis').selectOption('rc');
   await expect(page.locator('#runButton')).toBeEnabled();
   await page.locator('#runButton').click();

@@ -1,6 +1,11 @@
 import { GENDER_LABELS } from './schema.js';
 import { buildConceptLookup, tableAccessor } from './loader.js';
 import {
+  expandConceptSetWithStatus,
+  formatMissingConceptAncestorWarning,
+  getConceptAncestorStatus,
+} from './cohort.js';
+import {
   daysBetween,
   formatIsoDate,
   formatNumber,
@@ -55,32 +60,12 @@ function parseIdList(text) {
   )];
 }
 
-function expandIds(tables, seedIds, includeDescendants = true) {
-  const out = new Set(seedIds);
-  if (!includeDescendants || !seedIds.length) return out;
-  const anc = tableAccessor(tables.concept_ancestor);
-  if (!anc) return out;
-  const concept = tableAccessor(tables.concept);
-  const invalidIds = new Set();
-  if (concept) {
-    const idIdx = concept.index('concept_id');
-    const invIdx = concept.index('invalid_reason');
-    if (idIdx >= 0 && invIdx >= 0) {
-      for (const r of concept.rows) {
-        if (r[invIdx]) invalidIds.add(Number(r[idIdx]));
-      }
-    }
+function expandIds(tables, seedIds, includeDescendants = true, warnings = null) {
+  const exp = expandConceptSetWithStatus(tables, seedIds, { includeDescendants, includeMapped: false });
+  if (exp.warning && warnings && !warnings.includes(exp.warning)) {
+    warnings.push(exp.warning);
   }
-  const aIdx = anc.index('ancestor_concept_id');
-  const dIdx = anc.index('descendant_concept_id');
-  if (aIdx < 0 || dIdx < 0) return out;
-  for (const r of anc.rows) {
-    if (out.has(Number(r[aIdx]))) {
-      const d = Number(r[dIdx]);
-      if (Number.isFinite(d) && !invalidIds.has(d)) out.add(d);
-    }
-  }
-  return out;
+  return exp.ids;
 }
 
 function meanStd(values) {
@@ -152,7 +137,7 @@ function collectFirstCohortEntries(tables, domain, conceptSet) {
   return earliest;
 }
 
-function collectUploadedCohortEntries(cohortTable, targetCohortId, comparatorCohortId) {
+function collectUploadedCohortEntries(cohortTable, targetCohortIds, comparatorCohortIds) {
   const acc = tableAccessor(cohortTable);
   const dIdx = acc.index('cohort_definition_id');
   const sIdx = acc.index('subject_id');
@@ -160,19 +145,24 @@ function collectUploadedCohortEntries(cohortTable, targetCohortId, comparatorCoh
   if (dIdx < 0 || sIdx < 0 || stIdx < 0) {
     throw new Error('Uploaded cohort table must contain cohort_definition_id, subject_id and cohort_start_date.');
   }
+  const toIdSet = raw => {
+    const list = Array.isArray(raw) ? raw : (raw !== null && raw !== undefined ? [raw] : []);
+    return new Set(list.map(normalizeId).filter(Boolean));
+  };
   const targetEntries = new Map();
   const compEntries = new Map();
-  const tId = normalizeId(targetCohortId);
-  const cId = normalizeId(comparatorCohortId);
+  const targetIdSet = toIdSet(targetCohortIds);
+  const compIdSet = toIdSet(comparatorCohortIds);
   for (const r of acc.rows) {
     const defId = normalizeId(r[dIdx]);
     const pid = r[sIdx] === null ? null : String(r[sIdx]);
     const ms = parseIsoDate(r[stIdx]);
     if (!defId || !pid || ms === null) continue;
-    if (defId === tId) {
+    if (targetIdSet.has(defId)) {
       const prev = targetEntries.get(pid);
       if (prev === undefined || ms < prev) targetEntries.set(pid, ms);
-    } else if (cId && defId === cId) {
+    }
+    if (compIdSet.has(defId)) {
       const prev = compEntries.get(pid);
       if (prev === undefined || ms < prev) compEntries.set(pid, ms);
     }
@@ -227,17 +217,19 @@ export function buildCohortTable1(bundle, {
       throw new Error('Select a bundle containing a populated cohort.csv when cohortDomain is "cohort".');
     }
     if (!targetSeeds.length) throw new Error('Specify a target cohort_definition_id.');
-    const extracted = collectUploadedCohortEntries(tables.cohort, targetSeeds[0], compSeeds[0] ?? null);
+    const extracted = collectUploadedCohortEntries(tables.cohort, targetSeeds, compSeeds);
     targetEntries = extracted.targetEntries;
     compEntries = extracted.compEntries;
-    targetName = `Cohort ${targetSeeds[0]}`;
-    compName = compSeeds.length ? `Cohort ${compSeeds[0]}` : 'None';
+    targetName = targetSeeds.length === 1 ? `Cohort ${targetSeeds[0]}` : `Cohorts ${targetSeeds.join(', ')}`;
+    compName = compSeeds.length === 0
+      ? 'None'
+      : (compSeeds.length === 1 ? `Cohort ${compSeeds[0]}` : `Cohorts ${compSeeds.join(', ')}`);
   } else {
     if (!targetSeeds.length) {
       throw new Error('Provide at least one target concept_id (e.g. 1118084 for celecoxib).');
     }
-    const targetSet = expandIds(tables, targetSeeds, includeDescendants);
-    const compSet = expandIds(tables, compSeeds, includeDescendants);
+    const targetSet = expandIds(tables, targetSeeds, includeDescendants, warnings);
+    const compSet = expandIds(tables, compSeeds, includeDescendants, warnings);
     targetEntries = collectFirstCohortEntries(tables, cohortDomain, targetSet);
     compEntries = compSet.size ? collectFirstCohortEntries(tables, cohortDomain, compSet) : new Map();
     targetName = concepts.get(String(targetSeeds[0]))?.concept_name ?? `Target (${targetSeeds[0]})`;
@@ -245,7 +237,7 @@ export function buildCohortTable1(bundle, {
       ? (concepts.get(String(compSeeds[0]))?.concept_name ?? `Comparator (${compSeeds[0]})`)
       : 'None';
   }
-  const outcomeSet = expandIds(tables, outcomeSeeds, includeDescendants);
+  const outcomeSet = expandIds(tables, outcomeSeeds, includeDescendants, warnings);
 
   // Build observation period lookup per person
   const obsTable = tableAccessor(tables.observation_period);
@@ -350,7 +342,7 @@ export function buildCohortTable1(bundle, {
         const ms = parseIsoDate(r[sCol]);
         if (ms === null) continue;
         const delta = daysBetween(subj.indexMs, ms);
-        if (delta <= 0 && delta >= -lb) {
+        if (delta <= 0) {
           priorOutcomeSubjects.add(pid);
         }
         // Only count post-index outcomes occurring on or before censoring date (obs end, death, horizon).
@@ -397,11 +389,22 @@ export function buildCohortTable1(bundle, {
     });
   }
 
-  // Expand all 17 Charlson comorbidity ancestor sets once
-  const charlsonExpanded = CHARLSON_GROUPS.map(g => ({
-    ...g,
-    ids: expandIds(tables, g.ancestors, true),
-  }));
+  // Expand all 17 Charlson comorbidity ancestor sets once (requires populated concept_ancestor)
+  const ancStatus = getConceptAncestorStatus(tables);
+  const charlsonComputable = ancStatus.available;
+  if (!charlsonComputable) {
+    const charlsonWarn = formatMissingConceptAncestorWarning(
+      ancStatus,
+      'Charlson Comorbidity Index is not computable without concept_ancestor',
+    );
+    if (charlsonWarn && !warnings.includes(charlsonWarn)) warnings.push(charlsonWarn);
+  }
+  const charlsonExpanded = charlsonComputable
+    ? CHARLSON_GROUPS.map(g => ({
+        ...g,
+        ids: expandIds(tables, g.ancestors, true),
+      }))
+    : [];
 
   const condCounts = new Map();
   const drugCounts = new Map();
@@ -488,13 +491,16 @@ export function buildCohortTable1(bundle, {
     const priorObsVal = subj.obsSpan ? Math.max(0, daysBetween(subj.obsSpan[0], subj.indexMs) ?? 0) : 0;
 
     // 17-group Charlson Comorbidity Index with standard hierarchy rules
-    const flags = charlsonFlags.get(subj.pid);
-    let charlson = 0;
-    if (flags) {
-      for (const cg of CHARLSON_GROUPS) {
-        if (!flags.has(cg.key)) continue;
-        if (cg.supersededBy && flags.has(cg.supersededBy)) continue;
-        charlson += cg.weight;
+    let charlson = null;
+    if (charlsonComputable) {
+      const flags = charlsonFlags.get(subj.pid);
+      charlson = 0;
+      if (flags) {
+        for (const cg of CHARLSON_GROUPS) {
+          if (!flags.has(cg.key)) continue;
+          if (cg.supersededBy && flags.has(cg.supersededBy)) continue;
+          charlson += cg.weight;
+        }
       }
     }
 
@@ -552,7 +558,7 @@ export function buildCohortTable1(bundle, {
         drugCounts.get(subj.pid) ?? 0,
         visitCounts.get(subj.pid) ?? 0,
         measCounts.get(subj.pid) ?? 0,
-        charlson,
+        charlson === null ? '' : charlson,
         followupDaysVal,
         outcomeEvent,
         diedInFollowup,
@@ -638,7 +644,18 @@ export function buildCohortTable1(bundle, {
   addContinuous('Baseline', `Baseline drug exposures (${lb}d), mean (SD)`, r => r.baselineDrugs, true);
   addContinuous('Baseline', `Baseline visits (${lb}d), mean (SD)`, r => r.baselineVisits, true);
   addContinuous('Baseline', `Baseline measurements (${lb}d), mean (SD)`, r => r.baselineMeasurements, true);
-  addContinuous('Baseline', 'Charlson Comorbidity Index (17-group), mean (SD)', r => r.charlson, true);
+  if (charlsonComputable) {
+    addContinuous('Baseline', 'Charlson Comorbidity Index (17-group), mean (SD)', r => r.charlson, true);
+  } else {
+    table1Rows.push([
+      'Baseline',
+      'Charlson Comorbidity Index (17-group), mean (SD)',
+      'Not computable (requires concept_ancestor)',
+      hasComp ? 'Not computable (requires concept_ancestor)' : '—',
+      '—',
+      '—',
+    ]);
+  }
 
   // Post-index follow-up & outcomes are reported separately and excluded from baseline SMD balance.
   addContinuous('Follow-up', `Follow-up time (days, max ${fu}d), mean (SD)`, r => r.followupDays, false);
@@ -687,6 +704,7 @@ export function buildCohortTable1(bundle, {
       priorOutcomeExcluded: suppressSmallCell(priorOutcomeExcluded, minCellCount),
       maxBaselineAbsSmd: maxAbsSmd !== null ? formatSmd(maxAbsSmd) : null,
       baselineImbalancedCount: hasComp && !armsSuppressed ? imbalancedCount : null,
+      charlsonComputable,
       minCellCount,
       warnings,
       table: { headers: table1Headers, rows: table1Rows, count: table1Rows.length },

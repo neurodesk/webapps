@@ -66,6 +66,72 @@ const SO_SEVERITY = new Map([
   ['intergenic_variant', 50],
 ]);
 
+// Official Ensembl VEP / SnpEff Sequence Ontology consequence-to-IMPACT mapping
+// Used when the annotation schema omits IMPACT or leaves the IMPACT field empty.
+const SO_IMPACT = new Map([
+  // HIGH
+  ['transcript_ablation', 'HIGH'],
+  ['exon_loss_variant', 'HIGH'],
+  ['exon_loss', 'HIGH'],
+  ['splice_acceptor_variant', 'HIGH'],
+  ['splice_donor_variant', 'HIGH'],
+  ['stop_gained', 'HIGH'],
+  ['frameshift_variant', 'HIGH'],
+  ['stop_lost', 'HIGH'],
+  ['start_lost', 'HIGH'],
+  ['transcript_amplification', 'HIGH'],
+  ['feature_elongation', 'HIGH'],
+  ['feature_truncation', 'HIGH'],
+  ['gene_fusion', 'HIGH'],
+  ['bidirectional_gene_fusion', 'HIGH'],
+  ['rare_amino_acid_variant', 'HIGH'],
+  ['chromosome_number_variation', 'HIGH'],
+  // MODERATE
+  ['disruptive_inframe_insertion', 'MODERATE'],
+  ['disruptive_inframe_deletion', 'MODERATE'],
+  ['inframe_insertion', 'MODERATE'],
+  ['inframe_deletion', 'MODERATE'],
+  ['conservative_inframe_insertion', 'MODERATE'],
+  ['conservative_inframe_deletion', 'MODERATE'],
+  ['missense_variant', 'MODERATE'],
+  ['protein_altering_variant', 'MODERATE'],
+  ['regulatory_region_ablation', 'MODERATE'],
+  ['tfbs_ablation', 'MODERATE'],
+  ['5_prime_utr_truncation', 'MODERATE'],
+  ['3_prime_utr_truncation', 'MODERATE'],
+  // LOW
+  ['splice_donor_5th_base_variant', 'LOW'],
+  ['splice_region_variant', 'LOW'],
+  ['splice_donor_region_variant', 'LOW'],
+  ['splice_polypyrimidine_tract_variant', 'LOW'],
+  ['incomplete_terminal_codon_variant', 'LOW'],
+  ['initiator_codon_variant', 'LOW'],
+  ['start_retained_variant', 'LOW'],
+  ['stop_retained_variant', 'LOW'],
+  ['synonymous_variant', 'LOW'],
+  ['5_prime_utr_premature_start_codon_gain_variant', 'LOW'],
+]);
+
+function normalizeSoTerm(term) {
+  return String(term || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+function deriveImpactFromConsequence(consequence) {
+  const terms = String(consequence || '').split('&');
+  let bestImpact = 'MODIFIER';
+  let bestRank = IMPACT_RANK.MODIFIER;
+  for (const raw of terms) {
+    const norm = normalizeSoTerm(raw);
+    if (!norm) continue;
+    const imp = SO_IMPACT.get(norm);
+    if (imp && IMPACT_RANK[imp] < bestRank) {
+      bestImpact = imp;
+      bestRank = IMPACT_RANK[imp];
+    }
+  }
+  return bestImpact;
+}
+
 const UNKNOWN_SO_RANK = 49;
 
 function soRank(consequence) {
@@ -74,7 +140,7 @@ function soRank(consequence) {
   for (const t of terms) {
     const trimmed = t.trim();
     if (!trimmed) continue;
-    const r = SO_SEVERITY.get(trimmed) ?? UNKNOWN_SO_RANK;
+    const r = SO_SEVERITY.get(trimmed) ?? SO_SEVERITY.get(normalizeSoTerm(trimmed)) ?? UNKNOWN_SO_RANK;
     if (r < best) best = r;
   }
   return best;
@@ -83,7 +149,10 @@ function soRank(consequence) {
 function primaryConsequence(consequence) {
   const terms = String(consequence || 'unknown').split('&').map((s) => s.trim()).filter(Boolean);
   if (!terms.length) return 'unknown';
-  terms.sort((a, b) => (SO_SEVERITY.get(a) ?? UNKNOWN_SO_RANK) - (SO_SEVERITY.get(b) ?? UNKNOWN_SO_RANK));
+  terms.sort((a, b) => (
+    (SO_SEVERITY.get(a) ?? SO_SEVERITY.get(normalizeSoTerm(a)) ?? UNKNOWN_SO_RANK)
+    - (SO_SEVERITY.get(b) ?? SO_SEVERITY.get(normalizeSoTerm(b)) ?? UNKNOWN_SO_RANK)
+  ));
   return terms[0];
 }
 
@@ -126,28 +195,35 @@ function resolveAltIndex(ref, alts, annAllele, alleleNum = null) {
   return -1;
 }
 
-/** Parse VEP `CSQ` or SnpEff `ANN` field schema from VCF `##INFO` header lines. */
+/** Parse VEP `CSQ` / `vep` or SnpEff `ANN` field schema from VCF `##INFO` header lines. */
 export function parseAnnotationHeaderFormats(headerLines) {
   let csqFields = null;
+  let vepFields = null;
   let annFields = null;
   for (const line of headerLines) {
     if (!line.startsWith('##INFO=<')) continue;
     if (/ID=CSQ\b/.test(line)) {
-      const m = line.match(/Format:\s*([^">]+)["'>]/i);
+      const m = line.match(/Format\s*[:=]\s*'?([^'">]+)'?/i);
       if (m) csqFields = m[1].split('|').map((s) => s.trim());
+    } else if (/ID=vep\b/i.test(line)) {
+      const m = line.match(/Format\s*[:=]\s*'?([^'">]+)'?/i);
+      if (m) vepFields = m[1].split('|').map((s) => s.trim());
     } else if (/ID=ANN\b/.test(line)) {
-      const m = line.match(/Functional annotations:\s*'?([^'">]+)'?/i);
+      const m = line.match(/Functional annotations\s*[:=]\s*'?([^'">]+)'?/i);
       if (m) annFields = m[1].split('|').map((s) => s.trim());
     }
   }
-  return { csqFields, annFields };
+  return { csqFields, vepFields, annFields };
 }
 
-function extractAnnotations(infoMap, csqFields, annFields) {
+function extractAnnotations(infoMap, csqFields, annFields, vepFields = null) {
   const out = [];
+  let derivedImpact = false;
   const rawCsq = typeof infoMap.CSQ === 'string' ? infoMap.CSQ.trim() : '';
-  if (rawCsq && rawCsq !== '.') {
-    const fields = csqFields || DEFAULT_VEP_FIELDS;
+  const rawVep = !rawCsq && typeof infoMap.vep === 'string' ? infoMap.vep.trim() : '';
+  const rawVepBlock = rawCsq || rawVep;
+  if (rawVepBlock && rawVepBlock !== '.') {
+    const fields = (rawCsq ? csqFields : vepFields) || DEFAULT_VEP_FIELDS;
     const idxConseq = fields.findIndex((f) => /^consequence$/i.test(f));
     const idxImpact = fields.findIndex((f) => /^impact$/i.test(f));
     const idxSymbol = fields.findIndex((f) => /^(?:symbol|gene_name)$/i.test(f));
@@ -160,13 +236,19 @@ function extractAnnotations(infoMap, csqFields, annFields) {
     const idxAlleleNum = fields.findIndex((f) => /^allele_num$/i.test(f));
     const idxAf = fields.findIndex((f) => /^(?:max_af|gnomad_?af|af)$/i.test(f));
 
-    for (const entry of rawCsq.split(',')) {
+    for (const entry of rawVepBlock.split(',')) {
       const trimmed = entry.trim();
       if (!trimmed || trimmed === '.' || !trimmed.includes('|')) continue;
       const cols = trimmed.split('|');
-      const impactRaw = (idxImpact >= 0 ? cols[idxImpact] : '') || 'MODIFIER';
-      const impact = IMPACT_ORDER.includes(impactRaw.toUpperCase()) ? impactRaw.toUpperCase() : 'MODIFIER';
       const conseq = (idxConseq >= 0 ? cols[idxConseq] : '') || 'unknown';
+      const impactRaw = (idxImpact >= 0 ? (cols[idxImpact] || '').trim().toUpperCase() : '');
+      let impact;
+      if (IMPACT_ORDER.includes(impactRaw)) {
+        impact = impactRaw;
+      } else {
+        impact = deriveImpactFromConsequence(conseq);
+        derivedImpact = true;
+      }
       const afStr = idxAf >= 0 ? cols[idxAf] : '';
       const afVal = afStr && afStr !== '.' && Number.isFinite(Number(afStr)) ? Number(afStr) : null;
       const alleleNumStr = idxAlleleNum >= 0 ? (cols[idxAlleleNum] || '').trim() : '';
@@ -205,9 +287,15 @@ function extractAnnotations(infoMap, csqFields, annFields) {
       const trimmed = entry.trim();
       if (!trimmed || trimmed === '.' || !trimmed.includes('|')) continue;
       const cols = trimmed.split('|');
-      const impactRaw = (idxImpact >= 0 ? cols[idxImpact] : '') || 'MODIFIER';
-      const impact = IMPACT_ORDER.includes(impactRaw.toUpperCase()) ? impactRaw.toUpperCase() : 'MODIFIER';
       const conseq = (idxConseq >= 0 ? cols[idxConseq] : '') || 'unknown';
+      const impactRaw = (idxImpact >= 0 ? (cols[idxImpact] || '').trim().toUpperCase() : '');
+      let impact;
+      if (IMPACT_ORDER.includes(impactRaw)) {
+        impact = impactRaw;
+      } else {
+        impact = deriveImpactFromConsequence(conseq);
+        derivedImpact = true;
+      }
       out.push({
         source: 'SnpEff',
         allele: idxAllele >= 0 ? cols[idxAllele] || '' : '',
@@ -223,7 +311,7 @@ function extractAnnotations(infoMap, csqFields, annFields) {
       });
     }
   }
-  return out;
+  return { annotations: out, derivedImpact };
 }
 
 /**
@@ -239,11 +327,13 @@ export async function analyzeVariantEffects(vcfSource, {
   pickWorst = true,
   maxRecords = 200_000,
   maxExport = 100_000,
+  maxDecompressedBytes = Infinity,
   signal,
 } = {}) {
   const headerLines = [];
   let sawHeader = false;
   let csqFields = null;
+  let vepFields = null;
   let annFields = null;
 
   const geneFilter = String(geneQuery ?? '').trim().toLowerCase();
@@ -254,6 +344,8 @@ export async function analyzeVariantEffects(vcfSource, {
   let unannotatedVariants = 0;
   let detectedSource = null;
   let truncated = false;
+  let truncatedByBytes = false;
+  let anyDerivedImpact = false;
   const warnings = [];
 
   const impactCounts = { HIGH: 0, MODERATE: 0, LOW: 0, MODIFIER: 0 };
@@ -268,7 +360,12 @@ export async function analyzeVariantEffects(vcfSource, {
     return impact === impactFilter;
   }
 
-  for await (const line of streamLines(vcfSource, { signal })) {
+  for await (const line of streamLines(vcfSource, {
+    maxDecompressedBytes,
+    truncateAtLimit: Number.isFinite(maxDecompressedBytes),
+    onTruncated: () => { truncatedByBytes = true; },
+    signal,
+  })) {
     if (!line) continue;
     if (line.startsWith('##')) {
       headerLines.push(line);
@@ -278,6 +375,7 @@ export async function analyzeVariantEffects(vcfSource, {
       sawHeader = true;
       const parsed = parseAnnotationHeaderFormats(headerLines);
       csqFields = parsed.csqFields;
+      vepFields = parsed.vepFields;
       annFields = parsed.annFields;
       continue;
     }
@@ -287,12 +385,12 @@ export async function analyzeVariantEffects(vcfSource, {
 
     const cols = line.split('\t');
     if (cols.length < 8) continue;
-    totalVariants += 1;
-    if (totalVariants > maxRecords) {
+    if (totalVariants >= maxRecords) {
       truncated = true;
       warnings.push(`Stopped after ${maxRecords.toLocaleString()} VCF variants to protect browser memory.`);
       break;
     }
+    totalVariants += 1;
 
     const filter = cols[6];
     if (passOnly) {
@@ -301,11 +399,13 @@ export async function analyzeVariantEffects(vcfSource, {
     }
 
     const infoMap = parseInfoField(cols[7]);
-    const anns = extractAnnotations(infoMap, csqFields, annFields);
+    const extracted = extractAnnotations(infoMap, csqFields, annFields, vepFields);
+    const anns = extracted.annotations;
     if (!anns.length) {
       unannotatedVariants += 1;
       continue;
     }
+    if (extracted.derivedImpact) anyDerivedImpact = true;
     annotatedVariants += 1;
     if (!detectedSource) detectedSource = anns[0].source;
 
@@ -392,8 +492,19 @@ export async function analyzeVariantEffects(vcfSource, {
   }
 
   if (!sawHeader) throw new GenomicsFormatError('Invalid VCF: missing #CHROM header line.');
+  if (truncatedByBytes && !truncated) {
+    truncated = true;
+    warnings.push(
+      `Stopped after reaching the ${maxDecompressedBytes.toLocaleString()}-byte decompressed stream limit (${totalVariants.toLocaleString()} variants scanned).`,
+    );
+  }
+  if (anyDerivedImpact) {
+    warnings.push(
+      'IMPACT column was absent or empty in the annotation schema; VEP/SO impact levels (HIGH, MODERATE, LOW, MODIFIER) were derived from consequence terms.',
+    );
+  }
   if (annotatedVariants === 0) {
-    warnings.push('No VEP (INFO/CSQ) or SnpEff (INFO/ANN) functional annotations found in this VCF.');
+    warnings.push('No VEP (INFO/CSQ or INFO/vep) or SnpEff (INFO/ANN) functional annotations found in this VCF.');
   }
 
   const consequences = [...consequenceCounts.values()].sort((a, b) => b.total - a.total || soRank(a.consequence) - soRank(b.consequence));

@@ -5,7 +5,14 @@ import { sameVoxelGrid } from '@neurodesk/webapp-components/file-io/nifti';
 import packageJson from '../package.json' with { type: 'json' };
 import { initSync, denoise_uni, t1map_b1, t1map_sa2rage, version } from '../wasm/mp2rage_wasm.js';
 import { readNifti, voxelGrid, writeNiftiGz } from './nifti.js';
-import { B1_MAP_KINDS, outputFiles, parametersRecord } from './outputs.js';
+import {
+  B1_MAP_KINDS,
+  assertNonEmptyT1Map,
+  outputFiles,
+  parametersRecord,
+  validateMp2rageParams,
+  validateSa2rageParams,
+} from './outputs.js';
 
 export const MP2RAGE_PARAMETERS = ['TR', 'TI1', 'TI2', 'FA1', 'FA2', 'NZ1', 'NZ2', 'TRFLASH', 'inversion efficiency'];
 export const SA2RAGE_PARAMETERS = ['TR', 'TD1', 'TD2', 'FA1', 'FA2', 'NZ1', 'NZ2', 'TRFLASH', 'average T1'];
@@ -103,8 +110,13 @@ export async function correct({
   if (!uni || !output) throw new Error('A UNI image and an output directory are required.');
   if (Boolean(b1) === Boolean(sa2rage)) throw new Error('Supply exactly one B1 source: a measured B1 map or SA2RAGE.');
   if (mp2rage?.length !== MP2RAGE_PARAMETERS.length) throw new Error('Supply all nine MP2RAGE acquisition parameters in the declared order.');
-  if (mp2rage[8] > 1) throw new Error('Inversion efficiency must not exceed 1.');
-  if (sa2rage && sa2rageParameters?.length !== SA2RAGE_PARAMETERS.length) throw new Error('Supply all nine SA2RAGE acquisition parameters.');
+  const mpErr = validateMp2rageParams(mp2rage);
+  if (mpErr) throw new Error(mpErr);
+  if (sa2rage) {
+    if (sa2rageParameters?.length !== SA2RAGE_PARAMETERS.length) throw new Error('Supply all nine SA2RAGE acquisition parameters.');
+    const saErr = validateSa2rageParams(sa2rageParameters);
+    if (saErr) throw new Error(saErr);
+  }
   if (b1 && !Object.hasOwn(B1_MAP_KINDS, b1Type ?? '')) throw new Error('Declare the measured B1 map units: tfl, percent or relative.');
   if (b1 && !(referenceAngle >= 0.001 && referenceAngle <= 180)) throw new Error('The reference angle must be between 0.001 and 180 degrees.');
   const destination = resolve(output);
@@ -153,6 +165,7 @@ export async function correct({
       fallbackUncorrected,
     );
   }
+  assertNonEmptyT1Map(result.t1);
   const volumes = { t1: result.t1, b1: result.b1, t1u: result.t1_uncorr, unic: result.uni_corr };
   const parameters = {
     mp2rage: [...mp2rage],

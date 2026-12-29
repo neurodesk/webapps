@@ -21,7 +21,7 @@ minimum component size 10, no brain extraction and BET fractional intensity 0.5.
 A single 3D or singleton 4D NIfTI is accepted. DICOM import and manual mask editing
 use the browser. The output directory must be empty or new.
 
-Outputs match the browser's stage downloads: `segmentation.nii`, and when requested,
+Outputs match the browser's stage downloads (the browser app puts the input file stem in front of each name): `segmentation.nii`, and when requested,
 `downsample.nii`, `n4.nii`, `nlm.nii`, `bet.nii` and `brain-mask.nii`. Masks retain the
 analysis grid, which is the downsampled grid when downsampling is selected.
 

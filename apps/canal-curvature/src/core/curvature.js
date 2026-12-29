@@ -4,6 +4,8 @@
 import {
   calibrationFromPixelsPerMm,
   calibrationFromRuler,
+  calibrationWithAnisotropicRatio,
+  isAnisotropicCalibration,
   isCalibrated,
   pxToMm,
   uncalibrated,
@@ -60,9 +62,13 @@ export function resolveCalibration({
   imageCalibration = null,
 } = {}) {
   if (Number.isFinite(pixelsPerMm) && pixelsPerMm > 0) {
-    return calibrationFromPixelsPerMm(pixelsPerMm, {
+    const base = calibrationFromPixelsPerMm(pixelsPerMm, {
       plane: "image plane",
       note: `Manual scale: ${pixelsPerMm.toFixed(2)} px/mm`,
+    });
+    return calibrationWithAnisotropicRatio({
+      calibration: base,
+      dicomCalibration: imageCalibration,
     });
   }
 
@@ -73,14 +79,25 @@ export function resolveCalibration({
     Number.isFinite(knownFileLengthMm) &&
     knownFileLengthMm > 0
   ) {
-    return calibrationFromRuler(fileStart, fileEnd, knownFileLengthMm, {
+    const base = calibrationFromRuler(fileStart, fileEnd, knownFileLengthMm, {
       kind: "known-object",
       plane: "root canal plane",
       label: "Reference endodontic file",
     });
+    return calibrationWithAnisotropicRatio({
+      calibration: base,
+      dicomCalibration: imageCalibration,
+      rulerP1: fileStart,
+      rulerP2: fileEnd,
+      knownMm: knownFileLengthMm,
+    });
   }
 
   if (isCalibrated(imageCalibration)) {
+    return imageCalibration;
+  }
+
+  if (isAnisotropicCalibration(imageCalibration)) {
     return imageCalibration;
   }
 
@@ -207,52 +224,100 @@ export function analyzeCanalCurvature(
     pixelsPerMm: settings.pixelsPerMm ?? 0,
     imageCalibration,
   });
-  const calibrated = isCalibrated(calibration);
+  const isAnisotropic = isAnisotropicCalibration(calibration);
+  const calibrated = isCalibrated(calibration) || isAnisotropic;
+
+  const toEval = isAnisotropic
+    ? (pt) => ({ x: pt.x * calibration.colMmPerPx, y: pt.y * calibration.rowMmPerPx })
+    : (pt) => pt;
+  const fromEval = isAnisotropic
+    ? (pt) => ({ x: pt.x / calibration.colMmPerPx, y: pt.y / calibration.rowMmPerPx })
+    : (pt) => pt;
+  const evalCal = isAnisotropic
+    ? calibrationFromPixelsPerMm(1, {
+        plane: calibration.plane || "DICOM anisotropic pixel spacing",
+        note: calibration.note,
+      })
+    : calibration;
+
+  const A_e = toEval(A);
+  const B_e = toEval(B);
+  const M_e = toEval(M);
+  const C_e = toEval(C);
 
   onProgress?.(0.55, "Computing Schneider, Weine, and Pruett geometry…");
 
   // Schneider (1971): exterior deviation angle between coronal axis A->B and chord B->C.
-  const interiorABC = angle3PointsDeg(A, B, C);
+  const interiorABC = angle3PointsDeg(A_e, B_e, C_e);
   const schneiderAngleDeg = Math.max(0, Math.min(180, 180 - interiorABC));
   const schneiderCategory = classifySchneider(schneiderAngleDeg);
 
   // Weine (1982): angle between coronal axis A->B and apical tangent direction M->C.
-  const weineAngleDeg = Math.max(0, Math.min(180, vectorAngleDeg(A, B, M, C)));
+  const weineAngleDeg = Math.max(0, Math.min(180, vectorAngleDeg(A_e, B_e, M_e, C_e)));
 
   // S-shaped / double-curvature check: perpendicular distance of M from chord B->C.
-  const midProj = projectPointOnLine(M, B, C);
-  const midOffsetPx = midProj ? midProj.distance : 0;
-  const sShapedCurveSuspected = schneiderAngleDeg <= 10 && midOffsetPx > 0.15 * chordBC;
+  const chordBC_e = dist2d(B_e, C_e);
+  const midProj = projectPointOnLine(M_e, B_e, C_e);
+  const midOffsetEval = midProj ? midProj.distance : 0;
+  const midProjPx = projectPointOnLine(M, B, C);
+  const midOffsetPx = midProjPx ? midProjPx.distance : 0;
+  const sShapedCurveSuspected = schneiderAngleDeg <= 10 && midOffsetEval > 0.15 * chordBC_e;
 
   // Catmull-Rom curved segment B -> M -> C and full working path A -> B -> M -> C.
-  const curvedSpline = sampleCatmullRom([B, M, C], 24);
+  const curvedSplineEval = sampleCatmullRom([B_e, M_e, C_e], 24);
+  const curvedSpline = isAnisotropic ? curvedSplineEval.map(fromEval) : curvedSplineEval;
   const fullSpline = [A, ...curvedSpline];
 
-  const pruett = computePruettCircle(B, M, C, curvedSpline, calibration);
+  const pruettEval = computePruettCircle(B_e, M_e, C_e, curvedSplineEval, evalCal);
+  const pruett = isAnisotropic
+    ? {
+        ...pruettEval,
+        radiusPx: null,
+        center: pruettEval.center ? fromEval(pruettEval.center) : null,
+        arcPoints: pruettEval.arcPoints.map(fromEval),
+        leastSquares: pruettEval.leastSquares
+          ? {
+              ...pruettEval.leastSquares,
+              cx: pruettEval.leastSquares.cx / calibration.colMmPerPx,
+              cy: pruettEval.leastSquares.cy / calibration.rowMmPerPx,
+              radiusPx: null,
+              rmsErrorPx: null,
+            }
+          : null,
+      }
+    : pruettEval;
 
   onProgress?.(0.8, "Computing curved working length and tortuosity…");
 
   const curvedPx = polylineLength(curvedSpline);
   const workingLengthPx = coronalPx + curvedPx;
   const chordPx = dist2d(A, C);
-  const tortuosityRatio = chordPx > MIN_SEGMENT_PX ? workingLengthPx / chordPx : null;
+  const coronalEval = dist2d(A_e, B_e);
+  const curvedEval = polylineLength(curvedSplineEval);
+  const workingLengthEval = coronalEval + curvedEval;
+  const chordEval = dist2d(A_e, C_e);
+  const tortuosityRatio = chordEval > MIN_SEGMENT_PX ? workingLengthEval / chordEval : null;
   const fileRefPx = F1 && F2 ? dist2d(F1, F2) : null;
 
   const lengths = {
     coronalPx,
-    coronalMm: pxToMm(coronalPx, calibration),
+    coronalMm: isAnisotropic ? coronalEval : pxToMm(coronalPx, calibration),
     curvedPx,
-    curvedMm: pxToMm(curvedPx, calibration),
+    curvedMm: isAnisotropic ? curvedEval : pxToMm(curvedPx, calibration),
     workingLengthPx,
-    workingLengthMm: pxToMm(workingLengthPx, calibration),
+    workingLengthMm: isAnisotropic ? workingLengthEval : pxToMm(workingLengthPx, calibration),
     chordPx,
-    chordMm: pxToMm(chordPx, calibration),
+    chordMm: isAnisotropic ? chordEval : pxToMm(chordPx, calibration),
     tortuosityRatio,
     fileRefPx,
   };
 
   const warnings = [];
-  if (!calibrated) {
+  if (isAnisotropic) {
+    warnings.push(
+      `DICOM pixel spacing is anisotropic (${calibration.rowMmPerPx.toFixed(4)} mm/row × ${calibration.colMmPerPx.toFixed(4)} mm/col); curvature angles and lengths are corrected using row and column spacing.`,
+    );
+  } else if (!calibrated) {
     warnings.push(
       "Radiograph is uncalibrated; millimetre values are omitted. Place F1–F2 reference file or enter px/mm.",
     );
@@ -381,10 +446,12 @@ export function analyzeCanalCurvature(
       id: "calibration_scale",
       label: "Spatial calibration scale",
       group: "Calibration",
-      value: calibrated ? calibration.pixelsPerMm : null,
-      unit: calibrated ? "px/mm" : "",
+      value: isCalibrated(calibration) ? calibration.pixelsPerMm : null,
+      unit: isCalibrated(calibration) ? "px/mm" : isAnisotropic ? "mm/px (anisotropic)" : "",
       valuePx: fileRefPx,
-      status: calibration.kind,
+      status: isAnisotropic
+        ? `${calibration.rowMmPerPx.toFixed(4)}×${calibration.colMmPerPx.toFixed(4)} mm/px`
+        : calibration.kind,
       citation: calibration.note,
     },
   ];
@@ -410,6 +477,9 @@ export function analyzeCanalCurvature(
       plane: calibration.plane ?? null,
       referencePx: calibration.referencePx ?? null,
       referenceMm: calibration.referenceMm ?? null,
+      anisotropic: isAnisotropic,
+      rowMmPerPx: calibration.rowMmPerPx ?? null,
+      colMmPerPx: calibration.colMmPerPx ?? null,
       note: calibration.note ?? "",
       calibrated,
     },

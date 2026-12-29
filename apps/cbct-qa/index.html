@@ -23,6 +23,11 @@
         <summary class="nd-section-title">QA Protocol</summary>
         <div class="nd-section-content">
           <p id="protocolReadout" class="nd-hint">Load a QA phantom or click a uniform slice to measure noise.</p>
+          <label class="nd-file" id="protocolField">
+            <input id="protocolInput" type="file" data-neurodesk-input="protocol" accept=".json,application/json" aria-label="Choose optional QA ROI protocol JSON file" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>ROI protocol JSON (optional)</span>
+          </label>
           <button id="runBtn" type="button" class="nd-btn nd-btn-primary" disabled>Run Physics QA Suite</button>
         </div>
       </details>

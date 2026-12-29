@@ -264,6 +264,13 @@ export async function characterizeVesselNifti({
     onProgress,
   });
 
+  if (vesselVol.distinctLabelCount > 1) {
+    result.summary.input.distinctLabelCount = vesselVol.distinctLabelCount;
+    result.summary.warnings.push(
+      `Input contains ${vesselVol.distinctLabelCount} integer labels; all positive labels were treated as one vessel mask.`,
+    );
+  }
+
   const artifacts = await buildOutputArtifacts(result, { baseName });
   onProgress(1.0, 'Vessel characterisation complete');
   return { result, artifacts };

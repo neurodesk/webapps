@@ -179,7 +179,11 @@ async function loadFiles(filesPromise, signal, runIndex = null) {
     $("fitNoddi").disabled = Boolean(dwi.table.noddiError);
     $("fitNoddi").checked = noddiRequested && !dwi.table.noddiError;
     $("noddiNote").hidden = !dwi.table.noddiError;
-    $("noddiNote").textContent = dwi.table.noddiError ? "One shell: only the tensor maps can be fitted." : "";
+    $("noddiNote").textContent = !dwi.table.noddiError
+      ? ""
+      : dwi.table.shells.length > 1
+        ? dwi.table.noddiError
+        : "One shell: only the tensor maps can be fitted.";
     log.log(dwi.table.noddiError ?? `NODDI can run on shells ${shells}.`, "info");
     progress.setProgress(0);
     status(`${dwi.name} loaded`);

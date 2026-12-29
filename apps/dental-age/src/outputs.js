@@ -13,7 +13,7 @@ export const OUTPUT_FILENAMES = Object.freeze({
   teeth: "dental-age-teeth.csv",
 });
 
-export function buildTeethCsv(estimate) {
+export function buildTeethCsv(estimate, landmarkReview = null) {
   const headers = [
     "fdi",
     "universal",
@@ -42,12 +42,29 @@ export function buildTeethCsv(estimate) {
     Number(t.xi.toFixed(6)),
     t.closed ? "true" : "false",
   ]);
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "landmark_review",
+      "",
+      "",
+      landmarkReview.warning,
+      "",
+      landmarkReview.status,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ]);
+  }
   return buildCsv(headers, rows);
 }
 
 export function buildDentalAgeReportPayload({
   estimate,
   teethSnapshot,
+  landmarkReview = null,
   settings,
   inputMeta,
   calibration,
@@ -68,6 +85,16 @@ export function buildDentalAgeReportPayload({
     },
     landmarks: teethSnapshot,
     results: {
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       willems: estimate.willems,
       cameriere: estimate.cameriere,
       mincer: estimate.mincer,
@@ -99,15 +126,17 @@ export function buildDentalAgeReportPayload({
 export function buildOutputFiles({
   estimate,
   teethSnapshot,
+  landmarkReview = null,
   settings,
   inputMeta,
   calibration,
   annotatedPngBytes = null,
 }) {
-  const csvText = buildTeethCsv(estimate);
+  const csvText = buildTeethCsv(estimate, landmarkReview);
   const reportPayload = buildDentalAgeReportPayload({
     estimate,
     teethSnapshot,
+    landmarkReview,
     settings,
     inputMeta,
     calibration,

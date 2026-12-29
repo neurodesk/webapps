@@ -11,7 +11,6 @@
 "fireants": patch
 "medsam2": patch
 "n4": patch
-"openads": patch
 "qsmbly": patch
 "reproin": patch
 "samsrf": patch

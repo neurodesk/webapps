@@ -27,7 +27,7 @@ export function buildLandmarksSnapshot(landmarks, calibration) {
   return entries;
 }
 
-export function buildMeasurementsCsv(measures, { decimals = 3 } = {}) {
+export function buildMeasurementsCsv(measures, { decimals = 3, landmarkReview = null } = {}) {
   const headers = [
     "id",
     "label",
@@ -50,6 +50,19 @@ export function buildMeasurementsCsv(measures, { decimals = 3 } = {}) {
     m.note || "",
     m.citation || "",
   ]);
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "landmark_review",
+      "Landmark review status",
+      "Provenance",
+      "",
+      "",
+      "",
+      landmarkReview.status,
+      landmarkReview.warning,
+      "",
+    ]);
+  }
   return buildCsv(headers, rows);
 }
 
@@ -62,11 +75,12 @@ export function buildOutputFiles(
     height,
     format = "png",
     landmarks,
+    landmarkReview = null,
     settings,
     annotatedPngBytes,
   },
 ) {
-  const csvText = buildMeasurementsCsv(analysis.measures, { decimals: 3 });
+  const csvText = buildMeasurementsCsv(analysis.measures, { decimals: 3, landmarkReview });
   const landmarksPayload = buildLandmarksSnapshot(landmarks, analysis.calibration);
 
   const record = buildProvenanceReport({
@@ -103,6 +117,16 @@ export function buildOutputFiles(
       areaUnit: analysis.areaUnit,
       landmarkCount: analysis.landmarkCount,
       totalLandmarks: analysis.totalLandmarks,
+      ...(landmarkReview
+        ? {
+            landmarkReview: {
+              status: landmarkReview.status,
+              placedCount: landmarkReview.placedCount,
+              totalCount: landmarkReview.totalCount,
+              untouchedLandmarks: [...landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
       summary: analysis.summary,
       triangles: analysis.triangles,
       cants: analysis.cants,

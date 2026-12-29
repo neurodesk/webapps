@@ -17,12 +17,12 @@ import {
 } from '@neurodesk/webapp-components/ui';
 import { createComputeConnection } from '@neurodesk/webapp-components/elements/compute-connection';
 import { createNiftiFromData, createNiftiHeaderFromVolume, downloadFile } from '@neurodesk/webapp-components/file-io';
-import { ComputeError } from '@neurodesk/webapp-components/compute';
+import { ComputeError, isTransientError } from '@neurodesk/webapp-components/compute';
 import { createNiivueAdapter, registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { validateRelionSpec } from '@neurodesk/cryo-em';
 import { APP } from './config.js';
-import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, inputChoices, isClassAverages, parseOption, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
-import { displayRange, imagePixels, mrcImage, readMrc } from './mrc.js';
+import { ENUM_TEXT, STEPS, chooseClassesFor, classSelectionInputs, classesFor, finalResultFirst, forgetProjectFiles, globMatches, inputChoices, isClassAverages, parseOption, progressText, shownInput, stepForm, stepLabel, typeLabel } from './steps.js';
+import { displayRange, imagePixels, localMrcFeedback, mrcImage, pickMrcFile, readMrc } from './mrc.js';
 import { parseChecksums, postprocessFsc } from './star.js';
 import { fscChartSvg } from './fsc-chart.js';
 import { EXAMPLE_ROOT, EXAMPLE_SETTINGS, exampleMovies, tutorialPreviewData } from './example.js';
@@ -71,6 +71,7 @@ const state = {
   exampleActivity: null,
   notice: null,
   noticeSelection: null,
+  formMessage: null,
   client: null,
   info: null,
   project: null,
@@ -87,17 +88,25 @@ const state = {
   selectedJob: null,
   jobSelection: null,
   following: null,
+  // Set when contact with the server is lost mid-run so Run stays disabled until rechecked.
+  jobStateUnknown: false,
   // Jobs a follower saw end: a project read from before that end still lists them as active.
   ended: new Set(),
+  // Active jobs whose event stream hit a permanent error; cleared on reconnect or project reopen.
+  unfollowed: new Set(),
   submitting: null,
   runSelection: null,
   settingsOpen: false,
   views: { image: null, classes: null, fsc: null },
 };
 
-// All footer writes pass through this renderer and ProgressManager. Notifications
-// belong to the current context; changing prerequisites clears them.
+// All footer and form-message writes pass through state and these renderers.
+// Notifications belong to the current context; changing prerequisites clears them.
 let renderedActivity = null;
+function stepMessage(text, kind, command = state.command) {
+  return { command, client: state.client, projectSelection: state.projectSelection, text, kind };
+}
+
 function updateState(patch, { preserveNotice = false } = {}) {
   if (!preserveNotice) {
     state.notice = null;
@@ -105,6 +114,16 @@ function updateState(patch, { preserveNotice = false } = {}) {
   }
   Object.assign(state, patch);
   syncControls();
+}
+
+function renderFormMessage() {
+  const message = state.formMessage;
+  if (message && (message.command !== state.command || message.client !== state.client || message.projectSelection !== state.projectSelection)) {
+    state.formMessage = null;
+  }
+  const text = state.formMessage?.text ?? '';
+  $('formMessage').textContent = text;
+  $('formMessage').hidden = !text;
 }
 
 function footerText(message) {
@@ -490,8 +509,7 @@ function renderStack() {
 
 /** Fills Class selection from the classes clicked in one iteration's averages. */
 function chooseClasses(file, classes) {
-  settingsChanged();
-  $('formMessage').hidden = true;
+  settingsChanged({ formMessage: null });
   state.values.select.options.mode = 'classes';
   chooseClassesFor(state.values.select, file, classes);
   status(classes.length ? `Classes ${classes.join(', ')} chosen for Class selection` : 'No classes chosen');
@@ -523,12 +541,13 @@ function serverFits(serverInfo) {
 
 function stopFollowing() {
   state.following?.controller.abort();
-  updateState({ following: null, submitting: null, runSelection: null });
+  updateState({ following: null, submitting: null, runSelection: null, jobStateUnknown: false });
 }
 
 connection.addEventListener('nd-compute-change', ({ detail }) => {
   const ready = detail.state === 'connected' || detail.state === 'simulated';
   const fits = ready && serverFits(detail.info);
+  state.unfollowed.clear();
   stopFollowing();
 
   $('serverNeeds').hidden = !ready || fits;
@@ -584,6 +603,7 @@ async function loadProjects(preferred = state.project?.id) {
 }
 
 async function openProject(id) {
+  state.unfollowed.clear();
   stopFollowing();
   updateState({ projectSelection: {}, projectLoading: Boolean(id), project: id ? { id } : null, selectedJob: null, jobSelection: {} });
   const current = currentContext();
@@ -612,40 +632,57 @@ async function openProject(id) {
   syncControls();
 }
 
+function followActiveJob() {
+  if (state.following || state.submitting) return;
+  const active = [...(state.project?.jobs ?? [])].reverse().find(
+    job => ACTIVE.has(job.status) && !state.ended.has(job.id) && !state.unfollowed.has(job.id),
+  );
+  if (active) {
+    void follow(active.id, `${stepLabel(active.command)} (${active.directory})`);
+  }
+}
+
+let latestRefresh = null;
+
 /** Re-read the project and the details (outputs) of jobs that changed. */
-async function refreshProject() {
+function refreshProject({ beforeFollow } = {}) {
   const client = state.client;
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'], channel: 'project' });
-  try {
-    const project = await client.project(state.project.id);
-    if (!current()) return;
-    const details = await Promise.all(project.jobs.map(async job => {
-      const known = state.jobs.get(job.id);
-      if (TERMINAL.has(known?.status)) return known;
-      const detail = await client.job(job.id);
-      if (!current()) return;
-      return { ...job, ...detail };
-    }));
-    if (!current()) return;
-    confirmTyping();
-    // Commit the snapshot only after its job details are ready and still current.
-    for (const detail of details) {
-      // A follower may have recorded completion during this read.
-      if (!TERMINAL.has(state.jobs.get(detail.id)?.status)) state.jobs.set(detail.id, detail);
+  const run = (async () => {
+    try {
+      const project = await client.project(state.project.id);
+      if (!current()) return false;
+      const details = await Promise.all(project.jobs.map(async job => {
+        const known = state.jobs.get(job.id);
+        if (TERMINAL.has(known?.status)) return known;
+        const detail = await client.job(job.id);
+        if (!current()) return;
+        return { ...job, ...detail };
+      }));
+      if (!current()) return false;
+      confirmTyping();
+      // Commit the snapshot only after its job details are ready and still current.
+      for (const detail of details) {
+        // A follower may have recorded completion during this read.
+        if (!TERMINAL.has(state.jobs.get(detail.id)?.status)) state.jobs.set(detail.id, detail);
+      }
+      for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
+      for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
+      for (const id of state.unfollowed) if (!ACTIVE.has(state.jobs.get(id)?.status)) state.unfollowed.delete(id);
+      if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
+      updateState({ project, valuesProject: project.id, jobStateUnknown: false }, { preserveNotice: true });
+      renderJobs();
+      renderForm();
+      beforeFollow?.();
+      followActiveJob();
+      return true;
+    } catch (error) {
+      if (current()) throw error;
+      return false;
     }
-    for (const job of project.jobs) job.status = state.jobs.get(job.id).status;
-    for (const id of state.jobs.keys()) if (!project.jobs.some(job => job.id === id)) state.jobs.delete(id);
-    if (project.id !== state.valuesProject) forgetProjectFiles(state.values);
-    updateState({ project, valuesProject: project.id }, { preserveNotice: true });
-    renderJobs();
-    renderForm();
-    const active = [...project.jobs].reverse().find(job => ACTIVE.has(job.status));
-    if (active && !state.following && !state.submitting && !state.ended.has(active.id)) void follow(active.id, `${stepLabel(active.command)} (${active.directory})`);
-    return true;
-  } catch (error) {
-    if (current()) throw error;
-    return false;
-  }
+  })();
+  latestRefresh = run;
+  return run;
 }
 
 $('projectSelect').addEventListener('change', event => {
@@ -867,7 +904,6 @@ $('deleteJob').addEventListener('click', async () => {
 const stepSelect = $('stepSelect');
 stepSelect.replaceChildren(...STEPS.map(step => new Option(step.label, step.command)));
 stepSelect.addEventListener('change', () => {
-  $('formMessage').hidden = true;
   settingsChanged({ command: stepSelect.value });
   renderForm();
 });
@@ -896,7 +932,7 @@ function optionControl(command, option) {
     const target = event.currentTarget;
     values[option.name] = parseOption(option, option.type === 'bool' ? target.checked : target.value);
     if (option.name === 'classes') chooseClassesFor(state.values.select, state.shown.file, values.classes);
-    settingsChanged();
+    settingsChanged({ formMessage: null });
     if (stepForm(command, state.values[command]).controlling.has(option.name)) renderForm();
   };
   if (option.type === 'bool') {
@@ -948,25 +984,32 @@ function inputControl(command, input) {
     wrapper.append(rootBrowser(id, input, value, browsed));
     return wrapper;
   }
-  const select = document.createElement('select');
+  const existing = $(id);
+  const select = existing?.tagName === 'SELECT' && existing.dataset.inputSelect === command && $('stepForm').contains(existing)
+    ? existing
+    : document.createElement('select');
   select.id = id;
+  select.dataset.inputSelect = command;
+  select.removeAttribute('aria-label');
+  const options = [];
   const choices = inputChoices(input, projectJobs());
-  if (input.optional) select.append(new Option('None', ''));
-  else if (!choices.length) select.append(new Option(`Run ${input.from.map(typeLabel).join(' or ')} first`, ''));
-  for (const choice of choices) select.append(new Option(choice.path, choice.path));
-  if (input.accept.includes('dataFile')) select.append(new Option('File in a data root…', '@dataFile'));
-  if (input.accept.includes('part')) select.append(new Option('Upload an MRC file…', '@part'));
+  if (input.optional) options.push(new Option('None', ''));
+  else if (!choices.length) options.push(new Option(`Run ${input.from.map(typeLabel).join(' or ')} first`, ''));
+  for (const choice of choices) options.push(new Option(choice.path, choice.path));
+  if (input.accept.includes('dataFile')) options.push(new Option('File in a data root…', '@dataFile'));
+  if (input.accept.includes('part')) options.push(new Option('Upload an MRC file…', '@part'));
+  select.replaceChildren(...options);
   const kind = value === null || value === undefined ? '' : typeof value === 'string' ? value : value.part ? '@part' : '@dataFile';
   select.value = kind;
-  select.addEventListener('change', () => {
+  select.onchange = () => {
     const choice = select.value;
     values[input.name] = choice === '' ? null
       : choice === '@part' ? { part: input.name }
-        : choice === '@dataFile' ? { root: state.info.dataRoots[0]?.id ?? '', path: '' }
+        : choice === '@dataFile' ? { root: state.info?.dataRoots?.[0]?.id ?? '', path: '' }
           : choice;
-    settingsChanged();
+    settingsChanged({ formMessage: null });
     renderForm();
-  });
+  };
   wrapper.append(fieldElement(id, input.label, '', input.help, select));
   if (kind === '@dataFile') wrapper.append(rootBrowser(`${id}-file`, input, value, browsed));
   if (kind === '@part') {
@@ -983,19 +1026,28 @@ function inputControl(command, input) {
 function rootBrowser(id, input, value, onChange) {
   const pickFile = !input.accept.includes('dataRoot');
   const roots = state.info?.dataRoots ?? [];
-  const current = { root: value?.root ?? roots[0]?.id ?? '', path: value?.path ?? '', pattern: value?.pattern ?? '*.tiff' };
+  const current = { root: value?.root || roots[0]?.id || '', path: value?.path ?? '', pattern: value?.pattern ?? '*.tiff' };
   const directory = () => (pickFile ? current.path.split('/').slice(0, -1).join('/') : current.path);
   let folder = pickFile && value?.path ? directory() : current.path;
+  let loadedFiles = null;
+  let listError = '';
   const box = document.createElement('div');
   const rootSelect = document.createElement('select');
   rootSelect.id = `${id}-root`;
   rootSelect.append(...roots.map(root => new Option(root.label, root.id)));
   if (current.root && !roots.some(root => root.id === current.root)) rootSelect.append(new Option(current.root, current.root));
+  if (!rootSelect.options.length) {
+    rootSelect.append(new Option(state.client ? 'No data roots on server' : 'Connect to a server first', ''));
+    rootSelect.disabled = true;
+  }
   rootSelect.value = current.root;
   const where = document.createElement('p');
-  where.className = 'nd-file-info';
+  where.className = pickFile ? 'nd-file-info' : 'nd-file-info nd-file-info-lines';
+  const locationLine = document.createElement('span');
+  const countLine = document.createElement('span');
+  if (!pickFile) where.append(locationLine, countLine);
   const list = document.createElement('div');
-  list.className = 'cryoem-entries';
+  list.className = 'nd-scroll-list';
   list.setAttribute('role', 'list');
   const pattern = document.createElement('input');
   pattern.type = 'text';
@@ -1003,8 +1055,29 @@ function rootBrowser(id, input, value, onChange) {
   pattern.value = current.pattern;
   const emit = (changed = true) => {
     onChange(pickFile ? { root: current.root, path: current.path } : { root: current.root, path: folder, pattern: current.pattern });
-    $('formMessage').hidden = true;
-    if (changed) settingsChanged();
+    if (changed) settingsChanged({ formMessage: null });
+  };
+  const matchCount = (text = current.pattern) => {
+    if (pickFile || !loadedFiles) return '';
+    return `${loadedFiles.filter(entry => globMatches(text, entry.name)).length} of ${loadedFiles.length} files match`;
+  };
+  const renderWhere = ({ error = listError, patternText = current.pattern } = {}) => {
+    if (!state.client && !current.root) {
+      if (pickFile) where.textContent = 'Connect to a compute server to browse data roots.';
+      else {
+        locationLine.textContent = 'Connect to a compute server to browse data roots.';
+        countLine.hidden = true;
+      }
+      return;
+    }
+    const base = `${current.root || 'No data root'} / ${folder || '(top)'}${pickFile && current.path ? ` · chosen: ${current.path}` : ''}`;
+    if (pickFile) {
+      where.textContent = !state.client ? `${base} · connect to list its files` : error ? `${base} · ${error}` : base;
+      return;
+    }
+    locationLine.textContent = !state.client ? `${base} · connect to list its files` : base;
+    countLine.hidden = !state.client;
+    countLine.textContent = error || matchCount(patternText) || '\u00a0';
   };
   let token = 0;
   const load = async () => {
@@ -1012,10 +1085,12 @@ function rootBrowser(id, input, value, onChange) {
     const client = state.client;
     const mine = ++token;
     const currentListing = () => mine === token && currentContextMatches() && box.isConnected;
+    loadedFiles = null;
+    listError = '';
+    list.hidden = !state.client || !current.root;
     // The chosen file is submitted from whatever folder is open, so its name always shows.
-    where.textContent = `${current.root || 'No data root'} / ${folder || '(top)'}${pickFile && current.path ? ` · chosen: ${current.path}` : ''}`;
+    renderWhere({ patternText: pattern.value.trim() });
     list.replaceChildren();
-    if (!state.client) where.textContent += ' · connect to list its files';
     if (!state.client || !current.root) return;
     let entries = [];
     try {
@@ -1027,7 +1102,10 @@ function rootBrowser(id, input, value, onChange) {
         cursor = page.next;
       } while (cursor && entries.length < 5000);
     } catch (error) {
-      if (currentListing()) where.textContent += ` · ${error.message}`;
+      if (currentListing()) {
+        listError = error.message;
+        renderWhere();
+      }
       return;
     }
     if (!currentListing()) return;
@@ -1047,14 +1125,14 @@ function rootBrowser(id, input, value, onChange) {
       items.push(button(`${entry.name}/`, () => { folder = folder ? `${folder}/${entry.name}` : entry.name; if (!pickFile) emit(); void load(); }));
     }
     const files = entries.filter(item => item.kind === 'file');
+    loadedFiles = files;
     if (pickFile) {
       for (const entry of files) {
         const path = folder ? `${folder}/${entry.name}` : entry.name;
         items.push(button(entry.name, () => { current.path = path; emit(); void load(); }, path === current.path));
       }
     } else {
-      const matcher = new RegExp(`^${current.pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
-      where.textContent += ` · ${files.filter(entry => matcher.test(entry.name)).length} of ${files.length} files match`;
+      renderWhere({ patternText: pattern.value.trim() });
     }
     list.replaceChildren(...items);
   };
@@ -1065,16 +1143,20 @@ function rootBrowser(id, input, value, onChange) {
     emit();
     void load();
   });
+  // Update the match count while typing without side effects so blur on Run does not shift layout.
+  pattern.addEventListener('input', () => {
+    renderWhere({ patternText: pattern.value.trim() });
+  });
   pattern.addEventListener('change', () => {
     const next = pattern.value.trim();
     if (next === current.pattern) return;
     current.pattern = next;
     emit();
-    void load();
+    renderWhere();
   });
   box.append(fieldElement(rootSelect.id, `${input.label} from`, '', '', rootSelect), where, list);
   if (!pickFile) box.append(fieldElement(pattern.id, 'File pattern', '', 'Matches names in this folder: * is any run of characters, ? one character.', pattern));
-  if (value === undefined || (!pickFile && value.path === undefined)) emit(false);
+  if (value === undefined || (!pickFile && value.path === undefined) || (current.root && value.root !== current.root)) emit(false);
   void load();
   return box;
 }
@@ -1086,7 +1168,7 @@ function profileControl(command) {
   select.value = state.values[command].profile;
   select.addEventListener('change', () => {
     state.values[command].profile = select.value;
-    settingsChanged();
+    settingsChanged(state.formMessage?.kind === 'refusal' ? { formMessage: null } : {});
   });
   return fieldElement(select.id, 'Resources', '', 'A resource profile the server operator configured; each step has its own default.', select);
 }
@@ -1097,10 +1179,15 @@ function confirmTyping() {
 }
 
 // Hidden while typing: hiding it once the field loses focus would move the Run button away from the click.
-$('stepForm').addEventListener('input', () => { $('formMessage').hidden = true; });
+$('stepForm').addEventListener('input', event => {
+  if (event.target?.id === 'profileSelect' && state.formMessage?.kind !== 'refusal') return;
+  if (state.formMessage) updateState({ formMessage: null }, { preserveNotice: true });
+});
 
 function renderForm() {
-  confirmTyping();
+  const active = document.activeElement;
+  const focusedSelect = active?.dataset?.inputSelect && $('stepForm').contains(active) ? active : null;
+  if (!focusedSelect) confirmTyping();
   const command = state.command;
   stepSelect.value = command;
   const form = stepForm(command, state.values[command]);
@@ -1113,8 +1200,7 @@ function renderForm() {
     delete state.values.select.options.classes;
     delete state.values.select.classesFrom;
     delete chosen.optimiser;
-    $('formMessage').textContent = 'Classes cleared: they were chosen for another particle file.';
-    $('formMessage').hidden = false;
+    state.formMessage = stepMessage('Classes cleared: they were chosen for another particle file.', 'cleared', command);
   }
   // Pickers go back to their holder before the form is rebuilt.
   for (const id of Object.values(PICKERS)) $('pickers').append($(id));
@@ -1138,20 +1224,33 @@ function renderForm() {
   bindInfoTooltips($('stepForm'));
   $('runButton').textContent = `Run ${stepLabel(command).toLowerCase()}`;
   syncControls();
+  if (focusedSelect && $('stepForm').contains(focusedSelect)) focusedSelect.focus({ preventScroll: true });
+}
+
+function unfollowedActiveJob() {
+  return (state.project?.jobs ?? []).some(
+    job => ACTIVE.has(job.status) && state.unfollowed.has(job.id),
+  );
 }
 
 function syncControls() {
   const connected = Boolean(state.client);
-  const busy = Boolean(state.following || state.submitting || state.projectLoading);
+  const unfollowedActive = unfollowedActiveJob();
+  const busy = Boolean(state.following || state.submitting || state.projectLoading || state.jobStateUnknown || unfollowedActive);
   $('projectSelect').disabled = !connected;
   $('projectName').disabled = !connected;
   $('createProject').disabled = !connected;
   $('deleteProject').disabled = !connected || !state.project || busy;
   $('deleteJob').disabled = busy;
   $('runButton').disabled = !connected || !state.project || busy;
-  $('runButton').title = !connected ? 'Connect to a compute server first' : !state.project ? 'Choose or create a project first' : busy ? 'Wait for the running job to end' : '';
+  $('runButton').title = !connected ? 'Connect to a compute server first'
+    : !state.project ? 'Choose or create a project first'
+      : state.jobStateUnknown ? 'Reconnect or reopen the project to check the running job'
+        : unfollowedActive ? 'A job is still running; reopen the project to follow it again'
+          : busy ? 'Wait for the running job to end' : '';
   document.querySelector('nd-example-selector')?.setDisabled(busy);
   syncStack();
+  renderFormMessage();
   renderStatus();
 }
 
@@ -1184,32 +1283,34 @@ function buildSpec() {
 
 $('runButton').addEventListener('click', async () => {
   // A second click while the spec or an MRC part uploads would submit another cluster job.
-  if (state.submitting || state.following) return;
+  if (state.submitting || state.following || state.jobStateUnknown || unfollowedActiveJob()) return;
   let request;
   try {
     request = buildSpec();
   } catch (error) {
-    $('formMessage').textContent = error.message;
-    $('formMessage').hidden = false;
-    status(`Check the step: ${error.message}`, 'error');
+    const message = `Check the step: ${error.message}`;
+    updateState({
+      notice: { message, level: 'error' },
+      formMessage: stepMessage(error.message, 'validation'),
+    });
+    log.log(message, 'error');
     return;
   }
-  $('formMessage').hidden = true;
-  const label = stepLabel(state.command);
+  const command = state.command;
+  const label = stepLabel(command);
   // Only this submission clears its own guard: an earlier step's handler can
   // still be finishing its project refresh after this one starts.
   const submission = { message: `Submitting ${label}…`, cancellable: false };
   const runSelection = {};
   const client = state.client;
   exampleControl.cancel();
-  updateState({ submitting: submission, runSelection, exampleActivity: null });
+  updateState({ submitting: submission, runSelection, exampleActivity: null, formMessage: null });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   let accepted = false;
   try {
     const receipt = await client.submit(request.spec, request.files);
     if (!current() || state.submitting !== submission) return;
     accepted = true;
-    updateState({ submitting: null });
     log.log(`Submitted ${label}: ${JSON.stringify(request.spec)}`);
     const following = follow(receipt.id, label, runSelection);
     await Promise.all([refreshProject(), following]);
@@ -1219,15 +1320,46 @@ $('runButton').addEventListener('click', async () => {
       status(`Project refresh failed: ${error.message}`, 'error');
       return;
     }
-    // The refresh below confirms typed text, which clears notices as any edit does.
+    // Confirm typed text before recording the refusal so blurring does not clear it.
     confirmTyping();
-    $('formMessage').textContent = error.message;
-    $('formMessage').hidden = false;
-    if (state.submitting === submission) updateState({ submitting: null });
-    status(`${label} was not accepted: ${error.message}`, 'error', false);
-    // The server may have created the job although no receipt arrived; a refresh follows it.
-    await refreshProject().catch(() => {});
-    if (current() && state.following) $('formMessage').hidden = true;
+    if (error instanceof ComputeError) {
+      const message = `${label} was not accepted: ${error.message}`;
+      updateState({
+        ...(state.submitting === submission && { submitting: null }),
+        notice: { message, level: 'error', success: false },
+        ...(state.command === command && { formMessage: stepMessage(error.message, 'refusal', command) }),
+      });
+      log.log(message, 'error');
+      return;
+    }
+    const noticeMessage = `${label}: no answer arrived. Check the job list before running again.`;
+    submission.message = `${label}: no answer arrived; checking the job list…`;
+    updateState({
+      notice: { message: noticeMessage, level: 'error', success: false },
+      ...(state.command === command && { formMessage: stepMessage('No answer arrived. Check the job list before running this step again.', 'refusal', command) }),
+    });
+    log.log(`${label}: no answer arrived (${error.message}). Check the job list before running again.`, 'error');
+    void refreshProject().catch(() => false);
+    let refreshed = false;
+    while (current()) {
+      const pending = latestRefresh;
+      refreshed = await pending.catch(() => false);
+      if (!current()) return;
+      if (latestRefresh === pending) break;
+    }
+    if (!current()) return;
+    if (refreshed) {
+      if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
+      followActiveJob();
+    } else {
+      const outdatedNotice = `${label}: no answer arrived; the job list may be outdated. Reconnect first.`;
+      updateState({
+        ...(state.submitting === submission && { submitting: null }),
+        notice: { message: outdatedNotice, level: 'error', success: false },
+        ...(state.command === command && { formMessage: stepMessage('No answer arrived and the job list may be outdated. Reconnect before running again.', 'refusal', command) }),
+      });
+      log.log(outdatedNotice, 'error');
+    }
   } finally {
     if (state.submitting === submission) updateState({ submitting: null }, { preserveNotice: true });
     syncControls();
@@ -1243,27 +1375,31 @@ function queuedText(label, event, job) {
 async function follow(id, label, runSelection = {}) {
   const client = state.client;
   const controller = new AbortController();
-  const following = { id, controller, message: `${label}: queued`, cancellable: true };
-  updateState({ following, runSelection, exampleActivity: null });
+  const following = { id, controller, message: `${label}: queued`, cancellable: true, confirmedCancelling: false };
+  updateState({ following, submitting: null, runSelection, exampleActivity: null, jobStateUnknown: false });
   const current = currentContext({ keys: ['client', 'projectSelection', 'runSelection'] });
   const watching = () => current() && state.following === following && !controller.signal.aborted;
   const selected = currentContext({ keys: ['jobSelection'] });
   exampleControl.cancel();
-  $('formMessage').hidden = true;
   syncControls();
+  let skipRefresh = false;
+  let permanentError = null;
   try {
     const done = await client.watch(id, {
       onStatus: event => {
         if (!watching()) return;
-        if (event.status === 'queued') following.message = queuedText(label, event);
+        if (event.status === 'cancelling') {
+          following.cancellable = false;
+          following.confirmedCancelling = true;
+          following.message = `${label}: cancelling…`;
+        } else if (event.status === 'queued') following.message = queuedText(label, event);
         else if (event.status === 'running') following.message = `${label}: running`;
-        else if (event.status === 'cancelling') following.message = `${label}: cancelling…`;
         updateState({}, { preserveNotice: true });
       },
       onProgress: event => {
         if (!watching()) return;
         following.fraction = event.fraction;
-        following.message = `${label}: ${event.stage}`;
+        if (following.cancellable) following.message = progressText(label, event.stage);
         updateState({}, { preserveNotice: true });
       },
       onLog: event => { if (watching()) log.log(event.line, event.level); },
@@ -1281,20 +1417,47 @@ async function follow(id, label, runSelection = {}) {
     if (error instanceof ComputeError && error.job) {
       state.jobs.set(id, error.job);
       state.ended.add(id);
+      const cancelled = error.code === 'cancelled';
+      updateState({ following: null, notice: { message: cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, success: false, level: cancelled ? 'warning' : 'error' } });
+      log.log(cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, cancelled ? 'warning' : 'error');
+    } else if (error instanceof ComputeError && error.status === 401) {
+      skipRefresh = true;
+      const pairingMessage = 'Server pairing is no longer valid. Pair again to continue.';
+      updateState({ following: null, jobStateUnknown: true, notice: { message: pairingMessage, success: false, level: 'error' } });
+      log.log(`Pairing is no longer valid while following ${label} (${error.message}). Pair again to reconnect.`, 'error');
+    } else if (isTransientError(error)) {
+      skipRefresh = true;
+      const lostMessage = 'Lost contact with server; job may still be running. Reconnect or reopen the project.';
+      updateState({ following: null, jobStateUnknown: true, notice: { message: lostMessage, success: false, level: 'error' } });
+      log.log(`Lost contact while following ${label} (${error.message}). The job may still be running; reconnect or reopen the project to check its status.`, 'error');
+    } else {
+      permanentError = error;
+      state.unfollowed.add(id);
+      updateState({ following: null, jobStateUnknown: true }, { preserveNotice: true });
     }
-    const cancelled = error instanceof ComputeError && error.code === 'cancelled';
-    updateState({ following: null, notice: { message: cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, success: false, level: cancelled ? 'warning' : 'error' } });
-    log.log(cancelled ? `${label} cancelled` : `${label} failed: ${error.message}`, cancelled ? 'warning' : 'error');
   } finally {
     if (state.following === following) updateState({ following: null }, { preserveNotice: true });
     syncControls();
   }
-  if (!current() || !state.project) return;
-  const refreshed = await refreshProject().catch(error => {
-    if (current()) status(`Project refresh failed: ${error.message}`, 'error');
+  if (!current() || !state.project || skipRefresh) return;
+  const recordPermanentError = () => {
+    if (!permanentError) return;
+    if (!state.jobs.has(id)) {
+      updateState({ notice: { message: `${label} was removed on the server`, success: false, level: 'warning' } });
+      log.log(`${label} is no longer on the server (${permanentError.message}).`, 'warning');
+    } else {
+      updateState({ notice: { message: `${label}: ${permanentError.message}`, success: false, level: 'error' } });
+      log.log(`Stopped following ${label}: ${permanentError.message}`, 'error');
+    }
+  };
+  const refreshed = await refreshProject({ beforeFollow: recordPermanentError }).catch(error => {
+    if (current()) {
+      if (permanentError) log.log(`Stopped following ${label}: ${permanentError.message}`, 'error');
+      status(`Project refresh failed: ${error.message}`, 'error');
+    }
     return false;
   });
-  if (!current() || !selected() || !refreshed) return;
+  if (!current() || !selected() || !refreshed || !state.jobs.has(id)) return;
   selectJob(id, { show: state.jobs.get(id)?.status === 'succeeded' });
 }
 
@@ -1306,27 +1469,64 @@ $('cancelButton').addEventListener('click', async () => {
   running.message = 'Cancelling…';
   updateState({}, { preserveNotice: true });
   try {
-    await state.client.cancel(running.id);
+    const job = await state.client.cancel(running.id);
+    if (current() && job?.status === 'cancelling') running.confirmedCancelling = true;
   } catch (error) {
-    if (!current()) return;
-    running.message = `Cancel failed: ${error.message}`;
+    if (!current() || running.confirmedCancelling) return;
+    const message = error?.name === 'TimeoutError'
+      ? 'Server did not confirm cancellation'
+      : `Cancel failed: ${error.message}`;
+    running.message = message;
     running.cancellable = true;
     updateState({}, { preserveNotice: true });
+    log.log(`${message} (${error.message})`, 'warning');
   }
 });
+
+async function openLocalMrc(file, footerCurrent = currentContext({ keys: ['noticeSelection'] })) {
+  const current = currentView(() => true);
+  try {
+    const mrc = readMrc(await file.arrayBuffer(), file.name);
+    if (!current()) return;
+    if (mrc.stack) showStack(mrc, file.name);
+    else await showMrc(mrc, file.name, current);
+    if (!current()) return;
+    const feedback = localMrcFeedback({
+      name: file.name,
+      mrc,
+      connected: Boolean(state.client),
+      busy: Boolean(state.following || state.submitting),
+      stale: !footerCurrent(),
+    });
+    if (feedback.target === 'status') status(feedback.message, feedback.level);
+    else log.log(feedback.message, feedback.level);
+  } catch (error) {
+    if (!current()) return;
+    const feedback = localMrcFeedback({
+      name: file.name,
+      error,
+      connected: Boolean(state.client),
+      busy: Boolean(state.following || state.submitting),
+      stale: !footerCurrent(),
+    });
+    if (feedback.target === 'status') status(feedback.message, feedback.level);
+    else log.log(feedback.message, feedback.level);
+  }
+}
 
 // 10. Uploaded MRC inputs: their pickers, and a page drop onto the gain picker.
 for (const [name, picker] of Object.entries(PICKERS)) {
   const input = $(picker).querySelector('input');
   input.addEventListener('change', () => {
-    const file = [...input.files].find(item => /\.mrc$/i.test(item.name)) ?? input.files[0];
+    const file = pickMrcFile(input.files);
     input.value = '';
     if (!file) return;
     state.uploads[name] = file;
     const owner = name === 'gain' ? 'motioncorr' : state.command;
     if (state.values[owner]?.inputs) state.values[owner].inputs[name] = { part: name };
-    settingsChanged({ command: name === 'gain' ? 'motioncorr' : state.command });
+    settingsChanged({ command: name === 'gain' ? 'motioncorr' : state.command, formMessage: null });
     renderForm();
+    void openLocalMrc(file, currentContext({ keys: ['noticeSelection'] }));
   });
 }
 
@@ -1400,7 +1600,7 @@ const exampleControl = createExampleSelector({
       Object.assign(state.values[command].inputs, structuredClone(settings.inputs ?? {}));
       Object.assign(state.values[command].options, structuredClone(settings.options ?? {}));
     }
-    updateState({ command: 'import', tutorial: { movies, client: checkedClient, preview }, exampleActivity: null });
+    updateState({ command: 'import', tutorial: { movies, client: checkedClient, preview }, exampleActivity: null, formMessage: null });
     renderTutorialPreview(preview);
     if (!state.client && !state.views.image) setView('image');
     renderForm();

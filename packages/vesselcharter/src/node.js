@@ -104,6 +104,10 @@ export async function characterize({
     onProgress: (_fraction, message) => onProgress(message),
   });
 
+  for (const warning of result.summary.warnings ?? []) {
+    onProgress(`Notice: ${warning}`);
+  }
+
   await mkdir(destination, { recursive: true });
   const written = [];
   const writtenArtifacts = [];

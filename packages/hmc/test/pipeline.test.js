@@ -112,11 +112,12 @@ test("four workers recover the known rigid motion and write the BIDS-derivative 
   const bvec = text("sub-01_ses-01_desc-hmc_dwi.bvec").trimEnd().split("\n").map((line) => line.split(" ").map(Number));
   assert.equal(bvec.length, 3);
   assert.ok(bvec.every((row) => row.length === VOLUMES.length));
-  // The b0 columns are kept unchanged; volume 4 moved by +4 degrees about z, so its b-vector
-  // (1, 0, 0) turns by -4 degrees in the reference frame.
+  // The b0 columns are kept unchanged; volume 4 moved by +4 degrees about RAS z. Because
+  // synthetic.js is stored RAS (det(A) > 0), FSL b-vector (1, 0, 0) points along -R = L, so
+  // turning by -4 degrees in RAS gives (-cos 4, +sin 4, 0), which is (+cos 4, +sin 4, 0) in FSL.
   assert.deepEqual([bvec[0][0], bvec[1][0], bvec[2][0]], [0, 0, 0]);
   assert.ok(Math.abs(bvec[0][4] - Math.cos(4 * (Math.PI / 180))) < 1e-4, `bvec x ${bvec[0][4]}`);
-  assert.ok(Math.abs(bvec[1][4] + Math.sin(4 * (Math.PI / 180))) < 0.004, `bvec y ${bvec[1][4]}`);
+  assert.ok(Math.abs(bvec[1][4] - Math.sin(4 * (Math.PI / 180))) < 0.004, `bvec y ${bvec[1][4]}`);
   assert.equal(text("sub-01_ses-01_desc-hmc_dwi.bval"), "0.00 1000.00 1000.00 0.00 1000.00 1000.00\n");
 
   const sidecar = JSON.parse(text("sub-01_ses-01_desc-hmc_dwi.json"));

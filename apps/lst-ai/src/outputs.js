@@ -21,7 +21,8 @@ export function lesionStatistics(lesions, regions = null) {
   }
   if (regions) {
     for (const region of regions) {
-      rows.push([region.region, `${region.numLesions} · ${ml(region.volumeMl)}`]);
+      const count = region.numLesions26 ?? region.numLesions;
+      rows.push([region.region, `${count} · ${ml(region.volumeMl)}`]);
     }
   }
   return rows;
@@ -60,9 +61,9 @@ export function buildOutputEntries(flairFile, t1File, payload) {
       regions: payload.summary.regions,
     };
     entries.probability = { description: "Lesion probability", file: probFile };
-    entries.annotatedStats = { description: "McDonald region stats (CSV)", file: annStatsFile, viewable: false };
-    entries.stats = { description: "Lesion stats (CSV)", file: statsFile, viewable: false };
-    entries.table = { description: "Lesion table (TSV)", file: tableFile, viewable: false };
+    entries.annotatedStats = { description: "McDonald region stats · 6- & 26-connected (CSV)", file: annStatsFile, viewable: false };
+    entries.stats = { description: "Lesion stats · 6- & 26-connected (CSV)", file: statsFile, viewable: false };
+    entries.table = { description: "Lesion table · 26-connected (TSV)", file: tableFile, viewable: false };
     entries.report = { description: "Run report (JSON)", file: reportFile, viewable: false };
   } else {
     entries.mask = {
@@ -73,8 +74,8 @@ export function buildOutputEntries(flairFile, t1File, payload) {
       regions: null,
     };
     entries.probability = { description: "Lesion probability", file: probFile };
-    entries.stats = { description: "Lesion stats (CSV)", file: statsFile, viewable: false };
-    entries.table = { description: "Lesion table (TSV)", file: tableFile, viewable: false };
+    entries.stats = { description: "Lesion stats · 6- & 26-connected (CSV)", file: statsFile, viewable: false };
+    entries.table = { description: "Lesion table · 26-connected (TSV)", file: tableFile, viewable: false };
     entries.report = { description: "Run report (JSON)", file: reportFile, viewable: false };
   }
   return entries;
@@ -92,10 +93,12 @@ export async function recomputeFromEditedMask(editedFile, existingAnnotatedFile,
   }
   const spacing = voxelSpacing(editedVol.affine);
   const binStats = computeBinaryStats(mask, editedVol.dims, spacing);
-  const annStats = annotatedMask ? computeAnnotatedStats(annotatedMask, editedVol.dims, spacing) : null;
   const table = computeLesionTable(mask, annotatedMask, editedVol.dims, editedVol.affine);
+  const annStats = annotatedMask
+    ? computeAnnotatedStats(annotatedMask, editedVol.dims, spacing, { lesions: table.rows })
+    : null;
   return {
-    summary: { count: table.rows.length, totalMl: table.totalMl, regions: annStats?.rows ?? null },
+    summary: { count: table.rows.length, count6: binStats.numLesions, totalMl: table.totalMl, regions: annStats?.rows ?? null },
     lesions: table.rows.map(({ ml: volMl, region, regionId, world }) => ({ ml: volMl, region, regionId, world })),
     statsFile: new File([binStats.csv], names.stats, { type: "text/csv" }),
     tableFile: new File([table.tsv], names.table, { type: "text/tab-separated-values" }),

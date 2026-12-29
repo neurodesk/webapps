@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 const reference = JSON.parse(await readFile(new URL("../../../packages/tumour-report/validation/container-reference.json", import.meta.url), "utf8"));
 
 // Offline desktop verification: loads the bundled BEAMSTER native T1c example,
 // runs Raidionics v1.3 + Greedy MNI RADS on CPU, and checks the downloaded mask and JSON report.
 export async function verifyOffline(page, { download }) {
-  await page.getByLabel("Input", { exact: true }).selectOption("beamster-a-038");
+  await selectExample(page, "beamster-a-038");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings").evaluate((section) => { section.open = true; });
   await page.locator("#backend").selectOption("wasm");

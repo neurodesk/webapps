@@ -26,7 +26,7 @@ import { generateNiivueColormap, getLabelName, getLabelColor, getMuscleLabels, g
 import { editableLabelNames, editedSegmentation, findEditTarget } from './app/segmentation-edit.js';
 import { applyExampleStatus, cancelActiveOperation } from './app/example-status.js';
 
-class MuscleMapApp {
+export class MuscleMapApp {
   static VIEWER_UNAVAILABLE_GUIDANCE =
     'Image preview unavailable: WebGL2 could not initialize. You can still load images, run segmentation, and download results. '
     + 'To restore the interactive 3D viewer, enable hardware acceleration in your browser (Chrome: Settings > System; details at chrome://gpu), then reload.';
@@ -580,7 +580,8 @@ class MuscleMapApp {
 
     const downloads = [];
     if (this._inputVisible) {
-      const baseFile = this.viewerController?.getCurrentFile?.() || this.inputFile;
+      // getCurrentFile can be the overlay. Keep the original behind an 8-bit preview.
+      const baseFile = this.viewerController?.currentBaseFile || this.inputFile;
       if (baseFile) {
         downloads.push({
           file: baseFile,
@@ -603,6 +604,10 @@ class MuscleMapApp {
       downloads.push(this.createNiftiDownloadFromVolume(this.nv.volumes[1], 'segmentation'));
     }
 
+    if (downloads.includes(null)) {
+      this.updateOutput('Original file unavailable. Reload the 64-bit scan before downloading.');
+      return;
+    }
     if (downloads.length === 0) {
       this.updateOutput('No visible scene layers selected for download');
       return;
@@ -617,6 +622,8 @@ class MuscleMapApp {
   }
 
   createNiftiDownloadFromVolume(vol, label = 'volume') {
+    // NiiVue 0.68 also stores lossy signed int64 conversions as doubles.
+    if (vol.img instanceof Float64Array) return null;
     const name = (vol.name || 'volume').replace(/\.(nii|nii\.gz)$/i, '');
     const niftiBuffer = createNiftiFromVolume(vol);
     return {
@@ -649,43 +656,81 @@ class MuscleMapApp {
 
   async onFileLoaded(file) {
     // The input set calls onFilesChanged in the same turn. Mark this file
-    // immediately so the list refresh does not start a second preview.
+    // immediately so the list refresh does not start a second preview or enable Run.
     this.inputFile = file;
-    await this.maskEditor.cancel();
-    if (this.inputFile !== file) return;
-    if (this.isViewerAvailable()) {
-      const loaded = await this.viewerController.loadBaseVolume(file);
-      if (this.inputFile !== file) return;
-      if (loaded) {
-        this.fallbackPreview?.clear?.();
-      } else {
-        await this.renderFallbackPreview(file, { stageName: 'Input image' });
-      }
-      this.syncWindowControls();
-    } else {
-      await this.renderFallbackPreview(file, { stageName: 'Input image' });
-    }
-
-    if (this.inputFile !== file) return;
+    this._invalidInputFiles ??= new WeakSet();
+    this._validatingInputFiles ??= new Set();
+    const validationToken = { file };
+    this._validatingInputFiles.add(validationToken);
     if (typeof this.syncRunButtonState === 'function') {
       this.syncRunButtonState();
     } else {
       const runBtn = this.elements?.runButton || document.getElementById('runSegmentation');
-      if (runBtn) runBtn.disabled = false;
+      if (runBtn) runBtn.disabled = true;
     }
+    let fileUnreadable = false;
+    try {
+      await this.maskEditor.cancel();
+      if (this.inputFile !== file) return;
+      let loaded = false;
+      let fallbackAttempted = false;
+      if (this.isViewerAvailable()) {
+        loaded = await this.viewerController.loadBaseVolume(file);
+        if (this.inputFile !== file) return;
+        if (loaded) {
+          this.fallbackPreview?.clear?.();
+        } else {
+          fallbackAttempted = Boolean(this.fallbackPreview?.isSupported?.());
+          loaded = Boolean(await this.renderFallbackPreview(file, { stageName: 'Input image' }));
+        }
+        this.syncWindowControls();
+      } else {
+        fallbackAttempted = Boolean(this.fallbackPreview?.isSupported?.());
+        loaded = Boolean(await this.renderFallbackPreview(file, { stageName: 'Input image' }));
+      }
 
-    this.currentResultTab = 'input';
-    const overlayControl = document.getElementById('overlayControl');
-    if (overlayControl) overlayControl.classList.add('hidden');
+      if (this.inputFile !== file) return;
+      // A viewer/WebGL failure is not a file failure; mark unreadable only when reading or parsing failed.
+      const viewerFileError = this.viewerController?.lastLoadErrorKind === 'file';
+      const fallbackFileError = fallbackAttempted && Boolean(this.fallbackPreview?.lastError);
+      fileUnreadable = !loaded && (viewerFileError || fallbackFileError);
 
-    // Hide legend and metrics
-    this.muscleLegend.hide();
-    this.metricsSummary.hide();
-    this._pendingMetrics = null;
-    this._metricsSourceId = null;
-    this._detectedLabels = null;
-    this.syncImfControls();
-    this.syncPostprocessingControls();
+      if (!fileUnreadable) {
+        this._invalidInputFiles.delete(file);
+        if (document.getElementById('statusText')?.classList.contains('error')) {
+          this.progress?.reset?.('Drag and drop files');
+        } else {
+          this.setStatusError?.(false);
+        }
+      } else {
+        this._invalidInputFiles.add(file);
+        const reason = this.fallbackPreview?.lastError?.message
+          || this.viewerController?.lastLoadError?.message
+          || 'the file is truncated or unreadable';
+        this.progress?.setError?.(`Could not read ${file.name}: ${reason}`);
+      }
+
+      this.currentResultTab = 'input';
+      const overlayControl = document.getElementById('overlayControl');
+      if (overlayControl) overlayControl.classList.add('hidden');
+
+      // Hide legend and metrics
+      this.muscleLegend.hide();
+      this.metricsSummary.hide();
+      this._pendingMetrics = null;
+      this._metricsSourceId = null;
+      this._detectedLabels = null;
+      this.syncImfControls();
+      this.syncPostprocessingControls();
+    } finally {
+      this._validatingInputFiles.delete(validationToken);
+      if (typeof this.syncRunButtonState === 'function') {
+        this.syncRunButtonState();
+      } else {
+        const runBtn = this.elements?.runButton || document.getElementById('runSegmentation');
+        if (runBtn) runBtn.disabled = fileUnreadable;
+      }
+    }
   }
 
   onFilesChanged() {
@@ -795,7 +840,11 @@ class MuscleMapApp {
   syncRunButtonState() {
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) {
-      runBtn.disabled = this.isActionLocked() || this.fileIOController.getSegmentEntries().length === 0;
+      const validating = (this._validatingInputFiles?.size ?? 0) > 0;
+      const validSegments = this.fileIOController
+        .getSegmentEntries()
+        .filter(entry => !this._invalidInputFiles?.has(entry.file));
+      runBtn.disabled = this.isActionLocked() || validating || validSegments.length === 0;
     }
   }
 
@@ -866,8 +915,20 @@ class MuscleMapApp {
     const webgpuToggle = document.getElementById('webgpuToggle');
     const useWebGPU = webgpuToggle ? webgpuToggle.checked : true;
 
-    const segmentEntries = this.fileIOController.getSegmentEntries();
+    const allSegmentEntries = this.fileIOController.getSegmentEntries();
+    const skippedInvalid = allSegmentEntries.filter(entry => this._invalidInputFiles?.has(entry.file));
+    const segmentEntries = allSegmentEntries.filter(entry => !this._invalidInputFiles?.has(entry.file));
     const uploadedSegmentations = this.fileIOController.getSegmentationEntries();
+    if (skippedInvalid.length > 0) {
+      const skippedNames = skippedInvalid.map(entry => entry.file.name).join(', ');
+      const skipMessage = `Skipped unreadable input file${skippedInvalid.length === 1 ? '' : 's'}: ${skippedNames}`;
+      this.updateOutput(skipMessage);
+      if (segmentEntries.length === 0 && uploadedSegmentations.length === 0) {
+        this.progress?.setError?.(skipMessage);
+        if (throwOnError) throw new Error(skipMessage);
+        return;
+      }
+    }
     if (segmentEntries.length === 0 && uploadedSegmentations.length === 0) {
       this.updateOutput('Select at least one contrast to segment or provide a segmentation label map.');
       return;
@@ -919,6 +980,7 @@ class MuscleMapApp {
       }
 
       const generatedSegmentations = [];
+      const failedEntries = [];
       const baseSettings = {
         model: modelConfig,
         overlap,
@@ -935,63 +997,104 @@ class MuscleMapApp {
         signal?.throwIfAborted();
         this.updateOutput(`Segmenting ${entry.file.name}...`);
         this._lastDetectedLabelIndices = [];
-        const inputData = await entry.file.arrayBuffer();
-        if (abortIfStale()) return;
-        signal?.throwIfAborted();
-        await this.inferenceExecutor.run({ inputData, settings: { ...baseSettings } });
-        if (abortIfStale()) return;
-        const fullResult = this.inferenceExecutor.getResult('segmentation');
-        if (!fullResult?.file) throw new Error(`No segmentation produced for ${entry.file.name}`);
+        try {
+          const inputData = await entry.file.arrayBuffer();
+          if (abortIfStale()) return;
+          signal?.throwIfAborted();
+          await this.inferenceExecutor.run({ inputData, settings: { ...baseSettings } });
+          if (abortIfStale()) return;
+          const fullResult = this.inferenceExecutor.getResult('segmentation');
+          if (!fullResult?.file) throw new Error(`No segmentation produced for ${entry.file.name}`);
 
-        const baseName = (entry.file.name || 'contrast').replace(/\.(nii|nii\.gz)$/i, '');
-        const displayResult = this.inferenceExecutor.getResult('segmentation_display');
-        const file = await this.cloneResultFile(fullResult.file, `${baseName}_segmentation.nii`);
-        if (abortIfStale()) return;
-        const displayFile = displayResult?.file
-          ? await this.cloneResultFile(displayResult.file, `${baseName}_segmentation_display.nii`)
-          : null;
-        if (abortIfStale()) return;
-        const labelEncoding = fullResult.provenance?.encoding;
-        const editFile = await findEditTarget({ file, displayFile, labelEncoding });
-        if (abortIfStale()) return;
-        const segmentation = {
-          id: `generated-${Date.now()}-${generatedSegmentations.length}`,
-          type: 'generated',
-          label: `${entry.file.name} segmentation`,
-          file,
-          displayFile,
-          editFile,
-          baseFile: entry.file,
-          modelName: modelConfig.name,
-          numClasses: modelConfig.numClasses,
-          labelSpaceId: fullResult.provenance?.labelSpaceId,
-          labelEncoding,
-          labelSpace: modelConfig.labelSpace,
-          provenance: fullResult.provenance,
-          labelIndices: [...this._lastDetectedLabelIndices]
-        };
-        generatedSegmentations.push(segmentation);
-        this.segmentationResults.push(segmentation);
+          const baseName = (entry.file.name || 'contrast').replace(/\.(nii|nii\.gz)$/i, '');
+          const displayResult = this.inferenceExecutor.getResult('segmentation_display');
+          const file = await this.cloneResultFile(fullResult.file, `${baseName}_segmentation.nii`);
+          if (abortIfStale()) return;
+          const displayFile = displayResult?.file
+            ? await this.cloneResultFile(displayResult.file, `${baseName}_segmentation_display.nii`)
+            : null;
+          if (abortIfStale()) return;
+          const labelEncoding = fullResult.provenance?.encoding;
+          const editFile = await findEditTarget({ file, displayFile, labelEncoding });
+          if (abortIfStale()) return;
+          const segmentation = {
+            id: `generated-${Date.now()}-${generatedSegmentations.length}`,
+            type: 'generated',
+            label: `${entry.file.name} segmentation`,
+            file,
+            displayFile,
+            editFile,
+            baseFile: entry.file,
+            modelName: modelConfig.name,
+            numClasses: modelConfig.numClasses,
+            labelSpaceId: fullResult.provenance?.labelSpaceId,
+            labelEncoding,
+            labelSpace: modelConfig.labelSpace,
+            provenance: fullResult.provenance,
+            labelIndices: [...this._lastDetectedLabelIndices]
+          };
+          generatedSegmentations.push(segmentation);
+          this.segmentationResults.push(segmentation);
+        } catch (scanError) {
+          if (abortIfStale() || signal?.aborted || scanError?.name === 'AbortError' || scanError?.message === 'Cancelled') {
+            throw scanError;
+          }
+          const reason = scanError instanceof Error ? scanError.message : String(scanError);
+          failedEntries.push({ name: entry.file.name, message: reason });
+          this.updateOutput(`Error segmenting ${entry.file.name}: ${reason}`);
+        }
       }
 
       if (abortIfStale()) return;
       this._suppressIntermediateResults = false;
       this._activeWorkerTask = null;
-      this.updateOutput(`Generated ${generatedSegmentations.length} segmentation${generatedSegmentations.length === 1 ? '' : 's'}.`);
       this.refreshResultsPanel();
       this.syncPostprocessingControls();
       const firstResult = this.segmentationResults[0];
       if (firstResult) await this.showSegmentationSource(firstResult.id);
       if (abortIfStale()) return;
-      this.progress.end('Complete');
+      const skippedSuffix = skippedInvalid.length > 0
+        ? `skipped ${skippedInvalid.length} unreadable file${skippedInvalid.length === 1 ? '' : 's'}`
+        : '';
+      if (failedEntries.length > 0) {
+        const failedSummary = failedEntries.map(item => `${item.name}: ${item.message}`).join('; ');
+        if (generatedSegmentations.length > 0) {
+          const summaryMsg = `Segmented ${generatedSegmentations.length} of ${segmentEntries.length} scans; failed: ${failedSummary}${skippedSuffix ? `; ${skippedSuffix}` : ''}`;
+          this.updateOutput(summaryMsg);
+          this.setStatusError(true);
+          this.progress.end(summaryMsg, { success: false });
+          if (throwOnError) {
+            const err = new Error(summaryMsg);
+            err.alreadyReported = true;
+            throw err;
+          }
+          return generatedSegmentations;
+        }
+        const failureMsg = skippedSuffix ? `${failedSummary}; ${skippedSuffix}` : failedSummary;
+        this.onInferenceError(failureMsg);
+        if (throwOnError) {
+          const err = new Error(failureMsg);
+          err.alreadyReported = true;
+          throw err;
+        }
+        return;
+      }
+      this.updateOutput(`Generated ${generatedSegmentations.length} segmentation${generatedSegmentations.length === 1 ? '' : 's'}.`);
+      this.progress.end(skippedSuffix ? `Complete (${skippedSuffix})` : 'Complete');
       return generatedSegmentations;
     } catch (error) {
+      if (error?.alreadyReported) {
+        if (throwOnError) throw error;
+        return;
+      }
       if (!this.isCurrentInferenceOp(opId)) {
         if (throwOnError) throw error;
         return;
       }
       this._suppressIntermediateResults = false;
       this._activeWorkerTask = null;
+      this.refreshResultsPanel();
+      this.syncPostprocessingControls();
       this.updateOutput(`Error: ${error.message}`);
       this.onInferenceError(error.message);
       if (throwOnError) throw error;
@@ -1884,6 +1987,7 @@ class MuscleMapApp {
   }
 
   onInferenceError(msg) {
+    if (this._suppressIntermediateResults) return;
     this.syncRunButtonState();
     if (msg === 'Cancelled') return;
     this.setStatusError(true);

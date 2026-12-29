@@ -25,24 +25,59 @@ export function outputNames(flairName, { annotated = true, modelProbabilities = 
   return names;
 }
 
-// Binary summary CSV matching CompImg/LST-AI lst_ai/stats.py (6-connected count, voxels, mm^3).
+// Binary summary CSV matching CompImg/LST-AI lst_ai/stats.py (6-connected Num_Lesions in col 1)
+// with 26-connected Num_Lesions_26 appended as the final column so positional readers stay intact.
 export function computeBinaryStats(mask, dims, spacing) {
-  const { components } = connectedComponents3D(mask, dims, 1);
+  const { components: c6 } = connectedComponents3D(mask, dims, 1);
+  const { components: c26 } = connectedComponents3D(mask, dims, 3);
   let numVox = 0;
   for (let i = 0; i < mask.length; i++) if (mask[i]) numVox++;
   const volumeMm3 = numVox * spacing[0] * spacing[1] * spacing[2];
-  const csv = `Num_Lesions,Num_Vox,Lesion_Volume\n${components.length},${numVox},${volumeMm3.toFixed(4)}\n`;
-  return { numLesions: components.length, numVox, volumeMm3, totalMl: volumeMm3 / 1000, csv };
+  const csv = `Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26\n${c6.length},${numVox},${volumeMm3.toFixed(4)},${c26.length}\n`;
+  return { numLesions: c6.length, numLesions26: c26.length, numVox, volumeMm3, totalMl: volumeMm3 / 1000, csv };
 }
 
-// Multi-class McDonald region CSV matching CompImg/LST-AI lst_ai/stats.py.
-export function computeAnnotatedStats(annotatedMask, dims, spacing) {
+// Multi-class McDonald region CSV matching CompImg/LST-AI lst_ai/stats.py (6-connected Num_Lesions,
+// Num_Vox, Lesion_Volume) with 26-connected Num_Lesions_26 appended last from the per-lesion table
+// so edited multi-class lesions stay consistent with lesions.tsv. Unclassified lesions (regionId 0)
+// are not counted in any region, so the regional Num_Lesions_26 sum can be smaller than the total.
+export function computeAnnotatedStats(annotatedMask, dims, spacing, { lesions = null } = {}) {
   const voxelMm3 = spacing[0] * spacing[1] * spacing[2];
+  const count26ByRegion = new Map();
+  if (Array.isArray(lesions)) {
+    for (const lesion of lesions) {
+      if (lesion.regionId > 0) {
+        count26ByRegion.set(lesion.regionId, (count26ByRegion.get(lesion.regionId) || 0) + 1);
+      }
+    }
+  } else {
+    const unionMask = Uint8Array.from(annotatedMask, (v) => (v > 0 ? 1 : 0));
+    const { components } = connectedComponents3D(unionMask, dims, 3);
+    for (const voxels of components) {
+      const counts = new Map();
+      for (let i = 0; i < voxels.length; i += 1) {
+        const cls = annotatedMask[voxels[i]];
+        if (cls > 0) counts.set(cls, (counts.get(cls) || 0) + 1);
+      }
+      let regionId = 0;
+      let bestCount = 0;
+      for (const [cls, count] of counts) {
+        if (count > bestCount) {
+          bestCount = count;
+          regionId = cls;
+        }
+      }
+      if (regionId > 0) {
+        count26ByRegion.set(regionId, (count26ByRegion.get(regionId) || 0) + 1);
+      }
+    }
+  }
   const rows = [];
-  const lines = ['Region,Num_Lesions,Num_Vox,Lesion_Volume'];
+  const lines = ['Region,Num_Lesions,Num_Vox,Lesion_Volume,Num_Lesions_26'];
   for (const region of MCDONALD_REGIONS) {
     const classMask = Uint8Array.from(annotatedMask, (v) => (v === region.id ? 1 : 0));
-    const { components } = connectedComponents3D(classMask, dims, 1);
+    const { components: c6 } = connectedComponents3D(classMask, dims, 1);
+    const numLesions26 = count26ByRegion.get(region.id) || 0;
     let numVox = 0;
     for (let i = 0; i < classMask.length; i++) if (classMask[i]) numVox++;
     const volumeMm3 = numVox * voxelMm3;
@@ -51,12 +86,13 @@ export function computeAnnotatedStats(annotatedMask, dims, spacing) {
       key: region.key,
       region: region.name,
       short: region.short,
-      numLesions: components.length,
+      numLesions: c6.length,
+      numLesions26,
       numVox,
       volumeMm3,
       volumeMl: volumeMm3 / 1000,
     });
-    lines.push(`${region.name},${components.length},${numVox},${volumeMm3.toFixed(4)}`);
+    lines.push(`${region.name},${c6.length},${numVox},${volumeMm3.toFixed(4)},${numLesions26}`);
   }
   return { rows, csv: `${lines.join('\n')}\n` };
 }
@@ -118,8 +154,10 @@ export function buildLstResults({ flairVolume, mask, annotatedMask, probability,
   const geometry = { dims: flairVolume.dims, affine: flairVolume.affine };
   const spacing = voxelSpacing(flairVolume.affine);
   const binaryStats = computeBinaryStats(mask, flairVolume.dims, spacing);
-  const annotatedStats = annotatedMask ? computeAnnotatedStats(annotatedMask, flairVolume.dims, spacing) : null;
   const table = computeLesionTable(mask, annotatedMask, flairVolume.dims, flairVolume.affine);
+  const annotatedStats = annotatedMask
+    ? computeAnnotatedStats(annotatedMask, flairVolume.dims, spacing, { lesions: table.rows })
+    : null;
   return {
     mask: writeHarmonizedNifti({ ...geometry, data: mask }, 'LST-AI lesion mask'),
     annotated: annotatedMask ? writeHarmonizedNifti({ ...geometry, data: annotatedMask }, 'LST-AI McDonald regions') : null,
@@ -133,6 +171,7 @@ export function buildLstResults({ flairVolume, mask, annotatedMask, probability,
     tsv: table.tsv,
     summary: {
       count: table.rows.length,
+      count6: binaryStats.numLesions,
       totalMl: table.totalMl,
       maskVoxels: binaryStats.numVox,
       regions: annotatedStats?.rows ?? null,

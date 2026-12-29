@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inventoryFiles, verifyBundle } from '../../packages/desktop/src/bundle.js';
 import { readVolume } from '../../packages/synthsr/src/volume.js';
+import { disableAnalytics } from '../lib/disable-analytics.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const fixture = join(root, 'apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz');
@@ -24,19 +25,6 @@ const volume = bytes => readVolume(bytes.buffer.slice(bytes.byteOffset, bytes.by
 const cookieName = `smoke${randomBytes(6).toString('hex')}`;
 const summary = { passed: false, protocolVersion: '2025-11-25', apps: appIds, synthsegInference: 'Not run; this check exercises scientific BET processing.' };
 
-async function disableAnalytics(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) await disableAnalytics(path);
-    else if (entry.name.endsWith('.html')) {
-      const html = await readFile(path, 'utf8');
-      await writeFile(path, html.replace(/<script\b[^>]*src=["'][^"']*(?:cloudflareinsights|googletagmanager)[^"']*["'][^>]*>[\s\S]*?<\/script>/gi, ''));
-    } else if (entry.name === 'analytics.js') {
-      await writeFile(path, 'export function initAnalytics() { return { enabled: false, reason: "offline" }; }\n');
-    }
-  }
-}
-
 async function focusedBundle() {
   const bundle = join(scratch, 'bundle');
   await mkdir(join(bundle, 'site'), { recursive: true });
@@ -48,7 +36,7 @@ async function focusedBundle() {
     apps.push({ id, path: id, title: contract.title });
   }
   await writeFile(join(bundle, 'site/index.html'), '<!doctype html><title>Automation verification</title>\n');
-  await disableAnalytics(join(bundle, 'site'));
+  await disableAnalytics(join(bundle, 'site'), { reason: 'offline', requireAnalyticsFile: true });
   const version = JSON.parse(await readFile(join(root, 'packages/desktop/package.json'), 'utf8')).version;
   const files = await inventoryFiles(bundle);
   await writeFile(join(bundle, 'manifest.json'), JSON.stringify({ schemaVersion: 1, version, defaultApp: null, apps, assets: {}, files }));

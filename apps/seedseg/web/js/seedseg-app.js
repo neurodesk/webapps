@@ -15,7 +15,7 @@ import { ViewerController } from '@neurodesk/webapp-components';
 import { SeedSegPipeline } from './controllers/SeedSegPipeline.js';
 import { ConsoleOutput, ProgressManager, ModalManager, bindWindowControls, renderInfoIcon } from '@neurodesk/webapp-components/ui';
 import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
-import { createNiftiFromVolume, readNifti } from '@neurodesk/webapp-components/file-io';
+import { createNiftiFromVolume, downloadArrayBuffer, downloadFile, readNifti } from '@neurodesk/webapp-components/file-io';
 import * as Config from './app/config.js';
 import { resolveModels, validateSelection } from '../vendor/seedseg/src/assets.js';
 import { summarizeMarkers } from '../vendor/seedseg/src/nnunet.js';
@@ -446,11 +446,11 @@ class SeedSegApp {
     // Update triage UI
     this._renderFileTriage();
 
-    // Update active file and run button
+    // Update active file and run button (enable Run only once the file loads cleanly)
     const runBtn = document.getElementById('runSegmentation');
     if (t1w.length === 1) {
+      if (runBtn) runBtn.disabled = true;
       loading = this.fileIOController.setFile(t1w[0]);
-      if (runBtn) runBtn.disabled = false;
     } else {
       if (this.fileIOController.hasValidData()) {
         if (this.inferenceExecutor.isRunning()) this.cancelSegmentation();
@@ -635,18 +635,21 @@ class SeedSegApp {
       this.updateOutput('No volume loaded');
       return;
     }
+    // The current file can be an overlay. This action saves volume zero.
+    const file = this.viewerController?.currentBaseFile;
+    if (file) {
+      downloadFile(file);
+      this.updateOutput(`Downloaded: ${file.name}`);
+      return;
+    }
     const vol = this.nv.volumes[0];
-    const name = (vol.name || 'volume').replace(/\.(nii|nii\.gz)$/i, '');
-    const niftiBuffer = createNiftiFromVolume(vol);
-    const blob = new Blob([niftiBuffer], { type: 'application/octet-stream' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${name}.nii`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // NiiVue 0.68 also stores lossy signed int64 conversions as doubles.
+    if (vol.img instanceof Float64Array) {
+      this.updateOutput('Original file unavailable. Reload the 64-bit scan before downloading.');
+      return;
+    }
+    const name = (vol.name || 'volume').replace(/\.nii(?:\.gz)?$/i, '');
+    downloadArrayBuffer(createNiftiFromVolume(vol), `${name}.nii`);
     this.updateOutput(`Downloaded: ${name}.nii`);
   }
 
@@ -670,8 +673,16 @@ class SeedSegApp {
     }
     if (file !== this.fileIOController.getActiveFile()) return;
     this.inputFile = file;
-    await this.viewerController.loadBaseVolume(file);
+    const loaded = await this.viewerController.loadBaseVolume(file);
     if (file !== this.fileIOController.getActiveFile()) return;
+    if (!loaded && this.viewerController.isAvailable()) {
+      const reason = this.viewerController.lastLoadError?.message || 'the file is truncated or unreadable';
+      this.progress.setError(`Could not read ${file.name}: ${reason}`);
+      this.exampleSelector?.setDisabled(false);
+      const runBtn = document.getElementById('runSegmentation');
+      if (runBtn) runBtn.disabled = true;
+      return;
+    }
 
     // Sync viewer controls to loaded volume
     this.syncWindowControls();
@@ -680,6 +691,9 @@ class SeedSegApp {
     this.exampleSelector?.setDisabled(false);
     const runBtn = document.getElementById('runSegmentation');
     if (runBtn) runBtn.disabled = false;
+    if (document.getElementById('statusText')?.classList.contains('error')) {
+      this.progress.reset('Ready');
+    }
 
     // Update result tab state without reloading the volume
     this.currentResultTab = 'input';

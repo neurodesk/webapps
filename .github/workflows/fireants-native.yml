@@ -15,6 +15,7 @@ on:
       - 'exes/node-cli/**'
       - 'packages/fireants/**'
       - 'apps/fireants/**'
+  workflow_call:
   workflow_dispatch:
     inputs:
       sign_release:
@@ -41,6 +42,10 @@ jobs:
       pull-requests: read
     with:
       workflow: fireants-native
+      shared_paths: |
+        packages/components/package.json
+        packages/components/src/file-io/**
+        pnpm-lock.yaml
       portable_app_paths: |
         apps/fireants/automation.json
         apps/fireants/examples.json

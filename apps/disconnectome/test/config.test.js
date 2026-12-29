@@ -62,6 +62,19 @@ test('a dropped selection picks the lesion, not the scan', () => {
   assert.equal(assignInputs([l1, l2]).lesion, l2);
   assert.ok(assignInputs([file('notes.txt', 10)]).error);
   assert.match(assignInputs([mask, scan, file('extra.nii', 100)]).error, /at most one/);
+
+  // Content inspection overrides file size (uncompressed .nii lesion vs gzipped .nii.gz T1).
+  const uncompressedStroke = file('sub-01_stroke.nii', 7_200_000);
+  const gzippedT1 = file('sub-01_space-MNI_T1w.nii.gz', 2_100_000);
+  const paired = assignInputs([uncompressedStroke, gzippedT1], [{ kind: 'binary' }, { kind: 'continuous' }]);
+  assert.equal(paired.lesion, uncompressedStroke);
+  assert.equal(paired.anatomical, gzippedT1);
+
+  // *_masked on a T1 does not steal the lesion slot from an actual lesion file.
+  const lesionNii = file('sub-01_lesion.nii', 7_200_000);
+  const maskedT1 = file('sub-01_T1w_skullstripped_masked.nii.gz', 2_100_000);
+  assert.equal(assignInputs([lesionNii, maskedT1]).lesion, lesionNii);
+  assert.equal(assignInputs([lesionNii, maskedT1], [{ kind: 'binary' }, { kind: 'continuous' }]).lesion, lesionNii);
 });
 
 test('damaged bundles are filtered, sorted worst first, and never include NaN', () => {

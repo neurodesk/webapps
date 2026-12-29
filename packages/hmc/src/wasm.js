@@ -141,7 +141,8 @@ export async function loadHmc(source) {
 
   /**
    * Rotates the gradient table with one transform per volume by the method's rule. NiFreeze's
-   * rule needs the image's voxel-to-RAS affine.
+   * rule rotates in FSL's frame using the image's unit direction cosines (with x reversed when
+   * det(A) > 0) and renormalises each diffusion-weighted vector to unit length.
    * @returns {{ bvec: string, bval: string, b0: boolean[] }} the file texts and the b0 volumes
    */
   function rotateGradients(method, bvals, bvecs, transforms, imageAffine) {
@@ -153,7 +154,8 @@ export async function loadHmc(source) {
     return withMemory([g.bvals, g.bvecs, flat, affine], () => {
       if (wasm.rotate_table(code, g.bvals.ptr, g.bvecs.ptr, g.n, flat.ptr, affine.ptr) !== 0) throw new Error(text());
       const result = JSON.parse(text());
-      return { bvec: result.bvec, bval: result.bval, b0: result.b0.map((flag) => flag === 1) };
+      const b0 = result.b0.map((flag) => flag === 1);
+      return { bvec: result.bvec, bval: result.bval, b0 };
     });
   }
 

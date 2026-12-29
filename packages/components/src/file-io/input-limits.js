@@ -1,9 +1,8 @@
 // Input size limits for apps that hold a whole image in memory, so a large input is
 // refused with a message instead of crashing the tab.
-import { readNiftiHeader } from './NiftiUtils.js';
+import { MAX_INPUT_BYTES, readNiftiHeader } from './NiftiUtils.js';
 
-/** The browser/WASM address-space ceiling: 2 GB across one input. */
-export const MAX_INPUT_BYTES = 2_000_000_000;
+export { MAX_INPUT_BYTES };
 
 export class InputTooLargeError extends Error {
   /**

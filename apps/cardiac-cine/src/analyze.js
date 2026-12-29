@@ -34,11 +34,11 @@ function readPixdim4(raw, hdr) {
   return null;
 }
 
-function checkGeometry(hdr, byteLength, { allowUnitlessMatch = false } = {}) {
+function checkGeometry(hdr, byteLength) {
   const unitCode = hdr.xyztUnits & 7;
   const hasValidUnits = unitCode >= 1 && unitCode <= 3;
   const isUnitless = unitCode === 0;
-  if ((!hasValidUnits && !(allowUnitlessMatch && isUnitless)) || hdr.affineSource === "fallback") {
+  if ((!hasValidUnits && !isUnitless) || hdr.affineSource === "fallback") {
     throw new Error("Physical cardiac measurements need a coded NIfTI affine and spatial units (mm, µm, or m).");
   }
   if (hdr.affine.flat().some((x) => !Number.isFinite(x)) || Math.abs(affineDeterminant3(hdr.affine)) < 1e-12) {
@@ -62,9 +62,7 @@ function checkGeometry(hdr, byteLength, { allowUnitlessMatch = false } = {}) {
 async function readCineNifti(file, { kind = "cine", reference = null } = {}) {
   const bytes = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 512 * 1024 * 1024 });
   const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const { hdr, dataOffset, hasValidUnits } = checkGeometry(parseNiftiVolumeHeader(raw), raw.byteLength, {
-    allowUnitlessMatch: kind === "mask",
-  });
+  const { hdr, dataOffset, hasValidUnits } = checkGeometry(parseNiftiVolumeHeader(raw), raw.byteLength);
 
   const ndim = hdr.dims[0];
   const nx = hdr.dims[1];
@@ -220,8 +218,11 @@ export async function analyze(inputs, params = {}, reportProgress) {
 
   reportProgress?.(0.35, "Reading 4D segmentation mask");
   const maskVol = await readCineNifti(maskFile, { kind: "mask", reference: cineVol });
+  const unitlessCineNote = !cineVol.hasValidUnits
+    ? "Cine header did not declare spatial units (xyzt_units=0); assumed millimetres."
+    : null;
   const unitlessMaskNote = !maskVol.hasValidUnits
-    ? "Mask header had unitless xyzt_units=0 and matched the cine affine in mm."
+    ? "Mask header had unitless xyzt_units=0; assumed millimetres and matched the cine affine."
     : null;
 
   const labelConvention = params.labelConvention ?? "standard_lv";
@@ -363,15 +364,19 @@ export async function analyze(inputs, params = {}, reportProgress) {
     metricsRows.push(
       [
         "Peak Ejection Rate (PER)",
-        fmt(res.dynamics.perMlS * volFactor, 2),
+        res.dynamics.perMlS !== null ? fmt(res.dynamics.perMlS * volFactor, 2) : null,
         `${volUnit}/s`,
-        `${fmt(res.dynamics.perEdvS, 2)} EDV/s at frame ${res.dynamics.perFrame}`,
+        res.dynamics.perMlS !== null
+          ? `${fmt(res.dynamics.perEdvS, 2)} EDV/s at frame ${res.dynamics.perFrame}`
+          : `Unavailable (${res.dynamics.perReason ?? "not captured"})`,
       ],
       [
         "Peak Filling Rate (PFR)",
-        fmt(res.dynamics.pfrMlS * volFactor, 2),
+        res.dynamics.pfrMlS !== null ? fmt(res.dynamics.pfrMlS * volFactor, 2) : null,
         `${volUnit}/s`,
-        `${fmt(res.dynamics.pfrEdvS, 2)} EDV/s at frame ${res.dynamics.pfrFrame}`,
+        res.dynamics.pfrMlS !== null
+          ? `${fmt(res.dynamics.pfrEdvS, 2)} EDV/s at frame ${res.dynamics.pfrFrame}`
+          : `Unavailable (${res.dynamics.pfrReason ?? "not captured"})`,
       ]
     );
   }
@@ -541,8 +546,7 @@ export async function analyze(inputs, params = {}, reportProgress) {
   } else if (res.mechanics.meanEdWallThicknessMm !== null) {
     notes.push(`ED radial wall thickness ${fmt(res.mechanics.meanEdWallThicknessMm, 2)} mm.`);
   }
-  const ioWarnings = [cineVol.transformNote, maskVol.transformNote].filter(Boolean);
-  if (unitlessMaskNote) notes.push(unitlessMaskNote);
+  const ioWarnings = [unitlessCineNote, unitlessMaskNote, cineVol.transformNote, maskVol.transformNote].filter(Boolean);
   notes.push(...ioWarnings, ...res.warnings);
 
   reportProgress?.(1, "Complete");
@@ -562,6 +566,8 @@ export async function analyze(inputs, params = {}, reportProgress) {
       dynamics: {
         available: res.dynamics.available,
         reason: res.dynamics.reason,
+        perReason: res.dynamics.perReason ?? null,
+        pfrReason: res.dynamics.pfrReason ?? null,
         dtSeconds: res.dynamics.dtSeconds,
         timingSource: res.dynamics.timingSource,
         periodicWrapped: res.dynamics.periodicWrapped,
@@ -569,8 +575,12 @@ export async function analyze(inputs, params = {}, reportProgress) {
         pfrMlS: res.dynamics.pfrMlS,
       },
       mechanics: res.mechanics,
-      provenance: res.provenance,
+      provenance: {
+        ...res.provenance,
+        assumedMillimetres: Boolean(unitlessCineNote || unitlessMaskNote),
+      },
       warnings: [...ioWarnings, ...res.warnings],
+      unitlessCineAssumedMm: Boolean(unitlessCineNote),
       unitlessMaskMatched: Boolean(unitlessMaskNote),
     },
     note: notes.join(" "),

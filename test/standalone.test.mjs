@@ -6,10 +6,11 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { DIALOG_FORBIDDEN, loadStandalone, validateComputeServer, validateStandalone } from '../scripts/lib/standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, DIALOG_FORBIDDEN, loadStandalone, stageStandaloneAssets, validateComputeServer, validateStandalone } from '../scripts/lib/standalone.mjs';
 import { catalogWorkflowApps, ciWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
 import { cpuWorkflowApps, hardwareWorkflowApps } from '../scripts/desktop/workflow-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
+import { renderComputeServer } from '../packages/components/src/ui/renderComputeServer.js';
 import { openStandalone } from '../packages/components/src/ui/renderStandalone.js';
 import { expectedComputeServerHeading } from './standalone-downloads.smoke.mjs';
 import { portableCommand, releasePlatform } from '../scripts/lib/portable-command.mjs';
@@ -352,7 +353,7 @@ test('no Standalone dialog shows build or checksum instructions', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>');
   for (const [id, app] of Object.entries(catalog.apps)) {
-    const dialog = openStandalone({ title: id, app, scanners: catalog.scanners }, dom.window.document);
+    const dialog = openStandalone({ title: id, app, scanners: catalog.scanners, renderComputeServer }, dom.window.document);
     assert.doesNotMatch(dialog.root.textContent, DIALOG_FORBIDDEN, id);
     dialog.root.remove();
   }
@@ -536,7 +537,8 @@ test('compute server setup leads with download, startup and pairing for the curr
   const filename = 'neurodesk-compute-0.1.20260921-linux-x64.tar.gz';
   app.computeServer.download = { filename, url: `/nesvor/downloads/${filename}`, checksumUrl: `/nesvor/downloads/${filename}.sha256`, bytes: 28000000, sha256: 'a'.repeat(64), preview: true };
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://preview.example/nesvor/' });
-  const dialog = openStandalone({ title: 'NeSVoR', app }, dom.window.document);
+  assert.throws(() => openStandalone({ title: 'NeSVoR', app }, dom.window.document), /Compute server renderer is required/);
+  const dialog = openStandalone({ title: 'NeSVoR', app, renderComputeServer }, dom.window.document);
   const section = dialog.root.querySelector('section');
   assert.equal(section.getAttribute('aria-labelledby'), 'standalone-compute');
   assert.match(section.querySelector('a[download]').href, /neurodesk-compute-.*\.tar\.gz$/);
@@ -557,7 +559,7 @@ test('the compute server download command names an address that the compute mach
   const setup = ({ url, base = '', download = {}, installed }) => {
     const dom = new JSDOM(`<html><head>${base}</head><body></body></html>`, { url });
     app.computeServer.download = { filename: 'server.tar.gz', url: 'downloads/server.tar.gz', bytes: 1, ...download };
-    const section = openStandalone({ title: 'NeSVoR', app, installed }, dom.window.document).root.querySelector('section');
+    const section = openStandalone({ title: 'NeSVoR', app, installed, renderComputeServer }, dom.window.document).root.querySelector('section');
     const result = { lines: section.querySelector('#compute-extract').textContent.split('\n'), text: section.textContent };
     dom.window.close();
     return result;
@@ -582,7 +584,7 @@ test('every app with remote_compute explains its server from download to saved r
   for (const { id, title } of remote) {
     const app = catalog.apps[id];
     const dom = new JSDOM('<html><body></body></html>', { url: `https://webapps.example/${id}/` });
-    const { root } = openStandalone({ title, app }, dom.window.document);
+    const { root } = openStandalone({ title, app, renderComputeServer }, dom.window.document);
     const section = root.querySelector('#standalone-compute').parentElement;
     assert.equal(section.querySelector('a[download]').href, app.computeServer.download.url, id);
     assert.ok(section.querySelector('#compute-start'), id);
@@ -592,7 +594,19 @@ test('every app with remote_compute explains its server from download to saved r
     assert.doesNotMatch(root.textContent, /access token|local computer|test build|not yet been/i, id);
     if (app.computeServer.runner !== 'slurm') {
       assert.equal(section.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://webapps.example'", id);
+      const pull = section.querySelector('#compute-pull');
+      const doctor = section.querySelector('#compute-doctor');
+      assert.ok(pull && doctor, id);
+      assert.ok(Boolean(pull.compareDocumentPosition(doctor) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING), `${id}: pull image before running doctor`);
+      assert.doesNotMatch(section.textContent, /missing until you run the next command|ignore missing images/i, id);
+      assert.match(section.textContent, new RegExp(`Check that ${title} is reported as ready`), id);
       const headings = [...section.querySelectorAll('h4')].map(node => node.textContent);
+      assert.equal(headings[1], '2. Get the container image and check the machine', id);
+      if (app.computeServer.gpu === 'required') {
+        assert.match(section.textContent, /without a GPU, see step 2/, id);
+        assert.match(section.textContent, /Without an NVIDIA GPU, add --cpu to doctor and to the start command in step 3; a job then takes an estimated day or longer\./, id);
+        assert.match(section.textContent, /If you started the server with --cpu, skip this check\. Otherwise, check that the message names your GPU\. If it says “no GPU visible” or “cannot use”, stop the server, fix what doctor reports and start it again\./, id);
+      }
       const allow = headings.indexOf('4. Allow the server in your browser');
       assert.ok(allow > 0 && headings[allow + 1].startsWith('5. Connect'), id);
       const text = section.textContent;
@@ -629,7 +643,7 @@ test('the NeSVoR page a compute server serves explains connecting and saving res
   delete app.computeServer.download;
   app.computeServer.bundled = true;
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://192.168.1.20:8765/nesvor/' });
-  const { root } = openStandalone({ title: 'NeSVoR', app }, dom.window.document);
+  const { root } = openStandalone({ title: 'NeSVoR', app, renderComputeServer }, dom.window.document);
   const section = root.querySelector('#standalone-compute').parentElement;
   assert.deepEqual([...section.querySelectorAll('h4')].map(node => node.textContent), ['1. Connect from this webapp', '2. Run and save your results']);
   assert.match(section.textContent, /printed after “pair code:” in Pairing code, then select Connect/);
@@ -645,7 +659,7 @@ test('the NeSVoR page a compute server serves explains connecting and saving res
 test('an installed application explains the servers and certificates it accepts instead of browser steps', async () => {
   const app = (await loadStandalone(await loadAppsRegistry())).apps.histo2mri;
   const dom = new JSDOM('<html><body></body></html>', { url: 'http://127.0.0.1:41234/histo2mri/' });
-  const { root } = openStandalone({ title: 'Histology to MRI', app, installed: true }, dom.window.document);
+  const { root } = openStandalone({ title: 'Histology to MRI', app, installed: true, renderComputeServer }, dom.window.document);
   const section = root.querySelector('#standalone-compute').parentElement;
   const command = id => section.querySelector(`#compute-${id}`)?.textContent;
   assert.equal([...section.querySelectorAll('h4')][3].textContent, '4. Allow the server in this application');
@@ -693,7 +707,7 @@ test('a compute server entry names its container and leaves the bundled mark to 
 test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prompts', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://microscopyapps.sciget.org/cryo-em/' });
-  const dialog = openStandalone({ title: 'Cryo-EM', app: catalog.apps['cryo-em'] }, dom.window.document);
+  const dialog = openStandalone({ title: 'Cryo-EM', app: catalog.apps['cryo-em'], renderComputeServer }, dom.window.document);
   assert.doesNotMatch(dialog.root.textContent, /Standalone downloads have not been published/);
   const section = dialog.root.querySelector('#standalone-compute').parentElement;
   assert.match(section.textContent, /Slurm cluster/);
@@ -713,6 +727,9 @@ test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prom
   assert.match(section.textContent, /Pairing code.*Connect/);
   assert.match(section.querySelector('#compute-tunnel').textContent, /^ssh -N -L 8765:127\.0\.0\.1:8765 /);
   assert.match(section.textContent, /localhost:8765\/cryo-em\//);
+  assert.match(section.textContent, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
+  assert.match(section.textContent, /--cpu-partition NAME/);
+  assert.match(section.textContent, /"userns": true/);
   const download = catalog.apps['cryo-em'].computeServer.download;
   assert.equal(section.querySelector('a[download]').href, download.url);
   assert.ok(command('extract').includes(`wget -O ${download.filename} '${download.url}'`));
@@ -723,12 +740,25 @@ test('Cryo-EM separates the SSH, allocation, compute shell, tmux and server prom
   dom.window.close();
 });
 
+test('Cryo-EM Standalone in an installed desktop suite replaces dead links with readable addresses', async () => {
+  const catalog = await loadStandalone(await loadAppsRegistry());
+  const dom = new JSDOM('<html><body></body></html>', { url: 'http://127.0.0.1:41234/cryo-em/' });
+  const dialog = openStandalone({ title: 'Cryo-EM', app: catalog.apps['cryo-em'], installed: true, renderComputeServer }, dom.window.document);
+  const section = dialog.root.querySelector('#standalone-compute').parentElement;
+  assert.match(section.textContent, /does not open links/i);
+  assert.equal(section.querySelectorAll('a[href]').length, 0, 'installed desktop suite blocks external links');
+  assert.match(section.textContent, /https:\/\/onbunya\.rcc\.uq\.edu\.au\//);
+  assert.match(section.textContent, /https:\/\/github\.com\/UQ-RCC\/hpc-docs\/blob\/main\/guides\/Bunya-User-Guide\.md/);
+  assert.ok(section.querySelector('#compute-extract').textContent.includes(catalog.apps['cryo-em'].computeServer.download.url));
+  dom.window.close();
+});
+
 test('Bunya setup writes a usable Slurm profile for every RELION step and keeps user edits', async t => {
   const app = (await loadStandalone(await loadAppsRegistry())).apps['cryo-em'];
   // The copy served by the archive itself has no download link.
   delete app.computeServer.download;
   const dom = new JSDOM('<html><body></body></html>');
-  const dialog = openStandalone({ title: 'Cryo-EM', app }, dom.window.document);
+  const dialog = openStandalone({ title: 'Cryo-EM', app, renderComputeServer }, dom.window.document);
   assert.equal(dialog.root.querySelector('#compute-extract'), null);
   const setup = dialog.root.querySelector('#compute-bunya').textContent;
   dom.window.close();
@@ -772,7 +802,7 @@ test('compute server setup does not fabricate an unpublished backend download', 
   const dom = new JSDOM('<html><body></body></html>');
   const app = structuredClone(catalog.apps.nesvor);
   app.computeServer.download = null;
-  const dialog = openStandalone({ title: 'NeSVoR', app }, dom.window.document);
+  const dialog = openStandalone({ title: 'NeSVoR', app, renderComputeServer }, dom.window.document);
   const section = dialog.root.querySelector('#standalone-compute').parentElement;
   assert.match(section.textContent, /released server download is not available/);
   assert.equal(section.querySelector('a[download]'), null);
@@ -782,20 +812,20 @@ test('compute server setup does not fabricate an unpublished backend download', 
 test('histo2mri Standalone shows Docker compute server (optional GPU) and histo2mri container', async () => {
   const catalog = await loadStandalone(await loadAppsRegistry());
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://preview.example/histo2mri/' });
-  const dialog = openStandalone({ title: 'Histology to MRI', app: catalog.apps['histo2mri'] }, dom.window.document);
+  const dialog = openStandalone({ title: 'Histology to MRI', app: catalog.apps['histo2mri'], renderComputeServer }, dom.window.document);
   const headings = [...dialog.root.querySelectorAll('section > h3')].map(node => node.textContent);
   assert.deepEqual(headings, ['Compute server · Linux with Docker (optional NVIDIA GPU)', 'Neurodesk containers']);
   const compute = dialog.root.querySelector('#standalone-compute').parentElement;
   assert.doesNotMatch(compute.textContent, /NeSVoR/i);
   assert.doesNotMatch(dialog.root.textContent, DIALOG_FORBIDDEN);
   assert.equal(compute.querySelector('#compute-doctor').textContent, './neurodesk-compute doctor');
-  assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261216');
+  assert.equal(compute.querySelector('#compute-pull').textContent, 'docker pull vnmd/histo2mri_0.2.0:20261228');
   assert.equal(compute.querySelector('#compute-start').textContent, "./start.sh --runner docker --allow-origin 'https://preview.example'");
-  assert.match(compute.textContent, /one with driver 580 or newer/);
+  assert.match(compute.textContent, /Turing generation \(2018\) or newer with driver 525\.60\.13 or newer \(tested with 535; Blackwell cards such as the RTX 50 series need 570\.26 or newer\)/);
   assert.match(compute.textContent, /Run on compute server/);
   const containers = dialog.root.querySelector('#standalone-neurodesk').parentElement;
-  assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261216/);
-  assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261216\.simg/);
+  assert.match(containers.textContent, /docker pull vnmd\/histo2mri_0\.2\.0:20261228/);
+  assert.match(containers.textContent, /curl -fLO https:\/\/neurocontainers\.neurodesk\.workers\.dev\/histo2mri_0\.2\.0_20261228\.simg/);
   dom.window.close();
 });
 
@@ -818,11 +848,24 @@ test('deployed standalone smoke expects the same compute-server heading that ope
     }],
   ];
   for (const [label, app] of cases) {
-    const dialog = openStandalone({ title: label, app, scanners: catalog.scanners }, dom.window.document);
+    const dialog = openStandalone({ title: label, app, scanners: catalog.scanners, renderComputeServer }, dom.window.document);
     assert.equal(dialog.root.querySelector('#standalone-compute')?.textContent, expectedComputeServerHeading(app.computeServer), label);
     dialog.root.remove();
   }
   dom.window.close();
+});
+
+test('stageStandaloneAssets copies compute shell modules only when remoteCompute is enabled', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'standalone-stage-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const plain = join(dir, 'plain');
+  const remote = join(dir, 'remote');
+  await stageStandaloneAssets(plain, { remoteCompute: false });
+  await stageStandaloneAssets(remote, { remoteCompute: true });
+  for (const module of COMPUTE_SHELL_COMPONENTS) {
+    assert.equal(existsSync(join(plain, 'shell-adapters/components', module)), false, `${module} must be omitted for non-compute apps`);
+    assert.equal(existsSync(join(remote, 'shell-adapters/components', module)), true, `${module} must be staged for remote_compute apps`);
+  }
 });
 
 test('portable command-line rows show extraction and the release spec run command', async () => {

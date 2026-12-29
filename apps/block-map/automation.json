@@ -37,7 +37,7 @@
         "primaryOnly": {
           "type": "boolean",
           "default": true,
-          "description": "Retain only primary alignments (tp:A:P or untagged)."
+          "description": "Retain only primary alignments (tp:A:P, tp:A:I, or untagged)."
         }
       },
       "artifacts": {

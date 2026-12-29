@@ -6,7 +6,10 @@ use num_complex::Complex64 as C;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-use crate::background::{estimate_background_hsvd, estimate_water_amp_t0, klose_ecc, remove_water_hlsvd};
+use crate::background::{
+    estimate_background_hsvd, estimate_water_amp_t0, klose_ecc, refit_background_amplitudes,
+    remove_water_hlsvd, BackgroundModel,
+};
 use crate::io::{calibrate_basis_per_proton, parse_basis, parse_raw, resample_basis_fid, BasisSet};
 use crate::linalg::{bin_ppm, fft_forward, fft_inverse, fft_unitary, is_contrast_identifiable, nnls, solve_linear, solve_spd, sym_pinv};
 
@@ -443,7 +446,9 @@ fn optimize_global(
                 1 => st_p.phi1 += h,
                 2 => st_p.df_c += h,
                 3 => st_p.d_c += h,
-                4 => st_p.g_c += h,
+                // Gaussian damping depends on width squared. Differentiate in
+                // Hz² so the column remains identifiable at zero width.
+                4 => st_p.g_c = (state.g_c.powi(2) + h).sqrt(),
                 _ => unreachable!(),
             }
             let r_p = eval_residual_fixed(basis_fids, t, y_win, n0, window, &st_p, &amps);
@@ -469,6 +474,34 @@ fn optimize_global(
             }
         }
 
+        let at_lo = [
+            false,
+            state.phi1 <= -max_phi1 + 1e-12,
+            state.df_c <= -max_shift_hz + 1e-12,
+            state.d_c <= 1e-12,
+            state.g_c <= 1e-12,
+        ];
+        let at_hi = [
+            false,
+            state.phi1 >= max_phi1 - 1e-12,
+            state.df_c >= max_shift_hz - 1e-12,
+            state.d_c >= max_d_hz - 1e-12,
+            state.g_c >= max_g_hz - 1e-12,
+        ];
+        // Solve on the free variables. Clipping an outward step after the
+        // solve leaves correlated parameters compensating for a move that
+        // never happens (especially Lorentzian vs Gaussian broadening).
+        for i in 0..NP {
+            if (at_lo[i] && jtr[i] <= 0.0) || (at_hi[i] && jtr[i] >= 0.0) {
+                for j in 0..NP {
+                    jtj[i * NP + j] = 0.0;
+                    jtj[j * NP + i] = 0.0;
+                }
+                jtj[i * NP + i] = 1.0;
+                jtr[i] = 0.0;
+            }
+        }
+
         let mut accepted = false;
         for _ in 0..10 {
             let mut lhs = jtj;
@@ -485,8 +518,14 @@ fn optimize_global(
             cand.phi1 += step[1].clamp(-0.15, 0.15);
             cand.df_c += step[2].clamp(-0.08 * hzpppm, 0.08 * hzpppm);
             cand.d_c += step[3].clamp(-10.0, 10.0);
-            cand.g_c += step[4].clamp(-10.0, 10.0);
+            cand.g_c = (state.g_c.powi(2) + step[4]).max(0.0).sqrt()
+                .clamp(state.g_c - 10.0, state.g_c + 10.0);
             clamp_global(&mut cand);
+
+            let cand_step_norm = (cand.phi0 - state.phi0).hypot(cand.phi1 - state.phi1)
+                + ((cand.df_c - state.df_c) / hzpppm.max(1.0)).abs()
+                + ((cand.d_c - state.d_c) / 10.0).abs()
+                + ((cand.g_c - state.g_c) / 10.0).abs();
 
             let (c_amps, c_res, c_cost) = solve_varpro(basis_fids, t, y_win, n0, window, &cand);
             if c_cost < cost {
@@ -497,7 +536,7 @@ fn optimize_global(
                 cost = c_cost;
                 lambda = (lambda * 0.3).max(1e-7);
                 accepted = true;
-                if rel_improv < 1e-8 {
+                if rel_improv < 1e-8 || cand_step_norm < 1e-6 {
                     converged = true;
                 }
                 break;
@@ -505,14 +544,51 @@ fn optimize_global(
                 lambda = (lambda * 5.0).min(1e8);
             }
         }
-        if converged || !accepted {
-            if !accepted {
+        if converged {
+            break;
+        }
+        if !accepted {
+            // Only declare convergence on a rejected step if the projected gradient
+            // (ignoring components pointing outward against an active box bound) is tiny.
+            let mut max_diag = 0.0_f64;
+            let mut max_pgrad = 0.0_f64;
+            for i in 0..NP {
+                if (at_lo[i] && jtr[i] <= 0.0) || (at_hi[i] && jtr[i] >= 0.0) {
+                    continue;
+                }
+                max_diag = max_diag.max(jtj[i * NP + i]);
+                max_pgrad = max_pgrad.max(jtr[i].abs());
+            }
+            if max_diag <= 1e-30 || max_pgrad <= 1e-5 * max_diag.sqrt() * cost.sqrt().max(1e-30) {
                 converged = true;
             }
             break;
         }
     }
     (state, amps, cost, converged, iters)
+}
+
+/// Shared MAP prior precisions `(prior_df_w, prior_dd_w)` for per-metabolite frequency
+/// shift and Lorentzian damping deviations, used identically in `refine_per_metabolite`
+/// and `compute_crlb`. Tightens the Gaussian prior SD to physiological bounds
+/// (`tau_f <= 0.004 ppm`, `tau_d <= 2*sqrt(f0/85.16)/pi Hz`) while preserving user
+/// hard bounds and zero-disable semantics.
+fn per_met_prior_weights(hzpppm: f64, max_shift_ppm: f64, max_damp_hz: f64, noise_var: f64) -> (f64, f64) {
+    let max_df = (max_shift_ppm * hzpppm).max(0.0);
+    let max_dd = max_damp_hz.max(0.0);
+    let tau_f = (0.5 * max_df).min(0.004 * hzpppm);
+    let tau_d = (0.5 * max_dd).min(2.0 * (hzpppm / 85.16).sqrt() / PI);
+    let prior_df_w = if max_df > 1e-9 && tau_f > 1e-9 {
+        noise_var / (tau_f * tau_f)
+    } else {
+        0.0
+    };
+    let prior_dd_w = if max_dd > 1e-9 && tau_d > 1e-9 {
+        noise_var / (tau_d * tau_d)
+    } else {
+        0.0
+    };
+    (prior_df_w, prior_dd_w)
 }
 
 /// Optional bounded per-metabolite frequency shift and Lorentzian damping refinement
@@ -544,10 +620,7 @@ fn refine_per_metabolite(
         return (state, amps, data_cost);
     }
 
-    // Soft-constraint prior weight scaled to noise variance (sigma^2 / (0.5 * bound)^2):
-    // pulls unconstrained low-SNR peaks gently back toward 0 without biasing strong peaks.
-    let prior_df_w = if max_df > 1e-9 { noise_var / (0.5 * max_df).powi(2) } else { 0.0 };
-    let prior_dd_w = if max_dd > 1e-9 { noise_var / (0.5 * max_dd).powi(2) } else { 0.0 };
+    let (prior_df_w, prior_dd_w) = per_met_prior_weights(hzpppm, max_shift_ppm, max_damp_hz, noise_var);
 
     let pen_of = |st: &NonlinearState| -> f64 {
         let mut p = 0.0;
@@ -718,10 +791,16 @@ fn estimate_noise_variance(fid: &[C], usable_len: usize) -> f64 {
 ///   their sum remains identifiable)
 /// - free global nonlinear parameters `(phi0, phi1, df_c, d_c, g_c)`
 /// - free per-metabolite `(delta_f, delta_d)` with their exact MAP prior precision
-///   matching `refine_per_metabolite`.
-/// Returns `(amp_cov_full_MxM, amp_null_basis_over_M, fisher_rank)`.
+///   matching `refine_per_metabolite`
+/// - Subtract-QUEST background nuisance parameters (complex amplitudes, frequencies,
+///   and dampings of retained broad HSVD poles) so background correlation propagates
+///   into overlapping metabolite uncertainties.
+/// Returns `(amp_cov_full_MxM, amp_null_basis_over_M, fisher_rank, sigma2_crlb)`.
+#[allow(clippy::too_many_arguments)]
 fn compute_crlb(
     basis_fids: &[Vec<C>],
+    y_work: &[C],
+    bg_model: &BackgroundModel,
     t: &[f64],
     usable_len: usize,
     dt: f64,
@@ -732,17 +811,16 @@ fn compute_crlb(
     amps: &[f64],
     max_shift_ppm: f64,
     max_damp_hz: f64,
-    sigma2_prior: f64,
-    sigma2_crlb: f64,
-) -> (Vec<f64>, Vec<Vec<f64>>, usize) {
+    sigma2_time: f64,
+) -> (Vec<f64>, Vec<Vec<f64>>, usize, f64) {
     let m = basis_fids.len();
     if m == 0 || amps.iter().all(|&a| a <= 0.0) {
-        return (vec![0.0; m * m], Vec::new(), 0);
+        return (vec![0.0; m * m], Vec::new(), 0, sigma2_time);
     }
     let u_len = usable_len.min(t.len()).max(16);
     let crlb_window = match build_fit_window(u_len, u_len, dt, hzpppm, ppm_start, ppm_end) {
         Ok(w) => w,
-        Err(_) => return (vec![0.0; m * m], Vec::new(), 0),
+        Err(_) => return (vec![0.0; m * m], Vec::new(), 0, sigma2_time),
     };
     let rows = 2 * crlb_window.bins.len();
     let t_u = &t[..u_len];
@@ -750,8 +828,9 @@ fn compute_crlb(
     let active: Vec<usize> = (0..m).filter(|&i| amps[i] > 0.0).collect();
 
     // 1. Amplitude Jacobian columns for ALL `m` metabolites (indices 0..m).
-    let mut cols: Vec<Vec<f64>> = Vec::with_capacity(m + 5 + 2 * active.len());
-    let mut prior_diag: Vec<f64> = Vec::with_capacity(m + 5 + 2 * active.len());
+    let n_bg = bg_model.poles.len();
+    let mut cols: Vec<Vec<f64>> = Vec::with_capacity(m + 5 + 2 * active.len() + 4 * n_bg);
+    let mut prior_diag: Vec<f64> = Vec::with_capacity(m + 5 + 2 * active.len() + 4 * n_bg);
     for idx in 0..m {
         let d_eff = (state.d_c + state.delta_d[idx]).max(0.0);
         let f_eff = state.df_c + state.delta_f[idx];
@@ -760,7 +839,8 @@ fn compute_crlb(
         prior_diag.push(0.0);
     }
 
-    // Reference model in unpadded window for finite-difference derivatives w.r.t. global params.
+    // Reference model in unpadded window for finite-difference derivatives w.r.t. global params
+    // and exact unpadded residual variance calculation.
     let eval_model_win = |st: &NonlinearState| -> Vec<f64> {
         let mut sum_fid = vec![C::new(0.0, 0.0); u_len];
         for &idx in &active {
@@ -777,7 +857,6 @@ fn compute_crlb(
     let base_win = eval_model_win(state);
 
     // 2. Global nonlinear parameter derivatives.
-    // phi0 (always interior on S^1)
     {
         let h = 1e-4;
         let mut st_p = state.clone();
@@ -786,7 +865,6 @@ fn compute_crlb(
         cols.push((0..rows).map(|r| (w_p[r] - base_win[r]) / h).collect());
         prior_diag.push(0.0);
     }
-    // phi1 (first-order linear phase, if interior)
     let max_phi1 = 15.0 * PI / 180.0;
     if state.phi1.abs() < max_phi1 - 1e-4 {
         let h = 1e-4;
@@ -796,7 +874,6 @@ fn compute_crlb(
         cols.push((0..rows).map(|r| (w_p[r] - base_win[r]) / h).collect());
         prior_diag.push(0.0);
     }
-    // df_c
     {
         let h = 1e-3 * (hzpppm / 127.7).max(0.5);
         let mut st_p = state.clone();
@@ -805,7 +882,6 @@ fn compute_crlb(
         cols.push((0..rows).map(|r| (w_p[r] - base_win[r]) / h).collect());
         prior_diag.push(0.0);
     }
-    // d_c (only free if strictly interior > 1e-4)
     if state.d_c > 1e-4 {
         let h = 1e-3;
         let mut st_p = state.clone();
@@ -814,7 +890,6 @@ fn compute_crlb(
         cols.push((0..rows).map(|r| (w_p[r] - base_win[r]) / h).collect());
         prior_diag.push(0.0);
     }
-    // g_c (only free if strictly interior > 1e-4)
     if state.g_c > 1e-4 {
         let h = 1e-3;
         let mut st_p = state.clone();
@@ -827,8 +902,7 @@ fn compute_crlb(
     // 3. Per-metabolite (delta_f, delta_d) derivatives with exact MAP prior precision.
     let max_df = (max_shift_ppm * hzpppm).max(0.0);
     let max_dd = max_damp_hz.max(0.0);
-    let prior_df_w = if max_df > 1e-9 { sigma2_prior / (0.5 * max_df).powi(2) } else { 0.0 };
-    let prior_dd_w = if max_dd > 1e-9 { sigma2_prior / (0.5 * max_dd).powi(2) } else { 0.0 };
+    let (prior_df_w, prior_dd_w) = per_met_prior_weights(hzpppm, max_shift_ppm, max_damp_hz, sigma2_time);
     for &idx in &active {
         let a_m = amps[idx];
         let d0 = (state.d_c + state.delta_d[idx]).max(0.0);
@@ -854,28 +928,94 @@ fn compute_crlb(
         }
     }
 
+    // 4. Subtract-QUEST background nuisance columns (complex amplitudes, frequencies,
+    //    and dampings of retained broad HSVD poles) projected without metabolite phase.
+    for p_idx in 0..n_bg {
+        let b_col = &bg_model.cols[p_idx][..u_len];
+        let coeff = bg_model.coeffs[p_idx];
+        let ib_col: Vec<C> = b_col.iter().map(|z| C::new(-z.im, z.re)).collect();
+        cols.push(project_to_window(b_col, 0, &crlb_window));
+        prior_diag.push(0.0);
+        cols.push(project_to_window(&ib_col, 0, &crlb_window));
+        prior_diag.push(0.0);
+        if coeff.norm_sqr() > 1e-30 {
+            let dw_col: Vec<C> = b_col
+                .iter()
+                .enumerate()
+                .map(|(j, &z)| {
+                    let cb = coeff * z;
+                    C::new(-cb.im, cb.re) * t_u[j]
+                })
+                .collect();
+            let da_col: Vec<C> = b_col
+                .iter()
+                .enumerate()
+                .map(|(j, &z)| -(coeff * z) * t_u[j])
+                .collect();
+            cols.push(project_to_window(&dw_col, 0, &crlb_window));
+            prior_diag.push(0.0);
+            cols.push(project_to_window(&da_col, 0, &crlb_window));
+            prior_diag.push(0.0);
+        }
+    }
+
     let p = cols.len();
-    let mut fisher = vec![0.0; p * p];
+    let mut jtj = vec![0.0; p * p];
     for i in 0..p {
         for j in i..p {
             let mut dot = 0.0;
             for r in 0..rows {
                 dot += cols[i][r] * cols[j][r];
             }
-            fisher[i * p + j] = dot;
-            fisher[j * p + i] = dot;
+            jtj[i * p + j] = dot;
+            jtj[j * p + i] = dot;
         }
+    }
+    let mut fisher = jtj.clone();
+    for i in 0..p {
         fisher[i * p + i] += prior_diag[i];
     }
 
     let (pinv, rank, null_basis) = sym_pinv(&fisher, p, 1e-10);
+
+    // Effective residual degrees of freedom `nu = rows - trace(J^T J * (J^T J + Lambda)^+)`
+    // restricted to fitted active/free columns, on the exact same unpadded window.
+    let mut is_fitted = vec![true; p];
+    for i in 0..m {
+        is_fitted[i] = amps[i] > 0.0;
+    }
+    let mut eff_params = 0.0;
+    for i in 0..p {
+        if !is_fitted[i] {
+            continue;
+        }
+        let mut s = 0.0;
+        for j in 0..p {
+            if is_fitted[j] {
+                s += jtj[i * p + j] * pinv[j * p + i];
+            }
+        }
+        eff_params += s;
+    }
+    let eff_params = eff_params.clamp(1.0, (rows.saturating_sub(1)).max(1) as f64);
+    let nu = (rows as f64 - eff_params).max(1.0);
+
+    let y_unpadded = project_to_window(&y_work[..u_len], 0, &crlb_window);
+    let bg_unpadded = project_to_window(&bg_model.fid[..u_len], 0, &crlb_window);
+    let resid_ss_unpadded: f64 = y_unpadded
+        .iter()
+        .zip(base_win.iter().zip(&bg_unpadded))
+        .map(|(y, (m_val, b_val))| (*y - (*m_val + *b_val)).powi(2))
+        .sum();
+    let sigma2_crlb = sigma2_time.max(resid_ss_unpadded / nu);
+
     let mut cov_full = vec![0.0; m * m];
     for i in 0..m {
         for j in 0..m {
             cov_full[i * m + j] = sigma2_crlb * pinv[i * p + j];
         }
     }
-    (cov_full, null_basis, rank)
+    (cov_full, null_basis, rank, sigma2_crlb)
 }
 
 /// Approximate Voigt FWHM (Hz) from Lorentzian width `gamma_l` (Hz) and Gaussian width `gamma_g` (Hz)
@@ -1134,8 +1274,7 @@ pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) ->
     let sigma2_time = estimate_noise_variance(&y_work, usable_len);
 
     // 5. Stage 1 + Subtract-QUEST background estimation (or direct full-record fit when mode == None).
-    let mut background_fid = vec![C::new(0.0, 0.0); n];
-    let mut bg_poles = 0usize;
+    let mut bg_model = BackgroundModel::empty(n);
     let trunc_pts = if opts.background == BackgroundMode::Subtract && opts.truncation_ms > 0.0 {
         ((opts.truncation_ms / 1000.0) / dt).round().clamp(0.0, (usable_len / 4) as f64) as usize
     } else {
@@ -1147,6 +1286,29 @@ pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) ->
         c.n0 == trunc_pts && c.usable_len == usable_len && c.bins == window.bins
     });
 
+    let build_phased_met_fid = |st: &NonlinearState, a_vec: &[f64]| -> Vec<C> {
+        let mut met = vec![C::new(0.0, 0.0); n];
+        for i in 0..basis_fids.len() {
+            if a_vec[i] > 0.0 {
+                let d_eff = (st.d_c + st.delta_d[i]).max(0.0);
+                let f_eff = st.df_c + st.delta_f[i];
+                let bf = eval_basis_fid(&basis_fids[i], t, st.phi0, f_eff, d_eff, st.g_c);
+                for j in 0..n {
+                    met[j] += bf[j] * a_vec[i];
+                }
+            }
+        }
+        if st.phi1.abs() > 1e-12 {
+            fft_forward(&mut met);
+            for k in 0..n {
+                let p = bin_ppm(k, n, dt, hzpppm, 4.65);
+                met[k] *= C::from_polar(1.0, st.phi1 * (p - 2.01));
+            }
+            fft_inverse(&mut met);
+        }
+        met
+    };
+
     let (mut state, mut amps, converged, iters) = if opts.background == BackgroundMode::Subtract && trunc_pts > 0 {
         let y_win_trunc = project_to_window(&y_work, trunc_pts, &window);
         let init_st = match cached_coarse {
@@ -1156,48 +1318,49 @@ pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) ->
         let (st1, amps1, _, _, _) = optimize_global(basis_fids, t, &y_win_trunc, trunc_pts, &window, hzpppm, init_st, 40);
 
         // Compute full-record metabolite signal from Stage 1 and extract broad background via HSVD.
-        let mut met1 = vec![C::new(0.0, 0.0); n];
-        for i in 0..basis_fids.len() {
-            if amps1[i] > 0.0 {
-                let d_eff = (st1.d_c + st1.delta_d[i]).max(0.0);
-                let f_eff = st1.df_c + st1.delta_f[i];
-                let bf = eval_basis_fid(&basis_fids[i], t, st1.phi0, f_eff, d_eff, st1.g_c);
-                for j in 0..n {
-                    met1[j] += bf[j] * amps1[i];
+        let met1 = build_phased_met_fid(&st1, &amps1);
+        let resid1: Vec<C> = y_work.iter().zip(&met1).map(|(y, m)| *y - *m).collect();
+        bg_model = estimate_background_hsvd(&resid1, usable_len, dt, hzpppm, opts.ppm_end, opts.ppm_start);
+
+        // Stage 2: subtract broad background and refit on the full record (n0 = 0).
+        let y_minus_bg: Vec<C> = y_work.iter().zip(&bg_model.fid).map(|(y, b)| *y - *b).collect();
+        let y_win_clean = project_to_window(&y_minus_bg, 0, &window);
+        let (mut st2, mut amps2, mut cost2, mut conv2, mut it2) = optimize_global(basis_fids, t, &y_win_clean, 0, &window, hzpppm, st1, 60);
+
+        // Single linear background amplitude refit against the Stage-2 metabolite residual
+        // (no extra HSVD); retain only if the same windowed objective strictly improves.
+        if !bg_model.cols.is_empty() {
+            let met2 = build_phased_met_fid(&st2, &amps2);
+            let resid2: Vec<C> = y_work.iter().zip(&met2).map(|(y, m)| *y - *m).collect();
+            if let Some((bg_refit, coeffs_refit)) = refit_background_amplitudes(&resid2, &bg_model.cols) {
+                let y_minus_refit: Vec<C> = y_work.iter().zip(&bg_refit).map(|(y, b)| *y - *b).collect();
+                let y_win_refit = project_to_window(&y_minus_refit, 0, &window);
+                let (st3, amps3, cost3, conv3, it3) = optimize_global(basis_fids, t, &y_win_refit, 0, &window, hzpppm, st2.clone(), 30);
+                if cost3.is_finite() && cost3 < cost2 {
+                    bg_model.fid = bg_refit;
+                    bg_model.coeffs = coeffs_refit;
+                    st2 = st3;
+                    amps2 = amps3;
+                    cost2 = cost3;
+                    conv2 = conv3;
+                    it2 += it3;
                 }
             }
         }
-        // Apply Stage-1 linear phase `st1.phi1` to `met1` in frequency domain so `resid1`
-        // subtracts the properly phased metabolite estimate before HSVD background modeling.
-        if st1.phi1.abs() > 1e-12 {
-            fft_forward(&mut met1);
-            for k in 0..n {
-                let p = bin_ppm(k, n, dt, hzpppm, 4.65);
-                met1[k] *= C::from_polar(1.0, st1.phi1 * (p - 2.01));
-            }
-            fft_inverse(&mut met1);
-        }
-        let resid1: Vec<C> = y_work.iter().zip(&met1).map(|(y, m)| *y - *m).collect();
-        let (bg, poles) = estimate_background_hsvd(&resid1, dt, hzpppm, opts.ppm_end, opts.ppm_start);
-        background_fid = bg;
-        bg_poles = poles;
-
-        // Stage 2: subtract broad background and refit on the full record (n0 = 0).
-        let y_minus_bg: Vec<C> = y_work.iter().zip(&background_fid).map(|(y, b)| *y - *b).collect();
-        let y_win_clean = project_to_window(&y_minus_bg, 0, &window);
-        let (st2, amps2, _, conv2, it2) = optimize_global(basis_fids, t, &y_win_clean, 0, &window, hzpppm, st1, 45);
+        let _ = cost2;
         (st2, amps2, conv2, it2)
     } else {
         let init_st = match cached_coarse {
             Some(c) => coarse_global_init_from_cache(c, basis_fids.len(), &y_win_full),
             None => coarse_global_init(basis_fids, t, &y_win_full, 0, &window, hzpppm, basis_lw_hz),
         };
-        let (st, a, _, conv, it) = optimize_global(basis_fids, t, &y_win_full, 0, &window, hzpppm, init_st, 50);
+        let (st, a, _, conv, it) = optimize_global(basis_fids, t, &y_win_full, 0, &window, hzpppm, init_st, 60);
         (st, a, conv, it)
     };
+    let bg_poles = bg_model.poles.len();
 
     // 6. Optional bounded per-metabolite frequency shift & damping refinement (soft constraints).
-    let y_minus_bg: Vec<C> = y_work.iter().zip(&background_fid).map(|(y, b)| *y - *b).collect();
+    let y_minus_bg: Vec<C> = y_work.iter().zip(&bg_model.fid).map(|(y, b)| *y - *b).collect();
     let y_win_clean = project_to_window(&y_minus_bg, 0, &window);
     if opts.max_shift_ppm > 0.0 || opts.max_damp_hz > 0.0 {
         let (st_ref, a_ref, _) = refine_per_metabolite(
@@ -1233,12 +1396,9 @@ pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) ->
         met_fids.push(bf);
     }
 
-    // Effective residual variance in the frequency window (use max of time-tail sigma^2 and
-    // residual variance so CRLBs are never anti-conservative when model mismatch exists,
-    // while matching exact Fisher CRLB under pure white Gaussian noise).
     let fit_win = {
         let mut met_w = project_to_window_phased(&total_met_fid, 0, &window, state.phi1);
-        let bg_w = project_to_window(&background_fid, 0, &window);
+        let bg_w = project_to_window(&bg_model.fid, 0, &window);
         for (m, b) in met_w.iter_mut().zip(&bg_w) {
             *m += *b;
         }
@@ -1254,18 +1414,13 @@ pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) ->
     let pad_ratio = (usable_len as f64 / n as f64).clamp(0.1, 1.0);
     let sigma2_window = sigma2_time * pad_ratio;
     let active_count = amps.iter().filter(|&&a| a > 0.0).count();
-    let eff_obs = (y_win_full.len() as f64 * pad_ratio).round() as isize;
-    let dof = (eff_obs - (active_count as isize + 4)).max(1) as f64;
-    let sigma2_resid_unpadded = resid_ss / dof;
-    let sigma2_crlb = if sigma2_resid_unpadded > 2.5 * sigma2_time {
-        sigma2_resid_unpadded
-    } else {
-        sigma2_time
-    };
 
-    // 8. Cramér-Rao Lower Bounds via Fisher Information Matrix on unpadded `usable_len` grid.
-    let (cov_amp, null_basis, fisher_rank) = compute_crlb(
+    // 8. Cramér-Rao Lower Bounds via Fisher Information Matrix on unpadded `usable_len` grid,
+    //    including background nuisance columns and smooth residual-variance scaling.
+    let (cov_amp, null_basis, fisher_rank, sigma2_crlb) = compute_crlb(
         basis_fids,
+        &y_work,
+        &bg_model,
         t,
         usable_len,
         dt,
@@ -1277,7 +1432,6 @@ pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) ->
         opts.max_shift_ppm,
         opts.max_damp_hz,
         sigma2_time,
-        sigma2_crlb,
     );
 
     // 9. Water scaling (matching LCModel WCONC=35880, ATTH2O=0.7, Cr 3.027 ppm reference,
@@ -1409,7 +1563,7 @@ pub fn run_quest_with_prepared(prepared: &PreparedBasis, opts: &QuestOptions) ->
             .collect()
     };
     let data_curve = dephase_spec(&y_work, true);
-    let bg_curve = dephase_spec(&background_fid, true);
+    let bg_curve = dephase_spec(&bg_model.fid, true);
     // Note: total_met_fid has phi0 baked in, while phi1 lives in the frequency operator, so
     // dephasing total_met_fid by -phi0 (without -phi1) aligns it identically to `data_curve`!
     let met_total_curve = dephase_spec(&total_met_fid, false);

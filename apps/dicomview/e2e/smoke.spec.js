@@ -182,7 +182,11 @@ test('dicompare fails, cancels and retries, then summarises the example and chec
   await button.click();
   await expect(status(page)).toHaveText('5 acquisitions checked against QSM Consensus Guidelines', { timeout: 120000 });
   await expect(page.locator('#complianceReport .dicompare-error')).toHaveCount(0);
-  await expect(page.locator('#complianceReport .dicompare-summary')).toContainText('21 Passed');
+  // Enhanced MR shared functional groups expose FlipAngle, RepetitionTime and PixelBandwidth,
+  // turning four previously missing-field checks into passes and evaluating T1w Ernst angle (8.00°).
+  await expect(page.locator('#complianceReport .dicompare-summary')).toContainText('25 Passed');
+  await expect(page.locator('#complianceReport')).not.toContainText('Missing fields: FlipAngle, RepetitionTime');
+  await expect(page.locator('#complianceReport')).toContainText('Found 8.00°');
   await expect(page.locator('#complianceReport .dicompare-status-fail').first()).toBeVisible();
 
   await page.evaluate(() => { window.breakChecks = true; });

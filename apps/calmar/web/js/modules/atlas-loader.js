@@ -1,3 +1,5 @@
+import { fetchWithRetry } from '@neurodesk/webapp-components/fetch';
+
 const ATLAS_CACHE = 'lnm-assets-v1';
 
 async function getNifti() {
@@ -66,7 +68,17 @@ export async function decodeNiftiBuffer(arrayBuffer) {
 
   const header = niftiApi.readHeader(buffer);
   const imageBuffer = niftiApi.readImage(header, buffer);
-  const data = typedArrayForImage(header, imageBuffer);
+  const rawData = typedArrayForImage(header, imageBuffer);
+  const slope = Number(header.scl_slope);
+  const inter = Number.isFinite(Number(header.scl_inter)) ? Number(header.scl_inter) : 0;
+  let data = rawData;
+  if (Number.isFinite(slope) && slope !== 0 && (slope !== 1 || inter !== 0)) {
+    const scaled = new Float32Array(rawData.length);
+    for (let i = 0; i < rawData.length; i++) {
+      scaled[i] = rawData[i] * slope + inter;
+    }
+    data = scaled;
+  }
   const dims = extractDims(header);
   const dtype = header.getDatatypeCodeString
     ? header.getDatatypeCodeString(header.datatypeCode)
@@ -237,7 +249,7 @@ export async function fetchCacheFirst(url, cacheKey, cache, options = {}) {
       }
     }
   }
-  const response = await (signal ? fetch(url, { signal }) : fetch(url));
+  const response = await fetchWithRetry(url, { signal }, { retryTransient: true });
   if (!response.ok) throw new Error(`fetch ${url} -> HTTP ${response.status}`);
 
   // Stream-read for progress reporting if a callback is provided AND

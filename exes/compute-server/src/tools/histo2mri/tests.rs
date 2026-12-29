@@ -294,15 +294,38 @@ fn levels_follow_histo2mri_console_format() {
         level("section ... FAILED (ValueError: empty, elapsed=1.0s)"),
         LogLevel::Error
     );
-    assert_eq!(
-        level("    DEBUG histo2mri.matching: median reprojection error 2.1"),
-        LogLevel::Info
-    );
+    for exception in [
+        "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.",
+        "onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument: invalid input",
+        "onnxruntime.capi.onnxruntime_pybind11_state.Fail: bad graph",
+        "onnxruntime.capi.onnxruntime_pybind11_state.EPFail: CUDA execution provider failure",
+        "RuntimeError: CUDA error: no kernel image is available",
+        "Exception: something failed",
+        "Exception",
+        "CustomException: bad state",
+        "KeyboardInterrupt",
+        "SystemExit: 1",
+    ] {
+        assert_eq!(level(exception), LogLevel::Error, "{exception}");
+    }
+    for info in [
+        "Error: 0.34 mm",
+        "Exit: 0",
+        "Interrupt",
+        "pkg.lower: not a class",
+        "    DEBUG histo2mri.matching: median reprojection error 2.1",
+        "mean registration error: 0.34 mm",
+        "    raise RuntimeError(\"CUDA out of memory\")",
+        "    torch.OutOfMemoryError: indented",
+        "2026-12-28 10:00:00 [INFO] RuntimeError: timestamped info",
+        "[7/19] Fine patch matching",
+    ] {
+        assert_eq!(level(info), LogLevel::Info, "{info}");
+    }
     assert_eq!(
         level("2026-12-14 10:00:00 [WARNING] SIMULATED histo2mri"),
         LogLevel::Warning
     );
-    assert_eq!(level("[7/19] Fine patch matching"), LogLevel::Info);
 }
 
 #[test]
@@ -326,18 +349,20 @@ fn gpu_is_passed_only_when_detected_and_never_required() {
     for (cpu, gpu) in [(false, false), (true, true)] {
         assert!(!request(cpu, gpu).argv.iter().any(|arg| arg == "--device"));
     }
-    let docker = crate::runner::docker::docker_args("custom-nesvor-image", &request(false, true));
+    let docker =
+        crate::runner::docker::docker_args("custom-nesvor-image", &request(false, true), None);
     assert!(docker.windows(2).any(|pair| pair == ["--gpus", "all"]));
     assert!(docker
         .windows(2)
         .any(|pair| pair[0] == "--pull=never" && pair[1] == IMAGE));
     let cpu_only =
-        crate::runner::docker::docker_args("custom-nesvor-image", &request(false, false));
+        crate::runner::docker::docker_args("custom-nesvor-image", &request(false, false), None);
     assert!(!cpu_only.contains(&"--gpus".to_string()));
     assert!(!cpu_only.contains(&"custom-nesvor-image".to_string()));
     let apptainer = crate::runner::apptainer::apptainer_args(
         std::path::Path::new("/i.sif"),
         &request(false, true),
+        None,
     );
     assert!(apptainer.contains(&"--nv".to_string()));
 }

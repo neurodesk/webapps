@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 export async function verifyOffline(page, { download }) {
-  await page.locator('select[data-neurodesk-example]').selectOption('rodent-mri');
-  await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', { timeout: 120000 });
+  await selectExample(page, 'rodent-mri');
   await expect(page.locator('#runButton')).toBeEnabled({ timeout: 60000 });
   await page.locator('#runButton').click();
   await expect(page.locator('#statusText')).toHaveText('Brain image and mask ready', { timeout: 300000 });

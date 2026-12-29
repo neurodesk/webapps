@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { expect } from '@playwright/test';
+import { selectExample } from './load-example.mjs';
 
 // Only generated test volumes take this path. The reference files were
 // compressed on Unix, but gzip records the host OS in byte 9 (RFC 1952).
@@ -19,10 +20,7 @@ export function dentalReportWorkflow(appId, load, expectedStatus, checkReport) {
     if (typeof load === 'function') {
       await load(page);
     } else {
-      await page.locator('select[data-neurodesk-example]').selectOption(load);
-      await expect(page.locator('[data-neurodesk-examples]')).toHaveAttribute('data-example-state', 'ready', {
-        timeout: 120000,
-      });
+      await selectExample(page, load);
     }
     await page.locator('#runButton, #runBtn').click({ timeout: 60000 });
     await expect(page.locator('#statusText')).toContainText(expectedStatus, { timeout: 60000 });

@@ -155,18 +155,19 @@ test("analyze() computes tables, NIfTI outputs, handles unit conversions and 5D 
   assert.equal(resHi.images.ed_segmentation.preview.data.includes(255), false);
 });
 
-test("analyze() rejects malformed vox_offset, reserved unit codes, unitless primary cine, and grid mismatches", async () => {
+test("analyze() assumes mm with warning for unitless xyzt_units=0 cine, and rejects malformed vox_offset, reserved unit codes, and grid mismatches", async () => {
   const { cine, mask, dims } = buildCineAndMask();
   const affMm = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
   const affShifted = [[1, 0, 0, 2], [0, 1, 0, 0], [0, 0, 5, 0], [0, 0, 0, 1]];
 
-  await assert.rejects(
-    analyze({
-      cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 0 })],
-      mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
-    }),
-    /spatial units/i
-  );
+  const resUnitlessCine = await analyze({
+    cine: [makeNifti1({ dims, affine: affMm, data: cine, datatype: 4, xyztUnits: 0 })],
+    mask: [makeNifti1({ dims, affine: affMm, data: mask, datatype: 2, xyztUnits: 10 })],
+  });
+  assert.equal(resUnitlessCine.details.unitlessCineAssumedMm, true);
+  assert.equal(resUnitlessCine.details.provenance.assumedMillimetres, true);
+  assert.ok(resUnitlessCine.details.warnings.some((w) => /assumed millimetres/i.test(w)));
+  assert.match(resUnitlessCine.note, /assumed millimetres/i);
 
   await assert.rejects(
     analyze({
@@ -262,4 +263,64 @@ test("analyze() never fabricates heart rate and renders unavailable Cardiac Outp
   const coWithHr = resWithHr.tables.metrics.rows.find((row) => row[0] === "Cardiac Output (CO)");
   assert.equal(typeof coWithHr[1], "number");
   assert.ok(coWithHr[1] > 0);
+
+  // Non-periodic cine ending at ES (no filling captured after ES): PFR must render as null/empty/—
+  // across JSON details, CSV export, and HTML report table (never 0 or NaN).
+  const nx10 = 20;
+  const ny10 = 20;
+  const nz10 = 3;
+  const nt10 = 10;
+  const cine10 = new Int16Array(nx10 * ny10 * nz10 * nt10).fill(100);
+  const mask10 = new Uint8Array(nx10 * ny10 * nz10 * nt10);
+  for (let t = 0; t < nt10; t++) {
+    const r = 7.5 - t * 0.45;
+    for (let z = 0; z < nz10; z++) {
+      for (let y = 0; y < ny10; y++) {
+        for (let x = 0; x < nx10; x++) {
+          if (Math.hypot(x - 9.5, y - 9.5) <= r) {
+            mask10[x + nx10 * (y + ny10 * (z + nz10 * t))] = 2;
+          }
+        }
+      }
+    }
+  }
+  const dims10 = [nx10, ny10, nz10, nt10];
+  const resNoFill = await analyze(
+    {
+      cine: [makeNifti1({ dims: dims10, affine: affMm, data: cine10, datatype: 4, xyztUnits: 10 })],
+      mask: [makeNifti1({ dims: dims10, affine: affMm, data: mask10, datatype: 2, xyztUnits: 10 })],
+    },
+    { unitScale: "clinical", frameDurationMs: "40", heartRateBpm: "" }
+  );
+  assert.equal(resNoFill.details.dynamics.available, true);
+  assert.ok(resNoFill.details.dynamics.perMlS > 0);
+  assert.equal(resNoFill.details.dynamics.pfrMlS, null);
+  assert.match(resNoFill.details.dynamics.pfrReason, /filling after end-systole was not captured/i);
+  const pfrRow = resNoFill.tables.metrics.rows.find((row) => row[0] === "Peak Filling Rate (PFR)");
+  assert.equal(pfrRow[1], null);
+  assert.match(pfrRow[3], /Unavailable.*filling after end-systole was not captured/i);
+  const pfrCsv = parseTable(csv(resNoFill.tables.metrics)).find((r) => r.Metric === "Peak Filling Rate (PFR)");
+  assert.equal(pfrCsv.Value, "");
+
+  const dom2 = new JSDOM("<!doctype html><html><body><section id='report'></section></body></html>");
+  const prevDoc2 = globalThis.document;
+  const prevWin2 = globalThis.window;
+  const prevOption2 = globalThis.Option;
+  globalThis.document = dom2.window.document;
+  globalThis.window = dom2.window;
+  globalThis.Option = dom2.window.Option;
+  globalThis.window.matchMedia = () => ({ matches: false });
+  try {
+    const reportEl2 = dom2.window.document.getElementById("report");
+    showReport(reportEl2, resNoFill.tables.metrics, resNoFill.note, resNoFill.plot);
+    const rows2 = [...reportEl2.querySelectorAll("tbody tr")].map((tr) =>
+      [...tr.querySelectorAll("td")].map((td) => td.textContent)
+    );
+    const renderedPfr = rows2.find((cells) => cells[0] === "Peak Filling Rate (PFR)");
+    assert.equal(renderedPfr[1], "—");
+  } finally {
+    globalThis.document = prevDoc2;
+    globalThis.window = prevWin2;
+    globalThis.Option = prevOption2;
+  }
 });

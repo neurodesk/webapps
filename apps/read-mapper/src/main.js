@@ -368,6 +368,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     $("outputSection").open = true;
 
     const doneMsg = `Mapped ${result.mappedReads.toLocaleString()} / ${result.totalReads.toLocaleString()} reads (${result.mappingRatePct.toFixed(1)}%)`;
+    for (const w of result.warnings ?? []) log.log(`Notice: ${w}`, "warn", "analysis");
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

@@ -178,8 +178,9 @@ function renderActiveView() {
     });
   }
 
+  const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
   $("viewerPrimary").textContent = `${result.nSpots.toLocaleString()} spots · ${result.selectedGene} · Moran's I ${Number.isFinite(result.moransI) ? result.moransI.toFixed(3) : "—"}`;
-  $("viewerSecondary").textContent = `${result.domains.length} domain(s) · ${result.nGenes.toLocaleString()} gene(s)`;
+  $("viewerSecondary").textContent = `${warnTag}${result.domains.length} domain(s) · ${result.nGenes.toLocaleString()} gene(s)`;
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -187,7 +188,8 @@ const stopHover = bindCanvasHoverInspector($("canvas"), {
   getIdleText: () => {
     if (currentRun?.result) {
       const { result } = currentRun;
-      return `${result.domains.length} domain(s) · ${result.nGenes.toLocaleString()} gene(s)`;
+      const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
+      return `${warnTag}${result.domains.length} domain(s) · ${result.nGenes.toLocaleString()} gene(s)`;
     }
     if (preview.hasPreview()) {
       const pv = preview.getState();
@@ -333,6 +335,9 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
     const doneMsg = `Spatial ready · ${result.nSpots} spots · ${result.selectedGene} · Moran's I ${Number.isFinite(result.moransI) ? result.moransI.toFixed(3) : "—"}`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);

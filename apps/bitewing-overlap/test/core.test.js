@@ -16,7 +16,23 @@ import {
   gradeOverlap,
   resolveCalibration,
 } from "../src/core/overlap.js";
+import { buildViewerOverlays } from "../src/display.js";
 import { buildOverlapCsv, buildProvenanceRecord } from "../src/outputs.js";
+
+test("bitewing live and exported ruler labels require active ruler calibration", () => {
+  const ruler = { p1: { x: 10, y: 30 }, p2: { x: 70, y: 30 }, knownMm: 10 };
+  const options = { showRuler: true, ruler, rulerPlaced: true };
+  const active = resolveCalibration({ calibrationMode: "ruler", ruler, knownMm: 12 });
+  for (const result of [null, { contacts: [] }]) {
+    for (const calibration of [uncalibrated(), calibrationFromPixelsPerMm(4)]) {
+      const [bar] = buildViewerOverlays([], result, { ...options, calibration });
+      assert.match(bar.label, /60\.0 px/);
+      assert.doesNotMatch(bar.label, /mm/);
+    }
+    const [bar] = buildViewerOverlays([], result, { ...options, calibration: active });
+    assert.equal(bar.label, "12 mm (60.0 px)");
+  }
+});
 
 test("disjoint, touching, and overlapping intervals compute exact spans, overlap, gap, and normalized percentages", () => {
   const cal = calibrationFromPixelsPerMm(10); // 10 px/mm
@@ -240,9 +256,39 @@ test("calibration resolution handles manual px/mm, two-point ruler, DICOM metada
     calibrationMode: "ruler",
     knownMm: 10,
     ruler: { p1: { x: 500, y: 36 }, p2: { x: 600, y: 36 } },
+    rulerPlaced: true,
   });
   assert.equal(ruler.kind, "ruler");
   assert.equal(ruler.pixelsPerMm, 10);
+
+  // Untouched default ruler does not count as spatial calibration and omits physical mm overlay label
+  const untouchedRuler = resolveCalibration({
+    calibrationMode: "ruler",
+    knownMm: 10,
+    ruler: { p1: { x: 500, y: 36 }, p2: { x: 600, y: 36 } },
+    rulerPlaced: false,
+  });
+  assert.equal(untouchedRuler.kind, "none");
+  assert.equal(untouchedRuler.pixelsPerMm, null);
+  assert.match(untouchedRuler.note, /default template positions/i);
+
+  const rulerArg = { p1: { x: 500, y: 36 }, p2: { x: 600, y: 36 }, knownMm: 10 };
+  const unplacedOverlay = buildViewerOverlays([], null, { showRuler: true, ruler: rulerArg, rulerPlaced: false });
+  assert.equal(unplacedOverlay.length, 1);
+  assert.doesNotMatch(unplacedOverlay[0].label, /10 mm/);
+  assert.match(unplacedOverlay[0].label, /not placed/i);
+
+  const placedOverlay = buildViewerOverlays([], null, {
+    showRuler: true, ruler: rulerArg, rulerPlaced: true, calibration: ruler,
+  });
+  assert.match(placedOverlay[0].label, /10 mm/);
+
+  const uncalCsv = buildOverlapCsv({
+    contacts: [],
+    calibrated: false,
+    calibration: untouchedRuler,
+  });
+  assert.match(uncalCsv, /calibration_provenance.*default template positions/i);
 
   const dicomCal = calibrationFromDicomMeta({ pixelSpacing: [0.05, 0.05] }); // 20 px/mm
   const autoDicom = resolveCalibration({

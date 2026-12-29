@@ -677,7 +677,12 @@ export function segmentPeriapicalLesion(vol, seedRasMm, options = {}) {
 export function analyzePeriapicalCbct(t1Vol, seedRasMm, options = {}) {
   const opts = validatePeriapicalOptions(options);
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
-  const warnings = [];
+  const warnings = [...(t1Vol?.warnings || [])];
+  if (options.t2Vol?.warnings?.length) {
+    for (const w of options.t2Vol.warnings) {
+      warnings.push(`Follow-up T2: ${w}`);
+    }
+  }
 
   if (onProgress) onProgress(20, 'Segmenting baseline (T1) periapical lesion...');
   const t1 = segmentPeriapicalLesion(t1Vol, seedRasMm, opts);

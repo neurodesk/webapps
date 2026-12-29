@@ -1,7 +1,26 @@
 import { createNiftiFromData, parseNiftiVolume } from '@neurodesk/webapp-components/file-io/nifti';
+import { getOrientationTransform, inverseOrient, orientToRAS } from '@neurodesk/webapp-components/volume';
 import { INFERENCE_DEFAULTS, NNUNET, resolveModels, validateSelection } from './assets.js';
 import { runLegacyInference } from './legacy-pipeline.js';
 import * as P from './nnunet.js';
+
+const WORLD_POS_CODE = ['R', 'A', 'S'];
+const WORLD_NEG_CODE = ['L', 'P', 'I'];
+
+function orientationCodeOf(perm, rasFlip) {
+  const letters = ['', '', ''];
+  for (let world = 0; world < 3; world++) {
+    letters[perm[world]] = rasFlip[world] ? WORLD_NEG_CODE[world] : WORLD_POS_CODE[world];
+  }
+  return letters.join('');
+}
+
+function hasValidOrientation(header, affine) {
+  if ((header.qformCode ?? 0) === 0 && (header.sformCode ?? 0) === 0) return false;
+  return Array.isArray(affine)
+    && affine.length >= 3
+    && [0, 1, 2].every((col) => Math.hypot(affine[0]?.[col] || 0, affine[1]?.[col] || 0, affine[2]?.[col] || 0) > 0);
+}
 
 export async function runInference(inputData, options) {
   const settings = { ...INFERENCE_DEFAULTS, ...options };
@@ -41,12 +60,37 @@ export async function runInference(inputData, options) {
   if (!stored.every((value) => Number.isFinite(value) && value > 0))
     throw new Error(`Invalid voxel spacing ${stored.join(' x ')} mm; it must be finite and positive.`);
   const [nx, ny, nz] = niiDims;
-  const dims = [...niiDims].reverse();
-  const spacing = [...voxelSize].reverse();
+  // SeedSeg nnU-Net v2 was trained on axial LAS volumes (dcm2niix convention: x=L, y=A, z=S).
+  // Reorient from the header affine so LPS, RAS, RPI and permuted/sagittal scans run on the
+  // same canonical voxel array and map probabilities back to the input's native grid.
+  let perm = [0, 1, 2];
+  let lasFlip = [false, false, false];
+  let orientationCode = 'unknown';
+  let needsOrient = false;
+  if (hasValidOrientation(header, affine)) {
+    const tf = getOrientationTransform(affine);
+    perm = tf.perm;
+    lasFlip = [!tf.flip[0], tf.flip[1], tf.flip[2]];
+    orientationCode = orientationCodeOf(perm, tf.flip);
+    needsOrient = perm[0] !== 0 || perm[1] !== 1 || perm[2] !== 2 || lasFlip.some(Boolean);
+  }
+  const oriented = needsOrient
+    ? orientToRAS(imageData, niiDims, perm, lasFlip, Float32Array)
+    : { data: imageData, dims: niiDims };
+  const orientedDims = oriented.dims;
+  const orientedVoxelSize = perm.map((axis) => voxelSize[axis]);
+  const [ox, oy, oz] = orientedDims;
+  const dims = [...orientedDims].reverse();
+  const spacing = [...orientedVoxelSize].reverse();
   log(`nnU-Net v2: ${nx} x ${ny} x ${nz}, spacing ${voxelSize.join(' x ')} mm`);
+  if (needsOrient) {
+    log(
+      `Reoriented input from ${orientationCode} to LAS (${ox} x ${oy} x ${oz}, spacing ${orientedVoxelSize.map((v) => Number(v.toFixed(4))).join(' x ')} mm) for inference.`,
+    );
+  }
   progress(0.04, 'Bias field correction...');
   const corrected = new Float32Array(
-    qsm.makehomogeneous_wasm(new Float64Array(imageData), nx, ny, nz, ...voxelSize, 7.0, 15),
+    qsm.makehomogeneous_wasm(new Float64Array(oriented.data), ox, oy, oz, ...orientedVoxelSize, 7.0, 15),
   );
   const box = P.nonzeroBBox(corrected, dims);
   const cropped = P.cropBox(corrected, dims, box);
@@ -117,10 +161,13 @@ export async function runInference(inputData, options) {
   let probability = P.unpad(ensemble, padded.dims, workDims, padded.lo);
   if (resampled) probability = P.resampleLinear(probability, workDims, cropped.dims);
   probability = P.uncropBox(probability, dims, box);
+  if (needsOrient) {
+    probability = inverseOrient(probability, orientedDims, perm, lasFlip, niiDims, Float32Array);
+  }
   progress(0.95, 'Selecting markers...');
   const { markerMap, ...detections } = P.detect(
     probability,
-    dims,
+    [...niiDims].reverse(),
     nMarkers,
     threshold,
     voxelSize.reduce((a, b) => a * b, 1),

@@ -24,7 +24,8 @@
           "source": "files",
           "type": "neuro:volume",
           "formats": [
-            "nifti"
+            "nifti",
+            "dicom"
           ],
           "description": "Optional 3D or 4D co-registered anatomical reference MRI/CT matching the mask grid",
           "minimum": 0,

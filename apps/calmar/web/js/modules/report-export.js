@@ -15,7 +15,7 @@ export const REPORT_PARTS = Object.freeze([
   { id: 'behavior', label: 'Behavioural information', selectors: ['#patientBehaviorReport'], default: true },
   { id: 'method', label: 'Method summary', selectors: ['#resultsMethod'], default: true },
   { id: 'image', label: 'Lesion image (3-plane crosshair)', selectors: [], default: true },
-  { id: 'overlap', label: 'Direct lesion overlap', selectors: ['#outsideAtlasWarning', 'section[aria-label="Direct lesion overlap"]', '#directFunctionProfileResults'], requires: '#networkOverlapTable tbody tr', default: true },
+  { id: 'overlap', label: 'Direct lesion overlap', selectors: ['#lesionMaskWarning', '#outsideAtlasWarning', 'section[aria-label="Direct lesion overlap"]', '#directFunctionProfileResults'], requires: '#networkOverlapTable tbody tr', default: true },
   { id: 'network', label: 'Connectivity-map effects', selectors: ['#networkThresholdSummary', '#affectedNetworkResults'], requires: '#affectedNetworkResults:not(.hidden)', default: true },
   { id: 'measures', label: 'Lesion size: what the evidence says', selectors: ['#kbReportHeading', '#kbMeasuresResults'], default: true },
   { id: 'location', label: 'Lesion location: what the evidence says', selectors: ['#kbLocationResults'], default: true },

@@ -21,11 +21,13 @@ import {
   isCalibrated,
   readImageFileChecked,
   sha256Hex,
+  summarizeLandmarkReview,
   uncalibrated,
 } from "@neurodesk/dental-core";
 import { APP, SettingsError, readSettings } from "./config.js";
 import {
   MAX_EXTRA_POINTS,
+  activeReviewPointIds,
   buildOutputArtifacts,
   buildOverlays,
   defaultLandmarksForImage,
@@ -100,6 +102,7 @@ $("privacyBtn").onclick = () => info.open("Privacy", $("privacyContent"));
 // Application state
 let input = null;
 let landmarks = null;
+let placedPoints = new Set();
 let extraPoints = [];
 let run = null;
 let loading = null;
@@ -261,7 +264,10 @@ function buildViewerOverlays(lmMap, extras, calibration, mode) {
 }
 
 function getViewerLandmarks() {
-  return buildViewerLandmarks(landmarks, extraPoints, $("calibrationMode").value);
+  return buildViewerLandmarks(landmarks, extraPoints, $("calibrationMode").value).map((item) => ({
+    ...item,
+    template: !placedPoints.has(item.id),
+  }));
 }
 
 function getViewerOverlays() {
@@ -279,11 +285,13 @@ function updateLandmarkPosition(id, pt) {
   const next = { x: pt.x, y: pt.y };
   if (id in landmarks) {
     landmarks[id] = next;
+    placedPoints.add(id);
   } else {
     const found = extraPoints.find((item) => item.id === id);
     if (found) {
       found.x = next.x;
       found.y = next.y;
+      placedPoints.add(id);
     }
   }
   invalidateRun();
@@ -496,6 +504,9 @@ async function loadFiles(
     isSyntheticInput = synthetic;
     extraPoints = [];
     landmarks = defaultLandmarksForImage(decoded.width, decoded.height, { synthetic });
+    placedPoints = synthetic || examplePreset?.automation?.parameters
+      ? new Set(["REF_1", "REF_2", "P1", "P2", "P3"])
+      : new Set();
     currentZoom = 1;
 
     if (synthetic) {
@@ -663,11 +674,38 @@ function computeAndExport(signal, rawSettings = formValues()) {
       throw error;
     }
 
-    if (settings.ref1) landmarks.REF_1 = { ...settings.ref1 };
-    if (settings.ref2) landmarks.REF_2 = { ...settings.ref2 };
-    if (settings.p1) landmarks.P1 = { ...settings.p1 };
-    if (settings.p2) landmarks.P2 = { ...settings.p2 };
-    if (settings.p3) landmarks.P3 = { ...settings.p3 };
+    if (settings.ref1) {
+      landmarks.REF_1 = { ...settings.ref1 };
+      placedPoints.add("REF_1");
+    }
+    if (settings.ref2) {
+      landmarks.REF_2 = { ...settings.ref2 };
+      placedPoints.add("REF_2");
+    }
+    if (settings.p1) {
+      landmarks.P1 = { ...settings.p1 };
+      placedPoints.add("P1");
+    }
+    if (settings.p2) {
+      landmarks.P2 = { ...settings.p2 };
+      placedPoints.add("P2");
+    }
+    if (settings.p3) {
+      landmarks.P3 = { ...settings.p3 };
+      placedPoints.add("P3");
+    }
+
+    const activePointIds = activeReviewPointIds({
+      calibrationMode: settings.calibrationMode,
+      extraPoints: snapshotExtraPoints,
+    });
+    const landmarkReview = summarizeLandmarkReview(activePointIds, placedPoints, {
+      itemLabel: "point",
+      itemPlural: "points",
+    });
+    if (landmarkReview.hasUntouched) {
+      measurement.warnings.unshift(landmarkReview.warning);
+    }
 
     const viewerLandmarks = Object.freeze(
       buildViewerLandmarks(snapshotLandmarks, snapshotExtraPoints, settings.calibrationMode),
@@ -690,6 +728,7 @@ function computeAndExport(signal, rawSettings = formValues()) {
       settings,
       landmarks: snapshotLandmarks,
       extraPoints: snapshotExtraPoints,
+      landmarkReview,
       inputMeta: {
         name: input.file.name,
         width: input.width,
@@ -700,6 +739,7 @@ function computeAndExport(signal, rawSettings = formValues()) {
 
     run = {
       measurement,
+      landmarkReview,
       calibration,
       settings,
       landmarks: snapshotLandmarks,
@@ -723,7 +763,7 @@ function computeAndExport(signal, rawSettings = formValues()) {
     const ang = measurement.angles.p1p2p3.deg !== null
       ? `${measurement.angles.p1p2p3.deg.toFixed(1)}°`
       : "—";
-    const done = `Measured · |P1-P2| ${seg12} · |P2-P3| ${seg23} · ∠P1-P2-P3 ${ang}`;
+    const done = `${landmarkReview.statusPrefix}Measured · |P1-P2| ${seg12} · |P2-P3| ${seg23} · ∠P1-P2-P3 ${ang}`;
     const effectiveMag = Number(calibration.magnificationFactor ?? 1);
 
     log.log(
@@ -834,6 +874,9 @@ $("resetPointsButton").addEventListener("click", () => {
   if (!input) return;
   extraPoints = [];
   landmarks = defaultLandmarksForImage(input.width, input.height, { synthetic: isSyntheticInput });
+  placedPoints = isSyntheticInput || input.examplePreset?.automation?.parameters
+    ? new Set(["REF_1", "REF_2", "P1", "P2", "P3"])
+    : new Set();
   if (input.examplePreset?.automation?.parameters) {
     const preset = readSettings({ ...formValues(), ...input.examplePreset.automation.parameters });
     applyFormSettings(preset);

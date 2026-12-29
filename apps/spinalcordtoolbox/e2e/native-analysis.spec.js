@@ -36,6 +36,16 @@ test('the compute server panel leads to its setup steps', async ({ page }) => {
     const [address, code] = await Promise.all(['text', 'password'].map(type => panel.locator(`input[type="${type}"]`).evaluate(input => getComputedStyle(input).borderStyle + getComputedStyle(input).height)));
     expect(code).toBe(address);
     await expect(panel.getByRole('button', { name: 'Download and set up compute server' })).toBeEnabled();
+    await page.context().route(`${server.origin}/api/v1/info`, async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), simulated: false, runner: 'docker', cpu: true } });
+    });
+    await panel.locator('input[type="text"]').fill(server.origin);
+    await panel.locator('input[type="password"]').fill('test-token');
+    await panel.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(panel).toHaveAttribute('data-state', 'connected');
+    await expect(panel.locator('.nd-message.success')).toContainText('docker, no GPU needed');
+    await expect(panel.locator('.nd-message.success')).not.toContainText(/processor|much longer/i);
 });
 
 test('mask-only morphometry downloads original bytes and can reopen a server job', async ({ page }) => {

@@ -142,16 +142,18 @@ export function volumeRows(labels, affine) {
   return rows.map((row) => ({ ...row, ml: row.voxels * ml }));
 }
 
-export function volumeTable(rows, lesions = null) {
-  const header = lesions
+export function volumeTable(rows, lesions = null, { grid = null } = {}) {
+  let header = lesions
     ? `region\tstructure\tvoxels\tvolume_ml\tlesions_26conn_ge${DEFAULT_MIN_LESION_VOXELS}`
     : 'region\tstructure\tvoxels\tvolume_ml';
+  if (grid) header += '\tgrid';
   const lines = [header];
   for (const row of rows) {
     const cols = [row.id, row.name, row.voxels, row.ml.toFixed(3)];
     if (lesions) {
       cols.push(row.id === '2' || row.id === 'MET' ? String(lesions.length) : '-');
     }
+    if (grid) cols.push(grid);
     lines.push(cols.join('\t'));
   }
   return `${lines.join('\n')}\n`;
@@ -166,11 +168,15 @@ export function outputNames(caseLabel) {
     segmentation: `${caseLabel}_aurora_seg.nii`,
     wholeMask: `${caseLabel}_aurora_whole_mask.nii`,
     enhancingMask: `${caseLabel}_aurora_metastasis_mask.nii`,
+    brainMask: `${caseLabel}_aurora_brain_mask.nii`,
     table: `${caseLabel}_aurora_volumes.tsv`,
   };
 }
 
-export function segmentationResults({ labels, wholeMask, enhancingMask, dims, affine, headerBytes }, caseLabel) {
+export function segmentationResults(
+  { labels, wholeMask, enhancingMask, brainMask = null, dims, affine, headerBytes, grid = null },
+  caseLabel,
+) {
   const rows = volumeRows(labels, affine);
   const lesions = connectedLesions(labels, dims, affine);
   const names = outputNames(caseLabel);
@@ -185,7 +191,10 @@ export function segmentationResults({ labels, wholeMask, enhancingMask, dims, af
     enhancingMask: enhancingMask
       ? { name: names.enhancingMask, bytes: writeLabelNifti(enhancingMask, dims, affine, headerBytes) }
       : null,
-    table: { name: names.table, text: volumeTable(rows, lesions) },
+    brainMask: brainMask
+      ? { name: names.brainMask, bytes: writeLabelNifti(brainMask, dims, affine, headerBytes) }
+      : null,
+    table: { name: names.table, text: volumeTable(rows, lesions, { grid }) },
     rows,
     lesions,
   };

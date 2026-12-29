@@ -14,9 +14,26 @@ async function lcmodel() {
   return module;
 }
 
-async function gunzipText(bytes) {
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).text();
+// make_basis.py writes 2 E13.5 fields per complex point. The largest library set
+// has 20 metabolites × 8192 points (~4.2 MiB with headers). Allow room for growth.
+const MAX_BASIS_BYTES = 8 * 1024 * 1024;
+
+export async function gunzipText(bytes) {
+  let size = 0;
+  const limit = new TransformStream({
+    transform(chunk, controller) {
+      size += chunk.byteLength;
+      if (size > MAX_BASIS_BYTES) throw new Error("The basis set exceeds 8 MiB unpacked. Choose another basis set.");
+      controller.enqueue(chunk);
+    },
+  });
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).pipeThrough(limit);
+    return await new Response(stream).text();
+  } catch (error) {
+    if (size > MAX_BASIS_BYTES) throw error;
+    throw new Error("Could not unpack the basis set. Download it again or choose another basis set.", { cause: error });
+  }
 }
 
 /** A library basis set: download (checksummed, cached), inflate to text. */

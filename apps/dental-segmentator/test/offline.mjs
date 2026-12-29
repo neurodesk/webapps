@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
+import { selectExample } from '../../../test-utils/load-example.mjs';
 
 // Verifies DentalSegmentator offline in the packaged desktop bundle: selects the bundled CC-BY-4.0
 // clinical dental CBCT, runs real nnU-Net v2 3D ONNX inference on WASM, and validates the 5-class
 // uint8 NIfTI mask and volumetric JSON/CSV downloads.
 export async function verifyOffline(page, { download }) {
-  await page.getByLabel('Input', { exact: true }).selectOption('sts3d-clinical-cbct');
+  await selectExample(page, 'sts3d-clinical-cbct');
   await expect(page.locator('#runBtn')).toBeEnabled({ timeout: 60000 });
   await page.locator('#settingsSection').evaluate((el) => { el.open = true; });
   await page.locator('#stepSize').selectOption('1');

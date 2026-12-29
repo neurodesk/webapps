@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { MODEL_ASSETS, checkInstallation, defaultCacheDir, downloadModels } from '../src/node.js';
 import { createFaceMask, isKept } from '../src/face-mask.js';
-import { METHODS, TEMPLATE_NAME, deface } from '../src/pipeline.js';
+import * as defacePipeline from '../src/pipeline.js';
+const { METHODS, TEMPLATE_NAME, deface } = defacePipeline;
 
 const cli = fileURLToPath(new URL('../bin/deface.js', import.meta.url));
 const fixture = fileURLToPath(new URL('../../../apps/calmar/tests/fixtures/synthstrip-mini/T1.nii.gz', import.meta.url));
@@ -184,13 +186,15 @@ test('a corrupted cached template fails verification instead of loading', async 
   await assert.rejects(downloadModels({ cacheDir: cache }), /Cached .*res-01_T1w\.nii\.gz failed checksum verification/);
 });
 
-test('the launcher environment alone keeps the allineate methods offline and writes nothing', async (t) => {
+test('the launcher environment alone keeps the methods offline and writes nothing', async (t) => {
   const { root, cache } = await workspace(t);
   const input = join(root, 'head.nii.gz');
   await copyFile(fixture, input);
   const result = run([input, join(root, 'out')], { NEURODESK_DEFACE_MODEL_DIR: cache });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /res-01_T1w\.nii\.gz is missing from the offline model directory/);
+  // The face check of the MindGrab methods needs it too.
+  assert.match(run([input, join(root, 'out'), '--method', 'mindgrab'], { NEURODESK_DEFACE_MODEL_DIR: cache }).stderr, /res-01_T1w\.nii\.gz is missing/);
   assert.deepEqual(await readdir(root), ['head.nii.gz']);
 });
 
@@ -212,4 +216,317 @@ test('self-check runs the vendored niimath WebAssembly and loads MindGrab', asyn
   const report = await checkInstallation();
   assert.equal(report.niimathSmokeTestVoxels, 512);
   assert.equal(report.mindgrab, '1.0.0');
+});
+
+function makeSyntheticNifti({ dims = [10, 10, 10], pixdim = [2, 2, 2], qform = 1, sform = 1, srows = null, fill }) {
+  const n = dims[0] * dims[1] * dims[2];
+  const bytes = new Uint8Array(352 + n * 4);
+  const view = new DataView(bytes.buffer);
+  view.setInt32(0, 348, true);
+  view.setInt16(40, 3, true);
+  view.setInt16(42, dims[0], true);
+  view.setInt16(44, dims[1], true);
+  view.setInt16(46, dims[2], true);
+  view.setInt16(70, 16, true);
+  view.setInt16(72, 32, true);
+  view.setFloat32(76, 1, true);
+  view.setFloat32(80, pixdim[0], true);
+  view.setFloat32(84, pixdim[1], true);
+  view.setFloat32(88, pixdim[2], true);
+  view.setFloat32(108, 352, true);
+  view.setFloat32(112, 1, true);
+  view.setInt16(252, qform, true);
+  view.setInt16(254, sform, true);
+  if (srows) {
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < srows[r].length; c++) {
+        view.setFloat32(280 + r * 16 + c * 4, srows[r][c], true);
+      }
+    }
+  }
+  bytes.set([0x6e, 0x2b, 0x31, 0], 344);
+  const voxels = new Float32Array(bytes.buffer, 352, n);
+  for (let i = 0; i < n; i++) voxels[i] = fill(i, n);
+  return bytes;
+}
+
+test('allineate checks the complete first volume even when the gzip trailer fails', async () => {
+  const head = makeSyntheticNifti({ fill: (i) => i < 500 ? 100 : 0 });
+  const expected = await defacePipeline.inspectDefaceResult(head, head);
+  assert.match(expected.warnings[0], /registration missed the face/);
+  assert.equal(expected.metrics.removedForegroundPct, 0);
+
+  // Stored blocks let us flip a low mantissa bit inside a foreground voxel.
+  // That breaks the CRC without changing which tissue was removed.
+  const packed = gzipSync(head, { level: 0 });
+  const badCrc = Buffer.from(packed);
+  badCrc[packed.length - 8] ^= 1;
+  const changed = Buffer.from(packed);
+  changed[packed.length - 8 - head.length + 352 + 450 * 4] ^= 1;
+  const named = gzipSync(head);
+  named[3] = 8; // FNAME before the DEFLATE payload
+  for (const [name, bytes] of Object.entries({
+    intact: packed,
+    namedWithoutTrailer: Buffer.concat([named.subarray(0, 10), Buffer.from('head.nii\0'), named.subarray(10, -8)]),
+    missingTrailer: packed.subarray(0, -8),
+    badCrc,
+    changed,
+    trailingBytes: Buffer.concat([packed, Buffer.from([1, 2, 3])]),
+  })) {
+    assert.deepEqual(await defacePipeline.inspectDefaceResult(bytes, head), expected, name);
+  }
+});
+
+test('the deface check stops inflating after the first volume including its voxel offset', async (t) => {
+  const head = makeSyntheticNifti({ fill: (i) => i < 500 ? 100 : 0 });
+  const offset = 8192;
+  const extended = new Uint8Array(offset + head.length - 352 + 8 * 1024 * 1024);
+  extended.set(head.subarray(0, 352));
+  new DataView(extended.buffer).setFloat32(108, offset, true);
+  extended.set(head.subarray(352), offset);
+  const packed = gzipSync(extended);
+  const NativeStream = DecompressionStream;
+  let inflated = 0;
+  t.mock.method(globalThis, 'DecompressionStream', function (format) {
+    const { readable, writable } = new NativeStream(format);
+    const counted = readable.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        inflated += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    }));
+    return { readable: counted, writable };
+  });
+  const expected = await defacePipeline.inspectDefaceResult(head, head);
+  assert.deepEqual(await defacePipeline.inspectDefaceResult(packed, head), expected);
+  assert.ok(inflated >= offset + head.length - 352 && inflated < extended.length / 2, `read ${inflated} bytes`);
+});
+
+test('allineate reports an unavailable check through the result and command-line provenance', async () => {
+  const head = makeSyntheticNifti({ fill: (i) => i < 500 ? 100 : 0 });
+  const unsupported = head.slice();
+  new DataView(unsupported.buffer).setInt16(70, 128, true);
+  const mismatchedWidth = head.slice();
+  new DataView(mismatchedWidth.buffer).setInt16(72, 8, true);
+  const noSamples = makeSyntheticNifti({ fill: () => NaN });
+  const nifti2 = head.slice();
+  new DataView(nifti2.buffer).setInt32(0, 540, true);
+  const warning = 'The result could not be checked automatically. Look at the face area before you share this image.';
+  const result = await deface({ input: gzipSync(nifti2), method: 'allineate_hel', template, niimath: { run: async () => head } });
+  assert.deepEqual(result.warnings, [warning]);
+  assert.deepEqual(result.provenance.warnings, [warning]);
+  for (const unreadable of [gzipped, unsupported, mismatchedWidth, noSamples, gzipSync(head.subarray(0, -1)), head.subarray(0, 100)]) {
+    assert.deepEqual(await defacePipeline.inspectDefaceResult(unreadable, head), { warnings: [warning] });
+    assert.deepEqual(await defacePipeline.inspectDefaceResult(head, unreadable), { warnings: [warning] });
+  }
+});
+
+test('allineate neck crops compare only retained voxels, including on a tilted grid', async () => {
+  // Removing four inferior slices moves the origin by (0, -4, 8) mm.
+  // The neck alone accounts for more than half the original foreground.
+  const srows = [[2, 0, 0, 10], [0, 2, -1, 20], [0, 1, 2, 30]];
+  const head = makeSyntheticNifti({ srows, fill: (i) => i < 400 || i % 10 < 5 ? 100 : 0 });
+  const crop = (removed) => makeSyntheticNifti({
+    dims: [10, 10, 6],
+    srows: [[2, 0, 0, 10], [0, 2, -1, 16], [0, 1, 2, 38]],
+    fill: (i) => i % 10 >= removed && i % 10 < 5 ? 100 : 0,
+  });
+  for (const method of ['allineate_robustfov', 'allineate_hel_robustfov']) {
+    const good = await defacePipeline.inspectDefaceResult(gzipSync(head), crop(1), method);
+    assert.deepEqual(good.warnings, [], method);
+    assert.equal(good.metrics.removedForegroundPct, 20, method);
+    assert.equal(good.metrics.removedTotalPct, 10, method);
+    const missed = await defacePipeline.inspectDefaceResult(head, crop(0), method);
+    assert.match(missed.warnings[0], /registration missed the face/, method);
+    const excessive = await defacePipeline.inspectDefaceResult(head, crop(4), method);
+    assert.match(excessive.warnings[0], /80\.0% of foreground tissue/, method);
+  }
+
+  const result = await deface({ input: head, template, method: 'allineate_robustfov', niimath: { run: async () => crop(0) } });
+  assert.match(result.warnings[0], /registration missed the face/);
+  assert.deepEqual(result.provenance.warnings, result.warnings);
+});
+
+test('a reversed axis and non-contiguous crop retain the correct source rows', async () => {
+  const srows = [[2, 0, 0, 0], [0, 0, 2, 0], [0, -2, 0, 20]];
+  const head = makeSyntheticNifti({ srows, fill: (i) => i % 100 < 80 ? 100 : 0 });
+  const cropped = makeSyntheticNifti({
+    dims: [10, 6, 10],
+    // The output expresses the same distances in micrometres.
+    srows: [[2000, 0, 0, 0], [0, 0, 2000, 0], [0, -2000, 0, 12000]],
+    fill: (i) => i % 60 < 40 ? 100 : 0,
+  });
+  cropped[123] = 3;
+  for (const method of ['allineate_robustfov', 'allineate_hel_robustfov']) {
+    const check = await defacePipeline.inspectDefaceResult(head, cropped, method);
+    assert.equal(check.metrics.removedForegroundPct, 0);
+    assert.match(check.warnings[0], /registration missed the face/);
+  }
+});
+
+test('a neck crop reports an unchecked result if the grids cannot be matched reliably', async () => {
+  const srows = [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0]];
+  const head = makeSyntheticNifti({ srows, fill: (i) => i < 500 ? 100 : 0 });
+  const cropped = makeSyntheticNifti({ dims: [10, 10, 5], fill: () => 100 });
+  const qformOnly = makeSyntheticNifti({ sform: 0, fill: (i) => i < 500 ? 100 : 0 });
+  const orientedCrop = makeSyntheticNifti({ dims: [10, 10, 5], srows, fill: () => 100 });
+  for (const method of ['allineate_robustfov', 'allineate_hel_robustfov']) {
+    const unmatched = await defacePipeline.inspectDefaceResult(qformOnly, orientedCrop, method);
+    assert.match(unmatched.warnings[0], /could not be checked/);
+    for (const output of [
+      cropped,
+      cropped.subarray(0, 180),
+      makeSyntheticNifti({ dims: [10, 10, 1], srows: [srows[0], srows[1], [0, 0, 0, 0]], fill: () => 100 }),
+      makeSyntheticNifti({ dims: [10, 10, 5], sform: 0, fill: () => 100 }),
+      makeSyntheticNifti({ srows: [srows[0], srows[1], [0, 0, 2, 2]], fill: () => 100 }),
+      ...[3, 50].map((z) => makeSyntheticNifti({
+        dims: [10, 10, 5], srows: [srows[0], srows[1], [0, 0, 2, z]], fill: () => 100,
+      })),
+    ]) {
+      const unchecked = await defacePipeline.inspectDefaceResult(head, output, method);
+      assert.match(unchecked.warnings[0], /could not be checked/);
+    }
+    const sameGrid = await defacePipeline.inspectDefaceResult(head, head, method);
+    assert.match(sameGrid.warnings[0], /registration missed the face/);
+  }
+  const mismatch = await defacePipeline.inspectDefaceResult(head, cropped);
+  assert.match(mismatch.warnings[0], /could not be checked/);
+});
+
+test('MindGrab checks only orientation when a cropped brain mask keeps 20% of foreground tissue', async () => {
+  const srows = [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0]];
+  const head = makeSyntheticNifti({ srows, fill: (i) => i % 10 < 5 ? 100 : 0 });
+  const unoriented = makeSyntheticNifti({ qform: 0, sform: 0, fill: () => 100 });
+  const cropped = makeSyntheticNifti({
+    dims: [10, 10, 5],
+    srows: [srows[0], srows[1], [0, 0, 2, 10]],
+    fill: (i) => i % 10 === 0 ? 100 : 0,
+  });
+  for (const method of ['mindgrab', 'mindgrab8', 'mindgrab_robust', 'mindgrab_robust8']) {
+    assert.deepEqual(await defacePipeline.inspectDefaceResult(head, cropped, method), { warnings: [] });
+    assert.deepEqual(await defacePipeline.inspectDefaceResult(head, head, method), { warnings: [] });
+    const check = await defacePipeline.inspectDefaceResult(gzipSync(unoriented), cropped, method);
+    assert.equal(check.warnings.length, 1);
+    assert.match(check.warnings[0], /no anatomical orientation/);
+  }
+});
+
+test('deface warns on missing orientation, already-defaced scans, excessive erasure, and oblique small skulls while staying silent on ordinary and scaled heads', async () => {
+  // 50% foreground (voxels 0..499 = 100), 50% background (500..999 = 0).
+  const headIn = makeSyntheticNifti({ fill: (i) => (i < 500 ? 100 : 0) });
+  const stubNiimath = (outputBytes) => ({ run: async () => outputBytes });
+
+  // Normal head defacing via deface(): 20% of foreground (10% total) removed -> no warnings.
+  const normalOut = makeSyntheticNifti({ fill: (i) => (i >= 100 && i < 500 ? 100 : 0) });
+  const normalRes = await deface({
+    input: headIn,
+    method: 'allineate',
+    template: new Uint8Array([1]),
+    niimath: stubNiimath(normalOut),
+  });
+  assert.deepEqual(normalRes.warnings, []);
+
+  // Scaled int16 -> float32 rounding jitter must not be counted as voxel removal.
+  const jitterOut = makeSyntheticNifti({ fill: (i) => (i >= 100 && i < 500 ? 100.0002 : 0) });
+  const jitterRes = await deface({
+    input: headIn,
+    method: 'allineate',
+    template: new Uint8Array([1]),
+    niimath: stubNiimath(jitterOut),
+  });
+  assert.deepEqual(jitterRes.warnings, []);
+
+  // Missing qform & sform (Analyze-style): warns via deface() even when removal share looks normal.
+  const noFormIn = makeSyntheticNifti({ qform: 0, sform: 0, fill: (i) => (i < 500 ? 100 : 0) });
+  const noFormRes = await deface({
+    input: noFormIn,
+    method: 'allineate',
+    template: new Uint8Array([1]),
+    niimath: stubNiimath(normalOut),
+  });
+  assert.ok(noFormRes.warnings.some((w) => /no anatomical orientation/i.test(w)));
+
+  // Already defaced / skull-stripped scan: <4% of tissue removed -> mentions already defaced.
+  const tinyRemovalOut = makeSyntheticNifti({ fill: (i) => (i >= 15 && i < 500 ? 100 : 0) });
+  const tinyCheck = await defacePipeline.inspectDefaceResult(headIn, tinyRemovalOut, 'allineate');
+  assert.ok(tinyCheck.warnings.some((w) => /defaced or skull-stripped already/i.test(w)));
+
+  // Misregistered / non-head scan: 80% of foreground erased.
+  const excessiveOut = makeSyntheticNifti({ fill: (i) => (i >= 400 && i < 500 ? 100 : 0) });
+  const excessiveCheck = await defacePipeline.inspectDefaceResult(headIn, excessiveOut, 'allineate');
+  assert.ok(excessiveCheck.warnings.some((w) => /foreground tissue.*removed/i.test(w)));
+
+  // Oblique 16.5-deg hollow skull phantom (~0.8 L foreground, 6.5% total removed): warns.
+  const rad = (16.5 * Math.PI) / 180;
+  const pitchRows = [
+    [10, 0, 0],
+    [0, 10 * Math.cos(rad), 10 * Math.sin(rad)],
+    [0, -10 * Math.sin(rad), 10 * Math.cos(rad)],
+  ];
+  const tiltedSkullIn = makeSyntheticNifti({ pixdim: [13, 13, 13], srows: pitchRows, fill: (i) => (i < 360 ? 100 : 0) });
+  const tiltedSkullOut = makeSyntheticNifti({ pixdim: [13, 13, 13], srows: pitchRows, fill: (i) => (i >= 65 && i < 360 ? 100 : 0) });
+  const tiltedCheck = await defacePipeline.inspectDefaceResult(tiltedSkullIn, tiltedSkullOut, 'allineate');
+  assert.ok(tiltedCheck.warnings.some((w) => /oblique.*from plumb/i.test(w)));
+
+  // Ordinary oblique full-head MRI (16.5-deg pitch, ~3.4 L foreground, 18% removed): stays silent.
+  const obliqueHeadIn = makeSyntheticNifti({ pixdim: [20, 20, 20], srows: pitchRows, fill: (i) => (i < 425 ? 100 : 0) });
+  const obliqueHeadOut = makeSyntheticNifti({ pixdim: [20, 20, 20], srows: pitchRows, fill: (i) => (i >= 80 && i < 425 ? 100 : 0) });
+  const obliqueHeadCheck = await defacePipeline.inspectDefaceResult(obliqueHeadIn, obliqueHeadOut, 'allineate');
+  assert.deepEqual(obliqueHeadCheck.warnings, []);
+});
+
+test('deface Otsu sampling uses a stride coprime to power-of-two dimensions (256x256xn, 512x512xn, and small volumes)', async () => {
+  const makeUint8Nifti = (dims, fill) => {
+    const n = dims[0] * dims[1] * dims[2];
+    const bytes = new Uint8Array(352 + n);
+    const view = new DataView(bytes.buffer);
+    view.setInt32(0, 348, true);
+    view.setInt16(40, 3, true);
+    view.setInt16(42, dims[0], true);
+    view.setInt16(44, dims[1], true);
+    view.setInt16(46, dims[2], true);
+    view.setInt16(70, 2, true);
+    view.setInt16(72, 8, true);
+    view.setFloat32(76, 1, true);
+    view.setFloat32(80, 1, true);
+    view.setFloat32(84, 1, true);
+    view.setFloat32(88, 1, true);
+    view.setFloat32(108, 352, true);
+    view.setFloat32(112, 1, true);
+    view.setInt16(254, 1, true);
+    view.setFloat32(280, 1, true);
+    view.setFloat32(300, 1, true);
+    view.setFloat32(320, 1, true);
+    bytes.set([0x6e, 0x2b, 0x31, 0], 344);
+    fill(bytes.subarray(352), dims);
+    return bytes;
+  };
+
+  for (const dims of [[256, 256, 256], [512, 512, 64], [12, 12, 12]]) {
+    const [nx, ny, nz] = dims;
+    const total = nx * ny * nz;
+    const tissueTarget = Math.floor(total * 0.18);
+    const eraseTarget = Math.floor(tissueTarget * 0.8);
+    const noiseTarget = Math.floor(total * 0.30);
+    const src = makeUint8Nifti(dims, (vox) => {
+      let t = 0;
+      let b = 0;
+      for (let i = 0; i < total; i++) {
+        if (i % nx === 0) { vox[i] = 0; continue; }
+        if (t < tissueTarget) { vox[i] = 200; t++; }
+        else if (b < noiseTarget) { vox[i] = 5; b++; }
+      }
+    });
+    const dst = new Uint8Array(src);
+    const outVox = dst.subarray(352);
+    let erased = 0;
+    for (let i = 0; i < total && erased < eraseTarget; i++) {
+      if (outVox[i] === 200) { outVox[i] = 0; erased++; }
+    }
+    const res = await defacePipeline.inspectDefaceResult(src, dst, 'allineate');
+    assert.ok(
+      res.warnings.some((w) => /foreground tissue.*removed/i.test(w)),
+      `expected excessive removal warning for ${dims.join('x')}, got ${JSON.stringify(res)}`,
+    );
+  }
 });

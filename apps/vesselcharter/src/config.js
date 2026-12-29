@@ -55,6 +55,10 @@ export function formatDiameterValue(valueMm) {
   return valueMm.toFixed(1);
 }
 
+export function shouldRequireBinary(parameters = {}) {
+  return !(Number(parameters?.maskThreshold) > 0);
+}
+
 export function formatDiameterTicks(minMm, maxMm, { dataMaxMm = null, count = 5 } = {}) {
   const n = Math.max(2, count);
   const ticks = [];

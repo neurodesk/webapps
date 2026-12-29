@@ -7,7 +7,16 @@ import { runNiimath } from '@neurodesk/node-drivers/niimath';
 import { Niimath } from '@niivue/niimath';
 import createNiimath from '@niivue/niimath/niimath.js';
 import packageJson from '../package.json' with { type: 'json' };
-import { OUTPUT_DATA_TYPE, registeredName, registrationChain } from './registration.js';
+import {
+  alignMovingCenterIfNeeded,
+  computeRegistrationOverlap,
+  MIN_REGISTRATION_OVERLAP,
+  OUTPUT_DATA_TYPE,
+  prepareEdgeregImage,
+  registeredName,
+  registrationChain,
+  selectBetterRegistration,
+} from './registration.js';
 
 const niimathPackage = JSON.parse(await readFile(new URL('../package.json', import.meta.resolve('@niivue/niimath')), 'utf8'));
 export const NIIMATH_VERSION = niimathPackage.version;
@@ -74,13 +83,46 @@ async function invocation(chain, moving) {
   return { args: [input, ...chain.commands, OUTPUT, '-odt', chain.outputDataType], inputs };
 }
 
-async function registerFiles(moving, fixed, robustFov) {
+async function runAllineate(movingFile, fixedFile, robustFov) {
   const niimath = new Niimath();
   niimath.setOutputDataType(OUTPUT_DATA_TYPE);
-  const chain = registrationChain(niimath.image(moving), fixed, { robustFov });
-  const { args, inputs } = await invocation(chain, moving);
+  const chain = registrationChain(niimath.image(movingFile), fixedFile, { robustFov });
+  const { args, inputs } = await invocation(chain, movingFile);
   const { outputs } = await runNiimath(createNiimath, args, { inputs, outputs: [OUTPUT] });
   return { bytes: outputs[OUTPUT], args };
+}
+
+async function registerFiles(moving, fixed, robustFov) {
+  const [movingBuffer, fixedBuffer] = await Promise.all([moving.arrayBuffer(), fixed.arrayBuffer()]);
+  const [movingPrep, fixedPrep] = await Promise.all([
+    prepareEdgeregImage(movingBuffer, `The moving image ${moving.name}`),
+    prepareEdgeregImage(fixedBuffer, `The fixed image ${fixed.name}`),
+  ]);
+  const notices = [fixedPrep.notice, movingPrep.notice].filter(Boolean);
+  const movingFile = movingPrep.sanitized
+    ? new File([movingPrep.decoded], moving.name.replace(/\.gz$/i, ''))
+    : moving;
+  const fixedFile = fixedPrep.sanitized
+    ? new File([fixedPrep.decoded], fixed.name.replace(/\.gz$/i, ''))
+    : fixed;
+
+  const centered = await alignMovingCenterIfNeeded(movingPrep.decoded, fixedPrep.decoded);
+  const originalRun = await runAllineate(movingFile, fixedFile, robustFov);
+  let chosen = originalRun;
+  let centeredInit = false;
+  let alignmentWarning = null;
+  if (centered.shifted) {
+    const centeredFile = new File([centered.bytes], moving.name.replace(/\.gz$/i, ''));
+    const centeredRun = await runAllineate(centeredFile, fixedFile, robustFov);
+    const pick = await selectBetterRegistration(fixedPrep.decoded, originalRun.bytes, centeredRun.bytes, movingPrep.decoded);
+    if (pick.winner === 'centered') {
+      chosen = centeredRun;
+      centeredInit = true;
+    }
+    if (pick.warning) alignmentWarning = pick.warning;
+  }
+  const overlap = await computeRegistrationOverlap(fixedPrep.decoded, chosen.bytes, movingPrep.decoded);
+  return { bytes: chosen.bytes, args: chosen.args, overlap, centered: centeredInit, notices, alignmentWarning };
 }
 
 /**
@@ -97,10 +139,17 @@ export async function register({ moving, fixed, output, robustFov = false } = {}
     throw new Error(`The output name ${registeredName(movingFile.name)} would exceed ${MAX_NAME_BYTES} bytes; rename the moving image.`);
   }
   const started = performance.now();
-  const { bytes, args } = await registerFiles(movingFile, fixedFile, robustFov);
+  const { bytes, args, overlap, centered, notices, alignmentWarning } = await registerFiles(movingFile, fixedFile, robustFov);
   const name = registeredName(movingFile.name);
   await mkdir(destination, { recursive: true });
   await publish(join(destination, name), bytes);
+  const lowOverlap = overlap && (overlap.outputConstant || overlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
+  const overlapWarning = lowOverlap
+    ? (overlap.outputConstant
+      ? 'Registration diverged: the resliced output has no foreground signal (0% overlap).'
+      : `Registration may have diverged: only ${Math.round(overlap.overlapFraction * 100)}% foreground overlap.`)
+    : null;
+  const warning = [overlapWarning, alignmentWarning].filter(Boolean).join(' ') || null;
   return {
     output: destination,
     files: [name],
@@ -109,6 +158,10 @@ export async function register({ moving, fixed, output, robustFov = false } = {}
       algorithm: 'niimath allineate',
       niimath: `@niivue/niimath ${NIIMATH_VERSION} WebAssembly`,
       robustFov,
+      ...(centered ? { centeredInit: true } : {}),
+      ...(overlap ? { overlapFraction: Number(overlap.overlapFraction.toFixed(4)) } : {}),
+      ...(notices.length ? { notices } : {}),
+      ...(warning ? { warning } : {}),
       argv: args,
       seconds: Math.round((performance.now() - started) / 100) / 10,
     },

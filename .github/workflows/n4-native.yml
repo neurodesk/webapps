@@ -6,10 +6,14 @@ on:
     paths:
       - '.github/workflows/n4-native.yml'
       - 'packages/n4/**'
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - 'apps/n4/**'
   push:
     branches: [main]
     paths:
+      - 'packages/registration/package.json'
+      - 'packages/registration/src/nifti.js'
       - '.github/workflows/n4-native.yml'
       - '.github/workflows/node-cli-portable.yml'
       - 'exes/node-cli/**'

@@ -208,6 +208,33 @@ test("buildInputPreview previews CSV tables, handles corrupt TIFF gracefully, an
   assert.deepEqual(tbl.columns, ["id", "value"]);
   assert.equal(tbl.rows.length, 2);
 
+  const quotedCsv = new File(['"a\nx";b\n"1;2";3\n'], "quoted.csv", { type: "text/csv" });
+  const quotedTbl = await buildInputPreview(tableInputs, { tables: [quotedCsv] });
+  assert.equal(quotedTbl.kind, "table");
+  assert.deepEqual(quotedTbl.columns, ["a\nx", "b"]);
+  assert.deepEqual(quotedTbl.rows, [["1;2", "3"]]);
+
+  // Tables larger than the 256 KB preview slice omit any fake total and drop a cut-off trailing line.
+  const manyLines = ["id,val"];
+  for (let i = 0; i < 40000; i++) manyLines.push(`s${i},${i}`);
+  const hugeCsv = new File([manyLines.join("\n")], "huge.csv", { type: "text/csv" });
+  const hugeTbl = await buildInputPreview(tableInputs, { tables: [hugeCsv] });
+  assert.equal(hugeTbl.rows.length, 50);
+  assert.equal(hugeTbl.note, "Showing the first 50 rows; the table is larger than the preview limit.");
+
+  const widePad = "x".repeat(100000);
+  const wideCsv = new File(
+    [["id,payload", `r1,${widePad}`, `r2,${widePad}`, `r3,${widePad}`].join("\n")],
+    "wide.csv",
+    { type: "text/csv" }
+  );
+  const wideTbl = await buildInputPreview(tableInputs, { tables: [wideCsv] });
+  assert.deepEqual(
+    wideTbl.rows.map((r) => r[0]),
+    ["r1", "r2"]
+  );
+  assert.equal(wideTbl.note, "Showing the first 2 rows; the table is larger than the preview limit.");
+
   const corruptTiff = new File([new Uint8Array([0x49, 0x49, 0x2a, 0x00])], "broken.tif", { type: "image/tiff" });
   const none = await buildInputPreview(
     { frames: { type: "neuro:label-map", formats: ["tiff"] } },

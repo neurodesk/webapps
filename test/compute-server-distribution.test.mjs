@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { packageComputeServer, checkFrontend } from '../scripts/package-compute-server.mjs';
+import { readComputeReleaseNotes, renderComputeReleaseNotes } from '../scripts/compute-release-notes.mjs';
 
 async function fixture() {
   const directory = await mkdtemp(join(process.env.TMPDIR || tmpdir(), 'compute-distribution-'));
@@ -53,7 +55,7 @@ test('archive contains frontend at its production base and honest runtime manife
     for (const flag of ['--tls-cert', '--allow-origin']) assert.ok(setUp.includes(flag) && !connect.split('\n## ')[0].includes(flag), `${flag} belongs to the start step`);
     assert.match(setUp, /cloud machine, allow incoming TCP port 8765 .*only from the public address of the computer with your browser/);
     assert.match(connect, /cloud machine's public address is often not printed/);
-    assert.match(install, /Histology to MRI \| Optional, with driver 580 or newer/);
+    assert.match(install, /Histology to MRI \| Optional: Turing generation \(2018\) or newer, driver 525\.60\.13 or newer \(tested with 535; Blackwell cards such as the RTX 50 series need 570\.26 or newer\)/);
     const { containers } = JSON.parse(await readFile(new URL('../registry/neurocontainers.json', import.meta.url), 'utf8'));
     for (const id of ['nesvor', 'spinalcordtoolbox', 'histo2mri']) assert.ok(install.includes(`docker pull ${containers[id].image}\n`), `INSTALL.md pulls ${id}`);
     assert.match(install, /--retain 24h/);
@@ -97,6 +99,49 @@ test('archive serves the cryo-em app marked as the server’s own page, keeping 
     assert.match(await readFile(join(bundle, 'www/index.html'), 'utf8'), /href="\/cryo-em\/"/);
     const catalog = JSON.parse(await readFile(join(bundle, 'www/cryo-em/standalone.json'), 'utf8'));
     assert.deepEqual(catalog.apps['cryo-em'].computeServer, { runner: 'slurm' });
-    assert.match(await readFile(join(bundle, 'INSTALL.md'), 'utf8'), /neurodesk-compute cryo-em/);
+    const install = await readFile(join(bundle, 'INSTALL.md'), 'utf8');
+    assert.match(install, /neurodesk-compute cryo-em/);
+    assert.match(install, /--allow-origin https:\/\/microscopyapps\.sciget\.org/);
   } finally { await rm(fixtureData.directory, { recursive: true, force: true }); }
+});
+
+test('compute-server release notes cover the current Cargo.toml version and reject stale or malformed entries', async () => {
+  const cargoToml = await readFile(new URL('../exes/compute-server/Cargo.toml', import.meta.url), 'utf8');
+  const cargoLock = await readFile(new URL('../exes/compute-server/Cargo.lock', import.meta.url), 'utf8');
+  const versionMatch = /^version = "(\d+\.\d+\.\d{8})"\r?$/m.exec(cargoToml);
+  assert.ok(versionMatch, 'exes/compute-server/Cargo.toml has a MAJOR.MINOR.YYYYMMDD version');
+  const version = versionMatch[1];
+  assert.match(cargoLock, new RegExp(`name = "compute-server"\\r?\\nversion = "${version.replaceAll('.', '\\.')}"`), 'Cargo.lock matches Cargo.toml');
+
+  const rendered = await readComputeReleaseNotes(version);
+  assert.ok(rendered.includes(version), 'rendered release notes contain the current version');
+  assert.match(rendered, /result\.json/, 'rendered release notes include the result.json upgrade warning');
+
+  const sample = 'Overview text.\n\n## Changes\n\n### 0.4.20261225\n\n- Second release.\n\n### 0.4.20261218\n\n- First release.\n';
+  const latest = renderComputeReleaseNotes('0.4.20261225', sample);
+  assert.equal(latest, 'Overview text.\n\n## What is new in 0.4.20261225\n\n- Second release.\n');
+  assert.doesNotMatch(latest, /First release/);
+  const earlier = renderComputeReleaseNotes('0.4.20261218', sample);
+  assert.equal(earlier, 'Overview text.\n\n## What is new in 0.4.20261218\n\n- First release.\n');
+  assert.doesNotMatch(earlier, /Second release/);
+
+  assert.throws(() => renderComputeReleaseNotes('0.4.20261226', sample), /Missing release notes entry for 0\.4\.20261226/);
+  assert.throws(() => renderComputeReleaseNotes('0.4.1', sample), /Expected MAJOR\.MINOR\.YYYYMMDD/);
+  assert.throws(() => renderComputeReleaseNotes('0.4.20261225', 'Overview only.\n'), /missing a "## Changes" section/);
+  assert.throws(() => renderComputeReleaseNotes('0.4.20261225', 'Overview.\n\n## Changes\n\n### 0.4.20261225\n\n'), /entry for 0\.4\.20261225 is empty/);
+  assert.throws(
+    () => renderComputeReleaseNotes('0.4.20261225', 'Overview.\n\n## Changes\n\n### 0.4.20261225\n\n- A\n\n### 0.4.20261225\n\n- B\n'),
+    /Duplicate release notes entry for 0\.4\.20261225/,
+  );
+
+  const scratch = await mkdtemp(join(process.env.TMPDIR || tmpdir(), 'compute-release-notes-'));
+  try {
+    const outFile = join(scratch, 'release-notes.md');
+    const script = fileURLToPath(new URL('../scripts/compute-release-notes.mjs', import.meta.url));
+    const cli = spawnSync(process.execPath, [script, version, '--out', outFile], { encoding: 'utf8' });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.equal(await readFile(outFile, 'utf8'), rendered);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 });

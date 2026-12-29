@@ -22,8 +22,10 @@ const site = (diameterMm, overrides = {}) => ({
 });
 
 test('ARIA-E exact FDA boundary thresholds: <5 cm mild, 5..10 cm moderate, >10 cm severe', () => {
-  // 0 sites -> none
-  assert.equal(gradeAriaE({ sites: [], hasFlair: true, hasBaselineFlair: true }).grade, 'none');
+  // 0 sites -> none, with explicit detection-limit caveat
+  const noneGrade = gradeAriaE({ sites: [], hasFlair: true, hasBaselineFlair: true });
+  assert.equal(noneGrade.grade, 'none');
+  assert.ok(noneGrade.notes.some((note) => /<35%.*<12 mm|miss/i.test(note)), 'None grade must state detection limit');
 
   // Single site < 5 cm -> mild
   assert.equal(gradeAriaE({ sites: [site(20)], hasFlair: true, hasBaselineFlair: true }).grade, 'mild');

@@ -55,11 +55,9 @@
           "maximum": 20
         },
         "midline": {
-          "type": "number",
-          "description": "Midline RAS X (mm)",
-          "default": 0,
-          "minimum": -1000,
-          "maximum": 1000
+          "type": "string",
+          "description": "Midline RAS X (mm), leave blank for automatic detection",
+          "default": ""
         }
       },
       "artifacts": {

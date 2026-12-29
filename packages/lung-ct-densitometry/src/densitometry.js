@@ -182,6 +182,18 @@ export function analyzeLungCtVolume(input, options = {}) {
         `Automatic segmentation retained only the largest 3D air component (${segInfo.topComponents[0]} voxels) and excluded a second component (${segInfo.topComponents[1]} voxels, ${pct2}% of largest); if a smaller or collapsed lung was dropped, lower the second-component ratio or supply a lung mask.`
       );
     }
+    const maxKeptVoxels = segInfo.keptComponents[0] ?? 0;
+    const minRatio = Number(options.minSecondComponentRatio ?? 0.35);
+    const minWarnDropVoxels = maxKeptVoxels * minRatio;
+    for (const dropped of segInfo.droppedFillComponents ?? []) {
+      if (dropped.voxels >= minWarnDropVoxels) {
+        const dropVolMl = (dropped.voxels * voxelVolumeMm3) / 1000;
+        const dropVolText = dropVolMl >= 10 ? `${dropVolMl.toFixed(0)} mL` : `${dropVolMl.toFixed(2)} mL`;
+        warnings.push(
+          `Excluded a border-fill-adjacent air component (${dropVolText}, ${dropped.voxels} voxels) smaller than the enclosed lung because ${(dropped.veryLowHuFrac * 100).toFixed(0)}% of its voxels were <= -900 HU; review the lung mask overlay to verify no lung region was dropped.`
+        );
+      }
+    }
   }
 
   if (onProgress) onProgress(0.65);
@@ -265,6 +277,19 @@ export function analyzeLungCtVolume(input, options = {}) {
     throw new Error("No finite CT voxels exist inside the lung mask.");
   }
 
+  // Adult human total lung capacity is ~4–8 L; >12 L indicates leaked exterior room air (verified on LIDC/LCTSC CTs).
+  const MAX_PLAUSIBLE_AUTO_LUNG_ML = 12000;
+  if (autoSegmented && wholeStats.volumeMl > MAX_PLAUSIBLE_AUTO_LUNG_ML) {
+    warnings.push(
+      `Automatic lung mask volume (${wholeStats.volumeMl.toFixed(0)} mL) exceeds 12 L and may include exterior room air; review the mask overlay or supply an anatomical lung mask.`
+    );
+  }
+  // Flag an implausibly small clinical auto-mask (<100 mL on full-size CT volumes) without breaking small synthetic or murine volumes.
+  if (autoSegmented && thresholds.id === "clinical_gattinoni" && nVoxels >= 100000 && wholeStats.volumeMl < 100) {
+    warnings.push(
+      `Automatic lung mask volume (${wholeStats.volumeMl.toFixed(1)} mL) is unusually small for a clinical chest CT; review the mask overlay or supply an anatomical lung mask.`
+    );
+  }
   if (wholeStats.perc15Hu < -1000) {
     warnings.push(
       `Perc15 (${wholeStats.perc15Hu.toFixed(1)} HU) is below -1000 HU, yielding negative unadjusted PD15 (${wholeStats.pd15UnadjGL.toFixed(1)} g/L); check scanner air calibration.`
@@ -322,6 +347,7 @@ export function analyzeLungCtVolume(input, options = {}) {
       componentCount: segInfo ? segInfo.componentCount : null,
       keptComponents: segInfo ? segInfo.keptComponents : null,
       topComponents: segInfo ? segInfo.topComponents : null,
+      exteriorFillVoxels: segInfo ? segInfo.exteriorFillVoxels : 0,
       maskVoxels: wholeCount,
       validVoxels: wholeStats.voxelCount,
       nonFiniteVoxels: wholeStats.nonFiniteVoxels,

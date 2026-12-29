@@ -52,11 +52,21 @@
       "scanner": {
         "displayName": "Deface",
         "description": "Automated structural head MRI defacing",
+        "optionOverrides": {
+          "method": {
+            "enum": [
+              "allineate",
+              "allineate_hel",
+              "mindgrab",
+              "mindgrab8"
+            ]
+          }
+        },
         "selfCheck": {
           "args": [
             "self-check"
           ],
-          "minFreeRamMiB": 3072
+          "minFreeRamMiB": 4096
         },
         "invocation": {
           "args": [
@@ -72,7 +82,7 @@
               "{opt:method}"
             ]
           },
-          "timeoutSecs": 1200,
+          "timeoutSecs": 2400,
           "capabilities": [
             "input.3d-nifti"
           ],

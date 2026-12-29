@@ -199,6 +199,12 @@ export function analyzePetKinetics({
     throw new Error('4D PET sample count is not an integer multiple of the 3D atlas voxel count.');
   }
   const timing = parseFrameTiming(timingRows, frames);
+  const warnings = [];
+  if (timing.totalDurationMin < 5) {
+    warnings.push(
+      `Total dynamic PET scan duration is ${timing.totalDurationMin.toFixed(2)} min (${(timing.totalDurationMin * 60).toFixed(1)} s, < 5 min); verify that start_s and duration_s are in seconds and not minutes.`,
+    );
+  }
   const weights = computeFrameWeights(timing, { weighting, halfLifeMin });
   const { regions } = extractRegionalTacs(petData, labels, frames);
 
@@ -543,5 +549,6 @@ export function analyzePetKinetics({
       boundaryHitVoxels,
       exclusionCounts,
     },
+    warnings,
   };
 }

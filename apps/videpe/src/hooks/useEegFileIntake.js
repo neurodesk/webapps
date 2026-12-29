@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import {
   detectAndLoadEEG,
   checkEegFiles,
+  resolveEegFileCheck,
   ELEC_POS_EXTENSIONS,
   INV_SOLUTIONS_EXTENSIONS,
   MONTAGE_EXTENSIONS,
@@ -252,7 +253,15 @@ export function useEegFileIntake({ setEeg, setIsLoading, onInverseSolutionFile }
       // Pull File objects back out of the map
       const deduped = [...byExtension.values()];
       // Check the accumulated files against known EEG formats to determine if we can load or if we need to wait for more files.
-      const { formatName, complete, missing, warning } = checkEegFiles(deduped);
+      let { formatName, complete, missing, warning } = checkEegFiles(deduped);
+      if (!complete && warning && formatName) {
+        ({ formatName, complete, missing, warning } = await resolveEegFileCheck(deduped, {
+          formatName,
+          complete,
+          missing,
+          warning,
+        }));
+      }
 
       if (complete) {
         // All required files present — clear pending state and load.

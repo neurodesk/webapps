@@ -173,7 +173,10 @@ export async function segment({
   const source = await readFile(input);
   // The model is verified before any computation, so a missing or corrupt file fails at once.
   const model = await loadAsset(MODEL_ASSETS[0], { cacheDir, offline, onProgress: (message) => onProgress(undefined, message) });
-  parameters.ct ??= looksLikeCt((await readNifti(arrayBuffer(source))).data);
+  if (parameters.ct === undefined) {
+    parameters.ct = looksLikeCt((await readNifti(arrayBuffer(source))).data);
+    if (parameters.ct) onProgress(undefined, 'Detected Hounsfield-unit CT; enabling CT mode (0–80 HU).');
+  }
   const { buffer, provenance, volumes, tissues } = await runSynthseg({
     buffer: arrayBuffer(source),
     options: { fast: parameters.mode === 'fast', ct: parameters.ct },

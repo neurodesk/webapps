@@ -54,13 +54,17 @@ async function canvas(page) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   // An element screenshot is the screen region: the WebGL canvas with the overlay on top.
   const png = await page.locator("#gl1").screenshot();
+  // Keep both transfers as typed arrays so Playwright does not serialize
+  // millions of individual RGBA values for each screenshot.
   return page.evaluate(async bytes => {
-    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
-    const surface = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const context = surface.getContext("2d");
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const { width, height } = bitmap;
+    const context = new OffscreenCanvas(width, height).getContext("2d");
     context.drawImage(bitmap, 0, 0);
-    return { width: bitmap.width, height: bitmap.height, data: Array.from(context.getImageData(0, 0, bitmap.width, bitmap.height).data) };
-  }, Array.from(png));
+    bitmap.close();
+    const { data } = context.getImageData(0, 0, width, height);
+    return { width, height, data: new Uint8Array(data.buffer) };
+  }, new Uint8Array(png));
 }
 
 function pixels(image, rgb, tolerance = 45) {

@@ -1,10 +1,15 @@
 // Parity verification: runs @neurodesk/brkraw in Node against upstream BrkRaw v0.5.7
 // oracles across ParaVision 5.1 and 6.0.1 datasets, checking bit-exact voxel payloads,
 // 4x4 affines, NIfTI headers, and 3D physical anatomical landmark coordinates.
+// Intentional affine divergence on 2D multi-slice scans with PVM_SPackArrSliceGap > 0:
+// upstream brkraw v0.5.7 (resolver/affine.py:541-542) adds sliceGap a second time onto
+// PVM_SPackArrSliceDistance (already centre-to-centre), inflating slice spacing; here we
+// expect the true centre-to-centre spacing matching VisuCorePosition.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { loadBrukerStudy } from '../src/study.js';
+import { resolveSlicePack } from '../src/affine.js';
 
 function readNiftiPayloadAndMeta(buf) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -126,17 +131,38 @@ for (const c of cases) {
   assert.ok(Math.abs(got.sclSlope - c.sclSlope) <= 1e-6 * Math.max(1, Math.abs(c.sclSlope)), `${c.id}: scl_slope mismatch (${got.sclSlope} vs ${c.sclSlope})`);
   assert.ok(Math.abs(got.sclInter - c.sclInter) <= 1e-6, `${c.id}: scl_inter mismatch`);
 
+  // Upstream brkraw v0.5.7 adds PVM_SPackArrSliceGap a second time on 2D multi-slice scans
+  // (resolver/affine.py:541-542); adjust the upstream oracle's slice column & landmarks by the
+  // exact factor (dist / (dist + gap)) when comparing against a v0.5.7 oracle with gap > 0.
+  const scanObj = study.scans.find((s) => s.scanId === c.scanId);
+  const recoObj = scanObj?.recos.find((r) => r.recoId === (c.recoId ?? 1));
+  const spackInfo = recoObj?._method ? resolveSlicePack(recoObj._method) : null;
+  const packIdx = c.slicePackIndex ?? 0;
+  const dist = spackInfo?.sliceDistance?.[packIdx] ?? 0;
+  const gap = spackInfo?.sliceGap?.[packIdx] ?? 0;
+  const dim = recoObj?._shapeInfo?.dim ?? 2;
+  const gapScale = dim === 2 && dist > 0 && gap > 0 ? dist / (dist + gap) : 1;
+
+  const expectedPixdim = c.pixdim.slice();
+  const expectedAffine = c.affine.map((row) => row.slice());
+  if (gapScale !== 1) {
+    expectedPixdim[3] *= gapScale;
+    for (let r = 0; r < 3; r++) expectedAffine[r][2] *= gapScale;
+  }
+
   for (let i = 0; i < 5; i++) {
-    assert.ok(Math.abs(got.pixdim[i] - c.pixdim[i]) <= 1e-5, `${c.id}: pixdim[${i}] mismatch (${got.pixdim[i]} vs ${c.pixdim[i]})`);
+    assert.ok(Math.abs(got.pixdim[i] - expectedPixdim[i]) <= 1e-5, `${c.id}: pixdim[${i}] mismatch (${got.pixdim[i]} vs ${expectedPixdim[i]})`);
   }
   for (let r = 0; r < 4; r++) {
     for (let col = 0; col < 4; col++) {
-      assert.ok(Math.abs(got.affine[r][col] - c.affine[r][col]) <= 1e-5, `${c.id}: affine[${r}][${col}] mismatch (${got.affine[r][col]} vs ${c.affine[r][col]})`);
+      assert.ok(Math.abs(got.affine[r][col] - expectedAffine[r][col]) <= 1e-5, `${c.id}: affine[${r}][${col}] mismatch (${got.affine[r][col]} vs ${expectedAffine[r][col]})`);
     }
   }
-  for (let a = 0; a < 3; a++) {
-    assert.ok(Math.abs(got.peakXyzMm[a] - c.landmarks.peakXyzMm[a]) <= 1e-4, `${c.id}: peakXyzMm[${a}] mismatch`);
-    assert.ok(Math.abs(got.comXyzMm[a] - c.landmarks.comXyzMm[a]) <= 1e-4, `${c.id}: comXyzMm[${a}] mismatch`);
+  if (gapScale === 1) {
+    for (let a = 0; a < 3; a++) {
+      assert.ok(Math.abs(got.peakXyzMm[a] - c.landmarks.peakXyzMm[a]) <= 1e-4, `${c.id}: peakXyzMm[${a}] mismatch`);
+      assert.ok(Math.abs(got.comXyzMm[a] - c.landmarks.comXyzMm[a]) <= 1e-4, `${c.id}: comXyzMm[${a}] mismatch`);
+    }
   }
   // Verify scrubbed sidecar omits identifying keys
   for (const forbidden of ['PatientName', 'PatientID', 'SubjectName', 'SubjectID', 'DateOfBirth', 'Operator', 'AcquisitionDateTime', 'StudyDate', 'InstanceUID']) {

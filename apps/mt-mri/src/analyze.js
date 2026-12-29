@@ -1,5 +1,5 @@
 import { analyzeMtVolumes } from "@neurodesk/mt-mri";
-import { volume, checkLabels, voxelSize, imageResult } from "@neurodesk/analysis-workspace/volume";
+import { volume, checkLabels, voxelSize, imageResult, volumeWarnings } from "@neurodesk/analysis-workspace/volume";
 import { table } from "@neurodesk/analysis-workspace/tables";
 
 function numVal(v) {
@@ -8,25 +8,25 @@ function numVal(v) {
 
 export async function analyze(inputs, params) {
   const mode = params.mode ?? "mtsat";
-  const mtwVol = await volume(inputs.mtw[0]);
-  const pdwVol = await volume(inputs.pdw[0], mtwVol);
+  const mtwVol = await volume(inputs.mtw[0], null, { allowSingleSlice: true });
+  const pdwVol = await volume(inputs.pdw[0], mtwVol, { allowSingleSlice: true });
 
   let t1wVol = null;
   if (mode === "mtsat") {
     if (!inputs.t1w?.length) {
       throw new Error("MTsat mode requires a T1-weighted FLASH volume (T1w).");
     }
-    t1wVol = await volume(inputs.t1w[0], mtwVol);
+    t1wVol = await volume(inputs.t1w[0], mtwVol, { allowSingleSlice: true });
   }
 
   let b1Vol = null;
   if (mode === "mtsat" && inputs.b1map?.length) {
-    b1Vol = await volume(inputs.b1map[0], mtwVol);
+    b1Vol = await volume(inputs.b1map[0], mtwVol, { allowSingleSlice: true });
   }
 
   let maskVol = null;
   if (inputs.mask?.length) {
-    maskVol = await volume(inputs.mask[0], mtwVol);
+    maskVol = await volume(inputs.mask[0], mtwVol, { allowSingleSlice: true });
     checkLabels(maskVol.data);
   }
 
@@ -103,7 +103,8 @@ export async function analyze(inputs, params) {
       `${result.overall.mtr.count}/${result.overall.maskedVoxels} valid voxels`,
       `median MTR = ${result.overall.mtr.median !== null ? result.overall.mtr.median.toFixed(1) + "%" : "n/a"}`,
     ];
-    if (result.warnings.length) noteParts.push(result.warnings.join(" "));
+    const allWarnings = [...volumeWarnings([mtwVol, pdwVol, t1wVol, b1Vol, maskVol]), ...result.warnings];
+    if (allWarnings.length) noteParts.push(allWarnings.join(" "));
 
     return {
       tables: { metrics: metricsTable },
@@ -115,7 +116,7 @@ export async function analyze(inputs, params) {
         maskSource: result.maskSource,
         foregroundThreshold: result.foregroundThreshold,
         exclusions: result.exclusions,
-        warnings: result.warnings,
+        warnings: allWarnings,
         overall: result.overall,
         regions: result.regions,
       },
@@ -182,7 +183,8 @@ export async function analyze(inputs, params) {
   if (result.exportMtr && w.mtr?.median !== null) {
     noteParts.push(`MTR = ${w.mtr.median.toFixed(1)}%`);
   }
-  if (result.warnings.length) noteParts.push(result.warnings.join(" "));
+  const allWarnings = [...volumeWarnings([mtwVol, pdwVol, t1wVol, b1Vol, maskVol]), ...result.warnings];
+  if (allWarnings.length) noteParts.push(allWarnings.join(" "));
 
   return {
     tables: { metrics: metricsTable },
@@ -196,7 +198,7 @@ export async function analyze(inputs, params) {
       maskSource: result.maskSource,
       foregroundThreshold: result.foregroundThreshold,
       exclusions: result.exclusions,
-      warnings: result.warnings,
+      warnings: allWarnings,
       overall: result.overall,
       regions: result.regions,
     },

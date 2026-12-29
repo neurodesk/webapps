@@ -8,6 +8,9 @@
 import { meanBandDensity, welchPsd } from './spectral.js';
 
 export const FLATLINE_MIN_RUN_SEC = 1.0;
+// Require sustained flat runs to cover at least 5% of the analyzed window before failing a channel,
+// so a brief glitch or unshared tail drop in a multi-minute/hour recording does not fail an electrode.
+export const FLATLINE_MIN_FRACTION = 0.05;
 export const FLATLINE_MIN_RMS_UV = 0.5;
 export const CLIPPING_MIN_RUN_SAMPLES = 5;
 export const CLIPPING_MAX_FRACTION = 0.01;
@@ -21,20 +24,39 @@ export const LOG_RMS_MAD_FLOOR = 0.15;
 export function computeRawDigitalQc(rawDigital, channelMeta, fs) {
   const n = rawDigital.length;
   if (n === 0) {
-    return { longestFlatRunSec: 0, railClippedFraction: 0 };
+    return {
+      longestFlatRunSec: 0,
+      longestFlatStartSec: 0,
+      longestFlatEndSec: 0,
+      flatRunFraction: 0,
+      railClippedFraction: 0,
+    };
   }
 
+  const minFlatSamples = Math.ceil(FLATLINE_MIN_RUN_SEC * fs);
   let maxFlatRun = 1;
+  let maxFlatStart = 0;
   let curFlatRun = 1;
+  let curFlatStart = 0;
+  let flatRunSamples = 0;
   for (let i = 1; i < n; i++) {
     if (rawDigital[i] === rawDigital[i - 1]) {
       curFlatRun++;
-      if (curFlatRun > maxFlatRun) maxFlatRun = curFlatRun;
+      if (curFlatRun > maxFlatRun) {
+        maxFlatRun = curFlatRun;
+        maxFlatStart = curFlatStart;
+      }
     } else {
+      if (curFlatRun >= minFlatSamples) flatRunSamples += curFlatRun;
       curFlatRun = 1;
+      curFlatStart = i;
     }
   }
+  if (curFlatRun >= minFlatSamples) flatRunSamples += curFlatRun;
   const longestFlatRunSec = maxFlatRun / fs;
+  const longestFlatStartSec = maxFlatStart / fs;
+  const longestFlatEndSec = (maxFlatStart + maxFlatRun) / fs;
+  const flatRunFraction = flatRunSamples / n;
 
   // Count sustained rail runs (>= CLIPPING_MIN_RUN_SAMPLES consecutive samples pinned at digMin or digMax).
   // Isolated single samples hitting digMin/digMax occur normally in per-channel-rescaled EDF files and are NOT clipping.
@@ -62,6 +84,9 @@ export function computeRawDigitalQc(rawDigital, channelMeta, fs) {
 
   return {
     longestFlatRunSec,
+    longestFlatStartSec,
+    longestFlatEndSec,
+    flatRunFraction,
     railClippedFraction: clippedSamples / n,
   };
 }
@@ -103,6 +128,7 @@ export function evaluateChannelQc({
   channelMetas,
   fs,
   lineFreqHz = 50,
+  windowStartSec = 0,
 }) {
   const nCh = filteredList.length;
   const preliminary = new Array(nCh);
@@ -147,7 +173,10 @@ export function evaluateChannelQc({
     const targetLine = lineFreqHz > 0 ? lineFreqHz : 50;
     const lineNoiseRatio = hasNonFinite ? null : computeRawLineNoiseRatio(rawPhysicalList[c], fs, targetLine);
 
-    const isFlat = !hasNonFinite && (rawQc.longestFlatRunSec >= FLATLINE_MIN_RUN_SEC || rmsUv < FLATLINE_MIN_RMS_UV);
+    const isFlatByRun =
+      rawQc.longestFlatRunSec >= FLATLINE_MIN_RUN_SEC && rawQc.flatRunFraction >= FLATLINE_MIN_FRACTION;
+    const isFlatByRms = rmsUv < FLATLINE_MIN_RMS_UV;
+    const isFlat = !hasNonFinite && (isFlatByRun || isFlatByRms);
     const isClipped = rawQc.railClippedFraction > CLIPPING_MAX_FRACTION;
     if (!hasNonFinite && !isFlat && rmsUv > 0) logRmsPool.push(Math.log10(rmsUv));
 
@@ -155,6 +184,11 @@ export function evaluateChannelQc({
       rmsUv: hasNonFinite ? null : rmsUv,
       peakToPeakUv: hasNonFinite ? null : peakToPeakUv,
       longestFlatRunSec: rawQc.longestFlatRunSec,
+      flatRunFraction: rawQc.flatRunFraction,
+      longestFlatIntervalSec:
+        rawQc.longestFlatRunSec >= FLATLINE_MIN_RUN_SEC
+          ? [windowStartSec + rawQc.longestFlatStartSec, windowStartSec + rawQc.longestFlatEndSec]
+          : null,
       railClippedFraction: rawQc.railClippedFraction,
       lineNoiseRatio,
       lineNoiseTargetHz: targetLine,

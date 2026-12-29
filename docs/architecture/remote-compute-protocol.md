@@ -24,19 +24,44 @@ PACS policy and an eligible isolated pairing grant.
 - `DELETE /api/v1/session` revokes the current credential. `GET /api/v1/jobs`
   returns `{ "jobs": [...] }` for that credential's owner. Other owners' job IDs
   return 404 on every endpoint, including output and cancellation.
+- Plain HTTP (`--insecure-http`): listens on loopback only. When `--listen` is
+  omitted, `--insecure-http` defaults to `127.0.0.1:8765` (HTTPS defaults to
+  `0.0.0.0:8765`). Any non-loopback `--listen` address (`0.0.0.0`, `[::]`, a
+  LAN address, another host name, or `localhost` resolving to a non-loopback
+  address) is refused before creating state or binding a port; only
+  `127.0.0.0/8`, `[::1]` and `localhost` are accepted. Reach a plain-HTTP
+  server from another computer through an SSH tunnel or a reverse proxy on the
+  same computer that provides HTTPS, or use HTTPS directly.
+- Host names without HTTPS: when the server runs over plain HTTP
+  (`--insecure-http`), it checks the host name of every request on every route
+  (`/api/v1/*`, static pages and `/`), whether or not `Origin` is present. It
+  accepts IPv4 and IPv6 addresses (with any port), `localhost` and names under
+  `.localhost`, the machine's configured host name (plus its first label and
+  `<first label>.local`), the host named by `--listen`, and bare host names
+  added with `--allow-host` (for example from a reverse proxy on the same
+  computer; case-insensitive, with an optional single trailing dot). HTTP/1.x
+  requests without a `Host` header (including absolute request targets) are
+  refused with 400 (`invalid-host`), and requests for other host names are
+  refused with 421 (`host-not-allowed` in JSON on `/api/v1/*`, plain text
+  elsewhere, `Cache-Control: no-store`, no CORS headers) with a message
+  naming `--allow-host`. Over HTTPS the certificate governs host names, so this
+  host list is not applied.
 - CORS: the server answers preflights for allowed origins with
   `Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Headers: Authorization, Content-Type, Idempotency-Key`,
   `Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS`,
   `Access-Control-Allow-Private-Network: true`, `Access-Control-Max-Age: 600`, and
   `Vary: Origin`. Requests from other origins are rejected before executing a handler. `Origin`-less
-  requests (same origin, curl) are always allowed. So is the server's own origin, which browsers
+  requests (same origin, curl) are allowed once the host check passes. So is the server's own origin, which browsers
   send with same-origin POSTs: the server compares it with the host the request names, in `Host`
   or, in HTTP/2, in `:authority`. A missing port means the scheme's default (80 or 443). A request
   that repeats `Host`, or whose `Host` differs from its `:authority` or absolute request target,
   is refused with 400.
 - Errors: `{ "error": { "code": string, "message": string } }`. Codes: `invalid-spec` (400),
-  `unauthorized` (401), `not-found` (404), `conflict` (409), `too-large` (413),
-  `runner-unavailable` (503).
+  `invalid-host` (400), `unauthorized` (401), `not-found` (404), `conflict` (409),
+  `too-large` (413), `host-not-allowed` (421), `runner-unavailable` (503).
+- The server can answer before the end of an upload. Over HTTP/1.1 it then reads the rest for up to 60 s,
+  or until nothing has arrived for 5 s, so that a client that sends everything first still
+  gets the answer.
 - Every response carries `Cache-Control: no-store`.
 
 ## Endpoints
@@ -55,6 +80,7 @@ With a valid token the same object also contains:
 {
   "simulated": false,
   "runner": "docker",
+  "cpu": false,
   "gpu": { "available": true, "name": "NVIDIA RTX A6000" },
   "tools": [
     {
@@ -68,12 +94,22 @@ With a valid token the same object also contains:
 ```
 
 `simulated` is `true` when the server runs the placeholder tool instead of the
-container. `gpu.name` is `null` when unknown. A tool entry may carry
+container. `cpu` is `true` when the server was started with `--cpu` and `false`
+otherwise; older servers leave it out, and absent means `false`. `gpu.name` is
+`null` when unknown. A tool entry may carry
 `gpuRequired` (the tool runs on the GPU unless the server is started with
 `--cpu`) and `gpuOptional` (the tool is given the GPU only when one is available
 and the server was not started with `--cpu`, and runs on the CPU otherwise).
 Absent means `false`. A tool with either of them also has its own `gpu`, in the form of
 the server's; servers up to 0.4.20261218 leave it out, and clients then use the server's.
+
+An authenticated tool entry can include `startupWarning` for the local Apptainer
+check. The value is `missing-image` if the image was absent, `low-space` if scratch
+space was insufficient, `failed` if the container could not start for another
+reason, or `unconfirmed` if the check timed out. This is a snapshot at server
+startup. Show the warning before upload and allow retries because conditions can
+change. Omit it on success or when no check applies. Clients ignore unknown
+values and accept older servers without this field. The warning contains no paths or diagnostic text.
 
 The server checks for each tool whether its jobs can use a GPU, because Docker can
 pass the GPU to one image and refuse it to another, for example when an image needs a
@@ -154,10 +190,11 @@ has, so read it before fetching an output that a tool marks optional:
 ]
 ```
 
-`error` is `{ "code": "tool-failed", "message": "nesvor exited with status 1" }`
-for failed jobs and `null` otherwise. When Docker refuses to pass the GPU to the
-container of an accepted `gpuRequired` job, the code is `runner-unavailable` and the
-message is the one of a refused submission.
+`error` is `{ "code": "tool-failed", "message": "nesvor exited with status 1: RuntimeError: CUDA out of memory" }`
+for failed jobs and `null` otherwise. The text after the status is the last error the
+tool printed; it is missing when the last lines of the log hold none. When Docker
+refuses to pass the GPU to the container of an accepted `gpuRequired` job, the code is
+`runner-unavailable` and the message is the one of a refused submission.
 
 ### `GET /api/v1/jobs/{id}/events`
 
@@ -172,6 +209,8 @@ message is the one of a refused submission.
 
 `level` is `info`, `warning` or `error`. A comment line (`: keepalive`) is sent
 every 15 s. The stream closes after `done`. Reconnecting replays the state again.
+A subscriber that fell behind may receive current `status` and `progress` again
+and miss log lines in between.
 
 ### `GET /api/v1/jobs/{id}/outputs/{name}`
 
@@ -285,8 +324,8 @@ Outputs: `volume.nii.gz` and `log.txt` (the command line, then the complete stdo
 and stderr of the tool). Servers up to 0.4.20261218 also list `result.json`; clients
 ignore it. Older versions of the NeSVoR app, for example in an installed desktop suite,
 always fetch `result.json` and show an error with newer servers, so update the app before
-the server. A failed job still exposes `log.txt` through the events
-stream's log lines and in `GET /jobs/{id}`'s `error.message`.
+the server. The events stream also sends the log of a failed job, and `error.message`
+in `GET /jobs/{id}` ends with the last error in it.
 
 ## Progress mapping for `nesvor`
 
@@ -380,8 +419,8 @@ but contain no scientific results. Never use simulated output for analysis.
 One histology section registered to its MRI by `histo2mri register`, or one
 raw T1w prepared for registration by `histo2mri preprocess-mri`, in the
 registry-pinned image
-`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
-(tag `20261216`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
+`vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd`
+(tag `20261228`; the image installs `histo2mri[cleanslide]`, so `--cleanslide`
 runs cleanslide 0.2.0 inside it). The tool entry reports version `0.2.0`, that
 image, the commands `register` and `preprocess-mri`, `gpuRequired: false` and
 `gpuOptional: true`. MRI preparation (`preprocessMri` and `preprocess-mri`)
@@ -390,11 +429,18 @@ Like SCT, the tool is advertised and accepted only with Docker (`--pull=never`;
 the operator pulls the image first) or the explicit simulator.
 
 GPU use is optional. histo2mri uses CUDA when PyTorch sees a GPU and the CPU otherwise
-(much more slowly); results agree up to floating-point order. The server
+(much more slowly). On one real registration with 0.4 mm voxels, the run took about 95 s on
+the GPU and 325 s on the CPU; repeated runs on the same device were identical, while the GPU
+and CPU transforms differed by 0.34 mm on average (maximum 1.5 mm). The server
 passes `--gpus all` to Docker unless it confirmed that this tool's jobs cannot use a GPU.
-It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=13.0`, in its check and in the job, because the
-image needs NVIDIA driver 580 or newer and does not tell Docker so. NVIDIA's container
-toolkit then refuses an older driver, except in its CDI modes, which ignore the variable.
+It adds `--env NVIDIA_REQUIRE_CUDA=cuda>=12.0`, in its check and in the job, because the
+image needs an NVIDIA GPU of the Turing generation (2018) or newer and Linux driver 525.60.13 or
+newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer, and
+individual models may need a newer driver) for
+CUDA 12, and does not tell Docker so. NVIDIA's container toolkit then refuses an older
+driver, except in its CDI modes, which ignore the variable. The server's check also runs a
+tiny PyTorch CUDA calculation inside the pinned image so CDI hosts with an older driver and
+older GPUs without compiled kernels fall back to the CPU.
 When Docker refuses to pass the GPU to a job's container, the server starts the container
 again without it, unless the job was cancelled. The log of a job that does not get the
 GPU says why. Without a GPU the container gets
@@ -567,9 +613,15 @@ For `preprocess-mri`:
 | contains ` ... DONE (` | Finished | 1.00 |
 
 Levels: a line whose message starts with `ERROR ` or `CRITICAL `, starts with
-`Traceback`, or contains ` ... FAILED (` is `error`; one starting with
-`WARNING ` is `warning` (after leading spaces); a timestamped line keeps its
-own level when that is higher. Everything else is `info`.
+`Traceback`, or contains ` ... FAILED (` is `error`; an unindented line
+without a timestamp whose first word (before `:` or the end of the line) is a
+dotted identifier whose last segment starts with a capital letter (such as
+`torch.OutOfMemoryError` or
+`onnxruntime.capi.onnxruntime_pybind11_state.InvalidArgument`), `Exception`,
+or an undotted identifier ending in `Error`, `Exception`, `Interrupt` or `Exit`
+with at least one character before that suffix is also `error`; one starting
+with `WARNING ` is `warning` (after leading spaces); a timestamped line keeps
+its own level when that is higher. Everything else is `info`.
 
 ## The simulated `histo2mri` tool
 
@@ -851,7 +903,11 @@ deleted.
 ```
 
 - `scheduler` is `null` until Slurm has accepted the job and for local runners.
-  `state` is Slurm's state string.
+  `state` is Slurm's state string. When a job finishes, `scheduler.state` records
+  the terminal Slurm state independently of the tool outcome. For example,
+  Slurm can report `COMPLETED` even when RELION writes `RELION_JOB_EXIT_FAILURE`
+  or omits a required output. The server reports `UNKNOWN` if Slurm loses the
+  job or an older server saved only an active state for a finished job.
 - Status values do not change. A job the server is still submitting, or that
   Slurm holds, is `queued` with `position: 0`; `message` carries Slurm's pending
   reason (`Waiting in the cluster queue (Priority)`).
@@ -863,13 +919,15 @@ deleted.
 New `error.code` values: `interrupted` (the server cannot establish the job ever
 ran), `scheduler-lost` (Slurm no longer knows the job), `scheduler-failed` (a
 terminal Slurm state other than `COMPLETED`; `message` names the state and
-`exit:signal`; also an `sbatch` that reports *Batch job submission failed*,
-without reconciliation). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with no
-marker within the grace period, is `tool-failed`.
+`exit:signal`; also an `sbatch` whose *Batch job submission failed* line reports
+a known definitive Slurm refusal, without reconciliation; other `sbatch` errors
+are reconciled by job name). `COMPLETED` with `RELION_JOB_EXIT_FAILURE`, or with
+no marker within the grace period, is `tool-failed`.
 
-While Slurm holds a job, `message` is its pending reason; log lines do not
-replace it. In Slurm mode a job not yet handed to Slurm stays queued across a
-restart; a job handed to Slurm is re-attached by its Slurm id or name, whatever
+While Slurm holds a job, `message` shows its pending reason. When the job
+leaves the queue, `message` shows the latest job log line or `null` if there is
+none. In Slurm mode a job not yet handed to Slurm stays queued across a
+restart. The server re-attaches submitted jobs by Slurm id or name, whatever
 the launch profiles are by then.
 
 ### Resource profiles
@@ -1126,7 +1184,7 @@ none on cancellation. These files are then listed with the job's outputs.
   in the input path). Both half maps and the mask must have the same `nx`.
 
 Messages name the referring file and the reference:
-`Extract/job005/particles.star references Extract/job005/Movies/FoilHole_1.mrcs, which does not exist`
+`Extract/job005/particles.star references Extract/job005/Import/job001/data/FoilHole_1.mrcs, which does not exist`
 or `… references image 5 of …, which has 4`. For inputs the referrer is
 `inputs.<name>`.
 
@@ -1161,18 +1219,26 @@ size is the import `angpix` × `binFactor` for micrographs and the particles'
 ### Outputs per command
 
 Paths are relative to the job directory `<Type>/jobNNN`; `<dir>` in a value is
-that directory. `<stem>` is a file name without its directory and last
-extension. Every `data_optics` table has the optics group name
-`opticsGroup1` and number 1, and every later job copies the optics table of
-its input and adds the columns listed here.
+that directory. `<movie>` is the movie path without its last extension and with
+every remaining `.` replaced by `_` (for example
+`Import/job001/data/FoilHole_1`, or `Import/job001/data/grid_1` for
+`grid.1.tiff`), and `<micrograph>` is the micrograph path without its leading
+`<Type>/jobNNN/` and last extension (also `Import/job001/data/FoilHole_1` after
+motion correction, or `data/FoilHole_1` when imported directly). `<ctf>` is the
+same base taken from the image column `ctffind` estimated from:
+`rlnMicrographNameNoDW` with `useNoDW` (`<micrograph>_noDW`),
+`rlnCtfPowerSpectrum` with `useGivenPs` (`<micrograph>_PS`, the default), or
+`rlnMicrographName` otherwise (`<micrograph>`). Every `data_optics` table has
+the optics group name `opticsGroup1` and number 1, and every later job copies
+the optics table of its input and adds the columns listed here.
 
 | Command | Files | Blocks and columns |
 | --- | --- | --- |
 | `import` | `movies.star` (`isMultiframe`) or `micrographs.star` | `optics`: `rlnOpticsGroupName`, `rlnOpticsGroup`, `rlnMicrographOriginalPixelSize`, `rlnVoltage`, `rlnSphericalAberration`, `rlnAmplitudeContrast` (and `rlnMicrographPixelSize` for micrographs). `movies`: `rlnMicrographMovieName`, `rlnOpticsGroup`; or `micrographs`: `rlnMicrographName`, `rlnOpticsGroup`. One row per matched file, `<Type>/jobNNN/data/<name>`, in byte order: like real import, the simulator first links `<Type>/jobNNN/data` to the data-root directory (in the container `/data/<root>/<path>`; the simulator links the host directory). |
-| `motioncorr` | `Movies/<stem>.mrc` (64²); `Movies/<stem>.star`; `Movies/<stem>_noDW.mrc` with `doSaveNoDW`; `Movies/<stem>_PS.mrc` with `doSavePs`; `corrected_micrographs.star` | `<stem>.star` has `general` pairs `rlnImageSizeX` 64, `rlnImageSizeY` 64, `rlnImageSizeZ` 24, `rlnMicrographMovieName`, `rlnMicrographGainName` (when a gain is given: its job-visible path), `rlnMicrographBinning`, `rlnMicrographOriginalPixelSize`, `rlnMicrographDoseRate`, `rlnMicrographPreExposure`, `rlnVoltage`, `rlnMicrographStartFrame`, `rlnMotionModelVersion` 0. `corrected_micrographs.star`: `optics` + `rlnMicrographPixelSize`; `micrographs`: `rlnMicrographName` (`<dir>/Movies/<stem>.mrc`), `rlnMicrographNameNoDW` (with `doSaveNoDW`), `rlnMicrographMetadata`, `rlnOpticsGroup`, `rlnAccumMotionTotal`, `rlnAccumMotionEarly`, `rlnAccumMotionLate`, `rlnCtfPowerSpectrum` (with `doSavePs`). |
-| `ctffind` | `Movies/<stem>.ctf` (MRC, 64²) per micrograph; `micrographs_ctf.star` | `optics` copied; `micrographs`: the input's columns + `rlnCtfImage` (`<dir>/Movies/<stem>.ctf:mrc`), `rlnDefocusU`, `rlnDefocusV`, `rlnCtfAstigmatism`, `rlnDefocusAngle`, `rlnCtfFigureOfMerit`, `rlnCtfMaxResolution` (and `rlnPhaseShift` with `doPhaseshift`). |
-| `autopick` | `Movies/<stem>_autopick.star` per micrograph; `autopick.star` | Each coordinate file has one block `data_` with `rlnCoordinateX`, `rlnCoordinateY`, `rlnClassNumber`, `rlnAutopickFigureOfMerit`, `rlnAnglePsi` and four picks at (16, 16), (48, 16), (16, 48) and (48, 48). `autopick.star`: `coordinate_files` with `rlnMicrographName`, `rlnMicrographCoordinates` (`<dir>/Movies/<stem>_autopick.star`). |
-| `extract` | `Movies/<stem>.mrcs` (one 32² image per pick); `particles.star` | `optics` + `rlnImagePixelSize` (micrograph pixel × `extractSize / rescale` with `doRescale`), `rlnImageSize` 32, `rlnImageDimensionality` 2, `rlnCtfDataAreCtfPremultiplied` 0. `particles`: `rlnCoordinateX`, `rlnCoordinateY`, `rlnAutopickFigureOfMerit`, `rlnClassNumber`, `rlnAnglePsi`, `rlnImageName` (`<nnnnnn>@<dir>/Movies/<stem>.mrcs`, six digits, from 1), `rlnMicrographName` (the CTF table's), `rlnOpticsGroup`, `rlnCtfMaxResolution`, `rlnCtfFigureOfMerit`, `rlnDefocusU`, `rlnDefocusV`, `rlnDefocusAngle`, `rlnCtfBfactor`, `rlnCtfScalefactor`, `rlnPhaseShift`. Micrographs without a coordinate file are skipped. |
+| `motioncorr` | `<movie>.mrc` (64²); `<movie>.star`; `<movie>_noDW.mrc` with `doSaveNoDW`; `<movie>_PS.mrc` with `doSavePs`; `corrected_micrographs.star` | `<movie>.star` has `general` pairs `rlnImageSizeX` 64, `rlnImageSizeY` 64, `rlnImageSizeZ` 24, `rlnMicrographMovieName`, `rlnMicrographGainName` (when a gain is given: its job-visible path), `rlnMicrographBinning`, `rlnMicrographOriginalPixelSize`, `rlnMicrographDoseRate`, `rlnMicrographPreExposure`, `rlnVoltage`, `rlnMicrographStartFrame`, `rlnMotionModelVersion` 0. `corrected_micrographs.star`: `optics` + `rlnMicrographPixelSize`; `micrographs`: `rlnMicrographName` (`<dir>/<movie>.mrc`), `rlnMicrographNameNoDW` (with `doSaveNoDW`), `rlnMicrographMetadata`, `rlnOpticsGroup`, `rlnAccumMotionTotal`, `rlnAccumMotionEarly`, `rlnAccumMotionLate`, `rlnCtfPowerSpectrum` (with `doSavePs`). |
+| `ctffind` | `<ctf>.ctf` (MRC, 64²) per micrograph; `micrographs_ctf.star` | `optics` copied; `micrographs`: the input's columns + `rlnCtfImage` (`<dir>/<ctf>.ctf:mrc`), `rlnDefocusU`, `rlnDefocusV`, `rlnCtfAstigmatism`, `rlnDefocusAngle`, `rlnCtfFigureOfMerit`, `rlnCtfMaxResolution` (and `rlnPhaseShift` with `doPhaseshift`). |
+| `autopick` | `<micrograph>_autopick.star` per micrograph; `autopick.star` | Each coordinate file has one block `data_` with `rlnCoordinateX`, `rlnCoordinateY`, `rlnClassNumber`, `rlnAutopickFigureOfMerit`, `rlnAnglePsi` and four picks at (16, 16), (48, 16), (16, 48) and (48, 48). `autopick.star`: `coordinate_files` with `rlnMicrographName`, `rlnMicrographCoordinates` (`<dir>/<micrograph>_autopick.star`). |
+| `extract` | `<micrograph>.mrcs` (one 32² image per pick); `particles.star` | `optics` + `rlnImagePixelSize` (micrograph pixel × `extractSize / rescale` with `doRescale`), `rlnImageSize` 32, `rlnImageDimensionality` 2, `rlnCtfDataAreCtfPremultiplied` 0. `particles`: `rlnCoordinateX`, `rlnCoordinateY`, `rlnAutopickFigureOfMerit`, `rlnClassNumber`, `rlnAnglePsi`, `rlnImageName` (`<nnnnnn>@<dir>/<micrograph>.mrcs`, six digits, from 1), `rlnMicrographName` (the CTF table's), `rlnOpticsGroup`, `rlnCtfMaxResolution`, `rlnCtfFigureOfMerit`, `rlnDefocusU`, `rlnDefocusV`, `rlnDefocusAngle`, `rlnCtfBfactor`, `rlnCtfScalefactor`, `rlnPhaseShift`. Micrographs without a coordinate file are skipped. |
 | `class2d` | `run_itNNN_data.star`, `run_itNNN_classes.mrcs` (K images of 32²), `run_itNNN_model.star`, `run_itNNN_optimiser.star`; NNN = `nrIterGrad`, K = `nrClasses` | Data: the input's `optics` and `particles` with `rlnClassNumber` = (row mod K) + 1 and `rlnAnglePsi`, `rlnOriginXAngst`, `rlnOriginYAngst`, `rlnNormCorrection`, `rlnLogLikeliContribution`, `rlnMaxValueProbDistribution`, `rlnNrOfSignificantSamples`, `rlnGroupNumber` set. Model: `model_general` pairs (`rlnReferenceDimensionality` 2, `rlnDataDimensionality` 2, `rlnOriginalImageSize` 32, `rlnCurrentResolution`, `rlnCurrentImageSize`, `rlnPaddingFactor`, `rlnPixelSize`, `rlnNrClasses` K, `rlnNrBodies`, `rlnNrGroups`, `rlnNrOpticsGroups`, `rlnTau2FudgeFactor`); `model_classes`: `rlnReferenceImage` (`<k>@<dir>/run_itNNN_classes.mrcs`), `rlnClassDistribution`, `rlnAccuracyRotations`, `rlnAccuracyTranslationsAngst`, `rlnEstimatedResolution`, `rlnOverallFourierCompleteness`. Optimiser: `optimiser_general` pairs `rlnOutputRootName` (`<dir>/run`), `rlnModelStarFile`, `rlnExperimentalDataStarFile`, `rlnCurrentIteration`, `rlnNumberOfIterations`, `rlnDoSplitRandomHalves` 0, `rlnParticleDiameter`. |
 | `select`, `classes` | `classes_<aaa>_<bbb>.star` per run of consecutive classes when there is more than one run; `particles.star` | The input's `optics` and the `particles` rows whose `rlnClassNumber` lies in a run, runs in ascending order, rows in input order within a run. |
 | `select`, `ranker` | `particles.star`, `class_averages.star`, `rank_optimiser.star` | Reads the optimiser's model and data files. Class k of K scores 1 − (k − 1) / K. Selected: classes scoring at least `minScore`, then more classes in score order until `minClasses` and `minParticles` are met (when not −1). `class_averages.star`: block `data_` with `rlnReferenceImage`, `rlnClassScore`, `rlnClassDistribution`, `rlnEstimatedResolution`, best first. `rank_optimiser.star`: `optimiser_general` with `rlnOutputRootName` `<dir>/rank`, the input's `rlnModelStarFile`, `rlnExperimentalDataStarFile` `<dir>/particles.star` and `rlnCurrentIteration`. |

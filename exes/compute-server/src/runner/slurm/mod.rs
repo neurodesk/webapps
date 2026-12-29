@@ -174,7 +174,10 @@ impl Shared {
         let id = match &request.resume {
             Some(resume) => match &resume.scheduler_id {
                 Some(id) => id.clone(),
-                None => match self.adopt(&name, resume.submitted_at, &context).await? {
+                None => match self
+                    .adopt(&name, resume.submitted_at, None, &context)
+                    .await?
+                {
                     Ok(id) => id,
                     Err(outcome) => return Ok(outcome),
                 },
@@ -186,7 +189,7 @@ impl Shared {
         };
         let mut tail = Tail::new(&project.project_dir, &project.directory);
         let tracked = self.track(&id, &mut tail, &context).await;
-        let outcome = match tracked {
+        let outcome = match &tracked {
             Tracked::Detached => RunOutcome::Detached,
             Tracked::Lost => RunOutcome::Failed {
                 code: "scheduler-lost",
@@ -195,9 +198,16 @@ impl Shared {
                     self.timings().retry_window.as_secs()
                 ),
             },
-            Tracked::Ended(state) => self.conclude(&id, &state, &job_dir, &context).await,
+            Tracked::Ended(state) => self.conclude(&id, state, &job_dir, &context).await,
         };
         tail.forward(&context.lines, true).await;
+        if let Tracked::Ended(ended) = tracked {
+            if !matches!(outcome, RunOutcome::Detached) {
+                context
+                    .status
+                    .report(RunnerEvent::SchedulerEnded { state: ended.state })?;
+            }
+        }
         Ok(outcome)
     }
 
@@ -223,7 +233,7 @@ impl Shared {
         let at = Utc::now();
         context.status.report(RunnerEvent::Submitting { at })?;
         let submitted = tokio::select! {
-            submitted = self.slurm.sbatch(&script_path, &request.job_dir, &[]) => submitted,
+            submitted = self.slurm.sbatch(&script_path, name, &request.job_dir, &[]) => submitted,
             _ = context.detach.cancelled() => return Ok(Err(RunOutcome::Detached)),
         };
         match submitted {
@@ -241,7 +251,7 @@ impl Shared {
             })),
             Err(SbatchError::Unknown(message)) => {
                 tracing::warn!(job = name, %message, "sbatch answer lost; reconciling");
-                self.adopt(name, at, context).await
+                self.adopt(name, at, Some(&message), context).await
             }
         }
     }
@@ -251,8 +261,14 @@ impl Shared {
         &self,
         name: &str,
         submitted_at: chrono::DateTime<Utc>,
+        cause: Option<&str>,
         context: &RunContext,
     ) -> io::Result<Result<String, RunOutcome>> {
+        if let Some(cause) = cause {
+            let _ = context
+                .lines
+                .send(format!("Checking whether Slurm accepted {name} ({cause})"));
+        }
         let reconciled = reconcile::reconcile(
             &self.slurm,
             name,
@@ -272,9 +288,14 @@ impl Shared {
             Reconciled::Absent if context.cancel.is_cancelled() => Err(RunOutcome::Cancelled),
             Reconciled::Absent => Err(RunOutcome::Failed {
                 code: "interrupted",
-                message: format!(
-                    "Slurm has no job named {name}: the submission was never accepted. Submit a new job to retry."
-                ),
+                message: match cause {
+                    Some(cause) => format!(
+                        "Slurm has no job named {name}: the submission was never accepted ({cause}). Submit a new job to retry."
+                    ),
+                    None => format!(
+                        "Slurm has no job named {name}: the submission was never accepted. Submit a new job to retry."
+                    ),
+                },
             }),
         })
     }
@@ -301,6 +322,7 @@ impl Shared {
             project_dir: &project.project_dir,
             roots: &self.roots,
             profile: &launch.profile,
+            userns: config.userns,
             gpu: launch.plan.gpus > 0,
             apptainer: &config.apptainer,
             image: &config.image,
@@ -337,6 +359,7 @@ impl Shared {
             if snapshot.generation != seen {
                 seen = snapshot.generation;
                 if let Some(queue) = snapshot.queue {
+                    let checked_at = Instant::now();
                     let seen_as = match queue.get(id) {
                         Some(entry) => Seen::Queued(entry.state.clone(), entry.reason.clone()),
                         None => self.left_queue(id).await,
@@ -350,14 +373,22 @@ impl Shared {
                             }
                         }
                         Seen::Ended(ended) => return Tracked::Ended(ended),
-                        Seen::Unknown => {
-                            let first = *missing_since.get_or_insert_with(Instant::now);
-                            if first.elapsed() >= self.timings().retry_window {
+                        Seen::Unknown => match missing_since {
+                            None => missing_since = Some(Instant::now()),
+                            Some(first)
+                                if checked_at.saturating_duration_since(first)
+                                    >= self.timings().retry_window =>
+                            {
                                 return Tracked::Lost;
                             }
+                            Some(_) => {}
+                        },
+                        Seen::Unavailable => {
+                            missing_since = None;
                         }
-                        Seen::Unavailable => {}
                     }
+                } else {
+                    missing_since = None;
                 }
             }
             tokio::select! {

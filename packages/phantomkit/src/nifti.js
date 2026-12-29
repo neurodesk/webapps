@@ -1,8 +1,9 @@
 /**
  * Pure-JS NIfTI-1 reader, writer, world-space affine inverter, nearest-neighbor
  * label regridder, 4D/single-slice helpers, and PET foreground mask builder.
- * Works identically in Node >= 22 and modern browsers/workers without dependencies.
+ * Works identically in Node >= 22 and modern browsers/workers.
  */
+import { inflateGzip } from '@neurodesk/webapp-components/file-io/nifti';
 
 const NIFTI_HEADER_SIZE = 348;
 const NIFTI_VOX_OFFSET = 352;
@@ -20,13 +21,8 @@ export function isGzip(bytes) {
   return bytes && bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 }
 
-export async function gunzipBytes(bytes) {
-  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (!isGzip(input)) {
-    return input;
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+export function gunzipBytes(bytes) {
+  return inflateGzip(bytes);
 }
 
 export async function gzipBytes(bytes) {
@@ -453,6 +449,53 @@ export function regridLabelsNearest(sourceVolume, targetHeader) {
         const sk = Math.round(m20 * i + zjk);
         if (si >= 0 && si < sx && sj >= 0 && sj < sy && sk >= 0 && sk < sz) {
           out[dstIdx] = Math.round(src[si + sj * sx + sk * sliceStride]);
+        }
+        dstIdx += 1;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Nearest-neighbor world-space regridding of a scalar 3D volume onto a target volume's grid.
+ */
+export function regridVolumeNearest(sourceVolume, targetHeader) {
+  const [sx, sy, sz] = sourceVolume.dims;
+  const [tx, ty, tz] = targetHeader.dims;
+  const sameGrid =
+    sx === tx &&
+    sy === ty &&
+    sz === tz &&
+    sourceVolume.affine.every((v, i) => Math.abs(v - targetHeader.affine[i]) < 1e-4);
+
+  const nvoxTarget = tx * ty * tz;
+  if (sameGrid) {
+    return Float32Array.from(sourceVolume.data.subarray(0, nvoxTarget));
+  }
+
+  const out = new Float32Array(nvoxTarget);
+  const invSource = invertAffine4x4(sourceVolume.affine);
+  const t2s = multiplyAffine4x4(invSource, targetHeader.affine);
+  const [m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23] = t2s;
+
+  const sliceStride = sx * sy;
+  const src = sourceVolume.data;
+  let dstIdx = 0;
+  for (let k = 0; k < tz; k += 1) {
+    const xk = m02 * k + m03;
+    const yk = m12 * k + m13;
+    const zk = m22 * k + m23;
+    for (let j = 0; j < ty; j += 1) {
+      const xjk = m01 * j + xk;
+      const yjk = m11 * j + yk;
+      const zjk = m21 * j + zk;
+      for (let i = 0; i < tx; i += 1) {
+        const si = Math.round(m00 * i + xjk);
+        const sj = Math.round(m10 * i + yjk);
+        const sk = Math.round(m20 * i + zjk);
+        if (si >= 0 && si < sx && sj >= 0 && sj < sy && sk >= 0 && sk < sz) {
+          out[dstIdx] = src[si + sj * sx + sk * sliceStride];
         }
         dstIdx += 1;
       }

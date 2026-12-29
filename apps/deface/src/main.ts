@@ -65,6 +65,7 @@ const statusMsg = $<HTMLLabelElement>('statusMsg')
 const methodSelect = $<HTMLSelectElement>('methodSelect')
 const applyBtn = $<HTMLButtonElement>('applyBtn')
 const saveBtn = $<HTMLButtonElement>('saveBtn')
+const defaceWarning = $<HTMLParagraphElement>('defaceWarning')
 const aboutBtn = $<HTMLButtonElement>('aboutBtn')
 const aboutDialog = createInfoDialog({ id: 'aboutDialog' })
 const privacyDialog = createInfoDialog({ id: 'privacyDialog' })
@@ -211,6 +212,8 @@ async function loadFromFile(file: File, asSource = true, signal?: AbortSignal): 
   // leave Save enabled over the un-defaced image (same pattern as makeBrainMask).
   if (asSource) {
     hasDefaced = false
+    defaceWarning.hidden = true
+    defaceWarning.textContent = ''
     updateButtons()
   }
   try {
@@ -262,9 +265,9 @@ async function runDeface(method = methodSelect.value, options: { signal?: AbortS
   }
   const label = methodLabels[method] ?? method
   spin(true)
-  // Hellinger is single-threaded in WASM (no OpenMP) and runs an exhaustive search, so it
-  // is minutes on a full-head scan; set the expectation so a slow run doesn't look hung.
-  report(`Defacing with ${label}… ${method.includes('_hel') ? 'single-threaded, up to a few minutes' : ''}`.trim())
+  // The exhaustive WASM search took 16–19 minutes on a 160 × 192 × 192 head scan.
+  const stage = (message: string) => report(method.includes('_hel') ? `${message} Allow 20 min or more.` : message)
+  stage(`Defacing with ${label}…`)
   const t0 = performance.now()
   try {
     // Always deface the pristine source, so repeated Apply never re-defaces an
@@ -273,12 +276,19 @@ async function runDeface(method = methodSelect.value, options: { signal?: AbortS
     // Cancelling terminates the niimath worker and MindGrab's.
     const result = await runAbortable(
       signal,
-      () => deface({ input, method, template, niimath, mindgrab, mindgrabOptions: { assetPath: mindgrabAssets, signal }, onProgress: report }),
+      () => deface({ input, method, template, niimath, mindgrab, mindgrabOptions: { assetPath: mindgrabAssets, signal }, onProgress: stage }),
       () => niimath.dispose(),
     )
     const out = new File([result.image.bytes.slice().buffer], result.image.name)
     await loadFromFile(out, false, signal) // display result; keep sourceFile pristine
-    report(`Defaced with ${label} (${Math.round(performance.now() - t0)} ms)`)
+    const warnings = result.warnings ?? []
+    defaceWarning.textContent = warnings.join(' ')
+    defaceWarning.hidden = warnings.length === 0
+    for (const warning of warnings) technicalLog.log(`Warning: ${warning}`, 'warning')
+    const elapsed = Math.round(performance.now() - t0)
+    report(warnings.length
+      ? `Defaced with ${label} (${elapsed} ms) — Warning: ${warnings[0]}`
+      : `Defaced with ${label} (${elapsed} ms)`)
     return out
   } catch (err) {
     // A failed or out-of-memory run can leave the niimath heap corrupt; the next
@@ -471,8 +481,8 @@ bindFileDrop($('inputDropZone'), (files) => enqueue(() => handleDrop(files)))
 const methodDescriptions: Record<string, string> = {
   allineate: 'Fast affine registration to remove facial voxels.',
   allineate_robustfov: 'Crops the neck, then fast affine registration. Use when the fit includes too much neck.',
-  allineate_hel: 'Slower, exhaustive Hellinger registration for scans where the fast fit is not accurate.',
-  allineate_hel_robustfov: 'Neck crop plus exhaustive Hellinger registration. The slowest affine option.',
+  allineate_hel: 'Allow 20 min or more per scan. For a quicker fit, choose allineate (fast).',
+  allineate_hel_robustfov: 'With neck crop, allow 20 min or more. For speed, choose allineate (fast, robustfov).',
   mindgrab: 'A neural network keeps the brain and removes everything outside it.',
   mindgrab_robust: 'Crops neck and lower slices before neural-network brain extraction.',
   mindgrab8: 'Neural-network brain extraction with an 8 mm border around the brain.',

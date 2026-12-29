@@ -9,13 +9,14 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/p
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { fetchBytesWithRetry } from "@neurodesk/webapp-components/fetch";
 import packageJson from "../package.json" with { type: "json" };
 import manifest from "../model.manifest.json" with { type: "json" };
 import PARAMETERS from "./parameters.json" with { type: "json" };
 import { STATUS, fileStem, groupCsvLong, groupCsvWide } from "./group.js";
 import { parseEventsText } from "./fmrs.js";
 import { expandArchives } from "./archives.js";
-import { parseControl, sortInputs, textHead } from "./inputs.js";
+import { inferInfixWaterOptions, noReadableSpectroscopyError, parseControl, planWaterPairing, sortInputs, textHead } from "./inputs.js";
 import { lcmodelError } from "./lcmodel-io.js";
 import { basisLibrary } from "./library.js";
 import {
@@ -137,9 +138,12 @@ async function loadAsset(asset, { cacheDir, offline, onProgress }) {
     throw new Error(`${asset.filename} is missing from the offline model directory ${cacheDir}. Run "lcmodel download-models" while online, or reinstall the complete release.`);
   }
   onProgress(`Downloading ${asset.filename}…`);
-  const response = await fetch(asset.url ?? manifest.base_url + asset.filename);
-  if (!response.ok) throw new Error(`Failed to download ${asset.filename}: HTTP ${response.status}`);
-  bytes = Buffer.from(await response.arrayBuffer());
+  const url = asset.url ?? manifest.base_url + asset.filename;
+  try {
+    bytes = await fetchBytesWithRetry(url, {}, { retryTransient: true });
+  } catch (error) {
+    throw new Error(`Failed to download ${asset.filename}: ${error.message}. Try again while online.`, { cause: error });
+  }
   if (!verified(bytes)) throw new Error(`${asset.filename} download failed checksum verification.`);
   await mkdir(join(path, ".."), { recursive: true });
   await writeAtomically(path, bytes);
@@ -164,10 +168,10 @@ async function libraryBasisText(library, options) {
 const wasmBytes = () => readFile(new URL("./lcmodel.wasm", import.meta.url));
 
 /** The pipeline's engine: the WebAssembly module with `files` loaded into it. */
-async function createEngine(files, { basisOptions, onProgress }) {
+async function createEngine(files, { basisOptions, onProgress, loadOptions } = {}) {
   const lcm = await loadLcmodel(await wasmBytes(), { onProgress });
   for (const file of files) lcm.addFile(file.name, file.bytes);
-  const loaded = files.length ? lcm.load() : null;
+  const loaded = files.length ? lcm.load(loadOptions ?? {}) : null;
   return {
     loaded,
     async process(k, options) {
@@ -408,9 +412,13 @@ export async function fit({
     engine = await createEngine([], engineOptions);
   } else if (sorted.other.length) {
     report(undefined, "Reading the data with FID-A…");
-    engine = await createEngine(sorted.other, engineOptions);
+    const autoWaterPlan = planWaterPairing(sorted.other);
+    for (const note of autoWaterPlan.notes) log(note, "warning");
+    const autoWaterOptions = autoWaterPlan.options;
+    const fileHeaders = new Map(sorted.other.map((f) => [f.name, { byteLength: f.bytes.byteLength, headBytes: f.bytes.subarray(0, 10240) }]));
+    engine = await createEngine(sorted.other, { ...engineOptions, loadOptions: autoWaterOptions ?? undefined });
     const { loaded } = engine;
-    for (const { text, level } of loadMessages(loaded)) log(text, level);
+    for (const { text, level } of loadMessages(loaded, fileHeaders)) log(text, level);
     if (loaded.datasets.length && loaded.mrsi?.length) {
       throw new Error("Mixed single-voxel and MRSI files cannot be run together; fit them in separate runs.");
     }
@@ -443,8 +451,7 @@ export async function fit({
       return { output: destination, ...result };
     }
     if (!loaded.datasets.length) {
-      const first = loaded.errors[0];
-      throw new Error(first ? `${first.file}: ${first.error}` : "No readable spectroscopy data found.");
+      throw new Error(noReadableSpectroscopyError(loaded, fileHeaders));
     }
     input = fidaInput(loaded);
   } else if (sorted.water.length) {
@@ -473,7 +480,8 @@ export async function fit({
   await mkdir(destination, { recursive: true });
   const group = input.kind === "fida" && input.datasets.length > 1;
   // A WebAssembly trap may leave the module broken: the next dataset gets a fresh one.
-  const recycle = () => createEngine(sorted.other, engineOptions);
+  const autoRecycleOptions = sorted.other.length ? (inferInfixWaterOptions(sorted.other) ?? undefined) : undefined;
+  const recycle = () => createEngine(sorted.other, { ...engineOptions, loadOptions: autoRecycleOptions });
   const events = eventsPath ? parseEventsText(await readFile(eventsPath, "utf8")) : (fmrs?.events ?? []);
   const fmrsConfig = fmrs?.mode ? { ...fmrs, events } : null;
   const result = fmrsConfig

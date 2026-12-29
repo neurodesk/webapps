@@ -13,6 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as ort from 'onnxruntime-node';
+import { fetchBytesWithRetry } from '../../../packages/components/src/net/fetchWithRetry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEV_CACHE = path.join(ROOT, 'web/models/_dev_cache');
@@ -61,11 +62,7 @@ async function ensureFile(cachePath, url, minBytes, label) {
   if (!url) throw new Error(`${label} is missing locally and no download URL was provided`);
   await fs.mkdir(path.dirname(cachePath), { recursive: true });
   console.log(`Downloading ${label} from ${url}...`);
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${label} download failed: HTTP ${response.status}`);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const bytes = Buffer.from(await fetchBytesWithRetry(url, {}, { retryTransient: true }));
   if (bytes.length <= minBytes) {
     throw new Error(`${label} unexpectedly small: ${bytes.length} bytes`);
   }

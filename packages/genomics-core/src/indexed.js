@@ -2026,7 +2026,7 @@ export async function analyzeBamCoverage(bamSource, {
         signal?.throwIfAborted();
         let carry = new Uint8Array(0);
         let stopChunk = false;
-        for await (const piece of streamBgzfVirtualSpan(bamSource, ch.beg, ch.end, { maxBytes: 128 * 1024 * 1024, signal })) {
+        for await (const piece of streamBgzfVirtualSpan(bamSource, ch.beg, ch.end, { maxBytes: Infinity, signal })) {
           if (!piece.bytes.byteLength) continue;
           if (carry.byteLength === 0) {
             carry = piece.bytes;

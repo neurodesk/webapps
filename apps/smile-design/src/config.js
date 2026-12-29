@@ -51,3 +51,26 @@ export function validateMmPerPx(raw) {
   }
   return val;
 }
+
+export function executeValidatedSmileRun({
+  hasPhoto,
+  rawScale,
+  clearResults,
+  beginProgress,
+  run,
+  onError,
+}) {
+  clearResults?.();
+  beginProgress?.();
+  try {
+    if (!hasPhoto) {
+      throw new Error('Load a frontal smile photograph first.');
+    }
+    const mmPerPx = validateMmPerPx(rawScale);
+    return run(mmPerPx);
+  } catch (err) {
+    clearResults?.();
+    onError?.(err);
+    throw err;
+  }
+}

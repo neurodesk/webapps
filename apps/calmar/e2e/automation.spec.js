@@ -3,12 +3,14 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { createNiftiFromVolume, readNifti } from '../../../packages/components/src/file-io/NiftiUtils.js';
+import { fetchBytesWithRetry } from '../../../packages/components/src/net/fetchWithRetry.js';
 import { decodeFcPack } from '@neurodesk/calmar/fc-weighted-sum';
 
 const directory = join(process.env.TMPDIR || process.env.RUNNER_TEMP, 'neurodesk-calmar-automation');
 const manifest = JSON.parse(await readFile(new URL('../web/models/manifest.json', import.meta.url)));
-const lesionPath = new URL('../tests/fixtures/lnm-phantom/lesion-mni2.nii.gz', import.meta.url).pathname;
+const lesionPath = fileURLToPath(new URL('../tests/fixtures/lnm-phantom/lesion-mni2.nii.gz', import.meta.url));
 
 async function cachedAsset(url, name, checksum) {
   await mkdir(directory, { recursive: true });
@@ -16,9 +18,7 @@ async function cachedAsset(url, name, checksum) {
   let bytes = await readFile(path).catch(() => null);
   const matches = bytes && (!checksum || createHash('sha256').update(bytes).digest('hex') === checksum.replace(/^sha256:/, ''));
   if (!matches) {
-    const response = await fetch(url);
-    expect(response.ok).toBe(true);
-    bytes = Buffer.from(await response.arrayBuffer());
+    bytes = Buffer.from(await fetchBytesWithRetry(url, {}, { retryTransient: true }));
     if (checksum) expect(createHash('sha256').update(bytes).digest('hex')).toBe(checksum.replace(/^sha256:/, ''));
     await writeFile(path, bytes);
   }

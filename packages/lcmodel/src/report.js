@@ -82,15 +82,18 @@ const LINE_BROADENING = {
 function concentrationTable(rows, { unit, ratioTo, correction }) {
   const tissue = correction?.rows ?? null;
   const alpha = tissue?.some((r) => r.alphaCorrected != null);
+  const hasFlag = rows.some((r) => r.ratioFlag);
   const extra = tissue ? `<th>Tissue (mmol/kg)</th>${alpha ? "<th>Alpha</th>" : ""}` : "";
   const head = `<tr><th>Conc. (${escapeHtml(unit)})</th><th>%SD</th><th>${escapeHtml(ratioTo ? `/${ratioTo}` : "Ratio")}</th>${extra}<th>Metabolite</th></tr>`;
   const body = rows.map((r, k) => {
     const classes = [r.combination && "combination", r.sdPercent > SD_LIMIT && "uncertain"].filter(Boolean).join(" ");
     const t = tissue?.[k];
     const cells = tissue ? `<td>${formatConc(t?.corrected)}</td>${alpha ? `<td>${formatConc(t?.alphaCorrected)}</td>` : ""}` : "";
-    return `<tr${classes ? ` class="${classes}"` : ""}><td>${formatConc(r.concentration)}</td><td>${escapeHtml(r.sdPercent)}%</td><td>${r.ratio == null ? "" : formatConc(r.ratio)}</td>${cells}<td>${escapeHtml(r.name)}</td></tr>`;
+    const ratioCell = r.ratio == null ? "" : `${formatConc(r.ratio)}${r.ratioFlag ? escapeHtml(r.ratioFlag) : ""}`;
+    return `<tr${classes ? ` class="${classes}"` : ""}><td>${formatConc(r.concentration)}</td><td>${escapeHtml(r.sdPercent)}%</td><td>${ratioCell}</td>${cells}<td>${escapeHtml(r.name)}</td></tr>`;
   }).join("");
-  return `<table class="conc"><thead>${head}</thead><tbody>${body}</tbody></table><p class="note">* %SD above ${SD_LIMIT}%: the Cramér-Rao bound says the value is unreliable.</p>`;
+  const flagNote = hasFlag ? '<p class="note">+ / − after a ratio: LCModel reports that the fitted concentration lies far above (+) or below (−) its ratio prior.</p>' : "";
+  return `<table class="conc"><thead>${head}</thead><tbody>${body}</tbody></table><p class="note">* %SD above ${SD_LIMIT}%: the Cramér-Rao bound says the value is unreliable.</p>${flagNote}`;
 }
 
 /** Per-step pipeline error propagation section (rendered only when errorBudget is enabled). */

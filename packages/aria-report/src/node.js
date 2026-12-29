@@ -22,6 +22,7 @@ import {
   annotateFindingLocations,
   buildAriaReport,
   checkAriaProtocolWarnings,
+  computeSlicePlaneAngleDeg,
   detectLongitudinalAriaE,
   detectSiderosisCandidates,
   extractMicrobleedFindings,
@@ -375,13 +376,14 @@ export async function analyzeAriaReport({
     return Uint8Array.from(result.mask.data, (v) => (v ? 1 : 0));
   };
 
-  const runRigid = async (fixedVolume, movingVolume, label, reslice = true) => {
+  const runRigid = async (fixedVolume, movingVolume, label, reslice = true, resliceCoverage = false) => {
     onProgress(`Rigidly registering ${label} with Greedy`);
     const api = await getGreedy();
     const fixedNii = new Uint8Array(writeVolume(fixedVolume, 'fixed'));
     const movingNii = new Uint8Array(writeVolume(movingVolume, 'moving'));
     const matrix = registerRigidGreedy({ api, fixed: fixedNii, moving: movingNii, iterations: '100x50x10' });
     let reslicedData = null;
+    let coverageData = null;
     if (reslice) {
       const outBytes = resliceAffineGreedy({
         api,
@@ -392,8 +394,21 @@ export async function analyzeAriaReport({
         fill: 0,
       });
       reslicedData = Float32Array.from(readVolume(outBytes.slice().buffer).data);
+      if (resliceCoverage) {
+        const ones = new Float32Array(movingVolume.data.length).fill(1);
+        const onesNii = new Uint8Array(writeVolume({ ...movingVolume, data: ones }, 'fov'));
+        const covBytes = resliceAffineGreedy({
+          api,
+          fixed: fixedNii,
+          moving: onesNii,
+          matrix,
+          interpolation: 'linear',
+          fill: 0,
+        });
+        coverageData = Float32Array.from(readVolume(covBytes.slice().buffer).data);
+      }
     }
-    return { matrix, reslicedData };
+    return { matrix, reslicedData, coverageData };
   };
 
   const resliceMask = async (fixedVolume, movingMaskVolume, matrix) => {
@@ -459,8 +474,20 @@ export async function analyzeAriaReport({
   if (flairVol) {
     flairBrainMask = await runBrainMask(flairVol, 'FLAIR');
     if (blFlairVol) {
-      const reg = await runRigid(flairVol, blFlairVol, 'baseline FLAIR', true);
+      const reg = await runRigid(flairVol, blFlairVol, 'baseline FLAIR', true, true);
       registrationInfo.flairRigidMatrix = reg.matrix;
+      const flairSliceAngleDeg = computeSlicePlaneAngleDeg(
+        flairVol.affine,
+        blFlairVol.affine,
+        parseGreedyMatrix(reg.matrix),
+      );
+      registrationInfo.flairSlicePlaneAngleDeg = flairSliceAngleDeg;
+      const maxFlairSliceMm = Math.max(...flairSpacing);
+      if (flairSliceAngleDeg >= 5 && (maxFlairSliceMm >= 1.5 * Math.min(...flairSpacing) || flairSliceAngleDeg >= 8)) {
+        warnings.push(
+          `Baseline and follow-up FLAIR slice planes differ by ${flairSliceAngleDeg.toFixed(1)}° (slice thickness ${maxFlairSliceMm.toFixed(1)} mm); oblique reslicing reduces longitudinal sensitivity and specificity.`,
+        );
+      }
       let blWmhMask = null;
       let fuWmhMask = null;
       if (useFlamesWmh) {
@@ -470,6 +497,8 @@ export async function analyzeAriaReport({
       const det = detectLongitudinalAriaE({
         followupVolume: flairVol,
         registeredBaselineData: reg.reslicedData,
+        baselineCoverageData: reg.coverageData,
+        slicePlaneAngleDeg: flairSliceAngleDeg,
         brainMask: flairBrainMask,
         baselineWmhMask: blWmhMask,
         followupWmhMask: fuWmhMask,

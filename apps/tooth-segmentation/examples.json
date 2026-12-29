@@ -21,7 +21,7 @@
         "threshold": 2150,
         "minimum": 80,
         "separation": 4.6,
-        "midline": 0.8
+        "midline": "0.8"
       }
     }
   }

@@ -15,7 +15,7 @@ import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { handoffTargets, sendHandoff } from '@neurodesk/webapp-components/handoff';
 import { getSharedLocalMounts, saveFilesToDirectory } from '@neurodesk/webapp-components/local-mounts';
-import { readImageSeries } from '@neurodesk/runtime-support/dcm2niix-client';
+import { isEquidistantResampleName, readImageSeries } from '@neurodesk/runtime-support/dcm2niix-client';
 import { mountViewer } from '@neurodesk/runtime-support/freebrowse-viewer';
 import { SHOW_RENDER } from '@niivue/niivue';
 import { parseDicomHeader } from '@neurodesk/mri2vid/readers/dicom.js';
@@ -231,9 +231,18 @@ function renderSeriesList() {
 const savedConversions = openSavedConversions();
 void savedConversions.then((store) => { $('forgetButton').disabled = !store; });
 const fingerprints = new WeakMap();
+const conversionWarnings = new Map();
 function fingerprint(series) {
   if (!fingerprints.has(series)) fingerprints.set(series, seriesFingerprint(series));
   return fingerprints.get(series);
+}
+function seriesWarningsFor(series, outputs) {
+  const warnings = [...(conversionWarnings.get(series.uid) ?? [])];
+  if (outputs?.some(({ image }) => isEquidistantResampleName(image.name))
+      && !warnings.some((line) => /equidistant|interslice|missing/i.test(line))) {
+    warnings.push('Missing or unequal slices detected (dcm2niix wrote an _Eq resampled image).');
+  }
+  return warnings;
 }
 const conversions = new ConversionStore({
   load: async (series) => {
@@ -249,8 +258,19 @@ const conversions = new ConversionStore({
     }
   },
   convert: async (series, signal) => {
+    conversionWarnings.delete(series.uid);
     try {
-      return await readImageSeries(series.files.map((record) => record.file), { signal, anonymizeSidecar: true });
+      const warnings = [];
+      const outputs = await readImageSeries(series.files.map((record) => record.file), {
+        signal,
+        anonymizeSidecar: true,
+        onLog: (line) => {
+          if (line.trim()) log.log(line, /warning|interslice|not equidistant|missing/i.test(line) ? 'warning' : 'info');
+        },
+        onWarnings: (lines) => warnings.push(...lines),
+      });
+      if (warnings.length) conversionWarnings.set(series.uid, [...new Set(warnings)]);
+      return outputs;
     } catch (error) {
       // dcm2niix refuses a multiframe file whose frames lie in different planes, such as an MPR localizer.
       if (signal?.aborted || series.files.length !== 1) throw error;
@@ -324,6 +344,7 @@ function commit(index) {
   state.seriesUid = null;
   state.outputs = null;
   activeViewerPromise = null;
+  conversionWarnings.clear();
   conversions.clear(new DOMException('A new input replaced this one', 'AbortError'));
   void clearImage();
   state.acquisitions = null;
@@ -425,7 +446,16 @@ async function showSeries(series, { signal, rethrow = false } = {}) {
     $('outputField').hidden = outputs.length < 2;
     await Promise.race([showOutput(), untilAborted(controller.signal)]);
     controller.signal.throwIfAborted();
-    finish('viewer', controller, `${describeSeries(series)} · ${outputs.length} image${outputs.length === 1 ? '' : 's'}`);
+    const warnings = seriesWarningsFor(series, outputs);
+    const spacingWarn = warnings.some((line) => /equidistant|interslice|missing/i.test(line));
+    const warnSuffix = warnings.length
+      ? ` · Warning: ${spacingWarn ? 'missing or unequal slices' : warnings[0]}`
+      : '';
+    if (warnings.length) {
+      $('seriesInfo').textContent = `${seriesSummary(series)}${warnSuffix}`;
+      for (const warning of warnings) log.log(`${describeSeries(series)}: ${warning}`, 'warning');
+    }
+    finish('viewer', controller, `${describeSeries(series)} · ${outputs.length} image${outputs.length === 1 ? '' : 's'}${warnSuffix}`);
     return { ok: true, superseded: false, error: null };
   } catch (error) {
     // A load cannot be stopped once NiiVue has it; clearImage, queued behind it, takes the

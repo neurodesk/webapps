@@ -229,8 +229,9 @@ function renderActiveView() {
     drawDePlot(canvas, result, { mode: activeView === "ma" ? "ma" : "volcano", palette });
   }
 
+  const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
   $("viewerPrimary").textContent = `${result.contrastLabel} · ${result.upRegulated} up · ${result.downRegulated} down (FDR ≤ ${result.fdrThreshold}, |log2FC| ≥ ${result.lfcThreshold})`;
-  $("viewerSecondary").textContent = `${result.testedGeneCount.toLocaleString()} tested · ${result.normalization} · d₀ = ${Number.isFinite(result.priorDf) ? result.priorDf.toFixed(1) : "∞"}`;
+  $("viewerSecondary").textContent = `${warnTag}${result.testedGeneCount.toLocaleString()} tested · ${result.normalization} · d₀ = ${Number.isFinite(result.priorDf) ? result.priorDf.toFixed(1) : "∞"}`;
 }
 
 function currentIdleSecondary() {
@@ -239,7 +240,8 @@ function currentIdleSecondary() {
     return currentDesignFile ? `Design: ${currentDesignFile.name}` : "";
   }
   const { result } = currentRun;
-  return `${result.testedGeneCount.toLocaleString()} tested · ${result.normalization} · d₀ = ${Number.isFinite(result.priorDf) ? result.priorDf.toFixed(1) : "∞"}`;
+  const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
+  return `${warnTag}${result.testedGeneCount.toLocaleString()} tested · ${result.normalization} · d₀ = ${Number.isFinite(result.priorDf) ? result.priorDf.toFixed(1) : "∞"}`;
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -400,6 +402,9 @@ async function runAnalysis(externalSignal, overrideParams) {
     handoffActions.render();
     $("outputSection").open = true;
 
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
     const doneMsg = `${result.contrastLabel}: ${result.upRegulated} up, ${result.downRegulated} down (${result.testedGeneCount.toLocaleString()} tested)`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);

@@ -7,6 +7,192 @@
 
 export const RAYLEIGH_CORRECTION_FACTOR = 0.655; // sqrt((4 - pi) / 2)
 
+// Thresholds calibrated against the 120E, SPIRIT and PET phantom templates across
+// SNR 6-50, inverted/nulled contrasts, coil bias, crops, misaligned shifts/rotations,
+// and mismatched objects (ACR phantom, brain T1w): noisy valid scans can lose
+// silhouette Dice (e.g. 0.24-0.36 at SNR 10-20) while retaining high linear
+// correlation (r >= 0.97), whereas wrong objects or misaligned scans fail both.
+export const TEMPLATE_FIT_THRESHOLDS = Object.freeze({
+  minForegroundDice: 0.55,
+  minNmi: 1.08,
+  minAbsR: 0.45,
+});
+
+function gcd(a, b) {
+  let x = Math.abs(Math.trunc(a));
+  let y = Math.abs(Math.trunc(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+function chooseCoprimeStep(n, targetSamples, width) {
+  if (n <= targetSamples) return 1;
+  let step = Math.max(1, Math.floor(n / targetSamples));
+  const avoid = [2, 3, 5, 7];
+  if (Number.isInteger(width) && width > 1) avoid.push(width);
+  while (avoid.some((d) => gcd(step, d) !== 1)) {
+    step += 1;
+  }
+  return step;
+}
+
+function positivePercentile(data, step, p) {
+  const pos = [];
+  for (let i = 0; i < data.length; i += step) {
+    const v = data[i];
+    if (Number.isFinite(v) && v > 0) pos.push(v);
+  }
+  if (!pos.length) return 0;
+  pos.sort((a, b) => a - b);
+  return percentileLinear(pos, p);
+}
+
+/**
+ * Compute alignment similarity between a reference 3D scan and the aligned
+ * phantom template on the same voxel grid:
+ * - foregroundDice & overlapVoxels: exact full-voxel geometric overlap between
+ *   object silhouettes (> 10% of P99), contrast-invariant across MRI weightings and PET;
+ * - pearsonR: linear intensity correlation over the union foreground (coprime-stepped);
+ * - nmi: normalized mutual information (H(R) + H(T)) / H(R, T) over the union
+ *   foreground (32 histogram bins, range [1, 2], contrast-invariant, coprime-stepped).
+ * Flags `lowFit` when geometric overlap is poor or both NMI and |r| are low.
+ */
+export function computeTemplateSimilarity(referenceData, templateData, options = {}) {
+  const {
+    minForegroundDice = TEMPLATE_FIT_THRESHOLDS.minForegroundDice,
+    minNmi = TEMPLATE_FIT_THRESHOLDS.minNmi,
+    minAbsR = TEMPLATE_FIT_THRESHOLDS.minAbsR,
+    bins = 32,
+    width = null,
+  } = options;
+  const n = Math.min(referenceData?.length ?? 0, templateData?.length ?? 0);
+  if (n === 0) {
+    return {
+      foregroundDice: 0,
+      pearsonR: 0,
+      nmi: 1,
+      overlapVoxels: 0,
+      lowFit: true,
+      thresholds: { minForegroundDice, minNmi, minAbsR },
+    };
+  }
+  const sampleStep = chooseCoprimeStep(n, 200000, width);
+  const refP99 = positivePercentile(referenceData, sampleStep, 99);
+  const tplP99 = positivePercentile(templateData, sampleStep, 99);
+  const refThr = 0.1 * refP99;
+  const tplThr = 0.1 * tplP99;
+
+  // Exact full-voxel foreground silhouette Dice and overlap count so no column
+  // aliasing can ever mask a displaced phantom or corrupt overlapVoxels.
+  let refFgCount = 0;
+  let tplFgCount = 0;
+  let bothFgCount = 0;
+  const hasRef = refP99 > 0;
+  const hasTpl = tplP99 > 0;
+  for (let i = 0; i < n; i += 1) {
+    const r = referenceData[i];
+    const t = templateData[i];
+    if (!Number.isFinite(r) || !Number.isFinite(t)) continue;
+    const rFg = hasRef && r > refThr;
+    const tFg = hasTpl && t > tplThr;
+    if (rFg) refFgCount += 1;
+    if (tFg) tplFgCount += 1;
+    if (rFg && tFg) bothFgCount += 1;
+  }
+
+  let unionCount = 0;
+  let sumR = 0;
+  let sumT = 0;
+  const histR = new Uint32Array(bins);
+  const histT = new Uint32Array(bins);
+  const joint = new Uint32Array(bins * bins);
+  const rScale = refP99 > 0 ? (bins - 1) / refP99 : 0;
+  const tScale = tplP99 > 0 ? (bins - 1) / tplP99 : 0;
+
+  for (let i = 0; i < n; i += sampleStep) {
+    const r = referenceData[i];
+    const t = templateData[i];
+    if (!Number.isFinite(r) || !Number.isFinite(t)) continue;
+    const rFg = hasRef && r > refThr;
+    const tFg = hasTpl && t > tplThr;
+    if (rFg || tFg) {
+      unionCount += 1;
+      sumR += r;
+      sumT += t;
+      const br = Math.max(0, Math.min(bins - 1, Math.floor(Math.max(0, r) * rScale)));
+      const bt = Math.max(0, Math.min(bins - 1, Math.floor(Math.max(0, t) * tScale)));
+      histR[br] += 1;
+      histT[bt] += 1;
+      joint[br * bins + bt] += 1;
+    }
+  }
+
+  const foregroundDice = refFgCount + tplFgCount > 0 ? (2 * bothFgCount) / (refFgCount + tplFgCount) : 0;
+  let pearsonR = 0;
+  let nmi = 1;
+  if (unionCount > 1) {
+    const meanR = sumR / unionCount;
+    const meanT = sumT / unionCount;
+    let cov = 0;
+    let varR = 0;
+    let varT = 0;
+    for (let i = 0; i < n; i += sampleStep) {
+      const r = referenceData[i];
+      const t = templateData[i];
+      if (!Number.isFinite(r) || !Number.isFinite(t)) continue;
+      const rFg = hasRef && r > refThr;
+      const tFg = hasTpl && t > tplThr;
+      if (rFg || tFg) {
+        const dr = r - meanR;
+        const dt = t - meanT;
+        cov += dr * dt;
+        varR += dr * dr;
+        varT += dt * dt;
+      }
+    }
+    if (varR > 0 && varT > 0) {
+      pearsonR = Math.max(-1, Math.min(1, cov / Math.sqrt(varR * varT)));
+    }
+    let hR = 0;
+    let hT = 0;
+    let hRT = 0;
+    for (let b = 0; b < bins; b += 1) {
+      if (histR[b] > 0) {
+        const p = histR[b] / unionCount;
+        hR -= p * Math.log(p);
+      }
+      if (histT[b] > 0) {
+        const p = histT[b] / unionCount;
+        hT -= p * Math.log(p);
+      }
+    }
+    for (let idx = 0; idx < joint.length; idx += 1) {
+      if (joint[idx] > 0) {
+        const p = joint[idx] / unionCount;
+        hRT -= p * Math.log(p);
+      }
+    }
+    if (hRT > 0) {
+      nmi = (hR + hT) / hRT;
+    }
+  }
+
+  const lowFit = (foregroundDice < minForegroundDice && pearsonR < minAbsR)
+    || (nmi < minNmi && Math.abs(pearsonR) < minAbsR);
+  return {
+    foregroundDice,
+    pearsonR,
+    nmi,
+    overlapVoxels: bothFgCount,
+    lowFit,
+    thresholds: { minForegroundDice, minNmi, minAbsR },
+  };
+}
+
 export const MEASURE_MODES = ['mean', 'median', 'max'];
 export const ERROR_BAR_MODES = ['sd', 'se', '2se', 'mad', 'iqr', 'minmax', 'none'];
 

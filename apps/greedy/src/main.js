@@ -8,6 +8,7 @@ import { createImagePair, templatesFor, createResultList, createInfoDialog, rend
 import { describeNiftiFile, downloadFile } from "@neurodesk/webapp-components/file-io";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from "@neurodesk/webapp-components/automation";
+import { gunzip, MIN_REGISTRATION_OVERLAP, prepareNiftiForGreedy } from "@neurodesk/greedy";
 import { extractBrain } from "./brain-extraction.js";
 import { createRegistrationRunner } from "./registration-runner.js";
 
@@ -187,6 +188,8 @@ async function clearOutput() {
   output = null;
   reslicedValue = null;
   $("outputSection").open = false;
+  $("outputWarning").hidden = true;
+  $("outputWarning").textContent = "";
   $("resultList").replaceChildren();
   $("progress").value = 0;
   await viewers.resliced.removeAllVolumes();
@@ -217,11 +220,26 @@ const pair = createImagePair({
   read: async (files) => (await readImageFiles(files)).map((file) => ({ name: file.name, file })),
   open: async (slot, candidate, { signal }) => {
     if (!viewersReady) throw new Error("The image viewers are not ready. Try again after initialization.");
-    await viewers[slot].loadVolumes([{ url: candidate.file, name: candidate.file.name }]);
+    const desc = await describeNiftiFile(candidate.file);
+    signal?.throwIfAborted();
+    if (desc.frames > 1) {
+      throw new Error(`${candidate.file.name} has ${desc.frames} volumes (4D). Extract a single 3D volume first.`);
+    }
+    if (desc.dimensionality !== 3) {
+      throw new Error(`${candidate.file.name} is ${desc.dimensionality}D. Greedy requires a 3D volume.`);
+    }
+    const raw = await gunzip(new Uint8Array(await candidate.file.arrayBuffer()));
+    signal?.throwIfAborted();
+    const prep = prepareNiftiForGreedy(raw, { label: candidate.file.name, allowConstant: false, sanitizeNonFinite: true });
+    for (const notice of prep.notices) log.log(notice);
+    const displayFile = prep.nonFiniteCount > 0
+      ? new File([prep.bytes], candidate.file.name.replace(/\.gz$/i, ""))
+      : candidate.file;
+    await viewers[slot].loadVolumes([{ url: displayFile, name: candidate.file.name }]);
     signal?.throwIfAborted();
     $("emptyState").hidden = true;
     const brainExtracted = candidate.brainExtracted ?? false;
-    return { ...await describeNiftiFile(candidate.file), brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
+    return { ...desc, brainExtracted, note: brainExtracted ? "brain extracted" : "not brain extracted" };
   },
   clear: (slot) => viewers[slot].removeAllVolumes(),
   perform,
@@ -298,7 +316,27 @@ async function register({
     results.render({ registered: { description: "Registered moving image", file: output } });
     $("outputSection").open = true;
     $("progress").value = 1;
-    status(`Registration complete in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    const elapsed = ((performance.now() - started) / 1000).toFixed(1);
+    const overlap = data.overlap;
+    const notices = data.notices ?? [];
+    const lowOverlap = overlap && (overlap.outputConstant || overlap.overlapFraction < MIN_REGISTRATION_OVERLAP);
+    let warning = null;
+    if (lowOverlap) {
+      const pct = Math.round(overlap.overlapFraction * 100);
+      warning = overlap.outputConstant
+        ? "Warning: registration diverged — the resliced output has no foreground signal (0% overlap)."
+        : `Warning: registration may have diverged — only ${pct}% foreground overlap.`;
+    }
+    const banner = [warning, ...notices].filter(Boolean).join(" ");
+    if (banner) {
+      $("outputWarning").textContent = banner;
+      $("outputWarning").hidden = false;
+      status(warning ? `${banner} (${elapsed} s)` : `Registration complete in ${elapsed} s · ${notices.join(" ")}`);
+    } else {
+      $("outputWarning").hidden = true;
+      $("outputWarning").textContent = "";
+      status(`Registration complete in ${elapsed} s`);
+    }
     const stem = moving.name.replace(/\.nii(\.gz)?$/i, "");
     return {
       artifacts: [
@@ -306,7 +344,17 @@ async function register({
         { role: "affine", file: new File([data.matrix], `${stem}_affine.mat`, { type: "text/plain" }) },
         ...(data.warp ? [{ role: "warp", file: new File([data.warp], `${stem}_warp.nii.gz`) }] : []),
       ],
-      provenance: { algorithm: "Greedy", implementation: "greedy-rs-wasm", method, metric: "NMI", iterations: "100x50x10", elapsedMs: performance.now() - started },
+      provenance: {
+        algorithm: "Greedy",
+        implementation: "greedy-rs-wasm",
+        method,
+        metric: "NMI",
+        iterations: "100x50x10",
+        elapsedMs: performance.now() - started,
+        ...(overlap ? { overlapFraction: Number(overlap.overlapFraction.toFixed(4)) } : {}),
+        ...(notices.length ? { notices } : {}),
+        ...(warning ? { warning } : {}),
+      },
     };
   } catch (error) {
     $("progress").value = 0;

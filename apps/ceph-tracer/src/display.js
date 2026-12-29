@@ -68,9 +68,11 @@ export function renderCephReport(container, run, inputName) {
   const snaStr = Number.isFinite(summary.sna) ? `${summary.sna.toFixed(1)}°` : "—";
   const snbStr = Number.isFinite(summary.snb) ? `${summary.snb.toFixed(1)}°` : "—";
   const anbStr = Number.isFinite(summary.anb) ? `${summary.anb.toFixed(1)}°` : "—";
-  const calStr = analysis.calibrated
-    ? `Calibrated (${calibration.pixelsPerMm.toFixed(2)} px/mm · ${calibration.kind})`
-    : "Uncalibrated (linear measures in px; mm not fabricated)";
+  const calStr = calibration?.anisotropic
+    ? `Calibrated (anisotropic DICOM ${calibration.rowMmPerPx.toFixed(4)}×${calibration.colMmPerPx.toFixed(4)} mm/px)`
+    : analysis.calibrated
+      ? `Calibrated (${calibration.pixelsPerMm.toFixed(2)} px/mm · ${calibration.kind})`
+      : "Uncalibrated (linear measures in px; mm not fabricated)";
 
   const lead = doc.createElement("p");
   lead.className = "nd-report-lead";
@@ -141,6 +143,13 @@ export function renderCephReport(container, run, inputName) {
   notes.textContent =
     "Built-in adult reference norms (including Wits, LAFH, N-Perp–Pg, Co–A, Co–Gn, and Co–Gn − Co–A) are pooled adult approximations; sex- and age-specific norms vary. Citations: Steiner CC (1953) Am J Orthod 39:729–755; Downs WB (1948) Am J Orthod 34:812–840; Tweed CH (1954) Angle Orthod 24:121–169; McNamara JA Jr (1984) Am J Orthod 86:449–469; Jarabak JR & Fizzell JA (1972); Jacobson A (1975) Am J Orthod 67:125–138. Research and educational tool only; not a medical device or clinical diagnosis.";
 
-  stack.append(warning, lead, skeletalBanner, measuresTable, landmarksTable, notes);
+  stack.append(warning);
+  for (const msg of analysis.warnings ?? []) {
+    const warnEl = doc.createElement("p");
+    warnEl.className = "nd-message warning";
+    warnEl.textContent = msg;
+    stack.append(warnEl);
+  }
+  stack.append(lead, skeletalBanner, measuresTable, landmarksTable, notes);
   container.replaceChildren(stack);
 }

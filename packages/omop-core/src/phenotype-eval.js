@@ -1,4 +1,5 @@
-import { buildConceptLookup, tableAccessor } from './loader.js';
+import { tableAccessor } from './loader.js';
+import { expandConceptSetWithStatus } from './cohort.js';
 import {
   isSuppressedCount,
   parseIsoDate,
@@ -97,23 +98,12 @@ function parseConceptSet(raw) {
   );
 }
 
-function expandConceptIds(tables, seedSet, includeDescendants) {
-  const out = new Set(seedSet);
-  if (!includeDescendants || !seedSet.size) return out;
-  const anc = tableAccessor(tables.concept_ancestor);
-  if (!anc || !anc.rows.length) return out;
-  const concepts = buildConceptLookup(tables);
-  const aCol = anc.index('ancestor_concept_id');
-  const dCol = anc.index('descendant_concept_id');
-  for (const r of anc.rows) {
-    const a = Number(r[aCol]);
-    const d = Number(r[dCol]);
-    if (!seedSet.has(a) || !Number.isFinite(d) || d <= 0) continue;
-    const meta = concepts.get(String(d));
-    if (meta && meta.standard_concept === 'D') continue;
-    out.add(d);
+function expandConceptIds(tables, seedSet, includeDescendants, warnings = null) {
+  const exp = expandConceptSetWithStatus(tables, seedSet, { includeDescendants, includeMapped: false });
+  if (exp.warning && warnings && !warnings.includes(exp.warning)) {
+    warnings.push(exp.warning);
   }
-  return out;
+  return exp.ids;
 }
 
 const DOMAIN_SPEC = {
@@ -190,12 +180,42 @@ export function runPhenotypeEvaluation(bundle, params = {}) {
     throw new Error('Need at least 2 persons in the person table for phenotype evaluation.');
   }
 
-  const candConceptIds = expandConceptIds(tables, candidateSeeds, includeDescendants);
+  const warnings = [];
+  const candSpec = DOMAIN_SPEC[candidateDomain];
+  if (!candSpec) {
+    throw new Error(`Unsupported candidate domain: ${candidateDomain}.`);
+  }
+  const candAcc = tableAccessor(tables[candSpec.table]);
+  if (!candAcc || !candAcc.rows.length) {
+    throw new Error(`Table ${candSpec.table} is not present (or empty) in the loaded OMOP dataset for candidate domain "${candidateDomain}".`);
+  }
+
+  const useSilverXSpec = !referenceSeeds.size;
+  let refSpec = null;
+  if (!useSilverXSpec) {
+    refSpec = DOMAIN_SPEC[referenceDomain];
+    if (!refSpec) {
+      throw new Error(`Unsupported reference domain: ${referenceDomain}.`);
+    }
+    const refAcc = tableAccessor(tables[refSpec.table]);
+    if (!refAcc || !refAcc.rows.length) {
+      throw new Error(`Table ${refSpec.table} is not present (or empty) in the loaded OMOP dataset for reference domain "${referenceDomain}".`);
+    }
+  }
+
+  const warnSuffix = () => (warnings.length ? ` ${warnings.join(' ')}` : '');
+  const candConceptIds = expandConceptIds(tables, candidateSeeds, includeDescendants, warnings);
   const candCounts = countDistinctDaysPerPerson(tables, candidateDomain, candConceptIds);
+  let candMatchedPersons = 0;
+  for (const pid of fullPopulation) {
+    if ((candCounts.get(pid) ?? 0) >= 1) candMatchedPersons += 1;
+  }
+  if (candMatchedPersons === 0) {
+    throw new Error(`No records matched candidate concept ID(s) (${[...candidateSeeds].join(', ')}) in ${candSpec.table}. Check the concept IDs or candidate domain.${warnSuffix()}`);
+  }
 
   // Reference cohort: independent explicit concepts, OR PheValuator xSpec/xSens proxy
   // (xSpec >= xSpecMinOccurrences positive, xSens == 0 negative, 1..(xSpec-1) excluded as indeterminate).
-  const useSilverXSpec = !referenceSeeds.size;
   const evalPopulation = new Set();
   const refPositiveSet = new Set();
   let excludedIndeterminate = 0;
@@ -212,12 +232,18 @@ export function runPhenotypeEvaluation(bundle, params = {}) {
         excludedIndeterminate += 1;
       }
     }
+    if (refPositiveSet.size === 0) {
+      throw new Error(`No subjects had >= ${xSpecMinOccurrences} distinct ${candSpec.table} day(s) for the xSpec proxy reference. Lower xSpecMinOccurrences or provide explicit reference concept IDs.${warnSuffix()}`);
+    }
   } else {
-    const refConceptIds = expandConceptIds(tables, referenceSeeds, includeDescendants);
+    const refConceptIds = expandConceptIds(tables, referenceSeeds, includeDescendants, warnings);
     const refCounts = countDistinctDaysPerPerson(tables, referenceDomain, refConceptIds);
     for (const pid of fullPopulation) {
       evalPopulation.add(pid);
       if ((refCounts.get(pid) ?? 0) >= 1) refPositiveSet.add(pid);
+    }
+    if (refPositiveSet.size === 0) {
+      throw new Error(`No records matched reference concept ID(s) (${[...referenceSeeds].join(', ')}) in ${refSpec.table}. Check the concept IDs or reference domain.${warnSuffix()}`);
     }
   }
 
@@ -437,6 +463,7 @@ export function runPhenotypeEvaluation(bundle, params = {}) {
       mcc: primarySup || !Number.isFinite(primary.mcc) ? null : Number(primary.mcc.toFixed(4)),
       roganGladenPrevalence: primarySup || !Number.isFinite(primary.roganGladen) ? null : Number(primary.roganGladen.toFixed(4)),
       minCellCount,
+      warnings,
       table: { headers: sweepHeaders, rows: sweepRows, count: sweepRows.length },
     },
     plot: chartItems.length
@@ -447,6 +474,6 @@ export function runPhenotypeEvaluation(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Evaluated candidate phenotype (>=${minOccurrences} distinct ${candidateDomain} day(s)) across ${suppressSmallCell(primary.n, minCellCount)} persons against ${useSilverXSpec ? `xSpec/xSens proxy (>=${xSpecMinOccurrences}d vs 0d)` : `independent ${referenceDomain} reference concepts`}.${circularNote}${minCellCount > 0 ? ` Strict 2x2 and pairwise sweep differencing suppression (<${minCellCount}) enforced.` : ''}`,
+    note: `Evaluated candidate phenotype (>=${minOccurrences} distinct ${candidateDomain} day(s)) across ${suppressSmallCell(primary.n, minCellCount)} persons against ${useSilverXSpec ? `xSpec/xSens proxy (>=${xSpecMinOccurrences}d vs 0d)` : `independent ${referenceDomain} reference concepts`}.${circularNote}${warnings.length ? ` ${warnings.join(' ')}` : ''}${minCellCount > 0 ? ` Strict 2x2 and pairwise sweep differencing suppression (<${minCellCount}) enforced.` : ''}`,
   };
 }

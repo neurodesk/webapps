@@ -199,6 +199,9 @@ export function readNifti4d(rawBytes, options = {}) {
   }
   headerTemplate.write('n+1\u0000', 344, 'latin1');
 
+  if ((xyztUnits & 0x07) === 0) {
+    console.warn('NIfTI spatial units are unspecified (xyzt_units=' + xyztUnits + '); assumed millimetres.');
+  }
   return {
     dims: [nx, ny, nz],
     frames: nt,
@@ -255,6 +258,42 @@ export function assertAlignedCompanion(primary, companion, label = 'Companion vo
     if (dist > maxCornerErrorMm) {
       throw new Error(
         `${label} spatial grid is misaligned with primary image (corner displacement ${dist.toFixed(4)} mm > ${maxCornerErrorMm} mm).`,
+      );
+    }
+  }
+}
+
+export function assertAlignedInPlaneCompanion(primary, companion, label = 'Companion volume', opts = {}) {
+  const maxCornerErrorMm = opts.maxCornerErrorMm ?? 0.01;
+  if (companion.dims[0] !== primary.dims[0] || companion.dims[1] !== primary.dims[1]) {
+    throw new Error(
+      `${label} in-plane dimensions ${companion.dims[0]}x${companion.dims[1]} do not match primary ${primary.dims[0]}x${primary.dims[1]}.`,
+    );
+  }
+  const [nx, ny] = primary.dims;
+  const corners = [
+    [0, 0, 0],
+    [nx - 1, 0, 0],
+    [0, ny - 1, 0],
+    [nx - 1, ny - 1, 0],
+  ];
+  const a1 = primary.affine;
+  const a2 = companion.affine;
+  for (const [i, j, k] of corners) {
+    let distSq = 0;
+    for (let r = 0; r < 3; r += 1) {
+      const p1 = a1[r][0] * i + a1[r][1] * j + a1[r][2] * k + a1[r][3];
+      const p2 = a2[r][0] * i + a2[r][1] * j + a2[r][2] * k + a2[r][3];
+      const diff = p1 - p2;
+      if (!Number.isFinite(diff)) {
+        throw new Error(`${label} has a non-finite spatial transform.`);
+      }
+      distSq += diff * diff;
+    }
+    const dist = Math.sqrt(distSq);
+    if (dist > maxCornerErrorMm) {
+      throw new Error(
+        `${label} in-plane spatial grid is misaligned with primary image (corner displacement ${dist.toFixed(4)} mm > ${maxCornerErrorMm} mm).`,
       );
     }
   }

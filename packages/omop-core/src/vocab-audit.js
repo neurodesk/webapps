@@ -778,7 +778,7 @@ export function runVocabAudit(dataset, params = {}) {
     });
   });
 
-  if (plotItems.length === 0 && !hideAllIssueRowStats && totalClinicalRows > 0) {
+  if (plotItems.length === 0 && vocabIdx.hasConceptTable && !hideAllIssueRowStats && totalClinicalRows > 0) {
     plotItems.push({
       label: 'Standard & domain-valid rows',
       value: totalCleanRows,
@@ -792,9 +792,11 @@ export function runVocabAudit(dataset, params = {}) {
   }
 
   const autoRemappable = [...clinicalFindings, ...csFindings].filter(f => f.replacements.length === 1).length;
-  const cleanPct = (!hideAllIssueRowStats && totalClinicalRows > 0)
-    ? `${((totalCleanRows / totalClinicalRows) * 100).toFixed(2)}%`
-    : (totalClinicalRows > 0 ? '[suppressed]' : '—');
+  const cleanPct = !vocabIdx.hasConceptTable
+    ? (totalClinicalRows > 0 ? 'Not assessable' : '—')
+    : ((!hideAllIssueRowStats && totalClinicalRows > 0)
+      ? `${((totalCleanRows / totalClinicalRows) * 100).toFixed(2)}%`
+      : (totalClinicalRows > 0 ? '[suppressed]' : '—'));
 
   const stats = {
     'Clinical Rows Audited': hideAllIssueRowStats ? '[suppressed]' : totalClinicalRows,
@@ -824,11 +826,37 @@ export function runVocabAudit(dataset, params = {}) {
     'recommended_action',
   ];
 
-  const findingsCsv = toCsv(headers, publishedRows, { spreadsheetSafe: true });
+  const noConceptNoticeRow = [
+    'ALL_TABLES',
+    '—',
+    includeUnmapped
+      ? 'Concept table not loaded — standard/valid status not assessable (only unmapped 0 checked)'
+      : 'Concept table not loaded and unmapped (0) check disabled — no vocabulary checks evaluated',
+    '—',
+    'NOT_ASSESSABLE',
+    '—',
+    '—',
+    '—',
+    hideAllIssueRowStats ? '[suppressed]' : totalClinicalRows,
+    '—',
+    '—',
+    '—',
+    '—',
+    'LOAD_ATHENA_VOCAB',
+  ];
+  const csvRows = (!vocabIdx.hasConceptTable && publishedRows.length === 0)
+    ? [noConceptNoticeRow]
+    : publishedRows;
+  const findingsCsv = toCsv(headers, csvRows, { spreadsheetSafe: true });
   const remapCsv = toCsv(remapHeaders, replacementRows, { spreadsheetSafe: true });
   const summaryJson = JSON.stringify({
     cdmVersion: dataset.cdmVersion ?? 'unknown',
     hasConceptTable: vocabIdx.hasConceptTable,
+    warning: !vocabIdx.hasConceptTable
+      ? (includeUnmapped
+        ? 'No concept table was loaded; standard status, deprecation, and domain alignment were not assessed.'
+        : 'No concept table was loaded and unmapped (0) checks were disabled; no vocabulary checks could be evaluated.')
+      : null,
     vocabVersions: vocabIdx.vocabVersions.slice(0, 20),
     tablesAudited: tableSummaries.map(t => t.table),
     distinctConceptsAudited: totalDistinctConceptsAudited,
@@ -872,28 +900,40 @@ export function runVocabAudit(dataset, params = {}) {
   });
 
   const vocabNote = !vocabIdx.hasConceptTable
-    ? ' Warning: no `concept` table was loaded, so only unmapped (0) concepts could be checked.'
+    ? (includeUnmapped
+      ? ' Warning: no `concept` table was loaded, so only unmapped (0) concepts could be checked.'
+      : ' Warning: no `concept` table was loaded and unmapped (0) checks are disabled, so no vocabulary checks could be evaluated.')
     : (vocabIdx.vocabVersions.length > 0 ? ` Vocabularies: ${vocabIdx.vocabVersions.slice(0, 3).join('; ')}.` : '');
 
   const note = tableSummaries.length === 0 && csTotalItems > 0
     ? (csFindings.length === 0
-      ? `Audited ${csTotalItems} Concept Set item(s) with no vocabulary upgrade issues found.${vocabNote}`
+      ? (!vocabIdx.hasConceptTable
+        ? (includeUnmapped
+          ? `Audited ${csTotalItems} Concept Set item(s) for unmapped (0) concepts only; load an OMOP concept table to verify standard status, deprecation, and domain alignment.`
+          : `No vocabulary checks could be evaluated for ${csTotalItems} Concept Set item(s) (no concept table loaded and unmapped (0) check disabled). Load an OMOP concept table to verify standard status, deprecation, and domain alignment.`)
+        : `Audited ${csTotalItems} Concept Set item(s) with no vocabulary upgrade issues found.${vocabNote}`)
       : `Audited ${csTotalItems} Concept Set item(s) (${csFindings.length} concept-set issues; ${autoRemappable} with unique active standard replacements; ${upgradedCount} upgraded in JSON).${vocabNote}`)
     : (clinicalFindings.length + csFindings.length === 0
-      ? `All ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical tables are active, standard, and domain-aligned.${vocabNote}`
+      ? (!vocabIdx.hasConceptTable
+        ? (includeUnmapped
+          ? `Checked ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical table(s) for unmapped (0) concepts only (0 unmapped found). Load an OMOP concept table to assess standard status, deprecation, and domain alignment.`
+          : `No vocabulary checks could be evaluated across ${tableSummaries.length} clinical table(s) (no concept table loaded and unmapped (0) check disabled). Load an OMOP concept table to assess standard status, deprecation, and domain alignment.`)
+        : `All ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} clinical tables are active, standard, and domain-aligned.${vocabNote}`)
       : `Audited ${totalDistinctConceptsAudited} distinct concepts across ${tableSummaries.length} tables (${clinicalFindings.length} clinical issues, ${csFindings.length} concept-set issues; ${autoRemappable} with unique active standard replacements).${supSet.size > 0 ? ` Small-cell suppression (<${minCellCount}) applied to ${supSet.size} findings.` : ''}${vocabNote}`);
 
   // Clean display fallback if 0 issues
   const displayRows = publishedRows.length > 0
     ? publishedRows
-    : [['ALL_TABLES', '—', 'No vocabulary upgrade issues found', '—', 'PASS', '—', '—', '—', hideAllIssueRowStats ? '[suppressed]' : totalClinicalRows, '—', '—', '—', '—', 'KEEP_STANDARD']];
+    : (!vocabIdx.hasConceptTable
+      ? [noConceptNoticeRow]
+      : [['ALL_TABLES', '—', 'No vocabulary upgrade issues found', '—', 'PASS', '—', '—', '—', hideAllIssueRowStats ? '[suppressed]' : totalClinicalRows, '—', '—', '—', '—', 'KEEP_STANDARD']]);
 
   return {
     headers,
     rows: displayRows.slice(0, 500),
     count: publishedRows.length,
     csv: findingsCsv,
-    transferCsv: toCsv(headers, publishedRows, { spreadsheetSafe: false }),
+    transferCsv: toCsv(headers, csvRows, { spreadsheetSafe: false }),
     stats,
     plot: plotItems.length > 0
       ? {

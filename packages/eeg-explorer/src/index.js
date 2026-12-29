@@ -161,6 +161,40 @@ export function analyzeEegRecording(
   const warnings = [...parsed.warnings];
   const nCh = eegChannels.length;
 
+  // Validate requested spatial reference before running expensive filtering.
+  const monopolarIndices = [];
+  for (let c = 0; c < nCh; c++) {
+    if (!eegChannels[c].isBipolar) monopolarIndices.push(c);
+  }
+  let mastoidLeftIdx;
+  let mastoidRightIdx;
+  let czIdx;
+  if (reference === 'car' && monopolarIndices.length < 2) {
+    const bipolarCount = nCh - monopolarIndices.length;
+    throw new Error(
+      `Common Average Reference requires at least 2 monopolar EEG channels (found ${monopolarIndices.length}; ${bipolarCount} bipolar). Choose "As recorded" instead.`,
+    );
+  }
+  if (reference === 'linked_mastoids') {
+    const findSite = (names) =>
+      monopolarIndices.find((c) => eegChannels[c].canonicalName && names.includes(eegChannels[c].canonicalName));
+    mastoidLeftIdx = findSite(['M1', 'A1', 'TP9']);
+    mastoidRightIdx = findSite(['M2', 'A2', 'TP10']);
+    if (mastoidLeftIdx === undefined || mastoidRightIdx === undefined) {
+      throw new Error(
+        'Linked-mastoids reference requires left and right mastoid/earlobe channels (M1/M2, A1/A2, or TP9/TP10), which are absent in this recording. Choose "Common average (CAR)" or "As recorded" instead.',
+      );
+    }
+  }
+  if (reference === 'cz') {
+    czIdx = monopolarIndices.find((c) => eegChannels[c].canonicalName === 'Cz');
+    if (czIdx === undefined) {
+      throw new Error(
+        'Cz reference requested, but no Cz channel was found in this recording. Choose "Common average (CAR)" or "As recorded" instead.',
+      );
+    }
+  }
+
   // Clamp lowpass cleanly if recording has low sampling rate (e.g., 100-128 Hz clinical EDF)
   let effLowpass = lowpassHz;
   const nyq = 0.5 * fs;
@@ -217,6 +251,7 @@ export function analyzeEegRecording(
     channelMetas: eegChannels,
     fs,
     lineFreqHz: notchHz > 0 ? notchHz : 50,
+    windowStartSec: parsed.windowStartSec,
   });
 
   const nonFiniteChannels = qcList
@@ -228,11 +263,35 @@ export function analyzeEegRecording(
     );
   }
 
-  // 4. Re-reference
-  const monopolarIndices = [];
-  for (let c = 0; c < nCh; c++) {
-    if (!eegChannels[c].isBipolar) monopolarIndices.push(c);
+  const flatFlaggedWithInterval = qcList
+    .map((q, idx) =>
+      q.isFlat && q.longestFlatIntervalSec
+        ? `${eegChannels[idx].displayLabel} (${q.longestFlatIntervalSec[0].toFixed(2)}–${q.longestFlatIntervalSec[1].toFixed(2)} s, ${(q.flatRunFraction * 100).toFixed(1)}%)`
+        : null,
+    )
+    .filter(Boolean);
+  if (flatFlaggedWithInterval.length > 0) {
+    const shown = flatFlaggedWithInterval.slice(0, 4).join(', ');
+    const more = flatFlaggedWithInterval.length > 4 ? ` and ${flatFlaggedWithInterval.length - 4} more` : '';
+    warnings.push(`Flatline QC flagged ${flatFlaggedWithInterval.length} channel(s): ${shown}${more}.`);
   }
+
+  const briefFlatUnflagged = qcList
+    .map((q, idx) =>
+      !q.isFlat && q.longestFlatIntervalSec
+        ? `${eegChannels[idx].displayLabel} (${q.longestFlatIntervalSec[0].toFixed(2)}–${q.longestFlatIntervalSec[1].toFixed(2)} s, ${(q.flatRunFraction * 100).toFixed(2)}%)`
+        : null,
+    )
+    .filter(Boolean);
+  if (briefFlatUnflagged.length > 0) {
+    const shown = briefFlatUnflagged.slice(0, 4).join(', ');
+    const more = briefFlatUnflagged.length > 4 ? ` and ${briefFlatUnflagged.length - 4} more` : '';
+    warnings.push(
+      `Brief flat segment(s) below the 5% QC threshold on ${briefFlatUnflagged.length} channel(s): ${shown}${more}.`,
+    );
+  }
+
+  // 4. Re-reference
   const refSignals = new Array(nCh);
   let referenceChannelsUsed = [];
   const zeroedRefIndices = new Set();
@@ -254,12 +313,8 @@ export function analyzeEegRecording(
       pool = recognizedPool;
     }
     if (pool.length < 2) {
-      if (monopolarIndices.length >= 2) {
-        warnings.push('Fewer than 2 good monopolar EEG channels remained for CAR; fell back to all monopolar EEG channels.');
-        pool = monopolarIndices;
-      } else {
-        throw new Error('Common Average Reference requires at least 2 monopolar EEG channels.');
-      }
+      warnings.push('Fewer than 2 good monopolar EEG channels remained for CAR; fell back to all monopolar EEG channels.');
+      pool = monopolarIndices;
     }
     if (pool.length < 8) {
       warnings.push(`Common Average Reference computed over only ${pool.length} monopolar channels (spatial bias possible below ~8 channels).`);
@@ -282,15 +337,8 @@ export function analyzeEegRecording(
     }
     referenceChannelsUsed = pool.map((c) => eegChannels[c].displayLabel);
   } else if (reference === 'linked_mastoids') {
-    const findSite = (names) =>
-      monopolarIndices.find((c) => eegChannels[c].canonicalName && names.includes(eegChannels[c].canonicalName));
-    const left = findSite(['M1', 'A1', 'TP9']);
-    const right = findSite(['M2', 'A2', 'TP10']);
-    if (left === undefined || right === undefined) {
-      throw new Error(
-        'Linked-mastoids reference requires left and right mastoid/earlobe channels (M1/M2, A1/A2, or TP9/TP10), which are absent in this recording.',
-      );
-    }
+    const left = mastoidLeftIdx;
+    const right = mastoidRightIdx;
     const badRefs = [left, right].filter((idx) => qcList[idx].status !== 'good');
     if (badRefs.length > 0) {
       const detail = badRefs
@@ -312,10 +360,6 @@ export function analyzeEegRecording(
     }
     referenceChannelsUsed = [eegChannels[left].displayLabel, eegChannels[right].displayLabel];
   } else if (reference === 'cz') {
-    const czIdx = monopolarIndices.find((c) => eegChannels[c].canonicalName === 'Cz');
-    if (czIdx === undefined) {
-      throw new Error('Cz reference requested, but no Cz channel was found in this recording.');
-    }
     if (qcList[czIdx].status !== 'good') {
       warnings.push(
         `Cz reference channel (${eegChannels[czIdx].displayLabel}) was flagged bad by QC (${qcList[czIdx].flags.join(', ')}).`,
@@ -414,7 +458,7 @@ export function analyzeEegRecording(
     );
     if (specIdx < 0) {
       const fallbackIdx = chooseDefaultSpectrogramChannel(summaryPool.length > 0 ? summaryPool : channelResults);
-      const fallback = (summaryPool.length > 0 ? summaryPool : channelResults)[fallbackIdx] ?? channelResults[0];
+      const fallback = channelResults[fallbackIdx] ?? channelResults[0];
       specIdx = fallback.eegIndex;
       warnings.push(
         `Requested spectrogram channel "${spectrogramChannel}" was not found; defaulted to ${fallback.label}.`,
@@ -422,8 +466,7 @@ export function analyzeEegRecording(
     }
   } else {
     const poolForSpec = summaryPool.length > 0 ? summaryPool : channelResults;
-    const localIdx = chooseDefaultSpectrogramChannel(poolForSpec);
-    specIdx = poolForSpec[localIdx]?.eegIndex ?? 0;
+    specIdx = chooseDefaultSpectrogramChannel(poolForSpec);
   }
   const spectrogram = computeSpectrogram(refSignals[specIdx], fs, {
     windowSec: Math.min(welchWindowSec, parsed.windowDurationSec),

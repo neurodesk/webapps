@@ -77,6 +77,21 @@ test("offline, a missing library basis set fails and names the remedy", async (t
   await assert.rejects(downloadModels({ cacheDir: models, offline: true }), /is missing from the offline model directory/);
 });
 
+test("a busy basis server is retried and the retry still has to pass verification", async (t) => {
+  const cacheDir = await scratch(t);
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    requests.push(url);
+    return requests.length === 1
+      ? new Response(null, { status: 503, headers: { "Retry-After": "0" } })
+      : new Response("wrong basis");
+  });
+  await assert.rejects(downloadModels({ cacheDir, offline: false }), /download failed checksum verification/);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], requests[1]);
+  assert.deepEqual(await readdir(cacheDir), []);
+});
+
 test("a library basis set that fails its checksum is refused", async (t) => {
   const directory = await scratch(t);
   const models = join(directory, "models");

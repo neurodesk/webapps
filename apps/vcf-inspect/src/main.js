@@ -101,6 +101,7 @@ function normalizeParams(raw = {}) {
   const chrom = String(raw.chrom ?? $("chromFilter").value).trim();
   return {
     passOnly,
+    includeUnfiltered: raw.includeUnfiltered !== undefined ? Boolean(raw.includeUnfiltered) : true,
     minQual: Number.isFinite(minQualRaw) && minQualRaw > 0 ? minQualRaw : null,
     minDepth: Number.isFinite(minDepthRaw) && minDepthRaw > 0 ? Math.round(minDepthRaw) : null,
     chrom,
@@ -384,6 +385,7 @@ async function runAnalysis(externalSignal, overrideParams) {
     const tstv = result.tsTvRatio === null ? "—" : result.tsTvRatio.toFixed(2);
     const partialMsg = result.truncatedByLimit ? ` · partial: first ${result.totalRecords.toLocaleString()}` : "";
     const doneMsg = `VCF ready · ${result.matchedRecords.toLocaleString()} variants${partialMsg} · Ts/Tv ${tstv}`;
+    for (const w of result.warnings ?? []) log.log(`Notice: ${w}`, "warn", "analysis");
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
     status(doneMsg, false, "technical");

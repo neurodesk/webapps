@@ -1,6 +1,6 @@
 // A repeatable sample without separated groups. Its assignments still change at iteration 100.
 export function iterationLimitTable() {
-  let state = 4;
+  let state = 6;
   const sample = () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 2 ** 32;

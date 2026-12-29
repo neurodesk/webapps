@@ -105,7 +105,7 @@ for (const app of [SENDER, RECEIVER]) {
   await mkdir(join(root, app), { recursive: true });
   await writeFile(join(root, app, 'index.html'), fixture);
 }
-const files = new Map(['handoff/index.js', 'handoff/receive.js', 'ui/pageDrop.js', 'file-io/detectFiles.js']
+const files = new Map(['handoff/index.js', 'handoff/receive.js', 'ui/pageDrop.js', 'ui/ConsoleOutput.js', 'file-io/detectFiles.js']
   .map((name) => [`/${name}`, fileURLToPath(new URL(`../src/${name}`, import.meta.url))]));
 const site = await serveSite(root, { files });
 after(async () => {

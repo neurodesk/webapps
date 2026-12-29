@@ -152,32 +152,118 @@ export function buildControl(options) {
   return lines.join("\n");
 }
 
-function numbersAfter(lines, start, count) {
+const COORD_HEADING_RE = /^\s*(?:\d+\s+lines in following|\d+\s+points on ppm-axis|NY\s+(?:phased data|points of the fit|background)|\S+\s+Conc\.\s*=)/;
+
+/** Split a Fortran numeric token that may have glued signed values (e.g. `1.2E-01-3.4E-01`). */
+function splitFortranTokens(token) {
+  const out = [];
+  let start = 0;
+  for (let i = 1; i < token.length; i += 1) {
+    const ch = token[i];
+    if (ch === "+" || ch === "-") {
+      const prev = token[i - 1];
+      if (prev !== "e" && prev !== "E" && prev !== "d" && prev !== "D") {
+        out.push(token.slice(start, i));
+        start = i;
+      }
+    }
+  }
+  out.push(token.slice(start));
+  return out;
+}
+
+function numbersAfter(lines, start, count, label = "curve", warnings = null) {
   const values = [];
   for (let k = start; k < lines.length && values.length < count; k += 1) {
-    for (const token of lines[k].trim().split(/\s+/)) {
-      if (token === "") continue;
-      const value = Number(token);
-      if (!Number.isFinite(value)) return values;
-      values.push(value);
+    const line = lines[k];
+    if (COORD_HEADING_RE.test(line)) break;
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    for (const rawTok of trimmed.split(/\s+/)) {
+      if (!rawTok) continue;
+      for (const part of splitFortranTokens(rawTok)) {
+        if (values.length >= count) break;
+        const value = Number(part.replace(/[dD]/g, "e"));
+        if (!Number.isFinite(value)) {
+          warnings?.push(`Unreadable value "${part}" in .coord ${label} at point ${values.length + 1}`);
+          values.push(NaN);
+        } else {
+          values.push(value);
+        }
+      }
     }
+  }
+  if (count > 0 && values.length < count) {
+    warnings?.push(`Truncated .coord ${label}: expected ${count} points, got ${values.length}`);
   }
   return values;
 }
 
+function decimalNumberEnd(token) {
+  let i = 0;
+  if (token[i] === "+" || token[i] === "-") i += 1;
+  let digits = 0;
+  while (i < token.length && token[i] >= "0" && token[i] <= "9") {
+    i += 1;
+    digits += 1;
+  }
+  if (token[i] === ".") {
+    i += 1;
+    while (i < token.length && token[i] >= "0" && token[i] <= "9") {
+      i += 1;
+      digits += 1;
+    }
+  }
+  if (digits === 0) return -1;
+  if (token[i] === "e" || token[i] === "E" || token[i] === "d" || token[i] === "D") {
+    let j = i + 1;
+    if (token[j] === "+" || token[j] === "-") j += 1;
+    let expDigits = 0;
+    while (j < token.length && token[j] >= "0" && token[j] <= "9") {
+      j += 1;
+      expDigits += 1;
+    }
+    if (expDigits > 0) i = j;
+  }
+  return i;
+}
+
 /** One row of LCModel's concentration table. */
 function parseConcentrationRow(line) {
-  const m = line.match(/^\s*(\S+)\s+(\d+)%\s+(\S+)\s+(.+?)\s*$/);
-  if (!m) return null;
-  const concentration = Number(m[1]);
-  const ratio = Number(m[3]);
-  if (!Number.isFinite(concentration)) return null;
+  if (typeof line !== "string" || line.length > 4096) return null;
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(/\s+/);
+  if (parts.length < 3 || decimalNumberEnd(parts[0]) !== parts[0].length) return null;
+  const concentration = Number(parts[0].replace(/[dD]/, "e"));
+  if (!Number.isFinite(concentration) || !/^\d+%$/.test(parts[1])) return null;
+  const rest = trimmed.slice(parts[0].length).trimStart().slice(parts[1].length).trimStart();
+  const ratioEnd = decimalNumberEnd(parts[2]);
+  const hasGluedFlag = ratioEnd > 0
+    && ratioEnd + 1 < parts[2].length
+    && (parts[2][ratioEnd] === "+" || parts[2][ratioEnd] === "-");
+  let rawRatio;
+  let ratioFlag = null;
+  let name;
+  if (hasGluedFlag) {
+    rawRatio = parts[2].slice(0, ratioEnd);
+    ratioFlag = parts[2][ratioEnd];
+    name = rest.slice(ratioEnd + 1).trim();
+  } else if (parts.length >= 4) {
+    rawRatio = parts[2];
+    name = rest.slice(rawRatio.length).trim();
+  } else {
+    return null;
+  }
+  if (!name) return null;
+  const ratio = Number(rawRatio.replace(/[dD]/, "e"));
   return {
-    name: m[4],
+    name,
     concentration,
-    sdPercent: Number(m[2]),
+    sdPercent: Number(parts[1].slice(0, -1)),
     ratio: Number.isFinite(ratio) ? ratio : null,
-    combination: m[4].includes("+"),
+    ...(ratioFlag ? { ratioFlag } : {}),
+    combination: name.includes("+"),
   };
 }
 
@@ -200,6 +286,7 @@ function parseConcentrations(lines, start, count) {
  */
 export function parseCoord(text) {
   const lines = text.split(/\r?\n/);
+  const warnings = [];
   const result = { ratioTo: null, rows: [], misc: [], ppm: [], data: [], fit: [], background: [], metabolites: [], diagnostics: [] };
   for (let k = 0; k < lines.length; k += 1) {
     const line = lines[k];
@@ -213,19 +300,20 @@ export function parseCoord(text) {
     } else if ((m = line.match(/^\s*(\d+) lines in following diagnostic table/))) {
       result.diagnostics = lines.slice(k + 1, k + 1 + Number(m[1])).map((l) => l.trim()).filter(Boolean);
     } else if ((m = line.match(/^\s*(\d+) points on ppm-axis = NY/))) {
-      result.ppm = numbersAfter(lines, k + 1, Number(m[1]));
+      result.ppm = numbersAfter(lines, k + 1, Number(m[1]), "ppm axis", warnings);
     } else if (/NY phased data points follow/.test(line)) {
-      result.data = numbersAfter(lines, k + 1, result.ppm.length);
+      result.data = numbersAfter(lines, k + 1, result.ppm.length, "data", warnings);
     } else if (/NY points of the fit to the data follow/.test(line)) {
-      result.fit = numbersAfter(lines, k + 1, result.ppm.length);
+      result.fit = numbersAfter(lines, k + 1, result.ppm.length, "fit", warnings);
     } else if (/NY background values follow/.test(line)) {
-      result.background = numbersAfter(lines, k + 1, result.ppm.length);
+      result.background = numbersAfter(lines, k + 1, result.ppm.length, "background", warnings);
     } else if ((m = line.match(/^\s*(\S+)\s+Conc\. =\s*(\S+)/))) {
-      result.metabolites.push({ name: m[1], concentration: Number(m[2]), curve: numbersAfter(lines, k + 1, result.ppm.length) });
+      result.metabolites.push({ name: m[1], concentration: Number(m[2].replace(/[dD]/g, "e")), curve: numbersAfter(lines, k + 1, result.ppm.length, `${m[1]} curve`, warnings) });
     }
   }
   result.summary = summarizeMisc(result.misc);
   result.gaps = coordGaps(result.ppm);
+  if (warnings.length) result.parseWarnings = warnings;
   return result;
 }
 
@@ -323,17 +411,31 @@ export const MODEL_NOTES = Object.freeze({
   MM3co: "model-dependent: co-edited macromolecules under GABA at 3.0 ppm",
 });
 
+export const RATIO_FLAG_NOTES = Object.freeze({
+  "+": "ratio above LCModel soft-constraint prior (+)",
+  "-": "ratio below LCModel soft-constraint prior (-)",
+});
+
 /**
  * Rows in the order to show them. A fit with the co-edited macromolecule
  * model leads with GABA+, then GABA and MM3co, which carry a note because
  * they rest on the model's assumptions; the rest keep LCModel's order.
+ * Rows flagged with "+" or "-" by LCModel (prior disagreement) carry that note.
  */
 export function presentRows(rows) {
+  const withFlagNote = (row, extraNote) => {
+    const flagNote = row.ratioFlag ? RATIO_FLAG_NOTES[row.ratioFlag] : null;
+    const note = [extraNote, flagNote].filter(Boolean).join("; ");
+    return note ? { ...row, note } : row;
+  };
   const plus = rows.find((r) => r.name === GABA_PLUS);
-  if (!plus) return rows;
+  if (!plus) return rows.map((r) => withFlagNote(r, null));
   const lead = [GABA_PLUS, "GABA", "MM3co"].map((name) => rows.find((r) => r.name === name)).filter(Boolean);
   const rest = rows.filter((r) => !lead.includes(r));
-  return [...lead.map((r) => ({ ...r, note: MODEL_NOTES[r.name], primary: r.name === GABA_PLUS, modelDependent: r.name !== GABA_PLUS })), ...rest];
+  return [
+    ...lead.map((r) => ({ ...withFlagNote(r, MODEL_NOTES[r.name]), primary: r.name === GABA_PLUS, modelDependent: r.name !== GABA_PLUS })),
+    ...rest.map((r) => withFlagNote(r, null)),
+  ];
 }
 
 // LCModel's ppm axis is centred on PPMCEN, which the app leaves at its default.

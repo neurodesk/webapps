@@ -28,7 +28,10 @@ import {
   readImageFileChecked,
   sha256Hex,
 } from "@neurodesk/dental-core/raster";
-import { createRadiographViewer } from "@neurodesk/dental-core/viewer2d";
+import {
+  createRadiographViewer,
+  summarizeLandmarkReview,
+} from "@neurodesk/dental-core/viewer2d";
 import workerUrl from "./worker.js?worker&url";
 import {
   APP,
@@ -146,6 +149,7 @@ let running = null;
 let activeView = "radiograph";
 let activeLandmarkId = $("activeLandmark").value;
 let landmarks = {};
+let placedLandmarks = new Set();
 let baseCalibration = uncalibrated();
 let manualScaleOverride = false;
 let workerMessageId = 0;
@@ -227,7 +231,10 @@ canvas.addEventListener("pointerdown", blockCanvasInteractionWhileBusy, true);
 const viewer = createRadiographViewer(canvas, {
   getLandmarks: () =>
     activeView === "radiograph"
-      ? buildViewerLandmarks(landmarks, running ? null : activeLandmarkId)
+      ? buildViewerLandmarks(landmarks, running ? null : activeLandmarkId).map((item) => ({
+          ...item,
+          template: !placedLandmarks.has(item.id),
+        }))
       : [],
   getOverlays: () =>
     activeView === "radiograph"
@@ -242,12 +249,14 @@ const viewer = createRadiographViewer(canvas, {
   onMoveLandmark: (id, pt) => {
     if (running || loading) return;
     landmarks = { ...landmarks, [id]: { x: pt.x, y: pt.y } };
+    placedLandmarks.add(id);
     if (run) clearRun(false);
     updateLandmarkSummary();
   },
   onPlacePoint: (id, pt) => {
     if (running || loading) return;
     landmarks = { ...landmarks, [id]: { x: pt.x, y: pt.y } };
+    placedLandmarks.add(id);
     if (run) clearRun(false);
     const idx = CORE_LANDMARK_IDS.indexOf(id);
     if (idx >= 0 && idx < CORE_LANDMARK_IDS.length - 1 && !landmarks[CORE_LANDMARK_IDS[idx + 1]]) {
@@ -384,6 +393,7 @@ function resetLandmarksForCurrentInput() {
   if (input.isSyntheticPhantom) {
     const preset = extractPhantomPreset(getPhantomTruth());
     landmarks = preset.landmarks;
+    placedLandmarks = new Set(Object.keys(landmarks));
     populateToothSelect($("notation").value, preset.toothFdi);
     $("pixelsPerMm").value = String(preset.pixelsPerMm);
     baseCalibration = calibrationFromPixelsPerMm(preset.pixelsPerMm, {
@@ -395,13 +405,16 @@ function resetLandmarksForCurrentInput() {
     const preset = readSettings({ ...DEFAULTS, ...input.examplePreset.automation.parameters });
     landmarks = buildDefaultLandmarks(input.width, input.height);
     if (preset.landmarksOverride) landmarks = { ...landmarks, ...preset.landmarksOverride };
+    placedLandmarks = preset.landmarksOverride ? new Set(Object.keys(landmarks)) : new Set();
     applyFormSettings(preset);
     manualScaleOverride = false;
   } else if (input.isPeriapical101) {
     landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
+    placedLandmarks = new Set(Object.keys(landmarks));
     populateToothSelect($("notation").value, CLINICAL_PERIAPICAL_101.toothFdi);
   } else {
     landmarks = buildDefaultLandmarks(input.width, input.height);
+    placedLandmarks = new Set();
   }
   if (run) clearRun(false);
   updateLandmarkSummary();
@@ -463,6 +476,7 @@ async function loadFiles(
     if (isSyntheticPhantom) {
       const preset = extractPhantomPreset(getPhantomTruth());
       landmarks = preset.landmarks;
+      placedLandmarks = new Set(Object.keys(landmarks));
       baseCalibration = calibrationFromPixelsPerMm(preset.pixelsPerMm, {
         plane: "object plane",
         note: "Synthetic periapical molar phantom scale (10.0 px/mm)",
@@ -474,9 +488,11 @@ async function loadFiles(
       landmarks = buildDefaultLandmarks(decoded.width, decoded.height);
       const preset = readSettings({ ...DEFAULTS, ...examplePreset.automation.parameters });
       if (preset.landmarksOverride) landmarks = { ...landmarks, ...preset.landmarksOverride };
+      placedLandmarks = preset.landmarksOverride ? new Set(Object.keys(landmarks)) : new Set();
       applyFormSettings(preset);
     } else if (isPeriapical101) {
       landmarks = cloneLandmarks(CLINICAL_PERIAPICAL_101.landmarks);
+      placedLandmarks = new Set(Object.keys(landmarks));
       baseCalibration = decoded.calibration;
       populateToothSelect($("notation").value, CLINICAL_PERIAPICAL_101.toothFdi);
       $("pixelsPerMm").value = isCalibrated(decoded.calibration)
@@ -487,6 +503,7 @@ async function loadFiles(
         applyFormSettings(readSettings(DEFAULTS));
       }
       landmarks = buildDefaultLandmarks(decoded.width, decoded.height);
+      placedLandmarks = new Set();
       baseCalibration = decoded.calibration;
       $("pixelsPerMm").value = isCalibrated(decoded.calibration)
         ? String(Number(decoded.calibration.pixelsPerMm.toFixed(4)))
@@ -605,6 +622,7 @@ async function measureBoneLevel(
   const operation = beginOperation(`Measuring ${snapshotInput.file.name}…`, signal);
   if (settings.landmarksOverride) {
     landmarks = { ...landmarks, ...settings.landmarksOverride };
+    for (const id of Object.keys(settings.landmarksOverride)) placedLandmarks.add(id);
     updateLandmarkSummary();
   }
   const snapshotLandmarks = cloneLandmarks(landmarks);
@@ -638,6 +656,12 @@ async function measureBoneLevel(
     );
     current.throwIfAborted();
 
+    const activeIds = CORE_LANDMARK_IDS.filter((id) => Boolean(snapshotLandmarks[id]));
+    const landmarkReview = summarizeLandmarkReview(activeIds, placedLandmarks);
+    if (landmarkReview.hasUntouched) {
+      analysis.warnings.unshift(landmarkReview.warning);
+    }
+
     const annotatedPngBytes = renderAnnotatedPngBytes(analysis);
     const { record, files } = buildOutputFiles(
       analysis,
@@ -645,10 +669,11 @@ async function measureBoneLevel(
         name: snapshotInput.file.name,
         size: snapshotInput.file.size,
         format: snapshotInput.meta.format,
+        landmarkReview,
       },
       annotatedPngBytes,
     );
-    run = { analysis, record, files };
+    run = { analysis, landmarkReview, record, files };
 
     renderBoneLevelReport($("report"), analysis, snapshotInput.file.name);
     results.render(run.files);
@@ -660,12 +685,15 @@ async function measureBoneLevel(
     const d = analysis.sites.distal;
     const mPart = m?.status === "complete" ? `M ${m.scheiPercent.toFixed(1)}%` : "M —";
     const dPart = d?.status === "complete" ? `D ${d.scheiPercent.toFixed(1)}%` : "D —";
-    const done = `Measurement complete · Tooth ${analysis.tooth.active} · ${mPart} · ${dPart}`;
+    const done = `${landmarkReview.statusPrefix}Measurement complete · Tooth ${analysis.tooth.active} · ${mPart} · ${dPart}`;
     log.log(
       `${done} (${analysis.summary.rblBand.band}, ${isCalibrated(analysis.calibration) ? `${analysis.calibration.pixelsPerMm.toFixed(2)} px/mm` : "uncalibrated"})`,
       "info",
       "analysis",
     );
+    for (const warningMsg of analysis.warnings ?? []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(`Completed bone-level worker analysis in ${seconds.toFixed(2)} s`, "info", "technical");
     progress.end(done);
     status(done);

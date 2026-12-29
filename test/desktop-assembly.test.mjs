@@ -97,12 +97,17 @@ test('a catalogue suite holds exactly the apps, landing page, handoffs and asset
   assert.equal(await readFile(join(destination, 'site/LICENSE'), 'utf8'), 'MIT License\n');
   assert.deepEqual(JSON.parse(await readFile(join(destination, 'site/analytics.json'))).apps.map(app => app.id).sort(), ids, 'the usage report covers only the suite\'s apps');
   assert.deepEqual(await readdir(join(destination, 'site/_runtime')), ['viewer']);
-  const landing = new JSDOM(await readFile(join(destination, 'site/index.html'), 'utf8')).window.document;
+  const landingHtml = await readFile(join(destination, 'site/index.html'), 'utf8');
+  assert.doesNotMatch(landingHtml, /neurodesk-ga4-measurement-id|G-4Z9774J59Y/i, 'offline desktop landing page carries no GA4 id');
+  const offlineAnalytics = await readFile(join(destination, 'site/analytics.js'), 'utf8');
+  assert.match(offlineAnalytics, /enabled:\s*false,\s*reason:\s*"offline"/, 'offline desktop stubs analytics.js');
+  const landing = new JSDOM(landingHtml).window.document;
   assert.equal(landing.title, 'Microscopy Webapps');
   assert.equal(landing.querySelector('#elsewhere-apps, #elsewhere'), null, 'an offline suite offers no other catalogue\'s apps');
   assert.deepEqual([...new Set([...landing.querySelectorAll('[data-app-card]')].map(card => card.dataset.appId))].sort(), ids);
   for (const id of ['elastix', 'zarro']) {
     const html = await readFile(join(destination, 'site', id, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /data-ga4-measurement-id|G-4Z9774J59Y/i, `${id} offline page carries no GA4 id`);
     const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
     const handoffs = payload.catalog.map(entry => entry.id);
     assert.ok(handoffs.includes('niimath') && handoffs.every(handoff => ids.includes(handoff)), `${id} hands off only to the suite's apps: ${handoffs}`);

@@ -339,3 +339,34 @@ test("formatNormStatus distinguishes Bite undocumented on measured spaces from N
   assert.equal(formatNormStatus("unavailable", null), "Not detected");
   assert.equal(formatNormStatus("missing", null), "Not detected");
 });
+
+test("swapped bilateral right/left condyle centers emit a laterality warning while normal placement does not", async () => {
+  const phantom = await generateTmjCbctPhantom();
+  const volume = await decodeNiftiVolume(phantom.niiGz);
+
+  const normal = analyzeTmjSpace(
+    volume,
+    readSettings({
+      side: "bilateral",
+      boneThreshold: 450,
+      rightCenterMm: phantom.groundTruth.rightCenterMm,
+      rightAngleDeg: phantom.groundTruth.rightAngleDeg,
+      leftCenterMm: phantom.groundTruth.leftCenterMm,
+      leftAngleDeg: phantom.groundTruth.leftAngleDeg,
+    }),
+  );
+  assert.equal(normal.warnings.some((w) => /Laterality warning/i.test(w)), false);
+
+  const swapped = analyzeTmjSpace(
+    volume,
+    readSettings({
+      side: "bilateral",
+      boneThreshold: 450,
+      rightCenterMm: phantom.groundTruth.leftCenterMm,
+      rightAngleDeg: phantom.groundTruth.rightAngleDeg,
+      leftCenterMm: phantom.groundTruth.rightCenterMm,
+      leftAngleDeg: phantom.groundTruth.leftAngleDeg,
+    }),
+  );
+  assert.equal(swapped.warnings.some((w) => /Laterality warning/i.test(w)), true);
+});

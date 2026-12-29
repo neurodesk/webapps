@@ -17,6 +17,10 @@ All processing runs in WebAssembly (and WebGPU or WebGL2 for MindGrab, when avai
 - **[NiiVue](https://niivue.com/)** renders the image.
 - **[dcm2niix](https://github.com/rordenlab/dcm2niix)** converts dropped DICOM folders to NIfTI.
 
+Scanner integrations offer only the four methods without a neck crop because
+the result must match the input grid. The web app, browser tools and command
+line still offer all eight methods.
+
 The core operation is a single niimath chain, e.g.:
 
 ```

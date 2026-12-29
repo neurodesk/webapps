@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
+import { selectExample } from "../../../test-utils/load-example.mjs";
 
 // The installed desktop app segments the bundled BLAST-CT head CT example on CPU
 // and verifies upstream biomedia-mira/blast-ct v2.1.0 (v2 multi-centre model, checkpoint 1) counts.
 export async function verifyOffline(page, { download }) {
-  await page.getByLabel("Input", { exact: true }).selectOption("scan-0-head-ct");
+  await selectExample(page, "scan-0-head-ct");
   await expect(page.locator("#runButton")).toBeEnabled({ timeout: 120000 });
   await page.locator("#advancedSettings").evaluate((section) => { section.open = true; });
   await page.locator("#backend").selectOption("wasm");

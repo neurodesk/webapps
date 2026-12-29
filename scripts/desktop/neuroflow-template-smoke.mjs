@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { inventoryFiles, fileHash, verifyBundle } from '../../packages/desktop/src/bundle.js';
 import { openDesktop } from '../../packages/desktop/neuroflow/runtime/stdio.mjs';
 import { parseWorkflow, serializeWorkflow } from '../../apps/pipeline-builder/src/model.js';
+import { disableAnalytics } from '../lib/disable-analytics.mjs';
 import { neuroflowBundleFiles } from '../lib/neuroflow-bundle.mjs';
 import { inspectScientificImage } from '../lib/scientific-output-checks.mjs';
 import { decodeNiftiBuffer, parseNiftiHeader } from '../../packages/components/src/file-io/NiftiUtils.js';
@@ -39,19 +40,7 @@ for (const id of ids) {
   contracts.push(JSON.parse(await readFile(join(root, 'apps', id, 'dist/automation.json'))));
 }
 await writeFile(join(bundle, 'site/index.html'), '<!doctype html><title>NeuroFlow scientific verification</title>');
-async function stripAnalytics(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) await stripAnalytics(path);
-    else if (entry.name.endsWith('.html')) {
-      const source = await readFile(path, 'utf8');
-      await writeFile(path, source.replace(/<script\b[^>]*src=["'][^"']*(?:cloudflareinsights|googletagmanager)[^"']*["'][^>]*>[\s\S]*?<\/script>/gi, ''));
-    } else if (entry.name === 'analytics.js') {
-      await writeFile(path, 'export function initAnalytics() { return { enabled: false }; }');
-    }
-  }
-}
-await stripAnalytics(join(bundle, 'site'));
+await disableAnalytics(join(bundle, 'site'), { reason: 'offline', requireAnalyticsFile: true });
 const sources = JSON.parse(await readFile(join(root, 'registry/offline-assets.sources.json')));
 const lock = JSON.parse(await readFile(join(root, 'registry/offline-assets.lock.json')));
 const built = new Map(Object.values(sources.apps).flat().filter(source => source.path).map(source => [source.url, source]));

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fetchBytesWithRetry } from '../../../packages/components/src/net/fetchWithRetry.js';
 
 const manifest = JSON.parse(await readFile(new URL('../web/models/manifest.json', import.meta.url)));
 const directory = join(process.env.TMPDIR || process.env.RUNNER_TEMP, 'calmar-report-options');
@@ -12,9 +13,7 @@ async function atlasBytes(entry) {
   let bytes = await readFile(path).catch(() => null);
   const digest = value => `sha256:${createHash('sha256').update(value).digest('hex')}`;
   if (!bytes || digest(bytes) !== entry.checksum) {
-    const response = await fetch(entry.sourceUrl);
-    expect(response.ok).toBe(true);
-    bytes = Buffer.from(await response.arrayBuffer());
+    bytes = Buffer.from(await fetchBytesWithRetry(entry.sourceUrl, {}, { retryTransient: true }));
     expect(digest(bytes)).toBe(entry.checksum);
     await writeFile(path, bytes);
   }

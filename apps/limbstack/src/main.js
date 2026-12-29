@@ -19,7 +19,7 @@ import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { createNiivueAdapter, registerAppAutomation, registerViewer } from "@neurodesk/webapp-components/automation";
 import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import {
-  WHOLEBODY_BONE_NAMES,
+  boneNames,
   buildEditableLabelColormap,
   buildRoiDisplayColormap,
   formatMetricsTable,
@@ -205,7 +205,7 @@ let busy = false;
 let editing = false; // an open mask edit holds the viewer and the results it was opened on
 let maskEditor = null;
 let editedBodyMaskBytes = null; // Uint8Array | null (manual MaskEditor body mask override)
-let editedLabels = null; // the last applied label edit: { bytes, labelSpaceId, engine, source }
+let editedLabels = null; // the last applied label edit: { bytes, labelSpaceId, engine, source, offeredLabels }
 let resultLabelSource = null; // what the labels of `lastResult` were made from, see labelSource()
 
 function setStatus(message, isError = false, channel = "analysis") {
@@ -217,7 +217,7 @@ function setStatus(message, isError = false, channel = "analysis") {
 function updateRunEnabled() {
   const locked = busy || editing;
   $("runButton").disabled = locked || !loadedFiles.length;
-  $("retrackButton").disabled = locked || !activeWorker;
+  $("retrackButton").disabled = locked || !activeWorker || !$("optTrack").checked;
   $("downloadAllButton").disabled = locked;
   $("openTractStudio").disabled = locked || Boolean(trackTransfer);
   $("imageInput").disabled = locked;
@@ -616,6 +616,7 @@ $("bodyMaskMode").addEventListener("change", () => {
 $("bodyMaskThreshold").addEventListener("change", () => {
   editedBodyMaskBytes = null;
 });
+$("optTrack").addEventListener("change", updateRunEnabled);
 
 const exampleControl = createExampleSelector({
   examples,
@@ -835,22 +836,32 @@ function renderReportTable(result) {
 
   const notes = [];
   for (const s of result.seams.fse ?? []) {
-    notes.push(`FSE ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}`);
+    const gap = s.gapSlices > 0 ? ` — WARNING: ${s.gapSlices} missing slice(s) (${(s.gapMm ?? 0).toFixed(1)} mm) gap` : "";
+    notes.push(`FSE ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}${gap}`);
   }
   for (const s of result.seams.dti ?? []) {
-    notes.push(`DTI ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, b0 gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}`);
+    const gap = s.gapSlices > 0 ? ` — WARNING: ${s.gapSlices} missing slice(s) (${(s.gapMm ?? 0).toFixed(1)} mm) gap` : "";
+    notes.push(`DTI ${s.upperLabel}–${s.lowerLabel}: ${s.overlapSlices} overlap slices, b0 gain ${s.gainFactor.toFixed(3)}${s.correlation !== null ? `, r=${s.correlation.toFixed(3)}` : ""}${gap}`);
+  }
+  for (const s of result.seams.ute ?? []) {
+    if (s.gapSlices > 0) {
+      notes.push(`UTE ${s.upperLabel}–${s.lowerLabel}: WARNING: ${s.gapSlices} missing slice(s) (${(s.gapMm ?? 0).toFixed(1)} mm) gap`);
+    }
   }
   $("seamNotes").textContent = notes.join(" · ");
 }
 
 function matchBaseFileForMask(maskArtifact, maskVol) {
   const baseArt = findMatchingBaseArtifact(maskArtifact);
-  if (artifactGridMatches(baseArt, maskArtifact)) {
+  // The editor refuses a base image whose grid differs from the mask's even by float32 rounding
+  if (artifactGridMatches(baseArt, maskArtifact) && baseArt.affine.every((v, i) => v === maskArtifact.affine[i])) {
     return new File([baseArt.bytes], baseArt.filename);
   }
   const baseVol = parseNiftiBuffer(baseArt.bytes);
+  const dims = baseVol.dims.slice(0, 3);
+  const firstVolume = baseVol.data.subarray(0, dims[0] * dims[1] * dims[2]); // the diffusion stacks are 4D
   const resampledBase = resampleVolumeToGrid(
-    baseVol,
+    { dims, affine: baseVol.affine, data: firstVolume },
     { dims: maskVol.dims.slice(0, 3), affine: maskVol.affine },
     { interpolation: "linear" },
   );
@@ -907,23 +918,42 @@ function prepareEditableLabels(labelArtifact) {
   for (const r of lastResult?.rois ?? []) {
     for (const v of r.labelValues) roiNameByVal.set(v, `${r.code} (${r.name})`);
   }
+  const carriedLabels = (lastResult?.provenance?.labelsEdited && editedLabels?.offeredLabels) || new Map();
 
+  const bones = boneNames(lastResult?.labelSpaceId);
   let nextId = 1;
+  const registerLabel = (orig, fallbackName) => {
+    let editId = origToEdit.get(orig);
+    if (editId !== undefined) return editId;
+    if (nextId > 254) {
+      throw new Error("Label map has more than 254 distinct labels and cannot be edited interactively.");
+    }
+    editId = nextId++;
+    origToEdit.set(orig, editId);
+    editToOrig.set(editId, orig);
+    editLabelNames[editId] = roiNameByVal.get(orig)
+      ?? fallbackName
+      ?? bones.get(orig)
+      ?? `Label ${orig}`;
+    return editId;
+  };
+
+  for (const [orig, { name }] of carriedLabels) registerLabel(orig, name);
+
   const remapped = new Uint8Array(segVol.data.length);
   for (let i = 0; i < segVol.data.length; i++) {
     const orig = Math.round(segVol.data[i]);
     if (orig <= 0) continue;
-    let editId = origToEdit.get(orig);
-    if (editId === undefined) {
-      if (nextId > 254) {
-        throw new Error("Label map has more than 254 distinct labels and cannot be edited interactively.");
-      }
-      editId = nextId++;
-      origToEdit.set(orig, editId);
-      editToOrig.set(editId, orig);
-      editLabelNames[editId] = roiNameByVal.get(orig) ?? WHOLEBODY_BONE_NAMES.get(orig) ?? `Label ${orig}`;
-    }
-    remapped[i] = editId;
+    remapped[i] = registerLabel(orig);
+  }
+
+  const editColormap = buildEditableLabelColormap(editToOrig, lastResult?.rois ?? [], editLabelNames, carriedLabels);
+  const offeredLabels = new Map();
+  for (const [editId, orig] of editToOrig) {
+    offeredLabels.set(orig, {
+      name: editLabelNames[editId],
+      color: [editColormap.R[editId], editColormap.G[editId], editColormap.B[editId]],
+    });
   }
 
   const editNifti = writeNiftiBuffer({
@@ -938,8 +968,9 @@ function prepareEditableLabels(labelArtifact) {
     baseFile: matchBaseFileForMask(labelArtifact, segVol),
     editFile: new File([editNifti], "editable_labels.nii.gz"),
     editLabelNames,
-    editColormap: buildEditableLabelColormap(editToOrig, lastResult?.rois ?? [], editLabelNames),
+    editColormap,
     editToOrig,
+    offeredLabels,
   };
 }
 
@@ -988,7 +1019,7 @@ const results = createResultList({
       await viewing;
       await viewerReady;
       if (!nv) throw new Error("The viewer is not available, so masks cannot be edited.");
-      const { baseFile, editFile, editLabelNames, editColormap, editToOrig } = isBodyMask
+      const { baseFile, editFile, editLabelNames, editColormap, editToOrig, offeredLabels } = isBodyMask
         ? prepareEditableBodyMask(entry.artifact)
         : prepareEditableLabels(entry.artifact);
 
@@ -1030,6 +1061,7 @@ const results = createResultList({
               labelSpaceId: lastResult.labelSpaceId,
               engine: lastResult.provenance.engines.segmentation,
               source: resultLabelSource,
+              offeredLabels,
             };
             void runRetrack(editedLabels.bytes);
           }
@@ -1207,10 +1239,30 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
       worker.postMessage(runMessage, transfer);
     });
 
+    if (!result.artifacts.length) {
+      throw new Error(result.warnings?.[0] || "No outputs were produced; check that all required series files are loaded.");
+    }
     resultLabelSource = source;
     applyRunResult(result);
-    progress.end("Processing complete");
-    setStatus(`Done · ${result.artifacts.length} output(s) ready${skipsLabelEdit ? " · label edits not used" : ""}`);
+    const modalityGaps = [result.seams?.fse, result.seams?.dti, result.seams?.ute]
+      .map((seams) => {
+        const gaps = (seams ?? []).filter((s) => s.gapSlices > 0);
+        if (!gaps.length) return null;
+        return {
+          slices: gaps.reduce((sum, s) => sum + s.gapSlices, 0),
+          mm: gaps.reduce((sum, s) => sum + (s.gapMm ?? 0), 0),
+        };
+      })
+      .filter(Boolean);
+    const maxGap = modalityGaps.reduce(
+      (best, cur) => (!best || cur.mm > best.mm || (cur.mm === best.mm && cur.slices > best.slices) ? cur : best),
+      null,
+    );
+    const gapSuffix = maxGap
+      ? ` · warning: gap of ${maxGap.slices} missing slice(s) (${maxGap.mm.toFixed(1)} mm) between stations`
+      : "";
+    progress.end(maxGap ? "Processing complete with warnings" : "Processing complete");
+    setStatus(`Done · ${result.artifacts.length} output(s) ready${skipsLabelEdit ? " · label edits not used" : ""}${gapSuffix}`);
     return {
       artifacts: result.artifacts.map((a) => ({
         role: a.role,
@@ -1240,20 +1292,21 @@ async function runPipeline(optionOverrides = {}, externalSignal = null) {
 
 async function runRetrack(editedLabelsBytes = null) {
   if (busy || !activeWorker) return;
+  const options = readUiOptions();
+  const tracking = options.runTractography;
   const controller = new AbortController();
   activeAbort = controller;
   busy = true;
   updateRunEnabled();
-  progress.begin("Re-running tractography…");
+  progress.begin(tracking ? "Re-running tractography…" : "Updating muscle metrics…");
   progress.setCancellable(true);
 
-  const options = readUiOptions();
   const worker = activeWorker;
   const kept = editedLabelsBytes ? " (your label edits are kept)" : "";
   try {
     const result = await new Promise((resolve, reject) => {
       const onAbort = () => {
-        const err = new Error("Tractography cancelled.");
+        const err = new Error(tracking ? "Tractography cancelled." : "Muscle metrics update cancelled.");
         err.name = "AbortError";
         reject(err);
       };
@@ -1272,7 +1325,7 @@ async function runRetrack(editedLabelsBytes = null) {
       };
       worker.onerror = (ev) => {
         controller.signal.removeEventListener("abort", onAbort);
-        reject(new Error(ev.message || "Tractography worker crashed."));
+        reject(new Error(ev.message || (tracking ? "Tractography worker crashed." : "Muscle metrics worker crashed.")));
       };
 
       const transfer = [];
@@ -1285,15 +1338,15 @@ async function runRetrack(editedLabelsBytes = null) {
       worker.postMessage(payload, transfer);
     });
     applyRunResult(result);
-    progress.end("Tractography updated");
-    setStatus(`Tractography updated · ${result.metrics.length} ROI(s)`);
+    progress.end(tracking ? "Tractography updated" : "Muscle metrics updated");
+    setStatus(`${tracking ? "Tractography" : "Muscle metrics"} updated · ${result.metrics.length} ROI(s)`);
   } catch (error) {
     terminatePipelineWorker(); // it may not have the label edit, so only a full run may follow
     if (error.name === "AbortError") {
-      progress.reset("Tractography cancelled");
-      setStatus(`Tractography cancelled${kept}`);
+      progress.reset(tracking ? "Tractography cancelled" : "Muscle metrics update cancelled");
+      setStatus(`${tracking ? "Tractography" : "Muscle metrics update"} cancelled${kept}`);
     } else {
-      progress.reset("Tractography failed");
+      progress.reset(tracking ? "Tractography failed" : "Muscle metrics update failed");
       setStatus(`${error.message}${kept}`, true);
     }
   } finally {

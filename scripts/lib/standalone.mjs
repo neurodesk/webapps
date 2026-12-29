@@ -81,11 +81,18 @@ export const SHELL_COMPONENTS = [
   'automation/files.js', 'file-io/NiftiUtils.js', 'file-io/hash.js', 'worker/fetchModel.js', 'worker/publisherExample.js', 'elements/example-order.js', 'net/fetchWithRetry.js', 'net/stallGuard.js',
 ];
 
-export async function stageStandaloneAssets(destination) {
+// Shell modules loaded only when an app declares `remote_compute: true`
+// (and therefore carries `computeServer` in `registry/standalone.json`).
+export const COMPUTE_SHELL_COMPONENTS = [
+  'ui/renderComputeServer.js',
+];
+
+export async function stageStandaloneAssets(destination, { remoteCompute = true } = {}) {
   await loadStandalone(await loadAppsRegistry());
   await cp(join(repoRoot, 'registry/standalone.json'), join(destination, 'standalone.json'));
   const components = join(destination, 'shell-adapters/components');
-  for (const name of SHELL_COMPONENTS) {
+  const modules = remoteCompute ? [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS] : SHELL_COMPONENTS;
+  for (const name of modules) {
     await mkdir(dirname(join(components, name)), { recursive: true });
     await cp(join(repoRoot, 'packages/components/src', name), join(components, name));
   }

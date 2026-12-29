@@ -31,6 +31,7 @@ use crate::tools::{self, Tool};
 
 mod hpc;
 mod pacs;
+pub(crate) mod unread;
 mod uploads;
 
 /// Maximum size of the `spec` part.
@@ -256,6 +257,9 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
                 "gpuOptional": tool.gpu_optional(),
                 "commands": tool.commands(),
             });
+            if let Some(warning) = state.config.startup_warning {
+                entry["startupWarning"] = json!(warning);
+            }
             if tool.uses_gpu() || tool.gpu_optional() {
                 entry["gpu"] = shown(state.config.gpu.info(tool.pinned_image()));
             }
@@ -267,6 +271,7 @@ async fn info(State(state): State<AppState>, request: Request) -> Result<Json<Va
     if let Some(object) = body.as_object_mut() {
         object.insert("simulated".to_string(), json!(state.store.simulated()));
         object.insert("runner".to_string(), json!(config.runner.id()));
+        object.insert("cpu".to_string(), json!(config.cpu));
         object.insert("gpu".to_string(), gpu);
         object.insert("tools".to_string(), Value::Array(tools));
         object.insert(
@@ -502,7 +507,42 @@ async fn job_events(
                     }
                     yield Ok(sse_event(&event));
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if let Some((catch_up, fresh)) = state.store.resync(&id) {
+                        receiver = fresh;
+                        for event in catch_up {
+                            if matches!(event, Event::Done(_)) {
+                                finished = true;
+                            }
+                            yield Ok(sse_event(&event));
+                        }
+                    } else {
+                        // The job finished and was deleted before resync; drain
+                        // the old receiver without replaying buffered logs until
+                        // `done` or the channel closes.
+                        loop {
+                            match receiver.recv().await {
+                                Ok(Event::Log { .. }) => continue,
+                                Ok(event) => {
+                                    if matches!(event, Event::Done(_)) {
+                                        finished = true;
+                                    }
+                                    yield Ok(sse_event(&event));
+                                    if finished {
+                                        break;
+                                    }
+                                }
+                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                    continue
+                                }
+                                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                                    finished = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
@@ -687,4 +727,315 @@ pub(crate) fn hex_digest(digest: ring::digest::Digest) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{RunnerKind, ServeConfig};
+    use crate::jobs::{StoreOptions, SubmissionIdentity};
+    use crate::profiles::Profiles;
+    use crate::runner::{RunContext, RunFuture, RunOutcome, RunRequest, Runner, RunnerEvent};
+    use crate::tools::{JobInputs, ValidatedJob};
+    use axum::body::Body;
+    use axum::http::header::AUTHORIZATION;
+    use futures_util::StreamExt;
+    use tokio::sync::Notify;
+    use tower::ServiceExt;
+
+    struct BurstRunner {
+        started: Arc<Notify>,
+        flood: Arc<Notify>,
+        flooded: Arc<Notify>,
+        finish: Arc<Notify>,
+    }
+
+    impl Runner for BurstRunner {
+        fn kind(&self) -> RunnerKind {
+            RunnerKind::Simulate
+        }
+
+        fn paths(&self, _dir: &std::path::Path) -> crate::tools::ToolPaths {
+            crate::tools::ToolPaths::container()
+        }
+
+        fn run(&self, _request: RunRequest, context: RunContext) -> RunFuture {
+            let started = Arc::clone(&self.started);
+            let flood = Arc::clone(&self.flood);
+            let flooded = Arc::clone(&self.flooded);
+            let finish = Arc::clone(&self.finish);
+            Box::pin(async move {
+                context
+                    .status
+                    .report(RunnerEvent::Running { state: None })?;
+                started.notify_one();
+                flood.notified().await;
+                for index in 0..4_200 {
+                    let _ = context.lines.send(format!(
+                        "000/010 sec {}~~(,_, \"> line {index}",
+                        ".".repeat(index % 60)
+                    ));
+                }
+                let _ = context
+                    .lines
+                    .send("2026-09-21 10:00:03 [INFO] Registration starts ...".to_string());
+                flooded.notify_one();
+                finish.notified().await;
+                Ok(if context.cancel.is_cancelled() {
+                    RunOutcome::Cancelled
+                } else {
+                    RunOutcome::Failed {
+                        code: "tool-failed",
+                        message: "done".into(),
+                    }
+                })
+            })
+        }
+    }
+
+    async fn read_sse_event(
+        stream: &mut (impl Stream<Item = Result<axum::body::Bytes, axum::Error>> + Unpin),
+        buffer: &mut String,
+    ) -> Option<(String, Value)> {
+        loop {
+            if let Some(end) = buffer.find("\n\n") {
+                let block = buffer[..end].to_string();
+                buffer.drain(..end + 2);
+                let mut name = String::new();
+                let mut data = String::new();
+                for line in block.lines() {
+                    if let Some(value) = line.strip_prefix("event:") {
+                        name = value.trim().to_string();
+                    } else if let Some(value) = line.strip_prefix("data:") {
+                        data.push_str(value.trim_start());
+                    }
+                }
+                if !name.is_empty() {
+                    return Some((name, serde_json::from_str(&data).unwrap_or(Value::Null)));
+                }
+                continue;
+            }
+            let chunk = stream.next().await?.ok()?;
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+
+    struct LagHarness {
+        _dir: tempfile::TempDir,
+        store: Arc<JobStore>,
+        flood: Arc<Notify>,
+        flooded: Arc<Notify>,
+        finish: Arc<Notify>,
+        body: axum::body::BodyDataStream,
+        buffer: String,
+    }
+
+    async fn start_lag_harness(job_id: &str) -> LagHarness {
+        let dir = tempfile::tempdir().unwrap();
+        let job_dir = dir.path().join("jobs").join(job_id);
+        std::fs::create_dir_all(job_dir.join("out")).unwrap();
+        let started = Arc::new(Notify::new());
+        let flood = Arc::new(Notify::new());
+        let flooded = Arc::new(Notify::new());
+        let finish = Arc::new(Notify::new());
+        let runner = Arc::new(BurstRunner {
+            started: Arc::clone(&started),
+            flood: Arc::clone(&flood),
+            flooded: Arc::clone(&flooded),
+            finish: Arc::clone(&finish),
+        });
+        let tools = crate::tools::registry();
+        let store = JobStore::new(
+            runner,
+            tools.clone(),
+            StoreOptions {
+                simulated: true,
+                cpu: false,
+                gpu: Arc::default(),
+                retain: Duration::from_secs(3600),
+                parallel: 1,
+                data_dir: dir.path().to_path_buf(),
+                max_download_bytes: 1024,
+                profiles: Profiles::local(),
+            },
+        );
+        store.start(Duration::from_secs(60));
+        let config = Arc::new(ServeConfig::simulated(dir.path().to_path_buf(), "tok"));
+        let app = crate::server::app(config, Arc::clone(&store), tools.clone()).unwrap();
+        let pair_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/pair")
+            .header(CONTENT_TYPE, "application/json")
+            .header("host", "127.0.0.1:8765")
+            .body(Body::from(r#"{"code":"tok"}"#))
+            .unwrap();
+        let pair_res = app.clone().oneshot(pair_req).await.unwrap();
+        let pair_bytes = axum::body::to_bytes(pair_res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let pair_json: Value = serde_json::from_slice(&pair_bytes).unwrap();
+        let token = pair_json["token"].as_str().unwrap().to_string();
+        let owner = pair_json["clientId"].as_str().unwrap().to_string();
+
+        store
+            .submit(
+                SubmissionIdentity {
+                    owner,
+                    key: format!("key-{job_id}"),
+                    fingerprint: format!("fp-{job_id}"),
+                },
+                job_id.to_string(),
+                tools[0].clone(),
+                ValidatedJob {
+                    tool: "nesvor".into(),
+                    command: "reconstruct".into(),
+                    inputs: JobInputs::Nesvor { stacks: vec![] },
+                    options: serde_json::Map::new(),
+                    warnings: vec![],
+                },
+                job_dir,
+            )
+            .unwrap();
+        started.notified().await;
+
+        let req = Request::builder()
+            .method("GET")
+            .uri(format!("/api/v1/jobs/{job_id}/events"))
+            .header("host", "127.0.0.1:8765")
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let mut body = res.into_body().into_data_stream();
+        let mut buffer = String::new();
+        let (first_name, first_data) = read_sse_event(&mut body, &mut buffer).await.unwrap();
+        assert_eq!(first_name, "status");
+        assert_eq!(first_data["status"], "running");
+        LagHarness {
+            _dir: dir,
+            store,
+            flood,
+            flooded,
+            finish,
+            body,
+            buffer,
+        }
+    }
+
+    async fn wait_until(mut condition: impl FnMut() -> bool) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while tokio::time::Instant::now() < deadline {
+            if condition() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn lagging_sse_subscriber_resyncs_to_current_status_and_done_without_stale_backlog() {
+        let mut h = start_lag_harness("job1").await;
+        h.store.cancel("job1").unwrap();
+        h.flood.notify_one();
+        h.flooded.notified().await;
+        wait_until(|| h.store.view("job1").unwrap().stage.as_deref() == Some("Motion correction"))
+            .await;
+        assert_eq!(
+            h.store.view("job1").unwrap().stage.as_deref(),
+            Some("Motion correction")
+        );
+
+        let mut seen_cancelling = false;
+        let mut seen_progress = false;
+        let mut logs_after_lag = 0usize;
+        for _ in 0..10 {
+            let Some((name, data)) = read_sse_event(&mut h.body, &mut h.buffer).await else {
+                break;
+            };
+            if name == "status" && data["status"] == "cancelling" {
+                seen_cancelling = true;
+            } else if name == "progress" && data["stage"] == "Motion correction" {
+                seen_progress = true;
+            } else if name == "log" {
+                logs_after_lag += 1;
+            }
+            if seen_cancelling && seen_progress {
+                break;
+            }
+        }
+        assert!(
+            seen_cancelling,
+            "lagging SSE subscriber missed cancelling status (saw {logs_after_lag} stale logs)"
+        );
+        assert!(
+            seen_progress,
+            "lagging SSE subscriber missed latest progress (saw {logs_after_lag} stale logs)"
+        );
+
+        h.finish.notify_one();
+        let mut done_status = None;
+        while let Some((name, data)) = read_sse_event(&mut h.body, &mut h.buffer).await {
+            if name == "done" {
+                done_status = data["status"].as_str().map(str::to_string);
+                break;
+            }
+        }
+        assert_eq!(done_status.as_deref(), Some("cancelled"));
+        h.store.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn lagging_sse_subscriber_receives_done_immediately_when_job_already_finished() {
+        let mut h = start_lag_harness("job2").await;
+        h.flood.notify_one();
+        h.flooded.notified().await;
+        h.finish.notify_one();
+        wait_until(|| h.store.view("job2").unwrap().status.is_finished()).await;
+        assert!(h.store.view("job2").unwrap().status.is_finished());
+
+        let mut events = Vec::new();
+        while let Some(event) = read_sse_event(&mut h.body, &mut h.buffer).await {
+            events.push(event);
+            if events.len() > 20 {
+                break;
+            }
+        }
+        assert!(
+            events.len() <= 4,
+            "expected immediate resync + done after lag, got {} events",
+            events.len()
+        );
+        assert_eq!(events.last().map(|(n, _)| n.as_str()), Some("done"));
+        h.store.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn lagging_sse_subscriber_still_receives_done_without_old_logs_if_job_was_deleted() {
+        let mut h = start_lag_harness("job3").await;
+        h.flood.notify_one();
+        h.flooded.notified().await;
+        h.finish.notify_one();
+        wait_until(|| h.store.view("job3").unwrap().status.is_finished()).await;
+        h.store.delete("job3").await.unwrap();
+        assert!(h.store.view("job3").is_none());
+
+        let mut events = Vec::new();
+        while let Some(event) = read_sse_event(&mut h.body, &mut h.buffer).await {
+            events.push(event);
+            if events.len() > 20 {
+                break;
+            }
+        }
+        assert!(
+            !events.iter().any(|(name, _)| name == "log"),
+            "deleted-job lag drain must skip old logs"
+        );
+        assert_eq!(
+            events.last().map(|(name, _)| name.as_str()),
+            Some("done"),
+            "deleted-job lag drain must still deliver done (got {events:?})"
+        );
+        h.store.shutdown().await;
+    }
 }

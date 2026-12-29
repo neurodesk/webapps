@@ -280,6 +280,9 @@ function orderStatistic(filtered, k) {
 
 // detection.spot_detection._get_candidate_thresholds with NumPy 1.21's linear
 // percentile (below * (1 - w) + above * w), truncated by int().
+// For float images whose LoG response is below 1 (e.g. float32 scaled to 0-1),
+// truncating to 0 would collapse every candidate threshold to 0, so span
+// [0, percentile] with 1000 linearly spaced candidates (comparable to a uint16 range).
 export function candidateThresholds(filtered) {
   const n = filtered.data.length;
   const index = (99.9999 / 100) * (n - 1);
@@ -287,6 +290,12 @@ export function candidateThresholds(filtered) {
   const above = Math.min(below + 1, n - 1);
   const weight = index - below;
   const percentile = orderStatistic(filtered, below) * (1 - weight) + orderStatistic(filtered, above) * weight;
+  const isFloat = filtered.dtype === "float32" || filtered.dtype === "float64";
+  if (isFloat && percentile > 0 && percentile < 1) {
+    const count = 1000;
+    const step = percentile / (count - 1);
+    return Float64Array.from({ length: count }, (_, i) => (i === count - 1 ? percentile : i * step));
+  }
   const end = Math.trunc(percentile);
   if (end < 100) {
     const step = end / 99;

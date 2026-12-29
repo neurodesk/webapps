@@ -20,7 +20,8 @@ const UNSAFE = /[\\/:*?"<>|]+/g;
  * @param {string} [options.filename] e.g. 'lh.pial' or 'sub-01_hemi-L_pial.surf.gii'
  * @returns {'lh'|'rh'|''} empty when the hemisphere cannot be determined
  */
-export function hemispherePrefix({ anatomicalStructure = '', filename = '' } = {}) {
+export function hemispherePrefix({ hemisphere = '', anatomicalStructure = '', filename = '' } = {}) {
+  if (hemisphere === 'lh' || hemisphere === 'rh') return hemisphere;
   const structure = String(anatomicalStructure).toUpperCase();
   if (structure.includes('LEFT')) return 'lh';
   if (structure.includes('RIGHT')) return 'rh';

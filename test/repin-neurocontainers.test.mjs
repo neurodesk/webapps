@@ -111,7 +111,7 @@ globalThis.fetch = async (url) => {
 test('the CLI reports shared compute-server pins without changing them and still repairs eligible containers', async () => {
   for (const missingStatus of [404, 403]) {
     const { registry, standalone, summary, updated, updatedStandalone, body, next } = await runCli(
-      ['nesvor', 'relion', 'spinalcordtoolbox', 'synthseg'],
+      ['nesvor', 'relion', 'spinalcordtoolbox', 'histo2mri', 'synthseg'],
       { digest: release.digest },
       {
         missingStatus,
@@ -121,8 +121,8 @@ test('the CLI reports shared compute-server pins without changing them and still
       },
     );
     assert.deepEqual(summary.repinned, ['synthseg'], `HTTP ${missingStatus}`);
-    assert.deepEqual(summary.unresolved.map(({ key }) => key), ['nesvor', 'relion', 'spinalcordtoolbox'], `HTTP ${missingStatus}`);
-    for (const key of ['nesvor', 'relion', 'spinalcordtoolbox']) {
+    assert.deepEqual(summary.unresolved.map(({ key }) => key), ['nesvor', 'relion', 'spinalcordtoolbox', 'histo2mri'], `HTTP ${missingStatus}`);
+    for (const key of ['nesvor', 'relion', 'spinalcordtoolbox', 'histo2mri']) {
       assert.match(summary.unresolved.find((item) => item.key === key).reason, /coordinated update/);
       assert.deepEqual(updated.containers[key], registry.containers[key]);
       assert.match(body, new RegExp(`- ${key} .*coordinated update`));

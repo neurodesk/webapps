@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+import { existsSync, realpathSync } from 'node:fs';
 import { cp, mkdir, readFile, writeFile, stat, readdir, chmod } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve, relative } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -76,8 +77,8 @@ This archive contains the compute server and the web page${cryoEm ? 's of NeSVoR
 | --- | --- | --- |
 | NeSVoR | Required, or start the server with \`--cpu\`, which takes an estimated day or longer per job with the default settings | \`${images.nesvor}\` |
 | Spinal Cord Toolbox | Not needed | \`${images.spinalcordtoolbox}\` |
-| Histology to MRI | Optional, with driver 580 or newer; otherwise it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
-${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
+| Histology to MRI | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise it runs on the CPU, much more slowly | \`${images.histo2mri}\` |
+${cryoEm ? '\nCryo-EM runs on a Slurm cluster with Apptainer instead of Docker. Run `./neurodesk-compute cryo-em` on the cluster (add `--allow-origin https://microscopyapps.sciget.org` to connect from the hosted page through an SSH tunnel) and follow "Quick start" in README.md; the steps below do not apply to it.\n' : ''}
 ## Set up
 
 1. Install Docker using your site's supported procedure. To use a GPU, also install the NVIDIA driver and the NVIDIA Container Toolkit.
@@ -168,7 +169,7 @@ export async function packageComputeServer({ binary, frontend, cryoEmFrontend, o
   return metadata;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const option = name => process.argv[process.argv.indexOf(name) + 1];
   for (const name of ['--binary', '--frontend', '--out', '--version']) if (!process.argv.includes(name)) throw new Error(`Missing ${name}`);
   if (process.platform === 'win32') console.warn('Windows does not store execute permissions in the archive. Package a release on Linux.');

@@ -5,15 +5,56 @@
 //! by `APPTAINER_BIND`, `APPTAINER_MOUNT` and `SINGULARITY_BIND` in the
 //! submitting environment, and the server's data directory, stay invisible.
 
+use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::checks::slurm;
-use super::commands::{JobState, Slurm};
-use super::config::script_safe_path;
+use super::commands::{JobState, SbatchError, Slurm};
+use super::config::{script_safe_path, Scratch};
 use super::script::{self, quote, Script, Step};
 use super::{check_dir, job_name, SlurmSettings};
+use crate::examples;
 use crate::roots::DataRoot;
+use crate::runner::apptainer::{starts_unpacking, SETUID_MOUNT_ERROR, UNPACK_SPACE_FACTOR};
+
+/// Which CLI command started the probe, used to tailor recovery hints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `neurodesk-compute check-slurm` against an existing `slurm.json`.
+    CheckSlurm,
+    /// `neurodesk-compute cryo-em` quick start, which creates `slurm.json`.
+    CryoEm,
+}
+
+/// Minimum free space in node scratch (1 GiB) kept while a probe unpacks a SIF.
+const MIN_UNPACK_FLOOR_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// Free-space floor in KiB below which a probe stops unpacking a SIF:
+/// one quarter of the image size, at least 1 GiB.
+pub(super) fn unpack_floor_kib(image_bytes: u64) -> u64 {
+    (image_bytes / 4).max(MIN_UNPACK_FLOOR_BYTES).div_ceil(1024)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LowSpace {
+    avail_kib: u64,
+    dir: String,
+}
+
+fn parse_low_space(log: &str) -> Option<LowSpace> {
+    log.lines().find_map(|line| {
+        let rest = line.strip_prefix("NEURODESK_PROBE_LOW_SPACE ")?;
+        let (head, dir) = rest.split_once(" dir=")?;
+        let (avail, floor) = head.split_once(' ')?;
+        let avail_kib = avail.strip_prefix("avail_kib=")?.parse().ok()?;
+        let _floor_kib: u64 = floor.strip_prefix("floor_kib=")?.parse().ok()?;
+        Some(LowSpace {
+            avail_kib,
+            dir: dir.trim().to_string(),
+        })
+    })
+}
 
 /// Variables a site module could use to add mounts; the probe sets them.
 pub const BIND_VARIABLES: &[&str] = &["APPTAINER_BIND", "APPTAINER_MOUNT", "SINGULARITY_BIND"];
@@ -22,6 +63,7 @@ pub const BIND_VARIABLES: &[&str] = &["APPTAINER_BIND", "APPTAINER_MOUNT", "SING
 #[derive(Debug)]
 pub struct Report {
     lines: Vec<(bool, String)>,
+    notes: String,
     /// The probe's directory, kept when a check failed.
     kept: Option<std::path::PathBuf>,
 }
@@ -39,6 +81,7 @@ impl Report {
             .iter()
             .map(|(ok, line)| format!("[{}] {line}\n", if *ok { "pass" } else { "FAIL" }))
             .collect();
+        text.push_str(&self.notes);
         if let Some(kept) = &self.kept {
             text.push_str(&format!(
                 "probe output kept in {} (run.out, run.err, job.sbatch)\n",
@@ -63,7 +106,7 @@ fn expected(roots: &[DataRoot], gpus: u32) -> Vec<String> {
 /// The shell program the probe runs inside the container.
 pub fn program(roots: &[DataRoot], canary: &Path, data_dir: &Path, gpus: u32) -> String {
     let mut text = String::from(
-        "check() { label=$1; shift; if \"$@\" >/dev/null 2>&1; then echo \"PROBE $label pass\"; else echo \"PROBE $label fail\"; fi; }\n",
+        "check() { label=$1; shift; if \"$@\" >/dev/null; then echo \"PROBE $label pass\"; else echo \"PROBE $label fail\"; fi; }\n",
     );
     text.push_str("echo 'PROBE image pass'\n");
     for root in roots {
@@ -104,6 +147,7 @@ pub async fn check(
     roots: &[DataRoot],
     profile: &str,
     timeout: Duration,
+    source: Source,
 ) -> Result<Report, String> {
     let config = &settings.config;
     let profile = config
@@ -130,18 +174,27 @@ pub async fn check(
         ],
         ranks: None,
     }];
-    let text = script::render(&Script {
-        name: &name,
-        job_dir: &job_dir,
-        project_dir: &project_dir,
-        roots,
-        profile,
-        gpu: profile.gpus > 0,
-        apptainer: &config.apptainer,
-        image: &config.image,
-        scratch: &config.scratch,
-        steps: &steps,
-    });
+    let image_bytes = std::fs::metadata(&config.image)
+        .ok()
+        .map(|meta| meta.len())
+        .filter(|&len| len > 0);
+    let floor_kib = unpack_floor_kib(image_bytes.unwrap_or(0));
+    let text = script::render_probe(
+        &Script {
+            name: &name,
+            job_dir: &job_dir,
+            project_dir: &project_dir,
+            roots,
+            profile,
+            userns: config.userns,
+            gpu: profile.gpus > 0,
+            apptainer: &config.apptainer,
+            image: &config.image,
+            scratch: &config.scratch,
+            steps: &steps,
+        },
+        floor_kib,
+    );
     let script_path = job_dir.join("job.sbatch");
     std::fs::write(&script_path, text).map_err(io)?;
     let slurm = slurm(settings);
@@ -150,10 +203,22 @@ pub async fn check(
         .iter()
         .map(|name| (*name, canary_text.as_str()))
         .collect();
+    let config_ref = settings
+        .config_path
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "slurm.json".to_string());
     let slurm_id = slurm
-        .sbatch(&script_path, &job_dir, &env)
+        .sbatch(&script_path, &name, &job_dir, &env)
         .await
-        .map_err(|error| format!("sbatch refused the probe: {error:?}"))?;
+        .map_err(|error| match error {
+            SbatchError::Rejected(message) => {
+                format!("sbatch refused the probe: {message}; edit {config_ref} to fix the profile")
+            }
+            SbatchError::Unknown(message) => {
+                format!("unclear whether Slurm accepted the probe ({name}): {message}")
+            }
+        })?;
     let ended = wait(&slurm, &slurm_id, timeout, settings.timings.poll).await;
     let mut lines = Vec::new();
     match &ended {
@@ -187,7 +252,87 @@ pub async fn check(
             None => (false, format!("{check}: no result")),
         });
     }
-    let mut report = Report { lines, kept: None };
+    let mut report = Report {
+        lines,
+        kept: None,
+        notes: String::new(),
+    };
+    // Keep the check bounded even when unsquashfs logs thousands of errors.
+    // Do not echo arbitrary node output to the terminal.
+    if let Ok(stderr) = std::fs::File::open(job_dir.join("run.err")) {
+        let mut bytes = Vec::new();
+        let _ = stderr.take(1024 * 1024).read_to_end(&mut bytes);
+        let log = String::from_utf8_lossy(&bytes);
+        let cancelled = ended
+            .as_ref()
+            .is_some_and(|state| state.state == "CANCELLED");
+        let low_space = (!report.passed()).then(|| parse_low_space(&log)).flatten();
+        let unpacking = log.lines().any(starts_unpacking);
+        let tmpdir_way = matches!(&config.scratch, Scratch::Variable(name) if name == "TMPDIR")
+            .then_some(", or start with TMPDIR pointing to a folder with more space (when Slurm forwards TMPDIR to jobs)")
+            .unwrap_or("");
+        let ways_out = format!(
+            "Put squashfuse_ll or squashfuse on PATH before starting (Apptainer can mount the image directly when available), set \"scratch\" in {config_ref} to a folder with more space{tmpdir_way}."
+        );
+        if let Some(low) = &low_space {
+            let dir = if low.dir.is_empty() {
+                match &config.scratch {
+                    Scratch::Path(path) => path.display().to_string(),
+                    Scratch::Variable(name) => format!("${name}"),
+                }
+            } else {
+                low.dir.clone()
+            };
+            let avail = examples::size(low.avail_kib.saturating_mul(1024));
+            let allow_space = match image_bytes {
+                Some(bytes) => {
+                    let need = examples::size(bytes.saturating_mul(UNPACK_SPACE_FACTOR));
+                    format!(
+                        "Allow roughly {UNPACK_SPACE_FACTOR}x the image size ({need}) per concurrent job."
+                    )
+                }
+                None => format!(
+                    "Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job."
+                ),
+            };
+            report.notes.push_str(&format!(
+                "hint: Stopped the probe while unpacking the image because only {avail} was left in {dir}. {allow_space} {ways_out}\n"
+            ));
+        } else if !report.passed() && cancelled && unpacking {
+            report.notes.push_str(&format!(
+                "hint: If you did not cancel the probe yourself, temporary storage may have run low. {ways_out}\n"
+            ));
+        } else if unpacking {
+            let scratch = match &config.scratch {
+                Scratch::Path(path) => path.display().to_string(),
+                Scratch::Variable(name) => format!("${name}"),
+            };
+            report.notes.push_str(&format!(
+                "[warn] Apptainer started unpacking the SIF into a temporary sandbox in {scratch}. Each launch can be slow. Allow roughly {UNPACK_SPACE_FACTOR}x the image size per concurrent job or ask the site to enable direct SIF mounts.\n"
+            ));
+        }
+        if !report.passed() && log.contains(SETUID_MOUNT_ERROR) {
+            let fix = match source {
+                Source::CryoEm => format!(
+                    "Add \"userns\": true to {config_ref} to pass --userns to jobs, or rename {config_ref} and restart cryo-em with APPTAINER_USERNS=1 (read only when writing a new file)."
+                ),
+                Source::CheckSlurm => format!(
+                    "Add \"userns\": true to {config_ref} so batch jobs pass --userns to Apptainer."
+                ),
+            };
+            report.notes.push_str(&format!(
+                "hint: Setuid Apptainer refused to mount the SIF image (\"{SETUID_MOUNT_ERROR}\"). {fix} With --userns, Apptainer can mount the image directly when squashfuse_ll or squashfuse is available (for example on PATH or in Apptainer's libexec or system bin directory); otherwise it unpacks into scratch.\n"
+            ));
+        }
+        if !report.passed()
+            && low_space.is_none()
+            && log.to_ascii_lowercase().contains("no space left on device")
+        {
+            report.notes.push_str(&format!(
+                "hint: The probe reported no space left on device. Check free space and quotas in node scratch and the data directory. You can change scratch in {config_ref}.\n"
+            ));
+        }
+    }
     let _ = std::fs::remove_dir_all(&canary);
     if report.passed() {
         let _ = std::fs::remove_dir_all(&project_dir);

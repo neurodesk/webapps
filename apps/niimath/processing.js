@@ -1,3 +1,24 @@
+export const STAGED_INPUT_NAME = 'input.nii';
+
+export function createStagedInputFile(buffer) {
+  return new File([buffer], STAGED_INPUT_NAME);
+}
+
+export function formatNiimathError(error, spec) {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (spec?.outName) {
+    const escaped = spec.outName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const mentionsStagedOutput = new RegExp(`(?:^|[\\s'"])${escaped}(?:$|[\\s'":,])`).test(message);
+    if (mentionsStagedOutput) {
+      const lastOp = [...(spec.commands ?? [])].reverse().find((token) => /^-[A-Za-z]/.test(token));
+      return lastOp
+        ? `Command '${lastOp}' is missing an operand.`
+        : 'Command is missing an operand.';
+    }
+  }
+  return message;
+}
+
 export function extractBitmapFilename(commands) {
   const bitmapIndex = commands.indexOf('-bitmap');
   if (bitmapIndex === -1) return 'bitmap.png';
@@ -61,7 +82,9 @@ export function clearProcessedViewerState(nv, { keepBaseVolume = false } = {}) {
 }
 
 export function ensureSourceVolumeForProcessing(nv, uneditedImage, previousOutput) {
-  const needsRestore = (nv.volumes?.length ?? 0) === 0 || previousOutput?.kind === 'bitmap';
+  const needsRestore = (nv.volumes?.length ?? 0) === 0
+    || previousOutput?.kind === 'bitmap'
+    || (Boolean(uneditedImage) && nv.volumes?.[0] !== uneditedImage);
   if (needsRestore && uneditedImage) {
     clearProcessedViewerState(nv, { keepBaseVolume: false });
     nv.addVolume(uneditedImage);

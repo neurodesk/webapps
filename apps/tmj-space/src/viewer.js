@@ -2,6 +2,7 @@
 // and frozen-snapshot multi-panel PNG exporter.
 import {
   add3,
+  deriveOrthoOrientationLabels,
   extractOrthoSlice,
   sampleVolumeWorld,
   scale3,
@@ -147,11 +148,12 @@ function drawAxialOverlay(ctx, volume, transform, panelRect, {
   drawSide("right", rightCenterMm, rightAngleDeg);
   drawSide("left", leftCenterMm, leftAngleDeg);
 
-  // Orientation markers
-  drawOrientationBadge(ctx, "A", panelRect.x + panelRect.w * 0.5, panelRect.y + 28, palette);
-  drawOrientationBadge(ctx, "P", panelRect.x + panelRect.w * 0.5, panelRect.y + panelRect.h - 10, palette);
-  drawOrientationBadge(ctx, "L", panelRect.x + 12, panelRect.y + panelRect.h * 0.5, palette);
-  drawOrientationBadge(ctx, "R", panelRect.x + panelRect.w - 12, panelRect.y + panelRect.h * 0.5, palette);
+  // Orientation markers derived from the RAS+ affine
+  const orient = deriveOrthoOrientationLabels(volume.affine, "axial");
+  drawOrientationBadge(ctx, orient.top, panelRect.x + panelRect.w * 0.5, panelRect.y + 28, palette);
+  drawOrientationBadge(ctx, orient.bottom, panelRect.x + panelRect.w * 0.5, panelRect.y + panelRect.h - 10, palette);
+  drawOrientationBadge(ctx, orient.left, panelRect.x + 12, panelRect.y + panelRect.h * 0.5, palette);
+  drawOrientationBadge(ctx, orient.right, panelRect.x + panelRect.w - 12, panelRect.y + panelRect.h * 0.5, palette);
 }
 
 function drawObliqueSpaceOverlay(ctx, slice, transform, panelRect, {

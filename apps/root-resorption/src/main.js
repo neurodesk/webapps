@@ -25,10 +25,10 @@ import {
 } from '@neurodesk/dental-core';
 import {
   APP,
+  createResorptionSession,
   isVerifiedRootResorptionPair,
   POINT_ROLES,
   TOOTH_IDS,
-  validateT1MmPerPx,
   VERIFIED_PHANTOM,
 } from './config.js';
 import {
@@ -64,7 +64,7 @@ const toolbar = createViewerToolbar({
   screenshot: false,
 });
 toolbar.addEventListener('nd-view-change', ({ detail }) => {
-  if (detail.value === 'report' && !lastRun) return toolbar.setActive(viewMode);
+  if (detail.value === 'report' && !session.lastRun) return toolbar.setActive(viewMode);
   viewMode = detail.value;
   updateViewMode();
 });
@@ -82,7 +82,7 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 const results = createResultList({
   element: $('resultList'),
   onView: (stage) => {
-    if (!lastRun) return;
+    if (!session.lastRun) return;
     viewMode = stage === 'snapshot' ? 'compare' : 'report';
     toolbar.setActive(viewMode);
     updateViewMode();
@@ -93,10 +93,20 @@ const results = createResultList({
 let t1State = null;
 let t2State = null;
 const loadRevision = { t1: 0, t2: 0 };
-let t1Landmarks = {};
-let t2Landmarks = {};
-let lastRun = null;
 let panelTransforms = { t1: null, t2: null };
+
+const session = createResorptionSession({
+  onClearResults: () => {
+    results.render({});
+    $('outputSection').open = false;
+    $('reportView').replaceChildren();
+    if (viewMode === 'report') {
+      viewMode = 'compare';
+      toolbar.setActive(viewMode);
+      updateViewMode();
+    }
+  },
+});
 
 function status(message, error = false) {
   $('statusText').textContent = message;
@@ -111,8 +121,8 @@ function populateToothSelect() {
   for (const id of TOOTH_IDS) {
     const opt = document.createElement('option');
     opt.value = id;
-    const c1 = Object.keys(t1Landmarks[id] || {}).length;
-    const c2 = Object.keys(t2Landmarks[id] || {}).length;
+    const c1 = Object.keys(session.t1Landmarks[id] || {}).length;
+    const c2 = Object.keys(session.t2Landmarks[id] || {}).length;
     opt.textContent = `Tooth ${id} (T1:${c1}/3 · T2:${c2}/3)`;
     sel.append(opt);
   }
@@ -228,16 +238,19 @@ function renderCompareCanvas() {
     }
   };
 
-  drawPanel('t1', t1State, t1Landmarks, 0, halfW, 'Baseline (T1)');
-  drawPanel('t2', t2State, t2Landmarks, halfW, w - halfW, 'Follow-up (T2)');
+  drawPanel('t1', t1State, session.t1Landmarks, 0, halfW, 'Baseline (T1)');
+  drawPanel('t2', t2State, session.t2Landmarks, halfW, w - halfW, 'Follow-up (T2)');
 }
 
 function updateViewMode() {
   $('canvas').hidden = viewMode !== 'compare';
   $('reportView').hidden = viewMode !== 'report';
   if (viewMode === 'compare') renderCompareCanvas();
-  if (viewMode === 'report' && lastRun) renderRootResorptionReport($('reportView'), lastRun.result);
+  if (viewMode === 'report' && session.lastRun) renderRootResorptionReport($('reportView'), session.lastRun.result);
 }
+
+$('t1MmPerPx').addEventListener('input', () => session.handleScaleChange());
+$('t1MmPerPx').addEventListener('change', () => session.handleScaleChange());
 
 $('canvas').addEventListener('click', (e) => {
   const rect = $('canvas').getBoundingClientRect();
@@ -254,9 +267,7 @@ $('canvas').addEventListener('click', (e) => {
 
   const toothId = $('activeTooth').value || TOOTH_IDS[0];
   const role = $('activePoint').value || 'incisal';
-  const targetMap = isT1 ? t1Landmarks : t2Landmarks;
-  if (!targetMap[toothId]) targetMap[toothId] = {};
-  targetMap[toothId][role] = { x: Number(ix.toFixed(2)), y: Number(iy.toFixed(2)) };
+  session.placePoint(isT1 ? 't1' : 't2', toothId, role, { x: ix, y: iy });
 
   // Advance point role automatically for fast picking
   const nextIdx = (POINT_ROLES.indexOf(role) + 1) % POINT_ROLES.length;
@@ -269,8 +280,8 @@ $('canvas').addEventListener('click', (e) => {
 
 function applyLandmarks(json) {
   const parsed = JSON.parse(json);
-  if (parsed.t1) t1Landmarks = parsed.t1;
-  if (parsed.t2) t2Landmarks = parsed.t2;
+  if (parsed.t1) session.t1Landmarks = parsed.t1;
+  if (parsed.t2) session.t2Landmarks = parsed.t2;
   populateToothSelect();
 }
 
@@ -286,14 +297,14 @@ function loadPairGuides() {
   const pair = publishedPair();
   if (pair?.automation?.parameters.landmarksJson) {
     applyLandmarks(pair.automation.parameters.landmarksJson);
-    $('activeTooth').value = Object.keys(t1Landmarks)[0];
+    $('activeTooth').value = Object.keys(session.t1Landmarks)[0];
     $('t1MmPerPx').value = '';
     return;
   }
   if (isVerifiedRootResorptionPair(t1State.meta, t2State.meta)) {
     const phantom = generateRootResorptionPhantom();
-    t1Landmarks = structuredClone(phantom.t1Landmarks);
-    t2Landmarks = structuredClone(phantom.t2Landmarks);
+    session.t1Landmarks = structuredClone(phantom.t1Landmarks);
+    session.t2Landmarks = structuredClone(phantom.t2Landmarks);
     $('t1MmPerPx').value = String(VERIFIED_PHANTOM.t1MmPerPx);
     populateToothSelect();
     log.log('Verified synthetic T1/T2 periapical pair detected (SHA-256 match); loaded reference tooth 11 & 21 landmarks and 0.1 mm/px calibration.');
@@ -318,7 +329,7 @@ async function loadRadiograph(file, slot, signal) {
   // Undo can return either slot to empty while the other stays loaded.
   if (slot === 't1') {
     t1State = state;
-    t1Landmarks = {};
+    session.t1Landmarks = {};
     const img = state?.img;
     if (img && isCalibrated(img.calibration) && Number.isFinite(img.calibration.mmPerPixel)) {
       $('t1MmPerPx').value = String(Number(img.calibration.mmPerPixel.toFixed(4)));
@@ -328,15 +339,13 @@ async function loadRadiograph(file, slot, signal) {
     }
   } else {
     t2State = state;
-    t2Landmarks = {};
+    session.t2Landmarks = {};
   }
   const input = $(`${slot}Input`);
   input.value = '';
   input.dispatchEvent(new CustomEvent('nd-files', { bubbles: true, detail: { files: file ? [file] : [] } }));
   $('emptyState').hidden = Boolean(t1State || t2State);
-  lastRun = null;
-  results.render({});
-  $('reportView').replaceChildren();
+  session.clearResults();
   loadPairGuides();
   populateToothSelect();
   updateRunButton();
@@ -348,69 +357,68 @@ async function loadRadiograph(file, slot, signal) {
 }
 
 function runAnalysis(overrideOptions = null) {
-  if (!t1State || !t2State) {
-    throw new Error('Load both baseline T1 and follow-up T2 radiographs first.');
-  }
   const rawScale = overrideOptions && overrideOptions.t1MmPerPx !== undefined
     ? overrideOptions.t1MmPerPx
     : $('t1MmPerPx').value;
-  const t1MmPerPx = validateT1MmPerPx(rawScale);
+  return session.executeValidatedRun({
+    hasInputs: Boolean(t1State && t2State),
+    rawScale,
+    beginProgress: () => progress.begin('Computing Linge & Linge root resorption...'),
+    onError: (err) => {
+      progress.reset('Measurement failed');
+      status(err instanceof Error ? err.message : String(err), true);
+    },
+    run: (t1MmPerPx) => {
+      const result = computeRootResorption(session.t1Landmarks, session.t2Landmarks, { t1MmPerPx });
+      const example = publishedPair();
+      if (example) {
+        result.warnings.unshift('The starting landmarks are estimates on published figures. Projection and landmark placement affect the apparent shortening. The article does not validate this measurement.');
+      }
+      session.lastRun = { result };
 
-  progress.begin('Computing Linge & Linge root resorption...');
-  try {
-    const result = computeRootResorption(t1Landmarks, t2Landmarks, { t1MmPerPx });
-    const example = publishedPair();
-    if (example) {
-      result.warnings.unshift('The starting landmarks are estimates on published figures. Projection and landmark placement affect the apparent shortening. The article does not validate this measurement.');
-    }
-    lastRun = { result };
+      renderCompareCanvas();
+      const ctx = $('canvas').getContext('2d');
+      const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
+      const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
 
-    renderCompareCanvas();
-    const ctx = $('canvas').getContext('2d');
-    const imgData = ctx.getImageData(0, 0, $('canvas').width, $('canvas').height);
-    const pngBytes = encodeRgbaToPng(imgData.data, $('canvas').width, $('canvas').height);
+      const jsonText = buildRootResorptionReportJson(result, {
+        baselineT1: t1State.meta,
+        followupT2: t2State.meta,
+      });
+      const csvText = buildRootResorptionCsv(result);
 
-    const jsonText = buildRootResorptionReportJson(result, {
-      baselineT1: t1State.meta,
-      followupT2: t2State.meta,
-    });
-    const csvText = buildRootResorptionCsv(result);
+      const files = {
+        snapshot: {
+          description: 'T1/T2 Annotated Comparison (PNG)',
+          file: new File([pngBytes], 'root-resorption-comparison.png', { type: 'image/png' }),
+        },
+        provenance: {
+          description: 'EARR Measurement Report (JSON)',
+          file: new File([jsonText], 'root-resorption-report.json', { type: 'application/json' }),
+        },
+        metrics: {
+          description: 'EARR Per-Tooth Table (CSV)',
+          file: new File([csvText], 'root-resorption-metrics.csv', { type: 'text/csv' }),
+        },
+      };
 
-    const files = {
-      snapshot: {
-        description: 'T1/T2 Annotated Comparison (PNG)',
-        file: new File([pngBytes], 'root-resorption-comparison.png', { type: 'image/png' }),
-      },
-      provenance: {
-        description: 'EARR Measurement Report (JSON)',
-        file: new File([jsonText], 'root-resorption-report.json', { type: 'application/json' }),
-      },
-      metrics: {
-        description: 'EARR Per-Tooth Table (CSV)',
-        file: new File([csvText], 'root-resorption-metrics.csv', { type: 'text/csv' }),
-      },
-    };
-
-    results.render(files);
-    $('outputSection').open = true;
-    renderRootResorptionReport($('reportView'), result);
-    const msg = example && result.measuredCount > 0
-      ? `Example · Apparent shortening ${result.summary.maxShorteningPct}% · Review projection and landmarks`
-      : result.measuredCount > 0
-      ? `Measured ${result.measuredCount} tooth/teeth · Max shortening ${result.summary.maxShorteningPct}%${result.summary.maxShorteningMm !== null ? ` (${result.summary.maxShorteningMm} mm)` : ''}`
-      : 'Not measured · Place T1 & T2 landmarks for at least one tooth';
-    progress.end(msg);
-    status(msg);
-    return {
-      result,
-      artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
-      provenance: JSON.parse(jsonText),
-    };
-  } catch (err) {
-    progress.reset('Measurement failed');
-    status(err instanceof Error ? err.message : String(err), true);
-    throw err;
-  }
+      results.render(files);
+      $('outputSection').open = true;
+      renderRootResorptionReport($('reportView'), result);
+      const msg = example && result.measuredCount > 0
+        ? `Example · Apparent shortening ${result.summary.maxShorteningPct}% · Review projection and landmarks`
+        : result.measuredCount > 0
+        ? `Measured ${result.measuredCount} tooth/teeth · Max shortening ${result.summary.maxShorteningPct}%${result.summary.maxShorteningMm !== null ? ` (${result.summary.maxShorteningMm} mm)` : ''}`
+        : 'Not measured · Place T1 & T2 landmarks for at least one tooth';
+      progress.end(msg);
+      status(msg);
+      return {
+        result,
+        artifacts: Object.entries(files).map(([role, { file }]) => ({ role, file })),
+        provenance: JSON.parse(jsonText),
+      };
+    },
+  });
 }
 
 $('t1Input').addEventListener('change', async (e) => {
@@ -430,8 +438,7 @@ $('t2Input').addEventListener('change', async (e) => {
 });
 
 $('clearLandmarksBtn').addEventListener('click', () => {
-  t1Landmarks = {};
-  t2Landmarks = {};
+  session.clearLandmarks();
   populateToothSelect();
   renderCompareCanvas();
   status('Cleared all tooth landmarks.');

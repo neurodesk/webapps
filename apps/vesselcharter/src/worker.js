@@ -6,12 +6,13 @@ import {
 } from '@neurodesk/vesselcharter';
 
 self.onmessage = async (event) => {
-  const { runId, vesselBytes, brainMaskBytes, parameters, baseName } = event.data;
+  const { runId, vesselBytes, brainMaskBytes, parameters, requireBinary, baseName } = event.data;
   try {
     const { result, artifacts } = await characterizeVesselNifti({
       vesselBytes: new Uint8Array(vesselBytes),
       brainMaskBytes: brainMaskBytes ? new Uint8Array(brainMaskBytes) : null,
       parameters,
+      requireBinary: requireBinary ?? !(Number(parameters?.maskThreshold) > 0),
       baseName,
       onProgress: (fraction, message) => {
         self.postMessage({ type: 'progress', runId, fraction, message });

@@ -1,4 +1,5 @@
 import { buildConceptLookup, tableAccessor } from './loader.js';
+import { expandConceptSetWithStatus } from './cohort.js';
 import {
   daysBetween,
   formatSuppressedPercent,
@@ -33,32 +34,12 @@ function parseIdList(text) {
   return [...new Set(String(text).split(/[\s,;]+/).map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0))];
 }
 
-function expandValidIds(tables, seedIds, includeDescendants = true) {
-  const out = new Set(seedIds);
-  if (!includeDescendants || !seedIds.length) return out;
-  const anc = tableAccessor(tables.concept_ancestor);
-  if (!anc) return out;
-  const concept = tableAccessor(tables.concept);
-  const invalidIds = new Set();
-  if (concept) {
-    const idIdx = concept.index('concept_id');
-    const invIdx = concept.index('invalid_reason');
-    if (idIdx >= 0 && invIdx >= 0) {
-      for (const r of concept.rows) {
-        if (r[invIdx]) invalidIds.add(Number(r[idIdx]));
-      }
-    }
+function expandValidIds(tables, seedIds, includeDescendants = true, warnings = null) {
+  const exp = expandConceptSetWithStatus(tables, seedIds, { includeDescendants, includeMapped: false });
+  if (exp.warning && warnings && !warnings.includes(exp.warning)) {
+    warnings.push(exp.warning);
   }
-  const aIdx = anc.index('ancestor_concept_id');
-  const dIdx = anc.index('descendant_concept_id');
-  if (aIdx < 0 || dIdx < 0) return out;
-  for (const r of anc.rows) {
-    if (out.has(Number(r[aIdx]))) {
-      const d = Number(r[dIdx]);
-      if (Number.isFinite(d) && !invalidIds.has(d)) out.add(d);
-    }
-  }
-  return out;
+  return exp.ids;
 }
 
 /**
@@ -420,9 +401,10 @@ export function runCohortDiagnostics(bundle, params = {}) {
   const compSeeds = parseIdList(params.comparatorConceptIds);
   if (!targetSeeds.length) throw new Error('Specify at least one target concept_id (or cohort_definition_id).');
 
+  const warnings = [];
   const isCohortMode = cohortDomain === 'cohort';
-  const targetSet = isCohortMode ? new Set(targetSeeds) : expandValidIds(tables, targetSeeds, includeDescendants);
-  const compSet = isCohortMode ? new Set(compSeeds) : expandValidIds(tables, compSeeds, includeDescendants);
+  const targetSet = isCohortMode ? new Set(targetSeeds) : expandValidIds(tables, targetSeeds, includeDescendants, warnings);
+  const compSet = isCohortMode ? new Set(compSeeds) : expandValidIds(tables, compSeeds, includeDescendants, warnings);
   const concepts = buildConceptLookup(tables);
 
   const personTable = tableAccessor(tables.person);
@@ -675,10 +657,17 @@ export function runCohortDiagnostics(bundle, params = {}) {
       sup ? '—' : `${ci.lower}–${ci.upper}`,
     ]);
   });
-  const overallCi = byarPoissonRateCi(totalCases, totalPy);
-  // Hide overall IR/Byar CI whenever totalCases is small OR any stratum is suppressed
+  const hasObsPeriod = obsByPerson.size > 0;
+  const hasPersonTime = totalPy > 0;
+  if (!hasObsPeriod) {
+    warnings.push('Warning: observation_period table is missing or empty; incidence rates are not computable.');
+  } else if (!hasPersonTime) {
+    warnings.push('Warning: total eligible person-time at risk is 0; incidence rates are not computable.');
+  }
+  const overallCi = hasPersonTime ? byarPoissonRateCi(totalCases, totalPy) : null;
+  // Hide overall IR/Byar CI whenever totalPy <= 0, totalCases is small, OR any stratum is suppressed
   // (prevents inverting lower/rate ratio to recover totalCases and back-calculate suppressed strata)
-  const overallSup = isSuppressedCount(totalCases, minCellCount) || suppressedStrataIdx.size > 0;
+  const overallSup = !hasPersonTime || isSuppressedCount(totalCases, minCellCount) || suppressedStrataIdx.size > 0;
 
   // 3) 5-window temporal characterization of top conditions in the target cohort
   const condTable = tableAccessor(tables.condition_occurrence);
@@ -788,6 +777,7 @@ export function runCohortDiagnostics(bundle, params = {}) {
       overlap: overlapDisplay,
       overallIncidence: overallSup ? null : overallCi,
       minCellCount,
+      warnings,
       table: irRows.length
         ? { headers: detailHeaders, rows: irRows, count: irRows.length }
         : null,
@@ -800,6 +790,6 @@ export function runCohortDiagnostics(bundle, params = {}) {
           items: chartItems,
         }
       : null,
-    note: `Diagnosed ${suppressSmallCell(targetN, minCellCount)} target subjects${compSeeds.length ? ` vs ${suppressSmallCell(compFirst.size, minCellCount)} comparator subjects (${overlapDisplay.both} overlapping)` : ''} across 5 temporal windows and incident-only age/sex-stratified rates (Byar 95% CIs; ${suppressSmallCell(prevalentExcluded, minCellCount)} prevalent excluded).`,
+    note: `Diagnosed ${suppressSmallCell(targetN, minCellCount)} target subjects${compSeeds.length ? ` vs ${suppressSmallCell(compFirst.size, minCellCount)} comparator subjects (${overlapDisplay.both} overlapping)` : ''} across 5 temporal windows and incident-only age/sex-stratified rates (Byar 95% CIs; ${suppressSmallCell(prevalentExcluded, minCellCount)} prevalent excluded).${warnings.length ? ` ${warnings.join(' ')}` : ''}`,
   };
 }

@@ -6,7 +6,9 @@ import {
   classifyCommand,
   clearProcessedViewerState,
   createProcessedOutput,
+  createStagedInputFile,
   ensureSourceVolumeForProcessing,
+  formatNiimathError,
   replaceSourceVolume,
   saveProcessedOutput,
   syncInitialCommand,
@@ -155,7 +157,7 @@ test('repeated overlay runs replace stale overlays and meshes instead of stackin
   assert.deepEqual(nv.meshes, []);
 });
 
-test('ensureSourceVolumeForProcessing restores the unedited volume after bitmap or empty-volume mesh runs', () => {
+test('ensureSourceVolumeForProcessing always restores the unedited volume before processing', () => {
   const unedited = { id: 'unedited' };
   const bitmapVol = { id: 'bitmap-png' };
   const meshOnly = { id: 'mesh-only' };
@@ -169,9 +171,42 @@ test('ensureSourceVolumeForProcessing restores the unedited volume after bitmap 
   assert.deepEqual(afterNonOverlayMesh.volumes.map((v) => v.id), ['unedited']);
   assert.deepEqual(afterNonOverlayMesh.meshes, []);
 
-  const normalChain = createMockViewer([{ id: 'processed-vol' }]);
-  assert.equal(ensureSourceVolumeForProcessing(normalChain, unedited, { kind: 'volume' }), true);
-  assert.deepEqual(normalChain.volumes.map((v) => v.id), ['processed-vol']);
+  // Non-overlay volume run replaced volume 0 with the previous result: restore unedited so commands do not silently chain.
+  const afterNonOverlayVolume = createMockViewer([{ id: 'processed-vol' }]);
+  assert.equal(ensureSourceVolumeForProcessing(afterNonOverlayVolume, unedited, { kind: 'volume' }), true);
+  assert.deepEqual(afterNonOverlayVolume.volumes.map((v) => v.id), ['unedited']);
+
+  // Overlay volume run kept unedited at volume 0: no restore needed.
+  const afterOverlayVolume = createMockViewer([unedited, { id: 'overlay-vol' }]);
+  assert.equal(ensureSourceVolumeForProcessing(afterOverlayVolume, unedited, { kind: 'volume' }), true);
+  assert.deepEqual(afterOverlayVolume.volumes.map((v) => v.id), ['unedited', 'overlay-vol']);
+});
+
+test('staged input filename cannot collide with volume output stem and missing operands report clearly', () => {
+  const stem = (name) => name.replace(/\.nii(\.gz)?$/i, '');
+  const spec = classifyCommand('-add');
+  const staged = createStagedInputFile(new Uint8Array([1, 2, 3]));
+  assert.equal(staged.name, 'input.nii');
+  assert.notEqual(stem(staged.name), stem(spec.outName));
+
+  const missingOperand = formatNiimathError(
+    new Error("niimath exited with code 134: ** failed to find header file for 'image.nii.gz'"),
+    spec,
+  );
+  assert.equal(missingOperand, "Command '-add' is missing an operand.");
+
+  const unrelated = formatNiimathError(
+    new Error("niimath exited with code 134: ** failed to find header file for 'otherimage.nii.gz'"),
+    classifyCommand('-add otherimage.nii.gz -mul -2'),
+  );
+  assert.match(unrelated, /otherimage\.nii\.gz/);
+  assert.doesNotMatch(unrelated, /Command '-2'/);
+
+  const missingAfterNegative = formatNiimathError(
+    new Error("niimath exited with code 134: ** failed to find header file for 'image.nii.gz'"),
+    classifyCommand('-mul -2 -add'),
+  );
+  assert.equal(missingAfterNegative, "Command '-add' is missing an operand.");
 });
 
 test('populateMoreCommands aligns the initial command input with dropdown option 0', async () => {

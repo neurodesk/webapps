@@ -26,6 +26,7 @@ import {
   canRunAnalysis,
   cmbColormap,
   describeMode,
+  describeRoleOrderNotice,
   statusSummary,
 } from './config.js';
 import { runAriaPipeline } from './pipeline-runner.js';
@@ -365,6 +366,16 @@ function refreshRoleUI() {
       row._entry = entry;
       container.append(row);
     });
+  }
+
+  const orderNotice = describeRoleOrderNotice(loadedEntries, assignedRoles, explicitRoleMap);
+  const roleWarningEl = $('roleWarning');
+  if (roleWarningEl) {
+    roleWarningEl.hidden = !orderNotice;
+    if (orderNotice) {
+      roleWarningEl.className = `nd-message ${orderNotice.level}`;
+      roleWarningEl.textContent = orderNotice.message;
+    }
   }
 
   $('modeHint').textContent = describeMode(assignedRoles);
@@ -775,12 +786,21 @@ async function executeRun({ paramsOverride = null, signal: externalSignal = null
     sidecars: inputSnapshot.sidecars || {},
   };
 
+  const extraWarnings = [];
+  if (!explicitFiles) {
+    const orderNotice = describeRoleOrderNotice(loadedEntries, assignedRoles, explicitRoleMap);
+    if (orderNotice?.level === 'info' && orderNotice.message) {
+      extraWarnings.push(orderNotice.message);
+    }
+  }
+
   progress.begin('Starting ARIA analysis…');
 
   try {
     const result = await runAriaPipeline({
       files: pipelineFiles,
       params,
+      extraWarnings,
       signal: controller.signal,
       onProgress: (value, message) => progress.setProgress(value, message),
       onLog: (msg) => log.log(msg),

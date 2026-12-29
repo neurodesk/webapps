@@ -214,6 +214,7 @@ export function computeCeph3dAnalysis({
   landmarks = {},
   isVerifiedPhantom = false,
   landmarkSource = null,
+  volumeWarnings = [],
 }) {
   if (!volumeMeta || !Array.isArray(volumeMeta.dims)) {
     throw new Error("A decoded 3D CBCT volume is required.");
@@ -304,7 +305,7 @@ export function computeCeph3dAnalysis({
   }
 
   const placedCount = Object.values(landmarks).filter(isPoint3).length;
-  const warnings = [];
+  const warnings = [...(Array.isArray(volumeWarnings) ? volumeWarnings : [])];
   if (!frame) {
     warnings.push("Place S, N, bilateral Porion (PoR/PoL), and at least one Orbitale (OrR/OrL) to establish the 3D anatomical reference frame.");
   } else if (frame.mirroredHandedness) {

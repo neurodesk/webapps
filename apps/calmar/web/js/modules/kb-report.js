@@ -99,9 +99,13 @@ export function disconnectomeEntry(manifest) {
 
 /** Nearest-neighbour copy of a binary lesion onto another grid (both affines voxel -> world). */
 export function lesionOnGrid(lesion, dims, affine) {
-  const mask = lesion.data instanceof Uint8Array ? lesion.data : Uint8Array.from(lesion.data, (v) => (v > 0 ? 1 : 0));
+  const mask = lesion.data instanceof Uint8Array
+    ? lesion.data
+    : Uint8Array.from(lesion.data, (v) => (Number.isFinite(v) && v >= 0.5 ? 1 : 0));
   const out = resampleAffine(mask, lesion.dims, lesion.affine, dims, affine, 'nearest');
-  return out instanceof Uint8Array ? out : Uint8Array.from(out, (v) => (v > 0 ? 1 : 0));
+  return out instanceof Uint8Array
+    ? out
+    : Uint8Array.from(out, (v) => (Number.isFinite(v) && v >= 0.5 ? 1 : 0));
 }
 
 /**

@@ -126,9 +126,19 @@ fn mprage_signal_matches() {
 #[test]
 fn mp2rage_lookuptable_matches() {
     let p = mp_params();
-    let (i, t) = model::mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff);
+    let (i, t) = model::mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff).unwrap();
     assert_close("u_mp2rage_lut_I", &i, &load1("u_mp2rage_lut_I"), RTOL, ATOL);
     assert_close("u_mp2rage_lut_T", &t, &load1("u_mp2rage_lut_T"), RTOL, ATOL);
+}
+
+#[test]
+fn mp2rage_lookup_rejects_flat_and_non_finite_signals() {
+    let p = mp_params();
+    // A zero first signal gives constant UNI. Two zero signals give 0/0.
+    for flip in [(0.0, 6.0), (0.0, 0.0)] {
+        let error = model::mp2rage_lookuptable(p.tr, p.tis, flip, p.nz, p.flash_tr, p.inv_eff).unwrap_err();
+        assert!(error.contains("no usable falling branch"));
+    }
 }
 
 #[test]
@@ -151,7 +161,7 @@ fn pchip_matches() {
 #[test]
 fn interp_decreasing_matches() {
     let p = mp_params();
-    let (i, t) = model::mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff);
+    let (i, t) = model::mp2rage_lookuptable(p.tr, p.tis, p.flip, p.nz, p.flash_tr, p.inv_eff).unwrap();
     let q = linspace(-0.6, 0.6, 51);
     let out = interp::interp_decreasing(&i, &t, &q, f64::NAN, f64::NAN);
     assert_close("u_interp_dec_out", &out, &load1("u_interp_dec_out"), 1e-9, 1e-12);
@@ -206,7 +216,7 @@ fn brain_mask_matches() {
 fn uncorrected_t1_matches() {
     let uni = load3f64("v_uni");
     let flat: Vec<f64> = uni.iter().copied().collect();
-    let got = model::t1_from_uni(&flat, &mp_params());
+    let got = model::t1_from_uni(&flat, &mp_params()).unwrap();
     let want = load3f64("v_uncorr_T1_s");
     assert_close("v_uncorr_T1_s", &got, want.as_slice().unwrap(), 1e-9, 1e-11);
 }
@@ -225,7 +235,7 @@ fn t1b1_correct_matches() {
     let uni = load3f64("v_uni");
     let ratio = load3f32("v_ratio_resampled_mp").mapv(|x| x as f64);
     let brain = load3bool("v_mask");
-    let res = correct::t1b1_correct(&uni, &ratio, &mp_params(), &sa_params(), &brain, 3);
+    let res = correct::t1b1_correct(&uni, &ratio, &mp_params(), &sa_params(), &brain, 3).unwrap();
     assert_close("v_corr_T1_ms", res.t1_ms.as_slice().unwrap(), load3f64("v_corr_T1_ms").as_slice().unwrap(), 1e-6, 1e-4);
     assert_close("v_corr_B1", res.b1.as_slice().unwrap(), load3f64("v_corr_B1").as_slice().unwrap(), 1e-6, 1e-6);
     assert_close("v_corr_UNI", res.uni_corr.as_slice().unwrap(), load3f64("v_corr_UNI").as_slice().unwrap(), 0.0, 0.0);
@@ -236,7 +246,7 @@ fn t1b1_correct_with_b1map_matches() {
     let uni = load3f64("v_uni");
     let b1 = load3f32("v_b1map_grid_mp").mapv(|x| if x.is_nan() { 0.0 } else { x as f64 });
     let brain = load3bool("v_mask");
-    let res = correct::t1b1_correct_with_b1map(&uni, &b1, &mp_params(), &brain);
+    let res = correct::t1b1_correct_with_b1map(&uni, &b1, &mp_params(), &brain).unwrap();
     assert_close("v_b1map_corr_T1_ms", res.t1_ms.as_slice().unwrap(), load3f64("v_b1map_corr_T1_ms").as_slice().unwrap(), 1e-6, 1e-4);
     assert_close("v_b1map_corr_UNI", res.uni_corr.as_slice().unwrap(), load3f64("v_b1map_corr_UNI").as_slice().unwrap(), 0.0, 0.0);
 }
@@ -261,7 +271,7 @@ fn t1matrix_matches() {
     let mut got = Vec::new();
     for &b1 in &b1_vector {
         let flip = (p.flip.0 * b1, p.flip.1 * b1);
-        let (i, t) = model::mp2rage_lookuptable(p.tr, p.tis, flip, p.nz, p.flash_tr, p.inv_eff);
+        let (i, t) = model::mp2rage_lookuptable(p.tr, p.tis, flip, p.nz, p.flash_tr, p.inv_eff).unwrap();
         // np.interp(T1_vector, T, I) with NaN outside
         let row_i = model::interp_ascending(&t1_vector, &t, &i);
         // pchip_safe(MP2RAGEmatrix_row, T1_vector, MP2RAGE_vector), NaN->4.0

@@ -77,10 +77,15 @@
           <p class="hint" id="maskHint">Optional: overlays are drawn only where the mask is non-zero.</p>
 
           <p class="hint" id="overlaySelectedHint" hidden></p>
+          <div class="row" id="overlayFrameRow" hidden>
+            <label for="overlayFrame" id="overlayFrameLabel">Map</label>
+            <input type="number" id="overlayFrame" min="1" step="1" value="1" disabled aria-label="Overlay map" />
+          </div>
           <div class="row">
             <label for="overlayColormap">Colour map</label>
             <select id="overlayColormap" disabled>
               <option value="gray">gray</option>
+              <option value="gray_inv">gray (inverted)</option>
               <option value="bone">bone</option>
               <option value="viridis">viridis</option>
               <option value="plasma">plasma</option>
@@ -360,7 +365,7 @@
           <code>.stl</code>, <code>.ply</code>, <code>.vtk</code>, <code>.srf</code>,
           <code>.off</code></li>
         <li>Overlays: curvature, thickness, <code>.annot</code>, <code>.label</code>,
-          <code>.label.gii</code>, <code>.shape.gii</code>, CIFTI <code>.dscalar.nii</code></li>
+          <code>.label.gii</code>, <code>.shape.gii</code>, <code>.func.gii</code>, CIFTI <code>.dscalar.nii</code></li>
       </ul>
       <h3>Writes</h3>
       <ul>

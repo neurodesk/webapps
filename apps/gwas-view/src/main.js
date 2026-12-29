@@ -172,8 +172,9 @@ function renderActiveView() {
   }
 
   const partialTag = result.truncated ? " (partial)" : "";
+  const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
   $("viewerPrimary").textContent = `${result.validRows.toLocaleString()} SNPs${partialTag} · ${result.genomeWideCount} genome-wide hit${result.genomeWideCount === 1 ? "" : "s"}`;
-  $("viewerSecondary").textContent = `λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
+  $("viewerSecondary").textContent = `${warnTag}λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -184,7 +185,8 @@ const stopHover = bindCanvasHoverInspector($("canvas"), {
       return currentFile ? `${currentFile.size.toLocaleString()} bytes` : "";
     }
     const { result } = currentRun;
-    return `λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
+    const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
+    return `${warnTag}λGC = ${result.lambdaGc.toFixed(3)} · Lead: ${result.topHits[0]?.snp ?? "none"}`;
   },
 });
 
@@ -284,6 +286,9 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
     const partialMsg = result.truncated ? ` · partial: first ${result.totalRows.toLocaleString()} rows` : "";
     const doneMsg = `GWAS ready · ${result.validRows.toLocaleString()} SNPs${partialMsg} · ${result.genomeWideCount} hit${result.genomeWideCount === 1 ? "" : "s"} · λGC ${result.lambdaGc.toFixed(3)}`;
     log.log(doneMsg, "info", "analysis");

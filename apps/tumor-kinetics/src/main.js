@@ -29,6 +29,7 @@ createAnalysis({
   contract,
   examples,
   inputRequirements,
+  defaultWhenBlank: ["minMeasurableMm", "maxTargets"],
   makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
   toolbar: createViewerToolbar({
     views: [],

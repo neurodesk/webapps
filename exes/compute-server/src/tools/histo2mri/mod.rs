@@ -13,11 +13,13 @@ use super::{
     ReceivedPart, SpecError, Tool, ToolPaths, ValidatedJob,
 };
 
-/// The published Neurodesk container (tag `20261216`), pinned by digest. Keep it in sync with
+/// The published Neurodesk container (tag `20261228`), pinned by digest. Keep it in sync with
 /// `registry/neurocontainers.json`, `docs/architecture/remote-compute-protocol.md` and
 /// `apps/histo2mri/src/remote-spec.js`.
 pub const IMAGE: &str =
-    "vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a";
+    "vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd";
+/// Python interpreter inside [`IMAGE`] used to verify `torch.cuda.is_available()`.
+pub const PYTHON: &str = "/opt/histo2mri/venv/bin/python";
 /// histo2mri release inside [`IMAGE`].
 pub const VERSION: &str = "0.2.0";
 /// Accepted commands.
@@ -313,11 +315,13 @@ impl Tool for Histo2mri {
     fn pinned_image(&self) -> Option<&'static str> {
         Some(IMAGE)
     }
-    /// PyTorch in the image is built for CUDA 13.2. A program built for any 13.x
-    /// needs a driver of at least 580, the one of CUDA 13.0, and finds no GPU with
-    /// an older one: https://docs.nvidia.com/deploy/cuda-compatibility/
+    /// PyTorch in the image is built for CUDA 12.9 (`torch 2.13.0+cu129`) with kernels
+    /// from compute capability 7.5 (Turing, 2018) onward. A CUDA 12 program needs
+    /// NVIDIA driver 525.60.13 or newer (tested with 535; Blackwell cards such as the
+    /// RTX 50 series need 570.26 or newer):
+    /// https://docs.nvidia.com/deploy/cuda-compatibility/
     fn min_cuda(&self) -> Option<&'static str> {
-        Some("13.0")
+        Some("12.0")
     }
     fn uses_gpu(&self) -> bool {
         false
@@ -769,6 +773,9 @@ pub fn parse_log_line(flow: Flow, line: &str) -> LogUpdate {
         || text.starts_with("CRITICAL ")
         || text.starts_with("Traceback")
         || text.contains(" ... FAILED (")
+        || (!timestamped
+            && !message.starts_with(char::is_whitespace)
+            && is_python_exception(message))
     {
         LogLevel::Error
     } else if text.starts_with("WARNING ") {
@@ -865,6 +872,40 @@ fn step(text: &str) -> Option<(u64, u64, &str)> {
     let (k, n): (u64, u64) = (k.parse().ok()?, n.parse().ok()?);
     let name = name.trim();
     (k >= 1 && k <= n && !name.is_empty()).then_some((k, n, name))
+}
+
+fn is_python_exception(line: &str) -> bool {
+    let name = line.split_once(':').map_or(line, |(head, _)| head);
+    let valid = |s: &str| {
+        let mut chars = s.chars();
+        chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let mut parts = name.split('.');
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    if !valid(first) {
+        return false;
+    }
+    let mut last = None;
+    for part in parts {
+        if !valid(part) {
+            return false;
+        }
+        last = Some(part);
+    }
+    match last {
+        Some(tail) => tail.starts_with(|c: char| c.is_ascii_uppercase()),
+        None => {
+            first == "Exception"
+                || ["Error", "Exception", "Interrupt", "Exit"]
+                    .iter()
+                    .any(|suffix| first.len() > suffix.len() && first.ends_with(suffix))
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,15 +1,18 @@
 """Reproduce the published real-data examples outside the checkout.
 
-See docs/quality/analysis-examples.md for attribution and the Brainchomp step.
+See docs/quality/analysis-examples.md for attribution. Run with WORK --camri
+to rebuild just the two mouse MRIs. The CPU Brainchomp CLI needs Node and
+the workspace dependencies installed.
 Requirements: numpy, scipy, nibabel, SimpleITK, requests, tifffile.
 """
 
+import argparse
 import csv
 import gzip
 import hashlib
 import json
 import shutil
-import sys
+import subprocess
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile
@@ -21,12 +24,11 @@ import SimpleITK as sitk
 import tifffile
 from scipy import ndimage
 
-work = Path(sys.argv[1]).resolve()
-src, out = work / "src", work / "assets"
-for folder in (src, out):
-    folder.mkdir(parents=True, exist_ok=True)
-sources = json.loads(Path(__file__).with_name("analysis-sources.json").read_text())
-for name, info in sources.items():
+CAMRI = "sub-012_ses-1_acq-RARE_T2w.nii.gz"
+CAMRI_HEAD = "camriMouse_sub-012_ses-1_t2w_image.nii.gz"
+
+
+def download(name, info):
     target = src / name
     if not target.exists():
         response = requests.get(info["source"], timeout=300)
@@ -142,22 +144,46 @@ def regional():
     save("sts3d-partial.nii.gz", np.asarray(crop.dataobj), crop)
 
 
+def camri_head(scan):
+    # The training example declares 0.1 mm for roughly 0.075 mm samples.
+    # https://github.com/neuroneural/brainchomp/blob/51a90203f497cea6b3cf01e34bd113f8c2a6292c/README.md#L45-L51
+    # Preserve the acquisition centre and scale when padding to the model grid.
+    if scan.ndim != 3 or scan.header.get_xyzt_units()[0] != "mm":
+        raise ValueError("Expected a 3D CAMRI scan in millimetres")
+    scan = nib.as_closest_canonical(scan)
+    shape = (256, 256, 256)
+    center = nib.affines.apply_affine(scan.affine, (np.array(scan.shape) - 1) / 2)
+    affine = np.diag([0.1, 0.1, 0.1, 1.0])
+    affine[:3, 3] = center - (np.array(shape) - 1) * 0.1 / 2
+    data = ndimage.affine_transform(
+        scan.get_fdata(dtype=np.float32), np.linalg.solve(scan.affine, affine),
+        output_shape=shape, order=1,
+    )
+    return nib.Nifti1Image(np.rint(data * (255 / data.max())).astype("u1"), affine)
+
+
+def camri():
+    head = camri_head(nib.load(src / CAMRI))
+    save(CAMRI_HEAD, np.asarray(head.dataobj), head)
+    cli = Path(__file__).resolve().parents[2] / "packages/brainchomp/bin/brainchomp.js"
+    with tempfile.TemporaryDirectory(dir=work) as folder:
+        results = Path(folder) / "results"
+        subprocess.run(["node", cli, out / CAMRI_HEAD, results, "--threads", "2"], check=True)
+        brain = nib.as_closest_canonical(nib.load(next(results.glob("*_brainchomp_brain.nii"))))
+        grid = brain.slicer[::2, ::2, ::2]
+        data = ndimage.gaussian_filter(brain.get_fdata(dtype=np.float32), 1)[::2, ::2, ::2]
+        region = np.argwhere(data > 0)
+        crop = tuple(slice(max(0, lo - 3), hi + 4) for lo, hi in zip(region.min(0), region.max(0)))
+        save("camri.nii.gz", data[crop], grid.slicer[crop])
+
+
 def mouse():
-    brain = nib.as_closest_canonical(nib.load(src / "camri-brain.nii"))
     atlas = nib.as_closest_canonical(nib.load(source("50um_template.nii.gz")))
     labels = nib.as_closest_canonical(nib.load(source("50um_annotation.nii.gz")))
     assert np.allclose(atlas.affine, labels.affine)
-    # Sample at 0.2 mm. Smooth intensities before subsampling, never interpolate labels.
-    for image, step, name in [(brain, 2, "camri"), (atlas, 4, "ccf")]:
-        grid = image.slicer[::step, ::step, ::step]
-        data = ndimage.gaussian_filter(image.get_fdata(dtype=np.float32), step / 2)
-        data = data[::step, ::step, ::step]
-        if name == "camri":
-            region = np.argwhere(data > 0)
-            crop = tuple(slice(max(0, lo - 3), hi + 4) for lo, hi in zip(region.min(0), region.max(0)))
-            grid = grid.slicer[crop]
-            data = data[crop]
-        save(name + ".nii.gz", data, grid)
+    # Smooth intensities before subsampling, never interpolate labels.
+    data = ndimage.gaussian_filter(atlas.get_fdata(dtype=np.float32), 2)
+    save("ccf.nii.gz", data[::4, ::4, ::4], atlas.slicer[::4, ::4, ::4])
     structures = json.loads(source("50um_structures.json").read_text())["structures"]
     # Group each annotation under its Allen brain division. Retain the Allen ID.
     divisions = {315, 698, 1089, 703, 477, 803, 549, 1097, 313, 771, 354, 512}
@@ -206,6 +232,22 @@ def measurements():
     write_csv("captures.csv", "file,visit,lesion,x,y,radius,px_per_mm", captures)
 
 
-for step in [prostate, perfusion, echoes, functional, regional, mouse, microscopy, measurements]:
-    print(step.__name__, flush=True)
-    step()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--camri", action="store_true", help="Only rebuild the two CAMRI mouse MRIs")
+    args = parser.parse_args()
+    work = args.work.resolve()
+    src, out = work / "src", work / "assets"
+    for folder in (src, out):
+        folder.mkdir(parents=True, exist_ok=True)
+    sources = json.loads(Path(__file__).with_name("analysis-sources.json").read_text())
+    if args.camri:
+        download(CAMRI, sources[CAMRI])
+        camri()
+    else:
+        for name, info in sources.items():
+            download(name, info)
+        for step in [prostate, perfusion, echoes, functional, regional, camri, mouse, microscopy, measurements]:
+            print(step.__name__, flush=True)
+            step()

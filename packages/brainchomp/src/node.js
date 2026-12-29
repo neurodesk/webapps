@@ -14,8 +14,10 @@ import {
   DEFAULT_OPENING_RADIUS,
   UPSTREAM_REVISION,
   applyBrainMask,
+  checkRodentFov,
   prepareModelInput,
   readNifti3d,
+  scaleVoxelSizes,
   validateOptions,
   voxelVolumeMm3,
 } from './pipeline.js';
@@ -46,6 +48,8 @@ const VALID_EXTRACT_KEYS = new Set([
   'output',
   'opening',
   'fillHoles',
+  'divideVoxelSizeBy10',
+  'allowLargeFov',
   'threads',
   'overwrite',
   'timeoutMs',
@@ -170,6 +174,8 @@ export async function extract(options = {}) {
     output,
     opening = DEFAULT_OPENING_RADIUS,
     fillHoles = true,
+    divideVoxelSizeBy10 = false,
+    allowLargeFov = false,
     threads = Math.min(4, availableParallelism()),
     overwrite = false,
     timeoutMs = CPU_TIMEOUT_MS,
@@ -182,6 +188,12 @@ export async function extract(options = {}) {
   const opts = validateOptions({ opening, fillHoles });
   if (!Number.isSafeInteger(threads) || threads < 1 || threads > 64) {
     throw new Error('threads must be an integer between 1 and 64');
+  }
+  if (typeof divideVoxelSizeBy10 !== 'boolean') {
+    throw new Error('divideVoxelSizeBy10 must be a boolean');
+  }
+  if (typeof allowLargeFov !== 'boolean') {
+    throw new Error('allowLargeFov must be a boolean');
   }
   if (typeof overwrite !== 'boolean') {
     throw new Error('overwrite must be a boolean');
@@ -196,11 +208,18 @@ export async function extract(options = {}) {
     signal?.throwIfAborted();
     onProgress('Reading rodent MRI volume');
     const rawBytes = await readFile(input);
-    const volume = readNifti3d(rawBytes, {
+    const rawVolume = readNifti3d(rawBytes, {
       decompress: boundedGunzip,
       maxDecompressedBytes: MAX_DECOMPRESSED_NIFTI_BYTES,
     });
-    const modelInput = new Uint8Array(prepareModelInput(volume));
+    const volume = divideVoxelSizeBy10 ? scaleVoxelSizes(rawVolume, 0.1) : rawVolume;
+    if (!allowLargeFov) {
+      const fovCheck = checkRodentFov(volume);
+      if (!fovCheck.ok) {
+        throw new Error(`${fovCheck.message} (CLI: pass --divide-voxel-size-by-10 or --allow-large-fov)`);
+      }
+    }
+    const modelInput = new Uint8Array(prepareModelInput(volume, { allowLargeFov }));
 
     const wasmArgs = ['--mask', '/mask.nii', '--opening', String(opts.opening)];
     if (!opts.fillHoles) wasmArgs.push('--no-fill-holes');

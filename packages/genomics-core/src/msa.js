@@ -7,12 +7,17 @@ const MAX_IDENTITY_MATRIX_SEQS = 120;
 const GAP_CHARS = new Set(['-', '.', ' ']);
 const DNA_CHARS = new Set(['A', 'C', 'G', 'T', 'U', 'N']);
 
-/** Detect aligned FASTA vs Clustal W/Omega format. */
+/** Detect aligned FASTA vs Clustal W/Omega/PROBCONS/MSAProbs/Kalign format. */
 export function detectMsaFormat(text) {
   const lines = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!lines.length) throw new Error('Alignment file is empty.');
-  if (/^CLUSTAL\b|^MUSCLE\b/i.test(lines[0])) return 'clustal';
   if (lines[0].startsWith('>')) return 'fasta';
+  if (
+    /^(?:CLUSTAL|MUSCLE|PROBCONS|MSAPROBS|KALIGN|T-COFFEE)\b/i.test(lines[0])
+    || /\b(?:multiple sequence alignment|in ClustalW format)\s*$/i.test(lines[0])
+  ) {
+    return 'clustal';
+  }
   throw new Error('Unsupported alignment format. Provide an aligned FASTA (>.afa/.fasta) or Clustal (.aln/.clustal) file.');
 }
 
@@ -56,8 +61,10 @@ function parseClustal(text, { maxSequences, maxColumns }) {
   const order = [];
   const map = new Map();
   let truncatedSeqs = false;
+  let headerIdx = 0;
+  while (headerIdx < lines.length && !lines[headerIdx].trim()) headerIdx += 1;
 
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = headerIdx + 1; i < lines.length; i++) {
     const raw = lines[i];
     if (!raw.trim()) continue;
     // Conservation line starts with spaces or contains only *, :, .

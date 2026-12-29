@@ -402,3 +402,28 @@ test("automaticTiles3D budgets elongated 3D stacks below the 64 MiB per-tile cap
   const bytes = (td / gd) * (th / gh) * (tw / gw) * (demo3d.nRays + 1) * 4;
   assert.ok(bytes <= 64 * 1024 * 1024, `expected tile bytes <= 64 MiB, got ${(bytes / 1048576).toFixed(1)} MiB (${tiles.join("x")})`);
 });
+
+test("normalize and segmentation refuse non-finite float pixels (NaN and Infinity)", async () => {
+  const withNaN = new Float32Array(16 * 16).fill(10);
+  withNaN[0] = Number.NaN;
+  assert.throws(() => normalize(withNaN, 1, 99.8), /non-finite values \(NaN or Infinity\)/);
+
+  const withInf = new Float32Array(16 * 16).fill(10);
+  withInf[42] = Number.POSITIVE_INFINITY;
+  assert.throws(() => normalize(withInf, 1, 99.8), /non-finite values \(NaN or Infinity\)/);
+
+  const demo3d = resolveModel("3D_demo");
+  const volNaN = new Float32Array(8 * 16 * 16).fill(10);
+  volNaN[17] = Number.NaN;
+  await assert.rejects(
+    segment3D(volNaN, 8, 16, 16, demo3d, {
+      probThresh: 0.5,
+      nmsThresh: 0.3,
+      nTiles: [1, 1, 1],
+      run: () => {
+        throw new Error("model should not be invoked for non-finite input");
+      },
+    }),
+    /non-finite values \(NaN or Infinity\)/,
+  );
+});

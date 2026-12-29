@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { deflateRawSync, gzipSync } from 'node:zlib';
+import { METHODS } from '../packages/deface/src/pipeline.js';
 import { loadAppContract } from '../scripts/lib/app-automation.mjs';
 import { repoRoot } from '../scripts/lib/apps-registry.mjs';
 import {
@@ -119,6 +120,44 @@ test('all 61 scanner apps parse through automation.json and produce valid scanne
     }
   }
 });
+
+const gridChangingOptions = [
+  ['deface', 'method', Object.keys(METHODS).filter((name) => METHODS[name].robustfov)],
+  ['brainchop', 'saveConform', [true], '--save-conform'],
+  ['vesselboost', 'downsample', [2, 3, 4], '--downsample'],
+];
+
+for (const [app, name, excluded, omittedFlag] of gridChangingOptions) {
+  test(`${app} scanner builders exclude grid-changing ${name} values`, async () => {
+    const { version } = JSON.parse(await readFile(join(repoRoot, 'apps', app, 'package.json'), 'utf8'));
+    const contract = await loadAppContract({ id: app }, version);
+    const parameter = resolveScannerOperation(contract).op.parameters[name];
+    const descriptor = buildScannerDescriptor({ contract, version, target: 'linux-x64', executable: app });
+    const option = descriptor.options.find((entry) => entry.name === name);
+    const run = { inputs: { image: '/in/head.nii' }, outputDir: '/out', reportPath: '/out/report.json' };
+    const argv = expandScannerCommand(descriptor, run);
+    assert.equal(descriptor.outputs[0].gridCheck, 'exact-input');
+    if (app === 'deface') {
+      assert.deepEqual(parameter.enum, Object.keys(METHODS));
+      assert.deepEqual(option.enum, parameter.enum.filter((value) => !excluded.includes(value)));
+      assert.equal(option.default, 'allineate');
+      assert.ok(argv.includes(option.default));
+    } else {
+      const values = parameter.type === 'boolean' ? [false, true] : parameter.enum;
+      assert.deepEqual(values, [parameter.default, ...excluded]);
+      assert.equal(option, undefined);
+      assert.ok(!argv.includes(omittedFlag));
+    }
+    const python = execFileSync('python3', ['-c', `
+import json, pathlib, sys
+sys.path.insert(0, 'scripts/lib')
+from scanner_descriptor import build_scanner_descriptor_from_repo
+print(json.dumps(build_scanner_descriptor_from_repo(
+    pathlib.Path('.'), app_id=sys.argv[1], version=sys.argv[2], target='linux-x64', executable=sys.argv[1])))
+`, app, version], { cwd: repoRoot, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(python), descriptor);
+  });
+}
 
 test('scanner descriptor validator enforces closed placeholder grammar and safe paths', async () => {
   const pkg = JSON.parse(await readFile(join(repoRoot, 'apps/n4/package.json'), 'utf8'));
@@ -774,4 +813,42 @@ test('Wave 11 MRI descriptors (greedy, aurora, gliomoda, openads, limbstack) exp
       `${appId}: JS and Python scanner descriptors must be byte-for-byte identical`,
     );
   }
+});
+
+test('openads scanner descriptor expands optional bValue and b0Value flags cleanly without defaults', async () => {
+  const pkg = JSON.parse(await readFile(join(repoRoot, 'apps', 'openads', 'package.json'), 'utf8'));
+  const contract = await loadAppContract({ id: 'openads' }, pkg.version);
+  const desc = buildScannerDescriptor({
+    contract,
+    version: pkg.version,
+    target: 'linux-x64',
+    executable: 'openads',
+  });
+  const bValOpt = desc.options.find((o) => o.name === 'bValue');
+  const b0ValOpt = desc.options.find((o) => o.name === 'b0Value');
+  assert.ok(bValOpt, 'openads descriptor must expose bValue option');
+  assert.ok(b0ValOpt, 'openads descriptor must expose b0Value option');
+  assert.equal('default' in bValOpt, false, 'bValue must not declare a default');
+  assert.equal('default' in b0ValOpt, false, 'b0Value must not declare a default');
+
+  const defaultArgv = expandScannerCommand(desc, {
+    inputs: { dwi: '/in/dwi.nii.gz', b0: '/in/b0.nii.gz' },
+    outputDir: '/out',
+    reportPath: '/out/report.json',
+    threads: 1,
+  });
+  assert.equal(defaultArgv.includes('--b-value'), false);
+  assert.equal(defaultArgv.includes('--b0-value'), false);
+
+  const withBArgv = expandScannerCommand(desc, {
+    inputs: { dwi: '/in/dwi.nii.gz', b0: '/in/b0.nii.gz' },
+    outputDir: '/out',
+    reportPath: '/out/report.json',
+    options: { bValue: 800, b0Value: 50 },
+    threads: 1,
+  });
+  const bIdx = withBArgv.indexOf('--b-value');
+  const b0Idx = withBArgv.indexOf('--b0-value');
+  assert.ok(bIdx >= 0 && withBArgv[bIdx + 1] === '800', `expected --b-value 800 in ${withBArgv.join(' ')}`);
+  assert.ok(b0Idx >= 0 && withBArgv[b0Idx + 1] === '50', `expected --b0-value 50 in ${withBArgv.join(' ')}`);
 });

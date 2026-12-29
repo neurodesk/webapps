@@ -39,7 +39,7 @@
             </div>
           </div>
           <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Explore atlas</button>
-          <p class="nd-hint">Research use only. Single-cell matrices stay local in your browser.</p>
+          <p class="nd-hint">Research use only. Up to 100k cells / 30M entries (512 MB text) locally.</p>
         </div>
       </details>
 
@@ -76,7 +76,7 @@
 
     <template id="aboutContent">
       <p>Cell Atlas explores single-cell RNA-seq embeddings, per-cluster QC metrics, and cluster-specific marker genes directly in your browser from 10x Genomics MatrixMarket bundles (matrix.mtx.gz, barcodes.tsv, features.tsv, embeddings.tsv) or combined TSV/CSV cell tables.</p>
-      <p><strong>Methods.</strong> Sparse MatrixMarket counts are indexed in compressed sparse row (CSR) typed arrays and normalized to log1p(CP10K). Marker genes are ranked per cluster by cluster specificity (mean difference × expressing fraction) and Welch t-statistic in a Web Worker.</p>
+      <p><strong>Methods.</strong> Sparse MatrixMarket counts are streamed into compressed sparse row (CSR) typed arrays and normalized to log1p(CP10K), supporting up to 100,000 cells, 30 million non-zero entries, and 512 MB of decompressed MatrixMarket text locally. Marker genes are ranked per cluster by cluster specificity (mean difference × expressing fraction) and Welch t-statistic in a Web Worker.</p>
       <p>For research use only; exploratory single-cell visualization only.</p>
     </template>
     <template id="privacyContent">

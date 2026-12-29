@@ -205,11 +205,12 @@ export function parseEdfHeader(buffer) {
 
   const classified = classifyChannels(rawLabels, physDims);
   const channels = [];
+  const degenerateSkipped = [];
   let recordBytes = 0;
   let sampleByteOffset = 0;
 
   for (let i = 0; i < numSignals; i++) {
-    const cls = classified[i];
+    let cls = classified[i];
     const samplesPerRecord = parseStrictInt(numSamplesStr[i], `samplesPerRecord[${i}]`);
     if (samplesPerRecord < 0) {
       throw new Error(`Invalid samples-per-record (${samplesPerRecord}) for channel "${cls.displayLabel}".`);
@@ -224,15 +225,33 @@ export function parseEdfHeader(buffer) {
 
     if (cls.kind !== 'annotation') {
       if (cls.isEeg) {
-        physMin = parseStrictNumber(physMinStr[i], `physMin[${i}]`);
-        physMax = parseStrictNumber(physMaxStr[i], `physMax[${i}]`);
         digMin = parseStrictInt(digMinStr[i], `digMin[${i}]`);
         digMax = parseStrictInt(digMaxStr[i], `digMax[${i}]`);
         if (digMax === digMin) {
-          throw new Error(`Channel "${cls.displayLabel}" has degenerate digital range (digMin === digMax === ${digMin}).`);
+          // Placeholder / separator channels (e.g. CHB-MIT "-") have digMin === digMax === 0;
+          // treat them as non-EEG with a warning instead of rejecting the recording.
+          degenerateSkipped.push(cls.displayLabel);
+          cls = {
+            ...cls,
+            canonicalName: null,
+            kind: 'non-eeg',
+            isEeg: false,
+            isBipolar: false,
+            isDuplicateCanonical: false,
+            coords: null,
+          };
+          try {
+            physMin = parseStrictNumber(physMinStr[i], `physMin[${i}]`);
+            physMax = parseStrictNumber(physMaxStr[i], `physMax[${i}]`);
+          } catch {
+            // Keep default physical bounds for degenerate non-EEG channel
+          }
+        } else {
+          physMin = parseStrictNumber(physMinStr[i], `physMin[${i}]`);
+          physMax = parseStrictNumber(physMaxStr[i], `physMax[${i}]`);
+          gain = (physMax - physMin) / (digMax - digMin);
+          offset = physMin - gain * digMin;
         }
-        gain = (physMax - physMin) / (digMax - digMin);
-        offset = physMin - gain * digMin;
       } else {
         // Non-EEG auxiliary/status channels may leave calibration headers blank or degenerate;
         // parse leniently without rejecting the recording.
@@ -316,7 +335,32 @@ export function parseEdfHeader(buffer) {
 
   const eegChannels = channels.filter((c) => c.isEeg);
   if (eegChannels.length === 0) {
-    throw new Error(`No EEG channels were detected in this ${format} file.`);
+    const unrecognizedDims = [
+      ...new Set(
+        channels
+          .filter((c) => c.kind === 'non-eeg' && c.physDim !== '' && parseVoltageScaleToUv(c.physDim) === null)
+          .map((c) => c.physDim),
+      ),
+    ];
+    const details = [];
+    if (unrecognizedDims.length > 0) {
+      details.push(
+        `unrecognized physical dimension(s): ${unrecognizedDims.slice(0, 6).map((d) => `"${d}"`).join(', ')}`,
+      );
+    }
+    if (degenerateSkipped.length > 0) {
+      details.push(`${degenerateSkipped.length} channel(s) had degenerate digital range (digMin === digMax)`);
+    }
+    const suffix = details.length > 0 ? ` (${details.join('; ')})` : '';
+    throw new Error(`No EEG channels were detected in this ${format} file${suffix}.`);
+  }
+
+  if (degenerateSkipped.length > 0) {
+    const preview = degenerateSkipped.slice(0, 6).map((l) => `"${l}"`).join(', ');
+    const more = degenerateSkipped.length > 6 ? ` and ${degenerateSkipped.length - 6} more` : '';
+    warnings.push(
+      `Skipped ${degenerateSkipped.length} channel(s) with degenerate digital range (${preview}${more}) as non-EEG.`,
+    );
   }
 
   const refRate = eegChannels[0].sampleRateHz;
@@ -633,6 +677,44 @@ export function parseEdf(buffer, { startSec = 0, durationSec = 0 } = {}) {
     eegMeta[c] = ch;
   }
 
+  // Trim constant trailing record padding shared by all EEG channels at the end of a segment.
+  // EDF/BDF writers commonly zero-pad the final data record when the recording stops mid-record.
+  let effectiveSamples = nSamples;
+  let effectiveEndSec = actualEndSec;
+  if (endRec === activeSeg.endRec && trimEnd === totalRecSamples && eegCount > 0 && nSamples > 16) {
+    let commonTailLen = nSamples;
+    for (let c = 0; c < eegCount; c++) {
+      const rawDig = eegRawDigital[c];
+      const lastVal = rawDig[nSamples - 1];
+      let run = 1;
+      while (run < commonTailLen && rawDig[nSamples - 1 - run] === lastVal) {
+        run++;
+      }
+      commonTailLen = run;
+      if (commonTailLen === 0) break;
+    }
+    const minPaddingSamples = Math.max(2, Math.round(0.25 * header.sampleRateHz));
+    const maxPaddingSamples = Math.min(
+      Math.floor(0.5 * nSamples),
+      Math.max(samplesPerEegRec * 2, Math.round(2 * header.sampleRateHz)),
+    );
+    if (
+      commonTailLen >= minPaddingSamples &&
+      commonTailLen <= maxPaddingSamples &&
+      nSamples - commonTailLen >= 16
+    ) {
+      effectiveSamples = nSamples - commonTailLen;
+      effectiveEndSec = actualStartSec + effectiveSamples / header.sampleRateHz;
+      for (let c = 0; c < eegCount; c++) {
+        eegSignals[c] = eegSignals[c].subarray(0, effectiveSamples);
+        eegRawDigital[c] = eegRawDigital[c].subarray(0, effectiveSamples);
+      }
+      warnings.push(
+        `Trimmed ${(commonTailLen / header.sampleRateHz).toFixed(2)} s of constant trailing record padding (${effectiveEndSec.toFixed(2)}–${actualEndSec.toFixed(2)} s) shared by all EEG channels.`,
+      );
+    }
+  }
+
   // Decode BioSemi Status channel trigger transitions (unsigned 24-bit words, low 16 bits = trigger code).
   // Seed prevCode from the sample immediately preceding the crop so transitions at the exact crop
   // boundary are preserved, and detect the steady-state idle code (mode, e.g. 0 or 0xFF00) so
@@ -703,16 +785,16 @@ export function parseEdf(buffer, { startSec = 0, durationSec = 0 } = {}) {
 
   // Filter annotations to those overlapping the analyzed window, preserving original timestamps
   const windowAnnotations = [...annotations, ...statusTriggers]
-    .filter((ev) => ev.onsetSec + ev.durationSec >= actualStartSec - 1e-6 && ev.onsetSec <= actualEndSec + 1e-6)
+    .filter((ev) => ev.onsetSec + ev.durationSec >= actualStartSec - 1e-6 && ev.onsetSec <= effectiveEndSec + 1e-6)
     .sort((a, b) => a.onsetSec - b.onsetSec);
 
   return {
     header,
     sampleRateHz: header.sampleRateHz,
-    nSamples,
+    nSamples: effectiveSamples,
     windowStartSec: actualStartSec,
-    windowEndSec: actualEndSec,
-    windowDurationSec: nSamples / header.sampleRateHz,
+    windowEndSec: effectiveEndSec,
+    windowDurationSec: effectiveSamples / header.sampleRateHz,
     firstRecordOnsetSec,
     discontinuities: { gapCount, overlapCount, segmentCount: segments.length },
     eegChannels: eegMeta,

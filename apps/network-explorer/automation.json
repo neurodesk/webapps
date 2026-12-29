@@ -7,7 +7,7 @@
   "operations": {
     "analyze": {
       "title": "Explore network",
-      "description": "Build an undirected simple graph from pairs of node names. Ignore loops, incomplete edges and repeated edges. Compute degrees, degree centrality and connected components.",
+      "description": "Build an undirected simple graph from pairs of trimmed non-empty node names. Keep literal codes such as NA as node names. Ignore loops, blank endpoints and repeated edges. Compute degrees, degree centrality and connected components.",
       "mode": "batch",
       "inputs": {
         "dataset": {

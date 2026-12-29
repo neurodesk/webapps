@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
+import { writeNiftiVolume } from '../src/file-io/nifti-volume.js';
 import {
   FileIOController,
   allocateNifti,
@@ -10,7 +12,9 @@ import {
   createRgb24Nifti,
   createNiftiHeaderFromVolume,
   createNiftiFromVolume,
+  decodeNiftiBuffer,
   filesFromDataTransferItems,
+  inflateGzip,
   isNiftiFile,
   parseNiftiHeader,
   readNiftiFrames,
@@ -260,6 +264,51 @@ test('sameNiftiGrid rejects different dimensions', () => {
   assert.equal(sameNiftiGrid(gridHeader(), b), false);
 });
 
+test('gzip size limits reject excess output without confusing a complete read with a header prefix', async () => {
+  const raw = new Uint8Array(65536).fill(42);
+  const gzip = gzipSync(raw);
+  assert.deepEqual(await inflateGzip(gzip, { maxOutputBytes: raw.length }), raw);
+  await assert.rejects(inflateGzip(gzip, { maxOutputBytes: raw.length - 1 }), /maximum allowed size.*65535/);
+  await assert.rejects(decodeNiftiBuffer(gzip, { maxOutputBytes: 1024 }), /maximum allowed size.*1024/);
+  const damaged = Uint8Array.from(gzip);
+  damaged[damaged.length - 8] ^= 1;
+  await assert.rejects(inflateGzip(damaged), /damaged/);
+  await assert.rejects(inflateGzip(gzip.subarray(0, -1)), /truncated|damaged/);
+});
+
+test('gzip uses the declared series size across frames and still limits trailing data', async () => {
+  const offset = 2048;
+  const dims = [32, 32, 4, 6];
+  const size = offset + 32 * 32 * 4 * 6 * Float32Array.BYTES_PER_ELEMENT;
+  const options = { fallbackMaxBytes: 1024 };
+  for (const little of [true, false]) {
+    const raw = new Uint8Array(size + 16);
+    const view = new DataView(raw.buffer);
+    view.setInt32(0, 348, little);
+    [dims.length, ...dims].forEach((n, i) => view.setInt16(40 + 2 * i, n, little));
+    view.setInt16(70, 16, little);
+    view.setInt16(72, 32, little);
+    view.setFloat32(108, offset, little);
+    raw.set([110, 43, 49, 0], 344);
+    view.setFloat32(size - 4, 42, little);
+    const gzip = gzipSync(raw);
+    assert.deepEqual(await inflateGzip(gzip, options), raw);
+    await assert.rejects(inflateGzip(gzip, { maxOutputBytes: size - 1 }), /maximum allowed size/);
+    view.setInt16(48, 1, little);
+    await assert.rejects(inflateGzip(gzipSync(raw)), /NIfTI.*declared/);
+    view.setInt16(40, 8, little);
+    await assert.rejects(inflateGzip(gzipSync(raw), options), /maximum allowed size.*1024/);
+  }
+  const v2 = new Uint8Array(writeNiftiVolume({
+    version: 2,
+    dims: [8, 8, 8],
+    data: new Uint16Array(512).fill(1234),
+    affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+  }));
+  assert.deepEqual(await inflateGzip(gzipSync(v2), options), v2);
+  await assert.rejects(inflateGzip(gzipSync(new Uint8Array(1025)), options), /maximum allowed size.*1024/);
+});
+
 test('decodeNiftiBuffer decodes gzip whole or only the first maxBytes', async () => {
   const { gzipSync } = await import('node:zlib');
   const { decodeNiftiBuffer } = await import('../src/file-io/index.js');
@@ -400,4 +449,64 @@ test('createNiftiFromData keeps exact raw max by default and supports opt-in rob
   for (let i = 0; i < 140; i++) labels16[i] = 1 + (i % 50);
   labels16[140] = 2035;
   assert.equal(calMaxOf(createNiftiFromData(labels16, header)), 2035);
+});
+
+test('decodeNiftiBuffer reports truncated gzip cleanly instead of Failed to fetch and readNiftiImageData reports truncated payloads', async () => {
+  const valid = createNiftiFromVolume({ dims: [4, 4, 4], img: new Float32Array(64) });
+  const gz = gzipSync(new Uint8Array(valid));
+  const truncatedGz = gz.subarray(0, Math.floor(gz.length / 2));
+  await assert.rejects(
+    decodeNiftiBuffer(truncatedGz),
+    (err) => /truncated|damaged/i.test(err.message) && !/Failed to fetch/i.test(err.message),
+  );
+  // Valid gzip still decodes completely.
+  const full = await decodeNiftiBuffer(gz);
+  assert.equal(full.byteLength, valid.byteLength);
+
+  // Uncompressed NIfTI cut short in its voxel payload reports truncation, not "Invalid image size."
+  const truncatedRaw = valid.slice(0, valid.byteLength - 16);
+  assert.throws(() => readNiftiImageData(truncatedRaw), /truncated/i);
+
+  // Multi-member gzip (bgzip) and trailing zero padding either decode completely (on runtimes whose
+  // DecompressionStream supports them) or explain the browser decoder limit rather than calling a
+  // valid stream damaged.
+  const half = Math.floor(valid.byteLength / 2);
+  const member1 = gzipSync(new Uint8Array(valid, 0, half));
+  const member2 = gzipSync(new Uint8Array(valid, half));
+  const multiMember = new Uint8Array(member1.length + member2.length);
+  multiMember.set(member1, 0);
+  multiMember.set(member2, member1.length);
+  const padded = new Uint8Array(gz.length + 64);
+  padded.set(gz, 0);
+  for (const input of [multiMember, padded]) {
+    try {
+      const decoded = await decodeNiftiBuffer(input);
+      assert.equal(decoded.byteLength, valid.byteLength);
+    } catch (err) {
+      assert.match(err.message, /multiple compressed members|trailing padding/i);
+      assert.doesNotMatch(err.message, /damaged/i);
+    }
+  }
+
+  // Deterministically verify Chromium's trailing-data DecompressionStream error across Node versions.
+  const OriginalDecompressionStream = globalThis.DecompressionStream;
+  globalThis.DecompressionStream = class {
+    constructor() {
+      const writable = new WritableStream();
+      const readable = new ReadableStream({
+        pull() {
+          throw new TypeError('Junk found after end of compressed data');
+        },
+      });
+      return { writable, readable };
+    }
+  };
+  try {
+    await assert.rejects(
+      decodeNiftiBuffer(multiMember),
+      (err) => /multiple compressed members|trailing padding/i.test(err.message) && !/damaged/i.test(err.message),
+    );
+  } finally {
+    globalThis.DecompressionStream = OriginalDecompressionStream;
+  }
 });

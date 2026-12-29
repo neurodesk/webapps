@@ -15,7 +15,12 @@ import {
 import { downloadFile } from "@neurodesk/webapp-components/file-io";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
-import { assertNiftiFileSize, assertTotalInputSize, worldToVoxel } from "@neurodesk/dental-core/volume3d";
+import {
+  assertNiftiFileSize,
+  assertTotalInputSize,
+  selectSingleConvertedVolume,
+  worldToVoxel,
+} from "@neurodesk/dental-core/volume3d";
 import { sha256Hex } from "@neurodesk/dental-core/raster";
 import workerUrl from "./worker.js?worker&url";
 import {
@@ -457,12 +462,8 @@ async function loadFiles(
     assertTotalInputSize(chosen);
     const images = await readImageFiles(chosen, { signal: current });
     assertCurrentLoad();
-    if (images.length !== 1) {
-      throw new Error(
-        `Choose one CBCT NIfTI file or one DICOM series; got ${images.length} volumes.`,
-      );
-    }
-    const [file] = images;
+    const { file, warning: seriesWarning } = await selectSingleConvertedVolume(images);
+    assertCurrentLoad();
     // Enforce byte budget BEFORE reading the file into memory.
     assertNiftiFileSize(file.size);
     const buffer = await file.arrayBuffer();
@@ -484,6 +485,9 @@ async function loadFiles(
       },
     );
     assertCurrentLoad();
+    if (seriesWarning) {
+      volume.warnings = [seriesWarning, ...(volume.warnings || [])];
+    }
 
     const demo = examples.find(({ files }) => files[0].name === file.name && files[0].sha256 === digest);
     const preset = demo && readSettings(demo.automation.parameters);
@@ -538,7 +542,11 @@ async function loadFiles(
       : pinned
       ? `${file.name} loaded with reference FDI #48 landmarks · ready to analyze`
       : `${file.name} loaded · place M2, M3, ramus, and canal landmarks to analyze`;
-    status(readyMsg);
+    for (const warningMsg of volume.warnings || []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
+    const warnSuffix = volume.warnings?.length ? ` · ${volume.warnings[0]}` : "";
+    status(`${readyMsg}${warnSuffix}`);
     log.log(
       `Loaded ${file.name} (${nx}×${ny}×${nz}, ${sp} mm, ${volume.affineSource}, pinned=${pinned})`,
       "info",
@@ -588,6 +596,7 @@ async function computeAnalysis(signal, rawSettings = formValues()) {
       spacing: input.volume.spacing,
       affine: input.volume.affine,
       invAffine: input.volume.invAffine,
+      warnings: input.volume.warnings || [],
       data: dataCopy,
     };
 

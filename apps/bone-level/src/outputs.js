@@ -12,7 +12,7 @@ function fmtNum(value, decimals = 2) {
 }
 
 /** Build structured CSV table of mesial, distal, and tooth-level bone-level measurements. */
-export function boneLevelCsv(analysis) {
+export function boneLevelCsv(analysis, landmarkReview = null) {
   const headers = [
     "site",
     "tooth_fdi",
@@ -221,6 +221,21 @@ export function boneLevelCsv(analysis) {
     ]);
   }
 
+  if (landmarkReview?.hasUntouched) {
+    rows.push([
+      "provenance",
+      toothFdi,
+      toothDisplay,
+      notation,
+      "landmark_review",
+      landmarkReview.status,
+      "",
+      "",
+      "",
+      landmarkReview.warning,
+    ]);
+  }
+
   return buildCsv(headers, rows);
 }
 
@@ -240,6 +255,16 @@ export function boneLevelProvenance(analysis, inputMeta = {}) {
       tooth: analysis.tooth,
       sites: analysis.sites,
       summary: analysis.summary,
+      ...(inputMeta?.landmarkReview
+        ? {
+            landmarkReview: {
+              status: inputMeta.landmarkReview.status,
+              placedCount: inputMeta.landmarkReview.placedCount,
+              totalCount: inputMeta.landmarkReview.totalCount,
+              untouchedLandmarks: [...inputMeta.landmarkReview.untouchedLandmarks],
+            },
+          }
+        : {}),
     },
     warnings: analysis.warnings,
   });
@@ -259,7 +284,7 @@ export function boneLevelProvenance(analysis, inputMeta = {}) {
 /** Build all three declared downloadable File artifacts for createResultList and automation. */
 export function buildOutputFiles(analysis, inputMeta, annotatedPngBytes) {
   const stem = baseStem(inputMeta?.name || "radiograph");
-  const csvText = boneLevelCsv(analysis);
+  const csvText = boneLevelCsv(analysis, inputMeta?.landmarkReview ?? null);
   const record = boneLevelProvenance(analysis, inputMeta);
 
   const metricsFile = new File([csvText], `${stem}_bone_level.csv`, { type: "text/csv" });

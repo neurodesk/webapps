@@ -28,6 +28,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchBytesWithRetry } from '../../../packages/components/src/net/fetchWithRetry.js';
 import fs from 'node:fs/promises';
 import { chromium } from 'playwright';
 
@@ -52,9 +53,7 @@ async function ensureMni160() {
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   await fs.mkdir(path.dirname(MNI160_CACHE), { recursive: true });
   console.log(`Fetching lnm-mni160 reference for browser smoke...`);
-  const r = await fetch(MNI160_URL);
-  if (!r.ok) throw new Error(`lnm-mni160 fetch failed: HTTP ${r.status}`);
-  const buf = Buffer.from(await r.arrayBuffer());
+  const buf = Buffer.from(await fetchBytesWithRetry(MNI160_URL, {}, { retryTransient: true }));
   await fs.writeFile(MNI160_CACHE, buf);
   return MNI160_CACHE;
 }

@@ -89,3 +89,88 @@ test("the viewer's NIfTI spacing is the voxel size in millimetres", () => {
   assert.deepEqual(displaySpacing({ x: 0.126, y: 0.126, z: 0.133 }), [0.000126, 0.000126, 0.000133]);
   assert.deepEqual(displayAffine(512, [0.000126, 0.000126, 0.000133])[1], [0, -0.000126, 0, 511 * 0.000126]);
 });
+
+test("loading a file without metadata clears fields filled from the previous file's header but keeps user-typed fields", async () => {
+  const { mergeHeaderMetadata } = await import("../src/config.js");
+  const blank = { microscope: "widefield", na: "", refractiveIndex: "", emission: "", excitation: "", pixelX: "", pixelY: "", zStep: "" };
+  const ijDecoded = { metadata: { pixelSize: { x: 0.065, y: 0.065, z: 0.2 } }, optics: { type: null, na: null, refractiveIndex: null, emission: null, excitation: null } };
+  const plainDecoded = { metadata: { pixelSize: { x: null, y: null, z: null } }, optics: { type: null, na: null, refractiveIndex: null, emission: null, excitation: null } };
+
+  // 1. Load calibrated ImageJ file -> voxel fields filled from header
+  const step1 = mergeHeaderMetadata(blank, ijDecoded, new Set());
+  assert.equal(step1.values.pixelX, "0.065");
+  assert.equal(step1.values.pixelY, "0.065");
+  assert.equal(step1.values.zStep, "0.2");
+
+  // 2. User types NA, immersion, emission (not in metadataFilled)
+  const afterUserTyped = { ...step1.values, na: "1.4", refractiveIndex: "1.518", emission: "520" };
+
+  // 3. Load uncalibrated file -> previous file's header voxel fields are cleared, user-typed optics kept
+  const step2 = mergeHeaderMetadata(afterUserTyped, plainDecoded, step1.metadataFilled);
+  assert.equal(step2.values.pixelX, "");
+  assert.equal(step2.values.pixelY, "");
+  assert.equal(step2.values.zStep, "");
+  assert.equal(step2.values.na, "1.4");
+  assert.equal(step2.values.refractiveIndex, "1.518");
+  assert.equal(step2.values.emission, "520");
+
+  // 4. If the user explicitly typed pixelX, loading another uncalibrated file keeps it
+  const userEdited = { ...step2.values, pixelX: "0.1" };
+  const step3 = mergeHeaderMetadata(userEdited, plainDecoded, step2.metadataFilled);
+  assert.equal(step3.values.pixelX, "0.1");
+});
+
+test("automation run-qc clears header voxel sizes on the next uncalibrated load unless explicitly supplied", async () => {
+  const { clearMetadataFilledForParameters, mergeHeaderMetadata } = await import("../src/config.js");
+  const baseForm = {
+    analysis: "psf",
+    microscope: "widefield",
+    na: "",
+    refractiveIndex: "",
+    emission: "",
+    excitation: "",
+    pixelX: "",
+    pixelY: "",
+    zStep: "",
+    boxRadius: "",
+    prominence: "",
+    minR2: "0.95",
+    excludeSaturated: true,
+  };
+  const ijDecoded = {
+    metadata: { pixelSize: { x: 0.065, y: 0.065, z: 0.2 } },
+    optics: { type: null, na: null, refractiveIndex: null, emission: null, excitation: null },
+  };
+  const plainDecoded = {
+    metadata: { pixelSize: { x: null, y: null, z: null } },
+    optics: { type: null, na: null, refractiveIndex: null, emission: null, excitation: null },
+  };
+
+  // 1. Calibrated stack -> run-qc with optics only -> uncalibrated stack clears voxel sizes and refuses run
+  const loadedCal = mergeHeaderMetadata(baseForm, ijDecoded, new Set());
+  const opticsOnly = { analysis: "psf", microscope: "widefield", na: "1.4", refractiveIndex: "1.518", emission: "520" };
+  const resolved1 = readSettings({ ...loadedCal.values, ...opticsOnly });
+  assert.equal(resolved1.pixelX, 0.065);
+  assert.equal(resolved1.zStep, 0.2);
+  const afterRun1Form = { ...loadedCal.values, ...opticsOnly };
+  const afterRun1Filled = clearMetadataFilledForParameters(loadedCal.metadataFilled, opticsOnly);
+  const afterUncal1 = mergeHeaderMetadata(afterRun1Form, plainDecoded, afterRun1Filled);
+  assert.equal(afterUncal1.values.pixelX, "");
+  assert.equal(afterUncal1.values.pixelY, "");
+  assert.equal(afterUncal1.values.zStep, "");
+  assert.throws(
+    () => readSettings(afterUncal1.values),
+    (error) => error instanceof SettingsError && error.field === "pixelX",
+  );
+
+  // 2. Same with pixelX explicitly supplied in automation parameters -> pixelX is kept, pixelY/zStep cleared
+  const withPixelX = { ...opticsOnly, pixelX: "0.08" };
+  const resolved2 = readSettings({ ...loadedCal.values, ...withPixelX });
+  assert.equal(resolved2.pixelX, 0.08);
+  const afterRun2Form = { ...loadedCal.values, ...withPixelX };
+  const afterRun2Filled = clearMetadataFilledForParameters(loadedCal.metadataFilled, withPixelX);
+  const afterUncal2 = mergeHeaderMetadata(afterRun2Form, plainDecoded, afterRun2Filled);
+  assert.equal(afterUncal2.values.pixelX, "0.08");
+  assert.equal(afterUncal2.values.pixelY, "");
+  assert.equal(afterUncal2.values.zStep, "");
+});

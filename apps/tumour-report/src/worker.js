@@ -18,6 +18,7 @@ import {
   segmentTumour,
 } from "@neurodesk/tumour-report";
 import {
+  buildSuppliedTumourMask,
   gridsMatch,
   validateVolume,
 } from "@neurodesk/tumour-report/preprocess";
@@ -223,6 +224,8 @@ self.onmessage = async ({ data: job }) => {
     let models = [];
     let patches = 0;
 
+    let suppliedMaskLabels = null;
+
     if (job.maskFile) {
       progress(0.05, "Reading supplied tumour mask…");
       const maskVol = await readNiftiVolumeAsync(await job.maskFile.arrayBuffer());
@@ -230,7 +233,10 @@ self.onmessage = async ({ data: job }) => {
       if (!gridsMatch(volume, maskVol)) {
         throw new Error(`Supplied tumour mask (${maskVol.dims.join(" × ")}) is not aligned to the T1c voxel-to-RAS grid (${volume.dims.join(" × ")}).`);
       }
-      tumourMask = nonZeroMask(maskVol.data);
+      const supplied = buildSuppliedTumourMask(maskVol.data, { maskLabels: job.maskLabels });
+      tumourMask = supplied.mask;
+      suppliedMaskLabels = supplied.selectedLabels;
+      warnings.push(...supplied.warnings);
       log(`Using supplied tumour mask ${job.maskFile.name}`);
       if (job.skullStripped) {
         brainMask = nonZeroMask(volume.data);
@@ -353,6 +359,7 @@ self.onmessage = async ({ data: job }) => {
       warnings,
       provenance: {
         mode: job.maskFile ? "supplied-mask" : "raidionics-v1.3",
+        ...(suppliedMaskLabels ? { suppliedMaskLabels } : {}),
         skullStripped: Boolean(job.skullStripped),
         backend: job.maskFile && !models.length ? "cpu-morphometry" : usedBackend,
         models,

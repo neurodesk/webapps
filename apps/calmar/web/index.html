@@ -32,6 +32,7 @@
       "@neurodesk/webapp-components/viewer": "./vendor/webapp-components/src/viewer/index.js",
       "@neurodesk/webapp-components/file-io": "./vendor/webapp-components/src/file-io/index.js",
       "@neurodesk/webapp-components/volume": "./vendor/webapp-components/src/volume/index.js",
+      "@neurodesk/webapp-components/fetch": "./vendor/webapp-components/src/net/fetchWithRetry.js",
       "@neurodesk/webapp-components/": "./vendor/webapp-components/src/"
     }
   }
@@ -496,6 +497,7 @@
             <div class="nd-report-heading nd-heading-inline"><h3>Scan confirmation</h3></div>
             <button type="button" id="captureReportScan" class="btn btn-secondary">View scan with lesion mask</button>
           </section>
+          <div id="lesionMaskWarning" class="nd-message warning hidden" role="note"></div>
           <div id="outsideAtlasWarning" class="nd-message warning hidden" role="note"></div>
           <section aria-label="Direct lesion overlap">
             <div class="nd-report-heading nd-heading-inline">
@@ -778,7 +780,7 @@
         <li>Downloaded result files are created locally from browser memory.</li>
       </ul>
       <h4>Third-party services</h4>
-      <p>Static app files and public atlas assets may be served from external hosting, but patient-derived files are not sent to those services by the analysis code. The Neurodesk hosting layer records page views only, unless your browser sends Do Not Track or Global Privacy Control. It does not send custom events, patient images, masks, voxel values, screenshots, generated outputs, filenames, or analysis results to Google Analytics.</p>
+      <p>Static app files and public atlas assets may be served from external hosting, but patient-derived files are not sent to those services by the analysis code. The Neurodesk hosting layer records page views only, unless your browser sends Do Not Track or Global Privacy Control. It does not send custom events, patient images, masks, voxel values, screenshots, generated outputs, filenames, or analysis results to Google Analytics. Google Analytics sets cookies to recognise your browser on later visits.</p>
     </div>
   </div>
 </div>

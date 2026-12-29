@@ -51,7 +51,7 @@
             <div class="nd-section-content">
               <div class="nd-field">
                 <label for="pixelsPerMm">Scale <small>px/mm</small>
-                  <span class="nd-info-icon" tabindex="0" aria-label="About spatial scale calibration">i<span class="nd-info-tooltip">Manual calibration in pixels per millimetre. Leave at 0 to use DICOM pixel spacing if present, or keep uncalibrated linear measures in pixels without fabricating mm.</span></span>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About spatial scale calibration">i<span class="nd-info-tooltip">Manual calibration in pixels per millimetre. Leave at 0 to use DICOM pixel spacing if present, or keep uncalibrated linear measures in pixels without fabricating mm. When DICOM row and column spacing are unequal, a manual px/mm value applies horizontally (columns) and the vertical scale follows from the DICOM ratio.</span></span>
                 </label>
                 <input id="pixelsPerMm" type="number" min="0" max="1000" step="any" value="0" inputmode="decimal" />
               </div>

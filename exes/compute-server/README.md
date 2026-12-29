@@ -8,7 +8,7 @@ send processing to it. Set up only the tools you want:
 | --- | --- | --- | --- |
 | [NeSVoR](https://webapps.neurodesk.org/nesvor/) | `nesvor` | Required, or start with `--cpu` (an estimated day or longer per job with the default settings) | `vnmd/nesvor_0.5.0@sha256:4a9b346297bd5c10af4047745b6fa82f2912e06c8fecaab615f2adcb32599f64` |
 | [Spinal Cord Toolbox](https://webapps.neurodesk.org/sct/) | `sct` | Not needed | `vnmd/spinalcordtoolbox_7.3.3@sha256:974f6019415df81465ac03102d27b8a23945155b96a45e7b5f525a3d0d55ab83` |
-| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional, with driver 580 or newer; on the CPU it is much slower | `vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a` |
+| [Histology to MRI](https://webapps.neurodesk.org/histo2mri/) | `histo2mri` | Optional: Turing generation (2018) or newer, driver 525.60.13 or newer (tested with 535; Blackwell cards such as the RTX 50 series need 570.26 or newer); otherwise on the CPU, much more slowly | `vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd` |
 
 In single-owner mode it also runs Cryo-EM on a Slurm cluster (see
 [HPC](#hpc-single-owner-mode-and-slurm)). The supported deployment is Linux x86-64
@@ -56,11 +56,13 @@ owner-readable `sessions.json`; do not edit it while the service is running.
 `neurodesk-compute doctor` takes the same flags as `serve`, so pass the ones you
 will start the server with (`--runner`, `--cpu`, `--image`). It checks the host:
 Docker, `nvidia-smi`, Apptainer and a native `nesvor`, whether `serve` accepts the
-flags, and whether Docker can pass the GPU to a container. It then reports each tool
-as ready or not. A tool is ready when the selected runner offers it, its image is
-present and, if it needs a GPU, nothing shows that its jobs cannot use one. When the
-check of the GPU does not settle it, `doctor` says so and why; jobs are then tried on
-the GPU. Under a tool that is not ready it prints the command or step that fixes it:
+flags, whether Docker can pass the GPU to a container, and whether Apptainer starts a
+container with the flags of a job. It reports each tool as **ready**, **not ready**
+or **unconfirmed**. A tool is ready when the selected runner offers it, its image
+is present and, if it needs a GPU, nothing shows that its jobs cannot use one.
+If the GPU check is inconclusive, `doctor` explains why and jobs still try the GPU.
+An Apptainer startup timeout leaves readiness unconfirmed. For a tool that is
+not ready, `doctor` prints the command or step that fixes it.
 
 ```
 tools:
@@ -75,15 +77,24 @@ tools:
 | 1 | No tool is ready, no runner is usable, or `serve` would refuse the flags. |
 
 A host set up for one tool therefore passes. Read the tool's own line to find out
-about a particular one. `doctor` does not look inside images and starts no job. With
-Docker it may start a container that runs `nvidia-smi` and exits, once for each image
-that uses the GPU. For a Slurm cluster it checks only the flags, the Slurm commands
-and that the image exists; use `check-slurm` for the rest.
+about a particular one. `doctor` starts no scientific job. With Docker it may run a
+short GPU check in each image that uses the GPU. With Apptainer it runs `true`
+in the image. For a Slurm cluster it checks only the flags, the Slurm commands
+and that the image exists. Use `check-slurm` for the rest.
+
+If Apptainer takes over 60 seconds to start, `doctor` reports the check as
+unconfirmed and exits with status 1 when no tool is confirmed ready. A script
+that chains `doctor && serve` will stop at that point. If the timeout is the
+only problem, you can start `serve` separately and try a job. Paired clients see
+a warning about a failed or inconclusive check before uploading. That warning
+describes startup only.
+After fixing the problem you can retry a job or restart the server to recheck.
 
 ## Using it from a browser
 
-**A. Bundled page.** Open `https://<server>:8765/` (or `http://` with
-`--insecure-http`). The release archive can carry a `www/` directory beside the
+**A. Bundled page.** Open `https://<server>:8765/` (or `http://localhost:8765/`
+on the same computer or through an SSH tunnel with `--insecure-http`). The
+release archive can carry a `www/` directory beside the
 executable with the built nesvor app, which the server serves at `/` with
 cross-origin-isolation headers; `--www DIR` points at another build. The page is
 same-origin with the API, so no certificate warning has to be accepted twice.
@@ -117,16 +128,140 @@ connection. A reverse proxy can terminate trusted TLS.
 always allowed unless the server runs with `--strict-origins`; other origins, such as
 `https://microscopyapps.sciget.org`, need `--allow-origin`.
 
+Without HTTPS (`--insecure-http`), the server listens on loopback only (`127.0.0.1:8765`
+by default; only `127.0.0.0/8`, `[::1]` and `localhost` are accepted). Reach it from
+another computer through an SSH tunnel (`ssh -N -L 8765:127.0.0.1:8765 <user>@<server>`)
+or a reverse proxy on the same computer that provides HTTPS, or use HTTPS directly. A
+server inside a container cannot be reached through a published port without HTTPS; use
+HTTPS instead.
+
+Without HTTPS (`--insecure-http`), the server also checks the host name of every request
+(including static pages at `/` and API routes, with or without `--strict-origins`) and
+answers only for IP addresses (IPv4 and IPv6, any port), `localhost` and `.localhost`
+names, this computer's configured host name (plus its first label and `.local`), the
+host in `--listen`, and extra bare host names passed with `--allow-host`. Requests for
+other host names are refused with HTTP 421. Pass `--allow-host <name>` when a reverse
+proxy or similar service on the same computer forwards another DNS name in `Host`. A
+reverse proxy on the same computer in front of a plain-HTTP server must either rewrite
+`Host` to `127.0.0.1:<port>` (while enforcing its own host allowlist) or forward its
+public host name with `--allow-host <name>` on `neurodesk-compute` (and
+`--allow-origin https://<name>` when serving the bundled page behind HTTPS). Over HTTPS,
+the certificate governs host names, so this host list is not applied.
+
+## Connect a PACS
+
+PACS access is opt-in. Start with synthetic data on loopback in per-pairing
+mode. Use a private data directory and keep the configuration readable only
+by the service account. The browser talks to the compute server. Only the
+compute server needs the archive credentials.
+
+1. Enable QIDO-RS, WADO-RS and STOW-RS on the archive. For Orthanc with the
+   DICOMweb plugin, the default service root ends in `/dicom-web`. Save this
+   example as `pacs.json`, substituting the actual URL and credentials.
+
+   ```json
+   {
+     "limits": {
+       "ownerBytes": 536870912, "installationBytes": 1073741824,
+       "maxInstances": 1024, "receiverSpoolBytes": 536870912,
+       "retentionSeconds": 3600, "searchSeconds": 300, "maxSearchResults": 10
+     },
+     "audit": { "enabled": true, "retentionDays": 30, "includeProtectedIdentifiers": false },
+     "cleanup": {
+       "enabled": true, "duplicatePreventionSeconds": 3600,
+       "allowProtectedDeliveryRecords": true
+     },
+     "nodes": [{
+       "id": "lab", "profileRevision": "r1", "destinationIdentity": "lab-archive-1",
+       "operations": ["search", "retrieve", "store"],
+       "outputFamilies": ["derivedMR"], "verification": ["query"],
+       "acceptedSopClasses": ["1.2.840.10008.5.1.4.1.1.4"],
+       "acceptedTransferSyntaxes": ["1.2.840.10008.1.2.1", "1.2.840.10008.1.2"],
+       "adapter": {
+         "type": "dicomweb",
+         "qidoUrl": "http://127.0.0.1:8042/dicom-web",
+         "wadoUrl": "http://127.0.0.1:8042/dicom-web",
+         "stowUrl": "http://127.0.0.1:8042/dicom-web",
+         "username": "REPLACE_ME", "password": "REPLACE_ME"
+       }
+     }]
+   }
+   ```
+
+   For DIMSE, instead run a **dedicated, disposable Orthanc receiver**.
+   The gateway purges unsolicited instances from it. Never point this adapter
+   at an archive containing other data. Configure the remote archive as a
+   modality named `hospital` in the receiver. For C-MOVE, configure the
+   receiver's AE title, reachable host and DICOM port on the archive too.
+   Allow the receiver to query and store. Keep `JobsHistorySize` large enough
+   for concurrent jobs so receipts are available for polling. Set `SaveJobs`
+   to false on the receiver. Replace just the adapter above with
+
+   ```json
+   {
+     "type": "orthanc", "baseUrl": "http://127.0.0.1:8043",
+     "username": "REPLACE_ME", "password": "REPLACE_ME",
+     "modality": "hospital", "retrieveMethod": "c-move"
+   }
+   ```
+
+   Use `c-get` only if both peers support it. The receiver needs authenticated
+   REST access including deletion of queries, jobs and instances. Keep its
+   REST port private. A timeout or crash can leave jobs on the receiver.
+
+2. Start the server in an interactive terminal. This loopback smoke test
+   uses a simulated compute runner. Archive operations still reach the PACS.
+
+   ```sh
+   chmod 600 pacs.json
+   neurodesk-compute serve --runner simulate --listen 127.0.0.1:18765 \
+     --insecure-http --data-dir ./lab-data --pacs-config ./pacs.json
+   ```
+
+   With PACS enabled, redirected output omits the pairing code. Pair once
+   from the PACS panel in the hosted Easy-MP2RAGE or Brain Extraction app.
+   Both apps are separate from the compute server archive. Enter
+   `http://127.0.0.1:18765` as the server address on the same machine.
+   In a fresh test directory with one pairing, the sole
+   key in `lab-data/owners.json` identifies that owner. On a shared service,
+   verify the paired client identity with the user before issuing a grant.
+
+3. In a second terminal, grant that owner access to one test patient. Replace
+   the owner, operator identity and synthetic patient ID as appropriate.
+
+   ```sh
+   neurodesk-compute pacs grant --data-dir ./lab-data --pacs-config ./pacs.json \
+     --owner OWNER_ID --principal lab-user --node lab --patient-id PAT001 \
+     --operations search,retrieve,store --output-families derivedMR
+   ```
+
+4. Click **Refresh permissions** in the PACS panel, search by the exact patient ID
+   and select a series. Easy-MP2RAGE can send derived MR. Brain Extraction
+   requires a separately qualified SEG/SR profile for those outputs.
+   The apps require classic single-frame MR with uncompressed little-endian
+   pixels. For compressed source images, qualify a decoder at the archive or
+   receiver and check that it actually returns uncompressed instances.
+   Enhanced multiframe input is unsupported.
+
+Use trusted HTTPS and explicit allowed origins for deployment. Protect the
+data directory and receiver as clinical storage. After a storage error,
+restore writable storage before retrying. Reconcile unknown receipts before
+resending. Review the [transfer protocol](../../docs/architecture/pacs-transfer-protocol.md)
+and [destination qualification](../../docs/architecture/pacs-destination-qualification.md)
+before enabling writes or changing a destination's identity or revision.
+
 ## GPU requirements
 
 NeSVoR needs an NVIDIA GPU, a compatible driver, Docker and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/).
-`docker run --gpus all` must work. When the server starts, it tries that with
-`nvidia-smi` in the image of each tool that uses the GPU, because one image can need a
-newer driver than another. The result for each tool is one of three:
+`docker run --gpus all` must work. At startup the server checks each image
+separately because their driver requirements can differ. It runs `nvidia-smi`
+for NeSVoR and checks CUDA with PyTorch for Histology to MRI. Each check has
+three possible outcomes.
 
 - **The GPU works.** Jobs run on it.
-- **Jobs cannot use one**: this host has none, or Docker refused to pass it on. NeSVoR
+- **Jobs cannot use one.** The host has no GPU, Docker refused access, or the
+  image cannot use the GPU. NeSVoR
   jobs are refused at submission with a message that quotes the error; Spinal Cord
   Toolbox and Histology to MRI jobs run on the CPU. The next submission after ten
   seconds checks again, so you need not restart the server after a repair.
@@ -135,11 +270,17 @@ newer driver than another. The result for each tool is one of three:
   refuses it, NeSVoR jobs fail with the same message and Histology to MRI jobs start
   again on the CPU.
 
-Histology to MRI needs NVIDIA driver 580 or newer (CUDA 13), because of the PyTorch
-version in its image. With an older driver its jobs run on the CPU, and `doctor`, the
-app and the job log say so. When the Container Toolkit passes the GPU in a CDI mode instead of its hook
-for `--gpus`, nothing checks this: the jobs still run on the CPU, but `doctor` names the
-GPU. Check there that `nvidia-smi` on the host shows driver 580 or newer.
+Histology to MRI uses an NVIDIA GPU of the Turing generation (2018) or newer
+with Linux driver 525.60.13 or newer (tested with 535; Blackwell cards such as
+the RTX 50 series need 570.26 or newer, and individual models may need a newer
+driver); otherwise it runs on the CPU, much more slowly. In CDI mode the NVIDIA Container Toolkit can expose a GPU to
+`nvidia-smi` even when PyTorch cannot use it, and older GPUs (before Turing)
+also pass `nvidia-smi` and `torch.cuda.is_available()` without compiled CUDA
+kernels in the image. The server checks `torch.cuda.is_available()` and runs a
+tiny GPU calculation in the pinned image; if CUDA is unavailable or has no
+kernel image for the GPU, Histology to MRI runs on the CPU. Check the driver
+version with `nvidia-smi` on the host and run
+`neurodesk-compute doctor --runner docker` after updating the driver.
 
 With `--cpu` NeSVoR runs on the CPU. A job with the default settings takes an estimated
 day or longer. This is calculated from measured training steps, not from a complete
@@ -162,13 +303,30 @@ runners require `--parallel 1` until GPU allocation is implemented.
 
 `--runner` selects `docker` (default when `docker info` works), `apptainer`,
 `native` (a `nesvor` on `PATH`), `simulate`, or `slurm` for project tools on a
-cluster ([HPC](#hpc-single-owner-mode-and-slurm)). The simulated runner replaces the
+cluster ([HPC](#hpc-single-owner-mode-and-slurm)). With `--runner apptainer`,
+check for a bundled `squashfuse_ll` or install `squashfuse` system-wide so
+Apptainer mounts the `.simg` directly. Without a helper,
+Apptainer unpacks the whole image into `APPTAINER_TMPDIR` (default `/tmp`)
+on every start. The server estimates four times the image size for staging and
+extraction. If you have measured the peak space needed for this image, you can
+set `NEURODESK_APPTAINER_UNPACK_BYTES` to a positive whole number of bytes,
+including the staging copy and a safety margin. Recheck this value when changing
+images. It applies only when the image is unpacked. Each local server runs one
+job at a time. Allow space for all concurrent extractions if servers share a disk.
+
+For the space check, the server runs Apptainer with its normal log level even
+if the shell requests quiet or debug output. If the runtime omits its conversion
+notice, the early estimate cannot run. An extraction error that reports a full
+disk still gives advice about scratch space.
+On a setuid Apptainer installation where `squashfuse` is only on your `PATH`, set
+`APPTAINER_USERNS=1` before starting the server. The simulated runner replaces the
 tool by a placeholder that averages the uploaded stacks; every response and the
 UI mark such results as simulated. It is what the tests and
 `make run-simulated` use.
 
-Containers run with `--rm`, `--network none`, only the job directory mounted at
-`/job`, and the GPU. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
+Containers run with `--rm`, `--network none`, the job directory mounted at
+`/job`, and the GPU; NeSVoR GPU jobs also mount a CUDA code cache at
+`/cuda-cache`. Job ids are 128-bit random; `GET /api/v1/jobs` lists only
 the authenticated client's jobs. Status, events, outputs, cancellation and deletion
 enforce the same owner. Credentials are accepted only in Authorization headers.
 
@@ -181,6 +339,15 @@ this; validate the real pinned image offline before deployment.
 ## Data retention and privacy
 
 Inputs and outputs exist only in `<data-dir>/jobs/<id>/` on the compute host.
+For NeSVoR GPU jobs (Docker and Apptainer), `<data-dir>/cuda-cache/` is meant
+for the GPU code that the NVIDIA driver compiles (up to 512 MiB per image;
+NVIDIA's server default is 1 GiB) so NeSVoR starts faster after the first job.
+Job retention and startup recovery leave it alone. If the server cannot create
+or write to the folder — or something unexpected such as a link or a `.dirty`
+folder blocks it — the job runs without the cache and the server logs why.
+Delete `<data-dir>/cuda-cache/` (or old image folders inside it) while the
+server is stopped to free space, repair a blocked cache, or recover if NeSVoR
+jobs fail again and again at the start; the next GPU job recreates it.
 Successful submission writes synchronized input files and an atomic job record
 before acknowledgment. `Idempotency-Key` identifies an immutable submission within
 one client identity. Retrying the same key returns its existing receipt while that
@@ -191,10 +358,26 @@ Unfinished upload directories are removed after an interrupted request or at sta
 
 `POST /jobs/{id}/cancel` requests cancellation. A running job remains `cancelling`
 until its process exits; `DELETE /jobs/{id}` accepts only terminal jobs. A job can
-also be cancelled while Docker is still downloading its image. When Docker does not
-confirm within 20 seconds that the container is gone, restart the server: it removes the
-container before it accepts work again. Failed
-container termination leaves the job nonterminal and stops admission of new work.
+also be cancelled while Docker is still downloading its image. After a cancellation
+or a lost Docker connection, the server waits up to 20 seconds for Docker to
+confirm the container is gone. Without confirmation the job stays unfinished. The server stops
+accepting and starting jobs. Restore Docker and restart the server with the same
+data directory. It checks for the surviving container and removes it before
+accepting work again. If a cancellation races container creation, the server
+keeps a short list of exact job container names and checks again after restart.
+
+To inspect a job, set `id` to the job ID and run
+`docker inspect --format '{{.Id}} {{.State.Status}} {{json .Mounts}}' "neurodesk-compute-$id"`.
+Check that the source mounted at `/job` matches the job directory under this
+server's data directory. Other servers can use the same Docker daemon and name
+prefix.
+
+If an image download runs out of space, check the filesystem that holds
+Docker's images. If the server reports `storage-failed`, check the filesystem
+that holds its data directory. A full disk can prevent the final job record
+from being saved. Free space before restarting. Recovery may report that job
+as interrupted.
+
 A finished job's directory, with its inputs and results, is removed on DELETE or one
 hour after the job ends. Change that time with `--retain`, for example
 `--retain 24h` (`30m` and `7d` also work). Download results before then. Projects and
@@ -215,17 +398,19 @@ analytics. Model acquisition must be completed separately before offline operati
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--listen ADDR` | `0.0.0.0:8765` | Socket address to bind. |
+| `--listen ADDR` | `0.0.0.0:8765` (`127.0.0.1:8765` with `--insecure-http`) | Socket address to bind. With `--insecure-http` or `--runner slurm`, only loopback addresses (`127.0.0.0/8`, `[::1]`, `localhost`) are accepted. |
 | `--token T` / `NEURODESK_COMPUTE_TOKEN` | generated | Installation pairing code. |
-| `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image. |
+| `--data-dir DIR` | platform data dir, `neurodesk-compute` | Jobs, token, TLS files, apptainer image, CUDA cache. |
 | `--runner R` | auto (docker, apptainer, native) | `docker`, `apptainer`, `native`, `simulate` or `slurm`. |
 | `--image REF` | pinned digest / `<data-dir>/nesvor_0.5.0_20260722.simg` | Docker image or `.simg` path. |
 | `--cpu` | off | No GPU for any tool; does not change Slurm jobs. NeSVoR runs with `--device -1`. |
 | `--parallel N` | 1 | Must be 1 for production runners; larger values are simulator-only. |
 | `--retain DUR` | `1h` | Delete finished jobs after this, except project jobs. |
 | `--allow-origin O` | — | Extra CORS origin (repeatable). |
+| `--allow-host NAME` | — | Extra bare host name accepted without HTTPS, e.g. from a reverse proxy on the same computer (repeatable; no scheme, port or path). |
+| `--strict-origins` | off | Admit only explicit `--allow-origin` entries and the server's own origin. |
 | `--tls-cert PEM --tls-key PEM` | self-signed | Site certificate. |
-| `--insecure-http` | off | Plain HTTP. |
+| `--insecure-http` | off | Plain HTTP on loopback only (defaults `--listen` to `127.0.0.1:8765`); checks request host names against IP addresses, `localhost`, configured host name, `--listen`, and `--allow-host`. |
 | `--www DIR` | `www` beside the executable | Static files served at `/`. |
 | `--max-upload-bytes N` | 4 GiB | Request body limit. |
 | `--max-files N` | 40 | File parts per job. |
@@ -269,8 +454,16 @@ the result files the browser asks for leave it.
   `sbatch` as `nd-<job id>` with `--no-requeue`. The batch script
   (`<Type>/jobNNN/job.sbatch`) starts the configured `apptainer` through
   `env -i`, keeping only `PATH`, `HOME`, `USER`, `LANG` and
-  `CUDA_VISIBLE_DEVICES`, with `exec --containall --no-mount hostfs,bind-paths`
-  and node-local scratch as `--workdir`. The container sees the project, the
+  `CUDA_VISIBLE_DEVICES`. It sets `APPTAINER_TMPDIR` to the same private directory
+  as `--workdir` and runs `exec --containall --no-mount hostfs,bind-paths`.
+  It ignores inherited `APPTAINER_*` and `SINGULARITY_*` settings, including
+  bind overrides and `APPTAINER_USERNS`. On setuid Apptainer installations that
+  refuse kernel SquashFS mounts (`in setuid mode, try --userns`), set
+  `"userns": true` at the top level of `slurm.json` to pass `--userns` to
+  `apptainer exec` while keeping `env -i` isolation; Apptainer then mounts the
+  SIF directly when `squashfuse_ll` or `squashfuse` is in its `libexec`
+  directory, a system bin directory, or on the job's `PATH` (otherwise it
+  unpacks the SIF into scratch). The container sees the project, the
   data roots, the image and, for GPU profiles, the GPU driver (`--nv`).
   `run.out` and `run.err` in the job directory are the job's log. Jobs outlive
   the server: stopping it leaves them to Slurm, and the next start re-attaches
@@ -297,8 +490,18 @@ the result files the browser asks for leave it.
 
 Every `relion` command needs a default profile when there is more than one
 profile; the server refuses to start otherwise, because the app's "Server
-default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the compute node; each
-job uses and removes `<scratch>/nd-<job id>`. A profile may set `gres` (for
+default" names none. `scratch` is `$NAME`, `${NAME}` or an absolute path on the
+compute node. Each job creates a private `<scratch>/nd-<job id>.XXXXXX`
+directory (mode 0700) and attempts to remove it on exit. Prefer scratch
+that Slurm cleans up after each job. A hard kill of the batch shell bypasses
+its cleanup trap.
+
+When Apptainer cannot mount the SIF directly, it may unpack the whole image
+on each launch. Budget roughly four times the SIF size in scratch per
+concurrent job for extraction, in addition to the tool's working files.
+Actual requirements depend on the image and site configuration.
+
+A profile may set `gres` (for
 example `"gpu:a100:4"`) in place of the default `gpu:<gpus>`. The data
 directory, data roots, image and `apptainer` paths may contain only letters,
 digits and `/ . _ + - @ ~ =`, because they are written into `#SBATCH` lines and
@@ -406,7 +609,10 @@ before the first start. It supplies the GPU QoS and GPU type in `slurm.json`.
 
 On other clusters you can add `--account NAME`, `--cpu-partition NAME` or
 `--gpu-partition NAME` when creating `slurm.json`. Omit those flags once
-the file exists.
+the file exists; if a profile is refused or you want different partitions or
+resources, edit `<data-dir>/slurm.json` and rerun without them, or rename
+`<data-dir>/slurm.json` as a backup and rerun (with the flags you want) to
+write a new one.
 
 ```sh
 ./neurodesk-compute cryo-em --data-dir ../data
@@ -416,12 +622,19 @@ Keep the terminal open. Every compute node needs read and write access to
 `../data`. The server uses the platform data directory if you omit
 `--data-dir`. On first start the server
 
-1. writes `slurm.json` once, from `sinfo -h -o "%P %G"` and `apptainer` on
-   `PATH`: a `cpu` profile (8 CPUs, 32G, 12 h) on the default partition without
-   GPUs and a `gpu` profile (1 GPU, 8 CPUs, 64G, 24 h) on the first partition
-   with a `gpu` GRES, with every RELION command's default
+1. writes `slurm.json` once, from `sinfo -h -o "%P %G"`,
+   `scontrol show node -o` (allocatable CPUs and `RealMemory - MemSpecLimit`
+   of the largest usable node, ignoring down, drained, failing, unresponsive,
+   maintenance and rebooting nodes and keeping busy, cloud, powered-down and
+   planned ones), `scontrol show partition -o` (`MaxMemPerNode`,
+   `MaxCPUsPerNode`), and `apptainer` on `PATH`: a `cpu` profile (up to 8 CPUs,
+   32G, 12 h) on the default partition without GPUs (or the default partition
+   when every partition reports GPUs) and a `gpu` profile (1 GPU, up to 8 CPUs,
+   64G, 24 h) on the first partition with a `gpu` GRES, lowering the defaults
+   only when Slurm clearly reports less, with `"userns": true` when started
+   with `APPTAINER_USERNS=1`, and every RELION command's default
    (`src/runner/slurm/quickstart.rs`). Later starts keep the file, so edit it to
-   change partitions or resources;
+   change partitions or resources, or rename it as a backup to write a new one;
 2. fetches the RELION image into `images/` when the file `slurm.json` names is
    missing, and the tutorial into `examples/` (about 17 GB combined);
 3. runs `check-slurm` on both profiles whenever `slurm.json` differs from the
@@ -429,7 +642,11 @@ Keep the terminal open. Every compute node needs read and write access to
    `--skip-check`;
 4. serves single-owner Slurm on `127.0.0.1:<--port, default 8765>` over HTTP
    with the built app, data root `examples` and any `--data-root`, and prints
-   the SSH tunnel command for its host and the pairing code.
+   the SSH tunnel command for its host and the pairing code. To open the hosted
+   page `https://microscopyapps.sciget.org/cryo-em/` through the SSH tunnel
+   instead of `http://localhost:8765/cryo-em/`, add
+   `--allow-origin https://microscopyapps.sciget.org` to `cryo-em` (or `serve`)
+   and connect to `http://localhost:8765`.
 
 On [Bunya](https://github.com/UQ-RCC/hpc-docs/blob/main/guides/Bunya-User-Guide.md#using-software-containers-on-bunya),
 `salloc` alone leaves your shell on a login node where Apptainer is absent.
@@ -457,7 +674,13 @@ This uses the server's loopback address directly. Skip the SSH tunnel.
    node runs the image, reads every data root, writes the projects directory
    and `/tmp`, sees the allocated GPUs, and keeps out a canary directory named
    by `APPTAINER_BIND`, `APPTAINER_MOUNT` and `SINGULARITY_BIND` as well as the
-   server's data directory. A failed probe keeps its files and prints where.
+   server's data directory. Both `check-slurm` and the `cryo-em` quick start warn
+   when Apptainer logs that it has started unpacking a temporary sandbox.
+   This warning does not fail the probe or guarantee space for concurrent
+   jobs. A failed probe keeps its logs, prints their location, suggests
+   setting `"userns": true` in `slurm.json` if setuid Apptainer refused to
+   mount the SIF, and suggests where to check space if the node reports a full
+   disk.
 3. Start the server on loopback with the built app:
 
    ```sh
@@ -479,8 +702,11 @@ This uses the server's loopback address directly. Skip the SSH tunnel.
 
    The page and the API share one origin, and `localhost` is a secure context.
    Use a tunnel only where permitted. A browser running on the server host
-   can open the loopback URL directly. The hosted catalogue page and web
-   gateway proxies do not provide this connection.
+   can open the loopback URL directly. To use the hosted page
+   `https://microscopyapps.sciget.org/cryo-em/` through the tunnel instead,
+   start the server with `--allow-origin https://microscopyapps.sciget.org`
+   and enter `http://localhost:8765` in the compute server panel. Web gateway
+   proxies do not provide this connection.
 
 ### One server per data directory
 
@@ -499,6 +725,8 @@ make build            # release build
 make test             # cargo test (unit + integration; simulate runner, fake Slurm commands)
 make lint fmt         # clippy -D warnings, fmt --check
 make conformance      # the Node protocol suites against this server (needs node and curl)
+# On Linux after cargo build, check doctor timeouts with an accelerated clock
+bash scripts/doctor-apptainer-timeout.sh /path/to/libfaketime.so.1
 make run-simulated    # serve --runner simulate --insecure-http --listen 127.0.0.1:8765 --token dev
 ```
 
@@ -536,8 +764,8 @@ Simulation returns explicit placeholders and proves transport only.
 
 With `--runner docker`, the server also advertises the `histo2mri` tool: one
 histology section registered to its MRI by `histo2mri register` in
-`vnmd/histo2mri_0.2.0@sha256:fd1e60506ad8beae62be58f5087a6c2419b9a1d952b18280769be4f3db8e7d6a`
-(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261216`). Pull that
+`vnmd/histo2mri_0.2.0@sha256:834dbe6617a60b7789bd520f57f02863a54e09f4c1cb67e2c7e22c1294aaecfd`
+(histo2mri 0.2.0 with cleanslide 0.2.0, amd64; tag `20261228`). Pull that
 exact image on the compute host first (`docker pull` with the reference above);
 the server starts it with `--pull=never`. An `--image` override never replaces
 it.

@@ -18,15 +18,14 @@
             "dicom"
           ],
           "description": "4D multi-echo spin echo",
-          "minimum": 1,
-          "maximum": 1
+          "minimum": 1
         }
       },
       "parameters": {
         "times": {
           "type": "string",
           "description": "Echo times (ms), in frame order",
-          "default": "10,30,50,70"
+          "default": ""
         },
         "floor": {
           "type": "number",

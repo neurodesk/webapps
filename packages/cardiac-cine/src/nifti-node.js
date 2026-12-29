@@ -140,10 +140,10 @@ export function readNifti4d(rawBytes, options = {}) {
 
   const xyztUnits = bytes[123];
   const spatialCode = xyztUnits & 0x07;
-  const allowUnitless = Boolean(options.allowUnitless);
-  if (!(spatialCode >= 1 && spatialCode <= 3) && !(allowUnitless && spatialCode === 0)) {
+  if (spatialCode > 3) {
     throw new Error(`NIfTI header must declare coded spatial units (m, mm, or um; got xyzt_units=${xyztUnits}).`);
   }
+  const assumedMillimetres = spatialCode === 0;
   const scaleMm = spatialUnitScaleMm(xyztUnits);
   const dxRaw = Math.abs(view.getFloat32(80, little)) || 1;
   const dyRaw = Math.abs(view.getFloat32(84, little)) || 1;
@@ -204,6 +204,7 @@ export function readNifti4d(rawBytes, options = {}) {
     frames: nt,
     pixDims: [dx, dy, dz],
     xyztUnits,
+    assumedMillimetres,
     headerTrSec,
     voxelVolumeMm3,
     affine,

@@ -104,7 +104,7 @@ pub struct RemoteSeriesSummary {
     pub modality: String,
     pub series_description: String,
     pub series_number: Option<i32>,
-    pub instance_count: usize,
+    pub instance_count: Option<usize>,
 }
 
 /// Study summary returned from a remote search.
@@ -139,6 +139,16 @@ pub struct RetrieveFailure {
     pub code: &'static str,
     pub message: String,
     pub partial_local_ids: Vec<String>,
+}
+
+impl RetrieveFailure {
+    fn stopped() -> Self {
+        Self {
+            code: "dispatch-stopped",
+            message: "Archive request cancelled or no longer authorized".into(),
+            partial_local_ids: Vec::new(),
+        }
+    }
 }
 
 /// Result of storing one sealed DICOM object to a destination.
@@ -364,14 +374,20 @@ impl NodeAdapter {
         series_uid: &str,
         sop_uids: &[String],
         spool_limit_bytes: u64,
+        allowed: &(dyn Fn() -> bool + Sync),
     ) -> Result<Vec<RetrievedInstance>, RetrieveFailure> {
         match self {
             NodeAdapter::Orthanc(a) => {
+                // The receiver lock may have been held by a long read-back.
+                // Check again before starting a series-level DIMSE operation.
+                if !allowed() {
+                    return Err(RetrieveFailure::stopped());
+                }
                 a.retrieve_instances(study_uid, series_uid, sop_uids, spool_limit_bytes)
                     .await
             }
             NodeAdapter::DicomWeb(a) => {
-                a.retrieve_instances(study_uid, series_uid, sop_uids, spool_limit_bytes)
+                a.retrieve_instances(study_uid, series_uid, sop_uids, spool_limit_bytes, allowed)
                     .await
             }
             NodeAdapter::Memory(m) => memory_retrieve(m, sop_uids, spool_limit_bytes).await,
@@ -419,11 +435,12 @@ impl NodeAdapter {
         series_uid: &str,
         sop_uids: &[String],
         spool_limit_bytes: u64,
+        allowed: &(dyn Fn() -> bool + Sync),
     ) -> Result<Vec<RetrievedInstance>, RetrieveFailure> {
         if let NodeAdapter::Memory(m) = self {
             m.inner.lock().unwrap().read_back_calls += 1;
         }
-        self.retrieve_instances(study_uid, series_uid, sop_uids, spool_limit_bytes)
+        self.retrieve_instances(study_uid, series_uid, sop_uids, spool_limit_bytes, allowed)
             .await
     }
 
@@ -581,9 +598,9 @@ fn memory_find(mem: &MemoryPacs, filters: &SearchFilters) -> Vec<RemoteStudySumm
                 modality: parsed.modality.clone(),
                 series_description: parsed.series_description.clone(),
                 series_number: parsed.series_number,
-                instance_count: 0,
+                instance_count: Some(0),
             });
-        s_entry.instance_count += 1;
+        *s_entry.instance_count.get_or_insert(0) += 1;
     }
 
     for ((study_uid, _), series) in series_counts {
@@ -629,7 +646,7 @@ async fn memory_retrieve(
             }
             return Err(RetrieveFailure {
                 code: "inventory-changed",
-                message: format!("remote instance {uid} no longer available"),
+                message: "Remote instance no longer available".into(),
                 partial_local_ids: Vec::new(),
             });
         };
@@ -686,7 +703,7 @@ async fn memory_store(
                 adapter_operation_id: Some(op_id),
                 adapter_local_id: Some(local_id),
                 warning: None,
-                error: Some(format!("duplicate SOPInstanceUID rejected: {sop_uid}")),
+                error: Some("Duplicate SOPInstanceUID rejected".into()),
             })
         }
         MemoryStoreBehavior::RejectSlot(target) if target == slot => Ok(StoreReceipt {
@@ -735,6 +752,7 @@ pub struct OrthancAdapter {
     modality: String,
     retrieve_method: RetrieveMethod,
     move_target_aet: Option<String>,
+    pending_jobs: Arc<Mutex<std::collections::BTreeSet<String>>>,
 }
 
 impl OrthancAdapter {
@@ -765,6 +783,7 @@ impl OrthancAdapter {
             modality,
             retrieve_method,
             move_target_aet,
+            pending_jobs: Arc::default(),
         })
     }
 
@@ -781,18 +800,18 @@ impl OrthancAdapter {
             .send()
             .await
             .map_err(|e| {
-                tracing::warn!(%path, %e, "Orthanc GET failed");
+                tracing::warn!(error = %e.without_url(), "Orthanc GET failed");
                 "PACS adapter request failed".to_string()
             })?;
         let status = resp.status();
         let bytes = read_bounded_response(resp, MAX_PACS_JSON_RESPONSE_BYTES)
             .await
             .map_err(|e| {
-                tracing::warn!(%path, %e, "Orthanc GET body read failed");
+                tracing::warn!(%e, "Orthanc GET body read failed");
                 "PACS adapter response read failed".to_string()
             })?;
         if !status.is_success() {
-            tracing::warn!(%path, %status, "Orthanc GET returned error status");
+            tracing::warn!(%status, "Orthanc GET returned error status");
             return Err(format!("PACS adapter returned HTTP {status}"));
         }
         serde_json::from_slice(&bytes).map_err(|_| "PACS adapter returned invalid JSON".to_string())
@@ -810,18 +829,18 @@ impl OrthancAdapter {
             .send()
             .await
             .map_err(|e| {
-                tracing::warn!(%path, %e, "Orthanc POST failed");
+                tracing::warn!(error = %e.without_url(), "Orthanc POST failed");
                 "PACS adapter request failed".to_string()
             })?;
         let status = resp.status();
         let bytes = read_bounded_response(resp, MAX_PACS_JSON_RESPONSE_BYTES)
             .await
             .map_err(|e| {
-                tracing::warn!(%path, %e, "Orthanc POST body read failed");
+                tracing::warn!(%e, "Orthanc POST body read failed");
                 "PACS adapter response read failed".to_string()
             })?;
         if !status.is_success() {
-            tracing::warn!(%path, %status, "Orthanc POST returned error status");
+            tracing::warn!(%status, "Orthanc POST returned error status");
             return Err(format!("PACS adapter returned HTTP {status}"));
         }
         if bytes.is_empty() {
@@ -836,14 +855,14 @@ impl OrthancAdapter {
             .send()
             .await
             .map_err(|e| {
-                tracing::warn!(%path, %e, "Orthanc DELETE failed");
+                tracing::warn!(error = %e.without_url(), "Orthanc DELETE failed");
                 "PACS adapter cleanup failed".to_string()
             })?;
         if resp.status().is_success() || resp.status().as_u16() == 404 {
             return Ok(());
         }
         let status = resp.status();
-        tracing::warn!(%path, %status, "Orthanc DELETE returned error status");
+        tracing::warn!(%status, "Orthanc DELETE returned error status");
         Err(format!("PACS adapter cleanup returned HTTP {status}"))
     }
 
@@ -861,6 +880,12 @@ impl OrthancAdapter {
                 .ok_or_else(|| "PACS adapter query response missing ID".to_string())?,
             "query",
         )?;
+        let result = self.query_answers(qid).await;
+        let _ = self.delete_path(&format!("/queries/{qid}")).await;
+        result
+    }
+
+    async fn query_answers(&self, qid: &str) -> Result<Vec<Value>, String> {
         let indices = self
             .get_json(&format!("/queries/{qid}/answers"))
             .await?
@@ -880,7 +905,6 @@ impl OrthancAdapter {
                 .await?;
             answers.push(content);
         }
-        let _ = self.delete_path(&format!("/queries/{qid}")).await;
         Ok(answers)
     }
 
@@ -951,7 +975,7 @@ impl OrthancAdapter {
                 }
                 let count = str_field(&s, "NumberOfSeriesRelatedInstances")
                     .parse::<usize>()
-                    .unwrap_or(0);
+                    .ok();
                 series.push(RemoteSeriesSummary {
                     series_instance_uid: series_uid,
                     modality: str_field(&s, "Modality"),
@@ -1083,9 +1107,21 @@ impl OrthancAdapter {
             ));
         }
 
+        let retrieve_body = match self.retrieve_method {
+            RetrieveMethod::CMove => {
+                let aet = self
+                    .target_aet()
+                    .await
+                    .map_err(|e| fail("retrieve-failed", e, Vec::new()))?;
+                json!({ "TargetAet": aet, "Synchronous": false })
+            }
+            RetrieveMethod::CGet => {
+                json!({ "RetrieveMethod": "C-GET", "Synchronous": false })
+            }
+        };
         let created = self
             .post_json(
-                &format!("/modalities/{}/query", self.modality),
+                &format!("/modalities/{}/query", url_encode(&self.modality)),
                 &json!({
                     "Level": "Series",
                     "Query": {
@@ -1103,23 +1139,20 @@ impl OrthancAdapter {
                 Vec::new(),
             )
         })?;
-        let retrieve_body = match self.retrieve_method {
-            RetrieveMethod::CMove => {
-                let aet = self
-                    .target_aet()
-                    .await
-                    .map_err(|e| fail("retrieve-failed", e, Vec::new()))?;
-                json!({ "TargetAet": aet, "Synchronous": true })
-            }
-            RetrieveMethod::CGet => {
-                json!({ "RetrieveMethod": "C-GET", "Synchronous": true })
-            }
-        };
+        let qid = validate_orthanc_id(qid, "query")
+            .map_err(|e| fail("retrieve-failed", e, Vec::new()))?;
         let retrieve_res = self
             .post_json(&format!("/queries/{qid}/retrieve"), &retrieve_body)
             .await;
         let _ = self.delete_path(&format!("/queries/{qid}")).await;
-        if let Err(err) = retrieve_res {
+        let result = match retrieve_res {
+            Ok(job) => {
+                self.wait_for_job(&job, Duration::from_secs(120), true)
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        if let Err(err) = result {
             let partial = self
                 .find_local_ids_for_sops(study_uid, series_uid, sop_uids)
                 .await;
@@ -1134,16 +1167,11 @@ impl OrthancAdapter {
             let partial = self
                 .find_local_ids_for_sops(study_uid, series_uid, sop_uids)
                 .await;
-            let mut undeleted = Vec::new();
-            for id in partial {
-                if self.delete_path(&format!("/instances/{id}")).await.is_err() {
-                    undeleted.push(id);
-                }
-            }
+            // Shared receiver copies must go through reference-aware cleanup.
             return Err(fail(
                 "quota-exceeded",
                 "gateway Orthanc receiver spool limit exceeded".into(),
-                undeleted,
+                partial,
             ));
         }
 
@@ -1172,7 +1200,7 @@ impl OrthancAdapter {
             else {
                 return Err(fail(
                     "inventory-changed",
-                    format!("expected instance {sop_uid} not received by gateway"),
+                    "Expected instance not received by gateway".into(),
                     received_ids,
                 ));
             };
@@ -1188,7 +1216,7 @@ impl OrthancAdapter {
                 .send()
                 .await
                 .map_err(|e| {
-                    tracing::warn!(%e, "Orthanc instance download failed");
+                    tracing::warn!(error = %e.without_url(), "Orthanc instance download failed");
                     fail(
                         "retrieve-failed",
                         "PACS adapter instance download failed".into(),
@@ -1247,7 +1275,7 @@ impl OrthancAdapter {
             .send()
             .await
             .map_err(|e| {
-                tracing::warn!(%e, "Orthanc local stage upload failed");
+                tracing::warn!(error = %e.without_url(), "Orthanc local stage upload failed");
                 "PACS adapter staging upload failed".to_string()
             })?;
         let status = upload.status();
@@ -1286,71 +1314,115 @@ impl OrthancAdapter {
                 });
             }
         };
-        let Some(jid) = job_val
-            .get("ID")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned)
-        else {
-            return Ok(StoreReceipt {
-                outcome: StoreSlotOutcome::Unknown,
-                adapter_operation_id: None,
-                adapter_local_id: Some(local_id),
-                warning: None,
-                error: Some("PACS adapter store response missing job ID".into()),
-            });
-        };
-
-        let jid = validate_orthanc_id(&jid, "job")?.to_string();
-        for _ in 0..600 {
-            let job = match self.get_json(&format!("/jobs/{jid}")).await {
-                Ok(j) => j,
-                Err(err) => {
-                    return Ok(StoreReceipt {
-                        outcome: StoreSlotOutcome::Unknown,
-                        adapter_operation_id: Some(jid),
-                        adapter_local_id: Some(local_id),
-                        warning: None,
-                        error: Some(err),
-                    });
-                }
-            };
-            match job.get("State").and_then(Value::as_str).unwrap_or("") {
-                "Success" => {
-                    return Ok(StoreReceipt {
-                        outcome: StoreSlotOutcome::Accepted,
-                        adapter_operation_id: Some(jid),
-                        adapter_local_id: Some(local_id),
-                        warning: None,
-                        error: None,
-                    });
-                }
-                "Failure" => {
-                    // An Orthanc C-STORE job failure does not distinguish a lost
-                    // post-write acknowledgement from a clean pre-write rejection.
-                    // Fail closed as `unknown` until reconciled!
-                    let msg = job
-                        .get("ErrorDescription")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Orthanc C-STORE job failed (outcome uncertain)")
-                        .to_string();
-                    return Ok(StoreReceipt {
-                        outcome: StoreSlotOutcome::Unknown,
-                        adapter_operation_id: Some(jid),
-                        adapter_local_id: Some(local_id),
-                        warning: None,
-                        error: Some(msg),
-                    });
-                }
-                _ => tokio::time::sleep(Duration::from_millis(50)).await,
-            }
-        }
+        let result = self
+            .wait_for_job(&job_val, Duration::from_secs(30), false)
+            .await;
+        // A lost C-STORE response is ambiguous. Never retry it as a rejection.
         Ok(StoreReceipt {
-            outcome: StoreSlotOutcome::Unknown,
-            adapter_operation_id: Some(jid),
+            outcome: if result.is_ok() {
+                StoreSlotOutcome::Accepted
+            } else {
+                StoreSlotOutcome::Unknown
+            },
+            adapter_operation_id: job_val
+                .get("ID")
+                .and_then(Value::as_str)
+                .and_then(|id| validate_orthanc_id(id, "job").ok())
+                .map(str::to_owned),
             adapter_local_id: Some(local_id),
             warning: None,
-            error: Some("PACS adapter C-STORE job timed out".into()),
+            error: result.err(),
         })
+    }
+
+    // Synchronous retrieval also creates an Orthanc job but hides its ID.
+    // Request the handle explicitly so only this operation's history is removed.
+    async fn wait_for_job(
+        &self,
+        response: &Value,
+        timeout: Duration,
+        retrieval: bool,
+    ) -> Result<(), String> {
+        let id = response
+            .get("ID")
+            .and_then(Value::as_str)
+            .ok_or("Orthanc response missing job ID")?;
+        let path = format!("/jobs/{}", validate_orthanc_id(id, "job")?);
+        let poll = async {
+            loop {
+                match self.job_state(&path).await {
+                    Ok(Some(state)) if state == "Success" => return Ok(()),
+                    Ok(Some(state)) if state == "Failure" => {
+                        return Err("Orthanc job failed (outcome uncertain)".into())
+                    }
+                    Ok(None) => return Err("Orthanc job missing (outcome uncertain)".into()),
+                    Ok(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
+                }
+            }
+        };
+        let limit = Duration::from_secs(3);
+        let result = match tokio::time::timeout(timeout, poll).await {
+            Ok(result) => result,
+            Err(_) => {
+                if retrieval {
+                    let cancel = format!("{path}/cancel");
+                    let _ = tokio::time::timeout(limit, self.post_json(&cancel, &json!({}))).await;
+                }
+                self.pending_jobs.lock().unwrap().insert(path);
+                return Err("Orthanc job timed out (outcome uncertain)".into());
+            }
+        };
+        // Never invalidate a receipt because a cleanup request failed.
+        if !matches!(
+            tokio::time::timeout(limit, self.delete_path(&path)).await,
+            Ok(Ok(()))
+        ) {
+            self.pending_jobs.lock().unwrap().insert(path);
+            tracing::warn!("Deferred cleanup of completed Orthanc job");
+        }
+        result
+    }
+
+    async fn job_state(&self, path: &str) -> Result<Option<String>, ()> {
+        let response = self
+            .apply_auth(self.client.get(format!("{}{path}", self.base_url)))
+            .send()
+            .await
+            .map_err(|_| ())?;
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(());
+        }
+        let bytes = read_bounded_response(response, MAX_PACS_JSON_RESPONSE_BYTES)
+            .await
+            .map_err(|_| ())?;
+        let job: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
+        Ok(Some(
+            job.get("State")
+                .and_then(Value::as_str)
+                .ok_or(())?
+                .to_owned(),
+        ))
+    }
+
+    // Only reap jobs that this adapter submitted and stopped polling.
+    pub(super) async fn reap_jobs(&self) {
+        let pending = self.pending_jobs.lock().unwrap().clone();
+        for path in pending {
+            let finished = match self.job_state(&path).await {
+                Ok(None) => true,
+                Ok(Some(s)) if s == "Success" || s == "Failure" => {
+                    self.delete_path(&path).await.is_ok()
+                }
+                _ => false,
+            };
+            if finished {
+                self.pending_jobs.lock().unwrap().remove(&path);
+            }
+        }
     }
 
     async fn verify_query(
@@ -1430,7 +1502,7 @@ impl OrthancAdapter {
             let remaining = self.find_all_local_ids_for_sop(sop_uid).await?;
             if !remaining.is_empty() {
                 return Err(format!(
-                    "gateway local Orthanc still retains {} stale copy(ies) of SOP {sop_uid}",
+                    "gateway local Orthanc still retains {} stale copy(ies) of requested instance",
                     remaining.len()
                 ));
             }
@@ -1571,7 +1643,12 @@ pub fn classify_stow_response(status: u16, body: &[u8], sop_uid: &str) -> StoreR
                         error: Some(if reason.is_empty() {
                             "STOW-RS listed SOP in FailedSOPSequence".into()
                         } else {
-                            format!("STOW-RS FailedSOPSequence reason {reason}")
+                            reason
+                                .parse::<u16>()
+                                .map(|code| format!("STOW-RS FailedSOPSequence reason {code}"))
+                                .unwrap_or_else(|_| {
+                                    "STOW-RS returned invalid failure reason".into()
+                                })
                         }),
                     };
                 }
@@ -1594,7 +1671,12 @@ pub fn classify_stow_response(status: u16, body: &[u8], sop_uid: &str) -> StoreR
                             warning: Some(if warning_reason.is_empty() {
                                 "STOW-RS accepted with HTTP 202 warning".into()
                             } else {
-                                format!("STOW-RS WarningReason {warning_reason}")
+                                warning_reason
+                                    .parse::<u16>()
+                                    .map(|code| format!("STOW-RS WarningReason {code}"))
+                                    .unwrap_or_else(|_| {
+                                        "STOW-RS returned invalid warning reason".into()
+                                    })
                             }),
                             error: None,
                         };
@@ -1688,7 +1770,7 @@ impl DicomWebAdapter {
             .send()
             .await
             .map_err(|e| {
-                tracing::warn!(%e, "QIDO-RS request failed");
+                tracing::warn!(error = %e.without_url(), "QIDO-RS request failed");
                 "PACS adapter QIDO-RS request failed".to_string()
             })?;
         if resp.status().as_u16() == 204 {
@@ -1773,7 +1855,7 @@ impl DicomWebAdapter {
                         modality: dicom_json_str(s, "00080060"),
                         series_description: dicom_json_str(s, "0008103E"),
                         series_number: dicom_json_str(s, "00200011").parse().ok(),
-                        instance_count: dicom_json_str(s, "00201209").parse().unwrap_or(0),
+                        instance_count: dicom_json_str(s, "00201209").parse().ok(),
                     })
                 })
                 .collect();
@@ -1822,6 +1904,7 @@ impl DicomWebAdapter {
         series_uid: &str,
         sop_uids: &[String],
         spool_limit_bytes: u64,
+        allowed: &(dyn Fn() -> bool + Sync),
     ) -> Result<Vec<RetrievedInstance>, RetrieveFailure> {
         let study_uid =
             validate_dicom_uid(study_uid, "study").map_err(|message| RetrieveFailure {
@@ -1838,6 +1921,9 @@ impl DicomWebAdapter {
         let mut out = Vec::with_capacity(sop_uids.len());
         let mut total_bytes = 0u64;
         for sop_uid in sop_uids {
+            if !allowed() {
+                return Err(RetrieveFailure::stopped());
+            }
             let sop_uid_str =
                 validate_dicom_uid(sop_uid, "SOP instance").map_err(|message| RetrieveFailure {
                     code: "retrieve-failed",
@@ -1856,7 +1942,7 @@ impl DicomWebAdapter {
                 .send()
                 .await
                 .map_err(|e| {
-                    tracing::warn!(%e, "WADO-RS request failed");
+                    tracing::warn!(error = %e.without_url(), "WADO-RS request failed");
                     RetrieveFailure {
                         code: "retrieve-failed",
                         message: "PACS adapter WADO-RS retrieve failed".into(),
@@ -1873,7 +1959,7 @@ impl DicomWebAdapter {
             if status.as_u16() == 404 {
                 return Err(RetrieveFailure {
                     code: "inventory-changed",
-                    message: format!("remote instance {sop_uid} not found via WADO-RS"),
+                    message: "Remote instance not found via WADO-RS".into(),
                     partial_local_ids: Vec::new(),
                 });
             }
@@ -1972,7 +2058,7 @@ impl DicomWebAdapter {
                 }
             }
             Err(e) => {
-                tracing::warn!(%e, "STOW-RS transport failure");
+                tracing::warn!(error = %e.without_url(), "STOW-RS transport failure");
                 Ok(StoreReceipt {
                     outcome: StoreSlotOutcome::Unknown,
                     adapter_operation_id: None,
@@ -2014,9 +2100,12 @@ fn dicom_json_str(obj: &Value, tag: &str) -> String {
             val.as_str()
                 .map(|s| s.trim().to_string())
                 .or_else(|| {
-                    val.get("Alphabetic")
-                        .and_then(Value::as_str)
-                        .map(|s| s.trim().to_string())
+                    let groups = ["Alphabetic", "Ideographic", "Phonetic"]
+                        .map(|key| val.get(key).and_then(Value::as_str).unwrap_or("").trim());
+                    groups
+                        .iter()
+                        .rposition(|s| !s.is_empty())
+                        .map(|end| groups[..=end].join("="))
                 })
                 .or_else(|| val.as_i64().map(|n| n.to_string()))
         })
@@ -2062,6 +2151,70 @@ fn base64_encode(input: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn job_poll_retries_transient_errors_and_reaps_late_receipts() {
+        use axum::{
+            http::StatusCode,
+            routing::{get, post},
+            Router,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let polls = Arc::new(AtomicUsize::new(0));
+        let deletes = Arc::new(AtomicUsize::new(0));
+        let cancels = Arc::new(AtomicUsize::new(0));
+        let p = polls.clone();
+        let d = deletes.clone();
+        let c = cancels.clone();
+        let app = Router::new()
+            .route(
+                "/jobs/abc",
+                get(move || async move {
+                    if p.fetch_add(1, Ordering::SeqCst) == 0 {
+                        (StatusCode::SERVICE_UNAVAILABLE, "")
+                    } else {
+                        (StatusCode::OK, r#"{"State":"Success"}"#)
+                    }
+                })
+                .delete(move || async move {
+                    d.fetch_add(1, Ordering::SeqCst);
+                    StatusCode::OK
+                }),
+            )
+            .route(
+                "/jobs/abc/cancel",
+                post(move || async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    "{}"
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let adapter =
+            OrthancAdapter::new(url, None, None, "test".into(), RetrieveMethod::CMove, None)
+                .unwrap();
+        let job = json!({"ID": "abc"});
+        adapter
+            .wait_for_job(&job, Duration::from_secs(5), false)
+            .await
+            .unwrap();
+        assert_eq!(polls.load(Ordering::SeqCst), 2);
+        assert_eq!(deletes.load(Ordering::SeqCst), 1);
+        for retrieval in [true, false] {
+            polls.store(0, Ordering::SeqCst);
+            assert!(adapter
+                .wait_for_job(&job, Duration::from_millis(100), retrieval)
+                .await
+                .is_err());
+            polls.store(1, Ordering::SeqCst);
+            adapter.reap_jobs().await;
+            assert!(adapter.pending_jobs.lock().unwrap().is_empty());
+        }
+        assert_eq!(cancels.load(Ordering::SeqCst), 1);
+        assert_eq!(deletes.load(Ordering::SeqCst), 3);
+        server.abort();
+    }
 
     #[test]
     fn multipart_wado_extraction_and_stow_classification() {

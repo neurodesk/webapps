@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { boneNames } from "@neurodesk/limbstack";
+import { MODELS_BY_ID } from "@neurodesk/musclemap/catalog";
 import { resolveAcqMatrixOption, selectInitialResultArtifact } from "../src/config.js";
 
 test("selectInitialResultArtifact displays muscle labels overlay first when ROIs exist, else resampled/native FSE", () => {
@@ -87,4 +89,17 @@ test("resolveAcqMatrixOption derives default matrix from overridden bodyPart unl
     }),
     384,
   );
+});
+
+test("the label editor knows the bones of every MuscleMap model on offer", () => {
+  const { assets } = JSON.parse(readFileSync(new URL("../../../models/limbstack.manifest.json", import.meta.url), "utf8"));
+  for (const { id } of assets) {
+    const { labelSpaceId, labelSpace } = MODELS_BY_ID[id];
+    const bones = labelSpace.labels.filter(({ value, isMuscle }) => value > 0 && !isMuscle);
+    assert.ok(bones.length > 0);
+    assert.deepEqual(
+      bones.map(({ value }) => [value, boneNames(labelSpaceId).get(value)]),
+      bones.map(({ value, name }) => [value, name.replace(/ ([LR])$/, " ($1)")]),
+    );
+  }
 });

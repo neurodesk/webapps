@@ -650,8 +650,10 @@ test('the retinotopy colour maps set the window their scale needs', async ({ pag
       .every((key) => maps.includes(key));
   })).toBe(true);
 
-  await page.setInputFiles('#overlayInput', join(FIXTURES, 'lh.curv'));
-  await expect(page.locator('#statusText')).toContainText('Overlay lh.curv loaded', {
+  const count = await page.evaluate(() => window.__surfannotate.geometry.vertexCount);
+  await page.setInputFiles('#overlayInput',
+    curvFile('lh.polar.curv', count, (v) => ((v % 100) / 100) * 6));
+  await expect(page.locator('#statusText')).toContainText('Overlay lh.polar.curv loaded', {
     timeout: 60_000
   });
   const auto = {
@@ -659,7 +661,7 @@ test('the retinotopy colour maps set the window their scale needs', async ({ pag
     max: await page.inputValue('#overlayMax')
   };
 
-  // NiiVue's .curv reader min-max normalises into 0..1, so this reads as radians.
+  // Positive values below 2*pi read as radians and snap to 0..2*pi.
   await page.selectOption('#overlayColormap', 'YBGR_polar-angle');
   await expect(page.locator('#statusText')).toContainText('one full cycle');
   expect(await page.evaluate(() => {
@@ -694,8 +696,10 @@ test('the colour scale on the view follows the map, the range and the overlay', 
   await loadSurface(page);
   await expect(legend).toBeHidden();
 
-  await page.setInputFiles('#overlayInput', join(FIXTURES, 'lh.curv'));
-  await expect(page.locator('#statusText')).toContainText('Overlay lh.curv loaded', {
+  const count = await page.evaluate(() => window.__surfannotate.geometry.vertexCount);
+  await page.setInputFiles('#overlayInput',
+    curvFile('lh.polar.curv', count, (v) => ((v % 100) / 100) * 6));
+  await expect(page.locator('#statusText')).toContainText('Overlay lh.polar.curv loaded', {
     timeout: 60_000
   });
 
@@ -705,7 +709,7 @@ test('the colour scale on the view follows the map, the range and the overlay', 
   await expect(ticks).toHaveCount(3);
   await expect(ticks.first()).toHaveText(await page.inputValue('#overlayMin'));
   await expect(ticks.last()).toHaveText(await page.inputValue('#overlayMax'));
-  await expect(page.locator('#colorLegendCaption')).toHaveText('lh.curv');
+  await expect(page.locator('#colorLegendCaption')).toHaveText('lh.polar.curv');
 
   // The retinotopy maps get their wheel. The four quarter turns are labelled in
   // the unit the window is in, counter-clockwise from the right.
@@ -758,7 +762,7 @@ test('the colour scale on the view follows the map, the range and the overlay', 
   await expect(ticks.last()).not.toHaveText('9');
 
   // Nothing to describe once the overlay is hidden.
-  const shown = page.locator('#overlayList input[aria-label="Show lh.curv"]');
+  const shown = page.locator('#overlayList input[aria-label="Show lh.polar.curv"]');
   await shown.uncheck();
   await expect(legend).toBeHidden();
   await shown.check();

@@ -5,6 +5,8 @@ import {
   EEG_FORMAT_EXTENSIONS,
   ELEC_POS_EXTENSIONS,
   getEegFormatName,
+  parseVhdrDataFile,
+  resolveEegFileCheck,
   SUPPORTED_EEG_FORMATS,
   SUPPORTED_EEG_FORMATS_TEXT,
 } from '@/loaders/eegFormatRegistry';
@@ -239,5 +241,78 @@ describe('detectAndLoadEEG', () => {
     expect(() => detectAndLoadEEG([makeFile('data.txt')])).toThrow(
       /BrainVision.*EDF.*Micromed.*XDF/i
     );
+  });
+
+  it('loads a BrainVision pair with differing base names when .vhdr DataFile names the .eeg file', async () => {
+    const { loadEegBrainVision } = await import('@/loaders/loadEegBrainVision');
+    loadEegBrainVision.mockResolvedValue({
+      channelNames: ['Ch1'],
+      fs: 1,
+      tMax: 1,
+      getChunk: vi.fn(),
+    });
+
+    const vhdr = new File(
+      ['Brain Vision Data Exchange Header File Version 1.0\n[Common Infos]\nDataFile=test.eeg\n'],
+      'test_units.vhdr'
+    );
+    const eeg = makeFile('test.eeg');
+    await detectAndLoadEEG([vhdr, eeg]);
+
+    expect(loadEegBrainVision).toHaveBeenCalledOnce();
+    expect(loadEegBrainVision).toHaveBeenCalledWith(vhdr, eeg);
+  });
+
+  it('rejects a BrainVision pair with differing base names when .vhdr DataFile names a different file', async () => {
+    const vhdr = new File(['[Common Infos]\nDataFile=other.eeg\n'], 'test_units.vhdr');
+    const eeg = makeFile('test.eeg');
+    await expect(detectAndLoadEEG([vhdr, eeg])).rejects.toThrow(/mismatch.*other\.eeg/i);
+  });
+});
+
+describe('parseVhdrDataFile & resolveEegFileCheck', () => {
+  it('extracts DataFile basename from [Common Infos] and ignores comments', () => {
+    const text = '; comment\n[Common Infos]\nDataFile=sub\\test.eeg\n[Binary Infos]\nDataFile=ignored.eeg\n';
+    expect(parseVhdrDataFile(text)).toBe('test.eeg');
+    expect(parseVhdrDataFile('[Common Infos]\nNumberOfChannels=2\n')).toBeNull();
+  });
+
+  it('clears the name-mismatch warning when DataFile matches the supplied .eeg file', async () => {
+    const vhdr = new File(['[Common Infos]\nDataFile=test.eeg\n'], 'test_units.vhdr');
+    const eeg = makeFile('test.eeg');
+    const resolved = await resolveEegFileCheck([vhdr, eeg]);
+    expect(resolved.complete).toBe(true);
+    expect(resolved.warning).toBeNull();
+  });
+
+  it('keeps the warning when DataFile points to a different file or is missing', async () => {
+    const mismatchVhdr = new File(['[Common Infos]\nDataFile=expected.eeg\n'], 'test_units.vhdr');
+    const resMismatch = await resolveEegFileCheck([mismatchVhdr, makeFile('actual.eeg')]);
+    expect(resMismatch.complete).toBe(false);
+    expect(resMismatch.warning).toMatch(/expected\.eeg/);
+
+    const noFieldVhdr = new File(['[Common Infos]\nNumberOfChannels=2\n'], 'test_units.vhdr');
+    const resNoField = await resolveEegFileCheck([noFieldVhdr, makeFile('actual.eeg')]);
+    expect(resNoField.complete).toBe(false);
+    expect(resNoField.warning).toMatch(/mismatch/i);
+  });
+
+  it('matches DataFile case-insensitively and expands the BrainVision $b base-name placeholder', async () => {
+    expect(parseVhdrDataFile('[Common Infos]\nDataFile=$b.eeg\n', 'Sub01')).toBe('Sub01.eeg');
+    expect(parseVhdrDataFile('[Common Infos]\nDataFile=dir/$b_raw.EEG\n', 'Rec')).toBe('Rec_raw.EEG');
+
+    const caseVhdr = new File(['[Common Infos]\nDataFile=Test.EEG\n'], 'Test_header.vhdr');
+    const caseRes = await resolveEegFileCheck([caseVhdr, makeFile('test.eeg')]);
+    expect(caseRes.complete).toBe(true);
+    expect(caseRes.warning).toBeNull();
+
+    const placeholderVhdr = new File(['[Common Infos]\nDataFile=$b.EEG\n'], 'Test.vhdr');
+    const placeholderRes = await resolveEegFileCheck([placeholderVhdr, makeFile('test.eeg')]);
+    expect(placeholderRes.complete).toBe(true);
+    expect(placeholderRes.warning).toBeNull();
+
+    const placeholderMismatch = await resolveEegFileCheck([placeholderVhdr, makeFile('other.eeg')]);
+    expect(placeholderMismatch.complete).toBe(false);
+    expect(placeholderMismatch.warning).toMatch(/Test\.EEG/);
   });
 });

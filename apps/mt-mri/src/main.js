@@ -2,7 +2,7 @@ import { readImageFiles } from "@neurodesk/runtime-support/dcm2niix-client";
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
 import { createInfoDialog, createConsole, createViewerToolbar } from "@neurodesk/webapp-components/ui";
-import { createAnalysis } from "@neurodesk/analysis-workspace";
+import { createAnalysis, repetitionTimeMs } from "@neurodesk/analysis-workspace";
 import { APP } from "./config.js";
 import contract from "../automation.json";
 import examples from "../examples.json";
@@ -88,7 +88,23 @@ createAnalysis({
   contract,
   examples,
   inputRequirements,
-  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+  companionRoles: ["b1map", "mask"],
+  scanParameters: {
+    mtw: ["mtFlipDeg", "mtTrMs"],
+    pdw: ["pdFlipDeg", "pdTrMs"],
+    t1w: ["t1FlipDeg", "t1TrMs"],
+    b1map: ["b1Units"],
+  },
+  sidecarParameters(role, metadata) {
+    const prefix = { mtw: "mt", pdw: "pd", t1w: "t1" }[role];
+    if (!prefix) return {};
+    const trMs = repetitionTimeMs(metadata);
+    return { [prefix + "FlipDeg"]: metadata.FlipAngle, [prefix + "TrMs"]: trMs };
+  },
+  makeWorker: () => new Worker(new URL("./worker.js", import.meta.url), {
+    type: "module",
+    name: document.getElementById("mode").value,
+  }),
   toolbar: createViewerToolbar({
     views: [],
     contrast: false,

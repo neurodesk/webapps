@@ -42,3 +42,25 @@ test("CSV preserves commas, quotes and line breaks in tile names", () => {
   const csv = linksCsv(['sample,1.tif', 'sample"2\n.tif'], [{ i: 0, j: 1, approximateOffset: [90, 0], offset: [90.25, -1.5], r: 0.97, status: "used", residual: 0 }]);
   assert.equal(csv, 'tile_a,tile_b,layout_dx,layout_dy,measured_dx,measured_dy,correlation,status,residual_px\n"sample,1.tif","sample""2\n.tif",90,0,90.25,-1.5,0.97,used,0\n');
 });
+
+test("unlinkedWarning flags disconnected tile groups and stays null when all tiles link", async () => {
+  const { summarise, unlinkedWarning } = await import("../src/outputs.js");
+  const connected = summarise({
+    links: [{ status: "used", residual: 0.2 }],
+    components: [[0, 1]],
+  });
+  assert.equal(unlinkedWarning(connected), null);
+
+  const disconnected = summarise({
+    links: [
+      { status: "used", residual: 0 },
+      { status: "low correlation", residual: 0 },
+      { status: "low correlation", residual: 0 },
+    ],
+    components: [[0, 1], [2], [3]],
+  });
+  const warning = unlinkedWarning(disconnected);
+  assert.match(warning, /2 tile groups were not linked/i);
+  assert.match(warning, /1\/3 pairs used/);
+  assert.match(warning, /order or overlap/i);
+});

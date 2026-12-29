@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { chromium, expect } from '@playwright/test';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, mkdir, writeFile, realpath } from 'node:fs/promises';
-import { join, resolve, relative } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { cachedAsset, reconstructionExample } from './verify-nesvor-real.mjs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cachedAsset, isOutsideDirectory, reconstructionExample } from './verify-nesvor-real.mjs';
 import { readVolume } from '../packages/synthsr/src/volume.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -35,7 +36,7 @@ export async function runBrowserValidation({ url, reportDirectory, thicknesses, 
   if (!url || !reportDirectory || !process.env.TMPDIR) throw new Error('Set NESVOR_BROWSER_URL, NESVOR_REPORT_DIR and TMPDIR. Serve a fresh production build first.');
   await mkdir(resolve(reportDirectory), { recursive: true });
   const reportPath = await realpath(resolve(reportDirectory));
-  if (!relative(await realpath(root), reportPath).startsWith('..')) throw new Error('Validation artifacts belong outside the source repository.');
+  if (!isOutsideDirectory(await realpath(root), reportPath)) throw new Error('Validation artifacts belong outside the source repository.');
   const example = reconstructionExample(thicknesses);
   await mkdir(reportPath, { recursive: true });
   const browser = await chromium.launch({ args: ['--no-sandbox', '--enable-unsafe-webgpu'] });
@@ -94,7 +95,7 @@ export async function runBrowserValidation({ url, reportDirectory, thicknesses, 
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     const report = await runBrowserValidation({ url: process.env.NESVOR_BROWSER_URL, reportDirectory: process.env.NESVOR_REPORT_DIR, thicknesses: (process.env.NESVOR_EXAMPLE_THICKNESSES_MM ?? '').split(',').map(Number) });
     console.log(JSON.stringify(report, null, 2));

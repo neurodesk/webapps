@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultRecoOf,
+  isZipArchiveFile,
   normalizeSpace,
   normalizeSubjectPose,
   normalizeSubjectType,
@@ -95,4 +96,33 @@ test("defaultRecoOf prefers multi-slice anatomical scan and labels over-cap scan
     ],
   };
   assert.equal(defaultRecoOf(ratStudy).scanId, 9);
+});
+
+test("isZipArchiveFile detects .zip, .PvDatasets, and ZIP magic bytes regardless of extension", async () => {
+  const makeFile = (name, bytes) => ({
+    name,
+    size: bytes.byteLength,
+    slice: (start, end) => ({
+      arrayBuffer: async () => bytes.slice(start, end).buffer,
+    }),
+  });
+  const pkBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+  const textBytes = new Uint8Array([0x68, 0x65, 0x6c, 0x6c, 0x6f]);
+
+  assert.equal(await isZipArchiveFile(makeFile("study.zip", textBytes)), true);
+  assert.equal(await isZipArchiveFile(makeFile("study.PvDatasets", textBytes)), true);
+  assert.equal(await isZipArchiveFile(makeFile("study.dat", pkBytes)), true);
+  assert.equal(await isZipArchiveFile(makeFile("notes.txt", textBytes)), false);
+
+  const specReco = {
+    scanId: 30,
+    recoId: 1,
+    protocol: "CSI_test",
+    methodName: "Bruker:CSI",
+    shape: [2048, 16, 16],
+    numSlicePacks: 1,
+    convertible: false,
+    isSpectroscopic: true,
+  };
+  assert.match(scanOptionLabel(specReco), /\[spectroscopic — unsupported\]$/);
 });

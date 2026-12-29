@@ -1,8 +1,10 @@
 // DOM-free helpers for the loaded stacks: header inspection, thickness
 // defaults and mask assignment.
-import { decodeNiftiBuffer, isValidNifti1, parseNiftiHeader } from '@neurodesk/webapp-components/file-io';
+import { decodeNiftiBuffer, isValidNifti1, parseNiftiHeader, readNiftiHeader } from '@neurodesk/webapp-components/file-io';
 
 const NIFTI_NAME = /\.nii(\.gz)?$/i;
+// Match any mask filename while excluding skull-stripped stacks (`masked`, `unmasked`).
+const MASK_NAME = /mask(?!ed)/i;
 
 export function stem(name) {
   return String(name).replace(NIFTI_NAME, '');
@@ -10,6 +12,39 @@ export function stem(name) {
 
 export function isNiftiName(name) {
   return NIFTI_NAME.test(String(name));
+}
+
+export function isMaskName(name) {
+  return MASK_NAME.test(stem(name));
+}
+
+export function partitionInputFiles(files, { asMasks = false } = {}) {
+  if (asMasks) {
+    return { stacks: [], maskFiles: files };
+  }
+  const stacks = [];
+  const maskFiles = [];
+  for (const file of files) {
+    if (!isNiftiName(file.name)) continue;
+    if (isMaskName(file.name)) maskFiles.push(file);
+    else stacks.push(file);
+  }
+  return { stacks, maskFiles };
+}
+
+/** Reopened jobs have no local spec. Only label a resolution confirmed by the saved header. */
+export async function volumeDescription(volume, simulated, resolution) {
+  if (simulated) return 'Simulated placeholder (mean of the stacks), not a reconstruction';
+  if (resolution == null) {
+    const header = await readNiftiHeader(volume).catch(() => null);
+    if (!header) return 'Reconstructed volume';
+    const [, x, y, z] = header.pixDims;
+    if (!Number.isFinite(x) || x <= 0 || x !== y || x !== z) return 'Reconstructed volume';
+    const mmPerUnit = { 0: 1, 1: 1000, 2: 1, 3: 0.001 }[header.xyztUnits & 7];
+    if (mmPerUnit === undefined) return 'Reconstructed volume';
+    resolution = Number((x * mmPerUnit).toPrecision(6));
+  }
+  return `Reconstructed volume, ${resolution} mm isotropic`;
 }
 
 /** Read what the stack table shows: dimensions, spacing and the default thickness. */

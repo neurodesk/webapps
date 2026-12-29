@@ -1418,3 +1418,57 @@ test('CLI rejects greyscale anatomical images unless --mask-threshold is given e
   const files = await readdir(outOk);
   assert.ok(files.some((f) => f.endsWith('_vesselcharter_diameter.nii.gz')));
 });
+
+test('multi-label integer vessel maps (2-class and 13-class) are accepted with a notice while binary masks emit no label warning', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'vc-multilabel-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dims = [16, 16, 16];
+  const affine = [
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+  const binary = new Uint8Array(dims[0] * dims[1] * dims[2]);
+  const twoLabel = new Uint8Array(dims[0] * dims[1] * dims[2]);
+  const thirteenLabel = new Uint8Array(dims[0] * dims[1] * dims[2]);
+  for (let z = 3; z < 13; z += 1) {
+    for (let y = 6; y < 10; y += 1) {
+      for (let x = 6; x < 10; x += 1) {
+        const idx = z * dims[0] * dims[1] + y * dims[0] + x;
+        binary[idx] = 1;
+        twoLabel[idx] = z < 8 ? 1 : 2;
+        thirteenLabel[idx] = ((z - 3) * 4 + (x - 6)) % 13 + 1;
+      }
+    }
+  }
+  const binaryBytes = new Uint8Array(writeNiftiVolume({ data: binary, dims, affine }, 'binary'));
+  const twoLabelBytes = new Uint8Array(writeNiftiVolume({ data: twoLabel, dims, affine }, 'artery-vein'));
+  const thirteenLabelBytes = new Uint8Array(writeNiftiVolume({ data: thirteenLabel, dims, affine }, 'topcow13'));
+
+  const params = { maskThreshold: 0, minComponentVoxels: 5, minSpurLengthMm: 0 };
+  const binOut = await characterizeVesselNifti({ vesselBytes: binaryBytes, parameters: params, requireBinary: true });
+  const twoOut = await characterizeVesselNifti({ vesselBytes: twoLabelBytes, parameters: params, requireBinary: true });
+  const thirteenOut = await characterizeVesselNifti({ vesselBytes: thirteenLabelBytes, parameters: params, requireBinary: true });
+
+  assert.equal(binOut.result.summary.input.distinctLabelCount, undefined);
+  assert.equal(twoOut.result.summary.network.segmentCount, binOut.result.summary.network.segmentCount);
+  assert.equal(thirteenOut.result.summary.network.segmentCount, binOut.result.summary.network.segmentCount);
+  assert.equal(twoOut.result.summary.input.distinctLabelCount, 2);
+  assert.equal(thirteenOut.result.summary.input.distinctLabelCount, 13);
+  assert.ok(twoOut.result.summary.warnings.some((w) => /2 integer labels/.test(w)));
+  assert.ok(thirteenOut.result.summary.warnings.some((w) => /13 integer labels/.test(w)));
+
+  // CLI also accepts multi-label maps without requiring --mask-threshold and reports the notice.
+  const labelPath = join(dir, 'topcow13.nii');
+  await writeFile(labelPath, thirteenLabelBytes);
+  const notices = [];
+  const cliOut = await characterize({
+    input: labelPath,
+    output: join(dir, 'out-topcow'),
+    parameters: { minComponentVoxels: 5, minSpurLengthMm: 0 },
+    onProgress: (msg) => notices.push(msg),
+  });
+  assert.equal(cliOut.summary.network.segmentCount, binOut.result.summary.network.segmentCount);
+  assert.ok(notices.some((m) => /13 integer labels/.test(m)));
+});

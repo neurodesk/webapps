@@ -115,6 +115,7 @@ let activeAutomationRun = false;
 let loadGeneration = 0;
 let beforeExampleParams = null;
 let userEditedSinceExample = false;
+let autoSwitchedReference = false;
 
 const viewState = {
   activeView: "traces",
@@ -362,12 +363,28 @@ async function loadRecording(file, { signal, fromExample = false } = {}) {
     currentHeader = header;
     currentPreview = header.preview ?? null;
     populateChannelSelector(header.eegChannels);
+    const monopolarCount = header.eegChannels.filter((c) => !c.isBipolar).length;
+    let refNote = null;
+    if (!fromExample) {
+      if ($("reference").value === "car" && monopolarCount < 2) {
+        $("reference").value = "none";
+        autoSwitchedReference = true;
+        refNote = `Switched spatial reference to "As recorded" (${monopolarCount} monopolar EEG channel(s); CAR requires at least 2).`;
+      } else if (autoSwitchedReference && monopolarCount >= 2 && $("reference").value === "none") {
+        $("reference").value = "car";
+        autoSwitchedReference = false;
+        refNote = `Restored spatial reference to Common average (CAR) (${monopolarCount} monopolar EEG channels).`;
+      }
+    } else {
+      autoSwitchedReference = false;
+    }
     clearResults();
     // Always report the committed recording to pageDrop so replacing either a user file or a
     // loaded example offers Undo back to this recording.
     $("recordingInput").dispatchEvent(new CustomEvent("nd-files", { bubbles: true, detail: { files: [file] } }));
     progress.reset(`Loaded ${file.name}`);
     log.log(`Loaded ${header.format}: ${header.eegCount} EEG ch (${header.mapped1010Count} 10-10), ${header.sampleRateHz} Hz, ${header.durationSec.toFixed(1)} s`);
+    if (refNote) log.log(refNote, "warn");
     for (const w of header.warnings) log.log(w, "warn");
   } catch (error) {
     if (gen === loadGeneration) {
@@ -588,8 +605,9 @@ recordingField.onFiles(async (pending) => {
   }
 });
 
-$("taskSection").addEventListener("input", () => {
+$("taskSection").addEventListener("input", (event) => {
   userEditedSinceExample = true;
+  if (event.target?.id === "reference") autoSwitchedReference = false;
   if (currentRun) {
     clearResults();
     progress.reset("Settings changed");

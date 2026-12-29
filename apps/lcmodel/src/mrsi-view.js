@@ -39,7 +39,13 @@ import {
   sampleFieldMapAtMm,
   selectRoiMembers,
 } from "@neurodesk/lcmodel/mrsi-analysis";
-import { loadNiftiScalarVolume } from "@neurodesk/lcmodel/mrsi-ingest";
+import {
+  buildPpmAxis,
+  fidToSpectrum,
+  loadCoordGridStudy,
+  loadNiftiScalarVolume,
+  readNiftiGridGeometry,
+} from "@neurodesk/lcmodel/mrsi-ingest";
 import {
   renderDmiTimeCourseSvg,
   renderProfileSvg,
@@ -113,6 +119,7 @@ export function createMrsiViewer(host, {
   getVoxelSpectrum = null,
   getAnatomy = null,
   getTissueMasks = null,
+  onResultUpdated = null,
   onStatus = () => {},
 } = {}) {
   const doc = host.ownerDocument;
@@ -140,8 +147,8 @@ export function createMrsiViewer(host, {
     selectedRep: 0,
     previewSpectrum: null,
     // Spectral-point / ppm-band map ("From spectra")
-    spectralMap: null, // { kind, values, min, max, descrip, bandPpm?, pointPpm? }
-    spectralMapRequest: null, // { kind, bandPpm?, pointPpm? } retained across rapid coil/rep changes
+    spectralMap: null, // Completed map and the request that produced it.
+    spectralMapRequest: null, // Latest request, retained across rapid coil/rep changes.
     spectralBaseline: false,
     spectralLog: false,
     // ROI mask state
@@ -155,6 +162,9 @@ export function createMrsiViewer(host, {
     profileAxis: "off",
     // Display-only B0 field map (Hz)
     b0Map: null,
+    // Optional user-supplied grid reference NIfTI geometry (for synthetic .coord grids)
+    referenceGeometry: null,
+    coordIndexBase: "auto",
     // 2H DMI time course normalization
     dmiNorm: "absolute",
     dmiTimeCourse: null,
@@ -224,7 +234,15 @@ export function createMrsiViewer(host, {
   const repVal = el(doc, "span", { className: "nd-hint" }, "1/1");
   repField.append(repLbl, repInput, repVal);
 
-  controls.append(viewModeGroup, mapField.wrap, metricField.wrap, compareField.wrap, cmapField.wrap, sliceField, repField);
+  const indexBaseField = makeSelectField("mrsiIndexBase", "Index base");
+  indexBaseField.sel.append(
+    new Option("Auto", "auto"),
+    new Option("0-based", "0"),
+    new Option("1-based", "1"),
+  );
+  indexBaseField.wrap.hidden = true;
+
+  controls.append(viewModeGroup, mapField.wrap, metricField.wrap, compareField.wrap, cmapField.wrap, sliceField, repField, indexBaseField.wrap);
 
   // -------------------------------------------------------------------------
   // 2. Multi-criterion QC thresholds row (%SD, SNR, FWHM + coverage)
@@ -364,6 +382,15 @@ export function createMrsiViewer(host, {
   const toolsSummary = el(doc, "summary", { className: "nd-section-title" }, "ROI mask, spatial profiles & B0 map");
   const toolsBody = el(doc, "div", { className: "nd-section-content" });
 
+  // Grid geometry reference controls (for synthetic index-space .coord grids)
+  const geomRow = el(doc, "div", { className: "lcm-flex-row", hidden: true });
+  const geomLabelWrap = el(doc, "label", { className: "nd-file nd-file-button" });
+  const geomInput = el(doc, "input", { id: "mrsiGeomInput", type: "file", "data-neurodesk-input": "mask", accept: ".nii,.gz", hidden: true });
+  geomLabelWrap.append(geomInput, el(doc, "span", {}, "Load grid geometry (.nii)"));
+  const clearGeomBtn = el(doc, "button", { type: "button", className: "nd-btn nd-btn-secondary nd-btn-sm", hidden: true }, "Clear geometry");
+  const geomInfo = el(doc, "span", { className: "nd-hint", id: "mrsiGeomInfo" });
+  geomRow.append(geomLabelWrap, clearGeomBtn, geomInfo);
+
   // ROI controls (data-neurodesk-input="mask" satisfies audit-interfaces.mjs while keeping pageDrop off these pickers)
   const roiRow = el(doc, "div", { className: "lcm-flex-row" });
   const roiLabelWrap = el(doc, "label", { className: "nd-file nd-file-button" });
@@ -415,7 +442,7 @@ export function createMrsiViewer(host, {
   const preloadBtn = el(doc, "button", { type: "button", className: "nd-btn nd-btn-secondary nd-btn-sm", hidden: true }, "Load spectra into memory");
   auxRow.append(b0LabelWrap, clearB0Btn, b0Info, preloadBtn);
 
-  toolsBody.append(roiRow, profRow, profPlot, auxRow);
+  toolsBody.append(geomRow, roiRow, profRow, profPlot, auxRow);
   toolsDetails.append(toolsSummary, toolsBody);
 
   // -------------------------------------------------------------------------
@@ -453,6 +480,58 @@ export function createMrsiViewer(host, {
 
   function currentNucleus() {
     return parseNucleus(state.result?.nucleus ?? state.lazyCube?.nucleus ?? state.grid?.header?.nucleus ?? "1H");
+  }
+
+  function isRawSnrUnavailable() {
+    if (state.result || state.lazyCube?.dmi) return false;
+    if (currentNucleus() !== "1H") return true;
+    const srcMask = state.lazyCube?.mask ?? state.grid?.mask;
+    return Boolean(srcMask?.reasons?.length && srcMask.reasons.every((r) => r === "lazy_unmasked"));
+  }
+
+  function refreshGeometryCapabilities() {
+    const geom = currentGeometry();
+    const isSynthetic = Boolean(geom?.synthetic);
+    const isCoord = Boolean(state.result?._coordEntries);
+    geomRow.hidden = !(isSynthetic || state.referenceGeometry || isCoord);
+    clearGeomBtn.hidden = !state.referenceGeometry;
+    roiInput.disabled = isSynthetic;
+    tissueRoiField.sel.disabled = isSynthetic;
+    b0Input.disabled = isSynthetic;
+    if (isSynthetic) {
+      geomInfo.textContent = "Index-space grid: load a matching NIfTI to enable T1 overlay, ROI and B0.";
+      if (!state.roiMask) roiInfo.textContent = "Load grid geometry (.nii) to enable ROI mapping.";
+      if (!state.b0Map) b0Info.textContent = "Load grid geometry (.nii) to enable B0 mapping.";
+    } else {
+      geomInfo.textContent = state.referenceGeometry
+        ? `Geometry: ${state.referenceGeometry.name} (${state.referenceGeometry.dims.join("×")})`
+        : "";
+      if (!state.roiMask) roiInfo.textContent = "";
+      if (!state.b0Map) b0Info.textContent = "";
+    }
+    indexBaseField.wrap.hidden = !isCoord;
+    if (isCoord) {
+      indexBaseField.sel.value = state.coordIndexBase;
+    }
+  }
+
+  function auditB0Coverage(b0Map) {
+    const geom = currentGeometry();
+    const dims = currentDims();
+    if (!b0Map || !geom?.affine) return { total: 0, matched: 0, skipped: 0 };
+    const [nx, ny, nz] = dims;
+    let matched = 0;
+    let skipped = 0;
+    for (let z = 0; z < nz; z += 1) {
+      for (let y = 0; y < ny; y += 1) {
+        for (let x = 0; x < nx; x += 1) {
+          const s = sampleFieldMapAtMm(b0Map, applyAffine(geom.affine, [x, y, z]));
+          if (s.ok) matched += 1;
+          else skipped += 1;
+        }
+      }
+    }
+    return { total: nx * ny * nz, matched, skipped };
   }
 
   function currentQcLimits() {
@@ -546,8 +625,15 @@ export function createMrsiViewer(host, {
       }
       options.push(["__snr__", "QC: Fit SNR"], ["__fwhm__", "QC: FWHM (ppm)"], ["__rawSnr__", "QC: Raw SNR"]);
     } else if (state.grid || state.lazyCube) {
-      options.push(["__rawSnr__", state.lazyCube?.dmi ? "Preview: Total 2H signal" : "Preview: Raw SNR"]);
-      if (state.grid?.mask?.lipidRatio) options.push(["__lipid__", "Preview: Lipid ratio"]);
+      options.push([
+        "__rawSnr__",
+        state.lazyCube?.dmi
+          ? "Preview: Total 2H signal"
+          : isRawSnrUnavailable()
+            ? "Preview: Raw SNR (not available)"
+            : "Preview: Raw SNR",
+      ]);
+      if (state.grid?.mask?.lipidRatio && !isRawSnrUnavailable()) options.push(["__lipid__", "Preview: Lipid ratio"]);
     }
     for (const [val, label] of options) sel.append(new Option(label, val));
     if (options.some(([v]) => v === prev)) sel.value = prev;
@@ -633,11 +719,24 @@ export function createMrsiViewer(host, {
     for (let i = 0; i < values.length; i += 1) {
       if (mask[i] === 1 && Number.isFinite(values[i])) finite.push(values[i]);
     }
-    if (!finite.length) return { vmin: 0, vmax: 1, count: 0 };
+    if (!finite.length) return { vmin: 0, vmax: 1, dataMin: 0, dataMax: 1, clipped: false, count: 0 };
     finite.sort((a, b) => a - b);
-    const vmin = finite[0];
-    const vmax = finite[Math.floor((finite.length - 1) * 0.98)] || finite[finite.length - 1] || vmin + 1;
-    return { vmin, vmax: vmax > vmin ? vmax : vmin + 1, count: finite.length };
+    const dataMin = finite[0];
+    const dataMax = finite[finite.length - 1];
+    const p98 = finite[Math.floor((finite.length - 1) * 0.98)];
+    const vmin = dataMin;
+    const rawMax = p98 > vmin ? p98 : dataMax;
+    const vmax = rawMax > vmin ? rawMax : vmin + 1;
+    const clipped = dataMax > vmax + Math.max(1e-9, Math.abs(dataMax) * 1e-4);
+    return { vmin, vmax, dataMin, dataMax, clipped, count: finite.length };
+  }
+
+  function formatRangeNote(label, rangeInfo) {
+    const { vmin, vmax, dataMax, clipped } = rangeInfo;
+    if (clipped) {
+      return `${label}: colour scale ${formatConc(vmin)} – ${formatConc(vmax)} (p98; max ${formatConc(dataMax)})`;
+    }
+    return `${label}: ${formatConc(vmin)} – ${formatConc(vmax)}`;
   }
 
   function drawMap() {
@@ -653,11 +752,16 @@ export function createMrsiViewer(host, {
     }
 
     if (state.displayMode === "2d") {
-      const { vmin, vmax, count } = autoRange(vol.values, vol.mask);
-      draw2dCanvas(canvas, vol, dims, state.slice, { vmin, vmax, roiSet, maxPx: 320 });
-      mapCaption.textContent = count
-        ? `${vol.label}: ${formatConc(vmin)} – ${formatConc(vmax)} · ${count} voxels shown`
-        : "No voxels meet the current QC thresholds.";
+      const rangeInfo = autoRange(vol.values, vol.mask);
+      draw2dCanvas(canvas, vol, dims, state.slice, { vmin: rangeInfo.vmin, vmax: rangeInfo.vmax, roiSet, maxPx: 320 });
+      if (state.metabolite === "__rawSnr__" && isRawSnrUnavailable()) {
+        mapCaption.textContent = "Raw SNR: not available (select any voxel to inspect its spectrum).";
+      } else {
+        const ambNote = state.result?.indexBaseAmbiguous ? ` · ${state.result.indexBase}-based (change Index base if needed)` : "";
+        mapCaption.textContent = rangeInfo.count
+          ? `${formatRangeNote(vol.label, rangeInfo)} · ${rangeInfo.count} voxels shown${ambNote}`
+          : "No voxels meet the current QC thresholds.";
+      }
     } else if (state.displayMode === "compare") {
       const targetKey = state.compareTarget;
       let volB;
@@ -691,7 +795,7 @@ export function createMrsiViewer(host, {
       const delta = computeMapDelta(vol.values, volB.values);
       const rTxt = Number.isFinite(delta.pearsonR) ? `r = ${delta.pearsonR.toFixed(3)}` : "r = —";
       const dTxt = Number.isFinite(delta.medianAbsDiff) ? `median |Δ| = ${formatConc(delta.medianAbsDiff)}` : "";
-      mapCaption.textContent = `Shared scale ${formatConc(win.vmin)} – ${formatConc(win.vmax)} · ${delta.overlapCount} overlap · ${rTxt}${dTxt ? ` · ${dTxt}` : ""}`;
+      mapCaption.textContent = `Shared 2%–98% colour scale ${formatConc(win.vmin)} – ${formatConc(win.vmax)} · ${delta.overlapCount} overlap · ${rTxt}${dTxt ? ` · ${dTxt}` : ""}`;
     } else if (state.displayMode === "3d") {
       void drawNiivueOverlay(vol);
     }
@@ -757,7 +861,8 @@ export function createMrsiViewer(host, {
       nvInstance.isColorbarVisible = state.nvColorbar;
       nvInstance.sliceType = layoutMap[state.nvLayout] ?? SLICE_TYPE.MULTIPLANAR;
 
-      const { vmin, vmax, count } = autoRange(vol.values, vol.mask);
+      const rangeInfo = autoRange(vol.values, vol.mask);
+      const { vmin, vmax, count } = rangeInfo;
       const anat = getAnatomy?.();
       const useAnat = Boolean(anat?.data && anat?.dims && anat?.affine && !geom?.synthetic);
       const dataKey = JSON.stringify([
@@ -844,7 +949,7 @@ export function createMrsiViewer(host, {
       }
       const geomNote = geom?.synthetic && anat ? " (index-space geometry: T1 overlay omitted)" : "";
       mapCaption.textContent = count
-        ? `${vol.label}: ${formatConc(vmin)} – ${formatConc(vmax)} · ${count} voxels (3D NiiVue${useAnat ? " on T1" : ""}${geomNote})`
+        ? `${formatRangeNote(vol.label, rangeInfo)} · ${count} voxels (3D NiiVue${useAnat ? " on T1" : ""}${geomNote})`
         : "No voxels meet the current QC thresholds.";
     }).catch((err) => {
       if (gen !== nvRenderGen) return;
@@ -925,7 +1030,16 @@ export function createMrsiViewer(host, {
 
     // ROI Mean Spectrum + QC-filtered ROI table mode
     if (state.roiMode && state.roiMembers.length > 0) {
-      voxTitle.textContent = `ROI mean (${state.roiMask?.name ?? "ROI"}: ${state.roiMembers.length} MRSI voxels)`;
+      const al = state.roiMeanSpectrum?.alignment;
+      const tot = state.roiMeanSpectrum?.count ?? state.roiMembers.length;
+      const alignTag = al?.b0Aligned
+        ? (al.b0Aligned < tot ? ` · B0-aligned (${al.b0Aligned}/${tot})` : " · B0-aligned")
+        : al?.shiftAligned
+          ? (al.shiftAligned < tot ? ` · shift-aligned (${al.shiftAligned}/${tot})` : " · shift-aligned")
+          : al?.xcorrAligned > 1
+            ? (al.xcorrAligned < tot ? ` · freq-aligned (${al.xcorrAligned}/${tot})` : " · freq-aligned")
+            : "";
+      voxTitle.textContent = `ROI mean (${state.roiMask?.name ?? "ROI"}: ${state.roiMembers.length} MRSI voxels${alignTag})`;
       if (state.roiMeanSpectrum?.ppm?.length) {
         const m = state.roiMeanSpectrum;
         const series = [{ label: "ROI Mean Data", kind: "data", values: m.real, imag: m.imag }];
@@ -1001,7 +1115,10 @@ export function createMrsiViewer(host, {
     const rawSnr = vox?.rawSnr ?? state.grid?.mask?.snr?.[idx] ?? 0;
     const reason = vox?.maskReason ?? state.grid?.mask?.reasons?.[idx] ?? "";
     const b0Tag = Number.isFinite(b0Hz) ? ` · B0 ${b0Hz.toFixed(1)} Hz` : "";
-    voxTitle.textContent = `Voxel (${x}, ${y}, ${z}) · ${nuc} · Signal/SNR ${Number(rawSnr).toFixed(1)}${reason ? ` · ${reason}` : ""}${b0Tag}`;
+    const snrLabel = isRawSnrUnavailable() || reason === "lazy_unmasked"
+      ? "Raw SNR: not available"
+      : `Signal/SNR ${Number(rawSnr).toFixed(1)}${reason ? ` · ${reason}` : ""}`;
+    voxTitle.textContent = `Voxel (${x}, ${y}, ${z}) · ${nuc} · ${snrLabel}${b0Tag}`;
     if (p?.coords && p.coords[0] === x && p.coords[1] === y && p.coords[2] === z && p.spectrum?.ppm?.length) {
       inspector.setData({
         ppm: p.spectrum.ppm,
@@ -1107,17 +1224,14 @@ export function createMrsiViewer(host, {
   // -------------------------------------------------------------------------
 
   function handleSelectionChangeForSpectralMap() {
-    bandAbort?.abort();
-    bandAbort = null;
-    const activeSpectral = state.metabolite === "__spectral__";
     const req = state.spectralMapRequest;
-    state.spectralMap = null;
-    spectralActions.hidden = true;
-    if (activeSpectral && req) {
+    if (!req) return;
+    if (state.metabolite === "__spectral__") {
+      state.spectralMap = null;
+      spectralActions.hidden = true;
       void buildSpectralMap(req.kind, req, { selectOnFinish: false });
-    } else if (req) {
-      state.spectralMapRequest = null;
-      populateMapChoices();
+    } else {
+      clearSpectralMap();
     }
   }
 
@@ -1125,7 +1239,6 @@ export function createMrsiViewer(host, {
     bandAbort?.abort();
     const ctrl = new AbortController();
     bandAbort = ctrl;
-    state.spectralMapRequest = { kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null };
     const myStudy = studyToken;
     const activeCube = state.lazyCube;
     const activeResult = state.result;
@@ -1136,7 +1249,12 @@ export function createMrsiViewer(host, {
     const cx = inspector.getComplexState();
     const freqMhz = activeCube?.header?.hzpppm ?? state.grid?.header?.hzpppm ?? 123.25;
     let b0OffsetPpm = null;
-    if (state.b0Map && cx.b0Enabled && geom?.affine) {
+    let b0Skipped = 0;
+    let b0Matched = 0;
+    const usesB0 = Boolean(state.b0Map && cx.b0Enabled && geom?.affine && !geom.synthetic);
+    const request = { kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null, usesB0 };
+    state.spectralMapRequest = request;
+    if (usesB0) {
       const [nx, ny, nz] = dims;
       b0OffsetPpm = new Float32Array(nx * ny * nz);
       for (let z = 0; z < nz; z += 1) {
@@ -1144,13 +1262,34 @@ export function createMrsiViewer(host, {
           for (let x = 0; x < nx; x += 1) {
             const s = sampleFieldMapAtMm(state.b0Map, applyAffine(geom.affine, [x, y, z]));
             // A +B0 Hz local shift moves peaks UP by +B0/f0 ppm in the uncorrected spectrum.
-            if (s.ok) b0OffsetPpm[x + nx * (y + ny * z)] = s.hz / freqMhz;
+            if (s.ok) {
+              b0OffsetPpm[x + nx * (y + ny * z)] = s.hz / freqMhz;
+              b0Matched += 1;
+            } else {
+              b0Skipped += 1;
+            }
           }
         }
       }
     }
-    // Use one consistent data source across all voxels (never mix fitted real-only coord.data
-    // with raw complex traces in the same map!).
+    // Use bounded-memory slab streaming for lazy cubes (NIfTI-MRS / stacked DICOM)
+    // so whole-grid band/point maps never perform per-sample Blob.slice() reads.
+    let streamVoxels = null;
+    if (activeCube && typeof activeCube.streamAllVoxels === "function") {
+      const swHz = activeCube.header?.spectralWidthHz ?? 2000;
+      const refPpm = activeCube.header?.refPpm ?? 4.65;
+      const sharedPpm = buildPpmAxis(activeCube.nPts, swHz, freqMhz, refPpm);
+      streamVoxels = async (onVoxel, { signal }) => {
+        await activeCube.streamAllVoxels((idx, re, im) => {
+          if (myStudy !== studyToken) return;
+          const spec = activeCube.isFrequencyDomain
+            ? { ppm: sharedPpm, real: re, imag: im }
+            : fidToSpectrum(re, im, { spectralWidthHz: swHz, frequencyMhz: freqMhz, refPpm });
+          onVoxel(idx, spec);
+        }, { coil: activeCoil, signal });
+      };
+    }
+    // Fallback voxel reader for pre-fitted .coord, DMI, or WASM-backed grids.
     const reader = async (x, y, z, idx) => {
       if (myStudy !== studyToken) return null;
       if (activeCube) {
@@ -1178,10 +1317,11 @@ export function createMrsiViewer(host, {
         subtractBaseline: state.spectralBaseline,
         logScale: state.spectralLog,
         b0OffsetPpm,
+        streamVoxels,
         signal: ctrl.signal,
       });
       if (ctrl.signal.aborted || myStudy !== studyToken) return;
-      state.spectralMap = { ...res, kind, bandPpm: params.bandPpm ?? null, pointPpm: params.pointPpm ?? null };
+      state.spectralMap = { ...res, ...request };
       spectralActions.hidden = false;
       const keepActive = selectOnFinish || state.metabolite === "__spectral__";
       const prevSelection = state.metabolite;
@@ -1197,15 +1337,17 @@ export function createMrsiViewer(host, {
         mapField.sel.value = prevSelection;
         state.metabolite = prevSelection;
       }
-      onStatus(`Spectral map ready: ${res.descrip}`);
+      const skipNote = b0OffsetPpm && b0Skipped > 0 ? ` (${b0Skipped}/${b0Matched + b0Skipped} voxels outside B0 map, uncorrected)` : "";
+      onStatus(`Spectral map ready: ${res.descrip}${skipNote}`);
     } catch (err) {
-      if (err.name !== "AbortError" && myStudy === studyToken) {
-        if (bandAbort === ctrl) {
-          populateMapChoices();
-          drawMap();
-        }
+      if (err.name !== "AbortError" && myStudy === studyToken && bandAbort === ctrl) {
+        populateMapChoices();
+        drawMap();
         onStatus(`Spectral map failed: ${err.message}`, true);
       }
+    } finally {
+      // A superseded read can finish after its replacement has started.
+      if (bandAbort === ctrl) bandAbort = null;
     }
   }
 
@@ -1229,8 +1371,14 @@ export function createMrsiViewer(host, {
     }
     const geom = currentGeometry();
     const dims = currentDims();
-    if (!geom?.affine) {
-      roiInfo.textContent = "No MRSI affine available for ROI mapping.";
+    if (!geom?.affine || geom.synthetic) {
+      state.roiMembers = [];
+      state.roiMode = false;
+      state.roiMeanSpectrum = null;
+      roiModeBtn.hidden = true;
+      roiInfo.textContent = "Load a grid reference NIfTI (.nii) to enable ROI mapping.";
+      drawMap();
+      drawVoxelInspector();
       return;
     }
     const cov = computeRoiCoverage(state.roiMask, { dims, affine: geom.affine }, {
@@ -1241,8 +1389,7 @@ export function createMrsiViewer(host, {
     roiCovField.hidden = false;
     roiModeBtn.hidden = state.roiMembers.length === 0;
     clearRoiBtn.hidden = false;
-    const synthWarn = geom.synthetic ? " (warning: MRSI grid uses synthetic index-space geometry)" : "";
-    roiInfo.textContent = `${state.roiMask.name}: ${state.roiMembers.length} MRSI voxels (≥ ${state.roiMinCoverage}% overlap)${synthWarn}`;
+    roiInfo.textContent = `${state.roiMask.name}: ${state.roiMembers.length} MRSI voxels (≥ ${state.roiMinCoverage}% overlap)`;
     if (state.roiMode && state.roiMembers.length > 0) {
       await computeRoiMean();
     }
@@ -1255,31 +1402,58 @@ export function createMrsiViewer(host, {
     const myGen = ++roiMeanGen;
     const specs = [];
     const vol = getVolumeForMapKey(state.result, state.metabolite, state.metric, { applyQc: true });
-    // Average ALL QC-kept ROI members from one consistent data domain (never truncating or mixing).
+    const geom = currentGeometry();
+    const freqMhz = state.lazyCube?.header?.hzpppm ?? state.grid?.header?.hzpppm ?? state.result?.header?.hzpppm ?? 123.25;
+    const canSampleB0 = Boolean(state.b0Map && geom?.affine && !geom.synthetic);
+    // Average ALL QC-kept ROI members from one consistent data domain, applying
+    // B0 / QUEST shift / bounded cross-correlation frequency alignment as appropriate.
     for (const m of state.roiMembers) {
       if (myStudy !== studyToken || myGen !== roiMeanGen) return false;
       if (state.result && vol.mask[m.index] === 2) continue;
       const [x, y, z] = m.coords;
+      const b0Sample = canSampleB0 ? sampleFieldMapAtMm(state.b0Map, applyAffine(geom.affine, [x, y, z])) : null;
+      const b0Hz = b0Sample?.ok ? b0Sample.hz : undefined;
       if (state.result) {
         const vox = state.result.voxels?.[m.index];
         if (vox?.fit?.coord?.ppm?.length) {
+          const isQuest = vox.fit.method === "quest";
+          const qShiftHz = vox.fit.questParameters?.globalShiftHz;
+          const shiftPpm = isQuest
+            ? (Number.isFinite(qShiftHz) && freqMhz > 0 ? qShiftHz / freqMhz : vox.fit.coord.summary?.shiftPpm)
+            : undefined;
           specs.push({
             ppm: vox.fit.coord.ppm,
             real: vox.fit.coord.data,
             fit: vox.fit.coord.fit,
             background: vox.fit.coord.background,
+            alreadyAligned: !isQuest,
+            ...(Number.isFinite(shiftPpm) ? { shiftPpm } : {}),
+            frequencyMhz: freqMhz,
           });
         }
       } else if (state.lazyCube) {
         const s = await state.lazyCube.readVoxelSpectrum(x, y, z, { coil: state.selectedCoil, repetition: state.selectedRep });
-        if (s?.ppm?.length) specs.push(s);
+        if (s?.ppm?.length) {
+          specs.push({
+            ...s,
+            ...(Number.isFinite(b0Hz) ? { b0Hz } : {}),
+            frequencyMhz: s.frequencyMhz ?? freqMhz,
+          });
+        }
       } else if (getVoxelSpectrum) {
         const p = await getVoxelSpectrum(x, y, z);
-        if (p?.spectrum?.ppm?.length) specs.push(p.spectrum);
+        if (p?.spectrum?.ppm?.length) {
+          specs.push({
+            ...p.spectrum,
+            ...(Number.isFinite(b0Hz) ? { b0Hz } : {}),
+            frequencyMhz: freqMhz,
+          });
+        }
       }
     }
     if (myStudy !== studyToken || myGen !== roiMeanGen) return false;
-    state.roiMeanSpectrum = computeRoiMeanSpectrum(specs);
+    const alignMode = state.result || canSampleB0 ? "metadata" : "xcorr";
+    state.roiMeanSpectrum = computeRoiMeanSpectrum(specs, { align: alignMode, nucleus: currentNucleus() });
     return true;
   }
 
@@ -1464,14 +1638,29 @@ export function createMrsiViewer(host, {
     const slug = state.spectralMap.descrip.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
     downloadFile(new File([nii], `${slug || "spectral_map"}.nii`));
   });
-  clearSpectralBtn.addEventListener("click", () => {
-    bandAbort?.abort();
-    bandAbort = null;
+  function spectralMapUsesB0() {
+    // A corrected map stays exportable while a new, uncorrected request loads.
+    return state.spectralMap?.usesB0 || state.spectralMapRequest?.usesB0;
+  }
+
+  function clearSpectralMap() {
+    if (bandAbort) {
+      bandAbort.abort();
+      bandAbort = null;
+      onStatus("Spectral map cancelled");
+    } else if (state.spectralMap) {
+      onStatus("Spectral map cleared");
+    }
     state.spectralMap = null;
     state.spectralMapRequest = null;
     spectralActions.hidden = true;
     inspector.setBand(null);
+    if (state.metabolite === "__spectral__") state.metabolite = "";
     populateMapChoices();
+  }
+
+  clearSpectralBtn.addEventListener("click", () => {
+    clearSpectralMap();
     drawMap();
   });
 
@@ -1553,11 +1742,172 @@ export function createMrsiViewer(host, {
     downloadFile(new File([csv], `mrsi_profile_${["x", "y", "z"][lastProfile.axis]}.csv`, { type: "text/csv" }));
   });
 
+  // Grid reference NIfTI geometry & .coord index-base listeners
+  function cloneGeometry(geom) {
+    if (!geom) return null;
+    return {
+      ...geom,
+      affine: geom.affine ? geom.affine.map((row) => Array.from(row)) : null,
+      sform: geom.sform ? geom.sform.map((row) => Array.from(row)) : null,
+      qform: geom.qform ? geom.qform.map((row) => Array.from(row)) : null,
+      voxelSizeMm: geom.voxelSizeMm ? Array.from(geom.voxelSizeMm) : null,
+    };
+  }
+
+  function rebuildCoordStudy() {
+    if (!state.result?._coordEntries) return;
+    const idxBase = state.coordIndexBase === "0" ? 0 : state.coordIndexBase === "1" ? 1 : "auto";
+    // Validate & rebuild BEFORE clearing spectral map state so a rejected index-base
+    // or mismatched geometry file preserves the current spectral map intact.
+    const rebuilt = loadCoordGridStudy(state.result._coordEntries, {
+      name: state.result.name,
+      referenceGeometry: state.referenceGeometry,
+      indexBase: idxBase,
+    });
+    state.result = rebuilt;
+    if (state.grid) {
+      state.grid.dims = rebuilt.dims;
+      state.grid.geometry = rebuilt.geometry;
+      state.grid.mask = rebuilt.mask;
+    }
+    const [nx, ny, nz] = rebuilt.dims;
+    sliceField.hidden = nz <= 1;
+    sliceInput.max = String(Math.max(0, nz - 1));
+    state.slice = Math.min(state.slice, Math.max(0, nz - 1));
+    sliceInput.value = String(state.slice);
+    if (rebuilt.representativeIndex != null) {
+      const idx = rebuilt.representativeIndex;
+      state.selected = [idx % nx, Math.floor(idx / nx) % ny, Math.floor(idx / (nx * ny))];
+      state.slice = state.selected[2];
+      sliceInput.value = String(state.slice);
+    }
+    reslicedAnatCache = null;
+    nvLoadedKey = null;
+    refreshGeometryCapabilities();
+    clearSpectralMap();
+    if (state.roiMask) void recomputeRoi();
+    if (state.b0Map) {
+      const cov = auditB0Coverage(state.b0Map);
+      b0Info.textContent = `B0 map: ${state.b0Map.name} (${state.b0Map.dims.join("×")}) · ${cov.matched}/${cov.total} matched${cov.skipped > 0 ? ` (${cov.skipped} skipped — uncorrected)` : ""}`;
+    }
+    onResultUpdated?.(rebuilt);
+    drawMap();
+    drawVoxelInspector();
+    drawSummaryTable();
+  }
+
+  indexBaseField.sel.addEventListener("change", () => {
+    const prev = state.coordIndexBase;
+    state.coordIndexBase = indexBaseField.sel.value;
+    try {
+      rebuildCoordStudy();
+    } catch (err) {
+      state.coordIndexBase = prev;
+      indexBaseField.sel.value = prev;
+      onStatus(err.message, true);
+    }
+  });
+
+  geomInput.addEventListener("change", async () => {
+    const file = geomInput.files?.[0];
+    geomInput.value = "";
+    if (!file) return;
+    const myStudy = studyToken;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (myStudy !== studyToken) return;
+      const refGeom = readNiftiGridGeometry(bytes, file.name);
+      if (state.result?._coordEntries) {
+        const prevRef = state.referenceGeometry;
+        state.referenceGeometry = refGeom;
+        try {
+          rebuildCoordStudy();
+        } catch (err) {
+          state.referenceGeometry = prevRef;
+          throw err;
+        }
+      } else {
+        const curDims = currentDims();
+        if (refGeom.dims[0] !== curDims[0] || refGeom.dims[1] !== curDims[1] || refGeom.dims[2] !== curDims[2]) {
+          throw new Error(`Reference NIfTI dimensions (${refGeom.dims.join("×")}) do not match MRSI grid (${curDims.join("×")}).`);
+        }
+        state.referenceGeometry = refGeom;
+        const nextGeom = cloneGeometry(refGeom);
+        if (state.result) state.result.geometry = nextGeom;
+        if (state.lazyCube) state.lazyCube.geometry = nextGeom;
+        if (state.grid) state.grid.geometry = nextGeom;
+        reslicedAnatCache = null;
+        nvLoadedKey = null;
+        if (spectralMapUsesB0()) clearSpectralMap();
+        refreshGeometryCapabilities();
+        if (state.roiMask) void recomputeRoi();
+        if (state.b0Map) {
+          const cov = auditB0Coverage(state.b0Map);
+          b0Info.textContent = `B0 map: ${state.b0Map.name} (${state.b0Map.dims.join("×")}) · ${cov.matched}/${cov.total} matched${cov.skipped > 0 ? ` (${cov.skipped} skipped — uncorrected)` : ""}`;
+        }
+        drawMap();
+        drawVoxelInspector();
+      }
+      onStatus(`Grid geometry loaded from ${file.name}`);
+    } catch (err) {
+      if (myStudy !== studyToken) return;
+      geomInfo.textContent = `Could not apply grid geometry: ${err.message}`;
+      onStatus(err.message, true);
+    }
+  });
+
+  clearGeomBtn.addEventListener("click", () => {
+    roiLoadGen += 1;
+    b0LoadGen += 1;
+    roiMeanGen += 1;
+    state.referenceGeometry = null;
+    state.roiMask = null;
+    state.roiMembers = [];
+    state.roiMode = false;
+    state.roiMeanSpectrum = null;
+    if (spectralMapUsesB0() && !state.result?._coordEntries) clearSpectralMap();
+    state.b0Map = null;
+    tissueRoiField.sel.value = "";
+    roiLblField.wrap.hidden = true;
+    roiCovField.hidden = true;
+    roiModeBtn.hidden = true;
+    roiModeBtn.setAttribute("aria-pressed", "false");
+    clearRoiBtn.hidden = true;
+    clearB0Btn.hidden = true;
+    if (state.result?._coordEntries) {
+      rebuildCoordStudy();
+    } else {
+      const restored = cloneGeometry(state.originalGeometry);
+      if (restored) {
+        if (state.result) state.result.geometry = restored;
+        if (state.lazyCube) state.lazyCube.geometry = restored;
+        if (state.grid) state.grid.geometry = restored;
+      }
+      reslicedAnatCache = null;
+      nvLoadedKey = null;
+      refreshGeometryCapabilities();
+      drawMap();
+      drawVoxelInspector();
+    }
+  });
+
   // B0 map & Lazy preload listeners
+  function replaceB0Map(map) {
+    state.b0Map = map;
+    if (spectralMapUsesB0()) {
+      clearSpectralMap();
+      drawMap();
+    }
+  }
+
   b0Input.addEventListener("change", async () => {
     const file = b0Input.files?.[0];
     b0Input.value = "";
     if (!file) return;
+    if (currentGeometry()?.synthetic) {
+      b0Info.textContent = "Load a grid reference NIfTI (.nii) before applying a B0 map.";
+      return;
+    }
     const myStudy = studyToken;
     const myLoad = ++b0LoadGen;
     try {
@@ -1565,20 +1915,31 @@ export function createMrsiViewer(host, {
       if (myStudy !== studyToken || myLoad !== b0LoadGen) return;
       const vol = loadNiftiScalarVolume(bytes, file.name);
       vol._invAffine = invertAffine4(vol.affine);
-      state.b0Map = vol;
+      replaceB0Map(vol);
       clearB0Btn.hidden = false;
-      b0Info.textContent = `B0 map: ${file.name} (${vol.dims.join("×")})`;
+      const cov = auditB0Coverage(vol);
+      const skipTxt = cov.skipped > 0 ? ` (${cov.skipped} skipped — uncorrected)` : "";
+      b0Info.textContent = `B0 map: ${file.name} (${vol.dims.join("×")}) · ${cov.matched}/${cov.total} matched${skipTxt}`;
+      if (state.roiMembers.length > 0) {
+        state.roiMeanSpectrum = null;
+        await computeRoiMean();
+        if (myStudy !== studyToken || myLoad !== b0LoadGen) return;
+      }
       drawVoxelInspector();
     } catch (err) {
       if (myStudy !== studyToken || myLoad !== b0LoadGen) return;
       b0Info.textContent = `Could not read B0 map: ${err.message}`;
     }
   });
-  clearB0Btn.addEventListener("click", () => {
+  clearB0Btn.addEventListener("click", async () => {
     b0LoadGen += 1;
-    state.b0Map = null;
+    replaceB0Map(null);
     clearB0Btn.hidden = true;
     b0Info.textContent = "";
+    if (state.roiMembers.length > 0) {
+      state.roiMeanSpectrum = null;
+      await computeRoiMean();
+    }
     drawVoxelInspector();
   });
   preloadBtn.addEventListener("click", async () => {
@@ -1638,6 +1999,9 @@ export function createMrsiViewer(host, {
       state.roiMode = false;
       state.roiMeanSpectrum = null;
       state.b0Map = null;
+      state.referenceGeometry = null;
+      state.originalGeometry = cloneGeometry(lazyCube?.geometry ?? grid?.geometry ?? null);
+      state.coordIndexBase = "auto";
       tissueRoiField.sel.value = "";
       roiLblField.wrap.hidden = true;
       roiCovField.hidden = true;
@@ -1672,6 +2036,7 @@ export function createMrsiViewer(host, {
       }
 
       refreshTissueRoiAvailability();
+      refreshGeometryCapabilities();
       populateMapChoices();
 
       // Default to highest-SNR voxel
@@ -1733,6 +2098,7 @@ export function createMrsiViewer(host, {
         mapField.sel.value = state.metabolite;
       }
       refreshTissueRoiAvailability();
+      refreshGeometryCapabilities();
       populateMapChoices();
       if (result.representativeIndex != null) {
         const idx = result.representativeIndex;

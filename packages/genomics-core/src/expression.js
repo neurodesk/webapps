@@ -1,12 +1,24 @@
 import { readBoundedText } from './io.js';
+import {
+  detectDelimitedSep,
+  detectRStyleHeader,
+  isSequentialOneBasedIntegers,
+  parseDecimalNumber,
+  prependUniqueHeader,
+  probeMatrixColumns,
+  resolveSampleIdColumn,
+  trimTrailingEmptyHeaders,
+} from './table-helpers.js';
 
 const MAX_EXPRESSION_GENES = 100_000;
 const MAX_EXPRESSION_SAMPLES = 500;
 
 function detectDelimiter(headerLine) {
-  const tabs = (headerLine.match(/\t/g) || []).length;
-  const commas = (headerLine.match(/,/g) || []).length;
-  return tabs >= commas ? '\t' : ',';
+  return detectDelimitedSep(headerLine);
+}
+
+function parseNumericCell(token, decimalComma = false) {
+  return parseDecimalNumber(token, { decimalComma });
 }
 
 function splitRow(line, delimiter) {
@@ -51,23 +63,16 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     throw new Error('Expression matrix must have a header row and at least 2 gene rows.');
   }
   const delimiter = detectDelimiter(lines[0]);
-  let headers = splitRow(lines[0], delimiter);
+  const decimalComma = delimiter === ';';
+  let headers = trimTrailingEmptyHeaders(splitRow(lines[0], delimiter));
   const warnings = [];
   // R's default write.table(..., row.names=TRUE) omits the header for the row-name column.
-  // Inspect up to the first 20 data rows so a missing final value in row 1 does not hide an
-  // R-style shifted header, while consistent trailing delimiters (all empty last cells) do not trigger it.
   if (headers.length >= 2) {
-    const probeLimit = Math.min(lines.length, 21);
-    let extraColRows = 0;
-    let nonEmptyLastColRows = 0;
-    for (let r = 1; r < probeLimit; r++) {
-      const cols = splitRow(lines[r], delimiter);
-      if (cols.length === headers.length + 1) {
-        extraColRows += 1;
-        if (cols[cols.length - 1] !== '') nonEmptyLastColRows += 1;
-      }
+    const probeRows = [];
+    for (let r = 1; r < Math.min(lines.length, 21); r++) {
+      probeRows.push(splitRow(lines[r], delimiter));
     }
-    if (extraColRows > 0 && nonEmptyLastColRows > 0) {
+    if (detectRStyleHeader(headers, probeRows, { probeLimit: 20 }).isRStyle) {
       headers = ['gene', ...headers];
       warnings.push('Detected R-style header without row-name column; shifted sample headers by 1.');
     }
@@ -75,9 +80,41 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
   if (headers.length < 3) {
     throw new Error('Expression matrix must have a gene ID column and at least 2 sample columns.');
   }
-  const sampleNames = headers.slice(1, 1 + maxSamples);
-  if (headers.length - 1 > maxSamples) {
-    warnings.push(`Matrix has ${headers.length - 1} samples; capped at ${maxSamples} samples.`);
+
+  // Probe up to 50 data rows (extending past 50 for any all-missing column) to exclude non-numeric or genomic annotation columns
+  const candidateHeaders = headers.slice(1);
+  const probedRows = [];
+  let probeEndLine = 1;
+  for (let r = 1; r < lines.length && probedRows.length < 50; r++) {
+    probeEndLine = r;
+    const cols = splitRow(lines[r], delimiter);
+    if (cols.length < headers.length || !cols[0]) continue;
+    probedRows.push(cols);
+  }
+  const {
+    keptIndices: allKeptIndices,
+    keptNames: allKeptNames,
+    droppedColumns,
+  } = probeMatrixColumns(candidateHeaders, probedRows, {
+    decimalComma,
+    scanUnresolvedRow: (visit) => {
+      for (let r = probeEndLine + 1; r < lines.length; r++) {
+        const cols = splitRow(lines[r], delimiter);
+        if (cols.length < headers.length || !cols[0]) continue;
+        if (!visit(cols)) break;
+      }
+    },
+  });
+  if (droppedColumns.length > 0) {
+    warnings.push(`Excluded non-numeric or annotation column(s): ${droppedColumns.join(', ')}.`);
+  }
+  if (allKeptNames.length < 2) {
+    throw new Error('Expression matrix must have a gene ID column and at least 2 numeric sample columns.');
+  }
+  const sampleNames = allKeptNames.slice(0, maxSamples);
+  const keptColIndices = allKeptIndices.slice(0, maxSamples);
+  if (allKeptNames.length > maxSamples) {
+    warnings.push(`Matrix has ${allKeptNames.length} samples; capped at ${maxSamples} samples.`);
   }
 
   const genes = [];
@@ -87,10 +124,11 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
   let duplicateGenes = 0;
   let truncated = false;
   let hasNegative = false;
+  const minColsRequired = Math.max(...keptColIndices) + 1;
 
   for (let r = 1; r < lines.length; r++) {
     const cols = splitRow(lines[r], delimiter);
-    if (cols.length < sampleNames.length + 1) {
+    if (cols.length < minColsRequired) {
       skippedRows += 1;
       continue;
     }
@@ -103,12 +141,8 @@ export function parseExpressionMatrix(text, { maxGenes = MAX_EXPRESSION_GENES, m
     let valid = true;
     let rowHasNegative = false;
     for (let c = 0; c < sampleNames.length; c++) {
-      const token = cols[c + 1];
-      if (token === '' || /^(?:na|nan|null|\.?)$/i.test(token)) {
-        valid = false;
-        break;
-      }
-      const val = Number(token);
+      const token = cols[keptColIndices[c]];
+      const val = parseNumericCell(token, decimalComma);
       if (!Number.isFinite(val)) {
         valid = false;
         break;
@@ -163,27 +197,50 @@ export function parseSampleMetadata(text, sampleNames) {
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
   if (lines.length < 2) return { columns: [], bySample: {}, matchedCount: 0, warnings: ['Sample metadata table is empty.'] };
   const delimiter = detectDelimiter(lines[0]);
-  const headers = splitRow(lines[0], delimiter);
-  const idIdx = Math.max(0, headers.findIndex((h) => /^(?:sample|sample_id|id|name|taxon|tip)$/i.test(h)));
-  const otherCols = headers.filter((_, i) => i !== idIdx);
+  let headers = trimTrailingEmptyHeaders(splitRow(lines[0], delimiter));
+  const warnings = [];
+  const parsedRows = [];
+  for (let r = 1; r < lines.length; r++) {
+    parsedRows.push(splitRow(lines[r], delimiter));
+  }
+  let rStyleShifted = false;
+  if (detectRStyleHeader(headers, parsedRows, { probeLimit: 20 }).isRStyle) {
+    headers = prependUniqueHeader(headers, 'row_id', '_row_id').headers;
+    rStyleShifted = true;
+    warnings.push('Detected R-style header without row-name column in sample metadata; shifted headers by 1.');
+  }
   const sampleSet = new Set(sampleNames);
+  const idResolution = resolveSampleIdColumn(headers, parsedRows, sampleSet, {
+    rStyleShifted,
+    sampleHeaderRe: /^(?:sample|sample_?id|id|name|taxon|tip)$/i,
+    minDirectHits: 1,
+    requireUnique: false,
+  });
+  if (idResolution.ambiguous) {
+    throw new Error(
+      `Ambiguous sample ID mapping in R-style sample metadata: both "${idResolution.conflictColumns[0]}" and "${idResolution.conflictColumns[1]}" match matrix sample names in different orders.`,
+    );
+  }
+  const idIdx = idResolution.idIdx;
+  const hideSyntheticRowId = rStyleShifted && idIdx !== 0
+    && isSequentialOneBasedIntegers(parsedRows, 0, { limit: parsedRows.length });
+
+  const otherCols = headers.filter((_, i) => i !== idIdx && !(hideSyntheticRowId && i === 0));
   const bySample = Object.create(null);
   let matchedCount = 0;
 
-  for (let r = 1; r < lines.length; r++) {
-    const cols = splitRow(lines[r], delimiter);
+  for (const cols of parsedRows) {
     const id = cols[idIdx];
     if (!id || !sampleSet.has(id)) continue;
     const entry = Object.create(null);
     for (let c = 0; c < headers.length; c++) {
-      if (c === idIdx) continue;
+      if (c === idIdx || (hideSyntheticRowId && c === 0)) continue;
       entry[headers[c]] = cols[c] ?? '';
     }
     if (!Object.hasOwn(bySample, id)) matchedCount += 1;
     bySample[id] = entry;
   }
 
-  const warnings = [];
   if (matchedCount < sampleNames.length) {
     warnings.push(`Sample metadata matched ${matchedCount} of ${sampleNames.length} matrix samples.`);
   }

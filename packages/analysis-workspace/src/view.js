@@ -214,7 +214,8 @@ export function showReport(report, data, note, plot) {
   });
   const head = table.createTHead().insertRow();
   for (const [c, col] of data.columns.entries()) {
-    head.append(el("th", col.replaceAll("_", " "), numericCols[c] ? "nd-numeric" : null));
+    const label = data.columnLabels?.[c] ?? col.replaceAll("_", " ");
+    head.append(el("th", label, numericCols[c] ? "nd-numeric" : null));
   }
   const body = table.createTBody();
   const size = Math.min(100, Math.max(1, Math.floor(4000 / data.columns.length)));

@@ -31,6 +31,7 @@ import {
   computeB0DiffSnr,
   computeErrorBounds,
   computeSnrCnr,
+  computeTemplateSimilarity,
   decodeNifti,
   decodeNiftiHeader,
   detectAdcUnit,
@@ -800,4 +801,127 @@ test('DERIVED/TRACEW/ColFA classification, 4D per-frame TI/TE parsing, gradcheck
   assert.ok(rawProcCsv.includes('SNR,DWI (b=0),A,40,1'));
   assert.ok(rawProcCsv.includes('SNR_raw,DWI (b=0),A,32,1'));
   assert.ok(rawProcCsv.includes('b0_diff_SNR_raw,b0_0_1,A,41,1'));
+});
+
+test('computeTemplateSimilarity accepts aligned matching phantoms (including inverted contrast) and flags mismatched geometry', () => {
+  const n = 20 * 20 * 20;
+  const tpl = new Float32Array(n);
+  const sameContrast = new Float32Array(n);
+  const invertedContrast = new Float32Array(n);
+  const mismatchedObject = new Float32Array(n);
+  for (let z = 0; z < 20; z += 1) {
+    for (let y = 0; y < 20; y += 1) {
+      for (let x = 0; x < 20; x += 1) {
+        const idx = x + y * 20 + z * 400;
+        const r2 = (x - 10) ** 2 + (y - 10) ** 2 + (z - 10) ** 2;
+        if (r2 <= 49) {
+          const inner = (x - 8) ** 2 + (y - 10) ** 2 <= 9;
+          tpl[idx] = inner ? 800 : 400;
+          sameContrast[idx] = inner ? 1600 : 800;
+          invertedContrast[idx] = inner ? 250 : 900;
+        }
+        // Thin off-center slab resembling a mismatched scan / different phantom.
+        if (z >= 1 && z <= 3 && (x - 4) ** 2 + (y - 4) ** 2 <= 16) {
+          mismatchedObject[idx] = 1000;
+        }
+      }
+    }
+  }
+
+  const good = computeTemplateSimilarity(sameContrast, tpl);
+  assert.equal(good.lowFit, false);
+  assert.ok(good.foregroundDice > 0.99);
+  assert.ok(good.pearsonR > 0.99);
+
+  const inv = computeTemplateSimilarity(invertedContrast, tpl);
+  assert.equal(inv.lowFit, false);
+  assert.ok(inv.foregroundDice > 0.99);
+
+  // Noisy aligned scan: background Rician floor lowers foreground Dice below 0.55 while r stays high (> 0.9).
+  const noisyAligned = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    noisyAligned[i] = tpl[i] > 0 ? tpl[i] + ((i % 7) - 3) * 15 : 100 + (i % 20);
+  }
+  const noisy = computeTemplateSimilarity(noisyAligned, tpl);
+  assert.ok(noisy.foregroundDice < 0.55, `expected degraded Dice on noisy background, got ${noisy.foregroundDice}`);
+  assert.ok(noisy.pearsonR > 0.9, `expected high r on noisy aligned scan, got ${noisy.pearsonR}`);
+  assert.equal(noisy.lowFit, false);
+
+  const bad = computeTemplateSimilarity(mismatchedObject, tpl);
+  assert.equal(bad.lowFit, true);
+  assert.ok(bad.foregroundDice < 0.2);
+
+  const report = JSON.parse(
+    buildQaReportJson({
+      phantom: '120E',
+      appVersion: '0.1.0',
+      analyticsEngine: 'js',
+      registrationMode: 'rigid',
+      registrationPreset: 'fast',
+      referenceTemperatureC: 20,
+      seriesPlan: { items: [], reference: { name: 'test.nii.gz' } },
+      seriesStats: [],
+      analytics: {},
+      templateSimilarity: bad,
+      warnings: ['Low template alignment'],
+    }),
+  );
+  assert.equal(report.execution.templateSimilarity.lowFit, true);
+  assert.deepEqual(report.warnings, ['Low template alignment']);
+});
+
+test('computeTemplateSimilarity counts all voxels for Dice/overlap and avoids width aliasing on 512x512x196 grids', () => {
+  const nx = 512;
+  const ny = 512;
+  const nz = 196;
+  const sliceSize = nx * ny;
+  const total = sliceSize * nz;
+  const ref = new Float32Array(total);
+  const tpl = new Float32Array(total);
+  const r2 = 105 * 105;
+  // Build one axial slice of two laterally displaced cylinders (x=192 and x=320, y=256, r=105)
+  // and replicate it across all 196 slices so exact overlap is known analytically.
+  const refSlice = new Float32Array(sliceSize);
+  const tplSlice = new Float32Array(sliceSize);
+  let sliceRefCount = 0;
+  let sliceTplCount = 0;
+  let sliceBothCount = 0;
+  for (let y = 0; y < ny; y += 1) {
+    const dy2 = (y - 256) ** 2;
+    if (dy2 > r2) continue;
+    const rowOff = y * nx;
+    for (let x = 0; x < nx; x += 1) {
+      const inRef = (x - 192) ** 2 + dy2 <= r2;
+      const inTpl = (x - 320) ** 2 + dy2 <= r2;
+      if (inRef) {
+        refSlice[rowOff + x] = 500;
+        sliceRefCount += 1;
+      }
+      if (inTpl) {
+        tplSlice[rowOff + x] = 500;
+        sliceTplCount += 1;
+      }
+      if (inRef && inTpl) sliceBothCount += 1;
+    }
+  }
+  for (let z = 0; z < nz; z += 1) {
+    ref.set(refSlice, z * sliceSize);
+    tpl.set(tplSlice, z * sliceSize);
+  }
+
+  const expectedOverlap = sliceBothCount * nz;
+  const expectedDice = (2 * sliceBothCount) / (sliceRefCount + sliceTplCount);
+  const simWithWidth = computeTemplateSimilarity(ref, tpl, { width: nx });
+  assert.ok(Math.abs(simWithWidth.foregroundDice - 0.275) <= 0.005, `expected Dice ~0.275, got ${simWithWidth.foregroundDice}`);
+  assert.ok(Math.abs(simWithWidth.foregroundDice - expectedDice) < 1e-12);
+  assert.equal(simWithWidth.overlapVoxels, expectedOverlap);
+  assert.equal(simWithWidth.lowFit, true);
+  assert.ok(simWithWidth.pearsonR < 0, `expected negative r for displaced cylinders, got ${simWithWidth.pearsonR}`);
+  assert.ok(simWithWidth.nmi < 1.5, `expected NMI well below aliased 2.0 for displaced cylinders, got ${simWithWidth.nmi}`);
+
+  // Even without an explicit width hint, coprime stepping avoids factor-of-2 column aliasing.
+  const simDefault = computeTemplateSimilarity(ref, tpl);
+  assert.equal(simDefault.overlapVoxels, expectedOverlap);
+  assert.ok(Math.abs(simDefault.foregroundDice - 0.275) <= 0.005);
+  assert.equal(simDefault.lowFit, true);
 });

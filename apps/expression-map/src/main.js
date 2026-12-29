@@ -184,8 +184,9 @@ function renderActiveView() {
 
   const pc1 = (result.pca.varianceExplained[0] ?? 0).toFixed(1);
   const pc2 = (result.pca.varianceExplained[1] ?? 0).toFixed(1);
+  const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
   $("viewerPrimary").textContent = `${result.heatmap.genes.length} genes × ${result.totalSamples} samples · PC1 ${pc1}% · PC2 ${pc2}%`;
-  $("viewerSecondary").textContent = `${result.normalization} · ${result.scaleRows} · ${result.linkage} linkage`;
+  $("viewerSecondary").textContent = `${warnTag}${result.normalization} · ${result.scaleRows} · ${result.linkage} linkage`;
 }
 
 const stopHover = bindCanvasHoverInspector($("canvas"), {
@@ -196,7 +197,8 @@ const stopHover = bindCanvasHoverInspector($("canvas"), {
       return currentMetaFile ? `Metadata: ${currentMetaFile.name}` : "";
     }
     const { result } = currentRun;
-    return `${result.normalization} · ${result.scaleRows} · ${result.linkage} linkage`;
+    const warnTag = result.warnings?.length ? `Notice: ${result.warnings[0]} · ` : "";
+    return `${warnTag}${result.normalization} · ${result.scaleRows} · ${result.linkage} linkage`;
   },
 });
 
@@ -328,6 +330,9 @@ async function runAnalysis(externalSignal, overrideParams) {
     results.render(currentRun.files);
     $("outputSection").open = true;
 
+    if (result.warnings?.length) {
+      for (const w of result.warnings) log.log(w, "warn", "analysis");
+    }
     const doneMsg = `Expression ready · ${result.totalGenes} genes · ${result.totalSamples} samples · PC1 ${(result.pca.varianceExplained[0] ?? 0).toFixed(1)}%`;
     log.log(doneMsg, "info", "analysis");
     progress.end(doneMsg);
@@ -376,6 +381,18 @@ $("datasetInput").addEventListener("change", (event) => {
   event.target.value = "";
   if (!files.length) return;
   exampleControl.cancel();
+  if (files.length >= 2) {
+    const looksLikeMeta = (f) => /(?:meta|design|sample|coldata|pheno|annot|sheet)/i.test(f.name || "");
+    const looksLikeCounts = (f) => /(?:expr|count|matrix|gene|tpm|fpkm|cpm|rpkm)/i.test(f.name || "");
+    let meta = files.find((f) => looksLikeMeta(f) && !looksLikeCounts(f)) ?? null;
+    let counts = files.find((f) => looksLikeCounts(f) && f !== meta) ?? null;
+    if (!counts) counts = files.find((f) => f !== meta) ?? files[0];
+    if (!meta) meta = files.find((f) => f !== counts) ?? null;
+    setInputs(counts, meta, { announcePrimary: true, announceSecondary: true, restoreSecondaryWithUndo: true, fromExample: false });
+    const extra = files.length > 2 ? ` (${files.length - 2} extra ignored)` : "";
+    status(`Loaded ${counts.name}${meta ? ` + ${meta.name}` : ""}${extra}`, false, "technical");
+    return;
+  }
   const clearExampleMeta = metaFromExample;
   const keepMeta = clearExampleMeta ? null : currentMetaFile;
   setInputs(files[0], keepMeta, { announcePrimary: true, announceSecondary: clearExampleMeta, restoreSecondaryWithUndo: clearExampleMeta });

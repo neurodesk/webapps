@@ -187,6 +187,7 @@ export function trackSpectralFatigue(conditioned, dropoutInfo, bursts, baseline,
   const stepSec = options.fatigueStepSec ?? 2.0;
   const lowCutHz = options.lowCutHz ?? 20;
   const highCutHz = options.highCutHz ?? 450;
+  const timeOriginSec = options.timeOriginSec ?? 0;
   const overlappingWindows = stepSec < winSec - 1e-9;
 
   if (baseline.status !== 'ok') {
@@ -244,8 +245,8 @@ export function trackSpectralFatigue(conditioned, dropoutInfo, bursts, baseline,
     return {
       status: 'insufficient_active_windows',
       overlappingWindows,
-      segmentStartSec: segStart / fs,
-      segmentEndSec: segEnd / fs,
+      segmentStartSec: timeOriginSec + segStart / fs,
+      segmentEndSec: timeOriginSec + segEnd / fs,
       segmentSource,
       windowCount: 0,
       activeGateRms: null,
@@ -295,13 +296,13 @@ export function trackSpectralFatigue(conditioned, dropoutInfo, bursts, baseline,
     if (spec.mdfHz === null || spec.mnfHz === null) {
       continue;
     }
-    const centerSec = (cand.start + winSamples / 2) / fs;
+    const centerSec = timeOriginSec + (cand.start + winSamples / 2) / fs;
     if (firstCenterSec === null) {
       firstCenterSec = centerSec;
     }
     windows.push({
-      startSec: cand.start / fs,
-      endSec: cand.end / fs,
+      startSec: timeOriginSec + cand.start / fs,
+      endSec: timeOriginSec + cand.end / fs,
       centerSec,
       elapsedSec: centerSec - firstCenterSec,
       rms: cand.rms,
@@ -315,8 +316,8 @@ export function trackSpectralFatigue(conditioned, dropoutInfo, bursts, baseline,
     return {
       status: 'insufficient_active_windows',
       overlappingWindows,
-      segmentStartSec: segStart / fs,
-      segmentEndSec: segEnd / fs,
+      segmentStartSec: timeOriginSec + segStart / fs,
+      segmentEndSec: timeOriginSec + segEnd / fs,
       segmentSource,
       windowCount: windows.length,
       activeGateRms,
@@ -359,8 +360,8 @@ export function trackSpectralFatigue(conditioned, dropoutInfo, bursts, baseline,
   return {
     status: 'ok',
     overlappingWindows,
-    segmentStartSec: segStart / fs,
-    segmentEndSec: segEnd / fs,
+    segmentStartSec: timeOriginSec + segStart / fs,
+    segmentEndSec: timeOriginSec + segEnd / fs,
     segmentSource,
     windowCount: windows.length,
     activeGateRms,

@@ -65,7 +65,25 @@ export function renderCvmReport(container, run, inputName) {
   lead.className = "nd-report-lead";
   lead.textContent = `Stage: ${stageLabel} · ${staging.growthTiming} · ${calStr}`;
 
-  const elements = [disclaimer, lead];
+  const elements = [disclaimer];
+
+  if (run.landmarkReview?.hasUntouched) {
+    const reviewBanner = doc.createElement("p");
+    reviewBanner.className = "nd-message warning";
+    reviewBanner.textContent = run.landmarkReview.warning;
+    elements.push(reviewBanner);
+  }
+  for (const msg of analysis.warnings ?? []) {
+    if (msg === run.landmarkReview?.warning) continue;
+    if (msg === mitoCvba.sexWarning) continue;
+    if (staging.ambiguous && staging.mismatchReasons.some((r) => msg.startsWith(r))) continue;
+    const warnBanner = doc.createElement("p");
+    warnBanner.className = "nd-message warning";
+    warnBanner.textContent = msg;
+    elements.push(warnBanner);
+  }
+
+  elements.push(lead);
 
   if (staging.ambiguous) {
     const ambigBanner = doc.createElement("p");

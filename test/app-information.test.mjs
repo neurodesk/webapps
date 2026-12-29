@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
-import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { appInformationPayload, loadAppInformation, validateAppInformation } from '../scripts/lib/app-information.mjs';
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { mountAppShell } from '../test-utils/mount-app-shell.mjs';
@@ -150,7 +152,7 @@ const REQUIRED_METHODS = {
   'tooth-segmentation': ['10.1016/j.jneumeth.2016.03.001', '10.1109/34.87344'],
   'photo-followup': ['10.1111/iwj.12472'],
   'ortho-progress': ['10.1016/0002-9416(83)90322-6'],
-  'k-means': ['10.1109/TIT.1982.1056489', '10.1186/1471-2164-7-142'],
+  'k-means': ['10.1109/TIT.1982.1056489', 'dl.acm.org/doi/10.5555/1283383.1283494', '10.1186/1471-2164-7-142'],
   'pca-explorer': ['10.1098/rsta.2015.0202', '10.1186/1471-2164-7-142'],
   'linear-regression': ['10.1186/cc2401'],
   'correlation-matrix': ['10.1098/rsta.1896.0007', '10.1093/ije/dyq191'],
@@ -227,7 +229,7 @@ const REQUIRED_METHODS = {
   brainqcnet: ['10.1162/imag_a_00300', 'github.com/cfchen-duke/ProtoPNet', '10.1109/CVPR.2016.90', '10.1038/s41597-022-01694-8', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   microsam: ['10.1038/s41592-024-02580-4', '10.1109/ICCV51070.2023.00371', '10.48550/arXiv.2306.14289', '10.1038/s41592-019-0612-7', 'onnxruntime.ai'],
   bison: ['10.1002/mrm.28547', '10.1016/j.neuroimage.2017.06.009', '10.1016/j.neuroimage.2010.07.033', '10.1016/S1053-8119(09)70884-5', 'sites.google.com/view/greedyreg/about', '10.1109/TMI.2010.2046908', '10.1002/jmri.22003', '10.52294/001c.94384', '10.18112/openneuro.ds007522.v2.0.1', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
-  gliomoda: ['10.1101/2025.11.12.25339968', '10.48550/arXiv.2507.09036', '10.1038/s41592-020-01008-z', '10.1038/s41597-022-01560-7', 'onnxruntime.ai', 'github.com/niivue/niivue'],
+  gliomoda: ['10.1101/2025.11.12.25339968', '10.48550/arXiv.2507.09036', '10.1038/s41592-020-01008-z', '10.1016/j.neuroimage.2022.119474', '10.21105/joss.05098', '10.1002/hbm.10062', 'sites.google.com/view/greedyreg/about', '10.1002/hbm.20906', '10.1016/j.jneumeth.2016.03.001', '10.1038/s41597-022-01560-7', '10.18112/openneuro.ds007045.v3.0.0', 'onnxruntime.ai', 'github.com/niivue/niivue'],
   'tumour-report': ['10.1038/s41598-023-42048-7', '10.3389/fneur.2022.932219', '10.1093/neuonc/noab026', '10.1016/j.neuroimage.2010.07.033', '10.1093/cercor/bhx179', '10.1093/gigascience/giy004', 'sites.google.com/view/greedyreg/about', 'onnxruntime.ai', '10.1016/j.jneumeth.2016.03.001', '10.6084/m9.figshare.29365844.v1', '10.1038/s41597-022-01560-7', 'github.com/niivue/niivue'],
   denoise: ['proceedings.mlr.press/v97/batson19a.html', 'github.com/royerlab/aydin', '10.1109/CVPR52729.2023.01347', '10.1109/CVPR.2005.38', '10.1109/ISBI.2008.4541250', '10.1109/TIP.2012.2202675', '10.1109/TIP.2008.2001399', '10.1038/s41592-019-0612-7', '10.5281/zenodo.5101351', 'github.com/niivue/niivue'],
   totalsegmentator: ['10.1148/ryai.230024', '10.1148/radiol.241613', '10.1101/2025.01.13.25319967', '10.1038/s41592-020-01008-z', 'onnxruntime.ai', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
@@ -238,7 +240,7 @@ const REQUIRED_METHODS = {
   'derm-compare': ['10.1001/archderm.142.9.1113', '10.1067/mjd.2000.107504', '10.1016/j.artmed.2012.08.002', '10.1002/col.20070', '10.1016/s0010-4825(97)00020-6', '10.2352/CIC.2004.12.1.art00008', '10.1109/TSMC.1979.4310076', 'isic-archive.com'],
   dermvit: ['10.48550/arXiv.2010.11929', '10.1038/sdata.2018.161', '10.2352/CIC.2004.12.1.art00008', '10.1007/978-3-319-10590-1_53', 'onnxruntime.ai', 'isic-archive.com'],
   laynii: ['10.1016/j.neuroimage.2021.118091', '10.1016/j.neuroimage.2013.03.078', '10.1002/cne.24080', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
-  aurora: ['10.1016/j.radonc.2023.109901', '10.1016/j.radonc.2022.11.014', 'arxiv.org/abs/2306.00838', 'github.com/niivue/niivue'],
+  aurora: ['10.1016/j.radonc.2023.109901', '10.1016/j.radonc.2022.11.014', '10.1016/j.neuroimage.2022.119474', '10.21105/joss.05098', '10.1002/hbm.10062', 'sites.google.com/view/greedyreg/about', '10.1002/hbm.20906', '10.1016/j.jneumeth.2016.03.001', 'arxiv.org/abs/2306.00838', '10.1038/s41597-026-07777-0', 'github.com/niivue/niivue'],
   openads: ['10.1038/s43856-021-00062-8', '10.1038/s41598-023-30242-6', '10.1038/s43856-023-00327-4', '10.1038/s41597-022-01923-0', '10.1038/s41597-023-02457-9', '10.1016/j.neuroimage.2022.119474', '10.1016/j.neuroimage.2010.09.025', '10.1038/s42256-019-0138-9', '10.1016/j.jneumeth.2016.03.001', 'onnxruntime.ai', 'github.com/niivue/niivue'],
   instanseg: ['10.48550/arXiv.2408.15954', 'onnxruntime.ai', 'github.com/niivue/niivue'],
   blastct: ['10.1016/S2589-7500(20)30085-6', '10.1016/j.media.2016.10.004', '10.1016/j.jneumeth.2016.03.001', 'onnxruntime.ai', 'github.com/niivue/niivue'],
@@ -936,14 +938,89 @@ test('the shell Privacy dialog adds the app\'s own network statement from the re
   window.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const dialog = window.document.querySelector('.nd-app-dialog[data-dialog="privacy"]');
   assert.ok(dialog?.hasAttribute('open'));
-  assert.match(dialog.textContent, /Google Analytics/);
-  assert.match(dialog.textContent, /Cloudflare Web Analytics, which sets no cookies/);
+  assert.match(dialog.textContent, /counts page views with Google Analytics, which sets cookies/);
+  assert.equal((dialog.textContent.match(/\bsets\s+cookies\b/gi) ?? []).length, 1, 'does not duplicate cookie disclosure when registry privacy already states it');
   assert.match(dialog.textContent, /cdn\.jsdelivr\.net/);
   const zarro = await mountShell('zarro');
   zarro.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const privacy = zarro.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent;
   assert.doesNotMatch(privacy, /Cloudflare/);
   assert.match(privacy, /32 MiB of image slices from public DANDI and NextBrain/);
+});
+
+function extractTaggedBlocks(html, tag, idPattern) {
+  const openRe = new RegExp(`<${tag}\\b[^>]*\\bid=["'](?:${idPattern})["'][^>]*>`, 'gi');
+  const results = [];
+  for (const match of html.matchAll(openRe)) {
+    const tokenRe = new RegExp(`<(\\/?)${tag}\\b`, 'gi');
+    tokenRe.lastIndex = match.index + match[0].length;
+    let depth = 1;
+    let token;
+    while ((token = tokenRe.exec(html)) && depth > 0) {
+      depth += token[1] ? -1 : 1;
+      if (depth === 0) {
+        const end = html.indexOf('>', token.index) + 1;
+        results.push(html.slice(match.index, end));
+      }
+    }
+  }
+  return results;
+}
+
+const ANALYTICS_MENTION = /\b(?:page[- ]?views?|google analytics|site analytics)\b/i;
+
+test('every Privacy text naming page views or Google Analytics also discloses cookies', async () => {
+  // Upstream sites used Cloudflare Web Analytics; a sync must not bring that statement back.
+  for (const file of [
+    'apps/qsmbly/index.html',
+    'apps/qsmbly/README.md',
+    'apps/dicompare/src/components/common/PrivacyModal.tsx',
+    'apps/seedseg/web/index.html',
+  ]) {
+    const text = await readFile(join(repoRoot, file), 'utf8');
+    assert.match(text, /Google Analytics[\s\S]{1,500}\bsets\s+cookies/, file);
+    assert.doesNotMatch(text, /Cloudflare Web Analytics|cloudflareinsights|sets no cookies|not use cookies/i, file);
+  }
+
+  // Catalogue-wide check across every registered app's own Privacy dialog markup and registry text.
+  const checked = [];
+  for (const app of registry.apps) {
+    const sources = [];
+    const registryPrivacy = information.apps[app.id]?.privacy;
+    if (registryPrivacy) sources.push({ label: `registry/app-information.yml:${app.id}.privacy`, text: registryPrivacy });
+    for (const rel of ['index.html', 'web/index.html', 'src/components/common/PrivacyModal.tsx']) {
+      let raw;
+      try {
+        raw = await readFile(join(repoRoot, 'apps', app.id, rel), 'utf8');
+      } catch (error) {
+        if (error?.code === 'ENOENT') continue;
+        throw error;
+      }
+      const blocks = rel.endsWith('.tsx')
+        ? [raw]
+        : [
+            ...extractTaggedBlocks(raw, 'template', 'privacyContent|privacyTemplate|privacyDlgContent'),
+            ...extractTaggedBlocks(raw, 'div', 'privacyModal'),
+            ...extractTaggedBlocks(raw, 'dialog', 'privacyDialog'),
+          ];
+      for (const block of blocks) {
+        const text = block.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        sources.push({ label: `apps/${app.id}/${rel}`, text });
+      }
+    }
+    for (const { label, text } of sources) {
+      assert.doesNotMatch(
+        text,
+        /\banonymous\s+page[- ]?views?\b|Cloudflare Web Analytics|sets no cookies|not use cookies/i,
+        `${label} must not claim anonymous page views, no cookies, or Cloudflare Web Analytics`,
+      );
+      if (!ANALYTICS_MENTION.test(text)) continue;
+      checked.push(label);
+      assert.match(text, /Google Analytics/, `${label} must name Google Analytics`);
+      assert.match(text, /\bsets\s+cookies\b/i, `${label} must state that Google Analytics sets cookies`);
+    }
+  }
+  assert.ok(checked.length >= 12, `expected at least 12 privacy texts naming analytics, found ${checked.length}`);
 });
 
 test('every Privacy dialog, the app\'s own included, ends with what a browser AI agent can read', async () => {
@@ -1068,7 +1145,9 @@ test('a hosted site offers handoffs only to the apps it serves', () => {
 test('the shell names the hosting catalogue in its Privacy text and More Apps link', async () => {
   const neurodesk = await mountShell('syncro');
   neurodesk.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
-  assert.match(neurodesk.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent, /The Neurodesk hosting layer records page views only/);
+  const neuroPrivacy = neurodesk.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent;
+  assert.match(neuroPrivacy, /The Neurodesk hosting layer records page views only/);
+  assert.match(neuroPrivacy, /Google Analytics sets cookies to recognise your browser on later visits/);
   assert.ok(neurodesk.document.querySelector('.nd-app-bar a[title="More Neurodesk web apps"]'));
 
   const sciget = await mountAppShell({
@@ -1083,12 +1162,80 @@ test('the shell names the hosting catalogue in its Privacy text and More Apps li
   sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
   const privacy = sciget.document.querySelector('.nd-app-dialog[data-dialog="privacy"]').textContent;
   assert.match(privacy, /The SciGet hosting layer records page views only/);
+  assert.match(privacy, /Google Analytics sets cookies to recognise your browser on later visits/);
   assert.match(privacy, /Only the file you choose passes to the other app on this site/);
   assert.match(privacy, /unclaimed transfer expires after two minutes/);
   assert.doesNotMatch(privacy, /Neurodesk hosting/);
   assert.ok(sciget.document.querySelector('.nd-app-bar a[title="More MSK web apps"]'));
   const cite = (sciget.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="cite"]').click(), sciget.document.querySelector('.nd-app-dialog[data-dialog="cite"]').textContent);
   assert.match(cite, /Neurodesk \(\d{4}\)\. /, 'the citation keeps its factual Neurodesk attribution');
+});
+
+test('the shell appends the analytics and cookie notice to app Privacy dialogs that omit analytics, unless offline', async () => {
+  const plain = await mountShell('brain-extraction', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>Images are processed locally.</p></div></div></div>`);
+  plain.document.getElementById('openPrivacy').addEventListener('click', () => {
+    plain.document.getElementById('privacyModal').classList.add('active');
+  });
+  plain.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const plainBlock = plain.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.match(plainBlock, /The Neurodesk hosting layer records page views only with Google Analytics/);
+  assert.match(plainBlock, /Google Analytics sets cookies to recognise your browser on later visits/);
+
+  const scigetOwned = await mountAppShell({
+    appId: 'brain-extraction',
+    information: appInformationPayload(information, 'brain-extraction'),
+    brandName: 'SciGet',
+    moreAppsLabel: 'More MSK web apps',
+    bodyHtml: `
+      <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+      <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>Images are processed locally.</p></div></div></div>`,
+  });
+  scigetOwned.document.getElementById('openPrivacy').addEventListener('click', () => {
+    scigetOwned.document.getElementById('privacyModal').classList.add('active');
+  });
+  scigetOwned.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const scigetOwnedBlock = scigetOwned.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.match(scigetOwnedBlock, /The SciGet hosting layer records page views only with Google Analytics/);
+  assert.match(scigetOwnedBlock, /Google Analytics sets cookies to recognise your browser on later visits/);
+  assert.doesNotMatch(scigetOwnedBlock, /Neurodesk hosting/);
+
+  const incomplete = await mountShell('brain-extraction', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>The hosted page counts page views.</p></div></div></div>`);
+  incomplete.document.getElementById('openPrivacy').addEventListener('click', () => {
+    incomplete.document.getElementById('privacyModal').classList.add('active');
+  });
+  incomplete.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const incompleteBlock = incomplete.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.match(incompleteBlock, /Google Analytics sets cookies to recognise your browser on later visits/, 'incomplete page-view text still gets the shared cookie notice');
+
+  const alreadyDisclosed = await mountShell('qsmbly', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>The website counts page views with Google\nAnalytics. It sets cookies to recognise your browser on later visits.</p></div></div></div>`);
+  alreadyDisclosed.document.getElementById('openPrivacy').addEventListener('click', () => {
+    alreadyDisclosed.document.getElementById('privacyModal').classList.add('active');
+  });
+  alreadyDisclosed.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const disclosedBlock = alreadyDisclosed.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.doesNotMatch(disclosedBlock, /Google Analytics/, 'does not duplicate analytics notice when app already states it');
+
+  const offline = await mountShell('brain-extraction', `
+    <button id="openPrivacy" data-neurodesk-control="privacy">Privacy</button>
+    <div class="modal-overlay" id="privacyModal"><div class="modal"><div class="modal-body"><p>Images are processed locally.</p></div></div></div>`);
+  offline.document.documentElement.setAttribute('data-neurodesk-offline', '');
+  offline.document.getElementById('openPrivacy').addEventListener('click', () => {
+    offline.document.getElementById('privacyModal').classList.add('active');
+  });
+  offline.document.querySelector('.nd-app-bar [data-neurodesk-shell-control="privacy"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const offlineBlock = offline.document.querySelector('#privacyModal [data-neurodesk-app-info="privacy"]').textContent;
+  assert.doesNotMatch(offlineBlock, /Google Analytics/, 'offline desktop suite omits hosted analytics notice');
 });
 
 test('PET Kinetics cites SRTM, Gunn BFM, SRTM2, Logan, Patlak, dcm2niix, and Cimbi', () => {

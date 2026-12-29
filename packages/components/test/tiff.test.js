@@ -280,6 +280,79 @@ test('a plain TIFF declares its resolution tags in their own unit, never as micr
   assert.deepEqual(metadata.declaredSpacing, { x: 0.5, y: 0.25, z: null, unit: null });
 });
 
+test('writeTiffStack scales resolution denominators for sub-nanometre EM pixel sizes without changing normal files', async () => {
+  const readRationals = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const ifd = view.getUint32(4, true);
+    const count = view.getUint16(ifd, true);
+    const out = {};
+    for (let i = 0; i < count; i++) {
+      const at = ifd + 2 + i * 12;
+      const tag = view.getUint16(at, true);
+      if (tag === 282 || tag === 283) {
+        const off = view.getUint32(at + 8, true);
+        out[tag] = [view.getUint32(off, true), view.getUint32(off + 4, true)];
+      }
+    }
+    return out;
+  };
+
+  for (const [nm, expectedDenom] of [[0.05, 1e5], [0.2, 1e5], [0.233, 1e6], [0.234, 1e6]]) {
+    const um = nm / 1000;
+    const bytes = writeTiffStack({
+      width: 2,
+      height: 2,
+      data: new Uint8Array([1, 2, 3, 4]),
+      pixelSize: { x: um, y: um },
+      description: imagejDescription({ frames: 1, unit: 'micron' }),
+    });
+    const rationals = readRationals(bytes);
+    assert.equal(rationals[282][1], expectedDenom, `${nm} nm XResolution denominator`);
+    assert.equal(rationals[283][1], expectedDenom, `${nm} nm YResolution denominator`);
+    const stack = await readTiffStack(buffer(bytes));
+    assert.ok(Math.abs(stack.metadata.pixelSize.x - um) <= um * 1e-6, `${nm} nm x=${stack.metadata.pixelSize.x}`);
+    assert.ok(Math.abs(stack.metadata.pixelSize.y - um) <= um * 1e-6, `${nm} nm y=${stack.metadata.pixelSize.y}`);
+  }
+
+  // Different x and y pixel sizes each choose their own power-of-ten denominator.
+  const aniso = writeTiffStack({
+    width: 2,
+    height: 2,
+    data: new Uint8Array([5, 6, 7, 8]),
+    pixelSize: { x: 0.0002, y: 0.5 },
+    description: imagejDescription({ frames: 1, unit: 'micron' }),
+  });
+  const anisoRationals = readRationals(aniso);
+  assert.deepEqual(anisoRationals[282], [500000000, 1e5]);
+  assert.deepEqual(anisoRationals[283], [2000000, 1e6]);
+  const anisoStack = await readTiffStack(buffer(aniso));
+  assert.ok(Math.abs(anisoStack.metadata.pixelSize.x - 0.0002) <= 1e-10);
+  assert.ok(Math.abs(anisoStack.metadata.pixelSize.y - 0.5) <= 1e-10);
+
+  // Normal pixel sizes produce byte-identical output with the original 1e6 denominator.
+  const normal = writeTiffStack({
+    width: 3,
+    height: 2,
+    data: new Uint8Array([10, 20, 30, 40, 50, 60]),
+    pixelSize: { x: 0.65, y: 0.325 },
+    description: imagejDescription({ frames: 1, unit: 'micron' }),
+  });
+  const expectedNormal = normal.slice();
+  const normalView = new DataView(expectedNormal.buffer);
+  const normalIfd = normalView.getUint32(4, true);
+  const normalCount = normalView.getUint16(normalIfd, true);
+  for (let i = 0; i < normalCount; i++) {
+    const at = normalIfd + 2 + i * 12;
+    const tag = normalView.getUint16(at, true);
+    if (tag === 282 || tag === 283) {
+      const off = normalView.getUint32(at + 8, true);
+      normalView.setUint32(off, Math.round((1 / (tag === 282 ? 0.65 : 0.325)) * 1e6), true);
+      normalView.setUint32(off + 4, 1e6, true);
+    }
+  }
+  assert.deepEqual(Array.from(normal), Array.from(expectedNormal));
+});
+
 test('openTiffPlanes keeps colour and extra samples as planes and leaves alpha out', async () => {
   const tiff = await openTiffPlanes(fixture('rgb-alpha-extra.tif'));
   assert.deepEqual(tiff.pages, [{ ifd: 0, width: 6, height: 4, samples: ['red', 'green', 'blue', 'alpha', 'sample 5'] }]);
@@ -573,4 +646,97 @@ test('OME TiffData that maps a plane twice or one page to two planes is refused'
   const file = (description) => buffer(writeTiffStack({ width: 2, height: 2, data: new Uint8Array(8), description }));
   await assert.rejects(inspectTiffStack(file(ome('<TiffData IFD="0" FirstZ="0"/><TiffData IFD="1" FirstZ="0"/><TiffData IFD="1" FirstZ="1"/>'))), /maps plane 1 twice/);
   await assert.rejects(inspectTiffStack(file(ome('<TiffData IFD="0" FirstZ="0"/><TiffData IFD="0" FirstZ="1"/>'))), /names page 1 for two planes/);
+});
+
+function buildPredictedTiff({ width, height, values, bits, sampleFormat, predictor, littleEndian }) {
+  const bytesPerSample = bits / 8;
+  const rowBytes = width * bytesPerSample;
+  const raw = new Uint8Array(height * rowBytes);
+  for (let y = 0; y < height; y += 1) {
+    const rowOff = y * rowBytes;
+    if (predictor === 2) {
+      const view = new DataView(raw.buffer, rowOff, rowBytes);
+      let prev = 0;
+      for (let x = 0; x < width; x += 1) {
+        const cur = values[y * width + x];
+        const diff = x === 0 ? cur : (cur - prev);
+        prev = cur;
+        if (bits === 16) view.setUint16(x * 2, diff & 0xffff, littleEndian);
+        else view.setUint32(x * 4, diff >>> 0, littleEndian);
+      }
+    } else if (predictor === 3) {
+      // Adobe Tech Note 3: encode floats MSB-first into byte planes, then difference horizontally.
+      const tmp = new Uint8Array(rowBytes);
+      const view = new DataView(tmp.buffer);
+      for (let x = 0; x < width; x += 1) {
+        view.setFloat32(x * 4, values[y * width + x], false);
+      }
+      const planes = new Uint8Array(rowBytes);
+      for (let x = 0; x < width; x += 1) {
+        for (let b = 0; b < 4; b += 1) planes[b * width + x] = tmp[x * 4 + b];
+      }
+      raw[rowOff] = planes[0];
+      for (let i = 1; i < rowBytes; i += 1) raw[rowOff + i] = (planes[i] - planes[i - 1]) & 0xff;
+    }
+  }
+  const tags = [
+    [256, 4, 1, width],
+    [257, 4, 1, height],
+    [258, 3, 1, bits],
+    [259, 3, 1, 8], // Deflate
+    [262, 3, 1, 1], // BlackIsZero
+    [273, 4, 1, 0], // StripOffsets (filled below)
+    [277, 3, 1, 1],
+    [278, 4, 1, height],
+    [279, 4, 1, 0], // StripByteCounts (filled below)
+    [317, 3, 1, predictor],
+    [339, 3, 1, sampleFormat],
+  ];
+  return { raw, tags };
+}
+
+test('big-endian 16-bit, 32-bit and float32 TIFFs with predictors 2 and 3 decode identically to little-endian', async () => {
+  const { deflateSync } = await import('node:zlib');
+  const { openTiffPages } = await import('../src/file-io/tiff.js');
+  const assemble = ({ raw, tags }, littleEndian) => {
+    const compressed = deflateSync(raw);
+    const ifdOffset = 8;
+    const ifdSize = 2 + tags.length * 12 + 4;
+    const stripOffset = ifdOffset + ifdSize;
+    const out = new Uint8Array(stripOffset + compressed.length);
+    const view = new DataView(out.buffer);
+    out.set(littleEndian ? [0x49, 0x49] : [0x4d, 0x4d], 0);
+    view.setUint16(2, 42, littleEndian);
+    view.setUint32(4, ifdOffset, littleEndian);
+    view.setUint16(ifdOffset, tags.length, littleEndian);
+    tags.forEach(([tagId, type, count, val], idx) => {
+      const at = ifdOffset + 2 + idx * 12;
+      const resolved = tagId === 273 ? stripOffset : tagId === 279 ? compressed.length : val;
+      view.setUint16(at, tagId, littleEndian);
+      view.setUint16(at + 2, type, littleEndian);
+      view.setUint32(at + 4, count, littleEndian);
+      if (type === 3 && count === 1) view.setUint16(at + 8, resolved, littleEndian);
+      else view.setUint32(at + 8, resolved, littleEndian);
+    });
+    out.set(compressed, stripOffset);
+    return out.buffer;
+  };
+
+  const u16 = [300, 1200, 500, 65000, 12, 4096, 8192, 65535];
+  const be16 = assemble(buildPredictedTiff({ width: 4, height: 2, values: u16, bits: 16, sampleFormat: 1, predictor: 2, littleEndian: false }), false);
+  const le16 = assemble(buildPredictedTiff({ width: 4, height: 2, values: u16, bits: 16, sampleFormat: 1, predictor: 2, littleEndian: true }), true);
+  assert.deepEqual(Array.from((await readTiffStack(be16)).data), u16);
+  assert.deepEqual(Array.from((await readTiffStack(le16)).data), u16);
+  const pages16 = await openTiffPages(be16);
+  assert.deepEqual(Array.from((await pages16.readPage(0))[0]), u16);
+
+  const u32 = [100000, 200000, 50000, 1000000, 7, 999999, 123456, 400000000];
+  const be32 = assemble(buildPredictedTiff({ width: 4, height: 2, values: u32, bits: 32, sampleFormat: 1, predictor: 2, littleEndian: false }), false);
+  assert.deepEqual(Array.from((await readTiffStack(be32)).data), u32);
+
+  const f32 = [0.5, 1.25, -3.5, 1024.75, 0.0, 42.125, -0.0625, 999.5];
+  const beF32 = assemble(buildPredictedTiff({ width: 4, height: 2, values: f32, bits: 32, sampleFormat: 3, predictor: 3, littleEndian: false }), false);
+  const leF32 = assemble(buildPredictedTiff({ width: 4, height: 2, values: f32, bits: 32, sampleFormat: 3, predictor: 3, littleEndian: true }), true);
+  assert.deepEqual(Array.from((await readTiffStack(beF32)).data), f32);
+  assert.deepEqual(Array.from((await readTiffStack(leF32)).data), f32);
 });

@@ -106,6 +106,15 @@ export function formatPercent(numerator, denominator, digits = 1) {
   return `${((numerator / denominator) * 100).toFixed(digits)}%`;
 }
 
+export function toValidUtcDateMs(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const utc = Date.UTC(year, month - 1, day);
+  const d = new Date(utc);
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return utc;
+}
+
 export function parseIsoDate(value) {
   if (value === null || value === undefined) return null;
   const text = String(value).trim();
@@ -113,14 +122,7 @@ export function parseIsoDate(value) {
   let match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) match = text.match(/^(\d{4})(\d{2})(\d{2})$/);
   if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const utc = Date.UTC(year, month - 1, day);
-  const d = new Date(utc);
-  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
-  return utc;
+  return toValidUtcDateMs(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
 export function formatIsoDate(utcMs) {

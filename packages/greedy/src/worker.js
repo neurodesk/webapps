@@ -3,6 +3,7 @@
 //   in:  { id, method, wasm?, ...args }   raw .nii bytes; wasm: moved .wasm URL
 //        methods: 'affine' | 'rigid' | 'svf' | 'svfWithInverse' | 'multichannelAffine'
 //                 | 'multichannelSvf' | 'multichannelCompositive' | 'reslice' | 'resliceAffine' | 'resliceChain' | 'invertWarp'
+//        reslice methods accept optional `harmonizeSform: false` for qform-space transforms.
 //   out: { id, result, heapBytes } | { id, error, heapBytes }   result: matrix text, warp, or { warp, inverseWarp }
 import init, * as api from "../wasm-single/greedy_rs_wasm.js";
 import {

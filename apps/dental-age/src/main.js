@@ -39,6 +39,8 @@ import {
   makeToothRecord,
   mergeTeethOverrides,
   readSettings,
+  recordTeethJsonReviews,
+  summarizeDentalAgeReview,
 } from "./config.js";
 import { estimateDentalAge } from "./core/dentalAge.js";
 import {
@@ -106,6 +108,8 @@ function getReferencePhantom() {
 // Application state
 let input = null;
 let teeth = defaultTeethForSize(840, 420);
+let reviewedStages = new Set();
+let reviewedCalipers = new Set();
 let activeFdi = TOOTH_FDIS[0];
 let caliperStep = "CROWN";
 let run = null;
@@ -189,6 +193,7 @@ function buildTeethTable() {
     stageSelect.addEventListener("change", () => {
       if (loading || running) return;
       teeth[spec.fdi].stage = stageSelect.value;
+      reviewedStages.add(spec.fdi);
       invalidateRun();
       viewer.render();
     });
@@ -203,6 +208,7 @@ function buildTeethTable() {
       if (loading || running) return;
       const t = teeth[spec.fdi];
       t.closed = closedCb.checked;
+      reviewedCalipers.add(spec.fdi);
       if (t.closed) {
         t.openApexPx = 0;
         t.apexLeft = null;
@@ -239,6 +245,7 @@ function buildTeethTable() {
       }
       const t = teeth[spec.fdi];
       t.lengthPx = Number(val.toFixed(2));
+      reviewedCalipers.add(spec.fdi);
       if (t.crownTip && t.apexCenter) {
         const dx = t.apexCenter.x - t.crownTip.x;
         const dy = t.apexCenter.y - t.crownTip.y;
@@ -278,6 +285,7 @@ function buildTeethTable() {
       }
       const t = teeth[spec.fdi];
       t.openApexPx = Number(val.toFixed(2));
+      reviewedCalipers.add(spec.fdi);
       t.closed = t.openApexPx === 0;
       if (t.closed) {
         t.apexLeft = null;
@@ -396,6 +404,7 @@ function updateToothPin(fdi, part, pt, advanceStep = false) {
   }
 
   activeFdi = fdi;
+  reviewedCalipers.add(fdi);
   invalidateRun();
   syncTeethTable();
   updateControls();
@@ -403,7 +412,12 @@ function updateToothPin(fdi, part, pt, advanceStep = false) {
 
 const viewer = createRadiographViewer(canvas, {
   getLandmarks: () =>
-    input ? buildViewerLandmarks(teeth, { activeFdi, tokens: viewerTokens() }) : [],
+    input
+      ? buildViewerLandmarks(teeth, { activeFdi, tokens: viewerTokens() }).map((item) => ({
+          ...item,
+          template: !reviewedCalipers.has(parsePinId(item.id)?.fdi),
+        }))
+      : [],
   getOverlays: () =>
     input
       ? buildViewerOverlays(teeth, {
@@ -541,6 +555,8 @@ function applyInitialTeethForInput(isVerifiedPhantom, width, height, isClinicalS
       next[fdi] = makeToothRecord(fdi, phantom.toothMeasurements[fdi]);
     }
     teeth = next;
+    reviewedStages = new Set(TOOTH_FDIS);
+    reviewedCalipers = new Set(TOOTH_FDIS);
     $("sex").value = phantom.sex;
     $("chronologicalAge").value = String(phantom.chronologicalAgeYears);
     $("thirdMolarStage").value = phantom.thirdMolarStage;
@@ -548,6 +564,8 @@ function applyInitialTeethForInput(isVerifiedPhantom, width, height, isClinicalS
     return true;
   }
   teeth = isClinicalSts2d ? clinicalSts2dTeeth() : defaultTeethForSize(width, height);
+  reviewedStages = isClinicalSts2d ? new Set(TOOTH_FDIS) : new Set();
+  reviewedCalipers = isClinicalSts2d ? new Set(TOOTH_FDIS) : new Set();
   $("sex").value = "male";
   $("chronologicalAge").value = "";
   $("thirdMolarStage").value = "none";
@@ -749,6 +767,7 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
   const settings = readSettings(rawSettings);
   if (settings.teethJson) {
     teeth = mergeTeethOverrides(teeth, settings.teethJson);
+    recordTeethJsonReviews(settings.teethJson, { reviewedStages, reviewedCalipers });
     syncTeethTable();
   }
 
@@ -792,6 +811,14 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
     });
     current.throwIfAborted();
 
+    const landmarkReview = summarizeDentalAgeReview({
+      reviewedStages,
+      reviewedCalipers,
+    });
+    if (landmarkReview.hasUntouched) {
+      estimate.warnings.unshift(landmarkReview.warning);
+    }
+
     progress.setProgress(0.75, "Rendering annotated panoramic PNG…");
     const annotatedBytes = exportAnnotatedPngBytes(teethSnapshot, estimate);
     current.throwIfAborted();
@@ -799,13 +826,14 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
     const { reportPayload, csvText, files } = buildOutputFiles({
       estimate,
       teethSnapshot,
+      landmarkReview,
       settings,
       inputMeta,
       calibration: calibrationSnapshot,
       annotatedPngBytes: annotatedBytes,
     });
 
-    run = { estimate, teethSnapshot, settings, reportPayload, csvText, files };
+    run = { estimate, teethSnapshot, landmarkReview, settings, reportPayload, csvText, files };
     renderDentalAgeReport($("report"), run, input.file.name);
     results.render(run.files);
     $("outputSection").open = true;
@@ -816,13 +844,16 @@ async function computeDentalAge(signal, rawSettings = formValues()) {
       ? `${estimate.willems.ageYears.toFixed(2)} y (saturated)`
       : `${estimate.willems.ageYears.toFixed(2)} y`;
     const cText = `${estimate.cameriere.ageYears.toFixed(2)} y`;
-    const done = `Dental age ready · Willems ${wText} · Cameriere ${cText}`;
+    const done = `${landmarkReview.statusPrefix}Dental age ready · Willems ${wText} · Cameriere ${cText}`;
 
     log.log(
       `Sex=${estimate.sex} | Willems=${wText} | Cameriere=${cText} (N0=${estimate.cameriere.variables.N0}, s=${estimate.cameriere.variables.s.toFixed(4)}, x5=${estimate.cameriere.variables.x5.toFixed(4)})${estimate.mincer.evaluated ? ` | Mincer ${estimate.mincer.jaw} ${estimate.mincer.stage}=${estimate.mincer.meanYears.toFixed(1)} y` : ""}`,
       "info",
       "analysis",
     );
+    for (const warningMsg of estimate.warnings ?? []) {
+      log.log(warningMsg, "warning", "analysis");
+    }
     log.log(`Completed estimation in ${seconds.toFixed(2)} s`, "info", "technical");
     progress.end(done);
     status(done);
