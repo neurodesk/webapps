@@ -1,6 +1,5 @@
 ---
 "zarro": patch
-"cryo-em": patch
 "histo2mri": patch
 ---
 

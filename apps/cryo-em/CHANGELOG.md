@@ -1,5 +1,37 @@
 # cryo-em
 
+## 0.2.20261229
+
+### Minor Changes
+
+- Add responsive contrast controls with Min/Max, window and level, Auto and Reset to the volume viewer.
+
+### Patch Changes
+
+- Ignore late server detection results after you enter a server address or pairing code, restore a saved address, or connect to a server.
+- 3738aca: Cryo-EM’s Standalone dialog now walks through installing the server on shared scratch, checking Apptainer, configuring Bunya CPU and GPU jobs and pairing in the same onBunya desktop. The Bunya setup creates its data folder and lists the configuration file when ready. SSH, Slurm, tmux and server commands have separate Copy buttons so each runs in the right shell.
+- e46fe29: Cryo-EM now handles the files a real RELION 5.1.1 run writes. Motion correction shows its first micrograph when it finishes. 2D class averages open as a grid of classes to click for Class selection, instead of as a 3D volume. 3D refinement starts with the initial model and mask creation with the final map; other iterations and half maps stay selectable, and gradient moment files are no longer offered or accepted as maps. Particle picking no longer offers imported movies as micrographs, and post-processing takes the final half maps when the refinement also kept unfiltered ones of every iteration. Opening an MRC file through a browser agent or the desktop app now reports success instead of failing after the file is shown, and the agent can read and switch the views.
+
+  Class averages choose classes only while the finished job they came from is open in its project; otherwise the grid is view only and says why. A run submits exactly the files its form shows, and files chosen from a deleted job or another project are never submitted. The gain reference chosen in a data root stays named while other folders are open. Class numbers, clicked or typed, belong to the particle file they were chosen for: they stay with it when a newer classification finishes, and are cleared, with a message, when the form shows another file. The average of a classification with a single class can now be chosen too. The first click on Run is no longer lost after a correction in a scrolled sidebar. The image viewer retries after it failed to start, an earlier display error no longer stays above another view, and an image a browser agent loads is shown under its own name.
+
+- Explain how Google Analytics cookies recognise returning browsers in the Privacy dialog.
+- Connect to your own compute server from the hosted app without the isolation service worker intercepting local network requests.
+- Clarify server installation and pairing, and explain how projects and Slurm jobs persist when you close the tab.
+- Improve step feedback and setup guidance.
+  - Choosing a gain reference from a data root while disconnected now tells you to connect to a compute server first.
+  - Step messages now clear when you drop an MRC file, switch projects, or load the tutorial, and stay visible when you only change Resources.
+  - Late server replies from another step no longer show above the wrong step or clear a message on the current step.
+  - Editing the movie file pattern or loading a remote folder list no longer shifts the Run button under your click.
+  - Elapsed time stays visible in the status bar when the server refuses a step.
+  - If no answer arrives after you start a step, Cryo-EM says so and updates the job list, instead of reporting a refusal.
+  - In the installed desktop suite, Cryo-EM's Standalone setup steps show copyable web addresses instead of blocked links.
+- Cryo-EM's Standalone dialog now notes `--cpu-partition NAME` when creating `slurm.json`, `--allow-origin https://microscopyapps.sciget.org` for connecting from the hosted page through an SSH tunnel, and editing `"userns": true` or renaming `slurm.json` as a backup to rewrite it.
+- Keep progress current during long jobs and reconnect after brief interruptions or server restarts. Distinguish connection loss and invalid pairing from a failed or cancelled job.
+- Open local MRC and MRCS maps, micrographs and stacks directly in the viewer without a compute server.
+- Include the tutorial example data manifest with offline bundles.
+- Preview the RELION tutorial manifest offline without connecting to a compute server.
+- Update `@neurodesk/cryo-em` to 0.2.1. The tutorial validation workflow uses the unflipped gain reference and checks GPU reconstructions for flattened maps and unreliable half-map correlations.
+
 ## 0.1.20261124
 
 ### Patch Changes

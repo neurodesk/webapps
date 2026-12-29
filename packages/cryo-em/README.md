@@ -268,6 +268,44 @@ node packages/cryo-em/validation/container-chain.mjs \
   --movies <dir holding the tutorial's Movies/> --project <empty dir> --record run.json
 ```
 
+The validation run uses the app's tutorial motion settings. For these TIFFs,
+use `Movies/gain.mrc` with no rotation or flip, as in the
+[RELION tutorial](https://relion.readthedocs.io/en/release-5.0/SPA_tutorial/Preprocessing.html).
+The old flipped gain left fixed detector features that survived automatic
+selection. Start a new project to avoid reusing those stacks. Only a CPU
+run made with this recipe can resume in its own directory.
+
+### GPU reconstruction regression
+
+Run the same script with `--gpu` in a fresh directory on a single allocated
+GPU. Docker uses the default image. For Apptainer, run the following inside
+a Slurm allocation with nine CPUs, one GPU and Node.js 22.12 or newer.
+
+```sh
+node packages/cryo-em/validation/container-chain.mjs --gpu --cpus 9 \
+  --apptainer --image /shared/images/relion/relion_5.1.1.sif \
+  --movies /shared/examples/relion-tutorial --project "$PWD/tutorial-gpu" \
+  --record "$PWD/tutorial-gpu.json"
+```
+
+The GPU run requires all 24 tutorial movies. It uses 50 classes, 200 Class2D
+iterations, the ranker cutoff 0.25, 50 initial-model iterations, D2 refinement,
+a soft mask (25 Å low-pass, 2-pixel extension and 8-pixel edge) and no
+sharpening. It checks the aligned initial and refined maps and the PostProcess
+FSC. These checks apply only to this 64³, 3.54 Å/voxel tutorial recipe.
+
+- Weight each voxel by its positive density excess over two standard
+  deviations. In an aligned D2 map the shortest axis must have at least
+  35% of the longest axis's RMS spread. The failed controls measured
+  19–29%, the recovered maps 47–50%. A reproducible flat map can have a
+  plausible half-map correlation.
+- Require all 33 shells, signal through 10 Å, and absolute phase-randomised
+  FSC below 0.1 at the first corrected FSC below 0.143 or at the last shell.
+  If the curve never crosses, report the 7.08 Å sampling limit.
+
+These are regression limits for gross failures. ADR-0004's separate release
+comparison still requires an independently recorded GUI reference and tolerances.
+
 ## Regenerating the fixture
 
 ```sh

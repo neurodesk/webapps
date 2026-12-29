@@ -1,5 +1,13 @@
 # CPU chain run, 2026-11-07
 
+**Historical run only.** This run used an upside-down gain reference.
+For these tutorial movies use the [current validation recipe](../README.md#plumbing-validationcontainer-chainmjs)
+in a fresh project with `gainFlip 0` as specified in the
+[RELION tutorial](https://relion.readthedocs.io/en/release-5.0/SPA_tutorial/Preprocessing.html).
+The recorded commands below preserve what actually ran. Copying their
+`--gain_flip 1` can introduce recurring detector features that the class
+ranker retains and the 3D optimiser fits instead of the molecule.
+
 `validation/container-chain.mjs` ran the commands `relionCommand()` generates
 for a whole chain in the `relion:5.1.1` container on the CPU. This checks
 arguments and plumbing: every command starts, finds its inputs at the paths
@@ -27,7 +35,7 @@ the app's numerical quality.
 
 ## Settings
 
-The tutorial's settings except where reduced:
+Settings used for this historical run:
 
 | Job | Options set (others are the table's defaults) |
 | --- | --- |

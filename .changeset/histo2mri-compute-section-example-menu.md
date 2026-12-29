@@ -1,7 +1,6 @@
 ---
 "@neurodesk/webapp-components": patch
 "histo2mri": patch
-"cryo-em": patch
 ---
 
 - On the Histology to MRI page, **Compute server** now starts open so you can spot GPU execution without hunting for a closed section, and the server address is filled in automatically when the page is served at a compute server's origin root or carries its server marker (hosted sites and subpath `--www` pages without the marker are not probed).

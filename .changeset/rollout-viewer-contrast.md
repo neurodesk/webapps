@@ -4,7 +4,6 @@
 "brkraw": minor
 "calcium-imaging": minor
 "cellpose": minor
-"cryo-em": minor
 "deconvolution": minor
 "disconnectome": minor
 "greedy": minor

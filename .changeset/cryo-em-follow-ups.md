@@ -1,5 +1,4 @@
 ---
-"cryo-em": patch
 "@neurodesk/webapp-components": patch
 ---
 
