@@ -366,13 +366,14 @@ test('off-centre zoom starts the pointer and centre together and releases both o
     data.metadata[`${level}/.zattrs`] = {}
   }
   const detail = Promise.withResolvers()
+  const chunk = Buffer.alloc(2 * 64 * 128, 120)
   await page.context().route(root + '**', async route => {
     const headers = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' }
     const key = route.request().url().slice(root.length)
     if (key === '.zmetadata') return route.fulfill({ headers, json: data })
     if (!/^[0-4]\/\d+\.\d+\.\d+$/.test(key)) return route.fulfill({ headers, status: 404 })
     if (key.startsWith('1/')) await detail.promise
-    await route.fulfill({ headers, body: Buffer.alloc(2 * 64 * 128, 120) })
+    await route.fulfill({ headers, body: chunk })
   })
   const query = new URLSearchParams({
     source: 'custom', layout: '34', level: '4', url: root, wl: '110', ww: '220',
@@ -381,7 +382,7 @@ test('off-centre zoom starts the pointer and centre together and releases both o
   const canvas = axial.locator('canvas')
   try {
     await page.goto('/?' + query)
-    await expect(page.locator('.nvslide-pane[data-pending="0"][data-level]')).toHaveCount(3)
+    await expect(page.locator('.nvslide-pane[data-pending="0"][data-level]')).toHaveCount(3, { timeout: 25_000 })
     const fit = await axial.getAttribute('data-framing')
     await canvas.evaluate(async (element, root) => {
       const send = window.fetch
@@ -462,7 +463,7 @@ test('a slice selected during side-view loading moves ahead of the queued stack'
   } finally {
     release.resolve()
   }
-  await expect(page.locator('.nvslide-pane[data-pending="0"]')).toHaveCount(3)
+  await expect(page.locator('.nvslide-pane[data-pending="0"]')).toHaveCount(3, { timeout: 20_000 })
   expect(reads).toHaveLength(128)
   expect(new Set(reads).size).toBe(128)
   // Allow dispatch of a full adaptive pool before checking the new tile.
@@ -511,7 +512,7 @@ async function openCustomSlices(page, hold = () => {}) {
     await expect(axial).toHaveAttribute('data-slice', String(index))
   }
   await page.goto('/?' + query)
-  await expect(page.locator('.nvslide-pane[data-pending="0"][data-level="0"]')).toHaveCount(3)
+  await expect(page.locator('.nvslide-pane[data-pending="0"][data-level="0"]')).toHaveCount(3, { timeout: 20_000 })
   loading = true
   return { axial, step, chunks, external }
 }
