@@ -21,6 +21,7 @@ export class AbortableTaskPool {
   private rampAfter = 0
   private resumeTimer?: ReturnType<typeof setTimeout>
   private deadlineTimer?: ReturnType<typeof setTimeout>
+  private beforeResume?: () => void
   private activeStarts = 0
 
   constructor(concurrency: number, maxConcurrency = concurrency) {
@@ -83,18 +84,25 @@ export class AbortableTaskPool {
   }
 
   /** Hold new work during a gesture. Superseded tasks still abort immediately. */
-  deferStarts(ms: number, maxWait: number): void {
+  deferStarts(ms: number, maxWait: number, beforeResume?: () => void): void {
     clearTimeout(this.resumeTimer)
+    this.beforeResume = beforeResume
     this.resumeTimer = setTimeout(() => this.resumeStarts(), ms)
     this.deadlineTimer ??= setTimeout(() => this.resumeStarts(), maxWait)
   }
 
   resumeStarts(): void {
-    clearTimeout(this.resumeTimer)
-    clearTimeout(this.deadlineTimer)
-    this.resumeTimer = undefined
-    this.deadlineTimer = undefined
-    this.pump()
+    const beforeResume = this.beforeResume
+    this.beforeResume = undefined
+    try {
+      beforeResume?.()
+    } finally {
+      clearTimeout(this.resumeTimer)
+      clearTimeout(this.deadlineTimer)
+      this.resumeTimer = undefined
+      this.deadlineTimer = undefined
+      this.pump()
+    }
   }
 
   private nextIndex(): number {
