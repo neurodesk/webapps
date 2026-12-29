@@ -956,3 +956,308 @@ test('upload-only inputs retain file and folder actions without advertising exam
   assert.equal(control.select.options[1].value, examples[0].id);
   control.destroy();
 });
+
+test('by default (showLoaded off) the menu keeps the prompt visible with empty value after a load', async () => {
+  let loads = 0;
+  const { control, window, choose } = setup(async () => { loads += 1; });
+  const selectedText = () => control.select.selectedOptions[0]?.textContent;
+  const input = window.document.querySelector('input[type="file"]');
+
+  assert.equal(control.showLoaded, false);
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+
+  choose();
+  await tick();
+  assert.equal(loads, 1);
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+
+  // Idle cancel() and empty nd-files do not emit status events or alter the prompt.
+  const events = [];
+  control.addEventListener('nd-example-status', event => events.push(event.detail));
+  control.cancel();
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
+  assert.deepEqual(events, []);
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+
+  // Idle reset() leaves select.value untouched when showLoaded is off, matching the original behaviour.
+  control.select.value = 'brain';
+  control.reset();
+  assert.equal(control.select.value, 'brain');
+  assert.equal(control.dataset.exampleState, 'idle');
+  assert.equal(control.dataset.exampleId, undefined);
+  assert.equal(control.select.options[0].textContent, 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+  control.select.value = '';
+
+  // With fileActions: false, the default prompt remains "Choose an example…" after a load.
+  control.fileActions = false;
+  choose();
+  await tick();
+  assert.equal(loads, 2);
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Choose an example…');
+  assert.equal(control.select.options[0].hidden, false);
+  control.destroy();
+});
+
+test('with showLoaded enabled, the menu displays the loaded example name while keeping value empty for reload, and restores the prompt on error, cancel, reset or replacement', async () => {
+  let loads = 0;
+  let shouldFail = false;
+  let release = null;
+  const { control, window, choose } = setup(async (_example, { assertCurrent }) => {
+    loads += 1;
+    if (shouldFail) throw new Error('Load failed');
+    if (release === 'hold') {
+      await new Promise(resolve => { release = resolve; });
+      assertCurrent();
+    }
+  }, { showLoaded: true });
+  const selectedText = () => control.select.selectedOptions[0]?.textContent;
+
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.value, '');
+  assert.equal(control.select.options[0].hidden, false);
+
+  // Successful load displays the loaded example's label while keeping value empty.
+  choose();
+  await tick();
+  assert.equal(loads, 1);
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Brain MRI');
+  assert.equal(control.select.options[0].hidden, true);
+
+  // Selecting the same example again still fires change and reloads it.
+  choose();
+  await tick();
+  assert.equal(loads, 2);
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Brain MRI');
+
+  // An error restores the prompt so the menu never names an example that failed to load.
+  shouldFail = true;
+  choose();
+  await tick();
+  assert.equal(control.dataset.exampleState, 'error');
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+
+  // Reloading after error shows the example name again.
+  shouldFail = false;
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+
+  // Cancelling a load restores the prompt.
+  release = 'hold';
+  choose();
+  assert.equal(control.dataset.exampleState, 'loading');
+  control.cancel();
+  release();
+  release = null;
+  await tick();
+  assert.equal(control.dataset.exampleState, 'cancelled');
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Load data or example…');
+
+  // Explicit reset() restores the prompt.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  control.reset();
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Load data or example…');
+
+  // Replacement via file input change restores the prompt.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  const input = window.document.querySelector('input[type="file"]');
+  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(selectedText(), 'Load data or example…');
+
+  // Replacement via drop restores the prompt.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  window.document.body.dispatchEvent(new window.Event('drop', { bubbles: true }));
+  assert.equal(selectedText(), 'Load data or example…');
+
+  // Undo of a page drop (nd-replace + change on the input) restores the prompt.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  input.dispatchEvent(new window.CustomEvent('nd-replace', { bubbles: true, detail: { undo: true } }));
+  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(selectedText(), 'Load data or example…');
+
+  // Setting examples again restores the prompt.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  control.examples = examples;
+  assert.equal(selectedText(), 'Load data or example…');
+
+  // With fileActions: false, the idle prompt is "Choose an example…".
+  control.fileActions = false;
+  assert.equal(selectedText(), 'Choose an example…');
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  control.reset();
+  assert.equal(selectedText(), 'Choose an example…');
+  control.destroy();
+});
+
+test('with showLoaded enabled, the menu shows the concrete scan loaded by a rotating example and restores the prompt on failure or cancel', async () => {
+  let mode = 'ok';
+  let release;
+  const loaded = [];
+  const { control, window } = setup(async (example, { assertCurrent }) => {
+    loaded.push(example.id);
+    if (mode === 'fail') throw new Error('Offline');
+    if (mode === 'hold') {
+      await new Promise(resolve => { release = resolve; });
+      assertCurrent();
+    }
+  }, { showLoaded: true });
+  const catalog = rotationCatalog();
+  catalog[0] = { ...catalog[0], label: 'Next scan (rotates)' };
+  control.examples = catalog;
+  const selectedText = () => control.select.selectedOptions[0]?.textContent;
+  const pickRotate = () => {
+    control.select.value = 'rotate';
+    control.select.dispatchEvent(new window.Event('change'));
+  };
+
+  pickRotate();
+  await tick();
+  assert.equal(control.dataset.exampleId, 'brain');
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Brain MRI');
+
+  pickRotate();
+  await tick();
+  assert.equal(control.dataset.exampleId, 'second');
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Second MRI');
+
+  mode = 'fail';
+  pickRotate();
+  await tick();
+  assert.equal(control.dataset.exampleState, 'error');
+  assert.equal(selectedText(), 'Load data or example…');
+
+  mode = 'hold';
+  pickRotate();
+  control.cancel();
+  release();
+  await tick();
+  assert.equal(control.dataset.exampleState, 'cancelled');
+  assert.equal(selectedText(), 'Load data or example…');
+
+  mode = 'ok';
+  pickRotate();
+  await tick();
+  assert.equal(control.dataset.exampleId, 'brain');
+  assert.equal(selectedText(), 'Brain MRI');
+  assert.deepEqual(loaded, ['brain', 'second', 'brain', 'brain', 'brain']);
+  control.destroy();
+});
+
+test('with showLoaded enabled, dismissing a file action picker keeps the loaded example name until files are delivered', async t => {
+  const session = accessSession(t, { files: ['replacement.nii'] });
+  session.control.showLoaded = true;
+  session.control.select.value = 'brain';
+  session.control.select.dispatchEvent(new session.window.Event('change'));
+  await tick();
+  assert.equal(session.control.select.selectedOptions[0]?.textContent, 'Brain MRI');
+
+  const originalFiles = session.pickers.files;
+  session.pickers.files = async () => { throw new session.window.DOMException('Aborted', 'AbortError'); };
+  await session.choose('files');
+  assert.equal(session.control.select.selectedOptions[0]?.textContent, 'Brain MRI');
+
+  session.pickers.files = originalFiles;
+  await session.choose('files');
+  assert.equal(session.control.select.selectedOptions[0]?.textContent, 'Load data or example…');
+  session.control.destroy();
+});
+
+test('with showLoaded enabled, idle cancel() and empty nd-files forget the loaded name without emitting status events, while in-flight nd-files do not cancel loading', async () => {
+  let onLoadHook = null;
+  const { control, window, choose } = setup(async (_example, { assertCurrent }) => {
+    await onLoadHook?.();
+    assertCurrent();
+  }, { showLoaded: true });
+  const selectedText = () => control.select.selectedOptions[0]?.textContent;
+  const input = window.document.querySelector('input[type="file"]');
+
+  // 1. Completed load followed by cancel() forgets the loaded name quietly.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+  const events = [];
+  control.addEventListener('nd-example-status', event => events.push(event.detail));
+  const statusBefore = control.querySelector('[role="status"]').textContent;
+  control.cancel();
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+  assert.equal(control.select.value, '');
+  assert.deepEqual(events, []);
+  assert.equal(control.querySelector('[role="status"]').textContent, statusBefore);
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+
+  // Same example can be chosen again after idle cancel().
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+
+  // 2. Empty nd-files with cancelPending forgets the loaded name quietly.
+  events.length = 0;
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.deepEqual(events, []);
+
+  // 3. Empty nd-files without cancelPending also forgets the loaded name, even when fileActions is false.
+  control.fileActions = false;
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  events.length = 0;
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
+  assert.equal(selectedText(), 'Choose an example…');
+  assert.deepEqual(events, []);
+
+  // Non-empty nd-files and promise-valued nd-files (from nd-file-field) keep the loaded name.
+  choose();
+  await tick();
+  assert.equal(selectedText(), 'Brain MRI');
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [new window.File([], 'a.nii')] } }));
+  assert.equal(selectedText(), 'Brain MRI');
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: Promise.resolve([]) } }));
+  assert.equal(selectedText(), 'Brain MRI');
+
+  // 4. Empty nd-files emitted by an app while its own example is still loading does not cancel or clear the name.
+  onLoadHook = async () => {
+    input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
+    input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [], cancelPending: true } }));
+  };
+  choose();
+  await tick();
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+  assert.equal(selectedText(), 'Brain MRI');
+  control.destroy();
+});

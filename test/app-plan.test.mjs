@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve as resolvePath, sep } from 'node:path'
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { parse, stringify } from 'yaml';
-import { AUTOMATION_CATALOG_READERS, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, modelManifestImpact, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_FILES, SITE_ROOT_LICENSE_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
+import { AUTOMATION_CATALOG_READERS, batchLinuxTests, pairLinuxTests, changedManifests, changedPathsFromGit, CI_JOB_SCOPES, CLASSIFIED_ENTRY_FIELDS, createAppPlan, e2eTestDataImpact, EASTER_EGG_INPUTS, EASTER_EGG_JOB, EASTER_EGG_OUTPUT, EASTER_EGG_PACKAGES, easterEggCannotRead, HANDOFF_CATALOG_READERS, modelManifestImpact, WORKSPACE_MANIFESTS, INDEPENDENT_ROOT_DEV_DEPENDENCIES, packageTestsCanSkipOnDraft, RUNTIME_MANIFEST_READERS, UnreadableDiffError, SITE_DATA_KEYS, SITE_KEY_READERS, SITE_ONLY_FILES, SITE_ROOT_LICENSE_FILES, SITE_THEME_CONSUMERS, SITE_THEME_FILES, workspaceConfigImpact } from '../scripts/lib/app-plan.mjs';
 import { siteCheckApps, smokeApps } from '../scripts/lib/smoke-apps.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
 import { hostedThemeOptions } from '../scripts/lib/catalog-sites.mjs';
@@ -1846,6 +1846,26 @@ test('ready PRs and main pair the nine dental suites while drafts and independen
   }
 });
 
+test('a push keeps heavy browser coverage without adding a credited unit back to its batch', () => {
+  const apps = ['bone-level', 'cbct-qa', 'ceph-3d'];
+  const rows = apps.map((app) => ({ app, runtime: 'vite-wasm', release_test: 'test' }));
+  const remaining = withoutPassed({
+    selected: apps.map((id) => ({ id })),
+    apps: { include: rows },
+    browserApps: { include: rows.map((row) => ({ ...row, heavy_tests: true })) },
+    gpuApps: { include: [] },
+  }, [{ tests: { unit: ['bone-level'], browser: ['bone-level'], gpu: [], heavy: [] }, reached: new Set() }]);
+  const options = { excludedApps: new Set(['ceph-3d']) };
+  const paired = pairLinuxTests(remaining, options);
+  assert.deepEqual(paired.browserApps.include.map((row) => [row.app, Boolean(row.run_unit)]),
+    [['bone-level', false], ['cbct-qa', true], ['ceph-3d', false]]);
+  const batched = batchLinuxTests(paired, options);
+  assert.deepEqual(batched.browserBatches.include.map(({ apps, run_unit }) => [apps, run_unit]),
+    [['bone-level', false], ['cbct-qa', true]]);
+  assert.deepEqual(batched.appBatches.include.map((row) => row.apps), ['ceph-3d']);
+  assert.deepEqual(batched.browserApps.include.map((row) => row.app), ['ceph-3d']);
+});
+
 test('the planner pairs unit tests only when the browser job can run them', async (t) => {
   const { root, ci, run } = await plannerFixture(t, 'push');
   const pilot = () => {
@@ -2238,7 +2258,7 @@ test('a failed run carries the apps whose jobs did not pass, and nothing it cann
 // carriedApps reads a failed run's jobs by name: every ci job must be one it knows.
 test('every ci job is the plan, a per-app job named by its app, or one a push or the nightly runs again', async () => {
   const ci = parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-  const known = new Set(['app-plan', ...APP_JOBS, ...BATCH_JOBS, ...RERUN_JOBS, ...SITE_JOBS, ...NIGHTLY_JOBS]);
+  const known = new Set(['app-plan', 'ready-ci', ...APP_JOBS, ...BATCH_JOBS, ...RERUN_JOBS, ...SITE_JOBS, ...NIGHTLY_JOBS]);
   for (const id of Object.keys(ci.jobs)) assert.ok(known.has(id), `${id} is a job carriedApps cannot place`);
   // A site job checks the apps its own plan selected, so a push after its failure diffs from the last green run.
   for (const id of SITE_JOBS) assert.deepEqual(carriedApps([{ name: id, conclusion: 'failure' }]).unattributed, [id]);

@@ -10,8 +10,11 @@ import test from 'node:test';
 import { parse } from 'yaml';
 import {
   checkRecords, ciPullRequestTier, cancelledMinutes, DEPLOY_WORKFLOW, fixedJobShare, idleRuns, jobRole, measuresMarkdown, mergeToLive,
-  minutesByRole, minutesPerMergedPullRequest, READY_ONLY_CI_JOBS, readyToGreen, summarizeMeasures, TARGETS, workflowRole, WORKFLOWS,
+  minutesByRole, minutesPerMergedPullRequest, READY_ONLY_CI_JOBS, readyToGreen, summarizeMeasures, TARGETS, uniqueJobExecutions, workflowRole, WORKFLOWS,
 } from '../scripts/lib/ci-measures.mjs';
+import { deploymentTimings } from '../scripts/lib/ci-deployments.mjs';
+import { jobEvidence } from '../scripts/lib/ci-snapshot.mjs';
+import { readJobPages } from '../scripts/lib/github-actions.mjs';
 import { LARGE_RUN_JOBS } from '../scripts/lib/ci-usage.mjs';
 import { stubCommand } from '../test-utils/stub-command.mjs';
 
@@ -24,6 +27,11 @@ const workflows = readdirSync(workflowsDir).filter((file) => /\.ya?ml$/.test(fil
 function apiJobNames(workflow, id) {
   const job = workflow.jobs[id];
   const name = job.name ?? id;
+  if (id === 'ready-ci' || id === 'ready-quality') {
+    const names = /&& '([\w-]+)' \|\| '([\w-]+)' \}\}$/.exec(name);
+    assert.ok(names, name);
+    return names.slice(1);
+  }
   if (!job.uses) return [name];
   const called = workflows.find((each) => job.uses === `./.github/workflows/${each.file}`);
   assert.ok(called, `${workflow.file}: ${id} calls ${job.uses}, a workflow of this repository`);
@@ -629,4 +637,123 @@ test('planner scope survives consolidation and retries count toward cost, failur
   assert.equal(report.minutes.total, 16);
   const attempts = [1, 2].flatMap((run_attempt) => many(60, 'site-audit', 1).map((each) => ({ ...each, run_attempt })));
   assert.equal(ciPullRequestTier(attempts), 'ready');
+});
+
+test('reports all 1,335 rows even on 30-job pages and charges only the distinct executions', async (t) => {
+  const result = await reportWith(t, { mode: ['long-retry', 'fallback-502'] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.requests.filter((call) => call.some((arg) => arg.includes('/runs/1/jobs?per_page=30&'))).length, 45);
+  assert.match(result.stdout, /13390 job minutes: plan 0, fixed 0, app 13340, site 0, test 50/);
+  assert.match(result.stdout, /Removed 1 copied retry results/);
+});
+
+test('the report finds a late negative marker and stops optional collection at the quota reserve', async (t) => {
+  const { log, argv, env, root } = await stubbed(t, { mode: ['over', 'late-planner', 'low-quota'] });
+  const result = spawnSync(process.execPath, argv, { encoding: 'utf8', env: { ...env, CI_USAGE_DIRECTORY: root } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /preserving 500 API requests/);
+  const requests = readFileSync(log, 'utf8');
+  assert.match(requests, /filter=latest&page=2/);
+  assert.doesNotMatch(requests, /filter=all/);
+  const { coverage } = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
+  assert.ok(coverage.expected > 0);
+  assert.equal(coverage.missing.length, coverage.expected);
+});
+
+test('job listings need distinct IDs and a stable total, including across overlapping pages', async () => {
+  const pages = (...lists) => readJobPages(2, (page) => ({ items: lists[page - 1].map((id) => ({ id })), total: 4 }));
+  assert.deepEqual(await pages([1, 2], [2, 3], [4]), [1, 2, 3, 4].map((id) => ({ id })));
+  await assert.rejects(pages([1, 2], [1, 2]), /2 distinct jobs of 4/);
+  await assert.rejects(pages([1, 2], [3]), /3 distinct jobs of 4/);
+  await assert.rejects(readJobPages(1, (page) => ({ total: page + 1, items: [{ id: page }] })), /count changed/);
+  let starts = 0;
+  const fresh = await readJobPages(1, (page) => {
+    if (page === 1) starts++;
+    return { total: starts === 1 && page === 1 ? 2 : 3, items: [{ id: starts * 10 + page }] };
+  }, 3);
+  assert.deepEqual(fresh.map(({ id }) => id), [21, 22, 23]);
+});
+
+test('retry copies can precede the original without losing same-attempt legs, real retries or cancelled placeholders', () => {
+  const original = { ...job('app-tests (a)', 3), id: 1, run_attempt: 1 };
+  const copy = { ...original, run_attempt: 2, id: 2 };
+  const rows = [
+    copy, original, { ...original, id: 3 }, { ...copy, id: 4, runner_name: 'other' },
+    { ...copy, id: 5, conclusion: 'failure' }, { ...copy, id: 6, completed_at: '2026-11-10T10:18:00Z' },
+    ...[1, 2].map((attempt) => ({ ...unstarted('app-tests (b)'), run_attempt: attempt, id: 6 + attempt })),
+  ];
+  assert.deepEqual(uniqueJobExecutions(rows).map((job) => job.id), [1, 3, 4, 5, 6, 7, 8]);
+  assert.equal(ciPullRequestTier([...many(99, 'app-tests (a)', 1), job('webapps-ci', 1)]), 'ready');
+});
+
+test('a partial checkpoint reuses only unchanged completed runs and expires on retry', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ci-job-evidence-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const runs = [1, 2, 3].map((id) => run({ id, status: 'completed', run_attempt: 1 }));
+  const calls = [];
+  const reads = {
+    async listJobs(id) {
+      calls.push(id);
+      if (id === 3 && calls.length === 3) throw new Error('cap');
+      const build = job('build', id);
+      return [{ ...build, completed_at: build.completed_at.replace('.000Z', 'Z') }];
+    },
+  };
+  const first = await jobEvidence(runs, reads, dir);
+  await assert.rejects(first.readJobs(runs), /cap/);
+  await first.save();
+  assert.deepEqual(first.coverage().missing, [3]);
+  runs[1].run_attempt = 2;
+  const next = await jobEvidence(runs, reads, dir);
+  await next.readJobs(runs);
+  assert.deepEqual(calls, [1, 2, 3, 2, 3]);
+  assert.deepEqual(next.coverage(), { expected: 3, restored: 1, missing: [], copied: 0 });
+});
+
+test('managed CodeQL is identified by workflow path and separated from per-PR cost', () => {
+  const scan = run({ name: 'PR #864', event: 'dynamic', path: 'dynamic/github-code-scanning/codeql', pull_requests: [864] });
+  const pull = { number: 864, createdAt: '2026-11-10T09:00:00Z', mergedAt: '2026-11-10T11:00:00Z' };
+  const results = summarizeMeasures({ runs: [scan], jobs: new Map([[scan.id, [job('Analyze', 20)]]]), pullRequests: [pull], deploys: [] });
+  assert.equal(results.minutes.total, 20);
+  assert.equal(results.minutes.codeql, 20);
+  assert.equal(results.perMergedPullRequest.median, 0);
+  assert.match(measuresMarkdown(results), /include 20 from managed CodeQL/);
+});
+
+test('a complete release must verify each worker and Pages together, even on partial retries', () => {
+  const push = run({ name: 'main-ci', event: 'push', head_branch: 'main', run_attempt: 2 });
+  const checks = ['check-main', 'deploy-workers (hub, url)', 'deploy-workers (msk, url)', 'deploy', 'verify-workers (msk, url)'];
+  const attempt = (number, failure) => checks.map((name) => ({
+    ...job(`publish / release / ${name}`, 4 * number, name === failure ? 'failure' : 'success'), run_attempt: number,
+  }));
+  const bad = attempt(1, 'deploy');
+  const live = (second) => mergeToLive([push], [], new Map([[push.id, [...bad, ...second]]]));
+  assert.equal(live(attempt(2, checks.at(-1))).count, 0);
+  assert.equal(live(attempt(2).slice(0, -1)).count, 0);
+  assert.equal(live(attempt(2)).median, 8);
+  const rows = new Map([[push.id, [...bad, ...attempt(2, 'deploy')]]]);
+  assert.deepEqual(deploymentTimings([push], rows).failed, [push.id]);
+});
+
+test('main timing separates time before guard creation, runner waits, parallelism and idle intervals', () => {
+  const push = run({ name: 'main-ci', event: 'push', head_branch: 'main' });
+  const at = (seconds) => new Date(Date.parse(push.created_at) + seconds * 1000).toISOString();
+  const timed = (name, created, start, end) => ({
+    name, created_at: at(created), started_at: at(start), completed_at: at(end), runner_name: 'linux', conclusion: 'success',
+  });
+  const rows = [
+    timed('publish / build', 0, 1, 12), timed('publish / release / check-main', 30, 35, 37),
+    timed('checks / site-mobile', 20, 29, 50), timed('checks / browser-e2e-gpu (a)', 5, 10, 50),
+    ...Array.from({ length: 40 }, (_, index) => timed(`checks / browser-e2e (${index})`, 10, 20, 30)),
+    timed('checks / app-tests-batch (a)', 10, 45, 60),
+  ];
+  const data = deploymentTimings([push], new Map([[push.id, rows]]));
+  assert.equal(data.waits['After preparation to guard creation'].median, 18);
+  assert.equal(data.waits['check-main queue'].median, 5);
+  assert.equal(data.waits['Site checks queue'].median, 9);
+  assert.equal(data.waits['browser-e2e queue'].count, 40);
+  assert.equal(data.peak, 40);
+  assert.equal(data.idle.p90, 15);
+  rows.at(-1).runner_name = null;
+  assert.equal(deploymentTimings([push], new Map([[push.id, rows]])).incomplete, 1);
 });

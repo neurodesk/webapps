@@ -1,0 +1,40 @@
+name: ci-usage-snapshot
+
+# Spread the daily read over separate hourly token windows. The busiest
+# observed day needed over 1,600 job pages before retries and PR lookbacks.
+# Only ci-usage.yml evaluates the full day's budget and owns budget alerts.
+on:
+  schedule:
+    - cron: '41 9,14,19,22 * * *'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22.22.0
+      - id: today
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ci-usage
+          key: ci-usage-v1-${{ steps.today.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ci-usage-v1-${{ steps.today.outputs.date }}-
+      - run: node scripts/ci-usage-snapshot.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_USAGE_DIRECTORY: ${{ runner.temp }}/ci-usage
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-usage
+          key: ci-usage-v1-${{ steps.today.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
