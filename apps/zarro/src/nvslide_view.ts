@@ -145,6 +145,7 @@ interface PaneRuntime {
   cachedLevel: number | null
   zoomAnchor: { x: number; y: number } | null
   zoomPriority: ZoomPriority | null
+  viewDirty: boolean
   slide: NVSlide | null
   identity: PaneIdentity | null
   retainedFraming: NvSlideFraming | null
@@ -272,6 +273,7 @@ export const mountNvSlideView = (
         cachedLevel: null,
         zoomAnchor: null,
         zoomPriority: null,
+        viewDirty: false,
         slide: null,
         identity: null,
         retainedFraming: initialNavigation?.framings[plane] ?? null,
@@ -611,6 +613,38 @@ export const mountNvSlideView = (
     pane.zoomPriority = null
   }
 
+  const syncPaneTiles = (
+    pane: PaneRuntime,
+    screen: NVSlideScreen,
+    forceShare = false,
+  ): void => {
+    if (!pane.slide) return
+    if (forceShare || pane.lastScale !== pane.slide.viewport.scale) {
+      shareAxialOverview(pane, screen)
+      pane.lastScale = pane.slide.viewport.scale
+    }
+    if (pane.zoomAnchor) {
+      const next = prioritiseZoom(pane.slide, screen, pane.zoomAnchor)
+      pane.zoomPriority?.release()
+      pane.zoomPriority = next
+      pane.zoomAnchor = null
+    }
+    pane.viewDirty = false
+  }
+
+  const syncPendingViews = (): void => {
+    if (disposed || root.hidden) return
+    for (const pane of panes) {
+      if (!pane.viewDirty || !pane.slide || !pane.renderer || !pane.gl || pane.gl.isContextLost()) {
+        continue
+      }
+      const screen = screenFor(pane.canvas)
+      syncPaneTiles(pane, screen)
+      pane.slide.requestVisibleTiles(screen)
+      if (!pane.slide.pendingCount) cancelZoomPriority(pane)
+    }
+  }
+
   const drawPane = (pane: PaneRuntime): void => {
     pane.frame = 0
     if (!pane.slide || !pane.renderer || !pane.gl || pane.gl.isContextLost() || root.hidden) return
@@ -624,16 +658,7 @@ export const mountNvSlideView = (
     const previousFraming = pane.element.dataset.framing
     if (pane.canvas.width !== width) pane.canvas.width = width
     if (pane.canvas.height !== height) pane.canvas.height = height
-    if (resized || pane.lastScale !== pane.slide.viewport.scale) {
-      shareAxialOverview(pane, screen)
-      pane.lastScale = pane.slide.viewport.scale
-    }
-    if (pane.zoomAnchor) {
-      const next = prioritiseZoom(pane.slide, screen, pane.zoomAnchor)
-      pane.zoomPriority?.release()
-      pane.zoomPriority = next
-      pane.zoomAnchor = null
-    }
+    syncPaneTiles(pane, screen, resized)
     if (pane.slide.pendingCount && !pane.slide.cacheBytes) {
       // A reslice already queued its first tiles. Keep that request current
       // without drawing hundreds of empty quads. Never show the old slice
@@ -698,6 +723,7 @@ export const mountNvSlideView = (
     // gesture's download deadline can fall between two animation frames.
     if (!anchor) cancelZoomPriority(pane)
     pane.zoomAnchor = anchor ?? null
+    pane.viewDirty = true
     // User input must also promote an already queued tile-only frame.
     pane.tileDraws.invalidateView()
     scheduleFrame(pane)
@@ -750,6 +776,7 @@ export const mountNvSlideView = (
       slide.removeEventListener('change', pane.slideChange)
     }
     cancelZoomPriority(pane)
+    pane.viewDirty = false
     if (reslice?.sameSlab && interrupted) pane.sliceReads.replace()
     else pane.sliceReads.cancel()
     pane.source = null
@@ -1193,7 +1220,7 @@ export const mountNvSlideView = (
       )
       if (dx || dy) {
         pane.sliceReads.cancel()
-        if (state.kind === 'ready') state.tileReads.deferStarts(75, 200)
+        if (state.kind === 'ready') state.tileReads.deferStarts(75, 200, syncPendingViews)
       }
       pane.slide.panByScreenDelta(dx, dy, screenFor(pane.canvas))
       pointer.lastX = event.clientX
@@ -1290,7 +1317,7 @@ export const mountNvSlideView = (
       // Keep rendering cached imagery at every pointer position. Give NVSlide
       // a chance to cancel intermediate zoom levels before starting new I/O.
       pane.sliceReads.cancel()
-      if (state.kind === 'ready') state.tileReads.deferStarts(110, 500)
+      if (state.kind === 'ready') state.tileReads.deferStarts(110, 500, syncPendingViews)
       requestDraw(pane, event.deltaY < 0 ? { x, y } : undefined)
     }, { passive: false })
     pane.canvas.addEventListener('dblclick', () => {
