@@ -1,7 +1,6 @@
 ---
 "@neurodesk/runtime-support": patch
 "brain-extraction": patch
-"cryo-em": patch
 "easy-mp2rage": patch
 "histo2mri": patch
 "nesvor": patch

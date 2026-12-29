@@ -1,6 +1,5 @@
 ---
 "calmar": patch
-"cryo-em": patch
 "easy-mp2rage": patch
 "histo2mri": patch
 "mri2vid": patch

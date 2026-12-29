@@ -15,7 +15,6 @@
 "ceph-superimpose": patch
 "cohort-explorer": patch
 "colocalisation": patch
-"cryo-em": patch
 "dbscan": patch
 "dcm2niix": patch
 "degibbs": patch

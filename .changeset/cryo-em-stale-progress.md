@@ -1,6 +1,5 @@
 ---
 "@neurodesk/webapp-components": patch
-"cryo-em": patch
 "spinalcordtoolbox": patch
 "histo2mri": patch
 ---

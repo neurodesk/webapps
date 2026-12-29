@@ -4,7 +4,6 @@
 "spinalcordtoolbox": patch
 "histo2mri": patch
 "@neurodesk/histo2mri": patch
-"cryo-em": patch
 "brain-extraction": patch
 "easy-mp2rage": patch
 ---

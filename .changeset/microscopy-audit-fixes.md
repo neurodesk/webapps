@@ -9,7 +9,6 @@
 "deconvolution": patch
 "omezarr-convert": patch
 "stardist": patch
-"cryo-em": patch
 "spot-detection": patch
 "cellpose": patch
 ---
