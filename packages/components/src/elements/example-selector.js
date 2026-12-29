@@ -26,6 +26,7 @@ export function defineExampleSelector(view = globalThis.window) {
     #active = null;
     #picks = 0;
     #fileActions = true;
+    #showLoaded = false;
     #rotationIndex = new Map();
     #loadedLabel = null;
 
@@ -34,7 +35,7 @@ export function defineExampleSelector(view = globalThis.window) {
     }
 
     connectedCallback() {
-      upgradeProperties(this, ['examples', 'onLoad', 'onStatus', 'scope', 'fileActions', 'disabled']);
+      upgradeProperties(this, ['examples', 'onLoad', 'onStatus', 'scope', 'fileActions', 'showLoaded', 'disabled']);
       this.#initialize();
       this.#bindScope();
       bindPageDrop(this.ownerDocument);
@@ -42,9 +43,9 @@ export function defineExampleSelector(view = globalThis.window) {
 
     disconnectedCallback() {
       this.#unbindScope();
-      this.#picks += 1;
+      if (this.#showLoaded) this.#picks += 1;
       queueMicrotask(() => {
-        if (!this.isConnected && this.#active) this.cancel();
+        if (!this.isConnected && (!this.#showLoaded || this.#active)) this.cancel();
       });
     }
 
@@ -83,6 +84,15 @@ export function defineExampleSelector(view = globalThis.window) {
       this.#fileActions = value !== false;
       if (!this.#select) return;
       this.#renderOptions();
+    }
+
+    // Opt-in: show the loaded example's label in the closed menu until cleared
+    // or replaced. Apps that opt in must reset or cancel on every clear/replace.
+    get showLoaded() { return this.#showLoaded; }
+    set showLoaded(value) {
+      this.#showLoaded = Boolean(value);
+      if (!this.#showLoaded) this.#loadedLabel = null;
+      if (this.#select) this.#syncPrompt();
     }
 
     get disabled() { return this.hasAttribute('disabled'); }
@@ -169,10 +179,11 @@ export function defineExampleSelector(view = globalThis.window) {
     #syncPrompt() {
       const first = this.#select?.options[0];
       if (!first) return;
-      first.textContent = this.#loadedLabel ?? this.#promptText();
+      const label = this.#showLoaded ? this.#loadedLabel : null;
+      first.textContent = label ?? this.#promptText();
       // Hide the placeholder row from the open menu while it mirrors the loaded
       // example so the menu does not list that example twice.
-      first.hidden = Boolean(this.#loadedLabel);
+      first.hidden = Boolean(label);
     }
 
     #renderOptions() {
@@ -180,7 +191,8 @@ export function defineExampleSelector(view = globalThis.window) {
       const uploadOnly = this.#examples.length === 0;
       this.toggleAttribute('data-upload-only', uploadOnly);
       this.hidden = uploadOnly && !this.#fileActions;
-      this.#select.replaceChildren(this.#option(this.#loadedLabel ?? this.#promptText()));
+      const label = this.#showLoaded ? this.#loadedLabel : null;
+      this.#select.replaceChildren(this.#option(label ?? this.#promptText()));
       for (const example of this.#examples) this.#select.append(this.#option(example.label, example.id));
       this.#syncPrompt();
       this.#renderActions();
@@ -294,11 +306,12 @@ export function defineExampleSelector(view = globalThis.window) {
 
     #inputReport = event => {
       if (event.target === this.#actionsFor && event.detail?.cancelPending === true) this.#picks += 1;
+      if (!this.#showLoaded || this.#active) return;
       const files = event.detail?.files;
       const empty = Array.isArray(files)
         ? files.length === 0
         : typeof files === 'object' && files !== null && typeof files[Symbol.iterator] === 'function' && [...files].length === 0;
-      if (!this.#active && empty) this.#forgetLoaded();
+      if (empty) this.#forgetLoaded();
     };
 
     #replaced = event => {
@@ -359,7 +372,7 @@ export function defineExampleSelector(view = globalThis.window) {
     cancel() {
       this.#picks += 1;
       if (!this.#active) {
-        this.#forgetLoaded();
+        if (this.#showLoaded) this.#forgetLoaded();
         return;
       }
       const job = this.#active;
@@ -457,8 +470,10 @@ export function defineExampleSelector(view = globalThis.window) {
         });
         assertCurrent();
         if (selection.rotation) this.#rotationIndex.set(selection.id, index + 1);
-        this.#loadedLabel = example.label;
-        this.#syncPrompt();
+        if (this.#showLoaded) {
+          this.#loadedLabel = example.label;
+          this.#syncPrompt();
+        }
         this.dataset.exampleId = example.id;
         this.#describe(example);
         this.#status('ready', message, false, { exampleId: example.id, description: example.description, expectedResult: example.expectedResult }, inlineMessage);
@@ -478,7 +493,7 @@ export function defineExampleSelector(view = globalThis.window) {
   }, view);
 }
 
-export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true, footerStatus = false }, doc = globalThis.document) {
+export function createExampleSelector({ examples, onLoad, onStatus = () => {}, scope, fileActions = true, footerStatus = false, showLoaded = false }, doc = globalThis.document) {
   defineExampleSelector(doc.defaultView);
   const element = doc.createElement('nd-example-selector');
   element.toggleAttribute('footer-status', footerStatus);
@@ -487,5 +502,6 @@ export function createExampleSelector({ examples, onLoad, onStatus = () => {}, s
   element.onStatus = onStatus;
   element.scope = scope;
   element.fileActions = fileActions;
+  element.showLoaded = showLoaded;
   return element;
 }

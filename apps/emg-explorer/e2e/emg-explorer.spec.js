@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
 import { selectExample } from "../../../test-utils/load-example.mjs";
-
-const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 
 test.describe("EMG Explorer", () => {
   test("analyzes Example 1 (HipBridgeEMG 8-ch) and exports channels & bursts CSV", async ({ page }) => {
@@ -94,38 +91,6 @@ test.describe("EMG Explorer", () => {
     });
     await expect(page.locator("#statusText")).toContainText("gzip");
     await expect(page.locator("#inputUnit")).toHaveValue("mV");
-  });
-
-  test("example menu shows loaded example, restores prompt on Clear and Undo, and allows reloading", async ({ page }) => {
-    await page.goto("/");
-    const picker = page.locator("select[data-neurodesk-example]");
-    const selectedText = () => picker.evaluate((select) => select.selectedOptions[0]?.textContent ?? "");
-
-    await expect(picker).toHaveValue("");
-    expect(await selectedText()).toBe("Choose an example…");
-
-    // 1. Load Example 1 -> menu shows the example's label while value stays empty.
-    await selectExample(page, examples[0].id);
-    await expect(page.locator("#fileInfo")).toContainText("8 ch · 1000 Hz");
-    await expect(picker).toHaveValue("");
-    expect(await selectedText()).toBe(examples[0].label);
-
-    // 2. Clear -> menu restores the prompt and footer offers Undo.
-    await page.locator("#primaryClear").click();
-    await expect(page.locator("#fileInfo")).toBeHidden();
-    await expect(page.locator("#statusText")).toContainText("Cleared input.");
-    await expect(picker).toHaveValue("");
-    expect(await selectedText()).toBe("Choose an example…");
-
-    // 3. Undo after Clear -> restores the input while menu keeps the prompt.
-    await page.locator("#statusText button", { hasText: "Undo" }).click();
-    await expect(page.locator("#fileInfo")).toContainText("8 ch · 1000 Hz", { timeout: 30000 });
-    await expect(picker).toHaveValue("");
-    expect(await selectedText()).toBe("Choose an example…");
-
-    // 4. Choosing the same example again still reloads it and shows its name.
-    await selectExample(page, examples[0].id);
-    expect(await selectedText()).toBe(examples[0].label);
   });
 
   test.describe("example cancellation, failure, and retry", () => {

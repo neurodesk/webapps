@@ -499,7 +499,7 @@ function clearOptionalInput(slot) {
   fileFields[slot].setText(slot === 'lesion' ? 'Drop a binary lesion map' : 'Drop pathological modality files');
   $(`${slot}Info`).hidden = true;
   $(slot === 'lesion' ? 'clearLesion' : 'clearPathological').hidden = true;
-  exampleControl.reset();
+  $('tutorial').value = '';
   clearResults();
   rebuildViewItems('input:primary');
   setStatus(`${slot === 'lesion' ? 'Lesion map' : 'Pathological modality'} removed`);

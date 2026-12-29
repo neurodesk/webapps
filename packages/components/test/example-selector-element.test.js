@@ -957,7 +957,48 @@ test('upload-only inputs retain file and folder actions without advertising exam
   control.destroy();
 });
 
-test('the menu displays the loaded example name while keeping value empty for reload, and restores the prompt on error, cancel, reset or replacement', async () => {
+test('by default (showLoaded off) the menu keeps the prompt visible with empty value after a load', async () => {
+  let loads = 0;
+  const { control, window, choose } = setup(async () => { loads += 1; });
+  const selectedText = () => control.select.selectedOptions[0]?.textContent;
+  const input = window.document.querySelector('input[type="file"]');
+
+  assert.equal(control.showLoaded, false);
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+
+  choose();
+  await tick();
+  assert.equal(loads, 1);
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+
+  // Idle cancel() and empty nd-files do not emit status events or alter the prompt.
+  const events = [];
+  control.addEventListener('nd-example-status', event => events.push(event.detail));
+  control.cancel();
+  input.dispatchEvent(new window.CustomEvent('nd-files', { bubbles: true, detail: { files: [] } }));
+  assert.deepEqual(events, []);
+  assert.equal(selectedText(), 'Load data or example…');
+  assert.equal(control.select.options[0].hidden, false);
+  assert.equal(control.dataset.exampleState, 'ready');
+  assert.equal(control.dataset.exampleId, 'brain');
+
+  // With fileActions: false, the default prompt remains "Choose an example…" after a load.
+  control.fileActions = false;
+  choose();
+  await tick();
+  assert.equal(loads, 2);
+  assert.equal(control.select.value, '');
+  assert.equal(selectedText(), 'Choose an example…');
+  assert.equal(control.select.options[0].hidden, false);
+  control.destroy();
+});
+
+test('with showLoaded enabled, the menu displays the loaded example name while keeping value empty for reload, and restores the prompt on error, cancel, reset or replacement', async () => {
   let loads = 0;
   let shouldFail = false;
   let release = null;
@@ -968,7 +1009,7 @@ test('the menu displays the loaded example name while keeping value empty for re
       await new Promise(resolve => { release = resolve; });
       assertCurrent();
     }
-  });
+  }, { showLoaded: true });
   const selectedText = () => control.select.selectedOptions[0]?.textContent;
 
   assert.equal(selectedText(), 'Load data or example…');
@@ -1066,7 +1107,7 @@ test('the menu displays the loaded example name while keeping value empty for re
   control.destroy();
 });
 
-test('the menu shows the concrete scan loaded by a rotating example and restores the prompt on failure or cancel', async () => {
+test('with showLoaded enabled, the menu shows the concrete scan loaded by a rotating example and restores the prompt on failure or cancel', async () => {
   let mode = 'ok';
   let release;
   const loaded = [];
@@ -1077,7 +1118,7 @@ test('the menu shows the concrete scan loaded by a rotating example and restores
       await new Promise(resolve => { release = resolve; });
       assertCurrent();
     }
-  });
+  }, { showLoaded: true });
   const catalog = rotationCatalog();
   catalog[0] = { ...catalog[0], label: 'Next scan (rotates)' };
   control.examples = catalog;
@@ -1122,8 +1163,9 @@ test('the menu shows the concrete scan loaded by a rotating example and restores
   control.destroy();
 });
 
-test('dismissing a file action picker keeps the loaded example name until files are delivered', async t => {
+test('with showLoaded enabled, dismissing a file action picker keeps the loaded example name until files are delivered', async t => {
   const session = accessSession(t, { files: ['replacement.nii'] });
+  session.control.showLoaded = true;
   session.control.select.value = 'brain';
   session.control.select.dispatchEvent(new session.window.Event('change'));
   await tick();
@@ -1140,12 +1182,12 @@ test('dismissing a file action picker keeps the loaded example name until files 
   session.control.destroy();
 });
 
-test('idle cancel() and empty nd-files forget the loaded name without emitting status events, while in-flight nd-files do not cancel loading', async () => {
+test('with showLoaded enabled, idle cancel() and empty nd-files forget the loaded name without emitting status events, while in-flight nd-files do not cancel loading', async () => {
   let onLoadHook = null;
   const { control, window, choose } = setup(async (_example, { assertCurrent }) => {
     await onLoadHook?.();
     assertCurrent();
-  });
+  }, { showLoaded: true });
   const selectedText = () => control.select.selectedOptions[0]?.textContent;
   const input = window.document.querySelector('input[type="file"]');
 

@@ -510,7 +510,6 @@ $("method").addEventListener("change", () => {
     return;
   }
   if (pair || syn) {
-    exampleControl.reset();
     clearInputs();
     void showVolume(null).catch((error) => status(error.message, true));
   } else showMethod();
@@ -934,7 +933,6 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     pyhysco: async ({ inputs, inputDetails, parameters, signal }) => {
-      exampleControl.reset();
       if ($("method").value !== "pyhysco") {
         $("method").value = "pyhysco";
         clearInputs();
@@ -948,7 +946,6 @@ registerAppAutomation({
       return estimate(signal);
     },
     pepolar: async ({ inputs, inputDetails, parameters, signal }) => {
-      exampleControl.reset();
       if (!isPepolar()) {
         $("method").value = "pepolar";
         clearInputs();

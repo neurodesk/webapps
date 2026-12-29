@@ -90,35 +90,20 @@ test("toggles custom label IDs and anatomical AHA controls, and handles clear/co
   await expect(page.locator("#septalAngleDeg")).toBeVisible();
 
   await selectExample(page, examples[1].id);
-  const picker = page.locator("select[data-neurodesk-example]");
-  const selectedText = () => picker.evaluate((select) => select.selectedOptions[0]?.textContent ?? "");
   await expect(page.locator("#heartRateBpm")).toHaveValue("67");
-  expect(await selectedText()).toBe(examples[1].label);
 
-  // Clearing companion mask keeps primary cine and example settings, while restoring the example menu prompt
+  // Clearing companion mask keeps primary cine and example settings
   await page.locator("#maskClear").click();
   await expect(page.locator("#maskFiles")).toBeHidden();
   await expect(page.locator("#cineFiles")).toBeVisible();
   await expect(page.locator("#heartRateBpm")).toHaveValue("67");
   await expect(page.locator("#runButton")).toBeDisabled();
-  expect(await selectedText()).toBe("Choose an example…");
 
-  // Reloading and clearing primary cine clears companion mask, resets acquisition parameters, and restores the prompt
+  // Reloading and clearing primary cine clears companion mask and resets acquisition parameters
   await selectExample(page, examples[1].id);
-  expect(await selectedText()).toBe(examples[1].label);
   await page.locator("#cineClear").click();
   await expect(page.locator("#cineFiles")).toBeHidden();
   await expect(page.locator("#maskFiles")).toBeHidden();
   await expect(page.locator("#heartRateBpm")).toHaveValue("");
   await expect(page.locator("#runButton")).toBeDisabled();
-  expect(await selectedText()).toBe("Choose an example…");
-
-  // Reloading, replacing via file drop, and clicking Undo keeps the menu on the normal prompt
-  await selectExample(page, examples[1].id);
-  expect(await selectedText()).toBe(examples[1].label);
-  await page.locator("#cineInput").evaluate((input) => {
-    input.dispatchEvent(new CustomEvent("nd-replace", { bubbles: true, detail: { undo: true } }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(await selectedText()).toBe("Choose an example…");
 });

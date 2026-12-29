@@ -238,12 +238,7 @@ function renderRows() {
     remove.className = 'nd-download-btn';
     remove.textContent = 'Remove';
     remove.setAttribute('aria-label', `Remove ${row.file.name}`);
-    remove.addEventListener('click', () => {
-      exampleControl.reset();
-      rows.splice(index, 1);
-      renderRows();
-      syncRun();
-    });
+    remove.addEventListener('click', () => { rows.splice(index, 1); renderRows(); syncRun(); });
     head.append(label, view, remove);
     const fields = document.createElement('div');
     fields.className = 'nd-row';
@@ -409,7 +404,6 @@ const automation = registerAppAutomation({
   app: 'nesvor',
   operations: {
     'open-stacks': async ({ inputs, signal }) => {
-      exampleControl.reset();
       await loadFiles(inputs.stacks, signal, { replace: true });
       signal.throwIfAborted();
       if (!rows.length) throw new Error('Choose acquisition stacks, not only mask files.');

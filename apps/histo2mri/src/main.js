@@ -668,6 +668,7 @@ let exampleLoading = false;
 const exampleControl = createExampleSelector({
   examples,
   fileActions: false,
+  showLoaded: true,
   onStatus: (message, error) => {
     if (!exampleLoading && failures.length) {
       loaded(message, error);

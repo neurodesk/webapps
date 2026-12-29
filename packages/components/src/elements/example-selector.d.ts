@@ -40,6 +40,8 @@ export interface ExampleSelectorOptions<T extends AppExample = AppExample> {
   fileActions?: boolean;
   /** The host handles both status announcements and download cancellation in its footer. */
   footerStatus?: boolean;
+  /** Show the loaded example's label in the closed menu until cleared or replaced. Defaults to false. */
+  showLoaded?: boolean;
 }
 
 export interface ExampleSelectorElement<T extends AppExample = AppExample> extends HTMLElement {
@@ -48,6 +50,7 @@ export interface ExampleSelectorElement<T extends AppExample = AppExample> exten
   onStatus: NonNullable<ExampleSelectorOptions<T>['onStatus']>;
   scope: HTMLElement | undefined;
   fileActions: boolean;
+  showLoaded: boolean;
   readonly uploadScope: HTMLElement | undefined;
   disabled: boolean;
   readonly select: HTMLSelectElement;
