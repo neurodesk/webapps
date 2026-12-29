@@ -9,7 +9,7 @@
 //   node scripts/scanner-catalog.mjs sign --catalog scanner-catalog.json (--key key.pem | --key-env ENV) --out scanner-catalog.json.sig [--key-id neurodesk-scanner-2026]
 //   node scripts/scanner-catalog.mjs verify --catalog scanner-catalog.json --sig scanner-catalog.json.sig --pub pub.pem
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, realpathSync } from 'node:fs';
 import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -517,4 +517,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main();

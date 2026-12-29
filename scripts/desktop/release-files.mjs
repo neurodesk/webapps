@@ -1,6 +1,6 @@
 import { signingEnabled, verifyWindowsArchive } from './windows-signing.mjs';
 import { fileURLToPath } from 'node:url';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, realpathSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { basename, join, resolve } from 'node:path';
@@ -61,7 +61,7 @@ export async function prepareReleaseFiles(archive, destination, { desktop, versi
   return result;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { catalog: { type: 'string' } } });
   const [archive, destination, version, platform, kind] = positionals;
   if (!archive || !destination || !version || !platform) throw new Error('Usage: release-files.mjs ARCHIVE OUTPUT VERSION PLATFORM [KIND] [--catalog ID]');

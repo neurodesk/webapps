@@ -10,6 +10,7 @@
 // NeSVoR, RELION, Spinal Cord Toolbox and Histology to MRI need coordinated compute-server pin updates.
 //
 //   node scripts/repin-neurocontainers.mjs [--write] [--body body.md]
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,5 +139,5 @@ async function main() {
   console.log(JSON.stringify({ repinned: Object.keys(repins), unresolved }, null, 2));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main();
 

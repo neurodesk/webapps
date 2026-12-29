@@ -2,6 +2,7 @@
 // Writes src/python.js from the web app's Pyodide worker and runtime patch, so the command line
 // runs the worker's Python text unchanged. With --check it fails instead of writing when
 // src/python.js differs.
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -64,7 +65,7 @@ export async function pythonCalls() {
   return `${lines.join('\n')}\n`;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const text = await pythonCalls();
   if (process.argv.includes('--check')) {
     if (text !== (await readFile(outputPath, 'utf8')).replace(/\r\n/g, '\n')) {

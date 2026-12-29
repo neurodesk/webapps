@@ -4,7 +4,9 @@
 // azimuth counterclockwise from +x with rows pointing down, elevation towards +z.
 //
 //   node scripts/make-synthetic-example.mjs <output.tif>
+import { existsSync, realpathSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { writeTiff } from "../src/io.js";
 import { cylinders3d } from "../test/synthetic.mjs";
 
@@ -30,6 +32,6 @@ export function syntheticExample() {
   return { data, dims, spacing: [1, 1, 1], unit: "micron" };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   await writeFile(process.argv[2], Buffer.from(writeTiff(syntheticExample())));
 }
