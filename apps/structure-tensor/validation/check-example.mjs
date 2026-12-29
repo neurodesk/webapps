@@ -2,7 +2,9 @@
 //
 //   node validation/check-example.mjs <skin12_shg_polarisation_sum.tif>
 import { createHash } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { analyse } from "../src/tensor.js";
 import { readTiff } from "../src/io.js";
 
@@ -32,7 +34,7 @@ export function compareExample({ orientation, coherency, energy }) {
   return { angle, coherence, power };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const bytes = await readFile(process.argv[2]);
   const digest = createHash("sha256").update(bytes).digest("hex");
   if (digest !== reference.sha256) throw new Error(`${process.argv[2]} is not the reference example (${digest}).`);

@@ -3,6 +3,7 @@
 // formula, not resampled, so the shift is exact.
 //
 //   node packages/hmc-registration/scripts/make-test-data.mjs
+import { existsSync, realpathSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
@@ -64,7 +65,7 @@ export function makeTestPair() {
   return { fixed: nifti([0, 0, 0]), moving: nifti(SHIFT_RAS) };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { fixed, moving } = makeTestPair();
   await writeFile(new URL("../test/data/fixed.nii", import.meta.url), fixed);
   await writeFile(new URL("../test/data/moving.nii", import.meta.url), moving);

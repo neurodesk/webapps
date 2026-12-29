@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const f32 = Math.fround;
 
@@ -122,7 +123,7 @@ export function analyseGemvOrder(recording) {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const [root, output] = process.argv.slice(2);
   assert.ok(root, 'Usage: analyse-gemv-order.mjs RECORDING_DIR [OUTPUT_JSON]');
   const recording = JSON.parse(fs.readFileSync(path.join(root, 'gemv-order.json'), 'utf8'));

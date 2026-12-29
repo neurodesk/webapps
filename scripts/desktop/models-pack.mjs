@@ -1,4 +1,4 @@
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, realpathSync } from 'node:fs';
 import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -106,7 +106,7 @@ export async function modelsPack(full, light, archive, destination, { version, d
   return { models, release: await prepareReleaseFiles(archive, destination, { desktop, version, platform: 'any', kind: 'models' }) };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const root = resolve(import.meta.dirname, '../..');
   const version = JSON.parse(await readFile(join(root, 'packages/desktop/package.json'))).version;
   const full = resolve(process.argv[2] || join(root, 'packages/desktop/resources'));

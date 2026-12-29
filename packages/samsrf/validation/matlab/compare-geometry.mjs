@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const GEOMETRY_INVENTORY = { 'polygon-batch': 7, delaunay: 168, cluster: 72, 'template-cf': 12 };
 // record_geometry(..., 'polyshape-probe'): the focused polyshape probes alone.
@@ -115,7 +115,7 @@ export function compareGeometry(first, second) {
   return { cases: a.recording.cases.length, arrays: names.length, differences, metadataEqual, exact: !differences.length && metadataEqual };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const [first, second, reportFile] = process.argv.slice(2);
   assert.ok(first, 'Usage: compare-geometry.mjs RECORDING [REPEAT REPORT_JSON]');
   if (!second) {

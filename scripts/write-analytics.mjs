@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createPrivateKey, createSign } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -289,6 +290,6 @@ async function main() {
   console.log(`Wrote ${data.apps.length} app analytics summaries to ${output}`);
 }
 
-if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   await main();
 }
