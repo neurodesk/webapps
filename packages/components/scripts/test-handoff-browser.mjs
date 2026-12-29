@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { after, afterEach, describe, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import playwright from '@playwright/test';
+import { firstVisit } from '../../../test-utils/first-visit.mjs';
 import { serveSite } from '../../../test-utils/serve-site.mjs';
 
 const large = process.argv.includes('--large');
@@ -114,7 +115,7 @@ after(async () => {
 });
 
 async function visit(page, url) {
-  await page.goto(url);
+  await firstVisit(page, url);
   await page.waitForFunction(() => window.ready);
   return page;
 }
