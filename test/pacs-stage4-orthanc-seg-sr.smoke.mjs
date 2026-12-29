@@ -175,7 +175,10 @@ async function startStaticServer(rootDir, mountPrefix = '/brain-extraction') {
   return {
     url: `http://127.0.0.1:${port}${prefix}/`,
     origin: `http://127.0.0.1:${port}`,
-    close: () => new Promise(r => server.close(r)),
+    close: () => new Promise(r => {
+      server.closeAllConnections();
+      server.close(r);
+    }),
   };
 }
 
