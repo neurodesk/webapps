@@ -1,5 +1,75 @@
 # mri2vid
 
+## 0.6.20261230
+
+### Patch Changes
+
+- e91d7b8: Disclose in the Privacy dialog that Google Analytics sets cookies to recognise returning browsers, and drop inaccurate "anonymous page views" wording.
+- 51f1cfc: Fix edge-case bugs across surface, tractography, vessel, fetal reconstruction and MRI-to-video apps:
+
+  - **surfannotate**: Read FreeSurfer curv-format overlays (`.thickness`, `.sulc`, `.area`, `.curv`) in their original units without inversion or rescaling (using an inverted default greyscale colormap for `.curv`/`.sulc` so sulci stay dark) and keep finite ranges when NaN values appear; accept multi-map overlays (`.func.gii`, `.dscalar.nii` from both NiBabel and Workbench, multi-frame `.mgh`/`.curv`, FreeSurfer `glmin` NIfTI-1 overlays with >32,767 vertices, scaled NIfTI-2 overlays, and aligned 3D volumetric NIfTI overlays) using each file format's own declared dimensions while refusing mismatched meshes, unmatched CIFTI structures, and unsupported node-index/RGB GIfTI arrays; weld coincident vertices on STL surfaces with a typed-array hash table so ROI borders trace and close (note: sessions saved on an unwelded STL before this change cannot be reopened on the welded mesh); include hemisphere in surface topology keys and session checks (binding unnamed surfaces when a hemisphere-tagged session is imported and preserving reopened ROIs across adoption) so `fsaverage` left and right hemispheres stay separate while unnamed surfaces still share ROIs with a notice; and open FreeSurfer binary triangle surfaces that omit the optional volume-geometry footer.
+  - **tractstudio**: Decode and export NiBabel/DIPY multi-value TRK scalar and property fields (`name\0N`) using the parsed slot layout without shifting column names, merging separate numbered scalars (`fa_0`, `fa_1`), or truncating 20-byte names; clear previous scalar summaries, along-tract charts and QC text and update the scalar selector before mounting a new tractogram; and preserve valid non-singular source reference voxel grids across TRX-to-TRK and TRK-to-TRX conversions without an MRI while synthesizing a bounding-box grid with a warning when no valid grid is available.
+  - **vesselcharter** / **@neurodesk/vesselcharter**: Reject greyscale anatomical volumes when the default mask threshold (0) is untouched unless an explicit positive mask threshold is set, while accepting whole-number multi-label vessel masks (up to 32 distinct labels) with a notice that all positive labels were treated as one vessel mask.
+  - **nesvor**: Classify skull-stripped stack names containing `masked` or `unmasked` as acquisition stacks rather than masks while continuing to recognise mask filenames.
+  - **mri2vid**: Clear previous start and end slice bounds when switching to a different volume (while keeping the typed range when changing the 4D mosaic reduction on the same series) and keep any slice-range validation error visible.
+
+- b5f1b77: Keep the last voxel's value when opening a signed 64-bit NIfTI image. The viewer previously showed zero there.
+- 0252eb4: Fix 9 UI and example-workflow bugs surfaced by catalog-wide browser testing: preserve `.nd-btn-primary` hover contrast outside `.nd-section-content` (`zarro`), cap `.nd-viewer-legend` height with vertical scrolling (`limbstack`), return `depth` from `extractOrthoSlice()` (`dental-segmentator`), theme standalone `mri2vid` builds, add interactive WebGPU-to-WASM startup fallback in `syncro`, adopt `ProgressManager` + cancellation and remove legacy step numbers in `brain2print`, remove inert viewer tabs and blank-canvas flash on dataset load in `fastprep`, remove the internal `crestMmJson` leak from interactive `implant-planner` errors, and replace undefined `nd-checkbox`/`nd-checkbox-label` classes with `nd-check` across 11 apps.
+- Updated dependencies [4308431]
+- Updated dependencies [1edb503]
+- Updated dependencies [3b74b63]
+- Updated dependencies [79cad65]
+- Updated dependencies [813b07e]
+- Updated dependencies [4980af0]
+- Updated dependencies [2a773a7]
+- Updated dependencies [7889509]
+- Updated dependencies [7889509]
+- Updated dependencies [a72c04c]
+- Updated dependencies [0bc3260]
+- Updated dependencies [d37c324]
+- Updated dependencies [143efd0]
+- Updated dependencies [3771a99]
+- Updated dependencies [7889509]
+- Updated dependencies [e5bb8a1]
+- Updated dependencies [57d7cd4]
+- Updated dependencies [20602fb]
+- Updated dependencies [6aa9c25]
+- Updated dependencies [c35b57d]
+- Updated dependencies [7bb26bb]
+- Updated dependencies [85025fb]
+- Updated dependencies [b1a3f1f]
+- Updated dependencies [781ac80]
+- Updated dependencies [1ba1091]
+- Updated dependencies [0f1fb3e]
+- Updated dependencies [781ac80]
+- Updated dependencies [db5a0bc]
+- Updated dependencies [7ab0d1f]
+- Updated dependencies [866b000]
+- Updated dependencies [462553f]
+- Updated dependencies [c1ece03]
+- Updated dependencies [711a8f8]
+- Updated dependencies [360d6a6]
+- Updated dependencies [915a7cf]
+- Updated dependencies [3f35cec]
+- Updated dependencies [cf29a26]
+- Updated dependencies [ec1f1fb]
+- Updated dependencies [7e6a226]
+- Updated dependencies [2561cf8]
+- Updated dependencies [12a05b1]
+- Updated dependencies [26af0f2]
+- Updated dependencies [3f5657b]
+- Updated dependencies [6c35f9c]
+- Updated dependencies [4b8670f]
+- Updated dependencies [83597e6]
+- Updated dependencies [0252eb4]
+- Updated dependencies [f65d3fe]
+- Updated dependencies [2911aaa]
+- Updated dependencies [340dd99]
+- Updated dependencies [c3f08e0]
+- Updated dependencies [33d2ee0]
+  - @neurodesk/webapp-components@0.30.0
+  - @neurodesk/mri2vid@0.6.20261230
+
 ## 0.6.20261124
 
 ### Patch Changes

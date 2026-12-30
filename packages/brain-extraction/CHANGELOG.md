@@ -1,5 +1,12 @@
 # @neurodesk/brain-extraction
 
+## 0.7.20261230
+
+### Patch Changes
+
+- @neurodesk/synthsr@0.7.20261230
+- @neurodesk/synthstrip@0.2.0
+
 ## 0.7.20261219
 
 ### Minor Changes

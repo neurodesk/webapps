@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/dermoscope",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "Deterministic dermoscopy preprocessing (DullRazor, Shades of Gray), Otsu lesion segmentation, and ABCD morphometry core and portable command line",
   "type": "module",
   "license": "MIT",

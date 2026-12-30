@@ -9,7 +9,7 @@ import { ARRAY_TYPES } from "@neurodesk/omezarr-convert/pyramid";
 export const APP = Object.freeze({
   id: "omezarr-convert",
   title: automation.title,
-  version: "0.1.20261124",
+  version: "0.2.20261230",
 });
 
 export const DISPLAY_UNITS = ["nanometer", "micrometer", "millimeter"];

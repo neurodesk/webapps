@@ -1,5 +1,7 @@
 # @neurodesk/synthsr
 
+## 0.7.20261230
+
 ## 0.7.20261219
 
 ### Patch Changes

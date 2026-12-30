@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/lightsheet-atlas",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "Light-sheet mouse brain Allen CCFv3 atlas registration and cell candidate detection core and portable command line",
   "type": "module",
   "license": "Apache-2.0",

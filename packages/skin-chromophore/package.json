@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/skin-chromophore",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "Quantitative skin colorimetry (CIE L*a*b*, ITA°, CIEDE2000) and uncalibrated RGB optical-density chromophore proxies core and portable command line",
   "type": "module",
   "license": "MIT",

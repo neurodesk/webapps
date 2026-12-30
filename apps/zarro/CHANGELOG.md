@@ -1,5 +1,70 @@
 # zarro
 
+## 0.8.20261230
+
+### Patch Changes
+
+- eff34e5: Fix edge-case bugs across Zarro, Cryo-EM, and Histology to MRI:
+
+  - **Zarro**: Reorder non-C-contiguous Zarr views (Zarr v2 F-order and Zarr v3 transpose codecs) into canonical `[z, y, x]` order for both display and NIfTI export; map dimensions and transforms by declared NGFF axes (including NGFF 0.3 string axes, RFC-5 `coordinateSystems`, and transposed spatial orders such as `c,x,y,z`), falling back to the last three dimensions for unrecognised axis names and refusing stores with fewer than three spatial axes (`y,x`, `c,y,x`, `t,y,x`) or duplicate spatial axes; derive pyramid level spacing from level shape ratios for NGFF 0.1–0.3 stores lacking per-level scale transforms; and replace the `'Loading the volume…'` overlay with an actionable URL/CORS error message when a load fails.
+  - **Cryo-EM**: Open dropped or picked local MRC/MRCS maps, micrographs, and stacks directly in the viewer with a status summary, even when no compute server is connected.
+  - **Histology to MRI**: Warn before running when a section paired with its own tissue mask (without `--cleanslide`) has dark tissue on a bright background and offer to turn on `--cleanslide`; record and surface low-confidence registration notices (inlier count, sheet correlation, and engine plane warnings) next to the result, in the status bar, and in the exported run log while staying silent on ordinary registrations.
+
+- 18c0a35: Fix microscopy webapp audit defects across 14 apps: render an immediate strided stack preview on load and use `*_display-grid.nii.gz` for non-registered crops in `lightsheet-atlas`; replace prior stain layers when switching examples and suppress absent Zarr v2 metadata 404 probes in `zarro`; auto-switch `frap-kinetics` movies to `Movie & ROIs` with active ROI placement, stack narrow-viewport movie headers, and preview CSV/TSV recovery tables immediately on load; disable radiological MRI orientation text and 3D orientation cubes across microscopy NiiVue viewers, hide 3D plane tabs for 2D stacks, hide image-only toolbar controls on report/table tabs (`calcium-imaging`, `microscope-qc`, `stitching`), keep the `microscope-qc` field report legend inside its `<figure>`, suppress ONNX Runtime opset-13 deprecation warning spam in `stardist`, and render an offline tutorial manifest preview in `cryo-em` when no compute server is connected.
+- 4913595: Sync pending NVSlide viewport and zoom-priority changes before resuming deferred tile downloads so slow frames or gesture deadlines do not dispatch tiles for the previous frame's view.
+- Updated dependencies [4308431]
+- Updated dependencies [1edb503]
+- Updated dependencies [3b74b63]
+- Updated dependencies [79cad65]
+- Updated dependencies [813b07e]
+- Updated dependencies [4980af0]
+- Updated dependencies [2a773a7]
+- Updated dependencies [7889509]
+- Updated dependencies [7889509]
+- Updated dependencies [a72c04c]
+- Updated dependencies [d37c324]
+- Updated dependencies [143efd0]
+- Updated dependencies [3771a99]
+- Updated dependencies [7889509]
+- Updated dependencies [e5bb8a1]
+- Updated dependencies [57d7cd4]
+- Updated dependencies [20602fb]
+- Updated dependencies [6aa9c25]
+- Updated dependencies [c35b57d]
+- Updated dependencies [7bb26bb]
+- Updated dependencies [85025fb]
+- Updated dependencies [b1a3f1f]
+- Updated dependencies [781ac80]
+- Updated dependencies [1ba1091]
+- Updated dependencies [0f1fb3e]
+- Updated dependencies [781ac80]
+- Updated dependencies [db5a0bc]
+- Updated dependencies [7ab0d1f]
+- Updated dependencies [866b000]
+- Updated dependencies [462553f]
+- Updated dependencies [c1ece03]
+- Updated dependencies [711a8f8]
+- Updated dependencies [360d6a6]
+- Updated dependencies [915a7cf]
+- Updated dependencies [3f35cec]
+- Updated dependencies [cf29a26]
+- Updated dependencies [ec1f1fb]
+- Updated dependencies [7e6a226]
+- Updated dependencies [2561cf8]
+- Updated dependencies [12a05b1]
+- Updated dependencies [26af0f2]
+- Updated dependencies [3f5657b]
+- Updated dependencies [6c35f9c]
+- Updated dependencies [4b8670f]
+- Updated dependencies [83597e6]
+- Updated dependencies [0252eb4]
+- Updated dependencies [f65d3fe]
+- Updated dependencies [2911aaa]
+- Updated dependencies [340dd99]
+- Updated dependencies [c3f08e0]
+- Updated dependencies [33d2ee0]
+  - @neurodesk/webapp-components@0.30.0
+
 ## 0.8.20261220
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/calcium-imaging",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "Two-photon calcium imaging motion correction, ROI extraction, ΔF/F traces and OASIS deconvolution core and portable command line",
   "type": "module",
   "license": "MIT",

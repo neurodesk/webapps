@@ -1,5 +1,11 @@
 # @neurodesk/samsrf
 
+## 0.8.20261230
+
+### Patch Changes
+
+- c35b57d: Explain damaged or oversized gzip inputs and handle rotated PNG images. BISON and CALMaR load the shared reader in their denoising and report workers. Page drops in registration workflows now replace scans without filling optional fields. Region statistics skip missing intensities, and saved warnings omit filenames even when the message was cut short.
+
 ## 0.8.20261216
 
 ### Minor Changes

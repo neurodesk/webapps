@@ -14,5 +14,5 @@ export {
 export const APP = Object.freeze({
   id: "stitching",
   title: automation.title,
-  version: "0.2.20261124",
+  version: "0.3.20261230",
 });

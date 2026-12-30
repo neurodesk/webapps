@@ -1,6 +1,6 @@
 // dicompare-web version (keep in sync with package.json and git tags)
 // Updated automatically by the version-bump GitHub Action on release
-export const VERSION = '0.15.20261216';
+export const VERSION = '0.15.20261230';
 
 // dicompare pip package version. Set by hand when moving to a new dicompare
 // release (then run sync:registry and sync:metaschema); the version-bump action

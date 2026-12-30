@@ -1,5 +1,7 @@
 # @neurodesk/qsmbly
 
+## 0.32.20261230
+
 ## 0.32.20261219
 
 ### Minor Changes
