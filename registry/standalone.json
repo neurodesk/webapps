@@ -2792,42 +2792,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.8.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-linux-x64.tar.gz",
-          "sha256": "4aceb61e4c6fe78b9e8014140b164776f21de0476b631af3f8215b99c9099ce3",
-          "bytes": 55438195,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-linux-x64.tar.gz.validation.txt",
+          "version": "1.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-linux-x64.tar.gz",
+          "sha256": "cf6fc8323932b01fccd7dec53cefc870bb7c2c7c3a185f79c435e7d8050ee46c",
+          "bytes": 55439711,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf browserqc-1.8.20261225-linux-x64.tar.gz\n./browserqc-1.8.20261225-linux-x64/browserqc T1w.nii.gz results",
+          "command": "tar -xzf browserqc-1.8.20261230-linux-x64.tar.gz\n./browserqc-1.8.20261230-linux-x64/browserqc T1w.nii.gz results",
           "scanner": {
             "displayName": "BrowserQC",
-            "descriptorSha256": "ca01c4634fd2bf0360e252dc6761d0403571c21ac8c809bc45d8042145e017db"
+            "descriptorSha256": "261243c36f5d01367912c2632e97c9da9e505981add8178ae11e685f546d2a7f"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.8.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-macos-arm64.pkg",
-          "sha256": "967fb293018f5a3f0520e53e570ffdd176819d2812572f76b693aa28c63413bd",
-          "bytes": 48936494,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-macos-arm64.pkg.validation.txt",
+          "version": "1.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-macos-arm64.pkg",
+          "sha256": "fdf85b9afe33d8836ad1ed4b376f7b070c77453a52cd11b9c9afbf0ed94bf224",
+          "bytes": 48936750,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg browserqc-1.8.20261225-macos-arm64.pkg -target /\nbrowserqc self-check\nbrowserqc T1w.nii.gz results"
+          "command": "sudo installer -pkg browserqc-1.8.20261230-macos-arm64.pkg -target /\nbrowserqc self-check\nbrowserqc T1w.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.8.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-windows-x64.zip",
-          "sha256": "d23596348ff58c05058290b7c7b56bb35197cf93a4db021eb37767a903950d53",
-          "bytes": 45178726,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-windows-x64.zip.validation.txt",
+          "version": "1.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-windows-x64.zip",
+          "sha256": "003b59649adb8ea45f7758136f0239ba08bc01ad91cd94343f0551fa87574a70",
+          "bytes": 45182006,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\browserqc-1.8.20261225-windows-x64.zip -DestinationPath .\n.\\browserqc-1.8.20261225-windows-x64\\browserqc.exe T1w.nii.gz results",
+          "command": "Expand-Archive -Path .\\browserqc-1.8.20261230-windows-x64.zip -DestinationPath .\n.\\browserqc-1.8.20261230-windows-x64\\browserqc.exe T1w.nii.gz results",
           "scanner": {
             "displayName": "BrowserQC",
-            "descriptorSha256": "b58751f489cfcb38be4b40e4de1ae1982639fd4eeddea08ee3c8c73754f53153"
+            "descriptorSha256": "04a48aea67134585e6cd8ec51bf643d072bb0d852a9ba138840f6f9e13de4170"
           }
         }
       ],
