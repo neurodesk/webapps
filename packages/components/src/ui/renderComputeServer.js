@@ -381,7 +381,7 @@ function renderSlurmServer({ app, installed, section, element, command }, doc) {
   details.append(externalLink('Compute server documentation', documentation, { target: '_blank', rel: 'noopener' }));
 }
 
-const PACS_READ_ONLY_CONFIG = `cat > pacs.json <<'EOF'
+const PACS_READ_ONLY_CONFIG = `(umask 077 && cat > pacs.json <<'EOF'
 {
   "limits": {
     "ownerBytes": 536870912,
@@ -420,7 +420,7 @@ const PACS_READ_ONLY_CONFIG = `cat > pacs.json <<'EOF'
   ]
 }
 EOF
-chmod 600 pacs.json`;
+)`;
 
 function pacsStoreDetails(outputFamilies) {
   const hasSeg = outputFamilies.includes('seg');
@@ -432,6 +432,7 @@ function pacsStoreDetails(outputFamilies) {
     ...(hasSr ? ['1.2.840.10008.5.1.4.1.1.88.33'] : []),
   ];
   const nodePatch = JSON.stringify({
+    profileRevision: 'r2',
     operations: ['search', 'retrieve', 'store'],
     outputFamilies,
     verification: ['query', 'readBack'],
@@ -453,6 +454,7 @@ function pacsStoreDetails(outputFamilies) {
     return {
       summary: 'Optional · send DICOM SEG and SR results back to PACS',
       description: 'Brain extraction can return binary DICOM SEG masks (seg) and coded TID 1500 Measurement Report DICOM SR objects (sr). Enable seg, sr, or both. If your archive accepts Enhanced SR instead of Comprehensive SR, use 1.2.840.10008.5.1.4.1.1.88.22 in acceptedSopClasses.',
+      roleStep: 'Choose one study, assign one 3D **MR image** (leave unrelated series ignored), select **Load from PACS**, then run brain extraction as usual.',
       nodePatch,
       grantCommand,
       sendStep: 'Select **Refresh permissions**, run brain extraction, then select **Review & send SEG to PACS** or **Review & send SR to PACS** under **Output** to review the patient, study, result and destination before confirming.',
@@ -461,6 +463,7 @@ function pacsStoreDetails(outputFamilies) {
   return {
     summary: 'Optional · send derived MR results back to PACS',
     description: 'Easy MP2RAGE can return derived MR T1 maps in milliseconds (derivedMR).',
+    roleStep: 'Choose one study, assign **UNI** plus **SA2RAGE** or **B1 map** (and **INV2** for masking when available; leave unrelated series ignored), select **Load from PACS**, then compute the T1 map as usual.',
     nodePatch,
     grantCommand,
     sendStep: 'Select **Refresh permissions**, compute the T1 map, then select **Review & send to PACS** under **Output** to review the patient, study, series and destination before confirming.',
@@ -522,11 +525,12 @@ function renderPacsGateway({ title, app, installed, section, element, command },
   });
 
   stepHeading('Write pacs.json (read-only by default)');
-  root.append(element('p', 'Inside the extracted folder, save a read-only configuration and restrict its permissions to your account. Replace the DICOMweb URLs and credentials with your archive’s settings (use bearerToken instead of username/password if your archive uses bearer tokens, or omit credentials on a private test archive without authentication):'));
+  root.append(element('p', 'Inside the extracted folder, paste this command unchanged to create a private, read-only pacs.json (mode 0600 from the start). Then open pacs.json in an editor to replace the DICOMweb URLs and credentials so your archive password does not land in shell history (use bearerToken instead of username/password for bearer-token archives, or remove both on a private test archive without authentication):'));
   command(root, 'pacs-config', PACS_READ_ONLY_CONFIG);
-  root.append(element('p', 'This default configuration allows only search and retrieve. The configuration loader requires the stowUrl field even when read-only, so it stays empty (""); nothing can be sent back to PACS unless you enable store below.'));
+  root.append(element('p', 'Read-only access (search and retrieve, with required stowUrl left as "") prevents storing results back to PACS, but the PACS gateway still keeps queries, patient metadata and retrieved images in ./pacs-data while staged. Protect ./pacs-data as clinical storage even when read-only.'));
 
   stepHeading('Start the PACS gateway');
+  root.append(element('p', 'By default the PACS gateway listens over HTTPS on all network interfaces (0.0.0.0:8765). For a test on the same machine, add --listen 127.0.0.1:8765. Passing --allow-origin adds an origin to the built-in Neurodesk origins; for isolated deployments that should only accept the origins you list, also pass --strict-origins.'));
   renderCertificateStart({
     root,
     start,
@@ -570,6 +574,8 @@ function renderPacsGateway({ title, app, installed, section, element, command },
     });
   }
 
+  const store = pacsStoreDetails(gateway.outputFamilies);
+
   stepHeading('Connect and pair from this webapp');
   steps(
     'Open **PACS archive** in the sidebar.',
@@ -577,14 +583,12 @@ function renderPacsGateway({ title, app, installed, section, element, command },
       ? 'Enter the address from step 4 in **Server address**, including https:// and :8765.'
       : `In **Server address**, enter the name in your trusted certificate, such as ${PACS_NAMED_ADDRESS}. With the PACS gateway’s own certificate, enter the address that you opened in step 4; localhost works only on the PACS gateway machine itself.`,
     'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
+    'Copy the **Owner ID** shown in the panel and give it to the PACS gateway operator through an approved channel.',
   );
-  root.append(element('p', 'The tab is now paired, but has no archive permission yet until you grant access in step 6.'));
+  root.append(element('p', 'The owner ID identifies this browser tab’s pairing and gives no archive access by itself until the operator grants access in step 6.'));
 
-  stepHeading('Grant access to one patient, refresh and load');
-  root.append(element('p', 'In a second terminal inside the extracted folder, find the owner ID of your pairing:'));
-  command(root, 'pacs-owner', 'cat ./pacs-data/owners.json');
-  root.append(element('p', 'With a fresh ./pacs-data folder and one pairing, the sole key in owners.json is your OWNER_ID. When owners.json lists several owners (keys are sorted alphabetically without timestamps and old owners stay listed), inspect ./pacs-data/sessions.json instead: it lists only active pairings in pairing order with each pairing’s client_id (owner ID) and last_used timestamp. Never share the token field, and confirm the pairing with the user on a shared PACS gateway.'));
-  root.append(element('p', 'Grant that owner read-only access to one test patient, replacing OWNER_ID, lab-user and PAT001:'));
+  stepHeading('Grant access to matching studies, refresh and load');
+  root.append(element('p', 'In a second terminal inside the extracted folder, the operator grants that owner read-only access to studies with this patient ID (replace OWNER_ID, lab-user and PAT001):'));
   command(root, 'pacs-grant', [
     './neurodesk-compute pacs grant \\',
     '  --data-dir ./pacs-data \\',
@@ -595,23 +599,39 @@ function renderPacsGateway({ title, app, installed, section, element, command },
     '  --patient-id PAT001 \\',
     '  --operations search,retrieve',
   ].join('\n'));
+  root.append(element('p', 'A --patient-id grant covers every study in the configured archive with that exact Patient ID, even from another issuer. Use a Patient ID known to be unique in the archive, or also pass --study-uid STUDY_INSTANCE_UID to restrict the grant to one study. Patient IDs and Study Instance UIDs are sensitive identifiers, including in shell history.'));
   steps(
     'In **PACS archive**, select **Refresh permissions**.',
     'Enter the exact granted patient ID in **Patient ID** and select **Search PACS**.',
-    'Check the series roles, select **Load from PACS**, then process the image as usual.',
+    store.roleStep,
   );
-  root.append(rich('p', 'Reloading the same tab keeps the pairing and its grant: select **Connect** to reconnect. Closing the tab or selecting **Disconnect** ends the pairing; pairing again creates a new owner ID and requires a new pacs grant.'));
+  root.append(rich('p', 'Reloading the same tab keeps its pairing, owner ID and grant: select **Connect** to reconnect. Closing the tab clears the browser’s credential so this tab loses local access, but the PACS gateway keeps the credential and grant (including across restarts, with no idle expiry; an in-flight delivery can continue). Only a successful **Disconnect** revokes the credential on the PACS gateway.'));
+  root.append(element('p', 'To revoke a lost or closed tab (or withdraw an owner’s grants), run on the PACS gateway:'));
+  command(root, 'pacs-revoke', [
+    './neurodesk-compute pacs revoke-owner \\',
+    '  --data-dir ./pacs-data \\',
+    '  --pacs-config ./pacs.json \\',
+    '  --owner OWNER_ID',
+  ].join('\n'));
 
-  const store = pacsStoreDetails(gateway.outputFamilies);
   const storeDetails = disclosure(store.summary);
   storeDetails.append(element('p', 'Sending results writes new DICOM objects into your archive. Qualify the destination archive and clinical viewer before enabling store on a clinical PACS.', { className: 'nd-message warning' }));
   const qualRow = element('p', 'Review the ');
   qualRow.append(externalLink('destination qualification guide', PACS_QUALIFICATION_GUIDE), doc.createTextNode(' before enabling store.'));
   storeDetails.append(qualRow);
   storeDetails.append(element('p', store.description));
-  storeDetails.append(element('p', 'In pacs.json, set cleanup.allowProtectedDeliveryRecords to true, set adapter.stowUrl to your archive’s DICOMweb STOW-RS URL (for example https://pacs.example.org/dicom-web), and update the node fields to:'));
+  storeDetails.append(element('p', 'In pacs.json, set cleanup.allowProtectedDeliveryRecords to true, set adapter.stowUrl to your archive’s DICOMweb STOW-RS URL (for example https://pacs.example.org/dicom-web), bump profileRevision to a new value (such as "r2"), keep destinationIdentity unchanged only if it is the same archive, and update the node fields to:'));
   command(storeDetails, 'pacs-store-config', store.nodePatch);
-  storeDetails.append(element('p', 'Then update the owner grant to allow store and the required output families (pacs.json reloads automatically on grant, or restart the PACS gateway):'));
+  storeDetails.append(element('p', 'Existing grants stay attached to each owner and node across profile changes, so review active grants before enabling store. The running PACS gateway reloads pacs.json on pacs grant or an authenticated permission refresh; an invalid edit leaves the last valid configuration active (check the terminal log). Changing profileRevision pauses any in-flight deliveries until an operator reviews the destination and runs:'));
+  command(storeDetails, 'pacs-authorize-revision', [
+    './neurodesk-compute pacs authorize-revision \\',
+    '  --data-dir ./pacs-data \\',
+    '  --pacs-config ./pacs.json \\',
+    '  --transfer-id TRANSFER_ID \\',
+    '  --operator lab-admin \\',
+    '  --reviewed-destination lab-archive-1',
+  ].join('\n'));
+  storeDetails.append(element('p', 'Then grant store and the required output families for the owner:'));
   command(storeDetails, 'pacs-store-grant', store.grantCommand);
   storeDetails.append(rich('p', store.sendStep));
 
@@ -624,9 +644,9 @@ function renderPacsGateway({ title, app, installed, section, element, command },
   dimse.append(rich('p', '**DICOM limits:** Supported inputs are classic single-frame MR series with uncompressed little-endian pixels (Explicit or Implicit VR Little Endian). Enhanced multiframe MR and compressed transfer syntaxes are not supported; for compressed archives, qualify a decoder at the archive or receiver so it returns uncompressed single-frame instances.'));
 
   const problems = disclosure('If search finds nothing or access is refused',
-    '**Access refused or no PACS nodes shown after pairing:** Confirm the PACS gateway started with --pacs-config ./pacs.json and without --single-owner, that pacs grant used the current tab’s owner ID, --data-dir and --node ID, and select **Refresh permissions**. Remember that closing the tab or disconnecting requires a new grant after pairing again.',
-    '**Browser cannot reach the PACS gateway:** Check TCP port 8765, --allow-origin for this site’s origin, the certificate or fingerprint, and browser local network permission from step 4.',
-    '**Search finds nothing:** Enter the exact granted Patient ID (studies outside the grant scope are filtered out). Check qidoUrl, wadoUrl, archive credentials and reachability in the PACS gateway terminal log.',
+    '**Access refused or no usable PACS nodes shown after pairing:** Confirm the PACS gateway started with --pacs-config ./pacs.json and without --single-owner, that pacs grant used the panel’s Owner ID, --data-dir, --node ID and both search and retrieve, then select **Refresh permissions**. If refresh reports that the pairing is no longer valid, select **Disconnect** and pair again.',
+    '**Browser cannot reach the PACS gateway:** Check TCP port 8765, --listen, --allow-origin (and --strict-origins if set), the certificate or fingerprint, and browser local network permission from step 4.',
+    '**Search finds nothing:** Enter the exact granted Patient ID (case-sensitive; studies outside the grant scope are filtered out). Check qidoUrl, wadoUrl, archive credentials and reachability in the PACS gateway terminal log.',
     '**Load fails on a series:** Confirm the series is classic single-frame MR with uncompressed little-endian pixels and uniformly spaced slices.');
   const docRow = element('p');
   docRow.append(externalLink('PACS gateway documentation', readmePacsUrl));

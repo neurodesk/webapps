@@ -22,6 +22,7 @@ export function validateStandalone(value, registry) {
     }
     validateDownloads(app.downloads, id);
     if (app.commandLine && (!Array.isArray(app.commandLine.notes) || !app.commandLine.links?.every(link => link.label && /^https:\/\//.test(link.url)))) throw new Error(`${id}: commandLine needs notes and https links`);
+    if (app.computeServer && app.pacsGateway) throw new Error(`${id}: cannot declare both computeServer and pacsGateway`);
     if (app.computeServer) validateComputeServer(app.computeServer, id, app.containers);
     if (app.pacsGateway) validatePacsGateway(app.pacsGateway, id);
     // The app's connection panel and catalogue card point at the dialog's server steps.
@@ -115,8 +116,18 @@ function validateServerDownload(file, id, label) {
   const previewPath = `/${id}/downloads/${file.filename}`;
   if (file.preview === true) {
     if (file.url !== previewPath || file.checksumUrl !== `${previewPath}.sha256`) throw new Error(`${id}: preview ${label} download must use its own app path`);
-  } else if (!/^https:\/\/github\.com\/neurodesk\/webapps\/releases\/download\//.test(file.url)) {
-    throw new Error(`${id}: ${label} release must use the verified release catalog`);
+  } else {
+    if (!/^https:\/\/github\.com\/neurodesk\/webapps\/releases\/download\//.test(file.url)) {
+      throw new Error(`${id}: ${label} release must use the verified release catalog`);
+    }
+    if (!/^\d+\.\d+\.\d{8}$/.test(file.version ?? '')) {
+      throw new Error(`${id}: ${label} release requires a MAJOR.MINOR.YYYYMMDD version`);
+    }
+    const expectedFilename = `neurodesk-compute-${file.version}-linux-x64.tar.gz`;
+    const expectedUrl = `https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v${file.version}/${expectedFilename}`;
+    if (file.filename !== expectedFilename || file.url !== expectedUrl || file.checksumUrl !== `${expectedUrl}.sha256`) {
+      throw new Error(`${id}: ${label} release version, filename, url and checksumUrl must match`);
+    }
   }
 }
 
@@ -153,6 +164,11 @@ export function validatePacsGateway(gateway, id) {
     || new Set(gateway.outputFamilies).size !== gateway.outputFamilies.length
   ) {
     throw new Error(`${id}: PACS gateway outputFamilies must list unique values from derivedMR, seg, sr`);
+  }
+  const hasDerivedMr = gateway.outputFamilies.includes('derivedMR');
+  const hasSegOrSr = gateway.outputFamilies.includes('seg') || gateway.outputFamilies.includes('sr');
+  if (hasDerivedMr && hasSegOrSr) {
+    throw new Error(`${id}: PACS gateway outputFamilies cannot mix derivedMR with seg/sr`);
   }
   if (!gateway.download) return;
   validateServerDownload(gateway.download, id, 'PACS gateway');

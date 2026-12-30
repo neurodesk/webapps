@@ -155,11 +155,14 @@ mode. Use a private data directory and keep the configuration readable only
 by the service account. The browser talks to the compute server. Only the
 compute server needs the archive credentials.
 
-1. Enable QIDO-RS, WADO-RS and STOW-RS on the archive. For Orthanc with the
-   DICOMweb plugin, the default service root ends in `/dicom-web`. Save this
-   example as `pacs.json`, substituting the actual URL and credentials.
+1. Enable QIDO-RS and WADO-RS on the archive (STOW-RS is only needed to send
+   results back). For Orthanc with the DICOMweb plugin, the default service
+   root ends in `/dicom-web`. Inside the extracted server folder, create a
+   private, read-only `pacs.json` (mode `0600` from the start), then edit the
+   URLs and credentials in an editor so secrets do not land in shell history.
 
-   ```json
+   ```sh
+   (umask 077 && cat > pacs.json <<'EOF'
    {
      "limits": {
        "ownerBytes": 536870912, "installationBytes": 1073741824,
@@ -169,30 +172,29 @@ compute server needs the archive credentials.
      "audit": { "enabled": true, "retentionDays": 30, "includeProtectedIdentifiers": false },
      "cleanup": {
        "enabled": true, "duplicatePreventionSeconds": 3600,
-       "allowProtectedDeliveryRecords": true
+       "allowProtectedDeliveryRecords": false
      },
      "nodes": [{
        "id": "lab", "profileRevision": "r1", "destinationIdentity": "lab-archive-1",
-       "operations": ["search", "retrieve", "store"],
-       "outputFamilies": ["derivedMR"], "verification": ["query"],
-       "acceptedSopClasses": ["1.2.840.10008.5.1.4.1.1.4"],
-       "acceptedTransferSyntaxes": ["1.2.840.10008.1.2.1", "1.2.840.10008.1.2"],
+       "operations": ["search", "retrieve"],
        "adapter": {
          "type": "dicomweb",
          "qidoUrl": "http://127.0.0.1:8042/dicom-web",
          "wadoUrl": "http://127.0.0.1:8042/dicom-web",
-         "stowUrl": "http://127.0.0.1:8042/dicom-web",
+         "stowUrl": "",
          "username": "REPLACE_ME", "password": "REPLACE_ME"
        }
      }]
    }
+   EOF
+   )
    ```
 
-   For a read-only test node, set `"operations": ["search", "retrieve"]`,
-   set `"allowProtectedDeliveryRecords": false`, omit `outputFamilies`,
-   `verification`, `acceptedSopClasses` and `acceptedTransferSyntaxes`, and keep
-   `"stowUrl": ""` (the configuration loader requires the `stowUrl` key even
-   when `store` is not enabled).
+   The configuration loader requires the `stowUrl` key even when read-only, so
+   leave it as `""`. Read-only access prevents storing results back to the
+   archive, but the gateway still stores queries, patient metadata and retrieved
+   images in the data directory while staged; protect the data directory as
+   clinical storage even when read-only.
 
    For DIMSE, instead run a **dedicated, disposable Orthanc receiver**.
    The gateway purges unsolicited instances from it. Never point this adapter
@@ -215,56 +217,99 @@ compute server needs the archive credentials.
    REST access including deletion of queries, jobs and instances. Keep its
    REST port private. A timeout or crash can leave jobs on the receiver.
 
-2. Start the server in an interactive terminal. This loopback smoke test
-   uses a simulated compute runner. Archive operations still reach the PACS.
+2. Start the server in an interactive terminal. By default `serve` listens over
+   HTTPS on `0.0.0.0:8765`; pass `--listen 127.0.0.1:8765` (or another loopback
+   port) for a same-machine test, and add `--strict-origins` with explicit
+   `--allow-origin` flags for isolated deployments. This loopback smoke test
+   uses a simulated compute runner; archive operations still reach the PACS.
 
    ```sh
-   chmod 600 pacs.json
-   neurodesk-compute serve --runner simulate --listen 127.0.0.1:18765 \
+   ./neurodesk-compute serve --runner simulate --listen 127.0.0.1:18765 \
      --insecure-http --data-dir ./lab-data --pacs-config ./pacs.json
    ```
 
-   With PACS enabled, redirected output omits the pairing code. Pair once
-   from the PACS panel in the hosted Easy-MP2RAGE or Brain Extraction app.
-   Both apps are separate from the compute server archive. Enter
-   `http://127.0.0.1:18765` as the server address on the same machine.
-   In a fresh test directory with one pairing, the sole
-   key in `lab-data/owners.json` identifies that owner. When `owners.json`
-   lists several owners (it keeps disconnected owners sorted alphabetically
-   without timestamps), inspect `lab-data/sessions.json` to see only active
-   pairings in pairing order with each pairing's `client_id` (owner ID) and
-   `last_used` timestamp; never share its `token` field. Reloading the same
-   tab keeps the pairing and its grant, while closing the tab or disconnecting
-   ends the pairing so pairing again mints a new owner ID and needs a new
-   `pacs grant`. On a shared service, verify the paired client identity with
-   the user before issuing a grant.
+   With PACS enabled, redirected output omits the pairing code (read it from
+   `./lab-data/token` instead). Pair once from the **PACS archive** panel in
+   the hosted Easy MP2RAGE or Brain extraction app (both apps are separate from
+   the compute server archive). Enter `http://127.0.0.1:18765` as the server
+   address on the same machine, then copy the non-secret **Owner ID** shown in
+   the panel and pass it to the operator through an approved channel. The owner
+   ID identifies that tab's pairing and gives no access by itself.
 
-3. In a second terminal, grant that owner access to one test patient. Replace
-   the owner, operator identity and synthetic patient ID as appropriate.
+3. In a second terminal inside the extracted folder, grant that owner read-only
+   access to studies matching the test patient ID. Replace the owner, operator
+   identity and synthetic patient ID as appropriate.
 
    ```sh
-   neurodesk-compute pacs grant --data-dir ./lab-data --pacs-config ./pacs.json \
+   ./neurodesk-compute pacs grant --data-dir ./lab-data --pacs-config ./pacs.json \
+     --owner OWNER_ID --principal lab-user --node lab --patient-id PAT001 \
+     --operations search,retrieve
+   ```
+
+   `--patient-id` matches every study in the configured archive with that exact
+   Patient ID, even from another issuer; use a Patient ID known to be unique in
+   the archive or also pass `--study-uid STUDY_INSTANCE_UID`. Patient IDs and
+   Study Instance UIDs are sensitive identifiers, including in shell history.
+
+4. Click **Refresh permissions** in the PACS panel, search by the exact patient
+   ID, choose one study, assign the series roles (Brain extraction: one 3D
+   MR image; Easy MP2RAGE: UNI plus SA2RAGE or B1 map, with INV2 for masking),
+   and load. The apps require classic single-frame MR with uncompressed
+   little-endian pixels. For compressed source images, qualify a decoder at the
+   archive or receiver and check that it actually returns uncompressed
+   instances. Enhanced multiframe input is unsupported.
+
+   Reloading the same tab keeps its pairing, owner ID and grant (`Connect`
+   reconnects). Closing the tab clears the browser's credential so the tab
+   loses local access, **but the server keeps the credential and grant**
+   (pairing mode has no idle expiry, survives restarts, and an in-flight
+   delivery can continue). Only a successful **Disconnect** revokes the
+   credential on the server. To revoke a lost or closed tab (or withdraw an
+   owner's grants), run:
+
+   ```sh
+   ./neurodesk-compute pacs revoke-owner --data-dir ./lab-data \
+     --pacs-config ./pacs.json --owner OWNER_ID
+   ```
+
+### Optional: send results back to PACS
+
+Review the [transfer protocol](../../docs/architecture/pacs-transfer-protocol.md)
+and [destination qualification](../../docs/architecture/pacs-destination-qualification.md)
+before enabling writes or changing a destination's identity or revision.
+
+1. In `pacs.json`, set `"allowProtectedDeliveryRecords": true`, set
+   `"stowUrl"` to the archive's DICOMweb STOW-RS URL, bump `"profileRevision"`
+   to a new value (for example `"r2"`), keep `"destinationIdentity"` unchanged
+   only for the same archive, and add `"store"`, `"outputFamilies"`,
+   `"verification": ["query", "readBack"]`, `"acceptedSopClasses"` and
+   `"acceptedTransferSyntaxes": ["1.2.840.10008.1.2.1", "1.2.840.10008.1.2"]`:
+   - Easy MP2RAGE: `"outputFamilies": ["derivedMR"]`, SOP class
+     `1.2.840.10008.5.1.4.1.1.4`.
+   - Brain extraction: `"outputFamilies": ["seg", "sr"]`, SOP classes
+     `1.2.840.10008.5.1.4.1.1.66.4` (SEG) and `1.2.840.10008.5.1.4.1.1.88.33`
+     (Comprehensive SR, or `1.2.840.10008.5.1.4.1.1.88.22` for Enhanced SR).
+
+   Existing owner grants stay attached to the owner and node across profile
+   changes — review active grants before enabling `store`. The running server
+   reloads `pacs.json` on `pacs grant` or an authenticated permission refresh;
+   an invalid edit leaves the last valid configuration active. Changing
+   `profileRevision` pauses in-flight deliveries until an operator reviews the
+   destination and runs `./neurodesk-compute pacs authorize-revision`.
+
+2. Grant `store` and the matching output families (for example `derivedMR` for
+   Easy MP2RAGE or `seg,sr` for Brain extraction):
+
+   ```sh
+   ./neurodesk-compute pacs grant --data-dir ./lab-data --pacs-config ./pacs.json \
      --owner OWNER_ID --principal lab-user --node lab --patient-id PAT001 \
      --operations search,retrieve,store --output-families derivedMR
    ```
 
-4. Click **Refresh permissions** in the PACS panel, search by the exact patient ID
-   and select a series. Easy-MP2RAGE can send derived MR (`"outputFamilies": ["derivedMR"]`,
-   SOP class `1.2.840.10008.5.1.4.1.1.4`). Brain Extraction requires a separately
-   qualified SEG/SR profile (`"outputFamilies": ["seg", "sr"]`, SOP classes
-   `1.2.840.10008.5.1.4.1.1.66.4` for SEG and `1.2.840.10008.5.1.4.1.1.88.33`
-   for Comprehensive SR or `1.2.840.10008.5.1.4.1.1.88.22` for Enhanced SR).
-   The apps require classic single-frame MR with uncompressed little-endian
-   pixels. For compressed source images, qualify a decoder at the archive or
-   receiver and check that it actually returns uncompressed instances.
-   Enhanced multiframe input is unsupported.
-
 Use trusted HTTPS and explicit allowed origins for deployment. Protect the
 data directory and receiver as clinical storage. After a storage error,
 restore writable storage before retrying. Reconcile unknown receipts before
-resending. Review the [transfer protocol](../../docs/architecture/pacs-transfer-protocol.md)
-and [destination qualification](../../docs/architecture/pacs-destination-qualification.md)
-before enabling writes or changing a destination's identity or revision.
+resending.
 
 ## GPU requirements
 

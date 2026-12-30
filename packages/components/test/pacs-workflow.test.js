@@ -3111,17 +3111,28 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
   document.body.append(standaloneTrigger);
 
   let mode = 'offline';
+  let grantedOps = ['search', 'retrieve'];
+  const logs = [];
   const createClient = options => ({
     baseUrl: options.baseUrl,
     token: options.token || '',
+    clientId: options.clientId || '',
     async pair(code) {
       if (mode === 'offline') throw new TypeError('Failed to fetch');
       this.token = `tok-${code || 'ok'}`;
-      return { token: this.token, clientId: 'owner-1' };
+      this.clientId = 'owner-abc123def456';
+      return { token: this.token, clientId: this.clientId };
     },
     async disconnect() {},
     async info() {
       if (mode === 'offline') throw new TypeError('Failed to fetch');
+      if (mode === 'refresh-timeout') throw new Error('Request timed out');
+      if (mode === 'revoked-200') return { service: 'neurodesk-compute', version: '0.8.20261229', protocol: 1, auth: 'pairing' };
+      if (mode === 'revoked-401') {
+        const err = new Error('invalid or revoked client token');
+        err.status = 401;
+        throw err;
+      }
       if (mode === 'single') return { service: 'neurodesk-compute', ownership: 'single', tools: [] };
       if (mode === 'ungranted') return { service: 'neurodesk-compute', ownership: 'pairing', tools: [] };
       return {
@@ -3130,7 +3141,7 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
         tools: [],
         dicom: {
           version: 1,
-          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve'], outputFamilies: [], verification: [] }],
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: grantedOps, outputFamilies: [], verification: [] }],
         },
       };
     },
@@ -3140,16 +3151,33 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
     id: 'setupBtnPanel',
     storageKey: 'test.pacs.setup',
     createClient,
+    onLog: line => logs.push(line),
   }, document);
   document.body.append(panel);
 
   const setupBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Set up PACS gateway');
+  const ownerCode = panel.querySelector('code[id$="-owner-id"]');
+  const ownerField = ownerCode.closest('.nd-field');
   assert.ok(setupBtn, 'PACS panel renders Set up PACS gateway button');
   assert.equal(setupBtn.classList.contains('nd-btn-primary'), false);
   assert.equal(setupBtn.hidden, false, 'visible before pairing');
+  assert.equal(ownerField.hidden, true, 'owner ID hidden before pairing');
   assert.ok(panel.connection.message.textContent.length <= 90, panel.connection.message.textContent);
 
-  // Clicking opens the Standalone dialog and keeps focus on the trigger button.
+  // Clicking dispatches nd-open-standalone targeting #standalone-pacs, falling back to clicking the shell control.
+  panel.connection.addressInput.focus();
+  let customDetail = null;
+  const onStandalone = (event) => {
+    customDetail = event.detail;
+    event.preventDefault();
+  };
+  document.addEventListener('nd-open-standalone', onStandalone);
+  setupBtn.click();
+  assert.deepEqual(customDetail, { section: 'standalone-pacs', trigger: setupBtn });
+  assert.equal(opened, 0, 'shell control fallback does not run when nd-open-standalone is handled');
+  assert.equal(document.activeElement, setupBtn);
+  document.removeEventListener('nd-open-standalone', onStandalone);
+
   panel.connection.addressInput.focus();
   setupBtn.click();
   assert.equal(opened, 1);
@@ -3163,36 +3191,91 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
   assert.doesNotMatch(panel.connection.message.textContent, /Download and set up compute server/);
   assert.equal(setupBtn.hidden, false);
 
-  // Paired in single-owner mode: button stays visible and message says pairing mode is needed.
+  // Paired in single-owner mode: button stays visible, owner ID stays hidden, message says pairing mode is needed.
   mode = 'single';
   await panel.connection.connect();
   assert.equal(panel.archiveEnabled, false);
   assert.equal(setupBtn.hidden, false, 'stays visible in single-owner mode');
+  assert.equal(ownerField.hidden, true, 'no owner ID in single-owner mode');
   const note = panel.querySelector(':scope > p.nd-message');
   assert.equal(note.hidden, false);
   assert.match(note.textContent, /pairing mode/i);
   assert.ok(note.textContent.length <= 90, note.textContent);
 
-  // Paired in pairing mode WITHOUT a grant yet: button MUST stay visible for the grant step.
+  // Paired in pairing mode WITHOUT a grant yet: shows non-secret owner ID and keeps setup button visible.
   await panel.connection.disconnect();
   mode = 'ungranted';
   panel.connection.token = 'code';
   await panel.connection.connect();
   assert.equal(panel.archiveEnabled, false);
   assert.equal(setupBtn.hidden, false, 'stays visible after pairing before grant');
+  assert.equal(ownerField.hidden, false, 'shows non-secret owner ID after pairing');
+  assert.equal(ownerCode.textContent, 'owner-abc123def456');
+  assert.equal(panel.ownerId, 'owner-abc123def456');
+  assert.equal(logs.some(line => line.includes('owner-abc123def456')), false, 'owner ID is not written to logs');
   assert.equal(note.hidden, false);
   assert.match(note.textContent, /No archive permission yet.*Grant access/i);
   assert.ok(note.textContent.length <= 90, note.textContent);
 
-  // After grant + Refresh permissions: archive is usable and setup button hides.
-  mode = 'granted';
+  // Failed Refresh permissions MUST preserve its error instead of being overwritten by "No archive permission yet".
+  mode = 'refresh-timeout';
+  await panel.refreshCapabilities();
+  assert.equal(note.hidden, false);
+  assert.equal(note.className, 'nd-message error');
+  assert.match(note.textContent, /Could not refresh permissions: Request timed out/);
+  assert.doesNotMatch(note.textContent, /No archive permission yet/);
+
+  // Partial grants (store-only, search-only, retrieve-only) MUST keep Set up PACS gateway visible.
+  for (const ops of [['store'], ['search'], ['retrieve']]) {
+    mode = 'granted';
+    grantedOps = ops;
+    await panel.refreshCapabilities();
+    assert.equal(setupBtn.hidden, false, `stays visible for partial grant (${ops.join(',')})`);
+    assert.equal(note.hidden, false);
+    assert.equal(note.className, 'nd-message info');
+    assert.match(note.textContent, /Grant both search and retrieve/i);
+    assert.ok(note.textContent.length <= 90, note.textContent);
+  }
+
+  // Once a node offers BOTH search and retrieve, setup hides and note clears.
+  grantedOps = ['search', 'retrieve'];
   await panel.refreshCapabilities();
   assert.equal(panel.archiveEnabled, true);
-  assert.equal(setupBtn.hidden, true, 'hides once archive access is granted');
+  assert.equal(setupBtn.hidden, true, 'hides once a node offers both search and retrieve');
   assert.equal(note.hidden, true);
 
-  // Disconnecting restores the setup button.
-  await panel.connection.disconnect();
-  assert.equal(setupBtn.hidden, false, 'visible again after disconnect');
+  // Simulated reload in the same tab (new panel sharing sessionStorage) reconnects and keeps owner ID visible.
+  panel.remove();
+  const reloaded = createPacsPanel({
+    id: 'setupBtnPanelReload',
+    storageKey: 'test.pacs.setup',
+    createClient,
+  }, document);
+  document.body.append(reloaded);
+  await reloaded.connection.connect();
+  assert.equal(reloaded.ownerId, 'owner-abc123def456', 'owner ID survives reload + reconnect in same tab');
+  assert.equal(reloaded.querySelector('code[id$="-owner-id"]').textContent, 'owner-abc123def456');
+
+  // Invalidated session on refresh (200 without tools array, or 401) is distinguished from missing grant.
+  const reloadNote = reloaded.querySelector(':scope > p.nd-message');
+  const reloadSetup = [...reloaded.querySelectorAll('button')].find(b => b.textContent === 'Set up PACS gateway');
+  mode = 'revoked-200';
+  await reloaded.refreshCapabilities();
+  assert.equal(reloadNote.hidden, false);
+  assert.equal(reloadNote.className, 'nd-message error');
+  assert.match(reloadNote.textContent, /pairing is no longer valid/i);
+  assert.doesNotMatch(reloadNote.textContent, /No archive permission yet/);
+  assert.equal(reloadSetup.hidden, false);
+  assert.equal(reloaded.querySelector('code[id$="-owner-id"]').closest('.nd-field').hidden, true);
+
+  mode = 'revoked-401';
+  await reloaded.refreshCapabilities();
+  assert.equal(reloadNote.className, 'nd-message error');
+  assert.match(reloadNote.textContent, /pairing is no longer valid/i);
+
+  // Disconnecting restores idle state and hides owner ID.
+  await reloaded.connection.disconnect();
+  assert.equal(reloadSetup.hidden, false, 'visible again after disconnect');
+  assert.equal(reloadNote.hidden, true);
   window.close();
 });

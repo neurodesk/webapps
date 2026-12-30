@@ -1,7 +1,7 @@
 import { defineElement, upgradeProperties } from './define.js';
 import { createComputeConnection } from './compute-connection.js';
 import { hasDicomCapability } from '../compute/client.js';
-import { createInfoDialog } from '../ui/renderInfoDialog.js';
+import { createInfoDialog, renderCommand } from '../ui/renderInfoDialog.js';
 import { buildSourceContext } from '../pacs/source-context.js';
 import { computeResultDigest, serializeDerivedMrSeries } from '../pacs/derived-mr-exporter.js';
 import { SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE } from '../pacs/dicom-io.js';
@@ -46,6 +46,8 @@ export function definePacsPanel(view = globalThis.window) {
     static observedAttributes = ['disabled'];
 
     #connection;
+    #ownerField;
+    #ownerCode;
     #capabilityNote;
     #refreshPermsBtn;
     #setupBtn;
@@ -68,6 +70,8 @@ export function definePacsPanel(view = globalThis.window) {
 
     #client = null;
     #info = null;
+    #ownerId = '';
+    #refreshError = null;
     #lastSearch = null;
     #roleSelections = new Map(); // seriesId -> roleId
     #activeRetrieval = null; // { retrievalId, transferId, sourceContext }
@@ -161,8 +165,21 @@ export function definePacsPanel(view = globalThis.window) {
       return this.#info;
     }
 
+    get ownerId() {
+      return this.#ownerId;
+    }
+
     get archiveEnabled() {
       return Boolean(this.#client && hasDicomCapability(this.#info));
+    }
+
+    #hasUsableArchiveNode() {
+      if (!this.archiveEnabled) return false;
+      return this.#info.dicom.nodes.some(
+        node => Array.isArray(node.operations)
+          && node.operations.includes('search')
+          && node.operations.includes('retrieve'),
+      );
     }
 
     get activeRetrieval() {
@@ -204,6 +221,7 @@ export function definePacsPanel(view = globalThis.window) {
       this.#abortController = null;
       this.#busy = false;
       this.#deliveryInFlight = false;
+      this.#refreshError = null;
       this.#reviewDialog?.close?.();
       this.#activeRetrieval = null;
       this.#activeDelivery = null;
@@ -1627,18 +1645,22 @@ export function definePacsPanel(view = globalThis.window) {
     }
 
     #onConnectionChange = event => {
-      const { client, info } = event.detail || {};
+      const { client, info, ownerId } = event.detail || {};
       this.#sessionGen += 1;
       this.#abortController?.abort();
       this.#abortController = null;
       this.#busy = false;
       this.#deliveryInFlight = false;
+      this.#refreshError = null;
       this.#reviewDialog?.close?.();
       this.#onCancelHandler?.(null);
       this.#onProgress?.(0);
       this.#onBusyChange?.(false);
       this.#client = client || null;
       this.#info = info || null;
+      this.#ownerId = client && info?.ownership === 'pairing' && typeof ownerId === 'string' && ownerId !== 'single-owner'
+        ? ownerId
+        : '';
       this.#lastSearch = null;
       this.#roleSelections.clear();
       this.#resultsBody?.replaceChildren();
@@ -1676,10 +1698,23 @@ export function definePacsPanel(view = globalThis.window) {
       const gen = this.#sessionGen;
       const client = this.#client;
       const controller = new AbortController();
+      this.#refreshError = null;
       this.#setBusy(true, controller);
       try {
         const nextInfo = await client.info({ signal: controller.signal });
         if (gen !== this.#sessionGen || controller.signal.aborted) return false;
+        if (!Array.isArray(nextInfo?.tools)) {
+          this.#info = nextInfo;
+          this.#ownerId = '';
+          this.#refreshError = 'This pairing is no longer valid. Disconnect and pair again.';
+          this.#populateNodes();
+          this.#onCapabilityChange?.({
+            enabled: this.archiveEnabled,
+            client: this.#client,
+            info: this.#info,
+          });
+          return false;
+        }
         this.#info = nextInfo;
         this.#populateNodes();
         this.#onCapabilityChange?.({
@@ -1690,9 +1725,9 @@ export function definePacsPanel(view = globalThis.window) {
         return this.archiveEnabled;
       } catch (error) {
         if (gen === this.#sessionGen) {
-          this.#capabilityNote.hidden = false;
-          this.#capabilityNote.className = 'nd-message error';
-          this.#capabilityNote.textContent = error.message;
+          this.#refreshError = error?.status === 401
+            ? 'This pairing is no longer valid. Disconnect and pair again.'
+            : `Could not refresh permissions: ${error?.message || 'request failed'}`;
         }
         return false;
       } finally {
@@ -1706,23 +1741,39 @@ export function definePacsPanel(view = globalThis.window) {
     #sync() {
       if (!this.#workspace) return;
       const enabled = this.archiveEnabled;
+      const usable = this.#hasUsableArchiveNode();
       const connected = Boolean(this.#client);
+      const showOwner = Boolean(connected && this.#ownerId && this.#info?.ownership === 'pairing');
+      if (this.#ownerField) {
+        this.#ownerField.hidden = !showOwner;
+        if (showOwner) this.#ownerCode.textContent = this.#ownerId;
+      }
       this.#workspace.hidden = !enabled;
       this.#refreshPermsBtn.hidden = !connected;
       this.#refreshPermsBtn.disabled = this.disabled || this.#busy;
-      this.#setupBtn.hidden = enabled;
+      this.#setupBtn.hidden = usable;
       this.#setupBtn.disabled = this.disabled;
       if (!connected) {
+        this.#refreshError = null;
         this.#capabilityNote.hidden = true;
         delete this.#capabilityNote.dataset.kind;
-      } else if (!enabled) {
+      } else if (this.#refreshError) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.dataset.kind = 'error';
+        this.#capabilityNote.className = 'nd-message error';
+        this.#capabilityNote.textContent = this.#refreshError;
+      } else if (!usable) {
         this.#capabilityNote.hidden = false;
         this.#capabilityNote.dataset.kind = 'disabled';
         this.#capabilityNote.className = 'nd-message info';
-        this.#capabilityNote.textContent = this.#info?.ownership && this.#info.ownership !== 'pairing'
-          ? 'Archive access needs pairing mode, not single-owner mode.'
-          : 'No archive permission yet. Grant access for this pairing, then refresh.';
-      } else if (this.#capabilityNote.dataset.kind === 'disabled') {
+        if (this.#info?.ownership && this.#info.ownership !== 'pairing') {
+          this.#capabilityNote.textContent = 'Archive access needs pairing mode, not single-owner mode.';
+        } else if (enabled) {
+          this.#capabilityNote.textContent = 'Grant both search and retrieve on a PACS node, then refresh.';
+        } else {
+          this.#capabilityNote.textContent = 'No archive permission yet. Grant access for this pairing, then refresh.';
+        }
+      } else if (this.#capabilityNote.dataset.kind === 'disabled' || this.#capabilityNote.dataset.kind === 'error') {
         this.#capabilityNote.hidden = true;
         delete this.#capabilityNote.dataset.kind;
       }
@@ -1778,6 +1829,19 @@ export function definePacsPanel(view = globalThis.window) {
       }, doc);
       this.#connection.addEventListener('nd-compute-change', this.#onConnectionChange);
 
+      this.#ownerField = doc.createElement('div');
+      this.#ownerField.className = 'nd-field';
+      this.#ownerField.hidden = true;
+      const ownerLabel = doc.createElement('span');
+      ownerLabel.className = 'nd-label';
+      ownerLabel.textContent = 'Owner ID';
+      const ownerCmd = renderCommand({ id: `${prefix}-owner-id`, command: '', label: 'owner ID' }, doc);
+      this.#ownerCode = ownerCmd.code;
+      const ownerHint = doc.createElement('p');
+      ownerHint.className = 'nd-hint';
+      ownerHint.textContent = 'Share this non-secret ID with the operator to grant or revoke access.';
+      this.#ownerField.append(ownerLabel, ownerCmd.root, ownerHint);
+
       this.#capabilityNote = doc.createElement('p');
       this.#capabilityNote.className = 'nd-message info';
       this.#capabilityNote.hidden = true;
@@ -1795,10 +1859,17 @@ export function definePacsPanel(view = globalThis.window) {
       this.#setupBtn.textContent = PACS_SETUP;
       this.#setupBtn.addEventListener('click', () => {
         this.#setupBtn.focus({ preventScroll: true });
-        this.ownerDocument.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
+        const unhandled = this.ownerDocument.dispatchEvent(new window.CustomEvent('nd-open-standalone', {
+          cancelable: true,
+          detail: { section: 'standalone-pacs', trigger: this.#setupBtn },
+        }));
+        if (unhandled) {
+          this.ownerDocument.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
+        }
       });
 
       this.#workspace = doc.createElement('div');
+      this.#workspace.className = 'nd-pacs-workspace';
       this.#workspace.hidden = true;
 
       const makeField = (label, el) => {
@@ -1916,7 +1987,7 @@ export function definePacsPanel(view = globalThis.window) {
         deliveryActions,
       );
 
-      this.append(this.#connection, this.#capabilityNote, this.#refreshPermsBtn, this.#setupBtn, this.#workspace);
+      this.append(this.#connection, this.#ownerField, this.#capabilityNote, this.#refreshPermsBtn, this.#setupBtn, this.#workspace);
     }
   }, view);
 }

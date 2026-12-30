@@ -55,6 +55,7 @@ export function defineComputeConnection(view = globalThis.window) {
     #setupSteps = '';
     #client = null;
     #info = null;
+    #ownerId = '';
     #state = 'idle';
     #controller = null;
     #detectController = null;
@@ -133,6 +134,10 @@ export function defineComputeConnection(view = globalThis.window) {
 
     get info() {
       return this.#info;
+    }
+
+    get ownerId() {
+      return this.#state === 'connected' || this.#state === 'simulated' ? this.#ownerId : '';
     }
 
     get address() {
@@ -236,11 +241,17 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#set('connecting', `Connecting to ${new URL(baseUrl).host}…`);
       const pairingCode = this.#token.value.trim();
       const savedToken = this.#session(baseUrl);
-      const client = this.#createClient({ baseUrl, token: savedToken, fetch: this.#fetch || undefined });
+      const savedOwner = savedToken ? this.#sessionOwner(baseUrl) : '';
+      const client = this.#createClient({ baseUrl, token: savedToken, clientId: savedOwner, fetch: this.#fetch || undefined });
       try {
+        let ownerId = savedOwner;
         if (!savedToken) {
-          await client.pair(pairingCode, { signal: controller.signal });
+          const paired = await client.pair(pairingCode, { signal: controller.signal });
+          ownerId = typeof paired?.clientId === 'string'
+            ? paired.clientId
+            : (typeof client.clientId === 'string' ? client.clientId : '');
           this.#session(baseUrl, client.token);
+          this.#sessionOwner(baseUrl, ownerId);
           this.#token.value = '';
         }
         const info = await client.info({ signal: controller.signal });
@@ -248,13 +259,16 @@ export function defineComputeConnection(view = globalThis.window) {
         if (info?.service !== 'neurodesk-compute') throw new Error(`${baseUrl} is not a Neurodesk compute server`);
         if (!Array.isArray(info.tools)) {
           this.#session(baseUrl, '');
+          this.#sessionOwner(baseUrl, '');
           this.#set('error', this.#pairingProblem(pairingCode, savedToken));
           return null;
         }
         this.#token.value = '';
         this.#session(baseUrl, client.token);
+        if (ownerId) this.#sessionOwner(baseUrl, ownerId);
         this.#client = client;
         this.#info = info;
+        this.#ownerId = info.ownership === 'pairing' ? ownerId : '';
         this.#persist();
         this.#set(this.#jobs && info.simulated ? 'simulated' : 'connected', this.#describe(info));
         return client;
@@ -262,6 +276,7 @@ export function defineComputeConnection(view = globalThis.window) {
         if (controller.signal.aborted) return null;
         if (error.status === 401) {
           this.#session(baseUrl, '');
+          this.#sessionOwner(baseUrl, '');
           this.#set('error', this.#pairingProblem(pairingCode, savedToken));
           return null;
         }
@@ -281,11 +296,15 @@ export function defineComputeConnection(view = globalThis.window) {
       this.#cancelDetect();
       this.#controller?.abort();
       const client = this.#client;
-      if (client) this.#session(client.baseUrl, '');
+      if (client) {
+        this.#session(client.baseUrl, '');
+        this.#sessionOwner(client.baseUrl, '');
+      }
       this.#token.value = '';
       this.#persist();
       this.#client = null;
       this.#info = null;
+      this.#ownerId = '';
       this.#set('idle', this.#idleMessage());
       try {
         await client?.disconnect();
@@ -404,6 +423,18 @@ export function defineComputeConnection(view = globalThis.window) {
       }
     }
 
+    #sessionOwner(baseUrl, ownerId) {
+      try {
+        const storage = this.ownerDocument.defaultView.sessionStorage;
+        const key = `${this.getAttribute('storage-key') || 'nd-compute-connection'}.owner.${baseUrl}`;
+        if (ownerId === '') storage.removeItem(key);
+        else if (ownerId !== undefined) storage.setItem(key, ownerId);
+        return storage.getItem(key) || '';
+      } catch {
+        return '';
+      }
+    }
+
     #persist() {
       const storage = this.#storage();
       if (!storage) return;
@@ -434,7 +465,7 @@ export function defineComputeConnection(view = globalThis.window) {
       this.dispatchEvent(new window.CustomEvent('nd-compute-change', {
         bubbles: true,
         composed: true,
-        detail: { state, client: this.client, info: this.#info },
+        detail: { state, client: this.client, info: this.#info, ownerId: this.ownerId },
       }));
     }
 

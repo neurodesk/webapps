@@ -87,11 +87,12 @@ async function verifyApp(browser, app, { base, catalog, suiteReleases }) {
     if (computeServer) {
       assert.equal(sections[0], expectedComputeServerHeading(computeServer));
       await expect(dialog.locator('#standalone-compute')).toBeVisible();
-    } else if (pacsGateway) {
-      assert.equal(sections[0], 'PACS archive');
-      await expect(dialog.locator('#standalone-pacs')).toBeVisible();
     } else if (catalog.apps[app.id].containers.length) {
       assert.equal(sections[0], 'Neurodesk containers');
+    }
+    if (pacsGateway) {
+      assert.equal(sections.at(-1), 'PACS archive');
+      await expect(dialog.locator('#standalone-pacs')).toBeVisible();
     }
     const appScanners = catalog.apps[app.id].scanners;
     const scanner = dialog.locator('section[aria-labelledby="standalone-scanners"]');
