@@ -4298,42 +4298,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.9.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261225/sdc-0.9.20261225-linux-x64.tar.gz",
-          "sha256": "d8146d078ec7ea9e0fe9b3f5c8e2faff97ac6427e79d156bd49399e097a72651",
-          "bytes": 169683894,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261225/sdc-0.9.20261225-linux-x64.tar.gz.validation.txt",
+          "version": "0.9.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261230/sdc-0.9.20261230-linux-x64.tar.gz",
+          "sha256": "d27fb309baa1fc35d785ffdc786c722574eae99accf96b9e40c8a31c59925ff4",
+          "bytes": 173037903,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261230/sdc-0.9.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf sdc-0.9.20261225-linux-x64.tar.gz\n./sdc-0.9.20261225-linux-x64/sdc sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz",
+          "command": "tar -xzf sdc-0.9.20261230-linux-x64.tar.gz\n./sdc-0.9.20261230-linux-x64/sdc sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz",
           "scanner": {
             "displayName": "SDC (PyHySCO)",
-            "descriptorSha256": "6e83b1dd671adf0f0a83d362bdac15bcf51e0f7ad8c6027f145b4ae7cc80569d"
+            "descriptorSha256": "432646738fd722d213b9af8b0ac67b32c6d69964f231997ecb2cd0ffe194cbe2"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.9.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261225/sdc-0.9.20261225-macos-arm64.pkg",
-          "sha256": "c7178d5703563599f938e9555e6bbf1699233c4a21a7555d51d0da16825faab6",
-          "bytes": 171940991,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261225/sdc-0.9.20261225-macos-arm64.pkg.validation.txt",
+          "version": "0.9.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261230/sdc-0.9.20261230-macos-arm64.pkg",
+          "sha256": "592500a093c5e324a04d384c2172d19ac194dda1b3a999b5202393adecfc94af",
+          "bytes": 175301910,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261230/sdc-0.9.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg sdc-0.9.20261225-macos-arm64.pkg -target /\nsdc self-check\nsdc sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz"
+          "command": "sudo installer -pkg sdc-0.9.20261230-macos-arm64.pkg -target /\nsdc self-check\nsdc sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.9.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261225/sdc-0.9.20261225-windows-x64.zip",
-          "sha256": "2ca16f141de0b525fd9757fbfd14be4aceb1e45f698ca013007ce384a3edfd5d",
-          "bytes": 174253492,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261225/sdc-0.9.20261225-windows-x64.zip.validation.txt",
+          "version": "0.9.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261230/sdc-0.9.20261230-windows-x64.zip",
+          "sha256": "e0418dd3ff728486aeacdc6d16201f75d23926073e5a897aaa5b9bfeeb313050",
+          "bytes": 177628168,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/sdc-v0.9.20261230/sdc-0.9.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\sdc-0.9.20261225-windows-x64.zip -DestinationPath .\n.\\sdc-0.9.20261225-windows-x64\\sdc.exe sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz",
+          "command": "Expand-Archive -Path .\\sdc-0.9.20261230-windows-x64.zip -DestinationPath .\n.\\sdc-0.9.20261230-windows-x64\\sdc.exe sub-01_dir-AP_dwi.nii.gz results --t1w sub-01_T1w.nii.gz",
           "scanner": {
             "displayName": "SDC (PyHySCO)",
-            "descriptorSha256": "9e16be7622205ce818d492bf5c609a1e62bc4aa565f6771b313e83534ec66162"
+            "descriptorSha256": "c56db059ca644648f06f7b79c9ce9769c4023be244652d9b3de7ded4b2f90cd5"
           }
         }
       ],
