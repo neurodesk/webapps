@@ -4334,39 +4334,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.3.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-linux-x64.tar.gz",
-          "sha256": "363b707b8fe31197db758ab40782fe8813ec4b60de1a332adde57bcda533537a",
-          "bytes": 59603502,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dwicorrect-0.3.20261222-linux-x64.tar.gz\n./dwicorrect-0.3.20261222-linux-x64/dwicorrect sub-01_dwi.nii.gz results --threads 4",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261230/dwicorrect-0.3.20261230-linux-x64.tar.gz",
+          "sha256": "de4d89f47b80fa17fbd75382f289873ed3fafe129e46092b45b0cb49f97c165b",
+          "bytes": 59633865,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261230/dwicorrect-0.3.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dwicorrect-0.3.20261230-linux-x64.tar.gz\n./dwicorrect-0.3.20261230-linux-x64/dwicorrect sub-01_dwi.nii.gz results --threads 4",
           "scanner": {
             "displayName": "DWI Correct",
-            "descriptorSha256": "0ce0211ff0cf29b7b85037e7103b8a5c829a2d5d5c55461a373cac4de696118f"
+            "descriptorSha256": "e13cff77f94ac76558f032b20de00d0e6f9299498476c16aa05d53fe2068397d"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.3.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-macos-arm64.pkg",
-          "sha256": "b0ed55716eef6a0c99871d879fd768e49cb1b1446a2f729d40dbb6bdbc73b010",
-          "bytes": 53300652,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg dwicorrect-0.3.20261222-macos-arm64.pkg -target /\ndwicorrect self-check\ndwicorrect sub-01_dwi.nii.gz results --threads 4"
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261230/dwicorrect-0.3.20261230-macos-arm64.pkg",
+          "sha256": "c27a573a8a279a48d64fda9dd346dc25d1667ca8382b78de4fd40f0307e3596a",
+          "bytes": 53328823,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261230/dwicorrect-0.3.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dwicorrect-0.3.20261230-macos-arm64.pkg -target /\ndwicorrect self-check\ndwicorrect sub-01_dwi.nii.gz results --threads 4"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.3.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-windows-x64.zip",
-          "sha256": "c2d28b5c5cf18700985fecbe11940d6f61a6306773517d8a2c9a0a82beb7c9ea",
-          "bytes": 50395727,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261222/dwicorrect-0.3.20261222-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dwicorrect-0.3.20261222-windows-x64.zip -DestinationPath .\n.\\dwicorrect-0.3.20261222-windows-x64\\dwicorrect.exe sub-01_dwi.nii.gz results --threads 4",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261230/dwicorrect-0.3.20261230-windows-x64.zip",
+          "sha256": "1314be0b359a936a94972cc2683db97bbbf2ad27d49b4aafc863f0b71e0cff9e",
+          "bytes": 50427639,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwicorrect-v0.3.20261230/dwicorrect-0.3.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dwicorrect-0.3.20261230-windows-x64.zip -DestinationPath .\n.\\dwicorrect-0.3.20261230-windows-x64\\dwicorrect.exe sub-01_dwi.nii.gz results --threads 4",
           "scanner": {
             "displayName": "DWI Correct",
-            "descriptorSha256": "2ce8363b80b0135b97bff36682ee2cd4530ab9c4ff44bcbb10d06e108b7abddc"
+            "descriptorSha256": "9f47abd1535f44b0e3079cb1d93861684191e992658687539155c24703c0bce9"
           }
         }
       ],
