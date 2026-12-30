@@ -7756,39 +7756,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "2601a9081b60cf62b8ea6b536aaa39503086dd05163908ac1efae897a09ce133",
-          "bytes": 43297064,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dce-mri-0.2.20261225-linux-x64.tar.gz\n./dce-mri-0.2.20261225-linux-x64/dce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "0520a332ca1c638ef1e9ab53b1343aa3833c3e9c169f423d451d4276a09c8e51",
+          "bytes": 43299786,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dce-mri-0.2.20261230-linux-x64.tar.gz\n./dce-mri-0.2.20261230-linux-x64/dce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
           "scanner": {
             "displayName": "DCE-MRI",
-            "descriptorSha256": "e7b4bd249ca411cc7ac961af4df8f8ced6751b95b5f5dab581a71b0839c928ea"
+            "descriptorSha256": "df14ef060f2f3b042a90ced633a8a6ac2e99bb5ef94c4d595467c257a4331ba5"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-macos-arm64.pkg",
-          "sha256": "c97e30c317c2064a65227f0f1af7d54d3db5698402f7756d9b989f820a87a6f2",
-          "bytes": 36741933,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg dce-mri-0.2.20261225-macos-arm64.pkg -target /\ndce-mri self-check\ndce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-macos-arm64.pkg",
+          "sha256": "839bb8dace039268b5b32e3839db2b3f67e25eb39fb9cdc469b045a8c8a926d2",
+          "bytes": 36741162,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dce-mri-0.2.20261230-macos-arm64.pkg -target /\ndce-mri self-check\ndce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-windows-x64.zip",
-          "sha256": "5ff421f83dbc8b33d3d3f3479a6f487bba7a2f6af952fdf651648e5715e41224",
-          "bytes": 32956145,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dce-mri-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\dce-mri-0.2.20261225-windows-x64\\dce-mri.exe dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-windows-x64.zip",
+          "sha256": "928b6ddf5a271d9553e0dd8bf5e07e52ff9ad03e5fec6ee16817589f318bc405",
+          "bytes": 32957091,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dce-mri-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\dce-mri-0.2.20261230-windows-x64\\dce-mri.exe dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
           "scanner": {
             "displayName": "DCE-MRI",
-            "descriptorSha256": "12fbfc7d5f9ccbfc9f2655a49cca866dabdb511c09601183981620621d86014e"
+            "descriptorSha256": "0a0d31e056af919ca9351fd3df9afbf4f2c9152bbc0fab8c9fd8fba5c1f27888"
           }
         }
       ],
