@@ -11,6 +11,7 @@ import {
   renderRegressorSvg,
   renderSpectrumSvg,
   stemName,
+  validateRapidtideOptions,
 } from "../src/config.js";
 
 test("stemName and outputFileName build BIDS-style Rapidtide derivative names", () => {
@@ -23,8 +24,8 @@ test("stemName and outputFileName build BIDS-style Rapidtide derivative names", 
   assert.equal(APP.id, "rapidtide");
 });
 
-test("parseRegressorText parses TSV/TXT with optional header and rejects invalid files", () => {
-  const withHeader = ["sLFO\textra", ...Array.from({ length: 20 }, (_, i) => `${(i * 0.1).toFixed(2)}\t1`)].join("\n");
+test("parseRegressorText parses single-column TSV/TXT and rejects ambiguous or constant files", () => {
+  const withHeader = ["sLFO", ...Array.from({ length: 20 }, (_, i) => (i * 0.1).toFixed(2))].join("\n");
   const parsed = parseRegressorText(withHeader);
   assert.equal(parsed.length, 20);
   assert.ok(Math.abs(parsed[5] - 0.5) < 1e-12);
@@ -33,6 +34,36 @@ test("parseRegressorText parses TSV/TXT with optional header and rejects invalid
   assert.throws(
     () => parseRegressorText(["0.1", "0.2", "bad_val", "0.4"].join("\n")),
     /Non-numeric value/i,
+  );
+  assert.throws(
+    () => parseRegressorText(["time_s\tsignal", ...Array.from({ length: 20 }, (_, i) => `${i * 2}\t${Math.sin(i)}`)].join("\n")),
+    /single numeric column/i,
+  );
+  assert.throws(
+    () => parseRegressorText(Array.from({ length: 20 }, () => "1.5").join("\n")),
+    /constant/i,
+  );
+});
+
+test("validateRapidtideOptions enforces numeric bounds shared by UI and automation", () => {
+  const ok = validateRapidtideOptions({
+    trSec: 1.5,
+    lagMinSec: -8,
+    lagMaxSec: 8,
+    filterBand: "lfo",
+    passes: 2,
+    despecklePasses: 1,
+    spatialSigmaMm: 0,
+    doDenoise: false,
+  });
+  assert.equal(ok.trSec, 1.5);
+  assert.equal(ok.doDenoise, false);
+
+  assert.throws(() => validateRapidtideOptions({ trSec: 0, lagMinSec: -5, lagMaxSec: 5 }), /positive TR/i);
+  assert.throws(() => validateRapidtideOptions({ trSec: 2, lagMinSec: 5, lagMaxSec: -5 }), /Lag max/i);
+  assert.throws(
+    () => validateRapidtideOptions({ trSec: 2, lagMinSec: -5, lagMaxSec: 5, filterBand: "arb", lowerPassHz: 0.2, upperPassHz: 0.1 }),
+    /Custom band/i,
   );
 });
 
@@ -65,6 +96,7 @@ test("TSV formatters and SVG renderers emit valid structured outputs without har
       corrWeighting: "phat",
       peakFitType: "gauss",
       passes: 3,
+      regressorSource: "external",
       brainVoxels: 500,
       fittedVoxels: 490,
       fittedPct: 98.0,
@@ -77,6 +109,7 @@ test("TSV formatters and SVG renderers emit valid structured outputs without har
     },
     [{ pass: 1, medianCorr: 0.55, medianLagSec: 0.1, refineVoxels: 200 }],
   );
+  assert.match(summaryTsv, /run\tregressor_source\texternal/);
   assert.match(summaryTsv, /denoise\tvariance_explained_pct\t14\.50/);
 
   const svgs = [

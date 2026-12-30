@@ -8285,7 +8285,7 @@ apps:
   rapidtide:
     about:
       - "Rapidtide maps voxel-wise hemodynamic blood arrival time lags and systemic low-frequency oscillations (sLFOs, 0.01–0.15 Hz) directly in the browser from 4D BOLD fMRI runs, ported from Blaise Frederick's rapidtide suite (Apache-2.0)."
-      - "The pipeline applies optional 3D spatial smoothing and EPI brain masking, extracts an initial sLFO probe regressor (whole-brain mean or user-supplied 1D timecourse), performs iterative oversampled FFT cross-correlation with optional PHAT/GCC spectral weighting and Gaussian or parabolic peak fitting, refines the sLFO probe across passes from lag-aligned voxels, and optionally performs voxel-wise lag-shifted GLM physiological denoising to produce cleaned 4D BOLD and R² variance-explained maps."
+      - "The browser port implements Rapidtide's core hemodynamic pipeline—3D spatial smoothing, automatic EPI or user brain masking, zero-phase trapezoidal FFT bandpass filtering, oversampled FFT cross-correlation (PHAT/GCC weighting), Gaussian or parabolic peak fitting, 3D median despeckling, iterative sLFO probe refinement, and voxel-wise lag-shifted GLM denoising—omitting regression-based delay refinement and permutation null-distribution thresholding."
       - "Inspect maxtime, maxcorr, maxwidth, and R² maps interactively in NiiVue alongside the Diagnostics tab (lag-time histogram, pass-by-pass sLFO regressor traces, and power spectrum), and download NIfTI maps and BIDS-style TSV tables."
     packages:
       - { name: rapidtide (algorithmic port), url: https://github.com/bbfrederick/rapidtide, role: hemodynamic lag mapping and sLFO denoising }
@@ -8299,7 +8299,7 @@ apps:
         code: https://github.com/bbfrederick/rapidtide
       - group: Hemodynamic lag mapping & sLFO denoising
         title: Blood arrival time correction (RIPTiDe)
-        reference: "Erdoğan SB, Tong Y, Hocke LM, Lindsey KP, Frederick BdeB. Correcting resting state fMRI-BOLD signals for blood arrival time enhances functional connectivity analysis. Frontiers in Human Neuroscience. 2016;10:311."
+        reference: "Erdoğan SB, Tong Y, Hocke LM, Lindsey KP, Frederick BdeB. Correcting for Blood Arrival Time in Global Mean Regression Enhances Functional Connectivity Analysis of Resting State fMRI-BOLD Signals. Frontiers in Human Neuroscience. 2016;10:311."
         doi: 10.3389/fnhum.2016.00311
       - group: Hemodynamic lag mapping & sLFO denoising
         title: Systemic low-frequency oscillations (sLFOs) in BOLD fMRI

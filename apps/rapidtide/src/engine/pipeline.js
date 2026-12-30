@@ -4,7 +4,7 @@
 import { fft, PreparedCorrelator } from "./fft.js";
 import { corrNormalize, detrend, NoncausalFilter, stdNormalize } from "./filter.js";
 import { doResample } from "./resample.js";
-import { computeEpiMask, gaussianSmooth4D } from "./mask.js";
+import { computeEpiMask, gaussianSmooth4D, sanitizeFiniteBold } from "./mask.js";
 import { despeckleLagMap, fitSimilarityPeak } from "./fit.js";
 import { computeLagHistogram, refineProbeRegressor } from "./refine.js";
 import { regressOutSLFO } from "./denoise.js";
@@ -51,7 +51,9 @@ export function computePowerSpectrum(signal, fs) {
   const scale = 1 / (n * n);
   for (let k = 0; k < half; k += 1) {
     freqs[k] = (k * fs) / n;
-    power[k] = (re[k] * re[k] + im[k] * im[k]) * scale * (k > 0 && k < half - 1 ? 2 : 1);
+    const isNyquist = n % 2 === 0 && k === half - 1;
+    const factor = k > 0 && !isNyquist ? 2 : 1;
+    power[k] = (re[k] * re[k] + im[k] * im[k]) * scale * factor;
   }
   return { freqs, power };
 }
@@ -119,13 +121,6 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     throw new Error(`Invalid repetition time TR (${opts.trSec} s). Provide a positive TR in seconds.`);
   }
   const fmriFreq = 1.0 / trSec;
-  const maxAllowedLag = (nt * trSec) / 2.0 - trSec;
-  const lagMin = Math.max(-maxAllowedLag, Math.min(Number(opts.lagMinSec), -trSec));
-  const lagMax = Math.min(maxAllowedLag, Math.max(Number(opts.lagMaxSec), trSec));
-  if (lagMin >= lagMax) {
-    throw new Error(`Lag search range [${lagMin}, ${lagMax}] s is invalid for ${nt} volumes at TR=${trSec} s.`);
-  }
-
   const passes = Math.max(1, Math.min(10, Math.round(Number(opts.passes) || 3)));
   const oversampFactor =
     opts.oversampFactor > 0 ? Math.round(opts.oversampFactor) : Math.max(Math.ceil(trSec / 0.5), 1);
@@ -133,42 +128,21 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
   const oversampFreq = 1.0 / oversampTr;
   const osLen = (nt - 1) * oversampFactor + 1;
 
-  const report = (fraction, message) => {
-    if (typeof onProgress === "function") onProgress({ fraction, message });
-  };
-
-  // Step 1: Optional 3D Gaussian spatial smoothing (applied before correlation/masking as in rapidtide)
-  report(0.04, "Applying 3D spatial filter & building brain mask…");
-  const { data: smoothedBold, sigmaMm: appliedSigmaMm } = gaussianSmooth4D(
-    boldData,
-    dims,
-    pixDims,
-    Number(opts.spatialSigmaMm),
-  );
-
-  // Step 2: Brain mask (auto EPI mask or user-supplied mask)
-  const { mask: brainMask, meanVol } = computeEpiMask(smoothedBold, dims, {
-    userMask: opts.userMask,
-  });
-
-  const validVoxels = [];
-  for (let v = 0; v < nVox; v += 1) {
-    if (brainMask[v]) validVoxels.push(v);
+  const maxAllowedLag = Math.max(oversampTr * 2, ((nt - 1) * trSec) / 2.0 - trSec);
+  const reqLagMin = Number(opts.lagMinSec);
+  const reqLagMax = Number(opts.lagMaxSec);
+  if (!Number.isFinite(reqLagMin) || !Number.isFinite(reqLagMax) || reqLagMin >= reqLagMax) {
+    throw new Error(`Lag search range [${opts.lagMinSec}, ${opts.lagMaxSec}] s is invalid.`);
   }
-  if (validVoxels.length < 10) {
+  const lagMin = Math.max(-maxAllowedLag, reqLagMin);
+  const lagMax = Math.min(maxAllowedLag, reqLagMax);
+  if (lagMax - lagMin < 2 * oversampTr - 1e-9) {
     throw new Error(
-      `Only ${validVoxels.length} valid brain voxels found. Check the 4D BOLD image or brain mask.`,
+      `Lag search range [${lagMin.toFixed(2)}, ${lagMax.toFixed(2)}] s is too narrow for ${nt} volumes at TR=${trSec} s (minimum width ${(2 * oversampTr).toFixed(2)} s).`,
     );
   }
-  const nValid = validVoxels.length;
 
-  // Step 3: Build time axes and temporal bandpass filter
-  const initialX = new Float64Array(nt);
-  for (let t = 0; t < nt; t += 1) initialX[t] = t * trSec;
-
-  const osX = new Float64Array(osLen);
-  for (let i = 0; i < osLen; i += 1) osX[i] = i * oversampTr;
-
+  // Validate requested temporal filter band against native sampling rate & duration before heavy work
   const prefilter = new NoncausalFilter({
     filtertype: opts.filterBand,
     transferfunc: opts.filterType,
@@ -178,6 +152,73 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     padtime: Math.min(30.0, (nt * trSec) / 2.0),
     padtype: "reflect",
   });
+  const effectiveBand = prefilter.validateForSampling(fmriFreq, nt);
+
+  // Validate external probe regressor upfront so mismatches never silently fall back or truncate
+  let validatedExternalReg = null;
+  if (opts.externalRegressor != null) {
+    const ext = opts.externalRegressor;
+    if (ext.length !== nt) {
+      throw new Error(
+        `External probe regressor has ${ext.length} samples, but the 4D BOLD series has ${nt} volumes.`,
+      );
+    }
+    validatedExternalReg = new Float64Array(nt);
+    let minVal = Infinity;
+    let maxVal = -Infinity;
+    for (let t = 0; t < nt; t += 1) {
+      const v = Number(ext[t]);
+      if (!Number.isFinite(v)) {
+        throw new Error(`External probe regressor contains a non-finite value at sample ${t + 1}.`);
+      }
+      validatedExternalReg[t] = v;
+      if (v < minVal) minVal = v;
+      if (v > maxVal) maxVal = v;
+    }
+    if (maxVal - minVal < 1e-12) {
+      throw new Error("External probe regressor is constant (zero variance).");
+    }
+  }
+
+  const report = (fraction, message) => {
+    if (typeof onProgress === "function") onProgress({ fraction, message });
+  };
+
+  // Step 1: Finite-data sanitization + optional 3D Gaussian spatial smoothing
+  report(0.04, "Applying 3D spatial filter & building brain mask…");
+  const { data: finiteBold, finiteMask } = sanitizeFiniteBold(boldData, nVox, nt);
+  const { data: smoothedBold, sigmaMm: appliedSigmaMm } = gaussianSmooth4D(
+    finiteBold,
+    dims,
+    pixDims,
+    Number(opts.spatialSigmaMm),
+  );
+
+  // Step 2: Brain mask (auto EPI mask or user-supplied mask), restricted to finite voxels
+  const { mask: brainMask, meanVol } = computeEpiMask(smoothedBold, dims, {
+    userMask: opts.userMask,
+  });
+  for (let v = 0; v < nVox; v += 1) {
+    if (!finiteMask[v]) brainMask[v] = 0;
+  }
+
+  const validVoxels = [];
+  for (let v = 0; v < nVox; v += 1) {
+    if (brainMask[v]) validVoxels.push(v);
+  }
+  if (validVoxels.length < 10) {
+    throw new Error(
+      `Only ${validVoxels.length} valid finite brain voxels found. Check the 4D BOLD image or brain mask.`,
+    );
+  }
+  const nValid = validVoxels.length;
+
+  // Step 3: Build time axes
+  const initialX = new Float64Array(nt);
+  for (let t = 0; t < nt; t += 1) initialX[t] = t * trSec;
+
+  const osX = new Float64Array(osLen);
+  for (let i = 0; i < osLen; i += 1) osX[i] = i * oversampTr;
 
   // Extract voxel-major timecourses for valid brain voxels (used in correlation & refinement)
   report(0.1, `Extracting ${nValid.toLocaleString()} brain voxel timecourses…`);
@@ -195,13 +236,13 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     preppedVoxelTcs[i] = corrNormalize(filtOs, opts.detrendOrder, opts.windowFunc);
   }
 
-  // Step 4: Initial probe regressor (global mean signal across brain mask, or external regressor)
+  // Step 4: Initial probe regressor (global mean signal or validated external regressor)
   report(0.18, "Computing initial sLFO probe regressor…");
   let initialRawReg = new Float64Array(nt);
   let regressorSource = "global_mean";
-  if (opts.externalRegressor && opts.externalRegressor.length >= nt) {
+  if (validatedExternalReg) {
     regressorSource = "external";
-    for (let t = 0; t < nt; t += 1) initialRawReg[t] = Number(opts.externalRegressor[t]);
+    initialRawReg.set(validatedExternalReg);
   } else if (opts.userMask) {
     // Restrict initial probe to user-supplied brain mask
     for (let i = 0; i < nValid; i += 1) {
@@ -211,16 +252,36 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     const invN = 1 / nValid;
     for (let t = 0; t < nt; t += 1) initialRawReg[t] *= invN;
   } else {
-    // Match Rapidtide's default initregressor_mask (whole-volume global mean after spatial filter)
+    // Match Rapidtide's default initregressor_mask (finite whole-volume global mean after spatial filter)
+    let finiteVoxCount = 0;
+    for (let v = 0; v < nVox; v += 1) finiteVoxCount += finiteMask[v];
+    const invN = finiteVoxCount > 0 ? 1 / finiteVoxCount : 1 / nVox;
     for (let t = 0; t < nt; t += 1) {
       const base = t * nVox;
       let sum = 0;
-      for (let v = 0; v < nVox; v += 1) sum += smoothedBold[base + v];
-      initialRawReg[t] = sum / nVox;
+      for (let v = 0; v < nVox; v += 1) {
+        if (finiteMask[v]) sum += smoothedBold[base + v];
+      }
+      initialRawReg[t] = sum * invN;
     }
   }
 
-  const initFiltered = stdNormalize(prefilter.apply(fmriFreq, initialRawReg));
+  const initFilteredRaw = prefilter.apply(fmriFreq, initialRawReg);
+  let initMin = Infinity;
+  let initMax = -Infinity;
+  for (let t = 0; t < nt; t += 1) {
+    const v = initFilteredRaw[t];
+    if (!Number.isFinite(v)) {
+      throw new Error("Initial probe regressor became non-finite after temporal filtering.");
+    }
+    if (v < initMin) initMin = v;
+    if (v > initMax) initMax = v;
+  }
+  if (initMax - initMin < 1e-12) {
+    throw new Error("Initial probe regressor has zero variance inside the selected filter band.");
+  }
+
+  const initFiltered = stdNormalize(initFilteredRaw);
   let resampNonOsRef =
     opts.detrendOrder > 0 ? detrend(initFiltered, opts.detrendOrder, true) : Float64Array.from(initFiltered);
   let resampOsRef =
@@ -252,7 +313,7 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
   const lagSigma = new Float64Array(nValid);
   const fitMask = new Uint8Array(nValid);
   const failReason = new Uint32Array(nValid);
-  const corrOut = new Array(nValid);
+  const corrOut = opts.despecklePasses > 0 ? new Array(nValid) : null;
 
   const passRegressors = [
     {
@@ -266,8 +327,9 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
   ];
   const passHistory = [];
 
-  let finalPaddedX = initialX;
-  let finalPaddedReg = Float64Array.from(initFiltered);
+  // Always preserve the exact probe regressor & time axis used to estimate the final pass's lags
+  let activeProbeX = initialX;
+  let activeProbeReg = Float64Array.from(stdNormalize(resampNonOsRef));
   let totalOffsetTime = 0;
 
   const fitterOptions = {
@@ -285,6 +347,7 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
   };
 
   // Step 5: Iterative multi-pass cross-correlation, peak fitting, despeckling & regressor refinement
+  let finalFittedCount = 0;
   for (let pass = 1; pass <= passes; pass += 1) {
     const passBase = 0.2 + ((pass - 1) / passes) * 0.62;
     const passSpan = 0.62 / passes;
@@ -303,8 +366,8 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     let fittedCount = 0;
     for (let i = 0; i < nValid; i += 1) {
       const fullCorr = correlator.correlate(preppedVoxelTcs[i]);
-      const trimmed = fullCorr.subarray(trimStart, trimEnd).slice();
-      corrOut[i] = trimmed;
+      const trimmed = fullCorr.subarray(trimStart, trimEnd);
+      if (corrOut) corrOut[i] = trimmed.slice();
 
       const fit = fitSimilarityPeak(trimmedCorrAxis, trimmed, fitterOptions);
       lagTimes[i] = fit.maxLag;
@@ -317,7 +380,7 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
 
     // Optional 3D median despeckling
     let despeckledVoxels = 0;
-    if (opts.despecklePasses > 0) {
+    if (opts.despecklePasses > 0 && corrOut) {
       report(
         passBase + passSpan * 0.65,
         `Pass ${pass}/${passes}: despeckling lag map (${opts.despecklePasses} subpasses)…`,
@@ -339,10 +402,12 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
       fittedCount = 0;
       for (let i = 0; i < nValid; i += 1) fittedCount += fitMask[i];
     }
+    finalFittedCount = fittedCount;
 
-    // Regressor refinement (for next pass and for final GLM denoiser)
+    // Refine probe regressor ONLY between passes (never after the final pass, so activeProbeReg
+    // always matches the exact lag reference used by GLM denoising, matching Rapidtide default).
     let refineResult = null;
-    if (pass < passes || opts.doDenoise) {
+    if (pass < passes) {
       report(passBase + passSpan * 0.82, `Pass ${pass}/${passes}: refining sLFO regressor…`);
       refineResult = refineProbeRegressor({
         fmriValid,
@@ -370,13 +435,11 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
       });
       if (refineResult.ok) {
         totalOffsetTime += refineResult.offsetTime;
-        finalPaddedX = refineResult.paddedX;
-        finalPaddedReg = refineResult.paddedNorm;
-        if (pass < passes) {
-          resampNonOsRef = refineResult.refinedNonOs;
-          resampOsRef = refineResult.refinedOs;
-          previousNormReg = refineResult.normFiltered;
-        }
+        activeProbeX = refineResult.paddedX;
+        activeProbeReg = refineResult.paddedNorm;
+        resampNonOsRef = refineResult.refinedNonOs;
+        resampOsRef = refineResult.refinedOs;
+        previousNormReg = refineResult.normFiltered;
         passRegressors.push({
           pass,
           label: `Pass ${pass} refined`,
@@ -404,6 +467,12 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     });
   }
 
+  if (finalFittedCount === 0) {
+    throw new Error(
+      "Rapidtide could not fit any brain voxels with the current filter band, probe regressor, and lag bounds.",
+    );
+  }
+
   // Scatter valid-voxel arrays back to full 3D NIfTI grids
   const maxTimeMap = new Float32Array(nVox);
   const maxCorrMap = new Float32Array(nVox);
@@ -422,19 +491,19 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     }
   }
 
-  // Step 6: Optional GLM lag-shifted physiological denoising
+  // Step 6: Optional GLM lag-shifted physiological denoising using the exact final-pass probe
   let denoiseResult = null;
   if (opts.doDenoise) {
     report(0.86, "Running GLM lag-shifted sLFO physiological denoising…");
     denoiseResult = regressOutSLFO({
-      boldData,
+      boldData: finiteBold,
       dims,
       validVoxels,
       initialX,
       lagTimes,
       fitMask,
-      regressorTimeAxis: finalPaddedX,
-      regressorValues: finalPaddedReg,
+      regressorTimeAxis: activeProbeX,
+      regressorValues: activeProbeReg,
     });
   }
 
@@ -494,8 +563,8 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
       oversampTr,
       appliedSigmaMm,
       filterBand: opts.filterBand,
-      lowerPassHz: prefilter.lowerpass,
-      upperPassHz: prefilter.upperpass,
+      lowerPassHz: effectiveBand.lowerpass,
+      upperPassHz: effectiveBand.upperpass,
       lagRangeSec: [lagMin, lagMax],
       passes,
       corrWeighting: opts.corrWeighting,

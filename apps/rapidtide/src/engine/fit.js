@@ -511,17 +511,28 @@ export function despeckleLagMap(
 
       if (!fitMask[i] || Math.abs(lagTimes[i] - localMedian) > thresh) {
         const halfWindow = thresh / 2.0;
+        const globalMin = fitterOptions.lagMin ?? -15.0;
+        const globalMax = fitterOptions.lagMax ?? 15.0;
+        const refitMin = Math.max(globalMin, localMedian - halfWindow);
+        const refitMax = Math.min(globalMax, localMedian + halfWindow);
+        if (refitMin >= refitMax) continue;
+        const clampedGuess = Math.max(refitMin, Math.min(refitMax, localMedian));
         const refit = fitSimilarityPeak(corrTimeAxis, corrOut[i], {
           ...fitterOptions,
           useGuess: true,
-          maxGuess: localMedian,
-          lagMin: localMedian - halfWindow,
-          lagMax: localMedian + halfWindow,
+          maxGuess: clampedGuess,
+          lagMin: refitMin,
+          lagMax: refitMax,
           zeroOutBadFit: false,
         });
         const widthOnlyMask = FML_INITWIDTHLOW | FML_FITWIDTHLOW | FML_FITWIDTHHIGH;
         const accepted =
           (refit.failReason & ~widthOnlyMask) === 0 &&
+          Number.isFinite(refit.maxLag) &&
+          Number.isFinite(refit.maxVal) &&
+          Number.isFinite(refit.maxSigma) &&
+          refit.maxLag >= globalMin &&
+          refit.maxLag <= globalMax &&
           Math.abs(refit.maxLag - localMedian) <= thresh;
         if (accepted) {
           lagTimes[i] = refit.maxLag;

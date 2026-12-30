@@ -4,7 +4,8 @@ import { fft, fastCorrelate, PreparedCorrelator } from "../src/engine/fft.js";
 import { NoncausalFilter, corrNormalize, detrend, stdNormalize } from "../src/engine/filter.js";
 import { doResample, FastResampler, timeShift } from "../src/engine/resample.js";
 import { fitSimilarityPeak } from "../src/engine/fit.js";
-import { runRapidtide } from "../src/engine/pipeline.js";
+import { computeLagHistogram, refineProbeRegressor } from "../src/engine/refine.js";
+import { computePowerSpectrum, runRapidtide } from "../src/engine/pipeline.js";
 
 function pearson(a, b) {
   let ma = 0;
@@ -125,7 +126,25 @@ test("FFT cross-correlation + Gaussian and parabolic peak fits recover exact sub
   for (const weighting of ["None", "phat"]) {
     const cc = fastCorrelate(prepDel, prepRef, { weighting, zeropadding: -1 });
     const ccPrepared = new PreparedCorrelator(prepRef, { weighting, zeropadding: -1 }).correlate(prepDel);
-    assert.equal(cc.length, ccPrepared.length);
+    let maxPrepDiff = 0;
+    for (let i = 0; i < cc.length; i += 1) {
+      maxPrepDiff = Math.max(maxPrepDiff, Math.abs(cc[i] - ccPrepared[i]));
+    }
+    assert.ok(maxPrepDiff < 1e-12, `${weighting} PreparedCorrelator diff=${maxPrepDiff}`);
+
+    if (weighting === "None") {
+      // Independently verify unweighted FFT cross-correlation against direct O(N^2) correlation
+      let maxDirectDiff = 0;
+      for (let lagIdx = -10; lagIdx <= 10; lagIdx += 1) {
+        let sum = 0;
+        for (let t = 0; t < n; t += 1) {
+          const j = t - lagIdx;
+          if (j >= 0 && j < n) sum += prepDel[t] * prepRef[j];
+        }
+        maxDirectDiff = Math.max(maxDirectDiff, Math.abs(cc[origin + lagIdx] - sum));
+      }
+      assert.ok(maxDirectDiff < 1e-10, `Direct cross-correlation diff=${maxDirectDiff}`);
+    }
 
     const gaussFit = fitSimilarityPeak(lagAxis, cc, { lagMin: -15, lagMax: 15, peakFitType: "gauss" });
     assert.equal(gaussFit.maskVal, 1);
@@ -223,4 +242,196 @@ test("Full runRapidtide recovers known 3D lag gradient and removes sLFO variance
   for (let i = 0; i < 10; i += 1) {
     assert.ok(Math.abs(ySame[i] - yOrig[i]) < 1e-12);
   }
+});
+
+test("GLM denoising preserves lag reference on nonzero global offset and weighted_average stays stable", () => {
+  const nx = 6;
+  const ny = 6;
+  const nz = 4;
+  const nt = 64;
+  const tr = 2.0;
+  const nVox = nx * ny * nz;
+  const bold = new Float32Array(nVox * nt);
+  const mask = new Uint8Array(nVox);
+  const sLfoAt = (t) =>
+    Math.sin(2 * Math.PI * 0.04 * t) + 0.6 * Math.cos(2 * Math.PI * 0.085 * t + 0.5);
+  const extReg = Float64Array.from({ length: nt }, (_, t) => sLfoAt(t * tr));
+
+  for (let z = 1; z < nz - 1; z += 1) {
+    for (let y = 1; y < ny - 1; y += 1) {
+      for (let x = 1; x < nx - 1; x += 1) {
+        const v = z * nx * ny + y * nx + x;
+        mask[v] = 1;
+        const lag = 4.0 + (x - 2) * 0.5;
+        for (let t = 0; t < nt; t += 1) {
+          bold[t * nVox + v] = 1000 + 30 * sLfoAt(t * tr - lag);
+        }
+      }
+    }
+  }
+
+  // Pass 1 with default refineOffset:true + external probe + nonzero global offset (+4 s)
+  const onePass = runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], {
+    trSec: tr,
+    passes: 1,
+    refineOffset: true,
+    corrWeighting: "None",
+    despecklePasses: 0,
+    spatialSigmaMm: 0,
+    doDenoise: true,
+    userMask: mask,
+    externalRegressor: extReg,
+  });
+  assert.ok(Math.abs(onePass.summary.lag.median - 4.0) < 0.35, `Expected ~4s median lag, got ${onePass.summary.lag.median}`);
+  assert.ok(onePass.summary.varianceExplainedPct > 85, `Expected >85% variance removed, got ${onePass.summary.varianceExplainedPct}`);
+
+  // Weighted-average 2-pass refinement must stay numerically stable and remove >85% variance
+  const weighted = runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], {
+    trSec: tr,
+    passes: 2,
+    refineType: "weighted_average",
+    refineOffset: true,
+    corrWeighting: "None",
+    despecklePasses: 0,
+    spatialSigmaMm: 0,
+    doDenoise: true,
+    userMask: mask,
+    externalRegressor: extReg,
+  });
+  assert.ok(weighted.summary.varianceExplainedPct > 85, `Weighted average variance removed=${weighted.summary.varianceExplainedPct}`);
+});
+
+test("Pipeline validates filter bands, external regressors, lag bounds, and isolates NaN voxels", () => {
+  const nx = 6;
+  const ny = 6;
+  const nz = 4;
+  const nt = 32;
+  const nVox = nx * ny * nz;
+  const bold = new Float32Array(nVox * nt);
+  const mask = new Uint8Array(nVox);
+  const sLfoAt = (t) => Math.sin(2 * Math.PI * 0.05 * t) + 0.5 * Math.cos(2 * Math.PI * 0.09 * t);
+  for (let z = 1; z < nz - 1; z += 1) {
+    for (let y = 1; y < ny - 1; y += 1) {
+      for (let x = 1; x < nx - 1; x += 1) {
+        const v = z * nx * ny + y * nx + x;
+        mask[v] = 1;
+        const lag = x % 2 === 0 ? -0.5 : 0.5;
+        for (let t = 0; t < nt; t += 1) {
+          bold[t * nVox + v] = 500 + 20 * sLfoAt(t * 2.0 - lag);
+        }
+      }
+    }
+  }
+
+  // Unrepresentable filter bands must throw
+  assert.throws(
+    () => runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], { trSec: 3.0, filterBand: "resp", userMask: mask }),
+    /Nyquist|empty passband/i,
+  );
+  assert.throws(
+    () => runRapidtide(bold.subarray(0, nVox * 16), [nx, ny, nz, 16], [3, 3, 3], { trSec: 1.0, filterBand: "vlf", userMask: mask }),
+    /minimum resolvable/i,
+  );
+  assert.throws(
+    () => runRapidtide(bold.subarray(0, nVox * 16), [nx, ny, nz, 16], [3, 3, 3], { trSec: 0.5, filterBand: "lfo", userMask: mask }),
+    /minimum resolvable/i,
+  );
+
+  // External regressor length mismatch & constant regressor must throw (never silently fall back)
+  assert.throws(
+    () => runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], { trSec: 2.0, userMask: mask, externalRegressor: new Float64Array(nt - 4) }),
+    /samples, but the 4D BOLD/i,
+  );
+  assert.throws(
+    () => runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], { trSec: 2.0, userMask: mask, externalRegressor: new Float64Array(nt).fill(5) }),
+    /constant/i,
+  );
+
+  // Tight lag bounds (±1.0 s at TR=2 s, oversamp 0.5 s) must be strictly respected even with despeckling
+  const tight = runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], {
+    trSec: 2.0,
+    lagMinSec: -1.0,
+    lagMaxSec: 1.0,
+    passes: 1,
+    despecklePasses: 2,
+    corrWeighting: "None",
+    spatialSigmaMm: 0,
+    userMask: mask,
+  });
+  for (let v = 0; v < nVox; v += 1) {
+    if (tight.maps.fitMask[v]) {
+      assert.ok(tight.maps.maxTime[v] >= -1.0 - 1e-6 && tight.maps.maxTime[v] <= 1.0 + 1e-6);
+    }
+  }
+
+  // A single NaN sample in one voxel must not contaminate the global probe or neighbors
+  const withNan = Float32Array.from(bold);
+  const nanVox = 1 * nx * ny + 1 * nx + 1;
+  withNan[5 * nVox + nanVox] = Number.NaN;
+  const nanRes = runRapidtide(withNan, [nx, ny, nz, nt], [3, 3, 3], {
+    trSec: 2.0,
+    passes: 1,
+    despecklePasses: 0,
+    corrWeighting: "None",
+    spatialSigmaMm: 1.5,
+    doDenoise: false,
+  });
+  assert.equal(nanRes.maps.fitMask[nanVox], 0, "NaN voxel must be excluded");
+  assert.ok(nanRes.summary.fittedVoxels >= 20, `Remaining valid voxels should still fit (got ${nanRes.summary.fittedVoxels})`);
+});
+
+test("Odd-length timeShift, bipolar refinement, edge-bin histogram, and odd-length spectrum are exact", () => {
+  // Odd-length FFT timeShift preserves DC all-ones without attenuation
+  const ones = new Float64Array(17).fill(1.0);
+  const { shifted: onesShifted } = timeShift(ones, 5.0, 0);
+  for (let i = 0; i < onesShifted.length; i += 1) {
+    assert.ok(Math.abs(onesShifted[i] - 1.0) < 1e-12, `DC attenuation at i=${i}: ${onesShifted[i]}`);
+  }
+
+  // Bipolar refinement with equal and opposite +0.9 / -0.9 cohorts does not double-flip sign
+  const nt = 48;
+  const tr = 2.0;
+  const initialX = Float64Array.from({ length: nt }, (_, t) => t * tr);
+  const osX = Float64Array.from({ length: (nt - 1) * 4 + 1 }, (_, i) => i * 0.5);
+  const wave = Float64Array.from(initialX, (t) => Math.sin(2 * Math.PI * 0.05 * t));
+  const negWave = Float64Array.from(wave, (v) => -v);
+  const fmriValid = [wave, negWave];
+  const lagTimes = Float64Array.from([0.5, 0.5]);
+  const lagStrengths = Float64Array.from([0.9, -0.9]);
+  const lagSigma = Float64Array.from([1.0, 1.0]);
+  const fitMask = Uint8Array.from([1, 1]);
+  const pf = new NoncausalFilter({ filtertype: "lfo", padtime: 10, padtype: "reflect" });
+  const prev = stdNormalize(wave);
+
+  for (const refineWeighting of ["None", "R", "R2"]) {
+    const ref = refineProbeRegressor({
+      fmriValid,
+      nTimepoints: nt,
+      fmriTr: tr,
+      initialX,
+      osX,
+      lagTimes,
+      lagStrengths,
+      lagSigma,
+      fitMask,
+      prefilter: pf,
+      previousNormRegressor: prev,
+      options: { bipolar: true, refineOffset: false, refineWeighting, ampThresh: 0.2 },
+    });
+    assert.equal(ref.ok, true, `bipolar refinement failed for weighting=${refineWeighting}`);
+    assert.ok(Math.abs(pearson(ref.normFiltered, prev)) > 0.95, `bipolar cohort cancelled for weighting=${refineWeighting}`);
+  }
+
+  // Edge-bin lag histogram falls back to populated maximum instead of empty bin
+  const edgeHist = computeLagHistogram(new Float64Array(20).fill(14.9), 61, {
+    minVal: -15,
+    maxVal: 15,
+    pickLeft: true,
+  });
+  assert.ok(edgeHist.peakLag > 14.0, `Expected edge peak > 14 s, got ${edgeHist.peakLag}`);
+
+  // Odd-length single-sided power spectrum doubles the highest positive frequency bin (k=4 of n=9)
+  const cos9 = Float64Array.from({ length: 9 }, (_, i) => Math.cos((2 * Math.PI * 4 * i) / 9));
+  const spec = computePowerSpectrum(cos9, 1.0);
+  assert.ok(Math.abs(spec.power[4] - 0.5) < 1e-12, `Expected power 0.5 at k=4, got ${spec.power[4]}`);
 });

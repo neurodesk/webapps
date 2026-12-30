@@ -19,9 +19,8 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import {
-  decodeNiftiBuffer,
   downloadFile,
-  parseNiftiHeader,
+  readNiftiHeader,
 } from "@neurodesk/webapp-components/file-io";
 import { gzipFile } from "@neurodesk/webapp-components/file-io/bids-derivatives";
 import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
@@ -37,6 +36,7 @@ import {
   renderRegressorSvg,
   renderSpectrumSvg,
   stemName,
+  validateRapidtideOptions,
 } from "./config.js";
 import examples from "../examples.json";
 
@@ -142,6 +142,39 @@ toolbar.addEventListener("nd-colormap-change", ({ detail }) => {
 
 $("viewer").prepend(toolbar);
 
+const colormapSelect = toolbar.control?.("colormapSelect");
+if (colormapSelect) {
+  for (const [value, label] of [
+    ["warm", "Warm"],
+    ["hot", "Hot"],
+    ["viridis", "Viridis"],
+    ["inferno", "Inferno"],
+    ["green", "Green"],
+  ]) {
+    if (!colormapSelect.querySelector(`option[value="${value}"]`)) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      colormapSelect.append(opt);
+    }
+  }
+}
+
+function syncToolbarOverlay(options) {
+  if (!options) return;
+  if (Number.isFinite(options.opacity)) {
+    currentOverlayOpacity = options.opacity;
+    const slider = toolbar.control?.("overlayOpacity");
+    const label = toolbar.control?.("overlayOpacityValue");
+    if (slider) slider.value = String(options.opacity);
+    if (label) label.textContent = `${Math.round(options.opacity * 100)}%`;
+  }
+  if (options.colormap) {
+    currentColormap = options.colormap;
+    if (colormapSelect) colormapSelect.value = options.colormap;
+  }
+}
+
 const log = createConsole({ id: "technicalLog", resizable: true });
 $("viewer").append(log);
 const progress = new ProgressManager();
@@ -155,6 +188,7 @@ const maskField = createFileField({
   id: "maskInput",
   label: "Brain mask",
   kind: "mask",
+  multiple: false,
   text: "Drop optional 3D brain mask NIfTI",
 });
 $("maskField").append(maskField);
@@ -163,6 +197,7 @@ const regressorField = createFileField({
   id: "regressorInput",
   label: "Probe regressor",
   kind: "dataset",
+  multiple: false,
   text: "Drop optional 1D regressor TSV/TXT",
 });
 $("regressorField").append(regressorField);
@@ -204,22 +239,30 @@ const preview = createNiivueVolumePreview({
 });
 
 async function showVolume(volume, options) {
+  const signal = options?.signal;
+  signal?.throwIfAborted();
   setDiagnosticsVisible(false);
   const activeTab = toolbar.querySelector('.nd-view-tab[aria-pressed="true"]');
   if (activeTab?.dataset.view === "diagnostics") {
     toolbar.querySelector('.nd-view-tab[data-view="multiplanar"]')?.click();
   }
   await viewerReady();
-  const res = await preview(volume, options);
+  signal?.throwIfAborted();
+  const res = await preview(volume, { signal });
+  signal?.throwIfAborted();
   if (viewer.volumes?.length > 1 && options) {
     const patch = {};
     if (options.colormap) patch.colormap = options.colormap;
+    if (options.colormapNegative) patch.colormapNegative = options.colormapNegative;
     if (Number.isFinite(options.opacity)) patch.opacity = options.opacity;
     if (Number.isFinite(options.calMin)) patch.calMin = options.calMin;
     if (Number.isFinite(options.calMax)) patch.calMax = options.calMax;
+    if (Number.isFinite(options.calMinNeg)) patch.calMinNeg = options.calMinNeg;
+    if (Number.isFinite(options.calMaxNeg)) patch.calMaxNeg = options.calMaxNeg;
     if (Object.keys(patch).length) {
       await viewer.setVolume(1, patch);
     }
+    syncToolbarOverlay(options);
   }
   return res;
 }
@@ -228,7 +271,7 @@ const results = createResultList({
   element: $("resultList"),
   archive: createResultArchive("rapidtide_results.zip", (error) => status(error.message, true)),
   onView: (stage, result) => {
-    if (stage === "diagnostics") {
+    if (stage === "summary") {
       toolbar.querySelector('.nd-view-tab[data-view="diagnostics"]')?.click();
       results.setActive(stage);
       return;
@@ -269,8 +312,7 @@ function readHeaderTrSec(header) {
 }
 
 async function inspectBoldFile(file) {
-  const buf = await decodeNiftiBuffer(await file.arrayBuffer(), { maxBytes: 1024 * 1024 * 1024 });
-  const header = parseNiftiHeader(buf);
+  const header = await readNiftiHeader(file);
   const ndim = header.dims[0];
   const nx = header.dims[1];
   const ny = header.dims[2];
@@ -285,8 +327,8 @@ async function inspectBoldFile(file) {
 
 function setUiBusy(busy) {
   $("imageInput").disabled = busy;
-  $("maskInput").disabled = busy;
-  $("regressorInput").disabled = busy;
+  maskField.disabled = busy;
+  regressorField.disabled = busy;
   exampleControl.setDisabled(busy);
   $("runButton").disabled = busy || !boldFile;
 }
@@ -312,12 +354,21 @@ async function loadBoldFiles(filesPromise, signal) {
     } else {
       const converted = await readImageFiles(rawFiles, {
         signal: controller.signal,
-        onStatus: (msg) => status(msg),
+        onLog: (msg) => log.log(msg, "info"),
+        onWarnings: (warnings) => {
+          for (const w of warnings || []) log.log(w, "warn");
+        },
       });
       controller.signal.throwIfAborted();
-      const volumes = converted?.volumes ?? converted ?? [];
-      const firstVol = Array.isArray(volumes) ? volumes[0] : volumes;
-      resolvedFile = firstVol?.file ?? firstVol;
+      const volumes = Array.isArray(converted) ? converted : converted?.volumes ?? [];
+      if (volumes.length !== 1) {
+        throw new Error(
+          volumes.length === 0
+            ? "Could not extract a 4D BOLD volume from the selected files."
+            : `Expected a single 4D BOLD series, but found ${volumes.length} volumes. Select one run or echo at a time.`,
+        );
+      }
+      resolvedFile = volumes[0]?.file ?? volumes[0];
     }
 
     if (!resolvedFile || !resolvedFile.size) {
@@ -327,24 +378,26 @@ async function loadBoldFiles(filesPromise, signal) {
     const meta = await inspectBoldFile(resolvedFile);
     controller.signal.throwIfAborted();
 
+    // Render preview BEFORE committing file state so cancellation or decode failure preserves prior state
+    await showVolume({ file: resolvedFile }, { signal: controller.signal });
+    controller.signal.throwIfAborted();
+
     boldFile = resolvedFile;
     boldMeta = meta;
     clearOutputs();
     clearFieldError($("trSec"));
-    if (meta.trSec && Number.isFinite(meta.trSec)) {
-      $("trSec").value = String(Number(meta.trSec.toFixed(4)));
-    }
+    $("trSec").value = meta.trSec && Number.isFinite(meta.trSec) ? String(Number(meta.trSec.toFixed(4))) : "";
 
     const [nx, ny, nz, nt] = meta.dims;
-    const trLabel = meta.trSec ? `TR ${meta.trSec.toFixed(2)} s` : "TR uncoded";
+    const trLabel = meta.trSec ? `TR ${meta.trSec.toFixed(2)} s` : "TR uncoded — enter TR";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${boldFile.name} · ${nx}×${ny}×${nz}×${nt} (${trLabel})`;
     $("dropZone").classList.add("has-files");
     $("emptyState").hidden = true;
 
-    await showVolume({ file: boldFile }, { signal: controller.signal });
     progress.reset();
     status(`${boldFile.name} loaded (${nx}×${ny}×${nz}×${nt})`);
+    return { file: boldFile, meta: boldMeta };
   } finally {
     signal?.removeEventListener("abort", abort);
     if (loading === controller) loading = null;
@@ -371,16 +424,26 @@ $("imageInput").addEventListener("change", (event) => {
 });
 bindFileDrop($("dropZone"), (files) => importBoldFiles(Promise.resolve(files)));
 
-// Optional brain mask handling
-$("maskInput").addEventListener("change", (event) => {
-  const files = Array.from(event.target.files || []);
-  event.target.value = "";
-  if (!files.length) return;
-  maskFile = files[0];
-  $("maskInfo").hidden = false;
-  $("maskInfo").textContent = maskFile.name;
-  $("clearMask").hidden = false;
-  status(`Brain mask ${maskFile.name} selected`);
+// Optional brain mask handling via createFileField's onFiles contract (handles both picker & drop)
+maskField.onFiles(async (filesPromise) => {
+  try {
+    const files = await filesPromise;
+    if (!files?.length) return;
+    if (files.length > 1) {
+      throw new Error("Select a single 3D brain mask NIfTI file.");
+    }
+    const candidate = files[0];
+    if (!/\.nii(\.gz)?$/i.test(candidate.name)) {
+      throw new Error(`Brain mask must be a NIfTI file (.nii or .nii.gz), got ${candidate.name}.`);
+    }
+    maskFile = candidate;
+    $("maskInfo").hidden = false;
+    $("maskInfo").textContent = maskFile.name;
+    $("clearMask").hidden = false;
+    status(`Brain mask ${maskFile.name} selected`);
+  } catch (error) {
+    status(error.message || String(error), true);
+  }
 });
 $("clearMask").addEventListener("click", () => {
   maskFile = null;
@@ -390,12 +453,14 @@ $("clearMask").addEventListener("click", () => {
   status("Optional brain mask removed");
 });
 
-// Optional external probe regressor handling
-$("regressorInput").addEventListener("change", async (event) => {
-  const files = Array.from(event.target.files || []);
-  event.target.value = "";
-  if (!files.length) return;
+// Optional external probe regressor handling via createFileField's onFiles contract
+regressorField.onFiles(async (filesPromise) => {
   try {
+    const files = await filesPromise;
+    if (!files?.length) return;
+    if (files.length > 1) {
+      throw new Error("Select a single 1D probe regressor file.");
+    }
     const text = await files[0].text();
     const parsed = parseRegressorText(text);
     regressorFile = files[0];
@@ -417,71 +482,58 @@ $("clearRegressor").addEventListener("click", () => {
   status("External probe regressor removed");
 });
 
-// Example selector
+// Example selector (serialized through loadQueue)
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
   onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    await loadBoldFiles(Promise.resolve(files), signal);
+    await enqueueLoad(() => loadBoldFiles(Promise.resolve(files), signal));
     assertCurrent();
   },
 });
 $("exampleControl").append(exampleControl);
 
 function readUiOptions() {
-  const trSec = Number($("trSec").value);
-  const lagMinSec = Number($("lagMinSec").value);
-  const lagMaxSec = Number($("lagMaxSec").value);
-  const passes = Number($("passes").value);
-  const lowerPassHz = Number($("lowerPassHz").value);
-  const upperPassHz = Number($("upperPassHz").value);
-  const filterBand = $("filterBand").value;
-
   clearFieldError($("trSec"));
   clearFieldError($("lagMinSec"));
   clearFieldError($("lagMaxSec"));
   clearFieldError($("lowerPassHz"));
   clearFieldError($("upperPassHz"));
 
-  if (!Number.isFinite(trSec) || trSec <= 0) {
-    showFieldError($("trSec"), "Enter a positive TR in seconds.");
-    throw new Error("Enter a positive TR in seconds.");
+  try {
+    return validateRapidtideOptions({
+      filterBand: $("filterBand").value,
+      lowerPassHz: $("lowerPassHz").value,
+      upperPassHz: $("upperPassHz").value,
+      trSec: $("trSec").value,
+      lagMinSec: $("lagMinSec").value,
+      lagMaxSec: $("lagMaxSec").value,
+      passes: $("passes").value,
+      corrWeighting: $("corrWeighting").value,
+      peakFitType: $("peakFitType").value,
+      refineType: $("refineType").value,
+      despecklePasses: $("despecklePasses").value,
+      spatialSigmaMm: $("spatialSigmaMm").value,
+      doDenoise: $("doDenoise").checked,
+      externalRegressor: regressorValues ? Array.from(regressorValues) : null,
+    });
+  } catch (error) {
+    if (error?.field && $(error.field)) {
+      showFieldError($(error.field), error.message);
+    }
+    throw error;
   }
-  if (!Number.isFinite(lagMinSec) || !Number.isFinite(lagMaxSec) || lagMinSec >= lagMaxSec) {
-    showFieldError($("lagMaxSec"), "Lag max must be greater than lag min.");
-    throw new Error("Lag max must be greater than lag min.");
-  }
-  if (filterBand === "arb" && (!Number.isFinite(lowerPassHz) || !Number.isFinite(upperPassHz) || lowerPassHz >= upperPassHz)) {
-    showFieldError($("upperPassHz"), "High cutoff must exceed low cutoff.");
-    throw new Error("High cutoff must exceed low cutoff.");
-  }
-
-  return {
-    filterBand,
-    lowerPassHz,
-    upperPassHz,
-    trSec,
-    lagMinSec,
-    lagMaxSec,
-    passes: Math.max(1, Math.min(6, Math.round(passes || 3))),
-    corrWeighting: $("corrWeighting").value,
-    peakFitType: $("peakFitType").value,
-    refineType: $("refineType").value,
-    despecklePasses: Math.max(0, Math.min(4, Math.round(Number($("despecklePasses").value) || 0))),
-    spatialSigmaMm: Number($("spatialSigmaMm").value),
-    doDenoise: $("doDenoise").checked,
-    externalRegressor: regressorValues ? Array.from(regressorValues) : null,
-  };
 }
 
 function renderDiagnostics(summary, diagnostics) {
   const denoiseNote = summary.denoised
     ? ` · GLM sLFO variance removed: ${summary.varianceExplainedPct.toFixed(1)}%`
     : "";
+  const probeLabel = summary.regressorSource === "external" ? "external probe" : "global mean probe";
   $("diagnosticsSummary").textContent =
-    `${summary.fittedVoxels.toLocaleString()} / ${summary.brainVoxels.toLocaleString()} brain voxels fitted (${summary.fittedPct.toFixed(1)}%) · Peak lag ${summary.peakLagSec.toFixed(2)} s · Median r = ${summary.corr.median.toFixed(3)}${denoiseNote}`;
+    `${summary.fittedVoxels.toLocaleString()} / ${summary.brainVoxels.toLocaleString()} brain voxels fitted (${summary.fittedPct.toFixed(1)}%) · ${probeLabel} · Peak lag ${summary.peakLagSec.toFixed(2)} s · Median r = ${summary.corr.median.toFixed(3)}${denoiseNote}`;
 
   $("diagnosticsCharts").innerHTML = [
     renderHistogramSvg(diagnostics.lagHistogram),
@@ -512,9 +564,11 @@ function renderDiagnostics(summary, diagnostics) {
   setDiagnosticsTabEnabled(true);
 }
 
-async function runAnalysis(options, signal) {
-  if (!boldFile) throw new Error("Load a 4D BOLD image before running Rapidtide.");
-  if (runningWorker) throw new Error("Rapidtide is already running.");
+async function runAnalysis(options, signal, runInputs = null) {
+  const activeBoldFile = runInputs ? runInputs.boldFile : boldFile;
+  const activeMaskFile = runInputs ? runInputs.maskFile : maskFile;
+  if (!activeBoldFile) throw new Error("Load a 4D BOLD image before running Rapidtide.");
+  if (runningAbort || runningWorker) throw new Error("Rapidtide is already running.");
 
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -529,8 +583,9 @@ async function runAnalysis(options, signal) {
   status("Running Rapidtide…");
 
   try {
-    const boldBuffer = await boldFile.arrayBuffer();
-    const maskBuffer = maskFile ? await maskFile.arrayBuffer() : null;
+    const boldBuffer = await activeBoldFile.arrayBuffer();
+    controller.signal.throwIfAborted();
+    const maskBuffer = activeMaskFile ? await activeMaskFile.arrayBuffer() : null;
     controller.signal.throwIfAborted();
 
     const workerResult = await new Promise((resolve, reject) => {
@@ -582,8 +637,9 @@ async function runAnalysis(options, signal) {
     progress.setProgress(0.98);
     status("Compressing NIfTI & TSV outputs…");
 
-    const stem = stemName(boldFile.name);
+    const stem = stemName(activeBoldFile.name);
     const { niftiBuffers, diagnostics, summary } = workerResult;
+    const r2Desc = summary.denoised ? "lfofilterR2" : "R2";
 
     const [meanBoldFile, maxTimeFile, maxCorrFile, maxWidthFile, r2File, fitMaskFile, denoisedFile] =
       await Promise.all([
@@ -591,7 +647,7 @@ async function runAnalysis(options, signal) {
         gzipFile(niftiBuffers.maxTime, outputFileName(stem, "maxtime", "map.nii.gz"), controller.signal),
         gzipFile(niftiBuffers.maxCorr, outputFileName(stem, "maxcorr", "map.nii.gz"), controller.signal),
         gzipFile(niftiBuffers.maxWidth, outputFileName(stem, "maxwidth", "map.nii.gz"), controller.signal),
-        gzipFile(niftiBuffers.r2, outputFileName(stem, "lfofilterR2", "map.nii.gz"), controller.signal),
+        gzipFile(niftiBuffers.r2, outputFileName(stem, r2Desc, "map.nii.gz"), controller.signal),
         gzipFile(niftiBuffers.fitMask, outputFileName(stem, "corrfit", "mask.nii.gz"), controller.signal),
         niftiBuffers.denoisedBold
           ? gzipFile(niftiBuffers.denoisedBold, outputFileName(stem, "lfofilterCleaned", "bold.nii.gz"), controller.signal)
@@ -623,7 +679,15 @@ async function runAnalysis(options, signal) {
         description: "Lag time (maxtime, s)",
         file: maxTimeFile,
         overlayOn: meanBoldFile,
-        overlayOptions: { colormap: "warm", calMin: -lagSpan, calMax: lagSpan, opacity: 0.75 },
+        overlayOptions: {
+          colormap: "warm",
+          colormapNegative: "winter",
+          calMin: 0.25,
+          calMax: lagSpan,
+          calMinNeg: -lagSpan,
+          calMaxNeg: -0.25,
+          opacity: 0.75,
+        },
       },
       maxcorr: {
         description: "Max correlation (maxcorr, r)",
@@ -657,8 +721,8 @@ async function runAnalysis(options, signal) {
             },
           }
         : {}),
-      diagnostics: {
-        description: "Lag histogram & sLFO plots",
+      summary: {
+        description: "Diagnostics & summary (TSV)",
         file: summaryFile,
         viewable: true,
       },
@@ -672,22 +736,19 @@ async function runAnalysis(options, signal) {
         file: histogramFile,
         viewable: false,
       },
-      summary: {
-        description: "Summary metrics (TSV)",
-        file: summaryFile,
-        viewable: false,
-      },
     };
+
+    // Preview BEFORE publishing results so cancellation during preview leaves no stale output
+    await showVolume(
+      { file: meanBoldFile, overlay: { file: maxTimeFile } },
+      { ...entries.maxtime.overlayOptions, signal: controller.signal },
+    );
+    controller.signal.throwIfAborted();
 
     latestOutputs = { entries, summary, diagnostics, regressorsFile, histogramFile };
     results.render(entries);
     renderDiagnostics(summary, diagnostics);
     $("outputSection").open = true;
-
-    await showVolume(
-      { file: meanBoldFile, overlay: { file: maxTimeFile } },
-      entries.maxtime.overlayOptions,
-    );
     results.setActive("maxtime");
 
     progress.end("Rapidtide complete");
@@ -711,6 +772,8 @@ async function runAnalysis(options, signal) {
       artifacts,
       provenance: {
         method: "rapidtide-3.2-port",
+        r2Metric: summary.denoised ? "glm_r2" : "corr_r2",
+        regressorSource: summary.regressorSource,
         summary,
         passHistory: diagnostics.passHistory,
       },
@@ -756,23 +819,48 @@ $("runButton").addEventListener("click", () => {
   });
 });
 
-// WebMCP automation registration
+// WebMCP automation registration — isolated per-run inputs & option validation (never inherits stale UI state)
 registerAppAutomation({
   app: APP.id,
   convertDicom: runDcm2niix,
   operations: {
     analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
-      await loadBoldFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal);
-      if (inputs.mask?.length) {
-        maskFile = inputs.mask[0];
+      const loaded = await enqueueLoad(() =>
+        loadBoldFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal),
+      );
+      const runMaskFile = inputs.mask?.length ? inputs.mask[0] : null;
+      const runRegressorValues = inputs.regressor?.length
+        ? Array.from(parseRegressorText(await inputs.regressor[0].text()))
+        : null;
+      const resolvedTrSec =
+        parameters.trSec !== undefined && parameters.trSec !== null
+          ? parameters.trSec
+          : loaded.meta.trSec;
+      if (!Number.isFinite(Number(resolvedTrSec)) || Number(resolvedTrSec) <= 0) {
+        throw new Error(
+          "Repetition time TR is not coded in the NIfTI header; pass trSec in seconds.",
+        );
       }
-      if (inputs.regressor?.length) {
-        regressorFile = inputs.regressor[0];
-        regressorValues = parseRegressorText(await regressorFile.text());
-      }
-      const uiDefaults = readUiOptions();
-      const merged = { ...uiDefaults, ...parameters };
-      return runAnalysis(merged, signal);
+      const validated = validateRapidtideOptions({
+        filterBand: parameters.filterBand ?? "lfo",
+        lowerPassHz: parameters.lowerPassHz ?? 0.01,
+        upperPassHz: parameters.upperPassHz ?? 0.15,
+        trSec: resolvedTrSec,
+        lagMinSec: parameters.lagMinSec ?? -15,
+        lagMaxSec: parameters.lagMaxSec ?? 15,
+        passes: parameters.passes ?? 3,
+        corrWeighting: parameters.corrWeighting ?? "phat",
+        peakFitType: parameters.peakFitType ?? "gauss",
+        refineType: parameters.refineType ?? "pca",
+        despecklePasses: parameters.despecklePasses ?? 2,
+        spatialSigmaMm: parameters.spatialSigmaMm ?? -1,
+        doDenoise: parameters.doDenoise ?? true,
+        externalRegressor: runRegressorValues,
+      });
+      return runAnalysis(validated, signal, {
+        boldFile: loaded.file,
+        maskFile: runMaskFile,
+      });
     },
   },
 });

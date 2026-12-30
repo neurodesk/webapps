@@ -211,14 +211,22 @@ export function timeShift(inputTc, shiftTrs, padTrs) {
   fft(re, im, false);
   fft(wRe, wIm, false);
 
-  // Match rapidtide: initargvec = arange(0, 2*pi, 2*pi/fftlen) - pi; argvec = roll(initargvec * shifttrs, -(fftlen // 2))
+  // Use exact signed DFT bin frequencies so DC (k = 0) stays at zero phase for both even and odd fftLen.
   const half = Math.floor(fftLen / 2);
   const step = (2 * Math.PI) / fftLen;
   for (let k = 0; k < fftLen; k += 1) {
-    const srcIdx = (k + half) % fftLen;
-    const arg = (srcIdx * step - Math.PI) * shiftTrs;
-    const mr = Math.cos(arg);
-    const mi = -Math.sin(arg);
+    const signedK = k <= half ? k : k - fftLen;
+    let mr;
+    let mi;
+    if (fftLen % 2 === 0 && k === half) {
+      // Real-symmetric Nyquist weight preserves real-valued inverse DFT
+      mr = Math.cos(Math.PI * shiftTrs);
+      mi = 0;
+    } else {
+      const arg = signedK * step * shiftTrs;
+      mr = Math.cos(arg);
+      mi = -Math.sin(arg);
+    }
 
     const dr = re[k];
     const di = im[k];

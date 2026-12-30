@@ -75,8 +75,7 @@
         },
         "trSec": {
           "type": "number",
-          "description": "Repetition time TR (s)",
-          "default": 2.0,
+          "description": "Repetition time TR (s); omit to read from the NIfTI header",
           "minimum": 0.1,
           "maximum": 20
         },

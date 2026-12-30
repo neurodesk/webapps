@@ -3,8 +3,29 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { downloadedBytes, selectExample } from "../../../test-utils/load-example.mjs";
-import { parseNiftiHeader, readNiftiFrames } from "../../../packages/components/src/file-io/NiftiUtils.js";
+import {
+  createNiftiHeaderFromVolume,
+  createUint8Nifti,
+  parseNiftiHeader,
+  readNiftiFrames,
+} from "../../../packages/components/src/file-io/NiftiUtils.js";
 import { makeSyntheticBoldNifti } from "../test/offline.mjs";
+
+function listZipEntries(buf) {
+  // Parse ZIP central directory headers (signature 0x02014b50) without external packages
+  const names = [];
+  let offset = 0;
+  while (offset + 46 <= buf.length) {
+    const idx = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), offset);
+    if (idx < 0 || idx + 46 > buf.length) break;
+    const nameLen = buf.readUInt16LE(idx + 28);
+    const extraLen = buf.readUInt16LE(idx + 30);
+    const commentLen = buf.readUInt16LE(idx + 32);
+    names.push(buf.subarray(idx + 46, idx + 46 + nameLen).toString("utf8"));
+    offset = idx + 46 + nameLen + extraLen + commentLen;
+  }
+  return names;
+}
 
 const examples = JSON.parse(readFileSync(new URL("../examples.json", import.meta.url), "utf8"));
 const automation = JSON.parse(readFileSync(new URL("../automation.json", import.meta.url), "utf8"));
@@ -36,17 +57,20 @@ test("page is cross-origin isolated (COOP/COEP active)", async ({ page }) => {
   expect(isolated).toBe(true);
 });
 
-test("WebMCP automation runs Rapidtide on 4D BOLD and exports NIfTI + TSV artifacts", async ({ page }) => {
+test("WebMCP automation preserves non-2s header TR, isolates runs, and exports NIfTI + TSV artifacts", async ({
+  page,
+}) => {
   test.setTimeout(90000);
-  const bytes = makeSyntheticBoldNifti({ nx: 12, ny: 12, nz: 10, nt: 36, trSec: 2.0 });
+  const bytes = makeSyntheticBoldNifti({ nx: 12, ny: 12, nz: 10, nt: 36, trSec: 1.5 });
   await page.goto("./");
   await page.locator("#neurodesk-input-transfer").setInputFiles({
-    name: "synth_bold.nii",
+    name: "synth_tr15.nii",
     mimeType: "application/octet-stream",
     buffer: bytes,
   });
   await page.evaluate(async () => {
     await globalThis.neurodeskAutomation.dispatch("adopt", { role: "image" });
+    // Omit trSec so automation must use the header's 1.5 s TR instead of overriding with 2 s
     await globalThis.neurodeskAutomation.dispatch("start", {
       parameters: { passes: 2, despecklePasses: 0, doDenoise: true },
     });
@@ -59,6 +83,7 @@ test("WebMCP automation runs Rapidtide on 4D BOLD and exports NIfTI + TSV artifa
 
   const snapshot = await page.evaluate(async () => globalThis.neurodeskAutomation.dispatch("snapshot"));
   expect(snapshot.report.provenance.method).toBe("rapidtide-3.2-port");
+  expect(snapshot.report.provenance.summary.trSec).toBeCloseTo(1.5, 4);
   expect(snapshot.report.artifacts.maxtime).toBeTruthy();
   expect(snapshot.report.artifacts.maxcorr).toBeTruthy();
   expect(snapshot.report.artifacts.r2).toBeTruthy();
@@ -76,7 +101,62 @@ test("WebMCP automation runs Rapidtide on 4D BOLD and exports NIfTI + TSV artifa
   expect(data.some((v) => Math.abs(v) > 0.5)).toBe(true);
 });
 
-test("primary real 4D BOLD example runs Rapidtide, displays Diagnostics, and downloads maps + TSV", async ({
+test("optional mask and regressor pickers accept valid files and reject mismatched mask geometry", async ({ page }) => {
+  test.setTimeout(90000);
+  const boldBytes = makeSyntheticBoldNifti({ nx: 10, ny: 10, nz: 8, nt: 32, trSec: 2.0 });
+  const shiftedMaskHdr = createNiftiHeaderFromVolume({
+    dims: [10, 10, 8],
+    pixDims: [1, 3, 3, 3],
+    hdr: {
+      affine: [
+        [3, 0, 0, 18],
+        [0, 3, 0, 0],
+        [0, 0, 3, 0],
+        [0, 0, 0, 1],
+      ],
+    },
+  });
+  const shiftedMask = Buffer.from(createUint8Nifti(new Uint8Array(10 * 10 * 8).fill(1), shiftedMaskHdr, [10, 10, 8]));
+  const regText = ["probe", ...Array.from({ length: 32 }, (_, t) => Math.sin(2 * Math.PI * 0.05 * t * 2).toFixed(5))].join("\n");
+
+  await page.goto("./");
+  await page.locator("#imageInput").setInputFiles({
+    name: "synth_bold.nii",
+    mimeType: "application/octet-stream",
+    buffer: boldBytes,
+  });
+  await expect(page.locator("#fileInfo")).toContainText("synth_bold.nii", { timeout: 30000 });
+
+  // Open optional inputs disclosure and exercise both createFileField pickers
+  await page.locator("#optionalInputs > summary").click();
+  await page.locator("#maskInput").setInputFiles({
+    name: "shifted_mask.nii",
+    mimeType: "application/octet-stream",
+    buffer: shiftedMask,
+  });
+  await expect(page.locator("#maskInfo")).toContainText("shifted_mask.nii");
+
+  await page.locator("#regressorInput").setInputFiles({
+    name: "probe.tsv",
+    mimeType: "text/tab-separated-values",
+    buffer: Buffer.from(regText, "utf8"),
+  });
+  await expect(page.locator("#regressorInfo")).toContainText("probe.tsv (32 samples)");
+
+  // Running with the translated mask must fail cleanly with a grid mismatch error
+  await page.locator("#passes").fill("1");
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText(/grid|orientation|affine/i, { timeout: 30000 });
+
+  // Remove the mismatched mask and re-run with the external probe regressor
+  await page.locator("#clearMask").click();
+  await page.locator("#runButton").click();
+  await expect(page.locator("#statusText")).toContainText("Rapidtide complete", { timeout: 60000 });
+  await page.locator('.nd-view-tab[data-view="diagnostics"]').click();
+  await expect(page.locator("#diagnosticsSummary")).toContainText("external probe");
+});
+
+test("primary real 4D BOLD example runs Rapidtide, displays Diagnostics, and downloads maps, TSV, and ZIP", async ({
   page,
 }) => {
   test.setTimeout(180000);
@@ -95,7 +175,7 @@ test("primary real 4D BOLD example runs Rapidtide, displays Diagnostics, and dow
   await page.locator("#runButton").click();
   await expect(page.locator("#statusText")).toContainText("Rapidtide complete", { timeout: 120000 });
 
-  for (const stage of ["maxtime", "maxcorr", "maxwidth", "r2", "fitmask", "denoised_bold", "regressors", "lag_histogram"]) {
+  for (const stage of ["maxtime", "maxcorr", "maxwidth", "r2", "fitmask", "denoised_bold", "summary", "regressors", "lag_histogram"]) {
     await expect(page.locator(`#resultList [data-stage="${stage}"]`)).toHaveCount(1);
   }
 
@@ -106,7 +186,7 @@ test("primary real 4D BOLD example runs Rapidtide, displays Diagnostics, and dow
   await expect(page.locator("#summaryBody tr")).toHaveCount(4);
   await expect(page.locator("#passBody tr")).toHaveCount(2);
 
-  // Download maxtime NIfTI and regressors TSV
+  // Download maxtime NIfTI, regressors TSV, and ZIP archive (checking distinct filenames)
   const [maxtimeDl] = await Promise.all([
     page.waitForEvent("download"),
     page.locator('#resultList [data-stage="maxtime"] .nd-download-btn').click(),
@@ -121,6 +201,19 @@ test("primary real 4D BOLD example runs Rapidtide, displays Diagnostics, and dow
   ]);
   const tsvText = readFileSync(await regDl.path(), "utf8");
   expect(tsvText).toMatch(/^time_s\tinitial_probe\tpass1_refined/);
+
+  const [zipDl] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download results (ZIP)", exact: true }).click(),
+  ]);
+  expect(zipDl.suggestedFilename()).toBe("rapidtide_results.zip");
+  const zipBuf = readFileSync(await zipDl.path());
+  expect(zipBuf.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  const zipEntries = listZipEntries(zipBuf);
+  expect(zipEntries.length).toBe(9);
+  expect(new Set(zipEntries).size).toBe(9);
+  expect(zipEntries.some((name) => name.includes("_desc-maxtime_map.nii.gz"))).toBe(true);
+  expect(zipEntries.some((name) => name.includes("_desc-summary_metrics.tsv"))).toBe(true);
 });
 
 for (const failure of ["download", "empty image"]) {
@@ -152,13 +245,14 @@ test("cancelling during image reading prevents a late commit and permits retry",
   const example = examples[0];
   await page.goto("./");
   await page.evaluate(() => {
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      const file = this;
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      const blob = this;
+      if (blob.size !== 352) return read.call(blob);
+      Blob.prototype.arrayBuffer = read;
       return new Promise((resolve, reject) => {
         window.finishExampleRead = () => {
-          File.prototype.arrayBuffer = read;
-          read.call(file).then(resolve, reject);
+          read.call(blob).then(resolve, reject);
         };
       });
     };

@@ -69,16 +69,20 @@ export function computeLagHistogram(
     for (let b = 1; b < nBins - 2; b += 1) {
       if (counts[b] > overallMax) overallMax = counts[b];
     }
-    let idx = 1;
-    let best = 1;
-    let started = false;
-    while (idx < nBins - 3) {
-      if (counts[idx] > peakThresh * overallMax) started = true;
-      if (counts[idx] > counts[best]) best = idx;
-      if (started && counts[idx] < 0.75 * counts[best]) break;
-      idx += 1;
+    if (overallMax > 0) {
+      let idx = 1;
+      let best = 1;
+      let started = false;
+      while (idx < nBins - 3) {
+        if (counts[idx] > peakThresh * overallMax) started = true;
+        if (counts[idx] > counts[best]) best = idx;
+        if (started && counts[idx] < 0.75 * counts[best]) break;
+        idx += 1;
+      }
+      peakBin = counts[best] > 0 ? best : maxBin;
+    } else {
+      peakBin = maxBin;
     }
-    peakBin = best;
   }
 
   // Parabolic interpolation on peak bin for smooth peak lag estimate
@@ -293,20 +297,35 @@ export function refineProbeRegressor({
     const normFac = divisor !== 0 && Number.isFinite(divisor) ? 1.0 / divisor : 0.0;
     if (normFac === 0) continue;
 
-    let weight;
+    // Compute magnitude weight and polarity separately so bipolar anticorrelated voxels
+    // are inverted exactly once regardless of refineWeighting ('None', 'R', 'R2').
+    const r = lagStrengths[v];
+    let magWeight;
     if (refineWeighting === "R") {
-      weight = lagStrengths[v];
+      magWeight = Math.abs(r);
     } else if (refineWeighting === "R2") {
-      weight = lagStrengths[v] * lagStrengths[v];
+      magWeight = r * r;
     } else {
-      weight = lagStrengths[v] >= 0 ? 1.0 : -1.0;
+      magWeight = 1.0;
     }
-    const signFlip = bipolar && lagStrengths[v] < 0 ? -1.0 : 1.0;
-    const scale = normFac * weight * signFlip;
+    const polarity = r < 0 ? -1.0 : 1.0;
+    const scale = normFac * magWeight * polarity;
+    if (!Number.isFinite(scale) || scale === 0) continue;
 
-    for (let t = 0; t < paddedLen; t += 1) {
-      sumTc[t] += paddedShifted[t] * scale;
-      sumWeights[t] += paddedWeights[t];
+    if (refineType === "weighted_average") {
+      for (let t = 0; t < paddedLen; t += 1) {
+        // Apply identical window support to numerator and denominator to prevent divide-by-ringing
+        const w = paddedWeights[t] > 0.5 ? Math.min(1.0, paddedWeights[t]) : 0.0;
+        if (w > 0) {
+          sumTc[t] += paddedShifted[t] * scale * w;
+          sumWeights[t] += w;
+        }
+      }
+    } else {
+      for (let t = 0; t < paddedLen; t += 1) {
+        sumTc[t] += paddedShifted[t] * scale;
+        sumWeights[t] += paddedWeights[t];
+      }
     }
     totalValid += 1;
   }
@@ -325,8 +344,27 @@ export function refineProbeRegressor({
 
   const paddedOut = new Float64Array(paddedLen);
   if (refineType === "weighted_average") {
-    for (let t = 0; t < paddedLen; t += 1) {
-      paddedOut[t] = sumWeights[t] > 1e-9 ? sumTc[t] / sumWeights[t] : 0;
+    const minSupport = Math.max(1.0, 0.2 * totalValid);
+    const core = new Float64Array(nTimepoints);
+    for (let t = 0; t < nTimepoints; t += 1) {
+      const idx = actualPad + t;
+      core[t] = sumWeights[idx] >= minSupport ? sumTc[idx] / sumWeights[idx] : 0;
+    }
+    // Fill core and reflect-pad wings cleanly where voxel support tapers off
+    for (let t = 0; t < nTimepoints; t += 1) {
+      paddedOut[actualPad + t] = core[t];
+    }
+    for (let i = 0; i < actualPad; i += 1) {
+      const leftIdx = actualPad - 1 - i;
+      const rightIdx = actualPad + nTimepoints + i;
+      paddedOut[leftIdx] =
+        sumWeights[leftIdx] >= minSupport
+          ? sumTc[leftIdx] / sumWeights[leftIdx]
+          : core[Math.min(nTimepoints - 1, i)];
+      paddedOut[rightIdx] =
+        sumWeights[rightIdx] >= minSupport
+          ? sumTc[rightIdx] / sumWeights[rightIdx]
+          : core[Math.max(0, nTimepoints - 1 - i)];
     }
   } else {
     // Both 'pca' (mean of centered PCA inverse_transform == exact mean across voxels)
@@ -335,6 +373,35 @@ export function refineProbeRegressor({
     for (let t = 0; t < paddedLen; t += 1) {
       paddedOut[t] = sumTc[t] * invN;
     }
+  }
+
+  // Reject degenerate non-finite or zero-variance refined probes before filtering
+  let maxAbs = 0;
+  for (let t = 0; t < paddedLen; t += 1) {
+    const v = paddedOut[t];
+    if (!Number.isFinite(v)) {
+      return {
+        ok: false,
+        numInMask: totalValid,
+        offsetTime,
+        mse: 0,
+        refinedNonOs: previousNormRegressor,
+        refinedOs: doResample(initialX, previousNormRegressor, osX),
+        paddedNorm: null,
+      };
+    }
+    if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+  }
+  if (maxAbs < 1e-12) {
+    return {
+      ok: false,
+      numInMask: totalValid,
+      offsetTime,
+      mse: 0,
+      refinedNonOs: previousNormRegressor,
+      refinedOs: doResample(initialX, previousNormRegressor, osX),
+      paddedNorm: null,
+    };
   }
 
   // Bandpass filter and std-normalize both padded and unpadded refined regressor

@@ -176,8 +176,13 @@ export class NoncausalFilter {
     this._planCache = new Map();
 
     if (filtertype === "arb") {
-      this.lowerpass = lowerpass ?? 0.01;
-      this.upperpass = upperpass ?? 0.15;
+      const lp = lowerpass ?? 0.01;
+      const up = upperpass ?? 0.15;
+      if (!Number.isFinite(lp) || !Number.isFinite(up) || lp < 0 || up <= 0 || lp >= up) {
+        throw new Error(`Invalid custom filter passband [${lp}, ${up}] Hz.`);
+      }
+      this.lowerpass = lp;
+      this.upperpass = up;
       this.lowerstop = lowerstop ?? this.lowerpass * (1 - transitionFrac);
       this.upperstop = upperstop ?? this.upperpass * (1 + transitionFrac);
     } else {
@@ -187,6 +192,43 @@ export class NoncausalFilter {
       this.upperpass = freqs.upperpass;
       this.upperstop = freqs.upperstop;
     }
+  }
+
+  /**
+   * Validate this filter against the native acquisition sampling rate and duration,
+   * rejecting bands that are wholly above Nyquist, below the fundamental frequency,
+   * or collapse to an empty passband after frequency clamping.
+   */
+  validateForSampling(nativeFs, nativeLen) {
+    if (this.filtertype === "None") {
+      return { lowerpass: 0, upperpass: 0.5 * nativeFs, lowerstop: 0, upperstop: 0.5 * nativeFs };
+    }
+    const nyquist = 0.5 * nativeFs;
+    const lowestFreq = (2.0 * nativeFs) / nativeLen;
+
+    if (this.lowerpass > 0 && this.lowerpass >= nyquist) {
+      throw new Error(
+        `Filter band "${this.filtertype}" (low cutoff ${this.lowerpass.toFixed(4)} Hz) cannot be represented at Nyquist ${nyquist.toFixed(4)} Hz (TR ${(1 / nativeFs).toFixed(2)} s).`,
+      );
+    }
+    if (this.upperpass > 0 && this.upperpass <= lowestFreq) {
+      throw new Error(
+        `Filter band "${this.filtertype}" (high cutoff ${this.upperpass.toFixed(4)} Hz) is below the minimum resolvable frequency ${lowestFreq.toFixed(4)} Hz for ${nativeLen} volumes at TR ${(1 / nativeFs).toFixed(2)} s.`,
+      );
+    }
+
+    const plan = this.getPlan(nativeFs, nativeLen);
+    if (plan.lowerpass > 0 && plan.upperpass > 0 && plan.lowerpass >= plan.upperpass) {
+      throw new Error(
+        `Filter band "${this.filtertype}" collapses to an empty passband [${plan.lowerpass.toFixed(4)}, ${plan.upperpass.toFixed(4)}] Hz for this scan.`,
+      );
+    }
+    return {
+      lowerstop: plan.lowerstop,
+      lowerpass: plan.lowerpass,
+      upperpass: plan.upperpass,
+      upperstop: plan.upperstop,
+    };
   }
 
   getPlan(fs, dataLen) {
@@ -217,6 +259,11 @@ export class NoncausalFilter {
     if (ls > 0 && ls < lowestFreq) {
       if (this.correctfreq) ls = lowestFreq;
       else throw new Error(`Filter lowerstop ${ls} is below minimum frequency ${lowestFreq}`);
+    }
+    if (lp > 0 && up > 0 && lp >= up) {
+      throw new Error(
+        `Filter band "${this.filtertype}" is invalid for sampling rate ${fs.toFixed(3)} Hz and length ${dataLen}: clamped passband [${lp.toFixed(4)}, ${up.toFixed(4)}] Hz is empty.`,
+      );
     }
 
     let rawPadLen = this.padtime < 0 ? Math.floor(dataLen / 2) : Math.floor(this.padtime * fs);

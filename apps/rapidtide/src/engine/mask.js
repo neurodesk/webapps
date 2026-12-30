@@ -4,6 +4,37 @@
 // Pure ESM, zero DOM dependencies.
 
 /**
+ * Identify voxels whose entire timecourse is finite, and sanitize any non-finite
+ * samples in a copy before spatial smoothing so NaN/Inf cannot contaminate neighbors.
+ */
+export function sanitizeFiniteBold(boldData, nVox, nt) {
+  const finiteMask = new Uint8Array(nVox);
+  finiteMask.fill(1);
+  let hasNonFinite = false;
+  for (let t = 0; t < nt; t += 1) {
+    const base = t * nVox;
+    for (let v = 0; v < nVox; v += 1) {
+      if (!Number.isFinite(boldData[base + v])) {
+        finiteMask[v] = 0;
+        hasNonFinite = true;
+      }
+    }
+  }
+  if (!hasNonFinite) {
+    return { data: boldData, finiteMask, hasNonFinite: false };
+  }
+  const clean = new Float32Array(boldData.length);
+  for (let t = 0; t < nt; t += 1) {
+    const base = t * nVox;
+    for (let v = 0; v < nVox; v += 1) {
+      const val = boldData[base + v];
+      clean[base + v] = finiteMask[v] && Number.isFinite(val) ? val : 0;
+    }
+  }
+  return { data: clean, finiteMask, hasNonFinite: true };
+}
+
+/**
  * Compute temporal mean image across a 4D volume stored in NIfTI layout
  * (frame-major: index = t * nVox + v).
  */
@@ -13,7 +44,8 @@ export function computeMeanVolume(boldData, nVox, nt) {
   for (let t = 0; t < nt; t += 1) {
     const base = t * nVox;
     for (let v = 0; v < nVox; v += 1) {
-      mean[v] += boldData[base + v];
+      const val = boldData[base + v];
+      if (Number.isFinite(val)) mean[v] += val;
     }
   }
   for (let v = 0; v < nVox; v += 1) mean[v] *= invNt;
@@ -21,27 +53,38 @@ export function computeMeanVolume(boldData, nVox, nt) {
 }
 
 /**
- * Compute per-voxel temporal min/max range to detect constant/zero voxels.
+ * Compute per-voxel temporal min/max range to detect constant/zero or non-finite voxels.
  */
 export function computeNonConstantMask(boldData, nVox, nt) {
   const minV = new Float32Array(nVox);
   const maxV = new Float32Array(nVox);
+  const valid = new Uint8Array(nVox);
+  valid.fill(1);
   for (let v = 0; v < nVox; v += 1) {
     const val = boldData[v];
-    minV[v] = val;
-    maxV[v] = val;
+    if (!Number.isFinite(val)) {
+      valid[v] = 0;
+    } else {
+      minV[v] = val;
+      maxV[v] = val;
+    }
   }
   for (let t = 1; t < nt; t += 1) {
     const base = t * nVox;
     for (let v = 0; v < nVox; v += 1) {
+      if (!valid[v]) continue;
       const val = boldData[base + v];
-      if (val < minV[v]) minV[v] = val;
-      if (val > maxV[v]) maxV[v] = val;
+      if (!Number.isFinite(val)) {
+        valid[v] = 0;
+      } else {
+        if (val < minV[v]) minV[v] = val;
+        if (val > maxV[v]) maxV[v] = val;
+      }
     }
   }
   const nonConst = new Uint8Array(nVox);
   for (let v = 0; v < nVox; v += 1) {
-    if (maxV[v] > minV[v]) nonConst[v] = 1;
+    if (valid[v] && maxV[v] > minV[v]) nonConst[v] = 1;
   }
   return nonConst;
 }

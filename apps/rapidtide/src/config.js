@@ -19,7 +19,7 @@ export function outputFileName(stem, desc, suffix = "map.nii.gz") {
   return `${stem}_desc-${desc}_${suffix}`;
 }
 
-/** Parse a 1D regressor from TSV, CSV, or whitespace-delimited text. */
+/** Parse a single-column 1D probe regressor from TSV, CSV, or plain text. */
 export function parseRegressorText(text) {
   const lines = String(text || "")
     .split(/\r?\n/)
@@ -29,11 +29,16 @@ export function parseRegressorText(text) {
   for (let i = 0; i < lines.length; i += 1) {
     const tokens = lines[i].split(/[\t,; ]+/).filter(Boolean);
     if (!tokens.length) continue;
+    if (tokens.length > 1) {
+      throw new Error(
+        `Probe regressor must contain a single numeric column (found ${tokens.length} columns on line ${i + 1}).`,
+      );
+    }
     const v = Number(tokens[0]);
     if (Number.isFinite(v)) {
       values.push(v);
     } else if (i === 0) {
-      // Allow a header row on line 0
+      // Allow a single header label on line 0
       continue;
     } else {
       throw new Error(`Non-numeric value "${tokens[0]}" on line ${i + 1} of probe regressor.`);
@@ -42,7 +47,59 @@ export function parseRegressorText(text) {
   if (values.length < 16) {
     throw new Error(`Probe regressor has only ${values.length} numeric samples; expected at least 16.`);
   }
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < values.length; i += 1) {
+    if (values[i] < minV) minV = values[i];
+    if (values[i] > maxV) maxV = values[i];
+  }
+  if (maxV - minV < 1e-12) {
+    throw new Error("Probe regressor is constant (zero variance).");
+  }
   return Float64Array.from(values);
+}
+
+/** Validate and normalize Rapidtide run options shared by UI and WebMCP automation. */
+export function validateRapidtideOptions(raw) {
+  const trSec = Number(raw.trSec);
+  if (!Number.isFinite(trSec) || trSec <= 0) {
+    throw Object.assign(new Error("Enter a positive TR in seconds."), { field: "trSec" });
+  }
+  const lagMinSec = Number(raw.lagMinSec);
+  const lagMaxSec = Number(raw.lagMaxSec);
+  if (!Number.isFinite(lagMinSec) || !Number.isFinite(lagMaxSec) || lagMinSec >= lagMaxSec) {
+    throw Object.assign(new Error("Lag max must be greater than lag min."), { field: "lagMaxSec" });
+  }
+  const filterBand = String(raw.filterBand ?? "lfo");
+  const lowerPassHz = Number(raw.lowerPassHz ?? 0.01);
+  const upperPassHz = Number(raw.upperPassHz ?? 0.15);
+  if (filterBand === "arb") {
+    if (!Number.isFinite(lowerPassHz) || !Number.isFinite(upperPassHz) || lowerPassHz < 0 || upperPassHz <= 0 || lowerPassHz >= upperPassHz) {
+      throw Object.assign(new Error("Custom band requires 0 <= low cutoff < high cutoff."), { field: "upperPassHz" });
+    }
+  }
+  const passes = Math.max(1, Math.min(6, Math.round(Number(raw.passes ?? 3))));
+  const despecklePasses = Math.max(0, Math.min(4, Math.round(Number(raw.despecklePasses ?? 2))));
+  const spatialSigmaMm = Number(raw.spatialSigmaMm ?? -1);
+  if (!Number.isFinite(spatialSigmaMm) || spatialSigmaMm < -1 || spatialSigmaMm > 12) {
+    throw Object.assign(new Error("Spatial smoothing sigma must be between -1 (auto) and 12 mm."), { field: "spatialSigmaMm" });
+  }
+  return {
+    filterBand,
+    lowerPassHz,
+    upperPassHz,
+    trSec,
+    lagMinSec,
+    lagMaxSec,
+    passes,
+    corrWeighting: String(raw.corrWeighting ?? "phat"),
+    peakFitType: String(raw.peakFitType ?? "gauss"),
+    refineType: String(raw.refineType ?? "pca"),
+    despecklePasses,
+    spatialSigmaMm,
+    doDenoise: raw.doDenoise !== false,
+    externalRegressor: raw.externalRegressor ?? null,
+  };
 }
 
 /** Format pass-by-pass sLFO regressors as a BIDS-style TSV. */
@@ -79,6 +136,7 @@ export function formatSummaryTsv(summary, passHistory) {
     `run\tcorr_weighting\t${summary.corrWeighting}`,
     `run\tpeak_fit\t${summary.peakFitType}`,
     `run\tpasses\t${summary.passes}`,
+    `run\tregressor_source\t${summary.regressorSource}`,
     `run\tbrain_voxels\t${summary.brainVoxels}`,
     `run\tfitted_voxels\t${summary.fittedVoxels}`,
     `run\tfitted_pct\t${summary.fittedPct.toFixed(2)}`,
