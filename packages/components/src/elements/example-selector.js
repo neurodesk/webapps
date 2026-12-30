@@ -4,8 +4,7 @@ import { bindInfoTooltips, renderInfoIcon } from '../ui/bindInfoTooltips.js';
 import { fetchExampleFile } from '../worker/publisherExample.js';
 import { fetchModel } from '../worker/fetchModel.js';
 import { TRANSFER_RETRIES } from '../net/fetchWithRetry.js';
-import { bindPageDrop, deliverFiles, primaryInput } from '../ui/pageDrop.js';
-import { filesFromDirectoryHandle } from '../file-io/detectFiles.js';
+import { deliverFiles, filesFromDirectoryHandle, primaryInput } from '../file-io/detectFiles.js';
 
 let nextId = 0;
 
@@ -38,7 +37,14 @@ export function defineExampleSelector(view = globalThis.window) {
       upgradeProperties(this, ['examples', 'onLoad', 'onStatus', 'scope', 'fileActions', 'showLoaded', 'disabled']);
       this.#initialize();
       this.#bindScope();
-      bindPageDrop(this.ownerDocument);
+      // The shell may already have bound this document. Standalone pages
+      // install the same controller independently, including its Undo history.
+      const doc = this.ownerDocument;
+      if (!doc.documentElement.hasAttribute('data-nd-page-drop')) {
+        import('../ui/pageDrop.js').then(({ bindPageDrop }) => {
+          if (this.isConnected && this.ownerDocument === doc) bindPageDrop(doc);
+        }).catch(error => console.error('Could not enable page drop', error));
+      }
     }
 
     disconnectedCallback() {

@@ -2,7 +2,7 @@ import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
-const root = resolve(new URL('..', import.meta.url).pathname);
+const root = resolve(import.meta.dirname, '..');
 const outDir = resolve(root, process.env.SHOWCASE_OUT_DIR || 'dist/showcase');
 const buildEnv = process.env.SHOWCASE_BUILD_ENV || 'local';
 const versionSuffix = process.env.SHOWCASE_VERSION_SUFFIX || '';

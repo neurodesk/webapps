@@ -319,6 +319,35 @@ test('the monitor never rewrites an app status that explains a memory limit itse
   }
 });
 
+test('unrelated mutations skip session scans while a replacement footer still reports errors', async t => {
+  const { window } = new JSDOM('<input id="imageInput"><main id="viewer"></main><footer id="status"></footer>', {
+    url: 'https://apps.test/example/',
+  });
+  const { document } = window;
+  const viewer = document.getElementById('viewer');
+  const field = document.getElementById('imageInput');
+  const footer = document.getElementById('status');
+  const monitor = bindMemoryCrashMonitor(document);
+  t.after(() => {
+    monitor.destroy();
+    window.close();
+  });
+  await Promise.resolve();
+  const queries = t.mock.method(document, 'querySelector');
+  field.disabled = true;
+  viewer.append('Preview ready');
+  viewer.lastChild.data = 'Preview changed';
+  await Promise.resolve();
+  assert.equal(queries.mock.callCount(), 0);
+
+  const replacement = footer.cloneNode(true);
+  replacement.innerHTML = '<span id="statusText">RangeError: Array buffer allocation failed</span>';
+  footer.replaceWith(replacement);
+  await Promise.resolve();
+  assert.ok(replacement.querySelector('#statusText').classList.contains('error'));
+  assert.match(replacement.textContent, /memory/i);
+});
+
 test('progress animation does not rewrite the session checkpoint every frame', async (t) => {
   const url = 'https://webapps.neurodesk.org/synthseg/';
   const page = createWorkspaceDom(t, url);

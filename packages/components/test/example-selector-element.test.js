@@ -665,6 +665,32 @@ function accessSession(t, { files = [], folder = null } = {}) {
 const directory = (name, children) => ({ kind: 'directory', name, async *values() { yield* children; } });
 const handle = (window, name) => ({ kind: 'file', name, getFile: async () => new window.File([], name) });
 
+test('a standalone selector installs page drop once and Undo restores the picker selection', async t => {
+  const { window, input, choose, control } = accessSession(t, { files: ['picked.nii'] });
+  t.after(() => window.close());
+  const doc = window.document;
+  const footer = doc.createElement('footer');
+  footer.id = 'status';
+  doc.body.append(footer);
+  const bound = new Promise(resolve => {
+    const observer = new window.MutationObserver(() => {
+      if (!doc.documentElement.hasAttribute('data-nd-page-drop')) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(doc.documentElement, { attributes: true });
+  });
+  await bound;
+  control.parentElement.append(control);
+  await choose('files');
+  const { openFilesInPage } = await import('../src/ui/pageDrop.js');
+  assert.equal(doc.querySelectorAll('.nd-drop-overlay').length, 1);
+  assert.ok(openFilesInPage(doc, [new window.File([], 'dropped.nii')]));
+  assert.equal(input.files[0].name, 'dropped.nii');
+  footer.querySelector('.nd-status-undo').click();
+  assert.equal(input.files[0].name, 'picked.nii');
+});
+
 test('Load folder reads the chosen folder through File System Access with relative paths', async t => {
   const session = accessSession(t, {
     folder: window => directory('session', [

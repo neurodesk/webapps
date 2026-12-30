@@ -11,7 +11,7 @@ if (!chromePath) {
 }
 
 const server = spawn(process.execPath, ['scripts/serve-showcase.mjs', '8129'], {
-  cwd: new URL('..', import.meta.url).pathname,
+  cwd: new URL('..', import.meta.url),
   stdio: ['ignore', 'pipe', 'pipe']
 });
 

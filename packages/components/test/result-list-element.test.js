@@ -198,7 +198,7 @@ test('editable results offer Edit between the label and Download, and edited one
   window.close();
 });
 
-test('formats, stage descriptions and active state follow committed results', () => {
+test('formats, stage descriptions and active state follow committed results', async () => {
   const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="nifti png"></script>', { url: 'https://apps.test/n4/' });
   const element = createResultList({}, window.document);
   element.render({
@@ -218,28 +218,59 @@ test('formats, stage descriptions and active state follow committed results', ()
   assert.ok(mask.querySelector('.active'), 'clicking does not assume the preview succeeded');
   element.setActive('source');
   assert.ok(!mask.querySelector('.active'));
+  await element.actionsReady;
   assert.equal(element.querySelector('.nd-next-apps').href, 'https://apps.test/#input=nifti');
   element.render();
   assert.equal(element.querySelector('.nd-next-apps'), null);
   window.close();
 });
 
-test('a result links only to a format this catalogue accepts', () => {
+test('only the latest render wires actions, respecting edits, clear and removal', async t => {
+  const { list, window } = hostedResults(t, [imageTarget]);
+  window.showDirectoryPicker = async () => assert.fail('no picker during render');
+  const scan = { scan: fileRow('scan.nii') };
+  list.render(scan);
+  const first = list.actionsReady;
+  list.render({ text: fileRow('report.txt') });
+  const second = list.actionsReady;
+  list.render();
+  await Promise.all([first, second]);
+  assert.equal(list.querySelector('details, .nd-next-apps'), null);
+  assert.ok(list.querySelector('.nd-empty-state'));
+
+  list.render(scan);
+  list.setEditingEnabled(false);
+  await list.actionsReady;
+  assert.ok(list.querySelector('.nd-result-handoff button').disabled);
+  assert.ok(list.querySelector('.nd-result-local-save button').disabled);
+  list.remove();
+  await list.actionsReady;
+  assert.equal(list.querySelector('.nd-result-local-save'), null);
+  window.document.body.append(list);
+  list.setEditingEnabled(true);
+  await list.actionsReady;
+  assert.equal(list.querySelector('.nd-result-local-save button').disabled, false);
+});
+
+test('a result links only to a format this catalogue accepts', async () => {
   const { window } = new JSDOM('<script data-neurodesk-app-shell data-more-apps-href="../" data-catalog-inputs="nifti tiff"></script>', { url: 'https://apps.test/example/' });
   const list = createResultList({}, window.document);
   const plot = { file: { name: 'plot.png' } };
   list.render({ plot, labels: { file: { name: 'labels.tif' } } });
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-next-apps').href, 'https://apps.test/#input=tiff');
   list.render({ plot });
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-next-apps'), null);
   window.close();
 });
 
-test('single-app and offline bundles omit links that would require a new catalogue tab', () => {
+test('single-app and offline bundles omit links that would require a new catalogue tab', async () => {
   for (const attr of ['', 'data-catalog-inputs=""']) {
     const { window } = new JSDOM(`<script data-neurodesk-app-shell data-more-apps-href="../" ${attr}></script>`);
     const list = createResultList({}, window.document);
     list.render({ image: { file: { name: 'result.nii.gz' } } });
+    await list.actionsReady;
     assert.equal(list.querySelector('.nd-next-apps'), null);
     window.close();
   }
@@ -263,10 +294,12 @@ test('rendering formats, catalogue links and ZIP actions never builds a deferred
   }, window.document);
   const outputs = { movie, table: { file: new File(['table'], 'table.csv') } };
   list.render(outputs);
+  await list.actionsReady;
   assert.equal(builds, 0);
   assert.equal(list.querySelector('.nd-next-apps'), null);
   movie.filename = 'movie.tif';
   list.render(outputs);
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-stage-label').dataset.format, 'TIFF');
   assert.equal(list.querySelector('.nd-next-apps').hash, '#input=tiff');
   assert.equal(list.querySelector('.nd-result-archive'), null);
@@ -293,8 +326,10 @@ test('ZIP output preserves file names and bytes and refuses duplicate names', as
   const list = createResultList({ archive: createResultArchive('test.zip', assert.fail) }, window.document);
   const input = { isInput: true, file: new File(['input'], 'input.nii.gz') };
   list.render({ input, output: { file: files[0] } });
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-result-archive'), null);
   list.render({ input, output: { file: files[0] }, table: { file: files[1] } });
+  await list.actionsReady;
   assert.ok(list.querySelector('.nd-result-archive'));
   window.close();
 });
@@ -321,7 +356,7 @@ function hostedResults(t, targets) {
 const imageTarget = { title: 'Image maths', path: 'maths', formats: ['nifti'] };
 const fileRow = name => ({ file: new File(['contents'], name) });
 
-test('the result picker lists only outputs with a single-file destination, and keeps the stage order', t => {
+test('the result picker lists only outputs with a single-file destination, and keeps the stage order', async t => {
   const { list, window } = hostedResults(t, [
     imageTarget,
     { title: 'Table analysis', path: 'tables', formats: ['table'] },
@@ -340,6 +375,7 @@ test('the result picker lists only outputs with a single-file destination, and k
     text: { filename: 'unavailable.nii.gz' },
   };
   list.render(rows);
+  await list.actionsReady;
   const panel = list.querySelector('.nd-result-handoff');
   assert.equal(panel.open, false);
   assert.equal(panel.previousElementSibling.dataset.stage, 'text');
@@ -363,26 +399,30 @@ test('the result picker lists only outputs with a single-file destination, and k
   list.setEditingEnabled(true);
   app.focus();
   list.render({ ...rows, labels: fileRow('updated.tsv') });
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-result-handoff'), panel);
   assert.equal(window.document.activeElement, app);
   assert.equal(result.value, 'labels');
   list.render({ labels: rows.labels });
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-next-apps').hash, '#input=table');
   assert.equal(list.querySelectorAll('select').length, 1);
   list.render({ source: rows.source, text: rows.text, meta: rows.meta });
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-result-handoff'), null);
   assert.equal(list.querySelector('.nd-next-apps').hash, '#input=nifti', 'a filename alone still supports discovery');
   list.render({ source: rows.source, meta: rows.meta });
+  await list.actionsReady;
   assert.equal(list.querySelector('.nd-next-apps'), null);
 });
 
-test('a row can narrow compatible destinations as its contents change without preparing the transfer', t => {
+test('a row can narrow compatible destinations as its contents change without preparing the transfer', async t => {
   const { list } = hostedResults(t, [
     { title: 'Profile', path: 'profile', formats: ['csv'] },
     { title: 'Plot', path: 'plot', formats: ['csv'] },
     imageTarget,
   ]);
-  function render(count) {
+  async function render(count) {
     list.render({
       summary: {
         ...fileRow('summary.csv'),
@@ -390,22 +430,24 @@ test('a row can narrow compatible destinations as its contents change without pr
         get handoffFile() { throw new Error('only prepare the CSV on Open'); },
       },
     });
+    await list.actionsReady;
     return [...list.querySelectorAll('.nd-result-handoff option')].map(option => option.value);
   }
-  assert.deepEqual(render(2), ['', 'profile', 'plot']);
-  assert.deepEqual(render(1), ['profile']);
-  assert.deepEqual(render(0), []);
+  assert.deepEqual(await render(2), ['', 'profile', 'plot']);
+  assert.deepEqual(await render(1), ['profile']);
+  assert.deepEqual(await render(0), []);
   assert.equal(list.querySelector('.nd-result-handoff'), null);
   assert.ok(list.querySelector('.nd-download-btn'));
 });
 
-test('a format link alone or the DICOM list does not authorize a result transfer', t => {
+test('a format link alone or the DICOM list does not authorize a result transfer', async t => {
   const { list, window } = hostedResults(t, []);
   const info = window.document.querySelector('[data-neurodesk-app-information]');
   for (const payload of ['{', '{}', JSON.stringify({ catalog: [imageTarget] })]) {
     info.textContent = payload;
     assert.equal(list.canOpen('NIfTI'), false);
     list.render({ output: fileRow('volume.nii') });
+    await list.actionsReady;
     assert.equal(list.querySelector('.nd-result-handoff'), null);
     assert.equal(list.querySelector('.nd-next-apps').hash, '#input=nifti');
   }
@@ -420,6 +462,7 @@ test('a failed transfer can retry with the latest lazy file and never encodes on
   });
   let builds = 0;
   list.render({ movie: { filename: 'old.tif', get file() { throw new Error('stale file read'); } } });
+  await list.actionsReady;
   const panel = list.querySelector('details');
   panel.open = true;
   const open = panel.querySelector('button');
@@ -430,6 +473,7 @@ test('a failed transfer can retry with the latest lazy file and never encodes on
       return new File(['data'], 'private.tiff');
     },
   } });
+  await list.actionsReady;
   assert.equal(builds, 0);
   assert.equal(requests.length, 0);
   for (const attempt of [1, 2]) {
@@ -464,6 +508,7 @@ test('cancelling, replacing or removing results aborts the pending navigation an
     () => list.remove(),
   ]) {
     list.render({ scan: fileRow('scan.nii') });
+    await list.actionsReady;
     list.querySelector('details button').click();
     assert.ok(progress.isRunActive());
     assert.equal(signal.aborted, false);

@@ -2,7 +2,6 @@ import { downloadFile } from '../file-io/download.js';
 import { convertsDicom, describeFile, prepareImageInput, projectInputFiles } from './files.js';
 import { createViewerRegistry } from './viewers.js';
 import { createAgentConnection } from './agent-connection.js';
-import { operationParametersSchema } from './parameters.js';
 
 let pageRegistration;
 const copy = value => structuredClone(value);
@@ -75,7 +74,8 @@ function sourceAddress(role, source) {
 export function registerAppAutomation({ app, operations, convertDicom, sourceRoots = {}, contractUrl = 'automation.json', contract: providedContract, document: doc = globalThis.document, target = globalThis, download = downloadFile }) {
   const adopted = new Map();
   const viewers = createViewerRegistry();
-  let contract;
+  // Snapshot caller-owned defaults immediately. Only remote contracts wait for first use.
+  let contract = providedContract && copy(providedContract);
   let active;
   let artifacts = new Map();
   /** @type {any} */
@@ -88,9 +88,13 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
   transfer.dataset.neurodeskInput = 'dataset';
   if (doc.getElementById(transfer.id)) throw new Error('Application automation is already registered');
   doc.body.append(transfer);
-  const ready = (async () => {
-    if (providedContract) contract = copy(providedContract);
-    else {
+  let ready;
+  function ensureReady() {
+    return ready ??= loadContract();
+  }
+
+  async function loadContract() {
+    if (!contract) {
       const response = await fetch(new URL(contractUrl, doc.baseURI));
       if (!response.ok) throw new Error(`Automation contract could not be loaded (${response.status})`);
       contract = await response.json();
@@ -98,9 +102,7 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
     validateRegistration(contract, app, operations, convertDicom);
     snapshot.appVersion = contract.appVersion;
     return copy(contract);
-  })();
-  // Loading is lazy from the caller's perspective; dispatch and .ready preserve the error.
-  ready.catch(() => {});
+  }
 
   function failureFrom(error) {
     const detail = error && typeof error === 'object' ? error : null;
@@ -224,7 +226,8 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
   }
 
   async function dispatch(command, request = {}) {
-    await ready;
+    const initial = snapshot;
+    await ensureReady();
     if (!object(request)) throw new Error('Automation command arguments must be an object');
     if (command === 'describe') return copy(contract);
     if (command === 'snapshot') {
@@ -255,7 +258,11 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
       }));
     }
     if (command === 'start') {
-      if (!terminal.has(snapshot.state)) throw new Error('An operation is already running');
+      // Keep the idle check and activation in one turn, after loading Zod.
+      // Reset and competing starts replace the snapshot while we wait.
+      const { operationParametersSchema } = await import('./parameters.js');
+      if (snapshot !== initial && snapshot.state === 'idle') throw new Error('Examination cleared');
+      if (snapshot !== initial || !terminal.has(snapshot.state)) throw new Error('An operation is already running');
       const operation = requestedOperation(request, ['inputs', 'selections']);
       const name = request.operation ?? contract.defaultOperation;
       const parameters = operationParametersSchema(operation.parameters).parse(request.parameters);
@@ -298,7 +305,8 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
     target.dispatchEvent?.(new target.Event('neurodesk-automation-reset'));
   }
   const handle = {
-    ready, dispatch, reset,
+    get ready() { return ensureReady(); },
+    dispatch, reset,
     registerViewer: (id, adapter) => viewers.register(id, adapter),
     agentConnection: options => createAgentConnection(() => viewers.niivue(), options),
   };
@@ -306,7 +314,7 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
     dispatch,
     running: () => !terminal.has(snapshot.state),
     async adopt(role, files) {
-      await ready;
+      await ensureReady();
       return adopt(role, files);
     },
   });

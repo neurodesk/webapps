@@ -29,6 +29,8 @@ export interface ResultListOptions<Result extends StageResult = StageResult> {
 
 export interface ResultListElement<Result extends StageResult = StageResult> extends HTMLElement {
   stageLabels: Record<string, string>;
+  /** Settles after the current render has wired its optional handoff and local save controls. */
+  readonly actionsReady: Promise<void>;
   render(results?: Record<string, Result>, stageOrder?: string[]): void;
   /** Whether another app on this site accepts the format, e.g. CSV. */
   canOpen(format: string): boolean;

@@ -14,9 +14,9 @@
 import { createElement } from '../core/dom.js';
 import { clearFieldError, showFieldError } from '../core/fieldError.js';
 import { fileFormat, materializedResultFile } from '../core/resultFile.js';
+import { classifiedInputs } from '../file-io/detectFiles.js';
 import { getSharedLocalMounts, saveFilesToDirectory } from '../local-mounts/manager.js';
 import { localMountsPolicy } from '../local-mounts/schema.js';
-import { classifiedInputs } from './pageDrop.js';
 import { renderSidebarSection } from './renderSidebarSection.js';
 
 let nextId = 0;

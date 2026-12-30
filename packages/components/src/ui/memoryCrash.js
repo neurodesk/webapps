@@ -93,6 +93,10 @@ const ACTIVE_STATUS_VERB = new RegExp(
 
 const ACTION_BUTTON_SELECTOR = '.nd-btn-primary, .btn-primary, #runButton, #processButton, #applyBtn';
 const NON_WORKFLOW_CLICK_SELECTOR = '.nd-app-bar, dialog, .modal-overlay, .nd-modal-overlay, .nd-console-container, .console-container, nd-console';
+const STATUS_TEXT_SELECTOR = '#statusText, #statusMsg, #status .nd-status-text';
+const PROGRESS_SELECTOR = '#status progress, #progress';
+const CANCEL_SELECTOR = 'footer#status .nd-btn-cancel, #cancelButton, #cancelBtn';
+const EXAMPLES_SELECTOR = '[data-neurodesk-examples]';
 const CONSOLE_OUTPUT_SELECTOR = 'nd-console .nd-console-output, .nd-console-output, .console-output, #consoleOutput';
 const VIEWER_CANVAS_SELECTOR = '#gl1, #viewer canvas, [data-neurodesk-viewer-canvas], .nd-viewer-canvas-wrapper canvas, .viewer-canvas-wrapper canvas, .nvslide-pane-main canvas';
 const NON_VIEWER_CANVAS_CONTAINER = '.nd-viewer-report, .nd-chart, .nd-chart-figure';
@@ -219,8 +223,38 @@ export function formatMemoryError(value, options = {}) {
   };
 }
 
+const MONITORED_TEXT = [STATUS_TEXT_SELECTOR, CONSOLE_OUTPUT_SELECTOR, 'nd-console'].join(', ');
+const MONITORED_ELEMENTS = [MONITORED_TEXT, '#status', PROGRESS_SELECTOR, CANCEL_SELECTOR, EXAMPLES_SELECTOR].join(', ');
+
+function affectsSession(record) {
+  const { target, attributeName, type } = record;
+  if (type === 'attributes') {
+    if (attributeName === 'value') return target.tagName === 'PROGRESS' && target.matches(PROGRESS_SELECTOR);
+    if (attributeName === 'data-example-state') return target.matches(EXAMPLES_SELECTOR);
+    if (attributeName === 'data-neurodesk-state') return target.matches(STATUS_TEXT_SELECTOR);
+    return target.matches(CANCEL_SELECTOR);
+  }
+  const parent = type === 'characterData' ? target.parentElement : target;
+  if (parent?.closest(MONITORED_TEXT)) return true;
+  if (type !== 'childList') return false;
+  // Removed controls no longer match selectors qualified by their footer.
+  if (target.closest('#status') && record.removedNodes.length) {
+    for (const node of record.removedNodes) {
+      if (node.nodeType === 1) return true;
+    }
+  }
+  // A footer or console may be mounted late or replaced as an entire subtree.
+  for (const nodes of [record.addedNodes, record.removedNodes]) {
+    for (const node of nodes) {
+      if (node.nodeType === 1 && (node.matches(MONITORED_ELEMENTS)
+        || (node.childElementCount && node.querySelector(MONITORED_ELEMENTS)))) return true;
+    }
+  }
+  return false;
+}
+
 function findStatusElement(doc) {
-  return doc.querySelector('#statusText, #statusMsg, footer#status .nd-status-text, #status .nd-status-text');
+  return doc.querySelector(STATUS_TEXT_SELECTOR);
 }
 
 // Key by the shell's app id when known: a single-page app such as dicompare
@@ -543,9 +577,9 @@ export function bindMemoryCrashMonitor(doc = globalThis.document, options = {}) 
     const statusEl = findStatusElement(doc);
     const text = cleanText(statusEl?.textContent);
     const runState = statusEl?.dataset?.neurodeskState || '';
-    const exampleLoading = doc.querySelector('[data-neurodesk-examples]')?.dataset?.exampleState === 'loading';
-    const progress = doc.querySelector('footer#status progress, #status progress, #progress');
-    const cancel = doc.querySelector('footer#status .nd-btn-cancel, #cancelButton, #cancelBtn');
+    const exampleLoading = doc.querySelector(EXAMPLES_SELECTOR)?.dataset?.exampleState === 'loading';
+    const progress = doc.querySelector(PROGRESS_SELECTOR);
+    const cancel = doc.querySelector(CANCEL_SELECTOR);
     const cancelVisible = Boolean(cancel && !cancel.hidden && !cancel.disabled);
     const indeterminate = Boolean(progress && progress.tagName === 'PROGRESS' && !progress.hasAttribute('value'));
     const midProgress = Boolean(
@@ -802,9 +836,14 @@ export function bindMemoryCrashMonitor(doc = globalThis.document, options = {}) 
   function syncLostCanvasVisibilityObserver() {
     if (lostCanvases.size > 0) {
       if (!lostCanvasObserver && view?.MutationObserver && doc.body) {
-        lostCanvasObserver = new view.MutationObserver(() => {
+        lostCanvasObserver = new view.MutationObserver(records => {
           if (applying) return;
-          reconcileLostCanvases();
+          for (const canvas of lostCanvases) {
+            if (records.some(record => record.target.contains(canvas))) {
+              reconcileLostCanvases();
+              return;
+            }
+          }
         });
         lostCanvasObserver.observe(doc.body, {
           subtree: true,
@@ -938,6 +977,12 @@ export function bindMemoryCrashMonitor(doc = globalThis.document, options = {}) 
   const observer = view?.MutationObserver
     ? new view.MutationObserver((records) => {
       if (applying) return;
+      // Viewer redraws, field updates and elapsed-time ticks are unrelated
+      // to the session. Still prune lost canvases when a subtree is removed.
+      if (!records.some(affectsSession)) {
+        if (lostCanvases.size && records.some(record => record.type === 'childList')) reconcileLostCanvases();
+        return;
+      }
       // Progress animation changes only a bar's value, often every frame;
       // it cannot carry an error, so only the run state needs a look.
       const progressOnly = records.every((record) => record.type === 'attributes'

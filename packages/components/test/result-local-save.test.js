@@ -3,6 +3,21 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createResultList } from '../src/elements/result-list.js';
 
+async function saveAndWait(button) {
+  const { MutationObserver } = button.ownerDocument.defaultView;
+  const done = new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      if (button.disabled) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(button, { attributes: true, attributeFilter: ['disabled'] });
+  });
+  button.click();
+  assert.ok(button.disabled);
+  await done;
+}
+
 function createStubDir(name) {
   const written = new Map();
   return {
@@ -75,6 +90,7 @@ test('resultLocalSave saves protected downloadable file bytes rather than unprot
 
   const list = createResultList({ element: 'results' }, window.document);
   list.render({ summary: resultObj });
+  await list.actionsReady;
 
   // Lazy getters must NOT have been evaluated during render.
   assert.equal(getterCalls, 0);
@@ -84,9 +100,7 @@ test('resultLocalSave saves protected downloadable file bytes rather than unprot
   assert.ok(disclosure, 'Save to local folder disclosure renders when showDirectoryPicker exists');
   assert.equal(disclosure.open, false, 'starts collapsed');
 
-  const saveBtn = disclosure.querySelector('button');
-  saveBtn.click();
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await saveAndWait(disclosure.querySelector('button'));
 
   assert.deepEqual(pickerCalls, [{ mode: 'readwrite' }]);
   assert.equal(getterCalls, 1, 'downloadable file getter evaluated once on Save');
@@ -95,7 +109,7 @@ test('resultLocalSave saves protected downloadable file bytes rather than unprot
   window.close();
 });
 
-test('resultLocalSave stays available when handoffFile is explicitly null, and stays hidden when disabled by app policy or opt-out', () => {
+test('resultLocalSave stays available when handoffFile is explicitly null, and stays hidden when disabled by app policy or opt-out', async () => {
   const dom = new JSDOM('<!doctype html><html><body><div id="r1"></div><div id="r2"></div></body></html>');
   const { window } = dom;
   window.showDirectoryPicker = async () => createStubDir('out');
@@ -104,6 +118,7 @@ test('resultLocalSave stays available when handoffFile is explicitly null, and s
   list1.render({
     a: { description: 'Private report', file: new File(['ok'], 'report.txt'), handoffFile: null },
   });
+  await list1.actionsReady;
   assert.ok(list1.querySelector('.nd-result-local-save'), 'handoffFile: null does not disable local save');
 
   const list2 = createResultList({ element: 'r2' }, window.document);
@@ -111,12 +126,14 @@ test('resultLocalSave stays available when handoffFile is explicitly null, and s
   list2.render({
     a: { description: 'Series row', file: new File(['ok'], 'series.nii.gz') },
   });
+  await list2.actionsReady;
   assert.equal(list2.querySelector('.nd-result-local-save'), null, 'localSave = false opts out cleanly');
 
   window.document.documentElement.setAttribute('data-neurodesk-local-mounts', 'disabled');
   list1.render({
     a: { description: 'De-identified scan', file: new File(['ok'], 'scan.nii.gz') },
   });
+  await list1.actionsReady;
   assert.equal(list1.querySelector('.nd-result-local-save'), null, 'disabled mount policy hides local save');
   window.close();
 });
@@ -167,10 +184,10 @@ test('resultLocalSave evaluates lazy All results one at a time when filename met
       },
     },
   });
+  await list.actionsReady;
 
   const disclosure = list.querySelector('.nd-result-local-save');
-  disclosure.querySelector('button').click();
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await saveAndWait(disclosure.querySelector('button'));
 
   assert.deepEqual(events, [
     'eval:first.nii.gz',

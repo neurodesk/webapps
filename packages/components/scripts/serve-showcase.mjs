@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 
-const root = resolve(new URL('..', import.meta.url).pathname);
+const root = resolve(import.meta.dirname, '..');
 const requestedPort = Number(process.argv[2] || process.env.PORT || 8080);
 const host = process.env.HOST || '127.0.0.1';
 

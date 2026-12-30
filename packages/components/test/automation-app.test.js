@@ -33,6 +33,44 @@ async function completed(dispatch) {
   throw new Error('Operation did not settle');
 }
 
+test('describe, adoption and ready share the first lazy contract request', async t => {
+  const dom = new JSDOM('<body></body>', { url: 'https://example.test/test/' });
+  t.after(() => dom.window.close());
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url.href);
+    return Response.json(contract());
+  });
+  const registration = registerAppAutomation({
+    app: 'test', document: dom.window.document, target: dom.window,
+    operations: { run: async () => result() },
+  });
+  const api = dom.window.neurodeskAutomation;
+  await Promise.resolve();
+  assert.deepEqual(requests, []);
+  const described = api.dispatch('describe');
+  const adopted = api.adopt('image', [new File(['bytes'], 'test.nii')]);
+  const ready = registration.ready;
+  assert.equal(registration.ready, ready);
+  assert.deepEqual(await ready, contract());
+  assert.deepEqual(await described, contract());
+  assert.deepEqual(await adopted, { role: 'image', count: 1 });
+  assert.deepEqual(requests, ['https://example.test/test/automation.json']);
+});
+
+test('only one concurrent start can claim the adopted files, and reset invalidates pending starts', async t => {
+  const f = fixture(t, async () => result());
+  await f.upload();
+  const starts = await Promise.allSettled([f.dispatch('start'), f.dispatch('start')]);
+  assert.equal(starts.filter(start => start.status === 'fulfilled').length, 1);
+  assert.match(starts.find(start => start.status === 'rejected').reason.message, /already running/);
+  assert.equal((await completed(f.dispatch)).state, 'succeeded');
+  const pending = f.dispatch('start');
+  f.registration.reset();
+  await assert.rejects(pending, /cleared/);
+  assert.equal((await f.dispatch('snapshot')).state, 'idle');
+});
+
 test('dispatch waits for actual operation, hashes original files and downloads explicit artifacts', async t => {
   let resolve;
   const gate = new Promise(done => { resolve = done; });
