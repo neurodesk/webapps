@@ -118,6 +118,7 @@ canonical source commit and declared licence for each app are recorded in
 - `apps/petpvc`: Apache-2.0 (`packages/petpvc/LICENSE`), browser interface for `@neurodesk/petpvc`
 - `packages/phantomkit`: Apache-2.0 (`packages/phantomkit/LICENSE`), browser port of MRI/PET phantom QA routines from `Australian-Imaging-Service/phantomkit` (`22aae4e1`, Apache-2.0)
 - `apps/phantomkit`: Apache-2.0 AND BSD-3-Clause AND MPL-2.0 (`apps/phantomkit/LICENSE`, `apps/phantomkit/NOTICE`), browser interface for `@neurodesk/phantomkit` bundling `@neurodesk/dwidenoise` (BSD-3-Clause), `@neurodesk/degibbs` (MPL-2.0), and `@neurodesk/n4` (Apache-2.0 AND MPL-2.0)
+- `apps/rapidtide`: Apache-2.0 (`apps/rapidtide/LICENSE`, `apps/rapidtide/NOTICE`), browser algorithmic port of `bbfrederick/rapidtide` v3.2.0 hemodynamic time-lag / sLFO cross-correlation mapping and GLM physiological denoising
 - `apps/stardist`: BSD-3-Clause (`apps/stardist/LICENSE`), as the StarDist 0.9.1 and CSBDeep 0.8.1 code it
   ports and the pretrained `2D_versatile_fluo`, `2D_versatile_he`, `2D_paper_dsb2018` and `3D_demo` models
   it runs; attribution, and the Boost Software License of the bundled `clipper-lib`, in `apps/stardist/NOTICE`.
@@ -263,6 +264,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
 | `apps/phantomkit` | `Apache-2.0 AND BSD-3-Clause AND MPL-2.0` | `apps/phantomkit/LICENSE`, `apps/phantomkit/NOTICE` |
 | `apps/radtract` | `Apache-2.0 AND BSD-3-Clause` | `apps/radtract/LICENSE`, `apps/radtract/LICENSE-pyradiomics`, `apps/radtract/NOTICE` |
+| `apps/rapidtide` | `Apache-2.0` | `apps/rapidtide/LICENSE`, `apps/rapidtide/NOTICE` |
 | `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
 | `apps/sdc` | `GPL-3.0-or-later` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
 | `apps/shim-toolbox` | `GPL-3.0-only` | `apps/shim-toolbox/LICENSE`, `apps/shim-toolbox/NOTICE` |

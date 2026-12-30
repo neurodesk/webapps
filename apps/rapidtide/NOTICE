@@ -1,0 +1,23 @@
+Rapidtide (Neurodesk Webapp) — Third-party attributions
+
+1. rapidtide (bbfrederick/rapidtide v3.2.0)
+   License: Apache License, Version 2.0 (see LICENSE)
+   Source: https://github.com/bbfrederick/rapidtide
+   Copyright 2016-2026 Blaise deB. Frederick and rapidtide contributors.
+
+   The browser signal-processing engine under apps/rapidtide/src/engine/ is an
+   algorithmic JavaScript port of rapidtide's hemodynamic time-lag / sLFO
+   cross-correlation mapping, peak fitting, 3D median despeckling, iterative
+   regressor refinement, and lag-shifted GLM physiological denoising pipeline.
+
+   Citations:
+   - Frederick B, Salo T, Drucker DM, Zhang D, Han X. rapidtide: a suite of
+     Python programs used to perform time delay analysis on functional imaging
+     data [Software]. Zenodo. https://doi.org/10.5281/zenodo.814990
+   - Erdoğan SB, Tong Y, Hocke LM, Lindsey KP, Frederick BdeB. Correcting for
+     Blood Arrival Time in Global Mean Regression Enhances Functional
+     Connectivity Analysis of Resting State fMRI-BOLD Signals. Frontiers in
+     Human Neuroscience. 2016;10:311. https://doi.org/10.3389/fnhum.2016.00311
+   - Tong Y, Frederick BdeB. Studying the spatial distribution of physiological
+     effects on BOLD signals using ultrafast fMRI. Frontiers in Human
+     Neuroscience. 2014;8:196. https://doi.org/10.3389/fnhum.2014.00196
