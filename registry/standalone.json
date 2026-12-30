@@ -3021,42 +3021,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.0.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-linux-x64.tar.gz",
-          "sha256": "09e5069a7de2d847f877621a846d43fc6dbe88df4fdd608c0658b13357f15d9d",
-          "bytes": 70155249,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-linux-x64.tar.gz.validation.txt",
+          "version": "1.0.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261230/syncro-1.0.20261230-linux-x64.tar.gz",
+          "sha256": "59aa95d7cb57e3f20b3b2aebfb074b7e655bc6c7927b867dfbecb2f9befa8a43",
+          "bytes": 70175142,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261230/syncro-1.0.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf syncro-1.0.20261222-linux-x64.tar.gz\n./syncro-1.0.20261222-linux-x64/syncro input.nii.gz results --threads 4",
+          "command": "tar -xzf syncro-1.0.20261230-linux-x64.tar.gz\n./syncro-1.0.20261230-linux-x64/syncro input.nii.gz results --threads 4",
           "scanner": {
             "displayName": "SYNcro",
-            "descriptorSha256": "14feb794f6d109b8bf82187ba3f81832933d5bb1dc5d8429766643ca8a032a4c"
+            "descriptorSha256": "f70b443b9d81a2f0467188b16dfa1ea56fa542270f6f428f8f4a044ee546a29e"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.0.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-macos-arm64.pkg",
-          "sha256": "2eee59d4d725d4d3ca65e219f0d842ec36ab48b616c551cc1971f04b58f29463",
-          "bytes": 68157260,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-macos-arm64.pkg.validation.txt",
+          "version": "1.0.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261230/syncro-1.0.20261230-macos-arm64.pkg",
+          "sha256": "2b74ee17d7c98b92380496c539dd5dd675ceeb16466c04910bf7b502151cab70",
+          "bytes": 68176171,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261230/syncro-1.0.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg syncro-1.0.20261222-macos-arm64.pkg -target /\nsyncro self-check\nsyncro input.nii.gz results --threads 4"
+          "command": "sudo installer -pkg syncro-1.0.20261230-macos-arm64.pkg -target /\nsyncro self-check\nsyncro input.nii.gz results --threads 4"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.0.20261222",
-          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-windows-x64.zip",
-          "sha256": "8fd6d5aa268d7cd5bd1134d8384afd36f9d5cd6900ff1b994ad44c0b978a4f06",
-          "bytes": 64969608,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261222/syncro-1.0.20261222-windows-x64.zip.validation.txt",
+          "version": "1.0.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261230/syncro-1.0.20261230-windows-x64.zip",
+          "sha256": "aa17d938048e3144058fe90d60397da8bb4160a6a353be3e05b24cff225ff225",
+          "bytes": 64992594,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/syncro-v1.0.20261230/syncro-1.0.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\syncro-1.0.20261222-windows-x64.zip -DestinationPath .\n.\\syncro-1.0.20261222-windows-x64\\syncro.exe input.nii.gz results --threads 4",
+          "command": "Expand-Archive -Path .\\syncro-1.0.20261230-windows-x64.zip -DestinationPath .\n.\\syncro-1.0.20261230-windows-x64\\syncro.exe input.nii.gz results --threads 4",
           "scanner": {
             "displayName": "SYNcro",
-            "descriptorSha256": "bba1ceca72b8ba755ec4a6ddf5e752001c9880d379da733e807a91c6b189af36"
+            "descriptorSha256": "d8d78895ec9264bc70d89e8f86f7c02c107d28ed89a23aec9c493cfe9e96727b"
           }
         }
       ],
