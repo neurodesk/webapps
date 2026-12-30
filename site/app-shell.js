@@ -55,10 +55,11 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     .catch((error) => console.warn('Neurodesk memory crash monitor could not start:', error));
 
   async function removeStaleWorker() {
-    if (!('serviceWorker' in navigator) ||
+    const sw = window.navigator?.serviceWorker;
+    if (!sw ||
         document.querySelector('meta[name="neurodesk-runtime-manifest"], script[src*="coi-serviceworker.js"]')) return;
-    const scope = new URL('.', location.href).href;
-    for (const registration of await navigator.serviceWorker.getRegistrations()) {
+    const scope = new URL('.', window.location.href).href;
+    for (const registration of await sw.getRegistrations()) {
       if (registration.scope !== scope) continue;
       const workers = [registration.active, registration.waiting, registration.installing];
       if (workers.some(worker => worker?.scriptURL.endsWith('/coi-serviceworker.js'))) {
@@ -76,10 +77,10 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
       .catch((error) => console.warn('Neurodesk handoff cleanup failed:', error));
   }
   if (window.requestIdleCallback) window.requestIdleCallback(cleanup, { timeout: 3000 });
-  else setTimeout(cleanup, 1000);
+  else window.setTimeout(cleanup, 1000);
 
   // Files another app sent here open as a page drop would open them.
-  if (/[#&]handoff=/.test(location.hash)) {
+  if (/[#&]handoff=/.test(window.location?.hash || '')) {
     import(/* @vite-ignore */ new URL('handoff/receive.js', metadata.componentsHref).href)
       .then(({ receiveHandoff }) => receiveHandoff(document))
       .catch((error) => {
@@ -90,7 +91,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   }
 
   // A browser's built-in agent reaches the app through WebMCP. Browsers without it load none of that code.
-  const modelContext = document.modelContext ?? navigator.modelContext;
+  const modelContext = document.modelContext ?? window.navigator?.modelContext;
   if (modelContext) {
     import(/* @vite-ignore */ new URL('webmcp/page.js', metadata.componentsHref).href)
       .then(({ exposeWebMcp }) => exposeWebMcp(modelContext, document))
@@ -695,7 +696,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     if (target?.closest(barSelector)) return true;
     for (const nodes of [record.addedNodes, record.removedNodes]) {
       for (const node of nodes) {
-        if (node.nodeType === Node.ELEMENT_NODE && (node.matches(barSelector) || node.querySelector(barSelector))) return true;
+        if (node.nodeType === 1 && (node.matches(barSelector) || node.querySelector(barSelector))) return true;
       }
     }
     return false;
