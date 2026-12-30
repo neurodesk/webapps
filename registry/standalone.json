@@ -4016,42 +4016,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.10.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-linux-x64.tar.gz",
-          "sha256": "3b78bd2c188f0e813f5f8448656635fc8ba4311bf15e7831e23e828152660564",
-          "bytes": 59559824,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-linux-x64.tar.gz.validation.txt",
+          "version": "0.10.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261230/noddi-0.10.20261230-linux-x64.tar.gz",
+          "sha256": "ef1fa003e27b76616392b317fbe89cd6c6f01af6f10b1769424902d882241a58",
+          "bytes": 59583851,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261230/noddi-0.10.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf noddi-0.10.20261220-linux-x64.tar.gz\n./noddi-0.10.20261220-linux-x64/noddi dwi.nii.gz dwi.bval dwi.bvec results",
+          "command": "tar -xzf noddi-0.10.20261230-linux-x64.tar.gz\n./noddi-0.10.20261230-linux-x64/noddi dwi.nii.gz dwi.bval dwi.bvec results",
           "scanner": {
             "displayName": "NODDI",
-            "descriptorSha256": "5029ebc4b8613b709240db0349df257df1ba2cb2ee5a4563c183b2ded8ef4a7c"
+            "descriptorSha256": "add637e9b73a90a8ca202f0c46741cfc8b027885e24edb63ca66b1117d11b346"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.10.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-macos-arm64.pkg",
-          "sha256": "4f819f361fb52263dbadce713d095646ee14586f5fda8804dcd05bad41afead6",
-          "bytes": 53325608,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-macos-arm64.pkg.validation.txt",
+          "version": "0.10.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261230/noddi-0.10.20261230-macos-arm64.pkg",
+          "sha256": "1425d34627f8c88469b2fcd6b05ceb0095ef085ed37d402d9d7c5cb37976c4cc",
+          "bytes": 53353684,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261230/noddi-0.10.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg noddi-0.10.20261220-macos-arm64.pkg -target /\nnoddi self-check\nnoddi dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "sudo installer -pkg noddi-0.10.20261230-macos-arm64.pkg -target /\nnoddi self-check\nnoddi dwi.nii.gz dwi.bval dwi.bvec results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.10.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-windows-x64.zip",
-          "sha256": "1545deb84b2aecdcba6eb1804c785ad8a072d315f31e0552d6f63a8fd9f44f0a",
-          "bytes": 50443501,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261220/noddi-0.10.20261220-windows-x64.zip.validation.txt",
+          "version": "0.10.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261230/noddi-0.10.20261230-windows-x64.zip",
+          "sha256": "6232fccad5e139e206818e098726c9b159fee5fd84accdedd973f5eede8c0ce7",
+          "bytes": 50471827,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/noddi-v0.10.20261230/noddi-0.10.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\noddi-0.10.20261220-windows-x64.zip -DestinationPath .\n.\\noddi-0.10.20261220-windows-x64\\noddi.exe dwi.nii.gz dwi.bval dwi.bvec results",
+          "command": "Expand-Archive -Path .\\noddi-0.10.20261230-windows-x64.zip -DestinationPath .\n.\\noddi-0.10.20261230-windows-x64\\noddi.exe dwi.nii.gz dwi.bval dwi.bvec results",
           "scanner": {
             "displayName": "NODDI",
-            "descriptorSha256": "aac621472ad9184055dd1fad58499c43477cd13b2d87869c38c599808d15bd72"
+            "descriptorSha256": "4997b7c7b3af8a6d601736bfbf606f9ee970bc1e8a1f18db0a8ee236a6bfac7c"
           }
         }
       ],
