@@ -7415,3 +7415,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: shim-toolbox
+    path: shim-toolbox
+    catalog: neuro
+    title: Shimming Toolbox
+    description: Static and dynamic MRI B0 shimming optimization.
+    categories: [quantitative-mri]
+    keywords: [b0, shimming, fieldmap, spherical-harmonics, mri, quantitative-mri, dynamic-shimming]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: GPL-3.0-only
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

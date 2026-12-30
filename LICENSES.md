@@ -162,6 +162,9 @@ canonical source commit and declared licence for each app are recorded in
   (Apache-2.0, BSD-3-Clause) and the sdc command line. Its archives bundle the SyN-SDC prior with its
   notices: sdcflows' distortion atlas (CC-BY-4.0, Treiber et al. 2016) and affine (Apache-2.0), and the
   MNI152NLin2009cAsym template under its own licence
+- `apps/shim-toolbox` and `packages/shim-toolbox`: GPL-3.0-only (`apps/shim-toolbox/LICENSE`,
+  `apps/shim-toolbox/NOTICE`, `packages/shim-toolbox/LICENSE`, `packages/shim-toolbox/NOTICE`):
+  browser-native port of B0 shimming algorithms from Shimming Toolbox v1.5.0 (NeuroPoly Lab, GPL-3.0)
 - `packages/niftyreg`: BSD-3-Clause (`packages/niftyreg/LICENSE`, `packages/niftyreg/NOTICE`), compiled from upstream NiftyReg (`reg_aladin`) in single-threaded WebAssembly
 - `packages/niimath`: BSD-2-Clause (`packages/niimath/LICENSE`); niimath attribution in `packages/niimath/NOTICE`
 - `apps/me-ica`: LGPL-2.1-only (`apps/me-ica/LICENSE`, `apps/me-ica/NOTICE`), as the `@niivue/meica` package it ships (LGPL-2.1-only, from
@@ -262,6 +265,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/radtract` | `Apache-2.0 AND BSD-3-Clause` | `apps/radtract/LICENSE`, `apps/radtract/LICENSE-pyradiomics`, `apps/radtract/NOTICE` |
 | `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
 | `apps/sdc` | `GPL-3.0-or-later` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
+| `apps/shim-toolbox` | `GPL-3.0-only` | `apps/shim-toolbox/LICENSE`, `apps/shim-toolbox/NOTICE` |
 | `apps/simcortex` | `Apache-2.0` | `apps/simcortex/LICENSE` |
 | `apps/spinalcordtoolbox` | `MIT AND LGPL-3.0-only` | `apps/spinalcordtoolbox/LICENSE`, `apps/spinalcordtoolbox/NOTICE` |
 | `apps/spot-detection` | `BSD-3-Clause` | `apps/spot-detection/LICENSE`, `apps/spot-detection/NOTICE` |
@@ -329,6 +333,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `packages/registration` | `Apache-2.0` | `packages/registration/LICENSE`, `packages/registration/NOTICE` |
 | `packages/samsrf` | `SEE LICENSE IN LICENSE` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
 | `packages/sdc` | `GPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
+| `packages/shim-toolbox` | `GPL-3.0-only` | `packages/shim-toolbox/LICENSE`, `packages/shim-toolbox/NOTICE` |
 | `packages/shoreline` | `Apache-2.0 AND BSD-3-Clause` | `packages/shoreline/LICENSE`, `packages/shoreline/NOTICE` |
 | `packages/spot-detection` | `BSD-3-Clause` | `packages/spot-detection/LICENSE`, `packages/spot-detection/NOTICE` |
 | `packages/stardist` | `BSD-3-Clause` | `packages/stardist/LICENSE`, `packages/stardist/NOTICE` |

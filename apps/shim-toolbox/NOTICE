@@ -1,0 +1,10 @@
+Shimming Toolbox web app
+Copyright (c) 2026 Neurodesk.org and Sciget.org contributors
+
+This web application integrates @neurodesk/shim-toolbox, a browser-native port
+of B0 shimming algorithms from Shimming Toolbox (v1.5.0, NeuroPoly Lab,
+Polytechnique Montreal; https://github.com/shimming-toolbox/shimming-toolbox),
+which is distributed under the GNU General Public License, version 3.
+
+Accordingly, this web application is distributed under the GNU General Public
+License, version 3 (see LICENSE).

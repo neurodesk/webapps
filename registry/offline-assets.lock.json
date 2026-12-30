@@ -14657,6 +14657,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/hcp-tract/tract_envelope.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/cst-right/fa.nii.gz",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/cst-right/CST_right.trk"
+    ],
+    "shim-toolbox": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz"
     ]
   }
 }

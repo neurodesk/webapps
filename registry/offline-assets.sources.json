@@ -15347,6 +15347,20 @@
         "bytes": 9579452,
         "kind": "example"
       }
+    ],
+    "shim-toolbox": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_phasediff.nii.gz",
+        "sha256": "bf54aa76a48d59515afc444ad7bf31c8a12381aa16ea3e4a70890efe5b0db01f",
+        "bytes": 592807,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/44f508b8efa6b934bd602f5a8a559f895cd578b6/b1-b0-mapping/examples/b0_narps_sub001_magnitude1.nii.gz",
+        "sha256": "fe998b074c9f4c9f9bd79417e9baad7b556080b78092304a1c8c53ca81b23561",
+        "bytes": 470227,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],
