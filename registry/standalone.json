@@ -2690,42 +2690,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.4.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-linux-x64.tar.gz",
-          "sha256": "78e23b6a03b734cfeb129b21bceb2fd744cea9e58bb43f925f6d01d982e8437b",
-          "bytes": 44234258,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "1.4.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261230/niimath-1.4.20261230-linux-x64.tar.gz",
+          "sha256": "fc8c4aea1b497f40d342815693518ecfa8c50c642d6b895dc5797f8bce2d49d4",
+          "bytes": 44234215,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261230/niimath-1.4.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf niimath-1.4.20261219-linux-x64.tar.gz\n./niimath-1.4.20261219-linux-x64/niimath T1.nii.gz -s 2 smooth.nii.gz",
+          "command": "tar -xzf niimath-1.4.20261230-linux-x64.tar.gz\n./niimath-1.4.20261230-linux-x64/niimath T1.nii.gz -s 2 smooth.nii.gz",
           "scanner": {
             "displayName": "NiiMath",
-            "descriptorSha256": "3e3cc6136f37f5b19727d12ee36ac7ea1d4394df91835f5a125ca110be13318e"
+            "descriptorSha256": "6c53019f2893bb0bc67192b96cd2773f779b11f7f1e494e1f544a8d714beaa99"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.4.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-macos-arm64.pkg",
-          "sha256": "7c12d350e0e1576ee73e5ffd25e018aaa1229b4a5f5ff40936d7c14b55fd38c3",
-          "bytes": 37699267,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-macos-arm64.pkg.validation.txt",
+          "version": "1.4.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261230/niimath-1.4.20261230-macos-arm64.pkg",
+          "sha256": "f135886816325e58ac645076dc5803cc78e4ffa27b650f72448431cc2918f93e",
+          "bytes": 37699862,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261230/niimath-1.4.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg niimath-1.4.20261219-macos-arm64.pkg -target /\nniimath self-check\nniimath T1.nii.gz -s 2 smooth.nii.gz"
+          "command": "sudo installer -pkg niimath-1.4.20261230-macos-arm64.pkg -target /\nniimath self-check\nniimath T1.nii.gz -s 2 smooth.nii.gz"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.4.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-windows-x64.zip",
-          "sha256": "e407849d29352a5b5d2f2611a0a37bb40385206cb8373067aaf6a46b1e51633a",
-          "bytes": 33973602,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261219/niimath-1.4.20261219-windows-x64.zip.validation.txt",
+          "version": "1.4.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261230/niimath-1.4.20261230-windows-x64.zip",
+          "sha256": "92f6c9cc493acdcc2631f08f13a0a9d63a8f86eb1abe4a2f34cc0bfb77a547eb",
+          "bytes": 33972219,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/niimath-v1.4.20261230/niimath-1.4.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\niimath-1.4.20261219-windows-x64.zip -DestinationPath .\n.\\niimath-1.4.20261219-windows-x64\\niimath.exe T1.nii.gz -s 2 smooth.nii.gz",
+          "command": "Expand-Archive -Path .\\niimath-1.4.20261230-windows-x64.zip -DestinationPath .\n.\\niimath-1.4.20261230-windows-x64\\niimath.exe T1.nii.gz -s 2 smooth.nii.gz",
           "scanner": {
             "displayName": "NiiMath",
-            "descriptorSha256": "8897a7c9d91fb41bfbab385472a162910f780cb5277fd39e2b3a8ac632bbd662"
+            "descriptorSha256": "118cbd036f9085a11643733c5d9169e9239d1a79f4660d75bf8629653da682c9"
           }
         }
       ],
