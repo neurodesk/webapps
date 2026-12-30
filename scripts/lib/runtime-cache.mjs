@@ -61,9 +61,13 @@ export function runtimeReferences(source, file, siteDir) {
   for (const match of source.matchAll(RUNTIME_LITERAL)) {
     if (match[2].includes('${')) throw new Error(`${label}: "${match[2]}" computes a _runtime path`);
     const preload = preloadTables.some(([start, end]) => match.index > start && match.index < end);
-    const resolved = preload && !match[2].startsWith('/')
-      ? resolve(dirname(file), '..', match[2].split(/[?#]/)[0])
-      : target(match[2]);
+    // Vite 6 resolves __vite__mapDeps entries against the app base (`dirname(file)/..`),
+    // while Vite 5 with `base: './'` resolves them against `import.meta.url` (`dirname(file)`).
+    const baseRelative = resolve(dirname(file), '..', match[2].split(/[?#]/)[0]);
+    const fileRelative = target(match[2]);
+    const resolved = preload && !match[2].startsWith('/') && runtimeFamily(siteDir, baseRelative)
+      ? baseRelative
+      : fileRelative;
     references.push({ literal: match[2], target: resolved });
   }
   const mentions = source.match(RUNTIME_MENTION)?.length ?? 0;
