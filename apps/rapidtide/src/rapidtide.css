@@ -1,0 +1,38 @@
+.rapidtide-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.rapidtide-chart-card {
+  border: 1px solid var(--nd-color-border);
+  border-radius: 6px;
+  background: var(--nd-color-surface);
+  padding: 10px 12px;
+}
+.rapidtide-chart-title {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.rapidtide-axis {
+  stroke: var(--nd-color-border);
+}
+.rapidtide-bar {
+  fill: var(--nd-color-primary);
+  opacity: 0.78;
+}
+.rapidtide-line-primary {
+  fill: none;
+  stroke: var(--nd-color-primary);
+  stroke-width: 1.8;
+}
+.rapidtide-line-muted {
+  fill: none;
+  stroke: var(--nd-color-text-muted);
+  stroke-dasharray: 4 3;
+}
+.rapidtide-label {
+  fill: var(--nd-color-text-muted);
+  font-size: 9px;
+}

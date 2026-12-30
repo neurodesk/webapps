@@ -7440,3 +7440,28 @@ apps:
       shared_runtime: false
       browser_test: true
       release: false
+  - id: rapidtide
+    path: rapidtide
+    catalog: neuro
+    title: Rapidtide
+    description: Map hemodynamic lag times and denoise sLFOs in BOLD fMRI.
+    categories: [functional-imaging]
+    keywords: [rapidtide, fMRI, BOLD, sLFO, hemodynamic lag, time delay, cross-correlation, perfusion, cerebrovascular, denoising]
+    anatomy: [brain]
+    modalities: [mri]
+    inputs: [dicom, nifti]
+    hardware: cpu
+    legacy_domain: null
+    runtime: react-vite
+    model_manifest: null
+    asset_manifest_schema: null
+    source: neurodesk/webapps@local
+    license: Apache-2.0
+    maintainers: [neurodesk]
+    support_status: experimental
+    shell: imaging-workspace
+    ci:
+      toolchains: [node]
+      shared_runtime: false
+      browser_test: true
+      release: false

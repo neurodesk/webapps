@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rapidtide — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input BOLD fMRI</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input
+              id="imageInput"
+              type="file"
+              data-neurodesk-input="image"
+              multiple
+              aria-label="Choose 4D BOLD NIfTI or DICOM files"
+            />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>Drop 4D BOLD NIfTI or DICOM files or folder</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+
+          <details class="nd-sidebar-section" id="optionalInputs">
+            <summary class="nd-section-title">Optional mask &amp; regressor</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="maskInput">
+                  Brain mask <small>optional</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About optional brain mask">i<span class="nd-info-tooltip">3D NIfTI brain mask on the exact BOLD grid. Leave empty to generate an automatic EPI brain mask.</span></span>
+                </label>
+                <div id="maskField"></div>
+                <p id="maskInfo" class="nd-file-info" hidden></p>
+                <button id="clearMask" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove mask</button>
+              </div>
+              <div class="nd-field">
+                <label for="regressorInput">
+                  Probe regressor <small>optional</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About external probe regressor">i<span class="nd-info-tooltip">1D TSV, CSV, or plain-text timecourse (one sample per TR) to use as the initial probe instead of the whole-brain global mean signal.</span></span>
+                </label>
+                <div id="regressorField"></div>
+                <p id="regressorInfo" class="nd-file-info" hidden></p>
+                <button id="clearRegressor" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Remove regressor</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Lag mapping &amp; denoising</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="filterBand">
+              Temporal filter band
+              <span class="nd-info-icon" tabindex="0" aria-label="About temporal filter band">i<span class="nd-info-tooltip">Zero-phase trapezoidal FFT bandpass filter isolating systemic low-frequency oscillations (LFO: 0.01–0.15 Hz by default).</span></span>
+            </label>
+            <select id="filterBand">
+              <option value="lfo" selected>LFO (0.01–0.15 Hz)</option>
+              <option value="lfo_legacy">LFO legacy (0.009–0.15 Hz)</option>
+              <option value="lfo_tight">LFO tight (0.01–0.10 Hz)</option>
+              <option value="vlf">VLF (0–0.009 Hz)</option>
+              <option value="resp">Respiratory (0.20–0.50 Hz)</option>
+              <option value="arb">Custom band</option>
+              <option value="None">None (unfiltered)</option>
+            </select>
+          </div>
+
+          <div class="nd-row" id="customBandRow" hidden>
+            <div class="nd-field">
+              <label for="lowerPassHz">Low <small>Hz</small></label>
+              <input id="lowerPassHz" type="number" min="0" max="2" step="0.005" value="0.01" />
+            </div>
+            <div class="nd-field">
+              <label for="upperPassHz">High <small>Hz</small></label>
+              <input id="upperPassHz" type="number" min="0.01" max="5" step="0.01" value="0.15" />
+            </div>
+          </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="trSec">
+                TR <small>s</small>
+                <span class="nd-info-icon" tabindex="0" aria-label="About repetition time">i<span class="nd-info-tooltip">Repetition time in seconds. Auto-filled from NIfTI pixdim[4] when coded in the header.</span></span>
+              </label>
+              <input id="trSec" type="number" min="0.1" max="20" step="any" value="2" />
+            </div>
+            <div class="nd-field">
+              <label for="passes">
+                Passes
+                <span class="nd-info-icon" tabindex="0" aria-label="About refinement passes">i<span class="nd-info-tooltip">Number of cross-correlation and sLFO probe refinement passes (Rapidtide default: 3).</span></span>
+              </label>
+              <input id="passes" type="number" min="1" max="6" step="1" value="3" />
+            </div>
+          </div>
+
+          <div class="nd-row">
+            <div class="nd-field">
+              <label for="lagMinSec">Lag min <small>s</small></label>
+              <input id="lagMinSec" type="number" min="-60" max="-0.5" step="0.5" value="-15" />
+            </div>
+            <div class="nd-field">
+              <label for="lagMaxSec">Lag max <small>s</small></label>
+              <input id="lagMaxSec" type="number" min="0.5" max="60" step="0.5" value="15" />
+            </div>
+          </div>
+
+          <label class="nd-check">
+            <input id="doDenoise" type="checkbox" checked />
+            <span>
+              GLM lag-shifted sLFO denoising
+              <span class="nd-info-icon" tabindex="0" aria-label="About GLM sLFO denoising">i<span class="nd-info-tooltip">Regresses each voxel's lag-shifted sLFO probe from the 4D BOLD signal to produce cleaned 4D BOLD and GLM R² maps.</span></span>
+            </span>
+          </label>
+
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="corrWeighting">
+                  Correlation weighting
+                  <span class="nd-info-icon" tabindex="0" aria-label="About correlation weighting">i<span class="nd-info-tooltip">Generalized cross-correlation spectral weighting. PHAT sharpens lag peaks and is Rapidtide 3.2's default.</span></span>
+                </label>
+                <select id="corrWeighting">
+                  <option value="phat" selected>PHAT (Rapidtide default)</option>
+                  <option value="None">Unweighted Pearson</option>
+                  <option value="liang">Liang</option>
+                  <option value="eckart">Eckart</option>
+                  <option value="regressor">Regressor whitening</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="peakFitType">Peak fitting</label>
+                <select id="peakFitType">
+                  <option value="gauss" selected>Gaussian (Levenberg-Marquardt)</option>
+                  <option value="quad">Parabolic (windowed)</option>
+                  <option value="fastquad">Parabolic (3-point)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="refineType">Regressor refinement</label>
+                <select id="refineType">
+                  <option value="pca" selected>PCA (aligned voxels)</option>
+                  <option value="weighted_average">Weighted average</option>
+                  <option value="unweighted_average">Unweighted average</option>
+                </select>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="despecklePasses">
+                    Despeckle
+                    <span class="nd-info-icon" tabindex="0" aria-label="About despeckle passes">i<span class="nd-info-tooltip">3D local-median outlier refit subpasses per pass (0 disables despeckling).</span></span>
+                  </label>
+                  <input id="despecklePasses" type="number" min="0" max="4" step="1" value="2" />
+                </div>
+                <div class="nd-field">
+                  <label for="spatialSigmaMm">
+                    Smooth <small>mm</small>
+                    <span class="nd-info-icon" tabindex="0" aria-label="About spatial smoothing">i<span class="nd-info-tooltip">3D Gaussian smoothing sigma in mm. Use -1 for Rapidtide auto (half voxel width) or 0 for none.</span></span>
+                  </label>
+                  <input id="spatialSigmaMm" type="number" min="-1" max="12" step="0.5" value="-1" />
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Run Rapidtide</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 4D BOLD NIfTI or DICOM series, or choose an example.</p>
+        <section id="diagnosticsReport" class="nd-viewer-report" aria-label="Rapidtide diagnostics" hidden>
+          <div class="nd-report-controls">
+            <p id="diagnosticsSummary" class="nd-report-notes"></p>
+            <button id="downloadRegressorsTsv" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Regressors TSV</button>
+            <button id="downloadHistogramTsv" class="nd-btn nd-btn-secondary nd-btn-sm" type="button">Histogram TSV</button>
+          </div>
+          <div id="diagnosticsCharts" class="rapidtide-charts"></div>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table nd-wrap-words" id="summaryTable">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th class="nd-numeric">Median</th>
+                  <th class="nd-numeric">IQR</th>
+                  <th class="nd-numeric">Mean</th>
+                  <th class="nd-numeric">SD</th>
+                </tr>
+              </thead>
+              <tbody id="summaryBody"></tbody>
+            </table>
+          </div>
+          <div class="nd-table-scroll">
+            <table class="nd-data-table nd-wrap-words" id="passTable">
+              <thead>
+                <tr>
+                  <th class="nd-numeric">Pass</th>
+                  <th class="nd-numeric">Fitted</th>
+                  <th class="nd-numeric">Despeckled</th>
+                  <th class="nd-numeric">Median lag (s)</th>
+                  <th class="nd-numeric">Median r</th>
+                  <th class="nd-numeric">Refine voxels</th>
+                  <th class="nd-numeric">Regressor MSE</th>
+                </tr>
+              </thead>
+              <tbody id="passBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Rapidtide progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="privacyContent">
+      <p>
+        All 4D BOLD filtering, iterative cross-correlation, lag-time estimation, and GLM physiological denoising run
+        locally in your browser inside a Web Worker. No neuroimaging volumes, masks, or regressors leave your device.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
