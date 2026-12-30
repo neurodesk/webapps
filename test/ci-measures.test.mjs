@@ -735,6 +735,56 @@ test('a complete release must verify each worker and Pages together, even on par
   assert.deepEqual(deploymentTimings([push], rows).failed, [push.id]);
 });
 
+test('record-publication and require-fresh-check failures are reported without counting refused runs as live', () => {
+  const mainPush = (id) => run({ id, name: 'main-ci', event: 'push', head_branch: 'main', run_attempt: 1 });
+  const standaloneDeploy = (id) => run({ id, name: DEPLOY_WORKFLOW.name, event: 'workflow_dispatch', head_branch: 'main', run_attempt: 1 });
+
+  // Failures of record-publication and require-fresh-check count in deploymentTimings().failed
+  // under both `publish / release / ` (main-ci) and `release / ` (deploy-github-pages).
+  for (const failedJob of ['record-publication', 'require-fresh-check']) {
+    const pushRun = mainPush(900);
+    const deployRun = standaloneDeploy(901);
+    const jobMap = new Map([
+      [pushRun.id, [{ ...job(`publish / release / ${failedJob}`, 1, 'failure'), run_attempt: 1 }]],
+      [deployRun.id, [{ ...job(`release / ${failedJob}`, 1, 'failure'), run_attempt: 1 }]],
+    ]);
+    assert.deepEqual(deploymentTimings([pushRun, deployRun], jobMap).failed, [pushRun.id, deployRun.id], failedJob);
+  }
+
+  // A refused partial rerun (require-fresh-check failed, publishing jobs skipped) is recorded
+  // as a publication failure and never counted as live in mergeToLive.
+  const refused = run({ id: 902, name: 'main-ci', event: 'push', head_branch: 'main', run_attempt: 2 });
+  const refusedJobs = [
+    { ...job('publish / release / check-main', 1, 'success'), run_attempt: 1 },
+    { ...job('publish / release / record-publication', 1, 'success'), run_attempt: 1 },
+    { ...job('publish / release / deploy-workers (hub, url)', 2, 'success'), run_attempt: 1 },
+    { ...job('publish / release / deploy-workers (msk, url)', 2, 'success'), run_attempt: 1 },
+    { ...job('publish / release / deploy', 2, 'failure'), run_attempt: 1 },
+    { ...job('publish / release / check-main', 1, 'success'), run_attempt: 2 },
+    { ...job('publish / release / record-publication', 1, 'success'), run_attempt: 2 },
+    { ...job('publish / release / deploy-workers (hub, url)', 2, 'success'), run_attempt: 2 },
+    { ...job('publish / release / deploy-workers (msk, url)', 2, 'success'), run_attempt: 2 },
+    { ...job('publish / release / deploy', 0, 'skipped'), run_attempt: 2 },
+    { ...job('publish / release / require-fresh-check', 1, 'failure'), run_attempt: 2 },
+  ];
+  assert.deepEqual(deploymentTimings([refused], new Map([[refused.id, refusedJobs]])).failed, [refused.id]);
+  assert.equal(mergeToLive([refused], [], new Map([[refused.id, refusedJobs]])).count, 0);
+
+  // Passing record-publication and skipped require-fresh-check do not disturb verifiedAt/mergeToLive.
+  const ok = mainPush(903);
+  const okJobs = [
+    { ...job('publish / release / check-main', 1, 'success'), run_attempt: 1 },
+    { ...job('publish / release / record-publication', 2, 'success'), run_attempt: 1 },
+    { ...job('publish / release / deploy-workers (hub, url)', 3, 'success'), run_attempt: 1 },
+    { ...job('publish / release / deploy-workers (msk, url)', 3, 'success'), run_attempt: 1 },
+    { ...job('publish / release / deploy', 4, 'success'), run_attempt: 1 },
+    { ...job('publish / release / verify-workers (msk, url)', 5, 'success'), run_attempt: 1 },
+    { ...job('publish / release / require-fresh-check', 0, 'skipped'), run_attempt: 1 },
+  ];
+  assert.deepEqual(deploymentTimings([ok], new Map([[ok.id, okJobs]])).failed, []);
+  assert.equal(mergeToLive([ok], [], new Map([[ok.id, okJobs]])).median, 5);
+});
+
 test('main timing separates time before guard creation, runner waits, parallelism and idle intervals', () => {
   const push = run({ name: 'main-ci', event: 'push', head_branch: 'main' });
   const at = (seconds) => new Date(Date.parse(push.created_at) + seconds * 1000).toISOString();
