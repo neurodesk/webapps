@@ -704,5 +704,6 @@ test('MP2RAGE readouts must fit before, between and after inversion times', asyn
   // Exact fits at all three boundaries and the pinned 7 T protocol.
   assert.equal(validateMp2rageParams([3, 0.5, 2, 5, 6, 64, 128, 0.0078125, 0.96]), null);
   assert.equal(validateMp2rageParams([6, 0.8, 2.7, 4, 5, 35, 72, 0.0067, 0.96]), null);
-  assert.equal(validateSa2rageParams([2.4, 0.15, 1.5, 6, 6, 32, 32, 0.005, 1.5]), null);
+  assert.equal(validateSa2rageParams([2.4, 0.15, 1.5, 6, 6, 24, 24, 0.005, 1.5]), null);
+  assert.match(validateSa2rageParams([2.4, 0.15, 1.5, 6, 6, 32, 32, 0.005, 1.5]), /NZ1 x TRFLASH.*TD1 = 0\.15/);
 });

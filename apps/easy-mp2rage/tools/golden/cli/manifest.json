@@ -31,6 +31,16 @@
       "inv2": true,
       "b1_input": null
     },
+    "sa2rage-sign": {
+      "b1_source": "sa2rage",
+      "args": [
+        "--sa2rage-params",
+        "2.4,0.15,1.5,6,6,24,24,0.005,1.5"
+      ],
+      "baseline": null,
+      "inv2": true,
+      "b1_input": "inputs/sign_SA2RAGE.nii.gz"
+    },
     "sa2rage-no-inv2": {
       "b1_source": "sa2rage",
       "args": [

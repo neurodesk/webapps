@@ -164,7 +164,7 @@
                   <span class="nd-info-icon" tabindex="0" aria-label="About B1 map types"
                     >i<span class="nd-info-tooltip"
                       >A generic Siemens B1 map. 'tfl' = FLIP ANGLE MAP storing
-                      achieved flip ×10 (ref flip default 80°); 'percent' = % of
+                      achieved flip ×10 (ref flip from its header, or 80°); 'percent' = % of
                       nominal; 'relative' = already 1.0 = nominal.</span
                     ></span
                   >
@@ -189,7 +189,13 @@
             <div class="nd-section-content">
               <label class="nd-check"
                 ><input type="checkbox" id="deid" checked />De-identify output
-                DICOM</label
+                DICOM
+                <span class="nd-info-icon" tabindex="0" aria-label="About de-identified DICOM"
+                  >i<span class="nd-info-tooltip"
+                    >Removes patient details from the DICOM header. A T1 map of
+                    the head can still show the face.</span
+                  ></span
+                ></label
               >
               <label class="nd-check"
                 ><input type="checkbox" id="fallbackUncorr" />Fill non-converged

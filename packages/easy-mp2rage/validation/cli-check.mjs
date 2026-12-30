@@ -184,9 +184,10 @@ try {
 
   for (const [name, spec] of Object.entries(goldenManifest.cases)) {
     const output = join(work, `phantom-${name}`);
-    const b1Path = spec.b1_input ? join(cliGolden, spec.b1_input) : inputs.b1;
-    const b1Volume = spec.b1_input ? await volume(b1Path) : phantomVolumes.b1;
-    const source = spec.b1_source === 'sa2rage' ? ['--sa2rage', inputs.sa2rage] : ['--b1', b1Path, '--b1-type', 'tfl'];
+    const b1Role = spec.b1_source === 'sa2rage' ? 'sa2rage' : 'b1';
+    const b1Path = spec.b1_input ? join(cliGolden, spec.b1_input) : inputs[b1Role];
+    const b1Volume = spec.b1_input ? await volume(b1Path) : phantomVolumes[b1Role];
+    const source = spec.b1_source === 'sa2rage' ? ['--sa2rage', b1Path] : ['--b1', b1Path, '--b1-type', 'tfl'];
     const inv2Args = spec.inv2 ? ['--inv2', inputs.inv2] : [];
     const args = ['correct', '--uni', inputs.uni, ...inv2Args, ...source, '--mp2rage', MP2RAGE, ...spec.args, output];
     const seconds = run(args);
@@ -196,7 +197,7 @@ try {
       uni: phantomVolumes.uni,
       mask: spec.inv2 ? phantomVolumes.inv2.data : new Float32Array(),
       b1: b1Volume,
-      sa: mode === 'sa2rage' ? phantomVolumes.sa2rage : null,
+      sa: mode === 'sa2rage' ? b1Volume : null,
       b1Type: 'tfl',
       mp2rage: MP2RAGE.split(',').map(Number),
       options,

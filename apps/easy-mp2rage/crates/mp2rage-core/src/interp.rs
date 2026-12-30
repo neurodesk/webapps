@@ -29,6 +29,13 @@ pub fn arange(start: f64, stop: f64, step: f64) -> Vec<f64> {
     out
 }
 
+/// `np.round(np.arange(start, stop, step), 6)`, for the T1 lists: unrounded, one of the
+/// two holds 5.0 as 5.0000000000000036, which left the darkest voxels (fluid) outside
+/// the lookup.
+pub fn arange_rounded(start: f64, stop: f64, step: f64) -> Vec<f64> {
+    arange(start, stop, step).iter().map(|x| round_half_even(x * 1e6) / 1e6).collect()
+}
+
 /// NumPy `sign`: 0.0 maps to 0.0 (unlike Rust's `f64::signum`).
 #[inline]
 pub fn np_sign(x: f64) -> f64 {

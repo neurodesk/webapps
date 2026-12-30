@@ -71,22 +71,40 @@ Output:
 
 Check these against your protocol:
 
-- --trflash is the MP2RAGE GRE readout TR (echo spacing). It is not stored in
-  DICOM. Default is 7.0 ms. An error of 1 ms is about 40 ms in T1.
-- SA2RAGE outer TR, second delay and second flip angle are not reliably in the
-  header. Header-derived defaults are used. Override with --sa2rage-tr,
-  --sa2rage-td2, --sa2rage-fa.
+- --trflash is the MP2RAGE GRE readout TR (the time between pulses, in ms). It is
+  not stored in DICOM. For NIfTI input it is read from the UNI's .json sidecar if
+  the value there looks right. Otherwise 7.0 ms is assumed, with a warning in the
+  log. An error of 1 ms is about 40 ms in T1.
+- The number of pulses before and after the k-space centre is worked out from the
+  slices and partial Fourier (NZ in the log). This is wrong for some versions of
+  the sequence. A NIfTI's .json sidecar rarely says whether the slices were partial
+  Fourier (its PartialFourier is the phase direction's). None is then assumed, with a
+  warning. Override with --mp2rage-nz BEFORE AFTER.
+- The SA2RAGE outer TR, two delays, two flip angles, pulse counts and time between
+  pulses are read from the header where it has them. Otherwise 2.4 s, 0.15 and 1.5 s,
+  the first angle for both, no partial Fourier and 5.0 ms are assumed, and the log
+  names each one. B1 and T1 depend on them. Override with --sa2rage-tr, --sa2rage-td1,
+  --sa2rage-td2, --sa2rage-fa, --sa2rage-nz and --sa2rage-trflash.
+- The first SA2RAGE image is negative where B1 is above about 1.1 (the middle of
+  the brain at 7T), but scanners save magnitudes. Those voxels get their sign back
+  and the log gives their number. --sa2rage-keep-sign turns this off.
 - Field strength is auto-detected and sets the SA2RAGE average T1 (1.2 s at 3T
   and below, 1.5 s at 7T). Override with --b0 or --sa2rage-avgt1.
 - With --b1-map, set --b1-map-type to how it stores B1: tfl (Siemens flip-angle
-  map, value = flip degrees times 10, prep angle --b1-ref-angle default 80),
+  map, value = flip degrees times 10, prep angle from its header or --b1-ref-angle),
   percent (100 = nominal), or relative (1.0 = nominal).
 
 ## Command line (Rust)
 
     cargo run -p mp2rage-cli --release -- \
       --uni UNI.nii.gz --inv2 INV2.nii.gz --b1-map B1.nii.gz \
-      --b1-map-type tfl --b1-extend-fov --out out
+      --b1-map-type tfl --b1-extend-fov --out out \
+      --mp-tr 5 --mp-ti 0.7 2.5 --mp-fa 4 5 --mp-nz 40 80 --mp-trflash 0.007
+
+It reads no scan settings from the headers. Give your own protocol's: the times are in
+seconds, and --mp-nz is the pulses before and after the k-space centre. Without them it
+uses a 7T protocol's values, with a warning. With --sa2rage, give --sa-tr, --sa-ti,
+--sa-fa, --sa-nz and --sa-trflash as well.
 
 The Rust CLI has no denoising or DICOM input and is not released.
 
@@ -130,6 +148,7 @@ client-side; there is no backend and your images are never uploaded.
 
 Tests:
 
+    python tests/test_pipeline.py  # Python pipeline on made-up scans
     cargo test                     # Rust core parity + CLI + WASM API
     node web/test/e2e_node.mjs     # headless data path (WASM in Node)
 
@@ -139,6 +158,12 @@ Tests:
   reference and the flip-angle map. Only the flip-angle map (the FLIP ANGLE MAP,
   or "famp", one) is the B1 map. Prefer the distortion-corrected (DIS2D/DIS3D)
   MP2RAGE images over the non-corrected _ND versions. The web app flags both.
+- An SA2RAGE is its two images, in one DICOM series or two. The B1 map that the
+  scanner makes from them is not used.
+- B1 holds at the reference voltage of its own scan (TxRefAmp). The page and the Python
+  tool read it from the headers or sidecars and multiply B1 by the MP2RAGE's voltage over
+  the B1 scan's. The B1 map they save is the MP2RAGE's. Without both voltages the factor
+  is 1. In Python and Rust, --b1-scale sets it.
 - Use the plain UNI, not UNI-DEN, as the input to correction if you have it.
   Voxels where the B1 fit does not converge are left as 0.
 - Research code, no warranty. Check the maps and the parameters.

@@ -4,7 +4,7 @@
 
 use ndarray::{Array2, Array3};
 
-use crate::interp::{arange, np_interp, np_interp_vec, pchip_safe, round_half_even};
+use crate::interp::{arange, arange_rounded, np_interp, np_interp_vec, pchip_safe, round_half_even};
 use crate::model::{mp2rage_lookuptable, sa2rage_lookuptable, Mp2rageParams, Sa2rageParams};
 
 /// numpy-faithful `np.linspace(a, b, n)` (endpoint forced exactly).
@@ -49,7 +49,7 @@ fn rgi2(gx: &[f64], gy: &[f64], mat: &Array2<f64>, qx: f64, qy: f64, fill: f64) 
 /// Port of `_build_mp2rage_t1_lookup`.
 pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> Result<(Vec<f64>, Vec<f64>, Array2<f64>), String> {
     let b1_vector = arange(0.005, 1.9 + 1e-9, 0.05);
-    let t1_vector = arange(0.5, 5.2 + 1e-9, 0.05);
+    let t1_vector = arange_rounded(0.5, 5.2 + 1e-9, 0.05);
     let mp2rage_vector = linspace(-0.5, 0.5, 100);
     let mut t1matrix = Array2::<f64>::zeros((b1_vector.len(), mp2rage_vector.len()));
     for (k, &b1) in b1_vector.iter().enumerate() {
@@ -57,8 +57,10 @@ pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> Result<(Vec<f64>, Vec<f64>,
         let (i, t) = mp2rage_lookuptable(p.tr, p.tis, flip, p.nz, p.flash_tr, p.inv_eff)?;
         let row_i = np_interp_vec(&t1_vector, &t, &i, f64::NAN, f64::NAN);
         let mut t1row = pchip_safe(&row_i, &t1_vector, &mp2rage_vector);
-        for v in t1row.iter_mut() {
-            if v.is_nan() {
+        // T1 past the dark end of the UNI is 4 s, "no answer". The bright end, below 0.5 s, stays
+        // NaN: 4 s there blended into the T1s next to it.
+        for (v, &u) in t1row.iter_mut().zip(&mp2rage_vector) {
+            if v.is_nan() && u < 0.3 {
                 *v = 4.0;
             }
         }
@@ -71,7 +73,7 @@ pub fn build_mp2rage_t1_lookup(p: &Mp2rageParams) -> Result<(Vec<f64>, Vec<f64>,
 
 /// SA2RAGE ratio -> B1 lookup — returns `(T1_vector, Sa2RAGE_vector, B1matrix)`.
 fn build_sa2rage_b1_lookup(sa: &Sa2rageParams, b1_vector: &[f64]) -> (Vec<f64>, Vec<f64>, Array2<f64>) {
-    let t1_vector = arange(0.5, 5.2 + 1e-9, 0.05);
+    let t1_vector = arange_rounded(0.5, 5.2 + 1e-9, 0.05);
     let mut sa_matrix = Array2::<f64>::from_elem((t1_vector.len(), b1_vector.len()), f64::NAN);
     for (k, &t1val) in t1_vector.iter().enumerate() {
         let (b1v, iv) = sa2rage_lookuptable(sa.tr, sa.tis, sa.flip, sa.nz, sa.flash_tr, t1val);
@@ -100,7 +102,7 @@ fn build_sa2rage_b1_lookup(sa: &Sa2rageParams, b1_vector: &[f64]) -> (Vec<f64>, 
     (t1_vector, sa_vector, b1matrix)
 }
 
-/// Result of a B1 correction: T1 [ms], relative B1, corrected UNI (0..4095).
+/// Result of a B1 correction: T1 [ms], relative B1 as scanned, corrected UNI (0..4095).
 pub struct CorrResult {
     pub t1_ms: Array3<f64>,
     pub b1: Array3<f64>,
@@ -162,7 +164,7 @@ pub fn t1b1_correct(
                 b = 2.0;
             }
             b1temp[idx] = b;
-            let mut t = rgi2(&b1_vector, &mp2rage_vector, &t1matrix, b1temp[idx], mp2rage_img[idx], f64::NAN);
+            let mut t = rgi2(&b1_vector, &mp2rage_vector, &t1matrix, b1temp[idx] * mp.b1_scale, mp2rage_img[idx], f64::NAN);
             if t.is_nan() {
                 t = 4.0;
             }

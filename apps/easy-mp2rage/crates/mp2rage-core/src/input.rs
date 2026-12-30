@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 fn validate_sequence(
     name: &str,
-    order: &str,
+    t: &str, // what its two times are called, TI or TD
     tr: f64,
     (first, second): (f64, f64),
     (fa1, fa2): (f64, f64),
@@ -27,7 +27,7 @@ fn validate_sequence(
     }
     if !(0.0 < first && first < second && second < tr) {
         return Err(format!(
-            "{name} timing must satisfy 0 < {order} < TR in seconds."
+            "{name} timing must satisfy 0 < {t}1 < {t}2 < TR in seconds."
         ));
     }
     if !(fa1 > 0.0 && fa1 <= 180.0 && fa2 > 0.0 && fa2 <= 180.0) {
@@ -38,14 +38,33 @@ fn validate_sequence(
     if nz1 <= 0.0 || nz2 <= 0.0 {
         return Err(format!("Enter positive {name} slice counts NZ1 and NZ2."));
     }
-    Ok(())
+    // Match _timing_valid in mp2rage_t1/model.py, including exact fits.
+    let before = nz1 * flash_tr;
+    let between = (nz1 + nz2) * flash_tr;
+    let after = nz2 * flash_tr;
+    let conflict = if before > first {
+        format!("NZ1 x TRFLASH = {before:.6} s exceeds {t}1 = {first} s")
+    } else if between > second - first {
+        format!(
+            "(NZ1 + NZ2) x TRFLASH = {between:.6} s exceeds {t}2 - {t}1 = {:.6} s",
+            second - first
+        )
+    } else if second > tr - after {
+        format!(
+            "NZ2 x TRFLASH = {after:.6} s exceeds TR - {t}2 = {:.6} s",
+            tr - second
+        )
+    } else {
+        return Ok(());
+    };
+    Err(format!("The {name} readouts do not fit the inversion times. {conflict}. Check NZ1, NZ2 and TRFLASH."))
 }
 
 impl Mp2rageParams {
     pub(crate) fn validate(&self) -> Result<(), String> {
         validate_sequence(
             "MP2RAGE",
-            "TI1 < TI2",
+            "TI",
             self.tr,
             self.tis,
             self.flip,
@@ -55,28 +74,10 @@ impl Mp2rageParams {
         if !(self.inv_eff > 0.0 && self.inv_eff <= 1.0) {
             return Err("Enter an inversion efficiency above 0 and at most 1.".into());
         }
-        // Match _timing_valid in mp2rage_t1/model.py, including exact fits.
-        let (ti1, ti2) = self.tis;
-        let (nz1, nz2) = self.nz;
-        let before = nz1 * self.flash_tr;
-        let between = (nz1 + nz2) * self.flash_tr;
-        let after = nz2 * self.flash_tr;
-        let conflict = if before > ti1 {
-            format!("NZ1 x TRFLASH = {before:.6} s exceeds TI1 = {ti1} s")
-        } else if between > ti2 - ti1 {
-            format!(
-                "(NZ1 + NZ2) x TRFLASH = {between:.6} s exceeds TI2 - TI1 = {:.6} s",
-                ti2 - ti1
-            )
-        } else if ti2 > self.tr - after {
-            format!(
-                "NZ2 x TRFLASH = {after:.6} s exceeds TR - TI2 = {:.6} s",
-                self.tr - ti2
-            )
-        } else {
-            return Ok(());
-        };
-        Err(format!("The MP2RAGE readouts do not fit the inversion times. {conflict}. Check NZ1, NZ2 and TRFLASH."))
+        if !(self.b1_scale > 0.0 && self.b1_scale.is_finite()) {
+            return Err("Enter a B1 factor above 0.".into());
+        }
+        Ok(())
     }
 }
 
@@ -84,7 +85,7 @@ impl Sa2rageParams {
     pub(crate) fn validate(&self) -> Result<(), String> {
         validate_sequence(
             "SA2RAGE",
-            "TD1 < TD2",
+            "TD",
             self.tr,
             self.tis,
             self.flip,
@@ -182,7 +183,9 @@ pub(crate) fn normalize_uni(uni: &Array3<f64>) -> Result<Cow<'_, Array3<f64>>, S
     }
     let (lo, hi) = foreground_range(uni, count);
     let limit = count / 20;
-    let (offset, scale) = if lo >= -650.0
+    let (offset, scale) = if (-4100.0..-2200.0).contains(&lo) && hi > lo && hi <= 4100.0 {
+        (4096.0, 0.5) // DICOM rescale slope 2 and intercept -4096
+    } else if lo >= -650.0
         && (50.0..=4505.0).contains(&hi)
         && hi > lo
         && (lo >= -1.0 || hi >= -5.0 * lo)

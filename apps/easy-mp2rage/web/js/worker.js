@@ -60,6 +60,7 @@ self.onmessage = async (e) => {
       uni_corr: res.uni_corr,
       t1_uncorr: res.t1_uncorr,
       dims: res.dims,
+      signVoxels: res.sign_voxels,
       ms: performance.now() - t0,
     };
     self.postMessage({ type: 'progress', stage: `WASM finished in ${out.ms.toFixed(0)} ms`, pct: 75 });

@@ -110,6 +110,15 @@ function isDenoisedUni(f) {
   return /uniden|denois/i.test(tags);
 }
 
+// Path from its sub-XX folder on, or null for a file under derivatives/ or sourcedata/.
+// The first folder is the one that was picked, so it may have any name.
+export function bidsPath(rel) {
+  const segs = String(rel).replace(/\\/g, '/').split('/');
+  const si = segs.findIndex((s) => /^sub-[A-Za-z0-9]+$/.test(s));
+  if (segs.slice(1, si < 0 ? -1 : si).some((s) => /^(derivatives|sourcedata)$/i.test(s))) return null;
+  return segs.slice(Math.max(si, 0)).join('/');
+}
+
 function groupInfo(entities) {
   const acqRaw = normalizeAcqGroup(entities?.acq);
   const runRaw = entities?.run != null ? String(entities.run).trim() : '';
@@ -119,6 +128,8 @@ function groupInfo(entities) {
   const label = [acqRaw ? `acq-${acqRaw}` : '', runRaw ? `run-${runRaw}` : ''].filter(Boolean).join('_') || null;
   return { acq, run, acqRaw, runRaw, key, label };
 }
+
+const sameGroup = (a, b) => groupInfo(a.entities).key === groupInfo(b.entities).key;
 
 function structuralRoleOf(f) {
   if (f.datatype !== 'anat') return null;
@@ -240,12 +251,21 @@ export function indexBids(entries) {
 
   // Group image / sidecar files by (subject, session).
   const subMap = new Map(); // subId -> Map(sesKey -> { id, images:[], sidecars:[] })
+  const shared = []; // sidecars at the dataset's top level, inherited by every session
   for (const entry of list) {
     if (!entry || entry.path == null) continue;
     const meta = parseEntities(entry.path);
-    if (!meta.sub) continue; // not subject-scoped data, skip
-
     const extL = meta.ext.toLowerCase();
+    if (!meta.sub) {
+      if (
+        extL === '.json'
+        && /^(mp2rage|unit1|t1w|tb1\w+)$/i.test(meta.suffix)
+        && String(entry.path).split('/').length <= 2
+      )
+        shared.push({ ...meta, path: entry.path, file: entry.file });
+      continue; // not subject-scoped data
+    }
+
     const isImage =
       (meta.datatype === 'anat' || meta.datatype === 'fmap') &&
       (extL === '.nii' || extL === '.nii.gz');
@@ -284,11 +304,19 @@ export function indexBids(entries) {
   let nSessions = 0;
   for (const subId of [...subMap.keys()].sort()) {
     const sesMap = subMap.get(subId);
+    // Sidecars beside the ses-XX folders belong to all of them.
+    const top = sesMap.get(NULL_SES);
+    const inherited = [...shared];
+    if (top && !top.images.length && sesMap.size > 1) {
+      inherited.push(...top.sidecars);
+      sesMap.delete(NULL_SES);
+    }
     const sessions = [...sesMap.values()].sort((a, b) =>
       (a.id || '') < (b.id || '') ? -1 : (a.id || '') > (b.id || '') ? 1 : 0
     );
     const outSessions = [];
     for (const s of sessions) {
+      s.sidecars = [...inherited, ...s.sidecars.sort(byPath)]; // the nearest last, its values win
       for (const part of partitionAcquisitionGroups(s)) {
         outSessions.push(buildSession(subId, part));
       }
@@ -303,7 +331,7 @@ export function indexBids(entries) {
 // Match roles for one (subject, session[, acq/run group]) bucket and assemble its record.
 function buildSession(subId, bucket) {
   const files = bucket.images.slice().sort(byPath);
-  const sidecars = bucket.sidecars.slice().sort(byPath);
+  const sidecars = bucket.sidecars;
   const prefix = [subId, bucket.id, bucket.group].filter(Boolean).join('/');
   const warnings = [];
 
@@ -324,9 +352,18 @@ function buildSession(subId, bucket) {
     if (f.datatype !== 'fmap') continue;
     const s = f.suffix;
     if (s === 'TB1SRGE') {
-      b1all.push({ f, kind: 'sa2rage', usable: true, anatRef: false });
-    } else if (s === 'TB1map' || s === 'RB1COR') {
+      // BIDS keeps the two SA2RAGE images in two files: use them as one
+      const half = (inv) => files.find((g) => g.suffix === s && g.entities.inv === inv && sameGroup(f, g));
+      if (f.entities.inv === 2 && half(1)) continue;
+      if (f.entities.inv === 1) f.second = half(2);
+      const usable = !f.entities.inv || !!f.second;
+      if (!usable)
+        warnings.push(`${prefix}: ${baseName(f.path)} is one of two SA2RAGE images and the other was not found; not used.`);
+      b1all.push({ f, kind: 'sa2rage', usable, anatRef: false });
+    } else if (s === 'TB1map') {
       b1all.push({ f, kind: 'b1map', usable: true, anatRef: false });
+    } else if (s === 'RB1COR') {
+      warnings.push(`${prefix}: ${baseName(f.path)} is a receive field map, not a transmit B1 map; not used.`);
     } else if (s === 'TB1TFL') {
       if (/anat/i.test(acqOf(f))) b1all.push({ f, kind: null, usable: false, anatRef: true });
       else b1all.push({ f, kind: 'b1map', usable: true, anatRef: false }); // famp / lone / other
@@ -337,10 +374,6 @@ function buildSession(subId, bucket) {
   // ---- selection -----------------------------------------------------------
   const ambReason = (n, chosen) =>
     `${n} candidates matched; using ${baseName(chosen.path)}. Override manually if the wrong one was picked.`;
-
-  // INV1 / INV2: choose first deterministically.
-  const inv1Chosen = inv1[0] || null;
-  const inv2Chosen = inv2[0] || null;
 
   // UNI: prefer non-denoised _UNIT1, then non-denoised MP2RAGE _T1w, falling back to
   // denoised copies (uniden / denoised) only when no other UNI exists.
@@ -387,6 +420,11 @@ function buildSession(subId, bucket) {
     uniState = 'missing';
     uniReason = 'no UNI image found (expected _UNIT1, or an MP2RAGE-derived _T1w)';
   }
+
+  // INV1 / INV2: the first of the UNI's own acquisition, else the first.
+  const ofUni = (arr) => (uniChosen && arr.find((f) => sameGroup(f, uniChosen))) || arr[0] || null;
+  const inv1Chosen = ofUni(inv1);
+  const inv2Chosen = ofUni(inv2);
 
   // B1SOURCE: choose first usable; the b1kind drives downstream processing.
   let b1Chosen = null;

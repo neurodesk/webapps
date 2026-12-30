@@ -868,6 +868,14 @@ test('QSMbly About credits and links its upstream application', () => {
   assert.match(information.apps.qsmbly.builders, /Ashley Stewart/);
 });
 
+test('Easy MP2RAGE About credits its author and links the original repository and the MATLAB code it ports', () => {
+  const { builders, packages } = information.apps['easy-mp2rage'];
+  assert.match(builders, /Thomas B\. Shaw.*José P\. Marques.*Ashley Stewart/);
+  const urls = packages.map(item => item.url);
+  assert.ok(urls.includes('https://github.com/thomshaw92/Easy-MP2RAGE-T1-Map'));
+  assert.ok(urls.includes('https://github.com/JosePMarques/MP2RAGE-related-scripts'));
+});
+
 test('DWI Correct About credits the author of the app and its shoreline core, and its contributor', () => {
   assert.match(information.apps.dwicorrect.builders, /shoreline/);
   assert.match(information.apps.dwicorrect.builders, /https:\/\/github\.com\/parent41/);

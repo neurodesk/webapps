@@ -90,10 +90,9 @@ pub fn read_nifti(path: &str) -> Result<NiftiVol, String> {
     }
     let datatype = rd_i16(hdr, 70);
     let vox_offset = rd_f32(hdr, 108) as usize;
-    let mut slope = rd_f32(hdr, 112) as f64;
-    let inter = rd_f32(hdr, 116) as f64;
+    let (mut slope, mut inter) = (rd_f32(hdr, 112) as f64, rd_f32(hdr, 116) as f64);
     if slope == 0.0 || slope.is_nan() {
-        slope = 1.0;
+        (slope, inter) = (1.0, 0.0); // no scaling, as nibabel reads it
     }
     let inter = if inter.is_nan() { 0.0 } else { inter };
 

@@ -72,7 +72,7 @@ const NEIGH6: [(isize, isize, isize); 6] = [
     (-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1),
 ];
 
-fn dilate6(m: &Array3<bool>) -> Array3<bool> {
+pub(crate) fn dilate6(m: &Array3<bool>) -> Array3<bool> {
     let (nx, ny, nz) = m.dim();
     let mut out = Array3::from_elem((nx, ny, nz), false);
     for i in 0..nx {
@@ -121,6 +121,38 @@ fn erode6(m: &Array3<bool>) -> Array3<bool> {
         }
     }
     out
+}
+
+/// `scipy.ndimage.binary_opening(m, iterations)` = erode x iterations then
+/// dilate x iterations (default 6-connectivity, border_value 0).
+pub fn binary_opening(m: &Array3<bool>, iterations: usize) -> Array3<bool> {
+    let mut d = m.clone();
+    for _ in 0..iterations {
+        d = erode6(&d);
+    }
+    for _ in 0..iterations {
+        d = dilate6(&d);
+    }
+    d
+}
+
+/// Mask voxels in the cube of `2 * radius + 1` voxels around each voxel, one axis at a
+/// time: `scipy.ndimage.uniform_filter` (`mode='reflect'`) times the cube's volume.
+pub fn count_around(m: &Array3<bool>, radius: isize) -> Array3<u16> {
+    let mut cur = m.mapv(u16::from);
+    for ax in 0..3 {
+        for mut lane in cur.lanes_mut(Axis(ax)) {
+            let old = lane.to_vec();
+            let n = old.len() as isize;
+            let at = |p: isize| old[reflect_index(p, n)];
+            let mut sum: u16 = (-radius..=radius).map(at).sum();
+            for i in 0..n {
+                lane[i as usize] = sum;
+                sum = sum + at(i + radius + 1) - at(i - radius);
+            }
+        }
+    }
+    cur
 }
 
 /// `scipy.ndimage.binary_closing(m, iterations)` = dilate x iterations then

@@ -13,6 +13,7 @@ pub mod mask;
 pub mod model;
 pub mod pipeline;
 pub mod resample;
+pub mod sign;
 
 pub use model::{Mp2rageParams, Sa2rageParams};
 pub use resample::Affine;

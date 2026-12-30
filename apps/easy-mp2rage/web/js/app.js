@@ -33,7 +33,7 @@ import {
   validateSa2rageParams,
 } from "../vendor/easy-mp2rage/src/outputs.js";
 import { zipStore } from "./zip.js";
-import { indexBids } from "./bids.js";
+import { bidsPath, indexBids } from "./bids.js";
 import initWasm, {
   parse_dicom_series,
   write_dicom_t1,
@@ -47,9 +47,13 @@ function ensureWasm() {
         "../vendor/easy-mp2rage/wasm/mp2rage_wasm_bg.wasm",
         import.meta.url
       ),
+    }).catch((e) => {
+      wasmReady = null; // try again on the next use
+      throw e;
     });
   return wasmReady;
 }
+ensureWasm().catch(() => {}); // load it with the page
 
 const $ = (s) => document.querySelector(s);
 const log = (message) => technicalLog.log(message);
@@ -90,7 +94,7 @@ const MP_SPEC = [
   ["fa2", "flip 2 (°)", 6, 5, 0.1],
   ["nz1", "NZslices 1", 64, 64, 1],
   ["nz2", "NZslices 2", 128, 128, 1],
-  ["trflash", "TRFLASH (s)", 0.007, 0.0067, 0.0001],
+  ["trflash", "TRFLASH (s)", 0.007, 0.007, 0.0001],
   ["inveff", "inversion eff.", 0.96, 0.96, 0.01],
 ];
 const SA_SPEC = [
@@ -146,6 +150,7 @@ function applyPreset(which, { preserveUser = false } = {}) {
     if (e) e.value = which === "3T" ? d3 : MP_SPEC.find((s) => s[0] === id)[2];
   }
   for (const [id, , , d3] of SA_SPEC) {
+    if (preserveUser && state.userParams.has(`sa_${id}`)) continue;
     const e = $(`#sa_${id}`);
     if (e) e.value = which === "3T" ? d3 : SA_SPEC.find((s) => s[0] === id)[2];
   }
@@ -162,7 +167,10 @@ buildForm($("#saGrid"), SA_SPEC, "sa");
 buildForm($("#b1Grid"), B1_SPEC, "b1");
 document
   .querySelectorAll(".presetbtn")
-  .forEach((b) => (b.onclick = () => applyPreset(b.dataset.preset)));
+  .forEach((b) => (b.onclick = () => {
+    applyPreset(b.dataset.preset);
+    state.userParams.set("preset", b.dataset.preset);
+  }));
 
 const num = (id) => parseFloat($(id).value);
 const mpParams = () => [
@@ -190,12 +198,15 @@ const saParams = () => [
 
 // ---- file ingest -----------------------------------------------------------
 const ROLES = ["(ignore)", "UNI", "INV1", "INV2", "SA2RAGE", "B1 map"];
-const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), userParams: new Set(), sidecarParamCount: 0 };
+// userParams: values set by hand. A BIDS session has its own, since its files are read again before a run.
+const state = { files: [], jsons: [], presetParams: new Set(), assumedParams: new Set(), userParams: new Map(), sidecarParamCount: 0 };
 let appMode = "single"; // 'single' (drag/drop, DICOM) or 'bids' (whole directory)
 
-function guessRole(name) {
+function guessRole(name, volumes) {
   const n = name.toLowerCase();
-  if (/sa2rage|sa2/.test(n)) return "SA2RAGE";
+  // one volume with "b1" and no inversion in its name: the scanner's own map from an SA2RAGE
+  if (/sa2rage|sa2/.test(n))
+    return volumes === 1 && /b1/.test(n) && !/inv/.test(n) ? "(ignore)" : "SA2RAGE";
   // A flip-angle map ("famp") is unambiguously the B1 map, strongest signal.
   if (/famp|flip.?angle|fa[_-]?map/.test(n)) return "B1 map";
   // Structural MP2RAGE images are matched BEFORE the weaker b1map/tfl hint:
@@ -222,7 +233,7 @@ async function readImageRecord(file, buffer) {
     dims: nii.dims,
     affine: nii.affine,
     data: nii.data,
-    role: guessRole(file.name),
+    role: guessRole(file.name, nii.dims[3] || 1),
   };
 }
 
@@ -239,6 +250,12 @@ async function addFiles(fileList) {
       try {
         const js = JSON.parse(new TextDecoder().decode(buf));
         state.jsons.push({ name: file.name, json: js });
+        // an MP2RAGE sidecar is used after a preset too
+        if (
+          $("#paramSource").value === "manual" &&
+          extractSidecarParams([state.jsons.at(-1)]).fromSidecar.length
+        )
+          $("#paramSource").value = "json";
         if ($("#paramSource").value === "json") applySidecars(state.jsons);
         log(`sidecar: ${file.name}`);
       } catch (e) {
@@ -262,6 +279,7 @@ async function addFiles(fileList) {
   if (added.length && state.jsons.length && $("#paramSource").value === "json") {
     resetAndApplySidecars(state.jsons);
   }
+  fillB1Angle();
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
@@ -279,7 +297,8 @@ function resetAndApplySidecars(jsons, { preserveUser = true } = {}) {
   const b0 = scoped
     .map((j) => parseFloat(j.json?.MagneticFieldStrength))
     .find((v) => Number.isFinite(v));
-  applyPreset(b0 && b0 >= 6.5 ? "7T" : "3T", { preserveUser });
+  const preset = !b0 && state.userParams.get("preset");
+  applyPreset(preset || (b0 >= 6.5 ? "7T" : "3T"), { preserveUser });
   applySidecars(jsons, { preserveUser });
   $("#paramSource").value = "json";
 }
@@ -292,6 +311,14 @@ function applySidecars(jsons, { preserveUser = true } = {}) {
     if (preserveUser && state.userParams.has(key)) continue;
     const el = $(`#mp_${key}`);
     if (el) el.value = value;
+  }
+  const sa = state.files.find((f) => f.role === "SA2RAGE");
+  if (sa) {
+    const saJsons = filterMatchingSidecars([sa.name], jsons);
+    for (const [key, value] of Object.entries(extractSidecarParams(saJsons, { sa2rage: true }).values)) {
+      const el = $(`#sa_${key}`);
+      if (el && !state.userParams.has(`sa_${key}`)) el.value = value;
+    }
   }
   const keptPreset = preserveUser ? presetKeys.filter((k) => !state.userParams.has(k)) : presetKeys;
   const keptAssumed = preserveUser ? assumedKeys.filter((k) => !state.userParams.has(k)) : assumedKeys;
@@ -316,7 +343,6 @@ $("#paramSource").onchange = () => {
   const v = $("#paramSource").value;
   if (v === "json") reloadFromJsons();
   else {
-    state.userParams.clear();
     state.presetParams.clear();
     state.assumedParams.clear();
     state.sidecarParamCount = 0;
@@ -329,7 +355,7 @@ for (const [key] of MP_SPEC) {
   const el = $(`#mp_${key}`);
   if (el) {
     el.addEventListener("change", () => {
-      state.userParams.add(key);
+      state.userParams.set(key, el.value);
       const removedPreset = state.presetParams.delete(key);
       const removedAssumed = state.assumedParams.delete(key);
       if ((removedPreset || removedAssumed) && $("#paramSource").value === "json") {
@@ -345,8 +371,17 @@ for (const [key] of MP_SPEC) {
 }
 for (const [key] of SA_SPEC) {
   const el = $(`#sa_${key}`);
-  if (el) el.addEventListener("change", () => renderWarnings());
+  if (el) {
+    el.addEventListener("change", () => {
+      state.userParams.set(`sa_${key}`, el.value);
+      renderWarnings();
+    });
+  }
 }
+$("#b1Grid").addEventListener("change", (e) => {
+  state.userParams.set(e.target.id, e.target.value);
+  renderWarnings();
+});
 
 function renderTable() {
   const tb = $("#filetable tbody");
@@ -381,7 +416,9 @@ function renderTable() {
       f.role = sel.value;
       if (state.jsons.length && $("#paramSource").value === "json") {
         resetAndApplySidecars(state.jsons);
-      }
+      } else if ($("#paramSource").value !== "manual") applyDicomParams(f);
+      fillB1Angle();
+      renderWarnings();
       invalidatePacsResult();
       refreshRunState();
     };
@@ -449,6 +486,12 @@ const esc = (s) =>
 
 // DICOM ImageType (0008,0008) tokens for a file, from the DICOM header, or from
 // a matching dcm2niix .json sidecar for a NIfTI. Returns an UPPERCASE array or null.
+function sidecar(f) {
+  const base = f.name.replace(/\.(nii\.gz|nii)$/i, "").toLowerCase();
+  return state.jsons.find(
+    (x) => x.name.replace(/\.json$/i, "").toLowerCase() === base
+  )?.json;
+}
 function imageTypeTokens(f) {
   if (f.imageType)
     return f.imageType
@@ -456,13 +499,36 @@ function imageTypeTokens(f) {
       .split("\\")
       .map((s) => s.trim())
       .filter(Boolean);
-  const base = f.name.replace(/\.(nii\.gz|nii)$/i, "").toLowerCase();
-  const j = state.jsons.find(
-    (x) => x.name.replace(/\.json$/i, "").toLowerCase() === base
+  const type = sidecar(f)?.ImageType;
+  return Array.isArray(type)
+    ? type.map((s) => String(s).toUpperCase().trim())
+    : null;
+}
+// The nominal flip angle of a tfl B1 map. A small one in the header is the readout's.
+function b1Angle(f) {
+  const fa = f.flip || parseFloat(sidecar(f)?.FlipAngle);
+  return fa >= 45 ? fa : null;
+}
+function fillB1Angle() {
+  const b1 = byRole("B1 map");
+  if (b1 && !state.userParams.has("b1_refangle"))
+    $("#b1_refangle").value = b1Angle(b1) || 80;
+}
+// B1 holds at the transmitter's reference voltage of its own scan. This factor takes it to the MP2RAGE's.
+function b1Factor() {
+  const [volts, b1Volts] = [byRole("UNI"), byRole("SA2RAGE") || byRole("B1 map")].map(
+    (f) => f && (f.volts || parseFloat(sidecar(f)?.TxRefAmp))
   );
-  if (j && Array.isArray(j.json.ImageType))
-    return j.json.ImageType.map((s) => String(s).toUpperCase().trim());
-  return null;
+  if (!(volts > 0 && b1Volts > 0))
+    return {
+      factor: 1,
+      text: "The data do not give the reference voltage of both the MP2RAGE and the B1 scan, so it is taken to be the same",
+    };
+  const factor = volts / b1Volts;
+  return {
+    factor,
+    text: `B1 is multiplied by ${factor.toFixed(3)}: the MP2RAGE was scanned at a reference voltage of ${volts} V and the B1 scan at ${b1Volts} V`,
+  };
 }
 // Non-distortion-corrected? ImageType has ND and no DIS2D/DIS3D; else name ends _ND.
 function isNonDistCorrected(f) {
@@ -492,22 +558,35 @@ function renderWarnings() {
       msgs.push(
         `<b>${fs.length} images are set to ${role}</b>; only one is used.`
       );
-  // 3) a B1 sequence's anatomical reference mistaken for the flip-angle (B1) map
+  // 3) an image of a B1 scan that its header does not mark as a flip-angle map
   for (const f of state.files) {
     const t = imageTypeTokens(f);
-    const isFAM = t && t.includes("FLIP ANGLE MAP");
-    const looksAnat =
-      /b1map|tb1tfl|tfl.?b1/i.test(f.name + " " + (f.seriesDesc || "")) &&
-      t &&
-      !isFAM &&
-      (t.includes("M") || t.includes("MAGNITUDE"));
-    if (f.role === "B1 map" && looksAnat)
+    const unmarked =
+      f.b1Scan ||
+      (/b1[ _-]?map|tb1tfl|tfl.?b1/i.test(f.name + " " + (f.seriesDesc || "")) &&
+        t &&
+        !t.includes("FLIP ANGLE MAP") &&
+        (t.includes("M") || t.includes("MAGNITUDE")));
+    const unused =
+      f.role === "(ignore)" && !byRole("B1 map") && !byRole("SA2RAGE");
+    if (unmarked && (f.role === "B1 map" || unused))
       msgs.push(
-        `<b>${esc(f.name)}</b> is the B1 anatomical reference; use the FLIP ANGLE MAP.`
+        `<b>${esc(f.name)}</b> is not marked as a FLIP ANGLE MAP: it can be the B1 scan's anatomical image, or the scanner's own map from an SA2RAGE. Use the FLIP ANGLE MAP or the two SA2RAGE images.`
       );
   }
-  // 4) sequence parameters missing from loaded sidecars (left at preset) or assumed
+  const b1 = byRole("B1 map");
+  if (
+    b1 &&
+    !byRole("SA2RAGE") &&
+    $("#b1_type")?.value === "tfl" &&
+    !state.userParams.has("b1_refangle") &&
+    !b1Angle(b1)
+  )
+    msgs.push(
+      `<b>${esc(b1.name)}</b> has no nominal flip angle in its header; check the ref flip.`
+    );
   const task = $("#taskSel")?.value || "t1";
+  // 4) sequence parameters missing from loaded sidecars (left at preset) or assumed
   if (task !== "denoise" && $("#paramSource")?.value === "json" && state.jsons.length) {
     const missingSeq = [...state.presetParams].filter((k) => k !== "inveff");
     if (missingSeq.length) {
@@ -587,6 +666,17 @@ function refreshRunState() {
 $("#taskSel").onchange = refreshRunState;
 
 // ---- DICOM folders --------------------------------------------------------
+// Only the UNI's own header counts: an SA2RAGE has two inversion times as well.
+function applyDicomParams(f, note = "from DICOM header") {
+  if (f !== byRole("UNI") || f.params?.length !== 7) return;
+  MP_SPEC.slice(0, 7).forEach(([key], i) => {
+    $(`#mp_${key}`).value = +f.params[i].toFixed(4);
+  });
+  $("#paramSrcNote").textContent = note;
+  $("#paramSource").value = "dicom";
+  log("  auto-filled MP2RAGE parameters from the DICOM ASCCONV header");
+}
+
 async function addDicomFolder(name, files) {
   if (appMode === "bids") {
     log('In BIDS mode, switch to "Single dataset" to load a DICOM folder.');
@@ -606,50 +696,63 @@ async function addDicomFolder(name, files) {
     o += b.byteLength;
   });
   offsets[bufs.length] = o;
-  let v;
+  let v,
+    src = { concat, offsets };
   try {
     v = parse_dicom_series(concat, offsets);
   } catch (e) {
     log(`  ${name}: ${e}`);
     return;
   }
+  // the two SA2RAGE images can be two series, each in a folder of its own
+  const isHalf = (role, d, other) =>
+    role === "SA2RAGE" && d[3] === 1 && other !== name;
+  const half =
+    isHalf(v.role, v.dims) &&
+    state.files.find((f) => f.src && isHalf(f.role, f.dims, f.name));
+  if (half) {
+    const n = half.src.concat.length;
+    const both = new Uint8Array(n + total);
+    both.set(half.src.concat);
+    both.set(concat, n);
+    const ends = Array.from(offsets).slice(1).map((end) => end + n);
+    src = { concat: both, offsets: Uint32Array.from([...half.src.offsets, ...ends]) };
+    try {
+      v = parse_dicom_series(src.concat, src.offsets);
+    } catch (e) {
+      log(`  ${half.name} and ${name} are not the two images of one SA2RAGE: ${e}`);
+      return;
+    }
+    state.files.splice(state.files.indexOf(half), 1);
+    name = `${half.name} + ${name}`;
+  }
+  if (v.skipped) log(`  ⚠ ${name}: ${v.skipped}`);
   const dims = Array.from(v.dims);
+  const b1Scan = v.role === "B1 map?";
   const rec = {
     name,
     dims,
     affine: v.affine,
     data: v.data,
-    role: v.role,
+    role: b1Scan ? "(ignore)" : v.role,
+    b1Scan,
+    flip: v.flip_angle,
+    volts: v.ref_voltage,
     dicom: true,
     imageType: v.image_type,
     seriesDesc: v.series_desc,
-    src: { concat, offsets },
+    params: Array.from(v.params),
+    src,
   };
   state.files.push(rec);
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   log(
-    `  ${name} → [${dims.join("×")}] role ${v.role}${
+    `  ${name} → [${dims.join("×")}] role ${rec.role}${
       v.image_type ? "  [" + v.image_type + "]" : ""
-    }`
+    }${b1Scan ? ", a B1 scan's image that is not marked as a flip-angle map" : ""}`
   );
-  const params = Array.from(v.params);
-  if (params.length === 7) {
-    [
-      "mp_tr",
-      "mp_ti1",
-      "mp_ti2",
-      "mp_fa1",
-      "mp_fa2",
-      "mp_nz1",
-      "mp_nz2",
-    ].forEach((id, i) => {
-      const el = $("#" + id);
-      if (el) el.value = +params[i].toFixed(4);
-    });
-    $("#paramSrcNote").textContent = "from DICOM header";
-    $("#paramSource").value = "dicom";
-    log("  auto-filled MP2RAGE parameters from the DICOM ASCCONV header");
-  }
+  applyDicomParams(rec);
+  fillB1Angle();
   if (typeof invalidatePacsResult === "function") invalidatePacsResult();
   renderTable();
   refreshRunState();
@@ -683,6 +786,11 @@ async function addPickedFolders(fileList) {
     if (dcm.length) await addDicomFolder(dir.split("/").pop() || dir, dcm);
   }
 }
+// No change event comes when the same files are picked again, so empty the pickers first.
+for (const picker of [$("#folder"), $("#bidsInput")])
+  picker.onclick = () => {
+    picker.value = "";
+  };
 $("#folder").onchange = (e) => {
   exampleSelector?.cancel();
   void addPickedFolders(e.target.files);
@@ -857,7 +965,7 @@ $("#resetAll").onclick = resetAll;
 // mismatched grids or a non-2-volume SA2RAGE fail with a clear message instead of
 // a silent all-NaN result or a raw WASM panic.
 function validateBeforeRun(sel) {
-  const { uni, inv1, inv2, sa, mode, task } = sel;
+  const { uni, inv1, inv2, sa, b1, mode, task } = sel;
   const d3 = (f) => f.dims.slice(0, 3).join("×");
   const sameGrid = (a, b) => sameVoxelGrid(voxelGrid(a), voxelGrid(b));
   for (const [nm, f] of [
@@ -870,9 +978,9 @@ function validateBeforeRun(sel) {
       )}) are not on the same voxel grid. Dimensions, voxel size, orientation and origin must all match.`;
   }
   if (mode === "sa2rage" && sa && (sa.dims[3] || 1) < 2)
-    return `SA2RAGE must be a 2-volume (S1,S2) image, this one is ${sa.dims
-      .slice(0, 4)
-      .join("×")}. Load the original 2-volume SA2RAGE.`;
+    return `An SA2RAGE has two images, and ${sa.name} holds one. Load both DICOM series, or one 2-volume file.`;
+  if (mode === "b1map" && b1.dims[3] > 1)
+    return `The B1 map has ${b1.dims[3]} volumes. A B1 map has one; a 2-volume SA2RAGE needs the role SA2RAGE (in a BIDS dataset, a name ending in _TB1SRGE).`;
   const bad = [];
   const chk = (names, vals) =>
     names.forEach((n, i) => {
@@ -954,6 +1062,7 @@ async function runSelectedTask() {
     sa2rage: saParams(),
     b1MapType: $("#b1_type").value,
     referenceAngle: num("#b1_refangle"),
+    b1VoltageFactor: b1Factor().factor,
     extendFov: $("#extendFov") ? $("#extendFov").checked : true,
     fallbackUncorrected: $("#fallbackUncorr") ? $("#fallbackUncorr").checked : false,
     maskSource: inv2 ? "INV2" : "UNI",
@@ -991,6 +1100,7 @@ async function runSelectedTask() {
   const usedInputs = task === "denoise"
     ? [uni, inv1, inv2].filter(Boolean)
     : [uni, inv2, mode === "sa2rage" ? sa : b1].filter(Boolean);
+  settings.inputs = Object.fromEntries(usedInputs.map((f) => [f.role, f.name]));
   const w = freshWorker();
   w.onmessage = (e) => {
     onResult(e.data, uni, task, mode, t0, settings, usedInputs).catch(error => stopProcessing(undefined, error));
@@ -1002,6 +1112,7 @@ async function runSelectedTask() {
   let uniRange = [0, 4095];
   if (task === "denoise") {
     uniCopy = uni.data.slice();
+    if (uniCopy.some((v) => v < -2200)) uniRange = [-4096, 4094];
   } else {
     const normalized = normalizeUniForT1(uni.data);
     uniCopy = normalized.data === uni.data ? uni.data.slice() : normalized.data;
@@ -1011,6 +1122,9 @@ async function runSelectedTask() {
     } else if (normalized.scaledFromUnit) {
       uniRange = [0, 1];
       log("  normalised float UNI (0..1) to 0..4095 for B1-corrected T1 mapping");
+    } else if (normalized.rangeKind === "-4096..4094") {
+      uniRange = [-4096, 4094];
+      log("  normalised UNI (-4096..4094) to 0..4095 for B1-corrected T1 mapping");
     }
     if (normalized.clampedCount > 0) {
       log(`  clamped ${normalized.clampedCount} UNI overshoot voxel(s) to supported range`);
@@ -1048,6 +1162,7 @@ async function runSelectedTask() {
   }
 
   log(`\n▶ ${task === "b1only" ? "SA2RAGE → B1 map" : mode + " correction"} …`);
+  log(`  ${b1Factor().text}`);
   const inv2Copy = inv2 ? inv2.data.slice() : new Float32Array();
   const msg = {
     mode,
@@ -1055,7 +1170,7 @@ async function runSelectedTask() {
     inv2: inv2Copy,
     dims: Uint32Array.from(dims),
     uniAff: uni.affine,
-    mp: Float64Array.from(settings.mp2rage),
+    mp: Float64Array.from([...settings.mp2rage, settings.b1VoltageFactor]),
   };
   msg.fallback = settings.fallbackUncorrected;
   const transfer = [uniCopy.buffer, inv2Copy.buffer];
@@ -1106,6 +1221,7 @@ function setupViews(list) {
 
 async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) {
   if (!running) return; // stale message from a stopped/replaced worker
+  const run = pendingRun; // Stop and the next run replace it
   if (res.type === "log") {
     if ($("#verbose")?.checked) log("  · " + res.message);
     return;
@@ -1221,6 +1337,18 @@ async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) 
   }
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   log(`✔ done in ${secs}s (wasm ${res.ms?.toFixed(0)} ms)`);
+  if (res.signVoxels)
+    log(`  SA2RAGE: the first image got its sign back in ${res.signVoxels} voxels, where B1 is above about 1.1`);
+  if (task === "t1" && mode === "b1map") {
+    const inside = res.t1_uncorr.reduce((n, v) => n + (v > 0), 0);
+    const bare = res.t1_uncorr.reduce((n, v, i) => n + (v > 0 && !(res.b1[i] > 0)), 0);
+    if (bare)
+      log(
+        `  ⚠ The B1 map does not cover ${bare} of ${inside} voxels (${Math.round(
+          (100 * bare) / inside
+        )} %), so they get no corrected T1. Extending the B1 map gives them an estimate.`
+      );
+  }
   if ($("#verbose")?.checked) {
     for (const [k, o] of Object.entries(outputs)) {
       if (k === "uni" || k === "__preview") continue;
@@ -1238,11 +1366,13 @@ async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) 
   lastViews = views;
   setupViews(views);
   await buildDownloads(task, mode, uni, settings, usedInputs);
+  if (run !== pendingRun) return;
   resetPlanes(dims, aff); // axial ~2/3 up, coronal/sagittal mid
   setViewerVisible(true);
   showView($("#viewSel").value);
   b1SanityWarn(task);
   if (bidsMode && bidsCurrent) await bidsRunComplete(task);
+  if (run !== pendingRun) return;
   finishRun("Complete. Inspect or download results in Output.", { success: true });
   settleRun();
   setTimeout(() => {
@@ -1255,6 +1385,7 @@ async function onResult(res, uni, task, mode, t0, settings, usedInputs = [uni]) 
 
 // ---- downloads -------------------------------------------------------------
 async function buildDownloads(task, mode, uni, settings, usedInputs = [uni]) {
+  const run = pendingRun;
   const dd = $("#downloads");
   derivedFiles = [];
   revokeDownloadUrls();
@@ -1274,6 +1405,7 @@ async function buildDownloads(task, mode, uni, settings, usedInputs = [uni]) {
     const o = outputs[key];
     if (!o) continue;
     const gz = await writeNiftiGz(o.data, o.dims, o.affine);
+    if (run !== pendingRun) return;
     derivedFiles.push({ role: key, file: new File([gz], fname, { type: "application/gzip" }) });
     const link = addLink(
       dd,
@@ -1289,6 +1421,7 @@ async function buildDownloads(task, mode, uni, settings, usedInputs = [uni]) {
   if (task === "t1" && uni && uni.src && outputs.t1) {
     try {
       await ensureWasm();
+      if (run !== pendingRun) return;
       const dims = Uint32Array.from(uni.dims.slice(0, 3));
       // Full millisecond timestamp plus a random suffix: the old low-9-digits salt
       // wrapped every ~11.5 days, so two exports that far apart could reuse UIDs.
@@ -1307,7 +1440,7 @@ async function buildDownloads(task, mode, uni, settings, usedInputs = [uni]) {
       );
       log(
         deid
-          ? "  DICOM: output will be de-identified (patient tags removed)"
+          ? "  DICOM: output will be de-identified (patient tags removed). A T1 map of the head can still show the face."
           : "  DICOM: output keeps source patient tags (de-identify unchecked)"
       );
       const data = dout.data,
@@ -2032,6 +2165,8 @@ function closeBids() {
   bidsMode = false;
   bidsCurrent = null;
   bidsIndex = null;
+  applyPreset("7T");
+  buildForm($("#b1Grid"), B1_SPEC, "b1");
   // free the loaded session (outputs, inputs, worker heap) and reset the viewer
   clearOutputs();
   state.files = [];
@@ -2053,17 +2188,10 @@ function closeBids() {
 }
 
 function loadBidsDirectory(fileList) {
-  // normalise every path to start at the "sub-XX/…" segment (strip any parent dirs)
   const entries = [];
   for (const f of [...fileList]) {
-    const segs = (f.webkitRelativePath || f._webkitRelativePath || f.name)
-      .replace(/\\/g, "/")
-      .split("/");
-    const si = segs.findIndex((s) => /^sub-[A-Za-z0-9]+$/.test(s));
-    entries.push({
-      path: si >= 0 ? segs.slice(si).join("/") : segs.join("/"),
-      file: f,
-    });
+    const path = bidsPath(f.webkitRelativePath || f._webkitRelativePath || f.name);
+    if (path) entries.push({ path, file: f });
   }
   let idx;
   try {
@@ -2184,13 +2312,21 @@ function rerenderBidsSession(ses) {
   if (old && old.parentNode) old.parentNode.replaceChild(fresh, old);
 }
 function bidsAssignRole(ses, rk, file) {
+  if (["loading", "running"].includes(ses._state)) {
+    log(`BIDS: ${entryLabel(ses)} is being processed, Stop it before changing its roles.`);
+    rerenderBidsSession(ses);
+    return;
+  }
   ses._roles[rk] = file;
-  if (rk === "B1SOURCE")
+  if (rk === "B1SOURCE") {
     ses.b1kind = file
-      ? /tb1srge/i.test(file.path)
+      ? /tb1srge|sa2rage/i.test(file.path)
         ? "sa2rage"
         : "b1map"
       : ses.b1kind;
+    ses._userParams?.delete("b1_type"); // they were for the other file
+    ses._userParams?.delete("b1_refangle");
+  }
   // Refresh only THIS role's status, from an actual filename check so a mismatched
   // hand-pick is flagged (warn) rather than shown as a validated green chip. Other
   // roles' statuses stay intact.
@@ -2573,7 +2709,7 @@ async function loadBidsEntry(ses, opts = {}) {
       }
       prev._dlUrl = null;
     }
-    prev._state = "unloaded";
+    prev._state = prev._downloaded ? "unloaded" : "pending";
     updateBidsStatus(prev);
     updateBidsActions(prev);
   }
@@ -2583,6 +2719,7 @@ async function loadBidsEntry(ses, opts = {}) {
   lastViews = null;
   state.files = [];
   state.jsons = [];
+  state.userParams = ses._userParams ||= new Map();
   bidsShowPlaceholder();
   if (ses._dlUrl) {
     try {
@@ -2607,12 +2744,23 @@ async function loadBidsEntry(ses, opts = {}) {
         role = ses.b1kind === "sa2rage" ? "SA2RAGE" : "B1 map";
         b1type = /tb1tfl/i.test(f.path)
           ? "tfl"
-          : /tb1map|rb1cor/i.test(f.path)
+          : /tb1map/i.test(f.path)
           ? "percent"
           : "tfl";
       } else role = rk;
       const buf = await f.file.arrayBuffer();
       const nii = await readNifti(buf);
+      if (f.second && (nii.dims[3] || 1) === 1) {
+        // the SA2RAGE's other image
+        const other = await readNifti(await f.second.file.arrayBuffer());
+        if (!sameVoxelGrid(voxelGrid(nii), voxelGrid(other)))
+          throw new Error("the two SA2RAGE images are not on the same voxel grid");
+        const both = new Float32Array(2 * nii.data.length);
+        both.set(nii.data);
+        both.set(other.data, nii.data.length);
+        nii.data = both;
+        nii.dims = [...nii.dims.slice(0, 3), 2];
+      }
       state.files.push({
         name: baseName(f.path),
         size: f.file.size,
@@ -2641,14 +2789,21 @@ async function loadBidsEntry(ses, opts = {}) {
     const b0 = state.jsons
       .map((j) => parseFloat(j.json.MagneticFieldStrength))
       .find((v) => Number.isFinite(v));
-    applyPreset(b0 && b0 >= 6.5 ? "7T" : "3T");
-    if (state.jsons.length) {
+    const preset = state.userParams.get("preset");
+    applyPreset(preset || (b0 && b0 >= 6.5 ? "7T" : "3T"), { preserveUser: true });
+    if (state.jsons.length && !preset) {
       applySidecars(state.jsons);
       $("#paramSource").value = "json";
-    } else
+    } else if (!preset)
       $("#paramSrcNote").textContent =
         (b0 && b0 >= 6.5 ? "7T" : "3T") + " preset (no sidecars)";
+    buildForm($("#b1Grid"), B1_SPEC, "b1");
     if (ses.b1kind !== "sa2rage" && $("#b1_type")) $("#b1_type").value = b1type;
+    for (const [key, value] of state.userParams) {
+      const el = $(`#mp_${key}`) || $(`#${key}`);
+      if (el) el.value = value;
+    }
+    fillB1Angle();
     applyBidsSessionOptions(ses); // this session's extend-FOV / fallback / denoise β
     $("#taskSel").value =
       ses._task ||
@@ -2697,7 +2852,13 @@ async function calculateBidsEntry(ses) {
   const ok = await loadBidsEntry(ses, { scroll: false });
   if (!ok) return;
   const sel = refreshRunState();
-  const err = validateBeforeRun(sel);
+  const known =
+    sel.task === "denoise" ||
+    state.sidecarParamCount ||
+    ["preset", ...MP_SPEC.map(([key]) => key)].some((key) => state.userParams.has(key));
+  const err = known
+    ? validateBeforeRun(sel)
+    : "no MP2RAGE sidecar goes with these images. Enter the sequence parameters or pick a preset, then press Calculate again.";
   if ($("#run").disabled || err) {
     log(
       `BIDS: cannot calculate ${entryLabel(ses)}${
@@ -2746,7 +2907,7 @@ function roleFits(rk, path) {
   if (rk === "INV1") return /inv-?1/.test(b) || /_mp2rage/.test(b);
   if (rk === "INV2") return /inv-?2/.test(b) || /_mp2rage/.test(b);
   if (rk === "B1SOURCE")
-    return /tb1tfl|tb1srge|tb1map|rb1cor|b1|fmap|sa2rage/.test(b);
+    return !/rb1cor/.test(b) && /tb1tfl|tb1srge|tb1map|b1|fmap|sa2rage/.test(b);
   return true;
 }
 
@@ -2763,15 +2924,15 @@ function bidsDownload(ses) {
 }
 
 async function bidsRunComplete(task) {
-  const ses = bidsCurrent;
+  const ses = bidsCurrent,
+    run = pendingRun;
   if (!ses) return;
-  ses._state = "done";
-  updateBidsStatus(ses);
   const key = task === "denoise" ? "unic" : task === "b1only" ? "b1" : "t1";
   const o = outputs[key];
   if (o) {
     const fname = bidsOutName(ses, task);
     const gz = await writeNiftiGz(o.data, o.dims, o.affine);
+    if (run !== pendingRun) return;
     if (ses._dlUrl) {
       try {
         URL.revokeObjectURL(ses._dlUrl);
@@ -2794,6 +2955,8 @@ async function bidsRunComplete(task) {
         )} done → ${fname}. Review it, then download it (⬇ on the row) before the next session.`
       );
   }
+  ses._state = "done";
+  updateBidsStatus(ses);
   updateBidsActions(ses);
   $("#viewerWrap").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -2919,6 +3082,7 @@ async function setupExamples() {
       $("#downloads").replaceChildren();
       state.files = records;
       state.jsons = [];
+      state.userParams = new Map();
       if (typeof resetPacsSession === "function") resetPacsSession();
       for (const [prefix, parameters] of Object.entries(example.parameters)) {
         for (const [name, value] of Object.entries(parameters)) {
@@ -3008,7 +3172,6 @@ function setupPacsPanel() {
       state.jsons = [];
       activePacsContext = sourceContext;
 
-      let filledAscconv = false;
       for (const roleKey of Object.keys(sourceContext.roles)) {
         const series = sourceContext.roles[roleKey];
         const appRole = PACS_ROLE_TO_APP_ROLE[roleKey] || "(ignore)";
@@ -3024,16 +3187,9 @@ function setupPacsPanel() {
           pacsRole: roleKey,
           pacsSeriesUid: series.seriesInstanceUid,
           pacsSourceContext: sourceContext,
+          params: series.ascconvParams,
         });
-        if (!filledAscconv && Array.isArray(series.ascconvParams) && series.ascconvParams.length === 7) {
-          ["mp_tr", "mp_ti1", "mp_ti2", "mp_fa1", "mp_fa2", "mp_nz1", "mp_nz2"].forEach((id, idx) => {
-            const el = $("#" + id);
-            if (el) el.value = +series.ascconvParams[idx].toFixed(4);
-          });
-          $("#paramSrcNote").textContent = "from PACS DICOM header";
-          $("#paramSource").value = "dicom";
-          filledAscconv = true;
-        }
+        applyDicomParams(state.files.at(-1), "from PACS DICOM header");
       }
       renderTable();
       refreshRunState();

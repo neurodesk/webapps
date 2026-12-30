@@ -72,8 +72,9 @@ canonical source commit and declared licence for each app are recorded in
   Brain Imaging Centre (`packages/deface/NOTICE`), and the example DICOM series is CC BY 4.0
 - `apps/easy-mp2rage` and `packages/easy-mp2rage`: GPL-3.0-or-later
   (`apps/easy-mp2rage/LICENSE`, `packages/easy-mp2rage/LICENSE`,
-  `packages/easy-mp2rage/NOTICE`); Rust/WebAssembly port of José Marques's
-  `MP2RAGE-related-scripts` (GPL-3.0)
+  `packages/easy-mp2rage/NOTICE`); written by Thomas B. Shaw
+  (`thomshaw92/Easy-MP2RAGE-T1-Map`) as a Rust/WebAssembly port of José
+  Marques's `MP2RAGE-related-scripts` (GPL-3.0)
 - `apps/niimath`: BSD-2-Clause (`apps/niimath/LICENSE`)
 - `apps/microscope-qc`: MIT (`apps/microscope-qc/LICENSE`); its PSF and field-illumination code is written
   from the MetroloJ_QC paper, and its Gaussian blur is a port of ImageJ 1's public-domain `GaussianBlur`.

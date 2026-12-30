@@ -88,8 +88,9 @@ export function parseBidsAcqRun(name) {
  * 1. Any sidecar with the exact same file stem as a selected image always counts.
  * 2. Ungrouped session-level sidecars (BIDS inheritance) and sidecars matching the
  *    selected images' normalized `(acq, run)` group also count.
- * 3. When active images carry neither `acq` nor `run`, fall back to all sidecars
- *    only if all MP2RAGE sidecars belong to at most one `(acq, run)` group.
+ * 3. When active images carry neither `acq` nor `run` and have no sidecar of their own,
+ *    fall back to all sidecars only if all MP2RAGE sidecars belong to at most one
+ *    `(acq, run)` group.
  */
 export function filterMatchingSidecars(selectedImageNames, jsons) {
   if (!Array.isArray(jsons) || !jsons.length) return [];
@@ -130,7 +131,7 @@ export function filterMatchingSidecars(selectedImageNames, jsons) {
     const g = parseBidsAcqRun(item?.name);
     if (g.acq || g.run) distinctGroups.add(`${g.acq}\0${g.run}`);
   }
-  if (distinctGroups.size <= 1) return jsons;
+  if (distinctGroups.size <= 1 && !exactMatches.length) return jsons;
   return [...inherited, ...exactMatches];
 }
 
@@ -156,7 +157,8 @@ function isNonMp2rageSidecar(name, js) {
   if (/sa2rage|tb1|rb1|b1[_ -]?map|tfl[_ -]?b1/i.test(meta) && !/mp2rage/i.test(meta)) {
     return true;
   }
-  return false;
+  // "uni" inside sub-uni01 or task-unimanual does not make a scan an MP2RAGE
+  return !/mp2rage|uni(?:t1|den)?(?![a-z])|inv-?[12]/.test(base.replace(/(?:^|_)(?:sub|ses|task)-[^_.]*/g, '_'));
 }
 
 function slicePartialFourierFactor(js) {
@@ -179,9 +181,10 @@ function slicePartialFourierFactor(js) {
  * parameter keys were read, assumed, or left at preset defaults.
  *
  * @param {Array<{name: string, json: object}>} jsons
+ * @param {{sa2rage?: boolean}} [options] `sa2rage` reads the two SA2RAGE sidecars instead
  * @returns {{values: Record<string, number>, fromSidecar: string[], presetKeys: string[], assumedKeys: string[]}}
  */
-export function extractSidecarParams(jsons) {
+export function extractSidecarParams(jsons, { sa2rage = false } = {}) {
   const values = {};
   let hasRepetitionTimePrep = false;
   let hasRepetitionTimeExcitation = false;
@@ -194,7 +197,7 @@ export function extractSidecarParams(jsons) {
     const name = String(item?.name ?? '').toLowerCase();
     const js = item?.json;
     if (!js || typeof js !== 'object') continue;
-    if (isNonMp2rageSidecar(name, js)) continue;
+    if (sa2rage ? !/tb1srge|sa2rage/.test(name) : isNonMp2rageSidecar(name, js)) continue;
     mpItems.push({ name, js });
     if (/mp2rage|uni|inv/.test(name) && sharedSlicePf == null) {
       const pf = slicePartialFourierFactor(js);
@@ -292,6 +295,24 @@ export function formatSidecarSourceNote(presetKeys, fromSidecarCount, assumedKey
   return `from sidecars (${parts.join('; ')})`;
 }
 
+// Match _timing_valid in mp2rage_t1/model.py and validate_sequence in input.rs.
+function readoutConflict(scan, time, tr, t1, t2, nz1, nz2, trflash) {
+  const before = nz1 * trflash;
+  const between = (nz1 + nz2) * trflash;
+  const after = nz2 * trflash;
+  let conflict;
+  if (before > t1) {
+    conflict = `NZ1 x TRFLASH = ${before.toFixed(6)} s exceeds ${time}1 = ${t1} s`;
+  } else if (between > t2 - t1) {
+    conflict = `(NZ1 + NZ2) x TRFLASH = ${between.toFixed(6)} s exceeds ${time}2 - ${time}1 = ${(t2 - t1).toFixed(6)} s`;
+  } else if (t2 > tr - after) {
+    conflict = `NZ2 x TRFLASH = ${after.toFixed(6)} s exceeds TR - ${time}2 = ${(tr - t2).toFixed(6)} s`;
+  } else {
+    return null;
+  }
+  return `The ${scan} readouts do not fit the inversion times. ${conflict}. Check NZ1, NZ2 and TRFLASH.`;
+}
+
 /**
  * Validate the 9 MP2RAGE acquisition parameters `[TR, TI1, TI2, FA1, FA2, NZ1, NZ2, TRFLASH, invEff]`.
  * Catches millisecond unit mistakes (TR >= 20 s or TRFLASH >= 0.05 s) and swapped/non-increasing times
@@ -329,21 +350,7 @@ export function validateMp2rageParams(params) {
   if (inveff > 1) {
     return 'Inversion efficiency must not exceed 1.';
   }
-  // Match _timing_valid in mp2rage_t1/model.py and Mp2rageParams::validate in Rust.
-  const before = nz1 * trflash;
-  const between = (nz1 + nz2) * trflash;
-  const after = nz2 * trflash;
-  let conflict;
-  if (before > ti1) {
-    conflict = `NZ1 x TRFLASH = ${before.toFixed(6)} s exceeds TI1 = ${ti1} s`;
-  } else if (between > ti2 - ti1) {
-    conflict = `(NZ1 + NZ2) x TRFLASH = ${between.toFixed(6)} s exceeds TI2 - TI1 = ${(ti2 - ti1).toFixed(6)} s`;
-  } else if (ti2 > tr - after) {
-    conflict = `NZ2 x TRFLASH = ${after.toFixed(6)} s exceeds TR - TI2 = ${(tr - ti2).toFixed(6)} s`;
-  } else {
-    return null;
-  }
-  return `The MP2RAGE readouts do not fit the inversion times. ${conflict}. Check NZ1, NZ2 and TRFLASH.`;
+  return readoutConflict('MP2RAGE', 'TI', tr, ti1, ti2, nz1, nz2, trflash);
 }
 
 /**
@@ -378,7 +385,7 @@ export function validateSa2rageParams(params) {
   if (!(avgT1 > 0 && avgT1 <= 20)) {
     return 'SA2RAGE average T1 must be in seconds (0 to 20 s).';
   }
-  return null;
+  return readoutConflict('SA2RAGE', 'TD', tr, td1, td2, nz1, nz2, trflash);
 }
 
 function gcd(a, b) {
@@ -438,7 +445,7 @@ function foregroundPercentiles(data, nonZeroCount, maxSamples = 65536) {
 
 /**
  * Normalize a UNI volume before B1-corrected T1 mapping.
- * Selects among the three supported MP2RAGE UNI scales (0..4095, 0..1, and -0.5..0.5)
+ * Selects among the four supported MP2RAGE UNI scales (0..4095, -4096..4094, 0..1, and -0.5..0.5)
  * using robust foreground percentiles (0.5% and 99.5%) rather than raw min/max, so
  * isolated resampling overshoots are clamped instead of misclassifying or refusing
  * the volume. Refuses unclear ranges or > 5% foreground outliers with an actionable error.
@@ -478,6 +485,19 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   }
 
   const { p005, p995 } = foregroundPercentiles(data, nonZeroCount);
+
+  // DICOM rescale slope 2 and intercept -4096
+  if (p005 >= -4100 && p005 < -2200 && p995 > p005 && p995 <= 4100) {
+    return {
+      data: Float32Array.from(data, (v) => Math.max(0, Math.min(4095, (v + 4096) / 2))),
+      rangeKind: '-4096..4094',
+      scaledFromHalf: false,
+      scaledFromUnit: false,
+      clampedCount: 0,
+      min: minVal,
+      max: maxVal,
+    };
+  }
 
   if (
     p005 >= -650
@@ -562,7 +582,7 @@ export function normalizeUniForT1(data, { maxOutlierFraction = 0.05 } = {}) {
   }
 
   throw new Error(
-    `UNI intensity range [${minVal.toPrecision(4)}, ${maxVal.toPrecision(4)}] (foreground P0.5..P99.5 [${p005.toPrecision(4)}, ${p995.toPrecision(4)}]) is outside supported MP2RAGE UNI ranges (0..4095, 0..1, or -0.5..0.5). Rescale UNI to 0..4095, 0..1, or -0.5..0.5.`,
+    `UNI intensity range [${minVal.toPrecision(4)}, ${maxVal.toPrecision(4)}] (foreground P0.5..P99.5 [${p005.toPrecision(4)}, ${p995.toPrecision(4)}]) is outside supported MP2RAGE UNI ranges (0..4095, -4096..4094, 0..1, or -0.5..0.5). Rescale UNI to 0..4095, 0..1, or -0.5..0.5.`,
   );
 }
 
@@ -591,10 +611,12 @@ export function parametersRecord({
   sa2rage,
   b1MapType,
   referenceAngle,
+  b1VoltageFactor,
   extendFov,
   fallbackUncorrected,
   maskSource,
   regularization,
+  inputs,
 }) {
   const denoise = task === 'denoise';
   const b1map = !denoise && mode === 'b1map';
@@ -602,10 +624,12 @@ export function parametersRecord({
     software,
     task,
     mode: denoise ? undefined : mode,
+    inputs,
     mp2rage: denoise ? undefined : mp2rage,
     sa2rage: !denoise && mode === 'sa2rage' ? sa2rage : undefined,
     b1_map_type: b1map ? b1MapType : undefined,
     b1_reference_angle_deg: b1map && b1MapType === 'tfl' ? referenceAngle : undefined,
+    b1_voltage_factor: denoise ? undefined : b1VoltageFactor,
     extend_fov: b1map ? extendFov : undefined,
     fallback_uncorrected: task === 't1' ? fallbackUncorrected : undefined,
     mask_source: denoise ? undefined : maskSource,

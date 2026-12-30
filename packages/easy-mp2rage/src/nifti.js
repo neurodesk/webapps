@@ -64,9 +64,9 @@ export async function readNifti(arrayBuffer) {
   const datatype = dv.getInt16(70, true);
   const voxOffsetRaw = dv.getFloat32(108, true); // avoid `| 0` (ToInt32 wraps large offsets)
   const voxOffset = Number.isFinite(voxOffsetRaw) && voxOffsetRaw >= 352 ? Math.trunc(voxOffsetRaw) : 352;
-  let slope = dv.getFloat32(112, true); const inter0 = dv.getFloat32(116, true);
-  if (slope === 0 || Number.isNaN(slope)) slope = 1;
-  const inter = Number.isNaN(inter0) ? 0 : inter0;
+  let slope = dv.getFloat32(112, true); let inter = dv.getFloat32(116, true);
+  if (slope === 0 || Number.isNaN(slope)) { slope = 1; inter = 0; } // no scaling, as nibabel reads it
+  if (Number.isNaN(inter)) inter = 0;
 
   const sform = dv.getInt16(254, true);
   let affine;

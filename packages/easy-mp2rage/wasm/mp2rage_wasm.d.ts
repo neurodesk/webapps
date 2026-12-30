@@ -22,16 +22,22 @@ export class DicomVolume {
     readonly affine: Float32Array;
     readonly data: Float32Array;
     readonly dims: Uint32Array;
+    readonly flip_angle: number;
     /**
      * DICOM ImageType (0008,0008) tokens joined by '\' (e.g. "ORIGINAL\PRIMARY\M\ND").
      */
     readonly image_type: string;
     readonly params: Float64Array;
+    readonly ref_voltage: number;
     readonly role: string;
     /**
      * SeriesDescription (for duplicate/similar-series detection).
      */
     readonly series_desc: string;
+    /**
+     * "N DICOM file(s) left out: reason", or empty.
+     */
+    readonly skipped: string;
 }
 
 /**
@@ -49,6 +55,10 @@ export class T1Result {
      * Output dims [nx, ny, nz].
      */
     readonly dims: Uint32Array;
+    /**
+     * SA2RAGE voxels whose first image got its sign back (see `sign.rs`).
+     */
+    readonly sign_voxels: number;
     /**
      * B1-corrected T1 (ms).
      */
@@ -88,7 +98,7 @@ export function t1map_b1(uni: Float32Array, inv2: Float32Array, b1_map: Float32A
  *
  * Pass an empty `inv2` slice to derive a mask from |UNI - median(UNI)|.
  * `dims`/`sa_dims` are `[nx,ny,nz]`; affines are row-major 4x4 (len 16);
- * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff];
+ * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the B1 factor (see `Mp2rageParams`);
  * `sa` params = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,avgT1].
  */
 export function t1map_sa2rage(uni: Float32Array, inv2: Float32Array, sa: Float32Array, dims: Uint32Array, uni_aff: Float32Array, sa_dims: Uint32Array, sa_aff: Float32Array, mp: Float64Array, sa_p: Float64Array, fallback_uncorrected: boolean): T1Result;
@@ -122,15 +132,19 @@ export interface InitOutput {
     readonly dicomvolume_affine: (a: number) => [number, number];
     readonly dicomvolume_data: (a: number) => [number, number];
     readonly dicomvolume_dims: (a: number) => [number, number];
+    readonly dicomvolume_flip_angle: (a: number) => number;
     readonly dicomvolume_image_type: (a: number) => [number, number];
     readonly dicomvolume_params: (a: number) => [number, number];
+    readonly dicomvolume_ref_voltage: (a: number) => number;
     readonly dicomvolume_role: (a: number) => [number, number];
     readonly dicomvolume_series_desc: (a: number) => [number, number];
+    readonly dicomvolume_skipped: (a: number) => [number, number];
     readonly parse_dicom_series: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly t1map_b1: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => [number, number, number];
     readonly t1map_sa2rage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number, number];
     readonly t1result_b1: (a: number) => [number, number];
     readonly t1result_dims: (a: number) => [number, number];
+    readonly t1result_sign_voxels: (a: number) => number;
     readonly t1result_t1: (a: number) => [number, number];
     readonly t1result_t1_uncorr: (a: number) => [number, number];
     readonly t1result_uni_corr: (a: number) => [number, number];

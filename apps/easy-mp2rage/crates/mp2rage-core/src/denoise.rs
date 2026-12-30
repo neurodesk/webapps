@@ -23,6 +23,10 @@ fn np_sign(x: f64) -> f64 {
 /// the input looked like an integer UNI, else the raw [-0.5, 0.5] combination).
 pub fn robust_combination(uni: &Array3<f64>, inv1: &Array3<f64>, inv2: &Array3<f64>, mf: f64) -> Array3<f64> {
     let (nx, ny, nz) = uni.dim();
+    if (-4100.0..-2200.0).contains(&uni.iter().cloned().fold(f64::INFINITY, f64::min)) {
+        // DICOM rescale slope 2 and intercept -4096
+        return robust_combination(&uni.mapv(|v| (v + 4096.0) / 2.0), inv1, inv2, mf);
+    }
     let maxv = uni.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let minv = uni.iter().cloned().fold(f64::INFINITY, f64::min);
     let integer = minv >= 0.0 && maxv >= 0.51;

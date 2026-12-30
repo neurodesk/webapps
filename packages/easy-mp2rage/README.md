@@ -130,7 +130,8 @@ Python pipeline in `apps/easy-mp2rage/mp2rage_t1`, not from the WASM core the
 command line runs. `tools/gen_cli_golden.py` runs that pipeline on the golden
 phantom once per command-line option (SA2RAGE and tfl B1 sources, reference
 angles 80, 60 and 40, `--extend-fov`, `--fallback-uncorrected`, absent INV2
-with both B1 sources and fallback, and a narrow B1 slab reaching both FOV clamps) and keeps every
+with both B1 sources and fallback, an SA2RAGE pair whose first image lost its
+sign, and a narrow B1 slab reaching both FOV clamps) and keeps every
 file it writes in `tools/golden/cli/`. For each case the check requires:
 
 - every output file on the phantom's 24x20x18 grid and affine, with one value
