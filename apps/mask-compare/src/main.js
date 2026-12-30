@@ -1,6 +1,7 @@
 import "@neurodesk/webapp-components/styles/imaging-workspace.css";
 import { mountImagingWorkspace } from "@neurodesk/webapp-components/core/mount-imaging-workspace";
-import { createInfoDialog, createConsole, createViewerToolbar } from "@neurodesk/webapp-components/ui";
+import { createInfoDialog, createConsole } from "@neurodesk/webapp-components/ui";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { createAnalysis } from "@neurodesk/analysis-workspace";
 import { APP } from "./config.js";
 import contract from "../automation.json";

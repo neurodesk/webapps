@@ -11,9 +11,9 @@ import {
   createFileField,
   createInfoDialog,
   createResultList,
-  createViewerToolbar,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { APP } from "./config.js";

@@ -5,10 +5,10 @@ import {
   createExampleSelector,
   createInfoDialog,
   createResultList,
-  createViewerToolbar,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { MAX_AB1_BYTES, parseAb1 } from "@neurodesk/genomics-core/ab1";

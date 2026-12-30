@@ -1,6 +1,7 @@
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
-import { createConsole, createInfoDialog, createViewerToolbar } from '@neurodesk/webapp-components/ui';
+import { createConsole, createInfoDialog } from '@neurodesk/webapp-components/ui';
+import { createViewerToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import { mountOmopWorkspace, omopToolbar } from '@neurodesk/omop-core/workspace';
 import workerUrl from './worker.js?worker&url';
 import contract from '../automation.json';

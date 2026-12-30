@@ -10,11 +10,11 @@ import {
   clearFieldError,
   createInfoDialog,
   createConsole,
-  createViewerToolbar,
   createExampleSelector,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { decodeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";

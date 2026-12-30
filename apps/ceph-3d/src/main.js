@@ -8,9 +8,9 @@ import {
   createExampleSelector,
   createInfoDialog,
   createResultList,
-  createViewerToolbar,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
 import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { imageFiles, registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
