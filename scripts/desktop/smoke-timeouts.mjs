@@ -39,6 +39,7 @@ export const LONG_WORKFLOW_BUDGETS_MS = Object.freeze({
   syncro: 32 * 60 * 1000,
   topofit: 17 * 60 * 1000,
   totalsegmentator: 19 * 60 * 1000,
+  tractseg: 16 * 60 * 1000,
   'tumour-report': 19 * 60 * 1000,
   vesselboost: 14 * 60 * 1000,
   'white-matter-lesions': 28 * 60 * 1000,

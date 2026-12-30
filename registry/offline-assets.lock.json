@@ -11728,6 +11728,29 @@
       "contentType": "application/gzip",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/examples/sub-001_ses-001_acq-S3P1_dir-AP_desc-36vol_peaks.nii.gz": {
+      "sha256": "b1a9735f1aa7dfdd3c8bc6596b9a7b9aa8c56cd70f982e36d8f5096be38ea538",
+      "bytes": 3666514,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/models/tractseg-endings-v4-fp16.onnx": {
+      "sha256": "ce42f8e061015d26083c171792369ad664696fc2983c4c85b1670b1eccf94478",
+      "bytes": 74286937,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "Apache-2.0",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/models/tractseg-bundles-v3-fp16.onnx": {
+      "sha256": "3b5e5ad8b9ebf6245042dee0d5f7a97ecadd29484ccef9b600831aee8dcfa0e1",
+      "bytes": 74110960,
+      "contentType": "application/octet-stream",
+      "kind": "model",
+      "license": "Apache-2.0",
+      "dependencies": []
     }
   },
   "apps": {
@@ -14686,6 +14709,17 @@
     "pypet2bids": [
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/GeneralElectricSignaPETMR-Aarhus.zip",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/ECAT7_multiframe.v.gz"
+    ],
+    "tractseg": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/examples/sub-001_ses-001_acq-S3P1_dir-AP_desc-36vol_peaks.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/sub-001_ses-001_acq-S3P1_dir-AP_desc-36vol_dwi.nii.gz",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/sub-001_ses-001_acq-S3P1_dir-AP_desc-36vol_dwi.bval",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/sub-001_ses-001_acq-S3P1_dir-AP_desc-36vol_dwi.bvec",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/models/tractseg-bundles-v3-fp16.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/models/tractseg-endings-v4-fp16.onnx",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/README.md",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/LICENSE",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/dwicorrect/ds006676-s3p1-compact/NOTICE.txt"
     ]
   }
 }

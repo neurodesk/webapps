@@ -1,0 +1,8 @@
+TractSeg Neurodesk Webapp
+Copyright 2026 Neurodesk Contributors
+
+This product includes software and pretrained model weights derived from:
+- MIC-DKFZ/TractSeg v2.10.0 (https://github.com/MIC-DKFZ/TractSeg)
+  Licensed under the Apache License, Version 2.0.
+  Wasserthal J, Neher P, Maier-Hein KH. TractSeg - Fast and accurate white
+  matter tract segmentation. NeuroImage. 2018;183:239-253.

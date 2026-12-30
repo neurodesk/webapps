@@ -167,5 +167,6 @@
   "radtract": "RadTract runs through the browser imaging workspace and its automation contract",
   "shim-toolbox": "Shimming Toolbox runs locally in the browser workspace and its automation contract; the upstream Python CLI (st_b0shim) is distributed through Neurocontainers",
   "rapidtide": "Rapidtide runs through the browser imaging workspace and its automation contract",
-  "pypet2bids": "interactive PET-BIDS curation and radiotracer metadata override workflow; upstream pypet2bids (OpenNeuroPET/PET2BIDS) supplies the dcm2niix4pet and ecatpet2bids command lines"
+  "pypet2bids": "interactive PET-BIDS curation and radiotracer metadata override workflow; upstream pypet2bids (OpenNeuroPET/PET2BIDS) supplies the dcm2niix4pet and ecatpet2bids command lines",
+  "tractseg": "TractSeg ships as the Neurodesk tractseg 2.10.0 container (supporting bundle segmentation, bundle endings, TOMs, tracking, and tractometry in Python/MRtrix3): the Standalone dialog lists it, and packages/tractseg/test/reference-parity.mjs holds the browser ONNX model and JS pipeline to upstream TractSeg 2.10.0 output"
 }

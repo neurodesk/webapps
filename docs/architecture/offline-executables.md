@@ -35,6 +35,7 @@ Paths in this table are relative to the repository root. Existing implementation
 | `shim-toolbox` | No separate command line | Shimming Toolbox runs locally in the browser workspace and its automation contract (`@neurodesk/shim-toolbox`); the upstream Python CLI (`st_b0shim`) is distributed via Neurocontainers. |
 | `rapidtide` | No separate command line | Rapidtide runs through the browser imaging workspace and its automation contract. |
 | `pypet2bids` | No separate command line | Interactive PET-BIDS conversion and radiotracer metadata override workflow; upstream `pypet2bids` (`dcm2niix4pet`, `ecatpet2bids`) supplies the command line. |
+| `tractseg` | Upstream Neurodesk container (`tractseg 2.10.0`) | Browser ONNX multi-view segmentation (72 bundles + 144 endings) and an approximate single-shell browser CSD estimator live in `packages/tractseg`; ONNX multi-view inference on MRtrix3 CSD peaks is parity-validated against `tractseg 2.10.0`, while batch CLI, MRtrix3 CSD, TOMs and tracking use the official container. |
 | `b1-b0-mapping` | No separate command line | B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract. |
 | `r2star-iron` | No separate command line | R2* & Iron runs through the browser analysis workspace and its automation contract. |
 | `pc-flow` | No separate command line | PC-MRI Flow Quantification runs through the browser analysis workspace and its automation contract. |

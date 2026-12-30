@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "app": "tractseg",
+  "license": "Apache-2.0",
+  "upstream_version": "2.10.0",
+  "source_commit": "MIC-DKFZ/TractSeg 2.10.0 (neurocontainers tractseg_2.10.0_20261016 pretrained_weights_tract_segmentation_v3.npz and pretrained_weights_endings_segmentation_v4.npz)",
+  "graph_optimization": "Exported UNet_Pytorch_DeepSup (opset 17) with Sigmoid baked into output and convolution weights stored as float16 cast to float32 in the graph so all arithmetic stays float32 on both WebGPU and WASM. Built by packages/tractseg/scripts/export_model.py.",
+  "preprocessing_contract": {
+    "source": "packages/tractseg/src/preprocess.js",
+    "grid": "Crop peaks [x,y,z,9] to nonzero bounding box, pad to cube, nearest-neighbor resize (SciPy floor(x+0.5)) to 144x144x144",
+    "layout": "NCHW 2D slices [B, 9, 144, 144] across sagittal (X), coronal (Y), and axial (Z) planes",
+    "normalization": "Per-slice global zero-mean unit-variance (mean, std + 1e-7 across all 9x144x144 values)",
+    "prediction": "3-orientation mean fusion into a unified Uint16 accumulator (scale 60000, ~1.7e-5 step, invariant to probability export), bundle-specific postprocessing (CA thr=0.3, FX thr=0.4 + 6x6x6 binary closing), nearest-neighbor scale back to original grid, and 6-connected small-blob removal (blob_thr=25)",
+    "raw_dwi_note": "Raw-DWI mode uses an approximate single-shell browser CSD estimator; supply MRtrix3 sh2peaks for exact container parity."
+  },
+  "repository": "neurodeskorg/webapps",
+  "revision": "644f1a6b74eb748b359c2f755cc8f61dfb0c23e6",
+  "base_url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/",
+  "assets": [
+    {
+      "id": "model_bundles_v3_fp16",
+      "key": "model:bundles",
+      "label": "TractSeg bundles v3 (72 tracts)",
+      "filename": "models/tractseg-bundles-v3-fp16.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/models/tractseg-bundles-v3-fp16.onnx",
+      "bytes": 74110960,
+      "sha256": "3b5e5ad8b9ebf6245042dee0d5f7a97ecadd29484ccef9b600831aee8dcfa0e1",
+      "network": "UNet_Pytorch_DeepSup",
+      "num_classes": 72,
+      "checkpoint_sha256": "2723d8d358eade8a6f08abada6ca05895f36cf499db1937449f9eb7b8cfef8d9",
+      "container_parity_evaluation": "3-orientation ONNX FP16-stored (float32 compute) vs TractSeg 2.10.0 container on ds006676 MRtrix3 CSD peaks; JS Uint16 accumulator matches >= 0.999 mean Dice",
+      "container_parity_mean_dice": 0.999949,
+      "container_parity_min_dice": 0.999404,
+      "container_parity_prob_corr": 1.0
+    },
+    {
+      "id": "model_endings_v4_fp16",
+      "key": "model:endings",
+      "label": "TractSeg endings v4 (144 regions)",
+      "filename": "models/tractseg-endings-v4-fp16.onnx",
+      "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/644f1a6b74eb748b359c2f755cc8f61dfb0c23e6/tractseg/models/tractseg-endings-v4-fp16.onnx",
+      "bytes": 74286937,
+      "sha256": "ce42f8e061015d26083c171792369ad664696fc2983c4c85b1670b1eccf94478",
+      "network": "UNet_Pytorch_DeepSup",
+      "num_classes": 144,
+      "checkpoint_sha256": "df91b21201c2c7d326ef350103ecc0f695b5c518869033fb4e1e76c1310c9d8b",
+      "container_parity_evaluation": "Coronal single-orientation (Y) ONNX FP16-stored (float32 compute) vs TractSeg 2.10.0 container (--single_orientation) on ds006676 MRtrix3 CSD peaks; JS unified Uint16 (scale=60000) achieves mean Dice 0.999928, min Dice 0.998302",
+      "container_parity_mean_dice": 0.999926,
+      "container_parity_min_dice": 0.998302
+    }
+  ]
+}

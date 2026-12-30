@@ -1,0 +1,42 @@
+{
+  "name": "@neurodesk/tractseg",
+  "version": "0.1.20261230",
+  "description": "TractSeg 2D multi-view U-Net white-matter bundle and endings segmentation with browser CSD peak estimation",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./bundles": "./src/bundles.js",
+    "./preprocess": "./src/preprocess.js",
+    "./postprocess": "./src/postprocess.js",
+    "./csd": "./src/csd.js",
+    "./inference": "./src/inference.js",
+    "./nifti": "./src/nifti.js"
+  },
+  "files": [
+    "src",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:reference": "node --test test/reference-parity.mjs",
+    "lint": "node --check src/index.js && node --check src/bundles.js && node --check src/preprocess.js && node --check src/postprocess.js && node --check src/csd.js && node --check src/inference.js && node --check src/nifti.js"
+  },
+  "dependencies": {
+    "@neurodesk/webapp-components": "workspace:*",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "1.29.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neurodesk/webapps.git",
+    "directory": "packages/tractseg"
+  }
+}

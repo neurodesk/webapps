@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 2,
+  "app": "tractseg",
+  "title": "TractSeg",
+  "description": "Segment 72 white-matter tracts or 144 bundle endings from CSD FOD peaks or raw diffusion MRI.",
+  "defaultOperation": "segment",
+  "operations": {
+    "segment": {
+      "title": "Segment white-matter tracts",
+      "description": "Run TractSeg 2D multi-view U-Net segmentation on 9-channel CSD FOD peaks or raw 4D DWI with bval and bvec.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "space": "native",
+          "description": "Either a 4D 9-channel CSD peaks NIfTI ([x,y,z,9]) or a 4D raw DWI NIfTI/DICOM series.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bval": {
+          "source": "files",
+          "type": "neuro:gradients",
+          "formats": [
+            "bval",
+            "bvals"
+          ],
+          "description": "FSL b-values file (required when input is raw DWI NIfTI).",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bvec": {
+          "source": "files",
+          "type": "neuro:gradients",
+          "formats": [
+            "bvec",
+            "bvecs"
+          ],
+          "description": "FSL gradient directions file (required when input is raw DWI NIfTI).",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:mask",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional brain mask NIfTI used when estimating CSD peaks from raw DWI.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "outputType": {
+          "type": "string",
+          "enum": [
+            "tract_segmentation",
+            "endings_segmentation"
+          ],
+          "default": "tract_segmentation",
+          "description": "Segment 72 white-matter bundles or 144 bundle start/end regions."
+        },
+        "singleOrientation": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run coronal (Y) slices only instead of 3-orientation X/Y/Z mean fusion."
+        },
+        "threshold": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0.05,
+          "maximum": 0.95,
+          "description": "Probability threshold for binary bundle masks."
+        },
+        "bundleSpecificPostprocessing": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply TractSeg lower threshold and 6x6x6 morphological closing for CA and FX."
+        },
+        "postprocess": {
+          "type": "boolean",
+          "default": true,
+          "description": "Remove disconnected components smaller than blobSizeThr voxels."
+        },
+        "blobSizeThr": {
+          "type": "integer",
+          "default": 25,
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Minimum connected component size in voxels when postprocessing is enabled."
+        },
+        "returnProbs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also export the full 4D float32 probability map."
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "webgpu",
+            "wasm"
+          ],
+          "default": "auto",
+          "description": "Requested ONNX inference backend; WebGPU falls back to WASM CPU."
+        }
+      },
+      "artifacts": {
+        "atlas": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "space": "native",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "segmentations": {
+          "type": "neuro:mask",
+          "mediaType": "application/gzip",
+          "space": "native",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "probabilities": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "space": "native",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "peaks": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "space": "native",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "volumes": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "report": {
+          "type": "neuro:report",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
