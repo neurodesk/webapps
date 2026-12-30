@@ -936,6 +936,8 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .nd-dialog-body p { margin: 0 0 var(--nd-space-sm); }
 .nd-dialog-body h3 { margin: var(--nd-space-lg) 0 var(--nd-space-xs); padding-bottom: var(--nd-space-xs); border-bottom: 1px solid var(--nd-color-border); color: var(--nd-color-primary); font-size: 0.9rem; font-weight: 600; }
 .nd-dialog-body h3:first-child { margin-top: 0; }
+.nd-dialog-body h3:focus { outline: none; }
+.nd-dialog-body h3:focus-visible { outline: 2px solid var(--nd-color-primary); outline-offset: 2px; border-radius: var(--nd-radius-sm); }
 .nd-dialog-section {
   overflow-wrap: break-word;
   padding: var(--nd-space-lg);
@@ -976,8 +978,10 @@ dialog.nd-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 
 /* Copyable terminal command. */
 .nd-command { position: relative; display: block; margin: 0 0 var(--nd-space-sm); padding: var(--nd-space-sm) 64px var(--nd-space-sm) var(--nd-space-sm); background: var(--nd-color-bg); border: 1px solid var(--nd-color-border); border-radius: var(--nd-radius-sm); overflow-wrap: anywhere; }
+.nd-field > .nd-command { margin: 0; }
 .nd-command code { display: block; font-size: 0.75rem; line-height: 1.5; white-space: pre-wrap; }
-.nd-command .nd-btn { position: absolute; top: 4px; right: 4px; min-width: 44px; min-height: 28px; padding: 2px var(--nd-space-sm); font-size: 0.7rem; }
+.nd-command .nd-btn,
+.nd-imaging-controls .nd-section-content .nd-command .nd-btn { position: absolute; top: 4px; right: 4px; width: auto; min-width: 44px; min-height: 28px; padding: 2px var(--nd-space-sm); font-size: 0.7rem; }
 
 /* --------------------------------------------------------------------------
    10. Utilities and touch sizing
@@ -1230,8 +1234,10 @@ nd-result-list {
   display: block;
 }
 
-/* The compute connection stacks its fields, button, message and notes with the section rhythm. */
-nd-compute-connection {
+/* The compute connection and PACS panel stack their fields, buttons, messages and notes with the section rhythm. */
+nd-compute-connection,
+nd-pacs-panel:not([hidden]),
+nd-pacs-panel > .nd-pacs-workspace:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nd-space-sm);

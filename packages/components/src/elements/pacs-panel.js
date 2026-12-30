@@ -1,7 +1,7 @@
 import { defineElement, upgradeProperties } from './define.js';
 import { createComputeConnection } from './compute-connection.js';
 import { hasDicomCapability } from '../compute/client.js';
-import { createInfoDialog } from '../ui/renderInfoDialog.js';
+import { createInfoDialog, renderCommand } from '../ui/renderInfoDialog.js';
 import { buildSourceContext } from '../pacs/source-context.js';
 import { computeResultDigest, serializeDerivedMrSeries } from '../pacs/derived-mr-exporter.js';
 import { SOP_COMPREHENSIVE_SR_STORAGE, SOP_ENHANCED_SR_STORAGE } from '../pacs/dicom-io.js';
@@ -35,6 +35,7 @@ function defaultGuessSeriesRole(series, roleIds) {
  * explicitly reports `ownership: "pairing"` and non-empty `dicom.nodes`.
  */
 const TERMINAL_DELIVERY_STATES = new Set(['accepted', 'partial', 'failed', 'cancelled', 'unknown']);
+const PACS_SETUP = 'Set up PACS gateway';
 
 function isAmbiguousTransportError(err) {
   return err?.status == null || err.status >= 500;
@@ -45,8 +46,12 @@ export function definePacsPanel(view = globalThis.window) {
     static observedAttributes = ['disabled'];
 
     #connection;
+    #ownerField;
+    #ownerCode;
     #capabilityNote;
+    #unresolvedWarning;
     #refreshPermsBtn;
+    #setupBtn;
     #workspace;
     #nodeSelect;
     #patientIdInput;
@@ -66,10 +71,13 @@ export function definePacsPanel(view = globalThis.window) {
 
     #client = null;
     #info = null;
+    #ownerId = '';
+    #refreshError = null;
     #lastSearch = null;
     #roleSelections = new Map(); // seriesId -> roleId
     #activeRetrieval = null; // { retrievalId, transferId, sourceContext }
     #activeDelivery = null; // { exportId, transferId, manifestDigest, profileRevision, nodeId, state, snapshot }
+    #unresolvedAfterInvalidation = null; // { transferId }
     #deliveryInFlight = false;
     #busy = false;
     #abortController = null;
@@ -99,6 +107,9 @@ export function definePacsPanel(view = globalThis.window) {
     connectedCallback() {
       upgradeProperties(this, ['disabled']);
       this.#initialize();
+      if (!this.#unresolvedAfterInvalidation) {
+        this.#unresolvedAfterInvalidation = this.#readUnresolvedMarker();
+      }
       this.#sync();
     }
 
@@ -114,7 +125,12 @@ export function definePacsPanel(view = globalThis.window) {
     configure(options = {}) {
       if (Array.isArray(options.roles) && options.roles.length) this.#roles = options.roles;
       if (typeof options.guessRole === 'function') this.#guessRole = options.guessRole;
-      if (options.storageKey) this.#storageKey = options.storageKey;
+      if (options.storageKey) {
+        this.#storageKey = options.storageKey;
+        if (!this.#unresolvedAfterInvalidation) {
+          this.#unresolvedAfterInvalidation = this.#readUnresolvedMarker();
+        }
+      }
       if (options.createClient) this.#createClient = options.createClient;
       if (options.fetch) this.#fetch = options.fetch;
       if (typeof options.onLog === 'function') this.#onLog = options.onLog;
@@ -134,6 +150,7 @@ export function definePacsPanel(view = globalThis.window) {
           autodetect: false,
           beforeDisconnect: () => this.#confirmDisconnect(),
         });
+        this.#sync();
       }
       return this;
     }
@@ -159,8 +176,21 @@ export function definePacsPanel(view = globalThis.window) {
       return this.#info;
     }
 
+    get ownerId() {
+      return this.#ownerId;
+    }
+
     get archiveEnabled() {
       return Boolean(this.#client && hasDicomCapability(this.#info));
+    }
+
+    #hasUsableArchiveNode() {
+      if (!this.archiveEnabled) return false;
+      return this.#info.dicom.nodes.some(
+        node => Array.isArray(node.operations)
+          && node.operations.includes('search')
+          && node.operations.includes('retrieve'),
+      );
     }
 
     get activeRetrieval() {
@@ -179,9 +209,55 @@ export function definePacsPanel(view = globalThis.window) {
       return this.#hasUnresolvedDelivery();
     }
 
-    #hasUnresolvedDelivery() {
+    #hasActiveUnresolvedDelivery() {
       return this.#deliveryInFlight
         || Boolean(this.#activeDelivery && !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state));
+    }
+
+    #hasUnresolvedDelivery() {
+      return this.#hasActiveUnresolvedDelivery() || Boolean(this.#unresolvedAfterInvalidation);
+    }
+
+    #unresolvedStorageKey() {
+      return `${this.#storageKey}.unresolved`;
+    }
+
+    #readUnresolvedMarker() {
+      try {
+        const raw = this.ownerDocument.defaultView?.sessionStorage?.getItem(this.#unresolvedStorageKey());
+        if (!raw) return null;
+        return { transferId: raw === '1' ? null : raw };
+      } catch {
+        return null;
+      }
+    }
+
+    #writeUnresolvedMarker(marker) {
+      try {
+        const storage = this.ownerDocument.defaultView?.sessionStorage;
+        if (!storage) return;
+        if (marker) storage.setItem(this.#unresolvedStorageKey(), marker.transferId || '1');
+        else storage.removeItem(this.#unresolvedStorageKey());
+      } catch {
+        // Storage may be unavailable in restricted contexts.
+      }
+    }
+
+    #confirmAfterInvalidatedDelivery() {
+      if (!this.#unresolvedAfterInvalidation) return true;
+      const ref = this.#unresolvedAfterInvalidation.transferId
+        ? ` (${this.#unresolvedAfterInvalidation.transferId})`
+        : '';
+      const ask = this.ownerDocument.defaultView?.confirm;
+      const ok = typeof ask === 'function' && ask(
+        `An earlier PACS delivery${ref} has an unknown result because the pairing ended, and the archive may already hold part of the series. Confirm that the operator has checked it before sending again?`,
+      );
+      if (!ok) return false;
+      this.#unresolvedAfterInvalidation = null;
+      this.#writeUnresolvedMarker(null);
+      this.#onLog?.('PACS: user confirmed operator check of earlier unresolved delivery before sending again');
+      this.#sync();
+      return true;
     }
 
     canSendToNode(nodeId, family = 'derivedMR') {
@@ -202,6 +278,7 @@ export function definePacsPanel(view = globalThis.window) {
       this.#abortController = null;
       this.#busy = false;
       this.#deliveryInFlight = false;
+      this.#refreshError = null;
       this.#reviewDialog?.close?.();
       this.#activeRetrieval = null;
       this.#activeDelivery = null;
@@ -245,6 +322,9 @@ export function definePacsPanel(view = globalThis.window) {
       }
       if (this.#busy) {
         throw new Error('Another PACS operation is currently in progress.');
+      }
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        throw new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.');
       }
 
       const gen = this.#sessionGen;
@@ -407,6 +487,9 @@ export function definePacsPanel(view = globalThis.window) {
       if (this.#busy) {
         throw new Error('Another PACS operation is currently in progress.');
       }
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        throw new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.');
+      }
 
       const gen = this.#sessionGen;
       const controller = new AbortController();
@@ -559,6 +642,9 @@ export function definePacsPanel(view = globalThis.window) {
       if (this.#busy) {
         throw new Error('Another PACS operation is currently in progress.');
       }
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        throw new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.');
+      }
 
       const gen = this.#sessionGen;
       const controller = new AbortController();
@@ -688,7 +774,7 @@ export function definePacsPanel(view = globalThis.window) {
     }
 
     async #confirmDisconnect() {
-      if (!this.#hasUnresolvedDelivery()) return true;
+      if (!this.#hasActiveUnresolvedDelivery()) return true;
       const ask = this.ownerDocument.defaultView?.confirm;
       if (typeof ask !== 'function') return true;
       return ask(
@@ -792,6 +878,12 @@ export function definePacsPanel(view = globalThis.window) {
 
     async #startDelivery(sealed) {
       if (!this.archiveEnabled || this.#busy) return;
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        this.#handleDeliveryError(
+          new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.'),
+        );
+        return;
+      }
       if (this.#hasUnresolvedDelivery() && this.#activeDelivery?.exportId) {
         if (this.#activeDelivery.exportId === sealed.exportId) {
           await this.#checkDeliveryStatus();
@@ -1163,6 +1255,9 @@ export function definePacsPanel(view = globalThis.window) {
       if (this.#activeDelivery) {
         this.#activeDelivery.state = done.state;
         this.#activeDelivery.snapshot = done;
+        if (TERMINAL_DELIVERY_STATES.has(done.state)) {
+          this.#activeDelivery.cancelRequested = false;
+        }
       }
       this.#renderDeliveryStatus(done);
       this.#onDeliveryState?.(done);
@@ -1625,18 +1720,22 @@ export function definePacsPanel(view = globalThis.window) {
     }
 
     #onConnectionChange = event => {
-      const { client, info } = event.detail || {};
+      const { client, info, ownerId } = event.detail || {};
       this.#sessionGen += 1;
       this.#abortController?.abort();
       this.#abortController = null;
       this.#busy = false;
       this.#deliveryInFlight = false;
+      this.#refreshError = null;
       this.#reviewDialog?.close?.();
       this.#onCancelHandler?.(null);
       this.#onProgress?.(0);
       this.#onBusyChange?.(false);
       this.#client = client || null;
       this.#info = info || null;
+      this.#ownerId = client && info?.ownership === 'pairing' && typeof ownerId === 'string' && ownerId !== 'single-owner'
+        ? ownerId
+        : '';
       this.#lastSearch = null;
       this.#roleSelections.clear();
       this.#resultsBody?.replaceChildren();
@@ -1669,15 +1768,40 @@ export function definePacsPanel(view = globalThis.window) {
       }
     }
 
+    #invalidateSession() {
+      const hasUnknownOutcome = Boolean(
+        this.#activeDelivery
+        && (this.#activeDelivery.state === 'unknown' || (this.#activeDelivery.snapshot?.counts?.unknown || 0) > 0),
+      );
+      const unresolved = (this.#hasActiveUnresolvedDelivery() || hasUnknownOutcome)
+        ? { transferId: this.#activeDelivery?.transferId || null }
+        : null;
+      this.#refreshError = null;
+      if (unresolved) {
+        this.#unresolvedAfterInvalidation = unresolved;
+        this.#writeUnresolvedMarker(unresolved);
+      }
+      this.#connection?.invalidateSession?.('This pairing is no longer valid. Enter the pairing code to connect again.');
+      if (unresolved) {
+        const ref = unresolved.transferId ? ` (${unresolved.transferId})` : '';
+        this.#onLog?.(`PACS: pairing invalidated while delivery${ref} was unresolved; operator must check archive before resending.`);
+      }
+    }
+
     async refreshCapabilities() {
       if (!this.#client || this.#busy) return this.archiveEnabled;
       const gen = this.#sessionGen;
       const client = this.#client;
       const controller = new AbortController();
+      this.#refreshError = null;
       this.#setBusy(true, controller);
       try {
         const nextInfo = await client.info({ signal: controller.signal });
         if (gen !== this.#sessionGen || controller.signal.aborted) return false;
+        if (!Array.isArray(nextInfo?.tools)) {
+          this.#invalidateSession();
+          return false;
+        }
         this.#info = nextInfo;
         this.#populateNodes();
         this.#onCapabilityChange?.({
@@ -1688,9 +1812,11 @@ export function definePacsPanel(view = globalThis.window) {
         return this.archiveEnabled;
       } catch (error) {
         if (gen === this.#sessionGen) {
-          this.#capabilityNote.hidden = false;
-          this.#capabilityNote.className = 'nd-message error';
-          this.#capabilityNote.textContent = error.message;
+          if (error?.status === 401) {
+            this.#invalidateSession();
+            return false;
+          }
+          this.#refreshError = `Could not refresh permissions: ${error?.message || 'request failed'}`;
         }
         return false;
       } finally {
@@ -1704,18 +1830,59 @@ export function definePacsPanel(view = globalThis.window) {
     #sync() {
       if (!this.#workspace) return;
       const enabled = this.archiveEnabled;
+      const usable = this.#hasUsableArchiveNode();
       const connected = Boolean(this.#client);
+      const showOwner = Boolean(connected && this.#ownerId && this.#info?.ownership === 'pairing');
+      const missingLegacyOwner = Boolean(connected && this.#info?.ownership === 'pairing' && !this.#ownerId);
+      if (this.#ownerField) {
+        this.#ownerField.hidden = !showOwner;
+        this.#ownerCode.textContent = showOwner ? this.#ownerId : '';
+      }
       this.#workspace.hidden = !enabled;
       this.#refreshPermsBtn.hidden = !connected;
       this.#refreshPermsBtn.disabled = this.disabled || this.#busy;
+      this.#setupBtn.hidden = usable;
+      this.#setupBtn.disabled = this.disabled;
       if (!connected) {
+        this.#refreshError = null;
         this.#capabilityNote.hidden = true;
-      } else if (!enabled) {
+        delete this.#capabilityNote.dataset.kind;
+      } else if (this.#refreshError) {
         this.#capabilityNote.hidden = false;
+        this.#capabilityNote.dataset.kind = 'error';
+        this.#capabilityNote.className = 'nd-message error';
+        this.#capabilityNote.textContent = this.#refreshError;
+      } else if (missingLegacyOwner) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.dataset.kind = 'disabled';
         this.#capabilityNote.className = 'nd-message info';
-        this.#capabilityNote.textContent = 'Archive access disabled: gateway requires pairing mode with an explicit node grant.';
-      } else if (this.#capabilityNote.textContent.startsWith('Archive access disabled:')) {
+        this.#capabilityNote.textContent = 'No Owner ID for this older session. Disconnect and pair again (needs a new grant).';
+      } else if (!usable) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.dataset.kind = 'disabled';
+        this.#capabilityNote.className = 'nd-message info';
+        if (this.#info?.ownership && this.#info.ownership !== 'pairing') {
+          this.#capabilityNote.textContent = 'Archive access needs pairing mode, not single-owner mode.';
+        } else if (enabled) {
+          this.#capabilityNote.textContent = 'Grant both search and retrieve on a PACS node, then refresh.';
+        } else {
+          this.#capabilityNote.textContent = 'No archive permission yet. Grant access for this pairing, then refresh.';
+        }
+      } else if (this.#capabilityNote.dataset.kind === 'disabled' || this.#capabilityNote.dataset.kind === 'error') {
         this.#capabilityNote.hidden = true;
+        delete this.#capabilityNote.dataset.kind;
+      }
+      if (this.#unresolvedWarning) {
+        if (this.#unresolvedAfterInvalidation) {
+          const ref = this.#unresolvedAfterInvalidation.transferId
+            ? ` (${this.#unresolvedAfterInvalidation.transferId})`
+            : '';
+          this.#unresolvedWarning.hidden = false;
+          this.#unresolvedWarning.textContent = `Earlier PACS delivery${ref} has an unknown result because the pairing ended. The archive may already hold part of the series; have the operator check it before sending again.`;
+        } else {
+          this.#unresolvedWarning.hidden = true;
+          this.#unresolvedWarning.textContent = '';
+        }
       }
       const lock = this.disabled || this.#busy || !enabled;
       this.#nodeSelect.disabled = lock || !this.#nodeSelect.options.length;
@@ -1762,15 +1929,35 @@ export function definePacsPanel(view = globalThis.window) {
         storageKey: this.#storageKey,
         autodetect: false,
         jobs: false,
+        setupSteps: PACS_SETUP,
         createClient: this.#createClient || undefined,
         fetch: this.#fetch || undefined,
         beforeDisconnect: () => this.#confirmDisconnect(),
       }, doc);
       this.#connection.addEventListener('nd-compute-change', this.#onConnectionChange);
 
+      this.#ownerField = doc.createElement('div');
+      this.#ownerField.className = 'nd-field';
+      this.#ownerField.hidden = true;
+      const ownerLabel = doc.createElement('span');
+      ownerLabel.className = 'nd-label';
+      ownerLabel.textContent = 'Owner ID';
+      const ownerCmd = renderCommand({ id: `${prefix}-owner-id`, command: '', label: 'owner ID' }, doc);
+      this.#ownerCode = ownerCmd.code;
+      const ownerHint = doc.createElement('p');
+      ownerHint.className = 'nd-hint';
+      ownerHint.textContent = 'Share this non-secret ID with the operator to grant or revoke access.';
+      this.#ownerField.append(ownerLabel, ownerCmd.root, ownerHint);
+
       this.#capabilityNote = doc.createElement('p');
       this.#capabilityNote.className = 'nd-message info';
       this.#capabilityNote.hidden = true;
+
+      this.#unresolvedWarning = doc.createElement('div');
+      this.#unresolvedWarning.setAttribute('role', 'alert');
+      this.#unresolvedWarning.className = 'nd-message warning';
+      this.#unresolvedWarning.dataset.pacsUnresolvedWarning = 'true';
+      this.#unresolvedWarning.hidden = true;
 
       this.#refreshPermsBtn = doc.createElement('button');
       this.#refreshPermsBtn.type = 'button';
@@ -1779,7 +1966,23 @@ export function definePacsPanel(view = globalThis.window) {
       this.#refreshPermsBtn.hidden = true;
       this.#refreshPermsBtn.addEventListener('click', () => void this.refreshCapabilities());
 
+      this.#setupBtn = doc.createElement('button');
+      this.#setupBtn.type = 'button';
+      this.#setupBtn.className = 'nd-btn nd-btn-secondary nd-btn-sm';
+      this.#setupBtn.textContent = PACS_SETUP;
+      this.#setupBtn.addEventListener('click', () => {
+        this.#setupBtn.focus({ preventScroll: true });
+        const unhandled = this.ownerDocument.dispatchEvent(new window.CustomEvent('nd-open-standalone', {
+          cancelable: true,
+          detail: { section: 'standalone-pacs', trigger: this.#setupBtn },
+        }));
+        if (unhandled) {
+          this.ownerDocument.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
+        }
+      });
+
       this.#workspace = doc.createElement('div');
+      this.#workspace.className = 'nd-pacs-workspace';
       this.#workspace.hidden = true;
 
       const makeField = (label, el) => {
@@ -1897,7 +2100,7 @@ export function definePacsPanel(view = globalThis.window) {
         deliveryActions,
       );
 
-      this.append(this.#connection, this.#capabilityNote, this.#refreshPermsBtn, this.#workspace);
+      this.append(this.#connection, this.#ownerField, this.#capabilityNote, this.#unresolvedWarning, this.#refreshPermsBtn, this.#setupBtn, this.#workspace);
     }
   }, view);
 }

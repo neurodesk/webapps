@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/pepolar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Clean-room reverse phase-encoding B-spline susceptibility field and movement estimation (Andersson et al. 2003) in WebAssembly",
   "type": "module",
   "license": "Apache-2.0 AND BSD-3-Clause",

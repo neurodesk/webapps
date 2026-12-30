@@ -83,11 +83,16 @@ async function verifyApp(browser, app, { base, catalog, suiteReleases }) {
     const downloads = catalog.apps[app.id].downloads;
     assert.equal(sections.includes('Command line'), downloads.length > 0, `${app.id}: lists a command line exactly when it has released one`);
     const computeServer = catalog.apps[app.id].computeServer;
+    const pacsGateway = catalog.apps[app.id].pacsGateway;
     if (computeServer) {
       assert.equal(sections[0], expectedComputeServerHeading(computeServer));
       await expect(dialog.locator('#standalone-compute')).toBeVisible();
     } else if (catalog.apps[app.id].containers.length) {
       assert.equal(sections[0], 'Neurodesk containers');
+    }
+    if (pacsGateway) {
+      assert.equal(sections.at(-1), 'PACS archive');
+      await expect(dialog.locator('#standalone-pacs')).toBeVisible();
     }
     const appScanners = catalog.apps[app.id].scanners;
     const scanner = dialog.locator('section[aria-labelledby="standalone-scanners"]');
@@ -130,6 +135,9 @@ async function verifyApp(browser, app, { base, catalog, suiteReleases }) {
     const links = await dialog.locator('a').evaluateAll(elements => elements.map(element => element.href));
     if (computeServer?.download) {
       assert.ok(links.includes(computeServer.download.url), `${app.id}: missing compute-server download`);
+    }
+    if (pacsGateway?.download) {
+      assert.ok(links.includes(pacsGateway.download.url), `${app.id}: missing PACS gateway download`);
     }
     for (const download of downloads) assert.ok(links.includes(download.url), `${app.id}: missing visible ${download.platform} download ${download.url}`);
     assert.ok(links.every(href => !suiteReleases.some(release => href.includes(`/releases/download/${release}-v`))), `${app.id}: links a desktop suite instead of its own release`);

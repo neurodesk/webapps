@@ -1,5 +1,7 @@
 # @neurodesk/syncro
 
+## 1.0.20261230
+
 ## 1.0.20261219
 
 ### Major Changes

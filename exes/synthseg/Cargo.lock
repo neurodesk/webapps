@@ -744,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "synthseg"
-version = "0.12.20261219"
+version = "0.12.20261230"
 dependencies = [
  "flate2",
  "metal",

@@ -301,17 +301,17 @@ test('each listed read still describes its script', async () => {
   assert.ok(loaded.length > 0);
   const allShell = [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS];
   assert.deepEqual(loaded.filter((module) => !allShell.includes(module)), []);
-  // Compute-only shell modules must remain gated behind app?.computeServer and staged only for remote_compute apps.
+  // Compute/PACS shell modules must remain gated behind app?.computeServer || app?.pacsGateway and staged only for those apps.
   for (const module of COMPUTE_SHELL_COMPONENTS) {
     assert.ok(!SHELL_COMPONENTS.includes(module), `${module} must stay out of universal SHELL_COMPONENTS`);
-    const pattern = new RegExp(`app\\?\\.computeServer\\s*\\?\\s*import\\(/\\* @vite-ignore \\*/ new URL\\('${module.replaceAll('.', '\\.')}', metadata\\.componentsHref\\)\\.href\\)`);
-    assert.match(shell, pattern, `${module} must load only when app?.computeServer is set`);
+    const pattern = new RegExp(`\\(app\\?\\.computeServer \\|\\| app\\?\\.pacsGateway\\)\\s*\\?\\s*import\\(/\\* @vite-ignore \\*/ new URL\\('${module.replaceAll('.', '\\.')}', metadata\\.componentsHref\\)\\.href\\)`);
+    assert.match(shell, pattern, `${module} must load only when app?.computeServer or app?.pacsGateway is set`);
     assert.equal(shell.split(module).length, 2, `${module} must appear only once in site/app-shell.js`);
   }
   const appThemeDist = await readFile(join(repoRoot, 'scripts/lib/app-theme-dist.mjs'), 'utf8');
-  assert.match(appThemeDist, /stageStandaloneAssets\(distDir,\s*\{\s*remoteCompute:\s*Boolean\(app\.remote_compute\)\s*\}\)/);
+  assert.match(appThemeDist, /stageStandaloneAssets\(distDir,\s*\{\s*appId:\s*app\.id\s*\}\)/);
   const standaloneLib = await readFile(join(repoRoot, 'scripts/lib/standalone.mjs'), 'utf8');
-  assert.match(standaloneLib, /remoteCompute \? \[\.\.\.SHELL_COMPONENTS, \.\.\.COMPUTE_SHELL_COMPONENTS\] : SHELL_COMPONENTS/);
+  assert.match(standaloneLib, /includeCompute \? \[\.\.\.SHELL_COMPONENTS, \.\.\.COMPUTE_SHELL_COMPONENTS\] : SHELL_COMPONENTS/);
   // runtime-assets.mjs copies only the files runtime-assets/manifest.json pins from runtime-support.
   const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
   const runtimeAssetsExpected = manifest.families
@@ -459,14 +459,17 @@ test('a change to one component module selects the apps that load it', () => {
     tiffDts.length,
     'newly added module-scoped declaration narrows through the real graph',
   );
-  // Compute-server standalone instructions narrow to remote_compute apps (plus direct/WHOLE loaders) and the site build.
+  // Compute-server and PACS-gateway standalone instructions narrow to those apps (plus direct/WHOLE loaders) and the site build.
   const computeStandalonePlan = createAppPlan(registry, [`${SHARED_MODULE_PACKAGE}/src/ui/renderComputeServer.js`], graph);
   const computeStandaloneApps = computeStandalonePlan.selected.map((app) => app.id);
   for (const app of registry.apps.filter((entry) => entry.remote_compute)) {
     assert.ok(computeStandaloneApps.includes(app.id), `${app.id} declares remote_compute and must be selected`);
   }
+  for (const app of ['brain-extraction', 'easy-mp2rage']) {
+    assert.ok(computeStandaloneApps.includes(app), `${app} declares pacsGateway and must be selected`);
+  }
   for (const app of ['zarro', 'dicompare', 'dermoscope', 'niimath', 'dcm2niix']) {
-    assert.ok(!computeStandaloneApps.includes(app), `${app} has no remote_compute and must not be selected`);
+    assert.ok(!computeStandaloneApps.includes(app), `${app} has neither remote_compute nor pacsGateway and must not be selected`);
   }
   assert.equal(computeStandalonePlan.allApps, false);
   assert.equal(computeStandalonePlan.site, true);

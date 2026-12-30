@@ -42,9 +42,77 @@ function appendRich(parent, text, doc) {
 }
 
 const NVIDIA_TOOLKIT_GUIDE = 'https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html';
+const PACS_QUALIFICATION_GUIDE = 'https://github.com/neurodesk/webapps/blob/main/docs/architecture/pacs-destination-qualification.md';
 const NAMED_ADDRESS = 'https://compute.example.org:8765';
+const PACS_NAMED_ADDRESS = 'https://pacs-gateway.example.org:8765';
 // 203.0.113.0/24 is reserved for documentation (RFC 5737).
 const CLOUD_ADDRESS = 'https://203.0.113.10:8765';
+
+function allowOriginFlag(origin, disabled) {
+  return !disabled && /^https?:\/\//.test(origin ?? '') ? ` --allow-origin '${origin.replaceAll("'", "'\\''")}'` : '';
+}
+
+function renderDownloadExtract({ root, download, documentation, machine, commandId, element, command, doc }) {
+  if (download) {
+    if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
+    const links = element('p');
+    const archive = element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename });
+    links.append(archive);
+    if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
+    root.append(links);
+    // A preview build may offer its archive only on this computer, where the server machine cannot fetch it.
+    const fetchable = /^https?:\/\/(?!localhost(?:[:/]|$)|127\.|\[::1\])/.test(archive.href);
+    root.append(element('p', fetchable
+      ? `Or download it in a terminal on the ${machine}. If you copied the archive there, open its folder and leave out the first line:`
+      : `Copy the archive to the ${machine}. In a terminal there, open its folder, then run:`));
+    command(root, commandId, [
+      ...(fetchable ? [`curl -fLO '${archive.href.replaceAll("'", "'\\''")}'`] : []),
+      `tar -xzf ${download.filename}`,
+      `cd ${download.filename.replace(/\.tar\.gz$/, '')}`,
+    ].join('\n'));
+  } else {
+    const notice = element('p', 'A released server download is not available yet. ');
+    notice.append(element('a', 'Source and build instructions', { href: documentation }));
+    root.append(notice);
+    root.append(element('p', 'After extracting a server archive, open a terminal inside its extracted folder.'));
+  }
+}
+
+function renderCertificateStart({ root, start, installed, namedAddress, subject, tlsId, startId, rich, element, command }) {
+  root.append(rich('p', installed
+    ? 'This application accepts only a certificate that this computer already trusts, for example one from your site. Replace these example paths:'
+    : '**For routine or clinical use**, start it with a certificate that your browsers already trust, for example one from your site. Replace these example paths:'));
+  command(root, tlsId, `${start} --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem`);
+  root.append(element('p', `The ${subject}’s address is then the name in the certificate, such as ${namedAddress}, not a numeric address that it prints.`));
+  if (!installed) {
+    root.append(rich('p', `**For testing and development**, the ${subject} can make its own certificate:`));
+    command(root, startId, start);
+  }
+}
+
+function renderInstalledOrigins({ root, namedAddress, originsId, originsWindowsId, element, command }) {
+  root.append(element('p', 'It connects only to servers that you name when you start it. Close it, set this variable in a terminal and start it again from there. Use the name in the certificate:'));
+  command(root, originsId, `export NEURODESK_COMPUTE_ORIGINS=${namedAddress}`);
+  root.append(element('p', 'On Windows, in PowerShell:'));
+  command(root, originsWindowsId, `$env:NEURODESK_COMPUTE_ORIGINS = '${namedAddress}'`);
+}
+
+function renderBrowserAllow({ root, certPath, fingerprintId, machine, subject, connectStep, steps, disclosure, rich, element, command }) {
+  root.append(element('p', `With a trusted certificate there is nothing to accept. If the ${subject} made its own, check it before you accept it. In a second terminal on the ${machine}, show its SHA-256 fingerprint. Use the path that the ${subject} prints after “tls:”, for example:`));
+  command(root, fingerprintId, `openssl x509 -noout -fingerprint -sha256 -in ${certPath}`);
+  steps(
+    `In the browser you use for this webapp, open a new tab with a printed address that this computer can reach, such as https://192.168.1.20:8765. A cloud machine’s public address is often not printed: look it up in your provider’s console and open it instead, such as ${CLOUD_ADDRESS}. The browser warns you about the certificate.`,
+    'View the certificate: look in the warning’s details, or select the warning beside the page address. Compare its SHA-256 fingerprint with the one in the terminal, ignoring colons and capital letters.',
+    'Only if they match, choose to continue to the site; the option is in the warning’s details. When a page opens, you can close that tab. The browser may ask again after some days.',
+  );
+  root.append(element('p', 'If the browser offers no way to continue, use a trusted certificate.'));
+  root.append(rich('p', `With either certificate, the browser may ask in step ${connectStep} whether this site can access devices on your local network, or apps and services on this device. Select **Allow**, or the webapp cannot reach the ${subject}.`));
+  disclosure('If you blocked local network access',
+    `Chrome or Edge: select the icon to the left of the page address, open the site settings and allow **Local network** (older versions: **Local network access**). For a ${subject} on the same computer, allow **Loopback network**.`,
+    `Firefox: open **Settings**, **Privacy & Security**, **Permissions**, then **Local network devices**. For a ${subject} on the same computer, open **Device apps and services**.`,
+    'On a Mac, look for your browser under **System Settings**, **Privacy & Security**, **Local Network** and turn it on if it is listed. Safari does not need this setting.',
+    'Then reload this webapp and connect again.');
+}
 const DOCKER_SERVER = {
   required: {
     heading: 'Compute server · Linux with NVIDIA GPU',
@@ -91,7 +159,7 @@ function renderDockerServer({ title, app, installed, section, element, command }
 
   const origin = doc.location?.origin;
   // The server always accepts its own page and pages from this computer's loopback address.
-  const allowOrigin = !server.bundled && !installed && /^https?:\/\//.test(origin ?? '') ? ` --allow-origin '${origin.replaceAll("'", "'\\''")}'` : '';
+  const allowOrigin = allowOriginFlag(origin, server.bundled || installed);
   const start = `./start.sh --runner docker${allowOrigin}`;
   let step = 0;
   const stepHeading = text => root.append(element('h4', `${step += 1}. ${text}`));
@@ -106,30 +174,16 @@ function renderDockerServer({ title, app, installed, section, element, command }
     root.append(guides);
 
     stepHeading('Download and extract on the compute machine');
-    const { download } = server;
-    if (download) {
-      if (download.preview) root.append(element('p', 'Preview build for testing.', { className: 'nd-message warning' }));
-      const links = element('p');
-      const archive = element('a', `Download Linux x86-64 server (${(download.bytes / 1e6).toFixed(1)} MB)`, { href: download.url, download: download.filename });
-      links.append(archive);
-      if (download.checksumUrl) links.append(doc.createTextNode(' · '), element('a', 'Checksum file', { href: download.checksumUrl }));
-      root.append(links);
-      // A preview build may offer its archive only on this computer, where the compute machine cannot fetch it.
-      const fetchable = /^https?:\/\/(?!localhost(?:[:/]|$)|127\.|\[::1\])/.test(archive.href);
-      root.append(element('p', fetchable
-        ? 'Or download it in a terminal on the compute machine. If you copied the archive there, open its folder and leave out the first line:'
-        : 'Copy the archive to the compute machine. In a terminal there, open its folder, then run:'));
-      command(root, 'compute-extract', [
-        ...(fetchable ? [`curl -fLO '${archive.href.replaceAll("'", "'\\''")}'`] : []),
-        `tar -xzf ${download.filename}`,
-        `cd ${download.filename.replace(/\.tar\.gz$/, '')}`,
-      ].join('\n'));
-    } else {
-      const notice = element('p', 'A released server download is not available yet. ');
-      notice.append(element('a', 'Source and build instructions', { href: server.documentation }));
-      root.append(notice);
-      root.append(element('p', 'After extracting a server archive, open a terminal inside its extracted folder.'));
-    }
+    renderDownloadExtract({
+      root,
+      download: server.download,
+      documentation: server.documentation,
+      machine: 'compute machine',
+      commandId: 'compute-extract',
+      element,
+      command,
+      doc,
+    });
 
     stepHeading('Get the container image and check the machine');
     // The server's own pull command fetches the NeSVoR image only.
@@ -140,41 +194,47 @@ function renderDockerServer({ title, app, installed, section, element, command }
 
     // The certificate is chosen before the first start: a second server cannot use the same data folder and port.
     stepHeading('Start the server');
-    root.append(rich('p', installed
-      ? 'This application accepts only a certificate that this computer already trusts, for example one from your site. Replace these example paths:'
-      : '**For routine or clinical use**, start it with a certificate that your browsers already trust, for example one from your site. Replace these example paths:'));
-    command(root, 'compute-tls', `${start} --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem`);
-    root.append(element('p', `The server’s address is then the name in the certificate, such as ${NAMED_ADDRESS}, not a numeric address that it prints.`));
-    if (!installed) {
-      root.append(rich('p', '**For testing and development**, the server can make its own certificate:'));
-      command(root, 'compute-start', start);
-    }
+    renderCertificateStart({
+      root,
+      start,
+      installed,
+      namedAddress: NAMED_ADDRESS,
+      subject: 'server',
+      tlsId: 'compute-tls',
+      startId: 'compute-start',
+      rich,
+      element,
+      command,
+    });
     if (server.gpu === 'optional') root.append(element('p', 'If the machine has an NVIDIA GPU that Docker cannot use, for example because the NVIDIA Container Toolkit is missing, add --cpu to your start command.'));
     root.append(element('p', 'Leave this terminal open. After “pair code:” it prints the pairing code for step 5. Ctrl+C stops the server and any running job.'));
     root.append(element('p', 'On a cloud machine, also allow incoming TCP port 8765 in your provider’s firewall or security group. Allow it only from this computer’s public address, which many providers offer as “My IP”.'));
 
     if (installed) {
       stepHeading('Allow the server in this application');
-      root.append(element('p', 'It connects only to servers that you name when you start it. Close it, set this variable in a terminal and start it again from there. Use the name in the certificate:'));
-      command(root, 'compute-origins', `export NEURODESK_COMPUTE_ORIGINS=${NAMED_ADDRESS}`);
-      root.append(element('p', 'On Windows, in PowerShell:'));
-      command(root, 'compute-origins-windows', `$env:NEURODESK_COMPUTE_ORIGINS = '${NAMED_ADDRESS}'`);
+      renderInstalledOrigins({
+        root,
+        namedAddress: NAMED_ADDRESS,
+        originsId: 'compute-origins',
+        originsWindowsId: 'compute-origins-windows',
+        element,
+        command,
+      });
     } else {
       stepHeading('Allow the server in your browser');
-      root.append(element('p', 'With a trusted certificate there is nothing to accept. If the server made its own, check it before you accept it. In a second terminal on the compute machine, show its SHA-256 fingerprint. Use the path that the server prints after “tls:”, for example:'));
-      command(root, 'compute-fingerprint', 'openssl x509 -noout -fingerprint -sha256 -in ~/.local/share/neurodesk-compute/cert.pem');
-      steps(
-        `In the browser you use for this webapp, open a new tab with a printed address that this computer can reach, such as https://192.168.1.20:8765. A cloud machine’s public address is often not printed: look it up in your provider’s console and open it instead, such as ${CLOUD_ADDRESS}. The browser warns you about the certificate.`,
-        'View the certificate: look in the warning’s details, or select the warning beside the page address. Compare its SHA-256 fingerprint with the one in the terminal, ignoring colons and capital letters.',
-        'Only if they match, choose to continue to the site; the option is in the warning’s details. When a page opens, you can close that tab. The browser may ask again after some days.',
-      );
-      root.append(element('p', 'If the browser offers no way to continue, use a trusted certificate.'));
-      root.append(rich('p', 'With either certificate, the browser may ask in step 5 whether this site can access devices on your local network, or apps and services on this device. Select **Allow**, or the webapp cannot reach the server.'));
-      disclosure('If you blocked local network access',
-        'Chrome or Edge: select the icon to the left of the page address, open the site settings and allow **Local network** (older versions: **Local network access**). For a server on the same computer, allow **Loopback network**.',
-        'Firefox: open **Settings**, **Privacy & Security**, **Permissions**, then **Local network devices**. For a server on the same computer, open **Device apps and services**.',
-        'On a Mac, look for your browser under **System Settings**, **Privacy & Security**, **Local Network** and turn it on if it is listed. Safari does not need this setting.',
-        'Then reload this webapp and connect again.');
+      renderBrowserAllow({
+        root,
+        certPath: '~/.local/share/neurodesk-compute/cert.pem',
+        fingerprintId: 'compute-fingerprint',
+        machine: 'compute machine',
+        subject: 'server',
+        connectStep: 5,
+        steps,
+        disclosure,
+        rich,
+        element,
+        command,
+      });
     }
   }
 
@@ -321,10 +381,281 @@ function renderSlurmServer({ app, installed, section, element, command }, doc) {
   details.append(externalLink('Compute server documentation', documentation, { target: '_blank', rel: 'noopener' }));
 }
 
+const PACS_READ_ONLY_CONFIG = `(umask 077 && set -C && cat > pacs.json <<'EOF'
+{
+  "limits": {
+    "ownerBytes": 536870912,
+    "installationBytes": 1073741824,
+    "maxInstances": 1024,
+    "receiverSpoolBytes": 536870912,
+    "retentionSeconds": 3600,
+    "searchSeconds": 300,
+    "maxSearchResults": 20
+  },
+  "audit": {
+    "enabled": true,
+    "retentionDays": 30,
+    "includeProtectedIdentifiers": false
+  },
+  "cleanup": {
+    "enabled": true,
+    "duplicatePreventionSeconds": 3600,
+    "allowProtectedDeliveryRecords": false
+  },
+  "nodes": [
+    {
+      "id": "lab",
+      "profileRevision": "r1",
+      "destinationIdentity": "lab-archive-1",
+      "operations": ["search", "retrieve"],
+      "adapter": {
+        "type": "dicomweb",
+        "qidoUrl": "https://pacs.example.org/dicom-web",
+        "wadoUrl": "https://pacs.example.org/dicom-web",
+        "stowUrl": "",
+        "username": "REPLACE_ME",
+        "password": "REPLACE_ME"
+      }
+    }
+  ]
+}
+EOF
+)`;
+
+function pacsStoreDetails(outputFamilies) {
+  const hasSeg = outputFamilies.includes('seg');
+  const hasSr = outputFamilies.includes('sr');
+  const hasDerivedMr = outputFamilies.includes('derivedMR');
+  const sopClasses = [
+    ...(hasDerivedMr ? ['1.2.840.10008.5.1.4.1.1.4'] : []),
+    ...(hasSeg ? ['1.2.840.10008.5.1.4.1.1.66.4'] : []),
+    ...(hasSr ? ['1.2.840.10008.5.1.4.1.1.88.33'] : []),
+  ];
+  const nodePatch = JSON.stringify({
+    profileRevision: 'r2',
+    operations: ['search', 'retrieve', 'store'],
+    outputFamilies,
+    verification: ['query', 'readBack'],
+    acceptedSopClasses: sopClasses,
+    acceptedTransferSyntaxes: ['1.2.840.10008.1.2.1', '1.2.840.10008.1.2'],
+  }, null, 2);
+  const grantCommand = [
+    './neurodesk-compute pacs grant \\',
+    '  --data-dir ./pacs-data \\',
+    '  --pacs-config ./pacs.json \\',
+    '  --owner OWNER_ID \\',
+    '  --principal lab-user \\',
+    '  --node lab \\',
+    '  --patient-id PAT001 \\',
+    '  --study-uid STUDY_INSTANCE_UID \\',
+    '  --operations search,retrieve,store \\',
+    `  --output-families ${outputFamilies.join(',')}`,
+  ].join('\n');
+  if (hasSeg || hasSr) {
+    return {
+      summary: 'Optional · send DICOM SEG and SR results back to PACS',
+      description: 'Brain extraction can return binary DICOM SEG masks (seg) and coded TID 1500 Measurement Report DICOM SR objects (sr). Enable seg, sr, or both. If your archive accepts Enhanced SR instead of Comprehensive SR, use 1.2.840.10008.5.1.4.1.1.88.22 in acceptedSopClasses.',
+      roleStep: 'Choose one study, assign one 3D **MR image** (leave unrelated series ignored), select **Load from PACS**, then run brain extraction as usual.',
+      nodePatch,
+      grantCommand,
+      sendStep: 'Select **Refresh permissions**, run brain extraction, then select **Review & send SEG to PACS** or **Review & send SR to PACS** under **Output** to review the patient, study, result and destination before confirming.',
+    };
+  }
+  return {
+    summary: 'Optional · send derived MR results back to PACS',
+    description: 'Easy MP2RAGE can return derived MR T1 maps in milliseconds (derivedMR).',
+    roleStep: 'Choose one study, assign **UNI** plus **SA2RAGE** or **B1 map** (and **INV2** for masking when available; leave unrelated series ignored), select **Load from PACS**, then compute the T1 map as usual.',
+    nodePatch,
+    grantCommand,
+    sendStep: 'Select **Refresh permissions**, compute the T1 map, then select **Review & send to PACS** under **Output** to review the patient, study, series and destination before confirming.',
+  };
+}
+
+/**
+ * Setup steps for the PACS gateway used by browser-native apps (Easy MP2RAGE, Brain extraction).
+ * Reuses the shared download/extract, certificate, installed-app and browser-permission helpers.
+ */
+function renderPacsGateway({ title, app, installed, section, element, command }, doc) {
+  const gateway = app.pacsGateway;
+  const root = section(
+    'standalone-pacs',
+    'PACS archive',
+    `The PACS gateway is part of the Neurodesk compute server (neurodesk-compute). It runs on a Linux x86-64 machine that can reach your archive, so ${title} can fetch studies while processing stays in your browser.`,
+  );
+  const rich = (tag, text) => appendRich(element(tag), text, doc);
+  const steps = (...texts) => {
+    const list = element('ol');
+    for (const text of texts) list.append(rich('li', text));
+    root.append(list);
+  };
+  const disclosure = (summary, ...texts) => {
+    const details = element('details');
+    details.append(element('summary', summary));
+    for (const text of texts) details.append(rich('p', text));
+    root.append(details);
+    return details;
+  };
+  const externalLink = (label, href) => {
+    if (!installed) return element('a', label, { href, target: '_blank', rel: 'noopener noreferrer' });
+    const span = element('span');
+    span.append(doc.createTextNode(`${label} (`), element('code', href), doc.createTextNode(')'));
+    return span;
+  };
+
+  const origin = doc.location?.origin;
+  const allowOrigin = allowOriginFlag(origin, installed);
+  const start = `./start.sh --runner simulate --data-dir ./pacs-data --pacs-config ./pacs.json${allowOrigin}`;
+  const readmeBase = gateway.documentation.replace(/#.*$/, '');
+  const readmePacsUrl = `${readmeBase}#connect-a-pacs`;
+  const readmeSendUrl = `${readmeBase}#optional-send-results-back-to-pacs`;
+  let step = 0;
+  const stepHeading = text => root.append(element('h4', `${step += 1}. ${text}`));
+
+  if (installed) root.append(element('p', 'This installed application does not open links. Open this webapp in a browser to use them.', { className: 'nd-message' }));
+  root.append(element('p', 'Requires an archive with DICOMweb (QIDO-RS and WADO-RS; STOW-RS is only needed to send results back). No GPU, Docker, or container image is needed. Coordinate with your PACS administrator before connecting to a clinical archive, and start with synthetic or de-identified test data, not patient data.'));
+
+  stepHeading('Download and extract on the PACS gateway machine');
+  renderDownloadExtract({
+    root,
+    download: gateway.download,
+    documentation: gateway.documentation,
+    machine: 'PACS gateway machine',
+    commandId: 'pacs-extract',
+    element,
+    command,
+    doc,
+  });
+
+  stepHeading('Write pacs.json (read-only archive access)');
+  root.append(element('p', 'Inside the extracted folder, paste this command unchanged to create a private pacs.json file (mode 0600, refusing to overwrite an existing file) with read-only archive access. Then open pacs.json in an editor to replace the DICOMweb URLs and credentials so your archive password does not land in shell history (use bearerToken instead of username/password for bearer-token archives, or remove both on a private test archive without authentication):'));
+  command(root, 'pacs-config', PACS_READ_ONLY_CONFIG);
+  root.append(element('p', 'Read-only archive access (search and retrieve, with required stowUrl left as "") prevents storing results back to PACS, but the PACS gateway still keeps queries, patient metadata and retrieved images in ./pacs-data while staged. Protect ./pacs-data as clinical storage even when read-only.'));
+
+  stepHeading('Start the PACS gateway');
+  const originRule = installed
+    ? 'Normal mode accepts the built-in Neurodesk origins, pages from this computer, the PACS gateway’s own page, and any --allow-origin entries. Strict mode (--strict-origins) accepts only --allow-origin entries and the PACS gateway’s own page; do not use --strict-origins with this installed application, because its local page uses a changing port.'
+    : 'Normal mode accepts the built-in Neurodesk origins, pages from this computer, the PACS gateway’s own page, and any --allow-origin entries. Strict mode (--strict-origins) accepts only --allow-origin entries and the PACS gateway’s own page; use --strict-origins only when the webapp’s origin is known and listed with --allow-origin.';
+  root.append(element('p', `By default the PACS gateway listens over HTTPS on all network interfaces (0.0.0.0:8765); add --listen 127.0.0.1:8765 for a test on the same machine. ${originRule}`));
+  renderCertificateStart({
+    root,
+    start,
+    installed,
+    namedAddress: PACS_NAMED_ADDRESS,
+    subject: 'PACS gateway',
+    tlsId: 'pacs-tls',
+    startId: 'pacs-start',
+    rich,
+    element,
+    command,
+  });
+  root.append(element('p', 'The --runner simulate flag starts the PACS gateway without Docker or a GPU while still talking to your real archive. Run this in an interactive terminal and leave it open (Ctrl+C stops it). After “pair code:” it prints the code for step 5; redirected output hides the pairing code, so read it from ./pacs-data/token instead. On a remote or cloud machine, allow incoming TCP port 8765 only from this computer’s address.'));
+
+  if (installed) {
+    stepHeading('Allow the PACS gateway in this application');
+    renderInstalledOrigins({
+      root,
+      namedAddress: PACS_NAMED_ADDRESS,
+      originsId: 'pacs-origins',
+      originsWindowsId: 'pacs-origins-windows',
+      element,
+      command,
+    });
+  } else {
+    stepHeading('Allow the PACS gateway in your browser');
+    renderBrowserAllow({
+      root,
+      certPath: './pacs-data/cert.pem',
+      fingerprintId: 'pacs-fingerprint',
+      machine: 'PACS gateway machine',
+      subject: 'PACS gateway',
+      connectStep: 5,
+      steps,
+      disclosure,
+      rich,
+      element,
+      command,
+    });
+  }
+
+  const store = pacsStoreDetails(gateway.outputFamilies);
+
+  stepHeading('Connect and pair from this webapp');
+  steps(
+    'Open **PACS archive** in the sidebar.',
+    installed
+      ? 'Enter the address from step 4 in **Server address**, including https:// and :8765.'
+      : `In **Server address**, enter the name in your trusted certificate, such as ${PACS_NAMED_ADDRESS}. With the PACS gateway’s own certificate, enter the address that you opened in step 4; localhost works only on the PACS gateway machine itself.`,
+    'Enter the code printed after “pair code:” in **Pairing code**, then select **Connect**.',
+    'Copy the **Owner ID** shown in the panel and give it to the PACS gateway operator through an approved channel.',
+  );
+  root.append(element('p', 'The owner ID identifies this browser tab’s pairing and gives no archive access by itself until the operator grants access in step 6.'));
+
+  stepHeading('Grant access to matching studies, refresh and load');
+  root.append(element('p', 'In a second terminal inside the extracted folder, the operator grants that owner read-only access to studies with this patient ID (replace OWNER_ID, lab-user and PAT001):'));
+  command(root, 'pacs-grant', [
+    './neurodesk-compute pacs grant \\',
+    '  --data-dir ./pacs-data \\',
+    '  --pacs-config ./pacs.json \\',
+    '  --owner OWNER_ID \\',
+    '  --principal lab-user \\',
+    '  --node lab \\',
+    '  --patient-id PAT001 \\',
+    '  --operations search,retrieve',
+  ].join('\n'));
+  root.append(element('p', 'A --patient-id grant covers every study in the configured archive with that exact Patient ID, even from another issuer; use a Patient ID known to be unique in the archive or add --study-uid STUDY_INSTANCE_UID to limit access to one study. Each pacs grant replaces the owner’s entire grant for that node (it does not add to it), so always repeat every patient ID, study UID and modality that should stay allowed. Patient IDs and Study Instance UIDs are sensitive identifiers, including in shell history.'));
+  steps(
+    'In **PACS archive**, select **Refresh permissions**.',
+    'Enter the exact granted patient ID in **Patient ID** and select **Search PACS**.',
+    store.roleStep,
+  );
+  root.append(rich('p', 'Reloading the same tab keeps its pairing, owner ID and grant: select **Connect** to reconnect. Closing the tab clears the browser’s credential so this tab loses local access, but the PACS gateway keeps the credential and grant (including across restarts, with no idle expiry; an in-flight delivery can continue). Only a successful **Disconnect** revokes the credential on the PACS gateway.'));
+  root.append(element('p', 'To revoke a lost or closed tab (or withdraw an owner’s grants), run on the PACS gateway:'));
+  command(root, 'pacs-revoke', [
+    './neurodesk-compute pacs revoke-owner \\',
+    '  --data-dir ./pacs-data \\',
+    '  --pacs-config ./pacs.json \\',
+    '  --owner OWNER_ID',
+  ].join('\n'));
+
+  const storeDetails = disclosure(store.summary);
+  storeDetails.append(element('p', 'Sending results writes new DICOM objects into your archive. Qualify the destination archive and clinical viewer before enabling store on a clinical PACS.', { className: 'nd-message warning' }));
+  const qualRow = element('p', 'Review the ');
+  qualRow.append(externalLink('destination qualification guide', PACS_QUALIFICATION_GUIDE), doc.createTextNode(' before enabling store.'));
+  storeDetails.append(qualRow);
+  storeDetails.append(element('p', store.description));
+  storeDetails.append(element('p', 'In pacs.json, set cleanup.allowProtectedDeliveryRecords to true, set adapter.stowUrl to your archive’s DICOMweb STOW-RS URL (for example https://pacs.example.org/dicom-web), bump profileRevision to a new value (such as "r2"), keep destinationIdentity unchanged only if it is the same archive, and update the node fields to:'));
+  command(storeDetails, 'pacs-store-config', store.nodePatch);
+  const reloadRow = element('p', 'Existing grants stay attached to each owner and node across profile changes, so review active grants before enabling store. The running PACS gateway reloads pacs.json on pacs grant or an authenticated permission refresh; an invalid edit leaves the last valid configuration active. Changing profileRevision pauses in-flight deliveries; see ');
+  reloadRow.append(externalLink('PACS gateway README · send results back to PACS', readmeSendUrl), doc.createTextNode(' for transfer review and authorize-revision.'));
+  storeDetails.append(reloadRow);
+  storeDetails.append(element('p', 'Then update the owner’s grant to allow store and the required output families, repeating every restriction you want to keep (omit --study-uid only if the Patient ID is unique in the archive):'));
+  command(storeDetails, 'pacs-store-grant', store.grantCommand);
+  storeDetails.append(rich('p', store.sendStep));
+
+  const dimse = disclosure('Archive without DICOMweb (DIMSE) and DICOM limits');
+  dimse.append(element('p', 'If your archive speaks only DIMSE (C-FIND, C-MOVE/C-GET, C-STORE), run a dedicated, disposable Orthanc receiver alongside the PACS gateway and use the orthanc adapter in pacs.json.'));
+  dimse.append(element('p', 'The PACS gateway purges unsolicited instances from that Orthanc receiver. Never point the orthanc adapter at an archive or Orthanc server holding other data.', { className: 'nd-message warning' }));
+  const dimseRef = element('p', 'See the Orthanc adapter configuration in ');
+  dimseRef.append(externalLink('PACS gateway README · Connect a PACS', readmePacsUrl), doc.createTextNode('.'));
+  dimse.append(dimseRef);
+  dimse.append(rich('p', '**DICOM limits:** Supported inputs are classic single-frame MR series with uncompressed little-endian pixels (Explicit or Implicit VR Little Endian). Enhanced multiframe MR and compressed transfer syntaxes are not supported; for compressed archives, qualify a decoder at the archive or receiver so it returns uncompressed single-frame instances.'));
+
+  const problems = disclosure('If search finds nothing or access is refused',
+    '**Access refused or no usable PACS nodes shown after pairing:** Confirm the PACS gateway started with --pacs-config ./pacs.json and without --single-owner, that pacs grant used the panel’s Owner ID, --data-dir, --node ID and both search and retrieve, then select **Refresh permissions**. If refresh reports that the pairing is no longer valid, enter the pairing code, select **Connect**, and get a grant for the new Owner ID.',
+    '**Browser cannot reach the PACS gateway:** Check TCP port 8765, --listen, --allow-origin (and --strict-origins if set), the certificate or fingerprint, and browser local network permission from step 4.',
+    '**Search finds nothing:** Enter the exact granted Patient ID (case-sensitive; studies outside the grant scope are filtered out). Check qidoUrl, wadoUrl, archive credentials and reachability in the PACS gateway terminal log.',
+    '**Load fails on a series:** Confirm the series is classic single-frame MR with uncompressed little-endian pixels and uniformly spaced slices.');
+  const docRow = element('p');
+  docRow.append(externalLink('PACS gateway documentation', readmePacsUrl));
+  problems.append(docRow);
+}
+
 export function renderComputeServer(context, doc = globalThis.document) {
   if (context.app.computeServer?.runner === 'slurm') {
     renderSlurmServer(context, doc);
   } else if (context.app.computeServer) {
     renderDockerServer(context, doc);
+  } else if (context.app.pacsGateway) {
+    renderPacsGateway(context, doc);
   }
 }

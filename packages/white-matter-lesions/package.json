@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/white-matter-lesions",
-  "version": "0.7.20261219",
+  "version": "0.7.20261230",
   "description": "FLAMeS white matter lesion segmentation for browsers and the command line",
   "type": "module",
   "license": "Apache-2.0",

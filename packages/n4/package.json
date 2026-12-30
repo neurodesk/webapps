@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/n4",
-  "version": "0.8.20261219",
+  "version": "0.8.20261230",
   "description": "ANTs N4 bias-field correction in WebAssembly, with MRtrix dwibiascorrect's DWI procedure, for browsers and the command line",
   "type": "module",
   "private": true,

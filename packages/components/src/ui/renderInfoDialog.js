@@ -22,8 +22,18 @@ export function createInfoDialog(config = {}, doc = globalThis.document) {
     createElement('div', { className: 'nd-dialog-header', ownerDocument: doc }, [title, close]),
     body,
   ]);
+  let returnFocus = null;
   close.addEventListener('click', () => root.close());
   root.addEventListener('click', (event) => { if (event.target === root) root.close(); });
+  root.addEventListener('close', () => {
+    const opener = returnFocus;
+    returnFocus = null;
+    if (opener?.isConnected && opener !== doc.body
+        && typeof opener.focus === 'function'
+        && opener.checkVisibility?.() !== false) {
+      opener.focus();
+    }
+  });
   (config.parent || doc.body).appendChild(root);
 
   function setContent(content) {
@@ -39,13 +49,26 @@ export function createInfoDialog(config = {}, doc = globalThis.document) {
     title,
     body,
     open(heading, content, options = {}) {
+      returnFocus = options.returnFocus ?? doc.activeElement;
       title.textContent = heading || '';
       setContent(content);
       root.classList.toggle('nd-dialog-wide', Boolean(options.wide));
       for (const [name, on] of Object.entries(options.classes || {})) root.classList.toggle(name, Boolean(on));
       if (typeof root.showModal === 'function') { if (!root.open) root.showModal(); }
       else root.setAttribute('open', '');
-      body.scrollTop = 0;
+      const target = typeof options.section === 'string' && options.section
+        ? doc.getElementById(options.section)
+        : null;
+      if (target && body.contains(target)) {
+        const container = target.closest('.nd-dialog-section') || target;
+        if (typeof container.scrollIntoView === 'function') {
+          container.scrollIntoView({ block: 'start' });
+        }
+        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+        target.focus?.({ preventScroll: true });
+      } else {
+        body.scrollTop = 0;
+      }
       return root;
     },
     close() { root.close(); },

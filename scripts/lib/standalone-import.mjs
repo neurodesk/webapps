@@ -23,10 +23,17 @@ export const COMPUTE_SERVER_ID = 'neurodesk-compute';
 export const computeServerArchiveName = (version) => `${COMPUTE_SERVER_ID}-${version}-linux-x64.tar.gz`;
 export const computeServerMetadataName = (version) => `${COMPUTE_SERVER_ID}-${version}-linux-x64.json`;
 
-function managedComputeServerApps(catalog) {
-  return Object.entries(catalog.apps).filter(
-    ([, app]) => app.computeServer?.name === COMPUTE_SERVER_ID && app.computeServer.download?.preview !== true,
-  );
+function managedComputeServerTargets(catalog) {
+  const targets = [];
+  for (const [id, app] of Object.entries(catalog.apps)) {
+    for (const key of ['computeServer', 'pacsGateway']) {
+      const entry = app[key];
+      if (entry?.name === COMPUTE_SERVER_ID && entry.download?.preview !== true) {
+        targets.push({ id, key, entry });
+      }
+    }
+  }
+  return targets;
 }
 // Each catalogue's nightly desktop suite releases as <release>-vVERSION (`desktop.release` in registry/apps.yml)
 // with its own catalog, standalone-catalog.json, which scripts/desktop/publish.mjs writes after checking every
@@ -91,7 +98,7 @@ export function catalogReleases(catalog, natives) {
 // the newest.
 export function unlistedReleases(catalog, releases, natives, suites = new Map()) {
   const linked = new Set(Object.values(catalog.apps).flatMap((app) => (app.downloads ?? []).map((download) => download.url)));
-  const computeApps = managedComputeServerApps(catalog).map(([, app]) => app);
+  const computeTargets = managedComputeServerTargets(catalog);
   const newest = new Map();
   const newestSuites = new Map();
   let newestCompute = null;
@@ -99,7 +106,7 @@ export function unlistedReleases(catalog, releases, natives, suites = new Map())
     const parsed = releaseFromTag(release.tag_name);
     if (!parsed || release.draft || release.prerelease) continue;
     if (parsed.id === COMPUTE_SERVER_ID) {
-      if (!computeApps.length) continue;
+      if (!computeTargets.length) continue;
       const archive = computeServerArchiveName(parsed.version);
       const hasAll = [archive, `${archive}.sha256`, computeServerMetadataName(parsed.version)]
         .every((name) => release.assets.some((asset) => asset.name === name));
@@ -136,8 +143,8 @@ export function unlistedReleases(catalog, releases, natives, suites = new Map())
       const current = catalog.suites?.[suites.get(release.id)]?.version;
       return !current || compareVersions(release.version, current) > 0;
     });
-  const unlistedCompute = newestCompute && computeApps.some((app) => {
-    const current = app.computeServer.download;
+  const unlistedCompute = newestCompute && computeTargets.some(({ entry }) => {
+    const current = entry.download;
     if (!current?.version) return true;
     const order = compareVersions(newestCompute.release.version, current.version);
     return order > 0 || (order === 0 && current.url !== newestCompute.archiveUrl);
@@ -445,7 +452,7 @@ export async function catalogUpdate(
       continue;
     }
     if (id === COMPUTE_SERVER_ID) {
-      if (!managedComputeServerApps(catalog).length) throw new Error(`${COMPUTE_SERVER_ID}: no app in the Standalone catalog uses ${COMPUTE_SERVER_ID}`);
+      if (!managedComputeServerTargets(catalog).length) throw new Error(`${COMPUTE_SERVER_ID}: no app in the Standalone catalog uses ${COMPUTE_SERVER_ID}`);
       update.push(await computeServerUpdate({ version }, { fetchRelease, fetchText }));
       continue;
     }
@@ -741,15 +748,15 @@ export function applyCatalogUpdate(catalog, update, { pins = null } = {}) {
       continue;
     }
     if (computeServer) {
-      const targets = managedComputeServerApps(catalog);
+      const targets = managedComputeServerTargets(catalog);
       if (!targets.length) throw new Error(`${COMPUTE_SERVER_ID}: no app in the Standalone catalog uses ${COMPUTE_SERVER_ID}`);
-      for (const [appId, app] of targets) {
-        const current = app.computeServer.download?.version;
+      for (const { id: appId, entry } of targets) {
+        const current = entry.download?.version;
         if (current && compareVersions(version, current) < 0) {
           console.log(`${appId}: catalog already lists ${COMPUTE_SERVER_ID} ${current}; keeping it over ${version}`);
           continue;
         }
-        app.computeServer.download = { ...computeServer };
+        entry.download = { ...computeServer };
       }
       continue;
     }

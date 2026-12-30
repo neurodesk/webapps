@@ -1,7 +1,7 @@
 {
   "name": "niimath",
   "private": true,
-  "version": "1.4.20261219",
+  "version": "1.4.20261230",
   "type": "module",
   "license": "BSD-2-Clause",
   "scripts": {

@@ -431,12 +431,21 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     });
   });
 
-  async function openAppInformation(kind) {
+  document.addEventListener('nd-open-standalone', (event) => {
+    event.preventDefault();
+    void openAppInformation('standalone', {
+      section: typeof event.detail?.section === 'string' ? event.detail.section : undefined,
+      trigger: event.detail?.trigger ?? document.activeElement,
+    });
+  });
+
+  async function openAppInformation(kind, options = {}) {
     if (kind === 'folders') {
       await openLocalFolders({ trigger: document.activeElement });
       return;
     }
     if (kind === 'standalone') {
+      const returnFocus = options.trigger ?? document.activeElement;
       try {
         const response = await fetch(metadata.standaloneHref);
         if (!response.ok) throw new Error(`Standalone catalog: HTTP ${response.status}`);
@@ -444,7 +453,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
         const app = catalog.apps[metadata.id];
         const [{ openStandalone }, computeModule] = await Promise.all([
           import(/* @vite-ignore */ new URL('ui/renderStandalone.js', metadata.componentsHref).href),
-          app?.computeServer
+          (app?.computeServer || app?.pacsGateway)
             ? import(/* @vite-ignore */ new URL('ui/renderComputeServer.js', metadata.componentsHref).href)
             : Promise.resolve(null),
           ensureWorkspaceStyles(),
@@ -455,6 +464,8 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
           scanners: catalog.scanners,
           installed: document.documentElement.hasAttribute('data-neurodesk-offline'),
           renderComputeServer: computeModule?.renderComputeServer,
+          section: options.section,
+          returnFocus,
         });
       } catch (error) {
         console.error('Standalone information could not be loaded', error);

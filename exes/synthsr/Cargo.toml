@@ -1,6 +1,6 @@
 [package]
 name = "synthsr"
-version = "0.7.20261219"
+version = "0.7.20261230"
 edition = "2021"
 license = "Apache-2.0"
 description = "SynthSR v2 brain image synthesis with ONNX Runtime"

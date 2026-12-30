@@ -687,7 +687,10 @@ test('a verified neurodesk-compute release updates every neurodesk-compute app, 
       nesvor: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { version: '0.1.20260930', url: 'https://github.com/neurodesk/webapps/releases/download/nesvor-v0.3.20260930/neurodesk-compute-0.1.20260930-linux-x64.tar.gz' } } },
       'cryo-em': { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, runner: 'slurm', documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server' } },
       histo2mri: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, tool: 'histo2mri', gpu: 'optional', documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { version: '0.5.20261220', url: 'https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.5.20261220/neurodesk-compute-0.5.20261220-linux-x64.tar.gz' } } },
+      'easy-mp2rage': { downloads: [], pacsGateway: { name: COMPUTE_SERVER_ID, outputFamilies: ['derivedMR'], documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { version: '0.3.20261111', url: 'https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.3.20261111/neurodesk-compute-0.3.20261111-linux-x64.tar.gz' } } },
+      'brain-extraction': { downloads: [], pacsGateway: { name: COMPUTE_SERVER_ID, outputFamilies: ['seg', 'sr'], documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server' } },
       previewApp: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { preview: true, filename: 'neurodesk-compute-0.1.20260921-linux-x64.tar.gz', url: '/previewApp/downloads/neurodesk-compute-0.1.20260921-linux-x64.tar.gz', checksumUrl: '/previewApp/downloads/neurodesk-compute-0.1.20260921-linux-x64.tar.gz.sha256', bytes: 100, sha256: 'a'.repeat(64) } } },
+      previewPacs: { downloads: [], pacsGateway: { name: COMPUTE_SERVER_ID, outputFamilies: ['derivedMR'], documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server', download: { preview: true, filename: 'neurodesk-compute-0.1.20260921-linux-x64.tar.gz', url: '/previewPacs/downloads/neurodesk-compute-0.1.20260921-linux-x64.tar.gz', checksumUrl: '/previewPacs/downloads/neurodesk-compute-0.1.20260921-linux-x64.tar.gz.sha256', bytes: 100, sha256: 'a'.repeat(64) } } },
     },
   };
   const changes = await catalogUpdate(catalog, parseReleases(['neurodesk-compute@0.4.20261218']), {
@@ -702,7 +705,10 @@ test('a verified neurodesk-compute release updates every neurodesk-compute app, 
   assert.equal(catalog.apps.nesvor.computeServer.download.version, '0.4.20261218');
   assert.equal(catalog.apps['cryo-em'].computeServer.download.sha256, v4.sha256);
   assert.equal(catalog.apps.histo2mri.computeServer.download.version, '0.5.20261220', 'a newer listed compute server is kept over an older update');
+  assert.equal(catalog.apps['easy-mp2rage'].pacsGateway.download.version, '0.4.20261218', 'pacsGateway download is updated on server release');
+  assert.equal(catalog.apps['brain-extraction'].pacsGateway.download.sha256, v4.sha256, 'missing pacsGateway download is populated on server release');
   assert.equal(catalog.apps.previewApp.computeServer.download.preview, true, 'a preview compute download is untouched');
+  assert.equal(catalog.apps.previewPacs.pacsGateway.download.preview, true, 'a preview PACS gateway download is untouched');
 
   await assert.rejects(
     checkUpdateAssets(changes, async () => computeRelease('0.4.20261218', { digit: '9' }).release),
@@ -771,9 +777,17 @@ test('unlistedReleases discovers newer or missing neurodesk-compute releases onc
     apps: {
       nesvor: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: archiveUrl } } },
       histo2mri: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: archiveUrl } } },
+      'easy-mp2rage': { downloads: [], pacsGateway: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: archiveUrl } } },
     },
   };
   assert.deepEqual(unlistedReleases(currentCatalog, [draft, missingJson, missingSha, newer, older], new Map()), []);
+  const stalePacsOnly = {
+    apps: {
+      nesvor: { downloads: [], computeServer: { name: COMPUTE_SERVER_ID, download: { version: '0.4.20261218', url: archiveUrl } } },
+      'brain-extraction': { downloads: [], pacsGateway: { name: COMPUTE_SERVER_ID, download: { version: '0.3.20261111', url: older.assets[0].browser_download_url } } },
+    },
+  };
+  assert.deepEqual(unlistedReleases(stalePacsOnly, [newer, older], new Map()), [{ id: COMPUTE_SERVER_ID, version: '0.4.20261218' }]);
 });
 
 test('verifyComputeReleaseDir checks archive bytes against .sha256 and .json before release creation', async () => {

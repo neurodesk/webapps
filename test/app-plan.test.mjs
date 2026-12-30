@@ -1813,7 +1813,7 @@ async function plannerFixture(t, event = '', env = {}) {
   await writeFile(join(root, '.github/workflows/ci.yml'), stringify(ci));
   const run = (...args) => spawnSync(process.execPath, ['scripts/app-plan.mjs', ...args], {
     cwd: root, encoding: 'utf8',
-    env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: '', CI_DRAFT: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', ...env },
+    env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: '', GITHUB_RUN_ATTEMPT: '1', CI_DRAFT: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', ...env },
   });
   return { root, ci, run };
 }
@@ -2310,7 +2310,7 @@ test('a push run tests the merges whose own runs were cancelled, and falls back 
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const env = { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '', GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}` };
+  const env = { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}` };
   const plan = async () => {
     const result = await new Promise((resolve) => {
       const child = spawn(process.execPath, ['scripts/app-plan.mjs', '--base', 'last-success', '--head', head], { cwd: root, env });
@@ -2457,7 +2457,7 @@ test('a push repeats no test that passed in the pull request it merges', async (
   const plan = async (event, args, env = {}) => {
     const child = spawn(process.execPath, ['scripts/app-plan.mjs', ...args], {
       cwd: root,
-      env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', GITHUB_EVENT_PATH: '', GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, ...env },
+      env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', GITHUB_EVENT_PATH: '', GITHUB_EVENT_NAME: event, GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_TOKEN: 'token', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, ...env },
     });
     let stdout = '';
     let stderr = '';
