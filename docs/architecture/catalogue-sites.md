@@ -307,11 +307,25 @@ skip and `require-fresh-check` fails the run with instructions to re-run
 `check-main` instead. Re-running the single `check-main` job re-runs `check-main`
 and every publishing job that depends on it without repeating the rest of
 `main-ci`. Re-running only a failed `verify-workers` job still works when the
-publishing jobs already succeeded. After a burst of standalone releases, the
-final queued refresh matches `main` and publishes the newest download listings
-when it is dispatched and completes normally; otherwise the daily scheduled
-deployment catches up. If a push arrives during publication, it waits for the
-current release and its checks to finish.
+publishing jobs already succeeded. The site artifacts are kept for one day; after
+that, re-running `check-main` cannot publish, so start a fresh deployment of
+`main` instead (`gh workflow run deploy-pages.yml --ref main`). Runs started
+before this change keep their old workflow when re-run; do not re-run their
+publishing jobs—start a fresh deployment of `main` instead.
+
+If the last recorded commit is not in `main`'s history (after a history rewrite
+or a wrong deployment record), `check-main` ends with an error and blocks every
+publication until fixed. Inspect both environments with
+`gh api "repos/neurodesk/webapps/deployments?environment=site-publication&ref=main&per_page=1"`
+and
+`gh api "repos/neurodesk/webapps/deployments?environment=github-pages&ref=main&per_page=1"`.
+An administrator then restores `main`'s history or deletes the wrong deployment
+record, followed by a fresh deployment (`gh workflow run deploy-pages.yml --ref main`).
+
+After a burst of standalone releases, the final queued refresh matches `main`
+and publishes the newest download listings when it is dispatched and completes
+normally; otherwise the daily scheduled deployment catches up. If a push arrives
+during publication, it waits for the current release and its checks to finish.
 
 1. Deploy the Worker sites and hub with
    `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the

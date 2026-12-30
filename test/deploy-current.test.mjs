@@ -215,6 +215,29 @@ test('evaluateDeployCurrent prevents partial-Worker rollbacks (P -> M -> N) and 
   });
   assert.equal(retryPartial.current, true);
 
+  // Reverse asymmetric case: both environments have a record, site-publication is older (P)
+  // while github-pages is newer (N). Candidate M must still be blocked from rolling back Pages.
+  const reverseAsymmetric = await evaluateDeployCurrent({
+    candidate: SHA_M,
+    checkLive: true,
+    getMainSha: async () => SHA_N,
+    compare: async (base, head) => {
+      if (base === SHA_M && head === SHA_N) {
+        return { status: 'ahead', ahead_by: 1, behind_by: 0, files: [modified('registry/standalone.json')] };
+      }
+      if (base === SHA_P && head === SHA_M) {
+        return { status: 'ahead', ahead_by: 1, behind_by: 0 };
+      }
+      if (base === SHA_N && head === SHA_M) {
+        return { status: 'behind', ahead_by: 0, behind_by: 1 };
+      }
+      throw new Error(`unexpected compare ${base}...${head}`);
+    },
+    getDeployments: async (env) => (env === 'site-publication' ? [{ sha: SHA_P }] : [{ sha: SHA_N }]),
+  });
+  assert.equal(reverseAsymmetric.current, false);
+  assert.match(reverseAsymmetric.reason, /behind live github-pages/);
+
   // First-run transition: site-publication has no record yet, github-pages is at N -> older M is blocked.
   const firstRunTransition = await evaluateDeployCurrent({
     candidate: SHA_M,

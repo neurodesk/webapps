@@ -365,6 +365,8 @@ test('only a main push consumes the verified caller artifact and publication wai
   const lateCheck = steps.find((step) => step.id === 'main');
   assert.equal(lateCheck.run, 'node scripts/check-deploy-current.mjs');
   assert.deepEqual(lateCheck.env, { GH_TOKEN: '${{ github.token }}' }, 'late build check must not enable strict mode');
+  const lateEffectiveEnv = { ...deploy.env, ...deploy.jobs.build.env, ...lateCheck.env };
+  assert.equal(lateEffectiveEnv.DEPLOY_STRICT, undefined, 'late build check must not inherit DEPLOY_STRICT from workflow or job env');
   assert.equal(deploy.jobs.release.if, "needs.build.outputs.current == 'true'");
   assert.deepEqual(Object.keys(deploy.jobs.release.secrets).sort(), ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']);
 });
@@ -382,6 +384,8 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
   const step = check.steps.find(({ id }) => id === 'main');
   assert.equal(step.run, 'node scripts/check-deploy-current.mjs --check-live');
   assert.deepEqual(step.env, { GH_TOKEN: '${{ github.token }}' }, 'check-main must not enable strict mode');
+  const checkMainEffectiveEnv = { ...publishSites.env, ...check.env, ...step.env };
+  assert.equal(checkMainEffectiveEnv.DEPLOY_STRICT, undefined, 'check-main must not inherit DEPLOY_STRICT from workflow or job env');
   const early = flow('deploy-pages').jobs.current;
   assert.deepEqual(early.outputs, { current: '${{ steps.main.outputs.current }}' });
   assert.deepEqual(check.outputs, { current: '${{ steps.main.outputs.current }}', attempt: '${{ github.run_attempt }}' });
@@ -450,7 +454,7 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
       process.exit(0);
     }
     if (path === 'repos/neurodesk/webapps/deployments?environment=github-pages&ref=main&per_page=1') {
-      const live = mode === 'first-run-pages-rollback' ? ${JSON.stringify(newer)} : ${JSON.stringify(older)};
+      const live = (mode === 'first-run-pages-rollback' || mode === 'pages-newer-than-pub') ? ${JSON.stringify(newer)} : ${JSON.stringify(older)};
       console.log(JSON.stringify([{ sha: live }]));
       process.exit(0);
     }
@@ -464,6 +468,7 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
     ['listings-only', [], { DEPLOY_STRICT: 'true' }, 0, ''],
     ['other-file', ['--check-live'], {}, 0, ''],
     ['partial-worker-rollback', ['--check-live'], {}, 0, ''],
+    ['pages-newer-than-pub', ['--check-live'], {}, 0, ''],
     ['first-run-pages-rollback', ['--check-live'], {}, 0, ''],
     ['diverged-live', ['--check-live'], {}, 1, ''],
     ['unavailable', ['--check-live'], {}, 1, ''],
