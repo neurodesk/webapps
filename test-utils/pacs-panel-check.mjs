@@ -1,5 +1,4 @@
 import { expect } from '@playwright/test';
-import { openAppBarMenuIfNarrow, waitForAppBarLayout } from './app-bar.mjs';
 
 /**
  * Exercise an app's PACS connection panel across all four connection states
@@ -66,10 +65,14 @@ export async function verifyPacsPanelStates(page, { origin, token, path = '/' })
   const originalViewport = page.viewportSize();
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    const bar = await openAppBarMenuIfNarrow(page, { width: viewport.width });
+    const bar = page.locator('.nd-app-bar:visible').first();
     const dialog = page.locator('#neurodeskStandaloneDialog');
     const body = dialog.locator('.nd-dialog-body');
 
+    const menu = bar.locator('.nd-app-bar__disclosure');
+    // The shell rearranges the bar in the frame after a resize.
+    if (viewport.width <= 1240) await menu.click();
+    else await expect(menu).toHaveCount(0);
     await bar.getByRole('button', { name: 'Standalone', exact: true }).click();
     await expect(dialog).toBeVisible({ timeout: 15000 });
     const headings = await dialog.locator('section > h3').allTextContents();
@@ -103,10 +106,7 @@ export async function verifyPacsPanelStates(page, { origin, token, path = '/' })
     await expect(dialog).toBeHidden();
     await expect(pacsSetup, `${viewport.width}: focus returns to Set up PACS gateway on close`).toBeFocused();
   }
-  if (originalViewport) {
-    await page.setViewportSize(originalViewport);
-    await waitForAppBarLayout(page, { width: originalViewport.width });
-  }
+  if (originalViewport) await page.setViewportSize(originalViewport);
 
   await page.reload();
   await page.locator('#pacsSection > summary').click();
