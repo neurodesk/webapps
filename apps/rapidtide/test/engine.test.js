@@ -347,6 +347,36 @@ test("Pipeline validates filter bands, external regressors, lag bounds, and isol
       }),
     /insufficient discrete frequency-bin support/i,
   );
+  // Also reject bands that have only 1 active bin on the oversampled correlation grid (43 vols, TR 1.5s, 0.021-0.040 Hz)
+  const bold43 = new Float32Array(nVox * 43);
+  for (let v = 0; v < nVox; v += 1) {
+    if (!mask[v]) continue;
+    for (let t = 0; t < 43; t += 1) bold43[t * nVox + v] = 500 + 20 * Math.sin(2 * Math.PI * 0.15 * t * 1.5);
+  }
+  assert.throws(
+    () =>
+      runRapidtide(bold43, [nx, ny, nz, 43], [3, 3, 3], {
+        trSec: 1.5,
+        filterBand: "arb",
+        lowerPassHz: 0.021,
+        upperPassHz: 0.04,
+        userMask: mask,
+      }),
+    /insufficient discrete frequency-bin support/i,
+  );
+  // Low-amplitude (1e-8 scaled) valid external probe must NOT be falsely rejected
+  const lowAmpReg = Float64Array.from({ length: nt }, (_, t) => 1e-8 * sLfoAt(t * 2.0));
+  const lowAmpRes = runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], {
+    trSec: 2.0,
+    passes: 1,
+    despecklePasses: 0,
+    corrWeighting: "None",
+    spatialSigmaMm: 0,
+    doDenoise: false,
+    userMask: mask,
+    externalRegressor: lowAmpReg,
+  });
+  assert.ok(lowAmpRes.summary.fittedVoxels >= 20, `Low-amplitude probe should fit valid voxels (got ${lowAmpRes.summary.fittedVoxels})`);
   // Low-pass transfer function must be strictly Hermitian-symmetric for both even and odd lengths
   for (const len of [64, 65]) {
     const lp = getLpTransferFunc(1.0, len, 0.15, 0.2, "trapezoidal");

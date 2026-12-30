@@ -191,11 +191,11 @@ export class NoncausalFilter {
   }
 
   /**
-   * Validate this filter against the native acquisition sampling rate and duration,
-   * rejecting bands that are wholly above Nyquist, below the fundamental frequency,
-   * or collapse to an empty passband after frequency clamping.
+   * Validate this filter against both the native acquisition sampling rate/duration
+   * and the oversampled correlation grid, rejecting bands wholly above Nyquist, below
+   * the fundamental frequency, or lacking >= 2 active discrete positive frequency bins.
    */
-  validateForSampling(nativeFs, nativeLen) {
+  validateForSampling(nativeFs, nativeLen, oversampFs = nativeFs, osLen = nativeLen) {
     if (this.filtertype === "None") {
       return { lowerpass: 0, upperpass: 0.5 * nativeFs, lowerstop: 0, upperstop: 0.5 * nativeFs };
     }
@@ -220,7 +220,7 @@ export class NoncausalFilter {
       );
     }
 
-    // Verify discrete frequency-bin support at both native resolution and padded FFT resolution
+    // Verify discrete frequency-bin support at native, native-padded, and oversampled-padded resolutions
     const nativeDf = nativeFs / nativeLen;
     const nativeHalf = Math.floor(nativeLen / 2);
     let nativeBinsInBand = 0;
@@ -228,12 +228,21 @@ export class NoncausalFilter {
       const f = k * nativeDf;
       if (f >= plan.lowerstop && f <= plan.upperstop) nativeBinsInBand += 1;
     }
-    const paddedHalf = Math.floor(plan.fftLen / 2);
-    let activePaddedBins = 0;
-    for (let k = 1; k <= paddedHalf; k += 1) {
-      if (plan.tf[k] >= 0.5) activePaddedBins += 1;
-    }
-    if (nativeBinsInBand < 1 || activePaddedBins < 2) {
+    const countActiveBins = (p) => {
+      const half = Math.floor(p.fftLen / 2);
+      let active = 0;
+      for (let k = 1; k <= half; k += 1) {
+        if (p.tf[k] >= 0.5) active += 1;
+      }
+      return active;
+    };
+    const activeNativePadded = countActiveBins(plan);
+    const activeOversampPadded =
+      oversampFs !== nativeFs || osLen !== nativeLen
+        ? countActiveBins(this.getPlan(oversampFs, osLen))
+        : activeNativePadded;
+
+    if (nativeBinsInBand < 1 || activeNativePadded < 2 || activeOversampPadded < 2) {
       throw new Error(
         `Filter band "${this.filtertype}" [${plan.lowerpass.toFixed(4)}, ${plan.upperpass.toFixed(4)}] Hz has insufficient discrete frequency-bin support for ${nativeLen} volumes at TR ${(1 / nativeFs).toFixed(2)} s.`,
       );

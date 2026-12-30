@@ -152,7 +152,7 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     padtime: Math.min(30.0, (nt * trSec) / 2.0),
     padtype: "reflect",
   });
-  const effectiveBand = prefilter.validateForSampling(fmriFreq, nt);
+  const effectiveBand = prefilter.validateForSampling(fmriFreq, nt, oversampFreq, osLen);
 
   // Validate external probe regressor upfront so mismatches never silently fall back or truncate
   let validatedExternalReg = null;
@@ -175,7 +175,8 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
       if (v < minVal) minVal = v;
       if (v > maxVal) maxVal = v;
     }
-    if (maxVal - minVal < 1e-12) {
+    const extMaxAbs = Math.max(Math.abs(minVal), Math.abs(maxVal));
+    if (!(maxVal - minVal > 0) || maxVal - minVal < 1e-12 * extMaxAbs) {
       throw new Error("External probe regressor is constant (zero variance).");
     }
   }
@@ -266,16 +267,24 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     }
   }
 
-  // Measure raw probe scale before filtering/detrending so pure polynomial trends
-  // (e.g. monotonic timestamp columns) cannot be amplified from ~1e-15 rounding noise.
+  // Measure raw probe scale relative to signal amplitude (without an absolute floor that
+  // would reject valid low-amplitude probes like 1e-8-scaled signals, while still rejecting
+  // pure polynomial trends whose post-detrend residual is ~1e-15 of the raw scale).
   let rawMin = Infinity;
   let rawMax = -Infinity;
+  let rawMaxAbs = 0;
   for (let t = 0; t < nt; t += 1) {
     const v = initialRawReg[t];
     if (v < rawMin) rawMin = v;
     if (v > rawMax) rawMax = v;
+    const av = Math.abs(v);
+    if (av > rawMaxAbs) rawMaxAbs = av;
   }
   const rawRange = rawMax - rawMin;
+  if (!(rawRange > 0) || !Number.isFinite(rawRange)) {
+    throw new Error("Initial probe regressor is constant (zero variance).");
+  }
+  const rawScale = Math.max(rawRange, rawMaxAbs);
 
   const initFilteredRaw = prefilter.apply(fmriFreq, initialRawReg);
   const initPostDetrend =
@@ -295,7 +304,7 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
   }
   const detRange = detMax - detMin;
   const detRms = Math.sqrt(detSqSum / nt);
-  if (detRange < 1e-7 * Math.max(1, rawRange) || detRms < 1e-8 * Math.max(1, rawRange)) {
+  if (detRange < 1e-7 * rawScale || detRms < 1e-8 * rawScale) {
     throw new Error(
       "Initial probe regressor has negligible variance after filtering and detrending (check for a linear trend or out-of-band signal).",
     );

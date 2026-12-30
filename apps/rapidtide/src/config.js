@@ -53,7 +53,8 @@ export function parseRegressorText(text) {
     if (values[i] < minV) minV = values[i];
     if (values[i] > maxV) maxV = values[i];
   }
-  if (maxV - minV < 1e-12) {
+  const maxAbs = Math.max(Math.abs(minV), Math.abs(maxV));
+  if (!(maxV - minV > 0) || maxV - minV < 1e-12 * maxAbs) {
     throw new Error("Probe regressor is constant (zero variance).");
   }
   return Float64Array.from(values);

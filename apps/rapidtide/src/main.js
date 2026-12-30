@@ -817,7 +817,7 @@ $("cancelButton").onclick = () => {
 };
 
 $("runButton").addEventListener("click", () => {
-  if (!boldFile || loading || runningWorker) return;
+  if (!boldFile || loading || runningAbort || runningWorker) return;
   let options;
   try {
     options = readUiOptions();
@@ -825,62 +825,69 @@ $("runButton").addEventListener("click", () => {
     status(error.message || String(error), true);
     return;
   }
-  void runAnalysis(options).catch((error) => {
-    if (error?.name === "AbortError") {
-      progress.reset();
-      status("Processing cancelled");
-    } else {
-      status(error.message || String(error), true);
-    }
-  });
+  void enqueueLoad(() =>
+    runAnalysis(options).catch((error) => {
+      if (error?.name === "AbortError") {
+        progress.reset();
+        status("Processing cancelled");
+      } else {
+        status(error.message || String(error), true);
+      }
+    }),
+  );
 });
 
-// WebMCP automation registration — isolated per-run inputs & option validation (never inherits stale UI state)
+// WebMCP automation registration — entire load + parse + run serialized through loadQueue
 registerAppAutomation({
   app: APP.id,
   convertDicom: runDcm2niix,
   operations: {
-    analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
+    analyze: ({ inputs, inputDetails, parameters = {}, signal }) => {
       if (runningAbort || runningWorker) {
-        throw new Error("Rapidtide is already running.");
+        return Promise.reject(new Error("Rapidtide is already running."));
       }
-      const loaded = await enqueueLoad(() =>
-        loadBoldFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal, {
+      return enqueueLoad(async () => {
+        if (runningAbort || runningWorker) {
+          throw new Error("Rapidtide is already running.");
+        }
+        const loaded = await loadBoldFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal, {
           fallbackTrSec: parameters.trSec ?? null,
-        }),
-      );
-      const runMaskFile = inputs.mask?.length ? inputs.mask[0] : null;
-      const runRegressorValues = inputs.regressor?.length
-        ? Array.from(parseRegressorText(await inputs.regressor[0].text()))
-        : null;
-      const resolvedTrSec =
-        parameters.trSec !== undefined && parameters.trSec !== null
-          ? parameters.trSec
-          : loaded.meta.trSec;
-      if (!Number.isFinite(Number(resolvedTrSec)) || Number(resolvedTrSec) <= 0) {
-        throw new Error(
-          "Repetition time TR is not coded in the NIfTI header; pass trSec in seconds.",
-        );
-      }
-      const validated = validateRapidtideOptions({
-        filterBand: parameters.filterBand ?? "lfo",
-        lowerPassHz: parameters.lowerPassHz ?? 0.01,
-        upperPassHz: parameters.upperPassHz ?? 0.15,
-        trSec: resolvedTrSec,
-        lagMinSec: parameters.lagMinSec ?? -15,
-        lagMaxSec: parameters.lagMaxSec ?? 15,
-        passes: parameters.passes ?? 3,
-        corrWeighting: parameters.corrWeighting ?? "phat",
-        peakFitType: parameters.peakFitType ?? "gauss",
-        refineType: parameters.refineType ?? "pca",
-        despecklePasses: parameters.despecklePasses ?? 2,
-        spatialSigmaMm: parameters.spatialSigmaMm ?? -1,
-        doDenoise: parameters.doDenoise ?? true,
-        externalRegressor: runRegressorValues,
-      });
-      return runAnalysis(validated, signal, {
-        boldFile: loaded.file,
-        maskFile: runMaskFile,
+        });
+        signal?.throwIfAborted();
+        const runMaskFile = inputs.mask?.length ? inputs.mask[0] : null;
+        const runRegressorValues = inputs.regressor?.length
+          ? Array.from(parseRegressorText(await inputs.regressor[0].text()))
+          : null;
+        signal?.throwIfAborted();
+        const resolvedTrSec =
+          parameters.trSec !== undefined && parameters.trSec !== null
+            ? parameters.trSec
+            : loaded.meta.trSec;
+        if (!Number.isFinite(Number(resolvedTrSec)) || Number(resolvedTrSec) <= 0) {
+          throw new Error(
+            "Repetition time TR is not coded in the NIfTI header; pass trSec in seconds.",
+          );
+        }
+        const validated = validateRapidtideOptions({
+          filterBand: parameters.filterBand ?? "lfo",
+          lowerPassHz: parameters.lowerPassHz ?? 0.01,
+          upperPassHz: parameters.upperPassHz ?? 0.15,
+          trSec: resolvedTrSec,
+          lagMinSec: parameters.lagMinSec ?? -15,
+          lagMaxSec: parameters.lagMaxSec ?? 15,
+          passes: parameters.passes ?? 3,
+          corrWeighting: parameters.corrWeighting ?? "phat",
+          peakFitType: parameters.peakFitType ?? "gauss",
+          refineType: parameters.refineType ?? "pca",
+          despecklePasses: parameters.despecklePasses ?? 2,
+          spatialSigmaMm: parameters.spatialSigmaMm ?? -1,
+          doDenoise: parameters.doDenoise ?? true,
+          externalRegressor: runRegressorValues,
+        });
+        return runAnalysis(validated, signal, {
+          boldFile: loaded.file,
+          maskFile: runMaskFile,
+        });
       });
     },
   },
