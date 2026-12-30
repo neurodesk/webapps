@@ -753,3 +753,47 @@ test('a declared WASM runtime deduplicates backtick-quoted static URLs from Roll
     `const dyn = \`\${base}/${name}\`; export const wasm = new URL(\`../../_runtime/dcm2niix-jpeg/1.4.20261029/dcm2niix.jpeg.wasm\`, \`\`+import.meta.url).href;`,
   );
 });
+
+test('identical self-contained lazy JS chunks deduplicate to _runtime/chunks while chunks with imports stay local', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runtime-shared-chunks-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const siteDist = join(root, 'dist');
+  await prepareParameterRuntimeFixture(root);
+  await mkdir(join(root, 'runtime-assets'), { recursive: true });
+  await writeFile(join(root, 'runtime-assets/manifest.json'), JSON.stringify({ schema_version: 1, families: [] }));
+
+  const pureChunk = 'export function operationParametersSchema(s) { return s; }\n';
+  const pureHash = createHash('sha256').update(pureChunk).digest('hex');
+  const importingChunk = 'import { helper } from "./helper.js"; export const draw = () => helper();\n';
+  const apps = [
+    { id: 'alpha', path: 'alpha', app_scoped_runtime_families: [] },
+    { id: 'beta', path: 'beta', app_scoped_runtime_families: [] },
+  ];
+
+  for (const [id, mapDep] of [['alpha', 'assets/parameters-BY807QBD.js'], ['beta', './parameters-BY807QBD.js']]) {
+    const assets = join(siteDist, id, 'assets');
+    await mkdir(assets, { recursive: true });
+    await writeFile(join(siteDist, id, 'index.html'), '<html><head></head></html>');
+    await writeFile(join(assets, 'parameters-BY807QBD.js'), pureChunk);
+    await writeFile(join(assets, 'svgcanvas-CtKjg4Co.js'), importingChunk);
+    await writeFile(join(assets, 'index-main.js'), [
+      `const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["${mapDep}"])))=>i.map(i=>d[i]);`,
+      'export const load = () => import("./parameters-BY807QBD.js");',
+      'export const svg = () => import("./svgcanvas-CtKjg4Co.js");',
+    ].join('\n'));
+  }
+
+  await assembleRuntimeAssetStore({ repoRoot: root, siteDist, registry: { apps } });
+
+  assert.equal(await readFile(join(siteDist, `_runtime/chunks/${pureHash}/shared.js`), 'utf8'), pureChunk);
+  for (const [id, expectedDep] of [
+    ['alpha', `../_runtime/chunks/${pureHash}/shared.js`],
+    ['beta', `../../_runtime/chunks/${pureHash}/shared.js`],
+  ]) {
+    await assert.rejects(readFile(join(siteDist, id, 'assets/parameters-BY807QBD.js')), { code: 'ENOENT' });
+    assert.equal(await readFile(join(siteDist, id, 'assets/svgcanvas-CtKjg4Co.js'), 'utf8'), importingChunk);
+    const entry = await readFile(join(siteDist, id, 'assets/index-main.js'), 'utf8');
+    assert.ok(entry.includes(`"${expectedDep}"`), `${id}: ${entry}`);
+    assert.ok(entry.includes(`import("../../_runtime/chunks/${pureHash}/shared.js")`), `${id}: ${entry}`);
+  }
+});
