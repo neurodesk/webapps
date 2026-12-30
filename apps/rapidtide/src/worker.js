@@ -22,7 +22,6 @@ function readHeaderTrSec(header) {
   if (timeCode === 8) return rawTr;
   if (timeCode === 16) return rawTr / 1000;
   if (timeCode === 24) return rawTr / 1e6;
-  if (timeCode === 0 && rawTr <= 30) return rawTr;
   return null;
 }
 

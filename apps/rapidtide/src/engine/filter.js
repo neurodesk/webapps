@@ -107,33 +107,29 @@ export function unpadVec(data, padLeft, padRight = padLeft) {
   return data.subarray(padLeft, data.length - padRight).slice();
 }
 
-/** Low-pass frequency-domain transfer function (trapezoidal or brickwall). */
+/** Low-pass frequency-domain transfer function (Hermitian-symmetric trapezoidal or brickwall). */
 export function getLpTransferFunc(fs, length, upperpass, upperstop = null, type = "trapezoidal") {
   const tf = new Float64Array(length);
-  tf.fill(1.0);
-  if (type === "trapezoidal") {
-    const uStop = upperstop == null ? upperpass * 1.05 : upperstop;
-    const passBin = Math.floor((upperpass / fs) * length);
-    const cutoffBin = Math.floor((uStop / fs) * length);
-    const transitionLength = cutoffBin - passBin;
-    if (transitionLength > 0) {
-      for (let i = 0; i < transitionLength; i += 1) {
-        const frac = i / transitionLength;
-        if (passBin + i < length) tf[passBin + i] = 1.0 - frac;
-        const negIdx = length - cutoffBin + i;
-        if (negIdx >= 0 && negIdx < length) tf[negIdx] = frac;
-      }
+  const uStop = type === "trapezoidal" ? (upperstop == null ? upperpass * 1.05 : upperstop) : upperpass;
+  const half = Math.floor(length / 2);
+  const df = fs / length;
+
+  for (let k = 0; k <= half; k += 1) {
+    const f = k * df;
+    let gain;
+    if (type === "brickwall" || uStop <= upperpass) {
+      gain = f <= upperpass ? 1.0 : 0.0;
+    } else if (f <= upperpass) {
+      gain = 1.0;
+    } else if (f >= uStop) {
+      gain = 0.0;
+    } else {
+      gain = (uStop - f) / (uStop - upperpass);
     }
-    if (cutoffBin > 0) {
-      const end = length - cutoffBin;
-      for (let i = cutoffBin; i < end; i += 1) tf[i] = 0.0;
-    }
-  } else {
-    // brickwall
-    const cutoffBin = Math.floor((upperpass / fs) * length);
-    if (cutoffBin > 0) {
-      const end = length - cutoffBin;
-      for (let i = cutoffBin; i < end; i += 1) tf[i] = 0.0;
+    tf[k] = gain;
+    if (k > 0) {
+      const mirror = length - k;
+      if (mirror !== k) tf[mirror] = gain;
     }
   }
   return tf;
@@ -221,6 +217,25 @@ export class NoncausalFilter {
     if (plan.lowerpass > 0 && plan.upperpass > 0 && plan.lowerpass >= plan.upperpass) {
       throw new Error(
         `Filter band "${this.filtertype}" collapses to an empty passband [${plan.lowerpass.toFixed(4)}, ${plan.upperpass.toFixed(4)}] Hz for this scan.`,
+      );
+    }
+
+    // Verify discrete frequency-bin support at both native resolution and padded FFT resolution
+    const nativeDf = nativeFs / nativeLen;
+    const nativeHalf = Math.floor(nativeLen / 2);
+    let nativeBinsInBand = 0;
+    for (let k = 1; k <= nativeHalf; k += 1) {
+      const f = k * nativeDf;
+      if (f >= plan.lowerstop && f <= plan.upperstop) nativeBinsInBand += 1;
+    }
+    const paddedHalf = Math.floor(plan.fftLen / 2);
+    let activePaddedBins = 0;
+    for (let k = 1; k <= paddedHalf; k += 1) {
+      if (plan.tf[k] >= 0.5) activePaddedBins += 1;
+    }
+    if (nativeBinsInBand < 1 || activePaddedBins < 2) {
+      throw new Error(
+        `Filter band "${this.filtertype}" [${plan.lowerpass.toFixed(4)}, ${plan.upperpass.toFixed(4)}] Hz has insufficient discrete frequency-bin support for ${nativeLen} volumes at TR ${(1 / nativeFs).toFixed(2)} s.`,
       );
     }
     return {

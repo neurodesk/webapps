@@ -266,30 +266,49 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     }
   }
 
-  const initFilteredRaw = prefilter.apply(fmriFreq, initialRawReg);
-  let initMin = Infinity;
-  let initMax = -Infinity;
+  // Measure raw probe scale before filtering/detrending so pure polynomial trends
+  // (e.g. monotonic timestamp columns) cannot be amplified from ~1e-15 rounding noise.
+  let rawMin = Infinity;
+  let rawMax = -Infinity;
   for (let t = 0; t < nt; t += 1) {
-    const v = initFilteredRaw[t];
+    const v = initialRawReg[t];
+    if (v < rawMin) rawMin = v;
+    if (v > rawMax) rawMax = v;
+  }
+  const rawRange = rawMax - rawMin;
+
+  const initFilteredRaw = prefilter.apply(fmriFreq, initialRawReg);
+  const initPostDetrend =
+    opts.detrendOrder > 0 ? detrend(initFilteredRaw, opts.detrendOrder, true) : Float64Array.from(initFilteredRaw);
+
+  let detMin = Infinity;
+  let detMax = -Infinity;
+  let detSqSum = 0;
+  for (let t = 0; t < nt; t += 1) {
+    const v = initPostDetrend[t];
     if (!Number.isFinite(v)) {
       throw new Error("Initial probe regressor became non-finite after temporal filtering.");
     }
-    if (v < initMin) initMin = v;
-    if (v > initMax) initMax = v;
+    if (v < detMin) detMin = v;
+    if (v > detMax) detMax = v;
+    detSqSum += v * v;
   }
-  if (initMax - initMin < 1e-12) {
-    throw new Error("Initial probe regressor has zero variance inside the selected filter band.");
+  const detRange = detMax - detMin;
+  const detRms = Math.sqrt(detSqSum / nt);
+  if (detRange < 1e-7 * Math.max(1, rawRange) || detRms < 1e-8 * Math.max(1, rawRange)) {
+    throw new Error(
+      "Initial probe regressor has negligible variance after filtering and detrending (check for a linear trend or out-of-band signal).",
+    );
   }
 
   const initFiltered = stdNormalize(initFilteredRaw);
-  let resampNonOsRef =
-    opts.detrendOrder > 0 ? detrend(initFiltered, opts.detrendOrder, true) : Float64Array.from(initFiltered);
+  let resampNonOsRef = stdNormalize(initPostDetrend);
   let resampOsRef =
     oversampFactor > 1 ? doResample(initialX, resampNonOsRef, osX) : Float64Array.from(resampNonOsRef);
   if (opts.detrendOrder > 0) {
     resampOsRef = detrend(resampOsRef, opts.detrendOrder, true);
   }
-  let previousNormReg = Float64Array.from(initFiltered);
+  let previousNormReg = Float64Array.from(resampNonOsRef);
 
   // Full correlation lag axis and trimmed window [lagMin, lagMax]
   const fullCorrLen = 2 * osLen - 1;
@@ -491,12 +510,13 @@ export function runRapidtide(boldData, dims, pixDims, userOptions = {}, onProgre
     }
   }
 
-  // Step 6: Optional GLM lag-shifted physiological denoising using the exact final-pass probe
+  // Step 6: Optional GLM lag-shifted physiological denoising using the exact final-pass probe.
+  // Pass original boldData so excluded/unfitted voxels preserve their original samples verbatim.
   let denoiseResult = null;
   if (opts.doDenoise) {
     report(0.86, "Running GLM lag-shifted sLFO physiological denoising…");
     denoiseResult = regressOutSLFO({
-      boldData: finiteBold,
+      boldData,
       dims,
       validVoxels,
       initialX,

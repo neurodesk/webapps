@@ -21,6 +21,9 @@
     "description": "Motion-corrected 3T Siemens echo-2 BOLD fMRI (51 × 68 × 46 × 100, 2.8 mm, TR 2.0 s, CC0-1.0, Chris Rorden) with longer time series for higher frequency resolution in the 0.01–0.15 Hz LFO band.",
     "expectedResult": "Full-brain hemodynamic lag map (maxtime), correlation strength (maxcorr), peak width (maxwidth), GLM R² map, cleaned 4D BOLD, and multi-pass sLFO diagnostics.",
     "license": "CC0-1.0",
+    "parameters": {
+      "trSec": 2
+    },
     "files": [
       {
         "role": "image",

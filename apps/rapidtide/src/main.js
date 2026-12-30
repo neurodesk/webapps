@@ -307,7 +307,6 @@ function readHeaderTrSec(header) {
   if (timeCode === 8) return rawTr;
   if (timeCode === 16) return rawTr / 1000;
   if (timeCode === 24) return rawTr / 1e6;
-  if (timeCode === 0 && rawTr <= 30) return rawTr;
   return null;
 }
 
@@ -333,7 +332,10 @@ function setUiBusy(busy) {
   $("runButton").disabled = busy || !boldFile;
 }
 
-async function loadBoldFiles(filesPromise, signal) {
+async function loadBoldFiles(filesPromise, signal, { fallbackTrSec = null } = {}) {
+  if (runningAbort || runningWorker) {
+    throw new Error("Rapidtide is already running; wait or cancel before loading another dataset.");
+  }
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.throwIfAborted();
@@ -386,10 +388,20 @@ async function loadBoldFiles(filesPromise, signal) {
     boldMeta = meta;
     clearOutputs();
     clearFieldError($("trSec"));
-    $("trSec").value = meta.trSec && Number.isFinite(meta.trSec) ? String(Number(meta.trSec.toFixed(4))) : "";
+    const displayTr =
+      meta.trSec && Number.isFinite(meta.trSec)
+        ? meta.trSec
+        : Number.isFinite(Number(fallbackTrSec)) && Number(fallbackTrSec) > 0
+          ? Number(fallbackTrSec)
+          : null;
+    $("trSec").value = displayTr ? String(Number(displayTr.toFixed(4))) : "";
 
     const [nx, ny, nz, nt] = meta.dims;
-    const trLabel = meta.trSec ? `TR ${meta.trSec.toFixed(2)} s` : "TR uncoded — enter TR";
+    const trLabel = meta.trSec
+      ? `TR ${meta.trSec.toFixed(2)} s`
+      : displayTr
+        ? `TR ${displayTr.toFixed(2)} s (example)`
+        : "TR uncoded — enter TR";
     $("fileInfo").hidden = false;
     $("fileInfo").textContent = `${boldFile.name} · ${nx}×${ny}×${nz}×${nt} (${trLabel})`;
     $("dropZone").classList.add("has-files");
@@ -486,10 +498,14 @@ $("clearRegressor").addEventListener("click", () => {
 const exampleControl = createExampleSelector({
   examples,
   onStatus: status,
-  onLoad: async (_example, { fetchFiles, assertCurrent, signal }) => {
+  onLoad: async (example, { fetchFiles, assertCurrent, signal }) => {
     const files = await fetchFiles();
     assertCurrent();
-    await enqueueLoad(() => loadBoldFiles(Promise.resolve(files), signal));
+    await enqueueLoad(() =>
+      loadBoldFiles(Promise.resolve(files), signal, {
+        fallbackTrSec: example?.parameters?.trSec ?? null,
+      }),
+    );
     assertCurrent();
   },
 });
@@ -825,8 +841,13 @@ registerAppAutomation({
   convertDicom: runDcm2niix,
   operations: {
     analyze: async ({ inputs, inputDetails, parameters = {}, signal }) => {
+      if (runningAbort || runningWorker) {
+        throw new Error("Rapidtide is already running.");
+      }
       const loaded = await enqueueLoad(() =>
-        loadBoldFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal),
+        loadBoldFiles(Promise.resolve(imageFiles(inputs, inputDetails)), signal, {
+          fallbackTrSec: parameters.trSec ?? null,
+        }),
       );
       const runMaskFile = inputs.mask?.length ? inputs.mask[0] : null;
       const runRegressorValues = inputs.regressor?.length

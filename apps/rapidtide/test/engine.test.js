@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fft, fastCorrelate, PreparedCorrelator } from "../src/engine/fft.js";
-import { NoncausalFilter, corrNormalize, detrend, stdNormalize } from "../src/engine/filter.js";
+import { NoncausalFilter, corrNormalize, detrend, getLpTransferFunc, stdNormalize } from "../src/engine/filter.js";
 import { doResample, FastResampler, timeShift } from "../src/engine/resample.js";
 import { fitSimilarityPeak } from "../src/engine/fit.js";
 import { computeLagHistogram, refineProbeRegressor } from "../src/engine/refine.js";
@@ -323,7 +323,7 @@ test("Pipeline validates filter bands, external regressors, lag bounds, and isol
     }
   }
 
-  // Unrepresentable filter bands must throw
+  // Unrepresentable or under-supported discrete filter bands must throw
   assert.throws(
     () => runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], { trSec: 3.0, filterBand: "resp", userMask: mask }),
     /Nyquist|empty passband/i,
@@ -336,8 +336,26 @@ test("Pipeline validates filter bands, external regressors, lag bounds, and isol
     () => runRapidtide(bold.subarray(0, nVox * 16), [nx, ny, nz, 16], [3, 3, 3], { trSec: 0.5, filterBand: "lfo", userMask: mask }),
     /minimum resolvable/i,
   );
+  assert.throws(
+    () =>
+      runRapidtide(bold.subarray(0, nVox * 24), [nx, ny, nz, 24], [3, 3, 3], {
+        trSec: 1.0,
+        filterBand: "arb",
+        lowerPassHz: 0.085,
+        upperPassHz: 0.09,
+        userMask: mask,
+      }),
+    /insufficient discrete frequency-bin support/i,
+  );
+  // Low-pass transfer function must be strictly Hermitian-symmetric for both even and odd lengths
+  for (const len of [64, 65]) {
+    const lp = getLpTransferFunc(1.0, len, 0.15, 0.2, "trapezoidal");
+    for (let k = 1; k < Math.floor(len / 2); k += 1) {
+      assert.equal(lp[k], lp[len - k], `Asymmetric transfer function at k=${k}, len=${len}`);
+    }
+  }
 
-  // External regressor length mismatch & constant regressor must throw (never silently fall back)
+  // External regressor length mismatch, constant, and pure linear trend (detrended ~0) must throw
   assert.throws(
     () => runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], { trSec: 2.0, userMask: mask, externalRegressor: new Float64Array(nt - 4) }),
     /samples, but the 4D BOLD/i,
@@ -345,6 +363,16 @@ test("Pipeline validates filter bands, external regressors, lag bounds, and isol
   assert.throws(
     () => runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], { trSec: 2.0, userMask: mask, externalRegressor: new Float64Array(nt).fill(5) }),
     /constant/i,
+  );
+  assert.throws(
+    () =>
+      runRapidtide(bold, [nx, ny, nz, nt], [3, 3, 3], {
+        trSec: 2.0,
+        filterBand: "None",
+        userMask: mask,
+        externalRegressor: Float64Array.from({ length: nt }, (_, t) => t * 2.0),
+      }),
+    /negligible variance after filtering and detrending/i,
   );
 
   // Tight lag bounds (±1.0 s at TR=2 s, oversamp 0.5 s) must be strictly respected even with despeckling
@@ -364,9 +392,10 @@ test("Pipeline validates filter bands, external regressors, lag bounds, and isol
     }
   }
 
-  // A single NaN sample in one voxel must not contaminate the global probe or neighbors
+  // A single NaN sample in one voxel must not contaminate neighbors AND must preserve its other finite samples in denoisedBold
   const withNan = Float32Array.from(bold);
   const nanVox = 1 * nx * ny + 1 * nx + 1;
+  const origSampleAtT0 = withNan[0 * nVox + nanVox];
   withNan[5 * nVox + nanVox] = Number.NaN;
   const nanRes = runRapidtide(withNan, [nx, ny, nz, nt], [3, 3, 3], {
     trSec: 2.0,
@@ -374,10 +403,12 @@ test("Pipeline validates filter bands, external regressors, lag bounds, and isol
     despecklePasses: 0,
     corrWeighting: "None",
     spatialSigmaMm: 1.5,
-    doDenoise: false,
+    doDenoise: true,
   });
   assert.equal(nanRes.maps.fitMask[nanVox], 0, "NaN voxel must be excluded");
   assert.ok(nanRes.summary.fittedVoxels >= 20, `Remaining valid voxels should still fit (got ${nanRes.summary.fittedVoxels})`);
+  assert.equal(nanRes.denoisedBold[0 * nVox + nanVox], origSampleAtT0, "Excluded NaN voxel must preserve original finite samples");
+  assert.ok(Number.isNaN(nanRes.denoisedBold[5 * nVox + nanVox]), "Excluded NaN voxel preserves its original NaN sample");
 });
 
 test("Odd-length timeShift, bipolar refinement, edge-bin histogram, and odd-length spectrum are exact", () => {
