@@ -2807,42 +2807,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "1.8.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-linux-x64.tar.gz",
-          "sha256": "4aceb61e4c6fe78b9e8014140b164776f21de0476b631af3f8215b99c9099ce3",
-          "bytes": 55438195,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-linux-x64.tar.gz.validation.txt",
+          "version": "1.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-linux-x64.tar.gz",
+          "sha256": "cf6fc8323932b01fccd7dec53cefc870bb7c2c7c3a185f79c435e7d8050ee46c",
+          "bytes": 55439711,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf browserqc-1.8.20261225-linux-x64.tar.gz\n./browserqc-1.8.20261225-linux-x64/browserqc T1w.nii.gz results",
+          "command": "tar -xzf browserqc-1.8.20261230-linux-x64.tar.gz\n./browserqc-1.8.20261230-linux-x64/browserqc T1w.nii.gz results",
           "scanner": {
             "displayName": "BrowserQC",
-            "descriptorSha256": "ca01c4634fd2bf0360e252dc6761d0403571c21ac8c809bc45d8042145e017db"
+            "descriptorSha256": "261243c36f5d01367912c2632e97c9da9e505981add8178ae11e685f546d2a7f"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "1.8.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-macos-arm64.pkg",
-          "sha256": "967fb293018f5a3f0520e53e570ffdd176819d2812572f76b693aa28c63413bd",
-          "bytes": 48936494,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-macos-arm64.pkg.validation.txt",
+          "version": "1.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-macos-arm64.pkg",
+          "sha256": "fdf85b9afe33d8836ad1ed4b376f7b070c77453a52cd11b9c9afbf0ed94bf224",
+          "bytes": 48936750,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg browserqc-1.8.20261225-macos-arm64.pkg -target /\nbrowserqc self-check\nbrowserqc T1w.nii.gz results"
+          "command": "sudo installer -pkg browserqc-1.8.20261230-macos-arm64.pkg -target /\nbrowserqc self-check\nbrowserqc T1w.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "1.8.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-windows-x64.zip",
-          "sha256": "d23596348ff58c05058290b7c7b56bb35197cf93a4db021eb37767a903950d53",
-          "bytes": 45178726,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261225/browserqc-1.8.20261225-windows-x64.zip.validation.txt",
+          "version": "1.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-windows-x64.zip",
+          "sha256": "003b59649adb8ea45f7758136f0239ba08bc01ad91cd94343f0551fa87574a70",
+          "bytes": 45182006,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/browserqc-v1.8.20261230/browserqc-1.8.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\browserqc-1.8.20261225-windows-x64.zip -DestinationPath .\n.\\browserqc-1.8.20261225-windows-x64\\browserqc.exe T1w.nii.gz results",
+          "command": "Expand-Archive -Path .\\browserqc-1.8.20261230-windows-x64.zip -DestinationPath .\n.\\browserqc-1.8.20261230-windows-x64\\browserqc.exe T1w.nii.gz results",
           "scanner": {
             "displayName": "BrowserQC",
-            "descriptorSha256": "b58751f489cfcb38be4b40e4de1ae1982639fd4eeddea08ee3c8c73754f53153"
+            "descriptorSha256": "04a48aea67134585e6cd8ec51bf643d072bb0d852a9ba138840f6f9e13de4170"
           }
         }
       ],
@@ -3322,42 +3322,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-linux-x64.tar.gz",
-          "sha256": "9daf4240717928819f746280edc7be938a29c3fd460d73824fe1acf5b331495f",
-          "bytes": 46596484,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261230/ants-0.7.20261230-linux-x64.tar.gz",
+          "sha256": "59ece2ef2947c9b7dc0efaddea03e8a4575307c6aa63956795e37628afc443c2",
+          "bytes": 51118479,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261230/ants-0.7.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf ants-0.7.20261219-linux-x64.tar.gz\n./ants-0.7.20261219-linux-x64/ants moving.nii.gz fixed.nii.gz results",
+          "command": "tar -xzf ants-0.7.20261230-linux-x64.tar.gz\n./ants-0.7.20261230-linux-x64/ants moving.nii.gz fixed.nii.gz results",
           "scanner": {
             "displayName": "ANTs SyN",
-            "descriptorSha256": "62e630e118c34061e086195aa0065afb0c159b27e454eee9ff1a27beb77f4120"
+            "descriptorSha256": "242df745687911bca6dcde5844a2276f972be73a64c923d8fb14a229d6052b8d"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-macos-arm64.pkg",
-          "sha256": "588d8d20ab53c537e2bdc245faac00bd4b5ee1a21fccc1279fe98a62c2524abb",
-          "bytes": 40049241,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261230/ants-0.7.20261230-macos-arm64.pkg",
+          "sha256": "cfea6c83001f3e2084339d2d113e086615d39d416c0c09bcd876d6e2d185bb2b",
+          "bytes": 44827748,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261230/ants-0.7.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg ants-0.7.20261219-macos-arm64.pkg -target /\nants self-check\nants moving.nii.gz fixed.nii.gz results"
+          "command": "sudo installer -pkg ants-0.7.20261230-macos-arm64.pkg -target /\nants self-check\nants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-windows-x64.zip",
-          "sha256": "cf83ed30d500e4066ed159deddc750b76caa1cb2ebe8e5b40ec3c84cb4396052",
-          "bytes": 36271273,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261219/ants-0.7.20261219-windows-x64.zip.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261230/ants-0.7.20261230-windows-x64.zip",
+          "sha256": "0cf13b19e7ca31c0289980d76ba109fe7eb79469e5327d6f815bb64c8ba29fd4",
+          "bytes": 41903065,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ants-v0.7.20261230/ants-0.7.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\ants-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\ants-0.7.20261219-windows-x64\\ants.exe moving.nii.gz fixed.nii.gz results",
+          "command": "Expand-Archive -Path .\\ants-0.7.20261230-windows-x64.zip -DestinationPath .\n.\\ants-0.7.20261230-windows-x64\\ants.exe moving.nii.gz fixed.nii.gz results",
           "scanner": {
             "displayName": "ANTs SyN",
-            "descriptorSha256": "f51bb7c1bfbcc3f71cd1270e339a9e456737d10e96154fb878bb9d150a4acd1f"
+            "descriptorSha256": "927a9af3b846fdc3340acaedb7069776110c632d756a4a2fed0df7449b772c41"
           }
         }
       ],
@@ -3398,42 +3398,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-linux-x64.tar.gz",
-          "sha256": "d6cfe7b60cd6cb8a8dc19683561151657b0fdff035489046e540bbdb856d343a",
-          "bytes": 59332112,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261230/brain2print-0.7.20261230-linux-x64.tar.gz",
+          "sha256": "16d69441e5d27db09650d5ed7e66971c4518315e5e4c8988b52e19542ad0f101",
+          "bytes": 59351795,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261230/brain2print-0.7.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brain2print-0.7.20261219-linux-x64.tar.gz\n./brain2print-0.7.20261219-linux-x64/brain2print t1.nii.gz results",
+          "command": "tar -xzf brain2print-0.7.20261230-linux-x64.tar.gz\n./brain2print-0.7.20261230-linux-x64/brain2print t1.nii.gz results",
           "scanner": {
             "displayName": "Brain2Print",
-            "descriptorSha256": "013f7ebe2b91be3d4aa30b9b975a9146b8c5e6b4eb67b0bcd2789993f5d4c314"
+            "descriptorSha256": "9cae946704872cb623b032085c7c5270a20a29f2450f769b431291d2f663dbdf"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-macos-arm64.pkg",
-          "sha256": "aa2e01005f956395746ead8a748726870294b18ac0e777764cdc12fa8db877bb",
-          "bytes": 53089203,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261230/brain2print-0.7.20261230-macos-arm64.pkg",
+          "sha256": "ae2f7bc1ed556195ad7739467c1b09cecb9c1aaa678bdfbe2c9de14539122e15",
+          "bytes": 53119859,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261230/brain2print-0.7.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brain2print-0.7.20261219-macos-arm64.pkg -target /\nbrain2print self-check\nbrain2print t1.nii.gz results"
+          "command": "sudo installer -pkg brain2print-0.7.20261230-macos-arm64.pkg -target /\nbrain2print self-check\nbrain2print t1.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-windows-x64.zip",
-          "sha256": "c544e522dd9e144e9e8814d848429306d1b09297050e4617561d003d37909b71",
-          "bytes": 50210873,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261219/brain2print-0.7.20261219-windows-x64.zip.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261230/brain2print-0.7.20261230-windows-x64.zip",
+          "sha256": "d0b9d1de3625dd577478a401f0486c53f4b9efb6a38314118140b0fdc064faa2",
+          "bytes": 50237805,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain2print-v0.7.20261230/brain2print-0.7.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brain2print-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain2print-0.7.20261219-windows-x64\\brain2print.exe t1.nii.gz results",
+          "command": "Expand-Archive -Path .\\brain2print-0.7.20261230-windows-x64.zip -DestinationPath .\n.\\brain2print-0.7.20261230-windows-x64\\brain2print.exe t1.nii.gz results",
           "scanner": {
             "displayName": "Brain2Print",
-            "descriptorSha256": "9c29b3caf9e75c0332fd23e929ca2533c8992bb5ac51ecd3eb5fcb9fa9f74d4b"
+            "descriptorSha256": "b77afbfd6ffc93d31989c972a5edde4f912942e490b73317cbc4b67f04758075"
           }
         }
       ],
@@ -3604,42 +3604,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-linux-x64.tar.gz",
-          "sha256": "bf327d7d7a7e07fdc2a2ac4cd3df07a6e060bf9cc52f6944c2233ad9955508e9",
-          "bytes": 91304569,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-linux-x64.tar.gz",
+          "sha256": "661eee1aaa3fdde9107ccfdd1e74389c7359149d0ae3eab98760810f9ace3cd4",
+          "bytes": 91304796,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brain-extraction-0.7.20261219-linux-x64.tar.gz\n./brain-extraction-0.7.20261219-linux-x64/brain-extraction head.nii.gz results",
+          "command": "tar -xzf brain-extraction-0.7.20261230-linux-x64.tar.gz\n./brain-extraction-0.7.20261230-linux-x64/brain-extraction head.nii.gz results",
           "scanner": {
             "displayName": "BrainExtraction",
-            "descriptorSha256": "60ad5bc5cc66a3678a904d8f40a23cf9e01586fc50d9e14f353ec0c8a8f31d1d"
+            "descriptorSha256": "d617c02ed76970653566845be1b1a181f8b6fbcbc4d5d272c90acaa2e16b6972"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-macos-arm64.pkg",
-          "sha256": "6834c44a895e5f3a985af4a22e80bb7761427e1ca986808632ee675b9e5667a5",
-          "bytes": 92730416,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-macos-arm64.pkg",
+          "sha256": "2b5e47061d60ff7aff3699281795bf46890fdcd53654cb831ac73dd0fda6449f",
+          "bytes": 92730968,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brain-extraction-0.7.20261219-macos-arm64.pkg -target /\nbrain-extraction self-check\nbrain-extraction head.nii.gz results"
+          "command": "sudo installer -pkg brain-extraction-0.7.20261230-macos-arm64.pkg -target /\nbrain-extraction self-check\nbrain-extraction head.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-windows-x64.zip",
-          "sha256": "82157e93af0b9f5b156a2882f5a93bf8934347a33326ef1045fedfc59e0d429e",
-          "bytes": 92623944,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261219/brain-extraction-0.7.20261219-windows-x64.zip.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-windows-x64.zip",
+          "sha256": "f7d2d7a1dda4437259df5979177f0cdd52d5903b6cb6f4cc55467b0a96e16fe0",
+          "bytes": 92622554,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brain-extraction-v0.7.20261230/brain-extraction-0.7.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brain-extraction-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.7.20261219-windows-x64\\brain-extraction.exe head.nii.gz results",
+          "command": "Expand-Archive -Path .\\brain-extraction-0.7.20261230-windows-x64.zip -DestinationPath .\n.\\brain-extraction-0.7.20261230-windows-x64\\brain-extraction.exe head.nii.gz results",
           "scanner": {
             "displayName": "BrainExtraction",
-            "descriptorSha256": "b71d6354dee59d9920b8fddbd3890cc880b63567fe2dbaa44f1766a973833f66"
+            "descriptorSha256": "c2905ec362f67fc20b44aaea7b47326f39120418da35a137aa4a93164cdb0f66"
           }
         }
       ],
@@ -4643,42 +4643,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "2bc851212da9f102cff062d4391d83195e7c2d459b79711c8b5fe7e15adfb739",
-          "bytes": 284498426,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "8fa6d32ec0e7baafe19241d6b4bb88e7381399690d64f03291c9798ea92600d8",
+          "bytes": 284527061,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainqcnet-0.1.20261124-linux-x64.tar.gz\n./brainqcnet-0.1.20261124-linux-x64/brainqcnet t1w.nii.gz results --method percentage --areas 3",
+          "command": "tar -xzf brainqcnet-0.2.20261230-linux-x64.tar.gz\n./brainqcnet-0.2.20261230-linux-x64/brainqcnet t1w.nii.gz results --method percentage --areas 3",
           "scanner": {
             "displayName": "BrainQCNet",
-            "descriptorSha256": "2c8ac719fe0e6b512f0afa3d4723ec28fb5bc58d37df95821634466b41e180af"
+            "descriptorSha256": "308fb095c53fbdbc57a57eb77168f32e5503de80267c4486bed10beba4a87ef3"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-macos-arm64.pkg",
-          "sha256": "9766da205c63daef71c045c79a227f5f9100d246aac893cf142ef23db8763b46",
-          "bytes": 286132239,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-macos-arm64.pkg",
+          "sha256": "cebb49691ff82391fe2dbd726e892f2e2b91654d43cc33ed19142c38b6670cc9",
+          "bytes": 286162435,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brainqcnet-0.1.20261124-macos-arm64.pkg -target /\nbrainqcnet self-check\nbrainqcnet t1w.nii.gz results --method percentage --areas 3"
+          "command": "sudo installer -pkg brainqcnet-0.2.20261230-macos-arm64.pkg -target /\nbrainqcnet self-check\nbrainqcnet t1w.nii.gz results --method percentage --areas 3"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-windows-x64.zip",
-          "sha256": "ea611297d0f8325f6f79251026b5ca6bd5888d7190fc1d2dd2c99148971a2412",
-          "bytes": 286862909,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-windows-x64.zip.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-windows-x64.zip",
+          "sha256": "1ab99dc2cbd5fcd3cd355c0fc2440ebeb7b6f4486e377935abe366f9d6802b38",
+          "bytes": 286889386,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainqcnet-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\brainqcnet-0.1.20261124-windows-x64\\brainqcnet.exe t1w.nii.gz results --method percentage --areas 3",
+          "command": "Expand-Archive -Path .\\brainqcnet-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\brainqcnet-0.2.20261230-windows-x64\\brainqcnet.exe t1w.nii.gz results --method percentage --areas 3",
           "scanner": {
             "displayName": "BrainQCNet",
-            "descriptorSha256": "2bf2995a131d282f1b0ce5556e9ee09ed8a0c248ea1ad6b9d67a3f94ce16a71c"
+            "descriptorSha256": "13f64f7f258012c41623b6daa836d14e37f3f559269cbd4428eccfdbd62fc099"
           }
         }
       ],
@@ -4819,42 +4819,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-linux-x64.tar.gz",
-          "sha256": "d6ac0c34834773ea93623e6e4e5f299204f9c9524f90efdb1d1066e6b82f2831",
-          "bytes": 58952135,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261230/brainchop-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "8ef7becc3bb0c914279f41ec31899d1d3880ea2f0ac4a5c13b904d25ac830762",
+          "bytes": 58952948,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261230/brainchop-0.2.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainchop-0.2.20261229-linux-x64.tar.gz\n./brainchop-0.2.20261229-linux-x64/brainchop t1.nii.gz results",
+          "command": "tar -xzf brainchop-0.2.20261230-linux-x64.tar.gz\n./brainchop-0.2.20261230-linux-x64/brainchop t1.nii.gz results",
           "scanner": {
             "displayName": "Brainchop",
-            "descriptorSha256": "4be1f6c642b5ca97077d9b5ec04701bd3a36ef101f096bf39c64d39ad5f72d09"
+            "descriptorSha256": "185cf58bf0856747033f41f68f81ce022b896fa91719eb893b29f1b38bbd41bf"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-macos-arm64.pkg",
-          "sha256": "1bad201b3a86b69bf2075d2d753fccd88b37a44729643ff65ebe1f1b010e6444",
-          "bytes": 52708046,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261230/brainchop-0.2.20261230-macos-arm64.pkg",
+          "sha256": "3c1e6122055f25b338c52139e4c19f2c6078cb815bbf8b12670624944085eafa",
+          "bytes": 52709671,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261230/brainchop-0.2.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brainchop-0.2.20261229-macos-arm64.pkg -target /\nbrainchop self-check\nbrainchop t1.nii.gz results"
+          "command": "sudo installer -pkg brainchop-0.2.20261230-macos-arm64.pkg -target /\nbrainchop self-check\nbrainchop t1.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-windows-x64.zip",
-          "sha256": "fa24223ab4cea8dd802f0bebaa8f9c2ceaff48640838a743877e3f2fcaa07721",
-          "bytes": 49809619,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261229/brainchop-0.2.20261229-windows-x64.zip.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261230/brainchop-0.2.20261230-windows-x64.zip",
+          "sha256": "e1ef921aaaac887550016fc36ff536677cb18c7a8c4973e9f2fa1cdb715dec85",
+          "bytes": 49810642,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchop-v0.2.20261230/brainchop-0.2.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainchop-0.2.20261229-windows-x64.zip -DestinationPath .\n.\\brainchop-0.2.20261229-windows-x64\\brainchop.exe t1.nii.gz results",
+          "command": "Expand-Archive -Path .\\brainchop-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\brainchop-0.2.20261230-windows-x64\\brainchop.exe t1.nii.gz results",
           "scanner": {
             "displayName": "Brainchop",
-            "descriptorSha256": "d04e7a1870e080c893820840f0b78457ace1a8978a35f132f6a10c5353594c18"
+            "descriptorSha256": "f788be32eed3dec5f4798a468f7134c1641c338d4a18bcdd7dfa4b55ee2e3c7d"
           }
         }
       ],
@@ -5648,42 +5648,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-linux-x64.tar.gz",
-          "sha256": "00cc3cd572ac0ebb78157cbc1ab4f3fb8d60505b98e9e4fee688082cd29919f9",
-          "bytes": 48195200,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-linux-x64.tar.gz",
+          "sha256": "0cf6e014486006711c5ad914294b8db2fb31ecf153fd4555908fe5aa0189af52",
+          "bytes": 48213359,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainchomp-0.3.20261219-linux-x64.tar.gz\n./brainchomp-0.3.20261219-linux-x64/brainchomp rodent.nii.gz results",
+          "command": "tar -xzf brainchomp-0.3.20261230-linux-x64.tar.gz\n./brainchomp-0.3.20261230-linux-x64/brainchomp rodent.nii.gz results",
           "scanner": {
             "displayName": "Brainchomp",
-            "descriptorSha256": "0fba232a72534c3e1432bb71dedf9b2530bcf3455f81a35737ea8f92d5560f85"
+            "descriptorSha256": "ea698e95d4dec5f15514199c228825e06f65c913c2437e2a66e5f3a619b7f030"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-macos-arm64.pkg",
-          "sha256": "48153ff0fe4a3eef9be258387487765b59e7a9d1d29b7c4e294f4cc91b2499cd",
-          "bytes": 41886181,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-macos-arm64.pkg",
+          "sha256": "3bb9d85a60da5de434c233beb723e0b00fcb5da5ddd1dbb3db5d30736ad792d8",
+          "bytes": 41912077,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brainchomp-0.3.20261219-macos-arm64.pkg -target /\nbrainchomp self-check\nbrainchomp rodent.nii.gz results"
+          "command": "sudo installer -pkg brainchomp-0.3.20261230-macos-arm64.pkg -target /\nbrainchomp self-check\nbrainchomp rodent.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-windows-x64.zip",
-          "sha256": "dbee75ba82ac6beb889e022b8814533ec516f388a36c15a8404e3ae36c9e1e68",
-          "bytes": 38982499,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-windows-x64.zip.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-windows-x64.zip",
+          "sha256": "01f9fa6cbb3b6614032f792a44bf66d5e178659e52339199284c82f210b0c641",
+          "bytes": 39009623,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainchomp-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.3.20261219-windows-x64\\brainchomp.exe rodent.nii.gz results",
+          "command": "Expand-Archive -Path .\\brainchomp-0.3.20261230-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.3.20261230-windows-x64\\brainchomp.exe rodent.nii.gz results",
           "scanner": {
             "displayName": "Brainchomp",
-            "descriptorSha256": "054297b9303c9783bf3c685391dca2714ab4c3e4abd23f75c1813941b81b1207"
+            "descriptorSha256": "1e00ee42fa4e5ff279ef128499eac61a09d7abcde26360f59ce93288cbf99307"
           }
         }
       ],
@@ -6040,42 +6040,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-linux-x64.tar.gz",
-          "sha256": "ae6d95fdfa181f55976f4837eddf986492b8ccc79a6a0710b83fae5eb678a3ff",
-          "bytes": 106225761,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "4ada9d3aa4af6e09e9c835cf1cc3c033af340120d1bfd6b401f93fe940f8fdcc",
+          "bytes": 106241970,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf aurora-0.2.20261226-linux-x64.tar.gz\n./aurora-0.2.20261226-linux-x64/aurora t1c.nii.gz results --offline",
+          "command": "tar -xzf aurora-0.2.20261230-linux-x64.tar.gz\n./aurora-0.2.20261230-linux-x64/aurora t1c.nii.gz results --offline",
           "scanner": {
             "displayName": "AURORA Metastases",
-            "descriptorSha256": "91138b1f3f9e73060f4f6923e31b58458fa4059c0385beddee609a7c4b8130bd"
+            "descriptorSha256": "bc2a625e0b424784b46c5d72ae443a0f72dd17ebb2df5e95023677ffb3039917"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-macos-arm64.pkg",
-          "sha256": "a6df6fd91821a43870a34c7be7d9eaf89ea4e88e4e518da6f823d8a313263fdc",
-          "bytes": 107914820,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-macos-arm64.pkg",
+          "sha256": "92fd515b01528744a6fd23a8352571db883d93e4508657646519d11a6d461d97",
+          "bytes": 107926883,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg aurora-0.2.20261226-macos-arm64.pkg -target /\naurora self-check\naurora t1c.nii.gz results --offline"
+          "command": "sudo installer -pkg aurora-0.2.20261230-macos-arm64.pkg -target /\naurora self-check\naurora t1c.nii.gz results --offline"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-windows-x64.zip",
-          "sha256": "74a2eae8f3981450b11ecba91acca74e42b2f9a4713da1b0d438d0c6c4e9e14a",
-          "bytes": 108679977,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-windows-x64.zip.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-windows-x64.zip",
+          "sha256": "b230bb0ade9acc855a5813a59f6a6017312ebabf386b60c7885d3fa817214c43",
+          "bytes": 108691623,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\aurora-0.2.20261226-windows-x64.zip -DestinationPath .\n.\\aurora-0.2.20261226-windows-x64\\aurora.exe t1c.nii.gz results --offline",
+          "command": "Expand-Archive -Path .\\aurora-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\aurora-0.2.20261230-windows-x64\\aurora.exe t1c.nii.gz results --offline",
           "scanner": {
             "displayName": "AURORA Metastases",
-            "descriptorSha256": "cc01dcea10b4dc101530a603a4709c68ef4fdf7457cdc86f5729fec7f62768a2"
+            "descriptorSha256": "1c35c931830f28072b8ac832622350c665c4c750b1bfc9b7d56a948643514314"
           }
         }
       ],
