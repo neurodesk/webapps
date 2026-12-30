@@ -4150,42 +4150,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.8.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-linux-x64.tar.gz",
-          "sha256": "b2a251fdb8a4b0c1418f1fbdc0679c274c3bf4a0f560ccaa83d5de47b17239d3",
-          "bytes": 61434924,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261230/n4-0.8.20261230-linux-x64.tar.gz",
+          "sha256": "4b700b6d5f3b45f66aaf98d07edcb38ae268c7c19f6905add09aaa323a411762",
+          "bytes": 64771426,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261230/n4-0.8.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf n4-0.8.20261219-linux-x64.tar.gz\n./n4-0.8.20261219-linux-x64/n4 sub-01_dwi.nii.gz results",
+          "command": "tar -xzf n4-0.8.20261230-linux-x64.tar.gz\n./n4-0.8.20261230-linux-x64/n4 sub-01_dwi.nii.gz results",
           "scanner": {
             "displayName": "N4",
-            "descriptorSha256": "344a1b028032984ab18863396a1429892cdc056bc1d411b94d4237518072993a"
+            "descriptorSha256": "224a7374c781af8498d0828c73f344c80a37e9c982174ad7799ac17e69907c90"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.8.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-macos-arm64.pkg",
-          "sha256": "094c1d4ab6f84d6632e7c2ccb652e8913274d876f4cf38f5ba46a5c8665964a4",
-          "bytes": 55206760,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261230/n4-0.8.20261230-macos-arm64.pkg",
+          "sha256": "625f217fb98a5e786c3fb773bef778688546b915f219a1fbfac8c47cd2399e47",
+          "bytes": 58574552,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261230/n4-0.8.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg n4-0.8.20261219-macos-arm64.pkg -target /\nn4 self-check\nn4 sub-01_dwi.nii.gz results"
+          "command": "sudo installer -pkg n4-0.8.20261230-macos-arm64.pkg -target /\nn4 self-check\nn4 sub-01_dwi.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.8.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-windows-x64.zip",
-          "sha256": "7b78207630dc9265c69cfb70d11612c8079c12f11671a718e9979a3283909ef4",
-          "bytes": 52284090,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261219/n4-0.8.20261219-windows-x64.zip.validation.txt",
+          "version": "0.8.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261230/n4-0.8.20261230-windows-x64.zip",
+          "sha256": "745956db08542ceb8c2fb3f71197db622229d08961fc0e6f1c528dfd93de90ce",
+          "bytes": 55644612,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/n4-v0.8.20261230/n4-0.8.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\n4-0.8.20261219-windows-x64.zip -DestinationPath .\n.\\n4-0.8.20261219-windows-x64\\n4.exe sub-01_dwi.nii.gz results",
+          "command": "Expand-Archive -Path .\\n4-0.8.20261230-windows-x64.zip -DestinationPath .\n.\\n4-0.8.20261230-windows-x64\\n4.exe sub-01_dwi.nii.gz results",
           "scanner": {
             "displayName": "N4",
-            "descriptorSha256": "bf9e9c2989fa8fdeeb9f93c03b5f09025eedac3a2b969ad8d4364e3ccff800d6"
+            "descriptorSha256": "e157579c22f634c1b4a9f657da9682cfd3dbe9cb3002f04738ed466c5779c0c8"
           }
         }
       ],
