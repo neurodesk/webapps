@@ -508,6 +508,7 @@ export function mountOmopWorkspace({
       }
       writeControlValues(schema, requested ?? {}, { applyDefaults });
       show('data');
+      void loadValidator().catch(() => {});
       const summaryText = preview.captionSummary
         ?? `${preview.tableNames.length} table(s)${preview.jsonArtifacts?.length ? `, ${preview.jsonArtifacts.length} artifact(s)` : ''}, ${preview.totalRows} total rows (${preview.showCdmVersion === false ? (preview.inputFormat ?? 'tabular') : preview.cdmVersion})`;
       log.log(`Loaded ${summaryText}.`);

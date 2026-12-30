@@ -63,6 +63,7 @@ export const RUNTIME_SUPPORT_LISTED_READS = Object.freeze([
       'freebrowse-viewer/index.js',
       'freebrowse-viewer/static.js',
       'freebrowse-viewer/touch-gestures.js',
+      'freebrowse-viewer/workspace-subset.css',
     ],
   },
 ]);

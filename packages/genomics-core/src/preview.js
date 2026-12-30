@@ -170,7 +170,10 @@ export async function buildInputPreview(
       result = await previewMsa(primary[0], opts);
     }
     if (result) return result;
-  } catch {
+  } catch (error) {
+    if (!signal?.aborted) {
+      console.warn(`Genomics input preview (${resolvedKind}) fell back to staging summary:`, error);
+    }
     // Fall back safely to staging HTML preview below.
   }
 

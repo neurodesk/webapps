@@ -11,7 +11,7 @@ import type { ConvertOptions, InputFiles } from '@niivue/dcm2niix'
 
 // Drop handlers call this before their first await, while the DataTransferItemList is still
 // valid, so it cannot wait for a lazy import: it is the shared walker, not dcm2niix's.
-export { filesFromDataTransferItems as traverseDataTransferItems } from '@neurodesk/webapp-components/file-io'
+export { filesFromDataTransferItems as traverseDataTransferItems } from '@neurodesk/webapp-components/file-io/detect-files'
 
 // The converter loads with the first conversion, so it stays out of every app's entry chunk.
 const loadDcm2niix = () => import('@niivue/dcm2niix')

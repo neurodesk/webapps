@@ -45,15 +45,14 @@ async function fixture(t) {
   return { root, siteDist };
 }
 
-test('only content-addressed styles get immutable caching in the deployed headers', () => {
+test('deployed headers use short bounded caching only on shared styles and fonts', () => {
   const policies = headersFile.trim().split('\n\n').flatMap(block => {
     const [path, ...headers] = block.split('\n');
     return headers.filter(header => /cache-control:/i.test(header)).map(header => [path, header.trim()]);
   });
   assert.deepEqual(policies, [
-    ['/_runtime/styles/*', 'Cache-Control: public, max-age=31536000, immutable'],
-    ['/fonts/*', 'Cache-Control: public, max-age=86400, stale-while-revalidate=604800'],
-    ['/:app/assets/*', 'Cache-Control: public, max-age=3600, stale-while-revalidate=86400'],
+    ['/_runtime/styles/*', 'Cache-Control: public, max-age=300'],
+    ['/fonts/*', 'Cache-Control: public, max-age=300'],
   ]);
 });
 

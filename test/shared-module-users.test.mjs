@@ -523,6 +523,7 @@ async function modulesLoadedBy(pkgDir, target) {
     format: 'esm',
     platform: 'browser',
     packages: 'external',
+    loader: { '.css': 'text' },
     absWorkingDir: repoRoot,
     logLevel: 'silent',
   });

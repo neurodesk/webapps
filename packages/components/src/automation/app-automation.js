@@ -90,7 +90,13 @@ export function registerAppAutomation({ app, operations, convertDicom, sourceRoo
   doc.body.append(transfer);
   let ready;
   function ensureReady() {
-    return ready ??= loadContract();
+    if (!ready) {
+      ready = loadContract().catch(error => {
+        ready = undefined;
+        throw error;
+      });
+    }
+    return ready;
   }
 
   async function loadContract() {

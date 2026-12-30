@@ -241,7 +241,10 @@ async function ensureViewer() {
         },
       }));
       return viewer;
-    })();
+    })().catch(error => {
+      viewerReady = null;
+      throw error;
+    });
   }
   return viewerReady;
 }
@@ -721,5 +724,15 @@ function loadPacs() {
 $('pacsSection').addEventListener('toggle', () => { if ($('pacsSection').open) loadPacs(); });
 if ($('pacsSection').open) loadPacs();
 window.addEventListener('pagehide', cancel);
-// NiiVue stays out of the entry chunk but is fetched once the page is idle, so the first image does not wait for it.
-(window.requestIdleCallback ?? setTimeout)(() => import('@niivue/niivue').catch(() => {}));
+// Warm NiiVue only when the user shows intent to open or drop data (never on Save-Data).
+let niivuePrefetched = false;
+function prefetchNiivue() {
+  if (niivuePrefetched || navigator.connection?.saveData) return;
+  niivuePrefetched = true;
+  void import('@niivue/niivue').catch(() => { niivuePrefetched = false; });
+}
+window.addEventListener('dragenter', prefetchNiivue, { once: true, passive: true });
+for (const target of [picker, exampleControl]) {
+  target?.addEventListener('pointerdown', prefetchNiivue, { once: true, passive: true });
+  target?.addEventListener('focusin', prefetchNiivue, { once: true });
+}

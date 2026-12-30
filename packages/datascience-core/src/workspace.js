@@ -506,6 +506,7 @@ export function mountTableWorkspace({
       });
       syncTableActions(selected);
       runner.announceFiles(selected);
+      if (selected.length) void loadValidator().catch(() => {});
       byId('fileInfo').textContent = selected.map(file => file.name).join(' · ');
       byId('fileInfo').hidden = !selected.length;
       show('data');

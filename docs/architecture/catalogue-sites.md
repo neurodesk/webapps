@@ -112,9 +112,10 @@ A catalogue site holds:
 - its usage report, `analytics.json`: its apps' rows from the report
   `scripts/write-analytics.mjs` writes at deploy, with the totals and countries
   that report records for the catalogue (visitors do not add up across apps).
-  The landing page header links to the hub. The
-  landing page embeds the apps it does not serve (`#elsewhere-apps`); a search
-  that finds nothing here lists the matching ones, linking to their home hosts.
+  The landing page header links to the hub. Each catalogue site also emits
+  `elsewhere.json` listing the apps it does not serve; when a search with no
+  active facets finds nothing locally, `site/landing.js` fetches `elsewhere.json`
+  on demand and lists matching apps linking to their home hosts.
   The all-app `dist/` page and the desktop suite's offline page leave it out.
 
 `test/catalog-sites.test.mjs` checks the built sites. Each site holds exactly its
