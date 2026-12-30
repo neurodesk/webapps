@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { stageDicompareRoutes } from './lib/dicompare-routes.mjs';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
@@ -78,6 +79,8 @@ if (!process.argv.includes('--project-only')) {
   await cp(join(repoRoot, 'site/easter-eggs/vessel-surfer/dist'), join(siteDist, 'surf'), { recursive: true });
 
   await assembleRuntimeAssetStore({ repoRoot, siteDist, registry });
+  const workers = registry.apps.filter(app => existsSync(join(siteDist, app.path, 'coi-serviceworker.js'))).length;
+  console.log(`Service worker included for ${workers} apps, omitted for ${registry.apps.length - workers}`);
 
   await writeFile(join(siteDist, 'index.html'), renderLandingPage(registry, standalone));
   await writeFile(join(siteDist, 'catalog.json'), renderCatalogJson(registry, standalone));

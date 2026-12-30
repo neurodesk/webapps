@@ -164,6 +164,8 @@ test('standalone release disables analytics while hosted projection keeps GA4 in
 
   const manifestMatch = afterHtml.match(/name="neurodesk-runtime-manifest"\s+content="\.\/(runtime-cache-manifest\.[a-f0-9]{64}\.json)"/);
   assert.ok(manifestMatch, 'runtime cache manifest meta tag stays intact');
+  assert.ok(beforeHtml.includes(manifestMatch[0]), 'standalone export keeps the same content-addressed manifest');
+  assert.match(afterHtml, /<script src="\.\/coi-serviceworker\.js"[^>]*><\/script>/);
   const manifest = JSON.parse(await readFile(join(distDir, manifestMatch[1]), 'utf8'));
   assert.equal(manifest.assets.length, 1);
   for (const asset of manifest.assets) {

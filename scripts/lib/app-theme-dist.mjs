@@ -40,5 +40,5 @@ export async function applyAppTheme({
   if (themed.includes('data-neurodesk-app-icon')) {
     await cp(iconFile, join(distDir, 'neurodesk-logo.svg'));
   }
-  await writeRuntimeCacheManifest({ distDir });
+  await writeRuntimeCacheManifest({ distDir, isolation: Boolean(app.app_scoped_runtime_families?.length) });
 }

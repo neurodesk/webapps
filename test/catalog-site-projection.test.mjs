@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { catalogApps, findApp, findCatalog, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { loadAppInformation } from '../scripts/lib/app-information.mjs';
@@ -9,7 +9,7 @@ import { SHARED_ROOT_DIRECTORIES, SHARED_ROOT_FILES, hostedThemeOptions, project
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
 import { loadNotFoundTemplate } from '../scripts/lib/not-found-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
-import { isolationHeaders } from '../scripts/lib/vite-app-config.mjs';
+import { headersFile, isolationHeaders } from '../scripts/lib/vite-app-config.mjs';
 import { emptyAnalytics } from '../scripts/write-analytics.mjs';
 
 const full = await loadAppsRegistry();
@@ -35,6 +35,7 @@ async function fixture(t) {
   await put(siteDist, 'surf/index.html', page(''));
   await put(siteDist, 'dicomview/index.html', page('<script type="module" src="../_runtime/viewer/1.0/viewer.js"></script>'));
   await put(siteDist, 'musclemap/index.html', page('<script src="./app.js"></script>'));
+  await put(siteDist, 'musclemap/model.bin', 'model');
   await put(siteDist, 'musclemap/app.js', 'export const model = "./model.bin";');
   // viewer reaches ort-web through a family-relative import; unused is referenced by nobody.
   await put(siteDist, '_runtime/viewer/1.0/viewer.js', 'import "../../ort-web/1.21.0/ort.mjs";\nconst wasm = new URL("../../ort-web/1.21.0/ort.wasm", import.meta.url);');
@@ -43,6 +44,18 @@ async function fixture(t) {
   await put(siteDist, '_runtime/unused/2.0/unused.wasm', 'wasm');
   return { root, siteDist };
 }
+
+test('only content-addressed styles get immutable caching in the deployed headers', () => {
+  const policies = headersFile.trim().split('\n\n').flatMap(block => {
+    const [path, ...headers] = block.split('\n');
+    return headers.filter(header => /cache-control:/i.test(header)).map(header => [path, header.trim()]);
+  });
+  assert.deepEqual(policies, [
+    ['/_runtime/styles/*', 'Cache-Control: public, max-age=31536000, immutable'],
+    ['/fonts/*', 'Cache-Control: public, max-age=86400, stale-while-revalidate=604800'],
+    ['/:app/assets/*', 'Cache-Control: public, max-age=3600, stale-while-revalidate=86400'],
+  ]);
+});
 
 test('Data Science destinations match the single-table inputs in the app contracts', async () => {
   for (const app of catalogApps(full, findCatalog(full, 'datascience'))) {
@@ -69,6 +82,8 @@ test('a CSV handoff lists only compatible apps served on the Data Science site',
     catalog: findCatalog(full, 'datascience'), information, standalone, notFoundTemplate,
   });
   const html = await readFile(join(destination, 'table-cleaner/index.html'), 'utf8');
+  assert.doesNotMatch(html, /neurodesk-runtime-manifest|coi-serviceworker/);
+  await assert.rejects(access(join(destination, 'table-cleaner/coi-serviceworker.js')), { code: 'ENOENT' });
   const payload = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(payload.resultTargets.map(target => target.path).sort(), ['cohort-explorer', 'data-wrangler', 'table-profile']);
 });
@@ -93,6 +108,7 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   assert.match(html, /data-app-url="https:\/\/webapps\.neurodesk\.org\/dicomview\/"/);
   assert.match(html, /<html data-neurodesk-catalog="neuro"/);
   assert.equal(html.match(/data-catalog-inputs="([^"]*)"/)[1], registry.apps.find(app => app.id === 'dicomview').inputs.join(' '));
+  assert.ok(html.indexOf('data-neurodesk-theme-controller') < html.indexOf('coi-serviceworker.js'));
   const manifestName = html.match(/name="neurodesk-runtime-manifest" content="\.\/([^"]+)"/)[1];
   const manifest = JSON.parse(await readFile(join(neuroDir, 'dicomview', manifestName), 'utf8'));
   assert.deepEqual(manifest.assets.map(({ url }) => url), ['../_runtime/ort-web/1.21.0/ort.wasm']);
@@ -124,6 +140,9 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   const mskPayload = JSON.parse(mskDicomview.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(mskPayload.catalog.map(({ id }) => id).sort(), ['dicomview', 'musclemap']);
   const msHtml = await readFile(join(mskDir, 'musclemap/index.html'), 'utf8');
+  const modelManifest = msHtml.match(/name="neurodesk-runtime-manifest" content="\.\/([^"]+)"/)[1];
+  const model = JSON.parse(await readFile(join(mskDir, 'musclemap', modelManifest), 'utf8'));
+  assert.deepEqual(model.assets.map(({ url }) => url), ['./model.bin']);
   assert.match(msHtml, /<title>MuscleMap \| Musculoskeletal Webapps<\/title>/);
   assert.match(msHtml, /data-brand-name="SciGet"/);
   await assert.rejects(access(join(mskDir, '.nojekyll')), { code: 'ENOENT' });
@@ -162,10 +181,10 @@ for (const [script, message] of [
 }
 
 test('runtime references resolve against the file or the site root', () => {
-  const site = '/site';
+  const site = resolve('site');
   assert.deepEqual(
-    runtimeReferences('a("../_runtime/x/1/a.js?v=1"); b(\'/_runtime/y/2/b.wasm\')', '/site/app/index.js', site).map(({ target }) => target),
-    ['/site/_runtime/x/1/a.js', '/site/_runtime/y/2/b.wasm'],
+    runtimeReferences('a("../_runtime/x/1/a.js?v=1"); b(\'/_runtime/y/2/b.wasm\')', join(site, 'app/index.js'), site).map(({ target }) => target),
+    [join(site, '_runtime/x/1/a.js'), join(site, '_runtime/y/2/b.wasm')],
   );
 });
 

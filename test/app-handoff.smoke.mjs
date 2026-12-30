@@ -24,7 +24,8 @@ const expect = baseExpect.configure({ timeout: 60000 });
 // WebKit can reload even with isolation headers. A file chosen in the
 // first document disappears when the service worker replaces that page.
 async function waitForApp(page) {
-  await page.waitForFunction(() => window.crossOriginIsolated && typeof window.neurodeskAutomation?.dispatch === 'function');
+  await page.waitForFunction(() => typeof window.neurodeskAutomation?.dispatch === 'function'
+    && (window.crossOriginIsolated || !document.querySelector('script[src*="coi-serviceworker.js"]')));
 }
 
 async function handoff(engine, isolationHeaders) {

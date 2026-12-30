@@ -72,8 +72,8 @@ test('root build filter keeps apps and vessel-surfer, excludes CLIs, and hashes 
     'turbo run build --filter=./apps/* --filter=./site/easter-eggs/*',
   );
   const dryRun = JSON.parse(execFileSync(
-    'pnpm',
-    ['exec', 'turbo', 'run', 'build', '--filter=./apps/*', '--filter=./site/easter-eggs/*', '--dry=json'],
+    process.execPath,
+    [fileURLToPath(import.meta.resolve('turbo')), 'run', 'build', '--filter=./apps/*', '--filter=./site/easter-eggs/*', '--dry=json'],
     { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   ));
   const byPackage = new Map(dryRun.tasks.map(task => [task.package, task]));

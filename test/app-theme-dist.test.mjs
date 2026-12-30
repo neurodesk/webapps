@@ -51,6 +51,7 @@ test('adds the shared theme to a standalone app distribution', async (t) => {
   assert.equal(manifest.assets[0].bytes, 20);
   const html = await readFile(join(distDir, 'index.html'), 'utf8');
   assert.match(html, /src="\.\/coi-serviceworker\.js"/);
+  assert.ok(html.indexOf('data-neurodesk-theme-controller') < html.indexOf('coi-serviceworker.js'));
   assert.match(html, /<html data-neurodesk-app="example-app" data-neurodesk-shell="static-html" data-neurodesk-theme="dark" lang="en">/);
   assert.match(html, /href="\.\/app-theme\.css" data-neurodesk-app-theme/);
   assert.match(html, /src="\.\/theme\.js" data-neurodesk-theme-controller/);
@@ -106,6 +107,7 @@ test('keeps an app-provided favicon and does not copy the site mark', async (t) 
 
   const html = await readFile(join(distDir, 'index.html'), 'utf8');
   assert.match(html, /<link rel="icon" href="favicon\.ico">/);
-  assert.doesNotMatch(html, /data-neurodesk-app-icon/);
+  assert.doesNotMatch(html, /data-neurodesk-app-icon|coi-serviceworker|neurodesk-runtime-manifest/);
+  await assert.rejects(readFile(join(distDir, 'coi-serviceworker.js')), { code: 'ENOENT' });
   await assert.rejects(readFile(join(distDir, 'neurodesk-logo.svg')), { code: 'ENOENT' });
 });
