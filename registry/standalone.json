@@ -8833,39 +8833,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261225/pc-flow-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "f8a85a941845b0439a2812d012cd0caeddb4bd421f752fec2b76ef56462c966c",
-          "bytes": 43292833,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261225/pc-flow-0.2.20261225-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf pc-flow-0.2.20261225-linux-x64.tar.gz\n./pc-flow-0.2.20261225-linux-x64/pc-flow phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261230/pc-flow-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "727105ce0058bf92138a0179d63733b81f72617b496344ee7276712770f257f9",
+          "bytes": 43294041,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261230/pc-flow-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf pc-flow-0.2.20261230-linux-x64.tar.gz\n./pc-flow-0.2.20261230-linux-x64/pc-flow phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto",
           "scanner": {
             "displayName": "PC-MRI Flow Quantification",
-            "descriptorSha256": "12813c86e1444b2485c2e1362c58165592d56d29253c2b25d6194b5828196a51"
+            "descriptorSha256": "31f243956fa4431c3b6098a635ec0bd73a7655a4361ab7a57c47e63929a2a8b2"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261225/pc-flow-0.2.20261225-macos-arm64.pkg",
-          "sha256": "83b46e150be277cfc6b8ea72cf8cb7e811e19ff9ef4f26152104bcc613f85f97",
-          "bytes": 36741094,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261225/pc-flow-0.2.20261225-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg pc-flow-0.2.20261225-macos-arm64.pkg -target /\npc-flow self-check\npc-flow phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261230/pc-flow-0.2.20261230-macos-arm64.pkg",
+          "sha256": "5dc60d5b099cf98630037511c44ea909454b9f55876e5a9f4431e9c6930c7b4f",
+          "bytes": 36741762,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261230/pc-flow-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg pc-flow-0.2.20261230-macos-arm64.pkg -target /\npc-flow self-check\npc-flow phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261225/pc-flow-0.2.20261225-windows-x64.zip",
-          "sha256": "1704d787421a2f337f8e6ba18684cfc7f2c2f455a74ad745da705d7c6cc63133",
-          "bytes": 32955837,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261225/pc-flow-0.2.20261225-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\pc-flow-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\pc-flow-0.2.20261225-windows-x64\\pc-flow.exe phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261230/pc-flow-0.2.20261230-windows-x64.zip",
+          "sha256": "67534b1980f92a5ff93c480572fcc6c1e8bfb4d24692b88e1848bfd8d91280f7",
+          "bytes": 32956289,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/pc-flow-v0.2.20261230/pc-flow-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\pc-flow-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\pc-flow-0.2.20261230-windows-x64\\pc-flow.exe phase_4d.nii.gz results --magnitude mag_4d.nii.gz --venc auto",
           "scanner": {
             "displayName": "PC-MRI Flow Quantification",
-            "descriptorSha256": "f4de782692bfd60a582837da54f022ca34e5ab297c532a1453efe925ada50f32"
+            "descriptorSha256": "8eeb169d1327cd7388b6f7d805d3c4b7155ce3b42f6c482681b38e44012261c3"
           }
         }
       ],
