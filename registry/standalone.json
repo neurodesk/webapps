@@ -3728,42 +3728,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.5.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261225/carotid-flow-0.5.20261225-linux-x64.tar.gz",
-          "sha256": "3a93a84c2675ba3181d9c72340954a26492efe5726cbad3d8bd9d07265fd2a7a",
-          "bytes": 47794831,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261225/carotid-flow-0.5.20261225-linux-x64.tar.gz.validation.txt",
+          "version": "0.5.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261230/carotid-flow-0.5.20261230-linux-x64.tar.gz",
+          "sha256": "d7870c329cee8e257b05b65d18a9d2e3e7124925ce17e145e073dd9a11613114",
+          "bytes": 47813853,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261230/carotid-flow-0.5.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf carotid-flow-0.5.20261225-linux-x64.tar.gz\n./carotid-flow-0.5.20261225-linux-x64/carotid-flow amplitude.nii.gz phase.nii.gz results",
+          "command": "tar -xzf carotid-flow-0.5.20261230-linux-x64.tar.gz\n./carotid-flow-0.5.20261230-linux-x64/carotid-flow amplitude.nii.gz phase.nii.gz results",
           "scanner": {
             "displayName": "Carotid Flow",
-            "descriptorSha256": "013322340b27f4aec161a4fab4db3842dc03fbe57c933b6ed6bb339ead34c841"
+            "descriptorSha256": "8ffb011c2b936552552dfc0603afe8202d6315fee838241bfed6dbfc018594ee"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.5.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261225/carotid-flow-0.5.20261225-macos-arm64.pkg",
-          "sha256": "d38d24ed21018743164e62f5ce7ba9037ab8b3d77565174692d17992898845ad",
-          "bytes": 41490498,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261225/carotid-flow-0.5.20261225-macos-arm64.pkg.validation.txt",
+          "version": "0.5.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261230/carotid-flow-0.5.20261230-macos-arm64.pkg",
+          "sha256": "04e13c4d4930522f7823c481659177cdf5db590857bfab78ea7fb596f0534f69",
+          "bytes": 41508974,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261230/carotid-flow-0.5.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg carotid-flow-0.5.20261225-macos-arm64.pkg -target /\ncarotid-flow self-check\ncarotid-flow amplitude.nii.gz phase.nii.gz results"
+          "command": "sudo installer -pkg carotid-flow-0.5.20261230-macos-arm64.pkg -target /\ncarotid-flow self-check\ncarotid-flow amplitude.nii.gz phase.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.5.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261225/carotid-flow-0.5.20261225-windows-x64.zip",
-          "sha256": "06c9f85ad95a20cd7f84758ae2a14a2128eb34ba1023c7d12aae062123d76dcd",
-          "bytes": 38587693,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261225/carotid-flow-0.5.20261225-windows-x64.zip.validation.txt",
+          "version": "0.5.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261230/carotid-flow-0.5.20261230-windows-x64.zip",
+          "sha256": "0b3cd83ef791f210cb843b1123a7e0c4dfca4cc047db41009591e3e68d822f47",
+          "bytes": 38606951,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/carotid-flow-v0.5.20261230/carotid-flow-0.5.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\carotid-flow-0.5.20261225-windows-x64.zip -DestinationPath .\n.\\carotid-flow-0.5.20261225-windows-x64\\carotid-flow.exe amplitude.nii.gz phase.nii.gz results",
+          "command": "Expand-Archive -Path .\\carotid-flow-0.5.20261230-windows-x64.zip -DestinationPath .\n.\\carotid-flow-0.5.20261230-windows-x64\\carotid-flow.exe amplitude.nii.gz phase.nii.gz results",
           "scanner": {
             "displayName": "Carotid Flow",
-            "descriptorSha256": "06eafe4ad7543f434631f4e1c3e44efa75a68bb7499fa16858fbb12af0ce9ae8"
+            "descriptorSha256": "8df933f19fd453446fa4dbf26bf44c9860c560cdeb875074fcf2bbee74c51ebf"
           }
         }
       ],
@@ -4436,42 +4436,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-linux-x64.tar.gz",
-          "sha256": "3b802c38331b50a099cd69c6b72dfa1351876605623a09c8e6f50da9b088c119",
-          "bytes": 143636157,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261230/bison-0.3.20261230-linux-x64.tar.gz",
+          "sha256": "d37eb33740921183e46904280d2f327c849dbea16e5c5531708ffeed85061cf1",
+          "bytes": 143672716,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261230/bison-0.3.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf bison-0.3.20261219-linux-x64.tar.gz\n./bison-0.3.20261219-linux-x64/bison --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results",
+          "command": "tar -xzf bison-0.3.20261230-linux-x64.tar.gz\n./bison-0.3.20261230-linux-x64/bison --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results",
           "scanner": {
             "displayName": "BISON",
-            "descriptorSha256": "e2786d85a17599ff2efe2a3e9df532aa5be387bb645eaca2e3e1219f3198bf78"
+            "descriptorSha256": "5288b713ab0a05f23a23a1b111bef914be32c49b8c033e1229ac78a274fe5072"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-macos-arm64.pkg",
-          "sha256": "46dae59b62b87adfe705ca8fdce50ae0e91e0f5cfda53ea3057b2af9756161c1",
-          "bytes": 145848764,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261230/bison-0.3.20261230-macos-arm64.pkg",
+          "sha256": "6e34e7de63ae22e1e16a1f68033e47452cd68769f148be247e1b564c4664a3f4",
+          "bytes": 145884181,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261230/bison-0.3.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg bison-0.3.20261219-macos-arm64.pkg -target /\nbison self-check\nbison --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results"
+          "command": "sudo installer -pkg bison-0.3.20261230-macos-arm64.pkg -target /\nbison self-check\nbison --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-windows-x64.zip",
-          "sha256": "0c2596ac9ab8c5ac89e11cd47656d0023e535b2daa65863805921a15afaa637d",
-          "bytes": 147030571,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261219/bison-0.3.20261219-windows-x64.zip.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261230/bison-0.3.20261230-windows-x64.zip",
+          "sha256": "98d0a0ea9dc4d86f1e972ddb62866bd301a409605000acd16d08dfd14ba137d4",
+          "bytes": 147067785,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/bison-v0.3.20261230/bison-0.3.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\bison-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\bison-0.3.20261219-windows-x64\\bison.exe --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results",
+          "command": "Expand-Archive -Path .\\bison-0.3.20261230-windows-x64.zip -DestinationPath .\n.\\bison-0.3.20261230-windows-x64\\bison.exe --t1 sub-01_T1w.nii.gz --flair sub-01_FLAIR.nii.gz --output results",
           "scanner": {
             "displayName": "BISON",
-            "descriptorSha256": "bd846d186fd804d3955918ab71682efc0d70987beca27c030f67c3dab8aa183f"
+            "descriptorSha256": "51438f4c7bb2effbff9bb65a69a294362dd8cef94a31ddd11ed6c8757c593395"
           }
         }
       ],
@@ -7787,39 +7787,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "2601a9081b60cf62b8ea6b536aaa39503086dd05163908ac1efae897a09ce133",
-          "bytes": 43297064,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dce-mri-0.2.20261225-linux-x64.tar.gz\n./dce-mri-0.2.20261225-linux-x64/dce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "0520a332ca1c638ef1e9ab53b1343aa3833c3e9c169f423d451d4276a09c8e51",
+          "bytes": 43299786,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dce-mri-0.2.20261230-linux-x64.tar.gz\n./dce-mri-0.2.20261230-linux-x64/dce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
           "scanner": {
             "displayName": "DCE-MRI",
-            "descriptorSha256": "e7b4bd249ca411cc7ac961af4df8f8ced6751b95b5f5dab581a71b0839c928ea"
+            "descriptorSha256": "df14ef060f2f3b042a90ced633a8a6ac2e99bb5ef94c4d595467c257a4331ba5"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-macos-arm64.pkg",
-          "sha256": "c97e30c317c2064a65227f0f1af7d54d3db5698402f7756d9b989f820a87a6f2",
-          "bytes": 36741933,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg dce-mri-0.2.20261225-macos-arm64.pkg -target /\ndce-mri self-check\ndce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-macos-arm64.pkg",
+          "sha256": "839bb8dace039268b5b32e3839db2b3f67e25eb39fb9cdc469b045a8c8a926d2",
+          "bytes": 36741162,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dce-mri-0.2.20261230-macos-arm64.pkg -target /\ndce-mri self-check\ndce-mri dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-windows-x64.zip",
-          "sha256": "5ff421f83dbc8b33d3d3f3479a6f487bba7a2f6af952fdf651648e5715e41224",
-          "bytes": 32956145,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261225/dce-mri-0.2.20261225-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dce-mri-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\dce-mri-0.2.20261225-windows-x64\\dce-mri.exe dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-windows-x64.zip",
+          "sha256": "928b6ddf5a271d9553e0dd8bf5e07e52ff9ad03e5fec6ee16817589f318bc405",
+          "bytes": 32957091,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dce-mri-v0.2.20261230/dce-mri-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dce-mri-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\dce-mri-0.2.20261230-windows-x64\\dce-mri.exe dce_4d.nii.gz timing.csv results --model ExtendedTofts --signal-mode spgr",
           "scanner": {
             "displayName": "DCE-MRI",
-            "descriptorSha256": "12fbfc7d5f9ccbfc9f2655a49cca866dabdb511c09601183981620621d86014e"
+            "descriptorSha256": "0a0d31e056af919ca9351fd3df9afbf4f2c9152bbc0fab8c9fd8fba5c1f27888"
           }
         }
       ],
@@ -8216,39 +8216,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "c65e9e0bc484e2387e22a3258867a5031538101a1d890214e1ef6fe35492a6a2",
-          "bytes": 43296982,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf dsc-mri-0.2.20261225-linux-x64.tar.gz\n./dsc-mri-0.2.20261225-linux-x64/dsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261230/dsc-mri-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "07808f8fa34e96f8680950380a1bd92bdb3ffcaf3750f245acae98fc84c3b653",
+          "bytes": 43298098,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261230/dsc-mri-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf dsc-mri-0.2.20261230-linux-x64.tar.gz\n./dsc-mri-0.2.20261230-linux-x64/dsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
           "scanner": {
             "displayName": "DSC-MRI Brain Perfusion",
-            "descriptorSha256": "8d11f5115284b6147682409e7522724336066ea633b0dd3d86e1108a3cace0d9"
+            "descriptorSha256": "175717a4dfcf8811a568f376b1543f342635a7358499fe04ee1e02a873710ee4"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-macos-arm64.pkg",
-          "sha256": "43446cfc8ef90131313aef7a48fbe14224c404ff38e70b8cf715f256c8a3ca64",
-          "bytes": 36741244,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg dsc-mri-0.2.20261225-macos-arm64.pkg -target /\ndsc-mri self-check\ndsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261230/dsc-mri-0.2.20261230-macos-arm64.pkg",
+          "sha256": "c966b8cc86b7b2798be53c467afe0eb120a0cbfef43acb33638ff94f5ca7f384",
+          "bytes": 36740938,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261230/dsc-mri-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg dsc-mri-0.2.20261230-macos-arm64.pkg -target /\ndsc-mri self-check\ndsc-mri dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-windows-x64.zip",
-          "sha256": "e0007645150dc7a6b7d8050aef3d91e69936e5eaa63c1892eb29f9dbd5f2a736",
-          "bytes": 32954712,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261225/dsc-mri-0.2.20261225-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\dsc-mri-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\dsc-mri-0.2.20261225-windows-x64\\dsc-mri.exe dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261230/dsc-mri-0.2.20261230-windows-x64.zip",
+          "sha256": "955d1c249279fd33f929377655bce04e63a710cb6895300475197472846d071b",
+          "bytes": 32954976,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dsc-mri-v0.2.20261230/dsc-mri-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\dsc-mri-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\dsc-mri-0.2.20261230-windows-x64\\dsc-mri.exe dsc_4d.nii.gz results --deconvolution oSVD --leakage-correction bsw --te-ms 45 --tr-sec 2",
           "scanner": {
             "displayName": "DSC-MRI Brain Perfusion",
-            "descriptorSha256": "7dbe41cd074c5d13d953460b57ca06ecda26f40f04fae1680d18310b016f6f02"
+            "descriptorSha256": "1973eb2c4bff265817c5e79da199e29ac45b6e2b691ab924ead98ce4a6c455e5"
           }
         }
       ],
@@ -8897,39 +8897,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261225/cardiac-cine-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "05b07d892626a4b6e34be6950c99ed6dbe0d41abdaf863cfb7b71aadfebdaafc",
-          "bytes": 43302177,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261225/cardiac-cine-0.2.20261225-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf cardiac-cine-0.2.20261225-linux-x64.tar.gz\n./cardiac-cine-0.2.20261225-linux-x64/cardiac-cine cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261230/cardiac-cine-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "2c3a90eef10957f26c30f30d906e81fe527b33fe07ef961e427a8675957095d6",
+          "bytes": 43308919,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261230/cardiac-cine-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf cardiac-cine-0.2.20261230-linux-x64.tar.gz\n./cardiac-cine-0.2.20261230-linux-x64/cardiac-cine cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv",
           "scanner": {
             "displayName": "Cardiac Cine",
-            "descriptorSha256": "6aa7fe684bcbdb856c0fbbb3fd069a24f59e6b3ba1e86dccee38c3e8fb0b6f04"
+            "descriptorSha256": "0f50f63d1d174dc8b49ae09133e24c5e726cd033f34181a9ff9fce55a48a3ea0"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261225/cardiac-cine-0.2.20261225-macos-arm64.pkg",
-          "sha256": "f96c37af3dacf977b4fd12e5667bb28b3fa1199b66d8b64a8fde2c3c6b9c3655",
-          "bytes": 36739359,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261225/cardiac-cine-0.2.20261225-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg cardiac-cine-0.2.20261225-macos-arm64.pkg -target /\ncardiac-cine self-check\ncardiac-cine cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261230/cardiac-cine-0.2.20261230-macos-arm64.pkg",
+          "sha256": "9bbdceeb9aefa3db41132b930d002b376bd7b78373bd3e545e0ff2d27fb06483",
+          "bytes": 36742970,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261230/cardiac-cine-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg cardiac-cine-0.2.20261230-macos-arm64.pkg -target /\ncardiac-cine self-check\ncardiac-cine cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261225/cardiac-cine-0.2.20261225-windows-x64.zip",
-          "sha256": "ed3678197eeb9605dbca4a1f10096d4b916185f33e115cd428ba7ebdb419c9af",
-          "bytes": 32958792,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261225/cardiac-cine-0.2.20261225-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\cardiac-cine-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\cardiac-cine-0.2.20261225-windows-x64\\cardiac-cine.exe cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261230/cardiac-cine-0.2.20261230-windows-x64.zip",
+          "sha256": "6ff65735b2d32a9a48cde050f7c8f2870c9ffc386b149af5b7ee2202776918bb",
+          "bytes": 32961206,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/cardiac-cine-v0.2.20261230/cardiac-cine-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\cardiac-cine-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\cardiac-cine-0.2.20261230-windows-x64\\cardiac-cine.exe cine_4d.nii.gz mask_4d.nii.gz results --label-convention standard_lv",
           "scanner": {
             "displayName": "Cardiac Cine",
-            "descriptorSha256": "ffe1780d08d6470e9681d33e2bfff3c7946cdb603d039bf0208e6c7630072f04"
+            "descriptorSha256": "df76862b9bcf1bd00491ba63b7a16ba2958bbf8bc66d6f2173160dad07f8cabe"
           }
         }
       ],
