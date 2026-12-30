@@ -1,8 +1,43 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { relionCommand, validateRelionSpec } from '../src/spec.js';
+import { compareReference } from '../validation/compare-reference.mjs';
 import { checkTutorialFsc, checkTutorialMap, tutorialMotion } from '../validation/tutorial.mjs';
 import { CPU_PROFILE, GPU_PROFILE, PROJECT } from './gui-cases.js';
+
+test('reference comparison preserves job dependencies and only tolerates observed count variability', () => {
+  const launch = { mpiRanks: 1, threads: 1, gpus: 0 };
+  const counts = { movies: 24, micrographs: 24, ctfMicrographs: 24, extracted: 5740 };
+  const environment = { relion: 'RELION version: 5.1.1', profile: { cpus: 9, gpus: 1 } };
+  const reference = {
+    ...environment,
+    jobs: [
+      { command: 'select', directory: 'Select/job007', ...launch, lines: ['relion_class_ranker --o Select/job007/'] },
+      { command: 'initialmodel', directory: 'InitialModel/job008', ...launch,
+        lines: ['`which relion_refine` --i Select/job007/particles.star --o InitialModel/job008/run --gpu ""'] },
+    ],
+    frontEnd: [counts, { ...counts, extracted: 5738 }],
+    tolerances: { movies: 1, extracted: 3, resolutionAngstrom: 0.23 },
+    reconstruction: { rankerThreshold: 0.25, finalResolution: 7.08 },
+  };
+  const input = ['relion_refine', '--i', 'Select/job017/particles.star', '--o', 'InitialModel/job019/run', '--gpu', ''];
+  const run = {
+    ...environment,
+    jobs: [
+      { command: 'select', directory: 'Select/job017', launch, reused: false, spec: { options: { mode: 'ranker', minScore: 0.25 } },
+        steps: [{ argv: ['relion_class_ranker', '--o', 'Select/job017/'] }] },
+      { command: 'select', directory: 'Select/job018', spec: { options: { mode: 'classes' } } },
+      { command: 'initialmodel', directory: 'InitialModel/job019', launch, reused: false, steps: [{ argv: input }] },
+    ],
+    counts: { ...counts, extracted: 5737, classesModeMatchesRanker: true, fsc: { finalResolution: 7.308 } },
+  };
+  compareReference(run, reference);
+  for (const change of [{ movies: 23 }, { extracted: 5736 }, { fsc: { finalResolution: 7.55 } }]) {
+    assert.throws(() => compareReference({ ...run, counts: { ...run.counts, ...change } }, reference), /expected/);
+  }
+  input[2] = 'Select/job018/particles.star';
+  assert.throws(() => compareReference(run, reference), /InitialModel\/job019/);
+});
 
 test('the tutorial corrects the movies with the original gain orientation', () => {
   const spec = {
