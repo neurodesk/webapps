@@ -313,6 +313,24 @@ export function defineComputeConnection(view = globalThis.window) {
       }
     }
 
+    /** Clears stored and in-memory session state when the server rejects a previously paired token. */
+    invalidateSession(message = 'This pairing is no longer valid. Enter the pairing code to connect again.') {
+      this.#cancelDetect();
+      this.#controller?.abort();
+      const rawUrl = this.#client?.baseUrl || this.#address?.value;
+      if (rawUrl) {
+        let baseUrl = rawUrl;
+        try { baseUrl = normalizeBaseUrl(rawUrl); } catch { /* keep raw key if unnormalizable */ }
+        this.#session(baseUrl, '');
+        this.#sessionOwner(baseUrl, '');
+      }
+      this.#token.value = '';
+      this.#client = null;
+      this.#info = null;
+      this.#ownerId = '';
+      this.#set('error', message);
+    }
+
     setDisabled(value) {
       this.disabled = value;
     }

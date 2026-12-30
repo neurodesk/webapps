@@ -3217,13 +3217,21 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
   assert.match(note.textContent, /No archive permission yet.*Grant access/i);
   assert.ok(note.textContent.length <= 90, note.textContent);
 
-  // Failed Refresh permissions MUST preserve its error instead of being overwritten by "No archive permission yet".
+  // Failed Refresh permissions MUST preserve its error AND keep stored session credentials intact.
+  const baseUrl = 'https://192.168.1.20:8765';
+  const sessionKey = `test.pacs.setup.session.${baseUrl}`;
+  const ownerKey = `test.pacs.setup.owner.${baseUrl}`;
+  assert.ok(window.sessionStorage.getItem(sessionKey), 'session token persisted before refresh failure');
+  assert.equal(window.sessionStorage.getItem(ownerKey), 'owner-abc123def456');
   mode = 'refresh-timeout';
   await panel.refreshCapabilities();
   assert.equal(note.hidden, false);
   assert.equal(note.className, 'nd-message error');
   assert.match(note.textContent, /Could not refresh permissions: Request timed out/);
   assert.doesNotMatch(note.textContent, /No archive permission yet/);
+  assert.ok(window.sessionStorage.getItem(sessionKey), 'ordinary network failure must keep stored credential');
+  assert.equal(window.sessionStorage.getItem(ownerKey), 'owner-abc123def456', 'ordinary network failure must keep stored owner ID');
+  assert.equal(panel.ownerId, 'owner-abc123def456');
 
   // Partial grants (store-only, search-only, retrieve-only) MUST keep Set up PACS gateway visible.
   for (const ops of [['store'], ['search'], ['retrieve']]) {
@@ -3255,27 +3263,78 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
   await reloaded.connection.connect();
   assert.equal(reloaded.ownerId, 'owner-abc123def456', 'owner ID survives reload + reconnect in same tab');
   assert.equal(reloaded.querySelector('code[id$="-owner-id"]').textContent, 'owner-abc123def456');
-
-  // Invalidated session on refresh (200 without tools array, or 401) is distinguished from missing grant.
-  const reloadNote = reloaded.querySelector(':scope > p.nd-message');
-  const reloadSetup = [...reloaded.querySelectorAll('button')].find(b => b.textContent === 'Set up PACS gateway');
-  mode = 'revoked-200';
-  await reloaded.refreshCapabilities();
-  assert.equal(reloadNote.hidden, false);
-  assert.equal(reloadNote.className, 'nd-message error');
-  assert.match(reloadNote.textContent, /pairing is no longer valid/i);
-  assert.doesNotMatch(reloadNote.textContent, /No archive permission yet/);
-  assert.equal(reloadSetup.hidden, false);
-  assert.equal(reloaded.querySelector('code[id$="-owner-id"]').closest('.nd-field').hidden, true);
-
-  mode = 'revoked-401';
-  await reloaded.refreshCapabilities();
-  assert.equal(reloadNote.className, 'nd-message error');
-  assert.match(reloadNote.textContent, /pairing is no longer valid/i);
-
-  // Disconnecting restores idle state and hides owner ID.
   await reloaded.connection.disconnect();
-  assert.equal(reloadSetup.hidden, false, 'visible again after disconnect');
-  assert.equal(reloadNote.hidden, true);
+  assert.equal(window.sessionStorage.getItem(sessionKey), null);
+  assert.equal(window.sessionStorage.getItem(ownerKey), null);
+  reloaded.remove();
+
+  // Independent invalidation tests: BOTH HTTP 200 without `tools` AND HTTP 401 starting from a
+  // fresh granted connection clear stored credential, owner ID, cached capabilities and archive access.
+  for (const invalidMode of ['revoked-200', 'revoked-401']) {
+    mode = 'granted';
+    grantedOps = ['search', 'retrieve'];
+    const fresh = createPacsPanel({
+      id: `invalid-${invalidMode}`,
+      storageKey: `test.pacs.${invalidMode}`,
+      createClient,
+    }, document);
+    document.body.append(fresh);
+    fresh.connection.address = baseUrl;
+    fresh.connection.token = 'code';
+    await fresh.connection.connect();
+    const freshSetup = [...fresh.querySelectorAll('button')].find(b => b.textContent === 'Set up PACS gateway');
+    const freshOwner = fresh.querySelector('code[id$="-owner-id"]');
+    const freshWorkspace = fresh.querySelector('.nd-pacs-workspace');
+    assert.equal(fresh.archiveEnabled, true, `${invalidMode}: starts from granted connection`);
+    assert.equal(freshSetup.hidden, true);
+    assert.equal(freshWorkspace.hidden, false);
+    assert.equal(freshOwner.textContent, 'owner-abc123def456');
+    assert.ok(window.sessionStorage.getItem(`test.pacs.${invalidMode}.session.${baseUrl}`));
+    assert.equal(window.sessionStorage.getItem(`test.pacs.${invalidMode}.owner.${baseUrl}`), 'owner-abc123def456');
+
+    mode = invalidMode;
+    await fresh.refreshCapabilities();
+    assert.equal(window.sessionStorage.getItem(`test.pacs.${invalidMode}.session.${baseUrl}`), null, `${invalidMode}: clears stored token`);
+    assert.equal(window.sessionStorage.getItem(`test.pacs.${invalidMode}.owner.${baseUrl}`), null, `${invalidMode}: clears stored owner ID`);
+    assert.equal(fresh.connection.client, null, `${invalidMode}: clears connection client`);
+    assert.equal(fresh.connection.ownerId, '', `${invalidMode}: clears connection ownerId`);
+    assert.equal(fresh.ownerId, '', `${invalidMode}: clears panel ownerId`);
+    assert.equal(freshOwner.closest('.nd-field').hidden, true, `${invalidMode}: hides Owner ID field`);
+    assert.equal(freshOwner.textContent, '', `${invalidMode}: clears displayed Owner ID`);
+    assert.equal(fresh.archiveEnabled, false, `${invalidMode}: disables archive access`);
+    assert.equal(freshWorkspace.hidden, true, `${invalidMode}: hides archive workspace`);
+    assert.equal(freshSetup.hidden, false, `${invalidMode}: shows Set up PACS gateway`);
+    assert.equal(fresh.connection.message.className, 'nd-message error', `${invalidMode}: shows error tone`);
+    assert.match(fresh.connection.message.textContent, /pairing is no longer valid/i, `${invalidMode}: keeps invalid-pairing message`);
+    fresh.remove();
+  }
+
+  // Legacy session stored before this change (token without owner ID) is kept without discarding,
+  // and tells the user to Disconnect and pair again (needing a new grant) to get an Owner ID.
+  for (const legacyMode of ['ungranted', 'granted']) {
+    const legacyKey = `test.pacs.legacy.${legacyMode}`;
+    window.localStorage.setItem(legacyKey, JSON.stringify({ address: baseUrl }));
+    window.sessionStorage.setItem(`${legacyKey}.session.${baseUrl}`, 'legacy-tok-only');
+    window.sessionStorage.removeItem(`${legacyKey}.owner.${baseUrl}`);
+    mode = legacyMode;
+    grantedOps = ['search', 'retrieve'];
+    const legacy = createPacsPanel({
+      id: `legacy-${legacyMode}`,
+      storageKey: legacyKey,
+      createClient,
+    }, document);
+    document.body.append(legacy);
+    await legacy.connection.connect();
+    assert.equal(window.sessionStorage.getItem(`${legacyKey}.session.${baseUrl}`), 'legacy-tok-only', `${legacyMode}: does not discard legacy session`);
+    assert.equal(legacy.ownerId, '');
+    assert.equal(legacy.querySelector('code[id$="-owner-id"]').closest('.nd-field').hidden, true);
+    const legacyNote = legacy.querySelector(':scope > p.nd-message');
+    assert.equal(legacyNote.hidden, false, `${legacyMode}: explains missing Owner ID`);
+    assert.match(legacyNote.textContent, /Disconnect and pair again.*new grant/i);
+    assert.ok(legacyNote.textContent.length <= 90, legacyNote.textContent);
+    assert.equal(legacy.archiveEnabled, legacyMode === 'granted', `${legacyMode}: preserves archive usability when granted`);
+    legacy.remove();
+  }
+
   window.close();
 });

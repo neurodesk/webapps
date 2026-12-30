@@ -38,6 +38,7 @@ export interface ComputeConnectionElement extends HTMLElement {
   detect(): Promise<boolean>;
   connect(): Promise<ComputeClient | null>;
   disconnect(): void;
+  invalidateSession(message?: string): void;
   setDisabled(value: boolean): void;
 }
 

@@ -27,6 +27,7 @@ export interface PacsPanelElement extends HTMLElement {
   readonly connection: HTMLElement;
   readonly client: any;
   readonly info: any;
+  readonly ownerId: string;
   readonly archiveEnabled: boolean;
   readonly activeRetrieval: any;
   readonly activeDelivery: any;

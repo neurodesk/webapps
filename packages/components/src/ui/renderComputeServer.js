@@ -381,7 +381,7 @@ function renderSlurmServer({ app, installed, section, element, command }, doc) {
   details.append(externalLink('Compute server documentation', documentation, { target: '_blank', rel: 'noopener' }));
 }
 
-const PACS_READ_ONLY_CONFIG = `(umask 077 && cat > pacs.json <<'EOF'
+const PACS_READ_ONLY_CONFIG = `(umask 077 && set -C && cat > pacs.json <<'EOF'
 {
   "limits": {
     "ownerBytes": 536870912,
@@ -447,6 +447,7 @@ function pacsStoreDetails(outputFamilies) {
     '  --principal lab-user \\',
     '  --node lab \\',
     '  --patient-id PAT001 \\',
+    '  --study-uid STUDY_INSTANCE_UID \\',
     '  --operations search,retrieve,store \\',
     `  --output-families ${outputFamilies.join(',')}`,
   ].join('\n');
@@ -504,13 +505,14 @@ function renderPacsGateway({ title, app, installed, section, element, command },
   const origin = doc.location?.origin;
   const allowOrigin = allowOriginFlag(origin, installed);
   const start = `./start.sh --runner simulate --data-dir ./pacs-data --pacs-config ./pacs.json${allowOrigin}`;
-  const readmePacsUrl = `${gateway.documentation.replace(/#.*$/, '')}#connect-a-pacs`;
+  const readmeBase = gateway.documentation.replace(/#.*$/, '');
+  const readmePacsUrl = `${readmeBase}#connect-a-pacs`;
+  const readmeSendUrl = `${readmeBase}#optional-send-results-back-to-pacs`;
   let step = 0;
   const stepHeading = text => root.append(element('h4', `${step += 1}. ${text}`));
 
   if (installed) root.append(element('p', 'This installed application does not open links. Open this webapp in a browser to use them.', { className: 'nd-message' }));
-  root.append(element('p', 'You need a Linux x86-64 machine that can reach your archive and an archive with DICOMweb (QIDO-RS and WADO-RS; STOW-RS is only needed to send results back). No GPU, Docker, or container image is needed.'));
-  root.append(element('p', 'Coordinate with your PACS administrator before connecting to a clinical archive. Start with synthetic or de-identified test data, not patient data.'));
+  root.append(element('p', 'Requires an archive with DICOMweb (QIDO-RS and WADO-RS; STOW-RS is only needed to send results back). No GPU, Docker, or container image is needed. Coordinate with your PACS administrator before connecting to a clinical archive, and start with synthetic or de-identified test data, not patient data.'));
 
   stepHeading('Download and extract on the PACS gateway machine');
   renderDownloadExtract({
@@ -524,13 +526,16 @@ function renderPacsGateway({ title, app, installed, section, element, command },
     doc,
   });
 
-  stepHeading('Write pacs.json (read-only by default)');
-  root.append(element('p', 'Inside the extracted folder, paste this command unchanged to create a private, read-only pacs.json (mode 0600 from the start). Then open pacs.json in an editor to replace the DICOMweb URLs and credentials so your archive password does not land in shell history (use bearerToken instead of username/password for bearer-token archives, or remove both on a private test archive without authentication):'));
+  stepHeading('Write pacs.json (read-only archive access)');
+  root.append(element('p', 'Inside the extracted folder, paste this command unchanged to create a private pacs.json file (mode 0600, refusing to overwrite an existing file) with read-only archive access. Then open pacs.json in an editor to replace the DICOMweb URLs and credentials so your archive password does not land in shell history (use bearerToken instead of username/password for bearer-token archives, or remove both on a private test archive without authentication):'));
   command(root, 'pacs-config', PACS_READ_ONLY_CONFIG);
-  root.append(element('p', 'Read-only access (search and retrieve, with required stowUrl left as "") prevents storing results back to PACS, but the PACS gateway still keeps queries, patient metadata and retrieved images in ./pacs-data while staged. Protect ./pacs-data as clinical storage even when read-only.'));
+  root.append(element('p', 'Read-only archive access (search and retrieve, with required stowUrl left as "") prevents storing results back to PACS, but the PACS gateway still keeps queries, patient metadata and retrieved images in ./pacs-data while staged. Protect ./pacs-data as clinical storage even when read-only.'));
 
   stepHeading('Start the PACS gateway');
-  root.append(element('p', 'By default the PACS gateway listens over HTTPS on all network interfaces (0.0.0.0:8765). For a test on the same machine, add --listen 127.0.0.1:8765. Passing --allow-origin adds an origin to the built-in Neurodesk origins; for isolated deployments that should only accept the origins you list, also pass --strict-origins.'));
+  const originRule = installed
+    ? 'Normal mode accepts the built-in Neurodesk origins, pages from this computer, the PACS gateway’s own page, and any --allow-origin entries. Strict mode (--strict-origins) accepts only --allow-origin entries and the PACS gateway’s own page; do not use --strict-origins with this installed application, because its local page uses a changing port.'
+    : 'Normal mode accepts the built-in Neurodesk origins, pages from this computer, the PACS gateway’s own page, and any --allow-origin entries. Strict mode (--strict-origins) accepts only --allow-origin entries and the PACS gateway’s own page; use --strict-origins only when the webapp’s origin is known and listed with --allow-origin.';
+  root.append(element('p', `By default the PACS gateway listens over HTTPS on all network interfaces (0.0.0.0:8765); add --listen 127.0.0.1:8765 for a test on the same machine. ${originRule}`));
   renderCertificateStart({
     root,
     start,
@@ -543,9 +548,7 @@ function renderPacsGateway({ title, app, installed, section, element, command },
     element,
     command,
   });
-  root.append(element('p', 'The --runner simulate flag lets the PACS gateway start without Docker or a GPU; all PACS operations talk to your real archive.'));
-  root.append(element('p', 'Run this in an interactive terminal and leave it open. After “pair code:” it prints the pairing code for step 5. If output is redirected to a file or service manager, the pairing code is hidden; read it from ./pacs-data/token instead. Ctrl+C stops the PACS gateway.'));
-  root.append(element('p', 'On a remote or cloud machine, allow incoming TCP port 8765 only from this computer’s address.'));
+  root.append(element('p', 'The --runner simulate flag starts the PACS gateway without Docker or a GPU while still talking to your real archive. Run this in an interactive terminal and leave it open (Ctrl+C stops it). After “pair code:” it prints the code for step 5; redirected output hides the pairing code, so read it from ./pacs-data/token instead. On a remote or cloud machine, allow incoming TCP port 8765 only from this computer’s address.'));
 
   if (installed) {
     stepHeading('Allow the PACS gateway in this application');
@@ -599,7 +602,7 @@ function renderPacsGateway({ title, app, installed, section, element, command },
     '  --patient-id PAT001 \\',
     '  --operations search,retrieve',
   ].join('\n'));
-  root.append(element('p', 'A --patient-id grant covers every study in the configured archive with that exact Patient ID, even from another issuer. Use a Patient ID known to be unique in the archive, or also pass --study-uid STUDY_INSTANCE_UID to restrict the grant to one study. Patient IDs and Study Instance UIDs are sensitive identifiers, including in shell history.'));
+  root.append(element('p', 'A --patient-id grant covers every study in the configured archive with that exact Patient ID, even from another issuer; use a Patient ID known to be unique in the archive or add --study-uid STUDY_INSTANCE_UID to limit access to one study. Each pacs grant replaces the owner’s entire grant for that node (it does not add to it), so always repeat every patient ID, study UID and modality that should stay allowed. Patient IDs and Study Instance UIDs are sensitive identifiers, including in shell history.'));
   steps(
     'In **PACS archive**, select **Refresh permissions**.',
     'Enter the exact granted patient ID in **Patient ID** and select **Search PACS**.',
@@ -622,16 +625,10 @@ function renderPacsGateway({ title, app, installed, section, element, command },
   storeDetails.append(element('p', store.description));
   storeDetails.append(element('p', 'In pacs.json, set cleanup.allowProtectedDeliveryRecords to true, set adapter.stowUrl to your archive’s DICOMweb STOW-RS URL (for example https://pacs.example.org/dicom-web), bump profileRevision to a new value (such as "r2"), keep destinationIdentity unchanged only if it is the same archive, and update the node fields to:'));
   command(storeDetails, 'pacs-store-config', store.nodePatch);
-  storeDetails.append(element('p', 'Existing grants stay attached to each owner and node across profile changes, so review active grants before enabling store. The running PACS gateway reloads pacs.json on pacs grant or an authenticated permission refresh; an invalid edit leaves the last valid configuration active (check the terminal log). Changing profileRevision pauses any in-flight deliveries until an operator reviews the destination and runs:'));
-  command(storeDetails, 'pacs-authorize-revision', [
-    './neurodesk-compute pacs authorize-revision \\',
-    '  --data-dir ./pacs-data \\',
-    '  --pacs-config ./pacs.json \\',
-    '  --transfer-id TRANSFER_ID \\',
-    '  --operator lab-admin \\',
-    '  --reviewed-destination lab-archive-1',
-  ].join('\n'));
-  storeDetails.append(element('p', 'Then grant store and the required output families for the owner:'));
+  const reloadRow = element('p', 'Existing grants stay attached to each owner and node across profile changes, so review active grants before enabling store. The running PACS gateway reloads pacs.json on pacs grant or an authenticated permission refresh; an invalid edit leaves the last valid configuration active. Changing profileRevision pauses in-flight deliveries; see ');
+  reloadRow.append(externalLink('PACS gateway README · send results back to PACS', readmeSendUrl), doc.createTextNode(' for transfer review and authorize-revision.'));
+  storeDetails.append(reloadRow);
+  storeDetails.append(element('p', 'Then update the owner’s grant to allow store and the required output families, repeating every restriction you want to keep (omit --study-uid only if the Patient ID is unique in the archive):'));
   command(storeDetails, 'pacs-store-grant', store.grantCommand);
   storeDetails.append(rich('p', store.sendStep));
 

@@ -939,18 +939,20 @@ test('PACS gateway setup dialogs explain read-only setup, grant lifecycle, app-s
     assert.notEqual(headings[0], 'PACS archive', `${id}: top-bar Standalone opens on command line / scanner options first`);
     const section = dialog.root.querySelector('#standalone-pacs').parentElement;
     const text = section.textContent;
-    // Says once that the PACS gateway is part of the Neurodesk compute server, then uses one name.
+    // Says once that the PACS gateway is part of the Neurodesk compute server, then uses one name; no repeated Linux x86-64 requirement in prose.
     assert.equal(text.match(/compute server/gi)?.length, 1, `${id}: should mention compute server only once`);
-    assert.match(text, /Linux x86-64.*DICOMweb.*QIDO-RS.*WADO-RS.*STOW-RS/s, id);
+    const proseWithoutDownloadLink = text.replace(section.querySelector('a[download]').textContent, '');
+    assert.equal(proseWithoutDownloadLink.match(/Linux x86-64/g)?.length, 1, `${id}: should mention Linux x86-64 only once in prose`);
+    assert.match(text, /DICOMweb.*QIDO-RS.*WADO-RS.*STOW-RS/s, id);
     assert.match(text, /No GPU, Docker, or container image is needed/, id);
     assert.match(text, /PACS administrator.*test data, not patient data/s, id);
     assert.equal(section.querySelector('a[download]').href, app.pacsGateway.download.url, id);
     assert.ok(section.querySelector('#pacs-extract').textContent.startsWith(`curl -fLO '${app.pacsGateway.download.url}'\ntar -xzf `), id);
-    // Read-only pacs.json example creates the file 0600 from the start via umask 077, edits credentials in editor, and explains clinical storage.
-    assert.match(text, /paste this command unchanged.*open pacs\.json in an editor.*shell history/s, id);
+    // Private pacs.json file created 0600 with no-clobber (set -C), read-only archive access, editor credentials, and clinical storage note.
+    assert.match(text, /paste this command unchanged to create a private pacs\.json file.*refusing to overwrite.*read-only archive access.*open pacs\.json in an editor.*shell history/s, id);
     assert.match(text, /keeps queries, patient metadata and retrieved images in \.\/pacs-data.*Protect \.\/pacs-data as clinical storage even when read-only/s, id);
     const configCmd = section.querySelector('#pacs-config').textContent;
-    assert.match(configCmd, /^\(umask 077 && cat > pacs\.json <<'EOF'\n/, id);
+    assert.match(configCmd, /^\(umask 077 && set -C && cat > pacs\.json <<'EOF'\n/, id);
     assert.doesNotMatch(configCmd, /chmod 600/, `${id}: create private from start instead of chmod afterwards`);
     const jsonMatch = /cat > pacs\.json <<'EOF'\n([\s\S]+?)\nEOF/.exec(configCmd);
     assert.ok(jsonMatch, `${id}: copyable pacs.json heredoc`);
@@ -958,17 +960,19 @@ test('PACS gateway setup dialogs explain read-only setup, grant lifecycle, app-s
     assert.deepEqual(parsedConfig.nodes[0].operations, ['search', 'retrieve'], id);
     assert.equal(parsedConfig.cleanup.allowProtectedDeliveryRecords, false, id);
     assert.equal(parsedConfig.nodes[0].adapter.stowUrl, '', id);
-    // Network exposure before start, certificate choice, origin allowlist, hidden pairing code on redirect, fingerprint and browser permissions.
-    assert.match(text, /all network interfaces \(0\.0\.0\.0:8765\).*--listen 127\.0\.0\.1:8765.*--strict-origins/s, id);
+    // Network exposure and accurate normal vs strict origin rules, certificate choice, origin allowlist, hidden pairing code, fingerprint.
+    assert.match(text, /all network interfaces \(0\.0\.0\.0:8765\).*--listen 127\.0\.0\.1:8765/s, id);
+    assert.match(text, /Normal mode accepts the built-in Neurodesk origins, pages from this computer, the PACS gateway’s own page, and any --allow-origin entries\./, id);
+    assert.match(text, /Strict mode \(--strict-origins\) accepts only --allow-origin entries and the PACS gateway’s own page; use --strict-origins only when the webapp’s origin is known and listed with --allow-origin\./, id);
     assert.equal(section.querySelector('#pacs-start').textContent, "./start.sh --runner simulate --data-dir ./pacs-data --pacs-config ./pacs.json --allow-origin 'https://preview.example'", id);
     assert.match(section.querySelector('#pacs-tls').textContent, /--tls-cert \/path\/to\/cert\.pem --tls-key \/path\/to\/key\.pem$/, id);
-    assert.match(text, /output is redirected.*pairing code is hidden/s, id);
+    assert.match(text, /redirected output hides the pairing code.*\/pacs-data\/token/s, id);
     assert.equal(section.querySelector('#pacs-fingerprint').textContent, 'openssl x509 -noout -fingerprint -sha256 -in ./pacs-data/cert.pem', id);
     assert.match(text, /If you blocked local network access.*Local network.*Firefox/s, id);
-    // Owner ID comes from the PACS panel (no owners.json / sessions.json inspection), read-only grant, study scope, roles, and accurate lifecycle.
+    // Owner ID comes from the PACS panel (no owners.json / sessions.json inspection), read-only grant, grant replacement warning, roles, and accurate lifecycle.
     assert.doesNotMatch(text, /owners\.json|sessions\.json/, `${id}: guide gets owner ID from the panel, not server session files`);
     assert.match(text, /Copy the Owner ID shown in the panel.*approved channel.*gives no archive access by itself/s, id);
-    assert.match(text, /even from another issuer.*--study-uid.*sensitive identifiers, including in shell history/s, id);
+    assert.match(text, /even from another issuer.*--study-uid.*Each pacs grant replaces the owner’s entire grant for that node \(it does not add to it\), so always repeat every patient ID, study UID and modality that should stay allowed\..*sensitive identifiers, including in shell history/s, id);
     const grantCmd = section.querySelector('#pacs-grant').textContent;
     assert.match(grantCmd, /--operations search,retrieve/, id);
     assert.doesNotMatch(grantCmd, /\bstore\b/, `${id}: default grant must be read-only`);
@@ -976,7 +980,7 @@ test('PACS gateway setup dialogs explain read-only setup, grant lifecycle, app-s
     assert.match(text, expectedStore.role, id);
     assert.match(text, /Closing the tab clears the browser’s credential.*PACS gateway keeps the credential and grant.*Only a successful Disconnect revokes/s, id);
     assert.match(section.querySelector('#pacs-revoke').textContent, /\.\/neurodesk-compute pacs revoke-owner/, id);
-    // Collapsed optional sections: send back, DIMSE + DICOM limits, troubleshooting.
+    // Collapsed optional sections: send back (keeps --study-uid, links README for authorize-revision), DIMSE + DICOM limits, troubleshooting.
     const disclosures = [...section.querySelectorAll('details')];
     assert.ok(disclosures.every(d => !d.open), `${id}: optional disclosures start collapsed`);
     const storeDisclosure = disclosures.find(d => /send .* back to PACS/i.test(d.querySelector('summary').textContent));
@@ -985,10 +989,13 @@ test('PACS gateway setup dialogs explain read-only setup, grant lifecycle, app-s
     assert.ok(storeDisclosure.querySelector('a[href*="pacs-destination-qualification.md"]'), id);
     assert.match(storeDisclosure.textContent, /bump profileRevision.*destinationIdentity unchanged only if it is the same archive/s, id);
     assert.match(storeDisclosure.textContent, /Existing grants stay attached.*reloads pacs\.json on pacs grant or an authenticated permission refresh.*invalid edit leaves the last valid configuration active/s, id);
-    assert.match(storeDisclosure.querySelector('#pacs-authorize-revision').textContent, /\.\/neurodesk-compute pacs authorize-revision/, id);
+    assert.equal(storeDisclosure.querySelector('#pacs-authorize-revision'), null, `${id}: authorize-revision command lives in README, not in-app guide`);
+    assert.ok(storeDisclosure.querySelector('a[href*="#optional-send-results-back-to-pacs"]'), `${id}: links to README delivery-recovery section`);
     assert.match(storeDisclosure.querySelector('#pacs-store-config').textContent, /"profileRevision": "r2"/, id);
     assert.match(storeDisclosure.querySelector('#pacs-store-config').textContent, new RegExp(expectedStore.sop.replaceAll('.', '\\.')), id);
-    assert.match(storeDisclosure.querySelector('#pacs-store-grant').textContent, new RegExp(`--output-families ${expectedStore.family}`), id);
+    const storeGrant = storeDisclosure.querySelector('#pacs-store-grant').textContent;
+    assert.match(storeGrant, /--study-uid STUDY_INSTANCE_UID/, `${id}: store grant example preserves --study-uid restriction`);
+    assert.match(storeGrant, new RegExp(`--output-families ${expectedStore.family}`), id);
     assert.match(storeDisclosure.textContent, new RegExp(expectedStore.button), id);
     const dimseDisclosure = disclosures.find(d => /DIMSE/.test(d.querySelector('summary').textContent));
     assert.ok(dimseDisclosure, `${id}: collapsed DIMSE & limits section`);
@@ -998,12 +1005,13 @@ test('PACS gateway setup dialogs explain read-only setup, grant lifecycle, app-s
     assert.ok(troubleDisclosure, `${id}: troubleshooting disclosure`);
     dom.window.close();
 
-    // Installed desktop variant omits self-signed cert steps and documents NEURODESK_COMPUTE_ORIGINS.
+    // Installed desktop variant omits self-signed cert steps, warns against --strict-origins, and documents NEURODESK_COMPUTE_ORIGINS.
     const desktopDom = new JSDOM('<html><body></body></html>', { url: `http://127.0.0.1:41234/${id}/` });
     const desktopDialog = openStandalone({ title, app, installed: true, renderComputeServer }, desktopDom.window.document);
     const desktopSection = desktopDialog.root.querySelector('#standalone-pacs').parentElement;
     assert.equal(desktopSection.querySelector('#pacs-start'), null, id);
     assert.equal(desktopSection.querySelector('#pacs-fingerprint'), null, id);
+    assert.match(desktopSection.textContent, /do not use --strict-origins with this installed application, because its local page uses a changing port/i, id);
     assert.match(desktopSection.querySelector('#pacs-origins').textContent, /^export NEURODESK_COMPUTE_ORIGINS=https:/, id);
     assert.match(desktopSection.querySelector('#pacs-origins-windows').textContent, /^\$env:NEURODESK_COMPUTE_ORIGINS = 'https:/, id);
     desktopDom.window.close();

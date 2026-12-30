@@ -103,7 +103,7 @@ export interface WatchOptions {
   requestTimeoutMs?: number;
 }
 
-export interface ComputeClientOptions { baseUrl: string; token?: string; fetch?: typeof fetch }
+export interface ComputeClientOptions { baseUrl: string; token?: string; clientId?: string; fetch?: typeof fetch }
 
 export class ComputeError extends Error {
   code: string;
@@ -116,7 +116,10 @@ export class ComputeClient {
   constructor(options: ComputeClientOptions);
   readonly baseUrl: string;
   readonly token: string;
+  readonly clientId: string;
   info(options?: { signal?: AbortSignal }): Promise<ComputeInfo>;
+  pair(code: string, options?: { signal?: AbortSignal }): Promise<{ token: string; clientId: string }>;
+  disconnect(): Promise<void>;
   submit(spec: object, files: Record<string, Blob>, options?: { signal?: AbortSignal }): Promise<{ id: string; status: ComputeJobStatus; position: number }>;
   job(id: string, options?: { signal?: AbortSignal }): Promise<ComputeJob>;
   watch(id: string, handlers?: WatchHandlers, options?: WatchOptions): Promise<ComputeJob>;

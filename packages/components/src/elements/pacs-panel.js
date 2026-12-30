@@ -1693,6 +1693,11 @@ export function definePacsPanel(view = globalThis.window) {
       }
     }
 
+    #invalidateSession() {
+      this.#refreshError = null;
+      this.#connection?.invalidateSession?.('This pairing is no longer valid. Enter the pairing code to connect again.');
+    }
+
     async refreshCapabilities() {
       if (!this.#client || this.#busy) return this.archiveEnabled;
       const gen = this.#sessionGen;
@@ -1704,15 +1709,7 @@ export function definePacsPanel(view = globalThis.window) {
         const nextInfo = await client.info({ signal: controller.signal });
         if (gen !== this.#sessionGen || controller.signal.aborted) return false;
         if (!Array.isArray(nextInfo?.tools)) {
-          this.#info = nextInfo;
-          this.#ownerId = '';
-          this.#refreshError = 'This pairing is no longer valid. Disconnect and pair again.';
-          this.#populateNodes();
-          this.#onCapabilityChange?.({
-            enabled: this.archiveEnabled,
-            client: this.#client,
-            info: this.#info,
-          });
+          this.#invalidateSession();
           return false;
         }
         this.#info = nextInfo;
@@ -1725,9 +1722,11 @@ export function definePacsPanel(view = globalThis.window) {
         return this.archiveEnabled;
       } catch (error) {
         if (gen === this.#sessionGen) {
-          this.#refreshError = error?.status === 401
-            ? 'This pairing is no longer valid. Disconnect and pair again.'
-            : `Could not refresh permissions: ${error?.message || 'request failed'}`;
+          if (error?.status === 401) {
+            this.#invalidateSession();
+            return false;
+          }
+          this.#refreshError = `Could not refresh permissions: ${error?.message || 'request failed'}`;
         }
         return false;
       } finally {
@@ -1744,9 +1743,10 @@ export function definePacsPanel(view = globalThis.window) {
       const usable = this.#hasUsableArchiveNode();
       const connected = Boolean(this.#client);
       const showOwner = Boolean(connected && this.#ownerId && this.#info?.ownership === 'pairing');
+      const missingLegacyOwner = Boolean(connected && this.#info?.ownership === 'pairing' && !this.#ownerId);
       if (this.#ownerField) {
         this.#ownerField.hidden = !showOwner;
-        if (showOwner) this.#ownerCode.textContent = this.#ownerId;
+        this.#ownerCode.textContent = showOwner ? this.#ownerId : '';
       }
       this.#workspace.hidden = !enabled;
       this.#refreshPermsBtn.hidden = !connected;
@@ -1762,6 +1762,11 @@ export function definePacsPanel(view = globalThis.window) {
         this.#capabilityNote.dataset.kind = 'error';
         this.#capabilityNote.className = 'nd-message error';
         this.#capabilityNote.textContent = this.#refreshError;
+      } else if (missingLegacyOwner) {
+        this.#capabilityNote.hidden = false;
+        this.#capabilityNote.dataset.kind = 'disabled';
+        this.#capabilityNote.className = 'nd-message info';
+        this.#capabilityNote.textContent = 'No Owner ID for this older session. Disconnect and pair again (needs a new grant).';
       } else if (!usable) {
         this.#capabilityNote.hidden = false;
         this.#capabilityNote.dataset.kind = 'disabled';

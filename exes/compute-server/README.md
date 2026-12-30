@@ -158,11 +158,12 @@ compute server needs the archive credentials.
 1. Enable QIDO-RS and WADO-RS on the archive (STOW-RS is only needed to send
    results back). For Orthanc with the DICOMweb plugin, the default service
    root ends in `/dicom-web`. Inside the extracted server folder, create a
-   private, read-only `pacs.json` (mode `0600` from the start), then edit the
-   URLs and credentials in an editor so secrets do not land in shell history.
+   private `pacs.json` file (mode `0600`, refusing to overwrite an existing
+   file) with read-only archive access, then edit the URLs and credentials in
+   an editor so secrets do not land in shell history.
 
    ```sh
-   (umask 077 && cat > pacs.json <<'EOF'
+   (umask 077 && set -C && cat > pacs.json <<'EOF'
    {
      "limits": {
        "ownerBytes": 536870912, "installationBytes": 1073741824,
@@ -219,9 +220,14 @@ compute server needs the archive credentials.
 
 2. Start the server in an interactive terminal. By default `serve` listens over
    HTTPS on `0.0.0.0:8765`; pass `--listen 127.0.0.1:8765` (or another loopback
-   port) for a same-machine test, and add `--strict-origins` with explicit
-   `--allow-origin` flags for isolated deployments. This loopback smoke test
-   uses a simulated compute runner; archive operations still reach the PACS.
+   port) for a same-machine test. Normal mode accepts the built-in Neurodesk
+   origins, pages from this computer (loopback), the server's own page, and any
+   `--allow-origin` origins. Strict mode (`--strict-origins`) accepts only the
+   listed `--allow-origin` origins and the server's own page; use
+   `--strict-origins` only when the webapp's origin is known and listed (do not
+   use it with the installed desktop application, whose local page uses a
+   changing port). This loopback smoke test uses a simulated compute runner;
+   archive operations still reach the PACS.
 
    ```sh
    ./neurodesk-compute serve --runner simulate --listen 127.0.0.1:18765 \
@@ -248,8 +254,11 @@ compute server needs the archive credentials.
 
    `--patient-id` matches every study in the configured archive with that exact
    Patient ID, even from another issuer; use a Patient ID known to be unique in
-   the archive or also pass `--study-uid STUDY_INSTANCE_UID`. Patient IDs and
-   Study Instance UIDs are sensitive identifiers, including in shell history.
+   the archive or also pass `--study-uid STUDY_INSTANCE_UID`. Each `pacs grant`
+   replaces the owner's entire grant for that node (it does not add to it), so
+   always repeat every patient ID, study UID and modality that should stay
+   allowed. Patient IDs and Study Instance UIDs are sensitive identifiers,
+   including in shell history.
 
 4. Click **Refresh permissions** in the PACS panel, search by the exact patient
    ID, choose one study, assign the series roles (Brain extraction: one 3D
@@ -293,16 +302,35 @@ before enabling writes or changing a destination's identity or revision.
    Existing owner grants stay attached to the owner and node across profile
    changes — review active grants before enabling `store`. The running server
    reloads `pacs.json` on `pacs grant` or an authenticated permission refresh;
-   an invalid edit leaves the last valid configuration active. Changing
-   `profileRevision` pauses in-flight deliveries until an operator reviews the
-   destination and runs `./neurodesk-compute pacs authorize-revision`.
+   an invalid edit leaves the last valid configuration active.
+
+   Changing `profileRevision` pauses in-flight deliveries for that node. Before
+   resuming a paused delivery:
+   - List transfers to find its `transfer_id`:
+     ```sh
+     ./neurodesk-compute pacs list-transfers --data-dir ./lab-data --pacs-config ./pacs.json
+     ```
+   - Reconcile any `unknown` slice outcomes first.
+   - If the actual destination archive changed (`destinationIdentity` changed),
+     do not resume — create a new export instead.
+   - For a qualified profile revision change on the same archive, authorize and
+     resume the paused delivery:
+     ```sh
+     ./neurodesk-compute pacs authorize-revision --data-dir ./lab-data \
+       --pacs-config ./pacs.json --transfer-id TRANSFER_ID \
+       --operator lab-admin --reviewed-destination lab-archive-1
+     ```
 
 2. Grant `store` and the matching output families (for example `derivedMR` for
-   Easy MP2RAGE or `seg,sr` for Brain extraction):
+   Easy MP2RAGE or `seg,sr` for Brain extraction). Because `pacs grant`
+   replaces the owner's entire grant for that node, repeat every patient ID,
+   study UID and modality restriction that should stay allowed (omit
+   `--study-uid` only if the Patient ID is unique in the archive):
 
    ```sh
    ./neurodesk-compute pacs grant --data-dir ./lab-data --pacs-config ./pacs.json \
      --owner OWNER_ID --principal lab-user --node lab --patient-id PAT001 \
+     --study-uid STUDY_INSTANCE_UID \
      --operations search,retrieve,store --output-families derivedMR
    ```
 
