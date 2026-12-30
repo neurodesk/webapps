@@ -7363,39 +7363,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261213",
-          "url": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-linux-x64.tar.gz",
-          "sha256": "ec7058ec2a160154e7d887ed7bc9d4e43a730a7be8ad15d7be2fdf5c6a01afcb",
-          "bytes": 43287827,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf t2-mapping-0.1.20261213-linux-x64.tar.gz\n./t2-mapping-0.1.20261213-linux-x64/t2-mapping echoes.nii.gz results --times 10,30,50,70",
+          "version": "0.1.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261230/t2-mapping-0.1.20261230-linux-x64.tar.gz",
+          "sha256": "fa3b020f4be76bf2f2587a7864a3d1929543152e98246065d9a52e6b8e63ccaa",
+          "bytes": 43285390,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261230/t2-mapping-0.1.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf t2-mapping-0.1.20261230-linux-x64.tar.gz\n./t2-mapping-0.1.20261230-linux-x64/t2-mapping echoes.nii.gz results --times 10,30,50,70",
           "scanner": {
             "displayName": "T2 Mapping",
-            "descriptorSha256": "3bd8eeb1f57a59a8bfd5e07ff81c63b596921939f29cc7b9b0706ed441ee1c1f"
+            "descriptorSha256": "68e7e9776bbbb0b276924c9afa1afc117b417ac67e55c09f6688221b4db82d18"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261213",
-          "url": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-macos-arm64.pkg",
-          "sha256": "bee1ce1811d994e0a710f01ccc489e4a26babcbc80b382a384c76128427fb733",
-          "bytes": 36726082,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg t2-mapping-0.1.20261213-macos-arm64.pkg -target /\nt2-mapping self-check\nt2-mapping echoes.nii.gz results --times 10,30,50,70"
+          "version": "0.1.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261230/t2-mapping-0.1.20261230-macos-arm64.pkg",
+          "sha256": "fc5b83ba69f5fd9890b9e5cb6063f78af0b989340c9a5d7301f409c4f1c68b70",
+          "bytes": 36727399,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261230/t2-mapping-0.1.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg t2-mapping-0.1.20261230-macos-arm64.pkg -target /\nt2-mapping self-check\nt2-mapping echoes.nii.gz results --times 10,30,50,70"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261213",
-          "url": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-windows-x64.zip",
-          "sha256": "d4a7f29e087f5a821048135342bf7c2c248b7b045a48db842e70f3a4665471e9",
-          "bytes": 32937783,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261213/t2-mapping-0.1.20261213-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\t2-mapping-0.1.20261213-windows-x64.zip -DestinationPath .\n.\\t2-mapping-0.1.20261213-windows-x64\\t2-mapping.exe echoes.nii.gz results --times 10,30,50,70",
+          "version": "0.1.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261230/t2-mapping-0.1.20261230-windows-x64.zip",
+          "sha256": "74a0d96c0eb85000fa2243d8ed716ae906f80129f5b932d3b143b55f5118400c",
+          "bytes": 32936913,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t2-mapping-v0.1.20261230/t2-mapping-0.1.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\t2-mapping-0.1.20261230-windows-x64.zip -DestinationPath .\n.\\t2-mapping-0.1.20261230-windows-x64\\t2-mapping.exe echoes.nii.gz results --times 10,30,50,70",
           "scanner": {
             "displayName": "T2 Mapping",
-            "descriptorSha256": "405b73b3460aac174972462a1e959a1638902acf525490a6ba387c2f75d7eb80"
+            "descriptorSha256": "06a6fffe6b095d31cc121c14ae85aa905550dfa678636b75910d7f3b375bd1c0"
           }
         }
       ],
