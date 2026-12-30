@@ -108,6 +108,18 @@ uses a 7T protocol's values, with a warning. With --sa2rage, give --sa-tr, --sa-
 
 The Rust CLI has no denoising or DICOM input and is not released.
 
+## Residual slope of T1 on B1 (an option, off by default)
+
+After the B1 correction, T1 can still rise with B1. --t1-b1-slope S takes that out: S ms
+off T1 for each 0.1 of B1 above 1, and S ms added for each 0.1 below. On the web page it
+is the field under Sequence parameters, Advanced. The default is 0, which changes nothing.
+
+- It is not a standard step. Do not use it at another field strength without checking.
+- All of it is taken out for a T1 of 0.7 to 2.5 s, fading to none at 0.5 s and at 4 s.
+  The B1-corrected UNI is made from the new T1. The uncorrected T1 does not change.
+- The Python tool, the portable command line and the web page write the value into the
+  parameters file.
+
 ## Command line (portable)
 
 The released command line is `easy-mp2rage` from `packages/easy-mp2rage`. It
@@ -163,7 +175,7 @@ Tests:
 - B1 holds at the reference voltage of its own scan (TxRefAmp). The page and the Python
   tool read it from the headers or sidecars and multiply B1 by the MP2RAGE's voltage over
   the B1 scan's. The B1 map they save is the MP2RAGE's. Without both voltages the factor
-  is 1. In Python and Rust, --b1-scale sets it.
+  is 1. In every command line, --b1-scale sets it.
 - Use the plain UNI, not UNI-DEN, as the input to correction if you have it.
   Voxels where the B1 fit does not converge are left as 0.
 - Research code, no warranty. Check the maps and the parameters.

@@ -8,6 +8,7 @@ import { readNifti, voxelGrid, writeNiftiGz } from './nifti.js';
 import {
   B1_MAP_KINDS,
   assertNonEmptyT1Map,
+  b1VoltageFactor,
   outputFiles,
   parametersRecord,
   validateMp2rageParams,
@@ -70,6 +71,18 @@ async function readVolume(path, role) {
   }
 }
 
+// TxRefAmp in the sidecar that dcm2niix writes beside an image, 0 without one.
+async function referenceVoltage(path) {
+  const sidecar = path.replace(/\.nii(\.gz)?$/i, '.json');
+  if (sidecar === path) return 0;
+  try {
+    return Number(JSON.parse(await readFile(sidecar, 'utf8')).TxRefAmp) || 0;
+  } catch (error) {
+    if (error.code === 'ENOENT') return 0;
+    throw new Error(`${sidecar}: ${error.message}`);
+  }
+}
+
 const grid = (volume) => volume.dims.slice(0, 3);
 
 // The core combines these images voxel for voxel, so their dimensions and affines must agree;
@@ -103,6 +116,8 @@ export async function correct({
   sa2rageParameters,
   b1Type,
   referenceAngle = 80,
+  b1Scale,
+  t1B1Slope = 0,
   extendFov = false,
   fallbackUncorrected = false,
   output,
@@ -119,8 +134,13 @@ export async function correct({
   }
   if (b1 && !Object.hasOwn(B1_MAP_KINDS, b1Type ?? '')) throw new Error('Declare the measured B1 map units: tfl, percent or relative.');
   if (b1 && !(referenceAngle >= 0.001 && referenceAngle <= 180)) throw new Error('The reference angle must be between 0.001 and 180 degrees.');
+  if (b1Scale !== undefined && !(b1Scale > 0)) throw new Error('The B1 scale must be above 0.');
+  if (!Number.isFinite(t1B1Slope)) throw new Error('The T1 slope on B1 must be a number.');
   const destination = resolve(output);
   await assertNewOutput(destination);
+  const voltage = b1Scale === undefined
+    ? b1VoltageFactor(await referenceVoltage(uni), await referenceVoltage(b1 ?? sa2rage))
+    : { factor: b1Scale, text: `B1 is multiplied by ${b1Scale}, as given` };
   loadCore();
   const uniVolume = await readVolume(uni, 'UNI');
   const inv2Volume = inv2 ? await readVolume(inv2, 'INV2') : null;
@@ -128,7 +148,7 @@ export async function correct({
   const dims = Uint32Array.from(grid(uniVolume));
   // An empty INV2 tells the core to use the Python reference UNI contrast mask.
   const mask = inv2Volume ? inv2Volume.data : new Float32Array();
-  const mp = Float64Array.from(mp2rage);
+  const mp = Float64Array.from([...mp2rage, t1B1Slope, voltage.factor]);
   let mode;
   let result;
   if (sa2rage) {
@@ -172,11 +192,13 @@ export async function correct({
     sa2rage: sa2rageParameters,
     b1MapType: b1Type,
     referenceAngle,
+    b1Scale: voltage.factor,
+    t1B1Slope,
     extendFov,
     fallbackUncorrected,
     maskSource: inv2Volume ? 'INV2' : 'UNI',
   };
-  return writeOutputs({ output: destination, task: 't1', mode, uni: uniVolume, volumes, parameters });
+  return { ...await writeOutputs({ output: destination, task: 't1', mode, uni: uniVolume, volumes, parameters }), note: voltage.text };
 }
 
 export async function denoise({ uni, inv1, inv2, regularization = 6, output }) {

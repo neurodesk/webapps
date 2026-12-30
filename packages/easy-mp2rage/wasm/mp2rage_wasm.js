@@ -350,7 +350,8 @@ export function t1map_b1(uni, inv2, b1_map, dims, uni_aff, b1_dims, b1_aff, kind
  *
  * Pass an empty `inv2` slice to derive a mask from |UNI - median(UNI)|.
  * `dims`/`sa_dims` are `[nx,ny,nz]`; affines are row-major 4x4 (len 16);
- * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the B1 factor (see `Mp2rageParams`);
+ * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the slope of T1
+ * on B1 to take out (ms per 0.1 of B1) and the B1 factor (see `Mp2rageParams`);
  * `sa` params = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,avgT1].
  * @param {Float32Array} uni
  * @param {Float32Array} inv2

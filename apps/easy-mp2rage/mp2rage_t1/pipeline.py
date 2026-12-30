@@ -179,7 +179,7 @@ def _load_series(rec, workdir, tag):
 # ---------------------------------------------------------------------------
 # main entry
 # ---------------------------------------------------------------------------
-def run(inputs, output, *, trflash_ms=None, inv_eff=0.96,
+def run(inputs, output, *, trflash_ms=None, inv_eff=0.96, t1_b1_slope=0.0,
         sa2rage_tr=None, sa2rage_td1=None, sa2rage_td2=None,
         sa2rage_fa=None, sa2rage_nz=None, sa2rage_avgt1=None, b0=None,
         sa2rage_trflash_ms=None, sa2rage_keep_sign=False,
@@ -272,6 +272,8 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96,
     if not mp._timing_valid(MP['TR'], MP['TIs'], MP['NZslices'], MP['TRFLASH']):
         log("  WARNING: the MP2RAGE's pulses do not fit between its inversion times. Give "
             "the counts with --mp2rage-nz, or the time between pulses with --trflash.")
+    if t1_b1_slope:
+        log(f"  T1's slope on B1: {t1_b1_slope:g} ms per 0.1 of B1 is taken out")
 
     # ---- 3. brain mask -----------------------------------------------------
     if 'inv2' in by:
@@ -380,7 +382,8 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96,
             log(f"  WARNING: {outside.sum()} brain voxels are outside the SA2RAGE's field of view")
 
         res = mp.t1b1_correct(uni, ratio_mp, MP, SA, brain=mask.astype(float),
-                              inversion_efficiency=inv_eff, n_iter=3, b1_scale=b1_scale)
+                              inversion_efficiency=inv_eff, n_iter=3, b1_scale=b1_scale,
+                              t1_b1_slope=t1_b1_slope)
         T1c, B1c, UNIc = res['T1'], res['B1'], res['MP2RAGEcorr']
         noncoverged = (B1c >= 1.9) | (B1c <= 0.05) | np.isclose(T1c, 4000.0, atol=2.0)
         B1c = B1c * b1_scale
@@ -433,7 +436,8 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96,
 
         res = mp.t1b1_correct_with_b1map(uni, np.nan_to_num(B1_grid, nan=0.0), MP,
                                          brain=mask.astype(float),
-                                         inversion_efficiency=inv_eff)
+                                         inversion_efficiency=inv_eff,
+                                         t1_b1_slope=t1_b1_slope)
         T1c, UNIc = res['T1'], res['MP2RAGEcorr']
         noncoverged = np.isclose(T1c, 4000.0, atol=2.0) | (T1c == 0)
         b1_prov = dict(source=b1_src, type=b1_map_type,
@@ -483,6 +487,7 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96,
         mp2rage=MP,
         inversion_efficiency=inv_eff,
         b1_voltage_factor=b1_scale,
+        t1_b1_slope_ms_per_tenth=t1_b1_slope,
         trflash_supplied_ms=trflash_ms,
         notes=[
             "MP2RAGE TRFLASH (GRE readout TR) is not stored in DICOM; TRFLASH_from and "

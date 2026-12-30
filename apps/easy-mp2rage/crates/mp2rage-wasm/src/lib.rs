@@ -46,8 +46,10 @@ fn aff(a: &[f32]) -> Affine {
     m
 }
 fn mp_params(p: &[f64]) -> Mp2rageParams {
-    Mp2rageParams { tr: p[0], tis: (p[1], p[2]), flip: (p[3], p[4]), nz: (p[5], p[6]), flash_tr: p[7], inv_eff: p[8],
-        b1_scale: p.get(9).copied().unwrap_or(1.0) }
+    Mp2rageParams {
+        tr: p[0], tis: (p[1], p[2]), flip: (p[3], p[4]), nz: (p[5], p[6]), flash_tr: p[7], inv_eff: p[8],
+        t1_b1_slope: p.get(9).copied().unwrap_or(0.0), b1_scale: p.get(10).copied().unwrap_or(1.0),
+    }
 }
 fn sa_params(p: &[f64]) -> Sa2rageParams {
     Sa2rageParams { tr: p[0], tis: (p[1], p[2]), flip: (p[3], p[4]), nz: (p[5], p[6]), flash_tr: p[7], average_t1: p[8] }
@@ -102,7 +104,8 @@ impl T1Result {
 ///
 /// Pass an empty `inv2` slice to derive a mask from |UNI - median(UNI)|.
 /// `dims`/`sa_dims` are `[nx,ny,nz]`; affines are row-major 4x4 (len 16);
-/// `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the B1 factor (see `Mp2rageParams`);
+/// `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the slope of T1
+/// on B1 to take out (ms per 0.1 of B1) and the B1 factor (see `Mp2rageParams`);
 /// `sa` params = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,avgT1].
 #[wasm_bindgen]
 pub fn t1map_sa2rage(
@@ -117,7 +120,7 @@ pub fn t1map_sa2rage(
     sa_p: &[f64],
     fallback_uncorrected: bool,
 ) -> Result<T1Result, JsError> {
-    if !(9..=10).contains(&mp.len()) {
+    if !(9..=11).contains(&mp.len()) {
         return Err(JsError::new("Supply all nine MP2RAGE acquisition parameters."));
     }
     if sa_p.len() != 9 {
@@ -167,7 +170,7 @@ pub fn t1map_b1(
     extend_fov: bool,
     fallback_uncorrected: bool,
 ) -> Result<T1Result, JsError> {
-    if !(9..=10).contains(&mp.len()) {
+    if !(9..=11).contains(&mp.len()) {
         return Err(JsError::new("Supply all nine MP2RAGE acquisition parameters."));
     }
     let (nx, ny, nz) = (dims[0] as usize, dims[1] as usize, dims[2] as usize);

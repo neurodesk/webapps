@@ -97,6 +97,43 @@ def test_darkest_voxels_get_a_t1():
     assert abs(t1 - 5.0) < 1e-9, t1
 
 
+def test_slope_of_t1_on_b1():
+    # by hand, 15 ms for each 0.1 of B1: all of it at a T1 of 0.7 to 2.5 s, half at 0.6 and
+    # 3.25 s, none at the ends of the lookup and at 4 s, which stands for "no answer"
+    for t1, b1, new in ((1.2, 0.7, 1.245), (1.2, 1.2, 1.17), (0.7, 0.8, 0.73), (2.5, 0.8, 2.53),
+                        (0.6, 0.8, 0.615), (3.25, 0.8, 3.265), (0.5, 0.8, 0.5), (4.0, 0.8, 4.0),
+                        (5.0, 0.8, 5.0)):
+        assert abs(model.level_b1(t1, b1, 15.0) - new) < 1e-12 and model.level_b1(t1, b1, 0.0) == t1
+
+    # both corrections, on every UNI and B1 there is: T1 by the formula, the same B1, "no
+    # answer" still 4 s, and a corrected UNI that gives the new T1 back at a B1 of 1
+    rng = np.random.default_rng(0)
+    uni, ratio, b1 = rng.integers(0, 4096, SHAPE), rng.uniform(-0.3, 0.6, SHAPE), rng.uniform(0.2, 2.0, SHAPE)
+    for correct in (lambda s: model.t1b1_correct(uni, ratio, MP, SA, t1_b1_slope=s),
+                    lambda s: model.t1b1_correct_with_b1map(uni, b1, MP, t1_b1_slope=s)):
+        off, on = correct(0.0), correct(15.0)
+        t1 = off['T1'] / 1000
+        want = t1 - 0.15 * (off['B1'] - 1) * np.interp(t1, [0.5, 0.7, 2.5, 4.0], [0, 1, 1, 0])
+        assert np.abs(on['T1'] - 1000 * want).max() < 1e-9 and np.array_equal(on['B1'], off['B1'])
+        none, tissue = off['T1'] == 4000, (on['T1'] > 700) & (on['T1'] < 2500)
+        assert none.sum() > 100 and (on['T1'][none] == 4000).all()
+        back = 1000 * model.t1_from_uni(on['MP2RAGEcorr'], *[MP[k] for k in ('TR', 'TIs', 'FlipDegrees', 'NZslices', 'TRFLASH')])
+        assert np.abs(back - on['T1'])[tissue].max() < 1 < np.abs(back - off['T1'])[tissue].max()
+
+    # the whole pipeline, with either B1 source
+    b1, inside = field(1.25), ((X / [42, 50, 38]) ** 2).sum(-1) < 1
+    with tempfile.TemporaryDirectory() as d:
+        nib.save(nib.Nifti1Image(b1.astype(np.float32), np.diag([4.0, 4, 4, 1])), d + '/b1.nii.gz')
+        for source in ({}, dict(b1_map=d + '/b1.nii.gz', b1_map_type='relative')):
+            (off, log0, _), (on, log, _) = run(b1, **source), run(b1, t1_b1_slope=15.0, **source)
+            change = on['t1_corrected'] - off['t1_corrected']
+            assert np.abs(change + 150 * (b1 - 1))[inside].max() < 3
+            assert [r['params']['t1_b1_slope_ms_per_tenth'] for r in (off, on)] == [0, 15]
+            assert '15 ms per 0.1 of B1' in log and 'slope' not in log0
+            print(f"  15 ms per 0.1 of B1: {change[MIDDLE]:+.1f} ms in the middle, where B1 is {b1[MIDDLE]:.2f}, "
+                  f"{change[inside].max():+.1f} ms further out")
+
+
 def test_open_holes_in_the_mask():
     head = np.zeros((30, 28, 26))
     head[3:27, 3:25, 2:24] = 1

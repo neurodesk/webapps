@@ -39,7 +39,7 @@ fn assert_close(name: &str, got: &Array3<f64>, want: &Array3<f64>, rtol: f64, at
 }
 
 fn mp() -> Mp2rageParams {
-    Mp2rageParams { tr: 4.3, tis: (0.840, 2.370), flip: (5.0, 6.0), nz: (64.0, 128.0), flash_tr: 7.0e-3, inv_eff: 0.96, b1_scale: 1.0 }
+    Mp2rageParams { tr: 4.3, tis: (0.840, 2.370), flip: (5.0, 6.0), nz: (64.0, 128.0), flash_tr: 7.0e-3, inv_eff: 0.96, t1_b1_slope: 0.0, b1_scale: 1.0 }
 }
 fn sa() -> Sa2rageParams {
     Sa2rageParams { tr: 2.4, tis: (0.150, 1.500), flip: (6.0, 6.0), nz: (24.0, 24.0), flash_tr: 5.0e-3, average_t1: 1.5 }

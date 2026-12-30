@@ -89,6 +89,8 @@ The options are the parameters of the `correct` and `denoise` operations in
 | `--sa2rage-params` | `sa2rage` | SA2RAGE TR, TD1, TD2 (s), FA1, FA2 (degrees), NZ1, NZ2, TRFLASH (s), average T1 (s) |
 | `--b1-type` | `b1Type` | B1 map units: `tfl` (flip degrees x 10), `percent` or `relative` |
 | `--reference-angle` | `referenceAngle` | Reference flip angle of a tfl map, default 80 |
+| `--b1-scale` | `b1Scale` | The MP2RAGE's reference voltage over the B1 scan's. Without it, from `TxRefAmp` in the sidecars, or 1 |
+| `--t1-b1-slope` | `t1B1Slope` | Residual slope of T1 on B1 to take out, ms for each 0.1 of B1, default 0 (off). Not a standard step |
 | `--extend-fov` | `extendFov` | Extend B1 coverage beyond the measured field of view |
 | `--fallback-uncorrected` | `fallbackUncorrected` | Fill non-converged voxels with uncorrected values |
 | `--regularization` | `regularization` | Robust-combination strength, default 6 |
@@ -103,6 +105,11 @@ unless they share UNI's voxel grid: the same dimensions and an affine that
 differs by at most 1e-5 in each coefficient (the shared `sameVoxelGrid` check,
 which allows float32 header rounding). The B1 map and SA2RAGE image may be on
 any grid; they are resampled to UNI through their affines.
+
+A B1 map holds at the transmitter's reference voltage of its own scan. `correct`
+reads `TxRefAmp` from the `.json` sidecars that dcm2niix writes beside the UNI and
+the B1 or SA2RAGE image, multiplies B1 by the MP2RAGE's voltage over the B1
+scan's, and prints the factor.
 
 Inputs are NIfTI. Convert DICOM with dcm2niix first, or use the web app, which
 also reads acquisition values from DICOM headers and BIDS sidecars and runs BIDS

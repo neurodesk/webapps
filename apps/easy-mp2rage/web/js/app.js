@@ -23,6 +23,7 @@ import {
   B1_MAP_KINDS,
   MP2RAGE_PARAM_LABELS,
   assertNonEmptyT1Map,
+  b1VoltageFactor,
   extractSidecarParams,
   filterMatchingSidecars,
   formatSidecarSourceNote,
@@ -514,21 +515,14 @@ function fillB1Angle() {
   if (b1 && !state.userParams.has("b1_refangle"))
     $("#b1_refangle").value = b1Angle(b1) || 80;
 }
-// B1 holds at the transmitter's reference voltage of its own scan. This factor takes it to the MP2RAGE's.
+// Takes B1 from the reference voltage of its own scan to the MP2RAGE's. An automation request can give the factor.
 function b1Factor() {
-  const [volts, b1Volts] = [byRole("UNI"), byRole("SA2RAGE") || byRole("B1 map")].map(
-    (f) => f && (f.volts || parseFloat(sidecar(f)?.TxRefAmp))
+  if (state.b1Scale) return { factor: state.b1Scale, text: `B1 is multiplied by ${state.b1Scale}, as given` };
+  return b1VoltageFactor(
+    ...[byRole("UNI"), byRole("SA2RAGE") || byRole("B1 map")].map(
+      (f) => f && (f.volts || parseFloat(sidecar(f)?.TxRefAmp))
+    )
   );
-  if (!(volts > 0 && b1Volts > 0))
-    return {
-      factor: 1,
-      text: "The data do not give the reference voltage of both the MP2RAGE and the B1 scan, so it is taken to be the same",
-    };
-  const factor = volts / b1Volts;
-  return {
-    factor,
-    text: `B1 is multiplied by ${factor.toFixed(3)}: the MP2RAGE was scanned at a reference voltage of ${volts} V and the B1 scan at ${b1Volts} V`,
-  };
 }
 // Non-distortion-corrected? ImageType has ND and no DIS2D/DIS3D; else name ends _ND.
 function isNonDistCorrected(f) {
@@ -954,6 +948,7 @@ function resetAll() {
   $("#paramSource").value = "manual";
   $("#paramSrcNote").textContent = "manual";
   $("#taskSel").value = "t1";
+  $("#t1slope").value = 0;
   if ($("#extendFov")) $("#extendFov").checked = false;
   if ($("#deid")) $("#deid").checked = true;
   if ($("#verbose")) $("#verbose").checked = false;
@@ -988,8 +983,8 @@ function validateBeforeRun(sel) {
     });
   if (task !== "denoise")
     chk(
-      ["TR", "TI1", "TI2", "FA1", "FA2", "NZ1", "NZ2", "TRFLASH", "invEff"],
-      mpParams()
+      ["TR", "TI1", "TI2", "FA1", "FA2", "NZ1", "NZ2", "TRFLASH", "invEff", "T1 slope on B1"],
+      [...mpParams(), num("#t1slope")]
     );
   if (mode === "sa2rage")
     chk(
@@ -1062,7 +1057,8 @@ async function runSelectedTask() {
     sa2rage: saParams(),
     b1MapType: $("#b1_type").value,
     referenceAngle: num("#b1_refangle"),
-    b1VoltageFactor: b1Factor().factor,
+    b1Scale: b1Factor().factor,
+    t1B1Slope: num("#t1slope"),
     extendFov: $("#extendFov") ? $("#extendFov").checked : true,
     fallbackUncorrected: $("#fallbackUncorr") ? $("#fallbackUncorr").checked : false,
     maskSource: inv2 ? "INV2" : "UNI",
@@ -1163,6 +1159,8 @@ async function runSelectedTask() {
 
   log(`\n▶ ${task === "b1only" ? "SA2RAGE → B1 map" : mode + " correction"} …`);
   log(`  ${b1Factor().text}`);
+  if (task === "t1" && settings.t1B1Slope)
+    log(`  T1's slope on B1: ${settings.t1B1Slope} ms per 0.1 of B1 is taken out`);
   const inv2Copy = inv2 ? inv2.data.slice() : new Float32Array();
   const msg = {
     mode,
@@ -1170,7 +1168,7 @@ async function runSelectedTask() {
     inv2: inv2Copy,
     dims: Uint32Array.from(dims),
     uniAff: uni.affine,
-    mp: Float64Array.from([...settings.mp2rage, settings.b1VoltageFactor]),
+    mp: Float64Array.from([...settings.mp2rage, settings.t1B1Slope, settings.b1Scale]),
   };
   msg.fallback = settings.fallbackUncorrected;
   const transfer = [uniCopy.buffer, inv2Copy.buffer];
@@ -3306,6 +3304,8 @@ async function runAutomated(task, { inputs, parameters, signal, progress }) {
         $('#b1_type').value = parameters.b1Type;
         $('#b1_refangle').value = String(parameters.referenceAngle);
       }
+      state.b1Scale = parameters.b1Scale;
+      $('#t1slope').value = String(parameters.t1B1Slope);
       $('#extendFov').checked = parameters.extendFov;
       $('#fallbackUncorr').checked = parameters.fallbackUncorrected;
     }
@@ -3325,6 +3325,7 @@ async function runAutomated(task, { inputs, parameters, signal, progress }) {
   } finally {
     signal.removeEventListener('abort', cancel);
     automationProgress = null;
+    state.b1Scale = undefined;
   }
 }
 

@@ -12,6 +12,8 @@ pub struct Mp2rageParams {
     pub nz: (f64, f64),
     pub flash_tr: f64,
     pub inv_eff: f64,
+    /// slope of T1 on B1 to take out, ms per 0.1 of B1 (0 = none, see `correct::level_b1`)
+    pub t1_b1_slope: f64,
     /// the MP2RAGE's transmitter voltage over the B1 scan's (1 = the same)
     pub b1_scale: f64,
 }

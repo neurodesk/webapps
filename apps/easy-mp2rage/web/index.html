@@ -182,6 +182,23 @@
                   >
                 </label>
               </div>
+              <div id="slopeBlock">
+                <div class="nd-label">
+                  Advanced
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the T1 slope on B1"
+                    >i<span class="nd-info-tooltip"
+                      >0 is off. Takes a residual slope of T1 on B1 out of the
+                      B1-corrected T1: this many ms off for each 0.1 of B1 above
+                      1, added below 1. It is not a standard step. Do not use it
+                      at another field strength without checking.</span
+                    ></span
+                  >
+                </div>
+                <div class="nd-field">
+                  <label for="t1slope">T1 slope on B1 (ms per 0.1)</label>
+                  <input id="t1slope" type="number" value="0" step="1" />
+                </div>
+              </div>
             </div>
           </details>
           <details class="nd-sidebar-section" id="advancedSettings">

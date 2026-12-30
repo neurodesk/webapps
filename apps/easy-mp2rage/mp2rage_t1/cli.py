@@ -37,6 +37,10 @@ def build_parser():
                         "+/-1 ms ~ +/-40 ms T1.")
     g.add_argument('--inv-eff', type=float, default=0.96,
                    help="Adiabatic inversion efficiency (valid at 3T and 7T).")
+    g.add_argument('--t1-b1-slope', type=float, default=0.0, metavar='MS',
+                   help="Take a residual slope of T1 on B1 out of the B1-corrected T1: this "
+                        "many ms off for each 0.1 of B1 above 1, added below 1. 0 is off. Not "
+                        "a standard step: see the README.")
     g.add_argument('--b0', type=float, default=None, metavar='TESLA',
                    help="Field strength (default: auto-detect from header). Sets the "
                         "3T vs 7T default for the SA2RAGE average-T1.")
@@ -123,7 +127,7 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     run(args.inputs, args.output,
-        trflash_ms=args.trflash, inv_eff=args.inv_eff,
+        trflash_ms=args.trflash, inv_eff=args.inv_eff, t1_b1_slope=args.t1_b1_slope,
         sa2rage_tr=args.sa2rage_tr, sa2rage_td1=args.sa2rage_td1,
         sa2rage_td2=args.sa2rage_td2, sa2rage_fa=args.sa2rage_fa,
         sa2rage_nz=args.sa2rage_nz,

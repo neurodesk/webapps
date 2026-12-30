@@ -98,7 +98,8 @@ export function t1map_b1(uni: Float32Array, inv2: Float32Array, b1_map: Float32A
  *
  * Pass an empty `inv2` slice to derive a mask from |UNI - median(UNI)|.
  * `dims`/`sa_dims` are `[nx,ny,nz]`; affines are row-major 4x4 (len 16);
- * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the B1 factor (see `Mp2rageParams`);
+ * `mp` = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,invEff] and, if wanted, the slope of T1
+ * on B1 to take out (ms per 0.1 of B1) and the B1 factor (see `Mp2rageParams`);
  * `sa` params = [TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,avgT1].
  */
 export function t1map_sa2rage(uni: Float32Array, inv2: Float32Array, sa: Float32Array, dims: Uint32Array, uni_aff: Float32Array, sa_dims: Uint32Array, sa_aff: Float32Array, mp: Float64Array, sa_p: Float64Array, fallback_uncorrected: boolean): T1Result;

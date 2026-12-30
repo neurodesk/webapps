@@ -601,6 +601,15 @@ export function assertNonEmptyT1Map(t1Data) {
   );
 }
 
+// B1 holds at the transmitter's reference voltage of its own scan. This factor takes it to the MP2RAGE's.
+export function b1VoltageFactor(volts, b1Volts) {
+  if (!(volts > 0 && b1Volts > 0)) {
+    return { factor: 1, text: 'The data do not give the reference voltage of both the MP2RAGE and the B1 scan, so it is taken to be the same' };
+  }
+  const factor = volts / b1Volts;
+  return { factor, text: `B1 is multiplied by ${factor.toFixed(3)}: the MP2RAGE was scanned at a reference voltage of ${volts} V and the B1 scan at ${b1Volts} V` };
+}
+
 // Every setting that changes a result is recorded, so parameters.json reproduces the run.
 export function parametersRecord({
   software,
@@ -611,7 +620,8 @@ export function parametersRecord({
   sa2rage,
   b1MapType,
   referenceAngle,
-  b1VoltageFactor,
+  b1Scale,
+  t1B1Slope,
   extendFov,
   fallbackUncorrected,
   maskSource,
@@ -629,7 +639,8 @@ export function parametersRecord({
     sa2rage: !denoise && mode === 'sa2rage' ? sa2rage : undefined,
     b1_map_type: b1map ? b1MapType : undefined,
     b1_reference_angle_deg: b1map && b1MapType === 'tfl' ? referenceAngle : undefined,
-    b1_voltage_factor: denoise ? undefined : b1VoltageFactor,
+    b1_voltage_factor: denoise ? undefined : b1Scale,
+    t1_b1_slope_ms_per_tenth: task === 't1' ? t1B1Slope : undefined,
     extend_fov: b1map ? extendFov : undefined,
     fallback_uncorrected: task === 't1' ? fallbackUncorrected : undefined,
     mask_source: denoise ? undefined : maskSource,

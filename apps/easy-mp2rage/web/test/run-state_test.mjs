@@ -192,9 +192,10 @@ test('a B1 map takes its nominal flip angle from its header, unless one was type
   assert.equal(angle({ name: 'famp.nii.gz' }), '70');
 });
 
-test("takes B1 to the MP2RAGE's reference voltage when both scans give theirs", () => {
+test("takes B1 to the MP2RAGE's reference voltage when both scans give theirs", async () => {
+  const { b1VoltageFactor } = await import('../../../../packages/easy-mp2rage/src/outputs.js');
   const state = { files: [], jsons: [{ name: 'uni.json', json: { TxRefAmp: 200 } }, { name: 'sa.json', json: { TxRefAmp: 250 } }] };
-  const ctx = { state, byRole: role => state.files.find(f => f.role === role) };
+  const ctx = { state, b1VoltageFactor, byRole: role => state.files.find(f => f.role === role) };
   vm.runInNewContext(['sidecar', 'b1Factor'].map(cut).join('\n'), ctx);
   const uni = { name: 'uni.nii', role: 'UNI' };
   const factor = (...files) => { state.files = files; return ctx.b1Factor().factor; };
@@ -203,6 +204,8 @@ test("takes B1 to the MP2RAGE's reference voltage when both scans give theirs", 
   assert.equal(factor(uni, { name: 'famp', role: 'B1 map', volts: 160 }), 1.25);
   assert.equal(factor(uni, { name: 'famp', role: 'B1 map', volts: 0 }), 1);
   assert.equal(factor(uni), 1);
+  state.b1Scale = 0.9;
+  assert.equal(factor(uni), 0.9, 'given by an automation request');
 });
 
 test('two DICOM folders with one SA2RAGE image each become one pair', async () => {

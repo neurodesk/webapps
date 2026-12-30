@@ -119,6 +119,15 @@ fn corrected_uni(t1temp: &Array3<f64>, p: &Mp2rageParams) -> Result<Array3<f64>,
     }))
 }
 
+/// T1 [s] with a residual slope on B1 taken out: `slope` ms for each 0.1 of B1 (port of
+/// `level_b1`). An option; a slope of 0 changes nothing. All of it is taken out for a T1 of
+/// 0.7 to 2.5 s, fading to none at 0.5 s and at 4 s, so the ends of the lookup and
+/// "no answer" (4 s) stay as they are.
+pub fn level_b1(t1: f64, b1: f64, slope: f64) -> f64 {
+    let part = ((4.0 - t1) / 1.5).min((t1 - 0.5) / 0.2).clamp(0.0, 1.0);
+    t1 - slope / 100.0 * (b1 - 1.0) * part
+}
+
 /// Iterative B1-corrected T1 (port of `t1b1_correct`).
 pub fn t1b1_correct(
     uni: &Array3<f64>,
@@ -171,6 +180,11 @@ pub fn t1b1_correct(
             t1temp[idx] = t;
         }
     }
+    for (idx, &a) in active.indexed_iter() {
+        if a {
+            t1temp[idx] = level_b1(t1temp[idx], b1temp[idx] * mp.b1_scale, mp.t1_b1_slope);
+        }
+    }
 
     let uni_corr = corrected_uni(&t1temp, mp)?;
     Ok(CorrResult {
@@ -203,7 +217,7 @@ pub fn t1b1_correct_with_b1map(
         if t.is_nan() {
             t = 4.0;
         }
-        t1temp[idx] = t;
+        t1temp[idx] = level_b1(t, b1, mp.t1_b1_slope);
     }
     let uni_corr = corrected_uni(&t1temp, mp)?;
     Ok(CorrResult {

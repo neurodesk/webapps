@@ -84,6 +84,7 @@ fn mp_params() -> Mp2rageParams {
         nz: (64.0, 128.0),
         flash_tr: 7.0e-3,
         inv_eff: 0.96,
+        t1_b1_slope: 0.0,
         b1_scale: 1.0,
     }
 }
@@ -291,6 +292,40 @@ fn t1b1_correct_with_b1map_matches() {
     let res = correct::t1b1_correct_with_b1map(&uni, &b1, &mp_params(), &brain).unwrap();
     assert_close("v_b1map_corr_T1_ms", res.t1_ms.as_slice().unwrap(), load3f64("v_b1map_corr_T1_ms").as_slice().unwrap(), 1e-6, 1e-4);
     assert_close("v_b1map_corr_UNI", res.uni_corr.as_slice().unwrap(), load3f64("v_b1map_corr_UNI").as_slice().unwrap(), 0.0, 0.0);
+}
+
+#[test]
+fn slope_of_t1_on_b1() {
+    // by hand, 15 ms for each 0.1 of B1: all of it at a T1 of 0.7 to 2.5 s, half at 0.6 and
+    // 3.25 s, none at the ends of the lookup and at 4 s, which stands for "no answer"
+    for (t1, b1, new) in [
+        (1.2, 0.7, 1.245), (1.2, 1.2, 1.17), (0.7, 0.8, 0.73), (2.5, 0.8, 2.53), (0.6, 0.8, 0.615),
+        (3.25, 0.8, 3.265), (0.5, 0.8, 0.5), (4.0, 0.8, 4.0), (5.0, 0.8, 5.0),
+    ] {
+        assert!((correct::level_b1(t1, b1, 15.0) - new).abs() < 1e-12, "{t1} {b1}");
+        assert_eq!(correct::level_b1(t1, b1, 0.0), t1);
+    }
+    // both corrections: the formula on Python's T1 and B1, and a corrected UNI that gives the
+    // new T1 back at a B1 of 1
+    let mp = Mp2rageParams { t1_b1_slope: 15.0, ..mp_params() };
+    let (uni, brain) = (load3f64("v_uni"), load3bool("v_mask"));
+    let ratio = load3f32("v_ratio_resampled_mp").mapv(|x| x as f64);
+    let b1 = load3f32("v_b1map_grid_mp").mapv(|x| if x.is_nan() { 0.0 } else { x as f64 });
+    for (name, res, b1) in [
+        ("v_corr_T1_ms", correct::t1b1_correct(&uni, &ratio, &mp, &sa_params(), &brain, 3).unwrap(), load3f64("v_corr_B1")),
+        ("v_b1map_corr_T1_ms", correct::t1b1_correct_with_b1map(&uni, &b1, &mp, &brain).unwrap(), b1.clone()),
+    ] {
+        let t1 = load3f64(name);
+        let want = Array3::from_shape_fn(t1.dim(), |i| {
+            let part = interp::np_interp(t1[i] / 1000.0, &[0.5, 0.7, 2.5, 4.0], &[0.0, 1.0, 1.0, 0.0], 0.0, 0.0);
+            t1[i] - 150.0 * (b1[i] - 1.0) * part
+        });
+        assert_close(name, res.t1_ms.as_slice().unwrap(), want.as_slice().unwrap(), 1e-6, 1e-4);
+        let back = model::t1_from_uni(res.uni_corr.as_slice().unwrap(), &mp).unwrap();
+        for (new, back) in res.t1_ms.iter().zip(back).filter(|(&t, _)| t > 700.0 && t < 2500.0) {
+            assert!((1000.0 * back - new).abs() < 1.0, "{name}: {new} ms, {back} s from the corrected UNI");
+        }
+    }
 }
 
 #[test]

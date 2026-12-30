@@ -21,6 +21,8 @@ fn usage() -> ! {
          --b1-scale 1: the MP2RAGE's reference voltage over the B1 scan's (TxRefAmp in their sidecars)\n\
          MP2RAGE params (defaults 7T): --mp-tr 4.3 --mp-ti 0.840 2.370 --mp-fa 5 6 \
          --mp-nz 64 128 --mp-trflash 0.007 --inv-eff 0.96\n\
+         --t1-b1-slope 0: ms to take off the B1-corrected T1 for each 0.1 of B1 above 1, added below 1 \
+         (0 is off; not a standard step, see the README)\n\
          SA2RAGE params: --sa-tr 2.4 --sa-ti 0.150 1.500 --sa-fa 6 6 --sa-nz 24 24 \
          --sa-trflash 0.005 --sa-avgt1 1.5\n\
          --sa2rage-keep-sign: use the first SA2RAGE image as saved (by default it gets its sign \
@@ -33,7 +35,7 @@ fn usage() -> ! {
 const OPTIONS: [&[&str]; 3] = [
     &["b1-extend-fov", "fallback-uncorrected", "sa2rage-keep-sign"],
     &["uni", "inv2", "sa2rage", "b1-map", "b1-map-type", "b1-ref-angle", "b1-scale", "out", "mp-tr", "mp-trflash", "inv-eff",
-      "sa-tr", "sa-trflash", "sa-avgt1"],
+      "t1-b1-slope", "sa-tr", "sa-trflash", "sa-avgt1"],
     &["mp-ti", "mp-fa", "mp-nz", "sa-ti", "sa-fa", "sa-nz", "dicom-selftest"],
 ];
 
@@ -128,8 +130,12 @@ fn main() {
         nz: (f(&m, "mp-nz", 0, 64.0), f(&m, "mp-nz", 1, 128.0)),
         flash_tr: f(&m, "mp-trflash", 0, 7.0e-3),
         inv_eff: f(&m, "inv-eff", 0, 0.96),
+        t1_b1_slope: f(&m, "t1-b1-slope", 0, 0.0),
         b1_scale: f(&m, "b1-scale", 0, 1.0),
     };
+    if mp.t1_b1_slope != 0.0 {
+        println!("  T1's slope on B1: {} ms per 0.1 of B1 is taken out", mp.t1_b1_slope);
+    }
 
     let load_ = |p: &str| load(p).unwrap_or_else(|e| fail(&e));
     let uni_v = load_(uni_p);
@@ -199,8 +205,8 @@ fn main() {
 #[test]
 fn options_are_checked() {
     let go = |s: &str| parse(&s.split(' ').map(String::from).collect::<Vec<_>>());
-    let m = go("--uni a.nii --mp-ti 0.8 2.7 --inv-eff -5 --b1-extend-fov").unwrap();
-    assert!(f(&m, "mp-ti", 1, 0.0) == 2.7 && f(&m, "inv-eff", 0, 0.0) == -5.0 && m.contains_key("b1-extend-fov"));
+    let m = go("--uni a.nii --mp-ti 0.8 2.7 --t1-b1-slope -5 --b1-extend-fov").unwrap();
+    assert!(f(&m, "mp-ti", 1, 0.0) == 2.7 && f(&m, "t1-b1-slope", 0, 0.0) == -5.0 && m.contains_key("b1-extend-fov"));
     for wrong in ["--sa-tis 0.1 1.8", "--mp-ti 0.8", "--mp-ti 0.8 --uni a.nii", "--uni a.nii b.nii"] {
         assert!(go(wrong).is_err(), "{wrong}");
     }

@@ -268,8 +268,19 @@ def _build_mp2rage_t1_lookup(mp2rage, invEFF):
     return B1_vector, MP2RAGE_vector, fT1
 
 
+def level_b1(t1, b1, slope):
+    """T1 [s] with a residual slope on B1 taken out: `slope` ms for each 0.1 of B1.
+
+    An option, not in the original scripts; a slope of 0 changes nothing. All of it is
+    taken out for a T1 of 0.7 to 2.5 s, fading to none at 0.5 s and at 4 s, so the ends of
+    the lookup and "no answer" (4 s) stay as they are.
+    """
+    part = np.clip(np.minimum((4.0 - t1) / 1.5, (t1 - 0.5) / 0.2), 0.0, 1.0)
+    return t1 - slope / 100.0 * (b1 - 1.0) * part
+
+
 def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
-                 inversion_efficiency=0.96, n_iter=3, b1_scale=1.0):
+                 inversion_efficiency=0.96, n_iter=3, t1_b1_slope=0.0, b1_scale=1.0):
     """B1-corrected T1 from a UNI image and a SA2RAGE ratio image.
 
     uni_img       : MP2RAGE UNI (0..4095 DICOM), MP2RAGE grid
@@ -277,6 +288,7 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
     mp2rage, sa2rage : dicts with keys TR, TRFLASH, TIs, NZslices, FlipDegrees
                        (sa2rage additionally averageT1)
     brain         : optional mask (nonzero where to compute)
+    t1_b1_slope   : slope of T1 on B1 to take out, ms per 0.1 of B1 (see level_b1)
     b1_scale      : the MP2RAGE's transmitter voltage over the SA2RAGE's
 
     Returns dict with 'T1' [ms], 'B1' [relative, 1.0=nominal] and
@@ -337,6 +349,7 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
         t = fT1(np.column_stack([B1temp[idx] * b1_scale, MP2RAGEimg[idx]]))
         t[np.isnan(t)] = 4.0
         T1temp[idx] = t
+    T1temp[idx] = level_b1(T1temp[idx], B1temp[idx] * b1_scale, t1_b1_slope)
 
     # ---- corrected UNI and unit scaling --------------------------------
     I, T = mp2rage_lookuptable(mp2rage['TR'], mp2rage['TIs'],
@@ -358,7 +371,7 @@ def t1b1_correct(uni_img, sa2rage_ratio, mp2rage, sa2rage, brain=None,
 # 5. B1-corrected T1 from a known B1 map  (port of func/T1B1correctpackageTFL.m)
 # ============================================================================
 def t1b1_correct_with_b1map(uni_img, b1_rel, mp2rage, brain=None,
-                            inversion_efficiency=0.96):
+                            inversion_efficiency=0.96, t1_b1_slope=0.0):
     """B1-corrected T1 from a UNI image and a *measured* relative B1 map.
 
     Use this when B1 has been mapped directly by any method (e.g. a Siemens
@@ -369,6 +382,7 @@ def t1b1_correct_with_b1map(uni_img, b1_rel, mp2rage, brain=None,
     b1_rel  : relative B1 (1.0 = nominal), already resampled to the MP2RAGE grid
     mp2rage : dict with keys TR, TRFLASH, TIs, NZslices, FlipDegrees
     brain   : optional mask (nonzero where to compute)
+    t1_b1_slope : slope of T1 on B1 to take out, ms per 0.1 of B1 (see level_b1)
 
     Returns dict with 'T1' [ms], 'B1' [relative] and 'MP2RAGEcorr' (0..4095).
     """
@@ -394,7 +408,7 @@ def t1b1_correct_with_b1map(uni_img, b1_rel, mp2rage, brain=None,
     idx = brain != 0
     t = fT1(np.column_stack([b1[idx], MP2RAGEimg[idx]]))
     t[np.isnan(t)] = 4.0           # long-T1/out-of-range voxels (e.g. CSF)
-    T1temp[idx] = t
+    T1temp[idx] = level_b1(t, b1[idx], t1_b1_slope)
 
     # ---- corrected UNI and unit scaling --------------------------------
     I, T = mp2rage_lookuptable(mp2rage['TR'], mp2rage['TIs'],
