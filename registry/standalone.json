@@ -2096,42 +2096,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261229/vesselboost-0.7.20261229-linux-x64.tar.gz",
-          "sha256": "a964f19b95c76160ac02dcdba0f7eff884b8710591f958bc05143ae510e2b445",
-          "bytes": 172613619,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261229/vesselboost-0.7.20261229-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261230/vesselboost-0.7.20261230-linux-x64.tar.gz",
+          "sha256": "0ceaec175fed353c1658566e3089ff9af3a1f59849fe833ea48fd2275e21c25d",
+          "bytes": 172613671,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261230/vesselboost-0.7.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf vesselboost-0.7.20261229-linux-x64.tar.gz\n./vesselboost-0.7.20261229-linux-x64/vesselboost input.nii.gz results",
+          "command": "tar -xzf vesselboost-0.7.20261230-linux-x64.tar.gz\n./vesselboost-0.7.20261230-linux-x64/vesselboost input.nii.gz results",
           "scanner": {
             "displayName": "VesselBoost",
-            "descriptorSha256": "480ed8f9d41e62bb7037327485b29737e4615ea9cf439283349dc6ae58c60541"
+            "descriptorSha256": "2a90fbb341dd51db8ec4a06cd41741dbe81a8a38277e9f9bbe31b2169f855a1c"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261229/vesselboost-0.7.20261229-macos-arm64.pkg",
-          "sha256": "f8cd65ac54d7a6f5b5e5773a9afd3305a2e0d4d39b9d21b90774e187562d8e81",
-          "bytes": 174231329,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261229/vesselboost-0.7.20261229-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261230/vesselboost-0.7.20261230-macos-arm64.pkg",
+          "sha256": "aac12b3b817715316d14cc845d1bf48b11ec7645036ad0520adc456995cbca37",
+          "bytes": 174232992,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261230/vesselboost-0.7.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg vesselboost-0.7.20261229-macos-arm64.pkg -target /\nvesselboost self-check\nvesselboost input.nii.gz results"
+          "command": "sudo installer -pkg vesselboost-0.7.20261230-macos-arm64.pkg -target /\nvesselboost self-check\nvesselboost input.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261229",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261229/vesselboost-0.7.20261229-windows-x64.zip",
-          "sha256": "f2e659e20eda530ceb0493c23872302b65e64f1d73b45a2d04a4fc995aa30b03",
-          "bytes": 175133228,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261229/vesselboost-0.7.20261229-windows-x64.zip.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261230/vesselboost-0.7.20261230-windows-x64.zip",
+          "sha256": "6208b456a740af866c95ae9480458f2be53ea1fb00d48b0f0ff974cfdbb80e64",
+          "bytes": 175134249,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselboost-v0.7.20261230/vesselboost-0.7.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\vesselboost-0.7.20261229-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.7.20261229-windows-x64\\vesselboost.exe input.nii.gz results",
+          "command": "Expand-Archive -Path .\\vesselboost-0.7.20261230-windows-x64.zip -DestinationPath .\n.\\vesselboost-0.7.20261230-windows-x64\\vesselboost.exe input.nii.gz results",
           "scanner": {
             "displayName": "VesselBoost",
-            "descriptorSha256": "afade1f332059de41d095c97b561f988b80f0209adcffd8f64b1bb239876b060"
+            "descriptorSha256": "8323880c428235b371da1b2094a5709101a82b992afeb74c256f906d791622f1"
           }
         }
       ],
