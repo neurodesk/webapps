@@ -5617,42 +5617,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-linux-x64.tar.gz",
-          "sha256": "00cc3cd572ac0ebb78157cbc1ab4f3fb8d60505b98e9e4fee688082cd29919f9",
-          "bytes": 48195200,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-linux-x64.tar.gz",
+          "sha256": "0cf6e014486006711c5ad914294b8db2fb31ecf153fd4555908fe5aa0189af52",
+          "bytes": 48213359,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainchomp-0.3.20261219-linux-x64.tar.gz\n./brainchomp-0.3.20261219-linux-x64/brainchomp rodent.nii.gz results",
+          "command": "tar -xzf brainchomp-0.3.20261230-linux-x64.tar.gz\n./brainchomp-0.3.20261230-linux-x64/brainchomp rodent.nii.gz results",
           "scanner": {
             "displayName": "Brainchomp",
-            "descriptorSha256": "0fba232a72534c3e1432bb71dedf9b2530bcf3455f81a35737ea8f92d5560f85"
+            "descriptorSha256": "ea698e95d4dec5f15514199c228825e06f65c913c2437e2a66e5f3a619b7f030"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-macos-arm64.pkg",
-          "sha256": "48153ff0fe4a3eef9be258387487765b59e7a9d1d29b7c4e294f4cc91b2499cd",
-          "bytes": 41886181,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-macos-arm64.pkg",
+          "sha256": "3bb9d85a60da5de434c233beb723e0b00fcb5da5ddd1dbb3db5d30736ad792d8",
+          "bytes": 41912077,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brainchomp-0.3.20261219-macos-arm64.pkg -target /\nbrainchomp self-check\nbrainchomp rodent.nii.gz results"
+          "command": "sudo installer -pkg brainchomp-0.3.20261230-macos-arm64.pkg -target /\nbrainchomp self-check\nbrainchomp rodent.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.3.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-windows-x64.zip",
-          "sha256": "dbee75ba82ac6beb889e022b8814533ec516f388a36c15a8404e3ae36c9e1e68",
-          "bytes": 38982499,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261219/brainchomp-0.3.20261219-windows-x64.zip.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-windows-x64.zip",
+          "sha256": "01f9fa6cbb3b6614032f792a44bf66d5e178659e52339199284c82f210b0c641",
+          "bytes": 39009623,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainchomp-v0.3.20261230/brainchomp-0.3.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainchomp-0.3.20261219-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.3.20261219-windows-x64\\brainchomp.exe rodent.nii.gz results",
+          "command": "Expand-Archive -Path .\\brainchomp-0.3.20261230-windows-x64.zip -DestinationPath .\n.\\brainchomp-0.3.20261230-windows-x64\\brainchomp.exe rodent.nii.gz results",
           "scanner": {
             "displayName": "Brainchomp",
-            "descriptorSha256": "054297b9303c9783bf3c685391dca2714ab4c3e4abd23f75c1813941b81b1207"
+            "descriptorSha256": "1e00ee42fa4e5ff279ef128499eac61a09d7abcde26360f59ce93288cbf99307"
           }
         }
       ],
