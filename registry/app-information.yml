@@ -122,7 +122,7 @@ apps:
       - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: runs the 3D UNet in the browser }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
-      - { name: QSM.rs (Rust → WebAssembly), url: https://github.com/astewartau/QSM.rs, role: bias correction, denoising and BET preprocessing }
+      - { name: QSM.rs (Rust → WebAssembly), url: https://github.com/astewartau/QSM.rs, role: "bias correction, denoising and BET preprocessing" }
     citations:
       - group: Vessel segmentation
         title: VesselBoost
@@ -176,7 +176,7 @@ apps:
       - { name: Pyodide, url: https://pyodide.org, role: runs SCT Python and scientific libraries in WebAssembly }
       - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: runs the segmentation models in the browser }
       - { name: "@neurodesk/spinalcordtoolbox", url: https://github.com/neurodesk/webapps/tree/main/packages/spinalcordtoolbox, role: segmentation pipeline shared by the browser and the sct-webapp command line }
-      - { name: FreeBrowse, url: https://github.com/pwighton/freebrowse/tree/eae80a127fdd99974c80952e890bf18aa6e9d5dd, role: interactive viewer with zoom, pan, layers and drawing }
+      - { name: FreeBrowse, url: https://github.com/pwighton/freebrowse/tree/eae80a127fdd99974c80952e890bf18aa6e9d5dd, role: "interactive viewer with zoom, pan, layers and drawing" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
     citations:
@@ -233,7 +233,7 @@ apps:
 
   calmar:
     packages:
-      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: runs SynthStrip, SynthStroke, the AISD-trained CT lesion model (non-commercial research use), DeepISLES SEALS and SynthMorph in the browser }
+      - { name: ONNX Runtime Web, url: https://onnxruntime.ai, role: "runs SynthStrip, SynthStroke, the AISD-trained CT lesion model (non-commercial research use), DeepISLES SEALS and SynthMorph in the browser" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
     citations:
@@ -355,7 +355,7 @@ apps:
     packages:
       - { name: QSMbly (upstream), url: https://github.com/astewartau/qsmbly, role: upstream browser application by Ashley Stewart }
       - { name: QSM.rs (Rust → WebAssembly), url: https://github.com/astewartau/QSM.rs, role: all QSM algorithms }
-      - { name: QSMxT, url: https://github.com/QSMxT/QSMxT, role: pipeline execution, configuration and command generation }
+      - { name: QSMxT, url: https://github.com/QSMxT/QSMxT, role: "pipeline execution, configuration and command generation" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
       - { name: dicompare, url: https://github.com/astewartau/dicompare, role: acquisition protocol validation report }
@@ -602,7 +602,7 @@ apps:
     about:
       - dicompare validates DICOM acquisitions against protocol schemas so that scan parameters can be checked, compared and shared before data leave the scanner site.
     packages:
-      - { name: dicompare (Python, via Pyodide), url: https://github.com/astewartau/dicompare, role: protocol comparison and schema validation }
+      - { name: "dicompare (Python, via Pyodide)", url: https://github.com/astewartau/dicompare, role: protocol comparison and schema validation }
       - { name: Pyodide, url: https://pyodide.org, role: runs the Python package in the browser }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
@@ -760,7 +760,7 @@ apps:
     builders: MRI2VID was written by Thomas Shaw (University of Queensland), based on Ashley Stewart's QSMbly.
     packages:
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer and frame rendering }
-      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM decoding, compressed and Siemens mosaic included }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: "DICOM decoding, compressed and Siemens mosaic included" }
       - { name: mp4-muxer and webm-muxer, url: https://github.com/Vanilagy/mp4-muxer, role: video encoding through WebCodecs }
     citations:
       - group: DICOM reading
@@ -783,7 +783,7 @@ apps:
 
   browserqc:
     packages:
-      - { name: MindGrab (brainchop C11/WebAssembly), url: https://github.com/neuroneural/brainchop, role: brain mask, label segmentation and tissue fractions }
+      - { name: MindGrab (brainchop C11/WebAssembly), url: https://github.com/neuroneural/brainchop, role: "brain mask, label segmentation and tissue fractions" }
       - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: MRIQC-style image-quality metrics }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
@@ -817,7 +817,7 @@ apps:
     about:
       - SurfAnnotate loads cortical surface meshes, shows per-vertex overlays, and lets you draw, fill and export regions of interest.
     packages:
-      - { name: NiiVue, url: https://github.com/niivue/niivue, role: surface rendering and mesh, overlay and label parsing }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: "surface rendering and mesh, overlay and label parsing" }
     citations:
       - group: Surface formats
         title: FreeSurfer
@@ -839,8 +839,8 @@ apps:
     packages:
       - { name: zarrita, url: https://github.com/manzt/zarrita.js, role: Zarr v2 and v3 store access }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: volume and tiled slide rendering }
-      - { name: "@niivue/nv-ext-tile", url: https://github.com/niivue/mono, role: N5, Neuroglancer Precomputed, OpenSlide/TIFF, DICOM-WSI, DICOMweb, IIIF, Deep Zoom, and FITS loaders }
-      - { name: "@niivue/nv-ext-em", url: https://github.com/niivue/mono, role: MRC/CCP4, Gatan DM3/DM4, and slice-stack EM loaders }
+      - { name: "@niivue/nv-ext-tile", url: https://github.com/niivue/mono, role: "N5, Neuroglancer Precomputed, OpenSlide/TIFF, DICOM-WSI, DICOMweb, IIIF, Deep Zoom, and FITS loaders" }
+      - { name: "@niivue/nv-ext-em", url: https://github.com/niivue/mono, role: "MRC/CCP4, Gatan DM3/DM4, and slice-stack EM loaders" }
     citations:
       - group: Data format
         title: OME-NGFF
@@ -911,7 +911,7 @@ apps:
       - { name: MindGrab (brainchop), url: https://github.com/neuroneural/brainchop, role: brain extraction }
       - { name: greedy-rs (Rust/WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/greedy, role: default Greedy-compatible affine and deformable registration }
       - { name: ANTs SyN (WebAssembly), url: https://github.com/ANTsX/ANTs, role: optional deformable registration to MNI space }
-      - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: lesion preparation, thresholding and brain masking }
+      - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: "lesion preparation, thresholding and brain masking" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
     citations:
@@ -1029,7 +1029,7 @@ apps:
       - The Volumes view charts each structure's head-size-adjusted volume against age with the 5th–95th and 25th–75th percentiles of a reference cohort, fitted on volumes segmented in the same SynthSeg mode as the run, fast or default. Two references are available, IXI (1.5 T and 3 T) and AHEAD (7 T). Auto uses AHEAD when the DICOM header reports a field strength of 5 T or more, and IXI otherwise or when the field strength is unknown, as for NIfTI input. Healthy 7 T scans score well above the IXI range for cortical grey matter, so the choice matters. The population data is pinned to neurocontainers source revisions, 347cf6fb6135 for fast mode and 84e39bc0f298 for default mode, and verified by checksum. The report names the reference and why it was chosen, and the saved run report records both. Research use only. Not for diagnostic use.
     packages:
       - { name: SynthSeg WebAssembly, url: https://github.com/neurodesk/webapps/tree/main/packages/synthseg, role: shared native and browser preprocessing and postprocessing }
-      - { name: brainquant norms, url: https://github.com/neurodesk/neurocontainers/tree/84e39bc0f298de386e0e0321ce05719b436a1a94/recipes/synthseg, role: IXI and AHEAD age and sex volume norms, fitted in fast and default mode, from the neurocontainers SynthSeg recipe }
+      - { name: brainquant norms, url: https://github.com/neurodesk/neurocontainers/tree/84e39bc0f298de386e0e0321ce05719b436a1a94/recipes/synthseg, role: "IXI and AHEAD age and sex volume norms, fitted in fast and default mode, from the neurocontainers SynthSeg recipe" }
       - { name: WebGPU FP32 kernels, url: https://github.com/neurodesk/webapps/tree/main/packages/runtime-support/src/gpu-unet, role: segmentation inference }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image and label viewer }
       - { name: niimath (WebAssembly), url: https://github.com/rordenlab/niimath, role: robust field-of-view neck cropping }
@@ -1420,10 +1420,10 @@ apps:
     packages:
       - { name: LCModel 6.3-1N (Rust port), url: https://github.com/schorschinho/LCModel, role: frequency-domain linear-combination model fitting }
       - { name: QUEST time-domain fitter (Rust), url: https://github.com/neurodesk/webapps/tree/main/exes/tdfit, role: time-domain QUEST/Subtract-QUEST fitting with AQSES frequency selection }
-      - { name: FID-A (Rust port), url: https://github.com/CIC-methods/FID-A, role: preprocessing, file readers and basis-set simulation }
-      - { name: MR_spectroS (Rust port, AG Henning), url: https://gitlab.tuebingen.mpg.de/AG_Henning/MR_spectroS, role: metabolite-cycled and multi-coil MRS preprocessing pipeline (MPI Biological Cybernetics / UTSW, MIT) }
-      - { name: ProFit-1D (AG Henning, mAIC baseline criterion), url: https://gitlab.tuebingen.mpg.de/AG_Henning/ProFit-1D, role: modified AIC spline baseline smoothness selection (MPI Biological Cybernetics / UTSW, MIT) }
-      - { name: MindMap (@brainchop/core), url: https://www.npmjs.com/package/@brainchop/core, role: grey matter, white matter and CSF partial-volume maps of the T1 }
+      - { name: FID-A (Rust port), url: https://github.com/CIC-methods/FID-A, role: "preprocessing, file readers and basis-set simulation" }
+      - { name: "MR_spectroS (Rust port, AG Henning)", url: https://gitlab.tuebingen.mpg.de/AG_Henning/MR_spectroS, role: "metabolite-cycled and multi-coil MRS preprocessing pipeline (MPI Biological Cybernetics / UTSW, MIT)" }
+      - { name: "ProFit-1D (AG Henning, mAIC baseline criterion)", url: https://gitlab.tuebingen.mpg.de/AG_Henning/ProFit-1D, role: "modified AIC spline baseline smoothness selection (MPI Biological Cybernetics / UTSW, MIT)" }
+      - { name: MindMap (@brainchop/core), url: https://www.npmjs.com/package/@brainchop/core, role: "grey matter, white matter and CSF partial-volume maps of the T1" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: T1 viewer with the voxel overlay }
       - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: T1 DICOM to NIfTI conversion }
     citations:
@@ -1611,7 +1611,7 @@ apps:
   nesvor:
     execution: Remote mode sends stacks to your chosen network server running the pinned NeSVoR container. Experimental WebGPU reconstruction and the reduced CPU reference keep images local. Browser methods include automatic fetal masking, N4 correction and deformable reconstruction. Full acquisition validation remains outstanding.
     packages:
-      - { name: NeSVoR, url: https://github.com/daviddmc/NeSVoR, role: slice-to-volume reconstruction, run in the pinned Neurodesk container nesvor 0.5.0 on the compute server }
+      - { name: NeSVoR, url: https://github.com/daviddmc/NeSVoR, role: "slice-to-volume reconstruction, run in the pinned Neurodesk container nesvor 0.5.0 on the compute server" }
       - { name: neurodesk-compute, url: https://github.com/neurodesk/webapps/tree/main/exes/compute-server, role: compute server that runs the container and streams progress to the browser }
       - { name: PyTorch and tiny-cuda-nn, url: https://github.com/NVlabs/tiny-cuda-nn, role: hash-grid implicit neural representation training on the GPU }
       - { name: SimpleITK, url: https://simpleitk.org, role: N4 bias field correction }
@@ -1655,7 +1655,7 @@ apps:
 
   elastix:
     packages:
-      - { name: elastix (ITK-Wasm), url: https://github.com/InsightSoftwareConsortium/ITKElastix, role: rigid, affine and B-spline registration }
+      - { name: elastix (ITK-Wasm), url: https://github.com/InsightSoftwareConsortium/ITKElastix, role: "rigid, affine and B-spline registration" }
       - { name: ITK-Wasm image-io and transform-io, url: https://github.com/InsightSoftwareConsortium/ITK-Wasm, role: ITK image formats and the HDF5 transform }
       - { name: ngff-zarr, url: https://github.com/fideus-labs/ngff-zarr, role: OME-Zarr reading and writing }
       - { name: fiff, url: https://github.com/fideus-labs/fiff, role: TIFF and OME-TIFF read as OME-Zarr }
@@ -1696,10 +1696,10 @@ apps:
     privacy: Your DICOM files and their headers stay on your computer. Converted images are saved in the browser's own storage on this device until you choose Clear saved or clear the site's data. On the website, a protocol summary downloads the Pyodide runtime from cdn.jsdelivr.net and Python packages from PyPI the first time it runs; these requests contain no data from your files. The offline Standalone version bundles Pyodide and its packages and makes none of these requests. Open in another webapp keeps the selected series in this browser’s storage so the chosen app on this site can open it within 2 minutes; it is deleted once that app opens it, and nothing is uploaded. Most apps receive the NIfTI image dcm2niix made, named after the series number and description; its header keeps acquisition details such as echo and acquisition time, not the patient’s name or birth date. Apps that read DICOM, such as dicompare, receive the series’ DICOM files unchanged, and those headers do hold the patient’s details. If the browser closes first, the files can no longer be opened, but their bytes stay in browser storage until an app on this site is next opened after those 2 minutes. A browser that restores its previous session may still open them within the 2 minutes.
     packages:
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion and BIDS sidecars }
-      - { name: FreeBrowse, url: https://github.com/pwighton/freebrowse/tree/eae80a127fdd99974c80952e890bf18aa6e9d5dd, role: interactive viewer with window and level, layouts and colormaps }
+      - { name: FreeBrowse, url: https://github.com/pwighton/freebrowse/tree/eae80a127fdd99974c80952e890bf18aa6e9d5dd, role: "interactive viewer with window and level, layouts and colormaps" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
       - { name: dcmjs data dictionary, url: https://github.com/dcmjs-org/dcmjs, role: DICOM tag names and value representations }
-      - { name: dicompare (Python, via Pyodide), url: https://github.com/astewartau/dicompare, role: protocol summary and schema validation }
+      - { name: "dicompare (Python, via Pyodide)", url: https://github.com/astewartau/dicompare, role: protocol summary and schema validation }
       - { name: Pyodide, url: https://pyodide.org, role: runs the Python package in the browser }
     citations:
       - group: DICOM conversion
@@ -2082,7 +2082,7 @@ apps:
       - Convert one MRI scanner examination into a reviewed BIDS dataset, entirely in the browser. Supported acquisitions are T1w, T2w, FLAIR, diffusion MRI and reverse phase encoding EPI fieldmaps.
     packages:
       - { name: "@niivue/dcm2niix (WebAssembly)", url: https://github.com/rordenlab/dcm2niix, role: DICOM image and gradient conversion }
-      - { name: BIDS, url: https://bids-specification.readthedocs.io/en/v1.11.2/, role: anatomical, diffusion and fieldmap dataset organization }
+      - { name: BIDS, url: https://bids-specification.readthedocs.io/en/v1.11.2/, role: "anatomical, diffusion and fieldmap dataset organization" }
       - { name: fflate, url: https://github.com/101arrowz/fflate, role: local archive extraction and export }
     citations:
       - group: DICOM conversion
@@ -2142,7 +2142,7 @@ apps:
       - ME-ICA denoises multi-echo fMRI locally in the browser with tedana's default workflow (optimal combination, moving-average PCA, FastICA and a TE-dependence decision tree), ported to Rust and WebAssembly, with optional niimath motion correction and MindGrab brain masking. Its outputs match tedana's on the examples file for file.
     packages:
       - { name: meica-rs (Rust → WebAssembly), url: https://github.com/niivue/meica-rs, role: port of tedana and mapca }
-      - { name: niimath, url: https://github.com/rordenlab/niimath, role: motion correction, BOLD reference, dummy-scan detection and confounds }
+      - { name: niimath, url: https://github.com/rordenlab/niimath, role: "motion correction, BOLD reference, dummy-scan detection and confounds" }
       - { name: MindGrab, url: https://github.com/neuroneural/brainchop, role: brain masking on the BOLD reference }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
     citations:
@@ -2305,7 +2305,7 @@ apps:
       - "The first run downloads the template, the trained classifier, tissue priors and intensity histograms: 41 MB for a T1, 48 MB with a FLAIR. They are published with the permission of the BISON authors, and your browser keeps them for later runs."
       - "Outputs are research estimates, not a diagnosis. Check them against the image."
     packages:
-      - { name: "@neurodesk/bison", url: https://github.com/neurodesk/webapps/tree/main/packages/bison, role: BISON preprocessing, features and outputs, shared by the browser worker and the command line }
+      - { name: "@neurodesk/bison", url: https://github.com/neurodesk/webapps/tree/main/packages/bison, role: "BISON preprocessing, features and outputs, shared by the browser worker and the command line" }
       - { name: greedy-rs (Rust/WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/greedy, role: "T1 to template affine, FLAIR to T1 rigid, and NCC deformable registration of the normalised T1 to the ICBM 2009c template (@neurodesk/greedy)" }
       - { name: antsApplyTransforms (WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/packages/hmc-registration, role: "resampling the template, mask and priors through Greedy's transforms (@neurodesk/hmc-registration)" }
       - { name: ANTs DenoiseImage (WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/packages/ants-denoise, role: "adaptive non-local means denoising (@neurodesk/ants-denoise)" }
@@ -2447,10 +2447,10 @@ apps:
       - Name protocols at the scanner with the ReproIn Namer (npacore.github.io/reproin-namer). BIDSvue (bidsvue.org) has demos, descriptions and a desktop app that runs the same conversion.
     packages:
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion with ReproIn naming }
-      - { name: reproin-rs (Rust, WebAssembly), url: https://github.com/rordenlab/reproin-rs, role: BIDS post-pass }
+      - { name: "reproin-rs (Rust, WebAssembly)", url: https://github.com/rordenlab/reproin-rs, role: BIDS post-pass }
       - { name: ReproIn, url: https://github.com/ReproNim/reproin, role: naming convention and HeuDiConv heuristic }
       - { name: ReproIn Namer, url: https://npacore.github.io/reproin-namer/, role: builds ReproIn protocol names }
-      - { name: BIDSvue, url: https://bidsvue.org, role: demos, descriptions and desktop app }
+      - { name: BIDSvue, url: https://bidsvue.org, role: "demos, descriptions and desktop app" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
     citations:
       - group: DICOM conversion
@@ -2976,7 +2976,7 @@ apps:
     execution: RELION runs on your own cluster through the neurodesk-compute server you start there. Movies and intermediate files stay on the cluster; only the result files you view or download reach this browser.
     packages:
       - { name: RELION 5.1.1, url: https://github.com/3dem/relion, role: "single-particle processing: import, motion correction, LoG picking, extraction, 2D classification, class selection, initial model, 3D refinement, masks and post-processing, in the Neurodesk relion container on the cluster" }
-      - { name: CTFFIND 4.1.14, url: https://grigoriefflab.umassmed.edu/ctffind4, role: CTF estimation, in the same container }
+      - { name: CTFFIND 4.1.14, url: https://grigoriefflab.umassmed.edu/ctffind4, role: "CTF estimation, in the same container" }
       - { name: neurodesk-compute, url: https://github.com/neurodesk/webapps/tree/main/exes/compute-server, role: "compute server on the cluster: data roots, RELION projects, Slurm submission and progress for the browser" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: micrograph and map viewer }
     citations:
@@ -3073,12 +3073,12 @@ apps:
       - "The full-resolution level holds the input's stored samples unchanged (a NIfTI with intensity scaling is written scaled, as float). Each further level halves Y and X (rounding down) until the image fits one chunk; Z, channels and time keep their size, as bioformats2raw and ome-zarr-py do. Mean averages each 2 × 2 block, rounding integers half up, and suits intensity images; Nearest keeps every second pixel and suits label images. On the example, the Nearest pyramid equals bioformats2raw 0.14.0's SIMPLE pyramid byte for byte, with the same chunks, axes, scales and channel windows, and the Mean pyramid equals an independent NumPy computation. Both versions pass the OME-NGFF strict image schemas, and ome-zarr-py reads them back unchanged."
       - "Inputs are TIFF and OME-TIFF (OME-XML read by fiff, including a namespace-prefixed one), ImageJ hyperstacks with their calibration, plain multi-page TIFF stacks, sequences of single-page TIFF, PNG or JPEG files (one file per Z plane, in natural name order) and NIfTI. RGB images become three channels and alpha is left out. Formats without a voxel size open the Voxel size and channels settings, where any file's sizes and channel names can be changed. NIfTI's stored values are kept, or scaled by scl_slope and scl_inter into float when it sets them, and its orientation is not: OME-NGFF 0.4 and 0.5 have no affine. An OME-TIFF with several images converts the first. A line under the file description lists what the conversion changes. Vendor formats (CZI, LIF, ND2) are not read: the open readers evaluated were excluded because they are GPL or LGPL (Bio-Formats, libCZI, readlif) or Python only. Convert them with bioformats2raw, or export OME-TIFF."
     packages:
-      - { name: omezarr-convert, url: https://github.com/neurodesk/webapps/tree/main/packages/omezarr-convert, role: readers, XY pyramid and the OME-NGFF 0.4 and 0.5 writer }
+      - { name: omezarr-convert, url: https://github.com/neurodesk/webapps/tree/main/packages/omezarr-convert, role: "readers, XY pyramid and the OME-NGFF 0.4 and 0.5 writer" }
       - { name: fiff, url: https://github.com/fideus-labs/fiff, role: OME-TIFF read as OME-Zarr }
       - { name: geotiff.js, url: https://github.com/geotiffjs/geotiff.js, role: TIFF pages and their tags }
       - { name: ngff-zarr, url: https://github.com/fideus-labs/ngff-zarr, role: RFC-9 .ozx entry order }
       - { name: zarrita.js, url: https://github.com/manzt/zarrita.js, role: reading the written store back }
-      - { name: fflate, url: https://github.com/101arrowz/fflate, role: zlib, gzip and zip }
+      - { name: fflate, url: https://github.com/101arrowz/fflate, role: "zlib, gzip and zip" }
       - { name: fast-png, url: https://github.com/image-js/fast-png, role: PNG decoding up to 16 bits }
       - { name: jpeg-js, url: https://github.com/jpeg-js/jpeg-js, role: JPEG decoding }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
@@ -3390,7 +3390,7 @@ apps:
 
   brainchomp:
     packages:
-      - { name: Brainchomp (brainchomp-lib), url: https://github.com/neuroneural/brainchomp, role: rodent skull stripping on WebGPU, WebGL2 and threaded CPU WASM }
+      - { name: Brainchomp (brainchomp-lib), url: https://github.com/neuroneural/brainchomp, role: "rodent skull stripping on WebGPU, WebGL2 and threaded CPU WASM" }
       - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
     citations:
@@ -3597,7 +3597,7 @@ apps:
 
   vesselcharter:
     packages:
-      - { name: "@neurodesk/vesselcharter", url: https://github.com/neurodesk/webapps/tree/main/packages/vesselcharter, role: 3D vessel skeletonisation, morphometry and graph metrics }
+      - { name: "@neurodesk/vesselcharter", url: https://github.com/neurodesk/webapps/tree/main/packages/vesselcharter, role: "3D vessel skeletonisation, morphometry and graph metrics" }
       - { name: NiiVue, url: https://github.com/niivue/niivue, role: 3D mesh and slice viewer }
     citations:
       - group: Skeletonisation & morphometry
@@ -3961,7 +3961,7 @@ apps:
       - "Radiographic severity grading implements FDA US Prescribing Information Table 5 (Leqembi / Kisunla) alongside an interactive Barkhof ARIA-E Grand Total Score (BGTS, 0–60) and optional MNI ICBM152 2009a lobe localization. No public clinical ARIA MRI validation cohort exists, so accuracy on real anti-amyloid therapy ARIA is unestablished."
       - "Research use only. Not a medical device. Do not use for clinical diagnosis or treatment decisions. Application source code is Apache-2.0; SHIVA-CMB v5 neural network weights are distributed under CC BY-NC-SA 4.0 (non-commercial research use only)."
     packages:
-      - { name: SHIVA-CMB v5, url: https://github.com/pboutinaud/SHIVA_CMB, role: 3D ResUnet cerebral microbleed segmentation weights (CC BY-NC-SA 4.0, research use only) }
+      - { name: SHIVA-CMB v5, url: https://github.com/pboutinaud/SHIVA_CMB, role: "3D ResUnet cerebral microbleed segmentation weights (CC BY-NC-SA 4.0, research use only)" }
       - { name: FLAMeS, url: https://zenodo.org/records/17955359, role: optional white-matter lesion segmentation context overlay on FLAIR (CC-BY-4.0) }
       - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: brain masking in WebAssembly }
       - { name: Greedy, url: https://github.com/pyushkevich/greedy, role: longitudinal rigid registration and MNI ICBM152 affine localization in WebAssembly }
@@ -4113,10 +4113,10 @@ apps:
   limbstack:
     builders: Built by the Neurodesk team for the Wu Tsai Human Performance Alliance / University of Auckland multi-stack musculoskeletal MRI workflow (acquisition and reference scripts by Manuela Zimmer et al.).
     packages:
-      - { name: "@neurodesk/limbstack", url: https://github.com/neurodesk/webapps/tree/main/packages/limbstack, role: world-space multi-stack stitching, dual-echo UTE dES, WLS diffusion tensor fitting, Stejskal-Tanner synthesis and deterministic Tensor_Det tractography }
+      - { name: "@neurodesk/limbstack", url: https://github.com/neurodesk/webapps/tree/main/packages/limbstack, role: "world-space multi-stack stitching, dual-echo UTE dES, WLS diffusion tensor fitting, Stejskal-Tanner synthesis and deterministic Tensor_Det tractography" }
       - { name: MuscleMap (ONNX Runtime Web), url: https://github.com/MuscleMap/MuscleMap, role: deep-learning lower-leg and forearm muscle segmentation }
       - { name: PyHySCO 0.0.4 (WebAssembly port), url: https://github.com/EmoryMLIP/PyHySCO, role: reverse phase-encoding susceptibility distortion field estimation (GPL-3.0) }
-      - { name: shoreline (Rust and WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/dwi/shoreline, role: motion, eddy-current and susceptibility correction with b-vector rotation }
+      - { name: shoreline (Rust and WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/dwi/shoreline, role: "motion, eddy-current and susceptibility correction with b-vector rotation" }
       - { name: Greedy (WebAssembly), url: https://github.com/pyushkevich/greedy, role: multimodal rigid and affine NMI registration of UTE and DTI stacks to FSE }
       - { name: MRtrix mrdegibbs (WebAssembly port), url: https://github.com/MRtrix3/mrtrix3, role: local subvoxel-shift Gibbs-ringing removal }
       - { name: Patch2Self (WebAssembly port), url: https://github.com/dipy/dipy, role: optional self-supervised diffusion MRI denoising }
@@ -4181,8 +4181,8 @@ apps:
 
   phantomkit:
     packages:
-      - { name: PhantomKit, url: https://github.com/Australian-Imaging-Service/phantomkit, role: phantom templates, relaxometry fitting and calibration reference data }
-      - { name: ANTs 2.6.2 (WebAssembly), url: https://github.com/ANTsX/ANTs, role: rigid template registration, T1-to-DWI coregistration, N4 bias correction and inverse-affine vial atlas resampling }
+      - { name: PhantomKit, url: https://github.com/Australian-Imaging-Service/phantomkit, role: "phantom templates, relaxometry fitting and calibration reference data" }
+      - { name: ANTs 2.6.2 (WebAssembly), url: https://github.com/ANTsX/ANTs, role: "rigid template registration, T1-to-DWI coregistration, N4 bias correction and inverse-affine vial atlas resampling" }
       - { name: DIPY 1.12.1 Patch2Self (WebAssembly port), url: https://github.com/dipy/dipy, role: optional DWI denoising (BSD-3-Clause) }
       - { name: MRtrix3 mrdegibbs and dwibiascorrect ants (WebAssembly port), url: https://github.com/MRtrix3/mrtrix3, role: optional Gibbs-ringing removal and DWI N4 bias-correction procedure (MPL-2.0) }
       - { name: Pyodide (NumPy and SciPy), url: https://pyodide.org, role: browser Python runtime for nonlinear curve fitting and temperature calibration }
@@ -5140,7 +5140,7 @@ apps:
       - "Both scans are harmonized (qform and sform aligned), rigidly registered to MNI152 with Greedy in WebAssembly, skull-stripped with SynthStrip (unless already skull-stripped), cropped to 192³, and intensity-normalized before running the ensemble on WebGPU with automatic streamed CPU/WASM fallback. Lesions are classified into 2017 McDonald criteria regions (Periventricular, Juxtacortical, Subcortical, Infratentorial) via the MNI anatomical mask or SynthSeg subject anatomy, then warped back to native FLAIR space."
       - "Outputs are research estimates, not a clinical diagnosis. Check masks against the underlying FLAIR and T1 scans."
     packages:
-      - { name: "@neurodesk/lst-ai", url: https://github.com/neurodesk/webapps/tree/main/packages/lst-ai, role: LST-AI pipeline, McDonald lesion annotation and offline CLI }
+      - { name: "@neurodesk/lst-ai", url: https://github.com/neurodesk/webapps/tree/main/packages/lst-ai, role: "LST-AI pipeline, McDonald lesion annotation and offline CLI" }
       - { name: LST-AI, url: https://github.com/CompImg/LST-AI, role: three-model 3D U-Net MS lesion ensemble weights and MNI152 atlases (MIT) }
       - { name: greedy-rs (Rust/WebAssembly), url: https://github.com/neurodesk/webapps/tree/main/exes/greedy, role: 6-DOF rigid MNI152 registration and native-space resampling }
       - { name: SynthStrip, url: https://surfer.nmr.mgh.harvard.edu/docs/synthstrip/, role: brain extraction on MNI-registered T1 }
@@ -6953,8 +6953,8 @@ apps:
 
   lung-ct-densitometry:
     packages:
-      - { name: "@neurodesk/lung-ct-densitometry", url: https://github.com/neurodesk/webapps/tree/main/packages/lung-ct-densitometry, role: QIBA/CIP lung CT densitometry, Schneider mass, Gattinoni/Mecozzi aeration, and automatic lung segmentation engine }
-      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI/DICOM processing, interactive charts, and reports }
+      - { name: "@neurodesk/lung-ct-densitometry", url: https://github.com/neurodesk/webapps/tree/main/packages/lung-ct-densitometry, role: "QIBA/CIP lung CT densitometry, Schneider mass, Gattinoni/Mecozzi aeration, and automatic lung segmentation engine" }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: "local NIfTI/DICOM processing, interactive charts, and reports" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: slice and mask previews }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared DICOM/NIfTI reader }
     citations:
@@ -7316,8 +7316,8 @@ apps:
 
   cartilage-t1rho:
     packages:
-      - { name: "@neurodesk/cartilage-t1rho", url: https://github.com/neurodesk/webapps/tree/main/packages/cartilage-t1rho, role: multi-bracket variable-projection T1rho/T2 relaxometry, compartment statistics, and 3D anisotropic bilaminar EDT engine }
-      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: local NIfTI/DICOM processing, interactive charts, and reports }
+      - { name: "@neurodesk/cartilage-t1rho", url: https://github.com/neurodesk/webapps/tree/main/packages/cartilage-t1rho, role: "multi-bracket variable-projection T1rho/T2 relaxometry, compartment statistics, and 3D anisotropic bilaminar EDT engine" }
+      - { name: Neurodesk analysis workspace, url: https://github.com/neurodesk/webapps/tree/main/packages/analysis-workspace, role: "local NIfTI/DICOM processing, interactive charts, and reports" }
       - { name: Canvas 2D, url: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D, role: slice and relaxation map previews }
       - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: shared DICOM/NIfTI reader }
     citations:

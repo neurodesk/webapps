@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parse } from 'yaml';
 import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { appInformationPayload, loadAppInformation, validateAppInformation } from '../scripts/lib/app-information.mjs';
 import { injectCompositeTheme } from '../scripts/lib/composite-theme.mjs';
@@ -826,13 +827,6 @@ test('every registered app has app information with packages and cited methods',
     const info = information.apps[app.id];
     assert.ok(info, `${app.id} has an app-information entry`);
     assert.ok(info.packages.length >= 1, `${app.id} lists what runs under the hood`);
-    if (app.catalog === 'dental') {
-      for (const pkg of info.packages) {
-        for (const [key, val] of Object.entries(pkg)) {
-          assert.notEqual(val, null, `${app.id} package entry has stray null key "${key}" (quote flow-mapping values with commas)`);
-        }
-      }
-    }
     assert.ok(info.packages.some((item) => /niivue|zarrita|pyodide|rust|mp4-muxer|onnx runtime|duckdb-wasm|canvas 2d|neurodesk analysis workspace|fast-png|^csv-parse$/i.test(item.name)), `${app.id} names its runtime`);
     const cited = info.citations.map((item) => `${item.doi ?? ''} ${item.url ?? ''} ${item.code ?? ''} ${item.title}`).join('\n');
     for (const method of REQUIRED_METHODS[app.id] ?? []) {
@@ -840,6 +834,31 @@ test('every registered app has app information with packages and cited methods',
     }
     assert.ok(REQUIRED_METHODS[app.id], `${app.id} has a required-methods list in this test`);
   }
+});
+
+test('a package entry with an unknown key is rejected, such as one an unquoted comma makes', () => {
+  const only = { apps: [registry.apps.find(({ id }) => id === 'dicomview')] };
+  const data = structuredClone({ shared: information.shared, apps: { dicomview: information.apps.dicomview } });
+  assert.doesNotThrow(() => validateAppInformation(data, only));
+  data.apps.dicomview.packages[0] = parse('{ name: FreeBrowse, url: https://example.org, role: window and level, layouts and colormaps }');
+  assert.throws(() => validateAppInformation(data, only), /dicomview\.packages\[0\] has unknown key 'layouts and colormaps'/);
+});
+
+test('package names, links and roles keep their commas', () => {
+  for (const [id, info] of Object.entries(information.apps)) {
+    for (const item of info.packages) assert.deepEqual(Object.keys(item).sort(), ['name', 'role', 'url'], `${id}: ${item.name}`);
+  }
+  const named = (name) => information.apps.dicomview.packages.find((item) => item.name === name);
+  assert.deepEqual(named('FreeBrowse'), {
+    name: 'FreeBrowse',
+    url: 'https://github.com/pwighton/freebrowse/tree/eae80a127fdd99974c80952e890bf18aa6e9d5dd',
+    role: 'interactive viewer with window and level, layouts and colormaps',
+  });
+  assert.deepEqual(named('dicompare (Python, via Pyodide)'), {
+    name: 'dicompare (Python, via Pyodide)',
+    url: 'https://github.com/astewartau/dicompare',
+    role: 'protocol summary and schema validation',
+  });
 });
 
 // A built-in fixed image is part of the method: every app that offers one cites its paper.
