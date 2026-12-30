@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-65cb95dc",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "openads: remove unused isMetadataFileName helper",
+  "summary": "The exported function has no references in apps/openads beyond its definition (complete search). The helpers it calls are used elsewhere in config.js, so only this function needs removal.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "openads"
+    ]
+  },
+  "dedupeKey": "knip:apps/openads/src/config.js:isMetadataFileName",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/openads/src/config.js"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-30T11:56:30.947Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Verified by weekly gh-aw unused-code triage"
+    }
+  ],
+  "createdAt": "2026-12-30T11:56:30.947Z",
+  "updatedAt": "2026-12-30T11:56:30.947Z",
+  "stateUpdatedAt": "2026-12-30T11:56:30.947Z",
+  "lastSeenAt": "2026-12-30T11:56:30.947Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-a1d29765",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "ceph-superimpose: remove unused LANDMARK_MAP",
+  "summary": "LANDMARK_MAP has no references in apps/ceph-superimpose beyond its definition (complete search). LANDMARK_DEFS and LANDMARK_IDS are separate and are not part of this finding.",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 3,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "ceph-superimpose"
+    ]
+  },
+  "dedupeKey": "knip:apps/ceph-superimpose/src/config.js:LANDMARK_MAP",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/ceph-superimpose/src/config.js"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-30T11:56:30.948Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Verified by weekly gh-aw unused-code triage"
+    }
+  ],
+  "createdAt": "2026-12-30T11:56:30.948Z",
+  "updatedAt": "2026-12-30T11:56:30.948Z",
+  "stateUpdatedAt": "2026-12-30T11:56:30.948Z",
+  "lastSeenAt": "2026-12-30T11:56:30.948Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}

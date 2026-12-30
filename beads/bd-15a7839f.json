@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "bd-15a7839f",
+  "revision": 1,
+  "stateRevision": 1,
+  "title": "simcortex: review unused DEMO_SCREENSHOT_LABEL and screenshot label path",
+  "summary": "DEMO_SCREENSHOT_LABEL has no references. The only app caller of viewer.screenshot in main.js passes no label. Confirm no synthetic demo mode still needs stamping, then remove the constant and, if dead, the label band code (check LABEL_RGB and tests first).",
+  "kind": "maintenance",
+  "status": "open",
+  "priority": 2,
+  "scope": {
+    "type": "app",
+    "targets": [
+      "simcortex"
+    ]
+  },
+  "dedupeKey": "knip:apps/simcortex/src/viewer/viewer.ts:DEMO_SCREENSHOT_LABEL",
+  "deps": {
+    "blockedBy": [],
+    "parent": null,
+    "discoveredFrom": null
+  },
+  "links": {
+    "evidence": [
+      "apps/simcortex/src/main.js",
+      "apps/simcortex/src/viewer/viewer.ts"
+    ]
+  },
+  "lease": null,
+  "releasedLeases": [],
+  "leaseFloorAt": null,
+  "journal": [
+    {
+      "at": "2026-12-30T11:56:30.950Z",
+      "actor": "gh-aw/unused-code-triage",
+      "note": "Verified by weekly gh-aw unused-code triage"
+    }
+  ],
+  "createdAt": "2026-12-30T11:56:30.950Z",
+  "updatedAt": "2026-12-30T11:56:30.950Z",
+  "stateUpdatedAt": "2026-12-30T11:56:30.950Z",
+  "lastSeenAt": "2026-12-30T11:56:30.950Z",
+  "closedAt": null,
+  "reopenedAt": null,
+  "closeReason": null
+}
