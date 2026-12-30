@@ -3526,42 +3526,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.6.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-linux-x64.tar.gz",
-          "sha256": "eb33a9e6eae65da8092a872845744a99045dbe932efcc9683f776d5f0eb123ec",
-          "bytes": 43716163,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.6.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261230/fireants-0.6.20261230-linux-x64.tar.gz",
+          "sha256": "bef3469b2f4ea3e261a483078ae44e19c5e1c382ee17205ecad7ded734ef6dcd",
+          "bytes": 48439553,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261230/fireants-0.6.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf fireants-0.6.20261219-linux-x64.tar.gz\n./fireants-0.6.20261219-linux-x64/fireants moving.nii.gz fixed.nii.gz results",
+          "command": "tar -xzf fireants-0.6.20261230-linux-x64.tar.gz\n./fireants-0.6.20261230-linux-x64/fireants moving.nii.gz fixed.nii.gz results",
           "scanner": {
             "displayName": "FireANTs",
-            "descriptorSha256": "c3f457d9114bebccc03e5509ee1878ea4584d5bcd605737022c463d64c7cca3e"
+            "descriptorSha256": "61a2c8b014c6dc78dcfdf2b264faf9b2699a3b6c1fff89d16e48f29aa7363a8b"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.6.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-macos-arm64.pkg",
-          "sha256": "69a664468fb8ce472061ee1c23f4cf10b10ecb002d33bd37ff4091d607bfc613",
-          "bytes": 37158817,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.6.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261230/fireants-0.6.20261230-macos-arm64.pkg",
+          "sha256": "f796e92a22ffac6230d697c61dd4092d680a7c34ce171f1b1932bee15d2b2cb0",
+          "bytes": 42154180,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261230/fireants-0.6.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg fireants-0.6.20261219-macos-arm64.pkg -target /\nfireants self-check\nfireants moving.nii.gz fixed.nii.gz results"
+          "command": "sudo installer -pkg fireants-0.6.20261230-macos-arm64.pkg -target /\nfireants self-check\nfireants moving.nii.gz fixed.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.6.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-windows-x64.zip",
-          "sha256": "064a244340eab188e0d69b3249f14a43672057541634e41cace13e846054e62a",
-          "bytes": 33385480,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261219/fireants-0.6.20261219-windows-x64.zip.validation.txt",
+          "version": "0.6.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261230/fireants-0.6.20261230-windows-x64.zip",
+          "sha256": "fb6540095d83c1ec4008a469ac1e4c25520f416f9bc9c3b9328304ad52063eee",
+          "bytes": 39273002,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/fireants-v0.6.20261230/fireants-0.6.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\fireants-0.6.20261219-windows-x64.zip -DestinationPath .\n.\\fireants-0.6.20261219-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results",
+          "command": "Expand-Archive -Path .\\fireants-0.6.20261230-windows-x64.zip -DestinationPath .\n.\\fireants-0.6.20261230-windows-x64\\fireants.exe moving.nii.gz fixed.nii.gz results",
           "scanner": {
             "displayName": "FireANTs",
-            "descriptorSha256": "9b52d8e6dbaf06803e5563d4f0a93716eb02211026f8a129cf032ee4ef062ae6"
+            "descriptorSha256": "78a99f0c434a2830fef4e58fefddaa2b20027a01a486748516eb36cccbc109ec"
           }
         }
       ],
