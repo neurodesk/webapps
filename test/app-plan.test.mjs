@@ -1620,6 +1620,60 @@ test('the app-plan CLI selects explicit apps without a base revision', () => {
   assert.equal(plan.site_code, 'false');
 });
 
+test('--only scopes release_apps to the requested releasable apps while keeping dependent test matrices', async () => {
+  const registry = await loadAppsRegistry();
+  const env = { ...process.env, GITHUB_EVENT_PATH: '', GITHUB_OUTPUT: '' };
+  const runOnly = (value) => JSON.parse(execFileSync(process.execPath, ['scripts/app-plan.mjs', '--only', value], {
+    cwd: repoRoot, encoding: 'utf8', env,
+  }));
+
+  const qsmbly = runOnly('qsmbly');
+  assert.deepEqual(JSON.parse(qsmbly.selected_ids), ['qsmbly', 'brain-extraction']);
+  assert.deepEqual(JSON.parse(qsmbly.apps).include.map(({ app }) => app), ['qsmbly', 'brain-extraction']);
+  assert.ok(JSON.parse(qsmbly.browser_apps).include.some(({ app }) => app === 'brain-extraction'));
+  assert.equal(qsmbly.has_release_apps, 'true');
+  assert.deepEqual(JSON.parse(qsmbly.release_apps).include.map(({ app }) => app), ['qsmbly']);
+
+  const unreleasedOnly = registry.apps.find((app) => !app.ci.release);
+  assert.ok(unreleasedOnly, 'registry contains an app with ci.release: false');
+  const skipped = runOnly(unreleasedOnly.id);
+  assert.equal(skipped.has_release_apps, 'false');
+  assert.deepEqual(JSON.parse(skipped.release_apps).include.map(({ app }) => app), ['__none__']);
+  const mixed = runOnly(`qsmbly,${unreleasedOnly.id}`);
+  assert.equal(mixed.has_release_apps, 'true');
+  assert.deepEqual(JSON.parse(mixed.release_apps).include.map(({ app }) => app), ['qsmbly']);
+
+  // Empty --only values must fail instead of falling back to the whole catalog.
+  for (const empty of ['', ' , ']) {
+    const failed = spawnSync(process.execPath, ['scripts/app-plan.mjs', '--only', empty], {
+      cwd: repoRoot, encoding: 'utf8', env,
+    });
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /--only requires at least one app id/);
+  }
+
+  // Control: --release (apps=affected, without releaseOnly) keeps selecting dependents.
+  const affected = createAppPlan(registry, ['apps/qsmbly/package.json'], await graph, new Map(), { release: true });
+  assert.deepEqual(affected.releaseApps.include.map(({ app }) => app), ['qsmbly', 'brain-extraction']);
+
+  // Library-level releaseOnly also blocks cross-app readers, carried failures and empty-diff fallback.
+  const workspace = await graph;
+  const withReader = {
+    ...workspace,
+    appReaders: (path) => (path === 'apps/qsmbly/package.json' ? ['calmar'] : workspace.appReaders(path)),
+  };
+  const narrowed = createAppPlan(registry, ['apps/qsmbly/package.json'], withReader, new Map(), {
+    carried: new Map([['lcmodel', ['app-tests']]]),
+    releaseOnly: ['qsmbly'],
+  });
+  assert.deepEqual(narrowed.selected.map((app) => app.id).sort(), ['brain-extraction', 'calmar', 'lcmodel', 'qsmbly']);
+  assert.deepEqual(narrowed.releaseApps.include.map(({ app }) => app), ['qsmbly']);
+
+  const fallbackOnly = createAppPlan(registry, [], workspace, new Map(), { releaseOnly: ['niimath'] });
+  assert.equal(fallbackOnly.allApps, true);
+  assert.deepEqual(fallbackOnly.releaseApps.include.map(({ app }) => app), ['niimath']);
+});
+
 test('the app-plan CLI runs the easter egg on every push, nightly and dispatch, and on a pull request as its plan says', async (t) => {
   const { root } = await plannerFixture(t);
   const git = (...args) => execFileSync('git', ['-c', 'user.name=planner', '-c', 'user.email=planner@example.org', ...args], { cwd: root, encoding: 'utf8' }).trim();
@@ -1914,6 +1968,8 @@ test('missing, renamed and reusable CI jobs trigger a visible full-coverage fall
       assert.deepEqual(JSON.parse(output.apps), complete.apps);
       assert.deepEqual(JSON.parse(output.browser_apps), complete.browserApps);
       assert.deepEqual(JSON.parse(output.gpu_apps), complete.gpuApps);
+      assert.equal(output.has_release_apps, 'true');
+      assert.deepEqual(JSON.parse(output.release_apps).include.map(({ app }) => app), ['niimath']);
     }
   }
 });
@@ -2117,6 +2173,8 @@ test('workflow outputs include the fallback reason and complete matrices', async
   assert.equal(outputs.has_site, 'true');
   assert.equal(outputs.site_code, 'true');
   assert.deepEqual(JSON.parse(outputs.selected_ids), (await loadAppsRegistry()).apps.map(app => app.id));
+  assert.equal(outputs.has_release_apps, 'true');
+  assert.deepEqual(JSON.parse(outputs.release_apps).include.map(({ app }) => app), ['niimath']);
 });
 
 test('manifest-only tool changes validate the unchanged lockfile through the CLI', async (t) => {

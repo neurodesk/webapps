@@ -134,3 +134,41 @@ test('extracted disable-analytics tooling runs standalone against a historical a
   assert.equal(stub.isTrackingAllowed(), false);
   assert.deepEqual(stub.initAnalytics('G-4Z9774J59Y'), { enabled: false, reason: 'standalone' });
 });
+
+test('apps=unreleased attaches pinned version commits and refuses missing or HEAD commits', async (t) => {
+  const planStep = parsedWorkflow.jobs['app-plan'].steps.find((step) => step.id === 'plan');
+  assert.match(planStep.run, /node scripts\/unreleased-apps\.mjs --attach-commits/);
+  assert.doesNotMatch(planStep.run, /GITHUB_SHA/, 'apps=unreleased must never fall back to GITHUB_SHA');
+
+  const dir = await mkdtemp(join(tmpdir(), 'neurodesk-attach-commits-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const attach = (outputFile, commits) => execFileAsync(
+    process.execPath,
+    [join(repoRoot, 'scripts/unreleased-apps.mjs'), '--attach-commits'],
+    {
+      cwd: repoRoot,
+      env: { ...process.env, GITHUB_OUTPUT: outputFile, UNTAGGED_COMMITS: JSON.stringify(commits) },
+    },
+  );
+
+  const sha = 'a'.repeat(40);
+  const validOut = join(dir, 'valid.out');
+  await writeFile(validOut, `release_apps=${JSON.stringify({ include: [{ app: 'qsmbly' }] })}\nhas_release_apps=true\n`);
+  await attach(validOut, { qsmbly: sha });
+  const lines = (await readFile(validOut, 'utf8')).trim().split(/\r?\n/);
+  assert.deepEqual(JSON.parse(lines.at(-1).slice('release_apps='.length)), { include: [{ app: 'qsmbly', commit: sha }] });
+
+  const missingOut = join(dir, 'missing.out');
+  await writeFile(missingOut, `release_apps=${JSON.stringify({ include: [{ app: 'qsmbly' }, { app: 'brain-extraction' }] })}\nhas_release_apps=true\n`);
+  await assert.rejects(attach(missingOut, { qsmbly: sha }), /brain-extraction/);
+
+  const headOut = join(dir, 'head.out');
+  await writeFile(headOut, `release_apps=${JSON.stringify({ include: [{ app: 'qsmbly' }] })}\nhas_release_apps=true\n`);
+  await assert.rejects(attach(headOut, { qsmbly: 'HEAD' }), /qsmbly \(HEAD\)/);
+
+  const emptyOut = join(dir, 'empty.out');
+  const emptyText = `release_apps=${JSON.stringify({ include: [{ app: '__none__' }] })}\nhas_release_apps=false\n`;
+  await writeFile(emptyOut, emptyText);
+  await attach(emptyOut, {});
+  assert.equal(await readFile(emptyOut, 'utf8'), emptyText);
+});

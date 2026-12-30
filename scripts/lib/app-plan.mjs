@@ -1391,7 +1391,7 @@ export function fullPlanPolicy(full, draft, registry) {
   return broad || full.selected.length > draft.selected.length ? { broad } : null;
 }
 
-export function createAppPlan(registry, changedPaths = [], graph = null, manifests = new Map(), { draft = false, release = false, carried = new Map() } = {}) {
+export function createAppPlan(registry, changedPaths = [], graph = null, manifests = new Map(), { draft = false, release = false, carried = new Map(), releaseOnly = null } = {}) {
   const affected = selectAffectedApps(registry, changedPaths, graph, manifests, { release, carried });
   // Drafts give fast feedback on app edits. Ready PRs always use the complete
   // dependency plan, including shared-code changes, at their current head.
@@ -1399,7 +1399,15 @@ export function createAppPlan(registry, changedPaths = [], graph = null, manifes
     ? affected.apps.filter((app) => affected.directModelApps?.has(app.id) || changedPaths.some((path) => (!APP_AGENT_DOC.test(path) && path.startsWith(`apps/${app.id}/`)) || path === `models/${app.id}.manifest.json`))
     : affected.apps;
   const { site, reasons } = affected;
-  const releasable = selected.filter((app) => app.ci.release);
+  const releaseIds = releaseOnly ? new Set(releaseOnly) : null;
+  if (releaseIds) {
+    const unknown = [...releaseIds].filter((id) => !registry.apps.some((app) => app.id === id));
+    if (unknown.length) throw new Error(`Unknown releaseOnly app ids: ${unknown.join(', ')}`);
+  }
+  const releasable = (releaseIds
+    ? registry.apps.filter((app) => releaseIds.has(app.id))
+    : selected
+  ).filter((app) => app.ci.release);
   const edited = changedPaths.filter((path) => !(affected.bookkeeping ?? []).includes(path));
   const editedApps = affected.editedApps ?? new Set();
   const heavyFor = (app) => editsApp(app, changedPaths, edited, carried, editedApps);

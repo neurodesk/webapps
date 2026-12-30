@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { nativeReleases } from '../scripts/lib/native-releases.mjs';
-import { missingNativePlatforms, planUnreleasedApps, versionCommit } from '../scripts/lib/unreleased-apps.mjs';
+import {
+  attachReleaseCommits,
+  attachReleaseCommitsToOutput,
+  missingNativePlatforms,
+  planUnreleasedApps,
+  requireVersionCommits,
+  versionCommit,
+} from '../scripts/lib/unreleased-apps.mjs';
 
 const portableSpec = {
   app: 'demo',
@@ -103,4 +110,72 @@ test('versionCommit resolves the commit that introduced the current version even
 
   assert.equal(versionCommit('demo', '0.2.20261201', { cwd: dir }), bumpSha);
   assert.equal(versionCommit('demo', '0.9.20261299', { cwd: dir }), null);
+});
+
+test('attachReleaseCommits and requireVersionCommits pin full commit SHAs and refuse missing or HEAD commits', () => {
+  const shaA = 'a'.repeat(40);
+  const shaB = 'b'.repeat(40);
+  const matrix = { include: [{ app: 'qsmbly', path: 'qsmbly' }, { app: 'calmar', path: 'calmar' }] };
+
+  const attached = attachReleaseCommits(matrix, { qsmbly: shaA, calmar: shaB });
+  assert.deepEqual(attached.include.map(({ app, commit }) => [app, commit]), [
+    ['qsmbly', shaA],
+    ['calmar', shaB],
+  ]);
+
+  assert.throws(
+    () => attachReleaseCommits({ include: [{ app: 'qsmbly' }, { app: 'brain-extraction' }] }, { qsmbly: shaA }),
+    /brain-extraction/,
+  );
+  assert.throws(
+    () => attachReleaseCommits({ include: [{ app: 'qsmbly' }] }, { qsmbly: 'HEAD' }),
+    /qsmbly \(HEAD\)/,
+  );
+  assert.throws(
+    () => attachReleaseCommits({ include: [{ app: 'qsmbly' }] }, { qsmbly: null }),
+    /qsmbly/,
+  );
+  assert.throws(
+    () => attachReleaseCommits({ include: [{ app: 'toString' }] }, { qsmbly: shaA }),
+    /toString/,
+  );
+
+  const outputWithApps = [
+    `release_apps=${JSON.stringify({ include: [{ app: 'qsmbly' }] })}`,
+    'has_release_apps=true',
+  ].join('\n');
+  assert.deepEqual(
+    attachReleaseCommitsToOutput(outputWithApps, { qsmbly: shaA }),
+    { include: [{ app: 'qsmbly', commit: shaA }] },
+  );
+  assert.throws(
+    () => attachReleaseCommitsToOutput(outputWithApps, { qsmbly: 'HEAD' }),
+    /qsmbly \(HEAD\)/,
+  );
+
+  // When no untagged app has ci.release: true, app-plan writes has_release_apps=false with a __none__ placeholder.
+  const emptyOutput = [
+    `release_apps=${JSON.stringify({ include: [{ app: '__none__' }] })}`,
+    'has_release_apps=false',
+  ].join('\n');
+  assert.equal(attachReleaseCommitsToOutput(emptyOutput, {}), null);
+
+  assert.throws(
+    () => attachReleaseCommitsToOutput(`release_apps=${JSON.stringify({ include: [{ app: 'qsmbly' }] })}`, { qsmbly: shaA }),
+    /has_release_apps/,
+  );
+
+  const untagged = [
+    { id: 'qsmbly', version: '0.1.20261230', commit: shaA },
+    { id: 'internal-only', version: '0.1.20261230', commit: null },
+  ];
+  assert.doesNotThrow(() => requireVersionCommits(untagged, { onlyIds: new Set(['qsmbly']) }));
+  assert.throws(
+    () => requireVersionCommits([{ id: 'qsmbly', version: '0.1.20261230', commit: null }], { onlyIds: new Set(['qsmbly']) }),
+    /qsmbly@0\.1\.20261230/,
+  );
+  assert.throws(
+    () => requireVersionCommits([{ id: 'qsmbly', version: '0.1.20261230', commit: 'HEAD' }]),
+    /qsmbly@0\.1\.20261230 \(HEAD\)/,
+  );
 });
