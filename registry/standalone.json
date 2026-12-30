@@ -4472,42 +4472,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-linux-x64.tar.gz",
-          "sha256": "4fbea20621b089c55dc82611afba55a91311011cba2dd173e82b8f00316269ad",
-          "bytes": 63403903,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261230/hmc-0.7.20261230-linux-x64.tar.gz",
+          "sha256": "bc86bbc2b80a03d6199741ddc81a0e530823b7eb8506918da733326ad70e8594",
+          "bytes": 63430714,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261230/hmc-0.7.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf hmc-0.7.20261219-linux-x64.tar.gz\n./hmc-0.7.20261219-linux-x64/hmc sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results",
+          "command": "tar -xzf hmc-0.7.20261230-linux-x64.tar.gz\n./hmc-0.7.20261230-linux-x64/hmc sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results",
           "scanner": {
             "displayName": "HMC",
-            "descriptorSha256": "1cdf252d81d485d4fa82b940da65e7afda10332f1d68527f43914c575b5ad705"
+            "descriptorSha256": "3b3d61fde6ba23ac15879de242859a7427d20ded04e6e03d6a3c830769323d3b"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-macos-arm64.pkg",
-          "sha256": "ca165babb251cf38c31738dd25edfc226e3e1c01b6a10d40dda3a1c5b993c8ad",
-          "bytes": 57203714,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261230/hmc-0.7.20261230-macos-arm64.pkg",
+          "sha256": "b5dc0e001f2642d22233072169fcaa48ed7648978d80206f9f26faf9399ca8d1",
+          "bytes": 57232063,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261230/hmc-0.7.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg hmc-0.7.20261219-macos-arm64.pkg -target /\nhmc self-check\nhmc sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results"
+          "command": "sudo installer -pkg hmc-0.7.20261230-macos-arm64.pkg -target /\nhmc self-check\nhmc sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.7.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-windows-x64.zip",
-          "sha256": "6ad8ad8098644298293f7d23e44fa21249d323fa582b129369944d145b39f5ae",
-          "bytes": 54318681,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261219/hmc-0.7.20261219-windows-x64.zip.validation.txt",
+          "version": "0.7.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261230/hmc-0.7.20261230-windows-x64.zip",
+          "sha256": "e1d157b81c40042b6677b04af03249c4a5243c5fc889c92a7d74f6268c9f2090",
+          "bytes": 54345636,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/hmc-v0.7.20261230/hmc-0.7.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\hmc-0.7.20261219-windows-x64.zip -DestinationPath .\n.\\hmc-0.7.20261219-windows-x64\\hmc.exe sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results",
+          "command": "Expand-Archive -Path .\\hmc-0.7.20261230-windows-x64.zip -DestinationPath .\n.\\hmc-0.7.20261230-windows-x64\\hmc.exe sub-01_dwi.nii.gz sub-01_dwi.bval sub-01_dwi.bvec results",
           "scanner": {
             "displayName": "HMC",
-            "descriptorSha256": "6f35d302e870a45f356fceba00b16c96a1ab72514c807cb67705b52b7f87df35"
+            "descriptorSha256": "7d1c2eb9ffe95819d8885e8a07c6c2856b996fe85584f81eac99b7e9794a3167"
           }
         }
       ],
