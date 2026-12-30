@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { openAppBarMenuIfNarrow } from './app-bar.mjs';
 const catalog = JSON.parse(await readFile(new URL('../registry/standalone.json', import.meta.url)));
 
 export async function clickStandalone(page) {
@@ -7,11 +8,8 @@ export async function clickStandalone(page) {
   // Keep one startup budget across both layouts, including opening the menu.
   const deadline = Date.now() + 60000;
   const remaining = () => Math.max(1, deadline - Date.now());
-  const standalone = page.locator('[data-neurodesk-shell-control="standalone"]:visible').first();
-  const menu = page.locator('.nd-app-bar:visible .nd-app-bar__disclosure:visible').first();
-  await standalone.or(menu).first().waitFor({ state: 'visible', timeout: remaining() });
-  if (!await standalone.isVisible()) await menu.click({ timeout: remaining() });
-  await standalone.click({ timeout: remaining() });
+  const bar = await openAppBarMenuIfNarrow(page, { timeout: remaining });
+  await bar.locator('[data-neurodesk-shell-control="standalone"]').click({ timeout: remaining() });
 }
 
 export async function verifyStandaloneDialog(page, id) {
