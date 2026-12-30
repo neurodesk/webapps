@@ -68,17 +68,7 @@ jobs:
               node scripts/app-plan.mjs --only "$UNTAGGED_APPS"
               # Attach the exact version-introducing commit to each matrix entry so
               # a catch-up release never ships later commits under an older version.
-              node -e '
-                const fs = require("node:fs");
-                const out = fs.readFileSync(process.env.GITHUB_OUTPUT, "utf8");
-                const commits = JSON.parse(process.env.UNTAGGED_COMMITS || "{}");
-                const match = /^release_apps=(.+)$/m.exec(out);
-                if (match) {
-                  const matrix = JSON.parse(match[1]);
-                  matrix.include = matrix.include.map((entry) => ({ ...entry, commit: commits[entry.app] || process.env.GITHUB_SHA }));
-                  fs.appendFileSync(process.env.GITHUB_OUTPUT, `release_apps=${JSON.stringify(matrix)}\n`);
-                }
-              '
+              node scripts/unreleased-apps.mjs --attach-commits
             fi
           else
             node scripts/app-plan.mjs --only "$APPS"

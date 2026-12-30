@@ -58,14 +58,17 @@ if (!process.argv.includes('--all') && !baseFallback) {
     baseFallback = `the changed paths could not be read: ${error.message}`;
   }
 }
+const hasOnly = process.argv.includes('--only');
 const only = option('--only');
-if (only && only !== 'affected') {
-  const ids = new Set(only.split(',').map((id) => id.trim()).filter(Boolean));
-  const unknown = [...ids].filter((id) => !registry.apps.some((app) => app.id === id));
+let onlyIds = null;
+if (hasOnly && only !== 'affected') {
+  onlyIds = new Set((only ?? '').split(',').map((id) => id.trim()).filter(Boolean));
+  if (!onlyIds.size) throw new Error('--only requires at least one app id');
+  const unknown = [...onlyIds].filter((id) => !registry.apps.some((app) => app.id === id));
   if (unknown.length) throw new Error(`Unknown app ids: ${unknown.join(', ')}`);
-  changedPaths = [...ids].map((id) => `apps/${id}/package.json`);
+  changedPaths = [...onlyIds].map((id) => `apps/${id}/package.json`);
 }
-const manifests = only && only !== 'affected'
+const manifests = onlyIds
   ? new Map()
   : changedManifests({ base, head, cwd: repoRoot, changedPaths });
 let graph;
@@ -81,7 +84,7 @@ const draft = process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.CI
 // `--release` (release.yml): the apps to publish are the ones the version
 // bumps reach, so release bookkeeping counts.
 const release = process.argv.includes('--release');
-let plan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft, release, carried });
+let plan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft, release, carried, releaseOnly: onlyIds });
 
 // A push repeats no test that passed in the pull request it merges. The apps a
 // failed run on main left untested run again whatever a pull request showed, and
@@ -127,7 +130,7 @@ let withheld = '';
 let deferUnits = false;
 let fullPlan = false;
 if (process.env.GITHUB_EVENT_NAME === 'pull_request' && !draft && process.env.GITHUB_EVENT_PATH) {
-  const draftPlan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft: true });
+  const draftPlan = createAppPlan(registry, fallbackReason ? [] : changedPaths, graph, manifests, { draft: true, releaseOnly: onlyIds });
   const policy = fullPlanPolicy(plan, draftPlan, registry);
   // A missing diff or graph forces full coverage without a budget check.
   // Record that work so the next ready plan can count it.
