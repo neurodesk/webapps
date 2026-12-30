@@ -3,8 +3,112 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 import { loadAppsRegistry, SUPPORT_STATUSES } from '../scripts/lib/apps-registry.mjs';
-import { renderLandingPage } from '../scripts/lib/landing-page.mjs';
+import { elsewhereApps, renderLandingPage } from '../scripts/lib/landing-page.mjs';
 import { loadStandalone } from '../scripts/lib/standalone.mjs';
+
+const landingScript = (await readFile(new URL('../site/landing.js', import.meta.url), 'utf8'))
+  .replace("import { initAnalytics } from './analytics.js';", 'function initAnalytics() {}');
+
+async function searchPage(t) {
+  const registry = await loadAppsRegistry();
+  const apps = registry.apps.slice(0, 3);
+  const html = renderLandingPage({ ...registry, apps }, undefined, undefined, { hasElsewhere: true });
+  const { window } = new JSDOM(html, { url: 'https://apps.test/', runScripts: 'outside-only' });
+  t.after(() => window.close());
+  const { document } = window;
+  const input = document.querySelector('#app-search');
+  const search = text => {
+    input.value = text;
+    input.dispatchEvent(new window.Event('input'));
+  };
+  return { window, document, search };
+}
+
+test('only a local miss without facets fetches other catalogues and the latest search wins', async t => {
+  const { window, document, search } = await searchPage(t);
+  document.querySelector('[data-analytics-apps]').remove();
+  const pending = Promise.withResolvers();
+  const requests = [];
+  window.fetch = url => {
+    requests.push(url);
+    return pending.promise;
+  };
+  window.eval(landingScript);
+  const facet = document.querySelector('[data-facet="inputs"]');
+  facet.selectedIndex = 1;
+  search('remote-one');
+  assert.deepEqual(requests, []);
+  document.querySelector('#reset-filters').click();
+  search('remote-one');
+  search('remote-two');
+  assert.deepEqual(requests, ['./elsewhere.json']);
+  const apps = ['remote-one', 'remote-two'].map(id => ({ id, search: id, title: id, url: `https://other.test/${id}/` }));
+  pending.resolve({ ok: true, json: async () => apps });
+  await new Promise(resolve => setImmediate(resolve));
+  const results = () => [...document.querySelectorAll('[data-elsewhere-app-id]')].map(node => node.dataset.elsewhereAppId);
+  assert.deepEqual(results(), ['remote-two']);
+  search('remote-one');
+  assert.deepEqual(results(), ['remote-one']);
+  search('');
+  assert.equal(document.querySelector('#elsewhere').hidden, true);
+  assert.deepEqual(requests, ['./elsewhere.json']);
+});
+
+test('offline or failed fallback search leaves local search usable and can retry', async t => {
+  const { window, document, search } = await searchPage(t);
+  document.querySelector('[data-analytics-apps]').remove();
+  Object.defineProperty(window.navigator, 'onLine', { value: false, writable: true });
+  const requests = [];
+  window.fetch = async url => {
+    requests.push(url);
+    if (requests.length === 1) throw new Error('disconnected');
+    return { ok: true, json: async () => [{ id: 'remote', search: 'remote-app' }] };
+  };
+  window.eval(landingScript);
+  search('remote-app');
+  assert.deepEqual(requests, []);
+  window.navigator.onLine = true;
+  search('remote-app');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.querySelector('#elsewhere').hidden, true);
+  search(document.querySelector('[data-app-card] h3').textContent);
+  assert.equal(document.querySelector('#no-results').hidden, true);
+  search('remote-app');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.querySelector('[data-elsewhere-app-id]').dataset.elsewhereAppId, 'remote');
+  assert.deepEqual(requests, ['./elsewhere.json', './elsewhere.json']);
+});
+
+test('aggregate usage waits for its section and loads immediately on browsers without observation', async t => {
+  for (const supported of [true, false]) {
+    const { window, document } = await searchPage(t);
+    let onIntersection;
+    let observed;
+    if (supported) {
+      window.IntersectionObserver = class {
+        constructor(callback) { onIntersection = callback; }
+        observe(section) { observed = section; }
+        disconnect() { observed = null; }
+      };
+    }
+    const requests = [];
+    window.fetch = async url => {
+      requests.push(url);
+      return { ok: true, json: async () => ({ unavailable: true }) };
+    };
+    window.eval(landingScript);
+    if (supported) {
+      assert.equal(observed, document.querySelector('#analytics'));
+      onIntersection([{ isIntersecting: false }]);
+      assert.deepEqual(requests, []);
+      onIntersection([{ isIntersecting: true }]);
+      assert.equal(observed, null);
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests, ['./analytics.json']);
+    assert.match(document.querySelector('[data-analytics-period]').textContent, /not available/);
+  }
+});
 
 test('landing page renders categorized, searchable app cards', async () => {
   const registry = await loadAppsRegistry();
@@ -200,9 +304,10 @@ test('a catalogue offers the apps other catalogues serve, linking to their home'
   const standalone = await loadStandalone(registry);
   for (const catalog of registry.site.catalogs) {
     const apps = catalogApps(registry, catalog);
-    const html = renderLandingPage({ ...registry, apps }, standalone, catalog, { allApps: registry.apps });
+    const elsewhere = elsewhereApps(registry, catalog, standalone);
+    const html = renderLandingPage({ ...registry, apps }, standalone, catalog, { hasElsewhere: elsewhere.length > 0 });
     const { document } = new JSDOM(html).window;
-    const elsewhere = JSON.parse(document.querySelector('script#elsewhere-apps[type="application/json"]').textContent);
+    assert.equal(document.querySelector('#elsewhere-apps'), null);
     const expected = registry.apps.filter((app) => !appCatalogIds(app).includes(catalog.id)).map(({ id }) => id);
     assert.deepEqual(elsewhere.map(({ id }) => id), expected, `${catalog.id} offers every app it does not serve, and no other`);
     for (const entry of elsewhere) {
@@ -221,8 +326,7 @@ test('a catalogue offers the apps other catalogues serve, linking to their home'
   }
 
   const neuro = findCatalog(registry, 'neuro');
-  const html = renderLandingPage({ ...registry, apps: catalogApps(registry, neuro) }, standalone, neuro, { allApps: registry.apps });
-  const elsewhere = JSON.parse(new JSDOM(html).window.document.querySelector('#elsewhere-apps').textContent);
+  const elsewhere = elsewhereApps(registry, neuro, standalone);
   const musclemap = elsewhere.find(({ id }) => id === 'musclemap');
   assert.equal(musclemap.url, 'https://mskapps.sciget.org/musclemap/');
   assert.match(musclemap.search, /muscle/);
@@ -245,14 +349,18 @@ test('Data Science uses task buttons and search without imaging or hardware filt
   const registry = await loadAppsRegistry();
   const catalog = findCatalog(registry, 'datascience');
   const apps = catalogApps(registry, catalog);
-  const html = renderLandingPage({ ...registry, apps }, await loadStandalone(registry), catalog, { allApps: registry.apps });
+  const html = renderLandingPage({ ...registry, apps }, await loadStandalone(registry), catalog, { hasElsewhere: true });
   const { window } = new JSDOM(html, { url: 'https://datascienceapps.sciget.org/#input=csv', runScripts: 'outside-only' });
   t.after(() => window.close());
   const { document } = window;
   assert.equal(document.querySelector('.catalog-facets, [data-facet], #clear-facets'), null);
-  const source = await readFile(new URL('../site/landing.js', import.meta.url), 'utf8');
+  const requests = [];
+  window.fetch = async url => {
+    requests.push(url);
+    return { ok: true, json: async () => [] };
+  };
   document.querySelector('[data-analytics-apps]')?.remove();
-  window.eval(source.replace("import { initAnalytics } from './analytics.js';", 'function initAnalytics() {}'));
+  window.eval(landingScript);
   const visible = () => [...document.querySelectorAll('[data-app-card]:not([hidden])')].map(card => card.dataset.appId);
   const button = id => document.querySelector(`[data-category-filter="${id}"]`);
   const count = id => Number(button(id).querySelector('span').textContent);
@@ -283,6 +391,7 @@ test('Data Science uses task buttons and search without imaging or hardware filt
   assert.equal(visible().length, apps.filter(app => app.categories.includes('data-preparation')).length);
   assert.equal(count('all'), apps.length);
   query('no matching apps here');
+  assert.deepEqual(requests, ['./elsewhere.json']);
   document.querySelector('#reset-filters').click();
   assert.equal(button('all').getAttribute('aria-pressed'), 'true');
   assert.equal(visible().length, apps.length);
@@ -295,10 +404,9 @@ test('format links, facets, search and recent apps are scoped to the current cat
   const html = renderLandingPage(registry, await loadStandalone(registry));
   const { window } = new JSDOM(html, { url: 'https://apps.test/#input=nifti', runScripts: 'outside-only' });
   const { document } = window;
-  const source = await readFile(new URL('../site/landing.js', import.meta.url), 'utf8');
   document.querySelector('[data-analytics-apps]')?.remove();
   window.localStorage.setItem('neurodesk.recentApps', JSON.stringify(['n4', 'n4', 'unknown-app', 'cellpose']));
-  window.eval(source.replace("import { initAnalytics } from './analytics.js';", 'function initAnalytics() {}'));
+  window.eval(landingScript);
   window.dispatchEvent(new window.Event('pageshow'));
   assert.match(document.querySelector('.privacy-card').textContent, /compute server/);
   const facet = key => document.querySelector(`[data-facet="${key}"]`);

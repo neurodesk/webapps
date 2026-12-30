@@ -19,7 +19,7 @@ import {
   SHARED_MODULE_PACKAGES,
   sharedModuleUsers,
 } from '../scripts/lib/shared-module-users.mjs';
-import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS } from '../scripts/lib/standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS, SHELL_ENTRIES } from '../scripts/lib/standalone.mjs';
 import { loadConservativeWorkspaceGraph } from '../scripts/lib/workspace-graph.mjs';
 
 const SHARED = 'packages/shared';
@@ -299,7 +299,7 @@ test('each listed read still describes its script', async () => {
   const shell = await readFile(join(repoRoot, 'site/app-shell.js'), 'utf8');
   const loaded = [...shell.matchAll(/new URL\('([^']+)', metadata\.componentsHref\)/g)].map(([, module]) => module);
   assert.ok(loaded.length > 0);
-  const allShell = [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS];
+  const allShell = [...SHELL_ENTRIES, ...COMPUTE_SHELL_COMPONENTS];
   assert.deepEqual(loaded.filter((module) => !allShell.includes(module)), []);
   // Compute/PACS shell modules must remain gated behind app?.computeServer || app?.pacsGateway and staged only for those apps.
   for (const module of COMPUTE_SHELL_COMPONENTS) {
@@ -311,7 +311,7 @@ test('each listed read still describes its script', async () => {
   const appThemeDist = await readFile(join(repoRoot, 'scripts/lib/app-theme-dist.mjs'), 'utf8');
   assert.match(appThemeDist, /stageStandaloneAssets\(distDir,\s*\{\s*appId:\s*app\.id\s*\}\)/);
   const standaloneLib = await readFile(join(repoRoot, 'scripts/lib/standalone.mjs'), 'utf8');
-  assert.match(standaloneLib, /includeCompute \? \[\.\.\.SHELL_COMPONENTS, \.\.\.COMPUTE_SHELL_COMPONENTS\] : SHELL_COMPONENTS/);
+  assert.match(standaloneLib, /includeCompute \? \[\.\.\.SHELL_ENTRIES, \.\.\.COMPUTE_SHELL_COMPONENTS\] : SHELL_ENTRIES/);
   // runtime-assets.mjs copies only the files runtime-assets/manifest.json pins from runtime-support.
   const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
   const runtimeAssetsExpected = manifest.families

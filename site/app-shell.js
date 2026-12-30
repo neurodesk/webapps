@@ -54,19 +54,40 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     .then(({ bindMemoryCrashMonitor }) => bindMemoryCrashMonitor(document, { appId: metadata.id }))
     .catch((error) => console.warn('Neurodesk memory crash monitor could not start:', error));
 
-  // Files one app passed to another live for minutes; whichever app opens next removes stale ones.
-  import(/* @vite-ignore */ new URL('handoff/index.js', metadata.componentsHref).href)
-    .then(({ sweepHandoffs }) => sweepHandoffs())
-    .catch((error) => console.warn('Neurodesk handoff cleanup failed:', error));
+  async function removeStaleWorker() {
+    if (!('serviceWorker' in navigator) ||
+        document.querySelector('meta[name="neurodesk-runtime-manifest"], script[src*="coi-serviceworker.js"]')) return;
+    const scope = new URL('.', location.href).href;
+    for (const registration of await navigator.serviceWorker.getRegistrations()) {
+      if (registration.scope !== scope) continue;
+      const workers = [registration.active, registration.waiting, registration.installing];
+      if (workers.some(worker => worker?.scriptURL.endsWith('/coi-serviceworker.js'))) {
+        await registration.unregister();
+      }
+    }
+  }
+
+  function cleanup() {
+    // Returning visitors may still have this app's old isolation worker.
+    removeStaleWorker().catch(error => console.warn('Neurodesk worker cleanup failed:', error));
+    // Files passed between apps expire after a few minutes.
+    import(/* @vite-ignore */ new URL('handoff/index.js', metadata.componentsHref).href)
+      .then(({ sweepHandoffs }) => sweepHandoffs())
+      .catch((error) => console.warn('Neurodesk handoff cleanup failed:', error));
+  }
+  if (window.requestIdleCallback) window.requestIdleCallback(cleanup, { timeout: 3000 });
+  else setTimeout(cleanup, 1000);
 
   // Files another app sent here open as a page drop would open them.
-  import(/* @vite-ignore */ new URL('handoff/receive.js', metadata.componentsHref).href)
-    .then(({ receiveHandoff }) => receiveHandoff(document))
-    .catch((error) => {
-      console.warn('Neurodesk handoff could not be opened:', error);
-      const text = document.querySelector('#statusText');
-      if (text) text.textContent = 'Could not open the file from the other app. Try sending it again.';
-    });
+  if (/[#&]handoff=/.test(location.hash)) {
+    import(/* @vite-ignore */ new URL('handoff/receive.js', metadata.componentsHref).href)
+      .then(({ receiveHandoff }) => receiveHandoff(document))
+      .catch((error) => {
+        console.warn('Neurodesk handoff could not be opened:', error);
+        const text = document.querySelector('#statusText');
+        if (text) text.textContent = 'Could not open the file from the other app. Try sending it again.';
+      });
+  }
 
   // A browser's built-in agent reaches the app through WebMCP. Browsers without it load none of that code.
   const modelContext = document.modelContext ?? navigator.modelContext;
@@ -621,7 +642,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   }
 
   function syncScientificVersion() {
-    const candidates = document.querySelectorAll('#appVersion, button[title="View changelog"]');
+    const candidates = document.querySelectorAll(versionSelector);
     const scientificVersion = [...candidates]
       .filter((candidate) => !candidate.closest('.nd-app-bar'))
       .map((candidate) => candidate.textContent.trim())
@@ -660,6 +681,26 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
     });
   }
 
+  const versionSelector = '#appVersion, button[title="View changelog"]';
+  // Viewer redraws, progress updates and result lists need no bar measurements.
+  // Check both sides of replacements so a framework can remount the whole header.
+  const barSelector = [
+    '.nd-app-bar', 'header', 'nd-imaging-app-header', '.start-header', '.app-header',
+    '[data-neurodesk-top-bar-host]', '[data-neurodesk-top-bar-overlay]', '#landingPage',
+    '[data-neurodesk-utility]', '[data-neurodesk-shell-link]', '[data-neurodesk-control]', versionSelector,
+  ].join(', ');
+  function affectsBars(record) {
+    if (record.type === 'attributes') return true; // Only data-neurodesk-control is observed.
+    const target = record.type === 'characterData' ? record.target.parentElement : record.target;
+    if (target?.closest(barSelector)) return true;
+    for (const nodes of [record.addedNodes, record.removedNodes]) {
+      for (const node of nodes) {
+        if (node.nodeType === Node.ELEMENT_NODE && (node.matches(barSelector) || node.querySelector(barSelector))) return true;
+      }
+    }
+    return false;
+  }
+
   installBars();
   syncOptionalActions();
   syncScientificVersion();
@@ -667,7 +708,9 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
   window.addEventListener('resize', refresh);
   // Inter swaps in after the first fit and changes every width the fit measured.
   document.fonts?.addEventListener('loadingdone', refresh);
-  new MutationObserver(refresh).observe(document.body, {
+  new MutationObserver(records => {
+    if (!scheduled && records.some(affectsBars)) refresh();
+  }).observe(document.body, {
     childList: true,
     subtree: true,
     characterData: true,

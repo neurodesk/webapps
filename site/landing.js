@@ -15,7 +15,8 @@ const categoryFilters = [...document.querySelectorAll('[data-category-filter]')]
 const tasksOnly = Boolean(document.querySelector('.catalog-controls--tasks'));
 const elsewhere = document.querySelector('#elsewhere');
 const elsewhereResults = document.querySelector('#elsewhere-results');
-const elsewhereApps = JSON.parse(document.querySelector('#elsewhere-apps')?.textContent ?? '[]');
+let elsewhereApps;
+let elsewhereRequest;
 
 const facets = [...document.querySelectorAll('[data-facet]')];
 const inputFacet = document.querySelector('[data-facet="inputs"]');
@@ -102,6 +103,27 @@ function elsewhereCard(app) {
 
 function showElsewhere(terms) {
   if (!elsewhere) return;
+  if (!elsewhereApps) {
+    if (!terms.length || navigator.onLine === false) return;
+    elsewhereRequest ??= fetch('./elsewhere.json')
+      .then(response => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then(apps => {
+        if (!Array.isArray(apps) || apps.some(app => typeof app?.search !== 'string')) {
+          throw new Error('Invalid catalogue search data');
+        }
+        elsewhereApps = apps;
+        // Re-evaluate the current search and facets after the download.
+        filterCatalog();
+      })
+      .catch(() => {
+        // Keep local results usable and let the next search retry.
+        elsewhereRequest = undefined;
+      });
+    return;
+  }
   const matches = terms.length ? elsewhereApps.filter((app) => matchesTerms(app.search, terms)) : [];
   elsewhereResults.replaceChildren(...matches.map(elsewhereCard));
   elsewhere.hidden = matches.length === 0;
@@ -298,7 +320,7 @@ function renderAnalytics(data) {
   }
 }
 
-if (analyticsApps) {
+function loadAnalytics() {
   fetch('./analytics.json')
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -308,3 +330,15 @@ if (analyticsApps) {
     .catch(() => renderAnalyticsUnavailable('Aggregate analytics could not be loaded.'));
 }
 
+if (analyticsApps) {
+  if (window.IntersectionObserver) {
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      loadAnalytics();
+    });
+    observer.observe(document.querySelector('#analytics'));
+  } else {
+    loadAnalytics();
+  }
+}

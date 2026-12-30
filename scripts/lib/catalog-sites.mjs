@@ -5,7 +5,7 @@ import { appInformationPayload } from './app-information.mjs';
 import { renderCatalogJson } from './catalog-json.mjs';
 import { injectCompositeTheme } from './composite-theme.mjs';
 import { renderHubPage } from './hub-page.mjs';
-import { renderLandingPage } from './landing-page.mjs';
+import { elsewhereApps, renderLandingPage } from './landing-page.mjs';
 import { renderNotFoundPage } from './not-found-page.mjs';
 import { runtimeClosure, runtimeFiles, writeCompositeRuntimeCacheManifests } from './runtime-cache.mjs';
 import { headersFile } from './vite-app-config.mjs';
@@ -155,7 +155,11 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
   await writeCompositeRuntimeCacheManifests({ siteDist: destination, registry: listed });
 
   const ownStandalone = { ...standalone, apps: Object.fromEntries(siteAppIds.map((id) => [id, standalone.apps[id]])) };
-  await writeFile(join(destination, 'index.html'), renderLandingPage(listed, standalone, catalog, { allApps: registry.apps }));
+  // Desktop projects an already scoped registry, so it has no other hosts.
+  const elsewhere = elsewhereApps(registry, catalog, standalone);
+  const hasElsewhere = elsewhere.length > 0;
+  if (hasElsewhere) await writeFile(join(destination, 'elsewhere.json'), JSON.stringify(elsewhere));
+  await writeFile(join(destination, 'index.html'), renderLandingPage(listed, standalone, catalog, { hasElsewhere }));
   await writeFile(join(destination, 'catalog.json'), renderCatalogJson(listed, standalone, catalog));
   const report = JSON.parse(await readFile(join(siteDist, 'analytics.json'), 'utf8'));
   await writeFile(join(destination, 'analytics.json'), `${JSON.stringify(catalogAnalytics(report, apps, catalog), null, 2)}\n`);

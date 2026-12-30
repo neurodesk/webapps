@@ -1,5 +1,5 @@
-import { cp, mkdir, readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { cp, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { repoRoot, loadAppsRegistry } from './apps-registry.mjs';
 
 export async function loadStandalone(registry, root = repoRoot) {
@@ -70,16 +70,23 @@ function validateDownloads(downloads, id) {
   }
 }
 
-// Shared modules the app shell imports at run time (Standalone dialog, page-wide drop, handoff sweep).
 /** Build or checksum instructions the Standalone dialog must never show users; a certificate's fingerprint is no download checksum. */
 export const DIALOG_FORBIDDEN = /cargo build|compile from source|make macos-release|sha-256(?! fingerprint)|(?<!-fingerprint -)sha256|shasum|Prepare this upstream/i;
 
+// Stable public URLs for lazy shell imports and styles. Their transitive
+// dependencies below are also served individually in development.
+export const SHELL_ENTRIES = [
+  'ui/renderStandalone.js', 'ui/pageDrop.js', 'ui/memoryCrash.js', 'handoff/index.js', 'handoff/receive.js',
+  'local-mounts/shell.js', 'webmcp/page.js', 'styles/imaging-workspace.css', 'styles/base.css',
+];
+
 export const SHELL_COMPONENTS = [
-  'core/dom.js', 'ui/ConsoleOutput.js', 'ui/renderInfoDialog.js', 'ui/renderStandalone.js', 'ui/pageDrop.js', 'ui/memoryCrash.js', 'file-io/detectFiles.js', 'handoff/index.js', 'handoff/receive.js', 'styles/imaging-workspace.css', 'styles/base.css',
+  ...SHELL_ENTRIES,
+  'core/dom.js', 'ui/ConsoleOutput.js', 'ui/renderInfoDialog.js', 'file-io/detectFiles.js',
   // Local folder mounts, loaded lazily when the user opens Folders or Local folders…
-  'local-mounts/shell.js', 'local-mounts/browser-dialog.js', 'local-mounts/manager.js', 'local-mounts/handle-store.js', 'local-mounts/file-list-tree.js', 'local-mounts/folder-picker.js', 'local-mounts/permissions.js', 'local-mounts/paths.js', 'local-mounts/schema.js',
+  'local-mounts/browser-dialog.js', 'local-mounts/manager.js', 'local-mounts/handle-store.js', 'local-mounts/file-list-tree.js', 'local-mounts/folder-picker.js', 'local-mounts/permissions.js', 'local-mounts/paths.js', 'local-mounts/schema.js',
   // WebMCP tools, loaded only in a browser that exposes a model context.
-  'webmcp/page.js', 'webmcp/tools.js', 'webmcp/examples.js', 'webmcp/tool-inputs.js', 'webmcp/schema.js', 'webmcp/niivue-methods.js', 'ui/agentPrompt.js', 'ui/bindFileDrop.js', 'elements/define.js', 'elements/file-field.js',
+  'webmcp/tools.js', 'webmcp/examples.js', 'webmcp/tool-inputs.js', 'webmcp/schema.js', 'webmcp/niivue-methods.js', 'ui/agentPrompt.js', 'ui/bindFileDrop.js', 'elements/define.js', 'elements/file-field.js',
   'automation/files.js', 'file-io/NiftiUtils.js', 'file-io/hash.js', 'worker/fetchModel.js', 'worker/publisherExample.js', 'elements/example-order.js', 'net/fetchWithRetry.js', 'net/stallGuard.js',
 ];
 
@@ -102,11 +109,13 @@ export async function stageStandaloneAssets(destination, { remoteCompute, appId 
     : appId !== undefined
       ? usesComputeShell(standalone.apps[appId])
       : true;
-  const modules = includeCompute ? [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS] : SHELL_COMPONENTS;
-  for (const name of modules) {
-    await mkdir(dirname(join(components, name)), { recursive: true });
-    await cp(join(repoRoot, 'packages/components/src', name), join(components, name));
-  }
+  const entries = includeCompute ? [...SHELL_ENTRIES, ...COMPUTE_SHELL_COMPONENTS] : SHELL_ENTRIES;
+  // Registry-only consumers of this module do not need the build toolchain.
+  const { buildShellComponents } = await import('./shell-assets.mjs');
+  await buildShellComponents(components, entries.map(name => ({
+    in: join(repoRoot, 'packages/components/src', name),
+    out: name.replace(/\.(js|css)$/, ''),
+  })));
 }
 
 function validateServerDownload(file, id, label) {

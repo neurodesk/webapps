@@ -95,6 +95,12 @@ test('a catalogue site holds its own apps and only the runtime families they rea
     repoRoot, siteDist, destination: neuroDir, registry, catalog: findCatalog(full, 'neuro'), information, standalone, notFoundTemplate,
   });
   assert.deepEqual(neuro.apps, ['dicomview']);
+  const elsewhere = JSON.parse(await readFile(join(neuroDir, 'elsewhere.json'), 'utf8'));
+  assert.deepEqual(elsewhere.map(app => app.id), ['musclemap']);
+  assert.equal(elsewhere[0].url, 'https://mskapps.sciget.org/musclemap/');
+  const landing = await readFile(join(neuroDir, 'index.html'), 'utf8');
+  assert.match(landing, /id="elsewhere"/);
+  assert.doesNotMatch(landing, /elsewhere-apps|mskapps\.sciget\.org\/musclemap/);
   assert.deepEqual(neuro.families, ['_runtime/ort-web/1.21.0', '_runtime/viewer/1.0']);
   await access(join(neuroDir, '_runtime/ort-web/1.21.0/ort.mjs'));
   assert.ok((await stat(join(neuroDir, 'LICENSE'))).isFile(), 'projected site carries root LICENSE as a file');
@@ -130,6 +136,8 @@ test('a catalogue site holds its own apps and only the runtime families they rea
   });
   // dicomview is also_in msk: the copy brings its runtime families and hands off to msk's apps only.
   assert.deepEqual(msk.apps, ['dicomview', 'musclemap']);
+  await assert.rejects(access(join(mskDir, 'elsewhere.json')), { code: 'ENOENT' });
+  assert.doesNotMatch(await readFile(join(mskDir, 'index.html'), 'utf8'), /id="elsewhere/);
   assert.deepEqual(msk.families, ['_runtime/ort-web/1.21.0', '_runtime/viewer/1.0']);
   await assert.rejects(access(join(mskDir, '_runtime/unused')), { code: 'ENOENT' });
   const mskDicomview = await readFile(join(mskDir, 'dicomview/index.html'), 'utf8');
