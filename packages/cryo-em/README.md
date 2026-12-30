@@ -303,8 +303,33 @@ FSC. These checks apply only to this 64³, 3.54 Å/voxel tutorial recipe.
   FSC below 0.1 at the first corrected FSC below 0.143 or at the last shell.
   If the curve never crosses, report the 7.08 Å sampling limit.
 
-These are regression limits for gross failures. ADR-0004's separate release
-comparison still requires an independently recorded GUI reference and tolerances.
+### GPU release comparison
+
+For the [ADR-0004](../../docs/adr/0004-hpc-batch-compute-for-cryo-em.md)
+comparison, add `--reference packages/cryo-em/validation/relion-reference.json`
+to the GPU command above. First verify the SIF and the tutorial's
+`SHA256SUMS` against the two SHA-256 digests in that file, then run
+`sha256sum -c SHA256SUMS` in the tutorial directory. The comparison uses
+the run's argument vectors, profile and measurements. The image and input
+checksums are a separate prerequisite.
+
+The [reference](validation/relion-reference.json) records the commands
+RELION 5.1.1 wrote to `note.txt` and the resources in each `job.star`.
+We ran the GUI's pipeline engine headlessly with `relion_pipeliner`, using
+the same job settings as the tutorial chain. Unlike the argument-only
+test, the pipeline ran the real programs, including MPI and GPU steps.
+We repeated Import through Extract in a new project and froze the reference
+and tolerances before starting the comparison in another empty project.
+
+The checker matches jobs by position and command, renumbers their directory
+references and compares every argument, including empty GPU identifiers.
+It skips the import symlink and the additional selection by class number.
+The automatic ranker is checked at 0.25. Each run selects its own classes.
+Matching front-end counts must repeat exactly. The two extractions differed
+by one particle, so we allowed 0.5% of the first count, rounded up to 29.
+The PostProcess tolerance is one Fourier shell near Nyquist
+(226.56/31 − 226.56/32 ≈ 0.23 Å), in addition to the map and FSC checks above.
+See the [GPU comparison report](validation/gpu-chain-report.md).
 
 ## Regenerating the fixture
 

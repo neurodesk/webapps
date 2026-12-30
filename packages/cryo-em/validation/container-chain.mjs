@@ -16,7 +16,7 @@
 //
 // Options: --image (relion:5.1.1), --pattern (20170629_0002?_frameImage.tiff),
 // --cpus (all cores), --record <file> (JSON of the run), --apptainer (SIF
-// instead of Docker). Use a fresh project for each GPU run.
+// instead of Docker), --reference <file> (compare a GPU run with RELION).
 
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
@@ -25,6 +25,7 @@ import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { RELION_DEFINITION, jobTypeDirectory, relionCommand, relionOutputs, validateRelionSpec } from '../src/spec.js';
+import { compareReference } from './compare-reference.mjs';
 import { checkTutorialFsc, checkTutorialMap, tutorialMotion } from './tutorial.mjs';
 
 const { values: args } = parseArgs({
@@ -37,10 +38,13 @@ const { values: args } = parseArgs({
     apptainer: { type: 'boolean' },
     cpus: { type: 'string', default: String(availableParallelism()) },
     record: { type: 'string' },
+    reference: { type: 'string' },
   },
 });
 if (!args.movies || !args.project) throw new Error('--movies and --project are required');
 if (args.gpu && args.pattern !== undefined) throw new Error('--gpu requires the full tutorial, omit --pattern');
+if (args.reference && !args.gpu) throw new Error('--reference requires --gpu');
+const reference = args.reference ? JSON.parse(readFileSync(args.reference, 'utf8')) : null;
 args.pattern ??= args.gpu ? '*.tiff' : '20170629_0002?_frameImage.tiff';
 
 const PROJECT_ID = '0123456789abcdef0123456789abcdef';
@@ -118,7 +122,7 @@ function containerStep(argv, ranks, directory) {
   closeSync(out);
   closeSync(err);
   if (result.error) throw result.error;
-  return { line: [...launcher, ...argv].map(shellQuote).join(' '), status: result.status, seconds: (Date.now() - started) / 1000 };
+  return { argv, line: [...launcher, ...argv].map(shellQuote).join(' '), status: result.status, seconds: (Date.now() - started) / 1000 };
 }
 
 async function runJob(label, command, inputs, options = {}) {
@@ -250,6 +254,10 @@ async function main() {
     jobs: records,
   };
   if (args.record) await writeFile(args.record, `${JSON.stringify(summary, null, 2)}\n`);
+  if (reference) {
+    compareReference(summary, reference);
+    console.log('PASS: RELION commands, front-end counts and reconstruction match the reference');
+  }
   console.log(`\n${version}`);
   for (const record of records) console.log(`${record.label.padEnd(24)} ${record.directory.padEnd(20)} ${record.reused ? 'reused' : `${record.seconds.toFixed(0)} s`}`);
   console.log(`\nMovies ${counts.movies}, micrographs ${counts.micrographs}, extracted particles ${counts.extracted}`);
