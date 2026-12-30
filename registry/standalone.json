@@ -6009,42 +6009,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-linux-x64.tar.gz",
-          "sha256": "ae6d95fdfa181f55976f4837eddf986492b8ccc79a6a0710b83fae5eb678a3ff",
-          "bytes": 106225761,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "4ada9d3aa4af6e09e9c835cf1cc3c033af340120d1bfd6b401f93fe940f8fdcc",
+          "bytes": 106241970,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf aurora-0.2.20261226-linux-x64.tar.gz\n./aurora-0.2.20261226-linux-x64/aurora t1c.nii.gz results --offline",
+          "command": "tar -xzf aurora-0.2.20261230-linux-x64.tar.gz\n./aurora-0.2.20261230-linux-x64/aurora t1c.nii.gz results --offline",
           "scanner": {
             "displayName": "AURORA Metastases",
-            "descriptorSha256": "91138b1f3f9e73060f4f6923e31b58458fa4059c0385beddee609a7c4b8130bd"
+            "descriptorSha256": "bc2a625e0b424784b46c5d72ae443a0f72dd17ebb2df5e95023677ffb3039917"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-macos-arm64.pkg",
-          "sha256": "a6df6fd91821a43870a34c7be7d9eaf89ea4e88e4e518da6f823d8a313263fdc",
-          "bytes": 107914820,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-macos-arm64.pkg",
+          "sha256": "92fd515b01528744a6fd23a8352571db883d93e4508657646519d11a6d461d97",
+          "bytes": 107926883,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg aurora-0.2.20261226-macos-arm64.pkg -target /\naurora self-check\naurora t1c.nii.gz results --offline"
+          "command": "sudo installer -pkg aurora-0.2.20261230-macos-arm64.pkg -target /\naurora self-check\naurora t1c.nii.gz results --offline"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-windows-x64.zip",
-          "sha256": "74a2eae8f3981450b11ecba91acca74e42b2f9a4713da1b0d438d0c6c4e9e14a",
-          "bytes": 108679977,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261226/aurora-0.2.20261226-windows-x64.zip.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-windows-x64.zip",
+          "sha256": "b230bb0ade9acc855a5813a59f6a6017312ebabf386b60c7885d3fa817214c43",
+          "bytes": 108691623,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/aurora-v0.2.20261230/aurora-0.2.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\aurora-0.2.20261226-windows-x64.zip -DestinationPath .\n.\\aurora-0.2.20261226-windows-x64\\aurora.exe t1c.nii.gz results --offline",
+          "command": "Expand-Archive -Path .\\aurora-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\aurora-0.2.20261230-windows-x64\\aurora.exe t1c.nii.gz results --offline",
           "scanner": {
             "displayName": "AURORA Metastases",
-            "descriptorSha256": "cc01dcea10b4dc101530a603a4709c68ef4fdf7457cdc86f5729fec7f62768a2"
+            "descriptorSha256": "1c35c931830f28072b8ac832622350c665c4c750b1bfc9b7d56a948643514314"
           }
         }
       ],
