@@ -8017,39 +8017,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261225/t1-mapping-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "67b93aa86025abb6708559bc648319d586643db4bb57dcc3d4bfdd4aa909bcb8",
-          "bytes": 43293287,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261225/t1-mapping-0.2.20261225-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf t1-mapping-0.2.20261225-linux-x64.tar.gz\n./t1-mapping-0.2.20261225-linux-x64/t1-mapping vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261230/t1-mapping-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "3bcfd5f55eb5531cbe8d774dd195ae402466f10d5229745a18792fd9e1521d49",
+          "bytes": 43293314,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261230/t1-mapping-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf t1-mapping-0.2.20261230-linux-x64.tar.gz\n./t1-mapping-0.2.20261230-linux-x64/t1-mapping vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30",
           "scanner": {
             "displayName": "T1 Mapping",
-            "descriptorSha256": "87277e718b317f1e402f96a086b213f23b8c9be97e674e4049d8ed9f7385da89"
+            "descriptorSha256": "113cda3ff26d0b5d99f17ad8f5f801c74c1ac8e6f0db7a50b39de2e0adb87020"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261225/t1-mapping-0.2.20261225-macos-arm64.pkg",
-          "sha256": "26c52a92755b59c4fc18b07b2afd6dc94a884ef30a10d73531e9491d28027d0c",
-          "bytes": 36738088,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261225/t1-mapping-0.2.20261225-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg t1-mapping-0.2.20261225-macos-arm64.pkg -target /\nt1-mapping self-check\nt1-mapping vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261230/t1-mapping-0.2.20261230-macos-arm64.pkg",
+          "sha256": "1beedc15fc9c146e92721c33b07aff1a79dcaaa37d5b3791ea4aef71fc2e2827",
+          "bytes": 36738017,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261230/t1-mapping-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg t1-mapping-0.2.20261230-macos-arm64.pkg -target /\nt1-mapping self-check\nt1-mapping vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261225/t1-mapping-0.2.20261225-windows-x64.zip",
-          "sha256": "04d3d97655014676c395b04695ba6d6cc9835f5d4bf0d62b0f256c5bbe15d2f5",
-          "bytes": 32951249,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261225/t1-mapping-0.2.20261225-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\t1-mapping-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\t1-mapping-0.2.20261225-windows-x64\\t1-mapping.exe vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261230/t1-mapping-0.2.20261230-windows-x64.zip",
+          "sha256": "eb8fc5d5284b8c9c167e5558f63634a5b12752493ba3d248111ab4502341c4c5",
+          "bytes": 32951344,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/t1-mapping-v0.2.20261230/t1-mapping-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\t1-mapping-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\t1-mapping-0.2.20261230-windows-x64\\t1-mapping.exe vfa.nii.gz results --mode vfa --tr 15 --flip-angles 4,10,20,30",
           "scanner": {
             "displayName": "T1 Mapping",
-            "descriptorSha256": "6869a6673ff11be24030b4b35e64846ddd0f2de58e260202697a88a1282fc61a"
+            "descriptorSha256": "dca17528ef6f59ab4370e077934483bbf57d1e736f2a6a1130d27614fe14ae68"
           }
         }
       ],
