@@ -3,6 +3,12 @@
   "version": "0.11.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "*.css",
+    "**/worker.js",
+    "./src/coi-serviceworker.js",
+    "./src/nifti-js/index.js"
+  ],
   "description": "Canonical browser runtime wrappers and generated host support shared by Neurodesk webapps.",
   "license": "MIT",
   "exports": {
@@ -34,7 +40,8 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "build:freebrowse-viewer": "node scripts/build-freebrowse-viewer.mjs"
+    "build:freebrowse-viewer": "node scripts/build-freebrowse-viewer.mjs",
+    "build:freebrowse-styles": "node scripts/freebrowse-workspace-styles.mjs"
   },
   "devDependencies": {
     "jsdom": "24.1.3",

@@ -1,4 +1,4 @@
-import { ViewerController } from '@neurodesk/webapp-components';
+import { ViewerController } from '@neurodesk/webapp-components/viewer';
 import { assertSameSpace, assertVolumeStackSpaces } from '../modules/spatial-file.js';
 
 export class VesselBoostViewer extends ViewerController {

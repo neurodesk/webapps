@@ -1,4 +1,5 @@
-import { PipelineExecutor, StepPipelineState } from '@neurodesk/webapp-components';
+import { PipelineExecutor } from '@neurodesk/webapp-components/inference';
+import { StepPipelineState } from '@neurodesk/webapp-components/pipeline';
 import { VERSION } from '../app/config.js';
 import {
   analysisVolumeSpace,

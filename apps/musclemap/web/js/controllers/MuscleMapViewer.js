@@ -1,4 +1,4 @@
-import { ViewerController } from '@neurodesk/webapp-components';
+import { ViewerController } from '@neurodesk/webapp-components/viewer';
 import { createUint8PreviewNiftiFile } from '@neurodesk/webapp-components/file-io';
 
 const LARGE_VOLUME_BYTES = 256 * 1024 ** 2;

@@ -15,7 +15,12 @@ async function createBrainExtractionPacsHarness() {
   const source = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
   const sendRefreshSrc = sliceBetween(source, 'function refreshPacsSendButtons()', '\nfunction start(');
   const editResetSrc = sliceBetween(source, 'function closeEdit()', '\nasync function ensureViewer(');
-  const pacsSetupSrc = sliceBetween(source, 'function flatAffineToMatrix4(', '\nsetupPacsPanel();');
+  const pacsSetupSrc = sliceBetween(source, 'function flatAffineToMatrix4(', '\nlet pacsLoading');
+  const mockEditor = {
+    session: { state: 'idle' },
+    cancel: async () => {},
+    start: async () => true,
+  };
 
   const elements = new Map();
   const getEl = id => {
@@ -82,11 +87,8 @@ async function createBrainExtractionPacsHarness() {
       setEditingEnabled(v) { editingStates.push(Boolean(v)); },
       render() {},
     },
-    editor: {
-      session: { state: 'idle' },
-      cancel: async () => {},
-      start: async () => true,
-    },
+    editor: mockEditor,
+    ensureEditor: async () => mockEditor,
     writeVolume: () => new ArrayBuffer(16),
     readVolume: () => ({ data: new Uint8Array(8), dims: [2, 2, 2], affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] }),
     computeSegmentVolumes: () => ({ segments: [{ volumeMm3: 1000, volumeCm3: 1 }] }),

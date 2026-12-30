@@ -219,9 +219,15 @@ test('runDcm2niix has a default deadline', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const OriginalWorker = globalThis.Worker;
   let terminated = false;
-  globalThis.Worker = class { terminate() { terminated = true; } };
+  const started = Promise.withResolvers();
+  globalThis.Worker = class {
+    constructor() { started.resolve(); }
+    terminate() { terminated = true; }
+  };
   try {
     const pending = assert.rejects(runDcm2niix([file('IM0001')]), /timed out after 120000 ms/);
+    // The converter loads on first use; its deadline starts with its worker.
+    await started.promise;
     t.mock.timers.tick(120_000);
     await pending;
     assert.equal(terminated, true);

@@ -841,14 +841,15 @@ const fire = (id, type) => document.getElementById(id).dispatchEvent(new dom.win
 // Policy: every script the page runs at startup comes from the app origin. A failed
 // CDN request is skipped, and the app then starts without the global it needs.
 {
-  const blocking = $$('script[src]').filter(script => !script.defer && !script.async);
+  // Parser-blocking and deferred scripts both run before the app module; an async one may not.
+  const startup = $$('script[src]').filter(script => !script.async);
   assert.deepEqual(
-    blocking.map(script => script.getAttribute('src')).filter(src => /^(?:[a-z]+:)?\/\//i.test(src)),
+    startup.map(script => script.getAttribute('src')).filter(src => /^(?:[a-z]+:)?\/\//i.test(src)),
     [],
     'startup scripts must not load from another host'
   );
   assert.ok(
-    blocking.some(script => script.getAttribute('src') === 'wasm/niivue.umd.js'),
+    startup.some(script => script.getAttribute('src') === 'wasm/niivue.umd.js'),
     'the page must load the NiiVue build that prebuild fetches'
   );
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));

@@ -7,9 +7,14 @@
  * and the empty-output error.
  */
 
-import { convert, runDcm2niix as convertFiles, type ConvertOptions, type InputFiles } from '@niivue/dcm2niix'
+import type { ConvertOptions, InputFiles } from '@niivue/dcm2niix'
 
-export { traverseDataTransferItems } from '@niivue/dcm2niix'
+// Drop handlers call this before their first await, while the DataTransferItemList is still
+// valid, so it cannot wait for a lazy import: it is the shared walker, not dcm2niix's.
+export { filesFromDataTransferItems as traverseDataTransferItems } from '@neurodesk/webapp-components/file-io'
+
+// The converter loads with the first conversion, so it stays out of every app's entry chunk.
+const loadDcm2niix = () => import('@niivue/dcm2niix')
 
 // dcm2niix's default name starts with the input folder (%f), which can hold a patient name;
 // downloads derive from these names. Callers' own `-f` comes later and wins.
@@ -264,11 +269,15 @@ export async function normalizeBigEndian8BitOwFiles(files: InputFiles, signal?: 
   return Promise.all(list.map((file) => normalizeBigEndian8BitOwFile(file, signal)))
 }
 
+type RunDcm2niix = Awaited<ReturnType<typeof loadDcm2niix>>['runDcm2niix']
+
 /** `runDcm2niix` from @niivue/dcm2niix, naming outputs without the input folder, with a deadline. */
-export const runDcm2niix: typeof convertFiles = async (files, options = {}) => {
+export const runDcm2niix: RunDcm2niix = async (files, options = {}) => {
   try {
-    if (!files) return await convertFiles(files, withDefaults(options))
-    const list = Array.from(files)
+    // A live FileList empties when its input is reset, so copy it before the first await.
+    const list = files && Array.from(files)
+    const { runDcm2niix: convertFiles } = await loadDcm2niix()
+    if (!list) return await convertFiles(files, withDefaults(options))
     const normalized = list.some((file) => file.size >= 140)
       ? await normalizeBigEndian8BitOwFiles(list, options.signal)
       : list
@@ -385,6 +394,7 @@ async function convertDicom(
     const normalized = files.some((file) => file.size >= 140)
       ? await normalizeBigEndian8BitOwFiles(files, signal)
       : files
+    const { convert } = await loadDcm2niix()
     result = await convert(normalized, withDefaults({ signal, timeoutMs, onLog, args: anonymizeSidecar ? [] : ['-ba', 'n'] }))
   } catch (error) {
     throw formatDcm2niixError(error)

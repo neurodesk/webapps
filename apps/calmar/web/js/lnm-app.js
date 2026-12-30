@@ -14,7 +14,7 @@ import {
   readNiftiImageData,
   readSingleImage
 } from '@neurodesk/webapp-components/file-io';
-import { ViewerController } from '@neurodesk/webapp-components';
+import { ViewerController } from '@neurodesk/webapp-components/viewer';
 import { registerCalmarAutomation } from './automation.js';
 import { CalmarPipeline } from './controllers/CalmarPipeline.js';
 import { MaskDrawingController } from './controllers/MaskDrawingController.js';
