@@ -269,22 +269,63 @@ cannot cancel it and trigger a false nightly alert. Each dispatch reads the
 latest main branch, including earlier updates.
 Automatic catalogue deployments queue separately from pushes, schedules and
 manual refreshes. Each queued event keeps the SHA it received at dispatch.
-Before installing dependencies, `current` rejects a stale SHA and fails on
-an unreadable ref. The checks before upload and after acquiring the publication
-lock cover pushes that arrive during preparation.
+Before installing dependencies, `current` checks the candidate with
+`scripts/check-deploy-current.mjs`. Queued `catalog_refresh` runs require an
+exact match with `main` so a burst skips stale queued builds quickly, because
+each listing commit dispatches its own refresh. Pushes, schedules and manual
+runs also pass when `main` is strictly ahead by automatic download-listing
+changes only (`registry/standalone.json` and `registry/scanner-releases.json`).
+Any unreadable or invalid API response fails the check.
 
 Publication requires the artifact audit, threaded runtime startup, catalogue
 integrity checks and shell smoke tests. GPU and full model suites run separately.
-Builds and checks can overlap across runs. If `main` still points to the
-checked commit, the build uploads its Pages and Worker artifacts within that
-run and calls [publish-sites.yml](../../.github/workflows/publish-sites.yml).
+Builds and checks can overlap across runs. Before uploading its Pages and Worker
+artifacts, `build` checks `main` again with the same listing-only rule so a
+download-listing commit during preparation does not discard a finished build,
+while any other change on `main` still supersedes it. When the check passes,
+`build` uploads its artifacts and calls
+[publish-sites.yml](../../.github/workflows/publish-sites.yml).
 
 Only publication takes the `neurodesk-webapps-pages` lock. A refresh can
 rebuild without blocking a push, and [queueing pending publications](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 keeps a later refresh from replacing a waiting push. Once the lock is held,
-the workflow reads `main` again. A stale commit skips all hosts. A failed
-lookup fails the job. If a push arrives during publication, it waits for the
-current release and its checks to finish.
+`check-main` runs `scripts/check-deploy-current.mjs --check-live`. It requires
+both the listing-only rule against `main` and that the newest `main` deployment
+recorded in `site-publication` and `github-pages` is an ancestor of, or equal
+to, the candidate. `record-publication` enters the `site-publication`
+environment before `deploy-workers` touches any host, so even a partly finished
+Worker rollout records its commit and blocks older candidates from overwriting
+it; `github-pages` is also checked to cover the transition before the first
+`site-publication` record exists and any direct Pages deploy. A commit behind
+the last record skips all hosts with a notice; a diverged record or a failed API
+lookup fails the job so updates never stall silently.
+
+`record-publication`, `deploy-workers`, and `deploy` also require `check-main`
+to have run in the current `github.run_attempt`. Clicking **Re-run failed jobs**
+on a failed publishing step keeps `check-main`'s older output, so those jobs
+skip and `require-fresh-check` fails the run with instructions to re-run
+`check-main` instead. Re-running the single `check-main` job re-runs `check-main`
+and every publishing job that depends on it without repeating the rest of
+`main-ci`. Re-running only a failed `verify-workers` job still works when the
+publishing jobs already succeeded. The site artifacts are kept for one day; after
+that, re-running `check-main` cannot publish, so start a fresh deployment of
+`main` instead (`gh workflow run deploy-pages.yml --ref main`). Runs started
+before this change keep their old workflow when re-run; do not re-run their
+publishing jobs—start a fresh deployment of `main` instead.
+
+If the last recorded commit is not in `main`'s history (after a history rewrite
+or a wrong deployment record), `check-main` ends with an error and blocks every
+publication until fixed. Inspect both environments with
+`gh api "repos/neurodesk/webapps/deployments?environment=site-publication&ref=main&per_page=1"`
+and
+`gh api "repos/neurodesk/webapps/deployments?environment=github-pages&ref=main&per_page=1"`.
+An administrator then restores `main`'s history or deletes the wrong deployment
+record, followed by a fresh deployment (`gh workflow run deploy-pages.yml --ref main`).
+
+After a burst of standalone releases, the final queued refresh matches `main`
+and publishes the newest download listings when it is dispatched and completes
+normally; otherwise the daily scheduled deployment catches up. If a push arrives
+during publication, it waits for the current release and its checks to finish.
 
 1. Deploy the Worker sites and hub with
    `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the

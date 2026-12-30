@@ -24,29 +24,44 @@ env:
 jobs:
   check-main:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      deployments: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       current: ${{ steps.main.outputs.current }}
+      attempt: ${{ github.run_attempt }}
     steps:
-      # The commit may have changed since the pre-upload check. Decide once
-      # for all hosts so a push during publication cannot split the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # The commit may have changed since the pre-upload check, or a newer
+      # build may have published first. Decide once for all hosts so a push
+      # during publication cannot split the release or move the site backwards.
       - name: Check main after acquiring the deployment lock
         id: main
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ ! "$current" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Could not determine the current main commit."
-            exit 1
-          fi
-          if [[ "$current" == "$GITHUB_SHA" ]]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::A newer main commit superseded this deployment."
-          fi
+        run: node scripts/check-deploy-current.mjs --check-live
+
+  # Enter site-publication before updating any Worker so a partly finished
+  # rollout still leaves a main deployment record that blocks older candidates.
+  record-publication:
+    needs: check-main
+    if: needs.check-main.outputs.current == 'true' && needs.check-main.outputs.attempt == github.run_attempt
+    environment:
+      name: site-publication
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Record publication commit before updating hosts
+        run: echo "Recording publication of $GITHUB_SHA (attempt $GITHUB_RUN_ATTEMPT)"
 
   deploy:
     environment:
@@ -55,8 +70,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # The neuro site's 404 page redirects moved apps to the Worker hosts, so
-    # Pages deploys only once those hosts are live.
-    needs: deploy-workers
+    # Pages deploys only once those hosts are live. Require check-main from the
+    # current attempt so "Re-run failed jobs" cannot deploy with a stale check.
+    needs: [check-main, deploy-workers]
+    if: needs.check-main.outputs.current == 'true' && needs.check-main.outputs.attempt == github.run_attempt
     permissions:
       contents: read
       pages: write
@@ -105,8 +122,8 @@ jobs:
   # mskapps.sciget.org, microscopyapps.sciget.org, preclinicalapps.sciget.org, dermatologyapps.sciget.org, dentalapps.sciget.org, genomicsapps.sciget.org, datascienceapps.sciget.org, omopapps.sciget.org and the webapps.sciget.org hub are assets-only Cloudflare
   # Workers on custom domains (dist-sites/<site>.wrangler.json, written by the build).
   deploy-workers:
-    needs: check-main
-    if: needs.check-main.outputs.current == 'true'
+    needs: [check-main, record-publication]
+    if: needs.check-main.outputs.current == 'true' && needs.check-main.outputs.attempt == github.run_attempt
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -212,3 +229,24 @@ jobs:
         run: pnpm test:public-examples
       - name: Verify deployed NIfTI and DICOM scan pickers
         run: pnpm test:image-uploads
+
+  # A partial rerun ("Re-run failed jobs") keeps check-main outputs from the
+  # earlier attempt, so publishing jobs refuse to run. Fail visibly instead of
+  # ending green, while still letting a standalone verify-workers rerun succeed.
+  require-fresh-check:
+    needs: [check-main, record-publication, deploy-workers, deploy]
+    if: >-
+      always() && !cancelled() &&
+      needs.check-main.result == 'success' &&
+      needs.check-main.outputs.current == 'true' &&
+      needs.check-main.outputs.attempt != github.run_attempt &&
+      (needs.record-publication.result == 'skipped' ||
+       needs.deploy-workers.result == 'skipped' ||
+       needs.deploy.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refuse partial publication rerun without a fresh check-main
+        run: |
+          echo "::error::Re-run the check-main job (it re-runs the publication), not only the failed jobs."
+          exit 1

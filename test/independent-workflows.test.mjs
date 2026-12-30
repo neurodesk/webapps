@@ -370,10 +370,24 @@ test('refresh builds leave the deployment lock free and cannot displace a waitin
     queue: 'max',
     'cancel-in-progress': false,
   });
-  assert.equal(publish.jobs['deploy-workers'].needs, 'check-main');
-  assert.equal(publish.jobs['deploy-workers'].if, "needs.check-main.outputs.current == 'true'");
-  assert.equal(publish.jobs.deploy.needs, 'deploy-workers');
+  assert.equal(publish.jobs['record-publication'].needs, 'check-main');
+  assert.equal(publish.jobs['record-publication'].environment.name, 'site-publication');
+  assert.equal(
+    publish.jobs['record-publication'].if,
+    "needs.check-main.outputs.current == 'true' && needs.check-main.outputs.attempt == github.run_attempt",
+  );
+  assert.deepEqual(publish.jobs['deploy-workers'].needs, ['check-main', 'record-publication']);
+  assert.equal(
+    publish.jobs['deploy-workers'].if,
+    "needs.check-main.outputs.current == 'true' && needs.check-main.outputs.attempt == github.run_attempt",
+  );
+  assert.deepEqual(publish.jobs.deploy.needs, ['check-main', 'deploy-workers']);
+  assert.equal(
+    publish.jobs.deploy.if,
+    "needs.check-main.outputs.current == 'true' && needs.check-main.outputs.attempt == github.run_attempt",
+  );
   assert.equal(publish.jobs['verify-workers'].needs, 'deploy-workers');
+  assert.deepEqual(publish.jobs['require-fresh-check'].needs, ['check-main', 'record-publication', 'deploy-workers', 'deploy']);
 });
 
 test('Standalone link checks run nightly and on main, never as a pull request gate', async () => {

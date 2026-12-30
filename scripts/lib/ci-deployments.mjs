@@ -3,15 +3,16 @@
 import { percentile } from './ci-minutes.mjs';
 
 const publication = /^(?:publish \/ )?(?:release \/ )?(deploy|(?:deploy|verify)-workers \(([^, )]+).*|check-main)$/;
+const publicationFailure = /^(?:publish \/ )?(?:release \/ )?(deploy|(?:deploy|verify)-workers \(([^, )]+).*|check-main|record-publication|require-fresh-check)$/;
 const app = /^(?:checks \/ )?((?:app-tests|browser-e2e)(?:-batch)?) \(/;
 const seconds = (start, end) => (Date.parse(end) - Date.parse(start)) / 1000;
 const stats = (values) => ({ count: values.length, median: percentile(values, 0.5), p90: percentile(values, 0.9) });
 
-function probes(jobs, nested) {
+function probes(jobs, nested, pattern = publication) {
   const found = [];
   for (const job of jobs) {
     if (nested !== job.name.startsWith('publish / ')) continue;
-    const match = publication.exec(job.name);
+    const match = pattern.exec(job.name);
     if (match) found.push({ ...job, kind: match[1].split(' ')[0], site: match[2] });
   }
   return found;
@@ -73,7 +74,7 @@ export function deploymentTimings(runs, jobs) {
     if (run.head_branch !== 'main' || (!push && run.name !== 'deploy-github-pages')) continue;
     const list = jobs.get(run.id) ?? [];
     const latest = list.filter((job) => !run.run_attempt || job.run_attempt === run.run_attempt);
-    if (probes(latest, push).some((job) => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion))) failed.push(run.id);
+    if (probes(latest, push, publicationFailure).some((job) => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion))) failed.push(run.id);
     if (!push) continue;
     // Use the original attempt to keep a retry delay out of the queue data.
     const first = list.filter((job) => (job.run_attempt ?? 1) === 1);
