@@ -6403,42 +6403,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261225/limbstack-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "108ca6d211c9598929b6a20dc497ddc2ec2f79d61310eb721a85cc3176d42d60",
-          "bytes": 47845563,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261225/limbstack-0.2.20261225-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261230/limbstack-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "ec9a4b460d8366a08a2b388ba22b220957439b7085df1b711e9b59fbd3bc5452",
+          "bytes": 47856264,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261230/limbstack-0.2.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": false,
-          "command": "tar -xzf limbstack-0.2.20261225-linux-x64.tar.gz\n./limbstack-0.2.20261225-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz",
+          "command": "tar -xzf limbstack-0.2.20261230-linux-x64.tar.gz\n./limbstack-0.2.20261230-linux-x64/limbstack slab1.nii.gz results --slab2 slab2.nii.gz",
           "scanner": {
             "displayName": "LimbStack MRI",
-            "descriptorSha256": "9bc68207f6a6a8073710661c665923fe10e031fbc3a5445a15455dce49d69781"
+            "descriptorSha256": "397f47859529dc1fb94141c563802571a226b65dbb2c6381efd590a50d83b427"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261225/limbstack-0.2.20261225-macos-arm64.pkg",
-          "sha256": "8e4b5e87c0608c1c5f1c8055bb26aa06338fa8a894c10bd33078d66872ab992b",
-          "bytes": 41538181,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261225/limbstack-0.2.20261225-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261230/limbstack-0.2.20261230-macos-arm64.pkg",
+          "sha256": "96450485bf2e2f6dd73a3e44740f4b7cf6fe1f80c66917fbebaa96e1b9acfbef",
+          "bytes": 41564064,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261230/limbstack-0.2.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": false,
-          "command": "sudo installer -pkg limbstack-0.2.20261225-macos-arm64.pkg -target /\nlimbstack self-check\nlimbstack slab1.nii.gz results --slab2 slab2.nii.gz"
+          "command": "sudo installer -pkg limbstack-0.2.20261230-macos-arm64.pkg -target /\nlimbstack self-check\nlimbstack slab1.nii.gz results --slab2 slab2.nii.gz"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261225/limbstack-0.2.20261225-windows-x64.zip",
-          "sha256": "b6698937ca7a1785dcb5db67ea88fed498246ad9a34c66d94bd063c3bd5295e9",
-          "bytes": 38636063,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261225/limbstack-0.2.20261225-windows-x64.zip.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261230/limbstack-0.2.20261230-windows-x64.zip",
+          "sha256": "25e1f83cc178090e1e4f1318fb08281f06c1bd168cef5aae06ffe0f6014a515a",
+          "bytes": 38656753,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/limbstack-v0.2.20261230/limbstack-0.2.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": false,
-          "command": "Expand-Archive -Path .\\limbstack-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261225-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz",
+          "command": "Expand-Archive -Path .\\limbstack-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\limbstack-0.2.20261230-windows-x64\\limbstack.exe slab1.nii.gz results --slab2 slab2.nii.gz",
           "scanner": {
             "displayName": "LimbStack MRI",
-            "descriptorSha256": "e576c18eecd0c8ca846707339a9e756d2add2558cca37f8a2329f366f606f6e4"
+            "descriptorSha256": "b8889f516b2b5c011f5f493fe3109be04129291653edf5e198d1f8d9e3b87660"
           }
         }
       ],
@@ -7922,39 +7922,39 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-linux-x64.tar.gz",
-          "sha256": "c51893288928061b2d25fac2788fd691fc5608b865d98a15a1346cee54fa50d0",
-          "bytes": 43299255,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf ivim-dki-0.2.20261225-linux-x64.tar.gz\n./ivim-dki-0.2.20261225-linux-x64/ivim-dki dwi.nii.gz results --mode dki",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261230/ivim-dki-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "276708526f30e498634c976f35e805e9db0471655cd02ef8c177590452fc90eb",
+          "bytes": 43299453,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261230/ivim-dki-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf ivim-dki-0.2.20261230-linux-x64.tar.gz\n./ivim-dki-0.2.20261230-linux-x64/ivim-dki dwi.nii.gz results --mode dki",
           "scanner": {
             "displayName": "IVIM & DKI",
-            "descriptorSha256": "b2cd77f9c0bc67173b0ca8cd85677745d205356cef7695c1e33c203176f854cf"
+            "descriptorSha256": "ece23750b1984a85408b78856aae2e4fd9bc34f5c8e1f9e0d45e572a5209bbb1"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-macos-arm64.pkg",
-          "sha256": "55db9fbeabf3750acb46e88078fcca7855cac35a465898465a5f87a0f61c2e1a",
-          "bytes": 36739647,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg ivim-dki-0.2.20261225-macos-arm64.pkg -target /\nivim-dki self-check\nivim-dki dwi.nii.gz results --mode dki"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261230/ivim-dki-0.2.20261230-macos-arm64.pkg",
+          "sha256": "aec55d8544f625e1d8905196ce5ee32ae2fb775ed38a688ba803011f83538d0a",
+          "bytes": 36739480,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261230/ivim-dki-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg ivim-dki-0.2.20261230-macos-arm64.pkg -target /\nivim-dki self-check\nivim-dki dwi.nii.gz results --mode dki"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261225",
-          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-windows-x64.zip",
-          "sha256": "0c18f6df32fd484b76751ee21f9220b394fb467ec939c7708a899ab74f2d7d9b",
-          "bytes": 32956558,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261225/ivim-dki-0.2.20261225-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\ivim-dki-0.2.20261225-windows-x64.zip -DestinationPath .\n.\\ivim-dki-0.2.20261225-windows-x64\\ivim-dki.exe dwi.nii.gz results --mode dki",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261230/ivim-dki-0.2.20261230-windows-x64.zip",
+          "sha256": "c8ee995352a61cfd727c44db6cfa25ea39901cc46dfbcbc643cbe1006f1a7c69",
+          "bytes": 32956638,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/ivim-dki-v0.2.20261230/ivim-dki-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\ivim-dki-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\ivim-dki-0.2.20261230-windows-x64\\ivim-dki.exe dwi.nii.gz results --mode dki",
           "scanner": {
             "displayName": "IVIM & DKI",
-            "descriptorSha256": "6ae47ed15eb0c59c469ebe825473f531bd1dab6d3b96ad932c1750a67e679952"
+            "descriptorSha256": "6c770808dcb965d985711aef57f946505477b556251903926ea9549731fab713"
           }
         }
       ],
