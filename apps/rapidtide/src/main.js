@@ -818,23 +818,24 @@ $("cancelButton").onclick = () => {
 
 $("runButton").addEventListener("click", () => {
   if (!boldFile || loading || runningAbort || runningWorker) return;
-  let options;
-  try {
-    options = readUiOptions();
-  } catch (error) {
-    status(error.message || String(error), true);
-    return;
-  }
-  void enqueueLoad(() =>
-    runAnalysis(options).catch((error) => {
+  void enqueueLoad(() => {
+    if (!boldFile || loading || runningAbort || runningWorker) return;
+    let options;
+    try {
+      options = readUiOptions();
+    } catch (error) {
+      status(error.message || String(error), true);
+      return;
+    }
+    return runAnalysis(options).catch((error) => {
       if (error?.name === "AbortError") {
         progress.reset();
         status("Processing cancelled");
       } else {
         status(error.message || String(error), true);
       }
-    }),
-  );
+    });
+  });
 });
 
 // WebMCP automation registration — entire load + parse + run serialized through loadQueue
