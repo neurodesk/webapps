@@ -4972,42 +4972,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.3.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261226/gliomoda-0.3.20261226-linux-x64.tar.gz",
-          "sha256": "a48acc8664f8415ab4abb87a33d189ae1f1a5a2840073d257a2bd71f5d395a9f",
-          "bytes": 438870141,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261226/gliomoda-0.3.20261226-linux-x64.tar.gz.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261230/gliomoda-0.3.20261230-linux-x64.tar.gz",
+          "sha256": "093b9270b9223d437fbbb8cc52f9dcc56860a024351acdedc6b9d07ae7ce323c",
+          "bytes": 438877737,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261230/gliomoda-0.3.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf gliomoda-0.3.20261226-linux-x64.tar.gz\n./gliomoda-0.3.20261226-linux-x64/gliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline",
+          "command": "tar -xzf gliomoda-0.3.20261230-linux-x64.tar.gz\n./gliomoda-0.3.20261230-linux-x64/gliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline",
           "scanner": {
             "displayName": "GlioMODA Glioma",
-            "descriptorSha256": "8f4777f1ab53308497c02af4712e493ae498be1cc7ef7eb2ae23ecf12f8d5160"
+            "descriptorSha256": "a90b81d48708e282c2bbecdbd9c188f4d01745e5351230499825e9466096cfa5"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.3.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261226/gliomoda-0.3.20261226-macos-arm64.pkg",
-          "sha256": "6c9e0c42a7a31c26b7e2931887bc11fce575c31451cca36ab6f17395a2721893",
-          "bytes": 440545665,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261226/gliomoda-0.3.20261226-macos-arm64.pkg.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261230/gliomoda-0.3.20261230-macos-arm64.pkg",
+          "sha256": "f0483cf16ceeedd4fdb4f253d7436bb0c6bbaeb5503e0a550bab2fd26022fe80",
+          "bytes": 440564901,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261230/gliomoda-0.3.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg gliomoda-0.3.20261226-macos-arm64.pkg -target /\ngliomoda self-check\ngliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline"
+          "command": "sudo installer -pkg gliomoda-0.3.20261230-macos-arm64.pkg -target /\ngliomoda self-check\ngliomoda t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.3.20261226",
-          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261226/gliomoda-0.3.20261226-windows-x64.zip",
-          "sha256": "7a2bd06fb043c469d313c658b8287811c74ae4f40c3f7fd5d76104aced05b776",
-          "bytes": 441325310,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261226/gliomoda-0.3.20261226-windows-x64.zip.validation.txt",
+          "version": "0.3.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261230/gliomoda-0.3.20261230-windows-x64.zip",
+          "sha256": "035e7ce648b333351143eda573215479a43242027f01bc5b0cbd316f156c8994",
+          "bytes": 441336963,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/gliomoda-v0.3.20261230/gliomoda-0.3.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\gliomoda-0.3.20261226-windows-x64.zip -DestinationPath .\n.\\gliomoda-0.3.20261226-windows-x64\\gliomoda.exe t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline",
+          "command": "Expand-Archive -Path .\\gliomoda-0.3.20261230-windows-x64.zip -DestinationPath .\n.\\gliomoda-0.3.20261230-windows-x64\\gliomoda.exe t1c.nii.gz results --t2f flair.nii.gz --no-mirror --offline",
           "scanner": {
             "displayName": "GlioMODA Glioma",
-            "descriptorSha256": "4b4e738420c2489e5b27b944ea2d698f1a7de3e3843cc94ffeaed69fe15f2fc5"
+            "descriptorSha256": "6a3acb3b1532336bf4197533227dc7f54e2a84b2e9b28d6389112c54450a9778"
           }
         }
       ],
