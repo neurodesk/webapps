@@ -58,6 +58,7 @@ jobs:
     uses: ./.github/workflows/deploy-pages.yml
     permissions:
       contents: read
+      deployments: read
       pages: write
       id-token: write
     secrets:

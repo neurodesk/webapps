@@ -24,29 +24,30 @@ env:
 jobs:
   check-main:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      deployments: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       current: ${{ steps.main.outputs.current }}
     steps:
-      # The commit may have changed since the pre-upload check. Decide once
-      # for all hosts so a push during publication cannot split the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # The commit may have changed since the pre-upload check, or a newer
+      # build may have published first. Decide once for all hosts so a push
+      # during publication cannot split the release or move the site backwards.
       - name: Check main after acquiring the deployment lock
         id: main
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ ! "$current" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Could not determine the current main commit."
-            exit 1
-          fi
-          if [[ "$current" == "$GITHUB_SHA" ]]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::A newer main commit superseded this deployment."
-          fi
+        run: node scripts/check-deploy-current.mjs --check-live
 
   deploy:
     environment:

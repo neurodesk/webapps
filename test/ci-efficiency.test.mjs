@@ -14,6 +14,7 @@ import { captureInterface } from '../scripts/lib/audit-capture.mjs';
 import { mergeToLive } from '../scripts/lib/ci-measures.mjs';
 import { OFFLINE_LOCK, OFFLINE_SOURCES, offlineImpact } from '../scripts/lib/offline-impact.mjs';
 import { decideWorkflow, mainWorkflow } from '../scripts/lib/workflow-gate.mjs';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const read = (path) => readFileSync(join(repoRoot, path), 'utf8');
 const flow = (name) => parse(read(`.github/workflows/${name}.yml`));
@@ -324,9 +325,15 @@ test('only a main push consumes the verified caller artifact and publication wai
   assert.equal(publish.needs, 'build');
   assert.equal(publish.if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
   assert.equal(publish.uses, './.github/workflows/deploy-pages.yml');
+  assert.deepEqual(publish.permissions, { contents: 'read', deployments: 'read', pages: 'write', 'id-token': 'write' });
   const deploy = flow('deploy-pages');
   assert.equal(deploy.on.push, undefined);
   assert.ok(deploy.on.workflow_call);
+  assert.deepEqual(deploy.permissions, { contents: 'read', deployments: 'read', pages: 'write', 'id-token': 'write' });
+  assert.deepEqual(deploy.jobs.current.permissions, { contents: 'read' });
+  assert.deepEqual(deploy.jobs.build.permissions, { contents: 'read', pages: 'read' });
+  assert.equal(deploy.jobs.build['timeout-minutes'], 90);
+  assert.deepEqual(deploy.jobs.release.permissions, { contents: 'read', deployments: 'read', pages: 'write', 'id-token': 'write' });
   assert.equal(deploy.jobs.build.needs, 'current');
   assert.equal(deploy.jobs.build.if, "needs.current.outputs.current == 'true'");
   assert.match(deploy.jobs.current.if, /github.ref == 'refs\/heads\/main'/);
@@ -338,40 +345,121 @@ test('only a main push consumes the verified caller artifact and publication wai
   assert.equal(steps[projection].if, steps[restore].if);
   assert.equal(steps.find((step) => step.run === 'pnpm build').if, "github.event_name != 'push'");
   const upload = steps.findIndex((step) => step.uses?.startsWith('actions/upload-pages-artifact'));
-  for (const cmd of ['pnpm test:runtime-startup', 'pnpm audit:artifacts', 'node --test test/catalog-sites.test.mjs', 'pnpm test:smoke', 'git ls-remote']) {
+  for (const cmd of ['pnpm test:runtime-startup', 'pnpm audit:artifacts', 'node --test test/catalog-sites.test.mjs', 'pnpm test:smoke', 'node scripts/check-deploy-current.mjs']) {
     const check = steps.findIndex((step) => step.run?.includes(cmd));
     assert.ok(check > projection && check < upload && !steps[check].if, cmd);
   }
+  const lateCheck = steps.find((step) => step.id === 'main');
+  assert.equal(lateCheck.run, 'node scripts/check-deploy-current.mjs');
+  assert.equal(lateCheck.env.GH_TOKEN, '${{ github.token }}');
   assert.equal(deploy.jobs.release.if, "needs.build.outputs.current == 'true'");
   assert.deepEqual(Object.keys(deploy.jobs.release.secrets).sort(), ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']);
 });
 
 test('publication rechecks main after waiting and fails closed on an unreadable ref', (t) => {
-  const check = flow('publish-sites').jobs['check-main'];
+  const publishSites = flow('publish-sites');
+  assert.deepEqual(publishSites.permissions, { contents: 'read' });
+  const check = publishSites.jobs['check-main'];
   assert.equal(check.if, "github.ref == 'refs/heads/main'");
+  assert.deepEqual(check.permissions, { contents: 'read', deployments: 'read' });
+  assert.equal(publishSites.jobs['deploy-workers'].permissions, undefined);
+  assert.equal(publishSites.jobs['verify-workers'].permissions, undefined);
   const step = check.steps.find(({ id }) => id === 'main');
+  assert.equal(step.run, 'node scripts/check-deploy-current.mjs --check-live');
+  assert.equal(step.env.GH_TOKEN, '${{ github.token }}');
   const early = flow('deploy-pages').jobs.current;
   assert.deepEqual(early.outputs, check.outputs);
-  assert.equal(early.steps.find(({ id }) => id === 'main').run, step.run);
+  const earlyStep = early.steps.find(({ id }) => id === 'main');
+  assert.equal(earlyStep.run, 'node scripts/check-deploy-current.mjs');
+  assert.equal(earlyStep.env.GH_TOKEN, '${{ github.token }}');
+  for (const job of [early, check]) {
+    const checkout = job.steps.find((candidate) => candidate.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with['persist-credentials'], false);
+    assert.equal(checkout.with['sparse-checkout'], 'scripts');
+  }
+  const evalStrict = (eventName, catalogRefresh = false) => runInNewContext(
+    earlyStep.env.DEPLOY_STRICT.replace(/^\$\{\{\s*|\s*\}\}$/g, ''),
+    { github: { event_name: eventName }, inputs: { catalog_refresh: catalogRefresh } },
+  );
+  assert.equal(evalStrict('workflow_dispatch', true), true);
+  assert.equal(evalStrict('workflow_dispatch', false), false);
+  assert.equal(evalStrict('push', false), false);
+  assert.equal(evalStrict('schedule', false), false);
   assert.equal(check.outputs.current, '${{ steps.main.outputs.current }}');
+
   const dir = mkdtempSync(join(tmpdir(), 'publish-sites-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sha = 'a'.repeat(40);
-  for (const [head, status] of [[sha, 0], ['b'.repeat(40), 0], ['unavailable', 1], ['null', 1]]) {
-    const output = join(dir, head);
-    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `
-      gh() {
-        [[ "$1" == api && "$2" == repos/neurodesk/webapps/git/ref/heads/main && "$3" == --jq && "$4" == .object.sha ]] || return 2
-        [[ "$HEAD_SHA" != unavailable ]] || return 1
-        echo "$HEAD_SHA"
+  const newer = 'b'.repeat(40);
+  const older = 'c'.repeat(40);
+  const stubEnv = stubCommand(dir, 'gh', `
+    const path = process.argv[3] || '';
+    const mode = process.env.STUB_MODE;
+    if (path === 'repos/neurodesk/webapps/git/ref/heads/main') {
+      if (mode === 'unavailable') process.exit(1);
+      if (mode === 'null') { console.log('null'); process.exit(0); }
+      if (mode === 'malformed') { console.log(JSON.stringify({ object: { sha: 'not-a-sha' } })); process.exit(0); }
+      const head = mode === 'same' ? ${JSON.stringify(sha)} : ${JSON.stringify(newer)};
+      console.log(JSON.stringify({ object: { sha: head } }));
+      process.exit(0);
+    }
+    if (path.startsWith('repos/neurodesk/webapps/compare/')) {
+      if (path.includes(${JSON.stringify(`${older}...${sha}`)})) {
+        console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0 }));
+        process.exit(0);
       }
-      : > "$GITHUB_OUTPUT"
-      ${step.run}
-    `], {
-      env: { HEAD_SHA: head, GITHUB_REPOSITORY: 'neurodesk/webapps', GITHUB_SHA: sha, GITHUB_OUTPUT: output },
+      if (path.includes(${JSON.stringify(`${newer}...${sha}`)})) {
+        console.log(JSON.stringify({ status: 'behind', ahead_by: 0, behind_by: 1 }));
+        process.exit(0);
+      }
+      if (mode === 'listings-only' || mode === 'older-than-live') {
+        if (path.includes(${JSON.stringify(`${sha}...${newer}`)})) {
+          console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0, files: [{ filename: 'registry/standalone.json', status: 'modified', previous_filename: null }] }));
+          process.exit(0);
+        }
+      }
+      if (mode === 'other-file') {
+        console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0, files: [{ filename: 'apps/niimath/main.js', status: 'modified', previous_filename: null }] }));
+        process.exit(0);
+      }
+      process.exit(2);
+    }
+    if (path === 'repos/neurodesk/webapps/deployments?environment=github-pages&per_page=1') {
+      const live = mode === 'older-than-live' ? ${JSON.stringify(newer)} : ${JSON.stringify(older)};
+      console.log(JSON.stringify([{ sha: live }]));
+      process.exit(0);
+    }
+    process.exit(2);
+  `);
+  const scriptPath = join(repoRoot, 'scripts/check-deploy-current.mjs');
+  for (const [mode, args, extraEnv, status, expectedOutput] of [
+    ['same', ['--check-live'], {}, 0, 'current=true'],
+    ['listings-only', ['--check-live'], {}, 0, 'current=true'],
+    ['listings-only', [], { DEPLOY_STRICT: 'true' }, 0, ''],
+    ['other-file', ['--check-live'], {}, 0, ''],
+    ['older-than-live', ['--check-live'], {}, 0, ''],
+    ['unavailable', ['--check-live'], {}, 1, ''],
+    ['null', ['--check-live'], {}, 1, ''],
+    ['malformed', ['--check-live'], {}, 1, ''],
+  ]) {
+    const output = join(dir, `out-${mode}-${extraEnv.DEPLOY_STRICT || 'default'}`);
+    const result = spawnSync(process.execPath, [scriptPath, ...args], {
+      env: {
+        ...process.env,
+        ...stubEnv,
+        ...extraEnv,
+        STUB_MODE: mode,
+        GITHUB_REPOSITORY: 'neurodesk/webapps',
+        GITHUB_SHA: sha,
+        GITHUB_OUTPUT: output,
+      },
+      encoding: 'utf8',
     });
-    assert.equal(result.status, status, result.stderr.toString());
-    assert.equal(readFileSync(output, 'utf8').trim(), head === sha ? 'current=true' : '');
+    assert.equal(result.status, status, `${mode}: ${result.stderr}`);
+    const written = (() => {
+      try { return readFileSync(output, 'utf8').trim(); } catch { return ''; }
+    })();
+    assert.equal(written, expectedOutput, mode);
   }
 });
 

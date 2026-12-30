@@ -269,22 +269,36 @@ cannot cancel it and trigger a false nightly alert. Each dispatch reads the
 latest main branch, including earlier updates.
 Automatic catalogue deployments queue separately from pushes, schedules and
 manual refreshes. Each queued event keeps the SHA it received at dispatch.
-Before installing dependencies, `current` rejects a stale SHA and fails on
-an unreadable ref. The checks before upload and after acquiring the publication
-lock cover pushes that arrive during preparation.
+Before installing dependencies, `current` checks the candidate with
+`scripts/check-deploy-current.mjs`. Queued `catalog_refresh` runs require an
+exact match with `main` so a burst skips stale queued builds quickly, because
+each listing commit dispatches its own refresh. Pushes, schedules and manual
+runs also pass when `main` is strictly ahead by automatic download-listing
+changes only (`registry/standalone.json` and `registry/scanner-releases.json`).
+Any unreadable or invalid API response fails the check.
 
 Publication requires the artifact audit, threaded runtime startup, catalogue
 integrity checks and shell smoke tests. GPU and full model suites run separately.
-Builds and checks can overlap across runs. If `main` still points to the
-checked commit, the build uploads its Pages and Worker artifacts within that
-run and calls [publish-sites.yml](../../.github/workflows/publish-sites.yml).
+Builds and checks can overlap across runs. Before uploading its Pages and Worker
+artifacts, `build` checks `main` again with the same listing-only rule so a
+download-listing commit during preparation does not discard a finished build,
+while any other change on `main` still supersedes it. When the check passes,
+`build` uploads its artifacts and calls
+[publish-sites.yml](../../.github/workflows/publish-sites.yml).
 
 Only publication takes the `neurodesk-webapps-pages` lock. A refresh can
 rebuild without blocking a push, and [queueing pending publications](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 keeps a later refresh from replacing a waiting push. Once the lock is held,
-the workflow reads `main` again. A stale commit skips all hosts. A failed
-lookup fails the job. If a push arrives during publication, it waits for the
-current release and its checks to finish.
+`check-main` runs `scripts/check-deploy-current.mjs --check-live`. It requires
+both the listing-only rule against `main` and that the newest `github-pages`
+deployment is an ancestor of, or equal to, the candidate (counting any
+deployment state, because Workers are already deployed before `deploy` starts
+and a failed deployment can follow a successful Pages push). A stale or older
+commit skips all hosts, so parallel builds and manual reruns never move the
+sites backwards. After a burst of standalone releases, the final queued refresh
+matches `main` and publishes the newest download listings. A failed API lookup
+fails the job. If a push arrives during publication, it waits for the current
+release and its checks to finish.
 
 1. Deploy the Worker sites and hub with
    `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the
