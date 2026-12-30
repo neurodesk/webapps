@@ -276,7 +276,7 @@ test('bilateral mid-surfaces can be overlaid, viewed in 3D and downloaded withou
   await page.locator('#surfaceAnalysisSettings > summary').click();
   await page.locator('#estimateNormals').check();
   await page.locator('#analyzeButton').click();
-  await expect(page.locator('#statusText')).toContainText('Surface analysis ready');
+  await expectReady(page.locator('#statusText')).toContainText('Surface analysis ready');
   await expect(page.getByRole('checkbox', { name: 'Show Left mid-surface', exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Show Right mid-surface', exact: true })).toBeVisible();
 });
@@ -610,13 +610,13 @@ test('a named search region lists atlas groups, reaches the worker and shows its
   });
   await page.locator('#patchRegion').selectOption('cortex');
   await page.locator('#analyzeButton').click();
-  await expect(page.locator('#statusText')).toContainText('Analyzing reconstructed surfaces');
+  await expectReady(page.locator('#statusText')).toContainText('Analyzing reconstructed surfaces');
   await page.locator('#cancelButton').click();
   await expect(page.locator('#statusText')).toContainText('Surface analysis cancelled');
   expect(regionRequests).toEqual([]);
   await page.locator('#patchRegion').selectOption('aparc:lobe-occipital');
   await page.locator('#analyzeButton').click();
-  await expect(page.locator('#statusText')).toContainText('Model size mismatch');
+  await expectReady(page.locator('#statusText')).toContainText('Model size mismatch');
   expect(regionRequests).toHaveLength(1);
   await expect(page.locator('#patchRegion')).toHaveValue('aparc:lobe-occipital');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -880,7 +880,7 @@ test('analysis runs in its own worker and can be repeated or cancelled without r
   await expect(page.locator('#estimateNormals')).toBeVisible();
   await page.locator('#estimateNormals').check();
   await page.locator('#analyzeButton').click();
-  await expect(page.locator('#statusText')).toContainText('Surface analysis ready');
+  await expectReady(page.locator('#statusText')).toContainText('Surface analysis ready');
   await expect(leftWhite).toBeChecked();
   await expect(page.getByText('Left mid-surface normals', { exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Show Left white surface' })).toBeVisible();
@@ -892,7 +892,7 @@ test('analysis runs in its own worker and can be repeated or cancelled without r
   await page.context().route('**/fsaverage-cortex.bin', () => {});
   await page.locator('#findPatches').check();
   await page.locator('#analyzeButton').click();
-  await expect(page.locator('#statusText')).toContainText('Analyzing reconstructed surfaces');
+  await expectReady(page.locator('#statusText')).toContainText('Analyzing reconstructed surfaces');
   for (const button of await page.locator('#resultList button').all()) await expect(button).toBeDisabled();
   await page.locator('#cancelButton').click();
   await expect(page.locator('#statusText')).toContainText('Surface analysis cancelled');
@@ -901,11 +901,11 @@ test('analysis runs in its own worker and can be repeated or cancelled without r
   await page.context().unroute('**/fsaverage-cortex.bin');
   await page.context().route('**/fsaverage-cortex.bin', (route) => route.fulfill({ body: '' }));
   await page.locator('#analyzeButton').click();
-  await expect(page.locator('#statusText')).toContainText('Model size mismatch');
+  await expectReady(page.locator('#statusText')).toContainText('Model size mismatch');
   await expect(page.getByText('Left mid-surface normals', { exact: true })).toBeVisible();
   await page.locator('#findPatches').uncheck();
   await page.locator('#analyzeButton').click();
-  await expect(page.locator('#statusText')).toContainText('Surface analysis ready');
+  await expectReady(page.locator('#statusText')).toContainText('Surface analysis ready');
   await expect(leftWhite).toBeChecked();
   await expect(page.getByText('Left mid-surface normals', { exact: true })).toHaveCount(1);
   expect(await page.evaluate(() => window.reconstructionRuns)).toBe(1);
