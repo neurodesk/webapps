@@ -31,8 +31,11 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
 
   await prepareParameterRuntimeFixture(repoRoot);
   await mkdir(join(repoRoot, 'runtime-assets'), { recursive: true });
-  await mkdir(join(repoRoot, 'packages', 'components', 'src'), { recursive: true });
-  await writeFile(join(repoRoot, 'packages', 'components', 'src', 'index.js'), '');
+  for (const rel of ['index.js', 'worker/index.js', 'file-io/NiftiUtils.js', 'volume/geometry.js', 'volume/layout.js']) {
+    const dest = join(repoRoot, 'packages', 'components', 'src', rel);
+    await mkdir(join(dest, '..'), { recursive: true });
+    await writeFile(dest, '');
+  }
 
   const runtimeWorkerSource = await readFile(new URL('../packages/components/src/worker/runtime.js', import.meta.url), 'utf8');
   for (const app of apps) {

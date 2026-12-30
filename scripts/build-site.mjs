@@ -90,7 +90,10 @@ if (!process.argv.includes('--project-only')) {
     themeFile: join(repoRoot, 'site', 'app-theme.css'),
     themeScriptFile: join(repoRoot, 'site', 'theme.js'),
     shellFile: join(repoRoot, 'site', 'app-shell.js'),
-    landingDir: join(repoRoot, 'site'),
+    extraEntries: [
+      { in: join(repoRoot, 'site', 'landing.js'), out: 'landing' },
+      { in: join(repoRoot, 'site', 'landing.css'), out: 'landing' },
+    ],
   });
   for (const [name, sharedSource] of sharedSiteAssets) {
     await cp(sharedSource, join(siteDist, name), { recursive: true });

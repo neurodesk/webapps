@@ -41,7 +41,10 @@ async function packagedShell(t) {
     themeFile: join(site, 'app-theme.css'),
     themeScriptFile: join(site, 'theme.js'),
     shellFile: join(site, 'app-shell.js'),
-    landingDir: site,
+    extraEntries: [
+      { in: join(site, 'landing.js'), out: 'landing' },
+      { in: join(site, 'landing.css'), out: 'landing' },
+    ],
   });
   const shell = await readFile(join(dist, 'app-shell.js'), 'utf8');
   assert.doesNotMatch(shell, /shell-adapters\/index\.js/);

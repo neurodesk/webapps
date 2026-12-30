@@ -4,19 +4,14 @@ import { build } from 'esbuild';
 
 const options = { minify: true, charset: 'utf8' };
 
-export async function buildShellAssets(distDir, { themeFile, themeScriptFile, shellFile, landingDir }) {
-  // Keep theme.js classic and synchronous. Leaving landing.js unbundled also
-  // keeps its analytics.js import replaceable in offline and release builds.
+export async function buildShellAssets(distDir, { themeFile, themeScriptFile, shellFile, extraEntries = [] }) {
+  // Keep theme.js classic and synchronous. Leaving extra entry scripts unbundled also
+  // keeps their analytics.js import replaceable in offline and release builds.
   const entryPoints = [
     { in: themeFile, out: 'app-theme' },
     { in: themeScriptFile, out: 'theme' },
+    ...extraEntries,
   ];
-  if (landingDir) {
-    entryPoints.push(
-      { in: join(landingDir, 'landing.js'), out: 'landing' },
-      { in: join(landingDir, 'landing.css'), out: 'landing' },
-    );
-  }
   await Promise.all([
     build({ ...options, entryPoints, outdir: distDir }),
     // Inline the adapter registry and its three adapters into the shell.
