@@ -2961,11 +2961,11 @@
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.12.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-macos-arm64.pkg",
-          "sha256": "b0de3705846c9c107766126e0d0617e7cd6ee64a58d4b0f9c660b8f2e0ba3991",
-          "bytes": 57306647,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261219/synthseg-0.12.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.12.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261230/synthseg-0.12.20261230-macos-arm64.pkg",
+          "sha256": "5c7c026115e1726271fdcaa5e8564dd14bf3d29689a09e009e9efc281318a2db",
+          "bytes": 57309431,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/synthseg-v0.12.20261230/synthseg-0.12.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true
         },
         {
