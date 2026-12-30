@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/dental-core",
-  "version": "0.1.20261211",
+  "version": "0.2.0",
   "description": "Shared browser-local dental imaging geometry, notation, calibration, radiograph IO, viewer, reporting, and synthetic phantom library",
   "type": "module",
   "license": "MIT",

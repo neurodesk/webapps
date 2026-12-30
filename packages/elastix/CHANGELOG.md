@@ -1,5 +1,69 @@
 # @neurodesk/elastix
 
+## 0.6.20261230
+
+### Patch Changes
+
+- fc9af2e: Upgrade `@xmldom/xmldom` from `0.8.13` to `0.9.12` (resolving 10 advisories) and switch `originalMetadata` in `src/tiff-source.js` from the deprecated `errorHandler` option to `onError: onWarningStopParsing` with `ParseError` handling for malformed or non-OME TIFF descriptions. Truncate TIFF `ImageDescription` at the first NUL byte and replace UTF-8 replacement characters (`U+FFFD`) before parsing so non-UTF-8 bytes in unrelated metadata do not reject otherwise valid OME-TIFF calibration, while stricter `xmldom` 0.9 well-formedness checks reject ill-formed XML (such as undeclared prefixes or whitespace before `<?xml`).
+- 11013bd: Elastix and N4 now use the viewer's image coordinates when NIfTI headers disagree and explain when a sheared image needs resampling. N4 and FireANTs stop oversized gzip files and explain damaged input. EdgeReg warns when a better-scoring mask placement differs by at least one voxel but the original alignment is kept. FireANTs separates shear from rotation, retries mirrored or collapsed registrations and warns if the problem persists.
+- Updated dependencies [4308431]
+- Updated dependencies [1edb503]
+- Updated dependencies [3b74b63]
+- Updated dependencies [79cad65]
+- Updated dependencies [813b07e]
+- Updated dependencies [4980af0]
+- Updated dependencies [2a773a7]
+- Updated dependencies [7889509]
+- Updated dependencies [7889509]
+- Updated dependencies [a72c04c]
+- Updated dependencies [95a7309]
+- Updated dependencies [d37c324]
+- Updated dependencies [143efd0]
+- Updated dependencies [3771a99]
+- Updated dependencies [7889509]
+- Updated dependencies [e5bb8a1]
+- Updated dependencies [57d7cd4]
+- Updated dependencies [17a5895]
+- Updated dependencies [20602fb]
+- Updated dependencies [6aa9c25]
+- Updated dependencies [c35b57d]
+- Updated dependencies [7bb26bb]
+- Updated dependencies [85025fb]
+- Updated dependencies [b1a3f1f]
+- Updated dependencies [781ac80]
+- Updated dependencies [1ba1091]
+- Updated dependencies [0f1fb3e]
+- Updated dependencies [c3fccea]
+- Updated dependencies [781ac80]
+- Updated dependencies [db5a0bc]
+- Updated dependencies [7ab0d1f]
+- Updated dependencies [866b000]
+- Updated dependencies [462553f]
+- Updated dependencies [c1ece03]
+- Updated dependencies [711a8f8]
+- Updated dependencies [360d6a6]
+- Updated dependencies [915a7cf]
+- Updated dependencies [3f35cec]
+- Updated dependencies [cf29a26]
+- Updated dependencies [ec1f1fb]
+- Updated dependencies [7e6a226]
+- Updated dependencies [2561cf8]
+- Updated dependencies [12a05b1]
+- Updated dependencies [26af0f2]
+- Updated dependencies [3f5657b]
+- Updated dependencies [6c35f9c]
+- Updated dependencies [4b8670f]
+- Updated dependencies [83597e6]
+- Updated dependencies [f086c1c]
+- Updated dependencies [0252eb4]
+- Updated dependencies [f65d3fe]
+- Updated dependencies [2911aaa]
+- Updated dependencies [340dd99]
+- Updated dependencies [c3f08e0]
+- Updated dependencies [33d2ee0]
+  - @neurodesk/webapp-components@0.30.0
+  - @neurodesk/registration@0.2.0
+
 ## 0.6.20261219
 
 ### Minor Changes

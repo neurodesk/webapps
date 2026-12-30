@@ -1,5 +1,76 @@
 # @neurodesk/easy-mp2rage
 
+## 0.9.20261230
+
+### Patch Changes
+
+- 53c2287: Handle edge-case inputs and clearer warnings across MR-spectroscopy, QSMbly, Easy MP2RAGE, PhantomKit, and Pipeline Builder:
+
+  - **MR-spectroscopy (`lcmodel`)**: Keep metabolite names and ratios on LCModel prior-outlier rows (`+`/`-`), pair infix and hyphen/dot water references (`P-act`/`P-ref`, `P.act`/`P.ref`, `SVS-ref.nii.gz`), warn when an unsuppressed water scan is loaded as a metabolite spectrum, and show specific loader errors for missing companion files or truncated TWIX files.
+  - **QSMbly (`qsmbly`)**: Order multi-echo magnitude and phase files by sidecar `EchoTime` when complete, check annotated echoes before running, let removing JSON sidecars clear wrong echo times without discarding manual order, and show validation and run errors in the status bar.
+  - **Easy MP2RAGE (`easy-mp2rage`)**: Read BIDS MP2RAGE sidecar fields (applying slice partial Fourier to scalar `NumberShots` and ignoring B1/SA2RAGE sidecars), note preset or assumed parameters, normalize `-0.5..0.5` and lightly overshooting resampled UNI inputs while refusing out-of-range UNI or millisecond timing parameters.
+  - **PhantomKit (`phantomkit`)**: Report template alignment quality (foreground Dice, correlation, and NMI), warn in the status bar, report, and exports when alignment is poor, and retry transient HTTP errors when downloading pinned phantom templates.
+  - **Pipeline Builder (`pipeline-builder`)**: Catch step cycles, self-references, and undeclared workflow inputs in step conditions before export while warning on unknown step parameters or unrecognized condition syntax.
+
+- 149b107: NODDI and tensor fitting now keep small variations in a diffusion shell together. Head motion correction rotates FSL directions independently of voxel size and keeps them at unit length.
+
+  Easy MP2RAGE now recognizes floating-point UNI scans in the native tool and rejects unclear intensity ranges or invalid acquisition times before writing T1 maps.
+
+  Greedy warns when it uses the qform instead of a conflicting sform. The native Disconnectome mask reader accepts more NIfTI types and both byte orders, ignores non-finite background and thresholds probability maps above 0.5.
+
+- Updated dependencies [4308431]
+- Updated dependencies [1edb503]
+- Updated dependencies [3b74b63]
+- Updated dependencies [79cad65]
+- Updated dependencies [813b07e]
+- Updated dependencies [4980af0]
+- Updated dependencies [2a773a7]
+- Updated dependencies [7889509]
+- Updated dependencies [7889509]
+- Updated dependencies [a72c04c]
+- Updated dependencies [d37c324]
+- Updated dependencies [143efd0]
+- Updated dependencies [3771a99]
+- Updated dependencies [7889509]
+- Updated dependencies [e5bb8a1]
+- Updated dependencies [57d7cd4]
+- Updated dependencies [20602fb]
+- Updated dependencies [6aa9c25]
+- Updated dependencies [c35b57d]
+- Updated dependencies [7bb26bb]
+- Updated dependencies [85025fb]
+- Updated dependencies [b1a3f1f]
+- Updated dependencies [781ac80]
+- Updated dependencies [1ba1091]
+- Updated dependencies [0f1fb3e]
+- Updated dependencies [781ac80]
+- Updated dependencies [db5a0bc]
+- Updated dependencies [7ab0d1f]
+- Updated dependencies [866b000]
+- Updated dependencies [462553f]
+- Updated dependencies [c1ece03]
+- Updated dependencies [711a8f8]
+- Updated dependencies [360d6a6]
+- Updated dependencies [915a7cf]
+- Updated dependencies [3f35cec]
+- Updated dependencies [cf29a26]
+- Updated dependencies [ec1f1fb]
+- Updated dependencies [7e6a226]
+- Updated dependencies [2561cf8]
+- Updated dependencies [12a05b1]
+- Updated dependencies [26af0f2]
+- Updated dependencies [3f5657b]
+- Updated dependencies [6c35f9c]
+- Updated dependencies [4b8670f]
+- Updated dependencies [83597e6]
+- Updated dependencies [0252eb4]
+- Updated dependencies [f65d3fe]
+- Updated dependencies [2911aaa]
+- Updated dependencies [340dd99]
+- Updated dependencies [c3f08e0]
+- Updated dependencies [33d2ee0]
+  - @neurodesk/webapp-components@0.30.0
+
 ## 0.9.20261219
 
 ### Minor Changes

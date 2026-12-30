@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/dsc-mri",
-  "version": "0.2.20261225",
+  "version": "0.2.20261230",
   "private": true,
   "description": "Quantitative DSC-MRI brain perfusion analysis: Boxerman-Schmainda-Weisskoff leakage correction and oSVD/cSVD/sSVD deconvolution",
   "license": "MIT",

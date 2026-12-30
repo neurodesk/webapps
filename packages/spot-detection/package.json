@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/spot-detection",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "smFISH 2D and 3D spot detection (Big-FISH LoG detector, automatic elbow threshold, Gaussian sub-pixel fit, per-cell counts) and portable command line",
   "type": "module",
   "license": "BSD-3-Clause",

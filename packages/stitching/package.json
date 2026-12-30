@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/stitching",
-  "version": "0.2.20261124",
+  "version": "0.3.20261230",
   "description": "Microscopy tile grid phase-correlation stitching, global optimisation and linear-blending fusion core and portable command line",
   "type": "module",
   "license": "MIT",

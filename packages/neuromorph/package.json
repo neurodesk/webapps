@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/neuromorph",
-  "version": "0.1.20261124",
+  "version": "0.2.20261230",
   "description": "SWC neuron morphology validation, repair, morphometrics and Sholl analysis core and portable command line",
   "type": "module",
   "license": "Apache-2.0",

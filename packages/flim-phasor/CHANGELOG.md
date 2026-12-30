@@ -1,5 +1,7 @@
 # @neurodesk/flim-phasor
 
+## 0.2.20261230
+
 ## 0.2.20261224
 
 ### Minor Changes

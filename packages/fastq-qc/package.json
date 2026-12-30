@@ -1,6 +1,6 @@
 {
   "name": "@neurodesk/fastq-qc",
-  "version": "0.1.20261216",
+  "version": "0.2.20261230",
   "description": "Streaming FASTQ and multi-member .fastq.gz quality, GC, duplication, and adapter QC portable command line",
   "type": "module",
   "license": "MIT",
