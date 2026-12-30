@@ -1,0 +1,14 @@
+Neurodesk RadTract Webapp
+Copyright (c) Neurodesk Contributors
+
+This application incorporates algorithms and ports from the following third-party projects:
+
+1. RadTract (https://github.com/MIC-DKFZ/radtract)
+   Copyright (c) German Cancer Research Center (DKFZ), Division of Medical Image Computing
+   Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+2. PyRadiomics 3.1.0 (https://github.com/AIM-Harvard/pyradiomics)
+   Copyright 2017 Harvard Medical School
+   Licensed under the BSD 3-Clause License (see LICENSE-pyradiomics).
+   Ported Marching Cubes triangulation table and mesh surface/volume geometry
+   (`src/engine/marching-cubes.js`, derived from `radiomics/src/cshape.c`).

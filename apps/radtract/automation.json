@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "app": "radtract",
+  "title": "RadTract",
+  "description": "Parcellate white-matter tracts into along-tract parcels and extract 105 IBSI/PyRadiomics 3D features across GLOBAL and parcel ROIs from diffusion MRI scalar maps.",
+  "defaultOperation": "analyze",
+  "operations": {
+    "analyze": {
+      "title": "Extract along-tract radiomics",
+      "description": "Parcellate a white-matter tract (streamlines or mask) and extract 105 IBSI radiomic features across GLOBAL and each parcel for one or more diffusion scalar maps.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti",
+            "dicom"
+          ],
+          "description": "One or more co-registered diffusion scalar map NIfTI volumes or DICOM series (e.g., FA, MD, RD, AD).",
+          "minimum": 1
+        },
+        "tract": {
+          "source": "files",
+          "type": "neuro:dataset",
+          "formats": [
+            "trk",
+            "tck",
+            "nifti"
+          ],
+          "description": "White-matter tractogram (.trk, .trk.gz, .tck) or tract mask NIfTI.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "start": {
+          "source": "files",
+          "type": "neuro:mask",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional binary start-region mask NIfTI defining parcel P1 orientation.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "envelope": {
+          "source": "files",
+          "type": "neuro:mask",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional binary tract envelope mask NIfTI on the scalar map grid.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "parcellationType": {
+          "type": "string",
+          "enum": [
+            "hyperplane",
+            "centerline",
+            "geodesic",
+            "existing"
+          ],
+          "default": "hyperplane",
+          "description": "Parcellation method: hyperplane (SVM-RBF), centerline (nearest), geodesic (mask-only), or existing (multi-label NIfTI)."
+        },
+        "numParcels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "default": 0,
+          "description": "Number of along-tract parcels (0 estimates ~5 voxels per parcel automatically)."
+        },
+        "binWidth": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.02,
+          "description": "Fixed gray-level discretization bin width (0.02 for FA, 0.001 for diffusivity, 0 for auto)."
+        },
+        "closeEnvelope": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply 3D morphological closing to fill holes in the tract envelope."
+        },
+        "dilateEnvelope": {
+          "type": "boolean",
+          "default": false,
+          "description": "Apply 3D binary dilation to expand the tract envelope."
+        },
+        "postprocess": {
+          "type": "boolean",
+          "default": false,
+          "description": "Apply 26-neighbor majority-vote smoothing to parcel labels."
+        }
+      },
+      "artifacts": {
+        "parcellation": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "features_csv": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "features_wide_csv": {
+          "type": "file:csv",
+          "mediaType": "text/csv",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "report_json": {
+          "type": "file:json",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}

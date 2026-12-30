@@ -132,6 +132,10 @@ canonical source commit and declared licence for each app are recorded in
   the app as `THIRD_PARTY_NOTICES.txt`. The Allen CCFv3 atlas it downloads, which both offline asset inventories
   bundle, is for research and noncommercial use only under the Allen Institute terms of use; commercial
   redistribution of an offline bundle containing it needs the Allen Institute's written permission
+- `apps/radtract`: Apache-2.0 AND BSD-3-Clause: ported from MIC-DKFZ/radtract 0.2.4 (Apache-2.0,
+  `apps/radtract/LICENSE`), with PyRadiomics 3.1.0 Marching Cubes triangulation and mesh geometry
+  (`src/engine/marching-cubes.js`, derived from `radiomics/src/cshape.c`, BSD-3-Clause,
+  `apps/radtract/LICENSE-pyradiomics`); attribution in `apps/radtract/NOTICE`. The build ships all three files at the app's root
 - `apps/microsam`: MIT (`apps/microsam/LICENSE`); it ports micro-sam 1.8.14 (MIT) and Pillow 13.0.0's bilinear
   resampling (MIT-CMU) and downloads micro-sam's `vit_t_lm` model (CC BY 4.0, from Apache-2.0 MobileSAM and
   Segment Anything); attribution in `apps/microsam/NOTICE`, the Apache-2.0 text for the traced MobileSAM and
@@ -255,6 +259,7 @@ Complete inventory of every application in `registry/apps.yml` and every workspa
 | `apps/openads` | `JHU-Non-Profit-Research` | `apps/openads/LICENSE`, `apps/openads/NOTICE` |
 | `apps/petpvc` | `Apache-2.0` | `packages/petpvc/LICENSE`, `packages/petpvc/NOTICE` |
 | `apps/phantomkit` | `Apache-2.0 AND BSD-3-Clause AND MPL-2.0` | `apps/phantomkit/LICENSE`, `apps/phantomkit/NOTICE` |
+| `apps/radtract` | `Apache-2.0 AND BSD-3-Clause` | `apps/radtract/LICENSE`, `apps/radtract/LICENSE-pyradiomics`, `apps/radtract/NOTICE` |
 | `apps/samsrf` | `BSD-3-Clause` | `packages/samsrf/LICENSE`, `packages/samsrf/NOTICE` |
 | `apps/sdc` | `GPL-3.0-or-later` | `packages/sdc/LICENSE`, `packages/sdc/NOTICE` |
 | `apps/simcortex` | `Apache-2.0` | `apps/simcortex/LICENSE` |

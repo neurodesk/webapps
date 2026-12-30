@@ -8207,3 +8207,35 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  radtract:
+    packages:
+      - { name: dcm2niix, url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: Radiomic tractometry
+        title: RadTract
+        reference: "Neher P, Hirjak D, Maier-Hein K. Radiomic tractometry reveals tract-specific imaging biomarkers in white matter. Nature Communications. 2024;15:303."
+        doi: 10.1038/s41467-023-44591-3
+        code: https://github.com/MIC-DKFZ/radtract
+      - group: Radiomic tractometry
+        title: QuickBundles
+        reference: "Garyfallidis E, Brett M, Correia MM, Williams GB, Nimmo-Smith I. QuickBundles, a method for tractography simplification. Frontiers in Neuroscience. 2012;6:175."
+        doi: 10.3389/fnins.2012.00175
+      - group: Radiomics standardization
+        title: IBSI Radiomics
+        reference: "Zwanenburg A, Vallières M, Abdalah MA, et al. The Image Biomarker Standardization Initiative: Standardized Quantitative Radiomics for High-Throughput Image-based Phenotyping. Radiology. 2020;295(2):328–338."
+        doi: 10.1148/radiol.2020191145
+      - group: Radiomics standardization
+        title: PyRadiomics
+        reference: "van Griethuysen JJM, Fedorov A, Parmar C, et al. Computational Radiomics System to Decode the Radiographic Phenotype. Cancer Research. 2017;77(21):e104–e107."
+        doi: 10.1158/0008-5472.CAN-17-0339
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

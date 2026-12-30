@@ -163,5 +163,6 @@
   "omop-sketch": "OmopSketch Readiness runs through the browser OMOP workspace and its automation contract",
   "omop-synthetic-gen": "Synthetic OMOP Generator runs through the browser OMOP workspace and its automation contract",
   "videpe": "VIDEPE runs through the browser EEG/neuroimaging viewer workspace and its automation contract",
-  "rshrf": "rsHRF ships as the official Neurodesk rshrf 1.8.0 container (supporting BIDS derivative batch runs and Python/CLI execution): the Standalone dialog lists it, and the browser engine is validated quantitatively against the container on real resting-state 4D BOLD fMRI and ROI time-series"
+  "rshrf": "rsHRF ships as the official Neurodesk rshrf 1.8.0 container (supporting BIDS derivative batch runs and Python/CLI execution): the Standalone dialog lists it, and the browser engine is validated quantitatively against the container on real resting-state 4D BOLD fMRI and ROI time-series",
+  "radtract": "RadTract runs through the browser imaging workspace and its automation contract"
 }
