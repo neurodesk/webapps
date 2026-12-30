@@ -401,7 +401,7 @@ async function sharedChunks(siteDist, registry) {
     for (const name of names.filter(name => SHARED_CHUNK.test(name))) {
       const path = join(assets, name);
       const source = await readFile(path, 'utf8');
-      if (/\b(?:import\.meta|importScripts)\b|\bimport\s*(?:[({'\"*])|\bfrom\s*['"]/.test(source)) continue;
+      if (/\b(?:import\.meta|importScripts)\b|\bimport\s*(?:[({'"*])|\bfrom\s*['"]/.test(source)) continue;
       const hash = createHash('sha256').update(source).digest('hex');
       const group = groups.get(hash) ?? [];
       group.push({ app, name });
