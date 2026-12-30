@@ -11714,6 +11714,20 @@
       "contentType": "application/octet-stream",
       "kind": "example",
       "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/GeneralElectricSignaPETMR-Aarhus.zip": {
+      "sha256": "7e4aadb6ff180ef6a873c30e1fe7b9e3c2ab0fe624985ba59a817fb448f98ebf",
+      "bytes": 2228959,
+      "contentType": "application/zip",
+      "kind": "example",
+      "dependencies": []
+    },
+    "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/ECAT7_multiframe.v.gz": {
+      "sha256": "1328bfe38140e9abbc017fe5fd45c154a9865b1da7a061be608e481b8090c8ae",
+      "bytes": 18041637,
+      "contentType": "application/gzip",
+      "kind": "example",
+      "dependencies": []
     }
   },
   "apps": {
@@ -14668,6 +14682,10 @@
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/LICENSE",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/6f80d6d7790bc000afe0b6e59d165cd7d8b60730/examples-wave2/me-ica/motor-3echo-compact/NOTICE.txt",
       "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/b97f8e10ff81a7cca7963a71422740d016059f77/me-ica/motor-3echo-moco/example/sub-01_task-motor_echo-2_bold.nii.gz"
+    ],
+    "pypet2bids": [
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/GeneralElectricSignaPETMR-Aarhus.zip",
+      "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/aaf25e8b8eb2bc72b17506fd8925a76272a0c949/pypet2bids/examples/ECAT7_multiframe.v.gz"
     ]
   }
 }

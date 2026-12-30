@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 2,
+  "app": "pypet2bids",
+  "title": "PyPET2BIDS",
+  "description": "Convert PET DICOM series or Siemens ECAT 7 volumes and optional blood radioactivity tables to PET-BIDS NIfTI, JSON sidecars, and BIDS ZIP bundles.",
+  "defaultOperation": "convert-pet-bids",
+  "operations": {
+    "convert-pet-bids": {
+      "title": "Convert to PET-BIDS",
+      "description": "Convert PET DICOM or ECAT 7 inputs to PET-BIDS NIfTI-1, validated BIDS JSON sidecar, and BIDS dataset ZIP archive.",
+      "mode": "batch",
+      "inputs": {
+        "image": {
+          "source": "files",
+          "type": "neuro:dicom-series",
+          "formats": ["dicom", "zip", "ecat"],
+          "description": "PET DICOM files, ZIP archive, or Siemens ECAT 7 (.v / .v.gz) volume.",
+          "minimum": 1
+        },
+        "blood": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": ["tsv", "csv", "bld", "json"],
+          "description": "Optional PMOD .bld or BIDS _blood.tsv/.json radioactivity files.",
+          "minimum": 0
+        }
+      },
+      "parameters": {
+        "subject": {
+          "type": "string",
+          "description": "Alphanumeric BIDS subject label without sub-.",
+          "default": "01"
+        },
+        "session": {
+          "type": "string",
+          "description": "Optional alphanumeric BIDS session label without ses-.",
+          "default": ""
+        },
+        "tracer": {
+          "type": "string",
+          "description": "Optional BIDS tracer entity label without trc- (auto-inferred when empty).",
+          "default": ""
+        },
+        "run": {
+          "type": "string",
+          "description": "Optional BIDS run entity label without run-.",
+          "default": ""
+        },
+        "datasetName": {
+          "type": "string",
+          "description": "Dataset name written to dataset_description.json.",
+          "default": "PET BIDS dataset"
+        },
+        "omitIdentifiers": {
+          "type": "boolean",
+          "description": "Remove institution, station, serial, free-text, NIfTI text, and date fields from the exported files.",
+          "default": false
+        },
+        "metadataJson": {
+          "type": "string",
+          "description": "Optional JSON object string with PET-BIDS sidecar field overrides.",
+          "default": ""
+        },
+        "seriesUid": {
+          "type": "string",
+          "description": "SeriesInstanceUID (or series key) to select when multiple PET DICOM series are supplied."
+        },
+        "bloodRecording": {
+          "type": "string",
+          "enum": ["manual", "automatic"],
+          "description": "Blood sampling mode when blood files are supplied.",
+          "default": "manual"
+        },
+        "bloodMetaboliteMethod": {
+          "type": "string",
+          "description": "Optional MetaboliteMethod for blood JSON sidecar (e.g. HPLC).",
+          "default": ""
+        },
+        "bloodDispersionCorrected": {
+          "type": "boolean",
+          "description": "Optional override for DispersionCorrected in blood JSON sidecar (preserves imported blood JSON when omitted)."
+        },
+        "bloodMetaboliteRecovery": {
+          "type": "boolean",
+          "description": "Optional override for MetaboliteRecoveryCorrectionApplied in blood JSON sidecar (preserves imported blood JSON when omitted)."
+        }
+      },
+      "artifacts": {
+        "nifti": {
+          "type": "neuro:volume",
+          "mediaType": "application/gzip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "sidecar": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bids": {
+          "type": "neuro:archive",
+          "mediaType": "application/zip",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "bloodTsv": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bloodJson": {
+          "type": "neuro:metadata",
+          "mediaType": "application/json",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "engines": ["browser"]
+    }
+  }
+}

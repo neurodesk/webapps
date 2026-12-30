@@ -166,6 +166,7 @@ const REQUIRED_METHODS = {
   'table-profile': ['10.1007/s00778-015-0389-y', '10.1080/00031305.1996.10473566'],
   hmc: ['10.58530/2025/3252', '10.1016/j.neuroimage.2015.07.067', '10.1016/j.neuroimage.2010.09.025', 'arxiv.org/abs/2506.11860', '10.21105/joss.05098', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
   dcm2niix: ['10.1016/j.jneumeth.2016.03.001', '10.1038/sdata.2016.44', '10.1038/s41597-021-01064-w', '10.7937/TCIA.9YTJ-5Q73'],
+  pypet2bids: ['10.21105/joss.06067', '10.1038/s41597-022-01164-1', '10.1038/sdata.2016.44', '10.1016/j.jneumeth.2016.03.001', '10.70883/igqp1334', 'github.com/niivue/niivue'],
   'brain-extraction': ['10.1002/hbm.10062', 'arxiv.org/abs/2506.11860', '10.1016/j.neuroimage.2022.119474', 'github.com/niivue/niivue'],
   dwi2trx: ['10.1016/S0006-3495(94)80775-1', 'github.com/dipy/GPUStreamlines', 'PMC5381389', 'brainder.org/2025/05/05/15656/'],
   sdc: ['arxiv.org/abs/2403.10706', '10.1088/0031-9155/57/18/5715', '10.1016/S1053-8119(03)00336-7', '10.1109/79.799930', '10.5281/zenodo.3758524', '10.3389/fninf.2017.00017', '10.1371/journal.pone.0152472', '10.1016/j.mri.2019.05.008', '10.1371/journal.pone.0236418', '10.1016/j.media.2007.06.004', '10.1016/j.jalz.2016.06.205', 'sites.google.com/view/greedyreg/cite', '10.1109/TMI.2010.2046908', '10.1002/jmri.22003', 'arxiv.org/abs/2506.11860', '10.1016/j.jneumeth.2016.03.001', 'github.com/niivue/niivue'],
