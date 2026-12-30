@@ -4612,42 +4612,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "2bc851212da9f102cff062d4391d83195e7c2d459b79711c8b5fe7e15adfb739",
-          "bytes": 284498426,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "8fa6d32ec0e7baafe19241d6b4bb88e7381399690d64f03291c9798ea92600d8",
+          "bytes": 284527061,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf brainqcnet-0.1.20261124-linux-x64.tar.gz\n./brainqcnet-0.1.20261124-linux-x64/brainqcnet t1w.nii.gz results --method percentage --areas 3",
+          "command": "tar -xzf brainqcnet-0.2.20261230-linux-x64.tar.gz\n./brainqcnet-0.2.20261230-linux-x64/brainqcnet t1w.nii.gz results --method percentage --areas 3",
           "scanner": {
             "displayName": "BrainQCNet",
-            "descriptorSha256": "2c8ac719fe0e6b512f0afa3d4723ec28fb5bc58d37df95821634466b41e180af"
+            "descriptorSha256": "308fb095c53fbdbc57a57eb77168f32e5503de80267c4486bed10beba4a87ef3"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-macos-arm64.pkg",
-          "sha256": "9766da205c63daef71c045c79a227f5f9100d246aac893cf142ef23db8763b46",
-          "bytes": 286132239,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-macos-arm64.pkg",
+          "sha256": "cebb49691ff82391fe2dbd726e892f2e2b91654d43cc33ed19142c38b6670cc9",
+          "bytes": 286162435,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg brainqcnet-0.1.20261124-macos-arm64.pkg -target /\nbrainqcnet self-check\nbrainqcnet t1w.nii.gz results --method percentage --areas 3"
+          "command": "sudo installer -pkg brainqcnet-0.2.20261230-macos-arm64.pkg -target /\nbrainqcnet self-check\nbrainqcnet t1w.nii.gz results --method percentage --areas 3"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-windows-x64.zip",
-          "sha256": "ea611297d0f8325f6f79251026b5ca6bd5888d7190fc1d2dd2c99148971a2412",
-          "bytes": 286862909,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.1.20261124/brainqcnet-0.1.20261124-windows-x64.zip.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-windows-x64.zip",
+          "sha256": "1ab99dc2cbd5fcd3cd355c0fc2440ebeb7b6f4486e377935abe366f9d6802b38",
+          "bytes": 286889386,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/brainqcnet-v0.2.20261230/brainqcnet-0.2.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\brainqcnet-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\brainqcnet-0.1.20261124-windows-x64\\brainqcnet.exe t1w.nii.gz results --method percentage --areas 3",
+          "command": "Expand-Archive -Path .\\brainqcnet-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\brainqcnet-0.2.20261230-windows-x64\\brainqcnet.exe t1w.nii.gz results --method percentage --areas 3",
           "scanner": {
             "displayName": "BrainQCNet",
-            "descriptorSha256": "2bf2995a131d282f1b0ce5556e9ee09ed8a0c248ea1ad6b9d67a3f94ce16a71c"
+            "descriptorSha256": "13f64f7f258012c41623b6daa836d14e37f3f559269cbd4428eccfdbd62fc099"
           }
         }
       ],
