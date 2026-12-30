@@ -14,6 +14,8 @@ export async function verifyPacsPanelStates(page, { origin, token, path = '/' })
   await expect(connection).toHaveAttribute('data-state', 'idle');
   await expect(status).not.toContainText(/Processing runs|GPU|tool|job/i);
   await expect(connection.getByRole('button', { name: 'Download and set up compute server' })).toBeHidden();
+  const pacsSetup = page.locator('#pacsSection').getByRole('button', { name: 'Set up PACS gateway', exact: true });
+  await expect(pacsSetup).toBeVisible();
 
   await connection.locator('input[type="text"]').fill(origin);
   await connection.locator('input[type="password"]').fill('wrong-code');
@@ -28,6 +30,7 @@ export async function verifyPacsPanelStates(page, { origin, token, path = '/' })
   await expect(status.locator('.nd-message')).toHaveClass(/nd-message success/);
   await expect(status).toHaveText(`Connected to ${new URL(origin).host}`);
   await expect(status).not.toContainText(/Simulated|placeholder|GPU|nesvor|tool/i);
+  await expect(pacsSetup).toBeVisible();
 
   await page.reload();
   await page.locator('#pacsSection > summary').click();

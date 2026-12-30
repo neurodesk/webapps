@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { catalogApps, loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
-import { COMPUTE_SHELL_COMPONENTS, DIALOG_FORBIDDEN, loadStandalone, stageStandaloneAssets, validateComputeServer, validateStandalone } from '../scripts/lib/standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, DIALOG_FORBIDDEN, loadStandalone, stageStandaloneAssets, validateComputeServer, validatePacsGateway, validateStandalone } from '../scripts/lib/standalone.mjs';
 import { catalogWorkflowApps, ciWorkflowApps, modelWorkflowApps } from '../scripts/desktop/ci-apps.mjs';
 import { cpuWorkflowApps, hardwareWorkflowApps } from '../scripts/desktop/workflow-apps.mjs';
 import { prepareWorkflow, workflowApps } from '../scripts/desktop/workflows.mjs';
@@ -855,16 +855,133 @@ test('deployed standalone smoke expects the same compute-server heading that ope
   dom.window.close();
 });
 
-test('stageStandaloneAssets copies compute shell modules only when remoteCompute is enabled', async t => {
+test('stageStandaloneAssets copies compute shell modules only when remoteCompute or appId needs them', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'standalone-stage-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const plain = join(dir, 'plain');
   const remote = join(dir, 'remote');
+  const pacsApp = join(dir, 'pacs');
+  const plainApp = join(dir, 'plain-app');
   await stageStandaloneAssets(plain, { remoteCompute: false });
   await stageStandaloneAssets(remote, { remoteCompute: true });
+  await stageStandaloneAssets(pacsApp, { appId: 'brain-extraction' });
+  await stageStandaloneAssets(plainApp, { appId: 'niimath' });
   for (const module of COMPUTE_SHELL_COMPONENTS) {
     assert.equal(existsSync(join(plain, 'shell-adapters/components', module)), false, `${module} must be omitted for non-compute apps`);
     assert.equal(existsSync(join(remote, 'shell-adapters/components', module)), true, `${module} must be staged for remote_compute apps`);
+    assert.equal(existsSync(join(pacsApp, 'shell-adapters/components', module)), true, `${module} must be staged for PACS gateway apps`);
+    assert.equal(existsSync(join(plainApp, 'shell-adapters/components', module)), false, `${module} must be omitted for browser-only apps without PACS`);
+  }
+});
+
+test('validatePacsGateway checks metadata, outputFamilies and release downloads without requiring remote_compute', async () => {
+  const registry = await loadAppsRegistry();
+  const catalog = await loadStandalone(registry);
+  for (const id of ['brain-extraction', 'easy-mp2rage']) {
+    const regEntry = registry.apps.find(app => app.id === id);
+    assert.equal(Boolean(regEntry.remote_compute), false, `${id} must remain browser-only in apps.yml`);
+    assert.equal(catalog.apps[id].computeServer, undefined, `${id} must not set computeServer`);
+    assert.ok(catalog.apps[id].pacsGateway, `${id} must declare pacsGateway`);
+    assert.equal(catalog.apps[id].pacsGateway.download.url, catalog.apps.nesvor.computeServer.download.url, `${id} shares the published neurodesk-compute archive`);
+  }
+  const base = {
+    name: 'neurodesk-compute',
+    documentation: 'https://github.com/neurodesk/webapps/tree/main/exes/compute-server',
+    outputFamilies: ['derivedMR'],
+  };
+  assert.doesNotThrow(() => validatePacsGateway(base, 'demo'));
+  assert.throws(() => validatePacsGateway({ ...base, name: 'other' }, 'demo'), /invalid PACS gateway metadata/);
+  assert.throws(() => validatePacsGateway({ ...base, documentation: 'https://example.org/docs' }, 'demo'), /invalid PACS gateway metadata/);
+  assert.throws(() => validatePacsGateway({ ...base, bundled: true }, 'demo'), /cannot set bundled/);
+  assert.throws(() => validatePacsGateway({ ...base, outputFamilies: [] }, 'demo'), /outputFamilies/);
+  assert.throws(() => validatePacsGateway({ ...base, outputFamilies: ['seg', 'seg'] }, 'demo'), /outputFamilies/);
+  assert.throws(() => validatePacsGateway({ ...base, outputFamilies: ['unknown'] }, 'demo'), /outputFamilies/);
+  assert.throws(() => validatePacsGateway({
+    ...base,
+    download: { filename: 'bad.zip', bytes: 10, sha256: 'a'.repeat(64), url: 'https://github.com/neurodesk/webapps/releases/download/x/bad.zip' },
+  }, 'demo'), /requires a safe filename/);
+  assert.throws(() => validatePacsGateway({
+    ...base,
+    download: { filename: 'ok.tar.gz', bytes: 10, sha256: 'a'.repeat(64), url: 'https://example.org/ok.tar.gz' },
+  }, 'demo'), /verified release catalog/);
+  const broken = structuredClone(catalog);
+  broken.apps['easy-mp2rage'].pacsGateway.outputFamilies = ['invalid'];
+  assert.throws(() => validateStandalone(broken, registry), /easy-mp2rage: PACS gateway outputFamilies/);
+});
+
+test('PACS gateway setup dialogs explain read-only setup, grant lifecycle, app-specific store return and limits', async () => {
+  const registry = await loadAppsRegistry();
+  const catalog = await loadStandalone(registry);
+  for (const [id, title, expectedStore] of [
+    ['easy-mp2rage', 'Easy MP2RAGE T1 Map', { family: 'derivedMR', sop: '1.2.840.10008.5.1.4.1.1.4', button: 'Review & send to PACS' }],
+    ['brain-extraction', 'Brain extraction', { family: 'seg,sr', sop: '1.2.840.10008.5.1.4.1.1.66.4', button: 'Review & send SEG to PACS' }],
+  ]) {
+    const app = catalog.apps[id];
+    const dom = new JSDOM('<html><body></body></html>', { url: `https://preview.example/${id}/` });
+    assert.throws(() => openStandalone({ title, app }, dom.window.document), /Compute server renderer is required/);
+    const dialog = openStandalone({ title, app, scanners: catalog.scanners, renderComputeServer }, dom.window.document);
+    assert.doesNotMatch(dialog.root.textContent, DIALOG_FORBIDDEN, id);
+    const headings = [...dialog.root.querySelectorAll('section > h3')].map(node => node.textContent);
+    assert.equal(headings[0], 'PACS archive', id);
+    const section = dialog.root.querySelector('#standalone-pacs').parentElement;
+    const text = section.textContent;
+    // Says once that the PACS gateway is part of the Neurodesk compute server, then uses one name.
+    assert.equal(text.match(/compute server/gi)?.length, 1, `${id}: should mention compute server only once`);
+    assert.match(text, /Linux x86-64.*DICOMweb.*QIDO-RS.*WADO-RS.*STOW-RS/s, id);
+    assert.match(text, /No GPU, Docker, or container image is needed/, id);
+    assert.match(text, /PACS administrator.*test data, not patient data/s, id);
+    assert.equal(section.querySelector('a[download]').href, app.pacsGateway.download.url, id);
+    assert.ok(section.querySelector('#pacs-extract').textContent.startsWith(`curl -fLO '${app.pacsGateway.download.url}'\ntar -xzf `), id);
+    // Read-only pacs.json example parses cleanly and omits store.
+    const configCmd = section.querySelector('#pacs-config').textContent;
+    assert.match(configCmd, /chmod 600 pacs\.json/, id);
+    const jsonMatch = /cat > pacs\.json <<'EOF'\n([\s\S]+?)\nEOF/.exec(configCmd);
+    assert.ok(jsonMatch, `${id}: copyable pacs.json heredoc`);
+    const parsedConfig = JSON.parse(jsonMatch[1]);
+    assert.deepEqual(parsedConfig.nodes[0].operations, ['search', 'retrieve'], id);
+    assert.equal(parsedConfig.cleanup.allowProtectedDeliveryRecords, false, id);
+    assert.equal(parsedConfig.nodes[0].adapter.stowUrl, '', id);
+    // Start, certificate choice, origin allowlist, hidden pairing code on redirect, fingerprint and browser permissions.
+    assert.equal(section.querySelector('#pacs-start').textContent, "./start.sh --runner simulate --data-dir ./pacs-data --pacs-config ./pacs.json --allow-origin 'https://preview.example'", id);
+    assert.match(section.querySelector('#pacs-tls').textContent, /--tls-cert \/path\/to\/cert\.pem --tls-key \/path\/to\/key\.pem$/, id);
+    assert.match(text, /output is redirected.*pairing code is hidden/s, id);
+    assert.equal(section.querySelector('#pacs-fingerprint').textContent, 'openssl x509 -noout -fingerprint -sha256 -in ./pacs-data/cert.pem', id);
+    assert.match(text, /If you blocked local network access.*Local network.*Firefox/s, id);
+    // Owner ID lookup, multiple-pairing disambiguation, read-only grant, refresh, and lifecycle.
+    assert.equal(section.querySelector('#pacs-owner').textContent, 'cat ./pacs-data/owners.json', id);
+    assert.match(text, /sessions\.json.*client_id.*last_used/s, id);
+    const grantCmd = section.querySelector('#pacs-grant').textContent;
+    assert.match(grantCmd, /--operations search,retrieve/, id);
+    assert.doesNotMatch(grantCmd, /\bstore\b/, `${id}: default grant must be read-only`);
+    assert.match(text, /Refresh permissions/, id);
+    assert.match(text, /Closing the tab or selecting Disconnect ends the pairing; pairing again creates a new owner ID and requires a new pacs grant\./, id);
+    // Collapsed optional sections: send back, DIMSE + DICOM limits, troubleshooting.
+    const disclosures = [...section.querySelectorAll('details')];
+    assert.ok(disclosures.every(d => !d.open), `${id}: optional disclosures start collapsed`);
+    const storeDisclosure = disclosures.find(d => /send .* back to PACS/i.test(d.querySelector('summary').textContent));
+    assert.ok(storeDisclosure, `${id}: collapsed send-back section`);
+    assert.match(storeDisclosure.textContent, /Qualify the destination archive and clinical viewer/, id);
+    assert.ok(storeDisclosure.querySelector('a[href*="pacs-destination-qualification.md"]'), id);
+    assert.match(storeDisclosure.querySelector('#pacs-store-config').textContent, new RegExp(expectedStore.sop.replaceAll('.', '\\.')), id);
+    assert.match(storeDisclosure.querySelector('#pacs-store-grant').textContent, new RegExp(`--output-families ${expectedStore.family}`), id);
+    assert.match(storeDisclosure.textContent, new RegExp(expectedStore.button), id);
+    const dimseDisclosure = disclosures.find(d => /DIMSE/.test(d.querySelector('summary').textContent));
+    assert.ok(dimseDisclosure, `${id}: collapsed DIMSE & limits section`);
+    assert.match(dimseDisclosure.textContent, /dedicated, disposable Orthanc receiver.*Never point the orthanc adapter at an archive/s, id);
+    assert.match(dimseDisclosure.textContent, /classic single-frame MR.*uncompressed little-endian.*Enhanced multiframe/s, id);
+    const troubleDisclosure = disclosures.find(d => /If search finds nothing or access is refused/.test(d.querySelector('summary').textContent));
+    assert.ok(troubleDisclosure, `${id}: troubleshooting disclosure`);
+    dom.window.close();
+
+    // Installed desktop variant omits self-signed cert steps and documents NEURODESK_COMPUTE_ORIGINS.
+    const desktopDom = new JSDOM('<html><body></body></html>', { url: `http://127.0.0.1:41234/${id}/` });
+    const desktopDialog = openStandalone({ title, app, installed: true, renderComputeServer }, desktopDom.window.document);
+    const desktopSection = desktopDialog.root.querySelector('#standalone-pacs').parentElement;
+    assert.equal(desktopSection.querySelector('#pacs-start'), null, id);
+    assert.equal(desktopSection.querySelector('#pacs-fingerprint'), null, id);
+    assert.match(desktopSection.querySelector('#pacs-origins').textContent, /^export NEURODESK_COMPUTE_ORIGINS=https:/, id);
+    assert.match(desktopSection.querySelector('#pacs-origins-windows').textContent, /^\$env:NEURODESK_COMPUTE_ORIGINS = 'https:/, id);
+    desktopDom.window.close();
   }
 });
 

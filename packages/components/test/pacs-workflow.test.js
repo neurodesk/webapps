@@ -3095,3 +3095,104 @@ test('Stage 4 Round 1 regressions: Type 1 dates, custom match volumes, >16-char 
   assert.equal(refusePanel.activeRetrieval?.retrievalId, 'ret-kept-1', 'refused load must preserve activeRetrieval');
   assert.equal(discardCount, 0, 'refused onRetrieved must NOT invoke onDiscarded');
 });
+
+test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is granted and references it in HTTPS errors', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://webapps.neurodesk.org/brain-extraction/' });
+  const { window } = dom;
+  const { document } = window;
+  let opened = 0;
+  let focused = null;
+  const standaloneTrigger = document.createElement('button');
+  standaloneTrigger.dataset.neurodeskShellControl = 'standalone';
+  standaloneTrigger.addEventListener('click', () => {
+    opened += 1;
+    focused = document.activeElement;
+  });
+  document.body.append(standaloneTrigger);
+
+  let mode = 'offline';
+  const createClient = options => ({
+    baseUrl: options.baseUrl,
+    token: options.token || '',
+    async pair(code) {
+      if (mode === 'offline') throw new TypeError('Failed to fetch');
+      this.token = `tok-${code || 'ok'}`;
+      return { token: this.token, clientId: 'owner-1' };
+    },
+    async disconnect() {},
+    async info() {
+      if (mode === 'offline') throw new TypeError('Failed to fetch');
+      if (mode === 'single') return { service: 'neurodesk-compute', ownership: 'single', tools: [] };
+      if (mode === 'ungranted') return { service: 'neurodesk-compute', ownership: 'pairing', tools: [] };
+      return {
+        service: 'neurodesk-compute',
+        ownership: 'pairing',
+        tools: [],
+        dicom: {
+          version: 1,
+          nodes: [{ id: 'lab', profileRevision: 'r1', operations: ['search', 'retrieve'], outputFamilies: [], verification: [] }],
+        },
+      };
+    },
+  });
+
+  const panel = createPacsPanel({
+    id: 'setupBtnPanel',
+    storageKey: 'test.pacs.setup',
+    createClient,
+  }, document);
+  document.body.append(panel);
+
+  const setupBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Set up PACS gateway');
+  assert.ok(setupBtn, 'PACS panel renders Set up PACS gateway button');
+  assert.equal(setupBtn.classList.contains('nd-btn-primary'), false);
+  assert.equal(setupBtn.hidden, false, 'visible before pairing');
+  assert.ok(panel.connection.message.textContent.length <= 90, panel.connection.message.textContent);
+
+  // Clicking opens the Standalone dialog and keeps focus on the trigger button.
+  panel.connection.addressInput.focus();
+  setupBtn.click();
+  assert.equal(opened, 1);
+  assert.equal(focused, setupBtn);
+
+  // HTTPS connection error points at the PACS setup label, not the compute-server label.
+  panel.connection.address = 'https://192.168.1.20:8765';
+  panel.connection.token = 'code';
+  await panel.connection.connect();
+  assert.match(panel.connection.message.textContent, /“Set up PACS gateway” shows how/);
+  assert.doesNotMatch(panel.connection.message.textContent, /Download and set up compute server/);
+  assert.equal(setupBtn.hidden, false);
+
+  // Paired in single-owner mode: button stays visible and message says pairing mode is needed.
+  mode = 'single';
+  await panel.connection.connect();
+  assert.equal(panel.archiveEnabled, false);
+  assert.equal(setupBtn.hidden, false, 'stays visible in single-owner mode');
+  const note = panel.querySelector(':scope > p.nd-message');
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /pairing mode/i);
+  assert.ok(note.textContent.length <= 90, note.textContent);
+
+  // Paired in pairing mode WITHOUT a grant yet: button MUST stay visible for the grant step.
+  await panel.connection.disconnect();
+  mode = 'ungranted';
+  panel.connection.token = 'code';
+  await panel.connection.connect();
+  assert.equal(panel.archiveEnabled, false);
+  assert.equal(setupBtn.hidden, false, 'stays visible after pairing before grant');
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /No archive permission yet.*Grant access/i);
+  assert.ok(note.textContent.length <= 90, note.textContent);
+
+  // After grant + Refresh permissions: archive is usable and setup button hides.
+  mode = 'granted';
+  await panel.refreshCapabilities();
+  assert.equal(panel.archiveEnabled, true);
+  assert.equal(setupBtn.hidden, true, 'hides once archive access is granted');
+  assert.equal(note.hidden, true);
+
+  // Disconnecting restores the setup button.
+  await panel.connection.disconnect();
+  assert.equal(setupBtn.hidden, false, 'visible again after disconnect');
+  window.close();
+});

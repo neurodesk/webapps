@@ -10,6 +10,8 @@ export interface ComputeConnectionConfig {
   autodetect?: boolean;
   /** False when this connection starts no jobs: hides the setup button and says nothing about tools, GPUs or saving results. */
   jobs?: boolean;
+  /** Label of an external setup button referenced in HTTPS certificate error guidance when `jobs` is false. */
+  setupSteps?: string;
   fetch?: typeof fetch;
   createClient?(options: ComputeClientOptions): ComputeClient;
   beforeDisconnect?(): boolean | Promise<boolean>;

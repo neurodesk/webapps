@@ -8,7 +8,7 @@ let nextId = 0;
 const SETUP = 'Download and set up compute server';
 const IDLE_MESSAGES = {
   jobs: 'Not connected. Processing runs on the compute server you name here.',
-  gateway: 'Not connected. Enter the address and pairing code of your server.',
+  gateway: 'Not connected. Start a PACS gateway, then enter its address and pairing code.',
 };
 const JOBS_HINT = 'Keep this tab open and save results: finished jobs are deleted after 1 hour by default. ';
 const JOBS_HELP = 'The server ties your jobs to this tab. If you close the tab or disconnect, you lose access to them, '
@@ -52,6 +52,7 @@ export function defineComputeConnection(view = globalThis.window) {
     #jobsHint;
     #setup;
     #jobs = true;
+    #setupSteps = '';
     #client = null;
     #info = null;
     #state = 'idle';
@@ -96,13 +97,14 @@ export function defineComputeConnection(view = globalThis.window) {
       if (this.#address) this.#sync();
     }
 
-    configure({ createClient, autodetect, fetch, tool, jobs, beforeDisconnect } = {}) {
+    configure({ createClient, autodetect, fetch, tool, jobs, setupSteps, beforeDisconnect } = {}) {
       if (tool !== undefined) this.setAttribute('tool', tool);
       if (createClient) this.#createClient = createClient;
       if (autodetect !== undefined) this.#autodetect = Boolean(autodetect);
       if (fetch) this.#fetch = fetch;
       const previousIdle = this.#idleMessage();
       if (jobs !== undefined) this.#jobs = Boolean(jobs);
+      if (setupSteps !== undefined) this.#setupSteps = typeof setupSteps === 'string' ? setupSteps : '';
       if (beforeDisconnect !== undefined) this.#beforeDisconnect = typeof beforeDisconnect === 'function' ? beforeDisconnect : null;
       if (this.#address) {
         if (jobs !== undefined && this.#state === 'idle' && this.#message.className === 'nd-message' && this.#message.textContent === previousIdle) {
@@ -265,7 +267,8 @@ export function defineComputeConnection(view = globalThis.window) {
         }
         const pageOrigin = this.ownerDocument.defaultView?.location?.origin || '';
         const isDesktopOffline = Boolean(this.ownerDocument.documentElement?.hasAttribute('data-neurodesk-offline'));
-        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline, setupSteps: this.#setup.hidden ? '' : SETUP }).message);
+        const setupSteps = this.#setup.hidden ? this.#setupSteps : SETUP;
+        this.#set('error', describeConnectionError(error, { pageOrigin, baseUrl, isDesktopOffline, setupSteps }).message);
         return null;
       }
     }

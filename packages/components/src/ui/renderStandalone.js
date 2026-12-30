@@ -103,7 +103,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     }
     root.append(row);
   };
-  if (app.computeServer) {
+  if (app.computeServer || app.pacsGateway) {
     if (typeof renderComputeServer !== 'function') {
       throw new Error(`Compute server renderer is required for ${title}`);
     }
@@ -262,7 +262,7 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     }
     for (const [index, download] of downloads.entries()) addDownload(root, download, `platform-${index}`);
   }
-  if (!downloads.length && !app.computeServer && !activeScanners.length && !installed) {
+  if (!downloads.length && !app.computeServer && !app.pacsGateway && !activeScanners.length && !installed) {
     content.append(element('p', 'Standalone downloads have not been published yet.'));
   }
   doc.getElementById('neurodeskStandaloneDialog')?.remove();

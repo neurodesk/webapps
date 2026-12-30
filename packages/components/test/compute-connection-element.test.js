@@ -425,7 +425,8 @@ test('a connection that starts no jobs says nothing about tools, jobs, simulated
   window.document.body.append(toggle);
   assert.match(toggle.message.textContent, /Processing runs/);
   toggle.configure({ jobs: false });
-  assert.equal(toggle.message.textContent, 'Not connected. Enter the address and pairing code of your server.');
+  assert.equal(toggle.message.textContent, 'Not connected. Start a PACS gateway, then enter its address and pairing code.');
+  assert.ok(toggle.message.textContent.length <= 90, 'gateway idle message stays within 90 characters');
   toggle.address = 'https://gateway.example:8765';
   toggle.token = 'code';
   await toggle.connect();
@@ -463,6 +464,12 @@ test('network failures are explained from the two origins', async () => {
   panel.address = 'https://192.168.1.20:8765';
   await panel.connect();
   assert.match(panel.message.textContent, /check and accept it first: “Download and set up compute server” shows how\. Clinical use/);
+  const gateway = createComputeConnection({ storageKey: 'c-pacs', autodetect: false, jobs: false, setupSteps: 'Set up PACS gateway', createClient: failing.createClient }, window.document);
+  window.document.body.append(gateway);
+  gateway.address = 'https://192.168.1.20:8765';
+  await gateway.connect();
+  assert.match(gateway.message.textContent, /check and accept it first: “Set up PACS gateway” shows how\. Clinical use/);
+  assert.doesNotMatch(gateway.message.textContent, /Download and set up compute server/);
 });
 
 test('a token in the page URL is discarded and removed from the address bar', async () => {

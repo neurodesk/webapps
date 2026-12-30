@@ -188,6 +188,12 @@ compute server needs the archive credentials.
    }
    ```
 
+   For a read-only test node, set `"operations": ["search", "retrieve"]`,
+   set `"allowProtectedDeliveryRecords": false`, omit `outputFamilies`,
+   `verification`, `acceptedSopClasses` and `acceptedTransferSyntaxes`, and keep
+   `"stowUrl": ""` (the configuration loader requires the `stowUrl` key even
+   when `store` is not enabled).
+
    For DIMSE, instead run a **dedicated, disposable Orthanc receiver**.
    The gateway purges unsolicited instances from it. Never point this adapter
    at an archive containing other data. Configure the remote archive as a
@@ -223,8 +229,15 @@ compute server needs the archive credentials.
    Both apps are separate from the compute server archive. Enter
    `http://127.0.0.1:18765` as the server address on the same machine.
    In a fresh test directory with one pairing, the sole
-   key in `lab-data/owners.json` identifies that owner. On a shared service,
-   verify the paired client identity with the user before issuing a grant.
+   key in `lab-data/owners.json` identifies that owner. When `owners.json`
+   lists several owners (it keeps disconnected owners sorted alphabetically
+   without timestamps), inspect `lab-data/sessions.json` to see only active
+   pairings in pairing order with each pairing's `client_id` (owner ID) and
+   `last_used` timestamp; never share its `token` field. Reloading the same
+   tab keeps the pairing and its grant, while closing the tab or disconnecting
+   ends the pairing so pairing again mints a new owner ID and needs a new
+   `pacs grant`. On a shared service, verify the paired client identity with
+   the user before issuing a grant.
 
 3. In a second terminal, grant that owner access to one test patient. Replace
    the owner, operator identity and synthetic patient ID as appropriate.
@@ -236,8 +249,11 @@ compute server needs the archive credentials.
    ```
 
 4. Click **Refresh permissions** in the PACS panel, search by the exact patient ID
-   and select a series. Easy-MP2RAGE can send derived MR. Brain Extraction
-   requires a separately qualified SEG/SR profile for those outputs.
+   and select a series. Easy-MP2RAGE can send derived MR (`"outputFamilies": ["derivedMR"]`,
+   SOP class `1.2.840.10008.5.1.4.1.1.4`). Brain Extraction requires a separately
+   qualified SEG/SR profile (`"outputFamilies": ["seg", "sr"]`, SOP classes
+   `1.2.840.10008.5.1.4.1.1.66.4` for SEG and `1.2.840.10008.5.1.4.1.1.88.33`
+   for Comprehensive SR or `1.2.840.10008.5.1.4.1.1.88.22` for Enhanced SR).
    The apps require classic single-frame MR with uncompressed little-endian
    pixels. For compressed source images, qualify a decoder at the archive or
    receiver and check that it actually returns uncompressed instances.

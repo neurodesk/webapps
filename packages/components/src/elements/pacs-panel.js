@@ -35,6 +35,7 @@ function defaultGuessSeriesRole(series, roleIds) {
  * explicitly reports `ownership: "pairing"` and non-empty `dicom.nodes`.
  */
 const TERMINAL_DELIVERY_STATES = new Set(['accepted', 'partial', 'failed', 'cancelled', 'unknown']);
+const PACS_SETUP = 'Set up PACS gateway';
 
 function isAmbiguousTransportError(err) {
   return err?.status == null || err.status >= 500;
@@ -47,6 +48,7 @@ export function definePacsPanel(view = globalThis.window) {
     #connection;
     #capabilityNote;
     #refreshPermsBtn;
+    #setupBtn;
     #workspace;
     #nodeSelect;
     #patientIdInput;
@@ -1708,14 +1710,21 @@ export function definePacsPanel(view = globalThis.window) {
       this.#workspace.hidden = !enabled;
       this.#refreshPermsBtn.hidden = !connected;
       this.#refreshPermsBtn.disabled = this.disabled || this.#busy;
+      this.#setupBtn.hidden = enabled;
+      this.#setupBtn.disabled = this.disabled;
       if (!connected) {
         this.#capabilityNote.hidden = true;
+        delete this.#capabilityNote.dataset.kind;
       } else if (!enabled) {
         this.#capabilityNote.hidden = false;
+        this.#capabilityNote.dataset.kind = 'disabled';
         this.#capabilityNote.className = 'nd-message info';
-        this.#capabilityNote.textContent = 'Archive access disabled: gateway requires pairing mode with an explicit node grant.';
-      } else if (this.#capabilityNote.textContent.startsWith('Archive access disabled:')) {
+        this.#capabilityNote.textContent = this.#info?.ownership && this.#info.ownership !== 'pairing'
+          ? 'Archive access needs pairing mode, not single-owner mode.'
+          : 'No archive permission yet. Grant access for this pairing, then refresh.';
+      } else if (this.#capabilityNote.dataset.kind === 'disabled') {
         this.#capabilityNote.hidden = true;
+        delete this.#capabilityNote.dataset.kind;
       }
       const lock = this.disabled || this.#busy || !enabled;
       this.#nodeSelect.disabled = lock || !this.#nodeSelect.options.length;
@@ -1762,6 +1771,7 @@ export function definePacsPanel(view = globalThis.window) {
         storageKey: this.#storageKey,
         autodetect: false,
         jobs: false,
+        setupSteps: PACS_SETUP,
         createClient: this.#createClient || undefined,
         fetch: this.#fetch || undefined,
         beforeDisconnect: () => this.#confirmDisconnect(),
@@ -1778,6 +1788,15 @@ export function definePacsPanel(view = globalThis.window) {
       this.#refreshPermsBtn.textContent = 'Refresh permissions';
       this.#refreshPermsBtn.hidden = true;
       this.#refreshPermsBtn.addEventListener('click', () => void this.refreshCapabilities());
+
+      this.#setupBtn = doc.createElement('button');
+      this.#setupBtn.type = 'button';
+      this.#setupBtn.className = 'nd-btn nd-btn-secondary nd-btn-sm';
+      this.#setupBtn.textContent = PACS_SETUP;
+      this.#setupBtn.addEventListener('click', () => {
+        this.#setupBtn.focus({ preventScroll: true });
+        this.ownerDocument.querySelector('[data-neurodesk-shell-control="standalone"]')?.click();
+      });
 
       this.#workspace = doc.createElement('div');
       this.#workspace.hidden = true;
@@ -1897,7 +1916,7 @@ export function definePacsPanel(view = globalThis.window) {
         deliveryActions,
       );
 
-      this.append(this.#connection, this.#capabilityNote, this.#refreshPermsBtn, this.#workspace);
+      this.append(this.#connection, this.#capabilityNote, this.#refreshPermsBtn, this.#setupBtn, this.#workspace);
     }
   }, view);
 }

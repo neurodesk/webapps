@@ -23,6 +23,7 @@ export function validateStandalone(value, registry) {
     validateDownloads(app.downloads, id);
     if (app.commandLine && (!Array.isArray(app.commandLine.notes) || !app.commandLine.links?.every(link => link.label && /^https:\/\//.test(link.url)))) throw new Error(`${id}: commandLine needs notes and https links`);
     if (app.computeServer) validateComputeServer(app.computeServer, id, app.containers);
+    if (app.pacsGateway) validatePacsGateway(app.pacsGateway, id);
     // The app's connection panel and catalogue card point at the dialog's server steps.
     if (Boolean(app.computeServer) !== Boolean(remote.get(id))) throw new Error(`${id}: remote_compute in apps.yml and computeServer in standalone.json go together`);
     if (Object.hasOwn(app, 'openrecon')) throw new Error(`${id}: list OpenRecon under scanners.openrecon`);
@@ -81,20 +82,41 @@ export const SHELL_COMPONENTS = [
   'automation/files.js', 'file-io/NiftiUtils.js', 'file-io/hash.js', 'worker/fetchModel.js', 'worker/publisherExample.js', 'elements/example-order.js', 'net/fetchWithRetry.js', 'net/stallGuard.js',
 ];
 
-// Shell modules loaded only when an app declares `remote_compute: true`
-// (and therefore carries `computeServer` in `registry/standalone.json`).
+// Shell modules loaded only when an app carries `computeServer` (remote_compute)
+// or `pacsGateway` in `registry/standalone.json`.
 export const COMPUTE_SHELL_COMPONENTS = [
   'ui/renderComputeServer.js',
 ];
 
-export async function stageStandaloneAssets(destination, { remoteCompute = true } = {}) {
-  await loadStandalone(await loadAppsRegistry());
+export function usesComputeShell(appEntry) {
+  return Boolean(appEntry?.computeServer || appEntry?.pacsGateway);
+}
+
+export async function stageStandaloneAssets(destination, { remoteCompute, appId } = {}) {
+  const standalone = await loadStandalone(await loadAppsRegistry());
   await cp(join(repoRoot, 'registry/standalone.json'), join(destination, 'standalone.json'));
   const components = join(destination, 'shell-adapters/components');
-  const modules = remoteCompute ? [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS] : SHELL_COMPONENTS;
+  const includeCompute = remoteCompute !== undefined
+    ? Boolean(remoteCompute)
+    : appId !== undefined
+      ? usesComputeShell(standalone.apps[appId])
+      : true;
+  const modules = includeCompute ? [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS] : SHELL_COMPONENTS;
   for (const name of modules) {
     await mkdir(dirname(join(components, name)), { recursive: true });
     await cp(join(repoRoot, 'packages/components/src', name), join(components, name));
+  }
+}
+
+function validateServerDownload(file, id, label) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.tar\.gz$/.test(file.filename) || !Number.isSafeInteger(file.bytes) || file.bytes <= 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) {
+    throw new Error(`${id}: ${label} download requires a safe filename, size and checksum`);
+  }
+  const previewPath = `/${id}/downloads/${file.filename}`;
+  if (file.preview === true) {
+    if (file.url !== previewPath || file.checksumUrl !== `${previewPath}.sha256`) throw new Error(`${id}: preview ${label} download must use its own app path`);
+  } else if (!/^https:\/\/github\.com\/neurodesk\/webapps\/releases\/download\//.test(file.url)) {
+    throw new Error(`${id}: ${label} release must use the verified release catalog`);
   }
 }
 
@@ -114,14 +136,26 @@ export function validateComputeServer(server, id, containers) {
     if (typeof text !== 'string' || !text.trim() || text.split('**').length % 2 === 0) throw new Error(`${id}: compute server ${key} must be text with closed **bold** names`);
   }
   if (!server.download) return;
-  const file = server.download;
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.tar\.gz$/.test(file.filename) || !Number.isSafeInteger(file.bytes) || file.bytes <= 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error(`${id}: compute server download requires a safe filename, size and checksum`);
-  const previewPath = `/${id}/downloads/${file.filename}`;
-  if (file.preview === true) {
-    if (file.url !== previewPath || file.checksumUrl !== `${previewPath}.sha256`) throw new Error(`${id}: preview compute download must use its own app path`);
-  } else if (!/^https:\/\/github\.com\/neurodesk\/webapps\/releases\/download\//.test(file.url)) {
-    throw new Error(`${id}: compute server release must use the verified release catalog`);
+  validateServerDownload(server.download, id, 'compute server');
+}
+
+const PACS_OUTPUT_FAMILIES = new Set(['derivedMR', 'seg', 'sr']);
+
+export function validatePacsGateway(gateway, id) {
+  if (gateway.name !== 'neurodesk-compute' || !/^https:\/\/github\.com\/neurodesk\/webapps\//.test(gateway.documentation)) {
+    throw new Error(`${id}: invalid PACS gateway metadata`);
   }
+  if (Object.hasOwn(gateway, 'bundled')) throw new Error(`${id}: PACS gateway cannot set bundled`);
+  if (
+    !Array.isArray(gateway.outputFamilies)
+    || !gateway.outputFamilies.length
+    || !gateway.outputFamilies.every(family => PACS_OUTPUT_FAMILIES.has(family))
+    || new Set(gateway.outputFamilies).size !== gateway.outputFamilies.length
+  ) {
+    throw new Error(`${id}: PACS gateway outputFamilies must list unique values from derivedMR, seg, sr`);
+  }
+  if (!gateway.download) return;
+  validateServerDownload(gateway.download, id, 'PACS gateway');
 }
 
 const SCANNER_PLATFORMS = new Set(['openrecon', 'pride', 'signaworks']);

@@ -444,7 +444,7 @@ import { resolveShellAdapter } from './shell-adapters/index.js';
         const app = catalog.apps[metadata.id];
         const [{ openStandalone }, computeModule] = await Promise.all([
           import(/* @vite-ignore */ new URL('ui/renderStandalone.js', metadata.componentsHref).href),
-          app?.computeServer
+          (app?.computeServer || app?.pacsGateway)
             ? import(/* @vite-ignore */ new URL('ui/renderComputeServer.js', metadata.componentsHref).href)
             : Promise.resolve(null),
           ensureWorkspaceStyles(),

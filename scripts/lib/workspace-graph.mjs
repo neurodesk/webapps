@@ -328,6 +328,7 @@ export async function loadConservativeWorkspaceGraph(root, { optionalJobs = [] }
     rootScripts,
   ).expanded]));
   const naming = new Map();
+  let computeShellCache;
   const graph = {
     root,
     offlineReaders,
@@ -342,6 +343,19 @@ export async function loadConservativeWorkspaceGraph(root, { optionalJobs = [] }
     appsNaming: (identifier) => {
       if (!naming.has(identifier)) naming.set(identifier, appsNamingIdentifier(root, nodes, identifier));
       return naming.get(identifier);
+    },
+    computeShellApps: () => {
+      if (computeShellCache === undefined) {
+        try {
+          const catalog = JSON.parse(readFileSync(join(root, 'registry/standalone.json'), 'utf8'));
+          computeShellCache = Object.entries(catalog?.apps ?? {})
+            .filter(([, entry]) => Boolean(entry?.computeServer || entry?.pacsGateway))
+            .map(([id]) => id);
+        } catch {
+          computeShellCache = null;
+        }
+      }
+      return computeShellCache;
     },
   };
   return Object.freeze(graph);

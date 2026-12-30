@@ -1188,9 +1188,17 @@ export function selectAffectedApps(registry, changedPaths = [], graph = null, ma
         if (user) select(candidate.id, `${path} (loaded by ${user})`);
       }
       if (COMPUTE_SHELL_PATHS.has(path)) {
-        siteBuild(`${path}: staged for remote_compute apps and the composite site`);
+        const shellIds = graph?.computeShellApps?.();
+        if (!shellIds) {
+          shared(`${path}: staged for compute/PACS shell apps, and standalone.json could not be read`);
+          continue;
+        }
+        const shellSet = new Set(shellIds);
+        siteBuild(`${path}: staged for remote_compute and PACS gateway apps and the composite site`);
         for (const candidate of registry.apps) {
-          if (candidate.remote_compute) select(candidate.id, `${path} (remote_compute shell component)`);
+          if (candidate.remote_compute || shellSet.has(candidate.id)) {
+            select(candidate.id, `${path} (compute/PACS shell component)`);
+          }
         }
       }
       continue;
