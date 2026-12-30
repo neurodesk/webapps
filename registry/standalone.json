@@ -5908,42 +5908,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.2.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-linux-x64.tar.gz",
-          "sha256": "196b8482c3d19fcc213b80c76ba4f5e9caa3c1a1ceea02ec25d28ff282552417",
-          "bytes": 47823889,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-linux-x64.tar.gz.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261230/vesselcharter-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "53b5a4ffbca7a176abad2e05a1a5c8de9206c645b9d3ea866ea9cd2f5910dd2a",
+          "bytes": 47855001,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261230/vesselcharter-0.2.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf vesselcharter-0.2.20261220-linux-x64.tar.gz\n./vesselcharter-0.2.20261220-linux-x64/vesselcharter vessels.nii.gz results",
+          "command": "tar -xzf vesselcharter-0.2.20261230-linux-x64.tar.gz\n./vesselcharter-0.2.20261230-linux-x64/vesselcharter vessels.nii.gz results",
           "scanner": {
             "displayName": "VesselCharter",
-            "descriptorSha256": "dee5fcc86455da17276dd64a2ff4ca247d1eca9f43c3a370658660f20963e64f"
+            "descriptorSha256": "8e7a3c429dce8501ea8cd2cd331265883af1f20898b2f34e31ccf26583246ac4"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.2.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-macos-arm64.pkg",
-          "sha256": "1515cc1bbbd9f4011bf48ca472efb8474cb009689fc3dc821fe1130f96a94875",
-          "bytes": 41519698,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-macos-arm64.pkg.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261230/vesselcharter-0.2.20261230-macos-arm64.pkg",
+          "sha256": "bf4e19e3e607e629a4404334917083e235d9633d97aa5b212e30d150314de869",
+          "bytes": 41542915,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261230/vesselcharter-0.2.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg vesselcharter-0.2.20261220-macos-arm64.pkg -target /\nvesselcharter self-check\nvesselcharter vessels.nii.gz results"
+          "command": "sudo installer -pkg vesselcharter-0.2.20261230-macos-arm64.pkg -target /\nvesselcharter self-check\nvesselcharter vessels.nii.gz results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.2.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-windows-x64.zip",
-          "sha256": "cc3b2242b7f49b1718a946f0ab47cfe56dc41582709754934c748292ff4098c0",
-          "bytes": 38624898,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261220/vesselcharter-0.2.20261220-windows-x64.zip.validation.txt",
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261230/vesselcharter-0.2.20261230-windows-x64.zip",
+          "sha256": "ee881aa0b2b6f4df182a3cd84c203bbaa40fe78e22021922adec42f7f0c8e913",
+          "bytes": 38651022,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/vesselcharter-v0.2.20261230/vesselcharter-0.2.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\vesselcharter-0.2.20261220-windows-x64.zip -DestinationPath .\n.\\vesselcharter-0.2.20261220-windows-x64\\vesselcharter.exe vessels.nii.gz results",
+          "command": "Expand-Archive -Path .\\vesselcharter-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\vesselcharter-0.2.20261230-windows-x64\\vesselcharter.exe vessels.nii.gz results",
           "scanner": {
             "displayName": "VesselCharter",
-            "descriptorSha256": "3a70ac636a12dccacabb3d88761f45a6d352b9e653b362ebfa6951c2d6434551"
+            "descriptorSha256": "7e475f790de2bf026f68529dab160f054e82aa586d77633d2dd7f5803e3cbbfd"
           }
         }
       ],
