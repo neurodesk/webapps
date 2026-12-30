@@ -70,7 +70,9 @@ export async function verifyPacsPanelStates(page, { origin, token, path = '/' })
     const body = dialog.locator('.nd-dialog-body');
 
     const menu = bar.locator('.nd-app-bar__disclosure');
-    if (await menu.isVisible()) await menu.click();
+    // The shell rearranges the bar in the frame after a resize.
+    if (viewport.width <= 1240) await menu.click();
+    else await expect(menu).toHaveCount(0);
     await bar.getByRole('button', { name: 'Standalone', exact: true }).click();
     await expect(dialog).toBeVisible({ timeout: 15000 });
     const headings = await dialog.locator('section > h3').allTextContents();
