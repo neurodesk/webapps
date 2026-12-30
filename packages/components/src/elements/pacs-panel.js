@@ -77,9 +77,8 @@ export function definePacsPanel(view = globalThis.window) {
     #roleSelections = new Map(); // seriesId -> roleId
     #activeRetrieval = null; // { retrievalId, transferId, sourceContext }
     #activeDelivery = null; // { exportId, transferId, manifestDigest, profileRevision, nodeId, state, snapshot }
-    #unresolvedAfterInvalidation = null; // { transferId, nodeId, exportId }
+    #unresolvedAfterInvalidation = null; // { transferId }
     #deliveryInFlight = false;
-    #cancelInFlightCount = 0;
     #busy = false;
     #abortController = null;
     #sessionGen = 0;
@@ -108,6 +107,9 @@ export function definePacsPanel(view = globalThis.window) {
     connectedCallback() {
       upgradeProperties(this, ['disabled']);
       this.#initialize();
+      if (!this.#unresolvedAfterInvalidation) {
+        this.#unresolvedAfterInvalidation = this.#readUnresolvedMarker();
+      }
       this.#sync();
     }
 
@@ -123,7 +125,12 @@ export function definePacsPanel(view = globalThis.window) {
     configure(options = {}) {
       if (Array.isArray(options.roles) && options.roles.length) this.#roles = options.roles;
       if (typeof options.guessRole === 'function') this.#guessRole = options.guessRole;
-      if (options.storageKey) this.#storageKey = options.storageKey;
+      if (options.storageKey) {
+        this.#storageKey = options.storageKey;
+        if (!this.#unresolvedAfterInvalidation) {
+          this.#unresolvedAfterInvalidation = this.#readUnresolvedMarker();
+        }
+      }
       if (options.createClient) this.#createClient = options.createClient;
       if (options.fetch) this.#fetch = options.fetch;
       if (typeof options.onLog === 'function') this.#onLog = options.onLog;
@@ -143,6 +150,7 @@ export function definePacsPanel(view = globalThis.window) {
           autodetect: false,
           beforeDisconnect: () => this.#confirmDisconnect(),
         });
+        this.#sync();
       }
       return this;
     }
@@ -203,15 +211,36 @@ export function definePacsPanel(view = globalThis.window) {
 
     #hasActiveUnresolvedDelivery() {
       return this.#deliveryInFlight
-        || this.#cancelInFlightCount > 0
-        || Boolean(this.#activeDelivery && (
-          !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state)
-          || this.#activeDelivery.cancelRequested
-        ));
+        || Boolean(this.#activeDelivery && !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state));
     }
 
     #hasUnresolvedDelivery() {
       return this.#hasActiveUnresolvedDelivery() || Boolean(this.#unresolvedAfterInvalidation);
+    }
+
+    #unresolvedStorageKey() {
+      return `${this.#storageKey}.unresolved`;
+    }
+
+    #readUnresolvedMarker() {
+      try {
+        const raw = this.ownerDocument.defaultView?.sessionStorage?.getItem(this.#unresolvedStorageKey());
+        if (!raw) return null;
+        return { transferId: raw === '1' ? null : raw };
+      } catch {
+        return null;
+      }
+    }
+
+    #writeUnresolvedMarker(marker) {
+      try {
+        const storage = this.ownerDocument.defaultView?.sessionStorage;
+        if (!storage) return;
+        if (marker) storage.setItem(this.#unresolvedStorageKey(), marker.transferId || '1');
+        else storage.removeItem(this.#unresolvedStorageKey());
+      } catch {
+        // Storage may be unavailable in restricted contexts.
+      }
     }
 
     #confirmAfterInvalidatedDelivery() {
@@ -225,6 +254,7 @@ export function definePacsPanel(view = globalThis.window) {
       );
       if (!ok) return false;
       this.#unresolvedAfterInvalidation = null;
+      this.#writeUnresolvedMarker(null);
       this.#onLog?.('PACS: user confirmed operator check of earlier unresolved delivery before sending again');
       this.#sync();
       return true;
@@ -881,7 +911,6 @@ export function definePacsPanel(view = globalThis.window) {
       const sendServerCancel = async id => {
         if (!id || cancelInFlight || cancelAccepted) return;
         cancelInFlight = true;
-        this.#cancelInFlightCount += 1;
         if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
           this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
@@ -900,7 +929,6 @@ export function definePacsPanel(view = globalThis.window) {
           }
         } finally {
           cancelInFlight = false;
-          this.#cancelInFlightCount = Math.max(0, this.#cancelInFlightCount - 1);
         }
       };
 
@@ -1022,7 +1050,6 @@ export function definePacsPanel(view = globalThis.window) {
       const sendServerCancel = async id => {
         if (!id || cancelInFlight || cancelAccepted) return;
         cancelInFlight = true;
-        this.#cancelInFlightCount += 1;
         if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
           this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
@@ -1039,7 +1066,6 @@ export function definePacsPanel(view = globalThis.window) {
           }
         } finally {
           cancelInFlight = false;
-          this.#cancelInFlightCount = Math.max(0, this.#cancelInFlightCount - 1);
         }
       };
 
@@ -1126,7 +1152,6 @@ export function definePacsPanel(view = globalThis.window) {
       const sendServerCancel = async id => {
         if (!id || cancelInFlight || cancelAccepted) return;
         cancelInFlight = true;
-        this.#cancelInFlightCount += 1;
         if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
           this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
@@ -1143,7 +1168,6 @@ export function definePacsPanel(view = globalThis.window) {
           }
         } finally {
           cancelInFlight = false;
-          this.#cancelInFlightCount = Math.max(0, this.#cancelInFlightCount - 1);
         }
       };
 
@@ -1231,6 +1255,9 @@ export function definePacsPanel(view = globalThis.window) {
       if (this.#activeDelivery) {
         this.#activeDelivery.state = done.state;
         this.#activeDelivery.snapshot = done;
+        if (TERMINAL_DELIVERY_STATES.has(done.state)) {
+          this.#activeDelivery.cancelRequested = false;
+        }
       }
       this.#renderDeliveryStatus(done);
       this.#onDeliveryState?.(done);
@@ -1747,15 +1774,12 @@ export function definePacsPanel(view = globalThis.window) {
         && (this.#activeDelivery.state === 'unknown' || (this.#activeDelivery.snapshot?.counts?.unknown || 0) > 0),
       );
       const unresolved = (this.#hasActiveUnresolvedDelivery() || hasUnknownOutcome)
-        ? {
-            transferId: this.#activeDelivery?.transferId || null,
-            nodeId: this.#activeDelivery?.nodeId || null,
-            exportId: this.#activeDelivery?.exportId || null,
-          }
+        ? { transferId: this.#activeDelivery?.transferId || null }
         : null;
       this.#refreshError = null;
       if (unresolved) {
         this.#unresolvedAfterInvalidation = unresolved;
+        this.#writeUnresolvedMarker(unresolved);
       }
       this.#connection?.invalidateSession?.('This pairing is no longer valid. Enter the pairing code to connect again.');
       if (unresolved) {
