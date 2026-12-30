@@ -2265,42 +2265,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.13.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-linux-x64.tar.gz",
-          "sha256": "f77ed43f7753aff0d11896ee8c9c4353f428653dcb2a9249c672f7a665702920",
-          "bytes": 266783197,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-linux-x64.tar.gz.validation.txt",
+          "version": "0.13.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261230/calmar-0.13.20261230-linux-x64.tar.gz",
+          "sha256": "ccad41d7e7be275cdb5027a0dd443c12304c105c70104297b6e176626362830c",
+          "bytes": 266804565,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261230/calmar-0.13.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf calmar-0.13.20261219-linux-x64.tar.gz\n./calmar-0.13.20261219-linux-x64/calmar prepare t1.nii.gz candidate-results",
+          "command": "tar -xzf calmar-0.13.20261230-linux-x64.tar.gz\n./calmar-0.13.20261230-linux-x64/calmar prepare t1.nii.gz candidate-results",
           "scanner": {
             "displayName": "CALMaR",
-            "descriptorSha256": "bbcfef541bc4cbce9c9ce171adbbb72bd89df5c24d104aca45f045d687c7a9bb"
+            "descriptorSha256": "3a95c7f3a69c8863d80f20bb069c56c7fc6148d92b79704396e6e9e6410093a5"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.13.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-macos-arm64.pkg",
-          "sha256": "da17d454039156d7775c3f8984424c432259efb55664c3faaeed3f5f4e8820d8",
-          "bytes": 268625006,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-macos-arm64.pkg.validation.txt",
+          "version": "0.13.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261230/calmar-0.13.20261230-macos-arm64.pkg",
+          "sha256": "9ec8bc20def50e169c82376399cb8016991e87561527c7b715f82b68a3dd96ae",
+          "bytes": 268657555,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261230/calmar-0.13.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg calmar-0.13.20261219-macos-arm64.pkg -target /\ncalmar self-check\ncalmar prepare t1.nii.gz candidate-results"
+          "command": "sudo installer -pkg calmar-0.13.20261230-macos-arm64.pkg -target /\ncalmar self-check\ncalmar prepare t1.nii.gz candidate-results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.13.20261219",
-          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-windows-x64.zip",
-          "sha256": "1c65b86569ff89d0769e29dfe4fbe3aa11c43257d152884e493c7595e0c81f7b",
-          "bytes": 269346958,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261219/calmar-0.13.20261219-windows-x64.zip.validation.txt",
+          "version": "0.13.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261230/calmar-0.13.20261230-windows-x64.zip",
+          "sha256": "dddd12085c1444272ac3bc80d2d8910a83e8124eecce7785eb90a5c84b181e92",
+          "bytes": 269372825,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/calmar-v0.13.20261230/calmar-0.13.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\calmar-0.13.20261219-windows-x64.zip -DestinationPath .\n.\\calmar-0.13.20261219-windows-x64\\calmar.exe prepare t1.nii.gz candidate-results",
+          "command": "Expand-Archive -Path .\\calmar-0.13.20261230-windows-x64.zip -DestinationPath .\n.\\calmar-0.13.20261230-windows-x64\\calmar.exe prepare t1.nii.gz candidate-results",
           "scanner": {
             "displayName": "CALMaR",
-            "descriptorSha256": "96ec97c9f95e3894aca57d5e9195cbb9d37ad84a830a12be81a1c450b7ca738f"
+            "descriptorSha256": "f2d89cfbbc70953e6e36bf8dbd45bd3b71f06c9f250d16760bbcf48318908393"
           }
         }
       ],
