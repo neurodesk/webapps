@@ -108,7 +108,7 @@ export interface InfoDialog {
   root: HTMLDialogElement;
   title: HTMLHeadingElement;
   body: HTMLDivElement;
-  open(heading: string, content?: string | Node | Node[] | null, options?: { wide?: boolean; classes?: Record<string, boolean> }): HTMLDialogElement;
+  open(heading: string, content?: string | Node | Node[] | null, options?: { wide?: boolean; classes?: Record<string, boolean>; section?: string; returnFocus?: Element | null }): HTMLDialogElement;
   close(): void;
   setContent(content?: string | Node | Node[] | null): void;
 }

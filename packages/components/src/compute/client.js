@@ -84,17 +84,23 @@ async function readSse(body, signal, onEvent, onChunk) {
 export class ComputeClient {
   #fetch;
   #token;
+  #clientId;
   #watchers = new Map();
 
-  constructor({ baseUrl, token = '', fetch = globalThis.fetch?.bind(globalThis) } = {}) {
+  constructor({ baseUrl, token = '', clientId = '', fetch = globalThis.fetch?.bind(globalThis) } = {}) {
     if (typeof fetch !== 'function') throw new Error('createComputeClient needs a fetch implementation');
     this.baseUrl = normalizeBaseUrl(baseUrl);
     this.#token = token || '';
+    this.#clientId = typeof clientId === 'string' ? clientId : '';
     this.#fetch = fetch;
   }
 
   get token() {
     return this.#token;
+  }
+
+  get clientId() {
+    return this.#clientId;
   }
 
   /** Capability probe. Includes tools and GPU details when the token is accepted. */
@@ -107,6 +113,7 @@ export class ComputeClient {
       body: JSON.stringify({ code }), signal, headers: { 'Content-Type': 'application/json' },
     });
     this.#token = session.token;
+    this.#clientId = typeof session.clientId === 'string' ? session.clientId : '';
     return session;
   }
 
@@ -116,6 +123,7 @@ export class ComputeClient {
       if (!response.ok) throw await this.#error(response);
     } finally {
       this.#token = '';
+      this.#clientId = '';
     }
   }
 

@@ -69,6 +69,8 @@ test('every link a Standalone dialog offers is checked, with where the catalog n
       if (app.scanners?.[platformId]?.download?.url) assert.ok(links.has(app.scanners[platformId].download.url), `${id}: ${platformId}`);
     }
     if (app.computeServer?.download) assert.ok(links.has(app.computeServer.download.url), id);
+    if (app.pacsGateway?.download) assert.ok(links.has(app.pacsGateway.download.url), id);
+    if (app.pacsGateway?.documentation) assert.ok(links.has(app.pacsGateway.documentation), id);
   }
   for (const platformId of ['pride', 'signaworks']) {
     const meta = catalog.scanners[platformId];

@@ -2665,6 +2665,21 @@
           "relationship": "direct",
           "distribution": "adapter-and-cli"
         }
+      },
+      "pacsGateway": {
+        "name": "neurodesk-compute",
+        "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
+        "outputFamilies": [
+          "derivedMR"
+        ],
+        "download": {
+          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
+          "version": "0.8.20261229",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
+          "bytes": 15226857,
+          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
+        }
       }
     },
     "niimath": {
@@ -3645,6 +3660,22 @@
           "label": "BrainExtraction",
           "relationship": "direct",
           "distribution": "adapter-and-cli"
+        }
+      },
+      "pacsGateway": {
+        "name": "neurodesk-compute",
+        "documentation": "https://github.com/neurodesk/webapps/tree/main/exes/compute-server",
+        "outputFamilies": [
+          "seg",
+          "sr"
+        ],
+        "download": {
+          "filename": "neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
+          "version": "0.8.20261229",
+          "url": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz",
+          "checksumUrl": "https://github.com/neurodesk/webapps/releases/download/neurodesk-compute-v0.8.20261229/neurodesk-compute-0.8.20261229-linux-x64.tar.gz.sha256",
+          "bytes": 15226857,
+          "sha256": "4ad4063b65a9d33d240bfc31970b6efb1485c6849552106ce98c2e47b193ce19"
         }
       }
     },

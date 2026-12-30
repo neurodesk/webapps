@@ -76,7 +76,15 @@ function filterUserCommands(text) {
   return text?.split('\n').filter(line => !/sha256|sha-256|shasum|get-filehash/i.test(line)).join('\n');
 }
 
-export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, installed = false, renderComputeServer }, doc = globalThis.document) {
+export function openStandalone({
+  title,
+  app,
+  scanners = DEFAULT_SCANNERS,
+  installed = false,
+  renderComputeServer,
+  section: targetSection,
+  returnFocus,
+}, doc = globalThis.document) {
   const content = doc.createElement('div');
   const element = (tag, text, attributes = {}) => createElement(tag, { text, ...attributes, ownerDocument: doc });
   const section = (id, heading, description) => {
@@ -262,11 +270,17 @@ export function openStandalone({ title, app, scanners = DEFAULT_SCANNERS, instal
     }
     for (const [index, download] of downloads.entries()) addDownload(root, download, `platform-${index}`);
   }
-  if (!downloads.length && !app.computeServer && !activeScanners.length && !installed) {
+  if (app.pacsGateway) {
+    if (typeof renderComputeServer !== 'function') {
+      throw new Error(`Compute server renderer is required for ${title}`);
+    }
+    renderComputeServer({ title, app, installed, section, element, command }, doc);
+  }
+  if (!downloads.length && !app.computeServer && !app.pacsGateway && !activeScanners.length && !installed) {
     content.append(element('p', 'Standalone downloads have not been published yet.'));
   }
   doc.getElementById('neurodeskStandaloneDialog')?.remove();
   const dialog = createInfoDialog({ id: 'neurodeskStandaloneDialog' }, doc);
-  dialog.open(`${title} · Standalone`, content, { wide: true });
+  dialog.open(`${title} · Standalone`, content, { wide: true, section: targetSection, returnFocus });
   return dialog;
 }

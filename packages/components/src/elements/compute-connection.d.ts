@@ -10,6 +10,8 @@ export interface ComputeConnectionConfig {
   autodetect?: boolean;
   /** False when this connection starts no jobs: hides the setup button and says nothing about tools, GPUs or saving results. */
   jobs?: boolean;
+  /** Label of an external setup button referenced in HTTPS certificate error guidance when `jobs` is false. */
+  setupSteps?: string;
   fetch?: typeof fetch;
   createClient?(options: ComputeClientOptions): ComputeClient;
   beforeDisconnect?(): boolean | Promise<boolean>;
@@ -22,6 +24,7 @@ export interface ComputeConnectionElement extends HTMLElement {
   readonly state: ComputeConnectionState;
   readonly client: ComputeClient | null;
   readonly info: ComputeInfo | null;
+  readonly ownerId: string;
   /** Whether the connected server runs on the processor on purpose (`--cpu`, not simulated or Slurm). */
   readonly cpuOnly: boolean;
   /** Whether the connected server lacks the GPU this app's jobs need. */
@@ -35,6 +38,7 @@ export interface ComputeConnectionElement extends HTMLElement {
   detect(): Promise<boolean>;
   connect(): Promise<ComputeClient | null>;
   disconnect(): void;
+  invalidateSession(message?: string): void;
   setDisabled(value: boolean): void;
 }
 
