@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rsHRF — Neurodesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose 4D BOLD NIfTI, DICOM, or ROI time-series files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop 4D BOLD NIfTI, DICOM, or ROI TSV/CSV/TXT</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+          <div class="nd-field">
+            <label for="maskInput">Brain mask <small>optional</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the brain mask">i<span class="nd-info-tooltip">Optional 3D NIfTI mask matching the 4D BOLD grid. When omitted, all voxels with non-zero temporal variance are analysed.</span></span>
+            </label>
+            <label class="nd-file" id="maskDrop">
+              <input id="maskInput" type="file" data-neurodesk-input="mask" aria-label="Choose an optional 3D brain mask NIfTI file" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Choose a 3D brain mask (.nii / .nii.gz)</span>
+            </label>
+            <p id="maskInfo" class="nd-file-info" hidden></p>
+            <button id="clearMaskButton" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear mask</button>
+          </div>
+          <div class="nd-field">
+            <label for="trInput">Repetition time (TR) <small>s</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About repetition time">i<span class="nd-info-tooltip">Filled from the BIDS sidecar or NIfTI header when present. Required for ROI time-series files.</span></span>
+            </label>
+            <input id="trInput" type="number" min="0.05" max="30" step="0.01" value="2" />
+          </div>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">HRF estimation</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="estimation">Model
+              <span class="nd-info-icon" tabindex="0" aria-label="About the HRF estimation model">i<span class="nd-info-tooltip">canon2dd fits SPM's canonical HRF with time and dispersion derivatives; gamma, fourier and hanning use orthogonal basis sets; sFIR and FIR fit voxel-wise finite impulse responses.</span></span>
+            </label>
+            <select id="estimation">
+              <option value="canon2dd">Canonical HRF + 2 derivatives (canon2dd)</option>
+              <option value="gamma">Gamma basis set (gamma)</option>
+              <option value="sFIR">Smoothed FIR (sFIR)</option>
+              <option value="FIR">Finite impulse response (FIR)</option>
+              <option value="fourier">Fourier basis set (fourier)</option>
+              <option value="hanning">Fourier + Hanning window (hanning)</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="thr">Event threshold <small>SD</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About the event threshold">i<span class="nd-info-tooltip">Point-process threshold in standard deviations above the mean (mean + thr × SD) for detecting BOLD pseudo-events.</span></span>
+            </label>
+            <input id="thr" type="number" min="0.1" max="5" step="0.1" value="1" />
+          </div>
+          <label class="nd-check">
+            <input id="wienerCheck" type="checkbox" />
+            Iterative Wiener deconvolution
+            <span class="nd-info-icon" tabindex="0" aria-label="About iterative Wiener deconvolution">i<span class="nd-info-tooltip">Replaces single-step Fourier Wiener filtering with rsHRF's iterative wavelet-noise Wiener deconvolution (slower on whole-brain 4D volumes).</span></span>
+          </label>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="minOnsetSearch">Min onset <small>s</small></label>
+                  <input id="minOnsetSearch" type="number" min="0" max="20" step="0.5" value="4" />
+                </div>
+                <div class="nd-field">
+                  <label for="maxOnsetSearch">Max onset <small>s</small></label>
+                  <input id="maxOnsetSearch" type="number" min="0.5" max="24" step="0.5" value="8" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="passbandLow">High-pass <small>Hz</small></label>
+                  <input id="passbandLow" type="number" min="0" max="0.5" step="0.005" value="0.01" />
+                </div>
+                <div class="nd-field">
+                  <label for="passbandHigh">Low-pass <small>Hz</small></label>
+                  <input id="passbandHigh" type="number" min="0.01" max="2" step="0.01" value="0.08" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="hrfLen">HRF length <small>s</small></label>
+                  <input id="hrfLen" type="number" min="8" max="40" step="1" value="24" />
+                </div>
+                <div class="nd-field">
+                  <label for="arLag">AR lag</label>
+                  <input id="arLag" type="number" min="0" max="5" step="1" value="1" />
+                </div>
+              </div>
+              <div class="nd-row">
+                <div class="nd-field">
+                  <label for="microtimeT">Microtime T</label>
+                  <input id="microtimeT" type="number" min="1" max="16" step="1" value="3" />
+                </div>
+                <div class="nd-field">
+                  <label for="basisOrder">Basis order</label>
+                  <input id="basisOrder" type="number" min="1" max="8" step="1" value="3" />
+                </div>
+              </div>
+              <div class="nd-field">
+                <label for="tdDd">Canonical derivatives</label>
+                <select id="tdDd">
+                  <option value="2">Time + dispersion (TD_DD = 2)</option>
+                  <option value="1">Time derivative only (TD_DD = 1)</option>
+                  <option value="0">Canonical HRF only (TD_DD = 0)</option>
+                </select>
+              </div>
+              <div class="nd-field">
+                <label for="deconvMode">Iterative Wiener preset</label>
+                <select id="deconvMode">
+                  <option value="rest">Resting-state (rest)</option>
+                  <option value="task">Task fMRI (task)</option>
+                </select>
+              </div>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Estimate HRF</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <p id="summary" class="nd-file-info" hidden></p>
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Image viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a 4D BOLD scan or ROI time-series, or choose an example.</p>
+        <section id="curvesReport" class="nd-viewer-report" aria-label="HRF curves and deconvolved signals" hidden></section>
+      </div>
+      <div class="nd-viewer-info">
+        <span id="imageLabel" class="nd-viewer-info-label"></span>
+        <span id="location" class="nd-viewer-info-primary"></span>
+      </div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>rsHRF estimates voxel-wise or ROI-level hemodynamic response functions (HRFs) from resting-state BOLD fMRI without explicit task timing, then recovers the underlying neural activity by blind deconvolution. This browser implementation reproduces BIDS-Apps/rsHRF v1.8.0 (Wu et al., 2013; 2021): reflection-padded ideal temporal band-pass filtering, point-process pseudo-event detection, Cochrane–Orcutt AR(p) GLM estimation across candidate onset lags with knee-point lag selection, HRF shape parameter extraction (Response Height, Time-to-Peak, FWHM), and Fourier or iterative wavelet-noise Wiener deconvolution.</p>
+      <p>Load a 4D BOLD NIfTI (or DICOM series) with an optional 3D brain mask and BIDS JSON sidecar, or drop a multi-column ROI time-series table (.tsv, .csv, .txt). Inspect Height, Time-to-Peak and FWHM maps in the 3D viewer, click any voxel or ROI to inspect its HRF curve and deconvolved BOLD signal, and download all NIfTI maps and TSV tables.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All 4D BOLD scans, masks, and time-series tables are processed locally in this browser and are never uploaded.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

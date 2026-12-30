@@ -8167,3 +8167,36 @@ apps:
         title: NiiVue
         reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
         url: https://github.com/niivue/niivue
+
+  rshrf:
+    packages:
+      - { name: rsHRF (BIDS-Apps), url: https://github.com/BIDS-Apps/rsHRF, role: resting-state HRF estimation and blind BOLD deconvolution reference (v1.8.0) }
+      - { name: dcm2niix (WebAssembly), url: https://github.com/rordenlab/dcm2niix, role: DICOM to NIfTI conversion }
+      - { name: NiiVue, url: https://github.com/niivue/niivue, role: image viewer }
+    citations:
+      - group: Resting-state HRF estimation
+        title: rsHRF toolbox
+        reference: "Wu GR, Colenbier N, Van Den Bossche S, Clauw K, Johri A, Tandon M, Marinazzo D. rsHRF: A toolbox for resting-state HRF estimation and deconvolution. NeuroImage. 2021;244:118591."
+        doi: 10.1016/j.neuroimage.2021.118591
+        code: https://github.com/BIDS-Apps/rsHRF
+      - group: Blind BOLD deconvolution
+        title: Resting-state blind deconvolution
+        reference: "Wu GR, Liao W, Stramaglia S, Ding JR, Chen H, Marinazzo D. A blind deconvolution approach to recover effective connectivity brain networks from resting state fMRI data. Medical Image Analysis. 2013;17(3):365–374."
+        doi: 10.1016/j.media.2013.01.003
+      - group: Canonical HRF basis
+        title: Event-related fMRI hemodynamic basis functions
+        reference: "Friston KJ, Fletcher P, Josephs O, Holmes A, Rugg MD, Turner R. Event-related fMRI: characterizing differential responses. NeuroImage. 1998;7(1):30–40."
+        doi: 10.1006/nimg.1997.0306
+      - group: Smoothed FIR estimation
+        title: Smooth FIR hemodynamic response modeling
+        reference: "Goutte C, Nielsen FÅ, Hansen LK. Modeling the hemodynamic response in fMRI using smooth FIR filters. IEEE Transactions on Medical Imaging. 2000;19(12):1188–1201."
+        doi: 10.1109/42.897811
+      - group: DICOM conversion
+        title: dcm2niix
+        reference: "Li X, Morgan PS, Ashburner J, Smith J, Rorden C. The first step for neuroimaging data analysis: DICOM to NIfTI conversion. Journal of Neuroscience Methods. 2016;264:47–56."
+        doi: 10.1016/j.jneumeth.2016.03.001
+        code: https://github.com/rordenlab/dcm2niix
+      - group: Visualization
+        title: NiiVue
+        reference: "NiiVue Contributors. NiiVue: a WebGL2 medical image viewer [Computer software]."
+        url: https://github.com/niivue/niivue

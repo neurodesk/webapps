@@ -30,6 +30,7 @@ Paths in this table are relative to the repository root. Existing implementation
 
 | App | Useful batch operation | Existing code and next work |
 | --- | --- | --- |
+| `rshrf` | BIDS-Apps rsHRF container | Browser engine reproduces rsHRF v1.8.0 locally; Standalone dialog lists the Neurodesk `rshrf 1.8.0` container. |
 | `b1-b0-mapping` | No separate command line | B1+ & B0 Field Mapping runs through the browser analysis workspace and its automation contract. |
 | `r2star-iron` | No separate command line | R2* & Iron runs through the browser analysis workspace and its automation contract. |
 | `pc-flow` | No separate command line | PC-MRI Flow Quantification runs through the browser analysis workspace and its automation contract. |

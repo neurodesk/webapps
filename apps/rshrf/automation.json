@@ -1,0 +1,346 @@
+{
+  "schemaVersion": 2,
+  "app": "rshrf",
+  "title": "rsHRF",
+  "description": "Estimate resting-state hemodynamic response functions (HRFs) and blindly deconvolve 4D BOLD fMRI or ROI time-series.",
+  "defaultOperation": "estimate-hrf",
+  "operations": {
+    "estimate-hrf": {
+      "title": "Estimate resting-state HRF (4D BOLD)",
+      "description": "Run point-process pseudo-event detection, basis/FIR HRF estimation, shape parameter extraction (Height, Time-to-Peak, FWHM), and blind Wiener deconvolution on a 4D BOLD NIfTI volume.",
+      "mode": "batch",
+      "inputs": {
+        "bold": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "4D BOLD fMRI NIfTI volume.",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "mask": {
+          "source": "files",
+          "type": "neuro:volume",
+          "formats": [
+            "nifti"
+          ],
+          "description": "Optional 3D brain mask NIfTI on the BOLD grid.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "sidecar": {
+          "source": "files",
+          "type": "neuro:metadata",
+          "formats": [
+            "json"
+          ],
+          "description": "Optional BIDS JSON sidecar containing RepetitionTime.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "tr": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 30,
+          "description": "Repetition time (TR) in seconds; read from sidecar or NIfTI header when omitted."
+        },
+        "estimation": {
+          "type": "string",
+          "enum": [
+            "canon2dd",
+            "gamma",
+            "sFIR",
+            "FIR",
+            "fourier",
+            "hanning"
+          ],
+          "default": "canon2dd",
+          "description": "HRF estimation basis or FIR model."
+        },
+        "thr": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5,
+          "default": 1,
+          "description": "Point-process pseudo-event threshold in standard deviations above the mean."
+        },
+        "minOnsetSearch": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 4,
+          "description": "Minimum event-to-HRF onset delay searched, in seconds."
+        },
+        "maxOnsetSearch": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 24,
+          "default": 8,
+          "description": "Maximum event-to-HRF onset delay searched, in seconds."
+        },
+        "passbandLow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0.01,
+          "description": "Temporal band-pass high-pass cutoff in Hz."
+        },
+        "passbandHigh": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 2,
+          "default": 0.08,
+          "description": "Temporal band-pass low-pass cutoff in Hz."
+        },
+        "len": {
+          "type": "number",
+          "minimum": 8,
+          "maximum": 40,
+          "default": 24,
+          "description": "HRF kernel duration in seconds."
+        },
+        "arLag": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 1,
+          "description": "Autoregressive model lag order for Cochrane-Orcutt serial correlation."
+        },
+        "microtimeT": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 3,
+          "description": "Microtime resolution factor (dt = TR / T)."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "default": 3,
+          "description": "Number of basis functions for gamma, fourier, and hanning models."
+        },
+        "tdDd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 2,
+          "description": "Canonical HRF derivative order (0, 1, or 2)."
+        },
+        "wiener": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use iterative wavelet-noise Wiener deconvolution instead of single-step Fourier Wiener deconvolution."
+        },
+        "deconvMode": {
+          "type": "string",
+          "enum": [
+            "rest",
+            "task"
+          ],
+          "default": "rest",
+          "description": "Preset for iterative Wiener deconvolution smoothing and low-pass cutoff."
+        }
+      },
+      "artifacts": {
+        "height": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "t2p": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "fwhm": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "eventnumber": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "deconv": {
+          "type": "neuro:volume",
+          "mediaType": "application/octet-stream",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "meanHrf": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    },
+    "estimate-timeseries": {
+      "title": "Estimate resting-state HRF (ROI time-series)",
+      "description": "Estimate HRF waveforms, shape parameters, and deconvolved signals for ROI time-series columns in a TSV, CSV, or TXT file.",
+      "mode": "batch",
+      "inputs": {
+        "timeseries": {
+          "source": "files",
+          "type": "neuro:table",
+          "formats": [
+            "tsv",
+            "csv",
+            "txt"
+          ],
+          "description": "Multi-column ROI BOLD time-series file (rows = timepoints, columns = ROIs).",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "parameters": {
+        "tr": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 30,
+          "default": 2,
+          "description": "Repetition time (TR) in seconds."
+        },
+        "estimation": {
+          "type": "string",
+          "enum": [
+            "canon2dd",
+            "gamma",
+            "sFIR",
+            "FIR",
+            "fourier",
+            "hanning"
+          ],
+          "default": "canon2dd",
+          "description": "HRF estimation basis or FIR model."
+        },
+        "thr": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5,
+          "default": 1,
+          "description": "Point-process pseudo-event threshold in standard deviations above the mean."
+        },
+        "minOnsetSearch": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 4,
+          "description": "Minimum event-to-HRF onset delay searched, in seconds."
+        },
+        "maxOnsetSearch": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 24,
+          "default": 8,
+          "description": "Maximum event-to-HRF onset delay searched, in seconds."
+        },
+        "passbandLow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0.01,
+          "description": "Temporal band-pass high-pass cutoff in Hz."
+        },
+        "passbandHigh": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 2,
+          "default": 0.08,
+          "description": "Temporal band-pass low-pass cutoff in Hz."
+        },
+        "len": {
+          "type": "number",
+          "minimum": 8,
+          "maximum": 40,
+          "default": 24,
+          "description": "HRF kernel duration in seconds."
+        },
+        "arLag": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 1,
+          "description": "Autoregressive model lag order."
+        },
+        "microtimeT": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 3,
+          "description": "Microtime resolution factor."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "default": 3,
+          "description": "Number of basis functions for gamma, fourier, and hanning models."
+        },
+        "tdDd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 2,
+          "description": "Canonical HRF derivative order."
+        },
+        "wiener": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use iterative wavelet-noise Wiener deconvolution."
+        },
+        "deconvMode": {
+          "type": "string",
+          "enum": [
+            "rest",
+            "task"
+          ],
+          "default": "rest",
+          "description": "Preset for iterative Wiener deconvolution."
+        }
+      },
+      "artifacts": {
+        "parameters": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "curves": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "deconv": {
+          "type": "neuro:table",
+          "mediaType": "text/tab-separated-values",
+          "minimum": 1,
+          "maximum": 1
+        }
+      },
+      "engines": [
+        "browser"
+      ]
+    }
+  }
+}
