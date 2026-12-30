@@ -3097,42 +3097,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.11.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-linux-x64.tar.gz",
-          "sha256": "f1c769914b5b93bf8f7777fcaaa0f12f0bc83887692d9da3ed1bc2db243ac2f4",
-          "bytes": 59387989,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-linux-x64.tar.gz.validation.txt",
+          "version": "0.11.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261230/dwi2trx-0.11.20261230-linux-x64.tar.gz",
+          "sha256": "0c9139fb7c6eb509f9b81268169c33faf4822dcb409decc32554624cfe14e58c",
+          "bytes": 59405455,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261230/dwi2trx-0.11.20261230-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf dwi2trx-0.11.20261220-linux-x64.tar.gz\n./dwi2trx-0.11.20261220-linux-x64/dwi2trx dwi.nii.gz dwi.bval dwi.bvec results",
+          "command": "tar -xzf dwi2trx-0.11.20261230-linux-x64.tar.gz\n./dwi2trx-0.11.20261230-linux-x64/dwi2trx dwi.nii.gz dwi.bval dwi.bvec results",
           "scanner": {
             "displayName": "DWI2TRX",
-            "descriptorSha256": "90561afcc30c0eb5c5c653dd1f249f0209bc6eb1000e03f5faaa64fcbfe801ae"
+            "descriptorSha256": "34b2d110e7d812c79dac85833c3f00438c2e66f0ec9cbd0502580d0754699b07"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.11.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-macos-arm64.pkg",
-          "sha256": "4881c9b7663448834e893f9314ba0a19d56c09ce915bc1f34b2be6a54e5c5013",
-          "bytes": 53141189,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-macos-arm64.pkg.validation.txt",
+          "version": "0.11.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261230/dwi2trx-0.11.20261230-macos-arm64.pkg",
+          "sha256": "a54dd7097b2fbd4b6f1b713f90884443aa97af5a1126926fb21c97a0b185cb24",
+          "bytes": 53168583,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261230/dwi2trx-0.11.20261230-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg dwi2trx-0.11.20261220-macos-arm64.pkg -target /\ndwi2trx self-check\ndwi2trx dwi.nii.gz dwi.bval dwi.bvec results"
+          "command": "sudo installer -pkg dwi2trx-0.11.20261230-macos-arm64.pkg -target /\ndwi2trx self-check\ndwi2trx dwi.nii.gz dwi.bval dwi.bvec results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.11.20261220",
-          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-windows-x64.zip",
-          "sha256": "84306a0a969e70d6c1ee9d77a7a72df1180abb1902558daacecff3be6b7ae483",
-          "bytes": 50257328,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261220/dwi2trx-0.11.20261220-windows-x64.zip.validation.txt",
+          "version": "0.11.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261230/dwi2trx-0.11.20261230-windows-x64.zip",
+          "sha256": "92dbeea507e43081e503c0cb30e0b954e675d2095d646fd423d0a4376fadef0e",
+          "bytes": 50283695,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/dwi2trx-v0.11.20261230/dwi2trx-0.11.20261230-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\dwi2trx-0.11.20261220-windows-x64.zip -DestinationPath .\n.\\dwi2trx-0.11.20261220-windows-x64\\dwi2trx.exe dwi.nii.gz dwi.bval dwi.bvec results",
+          "command": "Expand-Archive -Path .\\dwi2trx-0.11.20261230-windows-x64.zip -DestinationPath .\n.\\dwi2trx-0.11.20261230-windows-x64\\dwi2trx.exe dwi.nii.gz dwi.bval dwi.bvec results",
           "scanner": {
             "displayName": "DWI2TRX",
-            "descriptorSha256": "7b24fe4ad070469256978eb0b40c5eedce4cc496f4403994bad15a6cfa624a54"
+            "descriptorSha256": "26d786d953f5634b788c0f9107c3ebe15d55122d597db7fe9f3a07037f14fc04"
           }
         }
       ],
