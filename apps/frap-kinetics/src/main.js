@@ -14,7 +14,7 @@ import {
   createViewerToolbar,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { APP } from "./config.js";
 import { mapCanvasClickToMoviePixel, renderMetricsReport, renderMovieView, renderRecoveryView, renderTablePreview } from "./render.js";

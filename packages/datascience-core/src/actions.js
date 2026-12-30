@@ -1,5 +1,5 @@
 import { createFileField, renderSidebarSection } from '@neurodesk/webapp-components/ui';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 
 function action(label, handle) {
   const button = document.createElement('button');
@@ -11,10 +11,10 @@ function action(label, handle) {
 }
 
 export function installSettings({ app, version, read, validate, current, restore, progress }) {
-  const save = action('Save settings', () => {
+  const save = action('Save settings', async () => {
     try {
       const parameters = read();
-      validate(parameters);
+      await validate(parameters);
       const text = JSON.stringify({ app, version, parameters }, null, 2);
       downloadFile(new File([text], app + '_settings.json', { type: 'application/json' }));
     } catch (error) {
@@ -37,7 +37,8 @@ export function installSettings({ app, version, read, validate, current, restore
       if (Object.keys(read()).some(key => !Object.hasOwn(settings.parameters, key))) {
         throw new Error('Settings are incomplete. Check the app version.');
       }
-      validate(settings.parameters);
+      await validate(settings.parameters);
+      if (id !== generation || current() !== source) return;
       restore(settings.parameters);
       progress.reset('Settings restored');
     } catch (error) {

@@ -6,7 +6,7 @@
 // - Publication figure exports: Vector SVG, high-DPI PNG, and standalone matplotlib Python script
 // Uses shared @neurodesk/webapp-components classes only (zero hardcoded UI CSS colors).
 
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import {
   applyB0DisplayShift,
   complexComponent,

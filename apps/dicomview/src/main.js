@@ -11,7 +11,7 @@ import {
   createResultList,
   createViewerToolbar,
 } from '@neurodesk/webapp-components/ui';
-import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { handoffTargets, sendHandoff } from '@neurodesk/webapp-components/handoff';
 import { getSharedLocalMounts, saveFilesToDirectory } from '@neurodesk/webapp-components/local-mounts';

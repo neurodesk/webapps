@@ -4,6 +4,7 @@
   "private": true,
   "description": "Local OMOP CDM v5.3/v5.4/v5.5 inspection, data quality, vocabulary, cohorting, ETL, Ares, synthetic evaluation and Strategus tooling for the OMOP catalogue",
   "type": "module",
+  "sideEffects": false,
   "license": "MIT",
   "exports": {
     "./schema": "./src/schema.js",

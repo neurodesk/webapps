@@ -6,7 +6,7 @@ import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { runDcm2niix, readImageFiles } from '@neurodesk/runtime-support/dcm2niix-client';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createElement } from '@neurodesk/webapp-components/core';
-import { downloadArrayBuffer, downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadArrayBuffer, downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { writeMz3 } from '@neurodesk/webapp-components/file-io/mesh';
 import { Niimath } from '@niivue/niimath';
 import {

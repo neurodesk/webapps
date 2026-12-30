@@ -4,6 +4,7 @@
   "private": true,
   "description": "Local table analysis, charts and workflow for the Data Science catalogue",
   "type": "module",
+  "sideEffects": false,
   "license": "MIT",
   "exports": {
     "./table": "./src/table.js",

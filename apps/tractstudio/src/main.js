@@ -14,7 +14,7 @@ import {
   createViewerToolbar,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadBlob, downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadBlob, downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { readNiftiVolumeAsync } from "@neurodesk/webapp-components/file-io/nifti-volume";
 import { readImageFiles, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import {

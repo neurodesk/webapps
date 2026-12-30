@@ -1,7 +1,7 @@
 // Renders the OpenADS radiological report, JHU-ICBM atlas overlap, exact TreeSHAP attributions,
 // and StrokeView 1,861-patient UMAP cohort explorer inside .nd-viewer-report.
 import { createElement } from '@neurodesk/webapp-components/core';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import {
   OPENADS_LIMITATION_NOTICE,
   formatRegionName,

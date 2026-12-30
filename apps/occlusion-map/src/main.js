@@ -11,7 +11,7 @@ import {
   createViewerToolbar,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { createMeshViewer, decodeMeshBytes, sha256Hex } from "@neurodesk/dental-core";
 import { APP, readOcclusionSettings } from "./config.js";

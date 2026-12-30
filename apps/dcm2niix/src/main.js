@@ -11,7 +11,7 @@ import {
   createViewerToolbar,
   ProgressManager,
 } from '@neurodesk/webapp-components/ui';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { extractDcm2niixWarnings, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { SCAN_TYPES, exportReadiness, seriesFromOutputs, validateDataset } from './bids.js';

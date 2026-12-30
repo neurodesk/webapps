@@ -1,4 +1,4 @@
-import { defaultsFor, selectDefaultFeatures } from './table.js';
+import { defaultsFor, selectDefaultFeatures } from './column-defaults.js';
 
 export function availableColumns(key, field, columns, secondary, selectors) {
   if (field.type !== 'string' || field.enum || field.default !== undefined) return null;

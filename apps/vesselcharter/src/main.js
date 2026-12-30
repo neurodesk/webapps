@@ -14,7 +14,7 @@ import {
   createResultList,
   createViewerToolbar,
 } from '@neurodesk/webapp-components/ui';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { writeMz3Scalars } from '@neurodesk/webapp-components/file-io/mesh';
 import {
   createNiivueAdapter,

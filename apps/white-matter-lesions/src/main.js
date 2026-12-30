@@ -13,7 +13,7 @@ import {
 } from "@neurodesk/webapp-components/ui";
 import { createMaskEditor } from "@neurodesk/webapp-components/elements/mask-editor";
 import { createElement } from "@neurodesk/webapp-components/core";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { readNiftiHeader } from "@neurodesk/webapp-components/file-io/nifti";
 import { registerAppAutomation, runAbortable } from "@neurodesk/webapp-components/automation";
 import { handoffId, takeHandoff } from "@neurodesk/webapp-components/handoff";
