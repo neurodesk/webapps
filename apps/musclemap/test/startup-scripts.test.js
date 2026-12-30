@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
 
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(await readFile(join(appRoot, 'package.json'), 'utf8'));
@@ -21,11 +22,11 @@ function requestedRuntimeFiles(command) {
 
 test('every script the page runs at startup comes from the app origin', async () => {
   const html = await readFile(join(appRoot, 'web', 'index.html'), 'utf8');
+  const { document } = new JSDOM(html).window;
   // Parser-blocking and deferred scripts both run before the app module; an async one may not.
-  const startup = [...html.matchAll(/<script\b([^>]*)>/g)]
-    .map(([, attributes]) => attributes)
-    .filter((attributes) => !/\basync\b/.test(attributes))
-    .map((attributes) => attributes.match(/\bsrc=["']([^"']+)["']/)?.[1])
+  const startup = [...document.querySelectorAll('script[src]')]
+    .filter((script) => !script.hasAttribute('async'))
+    .map((script) => script.getAttribute('src'))
     .filter(Boolean);
   assert.ok(startup.includes('wasm/niivue.umd.js'), 'the page must load the NiiVue build that prebuild fetches');
   assert.deepEqual(startup.filter((src) => /^(?:[a-z]+:)?\/\//i.test(src)), [],
