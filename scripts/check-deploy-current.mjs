@@ -6,15 +6,11 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { evaluateDeployCurrent, validateSha } from './lib/deploy-current.mjs';
+import { DEPLOYMENT_ENVIRONMENTS, evaluateDeployCurrent, validateSha } from './lib/deploy-current.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-const ENV_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const RETRYABLE = /HTTP 5\d\d|timed out|timeout|ECONNRESET|connection reset|stream error|\bEOF\b|broken pipe|TLS handshake/i;
-
-const COMPARE_WITH_FILES_JQ = 'if type == "object" then {status, ahead_by, behind_by, files: (if (.files | type) == "array" then [.files[] | if type == "object" then {filename, status, previous_filename} else . end] else .files end)} else . end';
-const COMPARE_STATUS_ONLY_JQ = 'if type == "object" then {status, ahead_by, behind_by} else . end';
 
 function parseBoolEnv(name, raw) {
   if (raw === undefined || raw === '' || raw === 'false') return false;
@@ -22,65 +18,32 @@ function parseBoolEnv(name, raw) {
   throw new Error(`Invalid ${name} value: ${JSON.stringify(raw)}`);
 }
 
-function parseArgs(argv, env) {
-  const options = {
-    strict: parseBoolEnv('DEPLOY_STRICT', env.DEPLOY_STRICT),
-    checkLive: false,
-    repo: env.GITHUB_REPOSITORY ?? '',
-    candidate: env.GITHUB_SHA ?? '',
-    mainOverride: null,
-    liveOverride: undefined,
-    environment: 'github-pages',
-    writeOutput: Boolean(env.GITHUB_OUTPUT),
-    json: false,
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--strict') {
-      options.strict = true;
-    } else if (arg === '--check-live') {
-      options.checkLive = true;
-    } else if (arg === '--no-output') {
-      options.writeOutput = false;
-    } else if (arg === '--json') {
-      options.json = true;
-    } else if (arg === '--repo' && i + 1 < argv.length) {
-      options.repo = argv[++i];
-    } else if (arg === '--candidate' && i + 1 < argv.length) {
-      options.candidate = argv[++i];
-    } else if (arg === '--main' && i + 1 < argv.length) {
-      options.mainOverride = argv[++i];
-    } else if (arg === '--live' && i + 1 < argv.length) {
-      options.liveOverride = argv[++i];
-      options.checkLive = true;
-    } else if (arg === '--environment' && i + 1 < argv.length) {
-      options.environment = argv[++i];
+function parseConfig(argv, env) {
+  let checkLive = false;
+  for (const arg of argv) {
+    if (arg === '--check-live') {
+      checkLive = true;
     } else {
-      throw new Error(`Unknown or incomplete option: ${arg}`);
+      throw new Error(`Unknown option: ${arg}`);
     }
   }
-  if (!REPO_PATTERN.test(options.repo)) {
-    throw new Error(`Invalid repository: ${JSON.stringify(options.repo)}`);
+  const repo = env.GITHUB_REPOSITORY ?? '';
+  if (!REPO_PATTERN.test(repo)) {
+    throw new Error(`Invalid repository: ${JSON.stringify(repo)}`);
   }
-  if (!ENV_PATTERN.test(options.environment)) {
-    throw new Error(`Invalid deployment environment: ${JSON.stringify(options.environment)}`);
-  }
-  options.candidate = validateSha(options.candidate, 'candidate');
-  if (options.mainOverride !== null) {
-    options.mainOverride = validateSha(options.mainOverride, 'main');
-  }
-  if (options.liveOverride !== undefined && options.liveOverride !== 'none') {
-    options.liveOverride = validateSha(options.liveOverride, 'deployed');
-  }
-  return options;
+  return {
+    repo,
+    candidate: validateSha(env.GITHUB_SHA, 'candidate'),
+    strict: parseBoolEnv('DEPLOY_STRICT', env.DEPLOY_STRICT),
+    checkLive,
+    outputPath: env.GITHUB_OUTPUT ?? '',
+  };
 }
 
-async function ghApiJson(path, jq) {
-  const args = ['api', path];
-  if (jq) args.push('--jq', jq);
+async function ghApiJson(path) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const { stdout } = await execFileAsync('gh', args, { maxBuffer: 64 * 1024 * 1024 });
+      const { stdout } = await execFileAsync('gh', ['api', path], { maxBuffer: 128 * 1024 * 1024 });
       try {
         return JSON.parse(stdout);
       } catch (error) {
@@ -97,45 +60,30 @@ async function ghApiJson(path, jq) {
 }
 
 async function runCli(argv = process.argv.slice(2), env = process.env) {
-  const options = parseArgs(argv, env);
+  const { repo, candidate, strict, checkLive, outputPath } = parseConfig(argv, env);
   const decision = await evaluateDeployCurrent({
-    candidate: options.candidate,
-    strict: options.strict,
-    checkLive: options.checkLive,
+    candidate,
+    strict,
+    checkLive,
+    environments: DEPLOYMENT_ENVIRONMENTS,
     getMainSha: async () => {
-      if (options.mainOverride !== null) return options.mainOverride;
-      const ref = await ghApiJson(`repos/${options.repo}/git/ref/heads/main`);
+      const ref = await ghApiJson(`repos/${repo}/git/ref/heads/main`);
       return ref?.object?.sha;
     },
-    compare: (base, head, { requireFiles }) => ghApiJson(
-      `repos/${options.repo}/compare/${base}...${head}?per_page=1`,
-      requireFiles ? COMPARE_WITH_FILES_JQ : COMPARE_STATUS_ONLY_JQ,
+    compare: (base, head) => ghApiJson(`repos/${repo}/compare/${base}...${head}?per_page=1`),
+    getDeployments: (environment) => ghApiJson(
+      `repos/${repo}/deployments?environment=${encodeURIComponent(environment)}&ref=main&per_page=1`,
     ),
-    getDeployments: async () => {
-      if (options.liveOverride === 'none') return [];
-      if (options.liveOverride !== undefined) return [{ sha: options.liveOverride }];
-      // The newest deployment record for `github-pages` is used regardless of status:
-      // `deploy` only starts after `deploy-workers` has already updated every Worker host,
-      // and a `failure` status can also follow a successful Pages deploy whose post-deploy
-      // smoke check failed. Requiring candidate >= newest deployment prevents rollbacks
-      // while still allowing retries of that commit (identical) or newer commits (ahead).
-      return ghApiJson(
-        `repos/${options.repo}/deployments?environment=${encodeURIComponent(options.environment)}&per_page=1`,
-      );
-    },
   });
 
-  if (decision.current && options.writeOutput && env.GITHUB_OUTPUT) {
-    appendFileSync(env.GITHUB_OUTPUT, 'current=true\n', 'utf8');
+  if (decision.current && outputPath) {
+    appendFileSync(outputPath, 'current=true\n', 'utf8');
   }
-  if (options.json) {
-    console.log(JSON.stringify({ candidate: options.candidate, ...decision }));
-  } else if (decision.current) {
-    console.log(`Deployment candidate ${options.candidate.slice(0, 9)} is current: ${decision.reason}`);
+  if (decision.current) {
+    console.log(`Deployment candidate ${candidate.slice(0, 9)} is current: ${decision.reason}`);
   } else {
-    console.log(`::notice::Skipping deployment of ${options.candidate.slice(0, 9)}: ${decision.reason}`);
+    console.log(`::notice::Skipping deployment of ${candidate.slice(0, 9)}: ${decision.reason}`);
   }
-  return decision;
 }
 
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {

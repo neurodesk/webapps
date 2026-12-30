@@ -290,15 +290,28 @@ Only publication takes the `neurodesk-webapps-pages` lock. A refresh can
 rebuild without blocking a push, and [queueing pending publications](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 keeps a later refresh from replacing a waiting push. Once the lock is held,
 `check-main` runs `scripts/check-deploy-current.mjs --check-live`. It requires
-both the listing-only rule against `main` and that the newest `github-pages`
-deployment is an ancestor of, or equal to, the candidate (counting any
-deployment state, because Workers are already deployed before `deploy` starts
-and a failed deployment can follow a successful Pages push). A stale or older
-commit skips all hosts, so parallel builds and manual reruns never move the
-sites backwards. After a burst of standalone releases, the final queued refresh
-matches `main` and publishes the newest download listings. A failed API lookup
-fails the job. If a push arrives during publication, it waits for the current
-release and its checks to finish.
+both the listing-only rule against `main` and that the newest `main` deployment
+recorded in `site-publication` and `github-pages` is an ancestor of, or equal
+to, the candidate. `record-publication` enters the `site-publication`
+environment before `deploy-workers` touches any host, so even a partly finished
+Worker rollout records its commit and blocks older candidates from overwriting
+it; `github-pages` is also checked to cover the transition before the first
+`site-publication` record exists and any direct Pages deploy. A commit behind
+the last record skips all hosts with a notice; a diverged record or a failed API
+lookup fails the job so updates never stall silently.
+
+`record-publication`, `deploy-workers`, and `deploy` also require `check-main`
+to have run in the current `github.run_attempt`. Clicking **Re-run failed jobs**
+on a failed publishing step keeps `check-main`'s older output, so those jobs
+skip and `require-fresh-check` fails the run with instructions to re-run
+`check-main` instead. Re-running the single `check-main` job re-runs `check-main`
+and every publishing job that depends on it without repeating the rest of
+`main-ci`. Re-running only a failed `verify-workers` job still works when the
+publishing jobs already succeeded. After a burst of standalone releases, the
+final queued refresh matches `main` and publishes the newest download listings
+when it is dispatched and completes normally; otherwise the daily scheduled
+deployment catches up. If a push arrives during publication, it waits for the
+current release and its checks to finish.
 
 1. Deploy the Worker sites and hub with
    `wrangler deploy --config dist-sites/<site>.wrangler.json`, using the

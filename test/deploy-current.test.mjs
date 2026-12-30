@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   ALLOWED_LISTING_PATHS,
+  DEPLOYMENT_ENVIRONMENTS,
   MAX_COMPARE_FILES,
   decideLiveMonotonicity,
   decideMainCurrency,
@@ -18,20 +19,20 @@ import {
 import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-
-const SHA_A = 'a'.repeat(40);
-const SHA_B = 'b'.repeat(40);
-const SHA_C = 'c'.repeat(40);
+const SHA_P = '0'.repeat(40);
+const SHA_M = 'a'.repeat(40);
+const SHA_N = 'b'.repeat(40);
 
 const modified = (filename) => ({ filename, status: 'modified', previous_filename: null });
 
 test('main currency accepts identical commits and listing-only advances, and rejects strict-mode or non-listing advances', () => {
   assert.deepEqual(ALLOWED_LISTING_PATHS, ['registry/standalone.json', 'registry/scanner-releases.json']);
-  assert.equal(decideMainCurrency({ candidate: SHA_A, mainSha: SHA_A }).current, true);
-  assert.equal(decideMainCurrency({ candidate: SHA_A, mainSha: SHA_A, strict: true }).current, true);
+  assert.deepEqual(DEPLOYMENT_ENVIRONMENTS, ['site-publication', 'github-pages']);
+  assert.equal(decideMainCurrency({ candidate: SHA_M, mainSha: SHA_M }).current, true);
+  assert.equal(decideMainCurrency({ candidate: SHA_M, mainSha: SHA_M, strict: true }).current, true);
 
   // Strict mode (queued catalog_refresh runs in early current job) rejects any newer main commit.
-  const strictStale = decideMainCurrency({ candidate: SHA_A, mainSha: SHA_B, strict: true });
+  const strictStale = decideMainCurrency({ candidate: SHA_M, mainSha: SHA_N, strict: true });
   assert.equal(strictStale.current, false);
   assert.match(strictStale.reason, /strict/);
 
@@ -42,8 +43,8 @@ test('main currency accepts identical commits and listing-only advances, and rej
     [modified('registry/standalone.json'), modified('registry/scanner-releases.json')],
   ]) {
     const decision = decideMainCurrency({
-      candidate: SHA_A,
-      mainSha: SHA_B,
+      candidate: SHA_M,
+      mainSha: SHA_N,
       mainCompare: { status: 'ahead', ahead_by: 2, behind_by: 0, files },
     });
     assert.equal(decision.current, true, JSON.stringify(files));
@@ -51,8 +52,8 @@ test('main currency accepts identical commits and listing-only advances, and rej
 
   // Ahead by listings plus any other file is superseded.
   const withOther = decideMainCurrency({
-    candidate: SHA_A,
-    mainSha: SHA_B,
+    candidate: SHA_M,
+    mainSha: SHA_N,
     mainCompare: {
       status: 'ahead',
       ahead_by: 2,
@@ -74,8 +75,8 @@ test('main currency accepts identical commits and listing-only advances, and rej
   ]) {
     assert.equal(
       decideMainCurrency({
-        candidate: SHA_A,
-        mainSha: SHA_B,
+        candidate: SHA_M,
+        mainSha: SHA_N,
         mainCompare: { status: 'ahead', ahead_by: 1, behind_by: 0, files: [file] },
       }).current,
       false,
@@ -85,22 +86,22 @@ test('main currency accepts identical commits and listing-only advances, and rej
 });
 
 test('other file changed and then reverted: broken commit is superseded, pre-change commit matches reverted tree', () => {
-  // Candidate B introduced a change that C reverted: compare(B...C) still diffs that file,
-  // so the broken commit B is superseded and will not be published.
+  // Candidate M introduced a change that N reverted: compare(M...N) still diffs that file,
+  // so the broken commit M is superseded and will not be published.
   const brokenCandidate = decideMainCurrency({
-    candidate: SHA_B,
-    mainSha: SHA_C,
+    candidate: SHA_M,
+    mainSha: SHA_N,
     mainCompare: { status: 'ahead', ahead_by: 1, behind_by: 0, files: [modified('apps/niimath/main.js')] },
   });
   assert.equal(brokenCandidate.current, false);
 
-  // Candidate A predated B, and C reverted B cleanly (with or without a later listing commit):
-  // compare(A...C) has no net non-listing file diff. Publishing A deploys the exact reverted
-  // tree (never B) and leaves A as an ancestor of main so C/D can still publish after it.
+  // Candidate P predated M, and N reverted M cleanly (with or without a later listing commit):
+  // compare(P...N) has no net non-listing file diff. Publishing P deploys the exact reverted
+  // tree (never M) and leaves P as an ancestor of main so N can still publish after it.
   for (const files of [[], [modified('registry/standalone.json')]]) {
     const preChangeCandidate = decideMainCurrency({
-      candidate: SHA_A,
-      mainSha: SHA_C,
+      candidate: SHA_P,
+      mainSha: SHA_N,
       mainCompare: { status: 'ahead', ahead_by: 2, behind_by: 0, files },
     });
     assert.equal(preChangeCandidate.current, true);
@@ -110,16 +111,16 @@ test('other file changed and then reverted: broken commit is superseded, pre-cha
 test('main currency rejects behind, diverged, and 300-file-capped comparisons', () => {
   assert.equal(
     decideMainCurrency({
-      candidate: SHA_A,
-      mainSha: SHA_B,
+      candidate: SHA_M,
+      mainSha: SHA_N,
       mainCompare: { status: 'behind', ahead_by: 0, behind_by: 1, files: [] },
     }).current,
     false,
   );
   assert.equal(
     decideMainCurrency({
-      candidate: SHA_A,
-      mainSha: SHA_B,
+      candidate: SHA_M,
+      mainSha: SHA_N,
       mainCompare: { status: 'diverged', ahead_by: 1, behind_by: 1, files: [] },
     }).current,
     false,
@@ -128,120 +129,142 @@ test('main currency rejects behind, diverged, and 300-file-capped comparisons', 
   // GitHub's compare endpoint caps `files` at 300 without a truncation flag.
   const capped = Array.from({ length: MAX_COMPARE_FILES }, () => modified('registry/standalone.json'));
   const tooMany = decideMainCurrency({
-    candidate: SHA_A,
-    mainSha: SHA_B,
+    candidate: SHA_M,
+    mainSha: SHA_N,
     mainCompare: { status: 'ahead', ahead_by: 5, behind_by: 0, files: capped },
   });
   assert.equal(tooMany.current, false);
   assert.match(tooMany.reason, /300-file API cap/);
 });
 
-test('live monotonicity prevents rollbacks, allows reruns of the live commit, and handles no prior deployment', () => {
-  assert.equal(decideLiveMonotonicity({ candidate: SHA_A, liveSha: null }).current, true);
-  assert.equal(decideLiveMonotonicity({ candidate: SHA_A, liveSha: SHA_A }).current, true);
+test('live monotonicity skips behind, throws on diverged, allows reruns, and handles no prior deployment', () => {
+  assert.equal(decideLiveMonotonicity({ candidate: SHA_M, liveSha: null }).current, true);
+  assert.equal(decideLiveMonotonicity({ candidate: SHA_M, liveSha: SHA_M }).current, true);
   assert.equal(
     decideLiveMonotonicity({
-      candidate: SHA_B,
-      liveSha: SHA_A,
+      candidate: SHA_N,
+      liveSha: SHA_M,
       liveCompare: { status: 'ahead', ahead_by: 3, behind_by: 0 },
     }).current,
     true,
   );
-  assert.equal(
-    decideLiveMonotonicity({
-      candidate: SHA_A,
-      liveSha: SHA_B,
-      liveCompare: { status: 'behind', ahead_by: 0, behind_by: 2 },
-    }).current,
-    false,
-  );
-  assert.equal(
-    decideLiveMonotonicity({
-      candidate: SHA_A,
-      liveSha: SHA_B,
+  const behind = decideLiveMonotonicity({
+    candidate: SHA_M,
+    liveSha: SHA_N,
+    liveCompare: { status: 'behind', ahead_by: 0, behind_by: 2 },
+  });
+  assert.equal(behind.current, false);
+  assert.match(behind.reason, /behind live site-publication/);
+
+  // Divergence from the last main deployment cannot happen on a linear main branch;
+  // fail visibly instead of silently skipping all future deployments.
+  assert.throws(
+    () => decideLiveMonotonicity({
+      candidate: SHA_M,
+      liveSha: SHA_N,
       liveCompare: { status: 'diverged', ahead_by: 1, behind_by: 2 },
-    }).current,
-    false,
+    }),
+    /diverged from live site-publication deployment/,
   );
 });
 
-test('evaluateDeployCurrent skips unnecessary API calls and enforces live monotonicity across parallel builds', async () => {
+test('evaluateDeployCurrent prevents partial-Worker rollbacks (P -> M -> N) and covers first-run transition', async () => {
   // Identical to main without --check-live makes zero compare or deployment calls.
   let calls = 0;
   const exact = await evaluateDeployCurrent({
-    candidate: SHA_A,
-    getMainSha: async () => SHA_A,
+    candidate: SHA_M,
+    getMainSha: async () => SHA_M,
     compare: async () => { calls += 1; throw new Error('unexpected compare'); },
     getDeployments: async () => { calls += 1; throw new Error('unexpected deployments'); },
   });
   assert.equal(exact.current, true);
   assert.equal(calls, 0);
 
-  // Main ahead by listings only, and a newer deployment (even one whose status was `failure`)
-  // is already live at SHA_B -> candidate SHA_A must not move the site backwards.
-  const backward = await evaluateDeployCurrent({
-    candidate: SHA_A,
+  // P -> M -> N with N partly published (Workers started under site-publication=N,
+  // Pages never started so github-pages is still P): older listing-only candidate M must skip.
+  const partialWorkers = await evaluateDeployCurrent({
+    candidate: SHA_M,
     checkLive: true,
-    getMainSha: async () => SHA_B,
-    compare: async (base, head, { requireFiles }) => {
-      if (base === SHA_A && head === SHA_B) {
-        assert.equal(requireFiles, true);
-        return { status: 'ahead', ahead_by: 2, behind_by: 0, files: [modified('registry/standalone.json')] };
+    getMainSha: async () => SHA_N,
+    compare: async (base, head) => {
+      if (base === SHA_M && head === SHA_N) {
+        return { status: 'ahead', ahead_by: 1, behind_by: 0, files: [modified('registry/standalone.json')] };
       }
-      if (base === SHA_B && head === SHA_A) {
-        assert.equal(requireFiles, false);
-        return { status: 'behind', ahead_by: 0, behind_by: 2 };
+      if (base === SHA_N && head === SHA_M) {
+        return { status: 'behind', ahead_by: 0, behind_by: 1 };
       }
       throw new Error(`unexpected compare ${base}...${head}`);
     },
-    getDeployments: async () => [{ sha: SHA_B, state: 'failure' }],
+    getDeployments: async (env) => (env === 'site-publication' ? [{ sha: SHA_N }] : [{ sha: SHA_P }]),
   });
-  assert.equal(backward.current, false);
-  assert.match(backward.reason, /behind relative to live deployment/);
+  assert.equal(partialWorkers.current, false);
+  assert.match(partialWorkers.reason, /behind live site-publication/);
 
-  // Re-run of the live commit SHA_A while main only gained a listing SHA_B -> allowed.
-  const rerunLive = await evaluateDeployCurrent({
-    candidate: SHA_A,
+  // Re-running check-main for N after its partial Worker failure (site-publication=N, github-pages=P):
+  // N equals site-publication and advances github-pages, so N is allowed to finish publishing.
+  const retryPartial = await evaluateDeployCurrent({
+    candidate: SHA_N,
     checkLive: true,
-    getMainSha: async () => SHA_B,
+    getMainSha: async () => SHA_N,
     compare: async (base, head) => {
-      assert.equal(base, SHA_A);
-      assert.equal(head, SHA_B);
-      return { status: 'ahead', ahead_by: 1, behind_by: 0, files: [modified('registry/standalone.json')] };
+      assert.equal(base, SHA_P);
+      assert.equal(head, SHA_N);
+      return { status: 'ahead', ahead_by: 2, behind_by: 0 };
     },
-    getDeployments: async () => [{ sha: SHA_A }],
+    getDeployments: async (env) => (env === 'site-publication' ? [{ sha: SHA_N }] : [{ sha: SHA_P }]),
   });
-  assert.equal(rerunLive.current, true);
+  assert.equal(retryPartial.current, true);
 
-  // No prior github-pages deployment yet -> allowed.
-  const firstEver = await evaluateDeployCurrent({
-    candidate: SHA_A,
+  // First-run transition: site-publication has no record yet, github-pages is at N -> older M is blocked.
+  const firstRunTransition = await evaluateDeployCurrent({
+    candidate: SHA_M,
     checkLive: true,
-    getMainSha: async () => SHA_A,
+    getMainSha: async () => SHA_N,
+    compare: async (base, head) => {
+      if (base === SHA_M && head === SHA_N) {
+        return { status: 'ahead', ahead_by: 1, behind_by: 0, files: [modified('registry/standalone.json')] };
+      }
+      if (base === SHA_N && head === SHA_M) {
+        return { status: 'behind', ahead_by: 0, behind_by: 1 };
+      }
+      throw new Error(`unexpected compare ${base}...${head}`);
+    },
+    getDeployments: async (env) => (env === 'site-publication' ? [] : [{ sha: SHA_N }]),
+  });
+  assert.equal(firstRunTransition.current, false);
+  assert.match(firstRunTransition.reason, /behind live github-pages/);
+
+  // No deployment yet in either environment -> allowed.
+  const firstEver = await evaluateDeployCurrent({
+    candidate: SHA_M,
+    checkLive: true,
+    getMainSha: async () => SHA_M,
     compare: async () => { throw new Error('unexpected compare'); },
     getDeployments: async () => [],
   });
   assert.equal(firstEver.current, true);
-  assert.equal(firstEver.liveSha, null);
+  assert.deepEqual(firstEver.liveShas, { 'site-publication': null, 'github-pages': null });
 
-  // Advancing from live commit succeeds even when >300 files changed since the live commit
-  // (only `candidate...main` inspects `files`).
-  const largeAdvance = await evaluateDeployCurrent({
-    candidate: SHA_B,
+  // Steady state: both environments report SHA_P -> deduplicated to one compare call,
+  // and advancing past SHA_P succeeds even without `files` in the live compare response.
+  let liveCompareCalls = 0;
+  const steadyAdvance = await evaluateDeployCurrent({
+    candidate: SHA_N,
     checkLive: true,
-    getMainSha: async () => SHA_B,
-    compare: async (base, head, { requireFiles }) => {
-      assert.equal(base, SHA_A);
-      assert.equal(head, SHA_B);
-      assert.equal(requireFiles, false);
+    getMainSha: async () => SHA_N,
+    compare: async (base, head) => {
+      liveCompareCalls += 1;
+      assert.equal(base, SHA_P);
+      assert.equal(head, SHA_N);
       return { status: 'ahead', ahead_by: 10, behind_by: 0 };
     },
-    getDeployments: async () => [{ sha: SHA_A }],
+    getDeployments: async () => [{ sha: SHA_P }],
   });
-  assert.equal(largeAdvance.current, true);
+  assert.equal(steadyAdvance.current, true);
+  assert.equal(liveCompareCalls, 1);
 });
 
-test('validators and CLI fail closed on malformed SHAs, contradictory API payloads, and API errors', async (t) => {
+test('validators and CLI fail closed on malformed SHAs, contradictory payloads, unknown options, and API errors', async (t) => {
   for (const bad of [null, undefined, '', 'abc123', 'A'.repeat(40), 'g'.repeat(40), 42]) {
     assert.throws(() => validateSha(bad, 'test'), /Invalid test SHA/);
   }
@@ -264,25 +287,30 @@ test('validators and CLI fail closed on malformed SHAs, contradictory API payloa
     assert.throws(() => validateCompare(badCompare, 'x', { requireFiles: true }));
   }
   assert.throws(
-    () => decideMainCurrency({ candidate: SHA_A, mainSha: SHA_B, mainCompare: { status: 'identical', ahead_by: 0, behind_by: 0, files: [] } }),
+    () => decideMainCurrency({ candidate: SHA_M, mainSha: SHA_N, mainCompare: { status: 'identical', ahead_by: 0, behind_by: 0, files: [] } }),
     /Inconsistent compare status/,
   );
   assert.throws(
-    () => decideLiveMonotonicity({ candidate: SHA_B, liveSha: SHA_A, liveCompare: { status: 'identical', ahead_by: 0, behind_by: 0 } }),
+    () => decideLiveMonotonicity({ candidate: SHA_N, liveSha: SHA_M, liveCompare: { status: 'identical', ahead_by: 0, behind_by: 0 } }),
     /Inconsistent compare status/,
   );
   for (const badDeployments of [null, {}, [null], [{}], [{ sha: 'short' }]]) {
     assert.throws(() => validateLatestDeploymentSha(badDeployments));
   }
 
-  // CLI fails closed on invalid DEPLOY_STRICT, malformed JSON, and non-zero gh exit.
+  // CLI fails closed on invalid DEPLOY_STRICT, removed/unknown flags, malformed JSON, and API errors.
   const dir = mkdtempSync(join(tmpdir(), 'deploy-current-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const stubEnv = stubCommand(dir, 'gh', `
+    const args = process.argv.slice(2);
+    if (args.length !== 2 || args[0] !== 'api') process.exit(2);
     const mode = process.env.STUB_MODE;
     if (mode === 'bad-json') { console.log('{not json'); process.exit(0); }
     if (mode === 'bad-deployments') {
-      if (process.argv[3].includes('/git/ref/')) { console.log(JSON.stringify({ object: { sha: ${JSON.stringify(SHA_A)} } })); process.exit(0); }
+      if (args[1] === 'repos/neurodesk/webapps/git/ref/heads/main') {
+        console.log(JSON.stringify({ object: { sha: ${JSON.stringify(SHA_M)} } }));
+        process.exit(0);
+      }
       console.log('null');
       process.exit(0);
     }
@@ -290,26 +318,27 @@ test('validators and CLI fail closed on malformed SHAs, contradictory API payloa
     process.exit(1);
   `);
   const scriptPath = join(repoRoot, 'scripts/check-deploy-current.mjs');
-  for (const [mode, extraEnv] of [
-    ['bad-json', {}],
-    ['bad-deployments', {}],
-    ['api-error', {}],
-    ['api-error', { DEPLOY_STRICT: 'maybe' }],
+  for (const [label, cliArgs, mode, extraEnv] of [
+    ['bad-json', ['--check-live'], 'bad-json', {}],
+    ['bad-deployments', ['--check-live'], 'bad-deployments', {}],
+    ['api-error', ['--check-live'], 'api-error', {}],
+    ['bad-strict', ['--check-live'], 'api-error', { DEPLOY_STRICT: 'maybe' }],
+    ['unknown-flag', ['--strict'], 'api-error', {}],
   ]) {
-    const output = join(dir, `fail-${mode}-${extraEnv.DEPLOY_STRICT || 'none'}`);
-    const result = spawnSync(process.execPath, [scriptPath, '--check-live'], {
+    const output = join(dir, `fail-${label}`);
+    const result = spawnSync(process.execPath, [scriptPath, ...cliArgs], {
       env: {
         ...process.env,
         ...stubEnv,
         ...extraEnv,
         STUB_MODE: mode,
         GITHUB_REPOSITORY: 'neurodesk/webapps',
-        GITHUB_SHA: SHA_A,
+        GITHUB_SHA: SHA_M,
         GITHUB_OUTPUT: output,
       },
       encoding: 'utf8',
     });
-    assert.equal(result.status, 1, `${mode}: expected failure, got ${result.status}`);
+    assert.equal(result.status, 1, `${label}: expected failure, got ${result.status}`);
     assert.match(result.stderr, /^::error::/m);
     assert.throws(() => readFileSync(output, 'utf8'), { code: 'ENOENT' });
   }

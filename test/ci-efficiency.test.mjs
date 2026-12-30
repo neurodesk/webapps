@@ -329,11 +329,24 @@ test('only a main push consumes the verified caller artifact and publication wai
   const deploy = flow('deploy-pages');
   assert.equal(deploy.on.push, undefined);
   assert.ok(deploy.on.workflow_call);
-  assert.deepEqual(deploy.permissions, { contents: 'read', deployments: 'read', pages: 'write', 'id-token': 'write' });
+  assert.deepEqual(deploy.permissions, { contents: 'read' });
   assert.deepEqual(deploy.jobs.current.permissions, { contents: 'read' });
   assert.deepEqual(deploy.jobs.build.permissions, { contents: 'read', pages: 'read' });
   assert.equal(deploy.jobs.build['timeout-minutes'], 90);
   assert.deepEqual(deploy.jobs.release.permissions, { contents: 'read', deployments: 'read', pages: 'write', 'id-token': 'write' });
+  const publishSites = flow('publish-sites');
+  const level = { none: 0, read: 1, write: 2 };
+  const assertWithinGrant = (caller, callee, label) => {
+    for (const [scope, requested] of Object.entries(callee)) {
+      assert.ok((level[caller[scope]] ?? 0) >= (level[requested] ?? 99), `${label}: ${scope}:${requested} exceeds caller grant`);
+    }
+  };
+  for (const [jobId, job] of Object.entries(deploy.jobs)) {
+    assertWithinGrant(publish.permissions, job.permissions ?? deploy.permissions, `deploy-pages.${jobId}`);
+  }
+  for (const [jobId, job] of Object.entries(publishSites.jobs)) {
+    assertWithinGrant(deploy.jobs.release.permissions, job.permissions ?? publishSites.permissions, `publish-sites.${jobId}`);
+  }
   assert.equal(deploy.jobs.build.needs, 'current');
   assert.equal(deploy.jobs.build.if, "needs.current.outputs.current == 'true'");
   assert.match(deploy.jobs.current.if, /github.ref == 'refs\/heads\/main'/);
@@ -351,7 +364,7 @@ test('only a main push consumes the verified caller artifact and publication wai
   }
   const lateCheck = steps.find((step) => step.id === 'main');
   assert.equal(lateCheck.run, 'node scripts/check-deploy-current.mjs');
-  assert.equal(lateCheck.env.GH_TOKEN, '${{ github.token }}');
+  assert.deepEqual(lateCheck.env, { GH_TOKEN: '${{ github.token }}' }, 'late build check must not enable strict mode');
   assert.equal(deploy.jobs.release.if, "needs.build.outputs.current == 'true'");
   assert.deepEqual(Object.keys(deploy.jobs.release.secrets).sort(), ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']);
 });
@@ -362,13 +375,16 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
   const check = publishSites.jobs['check-main'];
   assert.equal(check.if, "github.ref == 'refs/heads/main'");
   assert.deepEqual(check.permissions, { contents: 'read', deployments: 'read' });
+  assert.equal(publishSites.jobs['record-publication'].permissions, undefined);
   assert.equal(publishSites.jobs['deploy-workers'].permissions, undefined);
   assert.equal(publishSites.jobs['verify-workers'].permissions, undefined);
+  assert.equal(publishSites.jobs['require-fresh-check'].permissions, undefined);
   const step = check.steps.find(({ id }) => id === 'main');
   assert.equal(step.run, 'node scripts/check-deploy-current.mjs --check-live');
-  assert.equal(step.env.GH_TOKEN, '${{ github.token }}');
+  assert.deepEqual(step.env, { GH_TOKEN: '${{ github.token }}' }, 'check-main must not enable strict mode');
   const early = flow('deploy-pages').jobs.current;
-  assert.deepEqual(early.outputs, check.outputs);
+  assert.deepEqual(early.outputs, { current: '${{ steps.main.outputs.current }}' });
+  assert.deepEqual(check.outputs, { current: '${{ steps.main.outputs.current }}', attempt: '${{ github.run_attempt }}' });
   const earlyStep = early.steps.find(({ id }) => id === 'main');
   assert.equal(earlyStep.run, 'node scripts/check-deploy-current.mjs');
   assert.equal(earlyStep.env.GH_TOKEN, '${{ github.token }}');
@@ -385,15 +401,19 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
   assert.equal(evalStrict('workflow_dispatch', false), false);
   assert.equal(evalStrict('push', false), false);
   assert.equal(evalStrict('schedule', false), false);
-  assert.equal(check.outputs.current, '${{ steps.main.outputs.current }}');
 
   const dir = mkdtempSync(join(tmpdir(), 'publish-sites-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const sha = 'a'.repeat(40);
-  const newer = 'b'.repeat(40);
-  const older = 'c'.repeat(40);
+  const sha = 'a'.repeat(40); // candidate M
+  const newer = 'b'.repeat(40); // newer N
+  const older = 'c'.repeat(40); // older P
   const stubEnv = stubCommand(dir, 'gh', `
-    const path = process.argv[3] || '';
+    const args = process.argv.slice(2);
+    if (args.length !== 2 || args[0] !== 'api') {
+      process.stderr.write('unexpected gh args: ' + JSON.stringify(args) + '\\n');
+      process.exit(2);
+    }
+    const path = args[1];
     const mode = process.env.STUB_MODE;
     if (path === 'repos/neurodesk/webapps/git/ref/heads/main') {
       if (mode === 'unavailable') process.exit(1);
@@ -403,32 +423,38 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
       console.log(JSON.stringify({ object: { sha: head } }));
       process.exit(0);
     }
-    if (path.startsWith('repos/neurodesk/webapps/compare/')) {
-      if (path.includes(${JSON.stringify(`${older}...${sha}`)})) {
-        console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0 }));
-        process.exit(0);
-      }
-      if (path.includes(${JSON.stringify(`${newer}...${sha}`)})) {
-        console.log(JSON.stringify({ status: 'behind', ahead_by: 0, behind_by: 1 }));
-        process.exit(0);
-      }
-      if (mode === 'listings-only' || mode === 'older-than-live') {
-        if (path.includes(${JSON.stringify(`${sha}...${newer}`)})) {
-          console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0, files: [{ filename: 'registry/standalone.json', status: 'modified', previous_filename: null }] }));
-          process.exit(0);
-        }
-      }
+    if (path === ${JSON.stringify(`repos/neurodesk/webapps/compare/${sha}...${newer}?per_page=1`)}) {
       if (mode === 'other-file') {
         console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0, files: [{ filename: 'apps/niimath/main.js', status: 'modified', previous_filename: null }] }));
         process.exit(0);
       }
-      process.exit(2);
+      console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0, files: [{ filename: 'registry/standalone.json', status: 'modified', previous_filename: null }] }));
+      process.exit(0);
     }
-    if (path === 'repos/neurodesk/webapps/deployments?environment=github-pages&per_page=1') {
-      const live = mode === 'older-than-live' ? ${JSON.stringify(newer)} : ${JSON.stringify(older)};
+    if (path === ${JSON.stringify(`repos/neurodesk/webapps/compare/${older}...${sha}?per_page=1`)}) {
+      console.log(JSON.stringify({ status: 'ahead', ahead_by: 1, behind_by: 0 }));
+      process.exit(0);
+    }
+    if (path === ${JSON.stringify(`repos/neurodesk/webapps/compare/${newer}...${sha}?per_page=1`)}) {
+      if (mode === 'diverged-live') {
+        console.log(JSON.stringify({ status: 'diverged', ahead_by: 1, behind_by: 1 }));
+        process.exit(0);
+      }
+      console.log(JSON.stringify({ status: 'behind', ahead_by: 0, behind_by: 1 }));
+      process.exit(0);
+    }
+    if (path === 'repos/neurodesk/webapps/deployments?environment=site-publication&ref=main&per_page=1') {
+      if (mode === 'first-run-pages-rollback') { console.log('[]'); process.exit(0); }
+      const live = (mode === 'partial-worker-rollback' || mode === 'diverged-live') ? ${JSON.stringify(newer)} : ${JSON.stringify(older)};
       console.log(JSON.stringify([{ sha: live }]));
       process.exit(0);
     }
+    if (path === 'repos/neurodesk/webapps/deployments?environment=github-pages&ref=main&per_page=1') {
+      const live = mode === 'first-run-pages-rollback' ? ${JSON.stringify(newer)} : ${JSON.stringify(older)};
+      console.log(JSON.stringify([{ sha: live }]));
+      process.exit(0);
+    }
+    process.stderr.write('unexpected path: ' + path + '\\n');
     process.exit(2);
   `);
   const scriptPath = join(repoRoot, 'scripts/check-deploy-current.mjs');
@@ -437,7 +463,9 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
     ['listings-only', ['--check-live'], {}, 0, 'current=true'],
     ['listings-only', [], { DEPLOY_STRICT: 'true' }, 0, ''],
     ['other-file', ['--check-live'], {}, 0, ''],
-    ['older-than-live', ['--check-live'], {}, 0, ''],
+    ['partial-worker-rollback', ['--check-live'], {}, 0, ''],
+    ['first-run-pages-rollback', ['--check-live'], {}, 0, ''],
+    ['diverged-live', ['--check-live'], {}, 1, ''],
     ['unavailable', ['--check-live'], {}, 1, ''],
     ['null', ['--check-live'], {}, 1, ''],
     ['malformed', ['--check-live'], {}, 1, ''],
@@ -461,6 +489,68 @@ test('publication rechecks main after waiting and fails closed on an unreadable 
     })();
     assert.equal(written, expectedOutput, mode);
   }
+});
+
+test('partial reruns cannot publish with a carried check-main output, while verify-workers reruns keep working', () => {
+  const publish = flow('publish-sites').jobs;
+  const evalJobIf = (job, { attempt = '1', current = 'true', runAttempt = '1', checkResult = 'success', record = 'success', workers = 'success', pages = 'success', cancelled = false } = {}) => {
+    const expr = job.if
+      .replace(/needs\.([\w-]+)/g, "needs['$1']");
+    return runInNewContext(expr, {
+      always: () => true,
+      cancelled: () => cancelled,
+      github: { run_attempt: runAttempt },
+      needs: {
+        'check-main': { result: checkResult, outputs: { current, attempt } },
+        'record-publication': { result: record },
+        'deploy-workers': { result: workers },
+        deploy: { result: pages },
+      },
+    });
+  };
+
+  // Attempt 1 with current=true runs all three publishing jobs and skips require-fresh-check.
+  for (const name of ['record-publication', 'deploy-workers', 'deploy']) {
+    assert.equal(evalJobIf(publish[name], { attempt: '1', runAttempt: '1' }), true, `${name} attempt 1`);
+  }
+  assert.equal(evalJobIf(publish['require-fresh-check'], { attempt: '1', runAttempt: '1' }), false);
+
+  // Attempt 1 superseded skips all three publishing jobs and skips require-fresh-check.
+  for (const name of ['record-publication', 'deploy-workers', 'deploy']) {
+    assert.equal(evalJobIf(publish[name], { current: '', attempt: '1', runAttempt: '1' }), false, `${name} superseded`);
+  }
+  assert.equal(evalJobIf(publish['require-fresh-check'], { current: '', attempt: '1', runAttempt: '1', record: 'skipped', workers: 'skipped', pages: 'skipped' }), false);
+
+  // Attempt 2 "Re-run failed jobs" carries attempt=1 from check-main: publishing jobs refuse to run
+  // (preventing Worker/Pages rollbacks or new deployment records) and require-fresh-check fails visibly.
+  for (const [label, states] of [
+    ['record-publication failed', { record: 'skipped', workers: 'skipped', pages: 'skipped' }],
+    ['deploy-workers failed', { record: 'success', workers: 'skipped', pages: 'skipped' }],
+    ['deploy failed', { record: 'success', workers: 'success', pages: 'skipped' }],
+  ]) {
+    for (const name of ['record-publication', 'deploy-workers', 'deploy']) {
+      assert.equal(evalJobIf(publish[name], { attempt: '1', runAttempt: '2' }), false, `${label}: ${name} blocked`);
+    }
+    assert.equal(evalJobIf(publish['require-fresh-check'], { attempt: '1', runAttempt: '2', ...states }), true, `${label}: require-fresh-check fails`);
+  }
+  const failStep = publish['require-fresh-check'].steps[0];
+  assert.match(failStep.run, /Re-run the check-main job \(it re-runs the publication\), not only the failed jobs\./);
+  assert.match(failStep.run, /\bexit 1\b/);
+
+  // Re-running only a failed verify-workers job (after all publishing jobs succeeded) must NOT trigger require-fresh-check.
+  assert.equal(publish['verify-workers'].if, undefined);
+  assert.equal(
+    evalJobIf(publish['require-fresh-check'], { attempt: '1', runAttempt: '2', record: 'success', workers: 'success', pages: 'success' }),
+    false,
+    'standalone verify-workers rerun stays green',
+  );
+
+  // Re-running the check-main job produces attempt=2 == run_attempt=2 and lets all publishing jobs run.
+  for (const name of ['record-publication', 'deploy-workers', 'deploy']) {
+    assert.equal(evalJobIf(publish[name], { attempt: '2', runAttempt: '2' }), true, `${name} fresh check-main`);
+  }
+  assert.equal(evalJobIf(publish['require-fresh-check'], { attempt: '2', runAttempt: '2' }), false);
+  assert.equal(evalJobIf(publish['require-fresh-check'], { attempt: '1', runAttempt: '2', pages: 'skipped', cancelled: true }), false);
 });
 
 test('merge to live recognizes both generations of publication jobs and ignores superseded refreshes', () => {

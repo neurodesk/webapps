@@ -31,9 +31,6 @@ concurrency:
 
 permissions:
   contents: read
-  deployments: read
-  pages: write
-  id-token: write
 
 env:
   # CI never uses the CUDA providers; parallel postinstalls of two versions race on one temp path.
