@@ -306,7 +306,7 @@ before enabling writes or changing a destination's identity or revision.
 
    Changing `profileRevision` pauses in-flight deliveries for that node. Before
    resuming a paused delivery:
-   - List transfers to find its `transfer_id`:
+   - List transfers to find its `transferId`:
      ```sh
      ./neurodesk-compute pacs list-transfers --data-dir ./lab-data --pacs-config ./pacs.json
      ```
@@ -333,6 +333,10 @@ before enabling writes or changing a destination's identity or revision.
      --study-uid STUDY_INSTANCE_UID \
      --operations search,retrieve,store --output-families derivedMR
    ```
+
+3. Select **Refresh permissions** in the PACS panel so the app enables its
+   send controls (for example **Review & send to PACS**, or **Review & send
+   SEG to PACS** / **Review & send SR to PACS**).
 
 Use trusted HTTPS and explicit allowed origins for deployment. Protect the
 data directory and receiver as clinical storage. After a storage error,

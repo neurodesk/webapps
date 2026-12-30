@@ -49,6 +49,7 @@ export function definePacsPanel(view = globalThis.window) {
     #ownerField;
     #ownerCode;
     #capabilityNote;
+    #unresolvedWarning;
     #refreshPermsBtn;
     #setupBtn;
     #workspace;
@@ -76,7 +77,9 @@ export function definePacsPanel(view = globalThis.window) {
     #roleSelections = new Map(); // seriesId -> roleId
     #activeRetrieval = null; // { retrievalId, transferId, sourceContext }
     #activeDelivery = null; // { exportId, transferId, manifestDigest, profileRevision, nodeId, state, snapshot }
+    #unresolvedAfterInvalidation = null; // { transferId, nodeId, exportId }
     #deliveryInFlight = false;
+    #cancelInFlightCount = 0;
     #busy = false;
     #abortController = null;
     #sessionGen = 0;
@@ -198,9 +201,33 @@ export function definePacsPanel(view = globalThis.window) {
       return this.#hasUnresolvedDelivery();
     }
 
-    #hasUnresolvedDelivery() {
+    #hasActiveUnresolvedDelivery() {
       return this.#deliveryInFlight
-        || Boolean(this.#activeDelivery && !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state));
+        || this.#cancelInFlightCount > 0
+        || Boolean(this.#activeDelivery && (
+          !TERMINAL_DELIVERY_STATES.has(this.#activeDelivery.state)
+          || this.#activeDelivery.cancelRequested
+        ));
+    }
+
+    #hasUnresolvedDelivery() {
+      return this.#hasActiveUnresolvedDelivery() || Boolean(this.#unresolvedAfterInvalidation);
+    }
+
+    #confirmAfterInvalidatedDelivery() {
+      if (!this.#unresolvedAfterInvalidation) return true;
+      const ref = this.#unresolvedAfterInvalidation.transferId
+        ? ` (${this.#unresolvedAfterInvalidation.transferId})`
+        : '';
+      const ask = this.ownerDocument.defaultView?.confirm;
+      const ok = typeof ask === 'function' && ask(
+        `An earlier PACS delivery${ref} has an unknown result because the pairing ended, and the archive may already hold part of the series. Confirm that the operator has checked it before sending again?`,
+      );
+      if (!ok) return false;
+      this.#unresolvedAfterInvalidation = null;
+      this.#onLog?.('PACS: user confirmed operator check of earlier unresolved delivery before sending again');
+      this.#sync();
+      return true;
     }
 
     canSendToNode(nodeId, family = 'derivedMR') {
@@ -265,6 +292,9 @@ export function definePacsPanel(view = globalThis.window) {
       }
       if (this.#busy) {
         throw new Error('Another PACS operation is currently in progress.');
+      }
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        throw new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.');
       }
 
       const gen = this.#sessionGen;
@@ -427,6 +457,9 @@ export function definePacsPanel(view = globalThis.window) {
       if (this.#busy) {
         throw new Error('Another PACS operation is currently in progress.');
       }
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        throw new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.');
+      }
 
       const gen = this.#sessionGen;
       const controller = new AbortController();
@@ -579,6 +612,9 @@ export function definePacsPanel(view = globalThis.window) {
       if (this.#busy) {
         throw new Error('Another PACS operation is currently in progress.');
       }
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        throw new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.');
+      }
 
       const gen = this.#sessionGen;
       const controller = new AbortController();
@@ -708,7 +744,7 @@ export function definePacsPanel(view = globalThis.window) {
     }
 
     async #confirmDisconnect() {
-      if (!this.#hasUnresolvedDelivery()) return true;
+      if (!this.#hasActiveUnresolvedDelivery()) return true;
       const ask = this.ownerDocument.defaultView?.confirm;
       if (typeof ask !== 'function') return true;
       return ask(
@@ -812,6 +848,12 @@ export function definePacsPanel(view = globalThis.window) {
 
     async #startDelivery(sealed) {
       if (!this.archiveEnabled || this.#busy) return;
+      if (!this.#confirmAfterInvalidatedDelivery()) {
+        this.#handleDeliveryError(
+          new Error('Sending cancelled: have the operator check the earlier delivery with an unknown result before sending again.'),
+        );
+        return;
+      }
       if (this.#hasUnresolvedDelivery() && this.#activeDelivery?.exportId) {
         if (this.#activeDelivery.exportId === sealed.exportId) {
           await this.#checkDeliveryStatus();
@@ -839,6 +881,7 @@ export function definePacsPanel(view = globalThis.window) {
       const sendServerCancel = async id => {
         if (!id || cancelInFlight || cancelAccepted) return;
         cancelInFlight = true;
+        this.#cancelInFlightCount += 1;
         if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
           this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
@@ -857,6 +900,7 @@ export function definePacsPanel(view = globalThis.window) {
           }
         } finally {
           cancelInFlight = false;
+          this.#cancelInFlightCount = Math.max(0, this.#cancelInFlightCount - 1);
         }
       };
 
@@ -978,6 +1022,7 @@ export function definePacsPanel(view = globalThis.window) {
       const sendServerCancel = async id => {
         if (!id || cancelInFlight || cancelAccepted) return;
         cancelInFlight = true;
+        this.#cancelInFlightCount += 1;
         if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
           this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
@@ -994,6 +1039,7 @@ export function definePacsPanel(view = globalThis.window) {
           }
         } finally {
           cancelInFlight = false;
+          this.#cancelInFlightCount = Math.max(0, this.#cancelInFlightCount - 1);
         }
       };
 
@@ -1080,6 +1126,7 @@ export function definePacsPanel(view = globalThis.window) {
       const sendServerCancel = async id => {
         if (!id || cancelInFlight || cancelAccepted) return;
         cancelInFlight = true;
+        this.#cancelInFlightCount += 1;
         if (gen === this.#sessionGen) {
           this.#onStatus?.('Cancelling PACS delivery (waiting for settled slice counts)…');
           this.#onLog?.(`PACS: requesting cancellation for delivery ${id}`);
@@ -1096,6 +1143,7 @@ export function definePacsPanel(view = globalThis.window) {
           }
         } finally {
           cancelInFlight = false;
+          this.#cancelInFlightCount = Math.max(0, this.#cancelInFlightCount - 1);
         }
       };
 
@@ -1694,8 +1742,26 @@ export function definePacsPanel(view = globalThis.window) {
     }
 
     #invalidateSession() {
+      const hasUnknownOutcome = Boolean(
+        this.#activeDelivery
+        && (this.#activeDelivery.state === 'unknown' || (this.#activeDelivery.snapshot?.counts?.unknown || 0) > 0),
+      );
+      const unresolved = (this.#hasActiveUnresolvedDelivery() || hasUnknownOutcome)
+        ? {
+            transferId: this.#activeDelivery?.transferId || null,
+            nodeId: this.#activeDelivery?.nodeId || null,
+            exportId: this.#activeDelivery?.exportId || null,
+          }
+        : null;
       this.#refreshError = null;
+      if (unresolved) {
+        this.#unresolvedAfterInvalidation = unresolved;
+      }
       this.#connection?.invalidateSession?.('This pairing is no longer valid. Enter the pairing code to connect again.');
+      if (unresolved) {
+        const ref = unresolved.transferId ? ` (${unresolved.transferId})` : '';
+        this.#onLog?.(`PACS: pairing invalidated while delivery${ref} was unresolved; operator must check archive before resending.`);
+      }
     }
 
     async refreshCapabilities() {
@@ -1782,6 +1848,18 @@ export function definePacsPanel(view = globalThis.window) {
         this.#capabilityNote.hidden = true;
         delete this.#capabilityNote.dataset.kind;
       }
+      if (this.#unresolvedWarning) {
+        if (this.#unresolvedAfterInvalidation) {
+          const ref = this.#unresolvedAfterInvalidation.transferId
+            ? ` (${this.#unresolvedAfterInvalidation.transferId})`
+            : '';
+          this.#unresolvedWarning.hidden = false;
+          this.#unresolvedWarning.textContent = `Earlier PACS delivery${ref} has an unknown result because the pairing ended. The archive may already hold part of the series; have the operator check it before sending again.`;
+        } else {
+          this.#unresolvedWarning.hidden = true;
+          this.#unresolvedWarning.textContent = '';
+        }
+      }
       const lock = this.disabled || this.#busy || !enabled;
       this.#nodeSelect.disabled = lock || !this.#nodeSelect.options.length;
       this.#patientIdInput.disabled = lock;
@@ -1850,6 +1928,12 @@ export function definePacsPanel(view = globalThis.window) {
       this.#capabilityNote = doc.createElement('p');
       this.#capabilityNote.className = 'nd-message info';
       this.#capabilityNote.hidden = true;
+
+      this.#unresolvedWarning = doc.createElement('div');
+      this.#unresolvedWarning.setAttribute('role', 'alert');
+      this.#unresolvedWarning.className = 'nd-message warning';
+      this.#unresolvedWarning.dataset.pacsUnresolvedWarning = 'true';
+      this.#unresolvedWarning.hidden = true;
 
       this.#refreshPermsBtn = doc.createElement('button');
       this.#refreshPermsBtn.type = 'button';
@@ -1992,7 +2076,7 @@ export function definePacsPanel(view = globalThis.window) {
         deliveryActions,
       );
 
-      this.append(this.#connection, this.#ownerField, this.#capabilityNote, this.#refreshPermsBtn, this.#setupBtn, this.#workspace);
+      this.append(this.#connection, this.#ownerField, this.#capabilityNote, this.#unresolvedWarning, this.#refreshPermsBtn, this.#setupBtn, this.#workspace);
     }
   }, view);
 }

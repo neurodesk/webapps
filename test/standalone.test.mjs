@@ -1003,6 +1003,8 @@ test('PACS gateway setup dialogs explain read-only setup, grant lifecycle, app-s
     assert.match(dimseDisclosure.textContent, /classic single-frame MR.*uncompressed little-endian.*Enhanced multiframe/s, id);
     const troubleDisclosure = disclosures.find(d => /If search finds nothing or access is refused/.test(d.querySelector('summary').textContent));
     assert.ok(troubleDisclosure, `${id}: troubleshooting disclosure`);
+    assert.match(troubleDisclosure.textContent, /If refresh reports that the pairing is no longer valid, enter the pairing code, select Connect, and get a grant for the new Owner ID\./, id);
+    assert.doesNotMatch(troubleDisclosure.textContent, /If refresh reports that the pairing is no longer valid, select Disconnect/, id);
     dom.window.close();
 
     // Installed desktop variant omits self-signed cert steps, warns against --strict-origins, and documents NEURODESK_COMPUTE_ORIGINS.

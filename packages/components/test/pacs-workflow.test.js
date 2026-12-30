@@ -3306,6 +3306,9 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
     assert.equal(freshSetup.hidden, false, `${invalidMode}: shows Set up PACS gateway`);
     assert.equal(fresh.connection.message.className, 'nd-message error', `${invalidMode}: shows error tone`);
     assert.match(fresh.connection.message.textContent, /pairing is no longer valid/i, `${invalidMode}: keeps invalid-pairing message`);
+    const freshUnresolvedWarn = fresh.querySelector('[data-pacs-unresolved-warning]');
+    assert.equal(freshUnresolvedWarn.hidden, true, `${invalidMode}: normal invalidation without a delivery shows no unresolved-delivery warning`);
+    assert.equal(fresh.hasUnresolvedDelivery, false, `${invalidMode}: normal invalidation keeps hasUnresolvedDelivery false`);
     fresh.remove();
   }
 
@@ -3337,4 +3340,320 @@ test('nd-pacs-panel keeps Set up PACS gateway visible until archive access is gr
   }
 
   window.close();
+});
+
+test('nd-pacs-panel preserves an unresolved-delivery warning across session invalidation (HTTP 200 without tools and HTTP 401) and requires confirmation before resending', async () => {
+  const waitFor = async (predicate, timeoutMs = 2000) => {
+    const start = Date.now();
+    while (!predicate()) {
+      if (Date.now() - start > timeoutMs) throw new Error('Timed out waiting for condition');
+      await new Promise(r => setTimeout(r, 10));
+    }
+  };
+  const studyUid = '1.2.826.0.1.3680043.8.498.71001';
+  const uniSeriesUid = '1.2.826.0.1.3680043.8.498.71002';
+  const sopUids = ['1.2.826.0.1.3680043.8.498.71003', '1.2.826.0.1.3680043.8.498.71004'];
+  const slices = [
+    makeMrSlice({
+      studyUid,
+      seriesUid: uniSeriesUid,
+      sopUid: sopUids[0],
+      rows: 4,
+      cols: 4,
+      ipp: [0, 0, 0],
+      instanceNumber: 1,
+      seriesDescription: 'MP2RAGE_UNI',
+    }),
+    makeMrSlice({
+      studyUid,
+      seriesUid: uniSeriesUid,
+      sopUid: sopUids[1],
+      rows: 4,
+      cols: 4,
+      ipp: [0, 0, 1],
+      instanceNumber: 2,
+      seriesDescription: 'MP2RAGE_UNI',
+    }),
+  ];
+  const hashes = await Promise.all(slices.map(bytes => sha256Hex(bytes)));
+  const baseUrl = 'https://192.168.1.20:8765';
+  const t1Data = Float32Array.from({ length: 4 * 4 * 2 }, (_, idx) => 1100 + idx);
+
+  for (const scenario of [
+    { name: 'revoked-200-lost-create', invalidMode: 'revoked-200', trigger: 'lost-create' },
+    { name: 'revoked-401-retry-and-cancel', invalidMode: 'revoked-401', trigger: 'retry-cancel' },
+  ]) {
+    const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://webapps.neurodesk.org/easy-mp2rage/' });
+    const { window } = dom;
+    const { document } = window;
+    window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+    window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+
+    let infoMode = 'granted';
+    let ownerCounter = 0;
+    let exportCalls = 0;
+    let confirmResult = false;
+    const confirmPrompts = [];
+    window.confirm = msg => {
+      confirmPrompts.push(msg);
+      return confirmResult;
+    };
+
+    let activeCancelFn = null;
+    let retrievedCtx = null;
+    let resolvePendingCancel = null;
+
+    const createClient = options => ({
+      baseUrl: options.baseUrl,
+      token: options.token || '',
+      clientId: options.clientId || '',
+      async pair(code) {
+        ownerCounter += 1;
+        this.token = `tok-${scenario.name}-${ownerCounter}-${code}`;
+        this.clientId = `owner-${scenario.name}-${ownerCounter}`;
+        return { token: this.token, clientId: this.clientId };
+      },
+      async disconnect() {},
+      async info() {
+        if (infoMode === 'revoked-200') return { service: 'neurodesk-compute', version: '0.8.20261229', protocol: 1, auth: 'pairing' };
+        if (infoMode === 'revoked-401') {
+          const err = new Error('invalid or revoked client token');
+          err.status = 401;
+          throw err;
+        }
+        return {
+          service: 'neurodesk-compute',
+          ownership: 'pairing',
+          tools: [],
+          dicom: {
+            version: 1,
+            nodes: [{
+              id: 'lab',
+              profileRevision: 'r2',
+              operations: ['search', 'retrieve', 'store'],
+              outputFamilies: ['derivedMR'],
+              verification: ['query', 'readBack'],
+            }],
+          },
+        };
+      },
+      async dicomSearch() {
+        return {
+          searchId: 'srch-1',
+          studies: [{
+            studyHandle: 'study-1',
+            reviewMetadata: { patientId: 'PAT001', patientName: 'DOE^JANE', studyDate: '20260101', studyDescription: 'MP2RAGE' },
+            series: [{ seriesId: 'ser-uni', modality: 'MR', seriesDescription: 'MP2RAGE_UNI', instanceCount: 2 }],
+          }],
+        };
+      },
+      async dicomRetrieve() {
+        return { transferId: 'tx-ret-1', retrievalId: 'ret-1' };
+      },
+      async dicomWatchTransfer(txId, { onState } = {}) {
+        if (txId === 'tx-ret-1') {
+          const ready = { transferId: txId, state: 'ready', counts: { total: 2, accepted: 2, rejected: 0, unknown: 0 } };
+          onState?.(ready);
+          return ready;
+        }
+        const partial = { transferId: txId, nodeId: 'lab', state: 'partial', counts: { total: 2, accepted: 1, rejected: 1, unknown: 0 } };
+        onState?.(partial);
+        return partial;
+      },
+      async dicomRetrieval() {
+        return {
+          retrievalId: 'ret-1',
+          status: 'ready',
+          expiresAt: '2099-01-01T00:00:00Z',
+          manifest: {
+            retrievalId: 'ret-1',
+            manifestDigest: 'md-1',
+            nodeId: 'lab',
+            profileRevision: 'r2',
+            destinationIdentity: 'lab-archive-1',
+            patientId: 'PAT001',
+            issuerOfPatientId: 'HOSP',
+            studyInstanceUid: studyUid,
+            originalAttributes: { patientName: 'DOE^JANE', patientBirthDate: '19800101', patientSex: 'F', accessionNumber: 'ACC100' },
+            inputs: [{
+              role: 'uni',
+              seriesInstanceUid: uniSeriesUid,
+              expectedSopInstanceUids: sopUids,
+              objects: [
+                { objectId: 'obj-1', sopInstanceUid: sopUids[0], sha256: hashes[0] },
+                { objectId: 'obj-2', sopInstanceUid: sopUids[1], sha256: hashes[1] },
+              ],
+            }],
+          },
+        };
+      },
+      async dicomInstance(_rid, objectId) {
+        const bytes = objectId === 'obj-1' ? slices[0] : slices[1];
+        return { async arrayBuffer() { return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } };
+      },
+      async dicomCreateExport(spec) {
+        exportCalls += 1;
+        return {
+          exportId: `exp-${exportCalls}`,
+          retrievalId: spec.retrievalId,
+          nodeId: spec.nodeId,
+          profileRevision: spec.profileRevision,
+          status: 'open',
+          seriesInstanceUid: `2.25.7190000000000000000000000000${exportCalls}`,
+          slots: [
+            { slot: 0, sopInstanceUid: `2.25.7190000000000000000000000${exportCalls}01` },
+            { slot: 1, sopInstanceUid: `2.25.7190000000000000000000000${exportCalls}02` },
+          ],
+        };
+      },
+      async dicomUploadExportObject() { return { ok: true }; },
+      async dicomSealExport(exportId) {
+        return {
+          exportId,
+          status: 'sealed',
+          retrievalId: 'ret-1',
+          nodeId: 'lab',
+          profileRevision: 'r2',
+          seriesInstanceUid: '2.25.71900000000000000000000000001',
+          objectCount: 2,
+          manifestDigest: 'sha256:abc123',
+          reviewMetadata: { patientId: 'PAT001', issuerOfPatientId: 'HOSP', patientName: 'DOE^JANE', studyInstanceUid: studyUid },
+        };
+      },
+      async dicomCreateTransfer() {
+        if (scenario.trigger === 'lost-create') {
+          const err = new Error('gateway timeout');
+          err.status = 502;
+          throw err;
+        }
+        return { transferId: 'tx-send-1', nodeId: 'lab', state: 'queued', counts: { total: 2, accepted: 0, rejected: 0, unknown: 0 } };
+      },
+      async dicomRetryTransfer() {
+        await new Promise(r => setTimeout(r, 15));
+        const err = new Error('retry proxy timeout');
+        err.status = 502;
+        throw err;
+      },
+      async dicomCancelTransfer() {
+        await new Promise(resolve => { resolvePendingCancel = resolve; });
+        const err = new Error('cancel gateway timeout');
+        err.status = 502;
+        throw err;
+      },
+    });
+
+    const storageKey = `test.pacs.${scenario.name}`;
+    const panel = createPacsPanel({
+      id: `panel-${scenario.name}`,
+      storageKey,
+      createClient,
+      onCancelHandler: fn => { activeCancelFn = fn; },
+      onRetrieved: ({ sourceContext }) => { retrievedCtx = sourceContext; },
+    }, document);
+    document.body.append(panel);
+
+    panel.connection.address = baseUrl;
+    panel.connection.token = 'code1';
+    await panel.connection.connect();
+    assert.equal(panel.archiveEnabled, true, `${scenario.name}: starts connected and granted`);
+
+    // Search and retrieve study.
+    panel.querySelector('input[id$="-patient-id"]').value = 'PAT001';
+    [...panel.querySelectorAll('button')].find(b => b.textContent === 'Search PACS').click();
+    await waitFor(() => Boolean(panel.querySelector('select[data-pacs-series-id]')));
+    [...panel.querySelectorAll('button')].find(b => b.textContent === 'Load from PACS').click();
+    await waitFor(() => Boolean(retrievedCtx));
+
+    // Trigger an unresolved delivery.
+    await panel.openSendReview({
+      data: t1Data,
+      dims: [4, 4, 2],
+      affine: retrievedCtx.roles.uni.affine,
+      sourceContext: retrievedCtx,
+      spatialReferenceRole: 'uni',
+    });
+    document.querySelector('dialog.nd-dialog[open] [data-pacs-confirm-send]').click();
+
+    if (scenario.trigger === 'lost-create') {
+      await waitFor(() => !panel.busy && panel.hasUnresolvedDelivery);
+    } else {
+      // Initial delivery finishes 'partial', then user triggers Retry + Stop while retry is ambiguous.
+      await waitFor(() => !panel.busy && panel.activeDelivery?.state === 'partial');
+      const retryBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Retry PACS delivery');
+      assert.ok(retryBtn && !retryBtn.hidden);
+      retryBtn.click();
+      await waitFor(() => typeof activeCancelFn === 'function');
+      const cancelPromise = activeCancelFn();
+      await waitFor(() => Boolean(resolvePendingCancel));
+      resolvePendingCancel();
+      await cancelPromise;
+      await waitFor(() => !panel.busy && panel.hasUnresolvedDelivery);
+      assert.equal(panel.activeDelivery.cancelRequested, true, 'failed cancel during ambiguous retry keeps cancelRequested');
+    }
+    assert.equal(panel.hasUnresolvedDelivery, true, `${scenario.name}: unresolved before invalidation`);
+
+    // Now invalidate the session via Refresh permissions.
+    infoMode = scenario.invalidMode;
+    await panel.refreshCapabilities();
+
+    const setupBtn = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Set up PACS gateway');
+    const warning = panel.querySelector('[data-pacs-unresolved-warning]');
+    assert.equal(window.sessionStorage.getItem(`${storageKey}.session.${baseUrl}`), null, `${scenario.name}: clears stored token`);
+    assert.equal(window.sessionStorage.getItem(`${storageKey}.owner.${baseUrl}`), null, `${scenario.name}: clears stored owner ID`);
+    assert.equal(panel.connection.client, null, `${scenario.name}: clears connection client`);
+    assert.equal(panel.ownerId, '', `${scenario.name}: clears panel ownerId`);
+    assert.equal(panel.archiveEnabled, false, `${scenario.name}: disables archive access`);
+    assert.equal(setupBtn.hidden, false, `${scenario.name}: shows Set up PACS gateway`);
+    assert.match(panel.connection.message.textContent, /pairing is no longer valid/i, `${scenario.name}: shows pairing error`);
+    assert.equal(warning.hidden, false, `${scenario.name}: shows unresolved-delivery warning immediately on invalidation`);
+    assert.match(warning.className, /\bwarning\b/, `${scenario.name}: warning uses warning tone`);
+    assert.match(warning.textContent, /unknown result.*archive may already hold part of the series.*operator check it before sending again/i);
+    if (scenario.trigger === 'retry-cancel') {
+      assert.match(warning.textContent, /tx-send-1/, `${scenario.name}: includes known transferId in warning`);
+    }
+    assert.equal(panel.hasUnresolvedDelivery, true, `${scenario.name}: hasUnresolvedDelivery stays true after invalidation`);
+
+    // Re-pair with a new owner and grant: warning MUST stay visible!
+    infoMode = 'granted';
+    panel.connection.token = 'code2';
+    await panel.connection.connect();
+    assert.equal(panel.archiveEnabled, true, `${scenario.name}: re-paired with new owner and grant`);
+    assert.equal(warning.hidden, false, `${scenario.name}: warning stays visible after re-pairing`);
+    assert.equal(panel.hasUnresolvedDelivery, true, `${scenario.name}: hasUnresolvedDelivery stays true after re-pairing`);
+
+    // Attempting to send without confirming MUST be blocked before calling dicomCreateExport.
+    const exportsBeforeDecline = exportCalls;
+    confirmResult = false;
+    await assert.rejects(
+      panel.openSendReview({
+        data: t1Data,
+        dims: [4, 4, 2],
+        affine: retrievedCtx.roles.uni.affine,
+        sourceContext: retrievedCtx,
+        spatialReferenceRole: 'uni',
+      }),
+      /operator check the earlier delivery/i,
+    );
+    assert.equal(exportCalls, exportsBeforeDecline, `${scenario.name}: declined confirmation blocks resend before dicomCreateExport`);
+    assert.equal(confirmPrompts.length, 1, `${scenario.name}: prompted user before resend`);
+    assert.equal(warning.hidden, false, `${scenario.name}: warning stays visible after declined resend`);
+    assert.equal(panel.hasUnresolvedDelivery, true, `${scenario.name}: guard stays active after declined resend`);
+
+    // Confirming that the operator checked the archive clears the warning and allows sending again.
+    confirmResult = true;
+    const sealed = await panel.openSendReview({
+      data: t1Data,
+      dims: [4, 4, 2],
+      affine: retrievedCtx.roles.uni.affine,
+      sourceContext: retrievedCtx,
+      spatialReferenceRole: 'uni',
+    });
+    assert.ok(sealed?.exportId, `${scenario.name}: confirmed resend proceeds to export review`);
+    assert.equal(exportCalls, exportsBeforeDecline + 1, `${scenario.name}: reserves new export after confirmation`);
+    assert.equal(warning.hidden, true, `${scenario.name}: warning clears once confirmed`);
+    assert.equal(panel.hasUnresolvedDelivery, false, `${scenario.name}: guard clears once confirmed`);
+
+    panel.remove();
+    window.close();
+  }
 });
