@@ -1321,6 +1321,8 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
   //     (covering PATCH 200, PATCH 503, and stale draft or 404 reads on the first GET by ID).
   for (const scenario of [
     { patchStatus: 200, firstGetById: 'current' },
+    { patchStatus: 200, firstGetById: 'persistent-stale-draft' },
+    { patchStatus: 200, firstGetById: 'persistent-404' },
     { patchStatus: 200, firstGetById: 'stale-draft', omitPatchTag: true },
     { patchStatus: 503, firstGetById: 'current' },
     { patchStatus: 503, firstGetById: 'stale-draft' },
@@ -1357,10 +1359,10 @@ test('PATCH retry revalidates draft tag and assets, upload propagates permanent 
         }
         if (sawPatch && method === 'GET' && path === `/repos/${REPO}/releases/${concurrentWrongTag.state.releases[0].id}`) {
           postPatchGets += 1;
-          if (postPatchGets === 1 && scenario.firstGetById === 'stale-draft') {
+          if (scenario.firstGetById === 'persistent-stale-draft' || (postPatchGets === 1 && scenario.firstGetById === 'stale-draft')) {
             return structuredClone(staleDraftSnapshot);
           }
-          if (postPatchGets === 1 && scenario.firstGetById === '404') {
+          if (scenario.firstGetById === 'persistent-404' || (postPatchGets === 1 && scenario.firstGetById === '404')) {
             throw new GitHubApiError(`GET ${path}: HTTP 404 Not Found`, { status: 404, method, url: path });
           }
         }

@@ -814,11 +814,12 @@ export async function publishRelease({
     ...(latest === false ? { make_latest: 'false' } : {}),
   };
   let publishError = null;
+  let patched = null;
   for (let attempt = 1; ; attempt += 1) {
     publishError = null;
+    patched = null;
     try {
-      const patched = await rest.request('PATCH', `/repos/${repo}/releases/${encodeURIComponent(String(draftId))}`, { body: publishPayload });
-      assertExpectedDraftTag(patched);
+      patched = await rest.request('PATCH', `/repos/${repo}/releases/${encodeURIComponent(String(draftId))}`, { body: publishPayload });
       break;
     } catch (error) {
       if (isAlreadyExistsError(error, 'tag_name')) {
@@ -877,6 +878,7 @@ export async function publishRelease({
       break;
     }
   }
+  assertExpectedDraftTag(patched);
 
   // 8. Verify by ID and by tag (handles both eventual consistency and HTTP 500 after publish succeeded).
   const requiredConcurrentRechecks = Math.min(2, retryDelays.length);
