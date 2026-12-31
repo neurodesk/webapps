@@ -146,7 +146,7 @@ test('reloads after an installing worker activates when updatefound was missed',
   assert.equal(storage.get('coiReloadedBySelf'), 'notcontrolling');
 });
 
-function runtimeWorker({ stores = new Map(), routes, failStorage, manifestUrl, bootstrap = true } = {}) {
+function runtimeWorker({ stores = new Map(), routes, failStorage, delayClientCacheMatch, manifestUrl, bootstrap = true } = {}) {
   const listeners = new Map();
   const calls = [];
   const warnings = [];
@@ -171,6 +171,9 @@ function runtimeWorker({ stores = new Map(), routes, failStorage, manifestUrl, b
         return {
           match: async (key) => {
             if (failStorage === 'read') throw new Error('storage read failed');
+            if (name === 'neurodesk-runtime-clients-v1' && delayClientCacheMatch) {
+              await delayClientCacheMatch(key);
+            }
             return entries.get(key)?.clone();
           },
           put: async (key, value) => {
@@ -701,6 +704,43 @@ test('re-navigating a client without a valid manifest immediately clears its in-
   assert.equal(await (await worker.fetch(fixture.assetUrl, { clientId: 'document-one' })).text(), 'fresh network bytes');
   await worker.flushBackground();
   assert.equal(stores.get('neurodesk-runtime-clients-v1').size, 0);
+});
+
+test('a delayed client-identity cache recovery cannot overwrite a newer unmanaged navigation binding', async () => {
+  const fixture = runtimeFixture();
+  const stores = new Map();
+  const first = runtimeWorker({ ...fixture, stores });
+  await first.flushBackground();
+  await first.fetch(fixture.assetUrl);
+
+  let releaseCacheMatch;
+  let cacheMatchStarted;
+  const started = new Promise(resolve => { cacheMatchStarted = resolve; });
+  fixture.routes.set(new URL('./', first.workerUrl).href, new Response('<html><body>unmanaged page</body></html>'));
+  fixture.routes.set(fixture.assetUrl, new Response('fresh unmanaged network bytes'));
+
+  const restarted = runtimeWorker({
+    ...fixture,
+    stores,
+    bootstrap: false,
+    delayClientCacheMatch: () => new Promise(resolve => {
+      cacheMatchStarted();
+      releaseCacheMatch = resolve;
+    }),
+  });
+
+  // Start a binary fetch whose async cache.match() lookup is delayed.
+  const staleLookupFetch = restarted.fetch(fixture.assetUrl, { clientId: 'document-one' });
+  await started;
+
+  // Before cache.match() resolves, the same client navigates to an unmanaged page.
+  await restarted.fetch('./', { mode: 'navigate', clientId: 'document-one' });
+  releaseCacheMatch();
+
+  // Both the in-flight request and any subsequent request must respect the cleared binding.
+  assert.equal(await (await staleLookupFetch).text(), 'fresh unmanaged network bytes');
+  assert.equal(await (await restarted.fetch(fixture.assetUrl, { clientId: 'document-one' })).text(), 'fresh unmanaged network bytes');
+  await restarted.flushBackground();
 });
 
 test('a navigation without a valid app-local immutable identity cannot inherit another document map', async () => {

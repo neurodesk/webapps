@@ -341,13 +341,13 @@ function fileExtension(name) {
 }
 
 function normalizeAllowedTables(allowedTables) {
-  if (!allowedTables) return null;
+  if (allowedTables === null || allowedTables === undefined) return null;
   if (allowedTables instanceof Set) return allowedTables.size ? allowedTables : null;
-  if (typeof allowedTables !== 'string' && typeof allowedTables[Symbol.iterator] === 'function') {
-    const normalized = new Set(allowedTables);
-    return normalized.size ? normalized : null;
+  if (typeof allowedTables === 'string' || typeof allowedTables[Symbol.iterator] !== 'function') {
+    throw new TypeError('allowedTables must be a Set or iterable of table names.');
   }
-  return null;
+  const normalized = new Set(allowedTables);
+  return normalized.size ? normalized : null;
 }
 
 function shouldKeepTable(tableName, allowedTables) {
@@ -427,7 +427,7 @@ async function readParquetTablesWithDuckDb(entries, onProgress) {
  * Unpack a ZIP archive with pre-inflation zip-bomb guards (entry count, declared originalSize,
  * and allowedTables filtering) via fflate's filter hook before decompressing bytes.
  */
-function unpackZip(bytes, sourceName, allowedTables, maxDecompressedBytes = MAX_DECOMPRESSED_BYTES) {
+function unpackZip(bytes, sourceName, allowedTables, maxDecompressedBytes = MAX_DECOMPRESSED_BYTES, { onSkippedEntry = null } = {}) {
   let seenEntries = 0;
   let plannedBytes = 0;
   let limitError = null;
@@ -445,7 +445,11 @@ function unpackZip(bytes, sourceName, allowedTables, maxDecompressedBytes = MAX_
       const ext = fileExtension(baseName);
       if (ext !== 'json' && ext !== 'ndjson' && ext !== 'ndjson.gz') {
         const tbl = normalizeTableName(baseName);
-        if (!tbl || !shouldKeepTable(tbl, allowedTables)) return false;
+        if (!tbl) return false;
+        if (!shouldKeepTable(tbl, allowedTables)) {
+          onSkippedEntry?.(tbl, ext);
+          return false;
+        }
       }
       plannedBytes += Number(file.originalSize ?? 0);
       if (plannedBytes > maxDecompressedBytes) {
@@ -747,7 +751,38 @@ function isValidIsoDateCached(val, validCache) {
   return false;
 }
 
-function auditAndNormalizeOmopDates(tables, warnings) {
+function collectTableSlashOrder(tableName, table, validIsoCache) {
+  let firstGt12 = false;
+  let secondGt12 = false;
+  if (!isKnownOmopTable(tableName) || !table.rows.length) return { firstGt12, secondGt12 };
+  const spec = OMOP_TABLES[tableName];
+  const dateColNames = new Set();
+  if (spec.startDate) dateColNames.add(spec.startDate);
+  if (spec.endDate) dateColNames.add(spec.endDate);
+  for (const col of table.columns) {
+    if (/(?:^|_)(?:date|datetime)$/.test(col)) dateColNames.add(col);
+  }
+  for (const colName of dateColNames) {
+    const colIdx = table.columns.indexOf(colName);
+    if (colIdx < 0) continue;
+    for (const row of table.rows) {
+      const val = row[colIdx];
+      if (val === null || val === '') continue;
+      if (isValidIsoDateCached(val, validIsoCache)) continue;
+      const sm = String(val).trim().match(SLASH_DATE_RE);
+      if (sm) {
+        const p1 = Number(sm[1]);
+        const p2 = Number(sm[2]);
+        if (p1 > 12 && p1 <= 31 && p2 >= 1 && p2 <= 12) firstGt12 = true;
+        else if (p2 > 12 && p2 <= 31 && p1 >= 1 && p1 <= 12) secondGt12 = true;
+        if (firstGt12 && secondGt12) return { firstGt12, secondGt12 };
+      }
+    }
+  }
+  return { firstGt12, secondGt12 };
+}
+
+function auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder = null) {
   const colTargets = [];
   const validIsoCache = new Set();
   let bundleFirstGt12 = false;
@@ -768,6 +803,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
       if (colIdx < 0) continue;
       let nonEmpty = 0;
       let nonIso = 0;
+      let hasSlash = false;
       let firstGt12 = false;
       let secondGt12 = false;
       for (const row of table.rows) {
@@ -778,6 +814,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
         nonIso += 1;
         const sm = String(val).trim().match(SLASH_DATE_RE);
         if (sm) {
+          hasSlash = true;
           const p1 = Number(sm[1]);
           const p2 = Number(sm[2]);
           if (p1 > 12 && p1 <= 31 && p2 >= 1 && p2 <= 12) {
@@ -790,12 +827,24 @@ function auditAndNormalizeOmopDates(tables, warnings) {
         }
       }
       if (nonIso > 0) {
-        colTargets.push({ tableName, table, colName, colIdx, nonEmpty, firstGt12, secondGt12 });
+        colTargets.push({ tableName, table, colName, colIdx, nonEmpty, hasSlash, firstGt12, secondGt12 });
       }
     }
   }
 
   if (!colTargets.length) return;
+
+  // When allowedTables skipped other known OMOP tables and a loaded column has
+  // ambiguous slash dates, lazily scan skipped delimited tables for bundle-wide
+  // MDY vs DMY evidence so filtering never changes date normalization results.
+  const hasAmbiguousSlashCol = colTargets.some(
+    target => target.hasSlash && !target.firstGt12 && !target.secondGt12,
+  );
+  if (hasAmbiguousSlashCol && resolveSkippedSlashOrder && !(bundleFirstGt12 && bundleSecondGt12)) {
+    const extra = resolveSkippedSlashOrder(validIsoCache);
+    if (extra?.firstGt12) bundleFirstGt12 = true;
+    if (extra?.secondGt12) bundleSecondGt12 = true;
+  }
 
   const bundleSlashOrder = bundleSecondGt12 && !bundleFirstGt12
     ? 'MDY'
@@ -917,6 +966,9 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
   const formats = new Set();
 
   const rawItems = [];
+  const skippedZipSources = [];
+  const skippedLooseItems = [];
+  const delimitedExts = new Set(['csv', 'tsv', 'csv.gz', 'tsv.gz']);
   for (let fileIndex = 0; fileIndex < inputList.length; fileIndex += 1) {
     const file = inputList[fileIndex];
     const ext = fileExtension(file.name);
@@ -927,7 +979,15 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     if (ext === 'zip') {
       formats.add('zip');
       const archiveKey = `${fileIndex}:${file.name}`;
-      const unpacked = unpackZip(bytes, file.name, allowedTableSet, maxDecompressedBytes);
+      let skippedKnownDelimited = false;
+      const unpacked = unpackZip(bytes, file.name, allowedTableSet, maxDecompressedBytes, {
+        onSkippedEntry(tbl, entryExt) {
+          if (isKnownOmopTable(tbl) && delimitedExts.has(entryExt)) skippedKnownDelimited = true;
+        },
+      });
+      if (skippedKnownDelimited) {
+        skippedZipSources.push({ bytes, name: file.name });
+      }
       for (const item of unpacked) {
         rawItems.push({ ...item, archiveKey, archiveLabel: file.name });
       }
@@ -1001,7 +1061,12 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     }
     const tableName = normalizeTableName(item.name);
     if (!tableName) continue;
-    if (!shouldKeepTable(tableName, allowedTableSet)) continue;
+    if (!shouldKeepTable(tableName, allowedTableSet)) {
+      if (isKnownOmopTable(tableName) && delimitedExts.has(ext)) {
+        skippedLooseItems.push({ tableName, ext, bytes: item.bytes, name: item.name });
+      }
+      continue;
+    }
 
     if (ext === 'csv' || ext === 'tsv' || ext === 'csv.gz' || ext === 'tsv.gz') {
       const remaining = Math.max(0, maxDecompressedBytes - cumulativeGzipBytes);
@@ -1055,7 +1120,67 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     );
   }
 
-  auditAndNormalizeOmopDates(tables, warnings);
+  const resolveSkippedSlashOrder = (skippedZipSources.length || skippedLooseItems.length)
+    ? (validIsoCache) => {
+      let firstGt12 = false;
+      let secondGt12 = false;
+      let scanGzipBytes = cumulativeGzipBytes;
+      const scanDelimitedEntry = (tableName, ext, entryBytes, entryName) => {
+        try {
+          const remaining = Math.max(0, maxDecompressedBytes - scanGzipBytes);
+          const rawBytes = ext.endsWith('.gz') ? safeGunzip(entryBytes, entryName, remaining) : entryBytes;
+          if (ext.endsWith('.gz')) scanGzipBytes += rawBytes.byteLength;
+          const text = decodeTextBytes(rawBytes);
+          const sniffed = sniffDelimiter(text, ext.startsWith('tsv') ? '\t' : ',');
+          const parsed = parseDelimited(text, sniffed.delimiter, {
+            quoteNone: sniffed.quoteNone,
+            preserveUpperNa: VOCAB_CODE_TABLES.has(tableName),
+          });
+          if (!parsed.columns.length) return;
+          const flags = collectTableSlashOrder(tableName, parsed, validIsoCache);
+          if (flags.firstGt12) firstGt12 = true;
+          if (flags.secondGt12) secondGt12 = true;
+        } catch {
+          // Skipped tables are only consulted opportunistically for slash-date order.
+        }
+      };
+
+      for (const skipped of skippedLooseItems) {
+        scanDelimitedEntry(skipped.tableName, skipped.ext, skipped.bytes, skipped.name);
+        if (firstGt12 && secondGt12) return { firstGt12, secondGt12 };
+      }
+      for (const source of skippedZipSources) {
+        let plannedBytes = 0;
+        let seenEntries = 0;
+        let unpacked;
+        try {
+          unpacked = unzipSync(source.bytes, {
+            filter(file) {
+              seenEntries += 1;
+              if (seenEntries > MAX_ZIP_ENTRIES || isIgnoredArchivePath(file.name)) return false;
+              const baseName = file.name.split('/').pop();
+              const entryExt = fileExtension(baseName);
+              if (!delimitedExts.has(entryExt)) return false;
+              const tbl = normalizeTableName(baseName);
+              if (!tbl || !isKnownOmopTable(tbl) || allowedTableSet.has(tbl)) return false;
+              plannedBytes += Number(file.originalSize ?? 0);
+              return plannedBytes <= maxDecompressedBytes;
+            },
+          });
+        } catch {
+          continue;
+        }
+        for (const [key, data] of Object.entries(unpacked)) {
+          const baseName = key.split('/').pop();
+          scanDelimitedEntry(normalizeTableName(baseName), fileExtension(baseName), data, `${source.name}/${key}`);
+          if (firstGt12 && secondGt12) return { firstGt12, secondGt12 };
+        }
+      }
+      return { firstGt12, secondGt12 };
+    }
+    : null;
+
+  auditAndNormalizeOmopDates(tables, warnings, resolveSkippedSlashOrder);
 
   const tableNames = Object.keys(tables).sort();
   if (!tableNames.length && !jsonArtifacts.length) {

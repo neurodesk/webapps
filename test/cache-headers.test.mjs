@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
-import { loadAppsRegistry } from '../scripts/lib/apps-registry.mjs';
+import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 import { headersFile, isolationHeaders } from '../scripts/lib/vite-app-config.mjs';
 
 function parseHeadersFile(source) {
@@ -82,10 +84,19 @@ test('_headers applies immutable caching only to SHA-256 content-addressed share
     assert.deepEqual(cc, ['public, max-age=31536000, immutable'], path);
   }
 
-  const swrFontPaths = ['/fonts/InterVariable.woff2'];
-  for (const path of swrFontPaths) {
+  const fontFiles = await readdir(join(repoRoot, 'site', 'fonts'));
+  assert.ok(fontFiles.length > 0);
+  for (const file of fontFiles) {
+    const path = `/fonts/${file}`;
     const cc = matchedHeaders(rules, path).get('cache-control');
     assert.deepEqual(cc, ['public, max-age=86400, stale-while-revalidate=604800'], path);
+  }
+  assert.equal(matchedHeaders(rules, '/fonts/assets/x.woff2').get('cache-control').length, 1);
+
+  for (const app of registry.apps) {
+    assert.ok(!['assets', 'fonts', '_runtime'].includes(app.path), `app path collides with root rule: ${app.path}`);
+    const cc = matchedHeaders(rules, `/${app.path}/assets/index-abc12345.js`).get('cache-control');
+    assert.deepEqual(cc, ['public, max-age=3600, stale-while-revalidate=86400'], app.path);
   }
 
   const swrAssetPaths = [

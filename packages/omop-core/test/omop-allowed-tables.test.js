@@ -139,6 +139,65 @@ test('loadOmopFiles filters ZIP entries for both Array and Set allowedTables bef
 
   assert.deepEqual(fromArray.tableNames, ['person', 'visit_occurrence']);
   assert.deepEqual(fromSet.tableNames, ['person', 'visit_occurrence']);
+  await assert.rejects(
+    loadOmopFiles([archive], { allowedTables: 'person' }),
+    TypeError,
+  );
+  await assert.rejects(
+    loadOmopFiles([archive], { allowedTables: 42 }),
+    TypeError,
+  );
+});
+
+test('allowedTables preserves bundle-wide slash-date order evidence from excluded tables', async () => {
+  const entries = {
+    'cdm_source.csv': 'cdm_source_name,cdm_version\nSlashCDM,v5.4\n',
+    'person.csv': [
+      'person_id,gender_concept_id,year_of_birth',
+      '1,8507,1980',
+      '2,8532,1975',
+    ].join('\n'),
+    'observation_period.csv': [
+      'observation_period_id,person_id,observation_period_start_date,observation_period_end_date,period_type_concept_id',
+      '1,1,01/01/2020,12/12/2020,44814724',
+      '2,2,01/01/2020,12/12/2020,44814724',
+    ].join('\n'),
+    // All visit dates are individually ambiguous (day <= 12 and month <= 12).
+    // Under DMY (inferred from measurement.csv), 01/05 -> 03/05 and 10/05 -> 12/05 is a 7-day readmission.
+    'visit_occurrence.csv': [
+      'visit_occurrence_id,person_id,visit_concept_id,visit_start_date,visit_end_date,visit_type_concept_id',
+      '1,1,9201,01/05/2020,03/05/2020,32817',
+      '2,1,9201,10/05/2020,12/05/2020,32817',
+    ].join('\n'),
+    // Excluded by UTILIZATION_TABLES, yet provides the sole unambiguous DMY evidence (25/01/2020).
+    'measurement.csv': [
+      'measurement_id,person_id,measurement_concept_id,measurement_date,measurement_type_concept_id,value_as_number',
+      '1,1,3004249,25/01/2020,32817,120',
+    ].join('\n'),
+  };
+
+  const zip = makeZipFile('slash-dates.zip', entries);
+  const fullZip = await loadOmopFiles([zip]);
+  const filteredZip = await loadOmopFiles([zip], { allowedTables: UTILIZATION_TABLES });
+  assert.ok(!filteredZip.tableNames.includes('measurement'));
+
+  const params = { readmissionWindowDays: 30, minCellCount: 0 };
+  const fullUtil = runUtilizationProfile(fullZip, params);
+  const filteredUtil = runUtilizationProfile(filteredZip, params);
+  assert.deepEqual(filteredUtil, fullUtil);
+
+  // Also verify loose multi-file uploads preserve identical slash-date inference.
+  const looseFiles = Object.entries(entries).map(([name, text]) => {
+    const bytes = strToU8(text);
+    return {
+      name,
+      size: bytes.byteLength,
+      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    };
+  });
+  const filteredLoose = await loadOmopFiles(looseFiles, { allowedTables: UTILIZATION_TABLES });
+  assert.ok(!filteredLoose.tableNames.includes('measurement'));
+  assert.deepEqual(runUtilizationProfile(filteredLoose, params), fullUtil);
 });
 
 test('omop-utilization allowedTables skips unrelated tables and preserves exact scientific output', async () => {

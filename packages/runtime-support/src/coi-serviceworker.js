@@ -138,6 +138,7 @@ if (typeof window === 'undefined') {
             const cache = await caches.open(clientCacheName);
             const saved = await cache.match(clientIdentityKey(clientId));
             const reference = saved && manifestReference(await saved.text());
+            if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
             if (reference) {
                 clientReferences.set(clientId, reference);
                 return reference;
@@ -145,6 +146,7 @@ if (typeof window === 'undefined') {
         } catch (error) {
             console.warn("Runtime client identity cache read failed:", error);
         }
+        if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
         const client = await self.clients.get(clientId);
         if (client?.type !== "window") return;
         const reference = await new Promise(resolve => {
@@ -157,6 +159,7 @@ if (typeof window === 'undefined') {
             };
             client.postMessage({ type: "runtimeManifestRequest" }, [channel.port2]);
         });
+        if (clientReferences.has(clientId)) return clientReferences.get(clientId) || undefined;
         if (reference) await bindClientReference(clientId, reference);
         return reference;
     }

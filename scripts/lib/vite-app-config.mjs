@@ -40,7 +40,7 @@ export const headersFile = `/*\n${Object.entries({
 /_runtime/chunks/*
   Cache-Control: public, max-age=31536000, immutable
 
-/fonts/*
+/fonts/:file
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /assets/*

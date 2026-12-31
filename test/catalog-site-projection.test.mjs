@@ -53,7 +53,7 @@ test('deployed headers cache content-addressed shared assets immutably and bound
   assert.deepEqual(policies, [
     ['/_runtime/styles/*', 'Cache-Control: public, max-age=31536000, immutable'],
     ['/_runtime/chunks/*', 'Cache-Control: public, max-age=31536000, immutable'],
-    ['/fonts/*', 'Cache-Control: public, max-age=86400, stale-while-revalidate=604800'],
+    ['/fonts/:file', 'Cache-Control: public, max-age=86400, stale-while-revalidate=604800'],
     ['/assets/*', 'Cache-Control: public, max-age=3600, stale-while-revalidate=86400'],
     ['/:app/assets/*', 'Cache-Control: public, max-age=3600, stale-while-revalidate=86400'],
   ]);
