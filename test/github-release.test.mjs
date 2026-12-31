@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { isPublishedSuiteMatch, isRetryableHttpStatus, readDraftRelease, readExistingRelease, readPublishedSuite, resolveExistingReleaseAction, retryGh } from '../scripts/lib/github-release.mjs';
+import { createSleepBudget, isPublishedSuiteMatch, isRetryableGhError, isRetryableHttpStatus, readDraftRelease, readExistingRelease, readPublishedSuite, resolveExistingReleaseAction, retryGh } from '../scripts/lib/github-release.mjs';
 
 test('only a missing GitHub release permits creation; failures remain actionable', () => {
   const missing = Object.assign(new Error('gh failed'), { stderr: 'release not found' });
@@ -108,12 +108,29 @@ test('retryGh retries transient GitHub and transport errors with backoff and sto
   assert.equal(isRetryableHttpStatus(403), false);
   assert.equal(isRetryableHttpStatus(404), false);
 
+  // Explicit HTTP status codes take precedence over transport-like wording in 4xx errors.
+  assert.equal(isRetryableGhError(ghError('Request Time-out (HTTP 408)')), true);
+  assert.equal(isRetryableGhError(ghError('HTTP 429: Too Many Requests')), true);
+  assert.equal(isRetryableGhError(ghError('HTTP 403: API rate limit exceeded')), true);
+  assert.equal(isRetryableGhError(ghError('HTTP 403: Resource not accessible by integration')), false);
+  assert.equal(isRetryableGhError(ghError('HTTP 422: Validation Failed (invalid timeout value)')), false);
+  assert.equal(isRetryableGhError(ghError('Post "https://api.github.com": TLS handshake timeout')), true);
+
+  // Sleep budget caps total sleep time across nested retries.
+  const budgetSleeps = [];
+  const budget = createSleepBudget(150, async (ms) => { budgetSleeps.push(ms); });
+  assert.equal(await budget.sleep(100), true);
+  assert.equal(await budget.sleep(100), true);
+  assert.equal(await budget.sleep(100), false);
+  assert.deepEqual(budgetSleeps, [100, 50]);
+  assert.equal(budget.remaining(), 0);
+
   const sleeps = [];
   let calls = 0;
   const result = await retryGh(() => {
     calls += 1;
     if (calls === 1) throw ghError('HTTP 500 (https://api.github.com/repos/neurodesk/webapps/releases/504745157)');
-    if (calls === 2) throw ghError('HTTP 502: Bad Gateway');
+    if (calls === 2) throw ghError('Request Time-out (HTTP 408)');
     return 'ok';
   }, { attempts: 4, baseDelayMs: 100, sleep: async (ms) => { sleeps.push(ms); }, log: () => {} });
   assert.equal(result, 'ok');
@@ -124,9 +141,9 @@ test('retryGh retries transient GitHub and transport errors with backoff and sto
   await assert.rejects(
     retryGh(() => {
       clientCalls += 1;
-      throw ghError('HTTP 403: Resource not accessible by integration');
+      throw ghError('HTTP 422: Validation Failed (invalid timeout value)');
     }, { attempts: 4, baseDelayMs: 100, sleep: async () => {}, log: () => {} }),
-    /HTTP 403/,
+    /HTTP 422/,
   );
   assert.equal(clientCalls, 1);
 

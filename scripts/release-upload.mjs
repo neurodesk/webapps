@@ -12,7 +12,7 @@ import { basename, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ghErrorSummary, isRetryableGhError, isRetryableHttpStatus } from './lib/github-release.mjs';
+import { createSleepBudget, ghErrorSummary, isRetryableGhError, isRetryableHttpStatus } from './lib/github-release.mjs';
 
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
 
@@ -20,6 +20,13 @@ const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
 // right after create, upload or publish.
 export const DEFAULT_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 4000, 8000, 15000]);
 export const DEFAULT_TRANSIENT_ATTEMPTS = 3;
+
+class VerificationTimeoutError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'VerificationTimeoutError';
+  }
+}
 
 function isCommitSha(value) {
   return typeof value === 'string' && COMMIT_SHA.test(value);
@@ -40,6 +47,7 @@ async function retryRest(operation, {
   attempts = DEFAULT_TRANSIENT_ATTEMPTS,
   retryDelays = DEFAULT_RETRY_DELAYS_MS,
   sleep = delay,
+  budget = null,
   log = console.warn,
   label = 'GitHub REST',
 } = {}) {
@@ -49,8 +57,16 @@ async function retryRest(operation, {
     } catch (error) {
       if (attempt >= attempts || !isRetryableRestError(error)) throw error;
       const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
-      log(`${label} failed (${firstErrorLine(error)}); retrying in ${waitMs}ms (attempt ${attempt}/${attempts})`);
-      await sleep(waitMs);
+      if (budget) {
+        if (budget.remaining() <= 0) throw error;
+        const actual = Math.min(waitMs, budget.remaining());
+        log(`${label} failed (${firstErrorLine(error)}); retrying in ${actual}ms (attempt ${attempt}/${attempts})`);
+        const slept = await budget.sleep(waitMs);
+        if (!slept) throw error;
+      } else {
+        log(`${label} failed (${firstErrorLine(error)}); retrying in ${waitMs}ms (attempt ${attempt}/${attempts})`);
+        await sleep(waitMs);
+      }
     }
   }
 }
@@ -198,15 +214,24 @@ export async function waitForRelease({
   check,
   retryDelays = DEFAULT_RETRY_DELAYS_MS,
   sleep = delay,
+  budget = null,
 }) {
   for (let attempt = 0; ; attempt += 1) {
     const value = await read();
     const verdict = check(value);
     if (verdict.status === 'ok') return verdict.value;
-    if (verdict.status === 'fail' || attempt >= retryDelays.length) {
+    if (verdict.status === 'fail') {
       throw new Error(verdict.message);
     }
-    await sleep(retryDelays[attempt]);
+    if (attempt >= retryDelays.length) {
+      throw new VerificationTimeoutError(verdict.message);
+    }
+    if (budget) {
+      const slept = await budget.sleep(retryDelays[attempt]);
+      if (!slept) throw new VerificationTimeoutError(verdict.message);
+    } else {
+      await sleep(retryDelays[attempt]);
+    }
   }
 }
 
@@ -296,6 +321,77 @@ function inspectUploadedAsset(tag, local, asset) {
   return { status: 'ok', value: asset };
 }
 
+/**
+ * Delete a `starter` asset by ID, re-reading its state directly before EVERY
+ * DELETE attempt so a retry can never remove an asset that settled to `uploaded`.
+ * Returns `{ status: 'uploaded', asset }` if the asset is uploaded, or
+ * `{ status: 'deleted' }` once confirmed absent/deleted.
+ */
+async function deleteStarterAssetSafely({
+  client,
+  repo,
+  tag,
+  local,
+  assetId,
+  readRetry,
+  log,
+}) {
+  const attempts = readRetry.attempts ?? DEFAULT_TRANSIENT_ATTEMPTS;
+  const retryDelays = readRetry.retryDelays ?? DEFAULT_RETRY_DELAYS_MS;
+  const budget = readRetry.budget ?? null;
+  const sleep = readRetry.sleep ?? delay;
+  for (let attempt = 1; ; attempt += 1) {
+    const fresh = await readAssetById(client, repo, assetId, readRetry);
+    if (!fresh) {
+      return { status: 'deleted' };
+    }
+    if (isUploadedAsset(fresh)) {
+      return { status: 'uploaded', asset: fresh };
+    }
+    if (fresh.state !== 'starter') {
+      throw new Error(`${tag}: refusing to delete asset #${assetId} (${local.name}) in unexpected state ${fresh.state}`);
+    }
+    try {
+      await client.request('DELETE', `/repos/${repo}/releases/assets/${encodeURIComponent(String(assetId))}`);
+      return { status: 'deleted' };
+    } catch (error) {
+      if (error?.status === 404) {
+        return { status: 'deleted' };
+      }
+      if (!isRetryableRestError(error) || attempt >= attempts) throw error;
+      const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
+      if (budget) {
+        if (budget.remaining() <= 0) throw error;
+        const actual = Math.min(waitMs, budget.remaining());
+        log(`${tag}: DELETE starter asset #${assetId} failed (${firstErrorLine(error)}); re-checking state in ${actual}ms (attempt ${attempt}/${attempts})`);
+        const slept = await budget.sleep(waitMs);
+        if (!slept) throw error;
+      } else {
+        log(`${tag}: DELETE starter asset #${assetId} failed (${firstErrorLine(error)}); re-checking state in ${waitMs}ms (attempt ${attempt}/${attempts})`);
+        await sleep(waitMs);
+      }
+    }
+  }
+}
+
+function validateDraftReadyToPublish(draft, { tag, draftId, localFiles }) {
+  if (!draft || draft.id !== draftId || !draft.draft) {
+    throw new Error(`${tag}: draft #${draftId} is missing or no longer a draft; refusing to publish`);
+  }
+  if (draft.tag_name !== tag) {
+    throw new Error(
+      `${tag}: draft #${draftId} has unexpected tag_name ${JSON.stringify(draft.tag_name)}; refusing to publish`,
+    );
+  }
+  for (const local of localFiles) {
+    const asset = (draft.assets ?? []).find((item) => item.name === local.name);
+    const verdict = inspectUploadedAsset(tag, local, asset);
+    if (verdict.status !== 'ok') {
+      throw new Error(`${tag}: refusing to publish draft #${draftId}: ${verdict.message}`);
+    }
+  }
+}
+
 async function uploadAndVerifyById({
   client,
   repo,
@@ -308,7 +404,9 @@ async function uploadAndVerifyById({
   transientAttempts = DEFAULT_TRANSIENT_ATTEMPTS,
   sleep,
 }) {
-  const readRetry = { attempts: transientAttempts, retryDelays, sleep, log };
+  const maxSleepMs = retryDelays.reduce((total, ms) => total + ms, 0);
+  const budget = createSleepBudget(maxSleepMs, sleep);
+  const readRetry = { attempts: transientAttempts, retryDelays, sleep, budget, log };
   for (let attempt = 1; ; attempt += 1) {
     let uploadError = null;
     try {
@@ -316,6 +414,8 @@ async function uploadAndVerifyById({
     } catch (error) {
       uploadError = error;
     }
+    const canRetryUpload = Boolean(uploadError && isRetryableRestError(uploadError) && attempt < transientAttempts);
+    const verifyDelays = canRetryUpload ? retryDelays.slice(0, Math.min(2, retryDelays.length)) : retryDelays;
     try {
       const asset = await waitForRelease({
         read: () => readReleaseById(client, repo, releaseId, readRetry),
@@ -324,15 +424,17 @@ async function uploadAndVerifyById({
           const candidate = (release.assets ?? []).find((item) => item.name === local.name);
           return inspectUploadedAsset(tag, local, candidate);
         },
-        retryDelays,
+        retryDelays: verifyDelays,
         sleep,
+        budget,
       });
       if (uploadError) {
         log(`${tag}: verified ${local.name} on release #${releaseId} after upload error (${firstErrorLine(uploadError)}): ${local.size} bytes, sha256:${local.sha256}`);
       }
       return asset;
     } catch (verifyError) {
-      if (uploadError && isRetryableRestError(uploadError) && attempt < transientAttempts) {
+      // Only retry upload on visibility timeout; propagate auth, validation, and integrity errors immediately.
+      if (verifyError instanceof VerificationTimeoutError && canRetryUpload && budget.remaining() > 0) {
         const latest = await readReleaseById(client, repo, releaseId, readRetry);
         const candidate = (latest?.assets ?? []).find((item) => item.name === local.name);
         if (candidate && isUploadedAsset(candidate)) {
@@ -340,25 +442,30 @@ async function uploadAndVerifyById({
           throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
         }
         if (candidate && candidate.state === 'starter' && candidate.id != null) {
-          const fresh = await readAssetById(client, repo, candidate.id, readRetry);
-          if (fresh && isUploadedAsset(fresh)) {
-            if (assetMatchesLocal(fresh, local)) return fresh;
-            throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
+          const cleanup = await deleteStarterAssetSafely({
+            client,
+            repo,
+            tag,
+            local,
+            assetId: candidate.id,
+            readRetry,
+            log,
+          });
+          if (cleanup.status === 'uploaded') {
+            if (assetMatchesLocal(cleanup.asset, local)) return cleanup.asset;
+            throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${describeAssetMismatch(tag, local, cleanup.asset)}`);
           }
-          if (fresh && fresh.state === 'starter') {
-            await retryRest(
-              () => client.request('DELETE', `/repos/${repo}/releases/assets/${encodeURIComponent(String(candidate.id))}`),
-              { ...readRetry, label: `DELETE starter asset #${candidate.id}` },
-            );
-            log(`${tag}: deleted incomplete starter asset #${candidate.id} (${local.name}) before retrying upload`);
-          }
+          log(`${tag}: deleted incomplete starter asset #${candidate.id} (${local.name}) before retrying upload`);
         }
         const waitMs = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 1000;
-        log(`${tag}: upload ${local.name} failed (${firstErrorLine(uploadError)}); retrying in ${waitMs}ms (attempt ${attempt}/${transientAttempts})`);
-        await sleep(waitMs);
-        continue;
+        const actual = Math.min(waitMs, budget.remaining());
+        if (actual > 0) {
+          log(`${tag}: upload ${local.name} failed (${firstErrorLine(uploadError)}); retrying in ${actual}ms (attempt ${attempt}/${transientAttempts})`);
+          const slept = await budget.sleep(waitMs);
+          if (slept) continue;
+        }
       }
-      if (uploadError) {
+      if (uploadError && verifyError instanceof VerificationTimeoutError) {
         throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
       }
       throw verifyError;
@@ -415,22 +522,22 @@ async function completePublishedRelease({
       if (asset.id == null) {
         throw new Error(`${tag}: incomplete asset ${local.name} (state=${asset.state}) has no asset id`);
       }
-      // Read the asset by ID directly before deleting to guarantee we never delete an uploaded file.
-      const fresh = await readAssetById(client, repo, asset.id, readRetry);
-      if (fresh && isUploadedAsset(fresh)) {
+      // Re-read the asset by ID directly inside every delete attempt to guarantee we never delete an uploaded file.
+      const cleanup = await deleteStarterAssetSafely({
+        client,
+        repo,
+        tag,
+        local,
+        assetId: asset.id,
+        readRetry,
+        log,
+      });
+      if (cleanup.status === 'uploaded') {
         log(`${tag}: asset #${asset.id} (${local.name}) is now uploaded; keeping existing file`);
         kept.push(local.name);
         continue;
       }
-      if (fresh && fresh.state === 'starter') {
-        await retryRest(
-          () => client.request('DELETE', `/repos/${repo}/releases/assets/${encodeURIComponent(String(asset.id))}`),
-          { ...readRetry, label: `DELETE starter asset #${asset.id}` },
-        );
-        log(`${tag}: deleted incomplete starter asset #${asset.id} (${local.name}) before uploading`);
-      } else if (fresh) {
-        throw new Error(`${tag}: refusing to delete asset #${asset.id} (${local.name}) in unexpected state ${fresh.state}`);
-      }
+      log(`${tag}: deleted incomplete starter asset #${asset.id} (${local.name}) before uploading`);
       await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, transientAttempts, sleep });
       log(`${tag}: uploaded ${local.name} to published release #${releaseId} (${local.size} bytes, sha256:${local.sha256})`);
       uploaded.push(local.name);
@@ -639,11 +746,15 @@ export async function publishRelease({
     uploaded.push(local.name);
   }
 
-  // Verify every local file on our draft ID before publishing.
-  await waitForRelease({
+  // Verify every local file and expected tag on our draft ID before publishing.
+  const verifiedDraft = await waitForRelease({
     read: () => readReleaseById(rest, repo, draftId, readRetry),
     check: (release) => {
       if (!release) return { status: 'retry', message: `${tag}: draft release #${draftId} is not visible yet` };
+      if (!release.draft) return { status: 'fail', message: `${tag}: draft release #${draftId} is no longer a draft` };
+      if (release.tag_name !== tag) {
+        return { status: 'fail', message: `${tag}: draft #${draftId} has unexpected tag_name ${JSON.stringify(release.tag_name)}; refusing to publish` };
+      }
       for (const local of localFiles) {
         const asset = (release.assets ?? []).find((item) => item.name === local.name);
         const verdict = inspectUploadedAsset(tag, local, asset);
@@ -654,6 +765,7 @@ export async function publishRelease({
     retryDelays,
     sleep,
   });
+  validateDraftReadyToPublish(verifiedDraft, { tag, draftId, localFiles });
 
   // 6. Re-verify the tag once more immediately before publishing.
   const prePublishTagCommit = await readTagCommit(rest, repo, tag, readRetry);
@@ -664,7 +776,7 @@ export async function publishRelease({
     );
   }
 
-  // 7. Publish our own draft by ID (retrying transient 5xx/429/transport errors if still draft).
+  // 7. Publish our own draft by ID (retrying transient 5xx/429/transport errors only after revalidating draft tag + assets + git tag).
   const publishPayload = {
     draft: false,
     target_commitish: targetSha,
@@ -726,10 +838,16 @@ export async function publishRelease({
             sleep,
           });
         }
+        if (byId && !byId.draft && byId.tag_name !== tag) {
+          throw new Error(
+            `${tag}: draft #${draftId} was published under unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
+          );
+        }
         if (byTag || (byId && !byId.draft)) {
           break;
         }
         if (byId && byId.draft) {
+          validateDraftReadyToPublish(byId, { tag, draftId, localFiles });
           const retryTagCommit = await readTagCommit(rest, repo, tag, readRetry);
           if (retryTagCommit && retryTagCommit !== normalizedTarget) {
             throw new Error(
@@ -758,9 +876,21 @@ export async function publishRelease({
         if (byTag && byTag.id !== draftId) {
           return { status: 'ok', value: { kind: 'concurrent', release: byTag } };
         }
+        if (byId && !byId.draft && byId.tag_name !== tag) {
+          return {
+            status: 'fail',
+            message: `${tag}: draft #${draftId} was published under unexpected tag_name ${JSON.stringify(byId.tag_name)}`,
+          };
+        }
         const release = byTag ?? (byId && !byId.draft ? byId : null);
         if (!release || release.draft) {
           return { status: 'retry', message: `${tag}: draft #${draftId} is not yet visible as published` };
+        }
+        if (release.tag_name !== tag) {
+          return {
+            status: 'fail',
+            message: `${tag}: published release #${release.id} has unexpected tag_name ${JSON.stringify(release.tag_name)}`,
+          };
         }
         for (const local of localFiles) {
           const asset = (release.assets ?? []).find((item) => item.name === local.name);

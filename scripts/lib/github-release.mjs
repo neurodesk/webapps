@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const RETRYABLE_GH_ERROR = /HTTP 5\d\d|HTTP 429|rate limit|secondary rate limit|timed out|timeout|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|connection reset|connection refused|stream error|\bEOF\b|broken pipe|TLS handshake/i;
+const HTTP_STATUS_RE = /\bHTTP\s+(\d{3})\b/gi;
+const CONFIRMED_RATE_LIMIT_RE = /rate limit exceeded|secondary rate limit|abuse detection/i;
+const RETRYABLE_TRANSPORT_ERROR_RE = /(?:secondary )?rate limit|timed out|timeout|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|connection reset|connection refused|stream error|\bEOF\b|broken pipe|TLS handshake/i;
 const RETRYABLE_HTTP_STATUS = new Set([408, 429]);
 
 function errorText(error) {
@@ -16,12 +18,33 @@ export function ghErrorSummary(error) {
   return text.split(/\r?\n/)[0] || 'unknown error';
 }
 
-export function isRetryableGhError(error) {
-  return RETRYABLE_GH_ERROR.test(errorText(error));
-}
-
 export function isRetryableHttpStatus(status) {
   return typeof status === 'number' && (status >= 500 || RETRYABLE_HTTP_STATUS.has(status));
+}
+
+export function isRetryableGhError(error) {
+  const text = errorText(error);
+  const statuses = [...text.matchAll(HTTP_STATUS_RE)].map((match) => Number(match[1]));
+  if (statuses.length) {
+    if (statuses.some((status) => isRetryableHttpStatus(status))) return true;
+    if (statuses.includes(403) && CONFIRMED_RATE_LIMIT_RE.test(text)) return true;
+    return false;
+  }
+  return RETRYABLE_TRANSPORT_ERROR_RE.test(text);
+}
+
+export function createSleepBudget(maxSleepMs, sleep = delay) {
+  let remainingMs = Math.max(0, Number.isFinite(maxSleepMs) ? maxSleepMs : 0);
+  return {
+    remaining: () => remainingMs,
+    async sleep(ms) {
+      if (remainingMs <= 0) return false;
+      const actual = Math.min(ms, remainingMs);
+      remainingMs -= actual;
+      await sleep(actual);
+      return true;
+    },
+  };
 }
 
 export function runGh(args, { exec = execFileSync, maxBuffer = 64 * 1024 * 1024 } = {}) {
@@ -32,6 +55,7 @@ export async function retryGh(operation, {
   attempts = 5,
   baseDelayMs = 5000,
   sleep = delay,
+  budget = null,
   log = console.warn,
   label = 'gh',
 } = {}) {
@@ -41,8 +65,16 @@ export async function retryGh(operation, {
     } catch (error) {
       if (attempt >= attempts || !isRetryableGhError(error)) throw error;
       const waitMs = baseDelayMs * attempt;
-      log(`${label} failed (${ghErrorSummary(error)}); retrying in ${waitMs}ms (attempt ${attempt}/${attempts})`);
-      await sleep(waitMs);
+      if (budget) {
+        if (budget.remaining() <= 0) throw error;
+        const actual = Math.min(waitMs, budget.remaining());
+        log(`${label} failed (${ghErrorSummary(error)}); retrying in ${actual}ms (attempt ${attempt}/${attempts})`);
+        const slept = await budget.sleep(waitMs);
+        if (!slept) throw error;
+      } else {
+        log(`${label} failed (${ghErrorSummary(error)}); retrying in ${waitMs}ms (attempt ${attempt}/${attempts})`);
+        await sleep(waitMs);
+      }
     }
   }
 }

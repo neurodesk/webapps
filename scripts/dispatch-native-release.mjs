@@ -9,7 +9,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ghErrorSummary, retryGh, runGh } from './lib/github-release.mjs';
+import { createSleepBudget, ghErrorSummary, isRetryableGhError, retryGh, runGh } from './lib/github-release.mjs';
 import { nativeReleases, portableSpecs, portableSpecsAt } from './lib/native-releases.mjs';
 import { missingNativePlatforms } from './lib/unreleased-apps.mjs';
 import { DEFAULT_RETRY_DELAYS_MS, waitForRelease } from './release-upload.mjs';
@@ -42,6 +42,7 @@ export async function listWorkflowRunsForTag({
   attempts = 5,
   baseDelayMs = 2000,
   sleep = delay,
+  budget = null,
   log = console.warn,
 }) {
   const matching = [];
@@ -51,7 +52,7 @@ export async function listWorkflowRunsForTag({
         'api',
         `repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs?branch=${encodeURIComponent(tag)}&per_page=100&page=${page}`,
       ]),
-      { attempts, baseDelayMs, sleep, log, label: `gh api workflows/${workflow}/runs (page ${page})` },
+      { attempts, baseDelayMs, sleep, budget, log, label: `gh api workflows/${workflow}/runs (page ${page})` },
     );
     const payload = JSON.parse(raw);
     const runs = payload?.workflow_runs ?? [];
@@ -68,16 +69,30 @@ export async function listActiveWorkflowRuns(options) {
   return runs.filter((run) => ACTIVE_RUN_STATUSES.has(run?.status));
 }
 
-async function waitForNewWorkflowRun({ gh, repo, workflow, tag, sinceMs, retryDelays, sleep, retryOptions }) {
+async function waitForNewWorkflowRun({ gh, repo, workflow, tag, sinceMs, knownRunIds, retryDelays, sleep, retryOptions }) {
+  const maxPollSleepMs = retryDelays.reduce((total, ms) => total + ms, 0);
+  const budget = createSleepBudget(maxPollSleepMs, sleep);
+  const pollReadOptions = { ...retryOptions, budget };
   for (let attempt = 0; ; attempt += 1) {
-    const runs = await listWorkflowRunsForTag({ gh, repo, workflow, tag, ...retryOptions });
+    let runs;
+    try {
+      runs = await listWorkflowRunsForTag({ gh, repo, workflow, tag, ...pollReadOptions });
+    } catch (error) {
+      if (!isRetryableGhError(error)) throw error;
+      if (attempt >= retryDelays.length || budget.remaining() <= 0) return null;
+      const slept = await budget.sleep(retryDelays[attempt]);
+      if (!slept) return null;
+      continue;
+    }
     const created = runs.find((run) => {
+      if (run?.id == null || knownRunIds.has(run.id)) return false;
       const ts = Date.parse(run?.created_at ?? '');
       return Number.isFinite(ts) && ts >= sinceMs;
     });
     if (created) return created;
-    if (attempt >= retryDelays.length) return null;
-    await sleep(retryDelays[attempt]);
+    if (attempt >= retryDelays.length || budget.remaining() <= 0) return null;
+    const slept = await budget.sleep(retryDelays[attempt]);
+    if (!slept) return null;
   }
 }
 
@@ -111,14 +126,17 @@ export async function dispatchNativeRelease({
   const skippedComplete = [];
   const skippedActive = [];
   for (const source of localSources) {
-    // 1. Read active runs FIRST so a build finishing between reads cannot trigger a second build.
-    const activeRuns = await listActiveWorkflowRuns({ gh, repo, workflow: source.workflow, tag, ...readRetryOptions });
+    // 1. Read existing runs FIRST so a build finishing between reads cannot trigger a second build,
+    //    and retain pre-dispatch run IDs so an older completed run can never confirm a failed dispatch.
+    const preDispatchRuns = await listWorkflowRunsForTag({ gh, repo, workflow: source.workflow, tag, ...readRetryOptions });
+    const activeRuns = preDispatchRuns.filter((run) => ACTIVE_RUN_STATUSES.has(run?.status));
     if (activeRuns.length) {
       const first = activeRuns[0];
       log(`${app}: ${source.workflow} already has an active run (${first.status}, #${first.id ?? 'unknown'}) for ${tag}; skipping`);
       skippedActive.push(source.workflow);
       continue;
     }
+    const knownRunIds = new Set(preDispatchRuns.map((run) => run?.id).filter((id) => id != null));
 
     // 2. Read the published release assets SECOND (retrying brief propagation lag right after publishing).
     const release = await waitForRelease({
@@ -143,21 +161,27 @@ export async function dispatchNativeRelease({
       continue;
     }
 
-    // 3. Dispatch once. If dispatch errors, poll for up to 60 s for a newly created run; never dispatch twice.
+    // 3. Dispatch once against the exact target repo. If dispatch errors, poll for up to 60 s for a newly created run; never dispatch twice.
     const dispatchedAtMs = now();
     let dispatchError = null;
     try {
-      gh(['workflow', 'run', source.workflow, '--ref', tag, '-f', `${source.publishInput}=true`]);
+      gh(['workflow', 'run', source.workflow, '--repo', repo, '--ref', tag, '-f', `${source.publishInput}=true`]);
     } catch (error) {
       dispatchError = error;
     }
     if (dispatchError) {
+      if (!isRetryableGhError(dispatchError)) {
+        throw new Error(
+          `${app}: failed to dispatch ${source.workflow} at ${tag} (${ghErrorSummary(dispatchError)})`,
+        );
+      }
       const confirmed = await waitForNewWorkflowRun({
         gh,
         repo,
         workflow: source.workflow,
         tag,
         sinceMs: dispatchedAtMs - 5000,
+        knownRunIds,
         retryDelays: dispatchPollDelays,
         sleep,
         retryOptions: readRetryOptions,

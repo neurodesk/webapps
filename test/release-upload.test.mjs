@@ -28,6 +28,7 @@ import {
   readPublishedReleaseByTag,
   readTagCommit,
 } from '../scripts/release-upload.mjs';
+import { stubCommand } from '../test-utils/stub-command.mjs';
 
 const execFileAsync = promisify(execFile);
 const SHA_A = 'a'.repeat(40);
@@ -1107,4 +1108,366 @@ test('release-upload CLI streams uploads and publishes end-to-end against a loop
   assert.equal(releases[0].generate_release_notes, true);
   assert.equal(releases[0].assets[0].digest, digest);
   assert.equal(releases[0].assets[0].size, bytes.length);
+});
+
+test('deleteStarterAssetSafely re-checks asset state before every DELETE retry and reconciles 404 cleanup at both sites', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'release-upload-delete-safety-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const archive = join(dir, 'demo-0.1.20261231-web.zip');
+  const bytes = 'replacement-bytes';
+  await writeFile(archive, bytes);
+  const expectedDigest = `sha256:${sha256Hex(bytes)}`;
+
+  // Site 1 (completePublishedRelease): DELETE returns 503 and asset settles to `uploaded` during backoff ->
+  // retry MUST re-read state, refuse to DELETE again, and keep the uploaded asset untouched.
+  const settledDigest = `sha256:${sha256Hex('settled-original-bytes')}`;
+  const publishedSite = createFakeGitHubRest({
+    releases: [{
+      id: 701,
+      tag_name: 'demo-v0.1.20261231',
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/701/assets{?name,label}`,
+      assets: [{ id: 801, name: 'demo-0.1.20261231-web.zip', size: 0, digest: null, state: 'starter' }],
+    }],
+    tags: { 'demo-v0.1.20261231': { ref: 'refs/tags/demo-v0.1.20261231', object: { type: 'commit', sha: SHA_A } } },
+  });
+  let site1Deletes = 0;
+  const site1Client = {
+    apiBase: publishedSite.client.apiBase,
+    uploadAsset: (...args) => publishedSite.client.uploadAsset(...args),
+    async request(method, path, opts) {
+      if (method === 'DELETE' && path.endsWith('/assets/801')) {
+        site1Deletes += 1;
+        // Asset settles to uploaded while DELETE returned 503.
+        const asset = publishedSite.state.releases[0].assets[0];
+        asset.state = 'uploaded';
+        asset.size = 22;
+        asset.digest = settledDigest;
+        throw new GitHubApiError(`DELETE ${path}: HTTP 503 Service Unavailable`, { status: 503, method, url: path });
+      }
+      return publishedSite.client.request(method, path, opts);
+    },
+  };
+  const site1Res = await publishRelease({
+    tag: 'demo-v0.1.20261231',
+    targetSha: SHA_A,
+    files: [archive],
+    repo: REPO,
+    client: site1Client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(site1Res.status, 'unchanged');
+  assert.deepEqual(site1Res.kept, ['demo-0.1.20261231-web.zip']);
+  assert.equal(site1Deletes, 1, 'must never issue a second DELETE after asset settled to uploaded');
+  assert.equal(publishedSite.state.releases[0].assets[0].digest, settledDigest);
+
+  // Site 1b: DELETE removes the starter asset server-side then returns 503 -> retry re-reads 404,
+  // treats cleanup as complete, and uploads cleanly.
+  const vanishedSite = createFakeGitHubRest({
+    releases: [{
+      id: 702,
+      tag_name: 'demo-v0.1.20261231',
+      target_commitish: SHA_A,
+      draft: false,
+      upload_url: `https://uploads.github.test/repos/${REPO}/releases/702/assets{?name,label}`,
+      assets: [{ id: 802, name: 'demo-0.1.20261231-web.zip', size: 0, digest: null, state: 'starter' }],
+    }],
+    tags: { 'demo-v0.1.20261231': { ref: 'refs/tags/demo-v0.1.20261231', object: { type: 'commit', sha: SHA_A } } },
+  });
+  let vanishedDeletes = 0;
+  const vanishedClient = {
+    apiBase: vanishedSite.client.apiBase,
+    uploadAsset: (...args) => vanishedSite.client.uploadAsset(...args),
+    async request(method, path, opts) {
+      if (method === 'DELETE' && path.endsWith('/assets/802')) {
+        vanishedDeletes += 1;
+        vanishedSite.state.releases[0].assets = [];
+        throw new GitHubApiError(`DELETE ${path}: HTTP 503 Service Unavailable`, { status: 503, method, url: path });
+      }
+      return vanishedSite.client.request(method, path, opts);
+    },
+  };
+  const vanishedRes = await publishRelease({
+    tag: 'demo-v0.1.20261231',
+    targetSha: SHA_A,
+    files: [archive],
+    repo: REPO,
+    client: vanishedClient,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(vanishedRes.status, 'added');
+  assert.equal(vanishedDeletes, 1);
+  assert.equal(vanishedSite.state.releases[0].assets[0].digest, expectedDigest);
+
+  // Site 2 (uploadAndVerifyById): upload fails 503 leaving a starter asset; DELETE returns 503 and
+  // the asset settles to `uploaded` with matching digest during backoff -> preserves asset without second DELETE.
+  const draftSite = createFakeGitHubRest({});
+  let site2Uploads = 0;
+  let site2Deletes = 0;
+  const site2Client = {
+    apiBase: draftSite.client.apiBase,
+    async request(method, path, opts) {
+      if (method === 'DELETE' && path.includes('/releases/assets/')) {
+        site2Deletes += 1;
+        const asset = draftSite.state.releases[0].assets[0];
+        asset.state = 'uploaded';
+        asset.size = bytes.length;
+        asset.digest = expectedDigest;
+        throw new GitHubApiError(`DELETE ${path}: HTTP 503 Service Unavailable`, { status: 503, method, url: path });
+      }
+      return draftSite.client.request(method, path, opts);
+    },
+    async uploadAsset(uploadUrl, local) {
+      site2Uploads += 1;
+      if (site2Uploads === 1) {
+        draftSite.state.releases[0].assets.push({ id: 803, name: local.name, size: 0, digest: null, state: 'starter' });
+        throw new GitHubApiError(`POST ${uploadUrl}: HTTP 503 Service Unavailable`, { status: 503, method: 'POST', url: uploadUrl });
+      }
+      return draftSite.client.uploadAsset(uploadUrl, local);
+    },
+  };
+  const site2Res = await publishRelease({
+    tag: 'demo-v0.1.20261231',
+    targetSha: SHA_A,
+    files: [archive],
+    repo: REPO,
+    client: site2Client,
+    log: () => {},
+    ...FAST,
+  });
+  assert.equal(site2Res.status, 'created');
+  assert.equal(site2Deletes, 1, 'uploadAndVerifyById must not issue a second DELETE once asset settled');
+  assert.equal(site2Uploads, 1, 'settled matching asset skips redundant upload');
+});
+
+test('PATCH retry revalidates draft tag and assets, upload propagates permanent verify errors, and nested sleeps stay bounded', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'release-upload-invariants-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const archive = join(dir, 'demo-0.1.20261231-web.zip');
+  const bytes = 'invariant-check-bytes';
+  await writeFile(archive, bytes);
+
+  // 1. Draft asset removed after first PATCH 500 -> must refuse to issue a second PATCH!
+  const missingAssetDraft = createFakeGitHubRest({});
+  let missingPatches = 0;
+  const missingAssetClient = {
+    apiBase: missingAssetDraft.client.apiBase,
+    uploadAsset: (...args) => missingAssetDraft.client.uploadAsset(...args),
+    async request(method, path, opts) {
+      if (method === 'PATCH') {
+        missingPatches += 1;
+        if (missingPatches === 1) {
+          missingAssetDraft.state.releases[0].assets = [];
+          throw new GitHubApiError(`PATCH ${path}: HTTP 500 Internal Server Error`, { status: 500, method, url: path });
+        }
+      }
+      return missingAssetDraft.client.request(method, path, opts);
+    },
+  };
+  await assert.rejects(
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: missingAssetClient, log: () => {}, ...FAST }),
+    /refusing to publish draft/,
+  );
+  assert.equal(missingPatches, 1, 'must not retry PATCH after draft asset disappeared');
+  assert.equal(missingAssetDraft.state.releases[0].draft, true);
+
+  // 2. Draft renamed to another tag after first PATCH 500 -> must refuse to retry PATCH!
+  const renamedDraft = createFakeGitHubRest({});
+  let renamedPatches = 0;
+  const renamedClient = {
+    apiBase: renamedDraft.client.apiBase,
+    uploadAsset: (...args) => renamedDraft.client.uploadAsset(...args),
+    async request(method, path, opts) {
+      if (method === 'PATCH') {
+        renamedPatches += 1;
+        if (renamedPatches === 1) {
+          renamedDraft.state.releases[0].tag_name = 'other-app-v9.9.9';
+          throw new GitHubApiError(`PATCH ${path}: HTTP 500 Internal Server Error`, { status: 500, method, url: path });
+        }
+      }
+      return renamedDraft.client.request(method, path, opts);
+    },
+  };
+  await assert.rejects(
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: renamedClient, log: () => {}, ...FAST }),
+    /unexpected tag_name "other-app-v9\.9\.9"/,
+  );
+  assert.equal(renamedPatches, 1, 'must not retry PATCH after draft tag_name changed');
+  assert.equal(renamedDraft.state.releases[0].draft, true);
+
+  // 2b. Draft published under unexpected tag_name after PATCH 500 -> final confirmation rejects it!
+  const renamedPublished = createFakeGitHubRest({});
+  const renamedPubClient = {
+    apiBase: renamedPublished.client.apiBase,
+    uploadAsset: (...args) => renamedPublished.client.uploadAsset(...args),
+    async request(method, path, opts) {
+      if (method === 'PATCH') {
+        renamedPublished.state.releases[0].tag_name = 'wrong-tag-v1';
+        renamedPublished.state.releases[0].draft = false;
+        throw new GitHubApiError(`PATCH ${path}: HTTP 500 Internal Server Error`, { status: 500, method, url: path });
+      }
+      return renamedPublished.client.request(method, path, opts);
+    },
+  };
+  await assert.rejects(
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: renamedPubClient, log: () => {}, ...FAST }),
+    /unexpected tag_name "wrong-tag-v1"/,
+  );
+
+  // 3. Upload returns 503 followed by verification GET returning 403 -> propagates 403 immediately, no second upload!
+  const forbiddenVerify = createFakeGitHubRest({});
+  let uploadCalls403 = 0;
+  let sawUpload = false;
+  const forbiddenVerifyClient = {
+    apiBase: forbiddenVerify.client.apiBase,
+    async request(method, path, opts) {
+      if (sawUpload && method === 'GET' && path.startsWith(`/repos/${REPO}/releases/`)) {
+        throw new GitHubApiError(`GET ${path}: HTTP 403 Forbidden`, { status: 403, method, url: path });
+      }
+      return forbiddenVerify.client.request(method, path, opts);
+    },
+    async uploadAsset(uploadUrl) {
+      uploadCalls403 += 1;
+      sawUpload = true;
+      throw new GitHubApiError(`POST ${uploadUrl}: HTTP 503 Service Unavailable`, { status: 503, method: 'POST', url: uploadUrl });
+    },
+  };
+  await assert.rejects(
+    publishRelease({ tag: 'demo-v0.1.20261231', targetSha: SHA_A, files: [archive], repo: REPO, client: forbiddenVerifyClient, log: () => {}, ...FAST }),
+    (error) => error.status === 403,
+  );
+  assert.equal(uploadCalls403, 1, 'permanent 403 verification error must stop immediately without re-uploading');
+
+  // 4. Nested upload + GET retries stay within the documented 30 s budget.
+  const budgetFake = createFakeGitHubRest({});
+  let budgetSleptMs = 0;
+  let inUploadPhase = false;
+  const budgetClient = {
+    apiBase: budgetFake.client.apiBase,
+    async request(method, path, opts) {
+      if (inUploadPhase && method === 'GET' && path.startsWith(`/repos/${REPO}/releases/`)) {
+        // Alternate 502 and empty assets to trigger both inner read retries and outer upload retries.
+        if (budgetSleptMs % 2 === 0) {
+          throw new GitHubApiError(`GET ${path}: HTTP 502 Bad Gateway`, { status: 502, method, url: path });
+        }
+      }
+      return budgetFake.client.request(method, path, opts);
+    },
+    async uploadAsset(uploadUrl) {
+      inUploadPhase = true;
+      throw new GitHubApiError(`POST ${uploadUrl}: HTTP 503 Service Unavailable`, { status: 503, method: 'POST', url: uploadUrl });
+    },
+  };
+  await assert.rejects(
+    publishRelease({
+      tag: 'demo-v0.1.20261231',
+      targetSha: SHA_A,
+      files: [archive],
+      repo: REPO,
+      client: budgetClient,
+      log: () => {},
+      retryDelays: DEFAULT_RETRY_DELAYS_MS,
+      sleep: async (ms) => { budgetSleptMs += ms; },
+    }),
+    /failed to upload|HTTP 502/,
+  );
+  assert.ok(budgetSleptMs <= 30000, `nested upload retries slept ${budgetSleptMs}ms (> 30000ms budget)`);
+});
+
+test('dispatchNativeRelease ignores pre-existing recent completed runs, passes --repo on dispatch, and caps nested poll sleep', async (t) => {
+  const portableSpec = {
+    app: 'demo',
+    run: 'input.nii.gz results',
+    targets: { 'linux-x64': { archive: 'tar.gz', executable: 'demo' } },
+  };
+  const sources = nativeReleases(new Map([['demo', { packageDir: 'packages/demo', spec: portableSpec }]])).get('demo');
+  const tag = 'demo-v0.2.20261231';
+  const baseTime = Date.parse('2026-12-31T10:00:00Z');
+
+  // 1. Pre-existing completed failed run created 2 s before dispatch must NEVER confirm a failed 403 or 500 dispatch!
+  for (const errText of ['HTTP 403: Forbidden', 'HTTP 500: Internal Server Error']) {
+    const recentFailedRun = { id: 555, status: 'completed', conclusion: 'failure', head_branch: tag, created_at: '2026-12-31T09:59:58Z' };
+    const staleConfirmGh = (args) => {
+      if (args[0] === 'api' && args[1].includes('/actions/workflows/')) return JSON.stringify({ workflow_runs: [recentFailedRun] });
+      if (args[0] === 'api' && args[1].includes('/releases/tags/')) return JSON.stringify({ id: 1, draft: false, assets: [] });
+      if (args[0] === 'workflow' && args[1] === 'run') throw ghCliError(errText);
+      throw new Error(`unexpected: ${args.join(' ')}`);
+    };
+    await assert.rejects(
+      dispatchNativeRelease({
+        app: 'demo',
+        tag,
+        sources,
+        repo: 'other-org/other-repo',
+        gh: staleConfirmGh,
+        log: () => {},
+        now: () => baseTime,
+        retryDelays: [5],
+        dispatchPollDelays: [10, 20],
+        sleep: async () => {},
+      }),
+      /failed to dispatch/,
+      `${errText}: pre-existing completed run must not falsely confirm failed dispatch`,
+    );
+  }
+
+  // 2. Nested read 502s during dispatch confirmation poll stay within the documented 60 s sleep budget.
+  let pollSleptMs = 0;
+  let pollPhase = false;
+  const nestedPollGh = (args) => {
+    if (args[0] === 'api' && args[1].includes('/actions/workflows/')) {
+      if (pollPhase) throw ghCliError('HTTP 502: Bad Gateway');
+      return JSON.stringify({ workflow_runs: [] });
+    }
+    if (args[0] === 'api' && args[1].includes('/releases/tags/')) {
+      return JSON.stringify({ id: 1, draft: false, assets: [] });
+    }
+    if (args[0] === 'workflow' && args[1] === 'run') {
+      pollPhase = true;
+      throw ghCliError('HTTP 500: Internal Server Error');
+    }
+    throw new Error(`unexpected: ${args.join(' ')}`);
+  };
+  await assert.rejects(
+    dispatchNativeRelease({
+      app: 'demo',
+      tag,
+      sources,
+      repo: REPO,
+      gh: nestedPollGh,
+      log: () => {},
+      now: () => baseTime,
+      retryDelays: DEFAULT_RETRY_DELAYS_MS,
+      dispatchPollDelays: DEFAULT_DISPATCH_POLL_DELAYS_MS,
+      sleep: async (ms) => { pollSleptMs += ms; },
+    }),
+    /dispatch state is unknown/,
+  );
+  assert.ok(pollSleptMs <= 60000, `nested dispatch confirmation slept ${pollSleptMs}ms (> 60000ms budget)`);
+
+  // 3. CLI `--repo owner/other` flows through to both API reads AND `gh workflow run --repo owner/other`.
+  const dir = await mkdtemp(join(tmpdir(), 'dispatch-cli-repo-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const logFile = join(dir, 'gh.log');
+  const stub = stubCommand(dir, 'gh', `
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(logFile)}, args.join(' ') + '\\n');
+if (args[0] === 'api' && args[1].includes('/actions/workflows/')) {
+  process.stdout.write(JSON.stringify({ workflow_runs: [] }));
+} else if (args[0] === 'api' && args[1].includes('/releases/tags/')) {
+  process.stdout.write(JSON.stringify({ id: 1, draft: false, assets: [] }));
+}
+`);
+  const script = fileURLToPath(new URL('../scripts/dispatch-native-release.mjs', import.meta.url));
+  await execFileAsync(process.execPath, [script, 'greedy', 'greedy-v0.1.20261231', '--repo', 'owner/other'], {
+    env: { ...process.env, ...stub },
+  });
+  const recorded = (await readFile(logFile, 'utf8')).trim().split(/\r?\n/);
+  assert.ok(recorded.some((line) => line.startsWith('api repos/owner/other/actions/workflows/greedy-native.yml/runs?')));
+  assert.ok(recorded.some((line) => line === 'api repos/owner/other/releases/tags/greedy-v0.1.20261231'));
+  assert.ok(recorded.some((line) => line === 'workflow run greedy-native.yml --repo owner/other --ref greedy-v0.1.20261231 -f sign_release=true'));
 });

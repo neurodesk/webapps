@@ -528,10 +528,11 @@ test('an app release starts every native command line build, Rust or portable, w
   assert.ok(install >= 0 && install < steps.indexOf(start), 'the dispatch script needs installed dependencies (yaml)');
   const natives = nativeReleases(await portableSpecs());
   assert.deepEqual(['greedy', 'synthseg', 'synthsr'].filter((app) => natives.get(app)?.some((source) => !source.portable)), ['greedy', 'synthseg', 'synthsr']);
+  const expectedRepo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps';
   for (const [app, all] of natives) {
     const sources = all.filter((source) => !source.external);
     const tag = `${app}-v0.1.20261014`;
-    assert.deepEqual(await dispatchedBy(app, tag), sources.map((source) => `workflow run ${source.workflow} --ref ${tag} -f ${source.publishInput}=true`), `${app}: the app release starts each of its sources at its tag`);
+    assert.deepEqual(await dispatchedBy(app, tag), sources.map((source) => `workflow run ${source.workflow} --repo ${expectedRepo} --ref ${tag} -f ${source.publishInput}=true`), `${app}: the app release starts each of its sources at its tag`);
     for (const native of sources) {
       const flow = await workflow(native.workflow);
       assert.equal(flow.on.workflow_dispatch.inputs[native.publishInput].type, 'boolean', `${app}: dispatched with ${native.publishInput}`);
