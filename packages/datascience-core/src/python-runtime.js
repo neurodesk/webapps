@@ -25,7 +25,6 @@ export const CLEAR_LAST_EXC = [
 
 let pyodidePromise = null;
 const loadedPackages = new Set();
-const loadingPackages = new Map();
 
 function fatalError(message, cause) {
   const error = new Error(message || 'Python runtime failed.');
@@ -72,7 +71,6 @@ function getPyodide() {
 export function createPythonAnalysis(commonSource, library, source, { loadRuntime } = {}) {
   let localPromise = null;
   const localPackages = loadRuntime ? new Set() : loadedPackages;
-  const localLoadingPackages = loadRuntime ? new Map() : loadingPackages;
 
   function acquireRuntime() {
     if (!loadRuntime) return getPyodide();
@@ -94,45 +92,13 @@ export function createPythonAnalysis(commonSource, library, source, { loadRuntim
       pyodidePromise = null;
     }
     localPackages.clear();
-    localLoadingPackages.clear();
   }
 
   function hasRuntime() {
     return loadRuntime ? Boolean(localPromise) : Boolean(pyodidePromise);
   }
 
-  function ensurePackage(py, pkg) {
-    if (!pkg || localPackages.has(pkg)) return Promise.resolve();
-    const inFlight = localLoadingPackages.get(pkg);
-    if (inFlight) return inFlight;
-    const loadErrors = [];
-    const pending = Promise.resolve()
-      .then(() => py.loadPackage(pkg, {
-        errorCallback: message => {
-          const text = String(message ?? '').trim();
-          if (text) loadErrors.push(text);
-        },
-      }))
-      .then(() => {
-        if (loadErrors.length) {
-          throw new Error(loadErrors.join(' '));
-        }
-        localPackages.add(pkg);
-      })
-      .catch(error => {
-        resetRuntime();
-        throw fatalError(summarizePackageErrors(loadErrors, error?.message || 'Failed to load ' + pkg + '.'), error);
-      })
-      .finally(() => {
-        if (localLoadingPackages.get(pkg) === pending) {
-          localLoadingPackages.delete(pkg);
-        }
-      });
-    localLoadingPackages.set(pkg, pending);
-    return pending;
-  }
-
-  const run = async (table, parameters, _others, progress) => {
+  return async (table, parameters, _others, progress) => {
     const report = progress ?? ((fraction, message) => {
       self.postMessage({ type: 'progress', fraction, message });
     });
@@ -141,8 +107,23 @@ export function createPythonAnalysis(commonSource, library, source, { loadRuntim
       report(0.25, 'Loading ' + pkg + ' locally…');
     }
     const py = await acquireRuntime();
-    if (pkg) {
-      await ensurePackage(py, pkg);
+    if (pkg && !localPackages.has(pkg)) {
+      const loadErrors = [];
+      try {
+        await py.loadPackage(pkg, {
+          errorCallback: message => {
+            const text = String(message ?? '').trim();
+            if (text) loadErrors.push(text);
+          },
+        });
+        if (loadErrors.length) {
+          throw new Error(loadErrors.join(' '));
+        }
+      } catch (error) {
+        resetRuntime();
+        throw fatalError(summarizePackageErrors(loadErrors, error?.message || 'Failed to load ' + pkg + '.'), error);
+      }
+      localPackages.add(pkg);
     }
     report(0.55, 'Analysing observations…');
     let globals = null;
@@ -189,15 +170,4 @@ export function createPythonAnalysis(commonSource, library, source, { loadRuntim
     if (userError) throw userError;
     return outcome;
   };
-
-  // Opportunistically warm Pyodide (and any fixed package) after a table preview
-  // completes. Parameter-dependent package selectors only warm the base runtime.
-  run.prewarm = () => {
-    const staticPkg = typeof library === 'string' && library ? library : null;
-    return acquireRuntime()
-      .then(py => (staticPkg ? ensurePackage(py, staticPkg) : undefined))
-      .catch(() => {});
-  };
-
-  return run;
 }
