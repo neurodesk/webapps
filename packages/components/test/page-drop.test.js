@@ -1110,3 +1110,23 @@ test('contrast routing ignores registration targets and space-<X>, and routes am
     t1: ['other.nii'],
   });
 });
+
+test('exposes pending page-drop state on documentElement and via nd-page-drop-pending until delivery settles', async t => {
+  const { window, input, deferredDrop } = dropSession('<input type="file" data-neurodesk-input="image">', t);
+  const events = [];
+  let pendingDuringChange = null;
+  window.document.addEventListener('nd-page-drop-pending', e => events.push(e.detail.pending));
+  input.addEventListener('change', () => {
+    pendingDuringChange = window.document.documentElement.hasAttribute('data-nd-page-drop-pending');
+  });
+
+  assert.equal(window.document.documentElement.hasAttribute('data-nd-page-drop-pending'), false);
+  const release = deferredDrop('delayed.nii');
+  assert.equal(window.document.documentElement.hasAttribute('data-nd-page-drop-pending'), true);
+  assert.deepEqual(events, [true]);
+
+  await release();
+  assert.equal(pendingDuringChange, true);
+  assert.equal(window.document.documentElement.hasAttribute('data-nd-page-drop-pending'), false);
+  assert.deepEqual(events, [true, false]);
+});

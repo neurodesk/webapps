@@ -1,0 +1,65 @@
+[
+  {
+    "id": "hcp-tract-fa",
+    "label": "Human brain FA + white-matter tract (1.25 mm, 17 parcels)",
+    "description": "Real 1.25 mm isotropic human brain FA map with 10,000-streamline white-matter bundle, start-region ROI and binary tract envelope from MIC-DKFZ/radtract (Apache-2.0).",
+    "expectedResult": "A 17-parcel along-tract NIfTI label map plus 105 IBSI radiomic features across GLOBAL and P1–P17 (CSV and JSON).",
+    "license": "Apache-2.0",
+    "parameters": {
+      "numParcels": 17
+    },
+    "files": [
+      {
+        "role": "image",
+        "name": "fa.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/hcp-tract/fa.nii.gz",
+        "sha256": "49a8ba5e3069e043b2bde060f9fc657aa1e236f6dd5dac65d54ca2a0dbc4309b",
+        "bytes": 2892764
+      },
+      {
+        "role": "tract",
+        "name": "tract.trk",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/hcp-tract/tract.trk",
+        "sha256": "fbccc1e00d5ff986fdfc1bf6d906c3db94ce21fb04ea9a6701dd183cd35fb9cc",
+        "bytes": 3295940
+      },
+      {
+        "role": "start",
+        "name": "start_region.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/hcp-tract/start_region.nii.gz",
+        "sha256": "ea0083addc94e1aa55d6469170cb22b7777f3993bcf083d36a5f8170af4b4f33",
+        "bytes": 37118
+      },
+      {
+        "role": "envelope",
+        "name": "tract_envelope.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/hcp-tract/tract_envelope.nii.gz",
+        "sha256": "2e64e39b723c9ece6dbf2c7a3d85f4fab7b3b4ccd290cfb0325ac7134a8d3f1f",
+        "bytes": 23287
+      }
+    ]
+  },
+  {
+    "id": "cst-right-fa",
+    "label": "Right corticospinal tract + FA (2.5 mm, auto envelope)",
+    "description": "Real 2.5 mm isotropic human brain FA map and right corticospinal tract (14,026 streamlines) from MIC-DKFZ/radtract (Apache-2.0); binary envelope is computed automatically.",
+    "expectedResult": "Automatically generated bundle envelope, along-tract parcellation NIfTI, interactive profiles, and CSV/JSON IBSI radiomic feature tables.",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "role": "image",
+        "name": "fa.nii.gz",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/cst-right/fa.nii.gz",
+        "sha256": "2b61c113a321bee0d6f127f13bcb23128c8e4492d6429c06b58497166db276af",
+        "bytes": 1604357
+      },
+      {
+        "role": "tract",
+        "name": "CST_right.trk",
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/63c6ec43d9db0711d7bc65e38c5c8c063463c357/radtract/examples/cst-right/CST_right.trk",
+        "sha256": "ac7a6c7666ec51e37b8a6605f7f6679793e2027aeeb623ee10221f99822c8f15",
+        "bytes": 9579452
+      }
+    ]
+  }
+]

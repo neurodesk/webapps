@@ -2098,6 +2098,30 @@ try {
     await page.locator('#taskSection > summary').tap();
     await expect(page.locator('#lowCutHz')).toHaveValue('30');
   });
+  await check('radtract', async (page) => {
+    await expect(page.locator('#statusText')).toHaveText('Drag and drop files', { timeout: 60000 });
+    await expect(page.locator('#technicalLog')).toHaveClass(/collapsed/);
+    await expect(page.locator('#runButton')).toBeDisabled();
+    const advSummary = page.locator('#advancedSettings > summary');
+    await expect(page.locator('#binWidth')).toBeHidden();
+    await advSummary.tap();
+    await page.locator('#binWidth').fill('0.05');
+    await advSummary.tap();
+    await expect(page.locator('#binWidth')).toBeHidden();
+    await advSummary.tap();
+    await expect(page.locator('#binWidth')).toHaveValue('0.05');
+    await page.locator('#numParcels').fill('12');
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#numParcels')).toBeHidden();
+    await page.locator('#taskSection > summary').tap();
+    await expect(page.locator('#numParcels')).toHaveValue('12');
+    await page.locator('#imageInput').setInputFiles(nifti('fa.nii'));
+    await expect(page.locator('#fileInfo')).toContainText('fa.nii');
+    await page.locator('#tractInput').setInputFiles(nifti('tract_mask.nii', 1));
+    await expect(page.locator('#tractInfo')).toContainText('tract_mask.nii');
+    await expect(page.locator('#parcellationType')).toHaveValue('geodesic');
+    await expect(page.locator('#runButton')).toBeEnabled();
+  });
 } finally { await browser.close(); await site.close(); }
 if (failures.length) throw new Error(failures.join('\n'));
 requireChecked(checked, selection, 'Interface workflows');

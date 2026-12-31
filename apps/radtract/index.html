@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RadTract — NeuroDesk</title>
+  </head>
+  <body>
+    <header id="controls">
+      <details class="nd-sidebar-section" id="inputSection" open>
+        <summary class="nd-section-title">Input data</summary>
+        <div class="nd-section-content">
+          <div id="exampleControl"></div>
+          <label class="nd-file" id="dropZone">
+            <input id="imageInput" type="file" data-neurodesk-input="image" multiple aria-label="Choose diffusion scalar map NIfTI or DICOM files" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Drop scalar map NIfTI (FA, MD, RD, AD) or DICOM</span>
+          </label>
+          <p id="fileInfo" class="nd-file-info" hidden></p>
+
+          <div class="nd-field">
+            <label for="tractInput">White-matter tract
+              <span class="nd-info-icon" tabindex="0" aria-label="About white-matter tract input">i<span class="nd-info-tooltip">Provide a tractogram (.trk, .trk.gz, .tck), a binary tract mask NIfTI, or a pre-parcellated label NIfTI on the scalar map grid.</span></span>
+            </label>
+            <label class="nd-file" id="tractDrop">
+              <input id="tractInput" type="file" data-neurodesk-input="dataset" aria-label="Choose white-matter tract (.trk, .tck, or tract mask NIfTI)" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Choose .trk, .tck, or tract mask NIfTI</span>
+            </label>
+            <p id="tractInfo" class="nd-file-info" hidden></p>
+          </div>
+
+          <details class="nd-sidebar-section" id="optionalMasks">
+            <summary class="nd-section-title">Optional masks</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="startInput">Start region <small>optional</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the start region">i<span class="nd-info-tooltip">Binary ROI defining where parcel P1 starts, ensuring consistent parcel ordering across subjects.</span></span>
+                </label>
+                <label class="nd-file" id="startDrop">
+                  <input id="startInput" type="file" data-neurodesk-input="mask" aria-label="Choose optional start-region mask NIfTI" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Choose start-region mask NIfTI</span>
+                </label>
+                <p id="startInfo" class="nd-file-info" hidden></p>
+                <button id="clearStartBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear start region</button>
+              </div>
+              <div class="nd-field">
+                <label for="envelopeInput">Tract envelope <small>optional</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About the tract envelope">i<span class="nd-info-tooltip">Binary bundle envelope mask on the scalar grid. If omitted for streamlines, RadTract computes it automatically.</span></span>
+                </label>
+                <label class="nd-file" id="envelopeDrop">
+                  <input id="envelopeInput" type="file" data-neurodesk-input="mask" aria-label="Choose optional binary tract envelope NIfTI" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Choose binary envelope mask NIfTI</span>
+                </label>
+                <p id="envelopeInfo" class="nd-file-info" hidden></p>
+                <button id="clearEnvelopeBtn" class="nd-btn nd-btn-secondary nd-btn-sm" type="button" hidden>Clear tract envelope</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="taskSection" open>
+        <summary class="nd-section-title">Parcellation &amp; radiomics</summary>
+        <div class="nd-section-content">
+          <div class="nd-field">
+            <label for="parcellationType">Parcellation method
+              <span class="nd-info-icon" tabindex="0" aria-label="About parcellation methods">i<span class="nd-info-tooltip">Hyperplane fits an RBF-SVM to QuickBundles tract centroids (RadTract default). Centerline assigns voxels to the nearest centerline point. Geodesic partitions binary masks without streamlines.</span></span>
+            </label>
+            <select id="parcellationType">
+              <option value="hyperplane" selected>Hyperplane (SVM-RBF)</option>
+              <option value="centerline">Centerline (nearest)</option>
+              <option value="geodesic">Geodesic (mask only)</option>
+              <option value="existing">Existing parcel labels</option>
+            </select>
+          </div>
+          <div class="nd-field">
+            <label for="numParcels">Parcels <small>0 = auto</small>
+              <span class="nd-info-icon" tabindex="0" aria-label="About parcel count">i<span class="nd-info-tooltip">Set 0 to estimate parcel count automatically (~5 voxels per parcel along the tract), or enter a fixed count (1–64) for multi-subject comparability.</span></span>
+            </label>
+            <input id="numParcels" type="number" min="0" max="64" step="1" value="0" />
+            <p class="nd-hint">0 estimates ~5 voxels per parcel along the tract.</p>
+          </div>
+          <details class="nd-sidebar-section" id="advancedSettings">
+            <summary class="nd-section-title">Advanced settings</summary>
+            <div class="nd-section-content">
+              <div class="nd-field">
+                <label for="binWidth">Bin width <small>0 = auto</small>
+                  <span class="nd-info-icon" tabindex="0" aria-label="About radiomics bin width">i<span class="nd-info-tooltip">PyRadiomics fixed bin width: 0.02 for FA (0–1), 0.001 for diffusivity maps (MD/RD/AD), or 0 to auto-scale (~50 bins per map).</span></span>
+                </label>
+                <input id="binWidth" type="number" min="0" step="0.001" value="0.02" />
+                <p class="nd-hint">0.02 for FA, 0.001 for diffusivity, 0 for auto.</p>
+              </div>
+              <label class="nd-check"><input id="closeEnvelope" type="checkbox" checked /> Close envelope holes</label>
+              <label class="nd-check"><input id="dilateEnvelope" type="checkbox" /> Dilate envelope</label>
+              <label class="nd-check"><input id="postprocess" type="checkbox" /> Majority-vote smoothing</label>
+            </div>
+          </details>
+          <button id="runButton" class="nd-btn nd-btn-primary" type="button" disabled>Extract tract radiomics</button>
+        </div>
+      </details>
+
+      <details class="nd-sidebar-section" id="outputSection">
+        <summary class="nd-section-title">Output</summary>
+        <div class="nd-section-content">
+          <div id="resultList"></div>
+        </div>
+      </details>
+
+      <button id="aboutBtn" type="button" hidden>About</button>
+      <button id="privacyBtn" type="button" hidden>Privacy</button>
+    </header>
+
+    <main id="viewer">
+      <div class="nd-viewer-canvas-wrapper">
+        <canvas id="gl1" aria-label="Diffusion scalar map and tract parcellation viewer"></canvas>
+        <p id="emptyState" class="nd-viewer-empty">Drop a diffusion scalar map and white-matter tract anywhere, or choose an example.</p>
+        <section id="profileReport" class="nd-viewer-report" hidden aria-label="Along-tract radiomics profiles">
+          <div class="nd-report-controls">
+            <div class="nd-field">
+              <label for="profileMapSelect">Scalar map</label>
+              <select id="profileMapSelect"></select>
+            </div>
+            <div class="nd-field">
+              <label for="profileClassSelect">Feature class</label>
+              <select id="profileClassSelect">
+                <option value="firstorder">First-order (18)</option>
+                <option value="shape">Shape 3D (14)</option>
+                <option value="glcm">GLCM (22)</option>
+                <option value="glrlm">GLRLM (16)</option>
+                <option value="glszm">GLSZM (16)</option>
+                <option value="gldm">GLDM (14)</option>
+                <option value="ngtdm">NGTDM (5)</option>
+              </select>
+            </div>
+            <div class="nd-field">
+              <label for="profileFeatureSelect">Profile feature</label>
+              <select id="profileFeatureSelect"></select>
+            </div>
+          </div>
+          <p id="profileSummary" class="nd-report-notes"></p>
+          <div id="profileChartHost"></div>
+          <div class="nd-table-scroll">
+            <table id="profileTable" class="nd-data-table nd-wrap-words">
+              <caption id="profileTableCaption">Along-tract parcel values</caption>
+              <thead id="profileTableHead"></thead>
+              <tbody id="profileTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="nd-viewer-info"><span id="location" class="nd-viewer-info-primary"></span></div>
+    </main>
+
+    <footer id="status">
+      <span class="nd-status-label">Status</span>
+      <span id="statusText" class="nd-status-text" role="status" aria-live="polite">Drag and drop files</span>
+      <span id="elapsed" class="nd-status-elapsed"></span>
+      <progress id="progress" max="1" value="0" aria-label="Processing progress"></progress>
+      <button id="cancelButton" class="nd-btn-cancel" type="button" title="Cancel processing" aria-label="Cancel processing" hidden>×</button>
+    </footer>
+
+    <template id="aboutContent">
+      <p>RadTract performs radiomic tractometry ("Tractomics") locally in your browser: it partitions a white-matter tract into ordered along-tract parcels (using hyperplane RBF-SVM, centerline projection, or mask geodesic distance) and extracts all 105 IBSI/PyRadiomics 3D features across the global tract and each parcel.</p>
+      <p>Ported from MIC-DKFZ/radtract (Apache-2.0) by Neher et al. Supports TrackVis (.trk/.trk.gz), MRtrix (.tck), and NIfTI binary or pre-parcellated tract masks alongside one or more co-registered diffusion scalar maps (FA, MD, RD, AD). Research use only.</p>
+    </template>
+    <template id="privacyContent">
+      <p>All diffusion images, tractograms, masks, and extracted radiomic features are processed locally in your browser and are never uploaded to any server.</p>
+    </template>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -403,6 +403,16 @@ export function bindPageDrop(doc = globalThis.document) {
     undoSnapshot = null;
   }
 
+  function syncPendingDrop(next) {
+    const wasPending = Boolean(pendingDrop);
+    pendingDrop = next;
+    const isPending = Boolean(pendingDrop);
+    if (wasPending !== isPending) {
+      root.toggleAttribute('data-nd-page-drop-pending', isPending);
+      doc.dispatchEvent(new view.CustomEvent('nd-page-drop-pending', { detail: { pending: isPending } }));
+    }
+  }
+
   function supersede(cancelReason = null) {
     generation += 1;
     if (!cancelReason) replacementGeneration = generation;
@@ -412,7 +422,7 @@ export function bindPageDrop(doc = globalThis.document) {
         pendingDrop.cancelReason = cancelReason;
         pendingDrop.cancelAtReplacement = replacementGeneration;
       }
-      pendingDrop = null;
+      syncPendingDrop(null);
     }
     withdrawUndo();
   }
@@ -501,7 +511,7 @@ export function bindPageDrop(doc = globalThis.document) {
     const current = generation;
     const inputs = classifiedInputs(doc);
     const pending = { generation: current, names, cancelReason: null, cancelAtReplacement: 0, stopObserving: null };
-    pendingDrop = pending;
+    syncPendingDrop(pending);
     pending.stopObserving = observeInputUnavailable(
       doc,
       primary,
@@ -510,23 +520,31 @@ export function bindPageDrop(doc = globalThis.document) {
     );
     filesFromDataTransferItems(event.dataTransfer.items).then(files => {
       pending.stopObserving?.();
-      if (pendingDrop === pending) pendingDrop = null;
       const resolvedNames = names.length ? names : files.map(file => file?.name).filter(Boolean);
       if (current !== generation) {
+        if (pendingDrop === pending) syncPendingDrop(null);
         if (pending.cancelReason && pending.cancelAtReplacement === replacementGeneration) {
           reportIgnoredDrop(doc, resolvedNames, pending.cancelReason);
         }
         return;
       }
-      if (!files.length) return;
+      if (!files.length) {
+        if (pendingDrop === pending) syncPendingDrop(null);
+        return;
+      }
       if (!primary.isConnected || !usable(primary)) {
+        if (pendingDrop === pending) syncPendingDrop(null);
         reportIgnoredDrop(doc, resolvedNames, disabledDropReason(doc));
         return;
       }
-      applyRoutedFiles(files, current, primary, inputs);
+      try {
+        applyRoutedFiles(files, current, primary, inputs);
+      } finally {
+        if (pendingDrop === pending) syncPendingDrop(null);
+      }
     }).catch(error => {
       pending.stopObserving?.();
-      if (pendingDrop === pending) pendingDrop = null;
+      if (pendingDrop === pending) syncPendingDrop(null);
       if (current !== generation) {
         if (pending.cancelReason && pending.cancelAtReplacement === replacementGeneration) {
           reportIgnoredDrop(doc, names, pending.cancelReason);
