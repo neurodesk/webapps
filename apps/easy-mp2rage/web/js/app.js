@@ -58,7 +58,7 @@ ensureWasm().catch(() => {}); // load it with the page
 
 const $ = (s) => document.querySelector(s);
 const log = (message) => technicalLog.log(message);
-const APP_VERSION = "0.9.20261230";
+const APP_VERSION = "0.9.20261231";
 function currentAppVersion() {
   return (
     document.querySelector("script[data-app-version]")?.dataset.appVersion
