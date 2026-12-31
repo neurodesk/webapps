@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "bd-006c950b",
-  "revision": 2,
-  "stateRevision": 2,
+  "revision": 3,
+  "stateRevision": 3,
   "title": "simcortex: remove unused binaryErosion function",
   "summary": "binaryErosion is exported from src/compute/geometry/volume.ts, but a complete app search finds only its declaration. It has no internal callers, tests or imports, so the whole function and its doc comment can be removed.",
   "kind": "maintenance",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "scope": {
     "type": "app",
@@ -39,13 +39,18 @@
       "at": "2026-12-30T11:56:10.640Z",
       "actor": "gh-aw/beads-pr-worker",
       "note": "Draft PR #1473 opened (beads/bd-006c950b-simcortex-9b57ea70eb3438c7, 1 file(s)): https://github.com/neurodesk/webapps/pull/1473"
+    },
+    {
+      "at": "2026-12-31T02:10:24.310Z",
+      "actor": "local-agent",
+      "note": "Closed: Merged PR #1473 removing unused binaryErosion from simcortex volume.ts"
     }
   ],
   "createdAt": "2026-12-22T04:22:03.279Z",
-  "updatedAt": "2026-12-30T11:56:10.640Z",
-  "stateUpdatedAt": "2026-12-30T11:56:10.640Z",
+  "updatedAt": "2026-12-31T02:10:24.310Z",
+  "stateUpdatedAt": "2026-12-31T02:10:24.310Z",
   "lastSeenAt": "2026-12-22T04:22:03.279Z",
-  "closedAt": null,
+  "closedAt": "2026-12-31T02:10:24.310Z",
   "reopenedAt": null,
-  "closeReason": null
+  "closeReason": "Merged PR #1473 removing unused binaryErosion from simcortex volume.ts"
 }
