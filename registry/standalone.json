@@ -2608,42 +2608,42 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.9.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261230/easy-mp2rage-0.9.20261230-linux-x64.tar.gz",
-          "sha256": "4c44ace5064a0bacc3609847f0ce6ba91d02e4693fc95270262c6395aa2f9176",
-          "bytes": 47997597,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261230/easy-mp2rage-0.9.20261230-linux-x64.tar.gz.validation.txt",
+          "version": "0.9.20261231",
+          "url": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261231/easy-mp2rage-0.9.20261231-linux-x64.tar.gz",
+          "sha256": "c0fc39b86ec461ad4ee87fe2e60288ed0d48b99c3c98a96c309fe81e3379e29b",
+          "bytes": 48054144,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261231/easy-mp2rage-0.9.20261231-linux-x64.tar.gz.validation.txt",
           "modelsIncluded": true,
-          "command": "tar -xzf easy-mp2rage-0.9.20261230-linux-x64.tar.gz\n./easy-mp2rage-0.9.20261230-linux-x64/easy-mp2rage correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results",
+          "command": "tar -xzf easy-mp2rage-0.9.20261231-linux-x64.tar.gz\n./easy-mp2rage-0.9.20261231-linux-x64/easy-mp2rage correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results",
           "scanner": {
             "displayName": "Easy MP2RAGE",
-            "descriptorSha256": "5039f41ccfb6ce0d0f5d906328f6f9deca62d5e1595a818338fc43d07802dc6e"
+            "descriptorSha256": "d7a3c53cd6ba3a1bfe2a0b030e626044b2b37ae582333720ce9239aa02278f29"
           }
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.9.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261230/easy-mp2rage-0.9.20261230-macos-arm64.pkg",
-          "sha256": "1f051ad31a6b02b76a646366501055fc69b815405579894b131f6c19b9027119",
-          "bytes": 41695695,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261230/easy-mp2rage-0.9.20261230-macos-arm64.pkg.validation.txt",
+          "version": "0.9.20261231",
+          "url": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261231/easy-mp2rage-0.9.20261231-macos-arm64.pkg",
+          "sha256": "0cd5c770a0c2d622b89a2f3f383afa1fc88cd8be09fda2ce22ff5a6586b12d0b",
+          "bytes": 41759732,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261231/easy-mp2rage-0.9.20261231-macos-arm64.pkg.validation.txt",
           "modelsIncluded": true,
-          "command": "sudo installer -pkg easy-mp2rage-0.9.20261230-macos-arm64.pkg -target /\neasy-mp2rage self-check\neasy-mp2rage correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results"
+          "command": "sudo installer -pkg easy-mp2rage-0.9.20261231-macos-arm64.pkg -target /\neasy-mp2rage self-check\neasy-mp2rage correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.9.20261230",
-          "url": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261230/easy-mp2rage-0.9.20261230-windows-x64.zip",
-          "sha256": "0fd06fc12c6eef2b131e3476207e0fbc49da44600be93185b57205442678fce2",
-          "bytes": 38791846,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261230/easy-mp2rage-0.9.20261230-windows-x64.zip.validation.txt",
+          "version": "0.9.20261231",
+          "url": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261231/easy-mp2rage-0.9.20261231-windows-x64.zip",
+          "sha256": "7607af1788c8837e1b9ce199b8a254a71992b3b8f7e2a687aee7de8b6fd52f10",
+          "bytes": 38856183,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/easy-mp2rage-v0.9.20261231/easy-mp2rage-0.9.20261231-windows-x64.zip.validation.txt",
           "modelsIncluded": true,
-          "command": "Expand-Archive -Path .\\easy-mp2rage-0.9.20261230-windows-x64.zip -DestinationPath .\n.\\easy-mp2rage-0.9.20261230-windows-x64\\easy-mp2rage.exe correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results",
+          "command": "Expand-Archive -Path .\\easy-mp2rage-0.9.20261231-windows-x64.zip -DestinationPath .\n.\\easy-mp2rage-0.9.20261231-windows-x64\\easy-mp2rage.exe correct --uni UNI.nii.gz --inv2 INV2.nii.gz --b1 B1.nii.gz --b1-type tfl --mp2rage TR,TI1,TI2,FA1,FA2,NZ1,NZ2,TRFLASH,EFF results",
           "scanner": {
             "displayName": "Easy MP2RAGE",
-            "descriptorSha256": "fed712c1eac0e4b01be8a5417fc230c10ff5ad5c784dad225c1956a811d54e7f"
+            "descriptorSha256": "1453ab0006fa4bed65194c462c4358dfd7f6f5f35a46535c1ba95c2d8ab38996"
           }
         }
       ],
