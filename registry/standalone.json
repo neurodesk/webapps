@@ -5200,32 +5200,32 @@
         {
           "kind": "cli",
           "platform": "linux-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.1.20261124/microscope-qc-0.1.20261124-linux-x64.tar.gz",
-          "sha256": "c44b56127125a566a74b187bac149c04c80a34596d4a62caa4cfc2dbf3b4d145",
-          "bytes": 47646184,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.1.20261124/microscope-qc-0.1.20261124-linux-x64.tar.gz.validation.txt",
-          "command": "tar -xzf microscope-qc-0.1.20261124-linux-x64.tar.gz\n./microscope-qc-0.1.20261124-linux-x64/microscope-qc beads.ome.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.2.20261230/microscope-qc-0.2.20261230-linux-x64.tar.gz",
+          "sha256": "339bec3b09da0f213dfd88c9ba8681e9c88630de38ad3d9108ba60f4c8b1ecd4",
+          "bytes": 47821153,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.2.20261230/microscope-qc-0.2.20261230-linux-x64.tar.gz.validation.txt",
+          "command": "tar -xzf microscope-qc-0.2.20261230-linux-x64.tar.gz\n./microscope-qc-0.2.20261230-linux-x64/microscope-qc beads.ome.tif results"
         },
         {
           "kind": "cli",
           "platform": "macos-arm64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.1.20261124/microscope-qc-0.1.20261124-macos-arm64.pkg",
-          "sha256": "8864486b8081e0f1b7ab6e4242e57645e968059bb95713cf576463f8bc56e136",
-          "bytes": 41333963,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.1.20261124/microscope-qc-0.1.20261124-macos-arm64.pkg.validation.txt",
-          "command": "sudo installer -pkg microscope-qc-0.1.20261124-macos-arm64.pkg -target /\nmicroscope-qc self-check\nmicroscope-qc beads.ome.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.2.20261230/microscope-qc-0.2.20261230-macos-arm64.pkg",
+          "sha256": "166cb2e3ec4c496abe595da836a8c84efcfae78abb51b2c8e7ac1fab6575eaaa",
+          "bytes": 41513228,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.2.20261230/microscope-qc-0.2.20261230-macos-arm64.pkg.validation.txt",
+          "command": "sudo installer -pkg microscope-qc-0.2.20261230-macos-arm64.pkg -target /\nmicroscope-qc self-check\nmicroscope-qc beads.ome.tif results"
         },
         {
           "kind": "cli",
           "platform": "windows-x64",
-          "version": "0.1.20261124",
-          "url": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.1.20261124/microscope-qc-0.1.20261124-windows-x64.zip",
-          "sha256": "9e7415dd73f527f19507893970f1ce05cc7c070c20dccfe5531dd5b2496dba2c",
-          "bytes": 38413918,
-          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.1.20261124/microscope-qc-0.1.20261124-windows-x64.zip.validation.txt",
-          "command": "Expand-Archive -Path .\\microscope-qc-0.1.20261124-windows-x64.zip -DestinationPath .\n.\\microscope-qc-0.1.20261124-windows-x64\\microscope-qc.exe beads.ome.tif results"
+          "version": "0.2.20261230",
+          "url": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.2.20261230/microscope-qc-0.2.20261230-windows-x64.zip",
+          "sha256": "eac5477aa3cc22a0c0d94748085236b83a89dba3182d0a10236eb9ef5d850825",
+          "bytes": 38618783,
+          "validationUrl": "https://github.com/neurodesk/webapps/releases/download/microscope-qc-v0.2.20261230/microscope-qc-0.2.20261230-windows-x64.zip.validation.txt",
+          "command": "Expand-Archive -Path .\\microscope-qc-0.2.20261230-windows-x64.zip -DestinationPath .\n.\\microscope-qc-0.2.20261230-windows-x64\\microscope-qc.exe beads.ome.tif results"
         }
       ],
       "containers": []
