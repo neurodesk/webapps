@@ -138,14 +138,16 @@ test('landing page renders categorized, searchable app cards', async () => {
   assert.match(html, /src="\.\/theme\.js" data-neurodesk-theme-controller/);
   assert.match(html, /data-neurodesk-theme-toggle/);
   assert.match(html, /data-neurodesk-theme-label>Light</);
+  const linkHrefs = [...document.querySelectorAll('[href]')].map((link) => link.getAttribute('href'));
+  const linkHrefSet = new Set(linkHrefs);
   assert.equal(
-    (html.match(/href="https:\/\/github\.com\/neurodesk\/webapps"/g) ?? []).length,
+    linkHrefs.filter((href) => href === 'https://github.com/neurodesk/webapps').length,
     2,
     'header and footer GitHub links point to the webapps repository',
   );
-  assert.ok(!html.includes('href="https://github.com/neurodesk"'));
-  assert.ok(!html.includes('https://neurodesk.org/overview/'));
-  assert.ok(!html.includes('https://neurodesk.org/getting-started/'));
+  assert.equal(linkHrefSet.has('https://github.com/neurodesk'), false);
+  assert.equal(linkHrefSet.has('https://neurodesk.org/overview/'), false);
+  assert.equal(linkHrefSet.has('https://neurodesk.org/getting-started/'), false);
 });
 
 test('app cards omit experimental badges for every support status', async () => {

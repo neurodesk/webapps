@@ -139,6 +139,7 @@ try {
         file: new File(['n4-result-bytes'], 'corrected_output.nii.gz'),
       },
     });
+    await list.actionsReady;
     const section = list.querySelector('.nd-result-local-save');
     if (!section) return null;
     section.open = true;

@@ -113,8 +113,8 @@ function exportedTargets(exports, subpath, manifestTypes) {
   for (const [key, value] of Object.entries(exports)) {
     if (!runtime && !types && key.endsWith('*') && subpath.startsWith(key.slice(0, -1))) {
       const rest = subpath.slice(key.length - 1);
-      runtime = exportTarget(value)?.replace('*', rest) ?? null;
-      types = exportTypes(value)?.replace('*', rest) ?? null;
+      runtime = exportTarget(value)?.replaceAll('*', () => rest) ?? null;
+      types = exportTypes(value)?.replaceAll('*', () => rest) ?? null;
     }
   }
   if (!types && subpath === '.' && typeof manifestTypes === 'string') {
