@@ -66,6 +66,9 @@ export function serveAnalysis(analyze, read = readTable) {
             visibleNotices,
           },
         });
+        if (typeof analyze?.prewarm === 'function') {
+          void analyze.prewarm();
+        }
         return;
       }
       reportProgress(0.2);

@@ -340,9 +340,20 @@ function fileExtension(name) {
   return dot >= 0 ? lower.slice(dot + 1) : '';
 }
 
+function normalizeAllowedTables(allowedTables) {
+  if (!allowedTables) return null;
+  if (allowedTables instanceof Set) return allowedTables.size ? allowedTables : null;
+  if (typeof allowedTables !== 'string' && typeof allowedTables[Symbol.iterator] === 'function') {
+    const normalized = new Set(allowedTables);
+    return normalized.size ? normalized : null;
+  }
+  return null;
+}
+
 function shouldKeepTable(tableName, allowedTables) {
-  if (!allowedTables || !allowedTables.size) return true;
-  return allowedTables.has(tableName);
+  const allowedSet = normalizeAllowedTables(allowedTables);
+  if (!allowedSet) return true;
+  return allowedSet.has(tableName);
 }
 
 async function readParquetTablesWithDuckDb(entries, onProgress) {
@@ -889,6 +900,7 @@ function auditAndNormalizeOmopDates(tables, warnings) {
 export async function loadOmopFiles(files, { allowedTables = null, onProgress = null, maxDecompressedBytes = MAX_DECOMPRESSED_BYTES } = {}) {
   const inputList = Array.from(files ?? []);
   if (!inputList.length) throw new Error('Select an OMOP ZIP archive, folder, CSV/Parquet tables or JSON file.');
+  const allowedTableSet = normalizeAllowedTables(allowedTables);
 
   let combinedInputBytes = 0;
   for (const f of inputList) {
@@ -915,7 +927,7 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     if (ext === 'zip') {
       formats.add('zip');
       const archiveKey = `${fileIndex}:${file.name}`;
-      const unpacked = unpackZip(bytes, file.name, allowedTables, maxDecompressedBytes);
+      const unpacked = unpackZip(bytes, file.name, allowedTableSet, maxDecompressedBytes);
       for (const item of unpacked) {
         rawItems.push({ ...item, archiveKey, archiveLabel: file.name });
       }
@@ -933,7 +945,7 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     const ext = fileExtension(item.name);
     if (ext === 'json' || ext === 'ndjson' || ext === 'ndjson.gz') continue;
     const tbl = normalizeTableName(item.name);
-    if (!tbl || !shouldKeepTable(tbl, allowedTables)) continue;
+    if (!tbl || !shouldKeepTable(tbl, allowedTableSet)) continue;
     const prev = archiveByTable.get(tbl);
     if (!prev) {
       archiveByTable.set(tbl, { archiveKey: item.archiveKey, archiveLabel: item.archiveLabel });
@@ -989,7 +1001,7 @@ export async function loadOmopFiles(files, { allowedTables = null, onProgress = 
     }
     const tableName = normalizeTableName(item.name);
     if (!tableName) continue;
-    if (!shouldKeepTable(tableName, allowedTables)) continue;
+    if (!shouldKeepTable(tableName, allowedTableSet)) continue;
 
     if (ext === 'csv' || ext === 'tsv' || ext === 'csv.gz' || ext === 'tsv.gz') {
       const remaining = Math.max(0, maxDecompressedBytes - cumulativeGzipBytes);

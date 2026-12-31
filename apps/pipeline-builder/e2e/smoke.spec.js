@@ -319,13 +319,13 @@ test("the automation operation validates a workflow", async ({ page }) => {
   expect(JSON.parse(readFileSync(await (await download).path(), "utf8"))).toEqual(template);
 });
 
-for (const [part, pattern, status] of [
-  ["registry", "**/neuroflow/neuroflow-registry.json", 503],
-  ["tool", "**/neuroflow/tools/n4/correct.tool.json", 404],
-  ["validator", "**/*.wasm", 404],
+for (const [part, pattern, fulfillment] of [
+  ["catalog", "**/neuroflow/neuroflow-catalog.json", { status: 503, body: "" }],
+  ["incomplete catalog", "**/neuroflow/neuroflow-catalog.json", { status: 200, contentType: "application/json", body: JSON.stringify({ index: { tools: ["tools/n4/correct.tool.json"] }, tools: [] }) }],
+  ["validator", "**/*.wasm", { status: 404, body: "" }],
 ]) {
   test(`a catalog whose ${part} cannot load validates nothing`, async ({ page }) => {
-    await page.context().route(pattern, route => route.fulfill({ status, body: "" }));
+    await page.context().route(pattern, route => route.fulfill(fulfillment));
     const uncaught = [];
     page.on("pageerror", error => uncaught.push(error.message));
     await page.goto("/");

@@ -555,3 +555,126 @@ test('serveAnalysis reports sharedKeyMatches on preview and names the worst-miss
     globalThis.self = originalSelf;
   }
 });
+
+test('createPythonAnalysis prewarm shares in-flight runtime/package loads, skips dynamic wheels, and retries after failure', async () => {
+  let bootCount = 0;
+  let packageLoads = 0;
+  let finishRuntime;
+  let finishPackage;
+
+  const analyze = createPythonAnalysis('common', 'scipy', 'app', {
+    loadRuntime: () => new Promise(resolve => {
+      bootCount += 1;
+      finishRuntime = () => resolve({
+        loadPackage: () => new Promise(resolvePkg => {
+          packageLoads += 1;
+          finishPackage = resolvePkg;
+        }),
+        toPy: obj => ({ data: obj, clear() {}, destroy() {} }),
+        runPython: () => JSON.stringify({ stats: { Ready: true } }),
+      });
+    }),
+  });
+
+  // Start prewarm and immediately invoke analyze() while runtime and wheel are still loading.
+  const prewarmPromise = analyze.prewarm();
+  const progress = [];
+  const runPromise = analyze(
+    { headers: ['x'], rows: [['1']] },
+    { alpha: 0.05 },
+    [],
+    (fraction, message) => progress.push([fraction, message]),
+  );
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(bootCount, 1, 'prewarm and analyze share a single runtime boot');
+  assert.deepEqual(progress, [[0.25, 'Loading scipy locally…']]);
+
+  finishRuntime();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(packageLoads, 1, 'prewarm and analyze share a single package download');
+
+  finishPackage();
+  await prewarmPromise;
+  assert.deepEqual(await runPromise, { stats: { Ready: true } });
+  assert.equal(bootCount, 1);
+  assert.equal(packageLoads, 1);
+
+  // Subsequent run skips the loading progress step completely because runtime + wheel are warm.
+  progress.length = 0;
+  await analyze({ headers: ['x'], rows: [['1']] }, {}, [], (fraction, message) => progress.push([fraction, message]));
+  assert.deepEqual(progress, [[0.55, 'Analysing observations…']]);
+
+  // Dynamic package selector warms only the base runtime and never guesses a wheel.
+  let dynamicBoots = 0;
+  const dynamicPackages = [];
+  const dynamicAnalyze = createPythonAnalysis(
+    'common',
+    params => (params.cox ? 'statsmodels' : 'numpy'),
+    'app',
+    {
+      loadRuntime: async () => {
+        dynamicBoots += 1;
+        return {
+          async loadPackage(pkg) { dynamicPackages.push(pkg); },
+          toPy: obj => ({ data: obj, clear() {}, destroy() {} }),
+          runPython: () => JSON.stringify({ stats: { Ok: true } }),
+        };
+      },
+    },
+  );
+  await dynamicAnalyze.prewarm();
+  assert.equal(dynamicBoots, 1);
+  assert.deepEqual(dynamicPackages, []);
+
+  // A failed prewarm stays silent and resets state so a subsequent analyze() retries cleanly.
+  let retryAttempts = 0;
+  const flakyAnalyze = createPythonAnalysis('common', 'numpy', 'app', {
+    loadRuntime: async () => {
+      retryAttempts += 1;
+      if (retryAttempts === 1) throw new Error('offline during preview');
+      return {
+        async loadPackage() {},
+        toPy: obj => ({ data: obj, clear() {}, destroy() {} }),
+        runPython: () => JSON.stringify({ stats: { Attempt: retryAttempts } }),
+      };
+    },
+  });
+  await assert.doesNotReject(() => flakyAnalyze.prewarm());
+  assert.deepEqual(
+    await flakyAnalyze({ headers: ['x'], rows: [['1']] }, {}, [], () => {}),
+    { stats: { Attempt: 2 } },
+  );
+});
+
+test('serveAnalysis triggers analyze.prewarm after posting preview without delaying the preview response', async () => {
+  const originalSelf = globalThis.self;
+  const events = [];
+  let releasePrewarm;
+  const fakeSelf = {
+    onmessage: null,
+    postMessage(msg) {
+      events.push(`post:${msg.type}`);
+    },
+  };
+  globalThis.self = fakeSelf;
+  try {
+    const analyze = async () => ({ headers: ['x'], rows: [[1]], stats: {} });
+    analyze.prewarm = () => {
+      events.push('prewarm:start');
+      return new Promise(resolve => {
+        releasePrewarm = () => {
+          events.push('prewarm:done');
+          resolve();
+        };
+      });
+    };
+    serveAnalysis(analyze);
+
+    const file = new File(['x\n1\n2\n'], 'sample.csv');
+    await fakeSelf.onmessage({ data: { id: 1, files: [file] } });
+    assert.deepEqual(events, ['post:done', 'prewarm:start']);
+    releasePrewarm();
+  } finally {
+    globalThis.self = originalSelf;
+  }
+});

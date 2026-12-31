@@ -4,6 +4,7 @@ import { Context } from 'svgcanvas';
 import { readGenomicsPalette } from '@neurodesk/genomics-core/plots';
 import { formatTick, niceScale } from '../src/ticks.js';
 import { buildKeyboardSteps, paintChart } from '../src/charts.js';
+import { downloadChart } from '../src/export.js';
 
 const PALETTE = readGenomicsPalette();
 
@@ -727,4 +728,17 @@ test('ISO timestamp and shared-prefix x-axis ticks render distinct readable labe
   assert.ok(yearTexts.some(t => t.startsWith('2024-01-15')));
   assert.ok(yearTexts.some(t => t.startsWith('2025-01-15')));
   assert.ok(yearTexts.some(t => t.startsWith('2026-01-15')));
+});
+
+test('downloadChart lazily imports svgcanvas and produces a valid SVG file', async () => {
+  const file = await downloadChart(
+    'table-profile',
+    { type: 'bar', x: 'group', y: 'count', labels: ['A', 'B'], values: [3, 7] },
+    'svg',
+  );
+  assert.equal(file.name, 'table-profile.svg');
+  assert.equal(file.type, 'image/svg+xml');
+  const svg = await file.text();
+  assert.match(svg, /^<svg\b/);
+  assert.match(svg, /<\/svg>$/);
 });

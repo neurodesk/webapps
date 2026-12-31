@@ -45,14 +45,17 @@ async function fixture(t) {
   return { root, siteDist };
 }
 
-test('deployed headers use short bounded caching only on shared styles and fonts', () => {
+test('deployed headers cache content-addressed shared assets immutably and bound mutable assets', () => {
   const policies = headersFile.trim().split('\n\n').flatMap(block => {
     const [path, ...headers] = block.split('\n');
     return headers.filter(header => /cache-control:/i.test(header)).map(header => [path, header.trim()]);
   });
   assert.deepEqual(policies, [
-    ['/_runtime/styles/*', 'Cache-Control: public, max-age=300'],
-    ['/fonts/*', 'Cache-Control: public, max-age=300'],
+    ['/_runtime/styles/*', 'Cache-Control: public, max-age=31536000, immutable'],
+    ['/_runtime/chunks/*', 'Cache-Control: public, max-age=31536000, immutable'],
+    ['/fonts/*', 'Cache-Control: public, max-age=86400, stale-while-revalidate=604800'],
+    ['/assets/*', 'Cache-Control: public, max-age=3600, stale-while-revalidate=86400'],
+    ['/:app/assets/*', 'Cache-Control: public, max-age=3600, stale-while-revalidate=86400'],
   ]);
 });
 

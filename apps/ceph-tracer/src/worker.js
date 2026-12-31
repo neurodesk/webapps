@@ -1,13 +1,32 @@
-// Module Web Worker executing lateral cephalometric calibration resolution
-// and multi-school orthodontic analysis off the main thread.
+// Module Web Worker executing lateral cephalometric calibration resolution,
+// multi-school orthodontic analysis, and PNG encoding off the main thread.
+import { encodeRgbaToPng } from "@neurodesk/dental-core/raster";
 import {
   computeCephalometricAnalysis,
   resolveCalibration,
 } from "./core/cephalometry.js";
 
 self.onmessage = ({ data }) => {
-  const { id, landmarks, calibrationInput, preset } = data;
+  const { id, action } = data;
   try {
+    if (action === "encodePng") {
+      const rgba = new Uint8ClampedArray(data.rgbaBuffer, data.byteOffset ?? 0, data.byteLength);
+      const pngBytes = encodeRgbaToPng(rgba, data.width, data.height);
+      const copy = pngBytes.byteOffset === 0 && pngBytes.byteLength === pngBytes.buffer.byteLength
+        ? pngBytes
+        : pngBytes.slice();
+      self.postMessage(
+        {
+          type: "result",
+          id,
+          pngBuffer: copy.buffer,
+        },
+        [copy.buffer],
+      );
+      return;
+    }
+
+    const { landmarks, calibrationInput, preset } = data;
     self.postMessage({
       type: "progress",
       id,

@@ -15,7 +15,13 @@ async function catalogFiles() {
     title: "Neurodesk webapps",
     description: "NeuroFlow tools for the Neurodesk webapp catalog.",
   });
+  const tools = index.tools.map((path) => {
+    const bytes = files.get(path);
+    if (!bytes) throw new Error(`Missing NeuroFlow tool file referenced by index: ${path}`);
+    return JSON.parse(bytes.toString("utf8"));
+  });
   files.set("neuroflow-registry.json", Buffer.from(`${JSON.stringify(index, null, 2)}\n`));
+  files.set("neuroflow-catalog.json", Buffer.from(`${JSON.stringify({ index, tools })}\n`));
   return files;
 }
 
