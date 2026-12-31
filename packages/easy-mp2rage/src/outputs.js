@@ -92,11 +92,23 @@ export function parseBidsAcqRun(name) {
  *    fall back to all sidecars only if all MP2RAGE sidecars belong to at most one
  *    `(acq, run)` group.
  */
+function parseBidsPart(name) {
+  const m = fileStemLower(name).match(/(?:^|_)part-([a-z0-9]+)/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
 export function filterMatchingSidecars(selectedImageNames, jsons) {
   if (!Array.isArray(jsons) || !jsons.length) return [];
   const names = (selectedImageNames || []).filter(Boolean);
   if (!names.length) return jsons;
   const selectedStems = new Set(names.map(fileStemLower));
+  const selectedParts = new Set(names.map(parseBidsPart).filter(Boolean));
+  const partCompatible = (item) => {
+    const p = parseBidsPart(item?.name);
+    if (!p) return true;
+    if (selectedParts.size) return selectedParts.has(p);
+    return p === 'mag';
+  };
   let target = null;
   for (const name of names) {
     const g = parseBidsAcqRun(name);
@@ -117,6 +129,7 @@ export function filterMatchingSidecars(selectedImageNames, jsons) {
   const groupMatches = [];
   for (const item of jsons) {
     if (exactSet.has(item)) continue;
+    if (!partCompatible(item)) continue;
     const g = parseBidsAcqRun(item?.name);
     if (!g.acq && !g.run) {
       inherited.push(item);
@@ -131,7 +144,7 @@ export function filterMatchingSidecars(selectedImageNames, jsons) {
     const g = parseBidsAcqRun(item?.name);
     if (g.acq || g.run) distinctGroups.add(`${g.acq}\0${g.run}`);
   }
-  if (distinctGroups.size <= 1 && !exactMatches.length) return jsons;
+  if (distinctGroups.size <= 1 && !exactMatches.length) return jsons.filter((item) => exactSet.has(item) || partCompatible(item));
   return [...inherited, ...exactMatches];
 }
 
@@ -207,7 +220,12 @@ export function extractSidecarParams(jsons, { sa2rage = false } = {}) {
     const name = String(item?.name ?? '').toLowerCase();
     const js = item?.json;
     if (!js || typeof js !== 'object') continue;
-    if (sa2rage ? !/tb1srge|sa2rage/.test(name) : isNonMp2rageSidecar(name, js)) continue;
+    if (sa2rage) {
+      if (!/tb1srge|sa2rage/.test(name)) continue;
+      if (/(?:^|_)part-(?!mag(?:[_.]|$))[a-z0-9]+/i.test(name)) continue;
+    } else if (isNonMp2rageSidecar(name, js)) {
+      continue;
+    }
     mpItems.push({ name, js });
     if (isCommonName(name) && sharedSlicePf == null) {
       const pf = slicePartialFourierFactor(js);

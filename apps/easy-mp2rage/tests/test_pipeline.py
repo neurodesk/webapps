@@ -410,6 +410,30 @@ def test_review_regressions():
     normed = dn.normalize_uni_for_t1(conventional)
     assert abs(normed[5, 5, 5] - conventional[5, 5, 5]) < 1e-6
 
+    # Disjoint SA2RAGE volumes must be rejected; equal-score asymmetric flip angles must be order-independent.
+    left = np.zeros(SHAPE)
+    right = np.zeros(SHAPE)
+    left[:15] = 100.0
+    right[15:] = 100.0
+    try:
+        run(b1, change=lambda f: f.update(sa=(np.stack([left, right], -1), f['sa'][1])))
+        raise AssertionError('disjoint SA2RAGE volumes were accepted')
+    except SystemExit:
+        pass
+    o1 = run(b1, sa2rage_fa=(12.0, 6.0), change=lambda f: f.update(sa=(np.stack([130 * np.ones(SHAPE), 100 * np.ones(SHAPE)], -1), f['sa'][1])))[0]
+    o2 = run(b1, sa2rage_fa=(12.0, 6.0), change=lambda f: f.update(sa=(np.stack([100 * np.ones(SHAPE), 130 * np.ones(SHAPE)], -1), f['sa'][1])))[0]
+    assert np.allclose(o1['b1'][HEAD], o2['b1'][HEAD], atol=1e-9)
+
+    # One infinite voxel in signed UNI without INV2 must not wipe out the UNI-derived mask.
+    def inf_no_inv2(f):
+        del f['inv2']
+        u = np.where(HEAD, 2 * f['uni'][0] - 4096, -4096.0)
+        u[0, 0, 0] = np.inf
+        f['uni'] = (u, f['uni'][1])
+
+    res_no_inv2 = run(b1, change=inf_no_inv2, mp2rage_tis=(0.84, 2.37), mp2rage_fa=(5, 6))[0]
+    assert res_no_inv2['mask'].sum() > 100
+
 
 if __name__ == '__main__':
     for name, test in list(globals().items()):

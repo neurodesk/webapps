@@ -586,6 +586,30 @@ fn empty_and_signed_sa2rage_pairs_are_symmetric_and_missing_s1_unbiased() {
     // Non-finite residual slope must be rejected.
     let bad_mp = Mp2rageParams { t1_b1_slope: f64::NAN, ..mp_params() };
     assert!(pipeline::run_sa2rage(&uni, Some(&inv2), &neg, &pos, &aff, &aff, &bad_mp, &sa_params(), false, false).is_err());
+
+    // Disjoint nonzero SA2RAGE volumes must be rejected instead of producing B1 = 1.1052.
+    let left = Array3::from_shape_fn(dim, |(i, _, _)| if i < 5 { 100.0 } else { 0.0 });
+    let right = Array3::from_shape_fn(dim, |(i, _, _)| if i >= 5 { 100.0 } else { 0.0 });
+    assert!(pipeline::run_sa2rage(&uni, Some(&inv2), &left, &right, &aff, &aff, &mp_params(), &sa_params(), false, false).is_err());
+
+    // Equal orientation counts with asymmetric flip angles (12/6) must resolve order-independently.
+    let sa_asym = Sa2rageParams { flip: (12.0, 6.0), ..sa_params() };
+    let v130 = Array3::from_elem(dim, 130.0);
+    let v100 = Array3::from_elem(dim, 100.0);
+    let o1 = pipeline::run_sa2rage(&uni, Some(&inv2), &v130, &v100, &aff, &aff, &mp_params(), &sa_asym, false, false).unwrap();
+    let o2 = pipeline::run_sa2rage(&uni, Some(&inv2), &v100, &v130, &aff, &aff, &mp_params(), &sa_asym, false, false).unwrap();
+    assert_close("equal-score B1 symmetry", o1.b1.as_slice().unwrap(), o2.b1.as_slice().unwrap(), 1e-12, 1e-12);
+    assert_close("equal-score T1 symmetry", o1.t1_corr.as_slice().unwrap(), o2.t1_corr.as_slice().unwrap(), 1e-12, 1e-12);
+
+    // One infinite background voxel in signed UNI without INV2 must not wipe out the UNI mask.
+    let mut signed_uni = Array3::from_shape_fn((16, 16, 16), |(i, j, k)| {
+        let d2 = (i as f64 - 7.5).powi(2) + (j as f64 - 7.5).powi(2) + (k as f64 - 7.5).powi(2);
+        if d2 <= 25.0 { 1000.0 } else { -4096.0 }
+    });
+    signed_uni[[0, 0, 0]] = f64::INFINITY;
+    let b1_rel = Array3::ones((16, 16, 16));
+    let out = pipeline::run_b1map(&signed_uni, None, &b1_rel, &aff, &aff, "relative", 80.0, &mp_params(), false, false).unwrap();
+    assert!(out.mask.iter().filter(|&&m| m).count() > 100);
 }
 
 #[test]

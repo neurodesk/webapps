@@ -687,7 +687,8 @@ function refreshRunState() {
   const hasInputs = state.files.length > 0;
   if (missing) status = hasInputs ? `Load or assign ${missing} to continue.` : "Drag and drop files";
   const pacsBusy = Boolean(typeof pacsPanel !== "undefined" && pacsPanel?.busy);
-  $("#run").disabled = running || pacsBusy || !ok;
+  const loadingBids = Boolean(typeof bidsLoading !== "undefined" && bidsLoading);
+  $("#run").disabled = running || loadingBids || pacsBusy || !ok;
   $("#run").textContent = missing && hasInputs ? `Missing: ${missing}` : label;
   if (!running && !pacsBusy && !preserveStatus) $("#statusText").textContent = status;
   return { uni, inv1, inv2, sa, b1, mode, task };
@@ -706,7 +707,7 @@ function applyDicomParams(f, note = "from DICOM header") {
   log("  auto-filled MP2RAGE parameters from the DICOM ASCCONV header");
 }
 
-async function addDicomFolder(name, files) {
+async function addDicomFolder(name, files, { pair = true } = {}) {
   if (appMode === "bids") {
     log('In BIDS mode, switch to "Single dataset" to load a DICOM folder.');
     return;
@@ -737,7 +738,7 @@ async function addDicomFolder(name, files) {
   let inputNames = null;
   const isHalf = (role, d, other) =>
     role === "SA2RAGE" && d[3] === 1 && other !== name;
-  const halves = isHalf(v.role, v.dims)
+  const halves = pair && isHalf(v.role, v.dims)
     ? state.files.filter((f) => f.src && isHalf(f.role, f.dims, f.name))
     : [];
   if (halves.length > 1) {
@@ -800,8 +801,53 @@ fileField.onFiles(async (files) => {
   await addPickedFolders(await files);
 });
 
+function pairLoadedSa2rageHalves() {
+  const halves = state.files.filter((f) => f.src && f.role === "SA2RAGE" && f.dims[3] === 1);
+  if (halves.length > 2) {
+    log(`  ⚠ ${halves.length} single-volume SA2RAGE folders were loaded; not pairing automatically. Select only the two delays of one SA2RAGE.`);
+    return;
+  }
+  if (halves.length !== 2 || halves[0].name === halves[1].name) return;
+  const [first, second] = halves;
+  const n = first.src.concat.length;
+  const both = new Uint8Array(n + second.src.concat.length);
+  both.set(first.src.concat);
+  both.set(second.src.concat, n);
+  const ends = Array.from(second.src.offsets).slice(1).map((end) => end + n);
+  const combinedSrc = { concat: both, offsets: Uint32Array.from([...first.src.offsets, ...ends]) };
+  let v;
+  try {
+    v = parse_dicom_series(combinedSrc.concat, combinedSrc.offsets);
+  } catch (e) {
+    log(`  ${first.name} and ${second.name} are not the two images of one SA2RAGE: ${e}`);
+    return;
+  }
+  const idx = state.files.indexOf(first);
+  state.files.splice(state.files.indexOf(second), 1);
+  state.files.splice(idx, 1, {
+    name: `${first.name} + ${second.name}`,
+    inputNames: [first.name, second.name],
+    dims: Array.from(v.dims),
+    affine: v.affine,
+    data: v.data,
+    role: v.role,
+    b1Scan: false,
+    flip: v.flip_angle,
+    volts: v.ref_voltage,
+    dicom: true,
+    imageType: v.image_type,
+    seriesDesc: v.series_desc,
+    params: Array.from(v.params),
+    src: combinedSrc,
+  });
+  log(`  paired ${first.name} + ${second.name} → [${Array.from(v.dims).join("×")}] role ${v.role}`);
+  renderTable();
+  refreshRunState();
+}
+
 // folder picker (reliable DICOM import): groups the selected files by their
 // containing directory, so picking one series folder OR a parent of several works.
+// Evaluates the entire batch before pairing two single-volume SA2RAGE folders.
 async function addPickedFolders(fileList) {
   if (running) {
     log("Stop processing before changing inputs.");
@@ -815,12 +861,17 @@ async function addPickedFolders(fileList) {
       : "(folder)";
     (groups[dir] ||= []).push(f);
   }
+  let addedDicom = false;
   for (const [dir, fs] of Object.entries(groups)) {
     const niftis = fs.filter((f) => /\.(nii(\.gz)?|json)$/i.test(f.name));
     const dcm = fs.filter((f) => !/\.(nii(\.gz)?|json)$/i.test(f.name));
     if (niftis.length) await addFiles(niftis);
-    if (dcm.length) await addDicomFolder(dir.split("/").pop() || dir, dcm);
+    if (dcm.length) {
+      await addDicomFolder(dir.split("/").pop() || dir, dcm, { pair: false });
+      addedDicom = true;
+    }
   }
+  if (addedDicom) pairLoadedSa2rageHalves();
 }
 // No change event comes when the same files are picked again, so empty the pickers first.
 for (const picker of [$("#folder"), $("#bidsInput")])
@@ -1108,6 +1159,7 @@ async function runSelectedTask() {
     referenceAngle: num("#b1_refangle"),
     b1Scale: b1Factor().factor,
     t1B1Slope: task === "t1" ? num("#t1slope") : 0,
+    deidentifyDicom: $("#deid") ? $("#deid").checked : true,
     extendFov: $("#extendFov") ? $("#extendFov").checked : true,
     fallbackUncorrected: $("#fallbackUncorr") ? $("#fallbackUncorr").checked : false,
     maskSource: inv2 ? "INV2" : "UNI",
@@ -1145,7 +1197,7 @@ async function runSelectedTask() {
   const usedInputs = task === "denoise"
     ? [uni, inv1, inv2].filter(Boolean)
     : [uni, inv2, mode === "sa2rage" ? sa : b1].filter(Boolean);
-  const deidDicom = task === "t1" && Boolean(uni?.src) && ($("#deid") ? $("#deid").checked : true);
+  const deidDicom = task === "t1" && Boolean(uni?.src) && settings.deidentifyDicom;
   settings.inputs = Object.fromEntries(
     usedInputs.map((f) => [
       f.role,
@@ -1482,7 +1534,7 @@ async function buildDownloads(task, mode, uni, settings, usedInputs = [uni]) {
       const salt =
         String(Date.now()) +
         String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
-      const deid = $("#deid") ? $("#deid").checked : true;
+      const deid = settings.deidentifyDicom ?? true;
       const dout = write_dicom_t1(
         uni.src.concat,
         uni.src.offsets,
@@ -2431,6 +2483,17 @@ function bidsAssignRole(ses, rk, file) {
       ses._dlUrl = null;
     }
     ses._state = "pending"; // inputs changed, recompute
+    if (bidsCurrent === ses) {
+      // Clear stale loaded inputs so the main Compute button cannot run the previous file.
+      bidsCurrent = null;
+      state.files = [];
+      state.jsons = [];
+      clearOutputs();
+      revokeDownloadUrls();
+      if ($("#downloads")) $("#downloads").innerHTML = "";
+      renderTable();
+      refreshRunState();
+    }
   }
   // Keep the index-time warnings (they may flag a real problem with an untouched
   // role) but mark them possibly-stale instead of wiping them silently.
@@ -2736,6 +2799,7 @@ async function loadBidsEntry(ses, opts = {}) {
     return false;
   }
   bidsLoading = true;
+  refreshRunState({ preserveStatus: true });
   const loadToken = ++bidsLoadToken;
   const isCurrentLoad = () => loadToken === bidsLoadToken && bidsMode && bidsCurrent === ses;
   const scroll = opts.scroll !== false;
@@ -2907,7 +2971,10 @@ async function loadBidsEntry(ses, opts = {}) {
     log(`BIDS: failed to load ${entryLabel(ses)}: ${err}`);
     return false;
   } finally {
-    if (loadToken === bidsLoadToken) bidsLoading = false;
+    if (loadToken === bidsLoadToken) {
+      bidsLoading = false;
+      refreshRunState({ preserveStatus: true });
+    }
   }
 }
 

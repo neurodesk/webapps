@@ -396,3 +396,49 @@ test('b1only hides #slopeBlock and does not fail validation on empty #t1slope', 
   });
   assert.equal(err, null);
 });
+
+test('phase-only TB1SRGE sidecars are excluded from magnitude SA2RAGE parameter extraction', async () => {
+  const { extractSidecarParams, filterMatchingSidecars } = await import('../../../../packages/easy-mp2rage/src/outputs.js');
+  const jsons = [
+    { name: 'sub-01_inv-1_part-phase_TB1SRGE.json', json: { InversionTime: 0.99, FlipAngle: 77 } },
+    { name: 'sub-01_inv-2_part-phase_TB1SRGE.json', json: { InversionTime: 1.99, FlipAngle: 88 } },
+    { name: 'sub-01_inv-1_part-mag_TB1SRGE.json', json: { InversionTime: 0.15, FlipAngle: 6 } },
+  ];
+  const filtered = filterMatchingSidecars(['sub-01_inv-1_part-mag_TB1SRGE.nii.gz', 'sub-01_inv-2_part-mag_TB1SRGE.nii.gz'], jsons);
+  assert.equal(filtered.length, 1);
+  const parsed = extractSidecarParams(filtered, { sa2rage: true });
+  assert.equal(parsed.values.ti1, 0.15);
+  assert.equal(parsed.values.ti2, undefined);
+  assert.equal(parsed.values.fa2, undefined);
+});
+
+test('reassigning a loaded BIDS role clears stale state.files and batch picker refuses 3 SA2RAGE halves', () => {
+  const ses = { ...session('one'), _state: 'loaded' };
+  const { ctx } = bidsPage(ses);
+  ctx.bidsCurrent = ses;
+  ctx.state.files = [{ name: 'old.nii.gz', role: 'B1 map' }];
+  ctx.bidsAssignRole(ses, 'B1SOURCE', { path: 'new_TB1map.nii.gz' });
+  assert.equal(ses._state, 'pending');
+  assert.equal(ctx.bidsCurrent, null);
+  assert.equal(ctx.state.files.length, 0);
+
+  // Batch helper refuses to eagerly pair when 3 single-volume SA2RAGE folders are loaded.
+  const logs = [];
+  const pctx = {
+    state: {
+      files: [
+        { name: 'a', role: 'SA2RAGE', dims: [2, 2, 2, 1], src: { concat: new Uint8Array(1), offsets: Uint32Array.of(0, 1) } },
+        { name: 'b', role: 'SA2RAGE', dims: [2, 2, 2, 1], src: { concat: new Uint8Array(1), offsets: Uint32Array.of(0, 1) } },
+        { name: 'c', role: 'SA2RAGE', dims: [2, 2, 2, 1], src: { concat: new Uint8Array(1), offsets: Uint32Array.of(0, 1) } },
+      ],
+    },
+    log: (m) => logs.push(m),
+    parse_dicom_series: () => { throw new Error('must not pair 3 folders'); },
+    renderTable() {},
+    refreshRunState() {},
+  };
+  vm.runInNewContext(cut('pairLoadedSa2rageHalves'), pctx);
+  pctx.pairLoadedSa2rageHalves();
+  assert.equal(pctx.state.files.length, 3);
+  assert.match(logs[0], /3 single-volume SA2RAGE/);
+});

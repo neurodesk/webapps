@@ -337,7 +337,7 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96, t1_b1_slope=0.0,
         mask = brain_mask(inv2)
     else:
         log("  (no INV2 supplied -> deriving mask from UNI; ventricles may be filled)")
-        mask = brain_mask(np.abs(uni - np.median(uni)))
+        mask = brain_mask(np.abs(uni - np.nanmedian(uni)))
 
     # ---- 3b. optional UNI background denoising (O'Brien robust combination) -
     uni_den = None
@@ -371,8 +371,8 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96, t1_b1_slope=0.0,
         if sa.ndim != 4 or sa.shape[-1] < 2:
             raise SystemExit("SA2RAGE series is not the expected 2-volume (S1,S2) image.")
         S_a, S_b = sa[..., 0], sa[..., 1]
-        if not (np.any(np.isfinite(S_a) & (S_a != 0)) and np.any(np.isfinite(S_b) & (S_b != 0))):
-            raise SystemExit("SA2RAGE requires two non-empty volumes.")
+        if not np.any(np.isfinite(S_a) & np.isfinite(S_b) & (S_a != 0) & (S_b != 0)):
+            raise SystemExit("The SA2RAGE images give no B1: both volumes must be non-empty with overlapping signal.")
         valid = np.isfinite(S_a) & np.isfinite(S_b)
 
         avgt1 = sa2rage_avgt1 if sa2rage_avgt1 is not None else (1.2 if B0 < 5 else 1.5)
@@ -409,12 +409,22 @@ def run(inputs, output, *, trflash_ms=None, inv_eff=0.96, t1_b1_slope=0.0,
         cand = {}
         for tag, (n, d, dm) in {'ab': (S_a, S_b, mask_b), 'ba': (S_b, S_a, mask_a)}.items():
             _, b1 = ratio_to_b1(n, d)
-            cand[tag] = (int(np.isfinite(b1[valid & dm]).sum()), (n, d, dm))
-        best = max(cand, key=lambda k: cand[k][0])        # the wrong order gives next to none
-        if cand[best][0] == 0:
+            sel = valid & dm
+            med = float(np.nanmedian(b1[sel])) if np.any(np.isfinite(b1[sel])) else float('nan')
+            cand[tag] = (int(np.isfinite(b1[sel]).sum()), med, (n, d, dm))
+        n_ab, med_ab, _ = cand['ab']
+        n_ba, med_ba, _ = cand['ba']
+        if n_ab + n_ba == 0:
             raise SystemExit("The SA2RAGE images give no B1 with these scan settings. Check "
                              "that the series holds the two images, and the --sa2rage options.")
-        raw_n, raw_d, sa_mask = cand[best][1]
+        if n_ab != n_ba:
+            best = 'ab' if n_ab > n_ba else 'ba'
+        else:
+            d_ab, d_ba = abs(med_ab - 1.0), abs(med_ba - 1.0)
+            if abs(d_ab - d_ba) <= 1e-9 and abs(med_ab - med_ba) > 1e-9:
+                raise SystemExit("Cannot determine SA2RAGE S1/S2 order: both orientations are equally plausible.")
+            best = 'ba' if d_ba < d_ab else 'ab'
+        raw_n, raw_d, sa_mask = cand[best][2]
         n_ = np.where(valid, raw_n, 0.0)
         d_ = np.where(valid, raw_d, 0.0)
         SA['sign_restored_voxels'] = 0

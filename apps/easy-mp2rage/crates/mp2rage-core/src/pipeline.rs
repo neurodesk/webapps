@@ -55,21 +55,8 @@ fn input_mask(uni: &Array3<f64>, inv2: Option<&Array3<f64>>) -> Result<Array3<bo
         }
         return Ok(brain_mask(inv2, 0.12));
     }
-    let mut values: Vec<f64> = uni.iter().copied().collect();
-    // np.median propagates NaN; otherwise it includes infinities.
-    let median = if values.iter().any(|v| v.is_nan()) {
-        f64::NAN
-    } else {
-        values.sort_by(|a, b| a.total_cmp(b));
-        let n = values.len();
-        if n == 0 {
-            f64::NAN
-        } else if n % 2 == 1 {
-            values[n / 2]
-        } else {
-            0.5 * (values[n / 2 - 1] + values[n / 2])
-        }
-    };
+    let values: Vec<f64> = uni.iter().copied().collect();
+    let median = median_finite(&values);
     Ok(brain_mask(&uni.mapv(|v| (v - median).abs()), 0.12))
 }
 
@@ -116,9 +103,12 @@ pub fn run_sa2rage(
     if s_a.dim() != s_b.dim() {
         return Err(format!("SA2RAGE volumes are not the same size: {:?} and {:?}.", s_a.dim(), s_b.dim()));
     }
-    let has_signal = |a: &Array3<f64>| a.iter().any(|&v| v.is_finite() && v != 0.0);
-    if !has_signal(s_a) || !has_signal(s_b) {
-        return Err("The SA2RAGE images give no B1: both volumes must be non-empty.".into());
+    let has_overlap = s_a
+        .iter()
+        .zip(s_b.iter())
+        .any(|(&a, &b)| a.is_finite() && b.is_finite() && a != 0.0 && b != 0.0);
+    if !has_overlap {
+        return Err("The SA2RAGE images give no B1: both volumes must be non-empty with overlapping signal.".into());
     }
 
     // SA2RAGE ratio -> B1 lookup (sorted by intensity for np.interp), only as far as the
@@ -171,7 +161,24 @@ pub fn run_sa2rage(
         return Err("The SA2RAGE images give no B1 with these scan settings. Check that the series holds \
                     the two images, and its scan settings.".into());
     }
-    let use_ab = n_ab >= n_ba;
+    let use_ab = if n_ab != n_ba {
+        n_ab > n_ba
+    } else {
+        let med_over = |arr: &Array3<f64>, m: &Array3<bool>| -> f64 {
+            let vals: Vec<f64> = arr
+                .indexed_iter()
+                .filter(|(ix, _)| valid[*ix] && m[*ix])
+                .map(|(_, &v)| v)
+                .collect();
+            median_finite(&vals)
+        };
+        let (med_ab, med_ba) = (med_over(&b1_ab, &mask_b), med_over(&b1_ba, &mask_a));
+        let (d_ab, d_ba) = ((med_ab - 1.0).abs(), (med_ba - 1.0).abs());
+        if (d_ab - d_ba).abs() <= 1e-9 && (med_ab - med_ba).abs() > 1e-9 {
+            return Err("Cannot determine SA2RAGE S1/S2 order: both orientations are equally plausible.".into());
+        }
+        !(d_ba < d_ab)
+    };
     let (raw_num, raw_den, sa_mask) = if use_ab { (s_a, s_b, mask_b) } else { (s_b, s_a, mask_a) };
     let nanmed_over_samask = |arr: &Array3<f64>| -> f64 {
         let vals: Vec<f64> = arr

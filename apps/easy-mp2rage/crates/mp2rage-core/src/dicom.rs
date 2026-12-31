@@ -344,7 +344,11 @@ pub fn assemble(files: Vec<DicomFile>) -> Result<Series, String> {
             if n > 0 { sum / n as f64 } else { 0.0 }
         };
         let (u0, u1) = (series_uids[0], series_uids[1]);
-        if mean_ti(u0).total_cmp(&mean_ti(u1)).then(u0.cmp(u1)).is_le() {
+        let (ti0, ti1) = (mean_ti(u0), mean_ti(u1));
+        if ti0 > 0.0 && ti1 > 0.0 && (ti0 - ti1).abs() <= 1e-3 {
+            return Err("The two SA2RAGE DICOM series have the same inversion time; select both delays.".into());
+        }
+        if ti0.total_cmp(&ti1).then(u0.cmp(u1)).is_le() {
             Some((u0.to_string(), u1.to_string()))
         } else {
             Some((u1.to_string(), u0.to_string()))
@@ -744,6 +748,11 @@ mod tests {
             DicomFile { frame_of_ref_uid: "8.2".into(), ..one(0., "1.2", 20.) },
         ];
         assert!(assemble(diff_for).err().unwrap().contains("frames of reference"));
+        let same_ti = vec![
+            DicomFile { inversion_time: 150.0, ..one(0., "1.1", 10.) },
+            DicomFile { inversion_time: 150.0, ..one(0., "1.2", 20.) },
+        ];
+        assert!(assemble(same_ti).err().unwrap().contains("same inversion time"));
     }
 
     #[test]
