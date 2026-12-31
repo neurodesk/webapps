@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'fflate';
@@ -77,11 +77,29 @@ function assertHintsWithinLimit(html) {
   }
 }
 
-test('preview.js static-import guard allows ONLY ./io.js and ./report.js', async () => {
-  const src = await readFile(PREVIEW_SRC_PATH, 'utf8');
-  const specifiers = [...src.matchAll(/^\s*import\s+[\s\S]*?\s+from\s+['"]([^'"]+)['"];?/gm)].map((m) => m[1]);
-  assert.deepEqual(specifiers.sort(), ['./io.js', './report.js']);
-  assert.doesNotMatch(src, /\bimport\s*\(/, 'preview.js must not use dynamic import()');
+// The previewers stay decoupled from the format modules (parsers are injected),
+// and each one is fetched only when a file of its kind is staged.
+test('preview.js and its previewers import only io, report and each other, lazily by kind', async () => {
+  const specifiers = (src, pattern) => [...src.matchAll(pattern)].map((m) => m[1]);
+  const fromClause = /^(?:import|export)\b[^;'"]*?\bfrom\s+['"]([^'"]+)['"]/gm;
+  const dynamicImport = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  const facade = await readFile(PREVIEW_SRC_PATH, 'utf8');
+  for (const specifier of specifiers(facade, fromClause)) {
+    assert.match(specifier, /^\.\/(?:report\.js|preview\/[a-z0-9-]+\.js)$/);
+  }
+  const lazy = specifiers(facade, dynamicImport);
+  assert.ok(lazy.length > 0, 'previewers must load through dynamic import()');
+  for (const specifier of lazy) assert.match(specifier, /^\.\/preview\/[a-z0-9-]+\.js$/);
+  assert.equal(lazy.length, [...facade.matchAll(/\bimport\s*\(/g)].length, 'dynamic imports must use literal paths');
+
+  const directory = new URL('../src/preview/', import.meta.url);
+  for (const name of await readdir(directory)) {
+    const src = await readFile(new URL(name, directory), 'utf8');
+    assert.doesNotMatch(src, /\bimport\s*\(/, name + ' must not import further modules lazily');
+    for (const specifier of specifiers(src, fromClause)) {
+      assert.match(specifier, /^(?:\.\.\/(?:io|report)\.js|\.\/[a-z0-9-]+\.js)$/, name);
+    }
+  }
 });
 
 test('renderDataTable wrapWords option and truncateAllele produce escaped tooltip cells', () => {

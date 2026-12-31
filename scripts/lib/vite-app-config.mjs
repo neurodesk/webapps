@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findApp, loadAppsRegistry, repoRoot } from './apps-registry.mjs';
 import { loadAppInformation, appInformationPayload } from './app-information.mjs';
+import { isolationFallback } from './isolation-fallback-plugin.mjs';
 import { injectCompositeTheme } from './composite-theme.mjs';
 import { loadAppContract } from './app-automation.mjs';
 
@@ -25,7 +26,37 @@ export const headersFile = `/*\n${Object.entries({
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 })
   .map(([name, value]) => `  ${name}: ${value}`)
-  .join('\n')}\n\n/catalog.json\n  Access-Control-Allow-Origin: *\n`;
+  .join('\n')}
+
+/catalog.json
+  Access-Control-Allow-Origin: *
+
+/_runtime/styles/*
+  Cache-Control: public, max-age=300
+
+/fonts/*
+  Cache-Control: public, max-age=300
+`;
+
+// Vite can append a CSS-only dependency after the entry's local CSS.
+// Retain each generated link intact, including its base and crossorigin.
+function componentStyles() {
+  return {
+    name: 'neurodesk-component-styles',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const link = /<link\b[^>]*\brel="stylesheet"[^>]*>/gi;
+        const links = html.match(link) ?? [];
+        const shared = tag => /\bhref="[^"]*\/nd-components-[\w-]+\.css"/.test(tag);
+        const ordered = [...links.filter(shared), ...links.filter(tag => !shared(tag))];
+        let index = 0;
+        return html.replace(link, () => ordered[index++]);
+      },
+    },
+  };
+}
 
 function emitHeadersFile() {
   return {
@@ -95,12 +126,26 @@ export async function neurodeskViteConfig({ appId, base, ...overrides }) {
   const app = findApp(registry, appId);
   const appPackage = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8'));
   const contract = await loadAppContract(app, appPackage.version);
+  const settings = appPackage.neurodeskWebapp;
+  const needsFallback = settings?.coiServiceWorker || settings?.static?.coiServiceWorker;
+  const fallback = needsFallback && !overrides.plugins?.some(plugin => plugin.name === 'neurodesk-isolation-fallback')
+    ? [isolationFallback()] : [];
+  // Give shared CSS its own chunk for content matching. ZARRo
+  // already assigns its entry modules via the object form of manualChunks.
+  const chunks = overrides.build?.rollupOptions?.output?.manualChunks;
+  const manualChunks = isPlainObject(chunks)
+    ? { 'nd-components-imaging-workspace': ['@neurodesk/webapp-components/styles/imaging-workspace.css'] }
+    : id => {
+      const match = /\/packages\/components\/src\/styles\/([\w-]+)\.css$/.exec(id);
+      if (match) return `nd-components-${match[1]}`;
+    };
   return mergeConfig({
     base: process.env.WEBAPPS_BASE_PATH || base || `/${app.path}/`,
     worker: { format: 'es' },
+    build: { rollupOptions: { output: { manualChunks } } },
     server: { headers: { ...isolationHeaders } },
     preview: { headers: { ...isolationHeaders } },
-    plugins: [emitHeadersFile(), {
+    plugins: [emitHeadersFile(), componentStyles(), ...fallback, {
       name: 'neurodesk-automation-contract',
       configureServer(server) {
         if (!contract) return;

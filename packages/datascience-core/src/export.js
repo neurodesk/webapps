@@ -1,4 +1,3 @@
-import { Context } from 'svgcanvas';
 import { canvasToPngBlob, readGenomicsPalette } from '@neurodesk/genomics-core/plots';
 import { paintChart } from './charts.js';
 
@@ -44,6 +43,7 @@ export async function downloadChart(app, plot, extension) {
   const palette = readGenomicsPalette();
   let blob;
   if (extension === 'svg') {
+    const { Context } = await import('svgcanvas');
     const ctx = new Context(width, height);
     paintChart(ctx, width, height, plot, palette);
     blob = new Blob([ctx.getSerializedSvg()], { type: 'image/svg+xml' });

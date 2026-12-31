@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { stageDicompareRoutes } from './lib/dicompare-routes.mjs';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadAppsRegistry, repoRoot } from './lib/apps-registry.mjs';
@@ -21,7 +22,8 @@ import { loadNotFoundTemplate, renderNotFoundPage } from './lib/not-found-page.m
 import { assembleRuntimeAssetStore } from './lib/runtime-assets.mjs';
 import { headersFile } from './lib/vite-app-config.mjs';
 import { stageAppLicenses } from './lib/license-staging.mjs';
-import { loadStandalone, stageStandaloneAssets } from './lib/standalone.mjs';
+import { COMPUTE_SHELL_COMPONENTS, SHELL_COMPONENTS, loadStandalone, stageStandaloneAssets } from './lib/standalone.mjs';
+import { buildShellAssets, minifyRuntimeComponents } from './lib/shell-assets.mjs';
 import { contractJsonSchema } from '../packages/desktop/src/contracts.js';
 
 const registry = await loadAppsRegistry();
@@ -41,15 +43,15 @@ if (!process.argv.includes('--project-only')) {
   // app page at it (`useSharedSiteAssets`), and drops the per-app copies so
   // small catalogues do not blow their duplicate-content budget.
   const sharedSiteAssets = [
-    ['app-theme.css', join(repoRoot, 'site', 'app-theme.css')],
-    ['theme.js', join(repoRoot, 'site', 'theme.js')],
-    ['app-shell.js', join(repoRoot, 'site', 'app-shell.js')],
-    ['shell-adapters', join(repoRoot, 'site', 'shell-adapters')],
     ['analytics.js', join(repoRoot, 'packages', 'analytics', 'src', 'index.js')],
     ['neurodesk-logo.svg', join(repoRoot, 'site', 'neurodesk-logo.svg')],
     ['sciget-logo.svg', join(repoRoot, 'site', 'sciget-logo.svg')],
     ['sciget-icon.svg', join(repoRoot, 'site', 'sciget-icon.svg')],
     ['fonts', join(repoRoot, 'site', 'fonts')],
+  ];
+  const standaloneCopies = [
+    'app-theme.css', 'theme.js', 'app-shell.js', 'shell-adapters',
+    ...sharedSiteAssets.map(([name]) => name),
   ];
   await rm(siteDist, { recursive: true, force: true });
   await mkdir(siteDist, { recursive: true });
@@ -66,7 +68,7 @@ if (!process.argv.includes('--project-only')) {
       ...hostedThemeOptions({ registry, information, app, version: appPackage.version }),
       catalogInputs,
     })));
-    for (const [name] of sharedSiteAssets) {
+    for (const name of standaloneCopies) {
       await rm(join(destination, name), { recursive: true, force: true });
     }
     await rm(join(destination, 'standalone.json'), { force: true });
@@ -78,11 +80,21 @@ if (!process.argv.includes('--project-only')) {
   await cp(join(repoRoot, 'site/easter-eggs/vessel-surfer/dist'), join(siteDist, 'surf'), { recursive: true });
 
   await assembleRuntimeAssetStore({ repoRoot, siteDist, registry });
+  await minifyRuntimeComponents(siteDist, [...SHELL_COMPONENTS, ...COMPUTE_SHELL_COMPONENTS]);
+  const workers = registry.apps.filter(app => existsSync(join(siteDist, app.path, 'coi-serviceworker.js'))).length;
+  console.log(`Service worker included for ${workers} apps, omitted for ${registry.apps.length - workers}`);
 
   await writeFile(join(siteDist, 'index.html'), renderLandingPage(registry, standalone));
   await writeFile(join(siteDist, 'catalog.json'), renderCatalogJson(registry, standalone));
-  await cp(join(repoRoot, 'site', 'landing.css'), join(siteDist, 'landing.css'));
-  await cp(join(repoRoot, 'site', 'landing.js'), join(siteDist, 'landing.js'));
+  await buildShellAssets(siteDist, {
+    themeFile: join(repoRoot, 'site', 'app-theme.css'),
+    themeScriptFile: join(repoRoot, 'site', 'theme.js'),
+    shellFile: join(repoRoot, 'site', 'app-shell.js'),
+    extraEntries: [
+      { in: join(repoRoot, 'site', 'landing.js'), out: 'landing' },
+      { in: join(repoRoot, 'site', 'landing.css'), out: 'landing' },
+    ],
+  });
   for (const [name, sharedSource] of sharedSiteAssets) {
     await cp(sharedSource, join(siteDist, name), { recursive: true });
   }

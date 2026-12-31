@@ -31,8 +31,11 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
 
   await prepareParameterRuntimeFixture(repoRoot);
   await mkdir(join(repoRoot, 'runtime-assets'), { recursive: true });
-  await mkdir(join(repoRoot, 'packages', 'components', 'src'), { recursive: true });
-  await writeFile(join(repoRoot, 'packages', 'components', 'src', 'index.js'), '');
+  for (const rel of ['index.js', 'worker/index.js', 'file-io/NiftiUtils.js', 'volume/geometry.js', 'volume/layout.js']) {
+    const dest = join(repoRoot, 'packages', 'components', 'src', rel);
+    await mkdir(join(dest, '..'), { recursive: true });
+    await writeFile(dest, '');
+  }
 
   const runtimeWorkerSource = await readFile(new URL('../packages/components/src/worker/runtime.js', import.meta.url), 'utf8');
   for (const app of apps) {
@@ -56,6 +59,9 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
     await writeFile(join(siteDist, app.path, 'wasm', 'ort.webgpu.bundle.min.mjs'), 'placeholder ort.webgpu.bundle.min.mjs');
   }
 
+  await mkdir(join(repoRoot, 'packages', 'runtime-support', 'src', 'nifti-js'), { recursive: true });
+  await writeFile(join(repoRoot, 'packages', 'runtime-support', 'src', 'nifti-js', 'index.js'), 'export {};\n');
+
   await writeFile(join(repoRoot, 'runtime-assets', 'manifest.json'), JSON.stringify({
     schema_version: 1,
     families: [{
@@ -72,6 +78,10 @@ test('composite rewrite gives ONNX Runtime an absolute WASM base URL', async (t)
       id: 'ort-web-seedseg', version: '1.30.0', target: 'ort-web/1.30.0',
       files: [{ name: 'ort.webgpu.bundle.min.mjs', source_app: 'seedseg', source: 'wasm/ort.webgpu.bundle.min.mjs',
         sha256: createHash('sha256').update('placeholder ort.webgpu.bundle.min.mjs').digest('hex') }],
+    }, {
+      id: 'nifti-reader', version: '0.8.0', target: 'nifti-reader/0.8.0',
+      files: [{ name: 'index.js', source_package: 'runtime-support', source: 'src/nifti-js/index.js',
+        sha256: createHash('sha256').update('export {};\n').digest('hex') }],
     }],
   }));
 
@@ -742,4 +752,48 @@ test('a declared WASM runtime deduplicates backtick-quoted static URLs from Roll
     await readFile(join(assets, 'worker.jpeg.js'), 'utf8'),
     `const dyn = \`\${base}/${name}\`; export const wasm = new URL(\`../../_runtime/dcm2niix-jpeg/1.4.20261029/dcm2niix.jpeg.wasm\`, \`\`+import.meta.url).href;`,
   );
+});
+
+test('identical self-contained lazy JS chunks deduplicate to _runtime/chunks while chunks with imports stay local', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runtime-shared-chunks-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const siteDist = join(root, 'dist');
+  await prepareParameterRuntimeFixture(root);
+  await mkdir(join(root, 'runtime-assets'), { recursive: true });
+  await writeFile(join(root, 'runtime-assets/manifest.json'), JSON.stringify({ schema_version: 1, families: [] }));
+
+  const pureChunk = 'export function operationParametersSchema(s) { return s; }\n';
+  const pureHash = createHash('sha256').update(pureChunk).digest('hex');
+  const importingChunk = 'import { helper } from "./helper.js"; export const draw = () => helper();\n';
+  const apps = [
+    { id: 'alpha', path: 'alpha', app_scoped_runtime_families: [] },
+    { id: 'beta', path: 'beta', app_scoped_runtime_families: [] },
+  ];
+
+  for (const [id, mapDep] of [['alpha', 'assets/parameters-BY807QBD.js'], ['beta', './parameters-BY807QBD.js']]) {
+    const assets = join(siteDist, id, 'assets');
+    await mkdir(assets, { recursive: true });
+    await writeFile(join(siteDist, id, 'index.html'), '<html><head></head></html>');
+    await writeFile(join(assets, 'parameters-BY807QBD.js'), pureChunk);
+    await writeFile(join(assets, 'svgcanvas-CtKjg4Co.js'), importingChunk);
+    await writeFile(join(assets, 'index-main.js'), [
+      `const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["${mapDep}"])))=>i.map(i=>d[i]);`,
+      'export const load = () => import("./parameters-BY807QBD.js");',
+      'export const svg = () => import("./svgcanvas-CtKjg4Co.js");',
+    ].join('\n'));
+  }
+
+  await assembleRuntimeAssetStore({ repoRoot: root, siteDist, registry: { apps } });
+
+  assert.equal(await readFile(join(siteDist, `_runtime/chunks/${pureHash}/shared.js`), 'utf8'), pureChunk);
+  for (const [id, expectedDep] of [
+    ['alpha', `../_runtime/chunks/${pureHash}/shared.js`],
+    ['beta', `../../_runtime/chunks/${pureHash}/shared.js`],
+  ]) {
+    await assert.rejects(readFile(join(siteDist, id, 'assets/parameters-BY807QBD.js')), { code: 'ENOENT' });
+    assert.equal(await readFile(join(siteDist, id, 'assets/svgcanvas-CtKjg4Co.js'), 'utf8'), importingChunk);
+    const entry = await readFile(join(siteDist, id, 'assets/index-main.js'), 'utf8');
+    assert.ok(entry.includes(`"${expectedDep}"`), `${id}: ${entry}`);
+    assert.ok(entry.includes(`import("../../_runtime/chunks/${pureHash}/shared.js")`), `${id}: ${entry}`);
+  }
 });

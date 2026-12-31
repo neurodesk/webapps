@@ -2,7 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createViewerToolbar, defineViewerToolbar } from '../src/elements/viewer-toolbar.js';
+import { createViewerToolbar as createPlainToolbar } from '@neurodesk/webapp-components/elements/viewer-toolbar-base';
 import { WindowControls } from '../src/ui/WindowControls.js';
+
+test('plain and imaging toolbars share a tag without delaying contrast creation', t => {
+  const { window } = new JSDOM();
+  t.after(() => window.close());
+  const plain = createPlainToolbar({ views: [{ id: 'plot', label: 'Plot' }] }, window.document);
+  assert.equal(plain.viewTabs.textContent, 'Plot');
+  assert.equal(plain.contrast, null);
+  assert.equal(window.customElements.get('nd-contrast-control'), undefined);
+  const imaging = createViewerToolbar({ contrast: true }, window.document);
+  assert.equal(imaging.constructor, plain.constructor);
+  assert.equal(imaging.contrast.localName, 'nd-contrast-control');
+  assert.ok(imaging.control('contrastToggle'));
+});
 
 test('toolbar imports in Node and registration is explicit and per-window', () => {
   assert.equal(globalThis.window, undefined);

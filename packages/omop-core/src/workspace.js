@@ -1,7 +1,6 @@
 import { createExampleSelector, createResultList, ProgressManager } from '@neurodesk/webapp-components/ui';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
-import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
 import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
 import { drawOmopChart, exportChartPng } from './charts.js';
@@ -313,7 +312,18 @@ export function mountOmopWorkspace({
   const { app, title } = contract;
   const op = contract.operations[contract.defaultOperation];
   const schema = op.parameters ?? {};
-  const validator = operationParametersSchema(schema);
+  let validatorPromise;
+  // Zod is large and only validation needs it, so it loads on first use.
+  function loadValidator() {
+    validatorPromise ??= import('@neurodesk/webapp-components/automation/parameters').then(
+      ({ operationParametersSchema }) => operationParametersSchema(schema),
+      error => {
+        validatorPromise = undefined;
+        throw error;
+      },
+    );
+    return validatorPromise;
+  }
 
   byId('viewer').prepend(toolbar);
   byId('viewer').append(log);
@@ -498,6 +508,7 @@ export function mountOmopWorkspace({
       }
       writeControlValues(schema, requested ?? {}, { applyDefaults });
       show('data');
+      void loadValidator().catch(() => {});
       const summaryText = preview.captionSummary
         ?? `${preview.tableNames.length} table(s)${preview.jsonArtifacts?.length ? `, ${preview.jsonArtifacts.length} artifact(s)` : ''}, ${preview.totalRows} total rows (${preview.showCdmVersion === false ? (preview.inputFormat ?? 'tabular') : preview.cdmVersion})`;
       log.log(`Loaded ${summaryText}.`);
@@ -519,6 +530,8 @@ export function mountOmopWorkspace({
   function execute(parameters, signal) {
     clearOutput();
     return runTask('Analysing OMOP data…', signal, async run => {
+      const validator = await loadValidator();
+      run.signal.throwIfAborted();
       const { files } = source;
       const parsed = validator.safeParse(parameters);
       if (!parsed.success) {

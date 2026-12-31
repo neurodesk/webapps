@@ -14,7 +14,7 @@ import {
   createViewerToolbar,
 } from '@neurodesk/webapp-components/ui';
 import { createElement } from '@neurodesk/webapp-components/core';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { readImageSeries, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { createNiivueAdapter, registerAppAutomation, runAbortable } from '@neurodesk/webapp-components/automation';
 import { recomputeReviewedReport } from '@neurodesk/aria-report/results';

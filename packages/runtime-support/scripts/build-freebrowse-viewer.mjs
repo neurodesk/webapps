@@ -11,6 +11,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeShadowStyles } from './freebrowse-workspace-styles.mjs';
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const sourceDir = join(packageRoot, 'src', 'freebrowse-viewer');
@@ -23,7 +24,6 @@ async function inputHash() {
     ...(await readdir(sourceDir)).sort().map((name) => join(sourceDir, name)),
     join(packageRoot, 'package.json'),
     fileURLToPath(import.meta.url),
-    join(packageRoot, '..', 'components', 'src', 'styles', 'imaging-workspace.css'),
     join(packageRoot, 'node_modules', 'freebrowse', 'package.json'),
     join(packageRoot, 'node_modules', '@niivue', 'niivue', 'package.json'),
   ];
@@ -32,6 +32,8 @@ async function inputHash() {
 }
 
 export async function buildFreebrowseViewer() {
+  // The subset is one of the hashed sources, so refresh it from the shared stylesheets first.
+  await writeShadowStyles();
   const wanted = await inputHash();
   const current = await readFile(stampFile, 'utf8').catch(() => '');
   if (current === wanted) return cacheDir;

@@ -1,14 +1,9 @@
 import { createExampleSelector } from '@neurodesk/webapp-components/ui';
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
-import NiiVue, { MULTIPLANAR_TYPE, SLICE_TYPE, SHOW_RENDER } from '@niivue/niivue';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { createAgentControl, createResultList, createInfoDialog, createConsole, createFileField, createViewerToolbar } from '@neurodesk/webapp-components/ui';
-import { createMaskEditor } from '@neurodesk/webapp-components/elements/mask-editor';
-import { createPacsPanel } from '@neurodesk/webapp-components/elements/pacs-panel';
-import { DEFAULT_BRAIN_SEGMENT, SR_CODE_VOLUME, SR_UNIT_CM3, SR_UNIT_MM3, computeSegmentVolumes } from '@neurodesk/webapp-components/pacs';
 import { downloadBlob, downloadFile } from '@neurodesk/webapp-components/file-io';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
-import { readVolume, writeVolume } from '@neurodesk/synthsr';
 import { outputNames } from '@neurodesk/brain-extraction/outputs';
 import examples from '../examples.json';
 import { editedResult, extractionOutputs } from './outputs.js';
@@ -26,6 +21,12 @@ $('privacyBtn').onclick = () => info.open('Privacy', $('privacyContent'));
 const log = createConsole({ id: 'technicalLog' });
 $('viewer').append(log);
 const runs = createRunState({ app: 'brain-extraction', appVersion: appPackage.version });
+// The NIfTI reader, the mask editor and the PACS archive load with their first use.
+const loadVolumeIo = () => import('@neurodesk/synthsr');
+const readVolume = async buffer => (await loadVolumeIo()).readVolume(buffer);
+const writeVolume = async (volume, description) => (await loadVolumeIo()).writeVolume(volume, description);
+let SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER;
+let createPacsPanel, DEFAULT_BRAIN_SEGMENT, SR_CODE_VOLUME, SR_UNIT_CM3, SR_UNIT_MM3, computeSegmentVolumes;
 let viewer;
 let viewerReady;
 let viewQueue = Promise.resolve();
@@ -181,11 +182,13 @@ async function editResult(stage, result) {
   try {
     await show(source, stage, { overlay: result.file, throwOnError: true });
     if (editing !== session) return;
+    const maskEditor = await ensureEditor();
+    if (editing !== session) return;
     if (pacsPanel?.busy) {
       closeEdit();
       return;
     }
-    if (!await editor.start({ stage, file: result.file, label: result.description, overlayIndex: 1 })) closeEdit();
+    if (!await maskEditor.start({ stage, file: result.file, label: result.description, overlayIndex: 1 })) closeEdit();
   } catch (error) {
     if (editing !== session) return;
     status(error.message, true);
@@ -223,34 +226,13 @@ function clearLoadedInput() {
 async function ensureViewer() {
   if (!viewerReady) {
     viewerReady = (async () => {
-      viewer = new NiiVue({ isDragDropEnabled: false });
+      const niivue = await import('@niivue/niivue');
+      ({ SLICE_TYPE, MULTIPLANAR_TYPE, SHOW_RENDER } = niivue);
+      viewer = new niivue.default({ isDragDropEnabled: false });
       await viewer.attachTo('gl1');
       toolbar.contrast?.attach(viewer);
       layouts.multiplanar();
       viewer.isLegendVisible = false;
-      editor = createMaskEditor({
-        nv: viewer,
-        onApply: (stage, file, { original }) => {
-          outputs[stage] = editedResult(outputs[stage], file, original);
-          if (stage === 'mask' && lastExtraction) {
-            lastExtraction.edited = true;
-            pendingSegCandidate = null;
-            lastDeliveredSeg = null;
-          }
-          results.render(outputs);
-          status(`${outputs[stage].description} edited`);
-          closeEdit();
-        },
-        onCancel: () => {
-          if (!editing) return;
-          status('Edit discarded');
-          closeEdit();
-        },
-        onError: (_stage, error) => status(error.message, true),
-      });
-      editor.addEventListener('nd-mask-edit-end', () => results.setEditingEnabled(!pacsPanel?.busy && state.phase === 'idle'));
-      editor.addEventListener('nd-mask-edit-start', ({ detail }) => status(detail.message));
-      toolbar.after(editor);
       viewer.createExtensionContext().on('locationChange', event => { $('location').textContent = event.detail.string; });
       automation.registerViewer('main', createNiivueAdapter(viewer, {
         tabs: {
@@ -259,9 +241,41 @@ async function ensureViewer() {
         },
       }));
       return viewer;
-    })();
+    })().catch(error => {
+      viewerReady = null;
+      throw error;
+    });
   }
   return viewerReady;
+}
+// Call after show(), which has created the viewer the editor draws on.
+async function ensureEditor() {
+  const { createMaskEditor } = await import('@neurodesk/webapp-components/elements/mask-editor');
+  if (editor) return editor;
+  editor = createMaskEditor({
+    nv: viewer,
+    onApply: (stage, file, { original }) => {
+      outputs[stage] = editedResult(outputs[stage], file, original);
+      if (stage === 'mask' && lastExtraction) {
+        lastExtraction.edited = true;
+        pendingSegCandidate = null;
+        lastDeliveredSeg = null;
+      }
+      results.render(outputs);
+      status(`${outputs[stage].description} edited`);
+      closeEdit();
+    },
+    onCancel: () => {
+      if (!editing) return;
+      status('Edit discarded');
+      closeEdit();
+    },
+    onError: (_stage, error) => status(error.message, true),
+  });
+  editor.addEventListener('nd-mask-edit-end', () => results.setEditingEnabled(!pacsPanel?.busy && state.phase === 'idle'));
+  editor.addEventListener('nd-mask-edit-start', ({ detail }) => status(detail.message));
+  toolbar.after(editor);
+  return editor;
 }
 function show(file, stage, { throwOnError = false, overlay = null } = {}) {
   const revision = ++viewRevision;
@@ -317,7 +331,7 @@ async function importImages(filesSource, signal) {
     const images = await readImageFiles(files, { signal: job.run.signal });
     job.run.signal.throwIfAborted();
     if (images.length !== 1) throw new Error('Choose one NIfTI image or one DICOM series at a time.');
-    const volume = readVolume(await images[0].arrayBuffer());
+    const volume = await readVolume(await images[0].arrayBuffer());
     job.run.signal.throwIfAborted();
     if (!job.run.current) return;
     source = images[0];
@@ -537,7 +551,7 @@ function setupPacsPanel() {
       if (!series || series.dims.length !== 3) {
         throw new Error('Brain extraction requires a single 3D MR series from PACS.');
       }
-      const niftiBuffer = writeVolume(
+      const niftiBuffer = await writeVolume(
         { data: series.data, dims: series.dims, affine: flatAffineToMatrix4(series.affine) },
         series.seriesDescription || 'PACS MR',
       );
@@ -586,7 +600,7 @@ function setupPacsPanel() {
     const maskFile = outputs.mask?.file;
     if (!ctx || !extraction || !maskFile || state.phase !== 'idle' || editing || pacsPanel?.busy) return;
     try {
-      const maskVol = readVolume(await maskFile.arrayBuffer());
+      const maskVol = await readVolume(await maskFile.arrayBuffer());
       if (activePacsContext !== ctx || lastExtraction !== extraction || outputs.mask?.file !== maskFile) return;
       const segSpec = buildPacsSegmentSpec();
       const methodLabel = METHOD_LABELS[extraction.method] || extraction.method;
@@ -640,7 +654,7 @@ function setupPacsPanel() {
     const maskFile = outputs.mask?.file;
     if (!ctx || !extraction || !maskFile || state.phase !== 'idle' || editing || pacsPanel?.busy) return;
     try {
-      const maskVol = readVolume(await maskFile.arrayBuffer());
+      const maskVol = await readVolume(await maskFile.arrayBuffer());
       if (activePacsContext !== ctx || lastExtraction !== extraction || outputs.mask?.file !== maskFile) return;
       const segSpec = buildPacsSegmentSpec();
       const volumes = computeSegmentVolumes({
@@ -695,5 +709,30 @@ function setupPacsPanel() {
     }
   };
 }
-setupPacsPanel();
+let pacsLoading = null;
+function loadPacs() {
+  pacsLoading ??= Promise.all([
+    import('@neurodesk/webapp-components/elements/pacs-panel'),
+    import('@neurodesk/webapp-components/pacs'),
+  ]).then(([panel, pacs]) => {
+    ({ createPacsPanel } = panel);
+    ({ DEFAULT_BRAIN_SEGMENT, SR_CODE_VOLUME, SR_UNIT_CM3, SR_UNIT_MM3, computeSegmentVolumes } = pacs);
+    setupPacsPanel();
+    refreshControls();
+  }).catch(error => status(`PACS archive unavailable: ${error.message}. Reload the page to retry.`, true));
+}
+$('pacsSection').addEventListener('toggle', () => { if ($('pacsSection').open) loadPacs(); });
+if ($('pacsSection').open) loadPacs();
 window.addEventListener('pagehide', cancel);
+// Warm NiiVue only when the user shows intent to open or drop data (never on Save-Data).
+let niivuePrefetched = false;
+function prefetchNiivue() {
+  if (niivuePrefetched || navigator.connection?.saveData) return;
+  niivuePrefetched = true;
+  void import('@niivue/niivue').catch(() => { niivuePrefetched = false; });
+}
+window.addEventListener('dragenter', prefetchNiivue, { once: true, passive: true });
+for (const target of [picker, exampleControl]) {
+  target?.addEventListener('pointerdown', prefetchNiivue, { once: true, passive: true });
+  target?.addEventListener('focusin', prefetchNiivue, { once: true });
+}

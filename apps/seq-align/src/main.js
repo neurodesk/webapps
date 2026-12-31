@@ -5,11 +5,11 @@ import {
   createExampleSelector,
   createInfoDialog,
   createResultList,
-  createViewerToolbar,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { previewMsaFile } from "@neurodesk/genomics-core/msa";
 import { canvasToPngBlob, clearCanvas, readGenomicsPalette, watchThemeChange } from "@neurodesk/genomics-core/plots";

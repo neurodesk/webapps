@@ -1,15 +1,17 @@
-import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import { appUrl, catalogApps, findCatalog, resultTarget } from './apps-registry.mjs';
 import { appInformationPayload } from './app-information.mjs';
 import { renderCatalogJson } from './catalog-json.mjs';
 import { injectCompositeTheme } from './composite-theme.mjs';
 import { renderHubPage } from './hub-page.mjs';
-import { renderLandingPage } from './landing-page.mjs';
+import { elsewhereApps, renderLandingPage } from './landing-page.mjs';
 import { renderNotFoundPage } from './not-found-page.mjs';
-import { writeCompositeRuntimeCacheManifests } from './runtime-cache.mjs';
+import { runtimeClosure, runtimeFiles, writeCompositeRuntimeCacheManifests } from './runtime-cache.mjs';
 import { headersFile } from './vite-app-config.mjs';
 import { rankApps } from '../write-analytics.mjs';
+
+export { runtimeClosure, runtimeReferences } from './runtime-cache.mjs';
 
 // Each catalogue's deployable site, and the hub's, beside the all-app `dist/`
 // that the desktop suite assembles from.
@@ -37,33 +39,10 @@ export const SHARED_ROOT_DIRECTORIES = new Set(['shell-adapters', 'fonts']);
 // Served only by the primary catalogue: the Vessel Surfer game.
 const PRIMARY_ROOT_FILES = ['surf'];
 
-const TEXT_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.css']);
 const RUNTIME_DIRECTORY = '_runtime';
-const RUNTIME_LITERAL = /(['"`])([^'"`\n]*?_runtime\/[^'"`\n]*?)\1/g;
-const RELATIVE_LITERAL = /(['"`])((?:\.\.?\/)+[^'"`\s]*?)\1/g;
-const RUNTIME_MENTION = /_runtime\//g;
 
 function posix(path) {
   return path.split(sep).join('/');
-}
-
-async function walk(directory, files = []) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) await walk(path, files);
-    else files.push(path);
-  }
-  return files;
-}
-
-async function exists(path) {
-  try {
-    await stat(path);
-    return true;
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
 }
 
 /**
@@ -122,82 +101,6 @@ export function useSharedSiteAssets(html) {
 }
 
 /**
- * The shared-runtime paths a text file names. Every mention of `_runtime/` must
- * sit in one string literal, so a computed reference fails the build instead of
- * shipping a site that misses the file it loads.
- */
-export function runtimeReferences(source, file, siteDir) {
-  const label = posix(relative(siteDir, file));
-  const target = (literal) => {
-    const path = literal.split(/[?#]/)[0];
-    return path.startsWith('/') ? join(siteDir, path) : resolve(dirname(file), path);
-  };
-  // Vite's preload table is relative to the app base, one level above assets/.
-  const preloadTables = [...source.matchAll(/__vite__mapDeps=\(i,m=__vite__mapDeps,d=\(m\.f\|\|\(m\.f=(\[[^\]]*\])/g)]
-    .map(match => [match.index + match[0].length - match[1].length, match.index + match[0].length]);
-  const references = [];
-  for (const match of source.matchAll(RUNTIME_LITERAL)) {
-    if (match[2].includes('${')) throw new Error(`${label}: "${match[2]}" computes a _runtime path`);
-    const preload = preloadTables.some(([start, end]) => match.index > start && match.index < end);
-    const resolved = preload && !match[2].startsWith('/')
-      ? resolve(dirname(file), '..', match[2].split(/[?#]/)[0])
-      : target(match[2]);
-    references.push({ literal: match[2], target: resolved });
-  }
-  const mentions = source.match(RUNTIME_MENTION)?.length ?? 0;
-  const captured = references.reduce((count, { literal }) => count + (literal.match(RUNTIME_MENTION)?.length ?? 0), 0);
-  if (mentions !== captured) {
-    throw new Error(`${label}: ${mentions - captured} _runtime reference(s) are not plain string paths`);
-  }
-  // A runtime module reaches another family by a relative path that never names _runtime.
-  // Paths inside its own family need nothing: a site takes a family whole. Bundled
-  // modules also carry relative strings that name no file (`"../utils/common"`), so
-  // such a path counts only when it names a file of the full assembly.
-  const ownFamily = runtimeFamily(siteDir, file);
-  if (ownFamily) {
-    for (const match of source.matchAll(RELATIVE_LITERAL)) {
-      const family = runtimeFamily(siteDir, target(match[2]));
-      if (family && family !== ownFamily) references.push({ literal: match[2], target: target(match[2]), inferred: true });
-    }
-  }
-  return references;
-}
-
-// A runtime family is the directory two levels below _runtime (`ort-web/1.21.0`,
-// `styles/<sha256>`, `webapp-components/0.1.2`). Its files load each other by
-// relative URL, so a site takes a family whole.
-function runtimeFamily(siteDir, target) {
-  const path = posix(relative(join(siteDir, RUNTIME_DIRECTORY), target));
-  const [name, version] = path.split('/');
-  if (path.startsWith('..') || !name || !version) return null;
-  return join(siteDir, RUNTIME_DIRECTORY, name, version);
-}
-
-/** The runtime family directories that `files` (in `siteDir`) reach, following references between families. */
-export async function runtimeClosure(siteDir, files) {
-  const families = new Set();
-  const queue = files.filter((file) => TEXT_EXTENSIONS.has(extname(file)));
-  const scanned = new Set();
-  while (queue.length) {
-    const file = queue.pop();
-    if (scanned.has(file)) continue;
-    scanned.add(file);
-    for (const { literal, target, inferred } of runtimeReferences(await readFile(file, 'utf8'), file, siteDir)) {
-      const family = runtimeFamily(siteDir, target);
-      if (!family) throw new Error(`${posix(relative(siteDir, file))}: "${literal}" does not name a file in a ${RUNTIME_DIRECTORY} family`);
-      if (inferred && !(await exists(target))) continue;
-      await stat(target);
-      if (families.has(family)) continue;
-      families.add(family);
-      for (const member of await walk(family)) {
-        if (TEXT_EXTENSIONS.has(extname(member))) queue.push(member);
-      }
-    }
-  }
-  return [...families].sort();
-}
-
-/**
  * One catalogue's usage report, from the all-app report scripts/write-analytics.mjs
  * writes: its apps, with the totals and countries of their visits alone.
  */
@@ -242,24 +145,21 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
   }
 
   // Read the references from the copies, then take the families from the full assembly.
-  const ownFiles = await walk(destination);
+  const ownFiles = await runtimeFiles(destination);
   const families = await runtimeClosure(siteDist, ownFiles.map((file) => join(siteDist, relative(destination, file))));
   for (const family of families) {
     await cp(family, join(destination, relative(siteDist, family)), { recursive: true });
   }
   await mkdir(join(destination, RUNTIME_DIRECTORY), { recursive: true });
 
-  // Each app's runtime cache manifest lists the shared files this host serves.
-  for (const app of apps) {
-    const appDir = join(destination, app.path);
-    for (const name of await readdir(appDir)) {
-      if (/^runtime-cache-manifest\.[0-9a-f]{64}\.json$/.test(name)) await rm(join(appDir, name));
-    }
-  }
   await writeCompositeRuntimeCacheManifests({ siteDist: destination, registry: listed });
 
   const ownStandalone = { ...standalone, apps: Object.fromEntries(siteAppIds.map((id) => [id, standalone.apps[id]])) };
-  await writeFile(join(destination, 'index.html'), renderLandingPage(listed, standalone, catalog, { allApps: registry.apps }));
+  // Desktop projects an already scoped registry, so it has no other hosts.
+  const elsewhere = elsewhereApps(registry, catalog, standalone);
+  const hasElsewhere = elsewhere.length > 0;
+  if (hasElsewhere) await writeFile(join(destination, 'elsewhere.json'), JSON.stringify(elsewhere));
+  await writeFile(join(destination, 'index.html'), renderLandingPage(listed, standalone, catalog, { hasElsewhere }));
   await writeFile(join(destination, 'catalog.json'), renderCatalogJson(listed, standalone, catalog));
   const report = JSON.parse(await readFile(join(siteDist, 'analytics.json'), 'utf8'));
   await writeFile(join(destination, 'analytics.json'), `${JSON.stringify(catalogAnalytics(report, apps, catalog), null, 2)}\n`);

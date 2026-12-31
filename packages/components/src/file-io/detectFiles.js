@@ -70,6 +70,52 @@ export function categorizeNeuroFile(file, metadata) {
   return 'extra';
 }
 
+// Kinds that go to an input of their own when the page has one; anything else
+// is the session's main input. Recognised by extension only.
+export const AUXILIARY_KINDS = [
+  ['gradients', /(^|\.)(bvals?|bvecs?)$/i],
+  ['model', /\.(onnx|basis)$/i],
+  ['protocol', /\.(toml|txt)$/i],
+  ['metadata', /\.(tsv|csv)$/i],
+];
+// A `mask` input takes a mask the user chooses for it; a drop never fills it and it never leads.
+const AUXILIARY = new Set([...AUXILIARY_KINDS.map(([kind]) => kind), 'mask']);
+
+// The automation contract's hidden input (automation/app-automation.js) takes runs, not people's files.
+const AUTOMATION_INPUT = 'neurodesk-input-transfer';
+export const usableFileInput = input => input.id !== AUTOMATION_INPUT && !input.matches(':disabled, [webkitdirectory]') && !input.closest('[inert], dialog:not([open])');
+export const hasClassifiedInputs = scope => [...(scope?.querySelectorAll('input[type="file"][data-neurodesk-input]') ?? [])]
+  .some(input => input.id !== AUTOMATION_INPUT && !input.matches('[webkitdirectory]'));
+
+/** The classified file inputs that can take files now. */
+export function classifiedInputs(scope) {
+  return [...(scope?.querySelectorAll('input[type="file"][data-neurodesk-input]') ?? [])].filter(usableFileInput);
+}
+
+/**
+ * The input a session starts from: the first classified file input that is not
+ * auxiliary (a model, parameters, gradients, metadata or a mask), else the first one.
+ */
+export function primaryInput(scope) {
+  const inputs = classifiedInputs(scope);
+  return inputs.find(input => !AUXILIARY.has(input.dataset.neurodeskInput)) ?? inputs[0] ?? null;
+}
+
+/**
+ * Put files on a file input and let the app's own change handler load them.
+ * `replace` first fires `nd-replace` on the input, so an app whose input adds
+ * to a file list (marked `data-appends`) can clear it. Such an app fires
+ * `nd-files` (detail.files) on the input whenever its list changes otherwise.
+ * The event's `detail.undo` tells the Undo of a page drop from a drop.
+ */
+export function deliverFiles(input, files, { replace = false, undo = false } = {}) {
+  if (replace) input.dispatchEvent(new CustomEvent('nd-replace', { bubbles: true, detail: { undo } }));
+  const transfer = new DataTransfer();
+  for (const file of files) transfer.items.add(file);
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 export async function filesFromDataTransferItems(items) {
   if (!items) return [];
   // Capture every handle before the drop event ends. Keep the transfer order

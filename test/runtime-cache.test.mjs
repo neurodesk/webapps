@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { repoRoot } from '../scripts/lib/apps-registry.mjs';
+import { fileURLToPath } from 'node:url';
 import { writeCompositeRuntimeCacheManifests, writeRuntimeCacheManifest } from '../scripts/lib/runtime-cache.mjs';
 import { writeCoiServiceWorker } from '../scripts/lib/runtime-support.mjs';
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'runtime-cache-'));
@@ -48,7 +50,7 @@ test('runtime allowlist hashes final binary assets and excludes documents, code 
   const serialized = await readFile(join(root, manifestName));
   assert.equal(createHash('sha256').update(serialized).digest('hex'), manifestName.match(/\.([a-f0-9]{64})\.json/)[1]);
   assert.deepEqual(JSON.parse(serialized), manifest);
-  assert.match(html, /<script src="\.\/coi-serviceworker\.js"><\/script>/);
+  assert.match(html, /<script src="\.\/coi-serviceworker\.js" data-neurodesk-runtime-cache><\/script>/);
 });
 
 test('manifest regeneration preserves Calmar worker configuration and changes no worker bytes on a runtime deployment', async t => {
@@ -76,16 +78,68 @@ test('manifest regeneration preserves Calmar worker configuration and changes no
   assert.equal((await readFile(join(root, 'index.html'), 'utf8')).match(/coi-serviceworker\.js/g).length, 1);
 });
 
+test('isolation-only deployments preserve explicit fallbacks and static worker features without a manifest', async t => {
+  const root = await fixture(t);
+  for (const [app, code] of [
+    ['plugin', '<script src="/plugin/coi-serviceworker.js"></script>'],
+    ['static', '<script>new Worker("compute.js")</script>'],
+    ['threads', '<script>new SharedArrayBuffer(16)</script>'],
+    ['python', '<script>await loadPyodide()</script>'],
+    ['onnx', '<script>ort.env.wasm.numThreads = 4</script>'],
+  ]) {
+    const distDir = join(root, app);
+    await put(distDir, 'index.html', `<html><head>${code}</head></html>`);
+    await writeRuntimeCacheManifest({ distDir });
+    const html = await readFile(join(distDir, 'index.html'), 'utf8');
+    assert.equal(html.match(/coi-serviceworker\.js/g)?.length, 1, app);
+    if (app === 'plugin') assert.ok(html.includes(code));
+    assert.doesNotMatch(html, /neurodesk-runtime-manifest/);
+    assert.deepEqual((await readdir(distDir)).sort(), ['coi-serviceworker.js', 'index.html']);
+    assert.match(await readFile(join(distDir, 'coi-serviceworker.js'), 'utf8'), /const coiRuntimeConfig = \{\};/);
+  }
+});
+
+test('removing the last binary drops generated cache artifacts but keeps Calmar downloads', async t => {
+  const root = await fixture(t);
+  for (const app of ['plain', 'calmar']) {
+    const distDir = join(root, app);
+    await put(distDir, 'index.html', '<html><head></head></html>');
+    const config = { cacheRoute: '/__lnm_downloads/', cacheName: 'lnm-mask-downloads-v1', alwaysRegister: true };
+    if (app === 'calmar') await writeCoiServiceWorker({ repoRoot, destination: join(distDir, 'coi-serviceworker.js'), config });
+    await put(distDir, 'engine.wasm', 'binary');
+    await writeRuntimeCacheManifest({ distDir });
+    await rm(join(distDir, 'engine.wasm'));
+    await writeRuntimeCacheManifest({ distDir });
+    const html = await readFile(join(distDir, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /neurodesk-runtime-manifest/);
+    if (app === 'plain') {
+      assert.doesNotMatch(html, /coi-serviceworker/);
+      assert.deepEqual(await readdir(distDir), ['index.html']);
+    } else {
+      assert.match(html, /coi-serviceworker/);
+      const worker = await readFile(join(distDir, 'coi-serviceworker.js'), 'utf8');
+      assert.deepEqual(JSON.parse(worker.match(/const coiRuntimeConfig = (\{[^\n]*\});/)[1]), config);
+    }
+  }
+});
+
 test('composite allowlists cover final app and shared runtime paths under root and nested deployment bases', async t => {
   const siteDist = await fixture(t);
   const apps = [{ path: 'app' }, { path: 'imaging/second' }];
   await put(siteDist, '_runtime/engine/1/engine.wasm', 'shared binary');
-  await put(siteDist, '_runtime/engine/1/loader.js', 'export {};');
+  await put(siteDist, '_runtime/engine/1/loader.js', 'import "../../bridge/2/module.js";');
+  await put(siteDist, '_runtime/bridge/2/module.js', 'import "../../engine/1/loader.js";');
+  await put(siteDist, '_runtime/other/3/unrelated.wasm', 'unrelated');
+  await put(siteDist, 'pure/index.html', '<html><head><link href="../_runtime/styles/hash/shared.css"></head></html>');
+  await put(siteDist, '_runtime/styles/hash/shared.css', 'body {}');
   for (const app of apps) {
-    await put(siteDist, `${app.path}/index.html`, '<html><head></head></html>');
+    const prefix = app.path === 'app' ? '..' : '../..';
+    await put(siteDist, `${app.path}/index.html`, `<html><head><script src="${prefix}/_runtime/bridge/2/module.js"></script></head></html>`);
     await put(siteDist, `${app.path}/assets/local.wasm`, 'app binary');
   }
-  await writeCompositeRuntimeCacheManifests({ siteDist, registry: { apps } });
+  await writeCompositeRuntimeCacheManifests({ siteDist, registry: { apps: [...apps, { path: 'pure' }] } });
+  assert.deepEqual(await readdir(join(siteDist, 'pure')), ['index.html']);
+  assert.doesNotMatch(await readFile(join(siteDist, 'pure/index.html'), 'utf8'), /coi-serviceworker|neurodesk-runtime-manifest/);
   for (const app of apps) {
     const html = await readFile(join(siteDist, app.path, 'index.html'), 'utf8');
     const manifestName = html.match(/content="\.\/(runtime-cache-manifest\.[a-f0-9]{64}\.json)"/)[1];

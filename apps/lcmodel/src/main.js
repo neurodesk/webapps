@@ -18,7 +18,7 @@ import {
   renderInfoIcon,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { zipSync, strToU8 } from "fflate";
 import { runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";

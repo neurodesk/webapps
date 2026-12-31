@@ -8,12 +8,12 @@ import {
   createResultList,
   createInfoDialog,
   createConsole,
-  createViewerToolbar,
   createExampleSelector,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { InputTooLargeError } from "@neurodesk/webapp-components/file-io/input-limits";
 import { orientedRasterDimensions, probeRasterImage } from "@neurodesk/webapp-components/file-io/raster-image";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";

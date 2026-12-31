@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "description": "Shared browser-local genomics IO, BGZF/gzip decompression, sequence/variant/table parsers, theme-aware canvas plots, reporting, and deterministic fixtures",
   "type": "module",
+  "sideEffects": false,
   "license": "MIT",
   "engines": {
     "node": ">=22"

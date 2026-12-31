@@ -7,9 +7,9 @@ import {
   createExampleSelector,
   createInfoDialog,
   createResultList,
-  createViewerToolbar,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { sendHandoff } from "@neurodesk/webapp-components/handoff";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { parseBamHeader } from "@neurodesk/genomics-core/indexed";

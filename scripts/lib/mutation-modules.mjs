@@ -66,6 +66,7 @@ export const modules = [
       'scripts/lib/apps-registry.mjs',
       'scripts/lib/module-closure.mjs',
       'scripts/lib/shared-module-users.mjs',
+      'scripts/lib/shell-assets.mjs',
       'scripts/lib/standalone.mjs',
       'test/workspace-graph.test.mjs',
     ],

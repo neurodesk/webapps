@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { transform } from 'esbuild';
 import { isUrlWithinServiceWorkerScope } from './runtime-support.mjs';
 import { stageOperationParameters } from './operation-parameters-runtime.mjs';
 import { writeCompositeRuntimeCacheManifests } from './runtime-cache.mjs';
@@ -349,6 +350,7 @@ async function deduplicateSources({ manifest, files, siteDist, registry }) {
 
 async function sharedStylesheets(siteDist, registry) {
   const groups = new Map();
+  const normalized = new Map();
   for (const app of registry.apps) {
     const assets = join(siteDist, app.path, 'assets');
     const names = await readdir(assets).catch(error => {
@@ -356,8 +358,21 @@ async function sharedStylesheets(siteDist, registry) {
       throw error;
     });
     for (const name of names.filter(name => name.endsWith('.css'))) {
-      const source = await readFile(join(assets, name), 'utf8');
+      const path = join(assets, name);
+      let source = await readFile(path, 'utf8');
       if (/@import|url\((?!["']?data:)/i.test(source)) continue;
+      // Vite versions use different CSS minifiers (even @media spacing
+      // differs). Normalize each distinct component chunk once before the
+      // checksum, copy verification and reference rewriting all see its bytes.
+      if (name.startsWith('nd-components-')) {
+        if (!normalized.has(source)) {
+          const result = await transform(source, { loader: 'css', target: 'es2022', minify: true });
+          normalized.set(source, result.code);
+        }
+        const css = normalized.get(source);
+        if (css !== source) await writeFile(path, css);
+        source = css;
+      }
       const hash = createHash('sha256').update(source).digest('hex');
       const group = groups.get(hash) ?? [];
       group.push({ app, name });
@@ -370,6 +385,35 @@ async function sharedStylesheets(siteDist, registry) {
   }));
 }
 
+// Pure, self-contained lazy ES module chunks emitted identically across apps
+// (Zod parameter validation and SVG export). Worker entries and chunks with
+// relative imports or `import.meta` stay inside each app's own scope.
+const SHARED_CHUNK = /^(?:parameters|svgcanvas)-[A-Za-z0-9_-]+\.js$/;
+
+async function sharedChunks(siteDist, registry) {
+  const groups = new Map();
+  for (const app of registry.apps) {
+    const assets = join(siteDist, app.path, 'assets');
+    const names = await readdir(assets).catch(error => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const name of names.filter(name => SHARED_CHUNK.test(name))) {
+      const path = join(assets, name);
+      const source = await readFile(path, 'utf8');
+      if (/\b(?:import\.meta|importScripts)\b|\bimport\s*(?:[({'"*])|\bfrom\s*['"]/.test(source)) continue;
+      const hash = createHash('sha256').update(source).digest('hex');
+      const group = groups.get(hash) ?? [];
+      group.push({ app, name });
+      groups.set(hash, group);
+    }
+  }
+  return [...groups].filter(([, copies]) => copies.length > 1).map(([hash, copies]) => ({
+    id: `chunk-${hash}`, target: `chunks/${hash}`, deduplicate: true, match_by: 'sha256',
+    files: [{ name: 'shared.js', source_app: copies[0].app.id, source: `assets/${copies[0].name}`, sha256: hash }],
+  }));
+}
+
 export async function assembleRuntimeAssetStore({ repoRoot, siteDist, registry }) {
   const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets', 'manifest.json'), 'utf8'));
   if (manifest.schema_version !== 1) throw new Error('Unsupported runtime-assets manifest schema');
@@ -377,6 +421,7 @@ export async function assembleRuntimeAssetStore({ repoRoot, siteDist, registry }
   await rm(runtimeRoot, { recursive: true, force: true });
 
   manifest.families.push(...await sharedStylesheets(siteDist, registry));
+  manifest.families.push(...await sharedChunks(siteDist, registry));
   for (const family of manifest.families) {
     await copyVerifiedFamily({ family, repoRoot, siteDist, registry });
   }

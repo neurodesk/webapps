@@ -15,7 +15,7 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { createMaskEditor } from "@neurodesk/webapp-components/elements/mask-editor";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { createNiivueAdapter, registerAppAutomation, registerViewer } from "@neurodesk/webapp-components/automation";
 import { readDiffusionSeries, runDcm2niix } from "@neurodesk/runtime-support/dcm2niix-client";
 import {

@@ -143,9 +143,15 @@ for (const catalog of registry.site.catalogs) {
 
   test(`${catalog.host} offers the apps of other catalogues when a search finds none here`, async () => {
     const landing = await readFile(join(site, 'index.html'), 'utf8');
-    const elsewhere = JSON.parse(landing.match(/<script type="application\/json" id="elsewhere-apps">([\s\S]*?)<\/script>/)[1]);
     const served = new Set(apps.map(({ id }) => id));
-    assert.deepEqual(elsewhere.map(({ id }) => id), registry.apps.filter(({ id }) => !served.has(id)).map(({ id }) => id));
+    const expected = registry.apps.filter(({ id }) => !served.has(id)).map(({ id }) => id);
+    const path = join(site, 'elsewhere.json');
+    assert.doesNotMatch(landing, /elsewhere-apps/);
+    assert.equal(landing.includes('id="elsewhere"'), expected.length > 0);
+    assert.equal(await exists(path), expected.length > 0);
+    if (!expected.length) return;
+    const elsewhere = JSON.parse(await readFile(path, 'utf8'));
+    assert.deepEqual(elsewhere.map(({ id }) => id), expected);
     for (const entry of elsewhere) assert.equal(entry.url, appUrl(registry, registry.apps.find(({ id }) => id === entry.id)));
   });
 }
@@ -187,6 +193,8 @@ test('every app page of the assembly and of each site runs the theme controller,
 });
 
 test('the all-app assembly still holds every app the suites are projected from', async () => {
+  assert.equal(await exists(join(dist, 'elsewhere.json')), false);
+  assert.doesNotMatch(await readFile(join(dist, 'index.html'), 'utf8'), /id="elsewhere/);
   for (const app of registry.apps) assert.ok(await exists(join(dist, app.path, 'index.html')), app.id);
   const html = await readFile(join(dist, 'dicomview', 'index.html'), 'utf8');
   const { catalog } = JSON.parse(html.match(/data-neurodesk-app-information>([\s\S]*?)<\/script>/)[1]);

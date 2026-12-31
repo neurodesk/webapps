@@ -4,13 +4,13 @@ import {
   createResultList,
   createInfoDialog,
   createConsole,
-  createViewerToolbar,
   createExampleSelector,
   createFileField,
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { createViewerToolbar } from "@neurodesk/webapp-components/elements/viewer-toolbar-base";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { sha256 } from "@neurodesk/webapp-components/file-io/hash";
 import { getSharedLocalMounts, requestHandlePermission } from "@neurodesk/webapp-components/local-mounts";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";

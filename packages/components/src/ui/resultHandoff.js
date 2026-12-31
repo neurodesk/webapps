@@ -1,29 +1,11 @@
 import { createElement } from '../core/dom.js';
 import { clearFieldError, showFieldError } from '../core/fieldError.js';
 import { fileFormat, inputFormat, materializedResultFile } from '../core/resultFile.js';
-import { appPath, sendHandoff } from '../handoff/index.js';
+import { destinations } from './resultDestinations.js';
+import { sendHandoff } from '../handoff/index.js';
 import { renderSidebarSection } from './renderSidebarSection.js';
 
 let nextId = 0;
-
-function destinations(doc, shell) {
-  if (!shell?.appId || !shell.appTitle) return [];
-  try {
-    const info = doc.querySelector('script[data-neurodesk-app-information]');
-    const targets = JSON.parse(info?.textContent || '{}').resultTargets;
-    if (!Array.isArray(targets) || new URL(doc.baseURI).origin !== doc.location.origin) return [];
-    const own = appPath(doc.baseURI);
-    return targets.filter(app => typeof app?.path === 'string' && app.path !== own
-      && /^[a-z][a-z0-9-]*$/.test(app.path) && typeof app.title === 'string' && Array.isArray(app.formats));
-  } catch {
-    return [];
-  }
-}
-
-export function canOpenResult(doc, format) {
-  const shell = doc.querySelector('script[data-neurodesk-app-shell]')?.dataset;
-  return destinations(doc, shell).some(app => inputFormat(format, app.formats));
-}
 
 // Catalogue discovery works even for results that are built by the app's
 // download handler. It opens a new tab with just a format, never file data.

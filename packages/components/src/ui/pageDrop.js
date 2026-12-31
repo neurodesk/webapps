@@ -1,16 +1,11 @@
-import { filesFromDataTransferItems } from '../file-io/detectFiles.js';
+import {
+  AUXILIARY_KINDS, classifiedInputs, deliverFiles, filesFromDataTransferItems,
+  hasClassifiedInputs, primaryInput, usableFileInput as usable,
+} from '../file-io/detectFiles.js';
 import { ConsoleOutput } from './ConsoleOutput.js';
 
-// Kinds that go to an input of their own when the page has one; anything else
-// is the session's main input. Recognised by extension only.
-const AUXILIARY_KINDS = [
-  ['gradients', /(^|\.)(bvals?|bvecs?)$/i],
-  ['model', /\.(onnx|basis)$/i],
-  ['protocol', /\.(toml|txt)$/i],
-  ['metadata', /\.(tsv|csv)$/i],
-];
-// A `mask` input takes a mask the user chooses for it; a drop never fills it and it never leads.
-const AUXILIARY = new Set([...AUXILIARY_KINDS.map(([kind]) => kind), 'mask']);
+export { classifiedInputs, deliverFiles, primaryInput };
+
 // An app that handles drops itself marks the region; NiiVue canvases elsewhere are taken over.
 const OWNED = '[data-drop-target], .nd-file, .file-upload-zone, .file-drop, .upload-zone';
 const PROGRESS_MANAGER_KEY = Symbol.for('neurodesk.progressManager');
@@ -102,26 +97,7 @@ const inBidsDwiDataset = file => BIDS_DWI_IMAGE.test(relativePathOf(file));
 const inBidsDataset = file => BIDS_SUBJECT_FILE.test(relativePathOf(file));
 const topFolder = rel => (rel.includes('/') ? rel.split('/')[0] : '');
 
-// The automation contract's hidden input (automation/app-automation.js) takes runs, not people's files.
-const AUTOMATION_INPUT = 'neurodesk-input-transfer';
 const CONSOLE_OUTPUT_SELECTOR = 'nd-console .nd-console-output, .nd-console-output, .console-output, #consoleOutput';
-const usable = input => input.id !== AUTOMATION_INPUT && !input.matches(':disabled, [webkitdirectory]') && !input.closest('[inert], dialog:not([open])');
-const hasClassifiedInputs = scope => [...(scope?.querySelectorAll('input[type="file"][data-neurodesk-input]') ?? [])]
-  .some(input => input.id !== AUTOMATION_INPUT && !input.matches('[webkitdirectory]'));
-
-/** The classified file inputs that can take files now. */
-export function classifiedInputs(scope) {
-  return [...(scope?.querySelectorAll('input[type="file"][data-neurodesk-input]') ?? [])].filter(usable);
-}
-
-/**
- * The input a session starts from: the first classified file input that is not
- * auxiliary (a model, parameters, gradients, metadata or a mask), else the first one.
- */
-export function primaryInput(scope) {
-  const inputs = classifiedInputs(scope);
-  return inputs.find(input => !AUXILIARY.has(input.dataset.neurodeskInput)) ?? inputs[0] ?? null;
-}
 
 /**
  * Pair dropped files with inputs: a file of an auxiliary kind goes to the first
@@ -210,21 +186,6 @@ export function routeFiles(files, inputs, primary, occupied = new Set()) {
     plan.get(input).push(file);
   }
   return [...plan];
-}
-
-/**
- * Put files on a file input and let the app's own change handler load them.
- * `replace` first fires `nd-replace` on the input, so an app whose input adds
- * to a file list (marked `data-appends`) can clear it. Such an app fires
- * `nd-files` (detail.files) on the input whenever its list changes otherwise.
- * The event's `detail.undo` tells the Undo of a page drop from a drop.
- */
-export function deliverFiles(input, files, { replace = false, undo = false } = {}) {
-  if (replace) input.dispatchEvent(new CustomEvent('nd-replace', { bubbles: true, detail: { undo } }));
-  const transfer = new DataTransfer();
-  for (const file of files) transfer.items.add(file);
-  input.files = transfer.files;
-  input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 /**

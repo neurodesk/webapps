@@ -7,6 +7,27 @@ import { loadAppsRegistry, repoRoot } from '../scripts/lib/apps-registry.mjs';
 
 const dist = join(repoRoot, 'dist');
 
+test('one content-addressed workspace stylesheet precedes local CSS in the composite', async () => {
+  const links = async app => {
+    const html = await readFile(join(dist, app, 'index.html'), 'utf8');
+    return [...html.matchAll(/<link\b[^>]*\bhref="([^"]+\.css)"/g)]
+      .map(match => match[1]).filter(href => !href.endsWith('/app-theme.css'));
+  };
+  const [shared] = await links('omop-cohort-builder');
+  const match = shared.match(/^\.\.\/_runtime\/styles\/([a-f0-9]{64})\/shared\.css$/);
+  assert.ok(match, shared);
+  const css = await readFile(join(dist, 'omop-cohort-builder', shared), 'utf8');
+  assert.equal(createHash('sha256').update(css).digest('hex'), match[1]);
+  assert.match(css, /\.nd-imaging-workspace/);
+  assert.equal((await links('dicomview'))[0], shared, 'Vite 5 and 6 share the workspace stylesheet');
+  const [workspace, local] = await links('bone-level');
+  assert.equal(workspace, shared);
+  assert.match(local, /\/assets\/[^/]+\.css$/);
+  const localCss = await readFile(join(dist, 'bone-level', 'assets', local.split('/').at(-1)), 'utf8');
+  assert.match(localCss, /\.bone-level-canvas/);
+  assert.doesNotMatch(localCss, /\.nd-imaging-workspace/);
+});
+
 test('n4 and sdc share one N4 binary while each keeps its pthread module', async () => {
   const manifest = JSON.parse(await readFile(join(repoRoot, 'runtime-assets/manifest.json'), 'utf8'));
   const family = manifest.families.find(({ id }) => id === 'n4-wasm');

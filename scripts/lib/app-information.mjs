@@ -7,6 +7,7 @@ export const appInformationPath = join(repoRoot, 'registry', 'app-information.ym
 
 const HTTP = /^https:\/\/\S+$/;
 const DOI = /^10\.\d{4,9}\/\S+$/;
+const PACKAGE_KEYS = new Set(['name', 'url', 'role']);
 
 function text(value) {
   return typeof value === 'string' && value.trim().length > 0;
@@ -75,6 +76,9 @@ export function validateAppInformation(data, registry) {
     }
     if (!Array.isArray(info.packages) || !info.packages.length) errors.push(`${id}.packages must list at least one package`);
     for (const [index, item] of (info.packages ?? []).entries()) {
+      for (const key of Object.keys(item ?? {})) {
+        if (!PACKAGE_KEYS.has(key)) errors.push(`${id}.packages[${index}] has unknown key '${key}' (only name, url and role; quote a { … } value that contains a comma)`);
+      }
       if (!text(item?.name)) errors.push(`${id}.packages[${index}].name is required`);
       if (!HTTP.test(item?.url ?? '')) errors.push(`${id}.packages[${index}].url must be an https URL`);
       if (!text(item?.role)) errors.push(`${id}.packages[${index}].role is required`);

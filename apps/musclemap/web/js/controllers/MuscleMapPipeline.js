@@ -1,4 +1,4 @@
-import { PipelineExecutor } from '@neurodesk/webapp-components';
+import { PipelineExecutor } from '@neurodesk/webapp-components/inference';
 import { VERSION } from '../app/config.js';
 
 export class MuscleMapPipeline extends PipelineExecutor {

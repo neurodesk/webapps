@@ -18,6 +18,8 @@
       "@neurodesk/webapp-components/automation": "./vendor/webapp-components/src/automation/index.js",
       "@neurodesk/webapp-components/ui": "./vendor/webapp-components/src/ui/index.js",
       "@neurodesk/webapp-components/elements/mask-editor": "./vendor/webapp-components/src/elements/mask-editor.js",
+      "@neurodesk/webapp-components/viewer": "./vendor/webapp-components/src/viewer/index.js",
+      "@neurodesk/webapp-components/inference": "./vendor/webapp-components/src/inference/index.js",
       "@neurodesk/webapp-components/file-io": "./vendor/webapp-components/src/file-io/index.js",
       "@neurodesk/webapp-components/": "./vendor/webapp-components/src/"
     }
@@ -376,7 +378,7 @@
 
       <h4>Muscle Anatomy Reference</h4>
       <a href="https://github.com/MuscleMap/MuscleMap/blob/main/logo.png" target="_blank" rel="noopener">
-        <img src="img/logo.png" alt="MuscleMap muscle anatomy diagram" style="width: 100%; border-radius: 6px; margin: var(--nd-space-sm) 0;">
+        <img src="img/logo.png" loading="lazy" alt="MuscleMap muscle anatomy diagram" style="width: 100%; border-radius: 6px; margin: var(--nd-space-sm) 0;">
       </a>
 
       <h4>Version</h4>
@@ -442,7 +444,7 @@
 <script src="coi-serviceworker.js"></script>
 
 <!-- NiiVue -->
-<script src="wasm/niivue.umd.js"></script>
+<script defer src="wasm/niivue.umd.js"></script>
 
 <!-- NIfTI parsing for non-WebGL preview fallback -->
 <script src="nifti-js/index.js"></script>

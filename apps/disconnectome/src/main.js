@@ -2,7 +2,7 @@ import NiiVue, { lookupColorMap, MULTIPLANAR_TYPE, SHOW_RENDER, SLICE_TYPE } fro
 import '@neurodesk/webapp-components/styles/imaging-workspace.css';
 import { mountImagingWorkspace } from '@neurodesk/webapp-components/core/mount-imaging-workspace';
 import { bindFileDrop, bindInfoTooltips, createConsole, createExampleSelector, createInfoDialog, createViewerToolbar } from '@neurodesk/webapp-components/ui';
-import { downloadBlob } from '@neurodesk/webapp-components/file-io';
+import { downloadBlob } from '@neurodesk/webapp-components/file-io/download';
 import { fetchModel } from '@neurodesk/webapp-components/worker';
 import { readImageFiles, runDcm2niix } from '@neurodesk/runtime-support/dcm2niix-client';
 import { registerAppAutomation, registerViewer, createNiivueAdapter } from '@neurodesk/webapp-components/automation';

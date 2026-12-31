@@ -1,10 +1,18 @@
 import { createElement } from '../core/dom.js';
 import { fileFormat } from '../core/resultFile.js';
-import { canOpenResult, renderResultHandoff } from '../ui/resultHandoff.js';
-import { renderResultLocalSave } from '../ui/resultLocalSave.js';
+import { canOpenResult } from '../ui/resultDestinations.js';
 import { defineElement } from './define.js';
 
 let nextLabel = 0;
+let actionsPromise;
+
+async function loadActions() {
+  const [{ renderResultHandoff }, { renderResultLocalSave }] = await Promise.all([
+    import('../ui/resultHandoff.js'),
+    import('../ui/resultLocalSave.js'),
+  ]);
+  return { renderResultHandoff, renderResultLocalSave };
+}
 
 function resultFormat(result, label) {
   const format = fileFormat(result);
@@ -13,6 +21,11 @@ function resultFormat(result, label) {
 
 export function defineResultList(view = globalThis.window) {
   return defineElement('nd-result-list', (window) => class ResultList extends window.HTMLElement {
+    #generation = 0;
+    #actions;
+    #disconnected = false;
+    actionsReady = Promise.resolve();
+
     constructor() {
       super();
       this.stageLabels ??= {};
@@ -44,11 +57,18 @@ export function defineResultList(view = globalThis.window) {
 
     connectedCallback() {
       if (!this._rendered) this.render();
+      else if (this.#disconnected) {
+        this.#disconnected = false;
+        const rows = [...this.querySelectorAll(':scope > .nd-volume-toggle')];
+        if (rows.length) this.#wireActions(rows, ++this.#generation);
+      }
     }
 
     disconnectedCallback() {
       queueMicrotask(() => {
         if (!this.isConnected) {
+          this.#disconnected = true;
+          this.#generation++;
           this._handoff?.cancel();
           this._localSave?.destroy();
           this._localSave = null;
@@ -61,9 +81,11 @@ export function defineResultList(view = globalThis.window) {
     // on a field's change event, which fires as the pointer goes down) must
     // not replace the button before its click arrives.
     render(results = {}, stageOrder = Object.keys(results)) {
+      const generation = ++this.#generation;
       this._rendered = true;
       const doc = this.ownerDocument;
       if (!stageOrder.length) {
+        this.actionsReady = Promise.resolve();
         this._handoff?.cancel();
         this._handoff = null;
         this._localSave?.destroy();
@@ -99,9 +121,33 @@ export function defineResultList(view = globalThis.window) {
         if (this.children[index] !== row) this.insertBefore(row, this.children[index] ?? null);
       });
       this.archive?.(this, rows.map(row => row._result));
-      this._handoff = renderResultHandoff(this, rows, this._handoff);
+      this.#wireActions(rows, generation);
+    }
+
+    #wireActions(rows, generation) {
+      // Keep row changes and, once loaded, updates to existing controls
+      // synchronous. A pending save or handoff must be cancelled immediately.
+      if (generation !== this.#generation || this.#disconnected) return;
+      if (this.#actions) {
+        this.#renderActions(rows);
+        return;
+      }
+      actionsPromise ??= loadActions().catch(error => {
+        actionsPromise = undefined;
+        throw error;
+      });
+      this.actionsReady = actionsPromise.then(actions => {
+        if (generation !== this.#generation || rows.some(row => row.parentNode !== this)) return;
+        this.#actions = actions;
+        this.#renderActions(rows);
+      });
+      this.actionsReady.catch(error => console.error('Could not load result actions', error));
+    }
+
+    #renderActions(rows) {
+      this._handoff = this.#actions.renderResultHandoff(this, rows, this._handoff);
       this._handoff?.setEnabled(this._editingEnabled);
-      this._localSave = renderResultLocalSave(this, rows, this._localSave);
+      this._localSave = this.#actions.renderResultLocalSave(this, rows, this._localSave);
       this._localSave?.setEnabled(this._editingEnabled);
     }
 

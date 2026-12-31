@@ -3,6 +3,7 @@
   "version": "0.30.0",
   "description": "Framework-free ESM components for static Neurodesk neuroimaging webapps.",
   "type": "module",
+  "sideEffects": ["*.css", "./src/worker/nested-worker-probe.js"],
   "types": "./src/index.d.ts",
   "license": "MIT",
   "files": [
@@ -29,6 +30,10 @@
       "default": "./src/ui/memoryCrash.js"
     },
     "./file-io": "./src/file-io/index.js",
+    "./file-io/detect-files": {
+      "types": "./src/file-io/detectFiles.d.ts",
+      "default": "./src/file-io/detectFiles.js"
+    },
     "./file-io/download": {
       "types": "./src/file-io/download-api.d.ts",
       "default": "./src/file-io/download.js"
@@ -103,6 +108,10 @@
     "./elements/result-list": {
       "types": "./src/elements/result-list.d.ts",
       "default": "./src/elements/result-list.js"
+    },
+    "./elements/viewer-toolbar-base": {
+      "types": "./src/elements/viewer-toolbar-base.d.ts",
+      "default": "./src/elements/viewer-toolbar-base.js"
     },
     "./elements/viewer-toolbar": {
       "types": "./src/elements/viewer-toolbar.d.ts",

@@ -1,9 +1,8 @@
 import { createResultList, createExampleSelector, ProgressManager, showFieldError, clearFieldError } from '@neurodesk/webapp-components/ui';
-import { downloadFile } from '@neurodesk/webapp-components/file-io';
+import { downloadFile } from '@neurodesk/webapp-components/file-io/download';
 import { registerAppAutomation } from '@neurodesk/webapp-components/automation';
 import { buildProvenanceReport, escapeHtml, renderDataTable, renderStatCards } from '@neurodesk/genomics-core/report';
 import { bindCanvasHoverInspector, getCanvasHitRegions, watchThemeChange } from '@neurodesk/genomics-core/plots';
-import { operationParametersSchema } from '@neurodesk/webapp-components/automation/parameters';
 import {
   availableColumns,
   checkColumns,
@@ -14,7 +13,7 @@ import {
   validationError,
 } from './columns.js';
 export { validationError };
-import { isMostlyMissing } from './table.js';
+import { isMostlyMissing } from './column-defaults.js';
 import { createTableRunController } from './runner.js';
 import { installSettings, installOutputActions } from './actions.js';
 import { downloadChart } from './export.js';
@@ -135,7 +134,18 @@ export function mountTableWorkspace({
   const { app, title, operations: { analyze: { parameters: schema } } } = contract;
   const dataset = contract.operations.analyze.inputs.dataset;
   const optional = dataset.minimum === 0;
-  const validator = operationParametersSchema(schema);
+  let validatorPromise;
+  // Zod is large and only validation needs it, so it loads on first use.
+  function loadValidator() {
+    validatorPromise ??= import('@neurodesk/webapp-components/automation/parameters').then(
+      ({ operationParametersSchema }) => operationParametersSchema(schema),
+      error => {
+        validatorPromise = undefined;
+        throw error;
+      },
+    );
+    return validatorPromise;
+  }
   const empty = { columns: [], secondary: [], headers: [], rows: [], files: [], count: 0, counts: [], previews: [] };
   byId('viewer').prepend(toolbar);
   byId('viewer').append(log);
@@ -496,6 +506,7 @@ export function mountTableWorkspace({
       });
       syncTableActions(selected);
       runner.announceFiles(selected);
+      if (selected.length) void loadValidator().catch(() => {});
       byId('fileInfo').textContent = selected.map(file => file.name).join(' · ');
       byId('fileInfo').hidden = !selected.length;
       show('data');
@@ -512,7 +523,7 @@ export function mountTableWorkspace({
     return task('Analysing table…', signal, async run => {
       const { files } = source;
       const file = files[0] ?? { name: 'generated' };
-      validate(parameters);
+      await validate(parameters, { signal: run.signal });
       const result = await run.executeWorker({ files, parameters, transfer: results.canOpen('CSV') }, {
         onProgress: ({ fraction, message }) => {
           if (message) progress.setText(message);
@@ -692,7 +703,9 @@ export function mountTableWorkspace({
       });
     }
   }
-  function validate(parameters, { showField = true } = {}) {
+  async function validate(parameters, { showField = true, signal } = {}) {
+    const validator = await loadValidator();
+    signal?.throwIfAborted();
     if (showField) clearTaskErrors();
     try {
       const parsed = validator.safeParse(parameters);

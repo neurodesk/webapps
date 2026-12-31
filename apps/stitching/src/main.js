@@ -15,7 +15,7 @@ import {
   bindInfoTooltips,
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { registerAppAutomation } from "@neurodesk/webapp-components/automation";
 import { APP, DEFAULT_VALUES, LAYOUTS, MAX_FUSED_PIXELS, MAX_TILE_BYTES, SettingsError, guessGrid, readSettings } from "./config.js";
 import { checkPixelSizes, compareNames, gridPositions, parseTileConfiguration, positionsFromConfiguration, positionsFromStage } from "./core/tile-layout.js";

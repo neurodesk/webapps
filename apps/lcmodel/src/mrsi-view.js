@@ -12,7 +12,7 @@
 // Uses shared @neurodesk/webapp-components classes only (zero hardcoded UI CSS colors).
 
 import NiiVue, { SLICE_TYPE } from "@niivue/niivue";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import { fitSeries } from "@neurodesk/lcmodel/spectrum-plot";
 import { formatConc } from "@neurodesk/lcmodel/report";
 import { writeNifti1Float32 } from "@neurodesk/lcmodel/mrsi-outputs";

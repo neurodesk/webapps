@@ -11,7 +11,7 @@ import {
   ProgressManager,
 } from "@neurodesk/webapp-components/ui";
 import { createElement } from "@neurodesk/webapp-components/core";
-import { downloadFile } from "@neurodesk/webapp-components/file-io";
+import { downloadFile } from "@neurodesk/webapp-components/file-io/download";
 import {
   registerAppAutomation,
   registerViewer,

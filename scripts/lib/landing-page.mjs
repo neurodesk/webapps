@@ -111,11 +111,11 @@ function listedCategories(registry, catalog, tasksOnly) {
 }
 
 /**
- * The apps of `allApps` that `catalog` does not serve, each linking to its home
+ * The apps of the registry that `catalog` does not serve, each linking to its home
  * host. The landing page offers them when a search finds nothing here.
  */
-function elsewhereApps(registry, allApps, catalog, standalone) {
-  return allApps
+export function elsewhereApps(registry, catalog, standalone) {
+  return registry.apps
     .filter((app) => !appCatalogIds(app).includes(catalog.id))
     .map((app) => {
       const home = findCatalog(registry, app.catalog);
@@ -183,10 +183,9 @@ function desktopLink(catalog, standalone) {
  * `catalog` names and brands it (the primary catalogue by default, as the
  * all-app assembly shows; each desktop suite shows its own). Only the primary catalogue
  * carries the Vessel Surfer link, which its host serves.
- * `allApps`, every app of the registry, lets a search that finds nothing here
- * offer the apps other catalogues serve; the offline desktop suite leaves it out.
+ * Only sites with an elsewhere.json offer results from other catalogues.
  */
-export function renderLandingPage(registry, standalone, catalog = primaryCatalog(registry), { allApps = [] } = {}) {
+export function renderLandingPage(registry, standalone, catalog = primaryCatalog(registry), { hasElsewhere = false } = {}) {
   const primary = catalog.host === registry.site.domain;
   const tasksOnly = catalog.id === 'datascience';
   const { brand } = catalog;
@@ -201,9 +200,7 @@ export function renderLandingPage(registry, standalone, catalog = primaryCatalog
     const apps = registry.apps.filter((app) => app.categories.includes(category.id));
     return renderCategory(category, apps, index, categories, standalone);
   }).join('');
-  const elsewhere = elsewhereApps(registry, allApps, catalog, standalone);
-  const elsewhereData = elsewhere.length ? `
-      <script type="application/json" id="elsewhere-apps">${JSON.stringify(elsewhere).replaceAll('<', '\\u003c')}</script>
+  const elsewhereSection = hasElsewhere ? `
       <section id="elsewhere" class="elsewhere" aria-labelledby="elsewhere-title" hidden>
         <h3 id="elsewhere-title">On other catalogues</h3>
         <div id="elsewhere-results" class="app-grid"></div>
@@ -296,7 +293,7 @@ ${desktopLink(catalog, standalone)}
       <div aria-hidden="true">⌕</div>
       <h2>No apps match these filters</h2>
       <p>${tasksOnly ? 'Try a shorter search term or a different method.' : `Try a broader term, another category, or search for a file format${escape(formatHint)}.`}</p>
-      <button id="reset-filters" type="button">${tasksOnly ? 'Clear search and show all apps' : 'Show all apps'}</button>${elsewhereData}
+      <button id="reset-filters" type="button">${tasksOnly ? 'Clear search and show all apps' : 'Show all apps'}</button>${elsewhereSection}
     </section>
 
 ${analyticsSection}
