@@ -1,0 +1,38 @@
+.rshrf-charts {
+  display: grid;
+  gap: var(--nd-space-md);
+  margin: var(--nd-space-md) 0;
+}
+
+.rshrf-card {
+  background: var(--nd-color-surface);
+  border: 1px solid var(--nd-color-border);
+  border-radius: var(--nd-radius-md);
+  padding: var(--nd-space-sm) var(--nd-space-md);
+}
+
+.rshrf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--nd-space-xs) var(--nd-space-md);
+  margin-bottom: var(--nd-space-xs);
+}
+
+.rshrf-card-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--nd-color-text);
+}
+
+.rshrf-card-meta,
+.rshrf-legend {
+  font-size: 0.72rem;
+  color: var(--nd-color-text-muted);
+}
+
+.rshrf-svg {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+}

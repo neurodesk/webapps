@@ -9107,6 +9107,22 @@
       "assets": [],
       "downloads": [],
       "containers": []
+    },
+    "rshrf": {
+      "desktop": true,
+      "profile": "interactive",
+      "assets": [],
+      "downloads": [],
+      "containers": [
+        {
+          "id": "rshrf",
+          "label": "rsHRF 1.8.0 (20261023)",
+          "url": "https://hub.docker.com/r/vnmd/rshrf_1.8.0",
+          "dockerImage": "vnmd/rshrf_1.8.0:20261023",
+          "apptainerUrl": "https://neurocontainers.neurodesk.workers.dev/rshrf_1.8.0_20261023.simg",
+          "apptainerName": "rshrf_1.8.0_20261023"
+        }
+      ]
     }
   },
   "scanners": {

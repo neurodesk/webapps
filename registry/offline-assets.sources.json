@@ -15295,6 +15295,20 @@
         "bytes": 6861852,
         "kind": "example"
       }
+    ],
+    "rshrf": [
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/motor-bold.nii.gz",
+        "sha256": "27d3f108cb7db715eea11faba1d565e94bacdda5fe1671dc0667460f48690749",
+        "bytes": 23182306,
+        "kind": "example"
+      },
+      {
+        "url": "https://huggingface.co/datasets/neurodeskorg/webapps/resolve/7f5d05060a629820cb44d2e2176649e1a18a5ae5/analysis/real-v1/multi-echo-mask.nii.gz",
+        "sha256": "e3d6a2157069d4ba241390a165e347f029af4b4273b6e95a42540e9a2fd9ac56",
+        "bytes": 9131,
+        "kind": "example"
+      }
     ]
   },
   "exclusions": [],
