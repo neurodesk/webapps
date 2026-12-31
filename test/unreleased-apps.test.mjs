@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { nativeReleases } from '../scripts/lib/native-releases.mjs';
 import {
   attachReleaseCommits,
   buildReleasePlan,
+  hasUploadedWebArchive,
   missingNativePlatforms,
   planUnreleasedApps,
-  requireVersionCommits,
   versionCommit,
 } from '../scripts/lib/unreleased-apps.mjs';
 import { listRepositoryReleases } from '../scripts/unreleased-apps.mjs';
@@ -26,10 +27,10 @@ const portableSpec = {
 };
 
 function releaseAssets(names) {
-  return names.flatMap((name) => [{ name }, { name: `${name}.validation.txt` }]);
+  return names.flatMap((name) => [{ name, state: 'uploaded' }, { name: `${name}.validation.txt`, state: 'uploaded' }]);
 }
 
-test('planUnreleasedApps separates untagged versions from published releases lacking native archives', () => {
+test('planUnreleasedApps separates untagged versions from published releases lacking uploaded native archives', () => {
   const natives = nativeReleases(new Map([
     ['demo', { packageDir: 'packages/demo', spec: portableSpec }],
     ['partial', { packageDir: 'packages/partial', spec: { ...portableSpec, app: 'partial', targets: { 'linux-x64': { archive: 'tar.gz', executable: 'partial' }, 'macos-arm64': { archive: 'pkg', executable: 'partial' } } } }],
@@ -47,19 +48,22 @@ test('planUnreleasedApps separates untagged versions from published releases lac
       tag_name: 'partial-v0.1.20261210',
       draft: false,
       prerelease: false,
-      assets: releaseAssets(['partial-0.1.20261210-linux-x64.tar.gz']),
+      assets: [
+        { name: 'partial-0.1.20261210-web.zip', state: 'uploaded' },
+        ...releaseAssets(['partial-0.1.20261210-linux-x64.tar.gz']),
+      ],
     },
     {
       tag_name: 'complete-v0.3.20261201',
       draft: false,
       prerelease: false,
-      assets: [{ name: 'complete-0.3.20261201-web.zip' }],
+      assets: [{ name: 'complete-0.3.20261201-web.zip', state: 'uploaded' }],
     },
     {
       tag_name: 'external-cli-v0.1.20261201',
       draft: false,
       prerelease: false,
-      assets: [{ name: 'external-cli-0.1.20261201-web.zip' }],
+      assets: [{ name: 'external-cli-0.1.20261201-web.zip', state: 'uploaded' }],
     },
     {
       tag_name: 'draft-only-v0.1.20261215',
@@ -80,12 +84,24 @@ test('planUnreleasedApps separates untagged versions from published releases lac
   const withoutReceipt = {
     tag_name: 'partial-v0.1.20261210',
     assets: [
-      { name: 'partial-0.1.20261210-linux-x64.tar.gz' },
-      { name: 'partial-0.1.20261210-macos-arm64.pkg' },
-      { name: 'partial-0.1.20261210-macos-arm64.pkg.validation.txt' },
+      { name: 'partial-0.1.20261210-linux-x64.tar.gz', state: 'uploaded' },
+      { name: 'partial-0.1.20261210-macos-arm64.pkg', state: 'uploaded' },
+      { name: 'partial-0.1.20261210-macos-arm64.pkg.validation.txt', state: 'uploaded' },
     ],
   };
   assert.deepEqual(missingNativePlatforms(natives.get('partial'), withoutReceipt), ['linux-x64']);
+
+  // Assets in state "starter" (cut-off upload) do NOT count as present, for either archive or receipt.
+  const starterArchive = {
+    tag_name: 'partial-v0.1.20261210',
+    assets: [
+      { name: 'partial-0.1.20261210-linux-x64.tar.gz', state: 'starter' },
+      { name: 'partial-0.1.20261210-linux-x64.tar.gz.validation.txt', state: 'uploaded' },
+      { name: 'partial-0.1.20261210-macos-arm64.pkg', state: 'uploaded' },
+      { name: 'partial-0.1.20261210-macos-arm64.pkg.validation.txt', state: 'starter' },
+    ],
+  };
+  assert.deepEqual(missingNativePlatforms(natives.get('partial'), starterArchive), ['linux-x64', 'macos-arm64']);
 });
 
 test('versionCommit resolves the commit that introduced the current version even after later edits', async (t) => {
@@ -121,19 +137,16 @@ test('versionCommit fails on git read or JSON parse errors while allowing absent
   git('config', 'user.name', 'Test');
   git('config', 'user.email', 'test@example.com');
 
-  // Commit 1: repo exists before newapp manifest exists.
   await writeFile(join(dir, 'README.md'), 'init\n');
   git('add', '.');
   git('commit', '-qm', 'initial commit');
 
-  // Commit 2: add newapp at 0.1.20261231.
   await mkdir(join(dir, 'apps/newapp'), { recursive: true });
   await writeFile(join(dir, 'apps/newapp/package.json'), JSON.stringify({ name: 'newapp', version: '0.1.20261231' }));
   git('add', '.');
   git('commit', '-qm', 'add newapp');
   const addedSha = git('rev-parse', 'HEAD');
 
-  // Commit 3: delete newapp manifest, then Commit 4: re-add at 0.1.20261231.
   await rm(join(dir, 'apps/newapp/package.json'));
   git('add', '-A');
   git('commit', '-qm', 'remove newapp');
@@ -143,11 +156,9 @@ test('versionCommit fails on git read or JSON parse errors while allowing absent
   git('commit', '-qm', 're-add newapp');
   const readdedSha = git('rev-parse', 'HEAD');
 
-  // Absent manifest at the deletion commit is not an error; stops cleanly at readdedSha.
   assert.notEqual(readdedSha, addedSha);
   assert.equal(versionCommit('newapp', '0.1.20261231', { cwd: dir }), readdedSha);
 
-  // Git read error on an earlier commit must throw instead of returning the newer commit.
   const shaNew = '1'.repeat(40);
   const shaOld = '2'.repeat(40);
   assert.throws(
@@ -165,7 +176,6 @@ test('versionCommit fails on git read or JSON parse errors while allowing absent
     /unable to read object/,
   );
 
-  // Corrupt JSON in an earlier manifest must throw instead of returning the newer commit.
   assert.throws(
     () => versionCommit('demo', '0.2.20261231', {
       cwd: dir,
@@ -182,7 +192,7 @@ test('versionCommit fails on git read or JSON parse errors while allowing absent
   );
 });
 
-test('attachReleaseCommits and requireVersionCommits pin full commit SHAs and refuse missing or HEAD commits', () => {
+test('attachReleaseCommits pins full commit SHAs and refuses missing or HEAD commits', () => {
   const shaA = 'a'.repeat(40);
   const shaB = 'b'.repeat(40);
   const matrix = { include: [{ app: 'qsmbly', path: 'qsmbly' }, { app: 'calmar', path: 'calmar' }] };
@@ -209,39 +219,58 @@ test('attachReleaseCommits and requireVersionCommits pin full commit SHAs and re
     () => attachReleaseCommits({ include: [{ app: 'toString' }] }, { qsmbly: shaA }),
     /toString/,
   );
-
-  const untagged = [
-    { id: 'qsmbly', version: '0.1.20261230', commit: shaA },
-    { id: 'internal-only', version: '0.1.20261230', commit: null },
-  ];
-  assert.doesNotThrow(() => requireVersionCommits(untagged, { onlyIds: new Set(['qsmbly']) }));
-  assert.throws(
-    () => requireVersionCommits([{ id: 'qsmbly', version: '0.1.20261230', commit: null }], { onlyIds: new Set(['qsmbly']) }),
-    /qsmbly@0\.1\.20261230/,
-  );
-  assert.throws(
-    () => requireVersionCommits([{ id: 'qsmbly', version: '0.1.20261230', commit: 'HEAD' }]),
-    /qsmbly@0\.1\.20261230 \(HEAD\)/,
-  );
 });
 
-test('buildReleasePlan enforces the same commit rule and published-version rules across all three modes', () => {
+test('buildReleasePlan enforces the same commit rule, ci.release, and published-version rules across all three modes', () => {
   const shaA = 'a'.repeat(40);
   const shaB = 'b'.repeat(40);
   const apps = [
-    { id: 'published-app', version: '0.2.20261230' },
-    { id: 'fresh-app', version: '0.3.20261231' },
-    { id: 'draft-app', version: '0.1.20261231' },
+    { id: 'published-app', version: '0.2.20261230', release: true },
+    { id: 'fresh-app', version: '0.3.20261231', release: true },
+    { id: 'draft-app', version: '0.1.20261231', release: true },
+    { id: 'disabled-app', version: '0.1.20261231', release: false },
   ];
   const releases = [
     { tag_name: 'published-app-v0.2.20261230', draft: false, prerelease: false, assets: [{ name: 'published-app-0.2.20261230-web.zip' }] },
     { tag_name: 'draft-app-v0.1.20261231', draft: true, prerelease: false, assets: [] },
   ];
-  const commits = { 'published-app': shaA, 'fresh-app': shaA, 'draft-app': shaB };
+  const commits = { 'published-app': shaA, 'fresh-app': shaA, 'draft-app': shaB, 'disabled-app': shaB };
   const mockPlan = (ids) => () => ({
     has_release_apps: String(ids.length > 0),
     release_apps: JSON.stringify({ include: ids.map((app) => ({ app })) }),
   });
+
+  // Explicit list naming an app with ci.release: false stops and names it with why.
+  assert.throws(
+    () => buildReleasePlan({
+      appsInput: 'disabled-app',
+      apps,
+      releases,
+      runAppPlan: mockPlan([]),
+      resolveCommit: (id) => commits[id],
+    }),
+    /ci\.release disabled.*disabled-app/,
+  );
+  assert.throws(
+    () => buildReleasePlan({
+      appsInput: 'fresh-app,disabled-app',
+      apps,
+      releases,
+      runAppPlan: mockPlan(['fresh-app']),
+      resolveCommit: (id) => commits[id],
+    }),
+    /ci\.release disabled.*disabled-app/,
+  );
+  assert.throws(
+    () => buildReleasePlan({
+      appsInput: 'no-such-app',
+      apps,
+      releases,
+      runAppPlan: mockPlan([]),
+      resolveCommit: (id) => commits[id],
+    }),
+    /Unknown app id\(s\): no-such-app/,
+  );
 
   // Explicit list naming an already published app stops before any test and names it.
   assert.throws(
@@ -267,6 +296,16 @@ test('buildReleasePlan enforces the same commit rule and published-version rules
     { app: 'fresh-app', commit: shaA },
     { app: 'draft-app', commit: shaB },
   ]);
+
+  // unreleased leaves ci.release: false apps out (via app-plan filtering) without failing.
+  const unreleased = buildReleasePlan({
+    appsInput: 'unreleased',
+    apps,
+    releases,
+    runAppPlan: mockPlan(['fresh-app', 'draft-app']),
+    resolveCommit: (id) => commits[id],
+  });
+  assert.deepEqual(unreleased.releaseApps.include.map((r) => r.app), ['fresh-app', 'draft-app']);
 
   // affected leaves already-published apps out with a notice and pins remaining commits.
   const notices = [];
@@ -303,12 +342,38 @@ test('buildReleasePlan enforces the same commit rule and published-version rules
   assert.deepEqual(allSkipped.releaseApps, { include: [] });
   assert.equal(allSkippedNotices.length, 1);
 
+  // Published releases missing their web archive or holding a starter web archive are planned again in all three modes.
+  const incompleteReleases = [
+    { tag_name: 'missing-zip-v0.1.20261231', draft: false, prerelease: false, assets: [] },
+    { tag_name: 'starter-zip-v0.1.20261231', draft: false, prerelease: false, assets: [{ name: 'starter-zip-0.1.20261231-web.zip', state: 'starter' }] },
+  ];
+  assert.equal(hasUploadedWebArchive(incompleteReleases[0], 'missing-zip', '0.1.20261231'), false);
+  assert.equal(hasUploadedWebArchive(incompleteReleases[1], 'starter-zip', '0.1.20261231'), false);
+  const incompleteApps = [
+    { id: 'missing-zip', version: '0.1.20261231', release: true },
+    { id: 'starter-zip', version: '0.1.20261231', release: true },
+  ];
+  for (const mode of ['unreleased', 'affected', 'missing-zip,starter-zip']) {
+    const replanned = buildReleasePlan({
+      appsInput: mode,
+      apps: incompleteApps,
+      releases: incompleteReleases,
+      runAppPlan: mockPlan(['missing-zip', 'starter-zip']),
+      resolveCommit: () => shaA,
+    });
+    assert.deepEqual(
+      replanned.releaseApps.include.map((r) => r.app),
+      ['missing-zip', 'starter-zip'],
+      `mode ${mode} must plan published releases lacking an uploaded web archive`,
+    );
+  }
+
   // All three modes refuse when a targeted app has an unknown version commit.
   for (const mode of ['unreleased', 'affected', 'fresh-app']) {
     assert.throws(
       () => buildReleasePlan({
         appsInput: mode,
-        apps: [{ id: 'fresh-app', version: '0.3.20261231' }],
+        apps: [{ id: 'fresh-app', version: '0.3.20261231', release: true }],
         releases: [],
         runAppPlan: mockPlan(['fresh-app']),
         resolveCommit: () => null,
@@ -319,7 +384,7 @@ test('buildReleasePlan enforces the same commit rule and published-version rules
   }
 });
 
-test('listRepositoryReleases paginates through gh api until a page returns fewer than 100 releases', () => {
+test('listRepositoryReleases paginates through gh api and CLI refuses --github-output without --plan', () => {
   const pages = [];
   const firstPage = Array.from({ length: 100 }, (_, i) => ({ tag_name: `app-v0.1.202601${String(i).padStart(2, '0')}` }));
   const secondPage = [{ tag_name: 'last-v0.1.20261231' }];
@@ -332,4 +397,9 @@ test('listRepositoryReleases paginates through gh api until a page returns fewer
   });
   assert.equal(listed.length, 101);
   assert.equal(pages.length, 2);
+
+  const script = fileURLToPath(new URL('../scripts/unreleased-apps.mjs', import.meta.url));
+  const invalid = spawnSync(process.execPath, [script, '--github-output'], { encoding: 'utf8' });
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /--github-output requires --plan/);
 });

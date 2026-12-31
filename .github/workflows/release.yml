@@ -63,9 +63,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.commit }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out pinned app version commit
+        shell: bash
+        env:
+          TARGET_SHA: ${{ matrix.commit }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "Refusing to check out non-pinned commit: ${TARGET_SHA}" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TARGET_SHA" "$WORKFLOW_SHA"; then
+            echo "Refusing to check out commit ${TARGET_SHA}: not an ancestor of ${WORKFLOW_SHA}" >&2
+            exit 1
+          fi
+          git checkout --detach "$TARGET_SHA"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -220,7 +234,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP: ${{ matrix.app }}
           TARGET_SHA: ${{ matrix.commit }}
+          WORKFLOW_SHA: ${{ github.sha }}
         run: |
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || ! git merge-base --is-ancestor "$TARGET_SHA" "$WORKFLOW_SHA"; then
+            echo "Refusing to release commit ${TARGET_SHA}: must be a 40-char ancestor of ${WORKFLOW_SHA}" >&2
+            exit 1
+          fi
           VERSION="$(git show "${TARGET_SHA}:apps/${APP}/package.json" | node -e "console.log(JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version)")"
           node scripts/release-upload.mjs \
             --tag "${APP}-v${VERSION}" \

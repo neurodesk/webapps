@@ -502,8 +502,8 @@ async function dispatchedBy(app, tag) {
     const stub = stubCommand(bin, 'gh', `
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-if (args[0] === 'release' && args[1] === 'view') {
-  process.stdout.write(JSON.stringify({ isDraft: false, targetCommitish: '${'a'.repeat(40)}', assets: [] }));
+if (args[0] === 'api' && args[1].includes('/releases/tags/')) {
+  process.stdout.write(JSON.stringify({ id: 1, draft: false, target_commitish: '${'a'.repeat(40)}', assets: [] }));
 } else if (args[0] === 'api' && args[1].includes('/actions/workflows/')) {
   process.stdout.write(JSON.stringify({ workflow_runs: [] }));
 } else {

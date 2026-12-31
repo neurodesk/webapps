@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Inspect unreleased apps or emit the final pinned GitHub Actions release plan
 // (for apps=affected, apps=unreleased, or an explicit comma-separated list).
-// Usage: node scripts/unreleased-apps.mjs [--plan --apps VALUE [--base SHA]] [--github-output] [--json]
+// Usage: node scripts/unreleased-apps.mjs [--plan --apps VALUE [--base SHA] [--github-output]] [--json]
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { appendFile, readFile } from 'node:fs/promises';
@@ -13,7 +13,6 @@ import { nativeReleases, portableSpecs } from './lib/native-releases.mjs';
 import {
   buildReleasePlan,
   planUnreleasedApps,
-  requireVersionCommits,
   versionCommit,
 } from './lib/unreleased-apps.mjs';
 
@@ -57,10 +56,14 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
     },
   });
 
+  if (values['github-output'] && !values.plan) {
+    throw new Error('--github-output requires --plan');
+  }
+
   const registry = await loadAppsRegistry();
   const apps = await Promise.all(registry.apps.map(async (app) => {
     const manifest = JSON.parse(await readFile(join(repoRoot, 'apps', app.id, 'package.json'), 'utf8'));
-    return { id: app.id, version: manifest.version };
+    return { id: app.id, version: manifest.version, release: Boolean(app.ci.release) };
   }));
   const natives = nativeReleases(await portableSpecs());
   const releases = listRepositoryReleases();
@@ -96,7 +99,6 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
       console.log(`Unbuilt native (${plan.unbuiltReleases.include.length}): ${plan.unbuiltReleases.include.map((e) => `${e.tag} [${e.missingPlatforms.join(', ')}]`).join(', ') || 'none'}`);
     }
   } else {
-    const releasableIds = new Set(registry.apps.filter((app) => app.ci.release).map((app) => app.id));
     const plan = planUnreleasedApps({ apps, releases, natives });
     const untagged = plan.untagged.map((entry) => ({
       ...entry,
@@ -104,18 +106,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
     }));
     const result = { untagged, unbuilt: plan.unbuilt };
 
-    if (values['github-output']) {
-      requireVersionCommits(untagged, { onlyIds: releasableIds });
-      const out = process.env.GITHUB_OUTPUT;
-      const lines = [
-        `untagged_apps=${untagged.map((entry) => entry.id).join(',')}`,
-        `untagged_commits=${JSON.stringify(Object.fromEntries(untagged.map((entry) => [entry.id, entry.commit])))}`,
-        `unbuilt_releases=${JSON.stringify({ include: plan.unbuilt })}`,
-        `has_unbuilt_releases=${plan.unbuilt.length > 0}`,
-      ];
-      if (out) await appendFile(out, `${lines.join('\n')}\n`);
-      else console.log(lines.join('\n'));
-    } else if (values.json) {
+    if (values.json) {
       console.log(JSON.stringify(result, null, 2));
     } else {
       console.log(`Untagged (${untagged.length}): ${untagged.map((e) => `${e.id}@${e.version} (${e.commit ? e.commit.slice(0, 7) : 'unknown'})`).join(', ') || 'none'}`);

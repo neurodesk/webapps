@@ -120,16 +120,19 @@ builds, and publishes an independent standalone bundle for each app. Every mode
 pins each app to the commit that introduced its current `package.json` version
 (and refuses when that commit cannot be resolved), so tags (`<app>-v<version>`)
 always point to the exact version-introducing commit. Published release assets
-are never replaced: an explicit list stops in the plan job if any named app's
-current version is already published, `affected` skips already-published apps
-with a notice and refuses to fall back to the whole catalog on an invalid/equal
-base or unreadable diff/graph, and retrying a release only creates or completes
-missing releases, draft releases, verified archives, and missing non-running
-native builds. Each release includes that app's static browser bundle; large
-model weights remain on Hugging Face and are fetched at runtime. Greedy's
-generated browser runtime is included in its standalone web archive; dispatch
-`release-apps` with `apps=greedy` for a Greedy-only release because the default
-affected plan is catalog-wide for shared source changes.
+in state `uploaded` are never replaced: an explicit list stops in the plan job
+if any named app is already published with its uploaded web archive or has
+`ci.release` disabled, `affected` skips already-published apps with a notice
+and refuses to fall back to the whole catalog on an invalid/equal base or
+unreadable diff/graph, and retrying a release publishes through a fresh draft
+by release ID (never touching existing drafts), repairs missing or incomplete
+`starter` assets, and dispatches native builds only when no run for that tag is
+active and uploaded native files are missing. Each release includes that app's
+static browser bundle; large model weights remain on Hugging Face and are
+fetched at runtime. Greedy's generated browser runtime is included in its
+standalone web archive; dispatch `release-apps` with `apps=greedy` for a
+Greedy-only release because the default affected plan is catalog-wide for
+shared source changes.
 
 ## Adding an app
 

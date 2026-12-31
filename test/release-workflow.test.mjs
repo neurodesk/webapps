@@ -20,7 +20,15 @@ test('standalone theme is applied after tests and before auditing and packaging,
   const scopeTest = indexOfStep('Test app-scoped runtime worker scope');
   const browserTest = indexOfStep('Test app in a browser');
   const applyTheme = indexOfStep('Apply Neurodesk app theme');
-  assert.equal(steps.find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, '${{ matrix.commit }}');
+  const checkout = steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(checkout.with.ref, undefined, 'verify checks out the workflow commit before verifying matrix.commit');
+  assert.equal(checkout.with['fetch-depth'], 0);
+  const pinCheckout = indexOfStep('Check out pinned app version commit');
+  assert.ok(pinCheckout > steps.indexOf(checkout) && pinCheckout < scopeTest);
+  assert.equal(steps[pinCheckout].env.TARGET_SHA, '${{ matrix.commit }}');
+  assert.equal(steps[pinCheckout].env.WORKFLOW_SHA, '${{ github.sha }}');
+  assert.match(steps[pinCheckout].run, /git merge-base --is-ancestor "\$TARGET_SHA" "\$WORKFLOW_SHA"/);
+  assert.match(steps[pinCheckout].run, /git checkout --detach "\$TARGET_SHA"/);
   const ensureTools = indexOfStep('Ensure the workflow commit is available for catch-up tools');
   const stageLicenses = indexOfStep('Stage app license and notice files');
   const disableAnalytics = indexOfStep('Disable analytics in standalone bundle');
@@ -171,10 +179,15 @@ test('app-plan writes pinned release_apps once through unreleased-apps --plan wi
   assert.equal(matrix.include[0].app, 'qsmbly');
   assert.match(matrix.include[0].commit, /^[0-9a-f]{40}$/i);
 
-  // Stub gh returning qsmbly already published -> explicit list fails in the plan step naming qsmbly.
+  // Stub gh returning qsmbly already published with its uploaded web archive -> explicit list fails naming qsmbly.
   const pubBin = join(dir, 'pub-gh');
   await mkdir(pubBin, { recursive: true });
-  const published = [{ tag_name: `qsmbly-v${qsmblyVersion}`, draft: false, prerelease: false, assets: [] }];
+  const published = [{
+    tag_name: `qsmbly-v${qsmblyVersion}`,
+    draft: false,
+    prerelease: false,
+    assets: [{ name: `qsmbly-${qsmblyVersion}-web.zip`, state: 'uploaded' }],
+  }];
   const pubStub = stubCommand(pubBin, 'gh', `process.stdout.write(${JSON.stringify(JSON.stringify(published))});`);
   await assert.rejects(
     execFileAsync(
@@ -218,10 +231,12 @@ test('app-plan --release refuses planner fallbacks (invalid base, zero base, equ
   const broken = await mkdtemp(join(tmpdir(), 'neurodesk-broken-graph-'));
   t.after(() => rm(broken, { recursive: true, force: true }));
   await symlink(join(repoRoot, 'node_modules'), join(broken, 'node_modules'), 'junction');
-  for (const rel of ['scripts', 'registry', '.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml']) {
+  for (const rel of ['scripts', 'registry', '.github/workflows/ci.yml', '.github/actions/build-composite/action.yml', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
     await cp(join(repoRoot, rel), join(broken, rel), { recursive: true });
   }
-  await writeFile(join(broken, 'pnpm-workspace.yaml'), 'packages: [\n');
+  const ciWorkflow = YAML.parse(await readFile(join(broken, '.github/workflows/ci.yml'), 'utf8'));
+  delete ciWorkflow.jobs['app-tests'];
+  await writeFile(join(broken, '.github/workflows/ci.yml'), YAML.stringify(ciWorkflow));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd: broken, encoding: 'utf8' });
   git('init', '-q');
   git('add', 'pnpm-workspace.yaml');

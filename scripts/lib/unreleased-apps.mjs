@@ -12,9 +12,14 @@ export function expectedNativePlatforms(sources = []) {
     .flatMap((source) => source.targets.map((platform) => ({ platform, source })));
 }
 
-/** Expected native platforms missing either their archive or validation receipt on a release. */
+/** Whether an asset is completely uploaded (ignoring cut-off `starter` uploads when `state` is known). */
+function isUploadedAsset(asset) {
+  return Boolean(asset) && (asset.state == null || asset.state === 'uploaded');
+}
+
+/** Expected native platforms missing either their uploaded archive or uploaded validation receipt on a release. */
 export function missingNativePlatforms(sources = [], release) {
-  const assets = release?.assets ?? [];
+  const assets = (release?.assets ?? []).filter(isUploadedAsset);
   const names = new Set(assets.map((asset) => asset.name));
   const missing = [];
   for (const { platform, source } of expectedNativePlatforms(sources)) {
@@ -38,11 +43,19 @@ function publishedReleasesByTag(releases) {
   return publishedByTag;
 }
 
+/** Whether a published release already contains the app's uploaded web archive. */
+export function hasUploadedWebArchive(release, id, version) {
+  if (!release || release.draft || release.prerelease) return false;
+  const archiveName = `${id}-${version}-web.zip`;
+  return (release.assets ?? []).some((asset) => asset?.name === archiveName && isUploadedAsset(asset));
+}
+
 /**
  * Compare current app versions against published GitHub releases.
- * - `untagged`: app's package.json version has no published `<id>-v<version>` release.
- * - `unbuilt`: `<id>-v<version>` exists and is published, but lacks one or more
- *   expected native CLI archives (or receipts).
+ * - `untagged`: app's package.json version has no published `<id>-v<version>`
+ *   release with its uploaded `<id>-<version>-web.zip` archive.
+ * - `unbuilt`: `<id>-v<version>` is published with its web archive, but lacks
+ *   one or more expected uploaded native CLI archives (or receipts).
  */
 export function planUnreleasedApps({ apps, releases, natives = new Map() }) {
   const publishedByTag = publishedReleasesByTag(releases);
@@ -51,7 +64,7 @@ export function planUnreleasedApps({ apps, releases, natives = new Map() }) {
   for (const { id, version } of [...apps].sort((a, b) => a.id.localeCompare(b.id))) {
     const tag = `${id}-v${version}`;
     const existing = publishedByTag.get(tag);
-    if (!existing) {
+    if (!existing || !hasUploadedWebArchive(existing, id, version)) {
       untagged.push({ id, version, tag });
       continue;
     }
@@ -110,19 +123,6 @@ export function isPinnedCommit(value) {
   return typeof value === 'string' && COMMIT_SHA.test(value);
 }
 
-/** Refuse to emit release outputs when any targeted unreleased app lacks a pinned version commit. */
-export function requireVersionCommits(untagged, { onlyIds = null } = {}) {
-  const missing = untagged.filter((entry) => (!onlyIds || onlyIds.has(entry.id)) && !isPinnedCommit(entry.commit));
-  if (!missing.length) return;
-  const list = missing
-    .map((entry) => `${entry.id}@${entry.version}${entry.commit ? ` (${entry.commit})` : ''}`)
-    .join(', ');
-  throw new Error(
-    `Cannot determine a pinned version commit for unreleased app(s): ${list}. `
-    + 'Ensure full git history is checked out (fetch-depth: 0) and that each package.json version is committed.',
-  );
-}
-
 /** Attach each app's pinned version-introducing commit to a release matrix; never fall back to HEAD or GITHUB_SHA. */
 export function attachReleaseCommits(matrix, commits) {
   if (!matrix || !Array.isArray(matrix.include)) {
@@ -168,6 +168,7 @@ export function buildReleasePlan({
   if (!trimmedInput) {
     throw new Error('apps input must be "affected", "unreleased", or a comma-separated list of app ids');
   }
+  const appById = new Map(apps.map((entry) => [entry.id, entry]));
   const versionById = new Map(apps.map(({ id, version }) => [id, version]));
   const publishedByTag = publishedReleasesByTag(releases);
 
@@ -190,7 +191,7 @@ export function buildReleasePlan({
     for (const row of rawRows) {
       const version = versionById.get(row.app);
       const tag = `${row.app}-v${version}`;
-      if (publishedByTag.has(tag)) {
+      if (hasUploadedWebArchive(publishedByTag.get(tag), row.app, version)) {
         skippedPublished.push({ id: row.app, version, tag });
       } else {
         candidateRows.push(row);
@@ -205,9 +206,20 @@ export function buildReleasePlan({
     if (!requestedIds.length) {
       throw new Error('apps input must contain at least one app id');
     }
+    const unknown = requestedIds.filter((id) => !appById.has(id));
+    if (unknown.length) {
+      throw new Error(`Unknown app id(s): ${unknown.join(', ')}`);
+    }
+    const nonReleasable = requestedIds.filter((id) => appById.get(id).release === false);
+    if (nonReleasable.length) {
+      throw new Error(
+        `Refusing to release app(s) with ci.release disabled in registry/apps.yml: ${nonReleasable.join(', ')}. `
+        + 'Enable ci.release for these apps or remove them from the explicit apps list.',
+      );
+    }
     const alreadyPublished = requestedIds
       .map((id) => ({ id, version: versionById.get(id), tag: `${id}-v${versionById.get(id)}` }))
-      .filter(({ version, tag }) => version && publishedByTag.has(tag));
+      .filter(({ id, version, tag }) => version && hasUploadedWebArchive(publishedByTag.get(tag), id, version));
     if (alreadyPublished.length) {
       const list = alreadyPublished.map(({ id, version, tag }) => `${id}@${version} (${tag})`).join(', ');
       throw new Error(
@@ -218,6 +230,11 @@ export function buildReleasePlan({
     const appPlan = runAppPlan(['--only', trimmedInput]);
     if (appPlan.has_release_apps === 'true') {
       candidateRows = JSON.parse(appPlan.release_apps).include;
+    }
+    const plannedIds = new Set(candidateRows.map((row) => row.app));
+    const dropped = requestedIds.filter((id) => !plannedIds.has(id));
+    if (dropped.length) {
+      throw new Error(`Refusing explicit release: app-plan excluded requested app(s): ${dropped.join(', ')}`);
     }
   }
 

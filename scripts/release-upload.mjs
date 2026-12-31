@@ -1,33 +1,34 @@
 #!/usr/bin/env node
-// Safely create, resume or complete a GitHub release without ever replacing an
-// already-published file. Uses only Node built-ins and scripts/lib/github-release.mjs
-// so release jobs with write permissions need no npm dependencies.
+// Safely create or complete a GitHub release using REST calls by release ID.
+// Never uses `gh release view|upload|edit`, never passes `--clobber`, never
+// modifies or publishes pre-existing drafts, and never replaces a complete
+// (`uploaded`) asset of a published release. Uses only Node built-ins so
+// release jobs with write permissions need no npm dependencies.
 // Usage: node scripts/release-upload.mjs --tag TAG --target SHA [--title TITLE] [--notes-file FILE | --generate-notes] [--not-latest] FILE...
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readExistingRelease } from './lib/github-release.mjs';
 
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
+
+// Total wait ~30 s across 5 retries to absorb GitHub eventual-consistency lag
+// right after create, upload or publish.
+export const DEFAULT_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 4000, 8000, 15000]);
 
 function isCommitSha(value) {
   return typeof value === 'string' && COMMIT_SHA.test(value);
 }
 
 function firstErrorLine(error) {
-  return String(error?.stderr || error?.message || error).trim().split(/\r?\n/)[0];
+  return String(error?.message || error).trim().split(/\r?\n/)[0];
 }
 
-function defaultGh(args) {
-  return execFileSync('gh', args, {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    maxBuffer: 64 * 1024 * 1024,
-  }).trim();
+export function isUploadedAsset(asset) {
+  return Boolean(asset) && (asset.state == null || asset.state === 'uploaded');
 }
 
 export async function hashFile(filePath) {
@@ -47,8 +48,7 @@ export async function hashFile(filePath) {
 }
 
 export function assetMatchesLocal(asset, local) {
-  if (!asset || !local) return false;
-  if (asset.state != null && asset.state !== 'uploaded') return false;
+  if (!isUploadedAsset(asset) || !local) return false;
   return (
     asset.name === local.name
     && asset.size === local.size
@@ -57,25 +57,160 @@ export function assetMatchesLocal(asset, local) {
   );
 }
 
-export function readReleaseWithDigests(gh, tag) {
-  const release = readExistingRelease(gh, tag);
-  if (!release) return null;
-  const assets = (release.assets ?? []).map((asset) => {
-    if (asset.digest || !asset.apiUrl) return asset;
-    const detail = JSON.parse(gh(['api', asset.apiUrl]));
-    return {
-      ...asset,
-      digest: detail.digest ?? asset.digest,
-      size: detail.size ?? asset.size,
-      state: detail.state ?? asset.state,
-    };
-  });
-  return { ...release, assets };
+export class GitHubApiError extends Error {
+  constructor(message, { status, data = null, method = '', url = '' } = {}) {
+    super(message);
+    this.name = 'GitHubApiError';
+    this.status = status;
+    this.data = data;
+    this.method = method;
+    this.url = url;
+  }
 }
 
-export function readTagCommit(gh, tag, { repo }) {
-  const raw = gh(['api', `repos/${repo}/git/matching-refs/tags/${encodeURIComponent(tag)}`]);
-  const refs = JSON.parse(raw);
+function isAlreadyExistsError(error, field = null) {
+  if (error?.status !== 422) return false;
+  const errors = error?.data?.errors;
+  if (Array.isArray(errors)) {
+    return errors.some((entry) => entry?.code === 'already_exists' && (!field || entry?.field === field));
+  }
+  return /already_exists|already exists/i.test(String(error?.message ?? ''));
+}
+
+function stripUploadTemplate(uploadUrl, { apiBase, repo, releaseId }) {
+  if (typeof uploadUrl === 'string' && uploadUrl) {
+    return uploadUrl.replace(/\{[^}]*\}$/, '');
+  }
+  const uploadsBase = apiBase.replace('://api.github.com', '://uploads.github.com').replace(/\/+$/, '');
+  return `${uploadsBase}/repos/${repo}/releases/${releaseId}/assets`;
+}
+
+export function createGitHubRestClient({
+  token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '',
+  apiBase = process.env.GITHUB_API_URL || 'https://api.github.com',
+  fetchImpl = fetch,
+} = {}) {
+  const baseUrl = apiBase.replace(/\/+$/, '');
+  const requireToken = () => {
+    if (!token) {
+      throw new Error('GH_TOKEN or GITHUB_TOKEN must be set to call the GitHub Releases REST API');
+    }
+    return token;
+  };
+  const baseHeaders = () => ({
+    accept: 'application/vnd.github+json',
+    authorization: `Bearer ${requireToken()}`,
+    'x-github-api-version': '2022-11-28',
+    'user-agent': 'neurodesk-webapps-release-upload',
+  });
+
+  async function parseResponse(response, method, url) {
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = text;
+      }
+    }
+    if (!response.ok) {
+      const detail = typeof data === 'object' && data?.message
+        ? `${data.message}${Array.isArray(data.errors) ? ` (${JSON.stringify(data.errors)})` : ''}`
+        : (text || response.statusText || 'request failed');
+      throw new GitHubApiError(`${method} ${url}: HTTP ${response.status} ${detail}`, {
+        status: response.status,
+        data,
+        method,
+        url,
+      });
+    }
+    return data;
+  }
+
+  return {
+    apiBase: baseUrl,
+    async request(method, path, { body } = {}) {
+      const url = /^https?:\/\//.test(path) ? path : `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+      const headers = baseHeaders();
+      const init = { method, headers };
+      if (body !== undefined) {
+        headers['content-type'] = 'application/json';
+        init.body = JSON.stringify(body);
+      }
+      const response = await fetchImpl(url, init);
+      return parseResponse(response, method, url);
+    },
+    async uploadAsset(uploadUrl, local) {
+      const separator = uploadUrl.includes('?') ? '&' : '?';
+      const url = `${uploadUrl}${separator}name=${encodeURIComponent(local.name)}`;
+      const headers = {
+        ...baseHeaders(),
+        'content-type': 'application/octet-stream',
+        'content-length': String(local.size),
+      };
+      const response = await fetchImpl(url, {
+        method: 'POST',
+        headers,
+        body: createReadStream(local.path),
+        duplex: 'half',
+      });
+      return parseResponse(response, 'POST', url);
+    },
+  };
+}
+
+/**
+ * Re-read a GitHub resource until `check(value)` returns `{ status: 'ok', value }`.
+ * `{ status: 'fail', message }` throws immediately without retrying;
+ * `{ status: 'retry', message }` waits according to `retryDelays` before throwing.
+ */
+export async function waitForRelease({
+  read,
+  check,
+  retryDelays = DEFAULT_RETRY_DELAYS_MS,
+  sleep = delay,
+}) {
+  for (let attempt = 0; ; attempt += 1) {
+    const value = await read();
+    const verdict = check(value);
+    if (verdict.status === 'ok') return verdict.value;
+    if (verdict.status === 'fail' || attempt >= retryDelays.length) {
+      throw new Error(verdict.message);
+    }
+    await sleep(retryDelays[attempt]);
+  }
+}
+
+export async function readPublishedReleaseByTag(client, repo, tag) {
+  try {
+    return await client.request('GET', `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+  } catch (error) {
+    if (error?.status === 404) return null;
+    throw error;
+  }
+}
+
+async function readReleaseById(client, repo, releaseId) {
+  try {
+    return await client.request('GET', `/repos/${repo}/releases/${encodeURIComponent(String(releaseId))}`);
+  } catch (error) {
+    if (error?.status === 404) return null;
+    throw error;
+  }
+}
+
+async function readAssetById(client, repo, assetId) {
+  try {
+    return await client.request('GET', `/repos/${repo}/releases/assets/${encodeURIComponent(String(assetId))}`);
+  } catch (error) {
+    if (error?.status === 404) return null;
+    throw error;
+  }
+}
+
+export async function readTagCommit(client, repo, tag) {
+  const refs = await client.request('GET', `/repos/${repo}/git/matching-refs/tags/${encodeURIComponent(tag)}`);
   if (!Array.isArray(refs)) {
     throw new Error(`Unexpected response when checking tag ${tag}`);
   }
@@ -83,7 +218,7 @@ export function readTagCommit(gh, tag, { repo }) {
   if (!match) return null;
   let object = match.object;
   for (let depth = 0; depth < 10 && object?.type === 'tag'; depth += 1) {
-    const tagObject = JSON.parse(gh(['api', `repos/${repo}/git/tags/${encodeURIComponent(object.sha)}`]));
+    const tagObject = await client.request('GET', `/repos/${repo}/git/tags/${encodeURIComponent(object.sha)}`);
     object = tagObject?.object;
   }
   if (object?.type !== 'commit' || !isCommitSha(object.sha)) {
@@ -102,36 +237,147 @@ function describeAssetMismatch(tag, local, asset) {
   );
 }
 
-export function uploadAndVerifyFile({ gh, tag, local, clobber = false, log = console.log }) {
-  const args = ['release', 'upload', tag, local.path, ...(clobber ? ['--clobber'] : [])];
+function inspectUploadedAsset(tag, local, asset) {
+  if (!asset) {
+    return { status: 'retry', message: describeAssetMismatch(tag, local, null) };
+  }
+  if (!isUploadedAsset(asset)) {
+    return { status: 'retry', message: describeAssetMismatch(tag, local, asset) };
+  }
+  if (asset.size !== local.size) {
+    return { status: 'fail', message: describeAssetMismatch(tag, local, asset) };
+  }
+  if (!asset.digest) {
+    return { status: 'retry', message: describeAssetMismatch(tag, local, asset) };
+  }
+  if (asset.digest.toLowerCase() !== `sha256:${local.sha256}`) {
+    return { status: 'fail', message: describeAssetMismatch(tag, local, asset) };
+  }
+  return { status: 'ok', value: asset };
+}
+
+async function uploadAndVerifyById({
+  client,
+  repo,
+  tag,
+  releaseId,
+  uploadBaseUrl,
+  local,
+  log,
+  retryDelays,
+  sleep,
+}) {
   let uploadError = null;
   try {
-    gh(args);
+    await client.uploadAsset(uploadBaseUrl, local);
   } catch (error) {
     uploadError = error;
   }
-  const latest = readReleaseWithDigests(gh, tag);
-  const asset = latest?.assets?.find((item) => item.name === local.name);
-  if (assetMatchesLocal(asset, local)) {
+  try {
+    const asset = await waitForRelease({
+      read: () => readReleaseById(client, repo, releaseId),
+      check: (release) => {
+        if (!release) return { status: 'retry', message: `${tag}: release #${releaseId} not visible yet after uploading ${local.name}` };
+        const candidate = (release.assets ?? []).find((item) => item.name === local.name);
+        return inspectUploadedAsset(tag, local, candidate);
+      },
+      retryDelays,
+      sleep,
+    });
     if (uploadError) {
-      log(`${tag}: verified ${local.name} after upload error (${firstErrorLine(uploadError)}): ${local.size} bytes, sha256:${local.sha256}`);
+      log(`${tag}: verified ${local.name} on release #${releaseId} after upload error (${firstErrorLine(uploadError)}): ${local.size} bytes, sha256:${local.sha256}`);
     }
     return asset;
+  } catch (verifyError) {
+    if (uploadError) {
+      throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${verifyError.message}`);
+    }
+    throw verifyError;
   }
-  if (uploadError) {
-    const detail = describeAssetMismatch(tag, local, asset);
-    throw new Error(`${tag}: failed to upload ${local.name} (${firstErrorLine(uploadError)}); ${detail}`);
-  }
-  throw new Error(describeAssetMismatch(tag, local, asset));
 }
 
-function assertAllFilesVerified(release, tag, localFiles) {
-  const assets = release?.assets ?? [];
+async function completePublishedRelease({
+  client,
+  repo,
+  tag,
+  targetSha,
+  normalizedTarget,
+  published,
+  localFiles,
+  log,
+  retryDelays,
+  sleep,
+}) {
+  const releaseId = published.id;
+  const uploadBaseUrl = stripUploadTemplate(published.upload_url, {
+    apiBase: client.apiBase || 'https://api.github.com',
+    repo,
+    releaseId,
+  });
+  const kept = [];
+  const uploaded = [];
+  const toUpload = [];
+  const starterAssets = [];
+
   for (const local of localFiles) {
-    const asset = assets.find((item) => item.name === local.name);
-    if (!assetMatchesLocal(asset, local)) {
-      throw new Error(describeAssetMismatch(tag, local, asset));
+    const present = (published.assets ?? []).find((asset) => asset.name === local.name);
+    if (present && isUploadedAsset(present)) {
+      log(`${tag}: published release #${releaseId} already has ${local.name}; keeping existing file`);
+      kept.push(local.name);
+    } else if (present) {
+      starterAssets.push({ local, asset: present });
+    } else {
+      toUpload.push(local);
     }
+  }
+
+  if (toUpload.length || starterAssets.length) {
+    const tagCommit = await readTagCommit(client, repo, tag);
+    if (tagCommit && tagCommit !== normalizedTarget) {
+      throw new Error(
+        `${tag}: existing tag points to ${tagCommit}, expected pinned commit ${targetSha}; `
+        + 'refusing to add files built from another commit',
+      );
+    }
+    for (const { local, asset } of starterAssets) {
+      if (asset.id == null) {
+        throw new Error(`${tag}: incomplete asset ${local.name} (state=${asset.state}) has no asset id`);
+      }
+      // Read the asset by ID directly before deleting to guarantee we never delete an uploaded file.
+      const fresh = await readAssetById(client, repo, asset.id);
+      if (fresh && isUploadedAsset(fresh)) {
+        log(`${tag}: asset #${asset.id} (${local.name}) is now uploaded; keeping existing file`);
+        kept.push(local.name);
+        continue;
+      }
+      if (fresh && fresh.state === 'starter') {
+        await client.request('DELETE', `/repos/${repo}/releases/assets/${encodeURIComponent(String(asset.id))}`);
+        log(`${tag}: deleted incomplete starter asset #${asset.id} (${local.name}) before uploading`);
+      } else if (fresh) {
+        throw new Error(`${tag}: refusing to delete asset #${asset.id} (${local.name}) in unexpected state ${fresh.state}`);
+      }
+      await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, sleep });
+      log(`${tag}: uploaded ${local.name} to published release #${releaseId} (${local.size} bytes, sha256:${local.sha256})`);
+      uploaded.push(local.name);
+    }
+    for (const local of toUpload) {
+      await uploadAndVerifyById({ client, repo, tag, releaseId, uploadBaseUrl, local, log, retryDelays, sleep });
+      log(`${tag}: added missing ${local.name} to published release #${releaseId} (${local.size} bytes, sha256:${local.sha256})`);
+      uploaded.push(local.name);
+    }
+  }
+
+  return { status: uploaded.length ? 'added' : 'unchanged', tag, releaseId, kept, uploaded };
+}
+
+async function reportExistingDrafts({ client, repo, tag, notice }) {
+  const listed = await client.request('GET', `/repos/${repo}/releases?per_page=100&page=1`);
+  if (!Array.isArray(listed)) return;
+  const drafts = listed.filter((release) => release?.draft === true && release?.tag_name === tag);
+  for (const draft of drafts) {
+    notice(
+      `${tag}: leaving existing draft release #${draft.id} untouched (target=${draft.target_commitish ?? 'unknown'}); creating a new draft`,
+    );
   }
 }
 
@@ -140,20 +386,30 @@ export async function publishRelease({
   targetSha,
   title,
   notesFile = null,
-  generateNotes = true,
+  generateNotes = false,
   latest = true,
   files,
   repo = process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
-  gh = defaultGh,
+  client = null,
   log = console.log,
+  notice = (message) => {
+    if (process.env.GITHUB_ACTIONS) console.log(`::notice::${message}`);
+    log(message);
+  },
+  retryDelays = DEFAULT_RETRY_DELAYS_MS,
+  sleep = delay,
 }) {
   if (!tag) throw new Error('Release --tag is required');
   if (!isCommitSha(targetSha)) {
     throw new Error(`Release --target must be a full commit SHA, got ${JSON.stringify(targetSha ?? '')}`);
   }
+  if (notesFile && generateNotes) {
+    throw new Error('Cannot pass both --notes-file and --generate-notes');
+  }
   if (!Array.isArray(files) || !files.length) {
     throw new Error('At least one release file is required');
   }
+  const rest = client ?? createGitHubRestClient();
   const localFiles = await Promise.all(files.map(hashFile));
   const seenNames = new Set();
   for (const local of localFiles) {
@@ -162,105 +418,236 @@ export async function publishRelease({
     }
     seenNames.add(local.name);
   }
+  const notesBody = notesFile ? await readFile(notesFile, 'utf8') : null;
   const normalizedTarget = targetSha.toLowerCase();
 
-  const existing = readReleaseWithDigests(gh, tag);
-
-  if (existing && !existing.isDraft) {
-    const kept = [];
-    const uploaded = [];
-    const missing = [];
-    for (const local of localFiles) {
-      const present = (existing.assets ?? []).find((asset) => asset.name === local.name);
-      if (present) {
-        if (present.state != null && present.state !== 'uploaded') {
-          throw new Error(
-            `${tag}: published release has incomplete asset ${local.name} (state=${present.state}); `
-            + 'refusing to replace an asset on a published release',
-          );
-        }
-        log(`${tag}: published release already has ${local.name}; keeping existing file`);
-        kept.push(local.name);
-      } else {
-        missing.push(local);
-      }
-    }
-    if (missing.length) {
-      const tagCommit = readTagCommit(gh, tag, { repo });
-      if (tagCommit && tagCommit !== normalizedTarget) {
-        throw new Error(
-          `${tag}: existing tag points to ${tagCommit}, expected pinned commit ${targetSha}; `
-          + 'refusing to add files built from another commit',
-        );
-      }
-      for (const local of missing) {
-        uploadAndVerifyFile({ gh, tag, local, clobber: false, log });
-        log(`${tag}: added missing ${local.name} (${local.size} bytes, sha256:${local.sha256})`);
-        uploaded.push(local.name);
-      }
-    }
-    return { status: uploaded.length ? 'added' : 'unchanged', tag, kept, uploaded };
+  // 1. Check whether a published release already exists for this tag.
+  //    HTTP 404 = not published; any other error stops immediately.
+  const existingPublished = await readPublishedReleaseByTag(rest, repo, tag);
+  if (existingPublished) {
+    return completePublishedRelease({
+      client: rest,
+      repo,
+      tag,
+      targetSha,
+      normalizedTarget,
+      published: existingPublished,
+      localFiles,
+      log,
+      retryDelays,
+      sleep,
+    });
   }
 
-  const tagCommit = readTagCommit(gh, tag, { repo });
-  if (tagCommit && tagCommit !== normalizedTarget) {
+  // 2. Not published: verify tag is absent or points to the pinned commit.
+  const initialTagCommit = await readTagCommit(rest, repo, tag);
+  if (initialTagCommit && initialTagCommit !== normalizedTarget) {
     throw new Error(
-      `${tag}: existing tag points to ${tagCommit}, expected pinned commit ${targetSha}; `
-      + 'refusing to publish release under a tag pointing at another commit',
+      `${tag}: existing tag points to ${initialTagCommit}, expected pinned commit ${targetSha}; `
+      + 'refusing to create release under a tag pointing at another commit',
+    );
+  }
+  if (initialTagCommit) {
+    log(`${tag}: existing tag points to pinned commit ${targetSha}; creating a new draft release`);
+  }
+
+  // 3. Report any pre-existing drafts for this tag without touching them.
+  await reportExistingDrafts({ client: rest, repo, tag, notice });
+
+  // 4. Create a fresh draft release and keep its release ID.
+  //    Note: target_commitish is the pinned commit (confirmed working on historical commits
+  //    even when workflow files differ from main, without needing workflows permission).
+  const createPayload = {
+    tag_name: tag,
+    target_commitish: targetSha,
+    name: title || tag,
+    draft: true,
+    ...(notesBody !== null ? { body: notesBody } : {}),
+    ...(generateNotes ? { generate_release_notes: true } : {}),
+    ...(latest === false ? { make_latest: 'false' } : {}),
+  };
+  let created;
+  try {
+    created = await rest.request('POST', `/repos/${repo}/releases`, { body: createPayload });
+  } catch (error) {
+    if (isAlreadyExistsError(error, 'tag_name')) {
+      const concurrent = await waitForRelease({
+        read: () => readPublishedReleaseByTag(rest, repo, tag),
+        check: (release) => (release
+          ? { status: 'ok', value: release }
+          : { status: 'retry', message: `${tag}: published release reported as already_exists is not visible yet` }),
+        retryDelays,
+        sleep,
+      });
+      return completePublishedRelease({
+        client: rest,
+        repo,
+        tag,
+        targetSha,
+        normalizedTarget,
+        published: concurrent,
+        localFiles,
+        log,
+        retryDelays,
+        sleep,
+      });
+    }
+    throw error;
+  }
+
+  const draftId = created?.id;
+  if (draftId == null) {
+    throw new Error(`${tag}: GitHub did not return a release id when creating the draft`);
+  }
+  const uploadBaseUrl = stripUploadTemplate(created.upload_url, {
+    apiBase: rest.apiBase || 'https://api.github.com',
+    repo,
+    releaseId: draftId,
+  });
+
+  await waitForRelease({
+    read: () => readReleaseById(rest, repo, draftId),
+    check: (release) => (release
+      ? { status: 'ok', value: release }
+      : { status: 'retry', message: `${tag}: draft release #${draftId} is not visible yet after creation` }),
+    retryDelays,
+    sleep,
+  });
+
+  // 5. Upload and verify every file on our own draft by ID.
+  const uploaded = [];
+  for (const local of localFiles) {
+    await uploadAndVerifyById({
+      client: rest,
+      repo,
+      tag,
+      releaseId: draftId,
+      uploadBaseUrl,
+      local,
+      log,
+      retryDelays,
+      sleep,
+    });
+    uploaded.push(local.name);
+  }
+
+  // Verify every local file on our draft ID before publishing.
+  await waitForRelease({
+    read: () => readReleaseById(rest, repo, draftId),
+    check: (release) => {
+      if (!release) return { status: 'retry', message: `${tag}: draft release #${draftId} is not visible yet` };
+      for (const local of localFiles) {
+        const asset = (release.assets ?? []).find((item) => item.name === local.name);
+        const verdict = inspectUploadedAsset(tag, local, asset);
+        if (verdict.status !== 'ok') return verdict;
+      }
+      return { status: 'ok', value: release };
+    },
+    retryDelays,
+    sleep,
+  });
+
+  // 6. Re-verify the tag once more immediately before publishing.
+  const prePublishTagCommit = await readTagCommit(rest, repo, tag);
+  if (prePublishTagCommit && prePublishTagCommit !== normalizedTarget) {
+    throw new Error(
+      `${tag}: tag now points to ${prePublishTagCommit}, expected pinned commit ${targetSha}; `
+      + `leaving draft #${draftId} unpublished`,
     );
   }
 
-  if (existing && existing.isDraft) {
-    if (isCommitSha(existing.targetCommitish) && existing.targetCommitish.toLowerCase() !== normalizedTarget) {
-      throw new Error(
-        `${tag}: existing draft targets ${existing.targetCommitish}, expected pinned commit ${targetSha}; `
-        + 'refusing to publish draft built for another commit',
-      );
+  // 7. Publish our own draft by ID.
+  const publishPayload = {
+    draft: false,
+    target_commitish: targetSha,
+    ...(latest === false ? { make_latest: 'false' } : {}),
+  };
+  let publishError = null;
+  try {
+    await rest.request('PATCH', `/repos/${repo}/releases/${encodeURIComponent(String(draftId))}`, { body: publishPayload });
+  } catch (error) {
+    if (isAlreadyExistsError(error, 'tag_name')) {
+      log(`${tag}: another release was published before draft #${draftId}; checking the published release`);
+      const concurrent = await waitForRelease({
+        read: () => readPublishedReleaseByTag(rest, repo, tag),
+        check: (release) => (release
+          ? { status: 'ok', value: release }
+          : { status: 'retry', message: `${tag}: concurrent published release is not visible yet` }),
+        retryDelays,
+        sleep,
+      });
+      return completePublishedRelease({
+        client: rest,
+        repo,
+        tag,
+        targetSha,
+        normalizedTarget,
+        published: concurrent,
+        localFiles,
+        log,
+        retryDelays,
+        sleep,
+      });
     }
-    const kept = [];
-    const uploaded = [];
-    for (const local of localFiles) {
-      const present = (existing.assets ?? []).find((asset) => asset.name === local.name);
-      if (present && assetMatchesLocal(present, local)) {
-        log(`${tag}: draft already has matching ${local.name}; keeping`);
-        kept.push(local.name);
-      } else {
-        const clobber = Boolean(present);
-        uploadAndVerifyFile({ gh, tag, local, clobber, log });
-        log(`${tag}: ${clobber ? 'replaced' : 'uploaded'} draft asset ${local.name} (${local.size} bytes, sha256:${local.sha256})`);
-        uploaded.push(local.name);
-      }
-    }
-    const verified = readReleaseWithDigests(gh, tag);
-    assertAllFilesVerified(verified, tag, localFiles);
-    const editArgs = ['release', 'edit', tag, '--draft=false', '--target', targetSha];
-    if (!latest) editArgs.push('--latest=false');
-    gh(editArgs);
-    log(`${tag}: completed and published draft release at ${targetSha}`);
-    return { status: 'published-draft', tag, kept, uploaded };
+    publishError = error;
   }
 
-  if (tagCommit) {
-    log(`${tag}: existing tag points to pinned commit ${targetSha}; creating draft release`);
+  // 8. Verify by ID and by tag (handles both eventual consistency and HTTP 500 after publish succeeded).
+  try {
+    const confirmed = await waitForRelease({
+      read: async () => {
+        const [byId, byTag] = await Promise.all([
+          readReleaseById(rest, repo, draftId),
+          readPublishedReleaseByTag(rest, repo, tag),
+        ]);
+        return { byId, byTag };
+      },
+      check: ({ byId, byTag }) => {
+        if (byTag && byTag.id !== draftId) {
+          return { status: 'ok', value: { kind: 'concurrent', release: byTag } };
+        }
+        const release = byTag ?? (byId && !byId.draft ? byId : null);
+        if (!release || release.draft) {
+          return { status: 'retry', message: `${tag}: draft #${draftId} is not yet visible as published` };
+        }
+        for (const local of localFiles) {
+          const asset = (release.assets ?? []).find((item) => item.name === local.name);
+          const verdict = inspectUploadedAsset(tag, local, asset);
+          if (verdict.status !== 'ok') return verdict;
+        }
+        return { status: 'ok', value: { kind: 'ours', release } };
+      },
+      retryDelays,
+      sleep,
+    });
+    if (confirmed.kind === 'concurrent') {
+      log(`${tag}: release #${confirmed.release.id} was published in the meantime; reconciling missing assets`);
+      return completePublishedRelease({
+        client: rest,
+        repo,
+        tag,
+        targetSha,
+        normalizedTarget,
+        published: confirmed.release,
+        localFiles,
+        log,
+        retryDelays,
+        sleep,
+      });
+    }
+  } catch (verifyError) {
+    if (publishError) {
+      throw new Error(`${tag}: failed to publish draft #${draftId} (${firstErrorLine(publishError)}); ${verifyError.message}`);
+    }
+    throw verifyError;
   }
-  const createArgs = ['release', 'create', tag, '--draft', '--target', targetSha, '--title', title || tag];
-  if (notesFile) createArgs.push('--notes-file', notesFile);
-  else if (generateNotes) createArgs.push('--generate-notes');
-  if (!latest) createArgs.push('--latest=false');
-  gh(createArgs);
 
-  const uploaded = [];
-  for (const local of localFiles) {
-    uploadAndVerifyFile({ gh, tag, local, clobber: false, log });
-    uploaded.push(local.name);
+  if (publishError) {
+    log(`${tag}: confirmed published release #${draftId} after publish error (${firstErrorLine(publishError)})`);
+  } else {
+    log(`${tag}: created and published release #${draftId} at ${targetSha} with ${uploaded.length} verified file(s)`);
   }
-  const verified = readReleaseWithDigests(gh, tag);
-  assertAllFilesVerified(verified, tag, localFiles);
-  const editArgs = ['release', 'edit', tag, '--draft=false', '--target', targetSha];
-  if (!latest) editArgs.push('--latest=false');
-  gh(editArgs);
-  log(`${tag}: created and published release at ${targetSha} with ${uploaded.length} verified file(s)`);
-  return { status: 'created', tag, kept: [], uploaded };
+  return { status: 'created', tag, releaseId: draftId, kept: [], uploaded };
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
@@ -281,7 +668,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
     targetSha: values.target,
     title: values.title,
     notesFile: values['notes-file'] || null,
-    generateNotes: values['notes-file'] ? false : (values['generate-notes'] || true),
+    generateNotes: values['generate-notes'],
     latest: !values['not-latest'],
     files: positionals,
     repo: values.repo || process.env.GITHUB_REPOSITORY || 'neurodesk/webapps',
