@@ -155,3 +155,15 @@ test('composite allowlists cover final app and shared runtime paths under root a
     }
   }
 });
+
+test('composite manifests with site-wide isolation keep COI worker on pure-JS apps without a runtime cache manifest', async t => {
+  const siteDist = await fixture(t);
+  await put(siteDist, '_runtime/styles/hash/shared.css', 'body {}');
+  await put(siteDist, 'pure/index.html', '<html><head><script src="../theme.js" data-neurodesk-theme-controller></script><link href="../_runtime/styles/hash/shared.css"></head></html>');
+  await writeCompositeRuntimeCacheManifests({ siteDist, registry: { apps: [{ path: 'pure' }] }, isolation: true });
+  const html = await readFile(join(siteDist, 'pure/index.html'), 'utf8');
+  assert.match(html, /<script src="\.\/coi-serviceworker\.js"><\/script>/);
+  assert.doesNotMatch(html, /neurodesk-runtime-manifest/);
+  assert.ok(html.indexOf('data-neurodesk-theme-controller') < html.indexOf('coi-serviceworker.js'));
+  assert.deepEqual((await readdir(join(siteDist, 'pure'))).sort(), ['coi-serviceworker.js', 'index.html']);
+});

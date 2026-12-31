@@ -152,7 +152,15 @@ export async function projectCatalogSite({ repoRoot, siteDist, destination, regi
   }
   await mkdir(join(destination, RUNTIME_DIRECTORY), { recursive: true });
 
-  await writeCompositeRuntimeCacheManifests({ siteDist: destination, registry: listed });
+  // GitHub Pages cannot serve COOP/COEP headers, so every app on a Pages host
+  // must share the coi-serviceworker isolation partition; otherwise Chromium
+  // partitions sessionStorage by crossOriginIsolated and drops handoff secrets
+  // sent between isolated and non-isolated apps on the same origin.
+  await writeCompositeRuntimeCacheManifests({
+    siteDist: destination,
+    registry: listed,
+    isolation: catalog.hosting === 'pages',
+  });
 
   const ownStandalone = { ...standalone, apps: Object.fromEntries(siteAppIds.map((id) => [id, standalone.apps[id]])) };
   // Desktop projects an already scoped registry, so it has no other hosts.
